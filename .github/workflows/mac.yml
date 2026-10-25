@@ -55,7 +55,9 @@ jobs:
       - name: Self-test (real actions on the demo project, render included)
         run: |
           APP="build-mac/MaxStudio_artefacts/Release/Max Studio.app"
-          ls -la "$APP/Contents/MacOS/" || true
+          echo "::notice::build log: $(wc -l < build.log) lines; last: $(tail -1 build.log | cut -c1-300)"
+          echo "::notice::binary: $(ls -la "$APP/Contents/MacOS/" 2>&1 | tr '\n' ' ' | cut -c1-500)"
+          echo "::notice::file: $(file "$APP/Contents/MacOS/Max Studio" 2>&1 | cut -c1-300)"
           export MAXSTUDIO_SHOT=selftest MAXSTUDIO_THEME=logic MAXSTUDIO_SELFTEST_LOG="$PWD/selftest-results.txt"
           set +e
           perl -e 'alarm 240; exec @ARGV' "$APP/Contents/MacOS/Max Studio" > selftest.log 2>&1
