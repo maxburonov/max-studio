@@ -1,0 +1,389 @@
+#pragma once
+// included from Main.cpp
+
+//==============================================================================
+// Audio editor: double-click an audio clip (Melodyne clips open Melodyne instead).
+// A big view of the clip on the project's bars, with:
+//  - the waveform as it plays (warped parts drawn where they play), transients as ticks
+//  - warp markers: double-click = add (sticks to a nearby transient), drag = move (on the grid; Shift = free),
+//    Option-click or right-click a marker = remove
+//  - tools: Warp on / off, Warp to grid, Quantize, Follow tempo, Reverse, Normalize, gain and pitch steps,
+//    stretch quality, Melodyne, external editor
+// Cmd + wheel zooms, wheel scrolls.
+class AudioEditor : public Component, private Timer
+{
+public:
+    AudioEditor (Project& p) : project (p)
+    {
+        formats.registerBasicFormats();
+        auto addB = [this] (UI::FlatButton& b, const String& tip, std::function<void()> fn)
+        {
+            addAndMakeVisible (b); b.setTooltip (tip); b.onClick = std::move (fn);
+        };
+        addB (warpB, "Warp markers on / off for this clip", [this] { withClip ("Warp", [] (te::WaveAudioClip& c) { c.setWarpTime (! c.getWarpTime()); }); });
+        addB (gridB, "Move every transient onto the grid with warp markers (no cuts)", [this] { withClip ("Warp to grid", [this] (te::WaveAudioClip& c) { Warp::warpToGrid (c, gridBeats(), 1.0f); }); transients.clear(); });
+        addB (quantB, "Audio quantize: cut at the hits and move them onto the grid", [this] { withClip ("Audio quantize", [this] (te::WaveAudioClip& c) { Tools::quantizeAudio (c, gridBeats(), 1.0f); }); transients.clear(); });
+        addB (tempoB, "Follow the project tempo", [this] { withClip ("Follow tempo", [] (te::WaveAudioClip& c)
+        {
+            if (c.getAutoTempo()) c.setAutoTempo (false);
+            else Warp::followTempo (c, Warp::analyse (c.edit.engine, c.getOriginalFile()));
+        }); });
+        addB (revB, "Reverse", [this] { withClip ("Reverse", [] (te::WaveAudioClip& c) { c.setIsReversed (! c.getIsReversed()); }); });
+        addB (normB, "Normalize to -1 dB peak", [this] { withClip ("Normalize", [] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -1.0f, false); }); });
+        addB (gainDownB, "Clip gain -1 dB", [this] { withClip ("Clip gain", [] (te::WaveAudioClip& c) { c.setGainDB (c.getGainDB() - 1.0f); }); });
+        addB (gainUpB, "Clip gain +1 dB", [this] { withClip ("Clip gain", [] (te::WaveAudioClip& c) { c.setGainDB (c.getGainDB() + 1.0f); }); });
+        addB (pitchDownB, "Pitch -1 semitone", [this] { withClip ("Clip pitch", [] (te::WaveAudioClip& c) { c.setPitchChange (c.getPitchChange() - 1.0f); }); });
+        addB (pitchUpB, "Pitch +1 semitone", [this] { withClip ("Clip pitch", [] (te::WaveAudioClip& c) { c.setPitchChange (c.getPitchChange() + 1.0f); }); });
+        addB (melB, "Open this clip in Melodyne (ARA)", [this] { if (onMelodyne && clip != nullptr) onMelodyne (*clip); });
+        addB (extB, "Open in the external editor (iZotope RX...)", [this] { if (clip != nullptr) ClipProperties::openInEditor (project, clip.get(), 0); });
+        addB (closeB, "Close (Esc)", [this] { if (onClose) onClose(); });
+        addAndMakeVisible (modeBox);
+        modeBox.addItem ("High quality", 1); modeBox.addItem ("Light CPU", 2); modeBox.addItem ("Beats / transients", 3);
+        modeBox.setTooltip ("Stretch quality");
+        modeBox.onChange = [this]
+        {
+            const te::TimeStretcher::Mode modes[] = { te::TimeStretcher::signalsmithDefault, te::TimeStretcher::signalsmithCheaper, te::TimeStretcher::soundtouchBetter };
+            auto i = modeBox.getSelectedId() - 1;
+            if (isPositiveAndBelow (i, 3)) withClip ("Stretch quality", [m = modes[i]] (te::WaveAudioClip& c) { c.setTimeStretchMode (m); });
+        };
+        setWantsKeyboardFocus (true);
+        startTimerHz (20);
+    }
+
+    std::function<void()> onClose;
+    std::function<void (te::WaveAudioClip&)> onMelodyne;
+
+    void setClip (te::WaveAudioClip* c)
+    {
+        clip = c;
+        transients.clear();
+        thumb = nullptr;
+        if (clip != nullptr)
+        {
+            thumb = std::make_unique<AudioThumbnail> (512, formats, cache);
+            thumb->setSource (new FileInputSource (clip->getOriginalFile()));
+            // show the whole clip with a little room around it
+            auto s = clip->getPosition().getStart().inSeconds(), e = clip->getPosition().getEnd().inSeconds();
+            auto pad = (e - s) * 0.06;
+            viewStart = jmax (0.0, s - pad); viewEnd = e + pad;
+        }
+        refreshButtons();
+        repaint();
+    }
+
+    te::WaveAudioClip* getClip() const { return clip.get(); }
+
+    void paint (Graphics& g) override
+    {
+        auto& c = P();
+        g.fillAll (c.bg1);
+        g.setColour (c.line); g.fillRect (0, 0, getWidth(), 1);
+        auto view = viewArea();
+        g.setColour (c.lane); g.fillRect (view);
+        if (clip == nullptr || thumb == nullptr)
+        {
+            g.setColour (c.text3); g.setFont (FontOptions (13.0f));
+            g.drawText ("Double-click an audio clip to edit it here", view, Justification::centred);
+            return;
+        }
+        auto& ts = project.getEdit().tempoSequence;
+
+        // bars and grid
+        {
+            auto ruler = view.removeFromTop (rulerH);
+            g.setColour (c.ruler); g.fillRect (ruler);
+            auto b0 = (int) std::floor (ts.toBeats (te::TimePosition::fromSeconds (viewStart)).inBeats());
+            auto b1 = (int) std::ceil (ts.toBeats (te::TimePosition::fromSeconds (viewEnd)).inBeats());
+            auto pxPerBeat = (double) view.getWidth() / jmax (1, b1 - b0);
+            for (int b = b0; b <= b1; ++b)
+            {
+                auto x = timeToX (ts.toTime (te::BeatPosition::fromBeats (b)).inSeconds());
+                bool bar = b % 4 == 0;
+                if (! bar && pxPerBeat < 12) continue;
+                g.setColour (bar ? c.line2 : c.line.withAlpha (0.6f));
+                g.fillRect ((float) x, (float) view.getY(), 1.0f, (float) view.getHeight());
+                if (bar)
+                {
+                    g.setColour (c.text2); g.setFont (FontOptions (10.0f));
+                    g.drawText (String (b / 4 + 1), (int) x + 3, ruler.getY() + 2, 40, ruler.getHeight() - 4, Justification::centredLeft);
+                }
+            }
+        }
+
+        // the clip
+        auto pos = clip->getPosition();
+        auto cs = pos.getStart().inSeconds(), ce = pos.getEnd().inSeconds();
+        auto col = clip->getColour();
+        if (col.isTransparent()) if (auto t = clip->getTrack()) col = TrackHelpers::colourOf (*t);
+        auto clipRect = Rectangle<float> ((float) timeToX (cs), (float) view.getY() + 2.0f, (float) (timeToX (ce) - timeToX (cs)), (float) view.getHeight() - 4.0f);
+        g.setColour (col.withAlpha (0.16f)); g.fillRoundedRectangle (clipRect, 5.0f);
+        g.setColour (col.withAlpha (0.7f)); g.drawRoundedRectangle (clipRect, 5.0f, 1.0f);
+
+        // waveform, segment by segment (between warp markers each part is drawn where it plays)
+        if (thumb->isFullyLoaded())
+        {
+            Graphics::ScopedSaveState sss (g);
+            g.reduceClipRegion (clipRect.toNearestInt());
+            g.setColour (col.brighter (0.3f));
+            auto zoom = Decibels::decibelsToGain (clip->getGainDB(), -100.0f);
+            auto off = pos.getOffset().inSeconds();
+            auto speed = jmax (0.001, clip->getSpeedRatio());
+            auto drawPart = [&] (double srcA, double srcB, double tA, double tB)
+            {
+                auto r = Rectangle<float> ((float) timeToX (tA), clipRect.getY() + 3.0f, (float) (timeToX (tB) - timeToX (tA)), clipRect.getHeight() - 6.0f);
+                if (r.getWidth() < 1.0f || srcB <= srcA) return;
+                if (clip->getIsReversed())
+                {
+                    auto len = thumb->getTotalLength();
+                    auto a = len - srcB, b = len - srcA;
+                    Graphics::ScopedSaveState s2 (g);
+                    g.addTransform (AffineTransform::scale (-1.0f, 1.0f, r.getCentreX(), 0.0f));
+                    thumb->drawChannels (g, r.toNearestInt(), a, b, zoom);
+                }
+                else thumb->drawChannels (g, r.toNearestInt(), srcA, srcB, zoom);
+            };
+            if (clip->getWarpTime() && clip->getWarpTimeManager().getMarkers().size() >= 2)
+            {
+                auto& ms = clip->getWarpTimeManager().getMarkers();
+                for (int i = 0; i + 1 < ms.size(); ++i)
+                    drawPart (ms[i]->sourceTime.inSeconds(), ms[i + 1]->sourceTime.inSeconds(),
+                              cs + ms[i]->warpTime.inSeconds() - off, cs + ms[i + 1]->warpTime.inSeconds() - off);
+            }
+            else drawPart (off * speed, (off + (ce - cs)) * speed, cs, ce);
+        }
+        else
+        {
+            g.setColour (c.text3); g.setFont (FontOptions (12.0f));
+            g.drawText ("Reading the audio...", clipRect, Justification::centred);
+        }
+
+        // transients
+        if (transients.empty() && clip != nullptr) transients = Tools::clipTransients (*clip);
+        g.setColour (c.text.withAlpha (0.35f));
+        for (auto h : transients)
+        {
+            auto x = (float) timeToX (cs + h);
+            g.fillRect (x, clipRect.getY(), 1.0f, 6.0f);
+        }
+
+        // warp markers
+        if (clip->getWarpTime())
+        {
+            auto& ms = clip->getWarpTimeManager().getMarkers();
+            for (int i = 1; i < ms.size() - 1; ++i)
+            {
+                auto x = markerX (i);
+                bool moved = std::abs (ms[i]->warpTime.inSeconds() - ms[i]->sourceTime.inSeconds()) > 0.001;
+                auto mc = Colour (0xfff5c451).withAlpha (moved ? 1.0f : 0.6f);
+                if (i == dragMarker || i == hoverMarker) mc = mc.brighter (0.3f);
+                g.setColour (mc.withAlpha (0.45f)); g.fillRect (x - 0.5f, clipRect.getY(), 1.5f, clipRect.getHeight());
+                Path p; p.addTriangle (x - 6.0f, clipRect.getY(), x + 6.0f, clipRect.getY(), x, clipRect.getY() + 9.0f);
+                g.setColour (mc); g.fillPath (p);
+            }
+        }
+
+        // playhead
+        auto ph = timeToX (project.getEdit().getTransport().getPosition().inSeconds());
+        g.setColour (c.text); g.fillRect ((float) ph, (float) view.getY(), 1.0f, (float) view.getHeight());
+
+        // hint
+        g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+        g.drawText (clip->getWarpTime() ? "double-click: add a warp marker   drag a marker: move it (Shift: free)   Option-click: remove   Cmd+wheel: zoom"
+                                        : "Warp is off: switch it on to stretch with markers   Cmd+wheel: zoom",
+                    getLocalBounds().removeFromBottom (16).reduced (10, 0), Justification::centredLeft);
+    }
+
+    void resized() override
+    {
+        auto bar = getLocalBounds().removeFromTop (toolH).reduced (8, 5);
+        auto place = [&bar] (Component& comp, int w) { comp.setBounds (bar.removeFromLeft (w)); bar.removeFromLeft (4); };
+        closeB.setBounds (bar.removeFromRight (26));
+        bar.removeFromLeft (220);                // the clip name is drawn here
+        place (warpB, 54); place (gridB, 92); place (quantB, 70); place (tempoB, 92); bar.removeFromLeft (6);
+        place (revB, 64); place (normB, 74); place (gainDownB, 44); place (gainUpB, 44); place (pitchDownB, 44); place (pitchUpB, 44); bar.removeFromLeft (6);
+        place (modeBox, 130); bar.removeFromLeft (6);
+        place (melB, 82); place (extB, 98);
+    }
+
+    void paintOverChildren (Graphics& g) override
+    {
+        auto& c = P();
+        auto bar = getLocalBounds().removeFromTop (toolH).reduced (12, 5);
+        g.setColour (c.text); g.setFont (FontOptions (13.0f, Font::bold));
+        String t = clip != nullptr ? clip->getName() : String ("Audio editor");
+        if (clip != nullptr)
+        {
+            auto info = Warp::analyse (project.engine, clip->getOriginalFile());
+            g.drawText (t, bar.removeFromLeft (220).removeFromTop (16), Justification::centredLeft, true);
+            g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+            String sub;
+            if (info.bpm > 0 && ! info.oneShot) sub << String (info.bpm, 1) << " BPM  ";
+            if (info.root >= 0) sub << Warp::keyName (info.root, info.minor) << "  ";
+            sub << String (clip->getGainDB(), 1) << " dB";
+            if (std::abs (clip->getPitchChange()) > 0.01f) sub << "  " << (clip->getPitchChange() > 0 ? "+" : "") << String (clip->getPitchChange(), 0) << " st";
+            g.drawText (sub, getLocalBounds().removeFromTop (toolH).reduced (12, 5).removeFromLeft (220).withTrimmedTop (16), Justification::centredLeft, true);
+        }
+    }
+
+    void mouseMove (const MouseEvent& e) override
+    {
+        auto m = markerAt (e.position);
+        if (m != hoverMarker) { hoverMarker = m; repaint(); }
+        setMouseCursor (m >= 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::NormalCursor);
+    }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (clip == nullptr) return;
+        auto m = markerAt (e.position);
+        if (m >= 0 && (e.mods.isAltDown() || e.mods.isPopupMenu()))
+        {
+            project.getEdit().getUndoManager().beginNewTransaction ("Remove warp marker");
+            clip->getWarpTimeManager().removeMarker (m);
+            hoverMarker = -1; repaint();
+            return;
+        }
+        dragMarker = m;
+        if (m >= 0) project.getEdit().getUndoManager().beginNewTransaction ("Move warp marker");
+        else if (viewArea().contains (e.getPosition()) && e.y > viewArea().getY() + rulerH)
+            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, xToTime (e.x))));
+    }
+
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (clip == nullptr || dragMarker < 0) return;
+        auto cs = clip->getPosition().getStart().inSeconds(), off = clip->getPosition().getOffset().inSeconds();
+        auto t = snap (xToTime (e.x), e.mods.isShiftDown());
+        clip->getWarpTimeManager().moveMarker (dragMarker, te::TimePosition::fromSeconds (t - cs + off));
+        repaint();
+    }
+
+    void mouseUp (const MouseEvent&) override { dragMarker = -1; repaint(); }
+
+    void mouseDoubleClick (const MouseEvent& e) override
+    {
+        if (clip == nullptr || ! viewArea().contains (e.getPosition())) return;
+        auto cs = clip->getPosition().getStart().inSeconds(), off = clip->getPosition().getOffset().inSeconds();
+        auto t = xToTime (e.x);
+        if (t <= cs || t >= clip->getPosition().getEnd().inSeconds()) return;
+        // stick to a transient within 30 ms
+        double best = 0.03;
+        for (auto h : transients) if (std::abs (cs + h - t) < best) { best = std::abs (cs + h - t); t = cs + h; }
+        project.getEdit().getUndoManager().beginNewTransaction ("Add warp marker");
+        clip->setWarpTime (true);
+        auto& wtm = clip->getWarpTimeManager();
+        // the marker sits on the audio that plays at that moment now
+        auto warpPos = te::TimePosition::fromSeconds (t - cs + off);
+        auto src = wtm.warpTimeToSourceTime (warpPos);
+        wtm.insertMarker (te::WarpMarker (src, warpPos));
+        repaint();
+    }
+
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
+    {
+        auto span = viewEnd - viewStart;
+        if (e.mods.isCommandDown() || e.mods.isCtrlDown())
+        {
+            auto at = xToTime (e.x);
+            auto f = std::pow (0.85, w.deltaY * 4.0);
+            auto ns = jlimit (0.05, 3600.0, span * f);
+            viewStart = jmax (0.0, at - (at - viewStart) * ns / span);
+            viewEnd = viewStart + ns;
+        }
+        else
+        {
+            auto d = -(w.deltaX != 0 ? w.deltaX : w.deltaY) * span * 0.3;
+            viewStart = jmax (0.0, viewStart + d); viewEnd = viewStart + span;
+        }
+        repaint();
+    }
+
+    bool keyPressed (const KeyPress& k) override
+    {
+        if (k == KeyPress::escapeKey) { if (onClose) onClose(); return true; }
+        return false;
+    }
+
+private:
+    static constexpr int toolH = 38, rulerH = 18;
+    Project& project;
+    te::WaveAudioClip::Ptr clip;
+    AudioFormatManager formats;
+    AudioThumbnailCache cache { 8 };
+    std::unique_ptr<AudioThumbnail> thumb;
+    std::vector<double> transients;
+    double viewStart = 0, viewEnd = 10;
+    int dragMarker = -1, hoverMarker = -1;
+    UI::FlatButton warpB { "Warp" }, gridB { "Warp to grid" }, quantB { "Quantize" }, tempoB { "Follow tempo" },
+                   revB { "Reverse" }, normB { "Normalize" }, gainDownB { "-1 dB" }, gainUpB { "+1 dB" },
+                   pitchDownB { "-1 st" }, pitchUpB { "+1 st" }, melB { "Melodyne" }, extB { "Ext. editor" },
+                   closeB { juce::CharPointer_UTF8 ("\xc3\x97") };
+    ComboBox modeBox;
+
+    double gridBeats() const { return getGrid ? getGrid() : 0.25; }
+public:
+    std::function<double()> getGrid;           // the arrange grid (beats)
+private:
+
+    Rectangle<int> viewArea() const { return getLocalBounds().withTrimmedTop (toolH).withTrimmedBottom (16).reduced (8, 0); }
+    double timeToX (double t) const { auto v = viewArea(); return v.getX() + (t - viewStart) / jmax (1.0e-6, viewEnd - viewStart) * v.getWidth(); }
+    double xToTime (int x) const { auto v = viewArea(); return viewStart + (double) (x - v.getX()) / jmax (1, v.getWidth()) * (viewEnd - viewStart); }
+
+    float markerX (int i) const
+    {
+        auto& ms = clip->getWarpTimeManager().getMarkers();
+        return (float) timeToX (clip->getPosition().getStart().inSeconds() + ms[i]->warpTime.inSeconds() - clip->getPosition().getOffset().inSeconds());
+    }
+
+    int markerAt (Point<float> p) const
+    {
+        if (clip == nullptr || ! clip->getWarpTime()) return -1;
+        auto& ms = clip->getWarpTimeManager().getMarkers();
+        for (int i = 1; i < ms.size() - 1; ++i)
+            if (std::abs (markerX (i) - p.x) < 6.0f) return i;
+        return -1;
+    }
+
+    double snap (double t, bool free) const
+    {
+        if (free) return t;
+        auto& ts = project.getEdit().tempoSequence;
+        auto g = gridBeats();
+        auto b = ts.toBeats (te::TimePosition::fromSeconds (jmax (0.0, t))).inBeats();
+        return ts.toTime (te::BeatPosition::fromBeats (std::round (b / g) * g)).inSeconds();
+    }
+
+    void withClip (const String& what, std::function<void (te::WaveAudioClip&)> fn)
+    {
+        if (clip == nullptr) return;
+        project.getEdit().getUndoManager().beginNewTransaction (what);
+        fn (*clip);
+        refreshButtons();
+        repaint();
+    }
+
+    void refreshButtons()
+    {
+        bool has = clip != nullptr;
+        for (auto* b : { &warpB, &gridB, &quantB, &tempoB, &revB, &normB, &gainDownB, &gainUpB, &pitchDownB, &pitchUpB, &melB, &extB })
+            b->setEnabled (has);
+        modeBox.setEnabled (has);
+        if (! has) return;
+        warpB.setToggleState (clip->getWarpTime(), dontSendNotification);
+        tempoB.setToggleState (clip->getAutoTempo(), dontSendNotification);
+        revB.setToggleState (clip->getIsReversed(), dontSendNotification);
+        auto m = clip->getTimeStretchMode();
+        modeBox.setSelectedId (m == te::TimeStretcher::signalsmithCheaper ? 2 : m == te::TimeStretcher::soundtouchBetter ? 3 : 1, dontSendNotification);
+    }
+
+    void timerCallback() override
+    {
+        if (clip != nullptr && clip->getTrack() == nullptr) setClip (nullptr);        // deleted
+        if (isShowing() && clip != nullptr)
+        {
+            refreshButtons();
+            // redraw for the playhead while playing (cheap otherwise: changes repaint themselves)
+            if (project.getEdit().getTransport().isPlaying()) repaint();
+        }
+    }
+};

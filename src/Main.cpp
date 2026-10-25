@@ -21,6 +21,7 @@
 #include "AudioToMidi.h"
 #include "AI.h"
 #include "AIGen.h"
+#include "AudioEditor.h"
 
 //==============================================================================
 namespace Cmd
@@ -63,6 +64,10 @@ public:
         addChildComponent (piano);
         addChildComponent (smart);
         piano.onClose = [this] { if (pianoVisible) togglePiano(); };
+        addChildComponent (audioEd);
+        audioEd.onClose = [this] { closeAudioEditor(); };
+        audioEd.onMelodyne = [this] (te::WaveAudioClip& c) { closeAudioEditor(); project.getSelection().selectOnly (&c); editInMelodyne(); };
+        audioEd.getGrid = [this] { return arrange.view.gridBeats; };
         addChildComponent (mixer);
 
         top.onQuickFx = [this] { showQuickFx(); };
@@ -326,6 +331,20 @@ public:
                 // CI self-test (GitHub Actions on a Mac runs this after every build):
                 // a few real actions on the demo project, then quits with 0 = all passed
                 if (shot.contains ("selftest")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this] { runSelfTest(); }); });
+                if (shot.contains ("audioed")) Timer::callAfterDelay (2500, [this]
+                {
+                    for (auto t : te::getAudioTracks (project.getEdit()))
+                        for (auto c : t->getClips())
+                            if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
+                            {
+                                w->setWarpTime (true);
+                                auto& wtm = w->getWarpTimeManager();
+                                auto i = wtm.insertMarker (te::WarpMarker (te::TimePosition::fromSeconds (4.0), te::TimePosition::fromSeconds (4.0)));
+                                wtm.moveMarker (i, te::TimePosition::fromSeconds (5.0));
+                                openClip (*w);
+                                return;
+                            }
+                });
                 if (shot.contains ("aitest"))
                     for (auto f : File ("/tmp/mshome/ai").findChildFiles (File::findFiles, false, "*.wav"))
                     {
@@ -843,6 +862,7 @@ public:
         araPanel.setVisible (araVisible);
         if (araVisible) { araPanel.setBounds (centre.removeFromBottom (jmin (araH, centre.getHeight() - 160))); araSplit.setBounds (centre.removeFromBottom (5)); }
         if (pianoVisible)   { piano.setBounds (centre.removeFromBottom (jmin (pianoH, centre.getHeight() - 160))); pianoSplit.setBounds (centre.removeFromBottom (5)); }
+        if (audioEdVisible) { audioEd.setBounds (centre.removeFromBottom (jmin (jmax (260, pianoH), centre.getHeight() - 160))); pianoSplit.setVisible (true); pianoSplit.setBounds (centre.removeFromBottom (5)); }
         arrange.setBounds (centre);
         rack.setBounds (centre);
     }
@@ -887,8 +907,35 @@ public:
         else grabKeyboardFocus();
     }
 
+    void openAudioEditor (te::WaveAudioClip* c)
+    {
+        if (rackVisible) toggleRack();
+        if (pianoVisible) { pianoVisible = false; piano.setVisible (false); }
+        audioEd.setClip (c);
+        if (! audioEdVisible)
+        {
+            audioEdVisible = true;
+            audioEd.setVisible (true);
+            resized();
+            auto target = audioEd.getBounds();
+            audioEd.setBounds (target.translated (0, target.getHeight()));
+            Desktop::getInstance().getAnimator().animateComponent (&audioEd, target, 1.0f, 200, false, 0.0, 1.0);
+        }
+        audioEd.grabKeyboardFocus();
+    }
+
+    void closeAudioEditor()
+    {
+        audioEdVisible = false;
+        audioEd.setVisible (false);
+        audioEd.setClip (nullptr);
+        resized();
+        grabKeyboardFocus();
+    }
+
     void openPianoRoll (te::MidiClip* c)
     {
+        if (audioEdVisible) closeAudioEditor();
         if (rackVisible) toggleRack();
         piano.setClip (c);
         if (! pianoVisible) togglePiano();
@@ -1269,7 +1316,15 @@ public:
         static bool ran = false; if (ran) return; ran = true;
         auto& e = project.getEdit();
         int failed = 0;
-        auto check = [&failed] (bool ok, const String& what) { std::cout << (ok ? "SELFTEST PASS  " : "SELFTEST FAIL  ") << what << std::endl; if (! ok) ++failed; };
+        // results go to stdout and, for CI, to the file named in MAXSTUDIO_SELFTEST_LOG
+        auto logFile = File (SystemStats::getEnvironmentVariable ("MAXSTUDIO_SELFTEST_LOG", {}));
+        auto out = [logFile] (const String& line)
+        {
+            std::cout << line << std::endl;
+            if (logFile != File()) logFile.appendText (line + "\n");
+        };
+        auto check = [&failed, out] (bool ok, const String& what) { out ((ok ? "SELFTEST PASS  " : "SELFTEST FAIL  ") + what); if (! ok) ++failed; };
+        out ("SELFTEST START");
 
         // 1. many plugins on the master (the engine allowed only 4)
         {
@@ -1352,7 +1407,7 @@ public:
             auto out = RenderView::render (p, err);
             check (out.existsAsFile() && out.getSize() > 10000, "render 4 s (" + (err.isNotEmpty() ? err : String (out.getSize() / 1024) + " KB") + ")");
         }
-        std::cout << "SELFTEST DONE failed=" << failed << std::endl;
+        out ("SELFTEST DONE failed=" + String (failed));
         JUCEApplication::getInstance()->setApplicationReturnValue (failed == 0 ? 0 : 1);
         Timer::callAfterDelay (300, [] { JUCEApplication::getInstance()->quit(); });
     }
@@ -1743,7 +1798,15 @@ public:
     void openClip (te::Clip& c)
     {
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (&c))
-            ClipProperties::openInEditor (project, wac, 0);
+        {
+            // a Melodyne clip opens Melodyne; any other audio opens the audio editor
+            if (wac->isUsingARA())
+            {
+                project.getSelection().selectOnly (wac);
+                if (! (araVisible && araPanel.isShowingClip (wac))) editInMelodyne();
+            }
+            else openAudioEditor (wac);
+        }
         else
         {
             if (! rackVisible && c.state.hasProperty (IDs::patternId))
@@ -3273,7 +3336,8 @@ private:
     std::unique_ptr<TooltipWindow> tooltips;
     bool inspectorVisible = true, toolbarVisible = false, smartVisible = false;
     ChannelStrip sideStrip, masterStrip;
-    bool mixerVisible = false, browserVisible = false, rackVisible = false, pianoVisible = false;
+    bool mixerVisible = false, browserVisible = false, rackVisible = false, pianoVisible = false, audioEdVisible = false;
+    AudioEditor audioEd { project };
     int pianoH = Settings::get().getIntValue ("pianoH", 360);
     String statusMessage, statusDevice;
     static constexpr int topH = 66, statusH = 26;
@@ -3425,6 +3489,8 @@ public:
 
     void initialise (const String& commandLine) override
     {
+        if (auto lf = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SELFTEST_LOG", {}); lf.isNotEmpty())
+            File (lf).appendText ("INIT [" + commandLine + "]\n");
         // child process used for crash-safe plugin scanning
         if (te::PluginManager::startChildProcessPluginScan (commandLine))
         {

@@ -56,14 +56,16 @@ jobs:
         run: |
           APP="build-mac/MaxStudio_artefacts/Release/Max Studio.app"
           ls -la "$APP/Contents/MacOS/" || true
-          export MAXSTUDIO_SHOT=selftest MAXSTUDIO_THEME=logic
+          export MAXSTUDIO_SHOT=selftest MAXSTUDIO_THEME=logic MAXSTUDIO_SELFTEST_LOG="$PWD/selftest-results.txt"
           set +e
           perl -e 'alarm 240; exec @ARGV' "$APP/Contents/MacOS/Max Studio" > selftest.log 2>&1
           code=$?
           set -e
-          echo "::notice::self-test exit code $code, log lines $(wc -l < selftest.log)"
-          tail -40 selftest.log | while IFS= read -r l; do echo "::notice::${l:0:900}"; done
-          if [ $code -ne 0 ] || ! grep -q "SELFTEST DONE failed=0" selftest.log; then
+          touch selftest-results.txt
+          echo "::notice::self-test exit code $code, stdout lines $(wc -l < selftest.log)"
+          cat selftest-results.txt | while IFS= read -r l; do echo "::notice::${l:0:900}"; done
+          tail -15 selftest.log | while IFS= read -r l; do echo "::notice::${l:0:900}"; done
+          if [ $code -ne 0 ] || ! grep -q "SELFTEST DONE failed=0" selftest-results.txt; then
             echo "::error::Self-test failed (exit $code)"
             exit 1
           fi
