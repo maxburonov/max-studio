@@ -37,8 +37,16 @@ jobs:
       - name: Build
         run: |
           export CCACHE_DIR=~/Library/Caches/ccache CCACHE_MAXSIZE=2G
-          cmake --build build-mac --config Release
-          ccache -s
+          set +e
+          cmake --build build-mac --config Release 2>&1 | tee build.log
+          code=${PIPESTATUS[0]}
+          set -e
+          ccache -s || true
+          if [ $code -ne 0 ]; then
+            # the errors as annotations (readable through the API without the log download)
+            grep -E "error:|FAILED:|undefined symbol|ld: " build.log | head -40 | while IFS= read -r l; do echo "::error::${l:0:900}"; done
+            exit 1
+          fi
 
       - name: Self-test (real actions on the demo project, render included)
         run: |
@@ -49,8 +57,10 @@ jobs:
           code=$?
           set -e
           grep -a "SELFTEST" selftest.log || true
+          grep -a "SELFTEST" selftest.log | while IFS= read -r l; do echo "::notice::$l"; done
           if [ $code -ne 0 ] || ! grep -q "SELFTEST DONE failed=0" selftest.log; then
-            echo "::error::Self-test failed (exit $code)"; tail -50 selftest.log; exit 1
+            tail -30 selftest.log | while IFS= read -r l; do echo "::error::${l:0:900}"; done
+            exit 1
           fi
 
       - name: Package the app
