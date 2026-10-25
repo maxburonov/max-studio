@@ -1313,7 +1313,32 @@ public:
             auto beat = AI::Gen::drumBeat (project.getPatterns(), 0, rnd);
             check (beat.startsWith ("AI beat: Trap"), "AI drum beat");
         }
-        // 5. render the first 4 seconds to a file that is not silent
+        // 5. crossfade between two separate files placed end to end
+        {
+            auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxstudio_selftest");
+            dir.createDirectory();
+            auto writeTone = [] (const File& f, double hz)
+            {
+                f.deleteFile();
+                WavAudioFormat wav;
+                std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+                AudioBuffer<float> b (1, 88200);
+                for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, 0.5f * (float) std::sin (MathConstants<double>::twoPi * hz * i / 44100.0));
+                if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            };
+            auto f1 = dir.getChildFile ("a.wav"), f2 = dir.getChildFile ("b.wav");
+            writeTone (f1, 220); writeTone (f2, 330);
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+            auto c1 = t->insertWaveClip ("a", f1, { { te::TimePosition(), te::TimeDuration::fromSeconds (2.0) }, {} }, false);
+            auto c2 = t->insertWaveClip ("b", f2, { { te::TimePosition::fromSeconds (2.0), te::TimeDuration::fromSeconds (2.0) }, {} }, false);
+            bool done = c1 != nullptr && c2 != nullptr;
+            if (done) ClipView::crossfade (*c1, *c2, c1->getPosition(), c2->getPosition(), 0.2);
+            auto overlap = c1->getPosition().getEnd().inSeconds() - c2->getPosition().getStart().inSeconds();
+            check (done && c1->getFadeOut().inSeconds() > 0.001 && c2->getFadeIn().inSeconds() > 0.001,
+                   "crossfade between two files (overlap " + String (overlap, 3) + " s, fades " + String (c1->getFadeOut().inSeconds(), 3) + " s)");
+            t->state.getParent().removeChild (t->state, nullptr);
+        }
+        // 6. render the first 4 seconds to a file that is not silent
         {
             te::Renderer::Parameters p (e);
             p.destFile = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxstudio_selftest.wav");

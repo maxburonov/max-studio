@@ -1481,25 +1481,19 @@ private:
         int lastSlot = slots.isEmpty() ? 0 : slots.getLast().first;
         int numSends = 0;
         for (auto p : currentTrack->pluginList.getPlugins()) if (dynamic_cast<te::AuxSendPlugin*> (p)) ++numSends;
-        int fxRows = jmax (5, lastSlot + 1), sendRows = jmax (5, numSends + 1);
-        // console proportions: the fader block is about a third of the strip (170-260 px);
-        // every pixel above that goes to more insert / send rows
+        // console proportions: the fader block is about a third of the strip (150-260 px);
+        // the rest is a FIXED number of insert / send rows that depends only on the strip height,
+        // so moving a plugin to another slot never makes the strip jump
         const int fixed = 236;                                   // labels, I/O, auto, group, pan, I R, S M
         const int avail = r.getHeight() - fixed;
         const int faderH = jlimit (150, 260, (int) (avail * 0.34f));
-        const int rowsRoom = (avail - faderH) / (rowH + 1) - 1;  // -1: the instrument row
-        // shrink when short ...
-        while (fxRows + sendRows > rowsRoom && (fxRows > jmax (2, lastSlot + 1) || sendRows > numSends + 1))
-        {
-            if (sendRows > numSends + 1 && sendRows >= fxRows) --sendRows; else if (fxRows > jmax (2, lastSlot + 1)) --fxRows; else --sendRows;
-        }
-        // ... and grow when tall: about 60 % more inserts, 40 % more sends (up to 16 / 12)
-        for (int spare = rowsRoom - fxRows - sendRows; spare > 0; --spare)
-        {
-            if (fxRows < 16 && (fxRows * 2 <= sendRows * 3 || sendRows >= 12)) ++fxRows;
-            else if (sendRows < 12) ++sendRows;
-            else break;
-        }
+        const int rowsRoom = jmax (4, (avail - faderH) / (rowH + 1) - 1);   // -1: the instrument row
+        int fxRows = jlimit (2, 16, (int) std::round (rowsRoom * 0.6));
+        int sendRows = jlimit (2, 12, rowsRoom - fxRows);
+        if (fxRows + sendRows < rowsRoom) fxRows = jmin (16, rowsRoom - sendRows);
+        // a plugin in a slot further down than there are rows: borrow rows from the sends (the total stays)
+        if (lastSlot > fxRows) { auto need = jmin (16, lastSlot) - fxRows; auto give = jmin (need, jmax (0, sendRows - jmax (2, numSends))); fxRows += give; sendRows -= give; }
+        if (numSends > sendRows) sendRows = jmin (12, numSends);
 
         cLblIns = r.removeFromTop (lbl);
         {

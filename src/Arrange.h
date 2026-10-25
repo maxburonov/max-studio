@@ -1710,23 +1710,37 @@ private:
         auto left  = dynamic_cast<te::AudioClipBase*> (xfadeAtEnd ? clip.get() : neighbour.get());
         auto right = dynamic_cast<te::AudioClipBase*> (xfadeAtEnd ? neighbour.get() : clip.get());
         if (left == nullptr || right == nullptr) return;
-        auto lp = xfadeAtEnd ? startPos : neighbourStart;
-        auto rp = xfadeAtEnd ? neighbourStart : startPos;
+        crossfade (*left, *right, xfadeAtEnd ? startPos : neighbourStart, xfadeAtEnd ? neighbourStart : startPos, length);
+    }
+
+public:
+    // left and right clips meet (or overlap); lp / rp = their positions when the drag started
+    static void crossfade (te::AudioClipBase& leftClip, te::AudioClipBase& rightClip, te::ClipPosition lp, te::ClipPosition rp, double length)
+    {
+        auto left = &leftClip, right = &rightClip;
         // an existing overlap is folded back to the cut first
         auto half0 = jmax (0.0, (lp.getEnd().inSeconds() - rp.getStart().inSeconds()) * 0.5);
         auto cut = rp.getStart().inSeconds() + half0;
         auto leftLen = lp.getLength().inSeconds() - half0;
         auto rightLen = rp.getLength().inSeconds() - half0;
-        auto half = length * 0.5;
+        auto want = jmin (length, jmin (leftLen, rightLen) * 0.9);
         auto speed = jmax (0.001, left->getSpeedRatio());
-        auto leftRoom  = jmax (0.0, left->getSourceLength().inSeconds() / speed - lp.getOffset().inSeconds() - leftLen);
-        auto rightRoom = jmax (0.0, rp.getOffset().inSeconds() + half0);
-        half = jmin (jmin (half, leftRoom, rightRoom), jmin (leftLen, rightLen) * 0.5);
-        left->setLength (te::TimeDuration::fromSeconds (leftLen + half), true);
-        right->setStart (te::TimePosition::fromSeconds (cut - half), true, false);
-        left->setFadeOut (te::TimeDuration::fromSeconds (half * 2.0));
-        right->setFadeIn (te::TimeDuration::fromSeconds (half * 2.0));
+        auto leftRoom  = jmax (0.0, left->getSourceLength().inSeconds() / speed - lp.getOffset().inSeconds() - leftLen);   // audio after the left clip's end
+        auto rightRoom = jmax (0.0, rp.getOffset().inSeconds() + half0);                                                   // audio before the right clip's start
+        // each side runs over the cut as far as it has audio; what one side lacks the other gives
+        // (two separate files placed end to end: only the left one can run on, and that is enough)
+        auto a = jmin (leftRoom, want * 0.5), b = jmin (rightRoom, want * 0.5);
+        if (a < want * 0.5) b = jmin (rightRoom, want - a);
+        if (b < want * 0.5) a = jmin (leftRoom, want - b);
+        left->setLength (te::TimeDuration::fromSeconds (leftLen + a), true);
+        right->setStart (te::TimePosition::fromSeconds (cut - b), true, false);
+        auto overlap = a + b;
+        // no spare audio on either side: short fades at the joint still remove the click
+        auto fade = overlap > 0.002 ? overlap : jmin (want * 0.5, 0.02);
+        left->setFadeOut (te::TimeDuration::fromSeconds (fade));
+        right->setFadeIn (te::TimeDuration::fromSeconds (fade));
     }
+private:
 
     void paintFades (Graphics& g)
     {
@@ -1952,6 +1966,15 @@ public:
     static inline bool debugPlaying = false;
     bool playingNow = false;
     void debugShowMenu() { showMenu(); }
+    bool debugCrossfadeAtEnd (double len)
+    {
+        neighbour = neighbourAt (true);
+        if (neighbour == nullptr) return false;
+        xfadeAtEnd = true; startPos = clip->getPosition(); neighbourStart = neighbour->getPosition();
+        applyCrossfade (len);
+        neighbour = nullptr;
+        return true;
+    }
     void debugFadeMenu() { if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get())) { ac->setFadeIn (te::TimeDuration::fromSeconds (4.0)); ac->setFadeInType (te::AudioFadeCurve::sCurve); } showFadeMenu (Zone::fadeIn); }
 private:
 

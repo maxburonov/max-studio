@@ -14,13 +14,17 @@ concurrency:
 jobs:
   build:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')
-    runs-on: macos-14            # Apple Silicon, like the Mac mini M4
+    runs-on: macos-15            # Apple Silicon, like the Mac mini M4
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Tools
-        run: brew install ninja ccache
+      - name: Tools (newest Xcode on the runner, ninja, ccache)
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $X"; sudo xcode-select -s "$X"
+          clang++ --version | head -1
+          brew install ninja ccache
 
       - name: Compiler cache
         uses: actions/cache@v4
