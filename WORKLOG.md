@@ -354,3 +354,16 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 ## 66. Toolbar'ni sozlash
 - Toolbar'da o'ng tugma: tugmani olib tashlash, "Customize Toolbar…" (chapda o'z tugmalaringiz: tartib, ajratgich, o'chirish;
   o'ngda barcha actionlar qidiruv bilan — qo'shish), "Reset to the default buttons". Tanlov eslab qolinadi.
+
+## 67. STREAM — master'ni va analizatorni telefonga (QR kod)
+- Master kanalida MONO · Ø · DIM yonida STREAM tugmasi → "Stream to devices" oynasi: ikkita QR kod.
+  Listen — master ovozi telefonda (ilova o'rnatish shart emas, brauzer o'zi; "Tap to listen", ovoz balandligi, kechikish ko'rsatiladi);
+  Analyzer — telefonda batafsil spektr. Telefon va Mac bitta Wi-Fi'da bo'lishi kerak; hech narsa tarmoqdan tashqariga chiqmaydi.
+  Copy link tugmalari, nechta qurilma ulanganligi, Stop / Start sharing.
+- Batafsil analizator: 16384 nuqtali FFT (48 kHz'da ~3 Hz aniqlik), 20 Hz – 20 kHz oralig'ida 1024 nuqtali silliq log shkala,
+  har 10 / 100 / 1000 Hz da setka, eng kuchli 3 cho'qqi aniq chastota (bin'lar orasida interpolyatsiya: 440 Hz → 440.1 Hz),
+  nota va dB bilan; barmoq / sichqoncha ostida Hz · nota · dB; Hold, Smooth (1/12, 1/6, 1/3 oktava), Freeze.
+- Master'dagi kichik analizatorni double-click → shu batafsil analizator katta oynada (LUFS bilan), Esc / double-click yopadi.
+- Hech kim qaramayotganda analizator va stream audio thread'ga hech qanday yuk bermaydi.
+- Tuzatish: telefon sahifani yopganda (ulanish uzilganda) dastur yopilib qolardi (SIGPIPE) — endi bunday bo'lmaydi.
+- Self-test: server, sahifa, WebSocket handshake va 1 kHz tonning aniq 1000.0 Hz o'qilishi tekshiriladi.

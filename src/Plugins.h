@@ -1,6 +1,7 @@
 #pragma once
 #include "Common.h"
 #include "Loudness.h"
+#include "MasterTap.h"
 
 //==============================================================================
 // Master monitoring utility: MONO / phase. Never applied when rendering.
@@ -19,7 +20,13 @@ public:
     String getName() const override                     { return getPluginName(); }
     String getPluginType() override                     { return xmlTypeName; }
     String getSelectableDescription() override          { return getName(); }
-    void initialise (const te::PluginInitialisationInfo& info) override { LoudnessMeter::get().prepare (info.sampleRate); SpectrumAnalyzer::get().prepare (info.sampleRate); }
+    void initialise (const te::PluginInitialisationInfo& info) override
+    {
+        LoudnessMeter::get().prepare (info.sampleRate);
+        SpectrumAnalyzer::get().prepare (info.sampleRate);
+        HQSpectrum::get().prepare (info.sampleRate);
+        AudioTap::get().sampleRate = info.sampleRate;
+    }
     void deinitialise() override {}
     BusLayout getBusses() const override                { return BusLayout::singlePassThrough(); }
 
@@ -38,6 +45,11 @@ public:
         PhaseScope::get().push (b.getReadPointer (0, rc.bufferStartSample),
                                 b.getNumChannels() > 1 ? b.getReadPointer (1, rc.bufferStartSample) : nullptr,
                                 rc.bufferNumSamples);
+        // the detailed analyzer and the network stream (both idle unless someone is watching / listening)
+        HQSpectrum::get().push (b.getReadPointer (0, rc.bufferStartSample),
+                                b.getNumChannels() > 1 ? b.getReadPointer (1, rc.bufferStartSample) : nullptr, rc.bufferNumSamples);
+        AudioTap::get().push (b.getReadPointer (0, rc.bufferStartSample),
+                              b.getNumChannels() > 1 ? b.getReadPointer (1, rc.bufferStartSample) : nullptr, rc.bufferNumSamples);
         if (silenceForReference) { b.clear (rc.bufferStartSample, rc.bufferNumSamples); return; }
         if (b.getNumChannels() < 2) return;
         auto* l = b.getWritePointer (0, rc.bufferStartSample);

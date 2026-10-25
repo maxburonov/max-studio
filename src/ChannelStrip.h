@@ -251,7 +251,9 @@ public:
         for (auto* b : { &muteB, &soloB, &recB }) { addAndMakeVisible (b); b->setClickingTogglesState (false); }
         if (style == Style::master)
         {
-            for (auto* b : { &monoB, &phaseB, &dimB }) { addAndMakeVisible (b); }
+            for (auto* b : { &monoB, &phaseB, &dimB, &streamB }) { addAndMakeVisible (b); }
+            streamB.setTooltip ("Stream the master to phones / tablets on your network (listen, or a detailed analyzer) with a QR code");
+            streamB.onClick = [] { if (onStream) onStream(); };
             monoB.onClick = [this] { setMonitorMode (monoB, 1); };
             phaseB.onClick = [this] { setMonitorMode (phaseB, 2); };
             dimB.onClick = [this] { setMonitorMode (dimB, 3); };
@@ -907,8 +909,12 @@ public:
             return;
         }
         if (isMaster && style == Style::master && (specArea.contains (e.getPosition()) || lufsBox.contains (e.getPosition())))
-            SpectrumWindow::show();
+        {
+            if (onBigAnalyzer) onBigAnalyzer(); else SpectrumWindow::show();
+        }
     }
+public:
+    static inline std::function<void()> onBigAnalyzer;
 
     // the fader's dB read-out: click = type how much up / down (or the value)
     void askFaderValue (Rectangle<int> area)
@@ -1089,7 +1095,12 @@ private:
     LevelMeter meter;
     Label dbLabel;
     UI::FlatButton muteB { "M" }, soloB { "S" }, recB { "R" };
-    UI::FlatButton monoB { "MONO" }, phaseB { juce::CharPointer_UTF8 ("\xc3\x98") }, dimB { "DIM" };
+    UI::FlatButton monoB { "MONO" }, phaseB { juce::CharPointer_UTF8 ("\xc3\x98") }, dimB { "DIM" }, streamB { "STREAM" };
+public:
+    // the master's STREAM button: the mix / the analyzer to phones on the network (set by the main window)
+    static inline std::function<void()> onStream;
+    static inline std::function<bool()> isStreaming;
+private:
 
     struct Slot { Rectangle<int> area; te::Plugin::Ptr plugin; int slot = 0; bool isAdd = false, isInstrument = false; };
     struct Send { Rectangle<int> area; te::AuxSendPlugin* plugin = nullptr; int index = 0; String name, level; };
@@ -1155,7 +1166,7 @@ private:
         if (project.getEditPtr() == nullptr) return;
         auto* list = TrackHelpers::pluginListFor (project.getEdit(), nullptr);
         if (list == nullptr) return;
-        for (auto* c : std::initializer_list<Component*> { &fader, &pan, &meter, &dbLabel, &fxBarB, &monoB, &phaseB, &dimB, &muteB,
+        for (auto* c : std::initializer_list<Component*> { &fader, &pan, &meter, &dbLabel, &fxBarB, &monoB, &phaseB, &dimB, &streamB, &muteB,
                                                           &abA, &abB, &matchB, &refB, &abCol, &targetBox })
             c->setVisible (true);
         soloB.setVisible (false); recB.setVisible (false);
@@ -1192,10 +1203,11 @@ private:
             pan.setBounds (knob.withSizeKeepingCentre (28, 28));
             gb.removeFromLeft (6);
             auto row = gb.withSizeKeepingCentre (gb.getWidth(), 22);
-            auto w = row.getWidth() / 4;
-            monoB.setBounds (row.removeFromLeft (w * 2 - 4)); row.removeFromLeft (4);
-            phaseB.setBounds (row.removeFromLeft (w - 4)); row.removeFromLeft (4);
-            dimB.setBounds (row);
+            auto w = row.getWidth() / 10;
+            monoB.setBounds (row.removeFromLeft (w * 3 - 3)); row.removeFromLeft (3);
+            phaseB.setBounds (row.removeFromLeft (w * 2 - 3)); row.removeFromLeft (3);
+            dimB.setBounds (row.removeFromLeft (w * 2 - 3)); row.removeFromLeft (3);
+            streamB.setBounds (row);
         }
         r.removeFromTop (5);
 
@@ -1939,10 +1951,11 @@ private:
             pan.setBounds (row.removeFromLeft (36).withSizeKeepingCentre (34, 34));
             row.removeFromLeft (3);
             auto btns = row.withSizeKeepingCentre (row.getWidth(), 22);
-            auto w = btns.getWidth() / 3;
-            monoB.setBounds (btns.removeFromLeft (w).reduced (1, 0));
-            phaseB.setBounds (btns.removeFromLeft (w).reduced (1, 0));
-            dimB.setBounds (btns.reduced (1, 0));
+            auto w = btns.getWidth() / 10;
+            monoB.setBounds (btns.removeFromLeft (w * 3).reduced (1, 0));
+            phaseB.setBounds (btns.removeFromLeft (w * 2).reduced (1, 0));
+            dimB.setBounds (btns.removeFromLeft (w * 2).reduced (1, 0));
+            streamB.setBounds (btns.reduced (1, 0));
             r.removeFromTop (3);
             lufsArea = r.removeFromTop (18);
             r.removeFromTop (4);
@@ -2152,6 +2165,7 @@ private:
         if (isMaster && style == Style::master)
         {
             // MONO / Ø follow the state however it was changed (Shift+M, menus, the other master strip)
+            if (isStreaming && streamB.getToggleState() != isStreaming()) streamB.setToggleState (isStreaming(), dontSendNotification);
             if (monoB.getToggleState() != MonitorPlugin::mono.load()) monoB.setToggleState (MonitorPlugin::mono.load(), dontSendNotification);
             if (phaseB.getToggleState() != MonitorPlugin::polarity.load()) phaseB.setToggleState (MonitorPlugin::polarity.load(), dontSendNotification);
             if ((MonitorPlugin::mono || MonitorPlugin::polarity) && project.getEditPtr() != nullptr)
