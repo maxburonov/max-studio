@@ -36,7 +36,7 @@ namespace Cmd
         undo, redo, zoomFit, zoomIn, zoomOut, toggleSnap, gridHalf, grid1_4, grid1_8, grid1_16, grid1_32, gridBar,
         toggleTheme, addMarker, selectAll, backupNow, toggleAutoScroll, monoMaster,
         showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
-        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut,
+        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip,
         lastCmd
     };
 }
@@ -1412,6 +1412,67 @@ public:
         Timer::callAfterDelay (300, [] { JUCEApplication::getInstance()->quit(); });
     }
 
+    //==============================================================================
+    // Arrow keys: Left / Right = previous / next clip on the track, Up / Down = the clip on the track above / below
+    static Array<te::Clip*> sortedClips (te::Track* t)
+    {
+        Array<te::Clip*> out;
+        if (auto ct = dynamic_cast<te::ClipTrack*> (t)) for (auto c : ct->getClips()) out.add (c);
+        std::sort (out.begin(), out.end(), [] (auto* a, auto* b) { return a->getPosition().getStart() < b->getPosition().getStart(); });
+        return out;
+    }
+
+    void selectClip (te::Clip* c)
+    {
+        if (c == nullptr) return;
+        project.getSelection().selectOnly (c);
+        if (auto t = c->getTrack()) { project.selectTrack (t); arrange.scrollToTrack (t); }
+        arrange.repaintClips();
+    }
+
+    void stepClip (int dir)
+    {
+        auto sel = project.getSelection().getItemsOfType<te::Clip>();
+        auto& tr = project.getEdit().getTransport();
+        if (sel.isEmpty())
+        {
+            // nothing selected: the clip at / after the playhead (or before it) on the selected track
+            auto clips = sortedClips (project.selectedTrack.get());
+            te::Clip* pick = nullptr;
+            for (auto c : clips)
+                if (dir > 0 ? c->getPosition().getEnd() > tr.getPosition() : c->getPosition().getStart() < tr.getPosition()) { pick = c; if (dir > 0) break; }
+            selectClip (pick);
+            return;
+        }
+        auto cur = dir > 0 ? sel.getLast() : sel.getFirst();
+        auto clips = sortedClips (cur->getTrack());
+        auto i = clips.indexOf (cur) + dir;
+        if (isPositiveAndBelow (i, clips.size())) selectClip (clips[i]);
+    }
+
+    void stepClipTrack (int dir)
+    {
+        auto cur = project.getSelection().getItemsOfType<te::Clip>().getFirst();
+        if (cur == nullptr) return;
+        auto vis = visibleTracks (project.getEdit(), arrange.view);
+        auto mid = (cur->getPosition().getStart().inSeconds() + cur->getPosition().getEnd().inSeconds()) * 0.5;
+        // the nearest track in that direction that has clips; the clip closest to the same time
+        for (int i = vis.indexOf (cur->getTrack()) + dir; isPositiveAndBelow (i, vis.size()); i += dir)
+        {
+            auto clips = sortedClips (vis[i]);
+            if (clips.isEmpty()) continue;
+            te::Clip* best = nullptr; double bestD = 1e18;
+            for (auto c : clips)
+            {
+                auto cs = c->getPosition().getStart().inSeconds(), ce = c->getPosition().getEnd().inSeconds();
+                auto d = mid < cs ? cs - mid : (mid > ce ? mid - ce : 0.0);
+                if (d < bestD) { bestD = d; best = c; }
+            }
+            selectClip (best);
+            return;
+        }
+    }
+
     void chopToRack()
     {
         te::WaveAudioClip* c = nullptr;
@@ -2507,6 +2568,8 @@ public:
             case Cmd::record:         info.setInfo ("Record", {}, "Transport", 0); info.addDefaultKeypress ('*', 0); break;
             case Cmd::goStart:        info.setInfo ("Go to Start", {}, "Transport", 0); info.addDefaultKeypress (K::homeKey, cmdK); break;
             case Cmd::toggleLoop:     info.setInfo ("Toggle Loop", {}, "Transport", 0); info.addDefaultKeypress ('l', cmdK | alt); break;
+            case Cmd::prevClip:       info.setInfo ("Select Previous Clip", "The clip before the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::leftKey, 0); break;
+            case Cmd::nextClip:       info.setInfo ("Select Next Clip", "The clip after the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::rightKey, 0); break;
             case Cmd::waveZoomIn:     info.setInfo ("Waveform Zoom In", "Bigger waveforms (the sound does not change)", "View", 0); info.addDefaultKeypress (KeyPress::upKey, cmdK | alt | ModifierKeys::shiftModifier); break;
             case Cmd::waveZoomOut:    info.setInfo ("Waveform Zoom Out", "Smaller waveforms (the sound does not change)", "View", 0); info.addDefaultKeypress (KeyPress::downKey, cmdK | alt | ModifierKeys::shiftModifier); break;
             case Cmd::cycleToSelection: info.setInfo ("Cycle the Selection", "Makes the time selection, the selected clips or the bar under the playhead the cycle, and turns the cycle on", "Transport", 0); info.addDefaultKeypress ('p', 0); break;
@@ -2798,9 +2861,14 @@ public:
             case Cmd::deleteTracks:
                 if (auto t = project.selectedTrack) { project.selectTrack (nullptr); e.deleteTrack (t.get()); }
                 break;
+            case Cmd::prevClip: case Cmd::nextClip:
+                stepClip (info.commandID == Cmd::nextClip ? 1 : -1);
+                break;
             case Cmd::prevTrack:
             case Cmd::nextTrack:
             {
+                // a clip is selected: go to the clip on the track above / below (the one nearest in time)
+                if (! selClips.isEmpty()) { stepClipTrack (info.commandID == Cmd::nextTrack ? 1 : -1); break; }
                 auto vis = visibleTracks (e, arrange.view);
                 auto idx = vis.indexOf (project.selectedTrack.get());
                 idx = jlimit (0, vis.size() - 1, idx + (info.commandID == Cmd::nextTrack ? 1 : -1));

@@ -343,8 +343,10 @@ public:
         // tempo
         if (! cells[1].isEmpty())
         {
-            if (pendingBpm) drawCell (g, cells[1], String (*pendingBpm, 1), "TAP", c.accent);
-            else drawCell (g, cells[1], String (tempo, 2), tapVisible ? "" : "BPM");
+            // whole tempos without decimals (140, not 140.00); 92.5 stays 92.5
+            auto bpmText = [] (double b) { return std::abs (b - std::round (b)) < 0.005 ? String ((int) std::round (b)) : String (b, 2).trimCharactersAtEnd ("0"); };
+            if (pendingBpm) drawCell (g, cells[1], bpmText (*pendingBpm), "TAP", c.accent);
+            else drawCell (g, cells[1], bpmText (tempo), tapVisible ? "" : "BPM");
         }
         // signature + groove
         if (! cells[2].isEmpty())
@@ -480,7 +482,7 @@ public:
             for (int i = 1; i < taps.size(); ++i) sum += taps[i] - taps[i - 1];
             // Only shown while tapping — the project tempo is NOT touched yet, so the
             // music keeps playing steadily and you can hear the beat you're tapping to.
-            pendingBpm = std::round (60000.0 / (sum / (taps.size() - 1)) * 10.0) / 10.0;
+            pendingBpm = std::round (60000.0 / (sum / (taps.size() - 1)));          // whole BPM (the project tempo)
             repaint();
         }
     }

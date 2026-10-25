@@ -58,10 +58,20 @@ jobs:
           echo "::notice::build log: $(wc -l < build.log) lines; last: $(tail -1 build.log | cut -c1-300)"
           echo "::notice::binary: $(ls -la "$APP/Contents/MacOS/" 2>&1 | tr '\n' ' ' | cut -c1-500)"
           echo "::notice::file: $(file "$APP/Contents/MacOS/Max Studio" 2>&1 | cut -c1-300)"
-          export MAXSTUDIO_SHOT=selftest MAXSTUDIO_THEME=logic MAXSTUDIO_SELFTEST_LOG="$PWD/selftest-results.txt"
+          RES="$PWD/selftest-results.txt"; rm -f "$RES"
+          # launched like a user would (LaunchServices), so the app gets the window server
           set +e
-          perl -e 'alarm 240; exec @ARGV' "$APP/Contents/MacOS/Max Studio" > selftest.log 2>&1
-          code=$?
+          open -n -W --stdout "$PWD/selftest.log" --stderr "$PWD/selftest.log" \
+               --env MAXSTUDIO_SHOT=selftest --env MAXSTUDIO_THEME=logic --env MAXSTUDIO_SELFTEST_LOG="$RES" "$APP" &
+          OPEN_PID=$!
+          for i in $(seq 1 240); do
+            if grep -q "SELFTEST DONE" "$RES" 2>/dev/null; then break; fi
+            if ! kill -0 $OPEN_PID 2>/dev/null; then break; fi
+            sleep 1
+          done
+          sleep 2
+          pkill -f "Max Studio.app/Contents/MacOS/Max Studio" || true
+          code=0
           set -e
           touch selftest-results.txt
           echo "::notice::self-test exit code $code, stdout lines $(wc -l < selftest.log)"

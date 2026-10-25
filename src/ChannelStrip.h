@@ -238,6 +238,8 @@ public:
         fader.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
         dbLabel.setJustificationType (Justification::centred);
         dbLabel.setFont (FontOptions (11.0f));
+        dbLabel.setInterceptsMouseClicks (false, false);      // a click on it = type the fader value (handled by the strip)
+        dbLabel.setTooltip ("Click: type the level (+3 / -3 = change, -6 = set)");
         meter.showScale = (style == Style::master);
 
         for (auto* b : { &muteB, &soloB, &recB }) { addAndMakeVisible (b); b->setClickingTogglesState (false); }
@@ -902,8 +904,53 @@ public:
             SpectrumWindow::show();
     }
 
+    // the fader's dB read-out: click = type how much up / down (or the value)
+    void askFaderValue (Rectangle<int> area)
+    {
+        auto vp = volume;
+        if (vp == nullptr) return;
+        te::Plugin::Ptr keep (vp);
+        UI::askValue (localAreaToGlobal (area), "Fader (dB)", UI::dbToString (vp->getVolumeDb()), "+3 / -3 = change   -6 = set   -inf = off",
+                      [this, keep, vp] (const String& t)
+        {
+            if (auto v = UI::parseValueEdit (t, vp->getVolumeDb(), -100.0, 6.0))
+            {
+                project.getEdit().getUndoManager().beginNewTransaction ("Fader");
+                vp->setVolumeDb ((float) *v);
+                updateDb();
+            }
+        });
+    }
+
+    void askPanValue (Rectangle<int> area)
+    {
+        auto vp = volume;
+        if (vp == nullptr) return;
+        te::Plugin::Ptr keep (vp);
+        auto cur = roundToInt (vp->getPan() * 100.0f);
+        UI::askValue (localAreaToGlobal (area), "Pan (-100 left ... 100 right)", String (cur), "L30 / R30 or -30 / 30   0 = centre",
+                      [this, keep, vp] (const String& t)
+        {
+            auto txt = t.trim().toUpperCase();
+            double v = 0;
+            if (txt.startsWith ("L")) v = -txt.substring (1).getDoubleValue();
+            else if (txt.startsWith ("R")) v = txt.substring (1).getDoubleValue();
+            else if (txt.containsAnyOf ("0123456789")) v = txt.getDoubleValue();
+            else return;
+            project.getEdit().getUndoManager().beginNewTransaction ("Pan");
+            vp->setPan ((float) jlimit (-1.0, 1.0, v / 100.0));
+            repaint();
+        });
+    }
+
     void mouseDown (const MouseEvent& e) override
     {
+        if (dbLabel.isVisible() && dbLabel.getBounds().contains (e.getPosition()) && ! e.mods.isPopupMenu()) { askFaderValue (dbLabel.getBounds()); return; }
+        if (style == Style::mixer && e.getNumberOfClicks() == 1 && ! e.mods.isPopupMenu())
+        {
+            if (cLevelLcd.contains (e.getPosition()) && e.x < cLevelLcd.getCentreX()) { askFaderValue (cLevelLcd); return; }
+            if (cPanLcd.contains (e.getPosition())) { askPanValue (cPanLcd); return; }
+        }
         if (onSelect && ! isMaster) onSelect (currentTrack.get());
         if (isMaster && ! project.masterSelected) { project.selectMaster(); repaint(); }
 
@@ -929,6 +976,23 @@ public:
             {
                 if (sr.plugin == nullptr) { showAddSendMenu(); return; }
                 if (e.mods.isPopupMenu()) { if (sr.plugin) showSendMenu (sr.plugin); return; }
+                // a click on the level (right part of the row) = type the send level
+                if (e.x > sr.area.getX() + sr.area.getWidth() * 0.55f && e.getNumberOfClicks() == 1)
+                {
+                    te::Plugin::Ptr keep (sr.plugin);
+                    auto* send = sr.plugin;
+                    UI::askValue (localAreaToGlobal (sr.area), "Send level (dB)", UI::dbToString (send->getGainDb()), "+3 / -3 = change   -6 = set   -inf = off",
+                                  [this, keep, send] (const String& t)
+                    {
+                        if (auto v = UI::parseValueEdit (t, send->getGainDb(), -60.0, 6.0))
+                        {
+                            project.getEdit().getUndoManager().beginNewTransaction ("Send level");
+                            send->setGainDb ((float) *v);
+                            triggerAsyncUpdate();
+                        }
+                    });
+                    return;
+                }
                 else { draggingSend = sr.plugin; dragStartDb = sr.plugin ? sr.plugin->getGainDb() : 0.0f; }
                 return;
             }

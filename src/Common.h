@@ -457,6 +457,53 @@ namespace UI
         return String (db, 1);
     }
 
+    // Typed values everywhere (fader, send, pan...): "+3" / "-3" = change by, "=-6" or "6" = set to, "-inf" = off.
+    // Returns the new value, or nothing when the text was not a number.
+    inline std::optional<double> parseValueEdit (String t, double current, double lo, double hi)
+    {
+        t = t.trim().replace (",", ".").removeCharacters (" dBdbLR%");
+        if (t.isEmpty()) return {};
+        if (t.containsIgnoreCase ("inf")) return lo;
+        bool absolute = t.startsWithChar ('=');
+        if (absolute) t = t.substring (1);
+        bool relative = ! absolute && (t.startsWithChar ('+') || t.startsWithChar ('-'));
+        if (! t.containsAnyOf ("0123456789")) return {};
+        auto v = t.getDoubleValue();
+        return jlimit (lo, hi, relative ? current + v : v);
+    }
+
+    // a small box at `screenArea` to type a value in; Enter applies, Esc / clicking away cancels
+    inline void askValue (Rectangle<int> screenArea, const String& title, const String& current, const String& hint,
+                          std::function<void (const String&)> apply)
+    {
+        struct Box : public Component
+        {
+            Box (const String& t, const String& cur, const String& h, std::function<void (const String&)> fn) : title (t), hint (h), onApply (std::move (fn))
+            {
+                addAndMakeVisible (ed);
+                ed.setText (cur, false);
+                ed.setJustification (Justification::centred);
+                ed.setFont (FontOptions (15.0f, Font::bold));
+                ed.onReturnKey = [this] { auto txt = ed.getText(); auto fn = onApply; if (auto* cb = findParentComponentOfClass<CallOutBox>()) cb->dismiss(); if (fn) fn (txt); };
+                ed.onEscapeKey = [this] { if (auto* cb = findParentComponentOfClass<CallOutBox>()) cb->dismiss(); };
+                setSize (200, 78);
+            }
+            void paint (Graphics& g) override
+            {
+                g.setColour (P().text); g.setFont (FontOptions (11.0f, Font::bold));
+                g.drawText (title, getLocalBounds().removeFromTop (18).reduced (6, 0), Justification::centredLeft);
+                g.setColour (P().text3); g.setFont (FontOptions (9.5f));
+                g.drawText (hint, getLocalBounds().removeFromBottom (18).reduced (6, 0), Justification::centredLeft, true);
+            }
+            void resized() override { ed.setBounds (getLocalBounds().reduced (6, 20)); }
+            void visibilityChanged() override { if (isVisible()) MessageManager::callAsync ([sp = SafePointer<Box> (this)] { if (sp) { sp->ed.grabKeyboardFocus(); sp->ed.selectAll(); } }); }
+            String title, hint;
+            TextEditor ed;
+            std::function<void (const String&)> onApply;
+        };
+        CallOutBox::launchAsynchronously (std::make_unique<Box> (title, current, hint, std::move (apply)), screenArea, nullptr);
+    }
+
     inline Font font (float size, bool bold = false)
     {
         return FontOptions (size, bold ? Font::bold : Font::plain);
