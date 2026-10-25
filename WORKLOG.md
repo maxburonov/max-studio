@@ -1,0 +1,281 @@
+# Max Studio — ish jurnali (20 okt dan)
+
+Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Mac'ga hali yuborilmagan.
+
+## 1. Mixer kanali — Pro Tools nisbati
+- Fader bloki kanalning ~1/3 qismi (170–260 px), ortiqcha joy insert (16 tagacha) va send (12 tagacha) qatorlariga.
+- dB shkalasida yaqin yozuvlar ustma-ust tushmaydi.
+
+## 2. Control Bar and Display — qaytadan qurildi
+- Transport: Go to Beginning, ◀◀ / ▶▶ (bir takt, bosib tursa davom etadi), Stop, Play, Record.
+- Rejimlar: Cycle, Metronom, Count-in (o'ng tugma — uzunlik), Autopunch.
+- Display: katta pozitsiya (bar . beat . div . tick) va ostida katta soat 00:00:00.000.
+  O'ng tugma: Bars and Time / Bars / Time. Ikki marta bosish: bar yoki vaqt yozib o'tish.
+- Tempo (TAP), o'lcham + groove, tonallik, Cycle L/R, holat chiroqlari.
+- Customize Control Bar and Display: har qism alohida, Apply / Save Defaults.
+
+## 3. Freeze (Track menyusi, Action List)
+- "Freeze track": trek instrument + pluginlari bilan audioga render qilinadi, pluginlar o'chadi, CPU bo'shaydi.
+  Yana bosilsa — Unfreeze. Muzlatilgan trek sarlavhasida ko'kish tus va "FROZEN" yorlig'i.
+
+## 4. Capture MIDI (Track menyusi, Action List)
+- Record bosilmagan bo'lsa ham, klaviaturada oxirgi 30 s ichida chalingan narsa MIDI klip bo'lib tushadi.
+
+## 5. Clip FX
+- Klipga o'ng tugma → Clip FX → "Add plugin to this clip…": plugin qidiruvi ochiladi, tanlangan plagin faqat shu klipga qo'yiladi.
+- Clip FX menyusida har plagin: Open / Bypass / Remove. Klip ustida "FX 2" kabi belgi.
+
+## 6. New Tracks oynasi ("+" tugmasi)
+- Tur: Audio / Instrument / Bus / Folder; soni 1–16; nomi (bir nechta bo'lsa raqamlanadi); kirish (Input);
+  Record-enable; instrument uchun qidiruvni ochish.
+
+## 7. Ripple edit (Option+P, Edit → Ripple edit)
+- Off / Per track / All tracks. Klip yoki marquee oralig'i o'chirilsa, keyingi kliplar chapga surilib bo'shliq yopiladi.
+
+## 8. Razor (marquee) bilan Cut / Copy / Paste
+- Marquee bilan bir nechta trek bo'ylab oraliq belgilansa: ⌘X kesadi, ⌘C nusxa oladi (faqat oraliq ichidagi qismlar), ⌘V playhead'ga qo'yadi.
+- ⌘X oddiy kliplar uchun ham ishlaydi (ripple bilan).
+
+## 9. MIDI Learn (Track menyusi)
+- "MIDI Learn" yoqiladi → plagin knobi yoki faderni qimirlating → kontrollerdagi knobni buring: bog'lanadi.
+- "MIDI controller mappings…" oynasi: barcha bog'lanishlar ro'yxati, keraksizini Remove.
+- Buning uchun loyiha MIDI kontrollerlar uchun "faol loyiha" deb belgilanadi (avval CC'lar umuman yetib bormasdi).
+
+## 10. Menyu qatorida sample rate
+- Menyu oxirida [48 kHz]; bosilsa qurilmaning chastotalari ro'yxati — tanlab almashtirish, Audio settings.
+
+## 11. Channel Rack transient shaper to'liq
+- Attack, Sustain + yangi Speed (tez = faqat zarba, sekin = butun tana), Mix, "Per hit / Smooth" rejimi, Clip guard (zarba hech qachon clip bo'lmaydi).
+
+## 13. Arranger track (View → Arranger Track, ⌥⇧A)
+- Treklar ustida qo'shiq bo'limlari: Intro, Verse, Pre-Chorus, Chorus, Bridge, Break, Drop, Outro (rangli).
+- O'ng tugma: bo'lim qo'shish — cycle'dan yoki playhead'dan (4/8/16 takt); ikki marta bosish — yangi bo'lim yoki nomini o'zgartirish.
+- Bo'limni sudrash — ichidagi barcha treklardagi musiqa bilan birga ko'chadi (qo'shiq tartibi o'zgaradi); ⌥ bilan sudrash — nusxa.
+- Duplicate (qo'shiq uzayadi), Delete with its music (qo'shiq yopiladi), Select everything in it, Set the cycle to it.
+- Hozircha faqat kliplar ko'chadi; automation nuqtalari va tempo o'zgarishlari joyida qoladi.
+
+## 12. Mavzu macOS'ga qarab jonli almashadi
+- Settings → Appearance → System tanlansa, macOS light/dark almashganda dastur ham darrov almashadi.
+
+## 14. Sample chop (Item → "Chop sample to Channel Rack", Action List)
+- Tanlangan audio klip (loop yoki sample) zarbalar bo'yicha kesiladi; har bo'lak Channel Rack'da alohida kanal (16 tagacha),
+  sampler faqat o'sha bo'lakni chaladi — darhol step'larga terish mumkin.
+
+## 15. Item menyusida "Add Clip FX…"
+
+## 16. Tuzatish: saqlanmagan yangi loyihada tashlangan audio fayl yo'li
+- Yangi (hali saqlanmagan) loyihada audio yo'li ba'zan noto'g'ri papkaga qarab qolardi (ovoz chiqmasligi mumkin edi). Tuzatildi.
+
+## 17. Comping (takes) — Item → "Comp takes…", klip menyusi → Takes → "Comp takes…"
+- Cycle rejimida yozilgan klipning har bir take'i alohida qatorda (to'lqin ko'rinishi bilan).
+- Take ustida sudrash — qo'shiqning o'sha qismi shu take'dan chaladi; bosish — tagidagi butun bo'lak shu take'ga o'tadi.
+- Tepada natija chizig'i: qayerda qaysi take. Ulanish joylarida 5 ms crossfade. Undo ishlaydi.
+- Tuzatish: Shift+T / Takes menyusi avval fayl take'larini (loyiha bo'lmaganda yozilganlar) jimgina o'chirib yuborardi — endi to'g'ri almashtiradi.
+
+## 18. Smart Tempo (Item → Smart Tempo)
+- Metronomsiz chalingan yozuv loyiha tempini belgilaydi:
+  "Set the project tempo from the selected clip" — bitta tempo, klip birinchi zarbasi takt boshiga suriladi;
+  "Follow the playing" — har taktga tempo nuqtasi, grid ijrochining tezlashish/sekinlashishiga ergashadi (sinovda 100→110 BPM to'g'ri topildi).
+
+## 19. Piano roll: Ghost notes, Scale lock, Arpeggiator
+- Ghost: boshqa MIDI kliplarning notalari xira holda ko'rinadi (ular bilan moslab chalish uchun).
+- Lock: yangi va surilgan notalar loyiha tonalligi gammasiga yopishadi (akkord shtampi ham).
+- Arp: tanlangan (yoki barcha) akkordlar Up / Down / Up-Down / Random yugurishga aylanadi; 1/8, 1/16, 1/16T, 1/32; 1 yoki 2 oktava.
+
+## 20. Trek ikonkalari kutubxonasi (trekka o'ng tugma → Icon)
+- Toifalar: Drums, Percussion, Bass, Guitar, Keyboards, Strings, Wind, Sound Effects, Other — 30 ta ikonka
+  (kick, snare, hi-hat, drum machine, shaker, clap, 808, elektro gitara, organ, pad, arfa, saksofon, fleyta, riser, vinil, xor...).
+- Custom Icons: "Add a picture…" — o'z rasmingiz (PNG/JPG) ikonka bo'ladi va keyin ham ro'yxatda turadi.
+
+## 21. Vokal: so'zma-so'z tekislash (Item → Vocal → "Align doubles word by word")
+- Avval guide vokal, keyin dubllar tanlanadi. Dubl kesilmaydi — warp nuqtalari bilan cho'ziladi/qisiladi,
+  har bir so'z, undosh va nafas guide bilan bir vaqtga tushadi (±150 ms gacha). Sinovda 30–80 ms siljishlar to'g'ri tuzaldi.
+
+## 22. Tashqi muharrir (iZotope RX va b.) to'liq
+- Endi butun fayl emas, faqat klip ishlatgan qism + har tomonda 1 s zaxira 32-bit WAV qilib ochiladi (katta faylda ham darrov).
+  RX'da ⌘S — klip avtomatik yangilanadi.
+- Options → "Choose External Editors…": 1- va 2-muharrirni tanlash; Action List'da "Open in External Editor 2".
+- Tuzatish: muharrir hali tanlanmaganda ⌥⇧⌘E ilovani yiqitishi mumkin edi.
+
+## 23. File → Versions
+- "Save New Version" bilan saqlangan barcha versiyalar (nom-v02, -v03…) sana bilan, eng yangisi tepada — bosib ochish.
+
+## 24. Gain staging butun loyiha uchun (Action List)
+- "Gain Staging: Every Audio Clip in the Project": barcha audio kliplar ~-18 dBFS RMS ga keltiriladi, faderlar o'zgarmaydi.
+
+## 25. Audio → MIDI (Item → Convert audio to MIDI)
+- Melody: vokal / bas / lead chizig'i notalarga aylanadi (pitch tracking) — sinovda 4 nota aniq topildi.
+- Drums: drum loop → kick (C1), snare (D1), hi-hat (F#1) — sinovda 8 zarbaning 8 tasi to'g'ri.
+- Natija klip ostidagi yangi MIDI trekda, vaqti klip bilan bir xil.
+
+## 26. Arrange oynasida bo'sh joyda ham setka
+- Treklar tugagan joydan pastgacha takt / zarba / grid chiziqlari chiziladi.
+
+## 27. Grid 1 … 1/128 va Swing papkasi
+- Display'dagi o'lcham katakchasini bosing: tepada Grid (1 bar, 1/2, 1/4, 1/8, 1/16, 1/32, 1/64, 1/128), ostida "Time signature".
+- Barcha groove'lar, MPC Swing va boshqalar alohida "Swing / Groove" papkasida — bosilganda ochiladi.
+- Options → Grid menyusi; 6 = 1/64, 7 = 1/128. Katakcha ostida "GRID 1/16 · groove" ko'rinadi.
+
+## 28. Trek balandligi ekrangacha
+- Trek endi butun arrange oynasi balandligigacha kattalashadi (avval 300 px edi).
+
+## 29. Chap tepadagi tugmalar
+- "?", Mixer va Editors (qalam) tugmalari olib tashlandi (F3 / F7 / menyu orqali qoladi).
+- Qolgan Inspector va Toolbar ikonkalari Max Studio uslubida qayta chizildi.
+
+## 30. Trek ikonkasi markazda va katta
+- Ikonka sarlavhaning chap tomonida alohida ustunda, trek balandligi bo'yicha vertikal markazda.
+- Trek kattalashsa ikonka ham kattalashadi (72 px gacha), kichraysa kichrayadi; katta holatda trek rangidagi yumshoq kvadrat fon.
+
+## 31. F3 mixer: master qisqarmaydi
+- Mixerdagi master asosiy oynadagi kenglikda turadi (asosiy oynada splitter bilan o'zgartirilgani saqlanadi).
+
+## 32. Plugin oynalari ustda turadi
+- VST / VSTi / AU oynasi DAW'ning boshqa joyiga bosilganda orqaga tushib qolmaydi — yopguningizcha ustda.
+- Faqat Max Studio faol bo'lganda ustda: boshqa dasturga o'tsangiz, ularning ustiga chiqib olmaydi.
+
+## 33. ⌘ + sudrash = yangi MIDI region
+- Trekning bo'sh joyida ⌘ bosib sudrasangiz, setkaga yopishgan MIDI region chiziladi (sudrash paytida ko'rinadi).
+- MIDI klipni ikki marta bosish — piano roll ochiladi.
+
+## 34. Klipga o'ng tugma = to'liq Item menyusi
+- Klip menyusining pastida "ITEM" bo'limi: yuqoridagi Item menyusidagi barcha funksiyalar (quantize, vocal, Melodyne,
+  strip silence, chop, audio→MIDI, comp, smart tempo, glue...). Bosilgan klip avtomatik tanlanadi.
+
+## 35. Glue (⌘J, Item → Glue Items)
+- Audio: bir trekdagi tanlangan kliplar bitta yangi WAV faylga render qilinadi (klip gain, fade va bo'shliqlar bilan,
+  trek effektlarisiz), eskilari o'rniga bitta klip. Fayl loyiha papkasidagi "Audio Files"ga yoziladi.
+- MIDI: kliplarning notalari bitta MIDI klipga birlashadi (klip chetidan tashqaridagi yashirin notalar olinmaydi).
+- Undo ishlaydi.
+
+## 36. ⌥ (Option) klip ustida
+- ⌥ bosib klip ustiga borilsa, kursor tagida ↔ strelka chiqadi.
+- ⌥ + bosish = o'sha joydan kesish (setka chizig'iga yaqin bo'lsa unga yopishadi).
+- ⌥ + sudrash = klip joyida qoladi, ichidagi audio / notalar silliq suriladi (Shift endi bu ishni qilmaydi).
+
+## 37. Fade va crossfade menyusi (fade ustida o'ng tugma)
+- Fade in/out: Linear, Exponential (convex), Logarithmic (concave), S-curve; Length (5 ms … 2 bars);
+  Tape start / Tape stop (ovoz emas, tezlik o'zgaradi); Remove fade.
+- Crossfade: Equal power (musiqa uchun), Equal gain (bir xil tovush uchun), S-curve, Fast; Length; Remove crossfade.
+- Klipda chizilgan fade egri chizig'i tanlangan turga mos ko'rinadi.
+
+## 38. Yangi dizayn "Max 2026" (standart mavzu)
+- Ranglar: to'q ko'k-qora fon binafsha tus bilan, lavanda / indigo urg'u va yumshoq yorug'lik (glow), yalpiz-yashil va pushti-qizil.
+- Settings → Appearance: Max 2026 (standart), Match system (macOS Dark → Max 2026, Light → Studio Grey), Dark, Studio Grey.
+  ⌥⌘T aylantiradi: Max 2026 → Studio Grey → Dark. Eski mavzular o'zgarmagan.
+- Kliplar: to'q shishasimon karta, klip rangidagi yorug' sarlavha, to'lqin / notalar yorqin; tanlanganda lavanda halqa.
+- Trek sarlavhalari: alohida yumaloq kartalar, rangli "pill", tanlanganda lavanda chegara.
+- Control bar: yumaloq tugmalar, yoqilganda yumshoq porlash; display atrofida lavanda nur, panel ortida binafsha tuman.
+- Mixer kanallari: yumaloq kartalar, tepasida trek rangidan yengil yorug'lik, fader ostida lavanda "daraja" chizig'i, och lavanda fader qopqog'i.
+- Knoblar: qalin halqa, qiymat lavanda nurda, o'rtada to'q "marvarid" va nuqta.
+- Folder trekdagi umumiy ko'rinish endi bir tekis yumshoq (avval kliplar ustma-ust qalinlashib to'q bo'lib qolardi).
+
+## 39. Chap track paneli = mixer kanali
+- Chapdagi panel endi F3 mixerdagi konsol kanali bilan bir xil: Inserts, Sends, I/O, Auto, Group, pan, I/●/S/M, fader va metr, dly/cmp.
+- Panel eni kamida 100 px (konsol joylashishi uchun).
+
+## 40. Animatsiyalar va jonli chiroqlar (Max 2026 mavzusida)
+- Trekdan ovoz o'tsa, uning kartasi trek rangida porlaydi (tez yonadi, sekin so'nadi, chiroqday), ikonka foni ham yorishadi.
+- Record yoqilgan trekda R tugmasi qizil "nafas oladi"; Solo atrofida iliq halqa; Mute bo'lgan trek xiraroq.
+- Playhead turgan klip yorishadi va chetida yorug' chiziq paydo bo'ladi.
+- Tugmalarga sichqoncha borganda rang silliq o'tadi (sakramaydi).
+- Display'da har zarbada lavanda chiroq yonib so'nadi, takt boshida yorqinroq.
+- CPU: barcha chiroqlar faqat o'zgarganda qayta chiziladi, hover taymeri tinch holatda to'xtaydi.
+
+## 41. Render — Reaper'dagidek to'lqin kuzatuvi
+- Render oynasida mix yozilayotgan paytda to'lqin chiziladi, clip bo'lgan joylar qizil; foiz, vaqt (0:43 / 2:30),
+  tezlik (23x realtime), qolgan vaqt, peak dBFS va "CLIPPING" belgisi. Cancel ishlaydi.
+- Render xatosi endi yashirilmaydi: fayl chiqmasa sababi oynada ko'rsatiladi (bo'sh oraliq, papkaga yozib bo'lmadi,
+  jim bo'lim, va h.k.), har render render.log ga yoziladi (~/Library/Application Support/Max Studio/render.log).
+
+## 42. Stretch (warp) markerlar endi ovozga ta'sir qiladi
+- Avval markerlar ko'rinardi, lekin tovush o'zgarmasdi (loyihada proxy fayllar o'chirilgani uchun engine ularni qo'llamas edi).
+- Engine tuzatildi: oddiy kliplarda ham markerlar jonli qo'llanadi (proxy kutmasdan). Sinov: 4 s dagi zarba 5 s ga surildi,
+  qolganlari mos ravishda cho'zildi / qisildi.
+- Shu tuzatish bilan "Warp transients to grid", "Audio quantize", vokal "Align doubles word by word" ham haqiqatda eshitiladi.
+
+## 43. AI (1-qism): trekda nima borligini eshitib aniqlash, nom, ikonka va rang
+- Audio tasnifi kompyuterning o'zida, model yuklamasdan, bir zumda: Kick, Snare, Hats, Drums (loop), 808, Bass, Vocals,
+  Backing Vocals, Keys, Synth, Pad, Guitar, Strings, Brass, FX.
+- Avval fayl nomiga qaraydi ("Lead Vox.wav", "BD_01", "hh loop"...), nom aniq bo'lmasa tovushni tinglaydi:
+  past/o'rta/yuqori chastota ulushi, zarbalar soni, ohang (pitch) bor-yo'qligi, notalar orasida sirpanish (vokal belgisi),
+  dinamika, shovqinlilik.
+- Track → ✦ AI menyusi (va Action List):
+  "Name, icon & colour tracks" (faqat "Audio 3" kabi standart nomlilarni), "Rename every audio track", "Name the selected tracks",
+  "What is on this track?" (tur + nega shunday deb o'ylagani + ishonch % + BPM + tonallik).
+- Audio faylni bo'sh joyga tashlaganda yangi trek avtomatik nomlanadi, ikonka va rang oladi (Track → AI menyusida o'chirsa bo'ladi).
+  Bir xil nomlar raqamlanadi: Vocals, Vocals 2. Undo ishlaydi. Klip ranglari ham trek rangiga ergashadi.
+- Sinov: neytral nomli 8 ta tovush (kick, hi-hat, drum loop, bas, vokalga o'xshash chiziq, klavish, pad, shovqin sweep) — 8 tasi to'g'ri.
+
+## 44. AI (2-qism): MIDI yasash (Track → ✦ AI → MAKES MIDI, Action List)
+- Drum beat into the Channel Rack: Trap, Boom Bap, House, Pop, Reggaeton, Afrobeats.
+  Kanallar nomidan / ikonkasidan kim kimligini biladi (Kick, Snare, Clap, Hat, Open Hat, Perc), joriy patternga yozadi,
+  eskisini "Beat A (before AI)" deb saqlab qo'yadi. Har bosganda boshqacha variant: tasodifiy qo'shimcha zarbalar,
+  velocity jonli, trap'da hi-hat roll'lar, sekin uslublarda ozgina swing, 4 taktli patternda snare fill.
+- Chord progression in the project key: pop / hip-hop / R&B'da ishlaydigan progressiyalar (masalan Cm - Fm - Ab - Gm),
+  har taktga bitta akkord, chord track'ka yoziladi (ochilib ko'rinadi); instrument trek tanlangan bo'lsa,
+  o'sha trekka silliq ovoz yetaklovchi (voice-led) akkordlar MIDI qilib ham yoziladi.
+- Bass line on the selected track: "808 on the kick" (Channel Rack'dagi kick qayerda bo'lsa 808 o'sha yerda,
+  nota keyingi zarbagacha cho'ziladi, akkord ildiziga ergashadi, E1–D#2 oralig'ida), "Bass in 8ths", "Root and fifth".
+  Chord track bo'sh bo'lsa, avval progressiya o'zi yasaladi.
+- Oraliq: cycle yoqilgan bo'lsa cycle, aks holda playhead turgan taktdan 8 takt. Hammasi Undo bilan qaytadi.
+
+## 45. AI (3-qism): qo'shiq strukturasi (Track → ✦ AI → SONG STRUCTURE, Arranger track'ka yoziladi)
+- "Find the parts of the song": loyihada qaysi takta qaysi treklar chalayotganini o'qiydi (MIDI'da haqiqiy notalar,
+  audio'da kliplar) va qismlarni belgilaydi: Intro, Verse, Pre-Chorus, Chorus, Bridge, Break, Outro.
+  Eng to'la qismlar — Chorus, chetlardagi yupqalari — Intro / Outro, xorusdan keyingi kech yupqa qism — Bridge.
+  Sinov: Intro 4 · Verse 8 · Chorus 8 · Verse 8 · Chorus 8 · Outro 4 qilib yig'ilgan loyihada aynan shunday topildi.
+- "Lay out a song form": Pop, Hip-hop, EDM, R&B, Short / TikTok tayyor shakllari (masalan Hip-hop: Intro 4, Hook 8,
+  Verse 16, Hook 8, Verse 16, Hook 8, Outro 4), oxirgi qismdan keyin qo'shiladi, umumiy davomiylik ham yoziladi.
+- Arranger track avtomatik ochiladi; bo'limlarni keyin sudrab, nusxa olib, o'chirib ishlatish mumkin. Undo bor.
+
+## 46. AI (4-qism): birinchi mix balansi (Track → ✦ AI → MIX → "Balance the mix")
+- Har trekning haqiqiy balandligini o'lchaydi (audio kliplar gain bilan, Channel Rack'dagi sample'lar) va trek turiga qarab
+  faderni zamonaviy mixdagidek joyga qo'yadi: kick / 808 / vokal tepada, snare biroz pastda, hats, pad, FX ancha pastda.
+- Stereo: hats biroz o'ngga, perkussiya va dubllar / gitaralar chap-o'ngga navbatma-navbat, keys biroz chapga.
+- Faqat fader va pan o'zgaradi, Undo bilan qaytadi. Instrument (VSTi) treklarga hozircha tegmaydi (ularni o'lchash uchun avval render kerak).
+- Sinov: 14 ta trek o'lchandi va joylandi, 5 tasi panoramaga yoyildi.
+
+## 47. Max 2026 rangi to'qroq / kulrangroq
+- Lavanda urg'u qora-kulrangga yaqinlashtirildi (0x6e7090 / 0xa3a5bc), porlash ham xiraroq kulrang-lavanda,
+  tanlangan trek foni va display matni ham shunga moslandi.
+
+## 48. Animatsiyalar endi hamma mavzularda (Studio Grey, Dark ham)
+- Har mavzu o'z asosiy rangida qoladi; jonli chiroqlar, record pulsi, solo halqasi, ijrodagi klipning yorishishi,
+  tugmalarda silliq hover va display'dagi zarba chirog'i Studio Grey va Dark'da ham ishlaydi
+  (klassik mavzularda trek sarlavhasi trek rangida yengil tuslanadi, rangli chiziq yorishadi).
+
+## 49. Cycle — tushunarli qilindi
+- Ruler'ning tepa qismi endi alohida "cycle chizig'i": u yerda sudrasangiz cycle chiziladi (setkaga yopishadi), cycle'ni
+  o'rtasidan sudrasangiz ko'chadi, chetlaridan sudrasangiz kattalashadi / kichrayadi, ustiga bir bosish — yoqish / o'chirish.
+  Cycle ichida "CYCLE 4 bars" yozuvi; treklar ustida ham cycle oralig'i xira ko'rinadi.
+- Cycle tugmasi: cycle hali chizilmagan bo'lsa, tanlangan klip / marquee'dan yoki playhead turgan joydan 4 taktlik cycle yasaydi.
+  (Avval bo'sh oraliqni yoqib, hech narsa ko'rinmasdi.)
+- P: tanlangan klip(lar), marquee bilan belgilangan oraliq yoki playhead turgan takt — cycle bo'ladi va cycle yoqiladi.
+  (Edit menyusida "Cycle the Selection".)
+
+## 50. Bir nechta faylni birdan tashlaganda — "Insert Multiple Media Items" (Reaper'dagidek)
+- 2 va undan ko'p audio fayl tashlansa so'raydi:
+  1) Same time position on separate tracks — hammasi bir vaqtda, har biri alohida trekda (birinchisi tashlangan trekka,
+     qolganlari uning ostida yangi treklarga);
+  2) Sequential time positions on a single track — bitta trekda ketma-ket;
+  3) Same time position in fixed lanes on a single track — bitta trekda bitta klip, har fayl alohida take (lane):
+     o'ng tugma → Takes → Comp takes bilan eng yaxshi qismlarini tanlash, Shift+T bilan almashtirish.
+- Oxirgi tanlov eslab qolinadi, Enter = OK, Esc = Cancel. Undo bitta qadamda qaytaradi.
+- Tuzatish: avval bir nechta fayl tashlansa hammasi bitta trekka bir joyning ustiga tushib qolardi.
+
+## 51. Vocal bo'limi olib tashlandi
+- Item → Vocal menyusi (Reduce breaths, De-ess helper, Vocal rider, All three, Align doubles...), Track menyusidagi
+  "Add harmony track" va "Vocal chain", Action List'dagi Vocal toifasi va Vocal.h kodi butunlay o'chirildi.
+  (Mac'dagi src/Vocal.h fayli endi hech qayerda ishlatilmaydi, o'chirib tashlasangiz bo'ladi.)
+
+## 52. F3 mixer: master metri
+- Master metri endi har doim joriy playback kontekstiga ulanadi. Loyiha ochilganda yoki audio qurilma almashganda kontekst
+  yangidan yaratiladi; mixerdagi master eski kontekstni tinglab qolib, yashil metr harakatsiz turardi.
+
+## 53. Melodyne (ARA) tahrirlari klip bilan birga ko'chadi
+- Melodyne'da tozalangan klipni nusxa qilsangiz (⌘C/⌘V, ⌘D duplicate, marquee bilan kesib-qo'yish) yoki Arranger'da
+  bo'limni (masalan Chorus) boshqa joyga sudrab ko'chirsangiz / nusxa olsangiz, Melodyne o'zgarishlari endi yangi klipga ham o'tadi.
+- Sabab: bizning nusxalash yo'llarimiz klipni Melodyne arxivisiz ko'chirardi, yangi klip "toza" Melodyne bilan ochilardi.
+  Endi nusxadan oldin plaginning holati klipga arxivlanadi va yangi klip ochilganda o'sha holat tiklanadi
+  (asl klip esa o'z jonli holatida qoladi).

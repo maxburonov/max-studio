@@ -1,0 +1,6 @@
+build/
+build-mac/
+build-*/
+.transfer/
+.DS_Store
+*.xcuserstate

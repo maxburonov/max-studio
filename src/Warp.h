@@ -1,0 +1,372 @@
+#pragma once
+// included from Arrange.h (after ChordTrack.h)
+
+//==============================================================================
+// Warp: reads a sample's tempo and key, and makes it follow the project:
+//  - tempo  : auto-tempo (stretched to the project tempo, follows tempo changes)
+//  - key    : transposed to the project key (relative major/minor understood)
+//  - chords : cut at each chord of the chord track, each part transposed to the chord root
+//  - grid   : warp markers on the transients, moved onto the grid (no cuts)
+namespace Warp
+{
+    struct Info
+    {
+        double bpm = 0, length = 0, beats = 0;
+        bool bpmFromName = false, oneShot = false;
+        int root = -1;            // 0..11
+        bool minor = false;
+        float keyConfidence = 0;  // Pearson correlation of the best key profile
+    };
+
+    inline const char* names[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+
+    inline String keyName (int root, bool minor) { return root < 0 ? String ("?") : String (names[root % 12]) + (minor ? "m" : ""); }
+
+    // "Cm", "F#", "Bb", "A#m" -> root / minor
+    inline bool parseKey (const String& k, int& root, bool& minor)
+    {
+        root = -1; minor = false;
+        if (k.isEmpty()) return false;
+        auto rootLen = k.length() > 1 && (k[1] == '#' || k[1] == 'b') ? 2 : 1;
+        auto r = k.substring (0, rootLen);
+        const char* alt[] = { "C", "Db", "D", "D#", "E", "F", "Gb", "G", "G#", "A", "A#", "B" };
+        for (int i = 0; i < 12; ++i) if (r == names[i] || r == alt[i]) root = i;
+        auto q = k.substring (rootLen);
+        minor = q.startsWith ("m") && ! q.startsWith ("maj");
+        return root >= 0;
+    }
+
+    inline int wrap6 (int st) { st %= 12; if (st > 6) st -= 12; if (st < -5) st += 12; return st; }
+
+    //==============================================================================
+    inline bool readMono (te::Engine& engine, const File& f, std::vector<float>& out, double& rate, double maxSeconds = 90.0)
+    {
+        std::unique_ptr<AudioFormatReader> reader (engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f));
+        if (reader == nullptr) return false;
+        rate = reader->sampleRate;
+        auto len = (int) std::min<int64> (reader->lengthInSamples, (int64) (rate * maxSeconds));
+        if (len <= 0) return false;
+        AudioBuffer<float> buf ((int) jmax (1u, reader->numChannels), len);
+        reader->read (&buf, 0, len, 0, true, true);
+        out.assign ((size_t) len, 0.0f);
+        auto g = 1.0f / (float) buf.getNumChannels();
+        for (int ch = 0; ch < buf.getNumChannels(); ++ch)
+        {
+            auto* d = buf.getReadPointer (ch);
+            for (int i = 0; i < len; ++i) out[(size_t) i] += d[i] * g;
+        }
+        return true;
+    }
+
+    // onset strength (log-energy flux), hop = 512
+    inline std::vector<float> onsetEnvelope (const std::vector<float>& a, int hop)
+    {
+        std::vector<float> env, flux;
+        for (size_t s = 0; s + (size_t) hop <= a.size(); s += (size_t) hop)
+        {
+            double e = 0;
+            for (int i = 0; i < hop; ++i) e += a[s + (size_t) i] * a[s + (size_t) i];
+            env.push_back ((float) std::log10 (1.0e-9 + e / hop));
+        }
+        flux.assign (env.size(), 0.0f);
+        for (size_t i = 1; i < env.size(); ++i) flux[i] = jmax (0.0f, env[i] - env[i - 1]);
+        // remove the local mean so steady parts don't count
+        std::vector<float> out (flux.size(), 0.0f);
+        const int w = 8;
+        for (size_t i = 0; i < flux.size(); ++i)
+        {
+            float m = 0; int n = 0;
+            for (int k = -w; k <= w; ++k)
+                if (auto j = (int) i + k; j >= 0 && j < (int) flux.size()) { m += flux[(size_t) j]; ++n; }
+            out[i] = jmax (0.0f, flux[i] - m / (float) jmax (1, n));
+        }
+        return out;
+    }
+
+    inline double estimateBpm (const std::vector<float>& a, double rate, double length)
+    {
+        const int hop = 512;
+        auto env = onsetEnvelope (a, hop);
+        if (env.size() < 64) return 0;
+        const double fps = rate / hop;
+        auto ac = [&] (double lag)
+        {
+            auto l0 = (int) lag; auto fr = (float) (lag - l0);
+            double s = 0;
+            for (size_t i = 0; i + (size_t) l0 + 1 < env.size(); ++i)
+                s += env[i] * (env[i + (size_t) l0] * (1.0f - fr) + env[i + (size_t) l0 + 1] * fr);
+            return s / (double) (env.size() - (size_t) l0);
+        };
+        double best = 0, bestBpm = 0;
+        for (double bpm = 60.0; bpm <= 200.0; bpm += 0.25)
+        {
+            auto lag = 60.0 * fps / bpm;
+            // beat + its double and half (comb), weighted toward 80..160
+            auto score = ac (lag) + 0.5 * ac (lag * 2.0) + 0.25 * ac (lag * 4.0);
+            auto w = std::exp (-0.5 * std::pow (std::log2 (bpm / 118.0) / 0.9, 2.0));
+            score *= w;
+            if (score > best) { best = score; bestBpm = bpm; }
+        }
+        if (bestBpm <= 0) return 0;
+        // a loop: its length is a whole number of bars -> exact tempo
+        for (int beats : { 4, 8, 16, 32, 64 })
+        {
+            auto b = beats * 60.0 / length;
+            for (auto cand : { bestBpm, bestBpm * 2.0, bestBpm * 0.5 })
+                if (b >= 70.0 && b <= 185.0 && std::abs (b - cand) / cand < 0.05) return b;
+        }
+        return std::round (bestBpm * 2.0) / 2.0;
+    }
+
+    // Krumhansl-Kessler key profiles
+    inline void estimateKey (const std::vector<float>& a, double rate, Info& info)
+    {
+        constexpr int order = 13, N = 1 << order;
+        dsp::FFT fft (order);
+        std::vector<float> win ((size_t) N), data ((size_t) N * 2);
+        for (int i = 0; i < N; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * i / (N - 1));
+        std::array<double, 12> chroma {};
+        for (size_t s = 0; s + (size_t) N <= a.size(); s += (size_t) N / 2)
+        {
+            std::fill (data.begin(), data.end(), 0.0f);
+            for (int i = 0; i < N; ++i) data[(size_t) i] = a[s + (size_t) i] * win[(size_t) i];
+            fft.performFrequencyOnlyForwardTransform (data.data());
+            for (int k = 1; k < N / 2; ++k)
+            {
+                auto f = k * rate / N;
+                if (f < 55.0 || f > 2000.0) continue;
+                auto pc = ((int) std::round (69.0 + 12.0 * std::log2 (f / 440.0)) % 12 + 12) % 12;
+                chroma[(size_t) pc] += std::sqrt (data[(size_t) k]);
+            }
+        }
+        const double maj[] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
+        const double mnr[] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
+        auto corr = [&] (const double* prof, int root)
+        {
+            double mx = 0, my = 0;
+            for (int i = 0; i < 12; ++i) { mx += chroma[(size_t) ((i + root) % 12)]; my += prof[i]; }
+            mx /= 12; my /= 12;
+            double sxy = 0, sxx = 0, syy = 0;
+            for (int i = 0; i < 12; ++i)
+            {
+                auto x = chroma[(size_t) ((i + root) % 12)] - mx, y = prof[i] - my;
+                sxy += x * y; sxx += x * x; syy += y * y;
+            }
+            return sxx > 0 ? sxy / std::sqrt (sxx * syy) : 0.0;
+        };
+        double best = -2;
+        for (int r = 0; r < 12; ++r)
+            for (int q = 0; q < 2; ++q)
+                if (auto c = corr (q == 0 ? maj : mnr, r); c > best) { best = c; info.root = r; info.minor = q == 1; }
+        info.keyConfidence = (float) best;
+    }
+
+    // key / tempo written in the file name win ("Loop_92bpm_Am.wav")
+    inline void fromName (const String& name, Info& info)
+    {
+        auto tokens = StringArray::fromTokens (name.replace ("bpm", " bpm ", true).replace ("BPM", " bpm "), " _-.()[]", {});
+        for (int i = 0; i < tokens.size(); ++i)
+        {
+            auto t = tokens[i];
+            if (t.containsOnly ("0123456789.") && t.getDoubleValue() >= 60.0 && t.getDoubleValue() <= 200.0
+                 && (tokens[i + 1].equalsIgnoreCase ("bpm") || ! t.contains (".")))
+            { info.bpm = t.getDoubleValue(); info.bpmFromName = true; }
+            int r; bool m;
+            auto next = tokens[i + 1].toLowerCase();
+            bool spelledOut = next == "maj" || next == "major" || next == "min" || next == "minor";
+            auto tt = spelledOut ? t + (next.startsWith ("min") ? "m" : "") : t;
+            bool looksLikeKey = t.length() >= 1 && t.length() <= 3 && CharacterFunctions::isUpperCase (t[0])
+                                && (spelledOut || (t.length() >= 2 && (t[1] == '#' || t[1] == 'b' || t.substring (1) == "m" || t.substring (2) == "m")));
+            if (looksLikeKey && parseKey (tt, r, m))
+            { info.root = r; info.minor = m; info.keyConfidence = 1.0f; }
+        }
+    }
+
+    inline Info analyse (te::Engine& engine, const File& f)
+    {
+        static std::map<String, Info> cache;
+        auto key = f.getFullPathName() + String (f.getLastModificationTime().toMilliseconds());
+        if (auto it = cache.find (key); it != cache.end()) return it->second;
+
+        Info info;
+        std::vector<float> a; double rate = 0;
+        if (readMono (engine, f, a, rate))
+        {
+            info.length = te::AudioFile (engine, f).getLength();
+            info.oneShot = info.length < 1.2;
+            fromName (f.getFileNameWithoutExtension(), info);
+            if (! info.bpmFromName && ! info.oneShot) info.bpm = estimateBpm (a, rate, info.length);
+            if (info.keyConfidence < 1.0f) estimateKey (a, rate, info);
+            if (info.bpm > 0) info.beats = std::round (info.length * info.bpm / 60.0 * 4.0) / 4.0;
+        }
+        cache[key] = info;
+        return info;
+    }
+
+    //==============================================================================
+    inline bool followTempo (te::WaveAudioClip& c, const Info& info)
+    {
+        if (info.bpm <= 0 || info.oneShot) return false;
+        auto& edit = c.edit;
+        auto& ts = edit.tempoSequence;
+        te::AudioFile af (edit.engine, c.getOriginalFile());
+        auto li = c.getLoopInfo();
+        li.setBpm (info.bpm, af.getInfo());
+        c.setLoopInfo (li);
+        if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
+            c.setTimeStretchMode (te::TimeStretcher::defaultMode);
+        auto start = c.getPosition().getStart();
+        auto startBeat = ts.toBeats (start);
+        auto visibleSourceSec = c.getPosition().getLength().inSeconds() * c.getSpeedRatio();
+        auto beats = jmax (0.25, visibleSourceSec * info.bpm / 60.0);
+        c.setAutoTempo (true);
+        auto end = ts.toTime (startBeat + te::BeatDuration::fromBeats (beats));
+        c.setPosition ({ { start, end }, c.getPosition().getOffset() });
+        c.state.setProperty ("maxSampleBpm", info.bpm, nullptr);
+        return true;
+    }
+
+    inline int projectKeyShift (te::Edit& edit, const Info& info)
+    {
+        int pr; bool pm;
+        if (info.root < 0 || ! parseKey (edit.state.getProperty ("maxKey", {}).toString(), pr, pm)) return 0;
+        // compare as relative majors (Am == C)
+        auto sMaj = info.minor ? (info.root + 3) % 12 : info.root;
+        auto pMaj = pm ? (pr + 3) % 12 : pr;
+        return wrap6 (pMaj - sMaj);
+    }
+
+    inline bool followKey (te::WaveAudioClip& c, const Info& info)
+    {
+        if (info.root < 0) return false;
+        int pr; bool pm;
+        if (! parseKey (c.edit.state.getProperty ("maxKey", {}).toString(), pr, pm)) return false;
+        if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
+            c.setTimeStretchMode (te::TimeStretcher::defaultMode);
+        c.setPitchChange ((float) projectKeyShift (c.edit, info));
+        c.state.setProperty ("maxSampleKey", keyName (info.root, info.minor), nullptr);
+        return true;
+    }
+
+    // Cuts the clip at every chord change and transposes each part so the sample's
+    // tonic sits on the chord root. Returns the number of parts.
+    inline int followChords (te::WaveAudioClip& c, const Info& info)
+    {
+        auto& edit = c.edit;
+        auto l = Chords::list (edit, false);
+        auto* ct = dynamic_cast<te::ClipTrack*> (c.getTrack());
+        if (ct == nullptr || info.root < 0 || ! l.isValid() || l.getNumChildren() == 0) return 0;
+        auto& ts = edit.tempoSequence;
+        if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
+            c.setTimeStretchMode (te::TimeStretcher::defaultMode);
+
+        struct Ch { double start, end; int root; };
+        std::vector<Ch> chords;
+        for (auto ch : l)
+        {
+            auto notes = Chords::notesOf (ch[Chords::nameID].toString());
+            if (notes.isEmpty()) continue;
+            auto b = (double) ch[Chords::beatID];
+            chords.push_back ({ ts.toTime (te::BeatPosition::fromBeats (b)).inSeconds(),
+                                ts.toTime (te::BeatPosition::fromBeats (b + (double) ch[Chords::lenID])).inSeconds(), notes[0] % 12 });
+        }
+        auto s = c.getPosition().getStart().inSeconds(), e = c.getPosition().getEnd().inSeconds();
+        std::vector<double> cuts;
+        for (auto& ch : chords)
+            if (ch.start > s + 0.02 && ch.start < e - 0.02) cuts.push_back (ch.start);
+        std::sort (cuts.begin(), cuts.end());
+
+        std::vector<te::Clip::Ptr> parts;
+        te::Clip::Ptr current = &c;
+        for (auto it = cuts.rbegin(); it != cuts.rend(); ++it)
+            if (auto tail = ct->splitClip (*current, te::TimePosition::fromSeconds (*it)))
+                parts.insert (parts.begin(), tail);
+        parts.insert (parts.begin(), current);
+
+        // the sample's tonic as a major-or-minor root
+        for (auto& p : parts)
+            if (auto w = dynamic_cast<te::WaveAudioClip*> (p.get()))
+            {
+                auto mid = w->getPosition().getStart().inSeconds() + 0.01;
+                int root = -1;
+                for (auto& ch : chords) if (mid >= ch.start && mid < ch.end) root = ch.root;
+                auto shift = root < 0 ? projectKeyShift (edit, info) : wrap6 (root - info.root);
+                w->setPitchChange ((float) shift);
+                w->state.setProperty ("maxSampleKey", keyName (info.root, info.minor), nullptr);
+                w->state.setProperty ("maxFollowChords", true, nullptr);
+                w->setFadeIn (te::TimeDuration::fromSeconds (0.004));
+                w->setFadeOut (te::TimeDuration::fromSeconds (0.004));
+            }
+        return (int) parts.size();
+    }
+
+    //==============================================================================
+    // Ableton-style "warp to grid": a warp marker on each transient, moved to the nearest
+    // grid line by `strength`. The audio is stretched between markers; nothing is cut.
+    inline int warpToGrid (te::WaveAudioClip& c, double gridBeats, float strength)
+    {
+        auto hits = Tools::clipTransients (c, 0.5f);
+        if (hits.empty()) return 0;
+        auto& ts = c.edit.tempoSequence;
+        c.setWarpTime (true);
+        if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
+            c.setTimeStretchMode (te::TimeStretcher::defaultMode);
+        auto& wtm = c.getWarpTimeManager();
+        // keep the two end markers, rebuild the rest
+        for (int i = wtm.getMarkers().size() - 2; i >= 1; --i) wtm.removeMarker (i);
+        auto start = c.getPosition().getStart().inSeconds();
+        auto offset = c.getPosition().getOffset().inSeconds();
+        double prev = -1.0;
+        int n = 0;
+        for (auto h : hits)
+        {
+            if (h < 0.03) continue;
+            auto t = start + h;
+            auto b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
+            auto g = ts.toTime (te::BeatPosition::fromBeats (std::round (b / gridBeats) * gridBeats)).inSeconds();
+            auto target = t + (g - t) * strength;
+            if (target <= prev + 0.03) continue;
+            auto src = te::TimePosition::fromSeconds (h + offset);
+            auto idx = wtm.insertMarker (te::WarpMarker (src, src));
+            wtm.moveMarker (idx, te::TimePosition::fromSeconds (target - start + offset));
+            prev = target;
+            ++n;
+        }
+        return n;
+    }
+
+    inline String describe (const Info& i)
+    {
+        String s;
+        if (i.oneShot) s << "one-shot";
+        else if (i.bpm > 0) s << String (i.bpm, i.bpm == std::round (i.bpm) ? 0 : 1) << " BPM" << (i.bpmFromName ? " (name)" : "");
+        if (i.root >= 0) s << (s.isEmpty() ? "" : ", ") << keyName (i.root, i.minor);
+        return s;
+    }
+
+    //==============================================================================
+    // Called for every audio file that lands in the project (drag & drop, browser).
+    // Loops and played samples follow the project tempo, key and chord track
+    // (Options in Settings: followOnDrop / followChordsOnDrop). Long files are left alone.
+    inline String autoFollowOnInsert (te::WaveAudioClip& c)
+    {
+        if (! Settings::get().getBoolValue ("followOnDrop", true)) return {};
+        auto info = analyse (c.edit.engine, c.getOriginalFile());
+        if (info.length > 45.0 || info.length <= 0.0) return {};
+        StringArray did;
+        if (! info.oneShot && info.bpm > 0 && (info.bpmFromName || info.length > 1.5))
+            if (followTempo (c, info)) did.add ("tempo " + String (info.bpm, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."));
+        bool tonal = info.root >= 0 && info.keyConfidence > 0.6f;
+        if (tonal)
+        {
+            auto hasChords = Chords::list (c.edit, false).getNumChildren() > 0;
+            if (hasChords && Settings::get().getBoolValue ("followChordsOnDrop", true) && ! info.oneShot)
+            {
+                if (auto n = followChords (c, info); n > 0) did.add ("chords (" + String (n) + " parts)");
+            }
+            else if (followKey (c, info)) did.add ("key " + keyName (info.root, info.minor) + " -> " + c.edit.state.getProperty ("maxKey").toString());
+        }
+        if (did.isEmpty()) return {};
+        return c.getName() + " follows " + did.joinIntoString (", ") + "  (" + describe (info) + ")";
+    }
+}

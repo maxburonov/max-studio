@@ -1,0 +1,116 @@
+cmake_minimum_required(VERSION 3.22)
+project(MaxStudio VERSION 0.1.0)
+
+set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE INTERNAL "")
+set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE INTERNAL "")
+
+add_subdirectory(tracktion_engine/modules/juce ./build_juce)
+# ARA 2 (Melodyne, VocAlign, RePitch...): Celemony's open ARA SDK, bundled in ara_sdk/
+juce_set_ara_sdk_path ("${CMAKE_CURRENT_SOURCE_DIR}/ara_sdk")
+add_subdirectory(tracktion_engine/modules ./build_tracktion)
+
+# Info.plist keys an Xcode build always has. Some plugin GUIs (e.g. Waves, Metal based)
+# decide how to draw from DTSDKName etc.; without them their window can stay white.
+set(MS_PLIST "")
+if (APPLE)
+    execute_process(COMMAND xcrun --sdk macosx --show-sdk-version OUTPUT_VARIABLE MS_SDK_VER OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    execute_process(COMMAND xcrun --sdk macosx --show-sdk-build-version OUTPUT_VARIABLE MS_SDK_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    execute_process(COMMAND xcodebuild -version OUTPUT_VARIABLE MS_XC OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    string(REGEX MATCH "Xcode ([0-9]+)\\.([0-9]+)" _ "${MS_XC}")
+    set(MS_XCODE "")
+    if (CMAKE_MATCH_1)
+        math(EXPR MS_XCODE "${CMAKE_MATCH_1} * 100 + ${CMAKE_MATCH_2} * 10")
+        if (MS_XCODE LESS 1000)
+            set(MS_XCODE "0${MS_XCODE}")
+        endif()
+    endif()
+    if (NOT MS_SDK_VER)
+        set(MS_SDK_VER "14.0")
+    endif()
+    set(MS_PLIST "<plist><dict>
+<key>DTSDKName</key><string>macosx${MS_SDK_VER}</string>
+<key>DTSDKBuild</key><string>${MS_SDK_BUILD}</string>
+<key>DTPlatformName</key><string>macosx</string>
+<key>DTPlatformVersion</key><string>${MS_SDK_VER}</string>
+<key>DTPlatformBuild</key><string>${MS_SDK_BUILD}</string>
+<key>DTCompiler</key><string>com.apple.compilers.llvm.clang.1_0</string>
+<key>DTXcode</key><string>${MS_XCODE}</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+</dict></plist>")
+endif()
+
+juce_add_gui_app(MaxStudio
+    PLIST_TO_MERGE "${MS_PLIST}"
+    PRODUCT_NAME "Max Studio"
+    COMPANY_NAME "Max"
+    BUNDLE_ID "uz.max.maxstudio"
+    VERSION ${PROJECT_VERSION}
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/AppIcon.png"
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Max Studio records audio from your interface."
+    DOCUMENT_EXTENSIONS maxs
+    NEEDS_CURL FALSE
+    NEEDS_WEB_BROWSER FALSE
+    PLUGINHOST_AU TRUE)
+
+juce_generate_juce_header(MaxStudio)
+
+file(GLOB MS_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.h)
+target_sources(MaxStudio PRIVATE ${MS_SOURCES})
+
+juce_add_binary_data(MaxStudioData HEADER_NAME MaxStudioData.h NAMESPACE MaxStudioData SOURCES
+    resources/AppIcon.png
+    resources/Logo.png
+    resources/Kick.wav
+    resources/Clap.wav
+    resources/HatClosed.wav
+    resources/HatOpen.wav
+    resources/Snare.wav
+    resources/Rim.wav
+    resources/Perc.wav
+    resources/Bass808.wav)
+
+target_compile_features(MaxStudio PRIVATE cxx_std_20)
+set_target_properties(MaxStudio PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
+
+target_compile_definitions(MaxStudio PRIVATE
+    JUCE_PLUGINHOST_AU=1
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_PLUGINHOST_LADSPA=0
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_STRICT_REFCOUNTEDPOINTER=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0
+    JUCE_APPLICATION_NAME_STRING="Max Studio"
+    JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}"
+    TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH=1
+    TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1
+    TRACKTION_ENABLE_CONTROL_SURFACES=1
+    JUCE_PLUGINHOST_ARA=1
+    TRACKTION_ENABLE_ARA=1)
+
+target_link_libraries(MaxStudio PRIVATE
+    MaxStudioData
+    juce_ara_sdk
+    tracktion::tracktion_core
+    tracktion::tracktion_engine
+    tracktion::tracktion_graph
+    juce::juce_audio_devices
+    juce::juce_audio_processors
+    juce::juce_audio_utils
+    juce::juce_recommended_config_flags)
+
+if (APPLE)
+    target_link_libraries(MaxStudio PRIVATE "-framework Accelerate" "-framework AppKit")
+    target_sources(MaxStudio PRIVATE src/MacKeys.mm)
+endif()
+
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Linux is only used as a compile/UI check build
+    target_compile_definitions(MaxStudio PRIVATE JUCE_ALSA=0 JUCE_JACK=0)
+    target_include_directories(MaxStudio PRIVATE /home/claude/xstub)
+    target_link_libraries(MaxStudio PRIVATE "-latomic")
+    target_compile_options(MaxStudio PRIVATE -Wno-unknown-pragmas)
+endif()

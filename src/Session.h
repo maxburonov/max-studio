@@ -1,0 +1,683 @@
+#pragma once
+#include "Common.h"
+#include "PluginWindow.h"
+#include "Plugins.h"
+
+//==============================================================================
+// App-wide settings (theme, quick fx, backups…)
+struct Settings
+{
+    static PropertiesFile& get()
+    {
+        static std::unique_ptr<PropertiesFile> pf = []
+        {
+            PropertiesFile::Options o;
+            o.applicationName = "Max Studio";
+            o.filenameSuffix = ".settings";
+            o.folderName = "Max Studio";
+            o.osxLibrarySubFolder = "Application Support";
+            return std::make_unique<PropertiesFile> (o);
+        }();
+        return *pf;
+    }
+
+    static File appDataDir()
+    {
+        auto d = File::getSpecialLocation (File::userApplicationDataDirectory)
+                    #if JUCE_MAC
+                     .getChildFile ("Application Support")
+                    #endif
+                     .getChildFile ("Max Studio");
+        d.createDirectory();
+        return d;
+    }
+
+    static File userDir()
+    {
+        auto d = File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Max Studio");
+        d.createDirectory();
+        return d;
+    }
+
+    static File projectsDir()       { auto d = userDir().getChildFile ("Projects");          d.createDirectory(); return d; }
+    static File templatesDir()      { auto d = userDir().getChildFile ("Templates");         d.createDirectory(); return d; }
+    static File unsavedBackupDir()  { auto d = userDir().getChildFile ("Unsaved Backups");   d.createDirectory(); return d; }
+    static File samplesDir()        { auto d = userDir().getChildFile ("Samples");           d.createDirectory(); return d; }
+
+    static StringArray quickFx()
+    {
+        StringArray a;
+        a.addTokens (get().getValue ("quickFx", ""), "\n", {});
+        a.removeEmptyStrings();
+        return a;
+    }
+    static void setQuickFx (const StringArray& a)  { get().setValue ("quickFx", a.joinIntoString ("\n")); get().saveIfNeeded(); }
+
+    static StringArray recentFx()
+    {
+        StringArray a;
+        a.addTokens (get().getValue ("recentFx", ""), "\n", {});
+        a.removeEmptyStrings();
+        return a;
+    }
+    static void pushRecentFx (const String& id)
+    {
+        auto a = recentFx();
+        a.removeString (id);
+        a.insert (0, id);
+        while (a.size() > 8) a.remove (a.size() - 1);
+        get().setValue ("recentFx", a.joinIntoString ("\n"));
+        get().saveIfNeeded();
+    }
+};
+
+//==============================================================================
+// A plugin entry the user can pick (external or built-in)
+struct PluginChoice
+{
+    String id;            // unique identifier
+    String name, maker, category;
+    bool isInstrument = false;
+    String xmlType;       // te xml type
+    PluginDescription desc;
+
+    // Groups for Quick FX. Decided from the plugin's own category and its name
+    // (common product names of the big makers included); user overrides win.
+    static StringArray groups()
+    {
+        return { "Mastering", "EQ", "Compressor", "Limiter", "Reverb", "Delay", "Saturation",
+                 "Modulation", "Pitch", "De-esser", "Vocal", "Stereo", "Metering", "Utility", "Other" };
+    }
+
+    static String categoryFor (const PluginDescription& d)
+    {
+        auto over = Settings::get().getValue ("fxGroup:" + d.createIdentifierString());
+        if (over.isNotEmpty()) return over;
+        if (d.isInstrument) return "Instrument";
+        auto c = d.category.toLowerCase();
+        auto n = d.name.toLowerCase();
+        auto words = StringArray::fromTokens (n.replaceCharacters ("-_.()", "     "), " ", {});
+        auto has  = [&] (StringRef s) { return n.contains (s); };
+        auto word = [&] (StringRef s) { return words.contains (String (s)); };
+        auto cat  = [&] (StringRef s) { return c.contains (s); };
+        auto any  = [&] (std::initializer_list<const char*> l) { for (auto x : l) if (has (x)) return true; return false; };
+        auto anyW = [&] (std::initializer_list<const char*> l) { for (auto x : l) if (word (x)) return true; return false; };
+
+        if (any ({ "ozone", "master", "maxim", "multiband", "linear phase mb", "wlm", "dither", "abbey road tg", "elevate", "invisible limiter" })
+            || anyW ({ "l1", "l2", "l3", "lm", "mb" }))
+            return "Mastering";
+        if (any ({ "de-ess", "deess", "sibilance", "pro-ds" })) return "De-esser";
+        if (any ({ "verb", "room", "plate", "hall", "spring", "chamber", "space", "ir-", "convol" })) return "Reverb";
+        if (any ({ "delay", "echo", "supertap", "doppler" })) return "Delay";
+        if (any ({ "limit" })) return "Limiter";
+        if (any ({ "comp", "dynamic", "la-2", "la2a", "1176", "cla-2", "cla-3", "cla-76", "fairchild", "dbx", "vca", "opto", "rvox", "rbass", "c1 ", "c4 ", "c6 ", "vocal rider", "bass rider", "gate", "expander", "transient", "trans-x", "smack" })
+            || anyW ({ "c1", "c4", "c6", "rcomp", "hcomp", "ssl" }) || cat ("dynamics"))
+            return has ("rider") ? "Vocal" : "Compressor";
+        if (any ({ "eq", "q10", "q-clone", "puigtec", "pultec", "filter", "api 5", "neve", "scheps 73", "f6", "f-6", "rbass", "renaissance equal", "pro-q" }) || cat ("eq") || cat ("filter"))
+            return "EQ";
+        if (any ({ "tune", "pitch", "harmon", "octav", "melodyne", "vocalign", "doubler", "formant" })) return "Pitch";
+        if (any ({ "vocal", "vox" })) return "Vocal";
+        if (word ("amp") || any ({ "satur", "distort", "decap", "tape", "j37", "kramer", "tube", "drive", "crush", "lofi", "lo-fi", "amplifier", "exciter", "aphex", "vitamin" }) || cat ("distortion"))
+            return "Saturation";
+        if (any ({ "chorus", "flang", "phas", "modul", "trem", "vibrato", "rotary", "ensemble", "metaflanger", "mondomod" }) || cat ("modulation"))
+            return "Modulation";
+        if (word ("s1") || any ({ "imager", "width", "stereo", "mid/side", "center" })) return "Stereo";
+        if (any ({ "meter", "analy", "loud", "scope", "spectr", "pax", "wlm", "insight" }) || cat ("analyzer")) return "Metering";
+        if (any ({ "gain", "trim", "utility", "phase", "inpher" }) || cat ("tools")) return "Utility";
+        return "Other";
+    }
+
+    static Array<PluginChoice> all (te::Engine& engine, bool includeInstruments = true)
+    {
+        Array<PluginChoice> list;
+
+        auto addBuiltIn = [&] (const String& xml, const String& name, const String& cat, bool inst)
+        {
+            PluginChoice pc;
+            pc.id = "builtin:" + xml;
+            pc.name = name; pc.maker = "Max Studio"; pc.category = cat;
+            pc.isInstrument = inst; pc.xmlType = xml;
+            if (inst && ! includeInstruments) return;
+            list.add (pc);
+        };
+
+        addBuiltIn (te::EqualiserPlugin::xmlTypeName,  "MS EQ",          "EQ", false);
+        addBuiltIn (te::CompressorPlugin::xmlTypeName, "MS Compressor",  "Compressor", false);
+        addBuiltIn (te::ReverbPlugin::xmlTypeName,     "MS Reverb",      "Reverb", false);
+        addBuiltIn (te::DelayPlugin::xmlTypeName,      "MS Delay",       "Delay", false);
+        addBuiltIn (te::ChorusPlugin::xmlTypeName,     "MS Chorus",      "Modulation", false);
+        addBuiltIn (te::PhaserPlugin::xmlTypeName,     "MS Phaser",      "Modulation", false);
+        addBuiltIn (te::LowPassPlugin::xmlTypeName,    "MS Filter",      "EQ", false);
+        addBuiltIn (te::PitchShiftPlugin::xmlTypeName, "MS Pitch Shift", "Pitch", false);
+        addBuiltIn (te::SamplerPlugin::xmlTypeName,    "MS Sampler",     "Instrument", true);
+        addBuiltIn (te::FourOscPlugin::xmlTypeName,    "MS 4OSC Synth",  "Instrument", true);
+
+        for (auto& d : engine.getPluginManager().knownPluginList.getTypes())
+        {
+            if (d.isInstrument && ! includeInstruments) continue;
+            PluginChoice pc;
+            pc.id = d.createIdentifierString();
+            pc.name = d.name; pc.maker = d.manufacturerName;
+            pc.category = categoryFor (d);
+            pc.isInstrument = d.isInstrument;
+            pc.xmlType = te::ExternalPlugin::xmlTypeName;
+            pc.desc = d;
+            list.add (pc);
+        }
+        return list;
+    }
+
+    static std::optional<PluginChoice> find (te::Engine& e, const String& id)
+    {
+        for (auto& c : all (e))
+            if (c.id == id)
+                return c;
+        return {};
+    }
+
+    te::Plugin::Ptr create (te::Edit& edit) const
+    {
+        if (xmlType == te::ExternalPlugin::xmlTypeName)
+            return edit.getPluginCache().createNewPlugin (xmlType, desc);
+
+        PluginDescription d;
+        d.name = name;
+        return edit.getPluginCache().createNewPlugin (xmlType, d);
+    }
+};
+
+//==============================================================================
+// Helpers working on Tracktion objects
+namespace TrackHelpers
+{
+    // Picks a take. Tracktion's own setCurrentTake only knows takes stored as project
+    // items and silently DELETES file takes (what recording without a project makes),
+    // so file takes are switched by pointing the clip at the take's file.
+    // which take plays (matched by file, so it also works for file takes)
+    inline int currentTake (te::WaveAudioClip& w)
+    {
+        auto takes = w.state.getChildWithName (te::IDs::TAKES);
+        auto cur = w.state[te::IDs::source].toString();
+        auto curFile = te::SourceFileReference::findFileFromString (w.edit, cur);
+        for (int i = 0; i < takes.getNumChildren(); ++i)
+        {
+            auto s = takes.getChild (i)[te::IDs::source].toString();
+            if (s == cur || (curFile != File() && te::SourceFileReference::findFileFromString (w.edit, s) == curFile)) return i;
+        }
+        return w.getCurrentTake();
+    }
+
+    // a clip's state to copy somewhere else, WITH its ARA edits (Melodyne notes etc.):
+    // the plugin's edits are archived into the copy, and the copy restores them when it starts.
+    // (Without this a copied / moved Melodyne clip came back untouched.)
+    inline void dropARAArchive (ValueTree& v)
+    {
+        for (auto id : { te::IDs::araArchive, te::IDs::araArchiveSourceID, te::IDs::araArchiveModID, te::IDs::araDocumentArchiveID })
+            v.removeProperty (id, nullptr);
+    }
+
+    inline ValueTree copyClipState (te::Clip& c)
+    {
+        auto acb = dynamic_cast<te::AudioClipBase*> (&c);
+        bool ara = acb != nullptr && acb->isUsingARA() && acb->getARAProxy() != nullptr;
+        if (ara) acb->captureARAStateToValueTree();
+        auto v = c.state.createCopy();
+        if (ara) dropARAArchive (c.state);        // the original keeps playing from its live plugin state
+        return v;
+    }
+
+    // makes the ARA archive ready for a te:: call that copies the clip state itself (duplicateClip);
+    // call clearARACapture afterwards
+    inline void captureARAForCopy (te::Clip& c)
+    {
+        if (auto acb = dynamic_cast<te::AudioClipBase*> (&c); acb != nullptr && acb->isUsingARA() && acb->getARAProxy() != nullptr)
+            acb->captureARAStateToValueTree();
+    }
+    inline void clearARACapture (te::Clip& c) { auto v = c.state; dropARAArchive (v); }
+
+    inline void selectTake (te::WaveAudioClip& w, int i)
+    {
+        auto takes = w.state.getChildWithName (te::IDs::TAKES);
+        if (! isPositiveAndBelow (i, takes.getNumChildren())) return;
+        auto src = takes.getChild (i)[te::IDs::source].toString();
+        if (w.edit.engine.getProjectManager().getProjectItem (te::ProjectItemRef (src)) != nullptr) { w.setCurrentTake (i); return; }
+        w.state.setProperty (te::IDs::source, src, &w.edit.getUndoManager());
+    }
+
+    static const Identifier maxSlot ("maxSlot");
+
+    inline bool isFxPlugin (te::Plugin& p)
+    {
+        return dynamic_cast<te::VolumeAndPanPlugin*> (&p) == nullptr
+            && dynamic_cast<te::LevelMeterPlugin*> (&p) == nullptr
+            && dynamic_cast<te::AuxSendPlugin*> (&p) == nullptr
+            && dynamic_cast<te::AuxReturnPlugin*> (&p) == nullptr
+            && dynamic_cast<MonitorPlugin*> (&p) == nullptr
+            && dynamic_cast<TransientPlugin*> (&p) == nullptr
+            && ! p.isSynth();
+    }
+
+    inline te::PluginList* pluginListFor (te::Edit& edit, te::Track* t)
+    {
+        if (t == nullptr) return &edit.getMasterPluginList();
+        return &t->pluginList;
+    }
+
+    inline int slotOf (te::Plugin& p, int fallback)
+    {
+        return (int) p.state.getProperty (maxSlot, fallback);
+    }
+
+    // FX plugins of a track with their slot numbers (1-based)
+    inline Array<std::pair<int, te::Plugin::Ptr>> fxSlots (te::PluginList& list)
+    {
+        Array<std::pair<int, te::Plugin::Ptr>> out;
+        int next = 1;
+        for (auto p : list.getPlugins())
+        {
+            if (! isFxPlugin (*p)) continue;
+            int s = slotOf (*p, next);
+            s = jmax (s, next);
+            out.add ({ s, p });
+            next = s + 1;
+        }
+        return out;
+    }
+
+    inline te::Plugin* findInstrument (te::Track* t)
+    {
+        if (t == nullptr) return nullptr;
+        for (auto p : t->pluginList.getPlugins())
+            if (p->isSynth())
+                return p;
+        return nullptr;
+    }
+
+    // Insert plugin at a given slot (classic style, gaps allowed)
+    // A bus's return must come before its effects (else the reverb gets silence and the dry
+    // send is added after it). Earlier versions could put it after them: move it back.
+    inline void fixReturnOrder (te::Edit& edit)
+    {
+        for (auto t : te::getAudioTracks (edit))
+        {
+            auto& list = t->pluginList;
+            for (auto p : list.getPlugins())
+                if (auto ret = dynamic_cast<te::AuxReturnPlugin*> (p))
+                {
+                    int want = 0;
+                    for (auto q : list.getPlugins())
+                        if (q->isSynth() && list.indexOf (q) < list.indexOf (ret)) want = list.indexOf (q) + 1;
+                    if (list.indexOf (ret) != want)
+                    {
+                        te::Plugin::Ptr keep (ret);
+                        keep->removeFromParent();
+                        list.insertPlugin (keep, want, nullptr);
+                    }
+                    break;
+                }
+        }
+    }
+
+    inline void insertAtSlot (te::Edit& edit, te::Track* track, te::Plugin::Ptr plugin, int slot)
+    {
+        auto& list = *pluginListFor (edit, track);
+        auto slots = fxSlots (list);
+
+        if (plugin->isSynth() && track != nullptr)
+        {
+            if (auto existing = findInstrument (track))
+                existing->deleteFromParent();
+            list.insertPlugin (plugin, 0, nullptr);
+            return;
+        }
+
+        // find list index: before the first fx with greater slot, else after last fx,
+        // and always before the track's volume/meter plugins
+        int index = -1;
+        for (auto& s : slots)
+            if (s.first > slot) { index = list.indexOf (s.second.get()); break; }
+
+        if (index < 0)
+        {
+            if (slots.size() > 0)
+                index = list.indexOf (slots.getLast().second.get()) + 1;
+            else
+            {
+                index = 0;
+                for (auto p : list.getPlugins())   // after the instrument and a bus's return, so effects get its signal
+                    if (p->isSynth() || dynamic_cast<te::AuxReturnPlugin*> (p) != nullptr) index = list.indexOf (p) + 1;
+            }
+
+            if (track != nullptr)
+                if (auto at = dynamic_cast<te::AudioTrack*> (track))
+                    if (auto vp = at->getVolumePlugin())
+                        index = jmin (index, list.indexOf (vp));
+        }
+
+        plugin->state.setProperty (maxSlot, slot, nullptr);
+        list.insertPlugin (plugin, jmax (0, index), nullptr);
+    }
+
+    // "Next free slot after the last plugin". On master the last plugin stays pinned
+    // (limiter rule): the new plugin goes into the nearest free slot before it.
+    inline int nextSlot (te::Edit& edit, te::Track* track)
+    {
+        auto slots = fxSlots (*pluginListFor (edit, track));
+        if (slots.isEmpty()) return 1;
+
+        if (track == nullptr) // master
+        {
+            auto last = slots.getLast().first;
+            for (int s = last - 1; s >= 1; --s)
+            {
+                bool used = false;
+                for (auto& x : slots) if (x.first == s) used = true;
+                if (! used) return s;
+            }
+            // no gap: push the pinned last plugin one slot down and use its old slot
+            slots.getLast().second->state.setProperty (maxSlot, last + 1, nullptr);
+            return last;
+        }
+
+        return slots.getLast().first + 1;
+    }
+
+    // some plugins (AUv3, large VST3s) finish loading a moment after insertion
+    inline void openWhenReady (te::Plugin::Ptr p, int attempt)
+    {
+        Timer::callAfterDelay (attempt == 0 ? 80 : 250, [p, attempt]
+        {
+            if (p->getOwnerList() == nullptr) return;          // removed meanwhile
+            p->showWindowExplicitly();
+            if (p->windowState != nullptr && ! p->windowState->isWindowShowing() && attempt < 12)
+                openWhenReady (p, attempt + 1);
+        });
+    }
+
+    // Inserts the plugin and (by default) opens its window right away, so it is
+    // visible in front of the main window instead of only sitting in the slot.
+    inline te::Plugin::Ptr addPluginToTrack (te::Edit& edit, te::Track* track, const PluginChoice& choice, int slot = -1, bool openWindow = true)
+    {
+        if (auto p = choice.create (edit))
+        {
+            insertAtSlot (edit, track, p, slot > 0 ? slot : nextSlot (edit, track));
+            Settings::pushRecentFx (choice.id);
+            if (openWindow)
+                openWhenReady (p, 0);
+            return p;
+        }
+        return {};
+    }
+
+    //==============================================================================
+    // Every new track starts with the channel EQ (Pro-Q 4 by default; Options can
+    // pick another plugin or switch it off). Flat by default, so it costs nothing to the sound.
+    inline std::optional<PluginChoice> defaultEq (te::Engine& engine)
+    {
+        auto id = Settings::get().getValue ("defaultEqId");
+        auto list = PluginChoice::all (engine, false);
+        if (id.isNotEmpty())
+            for (auto& c : list) if (c.id == id) return c;
+        for (auto want : { "pro-q 4", "pro-q4", "pro-q 3" })
+        {
+            // prefer the VST3 / AU stereo version, not "(Mono)" or multichannel variants
+            std::optional<PluginChoice> best;
+            for (auto& c : list)
+                if (c.name.toLowerCase().contains (want))
+                    if (! best || c.name.length() < best->name.length()) best = c;
+            if (best) return best;
+        }
+        return {};
+    }
+
+    inline te::Plugin::Ptr addDefaultEq (te::Edit& edit, te::Track* track)
+    {
+        if (track == nullptr || ! Settings::get().getBoolValue ("defaultEqOnNewTracks", true)) return {};
+        auto choice = defaultEq (edit.engine);
+        if (! choice) return {};
+        if (auto p = choice->create (edit))
+        {
+            insertAtSlot (edit, track, p, 1);
+            return p;
+        }
+        return {};
+    }
+
+    // instrument track = made as one, or already playing an instrument / sampler
+    inline bool isInstrumentTrack (te::Track& t)
+    {
+        return t.state.getProperty ("maxKind").toString() == "instrument" || findInstrument (&t) != nullptr;
+    }
+
+    inline Colour colourOf (te::Track& t)
+    {
+        auto c = t.getColour();
+        return c.isTransparent() ? Colour (0xff6b6f7a) : c;
+    }
+
+    inline String roleOf (te::Track& t)  { return t.state.getProperty (IDs::maxRole).toString(); }
+}
+
+//==============================================================================
+// The drum pattern model (step-style Channel Rack). Each rack channel is a real
+// audio track (with a Sampler) inside the "Drums" folder. Pattern placements are
+// MIDI clips on those tracks that stay linked to the pattern.
+class PatternModel
+{
+public:
+    static constexpr int note = 60;
+
+    PatternModel (te::Edit& e) : edit (e)
+    {
+        auto root = edit.state.getOrCreateChildWithName (IDs::MAXSTUDIO, nullptr);
+        patterns = root.getOrCreateChildWithName (IDs::PATTERNS, nullptr);
+    }
+
+    ValueTree getPatternsTree() const       { return patterns; }
+
+    Array<te::AudioTrack*> getChannelTracks() const
+    {
+        Array<te::AudioTrack*> out;
+        for (auto t : te::getAudioTracks (edit))
+            if (TrackHelpers::roleOf (*t) == "rackChannel")
+                out.add (t);
+        return out;
+    }
+
+    te::FolderTrack* getDrumFolder() const
+    {
+        for (auto t : te::getAllTracks (edit))
+            if (auto f = dynamic_cast<te::FolderTrack*> (t))
+                if (TrackHelpers::roleOf (*f) == "drumFolder")
+                    return f;
+        return nullptr;
+    }
+
+    int numPatterns() const                 { return patterns.getNumChildren(); }
+    ValueTree getPattern (int i) const      { return patterns.getChild (i); }
+
+    ValueTree getPatternById (const String& id) const
+    {
+        return patterns.getChildWithProperty (IDs::patternId, id);
+    }
+
+    ValueTree getSelected() const
+    {
+        auto id = patterns.getProperty (IDs::selectedPattern).toString();
+        auto p = getPatternById (id);
+        if (! p.isValid() && numPatterns() > 0) p = getPattern (0);
+        return p;
+    }
+
+    void select (const String& id)          { patterns.setProperty (IDs::selectedPattern, id, nullptr); }
+
+    ValueTree addPattern (const String& name, int lengthSteps = 32)
+    {
+        ValueTree p (IDs::PATTERN);
+        p.setProperty (IDs::patternId, Uuid().toString(), nullptr);
+        p.setProperty (IDs::name, name, nullptr);
+        p.setProperty (IDs::lengthSteps, lengthSteps, nullptr);
+        p.setProperty (IDs::swing, 0.0, nullptr);
+        patterns.appendChild (p, nullptr);
+        select (p[IDs::patternId].toString());
+        return p;
+    }
+
+    ValueTree clonePattern (ValueTree src)
+    {
+        auto c = src.createCopy();
+        c.setProperty (IDs::patternId, Uuid().toString(), nullptr);
+        c.setProperty (IDs::name, src[IDs::name].toString() + " copy", nullptr);
+        patterns.appendChild (c, nullptr);
+        select (c[IDs::patternId].toString());
+        return c;
+    }
+
+    // velocity 0..127 per step, stored as hex string per channel (2 chars per step)
+    static int getStep (ValueTree pattern, te::EditItemID trackId, int step)
+    {
+        auto ch = pattern.getChildWithProperty (IDs::trackId, trackId.toString());
+        if (! ch.isValid()) return 0;
+        auto s = ch[IDs::steps].toString();
+        if (step * 2 + 1 >= s.length()) return 0;
+        return s.substring (step * 2, step * 2 + 2).getHexValue32();
+    }
+
+    void setStep (ValueTree pattern, te::EditItemID trackId, int step, int vel)
+    {
+        auto ch = pattern.getChildWithProperty (IDs::trackId, trackId.toString());
+        if (! ch.isValid())
+        {
+            ch = ValueTree (IDs::CHANNEL);
+            ch.setProperty (IDs::trackId, trackId.toString(), nullptr);
+            pattern.appendChild (ch, nullptr);
+        }
+
+        int len = (int) pattern[IDs::lengthSteps];
+        auto s = ch[IDs::steps].toString().paddedRight ('0', len * 2);
+        auto hex = String::toHexString (jlimit (0, 127, vel)).paddedLeft ('0', 2);
+        s = s.replaceSection (step * 2, 2, hex);
+        ch.setProperty (IDs::steps, s, nullptr);
+        regenerate (pattern);
+    }
+
+    void setPatternString (ValueTree pattern, te::EditItemID trackId, const String& xs, int vel = 100)
+    {
+        for (int i = 0; i < xs.length(); ++i)
+            setStepNoRegen (pattern, trackId, i, xs[i] == 'x' ? vel : (xs[i] == 'o' ? vel * 2 / 3 : 0));
+    }
+
+    void setStepNoRegen (ValueTree pattern, te::EditItemID trackId, int step, int vel)
+    {
+        auto ch = pattern.getChildWithProperty (IDs::trackId, trackId.toString());
+        if (! ch.isValid())
+        {
+            ch = ValueTree (IDs::CHANNEL);
+            ch.setProperty (IDs::trackId, trackId.toString(), nullptr);
+            pattern.appendChild (ch, nullptr);
+        }
+        int len = (int) pattern[IDs::lengthSteps];
+        auto s = ch[IDs::steps].toString().paddedRight ('0', len * 2);
+        s = s.replaceSection (step * 2, 2, String::toHexString (jlimit (0, 127, vel)).paddedLeft ('0', 2));
+        ch.setProperty (IDs::steps, s, nullptr);
+    }
+
+    static double stepBeats()  { return 0.25; }
+
+    double patternLengthBeats (ValueTree pattern) const
+    {
+        return (int) pattern[IDs::lengthSteps] * stepBeats();
+    }
+
+    // Write the pattern into a MIDI clip's sequence
+    void fillClip (te::MidiClip& mc, ValueTree pattern)
+    {
+        auto& seq = mc.getSequence();
+        seq.clear (nullptr);
+        auto trackId = mc.getTrack()->itemID;
+        int len = (int) pattern[IDs::lengthSteps];
+        double swing = (double) pattern[IDs::swing];
+
+        for (int i = 0; i < len; ++i)
+        {
+            int v = getStep (pattern, trackId, i);
+            if (v <= 0) continue;
+            double start = i * stepBeats() + ((i % 2 == 1) ? swing * stepBeats() * 0.5 : 0.0);
+            seq.addNote (note, te::BeatPosition::fromBeats (start), te::BeatDuration::fromBeats (stepBeats() * 0.9),
+                         v, 0, nullptr);
+        }
+    }
+
+    // Update every clip that is linked to this pattern
+    void regenerate (ValueTree pattern)
+    {
+        auto id = pattern[IDs::patternId].toString();
+        for (auto t : getChannelTracks())
+            for (auto c : t->getClips())
+                if (auto mc = dynamic_cast<te::MidiClip*> (c))
+                    if (mc->state[IDs::patternId].toString() == id)
+                        fillClip (*mc, pattern);
+    }
+
+    // Place the pattern on every channel track at the given time
+    void placePattern (ValueTree pattern, te::TimePosition start)
+    {
+        auto& ts = edit.tempoSequence;
+        auto startBeat = ts.toBeats (start);
+        auto endBeat = startBeat + te::BeatDuration::fromBeats (patternLengthBeats (pattern));
+        te::TimeRange range (start, ts.toTime (endBeat));
+
+        for (auto t : getChannelTracks())
+        {
+            if (auto mc = t->insertMIDIClip (pattern[IDs::name].toString(), range, nullptr))
+            {
+                mc->state.setProperty (IDs::patternId, pattern[IDs::patternId], nullptr);
+                mc->setColour (TrackHelpers::colourOf (*t));
+                fillClip (*mc, pattern);
+            }
+        }
+    }
+
+    ValueTree findPatternForClip (te::Clip& c) const
+    {
+        return getPatternById (c.state[IDs::patternId].toString());
+    }
+
+    te::Edit& edit;
+
+private:
+    ValueTree patterns;
+};
+
+//==============================================================================
+// Factory content (built-in drum kit written to the user's Samples folder)
+namespace Factory
+{
+    inline File writeSample (const String& resourceName, const String& fileName)
+    {
+        auto dir = Settings::samplesDir().getChildFile ("Max Drums");
+        dir.createDirectory();
+        auto f = dir.getChildFile (fileName);
+        if (! f.existsAsFile())
+        {
+            int size = 0;
+            if (auto data = MaxStudioData::getNamedResource (resourceName.toRawUTF8(), size))
+                f.replaceWithData (data, (size_t) size);
+        }
+        return f;
+    }
+
+    struct Kit { String name, res, file; int colour; String defaultSteps; };
+
+    inline std::vector<Kit> defaultKit()
+    {
+        return {
+            { "Kick",       "Kick_wav",      "Kick.wav",      0, "x.........x.x...x.........x....." },
+            { "Clap",       "Clap_wav",      "Clap.wav",      4, "....x.......x.......x.......x..." },
+            { "Hat Closed", "HatClosed_wav", "HatClosed.wav", 6, "x.x.xxx.x.x.x.xxx.x.x.xxx.x.x.xx" },
+            { "Hat Open",   "HatOpen_wav",   "HatOpen.wav",   5, "......x.......x.......x.......x." },
+            { "Snare",      "Snare_wav",     "Snare.wav",     1, "..............................xx" },
+            { "Perc",       "Rim_wav",       "Rim.wav",       2, "..x.....x..x..x...x.....x..x..x." },
+        };
+    }
+}

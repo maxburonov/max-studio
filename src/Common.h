@@ -1,0 +1,598 @@
+#pragma once
+
+#include <JuceHeader.h>
+#include "MaxStudioData.h"
+
+namespace te = tracktion;
+using namespace juce;
+using namespace std::literals;
+
+//==============================================================================
+// Max Studio colour tokens. Two themes: "Dark" (graphite + orange) and
+// "Logic" (sampled from a reference DAW on the author's screen).
+struct Palette
+{
+    Colour bg0, bg1, bg2, bg3, bg4;      // darkest -> lightest surfaces
+    Colour line, line2;
+    Colour text, text2, text3;
+    Colour accent, accent2;
+    Colour topBar, topText, lcd, lcdText, lcdDim;
+    Colour lane, laneAlt, ruler, header, headerSel, sidePanel;
+    Colour green, red, yellow;
+    Colour mute, solo, rec;
+    bool clipsFullColour = false;
+    bool soft = false;                   // the 2026 look: rounder cards, glows, gradients
+    bool animate = true;                 // live lights, pulses, smooth hover (every theme)
+    Colour glow;                         // soft light behind active things (lavender in Max 2026)
+};
+
+namespace Themes
+{
+    inline Palette dark()
+    {
+        Palette p;
+        p.bg0 = Colour (0xff121316); p.bg1 = Colour (0xff18191d); p.bg2 = Colour (0xff1e2025);
+        p.bg3 = Colour (0xff26282e); p.bg4 = Colour (0xff2f323a);
+        p.line = Colour (0xff2c2e35); p.line2 = Colour (0xff383b44);
+        p.text = Colour (0xffe6e7ea); p.text2 = Colour (0xff9a9ca5); p.text3 = Colour (0xff666974);
+        p.accent = Colour (0xffff9f43); p.accent2 = Colour (0xffffb86b);
+        p.topBar = Colour (0xff202227); p.topText = p.text;
+        p.lcd = Colour (0xff0d0e10); p.lcdText = Colour (0xffe6e7ea); p.lcdDim = Colour (0xff666974);
+        p.lane = Colour (0xff121316); p.laneAlt = Colour (0xff15161a); p.ruler = Colour (0xff18191d);
+        p.header = Colour (0xff18191d); p.headerSel = Colour (0xff22231f); p.sidePanel = Colour (0xff18191d);
+        p.green = Colour (0xff3ddc84); p.red = Colour (0xffff5a5f); p.yellow = Colour (0xffffd166);
+        p.mute = Colour (0xffffd166); p.solo = Colour (0xffffd166); p.rec = Colour (0xffff5a5f);
+        p.clipsFullColour = false;
+        p.glow = p.accent;
+        return p;
+    }
+
+    // "Max 2026": deep navy-charcoal with a violet tint, soft cards, lavender / indigo light
+    inline Palette aurora()
+    {
+        Palette p;
+        p.bg0 = Colour (0xff0d0e15); p.bg1 = Colour (0xff141621); p.bg2 = Colour (0xff181a27);
+        p.bg3 = Colour (0xff222536); p.bg4 = Colour (0xff2d3146);
+        p.line = Colour (0xff1f2233); p.line2 = Colour (0xff2e3248);
+        p.text = Colour (0xffeceef8); p.text2 = Colour (0xffa3a7c2); p.text3 = Colour (0xff666b88);
+        p.accent = Colour (0xff6e7090); p.accent2 = Colour (0xffa3a5bc);      // a greyed, dark lavender
+        p.topBar = Colour (0xff111320); p.topText = p.text;
+        p.lcd = Colour (0xff090a12); p.lcdText = Colour (0xffe6e7f0); p.lcdDim = Colour (0xff6a6c80);
+        p.lane = Colour (0xff10121b); p.laneAlt = Colour (0xff12141e); p.ruler = Colour (0xff141621);
+        p.header = Colour (0xff161826); p.headerSel = Colour (0xff24263a); p.sidePanel = Colour (0xff141621);
+        p.green = Colour (0xff4fe0b0); p.red = Colour (0xffff5f7e); p.yellow = Colour (0xffffcf6e);
+        p.mute = Colour (0xff6e7090); p.solo = Colour (0xffffcf6e); p.rec = Colour (0xffff5f7e);
+        p.clipsFullColour = true;
+        p.soft = true;
+        p.glow = Colour (0xff8a8ca4);
+        return p;
+    }
+
+    inline Palette logic()
+    {
+        Palette p;
+        p.bg0 = Colour (0xff272727); p.bg1 = Colour (0xff484848); p.bg2 = Colour (0xff3d3d3d);
+        p.bg3 = Colour (0xff5a5a5a); p.bg4 = Colour (0xff676767);
+        p.line = Colour (0xff373737); p.line2 = Colour (0xff5c5c5c);
+        p.text = Colour (0xfff2f2f2); p.text2 = Colour (0xffcfcfcf); p.text3 = Colour (0xff9a9a9a);
+        p.accent = Colour (0xff1d6ce0); p.accent2 = Colour (0xff6fa8ff);
+        p.topBar = Colour (0xff9c9c9c); p.topText = Colour (0xff1e1e1e);
+        p.lcd = Colour (0xff1f2027); p.lcdText = Colour (0xffe9edf5); p.lcdDim = Colour (0xff7e8597);
+        p.lane = Colour (0xff2e2e2e); p.laneAlt = Colour (0xff2b2b2b); p.ruler = Colour (0xff2c2c2c);
+        p.header = Colour (0xff4c4c4c); p.headerSel = Colour (0xff676767); p.sidePanel = Colour (0xff4d4d4d);
+        p.green = Colour (0xff4cd964); p.red = Colour (0xffbe2a23); p.yellow = Colour (0xffe2c341);
+        p.mute = Colour (0xff1d6ce0); p.solo = Colour (0xffe2c341); p.rec = Colour (0xffbe2a23);
+        p.clipsFullColour = true;
+        p.glow = p.accent2;
+        return p;
+    }
+}
+
+//==============================================================================
+// Global, changeable palette + listeners (theme switching at runtime).
+struct ThemeManager : public ChangeBroadcaster, private DarkModeSettingListener
+{
+    enum class Mode { system, dark, logic, aurora };
+
+    static ThemeManager& get()  { static ThemeManager tm; return tm; }
+
+    const Palette& p() const    { return palette; }
+    Mode getMode() const        { return mode; }
+
+    void setMode (Mode m)       { mode = m; refresh(); }
+
+    void refresh()
+    {
+        bool useLogic = mode == Mode::logic
+                     || (mode == Mode::system && ! Desktop::getInstance().isDarkModeActive());
+        bool useAurora = mode == Mode::aurora || (mode == Mode::system && ! useLogic);
+        palette = useLogic ? Themes::logic() : (useAurora ? Themes::aurora() : Themes::dark());
+        isLogic = useLogic;
+        sendChangeMessage();
+    }
+
+    bool isLogicTheme() const   { return isLogic; }
+
+private:
+    // "System" mode follows macOS light / dark live, without restarting
+    ThemeManager()              { refresh(); Desktop::getInstance().addDarkModeSettingListener (this); }
+    void darkModeSettingChanged() override { if (mode == Mode::system) refresh(); }
+    Palette palette;
+    Mode mode = Mode::system;
+    bool isLogic = false;
+};
+
+inline const Palette& P()       { return ThemeManager::get().p(); }
+
+// Track colour set (Logic-like)
+inline Array<Colour> trackColours()
+{
+    return { Colour (0xffe9a23b), Colour (0xff2f7bea), Colour (0xff48c25a), Colour (0xff9d6be8),
+             Colour (0xffe85d86), Colour (0xff2db7cc), Colour (0xffe2c341), Colour (0xffff7a45),
+             Colour (0xff5b8cff), Colour (0xff3ddc84), Colour (0xffc77dff), Colour (0xffff6b9a) };
+}
+
+//==============================================================================
+// Shared look and feel
+class MaxLookAndFeel : public LookAndFeel_V4, private ChangeListener
+{
+public:
+    MaxLookAndFeel()
+    {
+        ThemeManager::get().addChangeListener (this);
+        applyColours();
+    }
+
+    ~MaxLookAndFeel() override  { ThemeManager::get().removeChangeListener (this); }
+
+    void applyColours()
+    {
+        auto& c = P();
+        setColour (ResizableWindow::backgroundColourId, c.bg0);
+        setColour (DocumentWindow::backgroundColourId, c.bg0);
+        setColour (TextButton::buttonColourId, c.bg3);
+        setColour (TextButton::buttonOnColourId, c.accent);
+        setColour (TextButton::textColourOffId, c.text);
+        setColour (TextButton::textColourOnId, ThemeManager::get().isLogicTheme() ? Colours::white : Colour (0xff111111));
+        setColour (ComboBox::backgroundColourId, c.bg0);
+        setColour (ComboBox::textColourId, c.text);
+        setColour (ComboBox::outlineColourId, c.line2);
+        setColour (ComboBox::arrowColourId, c.text2);
+        setColour (PopupMenu::backgroundColourId, c.bg2);
+        setColour (PopupMenu::textColourId, c.text);
+        setColour (PopupMenu::highlightedBackgroundColourId, c.accent);
+        setColour (PopupMenu::highlightedTextColourId, Colours::white);
+        setColour (PopupMenu::headerTextColourId, c.text3);
+        setColour (Label::textColourId, c.text);
+        setColour (TextEditor::backgroundColourId, c.bg0);
+        setColour (TextEditor::textColourId, c.text);
+        setColour (TextEditor::outlineColourId, c.line2);
+        setColour (TextEditor::focusedOutlineColourId, c.accent);
+        setColour (TextEditor::highlightColourId, c.accent.withAlpha (0.4f));
+        setColour (CaretComponent::caretColourId, c.accent);
+        setColour (Slider::thumbColourId, Colour (0xffd9dae0));
+        setColour (Slider::trackColourId, c.bg4);
+        setColour (Slider::rotarySliderFillColourId, c.accent);
+        setColour (Slider::rotarySliderOutlineColourId, c.bg4);
+        setColour (Slider::textBoxTextColourId, c.text2);
+        setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);
+        setColour (ListBox::backgroundColourId, c.bg1);
+        setColour (ListBox::textColourId, c.text);
+        setColour (ScrollBar::thumbColourId, c.bg4);
+        setColour (TreeView::backgroundColourId, c.bg1);
+        setColour (TreeView::linesColourId, c.line2);
+        setColour (TreeView::selectedItemBackgroundColourId, c.accent.withAlpha (0.35f));
+        setColour (DirectoryContentsDisplayComponent::highlightColourId, c.accent.withAlpha (0.35f));
+        setColour (DirectoryContentsDisplayComponent::textColourId, c.text);
+        setColour (ToggleButton::textColourId, c.text);
+        setColour (ToggleButton::tickColourId, c.accent);
+        setColour (ToggleButton::tickDisabledColourId, c.text3);
+        setColour (TabbedButtonBar::tabTextColourId, c.text2);
+        setColour (TabbedButtonBar::frontTextColourId, c.text);
+        setColour (AlertWindow::backgroundColourId, c.bg2);
+        setColour (AlertWindow::textColourId, c.text);
+        setColour (AlertWindow::outlineColourId, c.line2);
+        setColour (TableHeaderComponent::backgroundColourId, c.bg2);
+        setColour (TableHeaderComponent::textColourId, c.text2);
+        setColour (TableListBox::backgroundColourId, c.bg1);
+        setColour (HyperlinkButton::textColourId, c.accent2);
+        setColour (ResizableWindow::backgroundColourId, c.bg0);
+        setColour (juce::LookAndFeel_V4::ColourScheme::UIColour::windowBackground, c.bg0);
+
+        auto scheme = getCurrentColourScheme();
+        scheme.setUIColour (ColourScheme::windowBackground, c.bg0);
+        scheme.setUIColour (ColourScheme::widgetBackground, c.bg3);
+        scheme.setUIColour (ColourScheme::menuBackground, c.bg2);
+        scheme.setUIColour (ColourScheme::outline, c.line2);
+        scheme.setUIColour (ColourScheme::defaultText, c.text);
+        scheme.setUIColour (ColourScheme::defaultFill, c.accent);
+        scheme.setUIColour (ColourScheme::highlightedText, Colours::white);
+        scheme.setUIColour (ColourScheme::highlightedFill, c.accent);
+        scheme.setUIColour (ColourScheme::menuText, c.text);
+        setColourScheme (scheme);
+    }
+
+    Typeface::Ptr getTypefaceForFont (const Font& f) override
+    {
+        return LookAndFeel_V4::getTypefaceForFont (f);
+    }
+
+    void drawButtonBackground (Graphics& g, Button& b, const Colour& bg, bool over, bool down) override
+    {
+        auto r = b.getLocalBounds().toFloat().reduced (0.5f);
+        auto c = bg;
+        if (b.getToggleState())  c = findColour (TextButton::buttonOnColourId);
+        if (down)                c = c.brighter (0.15f);
+        else if (over)           c = c.brighter (0.07f);
+        if (P().soft)
+        {
+            g.setGradientFill (ColourGradient (c.brighter (0.07f), 0, r.getY(), c.darker (0.12f), 0, r.getBottom(), false));
+            g.fillRoundedRectangle (r, jmin (8.0f, r.getHeight() * 0.5f));
+            g.setColour (b.getToggleState() ? P().glow.withAlpha (0.6f) : P().line2.withAlpha (0.9f));
+            g.drawRoundedRectangle (r.reduced (0.5f), jmin (8.0f, r.getHeight() * 0.5f), 1.0f);
+            return;
+        }
+        g.setColour (c);
+        g.fillRoundedRectangle (r, 5.0f);
+    }
+
+    Font getTextButtonFont (TextButton&, int h) override   { return FontOptions (jmin (13.0f, (float) h * 0.55f)); }
+
+    void drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos,
+                           float startA, float endA, Slider& s) override
+    {
+        auto r = Rectangle<int> (x, y, w, h).toFloat().reduced (3.0f);
+        auto size = jmin (r.getWidth(), r.getHeight());
+        r = r.withSizeKeepingCentre (size, size);
+        auto c = r.getCentre();
+        auto rad = size * 0.5f - 1.5f;
+
+        if (P().soft)
+        {
+            // Max 2026 ring knob: a thick ring, the value glowing lavender, a dark pearl in the middle
+            auto bip = s.getMinimum() < 0 && s.getMaximum() > 0;
+            auto mA = startA + (endA - startA) * 0.5f;
+            auto aV = startA + pos * (endA - startA);
+            auto th = jmax (2.5f, size * 0.11f);
+            auto rr = rad - th * 0.5f;
+            Path ring; ring.addCentredArc (c.x, c.y, rr, rr, 0, startA, endA, true);
+            g.setColour (P().bg4); g.strokePath (ring, PathStrokeType (th, PathStrokeType::curved, PathStrokeType::rounded));
+            Path v; v.addCentredArc (c.x, c.y, rr, rr, 0, bip ? mA : startA, aV, true);
+            auto fill = s.findColour (Slider::rotarySliderFillColourId);
+            if (std::abs (aV - (bip ? mA : startA)) > 0.01f)
+            {
+                g.setColour (fill.withAlpha (0.25f)); g.strokePath (v, PathStrokeType (th + 3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+                g.setColour (fill); g.strokePath (v, PathStrokeType (th, PathStrokeType::curved, PathStrokeType::rounded));
+            }
+            auto inner = r.reduced (th + size * 0.08f);
+            g.setGradientFill (ColourGradient (P().bg4.brighter (0.15f), inner.getX(), inner.getY(), P().bg1, inner.getRight(), inner.getBottom(), false));
+            g.fillEllipse (inner);
+            g.setColour (Colours::white.withAlpha (0.08f)); g.drawEllipse (inner.reduced (0.5f), 1.0f);
+            auto dr = inner.getWidth() * 0.5f - jmax (2.5f, inner.getWidth() * 0.16f);
+            auto dot = Point<float> (c.x + dr * std::sin (aV), c.y - dr * std::cos (aV));
+            g.setColour (P().text); g.fillEllipse (Rectangle<float> (3.0f, 3.0f).withCentre (dot));
+            return;
+        }
+
+        Path track;  track.addCentredArc (c.x, c.y, rad, rad, 0, startA, endA, true);
+        g.setColour (P().bg4); g.strokePath (track, PathStrokeType (2.5f, PathStrokeType::curved, PathStrokeType::rounded));
+
+        auto bipolar = s.getMinimum() < 0 && s.getMaximum() > 0;
+        auto mid = startA + (endA - startA) * 0.5f;
+        auto a = startA + pos * (endA - startA);
+        Path val; val.addCentredArc (c.x, c.y, rad, rad, 0, bipolar ? mid : startA, a, true);
+        g.setColour (s.findColour (Slider::rotarySliderFillColourId));
+        g.strokePath (val, PathStrokeType (2.5f, PathStrokeType::curved, PathStrokeType::rounded));
+
+        g.setColour (P().bg3.brighter (0.1f));
+        g.fillEllipse (r.reduced (size * 0.22f));
+        g.setColour (P().text);
+        auto len = rad * 0.55f;
+        g.drawLine (c.x, c.y, c.x + len * std::sin (a), c.y - len * std::cos (a), 2.0f);
+    }
+
+    void drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos, float, float,
+                           Slider::SliderStyle style, Slider& s) override
+    {
+        if (style == Slider::LinearVertical)
+        {
+            auto cx = (float) x + (float) w * 0.5f;
+            g.setColour (P().bg0.darker (0.3f));
+            g.fillRoundedRectangle (cx - 2.0f, (float) y, 4.0f, (float) h, 2.0f);
+            // slim cap: sized to the strip, soft shadow, two grip lines
+            auto capW = jlimit (14.0f, 22.0f, (float) w - 6.0f);
+            auto capH = std::round (capW * 1.3f);
+            Rectangle<float> cap (cx - capW * 0.5f, pos - capH * 0.5f, capW, capH);
+            auto light = ThemeManager::get().isLogicTheme();
+            g.setColour (Colours::black.withAlpha (0.35f));
+            g.fillRoundedRectangle (cap.translated (0.0f, 1.5f), 3.5f);
+            ColourGradient grad (light ? Colour (0xfff2f2f2) : Colour (0xff7a7f8a), cap.getX(), cap.getY(),
+                                 light ? Colour (0xffc4c4c4) : Colour (0xff3d4049), cap.getX(), cap.getBottom(), false);
+            g.setGradientFill (grad);
+            g.fillRoundedRectangle (cap, 3.5f);
+            g.setColour (light ? Colour (0x55000000) : Colour (0x40ffffff));
+            g.drawRoundedRectangle (cap.reduced (0.5f), 3.5f, 1.0f);
+            g.setColour (P().accent);
+            g.fillRect (cap.getX() + 3.0f, cap.getCentreY() - 0.75f, cap.getWidth() - 6.0f, 1.5f);
+            g.setColour (light ? Colour (0x40000000) : Colour (0x30ffffff));
+            g.fillRect (cap.getX() + 4.0f, cap.getCentreY() - 4.5f, cap.getWidth() - 8.0f, 1.0f);
+            g.fillRect (cap.getX() + 4.0f, cap.getCentreY() + 3.5f, cap.getWidth() - 8.0f, 1.0f);
+            return;
+        }
+
+        if (style == Slider::LinearHorizontal || style == Slider::LinearBar)
+        {
+            auto cy = (float) y + (float) h * 0.5f;
+            g.setColour (P().bg0.darker (0.2f));
+            g.fillRoundedRectangle ((float) x, cy - 2.0f, (float) w, 4.0f, 2.0f);
+            g.setColour (P().text3);
+            g.fillRoundedRectangle ((float) x, cy - 2.0f, pos - (float) x, 4.0f, 2.0f);
+            g.setColour (Colour (0xffd9dae0));
+            g.fillEllipse (pos - 6.0f, cy - 6.0f, 12.0f, 12.0f);
+            return;
+        }
+
+        LookAndFeel_V4::drawLinearSlider (g, x, y, w, h, pos, 0, 0, style, s);
+    }
+
+    void drawAlertBox (Graphics& g, AlertWindow& alert, const Rectangle<int>& textArea, TextLayout& layout) override
+    {
+        auto b = alert.getLocalBounds().toFloat();
+        g.setColour (P().bg2); g.fillRoundedRectangle (b, 10.0f);
+        g.setColour (P().line2); g.drawRoundedRectangle (b.reduced (0.5f), 10.0f, 1.0f);
+        layout.draw (g, textArea.withX (24).withRight (alert.getWidth() - 24).toFloat());
+    }
+
+    int getAlertWindowButtonHeight() override { return 30; }
+
+    void drawCallOutBoxBackground (CallOutBox&, Graphics& g, const Path& path, Image&) override
+    {
+        g.setColour (Colours::black.withAlpha (0.35f));
+        g.fillPath (path, AffineTransform::translation (0, 4));
+        g.setColour (P().bg2);
+        g.fillPath (path);
+        g.setColour (P().line2);
+        g.strokePath (path, PathStrokeType (1.0f));
+    }
+    int getCallOutBoxBorderSize (const CallOutBox&) override { return 14; }
+    float getCallOutBoxCornerSize (const CallOutBox&) override { return 12.0f; }
+    Font getAlertWindowTitleFont() override   { return FontOptions (15.0f, Font::bold); }
+    Font getAlertWindowMessageFont() override { return FontOptions (13.0f); }
+
+    void drawPopupMenuBackground (Graphics& g, int w, int h) override
+    {
+        g.fillAll (P().bg2);
+        g.setColour (P().line2);
+        g.drawRect (0, 0, w, h);
+    }
+
+    void drawScrollbar (Graphics& g, ScrollBar&, int x, int y, int w, int h, bool vertical,
+                        int thumbStart, int thumbSize, bool over, bool down) override
+    {
+        Rectangle<int> thumb = vertical ? Rectangle<int> (x + 2, thumbStart, w - 4, thumbSize)
+                                        : Rectangle<int> (thumbStart, y + 2, thumbSize, h - 4);
+        g.setColour (P().bg4.withAlpha (over || down ? 0.95f : 0.6f));
+        g.fillRoundedRectangle (thumb.toFloat(), 3.0f);
+    }
+
+    void drawDocumentWindowTitleBar (DocumentWindow& w, Graphics& g, int width, int height,
+                                     int, int, const Image*, bool) override
+    {
+        g.fillAll (P().topBar);
+        g.setColour (P().topText);
+        g.setFont (FontOptions (13.0f, Font::bold));
+        g.drawText (w.getName(), 0, 0, width, height, Justification::centred);
+    }
+
+    // Segmented-control style tabs (Logic preference window feel)
+    int getTabButtonBestWidth (TabBarButton& b, int depth) override
+    {
+        return GlyphArrangement::getStringWidthInt (FontOptions (13.0f), b.getButtonText()) + depth;
+    }
+
+    void drawTabButton (TabBarButton& b, Graphics& g, bool over, bool) override
+    {
+        auto r = b.getActiveArea().toFloat().reduced (2.0f, 5.0f);
+        auto front = b.isFrontTab();
+        if (front)       { g.setColour (P().accent); g.fillRoundedRectangle (r, 6.0f); }
+        else if (over)   { g.setColour (P().bg3);    g.fillRoundedRectangle (r, 6.0f); }
+        g.setColour (front ? Colours::white : P().text2);
+        g.setFont (FontOptions (13.0f, front ? Font::bold : Font::plain));
+        g.drawText (b.getButtonText(), r, Justification::centred);
+    }
+
+    void drawTabbedButtonBarBackground (TabbedButtonBar&, Graphics& g) override { g.fillAll (P().bg1); }
+    void drawTabAreaBehindFrontButton (TabbedButtonBar& bar, Graphics& g, int w, int h) override
+    {
+        g.setColour (P().line);
+        if (bar.getOrientation() == TabbedButtonBar::TabsAtTop) g.fillRect (0, h - 1, w, 1);
+    }
+
+    void drawFileBrowserRow (Graphics& g, int width, int height, const File&, const String& filename,
+                             Image* icon, const String& fileSizeDescription, const String&,
+                             bool isDirectory, bool isItemSelected, int, DirectoryContentsDisplayComponent&) override
+    {
+        if (isItemSelected) { g.setColour (P().accent.withAlpha (0.35f)); g.fillRoundedRectangle (0, 0, (float) width, (float) height, 4.0f); }
+        auto r = Rectangle<int> (4, 0, width - 8, height);
+        auto ic = r.removeFromLeft (height).reduced (4).toFloat();
+        if (isDirectory)
+        {
+            g.setColour (P().accent2.withAlpha (0.85f));
+            g.fillRoundedRectangle (ic.withTrimmedTop (ic.getHeight() * 0.25f), 2.0f);
+            g.fillRoundedRectangle (ic.withHeight (ic.getHeight() * 0.4f).withWidth (ic.getWidth() * 0.5f), 1.5f);
+        }
+        else if (icon != nullptr && icon->isValid())
+            g.drawImageWithin (*icon, (int) ic.getX(), (int) ic.getY(), (int) ic.getWidth(), (int) ic.getHeight(), RectanglePlacement::centred);
+        else
+        {
+            // tiny waveform glyph for audio files
+            g.setColour (P().text3);
+            for (int i = 0; i < 5; ++i)
+            {
+                float hh = ic.getHeight() * (0.3f + 0.7f * std::abs (std::sin ((float) i * 1.7f)));
+                g.fillRect (ic.getX() + (float) i * ic.getWidth() / 5.0f, ic.getCentreY() - hh * 0.5f, ic.getWidth() / 8.0f, hh);
+            }
+        }
+        r.removeFromLeft (4);
+        g.setColour (P().text);
+        g.setFont (FontOptions (12.5f));
+        auto sizeW = isDirectory ? 0 : 70;
+        g.drawText (filename, r.withTrimmedRight (sizeW), Justification::centredLeft, true);
+        if (! isDirectory)
+        {
+            g.setColour (P().text3); g.setFont (FontOptions (10.5f));
+            g.drawText (fileSizeDescription, r.removeFromRight (sizeW), Justification::centredRight);
+        }
+    }
+
+    void fillTextEditorBackground (Graphics& g, int w, int h, TextEditor& e) override
+    {
+        g.setColour (e.findColour (TextEditor::backgroundColourId));
+        g.fillRoundedRectangle (0, 0, (float) w, (float) h, 6.0f);
+    }
+
+    void drawTextEditorOutline (Graphics& g, int w, int h, TextEditor& e) override
+    {
+        if (! e.isEnabled()) return;
+        auto focused = e.hasKeyboardFocus (true) && ! e.isReadOnly();
+        g.setColour (focused ? P().accent : P().line2);
+        g.drawRoundedRectangle (0.5f, 0.5f, (float) w - 1.0f, (float) h - 1.0f, 6.0f, focused ? 1.5f : 1.0f);
+    }
+
+private:
+    void changeListenerCallback (ChangeBroadcaster*) override { applyColours(); }
+};
+
+//==============================================================================
+namespace UI
+{
+    inline void roundedFill (Graphics& g, Rectangle<float> r, Colour c, float rad = 5.0f)
+    {
+        g.setColour (c); g.fillRoundedRectangle (r, rad);
+    }
+
+    inline String dbToString (float db)
+    {
+        if (db <= -60.0f) return "-inf";
+        return String (db, 1);
+    }
+
+    inline Font font (float size, bool bold = false)
+    {
+        return FontOptions (size, bold ? Font::bold : Font::plain);
+    }
+
+    // Small flat button that paints with theme colours
+    // a 0..1 value that glides towards its target (smooth hover / open), stops its timer when settled
+    struct Glide : private Timer
+    {
+        explicit Glide (Component& c, float speed = 0.28f) : owner (c), k (speed) {}
+        float value = 0.0f, target = 0.0f;
+        void set (bool on)
+        {
+            target = on ? 1.0f : 0.0f;
+            if (! P().animate) { value = target; owner.repaint(); return; }
+            if (! isTimerRunning()) startTimerHz (60);
+        }
+    private:
+        Component& owner;
+        float k;
+        void timerCallback() override
+        {
+            value += (target - value) * k;
+            if (std::abs (target - value) < 0.01f) { value = target; stopTimer(); }
+            owner.repaint();
+        }
+    };
+
+    class FlatButton : public TextButton
+    {
+    public:
+        using TextButton::TextButton;
+        Colour onColour;
+        bool useAccentWhenOn = true;
+
+        void buttonStateChanged() override { hover.set (isOver()); TextButton::buttonStateChanged(); }
+
+        void paintButton (Graphics& g, bool over, bool down) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (0.5f);
+            auto on = getToggleState();
+            Colour bg = on ? (onColour.isTransparent() ? P().accent : onColour) : P().bg3;
+            if (P().soft)
+            {
+                bg = bg.interpolatedWith (bg.brighter (0.18f), hover.value);
+                if (down) bg = bg.brighter (0.15f);
+                auto rad = jmin (6.0f, r.getHeight() * 0.35f);
+                g.setGradientFill (ColourGradient (bg.brighter (0.06f), 0, r.getY(), bg.darker (0.10f), 0, r.getBottom(), false));
+                g.fillRoundedRectangle (r, rad);
+                if (! on) { g.setColour (P().line2.interpolatedWith (P().glow, 0.4f * hover.value)); g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f); }
+            }
+            else
+            {
+                bg = bg.interpolatedWith (bg.brighter (0.10f), hover.value);
+                if (down) bg = bg.brighter (0.15f);
+                g.setColour (bg);
+                g.fillRoundedRectangle (r, 4.0f);
+            }
+            g.setColour (on ? (bg.getPerceivedBrightness() > 0.6f ? Colour (0xff111111) : Colours::white) : P().text);
+            auto size = jmin (12.0f, (float) getHeight() * 0.6f);
+            auto avail = (float) getWidth() - 2.0f;
+            while (size > 6.5f && GlyphArrangement::getStringWidth (font (size, true), getButtonText()) > avail) size -= 0.5f;
+            g.setFont (font (size, true));
+            g.drawText (getButtonText(), getLocalBounds(), Justification::centred);
+        }
+    private:
+        Glide hover { *this };
+    };
+}
+
+//==============================================================================
+// Thin drag handle between panels (track strip, master, bottom panels)
+class Splitter : public Component
+{
+public:
+    explicit Splitter (bool verticalLine) : vertical (verticalLine)
+    {
+        setMouseCursor (vertical ? MouseCursor::LeftRightResizeCursor : MouseCursor::UpDownResizeCursor);
+        setRepaintsOnMouseActivity (true);
+    }
+    std::function<void (int delta)> onDrag;      // delta from the drag start, in pixels
+    std::function<void()> onDragStart, onDragEnd;
+
+    void paint (Graphics& g) override
+    {
+        auto over = isMouseOverOrDragging();
+        g.setColour (over ? P().accent.withAlpha (0.8f) : P().line.withAlpha (0.6f));
+        if (vertical) g.fillRect (getWidth() / 2 - (over ? 1 : 0), 0, over ? 2 : 1, getHeight());
+        else          g.fillRect (0, getHeight() / 2 - (over ? 1 : 0), getWidth(), over ? 2 : 1);
+    }
+    void mouseDown (const MouseEvent&) override { if (onDragStart) onDragStart(); }
+    void mouseDrag (const MouseEvent& e) override { if (onDrag) onDrag (vertical ? e.getDistanceFromDragStartX() : e.getDistanceFromDragStartY()); }
+    void mouseUp (const MouseEvent&) override { if (onDragEnd) onDragEnd(); }
+
+private:
+    bool vertical;
+};
+
+//==============================================================================
+namespace IDs
+{
+    #define MS_ID(n) const Identifier n (#n);
+    MS_ID (MAXSTUDIO)
+    MS_ID (PATTERNS)
+    MS_ID (PATTERN)
+    MS_ID (CHANNEL)
+    MS_ID (patternId)
+    MS_ID (name)
+    MS_ID (steps)
+    MS_ID (lengthSteps)
+    MS_ID (trackId)
+    MS_ID (sample)
+    MS_ID (colour)
+    MS_ID (swing)
+    MS_ID (selectedPattern)
+    MS_ID (maxRole)
+    MS_ID (trackIcon)
+    #undef MS_ID
+}

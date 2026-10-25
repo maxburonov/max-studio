@@ -1,0 +1,375 @@
+#pragma once
+#include "Project.h"
+
+//==============================================================================
+// Smaller editing / mixing tools: FX chain presets, mix snapshots,
+// strip silence, clip gain normalise / gain staging.
+namespace Tools
+{
+    //==============================================================================
+    // FX chain presets (.maxchain): every insert of a track with its slot number
+    inline File chainsDir() { auto d = Settings::userDir().getChildFile ("Chains"); d.createDirectory(); return d; }
+
+    inline bool saveChain (te::Track& t, const File& f)
+    {
+        auto* list = TrackHelpers::pluginListFor (t.edit, &t);
+        if (list == nullptr) return false;
+        XmlElement root ("MAXCHAIN");
+        root.setAttribute ("name", f.getFileNameWithoutExtension());
+        for (auto& [slot, plugin] : TrackHelpers::fxSlots (*list))
+        {
+            plugin->flushPluginStateToValueTree();
+            auto v = plugin->state.createCopy();
+            v.setProperty ("maxChainSlot", slot, nullptr);
+            if (auto x = v.createXml()) root.addChildElement (x.release());
+        }
+        return root.writeTo (f);
+    }
+
+    inline int loadChain (te::Track& t, const File& f, bool replace)
+    {
+        auto xml = parseXML (f);
+        if (xml == nullptr || ! xml->hasTagName ("MAXCHAIN")) return 0;
+        auto& edit = t.edit;
+        auto* list = TrackHelpers::pluginListFor (edit, &t);
+        if (list == nullptr) return 0;
+        edit.getUndoManager().beginNewTransaction ("Load FX chain");
+        if (replace)
+            for (auto& [slot, plugin] : TrackHelpers::fxSlots (*list)) { juce::ignoreUnused (slot); plugin->deleteFromParent(); }
+        int n = 0;
+        for (auto* child : xml->getChildIterator())
+        {
+            auto v = ValueTree::fromXml (*child);
+            if (! v.isValid()) continue;
+            auto slot = (int) v.getProperty ("maxChainSlot", 0);
+            v.removeProperty ("maxChainSlot", nullptr);
+            v.removeProperty (te::IDs::id, nullptr);            // a fresh ID is assigned on creation
+            if (auto p = edit.getPluginCache().createNewPlugin (v))
+            {
+                TrackHelpers::insertAtSlot (edit, &t, p, slot > 0 ? slot : TrackHelpers::nextSlot (edit, &t));
+                ++n;
+            }
+        }
+        return n;
+    }
+
+    //==============================================================================
+    // Mix snapshots: volume, pan, mute, solo and plugin bypass of every track + master
+    inline const Identifier snapsID ("MAXSNAPSHOTS");
+
+    inline void storeSnapshot (te::Edit& edit, int index)
+    {
+        auto snaps = edit.state.getOrCreateChildWithName (snapsID, nullptr);
+        for (int i = snaps.getNumChildren(); --i >= 0;)
+            if ((int) snaps.getChild (i).getProperty ("index") == index) snaps.removeChild (i, nullptr);
+        ValueTree snap ("SNAP");
+        snap.setProperty ("index", index, nullptr);
+        snap.setProperty ("time", Time::getCurrentTime().toString (true, true), nullptr);
+        for (auto t : te::getAudioTracks (edit))
+        {
+            ValueTree tr ("T");
+            tr.setProperty ("id", t->itemID.toString(), nullptr);
+            if (auto vp = t->getVolumePlugin())
+            {
+                tr.setProperty ("vol", vp->getSliderPos(), nullptr);
+                tr.setProperty ("pan", vp->getPan(), nullptr);
+            }
+            tr.setProperty ("mute", t->isMuted (false), nullptr);
+            tr.setProperty ("solo", t->isSolo (false), nullptr);
+            for (auto p : t->pluginList)
+            {
+                ValueTree pl ("P");
+                pl.setProperty ("id", p->itemID.toString(), nullptr);
+                pl.setProperty ("on", p->isEnabled(), nullptr);
+                tr.appendChild (pl, nullptr);
+            }
+            snap.appendChild (tr, nullptr);
+        }
+        if (auto mv = edit.getMasterVolumePlugin()) snap.setProperty ("masterVol", mv->getSliderPos(), nullptr);
+        snaps.appendChild (snap, nullptr);
+    }
+
+    inline bool hasSnapshot (te::Edit& edit, int index)
+    {
+        auto snaps = edit.state.getChildWithName (snapsID);
+        for (auto s : snaps) if ((int) s.getProperty ("index") == index) return true;
+        return false;
+    }
+
+    inline bool recallSnapshot (te::Edit& edit, int index)
+    {
+        auto snaps = edit.state.getChildWithName (snapsID);
+        ValueTree snap;
+        for (auto s : snaps) if ((int) s.getProperty ("index") == index) snap = s;
+        if (! snap.isValid()) return false;
+        edit.getUndoManager().beginNewTransaction ("Recall mix snapshot");
+        for (auto tr : snap)
+        {
+            auto id = te::EditItemID::fromVar (tr.getProperty ("id"));
+            for (auto t : te::getAudioTracks (edit))
+            {
+                if (t->itemID != id) continue;
+                if (auto vp = t->getVolumePlugin())
+                {
+                    vp->setSliderPos ((float) tr.getProperty ("vol", vp->getSliderPos()));
+                    vp->setPan ((float) tr.getProperty ("pan", vp->getPan()));
+                }
+                t->setMute ((bool) tr.getProperty ("mute"));
+                t->setSolo ((bool) tr.getProperty ("solo"));
+                for (auto pl : tr)
+                    for (auto p : t->pluginList)
+                        if (p->itemID.toString() == pl.getProperty ("id").toString())
+                            p->setEnabled ((bool) pl.getProperty ("on", true));
+            }
+        }
+        if (auto mv = edit.getMasterVolumePlugin())
+            if (snap.hasProperty ("masterVol")) mv->setSliderPos ((float) snap.getProperty ("masterVol"));
+        return true;
+    }
+
+    //==============================================================================
+    // Reads the part of the source file a clip plays (mono-summed peak envelope)
+    inline bool readClipAudio (te::WaveAudioClip& c, std::vector<float>& out, double& rate)
+    {
+        auto f = c.getOriginalFile();
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (f));
+        if (reader == nullptr) return false;
+        rate = reader->sampleRate;
+        auto pos = c.getPosition();
+        auto speed = c.getSpeedRatio();
+        auto start = (int64) (pos.getOffset().inSeconds() * speed * rate);
+        auto len = (int64) (pos.getLength().inSeconds() * speed * rate);
+        len = jmin (len, reader->lengthInSamples - start);
+        if (len <= 0) return false;
+        AudioBuffer<float> buf ((int) jmax (1u, reader->numChannels), (int) len);
+        reader->read (&buf, 0, (int) len, start, true, true);
+        out.assign ((size_t) len, 0.0f);
+        for (int ch = 0; ch < buf.getNumChannels(); ++ch)
+        {
+            auto* d = buf.getReadPointer (ch);
+            for (int i = 0; i < (int) len; ++i) out[(size_t) i] = jmax (out[(size_t) i], std::abs (d[i]));
+        }
+        return true;
+    }
+
+    // Normalise: peak → targetDb (e.g. -1), or gain staging: RMS → targetDb (e.g. -18)
+    inline bool normaliseClip (te::WaveAudioClip& c, float targetDb, bool useRms)
+    {
+        std::vector<float> a; double rate = 0;
+        if (! readClipAudio (c, a, rate)) return false;
+        double peak = 0, sum = 0;
+        for (auto v : a) { peak = jmax (peak, (double) v); sum += (double) v * v; }
+        auto level = useRms ? std::sqrt (sum / jmax ((size_t) 1, a.size())) : peak;
+        if (level < 1.0e-6) return false;
+        auto currentDb = (float) Decibels::gainToDecibels (level);
+        c.setGainDB (jlimit (-40.0f, 30.0f, targetDb - currentDb));
+        return true;
+    }
+
+    // Strip silence: splits the clip around quiet passages and removes them
+    inline int stripSilence (te::WaveAudioClip& c, float thresholdDb = -45.0f, double minSilence = 0.25, double pad = 0.03)
+    {
+        std::vector<float> a; double rate = 0;
+        if (! readClipAudio (c, a, rate)) return 0;
+        auto thr = Decibels::decibelsToGain (thresholdDb);
+        auto speed = c.getSpeedRatio();
+        const int hop = (int) (rate * 0.01);
+        // 10 ms windows: loud or quiet
+        std::vector<bool> loud;
+        for (size_t i = 0; i < a.size(); i += (size_t) hop)
+        {
+            float m = 0;
+            for (size_t k = i; k < jmin (a.size(), i + (size_t) hop); ++k) m = jmax (m, a[k]);
+            loud.push_back (m > thr);
+        }
+        // collect silent ranges (in seconds of the clip timeline)
+        std::vector<std::pair<double, double>> silent;
+        int runStart = -1;
+        for (int i = 0; i <= (int) loud.size(); ++i)
+        {
+            bool q = i < (int) loud.size() && ! loud[(size_t) i];
+            if (q && runStart < 0) runStart = i;
+            if (! q && runStart >= 0)
+            {
+                auto s = runStart * hop / rate / speed, e = i * hop / rate / speed;
+                if (e - s >= minSilence) silent.push_back ({ s + (runStart == 0 ? 0.0 : pad), e - (i >= (int) loud.size() ? 0.0 : pad) });
+                runStart = -1;
+            }
+        }
+        if (silent.empty()) return 0;
+        auto* ct = dynamic_cast<te::ClipTrack*> (c.getTrack());
+        if (ct == nullptr) return 0;
+        auto clipStart = c.getPosition().getStart().inSeconds();
+        c.edit.getUndoManager().beginNewTransaction ("Strip silence");
+        int removed = 0;
+        // work from the end so earlier times stay valid
+        te::Clip::Ptr current = &c;
+        for (auto it = silent.rbegin(); it != silent.rend(); ++it)
+        {
+            auto s = te::TimePosition::fromSeconds (clipStart + it->first);
+            auto e = te::TimePosition::fromSeconds (clipStart + it->second);
+            if (current == nullptr) break;
+            auto range = current->getPosition().time;
+            te::Clip::Ptr tail;
+            if (e < range.getEnd()) tail = ct->splitClip (*current, e);   // keep the part after the silence
+            te::Clip::Ptr silencePart = current;
+            if (s > range.getStart())
+                silencePart = ct->splitClip (*current, s);                // current keeps the part before
+            else
+                current = nullptr;
+            if (silencePart != nullptr) { silencePart->removeFromParent(); ++removed; }
+            juce::ignoreUnused (tail);
+        }
+        return removed;
+    }
+
+    //==============================================================================
+    // Transients of a clip, in seconds from the clip's start on the timeline.
+    // sensitivity 0..1 (higher finds softer hits)
+    inline std::vector<double> clipTransients (te::WaveAudioClip& c, float sensitivity = 0.5f)
+    {
+        std::vector<double> out;
+        std::vector<float> a; double rate = 0;
+        if (! readClipAudio (c, a, rate)) return out;
+        const int hop = 128;
+        std::vector<float> env;
+        for (size_t s = 0; s + hop <= a.size(); s += hop)
+        {
+            float e = 0;
+            for (int i = 0; i < hop; ++i) e += a[s + (size_t) i] * a[s + (size_t) i];
+            env.push_back (std::log10 (1.0e-9f + e / (float) hop));
+        }
+        std::vector<float> flux (env.size(), 0.0f);
+        for (size_t i = 1; i < env.size(); ++i) flux[i] = jmax (0.0f, env[i] - env[i - 1]);
+        const int win = 24;
+        const float mult = jmap (sensitivity, 2.4f, 1.2f), floorDb = jmap (sensitivity, -3.5f, -5.5f);
+        double last = -1.0;
+        auto speed = jmax (0.001, c.getSpeedRatio());
+        for (size_t i = 1; i + 1 < flux.size(); ++i)
+        {
+            float mean = 0; int n = 0;
+            for (int k = -win; k <= win; ++k)
+                if (auto j = (int) i + k; j >= 0 && j < (int) flux.size()) { mean += flux[(size_t) j]; ++n; }
+            mean /= (float) jmax (1, n);
+            if (flux[i] > mean * mult + 0.12f && flux[i] >= flux[i - 1] && flux[i] > flux[i + 1] && env[i] > floorDb)
+            {
+                // step back to where the rise starts
+                auto j = i;
+                while (j > 0 && env[j - 1] < env[j] && i - j < 8) --j;
+                auto t = (double) j * hop / rate / speed;
+                if (t - last > 0.05) { out.push_back (t); last = t; }
+            }
+        }
+        return out;
+    }
+
+    // Beat Detective style audio quantize: cut at each transient, move each slice so its
+    // hit lands on the grid (by strength), then close the gaps with short crossfades.
+    inline int quantizeAudio (te::WaveAudioClip& c, double gridBeats, float strength, float sensitivity = 0.5f)
+    {
+        auto* ct = dynamic_cast<te::ClipTrack*> (c.getTrack());
+        if (ct == nullptr) return 0;
+        auto hits = clipTransients (c, sensitivity);
+        auto clipStart = c.getPosition().getStart().inSeconds();
+        auto clipEnd = c.getPosition().getEnd().inSeconds();
+        const double pre = 0.005, xf = 0.006;
+        std::vector<double> cuts;
+        for (auto h : hits)
+            if (h > pre + 0.01 && clipStart + h < clipEnd - 0.02) cuts.push_back (clipStart + h - pre);
+        if (cuts.empty()) return 0;
+
+        auto& edit = c.edit;
+        edit.getUndoManager().beginNewTransaction ("Audio quantize");
+        // cut from the end so earlier times stay valid; slices[0] is the part before the first hit
+        std::vector<te::Clip::Ptr> slices;
+        te::Clip::Ptr current = &c;
+        for (auto it = cuts.rbegin(); it != cuts.rend(); ++it)
+            if (auto tail = ct->splitClip (*current, te::TimePosition::fromSeconds (*it)))
+                slices.insert (slices.begin(), tail);
+        slices.insert (slices.begin(), current);
+
+        auto& ts = edit.tempoSequence;
+        auto nearestGrid = [&] (double sec)
+        {
+            auto b = ts.toBeats (te::TimePosition::fromSeconds (sec)).inBeats();
+            return ts.toTime (te::BeatPosition::fromBeats (std::round (b / gridBeats) * gridBeats)).inSeconds();
+        };
+        // the first slice holds the clip head; a hit right at the clip start counts as slice 0's hit
+        double prevHit = -1.0;
+        int moved = 0;
+        for (size_t i = 1; i < slices.size(); ++i)
+        {
+            auto& sl = slices[i];
+            auto hit = sl->getPosition().getStart().inSeconds() + pre;
+            auto target = nearestGrid (hit);
+            auto newHit = hit + (target - hit) * strength;
+            if (newHit <= prevHit + 0.02) newHit = hit;                  // two hits on one grid line: leave it
+            sl->setStart (te::TimePosition::fromSeconds (jmax (0.0, newHit - pre)), false, true);
+            prevHit = newHit;
+            if (std::abs (newHit - hit) > 0.0005) ++moved;
+        }
+        // edit smoothing: each slice runs into the next one with a short crossfade
+        for (size_t i = 0; i + 1 < slices.size(); ++i)
+        {
+            auto left = dynamic_cast<te::AudioClipBase*> (slices[i].get());
+            auto right = dynamic_cast<te::AudioClipBase*> (slices[i + 1].get());
+            if (left == nullptr || right == nullptr) continue;
+            auto lp = left->getPosition();
+            auto want = right->getPosition().getStart().inSeconds() + xf - lp.getStart().inSeconds();
+            auto speed = jmax (0.001, left->getSpeedRatio());
+            auto room = left->getSourceLength().inSeconds() / speed - lp.getOffset().inSeconds();
+            auto len = jlimit (0.01, jmax (0.01, room), want);
+            left->setLength (te::TimeDuration::fromSeconds (len), true);
+            left->setFadeOut (te::TimeDuration::fromSeconds (jmin (xf, len * 0.5)));
+            right->setFadeIn (te::TimeDuration::fromSeconds (jmin (xf * 0.5, right->getPosition().getLength().inSeconds() * 0.5)));
+        }
+        return moved;
+    }
+
+    //==============================================================================
+    // Two mono (or stereo) clips -> one stereo file: first clip = left, second = right.
+    // The new clip goes where the first one was; the two originals are muted.
+    inline te::Clip::Ptr mergeToStereo (te::WaveAudioClip& left, te::WaveAudioClip& right, const File& folder)
+    {
+        auto& engine = left.edit.engine;
+        auto& fm = engine.getAudioFileFormatManager().readFormatManager;
+        std::unique_ptr<AudioFormatReader> rl (fm.createReaderFor (left.getOriginalFile())), rr (fm.createReaderFor (right.getOriginalFile()));
+        if (rl == nullptr || rr == nullptr) return {};
+        const double sr = rl->sampleRate;
+        auto lp = left.getPosition(), rp = right.getPosition();
+        auto start = jmin (lp.getStart().inSeconds(), rp.getStart().inSeconds());
+        auto end = jmax (lp.getEnd().inSeconds(), rp.getEnd().inSeconds());
+        auto total = (int) ((end - start) * sr);
+        if (total <= 0) return {};
+        AudioBuffer<float> out (2, total);
+        out.clear();
+        auto readInto = [&] (AudioFormatReader& r, const te::ClipPosition& p, int ch)
+        {
+            auto len = (int) (p.getLength().inSeconds() * r.sampleRate);
+            AudioBuffer<float> tmp ((int) jmax (1u, r.numChannels), len);
+            r.read (&tmp, 0, len, (int64) (p.getOffset().inSeconds() * r.sampleRate), true, true);
+            auto dst = (int) ((p.getStart().inSeconds() - start) * sr);
+            auto g = 1.0f / (float) tmp.getNumChannels();
+            for (int c = 0; c < tmp.getNumChannels(); ++c)
+                out.addFrom (ch, dst, tmp, c, 0, jmin (len, total - dst), g);
+        };
+        readInto (*rl, lp, 0);
+        readInto (*rr, rp, 1);
+        folder.createDirectory();
+        auto f = folder.getNonexistentChildFile (left.getName() + " + " + right.getName() + " (stereo)", ".wav");
+        {
+            WavAudioFormat wav;
+            std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 2, 24, {}, 0));
+            if (w == nullptr) return {};
+            w->writeFromAudioSampleBuffer (out, 0, total);
+        }
+        auto* track = dynamic_cast<te::ClipTrack*> (left.getTrack());
+        if (track == nullptr) return {};
+        auto clip = track->insertWaveClip (f.getFileNameWithoutExtension(), f,
+                                           { { te::TimePosition::fromSeconds (start), te::TimeDuration::fromSeconds (end - start) }, {} }, false);
+        left.setMuted (true);
+        right.setMuted (true);
+        return clip;
+    }
+}

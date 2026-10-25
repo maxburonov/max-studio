@@ -1,0 +1,1172 @@
+#pragma once
+#include "Groove.h"
+
+//==============================================================================
+// Transport icon button
+class IconButton : public Button
+{
+public:
+    enum Kind { rewind, play, stop, record, loop, metronome, library, inspector, help, toolbar, smart, mixer, editors,
+                forward, toStart, countIn, punch };
+    IconButton (Kind k) : Button ("t"), kind (k) {}
+    Colour onColour;
+    std::function<void()> onRightClick;
+    void buttonStateChanged() override { hover.set (isOver()); Button::buttonStateChanged(); }
+    UI::Glide hover { *this };
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu() && onRightClick) { onRightClick(); return; }
+        Button::mouseDown (e);
+    }
+
+    void paintButton (Graphics& g, bool over, bool down) override
+    {
+        auto logic = ThemeManager::get().isLogicTheme();
+        auto r = getLocalBounds().toFloat().reduced (1.0f);
+        Colour bg = logic ? Colour (0xff9c9c9c) : P().bg3;
+        if (getToggleState()) bg = logic ? Colour (0xff7d7d7d) : P().accent.withAlpha (0.25f);
+        bg = bg.interpolatedWith (bg.brighter (P().soft ? 0.22f : 0.10f), hover.value);
+        if (down) bg = bg.darker (0.1f);
+        if (P().soft)
+        {
+            // Max 2026: soft round pill, a glow when on
+            auto rad = r.getHeight() * 0.5f;
+            if (getToggleState())
+                for (int i = 3; i >= 1; --i)
+                {
+                    g.setColour (P().glow.withAlpha (0.07f * (float) (4 - i)));
+                    g.fillRoundedRectangle (r.expanded ((float) i * 0.8f), rad + (float) i);
+                }
+            g.setGradientFill (ColourGradient (bg.brighter (0.08f), 0, r.getY(), bg.darker (0.12f), 0, r.getBottom(), false));
+            g.fillRoundedRectangle (r, rad);
+            g.setColour (getToggleState() ? P().glow.withAlpha (0.6f) : P().line2.interpolatedWith (P().glow, 0.45f * hover.value));
+            g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
+        }
+        else
+        {
+            g.setColour (bg); g.fillRoundedRectangle (r, 6.0f);
+            if (! logic) { g.setColour (P().line2); g.drawRoundedRectangle (r, 6.0f, 1.0f); }
+        }
+
+        auto c = r.getCentre();
+        auto ink = logic ? Colour (0xff3a3a3a) : P().text2;
+        if (getToggleState()) ink = logic ? Colour (0xff1e1e1e) : P().accent;
+        Path p;
+        switch (kind)
+        {
+            case rewind:
+                p.addTriangle (c.x - 1, c.y - 6, c.x - 1, c.y + 6, c.x - 8, c.y);
+                p.addTriangle (c.x + 7, c.y - 6, c.x + 7, c.y + 6, c.x, c.y);
+                break;
+            case play:
+                p.addTriangle (c.x - 5, c.y - 7, c.x - 5, c.y + 7, c.x + 7, c.y);
+                if (! logic && ! getToggleState()) ink = P().green;
+                if (getToggleState()) ink = P().green;
+                break;
+            case stop:      p.addRoundedRectangle (c.x - 6, c.y - 6, 12, 12, 2); break;
+            case record:    p.addEllipse (c.x - 6.5f, c.y - 6.5f, 13, 13); ink = P().red; break;
+            case loop:
+            {
+                Path q; q.addRoundedRectangle (c.x - 8, c.y - 5, 16, 10, 5);
+                g.setColour (ink); g.strokePath (q, PathStrokeType (2.0f));
+                p.addTriangle (c.x + 2, c.y - 8.5f, c.x + 2, c.y - 1.5f, c.x + 6, c.y - 5);
+                break;
+            }
+            case metronome:
+                p.addTriangle (c.x - 6, c.y + 7, c.x + 6, c.y + 7, c.x, c.y - 8);
+                break;
+            case forward:
+                p.addTriangle (c.x + 1, c.y - 6, c.x + 1, c.y + 6, c.x + 8, c.y);
+                p.addTriangle (c.x - 7, c.y - 6, c.x - 7, c.y + 6, c.x, c.y);
+                break;
+            case toStart:
+                p.addRectangle (c.x - 7, c.y - 6, 2.2f, 12);
+                p.addTriangle (c.x + 6, c.y - 6, c.x + 6, c.y + 6, c.x - 4, c.y);
+                break;
+            case countIn:
+            {
+                g.setColour (ink); g.setFont (FontOptions (10.0f, Font::bold));
+                g.drawText ("1234", r, Justification::centred);
+                g.fillRect (c.x - 9, c.y + 7, 18.0f, 1.5f);
+                return;
+            }
+            case punch:
+            {
+                g.setColour (ink);
+                Path q;
+                q.startNewSubPath (c.x - 9, c.y); q.lineTo (c.x - 3, c.y);
+                q.startNewSubPath (c.x + 9, c.y); q.lineTo (c.x + 3, c.y);
+                g.strokePath (q, PathStrokeType (1.6f));
+                p.addTriangle (c.x - 4, c.y - 3.5f, c.x - 4, c.y + 3.5f, c.x - 0.5f, c.y);
+                p.addTriangle (c.x + 4, c.y - 3.5f, c.x + 4, c.y + 3.5f, c.x + 0.5f, c.y);
+                g.fillRect (c.x - 0.5f, c.y - 7, 1.0f, 14.0f);
+                if (getToggleState()) ink = P().red;
+                break;
+            }
+            default:
+                drawViewIcon (g, c, ink);
+                return;
+        }
+        g.setColour (ink);
+        g.fillPath (p);
+    }
+
+    Kind kind;
+
+private:
+    void drawViewIcon (Graphics& g, Point<float> c, Colour ink)
+    {
+        g.setColour (ink);
+        PathStrokeType st (1.6f, PathStrokeType::curved, PathStrokeType::rounded);
+        Path p;
+        switch (kind)
+        {
+            case library:      // shelf of sounds
+                p.addRoundedRectangle (c.x - 8, c.y - 7, 16, 14, 2.5f);
+                g.strokePath (p, st);
+                g.fillRect (c.x - 5, c.y - 4, 2.0f, 8.0f);
+                g.fillRect (c.x - 1.5f, c.y - 4, 2.0f, 8.0f);
+                g.fillRect (c.x + 2.5f, c.y - 2, 2.0f, 6.0f);
+                break;
+            case inspector:    // a window with its left side panel lit
+            {
+                p.addRoundedRectangle (c.x - 9, c.y - 7, 18, 14, 3.5f);
+                g.strokePath (p, st);
+                g.fillRoundedRectangle (c.x - 7, c.y - 5, 5.0f, 10.0f, 1.5f);
+                g.setColour (ink.withAlpha (0.5f));
+                for (int k = 0; k < 3; ++k) g.fillRoundedRectangle (c.x, c.y - 4 + k * 3.2f, 6.0f - k * 1.5f, 1.4f, 0.7f);
+                break;
+            }
+            case help:
+                p.addEllipse (c.x - 8, c.y - 8, 16, 16);
+                g.strokePath (p, st);
+                g.setFont (FontOptions (11.0f, Font::bold));
+                g.drawText ("?", Rectangle<float> (c.x - 8, c.y - 8, 16, 16), Justification::centred);
+                break;
+            case toolbar:      // a strip of tools: three rounded chips on a rail
+            {
+                p.addRoundedRectangle (c.x - 9, c.y - 4.5f, 18, 9, 4.5f);
+                g.strokePath (p, st);
+                for (int k = -1; k <= 1; ++k) g.fillEllipse (c.x + k * 5.0f - 1.6f, c.y - 1.6f, 3.2f, 3.2f);
+                break;
+            }
+            case smart:        // dial with ticks
+            {
+                p.addEllipse (c.x - 5, c.y - 5, 10, 10);
+                for (int i = 0; i < 7; ++i)
+                {
+                    auto a = -2.4f + i * 0.8f;
+                    p.startNewSubPath (c.x + 7.0f * std::sin (a), c.y - 7.0f * std::cos (a));
+                    p.lineTo (c.x + 9.0f * std::sin (a), c.y - 9.0f * std::cos (a));
+                }
+                p.startNewSubPath (c.x, c.y); p.lineTo (c.x + 2.5f, c.y - 3.5f);
+                g.strokePath (p, st);
+                break;
+            }
+            case mixer:        // three faders
+                for (int i = -1; i <= 1; ++i)
+                {
+                    auto x = c.x + i * 5.5f;
+                    p.startNewSubPath (x, c.y - 8); p.lineTo (x, c.y + 8);
+                    g.fillRoundedRectangle (x - 2.5f, c.y + (i == 0 ? 1.0f : i < 0 ? -4.0f : -1.0f), 5.0f, 3.0f, 1.0f);
+                }
+                g.strokePath (p, PathStrokeType (1.2f));
+                break;
+            case editors:      // pencil
+                p.startNewSubPath (c.x - 7, c.y + 7); p.lineTo (c.x + 6, c.y - 6);
+                g.strokePath (p, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
+                g.fillEllipse (c.x - 8.5f, c.y + 5.5f, 3.0f, 3.0f);
+                break;
+            default: break;
+        }
+    }
+};
+
+//==============================================================================
+// What the control bar and its display show (Customize Control Bar and Display)
+namespace ControlBar
+{
+    struct Item { const char* id; const char* name; const char* group; bool def; };
+    inline const std::vector<Item>& items()
+    {
+        static const std::vector<Item> v {
+            { "views",    "View buttons (Inspector, Help, Toolbar, Mixer, Editors)", "Views",     true },
+            { "toStart",  "Go to Beginning",                                         "Transport", true },
+            { "rewind",   "Rewind / Forward (one bar)",                              "Transport", true },
+            { "record",   "Record",                                                  "Transport", true },
+            { "cycle",    "Cycle",                                                   "Modes",     true },
+            { "click",    "Metronome",                                               "Modes",     true },
+            { "countIn",  "Count-in",                                                "Modes",     true },
+            { "punch",    "Autopunch",                                               "Modes",     false },
+            { "lcd",      "Display",                                                 "Display",   true },
+            { "dPos",     "Position (bars and time)",                                "Display",   true },
+            { "dTempo",   "Tempo",                                                   "Display",   true },
+            { "dSig",     "Time signature and groove",                               "Display",   true },
+            { "dKey",     "Key",                                                     "Display",   true },
+            { "dCycle",   "Cycle locators",                                          "Display",   true },
+            { "dStatus",  "Status lights (Rec, Cycle, Click, Count-in, Punch)",      "Display",   true },
+            { "cpu",      "CPU meter",                                               "Other",     true },
+            { "library",  "Library button",                                          "Other",     true },
+        };
+        return v;
+    }
+    inline bool shown (const char* id)
+    {
+        for (auto& i : items()) if (String (i.id) == id) return Settings::get().getBoolValue (String ("cb.") + id, i.def);
+        return true;
+    }
+    inline void set (const char* id, bool on) { Settings::get().setValue (String ("cb.") + id, on); }
+    inline void applyDefaults()
+    {
+        auto saved = Settings::get().getValue ("cb.defaults");
+        auto toks = StringArray::fromTokens (saved, ",", {});
+        for (auto& i : items())
+            set (i.id, saved.isEmpty() ? i.def : toks.contains (i.id));
+    }
+    inline void saveDefaults()
+    {
+        StringArray on;
+        for (auto& i : items()) if (shown (i.id)) on.add (i.id);
+        Settings::get().setValue ("cb.defaults", on.joinIntoString (","));
+    }
+}
+
+//==============================================================================
+// The LCD: big position (bars + clock), tempo (TAP on hover), signature / groove,
+// key, cycle locators and status lights. Every part can be hidden (Customize).
+class LCDDisplay : public Component, private Timer
+{
+public:
+    LCDDisplay (Project& p) : project (p)
+    {
+        startTimerHz (30);
+        addChildComponent (tapButton);
+        tapButton.onClick = [this] { tap(); };
+    }
+
+    std::function<void()> onKeyClicked;
+
+    // position display: 0 = bars + clock (both big), 1 = bars, 2 = clock
+    static int posMode() { return Settings::get().getIntValue ("lcdPosMode", 0); }
+
+    void paint (Graphics& g) override
+    {
+        auto& c = P();
+        auto r = getLocalBounds().toFloat();
+        ColourGradient bg (c.lcd.brighter (0.06f), 0, 0, c.lcd.darker (0.12f), 0, r.getBottom(), false);
+        if (c.soft)
+        {
+            // a faint lavender light rising from the bottom of the display
+            bg = ColourGradient (c.lcd, 0, 0, c.lcd.interpolatedWith (c.glow, 0.10f), 0, r.getBottom(), false);
+        }
+        g.setGradientFill (bg); g.fillRoundedRectangle (r, c.soft ? 12.0f : 8.0f);
+        if (c.soft)
+        {
+            g.setColour (c.glow.withAlpha (0.28f)); g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f);
+            g.setColour (c.glow.withAlpha (0.08f)); g.drawRoundedRectangle (r.reduced (2.0f), 10.5f, 2.0f);
+        }
+        else
+        {
+            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+        }
+        g.setColour (Colours::white.withAlpha (0.05f)); g.drawLine (10, 1.5f, r.getWidth() - 10, 1.5f, 1.0f);
+
+        auto cells = getCells();
+        auto& e = project.getEdit();
+        auto& tr = e.getTransport();
+        auto pos = tr.getPosition();
+        auto& ts = e.tempoSequence;
+        auto bb = ts.toBarsAndBeats (pos);
+        auto frac = bb.getFractionalBeats().inBeats();
+        auto sixteenth = (int) std::floor (frac * 4.0) + 1;
+        auto ticks = (int) std::floor (std::fmod (frac * 4.0, 1.0) * 240.0) + 1;
+        auto tempo = ts.getTempoAt (pos).getBpm();
+        auto& sig = ts.getTimeSigAt (pos);
+        auto text = c.lcdText, dim = c.lcdDim;
+
+        // Max 2026: a soft lavender light pulses on every beat while playing
+        if (c.animate && tr.isPlaying() && ! cells[0].isEmpty())
+        {
+            auto beat = (float) std::pow (1.0 - std::fmod (frac, 1.0), 3.0);
+            auto downbeat = bb.getWholeBeats() == 0;
+            auto pr = cells[0].toFloat().reduced (10.0f, 0.0f);
+            auto bar = pr.removeFromBottom (3.0f).translated (0.0f, -3.0f);
+            g.setColour ((downbeat ? c.accent2 : c.glow).withAlpha (0.15f + 0.75f * beat));
+            g.fillRoundedRectangle (bar, 1.5f);
+            g.setColour (c.glow.withAlpha (0.10f * beat));
+            g.fillRoundedRectangle (bar.expanded (0.0f, 3.0f), 3.0f);
+        }
+
+        // position
+        if (! cells[0].isEmpty())
+        {
+            auto cr = cells[0].reduced (8, 5);
+            auto secs = pos.inSeconds();
+            auto clock = String::formatted ("%02d:%02d:%02d.%03d", (int) secs / 3600, ((int) secs / 60) % 60, (int) secs % 60, (int) (std::fmod (secs, 1.0) * 1000.0));
+            auto bars = String::formatted ("%d.%d.%d.%d", bb.bars + 1, bb.getWholeBeats() + 1, sixteenth, ticks);
+            auto mode = posMode();
+            auto mono = [] (float h, bool bold) { return Font (FontOptions (Font::getDefaultMonospacedFontName(), h, bold ? Font::bold : Font::plain)); };
+            // bars . beats . division . ticks in fixed columns, so the numbers don't jump around
+            auto drawBars = [&] (Rectangle<int> row, float h, Colour col)
+            {
+                const int cw[] = { 4, 2, 2, 4 };      // characters per field
+                const int vals[] = { bb.bars + 1, bb.getWholeBeats() + 1, sixteenth, ticks };
+                auto f = mono (h, true);
+                auto charW = GlyphArrangement::getStringWidth (f, "0");
+                auto x = (float) row.getX();
+                for (int i = 0; i < 4; ++i)
+                {
+                    auto w = charW * (float) cw[i];
+                    g.setColour (col); g.setFont (f);
+                    g.drawText (String (vals[i]), Rectangle<float> (x, (float) row.getY(), w, (float) row.getHeight()), Justification::centredRight);
+                    x += w;
+                    if (i < 3) { g.setColour (col.withAlpha (0.45f)); g.drawText (".", Rectangle<float> (x, (float) row.getY(), charW, (float) row.getHeight()), Justification::centred); x += charW; }
+                }
+            };
+            if (mode == 0)
+            {
+                auto top = cr.removeFromTop (cr.getHeight() / 2 + 2);
+                drawBars (top, 23.0f, tr.isRecording() ? c.red : text);
+                g.setColour (text.withAlpha (0.85f)); g.setFont (mono (18.0f, true));
+                g.drawText (clock, cr, Justification::centredLeft);
+            }
+            else
+            {
+                auto bottom = cr.removeFromBottom (12);
+                if (mode == 1) drawBars (cr, 29.0f, tr.isRecording() ? c.red : text);
+                else { g.setColour (tr.isRecording() ? c.red : text); g.setFont (mono (28.0f, true)); g.drawText (clock, cr, Justification::centredLeft); }
+                g.setColour (dim); g.setFont (mono (11.0f, false));
+                g.drawText (mode == 1 ? clock : bars, bottom, Justification::centredLeft);
+            }
+        }
+        // tempo
+        if (! cells[1].isEmpty())
+        {
+            if (pendingBpm) drawCell (g, cells[1], String (*pendingBpm, 1), "TAP", c.accent);
+            else drawCell (g, cells[1], String (tempo, 2), tapVisible ? "" : "BPM");
+        }
+        // signature + groove
+        if (! cells[2].isEmpty())
+        {
+            auto groove = Groove::current (e);
+            auto gridTxt = getGrid ? "GRID " + gridName (getGrid()) : String ("/16");
+            drawCell (g, cells[2], String (sig.numerator.get()) + "/" + String (sig.denominator.get()),
+                      groove.isEmpty() ? gridTxt : gridTxt + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + groove.fromFirstOccurrenceOf ("MPC ", false, false).upToFirstOccurrenceOf (" ", false, false).substring (0, 8));
+        }
+        // key
+        keyName = project.getEdit().state.getProperty ("maxKey", keyName).toString();   // follows key detection / clip menus
+        if (! cells[3].isEmpty()) drawCell (g, cells[3], keyName, "KEY");
+        // cycle locators (click toggles the cycle)
+        if (! cells[4].isEmpty())
+        {
+            auto lr = tr.getLoopRange();
+            auto fmt = [&] (te::TimePosition t) { auto x = ts.toBarsAndBeats (t); return String (x.bars + 1) + " " + String (x.getWholeBeats() + 1) + " 1 1"; };
+            auto on = tr.looping.get();
+            auto cr = cells[4].reduced (8, 7);
+            auto row = [&] (Rectangle<int> rr, const char* l, const String& v)
+            {
+                g.setColour (dim); g.setFont (FontOptions (8.5f, Font::bold));
+                g.drawText (l, rr.removeFromLeft (12), Justification::centredLeft);
+                g.setColour (on ? c.yellow : text.withAlpha (0.55f)); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 13.5f, Font::bold));
+                g.drawText (v, rr, Justification::centredLeft);
+            };
+            row (cr.removeFromTop (cr.getHeight() / 2), "L", fmt (lr.getStart()));
+            row (cr, "R", fmt (lr.getEnd()));
+        }
+        // status lights
+        if (! cells[5].isEmpty())
+        {
+            auto cr = cells[5].reduced (6, 6);
+            struct Light { const char* t; bool on; Colour col; };
+            Light lights[] = { { "REC", tr.isRecording(), c.red }, { "CYCLE", tr.looping.get(), c.yellow },
+                               { "CLICK", e.clickTrackEnabled.get(), c.green }, { "COUNT", e.getCountInMode() != te::Edit::CountIn::none, c.accent },
+                               { "PUNCH", e.recordingPunchInOut.get(), c.red }, { "GROOVE", Groove::current (e).isNotEmpty(), c.accent2 } };
+            auto h = cr.getHeight() / 3, w = cr.getWidth() / 2;
+            for (int i = 0; i < 6; ++i)
+            {
+                auto lr = Rectangle<int> (cr.getX() + (i % 2) * w, cr.getY() + (i / 2) * h, w, h).reduced (2, 1).toFloat();
+                g.setColour (lights[i].on ? lights[i].col.withAlpha (0.9f) : Colours::white.withAlpha (0.06f));
+                g.fillRoundedRectangle (lr, 2.5f);
+                g.setColour (lights[i].on ? Colour (0xff111111) : dim);
+                g.setFont (FontOptions (7.5f, Font::bold));
+                g.drawText (lights[i].t, lr, Justification::centred);
+            }
+        }
+
+        g.setColour (Colours::black.withAlpha (0.35f));
+        for (int i = 1; i < cells.size(); ++i)
+            if (! cells[i].isEmpty()) g.fillRect (cells[i].getX(), 9, 1, getHeight() - 18);
+    }
+
+    int preferredWidth() const
+    {
+        int w = 8;
+        for (auto x : widths()) w += x;
+        return w;
+    }
+
+    void resized() override
+    {
+        auto cells = getCells();
+        tapButton.setBounds (cells[1].withSizeKeepingCentre (54, 14).withY (getHeight() - 18));
+    }
+
+    void mouseMove (const MouseEvent& e) override
+    {
+        auto cells = getCells();
+        bool overBpm = ! cells[1].isEmpty() && cells[1].contains (e.getPosition());
+        if (overBpm != tapVisible) { tapVisible = overBpm; tapButton.setVisible (overBpm); repaint(); }
+    }
+
+    void mouseExit (const MouseEvent&) override
+    {
+        if (! tapButton.isMouseOver()) { tapVisible = false; tapButton.setVisible (false); repaint(); }
+    }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        auto cells = getCells();
+        dragStartBpm = project.getEdit().tempoSequence.getTempo (0)->getBpm();
+        auto at = [&] (int i) { return ! cells[i].isEmpty() && cells[i].contains (e.getPosition()); };
+        draggingBpm = at (1);
+        if (at (0) && e.mods.isPopupMenu()) { showPositionMenu(); return; }
+        if (at (2)) showTimeSigMenu();
+        if (at (3) && onKeyClicked) onKeyClicked();
+        if (at (4)) { auto& t = project.getEdit().getTransport(); t.looping = ! t.looping.get(); }
+        if (at (5) && onCustomize) onCustomize();
+    }
+
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (! draggingBpm) return;
+        auto bpm = jlimit (20.0, 300.0, dragStartBpm - e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.05 : 0.5));
+        project.getEdit().tempoSequence.getTempo (0)->setBpm (std::round (bpm * 100.0) / 100.0);
+    }
+
+    void mouseDoubleClick (const MouseEvent& e) override
+    {
+        auto cells = getCells();
+        if (! cells[0].isEmpty() && cells[0].contains (e.getPosition())) { typePosition(); return; }
+        if (cells[1].isEmpty() || ! cells[1].contains (e.getPosition())) return;
+        auto* ed = new TextEditor();
+        ed->setText (String (project.getEdit().tempoSequence.getTempo (0)->getBpm(), 2));
+        ed->setJustification (Justification::centred);
+        ed->setBounds (cells[1].reduced (6, 8));
+        addAndMakeVisible (ed);
+        ed->grabKeyboardFocus();
+        ed->selectAll();
+        auto commit = [this, ed]
+        {
+            auto v = ed->getText().getDoubleValue();
+            if (v >= 20 && v <= 300) project.getEdit().tempoSequence.getTempo (0)->setBpm (v);
+            MessageManager::callAsync ([ed] { delete ed; });
+        };
+        ed->onReturnKey = commit;
+        ed->onFocusLost = commit;
+        ed->onEscapeKey = [ed] { MessageManager::callAsync ([ed] { delete ed; }); };
+    }
+
+    // Tap tempo: average of the last taps
+    void tap()
+    {
+        auto now = Time::getMillisecondCounterHiRes();
+        if (! taps.isEmpty() && now - taps.getLast() > 2000.0) taps.clear();
+        taps.add (now);
+        while (taps.size() > 8) taps.remove (0);
+        if (taps.size() >= 3)
+        {
+            double sum = 0;
+            for (int i = 1; i < taps.size(); ++i) sum += taps[i] - taps[i - 1];
+            // Only shown while tapping — the project tempo is NOT touched yet, so the
+            // music keeps playing steadily and you can hear the beat you're tapping to.
+            pendingBpm = std::round (60000.0 / (sum / (taps.size() - 1)) * 10.0) / 10.0;
+            repaint();
+        }
+    }
+
+    // applied once tapping has stopped for a moment
+    void commitTapIfIdle()
+    {
+        if (! pendingBpm || taps.isEmpty()) return;
+        if (Time::getMillisecondCounterHiRes() - taps.getLast() < 1600.0) return;
+        project.getEdit().tempoSequence.getTempo (0)->setBpm (*pendingBpm);
+        pendingBpm.reset();
+        taps.clear();
+        repaint();
+    }
+
+    String keyName = "Cm";
+    std::function<void()> onCustomize;
+    std::function<double()> getGrid;                 // beats per grid step (4 = bar ... 1/32 = 0.03125)
+    std::function<void (double)> setGrid;
+
+    static String gridName (double beats)
+    {
+        if (beats >= 4.0 - 1.0e-6) return "1 bar";
+        return "1/" + String (roundToInt (4.0 / beats));
+    }
+
+    // right-click the position: what it shows
+    void showPositionMenu()
+    {
+        PopupMenu m;
+        auto cur = posMode();
+        m.addItem ("Bars and Time", true, cur == 0, [this] { Settings::get().setValue ("lcdPosMode", 0); repaint(); });
+        m.addItem ("Bars", true, cur == 1, [this] { Settings::get().setValue ("lcdPosMode", 1); repaint(); });
+        m.addItem ("Time", true, cur == 2, [this] { Settings::get().setValue ("lcdPosMode", 2); repaint(); });
+        m.addSeparator();
+        m.addItem (String (juce::CharPointer_UTF8 ("Customize Control Bar and Display\xe2\x80\xa6")), [this] { if (onCustomize) onCustomize(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this));
+    }
+
+    // double-click the position: type a bar (29, 29.3) or a time (1:23.5) and go there
+    void typePosition()
+    {
+        auto* ed = new TextEditor();
+        ed->setFont (FontOptions (Font::getDefaultMonospacedFontName(), 18.0f, Font::bold));
+        ed->setText (String (project.getEdit().tempoSequence.toBarsAndBeats (project.getEdit().getTransport().getPosition()).bars + 1));
+        ed->setBounds (getCells()[0].reduced (6, 10));
+        addAndMakeVisible (ed);
+        ed->grabKeyboardFocus(); ed->selectAll();
+        auto commit = [this, ed]
+        {
+            auto t = ed->getText().trim();
+            auto& e = project.getEdit();
+            if (t.containsChar (':'))
+            {
+                auto mins = t.upToFirstOccurrenceOf (":", false, false).getDoubleValue();
+                auto sec = t.fromFirstOccurrenceOf (":", false, false).getDoubleValue();
+                e.getTransport().setPosition (te::TimePosition::fromSeconds (mins * 60.0 + sec));
+            }
+            else if (t.isNotEmpty())
+            {
+                auto parts = StringArray::fromTokens (t, ". ", {});
+                auto bar = jmax (1, parts[0].getIntValue()), beat = jmax (1, parts.size() > 1 ? parts[1].getIntValue() : 1);
+                auto& ts = e.tempoSequence;
+                auto beats = ts.toBeats (te::tempo::BarsAndBeats { bar - 1, te::BeatDuration::fromBeats (beat - 1) });
+                e.getTransport().setPosition (ts.toTime (beats));
+            }
+            MessageManager::callAsync ([ed] { delete ed; });
+        };
+        ed->onReturnKey = commit;
+        ed->onFocusLost = [ed] { MessageManager::callAsync ([ed] { delete ed; }); };
+        ed->onEscapeKey = [ed] { MessageManager::callAsync ([ed] { delete ed; }); };
+    }
+
+private:
+    Project& project;
+    UI::FlatButton tapButton { "TAP" };
+    bool tapVisible = false, draggingBpm = false;
+    double dragStartBpm = 120;
+    Array<double> taps;
+    std::optional<double> pendingBpm;
+
+    std::array<int, 6> widths() const
+    {
+        const char* ids[] = { "dPos", "dTempo", "dSig", "dKey", "dCycle", "dStatus" };
+        const int w[] = { 232, 100, 78, 62, 116, 92 };
+        std::array<int, 6> out {};
+        for (int i = 0; i < 6; ++i) out[(size_t) i] = ControlBar::shown (ids[i]) ? w[i] : 0;
+        return out;
+    }
+
+    // hidden parts are empty rectangles
+    Array<Rectangle<int>> getCells() const
+    {
+        Array<Rectangle<int>> a;
+        auto r = getLocalBounds().reduced (4, 0);
+        for (auto x : widths()) a.add (x > 0 ? r.removeFromLeft (x) : Rectangle<int>());
+        return a;
+    }
+
+    void drawCell (Graphics& g, Rectangle<int> r, const String& big, const String& small, Colour col = {})
+    {
+        auto& c = P();
+        g.setColour (col.isTransparent() ? c.lcdText : col);
+        g.setFont (FontOptions (22.0f, Font::bold));
+        g.drawText (big, r.withTrimmedBottom (16), Justification::centredBottom);
+        g.setColour (c.lcdDim);
+        g.setFont (FontOptions (8.5f, Font::bold));
+        g.drawText (small, r.withTrimmedTop (r.getHeight() - 18), Justification::centredTop);
+    }
+
+    void showTimeSigMenu()
+    {
+        PopupMenu m;
+        // grid first: 1 bar ... 1/128
+        if (getGrid && setGrid)
+        {
+            m.addSectionHeader ("Grid");
+            auto curGrid = getGrid();
+            for (auto beats : { 4.0, 2.0, 1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125 })
+                m.addItem (gridName (beats), true, std::abs (curGrid - beats) < 1.0e-6, [this, beats] { setGrid (beats); repaint(); });
+        }
+        PopupMenu sigMenu;
+        for (auto s : { "4/4", "3/4", "6/8", "12/8", "2/4", "5/8", "7/8", "9/8" })
+            sigMenu.addItem (s, [this, s]
+            {
+                auto parts = StringArray::fromTokens (s, "/", {});
+                auto& sig = *project.getEdit().tempoSequence.getTimeSig (0);
+                sig.numerator = parts[0].getIntValue();
+                sig.denominator = parts[1].getIntValue();
+            });
+        m.addSeparator();
+        m.addSubMenu ("Time signature (" + String (project.getEdit().tempoSequence.getTimeSig (0)->numerator.get()) + "/" + String (project.getEdit().tempoSequence.getTimeSig (0)->denominator.get()) + ")", sigMenu);
+
+        // every swing / groove lives in its own folder, the list stays short
+        auto& edit = project.getEdit();
+        Groove::ensureBuiltIns (project.engine);
+        auto cur = Groove::current (edit);
+        auto str = Groove::strength (edit);
+        PopupMenu grooves;
+        grooves.addItem ("None", true, cur.isEmpty(), [this] { Groove::set (project.getEdit(), {}, Groove::strength (project.getEdit())); });
+        for (auto n : Groove::names (project.engine))
+            if (! n.startsWith ("MPC "))
+                grooves.addItem (n, true, cur == n, [this, n] { Groove::set (project.getEdit(), n, Groove::strength (project.getEdit())); });
+
+        {
+            // MPC swing folder: 16th and 8th swing, preset percentages + any value
+            PopupMenu mpc;
+            bool cur16 = true; double curPct = 0;
+            bool isMpc = Groove::parseMpc (cur, cur16, curPct);
+            for (int k = 0; k < 2; ++k)
+            {
+                bool sixteenths = k == 0;
+                mpc.addSectionHeader (sixteenths ? "16th swing" : "8th swing");
+                for (auto pct : Groove::mpcPresets())
+                    mpc.addItem ((sixteenths ? "16 Swing " : "8 Swing ") + String ((int) pct) + "%" + (pct == 50 ? "  (straight)" : pct == 66 ? "  (triplet)" : ""),
+                                 true, isMpc && cur16 == sixteenths && std::abs (curPct - pct) < 0.05,
+                                 [this, sixteenths, pct] { Groove::set (project.getEdit(), Groove::makeMpc (project.engine, sixteenths, pct), Groove::strength (project.getEdit())); });
+            }
+            mpc.addSeparator();
+            mpc.addItem (String (juce::CharPointer_UTF8 ("Swing amountâ¦  (any %)")), [this] { showSwingPanel(); });
+            grooves.addSubMenu (String ("MPC Swing") + (isMpc ? "  (" + cur.fromFirstOccurrenceOf ("MPC ", false, false) + ")" : String()), mpc);
+        }
+
+        PopupMenu strengthMenu;
+        for (int pct : { 25, 50, 75, 100, 125 })
+            strengthMenu.addItem (String (pct) + "%", true, std::abs (str * 100.0f - (float) pct) < 1.0f,
+                                  [this, pct] { Groove::set (project.getEdit(), Groove::current (project.getEdit()), (float) pct / 100.0f); });
+        strengthMenu.addSeparator();
+        strengthMenu.addItem (String (juce::CharPointer_UTF8 ("Any amountâ¦")), [this] { showSwingPanel(); });
+        grooves.addSubMenu ("Strength", strengthMenu);
+        grooves.addSeparator();
+        grooves.addItem (String (juce::CharPointer_UTF8 ("Read groove from file\xe2\x80\xa6")), [this] { readGrooveFromFile(); });
+        auto selClips = project.getSelection().getItemsOfType<te::Clip>();
+        grooves.addItem ("Read groove from selected clip", ! selClips.isEmpty(), false, [this]
+        {
+            for (auto c : project.getSelection().getItemsOfType<te::Clip>())
+            {
+                String name;
+                auto r = Groove::extractFromClip (project, *c, name);
+                if (r.wasOk()) Groove::set (project.getEdit(), name, Groove::strength (project.getEdit()));
+                else AlertWindow::showMessageBoxAsync (MessageBoxIconType::NoIcon, "Groove", r.getErrorMessage());
+                break;
+            }
+        });
+        m.addSubMenu ("Swing / Groove" + (cur.isNotEmpty() ? "  (" + cur.substring (0, 24) + ")" : String()), grooves);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this));
+    }
+
+    // live sliders: MPC swing % (16th / 8th) and groove strength %
+    void showSwingPanel()
+    {
+        struct Panel : public Component
+        {
+            Panel (Project& p) : project (p)
+            {
+                for (auto* l : { &swingL, &strengthL }) { addAndMakeVisible (l); l->setColour (Label::textColourId, P().text2); }
+                swingL.setText ("MPC swing", dontSendNotification);
+                strengthL.setText ("Strength", dontSendNotification);
+                for (auto* s : { &swing, &strength })
+                {
+                    addAndMakeVisible (s);
+                    s->setSliderStyle (Slider::LinearHorizontal);
+                    s->setTextBoxStyle (Slider::TextBoxRight, false, 64, 22);
+                }
+                swing.setRange (50.0, 75.0, 0.5); swing.setTextValueSuffix (" %");
+                strength.setRange (0.0, 150.0, 1.0); strength.setTextValueSuffix (" %");
+                addAndMakeVisible (grid16); addAndMakeVisible (grid8);
+                grid16.setRadioGroupId (7); grid8.setRadioGroupId (7);
+                bool six = true; double pct = 58;
+                auto cur = Groove::current (project.getEdit());
+                if (! Groove::parseMpc (cur, six, pct)) { six = true; pct = 50; }
+                (six ? grid16 : grid8).setToggleState (true, dontSendNotification);
+                swing.setValue (pct, dontSendNotification);
+                strength.setValue (Groove::strength (project.getEdit()) * 100.0, dontSendNotification);
+                swing.onValueChange = [this] { apply(); };
+                grid16.onClick = [this] { apply(); };
+                grid8.onClick = [this] { apply(); };
+                strength.onValueChange = [this]
+                {
+                    Groove::set (project.getEdit(), Groove::current (project.getEdit()), (float) (strength.getValue() / 100.0));
+                };
+                setSize (340, 118);
+            }
+            void apply()
+            {
+                auto name = Groove::makeMpc (project.engine, grid16.getToggleState(), swing.getValue());
+                Groove::set (project.getEdit(), name, (float) (strength.getValue() / 100.0));
+            }
+            void resized() override
+            {
+                auto r = getLocalBounds().reduced (10);
+                auto row = r.removeFromTop (24);
+                grid16.setBounds (row.removeFromLeft (110)); grid8.setBounds (row.removeFromLeft (110));
+                r.removeFromTop (8);
+                row = r.removeFromTop (26); swingL.setBounds (row.removeFromLeft (80)); swing.setBounds (row);
+                r.removeFromTop (6);
+                row = r.removeFromTop (26); strengthL.setBounds (row.removeFromLeft (80)); strength.setBounds (row);
+            }
+            void paint (Graphics& g) override { g.fillAll (P().bg2); }
+            Project& project;
+            Label swingL, strengthL;
+            Slider swing, strength;
+            ToggleButton grid16 { "16th swing" }, grid8 { "8th swing" };
+        };
+        CallOutBox::launchAsynchronously (std::make_unique<Panel> (project), getScreenBounds(), nullptr);
+    }
+
+    void readGrooveFromFile()
+    {
+        auto fc = std::make_shared<FileChooser> ("Read groove from an audio or MIDI file", File::getSpecialLocation (File::userMusicDirectory),
+                                                 "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a;*.mid;*.midi");
+        fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, fc] (const FileChooser& c)
+        {
+            auto f = c.getResult();
+            if (! f.existsAsFile()) return;
+            String name;
+            auto r = Groove::extractFromFile (project, f, name);
+            if (r.wasOk()) Groove::set (project.getEdit(), name, Groove::strength (project.getEdit()));
+            else AlertWindow::showMessageBoxAsync (MessageBoxIconType::NoIcon, "Groove", r.getErrorMessage());
+        });
+    }
+
+    void timerCallback() override { commitTapIfIdle(); repaint(); }
+};
+
+//==============================================================================
+class CpuMeter : public Component, private Timer
+{
+public:
+    CpuMeter (te::Engine& e) : engine (e) { startTimerHz (4); }
+    void paint (Graphics& g) override
+    {
+        auto cpu = (float) engine.getDeviceManager().getCpuUsage();
+        auto r = getLocalBounds().toFloat();
+        g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xff3a3a3a) : P().text3);
+        g.setFont (FontOptions (10.0f));
+        g.drawText ("CPU", r.removeFromLeft (28), Justification::centredLeft);
+        auto bar = r.removeFromLeft (60).withSizeKeepingCentre (60, 5);
+        g.setColour (P().bg0.withAlpha (0.6f)); g.fillRoundedRectangle (bar, 2.5f);
+        g.setColour (cpu > 0.8f ? P().red : P().green);
+        g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * jlimit (0.02f, 1.0f, cpu)), 2.5f);
+        g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xff3a3a3a) : P().text3);
+        g.drawText (String (roundToInt (cpu * 100)) + "%", r.withTrimmedLeft (6), Justification::centredLeft);
+    }
+private:
+    void timerCallback() override { repaint(); }
+    te::Engine& engine;
+};
+
+//==============================================================================
+class TopBar : public Component, private ChangeListener, private Timer
+{
+public:
+    TopBar (Project& p) : project (p), lcd (p), cpu (p.engine)
+    {
+        for (auto* b : { &rew, &playB, &stopB, &recB, &loopB, &clickB, &startB, &fwdB, &countB, &punchB })
+            addAndMakeVisible (b);
+        lcd.onCustomize = [this] { showCustomizePanel(); };
+        startB.setTooltip ("Go to beginning (Return)");
+        rew.setTooltip ("Rewind one bar (click and hold: keeps going)");
+        fwdB.setTooltip ("Forward one bar");
+        countB.setTooltip ("Count-in (right-click: length)");
+        punchB.setTooltip ("Autopunch: record only inside the cycle");
+        startB.onClick = [this] { project.getEdit().getTransport().setPosition (te::TimePosition()); };
+        fwdB.onClick = [this] { stepBars (1); };
+        countB.onClick = [this]
+        {
+            auto& e = project.getEdit();
+            if (e.getCountInMode() == te::Edit::CountIn::none)
+                e.setCountInMode ((te::Edit::CountIn) Settings::get().getIntValue ("countInLast", (int) te::Edit::CountIn::oneBar));
+            else { Settings::get().setValue ("countInLast", (int) e.getCountInMode()); e.setCountInMode (te::Edit::CountIn::none); }
+        };
+        countB.onRightClick = [this] { recB.onRightClick(); };
+        punchB.onClick = [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); };
+        for (auto* b : { &rew, &fwdB }) b->setRepeatSpeed (350, 120);
+        const char* tips[] = { "Library (Y)", "Inspector (I)", "Quick Help (?)", "Toolbar (Ctrl+T)", "Smart Controls (B)", "Mixer (F3)", "Editors (F7)" };
+        int i = 0;
+        for (auto* b : viewButtons())
+        {
+            addAndMakeVisible (b);
+            b->setTooltip (tips[i]);
+            b->onClick = [this, i] { if (onView) onView (i); };
+            ++i;
+        }
+        addAndMakeVisible (lcd);
+        addAndMakeVisible (quickFx);
+        addChildComponent (quickActions);     // hidden for now (Ctrl+Q still opens it)
+        quickFx.setTooltip ("Quick FX (Ctrl+F)");
+        quickActions.setTooltip ("Quick Actions: any action or your macros (Ctrl+Q)");
+        quickActions.onClick = [this] { if (onQuickActions) onQuickActions(); };
+        addAndMakeVisible (cpu);
+
+        rew.onClick   = [this] { stepBars (-1); };
+        playB.onClick = [this] { togglePlay(); };
+        playB.onRightClick = [this] { showPlayMenu(); };
+        playB.setTooltip ("Play (right-click: play-from options, Customize Control Bar)");
+        stopB.onClick = [this] { auto& t = project.getEdit().getTransport(); if (t.isPlaying()) stopAndReturn(); else { t.setPosition (te::TimePosition()); lastLocate = te::TimePosition(); } };
+        recB.onClick  = [this] { auto& t = project.getEdit().getTransport(); if (t.isRecording()) t.stop (true, false); else t.record (false); };
+        recB.setTooltip ("Record (right-click: count-in, punch, loop takes)");
+        recB.onRightClick = [this]
+        {
+            auto& e = project.getEdit();
+            PopupMenu m;
+            m.addSectionHeader ("Count-in");
+            auto cur = e.getCountInMode();
+            auto ci = [&] (const String& n, te::Edit::CountIn v) { m.addItem (n, true, cur == v, [this, v] { project.getEdit().setCountInMode (v); }); };
+            ci ("None", te::Edit::CountIn::none); ci ("1 beat", te::Edit::CountIn::oneBeat); ci ("2 beats", te::Edit::CountIn::twoBeat);
+            ci ("1 bar", te::Edit::CountIn::oneBar); ci ("2 bars", te::Edit::CountIn::twoBar);
+            m.addSeparator();
+            m.addItem ("Punch in/out (record only inside the cycle)", true, e.recordingPunchInOut.get(), [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); });
+            m.addItem ("Loop recording creates takes (Shift+T to switch)", false, true, [] {});
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (&recB));
+        };
+        loopB.onClick = [this] { if (onToggleCycle) onToggleCycle(); else { auto& t = project.getEdit().getTransport(); t.looping = ! t.looping.get(); } };
+        clickB.onClick= [this]
+        {
+            auto& e = project.getEdit();
+            e.clickTrackEnabled = ! e.clickTrackEnabled.get();
+            if (e.clickTrackEnabled.get() && ! Settings::get().getBoolValue ("clickRecordOnly", false)) e.clickTrackRecordingOnly = false;
+        };
+        clickB.setTooltip ("Metronome (K)  -  right-click: volume, accent, only while recording");
+        clickB.onRightClick = [this]
+        {
+            auto& e = project.getEdit();
+            PopupMenu m;
+            m.addItem ("Metronome on", true, e.clickTrackEnabled.get(), [this] { auto& ed = project.getEdit(); ed.clickTrackEnabled = ! ed.clickTrackEnabled.get(); });
+            m.addItem ("Only while recording", true, e.clickTrackRecordingOnly.get(), [this]
+            {
+                auto& ed = project.getEdit();
+                ed.clickTrackRecordingOnly = ! ed.clickTrackRecordingOnly.get();
+                Settings::get().setValue ("clickRecordOnly", ed.clickTrackRecordingOnly.get());
+            });
+            m.addItem ("Accent the first beat", true, e.clickTrackEmphasiseBars.get(), [this] { auto& ed = project.getEdit(); ed.clickTrackEmphasiseBars = ! ed.clickTrackEmphasiseBars.get(); });
+            PopupMenu vol;
+            for (int pct : { 20, 40, 60, 80, 100 })
+                vol.addItem (String (pct) + "%", true, std::abs (e.getClickTrackVolume() * 100.0f - (float) pct) < 5.0f,
+                             [this, pct] { project.getEdit().setClickTrackVolume ((float) pct / 100.0f); });
+            m.addSubMenu ("Volume", vol);
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (&clickB));
+        };
+
+        ThemeManager::get().addChangeListener (this);
+        startTimerHz (10);
+    }
+
+    ~TopBar() override { ThemeManager::get().removeChangeListener (this); }
+
+    std::function<void()> onQuickFx, onQuickActions;
+
+    // left-hand view buttons
+    enum View { vLibrary, vInspector, vHelp, vToolbar, vSmart, vMixer, vEditors };
+    std::function<void (int)> onView;
+    void setViewState (int v, bool on) { if (isPositiveAndBelow (v, 7)) viewButtons()[(size_t) v]->setToggleState (on, dontSendNotification); }
+
+    //==============================================================================
+    // Play-from modes (right-click the Play button)
+    // Several can be on at once; when Play is pressed the first one that applies wins:
+    // marquee selection > cycle > selected region > last locate > playhead.
+    enum PlayFrom { fromMarquee = 1, fromCycle = 2, fromSelectedRegion = 4, fromLastLocate = 8 };
+
+    static int playFromFlags()           { return Settings::get().getIntValue ("playFrom2", fromLastLocate); }
+    static void togglePlayFromFlag (int f) { Settings::get().setValue ("playFrom2", playFromFlags() ^ f); }
+
+    void togglePlay()
+    {
+        auto& e = project.getEdit();
+        auto& t = e.getTransport();
+        if (t.isPlaying()) { stopAndReturn(); return; }
+
+        auto flags = playFromFlags();
+        auto marquee = project.getEdit().state.getProperty ("maxMarqueeStart");
+        std::optional<te::TimePosition> region;
+        for (auto c : project.getSelection().getItemsOfType<te::Clip>())
+            if (! region || c->getPosition().getStart() < *region) region = c->getPosition().getStart();
+
+        if ((flags & fromMarquee) && ! marquee.isVoid())     t.setPosition (te::TimePosition::fromSeconds ((double) marquee));
+        else if ((flags & fromCycle) && t.looping.get())      t.setPosition (t.getLoopRange().getStart());
+        else if ((flags & fromSelectedRegion) && region)      t.setPosition (*region);
+        else if ((flags & fromLastLocate) && lastLocate)      t.setPosition (*lastLocate);
+        if (! lastLocate) lastLocate = t.getPosition();
+        t.play (false);
+    }
+
+    // Stop puts the playhead back where you placed it (the last locate), so the next
+    // Play starts there again: place it on bar 29, play, stop, play = from bar 29.
+    void stopAndReturn()
+    {
+        auto& t = project.getEdit().getTransport();
+        t.stop (false, false);
+        if (Settings::get().getBoolValue ("returnOnStop", true) && lastLocate)
+            t.setPosition (*lastLocate);
+        stoppedAt = t.getPosition();
+        ignoreLocatesUntil = Time::getMillisecondCounterHiRes() + 400.0;   // the engine settles after a stop
+    }
+
+    double ignoreLocatesUntil = 0;
+
+    // rewind / forward: to the previous / next bar line
+    void stepBars (int dir)
+    {
+        auto& e = project.getEdit();
+        auto& t = e.getTransport();
+        auto& ts = e.tempoSequence;
+        auto bb = ts.toBarsAndBeats (t.getPosition());
+        bool onBar = bb.beats.inBeats() < 1.0e-3;
+        int bar = dir > 0 ? bb.bars + 1 : (onBar ? bb.bars - 1 : bb.bars);
+        bar = jmax (0, bar);
+        t.setPosition (ts.toTime (ts.toBeats (te::tempo::BarsAndBeats { bar, {} })));
+    }
+
+    void showPlayMenu()
+    {
+        PopupMenu m;
+        auto flags = playFromFlags();
+        auto item = [&] (const String& name, int f)
+        {
+            m.addItem (name, true, (flags & f) != 0, [f] { togglePlayFromFlag (f); });   // each one toggles on its own
+        };
+        item ("Play From Marquee Selection", fromMarquee);
+        item ("Play From Cycle", fromCycle);
+        item ("Play From Selected Region", fromSelectedRegion);
+        item ("Play From Last Locate Position", fromLastLocate);
+        m.addSeparator();
+        auto ret = Settings::get().getBoolValue ("returnOnStop", true);
+        m.addItem ("Stop Returns to Last Locate", true, ret, [ret] { Settings::get().setValue ("returnOnStop", ! ret); });
+        m.addSeparator();
+        m.addItem (String (juce::CharPointer_UTF8 ("Customize Control Bar and Display\xe2\x80\xa6")), [this] { showCustomizePanel(); });
+        m.addItem ("Apply Defaults", [this] { ControlBar::applyDefaults(); resized(); repaint(); lcd.resized(); });
+        m.addItem ("Save As Defaults", [] { ControlBar::saveDefaults(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&playB));
+    }
+
+    // kept for older callers: 0 views, 1 transport, 2 modes, 3 LCD, 4 CPU
+    static bool sectionShown (int i)
+    {
+        const char* ids[] = { "views", "record", "cycle", "lcd", "cpu" };
+        return ControlBar::shown (ids[jlimit (0, 4, i)]);
+    }
+
+    void showCustomizeMenu() { showCustomizePanel(); }
+
+    // Customize Control Bar and Display: tick what you want to see, grouped like the bar
+    void showCustomizePanel()
+    {
+        struct Panel : public Component
+        {
+            Panel (std::function<void()> changed) : onChange (std::move (changed))
+            {
+                String lastGroup;
+                for (auto& it : ControlBar::items())
+                {
+                    if (lastGroup != it.group) { auto* l = headers.add (new Label ({}, String (it.group).toUpperCase())); l->setFont (FontOptions (10.0f, Font::bold)); l->setColour (Label::textColourId, P().text3); addAndMakeVisible (l); order.add (l); lastGroup = it.group; }
+                    auto* t = toggles.add (new ToggleButton (it.name));
+                    t->setToggleState (ControlBar::shown (it.id), dontSendNotification);
+                    String id (it.id);
+                    t->onClick = [this, t, id] { ControlBar::set (id.toRawUTF8(), t->getToggleState()); if (onChange) onChange(); };
+                    addAndMakeVisible (t); order.add (t);
+                }
+                for (auto* b : { &defB, &saveB }) addAndMakeVisible (b);
+                defB.onClick = [this]
+                {
+                    ControlBar::applyDefaults();
+                    int i = 0;
+                    for (auto& it : ControlBar::items()) toggles[i++]->setToggleState (ControlBar::shown (it.id), dontSendNotification);
+                    if (onChange) onChange();
+                };
+                saveB.onClick = [] { ControlBar::saveDefaults(); };
+                setSize (360, 30 + order.size() * 22 + 40);
+            }
+            void paint (Graphics& g) override
+            {
+                g.fillAll (P().bg2);
+                g.setColour (P().text); g.setFont (FontOptions (13.0f, Font::bold));
+                g.drawText ("Customize Control Bar and Display", getLocalBounds().reduced (12, 0).removeFromTop (30), Justification::centredLeft);
+            }
+            void resized() override
+            {
+                auto r = getLocalBounds().reduced (12, 0);
+                r.removeFromTop (30);
+                for (auto* c : order) c->setBounds (r.removeFromTop (22).withTrimmedLeft (dynamic_cast<Label*> (c) ? 0 : 8));
+                r.removeFromTop (8);
+                auto row = r.removeFromTop (24);
+                defB.setBounds (row.removeFromLeft (140)); row.removeFromLeft (8); saveB.setBounds (row.removeFromLeft (140));
+            }
+            std::function<void()> onChange;
+            OwnedArray<ToggleButton> toggles;
+            OwnedArray<Label> headers;
+            Array<Component*> order;
+            UI::FlatButton defB { "Apply Defaults" }, saveB { "Save as Defaults" };
+        };
+        CallOutBox::launchAsynchronously (std::make_unique<Panel> ([this] { resized(); repaint(); lcd.resized(); lcd.repaint(); }),
+                                          lcd.isVisible() ? lcd.getScreenBounds() : getScreenBounds(), nullptr);
+    }
+
+    void paint (Graphics& g) override
+    {
+        auto logic = ThemeManager::get().isLogicTheme();
+        if (logic)
+        {
+            g.fillAll (Colour (0xff9c9c9c));
+            g.setColour (Colour (0xff6e6e6e)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        }
+        else if (P().soft)
+        {
+            auto& c = P();
+            g.setGradientFill (ColourGradient (c.topBar.brighter (0.05f), 0, 0, c.topBar.darker (0.2f), 0, (float) getHeight(), false));
+            g.fillAll();
+            // a soft violet haze in the middle, behind the display
+            ColourGradient haze (c.glow.withAlpha (0.10f), getWidth() * 0.5f, (float) getHeight(),
+                                 c.glow.withAlpha (0.0f), getWidth() * 0.5f - getWidth() * 0.35f, (float) getHeight(), true);
+            g.setGradientFill (haze); g.fillAll();
+            g.setColour (c.line2.withAlpha (0.8f)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        }
+        else
+        {
+            g.setGradientFill (ColourGradient (Colour (0xff24262b), 0, 0, Colour (0xff1c1d21), 0, (float) getHeight(), false));
+            g.fillAll();
+            g.setColour (Colour (0xff0b0b0d)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        }
+
+    }
+
+    void resized() override
+    {
+        using namespace ControlBar;
+        auto r = getLocalBounds().reduced (14, 8);
+        auto vb = viewButtons();
+        // only Inspector and Toolbar up here: Help (?), Mixer (F3) and Editors (F7) are keys / menu items,
+        // Library sits next to Quick FX, Smart Controls is B
+        auto onBar = [this] (IconButton* b) { return b == &inspB || b == &toolB; };
+        for (auto* b : vb) b->setVisible (shown ("views") && onBar (b));
+        if (shown ("views"))
+        {
+            auto views = r.removeFromLeft (72);
+            for (size_t i = 0; i < vb.size(); ++i)
+            {
+                if (! onBar (vb[i])) continue;
+                vb[i]->setBounds (views.removeFromLeft (32).withSizeKeepingCentre (32, 32));
+                views.removeFromLeft (4);
+            }
+        }
+        // right side: Quick FX, Library, CPU
+        auto rr = r;
+        quickFx.setBounds (rr.removeFromRight (120).withSizeKeepingCentre (120, 32));
+        rr.removeFromRight (6);
+        libB.setVisible (shown ("library"));
+        if (shown ("library")) { libB.setBounds (rr.removeFromRight (32).withSizeKeepingCentre (32, 32)); rr.removeFromRight (12); }
+        cpu.setVisible (shown ("cpu"));
+        if (shown ("cpu")) { cpu.setBounds (rr.removeFromRight (116)); rr.removeFromRight (8); }
+
+        // display in the middle, transport on its left, modes on its right
+        const bool lcdOn = shown ("lcd");
+        lcd.setVisible (lcdOn);
+        const int lcdW = lcdOn ? lcd.preferredWidth() : 0;
+        int transW = 0;
+        Array<Component*> trans;
+        if (shown ("toStart")) trans.add (&startB);
+        if (shown ("rewind"))  { trans.add (&rew); trans.add (&fwdB); }
+        trans.add (&stopB); trans.add (&playB);
+        if (shown ("record"))  trans.add (&recB);
+        transW = trans.size() * 36;
+        Array<Component*> modes;
+        if (shown ("cycle"))   modes.add (&loopB);
+        if (shown ("click"))   modes.add (&clickB);
+        if (shown ("countIn")) modes.add (&countB);
+        if (shown ("punch"))   modes.add (&punchB);
+        int modesW = modes.size() * 36;
+        auto lcdX = jlimit (r.getX() + transW + 12, jmax (r.getX() + transW + 12, rr.getRight() - modesW - 12 - lcdW), (getWidth() - lcdW) / 2);
+        if (lcdOn) lcd.setBounds (Rectangle<int> (lcdX, 0, lcdW, getHeight()).withSizeKeepingCentre (lcdW, getHeight() - 10));
+        for (auto* b : { (Component*) &startB, (Component*) &rew, (Component*) &fwdB, (Component*) &stopB, (Component*) &playB, (Component*) &recB,
+                         (Component*) &loopB, (Component*) &clickB, (Component*) &countB, (Component*) &punchB })
+            b->setVisible (trans.contains (b) || modes.contains (b));
+        auto left = Rectangle<int> (lcdX - 10 - transW, r.getY(), transW, r.getHeight());
+        for (auto* b : trans) { b->setBounds (left.removeFromLeft (36).withSizeKeepingCentre (34, 34)); }
+        auto right = Rectangle<int> (lcdX + lcdW + 10, r.getY(), modesW, r.getHeight());
+        for (auto* b : modes) { b->setBounds (right.removeFromLeft (36).withSizeKeepingCentre (34, 34)); }
+    }
+
+    LCDDisplay lcd;
+
+private:
+    Project& project;
+    std::optional<te::TimePosition> lastLocate, stoppedAt;
+    te::TimePosition lastSeen;
+    double lastTick = 0;
+    IconButton libB { IconButton::library }, inspB { IconButton::inspector }, helpB { IconButton::help }, toolB { IconButton::toolbar },
+               smartB { IconButton::smart }, mixB { IconButton::mixer }, editB { IconButton::editors };
+    std::array<IconButton*, 7> viewButtons() { return { &libB, &inspB, &helpB, &toolB, &smartB, &mixB, &editB }; }
+    IconButton rew { IconButton::rewind }, playB { IconButton::play }, stopB { IconButton::stop },
+               recB { IconButton::record }, loopB { IconButton::loop }, clickB { IconButton::metronome },
+               startB { IconButton::toStart }, fwdB { IconButton::forward }, countB { IconButton::countIn }, punchB { IconButton::punch };
+public:
+    std::function<void()> onToggleCycle;      // the Cycle button (Main makes a cycle when there is none)
+private:
+    CpuMeter cpu;
+
+    struct QuickFxButton : public Button
+    {
+        QuickFxButton (const char* utf8Label = "\xe2\x9a\xa1  Quick FX") : Button ("Quick"), text (CharPointer_UTF8 (utf8Label)) {}
+        String text;
+        void paintButton (Graphics& g, bool over, bool) override
+        {
+            auto logic = ThemeManager::get().isLogicTheme();
+            auto r = getLocalBounds().toFloat().reduced (0.5f);
+            g.setColour (logic ? Colour (0xff8a8a8a) : P().bg3.brighter (over ? 0.08f : 0.0f));
+            g.fillRoundedRectangle (r, 8.0f);
+            g.setColour (logic ? Colour (0xff777777) : P().line2);
+            g.drawRoundedRectangle (r, 8.0f, 1.0f);
+            g.setColour (logic ? Colour (0xff141414) : P().accent);
+            g.setFont (FontOptions (13.0f, Font::bold));
+            g.drawText (text, getLocalBounds(), Justification::centred);
+        }
+    } quickFx, quickActions { "\xe2\x96\xb6  Quick Actions" };
+
+    void changeListenerCallback (ChangeBroadcaster*) override { repaint(); }
+
+    void timerCallback() override
+    {
+        auto& e = project.getEdit();
+        auto& t = e.getTransport();
+        playB.setToggleState (t.isPlaying(), dontSendNotification);
+        recB.setToggleState (t.isRecording(), dontSendNotification);
+        loopB.setToggleState (t.looping.get(), dontSendNotification);
+        clickB.setToggleState (e.clickTrackEnabled.get(), dontSendNotification);
+        countB.setToggleState (e.getCountInMode() != te::Edit::CountIn::none, dontSendNotification);
+        punchB.setToggleState (e.recordingPunchInOut.get(), dontSendNotification);
+        // a position change while stopped that we didn't cause = the user located somewhere
+        auto pos = t.getPosition();
+        auto now = Time::getMillisecondCounterHiRes();
+        if (! t.isPlaying())
+        {
+            if (now < ignoreLocatesUntil) stoppedAt = pos;
+            else if (pos != lastSeen && ! (stoppedAt && pos == *stoppedAt)) lastLocate = pos;
+        }
+        else
+        {
+            // a jump while playing (click on the ruler / lane) that isn't the cycle wrapping around
+            auto expected = lastSeen.inSeconds() + (now - lastTick) / 1000.0;
+            auto jump = std::abs (pos.inSeconds() - expected) > 0.35;
+            auto wrap = t.looping.get() && std::abs ((pos - t.getLoopRange().getStart()).inSeconds()) < 0.35;
+            if (jump && ! wrap) lastLocate = pos;
+            if (! lastLocate) lastLocate = pos;
+        }
+        lastSeen = pos;
+        lastTick = now;
+        quickFx.onClick = [this] { if (onQuickFx) onQuickFx(); };
+        repaint (getLocalBounds().removeFromLeft (220));
+    }
+};

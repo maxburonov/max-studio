@@ -1,0 +1,381 @@
+#pragma once
+// included from Arrange.h
+
+//==============================================================================
+// Arranger track: song sections (Intro, Verse, Chorus...) above the tracks.
+// Drag a section to move everything inside it (all tracks), ⌥-drag copies it,
+// right-click: add / rename / duplicate / delete (the song closes up or opens up).
+namespace Arranger
+{
+    inline const Identifier listID ("MAXARRANGER"), sectionID ("SECTION"), nameID ("name"),
+                            startID ("startBeat"), lenID ("lenBeats"), colourID ("colour");
+
+    inline ValueTree list (te::Edit& e, bool create)
+    {
+        auto l = e.state.getChildWithName (listID);
+        if (! l.isValid() && create) { l = ValueTree (listID); e.state.appendChild (l, nullptr); }
+        return l;
+    }
+
+    inline Colour colourFor (const String& name)
+    {
+        auto n = name.toLowerCase();
+        if (n.contains ("intro"))  return Colour (0xff5b8cff);
+        if (n.contains ("verse") || n.contains ("kuplet")) return Colour (0xff48c25a);
+        if (n.contains ("pre"))    return Colour (0xff2db7cc);
+        if (n.contains ("chorus") || n.contains ("naqarot") || n.contains ("hook") || n.contains ("drop")) return Colour (0xffe85d86);
+        if (n.contains ("bridge")) return Colour (0xff9d6be8);
+        if (n.contains ("break"))  return Colour (0xffe2c341);
+        if (n.contains ("outro"))  return Colour (0xffff7a45);
+        return Colour (0xff8a8f99);
+    }
+
+    inline void add (te::Edit& e, double startBeat, double lenBeats, const String& name)
+    {
+        auto l = list (e, true);
+        ValueTree s (sectionID);
+        s.setProperty (nameID, name, nullptr);
+        s.setProperty (startID, startBeat, nullptr);
+        s.setProperty (lenID, lenBeats, nullptr);
+        // keep them sorted by start
+        int idx = 0;
+        while (idx < l.getNumChildren() && (double) l.getChild (idx)[startID] < startBeat) ++idx;
+        l.addChild (s, idx, &e.getUndoManager());
+    }
+
+    inline void sort (te::Edit& e)
+    {
+        auto l = list (e, false);
+        if (! l.isValid()) return;
+        struct Cmp { int compareElements (const ValueTree& a, const ValueTree& b) const { return (double) a[startID] < (double) b[startID] ? -1 : ((double) a[startID] > (double) b[startID] ? 1 : 0); } } cmp;
+        l.sort (cmp, &e.getUndoManager(), true);
+    }
+
+    //==============================================================================
+    // material in a time range on every clip track
+    inline double toSec (te::Edit& e, double beat) { return e.tempoSequence.toTime (te::BeatPosition::fromBeats (beat)).inSeconds(); }
+
+    inline void splitAll (te::Edit& e, double sec)
+    {
+        auto t = te::TimePosition::fromSeconds (sec);
+        for (auto ct : te::getClipTracks (e))
+            for (auto c : ct->getClips())
+                if (c->getPosition().time.contains (t) && std::abs (c->getPosition().getStart().inSeconds() - sec) > 1.0e-6)
+                { ct->splitClip (*c, t); break; }
+    }
+
+    struct Piece { te::ClipTrack::Ptr track; ValueTree state; double rel; };
+
+    // copies (and optionally removes) every clip fully inside [s, e)
+    inline std::vector<Piece> take (te::Edit& ed, double s, double e, bool remove)
+    {
+        splitAll (ed, s); splitAll (ed, e);
+        std::vector<Piece> out;
+        for (auto ct : te::getClipTracks (ed))
+        {
+            Array<te::Clip*> inside;
+            for (auto c : ct->getClips())
+            {
+                auto cs = c->getPosition().getStart().inSeconds(), ce = c->getPosition().getEnd().inSeconds();
+                if (cs >= s - 1.0e-6 && ce <= e + 1.0e-6) inside.add (c);
+            }
+            for (auto c : inside)
+            {
+                out.push_back ({ ct, TrackHelpers::copyClipState (*c), c->getPosition().getStart().inSeconds() - s });
+                if (remove) c->removeFromParent();
+            }
+        }
+        return out;
+    }
+
+    // shift every clip starting at or after `from` by `delta` seconds (after splitting at `from`)
+    inline void shiftFrom (te::Edit& ed, double from, double delta)
+    {
+        if (std::abs (delta) < 1.0e-9) return;
+        splitAll (ed, from);
+        for (auto ct : te::getClipTracks (ed))
+        {
+            Array<te::Clip*> later;
+            for (auto c : ct->getClips()) if (c->getPosition().getStart().inSeconds() >= from - 1.0e-6) later.add (c);
+            // move from the far end first when opening a gap, from the near end when closing one
+            if (delta > 0) std::reverse (later.begin(), later.end());
+            for (auto c : later) c->setStart (c->getPosition().getStart() + te::TimeDuration::fromSeconds (delta), false, true);
+        }
+    }
+
+    inline void put (te::Edit& ed, const std::vector<Piece>& pieces, double at)
+    {
+        for (auto& p : pieces)
+        {
+            auto v = p.state.createCopy();
+            te::EditItemID::remapIDs (v, nullptr, ed);
+            v.setProperty (te::IDs::start, at + p.rel, nullptr);
+            p.track->insertClipWithState (v);
+        }
+    }
+
+    // sections after a beat move along with the music
+    inline void shiftSections (te::Edit& ed, double fromBeat, double deltaBeats, const ValueTree& except = {})
+    {
+        for (auto s : list (ed, false))
+            if (s != except && (double) s[startID] >= fromBeat - 1.0e-6)
+                s.setProperty (startID, (double) s[startID] + deltaBeats, &ed.getUndoManager());
+    }
+
+    inline void deleteSection (te::Edit& ed, ValueTree sec)
+    {
+        ed.getUndoManager().beginNewTransaction ("Delete section");
+        auto sb = (double) sec[startID], lb = (double) sec[lenID];
+        auto s = toSec (ed, sb), e = toSec (ed, sb + lb);
+        take (ed, s, e, true);
+        shiftFrom (ed, e, -(e - s));
+        list (ed, false).removeChild (sec, &ed.getUndoManager());
+        shiftSections (ed, sb + lb, -lb);
+    }
+
+    inline void duplicateSection (te::Edit& ed, ValueTree sec)
+    {
+        ed.getUndoManager().beginNewTransaction ("Duplicate section");
+        auto sb = (double) sec[startID], lb = (double) sec[lenID];
+        auto s = toSec (ed, sb), e = toSec (ed, sb + lb);
+        auto pieces = take (ed, s, e, false);
+        shiftFrom (ed, e, e - s);
+        shiftSections (ed, sb + lb, lb);
+        put (ed, pieces, e);
+        add (ed, sb + lb, lb, sec[nameID].toString());
+    }
+
+    // move (or copy) a section so that it starts at destBeat (a section boundary)
+    inline void moveSection (te::Edit& ed, ValueTree sec, double destBeat, bool copy)
+    {
+        auto sb = (double) sec[startID], lb = (double) sec[lenID];
+        if (! copy && destBeat > sb - 1.0e-6 && destBeat < sb + lb + 1.0e-6) return;   // onto itself
+        ed.getUndoManager().beginNewTransaction (copy ? "Copy section" : "Move section");
+        auto s = toSec (ed, sb), e = toSec (ed, sb + lb), len = e - s;
+        auto pieces = take (ed, s, e, ! copy);
+        auto name = sec[nameID].toString();
+        if (! copy)
+        {
+            // close the gap it leaves
+            shiftFrom (ed, e, -len);
+            list (ed, false).removeChild (sec, &ed.getUndoManager());
+            shiftSections (ed, sb + lb, -lb);
+            if (destBeat > sb) destBeat -= lb;
+        }
+        // open a gap at the destination and drop it in
+        auto d = toSec (ed, destBeat);
+        shiftFrom (ed, d, len);
+        shiftSections (ed, destBeat, lb);
+        put (ed, pieces, d);
+        add (ed, destBeat, lb, name);
+    }
+
+    inline void selectMaterial (Project& project, const ValueTree& sec)
+    {
+        auto& ed = project.getEdit();
+        auto s = toSec (ed, (double) sec[startID]), e = toSec (ed, (double) sec[startID] + (double) sec[lenID]);
+        auto& sel = project.getSelection();
+        sel.deselectAll();
+        for (auto ct : te::getClipTracks (ed))
+            for (auto c : ct->getClips())
+                if (c->getPosition().getStart().inSeconds() < e - 1.0e-6 && c->getPosition().getEnd().inSeconds() > s + 1.0e-6)
+                    sel.addToSelection (c);
+    }
+}
+
+//==============================================================================
+class ArrangerLane : public Component, private Timer
+{
+public:
+    ArrangerLane (Project& p, ArrangeView& v) : project (p), view (v) {}
+
+    void visibilityChanged() override { if (isVisible()) startTimerHz (15); else stopTimer(); }
+    void timerCallback() override
+    {
+        auto l = Arranger::list (project.getEdit(), false);
+        auto key = String (view.startSec) + "|" + String (view.pxPerSec) + "|" + (l.isValid() ? String (l.toXmlString().hashCode64()) : String());
+        if (key != lastKey) { lastKey = key; repaint(); }
+    }
+
+    std::function<void (const String&)> onStatus;
+
+    void paint (Graphics& g) override
+    {
+        auto& c = P();
+        auto& ed = project.getEdit();
+        g.fillAll (c.ruler.darker (0.12f));
+        g.setColour (c.line); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        auto l = Arranger::list (ed, false);
+        if (! l.isValid() || l.getNumChildren() == 0)
+        {
+            g.setColour (c.text3); g.setFont (FontOptions (10.5f));
+            g.drawText ("Right-click: add a section (Intro, Verse, Chorus...) from the cycle or at the playhead. Drag a section to move the song part, Option-drag copies it",
+                        getLocalBounds().reduced (8, 0), Justification::centredLeft, true);
+            return;
+        }
+        for (auto s : l)
+        {
+            auto r = rectFor (s);
+            if (r.getRight() < 0 || r.getX() > getWidth()) continue;
+            auto name = s[Arranger::nameID].toString();
+            auto col = Arranger::colourFor (name);
+            bool sel = s == selected;
+            g.setColour (col.withAlpha (dragging && s == selected ? 0.25f : (sel ? 0.75f : 0.55f)));
+            g.fillRoundedRectangle (r, 4.0f);
+            g.setColour (col.brighter (0.3f)); g.drawRoundedRectangle (r, 4.0f, sel ? 1.6f : 1.0f);
+            g.setColour (Colours::white); g.setFont (FontOptions (11.5f, Font::bold));
+            g.drawText (name, r.reduced (6.0f, 0.0f), Justification::centredLeft, true);
+        }
+        if (dragging && dropBeat >= 0)
+        {
+            auto x = (float) view.secToX (Arranger::toSec (ed, dropBeat));
+            g.setColour (c.accent); g.fillRect (x - 1.0f, 0.0f, 3.0f, (float) getHeight());
+            if (auto sec = selected; sec.isValid())
+            {
+                auto w = (float) (view.secToX (Arranger::toSec (ed, dropBeat + (double) sec[Arranger::lenID])) - x);
+                g.setColour (c.accent.withAlpha (0.25f)); g.fillRoundedRectangle (x, 3.0f, w, (float) getHeight() - 6.0f, 4.0f);
+                g.setColour (Colours::white); g.setFont (FontOptions (10.5f, Font::bold));
+                g.drawText ((copyDrag ? "Copy: " : "Move: ") + sec[Arranger::nameID].toString(), Rectangle<float> (x + 6, 0, jmax (60.0f, w), (float) getHeight()), Justification::centredLeft, true);
+            }
+        }
+    }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        selected = sectionAt (e.x);
+        dragging = false; dropBeat = -1;
+        if (e.mods.isPopupMenu()) { showMenu (e.x); return; }
+        if (! selected.isValid())
+            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+        repaint();
+    }
+
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (! selected.isValid() || e.getDistanceFromDragStart() < 6) return;
+        dragging = true;
+        copyDrag = e.mods.isAltDown();
+        dropBeat = boundaryNear (e.x);
+        repaint();
+    }
+
+    void mouseUp (const MouseEvent& e) override
+    {
+        if (dragging && selected.isValid() && dropBeat >= 0)
+        {
+            Arranger::moveSection (project.getEdit(), selected, dropBeat, e.mods.isAltDown());
+            if (onStatus) onStatus (String (e.mods.isAltDown() ? "Copied" : "Moved") + " the section with everything in it");
+            selected = {};
+        }
+        dragging = false; dropBeat = -1;
+        repaint();
+    }
+
+    void mouseDoubleClick (const MouseEvent& e) override
+    {
+        auto s = sectionAt (e.x);
+        if (s.isValid()) rename (s);
+        else addAtBeat (std::floor (beatAt (e.x) / beatsPerBar()) * beatsPerBar(), 8.0 * beatsPerBar(), "Verse");
+    }
+
+private:
+    Project& project;
+    ArrangeView& view;
+    ValueTree selected;
+    bool dragging = false, copyDrag = false;
+    double dropBeat = -1;
+    String lastKey;
+
+    double beatsPerBar() const { return (double) project.getEdit().tempoSequence.getTimeSig (0)->numerator.get(); }
+    double beatAt (int x) const { return project.getEdit().tempoSequence.toBeats (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (x)))).inBeats(); }
+
+    Rectangle<float> rectFor (const ValueTree& s) const
+    {
+        auto& ed = project.getEdit();
+        auto b = (double) s[Arranger::startID], len = (double) s[Arranger::lenID];
+        auto x1 = (float) view.secToX (Arranger::toSec (ed, b)), x2 = (float) view.secToX (Arranger::toSec (ed, b + len));
+        return { x1 + 1.0f, 3.0f, jmax (2.0f, x2 - x1 - 2.0f), (float) getHeight() - 6.0f };
+    }
+
+    ValueTree sectionAt (int x) const
+    {
+        for (auto s : Arranger::list (project.getEdit(), false))
+            if (rectFor (s).getHorizontalRange().contains ((float) x)) return s;
+        return {};
+    }
+
+    // drop targets: section boundaries, else the nearest bar line
+    double boundaryNear (int x) const
+    {
+        auto b = beatAt (x);
+        double best = std::round (b / beatsPerBar()) * beatsPerBar(), bestDist = 1.0e9;
+        for (auto s : Arranger::list (project.getEdit(), false))
+            for (auto edge : { (double) s[Arranger::startID], (double) s[Arranger::startID] + (double) s[Arranger::lenID] })
+                if (std::abs (edge - b) < bestDist) { bestDist = std::abs (edge - b); best = edge; }
+        if (bestDist > 2.0 * beatsPerBar()) best = std::round (b / beatsPerBar()) * beatsPerBar();
+        return jmax (0.0, best);
+    }
+
+    void addAtBeat (double startBeat, double lenBeats, const String& name)
+    {
+        auto& ed = project.getEdit();
+        ed.getUndoManager().beginNewTransaction ("Add section");
+        Arranger::add (ed, startBeat, lenBeats, name);
+        repaint();
+    }
+
+    void rename (ValueTree s)
+    {
+        auto* w = new AlertWindow ("Section", "Name of the section", MessageBoxIconType::NoIcon);
+        w->addTextEditor ("name", s[Arranger::nameID].toString());
+        w->addButton ("OK", 1, KeyPress (KeyPress::returnKey));
+        w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+        w->enterModalState (true, ModalCallbackFunction::create ([this, w, s] (int r) mutable
+        {
+            auto n = w->getTextEditorContents ("name").trim();
+            if (r == 1 && n.isNotEmpty()) s.setProperty (Arranger::nameID, n, &project.getEdit().getUndoManager());
+            repaint();
+        }), true);
+    }
+
+    void showMenu (int x)
+    {
+        auto& ed = project.getEdit();
+        auto s = sectionAt (x);
+        PopupMenu m;
+        const char* names[] = { "Intro", "Verse", "Pre-Chorus", "Chorus", "Bridge", "Break", "Drop", "Outro" };
+        auto& tr = ed.getTransport();
+        auto cyc = tr.getLoopRange();
+        auto cs = ed.tempoSequence.toBeats (cyc.getStart()).inBeats(), ce = ed.tempoSequence.toBeats (cyc.getEnd()).inBeats();
+        PopupMenu fromCycle, atPlay;
+        auto bar = beatsPerBar();
+        auto play = std::floor (ed.tempoSequence.toBeats (tr.getPosition()).inBeats() / bar) * bar;
+        for (auto n : names)
+        {
+            fromCycle.addItem (n, ce > cs, false, [this, cs, ce, n] { addAtBeat (cs, ce - cs, n); });
+            PopupMenu len;
+            for (int bars : { 4, 8, 16 })
+                len.addItem (String (bars) + " bars", [this, play, bars, bar, n] { addAtBeat (play, bars * bar, n); });
+            atPlay.addSubMenu (n, len);
+        }
+        m.addSubMenu ("Add section from the cycle", fromCycle, ce > cs);
+        m.addSubMenu ("Add section at the playhead", atPlay);
+        if (s.isValid())
+        {
+            m.addSeparator();
+            m.addItem ("Rename...", [this, s] { rename (s); });
+            m.addItem ("Select everything in it", [this, s] { Arranger::selectMaterial (project, s); });
+            m.addItem ("Set the cycle to it", [this, s]
+            {
+                auto& e2 = project.getEdit();
+                auto a = Arranger::toSec (e2, (double) s[Arranger::startID]), b = Arranger::toSec (e2, (double) s[Arranger::startID] + (double) s[Arranger::lenID]);
+                e2.getTransport().setLoopRange ({ te::TimePosition::fromSeconds (a), te::TimePosition::fromSeconds (b) });
+                e2.getTransport().looping = true;
+            });
+            m.addItem ("Duplicate (the song gets longer)", [this, s] { Arranger::duplicateSection (project.getEdit(), s); if (onStatus) onStatus ("Section duplicated"); repaint(); });
+            m.addItem ("Delete with its music (the song closes up)", [this, s] { Arranger::deleteSection (project.getEdit(), s); if (onStatus) onStatus ("Section deleted"); repaint(); });
+            m.addItem ("Remove the marker only", [this, s] { auto& e2 = project.getEdit(); Arranger::list (e2, false).removeChild (s, &e2.getUndoManager()); repaint(); });
+        }
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
+};

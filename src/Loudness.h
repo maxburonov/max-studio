@@ -1,0 +1,534 @@
+#pragma once
+#include "Common.h"
+
+//==============================================================================
+// EBU R128 / ITU-R BS.1770 loudness meter for the master bus.
+// Audio thread: K-weighting + 100 ms block energies (lock-free FIFO), true peak and
+// correlation. Message thread: momentary / short-term / integrated / LRA.
+class LoudnessMeter
+{
+public:
+    static LoudnessMeter& get() { static LoudnessMeter m; return m; }
+
+    //==============================================================================
+    // audio thread
+    void prepare (double newRate)
+    {
+        if (newRate == sampleRate) return;
+        sampleRate = newRate;
+        designFilters();
+        blockLen = jmax (1, (int) std::round (sampleRate * 0.1));
+        blockPos = 0; blockSum = 0;
+        for (auto& f : st) f = {};
+    }
+
+    void process (const float* l, const float* r, int n)
+    {
+        if (sampleRate <= 0) return;
+        float tp = truePeakRun.load (std::memory_order_relaxed);
+        for (int i = 0; i < n; ++i)
+        {
+            float x[2] = { l[i], r != nullptr ? r[i] : l[i] };
+            double e = 0;
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                auto y = st[ch].run (x[ch], c1, c2);
+                e += y * y;
+
+                // true peak (approx. 4x oversampling with cubic interpolation)
+                auto& h = hist[ch];
+                h[0] = h[1]; h[1] = h[2]; h[2] = h[3]; h[3] = x[ch];
+                tp = jmax (tp, std::abs (x[ch]));
+                for (int k = 1; k < 4; ++k)
+                {
+                    auto t = k * 0.25f;
+                    auto a = -0.5f * h[0] + 1.5f * h[1] - 1.5f * h[2] + 0.5f * h[3];
+                    auto b = h[0] - 2.5f * h[1] + 2.0f * h[2] - 0.5f * h[3];
+                    auto c = -0.5f * h[0] + 0.5f * h[2];
+                    tp = jmax (tp, std::abs (((a * t + b) * t + c) * t + h[1]));
+                }
+            }
+            blockSum += e;
+            sumLR += (double) x[0] * x[1]; sumLL += (double) x[0] * x[0]; sumRR += (double) x[1] * x[1];
+
+            if (++blockPos >= blockLen)
+            {
+                pushBlock ((float) (blockSum / blockLen));
+                auto denom = std::sqrt (sumLL * sumRR);
+                correlation.store (denom > 1e-12 ? (float) (sumLR / denom) : 0.0f, std::memory_order_relaxed);
+                sumLR = sumLL = sumRR = 0;
+                blockPos = 0; blockSum = 0;
+            }
+        }
+        truePeakRun.store (tp, std::memory_order_relaxed);
+    }
+
+    //==============================================================================
+    // message thread: pull new blocks and update the numbers (call ~10x/second)
+    void update()
+    {
+        float tmp[256];
+        int n = 0;
+        {
+            int s1, n1, s2, n2;
+            fifo.prepareToRead (fifo.getNumReady(), s1, n1, s2, n2);
+            for (int i = 0; i < n1 && n < 256; ++i) tmp[n++] = buffer[(size_t) (s1 + i)];
+            for (int i = 0; i < n2 && n < 256; ++i) tmp[n++] = buffer[(size_t) (s2 + i)];
+            fifo.finishedRead (n1 + n2);
+        }
+        if (n == 0) { idleTicks++; return; }
+        idleTicks = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            blocks.push_back (tmp[i]);
+            if (blocks.size() > 30) blocks.erase (blocks.begin());
+            // momentary (400 ms) + short-term (3 s) from the 100 ms blocks
+            momentary = toLufs (mean (4));
+            shortTerm = toLufs (mean (30));
+            if (blocks.size() >= 4) gating.push_back (mean (4));            // 400 ms gating blocks, 75 % overlap
+            if (blocks.size() >= 30) shortHistory.push_back (shortTerm);
+            history.push_back (blocks.size() >= 30 ? shortTerm : momentary);
+            if (history.size() > 300) history.erase (history.begin());
+            seconds += 0.1;
+        }
+        integrated = computeIntegrated();
+        lra = computeLRA();
+        truePeakDb = Decibels::gainToDecibels (truePeakRun.load(), -100.0f);
+    }
+
+    void reset()
+    {
+        gating.clear(); shortHistory.clear(); history.clear(); blocks.clear();
+        integrated = lra = -100.0f; momentary = shortTerm = -100.0f; seconds = 0;
+        truePeakRun.store (0.0f);
+    }
+
+    float momentary = -100, shortTerm = -100, integrated = -100, lra = -100, truePeakDb = -100;
+    double seconds = 0;
+    std::vector<float> history;            // last 30 s of short-term values (10 / s)
+    float getCorrelation() const { return correlation.load(); }
+    bool isIdle() const { return idleTicks > 5; }
+
+    static float toLufs (double meanSquare) { return meanSquare <= 1e-12 ? -100.0f : (float) (-0.691 + 10.0 * std::log10 (meanSquare)); }
+
+    //==============================================================================
+    // offline: integrated loudness of a whole file (for reference level matching)
+    static float measureFile (AudioFormatReader& reader)
+    {
+        LoudnessMeter m;
+        m.prepare (reader.sampleRate);
+        const int chunk = 8192;
+        AudioBuffer<float> buf ((int) jmax (1u, reader.numChannels), chunk);
+        for (int64 pos = 0; pos < reader.lengthInSamples; pos += chunk)
+        {
+            auto num = (int) std::min<int64> ((int64) chunk, reader.lengthInSamples - pos);
+            reader.read (&buf, 0, num, pos, true, true);
+            m.process (buf.getReadPointer (0), buf.getNumChannels() > 1 ? buf.getReadPointer (1) : nullptr, num);
+            m.update();
+        }
+        m.update();
+        return m.integrated;
+    }
+
+private:
+    struct Biquad { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; };
+    struct Stage
+    {
+        double z1a = 0, z2a = 0, z1b = 0, z2b = 0;
+        double run (double x, const Biquad& f1, const Biquad& f2)
+        {
+            auto y1 = f1.b0 * x + z1a; z1a = f1.b1 * x - f1.a1 * y1 + z2a; z2a = f1.b2 * x - f1.a2 * y1;
+            auto y2 = f2.b0 * y1 + z1b; z1b = f2.b1 * y1 - f2.a1 * y2 + z2b; z2b = f2.b2 * y1 - f2.a2 * y2;
+            return y2;
+        }
+    };
+
+    double sampleRate = 0;
+    Biquad c1, c2;
+    Stage st[2];
+    float hist[2][4] {};
+    int blockLen = 4800, blockPos = 0;
+    double blockSum = 0, sumLR = 0, sumLL = 0, sumRR = 0;
+    std::atomic<float> truePeakRun { 0.0f }, correlation { 0.0f };
+
+    AbstractFifo fifo { 1024 };
+    std::array<float, 1024> buffer {};
+    std::vector<float> blocks;             // last 30 blocks (mean square)
+    std::vector<float> gating;             // 400 ms block energies for integrated
+    std::vector<float> shortHistory;       // short-term values for LRA
+    int idleTicks = 0;
+
+    void pushBlock (float ms)
+    {
+        int s1, n1, s2, n2;
+        fifo.prepareToWrite (1, s1, n1, s2, n2);
+        if (n1 > 0) buffer[(size_t) s1] = ms;
+        fifo.finishedWrite (n1 + n2);
+    }
+
+    double mean (size_t n) const
+    {
+        if (blocks.empty()) return 0;
+        n = jmin (n, blocks.size());
+        double s = 0;
+        for (size_t i = blocks.size() - n; i < blocks.size(); ++i) s += blocks[i];
+        return s / (double) n;
+    }
+
+    float computeIntegrated() const
+    {
+        double sum = 0; int cnt = 0;
+        for (auto e : gating) if (toLufs (e) > -70.0f) { sum += e; ++cnt; }
+        if (cnt == 0) return -100.0f;
+        auto rel = toLufs (sum / cnt) - 10.0f;
+        double s2 = 0; int c2n = 0;
+        for (auto e : gating) if (toLufs (e) > -70.0f && toLufs (e) > rel) { s2 += e; ++c2n; }
+        return c2n == 0 ? -100.0f : toLufs (s2 / c2n);
+    }
+
+    float computeLRA() const
+    {
+        std::vector<float> v;
+        double sum = 0; int cnt = 0;
+        for (auto l : shortHistory) if (l > -70.0f) { sum += std::pow (10.0, (l + 0.691) / 10.0); ++cnt; }
+        if (cnt < 10) return -100.0f;
+        auto rel = toLufs (sum / cnt) - 20.0f;
+        for (auto l : shortHistory) if (l > -70.0f && l > rel) v.push_back (l);
+        if (v.size() < 10) return -100.0f;
+        std::sort (v.begin(), v.end());
+        auto p = [&] (double q) { return v[(size_t) jlimit (0, (int) v.size() - 1, (int) std::round (q * (v.size() - 1)))]; };
+        return p (0.95) - p (0.10);
+    }
+
+    void designFilters()
+    {
+        // BS.1770 pre-filter (high shelf) + RLB high-pass, for any sample rate
+        {
+            double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+            auto K = std::tan (MathConstants<double>::pi * f0 / sampleRate);
+            auto Vh = std::pow (10.0, G / 20.0), Vb = std::pow (Vh, 0.4996667741545416);
+            auto a0 = 1.0 + K / Q + K * K;
+            c1.b0 = (Vh + Vb * K / Q + K * K) / a0;
+            c1.b1 = 2.0 * (K * K - Vh) / a0;
+            c1.b2 = (Vh - Vb * K / Q + K * K) / a0;
+            c1.a1 = 2.0 * (K * K - 1.0) / a0;
+            c1.a2 = (1.0 - K / Q + K * K) / a0;
+        }
+        {
+            double f0 = 38.13547087602444, Q = 0.5003270373238773;
+            auto K = std::tan (MathConstants<double>::pi * f0 / sampleRate);
+            auto a0 = 1.0 + K / Q + K * K;
+            c2.b0 = 1.0; c2.b1 = -2.0; c2.b2 = 1.0;
+            c2.a1 = 2.0 * (K * K - 1.0) / a0;
+            c2.a2 = (1.0 - K / Q + K * K) / a0;
+        }
+    }
+};
+
+//==============================================================================
+// Phase / stereo scope for the master strip: goniometer points (Mid up, Side across),
+// correlation (-1 out of phase ... +1 mono), stereo width and L/R balance.
+// The audio thread pushes L/R pairs into a lock-free ring; the UI reads them.
+class PhaseScope
+{
+public:
+    static PhaseScope& get() { static PhaseScope s; return s; }
+    static constexpr int numPoints = 768;
+
+    void push (const float* l, const float* r, int n)
+    {
+        if (r == nullptr) r = l;
+        int s1, n1, s2, n2;
+        fifo.prepareToWrite (n, s1, n1, s2, n2);
+        for (int i = 0; i < n1; ++i) { ringL[(size_t) (s1 + i)] = l[i]; ringR[(size_t) (s1 + i)] = r[i]; }
+        for (int i = 0; i < n2; ++i) { ringL[(size_t) (s2 + i)] = l[n1 + i]; ringR[(size_t) (s2 + i)] = r[n1 + i]; }
+        fifo.finishedWrite (n1 + n2);
+    }
+
+    void update()
+    {
+        int ready = fifo.getNumReady();
+        double sLL = 0, sRR = 0, sLR = 0, sM = 0, sS = 0;
+        int count = 0;
+        if (ready > 0)
+        {
+            int s1, n1, s2, n2;
+            fifo.prepareToRead (ready, s1, n1, s2, n2);
+            auto take = [&] (int start, int num)
+            {
+                for (int i = 0; i < num; ++i)
+                {
+                    auto L = ringL[(size_t) (start + i)], R = ringR[(size_t) (start + i)];
+                    sLL += L * L; sRR += R * R; sLR += L * R;
+                    auto m = 0.5f * (L + R), sd = 0.5f * (L - R);
+                    sM += m * m; sS += sd * sd; ++count;
+                    if ((count & 1) == 0) { px[(size_t) head] = (L - R) * 0.7071f; py[(size_t) head] = (L + R) * 0.7071f; head = (head + 1) % numPoints; }
+                }
+            };
+            take (s1, n1); take (s2, n2);
+            fifo.finishedRead (n1 + n2);
+        }
+        if (count > 0 && sLL + sRR > 1.0e-9)
+        {
+            auto corr = (float) (sLR / std::sqrt (jmax (1.0e-12, sLL * sRR)));
+            correlation += (corr - correlation) * 0.25f;
+            auto w = (float) (sS / jmax (1.0e-12, sM + sS));                // 0 mono, 0.5 wide, 1 all side
+            width += (jlimit (0.0f, 1.0f, w * 2.0f) - width) * 0.2f;
+            auto bal = (float) (10.0 * std::log10 (jmax (1.0e-12, sRR) / jmax (1.0e-12, sLL)));   // + = right louder
+            balance += (jlimit (-12.0f, 12.0f, bal) - balance) * 0.2f;
+            // auto-gain so quiet mixes still fill the scope (fast up, slow down)
+            float pk = 0;
+            for (int i = 0; i < numPoints; ++i) pk = jmax (pk, std::abs (px[(size_t) i]), std::abs (py[(size_t) i]));
+            gain = pk > gain ? pk : gain * 0.97f + pk * 0.03f;
+            idle = 0;
+        }
+        else if (++idle > 6)
+        {
+            for (int i = 0; i < numPoints; ++i) { px[(size_t) i] *= 0.6f; py[(size_t) i] *= 0.6f; }
+            correlation += (0.0f - correlation) * 0.1f;
+            width *= 0.9f; balance *= 0.9f;
+        }
+    }
+
+    std::array<float, numPoints> px {}, py {};
+    int head = 0, idle = 100;
+    float correlation = 0, width = 0, balance = 0, gain = 0.1f;
+    bool isIdle() const { return idle > 6; }
+
+private:
+    AbstractFifo fifo { 16384 };
+    std::array<float, 16384> ringL {}, ringR {};
+};
+
+//==============================================================================
+// 1/3-octave spectrum analyzer for the master strip (25 Hz … 20 kHz, 30 bands).
+// Audio thread pushes a mono sum into a lock-free ring; the UI runs the FFT.
+class SpectrumAnalyzer
+{
+public:
+    static SpectrumAnalyzer& get() { static SpectrumAnalyzer s; return s; }
+    static constexpr int order = 12, size = 1 << order, numBands = 30;
+
+    void prepare (double sr) { sampleRate = sr; }
+
+    void push (const float* l, const float* r, int n)
+    {
+        int s1, n1, s2, n2;
+        fifo.prepareToWrite (n, s1, n1, s2, n2);
+        for (int i = 0; i < n1; ++i) ring[(size_t) (s1 + i)] = r ? 0.5f * (l[i] + r[i]) : l[i];
+        for (int i = 0; i < n2; ++i) ring[(size_t) (s2 + i)] = r ? 0.5f * (l[n1 + i] + r[n1 + i]) : l[n1 + i];
+        fifo.finishedWrite (n1 + n2);
+    }
+
+    // call from the UI timer; returns true when new values are ready
+    bool update()
+    {
+        int ready = fifo.getNumReady();
+        if (ready > 0)
+        {
+            int s1, n1, s2, n2;
+            fifo.prepareToRead (ready, s1, n1, s2, n2);
+            auto take = [&] (int start, int num)
+            {
+                for (int i = 0; i < num; ++i) { window[(size_t) writePos] = ring[(size_t) (start + i)]; writePos = (writePos + 1) % size; }
+            };
+            take (s1, n1); take (s2, n2);
+            fifo.finishedRead (n1 + n2);
+            fresh += ready;
+        }
+        bool active = fresh > 0;
+        if (fresh >= size / 4 || (active && fresh > 0))
+        {
+            fresh = 0;
+            for (int i = 0; i < size; ++i)
+                fftData[(size_t) i] = window[(size_t) ((writePos + i) % size)] * hann[(size_t) i];
+            std::fill (fftData.begin() + size, fftData.end(), 0.0f);
+            fft.performFrequencyOnlyForwardTransform (fftData.data());
+            computeBands (true);
+            silentTicks = 0;
+        }
+        else if (++silentTicks > 2)
+            computeBands (false);       // let the bars fall when nothing plays
+        return true;
+    }
+
+    float level[numBands] {}, peak[numBands] {};
+    static float centre (int b) { return 25.0f * std::pow (2.0f, b / 3.0f); }   // 25 Hz … 20 kHz
+
+    static String label (int b)
+    {
+        const char* l[] = { "25","31","40","50","63","80","100","125","160","200","250","315","400","500","630",
+                            "800","1k","1k25","1k6","2k","2k5","3k15","4k","5k","6k3","8k","10k","12k5","16k","20k" };
+        return l[b];
+    }
+
+private:
+    double sampleRate = 48000.0;
+    AbstractFifo fifo { 32768 };
+    std::array<float, 32768> ring {};
+    std::array<float, size> window {};
+    std::array<float, size * 2> fftData {};
+    std::array<float, size> hann {};
+    juce::dsp::FFT fft { order };
+    int writePos = 0, fresh = 0, silentTicks = 0;
+    double peakTime[numBands] {};
+
+    SpectrumAnalyzer()
+    {
+        for (int i = 0; i < numBands; ++i) { level[i] = -100.0f; peak[i] = -100.0f; }
+        for (int i = 0; i < size; ++i) hann[(size_t) i] = 0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * i / (size - 1));
+    }
+
+    void computeBands (bool haveData)
+    {
+        auto now = Time::getMillisecondCounterHiRes();
+        const float norm = 2.0f / (size * 0.5f);       // hann coherent gain ≈ 0.5
+        for (int b = 0; b < numBands; ++b)
+        {
+            float db = -100.0f;
+            if (haveData)
+            {
+                auto lo = centre (b) / std::pow (2.0f, 1.0f / 6.0f), hi = centre (b) * std::pow (2.0f, 1.0f / 6.0f);
+                auto bin0 = jmax (1, (int) std::floor (lo * size / sampleRate));
+                auto bin1 = jmin (size / 2 - 1, jmax (bin0, (int) std::ceil (hi * size / sampleRate)));
+                double e = 0;
+                for (int k = bin0; k <= bin1; ++k) { auto m = fftData[(size_t) k] * norm; e += (double) m * m; }
+                db = (float) (10.0 * std::log10 (e + 1e-12));
+            }
+            // ballistics: quick rise, smooth fall
+            level[b] = db > level[b] ? db : jmax (-100.0f, level[b] - 1.6f);
+            if (level[b] >= peak[b]) { peak[b] = level[b]; peakTime[b] = now; }
+            else if (now - peakTime[b] > 900.0) peak[b] = jmax (-100.0f, peak[b] - 0.8f);
+        }
+    }
+};
+
+//==============================================================================
+// Draws the analyzer (used small in the master strip and full-screen on double-click)
+inline void drawSpectrum (Graphics& g, Rectangle<int> area, bool large)
+{
+    auto& sa = SpectrumAnalyzer::get();
+    auto& c = P();
+    auto labels = area.removeFromBottom (large ? 20 : 11);
+    auto scale = large ? area.removeFromLeft (34) : Rectangle<int>();
+    auto r = area.toFloat();
+    const float topDb = 0.0f, bottomDb = large ? -72.0f : -60.0f;
+    auto toY = [&] (float db) { return r.getBottom() - jlimit (0.0f, 1.0f, (db - bottomDb) / (topDb - bottomDb)) * r.getHeight(); };
+
+    for (float d = -6.0f; d > bottomDb; d -= (large ? 6.0f : 10.0f))
+    {
+        g.setColour (Colours::white.withAlpha (std::fmod (-d, 12.0f) < 0.1f ? 0.09f : 0.05f));
+        g.fillRect (r.getX(), toY (d), r.getWidth(), 1.0f);
+        if (large)
+        {
+            g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+            g.drawText (String ((int) d), scale.withY ((int) toY (d) - 6).withHeight (12).withTrimmedRight (6), Justification::centredRight);
+        }
+    }
+
+    const int n = SpectrumAnalyzer::numBands;
+    auto bw = r.getWidth() / (float) n;
+    // soft, modern palette: mint -> sky -> lavender -> rose, matched to the level (not the band)
+    ColourGradient grad (Colour (0xff86dcc6), r.getX(), r.getBottom(), Colour (0xffeea3c4), r.getX(), r.getY(), false);
+    grad.addColour (0.40, Colour (0xff86b4f2));
+    grad.addColour (0.70, Colour (0xffb2a4f4));
+    const float radius = large ? 3.0f : 1.5f;
+    for (int b = 0; b < n; ++b)
+    {
+        auto x = r.getX() + b * bw + (large ? 2.5f : 0.6f);
+        auto w = jmax (1.5f, bw - (large ? 5.0f : 1.6f));
+        // faint track behind every band
+        g.setColour (Colours::white.withAlpha (0.035f));
+        g.fillRoundedRectangle (x, r.getY(), w, r.getHeight(), radius);
+        auto top = toY (sa.level[b]);
+        if (top < r.getBottom() - 0.5f)
+        {
+            auto bar = Rectangle<float> (x, top, w, r.getBottom() - top);
+            g.setGradientFill (grad);
+            g.setOpacity (0.16f);                                   // soft glow
+            g.fillRoundedRectangle (bar.expanded (large ? 2.0f : 0.8f, 0.0f), radius + 1.0f);
+            g.setOpacity (0.92f);
+            g.fillRoundedRectangle (bar, radius);
+            g.setOpacity (1.0f);
+            g.setColour (Colours::white.withAlpha (0.22f));         // light top edge
+            g.fillRoundedRectangle (bar.withHeight (jmin (bar.getHeight(), large ? 2.0f : 1.0f)), radius);
+        }
+        if (sa.peak[b] > bottomDb)
+        {
+            g.setColour (Colour (0xfff4e6c1).withAlpha (0.9f));
+            g.fillRoundedRectangle (x, toY (sa.peak[b]) - 1.0f, w, large ? 2.0f : 1.2f, 1.0f);
+            if (large && w > 26.0f)
+            {
+                g.setColour (c.text2); g.setFont (FontOptions (9.0f));
+                g.drawText (String (sa.peak[b], 0), Rectangle<float> (x, toY (sa.peak[b]) - 14.0f, w, 11.0f), Justification::centred);
+            }
+        }
+    }
+
+    g.setColour (c.text3); g.setFont (FontOptions (large ? 11.0f : 7.0f));
+    for (int b = 0; b < n; b += (large ? 1 : 3))
+        g.drawText (SpectrumAnalyzer::label (b), Rectangle<float> (r.getX() + b * bw - 6.0f, (float) labels.getY() + (large ? 4.0f : 0.0f), bw + 12.0f, large ? 14.0f : 10.0f), Justification::centred);
+}
+
+//==============================================================================
+// Full-screen analyzer (double-click the small one; double-click or Esc closes)
+class SpectrumWindow : public DocumentWindow, private Timer
+{
+public:
+    static void show()
+    {
+        static std::unique_ptr<SpectrumWindow> w;
+        if (w == nullptr) w = std::make_unique<SpectrumWindow>();
+        w->setVisible (true);
+        w->toFront (true);
+    }
+
+    SpectrumWindow() : DocumentWindow ("Spectrum", P().bg0, DocumentWindow::closeButton | DocumentWindow::maximiseButton, true)
+    {
+        setUsingNativeTitleBar (true);
+        setContentOwned (new View(), false);
+        setResizable (true, true);
+        auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay();
+        setBounds (d != nullptr ? d->userArea : Rectangle<int> (0, 0, 1400, 900));
+        startTimerHz (30);
+    }
+
+    void closeButtonPressed() override { setVisible (false); }
+
+private:
+    struct View : public Component
+    {
+        View() { setWantsKeyboardFocus (true); }
+        void paint (Graphics& g) override
+        {
+            g.fillAll (Colour (0xff141518));
+            auto r = getLocalBounds().reduced (24);
+            auto head = r.removeFromTop (34);
+            g.setColour (P().text); g.setFont (FontOptions (18.0f, Font::bold));
+            g.drawText ("Master spectrum", head, Justification::centredLeft);
+            auto& lm = LoudnessMeter::get();
+            g.setColour (P().text2); g.setFont (FontOptions (13.0f));
+            g.drawText ("Short-term " + (lm.shortTerm > -70 ? String (lm.shortTerm, 1) : String ("-inf")) + " LUFS     Integrated "
+                        + (lm.integrated > -70 ? String (lm.integrated, 1) : String ("-inf")) + " LUFS     True peak "
+                        + (lm.truePeakDb > -70 ? String (lm.truePeakDb, 1) : String ("-inf")) + " dBTP     (double-click or Esc to close)",
+                        head, Justification::centredRight);
+            r.removeFromTop (10);
+            drawSpectrum (g, r, true);
+        }
+        void mouseDoubleClick (const MouseEvent&) override { if (auto* w = findParentComponentOfClass<DocumentWindow>()) w->setVisible (false); }
+        bool keyPressed (const KeyPress& k) override
+        {
+            if (k.isKeyCode (KeyPress::escapeKey)) { if (auto* w = findParentComponentOfClass<DocumentWindow>()) w->setVisible (false); return true; }
+            return false;
+        }
+    };
+
+    void timerCallback() override
+    {
+        if (! isVisible()) return;
+        // keep the data flowing even if the master strip is hidden
+        LoudnessMeter::get().update();
+        SpectrumAnalyzer::get().update();
+        repaint();
+    }
+};

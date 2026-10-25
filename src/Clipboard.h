@@ -1,0 +1,266 @@
+#pragma once
+// included from Main.cpp
+
+//==============================================================================
+// Copy / paste between projects (⌘C / ⌘V), also into a fresh project.
+//  tracks selected -> whole tracks: folders with their sub-tracks (drums), clips, plugins
+//                     with their settings, sends, Channel Rack patterns, colours, icons.
+//  clips selected  -> the clips, pasted at the playhead on the selected track(s).
+// On paste of tracks Max Studio asks: everything / without third-party plugins (VST/AU) /
+// audio & MIDI only. Audio files are referenced by their full path, so they work in any project.
+namespace MaxClipboard
+{
+    inline const String header = "MAXSTUDIO-CLIPBOARD-1\n";
+    inline const Identifier rootID ("MAXCLIP"), kindID ("kind"), tempoID ("tempo"), keyID ("key"),
+                            sigID ("sig"), offsetID ("maxClipOffset"), trackIndexID ("maxClipTrack");
+
+    // audio clips keep pointing at their files from anywhere
+    inline void absolutiseSources (ValueTree copy, te::Edit& edit)
+    {
+        std::function<void (ValueTree)> walk = [&] (ValueTree v)
+        {
+            if (v.hasType (te::IDs::AUDIOCLIP))
+            {
+                auto id = te::EditItemID::fromVar (v[te::IDs::id]);
+                if (auto c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (edit, id)))
+                    v.setProperty (te::IDs::source, c->getOriginalFile().getFullPathName(), nullptr);
+            }
+            for (auto child : v) walk (child);
+        };
+        walk (copy);
+    }
+
+    inline bool hasRole (const ValueTree& v, StringRef role)
+    {
+        if (v[IDs::maxRole].toString() == role) return true;
+        for (auto c : v) if (hasRole (c, role)) return true;
+        return false;
+    }
+
+    inline void put (const ValueTree& root)
+    {
+        if (auto xml = root.createXml())
+            SystemClipboard::copyTextToClipboard (header + xml->toString());
+    }
+
+    inline ValueTree get()
+    {
+        auto text = SystemClipboard::getTextFromClipboard();
+        if (! text.startsWith (header)) return {};
+        if (auto xml = parseXML (text.substring (header.length())))
+            return ValueTree::fromXml (*xml);
+        return {};
+    }
+
+    inline bool hasTracks() { auto v = get(); return v.isValid() && v[kindID].toString() == "tracks"; }
+
+    //==============================================================================
+    inline int copyTracks (Project& project, const Array<te::Track*>& selected)
+    {
+        auto& edit = project.getEdit();
+        ValueTree root (rootID);
+        root.setProperty (kindID, "tracks", nullptr);
+        root.setProperty (tempoID, edit.tempoSequence.getTempo (0)->getBpm(), nullptr);
+        root.setProperty (keyID, edit.state.getProperty ("maxKey"), nullptr);
+        root.setProperty (sigID, edit.tempoSequence.getTimeSig (0)->getStringTimeSig(), nullptr);
+        // a sub-track whose folder is also selected comes along with the folder
+        Array<te::Track*> tops;
+        for (auto* t : selected)
+        {
+            bool parentSelected = false;
+            for (auto p = t->getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack())
+                if (selected.contains (p)) parentSelected = true;
+            if (! parentSelected && ! t->isTempoTrack() && ! t->isMarkerTrack() && ! t->isChordTrack())
+                tops.addIfNotAlreadyThere (t);
+        }
+        for (auto p : te::getAllPlugins (edit, false)) edit.flushPluginStateIfNeeded (*p);   // plugin settings up to date
+        for (auto* t : tops)
+        {
+            auto copy = t->state.createCopy();
+            absolutiseSources (copy, edit);
+            root.appendChild (copy, nullptr);
+        }
+        if (hasRole (root, "rackChannel") || hasRole (root, "drumFolder"))
+            root.appendChild (project.getPatterns().getPatternsTree().createCopy(), nullptr);
+        put (root);
+        return tops.size();
+    }
+
+    inline int copyClips (te::Edit& edit, const Array<te::Clip*>& clips)
+    {
+        if (clips.isEmpty()) return 0;
+        ValueTree root (rootID);
+        root.setProperty (kindID, "clips", nullptr);
+        auto tracks = te::getAudioTracks (edit);     // the same list paste counts in
+        double first = 1.0e12; int firstTrack = 1 << 30;
+        for (auto* c : clips)
+        {
+            first = jmin (first, c->getPosition().getStart().inSeconds());
+            firstTrack = jmin (firstTrack, tracks.indexOf (dynamic_cast<te::AudioTrack*> (c->getTrack())));
+        }
+        for (auto* c : clips)
+        {
+            auto copy = TrackHelpers::copyClipState (*c);
+            absolutiseSources (copy, edit);
+            copy.setProperty (offsetID, c->getPosition().getStart().inSeconds() - first, nullptr);
+            copy.setProperty (trackIndexID, tracks.indexOf (dynamic_cast<te::AudioTrack*> (c->getTrack())) - firstTrack, nullptr);
+            root.appendChild (copy, nullptr);
+        }
+        put (root);
+        return clips.size();
+    }
+
+    // Razor copy: only the part of each clip inside the time range, on the given tracks
+    inline int copyRange (te::Edit& edit, const std::set<te::EditItemID>& trackIDs, double rs, double re)
+    {
+        ValueTree root (rootID);
+        root.setProperty (kindID, "clips", nullptr);
+        auto tracks = te::getAudioTracks (edit);
+        int firstTrack = 1 << 30;
+        for (auto t : tracks) if (trackIDs.count (t->itemID)) firstTrack = jmin (firstTrack, tracks.indexOf (t));
+        int n = 0;
+        for (auto t : tracks)
+        {
+            if (! trackIDs.count (t->itemID)) continue;
+            for (auto c : t->getClips())
+            {
+                auto cs = c->getPosition().getStart().inSeconds(), ce = c->getPosition().getEnd().inSeconds();
+                if (ce <= rs || cs >= re) continue;
+                auto ns = jmax (cs, rs), ne = jmin (ce, re);
+                auto copy = TrackHelpers::copyClipState (*c);
+                absolutiseSources (copy, edit);
+                copy.setProperty (te::IDs::start, ns, nullptr);
+                copy.setProperty (te::IDs::length, ne - ns, nullptr);
+                copy.setProperty (te::IDs::offset, (double) copy[te::IDs::offset] + (ns - cs), nullptr);
+                copy.setProperty (offsetID, ns - rs, nullptr);
+                copy.setProperty (trackIndexID, tracks.indexOf (t) - firstTrack, nullptr);
+                root.appendChild (copy, nullptr);
+                ++n;
+            }
+        }
+        if (n > 0) put (root);
+        return n;
+    }
+
+    //==============================================================================
+    enum class PluginMode { all, builtInOnly, none };
+
+    inline void stripPlugins (ValueTree v, PluginMode mode)
+    {
+        if (mode == PluginMode::all) return;
+        for (int i = v.getNumChildren(); --i >= 0;)
+        {
+            auto c = v.getChild (i);
+            if (c.hasType (te::IDs::PLUGIN))
+            {
+                auto type = c[te::IDs::type].toString();
+                bool essential = type == te::VolumeAndPanPlugin::xmlTypeName || type == te::LevelMeterPlugin::xmlTypeName
+                              || type == te::AuxSendPlugin::xmlTypeName || type == te::AuxReturnPlugin::xmlTypeName;
+                bool external = type == te::ExternalPlugin::xmlTypeName;
+                if (! essential && (mode == PluginMode::none || external)) { v.removeChild (i, nullptr); continue; }
+            }
+            stripPlugins (c, mode);
+        }
+    }
+
+    inline void stripRoles (ValueTree v)
+    {
+        // pasted next to an existing drum folder: become plain tracks with their notes
+        if (v.hasProperty (IDs::maxRole)) v.removeProperty (IDs::maxRole, nullptr);
+        if (v.hasProperty (IDs::patternId)) v.removeProperty (IDs::patternId, nullptr);
+        for (auto c : v) stripRoles (c);
+    }
+
+    // takeSettings: -1 = only when the project is still empty, 0 = never, 1 = always
+    inline int pasteTracks (Project& project, ValueTree root, PluginMode mode, int takeSettings = -1)
+    {
+        auto& edit = project.getEdit();
+        auto& um = edit.getUndoManager();
+        um.beginNewTransaction ("Paste tracks");
+
+        // a fresh project takes over tempo, signature and key of the source
+        bool empty = true;
+        for (auto t : te::getAudioTracks (edit)) if (! t->getClips().isEmpty()) empty = false;
+        if (takeSettings == 1 || (takeSettings < 0 && empty))
+        {
+            edit.tempoSequence.getTempo (0)->setBpm ((double) root[tempoID]);
+            if (root[sigID].toString().isNotEmpty()) edit.tempoSequence.getTimeSig (0)->setStringTimeSig (root[sigID].toString());
+            if (root[keyID].toString().isNotEmpty()) edit.state.setProperty ("maxKey", root[keyID], nullptr);
+        }
+
+        bool targetHasDrums = project.getPatterns().getDrumFolder() != nullptr;
+        te::EditItemID::IDMap ids;
+        ValueTree patterns;
+        Array<ValueTree> trackTrees;
+        for (auto c : root)
+        {
+            if (c.hasType (IDs::PATTERNS)) { patterns = c.createCopy(); continue; }
+            auto t = c.createCopy();
+            stripPlugins (t, mode);
+            if (targetHasDrums) stripRoles (t);
+            te::EditItemID::remapIDs (t, nullptr, edit, &ids);
+            trackTrees.add (t);
+        }
+        auto after = project.selectedTrack != nullptr && project.selectedTrack->getParentFolderTrack() == nullptr
+                   ? te::TrackInsertPoint (*project.selectedTrack, false) : te::TrackInsertPoint::getEndOfTracks (edit);
+        int n = 0;
+        te::Track::Ptr last;
+        for (auto& t : trackTrees)
+            if (auto nt = edit.insertTrack (last != nullptr ? te::TrackInsertPoint (*last, false) : after, t, nullptr))
+            {
+                last = nt; ++n;
+            }
+        // Channel Rack patterns follow their channels (new track ids)
+        if (patterns.isValid() && ! targetHasDrums)
+        {
+            auto target = project.getPatterns().getPatternsTree();
+            for (auto p : patterns)
+            {
+                auto pc = p.createCopy();
+                for (auto ch : pc)
+                {
+                    auto oldId = te::EditItemID::fromVar (ch[IDs::trackId]);
+                    if (auto it = ids.find (oldId); it != ids.end()) ch.setProperty (IDs::trackId, it->second.toString(), nullptr);
+                }
+                if (! target.getChildWithProperty (IDs::patternId, pc[IDs::patternId]).isValid())
+                    target.appendChild (pc, nullptr);
+            }
+            if (patterns.hasProperty (IDs::selectedPattern)) target.setProperty (IDs::selectedPattern, patterns[IDs::selectedPattern], nullptr);
+        }
+        return n;
+    }
+
+    inline int pasteClips (Project& project, ValueTree root)
+    {
+        auto& edit = project.getEdit();
+        edit.getUndoManager().beginNewTransaction ("Paste clips");
+        auto tracks = te::getAudioTracks (edit);
+        auto base = project.selectedAudioTrack();
+        if (base == nullptr) base = tracks.getFirst();
+        if (base == nullptr) return 0;
+        auto baseIndex = tracks.indexOf (base);
+        auto at = edit.getTransport().getPosition().inSeconds();
+        auto& sel = project.getSelection();
+        sel.deselectAll();
+        int n = 0;
+        for (auto c : root)
+        {
+            auto v = c.createCopy();
+            auto offset = (double) v[offsetID];
+            auto ti = (int) v[trackIndexID];
+            v.removeProperty (offsetID, nullptr); v.removeProperty (trackIndexID, nullptr);
+            te::EditItemID::remapIDs (v, nullptr, edit);
+            auto* track = tracks[jlimit (0, tracks.size() - 1, baseIndex + ti)];
+            if (track == nullptr) continue;
+            auto len = (double) v[te::IDs::length];
+            v.setProperty (te::IDs::start, at + offset, nullptr);
+            juce::ignoreUnused (len);
+            if (auto nc = track->insertClipWithState (v))
+            {
+                sel.addToSelection (nc);
+                ++n;
+            }
+        }
+        return n;
+    }
+}

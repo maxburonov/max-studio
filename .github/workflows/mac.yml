@@ -1,0 +1,73 @@
+name: macOS build + self-test
+
+# Runs when a commit message contains [build], or by hand (Actions > macOS build + self-test > Run workflow).
+# macOS minutes are limited on private repos, so it does not run on every push.
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: mac-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')
+    runs-on: macos-14            # Apple Silicon, like the Mac mini M4
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: brew install ninja ccache
+
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache-mac-${{ github.run_id }}
+          restore-keys: ccache-mac-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build-mac -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: |
+          export CCACHE_DIR=~/Library/Caches/ccache CCACHE_MAXSIZE=2G
+          cmake --build build-mac --config Release
+          ccache -s
+
+      - name: Self-test (real actions on the demo project, render included)
+        run: |
+          APP="build-mac/MaxStudio_artefacts/Release/Max Studio.app"
+          export MAXSTUDIO_SHOT=selftest MAXSTUDIO_THEME=logic
+          set +e
+          perl -e 'alarm 180; exec @ARGV' "$APP/Contents/MacOS/Max Studio" > selftest.log 2>&1
+          code=$?
+          set -e
+          grep -a "SELFTEST" selftest.log || true
+          if [ $code -ne 0 ] || ! grep -q "SELFTEST DONE failed=0" selftest.log; then
+            echo "::error::Self-test failed (exit $code)"; tail -50 selftest.log; exit 1
+          fi
+
+      - name: Package the app
+        run: |
+          APP="build-mac/MaxStudio_artefacts/Release/Max Studio.app"
+          codesign --force --deep -s - "$APP"
+          ditto -c -k --keepParent "$APP" MaxStudio.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Max-Studio-app
+          path: MaxStudio.zip
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest-log
+          path: selftest.log
+          retention-days: 7

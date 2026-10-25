@@ -1,0 +1,215 @@
+#pragma once
+// included from Main.cpp
+
+//==============================================================================
+// Comping (Logic / Pro Tools style): every take of a loop-recorded clip in its own lane.
+// Drag across a lane = that part of the song uses this take; click a lane = the whole
+// piece under the mouse uses it. Pieces get 5 ms crossfades at the joins.
+// The result is ordinary clips (each one remembers all takes), so it can still be edited.
+// the TAKES list of a clip (read from its state)
+inline ValueTree takesOf (const te::WaveAudioClip& c) { return c.state.getChildWithName (te::IDs::TAKES); }
+inline ValueTree takesOf (const te::WaveAudioClip* c) { return takesOf (*c); }
+
+class CompEditor : public Component, private Timer
+{
+public:
+    CompEditor (Project& p, te::WaveAudioClip& clip) : project (p), track (dynamic_cast<te::ClipTrack*> (clip.getTrack()))
+    {
+        rangeStart = clip.getPosition().getStart().inSeconds();
+        rangeEnd = clip.getPosition().getEnd().inSeconds();
+        // the whole run of neighbouring pieces cut from the same recording
+        if (track != nullptr)
+            for (bool grew = true; grew;)
+            {
+                grew = false;
+                for (auto c : track->getClips())
+                    if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && sameTakes (*w, clip))
+                    {
+                        auto s = w->getPosition().getStart().inSeconds(), e = w->getPosition().getEnd().inSeconds();
+                        if (std::abs (e - rangeStart) < 1.0e-3 && s < rangeStart) { rangeStart = s; grew = true; }
+                        if (std::abs (s - rangeEnd) < 1.0e-3 && e > rangeEnd) { rangeEnd = e; grew = true; }
+                    }
+            }
+        base = clip.getPosition().getOffset().inSeconds() - clip.getPosition().getStart().inSeconds();
+        names = clip.getTakeDescriptions();
+        auto takes = takesOf (clip);
+        formats.registerBasicFormats();
+        for (int i = 0; i < takes.getNumChildren() && i < 16; ++i)
+        {
+            auto f = te::SourceFileReference::findFileFromString (clip.edit, takes.getChild (i)[te::IDs::source].toString());
+            auto* th = thumbs.add (new AudioThumbnail (256, formats, cache));
+            if (f.existsAsFile()) th->setSource (new FileInputSource (f));
+        }
+        takesState = takes;
+        setSize (900, headerH + jmax (1, thumbs.size()) * laneH + 40);
+        startTimerHz (10);
+    }
+
+    void paint (Graphics& g) override
+    {
+        auto& c = P();
+        g.fillAll (c.bg1);
+        auto r = getLocalBounds();
+        auto head = r.removeFromTop (headerH);
+        g.setColour (c.text); g.setFont (FontOptions (13.0f, Font::bold));
+        g.drawText ("Comp takes", head.reduced (12, 0).removeFromTop (22), Justification::centredLeft);
+        g.setColour (c.text3); g.setFont (FontOptions (10.5f));
+        g.drawText ("Drag across a take to use that part of it.  Click a take to use it for the whole piece.  Cmd+Z undoes.",
+                    head.reduced (12, 0).withTrimmedTop (20).removeFromTop (16), Justification::centredLeft);
+
+        // the comp: which take plays where
+        auto comp = head.removeFromBottom (18).reduced (laneLeft, 2).withTrimmedLeft (0);
+        comp.setX (laneLeft); comp.setWidth (getWidth() - laneLeft - 10);
+        g.setColour (c.bg0); g.fillRoundedRectangle (comp.toFloat(), 3.0f);
+        for (auto& piece : pieces())
+        {
+            auto x1 = timeToX (piece.start), x2 = timeToX (piece.end);
+            g.setColour (laneColour (piece.take)); g.fillRoundedRectangle (Rectangle<float> (x1 + 1, (float) comp.getY(), x2 - x1 - 2, (float) comp.getHeight()), 3.0f);
+            g.setColour (Colours::black.withAlpha (0.8f)); g.setFont (FontOptions (9.5f, Font::bold));
+            g.drawText (piece.take >= 0 ? "Take " + String (piece.take + 1) : String ("original"), Rectangle<float> (x1, (float) comp.getY(), x2 - x1, (float) comp.getHeight()), Justification::centred);
+        }
+
+        for (int i = 0; i < thumbs.size(); ++i)
+        {
+            auto lane = laneRect (i);
+            g.setColour (c.bg2); g.fillRect (lane);
+            g.setColour (c.line); g.fillRect (lane.removeFromBottom (1));
+            auto label = Rectangle<int> (0, lane.getY(), laneLeft, lane.getHeight());
+            g.setColour (laneColour (i)); g.fillRect (label.removeFromLeft (4));
+            g.setColour (c.text); g.setFont (FontOptions (11.5f, Font::bold));
+            auto nm = names[i];
+            if (nm.isEmpty() || nm.contains ("<")) nm = "Take " + String (i + 1);
+            g.drawText (nm, label.reduced (8, 0), Justification::centredLeft, true);
+            auto wave = lane.withLeft (laneLeft).withRight (getWidth() - 10);
+            // where this take is in use: bright; elsewhere: dim
+            for (auto& piece : pieces())
+                if (piece.take == i)
+                {
+                    g.setColour (laneColour (i).withAlpha (0.18f));
+                    g.fillRect (Rectangle<float> (timeToX (piece.start), (float) wave.getY(), timeToX (piece.end) - timeToX (piece.start), (float) wave.getHeight()));
+                }
+            g.setColour (laneColour (i).withAlpha (0.85f));
+            thumbs[i]->drawChannels (g, wave.reduced (0, 4), base + rangeStart, base + rangeEnd, 1.0f);
+        }
+        if (dragLane >= 0 && dragA != dragB)
+        {
+            auto lane = laneRect (dragLane);
+            auto a = timeToX (jmin (dragA, dragB)), b = timeToX (jmax (dragA, dragB));
+            g.setColour (Colours::white.withAlpha (0.18f)); g.fillRect (Rectangle<float> (a, (float) lane.getY(), b - a, (float) lane.getHeight()));
+            g.setColour (Colours::white); g.drawRect (Rectangle<float> (a, (float) lane.getY(), b - a, (float) lane.getHeight()), 1.0f);
+        }
+    }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        dragLane = laneAt (e.y);
+        dragA = dragB = xToTime ((float) e.x);
+    }
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (dragLane < 0) return;
+        dragB = xToTime ((float) e.x);
+        repaint();
+    }
+    void mouseUp (const MouseEvent& e) override
+    {
+        if (dragLane >= 0)
+        {
+            if (e.getDistanceFromDragStart() < 4)
+            {
+                // the whole piece under the mouse
+                for (auto& p : pieces())
+                    if (dragA >= p.start && dragA < p.end) { apply (dragLane, p.start, p.end); break; }
+            }
+            else apply (dragLane, jmin (dragA, dragB), jmax (dragA, dragB));
+        }
+        dragLane = -1;
+        repaint();
+    }
+
+    void debugApply (int take, double a, double b) { apply (take, a, b); }
+    String debugPieces() const { String o; for (auto& p : pieces()) o << String (p.start, 2) << "-" << String (p.end, 2) << ":" << p.take << " "; return o; }
+
+private:
+    static constexpr int headerH = 64, laneH = 64, laneLeft = 110;
+    Project& project;
+    te::ClipTrack::Ptr track;
+    double rangeStart = 0, rangeEnd = 1, base = 0;
+    StringArray names;
+    ValueTree takesState;
+    AudioFormatManager formats;
+    AudioThumbnailCache cache { 32 };
+    OwnedArray<AudioThumbnail> thumbs;
+    int dragLane = -1;
+    double dragA = 0, dragB = 0;
+
+    struct Piece { double start, end; int take; };
+
+    static bool sameTakes (te::WaveAudioClip& a, te::WaveAudioClip& b)
+    {
+        auto ta = takesOf (a), tb = takesOf (b);
+        if (! ta.isValid() || ! tb.isValid() || ta.getNumChildren() != tb.getNumChildren() || ta.getNumChildren() == 0) return false;
+        for (int i = 0; i < ta.getNumChildren(); ++i)
+            if (ta.getChild (i)[te::IDs::source] != tb.getChild (i)[te::IDs::source]) return false;
+        return true;
+    }
+
+    std::vector<Piece> pieces() const
+    {
+        std::vector<Piece> out;
+        if (track == nullptr) return out;
+        for (auto c : track->getClips())
+            if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
+            {
+                auto s = w->getPosition().getStart().inSeconds(), e = w->getPosition().getEnd().inSeconds();
+                if (e <= rangeStart + 1.0e-6 || s >= rangeEnd - 1.0e-6) continue;
+                if (! sameTakesTree (takesOf (w))) continue;
+                out.push_back ({ s, e, TrackHelpers::currentTake (*w) });
+            }
+        std::sort (out.begin(), out.end(), [] (auto& a, auto& b) { return a.start < b.start; });
+        return out;
+    }
+
+    bool sameTakesTree (const ValueTree& t) const
+    {
+        if (t.getNumChildren() != takesState.getNumChildren()) return false;
+        for (int i = 0; i < t.getNumChildren(); ++i)
+            if (t.getChild (i)[te::IDs::source] != takesState.getChild (i)[te::IDs::source]) return false;
+        return true;
+    }
+
+    Rectangle<int> laneRect (int i) const { return { 0, headerH + i * laneH, getWidth(), laneH }; }
+    int laneAt (int y) const { auto i = (y - headerH) / laneH; return y >= headerH && i < thumbs.size() ? i : -1; }
+    float timeToX (double t) const { return (float) laneLeft + (float) ((t - rangeStart) / jmax (1.0e-6, rangeEnd - rangeStart)) * (float) (getWidth() - laneLeft - 10); }
+    double xToTime (float x) const { return jlimit (rangeStart, rangeEnd, rangeStart + (double) (x - (float) laneLeft) / (double) jmax (1, getWidth() - laneLeft - 10) * (rangeEnd - rangeStart)); }
+
+    static Colour laneColour (int i)
+    {
+        const Colour cols[] = { Colour (0xff5b8cff), Colour (0xff48c25a), Colour (0xffe9a23b), Colour (0xffe85d86), Colour (0xff9d6be8), Colour (0xff2db7cc), Colour (0xffe2c341), Colour (0xffff7a45) };
+        return cols[i % 8];
+    }
+
+    // split the pieces at a and b, the middle ones take `take`, short fades at the joins
+    void apply (int take, double a, double b)
+    {
+        if (track == nullptr || b - a < 0.01) return;
+        auto& edit = project.getEdit();
+        edit.getUndoManager().beginNewTransaction ("Comp");
+        for (auto t : { a, b })
+            for (auto c : track->getClips())
+                if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && sameTakesTree (takesOf (w)))
+                    if (w->getPosition().time.contains (te::TimePosition::fromSeconds (t)) && std::abs (w->getPosition().getStart().inSeconds() - t) > 1.0e-4)
+                    { track->splitClip (*w, te::TimePosition::fromSeconds (t)); break; }
+        for (auto c : track->getClips())
+            if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && sameTakesTree (takesOf (w)))
+            {
+                auto s = w->getPosition().getStart().inSeconds(), e = w->getPosition().getEnd().inSeconds();
+                if (s >= a - 1.0e-4 && e <= b + 1.0e-4) TrackHelpers::selectTake (*w, take);
+                if (s > rangeStart + 1.0e-4) w->setFadeIn (te::TimeDuration::fromSeconds (0.005));
+                if (e < rangeEnd - 1.0e-4) w->setFadeOut (te::TimeDuration::fromSeconds (0.005));
+            }
+        repaint();
+    }
+
+    void timerCallback() override { repaint(); }
+};

@@ -1,0 +1,248 @@
+#pragma once
+#include "Project.h"
+
+//==============================================================================
+// Grooves: the built-in 6/8 groove plus grooves read from an existing file
+// (audio or MIDI) or from a clip in the project. Applied to every MIDI clip
+// (patterns included) with an adjustable strength.
+namespace Groove
+{
+    inline const String sixEightName = "6/8";
+
+    inline te::GrooveTemplateManager& manager (te::Engine& e)
+    {
+        auto& m = e.getGrooveTemplateManager();
+        m.useParameterizedGrooves (true);
+        return m;
+    }
+
+    inline void addTemplate (te::Engine& e, const String& name, int notesPerBeat, const Array<float>& latenesses)
+    {
+        XmlElement x ("GROOVETEMPLATE");
+        x.setAttribute ("name", name);
+        x.setAttribute ("numberOfNotes", latenesses.size());
+        x.setAttribute ("notesPerBeat", notesPerBeat);
+        x.setAttribute ("parameterized", 1);
+        for (auto l : latenesses)
+            x.createNewChildElement ("SHIFT")->setAttribute ("delta", jlimit (-1.0f, 1.0f, l));
+        te::GrooveTemplate gt (&x);
+        auto& m = manager (e);
+        // replace an older template with the same name
+        for (int i = m.getNumTemplates(); --i >= 0;)
+            if (m.getTemplateName (i) == name) m.deleteTemplate (i);
+        m.updateTemplate (-1, gt);
+    }
+
+    inline void ensureBuiltIns (te::Engine& e)
+    {
+        auto& m = manager (e);
+        if (m.getTemplateByName (sixEightName) != nullptr) return;
+        // 12 sixteenths per 6/8 bar. Lateness: +1 = half a 16th late.
+        // Eighths: 1 on time, 2 pushed late, 3 slightly early (the lilting 6/8 feel); off-16ths late.
+        addTemplate (e, sixEightName, 4, { 0.0f, 0.25f, 0.35f, 0.25f, -0.15f, 0.2f,
+                                           0.0f, 0.25f, 0.35f, 0.25f, -0.15f, 0.2f });
+    }
+
+    inline StringArray names (te::Engine& e)
+    {
+        StringArray out;
+        auto& m = manager (e);
+        for (int i = 0; i < m.getNumTemplates(); ++i)
+        {
+            auto n = m.getTemplateName (i);
+            if (n.startsWith ("Basic ")) continue;   // engine defaults are hidden
+            if (n.startsWith ("MPC ")) continue;     // shown in their own folder
+            out.add (n);
+        }
+        return out;
+    }
+
+    //==============================================================================
+    // MPC-style swing: the off-beat 16th (or 8th) lands at `percent` of the pair
+    // (50% = straight, 66% = triplet feel, 75% = hard swing).
+    inline String mpcName (bool sixteenths, double percent)
+    {
+        return "MPC " + String (sixteenths ? "16" : "8") + " Swing " + String (percent, std::abs (percent - std::round (percent)) < 0.01 ? 0 : 1) + "%";
+    }
+
+    inline String makeMpc (te::Engine& e, bool sixteenths, double percent)
+    {
+        percent = jlimit (50.0, 75.0, percent);
+        auto d = (float) jlimit (-1.0, 1.0, (percent / 100.0 - 0.5) * 4.0);   // +1 = half a step late
+        auto name = mpcName (sixteenths, percent);
+        if (manager (e).getTemplateByName (name) == nullptr)
+            addTemplate (e, name, sixteenths ? 4 : 2, sixteenths ? Array<float> { 0.0f, d, 0.0f, d } : Array<float> { 0.0f, d });
+        return name;
+    }
+
+    inline const Array<double>& mpcPresets() { static Array<double> p { 50, 54, 58, 62, 66, 71, 75 }; return p; }
+
+    // parses "MPC 16 Swing 58%" -> {true, 58}
+    inline bool parseMpc (const String& name, bool& sixteenths, double& percent)
+    {
+        if (! name.startsWith ("MPC ")) return false;
+        sixteenths = name.startsWith ("MPC 16");
+        percent = name.fromLastOccurrenceOf (" ", false, false).getDoubleValue();
+        return true;
+    }
+
+    inline String current (te::Edit& edit)        { return edit.state.getProperty ("maxGroove", {}).toString(); }
+    inline float strength (te::Edit& edit)        { return (float) (double) edit.state.getProperty ("maxGrooveStrength", 1.0); }
+
+    inline void applyToClips (te::Edit& edit)
+    {
+        auto name = current (edit);
+        auto s = strength (edit);
+        for (auto t : te::getAudioTracks (edit))
+            for (auto c : t->getClips())
+                if (auto mc = dynamic_cast<te::MidiClip*> (c))
+                {
+                    if (mc->getGrooveTemplate() != name) mc->setGrooveTemplate (name);
+                    if (std::abs (mc->getGrooveStrength() - s) > 0.001f) mc->setGrooveStrength (s);
+                }
+    }
+
+    inline void set (te::Edit& edit, const String& name, float s)
+    {
+        edit.state.setProperty ("maxGroove", name, &edit.getUndoManager());
+        edit.state.setProperty ("maxGrooveStrength", s, &edit.getUndoManager());
+        applyToClips (edit);
+    }
+
+    //==============================================================================
+    // onsets (in beats, quarter = 1) -> per-16th latenesses over one bar
+    inline bool latenessesFromOnsets (const Array<double>& onsetBeats, int sixteenthsPerBar, Array<float>& out)
+    {
+        if (onsetBeats.size() < 4) return false;
+        Array<double> sum; Array<int> count;
+        sum.insertMultiple (0, 0.0, sixteenthsPerBar); count.insertMultiple (0, 0, sixteenthsPerBar);
+        for (auto b : onsetBeats)
+        {
+            auto pos = b * 4.0;
+            auto idx = (int) std::round (pos);
+            auto off = pos - idx;                                // -0.5 .. 0.5 of a 16th
+            auto slot = ((idx % sixteenthsPerBar) + sixteenthsPerBar) % sixteenthsPerBar;
+            sum.set (slot, sum[slot] + off);
+            count.set (slot, count[slot] + 1);
+        }
+        out.clear();
+        for (int i = 0; i < sixteenthsPerBar; ++i)
+            out.add (count[i] > 0 ? (float) jlimit (-1.0, 1.0, 2.0 * sum[i] / count[i]) : 0.0f);
+        // remove an overall offset so the downbeat stays on the grid
+        auto d = out[0];
+        for (auto& v : out) v = jlimit (-1.0f, 1.0f, v - d);
+        return true;
+    }
+
+    inline int sixteenthsPerBar (te::Edit& edit)
+    {
+        auto& sig = *edit.tempoSequence.getTimeSig (0);
+        return jmax (2, sig.numerator.get() * 16 / jmax (1, sig.denominator.get()));
+    }
+
+    inline double bpmFromName (const String& fileName, double fallback)
+    {
+        auto tokens = StringArray::fromTokens (fileName.toLowerCase().replace ("bpm", " "), " _-.()[]", {});
+        for (auto t : tokens)
+            if (t.containsOnly ("0123456789.") && t.getDoubleValue() >= 60.0 && t.getDoubleValue() <= 200.0)
+                return t.getDoubleValue();
+        return fallback;
+    }
+
+    // simple energy-flux onset detector
+    inline Array<double> detectOnsetsSeconds (AudioFormatReader& reader)
+    {
+        Array<double> onsets;
+        const int hop = 256;
+        auto total = (int) std::min<int64> (reader.lengthInSamples, (int64) (reader.sampleRate * 600.0));
+        AudioBuffer<float> buf ((int) reader.numChannels, total);
+        reader.read (&buf, 0, total, 0, true, true);
+        std::vector<float> env;
+        for (int s = 0; s + hop <= total; s += hop)
+        {
+            float e = 0;
+            for (int ch = 0; ch < buf.getNumChannels(); ++ch)
+            {
+                auto* d = buf.getReadPointer (ch, s);
+                for (int i = 0; i < hop; ++i) e += d[i] * d[i];
+            }
+            env.push_back (std::log10 (1.0e-9f + e / (float) hop));
+        }
+        std::vector<float> flux (env.size(), 0.0f);
+        for (size_t i = 1; i < env.size(); ++i) flux[i] = jmax (0.0f, env[i] - env[i - 1]);
+        const int win = 16;
+        double lastOnset = -1.0;
+        for (size_t i = 1; i + 1 < flux.size(); ++i)
+        {
+            float mean = 0; int n = 0;
+            for (int k = -win; k <= win; ++k)
+                if (auto j = (int) i + k; j >= 0 && j < (int) flux.size()) { mean += flux[(size_t) j]; ++n; }
+            mean /= (float) jmax (1, n);
+            auto thr = mean * 1.6f + 0.15f;
+            if (flux[i] > thr && flux[i] >= flux[i - 1] && flux[i] > flux[i + 1] && env[i] > -4.5f)
+            {
+                auto t = (double) i * hop / reader.sampleRate;
+                if (t - lastOnset > 0.06) { onsets.add (t); lastOnset = t; }
+            }
+        }
+        return onsets;
+    }
+
+    // Reads a groove from an audio or MIDI file. Returns the template name or an error.
+    inline Result extractFromFile (Project& project, const File& f, String& nameOut)
+    {
+        auto& edit = project.getEdit();
+        Array<double> beats;
+        auto ext = f.getFileExtension().toLowerCase();
+
+        if (ext == ".mid" || ext == ".midi")
+        {
+            FileInputStream in (f);
+            MidiFile mf;
+            if (! in.openedOk() || ! mf.readFrom (in)) return Result::fail ("Can't read this MIDI file");
+            auto tpq = (double) mf.getTimeFormat();
+            if (tpq <= 0) return Result::fail ("SMPTE-timed MIDI files aren't supported");
+            for (int t = 0; t < mf.getNumTracks(); ++t)
+                for (auto* ev : *mf.getTrack (t))
+                    if (ev->message.isNoteOn()) beats.add (ev->message.getTimeStamp() / tpq);
+        }
+        else
+        {
+            std::unique_ptr<AudioFormatReader> reader (project.engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f));
+            if (reader == nullptr) return Result::fail ("Can't read this audio file");
+            auto onsets = detectOnsetsSeconds (*reader);
+            if (onsets.size() < 4) return Result::fail ("Not enough hits found in this file");
+            auto bpm = bpmFromName (f.getFileNameWithoutExtension(), edit.tempoSequence.getTempo (0)->getBpm());
+            auto t0 = onsets.getFirst();     // first hit = downbeat
+            for (auto t : onsets) beats.add ((t - t0) * bpm / 60.0);
+        }
+
+        Array<float> lat;
+        if (! latenessesFromOnsets (beats, sixteenthsPerBar (edit), lat))
+            return Result::fail ("Not enough notes to read a groove");
+
+        nameOut = f.getFileNameWithoutExtension().substring (0, 24);
+        addTemplate (project.engine, nameOut, 4, lat);
+        return Result::ok();
+    }
+
+    inline Result extractFromClip (Project& project, te::Clip& clip, String& nameOut)
+    {
+        auto& edit = project.getEdit();
+        if (auto mc = dynamic_cast<te::MidiClip*> (&clip))
+        {
+            Array<double> beats;
+            auto b0 = edit.tempoSequence.toBeats (mc->getTimeOfContentBeat (tracktion::core::BeatPosition())).inBeats();
+            for (auto n : mc->getSequence().getNotes()) beats.add (b0 + n->getStartBeat().inBeats());
+            Array<float> lat;
+            if (! latenessesFromOnsets (beats, sixteenthsPerBar (edit), lat))
+                return Result::fail ("Not enough notes to read a groove");
+            nameOut = clip.getName().substring (0, 24);
+            addTemplate (project.engine, nameOut, 4, lat);
+            return Result::ok();
+        }
+        if (auto wc = dynamic_cast<te::WaveAudioClip*> (&clip))
+            return extractFromFile (project, wc->getOriginalFile(), nameOut);
+        return Result::fail ("Select a MIDI or audio clip");
+    }
+}
