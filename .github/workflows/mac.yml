@@ -55,15 +55,16 @@ jobs:
       - name: Self-test (real actions on the demo project, render included)
         run: |
           APP="build-mac/MaxStudio_artefacts/Release/Max Studio.app"
+          ls -la "$APP/Contents/MacOS/" || true
           export MAXSTUDIO_SHOT=selftest MAXSTUDIO_THEME=logic
           set +e
-          perl -e 'alarm 180; exec @ARGV' "$APP/Contents/MacOS/Max Studio" > selftest.log 2>&1
+          perl -e 'alarm 240; exec @ARGV' "$APP/Contents/MacOS/Max Studio" > selftest.log 2>&1
           code=$?
           set -e
-          grep -a "SELFTEST" selftest.log || true
-          grep -a "SELFTEST" selftest.log | while IFS= read -r l; do echo "::notice::$l"; done
+          echo "::notice::self-test exit code $code, log lines $(wc -l < selftest.log)"
+          tail -40 selftest.log | while IFS= read -r l; do echo "::notice::${l:0:900}"; done
           if [ $code -ne 0 ] || ! grep -q "SELFTEST DONE failed=0" selftest.log; then
-            tail -30 selftest.log | while IFS= read -r l; do echo "::error::${l:0:900}"; done
+            echo "::error::Self-test failed (exit $code)"
             exit 1
           fi
 

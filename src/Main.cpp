@@ -2831,8 +2831,7 @@ public:
             {
                 // Max 2026 -> Studio Grey -> Dark -> Max 2026
                 auto cur = ThemeManager::get().getMode();
-                auto next = cur == ThemeManager::Mode::aurora ? ThemeManager::Mode::logic
-                          : cur == ThemeManager::Mode::logic ? ThemeManager::Mode::dark : ThemeManager::Mode::aurora;
+                auto next = cur == ThemeManager::Mode::dark ? ThemeManager::Mode::logic : ThemeManager::Mode::dark;
                 ThemeManager::get().setMode (next);
                 Settings::get().setValue ("theme2", (int) next);
                 break;
@@ -3436,7 +3435,7 @@ public:
             return;
         }
 
-        ThemeManager::get().setMode ((ThemeManager::Mode) Settings::get().getIntValue ("theme2", (int) ThemeManager::Mode::aurora));   // default: Max 2026
+        ThemeManager::get().setMode ((ThemeManager::Mode) Settings::get().getIntValue ("theme2", (int) ThemeManager::Mode::logic));   // default: Studio Grey
         if (auto th = SystemStats::getEnvironmentVariable ("MAXSTUDIO_THEME", {}); th.isNotEmpty())
             ThemeManager::get().setMode (th == "logic" ? ThemeManager::Mode::logic : th == "aurora" ? ThemeManager::Mode::aurora : ThemeManager::Mode::dark);
         laf = std::make_unique<MaxLookAndFeel>();

@@ -47,27 +47,6 @@ namespace Themes
         return p;
     }
 
-    // "Max 2026": deep navy-charcoal with a violet tint, soft cards, lavender / indigo light
-    inline Palette aurora()
-    {
-        Palette p;
-        p.bg0 = Colour (0xff0d0e15); p.bg1 = Colour (0xff141621); p.bg2 = Colour (0xff181a27);
-        p.bg3 = Colour (0xff222536); p.bg4 = Colour (0xff2d3146);
-        p.line = Colour (0xff1f2233); p.line2 = Colour (0xff2e3248);
-        p.text = Colour (0xffeceef8); p.text2 = Colour (0xffa3a7c2); p.text3 = Colour (0xff666b88);
-        p.accent = Colour (0xff6e7090); p.accent2 = Colour (0xffa3a5bc);      // a greyed, dark lavender
-        p.topBar = Colour (0xff111320); p.topText = p.text;
-        p.lcd = Colour (0xff090a12); p.lcdText = Colour (0xffe6e7f0); p.lcdDim = Colour (0xff6a6c80);
-        p.lane = Colour (0xff10121b); p.laneAlt = Colour (0xff12141e); p.ruler = Colour (0xff141621);
-        p.header = Colour (0xff161826); p.headerSel = Colour (0xff24263a); p.sidePanel = Colour (0xff141621);
-        p.green = Colour (0xff4fe0b0); p.red = Colour (0xffff5f7e); p.yellow = Colour (0xffffcf6e);
-        p.mute = Colour (0xff6e7090); p.solo = Colour (0xffffcf6e); p.rec = Colour (0xffff5f7e);
-        p.clipsFullColour = true;
-        p.soft = true;
-        p.glow = Colour (0xff8a8ca4);
-        return p;
-    }
-
     inline Palette logic()
     {
         Palette p;
@@ -105,8 +84,9 @@ struct ThemeManager : public ChangeBroadcaster, private DarkModeSettingListener
     {
         bool useLogic = mode == Mode::logic
                      || (mode == Mode::system && ! Desktop::getInstance().isDarkModeActive());
-        bool useAurora = mode == Mode::aurora || (mode == Mode::system && ! useLogic);
-        palette = useLogic ? Themes::logic() : (useAurora ? Themes::aurora() : Themes::dark());
+        // (the lavender "Max 2026" theme was removed; a project / setting that still asks for it gets Studio Grey)
+        useLogic = useLogic || mode == Mode::aurora;
+        palette = useLogic ? Themes::logic() : Themes::dark();
         isLogic = useLogic;
         sendChangeMessage();
     }

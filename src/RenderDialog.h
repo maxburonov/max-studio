@@ -29,17 +29,20 @@ namespace RenderView
     struct Wave : public AudioFormatWriter::ThreadedWriter::IncomingDataReceiver
     {
         static constexpr int bins = 900;
-        std::atomic<float> lo[bins], hi[bins];
-        std::atomic<int64> total { 0 }, written { 0 };
+        std::atomic<float> lo[2][bins], hi[2][bins];          // per channel (left / right; mono uses 0)
+        std::atomic<int> channels { 2 };
+        std::atomic<bool> mono { false };                     // both channels the same = a mono signal
+        std::atomic<int64> total { 0 }, written { 0 }, differing { 0 };
         std::atomic<double> rate { 44100.0 };
         std::atomic<float> peak { 0.0f };
 
         Wave() { clear(); }
-        void clear() { for (int i = 0; i < bins; ++i) { lo[i] = 0.0f; hi[i] = 0.0f; } written = 0; peak = 0.0f; }
+        void clear() { for (int c = 0; c < 2; ++c) for (int i = 0; i < bins; ++i) { lo[c][i] = 0.0f; hi[c][i] = 0.0f; } written = 0; differing = 0; peak = 0.0f; }
 
-        void reset (int, double sampleRate, int64 totalSamples) override
+        void reset (int numChannels, double sampleRate, int64 totalSamples) override
         {
             clear();
+            channels = jlimit (1, 2, numChannels);
             rate = sampleRate;
             total = jmax ((int64) 1, totalSamples);
         }
@@ -47,20 +50,20 @@ namespace RenderView
         void addBlock (int64 start, const AudioBuffer<float>& b, int off, int num) override
         {
             auto tot = total.load();
+            auto nch = jmin (2, b.getNumChannels());
             for (int i = 0; i < num; ++i)
             {
-                float mn = 0.0f, mx = 0.0f;
-                for (int ch = 0; ch < b.getNumChannels(); ++ch)
+                auto bin = (int) jlimit ((int64) 0, (int64) bins - 1, (start + i) * bins / tot);
+                for (int ch = 0; ch < nch; ++ch)
                 {
                     auto v = b.getSample (ch, off + i);
-                    mn = jmin (mn, v); mx = jmax (mx, v);
+                    if (v < lo[ch][bin]) lo[ch][bin] = v;
+                    if (v > hi[ch][bin]) hi[ch][bin] = v;
+                    if (std::abs (v) > peak) peak = std::abs (v);
                 }
-                auto bin = (int) jlimit ((int64) 0, (int64) bins - 1, (start + i) * bins / tot);
-                if (mn < lo[bin]) lo[bin] = mn;
-                if (mx > hi[bin]) hi[bin] = mx;
-                auto a = jmax (-mn, mx);
-                if (a > peak) peak = a;
+                if (nch == 2 && std::abs (b.getSample (0, off + i) - b.getSample (1, off + i)) > 1.0e-4f) ++differing;
             }
+            mono = nch < 2 || differing.load() == 0;
             written = start + num;
         }
     };
@@ -83,21 +86,33 @@ namespace RenderView
             // the grid: a line every 10 % and the centre
             g.setColour (c.line2.withAlpha (0.5f));
             for (int i = 1; i < 10; ++i) g.fillRect (area.getX() + area.getWidth() * (float) i / 10.0f, area.getY(), 1.0f, area.getHeight());
-            g.setColour (c.line2); g.fillRect (area.getX(), area.getCentreY(), area.getWidth(), 1.0f);
 
-            // the mix as it is written
-            auto col = c.soft ? c.accent2 : c.green;
+            // the mix as it is written: one lane for a mono signal, L and R for stereo; in the theme's colour
+            auto col = ThemeManager::get().isLogicTheme() ? c.accent2 : c.accent;
             auto doneBins = (int) std::floor (frac * Wave::bins);
             auto bw = area.getWidth() / (float) Wave::bins;
-            for (int i = 0; i < doneBins && i < Wave::bins; ++i)
+            bool stereo = ! wave.mono.load();
+            auto drawLane = [&] (int ch, Rectangle<float> lane)
             {
-                auto h = area.getHeight() * 0.5f;
-                auto y1 = area.getCentreY() - jmin (1.0f, wave.hi[i].load()) * h;
-                auto y2 = area.getCentreY() - jmax (-1.0f, wave.lo[i].load()) * h;
-                auto clipped = wave.hi[i].load() > 0.999f || wave.lo[i].load() < -0.999f;
-                g.setColour (clipped ? c.red : col.withAlpha (0.9f));
-                g.fillRect (area.getX() + i * bw, y1, jmax (1.0f, bw), jmax (1.0f, y2 - y1));
+                g.setColour (c.line2.withAlpha (0.6f)); g.fillRect (lane.getX(), lane.getCentreY(), lane.getWidth(), 1.0f);
+                for (int i = 0; i < doneBins && i < Wave::bins; ++i)
+                {
+                    auto h = lane.getHeight() * 0.5f;
+                    auto hi = wave.hi[ch][i].load(), lo = wave.lo[ch][i].load();
+                    auto y1 = lane.getCentreY() - jmin (1.0f, hi) * h;
+                    auto y2 = lane.getCentreY() - jmax (-1.0f, lo) * h;
+                    g.setColour (hi > 0.999f || lo < -0.999f ? c.red : col.withAlpha (0.9f));
+                    g.fillRect (lane.getX() + i * bw, y1, jmax (1.0f, bw), jmax (1.0f, y2 - y1));
+                }
+            };
+            if (stereo)
+            {
+                auto top = area.withHeight (area.getHeight() * 0.5f - 2.0f), bottom = area.withTrimmedTop (area.getHeight() * 0.5f + 2.0f);
+                drawLane (0, top); drawLane (1, bottom);
+                g.setColour (c.text3); g.setFont (FontOptions (9.0f, Font::bold));
+                g.drawText ("L", top.withWidth (14.0f), Justification::topLeft); g.drawText ("R", bottom.withWidth (14.0f), Justification::topLeft);
             }
+            else drawLane (0, area);
             // where the render is now
             auto x = area.getX() + area.getWidth() * (float) frac;
             g.setColour (c.text.withAlpha (0.9f)); g.fillRect (x - 0.5f, area.getY() - 4.0f, 1.5f, area.getHeight() + 8.0f);

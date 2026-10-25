@@ -271,6 +271,7 @@ private:
         auto& ts = project.getEdit().tempoSequence;
         auto beats = ts.toBeats (te::TimePosition::fromSeconds (jmax (0.0, s))).inBeats();
         // the cycle follows the grid (at least whole beats); without snap it still lands on beats
+        if (ModifierKeys::getCurrentModifiers().isShiftDown()) return jmax (0.0, s);          // Shift = free
         auto step = view.snap ? jmax (1.0, view.gridBeats) : 1.0;
         beats = std::round (beats / step) * step;
         return ts.toTime (te::BeatPosition::fromBeats (beats)).inSeconds();
@@ -1239,7 +1240,8 @@ public:
         auto delta = e.getDistanceFromDragStartX() / view.pxPerSec;
         auto snapped = [this] (double sec)
         {
-            if (! view.snap || ModifierKeys::getCurrentModifiers().isCommandDown()) return sec;
+            // Shift (or Cmd) = free, off the grid
+            if (! view.snap || ModifierKeys::getCurrentModifiers().isCommandDown() || ModifierKeys::getCurrentModifiers().isShiftDown()) return sec;
             auto& ts = project.getEdit().tempoSequence;
             auto b = ts.toBeats (te::TimePosition::fromSeconds (jmax (0.0, sec))).inBeats();
             b = std::round (b / view.gridBeats) * view.gridBeats;
@@ -1350,7 +1352,7 @@ public:
     void altCut (int x)
     {
         auto t = clip->getPosition().getStart().inSeconds() + x / view.pxPerSec;
-        if (view.snap)
+        if (view.snap && ! ModifierKeys::getCurrentModifiers().isShiftDown())
         {
             auto& ts = project.getEdit().tempoSequence;
             auto b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
@@ -2299,7 +2301,7 @@ public:
     double snappedSec (int x, bool alwaysSnap = false) const
     {
         auto sec = jmax (0.0, view.xToSec (x));
-        if (! alwaysSnap && (! view.snap || ModifierKeys::getCurrentModifiers().isCommandDown())) return sec;
+        if (! alwaysSnap && (! view.snap || ModifierKeys::getCurrentModifiers().isCommandDown() || ModifierKeys::getCurrentModifiers().isShiftDown())) return sec;
         auto& ts = project.getEdit().tempoSequence;
         auto b = ts.toBeats (te::TimePosition::fromSeconds (sec)).inBeats();
         auto g = view.gridBeats;
@@ -2399,7 +2401,8 @@ public:
         // the cycle band behind the clips follows the cycle
         auto loopKey = tr.looping.get() ? tr.getLoopRange().getStart().inSeconds() * 7.0 + tr.getLoopRange().getEnd().inSeconds() : -1.0;
         if (loopKey != lastLoopKey) { lastLoopKey = loopKey; repaint(); }
-        bool on = P().animate && (tr.isPlaying() || ClipView::debugPlaying);
+        // (playing clips used to light up; switched off on request - only the track icon glows now)
+        bool on = ClipView::debugPlaying;
         auto pos = tr.getPosition();
         for (auto* cv : clips)
             cv->setPlaying (on && cv->getClipRef().getPosition().time.contains (pos));
@@ -2869,7 +2872,7 @@ public:
         if (audio.isEmpty()) return;
         te::Track::Ptr target (dynamic_cast<te::AudioTrack*> (trackAtY (y)));
         auto t = te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (x - laneArea.getX())));
-        if (view.snap)
+        if (view.snap && ! ModifierKeys::getCurrentModifiers().isShiftDown())
         {
             auto b = edit.tempoSequence.toBeats (t).inBeats();
             t = edit.tempoSequence.toTime (te::BeatPosition::fromBeats (std::round (b / view.gridBeats) * view.gridBeats));

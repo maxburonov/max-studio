@@ -550,13 +550,11 @@ private:
     {
         Appearance (Project&)
         {
-            for (auto* b : { &aurora, &sys, &dark, &logic }) { addAndMakeVisible (b); b->setRadioGroupId (7); }
+            for (auto* b : { &sys, &dark, &logic }) { addAndMakeVisible (b); b->setRadioGroupId (7); }
             auto m = ThemeManager::get().getMode();
             sys.setToggleState (m == ThemeManager::Mode::system, dontSendNotification);
             dark.setToggleState (m == ThemeManager::Mode::dark, dontSendNotification);
-            logic.setToggleState (m == ThemeManager::Mode::logic, dontSendNotification);
-            aurora.setToggleState (m == ThemeManager::Mode::aurora, dontSendNotification);
-            aurora.onClick = [] { set (ThemeManager::Mode::aurora); };
+            logic.setToggleState (m == ThemeManager::Mode::logic || m == ThemeManager::Mode::aurora, dontSendNotification);
             sys.onClick   = [] { set (ThemeManager::Mode::system); };
             dark.onClick  = [] { set (ThemeManager::Mode::dark); };
             logic.onClick = [] { set (ThemeManager::Mode::logic); };
@@ -573,13 +571,13 @@ private:
             g.setColour (P().text); g.setFont (FontOptions (14.0f, Font::bold));
             g.drawText ("Theme", 24, 18, 200, 20, Justification::centredLeft);
             g.setColour (P().text3); g.setFont (FontOptions (11.5f));
-            g.drawText (String (juce::CharPointer_UTF8 ("Match system: macOS Light \xe2\x86\x92 Studio Grey, macOS Dark \xe2\x86\x92 Max 2026.  Quick toggle: \xe2\x8c\xa5\xe2\x8c\x98T")), 24, 178, 600, 20, Justification::centredLeft);
+            g.drawText (String (juce::CharPointer_UTF8 ("Match system: macOS Light \xe2\x86\x92 Studio Grey, macOS Dark \xe2\x86\x92 Dark.  Quick toggle: \xe2\x8c\xa5\xe2\x8c\x98T")), 24, 178, 600, 20, Justification::centredLeft);
         }
         void resized() override
         {
-            aurora.setBounds (24, 48, 400, 26); sys.setBounds (24, 78, 400, 26); dark.setBounds (24, 108, 400, 26); logic.setBounds (24, 138, 400, 26);
+            logic.setBounds (24, 48, 400, 26); sys.setBounds (24, 78, 400, 26); dark.setBounds (24, 108, 400, 26);
         }
-        ToggleButton aurora { String (juce::CharPointer_UTF8 ("Max 2026 \xc2\xb7 deep navy, lavender light (default)")) }, sys { "Match system" }, dark { String (juce::CharPointer_UTF8 ("Dark \xc2\xb7 graphite, orange accent")) }, logic { String (juce::CharPointer_UTF8 ("Studio Grey \xc2\xb7 light grey, blue accent")) };
+        ToggleButton sys { "Match system" }, dark { String (juce::CharPointer_UTF8 ("Dark \xc2\xb7 graphite, orange accent")) }, logic { String (juce::CharPointer_UTF8 ("Studio Grey \xc2\xb7 light grey, blue accent (default)")) };
     };
 
     struct Backups : public Component
