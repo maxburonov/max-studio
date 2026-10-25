@@ -21,6 +21,7 @@
 #include "AudioToMidi.h"
 #include "AI.h"
 #include "AIGen.h"
+#include "Stream.h"
 #include "AudioEditor.h"
 
 //==============================================================================
@@ -83,6 +84,9 @@ public:
         top.lcd.getGrid = [this] { return arrange.view.gridBeats; };
         ClipView::itemMenu = [this] { return getMenuForIndex (4, "Item"); };
         top.onToggleCycle = [this] { toggleCycle(); };
+        ChannelStrip::onStream = [] { StreamWindow::show(); };
+        ChannelStrip::isStreaming = [] { return StreamNet::Server::get().isRunning(); };
+        ChannelStrip::onBigAnalyzer = [] { HQSpectrumWindow::show(); };
         ActionList::onNewCustomAction = [this]
         {
             DialogWindow::LaunchOptions o;
@@ -375,6 +379,31 @@ public:
                                 return;
                             }
                 });
+                if (shot.contains ("streamtest")) Timer::callAfterDelay (600, [] { StreamWindow::show(); std::cout << "STREAM url " << StreamNet::Server::get().url (false) << std::endl; });
+                if (shot.contains ("specdemo2"))
+                {
+                    struct Gen : public Timer
+                    {
+                        double ph[3] {}; Random r; float lp = 0;
+                        void timerCallback() override
+                        {
+                            float l[480], rr[480];
+                            const double f[] = { 55.0, 440.0, 2500.0 }; const float a[] = { 0.4f, 0.2f, 0.05f };
+                            for (int i = 0; i < 480; ++i)
+                            {
+                                float v = 0;
+                                for (int k = 0; k < 3; ++k) { v += a[k] * (float) std::sin (ph[k]); ph[k] += MathConstants<double>::twoPi * f[k] / 48000.0; }
+                                lp = 0.98f * lp + 0.02f * (r.nextFloat() * 2 - 1);
+                                v += lp * 0.3f;
+                                l[i] = v; rr[i] = v;
+                            }
+                            HQSpectrum::get().push (l, rr, 480);
+                            AudioTap::get().push (l, rr, 480);
+                        }
+                    };
+                    static Gen gen; HQSpectrum::get().prepare (48000.0); gen.startTimer (10);
+                }
+                if (shot.contains ("bigspec")) Timer::callAfterDelay (600, [] { HQSpectrumWindow::show(); });
                 if (shot.contains ("aitest"))
                     for (auto f : File ("/tmp/mshome/ai").findChildFiles (File::findFiles, false, "*.wav"))
                     {
@@ -1549,6 +1578,58 @@ public:
             String err;
             auto out = RenderView::render (p, err);
             check (out.existsAsFile() && out.getSize() > 10000, "render 4 s (" + (err.isNotEmpty() ? err : String (out.getSize() / 1024) + " KB") + ")");
+        }
+        // stream to devices: the page, the WebSocket handshake, and the analyzer's exact peak
+        {
+            auto& srv = StreamNet::Server::get();
+            auto started = srv.start();
+            check (started, "stream server starts (port " + String (srv.getPort()) + ")");
+            StreamingSocket a;
+            String page;
+            if (a.connect ("127.0.0.1", srv.getPort(), 2000))
+            {
+                String req = "GET /?m=spec HTTP/1.1\r\nHost: x\r\n\r\n";
+                a.write (req.toRawUTF8(), (int) req.getNumBytesAsUTF8());
+                char buf[8192];
+                for (int k = 0; k < 40 && page.length() < 20000; ++k)
+                {
+                    if (a.waitUntilReady (true, 100) <= 0) continue;
+                    auto n = a.read (buf, sizeof (buf), false);
+                    if (n <= 0) break;
+                    page += String::fromUTF8 (buf, n);
+                }
+            }
+            check (page.contains ("200 OK") && page.contains ("MAX STUDIO"), "stream page is served");
+            StreamingSocket w;
+            String resp;
+            if (w.connect ("127.0.0.1", srv.getPort(), 2000))
+            {
+                String req = "GET /ws?audio=0&spec=1 HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                             "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
+                w.write (req.toRawUTF8(), (int) req.getNumBytesAsUTF8());
+                char buf[1024];
+                for (int k = 0; k < 30 && ! resp.contains ("\r\n\r\n"); ++k)
+                    if (w.waitUntilReady (true, 100) > 0) { auto n = w.read (buf, sizeof (buf), false); if (n <= 0) break; resp += String::fromUTF8 (buf, n); }
+            }
+            // RFC 6455's own example key / answer
+            check (resp.contains ("101") && resp.contains ("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), "WebSocket handshake for the phone");
+            w.close(); a.close();
+            srv.stop();
+            // a 1 kHz tone must read 1000 Hz (not the nearest point of the scale)
+            auto& hq = HQSpectrum::get();
+            hq.prepare (48000.0);
+            hq.users = 1;
+            std::vector<float> l (480), d, h;
+            double ph = 0;
+            for (int blk = 0; blk < 60; ++blk)
+            {
+                for (auto& v : l) { v = 0.5f * (float) std::sin (ph); ph += MathConstants<double>::twoPi * 1000.0 / 48000.0; }
+                hq.push (l.data(), nullptr, 480);
+                hq.update (d, h);
+            }
+            hq.users = 0;
+            auto pk = hq.getPeaks()[0];
+            check (std::abs (pk.hz - 1000.0f) < 1.0f && std::abs (pk.db + 6.0f) < 1.0f, "analyzer: 1 kHz tone at " + String (pk.hz, 1) + " Hz, " + String (pk.db, 1) + " dB");
         }
         out ("SELFTEST DONE failed=" + String (failed));
         JUCEApplication::getInstance()->setApplicationReturnValue (failed == 0 ? 0 : 1);
@@ -3776,6 +3857,8 @@ public:
     {
         if (isScanner) return;
         ReferencePlayer::get().detach();     // must leave the audio device before the engine goes
+        StreamNet::Server::get().stop();       // the network stream threads
+        StreamWindow::instance().reset();
         // floating dialogs (inspectors, render, plugin windows...) can hold clip/track refs: close them first
         for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
             if (auto* c = Desktop::getInstance().getComponent (i))
