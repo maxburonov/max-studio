@@ -497,6 +497,22 @@ static void createAudioUnit (VersionedAudioComponent versionedComponent, AudioUn
 
     AudioComponentInstance audioUnit;
     auto err = AudioComponentInstanceNew (versionedComponent.audioComponent, &audioUnit);
+
+   #if JUCE_MAC
+    // Max Studio: an AU v2 that cannot be loaded into this (Apple Silicon) process - an Intel-only plug-in -
+    // is opened out of process instead: macOS runs it in its own Rosetta host service (like Logic does)
+    if (err != noErr)
+    {
+        AudioComponentInstantiate (versionedComponent.audioComponent,
+                                   kAudioComponentInstantiation_LoadOutOfProcess,
+                                   ^(AudioComponentInstance remoteUnit, OSStatus remoteErr)
+                                   {
+                                       callback (remoteErr != noErr ? nullptr : remoteUnit, remoteErr);
+                                   });
+        return;
+    }
+   #endif
+
     callback (err != noErr ? nullptr : audioUnit, err);
 }
 
