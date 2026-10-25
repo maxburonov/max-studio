@@ -162,14 +162,18 @@ public:
     ActionList (ApplicationCommandManager& cm, std::map<String, CommandID> importTable)
         : commands (cm), table (std::move (importTable))
     {
+        arrowKeys.owner = this;
         addAndMakeVisible (search);
         search.setTextToShowWhenEmpty ("Search actions or shortcuts", P().text3);
         search.onTextChange = [this] { rebuild(); };
         search.onReturnKey = [this] { run(); };
+        search.addKeyListener (&arrowKeys);
         addAndMakeVisible (list);
         list.setModel (this);
         list.setRowHeight (24);
-        for (auto* b : { &runB, &addB, &removeB, &importB, &resetB }) addAndMakeVisible (b);
+        for (auto* b : { &runB, &addB, &removeB, &importB, &resetB, &customB }) addAndMakeVisible (b);
+        customB.setTooltip ("Make a new action out of several actions (runs them one after another)");
+        customB.onClick = [] { if (onNewCustomAction) onNewCustomAction(); };
         runB.onClick = [this] { run(); };
         addB.onClick = [this] { captureShortcut(); };
         removeB.onClick = [this]
@@ -216,7 +220,8 @@ public:
         list.setBounds (r);
         runB.setBounds (bottom.removeFromLeft (70)); bottom.removeFromLeft (6);
         addB.setBounds (bottom.removeFromLeft (120)); bottom.removeFromLeft (6);
-        removeB.setBounds (bottom.removeFromLeft (130));
+        removeB.setBounds (bottom.removeFromLeft (130)); bottom.removeFromLeft (6);
+        customB.setBounds (bottom.removeFromLeft (150));
         resetB.setBounds (bottom.removeFromRight (120)); bottom.removeFromRight (6);
         importB.setBounds (bottom.removeFromRight (150));
     }
@@ -236,9 +241,29 @@ private:
     ApplicationCommandManager& commands;
     std::map<String, CommandID> table;
     TextEditor search;
+    // opens ready to type: the search box has the keyboard; Up / Down in it walk the list
+    void parentHierarchyChanged() override { MessageManager::callAsync ([sp = SafePointer<ActionList> (this)] { if (sp != nullptr) sp->search.grabKeyboardFocus(); }); }
+    struct ArrowKeys : public KeyListener
+    {
+        ActionList* owner = nullptr;
+        bool keyPressed (const KeyPress& k, Component*) override
+        {
+            if (owner == nullptr) return false;
+            auto n = owner->getNumRows();
+            if (n == 0) return false;
+            auto row = owner->list.getSelectedRow();
+            if (k == KeyPress::downKey) { owner->list.selectRow (jmin (n - 1, row + 1)); return true; }
+            if (k == KeyPress::upKey)   { owner->list.selectRow (jmax (0, row - 1)); return true; }
+            return false;
+        }
+    } arrowKeys;
     ListBox list;
     UI::FlatButton runB { "Run" }, addB { "Add shortcut" }, removeB { "Remove shortcuts" },
                    importB { String (juce::CharPointer_UTF8 ("Import key map\xe2\x80\xa6")) }, resetB { "Reset defaults" };
+    UI::FlatButton customB { "+ New custom action" };
+public:
+    static inline std::function<void()> onNewCustomAction;   // several actions in one (set by the main window)
+private:
     Array<CommandID> ids;
     Rectangle<int> headerRow, statusRow;
     String status;

@@ -119,6 +119,15 @@ class MaxLookAndFeel : public LookAndFeel_V4, private ChangeListener
 public:
     MaxLookAndFeel()
     {
+       #if JUCE_MAC
+        // an Apple-style font everywhere (menus, right-click menus, dialogs): SF Pro when it is installed,
+        // otherwise Helvetica Neue - instead of JUCE's old default (Lucida Grande)
+        {
+            auto names = Font::findAllTypefaceNames();
+            for (auto n : { "SF Pro Text", "SF Pro", "SF Pro Display", "Helvetica Neue" })
+                if (names.contains (n)) { setDefaultSansSerifTypefaceName (n); break; }
+        }
+       #endif
         ThemeManager::get().addChangeListener (this);
         applyColours();
     }
@@ -215,6 +224,10 @@ public:
         g.setColour (c);
         g.fillRoundedRectangle (r, 5.0f);
     }
+
+    // right-click and menu-bar menus: the same font as the rest of the app, a calm size
+    Font getPopupMenuFont() override { return Font (FontOptions (14.0f)); }
+    Font getComboBoxFont (ComboBox& b) override { return Font (FontOptions (jmin (14.0f, (float) b.getHeight() * 0.6f))); }
 
     Font getTextButtonFont (TextButton&, int h) override   { return FontOptions (jmin (13.0f, (float) h * 0.55f)); }
 

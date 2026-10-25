@@ -139,17 +139,42 @@ private:
 class ToolbarRow : public Component
 {
 public:
-    ToolbarRow (ApplicationCommandManager& cm, Array<CommandID> ids) : commands (cm)
+    // the default buttons; your own set (Customize Toolbar...) is kept in the settings
+    ToolbarRow (ApplicationCommandManager& cm, Array<CommandID> defaults) : commands (cm), defaultIds (std::move (defaults))
     {
+        setItems (load());
+    }
+
+    Array<CommandID> load() const
+    {
+        auto saved = Settings::get().getValue ("toolbarItems");
+        if (saved.isEmpty()) return defaultIds;
+        Array<CommandID> out;
+        for (auto& t : StringArray::fromTokens (saved, ",", {})) out.add (t.getIntValue());
+        return out;
+    }
+    void save (const Array<CommandID>& ids)
+    {
+        StringArray t; for (auto id : ids) t.add (String (id));
+        Settings::get().setValue ("toolbarItems", t.joinIntoString (","));
+    }
+
+    void setItems (const Array<CommandID>& ids)
+    {
+        items = ids;
+        buttons.clear();
         for (auto id : ids)
         {
-            if (id == 0) { buttons.add (nullptr); continue; }   // separator
+            if (id == 0 || commands.getCommandForID (id) == nullptr) { buttons.add (nullptr); continue; }   // separator
             auto* b = buttons.add (new UI::FlatButton (commands.getNameOfCommand (id)));
             auto key = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id);
-            b->setTooltip (commands.getNameOfCommand (id) + (key.isEmpty() ? String() : "  (" + key.getFirst().getTextDescriptionWithIcons() + ")"));
+            b->setTooltip (commands.getNameOfCommand (id) + (key.isEmpty() ? String() : "  (" + key.getFirst().getTextDescriptionWithIcons() + ")")
+                           + "   Right-click: remove / customize");
             b->onClick = [this, id] { commands.invokeDirectly (id, true); };
+            b->addMouseListener (this, false);
             addAndMakeVisible (b);
         }
+        resized(); repaint();
     }
 
     void paint (Graphics& g) override
@@ -170,7 +195,153 @@ public:
         }
     }
 
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (! e.mods.isPopupMenu()) return;
+        int index = -1;
+        for (int i = 0; i < buttons.size(); ++i) if (buttons[i] != nullptr && e.eventComponent == buttons[i]) index = i;
+        PopupMenu m;
+        if (index >= 0)
+            m.addItem ("Remove \"" + commands.getNameOfCommand (items[index]) + "\" from the toolbar", [this, index] { auto ids = items; ids.remove (index); save (ids); setItems (ids); });
+        m.addItem (String (juce::CharPointer_UTF8 ("Customize Toolbar\xe2\x80\xa6")), [this] { customize(); });
+        m.addItem ("Reset to the default buttons", [this] { Settings::get().removeValue ("toolbarItems"); setItems (defaultIds); });
+        m.showMenuAsync (PopupMenu::Options().withMousePosition());
+    }
+
+    void customize();
+
 private:
     ApplicationCommandManager& commands;
+    Array<CommandID> defaultIds, items;
     OwnedArray<UI::FlatButton> buttons;
 };
+
+// Customize Toolbar: your buttons on the left (order, separators), every action on the right (search, add)
+class ToolbarCustomizer : public Component, private ListBoxModel
+{
+public:
+    ToolbarCustomizer (ApplicationCommandManager& cm, ToolbarRow& t) : commands (cm), bar (t)
+    {
+        ids = bar.load();
+        addAndMakeVisible (current); current.setModel (this); current.setRowHeight (22);
+        addAndMakeVisible (search); search.setTextToShowWhenEmpty ("Search actions to add", P().text3);
+        search.onTextChange = [this] { filter(); };
+        search.onReturnKey = [this] { addSelected(); };
+        addAndMakeVisible (all); all.setModel (&allModel); allModel.owner = this; all.setRowHeight (22);
+        for (auto* b : { &upB, &downB, &removeB, &sepB, &addB }) addAndMakeVisible (b);
+        upB.onClick = [this] { move (-1); };
+        downB.onClick = [this] { move (1); };
+        removeB.onClick = [this] { auto r = current.getSelectedRow(); if (isPositiveAndBelow (r, ids.size())) { ids.remove (r); apply(); } };
+        sepB.onClick = [this] { auto r = current.getSelectedRow(); ids.insert (r < 0 ? ids.size() : r + 1, 0); apply(); };
+        addB.onClick = [this] { addSelected(); };
+        filter();
+        setSize (720, 440);
+    }
+
+    void paint (Graphics& g) override
+    {
+        g.fillAll (P().bg2);
+        g.setColour (P().text3); g.setFont (FontOptions (10.5f, Font::bold));
+        g.drawText ("YOUR TOOLBAR", 12, 8, 200, 16, Justification::centredLeft);
+        g.drawText ("ADD AN ACTION", getWidth() / 2 + 6, 8, 200, 16, Justification::centredLeft);
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (12).withTrimmedTop (18);
+        auto left = r.removeFromLeft (r.getWidth() / 2 - 6); r.removeFromLeft (12);
+        auto lb = left.removeFromBottom (28); left.removeFromBottom (6);
+        current.setBounds (left);
+        for (auto* b : { &upB, &downB, &removeB, &sepB }) { b->setBounds (lb.removeFromLeft (lb.getWidth() / 4 + 1).reduced (2, 0)); }
+        search.setBounds (r.removeFromTop (28)); r.removeFromTop (6);
+        addB.setBounds (r.removeFromBottom (28)); r.removeFromBottom (6);
+        all.setBounds (r);
+    }
+
+    int getNumRows() override { return ids.size(); }
+    void paintListBoxItem (int row, Graphics& g, int w, int h, bool selected) override
+    {
+        if (selected) g.fillAll (P().accent.withAlpha (0.35f));
+        g.setColour (P().text); g.setFont (FontOptions (12.5f));
+        auto id = ids[row];
+        g.drawText (id == 0 ? String (juce::CharPointer_UTF8 ("\xe2\x80\x94 separator \xe2\x80\x94")) : commands.getNameOfCommand (id), 8, 0, w - 16, h, Justification::centredLeft, true);
+    }
+
+private:
+    ApplicationCommandManager& commands;
+    ToolbarRow& bar;
+    Array<CommandID> ids, shown;
+    ListBox current, all;
+    TextEditor search;
+    UI::FlatButton upB { "Up" }, downB { "Down" }, removeB { "Remove" }, sepB { "Separator" }, addB { "Add to toolbar" };
+
+    struct AllModel : public ListBoxModel
+    {
+        ToolbarCustomizer* owner = nullptr;
+        int getNumRows() override { return owner->shown.size(); }
+        void paintListBoxItem (int row, Graphics& g, int w, int h, bool selected) override
+        {
+            if (selected) g.fillAll (P().accent.withAlpha (0.35f));
+            auto id = owner->shown[row];
+            g.setColour (P().text); g.setFont (FontOptions (12.5f));
+            g.drawText (owner->commands.getNameOfCommand (id), 8, 0, w - 90, h, Justification::centredLeft, true);
+            g.setColour (P().text3); g.setFont (FontOptions (10.5f));
+            if (auto* ci = owner->commands.getCommandForID (id)) g.drawText (ci->categoryName, w - 90, 0, 84, h, Justification::centredRight, true);
+        }
+        void listBoxItemDoubleClicked (int, const MouseEvent&) override { owner->addSelected(); }
+    } allModel;
+
+    void filter()
+    {
+        shown.clear();
+        auto words = StringArray::fromTokens (search.getText().toLowerCase(), " ", {});
+        Array<CommandID> every;
+        for (int i = 0; i < commands.getNumCommands(); ++i) if (auto* ci = commands.getCommandForIndex (i)) every.add (ci->commandID);
+        for (auto id : every)
+        {
+            auto name = commands.getNameOfCommand (id).toLowerCase();
+            if (name.isEmpty()) continue;
+            bool ok = true;
+            for (auto& w : words) if (! name.contains (w)) ok = false;
+            if (ok) shown.add (id);
+        }
+        std::sort (shown.begin(), shown.end(), [this] (CommandID a, CommandID b) { return commands.getNameOfCommand (a).compareNatural (commands.getNameOfCommand (b)) < 0; });
+        all.updateContent(); all.repaint();
+        if (! shown.isEmpty()) all.selectRow (0);
+    }
+
+    void addSelected()
+    {
+        auto r = all.getSelectedRow();
+        if (! isPositiveAndBelow (r, shown.size())) return;
+        ids.add (shown[r]);
+        apply();
+        current.selectRow (ids.size() - 1);
+    }
+
+    void move (int d)
+    {
+        auto r = current.getSelectedRow();
+        if (! isPositiveAndBelow (r, ids.size()) || ! isPositiveAndBelow (r + d, ids.size())) return;
+        ids.swap (r, r + d);
+        apply();
+        current.selectRow (r + d);
+    }
+
+    void apply()
+    {
+        bar.save (ids);
+        bar.setItems (ids);
+        current.updateContent(); current.repaint();
+    }
+};
+
+inline void ToolbarRow::customize()
+{
+    DialogWindow::LaunchOptions o;
+    o.dialogTitle = "Customize Toolbar";
+    o.dialogBackgroundColour = P().bg2;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    o.content.setOwned (new ToolbarCustomizer (commands, *this));
+    o.launchAsync();
+}

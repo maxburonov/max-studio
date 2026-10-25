@@ -7,7 +7,7 @@ class IconButton : public Button
 {
 public:
     enum Kind { rewind, play, stop, record, loop, metronome, library, inspector, help, toolbar, smart, mixer, editors,
-                forward, toStart, countIn, punch };
+                forward, toStart, countIn, punch, lowLatency };
     IconButton (Kind k) : Button ("t"), kind (k) {}
     Colour onColour;
     std::function<void()> onRightClick;
@@ -90,6 +90,15 @@ public:
                 g.drawText ("1234", r, Justification::centred);
                 g.fillRect (c.x - 9, c.y + 7, 18.0f, 1.5f);
                 return;
+            }
+            case lowLatency:   // a stopwatch with a lightning bolt
+            {
+                Path q; q.addEllipse (c.x - 7.5f, c.y - 6.0f, 15.0f, 15.0f);
+                q.startNewSubPath (c.x - 2.0f, c.y - 9.0f); q.lineTo (c.x + 2.0f, c.y - 9.0f);
+                g.setColour (ink); g.strokePath (q, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+                p.startNewSubPath (c.x + 1.5f, c.y - 4.5f); p.lineTo (c.x - 3.0f, c.y + 2.0f); p.lineTo (c.x + 0.2f, c.y + 2.0f);
+                p.lineTo (c.x - 1.5f, c.y + 6.5f); p.lineTo (c.x + 3.5f, c.y - 0.5f); p.lineTo (c.x + 0.2f, c.y - 0.5f); p.closeSubPath();
+                break;
             }
             case punch:
             {
@@ -199,6 +208,7 @@ namespace ControlBar
             { "click",    "Metronome",                                               "Modes",     true },
             { "countIn",  "Count-in",                                                "Modes",     true },
             { "punch",    "Autopunch",                                               "Modes",     false },
+            { "lowLat",   "Low Latency (bypass plugins that delay the sound)",       "Modes",     true },
             { "lcd",      "Display",                                                 "Display",   true },
             { "dPos",     "Position (bars and time)",                                "Display",   true },
             { "dTempo",   "Tempo",                                                   "Display",   true },
@@ -778,7 +788,7 @@ class TopBar : public Component, private ChangeListener, private Timer
 public:
     TopBar (Project& p) : project (p), lcd (p), cpu (p.engine)
     {
-        for (auto* b : { &rew, &playB, &stopB, &recB, &loopB, &clickB, &startB, &fwdB, &countB, &punchB })
+        for (auto* b : { &rew, &playB, &stopB, &recB, &loopB, &clickB, &startB, &fwdB, &countB, &punchB, &lowLatB })
             addAndMakeVisible (b);
         lcd.onCustomize = [this] { showCustomizePanel(); };
         startB.setTooltip ("Go to beginning (Return)");
@@ -786,6 +796,8 @@ public:
         fwdB.setTooltip ("Forward one bar");
         countB.setTooltip ("Count-in (right-click: length)");
         punchB.setTooltip ("Autopunch: record only inside the cycle");
+        lowLatB.setTooltip ("Low Latency: bypass the plugins that delay the sound (for recording / playing live). Click again: they come back");
+        lowLatB.onClick = [this] { if (onToggleLowLatency) onToggleLowLatency(); };
         startB.onClick = [this] { project.getEdit().getTransport().setPosition (te::TimePosition()); };
         fwdB.onClick = [this] { stepBars (1); };
         countB.onClick = [this]
@@ -1089,11 +1101,12 @@ public:
         if (shown ("click"))   modes.add (&clickB);
         if (shown ("countIn")) modes.add (&countB);
         if (shown ("punch"))   modes.add (&punchB);
+        if (shown ("lowLat"))  modes.add (&lowLatB);
         int modesW = modes.size() * 36;
         auto lcdX = jlimit (r.getX() + transW + 12, jmax (r.getX() + transW + 12, rr.getRight() - modesW - 12 - lcdW), (getWidth() - lcdW) / 2);
         if (lcdOn) lcd.setBounds (Rectangle<int> (lcdX, 0, lcdW, getHeight()).withSizeKeepingCentre (lcdW, getHeight() - 10));
         for (auto* b : { (Component*) &startB, (Component*) &rew, (Component*) &fwdB, (Component*) &stopB, (Component*) &playB, (Component*) &recB,
-                         (Component*) &loopB, (Component*) &clickB, (Component*) &countB, (Component*) &punchB })
+                         (Component*) &loopB, (Component*) &clickB, (Component*) &countB, (Component*) &punchB, (Component*) &lowLatB })
             b->setVisible (trans.contains (b) || modes.contains (b));
         auto left = Rectangle<int> (lcdX - 10 - transW, r.getY(), transW, r.getHeight());
         for (auto* b : trans) { b->setBounds (left.removeFromLeft (36).withSizeKeepingCentre (34, 34)); }
@@ -1113,9 +1126,10 @@ private:
     std::array<IconButton*, 7> viewButtons() { return { &libB, &inspB, &helpB, &toolB, &smartB, &mixB, &editB }; }
     IconButton rew { IconButton::rewind }, playB { IconButton::play }, stopB { IconButton::stop },
                recB { IconButton::record }, loopB { IconButton::loop }, clickB { IconButton::metronome },
-               startB { IconButton::toStart }, fwdB { IconButton::forward }, countB { IconButton::countIn }, punchB { IconButton::punch };
+               startB { IconButton::toStart }, fwdB { IconButton::forward }, countB { IconButton::countIn }, punchB { IconButton::punch }, lowLatB { IconButton::lowLatency };
 public:
     std::function<void()> onToggleCycle;      // the Cycle button (Main makes a cycle when there is none)
+    std::function<void()> onToggleLowLatency;
 private:
     CpuMeter cpu;
 
@@ -1149,6 +1163,7 @@ private:
         clickB.setToggleState (e.clickTrackEnabled.get(), dontSendNotification);
         countB.setToggleState (e.getCountInMode() != te::Edit::CountIn::none, dontSendNotification);
         punchB.setToggleState (e.recordingPunchInOut.get(), dontSendNotification);
+        lowLatB.setToggleState (TrackHelpers::lowLatencyOn (e), dontSendNotification);
         // a position change while stopped that we didn't cause = the user located somewhere
         auto pos = t.getPosition();
         auto now = Time::getMillisecondCounterHiRes();

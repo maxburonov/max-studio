@@ -325,3 +325,32 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 ## 59. Ko'rinish
 - Lavanda "Max 2026" mavzusi olib tashlandi; standart yana Studio Grey (animatsiyalar hamma mavzuda qoladi).
 - Render oynasidagi waveform: mono signal — bitta, stereo — L va R alohida; mavzu rangida.
+
+## 60. Shriftlar, menyular, Settings
+- Butun dastur Apple uslubidagi shriftda: SF Pro o'rnatilgan bo'lsa SF Pro, bo'lmasa Helvetica Neue (avvalgi Lucida Grande o'rniga);
+  o'ng tugma va menyu-bar menyulari ham shu shriftda, bir xil o'lchamda.
+- Olma logosi yonidagi "Max Studio" menyusida: About Max Studio va Settings… (⌘,).
+- Settings yangi bo'limlar bilan: General, Editing, Audio files (AI bilan), Appearance, Audio, Plugins, Backups, Controllers.
+  Har bir sozlamaning ostida qisqa izoh.
+
+## 61. F4 — master'ni yashirish / ko'rsatish (View menyusida ham). Mixer ham shunga moslashadi.
+
+## 62. Low Latency tugmasi (control bar, Cycle / Metronom yonida)
+- Bosilsa: ovozni kechiktiradigan pluginlar (standart 3 ms dan ko'p; Settings → Editing'da 1–20 ms) vaqtincha bypass bo'ladi —
+  jonli yozish / chalish uchun. Yana bosilsa: aynan o'sha pluginlar qaytadi. Instrumentlarga tegmaydi.
+
+## 63. ⌘Z / ⇧⌘Z faderlar va pluginlar uchun
+- Har bir fader / pan / trek sarlavhasidagi fader harakati — bitta undo qadami.
+- Plugin oynasidagi har bir knob harakati (VST/AU o'z interfeysi) — bitta undo qadami; ⌘Z plugin oynasi oldinda turganda ham ishlaydi.
+
+## 64. Quick Actions + Quick Instrument
+- Quick Actions oynasida ikki sahifa: Actions va Instruments (instrument qidirib tanlangan trekka qo'yish);
+  ⌃← / ⌃→ yoki tepadagi tugmalar bilan almashadi, oxirgi ochilgan sahifa eslab qolinadi.
+
+## 65. Action List
+- Ochilishi bilan yozishga tayyor (qidiruv maydoni fokusda), ↑ / ↓ ro'yxatda yuradi, Enter ishga tushiradi.
+- "+ New custom action": bir nechta actionni ketma-ket bajaradigan yangi action yasash (nomi bilan, shortcut berish mumkin).
+
+## 66. Toolbar'ni sozlash
+- Toolbar'da o'ng tugma: tugmani olib tashlash, "Customize Toolbar…" (chapda o'z tugmalaringiz: tartib, ajratgich, o'chirish;
+  o'ngda barcha actionlar qidiruv bilan — qo'shish), "Reset to the default buttons". Tanlov eslab qolinadi.

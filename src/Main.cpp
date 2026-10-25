@@ -36,7 +36,7 @@ namespace Cmd
         undo, redo, zoomFit, zoomIn, zoomOut, toggleSnap, gridHalf, grid1_4, grid1_8, grid1_16, grid1_32, gridBar,
         toggleTheme, addMarker, selectAll, backupNow, toggleAutoScroll, monoMaster,
         showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
-        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip,
+        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster,
         lastCmd
     };
 }
@@ -83,6 +83,25 @@ public:
         top.lcd.getGrid = [this] { return arrange.view.gridBeats; };
         ClipView::itemMenu = [this] { return getMenuForIndex (4, "Item"); };
         top.onToggleCycle = [this] { toggleCycle(); };
+        ActionList::onNewCustomAction = [this]
+        {
+            DialogWindow::LaunchOptions o;
+            o.dialogTitle = "New custom action";
+            o.dialogBackgroundColour = P().bg2;
+            o.useNativeTitleBar = true;
+            o.resizable = true;
+            o.content.setOwned (new MacroEditor (commands, -1, [this] { commands.registerAllCommandsForTarget (this); }));
+            o.launchAsync();
+        };
+        top.onToggleLowLatency = [this]
+        {
+            auto& e = project.getEdit();
+            auto on = ! TrackHelpers::lowLatencyOn (e);
+            const double limits[] = { 1.0, 3.0, 5.0, 10.0, 20.0 };
+            auto n = TrackHelpers::setLowLatency (e, on, limits[jlimit (0, 4, Settings::get().getIntValue ("lowLatencyMs", 1))]);
+            setStatus (on ? (n > 0 ? "Low Latency: " + String (n) + " plugin(s) that delay the sound are bypassed" : String ("Low Latency on (no plugin delays the sound now)"))
+                          : "Low Latency off: " + String (n) + " plugin(s) back");
+        };
         arrange.onTrackFromDrop = [this] (te::AudioTrack& t)
         {
             if (! Settings::get().getBoolValue ("ai.nameOnDrop", true)) return;
@@ -147,6 +166,17 @@ public:
                     commands.invokeDirectly (Cmd::playStop, true);
                     return true;
                 }
+            }
+            // Cmd+Z / Shift+Cmd+Z from a plugin window: the project's undo (plugin knob moves included)
+            if (k.keyCode == 6 && k.cmd && ! k.alt && ! k.ctrl)
+            {
+                auto* active = TopLevelWindow::getActiveTopLevelWindow();
+                if (active == nullptr || active != getTopLevelComponent())
+                    if (dynamic_cast<TextEditor*> (Component::getCurrentlyFocusedComponent()) == nullptr)
+                    {
+                        commands.invokeDirectly (k.shift ? Cmd::redo : Cmd::undo, true);
+                        return true;
+                    }
             }
             if (dynamic_cast<PluginWindow*> (TopLevelWindow::getActiveTopLevelWindow()) == nullptr)
             {
@@ -825,7 +855,7 @@ public:
         if (toolbarVisible) toolbar->setBounds (r.removeFromTop (34));
         r.removeFromBottom (statusH);
         // the mixer covers everything except the master column (the master stays the main window's one)
-        auto mixArea = r.withTrimmedRight (masterW + 5);
+        auto mixArea = r.withTrimmedRight (masterVisible ? masterW + 5 : 0);
         mixer.setBounds (mixerVisible ? mixArea : mixArea.translated (0, mixArea.getHeight()));
         sideStrip.setVisible (inspectorVisible);
         sideSplit.setVisible (inspectorVisible);
@@ -839,8 +869,13 @@ public:
             sideStrip.setBounds (col);
             sideSplit.setBounds (r.removeFromLeft (5));
         }
-        masterStrip.setBounds (r.removeFromRight (masterW));
-        masterSplit.setBounds (r.removeFromRight (5));
+        masterStrip.setVisible (masterVisible);
+        masterSplit.setVisible (masterVisible);
+        if (masterVisible)
+        {
+            masterStrip.setBounds (r.removeFromRight (masterW));
+            masterSplit.setBounds (r.removeFromRight (5));
+        }
         auto centre = r;
         browserSplit.setVisible (browserVisible && browser.isBottom());
         browserSideSplit.setVisible (browserVisible && ! browser.isBottom());
@@ -874,7 +909,7 @@ public:
     void toggleMixer()
     {
         mixerVisible = ! mixerVisible;
-        auto area = getLocalBounds().withTrimmedTop (topH).withTrimmedBottom (statusH).withTrimmedRight (masterW + 5);
+        auto area = getLocalBounds().withTrimmedTop (topH).withTrimmedBottom (statusH).withTrimmedRight (masterVisible ? masterW + 5 : 0);
         if (toolbarVisible) area.removeFromTop (34);
         if (mixerVisible) { mixer.setBounds (area.translated (0, area.getHeight())); mixer.setVisible (true); mixer.toFront (false); }
         // slide a picture of the mixer (not dozens of live strips): smooth even with many plugins
@@ -1009,10 +1044,80 @@ public:
     }
     std::unique_ptr<QuickFxWindow> quickFxWindow;
 
+    // Quick Actions with a second page, Quick Instrument (Ctrl+Left / Ctrl+Right or the tabs switch pages)
+    struct QuickBox : public Component, private KeyListener
+    {
+        QuickBox (std::unique_ptr<Component> actions, std::unique_ptr<Component> instruments)
+        {
+            pages.add (actions.release()); pages.add (instruments.release());
+            for (auto* p : pages) addChildComponent (p);
+            for (int i = 0; i < 2; ++i)
+            {
+                auto* b = tabs.add (new UI::FlatButton (i == 0 ? "Actions" : "Instruments"));
+                b->setClickingTogglesState (false);
+                b->onClick = [this, i] { show (i); };
+                addAndMakeVisible (b);
+            }
+            int w = 0, h = 0;
+            for (auto* p : pages) { w = jmax (w, p->getWidth()); h = jmax (h, p->getHeight()); }
+            setSize (w, h + 34);
+            hook (*this);
+            show (Settings::get().getIntValue ("quickBoxPage", 0));
+        }
+        ~QuickBox() override { for (auto& e : hooked) if (auto* c = e.getComponent()) c->removeKeyListener (this); }
+
+        void show (int i)
+        {
+            page = jlimit (0, 1, i);
+            Settings::get().setValue ("quickBoxPage", page);
+            for (int k = 0; k < 2; ++k) { pages[k]->setVisible (k == page); tabs[k]->setToggleState (k == page, dontSendNotification); }
+            MessageManager::callAsync ([sp = SafePointer<QuickBox> (this)]
+            {
+                if (sp == nullptr) return;
+                std::function<TextEditor* (Component&)> find = [&] (Component& c) -> TextEditor* { if (auto* t = dynamic_cast<TextEditor*> (&c)) return t; for (auto* ch : c.getChildren()) if (auto* f = find (*ch)) return f; return nullptr; };
+                if (auto* t = find (*sp->pages[sp->page])) t->grabKeyboardFocus();
+            });
+        }
+        void resized() override
+        {
+            auto r = getLocalBounds();
+            auto bar = r.removeFromTop (34).reduced (8, 5);
+            for (auto* b : tabs) { b->setBounds (bar.removeFromLeft (110)); bar.removeFromLeft (6); }
+            for (auto* p : pages) p->setBounds (r);
+        }
+        void paint (Graphics& g) override
+        {
+            g.fillAll (P().bg2);
+            g.setColour (P().text3); g.setFont (FontOptions (10.0f));
+            g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x8c\x83\xe2\x86\x90 / \xe2\x8c\x83\xe2\x86\x92 switch")), getLocalBounds().removeFromTop (34).reduced (10, 0), Justification::centredRight);
+        }
+    private:
+        OwnedArray<Component> pages;
+        OwnedArray<UI::FlatButton> tabs;
+        Array<Component::SafePointer<Component>> hooked;
+        int page = 0;
+        void hook (Component& c)
+        {
+            if (dynamic_cast<TextEditor*> (&c) != nullptr) { c.addKeyListener (this); hooked.add (&c); }
+            for (auto* ch : c.getChildren()) hook (*ch);
+        }
+        bool keyPressed (const KeyPress& k, Component*) override
+        {
+            if (k.getModifiers().isCtrlDown() && (k.getKeyCode() == KeyPress::leftKey || k.getKeyCode() == KeyPress::rightKey))
+            { show (page == 0 ? 1 : 0); return true; }
+            return false;
+        }
+    };
+
     void showQuickActions()
     {
-        auto pal = std::make_unique<QuickActionsPalette> (commands, [this] { commands.registerAllCommandsForTarget (this); });
-        CallOutBox::launchAsynchronously (std::move (pal), top.getScreenBounds().removeFromRight (300).removeFromBottom (10), nullptr);
+        auto actions = std::make_unique<QuickActionsPalette> (commands, [this] { commands.registerAllCommandsForTarget (this); });
+        auto* target = project.masterSelected ? nullptr : project.selectedTrack.get();
+        auto inst = std::make_unique<QuickFXPalette> (project, QuickFXPalette::Mode::slot, target, 0);   // slot 0 = instruments
+        auto* instRaw = inst.get();
+        auto box = std::make_unique<QuickBox> (std::move (actions), std::move (inst));
+        auto& cb = CallOutBox::launchAsynchronously (std::move (box), top.getScreenBounds().removeFromRight (300).removeFromBottom (10), nullptr);
+        instRaw->onClose = [&cb] { cb.dismiss(); };
     }
 
     void showSlotSearch (te::Track* t, int slot, Component* origin)
@@ -2606,6 +2711,7 @@ public:
             case Cmd::record:         info.setInfo ("Record", {}, "Transport", 0); info.addDefaultKeypress ('*', 0); break;
             case Cmd::goStart:        info.setInfo ("Go to Start", {}, "Transport", 0); info.addDefaultKeypress (K::homeKey, cmdK); break;
             case Cmd::toggleLoop:     info.setInfo ("Toggle Loop", {}, "Transport", 0); info.addDefaultKeypress ('l', cmdK | alt); break;
+            case Cmd::toggleMaster:   info.setInfo ("Show / Hide Master", "Hides the master channel (e.g. while its analyser is shown on another device)", "View", 0); info.addDefaultKeypress (KeyPress::F4Key, 0); info.setTicked (masterVisible); break;
             case Cmd::prevClip:       info.setInfo ("Select Previous Clip", "The clip before the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::leftKey, 0); break;
             case Cmd::nextClip:       info.setInfo ("Select Next Clip", "The clip after the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::rightKey, 0); break;
             case Cmd::waveZoomIn:     info.setInfo ("Waveform Zoom In", "Bigger waveforms (the sound does not change)", "View", 0); info.addDefaultKeypress (KeyPress::upKey, cmdK | alt | ModifierKeys::shiftModifier); break;
@@ -2667,7 +2773,7 @@ public:
             case Cmd::toggleTempoTrack: info.setInfo ("Tempo & Signature Track", {}, "View", 0); info.addDefaultKeypress ('g', ModifierKeys::altModifier); info.setTicked (arrange.showTempo); break;
             case Cmd::toggleAutomation: info.setInfo ("Show Automation", {}, "Track", 0); info.addDefaultKeypress ('a', ModifierKeys::ctrlModifier); break;
             case Cmd::showPiano:      info.setInfo ("Piano Roll", {}, "Window", 0); info.addDefaultKeypress (K::F7Key, 0); break;
-            case Cmd::showArrange:    info.setInfo ("Arrange", {}, "Window", 0); info.addDefaultKeypress (K::F4Key, 0); break;
+            case Cmd::showArrange:    info.setInfo ("Arrange", {}, "Window", 0); break;
             case Cmd::quickFx:        info.setInfo (String (juce::CharPointer_UTF8 ("Quick FX\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('f', ModifierKeys::ctrlModifier); break;
             case Cmd::addTrack:       info.setInfo (String (juce::CharPointer_UTF8 ("New Track\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress (K::insertKey, 0); break;
             case Cmd::addAudioTrack:  info.setInfo ("New Audio Track", {}, "Track", 0); info.addDefaultKeypress ('a', cmdK | alt); break;
@@ -2898,6 +3004,11 @@ public:
             case Cmd::addMidiTrack:     addTrack (true); break;
             case Cmd::deleteTracks:
                 if (auto t = project.selectedTrack) { project.selectTrack (nullptr); e.deleteTrack (t.get()); }
+                break;
+            case Cmd::toggleMaster:
+                masterVisible = ! masterVisible;
+                Settings::get().setValue ("masterVisible", masterVisible);
+                resized();
                 break;
             case Cmd::prevClip: case Cmd::nextClip:
                 stepClip (info.commandID == Cmd::nextClip ? 1 : -1);
@@ -3152,7 +3263,7 @@ public:
                         m.addSubMenu ("Ripple edit  (Option+P)", rp);
                     }
                     break;
-            case 2: add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::toggleAutoScroll); m.addSeparator(); add (Cmd::toggleTheme); break;
+            case 2: add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::toggleAutoScroll); m.addSeparator(); add (Cmd::toggleTheme); break;
             case 3: add (Cmd::addTrack); add (Cmd::addAudioTrack); add (Cmd::addMidiTrack); add (Cmd::addMarker); break;
             case 4: add (Cmd::itemProps); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
                 m.addSeparator();
@@ -3448,6 +3559,7 @@ private:
     String statusMessage, statusDevice;
     static constexpr int topH = 66, statusH = 26;
     // user-resizable panel sizes (drag the thin lines between panels; remembered)
+    bool masterVisible = Settings::get().getBoolValue ("masterVisible", true);
     int sideW = jmax (100, Settings::get().getIntValue ("sideW", 104)), masterW = Settings::get().getIntValue ("masterW", 250);
     int browserH = Settings::get().getIntValue ("browserH", 270);
     Splitter sideSplit { true }, masterSplit { true }, browserSplit { false }, pianoSplit { false }, browserSideSplit { true }, araSplit { false };
@@ -3552,7 +3664,14 @@ public:
         main = mc;
         setContentOwned (mc, true);
        #if JUCE_MAC
-        MenuBarModel::setMacMainMenu (mc, nullptr, "Max Studio");
+        // the "Max Studio" menu next to the Apple logo: About and Settings (Cmd+,)
+        {
+            PopupMenu appMenu;
+            appMenu.addCommandItem (&mc->commands, Cmd::about, "About Max Studio");
+            appMenu.addSeparator();
+            appMenu.addCommandItem (&mc->commands, Cmd::settings, String (juce::CharPointer_UTF8 ("Settings\xe2\x80\xa6")));
+            MenuBarModel::setMacMainMenu (mc, &appMenu, "Max Studio");
+        }
        #else
         setMenuBar (mc);
        #endif

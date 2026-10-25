@@ -136,6 +136,7 @@ public:
         setRange (r.getStart(), r.getEnd(), 0.0);
         setValue (param->getCurrentValue(), dontSendNotification);
         onValueChange = [this] { if (param) param->setParameter ((float) getValue(), sendNotification); };
+        onDragStart = [this] { if (param) param->getEdit().getUndoManager().beginNewTransaction (param->getParameterName()); };
         setDoubleClickReturnValue (true, param->getDefaultValue().value_or ((r.getStart() + r.getEnd()) * 0.5f));
         setPopupDisplayEnabled (true, false, nullptr);
         textFromValueFunction = [this] (double) { return param ? param->getCurrentValueAsString() : String(); };
@@ -1754,6 +1755,8 @@ private:
         fader.setRange (0.0, 1.0, 0.0);
         fader.setValue (vp.getSliderPos(), dontSendNotification);
         fader.onValueChange = [this] { if (volume) { volume->setSliderPos ((float) fader.getValue()); updateDb(); } };
+        // each fader move is one undo step (Cmd+Z / Shift+Cmd+Z)
+        fader.onDragStart = [this] { if (project.getEditPtr()) project.getEdit().getUndoManager().beginNewTransaction ("Fader"); };
         fader.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
         pan.bind (vp.panParam.get());
         updateDb();

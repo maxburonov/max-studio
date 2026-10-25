@@ -523,6 +523,75 @@ private:
     }
 };
 
+// a page of settings: on / off switches and choices, each stored in the settings file right away
+class OptionsPage : public Component
+{
+public:
+    struct Opt { String key, label, help; StringArray choices; int defaultValue; };   // no choices = on / off
+
+    OptionsPage (String title, std::vector<Opt> opts) : heading (std::move (title)), options (std::move (opts))
+    {
+        for (auto& o : options)
+        {
+            if (o.choices.isEmpty())
+            {
+                auto* t = toggles.add (new ToggleButton (o.label));
+                t->setToggleState (Settings::get().getBoolValue (o.key, o.defaultValue != 0), dontSendNotification);
+                t->setTooltip (o.help);
+                auto key = o.key;
+                t->onClick = [t, key] { Settings::get().setValue (key, t->getToggleState()); Settings::get().saveIfNeeded(); };
+                addAndMakeVisible (t);
+                boxes.add (nullptr);
+            }
+            else
+            {
+                toggles.add (nullptr);
+                auto* b = boxes.add (new ComboBox());
+                for (int i = 0; i < o.choices.size(); ++i) b->addItem (o.choices[i], i + 1);
+                b->setSelectedId (jlimit (0, o.choices.size() - 1, Settings::get().getIntValue (o.key, o.defaultValue)) + 1, dontSendNotification);
+                b->setTooltip (o.help);
+                auto key = o.key;
+                b->onChange = [b, key] { Settings::get().setValue (key, b->getSelectedId() - 1); Settings::get().saveIfNeeded(); };
+                addAndMakeVisible (b);
+            }
+        }
+    }
+    void paint (Graphics& g) override
+    {
+        g.fillAll (P().bg2);
+        g.setColour (P().text); g.setFont (FontOptions (14.0f, Font::bold));
+        g.drawText (heading, 24, 14, getWidth() - 48, 22, Justification::centredLeft);
+        g.setFont (FontOptions (12.5f));
+        int y = 48;
+        for (size_t i = 0; i < options.size(); ++i, y += rowH)
+        {
+            if (! options[i].choices.isEmpty())
+            {
+                g.setColour (P().text);
+                g.drawText (options[i].label, 24, y, 330, 24, Justification::centredLeft, true);
+            }
+            g.setColour (P().text3); g.setFont (FontOptions (10.5f));
+            g.drawText (options[i].help, 48, y + 22, getWidth() - 72, 14, Justification::centredLeft, true);
+            g.setFont (FontOptions (12.5f));
+        }
+    }
+    void resized() override
+    {
+        int y = 48;
+        for (int i = 0; i < (int) options.size(); ++i, y += rowH)
+        {
+            if (auto* t = toggles[i]) t->setBounds (20, y, getWidth() - 40, 24);
+            if (auto* b = boxes[i]) b->setBounds (360, y, jmin (300, getWidth() - 384), 24);
+        }
+    }
+private:
+    static constexpr int rowH = 44;
+    String heading;
+    std::vector<Opt> options;
+    OwnedArray<ToggleButton> toggles;
+    OwnedArray<ComboBox> boxes;
+};
+
 class SettingsPanel : public Component
 {
 public:
@@ -530,6 +599,25 @@ public:
     {
         addAndMakeVisible (tabs);
         tabs.setTabBarDepth (34);
+        tabs.addTab ("General", P().bg2, new OptionsPage ("General", {
+            { "reopenLastProject", "Open the last project when Max Studio starts", "Otherwise it starts with a new, empty project", {}, 1 },
+            { "returnOnStop", "Stop returns to where play started", "Like Logic / Pro Tools: Space twice brings you back to the start point", {}, 1 },
+            { "clickRecordOnly", "Metronome only while recording", "The click stays silent during playback", {}, 0 },
+            { "masterVisible", "Show the master channel (F4)", "Hide it e.g. while its analyser is shown on another device", {}, 1 },
+            { "tempoAtBottom", "Tempo / signature lane under the tracks", "Off = above the tracks", {}, 1 },
+        }), true);
+        tabs.addTab ("Editing", P().bg2, new OptionsPage ("Editing", {
+            { "smartTool", "Smart Tool", "The place on a clip decides the job: fades at the top corners, trim at the edges, select in the middle...", {}, 1 },
+            { "rippleMode", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0 },
+            { "dropMulti", "Several files dropped at once", "The last choice of the Insert Multiple Media Items question", { "Separate tracks", "One after another on a track", "Takes (lanes) on one track" }, 0 },
+            { "defaultEqOnNewTracks", "Channel EQ on every new track", "Flat, so it costs nothing to the sound until you use it", {}, 1 },
+            { "lowLatencyMs", "Low Latency bypasses plugins that delay more than", "The Low Latency button in the control bar", { "1 ms", "3 ms", "5 ms", "10 ms", "20 ms" }, 1 },
+        }), true);
+        tabs.addTab ("Audio files", P().bg2, new OptionsPage ("Audio files & AI", {
+            { "followOnDrop", "Dropped loops follow the project tempo and key", "Loops with a tempo snap to the song; one-shots stay as they are", {}, 1 },
+            { "followChordsOnDrop", "...and the chord track, when there is one", "A loop is cut at the chord changes and follows them", {}, 1 },
+            { "ai.nameOnDrop", "AI names, icons and colours new tracks from their sound", "Kick, Snare, Vocals, Bass... when an audio file is dropped on empty space", {}, 1 },
+        }), true);
         tabs.addTab ("Appearance", P().bg2, new Appearance (p), true);
         tabs.addTab ("Audio", P().bg2, new AudioDeviceSelectorComponent (p.engine.getDeviceManager().deviceManager, 0, 64, 0, 64, true, true, true, false), true);
         tabs.addTab ("Plugins", P().bg2, new PluginListComponent (p.engine.getPluginManager().pluginFormatManager,

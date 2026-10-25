@@ -403,6 +403,7 @@ public:
                 volume.setRange (0, 1, 0);
                 volume.setValue (vp->getSliderPos(), dontSendNotification);
                 volume.onValueChange = [this, vp] { vp->setSliderPos ((float) volume.getValue()); };
+                volume.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Fader"); };
                 volume.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
             }
         if (isFolder()) { recB.setVisible (false); autoB.setVisible (false); }

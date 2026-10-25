@@ -154,6 +154,61 @@ private:
 };
 
 //==============================================================================
+// Cmd+Z for a plugin's own controls: every knob move in a plugin window (a "gesture") becomes one undo step
+class PluginParamUndo : private AudioProcessorListener
+{
+public:
+    explicit PluginParamUndo (te::ExternalPlugin& p) : plugin (&p)
+    {
+        if (auto* pi = p.getAudioPluginInstance()) { instance = pi; pi->addListener (this); }
+    }
+    ~PluginParamUndo() override { if (instance != nullptr) instance->removeListener (this); }
+
+private:
+    struct Change : public UndoableAction
+    {
+        Change (te::Plugin::Ptr p, int i, float o, float n) : plugin (std::move (p)), index (i), oldV (o), newV (n) {}
+        bool perform() override { return set (newV); }
+        bool undo() override    { return set (oldV); }
+        bool set (float v)
+        {
+            if (auto ext = dynamic_cast<te::ExternalPlugin*> (plugin.get()))
+                if (auto* pi = ext->getAudioPluginInstance())
+                    if (auto* prm = pi->getParameters()[index]) { prm->setValueNotifyingHost (v); return true; }
+            return false;
+        }
+        te::Plugin::Ptr plugin; int index; float oldV, newV;
+    };
+
+    te::Plugin::Ptr plugin;
+    AudioPluginInstance* instance = nullptr;
+    CriticalSection lock;
+    std::map<int, float> started;
+
+    void audioProcessorParameterChanged (AudioProcessor*, int, float) override {}
+    void audioProcessorChanged (AudioProcessor*, const ChangeDetails&) override {}
+    void audioProcessorParameterChangeGestureBegin (AudioProcessor* p, int i) override
+    {
+        if (auto* prm = p->getParameters()[i]) { const ScopedLock sl (lock); started[i] = prm->getValue(); }
+    }
+    void audioProcessorParameterChangeGestureEnd (AudioProcessor* p, int i) override
+    {
+        float oldV;
+        { const ScopedLock sl (lock); auto it = started.find (i); if (it == started.end()) return; oldV = it->second; started.erase (it); }
+        auto* prm = p->getParameters()[i];
+        if (prm == nullptr) return;
+        auto newV = prm->getValue();
+        if (std::abs (newV - oldV) < 1.0e-6f) return;
+        auto name = prm->getName (40);
+        MessageManager::callAsync ([pl = plugin, i, oldV, newV, name]
+        {
+            auto& um = pl->edit.getUndoManager();
+            um.beginNewTransaction (pl->getName() + ": " + name);
+            um.perform (new Change (pl, i, oldV, newV));
+        });
+    }
+};
+
 class PluginWindow : public DocumentWindow, private Timer
 {
 public:
@@ -172,6 +227,7 @@ public:
         // not sit over other programs.
         startTimer (250);
         timerCallback();
+        if (auto ext = dynamic_cast<te::ExternalPlugin*> (&plugin)) paramUndo = std::make_unique<PluginParamUndo> (*ext);
     }
 
     void timerCallback() override
@@ -292,6 +348,7 @@ private:
 
     std::unique_ptr<te::Plugin::EditorComponent> editor;
     std::unique_ptr<PluginFrame> frame;
+    std::unique_ptr<PluginParamUndo> paramUndo;
     te::Plugin& plugin;
     bool updateStoredBounds = false;
 };

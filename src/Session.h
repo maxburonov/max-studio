@@ -235,6 +235,32 @@ namespace TrackHelpers
     }
     inline void clearARACapture (te::Clip& c) { auto v = c.state; dropARAArchive (v); }
 
+    // Low Latency mode (control bar): plugins that delay the sound more than a few ms are bypassed while
+    // recording / playing live, and come back exactly as they were when it is switched off
+    static const Identifier llBypassed ("maxLLBypassed");
+    inline bool lowLatencyOn (te::Edit& e) { return (bool) e.state.getProperty ("maxLowLatency", false); }
+    inline int setLowLatency (te::Edit& e, bool on, double limitMs = 3.0)
+    {
+        int n = 0;
+        auto visit = [&] (te::PluginList& list)
+        {
+            for (auto p : list.getPlugins())
+            {
+                if (on)
+                {
+                    if (p->isEnabled() && ! p->isSynth() && p->getLatencySeconds() * 1000.0 > limitMs)
+                    { p->state.setProperty (llBypassed, true, nullptr); p->setEnabled (false); ++n; }
+                }
+                else if (p->state.getProperty (llBypassed, false))
+                { p->state.removeProperty (llBypassed, nullptr); p->setEnabled (true); ++n; }
+            }
+        };
+        for (auto t : te::getAudioTracks (e)) visit (t->pluginList);
+        visit (e.getMasterPluginList());
+        if (on) e.state.setProperty ("maxLowLatency", true, nullptr); else e.state.removeProperty ("maxLowLatency", nullptr);
+        return n;
+    }
+
     inline void selectTake (te::WaveAudioClip& w, int i)
     {
         auto takes = w.state.getChildWithName (te::IDs::TAKES);
