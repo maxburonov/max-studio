@@ -995,8 +995,6 @@ public:
             if (std::abs (pitch) > 0.05f) badge << (badge.isEmpty() ? "" : "  ") << (pitch > 0 ? "+" : "") << String (pitch, std::abs (pitch - std::round (pitch)) > 0.01f ? 1 : 0) << " st";
             if (auto wc = dynamic_cast<te::WaveAudioClip*> (clip.get()); wc != nullptr && (wc->getAutoTempo() || wc->getWarpTime()))
                 badge << (badge.isEmpty() ? "" : "  ") << "WARP";
-            if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get()); ac != nullptr && ac->getPluginList() != nullptr && ac->getPluginList()->size() > 0)
-                badge << (badge.isEmpty() ? "" : "  ") << "FX " << ac->getPluginList()->size();
             if (badge.isNotEmpty() && title.getWidth() > 90)
             {
                 auto bw = (float) GlyphArrangement::getStringWidthInt (FontOptions (9.5f, Font::bold), badge) + 10.0f;
@@ -1085,6 +1083,7 @@ public:
         }
 
         paintFades (g);
+        paintFxChip (g, col);
         paintWarpMarkers (g);
         paintTakeEnvelope (g);
 
@@ -1148,7 +1147,13 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         auto& sel = project.getSelection();
-        if (e.mods.isShiftDown() && ! e.mods.isAltDown() && false) {}
+        if (! fxChip.isEmpty() && fxChip.contains (e.position) && ! e.mods.isPopupMenu())
+        {
+            if (! sel.isSelected (clip.get())) sel.selectOnly (clip.get());
+            mode = Mode::none;
+            showFxChipMenu();
+            return;
+        }
         if (e.mods.isCommandDown()) sel.addToSelection (clip.get());
         else if (! sel.isSelected (clip.get())) sel.selectOnly (clip.get());
         if (auto t = clip->getTrack()) project.selectTrack (t);
@@ -1435,7 +1440,8 @@ public:
         updateCursor (e.position);
     }
 
-    void mouseExit (const MouseEvent&) override { if (hoverZone != Zone::grab) { hoverZone = Zone::grab; repaint(); } }
+    void mouseExit (const MouseEvent&) override { hoverZone = Zone::grab; repaint(); }     // (the "+ FX" chip hides again)
+    void mouseEnter (const MouseEvent&) override { repaint(); }
 
     // Smart Tool: the pointer's place on the clip decides the job (on by default).
     static bool smartToolOn() { return Settings::get().getBoolValue ("smartTool", true); }
@@ -1487,12 +1493,62 @@ private:
     te::ClipPosition startPos;
     enum class Mode { none, move, trimStart, trimEnd, slip, envelope, select, fadeIn, fadeOut, crossfade, warp, stretchEnd } mode = Mode::none;
     int warpDrag = -1;
-    Rectangle<float> badgeRect;
+    Rectangle<float> badgeRect, fxChip;
 
     // warp markers: yellow handles in the title strip (drag = move, double-click / Alt-click = remove)
     float warpMarkerX (te::WaveAudioClip& w, const te::WarpMarker& m) const
     {
         return (float) ((m.warpTime.inSeconds() - w.getPosition().getOffset().inSeconds()) * view.pxPerSec);
+    }
+
+    // the Clip FX chip in the clip's top right corner: lit with the number of plugins, faint when there are none
+    void paintFxChip (Graphics& g, Colour col)
+    {
+        fxChip = {};
+        auto ac = dynamic_cast<te::AudioClipBase*> (clip.get());
+        if (ac == nullptr || ac->getPluginList() == nullptr || getWidth() < 70 || getHeight() < 34) return;
+        auto n = ac->getPluginList()->size();
+        bool over = isMouseOver (false) && fxChip.contains (getMouseXYRelative().toFloat());
+        if (n == 0 && ! isMouseOver (false)) return;            // empty: only shows when the mouse is on the clip
+        auto big = getHeight() >= 60;
+        auto text = n > 0 ? "FX " + String (n) : String ("+ FX");
+        auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (big ? 11.0f : 9.5f, Font::bold), text) + (big ? 16.0f : 12.0f);
+        fxChip = Rectangle<float> ((float) getWidth() - w - 5.0f, titleHeight() + 4.0f, w, big ? 20.0f : 15.0f);
+        if (n > 0)
+        {
+            g.setColour (Colour (0xff111318).withAlpha (0.85f)); g.fillRoundedRectangle (fxChip, 5.0f);
+            g.setColour (col.brighter (0.4f)); g.drawRoundedRectangle (fxChip.reduced (0.5f), 5.0f, 1.2f);
+            g.setColour (Colours::white);
+        }
+        else
+        {
+            g.setColour (Colours::black.withAlpha (over ? 0.55f : 0.35f)); g.fillRoundedRectangle (fxChip, 5.0f);
+            g.setColour (Colours::white.withAlpha (0.8f));
+        }
+        g.setFont (FontOptions (big ? 11.0f : 9.5f, Font::bold));
+        g.drawText (text, fxChip, Justification::centred);
+    }
+
+    void showFxChipMenu()
+    {
+        auto ac = dynamic_cast<te::AudioClipBase*> (clip.get());
+        if (ac == nullptr || ac->getPluginList() == nullptr) return;
+        te::Clip::Ptr keep (clip);
+        if (ac->getPluginList()->size() == 0) { if (onAddClipFx) onAddClipFx (*keep); return; }
+        PopupMenu fx;
+        fx.addSectionHeader ("CLIP FX (this clip only)");
+        for (auto p : ac->getPluginList()->getPlugins())
+        {
+            te::Plugin::Ptr pl (p);
+            PopupMenu one;
+            one.addItem ("Open", [pl] { pl->showWindowExplicitly(); });
+            one.addItem ("Bypass", true, ! pl->isEnabled(), [this, pl] { pl->setEnabled (! pl->isEnabled()); repaint(); });
+            one.addItem ("Remove", [this, pl] { pl->deleteFromParent(); repaint(); });
+            fx.addSubMenu (p->getName() + (p->isEnabled() ? String() : String ("  (bypassed)")), one);
+        }
+        fx.addSeparator();
+        fx.addItem (String (juce::CharPointer_UTF8 ("Add plugin to this clip\xe2\x80\xa6")), [this, keep] { if (onAddClipFx) onAddClipFx (*keep); });
+        fx.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (fxChip.toNearestInt())));
     }
 
     int warpMarkerAt (Point<float> p) const

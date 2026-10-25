@@ -824,7 +824,9 @@ public:
         top.setBounds (r.removeFromTop (topH));
         if (toolbarVisible) toolbar->setBounds (r.removeFromTop (34));
         r.removeFromBottom (statusH);
-        mixer.setBounds (mixerVisible ? r : r.translated (0, r.getHeight()));
+        // the mixer covers everything except the master column (the master stays the main window's one)
+        auto mixArea = r.withTrimmedRight (masterW + 5);
+        mixer.setBounds (mixerVisible ? mixArea : mixArea.translated (0, mixArea.getHeight()));
         sideStrip.setVisible (inspectorVisible);
         sideSplit.setVisible (inspectorVisible);
         regionInspector.setVisible (inspectorVisible);
@@ -872,11 +874,19 @@ public:
     void toggleMixer()
     {
         mixerVisible = ! mixerVisible;
-        auto area = getLocalBounds().withTrimmedTop (topH).withTrimmedBottom (statusH);
+        auto area = getLocalBounds().withTrimmedTop (topH).withTrimmedBottom (statusH).withTrimmedRight (masterW + 5);
+        if (toolbarVisible) area.removeFromTop (34);
         if (mixerVisible) { mixer.setBounds (area.translated (0, area.getHeight())); mixer.setVisible (true); mixer.toFront (false); }
+        // slide a picture of the mixer (not dozens of live strips): smooth even with many plugins
+        mixer.setBufferedToImage (true);
         Desktop::getInstance().getAnimator().animateComponent (&mixer, mixerVisible ? area : area.translated (0, area.getHeight()),
-                                                               1.0f, 220, false, 0.0, 1.0);
-        if (! mixerVisible) Timer::callAfterDelay (240, [sp = SafePointer<MixerView> (&mixer)] { if (sp) sp->setVisible (false); });
+                                                               1.0f, 200, false, 0.0, 1.0);
+        Timer::callAfterDelay (230, [sp = SafePointer<MixerView> (&mixer), vis = mixerVisible]
+        {
+            if (sp == nullptr) return;
+            sp->setBufferedToImage (false);
+            if (! vis) sp->setVisible (false);
+        });
     }
 
     void toggleBrowser()
@@ -982,14 +992,22 @@ public:
     }
 
     //==============================================================================
+    // Ctrl+F / the Quick FX button: show the floating Quick FX window, or hide it when it is already in front
     void showQuickFx()
     {
-        auto* target = project.masterSelected ? nullptr : project.selectedTrack.get();
-        auto pal = std::make_unique<QuickFXPalette> (project, QuickFXPalette::Mode::palette, target, -1);
-        auto* raw = pal.get();
-        auto& box = CallOutBox::launchAsynchronously (std::move (pal), top.getScreenBounds().removeFromRight (160).removeFromBottom (10), nullptr);
-        raw->onClose = [&box] { box.dismiss(); };
+        if (quickFxWindow == nullptr)
+        {
+            quickFxWindow = std::make_unique<QuickFxWindow> (project, [this] { return project.masterSelected ? (te::Track*) nullptr : project.selectedTrack.get(); });
+            if (Settings::get().getIntValue ("quickFxWinX", -1) < 0)
+            {
+                auto tb = top.getScreenBounds();
+                quickFxWindow->setTopLeftPosition (tb.getRight() - quickFxWindow->getWidth() - 20, tb.getBottom() + 8);
+            }
+        }
+        if (quickFxWindow->isVisible() && quickFxWindow->isActiveWindow()) { quickFxWindow->hide(); return; }
+        quickFxWindow->showAndFocus();
     }
+    std::unique_ptr<QuickFxWindow> quickFxWindow;
 
     void showQuickActions()
     {
@@ -1367,6 +1385,26 @@ public:
             Random rnd (7);
             auto beat = AI::Gen::drumBeat (project.getPatterns(), 0, rnd);
             check (beat.startsWith ("AI beat: Trap"), "AI drum beat");
+        }
+        // typed values: +3 / -3 change, =-6 sets
+        {
+            auto a = UI::parseValueEdit ("+3", 0.0, -100, 6), b = UI::parseValueEdit ("-6", -2.0, -100, 6), c = UI::parseValueEdit ("=-6", 0.0, -100, 6);
+            check (a && *a == 3.0 && b && *b == -8.0 && c && *c == -6.0, "typed values (+3, -6, =-6)");
+        }
+        // arrows: Right = the next clip on the track
+        {
+            te::AudioTrack* clap = nullptr;
+            for (auto t : te::getAudioTracks (e)) if (t->getName() == "Clap") clap = t;
+            auto clips = sortedClips (clap);
+            bool ok = false;
+            if (clips.size() >= 2)
+            {
+                selectClip (clips[0]);
+                stepClip (1);
+                auto sel = project.getSelection().getItemsOfType<te::Clip>();
+                ok = sel.size() == 1 && sel.getFirst() == clips[1];
+            }
+            check (ok, "Right arrow selects the next clip");
         }
         // 5. crossfade between two separate files placed end to end
         {

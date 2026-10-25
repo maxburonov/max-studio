@@ -279,3 +279,49 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Sabab: bizning nusxalash yo'llarimiz klipni Melodyne arxivisiz ko'chirardi, yangi klip "toza" Melodyne bilan ochilardi.
   Endi nusxadan oldin plaginning holati klipga arxivlanadi va yangi klip ochilganda o'sha holat tiklanadi
   (asl klip esa o'z jonli holatida qoladi).
+
+## 54. GitHub: maxburonov/max-studio (private) + avtomatik Mac test
+- Butun loyiha (src, o'zgartirilgan Tracktion Engine, ARA SDK, resurslar) repo'da.
+- Commit xabarida [build] bo'lsa (yoki Actions → Run workflow): GitHub'ning Apple Silicon Mac'ida yig'iladi,
+  dastur "selftest" rejimida ishga tushib haqiqiy amallarni tekshiradi (master'da 6 plugin, glue, cycle, AI,
+  qiymat yozish, strelkalar, crossfade, render) va tayyor ilovani "Max-Studio-app" zip qilib beradi (7 kun saqlanadi).
+
+## 55. Xatolar
+- Master'da 3-plugindan keyin plugin qo'yib bo'lmasdi: engine master'ga atigi 4 ta plugin ruxsat berardi (Monitor bilan).
+  Endi master 32, trek 64, klip 16 ta.
+- Crossfade: ikki alohida faylni yonma-yon qo'yganda ishlamasdi (o'ng klipning boshidan oldin audio yo'q edi). Endi qaysi tomonda
+  audio bo'lsa o'sha tomon cho'ziladi; ikkalasida ham bo'lmasa, birikmada qisqa fade'lar.
+- Reverse: klip teskari o'ynasa waveform ham teskari ko'rinadi.
+- Shift+M: master'dagi MONO (va Ø) tugmasi endi qanday yoqilganidan qat'i nazar holatni ko'rsatadi.
+- Mixer'da pluginni boshqa slotga sudraganda kanal o'rtasi sakrardi: insert/send qatorlari soni endi faqat kanal balandligiga bog'liq.
+- VST / AU oynasi oldinda turganda ham Space = play/stop (matn yozilayotgan maydondan tashqari).
+
+## 56. Tahrir
+- Double-click: Melodyne qo'yilgan klip → Melodyne; oddiy audio → pastda Audio editor: katta waveform loyihaning taktlarida,
+  transient belgilari, warp nuqtalari (double-click qo'shadi, sudrash suradi — Shift bilan erkin, ⌥-click o'chiradi),
+  Warp, Warp to grid, Quantize, Follow tempo, Reverse, Normalize, ±1 dB, ±1 st, stretch sifati, Melodyne, tashqi muharrir.
+- Shift+⌥+⌘ ↑ / ↓: waveformlar kattalashadi / kichrayadi (ovoz o'zgarmaydi); o'ng tepada shu funksiya tugmasi
+  (yuqoriga-pastga sudrash, bosish — yoq/o'chir, double-click — asl holat).
+- Strelkalar: ← / → tanlangan trekdagi oldingi / keyingi klip, ↑ / ↓ klip tanlangan bo'lsa yuqori/pastki trekdagi eng yaqin klip,
+  klip tanlanmagan bo'lsa trekdan trekka.
+- Shift bilan klip, trim, marquee, cycle, ⌥-kesish, fayl tashlash — hammasi setkasiz erkin.
+- Klipda "FX" belgisi: plugin bo'lsa "FX 2" kabi doim ko'rinadi, bo'lmasa sichqoncha ustida "+ FX"; bosilganda ro'yxat
+  (Open / Bypass / Remove) yoki plugin qidiruvi.
+- Ijro paytida klipning yorishishi olib tashlandi (trek ikonkasining chaqnashi qoldi).
+
+## 57. Qiymatlarni yozish, tempo
+- Fader qiymati (mixer'dagi 0.0 yozuvi, chap/master kanaldagi dB), send darajasi (send qatorining o'ng qismi), pan —
+  bosilganda qiymat yoziladi: +3 / -3 = shuncha ko'tar/tushir, -6 = shu qiymat, -inf = o'chiq; pan: L30 / R30.
+- Tap tempo butun BPM beradi; display'da butun tempo kasrsiz (140, 92.5 esa 92.5).
+
+## 58. Mixer (F3) va Quick FX
+- F3 mixer'da alohida master yo'q: asosiy oynaning master'i yonida ko'rinib turadi (bitta master — CPU ikki marta ishlamaydi).
+- Mixer tezligi: yashirin kanallar ishlamaydi, metrlar faqat harakatlanayotganda chiziladi (30 Hz), mixer ochilish-yopilishida
+  surat sifatida suriladi — ko'p pluginda ham silliq.
+- Quick FX endi alohida oyna: boshqa trek yoki pluginni bossangiz ham ochiq qoladi va doim hozir tanlangan trekka qo'yadi.
+  Ctrl+F / Quick FX tugmasi / Esc / yopish tugmasi bilan yopiladi; joyi eslab qolinadi.
+  Ichida faqat Quick FX'lar; "Sort" tugmasi: turi bo'yicha (EQ, kompressor, saturatsiya, reverb...), A–Z, o'z tartibingiz.
+
+## 59. Ko'rinish
+- Lavanda "Max 2026" mavzusi olib tashlandi; standart yana Studio Grey (animatsiyalar hamma mavzuda qoladi).
+- Render oynasidagi waveform: mono signal — bitta, stereo — L va R alohida; mavzu rangida.

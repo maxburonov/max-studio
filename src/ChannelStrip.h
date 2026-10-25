@@ -9,7 +9,7 @@
 class LevelMeter : public Component, private Timer
 {
 public:
-    LevelMeter() { startTimerHz (60); }
+    LevelMeter() { startTimerHz (30); }
     ~LevelMeter() override { detach(); }
 
     void attach (te::LevelMeasurer* m)
@@ -93,6 +93,7 @@ private:
     te::LevelMeasurer::Client client;
     float level[2] = { -100, -100 }, peak[2] = { -100, -100 };
     float peakHoldDb[2] = { -100, -100 };
+    bool wasStill = false;
     double peakTime[2] = { 0, 0 };
 
     void timerCallback() override
@@ -104,11 +105,15 @@ private:
             if (measurer != nullptr) db = client.getAndClearAudioLevel (ch).dB;
             // ballistics
             if (db > level[ch]) level[ch] = db;
-            else                level[ch] = jmax (-100.0f, level[ch] - 1.2f);
+            else                level[ch] = jmax (-100.0f, level[ch] - 2.4f);
 
             if (db >= peak[ch]) { peak[ch] = db; peakTime[ch] = now; peakHoldDb[ch] = db; }
-            else if (now - peakTime[ch] > 1500.0) peak[ch] = jmax (-100.0f, peak[ch] - 1.5f);
+            else if (now - peakTime[ch] > 1500.0) peak[ch] = jmax (-100.0f, peak[ch] - 3.0f);
         }
+        // only redraw what is on screen and actually moving (a silent or hidden meter costs nothing)
+        bool still = level[0] <= -99.0f && level[1] <= -99.0f && peak[0] <= -99.0f && peak[1] <= -99.0f;
+        if (! isShowing() || (still && wasStill)) return;
+        wasStill = still;
         repaint();
     }
 };
@@ -2133,12 +2138,13 @@ private:
 
     void timerCallback() override
     {
-        if (volume) { auto pos = volume->getSliderPos(); if (std::abs (pos - fader.getValue()) > 1e-4) fader.setValue (pos, dontSendNotification); updateDb(); }
+        // a hidden strip (the mixer behind the arrange, an inspector that is closed) does no work
+        if (! isShowing() && ! isMaster) return;
+        if (volume) { auto pos = volume->getSliderPos(); if (std::abs (pos - fader.getValue()) > 1e-4) { fader.setValue (pos, dontSendNotification); updateDb(); } }
         if (style == Style::mixer && ! isMaster && currentTrack != nullptr)
         {
-            updateLatency();
             repaint (cLevelLcd); repaint (cPanLcd);
-            if (++consoleTick % 8 == 0) refreshConsole();
+            if (++consoleTick % 8 == 0) { updateLatency(); refreshConsole(); }
         }
         if (isMaster && style == Style::master)
         {

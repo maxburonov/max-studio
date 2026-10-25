@@ -145,6 +145,17 @@ public:
         manage.onClick = [this] { showManageMenu(); };
         if (mode == Mode::palette)
         {
+            addAndMakeVisible (sortB);
+            sortB.setTooltip ("Order of your Quick FX: by type, A-Z, or the order you pinned them");
+            sortB.onClick = [this]
+            {
+                Settings::get().setValue ("quickFxSort", (Settings::get().getIntValue ("quickFxSort", 0) + 1) % 3);
+                updateSortButton(); filter();
+            };
+            updateSortButton();
+        }
+        if (mode == Mode::palette)
+        {
             // only your pinned Quick FX are shown; everything else comes up when you search
             group = "Quick FX";
         }
@@ -235,6 +246,7 @@ public:
         }
         auto top = r.removeFromTop (22);
         manage.setBounds (top.removeFromRight (120).reduced (0, 1));
+        if (mode == Mode::palette) { top.removeFromRight (6); sortB.setBounds (top.removeFromRight (104).reduced (0, 1)); }
         sectionLabel = top;
         r.removeFromTop (6);
 
@@ -503,6 +515,24 @@ private:
     Viewport viewport;
     ButtonGrid grid;
     UI::FlatButton manage { String (juce::CharPointer_UTF8 ("Plugin manager\xe2\x80\xa6")) };
+    UI::FlatButton sortB { "Sort" };
+    void updateSortButton()
+    {
+        const char* names[] = { "Sort: by type", "Sort: A-Z", "Sort: my order" };
+        sortB.setButtonText (names[jlimit (0, 2, Settings::get().getIntValue ("quickFxSort", 0))]);
+    }
+public:
+    // a floating Quick FX window: stays open, inserts on whatever track is selected now
+    bool stayOpen = false;
+    std::function<te::Track*()> targetProvider;
+    void refreshTarget()
+    {
+        if (! targetProvider) return;
+        targetTrack = targetProvider();
+        hint.setText ("Search your Quick FX for " + (targetTrack == nullptr ? String ("Master") : targetTrack->getName())
+                      + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")), dontSendNotification);
+    }
+private:
     OwnedArray<UI::FlatButton> chips;
     String group = "Quick FX";
     ComponentBoundsConstrainer constrainer;
@@ -572,21 +602,22 @@ private:
         }
         else if (mode == Mode::palette)
         {
-            if (words.isEmpty())
+            // only your Quick FX (pinned plugins); the search filters them; the plugin manager / slot search has the rest
+            for (auto& id : favourites())
+                if (auto c = findChoice (id))
+                    if (words.isEmpty() || matches (*c, words)) shown.add (*c);
+            auto sortMode = Settings::get().getIntValue ("quickFxSort", 0);
+            if (sortMode == 0)
             {
-                for (auto& id : favourites()) if (auto c = findChoice (id)) shown.add (*c);
+                // by type in a studio order (EQ, dynamics, colour, space, modulation...), then by name
+                const StringArray order { "EQ", "Compressor", "Dynamics", "De-esser", "Saturation", "Distortion", "Reverb", "Delay",
+                                          "Modulation", "Pitch", "Vocal", "Stereo", "Mastering", "Metering", "Utility", "Other" };
+                auto rank = [&order] (const PluginChoice& c) { auto i = order.indexOf (c.category); return i < 0 ? 100 : i; };
+                std::stable_sort (shown.begin(), shown.end(), [&rank] (auto& a, auto& b)
+                    { return rank (a) != rank (b) ? rank (a) < rank (b) : a.name.compareNatural (b.name) < 0; });
             }
-            else
-            {
-                // favourites that match first, then everything else alphabetically
-                auto favs = favourites();
-                Array<PluginChoice> rest;
-                for (auto& c : all)
-                    if (allowed (c) && matches (c, words))
-                        (favs.contains (c.id) ? shown : rest).add (c);
-                std::sort (rest.begin(), rest.end(), [] (auto& a, auto& b) { return a.name.compareNatural (b.name) < 0; });
-                shown.addArray (rest);
-            }
+            else if (sortMode == 1)
+                std::sort (shown.begin(), shown.end(), [] (auto& a, auto& b) { return a.name.compareNatural (b.name) < 0; });
             grid.highlight = 0; navActive = false;
             grid.layoutButtons (jmax (100, viewport.getWidth() - 10));
         }
@@ -688,8 +719,10 @@ private:
         }
         else
         {
+            if (targetProvider) targetTrack = targetProvider();
             TrackHelpers::addPluginToTrack (edit, targetTrack, choice, mode == Mode::slot ? targetSlot : -1);
         }
+        if (stayOpen) { search.setText ({}, true); search.grabKeyboardFocus(); return; }
         close();
     }
 
@@ -727,3 +760,52 @@ private:
         if (onClose) onClose();
     }
 };
+
+//==============================================================================
+// Quick FX as a floating window: stays open while you click other tracks or plugins
+// (it always inserts on the track selected at that moment); Ctrl+F, the Quick FX button,
+// Esc or the close button hide it.
+class QuickFxWindow : public DocumentWindow, private Timer
+{
+public:
+    QuickFxWindow (Project& p, std::function<te::Track*()> target)
+        : DocumentWindow ("Quick FX", P().bg2, DocumentWindow::closeButton, true)
+    {
+        palette = new QuickFXPalette (p, QuickFXPalette::Mode::palette, target(), -1);
+        palette->stayOpen = true;
+        palette->targetProvider = std::move (target);
+        palette->onClose = [this] { hide(); };
+        setUsingNativeTitleBar (true);
+        setContentOwned (palette, true);
+        setResizable (true, false);
+        auto x = Settings::get().getIntValue ("quickFxWinX", -1), y = Settings::get().getIntValue ("quickFxWinY", -1);
+        if (x >= 0 && y >= 0) setTopLeftPosition (x, y); else centreWithSize (getWidth(), getHeight());
+        startTimer (250);
+    }
+    ~QuickFxWindow() override { stopTimer(); }
+
+    void showAndFocus()
+    {
+        palette->refreshTarget();
+        setVisible (true);
+        toFront (true);
+        palette->grabKeyboardFocus();
+    }
+    void hide()
+    {
+        Settings::get().setValue ("quickFxWinX", getX()); Settings::get().setValue ("quickFxWinY", getY());
+        setVisible (false);
+    }
+    void closeButtonPressed() override { hide(); }
+
+private:
+    QuickFXPalette* palette = nullptr;
+    void timerCallback() override
+    {
+        if (! isVisible()) return;
+        auto front = Process::isForegroundProcess();
+        if (front != isAlwaysOnTop()) setAlwaysOnTop (front);
+        palette->refreshTarget();
+    }
+};
+

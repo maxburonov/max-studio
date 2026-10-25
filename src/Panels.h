@@ -41,9 +41,7 @@ public:
         auto r = getLocalBounds();
         r.removeFromTop (36);
         r.reduce (10, 10);
-        // the master keeps the width it has in the main window (dragged there with its splitter)
-        masterStrip.setBounds (r.removeFromRight (jlimit (170, 440, Settings::get().getIntValue ("masterW", 250))));
-        r.removeFromRight (12);
+        // (no master here: the main window's master stays visible next to the mixer - one master, half the work)
         viewport.setBounds (r);
         int x = 0;
         for (auto* s : strips) { s->setBounds (x, 0, stripW, r.getHeight() - (viewport.isHorizontalScrollBarShown() ? 10 : 0)); x += stripW + 2; }
@@ -56,7 +54,6 @@ private:
     Viewport viewport;
     Component content;
     OwnedArray<ChannelStrip> strips;
-    ChannelStrip masterStrip { project, ChannelStrip::Style::master };
     ValueTree watched;
 
     void attach()
@@ -65,9 +62,6 @@ private:
         if (project.getEditPtr() == nullptr) return;
         watched = project.getEdit().state;
         watched.addListener (this);
-        addAndMakeVisible (masterStrip);
-        masterStrip.setTrack (nullptr, true);
-        masterStrip.onEmptySlotClicked = [this] (te::Track* t, int s, Component* c) { if (onEmptySlot) onEmptySlot (t, s, c); };
         rebuild();
     }
 
@@ -77,7 +71,6 @@ public:
         if (watched.isValid()) watched.removeListener (this);
         watched = {};
         strips.clear();
-        masterStrip.setTrack (nullptr, false);
     }
 private:
 
