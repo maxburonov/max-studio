@@ -87,6 +87,7 @@ public:
         ChannelStrip::onStream = [] { StreamWindow::show(); };
         ChannelStrip::isStreaming = [] { return StreamNet::Server::get().isRunning(); };
         ChannelStrip::onBigAnalyzer = [] { HQSpectrumWindow::show(); };
+        MasterDash::get().isPlaying = [this] { return project.getEditPtr() != nullptr && project.getEdit().getTransport().isPlaying(); };
         ActionList::onNewCustomAction = [this]
         {
             DialogWindow::LaunchOptions o;
@@ -395,13 +396,22 @@ public:
                                 for (int k = 0; k < 3; ++k) { v += a[k] * (float) std::sin (ph[k]); ph[k] += MathConstants<double>::twoPi * f[k] / 48000.0; }
                                 lp = 0.98f * lp + 0.02f * (r.nextFloat() * 2 - 1);
                                 v += lp * 0.3f;
-                                l[i] = v; rr[i] = v;
+                                l[i] = v; rr[i] = 0.8f * v + 0.2f * lp;
                             }
+                            for (int i = 0; i < 480; ++i) rr[i] = 0.8f * l[i] + 0.1f * (r.nextFloat() * 2 - 1) * 0.1f;     // a little width
                             HQSpectrum::get().push (l, rr, 480);
                             AudioTap::get().push (l, rr, 480);
+                            LoudnessMeter::get().prepare (48000.0);
+                            LoudnessMeter::get().process (l, rr, 480);
+                            PhaseScope::get().push (l, rr, 480);
+                            SpectrumAnalyzer::get().push (l, rr, 480);
+                            LevelTap::get().push (l, rr, 480);
+                            LevelTap::get().push (l, rr, 480);
+                            PhaseScope::get().push (l, rr, 480);
+                            LoudnessMeter::get().process (l, rr, 480);
                         }
                     };
-                    static Gen gen; HQSpectrum::get().prepare (48000.0); gen.startTimer (10);
+                    static Gen gen; HQSpectrum::get().prepare (48000.0); LoudnessMeter::get().prepare (48000.0); gen.startTimer (10);
                 }
                 if (shot.contains ("bigspec")) Timer::callAfterDelay (600, [] { HQSpectrumWindow::show(); });
                 if (shot.contains ("aitest"))
@@ -847,6 +857,7 @@ public:
     ~MainComponent() override
     {
         ClipView::itemMenu = nullptr;
+        MasterDash::get().isPlaying = nullptr;
         ThemeManager::get().removeChangeListener (this);
         project.removeChangeListener (this);
         project.selectionChanged.removeChangeListener (this);

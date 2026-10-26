@@ -48,6 +48,8 @@ public:
         // the detailed analyzer and the network stream (both idle unless someone is watching / listening)
         HQSpectrum::get().push (b.getReadPointer (0, rc.bufferStartSample),
                                 b.getNumChannels() > 1 ? b.getReadPointer (1, rc.bufferStartSample) : nullptr, rc.bufferNumSamples);
+        LevelTap::get().push (b.getReadPointer (0, rc.bufferStartSample),
+                              b.getNumChannels() > 1 ? b.getReadPointer (1, rc.bufferStartSample) : nullptr, rc.bufferNumSamples);
         AudioTap::get().push (b.getReadPointer (0, rc.bufferStartSample),
                               b.getNumChannels() > 1 ? b.getReadPointer (1, rc.bufferStartSample) : nullptr, rc.bufferNumSamples);
         if (silenceForReference) { b.clear (rc.bufferStartSample, rc.bufferNumSamples); return; }

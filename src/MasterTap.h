@@ -215,3 +215,39 @@ private:
     AbstractFifo fifo { capacity };
     std::array<int16, (size_t) capacity * 2> data {};
 };
+
+//==============================================================================
+// Per-channel level of the master (sample peak and RMS), for the L / R meters of the dashboard
+class LevelTap
+{
+public:
+    static LevelTap& get() { static LevelTap t; return t; }
+    std::atomic<int> users { 0 };
+
+    void push (const float* l, const float* r, int n)
+    {
+        if (users.load() <= 0) return;
+        const float* ch[2] = { l, r != nullptr ? r : l };
+        for (int c = 0; c < 2; ++c)
+        {
+            float pk = 0; double sq = 0;
+            for (int i = 0; i < n; ++i) { auto v = std::abs (ch[c][i]); pk = jmax (pk, v); sq += (double) v * v; }
+            if (pk > peak[c].load()) peak[c].store (pk);
+            sumSq[c].store (sumSq[c].load() + sq);
+        }
+        count.store (count.load() + n);
+    }
+
+    // message thread: peak since last time, mean square since last time
+    void take (float pk[2], double ms[2])
+    {
+        auto n = jmax (1, count.exchange (0));
+        for (int c = 0; c < 2; ++c) { pk[c] = peak[c].exchange (0.0f); ms[c] = sumSq[c].exchange (0.0) / n; }
+    }
+
+private:
+    std::atomic<float> peak[2] { { 0.0f }, { 0.0f } };
+    std::atomic<double> sumSq[2] { { 0.0 }, { 0.0 } };
+    std::atomic<int> count { 0 };
+};
+

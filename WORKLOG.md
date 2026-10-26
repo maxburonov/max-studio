@@ -367,3 +367,17 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Hech kim qaramayotganda analizator va stream audio thread'ga hech qanday yuk bermaydi.
 - Tuzatish: telefon sahifani yopganda (ulanish uzilganda) dastur yopilib qolardi (SIGPIPE) — endi bunday bo'lmaydi.
 - Self-test: server, sahifa, WebSocket handshake va 1 kHz tonning aniq 1000.0 Hz o'qilishi tekshiriladi.
+
+## 68. Master o'lchov paneli — TC Electronic Clarity M Stereo uslubida (dasturda va telefonda)
+- Master analizatoriga double-click → "Master meters" oynasi. Ko'rinishlar: All · Loudness · Radar · Spectrum · Spectrogram ·
+  Levels · Sound field (1–7 tugmalari), Full screen (double-click / F), Esc yopadi.
+- Loudness (Clarity paneli): Integrated katta, Momentary, Short-term, LRA, Max true peak, Max momentary, Max short-term, PLR,
+  o'lchash vaqti; L / R true peak barlari (−60…+3 dBTP, hold, limit chizig'i); phase correlation; mono downmix og'ishi (LU);
+  qizil chiroqlar: TRUE PEAK OVER, LOUDNESS OVER.
+- Presetlar: EBU R128, EBU R128 S1 (short form), ATSC A/85, OP-59, TR-B32, Spotify / YouTube −14, Apple Music −16, Podcast −16,
+  Music −12, Club −9 (maqsad, true peak limiti, max short-term).
+- Start / Pause, Reset, Follow play (play yangi o'lchashni boshlaydi, stop pauza qiladi).
+- Radar (4 daqiqa, tashqi halqa — momentary), detailed spektr + 1/3 oktava RTA, spektrogramma, L/R peak / RMS / hold,
+  balans, kenglik, sound field (goniometr).
+- Telefonda ham hammasi: tepada ko'rinish tanlovi (bittasini to'liq ekranga), ⤢ — to'liq ekran (faqat analizator qoladi),
+  preset tanlash, Start / Pause, Reset, Follow play telefondan ham boshqariladi.

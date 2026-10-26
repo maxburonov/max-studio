@@ -26,13 +26,15 @@ public:
     {
         if (sampleRate <= 0) return;
         float tp = truePeakRun.load (std::memory_order_relaxed);
+        float tpc[2] = { tpCh[0].load (std::memory_order_relaxed), tpCh[1].load (std::memory_order_relaxed) };
         for (int i = 0; i < n; ++i)
         {
             float x[2] = { l[i], r != nullptr ? r[i] : l[i] };
-            double e = 0;
+            double e = 0, ky[2] {};
             for (int ch = 0; ch < 2; ++ch)
             {
                 auto y = st[ch].run (x[ch], c1, c2);
+                ky[ch] = y;
                 e += y * y;
 
                 // true peak (approx. 4x oversampling with cubic interpolation)
@@ -45,15 +47,22 @@ public:
                     auto a = -0.5f * h[0] + 1.5f * h[1] - 1.5f * h[2] + 0.5f * h[3];
                     auto b = h[0] - 2.5f * h[1] + 2.0f * h[2] - 0.5f * h[3];
                     auto c = -0.5f * h[0] + 0.5f * h[2];
-                    tp = jmax (tp, std::abs (((a * t + b) * t + c) * t + h[1]));
+                    auto v = std::abs (((a * t + b) * t + c) * t + h[1]);
+                    tp = jmax (tp, v);
+                    tpc[ch] = jmax (tpc[ch], v);
                 }
+                tpc[ch] = jmax (tpc[ch], std::abs (x[ch]));
             }
             blockSum += e;
+            // the same signal folded to mono (and played on both speakers), K-weighted
+            auto m = 0.5 * (ky[0] + ky[1]);
+            blockMono += 2.0 * m * m;
             sumLR += (double) x[0] * x[1]; sumLL += (double) x[0] * x[0]; sumRR += (double) x[1] * x[1];
 
             if (++blockPos >= blockLen)
             {
-                pushBlock ((float) (blockSum / blockLen));
+                pushBlock ((float) (blockSum / blockLen), (float) (blockMono / blockLen));
+                blockMono = 0;
                 auto denom = std::sqrt (sumLL * sumRR);
                 correlation.store (denom > 1e-12 ? (float) (sumLR / denom) : 0.0f, std::memory_order_relaxed);
                 sumLR = sumLL = sumRR = 0;
@@ -61,35 +70,52 @@ public:
             }
         }
         truePeakRun.store (tp, std::memory_order_relaxed);
+        tpCh[0].store (tpc[0], std::memory_order_relaxed);
+        tpCh[1].store (tpc[1], std::memory_order_relaxed);
     }
+
+    // highest true peak per channel since the last call (for the L / R bars), linear
+    std::pair<float, float> takeChannelPeaks() { return { tpCh[0].exchange (0.0f), tpCh[1].exchange (0.0f) }; }
 
     //==============================================================================
     // message thread: pull new blocks and update the numbers (call ~10x/second)
     void update()
     {
-        float tmp[256];
+        float tmp[512];
         int n = 0;
         {
             int s1, n1, s2, n2;
-            fifo.prepareToRead (fifo.getNumReady(), s1, n1, s2, n2);
-            for (int i = 0; i < n1 && n < 256; ++i) tmp[n++] = buffer[(size_t) (s1 + i)];
-            for (int i = 0; i < n2 && n < 256; ++i) tmp[n++] = buffer[(size_t) (s2 + i)];
+            fifo.prepareToRead (fifo.getNumReady() & ~1, s1, n1, s2, n2);      // (stereo, mono) pairs
+            for (int i = 0; i < n1 && n < 512; ++i) tmp[n++] = buffer[(size_t) (s1 + i)];
+            for (int i = 0; i < n2 && n < 512; ++i) tmp[n++] = buffer[(size_t) (s2 + i)];
             fifo.finishedRead (n1 + n2);
         }
-        if (n == 0) { idleTicks++; return; }
+        if (n < 2) { idleTicks++; return; }
         idleTicks = 0;
-        for (int i = 0; i < n; ++i)
+        for (int i = 0; i + 1 < n; i += 2)
         {
             blocks.push_back (tmp[i]);
+            monoBlocks.push_back (tmp[i + 1]);
             if (blocks.size() > 30) blocks.erase (blocks.begin());
+            if (monoBlocks.size() > 30) monoBlocks.erase (monoBlocks.begin());
             // momentary (400 ms) + short-term (3 s) from the 100 ms blocks
             momentary = toLufs (mean (4));
             shortTerm = toLufs (mean (30));
-            if (blocks.size() >= 4) gating.push_back (mean (4));            // 400 ms gating blocks, 75 % overlap
-            if (blocks.size() >= 30) shortHistory.push_back (shortTerm);
+            {
+                double ms = 0, mm = 0;
+                for (size_t k = 0; k < blocks.size(); ++k) { ms += blocks[k]; mm += monoBlocks[jmin (k, monoBlocks.size() - 1)]; }
+                downmixDeviation = ms > 1.0e-10 ? (float) (10.0 * std::log10 (jmax (1.0e-12, mm) / ms)) : 0.0f;
+            }
+            if (! paused)
+            {
+                if (blocks.size() >= 4) gating.push_back (mean (4));            // 400 ms gating blocks, 75 % overlap
+                if (blocks.size() >= 30) shortHistory.push_back (shortTerm);
+                maxMomentary = jmax (maxMomentary, momentary);
+                if (blocks.size() >= 30) maxShortTerm = jmax (maxShortTerm, shortTerm);
+                seconds += 0.1;
+            }
             history.push_back (blocks.size() >= 30 ? shortTerm : momentary);
             if (history.size() > 300) history.erase (history.begin());
-            seconds += 0.1;
         }
         integrated = computeIntegrated();
         lra = computeLRA();
@@ -98,12 +124,16 @@ public:
 
     void reset()
     {
-        gating.clear(); shortHistory.clear(); history.clear(); blocks.clear();
+        gating.clear(); shortHistory.clear(); history.clear(); blocks.clear(); monoBlocks.clear();
         integrated = lra = -100.0f; momentary = shortTerm = -100.0f; seconds = 0;
+        maxMomentary = maxShortTerm = -100.0f;
         truePeakRun.store (0.0f);
     }
 
     float momentary = -100, shortTerm = -100, integrated = -100, lra = -100, truePeakDb = -100;
+    float maxMomentary = -100, maxShortTerm = -100;
+    float downmixDeviation = 0;          // loudness of the mono fold-down minus the stereo loudness (LU)
+    bool paused = false;                 // the integration (I, LRA, maxima, time) stands still
     double seconds = 0;
     std::vector<float> history;            // last 30 s of short-term values (10 / s)
     float getCorrelation() const { return correlation.load(); }
@@ -148,21 +178,27 @@ private:
     Stage st[2];
     float hist[2][4] {};
     int blockLen = 4800, blockPos = 0;
-    double blockSum = 0, sumLR = 0, sumLL = 0, sumRR = 0;
+    double blockSum = 0, blockMono = 0, sumLR = 0, sumLL = 0, sumRR = 0;
     std::atomic<float> truePeakRun { 0.0f }, correlation { 0.0f };
+    std::atomic<float> tpCh[2] { { 0.0f }, { 0.0f } };
 
     AbstractFifo fifo { 1024 };
     std::array<float, 1024> buffer {};
     std::vector<float> blocks;             // last 30 blocks (mean square)
+    std::vector<float> monoBlocks;         // the same for the mono fold-down
     std::vector<float> gating;             // 400 ms block energies for integrated
     std::vector<float> shortHistory;       // short-term values for LRA
     int idleTicks = 0;
 
-    void pushBlock (float ms)
+    void pushBlock (float ms, float mono)
     {
+        if (fifo.getFreeSpace() < 2) return;
         int s1, n1, s2, n2;
-        fifo.prepareToWrite (1, s1, n1, s2, n2);
-        if (n1 > 0) buffer[(size_t) s1] = ms;
+        fifo.prepareToWrite (2, s1, n1, s2, n2);
+        float v[2] = { ms, mono };
+        int k = 0;
+        for (int i = 0; i < n1; ++i) buffer[(size_t) (s1 + i)] = v[k++];
+        for (int i = 0; i < n2; ++i) buffer[(size_t) (s2 + i)] = v[k++];
         fifo.finishedWrite (n1 + n2);
     }
 
