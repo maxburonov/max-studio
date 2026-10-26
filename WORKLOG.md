@@ -381,3 +381,14 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   balans, kenglik, sound field (goniometr).
 - Telefonda ham hammasi: tepada ko'rinish tanlovi (bittasini to'liq ekranga), ⤢ — to'liq ekran (faqat analizator qoladi),
   preset tanlash, Start / Pause, Reset, Follow play telefondan ham boshqariladi.
+
+## 69. Oynalar xira bo'lib ochiladi (fade-in)
+- Dialoglar, panellar, CallOut oynalar, Settings, Render, Master meters, Stream va boshqa oynalar ~160 ms ichida
+  xiradan aniq holatga o'tib ochiladi. Plugin oynalari va menyular tegilmaydi.
+
+## 70. AI: melodiya (Track → ✦ AI → MAKES MIDI → "Melody on the selected track", Action List: "AI: Melody")
+- Tanlangan instrument trekka loyiha tonalligida melodiya yoziladi: 2 taktlik ritm motivi (5 xil, har safar boshqasi),
+  kuchli zarbalarda akkord tovushlari, orasida gamma bo'ylab qadam / sakrash, C4–C6 oralig'ida, ikkinchi yarmi birinchisiga
+  javob beradi, oxiri akkord asosiga tushadi. Chord track bo'sh bo'lsa, avval progressiya o'zi yasaladi.
+- Oraliq: cycle yoqilgan bo'lsa cycle, aks holda playhead'dan 8 takt. Undo bor.
+- Self-test: 14 nota, hammasi tonallikda.

@@ -1358,6 +1358,18 @@ public:
         arrange.repaint();
     }
 
+    void aiMelody()
+    {
+        auto t = project.selectedAudioTrack();
+        if (t == nullptr || TrackHelpers::findInstrument (t) == nullptr || TrackHelpers::roleOf (*t) == "rackChannel")
+        { setStatus ("AI melody: select an instrument track (a lead, keys or a pluck) first"); return; }
+        auto& edit = project.getEdit();
+        edit.getUndoManager().beginNewTransaction ("AI melody");
+        auto [a, b] = AI::Gen::targetBeats (edit);
+        setStatus (AI::Gen::melody (*t, a, b, aiRandom));
+        arrange.repaint();
+    }
+
     void aiBass (int style)
     {
         auto t = project.selectedAudioTrack();
@@ -1409,6 +1421,7 @@ public:
             bass.addItem ("Root and fifth", [this] { aiBass (2); });
             m.addSubMenu ("Bass line on the selected track", bass);
         }
+        m.addItem ("Melody on the selected track (follows the chords)", [this] { aiMelody(); });
         m.addSectionHeader ("MIX");
         m.addItem ("Balance the mix (faders and pans from the sound)", [this] { aiMix(); });
         m.addSectionHeader ("SONG STRUCTURE (ARRANGER TRACK)");
@@ -1589,6 +1602,33 @@ public:
             String err;
             auto out = RenderView::render (p, err);
             check (out.existsAsFile() && out.getSize() > 10000, "render 4 s (" + (err.isNotEmpty() ? err : String (out.getSize() / 1024) + " KB") + ")");
+        }
+        // AI melody: notes on the selected instrument track, all of them in the key
+        {
+            te::AudioTrack* synth = nullptr;
+            for (auto t : te::getAudioTracks (e)) if (t->getName() == "Synth") synth = t;
+            if (synth != nullptr)
+            {
+                project.selectTrack (synth);
+                int before = synth->getClips().size();
+                aiMelody();
+                te::MidiClip* mc = nullptr;
+                for (auto c : synth->getClips()) if (c->getName() == "AI Melody") mc = dynamic_cast<te::MidiClip*> (c);
+                auto k = AI::Gen::projectKey (e);
+                auto sc = AI::Gen::scaleOf (k.minor);
+                int n = 0, outOfKey = 0;
+                if (mc != nullptr)
+                    for (auto nt : mc->getSequence().getNotes())
+                    {
+                        ++n;
+                        bool in = false;
+                        for (int d = 0; d < 7; ++d) if ((nt->getNoteNumber() - k.root - sc[d]) % 12 == 0) in = true;
+                        if (! in) ++outOfKey;
+                    }
+                check (mc != nullptr && synth->getClips().size() == before + 1 && n >= 8 && outOfKey == 0,
+                       "AI melody (" + String (n) + " notes, " + String (outOfKey) + " out of key)");
+            }
+            else check (false, "demo Synth track");
         }
         // stream to devices: the page, the WebSocket handshake, and the analyzer's exact peak
         {
@@ -2701,6 +2741,7 @@ public:
         add ("AI: Balance the Mix", "Track", [this] { aiMix(); });
         add ("AI: 808 Line", "Track", [this] { aiBass (0); });
         add ("AI: Bass Line", "Track", [this] { aiBass (1); });
+        add ("AI: Melody", "Track", [this] { aiMelody(); });
         add ("Chop Sample to Channel Rack", "Item", [this] { chopToRack(); });
         add ("Comp Takes...", "Item", [this] { showCompEditor(); });
         add ("Convert Audio to MIDI: Melody", "Item", [this] { audioToMidi (false); });
@@ -3746,12 +3787,48 @@ private:
 };
 
 //==============================================================================
+//==============================================================================
+// Windows that open (dialogs, panels, call-out boxes, the analysis / stream windows) fade in
+// over ~160 ms instead of popping up. Plugin windows and menus are left alone.
+class WindowFader : private Timer
+{
+public:
+    WindowFader() { startTimerHz (30); }
+private:
+    std::vector<Component::SafePointer<Component>> seen;
+    void timerCallback() override
+    {
+        if (! Settings::get().getBoolValue ("animateWindows", true)) return;
+        auto& d = Desktop::getInstance();
+        seen.erase (std::remove_if (seen.begin(), seen.end(), [] (auto& p) { return p == nullptr || ! p->isVisible(); }), seen.end());
+        for (int i = 0; i < d.getNumComponents(); ++i)
+        {
+            auto* c = d.getComponent (i);
+            if (c == nullptr || ! c->isVisible()) continue;
+            if (std::find_if (seen.begin(), seen.end(), [c] (auto& p) { return p.getComponent() == c; }) != seen.end()) continue;
+            seen.emplace_back (c);
+            bool fade = (dynamic_cast<DialogWindow*> (c) != nullptr || dynamic_cast<CallOutBox*> (c) != nullptr
+                         || dynamic_cast<AlertWindow*> (c) != nullptr || dynamic_cast<DocumentWindow*> (c) != nullptr)
+                        && dynamic_cast<PluginWindow*> (c) == nullptr && c->getProperties()["mainWindow"].isVoid();
+            if (fade && ! firstPass)
+            {
+                c->setAlpha (0.0f);
+                d.getAnimator().fadeIn (c, 160);
+            }
+        }
+        firstPass = false;
+    }
+    bool firstPass = true;
+};
+
 class MainWindow : public DocumentWindow
 {
+    WindowFader fader;
 public:
     MainWindow (Project& p) : DocumentWindow ("Max Studio", Colours::black, DocumentWindow::allButtons), project (p)
     {
         setUsingNativeTitleBar (true);
+        getProperties().set ("mainWindow", true);
         auto* mc = new MainComponent (p);
         main = mc;
         setContentOwned (mc, true);

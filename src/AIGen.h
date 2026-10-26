@@ -319,6 +319,81 @@ namespace AI::Gen
         }
         return "AI bass: " + String (notes) + " notes following the chords";
     }
+
+    //==========================================================================
+    // melody: a 2-bar rhythm motif, chord tones on the strong beats, scale steps in between, between C4 and C6;
+    // the second half answers the first (the same rhythm, new notes) and the phrase ends on the root
+    inline String melody (te::AudioTrack& t, double fromBeat, double toBeat, Random& rnd)
+    {
+        auto& edit = t.edit;
+        if (! Chords::list (edit, false).isValid() || Chords::list (edit, false).getNumChildren() == 0)
+            chordProgression (edit, fromBeat, toBeat, rnd);
+        auto k = projectKey (edit);
+        auto sc = scaleOf (k.minor);
+        // the scale as MIDI notes from C4 to C6
+        std::vector<int> scale;
+        for (int n = 60; n <= 84; ++n)
+            for (int d = 0; d < 7; ++d) if ((n - k.root - sc[d]) % 12 == 0) { scale.push_back (n); break; }
+        // rhythm motifs over 2 bars (beats; negative = rest)
+        static const std::vector<std::vector<double>> motifs {
+            { 1, 0.5, 0.5, 1, 1,   1.5, 0.5, -1, 1 },
+            { 0.5, 0.5, 1, -0.5, 0.5, 1,   2, 1, -1 },
+            { 0.75, 0.75, 0.5, 1, 1,   0.75, 0.75, 0.5, 2 },
+            { -0.5, 0.5, 0.5, 0.5, 1, 1,   -0.5, 0.5, 0.5, 0.5, 2 },
+            { 1.5, 0.5, 1, 1,   1, 1, 2 } };
+        auto& motif = motifs[(size_t) rnd.nextInt ((int) motifs.size())];
+        auto mc = newClip (t, fromBeat, toBeat, "AI Melody");
+        if (mc == nullptr) return "AI melody: could not add a clip";
+        auto nearestIndex = [&] (int pitch) { int best = 0; for (int i = 0; i < (int) scale.size(); ++i) if (std::abs (scale[(size_t) i] - pitch) < std::abs (scale[(size_t) best] - pitch)) best = i; return best; };
+        int idx = nearestIndex (67), notes = 0;
+        double b = fromBeat;
+        int phrase = 0;
+        while (b < toBeat - 1.0e-6)
+        {
+            double inMotif = 0;
+            for (auto len : motif)
+            {
+                auto dur = std::abs (len);
+                if (b >= toBeat - 1.0e-6) break;
+                if (len > 0)
+                {
+                    bool strong = std::fmod (b - fromBeat, 1.0) < 0.01;
+                    auto chord = chordAt (edit, b);
+                    if (strong && ! chord.isEmpty())
+                    {
+                        // jump to the nearest chord tone
+                        int best = idx, bestD = 99;
+                        for (int i = jmax (0, idx - 4); i <= jmin ((int) scale.size() - 1, idx + 4); ++i)
+                            if (chord.contains (scale[(size_t) i] % 12) && std::abs (i - idx) < bestD) { bestD = std::abs (i - idx); best = i; }
+                        idx = best;
+                    }
+                    else
+                    {
+                        // a step (sometimes a skip), drifting back towards the middle
+                        int step = rnd.nextFloat() < 0.75f ? (rnd.nextBool() ? 1 : -1) : (rnd.nextBool() ? 2 : -2);
+                        if (idx > (int) scale.size() * 3 / 4) step = -std::abs (step);
+                        if (idx < (int) scale.size() / 4) step = std::abs (step);
+                        idx = jlimit (0, (int) scale.size() - 1, idx + step);
+                    }
+                    auto last = b + dur >= toBeat - 1.0e-6;
+                    if (last)
+                    {
+                        auto root = (int) k.root;
+                        auto ch = chordAt (edit, b);
+                        if (! ch.isEmpty()) root = ch[0];
+                        for (int i = 0; i < (int) scale.size(); ++i) if (scale[(size_t) i] % 12 == root && std::abs (i - idx) <= 4) { idx = i; break; }
+                    }
+                    auto vel = (strong ? 100 : 82) + rnd.nextInt (12) - (phrase % 2) * 6;
+                    mc->getSequence().addNote (scale[(size_t) idx], te::BeatPosition::fromBeats (b - fromBeat),
+                                               te::BeatDuration::fromBeats (jmax (0.1, jmin (dur, toBeat - b) * 0.9)), jlimit (40, 127, vel), 0, nullptr);
+                    ++notes;
+                }
+                b += dur; inMotif += dur;
+            }
+            ++phrase;
+        }
+        return "AI melody: " + String (notes) + " notes in " + keyText (k) + ", following the chords";
+    }
 }
 
 //==============================================================================
