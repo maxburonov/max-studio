@@ -401,3 +401,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   Settings > Controllers: on/off, ports, status, last MIDI messages (monitor). Self-test feeds fader/knob/buttons.
 - Melodyne: the docked editor closes before its plugin goes (Remove Melodyne, undo, clip deleted, plugin rebuilt); delayed open is safe.
 - Crash reports: stack trace + last action written to crash-*.txt in app data and "/Volumes/T9/Max Studio/Crash reports".
+
+## 72. Undo History; main window remembers its size
+- Undo History (Option+Z, Edit menu, Action List): every change in order, click a line to go back / forward to it,
+  future steps dimmed, Undo / Redo / Clear history; closes when another project opens. Self-tested (3 renames, back and forth).
+- The main window opens where and how big it was last time (on a screen that still exists); the first time it fills the screen.

@@ -39,3 +39,22 @@
 15. [x] Glue (birlashtirish) funksiyasi: tanlangan, bir trekdagi yonma-yon kliplar bitta klipga birlashtirilsin.
     Audio uchun — bitta yangi audio faylga render qilib (bo'shliqlar jimlik bilan), MIDI uchun — notalar bitta MIDI klipga yig'iladi.
     Item menyusida, klip o'ng tugma menyusida va klavish bilan (masalan ⌘J).
+
+## Navbatda (2026-10-26)
+16. [x] Undo History (⌥Z) — kodda tayyor, keyingi build'ga kiradi.
+17. [ ] Pre-roll / Post-roll; Track qidirish/filtr; Export MIDI; Track Templates; Bounce in Place; Collect/Consolidate.
+18. [ ] AI funksiyalar MUKAMMAL ishlasin, "nomigagina" emas: har biri haqiqiy audio/MIDI'da o'lchanadigan aniqlik bilan tekshiriladi
+    (self-test'da ma'lum javobli namunalar). Birinchi navbatda: tayyor qo'shiqning akkordlarini to'g'ri aniqlash
+    (bas + xroma, tonallik, takt bo'yicha, 7/sus/inversiyalar), aniqlik o'lchanib boriladi. Qolgan AI'lar ham shu tartibda qayta ko'riladi.
+19. [x] DAW har ochilganda o'rtada kichik oyna bo'lib ochilyapti — oxirgi oyna o'lchami/joyi eslab qolinsin, birinchi marta to'liq ekran (maximized).
+20. [ ] Mac'da tekshirish: FaderPort v2 drayveri, Melodyne crash (crash hisoboti T9/Max Studio/Crash reports'da).
+21. [ ] Har qanday MIDI keyboard / controller avtomatik aniqlansin (dastur ishlab turganda ulansa ham): turi aniqlanib (klaviatura,
+    FaderPort/Mackie/HUI, pad, knob/fader controller, Komplete Kontrol) o'zi sozlansin, sozlamasiz ishlasin, ulangani qisqa xabar bilan ko'rsatilsin.
+22. [ ] Komplete Kontrol S49 MK2 to'liq: transport, 4D encoder navigatsiya, ekranda trek nomi, 8 knob → instrument/plagin parametrlari (NKS),
+    Light Guide (skeyl, drum kit), Mute/Solo, trek tanlash, Auto/Record.
+23. [ ] Item time stretch Reaper'dagidek: ⌥ + klip chetini sudrash = stretch (pitch o'zgarmaydi), stretch markerlar, sifat rejimi.
+24. [ ] Shift bilan klip ichida slip qilganda waveform sudrash davomida kursorga jonli ergashsin.
+25. [ ] Boshqa MIDI klaviatura/controllerlar ham to'liq: Launchkey/Launchpad, Akai MPK/MPD/APC, Arturia KeyLab/MiniLab, M-Audio, Nektar,
+    Roland/Yamaha/Korg, X-Touch, Icon, Mackie MCU/HUI... Ma'lum modellar uchun tayyor profil, noma'lum qurilmaga avto-aniqlash + MIDI Learn.
+26. [ ] Stretch marker qo'yilganda o'sha nuqtadagi ovoz DARHOL eng yaqin setkaga tortilsin (kechikkan/tez aytilgan vokal bo'lagi ritmga tushadi,
+    sudrash shart emas); sudralganda ham setkaga yopishadi, Shift = erkin; markerlar orasi tabiiy stretch, pitch o'zgarmaydi. (Video yuborilgan.)

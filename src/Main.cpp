@@ -23,6 +23,7 @@
 #include "AIGen.h"
 #include "Stream.h"
 #include "AudioEditor.h"
+#include "UndoHistory.h"
 
 //==============================================================================
 namespace Cmd
@@ -37,7 +38,7 @@ namespace Cmd
         undo, redo, zoomFit, zoomIn, zoomOut, toggleSnap, gridHalf, grid1_4, grid1_8, grid1_16, grid1_32, gridBar,
         toggleTheme, addMarker, selectAll, backupNow, toggleAutoScroll, monoMaster,
         showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
-        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster,
+        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory,
         lastCmd
     };
 }
@@ -168,6 +169,7 @@ public:
             piano.setClip (nullptr);
             araPanel.release();
             smart.releaseEdit();
+            UndoHistoryWindow::close();
         };
 
         buildExtras();
@@ -450,6 +452,14 @@ public:
                     static Gen gen; HQSpectrum::get().prepare (48000.0); LoudnessMeter::get().prepare (48000.0); gen.startTimer (10);
                 }
                 if (shot.contains ("bigspec")) Timer::callAfterDelay (600, [] { HQSpectrumWindow::show(); });
+                if (shot.contains ("undohist")) Timer::callAfterDelay (900, [this]
+                {
+                    auto& um = project.getEdit().getUndoManager();
+                    if (auto tracks = te::getAudioTracks (project.getEdit()); ! tracks.isEmpty())
+                        for (auto n : { "Rename track", "Move clip", "Volume", "Add plugin", "Split" }) { um.beginNewTransaction (n); tracks.getFirst()->setName (n); }
+                    um.undo(); um.undo();
+                    commands.invokeDirectly (Cmd::undoHistory, false);
+                });
                 if (shot.contains ("tbtest")) Timer::callAfterDelay (900, [this]
                 {
                     if (! toolbarVisible) commands.invokeDirectly (Cmd::toggleToolbar, false);
@@ -1656,6 +1666,23 @@ public:
         {
             auto tc = std::make_unique<ToolbarCustomizer> (commands, *toolbar);
             check (tc->getWidth() > 0, "Customize Toolbar opens");
+        }
+        // Undo History: three changes, back to the first, forward again
+        if (auto tracks = te::getAudioTracks (e); ! tracks.isEmpty())
+        {
+            auto* t = tracks.getFirst();
+            auto old = t->getName();
+            auto& um = e.getUndoManager();
+            for (auto n : { "H1", "H2", "H3" }) { um.beginNewTransaction (String ("Rename ") + n); t->setName (n); }
+            UndoHistoryPanel h (project);
+            auto rows = h.numRows(), cur = h.currentRow();
+            h.goTo (cur - 2);
+            auto back = t->getName();
+            h.goTo (cur);
+            auto fwd = t->getName();
+            h.goTo (cur - 3);
+            check (back == "H1" && fwd == "H3" && t->getName() == old && rows >= 4,
+                   "Undo History (" + String (rows) + " lines, back to " + back + ", forward to " + fwd + ")");
         }
         // FaderPort driver: fader, knob, buttons (messages fed in as if they came from the device)
         if (auto tracks = te::getAudioTracks (e); ! tracks.isEmpty())
@@ -3025,6 +3052,7 @@ public:
             case Cmd::externalEdit:   info.setInfo ("Open in External Editor", {}, "Item", 0); info.addDefaultKeypress ('e', cmdK | alt | sh); break;
             case Cmd::undo:           info.setInfo ("Undo", {}, "Edit", 0); info.addDefaultKeypress ('z', cmdK); break;
             case Cmd::redo:           info.setInfo ("Redo", {}, "Edit", 0); info.addDefaultKeypress ('z', cmdK | sh); break;
+            case Cmd::undoHistory:    info.setInfo ("Undo History", "Every change in order: click one to go back to it", "Edit", 0); info.addDefaultKeypress ('z', alt); break;
             case Cmd::selectAll:      info.setInfo ("Select All", {}, "Edit", 0); info.addDefaultKeypress ('a', cmdK); break;
             case Cmd::zoomFit:        info.setInfo ("Zoom to Project", {}, "View", 0); info.addDefaultKeypress ('f', sh); break;
             case Cmd::zoomIn:         info.setInfo ("Zoom In", {}, "View", 0); info.addDefaultKeypress ('h', 0); break;
@@ -3324,6 +3352,7 @@ public:
             case Cmd::externalEdit:     if (! selClips.isEmpty()) openClip (*selClips.getFirst()); break;
             case Cmd::undo:             e.getUndoManager().undo(); break;
             case Cmd::redo:             e.getUndoManager().redo(); break;
+            case Cmd::undoHistory:      UndoHistoryWindow::toggle (project, this); break;
             case Cmd::selectAll:
                 project.getSelection().deselectAll();
                 for (auto t : te::getAudioTracks (e)) for (auto c : t->getClips()) project.getSelection().addToSelection (c);
@@ -3487,7 +3516,7 @@ public:
                 m.addItem (String (juce::CharPointer_UTF8 ("Open in Safe Mode (plugins off)\xe2\x80\xa6")), [this] { openSafeDialog(); });
                 break;
             }
-            case 1: add (Cmd::undo); add (Cmd::redo); m.addSeparator(); add (Cmd::cut); add (Cmd::copy); add (Cmd::paste); m.addSeparator(); add (Cmd::selectAll); add (Cmd::loopToMarquee); add (Cmd::cycleToSelection); add (Cmd::split); add (Cmd::duplicate); add (Cmd::deleteItems); m.addSeparator(); add (Cmd::toggleMonoStereo);
+            case 1: add (Cmd::undo); add (Cmd::redo); add (Cmd::undoHistory); m.addSeparator(); add (Cmd::cut); add (Cmd::copy); add (Cmd::paste); m.addSeparator(); add (Cmd::selectAll); add (Cmd::loopToMarquee); add (Cmd::cycleToSelection); add (Cmd::split); add (Cmd::duplicate); add (Cmd::deleteItems); m.addSeparator(); add (Cmd::toggleMonoStereo);
                     {
                         PopupMenu rp;
                         auto cur = rippleMode();
@@ -3643,6 +3672,7 @@ public:
         add ("Item: Split items at edit or play cursor", Cmd::split); add ("#40012", Cmd::split);
         add ("Item: Split items at edit cursor (no change selection)", Cmd::split); add ("#40757", Cmd::split);
         add ("Edit: Undo", Cmd::undo);                           add ("#40029", Cmd::undo);
+        add ("Edit: Undo History", Cmd::undoHistory);
         add ("Edit: Redo", Cmd::redo);                           add ("#40030", Cmd::redo);
         add ("File: Save project", Cmd::save);                   add ("#40026", Cmd::save);
         add ("File: Save project as...", Cmd::saveAs);           add ("#40022", Cmd::saveAs);
@@ -3950,19 +3980,34 @@ public:
         setResizeLimits (1100, 700, 10000, 10000);
         auto* disp = Desktop::getInstance().getDisplays().getPrimaryDisplay();
         auto ua = disp != nullptr ? disp->userArea : Rectangle<int> (0, 0, 1700, 1050);
-        centreWithSize (jmin (1700, ua.getWidth()), jmin (1050, ua.getHeight()));
+        // the size and place it had last time (on a screen that is still there); the first time: the whole screen
+        auto saved = Settings::get().getValue ("mainWindowState");
+        const bool testMode = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty();
+        if (testMode) centreWithSize (jmin (1700, ua.getWidth()), jmin (1050, ua.getHeight()));
+        else if (saved.isEmpty() || ! restoreWindowStateFromString (saved)) setBounds (ua);
+        trackState = ! testMode;
         setVisible (true);
         mc->grabKeyboardFocus();
     }
 
     ~MainWindow() override
     {
+        saveState();
        #if JUCE_MAC
         MenuBarModel::setMacMainMenu (nullptr);
        #else
         setMenuBar (nullptr);
        #endif
     }
+
+    void moved() override   { DocumentWindow::moved();   saveState(); }
+    void resized() override { DocumentWindow::resized(); saveState(); }
+    void saveState()
+    {
+        if (trackState && isOnDesktop() && ! isMinimised())
+            Settings::get().setValue ("mainWindowState", getWindowStateAsString());
+    }
+    bool trackState = false;
 
     void closeButtonPressed() override
     {
