@@ -1,5 +1,6 @@
 #pragma once
 #include "Project.h"
+#include "ControlSurface.h"
 
 //==============================================================================
 inline void showInWindow (const String& title, Component* content, Component* parent, bool resizable = false)
@@ -453,12 +454,22 @@ private:
 
 //==============================================================================
 //==============================================================================
-// Control surfaces (FaderPort in Mackie mode, MCU, etc.): enable + pick MIDI in/out
-class ControllersPanel : public Component
+// Control surfaces: the FaderPort v2 (own driver, with a MIDI monitor) and the engine's generic ones (MCU etc.)
+class ControllersPanel : public Component, private Timer
 {
 public:
     ControllersPanel (Project& p) : project (p)
     {
+        fpOn.setButtonText ("FaderPort v2 (built-in driver)");
+        fpOn.setToggleState (FaderPortDriver::enabledSetting(), dontSendNotification);
+        fpOn.onClick = [this] { Settings::get().setValue ("fp.on", fpOn.getToggleState()); reconnect(); };
+        fillJuce (fpIn, true, Settings::get().getValue ("fp.in"));
+        fillJuce (fpOut, false, Settings::get().getValue ("fp.out"));
+        fpIn.onChange = [this] { Settings::get().setValue ("fp.in", fpIn.getSelectedId() > 1 ? fpIn.getText() : String()); reconnect(); };
+        fpOut.onChange = [this] { Settings::get().setValue ("fp.out", fpOut.getSelectedId() > 1 ? fpOut.getText() : String()); reconnect(); };
+        reconnectB.onClick = [this] { reconnect(); };
+        for (auto* c : std::initializer_list<Component*> { &fpOn, &fpIn, &fpOut, &reconnectB }) addAndMakeVisible (c);
+
         auto& ecm = p.engine.getExternalControllerManager();
         for (auto* ctl : ecm.getControllers())
         {
@@ -474,22 +485,42 @@ public:
             row->out.setEnabled (ctl->needsMidiBackChannel());
             for (auto* c : std::initializer_list<Component*> { &row->enabled, &row->in, &row->out }) addAndMakeVisible (c);
         }
+        startTimerHz (10);
     }
 
     void paint (Graphics& g) override
     {
         g.fillAll (P().bg2);
+        g.setColour (P().text3); g.setFont (FontOptions (10.5f, Font::bold));
+        g.drawText ("FADERPORT", 16, 8, 220, 18, Justification::centredLeft);
+        g.drawText ("MIDI IN", 250, 8, 200, 18, Justification::centredLeft);
+        g.drawText ("MIDI OUT (LEDs, motor fader)", 470, 8, 220, 18, Justification::centredLeft);
+        auto* d = FaderPortDriver::current();
+        g.setFont (FontOptions (12.0f));
+        g.setColour (d != nullptr && d->isConnected() ? Colour (0xff58c46a) : P().text2);
+        g.drawText (d != nullptr ? d->getStatus() : String ("Driver not running"), 16, 64, getWidth() - 32, 18, Justification::centredLeft, true);
+        g.setColour (P().text3); g.setFont (FontOptions (10.5f, Font::bold));
+        g.drawText ("LAST MESSAGES FROM THE FADERPORT (press a button to test)", 16, 88, 420, 16, Justification::centredLeft);
+        g.setFont (FontOptions (12.0f));
+        g.setColour (P().text);
+        auto msgs = d != nullptr ? d->recentMessages() : StringArray();
+        if (msgs.isEmpty()) { g.setColour (P().text3); g.drawText ("nothing yet", 16, 106, 300, 18, Justification::centredLeft); }
+        for (int i = 0; i < jmin (4, msgs.size()); ++i) g.drawText (msgs[i], 16 + (i % 2) * 230, 106 + (i / 2) * 18, 220, 18, Justification::centredLeft, true);
         g.setColour (P().text3); g.setFont (FontOptions (11.0f));
-        g.drawText ("FaderPort v2: put it in Mackie/MCU mode, enable \"Mackie MCU\" and choose the FaderPort as MIDI input and output.",
-                    getLocalBounds().reduced (16, 10).removeFromTop (20), Justification::centredLeft);
-        g.drawText ("CONTROLLER", 16, 36, 220, 18, Justification::centredLeft);
-        g.drawText ("MIDI IN", 250, 36, 200, 18, Justification::centredLeft);
-        g.drawText ("MIDI OUT (feedback)", 470, 36, 200, 18, Justification::centredLeft);
+        g.drawFittedText ("Fader = selected track volume (Master button: master).  Knob = pan; Channel / Zoom / Scroll / Section / Marker change what it does, "
+                          "push = reset.  Prev / Next = track (Shift: undo / redo).  Stop when stopped = go to start.  Shift + Marker = add marker.",
+                          16, 146, getWidth() - 32, 30, Justification::topLeft, 2);
+        g.setColour (P().text3); g.setFont (FontOptions (10.5f, Font::bold));
+        g.drawText ("OTHER CONTROL SURFACES (Mackie MCU and others)", 16, 186, 400, 18, Justification::centredLeft);
     }
 
     void resized() override
     {
-        int y = 58;
+        fpOn.setBounds (16, 30, 224, 24);
+        fpIn.setBounds (250, 30, 210, 24);
+        fpOut.setBounds (470, 30, 210, 24);
+        reconnectB.setBounds (690, 30, 90, 24);
+        int y = 208;
         for (auto* r : rows)
         {
             r->enabled.setBounds (16, y, 224, 24);
@@ -503,6 +534,31 @@ private:
     Project& project;
     struct Row { te::ExternalController* ctl = nullptr; ToggleButton enabled; ComboBox in, out; };
     OwnedArray<Row> rows;
+    ToggleButton fpOn;
+    ComboBox fpIn, fpOut;
+    UI::FlatButton reconnectB { "Reconnect" };
+
+    void timerCallback() override { repaint (0, 60, getWidth(), 70); }
+
+    void reconnect()
+    {
+        if (auto* d = FaderPortDriver::current()) d->reconnect();
+        for (auto* r : rows) r->enabled.setToggleState (r->ctl->isEnabled(), dontSendNotification);
+        repaint();
+    }
+
+    static void fillJuce (ComboBox& box, bool inputs, const String& current)
+    {
+        box.addItem ("(automatic: find the FaderPort)", 1);
+        int id = 2;
+        for (auto& d : inputs ? MidiInput::getAvailableDevices() : MidiOutput::getAvailableDevices())
+        {
+            box.addItem (d.name, id);
+            if (d.name == current) box.setSelectedId (id, dontSendNotification);
+            ++id;
+        }
+        if (box.getSelectedId() == 0) box.setSelectedId (1, dontSendNotification);
+    }
 
     void fillPorts (ComboBox& box, bool inputs, const String& current)
     {

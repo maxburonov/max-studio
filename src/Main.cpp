@@ -43,6 +43,25 @@ namespace Cmd
 }
 
 //==============================================================================
+// Crash report: if the app ever crashes, the place in the code (stack trace) and the last thing done are
+// written to crash-<time>.txt in the app-data folder, and to "Crash reports" on the Max Studio drive
+namespace CrashTrail
+{
+    inline char last[512] = {};
+    inline void note (const String& s) { s.copyToUTF8 (last, sizeof (last) - 1); }
+
+    inline void write (void*)
+    {
+        auto text = "Max Studio " + String (JUCE_APPLICATION_VERSION_STRING) + " crashed " + Time::getCurrentTime().toString (true, true, true, true)
+                  + "\nLast action: " + String (CharPointer_UTF8 (last)) + "\n\n" + SystemStats::getStackBacktrace();
+        auto name = "crash-" + Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S") + ".txt";
+        Settings::appDataDir().getChildFile (name).replaceWithText (text);
+        File drive ("/Volumes/T9/Max Studio");
+        if (drive.isDirectory()) { auto d = drive.getChildFile ("Crash reports"); d.createDirectory(); d.getChildFile (name).replaceWithText (text); }
+        std::_Exit (1);
+    }
+}
+
 class MainComponent : public Component,
                       public ApplicationCommandTarget,
                       public MenuBarModel,
@@ -132,7 +151,11 @@ public:
         project.selectionChanged.addChangeListener (this);
         project.addChangeListener (this);
         ThemeManager::get().addChangeListener (this);
-        project.onDevicesChanged = [this] (const String& dev) { statusDevice = dev; repaint(); };
+        project.onDevicesChanged = [this] (const String& dev)
+        {
+            statusDevice = dev; repaint();
+            if (faderPort != nullptr && ! faderPort->isConnected() && FaderPortDriver::enabledSetting()) faderPort->reconnect();   // plugged in later
+        };
         project.onEditAboutToChange = [this]
         {
             lastTouched.detach();
@@ -227,6 +250,19 @@ public:
             Cmd::quickFx, Cmd::addTrack, Cmd::showRack, Cmd::render });
         addChildComponent (*toolbar);
         setWantsKeyboardFocus (true);
+
+        // FaderPort v2: our own driver (buttons, motor fader, knob, LEDs)
+        faderPort = std::make_unique<FaderPortDriver> (project);
+        faderPort->action = [this] (const char* a)
+        {
+            static const std::map<String, int> map {
+                { "playStop", Cmd::playStop }, { "record", Cmd::record }, { "goStart", Cmd::goStart }, { "toggleLoop", Cmd::toggleLoop },
+                { "toggleClick", Cmd::toggleClick }, { "prevTrack", Cmd::prevTrack }, { "nextTrack", Cmd::nextTrack },
+                { "addMarker", Cmd::addMarker }, { "undo", Cmd::undo }, { "redo", Cmd::redo }, { "zoomIn", Cmd::zoomIn }, { "zoomOut", Cmd::zoomOut } };
+            auto it = map.find (a);
+            if (it != map.end()) commands.invokeDirectly (it->second, false);
+        };
+        Timer::callAfterDelay (1200, [sp = Component::SafePointer<MainComponent> (this)] { if (sp != nullptr) sp->faderPort->reconnect(); });
 
         rebindStrips();
         setupSplitters();
@@ -414,6 +450,19 @@ public:
                     static Gen gen; HQSpectrum::get().prepare (48000.0); LoudnessMeter::get().prepare (48000.0); gen.startTimer (10);
                 }
                 if (shot.contains ("bigspec")) Timer::callAfterDelay (600, [] { HQSpectrumWindow::show(); });
+                if (shot.contains ("tbtest")) Timer::callAfterDelay (900, [this]
+                {
+                    if (! toolbarVisible) commands.invokeDirectly (Cmd::toggleToolbar, false);
+                    Array<CommandID> all;
+                    for (int i = 0; i < commands.getNumCommands(); ++i) if (auto* ci = commands.getCommandForIndex (i)) all.add (ci->commandID);
+                    std::cout << "TB commands " << all.size() << std::endl;
+                    toolbar->save (all); toolbar->setItems (all);
+                    toolbar->customize();
+                    top.showCustomizePanel();
+                    for (auto& it : ControlBar::items()) { ControlBar::set (it.id, false); top.resized(); top.lcd.resized(); }
+                    for (auto& it : ControlBar::items()) { ControlBar::set (it.id, true); top.resized(); top.lcd.resized(); }
+                    std::cout << "TB OK" << std::endl;
+                });
                 if (shot.contains ("aitest"))
                     for (auto f : File ("/tmp/mshome/ai").findChildFiles (File::findFiles, false, "*.wav"))
                     {
@@ -1603,6 +1652,44 @@ public:
             auto out = RenderView::render (p, err);
             check (out.existsAsFile() && out.getSize() > 10000, "render 4 s (" + (err.isNotEmpty() ? err : String (out.getSize() / 1024) + " KB") + ")");
         }
+        // Customize Toolbar opens (it used to crash on open)
+        {
+            auto tc = std::make_unique<ToolbarCustomizer> (commands, *toolbar);
+            check (tc->getWidth() > 0, "Customize Toolbar opens");
+        }
+        // FaderPort driver: fader, knob, buttons (messages fed in as if they came from the device)
+        if (auto tracks = te::getAudioTracks (e); ! tracks.isEmpty())
+        {
+            auto* t = tracks.getFirst();
+            project.selectTrack (t);
+            auto& fp = *faderPort;
+            fp.setMode (FaderPortDriver::Mode::pan);
+            fp.handle (MidiMessage::noteOn (1, FP::faderTouch, (uint8) 127));
+            fp.handle (MidiMessage::pitchWheel (1, 8192));
+            fp.handle (MidiMessage::noteOn (1, FP::faderTouch, (uint8) 0));
+            auto vol = t->getVolumePlugin()->getSliderPos();
+            auto pan0 = t->getVolumePlugin()->getPan();
+            fp.handle (MidiMessage::controllerEvent (1, 0x10, 5));
+            auto pan1 = t->getVolumePlugin()->getPan();
+            bool wasMuted = t->isMuted (false);
+            fp.handle (MidiMessage::noteOn (1, FP::mute, (uint8) 127)); fp.handle (MidiMessage::noteOn (1, FP::mute, (uint8) 0));
+            bool muted = t->isMuted (false);
+            fp.handle (MidiMessage::noteOn (1, FP::mute, (uint8) 127)); fp.handle (MidiMessage::noteOn (1, FP::mute, (uint8) 0));
+            // transport: which app command each button calls (no audio device here to really play)
+            auto realAction = fp.action;
+            StringArray called;
+            fp.action = [&called] (const char* a) { called.add (a); };
+            for (int n : { (int) FP::play, (int) FP::stop, (int) FP::record, (int) FP::loop, (int) FP::click, (int) FP::next, (int) FP::prev })
+                { fp.handle (MidiMessage::noteOn (1, n, (uint8) 127)); fp.handle (MidiMessage::noteOn (1, n, (uint8) 0)); }
+            fp.action = realAction;
+            bool played = called.joinIntoString (",") == "playStop,goStart,record,toggleLoop,toggleClick,nextTrack,prevTrack";
+            bool stopped = true;
+            fp.handle (MidiMessage::controllerEvent (1, 0x10, 0x40 | 5));
+            t->getVolumePlugin()->setPan (pan0);
+            check (std::abs (vol - 0.5f) < 0.01f && pan1 > pan0 + 0.05f && muted != wasMuted && t->isMuted (false) == wasMuted && played && stopped,
+                   "FaderPort: fader " + String (vol, 3) + ", knob pan " + String (pan0, 2) + " -> " + String (pan1, 2)
+                   + ", mute, buttons " + called.joinIntoString (","));
+        }
         // AI melody: notes on the selected instrument track, all of them in the key
         {
             te::AudioTrack* synth = nullptr;
@@ -2633,6 +2720,7 @@ public:
                     if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
                         if (c->getPosition().time.contains (project.getEdit().getTransport().getPosition())) clips.add (w);
         if (clips.isEmpty()) { setStatus ("Select an audio clip, then Cmd+M"); return; }
+        CrashTrail::note ("edit in Melodyne: " + clips.getFirst()->getName());
         // Cmd+M again on the clip that is shown: close the panel
         if (araVisible && araPanel.isShowingClip (clips.getFirst())) { araVisible = false; resized(); return; }
        #if TRACKTION_ENABLE_ARA
@@ -2656,16 +2744,27 @@ public:
 
     void showAraPanel (te::WaveAudioClip::Ptr c, int attempt)
     {
-        Timer::callAfterDelay (attempt == 0 ? 150 : 300, [this, c, attempt]
+        Timer::callAfterDelay (attempt == 0 ? 150 : 300, [sp = Component::SafePointer<MainComponent> (this), c, attempt]
         {
+            if (sp == nullptr) return;
+            auto* self = sp.getComponent();
+            self->showAraPanelNow (c, attempt);
+        });
+    }
+    void showAraPanelNow (te::WaveAudioClip::Ptr c, int attempt)
+    {
+        {
+            if (c->getTrack() == nullptr) return;           // deleted meanwhile
             if (araPanel.showFor (*c)) { araVisible = true; resized(); return; }
             if (attempt < 10) showAraPanel (c, attempt + 1);    // the plugin finishes loading a moment later
             else setStatus ("Melodyne did not open - try again");
-        });
+        }
     }
 
     void removeMelodyne()
     {
+        CrashTrail::note ("remove Melodyne");
+        araPanel.release(); araVisible = false; resized();     // its editor must go before the plugin does
         for (auto c : project.getSelection().getItemsOfType<te::WaveAudioClip>())
             if (c->isUsingARA()) c->setTimeStretchMode (te::TimeStretcher::defaultMode);
         setStatus ("Melodyne removed from the selected clips");
@@ -2954,6 +3053,7 @@ public:
 
     bool perform (const InvocationInfo& info) override
     {
+        CrashTrail::note ("command: " + commands.getNameOfCommand (info.commandID));
         if (info.commandID >= macroBase && info.commandID < macroBase + 12)
         {
             auto ms = QuickMacros::load();
@@ -3683,6 +3783,7 @@ private:
     RegionInspector regionInspector { project };
     SmartControls smart;
     std::unique_ptr<ToolbarRow> toolbar;
+    std::unique_ptr<FaderPortDriver> faderPort;
     std::unique_ptr<TooltipWindow> tooltips;
     bool inspectorVisible = true, toolbarVisible = false, smartVisible = false;
     ChannelStrip sideStrip, masterStrip;
@@ -3780,6 +3881,7 @@ private:
     void timerCallback() override
     {
         syncViewButtons();
+        if (araPanel.hasEditor() && ! araPanel.checkStillValid()) { araVisible = false; resized(); }
         if (auto r = sampleRateTitle(); r != shownRate) { shownRate = r; menuItemsChanged(); }
         if (auto* w = findParentComponentOfClass<DocumentWindow>())
             w->setName (String (juce::CharPointer_UTF8 ("Max Studio \xe2\x80\x94 ")) + project.getTitle() + (project.hasChanged() ? " (edited)" : ""));
@@ -3874,6 +3976,7 @@ private:
 };
 
 //==============================================================================
+//==============================================================================
 class MaxStudioApp : public JUCEApplication
 {
 public:
@@ -3883,6 +3986,7 @@ public:
 
     void initialise (const String& commandLine) override
     {
+        SystemStats::setApplicationCrashHandler (CrashTrail::write);
         if (auto lf = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SELFTEST_LOG", {}); lf.isNotEmpty())
             File (lf).appendText ("INIT [" + commandLine + "]\n");
         // child process used for crash-safe plugin scanning

@@ -392,3 +392,12 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   javob beradi, oxiri akkord asosiga tushadi. Chord track bo'sh bo'lsa, avval progressiya o'zi yasaladi.
 - Oraliq: cycle yoqilgan bo'lsa cycle, aks holda playhead'dan 8 takt. Undo bor.
 - Self-test: 14 nota, hammasi tonallikda.
+
+## 71. Crash fixes, FaderPort v2 driver, crash reports
+- Customize Toolbar crashed every time it opened (its action list asked for rows before it was wired). Fixed; self-test opens it.
+- FaderPort v2: own driver (ControlSurface.h). All buttons (transport, Loop, Click, Prev/Next, Mute/Solo/Arm, Bypass, Read/Write/Touch, Shift combos),
+  motor fader = selected track volume (Master button: master), knob = pan / channel / zoom / scroll / section / marker modes, LEDs and motor follow the DAW.
+  Auto-detects the FaderPort, takes over from the engine's Mackie driver on the same port, its port no longer plays notes on the instrument.
+  Settings > Controllers: on/off, ports, status, last MIDI messages (monitor). Self-test feeds fader/knob/buttons.
+- Melodyne: the docked editor closes before its plugin goes (Remove Melodyne, undo, clip deleted, plugin rebuilt); delayed open is safe.
+- Crash reports: stack trace + last action written to crash-*.txt in app data and "/Volumes/T9/Max Studio/Crash reports".

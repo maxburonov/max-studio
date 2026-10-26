@@ -47,6 +47,27 @@ public:
         clipRef = nullptr;
     }
 
+    bool hasEditor() const { return editor != nullptr; }
+
+    // the clip is gone (deleted, undone), no longer uses Melodyne, or its plugin was rebuilt:
+    // returns false when the panel must close (an editor of a removed plugin would crash)
+    bool checkStillValid()
+    {
+       #if TRACKTION_ENABLE_ARA
+        if (editor == nullptr) return true;
+        auto* clip = dynamic_cast<te::WaveAudioClip*> (clipRef.get());
+        if (clip == nullptr || clip->getTrack() == nullptr || ! clip->isUsingARA()) { release(); return false; }
+        auto proxy = clip->getARAProxy();
+        if (proxy != nullptr && proxy->isValid() && proxy->getPlugin() != nullptr && proxy->getPlugin() != current.get())
+        {
+            auto& c = *clip;
+            editor.reset(); current = nullptr;
+            if (! showFor (c)) { release(); return false; }
+        }
+       #endif
+        return true;
+    }
+
     bool isShowingClip (te::Clip* c) const { return c != nullptr && clipRef.get() == c && editor != nullptr; }
 
     void paint (Graphics& g) override

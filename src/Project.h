@@ -41,6 +41,9 @@ public:
     te::Engine engine { "Max Studio", std::make_unique<MaxUIBehaviour>(), std::make_unique<MaxEngineBehaviour>() };
 
     te::Edit& getEdit()                     { return *edit; }
+    bool hasEdit() const                    { return edit != nullptr; }
+    // the MIDI input a control surface (FaderPort) is on: it must not play notes on the instrument
+    static String& surfacePort()            { static String s; return s; }
     te::Edit* getEditPtr()                  { return edit.get(); }
     te::SelectionManager& getSelection()    { return *selection; }
     PatternModel& getPatterns()             { return *patterns; }
@@ -345,6 +348,11 @@ public:
         {
             if (instance->getInputDevice().getDeviceType() == te::InputDevice::physicalMidiDevice)
             {
+                if (surfacePort().isNotEmpty() && instance->getInputDevice().getName() == surfacePort())
+                {
+                    for (auto id : instance->getTargets()) [[maybe_unused]] auto r = instance->removeTarget (id, &edit->getUndoManager());
+                    continue;
+                }
                 [[maybe_unused]] auto res = instance->setTarget (t->itemID, true, &edit->getUndoManager(), 0);
             }
         }

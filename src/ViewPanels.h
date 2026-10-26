@@ -227,7 +227,7 @@ public:
         addAndMakeVisible (search); search.setTextToShowWhenEmpty ("Search actions to add", P().text3);
         search.onTextChange = [this] { filter(); };
         search.onReturnKey = [this] { addSelected(); };
-        addAndMakeVisible (all); all.setModel (&allModel); allModel.owner = this; all.setRowHeight (22);
+        allModel.owner = this; addAndMakeVisible (all); all.setModel (&allModel); all.setRowHeight (22);
         for (auto* b : { &upB, &downB, &removeB, &sepB, &addB }) addAndMakeVisible (b);
         upB.onClick = [this] { move (-1); };
         downB.onClick = [this] { move (1); };
@@ -277,7 +277,7 @@ private:
     struct AllModel : public ListBoxModel
     {
         ToolbarCustomizer* owner = nullptr;
-        int getNumRows() override { return owner->shown.size(); }
+        int getNumRows() override { return owner != nullptr ? owner->shown.size() : 0; }
         void paintListBoxItem (int row, Graphics& g, int w, int h, bool selected) override
         {
             if (selected) g.fillAll (P().accent.withAlpha (0.35f));
