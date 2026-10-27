@@ -22,6 +22,7 @@
 #include "AI.h"
 #include "AIGen.h"
 #include "Stream.h"
+#include "Bridge.h"
 #include "AudioEditor.h"
 #include "UndoHistory.h"
 
@@ -38,7 +39,7 @@ namespace Cmd
         undo, redo, zoomFit, zoomIn, zoomOut, toggleSnap, gridHalf, grid1_4, grid1_8, grid1_16, grid1_32, gridBar,
         toggleTheme, addMarker, selectAll, backupNow, toggleAutoScroll, monoMaster,
         showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
-        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory,
+        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut,
         lastCmd
     };
 }
@@ -252,6 +253,14 @@ public:
             Cmd::quickFx, Cmd::addTrack, Cmd::showRack, Cmd::render });
         addChildComponent (*toolbar);
         setWantsKeyboardFocus (true);
+
+        // Intel-only VST3 plugins: through Max Bridge (an x86-64 helper under Rosetta)
+        {
+            auto& fm = project.engine.getPluginManager().pluginFormatManager;
+            bool have = false;
+            for (auto* f : fm.getFormats()) if (f->getName() == BridgedVST3Format::formatName) have = true;
+            if (! have) fm.addFormat (std::make_unique<BridgedVST3Format>());
+        }
 
         // FaderPort v2: our own driver (buttons, motor fader, knob, LEDs)
         faderPort = std::make_unique<FaderPortDriver> (project);
@@ -1662,6 +1671,167 @@ public:
             auto out = RenderView::render (p, err);
             check (out.existsAsFile() && out.getSize() > 10000, "render 4 s (" + (err.isNotEmpty() ? err : String (out.getSize() / 1024) + " KB") + ")");
         }
+        // item stretch (Option + drag the end, as in Reaper): a 2 s 1 kHz tone stretched to 4 s must stay 1 kHz and last 4 s
+        {
+            auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_stretch"); dir.createDirectory();
+            auto f = dir.getChildFile ("tone.wav"); f.deleteFile();
+            {
+                WavAudioFormat wav;
+                std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+                AudioBuffer<float> b (1, 88200);
+                for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, 0.5f * (float) std::sin (MathConstants<double>::twoPi * 1000.0 * i / 44100.0));
+                if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            }
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+            auto c = t->insertWaveClip ("tone", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (2.0) }, {} }, false);
+            String info = "no clip";
+            bool ok = false;
+            if (c != nullptr)
+            {
+                ClipView::stretchTo (*c, 4.0);
+                te::Renderer::Parameters p (e);
+                p.destFile = dir.getChildFile ("stretched.wav"); p.destFile.deleteFile();
+                p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+                p.bitDepth = 24; p.sampleRateForAudio = 44100;
+                p.time = { te::TimePosition(), te::TimePosition::fromSeconds (5.0) };
+                juce::BigInteger only; only.setBit (te::getAllTracks (e).indexOf (t.get()));
+                p.tracksToDo = only;
+                String err;
+                auto out = RenderView::render (p, err);
+                AudioFormatManager fm; fm.registerBasicFormats();
+                std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (out));
+                double hz = 0, rmsLate = 0, rmsAfter = 0;
+                if (r != nullptr)
+                {
+                    AudioBuffer<float> b (1, (int) r->lengthInSamples);
+                    r->read (&b, 0, b.getNumSamples(), 0, true, false);
+                    auto sr = r->sampleRate;
+                    auto zc = [&] (double a, double z) { int n = 0; for (int i = (int) (a * sr) + 1; i < (int) (z * sr) && i < b.getNumSamples(); ++i) if (b.getSample (0, i - 1) < 0 && b.getSample (0, i) >= 0) ++n; return n / (z - a); };
+                    auto rms = [&] (double a, double z) { double q = 0; int n = 0; for (int i = (int) (a * sr); i < (int) (z * sr) && i < b.getNumSamples(); ++i) { q += b.getSample (0, i) * b.getSample (0, i); ++n; } return std::sqrt (q / jmax (1, n)); };
+                    hz = zc (1.0, 3.0);
+                    rmsLate = rms (3.4, 3.8);
+                    rmsAfter = rms (4.3, 4.9);
+                }
+                ok = std::abs (hz - 1000.0) < 15.0 && rmsLate > 0.1 && rmsAfter < 0.01;
+                info = String (hz, 1) + " Hz, sound at 3.4-3.8 s " + String (rmsLate, 2) + ", after 4.3 s " + String (rmsAfter, 3)
+                     + (err.isNotEmpty() ? " (" + err + ")" : String());
+            }
+            check (ok, "item stretch 2 s -> 4 s keeps the pitch (" + info + ")");
+            // with an offset: source = 0.5 s silence, 0.5 s tone, 1 s silence; the clip starts at the tone (offset 0.5 s).
+            // Stretched x2 it must still start with the tone, now 1 s long
+            if (c != nullptr)
+            {
+                auto f2 = dir.getChildFile ("burst.wav"); f2.deleteFile();
+                {
+                    WavAudioFormat wav;
+                    std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f2), 44100, 1, 16, {}, 0));
+                    AudioBuffer<float> b (1, 88200); b.clear();
+                    for (int i = 22050; i < 44100; ++i) b.setSample (0, i, 0.5f * (float) std::sin (MathConstants<double>::twoPi * 1000.0 * i / 44100.0));
+                    if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                }
+                c->removeFromParent();
+                auto c2 = t->insertWaveClip ("burst", f2, { { te::TimePosition(), te::TimeDuration::fromSeconds (1.5) }, te::TimeDuration::fromSeconds (0.5) }, false);
+                double a = 0, b2 = 0;
+                if (c2 != nullptr)
+                {
+                    ClipView::stretchTo (*c2, 3.0);
+                    te::Renderer::Parameters p (e);
+                    p.destFile = dir.getChildFile ("burst_st.wav"); p.destFile.deleteFile();
+                    p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+                    p.bitDepth = 24; p.sampleRateForAudio = 44100;
+                    p.time = { te::TimePosition(), te::TimePosition::fromSeconds (3.0) };
+                    juce::BigInteger only; only.setBit (te::getAllTracks (e).indexOf (t.get()));
+                    p.tracksToDo = only;
+                    String err;
+                    auto out = RenderView::render (p, err);
+                    AudioFormatManager fm; fm.registerBasicFormats();
+                    if (std::unique_ptr<AudioFormatReader> r { fm.createReaderFor (out) })
+                    {
+                        AudioBuffer<float> bb (1, (int) r->lengthInSamples);
+                        r->read (&bb, 0, bb.getNumSamples(), 0, true, false);
+                        auto rms = [&] (double x, double z) { double q = 0; int n = 0; for (int i = (int) (x * 44100); i < (int) (z * 44100) && i < bb.getNumSamples(); ++i) { q += bb.getSample (0, i) * bb.getSample (0, i); ++n; } return std::sqrt (q / jmax (1, n)); };
+                        a = jmin (rms (0.05, 0.45), rms (0.55, 0.9)); b2 = rms (1.4, 2.8);
+                    }
+                }
+                check (a > 0.1 && b2 < 0.03, "item stretch keeps the clip's start in the audio (tone " + String (a, 2) + " for 1 s, then " + String (b2, 3) + ")");
+            }
+            t->state.getParent().removeChild (t->state, nullptr);
+        }
+        // stretch marker on a late note: a burst that starts at 1.10 s, marker there -> it now starts on the grid at 1.00 s
+        {
+            auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_marker"); dir.createDirectory();
+            auto f = dir.getChildFile ("late.wav"); f.deleteFile();
+            {
+                WavAudioFormat wav;
+                std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+                AudioBuffer<float> b (1, 88200); b.clear();
+                for (int i = 48510; i < 88200; ++i) b.setSample (0, i, 0.5f * (float) std::sin (MathConstants<double>::twoPi * 440.0 * i / 44100.0));
+                if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            }
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+            auto beat = e.tempoSequence.toTime (te::BeatPosition::fromBeats (1.0)).inSeconds();
+            auto gridAt = std::round (1.1 / beat) * beat;            // nearest beat to 1.10 s
+            double onset = -1;
+            if (auto c = dynamic_cast<te::WaveAudioClip*> (t->insertWaveClip ("late", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (2.0) }, {} }, false).get()))
+            {
+                StretchMarkers::placeAndPull (*c, 1.10, gridAt);
+                te::Renderer::Parameters p (e);
+                p.destFile = dir.getChildFile ("pulled.wav"); p.destFile.deleteFile();
+                p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+                p.bitDepth = 24; p.sampleRateForAudio = 44100;
+                p.time = { te::TimePosition(), te::TimePosition::fromSeconds (2.0) };
+                juce::BigInteger only; only.setBit (te::getAllTracks (e).indexOf (t.get()));
+                p.tracksToDo = only;
+                String err;
+                auto out = RenderView::render (p, err);
+                AudioFormatManager fm; fm.registerBasicFormats();
+                if (std::unique_ptr<AudioFormatReader> r { fm.createReaderFor (out) })
+                {
+                    AudioBuffer<float> bb (1, (int) r->lengthInSamples);
+                    r->read (&bb, 0, bb.getNumSamples(), 0, true, false);
+                    for (int i = 22050; i < bb.getNumSamples(); ++i) if (std::abs (bb.getSample (0, i)) > 0.1f) { onset = i / 44100.0; break; }
+                }
+            }
+            check (std::abs (onset - gridAt) < 0.025, "stretch marker pulls a late note onto the grid (" + String (gridAt, 3) + " s): starts at " + String (onset, 3) + " s");
+            t->state.getParent().removeChild (t->state, nullptr);
+        }
+        // Max Bridge (Intel VST3 host): a real helper process with its built-in test plugin (gain 0.5)
+        {
+            BridgedVST3Format fmt;
+            OwnedArray<PluginDescription> found;
+            fmt.findAllTypesForFile (found, "test:gain");
+            String info = "scan found " + String (found.size());
+            bool ok = false;
+            if (found.size() == 1)
+            {
+                std::unique_ptr<AudioPluginInstance> inst;
+                String err;
+                fmt.createPluginInstance (*found[0], 44100.0, 256, [&] (std::unique_ptr<AudioPluginInstance> p, const String& e2) { inst = std::move (p); err = e2; });
+                if (inst != nullptr)
+                {
+                    inst->prepareToPlay (44100.0, 256);
+                    AudioBuffer<float> b (2, 256); MidiBuffer m;
+                    auto fill = [&] { for (int c = 0; c < 2; ++c) for (int i = 0; i < 256; ++i) b.setSample (c, i, 0.8f); };
+                    fill(); inst->processBlock (b, m);
+                    auto half = b.getSample (0, 100);
+                    auto* gp = inst->getParameters()[0];
+                    gp->setValue (1.0f);
+                    Thread::sleep (50);
+                    fill(); inst->processBlock (b, m);
+                    auto full = b.getSample (1, 200);
+                    MemoryBlock st; inst->getStateInformation (st);
+                    gp->setValue (0.25f); Thread::sleep (50);
+                    inst->setStateInformation (st.getData(), (int) st.getSize());
+                    fill(); inst->processBlock (b, m);
+                    auto restored = b.getSample (0, 10);
+                    ok = std::abs (half - 0.4f) < 0.001f && std::abs (full - 0.8f) < 0.001f && std::abs (restored - 0.8f) < 0.001f
+                         && gp->getName (32) == "Gain" && inst->getName() == "Test Gain";
+                    info = "0.8 in -> " + String (half, 3) + " at gain 0.5, " + String (full, 3) + " at 1.0, state restored " + String (restored, 3);
+                }
+                else info = "load failed: " + err;
+            }
+            check (ok, "Max Bridge runs a plugin in its own process (" + info + ")");
+        }
         // Customize Toolbar opens (it used to crash on open)
         {
             auto tc = std::make_unique<ToolbarCustomizer> (commands, *toolbar);
@@ -2737,6 +2907,8 @@ public:
         return best;
     }
 
+    bool pianoHasFocus() { return pianoVisible && piano.isShowing() && (piano.hasKeyboardFocus (true) || piano.isMouseOver (true)); }
+
     void editInMelodyne()
     {
         Array<te::WaveAudioClip*> clips;
@@ -3055,8 +3227,10 @@ public:
             case Cmd::undoHistory:    info.setInfo ("Undo History", "Every change in order: click one to go back to it", "Edit", 0); info.addDefaultKeypress ('z', alt); break;
             case Cmd::selectAll:      info.setInfo ("Select All", {}, "Edit", 0); info.addDefaultKeypress ('a', cmdK); break;
             case Cmd::zoomFit:        info.setInfo ("Zoom to Project", {}, "View", 0); info.addDefaultKeypress ('f', sh); break;
-            case Cmd::zoomIn:         info.setInfo ("Zoom In", {}, "View", 0); info.addDefaultKeypress ('h', 0); break;
-            case Cmd::zoomOut:        info.setInfo ("Zoom Out", {}, "View", 0); info.addDefaultKeypress ('g', 0); break;
+            case Cmd::zoomIn:         info.setInfo ("Zoom In", {}, "View", 0); info.addDefaultKeypress ('h', 0); info.addDefaultKeypress (K::rightKey, cmdK); break;
+            case Cmd::zoomOut:        info.setInfo ("Zoom Out", {}, "View", 0); info.addDefaultKeypress ('g', 0); info.addDefaultKeypress (K::leftKey, cmdK); break;
+            case Cmd::zoomVIn:        info.setInfo ("Zoom In Vertically", "Taller tracks (or taller notes in the piano roll)", "View", 0); info.addDefaultKeypress (K::downKey, cmdK); break;
+            case Cmd::zoomVOut:       info.setInfo ("Zoom Out Vertically", "Lower tracks (or smaller notes in the piano roll)", "View", 0); info.addDefaultKeypress (K::upKey, cmdK); break;
             case Cmd::toggleSnap:     info.setInfo ("Snap", {}, "Options", 0); info.addDefaultKeypress ('j', 0); break;
             case Cmd::gridHalf:       info.setInfo ("Grid 1/2", {}, "Options", 0); info.addDefaultKeypress ('1', 0); break;
             case Cmd::grid1_4:        info.setInfo ("Grid 1/4", {}, "Options", 0); info.addDefaultKeypress ('2', 0); break;
@@ -3358,8 +3532,10 @@ public:
                 for (auto t : te::getAudioTracks (e)) for (auto c : t->getClips()) project.getSelection().addToSelection (c);
                 break;
             case Cmd::zoomFit:          arrange.zoomToFit(); break;
-            case Cmd::zoomIn:           arrange.zoomAroundPlayhead (1.25); break;
-            case Cmd::zoomOut:          arrange.zoomAroundPlayhead (1.0 / 1.25); break;
+            case Cmd::zoomIn:           if (pianoHasFocus()) piano.zoomBy (1.25, 1.0); else arrange.zoomAroundPlayhead (1.25); break;
+            case Cmd::zoomOut:          if (pianoHasFocus()) piano.zoomBy (1.0 / 1.25, 1.0); else arrange.zoomAroundPlayhead (1.0 / 1.25); break;
+            case Cmd::zoomVIn:          if (pianoHasFocus()) piano.zoomBy (1.0, 1.2); else arrange.zoomTracks (1.2); break;
+            case Cmd::zoomVOut:         if (pianoHasFocus()) piano.zoomBy (1.0, 1.0 / 1.2); else arrange.zoomTracks (1.0 / 1.2); break;
             case Cmd::toggleSnap:       arrange.view.snap = ! arrange.view.snap; setStatus (arrange.view.snap ? "Snap on" : "Snap off"); break;
             case Cmd::gridHalf:         setGrid (2.0); break;
             case Cmd::grid1_4:          setGrid (1.0); break;
@@ -3525,7 +3701,7 @@ public:
                         m.addSubMenu ("Ripple edit  (Option+P)", rp);
                     }
                     break;
-            case 2: add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::toggleAutoScroll); m.addSeparator(); add (Cmd::toggleTheme); break;
+            case 2: add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::zoomVIn); add (Cmd::zoomVOut); add (Cmd::toggleAutoScroll); m.addSeparator(); add (Cmd::toggleTheme); break;
             case 3: add (Cmd::addTrack); add (Cmd::addAudioTrack); add (Cmd::addMidiTrack); add (Cmd::addMarker); break;
             case 4: add (Cmd::itemProps); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
                 m.addSeparator();

@@ -406,3 +406,21 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Undo History (Option+Z, Edit menu, Action List): every change in order, click a line to go back / forward to it,
   future steps dimmed, Undo / Redo / Clear history; closes when another project opens. Self-tested (3 renames, back and forth).
 - The main window opens where and how big it was last time (on a screen that still exists); the first time it fills the screen.
+
+## 73. Tahrir, zoom, stretch, x86-64 bridge (2026-10-27)
+- Klip ustiga oddiy bosish (sudramasdan): faqat shu klip tanlanadi va playhead bosilgan joyga o'tadi (Reaper kabi).
+  Treklar ostidagi bo'sh joy bosilsa: tanlov uziladi, playhead o'sha joyga.
+- Return to Start Position on Stop (Cubase): endi FaderPort, klaviatura-controller va boshqa har qanday Stop'da ham ishlaydi.
+- Waveform zoom tugmasi olib tashlandi; o'rniga Logic'dagidek gorizontal va vertikal zoom slayderlari (o'ng tepada).
+  Cmd+←/→ = gorizontal, Cmd+↑/↓ = vertikal zoom; piano roll ichida ham (G/H va Cmd+strelkalar).
+- Mixer: plagin sudralganda butun strip nusxasi emas, plagin nomi yozilgan kichik yorliq ergashadi (ikki marta chizilish bugi).
+- FX slotlar: master 8 slotdan boshlanadi, oxirgi plagindan keyin doim bitta bo'sh slot qo'shiladi (mixer'da ham).
+- Item stretch: ⌥ + o'ng YOKI chap chet = stretch (pitch o'zgarmaydi), klip boshidagi audio joyida qoladi (offset ham cho'ziladi).
+  Self-test: 1 kHz 2 s -> 4 s = 999.5 Hz, 4 s uzunlik; offset'li klip ham to'g'ri.
+- Stretch marker: qo'yilganda o'sha nuqtadagi ovoz darhol eng yaqin setkaga tortiladi (audio editor double-click va ⌥⌘-click),
+  Shift yoki snap o'chiq = erkin; qo'shni markerlar kesishmaydi. Self-test: kechikkan nota setkaga tushadi.
+- x86-64 host (Max Bridge): Intel-only VST3 plaginlar alohida x86-64 jarayonda (Rosetta) ishlaydi, Reaper kabi.
+  "VST3 (Intel)" formati: Mach-O arxitekturasini tekshirib faqat arm64'siz bundle'larni oladi; skan, ovoz, MIDI,
+  parametrlar/avtomatsiya, holat (preset), latency; plagin oynasi ko'prik jarayonida ochiladi. Max Bridge.app
+  Max Studio.app/Contents/Helpers ichida. Self-test: haqiqiy alohida jarayon + test plagin (gain, parametr, holat).
+- Crash hisoboti ishlashi tasdiqlandi (Linux'dagi Xvfb uzilishi crash'ini to'g'ri yozdi).

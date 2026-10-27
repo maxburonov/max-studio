@@ -1018,7 +1018,17 @@ public:
             if (auto* dc = DragAndDropContainer::findParentDragContainerFor (this))
             {
                 draggedPlugin() = pressedPlugin;
-                dc->startDragging ("maxplugin:" + pressedPlugin->getName(), this);
+                // a small pill with the plugin's name follows the cursor (not a snapshot of the whole strip)
+                auto name = pressedPlugin->getName();
+                auto w = jlimit (60, 220, GlyphArrangement::getStringWidthInt (FontOptions (11.0f, Font::bold), name) + 20);
+                Image img (Image::ARGB, w, 20, true);
+                {
+                    Graphics g (img);
+                    g.setColour (P().accent.withAlpha (0.9f)); g.fillRoundedRectangle (0.5f, 0.5f, (float) w - 1.0f, 19.0f, 5.0f);
+                    g.setColour (Colours::white); g.setFont (FontOptions (11.0f, Font::bold));
+                    g.drawText (name, 0, 0, w, 20, Justification::centred, true);
+                }
+                dc->startDragging ("maxplugin:" + name, this, ScaledImage (img), false, nullptr, &e.source);
             }
             pressedPlugin = nullptr;
             return;
@@ -1178,7 +1188,7 @@ private:
         const int rowH = 17;
         auto slots = TrackHelpers::fxSlots (*list);
         int lastSlot = slots.isEmpty() ? 0 : slots.getLast().first;
-        int fxRows = jmax (5, lastSlot + 1);       // compact: the space goes to the meters / phase scope
+        int fxRows = jmax (8, lastSlot + 1);       // 8 to start; one free slot is always added after the last plugin
         listArea = r.removeFromTop (fxRows * (rowH + 1) + 26);
         auto la = listArea.reduced (3);
         outputRow = la.removeFromBottom (17);
@@ -1574,7 +1584,8 @@ private:
         int sendRows = jlimit (2, 12, rowsRoom - fxRows);
         if (fxRows + sendRows < rowsRoom) fxRows = jmin (16, rowsRoom - sendRows);
         // a plugin in a slot further down than there are rows: borrow rows from the sends (the total stays)
-        if (lastSlot > fxRows) { auto need = jmin (16, lastSlot) - fxRows; auto give = jmin (need, jmax (0, sendRows - jmax (2, numSends))); fxRows += give; sendRows -= give; }
+        if (lastSlot + 1 > fxRows) { auto need = jmin (16, lastSlot + 1) - fxRows;     // always one free slot after the last plugin
+            auto give = jmin (need, jmax (0, sendRows - jmax (2, numSends))); fxRows += give; sendRows -= give; }
         if (numSends > sendRows) sendRows = jmin (12, numSends);
 
         cLblIns = r.removeFromTop (lbl);

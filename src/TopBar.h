@@ -959,7 +959,7 @@ public:
         item ("Play From Last Locate Position", fromLastLocate);
         m.addSeparator();
         auto ret = Settings::get().getBoolValue ("returnOnStop", true);
-        m.addItem ("Stop Returns to Last Locate", true, ret, [ret] { Settings::get().setValue ("returnOnStop", ! ret); });
+        m.addItem ("Return to Start Position on Stop", true, ret, [ret] { Settings::get().setValue ("returnOnStop", ! ret); });
         m.addSeparator();
         m.addItem (String (juce::CharPointer_UTF8 ("Customize Control Bar and Display\xe2\x80\xa6")), [this] { showCustomizePanel(); });
         m.addItem ("Apply Defaults", [this] { ControlBar::applyDefaults(); resized(); repaint(); lcd.resized(); });
@@ -1119,6 +1119,7 @@ public:
 private:
     Project& project;
     std::optional<te::TimePosition> lastLocate, stoppedAt;
+    bool wasPlaying = false;
     te::TimePosition lastSeen;
     double lastTick = 0;
     IconButton libB { IconButton::library }, inspB { IconButton::inspector }, helpB { IconButton::help }, toolB { IconButton::toolbar },
@@ -1167,6 +1168,15 @@ private:
         // a position change while stopped that we didn't cause = the user located somewhere
         auto pos = t.getPosition();
         auto now = Time::getMillisecondCounterHiRes();
+        // stopped by anything else (FaderPort, keyboard controller, end of a recording...): return too
+        if (wasPlaying && ! t.isPlaying() && now >= ignoreLocatesUntil)
+        {
+            if (Settings::get().getBoolValue ("returnOnStop", true) && lastLocate) t.setPosition (*lastLocate);
+            pos = t.getPosition();
+            stoppedAt = pos;
+            ignoreLocatesUntil = now + 400.0;
+        }
+        wasPlaying = t.isPlaying();
         if (! t.isPlaying())
         {
             if (now < ignoreLocatesUntil) stoppedAt = pos;

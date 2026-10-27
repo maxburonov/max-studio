@@ -321,6 +321,28 @@ public:
         repaint();
     }
 
+    // zoom around the playhead (time) and the middle of the view (notes)
+    void zoomBy (double timeFactor, double heightFactor)
+    {
+        if (timeFactor != 1.0)
+        {
+            auto play = clip != nullptr ? edit().tempoSequence.toBeats (edit().getTransport().getPosition()).inBeats() - clip->getStartBeat().inBeats() : startBeat;
+            auto x = beatToX (play) - grid.getX();
+            if (x < 0 || x > grid.getWidth()) { x = grid.getWidth() * 0.5f; play = xToBeat (grid.getX() + (int) x); }
+            pxPerBeat = jlimit (12.0, 600.0, pxPerBeat * timeFactor);
+            startBeat = jmax (0.0, play - x / pxPerBeat);
+        }
+        if (heightFactor != 1.0)
+        {
+            auto midNote = yToNote (grid.getCentreY());
+            auto h = (int) std::round (noteH * heightFactor);
+            if (h == noteH) h += heightFactor > 1.0 ? 1 : -1;
+            noteH = jlimit (6, 30, h);
+            scrollY = jlimit (0, jmax (0, 128 * noteH - grid.getHeight()), (127 - midNote) * noteH - grid.getHeight() / 2);
+        }
+        repaint();
+    }
+
     bool keyPressed (const KeyPress& k) override
     {
         if (clip == nullptr) return false;
@@ -341,6 +363,12 @@ public:
             repaint(); return true;
         }
         if (code == 'Q' && ! mods.isCommandDown()) { quantize(); return true; }
+        // zoom like the arrange: Cmd + Left / Right (or G / H) = time, Cmd + Up / Down = note height
+        if (mods.isCommandDown() && ! mods.isAltDown() && (code == KeyPress::leftKey || code == KeyPress::rightKey))
+            { zoomBy (code == KeyPress::rightKey ? 1.25 : 1.0 / 1.25, 1.0); return true; }
+        if (mods.isCommandDown() && ! mods.isAltDown() && (code == KeyPress::upKey || code == KeyPress::downKey))
+            { zoomBy (1.0, code == KeyPress::downKey ? 1.2 : 1.0 / 1.2); return true; }
+        if (! mods.isAnyModifierKeyDown() && (code == 'H' || code == 'G')) { zoomBy (code == 'H' ? 1.25 : 1.0 / 1.25, 1.0); return true; }
         if (code == KeyPress::upKey || code == KeyPress::downKey)
         {
             um.beginNewTransaction ("Transpose");

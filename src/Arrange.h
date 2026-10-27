@@ -1088,9 +1088,9 @@ public:
         paintWarpMarkers (g);
         paintTakeEnvelope (g);
 
-        if (mode == Mode::stretchEnd)
+        if (mode == Mode::stretchEnd || mode == Mode::stretchStart)
         {
-            auto box = getLocalBounds().toFloat().removeFromRight (70).removeFromTop (16).translated (-4, 18);
+            auto box = (mode == Mode::stretchEnd ? getLocalBounds().toFloat().removeFromRight (70) : getLocalBounds().toFloat().removeFromLeft (74).withTrimmedLeft (4.0f)).removeFromTop (16).translated (-4, 18);
             g.setColour (Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (box, 4.0f);
             g.setColour (Colours::white); g.setFont (FontOptions (10.0f, Font::bold));
             g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x87\xa2 ")) + String (1.0 / stretchRatio, 2) + "x", box, Justification::centred);
@@ -1176,9 +1176,10 @@ public:
 
         mode = Mode::move;
         auto z = zoneAt (e.position);
-        if (z == Zone::stretchEnd && ! e.mods.isPopupMenu())
+        if ((z == Zone::stretchEnd || z == Zone::stretchStart) && ! e.mods.isPopupMenu())
         {
-            mode = Mode::stretchEnd;
+            mode = z == Zone::stretchEnd ? Mode::stretchEnd : Mode::stretchStart;
+            stretchStartOffset = clip->getPosition().getOffset().inSeconds();
             stretchRatio = 1.0;
             project.getEdit().getUndoManager().beginNewTransaction ("Change clip speed");
             if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get()))
@@ -1315,7 +1316,9 @@ public:
                 if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get()))
                 {
                     ac->setSpeedRatio (stretchStartSpeed / stretchRatio);
-                    clip->setLength (te::TimeDuration::fromSeconds (newLen), false);
+                    // the same audio stays at the clip start: the offset scales with the new speed
+                    clip->setPosition ({ { startPos.getStart(), te::TimeDuration::fromSeconds (newLen) },
+                                         te::TimeDuration::fromSeconds (stretchStartOffset * stretchRatio) });
                 }
                 else if (auto mc = dynamic_cast<te::MidiClip*> (clip.get()))
                 {
@@ -1324,6 +1327,22 @@ public:
                         notes[i]->setStartAndLength (te::BeatPosition::fromBeats (stretchNotes[(size_t) i].first * stretchRatio),
                                                      te::BeatDuration::fromBeats (jmax (0.01, stretchNotes[(size_t) i].second * stretchRatio)), nullptr);
                     clip->setLength (te::TimeDuration::fromSeconds (newLen), false);
+                }
+                repaint();
+                break;
+            }
+            case Mode::stretchStart:
+            {
+                // ⌥ + left edge: the end stays, the start moves, the audio stretches to fit (pitch stays)
+                auto end = startPos.getEnd().inSeconds();
+                auto newStart = jlimit (0.0, end - 0.05, snapped (startPos.getStart().inSeconds() + delta));
+                auto newLen = end - newStart;
+                stretchRatio = newLen / jmax (0.001, startPos.getLength().inSeconds());
+                if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get()))
+                {
+                    ac->setSpeedRatio (stretchStartSpeed / stretchRatio);
+                    clip->setPosition ({ { te::TimePosition::fromSeconds (newStart), te::TimeDuration::fromSeconds (newLen) },
+                                         te::TimeDuration::fromSeconds (stretchStartOffset * stretchRatio) });
                 }
                 repaint();
                 break;
@@ -1406,7 +1425,7 @@ public:
     {
         auto z = zoneAt (p);
         auto mods = ModifierKeys::getCurrentModifiers();
-        if (mods.isAltDown() && ! mods.isCommandDown() && z != Zone::trimStart && z != Zone::trimEnd && z != Zone::stretchEnd)
+        if (mods.isAltDown() && ! mods.isCommandDown() && z != Zone::trimStart && z != Zone::trimEnd && z != Zone::stretchEnd && z != Zone::stretchStart)
         {
             setMouseCursor (slipCursor());
             return;
@@ -1415,6 +1434,7 @@ public:
         {
             case Zone::trimStart: case Zone::trimEnd: setMouseCursor (MouseCursor::LeftRightResizeCursor); break;
             case Zone::stretchEnd: setMouseCursor (MouseCursor::RightEdgeResizeCursor); break;
+            case Zone::stretchStart: setMouseCursor (MouseCursor::LeftEdgeResizeCursor); break;
             case Zone::fadeIn: case Zone::fadeOut: case Zone::xfadeStart: case Zone::xfadeEnd: setMouseCursor (MouseCursor::CrosshairCursor); break;
             case Zone::select: setMouseCursor (MouseCursor::IBeamCursor); break;
             case Zone::grab:   setMouseCursor (MouseCursor::DraggingHandCursor); break;
@@ -1423,6 +1443,14 @@ public:
 
     void mouseUp (const MouseEvent& e) override
     {
+        // a plain click on a clip (no drag): it alone is selected and the playhead goes to the click (as in Reaper)
+        if (mode == Mode::move && e.getDistanceFromDragStart() < 4 && ! e.mods.isAnyModifierKeyDown() && ! e.mods.isPopupMenu()
+            && e.getNumberOfClicks() == 1)
+        {
+            project.getSelection().selectOnly (clip.get());
+            auto x = getX() + e.getMouseDownX();
+            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (x))));
+        }
         if (mode == Mode::slip && altCutPending) altCut (e.getMouseDownX());
         altCutPending = false;
         if (mode == Mode::select && e.getDistanceFromDragStart() < 4 && view.hasMarquee())
@@ -1492,7 +1520,7 @@ private:
     te::Clip::Ptr clip;
     std::unique_ptr<te::SmartThumbnail> thumbnail;
     te::ClipPosition startPos;
-    enum class Mode { none, move, trimStart, trimEnd, slip, envelope, select, fadeIn, fadeOut, crossfade, warp, stretchEnd } mode = Mode::none;
+    enum class Mode { none, move, trimStart, trimEnd, slip, envelope, select, fadeIn, fadeOut, crossfade, warp, stretchEnd, stretchStart } mode = Mode::none;
     int warpDrag = -1;
     Rectangle<float> badgeRect, fxChip;
 
@@ -1607,7 +1635,8 @@ private:
             g.drawText (String (ratio, 2) + "x", r, Justification::centred);
         }
     }
-    enum class Zone { grab, select, trimStart, trimEnd, fadeIn, fadeOut, xfadeStart, xfadeEnd, stretchEnd } hoverZone = Zone::grab;
+    enum class Zone { grab, select, trimStart, trimEnd, fadeIn, fadeOut, xfadeStart, xfadeEnd, stretchEnd, stretchStart } hoverZone = Zone::grab;
+    double stretchStartOffset = 0.0;
     double stretchStartSpeed = 1.0, stretchRatio = 1.0;
     std::vector<std::pair<double, double>> stretchNotes;   // MIDI: original start / length in beats
     te::Clip::Ptr neighbour;
@@ -1623,6 +1652,7 @@ private:
         auto mods = ModifierKeys::getCurrentModifiers();
         // ⌥ at the clip end: change its speed (time-stretch) by dragging
         if (mods.isAltDown() && ! mods.isCommandDown() && p.x > w - 10.0f) return Zone::stretchEnd;
+        if (mods.isAltDown() && ! mods.isCommandDown() && p.x < 10.0f && dynamic_cast<te::AudioClipBase*> (clip.get()) != nullptr) return Zone::stretchStart;
         if (! smartToolOn())
             return p.x > w - edge ? Zone::trimEnd : p.x < edge ? Zone::trimStart : Zone::grab;
         auto ac = dynamic_cast<te::AudioClipBase*> (clip.get());
@@ -2009,10 +2039,9 @@ private:
             b = ts.toBeats (te::TimePosition::fromSeconds (clickSec)).inBeats();
             gridSec = ts.toTime (te::BeatPosition::fromBeats (std::round (b / view.gridBeats) * view.gridBeats)).inSeconds();
         }
-        auto srcTime = te::TimePosition::fromSeconds ((clickSec - wac->getPosition().getStart().inSeconds()) + wac->getPosition().getOffset().inSeconds());
-        auto warpTo = te::TimePosition::fromSeconds ((gridSec - wac->getPosition().getStart().inSeconds()) + wac->getPosition().getOffset().inSeconds());
-        auto idx = wtm.insertMarker (te::WarpMarker (srcTime, srcTime));
-        wtm.moveMarker (idx, warpTo);
+        if (e.mods.isShiftDown() || ! view.snap) gridSec = clickSec;        // Shift (or snap off): no grid
+        project.getEdit().getUndoManager().beginNewTransaction ("Add stretch marker");
+        StretchMarkers::placeAndPull (*wac, clickSec - wac->getPosition().getStart().inSeconds(), gridSec - wac->getPosition().getStart().inSeconds());
         repaint();
     }
 
@@ -2025,6 +2054,19 @@ public:
     static inline bool debugPlaying = false;
     bool playingNow = false;
     void debugShowMenu() { showMenu(); }
+    // stretch an audio clip to a new length (pitch stays): what Option + dragging its end does
+    static void stretchTo (te::Clip& clip, double newLen)
+    {
+        if (auto ac = dynamic_cast<te::AudioClipBase*> (&clip))
+        {
+            if (ac->getAutoTempo()) ac->setAutoTempo (false);
+            if (ac->getTimeStretchMode() == te::TimeStretcher::disabled) ac->setTimeStretchMode (te::TimeStretcher::defaultMode);
+            auto pos = clip.getPosition();
+            auto ratio = newLen / jmax (0.001, pos.getLength().inSeconds());
+            ac->setSpeedRatio (ac->getSpeedRatio() / ratio);
+            clip.setPosition ({ { pos.getStart(), te::TimeDuration::fromSeconds (newLen) }, te::TimeDuration::fromSeconds (pos.getOffset().inSeconds() * ratio) });
+        }
+    }
     bool debugCrossfadeAtEnd (double len)
     {
         neighbour = neighbourAt (true);
@@ -2238,7 +2280,9 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
 struct ArrangeGridArea : public Component
 {
     std::function<void (Graphics&)> painter;
+    std::function<void (const MouseEvent&)> onClick;      // the empty space under the last track
     void paint (Graphics& g) override { if (painter) painter (g); }
+    void mouseDown (const MouseEvent& e) override { if (onClick) onClick (e); }
 };
 
 //==============================================================================
@@ -2563,7 +2607,17 @@ public:
     ArrangeComponent (Project& p) : project (p), ruler (p, view), playhead (p, view), tempoTrack (p, view), chordLane (p, view), arrangerLane (p, view)
     {
         addAndMakeVisible (ruler);
-        addAndMakeVisible (waveZoomB);
+        addAndMakeVisible (zoomSliders);
+        // a click in the empty space under the tracks: nothing selected any more, the playhead goes there
+        laneArea.onClick = [this] (const MouseEvent& e)
+        {
+            project.getSelection().deselectAll();
+            if (view.hasMarquee()) { view.clearMarquee(); project.getEdit().state.removeProperty ("maxMarqueeStart", nullptr); }
+            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+            repaint();
+        };
+        zoomSliders.zoomH = [this] (double f) { zoomAroundPlayhead (f); };
+        zoomSliders.maxTrackH = [this] { return laneArea.getHeight(); };
         addChildComponent (tempoTrack);
         addChildComponent (chordLane);
         addChildComponent (arrangerLane);
@@ -2649,7 +2703,7 @@ public:
         auto r = getLocalBounds();
         auto top = r.removeFromTop (rulerH);
         top.removeFromLeft (headerW);
-        waveZoomB.setBounds (top.removeFromRight (40).reduced (4, 6));
+        zoomSliders.setBounds (top.removeFromRight (170).reduced (2, 4));
         ruler.setBounds (top.withTrimmedRight (2));
         tempoTrack.setVisible (showTempo);
         // the tempo / signature lane sits under the tracks by default (View menu: top / bottom)
@@ -2751,6 +2805,13 @@ public:
         view.changed();
     }
 
+    void zoomTracks (double factor)
+    {
+        view.defaultTrackH = jlimit (28, jmax (220, laneArea.getHeight()), (int) std::round (view.defaultTrackH * factor));
+        view.heights.clear();
+        view.changed();
+    }
+
     void repaintClips() { for (auto* l : lanes) l->repaintClips(); }
 
     void zoomToFit()
@@ -2778,44 +2839,90 @@ private:
     Ruler ruler;
 
     // top right, like Logic: waveform zoom. Drag up / down = bigger / smaller, click = on / off, double-click = reset
-    struct WaveZoomButton : public Component, public SettableTooltipClient, private ChangeListener
+    // Logic-style zoom: a horizontal (time) and a vertical (track height) slider at the top right
+    struct ZoomSliders : public Component, public SettableTooltipClient, private ChangeListener
     {
-        WaveZoomButton (ArrangeView& v) : view (v) { view.addChangeListener (this); setTooltip ("Waveform zoom: drag up / down (Shift+Option+Cmd Up / Down). Click: on / off. Double-click: reset"); }
-        ~WaveZoomButton() override { view.removeChangeListener (this); }
+        ZoomSliders (ArrangeView& v) : view (v) { view.addChangeListener (this); }
+        ~ZoomSliders() override { view.removeChangeListener (this); }
+        std::function<void (double factor)> zoomH;       // zooms around the playhead
+        std::function<int()> maxTrackH;
+
+        static constexpr double pxMin = 0.5, pxMax = 2000.0;
+        double hPos() const { return std::log (view.pxPerSec / pxMin) / std::log (pxMax / pxMin); }
+        double vPos() const { return jlimit (0.0, 1.0, std::log (view.defaultTrackH / 28.0) / std::log (maxH() / 28.0)); }
+        int maxH() const { return maxTrackH ? jmax (220, maxTrackH()) : 220; }
+
+        Rectangle<float> part (int i) const
+        {
+            auto r = getLocalBounds().toFloat();
+            auto w = r.getWidth() / 2.0f;
+            return Rectangle<float> (r.getX() + w * (float) i, r.getY(), w, r.getHeight()).reduced (3.0f, 0.0f);
+        }
+        Rectangle<float> trackOf (int i) const { auto p = part (i); return p.withTrimmedLeft (14.0f); }
+
         void paint (Graphics& g) override
         {
             auto& c = P();
-            auto r = getLocalBounds().toFloat();
-            auto on = std::abs (view.waveScale - 1.0f) > 0.01f;
-            g.setColour (on ? c.accent.withAlpha (0.35f) : c.bg3); g.fillRoundedRectangle (r, 5.0f);
-            g.setColour (on ? c.accent : c.line2); g.drawRoundedRectangle (r.reduced (0.5f), 5.0f, 1.0f);
-            // a little waveform whose height shows the zoom
-            Path p;
-            auto h = jlimit (2.0f, r.getHeight() * 0.42f, r.getHeight() * 0.16f * std::sqrt (view.waveScale));
-            for (int i = 0; i <= 12; ++i)
+            for (int i = 0; i < 2; ++i)
             {
-                auto x = r.getX() + 5.0f + (r.getWidth() - 10.0f) * (float) i / 12.0f;
-                auto a = h * (0.35f + 0.65f * std::abs (std::sin ((float) i * 1.3f)));
-                p.addRectangle (x - 0.6f, r.getCentreY() - a, 1.2f, a * 2.0f);
+                auto p = part (i);
+                // icon: <-> or a stack of lanes
+                auto ic = p.removeFromLeft (12.0f).withSizeKeepingCentre (11.0f, 11.0f);
+                g.setColour (c.text2);
+                if (i == 0)
+                {
+                    Path a; a.startNewSubPath (ic.getX(), ic.getCentreY()); a.lineTo (ic.getRight(), ic.getCentreY());
+                    g.strokePath (a, PathStrokeType (1.2f));
+                    Path h; h.addTriangle (ic.getX(), ic.getCentreY(), ic.getX() + 3.5f, ic.getCentreY() - 3.0f, ic.getX() + 3.5f, ic.getCentreY() + 3.0f);
+                    h.addTriangle (ic.getRight(), ic.getCentreY(), ic.getRight() - 3.5f, ic.getCentreY() - 3.0f, ic.getRight() - 3.5f, ic.getCentreY() + 3.0f);
+                    g.fillPath (h);
+                }
+                else
+                    for (int k = 0; k < 3; ++k) g.fillRoundedRectangle (ic.getX() + 1.0f, ic.getY() + 1.0f + (float) k * 3.6f, ic.getWidth() - 2.0f, 2.2f, 1.0f);
+                auto t = trackOf (i);
+                auto line = t.withSizeKeepingCentre (t.getWidth() - 8.0f, 3.0f);
+                g.setColour (c.bg0); g.fillRoundedRectangle (line, 1.5f);
+                auto v = (float) (i == 0 ? hPos() : vPos());
+                g.setColour (c.accent.withAlpha (0.7f)); g.fillRoundedRectangle (line.withWidth (line.getWidth() * v), 1.5f);
+                auto x = line.getX() + line.getWidth() * v;
+                g.setColour (Colours::white); g.fillEllipse (x - 5.0f, line.getCentreY() - 5.0f, 10.0f, 10.0f);
+                g.setColour (Colours::black.withAlpha (0.35f)); g.drawEllipse (x - 5.0f, line.getCentreY() - 5.0f, 10.0f, 10.0f, 1.0f);
             }
-            g.setColour (on ? c.text : c.text2); g.fillPath (p);
         }
-        void mouseDown (const MouseEvent&) override { startScale = view.waveScale; lastScale = startScale > 1.01f || startScale < 0.99f ? startScale : 2.0f; }
-        void mouseDrag (const MouseEvent& e) override
+
+        void set (int i, float x)
         {
-            view.setWaveScale (startScale * std::pow (2.0f, (float) -e.getDistanceFromDragStartY() / 40.0f));
+            auto t = trackOf (i).reduced (4.0f, 0.0f);
+            auto v = jlimit (0.0, 1.0, (double) ((x - t.getX()) / t.getWidth()));
+            if (i == 0)
+            {
+                auto target = pxMin * std::pow (pxMax / pxMin, v);
+                if (zoomH) zoomH (target / view.pxPerSec);
+            }
+            else
+            {
+                view.defaultTrackH = (int) std::round (28.0 * std::pow (maxH() / 28.0, v));
+                view.heights.clear();
+                view.changed();
+            }
         }
-        void mouseUp (const MouseEvent& e) override
+        void mouseDown (const MouseEvent& e) override { active = e.position.x < getWidth() / 2.0f ? 0 : 1; set (active, e.position.x); }
+        void mouseDrag (const MouseEvent& e) override { set (active, e.position.x); }
+        void mouseDoubleClick (const MouseEvent& e) override
         {
-            if (e.getDistanceFromDragStart() < 3 && e.getNumberOfClicks() == 1)
-                view.setWaveScale (std::abs (view.waveScale - 1.0f) > 0.01f ? 1.0f : lastScale);
+            if (e.position.x < getWidth() / 2.0f) { if (zoomH) zoomH (40.0 / view.pxPerSec); }
+            else { view.defaultTrackH = 62; view.heights.clear(); view.changed(); }
         }
-        void mouseDoubleClick (const MouseEvent&) override { view.setWaveScale (1.0f); }
+        void mouseMove (const MouseEvent& e) override
+        {
+            setTooltip (e.position.x < getWidth() / 2.0f ? "Horizontal zoom (Cmd + Left / Right, Cmd + wheel). Double-click: reset"
+                                                          : "Vertical zoom: track height (Cmd + Up / Down, Option + wheel). Double-click: reset");
+        }
         void changeListenerCallback (ChangeBroadcaster*) override { repaint(); }
         ArrangeView& view;
-        float startScale = 1.0f, lastScale = 2.0f;
+        int active = 0;
     };
-    WaveZoomButton waveZoomB { view };
+    ZoomSliders zoomSliders { view };
     Component headerArea;
     ArrangeGridArea laneArea;     // the grid continues under the last track
     PlayheadOverlay playhead;

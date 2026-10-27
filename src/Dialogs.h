@@ -657,7 +657,7 @@ public:
         tabs.setTabBarDepth (34);
         tabs.addTab ("General", P().bg2, new OptionsPage ("General", {
             { "reopenLastProject", "Open the last project when Max Studio starts", "Otherwise it starts with a new, empty project", {}, 1 },
-            { "returnOnStop", "Stop returns to where play started", "Like Logic / Pro Tools: Space twice brings you back to the start point", {}, 1 },
+            { "returnOnStop", "Return to Start Position on Stop", "Like Cubase: on Stop (Space, the Stop button, FaderPort, a keyboard controller) the playhead goes back to where play started", {}, 1 },
             { "clickRecordOnly", "Metronome only while recording", "The click stays silent during playback", {}, 0 },
             { "masterVisible", "Show the master channel (F4)", "Hide it e.g. while its analyser is shown on another device", {}, 1 },
             { "tempoAtBottom", "Tempo / signature lane under the tracks", "Off = above the tracks", {}, 1 },

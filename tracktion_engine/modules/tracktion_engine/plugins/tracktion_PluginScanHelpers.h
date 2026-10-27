@@ -345,6 +345,10 @@ struct CustomScanner  : public juce::KnownPluginList::CustomScanner
     {
         auto name = format.getName();
 
+        // Max Studio: "VST3 (Intel)" already scans in its own bridge process (the scanner child doesn't know it)
+        if (name.containsIgnoreCase ("(Intel)"))
+            return false;
+
         // AUv3s should be scanned in the same process but on a background thread as the child process scans in the main thread
         if (name.containsIgnoreCase ("AudioUnit"))
             return ! requiresUnblockedMessageThread (format, fileOrIdentifier);

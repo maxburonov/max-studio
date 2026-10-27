@@ -52,9 +52,9 @@
     FaderPort/Mackie/HUI, pad, knob/fader controller, Komplete Kontrol) o'zi sozlansin, sozlamasiz ishlasin, ulangani qisqa xabar bilan ko'rsatilsin.
 22. [ ] Komplete Kontrol S49 MK2 to'liq: transport, 4D encoder navigatsiya, ekranda trek nomi, 8 knob → instrument/plagin parametrlari (NKS),
     Light Guide (skeyl, drum kit), Mute/Solo, trek tanlash, Auto/Record.
-23. [ ] Item time stretch Reaper'dagidek: ⌥ + klip chetini sudrash = stretch (pitch o'zgarmaydi), stretch markerlar, sifat rejimi.
+23. [x] Item time stretch Reaper'dagidek: ⌥ + klip chetini sudrash = stretch (pitch o'zgarmaydi), stretch markerlar, sifat rejimi.
 24. [ ] Shift bilan klip ichida slip qilganda waveform sudrash davomida kursorga jonli ergashsin.
 25. [ ] Boshqa MIDI klaviatura/controllerlar ham to'liq: Launchkey/Launchpad, Akai MPK/MPD/APC, Arturia KeyLab/MiniLab, M-Audio, Nektar,
     Roland/Yamaha/Korg, X-Touch, Icon, Mackie MCU/HUI... Ma'lum modellar uchun tayyor profil, noma'lum qurilmaga avto-aniqlash + MIDI Learn.
-26. [ ] Stretch marker qo'yilganda o'sha nuqtadagi ovoz DARHOL eng yaqin setkaga tortilsin (kechikkan/tez aytilgan vokal bo'lagi ritmga tushadi,
+26. [x] Stretch marker qo'yilganda o'sha nuqtadagi ovoz DARHOL eng yaqin setkaga tortilsin (kechikkan/tez aytilgan vokal bo'lagi ritmga tushadi,
     sudrash shart emas); sudralganda ham setkaga yopishadi, Shift = erkin; markerlar orasi tabiiy stretch, pitch o'zgarmaydi. (Video yuborilgan.)

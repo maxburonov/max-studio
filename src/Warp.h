@@ -370,3 +370,27 @@ namespace Warp
         return c.getName() + " follows " + did.joinIntoString (", ") + "  (" + describe (info) + ")";
     }
 }
+
+//==============================================================================
+// A stretch marker placed at clip time `atSec` (seconds from the clip start, as it plays now): the audio
+// there is pulled to `targetSec` (e.g. the nearest grid line), the parts around it stretch to fit.
+// The target is kept between the neighbouring markers so they never cross. Returns the marker index.
+namespace StretchMarkers
+{
+    inline int placeAndPull (te::WaveAudioClip& clip, double atSec, double targetSec)
+    {
+        clip.setWarpTime (true);
+        auto& wtm = clip.getWarpTimeManager();
+        auto off = clip.getPosition().getOffset().inSeconds();
+        auto warpPos = te::TimePosition::fromSeconds (atSec + off);
+        auto src = wtm.warpTimeToSourceTime (warpPos);
+        auto idx = wtm.insertMarker (te::WarpMarker (src, warpPos));
+        auto& ms = wtm.getMarkers();
+        if (! isPositiveAndBelow (idx, ms.size())) return idx;
+        double lo = idx > 0 ? ms[idx - 1]->warpTime.inSeconds() + 0.01 : 0.0;
+        double hi = idx + 1 < ms.size() ? ms[idx + 1]->warpTime.inSeconds() - 0.01 : 1.0e9;
+        auto to = jlimit (lo, jmax (lo, hi), targetSec + off);
+        wtm.moveMarker (idx, te::TimePosition::fromSeconds (to));
+        return idx;
+    }
+}

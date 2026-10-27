@@ -1,5 +1,6 @@
 #pragma once
 #include "Session.h"
+#include "bridge/BridgeProtocol.h"
 
 //==============================================================================
 // Quick FX
@@ -37,7 +38,10 @@ struct MissingVst3Scan : public Component, private Timer
     {
         auto& pm = engine.getPluginManager();
         for (int i = 0; i < pm.pluginFormatManager.getNumFormats(); ++i)
+        {
             if (pm.pluginFormatManager.getFormat (i)->getName() == "VST3") format = pm.pluginFormatManager.getFormat (i);
+            if (pm.pluginFormatManager.getFormat (i)->getName() == "VST3 (Intel)") intelFormat = pm.pluginFormatManager.getFormat (i);
+        }
         if (format != nullptr)
         {
             auto known = pm.knownPluginList.getTypes();
@@ -75,7 +79,9 @@ struct MissingVst3Scan : public Component, private Timer
         auto f = files[index];
         list.removeFromBlacklist (f);
         OwnedArray<PluginDescription> found;
-        list.scanAndAddFile (f, true, found, *format);      // in this process, on the message thread
+        // an Intel-only bundle goes through Max Bridge (Rosetta); the rest in this process, on the message thread
+        auto* fmt = (intelFormat != nullptr && MaxBridge::needsBridge (File (f))) ? intelFormat : format;
+        list.scanAndAddFile (f, true, found, *fmt);
         added += found.size();
         if (found.isEmpty()) failed.add (File (f).getFileName());
         ++index;
@@ -94,7 +100,7 @@ struct MissingVst3Scan : public Component, private Timer
     }
 
     te::Engine& engine;
-    AudioPluginFormat* format = nullptr;
+    AudioPluginFormat* format = nullptr, *intelFormat = nullptr;
     StringArray files, failed;
     int index = 0, added = 0;
 };

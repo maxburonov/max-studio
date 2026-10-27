@@ -270,12 +270,10 @@ public:
         double best = 0.03;
         for (auto h : transients) if (std::abs (cs + h - t) < best) { best = std::abs (cs + h - t); t = cs + h; }
         project.getEdit().getUndoManager().beginNewTransaction ("Add warp marker");
-        clip->setWarpTime (true);
-        auto& wtm = clip->getWarpTimeManager();
-        // the marker sits on the audio that plays at that moment now
-        auto warpPos = te::TimePosition::fromSeconds (t - cs + off);
-        auto src = wtm.warpTimeToSourceTime (warpPos);
-        wtm.insertMarker (te::WarpMarker (src, warpPos));
+        juce::ignoreUnused (off);
+        // the marker sits on the audio that plays there now, and that audio is pulled at once to the
+        // nearest grid line (a late / early word lands on the beat); Shift = stays where it is
+        StretchMarkers::placeAndPull (*clip, t - cs, snap (t, e.mods.isShiftDown()) - cs);
         repaint();
     }
 
