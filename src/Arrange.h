@@ -1523,13 +1523,18 @@ public:
 
     void mouseUp (const MouseEvent& e) override
     {
-        // a plain click on a clip (no drag): it alone is selected and the playhead goes to the click (as in Reaper)
+        // a plain click on a clip (no drag): it alone is selected. While stopped the playhead also goes there
+        // (the start point); while playing it doesn't jump - locating during playback is the ruler's job
         if (mode == Mode::move && e.getDistanceFromDragStart() < 4 && ! e.mods.isAnyModifierKeyDown() && ! e.mods.isPopupMenu()
             && e.getNumberOfClicks() == 1)
         {
             project.getSelection().selectOnly (clip.get());
-            auto x = getX() + e.getMouseDownX();
-            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (x))));
+            auto& tr = project.getEdit().getTransport();
+            if (! tr.isPlaying())
+            {
+                auto x = getX() + e.getMouseDownX();
+                tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (x))));
+            }
         }
         if (mode == Mode::slip && altCutPending) altCut (e.getMouseDownX());
         altCutPending = false;
