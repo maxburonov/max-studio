@@ -1038,13 +1038,36 @@ public:
                                          te::TimePosition::fromSeconds (jmax (0.0, fileLen - off * speed)));
                     g.addTransform (AffineTransform::scale (-1.0f, 1.0f, body.getCentreX(), 0.0f));
                 }
-                if (thumbnail->getNumChannels() > 1 && body.getHeight() > 30)
+                auto drawRange = [&] (Rectangle<float> area, te::TimeRange range)
                 {
-                    auto top = body.removeFromTop (body.getHeight() / 2);
-                    thumbnail->drawChannel (g, top.toNearestInt(), src, 0, waveZoom);
-                    thumbnail->drawChannel (g, body.toNearestInt(), src, 1, waveZoom);
+                    if (area.getWidth() < 0.5f || range.getLength().inSeconds() <= 0) return;
+                    if (thumbnail->getNumChannels() > 1 && area.getHeight() > 30)
+                    {
+                        auto top = area.removeFromTop (area.getHeight() / 2);
+                        thumbnail->drawChannel (g, top.toNearestInt(), range, 0, waveZoom);
+                        thumbnail->drawChannel (g, area.toNearestInt(), range, 1, waveZoom);
+                    }
+                    else thumbnail->drawChannel (g, area.toNearestInt(), range, 0, waveZoom);
+                };
+                auto& wms = wac->getWarpTimeManager().getMarkers();
+                if (wac->getWarpTime() && wms.size() >= 2 && ! wac->getIsReversed())
+                {
+                    // stretch markers: each piece of the file is drawn where it plays now (moves live while dragging)
+                    for (int i = 0; i + 1 < wms.size(); ++i)
+                    {
+                        auto w0 = wms[i]->warpTime.inSeconds(), w1 = wms[i + 1]->warpTime.inSeconds();
+                        auto s0 = wms[i]->sourceTime.inSeconds(), s1 = wms[i + 1]->sourceTime.inSeconds();
+                        if (w1 - w0 <= 1.0e-6) continue;
+                        // visible part of this piece, in clip time
+                        auto a = jmax (w0, off), b = jmin (w1, off + len);
+                        if (b <= a) continue;
+                        auto srcAt = [&] (double w) { return s0 + (s1 - s0) * (w - w0) / (w1 - w0); };
+                        auto x0 = body.getX() + (float) ((a - off) * view.pxPerSec), x1 = body.getX() + (float) ((b - off) * view.pxPerSec);
+                        drawRange ({ x0, body.getY(), x1 - x0, body.getHeight() },
+                                   te::TimeRange (te::TimePosition::fromSeconds (jmax (0.0, srcAt (a))), te::TimePosition::fromSeconds (jmax (0.0, srcAt (b)))));
+                    }
                 }
-                else thumbnail->drawChannel (g, body.toNearestInt(), src, 0, waveZoom);
+                else drawRange (body, src);
             }
         }
         else if (auto mc = dynamic_cast<te::MidiClip*> (clip.get()))
@@ -1263,7 +1286,13 @@ public:
                 {
                     auto start = wac->getPosition().getStart().inSeconds();
                     auto t = snapped (start + jmax (0, e.x) / view.pxPerSec);
-                    wac->getWarpTimeManager().moveMarker (warpDrag, te::TimePosition::fromSeconds (t - start + wac->getPosition().getOffset().inSeconds()));
+                    auto& wtm = wac->getWarpTimeManager();
+                    auto& ms = wtm.getMarkers();
+                    auto off = wac->getPosition().getOffset().inSeconds();
+                    auto w = t - start + off;
+                    if (warpDrag > 0 && warpDrag < ms.size()) w = jmax (w, ms[warpDrag - 1]->warpTime.inSeconds() + 0.005);
+                    if (warpDrag + 1 < ms.size()) w = jmin (w, ms[warpDrag + 1]->warpTime.inSeconds() - 0.005);
+                    wtm.moveMarker (warpDrag, te::TimePosition::fromSeconds (w));
                     repaint();
                 }
                 return;
@@ -1606,6 +1635,31 @@ private:
         if (w == nullptr || ! w->getWarpTime()) return;
         auto& ms = w->getWarpTimeManager().getMarkers();
         auto th = titleHeight();
+        // while dragging a marker: "Stretch marker: 1.46x / 0.80x", where it is, and which part of the file it holds
+        if (mode == Mode::warp && isPositiveAndBelow (warpDrag, ms.size()))
+        {
+            auto rate = [&] (int a, int b)
+            {
+                if (a < 0 || b >= ms.size()) return 1.0;
+                auto sl = (ms[b]->sourceTime - ms[a]->sourceTime).inSeconds(), dl = (ms[b]->warpTime - ms[a]->warpTime).inSeconds();
+                return dl > 1.0e-6 ? sl / dl : 1.0;
+            };
+            auto& ts = project.getEdit().tempoSequence;
+            auto at = w->getPosition().getStart().inSeconds() + ms[warpDrag]->warpTime.inSeconds() - w->getPosition().getOffset().inSeconds();
+            auto bb = ts.toBarsAndBeats (te::TimePosition::fromSeconds (at));
+            auto bars = String (bb.bars + 1) + "." + String (bb.getWholeBeats() + 1) + "." + String (roundToInt (bb.getFractionalBeats().inBeats() * 100.0)).paddedLeft ('0', 2);
+            StringArray lines { "Stretch marker: " + String (rate (warpDrag - 1, warpDrag), 2) + "x / " + String (rate (warpDrag, warpDrag + 1), 2) + "x",
+                                "Position: " + bars + " / " + String (at, 3) + " s",
+                                "Media position: " + String (ms[warpDrag]->sourceTime.inSeconds(), 3) + " s" };
+            auto x = warpMarkerX (*w, *ms[warpDrag]);
+            auto box = Rectangle<float> (x + 8.0f, th + 4.0f, 200.0f, 44.0f);
+            if (box.getRight() > getWidth()) box.setX (x - 208.0f);
+            g.setColour (Colour (0xfffff3c4)); g.fillRect (box);
+            g.setColour (Colours::black.withAlpha (0.5f)); g.drawRect (box, 1.0f);
+            g.setColour (Colours::black); g.setFont (FontOptions (10.0f));
+            for (int i = 0; i < lines.size(); ++i) g.drawText (lines[i], box.reduced (5.0f, 3.0f).withHeight (13.0f).translated (0.0f, 13.0f * (float) i), Justification::centredLeft);
+            g.setColour (Colour (0xffd9a400)); g.fillRect (x - 0.5f, 0.0f, 1.0f, (float) getHeight());
+        }
         for (int i = 1; i < ms.size() - 1; ++i)
         {
             auto x = warpMarkerX (*w, *ms[i]);
@@ -1624,14 +1678,13 @@ private:
             auto srcLen = (ms[i + 1]->sourceTime - ms[i]->sourceTime).inSeconds();
             auto dstLen = (ms[i + 1]->warpTime - ms[i]->warpTime).inSeconds();
             if (srcLen <= 0.0001 || dstLen <= 0.0001) continue;
-            auto ratio = dstLen / srcLen;
-            if (std::abs (ratio - 1.0) < 0.005) continue;
+            auto ratio = srcLen / dstLen;                 // playback rate, as in Reaper: > 1 = faster
             auto x1 = warpMarkerX (*w, *ms[i]), x2 = warpMarkerX (*w, *ms[i + 1]);
             if (x2 - x1 < 34.0f || x2 < 0 || x1 > getWidth()) continue;
             auto r = Rectangle<float> (x1, (float) getHeight() - 14.0f, x2 - x1, 12.0f);
             g.setColour (Colours::black.withAlpha (0.45f));
             g.fillRoundedRectangle (r.withSizeKeepingCentre (34.0f, 12.0f), 3.0f);
-            g.setColour (ratio > 1.0 ? Colour (0xff9fd8ff) : Colour (0xffffc28a));
+            g.setColour (std::abs (ratio - 1.0) < 0.005 ? Colours::white.withAlpha (0.8f) : (ratio > 1.0 ? Colour (0xff9fd8ff) : Colour (0xffffc28a)));
             g.drawText (String (ratio, 2) + "x", r, Justification::centred);
         }
     }
@@ -2017,19 +2070,22 @@ private:
     }
 
     // ⌥⌘-click: add a warp (stretch) marker snapped to the nearest grid line
-    void addStretchMarker (const MouseEvent& e)
+    void addStretchMarker (const MouseEvent& e) { addStretchMarkerAt (e.position.x, e.mods.isShiftDown()); }
+public:
+    // a stretch marker at x (pixels in this clip): the audio there is pulled to the nearest grid line (free = stays)
+    void addStretchMarkerAt (float px, bool free)
     {
         auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get());
         if (wac == nullptr) return;
         auto& ts = project.getEdit().tempoSequence;
-        auto clickSec = wac->getPosition().getStart().inSeconds() + e.x / view.pxPerSec;
+        auto clickSec = wac->getPosition().getStart().inSeconds() + px / view.pxPerSec;
         auto b = ts.toBeats (te::TimePosition::fromSeconds (clickSec)).inBeats();
         auto gridSec = ts.toTime (te::BeatPosition::fromBeats (std::round (b / 0.25) * 0.25)).inSeconds();
         wac->setWarpTime (true);
         auto& wtm = wac->getWarpTimeManager();
         // ⌥⌘-click on a marker removes it
         for (int i = 1; i < wtm.getMarkers().size() - 1; ++i)
-            if (std::abs (warpMarkerX (*wac, *wtm.getMarkers()[i]) - e.position.x) < 5.0f) { wtm.removeMarker (i); repaint(); return; }
+            if (std::abs (warpMarkerX (*wac, *wtm.getMarkers()[i]) - px) < 5.0f) { wtm.removeMarker (i); repaint(); return; }
         // stick to a transient within 40 ms of the click
         {
             auto rel = clickSec - wac->getPosition().getStart().inSeconds();
@@ -2039,12 +2095,13 @@ private:
             b = ts.toBeats (te::TimePosition::fromSeconds (clickSec)).inBeats();
             gridSec = ts.toTime (te::BeatPosition::fromBeats (std::round (b / view.gridBeats) * view.gridBeats)).inSeconds();
         }
-        if (e.mods.isShiftDown() || ! view.snap) gridSec = clickSec;        // Shift (or snap off): no grid
+        if (free || ! view.snap) gridSec = clickSec;        // Shift (or snap off): no grid
         project.getEdit().getUndoManager().beginNewTransaction ("Add stretch marker");
         StretchMarkers::placeAndPull (*wac, clickSec - wac->getPosition().getStart().inSeconds(), gridSec - wac->getPosition().getStart().inSeconds());
         repaint();
     }
 
+private:
     // the main window's Item menu, so every Item function is on the clip's right-click too
 public:
     static inline std::function<PopupMenu()> itemMenu;
@@ -2493,6 +2550,7 @@ public:
 
     void refreshAsync() { triggerAsyncUpdate(); }
     void repaintClips() { for (auto* c : clips) c->repaint(); }
+    const OwnedArray<ClipView>& getClipViews() const { return clips; }
     double lastLoopKey = -2.0;
 
     // which clips are under the playhead right now (they light up)
@@ -2803,6 +2861,32 @@ public:
         view.pxPerSec = jlimit (0.5, 2000.0, view.pxPerSec * factor);
         view.startSec = jmax (0.0, anchor - x / view.pxPerSec);
         view.changed();
+    }
+
+    // Shift+W: a stretch marker on the audio clip under the mouse, or at the playhead on the selected clip
+    void addStretchMarkerAtMouse()
+    {
+        auto free = ModifierKeys::getCurrentModifiers().isAltDown();
+        if (auto* under = Desktop::getInstance().getMainMouseSource().getComponentUnderMouse())
+        {
+            auto* cv = dynamic_cast<ClipView*> (under);
+            if (cv == nullptr) cv = under->findParentComponentOfClass<ClipView>();
+            if (cv != nullptr && isParentOf (cv))
+            {
+                auto p = cv->getMouseXYRelative();
+                cv->addStretchMarkerAt ((float) p.x, free);
+                return;
+            }
+        }
+        auto play = project.getEdit().getTransport().getPosition().inSeconds();
+        for (auto* lane : lanes)
+            for (auto* cv : lane->getClipViews())
+                if (project.getSelection().isSelected (&cv->getClipRef()))
+                {
+                    auto pos = cv->getClipRef().getPosition();
+                    if (pos.time.contains (te::TimePosition::fromSeconds (play)))
+                        cv->addStretchMarkerAt ((float) ((play - pos.getStart().inSeconds()) * view.pxPerSec), free);
+                }
     }
 
     void zoomTracks (double factor)

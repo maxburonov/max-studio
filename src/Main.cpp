@@ -39,7 +39,7 @@ namespace Cmd
         undo, redo, zoomFit, zoomIn, zoomOut, toggleSnap, gridHalf, grid1_4, grid1_8, grid1_16, grid1_32, gridBar,
         toggleTheme, addMarker, selectAll, backupNow, toggleAutoScroll, monoMaster,
         showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
-        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut,
+        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker,
         lastCmd
     };
 }
@@ -461,6 +461,31 @@ public:
                     static Gen gen; HQSpectrum::get().prepare (48000.0); LoudnessMeter::get().prepare (48000.0); gen.startTimer (10);
                 }
                 if (shot.contains ("bigspec")) Timer::callAfterDelay (600, [] { HQSpectrumWindow::show(); });
+                if (shot.contains ("stretchshot")) Timer::callAfterDelay (900, [this]
+                {
+                    auto& e = project.getEdit();
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_syll.wav"); f.deleteFile();
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+                        AudioBuffer<float> b (1, 44100 * 4); b.clear();
+                        for (double on : { 0.55, 1.12, 1.62, 2.30, 2.86 })          // syllables, some late / early
+                            for (int i = 0; i < 15000; ++i)
+                            {
+                                auto env = std::sin (MathConstants<double>::pi * i / 15000.0);
+                                b.addSample (0, (int) (on * 44100) + i, (float) (0.7 * env * std::sin (MathConstants<double>::twoPi * 220.0 * i / 44100.0)));
+                            }
+                        if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    for (auto tr : te::getAllTracks (e)) if (! tr->isMasterTrack() && ! tr->isTempoTrack() && ! tr->isMarkerTrack() && ! tr->isChordTrack() && ! tr->isArrangerTrack()) e.deleteTrack (tr);
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    if (auto c = dynamic_cast<te::WaveAudioClip*> (t->insertWaveClip ("Vocal", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (4.0) }, {} }, false).get()))
+                    {
+                        auto beat = e.tempoSequence.toTime (te::BeatPosition::fromBeats (1.0)).inSeconds();
+                        for (double on : { 1.12, 2.30 }) StretchMarkers::placeAndPull (*c, on, std::round (on / beat) * beat);
+                    }
+                    arrange.view.pxPerSec = 300; arrange.view.defaultTrackH = 160; arrange.view.gridBeats = 1.0; arrange.view.scrollY = 0; arrange.view.changed();
+                });
                 if (shot.contains ("undohist")) Timer::callAfterDelay (900, [this]
                 {
                     auto& um = project.getEdit().getUndoManager();
@@ -3229,6 +3254,7 @@ public:
             case Cmd::zoomFit:        info.setInfo ("Zoom to Project", {}, "View", 0); info.addDefaultKeypress ('f', sh); break;
             case Cmd::zoomIn:         info.setInfo ("Zoom In", {}, "View", 0); info.addDefaultKeypress ('h', 0); info.addDefaultKeypress (K::rightKey, cmdK); break;
             case Cmd::zoomOut:        info.setInfo ("Zoom Out", {}, "View", 0); info.addDefaultKeypress ('g', 0); info.addDefaultKeypress (K::leftKey, cmdK); break;
+            case Cmd::addStretchMarker: info.setInfo ("Add Stretch Marker", "At the mouse on an audio clip (or the playhead on the selected clip): the audio there jumps to the nearest grid line", "Item", 0); info.addDefaultKeypress ('w', ModifierKeys::shiftModifier); break;
             case Cmd::zoomVIn:        info.setInfo ("Zoom In Vertically", "Taller tracks (or taller notes in the piano roll)", "View", 0); info.addDefaultKeypress (K::downKey, cmdK); break;
             case Cmd::zoomVOut:       info.setInfo ("Zoom Out Vertically", "Lower tracks (or smaller notes in the piano roll)", "View", 0); info.addDefaultKeypress (K::upKey, cmdK); break;
             case Cmd::toggleSnap:     info.setInfo ("Snap", {}, "Options", 0); info.addDefaultKeypress ('j', 0); break;
@@ -3534,6 +3560,7 @@ public:
             case Cmd::zoomFit:          arrange.zoomToFit(); break;
             case Cmd::zoomIn:           if (pianoHasFocus()) piano.zoomBy (1.25, 1.0); else arrange.zoomAroundPlayhead (1.25); break;
             case Cmd::zoomOut:          if (pianoHasFocus()) piano.zoomBy (1.0 / 1.25, 1.0); else arrange.zoomAroundPlayhead (1.0 / 1.25); break;
+            case Cmd::addStretchMarker: arrange.addStretchMarkerAtMouse(); break;
             case Cmd::zoomVIn:          if (pianoHasFocus()) piano.zoomBy (1.0, 1.2); else arrange.zoomTracks (1.2); break;
             case Cmd::zoomVOut:         if (pianoHasFocus()) piano.zoomBy (1.0, 1.0 / 1.2); else arrange.zoomTracks (1.0 / 1.2); break;
             case Cmd::toggleSnap:       arrange.view.snap = ! arrange.view.snap; setStatus (arrange.view.snap ? "Snap on" : "Snap off"); break;

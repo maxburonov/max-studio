@@ -424,3 +424,11 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   parametrlar/avtomatsiya, holat (preset), latency; plagin oynasi ko'prik jarayonida ochiladi. Max Bridge.app
   Max Studio.app/Contents/Helpers ichida. Self-test: haqiqiy alohida jarayon + test plagin (gain, parametr, holat).
 - Crash hisoboti ishlashi tasdiqlandi (Linux'dagi Xvfb uzilishi crash'ini to'g'ri yozdi).
+
+## 74. Stretch marker Reaper'dagidek (video bo'yicha)
+- Waveform markerlar bo'yicha bo'lak-bo'lak chiziladi: marker siljisa, to'lqin ham jonli siljiydi (avval joyida qolardi).
+- Har bo'lak ostida playrate (1.02x, 0.91x, 1.00x) - Reaper kabi; markerni sudraganda tooltip:
+  "Stretch marker: 1.46x / 0.80x", Position (takt.beat / sekund), Media position; sariq chiziq.
+- Sudrash setkaga yopishadi, Shift = setkasiz; marker qo'shnisidan o'tib ketmaydi.
+- Shift+W: sichqoncha turgan audio klipga (yoki tanlangan klipda playhead joyiga) marker - ovoz darhol eng yaqin setkaga.
+  (⌥⌘-klik ham, audio editor'da double-click ham shunday.)
