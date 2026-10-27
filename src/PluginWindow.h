@@ -68,88 +68,455 @@ struct InternalPluginEditor : public te::Plugin::EditorComponent
 //==============================================================================
 // Strip on top of every plugin window: Side Chain source (one click, any track)
 // and Bypass. The plugin's own editor sits below it.
-class PluginFrame : public Component
+//==============================================================================
+// Plugin presets (Max Studio's own, for any VST3 / AU / built-in-hosted plugin): saved as small XML files in
+// app-data/Presets/<plugin>/. "_default" is the one a NEW instance of that plugin opens with.
+namespace PluginPresets
+{
+    inline String keyOf (const PluginDescription& d) { return File::createLegalFileName (d.manufacturerName + " - " + d.name).trim(); }
+    inline File dirFor (const PluginDescription& d)
+    {
+        auto dir = Settings::appDataDir().getChildFile ("Presets").getChildFile (keyOf (d));
+        dir.createDirectory();
+        return dir;
+    }
+    inline File defaultFile (const PluginDescription& d) { return dirFor (d).getChildFile ("_default.maxpreset"); }
+    inline Array<File> list (const PluginDescription& d)
+    {
+        Array<File> out;
+        for (auto& f : dirFor (d).findChildFiles (File::findFiles, false, "*.maxpreset"))
+            if (! f.getFileName().startsWith ("_")) out.add (f);
+        out.sort();
+        return out;
+    }
+    // the plugin's whole state (what the edit stores), base64
+    inline String stateOf (te::ExternalPlugin& p)
+    {
+        p.flushPluginStateToValueTree();
+        return p.state.getProperty (te::IDs::state).toString();
+    }
+    inline bool save (te::ExternalPlugin& p, const File& f)
+    {
+        XmlElement x ("MAXPRESET");
+        x.setAttribute ("plugin", p.getName());
+        x.setAttribute ("state", stateOf (p));
+        if (p.wetGain != nullptr) x.setAttribute ("wet", p.wetGain->getCurrentValue());
+        if (p.dryGain != nullptr) x.setAttribute ("dry", p.dryGain->getCurrentValue());
+        return x.writeTo (f);
+    }
+    inline String stateFromFile (const File& f)
+    {
+        if (auto x = parseXML (f)) return x->getStringAttribute ("state");
+        return {};
+    }
+    inline bool load (te::ExternalPlugin& p, const File& f)
+    {
+        auto x = parseXML (f);
+        if (x == nullptr) return false;
+        MemoryBlock mb;
+        if (! mb.fromBase64Encoding (x->getStringAttribute ("state")) || mb.getSize() == 0) return false;
+        if (auto* pi = p.getAudioPluginInstance()) pi->setStateInformation (mb.getData(), (int) mb.getSize());
+        if (p.wetGain != nullptr && x->hasAttribute ("wet")) p.wetGain->setParameter ((float) x->getDoubleAttribute ("wet"), sendNotification);
+        if (p.dryGain != nullptr && x->hasAttribute ("dry")) p.dryGain->setParameter ((float) x->getDoubleAttribute ("dry"), sendNotification);
+        p.flushPluginStateToValueTree();
+        return true;
+    }
+}
+
+void showGenericControls (te::Plugin::Ptr plugin);     // (below, after GenericPluginPanel)
+
+class PluginFrame : public Component, private Timer
 {
 public:
-    static constexpr int headerH = 30;
+    static constexpr int headerH = 36;
 
-    PluginFrame (te::Plugin& p, Component& ed) : plugin (p), editor (ed)
+    PluginFrame (te::Plugin& p, Component& ed) : plugin (p), editor (ed), ext (dynamic_cast<te::ExternalPlugin*> (&p))
     {
         addAndMakeVisible (editor);
-        addAndMakeVisible (bypass);
-        bypass.setClickingTogglesState (false);
-        bypass.onClick = [this] { plugin.setEnabled (! plugin.isEnabled()); updateBypass(); };
-        updateBypass();
-        if (plugin.canSidechain())
+        for (auto* b : { &power, &presetB, &prevB, &nextB, &aB, &bB, &scB, &moreB })
+            addAndMakeVisible (b);
+        moreB.onClick = [this] { showMoreMenu(); };
+        moreB.setTooltip ("More: generic controls, randomize, rename, reload");
+        power.onClick = [this] { plugin.setEnabled (! plugin.isEnabled()); repaint(); };
+        power.setTooltip ("Bypass (the plugin is skipped)");
+        presetB.onClick = [this] { showPresetMenu(); };
+        presetB.setTooltip ("Presets: factory and your own, Save, Set as default (new instances open with it)");
+        prevB.onClick = [this] { stepPreset (-1); };
+        nextB.onClick = [this] { stepPreset (1); };
+        prevB.setTooltip ("Previous preset"); nextB.setTooltip ("Next preset");
+        aB.onClick = [this] { switchAB (0); };
+        bB.onClick = [this] { switchAB (1); };
+        aB.setTooltip ("A / B: compare two settings (the other one is remembered)"); bB.setTooltip (aB.getTooltip());
+        scB.onClick = [this] { showSidechainMenu(); };
+        scB.setVisible (plugin.canSidechain());
+        scB.setTooltip ("Side chain: which track feeds the plugin's side-chain input");
+        const bool hasPresets = ext != nullptr;
+        for (auto* b : { &presetB, &prevB, &nextB, &aB, &bB }) b->setVisible (hasPresets);
+        if (ext != nullptr && ! ext->isSynth() && ext->wetGain != nullptr && ext->dryGain != nullptr)
         {
-            addAndMakeVisible (scBox);
-            scBox.setTextWhenNothingSelected ("Side Chain: none");
-            refreshSources();
-            scBox.onChange = [this]
+            addAndMakeVisible (mix);
+            mix.value = ext->wetGain->getCurrentValue();
+            mix.onStart = [this] { plugin.edit.getUndoManager().beginNewTransaction (plugin.getName() + ": mix"); };
+            mix.onChange = [this] (float m)
             {
-                auto i = scBox.getSelectedItemIndex();
-                if (i <= 0) plugin.setSidechainSourceID ({});
-                else if (isPositiveAndBelow (i - 1, sources.size()))
-                {
-                    plugin.setSidechainSourceID (sources[i - 1]);
-                    plugin.guessSidechainRouting();
-                }
+                ext->wetGain->setParameter (m, sendNotification);
+                ext->dryGain->setParameter (1.0f - m, sendNotification);
             };
+            mix.setTooltip ("Dry / wet: drag or scroll (Shift = fine); double-click = 100% wet");
         }
-        setSize (editor.getWidth(), editor.getHeight() + headerH);
+        updateLabels();
+        startTimerHz (4);
+        setSize (jmax (editor.getWidth(), 520), editor.getHeight() + headerH);
     }
 
     void paint (Graphics& g) override
     {
-        auto r = getLocalBounds().removeFromTop (headerH);
-        g.setColour (P().bg2); g.fillRect (r);
-        g.setColour (P().line); g.fillRect (r.removeFromBottom (1));
-        if (plugin.canSidechain())
+        auto r = getLocalBounds().removeFromTop (headerH).toFloat();
+        auto& c = P();
+        g.setGradientFill (ColourGradient (c.bg3.brighter (0.06f), 0, r.getY(), c.bg2.darker (0.15f), 0, r.getBottom(), false));
+        g.fillRect (r);
+        g.setColour (Colours::black.withAlpha (0.45f)); g.fillRect (r.removeFromBottom (1.0f));
+        // PDC (latency) at the far right
+        if (latencySamples > 0)
         {
-            g.setColour (P().text3); g.setFont (FontOptions (10.0f, Font::bold));
-            g.drawText ("SIDE CHAIN", getLocalBounds().removeFromTop (headerH).withTrimmedLeft (10), Justification::centredLeft);
+            g.setColour (c.text3); g.setFont (FontOptions (10.0f, Font::bold));
+            g.drawText ("PDC " + String (latencySamples), latencyArea, Justification::centredRight);
         }
     }
 
     void resized() override
     {
         auto r = getLocalBounds();
-        auto h = r.removeFromTop (headerH).reduced (6, 4);
-        bypass.setBounds (h.removeFromRight (74));
-        if (scBox.isVisible()) scBox.setBounds (h.withTrimmedLeft (74).removeFromLeft (220));
-        editor.setBounds (r);
+        auto h = r.removeFromTop (headerH).reduced (8, 6);
+        power.setBounds (h.removeFromLeft (24)); h.removeFromLeft (8);
+        if (presetB.isVisible())
+        {
+            presetB.setBounds (h.removeFromLeft (jmin (200, jmax (120, h.getWidth() / 3)))); h.removeFromLeft (3);
+            prevB.setBounds (h.removeFromLeft (22)); h.removeFromLeft (2);
+            nextB.setBounds (h.removeFromLeft (22)); h.removeFromLeft (10);
+            aB.setBounds (h.removeFromLeft (26)); h.removeFromLeft (2); bB.setBounds (h.removeFromLeft (26)); h.removeFromLeft (10);
+        }
+        moreB.setBounds (h.removeFromRight (26)); h.removeFromRight (8);
+        latencyArea = h.removeFromRight (latencySamples > 0 ? 64 : 0);
+        if (mix.isVisible()) { mix.setBounds (h.removeFromRight (96)); h.removeFromRight (8); }
+        if (scB.isVisible()) scB.setBounds (h.removeFromRight (jmin (190, jmax (110, h.getWidth()))));
+        // the plugin's own GUI keeps its size, centred when the header is wider
+        editor.setBounds (r.withSizeKeepingCentre (editor.getWidth(), r.getHeight()).withY (headerH));
     }
 
     void childBoundsChanged (Component* c) override
     {
-        if (c == &editor && (getWidth() != editor.getWidth() || getHeight() != editor.getHeight() + headerH))
-            setSize (editor.getWidth(), editor.getHeight() + headerH);
+        if (c == &editor)
+        {
+            auto w = jmax (editor.getWidth(), 520), hgt = editor.getHeight() + headerH;
+            if (getWidth() != w || getHeight() != hgt) setSize (w, hgt);
+        }
     }
 
 private:
+    // ---- small header buttons, drawn to match the app
+    struct HeaderButton : public Button
+    {
+        enum Kind { power, text, arrowL, arrowR, ab, sidechain } kind;
+        String label;
+        std::function<bool()> lit;
+        std::function<Colour()> dot;
+        HeaderButton (Kind k, String l = {}) : Button (l), kind (k), label (std::move (l)) {}
+        void paintButton (Graphics& g, bool over, bool down) override
+        {
+            auto& c = P();
+            auto r = getLocalBounds().toFloat().reduced (0.5f);
+            bool on = lit && lit();
+            if (kind == power)
+            {
+                auto col = on ? Colour (0xff3ddc84) : c.text3;          // green = running, grey = bypassed
+                g.setColour (col.withAlpha (over ? 0.25f : 0.14f)); g.fillEllipse (r);
+                auto ir = r.reduced (6.0f);
+                Path p; p.addCentredArc (ir.getCentreX(), ir.getCentreY(), ir.getWidth() / 2, ir.getHeight() / 2, 0, 0.6f, MathConstants<float>::twoPi - 0.6f, true);
+                g.setColour (col); g.strokePath (p, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+                g.drawLine (ir.getCentreX(), ir.getY() - 1.0f, ir.getCentreX(), ir.getCentreY(), 1.8f);
+                return;
+            }
+            auto bg = on ? c.accent.withAlpha (0.85f) : c.bg0.withAlpha (over ? 0.9f : 0.7f);
+            if (down) bg = bg.brighter (0.1f);
+            g.setColour (bg); g.fillRoundedRectangle (r, 5.0f);
+            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (r, 5.0f, 1.0f);
+            g.setColour (on ? Colours::white : c.text);
+            if (kind == arrowL || kind == arrowR)
+            {
+                auto cx = r.getCentreX(), cy = r.getCentreY();
+                Path t; if (kind == arrowL) t.addTriangle (cx + 3, cy - 4.5f, cx + 3, cy + 4.5f, cx - 3.5f, cy);
+                        else t.addTriangle (cx - 3, cy - 4.5f, cx - 3, cy + 4.5f, cx + 3.5f, cy);
+                g.fillPath (t);
+                return;
+            }
+            g.setFont (FontOptions (kind == ab ? 11.5f : 11.0f, Font::bold));
+            auto tr = kind == ab ? r : r.reduced (8.0f, 0.0f);
+            if (kind == sidechain)
+            {
+                auto d = tr.removeFromLeft (10.0f).withSizeKeepingCentre (8.0f, 8.0f);
+                g.setColour (dot ? dot() : c.text3); g.fillEllipse (d);
+                tr.removeFromLeft (6.0f);
+                g.setColour (on ? Colours::white : c.text);
+            }
+            if (kind == text)
+            {
+                // a little chevron on the right: it is a menu
+                auto ch = tr.removeFromRight (10.0f);
+                Path t; t.addTriangle (ch.getX() + 1, ch.getCentreY() - 2, ch.getRight() - 1, ch.getCentreY() - 2, ch.getCentreX(), ch.getCentreY() + 3);
+                g.setColour (c.text3); g.fillPath (t);
+                g.setColour (c.text);
+            }
+            g.drawText (label, tr, kind == ab ? Justification::centred : Justification::centredLeft, true);
+        }
+    };
+
     te::Plugin& plugin;
     Component& editor;
-    ComboBox scBox;
-    UI::FlatButton bypass { "Bypass" };
-    Array<te::EditItemID> sources;
-
-    void updateBypass() { bypass.setToggleState (! plugin.isEnabled(), dontSendNotification); bypass.repaint(); }
-
-    void refreshSources()
+    te::ExternalPlugin* ext = nullptr;
+    HeaderButton power { HeaderButton::power }, presetB { HeaderButton::text, "Default" }, prevB { HeaderButton::arrowL }, nextB { HeaderButton::arrowR },
+                 aB { HeaderButton::ab, "A" }, bB { HeaderButton::ab, "B" }, moreB { HeaderButton::ab, String (CharPointer_UTF8 ("\xe2\x8b\xaf")) }, scB { HeaderButton::sidechain, "Side chain: off" };
+    // dry / wet: a pill that fills with the wet amount
+    struct MixPill : public Component, public SettableTooltipClient
     {
-        scBox.clear (dontSendNotification);
-        sources.clear();
-        scBox.addItem ("None", 1);
-        int sel = 1;
+        float value = 1.0f, startValue = 1.0f;
+        std::function<void()> onStart;
+        std::function<void (float)> onChange;
+        void set (float v) { v = jlimit (0.0f, 1.0f, v); if (v != value) { value = v; if (onChange) onChange (v); repaint(); } }
+        void paint (Graphics& g) override
+        {
+            auto& c = P();
+            auto r = getLocalBounds().toFloat().reduced (0.5f);
+            g.setColour (c.bg0.withAlpha (0.8f)); g.fillRoundedRectangle (r, 5.0f);
+            { Graphics::ScopedSaveState ss (g);
+              Path clip; clip.addRoundedRectangle (r, 5.0f); g.reduceClipRegion (clip);
+              g.setColour (c.accent.withAlpha (0.55f)); g.fillRect (r.withWidth (r.getWidth() * value)); }
+            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (r, 5.0f, 1.0f);
+            g.setColour (c.text); g.setFont (FontOptions (11.0f, Font::bold));
+            g.drawText ("Mix " + String (roundToInt (value * 100.0f)) + "%", r, Justification::centred);
+        }
+        void mouseDown (const MouseEvent&) override { startValue = value; if (onStart) onStart(); }
+        void mouseDrag (const MouseEvent& e) override
+        {
+            auto d = (float) (e.getDistanceFromDragStartX() - e.getDistanceFromDragStartY()) / (e.mods.isShiftDown() ? 600.0f : 150.0f);
+            set (startValue + d);
+        }
+        void mouseDoubleClick (const MouseEvent&) override { if (onStart) onStart(); set (1.0f); }
+        void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { set (value + (w.deltaY > 0 ? 0.05f : -0.05f)); }
+    } mix;
+    Rectangle<int> latencyArea;
+    int latencySamples = 0;
+    String presetName { "Default" };
+    MemoryBlock abState[2];
+    int abSlot = 0;
+
+    void timerCallback() override
+    {
+        // follow changes made elsewhere (bypass from the mixer, latency, side chain)
+        auto lat = ext != nullptr && ext->getAudioPluginInstance() != nullptr ? ext->getAudioPluginInstance()->getLatencySamples() : 0;
+        if (lat != latencySamples) { latencySamples = lat; resized(); repaint(); }
+        updateLabels();
+        power.repaint();
+    }
+
+    void updateLabels()
+    {
+        power.lit = [this] { return plugin.isEnabled(); };
+        aB.lit = [this] { return abSlot == 0; };
+        bB.lit = [this] { return abSlot == 1; };
+        presetB.label = presetName;
+        if (plugin.canSidechain())
+        {
+            auto id = plugin.getSidechainSourceID();
+            te::Track* src = nullptr;
+            for (auto t : te::getAudioTracks (plugin.edit)) if (t->itemID == id) src = t;
+            scB.label = src != nullptr ? "SC: " + src->getName() : String ("Side chain: off");
+            scB.lit = [this] { return plugin.getSidechainSourceID().isValid(); };
+            scB.dot = [this]
+            {
+                for (auto t : te::getAudioTracks (plugin.edit)) if (t->itemID == plugin.getSidechainSourceID()) return t->getColour().isTransparent() ? P().accent : t->getColour();
+                return P().text3;
+            };
+            scB.repaint();
+        }
+        presetB.repaint();
+    }
+
+    // ---- presets
+    void showPresetMenu()
+    {
+        if (ext == nullptr) return;
+        PopupMenu m;
+        auto& d = ext->desc;
+        auto user = PluginPresets::list (d);
+        if (! user.isEmpty())
+        {
+            m.addSectionHeader ("Your presets");
+            for (auto f : user) m.addItem (f.getFileNameWithoutExtension(), [this, f] { loadPresetFile (f); });
+        }
+        auto n = ext->getNumPrograms();
+        if (n > 1)
+        {
+            PopupMenu factory;
+            for (int i = 0; i < jmin (n, 512); ++i)
+                factory.addItem (ext->getProgramName (i).isNotEmpty() ? ext->getProgramName (i) : "Program " + String (i + 1),
+                                 [this, i] { plugin.edit.getUndoManager().beginNewTransaction (plugin.getName() + ": preset");
+                                             ext->setCurrentProgram (i, true); presetName = ext->getProgramName (i); updateLabels(); });
+            m.addSubMenu ("Factory presets", factory);
+        }
+        m.addSeparator();
+        m.addItem (String (CharPointer_UTF8 ("Save preset\xe2\x80\xa6")), [this] { savePresetAs(); });
+        auto def = PluginPresets::defaultFile (d);
+        m.addItem ("Set as default (new instances open like this)", [this, def] { PluginPresets::save (*ext, def); flash ("Default saved"); });
+        m.addItem ("Clear the default", def.existsAsFile(), false, [def] { def.deleteFile(); });
+        m.addItem ("Reset to factory settings", [this] { resetToFactory(); });
+        m.addSeparator();
+        m.addItem ("Copy settings", [this] { SystemClipboard::copyTextToClipboard ("MAXPLUGINSTATE:" + PluginPresets::stateOf (*ext)); });
+        m.addItem ("Paste settings", [this]
+        {
+            auto t = SystemClipboard::getTextFromClipboard();
+            if (! t.startsWith ("MAXPLUGINSTATE:")) return;
+            MemoryBlock mb;
+            if (mb.fromBase64Encoding (t.fromFirstOccurrenceOf (":", false, false)))
+                if (auto* pi = ext->getAudioPluginInstance()) { pi->setStateInformation (mb.getData(), (int) mb.getSize()); ext->flushPluginStateToValueTree(); }
+        });
+        m.addItem ("Show presets folder", [d] { PluginPresets::dirFor (d).revealToUser(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&presetB));
+    }
+
+    void loadPresetFile (const File& f)
+    {
+        plugin.edit.getUndoManager().beginNewTransaction (plugin.getName() + ": preset");
+        if (PluginPresets::load (*ext, f)) { presetName = f.getFileNameWithoutExtension(); mix.value = ext->wetGain != nullptr ? ext->wetGain->getCurrentValue() : 1.0f; mix.repaint(); updateLabels(); }
+    }
+
+    void savePresetAs()
+    {
+        auto* aw = new AlertWindow ("Save preset", "A name for this preset of " + plugin.getName() + ":", MessageBoxIconType::NoIcon);
+        aw->addTextEditor ("name", presetName == "Default" ? String() : presetName);
+        aw->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
+        aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+        aw->enterModalState (true, ModalCallbackFunction::create ([this, aw, sp = SafePointer<PluginFrame> (this)] (int r)
+        {
+            auto name = File::createLegalFileName (aw->getTextEditorContents ("name").trim());
+            if (r == 1 && sp != nullptr && name.isNotEmpty())
+            {
+                PluginPresets::save (*ext, PluginPresets::dirFor (ext->desc).getChildFile (name + ".maxpreset"));
+                presetName = name; updateLabels();
+            }
+        }), true);
+    }
+
+    void stepPreset (int dir)
+    {
+        if (ext == nullptr) return;
+        auto user = PluginPresets::list (ext->desc);
+        if (! user.isEmpty())
+        {
+            int cur = -1;
+            for (int i = 0; i < user.size(); ++i) if (user[i].getFileNameWithoutExtension() == presetName) cur = i;
+            loadPresetFile (user[(cur + dir + user.size()) % user.size()]);
+            return;
+        }
+        auto n = ext->getNumPrograms();
+        if (n > 1)
+        {
+            auto i = (ext->getCurrentProgram() + dir + n) % n;
+            ext->setCurrentProgram (i, true);
+            presetName = ext->getProgramName (i);
+            updateLabels();
+        }
+    }
+
+    void resetToFactory()
+    {
+        if (auto* pi = ext->getAudioPluginInstance())
+        {
+            plugin.edit.getUndoManager().beginNewTransaction (plugin.getName() + ": reset");
+            for (auto* prm : pi->getParameters()) prm->setValueNotifyingHost (prm->getDefaultValue());
+            ext->flushPluginStateToValueTree();
+            presetName = "Default"; updateLabels();
+        }
+    }
+
+    // A / B: the slot you leave keeps its settings, the slot you go to brings its own back
+    void switchAB (int slot)
+    {
+        if (ext == nullptr || slot == abSlot) return;
+        auto* pi = ext->getAudioPluginInstance();
+        if (pi == nullptr) return;
+        pi->getStateInformation (abState[abSlot]);
+        if (abState[slot].getSize() > 0) pi->setStateInformation (abState[slot].getData(), (int) abState[slot].getSize());
+        else abState[slot] = abState[abSlot];          // first time: B starts as a copy of A
+        abSlot = slot;
+        ext->flushPluginStateToValueTree();
+        updateLabels(); aB.repaint(); bB.repaint();
+    }
+
+    // ---- side chain: a menu of tracks with their colours
+    void showSidechainMenu()
+    {
+        PopupMenu m;
+        m.addItem ("Off", true, ! plugin.getSidechainSourceID().isValid(), [this] { plugin.setSidechainSourceID ({}); updateLabels(); });
+        m.addSeparator();
         auto owner = plugin.getOwnerTrack();
         for (auto t : te::getAudioTracks (plugin.edit))
         {
             if (t == owner) continue;
-            sources.add (t->itemID);
-            scBox.addItem (t->getName(), sources.size() + 1);
-            if (plugin.getSidechainSourceID() == t->itemID) sel = sources.size() + 1;
+            PopupMenu::Item it (t->getName());
+            it.setColour ((t->getColour().isTransparent() ? P().accent : t->getColour()).brighter (0.3f));
+            it.setTicked (plugin.getSidechainSourceID() == t->itemID);
+            auto id = t->itemID;
+            it.setAction ([this, id] { plugin.setSidechainSourceID (id); plugin.guessSidechainRouting(); updateLabels(); });
+            m.addItem (it);
         }
-        scBox.setSelectedId (sel, dontSendNotification);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&scB));
+    }
+
+    void showMoreMenu()
+    {
+        PopupMenu m;
+        m.addItem ("Generic controls (every parameter as a slider)", [this] { showGenericControls (&plugin); });
+        if (ext != nullptr)
+            m.addItem ("Randomize settings", [this]
+            {
+                if (auto* pi = ext->getAudioPluginInstance())
+                {
+                    plugin.edit.getUndoManager().beginNewTransaction (plugin.getName() + ": randomize");
+                    Random r;
+                    for (auto* prm : pi->getParameters())
+                        if (prm->isAutomatable() && ! prm->isMetaParameter() && prm->getName (32).containsIgnoreCase ("bypass") == false
+                             && prm->getName (32).containsIgnoreCase ("volume") == false && prm->getName (32).containsIgnoreCase ("output") == false)
+                            prm->setValueNotifyingHost (r.nextFloat());
+                    ext->flushPluginStateToValueTree();
+                    presetName = "Random"; updateLabels();
+                }
+            });
+        m.addItem (String (CharPointer_UTF8 ("Rename\xe2\x80\xa6")), [this]
+        {
+            auto* aw = new AlertWindow ("Rename plugin", "A name for this plugin (empty = its own name):", MessageBoxIconType::NoIcon);
+            aw->addTextEditor ("name", plugin.getCustomName());
+            aw->addButton ("OK", 1, KeyPress (KeyPress::returnKey));
+            aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+            aw->enterModalState (true, ModalCallbackFunction::create ([this, aw, sp = SafePointer<PluginFrame> (this)] (int r)
+            {
+                if (r == 1 && sp != nullptr)
+                {
+                    plugin.setCustomName (aw->getTextEditorContents ("name"));
+                    if (auto* w = findParentComponentOfClass<DocumentWindow>()) w->setName (plugin.getDisplayName());
+                }
+            }), true);
+        });
+        if (ext != nullptr)
+            m.addItem ("Reload plugin", [this] { ext->forceFullReinitialise(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&moreB));
+    }
+
+    void flash (const String& msg)
+    {
+        auto old = presetName;
+        presetB.label = msg; presetB.repaint();
+        Timer::callAfterDelay (1200, [sp = SafePointer<PluginFrame> (this), old] { if (sp != nullptr) { sp->presetB.label = old; sp->presetB.repaint(); } });
     }
 };
 
@@ -374,6 +741,17 @@ struct GenericPluginPanel : public Component
     InternalPluginEditor editor;
     Viewport viewport;
 };
+
+inline void showGenericControls (te::Plugin::Ptr plugin)
+{
+    DialogWindow::LaunchOptions o;
+    o.dialogTitle = plugin->getName() + " - controls";
+    o.dialogBackgroundColour = P().bg1;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    o.content.setOwned (new GenericPluginPanel (plugin));
+    o.launchAsync();
+}
 
 //==============================================================================
 // Plugins are scanned in a separate process: a plugin that crashes while being

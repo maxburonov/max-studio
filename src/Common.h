@@ -666,3 +666,72 @@ namespace IDs
     MS_ID (trackIcon)
     #undef MS_ID
 }
+
+//==============================================================================
+// App-wide settings (theme, quick fx, backups…)
+struct Settings
+{
+    static PropertiesFile& get()
+    {
+        static std::unique_ptr<PropertiesFile> pf = []
+        {
+            PropertiesFile::Options o;
+            o.applicationName = "Max Studio";
+            o.filenameSuffix = ".settings";
+            o.folderName = "Max Studio";
+            o.osxLibrarySubFolder = "Application Support";
+            return std::make_unique<PropertiesFile> (o);
+        }();
+        return *pf;
+    }
+
+    static File appDataDir()
+    {
+        auto d = File::getSpecialLocation (File::userApplicationDataDirectory)
+                    #if JUCE_MAC
+                     .getChildFile ("Application Support")
+                    #endif
+                     .getChildFile ("Max Studio");
+        d.createDirectory();
+        return d;
+    }
+
+    static File userDir()
+    {
+        auto d = File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Max Studio");
+        d.createDirectory();
+        return d;
+    }
+
+    static File projectsDir()       { auto d = userDir().getChildFile ("Projects");          d.createDirectory(); return d; }
+    static File templatesDir()      { auto d = userDir().getChildFile ("Templates");         d.createDirectory(); return d; }
+    static File unsavedBackupDir()  { auto d = userDir().getChildFile ("Unsaved Backups");   d.createDirectory(); return d; }
+    static File samplesDir()        { auto d = userDir().getChildFile ("Samples");           d.createDirectory(); return d; }
+
+    static StringArray quickFx()
+    {
+        StringArray a;
+        a.addTokens (get().getValue ("quickFx", ""), "\n", {});
+        a.removeEmptyStrings();
+        return a;
+    }
+    static void setQuickFx (const StringArray& a)  { get().setValue ("quickFx", a.joinIntoString ("\n")); get().saveIfNeeded(); }
+
+    static StringArray recentFx()
+    {
+        StringArray a;
+        a.addTokens (get().getValue ("recentFx", ""), "\n", {});
+        a.removeEmptyStrings();
+        return a;
+    }
+    static void pushRecentFx (const String& id)
+    {
+        auto a = recentFx();
+        a.removeString (id);
+        a.insert (0, id);
+        while (a.size() > 8) a.remove (a.size() - 1);
+        get().setValue ("recentFx", a.joinIntoString ("\n"));
+        get().saveIfNeeded();
+    }
+};
+

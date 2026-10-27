@@ -207,7 +207,13 @@ private:
             {
                 auto state = MaxBridge::readBlob (in);
                 { const ScopedLock sl (lock); if (proc != nullptr && state.getSize() > 0) proc->setStateInformation (state.getData(), (int) state.getSize()); }
-                reply (type, id);
+                // send every parameter's new value back, so the host shows them at once
+                reply (type, id, [&] (MemoryOutputStream& o)
+                {
+                    auto params = proc != nullptr ? proc->getParameters() : Array<AudioProcessorParameter*>();
+                    o.writeInt (params.size());
+                    for (auto* prm : params) o.writeFloat (prm->getValue());
+                });
                 break;
             }
             case MaxBridge::showEditor:

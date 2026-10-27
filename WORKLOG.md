@@ -444,3 +444,15 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   grafdan olib tashlash - ixtiyoriy. Settings > Performance bo'limi.
 - Keyingi katta qadam: anticipative FX processing (Reaper'ning asosiy siri) - arm qilinmagan treklar oldindan katta
   bloklarda boshqa yadrolarda hisoblanadi.
+
+## 76. Plugin oynasi va tezkor his
+- Plugin oynasi header'i yangidan: yumaloq power (bypass, yashil = ishlayapti), preset menyusi (o'z presetlaringiz,
+  zavod presetlari, Save preset, **Set as default** - yangi nusxalar shu sozlama bilan ochiladi, Clear default,
+  Reset to factory, Copy/Paste settings, presets papkasi), ◀ ▶ presetlar bo'ylab, A | B solishtirish,
+  Side chain - trek rangidagi nuqta bilan menyu, Mix (dry/wet) pill - sudrash/g'ildirak, double-click = 100%,
+  PDC (latency) yozuvi, ⋯ menyu: Generic controls, Randomize, Rename, Reload.
+- Presetlar: app-data/Presets/<Ishlab chiqaruvchi - Plagin>/*.maxpreset; "_default.maxpreset" yangi nusxaga qo'llanadi.
+  Self-test: default 0.25 saqlandi -> yangi nusxa 0.25 bilan ochildi.
+- Max Bridge: holat tiklanganda parametr qiymatlari darhol qaytadi.
+- Tezkor his: mixer 200 -> 120 ms, oyna fade 160 -> 90 ms, plagin oynasi kechikishsiz ochiladi (80 ms kutish yo'q),
+  Quick Actions qadamlari orasida pauza yo'q.

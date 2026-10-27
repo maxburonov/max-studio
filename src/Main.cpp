@@ -498,6 +498,22 @@ public:
                     mover.f = [this] { auto& tr = project.getEdit().getTransport(); tr.setPosition (tr.getPosition() + te::TimeDuration::fromSeconds (1.0 / 60.0)); };
                     mover.startTimerHz (60);
                 });
+                if (shot.contains ("pluginwin")) Timer::callAfterDelay (1200, [this]
+                {
+                    BridgedVST3Format fmt;
+                    OwnedArray<PluginDescription> found;
+                    fmt.findAllTypesForFile (found, "test:gain");
+                    if (found.isEmpty()) { std::cout << "PLUGINWIN no scan" << std::endl; return; }
+                    project.engine.getPluginManager().knownPluginList.addType (*found[0]);
+                    auto tracks = te::getAudioTracks (project.getEdit());
+                    if (tracks.isEmpty()) return;
+                    PluginChoice ch; ch.xmlType = te::ExternalPlugin::xmlTypeName; ch.desc = *found[0]; ch.name = found[0]->name;
+                    if (auto pl = ch.create (project.getEdit()))
+                    {
+                        tracks.getFirst()->pluginList.insertPlugin (pl, 0, nullptr);
+                        Timer::callAfterDelay (800, [pl] { pl->showWindowExplicitly(); });
+                    }
+                });
                 if (shot.contains ("undohist")) Timer::callAfterDelay (900, [this]
                 {
                     auto& um = project.getEdit().getUndoManager();
@@ -1061,8 +1077,8 @@ public:
         // slide a picture of the mixer (not dozens of live strips): smooth even with many plugins
         mixer.setBufferedToImage (true);
         Desktop::getInstance().getAnimator().animateComponent (&mixer, mixerVisible ? area : area.translated (0, area.getHeight()),
-                                                               1.0f, 200, false, 0.0, 1.0);
-        Timer::callAfterDelay (230, [sp = SafePointer<MixerView> (&mixer), vis = mixerVisible]
+                                                               1.0f, 120, false, 0.0, 1.0);
+        Timer::callAfterDelay (140, [sp = SafePointer<MixerView> (&mixer), vis = mixerVisible]
         {
             if (sp == nullptr) return;
             sp->setBufferedToImage (false);
@@ -1869,6 +1885,44 @@ public:
                 else info = "load failed: " + err;
             }
             check (ok, "Max Bridge runs a plugin in its own process (" + info + ")");
+        }
+        // plugin presets: "Set as default" -> a new instance of the plugin opens with those settings
+        {
+            BridgedVST3Format fmt;
+            OwnedArray<PluginDescription> found;
+            fmt.findAllTypesForFile (found, "test:gain");
+            String info = "no plugin";
+            bool ok = false;
+            auto tracks = te::getAudioTracks (e);
+            if (! found.isEmpty() && ! tracks.isEmpty())
+            {
+                project.engine.getPluginManager().knownPluginList.addType (*found[0]);
+                PluginChoice ch; ch.xmlType = te::ExternalPlugin::xmlTypeName; ch.desc = *found[0]; ch.name = found[0]->name;
+                PluginPresets::defaultFile (ch.desc).deleteFile();
+                auto first = dynamic_cast<te::ExternalPlugin*> (ch.create (e).get());
+                if (first != nullptr)
+                {
+                    tracks.getFirst()->pluginList.insertPlugin (*first, 0, nullptr);
+                    auto* pi = first->getAudioPluginInstance();
+                    float fresh = pi != nullptr ? pi->getParameters()[0]->getValue() : -1.0f;
+                    if (pi != nullptr) pi->getParameters()[0]->setValueNotifyingHost (0.25f);
+                    Thread::sleep (50);
+                    PluginPresets::save (*first, PluginPresets::defaultFile (ch.desc));
+                    auto second = dynamic_cast<te::ExternalPlugin*> (ch.create (e).get());
+                    float opened = -1.0f;
+                    if (second != nullptr)
+                    {
+                        tracks.getFirst()->pluginList.insertPlugin (*second, 1, nullptr);
+                        if (auto* p2 = second->getAudioPluginInstance()) opened = p2->getParameters()[0]->getValue();
+                        second->deleteFromParent();
+                    }
+                    first->deleteFromParent();
+                    PluginPresets::defaultFile (ch.desc).deleteFile();
+                    ok = std::abs (fresh - 0.5f) < 0.001f && std::abs (opened - 0.25f) < 0.001f;
+                    info = "new instance " + String (fresh, 2) + ", after Set as default (0.25): " + String (opened, 2);
+                }
+            }
+            check (ok, "plugin opens with its saved default (" + info + ")");
         }
         // Customize Toolbar opens (it used to crash on open)
         {
@@ -4161,7 +4215,7 @@ private:
             if (fade && ! firstPass)
             {
                 c->setAlpha (0.0f);
-                d.getAnimator().fadeIn (c, 160);
+                d.getAnimator().fadeIn (c, 90);
             }
         }
         firstPass = false;

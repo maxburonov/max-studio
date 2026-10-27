@@ -232,7 +232,12 @@ public:
     void setStateInformation (const void* data, int size) override
     {
         MemoryBlock b (data, (size_t) size);
-        connection.request (MaxBridge::setState, [&] (MemoryOutputStream& o) { MaxBridge::writeBlob (o, b); }, 10000);
+        if (auto r = connection.request (MaxBridge::setState, [&] (MemoryOutputStream& o) { MaxBridge::writeBlob (o, b); }, 10000))
+        {
+            MemoryInputStream in (*r, false);
+            auto n = in.getNumBytesRemaining() >= 4 ? in.readInt() : 0;
+            for (int i = 0; i < n && i < params.size() && ! in.isExhausted(); ++i) params[i]->fromBridge (in.readFloat());
+        }
     }
 
     void showWindow (bool show) { connection.post (show ? MaxBridge::showEditor : MaxBridge::hideEditor); }

@@ -49,7 +49,7 @@ namespace QuickMacros
         if (index >= m.steps.size()) return;
         if (auto id = idForName (cm, m.steps[index])) cm.invokeDirectly (id, false);
         if (index + 1 < m.steps.size())
-            Timer::callAfterDelay (30, [&cm, m, index] { run (cm, m, index + 1); });
+            MessageManager::callAsync ([&cm, m, index] { run (cm, m, index + 1); });
     }
 }
 

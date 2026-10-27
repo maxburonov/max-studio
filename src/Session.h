@@ -4,74 +4,6 @@
 #include "Plugins.h"
 
 //==============================================================================
-// App-wide settings (theme, quick fx, backups…)
-struct Settings
-{
-    static PropertiesFile& get()
-    {
-        static std::unique_ptr<PropertiesFile> pf = []
-        {
-            PropertiesFile::Options o;
-            o.applicationName = "Max Studio";
-            o.filenameSuffix = ".settings";
-            o.folderName = "Max Studio";
-            o.osxLibrarySubFolder = "Application Support";
-            return std::make_unique<PropertiesFile> (o);
-        }();
-        return *pf;
-    }
-
-    static File appDataDir()
-    {
-        auto d = File::getSpecialLocation (File::userApplicationDataDirectory)
-                    #if JUCE_MAC
-                     .getChildFile ("Application Support")
-                    #endif
-                     .getChildFile ("Max Studio");
-        d.createDirectory();
-        return d;
-    }
-
-    static File userDir()
-    {
-        auto d = File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Max Studio");
-        d.createDirectory();
-        return d;
-    }
-
-    static File projectsDir()       { auto d = userDir().getChildFile ("Projects");          d.createDirectory(); return d; }
-    static File templatesDir()      { auto d = userDir().getChildFile ("Templates");         d.createDirectory(); return d; }
-    static File unsavedBackupDir()  { auto d = userDir().getChildFile ("Unsaved Backups");   d.createDirectory(); return d; }
-    static File samplesDir()        { auto d = userDir().getChildFile ("Samples");           d.createDirectory(); return d; }
-
-    static StringArray quickFx()
-    {
-        StringArray a;
-        a.addTokens (get().getValue ("quickFx", ""), "\n", {});
-        a.removeEmptyStrings();
-        return a;
-    }
-    static void setQuickFx (const StringArray& a)  { get().setValue ("quickFx", a.joinIntoString ("\n")); get().saveIfNeeded(); }
-
-    static StringArray recentFx()
-    {
-        StringArray a;
-        a.addTokens (get().getValue ("recentFx", ""), "\n", {});
-        a.removeEmptyStrings();
-        return a;
-    }
-    static void pushRecentFx (const String& id)
-    {
-        auto a = recentFx();
-        a.removeString (id);
-        a.insert (0, id);
-        while (a.size() > 8) a.remove (a.size() - 1);
-        get().setValue ("recentFx", a.joinIntoString ("\n"));
-        get().saveIfNeeded();
-    }
-};
-
-//==============================================================================
 // A plugin entry the user can pick (external or built-in)
 struct PluginChoice
 {
@@ -178,7 +110,18 @@ struct PluginChoice
     te::Plugin::Ptr create (te::Edit& edit) const
     {
         if (xmlType == te::ExternalPlugin::xmlTypeName)
+        {
+            // a plugin with a saved default opens with it ("Set as default" in its window)
+            auto def = PluginPresets::defaultFile (desc);
+            if (def.existsAsFile())
+            {
+                auto v = te::ExternalPlugin::create (edit.engine, desc);
+                auto st = PluginPresets::stateFromFile (def);
+                if (st.isNotEmpty()) v.setProperty (te::IDs::state, st, nullptr);
+                return edit.getPluginCache().createNewPlugin (v);
+            }
             return edit.getPluginCache().createNewPlugin (xmlType, desc);
+        }
 
         PluginDescription d;
         d.name = name;
@@ -411,13 +354,16 @@ namespace TrackHelpers
     // some plugins (AUv3, large VST3s) finish loading a moment after insertion
     inline void openWhenReady (te::Plugin::Ptr p, int attempt)
     {
-        Timer::callAfterDelay (attempt == 0 ? 80 : 250, [p, attempt]
+        auto open = [p, attempt]
         {
             if (p->getOwnerList() == nullptr) return;          // removed meanwhile
             p->showWindowExplicitly();
             if (p->windowState != nullptr && ! p->windowState->isWindowShowing() && attempt < 12)
                 openWhenReady (p, attempt + 1);
-        });
+        };
+        // the first try right away (next message), later ones wait for slow loaders
+        if (attempt == 0) MessageManager::callAsync (open);
+        else Timer::callAfterDelay (200, open);
     }
 
     // Inserts the plugin and (by default) opens its window right away, so it is
