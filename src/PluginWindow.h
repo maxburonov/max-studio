@@ -378,6 +378,8 @@ struct GenericPluginPanel : public Component
 //==============================================================================
 // Plugins are scanned in a separate process: a plugin that crashes while being
 // scanned (some copy-protected or broken VST3/AU) can't take Max Studio down.
+bool maxPerfFlag (const char* key, bool def);     // Settings > Performance (defined in Main.cpp)
+
 class MaxEngineBehaviour : public te::EngineBehaviour
 {
 public:
@@ -392,6 +394,9 @@ public:
         return l;
     }
     bool canScanPluginsOutOfProcess() override { return true; }
+    // Reaper-like efficiency (Settings > Performance)
+    bool enableReadAheadForTimeStretchNodes() override { return maxPerfFlag ("perf.readAhead", true); }
+    bool shouldBypassedPluginsBeRemovedFromPlaybackGraph() override { return maxPerfFlag ("perf.dropBypassed", false); }
 };
 
 //==============================================================================

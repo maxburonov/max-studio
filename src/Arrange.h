@@ -277,7 +277,17 @@ private:
         return ts.toTime (te::BeatPosition::fromBeats (beats)).inSeconds();
     }
 
-    void timerCallback() override { repaint(); }
+    void timerCallback() override
+    {
+        if (! isShowing()) return;
+        auto& tr = project.getEdit().getTransport();
+        gate.add (view.startSec).add (view.pxPerSec).add (getWidth()).add (tr.looping.get())
+            .add (tr.getLoopRange().getStart().inSeconds()).add (tr.getLoopRange().getEnd().inSeconds())
+            .add (std::round (view.secToX (tr.getPosition().inSeconds()))).add (view.snap).add (view.gridBeats)
+            .add (view.marqueeStart).add (view.marqueeEnd).add (isMouseOver());
+        if (gate.changed (1000.0)) repaint();
+    }
+    RedrawGate gate;
 };
 
 //==============================================================================
@@ -917,6 +927,47 @@ private:
 };
 
 //==============================================================================
+//==============================================================================
+// Reaper draws waveforms from ready peak images; here every clip keeps its last drawing as an image, so
+// the moving playhead (and anything else drawn over the clips) only copies it instead of drawing the
+// waveform again. The image is redrawn when the clip repaints itself or anything it shows changes.
+struct ClipImageCache : public CachedComponentImage
+{
+    ClipImageCache (Component& c, std::function<uint64()> keyFn) : owner (c), visualKey (std::move (keyFn)) {}
+
+    void paint (Graphics& g) override
+    {
+        auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+        auto bounds = owner.getLocalBounds();
+        auto ib = bounds * scale;
+        auto key = visualKey ? visualKey() : 0;
+        if (image.isNull() || image.getBounds() != ib || key != lastKey) { valid = false; lastKey = key; }
+        if (image.isNull() || image.getBounds() != ib)
+            image = Image (Image::ARGB, jmax (1, ib.getWidth()), jmax (1, ib.getHeight()), true,
+                           *g.getInternalContext().getPreferredImageTypeForTemporaryImages());
+        if (! valid)
+        {
+            image.clear (image.getBounds());
+            Graphics ig (image);
+            ig.addTransform (AffineTransform::scale (scale));
+            owner.paintEntireComponent (ig, true);
+            valid = true;
+        }
+        g.setColour (Colours::black.withAlpha (owner.getAlpha()));
+        g.drawImageTransformed (image, AffineTransform::scale ((float) bounds.getWidth() / (float) jmax (1, ib.getWidth()),
+                                                               (float) bounds.getHeight() / (float) jmax (1, ib.getHeight())), false);
+    }
+    bool invalidateAll() override { valid = false; return true; }
+    bool invalidate (const Rectangle<int>&) override { valid = false; return true; }
+    void releaseResources() override { image = Image(); valid = false; }
+
+    Component& owner;
+    std::function<uint64()> visualKey;
+    Image image;
+    bool valid = false;
+    uint64 lastKey = 0;
+};
+
 class ClipView : public Component
 {
 public:
@@ -2102,6 +2153,29 @@ public:
     }
 
 private:
+    void resized() override
+    {
+        const bool small = (int64) getWidth() * getHeight() <= 2500000 && Settings::get().getBoolValue ("perf.clipCache", true);
+        if (small && getCachedComponentImage() == nullptr)
+            setCachedComponentImage (new ClipImageCache (*this, [this] { return visualKey(); }));
+        else if (! small && getCachedComponentImage() != nullptr)
+            setCachedComponentImage (nullptr);
+    }
+
+    // everything outside the clip's own state that changes how it looks
+    uint64 visualKey()
+    {
+        RedrawGate k;
+        auto* t = clip->getTrack();
+        bool inMarquee = t != nullptr && view.marqueeTracks.count (t->itemID) > 0;
+        k.add (project.getSelection().isSelected (clip.get())).add (view.waveScale).add (view.pxPerSec)
+         .add (inMarquee ? view.marqueeStart : -1.0).add (inMarquee ? view.marqueeEnd : -1.0)
+         .add ((int64) P().bg0.getARGB()).add ((int64) P().accent.getARGB()).add (ThemeManager::get().isLogicTheme())
+         .add ((int) hoverZone).add ((int) mode).add (playingNow).add (slipping).add (isMouseOver())
+         .add (t != nullptr && t->isMuted (true)).add (view.snap).add (view.gridBeats);
+        return k.peekKey();
+    }
+
     // the main window's Item menu, so every Item function is on the clip's right-click too
 public:
     static inline std::function<PopupMenu()> itemMenu;

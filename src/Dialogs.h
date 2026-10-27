@@ -674,6 +674,11 @@ public:
             { "followChordsOnDrop", "...and the chord track, when there is one", "A loop is cut at the chord changes and follows them", {}, 1 },
             { "ai.nameOnDrop", "AI names, icons and colours new tracks from their sound", "Kick, Snare, Vocals, Bass... when an audio file is dropped on empty space", {}, 1 },
         }), true);
+        tabs.addTab ("Performance", P().bg2, new OptionsPage ("Performance (applies when the project is reopened)", {
+            { "perf.readAhead", "Read stretched / warped audio ahead on a background thread", "Like Reaper's media buffer: less work on the audio thread for time-stretched clips", {}, 1 },
+            { "perf.dropBypassed", "Bypassed plugins use no CPU at all", "They are taken out of the audio graph (switching bypass rebuilds it, which can click once)", {}, 0 },
+            { "animateWindows", "Windows fade in", "Turn off for the snappiest feel", {}, 1 },
+        }), true);
         tabs.addTab ("Appearance", P().bg2, new Appearance (p), true);
         tabs.addTab ("Audio", P().bg2, new AudioDeviceSelectorComponent (p.engine.getDeviceManager().deviceManager, 0, 64, 0, 64, true, true, true, false), true);
         tabs.addTab ("Plugins", P().bg2, new PluginListComponent (p.engine.getPluginManager().pluginFormatManager,

@@ -457,6 +457,36 @@ private:
 };
 
 //==============================================================================
+//==============================================================================
+// Reaper-style redraw: a view repaints only when what it shows has changed (plus once in a while, for
+// edits it can't see). Idle = nothing drawn, so the app costs almost no CPU when you aren't playing.
+struct RedrawGate
+{
+    uint64 key = 0x9e3779b97f4a7c15ull;
+    RedrawGate& add (double v) { int64 bits; std::memcpy (&bits, &v, sizeof (bits)); mix ((uint64) bits); return *this; }
+    RedrawGate& add (int64 v)  { mix ((uint64) v); return *this; }
+    RedrawGate& add (int v)    { mix ((uint64) (int64) v); return *this; }
+    RedrawGate& add (bool v)   { mix (v ? 0x51ull : 0x17ull); return *this; }
+    RedrawGate& add (const String& v) { mix ((uint64) v.hashCode64()); return *this; }
+
+    uint64 peekKey() const { return key; }
+
+    // true when the key differs from the last call's (or maxAgeMs went by): then draw
+    bool changed (double maxAgeMs = 1000.0)
+    {
+        auto now = Time::getMillisecondCounterHiRes();
+        bool c = key != lastKey || now - lastDraw > maxAgeMs;
+        if (c) { lastKey = key; lastDraw = now; }
+        key = 0x9e3779b97f4a7c15ull;
+        return c;
+    }
+
+private:
+    uint64 lastKey = 0;
+    double lastDraw = 0;
+    void mix (uint64 v) { key = (key ^ v) * 1099511628211ull; key ^= key >> 29; }
+};
+
 namespace UI
 {
     inline void roundedFill (Graphics& g, Rectangle<float> r, Colour c, float rad = 5.0f)

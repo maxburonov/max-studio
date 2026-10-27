@@ -432,3 +432,15 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Sudrash setkaga yopishadi, Shift = setkasiz; marker qo'shnisidan o'tib ketmaydi.
 - Shift+W: sichqoncha turgan audio klipga (yoki tanlangan klipda playhead joyiga) marker - ovoz darhol eng yaqin setkaga.
   (⌥⌘-klik ham, audio editor'da double-click ham shunday.)
+
+## 75. Tezlik: Reaper usullari (o'lchab qilindi)
+- O'lchov (Linux test mashinasi, demo loyiha): ishga tushish ~0.48 s gacha birinchi chizish. Bo'sh turganda CPU 11% -> 3.2%.
+- "RedrawGate": ko'rinish faqat ko'rsatadigan narsasi o'zgarganda chiziladi (Reaper kabi). Display (LCD), ruler,
+  tempo lane, yuqori panel endi har doim 30 Hz bilan emas, faqat o'zgarishda (+ sekundiga 1 marta nazorat).
+- Master analizator: 3 s jimlikdan keyin sekundiga 1 marta chiziladi (oldin doim 24 Hz).
+- Klip rasm keshi: har klip oxirgi chizilgan rasmini saqlaydi (playhead o'tganda waveform qayta chizilmaydi), tanlov /
+  marquee / zoom / tema o'zgarsa yangilanadi; juda katta kliplar keshlanmaydi.
+- Engine: stretch qilingan audio oldindan fon oqimida o'qiladi (Reaper media buffer kabi); bypass qilingan plaginlarni
+  grafdan olib tashlash - ixtiyoriy. Settings > Performance bo'limi.
+- Keyingi katta qadam: anticipative FX processing (Reaper'ning asosiy siri) - arm qilinmagan treklar oldindan katta
+  bloklarda boshqa yadrolarda hisoblanadi.

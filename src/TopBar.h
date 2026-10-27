@@ -755,7 +755,20 @@ private:
         });
     }
 
-    void timerCallback() override { commitTapIfIdle(); repaint(); }
+    void timerCallback() override
+    {
+        commitTapIfIdle();
+        if (! isShowing() || project.getEditPtr() == nullptr) return;
+        auto& e = project.getEdit();
+        auto& t = e.getTransport();
+        auto pos = t.getPosition();
+        gate.add (std::round (pos.inSeconds() * 1000.0)).add (t.isPlaying()).add (t.isRecording()).add (t.looping.get())
+            .add (t.getLoopRange().getStart().inSeconds()).add (t.getLoopRange().getEnd().inSeconds())
+            .add (e.tempoSequence.getTempoAt (pos).getBpm()).add (e.clickTrackEnabled.get()).add ((int) e.getCountInMode())
+            .add (e.recordingPunchInOut.get()).add (isMouseOver (true)).add (getWidth());
+        if (gate.changed (500.0)) repaint();
+    }
+    RedrawGate gate;
 };
 
 //==============================================================================
@@ -1120,6 +1133,7 @@ private:
     Project& project;
     std::optional<te::TimePosition> lastLocate, stoppedAt;
     bool wasPlaying = false;
+    RedrawGate leftGate;
     te::TimePosition lastSeen;
     double lastTick = 0;
     IconButton libB { IconButton::library }, inspB { IconButton::inspector }, helpB { IconButton::help }, toolB { IconButton::toolbar },
@@ -1194,6 +1208,7 @@ private:
         lastSeen = pos;
         lastTick = now;
         quickFx.onClick = [this] { if (onQuickFx) onQuickFx(); };
-        repaint (getLocalBounds().removeFromLeft (220));
+        leftGate.add (t.isPlaying()).add (t.isRecording()).add (getWidth());
+        if (leftGate.changed (1000.0)) repaint (getLocalBounds().removeFromLeft (220));
     }
 };

@@ -78,6 +78,7 @@ public:
     }
 
     float getPeakDb() const     { return jmax (peakHoldDb[0], peakHoldDb[1]); }
+    float getLevelDb() const    { return jmax (level[0], level[1]); }
     void resetPeak()            { peakHoldDb[0] = peakHoldDb[1] = -100.0f; }
 
     static float dbToY (float db, Rectangle<float> r)
@@ -2163,6 +2164,7 @@ private:
     void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override      { triggerAsyncUpdate(); }
     void valueTreeChildOrderChanged (ValueTree&, int, int) override        { triggerAsyncUpdate(); }
 
+    double lastSound = 0, lastQuietDraw = 0;
     void timerCallback() override
     {
         // a hidden strip (the mixer behind the arrange, an inspector that is closed) does no work
@@ -2190,7 +2192,14 @@ private:
             LoudnessMeter::get().update();
             SpectrumAnalyzer::get().update();
             PhaseScope::get().update();
-            repaint (lufsBox); repaint (lufsBarArea); repaint (peakArea); repaint (phaseBox);
+            // silent for a while: the read-outs don't move, so draw them only once a second
+            auto now = Time::getMillisecondCounterHiRes();
+            if (meter.getLevelDb() > -99.0f) lastSound = now;
+            if (now - lastSound < 3000.0 || now - lastQuietDraw > 1000.0)
+            {
+                lastQuietDraw = now;
+                repaint (lufsBox); repaint (lufsBarArea); repaint (peakArea); repaint (phaseBox);
+            }
         }
         if (isMaster && project.masterSelected != shownAsSelected) { shownAsSelected = project.masterSelected; repaint(); }
         // the master meter always follows the current playback context (it is made anew when a project

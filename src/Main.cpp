@@ -23,6 +23,8 @@
 #include "AIGen.h"
 #include "Stream.h"
 #include "Bridge.h"
+
+bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolValue (key, def); }
 #include "AudioEditor.h"
 #include "UndoHistory.h"
 
@@ -485,6 +487,16 @@ public:
                         for (double on : { 1.12, 2.30 }) StretchMarkers::placeAndPull (*c, on, std::round (on / beat) * beat);
                     }
                     arrange.view.pxPerSec = 300; arrange.view.defaultTrackH = 160; arrange.view.gridBeats = 1.0; arrange.view.scrollY = 0; arrange.view.changed();
+                });
+                if (shot.contains ("nocache")) Settings::get().setValue ("perf.clipCache", false);
+                if (shot.contains ("playtest")) Timer::callAfterDelay (1500, [this]
+                {
+                    arrange.view.pxPerSec = 120; arrange.view.changed();
+                    // no audio device here: move the playhead like playback does (60 times a second)
+                    struct Mover : public Timer { std::function<void()> f; void timerCallback() override { f(); } };
+                    static Mover mover;
+                    mover.f = [this] { auto& tr = project.getEdit().getTransport(); tr.setPosition (tr.getPosition() + te::TimeDuration::fromSeconds (1.0 / 60.0)); };
+                    mover.startTimerHz (60);
                 });
                 if (shot.contains ("undohist")) Timer::callAfterDelay (900, [this]
                 {
@@ -961,6 +973,7 @@ public:
     //==============================================================================
     void paint (Graphics& g) override
     {
+        if (static bool first = true; first) { first = false; if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_STARTUP", {}).isNotEmpty()) std::cout << "FIRSTPAINT " << Time::currentTimeMillis() << std::endl; }
         g.fillAll (P().bg0);
         auto sb = getLocalBounds().removeFromBottom (statusH);
         g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xff3a3a3a) : P().bg1);

@@ -227,5 +227,13 @@ private:
         m.showMenuAsync (PopupMenu::Options().withMousePosition());
     }
 
-    void timerCallback() override { if (dragIndex < 0) repaint(); }
+    void timerCallback() override
+    {
+        if (dragIndex >= 0 || ! isShowing()) return;
+        auto& tr = project.getEdit().getTransport();
+        gate.add (view.startSec).add (view.pxPerSec).add (getWidth()).add (getHeight())
+            .add (std::round (view.secToX (tr.getPosition().inSeconds()))).add (isMouseOver());
+        if (gate.changed (1000.0)) repaint();
+    }
+    RedrawGate gate;
 };
