@@ -258,6 +258,9 @@ public:
 
         // Intel-only plugins (VST3, AU, VST2): through Max Bridge (an x86-64 helper under Rosetta)
         BridgeSupport::registerFormats (project.engine.getPluginManager().pluginFormatManager);
+        // Intel plugins in the list: start one helper now, so the first one opens without the Rosetta start-up wait
+        for (auto& d : project.engine.getPluginManager().knownPluginList.getTypes())
+            if (d.pluginFormatName.contains ("(Intel)")) { BridgeSupport::SparePool::get().warmUp(); break; }
 
         // FaderPort v2: our own driver (buttons, motor fader, knob, LEDs)
         faderPort = std::make_unique<FaderPortDriver> (project);
@@ -986,6 +989,7 @@ public:
 
     ~MainComponent() override
     {
+        BridgeSupport::SparePool::get().shutdown();
         ClipView::itemMenu = nullptr;
         MasterDash::get().isPlaying = nullptr;
         ThemeManager::get().removeChangeListener (this);

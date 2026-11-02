@@ -492,3 +492,11 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   "bu yerga marker tushadi" punktir chizig'i.
 - Aniqlik tuzatildi (engine): har markerda stretcher aynan marker manbasi joyidan qayta boshlanadi, Soloist lead-in
   xatosi (12.5 ms) tuzatildi. Self-test: kech so'z beatga 4 ms aniqlikda tushadi, qo'shni so'zlar 0-7 ms ichida joyida.
+
+## 80. Max Bridge: plagin oynasi bitta oynada, qayta ochish, tezroq ochilish
+- Intel plagin oynasi endi Max Studio'ning plagin oynasi ichida ko'rinadi: helper o'z oynasini ramkasiz qilib,
+  aynan Max Studio oynasining ichki joyiga, o'sha oynadan bir qavat yuqoriga qo'yadi va oyna surilganda ergashadi;
+  Max Studio orqa fonga o'tsa yashirinadi. Plagin o'lchami helper'dan keladi, ramka o'zi moslashadi (protokol v3).
+- Yopib qayta ochish: yopilganda plagin editori butunlay yopiladi, ochilganda yangidan yaratiladi (har DAW kabi).
+- Tezlik: Rosetta'da helper ishga tushishi sekin qism - endi bitta helper oldindan ishga tushirib qo'yiladi
+  (ro'yxatda Intel plagin bo'lsa dastur ochilganda), plagin qo'shilganda darhol olinadi va yangi zaxira fonda ochiladi.

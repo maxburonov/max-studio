@@ -127,21 +127,57 @@ juce::AudioProcessorEditor* Vst2Instance::createEditor() { return nullptr; }
 #endif
 
 //==============================================================================
-class EditorWindow : public DocumentWindow
+// The plugin's window, without a frame of its own: Max Studio tells us where its plugin window's content area is
+// on screen, and we sit exactly there, one level above that window - so it looks like one window, as with any
+// native plugin. It follows when Max Studio's window moves, and hides when Max Studio is in the background.
+class EditorWindow : public Component, private ComponentListener
 {
 public:
-    EditorWindow (AudioProcessorEditor* ed, const String& name)
-        : DocumentWindow (name + "  (Intel)", Colours::black, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
+    EditorWindow (AudioProcessorEditor* ed, std::function<void (int, int)> sizeChanged)
+        : editor (ed), onSize (std::move (sizeChanged))
     {
-        setUsingNativeTitleBar (true);
-        setContentOwned (ed, true);
-        setResizable (ed->isResizable(), false);
-        setAlwaysOnTop (true);           // like the other plugin windows: stays over Max Studio
-        centreWithSize (getWidth(), getHeight());
-        setVisible (true);
-        toFront (true);
+        setOpaque (true);
+        addAndMakeVisible (*editor);
+        setSize (jmax (60, editor->getWidth()), jmax (40, editor->getHeight()));
+        editor->addComponentListener (this);
+        addToDesktop (0);           // borderless: Max Studio's plugin window is the frame
     }
-    void closeButtonPressed() override { setVisible (false); }
+    ~EditorWindow() override
+    {
+        editor->removeComponentListener (this);
+        editor = nullptr;           // the plugin's editor goes first (it may still talk to the plugin)
+    }
+
+    void place (int x, int y, bool show, int64 hostWindow, int level)
+    {
+        setTopLeftPosition (x, y);
+        if (show != isVisible()) setVisible (show);
+       #if JUCE_MAC
+        if (show)
+            if (auto* peer = getPeer())
+                if (auto* win = [(NSView*) peer->getNativeHandle() window])
+                {
+                    if ([win level] != level) [win setLevel: level];
+                    if (hostWindow > 0) [win orderWindow: NSWindowAbove relativeTo: (NSInteger) hostWindow];
+                    [win setHasShadow: NO];
+                }
+       #else
+        ignoreUnused (hostWindow, level);
+       #endif
+    }
+
+    void paint (Graphics& g) override { g.fillAll (Colours::black); }
+    void resized() override { editor->setBounds (getLocalBounds()); }
+
+private:
+    std::unique_ptr<AudioProcessorEditor> editor;
+    std::function<void (int, int)> onSize;
+    void componentMovedOrResized (Component&, bool, bool wasResized) override
+    {
+        if (! wasResized) return;
+        setSize (editor->getWidth(), editor->getHeight());
+        if (onSize) onSize (getWidth(), getHeight());
+    }
 };
 
 //==============================================================================
@@ -491,17 +527,30 @@ private:
             }
 
             case MaxBridge::showEditor:
-                if (proc != nullptr)
-                {
-                    if (window == nullptr && proc->hasEditor())
-                        if (auto* ed = proc->createEditorIfNeeded())
-                            window = std::make_unique<EditorWindow> (ed, proc->getName());
-                    if (window != nullptr) { window->setVisible (true); window->toFront (true); }
-                }
+                if (proc != nullptr && window == nullptr && proc->hasEditor())
+                    if (auto* ed = proc->createEditorIfNeeded())
+                    {
+                        auto sendSize = [this] (int w, int h)
+                        {
+                            sendMessageToCoordinator (MaxBridge::make (MaxBridge::editorSize, 0, [&] (MemoryOutputStream& o) { o.writeInt (w); o.writeInt (h); }));
+                        };
+                        window = std::make_unique<EditorWindow> (ed, sendSize);
+                        sendSize (window->getWidth(), window->getHeight());
+                    }
                 break;
             case MaxBridge::hideEditor:
-                if (window != nullptr) window->setVisible (false);
+                window = nullptr;           // closed: the next open makes a fresh editor (as every host does)
                 break;
+            case MaxBridge::editorPlace:
+            {
+                auto x = in.readInt(), y = in.readInt();
+                auto visible = in.readBool(), hostActive = in.readBool();
+                auto hostWindow = in.readInt64();
+                auto level = in.readInt();
+                if (window != nullptr)
+                    window->place (x, y, visible && (hostActive || Process::isForegroundProcess()), hostWindow, level);
+                break;
+            }
             case MaxBridge::setBypass:
                 if (auto* shm = channel.get()) shm->bypass = in.readBool() ? 1 : 0;
                 break;

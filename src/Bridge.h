@@ -5,6 +5,10 @@
 // See BRIDGE.md for the design.
 #include "bridge/BridgeShm.h"
 #include <sys/wait.h>
+#if JUCE_MAC
+ #include <objc/message.h>
+ #include <objc/runtime.h>
+#endif
 #include <signal.h>
 
 namespace BridgeSupport
@@ -58,8 +62,14 @@ namespace BridgeSupport
 class BridgeConnection : public ChildProcessCoordinator
 {
 public:
-    std::function<void (int type, MemoryInputStream&)> onUnasked;     // messages the slave sends by itself
-    std::function<void()> onLost;
+    // messages the slave sends by itself, and its end (set any time: a warm spare connection gets them later)
+    void setHandlers (std::function<void (int type, MemoryInputStream&)> unasked, std::function<void()> lost)
+    {
+        const ScopedLock sl (handlerLock);
+        onUnasked = std::move (unasked);
+        onLost = std::move (lost);
+        if (! alive && lostReported && onLost) { auto f = onLost; MessageManager::callAsync ([f] { f(); }); }
+    }
 
     ~BridgeConnection() override { watchdog.reset(); killWorkerProcess(); }
 
@@ -80,6 +90,7 @@ public:
     // starts the slave and checks it speaks our protocol
     bool start()
     {
+        if (alive) return true;            // (a warm spare is already running)
         auto exe = helperExecutable();
         if (! exe.existsAsFile()) { lastError = "Max Bridge helper not found: " + exe.getFullPathName(); return false; }
         if (! launchWorkerProcess (exe, MaxBridge::commandLineId, 8000, 0)) { lastError = "Max Bridge did not start (is Rosetta installed?)"; return false; }
@@ -162,7 +173,9 @@ private:
             }
             return;
         }
-        if (onUnasked) onUnasked (type, in);
+        std::function<void (int, MemoryInputStream&)> f;
+        { const ScopedLock sl (handlerLock); f = onUnasked; }
+        if (f) f (type, in);
     }
 
     // the pipe only notices a dead helper after the ping time-out: watch the process itself (every 50 ms)
@@ -193,33 +206,96 @@ private:
             const ScopedLock sl (pendingLock);
             for (auto& [i, p] : pending) p->done.signal();
         }
-        if (onLost) onLost();
+        std::function<void()> f;
+        { const ScopedLock sl (handlerLock); f = onLost; }
+        if (f) f();
     }
+
+    CriticalSection handlerLock;
+    std::function<void (int type, MemoryInputStream&)> onUnasked;
+    std::function<void()> onLost;
 };
+
+//==============================================================================
+// A helper process started ahead of time (Rosetta start-up is the slow part of opening an Intel plugin):
+// the next Intel plugin takes it at once, and a new spare starts in the background.
+namespace BridgeSupport
+{
+    struct SparePool
+    {
+        CriticalSection lock;
+        std::unique_ptr<BridgeConnection> spare;
+        std::atomic<bool> starting { false }, wanted { false };
+
+        static SparePool& get() { static SparePool p; return p; }
+
+        void warmUp()
+        {
+            wanted = true;
+            if (starting.exchange (true)) return;
+            Thread::launch ([this]
+            {
+                auto c = std::make_unique<BridgeConnection>();
+                if (c->start())
+                {
+                    const ScopedLock sl (lock);
+                    if (spare == nullptr) spare = std::move (c);
+                }
+                starting = false;
+            });
+        }
+
+        std::unique_ptr<BridgeConnection> take()
+        {
+            std::unique_ptr<BridgeConnection> c;
+            {
+                const ScopedLock sl (lock);
+                if (spare != nullptr && spare->isAlive()) c = std::move (spare);
+                spare.reset();
+            }
+            if (wanted) warmUp();
+            return c != nullptr ? std::move (c) : std::make_unique<BridgeConnection>();
+        }
+
+        void shutdown() { const ScopedLock sl (lock); spare.reset(); wanted = false; }
+    };
+}
 
 //==============================================================================
 class BridgedPlugin : public AudioPluginInstance
 {
 public:
-    BridgedPlugin (const PluginDescription& d, int formatKind) : desc (d), kind (formatKind)
+    BridgedPlugin (const PluginDescription& d, int formatKind, std::unique_ptr<BridgeConnection> c = {})
+        : desc (d), kind (formatKind), connPtr (c != nullptr ? std::move (c) : std::make_unique<BridgeConnection>()), connection (*connPtr)
     {
-        connection.onUnasked = [this] (int type, MemoryInputStream& in)
+        connection.setHandlers ([this] (int type, MemoryInputStream& in)
         {
             if (type == MaxBridge::latencyChanged)
             {
                 auto l = in.readInt();
                 MessageManager::callAsync ([sp = WeakReference<BridgedPlugin> (this), l] { if (sp != nullptr) sp->setLatencySamples (sp->pipeline + l); });
             }
-        };
-        connection.onLost = [this]
+            else if (type == MaxBridge::editorSize)
+            {
+                auto w = in.readInt(), h = in.readInt();
+                MessageManager::callAsync ([sp = WeakReference<BridgedPlugin> (this), w, h]
+                {
+                    if (sp == nullptr) return;
+                    sp->editorW = w; sp->editorH = h;
+                    if (auto* ed = sp->openEditor.getComponent()) ed->setSize (w, h);
+                });
+            }
+        },
+        [this]
         {
             crashed = true;
             BridgeSupport::log ("CRASH " + desc.name + " (" + MaxBridge::formatName (kind) + ") - the bridge process stopped; the plugin is bypassed");
-        };
+        });
     }
 
     ~BridgedPlugin() override
     {
+        connection.setHandlers ({}, {});
         connection.stopWatching();
         if (auto* shm = channel.get()) { shm->quit = 1; channel.postWork(); }
         masterReference.clear();
@@ -448,42 +524,74 @@ private:
         bool fromHelper = false;
     };
 
-    // in the engine's plugin window: a small panel; the plugin's own window is the bridge's
-    struct Editor : public AudioProcessorEditor, private Timer
+    // In Max Studio's plugin window: a place for the plugin's own window. The bridge puts the plugin's window
+    // (which lives in the x86-64 helper) exactly over this area and keeps it there, so it looks like one window.
+    struct Editor : public AudioProcessorEditor, private ComponentMovementWatcher, private Timer
     {
-        Editor (BridgedPlugin& p) : AudioProcessorEditor (p), plugin (p)
+        Editor (BridgedPlugin& p) : AudioProcessorEditor (p), ComponentMovementWatcher (this), plugin (p)
         {
-            addAndMakeVisible (showB);
-            showB.setButtonText ("Show plugin window");
-            showB.onClick = [this] { plugin.showWindow (true); };
-            setSize (380, 96);
+            plugin.openEditor = this;
+            setSize (plugin.editorW > 0 ? plugin.editorW : 480, plugin.editorH > 0 ? plugin.editorH : 300);
             plugin.showWindow (true);
-            startTimerHz (2);
+            startTimerHz (5);
         }
-        ~Editor() override { plugin.showWindow (false); }
+        ~Editor() override
+        {
+            stopTimer();
+            plugin.showWindow (false);
+        }
         void paint (Graphics& g) override
         {
             g.fillAll (Colour (0xff1e1f23));
-            g.setColour (Colours::white); g.setFont (FontOptions (13.0f, Font::bold));
-            g.drawText (plugin.getName(), 12, 8, getWidth() - 24, 20, Justification::centredLeft, true);
-            g.setFont (FontOptions (11.0f));
+            g.setFont (FontOptions (12.0f));
             if (plugin.hasCrashed())
             {
                 g.setColour (Colour (0xffff6b6b));
-                g.drawText ("The plugin crashed: it is bypassed. Reload it from the slot menu.", 12, 28, getWidth() - 24, 18, Justification::centredLeft, true);
+                g.drawFittedText (plugin.getName() + " stopped working (its Intel process crashed), so it is bypassed.\nRemove it and add it again to reload it.",
+                                  getLocalBounds().reduced (16), Justification::centred, 3);
             }
             else
             {
-                g.setColour (Colours::white.withAlpha (0.6f));
-                g.drawText (String (MaxBridge::formatName (plugin.getFormatKind())) + " plugin, running in Max Bridge (Rosetta)"
-                            + (plugin.getDropouts() > 0 ? "  -  " + String (plugin.getDropouts()) + " late blocks" : String()),
-                            12, 28, getWidth() - 24, 18, Justification::centredLeft, true);
+                g.setColour (Colours::white.withAlpha (0.5f));
+                g.drawText (String (juce::CharPointer_UTF8 ("Opening the plugin window\xe2\x80\xa6")), getLocalBounds(), Justification::centred);
             }
         }
-        void resized() override { showB.setBounds (12, 56, 160, 26); }
-        void timerCallback() override { showB.setEnabled (! plugin.hasCrashed()); repaint(); }
+        void componentMovedOrResized (bool, bool) override { sendPlace (true); }
+        void componentPeerChanged() override { sendPlace (true); }
+        void componentVisibilityChanged() override { sendPlace (true); }
+        void timerCallback() override
+        {
+            // Max Studio in the background: the helper hides the window unless the helper itself is in front;
+            // keep telling it (also covers the window being minimised)
+            sendPlace (! Process::isForegroundProcess());
+            if (plugin.hasCrashed()) repaint();
+        }
+        void sendPlace (bool force)
+        {
+            auto pos = isShowing() ? getScreenPosition() : Point<int> (-30000, -30000);
+            const bool visible = isShowing() && ! plugin.hasCrashed();
+            const bool active = Process::isForegroundProcess();
+            int64 winNum = 0; int level = 0;
+           #if JUCE_MAC
+            if (auto* peer = getPeer())
+                if (auto view = (id) peer->getNativeHandle())
+                    if (auto win = ((id (*) (id, SEL)) objc_msgSend) (view, sel_registerName ("window")))
+                    {
+                        winNum = (int64) ((long (*) (id, SEL)) objc_msgSend) (win, sel_registerName ("windowNumber"));
+                        level  = (int) ((long (*) (id, SEL)) objc_msgSend) (win, sel_registerName ("level"));
+                    }
+           #endif
+            auto key = std::make_tuple (pos.x, pos.y, visible, active, winNum, level);
+            if (! force && key == last) return;
+            last = key;
+            plugin.connection.post (MaxBridge::editorPlace, [&] (MemoryOutputStream& o)
+            {
+                o.writeInt (pos.x); o.writeInt (pos.y); o.writeBool (visible); o.writeBool (active);
+                o.writeInt64 (winNum); o.writeInt (level);
+            });
+        }
         BridgedPlugin& plugin;
-        TextButton showB;
+        std::tuple<int, int, bool, bool, int64, int> last;
     };
 
     static int formatKindFor (const PluginDescription& d)
@@ -509,7 +617,10 @@ private:
     PluginDescription desc;
     int kind = 0;
     MaxBridge::SharedChannel channel;
-    mutable BridgeConnection connection;
+    std::unique_ptr<BridgeConnection> connPtr;
+    BridgeConnection& connection;
+    Component::SafePointer<Component> openEditor;
+    int editorW = 0, editorH = 0;
     String name;
     bool midiIn = false, midiOut = false, editorAvailable = false;
     double tail = 0;
@@ -605,7 +716,7 @@ public:
 
     void createPluginInstance (const PluginDescription& d, double sr, int block, PluginCreationCallback callback) override
     {
-        auto p = std::make_unique<BridgedPlugin> (d, kind);
+        auto p = std::make_unique<BridgedPlugin> (d, kind, BridgeSupport::SparePool::get().take());
         String error;
         if (p->load (sr, block, error)) callback (std::move (p), {});
         else callback (nullptr, d.name + " (" + getName() + "): " + error);
