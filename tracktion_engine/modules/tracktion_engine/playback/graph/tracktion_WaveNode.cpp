@@ -1033,13 +1033,47 @@ public:
 
     bool readSamples (choc::buffer::ChannelArrayView<float>& destBuffer) override
     {
-        const auto unwarpedStartTime = TimePosition::fromSamples (readPosition, getSampleRate());
-        const auto ratio = warpTime (map, unwarpedStartTime).stretchRatio;
+        // Max Studio: at every stretch marker the stretcher starts again exactly at the marker's source position
+        // (primed with the audio before it), so the sound on a marker - a word's attack - lands exactly on the
+        // marker and stays crisp; between markers the speed is constant
+        const auto total = (SampleCount) destBuffer.getNumFrames();
+        const auto sampleRate = getSampleRate();
+        SampleCount done = 0;
 
-        reader->setSpeed (ratio);
-        readPosition += (SampleCount) destBuffer.getNumFrames();
+        while (done < total)
+        {
+            auto n = total - done;
+            const auto now = readPosition;
 
-        return reader->readSamples (destBuffer);
+            // the next marker inside this block: stop just before it
+            for (auto& m : map)
+            {
+                const auto ms = toSamples (m.warpTime, sampleRate);
+
+                if (ms > now && ms < now + n)
+                {
+                    n = ms - now;
+                    break;
+                }
+            }
+
+            const auto w = warpTime (map, TimePosition::fromSamples (now + 1, sampleRate));     // (the segment that starts here)
+            reader->setSpeed (w.stretchRatio);
+
+            for (auto& m : map)
+                if (toSamples (m.warpTime, sampleRate) == now && now > 0)
+                    reader->setPosition (toSamples (m.sourceTime, sampleRate));      // a marker right here: re-align
+
+            auto part = destBuffer.getFrameRange ({ (choc::buffer::FrameCount) done, (choc::buffer::FrameCount) (done + n) });
+
+            if (! reader->readSamples (part))
+                return false;
+
+            done += n;
+            readPosition += n;
+        }
+
+        return true;
     }
 
 private:

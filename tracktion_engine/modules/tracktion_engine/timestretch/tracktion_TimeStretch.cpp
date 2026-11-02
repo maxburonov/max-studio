@@ -1031,7 +1031,9 @@ struct SoloistStretcher  : public TimeStretcher::Stretcher
             // the host feeds us from (position - latency) and throws away 2 x latency of output, assuming
             // 1:1; this lead-in makes the next output line up with its position at any speed
             const int lat = getLatencySamples();
-            zerosLeft = juce::jmax (0, (int) std::round (lat * (2.0 - ratio)));
+            // (minus the search range: a piece is taken from up to `tolerance` before its ideal place; measured in the
+            // Flex Time self-test, the words land within 4 ms of their markers)
+            zerosLeft = juce::jmax (0, (int) std::round (lat * (2.0 - ratio)) - (tolerance + 4));
         }
         return true;
     }

@@ -1243,10 +1243,17 @@ public:
             if (auto idx = warpMarkerAt (e.position); idx >= 0)
             {
                 if (e.mods.isAltDown()) { removeWarpMarker (idx); mode = Mode::none; return; }
-                warpDrag = idx; mode = Mode::warp;
-                project.getEdit().getUndoManager().beginNewTransaction ("Move warp marker");
+                warpDrag = idx; mode = Mode::warp; flexCreated = false;
+                warpDragStart = markerTimelineSec (idx);
+                project.getEdit().getUndoManager().beginNewTransaction ("Move stretch marker");
                 return;
             }
+
+        // Flex Time (Logic style): click a word on the waveform = a marker there (on its transient) with anchors at the
+        // neighbouring transients, so dragging it only stretches that word; a click without dragging pulls it onto the grid
+        if (! e.mods.isPopupMenu() && ! e.mods.isAltDown() && ! e.mods.isCommandDown() && inFlexBody (e.position))
+            if (auto z0 = zoneAt (e.position); z0 == Zone::grab || z0 == Zone::select)
+                if (flexMouseDown (e)) return;
 
         mode = Mode::move;
         auto z = zoneAt (e.position);
@@ -1336,7 +1343,7 @@ public:
                 if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
                 {
                     auto start = wac->getPosition().getStart().inSeconds();
-                    auto t = snapped (start + jmax (0, e.x) / view.pxPerSec);
+                    auto t = snapped (jmax (start, warpDragStart + delta));
                     auto& wtm = wac->getWarpTimeManager();
                     auto& ms = wtm.getMarkers();
                     auto off = wac->getPosition().getOffset().inSeconds();
@@ -1505,6 +1512,12 @@ public:
     {
         auto z = zoneAt (p);
         auto mods = ModifierKeys::getCurrentModifiers();
+        if (! mods.isAltDown() && warpMarkerAt (p) >= 0) { setMouseCursor (MouseCursor::LeftRightResizeCursor); return; }
+        if (! mods.isAltDown() && ! mods.isCommandDown() && inFlexBody (p) && (z == Zone::grab || z == Zone::select))
+        {
+            setMouseCursor (MouseCursor::CrosshairCursor);
+            return;
+        }
         if (mods.isAltDown() && ! mods.isCommandDown() && z != Zone::trimStart && z != Zone::trimEnd && z != Zone::stretchEnd && z != Zone::stretchStart)
         {
             setMouseCursor (slipCursor());
@@ -1536,6 +1549,9 @@ public:
                 tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (x))));
             }
         }
+        if (mode == Mode::warp && flexCreated && e.getDistanceFromDragStart() < 3 && ! e.mods.isShiftDown() && view.snap)
+            flexPullToGrid();
+        flexCreated = false;
         if (mode == Mode::slip && altCutPending) altCut (e.getMouseDownX());
         altCutPending = false;
         if (mode == Mode::select && e.getDistanceFromDragStart() < 4 && view.hasMarquee())
@@ -1549,12 +1565,19 @@ public:
 
     void mouseMove (const MouseEvent& e) override
     {
+        {
+            float hx = -1.0f;
+            if (auto w = dynamic_cast<te::WaveAudioClip*> (clip.get()); w != nullptr && inFlexBody (e.position) && warpMarkerAt (e.position) < 0
+                 && ! e.mods.isAltDown() && ! e.mods.isCommandDown())
+                hx = contentToX (*w, flexSnap (*w, xToContent (*w, e.position.x)));
+            if (std::abs (hx - flexHoverX) > 0.5f) { flexHoverX = hx; repaint(); }
+        }
         auto z = zoneAt (e.position);
         if (z != hoverZone) { hoverZone = z; repaint(); }
         updateCursor (e.position);
     }
 
-    void mouseExit (const MouseEvent&) override { hoverZone = Zone::grab; repaint(); }     // (the "+ FX" chip hides again)
+    void mouseExit (const MouseEvent&) override { hoverZone = Zone::grab; flexHoverX = -1.0f; repaint(); }     // (the "+ FX" chip hides again)
     void mouseEnter (const MouseEvent&) override { repaint(); }
 
     // Smart Tool: the pointer's place on the clip decides the job (on by default).
@@ -1607,12 +1630,88 @@ private:
     te::ClipPosition startPos;
     enum class Mode { none, move, trimStart, trimEnd, slip, envelope, select, fadeIn, fadeOut, crossfade, warp, stretchEnd, stretchStart } mode = Mode::none;
     int warpDrag = -1;
+    double warpDragStart = 0.0;          // the dragged marker's place on the timeline when the drag began
+    bool flexCreated = false;            // the dragged marker was just made by a click in Flex Time
+    float flexHoverX = -1.0f;            // where a click would put a marker (shown as a thin line)
     Rectangle<float> badgeRect, fxChip;
 
-    // warp markers: yellow handles in the title strip (drag = move, double-click / Alt-click = remove)
-    float warpMarkerX (te::WaveAudioClip& w, const te::WarpMarker& m) const
+    // stretch markers: lines over the waveform (drag = move on the grid, Shift = free, double-click / Option-click = remove)
+    float warpMarkerX (te::WaveAudioClip& w, const te::WarpMarker& m) const { return contentToX (w, m.warpTime.inSeconds()); }
+    // "content time": the clip's own time line (warp time), offset included
+    float contentToX (te::WaveAudioClip& w, double c) const { return (float) ((c - w.getPosition().getOffset().inSeconds()) * view.pxPerSec); }
+    double xToContent (te::WaveAudioClip& w, float x) const { return w.getPosition().getOffset().inSeconds() + x / view.pxPerSec; }
+    double markerTimelineSec (int idx) const
     {
-        return (float) ((m.warpTime.inSeconds() - w.getPosition().getOffset().inSeconds()) * view.pxPerSec);
+        auto w = dynamic_cast<te::WaveAudioClip*> (clip.get());
+        if (w == nullptr || ! isPositiveAndBelow (idx, w->getWarpTimeManager().getMarkers().size())) return 0.0;
+        return w->getPosition().getStart().inSeconds() + w->getWarpTimeManager().getMarkers()[idx]->warpTime.inSeconds() - w->getPosition().getOffset().inSeconds();
+    }
+
+    static bool flexView() { return Settings::get().getBoolValue ("flexView", false); }
+    bool inFlexBody (Point<float> p) const
+    {
+        auto w = dynamic_cast<te::WaveAudioClip*> (clip.get());
+        return w != nullptr && flexView() && ! w->getIsReversed() && getHeight() >= 24
+               && p.y > titleHeight() + 1.0f && p.x > 6.0f && p.x < (float) getWidth() - 6.0f;
+    }
+
+    // the clip's transients in content time (where they play now, after any stretching)
+    std::vector<double> flexTransients (te::WaveAudioClip& w) const
+    {
+        std::vector<double> out;
+        auto& src = Tools::sourceTransients (w);
+        auto warp = w.getWarpTime();
+        auto& wtm = w.getWarpTimeManager();
+        auto speed = jmax (0.001, w.getSpeedRatio());
+        out.reserve (src.size());
+        for (auto t : src) out.push_back (warp ? wtm.sourceTimeToWarpTime (te::TimePosition::fromSeconds (t)).inSeconds() : t / speed);
+        return out;
+    }
+
+    // a click near a transient (40 ms, or 8 px when zoomed in) means that transient
+    double flexSnap (te::WaveAudioClip& w, double c) const
+    {
+        double best = jmax (0.04, 8.0 / view.pxPerSec), at = c;
+        for (auto h : flexTransients (w))
+            if (std::abs (h - c) < best) { best = std::abs (h - c); at = h; }
+        return at;
+    }
+
+    bool flexMouseDown (const MouseEvent& e)
+    {
+        auto w = dynamic_cast<te::WaveAudioClip*> (clip.get());
+        if (w == nullptr) return false;
+        auto click = flexSnap (*w, xToContent (*w, e.position.x));
+        project.getEdit().getUndoManager().beginNewTransaction ("Flex marker");
+        StretchMarkers::enable (*w);
+        auto idx = StretchMarkers::flexInsert (*w, click, flexTransients (*w));
+        auto& wtm = w->getWarpTimeManager();
+        if (idx <= 0 || idx >= wtm.getMarkers().size() - 1) return false;
+        warpDrag = idx;
+        mode = Mode::warp;
+        flexCreated = true;
+        flexHoverX = -1.0f;
+        warpDragStart = markerTimelineSec (idx);        // the marker moves with the mouse from where it is
+        repaint();
+        return true;
+    }
+
+    // a click (no drag) on a word in Flex Time: that word goes onto the nearest grid line at once
+    void flexPullToGrid()
+    {
+        auto w = dynamic_cast<te::WaveAudioClip*> (clip.get());
+        if (w == nullptr || ! isPositiveAndBelow (warpDrag, w->getWarpTimeManager().getMarkers().size())) return;
+        auto& ts = project.getEdit().tempoSequence;
+        auto at = markerTimelineSec (warpDrag);
+        auto b = ts.toBeats (te::TimePosition::fromSeconds (at)).inBeats();
+        auto grid = ts.toTime (te::BeatPosition::fromBeats (std::round (b / view.gridBeats) * view.gridBeats)).inSeconds();
+        auto& wtm = w->getWarpTimeManager();
+        auto& ms = wtm.getMarkers();
+        auto c = grid - w->getPosition().getStart().inSeconds() + w->getPosition().getOffset().inSeconds();
+        if (warpDrag > 0) c = jmax (c, ms[warpDrag - 1]->warpTime.inSeconds() + 0.005);
+        if (warpDrag + 1 < ms.size()) c = jmin (c, ms[warpDrag + 1]->warpTime.inSeconds() - 0.005);
+        wtm.moveMarker (warpDrag, te::TimePosition::fromSeconds (c));
+        repaint();
     }
 
     // the Clip FX chip in the clip's top right corner: lit with the number of plugins, faint when there are none
@@ -1668,11 +1767,12 @@ private:
     int warpMarkerAt (Point<float> p) const
     {
         auto w = dynamic_cast<te::WaveAudioClip*> (clip.get());
-        if (w == nullptr || ! w->getWarpTime() || p.y > titleHeight() + 2.0f) return -1;
+        if (w == nullptr || ! w->getWarpTime()) return -1;
         auto& ms = w->getWarpTimeManager().getMarkers();
+        int best = -1; float bd = 5.0f;                   // the whole height of the clip; the nearest one wins
         for (int i = 1; i < ms.size() - 1; ++i)          // the two end markers stay put
-            if (std::abs (warpMarkerX (*w, *ms[i]) - p.x) < 5.0f) return i;
-        return -1;
+            if (auto d = std::abs (warpMarkerX (*w, *ms[i]) - p.x); d < bd) { bd = d; best = i; }
+        return best;
     }
 
     void removeWarpMarker (int idx)
@@ -1688,9 +1788,43 @@ private:
     void paintWarpMarkers (Graphics& g)
     {
         auto w = dynamic_cast<te::WaveAudioClip*> (clip.get());
-        if (w == nullptr || ! w->getWarpTime()) return;
-        auto& ms = w->getWarpTimeManager().getMarkers();
+        if (w == nullptr) return;
         auto th = titleHeight();
+        const float bodyH = (float) getHeight() - th;
+        const bool flex = flexView() && ! w->getIsReversed();
+        // Flex Time: transients as small ticks at the bottom, the hover line where a click would put a marker
+        if (flex && getHeight() >= 24)
+        {
+            g.setColour (Colours::white.withAlpha (0.28f));
+            for (auto h : flexTransients (*w))
+            {
+                auto x = contentToX (*w, h);
+                if (x < 0 || x > (float) getWidth()) continue;
+                g.fillRect (x - 0.5f, (float) getHeight() - 6.0f, 1.0f, 5.0f);
+            }
+            if (flexHoverX >= 0.0f && mode == Mode::none)
+            {
+                g.setColour (Colours::white.withAlpha (0.55f));
+                const float dash[] = { 3.0f, 3.0f };
+                g.drawDashedLine (Line<float> (flexHoverX, th + 1.0f, flexHoverX, (float) getHeight() - 1.0f), dash, 2, 1.0f);
+            }
+        }
+        if (! w->getWarpTime()) return;
+        auto& ms = w->getWarpTimeManager().getMarkers();
+        // the parts that are stretched: squeezed (plays faster) orange, widened (slower) blue - as Logic's Flex
+        for (int i = 0; i + 1 < ms.size(); ++i)
+        {
+            auto srcLen = (ms[i + 1]->sourceTime - ms[i]->sourceTime).inSeconds();
+            auto dstLen = (ms[i + 1]->warpTime - ms[i]->warpTime).inSeconds();
+            if (srcLen <= 0.0001 || dstLen <= 0.0001) continue;
+            auto ratio = srcLen / dstLen;
+            if (std::abs (ratio - 1.0) < 0.005) continue;
+            auto x1 = jmax (0.0f, warpMarkerX (*w, *ms[i])), x2 = jmin ((float) getWidth(), warpMarkerX (*w, *ms[i + 1]));
+            if (x2 <= x1) continue;
+            auto amount = (float) jlimit (0.06, 0.22, std::abs (std::log2 (ratio)) * 0.5);
+            g.setColour ((ratio > 1.0 ? Colour (0xffff9a3c) : Colour (0xff4fb3ff)).withAlpha (amount));
+            g.fillRect (x1, th, x2 - x1, bodyH);
+        }
         // while dragging a marker: "Stretch marker: 1.46x / 0.80x", where it is, and which part of the file it holds
         if (mode == Mode::warp && isPositiveAndBelow (warpDrag, ms.size()))
         {
@@ -1701,31 +1835,36 @@ private:
                 return dl > 1.0e-6 ? sl / dl : 1.0;
             };
             auto& ts = project.getEdit().tempoSequence;
-            auto at = w->getPosition().getStart().inSeconds() + ms[warpDrag]->warpTime.inSeconds() - w->getPosition().getOffset().inSeconds();
+            auto at = markerTimelineSec (warpDrag);
             auto bb = ts.toBarsAndBeats (te::TimePosition::fromSeconds (at));
             auto bars = String (bb.bars + 1) + "." + String (bb.getWholeBeats() + 1) + "." + String (roundToInt (bb.getFractionalBeats().inBeats() * 100.0)).paddedLeft ('0', 2);
-            StringArray lines { "Stretch marker: " + String (rate (warpDrag - 1, warpDrag), 2) + "x / " + String (rate (warpDrag, warpDrag + 1), 2) + "x",
-                                "Position: " + bars + " / " + String (at, 3) + " s",
-                                "Media position: " + String (ms[warpDrag]->sourceTime.inSeconds(), 3) + " s" };
+            StringArray lines { "Stretch: " + String (rate (warpDrag - 1, warpDrag), 2) + "x | " + String (rate (warpDrag, warpDrag + 1), 2) + "x",
+                                "Position: " + bars + " / " + String (at, 3) + " s" };
             auto x = warpMarkerX (*w, *ms[warpDrag]);
-            auto box = Rectangle<float> (x + 8.0f, th + 4.0f, 200.0f, 44.0f);
-            if (box.getRight() > getWidth()) box.setX (x - 208.0f);
-            g.setColour (Colour (0xfffff3c4)); g.fillRect (box);
-            g.setColour (Colours::black.withAlpha (0.5f)); g.drawRect (box, 1.0f);
-            g.setColour (Colours::black); g.setFont (FontOptions (10.0f));
-            for (int i = 0; i < lines.size(); ++i) g.drawText (lines[i], box.reduced (5.0f, 3.0f).withHeight (13.0f).translated (0.0f, 13.0f * (float) i), Justification::centredLeft);
-            g.setColour (Colour (0xffd9a400)); g.fillRect (x - 0.5f, 0.0f, 1.0f, (float) getHeight());
+            auto box = Rectangle<float> (x + 8.0f, th + 4.0f, 168.0f, 31.0f);
+            if (box.getRight() > getWidth()) box.setX (x - 176.0f);
+            g.setColour (Colour (0xf0202226)); g.fillRoundedRectangle (box, 4.0f);
+            g.setColour (Colours::white); g.setFont (FontOptions (10.0f));
+            for (int i = 0; i < lines.size(); ++i) g.drawText (lines[i], box.reduced (6.0f, 3.0f).withHeight (13.0f).translated (0.0f, 13.0f * (float) i), Justification::centredLeft);
         }
+        // the markers: a line over the whole waveform with a grip at the top; moved = orange, anchor = faint
+        auto hoverIdx = isMouseOver (false) ? warpMarkerAt (getMouseXYRelative().toFloat()) : -1;
         for (int i = 1; i < ms.size() - 1; ++i)
         {
             auto x = warpMarkerX (*w, *ms[i]);
-            if (x < 0 || x > (float) getWidth()) continue;
+            if (x < -4 || x > (float) getWidth() + 4) continue;
             bool moved = std::abs (ms[i]->warpTime.inSeconds() - ms[i]->sourceTime.inSeconds()) > 0.001;
-            auto col = moved ? Colour (0xfff5c451) : Colour (0xfff5c451).withAlpha (0.55f);
-            g.setColour (col.withAlpha (0.35f));
-            g.fillRect (x - 0.5f, th, 1.0f, (float) getHeight() - th);
-            Path p; p.addTriangle (x - 4.5f, 1.0f, x + 4.5f, 1.0f, x, th - 2.0f);
-            g.setColour (col); g.fillPath (p);
+            bool hot = i == warpDrag || i == hoverIdx;
+            auto col = moved ? Colour (0xffff9a1f) : Colour (0xfff2f2f2);
+            const float lw = hot ? 2.0f : 1.4f;
+            // a dark edge so the line shows on any clip colour
+            g.setColour (Colours::black.withAlpha (moved || hot ? 0.55f : 0.3f));
+            g.fillRect (x - lw * 0.5f - 1.0f, th, lw + 2.0f, bodyH);
+            g.setColour (col.withAlpha (hot ? 1.0f : (moved ? 0.95f : 0.6f)));
+            g.fillRect (x - lw * 0.5f, th, lw, bodyH);
+            auto grip = Rectangle<float> (x - 5.0f, th + 1.0f, 10.0f, jmin (12.0f, bodyH * 0.3f));
+            g.setColour (Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (grip.expanded (1.0f), 3.0f);
+            g.setColour (col.withAlpha (moved || hot ? 1.0f : 0.75f)); g.fillRoundedRectangle (grip, 2.5f);
         }
         // stretch amount of every segment, e.g. 1.06x (shown when it isn't 1.00x)
         g.setFont (FontOptions (9.0f, Font::bold));
@@ -2746,6 +2885,16 @@ public:
     {
         addAndMakeVisible (ruler);
         addAndMakeVisible (zoomSliders);
+        // Flex Time on / off (⌘F): stretch markers right on the waveform
+        addAndMakeVisible (flexB);
+        flexB.setButtonText ("Flex");
+        flexB.setClickingTogglesState (true);
+        flexB.setToggleState (Settings::get().getBoolValue ("flexView", false), dontSendNotification);
+        flexB.setTooltip (String (juce::CharPointer_UTF8 ("Flex Time (\xe2\x8c\x98F): click a word on the waveform and drag it onto the beat - only that word stretches. "
+                                                          "A click alone pulls it onto the nearest grid line. Shift = off the grid, double-click a marker = remove.")));
+        flexB.setColour (TextButton::buttonOnColourId, Colour (0xffffa53c));
+        flexB.setColour (TextButton::textColourOnId, Colours::black);
+        flexB.onClick = [this] { Settings::get().setValue ("flexView", flexB.getToggleState()); repaintClips(); };
         // a click in the empty space under the tracks: nothing selected any more, the playhead goes there
         laneArea.onClick = [this] (const MouseEvent& e)
         {
@@ -2842,6 +2991,7 @@ public:
         auto top = r.removeFromTop (rulerH);
         top.removeFromLeft (headerW);
         zoomSliders.setBounds (top.removeFromRight (170).reduced (2, 4));
+        flexB.setBounds (top.removeFromRight (44).reduced (2, 5));
         ruler.setBounds (top.withTrimmedRight (2));
         tempoTrack.setVisible (showTempo);
         // the tempo / signature lane sits under the tracks by default (View menu: top / bottom)
@@ -3087,6 +3237,10 @@ private:
         int active = 0;
     };
     ZoomSliders zoomSliders { view };
+    TextButton flexB;
+public:
+    void syncFlexButton() { flexB.setToggleState (Settings::get().getBoolValue ("flexView", false), dontSendNotification); }
+private:
     Component headerArea;
     ArrangeGridArea laneArea;     // the grid continues under the last track
     PlayheadOverlay playhead;

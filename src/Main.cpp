@@ -41,7 +41,7 @@ namespace Cmd
         undo, redo, zoomFit, zoomIn, zoomOut, toggleSnap, gridHalf, grid1_4, grid1_8, grid1_16, grid1_32, gridBar,
         toggleTheme, addMarker, selectAll, backupNow, toggleAutoScroll, monoMaster,
         showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
-        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker,
+        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker, toggleFlex,
         lastCmd
     };
 }
@@ -458,7 +458,7 @@ public:
                     static Gen gen; HQSpectrum::get().prepare (48000.0); LoudnessMeter::get().prepare (48000.0); gen.startTimer (10);
                 }
                 if (shot.contains ("bigspec")) Timer::callAfterDelay (600, [] { HQSpectrumWindow::show(); });
-                if (shot.contains ("stretchshot")) Timer::callAfterDelay (900, [this]
+                if (shot.contains ("stretchshot")) Timer::callAfterDelay (900, [this, shot]
                 {
                     auto& e = project.getEdit();
                     auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_syll.wav"); f.deleteFile();
@@ -479,7 +479,21 @@ public:
                     if (auto c = dynamic_cast<te::WaveAudioClip*> (t->insertWaveClip ("Vocal", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (4.0) }, {} }, false).get()))
                     {
                         auto beat = e.tempoSequence.toTime (te::BeatPosition::fromBeats (1.0)).inSeconds();
-                        for (double on : { 1.12, 2.30 }) StretchMarkers::placeAndPull (*c, on, std::round (on / beat) * beat);
+                        if (shot.contains ("flexshot"))
+                        {
+                            Settings::get().setValue ("flexView", true);
+                            arrange.syncFlexButton();
+                            t->setName ("Lead Vocal");
+                            for (double on : { 1.12, 2.30 })
+                            {
+                                auto hits = Tools::sourceTransients (*c);
+                                double at = on; for (auto h : hits) if (std::abs (h - on) < 0.05) at = h;
+                                auto idx = StretchMarkers::flexInsert (*c, at, hits);
+                                c->getWarpTimeManager().moveMarker (idx, te::TimePosition::fromSeconds (std::round (at / beat) * beat));
+                            }
+                        }
+                        else
+                            for (double on : { 1.12, 2.30 }) StretchMarkers::placeAndPull (*c, on, std::round (on / beat) * beat);
                     }
                     arrange.view.pxPerSec = 300; arrange.view.defaultTrackH = 160; arrange.view.gridBeats = 1.0; arrange.view.scrollY = 0; arrange.view.changed();
                 });
@@ -1804,6 +1818,73 @@ public:
                 }
                 check (a > 0.1 && b2 < 0.03, "item stretch keeps the clip's start in the audio (tone " + String (a, 2) + " for 1 s, then " + String (b2, 3) + ")");
             }
+            t->state.getParent().removeChild (t->state, nullptr);
+        }
+        // Flex Time: three sung "words" (0.50 s, a late one at 1.10 s, 1.75 s); a click on the late one pulls it onto the beat,
+        // the anchors at its neighbours keep the other two exactly where they were
+        {
+            auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_flex"); dir.createDirectory();
+            auto f = dir.getChildFile ("words.wav"); f.deleteFile();
+            const double words[] = { 0.50, 1.10, 1.75 };
+            {
+                WavAudioFormat wav;
+                std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+                AudioBuffer<float> b (1, 44100 * 3); b.clear();
+                for (auto wd : words)
+                    for (int i = (int) (wd * 44100); i < (int) ((wd + 0.35) * 44100); ++i)
+                        b.setSample (0, i, 0.5f * (float) std::sin (MathConstants<double>::twoPi * 220.0 * i / 44100.0));
+                if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            }
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+            t->setName ("Lead Vocal");                                  // a voice: Soloist, as for a real vocal
+            auto beat = e.tempoSequence.toTime (te::BeatPosition::fromBeats (1.0)).inSeconds();
+            auto gridAt = std::round (1.1 / beat) * beat;
+            std::vector<double> onsets;
+            String found;
+            if (auto c = dynamic_cast<te::WaveAudioClip*> (t->insertWaveClip ("words", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (3.0) }, {} }, false).get()))
+            {
+                auto hits = Tools::sourceTransients (*c);
+                for (auto h : hits) found << String (h, 3) << " ";
+                auto idx = StretchMarkers::flexInsert (*c, 1.12, hits);          // the click lands a little after the word starts
+                auto& wtm = c->getWarpTimeManager();
+                // the word's marker sits on its transient; pull it to the beat (what a click without dragging does)
+                auto& ms = wtm.getMarkers();
+                if (isPositiveAndBelow (idx, ms.size()))
+                {
+                    // flexInsert takes the click as given; the view snaps the click to the transient first
+                    wtm.removeMarker (idx);
+                    double snap = 1.12;
+                    for (auto h : hits) if (std::abs (h - 1.12) < 0.04) snap = h;
+                    idx = StretchMarkers::insertAt (*c, snap);
+                    wtm.moveMarker (idx, te::TimePosition::fromSeconds (gridAt));
+                }
+                te::Renderer::Parameters p (e);
+                p.destFile = dir.getChildFile ("flexed.wav"); p.destFile.deleteFile();
+                p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+                p.bitDepth = 24; p.sampleRateForAudio = 44100;
+                p.time = { te::TimePosition(), te::TimePosition::fromSeconds (3.0) };
+                juce::BigInteger only; only.setBit (te::getAllTracks (e).indexOf (t.get()));
+                p.tracksToDo = only;
+                String err;
+                auto out = RenderView::render (p, err);
+                AudioFormatManager fm; fm.registerBasicFormats();
+                if (std::unique_ptr<AudioFormatReader> r { fm.createReaderFor (out) })
+                {
+                    AudioBuffer<float> bb (1, (int) r->lengthInSamples);
+                    r->read (&bb, 0, bb.getNumSamples(), 0, true, false);
+                    bool on = false; int quiet = 0;
+                    for (int i = 0; i < bb.getNumSamples(); ++i)
+                    {
+                        auto loud = std::abs (bb.getSample (0, i)) > 0.1f;
+                        if (loud && ! on) { onsets.push_back (i / 44100.0); on = true; quiet = 0; }
+                        if (! loud && on && ++quiet > 2000) on = false;
+                        if (loud) quiet = 0;
+                    }
+                }
+            }
+            bool ok = onsets.size() == 3 && std::abs (onsets[0] - 0.50) < 0.012 && std::abs (onsets[1] - gridAt) < 0.02 && std::abs (onsets[2] - 1.75) < 0.012;
+            String got; for (auto o : onsets) got << String (o, 3) << " ";
+            check (ok, "Flex Time: a late word goes onto the beat (" + String (gridAt, 3) + " s), the words around it stay (onsets " + got + "; transients " + found + ")");
             t->state.getParent().removeChild (t->state, nullptr);
         }
         // stretch marker on a late note: a burst that starts at 1.10 s, marker there -> it now starts on the grid at 1.00 s
@@ -3556,6 +3637,8 @@ public:
             case Cmd::editInMelodyne: info.setInfo ("Edit in Melodyne (ARA)", {}, "Item", 0); info.addDefaultKeypress ('m', cmdK); break;
             case Cmd::removeMelodyne: info.setInfo ("Remove Melodyne from Clip", {}, "Item", 0); break;
             case Cmd::toggleAutoScroll: info.setInfo ("Follow Playhead", {}, "View", 0); info.addDefaultKeypress ('f', 0); break;
+            case Cmd::toggleFlex:     info.setInfo ("Flex Time (stretch markers on the waveform)", "Click a word on the waveform and drag it onto the beat: only that part stretches", "Item", 0);
+                                      info.setTicked (Settings::get().getBoolValue ("flexView", false)); info.addDefaultKeypress ('f', ModifierKeys::commandModifier); break;
             case Cmd::monoMaster:     info.setInfo ("Master Mono", {}, "Options", 0); info.addDefaultKeypress ('m', sh); break;
             default: break;
         }
@@ -3870,6 +3953,16 @@ public:
                 if (m) m->setName ("Marker " + String (mm.getMarkers().size()));
                 break;
             }
+            case Cmd::toggleFlex:
+            {
+                auto on = ! Settings::get().getBoolValue ("flexView", false);
+                Settings::get().setValue ("flexView", on);
+                setStatus (on ? "Flex Time on: click a word in the waveform and drag it onto the beat (Shift = off the grid, double-click a marker = remove)" : "Flex Time off");
+                arrange.repaintClips();
+                arrange.syncFlexButton();
+                commands.commandStatusChanged();
+                break;
+            }
             case Cmd::toggleAutoScroll: arrange.view.autoScroll = ! arrange.view.autoScroll; setStatus (arrange.view.autoScroll ? "Follow playhead on" : "Follow playhead off"); break;
             case Cmd::clipGainUp:     clipGain (1.0f, false); break;
             case Cmd::clipGainDown:   clipGain (-1.0f, false); break;
@@ -4021,7 +4114,7 @@ public:
                         m.addSubMenu ("Ripple edit  (Option+P)", rp);
                     }
                     break;
-            case 2: add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::zoomVIn); add (Cmd::zoomVOut); add (Cmd::toggleAutoScroll); m.addSeparator(); add (Cmd::toggleTheme); break;
+            case 2: add (Cmd::toggleFlex); m.addSeparator(); add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::zoomVIn); add (Cmd::zoomVOut); add (Cmd::toggleAutoScroll); m.addSeparator(); add (Cmd::toggleTheme); break;
             case 3: add (Cmd::addTrack); add (Cmd::addAudioTrack); add (Cmd::addMidiTrack); add (Cmd::addMarker); break;
             case 4: add (Cmd::itemProps); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
                 m.addSeparator();
@@ -4169,6 +4262,7 @@ public:
         add ("Item: Split items at edit cursor (no change selection)", Cmd::split); add ("#40757", Cmd::split);
         add ("Edit: Undo", Cmd::undo);                           add ("#40029", Cmd::undo);
         add ("Edit: Undo History", Cmd::undoHistory);
+        add ("Item: Flex Time (stretch markers on the waveform)", Cmd::toggleFlex);
         add ("Edit: Redo", Cmd::redo);                           add ("#40030", Cmd::redo);
         add ("File: Save project", Cmd::save);                   add ("#40026", Cmd::save);
         add ("File: Save project as...", Cmd::saveAs);           add ("#40022", Cmd::saveAs);

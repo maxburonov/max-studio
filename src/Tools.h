@@ -264,6 +264,65 @@ namespace Tools
         return out;
     }
 
+    // Transients of a clip's whole source file, in seconds of the FILE (not the timeline): what Flex markers stick to.
+    // Read once per file (and again when the file changes), then cached.
+    inline const std::vector<double>& sourceTransients (te::WaveAudioClip& c)
+    {
+        struct Entry { Time mod; std::vector<double> hits; };
+        static std::map<String, Entry> cache;
+        static const std::vector<double> none;
+        auto f = c.getOriginalFile();
+        if (! f.existsAsFile()) return none;
+        auto key = f.getFullPathName();
+        auto it = cache.find (key);
+        if (it != cache.end() && it->second.mod == f.getLastModificationTime()) return it->second.hits;
+        auto& entry = cache[key];
+        entry.mod = f.getLastModificationTime();
+        entry.hits.clear();
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (f));
+        if (reader == nullptr || reader->lengthInSamples <= 0) return entry.hits;
+        const double rate = reader->sampleRate;
+        const int hop = 128;
+        const auto len = jmin (reader->lengthInSamples, (int64) (rate * 60 * 30));
+        std::vector<float> env;
+        env.reserve ((size_t) (len / hop + 1));
+        AudioBuffer<float> buf ((int) jmax (1u, reader->numChannels), 65536);
+        double acc = 0; int cnt = 0;
+        for (int64 pos = 0; pos < len; pos += 65536)
+        {
+            auto n = (int) jmin ((int64) 65536, len - pos);
+            reader->read (&buf, 0, n, pos, true, true);
+            for (int i = 0; i < n; ++i)
+            {
+                float m = 0;
+                for (int ch = 0; ch < buf.getNumChannels(); ++ch) m = jmax (m, std::abs (buf.getSample (ch, i)));
+                acc += m * m;
+                if (++cnt == hop) { env.push_back (std::log10 (1.0e-9f + (float) (acc / hop))); acc = 0; cnt = 0; }
+            }
+        }
+        std::vector<float> flux (env.size(), 0.0f);
+        for (size_t i = 1; i < env.size(); ++i) flux[i] = jmax (0.0f, env[i] - env[i - 1]);
+        // running mean over +-24 hops (prefix sums: fast on long files)
+        std::vector<double> pre (flux.size() + 1, 0.0);
+        for (size_t i = 0; i < flux.size(); ++i) pre[i + 1] = pre[i] + flux[i];
+        const int win = 24;
+        double last = -1.0;
+        for (size_t i = 1; i + 1 < flux.size(); ++i)
+        {
+            auto a = (size_t) jmax (0, (int) i - win), b = jmin (flux.size(), i + (size_t) win + 1);
+            auto mean = (float) ((pre[b] - pre[a]) / (double) (b - a));
+            if (flux[i] > mean * 1.8f + 0.12f && flux[i] >= flux[i - 1] && flux[i] > flux[i + 1] && env[i] > -4.5f)
+            {
+                auto j = i;
+                while (j > 0 && env[j - 1] < env[j] && i - j < 8) --j;
+                auto t = (double) j * hop / rate;
+                if (t - last > 0.05) { entry.hits.push_back (t); last = t; }
+            }
+        }
+        return entry.hits;
+    }
+
     // Beat Detective style audio quantize: cut at each transient, move each slice so its
     // hit lands on the grid (by strength), then close the gaps with short crossfades.
     inline int quantizeAudio (te::WaveAudioClip& c, double gridBeats, float strength, float sensitivity = 0.5f)

@@ -67,3 +67,5 @@
     katalog (pan law engine'da + self-test), SETTINGS.md.
 29. [ ] (navbatda) Settings zamonaviy dizayni + sokin trek ranglari (16 rang palitra, kategoriya ranglari), glow butunlay olib tashlansin,
     boyroq solid tema ranglari, sidebar/kartochka/toggle/preview, self-testlar.
+30. [x] Vokal stretch marker Reaper videosi / Logic Flex Time kabi: markerlar waveform ustida, so'zni bosib setkaga
+    tortish, faqat o'sha so'z cho'ziladi (langarlar), ⌘F / "Flex" tugmasi. (kodda)

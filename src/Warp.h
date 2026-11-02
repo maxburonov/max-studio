@@ -377,13 +377,53 @@ namespace Warp
 // The target is kept between the neighbouring markers so they never cross. Returns the marker index.
 namespace StretchMarkers
 {
-    inline int placeAndPull (te::WaveAudioClip& clip, double atSec, double targetSec)
+    // turns stretch markers on for a clip (a voice gets the Soloist algorithm: a polyphonic stretcher makes a voice phasy)
+    inline void enable (te::WaveAudioClip& clip)
     {
-        // a voice gets the Soloist algorithm (a polyphonic stretcher makes a stretched voice sound phasy)
         if (clip.getTimeStretchMode() == te::TimeStretcher::disabled
              || (clip.getTimeStretchMode() == te::TimeStretcher::defaultMode && StretchModes::isVoiceTrack (clip.getTrack())))
             clip.setTimeStretchMode (StretchModes::preferredFor (clip));
-        clip.setWarpTime (true);
+        if (! clip.getWarpTime()) clip.setWarpTime (true);
+    }
+
+    // a marker that changes nothing yet (source = where it plays now); returns its index
+    inline int insertAt (te::WaveAudioClip& clip, double warpSec)
+    {
+        auto& wtm = clip.getWarpTimeManager();
+        auto& ms = wtm.getMarkers();
+        for (int i = 0; i < ms.size(); ++i)
+            if (std::abs (ms[i]->warpTime.inSeconds() - warpSec) < 0.004) return i;      // already one there
+        auto w = te::TimePosition::fromSeconds (warpSec);
+        return wtm.insertMarker (te::WarpMarker (wtm.warpTimeToSourceTime (w), w));
+    }
+
+    // Flex Time click at `click` (content time): a marker there plus anchors at the transients before and after
+    // (only between the markers already there), so moving it stretches just that word. Returns its index.
+    inline int flexInsert (te::WaveAudioClip& w, double click, const std::vector<double>& hits)
+    {
+        enable (w);
+        auto& wtm = w.getWarpTimeManager();
+        double prevM = 0.0, nextM = 1.0e9;
+        for (auto* m : wtm.getMarkers())
+        {
+            auto t = m->warpTime.inSeconds();
+            if (t < click - 0.004) prevM = jmax (prevM, t);
+            if (t > click + 0.004) nextM = jmin (nextM, t);
+        }
+        double prevHit = -1.0, nextHit = -1.0;
+        for (auto h : hits)
+        {
+            if (h < click - 0.03 && h > prevM + 0.01) prevHit = h;
+            if (h > click + 0.03 && h < nextM - 0.01 && nextHit < 0) nextHit = h;
+        }
+        if (prevHit >= 0) insertAt (w, prevHit);
+        if (nextHit >= 0) insertAt (w, nextHit);
+        return insertAt (w, click);
+    }
+
+    inline int placeAndPull (te::WaveAudioClip& clip, double atSec, double targetSec)
+    {
+        enable (clip);
         auto& wtm = clip.getWarpTimeManager();
         auto off = clip.getPosition().getOffset().inSeconds();
         auto warpPos = te::TimePosition::fromSeconds (atSec + off);

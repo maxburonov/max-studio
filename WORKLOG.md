@@ -481,3 +481,14 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Skan alohida jarayonda, blacklist, bridge.log, diagnostika hisoboti (File → Plugin diagnostics), helper o'lsa bypass + "crashed".
 - Entitlements, helper/app imzolash, Mac'da build vaqtida self-test.
 - Self-test (Linux): test:gain aniq + kill test, VST2 (ovoz/latency/state/MIDI), 6 nusxa stress — hammasi PASS. Tafsilot: BRIDGE.md.
+
+## 79. Flex Time (Logic uslubida) — vokalni ritmga solish
+- Stretch markerlar endi waveform'ning o'zida (tepadagi chiziqda emas): butun balandlikda chiziq + tepasida tutqich;
+  surilgan = to'q sariq, langar (anchor) = oq; siqilgan qism to'q sariq, cho'zilgan qism ko'k fon bilan ko'rinadi.
+- ⌘F yoki aranjirovka tepasidagi "Flex" tugmasi: Flex Time yoqiladi. Waveform'dagi so'zni bosish = o'sha so'zning
+  transientiga marker + qo'shni transientlarga langar markerlar (faqat shu so'z cho'ziladi, qolgani joyida).
+  Bosib qo'yib yuborish = so'z darhol eng yaqin setkaga tortiladi; sudrash = setka bo'yicha, Shift = erkin.
+  Markerni ikki marta bosish / Option-bosish = o'chirish. Transientlar pastda kichik chiziqlar, sichqoncha ostida
+  "bu yerga marker tushadi" punktir chizig'i.
+- Aniqlik tuzatildi (engine): har markerda stretcher aynan marker manbasi joyidan qayta boshlanadi, Soloist lead-in
+  xatosi (12.5 ms) tuzatildi. Self-test: kech so'z beatga 4 ms aniqlikda tushadi, qo'shni so'zlar 0-7 ms ichida joyida.
