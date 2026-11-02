@@ -5,10 +5,6 @@
 // See BRIDGE.md for the design.
 #include "bridge/BridgeShm.h"
 #include <sys/wait.h>
-#if JUCE_MAC
- #include <objc/message.h>
- #include <objc/runtime.h>
-#endif
 #include <signal.h>
 
 namespace BridgeSupport

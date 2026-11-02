@@ -1,5 +1,9 @@
 #pragma once
 
+#if defined (__APPLE__)
+ #include <objc/message.h>       // (before JUCE: plain C runtime calls, used by the Intel plugin bridge)
+ #include <objc/runtime.h>
+#endif
 #include <JuceHeader.h>
 #include "MaxStudioData.h"
 

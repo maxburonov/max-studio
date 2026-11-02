@@ -2,12 +2,14 @@
 // x86-64 only, so macOS runs it under Rosetta and Intel-only plugins (VST3, AU, VST2) load. Control messages come
 // over the ChildProcess pipe; audio, MIDI, parameters and the transport over shared memory (see BridgeProtocol.h).
 // The plugin's own window opens in this process (it is a real app with a run loop).
+// Apple's headers first: after JuceHeader's "using namespace juce" their Point / Component clash with JUCE's
+#if defined (__APPLE__)
+ #import <Cocoa/Cocoa.h>
+ #include <CoreFoundation/CoreFoundation.h>
+#endif
 #include <JuceHeader.h>
 #include "BridgeShm.h"
 #include "Vst2Host.h"
-#if JUCE_MAC
- #import <Cocoa/Cocoa.h>
-#endif
 
 using namespace juce;
 
