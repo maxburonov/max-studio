@@ -110,6 +110,16 @@ public:
             setEdit (te::Edit::createEdit (te::Edit::Options { engine, te::loadEditFromFile (engine, File(), id), id, liveRole, nullptr,
                                                                te::Edit::getDefaultNumUndoLevels(), [tmp] { return tmp; }, {} }), {});
         }
+        {
+            // the defaults for new projects (Settings > General)
+            auto& ts = edit->tempoSequence;
+            if (auto* t = ts.getTempo (0)) t->setBpm (Prefs::number ("new.tempo"));
+            const int sigs[][2] = { { 4, 4 }, { 3, 4 }, { 6, 8 }, { 2, 4 }, { 5, 4 }, { 7, 8 }, { 12, 8 } };
+            auto& sig = sigs[jlimit (0, 6, Prefs::choice ("new.timeSig"))];
+            if (auto* ss = ts.getTimeSig (0)) { ss->numerator = sig[0]; ss->denominator = sig[1]; }
+            edit->clickTrackGain = (float) (Prefs::number ("metronome.volume") / 100.0);
+            edit->clickTrackEmphasiseBars = Prefs::flag ("metronome.accent");
+        }
         if (withDefaultContent)
             buildDefaultProject();
         else
@@ -408,6 +418,7 @@ private:
         MaxUIBehaviour::focusedEdit = nullptr;
         edit = std::move (newEdit);
         MaxUIBehaviour::focusedEdit = edit.get();
+        Prefs::S().setProjectState (edit->state);         // this project's own settings (pan law, metronome...)
         file = f;
         selection = std::make_unique<te::SelectionManager> (engine);
         selection->editViewID = 1;
@@ -454,7 +465,7 @@ private:
         auto a = getRecent();
         a.removeString (f.getFullPathName());
         a.insert (0, f.getFullPathName());
-        while (a.size() > 12) a.remove (a.size() - 1);
+        while (a.size() > jmax (0, Prefs::choice ("recent.count"))) a.remove (a.size() - 1);
         Settings::get().setValue ("recent", a.joinIntoString ("\n"));
         Settings::get().saveIfNeeded();
     }

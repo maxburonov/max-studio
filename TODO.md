@@ -69,3 +69,8 @@
     boyroq solid tema ranglari, sidebar/kartochka/toggle/preview, self-testlar.
 30. [x] Vokal stretch marker Reaper videosi / Logic Flex Time kabi: markerlar waveform ustida, so'zni bosib setkaga
     tortish, faqat o'sha so'z cho'ziladi (langarlar), ⌘F / "Flex" tugmasi. (kodda)
+31. [ ] (navbatda) Max Bridge: Intel plagin oynasi Max Studio oynasi surilganda 100% birga yurmayapti (orqada qolib ergashadi).
+    Yechim varianti: surish paytida joyni 60 Hz yuborish / oyna surilayotganda plagin oynasini yashirib, to'xtaganda qo'yish,
+    yoki macOS'ning bitta oyna guruhi (child window) uslubiga yaqinlashtirish. Settings ishlaridan keyin.
+32. [~] Settings TZ: 1-bosqich kodda (infratuzilma, yangi oyna, ~50 sozlama, pan law). Qolgani (SETTINGS.md "Not yet")
+    va dizayn TZ (palitra, glow) — foydalanuvchi aytganda davom etiladi.

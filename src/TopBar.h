@@ -866,7 +866,7 @@ public:
         {
             auto& e = project.getEdit();
             e.clickTrackEnabled = ! e.clickTrackEnabled.get();
-            if (e.clickTrackEnabled.get() && ! Settings::get().getBoolValue ("clickRecordOnly", false)) e.clickTrackRecordingOnly = false;
+            if (e.clickTrackEnabled.get()) e.clickTrackRecordingOnly = Prefs::choice ("metronome.when") == 1;
         };
         clickB.setTooltip ("Metronome (K)  -  right-click: volume, accent, only while recording");
         clickB.onRightClick = [this]
@@ -877,10 +877,13 @@ public:
             m.addItem ("Only while recording", true, e.clickTrackRecordingOnly.get(), [this]
             {
                 auto& ed = project.getEdit();
-                ed.clickTrackRecordingOnly = ! ed.clickTrackRecordingOnly.get();
-                Settings::get().setValue ("clickRecordOnly", ed.clickTrackRecordingOnly.get());
+                Prefs::S().set ("metronome.when", ed.clickTrackRecordingOnly.get() ? 0 : 1);      // (applies it)
             });
-            m.addItem ("Accent the first beat", true, e.clickTrackEmphasiseBars.get(), [this] { auto& ed = project.getEdit(); ed.clickTrackEmphasiseBars = ! ed.clickTrackEmphasiseBars.get(); });
+            m.addItem ("Accent the first beat", true, e.clickTrackEmphasiseBars.get(), [this]
+            {
+                auto& st = Prefs::S();
+                st.set ("metronome.accent", ! project.getEdit().clickTrackEmphasiseBars.get(), st.hasProjectValue ("metronome.accent"));
+            });
             PopupMenu vol;
             for (int pct : { 20, 40, 60, 80, 100 })
                 vol.addItem (String (pct) + "%", true, std::abs (e.getClickTrackVolume() * 100.0f - (float) pct) < 5.0f,

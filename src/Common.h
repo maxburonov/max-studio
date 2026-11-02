@@ -707,7 +707,14 @@ struct Settings
         return d;
     }
 
-    static File projectsDir()       { auto d = userDir().getChildFile ("Projects");          d.createDirectory(); return d; }
+    static File projectsDir()
+    {
+        // Settings > General > Projects folder (empty: Music / Max Studio / Projects)
+        auto custom = get().getValue ("projects.folder");
+        auto d = custom.isNotEmpty() && File::isAbsolutePath (custom) ? File (custom) : userDir().getChildFile ("Projects");
+        d.createDirectory();
+        return d;
+    }
     static File templatesDir()      { auto d = userDir().getChildFile ("Templates");         d.createDirectory(); return d; }
     static File unsavedBackupDir()  { auto d = userDir().getChildFile ("Unsaved Backups");   d.createDirectory(); return d; }
     static File samplesDir()        { auto d = userDir().getChildFile ("Samples");           d.createDirectory(); return d; }

@@ -343,8 +343,12 @@ public:
             for (auto* b : { &abA, &abB, &matchB, &refB, &abCol }) addAndMakeVisible (b);
             addAndMakeVisible (targetBox);
             targetBox.addItemList ({ "-14 Streaming", "-16 Apple Music", "-9 CD / loud", "-8 Club", "-23 Broadcast" }, 1);
-            targetBox.setSelectedId (Settings::get().getIntValue ("lufsTarget", 1), dontSendNotification);
-            targetBox.onChange = [this] { Settings::get().setValue ("lufsTarget", targetBox.getSelectedId()); repaint(); };
+            targetBox.setSelectedId (Prefs::choice ("loud.target") + 1, dontSendNotification);
+            targetBox.onChange = [this] { Prefs::S().set ("loud.target", targetBox.getSelectedId() - 1); repaint(); };
+            loudListen = Prefs::S().listen ("loud.target", [sp = SafePointer<Component> (this), this]
+            {
+                if (sp != nullptr) { targetBox.setSelectedId (Prefs::choice ("loud.target") + 1, dontSendNotification); repaint(); }
+            });
             abA.onClick = [] { ReferencePlayer::get().setB (false); };
             abB.onClick = [this] { if (! ReferencePlayer::get().hasFile()) chooseReference(); else ReferencePlayer::get().setB (true); };
             abCol.onClick = [this] { auto& rp = ReferencePlayer::get(); if (! rp.hasFile()) chooseReference(); else rp.setB (! rp.isB()); };
@@ -1126,6 +1130,7 @@ private:
     // master: loudness + reference
     UI::FlatButton abA { juce::CharPointer_UTF8 ("A \xc2\xb7 MIX") }, abB { juce::CharPointer_UTF8 ("B \xc2\xb7 REF") }, matchB { "LEVEL MATCH" }, refB { "Ref" }, abCol { "AB" };
     ComboBox targetBox;
+    int loudListen = 0;     // (Settings > Mixing > Loudness target changes the box too)
     Rectangle<int> lufsBox, refBox, lufsBarArea, specArea, phaseBox;
 
     void changeListenerCallback (ChangeBroadcaster*) override

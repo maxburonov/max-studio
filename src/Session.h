@@ -1,5 +1,6 @@
 #pragma once
 #include "Common.h"
+#include "SettingsCore.h"
 #include "PluginWindow.h"
 #include "Plugins.h"
 #include "Bridge.h"
@@ -40,7 +41,9 @@ namespace StretchModes
     // the mode a clip gets the first time it is stretched / warped
     inline te::TimeStretcher::Mode preferredFor (const te::Clip& c)
     {
-        return isVoiceTrack (c.getTrack()) ? te::TimeStretcher::maxSoloist : te::TimeStretcher::defaultMode;
+        if (isVoiceTrack (c.getTrack()) && Prefs::flag ("stretch.voiceSoloist")) return te::TimeStretcher::maxSoloist;
+        const te::TimeStretcher::Mode modes[] = { te::TimeStretcher::signalsmithDefault, te::TimeStretcher::signalsmithCheaper, te::TimeStretcher::soundtouchBetter };
+        return modes[jlimit (0, 2, Prefs::choice ("stretch.default"))];
     }
 }
 

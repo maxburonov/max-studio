@@ -694,7 +694,7 @@ public:
 private:
     Project& project;
     TabbedComponent tabs { TabbedButtonBar::TabsAtTop };
-
+public:
     struct Appearance : public Component
     {
         Appearance (Project&)

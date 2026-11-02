@@ -1543,7 +1543,7 @@ public:
         {
             project.getSelection().selectOnly (clip.get());
             auto& tr = project.getEdit().getTransport();
-            if (! tr.isPlaying())
+            if (! tr.isPlaying() && Prefs::flag ("edit.clickLocates"))
             {
                 auto x = getX() + e.getMouseDownX();
                 tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (x))));
@@ -2894,7 +2894,7 @@ public:
                                                           "A click alone pulls it onto the nearest grid line. Shift = off the grid, double-click a marker = remove.")));
         flexB.setColour (TextButton::buttonOnColourId, Colour (0xffffa53c));
         flexB.setColour (TextButton::textColourOnId, Colours::black);
-        flexB.onClick = [this] { Settings::get().setValue ("flexView", flexB.getToggleState()); repaintClips(); };
+        flexB.onClick = [this] { Prefs::S().set ("flexView", flexB.getToggleState()); repaintClips(); };
         // a click in the empty space under the tracks: nothing selected any more, the playhead goes there
         laneArea.onClick = [this] (const MouseEvent& e)
         {

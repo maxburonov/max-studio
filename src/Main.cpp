@@ -27,6 +27,7 @@
 bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolValue (key, def); }
 #include "AudioEditor.h"
 #include "UndoHistory.h"
+#include "SettingsWindow.h"
 
 //==============================================================================
 namespace Cmd
@@ -255,6 +256,8 @@ public:
             Cmd::quickFx, Cmd::addTrack, Cmd::showRack, Cmd::render });
         addChildComponent (*toolbar);
         setWantsKeyboardFocus (true);
+
+        connectSettings();
 
         // Intel-only plugins (VST3, AU, VST2): through Max Bridge (an x86-64 helper under Rosetta)
         BridgeSupport::registerFormats (project.engine.getPluginManager().pluginFormatManager);
@@ -501,6 +504,11 @@ public:
                     arrange.view.pxPerSec = 300; arrange.view.defaultTrackH = 160; arrange.view.gridBeats = 1.0; arrange.view.scrollY = 0; arrange.view.changed();
                 });
                 if (shot.contains ("nocache")) Settings::get().setValue ("perf.clipCache", false);
+                if (shot.contains ("prefswin")) Timer::callAfterDelay (900, [this, shot]
+                {
+                    if (shot.contains ("prefsMixing")) Settings::get().setValue ("prefsWin.section", "Mixing");
+                    commands.invokeDirectly (Cmd::settings, false);
+                });
                 if (shot.contains ("playtest")) Timer::callAfterDelay (1500, [this]
                 {
                     arrange.view.pxPerSec = 120; arrange.view.changed();
@@ -985,6 +993,57 @@ public:
                 if (shot.contains ("slot")) showSlotSearch (project.selectedTrack.get(), 1, &sideStrip);
                 if (shot.contains ("about")) commands.invokeDirectly (Cmd::about, true);
             });
+    }
+
+    // Settings (SettingsCore.h / SettingsCatalogue.h): what they need from the app, and the live reactions
+    void connectSettings()
+    {
+        auto& c = Prefs::ctx();
+        c.edit = [this] { return &project.getEdit(); };
+        c.status = [this] (const String& t) { setStatus (t); };
+        c.backupsFolder = [this] { return project.backupDirForProject(); };
+        c.page = [this] (const String& page) -> std::unique_ptr<Component>
+        {
+            if (page == "audio")
+                return std::make_unique<AudioDeviceSelectorComponent> (project.engine.getDeviceManager().deviceManager, 0, 64, 0, 64, true, true, true, false);
+            if (page == "plugins")
+                return std::make_unique<PluginListComponent> (project.engine.getPluginManager().pluginFormatManager, project.engine.getPluginManager().knownPluginList,
+                                                              project.engine.getTemporaryFileManager().getTempFile ("PluginScanDeadMansPedal"),
+                                                              std::addressof (project.engine.getPropertyStorage().getPropertiesFile()));
+            if (page == "theme") return std::make_unique<SettingsPanel::Appearance> (project);
+            if (page == "controllers") return std::make_unique<ControllersPanel> (project);
+            if (page == "shortcuts") return std::make_unique<KeyMappingEditorComponent> (*commands.getKeyMappings(), true);
+            return {};
+        };
+        auto& st = Prefs::S();
+        auto applyView = [this]
+        {
+            arrange.view.autoScroll = Prefs::flag ("view.follow");
+            arrange.view.defaultTrackH = (int) Prefs::number ("track.height");
+            arrange.view.changed();
+        };
+        auto applyGrid = [this]
+        {
+            arrange.view.snap = Prefs::flag ("edit.snap");
+            arrange.view.gridBeats = Prefs::gridBeatsFor (Prefs::choice ("edit.grid"));
+            arrange.view.changed();
+        };
+        applyView(); applyGrid();
+        for (auto k : { "view.follow", "track.height" }) st.listen (k, applyView);
+        for (auto k : { "edit.snap", "edit.grid" }) st.listen (k, applyGrid);
+        auto applyTips = [this]
+        {
+            if (Prefs::flag ("tooltips.show")) tooltips = std::make_unique<TooltipWindow> (nullptr, (int) Prefs::number ("tooltips.delay"));
+            else tooltips = nullptr;
+            commands.commandStatusChanged();
+        };
+        applyTips();
+        for (auto k : { "tooltips.show", "tooltips.delay" }) st.listen (k, applyTips);
+        st.listen ("masterVisible", [this] { masterVisible = Prefs::flag ("masterVisible"); resized(); commands.commandStatusChanged(); });
+        st.listen ("tempoAtBottom", [this] { arrange.resized(); });
+        st.listen ("flexView", [this] { arrange.syncFlexButton(); arrange.repaintClips(); });
+        for (auto k : { "smartTool", "rippleMode", "lcdPosMode" }) st.listen (k, [this] { commands.commandStatusChanged(); top.repaint(); arrange.repaintClips(); });
+        st.applyAll();
     }
 
     ~MainComponent() override
@@ -1823,6 +1882,65 @@ public:
                 check (a > 0.1 && b2 < 0.03, "item stretch keeps the clip's start in the audio (tone " + String (a, 2) + " for 1 s, then " + String (b2, 3) + ")");
             }
             t->state.getParent().removeChild (t->state, nullptr);
+        }
+        // Settings: pan law in the engine (centre level for each law), project override, reset, search, migration
+        {
+            auto& st = Prefs::S();
+            const double expectDb[] = { 0.0, -2.5, -3.0, -4.5, -6.0 };
+            String got; bool ok = true;
+            for (int i = 0; i < 5; ++i)
+            {
+                st.set ("mix.panLaw", i);
+                float l = 0, r = 0;
+                te::getGainsFromVolumeFaderPositionAndPan (te::decibelsToVolumeFaderPosition (0.0f), 0.0f, te::getDefaultPanLaw(), l, r);
+                auto db = Decibels::gainToDecibels (l);
+                got << String (db, 2) << " ";
+                ok = ok && std::abs (db - expectDb[i]) < 0.05;
+            }
+            // a track's volume plugin uses it too (its own law is "default")
+            bool trackOk = false;
+            if (auto tracks = te::getAudioTracks (e); ! tracks.isEmpty())
+                if (auto* vp = tracks.getFirst()->getVolumePlugin())
+                    trackOk = vp->getPanLaw() == te::PanLaw6dBCenter;
+            // project value wins over the global one, and goes when cleared
+            st.set ("mix.panLaw", 0);
+            st.set ("mix.panLaw", 2, true);
+            bool projOk = st.getInt ("mix.panLaw") == 2 && st.getGlobal ("mix.panLaw").operator int() == 0 && te::getDefaultPanLaw() == te::PanLaw3dBCenter;
+            st.clearProjectValue ("mix.panLaw");
+            projOk = projOk && st.getInt ("mix.panLaw") == 0 && st.isDefault ("mix.panLaw");
+            check (ok && trackOk && projOk, "pan law in the engine, centre level per law: " + got + "dB; track uses it " + String (trackOk ? "yes" : "no")
+                                            + ", project override " + String (projOk ? "works" : "FAILS"));
+
+            // settings: reset, number range, search, export / import
+            st.set ("track.height", 500.0);
+            bool clamp = std::abs (st.getDouble ("track.height") - 220.0) < 0.01;
+            st.reset ("track.height");
+            bool resetOk = st.isDefault ("track.height") && std::abs (st.getDouble ("track.height") - 62.0) < 0.01;
+            PrefsUI::SettingsWindow w;
+            w.setSearch ("pan law");
+            auto found = w.numVisibleRows();
+            w.setSearch ("zzzz-no-such");
+            auto none = w.numVisibleRows();
+            auto tmp = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_prefs.json");
+            st.set ("recent.count", 7.0);
+            st.exportTo (tmp);
+            st.set ("recent.count", 20.0);
+            auto imported = st.importFrom (tmp);
+            bool ie = (int) st.getDouble ("recent.count") == 7;
+            st.reset ("recent.count");
+            check (clamp && resetOk && found >= 1 && none == 0 && ie && imported > 0,
+                   "settings: range clamp, reset, search (" + String (found) + " for 'pan law'), export / import (" + String (imported) + " settings)");
+
+            // migration from the old settings: Only-while-recording -> Metronome plays, loudness list id -> index
+            auto& pf = Settings::get();
+            pf.setValue ("prefs.version", 1);
+            pf.setValue ("clickRecordOnly", true); pf.removeValue ("metronome.when");
+            pf.setValue ("lufsTarget", 3); pf.removeValue ("loud.target");
+            st.migrate();
+            bool mig = st.getInt ("metronome.when") == 1 && st.getInt ("loud.target") == 2 && pf.getIntValue ("prefs.version") == Prefs::Store::currentVersion
+                       && Settings::appDataDir().getChildFile ("Settings backups").getNumberOfChildFiles (File::findFiles) > 0;
+            st.reset ("metronome.when"); st.reset ("loud.target");
+            check (mig, "settings migration: old values kept in the new settings, backup made first");
         }
         // Flex Time: three sung "words" (0.50 s, a late one at 1.10 s, 1.75 s); a click on the late one pulls it onto the beat,
         // the anchors at its neighbours keep the other two exactly where they were
@@ -3486,7 +3604,7 @@ public:
         add ("Media Browser: Dock Right / Bottom", "View", [this] { Settings::get().setValue ("browserDock", browser.isBottom() ? "right" : "bottom"); resized(); });
         add ("Dropped Loops Follow Tempo & Key (on/off)", "Options", [this] { auto on = ! Settings::get().getBoolValue ("followOnDrop", true); Settings::get().setValue ("followOnDrop", on); setStatus (on ? "Loops follow the project" : "Loops stay as they are"); });
         add ("New Tracks Start with EQ (on/off)", "Options", [this] { auto on = ! Settings::get().getBoolValue ("defaultEqOnNewTracks", true); Settings::get().setValue ("defaultEqOnNewTracks", on); setStatus (on ? "New tracks get the channel EQ" : "New tracks start empty"); });
-        add ("Metronome: Only While Recording (on/off)", "Transport", [this] { auto& e = project.getEdit(); e.clickTrackRecordingOnly = ! e.clickTrackRecordingOnly.get(); Settings::get().setValue ("clickRecordOnly", e.clickTrackRecordingOnly.get()); });
+        add ("Metronome: Only While Recording (on/off)", "Transport", [this] { Prefs::S().set ("metronome.when", project.getEdit().clickTrackRecordingOnly.get() ? 0 : 1); });
     }
 
     //==============================================================================
@@ -3680,7 +3798,7 @@ public:
             case Cmd::render:           renderDialog(); break;
             case Cmd::backupNow:        project.backupNow(); setStatus ("Backup saved"); break;
             case Cmd::about:            showInWindow ("About Max Studio", new AboutBox(), this); break;
-            case Cmd::settings:         showInWindow ("Settings", new SettingsPanel (project), this, true); break;
+            case Cmd::settings:         showInWindow ("Settings", new PrefsUI::SettingsWindow(), this, true); break;
             case Cmd::playStop:         top.togglePlay(); break;
             case Cmd::record:           if (tr.isRecording()) tr.stop (true, false); else tr.record (false); break;
             case Cmd::goStart:          tr.setPosition (te::TimePosition()); break;
@@ -3690,7 +3808,7 @@ public:
             case Cmd::cycleToSelection: cycleToSelection(); break;
             case Cmd::toggleClick:
                 e.clickTrackEnabled = ! e.clickTrackEnabled.get();
-                if (e.clickTrackEnabled.get() && ! Settings::get().getBoolValue ("clickRecordOnly", false)) e.clickTrackRecordingOnly = false;
+                if (e.clickTrackEnabled.get()) e.clickTrackRecordingOnly = Prefs::choice ("metronome.when") == 1;
                 setStatus (e.clickTrackEnabled.get() ? "Metronome on" : "Metronome off");
                 break;
             case Cmd::tapTempo:         top.lcd.tap(); break;
@@ -3814,8 +3932,7 @@ public:
             case Cmd::toggleInspector:  inspectorVisible = ! inspectorVisible; resized(); break;
             case Cmd::toggleLibrary:    toggleBrowser(); break;
             case Cmd::toggleQuickHelp:
-                if (tooltips) tooltips = nullptr;
-                else tooltips = std::make_unique<TooltipWindow> (nullptr, 350);
+                Prefs::S().set ("tooltips.show", tooltips == nullptr);      // (the setting's listener makes / removes the window)
                 break;
             case Cmd::toggleToolbar:    toolbarVisible = ! toolbarVisible; toolbar->setVisible (toolbarVisible); resized(); break;
             case Cmd::toggleSmart:      smartVisible = ! smartVisible; smart.setVisible (smartVisible); if (smartVisible) smart.refresh(); resized(); break;
@@ -3836,9 +3953,7 @@ public:
                 if (auto t = project.selectedTrack) { project.selectTrack (nullptr); e.deleteTrack (t.get()); }
                 break;
             case Cmd::toggleMaster:
-                masterVisible = ! masterVisible;
-                Settings::get().setValue ("masterVisible", masterVisible);
-                resized();
+                Prefs::S().set ("masterVisible", ! masterVisible);         // (the listener shows / hides it)
                 break;
             case Cmd::prevClip: case Cmd::nextClip:
                 stepClip (info.commandID == Cmd::nextClip ? 1 : -1);
@@ -3960,7 +4075,7 @@ public:
             case Cmd::toggleFlex:
             {
                 auto on = ! Settings::get().getBoolValue ("flexView", false);
-                Settings::get().setValue ("flexView", on);
+                Prefs::S().set ("flexView", on);
                 setStatus (on ? "Flex Time on: click a word in the waveform and drag it onto the beat (Shift = off the grid, double-click a marker = remove)" : "Flex Time off");
                 arrange.repaintClips();
                 arrange.syncFlexButton();

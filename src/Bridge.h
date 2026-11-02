@@ -45,6 +45,7 @@ namespace BridgeSupport
     inline bool shouldBridge (const File& bundle)
     {
         if (SystemStats::getEnvironmentVariable ("MAXBRIDGE_FORCE_ALL", {}) == "1") return true;     // tests / debugging
+        if (! Settings::get().getBoolValue ("bridge.enabled", true)) return false;                  // Settings > Plugins
         if (MaxBridge::needsBridge (bundle)) return true;
        #if JUCE_MAC && JUCE_ARM
         return isForced (bundle.getFullPathName()) && MaxBridge::archsOf (bundle).x86_64;

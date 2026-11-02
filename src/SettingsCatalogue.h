@@ -1,0 +1,265 @@
+#pragma once
+// Every setting Max Studio has, in one list (see SettingsCore.h for the store and SETTINGS.md for the table).
+// Only settings that really change something are here: no placeholder switches.
+
+namespace Prefs
+{
+    // what the settings need from the running app (set by the main window)
+    struct Ctx
+    {
+        std::function<te::Edit*()> edit;                                   // the open project
+        std::function<std::unique_ptr<Component> (const String&)> page;   // "audio", "plugins", "theme", "controllers", "shortcuts"
+        std::function<void (const String&)> status;
+        std::function<File()> backupsFolder;
+    };
+    inline Ctx& ctx() { static Ctx c; return c; }
+
+    inline te::PanLaw panLawFor (int i)
+    {
+        const te::PanLaw laws[] = { te::PanLawLinear, te::PanLaw2point5dBCenter, te::PanLaw3dBCenter, te::PanLaw4point5dBCenter, te::PanLaw6dBCenter };
+        return laws[jlimit (0, 4, i)];
+    }
+    inline double gridBeatsFor (int i) { const double g[] = { 0.25, 0.5, 1.0, 2.0, 4.0 }; return g[jlimit (0, 4, i)]; }
+    inline int undoStepsFor (int i) { const int u[] = { 30, 100, 500, 2000 }; return u[jlimit (0, 3, i)]; }
+
+    inline void registerCatalogue (Store& s)
+    {
+        using T = Type;
+        auto add = [&s] (Def d) { s.add (std::move (d)); };
+        auto toggle = [&] (String key, String section, String group, String label, String help, bool def)
+        {
+            Def d; d.key = key; d.section = section; d.group = group; d.label = label; d.help = help; d.type = T::toggle; d.def = def;
+            return d;
+        };
+        auto choice = [&] (String key, String section, String group, String label, String help, StringArray choices, int def)
+        {
+            Def d; d.key = key; d.section = section; d.group = group; d.label = label; d.help = help; d.type = T::choice; d.choices = choices; d.def = def;
+            return d;
+        };
+        auto number = [&] (String key, String section, String group, String label, String help, double def, double mn, double mx, double step, String unit)
+        {
+            Def d; d.key = key; d.section = section; d.group = group; d.label = label; d.help = help; d.type = T::number;
+            d.def = def; d.min = mn; d.max = mx; d.step = step; d.unit = unit;
+            return d;
+        };
+        auto action = [&] (String key, String section, String group, String label, String help, String button, std::function<void()> run)
+        {
+            Def d; d.key = key; d.section = section; d.group = group; d.label = label; d.help = help; d.type = T::action; d.buttonText = button; d.run = std::move (run);
+            return d;
+        };
+        auto embed = [&] (String key, String section, String group, String label, String page, int height)
+        {
+            Def d; d.key = key; d.section = section; d.group = group; d.label = label; d.type = T::embed; d.height = height;
+            d.make = [page] { return ctx().page ? ctx().page (page) : std::unique_ptr<Component>(); };
+            return d;
+        };
+
+        //============================================================================== General
+        add (toggle ("reopenLastProject", "General", "Startup", "Open the last project on start", "Off: Max Studio starts with a new, empty project", true));
+        add (number ("recent.count", "General", "Startup", "Recent projects to remember", "How many projects File > Open Recent lists", 12, 0, 30, 1, "projects"));
+        {
+            auto d = number ("new.tempo", "General", "New projects", "Tempo", "The tempo a new project starts with", 120, 30, 300, 1, "BPM");
+            d.keywords = { "bpm", "default" };
+            add (d);
+        }
+        add (choice ("new.timeSig", "General", "New projects", "Time signature", "The time signature a new project starts with",
+                     { "4/4", "3/4", "6/8", "2/4", "5/4", "7/8", "12/8" }, 0));
+        {
+            Def d; d.key = "projects.folder"; d.section = "General"; d.group = "New projects"; d.label = "Projects folder";
+            d.help = "Where Save puts a new project first (default: Music / Max Studio / Projects)";
+            d.type = T::folder; d.def = String();
+            add (d);
+        }
+        add (choice ("lcdPosMode", "General", "Display", "Time display", "What the big display in the control bar shows", { "Bars + Time", "Bars", "Time" }, 0));
+        add (toggle ("tooltips.show", "General", "Display", "Show tooltips (Quick Help)", "Short help when the pointer rests on a control (Shift+/)", false));
+        {
+            auto d = number ("tooltips.delay", "General", "Display", "Tooltip delay", "How long the pointer rests before the help shows", 350, 100, 2000, 50, "ms");
+            d.unavailable = [&s] { return s.getBool ("tooltips.show") ? String() : String ("Tooltips are off"); };
+            add (d);
+        }
+
+        //============================================================================== Mixing
+        {
+            auto d = choice ("mix.panLaw", "Mixing", "Panning", "Pan law",
+                             "Level of a centred sound against hard left / right",
+                             { "0 dB", "-2.5 dB", "-3 dB", "-4.5 dB", "-6 dB" }, 0);
+            d.scope = Scope::project;
+            d.keywords = { "pan", "law", "equal power", "balance", "centre", "center" };
+            d.apply = [] (const var& v) { te::setDefaultPanLaw (panLawFor ((int) v)); };
+            d.warning = [] (const var& v)
+            {
+                switch ((int) v)
+                {
+                    case 0: return String ("Centre at full level; hard left / right are louder (+6 dB)");
+                    case 2: return String ("Equal power: same loudness anywhere (Pro Tools / Logic style)");
+                    case 4: return String ("Linear: mono-compatible, centre 6 dB down");
+                    default: return String();
+                }
+            };
+            add (d);
+        }
+        {
+            auto d = choice ("loud.target", "Mixing", "Loudness", "Loudness target", "The goal shown on the master's loudness meter",
+                             { "-14 LUFS Streaming", "-16 LUFS Apple Music", "-9 LUFS CD / loud", "-8 LUFS Club", "-23 LUFS Broadcast" }, 0);
+            d.keywords = { "lufs", "master", "meter" };
+            add (d);
+        }
+
+        //============================================================================== Editing
+        add (toggle ("smartTool", "Editing", "Tools", "Smart Tool", "The place on a clip picks the job: fades, trim, select, move", true));
+        add (toggle ("flexView", "Editing", "Tools", "Flex Time (Cmd+F)", "Click a word on the waveform and drag it onto the beat", false));
+        add (choice ("rippleMode", "Editing", "Tools", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0));
+        add (toggle ("edit.clickLocates", "Editing", "Tools", "Clicking a clip moves the playhead", "Only while stopped; during playback a click never jumps", true));
+        add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "New projects start with snapping on", true));
+        add (choice ("edit.grid", "Editing", "Grid", "Grid size", "The grid new projects start with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
+        add (toggle ("view.follow", "Editing", "Grid", "Follow the playhead", "The view scrolls along while playing (F toggles)", true));
+        add (number ("track.height", "Editing", "Tracks", "Track height", "Height of a track that was not resized by hand", 62, 28, 220, 2, "px"));
+        add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it", true));
+        add (choice ("dropMulti", "Editing", "Tracks", "Several files dropped at once", "Where they go on the timeline",
+                     { "Separate tracks", "One after another", "Takes on one track" }, 0));
+        {
+            auto d = choice ("undo.steps", "Editing", "Undo", "Undo steps kept", "Older steps are forgotten (the project is not affected)", { "30", "100", "500", "2000" }, 1);
+            d.apply = [] (const var& v)
+            {
+                if (ctx().edit) if (auto* e = ctx().edit()) e->getUndoManager().setMaxNumberOfStoredUnits (0, undoStepsFor ((int) v));
+            };
+            d.warning = [] (const var& v) { return (int) v == 3 ? String ("Uses more memory on long sessions") : String(); };
+            add (d);
+        }
+
+        //============================================================================== Recording
+        {
+            auto d = choice ("metronome.when", "Recording", "Metronome", "Metronome plays", "When the click is on",
+                             { "Playback + recording", "Recording only" }, 0);
+            d.apply = [] (const var& v) { if (ctx().edit) if (auto* e = ctx().edit()) e->clickTrackRecordingOnly = (int) v == 1; };
+            add (d);
+        }
+        {
+            auto d = number ("metronome.volume", "Recording", "Metronome", "Click volume for new projects", "Each project keeps its own (right-click the metronome button)", 100, 20, 100, 5, "%");
+            add (d);
+        }
+        add (toggle ("metronome.accent", "Recording", "Metronome", "Accent the first beat in new projects", "A higher click on every bar's downbeat", true));
+
+        //============================================================================== Playback
+        add (toggle ("returnOnStop", "Playback", "Transport", "Return to start position on stop", "Like Cubase: Stop sends the playhead back to where play started", true));
+
+        //============================================================================== Audio
+        add (embed ("audio.device", "Audio", "Device", "Audio device, sample rate and buffer", "audio", 430));
+        {
+            auto d = choice ("lowLatencyMs", "Audio", "Low Latency", "Low Latency bypasses plugins that delay more than",
+                             "The Low Latency button in the control bar", { "1 ms", "3 ms", "5 ms", "10 ms", "20 ms" }, 1);
+            add (d);
+        }
+
+        //============================================================================== Audio files
+        add (toggle ("followOnDrop", "Audio files", "Dropping files", "Loops follow the project tempo and key", "One-shots stay as they are", true));
+        add (toggle ("followChordsOnDrop", "Audio files", "Dropping files", "...and the chord track", "A loop is cut at the chord changes and follows them", true));
+        add (toggle ("ai.nameOnDrop", "Audio files", "Dropping files", "AI names, icons and colours new tracks", "From the sound of a file dropped on empty space", true));
+        {
+            Def d; d.key = "render.folder"; d.section = "Audio files"; d.group = "Render"; d.label = "Render folder";
+            d.help = "Where Render saves files (empty: next to the project)"; d.type = T::folder; d.def = String();
+            add (d);
+        }
+        {
+            Def d; d.key = "render.pattern"; d.section = "Audio files"; d.group = "Render"; d.label = "File name";
+            d.help = "Tokens: $project $region $track $date"; d.type = T::text; d.def = String ("$project $region");
+            add (d);
+        }
+        add (choice ("stretch.default", "Audio files", "Time stretch", "Stretch algorithm", "For new stretching on instruments and mixes",
+                     { "Polyphonic HQ", "Polyphonic light", "Beats" }, 0));
+        add (toggle ("stretch.voiceSoloist", "Audio files", "Time stretch", "Voices use Soloist", "Vocal tracks get the monophonic voice algorithm (no phasiness)", true));
+
+        //============================================================================== Plugins
+        add (toggle ("bridge.enabled", "Plugins", "Intel plugins", "Run Intel-only plugins (Max Bridge)", "In their own Rosetta process, so they load on Apple Silicon", true));
+        add (action ("bridge.unblock", "Plugins", "Intel plugins", "Blocked plugins", "Plugins that crashed while being scanned are skipped",
+                     "Allow all again", [] { File (Settings::appDataDir().getChildFile ("bridge-blacklist.txt")).deleteFile(); if (ctx().status) ctx().status ("Blocked plugins will be scanned again"); }));
+        add (choice ("quickFxSort", "Plugins", "Quick FX", "Quick FX order", "How the Quick FX window lists plugins", { "By type", "A-Z", "My order" }, 0));
+        add (embed ("plugins.list", "Plugins", "Plugin list", "Installed plugins (scan, remove, sort)", "plugins", 380));
+
+        //============================================================================== Appearance
+        add (embed ("ui.theme", "Appearance", "Theme", "Theme", "theme", 210));
+        {
+            auto d = choice ("ui.scale", "Appearance", "Theme", "Interface size", "Makes everything bigger or smaller", { "90%", "100%", "110%", "125%", "150%" }, 1);
+            d.apply = [] (const var& v)
+            {
+                const float sc[] = { 0.9f, 1.0f, 1.1f, 1.25f, 1.5f };
+                Desktop::getInstance().setGlobalScaleFactor (sc[jlimit (0, 4, (int) v)]);
+            };
+            add (d);
+        }
+        add (toggle ("animateWindows", "Appearance", "Windows", "Windows fade in", "Turn off for the snappiest feel", true));
+        add (toggle ("masterVisible", "Appearance", "Windows", "Show the master channel (F4)", "Hide it e.g. while its analyser is on another device", true));
+        add (toggle ("tempoAtBottom", "Appearance", "Windows", "Tempo lane under the tracks", "Off: above the tracks", true));
+
+        //============================================================================== Backups
+        add (number ("backupMinutes", "Backups", "Automatic backups", "Back up every", "A copy of the project is kept in its Backups folder", 5, 1, 60, 1, "min"));
+        add (action ("backups.open", "Backups", "Automatic backups", "Backups folder", "Unsaved projects: Music / Max Studio / Unsaved Backups",
+                     String (juce::CharPointer_UTF8 ("Show in Finder")), [] { if (ctx().backupsFolder) ctx().backupsFolder().revealToUser(); }));
+
+        //============================================================================== Controllers
+        add (embed ("controllers", "Controllers", "Control surfaces and MIDI", "FaderPort, MIDI Learn, MIDI monitor", "controllers", 540));
+        add (embed ("shortcuts", "Controllers", "Keyboard shortcuts", "Every command and its keys (click a key to change it)", "shortcuts", 460));
+
+        //============================================================================== Performance
+        {
+            auto d = toggle ("perf.readAhead", "Performance", "Audio engine", "Read stretched audio ahead", "Like Reaper's media buffer: less work on the audio thread", true);
+            d.restart = true;
+            add (d);
+        }
+        {
+            auto d = toggle ("perf.dropBypassed", "Performance", "Audio engine", "Bypassed plugins use no CPU", "They leave the audio graph (switching bypass can click once)", false);
+            d.restart = true;
+            add (d);
+        }
+        add (toggle ("perf.clipCache", "Performance", "Drawing", "Cache clip pictures", "Clips are drawn once and reused while scrolling", true));
+
+        //============================================================================== Advanced
+        add (action ("adv.log", "Advanced", "Diagnostics", "Logs and crash reports", "bridge.log, render.log, crash-*.txt",
+                     String (juce::CharPointer_UTF8 ("Show in Finder")), [] { Settings::appDataDir().revealToUser(); }));
+        add (action ("adv.export", "Advanced", "Settings file", "Export settings", "Save every setting to a file (to move to another Mac)",
+                     String (juce::CharPointer_UTF8 ("Export\xe2\x80\xa6")), []
+                     {
+                         static std::unique_ptr<FileChooser> fc;
+                         fc = std::make_unique<FileChooser> ("Export settings", File::getSpecialLocation (File::userDesktopDirectory).getChildFile ("Max Studio settings.json"), "*.json");
+                         fc->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [] (const FileChooser& c)
+                         {
+                             if (c.getResult() != File()) { Store::get().exportTo (c.getResult()); if (ctx().status) ctx().status ("Settings exported"); }
+                         });
+                     }));
+        add (action ("adv.import", "Advanced", "Settings file", "Import settings", "A backup of the current settings is made first",
+                     String (juce::CharPointer_UTF8 ("Import\xe2\x80\xa6")), []
+                     {
+                         static std::unique_ptr<FileChooser> fc;
+                         fc = std::make_unique<FileChooser> ("Import settings", File::getSpecialLocation (File::userDesktopDirectory), "*.json");
+                         fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [] (const FileChooser& c)
+                         {
+                             if (c.getResult().existsAsFile())
+                             {
+                                 auto n = Store::get().importFrom (c.getResult());
+                                 if (ctx().status) ctx().status (String (n) + " settings imported");
+                             }
+                         });
+                     }));
+        add (action ("adv.saveDefaults", "Advanced", "Settings file", "Use this project's settings for new projects",
+                     "Its own Project values become the global ones", "Save as default", []
+                     {
+                         Store::get().saveProjectAsDefaults();
+                         if (ctx().status) ctx().status ("This project's settings are now the defaults");
+                     }));
+        add (action ("adv.resetAll", "Advanced", "Settings file", "Reset all settings", "Every setting back to its default (a backup is made first)",
+                     String (juce::CharPointer_UTF8 ("Reset all\xe2\x80\xa6")), []
+                     {
+                         AlertWindow::showOkCancelBox (MessageBoxIconType::WarningIcon, "Reset all settings?",
+                                                       "Every setting goes back to its default. A backup of the current settings is saved first.",
+                                                       "Reset all", "Cancel", nullptr,
+                                                       ModalCallbackFunction::create ([] (int r)
+                                                       {
+                                                           if (r == 0) return;
+                                                           Store::get().backupFile ("before-reset");
+                                                           Store::get().resetAll();
+                                                           if (ctx().status) ctx().status ("All settings are back to their defaults");
+                                                       }));
+                     }));
+        add (toggle ("prefs.showHidden", "Advanced", "Settings file", "Show hidden / experimental settings", "Settings that are still being tried out", false));
+    }
+}

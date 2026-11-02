@@ -108,7 +108,7 @@ VolumeAndPanPlugin::VolumeAndPanPlugin (PluginCreationInfo info, bool isMasterVo
     applyToMidi.referTo (state, IDs::applyToMidi, um);
     ignoreVca.referTo (state, IDs::ignoreVca, um);
     polarity.referTo (state, IDs::polarity, um);
-    panLaw.referTo (state, IDs::panLaw, um);
+    panLaw.referTo (state, IDs::panLaw, um, (int) PanLawDefault);     // Max Studio: follow the project / app pan law unless set
 
     if (isMasterVolumeNode)
     {

@@ -500,3 +500,22 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Yopib qayta ochish: yopilganda plagin editori butunlay yopiladi, ochilganda yangidan yaratiladi (har DAW kabi).
 - Tezlik: Rosetta'da helper ishga tushishi sekin qism - endi bitta helper oldindan ishga tushirib qo'yiladi
   (ro'yxatda Intel plagin bo'lsa dastur ochilganda), plagin qo'shilganda darhol olinadi va yangi zaxira fonda ochiladi.
+
+## 81. Settings tizimi — 1-bosqich (infratuzilma + yangi oyna + birinchi katalog)
+- Audit: ~25 sozlama oddiy kalitlar edi (turi / oralig'i / scope / reset yo'q); o'lik sozlama topilmadi; UI'siz
+  ishlaydiganlar ro'yxatga olindi. Glow 12 joyda, import'dagi kamalak ranglar sababi: "trek soni % 12" va Random.
+- Markaziy store (SettingsCore.h): typed ta'rif (bo'lim, guruh, nom, izoh, tur, default, oraliq, birlik, scope,
+  restart, mavjud emaslik sababi, ogohlantirish, apply), Global / Project scope (loyiha ichida saqlanadi, Undo'ga
+  kirmaydi), o'zgarish xabarlari, bitta / bo'lim / hammasini reset, export / import (JSON), migratsiyadan oldin backup.
+- Yangi Settings oynasi (SettingsWindow.h): chapda ikonli bo'limlar + qidiruv, o'ngda kartochkalar; toggle switch,
+  segmentli tanlov, popup, birlikli raqam maydoni, papka tanlash, tugmalar; reset nuqtasi, Global/Project belgisi,
+  RESTART yorlig'i, ogohlantirish qatori; oxirgi bo'lim va oyna o'lchami eslab qolinadi; ↑↓ va Cmd+F.
+- Katalog (SettingsCatalogue.h, SETTINGS.md): 50 ga yaqin sozlama, hammasi haqiqiy xatti-harakatga ulangan.
+  Yangilari: pan law (engine'da, loyiha bo'yicha), yangi loyiha tempi / o'lchovi / metronom, loyihalar papkasi,
+  recent soni, tooltip va kechikishi, snap / grid / follow / trek balandligi, "klipni bosish playhead'ni suradi",
+  undo qadamlari, metronom qachon chalishi, stretch algoritmi, Max Bridge yoqish/o'chirish, bloklangan plaginlar,
+  interfeys o'lchami, klaviatura yorliqlari muharriri, log papkasi, export/import, reset all.
+- Engine: track volume plaginlari endi umumiy pan law'ga ergashadi (oldin har doim 0 dB edi).
+- Self-test: pan law markaz darajasi 0 / -2.51 / -3.01 / -4.52 / -6.02 dB, trek ishlatadi, loyiha override;
+  reset, oraliq, qidiruv, export/import; eski sozlamalardan migratsiya (backup bilan) — hammasi PASS.
+- Hali yo'q (SETTINGS.md oxirida ro'yxat): metering, recording rejimlari, sync, dither va boshqalar — soxta tugma qo'yilmadi.
