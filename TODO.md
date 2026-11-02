@@ -58,3 +58,12 @@
     Roland/Yamaha/Korg, X-Touch, Icon, Mackie MCU/HUI... Ma'lum modellar uchun tayyor profil, noma'lum qurilmaga avto-aniqlash + MIDI Learn.
 26. [x] Stretch marker qo'yilganda o'sha nuqtadagi ovoz DARHOL eng yaqin setkaga tortilsin (kechikkan/tez aytilgan vokal bo'lagi ritmga tushadi,
     sudrash shart emas); sudralganda ham setkaga yopishadi, Shift = erkin; markerlar orasi tabiiy stretch, pitch o'zgarmaydi. (Video yuborilgan.)
+
+## Navbatda (2026-11-02) — uchta TZ
+27. [x] Max Bridge x86-64 qayta yozildi (kodda): shared memory + lock-free ring'lar, VST3/AU/VST2 (Intel) formatlari, faqat Intel-only
+    yoki natively ochilmagan plaginlar bridge qilinadi (ishlaydiganlari emas), alohida jarayonda skan + blacklist, bridge.log,
+    diagnostika hisoboti, helper o'lsa bypass. Mac'da tekshirish kerak: AU Intel, plagin oynalari, Fusion: Field (BRIDGE.md ro'yxati).
+28. [ ] (navbatda) Settings tizimi to'liq: audit, markaziy typed store (Global/Project), qidiruv, reset, export/import, migratsiya,
+    katalog (pan law engine'da + self-test), SETTINGS.md.
+29. [ ] (navbatda) Settings zamonaviy dizayni + sokin trek ranglari (16 rang palitra, kategoriya ranglari), glow butunlay olib tashlansin,
+    boyroq solid tema ranglari, sidebar/kartochka/toggle/preview, self-testlar.

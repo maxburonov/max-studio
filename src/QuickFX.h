@@ -40,7 +40,7 @@ struct MissingVst3Scan : public Component, private Timer
         for (int i = 0; i < pm.pluginFormatManager.getNumFormats(); ++i)
         {
             if (pm.pluginFormatManager.getFormat (i)->getName() == "VST3") format = pm.pluginFormatManager.getFormat (i);
-            if (pm.pluginFormatManager.getFormat (i)->getName() == "VST3 (Intel)") intelFormat = pm.pluginFormatManager.getFormat (i);
+            if (pm.pluginFormatManager.getFormat (i)->getName() == MaxBridge::formatName (MaxBridge::vst3)) intelFormat = pm.pluginFormatManager.getFormat (i);
         }
         if (format != nullptr)
         {

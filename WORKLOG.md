@@ -470,3 +470,14 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   "Pitch shift / time stretch mode" ro'yxati: Soloist, Polyphonic HQ, Polyphonic light, Beats.
 - Xato tuzatildi: plagin knobi burilib, plagin o'chirilgandan keyin boshqa parametr o'zgarsa crash bo'lishi mumkin edi
   (oxirgi tegilgan parametr o'chgan plaginni ushlab qolardi).
+
+## 78. Max Bridge qayta yozildi (x86-64 Intel plaginlar, TZ bo'yicha)
+- Diagnoz: AU Intel JUCE'ning message thread'dagi sinxron kutishida qotardi; eski bridge audio'ni pipe orqali, alloc/lock bilan uzatardi;
+  VST2 hosting Steinberg SDK'siz yo'q edi.
+- Yangi protokol v2: control pipe + shared memory lock-free ring'lar (audio, MIDI, parametrlar, transport), semaforlar;
+  DAW audio thread'ida lock/alloc/kutish yo'q; realtime pipeline (latency PDC'ga), offline aniq kutish.
+- Uchta format: VST3 / AU / VST (Intel). Faqat Intel-only yoki natively ochilmagan (universal) plaginlar bridge qilinadi.
+- VST2: o'z host + toza ABI header (SDK'siz). Test plagin tests/plugins/TestVst2Gain.cpp.
+- Skan alohida jarayonda, blacklist, bridge.log, diagnostika hisoboti (File → Plugin diagnostics), helper o'lsa bypass + "crashed".
+- Entitlements, helper/app imzolash, Mac'da build vaqtida self-test.
+- Self-test (Linux): test:gain aniq + kill test, VST2 (ovoz/latency/state/MIDI), 6 nusxa stress — hammasi PASS. Tafsilot: BRIDGE.md.

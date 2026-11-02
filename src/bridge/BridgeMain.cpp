@@ -1,23 +1,71 @@
-// Max Bridge: runs ONE plugin for Max Studio in its own process. On Apple Silicon it is built for
-// x86-64, so macOS runs it under Rosetta and Intel-only VST3 plugins load (like Reaper's bridge).
-// Audio, MIDI, parameters and state go over the pipe; the plugin's window opens in this process.
+// Max Bridge (protocol 2): runs ONE plugin for Max Studio in its own process. On Apple Silicon it is built for
+// x86-64 only, so macOS runs it under Rosetta and Intel-only plugins (VST3, AU, VST2) load. Control messages come
+// over the ChildProcess pipe; audio, MIDI, parameters and the transport over shared memory (see BridgeProtocol.h).
+// The plugin's own window opens in this process (it is a real app with a run loop).
 #include <JuceHeader.h>
-#include "BridgeProtocol.h"
+#include "BridgeShm.h"
+#include "Vst2Host.h"
+#if JUCE_MAC
+ #import <Cocoa/Cocoa.h>
+#endif
 
 using namespace juce;
 
 //==============================================================================
-// built-in test plugin ("test:gain"), so the bridge can be checked without a real VST3
+// crash reports go to Max Studio's folder, with the plugin's name
+namespace SlaveCrash
+{
+    inline char what[512] = {};
+    inline File folder()
+    {
+        auto d = File::getSpecialLocation (File::userApplicationDataDirectory)
+                   #if JUCE_MAC
+                    .getChildFile ("Application Support")
+                   #endif
+                    .getChildFile ("Max Studio");
+        d.createDirectory();
+        return d;
+    }
+    inline void write (void*)
+    {
+        auto text = "Max Bridge (" + SystemStats::getOperatingSystemName() + ", " + String (sizeof (void*) * 8) + "-bit) crashed "
+                  + Time::getCurrentTime().toString (true, true, true, true) + "\nPlugin: " + String (CharPointer_UTF8 (what))
+                  + "\n\n" + SystemStats::getStackBacktrace();
+        auto name = "crash-bridge-" + Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S") + ".txt";
+        folder().getChildFile (name).replaceWithText (text);
+        File drive ("/Volumes/T9/Max Studio");
+        if (drive.isDirectory()) { auto d = drive.getChildFile ("Crash reports"); d.createDirectory(); d.getChildFile (name).replaceWithText (text); }
+        std::_Exit (1);
+    }
+}
+
+//==============================================================================
+// built-in test plugin ("test:gain"): gain parameter, state, 64 samples of reported latency (delays the audio)
 struct TestGain : public AudioProcessor
 {
     TestGain() : AudioProcessor (BusesProperties().withInput ("In", AudioChannelSet::stereo()).withOutput ("Out", AudioChannelSet::stereo()))
     {
         addParameter (gain = new AudioParameterFloat (ParameterID { "gain", 1 }, "Gain", 0.0f, 1.0f, 0.5f));
+        setLatencySamples (64);
     }
     const String getName() const override { return "Test Gain"; }
-    void prepareToPlay (double, int) override {}
+    void prepareToPlay (double, int) override { delay.setSize (2, 64); delay.clear(); pos = 0; }
     void releaseResources() override {}
-    void processBlock (AudioBuffer<float>& b, MidiBuffer&) override { b.applyGain (gain->get()); }
+    void processBlock (AudioBuffer<float>& b, MidiBuffer&) override
+    {
+        auto g = gain->get();
+        for (int i = 0; i < b.getNumSamples(); ++i)
+        {
+            auto idx = (pos + i) % 64;
+            for (int c = 0; c < jmin (2, b.getNumChannels()); ++c)
+            {
+                auto x = b.getSample (c, i);
+                b.setSample (c, i, delay.getSample (c, idx) * g);
+                delay.setSample (c, idx, x);
+            }
+        }
+        pos = (pos + b.getNumSamples()) % 64;
+    }
     double getTailLengthSeconds() const override { return 0; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
@@ -31,14 +79,59 @@ struct TestGain : public AudioProcessor
     void getStateInformation (MemoryBlock& m) override { MemoryOutputStream (m, false).writeFloat (gain->get()); }
     void setStateInformation (const void* d, int n) override { if (n >= 4) *gain = MemoryInputStream (d, (size_t) n, false).readFloat(); }
     AudioParameterFloat* gain = nullptr;
+    AudioBuffer<float> delay;
+    int pos = 0;
 };
+
+//==============================================================================
+#if JUCE_MAC
+// the VST2 plugin's own window, inside an NSView we give it
+struct Vst2Editor : public AudioProcessorEditor, private Timer
+{
+    Vst2Editor (Vst2Instance& p) : AudioProcessorEditor (p), plugin (p)
+    {
+        Vst2::Rect* r = nullptr;
+        plugin.call (Vst2::opEditGetRect, 0, 0, &r);
+        int w = r != nullptr ? r->right - r->left : 400, h = r != nullptr ? r->bottom - r->top : 300;
+        w = jmax (100, w); h = jmax (60, h);
+        view = [[NSView alloc] initWithFrame: NSMakeRect (0, 0, w, h)];
+        holder.setView (view);
+        addAndMakeVisible (holder);
+        setSize (w, h);
+        plugin.call (Vst2::opEditOpen, 0, 0, (void*) view);
+        plugin.editorOpen = true;
+        // the plugin may only know its size after opening
+        if (plugin.call (Vst2::opEditGetRect, 0, 0, &r) != 0 && r != nullptr && r->right > r->left)
+            setSize (r->right - r->left, r->bottom - r->top);
+        plugin.onSizeWindow = [sp = SafePointer<Vst2Editor> (this)] (int nw, int nh) { if (sp != nullptr) sp->setSize (nw, nh); };
+        startTimerHz (30);
+    }
+    ~Vst2Editor() override
+    {
+        stopTimer();
+        plugin.onSizeWindow = nullptr;
+        plugin.call (Vst2::opEditClose);
+        plugin.editorOpen = false;
+        holder.setView (nullptr);
+        [view release];
+    }
+    void resized() override { holder.setBounds (getLocalBounds()); }
+    void timerCallback() override { plugin.call (Vst2::opEditIdle); }
+    Vst2Instance& plugin;
+    NSViewComponent holder;
+    NSView* view = nil;
+};
+juce::AudioProcessorEditor* Vst2Instance::createEditor() { return hasEditor() ? new Vst2Editor (*this) : nullptr; }
+#else
+juce::AudioProcessorEditor* Vst2Instance::createEditor() { return nullptr; }
+#endif
 
 //==============================================================================
 class EditorWindow : public DocumentWindow
 {
 public:
     EditorWindow (AudioProcessorEditor* ed, const String& name)
-        : DocumentWindow (name + "  (Intel, via Max Bridge)", Colours::black, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
+        : DocumentWindow (name + "  (Intel)", Colours::black, DocumentWindow::closeButton | DocumentWindow::minimiseButton)
     {
         setUsingNativeTitleBar (true);
         setContentOwned (ed, true);
@@ -51,62 +144,187 @@ public:
     void closeButtonPressed() override { setVisible (false); }
 };
 
-class Worker : public ChildProcessWorker, private AudioProcessorParameter::Listener, private AudioProcessorListener
+//==============================================================================
+// the playhead the plugin sees: the DAW's transport, as the shared memory tells it
+struct SharedPlayHead : public AudioPlayHead
+{
+    MaxBridge::SharedBlock* shm = nullptr;
+    Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        MaxBridge::Transport t;
+        if (shm == nullptr || ! shm->readTransport (t) || ! t.valid) return p;
+        p.setBpm (t.bpm);
+        p.setTimeSignature (TimeSignature { t.num, t.den });
+        p.setPpqPosition (t.ppq);
+        p.setPpqPositionOfLastBarStart (t.ppqBar);
+        p.setTimeInSamples (t.timeSamples);
+        p.setTimeInSeconds (t.timeSec);
+        p.setIsPlaying (t.playing != 0);
+        p.setIsRecording (t.recording != 0);
+        p.setIsLooping (t.looping != 0);
+        p.setLoopPoints (LoopPoints { t.loopStartPpq, t.loopEndPpq });
+        return p;
+    }
+};
+
+//==============================================================================
+class Worker : public ChildProcessWorker, private AudioProcessorParameter::Listener, private AudioProcessorListener, private Thread
 {
 public:
+    Worker() : Thread ("Max Bridge audio") {}
+    ~Worker() override { shutdownAudio(); }
+
     void handleConnectionLost() override
     {
+        shutdownAudio();
         MessageManager::callAsync ([] { JUCEApplication::quit(); });
     }
 
     void handleMessageFromCoordinator (const MemoryBlock& mb) override
     {
-        MemoryInputStream in (mb, false);
-        auto type = in.readInt();
-        auto id = in.readInt();
-        switch (type)
-        {
-            case MaxBridge::process:   doProcess (id, in); break;
-            case MaxBridge::setParam:
-            {
-                auto idx = in.readInt(); auto v = in.readFloat();
-                const ScopedLock sl (lock);
-                if (proc != nullptr)
-                    if (auto* p = proc->getParameters()[idx]) { ignoreParam = idx; p->setValue (v); ignoreParam = -1; }
-                break;
-            }
-            default:
-            {
-                // everything else on the message thread (plugins want that for loading, state and windows)
-                auto copy = std::make_shared<MemoryBlock> (mb);
-                MessageManager::callAsync ([this, copy] { onMessageThread (*copy); });
-                break;
-            }
-        }
+        // everything on the message thread (plugins want that for loading, state and windows); the audio
+        // never comes this way
+        auto copy = std::make_shared<MemoryBlock> (mb);
+        MessageManager::callAsync ([this, copy] { onMessageThread (*copy); });
     }
 
 private:
     std::unique_ptr<AudioPluginInstance> plugin;
     std::unique_ptr<AudioProcessor> testPlugin;
     AudioProcessor* proc = nullptr;
+    Vst2Instance* vst2 = nullptr;
     AudioPluginFormatManager formats;
     std::unique_ptr<EditorWindow> window;
-    CriticalSection lock;
+    MaxBridge::SharedChannel channel;
+    SharedPlayHead playHead;
     AudioBuffer<float> buffer;
     MidiBuffer midi;
-    double sampleRate = 44100; int blockSize = 512;
+    double sampleRate = 44100; int maxBlock = 512;
     std::atomic<int> ignoreParam { -1 };
-    CriticalSection changeLock;
-    std::vector<std::pair<int, float>> changes;     // knob moves in the plugin's window, sent with the next block
+    std::atomic<bool> paused { true }, inProcess { false };
+    SpinLock toHostLock;                       // the plugin may report changes from several threads
+    String pluginName;
 
     void ensureFormats()
     {
         if (formats.getNumFormats() == 0) addDefaultFormatsToManager (formats);
     }
+    AudioPluginFormat* juceFormat (int f)
+    {
+        ensureFormats();
+        for (auto* fm : formats.getFormats())
+        {
+            if (f == MaxBridge::vst3 && fm->getName() == "VST3") return fm;
+            if (f == MaxBridge::au && fm->getName() == "AudioUnit") return fm;
+        }
+        return nullptr;
+    }
 
     void reply (int type, int id, std::function<void (MemoryOutputStream&)> payload = {})
     {
         sendMessageToCoordinator (MaxBridge::make (type | MaxBridge::replyFlag, id, std::move (payload)));
+    }
+
+    // ---- the audio thread: runs whatever the DAW sent, in chunks up to maxBlock
+    void run() override
+    {
+        while (! threadShouldExit())
+        {
+            channel.waitWork();
+            auto* shm = channel.get();
+            if (shm == nullptr || threadShouldExit() || shm->quit.load()) break;
+            if (paused.load()) continue;
+            inProcess = true;
+            processAvailable (*shm);
+            inProcess = false;
+        }
+    }
+
+    // parameter changes from the DAW (automation and UI); only ever called by one consumer at a time
+    // (the audio thread, or the control thread while the audio thread is paused)
+    void applyParams (MaxBridge::SharedBlock& shm)
+    {
+        if (proc == nullptr) return;
+        MaxBridge::ParamItem pi;
+        auto& params = proc->getParameters();
+        for (auto* ring : { &shm.paramsToPlugin, &shm.paramsToPluginUi })
+            while (ring->pop (pi))
+                if (auto* p = params[pi.index]) { ignoreParam = pi.index; p->setValue (pi.value); ignoreParam = -1; }
+    }
+
+    void processAvailable (MaxBridge::SharedBlock& shm)
+    {
+        applyParams (shm);          // knob moves arrive even when no audio runs (stopped transport)
+        const int chans = jmax (shm.numIn, shm.numOut, 1);
+        for (int guard = 0; guard < 64; ++guard)
+        {
+            const int avail = shm.inAvail();
+            if (avail <= 0 || proc == nullptr) break;
+            const int n = jmin (avail, maxBlock);
+            buffer.setSize (chans, n, false, false, true);
+            buffer.clear();
+            const auto readPos = shm.inRead.load();
+            MaxBridge::SharedBlock::get (shm.audioIn, jmin (shm.numIn, chans), readPos, buffer.getArrayOfWritePointers(), n);
+
+            // MIDI for this chunk
+            midi.clear();
+            MaxBridge::MidiItem mi;
+            while (shm.midiIn.peek (mi) && mi.pos < readPos + n)
+            {
+                shm.midiIn.pop (mi);
+                midi.addEvent (mi.data, jlimit (1, 3, mi.size), (int) jlimit ((int64_t) 0, (int64_t) n - 1, mi.pos - readPos));
+            }
+            applyParams (shm);
+
+            if (shm.bypass.load() == 0)
+                proc->processBlock (buffer, midi);
+            else
+                midi.clear();
+
+            if (shm.outSpace() >= n)
+            {
+                MaxBridge::SharedBlock::put (shm.audioOut, jmin (shm.numOut, chans), shm.outWrite.load(),
+                                             buffer.getArrayOfReadPointers(), n);
+                for (auto m : midi)
+                {
+                    MaxBridge::MidiItem o {};
+                    o.pos = readPos + m.samplePosition;
+                    o.size = jmin (3, m.numBytes);
+                    std::memcpy (o.data, m.data, (size_t) o.size);
+                    shm.midiOut.push (o);
+                }
+                shm.outWrite.store (shm.outWrite.load() + n, std::memory_order_release);
+            }
+            else shm.slaveLate.fetch_add (1);
+            shm.inRead.store (readPos + n, std::memory_order_release);
+            shm.processedBlocks.fetch_add (1);
+            if (proc->getLatencySamples() != shm.pluginLatency.load()) shm.pluginLatency.store (proc->getLatencySamples());
+        }
+        channel.postDone();
+    }
+
+    void startAudio()
+    {
+        if (! isThreadRunning())
+        {
+            startRealtimeThread (RealtimeOptions().withPriority (10).withMaximumProcessingTimeMs (5.0));
+            if (! isThreadRunning()) startThread (Priority::highest);
+        }
+    }
+    void shutdownAudio()
+    {
+        if (auto* shm = channel.get()) { shm->quit = 1; }
+        signalThreadShouldExit();
+        channel.postWork();
+        stopThread (2000);
+    }
+
+    // waits until the audio thread is between chunks (for prepare / state changes)
+    void pauseAudio()
+    {
+        paused = true;
+        for (int i = 0; i < 400 && inProcess.load(); ++i) Thread::sleep (1);
     }
 
     void onMessageThread (const MemoryBlock& mb)
@@ -116,98 +334,144 @@ private:
         auto id = in.readInt();
         switch (type)
         {
+            case MaxBridge::hello:
+                reply (type, id, [] (MemoryOutputStream& o)
+                {
+                    o.writeInt (MaxBridge::protocolVersion);
+                   #if JUCE_INTEL
+                    o.writeString ("x86_64");
+                   #else
+                    o.writeString ("arm64");
+                   #endif
+                    o.writeInt ((int) getpid());
+                });
+                break;
+
             case MaxBridge::scan:
             {
+                auto fmt = in.readInt();
                 auto path = in.readString();
-                ensureFormats();
+                String error;
                 OwnedArray<PluginDescription> found;
-                if (path.startsWith ("test:"))
+                std::strncpy (SlaveCrash::what, ("scan " + path).toRawUTF8(), sizeof (SlaveCrash::what) - 1);
+                if (fmt == MaxBridge::test)
                 {
                     auto* d = found.add (new PluginDescription());
-                    d->name = "Test Gain"; d->pluginFormatName = "VST3"; d->fileOrIdentifier = path; d->uniqueId = 1;
+                    d->name = "Test Gain"; d->pluginFormatName = "Test"; d->fileOrIdentifier = path; d->uniqueId = 1;
                     d->numInputChannels = d->numOutputChannels = 2; d->manufacturerName = "Max";
                 }
-                else
-                    for (auto* f : formats.getFormats())
-                        if (f->getName() == "VST3") f->findAllTypesForFile (found, path);
+                else if (fmt == MaxBridge::vst2)
+                {
+                    if (auto v = Vst2Instance::load (File (path), 44100.0, 512, error))
+                    {
+                        auto* d = found.add (new PluginDescription());
+                        v->fillInPluginDescription (*d);
+                    }
+                }
+                else if (auto* f = juceFormat (fmt))
+                    f->findAllTypesForFile (found, path);
+                else error = "this format is not available in Max Bridge";
                 XmlElement list ("PLUGINS");
+                list.setAttribute ("error", error);
                 for (auto* d : found) list.addChildElement (d->createXml().release());
                 reply (type, id, [&] (MemoryOutputStream& o) { o.writeString (list.toString()); });
                 break;
             }
+
             case MaxBridge::load:
             {
+                auto fmt = in.readInt();
                 auto path = in.readString();
                 auto uid = in.readInt();
-                sampleRate = in.readDouble(); blockSize = in.readInt();
+                sampleRate = in.readDouble(); maxBlock = in.readInt();
+                auto shmName = in.readString();
                 String error;
-                ensureFormats();
+                std::strncpy (SlaveCrash::what, ("load " + path).toRawUTF8(), sizeof (SlaveCrash::what) - 1);
+                if (! channel.open (shmName, error)) { replyLoad (id, error); break; }
+                if (fmt == MaxBridge::test) { testPlugin = std::make_unique<TestGain>(); proc = testPlugin.get(); }
+                else if (fmt == MaxBridge::vst2)
                 {
-                    const ScopedLock sl (lock);
-                    if (path.startsWith ("test:")) { testPlugin = std::make_unique<TestGain>(); proc = testPlugin.get(); }
-                    else
-                    {
-                        OwnedArray<PluginDescription> found;
-                        for (auto* f : formats.getFormats())
-                            if (f->getName() == "VST3") f->findAllTypesForFile (found, path);
-                        PluginDescription* pick = nullptr;
-                        for (auto* d : found) if (pick == nullptr || d->uniqueId == uid) pick = d;
-                        if (pick == nullptr) error = "No VST3 found in " + path;
-                        else plugin = formats.createPluginInstance (*pick, sampleRate, blockSize, error);
-                        proc = plugin.get();
-                    }
-                    if (proc != nullptr)
-                    {
-                        proc->enableAllBuses();
-                        proc->prepareToPlay (sampleRate, blockSize);
-                        for (auto* p : proc->getParameters()) p->addListener (this);
-                        proc->addListener (this);
-                    }
+                    auto v = Vst2Instance::load (File (path), sampleRate, maxBlock, error);
+                    vst2 = v.get();
+                    plugin = std::move (v);
+                    proc = plugin.get();
                 }
-                reply (type, id, [&] (MemoryOutputStream& o)
+                else if (auto* f = juceFormat (fmt))
                 {
-                    o.writeBool (proc != nullptr);
-                    o.writeString (error);
-                    o.writeString (proc != nullptr ? proc->getName() : String());
-                    o.writeInt (proc != nullptr ? proc->getTotalNumInputChannels() : 0);
-                    o.writeInt (proc != nullptr ? proc->getTotalNumOutputChannels() : 0);
-                    o.writeInt (proc != nullptr ? proc->getLatencySamples() : 0);
-                    o.writeBool (proc != nullptr && proc->acceptsMidi());
-                    o.writeBool (proc != nullptr && proc->producesMidi());
-                    o.writeDouble (proc != nullptr ? proc->getTailLengthSeconds() : 0.0);
-                    auto params = proc != nullptr ? proc->getParameters() : Array<AudioProcessorParameter*>();
-                    o.writeInt (params.size());
-                    for (auto* p : params)
-                    {
-                        o.writeString (p->getName (64));
-                        o.writeFloat (p->getDefaultValue());
-                        o.writeFloat (p->getValue());
-                        o.writeInt (p->getNumSteps());
-                        o.writeString (p->getLabel());
-                        o.writeBool (p->isAutomatable());
-                    }
-                });
+                    OwnedArray<PluginDescription> found;
+                    f->findAllTypesForFile (found, path);
+                    PluginDescription* pick = nullptr;
+                    for (auto* d : found) if (pick == nullptr || d->uniqueId == uid) pick = d;
+                    if (pick == nullptr) error = "no plugin found in " + path;
+                    else plugin = f->createInstanceFromDescription (*pick, sampleRate, maxBlock, error);
+                    proc = plugin.get();
+                }
+                else error = "this format is not available in Max Bridge";
+
+                if (proc != nullptr)
+                {
+                    pluginName = proc->getName();
+                    std::strncpy (SlaveCrash::what, (pluginName + " (" + path + ")").toRawUTF8(), sizeof (SlaveCrash::what) - 1);
+                    proc->enableAllBuses();
+                    playHead.shm = channel.get();
+                    proc->setPlayHead (&playHead);
+                    proc->prepareToPlay (sampleRate, maxBlock);
+                    for (auto* p : proc->getParameters()) p->addListener (this);
+                    proc->addListener (this);
+                    auto* shm = channel.get();
+                    shm->numIn = jmin (MaxBridge::maxChannels, proc->getTotalNumInputChannels());
+                    shm->numOut = jmin (MaxBridge::maxChannels, proc->getTotalNumOutputChannels());
+                    shm->pluginLatency = proc->getLatencySamples();
+                    paused = false;
+                    startAudio();
+                }
+                replyLoad (id, error);
                 break;
             }
+
             case MaxBridge::prepare:
             {
-                sampleRate = in.readDouble(); blockSize = in.readInt();
-                { const ScopedLock sl (lock); if (proc != nullptr) { proc->releaseResources(); proc->prepareToPlay (sampleRate, blockSize); } }
-                reply (type, id);
+                sampleRate = in.readDouble(); maxBlock = in.readInt();
+                auto latencyFrames = in.readInt();
+                pauseAudio();
+                if (proc != nullptr) { proc->releaseResources(); proc->prepareToPlay (sampleRate, maxBlock); }
+                if (auto* shm = channel.get())
+                {
+                    // both sides start again from here: input empty, output primed with `latencyFrames` of silence
+                    shm->sampleRate = sampleRate; shm->maxBlock = maxBlock;
+                    shm->midiIn.clear(); shm->midiOut.clear();
+                    shm->inRead = 0; shm->inWrite = 0;
+                    for (int c = 0; c < MaxBridge::maxChannels; ++c) std::memset (shm->audioOut[c], 0, sizeof (shm->audioOut[c]));
+                    shm->outRead = 0; shm->outWrite = latencyFrames;
+                    channel.drainDone();
+                    if (proc != nullptr) shm->pluginLatency = proc->getLatencySamples();
+                }
+                paused = false;
+                reply (type, id, [&] (MemoryOutputStream& o) { o.writeInt (proc != nullptr ? proc->getLatencySamples() : 0); });
                 break;
             }
+
             case MaxBridge::getState:
             {
                 MemoryBlock state;
-                { const ScopedLock sl (lock); if (proc != nullptr) proc->getStateInformation (state); }
+                pauseAudio();
+                if (auto* shm = channel.get()) applyParams (*shm);      // changes still in the ring belong in the state
+                if (proc != nullptr) proc->getStateInformation (state);
+                paused = false;
                 reply (type, id, [&] (MemoryOutputStream& o) { MaxBridge::writeBlob (o, state); });
                 break;
             }
+
             case MaxBridge::setState:
             {
                 auto state = MaxBridge::readBlob (in);
-                { const ScopedLock sl (lock); if (proc != nullptr && state.getSize() > 0) proc->setStateInformation (state.getData(), (int) state.getSize()); }
-                // send every parameter's new value back, so the host shows them at once
+                if (proc != nullptr && state.getSize() > 0)
+                {
+                    pauseAudio();
+                    proc->setStateInformation (state.getData(), (int) state.getSize());
+                    paused = false;
+                }
+                // every parameter's new value goes back, so the host shows them at once
                 reply (type, id, [&] (MemoryOutputStream& o)
                 {
                     auto params = proc != nullptr ? proc->getParameters() : Array<AudioProcessorParameter*>();
@@ -216,6 +480,16 @@ private:
                 });
                 break;
             }
+
+            case MaxBridge::paramInfo:
+            {
+                auto idx = in.readInt();
+                String text;
+                if (proc != nullptr) if (auto* p = proc->getParameters()[idx]) text = p->getCurrentValueAsText();
+                reply (type, id, [&] (MemoryOutputStream& o) { o.writeString (text); });
+                break;
+            }
+
             case MaxBridge::showEditor:
                 if (proc != nullptr)
                 {
@@ -228,68 +502,61 @@ private:
             case MaxBridge::hideEditor:
                 if (window != nullptr) window->setVisible (false);
                 break;
+            case MaxBridge::setBypass:
+                if (auto* shm = channel.get()) shm->bypass = in.readBool() ? 1 : 0;
+                break;
             default: break;
         }
     }
 
-    void doProcess (int id, MemoryInputStream& in)
+    void replyLoad (int id, const String& error)
     {
-        auto n = in.readInt();
-        auto chIn = in.readInt();
-        const ScopedLock sl (lock);
-        auto chs = proc != nullptr ? jmax (chIn, proc->getTotalNumInputChannels(), proc->getTotalNumOutputChannels()) : chIn;
-        buffer.setSize (jmax (1, chs), jmax (1, n), false, false, true);
-        buffer.clear();
-        for (int c = 0; c < chIn; ++c)
+        reply (MaxBridge::load, id, [&] (MemoryOutputStream& o)
         {
-            if (c < buffer.getNumChannels()) in.read (buffer.getWritePointer (c), n * (int) sizeof (float));
-            else in.skipNextBytes (n * (int) sizeof (float));
-        }
-        midi.clear();
-        auto numMidi = in.readInt();
-        for (int i = 0; i < numMidi; ++i)
-        {
-            auto pos = in.readInt(); auto size = in.readInt();
-            HeapBlock<uint8> d ((size_t) jmax (1, size));
-            in.read (d.get(), size);
-            midi.addEvent (d.get(), size, pos);
-        }
-        if (proc != nullptr)
-        {
-            if (n > blockSize) { blockSize = n; proc->prepareToPlay (sampleRate, blockSize); }
-            proc->processBlock (buffer, midi);
-        }
-        auto outCh = proc != nullptr ? jmax (1, proc->getTotalNumOutputChannels()) : chIn;
-        std::vector<std::pair<int, float>> ch;
-        { const ScopedLock cl (changeLock); ch.swap (changes); }
-        reply (MaxBridge::process, id, [&] (MemoryOutputStream& o)
-        {
-            o.writeInt (outCh);
-            for (int c = 0; c < outCh; ++c)
-                if (c < buffer.getNumChannels()) o.write (buffer.getReadPointer (c), (size_t) n * sizeof (float));
-                else for (int i = 0; i < n; ++i) o.writeFloat (0.0f);
-            o.writeInt ((int) ch.size());
-            for (auto& [i, v] : ch) { o.writeInt (i); o.writeFloat (v); }
-            int numOut = 0;
-            for (auto m : midi) { juce::ignoreUnused (m); ++numOut; }
-            o.writeInt (numOut);
-            for (auto m : midi) { o.writeInt (m.samplePosition); o.writeInt (m.numBytes); o.write (m.data, (size_t) m.numBytes); }
+            o.writeBool (proc != nullptr);
+            o.writeString (error);
+            o.writeInt (MaxBridge::protocolVersion);
+            o.writeString (proc != nullptr ? proc->getName() : String());
+            o.writeInt (proc != nullptr ? proc->getTotalNumInputChannels() : 0);
+            o.writeInt (proc != nullptr ? proc->getTotalNumOutputChannels() : 0);
+            o.writeInt (proc != nullptr ? proc->getLatencySamples() : 0);
+            o.writeBool (proc != nullptr && proc->acceptsMidi());
+            o.writeBool (proc != nullptr && proc->producesMidi());
+            o.writeDouble (proc != nullptr ? proc->getTailLengthSeconds() : 0.0);
+            o.writeBool (proc != nullptr && proc->hasEditor());
+            auto params = proc != nullptr ? proc->getParameters() : Array<AudioProcessorParameter*>();
+            o.writeInt (params.size());
+            for (auto* p : params)
+            {
+                o.writeString (p->getName (64));
+                o.writeFloat (p->getDefaultValue());
+                o.writeFloat (p->getValue());
+                o.writeInt (p->getNumSteps());
+                o.writeString (p->getLabel());
+                o.writeBool (p->isAutomatable());
+            }
         });
     }
 
+    // a knob moved in the plugin's window (or the plugin changed it): to the DAW
     void parameterValueChanged (int index, float v) override
     {
-        if (index == ignoreParam) return;
-        const ScopedLock cl (changeLock);
-        changes.emplace_back (index, v);
-        if (changes.size() > 4096) changes.erase (changes.begin(), changes.begin() + 2048);
+        if (index == ignoreParam.load()) return;
+        if (auto* shm = channel.get())
+        {
+            const SpinLock::ScopedLockType sl (toHostLock);
+            shm->paramsToHost.push ({ index, v });
+        }
     }
     void parameterGestureChanged (int, bool) override {}
     void audioProcessorParameterChanged (AudioProcessor*, int, float) override {}
     void audioProcessorChanged (AudioProcessor* p, const ChangeDetails& d) override
     {
         if (d.latencyChanged)
+        {
+            if (auto* shm = channel.get()) shm->pluginLatency = p->getLatencySamples();
             sendMessageToCoordinator (MaxBridge::make (MaxBridge::latencyChanged, 0, [p] (MemoryOutputStream& o) { o.writeInt (p->getLatencySamples()); }));
+        }
     }
 };
 
@@ -298,11 +565,12 @@ class BridgeApp : public JUCEApplication
 {
 public:
     const String getApplicationName() override { return "Max Bridge"; }
-    const String getApplicationVersion() override { return "1.0"; }
+    const String getApplicationVersion() override { return "2.0"; }
     bool moreThanOneInstanceAllowed() override { return true; }
 
     void initialise (const String& commandLine) override
     {
+        SystemStats::setApplicationCrashHandler (SlaveCrash::write);
         worker = std::make_unique<Worker>();
         if (! worker->initialiseFromCommandLine (commandLine, MaxBridge::commandLineId, 8000))
         {

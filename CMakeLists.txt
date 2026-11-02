@@ -115,10 +115,14 @@ juce_generate_juce_header(MaxBridge)
 target_sources(MaxBridge PRIVATE src/bridge/BridgeMain.cpp)
 target_compile_features(MaxBridge PRIVATE cxx_std_20)
 target_compile_definitions(MaxBridge PRIVATE
-    JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_AU=0 JUCE_PLUGINHOST_LADSPA=0 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
+    JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LADSPA=0 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
     JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_MODAL_LOOPS_PERMITTED=1)
 target_link_libraries(MaxBridge PRIVATE juce::juce_audio_processors juce::juce_audio_utils juce::juce_recommended_config_flags)
 if (APPLE)
+    # AU hosting in the helper (Intel AUs load into the x86-64 helper itself); VST2 is our own host (no SDK)
+    target_compile_definitions(MaxBridge PRIVATE JUCE_PLUGINHOST_AU=1)
+    set_source_files_properties(src/bridge/BridgeMain.cpp PROPERTIES COMPILE_FLAGS "-x objective-c++")
+    target_link_libraries(MaxBridge PRIVATE "-framework Cocoa" "-framework AudioUnit" "-framework AudioToolbox" "-framework CoreAudioKit")
     set_target_properties(MaxBridge PROPERTIES OSX_ARCHITECTURES "x86_64")
     # the helper goes inside Max Studio.app/Contents/Helpers
     add_dependencies(MaxStudio MaxBridge)
@@ -128,7 +132,8 @@ if (APPLE)
         COMMAND ${CMAKE_COMMAND} -E copy_directory "$<TARGET_BUNDLE_DIR:MaxBridge>" "$<TARGET_BUNDLE_DIR:MaxStudio>/Contents/Helpers/Max Bridge.app")
 endif()
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_compile_definitions(MaxBridge PRIVATE JUCE_ALSA=0 JUCE_JACK=0)
+    target_compile_definitions(MaxBridge PRIVATE JUCE_ALSA=0 JUCE_JACK=0 JUCE_PLUGINHOST_AU=0)
+    target_link_libraries(MaxBridge PRIVATE "-lrt" "-ldl")
     target_include_directories(MaxBridge PRIVATE /home/claude/xstub)
     target_link_libraries(MaxBridge PRIVATE "-latomic")
     add_dependencies(MaxStudio MaxBridge)
@@ -146,3 +151,13 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(MaxStudio PRIVATE "-latomic")
     target_compile_options(MaxStudio PRIVATE -Wno-unknown-pragmas)
 endif()
+
+# ---- Max Bridge test plugin, VST2 ABI (clean-room header). Linux: a .so the selftest loads through the helper;
+# Mac: an x86-64 .vst bundle (Intel only, so Max Studio has to bridge it).
+add_library(TestVst2Gain MODULE tests/plugins/TestVst2Gain.cpp)
+set_target_properties(TestVst2Gain PROPERTIES CXX_VISIBILITY_PRESET hidden PREFIX "")
+if (APPLE)
+    set_target_properties(TestVst2Gain PROPERTIES BUNDLE TRUE BUNDLE_EXTENSION vst OSX_ARCHITECTURES "x86_64"
+        OUTPUT_NAME "Max Test VST2 Gain")
+endif()
+add_dependencies(MaxStudio TestVst2Gain)

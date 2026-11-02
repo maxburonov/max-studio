@@ -256,13 +256,8 @@ public:
         addChildComponent (*toolbar);
         setWantsKeyboardFocus (true);
 
-        // Intel-only VST3 plugins: through Max Bridge (an x86-64 helper under Rosetta)
-        {
-            auto& fm = project.engine.getPluginManager().pluginFormatManager;
-            bool have = false;
-            for (auto* f : fm.getFormats()) if (f->getName() == BridgedVST3Format::formatName) have = true;
-            if (! have) fm.addFormat (std::make_unique<BridgedVST3Format>());
-        }
+        // Intel-only plugins (VST3, AU, VST2): through Max Bridge (an x86-64 helper under Rosetta)
+        BridgeSupport::registerFormats (project.engine.getPluginManager().pluginFormatManager);
 
         // FaderPort v2: our own driver (buttons, motor fader, knob, LEDs)
         faderPort = std::make_unique<FaderPortDriver> (project);
@@ -1863,28 +1858,114 @@ public:
                 fmt.createPluginInstance (*found[0], 44100.0, 256, [&] (std::unique_ptr<AudioPluginInstance> p, const String& e2) { inst = std::move (p); err = e2; });
                 if (inst != nullptr)
                 {
+                    inst->setNonRealtime (true);              // exact: wait for each block (the output is still pipelined)
                     inst->prepareToPlay (44100.0, 256);
                     AudioBuffer<float> b (2, 256); MidiBuffer m;
-                    auto fill = [&] { for (int c = 0; c < 2; ++c) for (int i = 0; i < 256; ++i) b.setSample (c, i, 0.8f); };
-                    fill(); inst->processBlock (b, m);
+                    auto run = [&] (int blocks) { for (int k = 0; k < blocks; ++k) { for (int c = 0; c < 2; ++c) for (int i = 0; i < 256; ++i) b.setSample (c, i, 0.8f); m.clear(); inst->processBlock (b, m); } };
+                    run (4);
                     auto half = b.getSample (0, 100);
                     auto* gp = inst->getParameters()[0];
                     gp->setValue (1.0f);
-                    Thread::sleep (50);
-                    fill(); inst->processBlock (b, m);
+                    run (4);
                     auto full = b.getSample (1, 200);
                     MemoryBlock st; inst->getStateInformation (st);
-                    gp->setValue (0.25f); Thread::sleep (50);
+                    gp->setValue (0.25f);
+                    run (4);
                     inst->setStateInformation (st.getData(), (int) st.getSize());
-                    fill(); inst->processBlock (b, m);
+                    run (4);
                     auto restored = b.getSample (0, 10);
+                    auto lat = inst->getLatencySamples();
+                    auto* bp = dynamic_cast<BridgedPlugin*> (inst.get());
+                    bool survived = false;
+                    if (bp != nullptr)
+                    {
+                        bp->killSlaveForTest();
+                        for (int w = 0; w < 60 && ! bp->hasCrashed(); ++w) Thread::sleep (50);
+                        inst->setNonRealtime (false);
+                        run (2);                               // must not hang or crash: the plugin is bypassed
+                        survived = bp->hasCrashed() && std::abs (b.getSample (0, 5) - 0.8f) < 0.001f;
+                    }
                     ok = std::abs (half - 0.4f) < 0.001f && std::abs (full - 0.8f) < 0.001f && std::abs (restored - 0.8f) < 0.001f
-                         && gp->getName (32) == "Gain" && inst->getName() == "Test Gain";
-                    info = "0.8 in -> " + String (half, 3) + " at gain 0.5, " + String (full, 3) + " at 1.0, state restored " + String (restored, 3);
+                         && gp->getName (32) == "Gain" && inst->getName() == "Test Gain" && lat == 256 + 64 && survived;
+                    info = "0.8 in -> " + String (half, 3) + " at gain 0.5, " + String (full, 3) + " at 1.0, state restored " + String (restored, 3)
+                         + ", latency " + String (lat) + ", killed helper -> " + (survived ? "bypassed" : "NOT handled");
                 }
                 else info = "load failed: " + err;
             }
             check (ok, "Max Bridge runs a plugin in its own process (" + info + ")");
+        }
+        // Max Bridge, VST2 (our own host, no SDK): the test plugin (gain, 32 samples latency, MIDI echo +12 semitones)
+        {
+            ::setenv ("MAXBRIDGE_FORCE_ALL", "1", 1);
+            auto so = File::getSpecialLocation (File::currentExecutableFile).getParentDirectory().getParentDirectory().getParentDirectory().getChildFile ("TestVst2Gain.so");
+            if (auto env = SystemStats::getEnvironmentVariable ("MAXBRIDGE_TEST_VST2", {}); env.isNotEmpty()) so = File (env);
+            BridgedFormat fmt (MaxBridge::vst2);
+            OwnedArray<PluginDescription> found;
+            fmt.findAllTypesForFile (found, so.getFullPathName());
+            String info = "scan found " + String (found.size()) + " in " + so.getFileName();
+            bool ok = false;
+            if (found.size() == 1)
+            {
+                std::unique_ptr<AudioPluginInstance> inst;
+                String err;
+                fmt.createPluginInstance (*found[0], 48000.0, 128, [&] (std::unique_ptr<AudioPluginInstance> p, const String& e2) { inst = std::move (p); err = e2; });
+                if (inst != nullptr)
+                {
+                    inst->setNonRealtime (true);
+                    inst->prepareToPlay (48000.0, 128);
+                    AudioBuffer<float> b (2, 128); MidiBuffer m;
+                    int notesBack = 0, noteNum = -1;
+                    for (int k = 0; k < 6; ++k)
+                    {
+                        for (int c = 0; c < 2; ++c) for (int i = 0; i < 128; ++i) b.setSample (c, i, 0.6f);
+                        m.clear();
+                        if (k == 0) m.addEvent (MidiMessage::noteOn (1, 60, (uint8) 100), 10);
+                        inst->processBlock (b, m);
+                        for (auto e2 : m) { auto mm = e2.getMessage(); if (mm.isNoteOn()) { ++notesBack; noteNum = mm.getNoteNumber(); } }
+                    }
+                    auto half = b.getSample (0, 64);
+                    inst->getParameters()[0]->setValue (1.0f);
+                    for (int k = 0; k < 4; ++k) { for (int c = 0; c < 2; ++c) for (int i = 0; i < 128; ++i) b.setSample (c, i, 0.6f); m.clear(); inst->processBlock (b, m); }
+                    auto full = b.getSample (1, 64);
+                    MemoryBlock st; inst->getStateInformation (st);
+                    inst->getParameters()[0]->setValue (0.1f);
+                    inst->setStateInformation (st.getData(), (int) st.getSize());
+                    auto restoredParam = inst->getParameters()[0]->getValue();
+                    auto lat = inst->getLatencySamples();
+                    ok = found[0]->name == "Test VST2 Gain" && std::abs (half - 0.3f) < 0.001f && std::abs (full - 0.6f) < 0.001f
+                         && std::abs (restoredParam - 1.0f) < 0.001f && lat == 128 + 32 && notesBack == 1 && noteNum == 72;
+                    info = "0.6 in -> " + String (half, 3) + " / " + String (full, 3) + ", state param " + String (restoredParam, 2)
+                         + ", latency " + String (lat) + ", MIDI note 60 -> " + String (notesBack) + " note(s) back, number " + String (noteNum);
+                }
+                else info = "load failed: " + err;
+            }
+            ::unsetenv ("MAXBRIDGE_FORCE_ALL");
+            check (ok, "Max Bridge hosts a VST2 plugin, no SDK (" + info + ")");
+        }
+        // Max Bridge stress: 6 instances (6 helper processes) at once, every one exact
+        {
+            BridgedVST3Format fmt;
+            OwnedArray<PluginDescription> found;
+            fmt.findAllTypesForFile (found, "test:gain");
+            std::vector<std::unique_ptr<AudioPluginInstance>> insts;
+            if (found.size() == 1)
+                for (int i = 0; i < 6; ++i)
+                    fmt.createPluginInstance (*found[0], 44100.0, 64, [&] (std::unique_ptr<AudioPluginInstance> p, const String&) { if (p) insts.push_back (std::move (p)); });
+            int exact = 0;
+            auto t0 = Time::getMillisecondCounterHiRes();
+            for (auto& in : insts) { in->setNonRealtime (true); in->prepareToPlay (44100.0, 64); }
+            AudioBuffer<float> b (2, 64); MidiBuffer m;
+            std::vector<float> last (insts.size());
+            for (int k = 0; k < 200; ++k)
+                for (size_t j = 0; j < insts.size(); ++j)
+                {
+                    for (int c = 0; c < 2; ++c) for (int i = 0; i < 64; ++i) b.setSample (c, i, 0.5f);
+                    m.clear(); insts[j]->processBlock (b, m);
+                    last[j] = b.getSample (0, 32);
+                }
+            for (auto v : last) if (std::abs (v - 0.25f) < 0.001f) ++exact;
+            auto ms = Time::getMillisecondCounterHiRes() - t0;
+            check (insts.size() == 6 && exact == 6, "Max Bridge: 6 plugins in 6 helper processes, 200 blocks each, " + String (exact) + "/6 exact (" + String (ms, 0) + " ms)");
         }
         // plugin presets: "Set as default" -> a new instance of the plugin opens with those settings
         {
@@ -3918,6 +3999,17 @@ public:
                     m.addSubMenu ("Restore from backup", backups);
                 }
                 m.addItem (String (juce::CharPointer_UTF8 ("Open in Safe Mode (plugins off)\xe2\x80\xa6")), [this] { openSafeDialog(); });
+                {
+                    PopupMenu pd;
+                    pd.addItem (String (juce::CharPointer_UTF8 ("Write plugin diagnostics report\xe2\x80\xa6")), [this] { BridgeSupport::writeDiagnostics (project.engine).revealToUser(); });
+                    pd.addItem ("Show Max Bridge log", [] { BridgeSupport::logFile().revealToUser(); });
+                    auto bl = BridgeSupport::blacklist();
+                    PopupMenu blm;
+                    for (auto& path : bl) blm.addItem ("Allow again: " + File (path).getFileName(), [path] { BridgeSupport::removeFromBlacklist (path); });
+                    if (bl.isEmpty()) blm.addItem ("(none)", false, false, [] {});
+                    pd.addSubMenu ("Blocked plugins (crashed while scanning)", blm);
+                    m.addSubMenu ("Plugin diagnostics", pd);
+                }
                 break;
             }
             case 1: add (Cmd::undo); add (Cmd::redo); add (Cmd::undoHistory); m.addSeparator(); add (Cmd::cut); add (Cmd::copy); add (Cmd::paste); m.addSeparator(); add (Cmd::selectAll); add (Cmd::loopToMarquee); add (Cmd::cycleToSelection); add (Cmd::split); add (Cmd::duplicate); add (Cmd::deleteItems); m.addSeparator(); add (Cmd::toggleMonoStereo);

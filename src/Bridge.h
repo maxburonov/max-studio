@@ -1,17 +1,67 @@
 #pragma once
-// Intel-only VST3 plugins on Apple Silicon: each runs in its own "Max Bridge" process (x86-64, under
-// Rosetta), like Reaper's bridged plugins. To the engine it is an ordinary plugin of the format
-// "VST3 (Intel)": audio, MIDI, automation and the saved state go across; the plugin's own window
-// opens in the bridge process.
-#include "bridge/BridgeProtocol.h"
+// Intel-only plugins on Apple Silicon (VST3, AU, VST2): each runs in its own "Max Bridge" process (x86-64, under
+// Rosetta), like Reaper's bridged plugins. To the engine it is an ordinary plugin of the format "VST3 (Intel)",
+// "AU (Intel)" or "VST (Intel)". Plugins that load natively (arm64 / universal) never come here.
+// See BRIDGE.md for the design.
+#include "bridge/BridgeShm.h"
+#include <sys/wait.h>
+#include <signal.h>
 
+namespace BridgeSupport
+{
+    // ---- log (like render.log): one line per step that matters
+    inline File logFile() { return Settings::appDataDir().getChildFile ("bridge.log"); }
+    inline void log (const String& line)
+    {
+        static CriticalSection lock;
+        const ScopedLock sl (lock);
+        auto f = logFile();
+        if (f.getSize() > 2 * 1024 * 1024) f.deleteFile();
+        f.appendText (Time::getCurrentTime().formatted ("%Y-%m-%d %H:%M:%S  ") + line + "\n");
+    }
+
+    // ---- plugins that crashed or hung the scanner (never scanned again until removed from the list)
+    inline File blacklistFile() { return Settings::appDataDir().getChildFile ("bridge-blacklist.txt"); }
+    inline StringArray blacklist() { StringArray a; a.addLines (blacklistFile().loadFileAsString()); a.removeEmptyStrings(); return a; }
+    inline bool isBlacklisted (const String& path) { return blacklist().contains (path); }
+    inline void addToBlacklist (const String& path, const String& why)
+    {
+        auto a = blacklist();
+        if (! a.contains (path)) { a.add (path); blacklistFile().replaceWithText (a.joinIntoString ("\n")); }
+        log ("BLACKLIST " + path + " - " + why);
+    }
+    inline void removeFromBlacklist (const String& path) { auto a = blacklist(); a.removeString (path); blacklistFile().replaceWithText (a.joinIntoString ("\n")); }
+
+    // ---- plugins that do have arm64 code but would not open in Max Studio: bridged from then on (if they have x86-64)
+    inline File forcedFile() { return Settings::appDataDir().getChildFile ("bridge-forced.txt"); }
+    inline bool isForced (const String& path) { StringArray a; a.addLines (forcedFile().loadFileAsString()); return a.contains (path); }
+    inline void force (const String& path)
+    {
+        StringArray a; a.addLines (forcedFile().loadFileAsString()); a.removeEmptyStrings();
+        if (! a.contains (path)) { a.add (path); forcedFile().replaceWithText (a.joinIntoString ("\n")); log ("FORCE-BRIDGE " + path); }
+    }
+
+    // a bundle goes through the bridge if it has only Intel code, or it failed natively and has Intel code
+    inline bool shouldBridge (const File& bundle)
+    {
+        if (SystemStats::getEnvironmentVariable ("MAXBRIDGE_FORCE_ALL", {}) == "1") return true;     // tests / debugging
+        if (MaxBridge::needsBridge (bundle)) return true;
+       #if JUCE_MAC && JUCE_ARM
+        return isForced (bundle.getFullPathName()) && MaxBridge::archsOf (bundle).x86_64;
+       #else
+        return false;
+       #endif
+    }
+}
+
+//==============================================================================
 class BridgeConnection : public ChildProcessCoordinator
 {
 public:
-    std::function<void (int type, MemoryInputStream&)> onUnasked;     // messages the helper sends by itself
+    std::function<void (int type, MemoryInputStream&)> onUnasked;     // messages the slave sends by itself
     std::function<void()> onLost;
 
-    ~BridgeConnection() override { killWorkerProcess(); }
+    ~BridgeConnection() override { watchdog.reset(); killWorkerProcess(); }
 
     static File helperExecutable()
     {
@@ -20,27 +70,40 @@ public:
         auto app = File::getSpecialLocation (File::currentApplicationFile);
         auto inBundle = app.getChildFile ("Contents/Helpers/Max Bridge.app/Contents/MacOS/Max Bridge");
         if (inBundle.existsAsFile()) return inBundle;
-        // a build folder: next to the app's artefacts folder
-        auto sib = app.getParentDirectory().getParentDirectory().getParentDirectory().getChildFile ("MaxBridge_artefacts/Release/Max Bridge.app/Contents/MacOS/Max Bridge");
-        return sib;
+        return app.getParentDirectory().getParentDirectory().getParentDirectory().getChildFile ("MaxBridge_artefacts/Release/Max Bridge.app/Contents/MacOS/Max Bridge");
        #else
         auto exe = File::getSpecialLocation (File::currentExecutableFile);
         return exe.getParentDirectory().getParentDirectory().getParentDirectory().getChildFile ("MaxBridge_artefacts/Release/Max Bridge");
        #endif
     }
 
+    // starts the slave and checks it speaks our protocol
     bool start()
     {
         auto exe = helperExecutable();
         if (! exe.existsAsFile()) { lastError = "Max Bridge helper not found: " + exe.getFullPathName(); return false; }
         if (! launchWorkerProcess (exe, MaxBridge::commandLineId, 8000, 0)) { lastError = "Max Bridge did not start (is Rosetta installed?)"; return false; }
         alive = true;
+        auto r = request (MaxBridge::hello, {}, 15000);
+        if (! r) { lastError = "Max Bridge did not answer (Rosetta not installed, or the helper is damaged)"; alive = false; return false; }
+        MemoryInputStream in (*r, false);
+        auto version = in.readInt();
+        slaveArch = in.readString();
+        slavePid = in.readInt();
+        if (slavePid > 0) watchdog = std::make_unique<Watchdog> (*this);
+        if (version != MaxBridge::protocolVersion)
+        {
+            lastError = "Max Bridge version mismatch (helper " + String (version) + ", app " + String (MaxBridge::protocolVersion) + "): reinstall Max Studio";
+            alive = false;
+            return false;
+        }
         return true;
     }
 
     bool isAlive() const { return alive.load(); }
+    void stopWatching() { watchdog.reset(); lostReported = true; }      // a deliberate shut-down is not a crash
 
-    // sends a request and waits for its reply (any thread); empty on time-out
+    // a request and its reply (any thread except the audio thread); empty on time-out or a lost slave
     std::optional<MemoryBlock> request (int type, std::function<void (MemoryOutputStream&)> payload, int timeoutMs)
     {
         if (! alive) return {};
@@ -59,7 +122,7 @@ public:
         auto ok = p->done.wait (timeoutMs);
         const ScopedLock sl (pendingLock);
         pending.erase (id);
-        if (! ok) return {};
+        if (! ok || ! p->answered) return {};
         return std::move (p->data);
     }
 
@@ -68,10 +131,11 @@ public:
         if (alive) sendMessageToWorker (MaxBridge::make (type, 0, std::move (payload)));
     }
 
-    String lastError;
+    String lastError, slaveArch;
+    int slavePid = 0;
 
 private:
-    struct Pending { WaitableEvent done; MemoryBlock data; };
+    struct Pending { WaitableEvent done; MemoryBlock data; bool answered = false; };
     CriticalSection pendingLock;
     std::map<int, std::shared_ptr<Pending>> pending;
     int nextId = 0;
@@ -93,6 +157,7 @@ private:
             if (p != nullptr)
             {
                 p->data.replaceAll (static_cast<const char*> (mb.getData()) + 8, mb.getSize() - 8);
+                p->answered = true;
                 p->done.signal();
             }
             return;
@@ -100,11 +165,34 @@ private:
         if (onUnasked) onUnasked (type, in);
     }
 
+    // the pipe only notices a dead helper after the ping time-out: watch the process itself (every 50 ms)
+    struct Watchdog : public Thread
+    {
+        explicit Watchdog (BridgeConnection& c) : Thread ("Max Bridge watchdog"), owner (c) { startThread(); }
+        ~Watchdog() override { stopThread (1000); }
+        void run() override
+        {
+            while (! threadShouldExit())
+            {
+                int st = 0;
+                auto r = ::waitpid (owner.slavePid, &st, WNOHANG);
+                if (r == owner.slavePid || (r < 0 && errno == ECHILD && ::kill (owner.slavePid, 0) != 0)) { owner.handleConnectionLost(); return; }
+                wait (50);
+            }
+        }
+        BridgeConnection& owner;
+    };
+    std::unique_ptr<Watchdog> watchdog;
+    std::atomic<bool> lostReported { false };
+
     void handleConnectionLost() override
     {
+        if (lostReported.exchange (true)) return;
         alive = false;
-        const ScopedLock sl (pendingLock);
-        for (auto& [i, p] : pending) p->done.signal();
+        {
+            const ScopedLock sl (pendingLock);
+            for (auto& [i, p] : pending) p->done.signal();
+        }
         if (onLost) onLost();
     }
 };
@@ -113,37 +201,56 @@ private:
 class BridgedPlugin : public AudioPluginInstance
 {
 public:
-    explicit BridgedPlugin (const PluginDescription& d) : desc (d)
+    BridgedPlugin (const PluginDescription& d, int formatKind) : desc (d), kind (formatKind)
     {
         connection.onUnasked = [this] (int type, MemoryInputStream& in)
         {
             if (type == MaxBridge::latencyChanged)
             {
                 auto l = in.readInt();
-                MessageManager::callAsync ([sp = WeakReference<BridgedPlugin> (this), l] { if (sp != nullptr) sp->setLatencySamples (l); });
+                MessageManager::callAsync ([sp = WeakReference<BridgedPlugin> (this), l] { if (sp != nullptr) sp->setLatencySamples (sp->pipeline + l); });
             }
         };
+        connection.onLost = [this]
+        {
+            crashed = true;
+            BridgeSupport::log ("CRASH " + desc.name + " (" + MaxBridge::formatName (kind) + ") - the bridge process stopped; the plugin is bypassed");
+        };
     }
-    ~BridgedPlugin() override { masterReference.clear(); }
+
+    ~BridgedPlugin() override
+    {
+        connection.stopWatching();
+        if (auto* shm = channel.get()) { shm->quit = 1; channel.postWork(); }
+        masterReference.clear();
+    }
 
     bool load (double sr, int block, String& error)
     {
-        if (! connection.start()) { error = connection.lastError; return false; }
+        auto step = [&] (const String& what, const String& err) { error = err; BridgeSupport::log ("LOAD FAILED " + desc.name + " (" + MaxBridge::formatName (kind) + ", " + desc.fileOrIdentifier + ") at " + what + ": " + err); return false; };
+        if (! channel.create (error)) return step ("shared memory", error);
+        if (! connection.start()) return step ("start", connection.lastError);
+        pipeline = jlimit (32, 8192, block);
         auto r = connection.request (MaxBridge::load, [&] (MemoryOutputStream& o)
         {
-            o.writeString (desc.fileOrIdentifier); o.writeInt (desc.uniqueId); o.writeDouble (sr); o.writeInt (block);
-        }, 30000);
-        if (! r) { error = "Max Bridge did not answer while loading " + desc.name; return false; }
+            o.writeInt (formatKindFor (desc));
+            o.writeString (desc.fileOrIdentifier); o.writeInt (desc.uniqueId); o.writeDouble (sr); o.writeInt (pipeline);
+            o.writeString (channel.getName());
+        }, 60000);
+        if (! r) return step ("load", "Max Bridge did not answer while loading " + desc.name);
         MemoryInputStream in (*r, false);
         auto ok = in.readBool();
         error = in.readString();
-        if (! ok) { if (error.isEmpty()) error = "The plugin could not be loaded in Max Bridge"; return false; }
+        auto version = in.readInt();
+        if (! ok) return step ("load", error.isNotEmpty() ? error : String ("the plugin could not be loaded in Max Bridge"));
+        if (version != MaxBridge::protocolVersion) return step ("version", "Max Bridge version mismatch");
         name = in.readString();
         auto ins = in.readInt(), outs = in.readInt();
-        setLatencySamples (in.readInt());
+        auto lat = in.readInt();
         midiIn = in.readBool(); midiOut = in.readBool();
         tail = in.readDouble();
-        setPlayConfigDetails (ins, outs, sr, block);
+        editorAvailable = in.readBool();
+        setPlayConfigDetails (jmin (ins, MaxBridge::maxChannels), jmin (outs, MaxBridge::maxChannels), sr, block);
         auto n = in.readInt();
         for (int i = 0; i < n; ++i)
         {
@@ -156,6 +263,10 @@ public:
             params.add (p);
             addHostedParameter (std::unique_ptr<HostedParameter> (p));
         }
+        prepare (sr, block);
+        setLatencySamples (pipeline + lat);
+        BridgeSupport::log ("LOADED " + name + " (" + MaxBridge::formatName (kind) + ", slave " + connection.slaveArch + " pid " + String (connection.slavePid)
+                            + ", " + String (n) + " parameters, latency " + String (lat) + "+" + String (pipeline) + ")");
         return true;
     }
 
@@ -163,49 +274,89 @@ public:
     void fillInPluginDescription (PluginDescription& d) const override { d = desc; }
     const String getName() const override { return name.isNotEmpty() ? name : desc.name; }
 
-    void prepareToPlay (double sr, int block) override
-    {
-        connection.request (MaxBridge::prepare, [&] (MemoryOutputStream& o) { o.writeDouble (sr); o.writeInt (block); }, 5000);
-        blockMs = 1000.0 * block / jmax (8000.0, sr);
-    }
+    void prepareToPlay (double sr, int block) override { prepare (sr, block); }
     void releaseResources() override {}
 
     void processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi) override
     {
-        const int n = buffer.getNumSamples(), chs = buffer.getNumChannels();
-        if (! connection.isAlive() || n == 0) { buffer.clear(); midi.clear(); return; }
-        auto r = connection.request (MaxBridge::process, [&] (MemoryOutputStream& o)
+        const int n = buffer.getNumSamples();
+        auto* shm = channel.get();
+        if (n == 0) return;
+        if (shm == nullptr || crashed.load() || ! connection.isAlive())
         {
-            o.writeInt (n); o.writeInt (chs);
-            for (int c = 0; c < chs; ++c) o.write (buffer.getReadPointer (c), (size_t) n * sizeof (float));
-            int count = 0; for (auto m : midi) { juce::ignoreUnused (m); ++count; }
-            o.writeInt (count);
-            for (auto m : midi) { o.writeInt (m.samplePosition); o.writeInt (m.numBytes); o.write (m.data, (size_t) m.numBytes); }
-        }, jmax (60, (int) (blockMs * 4.0)));
-        if (! r) { buffer.clear(); midi.clear(); ++dropouts; return; }
-        MemoryInputStream in (*r, false);
-        auto outCh = in.readInt();
-        for (int c = 0; c < outCh; ++c)
-        {
-            if (c < chs) in.read (buffer.getWritePointer (c), n * (int) sizeof (float));
-            else in.skipNextBytes (n * (int) sizeof (float));
+            // the bridge is gone: the plugin is bypassed (the audio passes through untouched)
+            midi.clear();
+            for (int c = getTotalNumInputChannels(); c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, n);
+            return;
         }
-        for (int c = outCh; c < chs; ++c) buffer.clear (c, 0, n);
-        auto changes = in.readInt();
-        for (int i = 0; i < changes; ++i)
+        const int ins = shm->numIn, outs = shm->numOut;
+
+        // transport for the plugin
+        if (auto* ph = getPlayHead())
+            if (auto pos = ph->getPosition())
+            {
+                MaxBridge::Transport t;
+                t.valid = 1;
+                t.bpm = pos->getBpm().orFallback (120.0);
+                if (auto sig = pos->getTimeSignature()) { t.num = sig->numerator; t.den = sig->denominator; }
+                t.ppq = pos->getPpqPosition().orFallback (0.0);
+                t.ppqBar = pos->getPpqPositionOfLastBarStart().orFallback (0.0);
+                t.timeSamples = pos->getTimeInSamples().orFallback (0);
+                t.timeSec = pos->getTimeInSeconds().orFallback (0.0);
+                t.playing = pos->getIsPlaying() ? 1 : 0; t.recording = pos->getIsRecording() ? 1 : 0; t.looping = pos->getIsLooping() ? 1 : 0;
+                if (auto lp = pos->getLoopPoints()) { t.loopStartPpq = lp->ppqStart; t.loopEndPpq = lp->ppqEnd; }
+                shm->writeTransport (t);
+            }
+
+        // in: audio + MIDI (positions in the stream)
+        const auto writePos = shm->inWrite.load (std::memory_order_relaxed);
+        if (shm->inSpace() >= n)
         {
-            auto idx = in.readInt(); auto v = in.readFloat();
-            if (auto* p = params[idx]) p->fromBridge (v);
+            MaxBridge::SharedBlock::put (shm->audioIn, ins, writePos, buffer.getArrayOfReadPointers(), n);
+            for (auto m : midi)
+            {
+                if (m.numBytes > 3) continue;                       // (sysex is not carried)
+                MaxBridge::MidiItem it {};
+                it.pos = writePos + m.samplePosition;
+                it.size = m.numBytes;
+                std::memcpy (it.data, m.data, (size_t) m.numBytes);
+                shm->midiIn.push (it);
+            }
+            shm->inWrite.store (writePos + n, std::memory_order_release);
         }
+        else dropouts.fetch_add (1);
+        channel.postWork();
+
+        // offline render: wait for this block (exact); real time: never wait, take what is there
+        if (isNonRealtime())
+            for (int tries = 0; tries < 200 && shm->outAvail() < n && connection.isAlive(); ++tries)
+                channel.waitDone (20);
+
+        // out
+        const auto readPos = shm->outRead.load (std::memory_order_relaxed);
+        const int avail = jmin (shm->outAvail(), n);
+        float* const* dst = buffer.getArrayOfWritePointers();
+        if (avail > 0) MaxBridge::SharedBlock::get (shm->audioOut, jmin (outs, buffer.getNumChannels()), readPos, dst, avail);
+        for (int c = 0; c < buffer.getNumChannels(); ++c)
+        {
+            if (c >= outs) buffer.clear (c, 0, n);
+            else if (avail < n) buffer.clear (c, avail, n - avail);
+        }
+        if (avail < n) dropouts.fetch_add (1);
+        shm->outRead.store (readPos + avail, std::memory_order_release);
+
+        // MIDI from the plugin (its positions are input positions: the output is `pipeline` later)
         midi.clear();
-        auto numMidi = in.readInt();
-        for (int i = 0; i < numMidi && ! in.isExhausted(); ++i)
+        MaxBridge::MidiItem it;
+        while (shm->midiOut.peek (it) && it.pos + pipeline < readPos + n)
         {
-            auto pos = in.readInt(); auto size = in.readInt();
-            HeapBlock<uint8> d ((size_t) jmax (1, size));
-            in.read (d.get(), size);
-            midi.addEvent (d.get(), size, pos);
+            shm->midiOut.pop (it);
+            midi.addEvent (it.data, jlimit (1, 3, it.size), (int) jlimit ((int64_t) 0, (int64_t) n - 1, it.pos + pipeline - readPos));
         }
+        // knob moves in the plugin's window
+        MaxBridge::ParamItem pi;
+        while (shm->paramsToHost.pop (pi))
+            if (auto* p = params[pi.index]) p->fromBridge (pi.value);
     }
 
     double getTailLengthSeconds() const override { return tail; }
@@ -227,11 +378,14 @@ public:
         {
             MemoryInputStream in (*r, false);
             dest = MaxBridge::readBlob (in);
+            lastState = dest;
         }
+        else dest = lastState;          // crashed: keep what we had, so the project doesn't lose the settings
     }
     void setStateInformation (const void* data, int size) override
     {
         MemoryBlock b (data, (size_t) size);
+        lastState = b;
         if (auto r = connection.request (MaxBridge::setState, [&] (MemoryOutputStream& o) { MaxBridge::writeBlob (o, b); }, 10000))
         {
             MemoryInputStream in (*r, false);
@@ -241,8 +395,17 @@ public:
     }
 
     void showWindow (bool show) { connection.post (show ? MaxBridge::showEditor : MaxBridge::hideEditor); }
-    bool isRunning() const { return connection.isAlive(); }
+    bool isRunning() const { return connection.isAlive() && ! crashed.load(); }
+    bool hasCrashed() const { return crashed.load(); }
     int getDropouts() const { return dropouts.load(); }
+    int getPipelineLatency() const { return pipeline; }
+    int getFormatKind() const { return kind; }
+    int getSlavePid() const { return connection.slavePid; }
+    String getSlaveArch() const { return connection.slaveArch; }
+    bool slaveHasEditor() const { return editorAvailable; }
+
+    // for tests / the crash state: stop the slave the hard way
+    void killSlaveForTest() { if (connection.slavePid > 0) ::kill (connection.slavePid, SIGKILL); }
 
 private:
     struct Param : public HostedParameter
@@ -253,7 +416,17 @@ private:
         void setValue (float v) override
         {
             value = v;
-            if (! fromHelper) owner.connection.post (MaxBridge::setParam, [&] (MemoryOutputStream& o) { o.writeInt (index); o.writeFloat (v); });
+            if (fromHelper) return;
+            if (auto* shm = owner.channel.get())
+            {
+                // automation comes on the audio thread, knob moves in Max Studio on the message thread: one ring each
+                if (MessageManager::existsAndIsCurrentThread())
+                {
+                    shm->paramsToPluginUi.push ({ index, v });
+                    owner.channel.postWork();               // the helper applies it even while the transport is stopped
+                }
+                else shm->paramsToPlugin.push ({ index, v });
+            }
         }
         void fromBridge (float v) { fromHelper = true; setValueNotifyingHost (v); fromHelper = false; }
         float getDefaultValue() const override { return def; }
@@ -276,15 +449,16 @@ private:
     };
 
     // in the engine's plugin window: a small panel; the plugin's own window is the bridge's
-    struct Editor : public AudioProcessorEditor
+    struct Editor : public AudioProcessorEditor, private Timer
     {
         Editor (BridgedPlugin& p) : AudioProcessorEditor (p), plugin (p)
         {
             addAndMakeVisible (showB);
             showB.setButtonText ("Show plugin window");
             showB.onClick = [this] { plugin.showWindow (true); };
-            setSize (360, 96);
+            setSize (380, 96);
             plugin.showWindow (true);
+            startTimerHz (2);
         }
         ~Editor() override { plugin.showWindow (false); }
         void paint (Graphics& g) override
@@ -292,59 +466,114 @@ private:
             g.fillAll (Colour (0xff1e1f23));
             g.setColour (Colours::white); g.setFont (FontOptions (13.0f, Font::bold));
             g.drawText (plugin.getName(), 12, 8, getWidth() - 24, 20, Justification::centredLeft, true);
-            g.setColour (Colours::white.withAlpha (0.6f)); g.setFont (FontOptions (11.0f));
-            g.drawText (plugin.isRunning() ? "Intel plugin, running in Max Bridge (Rosetta)" : "Max Bridge stopped - reload the plugin",
-                        12, 28, getWidth() - 24, 18, Justification::centredLeft, true);
+            g.setFont (FontOptions (11.0f));
+            if (plugin.hasCrashed())
+            {
+                g.setColour (Colour (0xffff6b6b));
+                g.drawText ("The plugin crashed: it is bypassed. Reload it from the slot menu.", 12, 28, getWidth() - 24, 18, Justification::centredLeft, true);
+            }
+            else
+            {
+                g.setColour (Colours::white.withAlpha (0.6f));
+                g.drawText (String (MaxBridge::formatName (plugin.getFormatKind())) + " plugin, running in Max Bridge (Rosetta)"
+                            + (plugin.getDropouts() > 0 ? "  -  " + String (plugin.getDropouts()) + " late blocks" : String()),
+                            12, 28, getWidth() - 24, 18, Justification::centredLeft, true);
+            }
         }
         void resized() override { showB.setBounds (12, 56, 160, 26); }
+        void timerCallback() override { showB.setEnabled (! plugin.hasCrashed()); repaint(); }
         BridgedPlugin& plugin;
         TextButton showB;
     };
 
+    static int formatKindFor (const PluginDescription& d)
+    {
+        if (d.fileOrIdentifier.startsWith ("test:")) return MaxBridge::test;
+        if (d.pluginFormatName == MaxBridge::formatName (MaxBridge::au)) return MaxBridge::au;
+        if (d.pluginFormatName == MaxBridge::formatName (MaxBridge::vst2)) return MaxBridge::vst2;
+        return MaxBridge::vst3;
+    }
+
+    // (message thread, audio stopped) the slave re-prepares and both sides start from empty rings
+    void prepare (double sr, int block)
+    {
+        pipeline = jlimit (32, 8192, jmax (pipeline, block));
+        if (auto r = connection.request (MaxBridge::prepare, [&] (MemoryOutputStream& o) { o.writeDouble (sr); o.writeInt (pipeline); o.writeInt (pipeline); }, 10000))
+        {
+            MemoryInputStream in (*r, false);
+            auto lat = in.readInt();
+            setLatencySamples (pipeline + lat);
+        }
+    }
+
     PluginDescription desc;
+    int kind = 0;
+    MaxBridge::SharedChannel channel;
     mutable BridgeConnection connection;
     String name;
-    bool midiIn = false, midiOut = false;
-    double tail = 0, blockMs = 10;
+    bool midiIn = false, midiOut = false, editorAvailable = false;
+    double tail = 0;
+    int pipeline = 512;
     Array<Param*> params;
     std::atomic<int> dropouts { 0 };
+    std::atomic<bool> crashed { false };
+    MemoryBlock lastState;
     JUCE_DECLARE_WEAK_REFERENCEABLE (BridgedPlugin)
 };
 
 //==============================================================================
-class BridgedVST3Format : public AudioPluginFormat
+// "VST3 (Intel)", "AU (Intel)", "VST (Intel)": plugin bundles with only Intel code (or that failed natively)
+class BridgedFormat : public AudioPluginFormat
 {
 public:
-    static constexpr const char* formatName = "VST3 (Intel)";
-    String getName() const override { return formatName; }
+    explicit BridgedFormat (int formatKind) : kind (formatKind) {}
+    String getName() const override { return MaxBridge::formatName (kind); }
 
+    String extension() const { return kind == MaxBridge::au ? "component" : kind == MaxBridge::vst2 ? "vst" : "vst3"; }
+
+    // every type in one bundle; the scan runs in a bridge process, so a crashing plugin only costs that process
     void findAllTypesForFile (OwnedArray<PluginDescription>& results, const String& path) override
     {
         if (! fileMightContainThisPluginType (path)) return;
+        if (BridgeSupport::isBlacklisted (path)) { BridgeSupport::log ("SKIP (blacklisted) " + path); return; }
         BridgeConnection c;
-        if (! c.start()) return;
-        auto r = c.request (MaxBridge::scan, [&] (MemoryOutputStream& o) { o.writeString (path); }, 60000);
-        if (! r) return;
+        if (! c.start()) { BridgeSupport::log ("SCAN FAILED " + path + ": " + c.lastError); return; }
+        auto r = c.request (MaxBridge::scan, [&] (MemoryOutputStream& o)
+        {
+            o.writeInt (path.startsWith ("test:") ? MaxBridge::test : kind);
+            o.writeString (path);
+        }, 60000);
+        if (! r)
+        {
+            BridgeSupport::addToBlacklist (path, c.isAlive() ? "the scan took longer than 60 s" : "the plugin crashed while being scanned");
+            return;
+        }
         MemoryInputStream in (*r, false);
         if (auto xml = parseXML (in.readString()))
+        {
+            if (auto err = xml->getStringAttribute ("error"); err.isNotEmpty()) BridgeSupport::log ("SCAN " + path + ": " + err);
+            int count = 0;
             for (auto* e : xml->getChildIterator())
             {
                 auto d = std::make_unique<PluginDescription>();
                 if (d->loadFromXml (*e))
                 {
-                    d->pluginFormatName = formatName;
+                    d->pluginFormatName = getName();
                     d->fileOrIdentifier = path;
                     if (! path.startsWith ("test:")) d->lastFileModTime = File (path).getLastModificationTime();
                     results.add (d.release());
+                    ++count;
                 }
             }
+            BridgeSupport::log ("SCANNED " + path + " (" + getName() + "): " + String (count) + " plugin(s)");
+        }
     }
 
     bool fileMightContainThisPluginType (const String& path) override
     {
         if (path.startsWith ("test:")) return true;
         File f (path);
-        return f.hasFileExtension ("vst3") && MaxBridge::needsBridge (f);
+        return (f.hasFileExtension (extension()) || (kind == MaxBridge::vst2 && f.hasFileExtension ("so"))) && BridgeSupport::shouldBridge (f);
     }
     String getNameOfPluginFromIdentifier (const String& id) override { return File (id).getFileNameWithoutExtension(); }
     bool pluginNeedsRescanning (const PluginDescription& d) override
@@ -359,14 +588,15 @@ public:
     {
         StringArray out;
         for (int i = 0; i < dirs.getNumPaths(); ++i)
-            for (auto& f : dirs[i].findChildFiles (File::findDirectories, recursive, "*.vst3"))
-                if (MaxBridge::needsBridge (f)) out.add (f.getFullPathName());
+            for (auto& f : dirs[i].findChildFiles (File::findDirectories, recursive, "*." + extension()))
+                if (BridgeSupport::shouldBridge (f)) out.add (f.getFullPathName());
         return out;
     }
     FileSearchPath getDefaultLocationsToSearch() override
     {
        #if JUCE_MAC
-        return FileSearchPath ("~/Library/Audio/Plug-Ins/VST3;/Library/Audio/Plug-Ins/VST3");
+        auto sub = kind == MaxBridge::au ? "Components" : kind == MaxBridge::vst2 ? "VST" : "VST3";
+        return FileSearchPath (String ("~/Library/Audio/Plug-Ins/") + sub + ";/Library/Audio/Plug-Ins/" + sub);
        #else
         return {};
        #endif
@@ -375,9 +605,74 @@ public:
 
     void createPluginInstance (const PluginDescription& d, double sr, int block, PluginCreationCallback callback) override
     {
-        auto p = std::make_unique<BridgedPlugin> (d);
+        auto p = std::make_unique<BridgedPlugin> (d, kind);
         String error;
         if (p->load (sr, block, error)) callback (std::move (p), {});
-        else callback (nullptr, error);
+        else callback (nullptr, d.name + " (" + getName() + "): " + error);
     }
+
+private:
+    int kind;
 };
+
+// the old name, used by tests and older code: the VST3 flavour
+struct BridgedVST3Format : public BridgedFormat
+{
+    static constexpr const char* formatName = "VST3 (Intel)";
+    BridgedVST3Format() : BridgedFormat (MaxBridge::vst3) {}
+};
+
+namespace BridgeSupport
+{
+    inline void registerFormats (AudioPluginFormatManager& fm)
+    {
+        for (int k : { (int) MaxBridge::vst3, (int) MaxBridge::au, (int) MaxBridge::vst2 })
+        {
+            bool have = false;
+            for (auto* f : fm.getFormats()) if (f->getName() == MaxBridge::formatName (k)) have = true;
+            if (! have) fm.addFormat (std::make_unique<BridgedFormat> (k));
+        }
+    }
+
+    // a readable report of every plugin bundle: format, path, architectures, signature, scan / load state
+    inline File writeDiagnostics (te::Engine& engine)
+    {
+        String out;
+        out << "Max Studio - plugin diagnostics " << Time::getCurrentTime().toString (true, true) << "\n"
+            << "Machine: " << SystemStats::getOperatingSystemName() << ", " << SystemStats::getCpuModel() << "\n"
+            << "Max Bridge helper: " << BridgeConnection::helperExecutable().getFullPathName()
+            << (BridgeConnection::helperExecutable().existsAsFile() ? "" : "  (MISSING)") << "\n\n";
+        auto& known = engine.getPluginManager().knownPluginList;
+        auto blacklistNow = blacklist();
+        struct Dir { const char* sub; const char* fmt; };
+        for (auto d : { Dir { "VST3", "VST3" }, Dir { "Components", "AU" }, Dir { "VST", "VST" } })
+            for (auto root : { File ("~/Library/Audio/Plug-Ins").getChildFile (d.sub), File ("/Library/Audio/Plug-Ins").getChildFile (d.sub) })
+                for (auto& f : root.findChildFiles (File::findDirectories, false))
+                {
+                    auto path = f.getFullPathName();
+                    String sig = "?";
+                   #if JUCE_MAC
+                    ChildProcess cp;
+                    if (cp.start (StringArray { "/usr/bin/codesign", "-dv", path }, ChildProcess::wantStdErr))
+                    {
+                        auto t = cp.readAllProcessOutput();
+                        sig = t.contains ("Signature=adhoc") ? "ad-hoc" : t.contains ("Authority=") ? t.fromFirstOccurrenceOf ("Authority=", false, false).upToFirstOccurrenceOf ("\n", false, false)
+                            : t.contains ("not signed") ? "not signed" : "signed";
+                    }
+                   #endif
+                    StringArray entries;
+                    for (auto& k : known.getTypes()) if (k.fileOrIdentifier == path) entries.add (k.name + " [" + k.pluginFormatName + "]");
+                    auto bridged = shouldBridge (f);
+                    out << d.fmt << "  " << path << "\n"
+                        << "    arch: " << MaxBridge::archText (f) << "   signature: " << sig
+                        << "   route: " << (bridged ? "Max Bridge (x86-64)" : "native") << "\n"
+                        << "    in the plugin list: " << (entries.isEmpty() ? String ("no") : entries.joinIntoString (", "))
+                        << (blacklistNow.contains (path) ? "   BLACKLISTED (crashed or hung while scanning)" : "") << "\n";
+                }
+        auto tail = logFile().loadFileAsString();
+        out << "\n---- last bridge log lines ----\n" << tail.substring (jmax (0, tail.length() - 6000));
+        auto file = Settings::appDataDir().getChildFile ("plugin-diagnostics.txt");
+        file.replaceWithText (out);
+        return file;
+    }
+}

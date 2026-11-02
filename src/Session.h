@@ -2,6 +2,7 @@
 #include "Common.h"
 #include "PluginWindow.h"
 #include "Plugins.h"
+#include "Bridge.h"
 
 //==============================================================================
 // A plugin entry the user can pick (external or built-in)
@@ -145,6 +146,35 @@ struct PluginChoice
         return {};
     }
 
+    // a universal plugin (arm64 + x86-64) that would not open natively: remember it and open its Intel code
+    // through Max Bridge from now on (only plugins that fail are bridged, never the ones that work)
+    te::Plugin::Ptr bridgeIfFailed (te::Edit& edit, te::Plugin::Ptr made) const
+    {
+        auto* ext = dynamic_cast<te::ExternalPlugin*> (made.get());
+        if (ext == nullptr || ext->getAudioPluginInstance() != nullptr || desc.pluginFormatName.contains ("(Intel)")) return made;
+        File bundle (desc.fileOrIdentifier);
+        if (! bundle.exists() || ! MaxBridge::archsOf (bundle).x86_64) return made;
+       #if JUCE_MAC && JUCE_ARM
+        BridgeSupport::log ("NATIVE LOAD FAILED " + desc.name + " (" + desc.pluginFormatName + "): " + ext->getLoadError() + " - trying Max Bridge");
+        BridgeSupport::force (bundle.getFullPathName());
+        auto d = desc;
+        d.pluginFormatName = desc.pluginFormatName == "AudioUnit" ? MaxBridge::formatName (MaxBridge::au)
+                           : desc.pluginFormatName == "VST" ? MaxBridge::formatName (MaxBridge::vst2) : MaxBridge::formatName (MaxBridge::vst3);
+        edit.engine.getPluginManager().knownPluginList.addType (d);
+        PluginChoice again (*this);
+        again.desc = d;
+        auto bridged = again.create (edit);
+        if (auto* b = dynamic_cast<te::ExternalPlugin*> (bridged.get()); b != nullptr && b->getAudioPluginInstance() != nullptr)
+        {
+            made->deleteFromParent();
+            return bridged;
+        }
+       #else
+        ignoreUnused (edit);
+       #endif
+        return made;
+    }
+
     te::Plugin::Ptr create (te::Edit& edit) const
     {
         if (xmlType == te::ExternalPlugin::xmlTypeName)
@@ -156,9 +186,11 @@ struct PluginChoice
                 auto v = te::ExternalPlugin::create (edit.engine, desc);
                 auto st = PluginPresets::stateFromFile (def);
                 if (st.isNotEmpty()) v.setProperty (te::IDs::state, st, nullptr);
-                return edit.getPluginCache().createNewPlugin (v);
+                auto made = edit.getPluginCache().createNewPlugin (v);
+                return made != nullptr ? bridgeIfFailed (edit, made) : made;
             }
-            return edit.getPluginCache().createNewPlugin (xmlType, desc);
+            auto made = edit.getPluginCache().createNewPlugin (xmlType, desc);
+            return made != nullptr ? bridgeIfFailed (edit, made) : made;
         }
 
         PluginDescription d;
