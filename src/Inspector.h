@@ -344,7 +344,7 @@ private:
                 {
                     for (auto a : self->all<te::AudioClipBase>())
                     {
-                        if (a->getTimeStretchMode() == te::TimeStretcher::disabled) a->setTimeStretchMode (te::TimeStretcher::defaultMode);
+                        if (a->getTimeStretchMode() == te::TimeStretcher::disabled) a->setTimeStretchMode (StretchModes::preferredFor (*a));
                         auto fine = a->getPitchChange() - std::trunc (a->getPitchChange());
                         a->setPitchChange ((float) (v + fine));
                     }
@@ -368,7 +368,7 @@ private:
                 {
                     for (auto a : self->all<te::AudioClipBase>())
                     {
-                        if (a->getTimeStretchMode() == te::TimeStretcher::disabled) a->setTimeStretchMode (te::TimeStretcher::defaultMode);
+                        if (a->getTimeStretchMode() == te::TimeStretcher::disabled) a->setTimeStretchMode (StretchModes::preferredFor (*a));
                         a->setPitchChange ((float) (std::trunc (a->getPitchChange()) + v / 100.0));
                     }
                 };

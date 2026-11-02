@@ -214,7 +214,7 @@ namespace Warp
         li.setBpm (info.bpm, af.getInfo());
         c.setLoopInfo (li);
         if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
-            c.setTimeStretchMode (te::TimeStretcher::defaultMode);
+            c.setTimeStretchMode (StretchModes::preferredFor (c));
         auto start = c.getPosition().getStart();
         auto startBeat = ts.toBeats (start);
         auto visibleSourceSec = c.getPosition().getLength().inSeconds() * c.getSpeedRatio();
@@ -242,7 +242,7 @@ namespace Warp
         int pr; bool pm;
         if (! parseKey (c.edit.state.getProperty ("maxKey", {}).toString(), pr, pm)) return false;
         if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
-            c.setTimeStretchMode (te::TimeStretcher::defaultMode);
+            c.setTimeStretchMode (StretchModes::preferredFor (c));
         c.setPitchChange ((float) projectKeyShift (c.edit, info));
         c.state.setProperty ("maxSampleKey", keyName (info.root, info.minor), nullptr);
         return true;
@@ -258,7 +258,7 @@ namespace Warp
         if (ct == nullptr || info.root < 0 || ! l.isValid() || l.getNumChildren() == 0) return 0;
         auto& ts = edit.tempoSequence;
         if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
-            c.setTimeStretchMode (te::TimeStretcher::defaultMode);
+            c.setTimeStretchMode (StretchModes::preferredFor (c));
 
         struct Ch { double start, end; int root; };
         std::vector<Ch> chords;
@@ -310,7 +310,7 @@ namespace Warp
         auto& ts = c.edit.tempoSequence;
         c.setWarpTime (true);
         if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
-            c.setTimeStretchMode (te::TimeStretcher::defaultMode);
+            c.setTimeStretchMode (StretchModes::preferredFor (c));
         auto& wtm = c.getWarpTimeManager();
         // keep the two end markers, rebuild the rest
         for (int i = wtm.getMarkers().size() - 2; i >= 1; --i) wtm.removeMarker (i);
@@ -379,6 +379,10 @@ namespace StretchMarkers
 {
     inline int placeAndPull (te::WaveAudioClip& clip, double atSec, double targetSec)
     {
+        // a voice gets the Soloist algorithm (a polyphonic stretcher makes a stretched voice sound phasy)
+        if (clip.getTimeStretchMode() == te::TimeStretcher::disabled
+             || (clip.getTimeStretchMode() == te::TimeStretcher::defaultMode && StretchModes::isVoiceTrack (clip.getTrack())))
+            clip.setTimeStretchMode (StretchModes::preferredFor (clip));
         clip.setWarpTime (true);
         auto& wtm = clip.getWarpTimeManager();
         auto off = clip.getPosition().getOffset().inSeconds();

@@ -46,10 +46,10 @@ public:
         fadeOut.setRange (0.0, 4.0, 0.001); fadeOut.setTextValueSuffix (" s");
         rate.setRange (0.25, 4.0, 0.001); rate.setTextValueSuffix ("x");
 
-        mode.addItem (String (juce::CharPointer_UTF8 ("Vocal \xc2\xb7 Soloist (high quality, keeps tone)")), 1);
+        mode.addItem (String (juce::CharPointer_UTF8 ("Vocal \xc2\xb7 Soloist (monophonic voice, no phasiness)")), 1);
         mode.addItem (String (juce::CharPointer_UTF8 ("Polyphonic \xc2\xb7 Pro (pads, chords, mixes)")), 2);
         mode.addItem (String (juce::CharPointer_UTF8 ("Rhythmic \xc2\xb7 Transient (drums, percussion)")), 3);
-        mode.addItem (String (juce::CharPointer_UTF8 ("Fast \xc2\xb7 Efficient (low CPU)")), 4);
+        mode.addItem (String (juce::CharPointer_UTF8 ("Polyphonic \xc2\xb7 Efficient (low CPU)")), 4);
         mode.addItem ("Off (resample, pitch follows speed)", 5);
 
         if (ac != nullptr)
@@ -62,9 +62,9 @@ public:
             keepPitch.setToggleState (ac->getTimeStretchMode() != te::TimeStretcher::disabled, dontSendNotification);
             reverse.setToggleState (ac->getIsReversed(), dontSendNotification);
             auto m = ac->getTimeStretchMode();
-            mode.setSelectedId (m == te::TimeStretcher::signalsmithDefault ? 1
-                              : m == te::TimeStretcher::soundtouchBetter ? 2
-                              : m == te::TimeStretcher::soundtouchNormal ? 3
+            mode.setSelectedId (m == te::TimeStretcher::maxSoloist ? 1
+                              : m == te::TimeStretcher::signalsmithDefault ? 2
+                              : (m == te::TimeStretcher::soundtouchBetter || m == te::TimeStretcher::soundtouchNormal) ? 3
                               : m == te::TimeStretcher::signalsmithCheaper ? 4 : 5, dontSendNotification);
 
             gain.onValueChange = [this, ac] { ac->setGainDB ((float) gain.getValue()); };
@@ -227,16 +227,16 @@ private:
     void ensureStretch (te::AudioClipBase* ac)
     {
         if (ac->getTimeStretchMode() == te::TimeStretcher::disabled)
-            ac->setTimeStretchMode (te::TimeStretcher::signalsmithDefault);
+            ac->setTimeStretchMode (StretchModes::preferredFor (*ac));
     }
 
     void applyMode (te::AudioClipBase* ac)
     {
         switch (mode.getSelectedId())
         {
-            case 1: ac->setTimeStretchMode (te::TimeStretcher::signalsmithDefault); break;
-            case 2: ac->setTimeStretchMode (te::TimeStretcher::soundtouchBetter); break;
-            case 3: ac->setTimeStretchMode (te::TimeStretcher::soundtouchNormal); break;
+            case 1: ac->setTimeStretchMode (te::TimeStretcher::maxSoloist); break;
+            case 2: ac->setTimeStretchMode (te::TimeStretcher::signalsmithDefault); break;
+            case 3: ac->setTimeStretchMode (te::TimeStretcher::soundtouchBetter); break;
             case 4: ac->setTimeStretchMode (te::TimeStretcher::signalsmithCheaper); break;
             default: ac->setTimeStretchMode (te::TimeStretcher::disabled); break;
         }
@@ -407,7 +407,7 @@ private:
             te::AudioFile af (edit.engine, c->getOriginalFile());
             auto srcLen = af.getLength() - c->getPosition().getOffset().inSeconds() * c->getSpeedRatio();
             if (resample.getToggleState()) c->setTimeStretchMode (te::TimeStretcher::disabled);
-            else if (c->getTimeStretchMode() == te::TimeStretcher::disabled) c->setTimeStretchMode (te::TimeStretcher::signalsmithDefault);
+            else if (c->getTimeStretchMode() == te::TimeStretcher::disabled) c->setTimeStretchMode (StretchModes::preferredFor (*c));
             c->setSpeedRatio (ratio);
             if (resample.getToggleState()) c->setPitchChange ((float) (12.0 * std::log2 (ratio)));
             auto newLen = srcLen / ratio;

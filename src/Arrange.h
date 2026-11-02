@@ -1259,7 +1259,7 @@ public:
             if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get()))
             {
                 if (ac->getAutoTempo()) ac->setAutoTempo (false);
-                if (ac->getTimeStretchMode() == te::TimeStretcher::disabled) ac->setTimeStretchMode (te::TimeStretcher::defaultMode);
+                if (ac->getTimeStretchMode() == te::TimeStretcher::disabled) ac->setTimeStretchMode (StretchModes::preferredFor (*ac));
                 stretchStartSpeed = ac->getSpeedRatio();
             }
             else if (auto mc = dynamic_cast<te::MidiClip*> (clip.get()))
@@ -2196,7 +2196,7 @@ public:
         if (auto ac = dynamic_cast<te::AudioClipBase*> (&clip))
         {
             if (ac->getAutoTempo()) ac->setAutoTempo (false);
-            if (ac->getTimeStretchMode() == te::TimeStretcher::disabled) ac->setTimeStretchMode (te::TimeStretcher::defaultMode);
+            if (ac->getTimeStretchMode() == te::TimeStretcher::disabled) ac->setTimeStretchMode (StretchModes::preferredFor (clip));
             auto pos = clip.getPosition();
             auto ratio = newLen / jmax (0.001, pos.getLength().inSeconds());
             ac->setSpeedRatio (ac->getSpeedRatio() / ratio);
@@ -2336,11 +2336,12 @@ private:
                 });
                 PopupMenu sm;
                 auto mode = wac->getTimeStretchMode();
-                auto addMode = [&] (const String& n, te::TimeStretcher::Mode md) { sm.addItem (n, true, mode == md, [w, md] { w->setTimeStretchMode (md); }); };
-                addMode ("High quality (default)", te::TimeStretcher::signalsmithDefault);
-                addMode ("Light CPU", te::TimeStretcher::signalsmithCheaper);
-                addMode ("Beats / transients", te::TimeStretcher::soundtouchBetter);
-                wm.addSubMenu ("Stretch quality", sm);
+                for (auto& ch : StretchModes::all())
+                {
+                    auto md = ch.mode;
+                    sm.addItem (ch.name, true, mode == md, [w, md] { w->edit.getUndoManager().beginNewTransaction ("Stretch mode"); w->setTimeStretchMode (md); });
+                }
+                wm.addSubMenu ("Pitch shift / time stretch mode", sm);
                 m.addSubMenu ("Warp & follow", wm);
             }
             m.addItem (String (juce::CharPointer_UTF8 ("Open in external editor\xe2\x80\xa6")), [this] { if (onOpen) onOpen (*clip); });

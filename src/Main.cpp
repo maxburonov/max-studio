@@ -1899,7 +1899,8 @@ public:
                 project.engine.getPluginManager().knownPluginList.addType (*found[0]);
                 PluginChoice ch; ch.xmlType = te::ExternalPlugin::xmlTypeName; ch.desc = *found[0]; ch.name = found[0]->name;
                 PluginPresets::defaultFile (ch.desc).deleteFile();
-                auto first = dynamic_cast<te::ExternalPlugin*> (ch.create (e).get());
+                auto firstPtr = ch.create (e);                                   // keep it alive
+                auto first = dynamic_cast<te::ExternalPlugin*> (firstPtr.get());
                 if (first != nullptr)
                 {
                     tracks.getFirst()->pluginList.insertPlugin (*first, 0, nullptr);
@@ -1908,7 +1909,8 @@ public:
                     if (pi != nullptr) pi->getParameters()[0]->setValueNotifyingHost (0.25f);
                     Thread::sleep (50);
                     PluginPresets::save (*first, PluginPresets::defaultFile (ch.desc));
-                    auto second = dynamic_cast<te::ExternalPlugin*> (ch.create (e).get());
+                    auto secondPtr = ch.create (e);
+                    auto second = dynamic_cast<te::ExternalPlugin*> (secondPtr.get());
                     float opened = -1.0f;
                     if (second != nullptr)
                     {
@@ -1923,6 +1925,138 @@ public:
                 }
             }
             check (ok, "plugin opens with its saved default (" + info + ")");
+        }
+        // stretch quality on a voice: Soloist vs the polyphonic (phase vocoder) stretcher, measured.
+        // A sung vowel (160 Hz, three formants, in syllables) is stretched 1.3x and squeezed 0.8x; for every 20 ms of
+        // the result: its pitch, and how closely its waveform matches the original voice (1.0 = identical shape;
+        // a phase vocoder's "phasiness" bends the shape of every period)
+        {
+            const double sr = 44100.0, f0 = 160.0;
+            auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_voice"); dir.createDirectory();
+            auto f = dir.getChildFile ("voice.wav"); f.deleteFile();
+            AudioBuffer<float> orig (1, (int) (sr * 3.0));
+            {
+                orig.clear();
+                double ph = 0;
+                struct Res { double f, bw, y1 = 0, y2 = 0, a1 = 0, a2 = 0, g = 0; } rs[3] { { 700, 90 }, { 1220, 110 }, { 2600, 160 } };
+                for (auto& r : rs) { auto rr = std::exp (-MathConstants<double>::pi * r.bw / sr); r.a1 = 2 * rr * std::cos (MathConstants<double>::twoPi * r.f / sr); r.a2 = -rr * rr; r.g = 1 - rr; }
+                for (int i = 0; i < orig.getNumSamples(); ++i)
+                {
+                    auto t = i / sr;
+                    ph += f0 / sr;
+                    auto frac = ph - std::floor (ph);
+                    double g = frac < 0.6 ? std::pow (std::sin (MathConstants<double>::pi * frac / 0.6), 2.0) : 0.0;
+                    double y = 0;
+                    for (auto& r : rs) { auto o = r.g * (g - 0.3) + r.a1 * r.y1 + r.a2 * r.y2; r.y2 = r.y1; r.y1 = o; y += o; }
+                    auto syl = std::fmod (t, 0.75);
+                    auto env = jlimit (0.0, 1.0, syl / 0.04) * jlimit (0.0, 1.0, (0.68 - syl) / 0.06);
+                    orig.setSample (0, i, (float) (0.25 * y * env));
+                }
+                WavAudioFormat wav;
+                std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 1, 24, {}, 0));
+                if (w) w->writeFromAudioSampleBuffer (orig, 0, orig.getNumSamples());
+            }
+            auto measure = [&] (te::TimeStretcher::Mode mode, double ratio, double& cents, double& shape, double& lenErr) -> bool
+            {
+                auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                auto c = dynamic_cast<te::WaveAudioClip*> (t->insertWaveClip ("voice", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (3.0) }, {} }, false).get());
+                if (c == nullptr) return false;
+                c->setTimeStretchMode (mode);
+                ClipView::stretchTo (*c, 3.0 * ratio);
+                te::Renderer::Parameters p (e);
+                p.destFile = dir.getChildFile ("out.wav"); p.destFile.deleteFile();
+                p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+                p.bitDepth = 24; p.sampleRateForAudio = sr;
+                p.time = { te::TimePosition(), te::TimePosition::fromSeconds (3.0 * ratio + 0.3) };
+                juce::BigInteger only; only.setBit (te::getAllTracks (e).indexOf (t.get()));
+                p.tracksToDo = only;
+                String err;
+                auto out = RenderView::render (p, err);
+                t->state.getParent().removeChild (t->state, nullptr);
+                AudioFormatManager fm; fm.registerBasicFormats();
+                std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (out));
+                if (r == nullptr) return false;
+                AudioBuffer<float> b (1, (int) r->lengthInSamples);
+                r->read (&b, 0, b.getNumSamples(), 0, true, false);
+                auto* x = b.getReadPointer (0);
+                auto* o = orig.getReadPointer (0);
+                const int len = (int) (sr * 0.020);
+                std::vector<double> cs, sh;
+                for (double tOut = 0.1; tOut < 3.0 * ratio - 0.1; tOut += 0.02)
+                {
+                    auto tIn = tOut / ratio;
+                    auto syl = std::fmod (tIn, 0.75);
+                    if (syl < 0.1 || syl > 0.58) continue;                    // the steady middle of each syllable
+                    int s0 = (int) (tOut * sr);
+                    if (s0 + len + 1000 >= b.getNumSamples()) break;
+                    double e0 = 0; for (int i = 0; i < len; ++i) e0 += x[s0 + i] * x[s0 + i];
+                    if (e0 < 1.0e-5) continue;
+                    // pitch
+                    double best = 0; int bestLag = 0;
+                    for (int lag = (int) (sr / 400); lag <= (int) (sr / 80); ++lag)
+                    {
+                        double cc = 0, e1 = 0;
+                        for (int i = 0; i < len; ++i) { cc += x[s0 + i] * x[s0 + i + lag]; e1 += x[s0 + i + lag] * x[s0 + i + lag]; }
+                        auto v = cc / std::sqrt (e0 * e1 + 1.0e-12);
+                        if (v > best) { best = v; bestLag = lag; }
+                    }
+                    // the shortest lag that is (almost) as good: the period itself, not two periods
+                    for (int lag = (int) (sr / 400); lag < bestLag; ++lag)
+                    {
+                        double cc = 0, e1 = 0;
+                        for (int i = 0; i < len; ++i) { cc += x[s0 + i] * x[s0 + i + lag]; e1 += x[s0 + i + lag] * x[s0 + i + lag]; }
+                        auto v = cc / std::sqrt (e0 * e1 + 1.0e-12);
+                        if (v > 0.93 * best)
+                        {
+                            // walk to this peak's top
+                            while (lag + 1 < bestLag)
+                            {
+                                double c2 = 0, e2 = 0;
+                                for (int i = 0; i < len; ++i) { c2 += x[s0 + i] * x[s0 + i + lag + 1]; e2 += x[s0 + i + lag + 1] * x[s0 + i + lag + 1]; }
+                                if (c2 / std::sqrt (e0 * e2 + 1.0e-12) < v) break;
+                                v = c2 / std::sqrt (e0 * e2 + 1.0e-12); ++lag;
+                            }
+                            bestLag = lag; break;
+                        }
+                    }
+                    double lagF = bestLag;
+                    cs.push_back (std::abs (1200.0 * std::log2 ((sr / lagF) / f0)));
+                    // shape: best match anywhere in the original's steady part of that syllable
+                    int c0 = (int) ((std::floor (tIn / 0.75) * 0.75 + 0.1) * sr), c1 = (int) ((std::floor (tIn / 0.75) * 0.75 + 0.55) * sr);
+                    double bestS = 0;
+                    for (int q = c0; q < c1 && q + len < orig.getNumSamples(); ++q)
+                    {
+                        double cc = 0, e1 = 0;
+                        for (int i = 0; i < len; i += 2) { cc += x[s0 + i] * o[q + i]; e1 += o[q + i] * o[q + i]; }
+                        double e0h = 0; for (int i = 0; i < len; i += 2) e0h += x[s0 + i] * x[s0 + i];
+                        auto v = cc / std::sqrt (e0h * e1 + 1.0e-12);
+                        bestS = jmax (bestS, v);
+                    }
+                    sh.push_back (bestS);
+                }
+                if (cs.empty()) return false;
+                std::sort (cs.begin(), cs.end());
+                cents = cs[cs.size() / 2];
+                shape = 0; for (auto v : sh) shape += v; shape /= (double) sh.size();
+                // where the sound ends (the last syllable ends at 2.93 s in the original)
+                int lastLoud = 0;
+                for (int i = 0; i < b.getNumSamples(); ++i) if (std::abs (x[i]) > 0.01f) lastLoud = i;
+                lenErr = lastLoud / sr - 2.93 * ratio;
+                return true;
+            };
+            String report;
+            bool ok = true;
+            for (double ratio : { 1.3, 0.8 })
+            {
+                double cs = 0, ss = 0, ls = 0, cv = 0, sv = 0, lv = 0;
+                bool a1 = measure (te::TimeStretcher::maxSoloist, ratio, cs, ss, ls);
+                bool a2 = measure (te::TimeStretcher::signalsmithDefault, ratio, cv, sv, lv);
+                report << String (ratio, 1) << "x: Soloist shape " << String (ss, 3) << ", pitch " << String (cs, 1) << " c, end " << String (ls * 1000.0, 0) << " ms | "
+                       << "polyphonic shape " << String (sv, 3) << ", pitch " << String (cv, 1) << " c, end " << String (lv * 1000.0, 0) << " ms;  ";
+                ok = ok && a1 && a2 && cs < 10.0 && ss > sv && std::abs (ls) < 0.06;
+            }
+            std::cout << "VOICEQ " << report << std::endl;
+            check (ok, "voice stretch: Soloist keeps the voice's shape (" + report.trimEnd() + ")");
         }
         // Customize Toolbar opens (it used to crash on open)
         {

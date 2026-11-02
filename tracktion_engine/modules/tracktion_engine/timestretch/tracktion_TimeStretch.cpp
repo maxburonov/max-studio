@@ -976,6 +976,248 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SignalsmithStretcher)
 };
 
+
+//==============================================================================
+// Max Studio "Soloist" - for a single voice (vocal, sax, bass...), like the "monophonic / soloist" modes of
+// the big DAWs. A phase vocoder (Signalsmith, RubberBand) smears a stretched voice ("phasy", metallic);
+// this one cuts the audio in overlapping pieces and joins every piece where its waveform matches the one
+// before it best (WSOLA: waveform-similarity overlap-add), so each pitch period stays intact and the voice
+// keeps its body and consonants. All channels are cut at the same places (the stereo image stays).
+// A pitch change goes through Signalsmith (it keeps the formants).
+struct SoloistStretcher  : public TimeStretcher::Stretcher
+{
+    SoloistStretcher (double sourceSampleRate, int samplesPerBlock, int numChannels_, bool realtime)
+        : numChannels (juce::jmax (1, numChannels_)), sampleRate (sourceSampleRate),
+          samplesPerOutputBuffer (samplesPerBlock),
+          pitchFallback (sourceSampleRate, samplesPerBlock, numChannels_, TimeStretcher::signalsmithDefault, realtime)
+    {
+        frameLen = juce::jmax (256, (int) std::round (sampleRate * 0.030)) & ~1;      // 30 ms pieces
+        hop = frameLen / 2;
+        tolerance = (int) std::round (sampleRate * 0.0125);                          // search +-12.5 ms (periods down to 80 Hz)
+        window.resize ((size_t) frameLen);
+        for (int i = 0; i < frameLen; ++i)
+            window[(size_t) i] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) i / (float) frameLen);
+        in.resize ((size_t) numChannels);
+        acc.resize ((size_t) numChannels);
+        ready.resize ((size_t) numChannels);
+        reset();
+    }
+
+    bool isOk() const override { return true; }
+
+    int lookahead() const { return frameLen + tolerance + 4; }
+
+    void reset() override
+    {
+        for (auto& v : in) v.clear();
+        mono.clear();
+        for (auto& v : acc) v.assign ((size_t) frameLen, 0.0f);
+        accWeight.assign ((size_t) frameLen, 0.0f);
+        for (auto& v : ready) v.clear();
+        inStart = 0; totalIn = 0;
+        idealPos = 0.0; prevSel = -1;
+        outProduced = 0; zerosLeft = -1;
+        pitchFallback.reset();
+        hasDoneFinalBlock = false;
+    }
+
+    bool setSpeedAndPitch (float speedRatio_, float semitonesUp) override
+    {
+        ratio = juce::jlimit (0.05f, 20.0f, speedRatio_);
+        semitones = semitonesUp;
+        pitchFallback.setSpeedAndPitch (speedRatio_, semitonesUp);
+        if (zerosLeft < 0)
+        {
+            // the host feeds us from (position - latency) and throws away 2 x latency of output, assuming
+            // 1:1; this lead-in makes the next output line up with its position at any speed
+            const int lat = getLatencySamples();
+            zerosLeft = juce::jmax (0, (int) std::round (lat * (2.0 - ratio)));
+        }
+        return true;
+    }
+
+    bool usingFallback() const { return std::abs (semitones) > 0.001f; }
+
+    int getFramesNeeded() const override
+    {
+        if (usingFallback()) return pitchFallback.getFramesNeeded();
+        // input for the next block of output, plus the look-ahead the matching needs
+        const int outAfter = (int) ready[0].size() + juce::jmax (0, zerosLeft);
+        const int stillToMake = juce::jmax (0, samplesPerOutputBuffer - outAfter);
+        const double needUpTo = idealPos + (double) (stillToMake + hop) / ratio + lookahead();
+        return juce::jlimit (0, getMaxFramesNeeded(), (int) std::ceil (needUpTo - (double) totalIn));
+    }
+
+    int getMaxFramesNeeded() const override
+    {
+        return juce::jmax (pitchFallback.getMaxFramesNeeded(), (int) std::ceil (samplesPerOutputBuffer * 20.0) + 2 * lookahead() + hop * 20);
+    }
+
+    int processData (const float* const* inChannels, int numSamples, float* const* outChannels) override
+    {
+        if (usingFallback()) return pitchFallback.processData (inChannels, numSamples, outChannels);
+
+        // take the input
+        for (int c = 0; c < numChannels; ++c)
+            in[(size_t) c].insert (in[(size_t) c].end(), inChannels[juce::jmin (c, numChannels - 1)], inChannels[juce::jmin (c, numChannels - 1)] + numSamples);
+        for (int i = 0; i < numSamples; ++i)
+        {
+            float m = 0;
+            for (int c = 0; c < numChannels; ++c) m += inChannels[c][i];
+            mono.push_back (m / (float) numChannels);
+        }
+        totalIn += numSamples;
+
+        // make pieces while there is input for them
+        while ((int) ready[0].size() < samplesPerOutputBuffer && idealPos + lookahead() <= (double) totalIn)
+            makeFrame();
+
+        // hand out one block: first the lead-in, then the joined pieces
+        int o = 0;
+        while (o < samplesPerOutputBuffer && zerosLeft > 0)
+        {
+            for (int c = 0; c < numChannels; ++c) outChannels[c][o] = 0.0f;
+            ++o; --zerosLeft;
+        }
+        const int avail = juce::jmin ((int) ready[0].size(), samplesPerOutputBuffer - o);
+        for (int c = 0; c < numChannels; ++c)
+        {
+            auto& r = ready[(size_t) c];
+            std::copy (r.begin(), r.begin() + avail, outChannels[c] + o);
+            r.erase (r.begin(), r.begin() + avail);
+            std::fill (outChannels[c] + o + avail, outChannels[c] + samplesPerOutputBuffer, 0.0f);
+        }
+        trimInput();
+        return samplesPerOutputBuffer;
+    }
+
+    int flush (float* const* outChannels) override
+    {
+        if (usingFallback()) return pitchFallback.flush (outChannels);
+        if (hasDoneFinalBlock) return 0;
+        hasDoneFinalBlock = true;
+        // whatever is still in the overlap buffer
+        for (int c = 0; c < numChannels; ++c)
+            for (int i = 0; i < samplesPerOutputBuffer; ++i)
+            {
+                float v = 0;
+                if (i < (int) ready[(size_t) c].size()) v = ready[(size_t) c][(size_t) i];
+                else if (i - (int) ready[(size_t) c].size() < frameLen)
+                {
+                    auto k = (size_t) (i - (int) ready[(size_t) c].size());
+                    v = accWeight[k] > 1.0e-3f ? acc[(size_t) c][k] / accWeight[k] : 0.0f;
+                }
+                outChannels[c][i] = v;
+            }
+        return samplesPerOutputBuffer;
+    }
+
+    int getLatencySamples() const override
+    {
+        return usingFallback() ? pitchFallback.getLatencySamples() : lookahead() + hop;
+    }
+
+private:
+    const int numChannels;
+    const double sampleRate;
+    const int samplesPerOutputBuffer;
+    int frameLen = 1440, hop = 720, tolerance = 600;
+    std::vector<float> window, mono, accWeight;
+    std::vector<std::vector<float>> in, acc, ready;
+    juce::int64 inStart = 0, totalIn = 0, outProduced = 0;
+    double idealPos = 0.0;
+    juce::int64 prevSel = -1;
+    float ratio = 1.0f, semitones = 0.0f;
+    int zerosLeft = -1;
+    bool hasDoneFinalBlock = false;
+    SignalsmithStretcher pitchFallback;
+
+    float monoAt (juce::int64 pos) const
+    {
+        auto i = pos - inStart;
+        return (i >= 0 && i < (juce::int64) mono.size()) ? mono[(size_t) i] : 0.0f;
+    }
+
+    // normalised similarity of the audio at a and b over len samples (step: coarse search)
+    float similarity (juce::int64 a, juce::int64 b, int len, int step) const
+    {
+        double ab = 0, aa = 0, bb = 0;
+        for (int i = 0; i < len; i += step)
+        {
+            auto x = (double) monoAt (a + i), y = (double) monoAt (b + i);
+            ab += x * y; aa += x * x; bb += y * y;
+        }
+        return aa * bb > 1.0e-12 ? (float) (ab / std::sqrt (aa * bb)) : 0.0f;
+    }
+
+    void makeFrame()
+    {
+        auto ideal = (juce::int64) std::llround (idealPos);
+        juce::int64 sel = ideal;
+        if (prevSel >= 0)
+        {
+            // the audio that would naturally follow the previous piece: find where the input looks most like it
+            const auto natural = prevSel + hop;
+            const int len = hop;
+            float best = -2.0f;
+            juce::int64 bestPos = ideal;
+            const auto lo = juce::jmax (inStart, ideal - tolerance), hi = ideal + tolerance;
+            for (auto p = lo; p <= hi; p += 4)                     // coarse
+            {
+                auto s = similarity (p, natural, len, 4);
+                if (s > best) { best = s; bestPos = p; }
+            }
+            for (auto p = juce::jmax (lo, bestPos - 4); p <= juce::jmin (hi, bestPos + 4); ++p)   // fine
+            {
+                auto s = similarity (p, natural, len, 1);
+                if (s > best || p == bestPos) { if (s >= best) { best = s; bestPos = p; } }
+            }
+            sel = bestPos;
+        }
+        // overlap-add the windowed piece (weighted, so the level stays even whatever the overlap)
+        for (int c = 0; c < numChannels; ++c)
+        {
+            auto& src = in[(size_t) c];
+            auto& a = acc[(size_t) c];
+            for (int i = 0; i < frameLen; ++i)
+            {
+                auto k = sel + i - inStart;
+                auto x = (k >= 0 && k < (juce::int64) src.size()) ? src[(size_t) k] : 0.0f;
+                a[(size_t) i] += x * window[(size_t) i];
+            }
+        }
+        for (int i = 0; i < frameLen; ++i) accWeight[(size_t) i] += window[(size_t) i];
+        // the first hop is finished: move it out
+        for (int c = 0; c < numChannels; ++c)
+        {
+            auto& a = acc[(size_t) c];
+            for (int i = 0; i < hop; ++i)
+                ready[(size_t) c].push_back (accWeight[(size_t) i] > 1.0e-3f ? a[(size_t) i] / accWeight[(size_t) i] : 0.0f);
+            std::move (a.begin() + hop, a.end(), a.begin());
+            std::fill (a.end() - hop, a.end(), 0.0f);
+        }
+        std::move (accWeight.begin() + hop, accWeight.end(), accWeight.begin());
+        std::fill (accWeight.end() - hop, accWeight.end(), 0.0f);
+        outProduced += hop;
+        prevSel = sel;
+        idealPos += (double) hop / ratio;
+    }
+
+    void trimInput()
+    {
+        auto keepFrom = juce::jmin (prevSel >= 0 ? prevSel : inStart, (juce::int64) std::floor (idealPos) - tolerance) - 8;
+        auto drop = keepFrom - inStart;
+        if (drop > 4096)
+        {
+            for (auto& v : in) v.erase (v.begin(), v.begin() + drop);
+            mono.erase (mono.begin(), mono.begin() + drop);
+            inStart += drop;
+        }
+    }
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SoloistStretcher)
+};
+
 // Registers Signalsmith Stretch's licence with the list the host app shows in
 // its about box. MIT only asks that the notice ships with the binary.
 } // namespace tracktion::inline engine
@@ -1030,6 +1272,7 @@ static juce::String getElastiqueDirectEfficeint()   { return "Elastique Direct (
 static juce::String getElastiqueDirectMobile()      { return "Elastique Direct (" + TRANS("Mobile") + ")"; }
 static juce::String getSignalsmithDefault()          { return "Signalsmith (" + TRANS("Default") + ")"; }
 static juce::String getSignalsmithCheaper()          { return "Signalsmith (" + TRANS("Cheaper") + ")"; }
+static juce::String getMaxSoloist()                  { return "Soloist (" + TRANS("Monophonic voice") + ")"; }
 
 TimeStretcher::Mode TimeStretcher::checkModeIsAvailable (Mode m)
 {
@@ -1062,6 +1305,7 @@ TimeStretcher::Mode TimeStretcher::checkModeIsAvailable (Mode m)
        #if TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH
         case signalsmithDefault:
         case signalsmithCheaper:
+        case maxSoloist:
             return m;
        #endif
        #if TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH
@@ -1118,6 +1362,7 @@ juce::StringArray TimeStretcher::getPossibleModes (Engine& e, bool excludeARA)
    #if TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH
     s.add (getSignalsmithDefault());
     s.add (getSignalsmithCheaper());
+    s.add (getMaxSoloist());
    #endif
 
    #if TRACKTION_ENABLE_ARA
@@ -1159,6 +1404,7 @@ TimeStretcher::Mode TimeStretcher::getModeFromName (Engine& e, const juce::Strin
    #if TRACKTION_ENABLE_TIMESTRETCH_SIGNALSMITH
     if (name == getSignalsmithDefault())    return signalsmithDefault;
     if (name == getSignalsmithCheaper())    return signalsmithCheaper;
+    if (name == getMaxSoloist())            return maxSoloist;
    #endif
 
    #if TRACKTION_ENABLE_ARA
@@ -1189,6 +1435,7 @@ juce::String TimeStretcher::getNameOfMode (const Mode mode)
         case rubberbandPercussive:      return getRubberBandPercussive();
         case signalsmithDefault:        return getSignalsmithDefault();
         case signalsmithCheaper:        return getSignalsmithCheaper();
+        case maxSoloist:                return getMaxSoloist();
         case ara:                       return getARADefault();
         case disabled:
         case elastiqueTransient:
@@ -1285,6 +1532,9 @@ void TimeStretcher::initialise (double sourceSampleRate, int samplesPerBlock,
             juce::ignoreUnused (options);
             stretcher = std::make_unique<SignalsmithStretcher> (sourceSampleRate, samplesPerBlock, numChannels,
                                                                 mode, realtime);
+            break;
+        case maxSoloist:
+            stretcher = std::make_unique<SoloistStretcher> (sourceSampleRate, samplesPerBlock, numChannels, realtime);
             break;
        #else
         case signalsmithDefault:    [[fallthrough]];

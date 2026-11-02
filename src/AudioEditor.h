@@ -38,13 +38,13 @@ public:
         addB (extB, "Open in the external editor (iZotope RX...)", [this] { if (clip != nullptr) ClipProperties::openInEditor (project, clip.get(), 0); });
         addB (closeB, "Close (Esc)", [this] { if (onClose) onClose(); });
         addAndMakeVisible (modeBox);
-        modeBox.addItem ("High quality", 1); modeBox.addItem ("Light CPU", 2); modeBox.addItem ("Beats / transients", 3);
-        modeBox.setTooltip ("Stretch quality");
+        for (int i = 0; i < (int) StretchModes::all().size(); ++i) modeBox.addItem (StretchModes::all()[(size_t) i].name, i + 1);
+        modeBox.setTooltip ("Pitch shift / time stretch mode (Soloist = a single voice, no phasiness)");
         modeBox.onChange = [this]
         {
-            const te::TimeStretcher::Mode modes[] = { te::TimeStretcher::signalsmithDefault, te::TimeStretcher::signalsmithCheaper, te::TimeStretcher::soundtouchBetter };
             auto i = modeBox.getSelectedId() - 1;
-            if (isPositiveAndBelow (i, 3)) withClip ("Stretch quality", [m = modes[i]] (te::WaveAudioClip& c) { c.setTimeStretchMode (m); });
+            if (isPositiveAndBelow (i, (int) StretchModes::all().size()))
+                withClip ("Stretch mode", [m = StretchModes::all()[(size_t) i].mode] (te::WaveAudioClip& c) { c.setTimeStretchMode (m); });
         };
         setWantsKeyboardFocus (true);
         startTimerHz (20);
@@ -371,7 +371,9 @@ private:
         tempoB.setToggleState (clip->getAutoTempo(), dontSendNotification);
         revB.setToggleState (clip->getIsReversed(), dontSendNotification);
         auto m = clip->getTimeStretchMode();
-        modeBox.setSelectedId (m == te::TimeStretcher::signalsmithCheaper ? 2 : m == te::TimeStretcher::soundtouchBetter ? 3 : 1, dontSendNotification);
+        int sel = 0;
+        for (int i = 0; i < (int) StretchModes::all().size(); ++i) if (StretchModes::all()[(size_t) i].mode == m) sel = i + 1;
+        modeBox.setSelectedId (sel, dontSendNotification);
     }
 
     void timerCallback() override

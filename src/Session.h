@@ -5,6 +5,44 @@
 
 //==============================================================================
 // A plugin entry the user can pick (external or built-in)
+//==============================================================================
+// Time-stretch algorithms offered for audio clips (like Reaper's per-item pitch shift / time stretch mode)
+namespace StretchModes
+{
+    struct Choice { te::TimeStretcher::Mode mode; const char* name; const char* hint; };
+    inline const std::vector<Choice>& all()
+    {
+        static const std::vector<Choice> v {
+            { te::TimeStretcher::maxSoloist,         "Soloist - monophonic voice",  "Vocals, rap, solo instruments, bass: no phasiness (best for a single voice)" },
+            { te::TimeStretcher::signalsmithDefault, "Polyphonic - high quality",   "Full mixes, chords, pads, groups" },
+            { te::TimeStretcher::signalsmithCheaper, "Polyphonic - light CPU",      "Like above with less CPU" },
+            { te::TimeStretcher::soundtouchBetter,   "Beats / transients",          "Drums and percussive loops" },
+        };
+        return v;
+    }
+    inline String nameOf (te::TimeStretcher::Mode m)
+    {
+        for (auto& c : all()) if (c.mode == m) return c.name;
+        return m == te::TimeStretcher::disabled ? String ("Off (resample)") : String ("Other");
+    }
+    // a voice: by the track's icon (set by AI or by hand) or its name
+    inline bool isVoiceTrack (const te::Track* t)
+    {
+        if (t == nullptr) return false;
+        auto icon = t->state.getProperty (IDs::trackIcon).toString();
+        if (icon == "vocal" || icon == "choir" || icon == "sax" || icon == "trumpet") return true;
+        auto n = t->getName().toLowerCase();
+        for (auto w : { "vox", "vocal", "voc ", "voice", "adlib", "ad-lib", "ad lib", "acapella", "acappella", "lead v", "rap", "choir" })
+            if (n.contains (w)) return true;
+        return false;
+    }
+    // the mode a clip gets the first time it is stretched / warped
+    inline te::TimeStretcher::Mode preferredFor (const te::Clip& c)
+    {
+        return isVoiceTrack (c.getTrack()) ? te::TimeStretcher::maxSoloist : te::TimeStretcher::defaultMode;
+    }
+}
+
 struct PluginChoice
 {
     String id;            // unique identifier

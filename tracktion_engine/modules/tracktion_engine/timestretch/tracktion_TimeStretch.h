@@ -50,6 +50,7 @@ public:
         elastiqueDirectMobile = 14,     /**< Elastique Direct lower quality and lower CPU usage, optimised for mobile. */
         signalsmithDefault = 15,        /**< Signalsmith Stretch default quality preset. */
         signalsmithCheaper = 16,        /**< Signalsmith Stretch cheaper/faster preset. */
+        maxSoloist = 17,                /**< Max Studio Soloist: waveform-similarity overlap-add for a single voice (no phasiness). */
 
        #if TRACKTION_ENABLE_TIMESTRETCH_ELASTIQUE
         defaultMode = elastiquePro      /**< Default mode. */

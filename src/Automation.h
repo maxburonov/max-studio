@@ -74,26 +74,48 @@ struct LastTouchedParam : private te::ParameterChangeHandler::Listener
     {
         if (edit != nullptr) edit->getParameterChangeHandler().removeListener (*this);
         edit = nullptr;
-        const SpinLock::ScopedLockType sl (lock);
-        param = nullptr;
+        set (nullptr);
     }
 
     te::AutomatableParameter::Ptr get()
     {
-        const SpinLock::ScopedLockType sl (lock);
-        return param;
+        te::AutomatableParameter::Ptr p;
+        bool gone = false;
+        {
+            const SpinLock::ScopedLockType sl (lock);
+            p = param;
+            // its plugin was deleted: forget it (a parameter can't outlive its plugin)
+            gone = plugin != nullptr && plugin->getOwnerList() == nullptr && plugin->getOwnerTrack() == nullptr;
+        }
+        if (gone) { set (nullptr); return {}; }
+        return p;
     }
 
 private:
     te::Edit* edit = nullptr;
     SpinLock lock;
     te::AutomatableParameter::Ptr param;
+    te::Plugin::Ptr plugin;          // kept with the parameter, so the parameter is always released first
+
+    void set (te::AutomatableParameter* p)
+    {
+        te::AutomatableParameter::Ptr oldParam;
+        te::Plugin::Ptr oldPlugin;
+        {
+            const SpinLock::ScopedLockType sl (lock);
+            oldParam = std::move (param);
+            oldPlugin = std::move (plugin);
+            param = p;
+            plugin = p != nullptr ? p->getPlugin() : nullptr;
+        }
+        oldParam = nullptr;              // the parameter goes before its plugin
+        oldPlugin = nullptr;
+    }
 
     void pluginParameterChanged (te::AutomatableParameter& p, bool fromAutomation) override
     {
         if (fromAutomation) return;
-        const SpinLock::ScopedLockType sl (lock);
-        param = &p;
+        set (&p);
     }
 };
 

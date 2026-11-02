@@ -456,3 +456,17 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Max Bridge: holat tiklanganda parametr qiymatlari darhol qaytadi.
 - Tezkor his: mixer 200 -> 120 ms, oyna fade 160 -> 90 ms, plagin oynasi kechikishsiz ochiladi (80 ms kutish yo'q),
   Quick Actions qadamlari orasida pauza yo'q.
+
+## 77. Vokal stretch: "Soloist" algoritmi (Reaper'ning élastique Soloist / Monophonic o'rniga)
+- élastique - zplane'ning litsenziyali yopiq kutubxonasi, qo'shib bo'lmaydi; Rubber Band'ni yuklab olish bloklandi.
+  Shuning uchun o'z algoritmimiz: Soloist (WSOLA - to'lqin o'xshashligi bo'yicha qo'shish): ovoz 30 ms bo'laklarda
+  kesiladi, har bo'lak oldingisiga to'lqin shakli eng mos joyda (+-12.5 ms qidiruv) ulanadi -> pitch davrlari butun
+  qoladi, fazalilik yo'q. Barcha kanallar bir joyda kesiladi (stereo/mid-side saqlanadi). Pitch o'zgarsa - Signalsmith.
+  Tracktion engine'ga yangi rejim: TimeStretcher::maxSoloist ("Soloist (Monophonic voice)").
+- O'lchov (self-test, sintetik vokal): 1.3x cho'zish - to'lqin shakli Soloist 1.000 vs eski 0.843; 0.8x - 1.000 vs 0.978;
+  pitch xatosi 2-4 cent; uzunlik xatosi 2-8 ms.
+- Vokal treklarda (ikonka vocal/choir yoki nomi vox/vocal/voice/adlib/rap...) stretch/warp/marker'da Soloist o'zi tanlanadi.
+- Clip Properties'dagi "Vocal - Soloist" oldin aslida Signalsmith edi - endi haqiqiy Soloist. Clip menyusi va audio editor'da
+  "Pitch shift / time stretch mode" ro'yxati: Soloist, Polyphonic HQ, Polyphonic light, Beats.
+- Xato tuzatildi: plagin knobi burilib, plagin o'chirilgandan keyin boshqa parametr o'zgarsa crash bo'lishi mumkin edi
+  (oxirgi tegilgan parametr o'chgan plaginni ushlab qolardi).
