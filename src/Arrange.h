@@ -2890,7 +2890,7 @@ public:
         flexB.setButtonText ("Flex");
         flexB.setClickingTogglesState (true);
         flexB.setToggleState (Settings::get().getBoolValue ("flexView", false), dontSendNotification);
-        flexB.setTooltip (String (juce::CharPointer_UTF8 ("Flex Time (\xe2\x8c\x98F): click a word on the waveform and drag it onto the beat - only that word stretches. "
+        flexB.setTooltip (String (juce::CharPointer_UTF8 ("Flex Time (\xe2\x8c\x98" "F): click a word on the waveform and drag it onto the beat - only that word stretches. "
                                                           "A click alone pulls it onto the nearest grid line. Shift = off the grid, double-click a marker = remove.")));
         flexB.setColour (TextButton::buttonOnColourId, Colour (0xffffa53c));
         flexB.setColour (TextButton::textColourOnId, Colours::black);

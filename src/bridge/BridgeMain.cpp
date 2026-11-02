@@ -2,7 +2,7 @@
 // x86-64 only, so macOS runs it under Rosetta and Intel-only plugins (VST3, AU, VST2) load. Control messages come
 // over the ChildProcess pipe; audio, MIDI, parameters and the transport over shared memory (see BridgeProtocol.h).
 // The plugin's own window opens in this process (it is a real app with a run loop).
-// Apple's headers first: after JuceHeader's "using namespace juce" their Point / Component clash with JUCE's
+// Apple's headers first: after JuceHeader's "using namespace juce" their Point / Component clash with JUCE's (so JUCE names are written juce:: here)
 #if defined (__APPLE__)
  #import <Cocoa/Cocoa.h>
  #include <CoreFoundation/CoreFoundation.h>
@@ -132,7 +132,7 @@ juce::AudioProcessorEditor* Vst2Instance::createEditor() { return nullptr; }
 // The plugin's window, without a frame of its own: Max Studio tells us where its plugin window's content area is
 // on screen, and we sit exactly there, one level above that window - so it looks like one window, as with any
 // native plugin. It follows when Max Studio's window moves, and hides when Max Studio is in the background.
-class EditorWindow : public Component, private ComponentListener
+class EditorWindow : public juce::Component, private ComponentListener
 {
 public:
     EditorWindow (AudioProcessorEditor* ed, std::function<void (int, int)> sizeChanged)
@@ -174,7 +174,7 @@ public:
 private:
     std::unique_ptr<AudioProcessorEditor> editor;
     std::function<void (int, int)> onSize;
-    void componentMovedOrResized (Component&, bool, bool wasResized) override
+    void componentMovedOrResized (juce::Component&, bool, bool wasResized) override
     {
         if (! wasResized) return;
         setSize (editor->getWidth(), editor->getHeight());
