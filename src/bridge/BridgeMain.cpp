@@ -576,7 +576,7 @@ private:
                         sendSize (window->getWidth(), window->getHeight());
                        #if JUCE_MAC
                         // Space in the plugin's window plays / stops Max Studio (the keyboard is in this process)
-                        static id keyMonitor = nil;
+                        static ::id keyMonitor = nil;
                         if (keyMonitor == nil)
                             keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask: NSEventMaskKeyDown handler: ^NSEvent* (NSEvent* ev)
                             {
