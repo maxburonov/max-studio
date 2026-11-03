@@ -3065,6 +3065,16 @@ public:
         view.changed();
     }
 
+    // shows this time range across the arrange area (with a little air on both sides)
+    void zoomToRange (double start, double end)
+    {
+        auto len = jmax (0.25, end - start);
+        auto pad = len * 0.04;
+        view.pxPerSec = jlimit (2.0, 4000.0, (laneArea.getWidth() - 20) / (len + 2 * pad));
+        view.startSec = jmax (0.0, start - pad);
+        view.changed();
+    }
+
     void scrollToTrack (te::Track* t)
     {
         for (auto* l : lanes)

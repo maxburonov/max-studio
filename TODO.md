@@ -87,3 +87,8 @@
 43. [x] (kodda) Space plagin oynalarida (ARM va Intel): har bosish vaqti bo'yicha tanib olinadi — bir bosish = bir play/pauza
     (plagin sichqonchani ushlab turganda ham, ushlab qolingan tugma keyin kelsa ham ikki marta ishlamaydi); Space bosib
     turilsa "tutilib" qolmaydi; boshqa dastur oldinda bo'lsa ishlamaydi. Plagin oynasida Cmd+S / Shift+Cmd+S saqlaydi.
+44. [x] (kodda) DAW auditi — kichik, kerakli funksiyalar: Cmd+Q saqlashni so'raydi (avval so'ramasdan yopardi!);
+    Return/Home = boshiga, End = oxiriga; , / . = bir takt; Option+, / . = marker; Ctrl+Cmd+X Cut Section,
+    Ctrl+Cmd+Z Insert Silence (loop oralig'i); Z = tanlovga zoom (yana Z = qaytish); Ctrl+Opt+Cmd+S/M = hammasini
+    unsolo/unmute; Shift+Opt+F = pleyheddan keyingi kliplarni tanlash. Menyularga qo'shildi, self-test bor.
+45. [ ] (navbatda) Yangi kliplarga avtomatik qisqa fade (chertishga qarshi), pre-roll — dvigatelda ehtiyotkorlik bilan.

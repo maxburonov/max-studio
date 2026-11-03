@@ -617,3 +617,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-03: Mac build xatosi (BridgeMain ::id) tuzatildi. Space: bosish vaqti (systemUptime) bilan bitta bosish = bitta
   toggle (250 ms debounce o'rniga), autorepeat e'tiborsiz, poll faqat Max Studio / Max Bridge oldinda bo'lsa.
   Plagin oynasida Cmd+S saqlash.
+- 2026-11-03: Audit. Cmd+Q / Dock Quit endi confirmDiscard orqali (saqlanmagan o'zgarishlar so'raladi). Yangi buyruqlar:
+  goEnd, rewindBar, forwardBar, prev/nextMarker, cutSection / insertSilence (te::deleteRegionOfTracks / insertSpaceIntoEdit),
+  zoomSelection (toggle), unsoloAll, unmuteAll, selectFollowing. Self-test: locators / bars / markers / end ok.
