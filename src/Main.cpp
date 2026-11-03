@@ -42,7 +42,7 @@ namespace Cmd
         undo, redo, zoomFit, zoomIn, zoomOut, toggleSnap, gridHalf, grid1_4, grid1_8, grid1_16, grid1_32, gridBar,
         toggleTheme, addMarker, selectAll, backupNow, toggleAutoScroll, monoMaster,
         showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
-        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker, toggleFlex,
+        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker, toggleFlex, exportMidi, saveTrackTemplate, findTrack, bounceInPlace, collectMedia,
         lastCmd
     };
 }
@@ -996,6 +996,254 @@ public:
             });
     }
 
+    //==============================================================================
+    // File > Export MIDI: the selected MIDI clips (or all of them), one MIDI track per Max track, with the tempo
+    bool writeMidiFile (const File& dest, bool selectedOnly)
+    {
+        auto& e = project.getEdit();
+        const int ppq = 960;
+        MidiFile mf;
+        mf.setTicksPerQuarterNote (ppq);
+        MidiMessageSequence meta;
+        auto& ts = e.tempoSequence;
+        for (int i = 0; i < ts.getNumTempos(); ++i)
+            if (auto* t = ts.getTempo (i))
+            {
+                auto m = MidiMessage::tempoMetaEvent ((int) (60000000.0 / t->getBpm()));
+                m.setTimeStamp (t->getStartBeat().inBeats() * ppq);
+                meta.addEvent (m);
+            }
+        if (auto* sig = ts.getTimeSig (0)) meta.addEvent (MidiMessage::timeSignatureMetaEvent (sig->numerator, sig->denominator));
+        mf.addTrack (meta);
+        auto selected = project.getSelection().getItemsOfType<te::MidiClip>();
+        int notes = 0;
+        for (auto at : te::getAudioTracks (e))
+        {
+            MidiMessageSequence seq;
+            seq.addEvent (MidiMessage::textMetaEvent (3, at->getName()));
+            for (auto c : at->getClips())
+                if (auto mc = dynamic_cast<te::MidiClip*> (c))
+                {
+                    if (selectedOnly && ! selected.contains (mc)) continue;
+                    if (mc->isMuted()) continue;
+                    const int ch = jlimit (1, 16, mc->getMidiChannel().getChannelNumber());
+                    for (auto n : mc->getSequence().getNotes())
+                    {
+                        auto s = (mc->getStartBeat() + te::toDuration (n->getStartBeat())).inBeats();
+                        auto en = (mc->getStartBeat() + te::toDuration (n->getEndBeat())).inBeats();
+                        if (en <= s) continue;
+                        auto on = MidiMessage::noteOn (ch, n->getNoteNumber(), (uint8) jlimit (1, 127, n->getVelocity()));
+                        on.setTimeStamp (s * ppq);
+                        auto off = MidiMessage::noteOff (ch, n->getNoteNumber());
+                        off.setTimeStamp (en * ppq);
+                        seq.addEvent (on); seq.addEvent (off);
+                        ++notes;
+                    }
+                }
+            if (seq.getNumEvents() > 1) { seq.sort(); seq.updateMatchedPairs(); mf.addTrack (seq); }
+        }
+        if (notes == 0) return false;
+        dest.deleteFile();
+        FileOutputStream out (dest);
+        return out.openedOk() && mf.writeTo (out, 1);
+    }
+
+    void exportMidi()
+    {
+        const bool sel = ! project.getSelection().getItemsOfType<te::MidiClip>().isEmpty();
+        auto name = project.getFile() != File() ? project.getFile().getFileNameWithoutExtension() : String ("Max Studio");
+        midiChooser = std::make_unique<FileChooser> (sel ? "Export the selected MIDI clips" : "Export every MIDI clip",
+                                                     File::getSpecialLocation (File::userDesktopDirectory).getChildFile (name + ".mid"), "*.mid");
+        midiChooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [this, sel] (const FileChooser& fc)
+        {
+            auto f = fc.getResult();
+            if (f == File()) return;
+            f = f.withFileExtension ("mid");
+            setStatus (writeMidiFile (f, sel) ? "MIDI exported: " + f.getFileName() : String ("No MIDI notes to export"));
+        });
+    }
+    std::unique_ptr<FileChooser> midiChooser;
+
+    //==============================================================================
+    // Track templates: a track with its plugins, sends and settings (no clips), in Music / Max Studio / Track Templates
+    static File trackTemplatesDir() { auto d = Settings::userDir().getChildFile ("Track Templates"); d.createDirectory(); return d; }
+
+    static ValueTree templateStateOf (te::Track& t)
+    {
+        auto v = t.state.createCopy();
+        for (int i = v.getNumChildren(); --i >= 0;)
+        {
+            auto type = v.getChild (i).getType().toString();
+            if (type.containsIgnoreCase ("CLIP") || type == "TAKES") v.removeChild (i, nullptr);
+        }
+        return v;
+    }
+
+    bool saveTrackTemplateTo (te::Track& t, const File& f)
+    {
+        if (auto xml = templateStateOf (t).createXml()) return xml->writeTo (f);
+        return false;
+    }
+
+    te::Track* insertTrackTemplate (const File& f)
+    {
+        auto xml = parseXML (f);
+        if (xml == nullptr) { setStatus ("Not a track template: " + f.getFileName()); return nullptr; }
+        auto& e = project.getEdit();
+        auto v = ValueTree::fromXml (*xml);
+        te::EditItemID::remapIDs (v, nullptr, e);
+        e.getUndoManager().beginNewTransaction ("Insert track from template");
+        auto after = project.selectedTrack != nullptr ? te::TrackInsertPoint (*project.selectedTrack, false) : te::TrackInsertPoint::getEndOfTracks (e);
+        auto t = e.insertTrack (after, v, nullptr);
+        if (t == nullptr) { setStatus ("The template could not be inserted"); return nullptr; }
+        project.selectTrack (t.get());
+        setStatus ("Track inserted from template: " + f.getFileNameWithoutExtension());
+        return t.get();
+    }
+
+    void saveTrackTemplate()
+    {
+        auto t = project.selectedTrack;
+        if (t == nullptr) { setStatus ("Select a track first"); return; }
+        auto* aw = new AlertWindow ("Save Track as Template", "Name of the template (plugins, sends and settings are kept, clips are not):", MessageBoxIconType::NoIcon);
+        aw->addTextEditor ("n", t->getName());
+        aw->addButton ("Save", 1, KeyPress (KeyPress::returnKey));
+        aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+        te::Track::Ptr keep (t.get());
+        aw->enterModalState (true, ModalCallbackFunction::create ([this, aw, keep] (int r)
+        {
+            auto name = File::createLegalFileName (aw->getTextEditorContents ("n").trim());
+            if (r == 1 && name.isNotEmpty())
+            {
+                auto f = trackTemplatesDir().getChildFile (name + ".maxtrack");
+                setStatus (saveTrackTemplateTo (*keep, f) ? "Track template saved: " + name : String ("The template could not be saved"));
+            }
+        }), true);
+    }
+
+    //==============================================================================
+    // Track > Find Track (Option+Cmd+F): type part of a name, the first match is selected and scrolled into view
+    void findTrack()
+    {
+        auto* aw = new AlertWindow ("Find Track", "Part of the track's name:", MessageBoxIconType::NoIcon);
+        aw->addTextEditor ("n", lastTrackSearch);
+        aw->addButton ("Find", 1, KeyPress (KeyPress::returnKey));
+        aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+        aw->enterModalState (true, ModalCallbackFunction::create ([this, aw] (int r)
+        {
+            if (r != 1) return;
+            lastTrackSearch = aw->getTextEditorContents ("n").trim();
+            if (auto* t = findTrackNamed (lastTrackSearch))
+            {
+                project.selectTrack (t);
+                arrange.scrollToTrack (t);
+                setStatus ("Found: " + t->getName());
+            }
+            else setStatus ("No track named like \"" + lastTrackSearch + "\"");
+        }), true);
+    }
+    te::Track* findTrackNamed (const String& q)
+    {
+        if (q.isEmpty()) return nullptr;
+        // the next match after the selected track, so pressing it again walks through all matches
+        auto all = te::getAllTracks (project.getEdit());
+        auto start = all.indexOf (project.selectedTrack.get()) + 1;
+        for (int k = 0; k < all.size(); ++k)
+        {
+            auto* t = all[(start + k) % all.size()];
+            if (! t->isMasterTrack() && ! t->isTempoTrack() && ! t->isMarkerTrack() && ! t->isChordTrack() && ! t->isArrangerTrack()
+                && t->getName().containsIgnoreCase (q))
+                return t;
+        }
+        return nullptr;
+    }
+    String lastTrackSearch;
+
+    //==============================================================================
+    // File > Collect Media: every audio file used from outside the project folder is copied into <project>/Audio
+    // and the clips point to the copy (Undo points them back; the copies stay). -1 = the project is not saved yet.
+    int collectMedia()
+    {
+        auto pf = project.getFile();
+        if (! pf.existsAsFile()) return -1;
+        auto folder = pf.getParentDirectory();
+        auto audio = folder.getChildFile ("Audio");
+        auto& e = project.getEdit();
+        e.getUndoManager().beginNewTransaction ("Collect media");
+        std::map<String, File> copied;
+        int n = 0;
+        for (auto t : te::getAudioTracks (e))
+            for (auto c : t->getClips())
+                if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
+                {
+                    auto f = w->getOriginalFile();
+                    if (! f.existsAsFile() || f.isAChildOf (folder)) continue;
+                    auto& dest = copied[f.getFullPathName()];
+                    if (dest == File())
+                    {
+                        audio.createDirectory();
+                        dest = audio.getChildFile (f.getFileName());
+                        if (dest.existsAsFile() && dest.getSize() != f.getSize()) dest = audio.getNonexistentChildFile (f.getFileNameWithoutExtension(), f.getFileExtension());
+                        if (! dest.existsAsFile() && ! f.copyFileTo (dest)) { dest = File(); continue; }
+                        ++n;
+                    }
+                    w->getSourceFileReference().setToFile (dest, te::SourceFileReference::PathStyle::alwaysRelative, false);
+                }
+        return n;
+    }
+
+    //==============================================================================
+    // Item > Bounce in Place (Option+Cmd+B): the selected clips (or the selected track) are rendered with the
+    // track's plugins to a new audio track; the original track is muted (Undo brings it back)
+    te::Track* bounceInPlace()
+    {
+        auto& e = project.getEdit();
+        te::Track* src = nullptr;
+        te::TimeRange range;
+        bool any = false;
+        for (auto c : project.getSelection().getItemsOfType<te::Clip>())
+        {
+            if (src == nullptr) src = c->getTrack();
+            if (c->getTrack() != src) continue;
+            range = any ? range.getUnionWith (c->getPosition().time) : c->getPosition().time;
+            any = true;
+        }
+        if (! any && project.selectedTrack != nullptr)
+            if (auto ct = dynamic_cast<te::ClipTrack*> (project.selectedTrack.get()))
+                for (auto c : ct->getClips())
+                {
+                    src = ct;
+                    range = any ? range.getUnionWith (c->getPosition().time) : c->getPosition().time;
+                    any = true;
+                }
+        if (! any || src == nullptr) { setStatus ("Select clips (or a track with clips) to bounce"); return nullptr; }
+
+        auto dir = (project.getFile().existsAsFile() ? project.getFile().getParentDirectory() : Settings::userDir()).getChildFile ("Bounced");
+        dir.createDirectory();
+        te::Renderer::Parameters p (e);
+        p.destFile = dir.getNonexistentChildFile (File::createLegalFileName (src->getName()) + " bounce", ".wav");
+        p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+        p.bitDepth = 24;
+        p.sampleRateForAudio = project.engine.getDeviceManager().getSampleRate() > 0 ? project.engine.getDeviceManager().getSampleRate() : 44100.0;
+        p.time = range;
+        BigInteger only; only.setBit (te::getAllTracks (e).indexOf (src));
+        p.tracksToDo = only;
+        String err;
+        auto out = RenderView::render (p, err);
+        if (! out.existsAsFile()) { setStatus ("Bounce failed: " + err); return nullptr; }
+
+        e.getUndoManager().beginNewTransaction ("Bounce in place");
+        auto nt = e.insertNewAudioTrack (te::TrackInsertPoint (*src, false), nullptr);
+        if (nt == nullptr) return nullptr;
+        nt->setName (src->getName() + " (bounced)");
+        nt->setColour (src->getColour());
+        nt->insertWaveClip (src->getName() + " bounce", out, { { range.getStart(), range.getLength() }, {} }, false);
+        src->state.setProperty (te::IDs::mute, true, &e.getUndoManager());     // (through Undo, unlike setMute)
+        project.selectTrack (nt.get());
+        setStatus ("Bounced to a new track; the original is muted (Cmd+Z undoes it)");
+        return nt.get();
+    }
+
     // Settings (SettingsCore.h / SettingsCatalogue.h): what they need from the app, and the live reactions
     void connectSettings()
     {
@@ -1926,6 +2174,104 @@ public:
                                                   + String (editOk ? "persists" : "FAILS") + ", re-colour by type " + String (rec ? "works" : "FAILS")
                                                   + " and undoes " + String (undone ? "yes" : "NO"));
         }
+        // Export MIDI, track templates, Find Track, Bounce in Place
+        {
+            auto tracks = te::getAudioTracks (e);
+            String info; bool ok = tracks.size() >= 2;
+            if (ok)
+            {
+                // MIDI: a clip with 3 notes -> a standard MIDI file with those notes at the right beats
+                auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                t->setName ("MidiExportTest");
+                auto mc = dynamic_cast<te::MidiClip*> (t->insertMIDIClip ({ e.tempoSequence.toTime (te::BeatPosition::fromBeats (4.0)),
+                                                                             e.tempoSequence.toTime (te::BeatPosition::fromBeats (8.0)) }, nullptr).get());
+                if (mc != nullptr)
+                    for (int k = 0; k < 3; ++k) mc->getSequence().addNote (60 + k, te::BeatPosition::fromBeats (k), te::BeatDuration::fromBeats (0.5), 100, 0, nullptr);
+                project.getSelection().selectOnly (mc);
+                auto mid = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_export.mid");
+                bool wrote = writeMidiFile (mid, true);
+                MidiFile back; int notes = 0; double firstBeat = -1;
+                if (FileInputStream in (mid); in.openedOk() && back.readFrom (in))
+                    for (int tr = 0; tr < back.getNumTracks(); ++tr)
+                        for (auto* ev : *back.getTrack (tr))
+                            if (ev->message.isNoteOn()) { if (firstBeat < 0) firstBeat = ev->message.getTimeStamp() / back.getTimeFormat(); ++notes; }
+                bool midiOk = wrote && notes == 3 && std::abs (firstBeat - 4.0) < 0.001;
+                info << "MIDI " << notes << " notes from beat " << String (firstBeat, 2);
+
+                // track template: save the track (with an EQ plugin), insert it again -> same plugins, no clips
+                auto tf = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_test.maxtrack");
+                auto src = tracks.getFirst();
+                bool saved = saveTrackTemplateTo (*src, tf);
+                project.selectTrack (src);
+                auto* copy = insertTrackTemplate (tf);
+                bool tplOk = saved && copy != nullptr && copy->getName() == src->getName() && copy->itemID != src->itemID
+                             && copy->pluginList.size() == src->pluginList.size()
+                             && dynamic_cast<te::ClipTrack*> (copy) != nullptr && dynamic_cast<te::ClipTrack*> (copy)->getClips().isEmpty();
+                info << ", template " << (tplOk ? "ok" : "FAILS");
+
+                // find: the test track by part of its name
+                project.selectTrack (nullptr);
+                bool findOk = findTrackNamed ("midiexport") == t.get();
+                info << ", find " << (findOk ? "ok" : "FAILS");
+
+                // bounce: an audio clip with a tone -> new audio track with the tone, original muted, undo restores
+                auto bf = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_bounce_src.wav"); bf.deleteFile();
+                {
+                    WavAudioFormat wav;
+                    std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (bf), 44100, 1, 16, {}, 0));
+                    AudioBuffer<float> b (1, 44100); for (int i = 0; i < 44100; ++i) b.setSample (0, i, 0.4f * (float) std::sin (MathConstants<double>::twoPi * 330.0 * i / 44100.0));
+                    if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                }
+                auto at = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                at->setName ("BounceSrc");
+                auto wc = at->insertWaveClip ("tone", bf, { { te::TimePosition::fromSeconds (2.0), te::TimeDuration::fromSeconds (1.0) }, {} }, false);
+                project.getSelection().selectOnly (wc.get());
+                e.getUndoManager().beginNewTransaction();
+                auto* bt = bounceInPlace();
+                bool bOk = false;
+                if (auto bat = dynamic_cast<te::AudioTrack*> (bt))
+                    if (auto c = bat->getClips().getFirst())
+                        if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
+                        {
+                            AudioFormatManager fm; fm.registerBasicFormats();
+                            float peak = 0;
+                            if (std::unique_ptr<AudioFormatReader> r { fm.createReaderFor (w->getOriginalFile()) })
+                            {
+                                AudioBuffer<float> rb ((int) r->numChannels, (int) r->lengthInSamples);
+                                r->read (&rb, 0, rb.getNumSamples(), 0, true, true);
+                                peak = rb.getMagnitude (0, 0, rb.getNumSamples());
+                            }
+                            bOk = std::abs (c->getPosition().getStart().inSeconds() - 2.0) < 0.01 && peak > 0.2f && at->isMuted (false);
+                            info << ", bounce peak " << String (peak, 2);
+                        }
+                e.getUndoManager().undo();
+                bool undone = ! at->isMuted (false);
+                info << (undone ? " (undo ok)" : " (UNDO FAILS)");
+                for (auto* x : { (te::Track*) t.get(), copy, (te::Track*) at.get() })
+                    if (x != nullptr) x->state.getParent().removeChild (x->state, nullptr);
+                ok = midiOk && tplOk && findOk && bOk && undone;
+                // collect: a clip using a file outside the (saved) project folder -> copied into Audio, clip follows
+                {
+                    auto pdir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_collect"); pdir.deleteRecursively(); pdir.createDirectory();
+                    auto oldFile = project.getFile();
+                    auto pfile = pdir.getChildFile ("Collect.maxs");
+                    bool collOk = false;
+                    if (project.saveAs (pfile))
+                    {
+                        auto ct = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                        auto c = dynamic_cast<te::WaveAudioClip*> (ct->insertWaveClip ("ext", bf, { { te::TimePosition(), te::TimeDuration::fromSeconds (1.0) }, {} }, false).get());
+                        auto n = collectMedia();
+                        collOk = n >= 1 && c != nullptr && c->getOriginalFile().isAChildOf (pdir) && c->getOriginalFile().existsAsFile();
+                        info << ", collect " << n << (collOk ? " ok" : " FAILS");
+                        ct->state.getParent().removeChild (ct->state, nullptr);
+                    }
+                    else info << ", collect: save failed";
+                    ok = ok && collOk;
+                    ignoreUnused (oldFile);
+                }
+            }
+            check (ok, "Export MIDI, track templates, Find Track, Bounce in Place: " + info);
+        }
         // Settings: pan law in the engine (centre level for each law), project override, reset, search, migration
         {
             auto& st = Prefs::S();
@@ -2522,6 +2868,8 @@ public:
         out ("SELFTEST DONE failed=" + String (failed));
         JUCEApplication::getInstance()->setApplicationReturnValue (failed == 0 ? 0 : 1);
         Timer::callAfterDelay (300, [] { JUCEApplication::getInstance()->quit(); });
+        // (a test run must always end: if the normal quit is held up, leave after 20 s with the result)
+        Thread::launch ([code = failed == 0 ? 0 : 1] { Thread::sleep (20000); std::fflush (nullptr); std::_Exit (code); });
     }
 
     //==============================================================================
@@ -3802,6 +4150,11 @@ public:
             case Cmd::editInMelodyne: info.setInfo ("Edit in Melodyne (ARA)", {}, "Item", 0); info.addDefaultKeypress ('m', cmdK); break;
             case Cmd::removeMelodyne: info.setInfo ("Remove Melodyne from Clip", {}, "Item", 0); break;
             case Cmd::toggleAutoScroll: info.setInfo ("Follow Playhead", {}, "View", 0); info.addDefaultKeypress ('f', 0); break;
+            case Cmd::collectMedia:   info.setInfo (String (juce::CharPointer_UTF8 ("Collect Media into Project Folderâ¦")), "Copies every audio file the project uses from elsewhere into its Audio folder", "File", 0); break;
+            case Cmd::exportMidi:     info.setInfo (String (juce::CharPointer_UTF8 ("Export MIDIâ¦")), "The selected MIDI clips (or every MIDI clip) as a standard MIDI file", "File", 0); break;
+            case Cmd::saveTrackTemplate: info.setInfo (String (juce::CharPointer_UTF8 ("Save Track as Templateâ¦")), "The selected track with its plugins, sends and settings (no clips)", "Track", 0); break;
+            case Cmd::findTrack:      info.setInfo (String (juce::CharPointer_UTF8 ("Find Trackâ¦")), "Type part of a name: the track is selected and shown", "Track", 0); info.addDefaultKeypress ('f', cmdK | alt); break;
+            case Cmd::bounceInPlace:  info.setInfo ("Bounce in Place", "The selected clips (or track) with its plugins become audio on a new track; the original is muted", "Item", 0); info.addDefaultKeypress ('b', cmdK | alt); break;
             case Cmd::toggleFlex:     info.setInfo ("Flex Time (stretch markers on the waveform)", "Click a word on the waveform and drag it onto the beat: only that part stretches", "Item", 0);
                                       info.setTicked (Settings::get().getBoolValue ("flexView", false)); info.addDefaultKeypress ('f', ModifierKeys::commandModifier); break;
             case Cmd::monoMaster:     info.setInfo ("Master Mono", {}, "Options", 0); info.addDefaultKeypress ('m', sh); break;
@@ -4125,6 +4478,11 @@ public:
                 commands.commandStatusChanged();
                 break;
             }
+            case Cmd::exportMidi:       exportMidi(); break;
+            case Cmd::collectMedia:     { auto n = collectMedia(); setStatus (n < 0 ? String ("Save the project first, then collect its media") : String (n) + " audio files copied into the project's Audio folder"); break; }
+            case Cmd::saveTrackTemplate: saveTrackTemplate(); break;
+            case Cmd::findTrack:        findTrack(); break;
+            case Cmd::bounceInPlace:    bounceInPlace(); break;
             case Cmd::toggleAutoScroll: arrange.view.autoScroll = ! arrange.view.autoScroll; setStatus (arrange.view.autoScroll ? "Follow playhead on" : "Follow playhead off"); break;
             case Cmd::clipGainUp:     clipGain (1.0f, false); break;
             case Cmd::clipGainDown:   clipGain (-1.0f, false); break;
@@ -4206,7 +4564,7 @@ public:
                     recent.addItem (File (f).getFileNameWithoutExtension(), [this, f] { confirmDiscard ([this, f] { project.openProject (File (f)); }); });
                 m.addSubMenu ("Open Recent", recent);
                 m.addSeparator();
-                add (Cmd::save); add (Cmd::saveAs); add (Cmd::saveNewVersion); add (Cmd::saveTemplate);
+                add (Cmd::save); add (Cmd::saveAs); add (Cmd::saveNewVersion); add (Cmd::saveTemplate); add (Cmd::exportMidi); add (Cmd::collectMedia);
                 {
                     // the versions saved with Save New Version (name-v02, -v03...), newest first
                     PopupMenu vers;
@@ -4277,8 +4635,20 @@ public:
                     }
                     break;
             case 2: add (Cmd::toggleFlex); m.addSeparator(); add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::zoomVIn); add (Cmd::zoomVOut); add (Cmd::toggleAutoScroll); m.addSeparator(); add (Cmd::toggleTheme); break;
-            case 3: add (Cmd::addTrack); add (Cmd::addAudioTrack); add (Cmd::addMidiTrack); add (Cmd::addMarker); m.addSeparator(); m.addItem ("Re-colour Tracks by Type", [] { if (Prefs::ctx().recolour) Prefs::ctx().recolour(); }); break;
-            case 4: add (Cmd::itemProps); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
+            case 3: add (Cmd::addTrack); add (Cmd::addAudioTrack); add (Cmd::addMidiTrack); add (Cmd::addMarker); m.addSeparator();
+                    add (Cmd::findTrack); add (Cmd::saveTrackTemplate);
+                    {
+                        PopupMenu tt;
+                        auto files = trackTemplatesDir().findChildFiles (File::findFiles, false, "*.maxtrack");
+                        files.sort();
+                        for (auto f : files) tt.addItem (f.getFileNameWithoutExtension(), [this, f] { insertTrackTemplate (f); });
+                        if (files.isEmpty()) tt.addItem ("(no track templates yet)", false, false, [] {});
+                        tt.addSeparator();
+                        tt.addItem ("Show templates folder", [this] { trackTemplatesDir().revealToUser(); });
+                        m.addSubMenu ("Insert Track from Template", tt);
+                    }
+                    m.addSeparator(); m.addItem ("Re-colour Tracks by Type", [] { if (Prefs::ctx().recolour) Prefs::ctx().recolour(); }); break;
+            case 4: add (Cmd::itemProps); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::bounceInPlace); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
                 m.addSeparator();
                 {
                     PopupMenu q;

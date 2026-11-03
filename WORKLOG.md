@@ -540,3 +540,18 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Settings: Theme endi segmentli tanlov, Appearance'da jonli preview (3 trek, kliplar, playhead) darhol yangilanadi.
 - Self-test: 8 ta fayl nomi -> kutilgan ranglar (neytral -> Steel), palitra o'zgarishi saqlanadi va reset bo'ladi,
   re-colour by type ishlaydi va Undo qaytaradi — PASS.
+
+## 83. Oson bitadigan ishlar to'plami
+- Export MIDI (File menyusi): tanlangan MIDI kliplar (yoki hammasi) standart .mid faylga, har trek alohida, tempo bilan.
+- Track Templates (Track menyusi): "Save Track as Template..." (plaginlar, sendlar, sozlamalar; kliplarsiz) va
+  "Insert Track from Template" (Music / Max Studio / Track Templates).
+- Find Track (Option+Cmd+F): nomning bir qismi -> trek tanlanadi va ko'rinadi; qayta bosilsa keyingi mos trek.
+- Bounce in Place (Option+Cmd+B, Item menyusi): tanlangan kliplar (yoki trek) plaginlari bilan yangi audio trekka
+  render qilinadi, asl trek mute qilinadi; Cmd+Z hammasini qaytaradi.
+- Slip (Option + sudrash) paytida waveform kursorga jonli ergashadi (kesh kaliti ham offset'ni hisobga oladi).
+- Max Bridge: Intel plagin oynasi Max Studio oynasi surilganda 60 Hz bilan ergashadi (oldin 5 Hz) — Mac'da tekshirish kerak.
+- Self-test: MIDI eksport (3 nota, to'g'ri beat), template (plaginlar bilan, kliplarsiz), qidiruv, bounce (ovoz bor,
+  joyida, asl mute, Undo) — PASS.
+- Collect Media into Project Folder (File menyusi): loyiha tashqarisidagi audio fayllar <loyiha>/Audio ga ko'chiriladi,
+  kliplar nusxaga ulanadi (Undo ulanishni qaytaradi). Self-test: tashqi fayl -> Audio papkasida, klip unga ulangan — PASS.
+- Self-test oxirida dastur ba'zan yopilmay qolardi: endi 20 s'dan keyin natija bilan o'zi chiqadi (faqat test rejimi).

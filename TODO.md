@@ -42,7 +42,7 @@
 
 ## Navbatda (2026-10-26)
 16. [x] Undo History (⌥Z) — kodda tayyor, keyingi build'ga kiradi.
-17. [ ] Pre-roll / Post-roll; Track qidirish/filtr; Export MIDI; Track Templates; Bounce in Place; Collect/Consolidate.
+17. [~] Export MIDI, Track Templates, Find Track, Bounce in Place, Collect Media — kodda. Qoldi: Pre-roll / Post-roll, trek filtri.
 18. [ ] AI funksiyalar MUKAMMAL ishlasin, "nomigagina" emas: har biri haqiqiy audio/MIDI'da o'lchanadigan aniqlik bilan tekshiriladi
     (self-test'da ma'lum javobli namunalar). Birinchi navbatda: tayyor qo'shiqning akkordlarini to'g'ri aniqlash
     (bas + xroma, tonallik, takt bo'yicha, 7/sus/inversiyalar), aniqlik o'lchanib boriladi. Qolgan AI'lar ham shu tartibda qayta ko'riladi.
@@ -53,7 +53,7 @@
 22. [ ] Komplete Kontrol S49 MK2 to'liq: transport, 4D encoder navigatsiya, ekranda trek nomi, 8 knob → instrument/plagin parametrlari (NKS),
     Light Guide (skeyl, drum kit), Mute/Solo, trek tanlash, Auto/Record.
 23. [x] Item time stretch Reaper'dagidek: ⌥ + klip chetini sudrash = stretch (pitch o'zgarmaydi), stretch markerlar, sifat rejimi.
-24. [ ] Shift bilan klip ichida slip qilganda waveform sudrash davomida kursorga jonli ergashsin.
+24. [x] (kodda) Shift bilan klip ichida slip qilganda waveform sudrash davomida kursorga jonli ergashsin.
 25. [ ] Boshqa MIDI klaviatura/controllerlar ham to'liq: Launchkey/Launchpad, Akai MPK/MPD/APC, Arturia KeyLab/MiniLab, M-Audio, Nektar,
     Roland/Yamaha/Korg, X-Touch, Icon, Mackie MCU/HUI... Ma'lum modellar uchun tayyor profil, noma'lum qurilmaga avto-aniqlash + MIDI Learn.
 26. [x] Stretch marker qo'yilganda o'sha nuqtadagi ovoz DARHOL eng yaqin setkaga tortilsin (kechikkan/tez aytilgan vokal bo'lagi ritmga tushadi,
@@ -63,13 +63,13 @@
 27. [x] Max Bridge x86-64 qayta yozildi (kodda): shared memory + lock-free ring'lar, VST3/AU/VST2 (Intel) formatlari, faqat Intel-only
     yoki natively ochilmagan plaginlar bridge qilinadi (ishlaydiganlari emas), alohida jarayonda skan + blacklist, bridge.log,
     diagnostika hisoboti, helper o'lsa bypass. Mac'da tekshirish kerak: AU Intel, plagin oynalari, Fusion: Field (BRIDGE.md ro'yxati).
-28. [ ] (navbatda) Settings tizimi to'liq: audit, markaziy typed store (Global/Project), qidiruv, reset, export/import, migratsiya,
+28. [~] Settings tizimi (1-bosqich kodda, qolgani #32) to'liq: audit, markaziy typed store (Global/Project), qidiruv, reset, export/import, migratsiya,
     katalog (pan law engine'da + self-test), SETTINGS.md.
-29. [ ] (navbatda) Settings zamonaviy dizayni + sokin trek ranglari (16 rang palitra, kategoriya ranglari), glow butunlay olib tashlansin,
+29. [x] Settings zamonaviy dizayni + sokin trek ranglari (16 rang palitra, kategoriya ranglari), glow butunlay olib tashlansin,
     boyroq solid tema ranglari, sidebar/kartochka/toggle/preview, self-testlar.
 30. [x] Vokal stretch marker Reaper videosi / Logic Flex Time kabi: markerlar waveform ustida, so'zni bosib setkaga
     tortish, faqat o'sha so'z cho'ziladi (langarlar), ⌘F / "Flex" tugmasi. (kodda)
-31. [ ] (navbatda) Max Bridge: Intel plagin oynasi Max Studio oynasi surilganda 100% birga yurmayapti (orqada qolib ergashadi).
+31. [~] (kodda 60 Hz ergashish, Mac'da tekshirish kerak) Max Bridge: Intel plagin oynasi Max Studio oynasi surilganda 100% birga yurmayapti (orqada qolib ergashadi).
     Yechim varianti: surish paytida joyni 60 Hz yuborish / oyna surilayotganda plagin oynasini yashirib, to'xtaganda qo'yish,
     yoki macOS'ning bitta oyna guruhi (child window) uslubiga yaqinlashtirish. Settings ishlaridan keyin.
 32. [~] Settings TZ: 1-bosqich kodda (infratuzilma, yangi oyna, ~50 sozlama, pan law). Qolgani (SETTINGS.md "Not yet")

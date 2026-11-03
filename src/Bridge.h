@@ -530,7 +530,7 @@ private:
             plugin.openEditor = this;
             setSize (plugin.editorW > 0 ? plugin.editorW : 480, plugin.editorH > 0 ? plugin.editorH : 300);
             plugin.showWindow (true);
-            startTimerHz (5);
+            startTimerHz (60);      // the plugin's window follows Max Studio's window while it is dragged (macOS reports the move late)
         }
         ~Editor() override
         {
@@ -558,11 +558,13 @@ private:
         void componentVisibilityChanged() override { sendPlace (true); }
         void timerCallback() override
         {
-            // Max Studio in the background: the helper hides the window unless the helper itself is in front;
-            // keep telling it (also covers the window being minimised)
-            sendPlace (! Process::isForegroundProcess());
-            if (plugin.hasCrashed()) repaint();
+            // every tick: only when the place changed (a few bytes); in the background, 4 times a second anyway
+            // (the helper hides the window unless it is itself in front)
+            const bool bg = ! Process::isForegroundProcess();
+            sendPlace (bg && ++ticks % 15 == 0);
+            if (plugin.hasCrashed() && ticks % 15 == 0) repaint();
         }
+        int ticks = 0;
         void sendPlace (bool force)
         {
             auto pos = isShowing() ? getScreenPosition() : Point<int> (-30000, -30000);

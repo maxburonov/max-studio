@@ -1357,6 +1357,7 @@ public:
                 altCutPending = false;
                 auto off = jmax (0.0, startPos.getOffset().inSeconds() - delta);
                 clip->setOffset (te::TimeDuration::fromSeconds (off));
+                repaint();          // the waveform follows the mouse live (no wait for the async update)
                 break;
             }
             case Mode::none: case Mode::envelope: break;
@@ -2220,7 +2221,8 @@ private:
          .add (inMarquee ? view.marqueeStart : -1.0).add (inMarquee ? view.marqueeEnd : -1.0)
          .add ((int64) P().bg0.getARGB()).add ((int64) P().accent.getARGB()).add (ThemeManager::get().isLogicTheme())
          .add ((int) hoverZone).add ((int) mode).add (playingNow).add (slipping).add (isMouseOver())
-         .add (t != nullptr && t->isMuted (true)).add (view.snap).add (view.gridBeats);
+         .add (t != nullptr && t->isMuted (true)).add (view.snap).add (view.gridBeats)
+         .add (clip->getPosition().getOffset().inSeconds()).add (clip->getPosition().getStart().inSeconds()).add (clip->getPosition().getLength().inSeconds());
         return k.peekKey();
     }
 
