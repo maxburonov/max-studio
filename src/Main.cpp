@@ -2028,7 +2028,7 @@ public:
         m.addItem ("Rename every audio track from its sound", [this] { aiNameTracks (true, false); });
         m.addItem ("Name the selected tracks", [this] { aiNameTracks (true, true); });
         m.addItem ("What is on this track?", [this] { aiWhatIsThis(); });
-        m.addSectionHeader ("MAKES MIDI");
+        m.addSectionHeader ("IDEAS: WRITES MIDI (STYLE RULES, NOT A TRAINED MODEL)");
         {
             PopupMenu beats;
             for (int i = 0; i < (int) AI::Gen::styles().size(); ++i)
@@ -2047,7 +2047,7 @@ public:
         m.addSectionHeader ("MIX");
         m.addItem ("Balance the mix (faders and pans from the sound)", [this] { aiMix(); });
         m.addSectionHeader ("SONG STRUCTURE (ARRANGER TRACK)");
-        m.addItem ("Find the parts of the song (Intro, Verse, Chorus...)", [this] { aiSong (-1); });
+        m.addItem ("Find the parts of the song (listens: works on one stereo mix too)", [this] { aiSong (-1); });
         {
             PopupMenu forms;
             for (int i = 0; i < (int) AI::Song::forms().size(); ++i)
@@ -2479,6 +2479,69 @@ public:
                          << " markers " << (mkOk ? "ok" : "FAIL") << " end " << (endOk ? "ok" : "FAIL");
                     ok = ok && cutOk && insOk && barOk && mkOk && endOk;
                     st->state.getParent().removeChild (st->state, nullptr);
+                }
+                // song structure from ONE stereo mix: Intro, Verse, Chorus, Verse, Chorus, Bridge, Chorus, Outro
+                {
+                    auto& ts = e.tempoSequence;
+                    const double bpb = ts.getTimeSigAt (te::TimePosition()).numerator.get();
+                    auto barSec = ts.toTime (te::BeatPosition::fromBeats (bpb)).inSeconds();
+                    auto beatSec = barSec / bpb;
+                    struct P { const char* name; int bars; float gain; int chords[4]; bool drums, hats; };
+                    // chords as roots (semitones above C) + minor flag in the 2nd half of an int: 9 = Am, 102 = Dm...
+                    const P form[] = { { "Intro", 4, 0.06f, { 0, 109, 0, 109 }, false, false },
+                                       { "Verse", 8, 0.14f, { 0, 7, 109, 5 }, true, false },
+                                       { "Chorus", 8, 0.30f, { 5, 7, 0, 109 }, true, true },
+                                       { "Verse", 8, 0.14f, { 0, 7, 109, 5 }, true, false },
+                                       { "Chorus", 8, 0.30f, { 5, 7, 0, 109 }, true, true },
+                                       { "Bridge", 8, 0.09f, { 102, 104, 102, 104 }, false, false },
+                                       { "Chorus", 8, 0.30f, { 5, 7, 0, 109 }, true, true },
+                                       { "Outro", 4, 0.06f, { 0, 109, 0, 109 }, false, false } };
+                    const double sr = 22050.0;
+                    int totalBars = 0; for (auto& f : form) totalBars += f.bars;
+                    AudioBuffer<float> song (1, (int) (totalBars * barSec * sr) + 10); song.clear();
+                    Random rnd (7);
+                    int bar0 = 0;
+                    StringArray expected;
+                    for (auto& f : form)
+                    {
+                        expected.add (f.name);
+                        for (int b = 0; b < f.bars; ++b)
+                        {
+                            auto ch = f.chords[(size_t) ((b / 2) % 4)];          // two bars per chord
+                            auto root = ch % 100; bool minor = ch >= 100;
+                            int notes[] = { root, root + (minor ? 3 : 4), root + 7, root - 12 };
+                            auto s0 = (int) ((bar0 + b) * barSec * sr), s1 = (int) ((bar0 + b + 1) * barSec * sr);
+                            for (int i = s0; i < s1 && i < song.getNumSamples(); ++i)
+                            {
+                                double t = i / sr, v = 0;
+                                for (auto n : notes) v += std::sin (MathConstants<double>::twoPi * 261.63 * std::pow (2.0, n / 12.0) * t);
+                                v *= f.gain * 0.25;
+                                auto inBeat = std::fmod (t, beatSec);
+                                if (f.drums) v += 0.5 * f.gain * std::exp (-inBeat * 18.0) * std::sin (MathConstants<double>::twoPi * 55.0 * inBeat);
+                                if (f.hats && std::fmod (t, beatSec * 0.5) < 0.03) v += 0.25 * f.gain * (rnd.nextFloat() * 2.0 - 1.0);
+                                song.setSample (0, i, (float) v);
+                            }
+                        }
+                        bar0 += f.bars;
+                    }
+                    auto sf = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_song.wav"); sf.deleteFile();
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (sf), sr, 1, 16, {}, 0));
+                        if (w) w->writeFromAudioSampleBuffer (song, 0, song.getNumSamples());
+                    }
+                    auto st = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    st->insertWaveClip ("song", sf, { { te::TimePosition(), te::TimeDuration::fromSeconds (totalBars * barSec) }, {} }, false);
+                    auto secs = AI::Song::analyse (AI::Song::listen (e, { st.get() }, totalBars));
+                    StringArray got;
+                    for (auto& x : secs) got.add (x.name + " " + String (x.len));
+                    StringArray want;
+                    for (auto& f : form) want.add (String (f.name) + " " + String (f.bars));
+                    bool songOk = got == want;
+                    info << ", song parts " << (songOk ? "ok" : "FAIL [" + got.joinIntoString (", ") + "]");
+                    ok = ok && songOk;
+                    st->state.getParent().removeChild (st->state, nullptr);
+                    sf.deleteFile();
                 }
             }
             check (ok, "Export MIDI, track templates, Find Track, Bounce in Place: " + info);

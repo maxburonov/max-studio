@@ -92,3 +92,10 @@
     Ctrl+Cmd+Z Insert Silence (loop oralig'i); Z = tanlovga zoom (yana Z = qaytish); Ctrl+Opt+Cmd+S/M = hammasini
     unsolo/unmute; Shift+Opt+F = pleyheddan keyingi kliplarni tanlash. Menyularga qo'shildi, self-test bor.
 45. [ ] (navbatda) Yangi kliplarga avtomatik qisqa fade (chertishga qarshi), pre-roll — dvigatelda ehtiyotkorlik bilan.
+46. [x] (kodda) DAW_TZ.md: Pro Tools, Logic (11 va 13 va'dalari), Ableton, Studio One, Cubase, Reaper, FL, Bitwig
+    ustunliklari va bizda bor/yo'qligi; AI funksiyalarining halol bahosi va bosqichlar.
+47. [x] (kodda) AI "Song parts" qayta yozildi: endi audioni eshitadi (loyiha render qilinib, takt bo'yicha
+    loudness / chroma / past-o'rta-yuqori balans), bitta stereo miksda ham ishlaydi. Self-test: sintetik qo'shiq
+    (Intro, Verse, Chorus, Verse, Chorus, Bridge, Chorus, Outro) aniq topiladi. Generatorlar halol nomlandi.
+48. [ ] (navbatda) DAW_TZ.md bosqichlari: AI aniqligini haqiqiy treklarda o'lchash, AudioSuite, Spot, Mastering
+    Assistant, kalitni aniqlash, Stem Splitter (mahalliy model), namunalarni avtomatik teglash, AI yordamchi.

@@ -433,17 +433,12 @@ namespace AI::Song
              + String::formatted ("%d:%02d", (int) secs / 60, (int) secs % 60) + " at this tempo)";
     }
 
-    // which tracks play in each bar
-    inline std::vector<std::vector<bool>> activity (te::Edit& edit, int& barsOut)
+    // which of the tracks play in each bar (MIDI: only bars where notes really sound)
+    inline std::vector<std::vector<bool>> activity (te::Edit& edit, const Array<te::AudioTrack*>& tracks, int bars)
     {
         auto bpb = beatsPerBar (edit);
         auto& ts = edit.tempoSequence;
-        double endBeat = 0;
-        auto tracks = te::getAudioTracks (edit);
-        for (auto t : tracks)
-            for (auto c : t->getClips()) endBeat = jmax (endBeat, ts.toBeats (c->getPosition().getEnd()).inBeats());
-        barsOut = (int) std::ceil (endBeat / bpb - 1.0e-6);
-        std::vector<std::vector<bool>> on ((size_t) jmax (0, barsOut), std::vector<bool> ((size_t) tracks.size(), false));
+        std::vector<std::vector<bool>> on ((size_t) jmax (0, bars), std::vector<bool> ((size_t) tracks.size(), false));
         for (int ti = 0; ti < tracks.size(); ++ti)
             for (auto c : tracks[ti]->getClips())
             {
@@ -451,80 +446,234 @@ namespace AI::Song
                 auto s = ts.toBeats (c->getPosition().getStart()).inBeats(), e = ts.toBeats (c->getPosition().getEnd()).inBeats();
                 if (auto mc = dynamic_cast<te::MidiClip*> (c))
                 {
-                    // only bars where notes really sound
                     auto content = mc->getContentStartBeat().inBeats();
                     for (auto n : mc->getSequence().getNotes())
                     {
                         auto nb = content + n->getStartBeat().inBeats();
                         if (nb < s - 1.0e-6 || nb >= e) continue;
                         auto bar = (int) std::floor (nb / bpb);
-                        if (bar >= 0 && bar < barsOut) on[(size_t) bar][(size_t) ti] = true;
+                        if (bar >= 0 && bar < bars) on[(size_t) bar][(size_t) ti] = true;
                     }
                 }
                 else
-                    for (int bar = jmax (0, (int) std::floor (s / bpb)); bar < barsOut && bar * bpb < e - 1.0e-6; ++bar)
+                    for (int bar = jmax (0, (int) std::floor (s / bpb)); bar < bars && bar * bpb < e - 1.0e-6; ++bar)
                         on[(size_t) bar][(size_t) ti] = true;
             }
         return on;
     }
 
-    inline String detect (te::Edit& edit)
-    {
-        int bars = 0;
-        auto on = activity (edit, bars);
-        if (bars < 4) return "AI song structure: the project is too short (needs at least 4 bars of music)";
-        auto bpb = beatsPerBar (edit);
-        // 4-bar blocks: which tracks play anywhere in the block
-        const int block = bars >= 16 ? 4 : 2;
-        struct Run { int start, len, count; std::vector<bool> sig; };
-        std::vector<Run> runs;
-        for (int b = 0; b < bars; b += block)
-        {
-            std::vector<bool> sig (on[0].size(), false);
-            for (int k = b; k < jmin (bars, b + block); ++k)
-                for (size_t t = 0; t < sig.size(); ++t) if (on[(size_t) k][t]) sig[t] = true;
-            auto count = (int) std::count (sig.begin(), sig.end(), true);
-            if (! runs.empty())
-            {
-                // the same instruments (allow one track of difference) = the same part goes on
-                int diff = 0;
-                for (size_t t = 0; t < sig.size(); ++t) if (sig[t] != runs.back().sig[t]) ++diff;
-                if (diff <= 1 && runs.back().len < 16) { runs.back().len += jmin (block, bars - b); continue; }
-            }
-            runs.push_back ({ b, jmin (block, bars - b), count, sig });
-        }
-        // the fullest parts are the choruses, the thinnest at the ends are intro / outro, the rest verses;
-        // a thin part after the first chorus, late in the song, is the bridge
-        int maxCount = 0, minCount = 1 << 20;
-        for (auto& r : runs) { maxCount = jmax (maxCount, r.count); minCount = jmin (minCount, r.count); }
-        std::vector<String> names;
-        bool chorusSeen = false;
-        for (size_t i = 0; i < runs.size(); ++i)
-        {
-            auto& r = runs[i];
-            String n;
-            if (r.count == 0) n = "Break";
-            else if (r.count >= maxCount && maxCount > minCount) { n = "Chorus"; chorusSeen = true; }
-            else if (i == 0 && runs.size() > 2) n = "Intro";
-            else if (i == runs.size() - 1 && runs.size() > 2 && r.count < maxCount) n = "Outro";
-            else if (chorusSeen && r.count < (minCount + maxCount) / 2 && (double) r.start > bars * 0.55) n = "Bridge";
-            else n = "Verse";
-            names.push_back (n);
-        }
-        // a part just before a chorus that is short and busier than the verse = pre-chorus
-        for (size_t i = 1; i + 1 < runs.size(); ++i)
-            if (names[i] == "Verse" && names[i + 1] == "Chorus" && runs[i].len <= 4 && names[i - 1] == "Verse") names[i] = "Pre-Chorus";
+    // what one bar of the song sounds like: loudness, harmony (chroma), low / mid / high balance, who plays
+    struct Bar { float db = -100.0f; std::array<float, 12> chroma {}; float lo = 0, mid = 0, hi = 0; std::vector<bool> on; };
 
-        // replace the sections in the song with the found ones
+    // the song is rendered (mono, 22 kHz: instruments and plugins included) and measured bar by bar
+    inline std::vector<Bar> listen (te::Edit& edit, const Array<te::AudioTrack*>& tracks, int bars)
+    {
+        auto bpb = beatsPerBar (edit);
+        auto& ts = edit.tempoSequence;
+        std::vector<Bar> out ((size_t) bars);
+        auto act = activity (edit, tracks, bars);
+        for (int b = 0; b < bars; ++b) out[(size_t) b].on = act[(size_t) b];
+
+        auto endSec = ts.toTime (te::BeatPosition::fromBeats (bars * bpb)).inSeconds();
+        auto tmp = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxstudio_song_" + String (Random::getSystemRandom().nextInt (1 << 30)) + ".wav");
+        te::Renderer::Parameters p (edit);
+        p.destFile = tmp;
+        p.audioFormat = edit.engine.getAudioFileFormatManager().getWavFormat();
+        p.bitDepth = 16;
+        p.sampleRateForAudio = 22050.0;
+        p.mustRenderInMono = true;
+        p.time = { te::TimePosition(), te::TimePosition::fromSeconds (endSec) };
+        { juce::Array<te::Track*> all; for (auto t : tracks) all.add (t); p.tracksToDo = te::toBitSet (all); }
+        p.usePlugins = true;
+        p.useMasterPlugins = false;
+        if (! te::Renderer::renderToFile ("Song structure", p).existsAsFile()) return out;
+
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (tmp));
+        if (reader != nullptr)
+        {
+            const auto rate = reader->sampleRate;
+            constexpr int order = 12, N = 1 << order;
+            dsp::FFT fft (order);
+            std::vector<float> window ((size_t) N), data ((size_t) N * 2);
+            for (int i = 0; i < N; ++i) window[(size_t) i] = 0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * i / (N - 1));
+            std::vector<int> pc ((size_t) N / 2, -1);
+            for (int k = 1; k < N / 2; ++k)
+            {
+                auto f = k * rate / N;
+                if (f >= 55.0 && f <= 2000.0) pc[(size_t) k] = ((int) std::round (69.0 + 12.0 * std::log2 (f / 440.0)) % 12 + 12) % 12;
+            }
+            AudioBuffer<float> buf (1, N);
+            for (int b = 0; b < bars; ++b)
+            {
+                auto s0 = (int64) (ts.toTime (te::BeatPosition::fromBeats (b * bpb)).inSeconds() * rate);
+                auto s1 = (int64) (ts.toTime (te::BeatPosition::fromBeats ((b + 1) * bpb)).inSeconds() * rate);
+                double sq = 0; int64 n = 0;
+                auto& bar = out[(size_t) b];
+                for (int64 s = s0; s + N <= s1 + N / 2 && s + N <= reader->lengthInSamples; s += N / 2)
+                {
+                    reader->read (&buf, 0, N, s, true, false);
+                    auto* d = buf.getReadPointer (0);
+                    std::fill (data.begin(), data.end(), 0.0f);
+                    for (int i = 0; i < N; ++i) { sq += (double) d[i] * d[i]; data[(size_t) i] = d[i] * window[(size_t) i]; }
+                    n += N;
+                    fft.performFrequencyOnlyForwardTransform (data.data());
+                    for (int k = 1; k < N / 2; ++k)
+                    {
+                        auto e = data[(size_t) k] * data[(size_t) k];
+                        auto f = k * rate / N;
+                        (f < 250.0 ? bar.lo : f < 2000.0 ? bar.mid : bar.hi) += e;
+                        if (pc[(size_t) k] >= 0) bar.chroma[(size_t) pc[(size_t) k]] += std::sqrt (data[(size_t) k]);
+                    }
+                }
+                bar.db = n > 0 ? (float) (10.0 * std::log10 (sq / (double) n + 1.0e-12)) : -100.0f;
+                auto tot = bar.lo + bar.mid + bar.hi + 1.0e-20f;
+                bar.lo /= tot; bar.mid /= tot; bar.hi /= tot;
+                float cs = 1.0e-20f;
+                for (auto c : bar.chroma) cs += c;
+                for (auto& c : bar.chroma) c /= cs;
+            }
+        }
+        reader = nullptr;
+        tmp.deleteFile();
+        return out;
+    }
+
+    struct Section { int start = 0, len = 0; String name; int letter = 0; float db = 0; };
+
+    // finds the parts: where the sound changes (loudness, low / high balance, instruments) a new part starts;
+    // parts that sound alike (same chords in the same order, same loudness) are the same part repeating.
+    // The loudest part that comes back is the chorus, a soft start / end is the intro / outro, a part heard
+    // once late in the song (after a chorus) is the bridge. Works from one stereo mix as well as from many tracks.
+    inline std::vector<Section> analyse (const std::vector<Bar>& bars)
+    {
+        const int nb = (int) bars.size();
+        const int block = nb >= 24 ? 4 : 2;
+        const int nBlocks = (nb + block - 1) / block;
+        std::vector<Bar> blk ((size_t) nBlocks);
+        for (int i = 0; i < nBlocks; ++i)
+        {
+            auto& B = blk[(size_t) i];
+            B.on = std::vector<bool> (bars.empty() ? 0 : bars[0].on.size(), false);
+            double sq = 0; int cnt = 0;
+            for (int b = i * block; b < jmin (nb, (i + 1) * block); ++b, ++cnt)
+            {
+                auto& x = bars[(size_t) b];
+                sq += std::pow (10.0, x.db / 10.0);
+                B.lo += x.lo; B.mid += x.mid; B.hi += x.hi;
+                for (int k = 0; k < 12; ++k) B.chroma[(size_t) k] += x.chroma[(size_t) k];
+                for (size_t t = 0; t < B.on.size(); ++t) if (x.on[t]) B.on[t] = true;
+            }
+            cnt = jmax (1, cnt);
+            B.db = (float) (10.0 * std::log10 (sq / cnt + 1.0e-12));
+            B.lo /= cnt; B.mid /= cnt; B.hi /= cnt;
+            for (auto& c : B.chroma) c /= (float) cnt;
+        }
+        auto cosine = [] (const std::array<float, 12>& a, const std::array<float, 12>& b)
+        {
+            double ab = 0, aa = 0, bb = 0;
+            for (int k = 0; k < 12; ++k) { ab += a[(size_t) k] * b[(size_t) k]; aa += a[(size_t) k] * a[(size_t) k]; bb += b[(size_t) k] * b[(size_t) k]; }
+            return aa > 0 && bb > 0 ? ab / std::sqrt (aa * bb) : 0.0;
+        };
+        // how different two blocks SOUND (not which chord: the chords change inside a part too)
+        auto texture = [&] (const Bar& a, const Bar& b)
+        {
+            double d = std::abs (a.db - b.db) / 4.0;
+            d += (std::abs (a.lo - b.lo) + std::abs (a.mid - b.mid) + std::abs (a.hi - b.hi)) * 4.0;
+            int diff = 0;
+            for (size_t t = 0; t < a.on.size(); ++t) if (a.on[t] != b.on[t]) ++diff;
+            if (! a.on.empty()) d += 2.0 * diff / (double) a.on.size();
+            return d;
+        };
+        // 1) boundaries
+        std::vector<int> starts { 0 };
+        for (int i = 1; i < nBlocks; ++i)
+            if (texture (blk[(size_t) i - 1], blk[(size_t) i]) > 1.0) starts.push_back (i);
+        std::vector<Section> secs;
+        for (size_t s = 0; s < starts.size(); ++s)
+        {
+            Section x;
+            x.start = starts[s];
+            x.len = (s + 1 < starts.size() ? starts[s + 1] : nBlocks) - starts[s];
+            double sq = 0;
+            for (int i = x.start; i < x.start + x.len; ++i) sq += std::pow (10.0, blk[(size_t) i].db / 10.0);
+            x.db = (float) (10.0 * std::log10 (sq / x.len + 1.0e-12));
+            secs.push_back (x);
+        }
+        // 2) the same part again: the same chords block by block, the same sound
+        auto alike = [&] (const Section& a, const Section& b)
+        {
+            if (std::abs (a.db - b.db) > 3.0f) return false;
+            int n = jmin (a.len, b.len);
+            if (n <= 0 || jmax (a.len, b.len) > 2 * n) return false;
+            double c = 0, t = 0;
+            for (int i = 0; i < n; ++i)
+            {
+                c += cosine (blk[(size_t) (a.start + i)].chroma, blk[(size_t) (b.start + i)].chroma);
+                t += texture (blk[(size_t) (a.start + i)], blk[(size_t) (b.start + i)]);
+            }
+            return c / n > 0.90 && t / n < 1.0;
+        };
+        int letters = 0;
+        for (size_t i = 0; i < secs.size(); ++i)
+        {
+            secs[i].letter = -1;
+            for (size_t j = 0; j < i && secs[i].letter < 0; ++j)
+                if (alike (secs[j], secs[i])) secs[i].letter = secs[j].letter;
+            if (secs[i].letter < 0) secs[i].letter = letters++;
+        }
+        std::vector<int> count ((size_t) letters, 0);
+        for (auto& s : secs) ++count[(size_t) s.letter];
+        float loud = -200.0f, quiet = 200.0f;
+        for (auto& s : secs) if (s.db > -60.0f) { loud = jmax (loud, s.db); quiet = jmin (quiet, s.db); }
+        // 3) names: the chorus = the loudest part that repeats (or the loudest part at all)
+        int chorus = -1; float best = -200.0f;
+        for (auto& s : secs) if (count[(size_t) s.letter] > 1 && s.db > best) { best = s.db; chorus = s.letter; }
+        if (chorus < 0) for (auto& s : secs) if (s.db > best) { best = s.db; chorus = s.letter; }
+        int verse = -1; best = -200.0f;
+        for (auto& s : secs) if (s.letter != chorus && count[(size_t) s.letter] > 1 && s.db > best) { best = s.db; verse = s.letter; }
+        bool chorusSeen = false;
+        for (size_t i = 0; i < secs.size(); ++i)
+        {
+            auto& s = secs[i];
+            const bool first = i == 0, last = i + 1 == secs.size() && secs.size() > 2;
+            if (s.db < -50.0f) s.name = "Break";
+            else if (s.letter == chorus) { s.name = "Chorus"; chorusSeen = true; }
+            else if (first && secs.size() > 2 && s.letter != verse) s.name = "Intro";
+            else if (last && s.letter != verse) s.name = "Outro";
+            else if (s.letter == verse) s.name = "Verse";
+            else if (i + 1 < secs.size() && secs[i + 1].letter == chorus && s.len == 1) s.name = "Pre-Chorus";
+            else if (chorusSeen && count[(size_t) s.letter] == 1 && s.start * 2 > nBlocks) s.name = "Bridge";
+            else s.name = "Verse";
+        }
+        for (auto& s : secs) { s.start *= block; s.len = jmin (s.len * block, nb - s.start); }
+        return secs;
+    }
+
+    // finds the parts of the song (from the given tracks; all audio tracks when none are given) and puts them on the
+    // Arranger track, replacing the sections there
+    inline String detect (te::Edit& edit, Array<te::AudioTrack*> tracks = {})
+    {
+        if (tracks.isEmpty()) tracks = te::getAudioTracks (edit);
+        auto bpb = beatsPerBar (edit);
+        auto& ts = edit.tempoSequence;
+        double endBeat = 0;
+        for (auto t : tracks)
+            for (auto c : t->getClips()) if (! c->isMuted()) endBeat = jmax (endBeat, ts.toBeats (c->getPosition().getEnd()).inBeats());
+        const int bars = (int) std::ceil (endBeat / bpb - 1.0e-6);
+        if (bars < 8) return "Song structure: the song is too short (needs at least 8 bars of music)";
+        auto secs = analyse (listen (edit, tracks, bars));
+        if (secs.size() < 2) return "Song structure: the song sounds the same all the way through - no parts to mark";
+
         auto& um = edit.getUndoManager();
         if (auto l = Arranger::list (edit, false); l.isValid()) l.removeAllChildren (&um);
         StringArray summary;
-        for (size_t i = 0; i < runs.size(); ++i)
+        for (auto& s : secs)
         {
-            Arranger::add (edit, runs[i].start * bpb, runs[i].len * bpb, names[i]);
-            summary.add (names[i] + " " + String (runs[i].len));
+            Arranger::add (edit, s.start * bpb, s.len * bpb, s.name);
+            summary.add (s.name + " " + String (s.len));
         }
-        return "AI song structure (bars): " + summary.joinIntoString (", ");
+        return "Song structure (bars): " + summary.joinIntoString (", ");
     }
 }
 

@@ -620,3 +620,5 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-03: Audit. Cmd+Q / Dock Quit endi confirmDiscard orqali (saqlanmagan o'zgarishlar so'raladi). Yangi buyruqlar:
   goEnd, rewindBar, forwardBar, prev/nextMarker, cutSection / insertSilence (te::deleteRegionOfTracks / insertSpaceIntoEdit),
   zoomSelection (toggle), unsoloAll, unmuteAll, selectFollowing. Self-test: locators / bars / markers / end ok.
+- 2026-11-03: DAW_TZ.md yozildi (raqobatchilar, Logic 13). AI::Song::detect audioga asoslandi (listen + analyse:
+  tekstura chegaralari, chroma ketma-ketligi bo'yicha takrorlanish, nomlash qoidalari). Sintetik qo'shiq testi o'tdi.
