@@ -132,7 +132,7 @@ juce::AudioProcessorEditor* Vst2Instance::createEditor() { return nullptr; }
 // The plugin's window, without a frame of its own: Max Studio tells us where its plugin window's content area is
 // on screen, and we sit exactly there, one level above that window - so it looks like one window, as with any
 // native plugin. It follows when Max Studio's window moves, and hides when Max Studio is in the background.
-class EditorWindow : public juce::Component, private ComponentListener
+class EditorWindow : public juce::Component, private ComponentListener, private juce::Timer
 {
 public:
     EditorWindow (AudioProcessorEditor* ed, std::function<void (int, int)> sizeChanged)
@@ -148,6 +148,39 @@ public:
     {
         editor->removeComponentListener (this);
         editor = nullptr;           // the plugin's editor goes first (it may still talk to the plugin)
+    }
+
+    // follow Max Studio's window on our own, at the screen's refresh rate: its place comes straight from the
+    // window server (Max Studio's messages can come late while its window is being dragged)
+    void follow (int64 hostWindow, juce::Point<int> offsetInFrame)
+    {
+        followWindow = hostWindow;
+        offset = offsetInFrame;
+        if (! isTimerRunning()) startTimerHz (120);
+    }
+
+    void timerCallback() override
+    {
+       #if JUCE_MAC
+        if (followWindow <= 0 || ! isVisible()) return;
+        // (an array of window ids stored as plain values, as the call expects)
+        const void* ids[] = { (const void*) (uintptr_t) (CGWindowID) followWindow };
+        CFArrayRef idArray = CFArrayCreate (nullptr, ids, 1, nullptr);
+        CFArrayRef list = CGWindowListCreateDescriptionFromArray (idArray);
+        CFRelease (idArray);
+        if (list == nullptr) return;
+        if (CFArrayGetCount (list) > 0)
+        {
+            auto dict = (CFDictionaryRef) CFArrayGetValueAtIndex (list, 0);
+            CGRect b;
+            if (auto bd = (CFDictionaryRef) CFDictionaryGetValue (dict, kCGWindowBounds); bd != nullptr && CGRectMakeWithDictionaryRepresentation (bd, &b))
+            {
+                auto target = juce::Point<int> ((int) b.origin.x, (int) b.origin.y) + offset;
+                if (target != getPosition()) setTopLeftPosition (target);
+            }
+        }
+        CFRelease (list);
+       #endif
     }
 
     void place (int x, int y, bool show, int64 hostWindow, int level)
@@ -172,6 +205,8 @@ public:
     void resized() override { editor->setBounds (getLocalBounds()); }
 
 private:
+    int64 followWindow = 0;
+    juce::Point<int> offset;
     std::unique_ptr<AudioProcessorEditor> editor;
     std::function<void (int, int)> onSize;
     void componentMovedOrResized (juce::Component&, bool, bool wasResized) override
@@ -549,8 +584,12 @@ private:
                 auto visible = in.readBool(), hostActive = in.readBool();
                 auto hostWindow = in.readInt64();
                 auto level = in.readInt();
+                auto ox = in.readInt(), oy = in.readInt();
                 if (window != nullptr)
+                {
+                    window->follow (hostWindow, { ox, oy });
                     window->place (x, y, visible && (hostActive || Process::isForegroundProcess()), hostWindow, level);
+                }
                 break;
             }
             case MaxBridge::setBypass:

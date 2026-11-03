@@ -580,6 +580,15 @@ private:
                         level  = (int) ((long (*) (id, SEL)) objc_msgSend) (win, sel_registerName ("level"));
                     }
            #endif
+            // where the editor sits inside the window's frame (title bar included): the helper follows the window
+            // itself from this, reading the window's place from macOS on every screen refresh (no lag while dragging)
+            Point<int> offset;
+            if (auto* peer = getPeer())
+            {
+                auto frame = peer->getFrameSize();
+                auto content = peer->getBounds().getPosition();
+                offset = pos - (content - Point<int> (frame.getLeft(), frame.getTop()));
+            }
             auto key = std::make_tuple (pos.x, pos.y, visible, active, winNum, level);
             if (! force && key == last) return;
             last = key;
@@ -587,6 +596,7 @@ private:
             {
                 o.writeInt (pos.x); o.writeInt (pos.y); o.writeBool (visible); o.writeBool (active);
                 o.writeInt64 (winNum); o.writeInt (level);
+                o.writeInt (offset.x); o.writeInt (offset.y);
             });
         }
         BridgedPlugin& plugin;

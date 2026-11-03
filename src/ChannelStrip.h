@@ -1041,7 +1041,7 @@ public:
     void mouseUp (const MouseEvent&) override
     {
         draggingSend = nullptr;
-        if (pressedPlugin != nullptr) { pressedPlugin->showWindowExplicitly(); pressedPlugin = nullptr; }
+        if (pressedPlugin != nullptr) { TrackHelpers::openWhenReady (pressedPlugin, 0); pressedPlugin = nullptr; }
     }
 
     //==============================================================================
@@ -1989,7 +1989,7 @@ private:
             auto err = ext->getLoadError();
             m.addSectionHeader (err.isNotEmpty() ? err.substring (0, 60) : String ("Plugin not loaded"));
         }
-        m.addItem ("Open", [plugin] { plugin->showWindowExplicitly(); });
+        m.addItem ("Open", [plugin] { TrackHelpers::openWhenReady (plugin, 0); });
         if (ext != nullptr)
             m.addItem ("Generic controls (if the plugin window stays blank)", [this, plugin]
             {

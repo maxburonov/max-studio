@@ -601,3 +601,13 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - MUHIM: Mac'da build vaqtidagi self-test foydalanuvchining haqiqiy sozlamalarini ishlatayotgan ekan (HOME
   o'zgartirish macOS'da ishlamaydi) va testlar ularni default'ga qaytarardi. Endi test rejimida alohida
   "Max Studio Test" papkalari ishlatiladi (sozlamalar, loglar, Music papkasi) — haqiqiy sozlamalarga tegilmaydi.
+
+## 88. Warp/Flex endi eshitiladi, plagin oynasi qayta ochiladi, Intel oyna kechikmasdan ergashadi
+- Warp / Flex markerlar surilganda waveform o'zgarardi, lekin ovoz o'zgarmasdi: jonli ijroda engine klipni
+  "proxy" fayldan o'ynardi, proxy'da warp yo'q (faqat offline render to'g'ri edi). Endi stretch markerli klip doim
+  warp reader orqali (asl fayldan) o'ynaydi — tracktion EditNodeBuilder.
+- Plagin oynasini yopib qayta ochish: tracktion, ko'rinmaydigan (yashirin) modal oyna yoki alert bo'lsa ham plagin
+  oynasini ochmay qo'yardi — endi faqat ko'rinib turgan dialog to'sadi. Slot bosilganda: yashirin qolib ketgan oyna
+  o'chirib qayta yaratiladi, ochilmasa 12 marta qayta urinadi va sababini plugin-windows.log ga yozadi.
+- Max Bridge: Intel plagin oynasi endi Max Studio xabarlarini kutmaydi — helper o'zi Max Studio oynasining joyini
+  macOS'dan (window server) sekundiga 120 marta o'qib, oynaga yopishib turadi (sudrash paytida ham). Protokol v4.

@@ -12,13 +12,17 @@ namespace tracktion::inline engine {
 
 static bool isDialogOpen()
 {
+    // Max Studio: only a dialog the user can see blocks a plugin window (a hidden / leftover modal or alert did,
+    // and then the window would not open again after it was closed)
     auto& mm = *juce::ModalComponentManager::getInstance();
-    if (mm.getNumModalComponents() > 0)
-        return true;
+    for (int i = mm.getNumModalComponents(); --i >= 0;)
+        if (auto* c = mm.getModalComponent (i); c != nullptr && c->isShowing() && dynamic_cast<juce::PopupMenu::CustomComponent*> (c) == nullptr
+                                                 && c->getName() != "PopupMenu" && dynamic_cast<juce::TopLevelWindow*> (c) != nullptr)
+            return true;
 
     for (int i = juce::TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
         if (auto w = juce::TopLevelWindow::getTopLevelWindow (i))
-            if (dynamic_cast<juce::AlertWindow*> (w))
+            if (dynamic_cast<juce::AlertWindow*> (w) && w->isShowing())
                 return true;
 
     return false;

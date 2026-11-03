@@ -403,7 +403,8 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
                                                                 bool includeARA, const CreateNodeParams& params, ClipRole role)
 {
     auto& playHeadState = params.processState.playHeadState;
-    const AudioFile playFile (clip.getPlaybackFile());
+    // (a warped clip reads its original file: a stretched proxy would be stretched twice)
+    const AudioFile playFile (clip.getWarpTime() && ! clip.isUsingARA() ? clip.getAudioFile() : clip.getPlaybackFile());
 
     if (playFile.isNull())
         return {};
@@ -439,7 +440,9 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
 
     std::unique_ptr<Node> node;
 
-    if (clip.canUseProxy())
+    // Max Studio: a clip with stretch markers (warp / Flex Time) is always played through the warp reader -
+    // the proxy file has no warp in it, so playback ignored the markers (only an offline render heard them)
+    if (clip.canUseProxy() && ! clip.getWarpTime())
     {
         assert (role != ClipRole::launcher);
         assert (! clipTimeRangeToUse.isBeats());

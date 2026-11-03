@@ -455,7 +455,14 @@ namespace TrackHelpers
         auto open = [p, attempt]
         {
             if (p->getOwnerList() == nullptr) return;          // removed meanwhile
+            // a window that is there but hidden (closed by the system, an editor that went away) is made again
+            if (auto* ws = p->windowState.get(); ws != nullptr && ws->pluginWindow != nullptr && ! ws->pluginWindow->isVisible())
+                ws->hideWindowForShutdown();          // (deletes the window)
             p->showWindowExplicitly();
+            if (attempt == 11 && p->windowState != nullptr && ! p->windowState->isWindowShowing())
+                Settings::appDataDir().getChildFile ("plugin-windows.log").appendText (Time::getCurrentTime().toString (true, true) + "  " + p->getName()
+                    + " would not open: window " + String (p->windowState->pluginWindow != nullptr ? "exists" : "missing")
+                    + ", modal components " + String (ModalComponentManager::getInstance()->getNumModalComponents()) + "\n");
             if (p->windowState != nullptr && ! p->windowState->isWindowShowing() && attempt < 12)
                 openWhenReady (p, attempt + 1);
         };

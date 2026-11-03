@@ -557,6 +557,27 @@ public:
                     mover.f = [this] { auto& tr = project.getEdit().getTransport(); tr.setPosition (tr.getPosition() + te::TimeDuration::fromSeconds (1.0 / 60.0)); };
                     mover.startTimerHz (60);
                 });
+                if (shot.contains ("reopen")) Timer::callAfterDelay (1500, [this]
+                {
+                    // open a plugin window, close it, open it again: it must show each time
+                    auto tracks = te::getAudioTracks (project.getEdit());
+                    te::Plugin::Ptr pl;
+                    for (auto t : tracks) for (auto p : t->pluginList.getPlugins()) if (pl == nullptr && dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr) pl = p;
+                    if (pl == nullptr) { std::cout << "REOPEN no plugin" << std::endl; return; }
+                    pl->showWindowExplicitly();
+                    std::cout << "REOPEN 1 " << pl->getName() << " showing " << (pl->windowState->isWindowShowing() ? 1 : 0) << std::endl;
+                    Timer::callAfterDelay (700, [pl]
+                    {
+                        pl->windowState->closeWindowExplicitly();
+                        std::cout << "REOPEN 2 closed, showing " << (pl->windowState->isWindowShowing() ? 1 : 0) << std::endl;
+                        Timer::callAfterDelay (700, [pl]
+                        {
+                            pl->showWindowExplicitly();
+                            std::cout << "REOPEN 3 reopened, showing " << (pl->windowState->isWindowShowing() ? 1 : 0)
+                                      << " modal " << ModalComponentManager::getInstance()->getNumModalComponents() << std::endl;
+                        });
+                    });
+                });
                 if (shot.contains ("pluginwin")) Timer::callAfterDelay (1200, [this]
                 {
                     BridgedVST3Format fmt;
@@ -3844,7 +3865,7 @@ public:
             {
                 auto p = s.second;
                 if (p->windowState != nullptr && p->windowState->isWindowShowing()) p->windowState->closeWindowExplicitly();
-                else p->showWindowExplicitly();
+                else TrackHelpers::openWhenReady (p, 0);
                 return;
             }
         setStatus ("Slot " + String (slot) + " is empty on " + (t != nullptr ? t->getName() : String ("Master")));
