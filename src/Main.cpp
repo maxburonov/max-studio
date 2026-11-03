@@ -259,12 +259,7 @@ public:
 
         connectSettings();
         // Quick Look: a picture of the arrangement is saved with the project (Space in Finder)
-        project.snapshotForPreview = [this]
-        {
-            auto img = arrange.createComponentSnapshot (arrange.getLocalBounds(), true, 1.0f);
-            if (img.getWidth() > 1400) img = img.rescaled (1400, img.getHeight() * 1400 / img.getWidth(), Graphics::highResamplingQuality);
-            return img;
-        };
+        project.snapshotForPreview = [this] { return arrangementPicture(); };
 
         // Intel-only plugins (VST3, AU, VST2): through Max Bridge (an x86-64 helper under Rosetta)
         BridgeSupport::registerFormats (project.engine.getPluginManager().pluginFormatManager);
@@ -1287,6 +1282,36 @@ public:
         return nt.get();
     }
 
+    // Quick Look picture: the whole song with every track and its waveforms (the view is fitted for the picture
+    // and put back at once, so the window doesn't change)
+    Image arrangementPicture()
+    {
+        auto& v = arrange.view;
+        const auto oldStart = v.startSec, oldPx = v.pxPerSec;
+        const auto oldScroll = v.scrollY;
+        const auto oldH = v.defaultTrackH;
+        const auto oldHeights = v.heights;
+        auto len = jmax (4.0, project.getEdit().getLength().inSeconds());
+        auto laneW = jmax (400, arrange.getWidth() - 300);
+        v.startSec = 0.0;
+        v.pxPerSec = (laneW - 10) / len;
+        v.scrollY = 0;
+        // every track on the picture: the height shrinks to fit (within reason)
+        int n = 0;
+        for (auto t : te::getAllTracks (project.getEdit()))
+            if (! t->isMasterTrack() && ! t->isTempoTrack() && ! t->isMarkerTrack() && ! t->isChordTrack() && ! t->isArrangerTrack()) ++n;
+        v.heights.clear();
+        v.defaultTrackH = jlimit (28, 90, (arrange.getHeight() - 60) / jmax (1, n));
+        v.changed();
+        arrange.resized();
+        auto img = arrange.createComponentSnapshot (arrange.getLocalBounds(), true, 1.0f);
+        v.startSec = oldStart; v.pxPerSec = oldPx; v.scrollY = oldScroll; v.defaultTrackH = oldH; v.heights = oldHeights;
+        v.changed();
+        arrange.resized();
+        if (img.getWidth() > 1600) img = img.rescaled (1600, img.getHeight() * 1600 / img.getWidth(), Graphics::highResamplingQuality);
+        return img;
+    }
+
     // Settings (SettingsCore.h / SettingsCatalogue.h): what they need from the app, and the live reactions
     void connectSettings()
     {
@@ -2219,15 +2244,20 @@ public:
             const F files[] = { { "Kick_01", "Crimson" }, { "SNARE tight", "Crimson" }, { "hihat closed", "Amber" }, { "808 long", "Violet" },
                                 { "Lead Vox comp", "Pink" }, { "piano chords", "Blue" }, { "acoustic gtr", "Green" }, { "take_17", "" } };
             bool ok = true; String got;
+            // (the test is about "By type" with the default palette, whatever this Mac's settings say)
+            auto savedMode = Settings::get().getValue ("colour.newTrack"), savedPreset = Settings::get().getValue ("colour.preset"),
+                 savedCustom = Settings::get().getValue ("palette.custom");
+            Settings::get().removeValue ("colour.newTrack"); Settings::get().removeValue ("colour.preset"); Settings::get().removeValue ("palette.custom");
             auto pal = TrackPalette::swatches();
             for (int i = 0; i < 8; ++i)
             {
                 auto c = TrackPalette::forNewTrack (files[i].file, i);
                 // (not recognised: any vivid palette colour, never a grey)
-                bool good = String (files[i].colour).isEmpty() ? (pal.contains (c) && c != TrackPalette::named ("Steel") && c != TrackPalette::named ("Graphite"))
+                // (not recognised: a deep colour from the colour panel's bottom row: saturation 0.8, brightness 0.6)
+                bool good = String (files[i].colour).isEmpty() ? (std::abs (c.getSaturation() - 0.8f) < 0.02f && std::abs (c.getBrightness() - 0.6f) < 0.02f)
                                                                : c == TrackPalette::named (files[i].colour);
-                ok = ok && good && pal.contains (c);
-                got << files[i].file << "=" << TrackPalette::names()[pal.indexOf (c)] << " ";
+                ok = ok && good;
+                got << files[i].file << "=" << (pal.contains (c) ? TrackPalette::names()[pal.indexOf (c)] : c.toDisplayString (false)) << " ";
             }
             // palette edit persists, reset puts the preset back
             TrackPalette::setSwatch (14, Colour (0xff123456));
@@ -2244,6 +2274,8 @@ public:
             e.getUndoManager().undo();
             bool undone = t->getColour() == Colour (0xff00ff00);
             t->state.getParent().removeChild (t->state, nullptr);
+            for (auto [k, v] : { std::pair<const char*, String> { "colour.newTrack", savedMode }, { "colour.preset", savedPreset }, { "palette.custom", savedCustom } })
+                if (v.isNotEmpty()) Settings::get().setValue (k, v);
             check (ok && editOk && rec && undone, "track colours by type (" + got.trimEnd() + "), palette edit "
                                                   + String (editOk ? "persists" : "FAILS") + ", re-colour by type " + String (rec ? "works" : "FAILS")
                                                   + " and undoes " + String (undone ? "yes" : "NO"));
@@ -2442,6 +2474,20 @@ public:
                 }
             t->state.getParent().removeChild (t->state, nullptr);
             check (ok, "Flex Time: one marker per word (" + info + ")");
+        }
+        // Quick Look picture: the whole song fitted, the view put back exactly
+        {
+            auto& v = arrange.view;
+            auto s0 = v.startSec, p0 = v.pxPerSec; auto h0 = v.defaultTrackH;
+            auto img = arrangementPicture();
+            if (auto out = SystemStats::getEnvironmentVariable ("MAXSTUDIO_QLPIC", {}); out.isNotEmpty())
+                { File (out).deleteFile(); FileOutputStream o { File (out) }; PNGImageFormat png; png.writeImageToStream (img, o); }
+            bool back = v.startSec == s0 && v.pxPerSec == p0 && v.defaultTrackH == h0;
+            MemoryBlock a, im;
+            project.makeQuickLookData (a, im);
+            check (img.isValid() && img.getWidth() > 200 && back && im.getSize() > 1000,
+                   "Quick Look: arrangement picture " + String (img.getWidth()) + "x" + String (img.getHeight()) + ", view put back " + String (back ? "yes" : "NO")
+                   + ", preview audio " + String ((int) a.getSize() / 1024) + " KB");
         }
         // Settings: pan law in the engine (centre level for each law), project override, reset, search, migration
         {

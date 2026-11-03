@@ -311,7 +311,7 @@ public:
     {
         for (auto* b : { &otherB, &randomB, &removeB }) addAndMakeVisible (b);
         otherB.onClick = [this] { pickOther(); };
-        randomB.onClick = [this] { pick (swatch (Random::getSystemRandom().nextInt (cols), Random::getSystemRandom().nextInt (rows))); };
+        randomB.onClick = [this] { pick (swatch (Random::getSystemRandom().nextInt (cols), rows - 1)); };     // a deep one (bottom row)
         removeB.onClick = [this] { if (onPick) onPick (std::nullopt); close(); };
         setSize (cols * (cell + gap) + gap + 16, rows * (cell + gap) + gap + 16 + 34);
     }

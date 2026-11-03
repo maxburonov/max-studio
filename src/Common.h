@@ -658,12 +658,15 @@ struct Settings
             PropertiesFile::Options o;
             o.applicationName = "Max Studio";
             o.filenameSuffix = ".settings";
-            o.folderName = "Max Studio";
+            // a test run (self-test, screenshots) never touches the user's real settings: it gets its own folder
+            o.folderName = isTestRun() ? "Max Studio Test" : "Max Studio";
             o.osxLibrarySubFolder = "Application Support";
             return std::make_unique<PropertiesFile> (o);
         }();
         return *pf;
     }
+
+    static bool isTestRun() { static const bool t = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty(); return t; }
 
     static File appDataDir()
     {
@@ -671,14 +674,14 @@ struct Settings
                     #if JUCE_MAC
                      .getChildFile ("Application Support")
                     #endif
-                     .getChildFile ("Max Studio");
+                     .getChildFile (isTestRun() ? "Max Studio Test" : "Max Studio");
         d.createDirectory();
         return d;
     }
 
     static File userDir()
     {
-        auto d = File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Max Studio");
+        auto d = File::getSpecialLocation (File::userMusicDirectory).getChildFile (isTestRun() ? "Max Studio Test" : "Max Studio");
         d.createDirectory();
         return d;
     }
@@ -791,13 +794,12 @@ namespace TrackPalette
             {
                 auto cat = categoryOf (kindOrName, icon);
                 if (cat.isNotEmpty()) return forCategory (cat);
-                // not recognised: a nice colour from the palette (the vivid ones, not the greys / brown)
-                static const char* vivid[] = { "Crimson", "Orange", "Amber", "Lime", "Green", "Teal", "Cyan", "Blue", "Indigo", "Violet", "Magenta", "Pink" };
+                // not recognised: a random deep colour - the bottom row of the track colour panel (16 hues, rich and dark)
                 static int last = -1;                    // (two unknown tracks in a row never get the same one)
                 int i;
-                do i = Random::getSystemRandom().nextInt (12); while (i == last);
+                do i = Random::getSystemRandom().nextInt (16); while (i == last);
                 last = i;
-                return named (vivid[i]);
+                return Colour::fromHSV ((float) i / 16.0f, 0.80f, 0.60f, 1.0f);
             }
         }
     }

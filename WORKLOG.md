@@ -591,3 +591,13 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   markerlar orasidagi qism cho'ziladi (Reaper kabi). Langar kerak bo'lsa: Settings > Editing > "Flex Time: also hold
   the neighbouring words". Self-test: bir bosish = +1 marker; langarli variant ham aniq (4 ms).
 - Turi tanilmagan audio trek: palitraning 12 ta yorqin rangidan tasodifiy (kulrang emas), ketma-ket ikkitasi bir xil bo'lmaydi.
+
+## 87. Mac build tuzatildi, Quick Look rasmi, to'q tasodifiy ranglar, test sozlamalarni buzmaydi
+- Mac build Quick Look kodidagi Objective-C xatosida to'xtagan edi (if ichida e'lon) — tuzatildi, build o'tdi.
+- Quick Look rasmi: endi butun qo'shiq va BARCHA treklar sig'diriladi (zoom va trek balandligi rasm uchun
+  moslashtiriladi, keyin oyna avvalgi holiga qaytadi) — Space bosilganda treklar va waveformlar ko'rinadi.
+- Tanilmagan audio trekka tasodifiy rang: rang panelining pastki qatoridagi to'q, boy ranglardan (16 tus),
+  ketma-ket bir xil emas. Panel'dagi "Random" tugmasi ham shu qatordan oladi.
+- MUHIM: Mac'da build vaqtidagi self-test foydalanuvchining haqiqiy sozlamalarini ishlatayotgan ekan (HOME
+  o'zgartirish macOS'da ishlamaydi) va testlar ularni default'ga qaytarardi. Endi test rejimida alohida
+  "Max Studio Test" papkalari ishlatiladi (sozlamalar, loglar, Music papkasi) — haqiqiy sozlamalarga tegilmaydi.
