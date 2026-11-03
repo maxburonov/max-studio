@@ -55,7 +55,8 @@ static NSData* MaxReadAttr (NSURL* url, const char* name)
     iv.wantsLayer = YES;
     iv.layer.cornerRadius = 8;
     iv.layer.masksToBounds = YES;
-    if (NSData* png = MaxReadAttr (url, "uz.max.maxstudio.preview-image")) iv.image = [[NSImage alloc] initWithData: png];
+    NSData* png = MaxReadAttr (url, "uz.max.maxstudio.preview-image");
+    if (png != nil) iv.image = [[NSImage alloc] initWithData: png];
     else iv.image = [[NSWorkspace sharedWorkspace] iconForFile: url.path];
 
     // the sound: written next to us in our own temporary folder, then played at once
