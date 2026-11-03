@@ -1,4 +1,7 @@
 #pragma once
+#if defined (__APPLE__)
+ #include <sys/xattr.h>
+#endif
 #include "Session.h"
 
 //==============================================================================
@@ -257,7 +260,76 @@ public:
     bool save()
     {
         if (! hasFile()) return false;
-        return writeTo (file, true);
+        return writeTo (file, true) && (writeQuickLook (file), true);
+    }
+
+    //==============================================================================
+    // Finder Quick Look (Space on a project, like Logic): a short mix of the song and a picture of the arrangement
+    // are kept with the project file (in its extended attributes, so the project itself stays the same file);
+    // Max Studio's Quick Look extension shows the picture and plays the sound. Thumbnails in Finder use the picture.
+    static constexpr const char* qlAudioAttr = "uz.max.maxstudio.preview-audio";
+    static constexpr const char* qlImageAttr = "uz.max.maxstudio.preview-image";
+    std::function<Image()> snapshotForPreview;              // set by the main window: the arrangement as it looks
+    MemoryBlock lastPreviewAudio, lastPreviewImage;          // kept to put back when a save can't make a new one
+
+    static bool setAttr (const File& f, const char* name, const MemoryBlock& data)
+    {
+       #if JUCE_MAC
+        return data.getSize() > 0 && ::setxattr (f.getFullPathName().toRawUTF8(), name, data.getData(), data.getSize(), 0, 0) == 0;
+       #else
+        ignoreUnused (f, name, data); return false;
+       #endif
+    }
+    static MemoryBlock getAttr (const File& f, const char* name)
+    {
+        MemoryBlock mb;
+       #if JUCE_MAC
+        auto n = ::getxattr (f.getFullPathName().toRawUTF8(), name, nullptr, 0, 0, 0);
+        if (n > 0) { mb.setSize ((size_t) n); if (::getxattr (f.getFullPathName().toRawUTF8(), name, mb.getData(), (size_t) n, 0, 0) != n) mb.reset(); }
+       #else
+        ignoreUnused (f, name);
+       #endif
+        return mb;
+    }
+
+    // the mix (up to 30 s from the start, mono 32 kHz FLAC: small) and the picture (PNG); false = nothing made
+    bool makeQuickLookData (MemoryBlock& audio, MemoryBlock& image)
+    {
+        if (edit == nullptr) return false;
+        if (snapshotForPreview)
+            if (auto img = snapshotForPreview(); img.isValid())
+            {
+                MemoryOutputStream o (image, false);
+                PNGImageFormat png; png.writeImageToStream (img, o);
+            }
+        auto len = edit->getLength().inSeconds();
+        if (len < 0.5 || edit->getTransport().isPlaying() || edit->getTransport().isRecording()) return image.getSize() > 0;
+        auto tmp = engine.getTemporaryFileManager().getTempFile ("quicklook-preview.flac");
+        tmp.deleteFile();
+        te::Renderer::Parameters p (*edit);
+        p.destFile = tmp;
+        p.audioFormat = engine.getAudioFileFormatManager().getFlacFormat();
+        p.bitDepth = 16;
+        p.sampleRateForAudio = 32000.0;
+        p.mustRenderInMono = true;
+        p.time = { te::TimePosition(), te::TimePosition::fromSeconds (jmin (30.0, len)) };
+        p.tracksToDo = te::toBitSet (te::getAllTracks (*edit));
+        p.usePlugins = true;
+        p.useMasterPlugins = true;
+        if (te::Renderer::renderToFile ("Quick Look preview", p).existsAsFile()) tmp.loadFileAsData (audio);
+        tmp.deleteFile();
+        return audio.getSize() > 0 || image.getSize() > 0;
+    }
+
+    void writeQuickLook (const File& f)
+    {
+        if (! Prefs::flag ("project.quicklook")) return;
+        MemoryBlock audio, image;
+        makeQuickLookData (audio, image);
+        if (audio.getSize() > 0) lastPreviewAudio = audio; else audio = lastPreviewAudio;     // (while playing: the last one)
+        if (image.getSize() > 0) lastPreviewImage = image; else image = lastPreviewImage;
+        setAttr (f, qlAudioAttr, audio);
+        setAttr (f, qlImageAttr, image);
     }
 
     bool saveAs (const File& f)
@@ -266,6 +338,7 @@ public:
         target.getParentDirectory().createDirectory();
         if (! writeTo (target, true)) return false;
         file = target;
+        writeQuickLook (file);
         addRecent (file);
         sendChangeMessage();
         return true;

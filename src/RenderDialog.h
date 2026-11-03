@@ -30,14 +30,20 @@ namespace RenderView
     {
         static constexpr int bins = 900;
         std::atomic<float> lo[2][bins], hi[2][bins];          // per channel (left / right; mono uses 0)
+        std::atomic<float> rmsSq[2][bins];                    // mean square per column (the solid inner part)
+        std::atomic<int> binCount[bins];
+        std::atomic<float> now[2];                            // the level of the last block (the meters)
         std::atomic<int> channels { 2 };
         std::atomic<bool> mono { false };                     // both channels the same = a mono signal
         std::atomic<int64> total { 0 }, written { 0 }, differing { 0 };
         std::atomic<double> rate { 44100.0 };
         std::atomic<float> peak { 0.0f };
+        std::atomic<double> sumSq { 0.0 };                    // for the RMS read-out
+        std::atomic<int64> counted { 0 };
 
         Wave() { clear(); }
-        void clear() { for (int c = 0; c < 2; ++c) for (int i = 0; i < bins; ++i) { lo[c][i] = 0.0f; hi[c][i] = 0.0f; } written = 0; differing = 0; peak = 0.0f; }
+        void clear() { for (int c = 0; c < 2; ++c) { now[c] = 0.0f; for (int i = 0; i < bins; ++i) { lo[c][i] = 0.0f; hi[c][i] = 0.0f; rmsSq[c][i] = 0.0f; } }
+                       for (int i = 0; i < bins; ++i) binCount[i] = 0; written = 0; differing = 0; peak = 0.0f; sumSq = 0.0; counted = 0; }
 
         void reset (int numChannels, double sampleRate, int64 totalSamples) override
         {
@@ -51,129 +57,295 @@ namespace RenderView
         {
             auto tot = total.load();
             auto nch = jmin (2, b.getNumChannels());
+            float blockPeak[2] = { 0.0f, 0.0f };
             for (int i = 0; i < num; ++i)
             {
                 auto bin = (int) jlimit ((int64) 0, (int64) bins - 1, (start + i) * bins / tot);
+                auto cnt = binCount[bin].load() + 1;
+                binCount[bin] = cnt;
                 for (int ch = 0; ch < nch; ++ch)
                 {
                     auto v = b.getSample (ch, off + i);
                     if (v < lo[ch][bin]) lo[ch][bin] = v;
                     if (v > hi[ch][bin]) hi[ch][bin] = v;
                     if (std::abs (v) > peak) peak = std::abs (v);
+                    blockPeak[ch] = jmax (blockPeak[ch], std::abs (v));
+                    rmsSq[ch][bin] = rmsSq[ch][bin].load() + (v * v - rmsSq[ch][bin].load()) / (float) cnt;   // running mean
                 }
                 if (nch == 2 && std::abs (b.getSample (0, off + i) - b.getSample (1, off + i)) > 1.0e-4f) ++differing;
             }
+            double sq = 0;
+            for (int ch = 0; ch < nch; ++ch) { auto* d = b.getReadPointer (ch, off); for (int i = 0; i < num; ++i) sq += (double) d[i] * d[i]; }
+            sumSq = sumSq.load() + sq;
+            counted = counted.load() + (int64) num * nch;
             mono = nch < 2 || differing.load() == 0;
+            for (int ch = 0; ch < nch; ++ch) now[ch] = blockPeak[ch];
+            if (nch == 1) now[1] = blockPeak[0];
             written = start + num;
         }
     };
 
+    // The render window: big, calm and exact - a time ruler, the mix as it is written (L / R, or one lane for
+    // mono), a thin progress bar and read-outs in tiles (elapsed, left, speed, peak, RMS); Cancel at the bottom
     class View : public Component, private Timer
     {
     public:
-        View (Wave& w, const String& name) : wave (w), fileName (name) { setSize (620, 190); startTimerHz (30); start = Time::getMillisecondCounterHiRes(); }
+        std::function<void()> onCancel;
+
+        View (Wave& w, const String& name, const String& details) : wave (w), fileName (name), detail (details)
+        {
+            setSize (1240, 640);
+            addAndMakeVisible (cancelB);
+            cancelB.onClick = [this] { if (onCancel) onCancel(); };
+            startTimerHz (30);
+            start = Time::getMillisecondCounterHiRes();
+        }
+
+        void finished() { done = true; cancelB.setButtonText ("Close"); repaint(); }
 
         void paint (Graphics& g) override
         {
-            auto& c = P();
-            auto r = getLocalBounds().toFloat();
-            g.setColour (c.lcd); g.fillRoundedRectangle (r, 8.0f);
-            auto info = r.removeFromBottom (36.0f).reduced (12.0f, 4.0f);
-            auto area = r.reduced (10.0f, 10.0f);
-            auto tot = (double) wave.total.load(), done = (double) wave.written.load();
-            auto frac = tot > 0 ? jlimit (0.0, 1.0, done / tot) : 0.0;
+            // a calm, neutral studio look whatever the theme: charcoal, one accent, monospaced numbers
+            const Colour bg (0xff1b1c1e), panel (0xff141517), line (0xff2c2e32), grid (0xff232528), txt (0xffe9eaec),
+                         txt2 (0xff9a9da3), txt3 (0xff62656b), acc (0xff3b8eea), ok (0xff34c76f), warn (0xffe6a92e), clip (0xffe5484d);
+            g.fillAll (bg);
+            const auto mono = Font (FontOptions (Font::getDefaultMonospacedFontName(), 15.0f, Font::plain));
+            auto r = getLocalBounds().reduced (28, 22).toFloat();
+            const auto tot = (double) wave.total.load(), wr = (double) wave.written.load();
+            const auto frac = tot > 0 ? jlimit (0.0, 1.0, wr / tot) : 0.0;
+            const auto rate = jmax (1.0, wave.rate.load());
+            const auto totalSec = tot / rate, renderedSec = wr / rate;
+            auto mmss = [] (double sec) { return String::formatted ("%d:%04.1f", (int) sec / 60, std::fmod (sec, 60.0)); };
 
-            // the grid: a line every 10 % and the centre
-            g.setColour (c.line2.withAlpha (0.5f));
-            for (int i = 1; i < 10; ++i) g.fillRect (area.getX() + area.getWidth() * (float) i / 10.0f, area.getY(), 1.0f, area.getHeight());
-
-            // the mix as it is written: one lane for a mono signal, L and R for stereo; in the theme's colour
-            auto col = ThemeManager::get().isLogicTheme() ? c.accent2 : c.accent;
-            auto doneBins = (int) std::floor (frac * Wave::bins);
-            auto bw = area.getWidth() / (float) Wave::bins;
-            bool stereo = ! wave.mono.load();
-            auto drawLane = [&] (int ch, Rectangle<float> lane)
+            // header
+            auto head = r.removeFromTop (58.0f);
+            g.setColour (txt); g.setFont (FontOptions (22.0f, Font::bold));
+            g.drawText (done ? "Render complete" : "Rendering", head.removeFromTop (30.0f), Justification::centredLeft);
+            g.setColour (txt2); g.setFont (FontOptions (13.0f));
+            g.drawText (fileName + (detail.isNotEmpty() ? String (juce::CharPointer_UTF8 ("   \xc2\xb7   ")) + detail : String()), head, Justification::centredLeft, true);
             {
-                g.setColour (c.line2.withAlpha (0.6f)); g.fillRect (lane.getX(), lane.getCentreY(), lane.getWidth(), 1.0f);
-                for (int i = 0; i < doneBins && i < Wave::bins; ++i)
+                auto pct = Rectangle<float> (r.getRight() - 220.0f, r.getY() - 58.0f, 220.0f, 58.0f);
+                g.setColour (done ? ok : txt); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 34.0f, Font::bold));
+                g.drawText (done ? String (juce::CharPointer_UTF8 ("\xe2\x9c\x93 Done")) : String (frac * 100.0, 1) + "%", pct, Justification::centredRight);
+            }
+            r.removeFromTop (14.0f);
+
+            // the waveform panel + the meters on the right
+            auto area = r.removeFromTop (r.getHeight() - 150.0f);
+            auto meters = area.removeFromRight (86.0f);
+            area.removeFromRight (14.0f);
+            g.setColour (panel); g.fillRoundedRectangle (area, 6.0f);
+            g.setColour (line); g.drawRoundedRectangle (area.reduced (0.5f), 6.0f, 1.0f);
+            auto inner = area.reduced (0.0f, 8.0f);
+            auto scale = inner.removeFromLeft (46.0f);
+            auto ruler = inner.removeFromTop (22.0f);
+            inner.removeFromRight (12.0f);
+
+            // time ruler
+            {
+                const double steps[] = { 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600 };
+                double step = 600;
+                for (auto st : steps) if (totalSec / st <= 16.0) { step = st; break; }
+                g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 10.5f, Font::plain));
+                for (double t = 0; t <= totalSec + 1.0e-6; t += step)
                 {
-                    auto h = lane.getHeight() * 0.5f;
-                    auto hi = wave.hi[ch][i].load(), lo = wave.lo[ch][i].load();
-                    auto y1 = lane.getCentreY() - jmin (1.0f, hi) * h;
-                    auto y2 = lane.getCentreY() - jmax (-1.0f, lo) * h;
-                    g.setColour (hi > 0.999f || lo < -0.999f ? c.red : col.withAlpha (0.9f));
-                    g.fillRect (lane.getX() + i * bw, y1, jmax (1.0f, bw), jmax (1.0f, y2 - y1));
+                    auto x = inner.getX() + (float) (t / jmax (1.0e-6, totalSec)) * inner.getWidth();
+                    g.setColour (grid); g.fillRect (x, inner.getY(), 1.0f, inner.getHeight());
+                    g.setColour (txt3); g.fillRect (x, ruler.getBottom() - 6.0f, 1.0f, 6.0f);
+                    g.drawText (String::formatted ("%d:%02d", (int) t / 60, (int) t % 60), Rectangle<float> (x + 4.0f, ruler.getY(), 50.0f, 14.0f), Justification::centredLeft);
+                }
+            }
+
+            const bool stereo = ! wave.mono.load();
+            const int doneBins = jlimit (0, Wave::bins, (int) std::floor (frac * Wave::bins));
+            auto drawLane = [&] (int ch, Rectangle<float> lane, const String& tag)
+            {
+                const auto mid = lane.getCentreY(), h = lane.getHeight() * 0.5f - 3.0f;
+                // dB grid: 0, -6, -12, -18 (as amplitude), labelled on the left
+                g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 9.5f, Font::plain));
+                for (float db : { 0.0f, -6.0f, -12.0f, -18.0f })
+                {
+                    auto a = Decibels::decibelsToGain (db) * h;
+                    for (float y : { mid - a, mid + a })
+                    {
+                        g.setColour (db == 0.0f ? line : grid); g.fillRect (lane.getX(), y, lane.getWidth(), 1.0f);
+                    }
+                    if (db < -12.0f) continue;                       // (the grid line only: labels near the centre would crowd)
+                    g.setColour (txt3);
+                    for (float y : { mid - a, mid + a })
+                        g.drawText (db == 0.0f ? String ("0") : String ((int) db), Rectangle<float> (scale.getX(), y - 6.0f, scale.getWidth() - 8.0f, 12.0f), Justification::centredRight);
+                }
+                g.setColour (line); g.fillRect (lane.getX(), mid, lane.getWidth(), 1.0f);
+                const float bw = lane.getWidth() / (float) Wave::bins;
+                // outer: peak (min / max) in a muted accent, inner: RMS in the full accent - like a mastering editor
+                for (int i = 0; i < doneBins; ++i)
+                {
+                    auto x = lane.getX() + (float) i * bw;
+                    auto top = jmin (1.0f, wave.hi[ch][i].load()), bot = jmax (-1.0f, wave.lo[ch][i].load());
+                    g.setColour (acc.withMultipliedBrightness (0.62f));
+                    g.fillRect (x, mid - top * h, jmax (1.0f, bw), jmax (1.0f, (top - bot) * h));
+                    auto rms = jmin (1.0f, std::sqrt (wave.rmsSq[ch][i].load()));
+                    g.setColour (acc);
+                    g.fillRect (x, mid - rms * h, jmax (1.0f, bw), jmax (1.0f, rms * 2.0f * h));
+                    if (top > 0.999f || bot < -0.999f) { g.setColour (clip); g.fillRect (x, lane.getY(), jmax (1.5f, bw), 4.0f); }
+                }
+                if (tag.isNotEmpty())
+                {
+                    g.setColour (txt2); g.setFont (FontOptions (11.0f, Font::bold));
+                    g.drawText (tag, Rectangle<float> (lane.getX() + 8.0f, lane.getY() + 4.0f, 20.0f, 14.0f), Justification::centredLeft);
                 }
             };
             if (stereo)
             {
-                auto top = area.withHeight (area.getHeight() * 0.5f - 2.0f), bottom = area.withTrimmedTop (area.getHeight() * 0.5f + 2.0f);
-                drawLane (0, top); drawLane (1, bottom);
-                g.setColour (c.text3); g.setFont (FontOptions (9.0f, Font::bold));
-                g.drawText ("L", top.withWidth (14.0f), Justification::topLeft); g.drawText ("R", bottom.withWidth (14.0f), Justification::topLeft);
+                drawLane (0, inner.withHeight (inner.getHeight() * 0.5f - 4.0f), "L");
+                g.setColour (line); g.fillRect (inner.getX(), inner.getCentreY(), inner.getWidth(), 1.0f);
+                drawLane (1, inner.withTrimmedTop (inner.getHeight() * 0.5f + 4.0f), "R");
             }
-            else drawLane (0, area);
-            // where the render is now
-            auto x = area.getX() + area.getWidth() * (float) frac;
-            g.setColour (c.text.withAlpha (0.9f)); g.fillRect (x - 0.5f, area.getY() - 4.0f, 1.5f, area.getHeight() + 8.0f);
+            else drawLane (0, inner, "M");
+            // the write head with its time
+            if (! done)
+            {
+                auto x = inner.getX() + inner.getWidth() * (float) frac;
+                g.setColour (txt); g.fillRect (x - 0.5f, ruler.getY(), 1.0f, inner.getBottom() - ruler.getY());
+                auto tag = Rectangle<float> (x + 4.0f, ruler.getY() - 1.0f, 64.0f, 16.0f);
+                if (tag.getRight() > inner.getRight()) tag.setX (x - 68.0f);
+                g.setColour (txt); g.fillRoundedRectangle (tag, 3.0f);
+                g.setColour (panel); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 10.5f, Font::bold));
+                g.drawText (mmss (renderedSec), tag, Justification::centred);
+            }
+
+            // stereo meters (peak of the last block) with a dB scale
+            {
+                g.setColour (panel); g.fillRoundedRectangle (meters, 6.0f);
+                g.setColour (line); g.drawRoundedRectangle (meters.reduced (0.5f), 6.0f, 1.0f);
+                auto m = meters.reduced (12.0f, 14.0f).withTrimmedBottom (18.0f);
+                auto toY = [&m] (float db) { return m.getBottom() - m.getHeight() * jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f); };
+                const float barW = 14.0f;
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    auto bar = Rectangle<float> (m.getX() + (float) ch * (barW + 6.0f), m.getY(), barW, m.getHeight());
+                    g.setColour (Colour (0xff0d0e0f)); g.fillRect (bar);
+                    auto lv = done ? -100.0f : Decibels::gainToDecibels (wave.now[ch].load(), -100.0f);
+                    if (lv > -48.0f)
+                    {
+                        auto y = toY (lv);
+                        g.setColour (ok); g.fillRect (bar.withTop (jmax (y, toY (-12.0f))));
+                        if (lv > -12.0f) { g.setColour (warn); g.fillRect (bar.withTop (jmax (y, toY (-3.0f))).withBottom (toY (-12.0f))); }
+                        if (lv > -3.0f)  { g.setColour (clip); g.fillRect (bar.withTop (y).withBottom (toY (-3.0f))); }
+                    }
+                    g.setColour (txt3); g.setFont (FontOptions (10.0f, Font::bold));
+                    g.drawText (ch == 0 ? "L" : "R", Rectangle<float> (bar.getX(), m.getBottom() + 4.0f, barW, 12.0f), Justification::centred);
+                }
+                g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 9.0f, Font::plain));
+                for (float db : { 0.0f, -6.0f, -12.0f, -24.0f, -36.0f, -48.0f })
+                {
+                    g.setColour (txt3);
+                    g.drawText (String ((int) db), Rectangle<float> (m.getX() + 2.0f * (barW + 6.0f) - 4.0f, toY (db) - 6.0f, 30.0f, 12.0f), Justification::centredLeft);
+                }
+            }
+
+            // progress
+            r.removeFromTop (16.0f);
+            auto bar = r.removeFromTop (6.0f);
+            g.setColour (Colour (0xff2a2c30)); g.fillRoundedRectangle (bar, 3.0f);
+            g.setColour (done ? ok : acc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) frac), 3.0f);
+            r.removeFromTop (18.0f);
 
             // read-outs
-            auto rate = jmax (1.0, wave.rate.load());
             auto elapsed = (Time::getMillisecondCounterHiRes() - start) / 1000.0;
-            auto renderedSec = done / rate, totalSec = tot / rate;
             auto speed = elapsed > 0.05 ? renderedSec / elapsed : 0.0;
             auto left = speed > 0.01 ? (totalSec - renderedSec) / speed : 0.0;
-            auto mmss = [] (double s) { return String::formatted ("%d:%02d", (int) s / 60, (int) s % 60); };
+            auto mmssShort = [] (double sec) { return String::formatted ("%d:%02d", (int) sec / 60, (int) sec % 60); };
             auto pk = Decibels::gainToDecibels (wave.peak.load(), -100.0f);
-            g.setFont (FontOptions (11.5f, Font::bold));
-            g.setColour (c.text);
-            g.drawText (fileName, info.removeFromTop (14.0f), Justification::centredLeft, true);
-            g.setFont (FontOptions (11.0f));
-            g.setColour (c.text2);
-            String line;
-            line << String (roundToInt (frac * 100.0)) << " %    " << mmss (renderedSec) << " / " << mmss (totalSec)
-                 << "    " << String (speed, 1) << "x realtime    " << (frac < 1.0 ? "about " + mmss (left) + " left" : String ("finishing")) << "    peak "
-                 << (pk > -99.0f ? String (pk, 1) + " dBFS" : String ("-inf"));
-            g.drawText (line, info, Justification::centredLeft, true);
+            auto n = wave.counted.load();
+            auto rms = n > 0 ? Decibels::gainToDecibels ((float) std::sqrt (wave.sumSq.load() / (double) n), -100.0f) : -100.0f;
+            struct Tile { String label, value; Colour col; };
+            const Tile tiles[] = {
+                { "POSITION", mmssShort (renderedSec) + " / " + mmssShort (totalSec), txt },
+                { "ELAPSED", mmssShort (elapsed), txt },
+                { "REMAINING", done ? String ("0:00") : (speed > 0.01 ? mmssShort (left) : String ("--:--")), txt },
+                { "SPEED", String (speed, 1) + "x", txt },
+                { "PEAK", pk > -99.0f ? String (pk, 1) + " dBFS" : String ("-inf"), pk > -0.01f ? clip : (pk > -1.0f ? warn : txt) },
+                { "RMS", rms > -99.0f ? String (rms, 1) + " dBFS" : String ("-inf"), txt } };
+            auto row = r.removeFromTop (64.0f).withTrimmedRight (150.0f);
+            const float tw = (row.getWidth() - 5 * 12.0f) / 6.0f;
+            for (int i = 0; i < 6; ++i)
+            {
+                auto t = Rectangle<float> (row.getX() + (float) i * (tw + 12.0f), row.getY(), tw, row.getHeight());
+                g.setColour (panel); g.fillRoundedRectangle (t, 6.0f);
+                g.setColour (line); g.drawRoundedRectangle (t.reduced (0.5f), 6.0f, 1.0f);
+                g.setColour (txt3); g.setFont (FontOptions (10.0f, Font::bold));
+                g.drawText (tiles[i].label, t.reduced (14.0f, 10.0f).removeFromTop (13.0f), Justification::centredLeft);
+                g.setColour (tiles[i].col); g.setFont (mono.withHeight (19.0f).boldened());
+                g.drawText (tiles[i].value, t.reduced (14.0f, 9.0f).withTrimmedTop (17.0f), Justification::centredLeft, true);
+            }
             if (pk > -0.01f)
             {
-                g.setColour (c.red); g.setFont (FontOptions (11.0f, Font::bold));
-                g.drawText ("CLIPPING", info, Justification::centredRight);
+                g.setColour (clip); g.setFont (FontOptions (12.5f, Font::bold));
+                g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x9a\xa0  The mix clips: lower the master or use a limiter")), r.removeFromTop (26.0f).withTrimmedTop (8.0f), Justification::centredLeft);
             }
         }
+
+        void resized() override { cancelB.setBounds (getWidth() - 28 - 130, getHeight() - 22 - 64 + 17, 130, 32); }
 
     private:
         Wave& wave;
-        String fileName;
+        String fileName, detail;
         double start = 0;
+        bool done = false;
+        TextButton cancelB { "Cancel" };
         void timerCallback() override { repaint(); }
     };
 
-    class Window : public ThreadWithProgressWindow
+    // the window runs the render on its own thread and waits (modal) until it ends or Cancel is pressed
+    class Window : private Thread
     {
     public:
-        Window (te::Renderer::RenderTask& t, Wave& w, const String& name)
-            : ThreadWithProgressWindow ("Rendering", true, true, 10000, "Cancel"), task (t), view (w, name)
+        Window (te::Renderer::RenderTask& t, Wave& w, const String& name, const String& details)
+            : Thread ("Max Studio render"), task (t), view (w, name, details)
         {
-            getAlertWindow()->addCustomComponent (&view);
+            view.onCancel = [this] { signalThreadShouldExit(); };
         }
-        ~Window() override { if (auto* aw = getAlertWindow()) aw->removeCustomComponent (0); }
 
-        void run() override
+        void runThread()
         {
-            while (! threadShouldExit())
-            {
-                if (task.runJob() != ThreadPoolJob::jobNeedsRunningAgain) break;
-                setProgress (jlimit (0.0, 1.0, (double) task.getCurrentTaskProgress()));
-                setStatusMessage (task.getJobName());
-            }
-            if (threadShouldExit()) { task.signalJobShouldExit(); cancelled = true; }
+            DocumentWindow win ("Rendering", Colour (0xff1b1c1e), DocumentWindow::closeButton, true);
+            win.setUsingNativeTitleBar (true);
+            win.setContentNonOwned (&view, true);
+            win.setResizable (true, false);
+            win.setResizeLimits (900, 520, 4000, 3000);
+            // big: most of the screen it is on
+            if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
+                win.centreWithSize (jlimit (900, 1600, (int) (d->userBounds.getWidth() * 0.72f)), jlimit (520, 900, (int) (d->userBounds.getHeight() * 0.62f)));
+            else win.centreWithSize (view.getWidth(), view.getHeight());
+            win.setAlwaysOnTop (true);
+            win.setVisible (true);
+            startThread (Priority::high);
+           #if JUCE_MODAL_LOOPS_PERMITTED
+            while (isThreadRunning())
+                MessageManager::getInstance()->runDispatchLoopUntil (20);
+           #else
+            waitForThreadToExit (-1);
+           #endif
+            view.finished();
+            win.setContentNonOwned (nullptr, false);
         }
         bool cancelled = false;
 
     private:
         te::Renderer::RenderTask& task;
         View view;
+        void run() override
+        {
+            static const bool slow = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SLOW_RENDER", {}).isNotEmpty();   // (screenshots)
+            while (! threadShouldExit())
+            {
+                if (task.runJob() != ThreadPoolJob::jobNeedsRunningAgain) return;
+                if (slow) Thread::sleep (6);
+            }
+            task.signalJobShouldExit();
+            cancelled = true;
+        }
     };
 
     // renders like te::Renderer::renderToFile, but with the waveform window; the reason is put into `error` when no file comes out
@@ -194,7 +366,9 @@ namespace RenderView
         if (task == nullptr) { error = "Couldn't start the render (the selected range was empty)"; log ("fail   " + error); return {}; }
         bool cancelled = false;
         {
-            Window w (*task, wave, r.destFile.getFileName());
+            auto details = String (r.sampleRateForAudio / 1000.0, 1) + " kHz  " + String (r.bitDepth) + "-bit  "
+                         + String::formatted ("%d:%02d", (int) r.time.getLength().inSeconds() / 60, (int) r.time.getLength().inSeconds() % 60);
+            Window w (*task, wave, r.destFile.getFileName(), details);
            #if JUCE_MODAL_LOOPS_PERMITTED
             w.runThread();
            #else

@@ -37,6 +37,21 @@ if (APPLE)
 <key>DTXcode</key><string>${MS_XCODE}</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+<key>CFBundleDocumentTypes</key><array><dict>
+  <key>CFBundleTypeName</key><string>Max Studio Project</string>
+  <key>CFBundleTypeRole</key><string>Editor</string>
+  <key>LSHandlerRank</key><string>Owner</string>
+  <key>CFBundleTypeIconFile</key><string>ProjectIcon</string>
+  <key>CFBundleTypeExtensions</key><array><string>maxs</string></array>
+  <key>LSItemContentTypes</key><array><string>uz.max.maxstudio.project</string></array>
+</dict></array>
+<key>UTExportedTypeDeclarations</key><array><dict>
+  <key>UTTypeIdentifier</key><string>uz.max.maxstudio.project</string>
+  <key>UTTypeDescription</key><string>Max Studio Project</string>
+  <key>UTTypeIconFile</key><string>ProjectIcon</string>
+  <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+  <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>maxs</string></array></dict>
+</dict></array>
 </dict></plist>")
 endif()
 
@@ -49,7 +64,6 @@ juce_add_gui_app(MaxStudio
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/resources/AppIcon.png"
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "Max Studio records audio from your interface."
-    DOCUMENT_EXTENSIONS maxs
     NEEDS_CURL FALSE
     NEEDS_WEB_BROWSER FALSE
     PLUGINHOST_AU TRUE)
@@ -161,3 +175,20 @@ if (APPLE)
         OUTPUT_NAME "Max Test VST2 Gain")
 endif()
 add_dependencies(MaxStudio TestVst2Gain)
+
+# ---- Finder Quick Look for projects (Space plays the song, thumbnails show the arrangement): two app extensions,
+# native (arm64), sandboxed, copied into Max Studio.app/Contents/PlugIns by build_mac.sh
+if (APPLE)
+    foreach(QL Preview Thumbnail)
+        add_executable(MaxQL${QL} MACOSX_BUNDLE src/quicklook/${QL}.m)
+        set_target_properties(MaxQL${QL} PROPERTIES BUNDLE_EXTENSION appex
+            MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/src/quicklook/${QL}Info.plist"
+            OSX_ARCHITECTURES "arm64" XCODE_PRODUCT_TYPE "com.apple.product-type.app-extension")
+        target_compile_options(MaxQL${QL} PRIVATE -fobjc-arc -fapplication-extension)
+        target_link_options(MaxQL${QL} PRIVATE -fapplication-extension -e _NSExtensionMain)
+        target_link_libraries(MaxQL${QL} PRIVATE "-framework Foundation" "-framework AppKit" "-framework Quartz")
+        add_dependencies(MaxStudio MaxQL${QL})
+    endforeach()
+    target_link_libraries(MaxQLPreview PRIVATE "-framework QuickLookUI" "-framework AVKit" "-framework AVFoundation")
+    target_link_libraries(MaxQLThumbnail PRIVATE "-framework QuickLookThumbnailing")
+endif()

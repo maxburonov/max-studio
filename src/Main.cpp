@@ -258,6 +258,13 @@ public:
         setWantsKeyboardFocus (true);
 
         connectSettings();
+        // Quick Look: a picture of the arrangement is saved with the project (Space in Finder)
+        project.snapshotForPreview = [this]
+        {
+            auto img = arrange.createComponentSnapshot (arrange.getLocalBounds(), true, 1.0f);
+            if (img.getWidth() > 1400) img = img.rescaled (1400, img.getHeight() * 1400 / img.getWidth(), Graphics::highResamplingQuality);
+            return img;
+        };
 
         // Intel-only plugins (VST3, AU, VST2): through Max Bridge (an x86-64 helper under Rosetta)
         BridgeSupport::registerFormats (project.engine.getPluginManager().pluginFormatManager);
@@ -504,6 +511,42 @@ public:
                     arrange.view.pxPerSec = 300; arrange.view.defaultTrackH = 160; arrange.view.gridBeats = 1.0; arrange.view.scrollY = 0; arrange.view.changed();
                 });
                 if (shot.contains ("nocache")) Settings::get().setValue ("perf.clipCache", false);
+                if (shot.contains ("renderview")) Timer::callAfterDelay (500, []
+                {
+                    // the render window's picture with a mix two thirds written (for screenshots)
+                    static RenderView::Wave w;
+                    w.reset (2, 44100.0, 44100 * 180);
+                    Random rnd (3);
+                    const int upto = RenderView::Wave::bins * 2 / 3;
+                    for (int i = 0; i < upto; ++i)
+                        for (int ch = 0; ch < 2; ++ch)
+                        {
+                            auto env = 0.35f + 0.45f * (float) std::abs (std::sin (i * 0.013 + ch)) * (i > 300 ? 1.0f : 0.6f);
+                            auto pk = jmin (0.98f, env * (0.75f + 0.25f * rnd.nextFloat()));
+                            w.hi[ch][i] = pk; w.lo[ch][i] = -pk * (0.9f + 0.1f * rnd.nextFloat());
+                            w.rmsSq[ch][i] = (pk * 0.42f) * (pk * 0.42f);
+                        }
+                    w.written = (int64) (44100.0 * 180 * 2 / 3);
+                    w.peak = 0.94f; w.sumSq = 0.06; w.counted = 1000; w.now[0] = 0.6f; w.now[1] = 0.5f; w.mono = false;
+                    RenderView::View v (w, "Summer Nights (Master).wav", "44.1 kHz  24-bit  3:00");
+                    v.setSize (1240, 640);
+                    auto img = v.createComponentSnapshot (v.getLocalBounds());
+                    auto f = File (SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOTFILE", "/tmp/renderview.png"));
+                    f.deleteFile();
+                    FileOutputStream o (f); PNGImageFormat png; png.writeImageToStream (img, o);
+                });
+                if (shot.contains ("rendershot")) Timer::callAfterDelay (1200, [this]
+                {
+                    auto& e = project.getEdit();
+                    te::Renderer::Parameters p (e);
+                    p.destFile = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_rendershot.wav");
+                    p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+                    p.bitDepth = 24; p.sampleRateForAudio = 44100;
+                    p.time = { te::TimePosition(), te::TimePosition::fromSeconds (14.0) };
+                    p.tracksToDo = te::toBitSet (te::getAllTracks (e));
+                    String err;
+                    RenderView::render (p, err);
+                });
                 if (shot.contains ("prefswin")) Timer::callAfterDelay (900, [this, shot]
                 {
                     if (shot.contains ("prefsMixing")) Settings::get().setValue ("prefsWin.section", "Mixing");

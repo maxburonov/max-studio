@@ -75,3 +75,7 @@
 32. [~] Settings TZ: 1-bosqich kodda (infratuzilma, yangi oyna, ~50 sozlama, pan law). Qolgani (SETTINGS.md "Not yet")
     va dizayn TZ (palitra, glow) — foydalanuvchi aytganda davom etiladi.
 33. [x] Trek ranglari palitrasi (16 rang, tur bo'yicha), glow olib tashlandi, boyroq solid tema, Settings preview. (kodda)
+34. [x] (kodda) Finder'da Space bosilganda loyiha ovozi eshitilsin va ko'rinsin (Logic kabi Quick Look); loyiha ikonkasi
+    aranjirovkani ko'rsatsin. Mac'da tekshirish kerak (app extension'lar faqat Mac build'da).
+35. [x] (kodda) Dark tema Pro Tools rangida (lavanda emas); Studio Grey o'z holicha qoldi.
+36. [x] (kodda) Render oynasi katta, jiddiy, zamonaviy: real-time waveform (peak + RMS), meterlar, dB / vaqt shkalasi.

@@ -32,17 +32,18 @@ namespace Themes
 {
     inline Palette dark()
     {
-        // deep graphite-blue, solid fills, subtle 1 px borders, no haze; blue accent only on active / selected
+        // Pro Tools style: neutral charcoal greys (no blue or lavender tint), solid fills, 1 px borders,
+        // a clear blue for selected / active things only
         Palette p;
-        p.bg0 = Colour (0xff14161b); p.bg1 = Colour (0xff171a20); p.bg2 = Colour (0xff1b1e25);
-        p.bg3 = Colour (0xff22262e); p.bg4 = Colour (0xff2a2e38);
-        p.line = Colour (0xff2a2e38); p.line2 = Colour (0xff363b47);
-        p.text = Colour (0xffe6e8ee); p.text2 = Colour (0xff9aa1b0); p.text3 = Colour (0xff5e6572);
-        p.accent = Colour (0xff4a7fe0); p.accent2 = Colour (0xff6f9bea);
-        p.topBar = Colour (0xff1b1e25); p.topText = p.text;
-        p.lcd = Colour (0xff0f1115); p.lcdText = Colour (0xffe6e8ee); p.lcdDim = Colour (0xff5e6572);
-        p.lane = Colour (0xff171a20); p.laneAlt = Colour (0xff191c23); p.ruler = Colour (0xff1e2129);
-        p.header = Colour (0xff1b1e25); p.headerSel = Colour (0xff252a36); p.sidePanel = Colour (0xff1b1e25);
+        p.bg0 = Colour (0xff1c1c1c); p.bg1 = Colour (0xff222222); p.bg2 = Colour (0xff282828);
+        p.bg3 = Colour (0xff313131); p.bg4 = Colour (0xff3b3b3b);
+        p.line = Colour (0xff353535); p.line2 = Colour (0xff444444);
+        p.text = Colour (0xffe8e8e8); p.text2 = Colour (0xffa6a6a6); p.text3 = Colour (0xff6e6e6e);
+        p.accent = Colour (0xff3b8eea); p.accent2 = Colour (0xff6aaaf0);
+        p.topBar = Colour (0xff2a2a2a); p.topText = p.text;
+        p.lcd = Colour (0xff121212); p.lcdText = Colour (0xffe8e8e8); p.lcdDim = Colour (0xff6e6e6e);
+        p.lane = Colour (0xff1f1f1f); p.laneAlt = Colour (0xff222222); p.ruler = Colour (0xff2a2a2a);
+        p.header = Colour (0xff2b2b2b); p.headerSel = Colour (0xff3a3d42); p.sidePanel = Colour (0xff262626);
         p.green = Colour (0xff34c76f); p.red = Colour (0xffe5484d); p.yellow = Colour (0xffe6a92e);
         p.mute = Colour (0xffe6a92e); p.solo = Colour (0xffe6a92e); p.rec = Colour (0xffe5484d);
         p.clipsFullColour = false;

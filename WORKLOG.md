@@ -570,3 +570,18 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   kirishlarini alohida yoqish/o'chirish, audio thread'lar soni, latency ko'rsatkichi, diagnostikani nusxalash.
 - Self-test: barcha 59 sozlama o'rnatiladi / o'qiladi / reset bo'ladi; meter hold jonli qo'llanadi — PASS.
 - Hali yo'q (SETTINGS.md oxirida): til, sync, recording rejimlari, fade default'lari va boshqalar — soxta tugma qo'yilmadi.
+
+## 85. Finder Quick Look (Logic kabi), loyiha ikonkasi, Pro Tools uslubidagi Dark, yangi render oynasi
+- Quick Look: loyiha saqlanganda (Cmd+S / Save As) uning birinchi 30 soniyasi (mono 32 kHz FLAC, ~0.5 MB) va
+  aranjirovka rasmi loyiha fayli bilan birga saqlanadi (faylning kengaytirilgan atributlarida — loyiha fayli o'zgarmaydi).
+  Finder'da Space: Max Studio Quick Look kengaytmasi rasmni ko'rsatadi va ovozni darhol chaladi (pleyer bilan).
+  Finder ikonkasi (thumbnail): loyihaning aranjirovka rasmi hujjat kartochkasida. Rasm hali bo'lmasa — yangi loyiha
+  ikonkasi (hujjat shaklida mini aranjirovka + logo). Transport o'ynab turgan paytda saqlansa, eski preview qoladi.
+  Settings > General > Saving: "Quick Look preview of projects" (o'chirsa bo'ladi).
+  Texnik: .maxs uchun UTI (uz.max.maxstudio.project) e'lon qilindi, 2 ta app extension (preview + thumbnail, arm64,
+  sandbox), build_mac.sh ularni Max Studio.app/Contents/PlugIns ga qo'yadi, imzolaydi va macOS'da ro'yxatdan o'tkazadi.
+- Dark tema: lavanda / ko'k tus olib tashlandi — Pro Tools kabi neytral ko'mir-kulrang (#1C1C1C ... #3B3B3B), ko'k faqat
+  tanlangan narsalarda. Studio Grey o'zgarmadi.
+- Render oynasi: katta (ekranning ~72%), o'lchami o'zgaradi; neytral studiya ko'rinishi; L/R to'lqin shakli
+  mastering muharriridagidek (tashqi qismi peak, ichki qattiq qismi RMS), dB setkasi va shkalasi, vaqt o'lchagichi,
+  yozish nuqtasi vaqt yorlig'i bilan, o'ng tomonda L/R meterlar (yashil / sariq / qizil), katta foiz, monospace raqamlar.
