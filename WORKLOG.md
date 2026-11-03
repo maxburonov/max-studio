@@ -555,3 +555,18 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Collect Media into Project Folder (File menyusi): loyiha tashqarisidagi audio fayllar <loyiha>/Audio ga ko'chiriladi,
   kliplar nusxaga ulanadi (Undo ulanishni qaytaradi). Self-test: tashqi fayl -> Audio papkasida, klip unga ulangan — PASS.
 - Self-test oxirida dastur ba'zan yopilmay qolardi: endi 20 s'dan keyin natija bilan o'zi chiqadi (faqat test rejimi).
+
+## 84. AI nomlash tuzatildi, Settings ikonkalari, Settings 2-bosqich
+- AI nomlash: tayyor qo'shiq (to'liq mix) tashlansa endi "Drums" / "Keys" deb nomlanmaydi: uzun, past + o'rta
+  chastota + balandlik (pitch) + yuqori chastota birga bo'lsa "bir nechta cholg'u" deb taniladi va trekka tegilmaydi.
+  Umuman: faqat ishonch >= 75% bo'lsa ikon / rang qo'yiladi; nom faqat fayl nomi aniq aytsa yoki trek nomi umumiy
+  ("Audio 3") bo'lsa o'zgaradi — haqiqiy fayl nomi saqlanadi. Self-test: sintetik qo'shiq nomlanmaydi, drum loop "drums".
+- Settings bo'limlari: harflar o'rniga macOS System Settings uslubidagi ikonkalar (rangli kvadrat, oq belgi): tishli
+  g'ildirak, faderlar, qaychi, record, play, karnay, hujjat + to'lqin, vilka, yarim doira, soat, klaviatura, spidometr, </>.
+- Uzun izohlar endi kesilmaydi (2 qatorga o'tadi).
+- Yangi sozlamalar (hammasi ishlaydi): yangi loyiha kaliti, meter peak hold va tushish tezligi, follow uslubi
+  (page / smooth), sichqoncha g'ildiragi (scroll / zoom), count-in uzunligi, render default'lari (bit, rate, dither,
+  normalise, tail, Finder), waveform keshini tozalash, plagin oynalari tepada, saqlanadigan backup soni, MIDI
+  kirishlarini alohida yoqish/o'chirish, audio thread'lar soni, latency ko'rsatkichi, diagnostikani nusxalash.
+- Self-test: barcha 59 sozlama o'rnatiladi / o'qiladi / reset bo'ladi; meter hold jonli qo'llanadi — PASS.
+- Hali yo'q (SETTINGS.md oxirida): til, sync, recording rejimlari, fade default'lari va boshqalar — soxta tugma qo'yilmadi.

@@ -793,6 +793,13 @@ namespace TrackPalette
     inline Colour forFolder (Colour c) { return c.withMultipliedBrightness (0.72f); }
 }
 
+// meter behaviour (Settings > Mixing > Meters), read by every meter on its timer
+struct MeterPrefs
+{
+    static inline std::atomic<int> holdIndex { 2 };     // off / 1 s / 1.5 s / 3 s / until clicked
+    static inline std::atomic<int> fallIndex { 1 };     // slow / normal / fast
+};
+
 // the palette (old callers index it; new tracks use TrackPalette::forNewTrack)
 inline Array<Colour> trackColours() { return TrackPalette::swatches(); }
 

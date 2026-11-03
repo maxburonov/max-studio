@@ -184,6 +184,14 @@ namespace AI
             else                              set ("perc", 0.5f, "a short hit");
             return r;
         }
+        // a finished song / full mix (bass + pitched parts + hits, long): it is not one instrument, so no guess
+        // (a single stem lacks one of these: drums have no pitch, bass no highs, a voice no lows)
+        // (when unsure this leaves the track alone, which is the safe side)
+        if (x.activeSec > 25.0 && x.low > 0.12f && x.lowMid > 0.08f && x.voiced > 0.12f && (x.high > 0.001f || x.onsetRate > 1.0f))
+        {
+            set ("audio", 0.1f, "a full mix (several instruments)");
+            return r;
+        }
         // loops and parts
         if ((x.onsetRate > 2.5f && x.voiced < 0.35f) || (x.onsetRate > 4.0f && x.voiced < 0.6f && x.low + x.high > 0.4f))
         {
@@ -248,6 +256,13 @@ namespace AI
     }
 
     // a name the user did not really choose ("Audio 3", "Track 2", "untitled", the file's own name...)
+    inline bool isGenericName (te::AudioTrack& t)
+    {
+        auto n = t.getName().trim();
+        return n.isEmpty() || n.matchesWildcard ("Audio*", true) || n.matchesWildcard ("Track*", true) || n.matchesWildcard ("untitled*", true)
+               || n.matchesWildcard ("Recording*", true) || n.containsOnly ("0123456789 ");
+    }
+
     inline bool isDefaultName (te::AudioTrack& t, te::WaveAudioClip* c)
     {
         auto n = t.getName().trim();
@@ -273,8 +288,11 @@ namespace AI
             auto c = mainClipOf (*t);
             if (c == nullptr) continue;
             auto r = classify (edit.engine, c->getOriginalFile());
-            if (r.kind == "audio") { lines.add (t->getName() + ": not sure"); continue; }
-            if (renameAll || isDefaultName (*t, c))
+            // only a sure answer changes anything: a guess is worse than nothing (a song named "Drums")
+            if (r.kind == "audio" || r.confidence < 0.75f) { lines.add (t->getName() + ": not sure (" + r.why + "), left as it is"); continue; }
+            // the name: from a clear file name, or when the track has a generic name ("Audio 3"); a real file name stays
+            const bool fromFileName = r.why == "the file name";
+            if (renameAll || (fromFileName ? isDefaultName (*t, c) : isGenericName (*t)))
             {
                 auto base = r.name, n = base;
                 for (int k = 2; n != t->getName() && used[n] > 0; ++k) n = base + " " + String (k);

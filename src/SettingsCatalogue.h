@@ -12,6 +12,8 @@ namespace Prefs
         std::function<void (const String&)> status;
         std::function<File()> backupsFolder;
         std::function<void()> recolour;                                    // Track > Re-colour Tracks by Type
+        std::function<void()> clearCache;                                  // waveform pictures
+        std::function<String()> diagnostics;                               // text for a bug report
     };
     inline Ctx& ctx() { static Ctx c; return c; }
 
@@ -65,6 +67,7 @@ namespace Prefs
         }
         add (choice ("new.timeSig", "General", "New projects", "Time signature", "The time signature a new project starts with",
                      { "4/4", "3/4", "6/8", "2/4", "5/4", "7/8", "12/8" }, 0));
+        add (choice ("new.key", "General", "New projects", "Key", "The key a new project starts in (the display and AI tools use it)", { "Not set", "C major", "C# major", "D major", "Eb major", "E major", "F major", "F# major", "G major", "Ab major", "A major", "Bb major", "B major", "C minor", "C# minor", "D minor", "Eb minor", "E minor", "F minor", "F# minor", "G minor", "Ab minor", "A minor", "Bb minor", "B minor" }, 0));
         {
             Def d; d.key = "projects.folder"; d.section = "General"; d.group = "New projects"; d.label = "Projects folder";
             d.help = "Where Save puts a new project first (default: Music / Max Studio / Projects)";
@@ -105,6 +108,17 @@ namespace Prefs
             d.keywords = { "lufs", "master", "meter" };
             add (d);
         }
+        {
+            auto d = choice ("meter.peakHold", "Mixing", "Meters", "Peak hold", "How long the peak line stays before it falls",
+                             { "Off", "1 s", "1.5 s", "3 s", "Until clicked" }, 2);
+            d.apply = [] (const var& v) { MeterPrefs::holdIndex = (int) v; };
+            add (d);
+        }
+        {
+            auto d = choice ("meter.falloff", "Mixing", "Meters", "Meter fall-off", "How fast the level bars come down", { "Slow", "Normal", "Fast" }, 1);
+            d.apply = [] (const var& v) { MeterPrefs::fallIndex = (int) v; };
+            add (d);
+        }
 
         //============================================================================== Editing
         add (toggle ("smartTool", "Editing", "Tools", "Smart Tool", "The place on a clip picks the job: fades, trim, select, move", true));
@@ -114,6 +128,12 @@ namespace Prefs
         add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "New projects start with snapping on", true));
         add (choice ("edit.grid", "Editing", "Grid", "Grid size", "The grid new projects start with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
         add (toggle ("view.follow", "Editing", "Grid", "Follow the playhead", "The view scrolls along while playing (F toggles)", true));
+        {
+            auto d = choice ("view.followMode", "Editing", "Grid", "Follow style", "Page: jumps near the edge. Smooth: the playhead stays in the middle", { "Page", "Smooth" }, 0);
+            d.unavailable = [&s] { return s.getBool ("view.follow") ? String() : String ("Follow the playhead is off"); };
+            add (d);
+        }
+        add (choice ("view.wheel", "Editing", "Grid", "Mouse wheel", "Zoom: the plain wheel zooms at the mouse, Cmd + wheel scrolls", { "Scroll", "Zoom" }, 0));
         add (number ("track.height", "Editing", "Tracks", "Track height", "Height of a track that was not resized by hand", 62, 28, 220, 2, "px"));
         add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it", true));
         add (choice ("dropMulti", "Editing", "Tracks", "Several files dropped at once", "Where they go on the timeline",
@@ -140,6 +160,7 @@ namespace Prefs
             add (d);
         }
         add (toggle ("metronome.accent", "Recording", "Metronome", "Accent the first beat in new projects", "A higher click on every bar's downbeat", true));
+        add (choice ("countIn.length", "Recording", "Count-in", "Count-in length", "When count-in is switched on (right-click Record)", { "1 bar", "2 bars", "1 beat", "2 beats" }, 0));
 
         //============================================================================== Playback
         add (toggle ("returnOnStop", "Playback", "Transport", "Return to start position on stop", "Like Cubase: Stop sends the playhead back to where play started", true));
@@ -166,15 +187,25 @@ namespace Prefs
             d.help = "Tokens: $project $region $track $date"; d.type = T::text; d.def = String ("$project $region");
             add (d);
         }
+        add (choice ("render.bits", "Audio files", "Render", "Bit depth", "WAV / AIFF renders", { "16-bit", "24-bit", "32-bit float" }, 1));
+        add (choice ("render.rate", "Audio files", "Render", "Sample rate", "Of rendered files", { "Project / device", "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz" }, 0));
+        add (toggle ("render.dither", "Audio files", "Render", "Dither 16-bit renders", "Adds a tiny noise that hides the quantising distortion", true));
+        add (choice ("render.level", "Audio files", "Render", "Normalise", "Level of rendered files",
+                     { "Off", "Peak -0.1 dB", "Peak -1 dB", "-14 LUFS", "-16 LUFS", "-9 LUFS", "-23 LUFS" }, 0));
+        add (choice ("render.tail", "Audio files", "Render", "Tail", "Extra time after the end for reverb / delay tails", { "None", "1 s", "2 s", "4 s", "8 s" }, 0));
+        add (toggle ("render.reveal", "Audio files", "Render", "Show in Finder when done", "Opens the folder of the rendered file", true));
         add (choice ("stretch.default", "Audio files", "Time stretch", "Stretch algorithm", "For new stretching on instruments and mixes",
                      { "Polyphonic HQ", "Polyphonic light", "Beats" }, 0));
         add (toggle ("stretch.voiceSoloist", "Audio files", "Time stretch", "Voices use Soloist", "Vocal tracks get the monophonic voice algorithm (no phasiness)", true));
+        add (action ("media.clearCache", "Audio files", "Waveforms", "Waveform cache", "Pictures of waveforms are made again when needed",
+                     "Clear", [] { if (ctx().clearCache) ctx().clearCache(); }));
 
         //============================================================================== Plugins
         add (toggle ("bridge.enabled", "Plugins", "Intel plugins", "Run Intel-only plugins (Max Bridge)", "In their own Rosetta process, so they load on Apple Silicon", true));
         add (action ("bridge.unblock", "Plugins", "Intel plugins", "Blocked plugins", "Plugins that crashed while being scanned are skipped",
                      "Allow all again", [] { File (Settings::appDataDir().getChildFile ("bridge-blacklist.txt")).deleteFile(); if (ctx().status) ctx().status ("Blocked plugins will be scanned again"); }));
         add (choice ("quickFxSort", "Plugins", "Quick FX", "Quick FX order", "How the Quick FX window lists plugins", { "By type", "A-Z", "My order" }, 0));
+        add (toggle ("plugins.onTop", "Plugins", "Plugin windows", "Plugin windows stay on top", "While Max Studio is in front; off: they can go behind the main window", true));
         add (embed ("plugins.list", "Plugins", "Plugin list", "Installed plugins (scan, remove, sort)", "plugins", 380));
 
         //============================================================================== Appearance
@@ -218,9 +249,11 @@ namespace Prefs
         add (number ("backupMinutes", "Backups", "Automatic backups", "Back up every", "A copy of the project is kept in its Backups folder", 5, 1, 60, 1, "min"));
         add (action ("backups.open", "Backups", "Automatic backups", "Backups folder", "Unsaved projects: Music / Max Studio / Unsaved Backups",
                      String (juce::CharPointer_UTF8 ("Show in Finder")), [] { if (ctx().backupsFolder) ctx().backupsFolder().revealToUser(); }));
+        add (number ("backups.keep", "Backups", "Automatic backups", "Backups kept per project", "Older ones are deleted", 50, 1, 500, 1, "copies"));
 
         //============================================================================== Controllers
         add (embed ("controllers", "Controllers", "Control surfaces and MIDI", "FaderPort, MIDI Learn, MIDI monitor", "controllers", 540));
+        add (embed ("midi.inputs", "Controllers", "MIDI inputs", "MIDI keyboards and controllers (switch one off to ignore it)", "midiInputs", 150));
         add (embed ("shortcuts", "Controllers", "Keyboard shortcuts", "Every command and its keys (click a key to change it)", "shortcuts", 460));
 
         //============================================================================== Performance
@@ -235,10 +268,20 @@ namespace Prefs
             add (d);
         }
         add (toggle ("perf.clipCache", "Performance", "Drawing", "Cache clip pictures", "Clips are drawn once and reused while scrolling", true));
+        {
+            StringArray cores { "All (" + String (SystemStats::getNumCpus()) + ")" };
+            for (int i = 1; i < SystemStats::getNumCpus(); ++i) cores.add (String (i));
+            auto d = choice ("perf.cpus", "Performance", "Audio engine", "Audio threads", "Cores the audio engine may use (fewer leaves room for other apps)", cores, 0);
+            d.restart = true;
+            add (d);
+        }
+        add (embed ("perf.latency", "Performance", "Latency", "Latency now", "latency", 70));
 
         //============================================================================== Advanced
         add (action ("adv.log", "Advanced", "Diagnostics", "Logs and crash reports", "bridge.log, render.log, crash-*.txt",
                      String (juce::CharPointer_UTF8 ("Show in Finder")), [] { Settings::appDataDir().revealToUser(); }));
+        add (action ("adv.copyDiag", "Advanced", "Diagnostics", "Copy diagnostics", "System, audio device, plugin count and settings (no personal paths), for a bug report",
+                     "Copy", [] { if (ctx().diagnostics) { SystemClipboard::copyTextToClipboard (ctx().diagnostics()); if (ctx().status) ctx().status ("Diagnostics copied"); } }));
         add (action ("adv.export", "Advanced", "Settings file", "Export settings", "Save every setting to a file (to move to another Mac)",
                      String (juce::CharPointer_UTF8 ("Export\xe2\x80\xa6")), []
                      {

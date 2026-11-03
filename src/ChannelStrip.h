@@ -105,11 +105,15 @@ private:
             float db = -100.0f;
             if (measurer != nullptr) db = client.getAndClearAudioLevel (ch).dB;
             // ballistics
+            // (Settings > Mixing > Meters: fall-off speed and peak hold)
+            const float fall[] = { 1.2f, 2.4f, 4.8f };
+            const double hold[] = { 0.0, 1000.0, 1500.0, 3000.0, 1.0e12 };
+            const auto holdMs = hold[jlimit (0, 4, MeterPrefs::holdIndex.load())];
             if (db > level[ch]) level[ch] = db;
-            else                level[ch] = jmax (-100.0f, level[ch] - 2.4f);
+            else                level[ch] = jmax (-100.0f, level[ch] - fall[jlimit (0, 2, MeterPrefs::fallIndex.load())]);
 
             if (db >= peak[ch]) { peak[ch] = db; peakTime[ch] = now; peakHoldDb[ch] = db; }
-            else if (now - peakTime[ch] > 1500.0) peak[ch] = jmax (-100.0f, peak[ch] - 3.0f);
+            else if (now - peakTime[ch] > holdMs) peak[ch] = jmax (-100.0f, peak[ch] - 3.0f);
         }
         // only redraw what is on screen and actually moving (a silent or hidden meter costs nothing)
         bool still = level[0] <= -99.0f && level[1] <= -99.0f && peak[0] <= -99.0f && peak[1] <= -99.0f;

@@ -77,6 +77,141 @@ namespace PrefsUI
     };
 
     //==============================================================================
+    // Section icons in the macOS System Settings style: a white glyph on a coloured rounded square
+    inline Colour sectionColour (const String& s)
+    {
+        static const std::map<String, uint32> c { { "General", 0xff8e8e93 }, { "Mixing", 0xffff9500 }, { "Editing", 0xff007aff },
+                                                  { "Recording", 0xffff3b30 }, { "Playback", 0xff34c759 }, { "Audio", 0xffff2d55 },
+                                                  { "Audio files", 0xff5856d6 }, { "Plugins", 0xffaf52de }, { "Appearance", 0xff3a3a3c },
+                                                  { "Backups", 0xff30b0c7 }, { "Controllers", 0xffff9f0a }, { "Performance", 0xff32ade6 },
+                                                  { "Advanced", 0xff636366 } };
+        auto it = c.find (s);
+        return Colour (it != c.end() ? it->second : 0xff8e8e93);
+    }
+
+    inline void drawSectionIcon (Graphics& g, Rectangle<float> r, const String& s, bool onAccent = false)
+    {
+        g.setColour (onAccent ? Colours::white.withAlpha (0.22f) : sectionColour (s));
+        g.fillRoundedRectangle (r, r.getWidth() * 0.24f);
+        auto a = r.reduced (r.getWidth() * 0.2f);
+        const float w = a.getWidth(), lw = jmax (1.3f, w * 0.11f);
+        auto pt = [&] (float x, float y) { return Point<float> (a.getX() + x * w, a.getY() + y * a.getHeight()); };
+        g.setColour (Colours::white);
+        Path p;
+        PathStrokeType stroke (lw, PathStrokeType::curved, PathStrokeType::rounded);
+        if (s == "General")                         // gear
+        {
+            auto c = a.getCentre();
+            for (int i = 0; i < 8; ++i)
+            {
+                Path tooth; tooth.addRoundedRectangle (-w * 0.09f, -w * 0.5f, w * 0.18f, w * 0.22f, w * 0.04f);
+                p.addPath (tooth, AffineTransform::rotation (MathConstants<float>::twoPi * (float) i / 8.0f).translated (c));
+            }
+            p.addEllipse (a.reduced (w * 0.14f));
+            g.fillPath (p);
+            g.setColour (onAccent ? P().accent.interpolatedWith (Colours::white, 0.22f) : sectionColour (s));
+            g.fillEllipse (a.reduced (w * 0.34f));
+        }
+        else if (s == "Mixing")                     // three faders
+        {
+            for (int i = 0; i < 3; ++i)
+            {
+                auto x = 0.18f + 0.32f * (float) i;
+                g.drawLine (Line<float> (pt (x, 0.02f), pt (x, 0.98f)), lw * 0.7f);
+                auto y = i == 0 ? 0.3f : (i == 1 ? 0.65f : 0.42f);
+                g.fillRoundedRectangle (Rectangle<float> (w * 0.26f, w * 0.16f).withCentre (pt (x, y)), w * 0.05f);
+            }
+        }
+        else if (s == "Editing")                    // scissors
+        {
+            g.drawEllipse (Rectangle<float> (w * 0.32f, w * 0.32f).withCentre (pt (0.24f, 0.78f)), lw);
+            g.drawEllipse (Rectangle<float> (w * 0.32f, w * 0.32f).withCentre (pt (0.76f, 0.78f)), lw);
+            p.startNewSubPath (pt (0.34f, 0.66f)); p.lineTo (pt (0.8f, 0.0f));
+            p.startNewSubPath (pt (0.66f, 0.66f)); p.lineTo (pt (0.2f, 0.0f));
+            g.strokePath (p, stroke);
+        }
+        else if (s == "Recording")                  // record
+        {
+            g.drawEllipse (a.reduced (lw * 0.5f), lw);
+            g.fillEllipse (a.reduced (w * 0.25f));
+        }
+        else if (s == "Playback")                   // play
+        {
+            p.addTriangle (pt (0.22f, 0.08f), pt (0.22f, 0.92f), pt (0.92f, 0.5f));
+            g.fillPath (p);
+        }
+        else if (s == "Audio")                      // speaker with waves
+        {
+            p.startNewSubPath (pt (0.02f, 0.36f)); p.lineTo (pt (0.22f, 0.36f)); p.lineTo (pt (0.46f, 0.12f));
+            p.lineTo (pt (0.46f, 0.88f)); p.lineTo (pt (0.22f, 0.64f)); p.lineTo (pt (0.02f, 0.64f)); p.closeSubPath();
+            g.fillPath (p);
+            for (int i = 0; i < 2; ++i)
+            {
+                Path arc; auto rad = w * (0.18f + 0.18f * (float) i);
+                arc.addCentredArc (pt (0.5f, 0.5f).x, pt (0.5f, 0.5f).y, rad, rad, 0.0f, 0.75f, 2.39f, true);
+                g.strokePath (arc, stroke);
+            }
+        }
+        else if (s == "Audio files")                // document with a waveform
+        {
+            auto d = Rectangle<float> (pt (0.14f, 0.0f), pt (0.86f, 1.0f));
+            g.drawRoundedRectangle (d, w * 0.08f, lw);
+            const float hs[] = { 0.12f, 0.3f, 0.2f, 0.36f, 0.16f };
+            for (int i = 0; i < 5; ++i)
+            {
+                auto x = 0.3f + 0.1f * (float) i;
+                g.drawLine (Line<float> (pt (x, 0.5f - hs[i]), pt (x, 0.5f + hs[i])), lw * 0.75f);
+            }
+        }
+        else if (s == "Plugins")                    // plug
+        {
+            g.fillRoundedRectangle (Rectangle<float> (pt (0.2f, 0.32f), pt (0.8f, 0.72f)), w * 0.1f);
+            g.drawLine (Line<float> (pt (0.36f, 0.0f), pt (0.36f, 0.32f)), lw);
+            g.drawLine (Line<float> (pt (0.64f, 0.0f), pt (0.64f, 0.32f)), lw);
+            g.drawLine (Line<float> (pt (0.5f, 0.72f), pt (0.5f, 1.0f)), lw);
+        }
+        else if (s == "Appearance")                 // half-filled circle
+        {
+            g.drawEllipse (a.reduced (lw * 0.5f), lw);
+            p.addPieSegment (a.reduced (lw * 0.5f), MathConstants<float>::pi, MathConstants<float>::twoPi, 0.0f);
+            g.fillPath (p);
+        }
+        else if (s == "Backups")                    // clock with an arrow around it
+        {
+            Path arc; auto c = a.getCentre(); auto rad = w * 0.44f;
+            arc.addCentredArc (c.x, c.y, rad, rad, 0.0f, -2.2f, 2.6f, true);
+            g.strokePath (arc, stroke);
+            Path head; auto tip = Point<float> (c.x + rad * std::sin (-2.2f), c.y - rad * std::cos (-2.2f));
+            head.addTriangle (tip.translated (-w * 0.2f, -w * 0.02f), tip.translated (w * 0.06f, -w * 0.16f), tip.translated (w * 0.04f, w * 0.14f));
+            g.fillPath (head);
+            g.drawLine (Line<float> (c, pt (0.5f, 0.22f)), lw);
+            g.drawLine (Line<float> (c, pt (0.7f, 0.6f)), lw);
+        }
+        else if (s == "Controllers")                // keyboard
+        {
+            auto k = Rectangle<float> (pt (0.0f, 0.12f), pt (1.0f, 0.88f));
+            g.drawRoundedRectangle (k, w * 0.06f, lw * 0.9f);
+            for (int i = 1; i < 4; ++i) g.drawLine (Line<float> (pt (0.25f * (float) i, 0.5f), pt (0.25f * (float) i, 0.88f)), lw * 0.6f);
+            for (float x : { 0.25f, 0.5f, 0.75f }) g.fillRect (Rectangle<float> (w * 0.12f, a.getHeight() * 0.36f).withCentre (pt (x, 0.32f)));
+        }
+        else if (s == "Performance")                // gauge
+        {
+            Path arc; auto c = pt (0.5f, 0.62f); auto rad = w * 0.46f;
+            arc.addCentredArc (c.x, c.y, rad, rad, 0.0f, -2.2f, 2.2f, true);
+            g.strokePath (arc, stroke);
+            g.drawLine (Line<float> (c, pt (0.78f, 0.3f)), lw);
+            g.fillEllipse (Rectangle<float> (w * 0.18f, w * 0.18f).withCentre (c));
+        }
+        else                                        // Advanced: </>
+        {
+            p.startNewSubPath (pt (0.3f, 0.2f)); p.lineTo (pt (0.04f, 0.5f)); p.lineTo (pt (0.3f, 0.8f));
+            p.startNewSubPath (pt (0.7f, 0.2f)); p.lineTo (pt (0.96f, 0.5f)); p.lineTo (pt (0.7f, 0.8f));
+            p.startNewSubPath (pt (0.58f, 0.08f)); p.lineTo (pt (0.42f, 0.92f));
+            g.strokePath (p, stroke);
+        }
+    }
+
+    //==============================================================================
     // one setting
     class Row : public Component
     {
@@ -168,10 +303,18 @@ namespace PrefsUI
             ignoreUnused (st);
         }
 
-        int preferredHeight() const
+        // the explanation wraps onto a second line when it is long (never cut off)
+        int helpLines (int width) const
+        {
+            auto avail = width - 32 - controlWidth() - 70;
+            const auto why = def.unavailable ? def.unavailable() : String();
+            auto tw = GlyphArrangement::getStringWidthInt (font (11.5f), why.isNotEmpty() ? why : def.help);
+            return tw > avail && avail > 50 ? 2 : 1;
+        }
+        int preferredHeight (int width) const
         {
             if (def.type == Prefs::Type::embed) return def.height + 34;
-            return 54 + (warningText().isNotEmpty() ? 16 : 0);
+            return 54 + (helpLines (width) - 1) * 15 + (warningText().isNotEmpty() ? 16 : 0);
         }
 
         void refresh()
@@ -212,11 +355,13 @@ namespace PrefsUI
             const auto why = def.unavailable ? def.unavailable() : String();
             g.setColour (P().text3);
             g.setFont (font (11.5f));
-            g.drawText (why.isNotEmpty() ? why : def.help, r.withTrimmedRight (controlWidth() + 70).withTrimmedTop (30).withHeight (16), Justification::centredLeft, true);
+            const int lines = helpLines (getWidth());
+            g.drawFittedText (why.isNotEmpty() ? why : def.help, r.withTrimmedRight (controlWidth() + 70).withTrimmedTop (30).withHeight (15 * lines + 1),
+                              Justification::topLeft, lines, 1.0f);
             if (auto w = warningText(); w.isNotEmpty())
             {
                 g.setColour (Colour (0xffe6a92e));
-                g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x9a\xa0 ")) + w, r.withTrimmedTop (46).withHeight (16), Justification::centredLeft, true);
+                g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x9a\xa0 ")) + w, r.withTrimmedTop (31 + 15 * helpLines (getWidth())).withHeight (16), Justification::centredLeft, true);
             }
         }
 
@@ -295,7 +440,7 @@ namespace PrefsUI
         int layout (int width)
         {
             int y = 34;
-            for (auto* r : rows) { r->setBounds (0, y, width, r->preferredHeight()); y += r->preferredHeight(); }
+            for (auto* r : rows) { auto h = r->preferredHeight (width); r->setBounds (0, y, width, h); y += h; }
             setSize (width, y + 6);
             return getHeight();
         }
@@ -350,11 +495,7 @@ namespace PrefsUI
                 if (sel) { g.setColour (P().accent); g.fillRoundedRectangle (r.toFloat(), 8.0f); }
                 else if (i == hover) { g.setColour (P().text.withAlpha (0.06f)); g.fillRoundedRectangle (r.toFloat(), 8.0f); }
                 auto icon = r.removeFromLeft (34).withSizeKeepingCentre (22, 22).toFloat();
-                g.setColour (sel ? Colours::white.withAlpha (0.25f) : iconColour (i).withAlpha (0.9f));
-                g.fillRoundedRectangle (icon, 6.0f);
-                g.setColour (Colours::white);
-                g.setFont (font (11.0f, true));
-                g.drawText (sections[i].substring (0, 1), icon, Justification::centred);
+                drawSectionIcon (g, icon, sections[i]);
                 g.setColour (sel ? Colours::white : P().text);
                 g.setFont (font (13.0f, sel));
                 g.drawText (sections[i], r.withTrimmedLeft (4), Justification::centredLeft);
@@ -596,5 +737,76 @@ namespace PrefsUI
         }
     private:
         void changeListenerCallback (ChangeBroadcaster*) override { repaint(); }
+    };
+
+    //==============================================================================
+    // the MIDI inputs: a switch for each (an input switched off is ignored by Max Studio)
+    class MidiInputsPanel : public Component, private Timer
+    {
+    public:
+        explicit MidiInputsPanel (te::Engine& e) : engine (e) { rebuild(); startTimerHz (1); }
+        void rebuild()
+        {
+            switches.clear(); names.clear();
+            auto& dm = engine.getDeviceManager();
+            for (int i = 0; i < dm.getNumMidiInDevices(); ++i)
+                if (auto d = dm.getMidiInDevice (i))
+                {
+                    auto* sw = switches.add (new Switch());
+                    sw->setToggleState (d->isEnabled(), dontSendNotification);
+                    auto name = d->getName();
+                    sw->onClick = [this, name, sw]
+                    {
+                        auto& m = engine.getDeviceManager();
+                        for (int k = 0; k < m.getNumMidiInDevices(); ++k)
+                            if (auto dd = m.getMidiInDevice (k); dd != nullptr && dd->getName() == name) dd->setEnabled (sw->getToggleState());
+                    };
+                    addAndMakeVisible (sw);
+                    names.add (name);
+                }
+            lastCount = names.size();
+            resized(); repaint();
+        }
+        void paint (Graphics& g) override
+        {
+            g.setFont (font (12.5f));
+            if (names.isEmpty()) { g.setColour (P().text3); g.drawText ("No MIDI input is connected", getLocalBounds().withHeight (30), Justification::centredLeft); return; }
+            g.setColour (P().text);
+            for (int i = 0; i < names.size(); ++i) g.drawText (names[i], 0, i * 30, getWidth() - 60, 30, Justification::centredLeft, true);
+        }
+        void resized() override { for (int i = 0; i < switches.size(); ++i) switches[i]->setBounds (getWidth() - 48, i * 30 + 2, 44, 26); }
+    private:
+        te::Engine& engine;
+        OwnedArray<Switch> switches;
+        StringArray names;
+        int lastCount = 0;
+        void timerCallback() override { if (engine.getDeviceManager().getNumMidiInDevices() != lastCount) rebuild(); }   // plugged in / out
+    };
+
+    //==============================================================================
+    // input, output and round-trip latency of the audio device now
+    class LatencyPanel : public Component, private Timer
+    {
+    public:
+        explicit LatencyPanel (te::Engine& e) : engine (e) { startTimerHz (2); }
+        void paint (Graphics& g) override
+        {
+            auto& dm = engine.getDeviceManager().deviceManager;
+            auto* d = dm.getCurrentAudioDevice();
+            g.setFont (font (12.5f));
+            if (d == nullptr || d->getCurrentSampleRate() <= 0) { g.setColour (P().text3); g.drawText ("No audio device is running", getLocalBounds(), Justification::centredLeft); return; }
+            auto sr = d->getCurrentSampleRate();
+            auto buf = d->getCurrentBufferSizeSamples();
+            auto inMs = 1000.0 * (d->getInputLatencyInSamples() + buf) / sr, outMs = 1000.0 * (d->getOutputLatencyInSamples() + buf) / sr;
+            String line = "Input " + String (inMs, 1) + " ms   Output " + String (outMs, 1) + " ms   Round trip " + String (inMs + outMs, 1) + " ms";
+            g.setColour (P().text); g.drawText (line, getLocalBounds().removeFromTop (24), Justification::centredLeft);
+            g.setColour (P().text3); g.setFont (font (11.0f));
+            g.drawText (d->getName() + ", " + String (sr / 1000.0, 1) + " kHz, buffer " + String (buf) + " samples"
+                        + (buf <= 64 ? String ("  -  a very small buffer: clicks are likely on big projects") : String()),
+                        getLocalBounds().withTrimmedTop (26).removeFromTop (20), Justification::centredLeft, true);
+        }
+    private:
+        te::Engine& engine;
+        void timerCallback() override { repaint(); }
     };
 }

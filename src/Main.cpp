@@ -1251,6 +1251,33 @@ public:
         c.edit = [this] { return &project.getEdit(); };
         c.status = [this] (const String& t) { setStatus (t); };
         c.backupsFolder = [this] { return project.backupDirForProject(); };
+        c.clearCache = [this]
+        {
+            project.engine.getAudioFileManager().getAudioThumbnailCache().clear();
+            int n = 0;
+            for (auto& f : project.engine.getTemporaryFileManager().getThumbnailsFolder().findChildFiles (File::findFiles, true))
+                if (f.deleteFile()) ++n;
+            arrange.repaintClips();
+            setStatus ("Waveform cache cleared (" + String (n) + " files); waveforms are drawn again as needed");
+        };
+        c.diagnostics = [this]
+        {
+            auto& dm = project.engine.getDeviceManager().deviceManager;
+            String t;
+            t << "Max Studio diagnostics " << Time::getCurrentTime().toString (true, true) << "\n"
+              << "OS: " << SystemStats::getOperatingSystemName() << ", CPU: " << SystemStats::getCpuModel() << " (" << SystemStats::getNumCpus() << " cores), RAM "
+              << SystemStats::getMemorySizeInMegabytes() << " MB\n";
+            if (auto* d = dm.getCurrentAudioDevice())
+                t << "Audio: " << d->getTypeName() << " / " << d->getName() << ", " << d->getCurrentSampleRate() << " Hz, buffer " << d->getCurrentBufferSizeSamples()
+                  << ", latency in " << d->getInputLatencyInSamples() << " out " << d->getOutputLatencyInSamples() << " samples\n";
+            else t << "Audio: no device\n";
+            t << "Plugins known: " << project.engine.getPluginManager().knownPluginList.getNumTypes() << "\n"
+              << "Tracks: " << te::getAudioTracks (project.getEdit()).size() << "\n\nSettings (changed from default):\n";
+            for (auto& d : Prefs::S().all())
+                if (! Prefs::S().isDefault (d.key) && d.type != Prefs::Type::folder && d.type != Prefs::Type::text)
+                    t << "  " << d.key << " = " << Prefs::S().get (d.key).toString() << "\n";
+            return t;
+        };
         c.recolour = [this]
         {
             auto n = TrackHelpers::recolourByType (project.getEdit());
@@ -1269,6 +1296,8 @@ public:
             if (page == "controllers") return std::make_unique<ControllersPanel> (project);
             if (page == "shortcuts") return std::make_unique<KeyMappingEditorComponent> (*commands.getKeyMappings(), true);
             if (page == "palette") return std::make_unique<PrefsUI::PaletteEditor>();
+            if (page == "midiInputs") return std::make_unique<PrefsUI::MidiInputsPanel> (project.engine);
+            if (page == "latency") return std::make_unique<PrefsUI::LatencyPanel> (project.engine);
             if (page == "preview") return std::make_unique<PrefsUI::ThemePreview>();
             return {};
         };
@@ -2271,6 +2300,78 @@ public:
                 }
             }
             check (ok, "Export MIDI, track templates, Find Track, Bounce in Place: " + info);
+        }
+        // every setting: set to a non-default value, read back, reset to default (and the apply functions run)
+        {
+            auto& st = Prefs::S();
+            int n = 0, bad = 0; String which;
+            for (auto& d : st.all())
+            {
+                if (d.type == Prefs::Type::action || d.type == Prefs::Type::embed || d.type == Prefs::Type::folder || d.key == "theme2" || d.key == "ui.scale") continue;
+                var v;
+                switch (d.type)
+                {
+                    case Prefs::Type::toggle: v = ! (bool) d.def; break;
+                    case Prefs::Type::choice: v = ((int) d.def + 1) % jmax (2, d.choices.size()); break;
+                    case Prefs::Type::number: v = jlimit (d.min, d.max, (double) d.def + d.step) == (double) d.def ? d.min : jlimit (d.min, d.max, (double) d.def + d.step); break;
+                    default: v = String ("test value"); break;
+                }
+                st.set (d.key, v);
+                bool okSet = st.get (d.key) == v || (d.type == Prefs::Type::number && std::abs ((double) st.get (d.key) - (double) v) < 1.0e-9);
+                st.reset (d.key);
+                bool okReset = st.isDefault (d.key);
+                if (! okSet || ! okReset) { ++bad; which << d.key << " "; }
+                ++n;
+            }
+            // and a few behaviours: meter hold, wheel / follow read live
+            st.set ("meter.peakHold", 0);
+            bool meterOk = MeterPrefs::holdIndex.load() == 0;
+            st.reset ("meter.peakHold");
+            meterOk = meterOk && MeterPrefs::holdIndex.load() == 2;
+            check (bad == 0 && n > 50 && meterOk, "all " + String (n) + " settings set / read / reset" + (bad > 0 ? ", failing: " + which : String())
+                                                   + ", meter peak hold applied live: " + String (meterOk ? "yes" : "NO"));
+        }
+        // AI naming on drop: a finished song (drums + bass + a sung line) is NOT called "Drums" or "Keys"; a drum loop still is
+        {
+            auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_ai"); dir.createDirectory();
+            auto write = [] (const File& f, double secs, std::function<float (int)> gen)
+            {
+                f.deleteFile();
+                WavAudioFormat wav;
+                std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+                AudioBuffer<float> b (1, (int) (secs * 44100));
+                for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, jlimit (-0.99f, 0.99f, gen (i)));
+                if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            };
+            Random rnd (7);
+            auto kick = [] (int i) { auto ph = i % 22050; return ph < 6000 ? 0.8f * std::exp (-ph / 1500.0f) * (float) std::sin (MathConstants<double>::twoPi * (50.0 + 80.0 * std::exp (-ph / 800.0)) * ph / 44100.0) : 0.0f; };
+            auto hat = [&rnd] (int i) { auto ph = (i + 11025) % 11025; return ph < 2500 ? 0.6f * std::exp (-ph / 500.0f) * (rnd.nextFloat() * 2.0f - 1.0f) : 0.0f; };
+            auto bass = [] (int i) { const double notes[] = { 41.2, 49.0, 55.0, 36.7 }; auto f = notes[(i / 88200) % 4]; return 0.35f * (float) std::sin (MathConstants<double>::twoPi * f * i / 44100.0); };
+            auto voice = [] (int i)
+            {
+                const double notes[] = { 220.0, 246.9, 261.6, 293.7, 261.6, 246.9 };
+                auto n = (i / 33075) % 6;
+                auto f = notes[n] * (1.0 + 0.012 * std::sin (MathConstants<double>::twoPi * 5.5 * i / 44100.0));
+                static double ph = 0; ph += f / 44100.0;
+                return 0.25f * (float) (std::sin (MathConstants<double>::twoPi * ph) + 0.3 * std::sin (MathConstants<double>::twoPi * 2.0 * ph));
+            };
+            auto song = dir.getChildFile ("Summer Nights Final Master.wav");
+            write (song, 40.0, [&] (int i) { return kick (i) + hat (i) + bass (i) + voice (i) + 0.05f * (rnd.nextFloat() * 2.0f - 1.0f); });   // + cymbal / air
+            auto loop = dir.getChildFile ("groove_take3.wav");
+            write (loop, 8.0, [&] (int i) { return kick (i) + hat (i) + (i % 22050 == 11025 ? 0.0f : 0.0f); });
+            auto rs = AI::classify (project.engine, song), rl = AI::classify (project.engine, loop);
+
+
+
+            // and through the drop path: the song's track keeps its own name
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+            t->setName (song.getFileNameWithoutExtension());
+            t->insertWaveClip ("song", song, { { te::TimePosition(), te::TimeDuration::fromSeconds (40.0) }, {} }, false);
+            AI::nameTracks (e, { t.get() }, false);
+            bool kept = t->getName() == song.getFileNameWithoutExtension();
+            t->state.getParent().removeChild (t->state, nullptr);
+            check (rs.kind == "audio" && rl.kind == "drums" && kept,
+                   "AI naming: a song stays unnamed (" + rs.why + "), a drum loop is '" + rl.kind + "', the song track keeps its name: " + String (kept ? "yes" : "NO"));
         }
         // Settings: pan law in the engine (centre level for each law), project override, reset, search, migration
         {

@@ -2762,7 +2762,10 @@ private:
     {
         auto& tr = project.getEdit().getTransport();
         auto x = (float) view.secToX (tr.getPosition().inSeconds());
-        if (tr.isPlaying() && view.autoScroll && (x > getWidth() * 0.85f || x < 0) && onFollow)
+        // follow the playhead: page by page (jump near the right edge) or smooth (the playhead stays in the middle)
+        const bool smooth = Settings::get().getIntValue ("view.followMode", 0) == 1;
+        if (tr.isPlaying() && view.autoScroll && onFollow
+            && (smooth ? std::abs (x - getWidth() * 0.5f) > 1.0f : (x > getWidth() * 0.85f || x < 0)))
             onFollow (tr.getPosition().inSeconds());
         if (std::abs (x - lastX) > 0.2f)
         {
@@ -2834,7 +2837,12 @@ public:
         project.selectionChanged.addChangeListener (this);
         project.addChangeListener (this);
         ThemeManager::get().addChangeListener (this);
-        playhead.onFollow = [this] (double t) { view.startSec = jmax (0.0, t - 2.0); view.changed(); };
+        playhead.onFollow = [this] (double t)
+        {
+            const bool smooth = Settings::get().getIntValue ("view.followMode", 0) == 1;
+            view.startSec = jmax (0.0, smooth ? t - laneArea.getWidth() * 0.5 / view.pxPerSec : t - 2.0);
+            view.changed();
+        };
         addTrackButton.onClick = [this] { if (onAddTrack) onAddTrack (&addTrackButton); };
         attach();
     }
@@ -2939,7 +2947,9 @@ public:
 
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        if (e.mods.isCommandDown())
+        // Settings > Editing > Mouse wheel: "Zoom" swaps the plain wheel and Cmd + wheel
+        const bool wheelZooms = Settings::get().getIntValue ("view.wheel", 0) == 1;
+        if (e.mods.isCommandDown() != (wheelZooms && ! e.mods.isAltDown() && ! e.mods.isShiftDown() && std::abs (w.deltaX) <= std::abs (w.deltaY)))
         {
             // smooth horizontal zoom around the mouse
             auto anchor = view.xToSec (e.getEventRelativeTo (&laneArea).x);

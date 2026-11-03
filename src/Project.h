@@ -118,6 +118,11 @@ public:
             auto& sig = sigs[jlimit (0, 6, Prefs::choice ("new.timeSig"))];
             if (auto* ss = ts.getTimeSig (0)) { ss->numerator = sig[0]; ss->denominator = sig[1]; }
             edit->clickTrackGain = (float) (Prefs::number ("metronome.volume") / 100.0);
+            if (auto k = Prefs::choice ("new.key"); k > 0)                      // 0 = not set; 1.. = C, C#... then Cm, C#m...
+            {
+                const char* names[] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+                edit->state.setProperty ("maxKey", String (names[(k - 1) % 12]) + (k > 12 ? "m" : ""), nullptr);
+            }
             edit->clickTrackEmphasiseBars = Prefs::flag ("metronome.accent");
         }
         if (withDefaultContent)
@@ -328,7 +333,7 @@ public:
         auto f = backupDirForProject().getChildFile (getTitle() + "_" + stamp + ".maxs");
         writeTo (f, false);
         writeTo (recoveryFile(), false);
-        pruneBackups (backupDirForProject(), 50);
+        pruneBackups (backupDirForProject(), jlimit (1, 500, Settings::get().getIntValue ("backups.keep", 50)));
     }
 
     // Recovery: a lock file that survives only when the app crashed

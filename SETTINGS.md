@@ -64,11 +64,30 @@ setting that differs from its default, a Global / Project badge on project setti
 | Performance | Cache clip pictures | perf.clipCache | Global | on | | ClipView |
 | Advanced | Logs / export / import / defaults / reset all / hidden settings | | | | | |
 
-## Not yet (in the TZ, needs more engine / UI work — no fake switches were added)
-Language, update checks, default key / sample rate for new projects, fader range and scale, dual pan, meter peak
-hold / fall-off / K-scales / pre-post, dither on render, modifier-key map, mouse wheel modes, fade / crossfade
-defaults, clip overlap behaviour, waveform style, quantize / comping defaults, recording modes, pre-roll, record
-format / path / safety copy, MIDI capture length, input quantize, auto-arm, sync (MIDI clock / MTC), latency
-readout and device-change handling, media folder policy, naming tokens for recordings, peak cache, plugin scan paths
-UI, per-plugin bridge override, PDC per project, shortcut presets, audio threads, anticipative processing,
-log level, track colour palette (next TZ).
+| General | Key (new projects) | new.key | Global | Not set | 24 keys | Project::newProject (maxKey) |
+| Mixing | Peak hold | meter.peakHold | Global | 1.5 s | Off / 1 s / 1.5 s / 3 s / until clicked | every level meter |
+| Mixing | Meter fall-off | meter.falloff | Global | Normal | Slow / Normal / Fast | every level meter |
+| Editing | Follow style | view.followMode | Global | Page | Page / Smooth (centred) | PlayheadOverlay |
+| Editing | Mouse wheel | view.wheel | Global | Scroll | Scroll / Zoom at mouse | ArrangeComponent::mouseWheelMove |
+| Recording | Count-in length | countIn.length | Global | 1 bar | 1 bar / 2 bars / 1 beat / 2 beats | Record count-in |
+| Audio files | Render bit depth / sample rate / dither / normalise / tail / show in Finder | render.bits / rate / dither / level / tail / reveal | Global | 24-bit, device rate, on, off, none, on | | Render dialog defaults |
+| Audio files | Waveform cache → Clear | (action) | | | | thumbnail cache + folder |
+| Plugins | Plugin windows stay on top | plugins.onTop | Global | on | | PluginWindow |
+| Backups | Backups kept per project | backups.keep | Global | 50 | 1–500 | Project::backupNow |
+| Controllers | MIDI inputs (switch per device) | (panel) | | | | te MIDI input devices |
+| Performance | Audio threads | perf.cpus | Global (restart) | all | 1…cores | MaxEngineBehaviour |
+| Performance | Latency now (input / output / round trip) | (panel) | | | | audio device |
+| Advanced | Copy diagnostics | (action) | | | | clipboard |
+| Appearance | Theme | theme2 | Global | Studio Grey | Match system / Dark / Studio Grey | ThemeManager |
+| Appearance | New track colour / single colour / palette / palette colours / re-colour by type | colour.newTrack / colour.single / colour.preset / palette.custom | Global | By type / Blue / Max Deep | | TrackPalette |
+
+The Settings sidebar uses macOS System Settings style icons (white glyph on a coloured rounded square), long explanations wrap to two lines.
+Self-test: every setting is set to a non-default value, read back and reset (59 settings), plus behaviour tests (pan law, meters, migration, search, export/import).
+
+## Not yet (needs engine work or a real device to verify — no fake switches were added)
+Language (the UI is English only), update checks, default sample rate per project (the device decides), fader range and
+scale, dual pan, K-meter scales and pre/post-fader meters, modifier-key map, fade / crossfade defaults for new clips, clip
+overlap behaviour, waveform style, quantize / comping defaults, recording modes (overwrite / loop takes), pre-roll, record
+format / path / safety copy, MIDI capture length, input quantize, auto-arm, sync (MIDI clock / MTC), device-change
+handling, copy-on-import policy, recording name tokens, plugin scan paths UI, per-plugin bridge override, PDC per project,
+shortcut presets, meter refresh rate, log level.

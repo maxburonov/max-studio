@@ -790,8 +790,12 @@ public:
         {
             auto& e = project.getEdit();
             if (e.getCountInMode() == te::Edit::CountIn::none)
-                e.setCountInMode ((te::Edit::CountIn) Settings::get().getIntValue ("countInLast", (int) te::Edit::CountIn::oneBar));
-            else { Settings::get().setValue ("countInLast", (int) e.getCountInMode()); e.setCountInMode (te::Edit::CountIn::none); }
+            {
+                // Settings > Recording > Count-in length
+                const te::Edit::CountIn modes[] = { te::Edit::CountIn::oneBar, te::Edit::CountIn::twoBar, te::Edit::CountIn::oneBeat, te::Edit::CountIn::twoBeat };
+                e.setCountInMode (modes[jlimit (0, 3, Settings::get().getIntValue ("countIn.length", 0))]);
+            }
+            else e.setCountInMode (te::Edit::CountIn::none);
         };
         countB.onRightClick = [this] { recB.onRightClick(); };
         punchB.onClick = [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); };

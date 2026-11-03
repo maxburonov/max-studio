@@ -599,7 +599,8 @@ public:
 
     void timerCallback() override
     {
-        auto front = Process::isForegroundProcess();
+        // over Max Studio while it is in front (Settings > Plugins: can be switched off)
+        auto front = Process::isForegroundProcess() && Settings::get().getBoolValue ("plugins.onTop", true);
         if (front != isAlwaysOnTop()) setAlwaysOnTop (front);
     }
 
@@ -775,6 +776,12 @@ public:
     // Reaper-like efficiency (Settings > Performance)
     bool enableReadAheadForTimeStretchNodes() override { return maxPerfFlag ("perf.readAhead", true); }
     bool shouldBypassedPluginsBeRemovedFromPlaybackGraph() override { return maxPerfFlag ("perf.dropBypassed", false); }
+    // Settings > Performance > Audio threads (0 = every core)
+    int getNumberOfCPUsToUseForAudio() override
+    {
+        auto n = Settings::get().getIntValue ("perf.cpus", 0);
+        return n > 0 ? jlimit (1, SystemStats::getNumCpus(), n) : jmax (1, SystemStats::getNumCpus());
+    }
 };
 
 //==============================================================================
