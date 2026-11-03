@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 #include "MacKeys.h"
+#include <unistd.h>
 
 static std::function<bool (const MacKeyEvent&)> gKeyHandler;
 
@@ -18,7 +19,8 @@ void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler)
                         (f & NSEventModifierFlagCommand) != 0,
                         (f & NSEventModifierFlagShift) != 0,
                         (f & NSEventModifierFlagControl) != 0,
-                        (f & NSEventModifierFlagNumericPad) != 0 };
+                        (f & NSEventModifierFlagNumericPad) != 0,
+                        (bool) [e isARepeat], (double) [e timestamp] };
         return gKeyHandler (k) ? nil : e;
     }];
 }
@@ -31,4 +33,15 @@ bool maxIsKeyDown (int keyCode)
 bool maxIsMouseDown()
 {
     return CGEventSourceButtonState (kCGEventSourceStateCombinedSessionState, kCGMouseButtonLeft);
+}
+
+double maxUptime() { return [[NSProcessInfo processInfo] systemUptime]; }
+
+bool maxFrontIsUs()
+{
+    NSRunningApplication* front = [[NSWorkspace sharedWorkspace] frontmostApplication];
+    if (front == nil) return false;
+    if ([front processIdentifier] == getpid()) return true;
+    NSString* path = [[front executableURL] path];
+    return path != nil && [path hasSuffix: @"/Max Bridge"];
 }

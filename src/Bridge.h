@@ -10,7 +10,7 @@
 namespace BridgeSupport
 {
     // a key pressed in an Intel plugin's window that belongs to Max Studio (Space = play / stop)
-    inline std::function<void (int macKeyCode)> onHostKey;
+    inline std::function<void (int macKeyCode, double pressedAt)> onHostKey;
 
     // ---- log (like render.log): one line per step that matters
     inline File logFile() { return Settings::appDataDir().getChildFile ("bridge.log"); }
@@ -278,7 +278,8 @@ public:
             else if (type == MaxBridge::hostKey)
             {
                 auto key = in.readInt();
-                MessageManager::callAsync ([key] { if (BridgeSupport::onHostKey) BridgeSupport::onHostKey (key); });
+                auto when = in.getNumBytesRemaining() >= 8 ? in.readDouble() : 0.0;     // when it was pressed (seconds since boot)
+                MessageManager::callAsync ([key, when] { if (BridgeSupport::onHostKey) BridgeSupport::onHostKey (key, when); });
             }
             else if (type == MaxBridge::editorSize)
             {

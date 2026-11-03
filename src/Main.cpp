@@ -195,9 +195,21 @@ public:
                 bool typing = dynamic_cast<TextEditor*> (f) != nullptr;
                 auto* active = TopLevelWindow::getActiveTopLevelWindow();
                 bool mainActive = active != nullptr && active == getTopLevelComponent();
+                if (! typing && mainActive && k.repeat) return true;    // holding Space down: no play / stop stutter
                 if (! typing && ! mainActive && ! araPanel.isParentOf (f) && f != &araPanel)
                 {
-                    if (spaceToggleAllowed()) commands.invokeDirectly (Cmd::playStop, true);
+                    if (! k.repeat) spacePressed (k.time);        // (holding Space: one play / stop, not a stutter)
+                    return true;
+                }
+            }
+            // Cmd+S / Shift+Cmd+S from a plugin window saves the project (as in Logic)
+            if (k.keyCode == 1 && k.cmd && ! k.alt && ! k.ctrl)
+            {
+                auto* active = TopLevelWindow::getActiveTopLevelWindow();
+                if ((active == nullptr || active != getTopLevelComponent())
+                     && dynamic_cast<TextEditor*> (Component::getCurrentlyFocusedComponent()) == nullptr)
+                {
+                    commands.invokeDirectly (k.shift ? Cmd::saveAs : Cmd::save, true);
                     return true;
                 }
             }
@@ -219,7 +231,7 @@ public:
                 if (araVisible && k.keyCode == 49 && ! k.alt && ! k.cmd && ! k.ctrl && ! k.shift
                      && (f == nullptr || f == &araPanel || araPanel.isParentOf (f)))
                 {
-                    commands.invokeDirectly (Cmd::playStop, true);
+                    if (! k.repeat) spacePressed (k.time);
                     return true;
                 }
                 return false;
@@ -227,7 +239,7 @@ public:
             if (k.keyCode == 53 && ! k.alt && ! k.cmd) return closeTopPluginWindow();           // Esc
             if (k.keyCode == 49 && ! k.alt && ! k.cmd && ! k.ctrl && ! k.shift)                  // Space: play / stop from any plugin window (Melodyne too)
             {
-                commands.invokeDirectly (Cmd::playStop, true);
+                if (! k.repeat) spacePressed (k.time);
                 return true;
             }
             if (k.alt && ! k.cmd && ! k.ctrl && ! k.numpad)
@@ -238,16 +250,18 @@ public:
                 }
             return false;
         });
-        BridgeSupport::onHostKey = [this] (int key) { if (key == 49 && spaceToggleAllowed()) commands.invokeDirectly (Cmd::playStop, true); };
+        BridgeSupport::onHostKey = [this] (int key, double at) { if (key == 49) spacePressed (at > 0 ? at : maxUptime()); };
         // Space while a plugin holds the mouse in its own window (holding an EQ band's "listen" button): no key event
         // reaches the app then, so the key is read from the window server
         spacePoll.f = [this]
         {
             const bool down = maxIsKeyDown (49);
-            if (down && ! spaceWasDown && maxIsMouseDown())
+            if (down && ! spaceWasDown && maxIsMouseDown() && maxFrontIsUs())
             {
                 auto* active = TopLevelWindow::getActiveTopLevelWindow();
-                if ((active == nullptr || active != getTopLevelComponent()) && spaceToggleAllowed()) commands.invokeDirectly (Cmd::playStop, true);
+                bool typing = dynamic_cast<TextEditor*> (Component::getCurrentlyFocusedComponent()) != nullptr;
+                if ((active == nullptr || active != getTopLevelComponent()) && ! typing)
+                    spacePressed (maxUptime() - 0.008);         // (pressed somewhere in the last poll interval)
             }
             spaceWasDown = down;
         };
@@ -1152,13 +1166,14 @@ public:
     FnTimer spacePoll;
     bool spaceWasDown = false;
     double lastSpaceToggle = 0;
-    // one Space press = one play / stop, whichever way it arrived (key event, window-server poll, Intel helper)
-    bool spaceToggleAllowed()
+    // one Space press = one play / stop, whichever way it arrived (key event, window-server poll, Intel helper).
+    // A press is known by WHEN it happened (seconds since boot, the same clock in every process): the key event a
+    // plugin held back until the mouse was released is recognised as the press the poll already played / stopped
+    void spacePressed (double at)
     {
-        auto now = Time::getMillisecondCounterHiRes();
-        if (now - lastSpaceToggle < 250.0) return false;
-        lastSpaceToggle = now;
-        return true;
+        if (std::abs (at - lastSpaceToggle) < 0.12) return;
+        lastSpaceToggle = at;
+        commands.invokeDirectly (Cmd::playStop, true);
     }
 
     //==============================================================================

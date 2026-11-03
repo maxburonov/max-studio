@@ -585,7 +585,7 @@ private:
                                 {
                                     // (not while the plugin has a text field in use)
                                     if ([[[ev window] firstResponder] isKindOfClass: [NSTextView class]]) return ev;
-                                    sendMessageToCoordinator (MaxBridge::make (MaxBridge::hostKey, 0, [] (MemoryOutputStream& o) { o.writeInt (49); }));
+                                    sendMessageToCoordinator (MaxBridge::make (MaxBridge::hostKey, 0, [t = (double) [ev timestamp]] (MemoryOutputStream& o) { o.writeInt (49); o.writeDouble (t); }));
                                     return nil;
                                 }
                                 return ev;

@@ -614,3 +614,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-03: Space plagin sichqonchani ushlab turganda ham ishlaydi (window-server poll 60 Hz + 250 ms debounce);
   Max Bridge protokol v5: helper Space'ni hostKey bilan uzatadi. Intel plagin qayta ochilishi tuzatildi
   (JUCE activeEditor tozalanmasdi). Flex langarlari grid qadamidan (kamida bir beat) uzoqroqdagi so'zlarga qo'yiladi.
+- 2026-11-03: Mac build xatosi (BridgeMain ::id) tuzatildi. Space: bosish vaqti (systemUptime) bilan bitta bosish = bitta
+  toggle (250 ms debounce o'rniga), autorepeat e'tiborsiz, poll faqat Max Studio / Max Bridge oldinda bo'lsa.
+  Plagin oynasida Cmd+S saqlash.

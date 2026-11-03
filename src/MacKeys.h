@@ -1,10 +1,11 @@
 #pragma once
 #include <functional>
+#include <chrono>
 
 // macOS: sees every key press of the app before it is delivered, even the ones that go
 // into a plugin's own window (which never reach JUCE). The handler gets the hardware key
 // code (top-row digits and numpad digits are different keys) and returns true to swallow it.
-struct MacKeyEvent { int keyCode; bool alt, cmd, shift, ctrl, numpad; };
+struct MacKeyEvent { int keyCode; bool alt, cmd, shift, ctrl, numpad; bool repeat = false; double time = 0; };   // time: seconds since boot
 
 #if defined (__APPLE__)
 void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler);
@@ -12,10 +13,14 @@ void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler);
 // tracking loop (e.g. holding a band's "listen" button in an EQ), when no key event reaches the app
 bool maxIsKeyDown (int keyCode);
 bool maxIsMouseDown();
+double maxUptime();          // seconds since boot (the clock of key events, the same in every process)
+bool maxFrontIsUs();         // Max Studio or one of its Intel plugin helpers is the frontmost app
 #else
 inline void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)>) {}
 inline bool maxIsKeyDown (int) { return false; }
 inline bool maxIsMouseDown() { return false; }
+inline double maxUptime() { return std::chrono::duration<double> (std::chrono::steady_clock::now().time_since_epoch()).count(); }
+inline bool maxFrontIsUs() { return true; }
 #endif
 
 // top-row digit for a mac virtual key code (-1 = not a top-row digit)

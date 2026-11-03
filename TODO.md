@@ -84,3 +84,6 @@
 41. [x] (kodda) Intel (Max Bridge) plaginlarni yopib qayta ochish ishlaydi (editorBeingDeleted).
 42. [x] (kodda) Flex "qo'shni so'zlarni ushlab tur": langarlar bosilgan joydan kamida bitta grid qadami (kamida 1/4) narida,
     keyingi so'z joyida qoladi; u yerda so'z bo'lmasa langar aynan bir grid narida qo'yiladi.
+43. [x] (kodda) Space plagin oynalarida (ARM va Intel): har bosish vaqti bo'yicha tanib olinadi — bir bosish = bir play/pauza
+    (plagin sichqonchani ushlab turganda ham, ushlab qolingan tugma keyin kelsa ham ikki marta ishlamaydi); Space bosib
+    turilsa "tutilib" qolmaydi; boshqa dastur oldinda bo'lsa ishlamaydi. Plagin oynasida Cmd+S / Shift+Cmd+S saqlaydi.
