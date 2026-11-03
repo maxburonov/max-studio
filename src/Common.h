@@ -787,7 +787,18 @@ namespace TrackPalette
             }
             case 2: return swatches()[jlimit (0, 15, Settings::get().getIntValue ("colour.single", 7))];
             case 3: return named ("Graphite");
-            default: return forCategory (categoryOf (kindOrName, icon));
+            default:
+            {
+                auto cat = categoryOf (kindOrName, icon);
+                if (cat.isNotEmpty()) return forCategory (cat);
+                // not recognised: a nice colour from the palette (the vivid ones, not the greys / brown)
+                static const char* vivid[] = { "Crimson", "Orange", "Amber", "Lime", "Green", "Teal", "Cyan", "Blue", "Indigo", "Violet", "Magenta", "Pink" };
+                static int last = -1;                    // (two unknown tracks in a row never get the same one)
+                int i;
+                do i = Random::getSystemRandom().nextInt (12); while (i == last);
+                last = i;
+                return named (vivid[i]);
+            }
         }
     }
     // a folder / group track: a darker version of its colour

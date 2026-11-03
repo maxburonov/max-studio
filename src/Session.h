@@ -217,6 +217,7 @@ namespace TrackHelpers
             if (t->isMasterTrack() || t->isTempoTrack() || t->isMarkerTrack() || t->isChordTrack() || t->isArrangerTrack()) continue;
             auto cat = TrackPalette::categoryOf (t->getName(), t->state.getProperty (IDs::trackIcon).toString());
             auto isFolder = dynamic_cast<te::FolderTrack*> (t) != nullptr;
+            if (cat.isEmpty() && ! isFolder) continue;          // not recognised: it keeps its colour
             auto nc = isFolder ? TrackPalette::forFolder (cat.isEmpty() ? TrackPalette::named ("Slate") : TrackPalette::forCategory (cat))
                                : TrackPalette::forCategory (cat);
             auto old = t->getColour();

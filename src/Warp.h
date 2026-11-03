@@ -416,9 +416,29 @@ namespace StretchMarkers
             if (h < click - 0.03 && h > prevM + 0.01) prevHit = h;
             if (h > click + 0.03 && h < nextM - 0.01 && nextHit < 0) nextHit = h;
         }
-        if (prevHit >= 0) insertAt (w, prevHit);
-        if (nextHit >= 0) insertAt (w, nextHit);
+        // (anchor markers at the neighbouring words only when asked for: Settings > Editing > Flex anchors)
+        if (Settings::get().getBoolValue ("flex.anchors", false))
+        {
+            if (prevHit >= 0) insertAt (w, prevHit);
+            if (nextHit >= 0) insertAt (w, nextHit);
+        }
         return insertAt (w, click);
+    }
+
+    // a marker that does not stretch anything (its place = its sound) and has no moved neighbour is not needed:
+    // Flex Time's helper anchors go away again unless they hold a moved word in place
+    inline bool isMoved (const te::WarpMarker& m) { return std::abs (m.warpTime.inSeconds() - m.sourceTime.inSeconds()) > 0.001; }
+    inline int removeUnneeded (te::WaveAudioClip& w)
+    {
+        auto& wtm = w.getWarpTimeManager();
+        int removed = 0;
+        for (int i = wtm.getMarkers().size() - 2; i >= 1; --i)
+        {
+            auto& ms = wtm.getMarkers();
+            if (i >= ms.size() - 1) continue;
+            if (! isMoved (*ms[i]) && ! isMoved (*ms[i - 1]) && ! isMoved (*ms[i + 1])) { wtm.removeMarker (i); ++removed; }
+        }
+        return removed;
     }
 
     inline int placeAndPull (te::WaveAudioClip& clip, double atSec, double targetSec)

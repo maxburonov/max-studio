@@ -2217,14 +2217,16 @@ public:
         {
             struct F { const char* file; const char* colour; };
             const F files[] = { { "Kick_01", "Crimson" }, { "SNARE tight", "Crimson" }, { "hihat closed", "Amber" }, { "808 long", "Violet" },
-                                { "Lead Vox comp", "Pink" }, { "piano chords", "Blue" }, { "acoustic gtr", "Green" }, { "take_17", "Steel" } };
+                                { "Lead Vox comp", "Pink" }, { "piano chords", "Blue" }, { "acoustic gtr", "Green" }, { "take_17", "" } };
             bool ok = true; String got;
             auto pal = TrackPalette::swatches();
             for (int i = 0; i < 8; ++i)
             {
                 auto c = TrackPalette::forNewTrack (files[i].file, i);
-                auto want = TrackPalette::named (files[i].colour);
-                ok = ok && c == want && pal.contains (c);
+                // (not recognised: any vivid palette colour, never a grey)
+                bool good = String (files[i].colour).isEmpty() ? (pal.contains (c) && c != TrackPalette::named ("Steel") && c != TrackPalette::named ("Graphite"))
+                                                               : c == TrackPalette::named (files[i].colour);
+                ok = ok && good && pal.contains (c);
                 got << files[i].file << "=" << TrackPalette::names()[pal.indexOf (c)] << " ";
             }
             // palette edit persists, reset puts the preset back
@@ -2416,6 +2418,31 @@ public:
             check (rs.kind == "audio" && rl.kind == "drums" && kept,
                    "AI naming: a song stays unnamed (" + rs.why + "), a drum loop is '" + rl.kind + "', the song track keeps its name: " + String (kept ? "yes" : "NO"));
         }
+        // Flex Time leaves one marker per moved word: unneeded helper anchors are removed
+        {
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+            auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_flex").getChildFile ("words.wav");
+            bool ok = false; String info;
+            if (f.existsAsFile())
+                if (auto c = dynamic_cast<te::WaveAudioClip*> (t->insertWaveClip ("w", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (3.0) }, {} }, false).get()))
+                {
+                    auto hits = Tools::sourceTransients (*c);
+                    auto& wtm = c->getWarpTimeManager();
+                    // a click that does not move anything: everything it added goes again
+                    StretchMarkers::flexInsert (*c, 1.10, hits);
+                    StretchMarkers::removeUnneeded (*c);
+                    auto afterIdle = wtm.getMarkers().size();
+                    // a moved word: it and its two anchors stay (one visible marker)
+                    auto idx = StretchMarkers::flexInsert (*c, 1.10, hits);
+                    wtm.moveMarker (idx, te::TimePosition::fromSeconds (1.2));
+                    StretchMarkers::removeUnneeded (*c);
+                    int moved = 0; for (auto* m : wtm.getMarkers()) if (StretchMarkers::isMoved (*m)) ++moved;
+                    ok = afterIdle == 2 && moved == 1 && wtm.getMarkers().size() <= 5;
+                    info = "idle click leaves " + String (afterIdle) + " (ends only), a moved word: " + String (moved) + " moved marker, " + String (wtm.getMarkers().size()) + " in all";
+                }
+            t->state.getParent().removeChild (t->state, nullptr);
+            check (ok, "Flex Time: one marker per word (" + info + ")");
+        }
         // Settings: pan law in the engine (centre level for each law), project override, reset, search, migration
         {
             auto& st = Prefs::S();
@@ -2496,11 +2523,19 @@ public:
             auto gridAt = std::round (1.1 / beat) * beat;
             std::vector<double> onsets;
             String found;
+            bool singleOk = false;
             if (auto c = dynamic_cast<te::WaveAudioClip*> (t->insertWaveClip ("words", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (3.0) }, {} }, false).get()))
             {
                 auto hits = Tools::sourceTransients (*c);
                 for (auto h : hits) found << String (h, 3) << " ";
+                const int before = c->getWarpTime() ? c->getWarpTimeManager().getMarkers().size() : 2;
+                Settings::get().setValue ("flex.anchors", false);
+                StretchMarkers::flexInsert (*c, 1.12, hits);
+                singleOk = c->getWarpTimeManager().getMarkers().size() == before + 1;          // one click = one marker
+                for (int m = c->getWarpTimeManager().getMarkers().size() - 2; m >= 1; --m) c->getWarpTimeManager().removeMarker (m);
+                Settings::get().setValue ("flex.anchors", true);                               // (the anchored variant, measured below)
                 auto idx = StretchMarkers::flexInsert (*c, 1.12, hits);          // the click lands a little after the word starts
+                Settings::get().removeValue ("flex.anchors");
                 auto& wtm = c->getWarpTimeManager();
                 // the word's marker sits on its transient; pull it to the beat (what a click without dragging does)
                 auto& ms = wtm.getMarkers();
@@ -2537,7 +2572,7 @@ public:
                     }
                 }
             }
-            bool ok = onsets.size() == 3 && std::abs (onsets[0] - 0.50) < 0.012 && std::abs (onsets[1] - gridAt) < 0.02 && std::abs (onsets[2] - 1.75) < 0.012;
+            bool ok = singleOk && onsets.size() == 3 && std::abs (onsets[0] - 0.50) < 0.012 && std::abs (onsets[1] - gridAt) < 0.02 && std::abs (onsets[2] - 1.75) < 0.012;
             String got; for (auto o : onsets) got << String (o, 3) << " ";
             check (ok, "Flex Time: a late word goes onto the beat (" + String (gridAt, 3) + " s), the words around it stay (onsets " + got + "; transients " + found + ")");
             t->state.getParent().removeChild (t->state, nullptr);

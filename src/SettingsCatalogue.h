@@ -125,6 +125,8 @@ namespace Prefs
         //============================================================================== Editing
         add (toggle ("smartTool", "Editing", "Tools", "Smart Tool", "The place on a clip picks the job: fades, trim, select, move", true));
         add (toggle ("flexView", "Editing", "Tools", "Flex Time (Cmd+F)", "Click a word on the waveform and drag it onto the beat", false));
+        add (toggle ("flex.anchors", "Editing", "Tools", "Flex Time: also hold the neighbouring words",
+                     "Off: one marker per click (the part between markers stretches). On: anchors at the words around it", false));
         add (choice ("rippleMode", "Editing", "Tools", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0));
         add (toggle ("edit.clickLocates", "Editing", "Tools", "Clicking a clip moves the playhead", "Only while stopped; during playback a click never jumps", true));
         add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "New projects start with snapping on", true));
@@ -230,7 +232,7 @@ namespace Prefs
         add (embed ("ui.preview", "Appearance", "Theme", "Preview", "preview", 168));
         {
             auto d = choice ("colour.newTrack", "Appearance", "Track colours", "New track colour",
-                             "By type: drums red, vocals pink, bass violet... (unknown: Steel)", { "By type", "Cycle palette", "Single colour", "None" }, 0);
+                             "By type: drums red, vocals pink, bass violet... (not recognised: a palette colour)", { "By type", "Cycle palette", "Single colour", "None" }, 0);
             d.keywords = { "colour", "color", "rainbow", "import", "palette" };
             add (d);
         }

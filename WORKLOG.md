@@ -585,3 +585,9 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Render oynasi: katta (ekranning ~72%), o'lchami o'zgaradi; neytral studiya ko'rinishi; L/R to'lqin shakli
   mastering muharriridagidek (tashqi qismi peak, ichki qattiq qismi RMS), dB setkasi va shkalasi, vaqt o'lchagichi,
   yozish nuqtasi vaqt yorlig'i bilan, o'ng tomonda L/R meterlar (yashil / sariq / qizil), katta foiz, monospace raqamlar.
+
+## 86. Flex Time: bitta marker; tanilmagan audio — chiroyli tasodifiy rang
+- Flex Time'da so'zni bosish endi faqat BITTA marker qo'yadi (qo'shni so'zlarga langar markerlar qo'yilmaydi);
+  markerlar orasidagi qism cho'ziladi (Reaper kabi). Langar kerak bo'lsa: Settings > Editing > "Flex Time: also hold
+  the neighbouring words". Self-test: bir bosish = +1 marker; langarli variant ham aniq (4 ms).
+- Turi tanilmagan audio trek: palitraning 12 ta yorqin rangidan tasodifiy (kulrang emas), ketma-ket ikkitasi bir xil bo'lmaydi.

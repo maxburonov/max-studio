@@ -1456,6 +1456,8 @@ public:
         }
         if (mode == Mode::warp && flexCreated && e.getDistanceFromDragStart() < 3 && ! e.mods.isShiftDown() && view.snap)
             flexPullToGrid();
+        if (mode == Mode::warp)
+            if (auto w = dynamic_cast<te::WaveAudioClip*> (clip.get())) StretchMarkers::removeUnneeded (*w);
         flexCreated = false;
         if (mode == Mode::slip && altCutPending) altCut (e.getMouseDownX());
         altCutPending = false;
@@ -1686,6 +1688,7 @@ private:
         {
             project.getEdit().getUndoManager().beginNewTransaction ("Remove warp marker");
             w->getWarpTimeManager().removeMarker (idx);
+            StretchMarkers::removeUnneeded (*w);        // its helper anchors go too
             repaint();
         }
     }
@@ -1760,6 +1763,8 @@ private:
             if (x < -4 || x > (float) getWidth() + 4) continue;
             bool moved = std::abs (ms[i]->warpTime.inSeconds() - ms[i]->sourceTime.inSeconds()) > 0.001;
             bool hot = i == warpDrag || i == hoverIdx;
+            // a helper that only keeps the neighbouring words in place is not shown (one marker per moved word)
+            if (! moved && ! hot) continue;
             auto col = moved ? Colour (0xffff9a1f) : Colour (0xfff2f2f2);
             const float lw = hot ? 2.0f : 1.4f;
             // a dark edge so the line shows on any clip colour
