@@ -1,5 +1,5 @@
 #pragma once
-// Max Studio <-> Max Bridge, protocol version 4.
+// Max Studio <-> Max Bridge, protocol version 5.
 //
 // One bridge process ("slave") per plugin instance. Two channels:
 //  - CONTROL: JUCE ChildProcess pipe. Request / reply messages (int32 type, int32 id, payload) for everything that
@@ -19,7 +19,7 @@
 
 namespace MaxBridge
 {
-    static constexpr int protocolVersion = 4;
+    static constexpr int protocolVersion = 5;
     static constexpr const char* commandLineId = "maxbridge-7f3a";
 
     // ---- control messages
@@ -41,6 +41,7 @@ namespace MaxBridge
                            // offsetX, offsetY (the editor's place inside the host window's frame)  (no reply)
                            //   the plugin's window sits exactly in Max Studio's plugin window, as if it were inside it
         editorSize,        // from the slave, unasked: w, h of the plugin's window
+        hostKey,           // from the slave, unasked: a key pressed in the plugin's window that is Max Studio's (Space)
         replyFlag = 0x1000
     };
 

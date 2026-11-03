@@ -22,3 +22,13 @@ void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler)
         return gKeyHandler (k) ? nil : e;
     }];
 }
+
+bool maxIsKeyDown (int keyCode)
+{
+    return CGEventSourceKeyState (kCGEventSourceStateCombinedSessionState, (CGKeyCode) keyCode);
+}
+
+bool maxIsMouseDown()
+{
+    return CGEventSourceButtonState (kCGEventSourceStateCombinedSessionState, kCGMouseButtonLeft);
+}

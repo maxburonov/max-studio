@@ -147,6 +147,7 @@ public:
     ~EditorWindow() override
     {
         editor->removeComponentListener (this);
+        editor->processor.editorBeingDeleted (editor.get());     // (else the plugin keeps a dead editor and won't make a new one)
         editor = nullptr;           // the plugin's editor goes first (it may still talk to the plugin)
     }
 
@@ -573,6 +574,23 @@ private:
                         };
                         window = std::make_unique<EditorWindow> (ed, sendSize);
                         sendSize (window->getWidth(), window->getHeight());
+                       #if JUCE_MAC
+                        // Space in the plugin's window plays / stops Max Studio (the keyboard is in this process)
+                        static id keyMonitor = nil;
+                        if (keyMonitor == nil)
+                            keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask: NSEventMaskKeyDown handler: ^NSEvent* (NSEvent* ev)
+                            {
+                                auto f = [ev modifierFlags] & (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl | NSEventModifierFlagShift);
+                                if ([ev keyCode] == 49 && f == 0 && ! [ev isARepeat])
+                                {
+                                    // (not while the plugin has a text field in use)
+                                    if ([[[ev window] firstResponder] isKindOfClass: [NSTextView class]]) return ev;
+                                    sendMessageToCoordinator (MaxBridge::make (MaxBridge::hostKey, 0, [] (MemoryOutputStream& o) { o.writeInt (49); }));
+                                    return nil;
+                                }
+                                return ev;
+                            }];
+                       #endif
                     }
                 break;
             case MaxBridge::hideEditor:

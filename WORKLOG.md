@@ -611,3 +611,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   o'chirib qayta yaratiladi, ochilmasa 12 marta qayta urinadi va sababini plugin-windows.log ga yozadi.
 - Max Bridge: Intel plagin oynasi endi Max Studio xabarlarini kutmaydi — helper o'zi Max Studio oynasining joyini
   macOS'dan (window server) sekundiga 120 marta o'qib, oynaga yopishib turadi (sudrash paytida ham). Protokol v4.
+- 2026-11-03: Space plagin sichqonchani ushlab turganda ham ishlaydi (window-server poll 60 Hz + 250 ms debounce);
+  Max Bridge protokol v5: helper Space'ni hostKey bilan uzatadi. Intel plagin qayta ochilishi tuzatildi
+  (JUCE activeEditor tozalanmasdi). Flex langarlari grid qadamidan (kamida bir beat) uzoqroqdagi so'zlarga qo'yiladi.

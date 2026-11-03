@@ -1591,7 +1591,15 @@ private:
         auto click = flexSnap (*w, xToContent (*w, e.position.x));
         project.getEdit().getUndoManager().beginNewTransaction ("Flex marker");
         StretchMarkers::enable (*w);
-        auto idx = StretchMarkers::flexInsert (*w, click, flexTransients (*w));
+        // one grid step (at least 1/4 note) around the word: the words outside it stay put (with "hold the neighbours")
+        double gapSec = 0.25;
+        {
+            auto& ts = project.getEdit().tempoSequence;
+            auto at = w->getPosition().getStart().inSeconds() + click - w->getPosition().getOffset().inSeconds();
+            auto b = ts.toBeats (te::TimePosition::fromSeconds (at)).inBeats();
+            gapSec = ts.toTime (te::BeatPosition::fromBeats (b + jmax (1.0, view.gridBeats))).inSeconds() - at;
+        }
+        auto idx = StretchMarkers::flexInsert (*w, click, flexTransients (*w), gapSec);
         auto& wtm = w->getWarpTimeManager();
         if (idx <= 0 || idx >= wtm.getMarkers().size() - 1) return false;
         warpDrag = idx;

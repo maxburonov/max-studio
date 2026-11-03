@@ -197,7 +197,7 @@ public:
                 bool mainActive = active != nullptr && active == getTopLevelComponent();
                 if (! typing && ! mainActive && ! araPanel.isParentOf (f) && f != &araPanel)
                 {
-                    commands.invokeDirectly (Cmd::playStop, true);
+                    if (spaceToggleAllowed()) commands.invokeDirectly (Cmd::playStop, true);
                     return true;
                 }
             }
@@ -238,6 +238,22 @@ public:
                 }
             return false;
         });
+        BridgeSupport::onHostKey = [this] (int key) { if (key == 49 && spaceToggleAllowed()) commands.invokeDirectly (Cmd::playStop, true); };
+        // Space while a plugin holds the mouse in its own window (holding an EQ band's "listen" button): no key event
+        // reaches the app then, so the key is read from the window server
+        spacePoll.f = [this]
+        {
+            const bool down = maxIsKeyDown (49);
+            if (down && ! spaceWasDown && maxIsMouseDown())
+            {
+                auto* active = TopLevelWindow::getActiveTopLevelWindow();
+                if ((active == nullptr || active != getTopLevelComponent()) && spaceToggleAllowed()) commands.invokeDirectly (Cmd::playStop, true);
+            }
+            spaceWasDown = down;
+        };
+       #if JUCE_MAC
+        spacePoll.startTimerHz (60);
+       #endif
         PluginWindow::onKey = [this] (const KeyPress& kp)
         {
             // Linux / JUCE-drawn editors: the same keys arrive here
@@ -557,11 +573,21 @@ public:
                     mover.f = [this] { auto& tr = project.getEdit().getTransport(); tr.setPosition (tr.getPosition() + te::TimeDuration::fromSeconds (1.0 / 60.0)); };
                     mover.startTimerHz (60);
                 });
-                if (shot.contains ("reopen")) Timer::callAfterDelay (1500, [this]
+                if (shot.contains ("reopen")) Timer::callAfterDelay (1500, [this, shot]
                 {
                     // open a plugin window, close it, open it again: it must show each time
                     auto tracks = te::getAudioTracks (project.getEdit());
                     te::Plugin::Ptr pl;
+                    if (shot.contains ("bridged"))
+                    {
+                        BridgedVST3Format fmt;
+                        OwnedArray<PluginDescription> found;
+                        fmt.findAllTypesForFile (found, "test:gain");
+                        project.engine.getPluginManager().knownPluginList.addType (*found[0]);
+                        PluginChoice ch; ch.xmlType = te::ExternalPlugin::xmlTypeName; ch.desc = *found[0]; ch.name = found[0]->name;
+                        pl = ch.create (project.getEdit());
+                        tracks.getFirst()->pluginList.insertPlugin (pl, 0, nullptr);
+                    }
                     for (auto t : tracks) for (auto p : t->pluginList.getPlugins()) if (pl == nullptr && dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr) pl = p;
                     if (pl == nullptr) { std::cout << "REOPEN no plugin" << std::endl; return; }
                     pl->showWindowExplicitly();
@@ -1122,6 +1148,18 @@ public:
         });
     }
     std::unique_ptr<FileChooser> midiChooser;
+    struct FnTimer : public Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } };
+    FnTimer spacePoll;
+    bool spaceWasDown = false;
+    double lastSpaceToggle = 0;
+    // one Space press = one play / stop, whichever way it arrived (key event, window-server poll, Intel helper)
+    bool spaceToggleAllowed()
+    {
+        auto now = Time::getMillisecondCounterHiRes();
+        if (now - lastSpaceToggle < 250.0) return false;
+        lastSpaceToggle = now;
+        return true;
+    }
 
     //==============================================================================
     // Track templates: a track with its plugins, sends and settings (no clips), in Music / Max Studio / Track Templates
@@ -2601,7 +2639,7 @@ public:
                 singleOk = c->getWarpTimeManager().getMarkers().size() == before + 1;          // one click = one marker
                 for (int m = c->getWarpTimeManager().getMarkers().size() - 2; m >= 1; --m) c->getWarpTimeManager().removeMarker (m);
                 Settings::get().setValue ("flex.anchors", true);                               // (the anchored variant, measured below)
-                auto idx = StretchMarkers::flexInsert (*c, 1.12, hits);          // the click lands a little after the word starts
+                auto idx = StretchMarkers::flexInsert (*c, 1.12, hits, beat);   // (a beat around the word: its neighbours stay)
                 Settings::get().removeValue ("flex.anchors");
                 auto& wtm = c->getWarpTimeManager();
                 // the word's marker sits on its transient; pull it to the beat (what a click without dragging does)

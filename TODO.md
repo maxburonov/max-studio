@@ -79,3 +79,8 @@
     aranjirovkani ko'rsatsin. Mac'da tekshirish kerak (app extension'lar faqat Mac build'da).
 35. [x] (kodda) Dark tema Pro Tools rangida (lavanda emas); Studio Grey o'z holicha qoldi.
 36. [x] (kodda) Render oynasi katta, jiddiy, zamonaviy: real-time waveform (peak + RMS), meterlar, dB / vaqt shkalasi.
+40. [x] (kodda) Pro-Q va boshqa plaginlarda sichqoncha bosib turilganda (naushnik/listen) ham Space play/pauza qiladi;
+    Intel plagin oynasidagi Space ham Max Studio'ga uzatiladi.
+41. [x] (kodda) Intel (Max Bridge) plaginlarni yopib qayta ochish ishlaydi (editorBeingDeleted).
+42. [x] (kodda) Flex "qo'shni so'zlarni ushlab tur": langarlar bosilgan joydan kamida bitta grid qadami (kamida 1/4) narida,
+    keyingi so'z joyida qoladi; u yerda so'z bo'lmasa langar aynan bir grid narida qo'yiladi.

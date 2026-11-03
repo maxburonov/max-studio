@@ -399,8 +399,11 @@ namespace StretchMarkers
 
     // Flex Time click at `click` (content time): a marker there plus anchors at the transients before and after
     // (only between the markers already there), so moving it stretches just that word. Returns its index.
-    inline int flexInsert (te::WaveAudioClip& w, double click, const std::vector<double>& hits)
+    // minGap: the anchors hold the words at least this far away (one grid step), so a consonant or a breath right
+    // after the click is not taken as "the next word" - the whole next word stays where it is
+    inline int flexInsert (te::WaveAudioClip& w, double click, const std::vector<double>& hits, double minGap = 0.03)
     {
+        minGap = jmax (0.03, minGap);
         enable (w);
         auto& wtm = w.getWarpTimeManager();
         double prevM = 0.0, nextM = 1.0e9;
@@ -413,9 +416,12 @@ namespace StretchMarkers
         double prevHit = -1.0, nextHit = -1.0;
         for (auto h : hits)
         {
-            if (h < click - 0.03 && h > prevM + 0.01) prevHit = h;
-            if (h > click + 0.03 && h < nextM - 0.01 && nextHit < 0) nextHit = h;
+            if (h < click - minGap && h > prevM + 0.01) prevHit = h;
+            if (h > click + minGap && h < nextM - 0.01 && nextHit < 0) nextHit = h;
         }
+        // no word there: hold the audio one gap away instead
+        if (prevHit < 0 && click - minGap > prevM + 0.01) prevHit = click - minGap;
+        if (nextHit < 0 && click + minGap < nextM - 0.01) nextHit = click + minGap;
         // (anchor markers at the neighbouring words only when asked for: Settings > Editing > Flex anchors)
         if (Settings::get().getBoolValue ("flex.anchors", false))
         {

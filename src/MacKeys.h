@@ -8,8 +8,14 @@ struct MacKeyEvent { int keyCode; bool alt, cmd, shift, ctrl, numpad; };
 
 #if defined (__APPLE__)
 void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler);
+// the key / mouse state straight from the window server: works even while a plugin holds the mouse in its own
+// tracking loop (e.g. holding a band's "listen" button in an EQ), when no key event reaches the app
+bool maxIsKeyDown (int keyCode);
+bool maxIsMouseDown();
 #else
 inline void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)>) {}
+inline bool maxIsKeyDown (int) { return false; }
+inline bool maxIsMouseDown() { return false; }
 #endif
 
 // top-row digit for a mac virtual key code (-1 = not a top-row digit)

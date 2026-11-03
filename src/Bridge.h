@@ -9,6 +9,9 @@
 
 namespace BridgeSupport
 {
+    // a key pressed in an Intel plugin's window that belongs to Max Studio (Space = play / stop)
+    inline std::function<void (int macKeyCode)> onHostKey;
+
     // ---- log (like render.log): one line per step that matters
     inline File logFile() { return Settings::appDataDir().getChildFile ("bridge.log"); }
     inline void log (const String& line)
@@ -271,6 +274,11 @@ public:
             {
                 auto l = in.readInt();
                 MessageManager::callAsync ([sp = WeakReference<BridgedPlugin> (this), l] { if (sp != nullptr) sp->setLatencySamples (sp->pipeline + l); });
+            }
+            else if (type == MaxBridge::hostKey)
+            {
+                auto key = in.readInt();
+                MessageManager::callAsync ([key] { if (BridgeSupport::onHostKey) BridgeSupport::onHostKey (key); });
             }
             else if (type == MaxBridge::editorSize)
             {
@@ -536,6 +544,8 @@ private:
         {
             stopTimer();
             plugin.showWindow (false);
+            // the processor must forget this editor, or it never makes a new one: the window would not open again
+            processor.editorBeingDeleted (this);
         }
         void paint (Graphics& g) override
         {
