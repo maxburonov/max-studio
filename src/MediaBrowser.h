@@ -707,7 +707,7 @@ private:
             {
                 auto nt = edit.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (edit), nullptr);
                 nt->setName (f.getFileNameWithoutExtension());
-                nt->setColour (trackColours()[te::getAudioTracks (edit).size() % trackColours().size()]);
+                nt->setColour (TrackPalette::forNewTrack (f.getFileNameWithoutExtension(), te::getAudioTracks (edit).size() - 1));
                 TrackHelpers::addDefaultEq (edit, nt.get());
                 t = nt.get();
                 project.selectTrack (t);

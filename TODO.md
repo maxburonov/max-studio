@@ -74,3 +74,4 @@
     yoki macOS'ning bitta oyna guruhi (child window) uslubiga yaqinlashtirish. Settings ishlaridan keyin.
 32. [~] Settings TZ: 1-bosqich kodda (infratuzilma, yangi oyna, ~50 sozlama, pan law). Qolgani (SETTINGS.md "Not yet")
     va dizayn TZ (palitra, glow) — foydalanuvchi aytganda davom etiladi.
+33. [x] Trek ranglari palitrasi (16 rang, tur bo'yicha), glow olib tashlandi, boyroq solid tema, Settings preview. (kodda)

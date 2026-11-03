@@ -472,4 +472,129 @@ namespace PrefsUI
         }
         void textEditorTextChanged (TextEditor&) override { build(); }
     };
+
+    //==============================================================================
+    // the 16 track colours: click one to change it, "Reset" puts the preset's back
+    class PaletteEditor : public Component, public SettableTooltipClient, private ChangeListener
+    {
+    public:
+        PaletteEditor()
+        {
+            addAndMakeVisible (resetB);
+            resetB.setButtonText ("Reset colours");
+            resetB.onClick = [] { Settings::get().removeValue ("palette.custom"); Prefs::S().set ("palette.custom", String()); };
+            Prefs::S().addChangeListener (this);
+        }
+        ~PaletteEditor() override { Prefs::S().removeChangeListener (this); }
+        Rectangle<int> cell (int i) const
+        {
+            const int w = jmin (46, (getWidth() - 130) / 8);
+            return { (i % 8) * (w + 6), (i / 8) * 42 + 4, w, 36 };
+        }
+        void paint (Graphics& g) override
+        {
+            auto sw = TrackPalette::swatches();
+            for (int i = 0; i < 16; ++i)
+            {
+                auto r = cell (i).toFloat();
+                g.setColour (sw[i]); g.fillRoundedRectangle (r, 6.0f);
+                g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
+                g.setColour (sw[i].getPerceivedBrightness() > 0.6f ? Colours::black : Colours::white);
+                g.setFont (font (8.5f, true));
+                g.drawText (TrackPalette::names()[i], r.reduced (2.0f, 3.0f), Justification::centredBottom, true);
+            }
+        }
+        void resized() override { resetB.setBounds (getWidth() - 116, 4, 112, 26); }
+        void mouseMove (const MouseEvent& e) override
+        {
+            for (int i = 0; i < 16; ++i) if (cell (i).contains (e.getPosition())) { setTooltip (TrackPalette::names()[i] + "  " + TrackPalette::swatches()[i].toDisplayString (false)); return; }
+            setTooltip ({});
+        }
+        void mouseUp (const MouseEvent& e) override
+        {
+            for (int i = 0; i < 16; ++i)
+                if (cell (i).contains (e.getPosition()))
+                {
+                    auto cs = std::make_unique<ColourSelector> (ColourSelector::showColourspace | ColourSelector::showSliders);
+                    cs->setCurrentColour (TrackPalette::swatches()[i]);
+                    cs->setSize (300, 280);
+                    struct L : public ChangeListener
+                    {
+                        int idx;
+                        void changeListenerCallback (ChangeBroadcaster* b) override
+                        {
+                            if (auto* sel = dynamic_cast<ColourSelector*> (b))
+                            {
+                                TrackPalette::setSwatch (idx, sel->getCurrentColour());
+                                Prefs::S().set ("palette.custom", Settings::get().getValue ("palette.custom"));
+                            }
+                        }
+                    };
+                    static L listener;
+                    listener.idx = i;
+                    cs->addChangeListener (&listener);
+                    CallOutBox::launchAsynchronously (std::move (cs), localAreaToGlobal (cell (i)), nullptr);
+                    return;
+                }
+        }
+    private:
+        TextButton resetB;
+        void changeListenerCallback (ChangeBroadcaster*) override { repaint(); }
+    };
+
+    //==============================================================================
+    // a small arrangement in the current theme and track colours (updates at once)
+    class ThemePreview : public Component, private ChangeListener
+    {
+    public:
+        ThemePreview() { ThemeManager::get().addChangeListener (this); Prefs::S().addChangeListener (this); }
+        ~ThemePreview() override { ThemeManager::get().removeChangeListener (this); Prefs::S().removeChangeListener (this); }
+        void paint (Graphics& g) override
+        {
+            auto& c = P();
+            auto r = getLocalBounds().toFloat();
+            g.setColour (c.bg0); g.fillRoundedRectangle (r, 10.0f);
+            g.setColour (c.line2); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
+            auto inner = r.reduced (10.0f);
+            auto ruler = inner.removeFromTop (18.0f);
+            g.setColour (c.ruler); g.fillRect (ruler);
+            g.setColour (c.text3); g.setFont (font (9.0f));
+            for (int b = 0; b < 6; ++b) g.drawText (String (b + 1), (int) (ruler.getX() + 110 + b * (ruler.getWidth() - 110) / 6), (int) ruler.getY(), 20, 18, Justification::centredLeft);
+            const char* names[] = { "Kick", "Lead Vocal", "Keys" };
+            const char* cats[] = { "drums", "vocals", "keys" };
+            const float lh = inner.getHeight() / 3.0f;
+            for (int i = 0; i < 3; ++i)
+            {
+                auto lane = Rectangle<float> (inner.getX(), inner.getY() + lh * (float) i, inner.getWidth(), lh);
+                auto col = TrackPalette::forCategory (cats[i]);
+                auto head = lane.removeFromLeft (110.0f);
+                g.setColour (i == 1 ? c.headerSel : c.header); g.fillRect (head);
+                g.setColour (col); g.fillRect (head.removeFromLeft (4.0f));
+                g.setColour (c.text); g.setFont (font (11.0f, true));
+                g.drawText (names[i], head.reduced (8.0f, 0.0f), Justification::centredLeft);
+                g.setColour (i % 2 ? c.laneAlt : c.lane); g.fillRect (lane);
+                g.setColour (c.line); g.fillRect (lane.getX(), lane.getBottom() - 1.0f, lane.getWidth(), 1.0f);
+                // a clip as the arrangement draws it: deep body, full-colour header, light waveform
+                auto clip = Rectangle<float> (lane.getX() + 10.0f + 40.0f * (float) i, lane.getY() + 3.0f, lane.getWidth() * 0.5f, lh - 7.0f);
+                const bool sel = i == 1;
+                g.setColour (Colour::fromHSV (col.getHue(), col.getSaturation() * 0.85f, sel ? 0.50f : 0.38f, 1.0f));
+                g.fillRoundedRectangle (clip, 4.0f);
+                auto title = clip.withHeight (jmin (11.0f, clip.getHeight() * 0.3f));
+                Path tp; tp.addRoundedRectangle (title.getX(), title.getY(), title.getWidth(), title.getHeight(), 4.0f, 4.0f, true, true, false, false);
+                g.setColour (col); g.fillPath (tp);
+                g.setColour (Colour::fromHSL (col.getHue(), jmin (0.75f, col.getSaturation() * 0.8f + 0.1f), 0.87f, 1.0f));
+                auto body = clip.withTrimmedTop (title.getHeight() + 2.0f).reduced (3.0f, 2.0f);
+                for (float x = body.getX(); x < body.getRight(); x += 2.0f)
+                {
+                    auto a = std::abs (std::sin (x * 0.11f + (float) i) * std::sin (x * 0.023f)) * body.getHeight() * 0.48f;
+                    g.fillRect (x, body.getCentreY() - a, 1.2f, a * 2.0f);
+                }
+                g.setColour (sel ? Colours::white : Colours::black.withAlpha (0.5f));
+                g.drawRoundedRectangle (clip.reduced (sel ? 1.0f : 0.5f), 4.0f, sel ? 2.0f : 1.0f);
+            }
+            g.setColour (c.text); g.fillRect (inner.getX() + 110.0f + inner.getWidth() * 0.32f, inner.getY(), 1.5f, inner.getHeight());   // playhead
+        }
+    private:
+        void changeListenerCallback (ChangeBroadcaster*) override { repaint(); }
+    };
 }

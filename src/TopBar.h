@@ -26,24 +26,8 @@ public:
         auto r = getLocalBounds().toFloat().reduced (1.0f);
         Colour bg = logic ? Colour (0xff9c9c9c) : P().bg3;
         if (getToggleState()) bg = logic ? Colour (0xff7d7d7d) : P().accent.withAlpha (0.25f);
-        bg = bg.interpolatedWith (bg.brighter (P().soft ? 0.22f : 0.10f), hover.value);
+        bg = bg.interpolatedWith (bg.brighter (0.10f), hover.value);
         if (down) bg = bg.darker (0.1f);
-        if (P().soft)
-        {
-            // Max 2026: soft round pill, a glow when on
-            auto rad = r.getHeight() * 0.5f;
-            if (getToggleState())
-                for (int i = 3; i >= 1; --i)
-                {
-                    g.setColour (P().glow.withAlpha (0.07f * (float) (4 - i)));
-                    g.fillRoundedRectangle (r.expanded ((float) i * 0.8f), rad + (float) i);
-                }
-            g.setGradientFill (ColourGradient (bg.brighter (0.08f), 0, r.getY(), bg.darker (0.12f), 0, r.getBottom(), false));
-            g.fillRoundedRectangle (r, rad);
-            g.setColour (getToggleState() ? P().glow.withAlpha (0.6f) : P().line2.interpolatedWith (P().glow, 0.45f * hover.value));
-            g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
-        }
-        else
         {
             g.setColour (bg); g.fillRoundedRectangle (r, 6.0f);
             if (! logic) { g.setColour (P().line2); g.drawRoundedRectangle (r, 6.0f, 1.0f); }
@@ -265,18 +249,8 @@ public:
         auto& c = P();
         auto r = getLocalBounds().toFloat();
         ColourGradient bg (c.lcd.brighter (0.06f), 0, 0, c.lcd.darker (0.12f), 0, r.getBottom(), false);
-        if (c.soft)
-        {
-            // a faint lavender light rising from the bottom of the display
-            bg = ColourGradient (c.lcd, 0, 0, c.lcd.interpolatedWith (c.glow, 0.10f), 0, r.getBottom(), false);
-        }
-        g.setGradientFill (bg); g.fillRoundedRectangle (r, c.soft ? 12.0f : 8.0f);
-        if (c.soft)
-        {
-            g.setColour (c.glow.withAlpha (0.28f)); g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f);
-            g.setColour (c.glow.withAlpha (0.08f)); g.drawRoundedRectangle (r.reduced (2.0f), 10.5f, 2.0f);
-        }
-        else
+        
+        g.setGradientFill (bg); g.fillRoundedRectangle (r, 8.0f);
         {
             g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
         }
@@ -295,17 +269,16 @@ public:
         auto& sig = ts.getTimeSigAt (pos);
         auto text = c.lcdText, dim = c.lcdDim;
 
-        // Max 2026: a soft lavender light pulses on every beat while playing
+        // the beat indicator while playing
         if (c.animate && tr.isPlaying() && ! cells[0].isEmpty())
         {
             auto beat = (float) std::pow (1.0 - std::fmod (frac, 1.0), 3.0);
             auto downbeat = bb.getWholeBeats() == 0;
             auto pr = cells[0].toFloat().reduced (10.0f, 0.0f);
             auto bar = pr.removeFromBottom (3.0f).translated (0.0f, -3.0f);
-            g.setColour ((downbeat ? c.accent2 : c.glow).withAlpha (0.15f + 0.75f * beat));
+            // a flat colour flash on each beat (no aura)
+            g.setColour ((downbeat ? c.accent2 : c.accent).withAlpha (beat > 0.5f ? 1.0f : 0.25f));
             g.fillRoundedRectangle (bar, 1.5f);
-            g.setColour (c.glow.withAlpha (0.10f * beat));
-            g.fillRoundedRectangle (bar.expanded (0.0f, 3.0f), 3.0f);
         }
 
         // position
@@ -1053,18 +1026,6 @@ public:
             g.fillAll (Colour (0xff9c9c9c));
             g.setColour (Colour (0xff6e6e6e)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
         }
-        else if (P().soft)
-        {
-            auto& c = P();
-            g.setGradientFill (ColourGradient (c.topBar.brighter (0.05f), 0, 0, c.topBar.darker (0.2f), 0, (float) getHeight(), false));
-            g.fillAll();
-            // a soft violet haze in the middle, behind the display
-            ColourGradient haze (c.glow.withAlpha (0.10f), getWidth() * 0.5f, (float) getHeight(),
-                                 c.glow.withAlpha (0.0f), getWidth() * 0.5f - getWidth() * 0.35f, (float) getHeight(), true);
-            g.setGradientFill (haze); g.fillAll();
-            g.setColour (c.line2.withAlpha (0.8f)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
-        }
-        else
         {
             g.setGradientFill (ColourGradient (Colour (0xff24262b), 0, 0, Colour (0xff1c1d21), 0, (float) getHeight(), false));
             g.fillAll();

@@ -25,29 +25,27 @@ struct Palette
     Colour green, red, yellow;
     Colour mute, solo, rec;
     bool clipsFullColour = false;
-    bool soft = false;                   // the 2026 look: rounder cards, glows, gradients
     bool animate = true;                 // live lights, pulses, smooth hover (every theme)
-    Colour glow;                         // soft light behind active things (lavender in Max 2026)
 };
 
 namespace Themes
 {
     inline Palette dark()
     {
+        // deep graphite-blue, solid fills, subtle 1 px borders, no haze; blue accent only on active / selected
         Palette p;
-        p.bg0 = Colour (0xff121316); p.bg1 = Colour (0xff18191d); p.bg2 = Colour (0xff1e2025);
-        p.bg3 = Colour (0xff26282e); p.bg4 = Colour (0xff2f323a);
-        p.line = Colour (0xff2c2e35); p.line2 = Colour (0xff383b44);
-        p.text = Colour (0xffe6e7ea); p.text2 = Colour (0xff9a9ca5); p.text3 = Colour (0xff666974);
-        p.accent = Colour (0xffff9f43); p.accent2 = Colour (0xffffb86b);
-        p.topBar = Colour (0xff202227); p.topText = p.text;
-        p.lcd = Colour (0xff0d0e10); p.lcdText = Colour (0xffe6e7ea); p.lcdDim = Colour (0xff666974);
-        p.lane = Colour (0xff121316); p.laneAlt = Colour (0xff15161a); p.ruler = Colour (0xff18191d);
-        p.header = Colour (0xff18191d); p.headerSel = Colour (0xff22231f); p.sidePanel = Colour (0xff18191d);
-        p.green = Colour (0xff3ddc84); p.red = Colour (0xffff5a5f); p.yellow = Colour (0xffffd166);
-        p.mute = Colour (0xffffd166); p.solo = Colour (0xffffd166); p.rec = Colour (0xffff5a5f);
+        p.bg0 = Colour (0xff14161b); p.bg1 = Colour (0xff171a20); p.bg2 = Colour (0xff1b1e25);
+        p.bg3 = Colour (0xff22262e); p.bg4 = Colour (0xff2a2e38);
+        p.line = Colour (0xff2a2e38); p.line2 = Colour (0xff363b47);
+        p.text = Colour (0xffe6e8ee); p.text2 = Colour (0xff9aa1b0); p.text3 = Colour (0xff5e6572);
+        p.accent = Colour (0xff4a7fe0); p.accent2 = Colour (0xff6f9bea);
+        p.topBar = Colour (0xff1b1e25); p.topText = p.text;
+        p.lcd = Colour (0xff0f1115); p.lcdText = Colour (0xffe6e8ee); p.lcdDim = Colour (0xff5e6572);
+        p.lane = Colour (0xff171a20); p.laneAlt = Colour (0xff191c23); p.ruler = Colour (0xff1e2129);
+        p.header = Colour (0xff1b1e25); p.headerSel = Colour (0xff252a36); p.sidePanel = Colour (0xff1b1e25);
+        p.green = Colour (0xff34c76f); p.red = Colour (0xffe5484d); p.yellow = Colour (0xffe6a92e);
+        p.mute = Colour (0xffe6a92e); p.solo = Colour (0xffe6a92e); p.rec = Colour (0xffe5484d);
         p.clipsFullColour = false;
-        p.glow = p.accent;
         return p;
     }
 
@@ -61,12 +59,11 @@ namespace Themes
         p.accent = Colour (0xff1d6ce0); p.accent2 = Colour (0xff6fa8ff);
         p.topBar = Colour (0xff9c9c9c); p.topText = Colour (0xff1e1e1e);
         p.lcd = Colour (0xff1f2027); p.lcdText = Colour (0xffe9edf5); p.lcdDim = Colour (0xff7e8597);
-        p.lane = Colour (0xff2e2e2e); p.laneAlt = Colour (0xff2b2b2b); p.ruler = Colour (0xff2c2c2c);
+        p.lane = Colour (0xff292a2d); p.laneAlt = Colour (0xff27282b); p.ruler = Colour (0xff2e2f33);
         p.header = Colour (0xff4c4c4c); p.headerSel = Colour (0xff676767); p.sidePanel = Colour (0xff4d4d4d);
-        p.green = Colour (0xff4cd964); p.red = Colour (0xffbe2a23); p.yellow = Colour (0xffe2c341);
+        p.green = Colour (0xff34c76f); p.red = Colour (0xffd6403a); p.yellow = Colour (0xffe6a92e);
         p.mute = Colour (0xff1d6ce0); p.solo = Colour (0xffe2c341); p.rec = Colour (0xffbe2a23);
         p.clipsFullColour = true;
-        p.glow = p.accent2;
         return p;
     }
 }
@@ -108,12 +105,32 @@ private:
 
 inline const Palette& P()       { return ThemeManager::get().p(); }
 
-// Track colour set (Logic-like)
-inline Array<Colour> trackColours()
+// Track colours: a fixed, curated palette (deep and rich, not neon, not pastel) - no random hues.
+// The user can edit the 16 swatches (Settings > Appearance > Track colours) or pick a preset.
+namespace TrackPalette
 {
-    return { Colour (0xffe9a23b), Colour (0xff2f7bea), Colour (0xff48c25a), Colour (0xff9d6be8),
-             Colour (0xffe85d86), Colour (0xff2db7cc), Colour (0xffe2c341), Colour (0xffff7a45),
-             Colour (0xff5b8cff), Colour (0xff3ddc84), Colour (0xffc77dff), Colour (0xffff6b9a) };
+    inline const StringArray& names()
+    {
+        static const StringArray n { "Crimson", "Orange", "Amber", "Lime", "Green", "Teal", "Cyan", "Blue",
+                                     "Indigo", "Violet", "Magenta", "Pink", "Brown", "Slate", "Steel", "Graphite" };
+        return n;
+    }
+    // presets: 0 Max Deep (default), 1 Classic, 2 Muted, 3 Mono
+    inline Array<Colour> preset (int which)
+    {
+        const uint32 deep[] = { 0xffd1434f, 0xffe27a33, 0xffe6a92e, 0xff8dbb3f, 0xff3fa66b, 0xff2fa39a, 0xff3aa7d6, 0xff4a7fe0,
+                                0xff6a63d9, 0xff9a5dd6, 0xffcc4fb0, 0xffe0587f, 0xff9a6a4a, 0xff6f7c93, 0xff8c97a8, 0xff5b6270 };
+        Array<Colour> a;
+        for (auto c : deep)
+        {
+            Colour col (c);
+            if (which == 1) col = col.withMultipliedSaturation (1.12f).withMultipliedBrightness (1.06f);      // Classic: a bit brighter
+            if (which == 2) col = col.withMultipliedSaturation (0.62f).withMultipliedBrightness (0.92f);      // Muted
+            if (which == 3) col = Colour::greyLevel (col.getPerceivedBrightness() * 0.85f + 0.08f);           // Mono
+            a.add (col);
+        }
+        return a;
+    }
 }
 
 //==============================================================================
@@ -217,14 +234,7 @@ public:
         if (b.getToggleState())  c = findColour (TextButton::buttonOnColourId);
         if (down)                c = c.brighter (0.15f);
         else if (over)           c = c.brighter (0.07f);
-        if (P().soft)
-        {
-            g.setGradientFill (ColourGradient (c.brighter (0.07f), 0, r.getY(), c.darker (0.12f), 0, r.getBottom(), false));
-            g.fillRoundedRectangle (r, jmin (8.0f, r.getHeight() * 0.5f));
-            g.setColour (b.getToggleState() ? P().glow.withAlpha (0.6f) : P().line2.withAlpha (0.9f));
-            g.drawRoundedRectangle (r.reduced (0.5f), jmin (8.0f, r.getHeight() * 0.5f), 1.0f);
-            return;
-        }
+        
         g.setColour (c);
         g.fillRoundedRectangle (r, 5.0f);
     }
@@ -244,32 +254,7 @@ public:
         auto c = r.getCentre();
         auto rad = size * 0.5f - 1.5f;
 
-        if (P().soft)
-        {
-            // Max 2026 ring knob: a thick ring, the value glowing lavender, a dark pearl in the middle
-            auto bip = s.getMinimum() < 0 && s.getMaximum() > 0;
-            auto mA = startA + (endA - startA) * 0.5f;
-            auto aV = startA + pos * (endA - startA);
-            auto th = jmax (2.5f, size * 0.11f);
-            auto rr = rad - th * 0.5f;
-            Path ring; ring.addCentredArc (c.x, c.y, rr, rr, 0, startA, endA, true);
-            g.setColour (P().bg4); g.strokePath (ring, PathStrokeType (th, PathStrokeType::curved, PathStrokeType::rounded));
-            Path v; v.addCentredArc (c.x, c.y, rr, rr, 0, bip ? mA : startA, aV, true);
-            auto fill = s.findColour (Slider::rotarySliderFillColourId);
-            if (std::abs (aV - (bip ? mA : startA)) > 0.01f)
-            {
-                g.setColour (fill.withAlpha (0.25f)); g.strokePath (v, PathStrokeType (th + 3.0f, PathStrokeType::curved, PathStrokeType::rounded));
-                g.setColour (fill); g.strokePath (v, PathStrokeType (th, PathStrokeType::curved, PathStrokeType::rounded));
-            }
-            auto inner = r.reduced (th + size * 0.08f);
-            g.setGradientFill (ColourGradient (P().bg4.brighter (0.15f), inner.getX(), inner.getY(), P().bg1, inner.getRight(), inner.getBottom(), false));
-            g.fillEllipse (inner);
-            g.setColour (Colours::white.withAlpha (0.08f)); g.drawEllipse (inner.reduced (0.5f), 1.0f);
-            auto dr = inner.getWidth() * 0.5f - jmax (2.5f, inner.getWidth() * 0.16f);
-            auto dot = Point<float> (c.x + dr * std::sin (aV), c.y - dr * std::cos (aV));
-            g.setColour (P().text); g.fillEllipse (Rectangle<float> (3.0f, 3.0f).withCentre (dot));
-            return;
-        }
+        
 
         Path track;  track.addCentredArc (c.x, c.y, rad, rad, 0, startA, endA, true);
         g.setColour (P().bg4); g.strokePath (track, PathStrokeType (2.5f, PathStrokeType::curved, PathStrokeType::rounded));
@@ -593,16 +578,6 @@ namespace UI
             auto r = getLocalBounds().toFloat().reduced (0.5f);
             auto on = getToggleState();
             Colour bg = on ? (onColour.isTransparent() ? P().accent : onColour) : P().bg3;
-            if (P().soft)
-            {
-                bg = bg.interpolatedWith (bg.brighter (0.18f), hover.value);
-                if (down) bg = bg.brighter (0.15f);
-                auto rad = jmin (6.0f, r.getHeight() * 0.35f);
-                g.setGradientFill (ColourGradient (bg.brighter (0.06f), 0, r.getY(), bg.darker (0.10f), 0, r.getBottom(), false));
-                g.fillRoundedRectangle (r, rad);
-                if (! on) { g.setColour (P().line2.interpolatedWith (P().glow, 0.4f * hover.value)); g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f); }
-            }
-            else
             {
                 bg = bg.interpolatedWith (bg.brighter (0.10f), hover.value);
                 if (down) bg = bg.brighter (0.15f);
@@ -745,4 +720,79 @@ struct Settings
         get().saveIfNeeded();
     }
 };
+
+//==============================================================================
+namespace TrackPalette
+{
+    // the swatches in use: the chosen preset, with the swatches the user changed ("palette.custom": 16 hex, "-" = preset's)
+    inline Array<Colour> swatches()
+    {
+        auto a = preset (Settings::get().getIntValue ("colour.preset", 0));
+        StringArray custom;
+        custom.addTokens (Settings::get().getValue ("palette.custom"), " ", {});
+        for (int i = 0; i < jmin (16, custom.size()); ++i)
+            if (custom[i] != "-" && custom[i].length() >= 6) a.set (i, Colour::fromString (custom[i]).withAlpha (1.0f));
+        return a;
+    }
+    inline void setSwatch (int i, std::optional<Colour> c)
+    {
+        StringArray custom;
+        custom.addTokens (Settings::get().getValue ("palette.custom"), " ", {});
+        while (custom.size() < 16) custom.add ("-");
+        custom.set (i, c ? c->toDisplayString (false) : String ("-"));
+        bool any = false; for (auto& x : custom) if (x != "-") any = true;
+        Settings::get().setValue ("palette.custom", any ? custom.joinIntoString (" ") : String());
+    }
+    inline Colour named (const String& n) { return swatches()[jmax (0, names().indexOf (n))]; }
+
+    // the category of a sound (the AI classifier's kinds, track icons, or words in a track's name)
+    inline String categoryOf (const String& kindOrName, const String& icon = {})
+    {
+        auto s = (kindOrName + " " + icon).toLowerCase();
+        auto has = [&s] (std::initializer_list<const char*> w) { for (auto x : w) if (s.contains (x)) return true; return false; };
+        if (has ({ "backing", "bvox", "bgv", "harmony", "choir", "adlib", "ad-lib" })) return "backing";
+        if (has ({ "vocal", "vox", "voice", "lead v", "rap", "sing", "acapella" })) return "vocals";
+        if (has ({ "808", "bass", "sub" })) return "bass";
+        if (has ({ "hat", "perc", "shaker", "tamb", "conga", "bongo", "ride", "crash", "cymbal" })) return "perc";
+        if (has ({ "kick", "snare", "clap", "drum", "tom", "beat" })) return "drums";
+        if (has ({ "keys", "piano", "rhodes", "organ", "wurli", "epiano", "clav" })) return "keys";
+        if (has ({ "pad", "atmos", "ambient", "drone" })) return "pad";
+        if (has ({ "synth", "lead", "arp", "pluck", "seq" })) return "synth";
+        if (has ({ "guitar", "gtr", "acoustic", "strum" })) return "guitar";
+        if (has ({ "string", "violin", "cello", "viola", "orch" })) return "strings";
+        if (has ({ "brass", "horn", "trumpet", "sax", "trombone" })) return "brass";
+        if (has ({ "fx", "riser", "sweep", "impact", "noise", "whoosh" })) return "fx";
+        return {};
+    }
+    inline Colour forCategory (const String& cat)
+    {
+        static const std::map<String, String> m { { "drums", "Crimson" }, { "perc", "Amber" }, { "bass", "Violet" }, { "vocals", "Pink" },
+                                                  { "backing", "Magenta" }, { "keys", "Blue" }, { "synth", "Cyan" }, { "pad", "Teal" },
+                                                  { "guitar", "Green" }, { "strings", "Lime" }, { "brass", "Orange" }, { "fx", "Slate" } };
+        auto it = m.find (cat);
+        return named (it != m.end() ? it->second : String ("Steel"));
+    }
+
+    // the colour of a new track, by Settings > Appearance > "New track colour":
+    // 0 by type (unknown = Steel), 1 cycle the palette in a calm fixed order, 2 one colour, 3 none (Graphite)
+    inline Colour forNewTrack (const String& kindOrName, int existingTracks, const String& icon = {})
+    {
+        switch (Settings::get().getIntValue ("colour.newTrack", 0))
+        {
+            case 1:
+            {
+                static const char* calm[] = { "Blue", "Teal", "Green", "Amber", "Orange", "Crimson", "Pink", "Violet", "Indigo", "Cyan", "Lime", "Magenta" };
+                return named (calm[(size_t) jmax (0, existingTracks) % 12]);
+            }
+            case 2: return swatches()[jlimit (0, 15, Settings::get().getIntValue ("colour.single", 7))];
+            case 3: return named ("Graphite");
+            default: return forCategory (categoryOf (kindOrName, icon));
+        }
+    }
+    // a folder / group track: a darker version of its colour
+    inline Colour forFolder (Colour c) { return c.withMultipliedBrightness (0.72f); }
+}
+
+// the palette (old callers index it; new tracks use TrackPalette::forNewTrack)
+inline Array<Colour> trackColours() { return TrackPalette::swatches(); }
 

@@ -726,7 +726,7 @@ public:
         {
             logic.setBounds (24, 48, 400, 26); sys.setBounds (24, 78, 400, 26); dark.setBounds (24, 108, 400, 26);
         }
-        ToggleButton sys { "Match system" }, dark { String (juce::CharPointer_UTF8 ("Dark \xc2\xb7 graphite, orange accent")) }, logic { String (juce::CharPointer_UTF8 ("Studio Grey \xc2\xb7 light grey, blue accent (default)")) };
+        ToggleButton sys { "Match system" }, dark { String (juce::CharPointer_UTF8 ("Dark \xc2\xb7 deep graphite, blue accent")) }, logic { String (juce::CharPointer_UTF8 ("Studio Grey \xc2\xb7 light grey, blue accent (default)")) };
     };
 
     struct Backups : public Component

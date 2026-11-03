@@ -105,7 +105,7 @@ public:
             auto col = cycleColour();
             if (on)
             {
-                if (c.soft) { g.setColour (col.withAlpha (0.25f)); g.fillRoundedRectangle (band.expanded (1.5f, 1.0f), 5.0f); }
+                
                 g.setGradientFill (ColourGradient (col.brighter (0.15f), 0, band.getY(), col.darker (0.15f), 0, band.getBottom(), false));
             }
             else g.setColour (c.bg4);
@@ -440,61 +440,23 @@ public:
         bool sel = project.selectedTrack.get() == track.get();
         auto col = TrackHelpers::colourOf (*track);
         auto indent = depthOf (*track) * 14;
-        if (c.soft)
+        g.fillAll (sel ? c.headerSel : (isFolder() ? c.bg2 : c.header));
+        g.setColour (c.line);
+        g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        g.setColour (col);
+        g.fillRect (indent, 0, 4, getHeight() - 1);
+        // sound passing through: a thin solid level bar along the bottom in the track colour (no glow)
+        if (glow > 0.02f)
         {
-            // Max 2026: every track header is a soft card with a colour pill
-            g.fillAll (c.lane);
-            auto card = getLocalBounds().toFloat().withTrimmedLeft ((float) indent).reduced (3.0f, 2.0f);
-            card.setHeight (jmin (card.getHeight(), (float) view.baseHeightOf (*track) - 4.0f));
-            auto top = sel ? c.headerSel : (isFolder() ? c.bg3 : c.header);
-            g.setGradientFill (ColourGradient (top.brighter (0.06f), 0, card.getY(), top.darker (0.15f), 0, card.getBottom(), false));
-            g.fillRoundedRectangle (card, 7.0f);
-            g.setColour (sel ? c.glow.withAlpha (0.55f) : c.line2.withAlpha (0.7f));
-            g.drawRoundedRectangle (card.reduced (0.5f), 7.0f, sel ? 1.3f : 1.0f);
+            auto w = (float) (getWidth() - indent - 4) * jlimit (0.0f, 1.0f, glow);
             g.setColour (col);
-            g.fillRoundedRectangle (card.getX() + 3.0f, card.getY() + 6.0f, 3.0f, card.getHeight() - 12.0f, 1.5f);
-            if (sel)
-            {
-                g.setColour (col.withAlpha (0.25f));
-                g.fillRoundedRectangle (card.getX() + 1.5f, card.getY() + 4.0f, 6.0f, card.getHeight() - 8.0f, 3.0f);
-            }
-            // live light: the card breathes in the track colour while sound passes through it
-            if (glow > 0.01f)
-            {
-                g.setColour (col.withAlpha (0.10f * glow));
-                g.fillRoundedRectangle (card, 7.0f);
-                for (int i = 0; i < 3; ++i)
-                {
-                    g.setColour (col.withAlpha ((0.45f - 0.13f * (float) i) * glow));
-                    g.drawRoundedRectangle (card.reduced (0.5f + (float) i), 7.0f - (float) i * 0.5f, 1.0f);
-                }
-                // the pill grows brighter with the level
-                g.setColour (col.brighter (0.4f).withAlpha (glow));
-                g.fillRoundedRectangle (card.getX() + 3.0f, card.getY() + 6.0f, 3.0f, card.getHeight() - 12.0f, 1.5f);
-            }
-        }
-        else
-        {
-            g.fillAll (sel ? c.headerSel : (isFolder() ? c.bg2 : c.header));
-            g.setColour (c.line);
-            g.fillRect (0, getHeight() - 1, getWidth(), 1);
-            g.setColour (col);
-            g.fillRect (indent, 0, 4, getHeight() - 1);
-            // live light in the classic themes: the header tints and the colour strip brightens with the signal
-            if (glow > 0.01f)
-            {
-                auto area = getLocalBounds().toFloat().withTrimmedLeft ((float) indent);
-                g.setGradientFill (ColourGradient (col.withAlpha (0.22f * glow), area.getX(), 0, col.withAlpha (0.0f), area.getX() + area.getWidth() * 0.6f, 0, false));
-                g.fillRect (area);
-                g.setColour (col.brighter (0.5f).withAlpha (glow));
-                g.fillRect ((float) indent, 0.0f, 4.0f, (float) getHeight() - 1.0f);
-            }
+            g.fillRect ((float) indent + 4.0f, (float) getHeight() - 3.0f, w, 2.0f);
         }
 
         if (iconArea.getWidth() >= 28)
         {
-            // a soft tile in the track colour behind a big icon (lights up with the signal)
-            g.setColour (col.withAlpha ((sel ? 0.26f : 0.16f) + 0.30f * glow));
+            // a solid tile in the track colour behind a big icon
+            g.setColour (col.withAlpha (sel ? 0.30f : 0.20f));
             g.fillRoundedRectangle (iconArea, iconArea.getWidth() * 0.22f);
             g.setColour (col.withAlpha (0.35f));
             g.drawRoundedRectangle (iconArea.reduced (0.5f), iconArea.getWidth() * 0.22f, 1.0f);
@@ -545,26 +507,18 @@ public:
         }
     }
 
-    // armed: the R button breathes red; solo: a steady warm halo; mute dims the whole header
+    // solo: a solid amber outline; mute dims the whole header (record-armed is the solid red R button itself)
     void paintOverChildren (Graphics& g) override
     {
-        if (! P().animate) return;
-        auto halo = [&] (Component& b, Colour col, float amount)
+        if (soloB.isVisible() && soloB.getToggleState())
         {
-            if (! b.isVisible() || amount <= 0.01f) return;
-            auto r = b.getBounds().toFloat();
-            for (int i = 3; i >= 1; --i)
-            {
-                g.setColour (col.withAlpha (0.10f * amount * (float) (4 - i)));
-                g.drawRoundedRectangle (r.expanded ((float) i), 5.0f + (float) i, 1.6f);
-            }
-        };
-        if (recB.getToggleState()) halo (recB, P().rec, 0.45f + 0.55f * pulse);
-        if (soloB.getToggleState()) halo (soloB, P().solo, 0.8f);
+            g.setColour (P().solo);
+            g.drawRoundedRectangle (soloB.getBounds().toFloat().expanded (1.0f), 5.0f, 1.5f);
+        }
         if (muteB.getToggleState())
         {
             g.setColour (P().lane.withAlpha (0.35f));
-            g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (3.0f, 2.0f), 7.0f);
+            g.fillRect (getLocalBounds().toFloat());
         }
     }
 
@@ -992,41 +946,24 @@ public:
         bool selected = project.getSelection().isSelected (clip.get());
         bool muted = clip->isMuted();
         auto r = getLocalBounds().toFloat().reduced (0.5f, 0.5f);
-        auto full = P().clipsFullColour;
-        const bool soft = c.soft;
-        const float rad = soft ? 6.0f : 5.0f;
-        Colour titleInk (0xff111111);
+        const float rad = 5.0f;
+        // solid colours, no glassy gradient and no glow: body = the track colour deep (about 40 % brightness),
+        // header = the full track colour, waveform = a light tint of it; selected = brighter body + a 2 px outline;
+        // muted = desaturated
+        auto hue = col.getHue(), sat = col.getSaturation();
+        auto headCol = muted ? col.withSaturation (sat * 0.15f).withMultipliedBrightness (0.7f) : col;
+        auto bodyCol = Colour::fromHSV (hue, sat * (muted ? 0.12f : 0.85f), selected ? 0.50f : 0.38f, 1.0f);
+        g.setColour (bodyCol);
+        g.fillRoundedRectangle (r, rad);
 
-        if (soft)
-        {
-            // Max 2026: a dark glassy card tinted by the clip colour, lit title strip, luminous content
-            auto base = muted ? c.bg3 : col.interpolatedWith (c.lane, 0.66f);
-            g.setGradientFill (ColourGradient (base.brighter (0.10f), 0, r.getY(), base.darker (0.25f), 0, r.getBottom(), false));
-            g.fillRoundedRectangle (r, rad);
-            full = false;
-        }
-        else
-        {
-            g.setColour (muted ? c.bg4 : (full ? col.withMultipliedSaturation (0.9f) : col.interpolatedWith (c.lane, 0.78f)));
-            g.fillRoundedRectangle (r, rad);
-        }
-
-        auto titleH = jmin (soft ? 16.0f : 15.0f, r.getHeight() * 0.3f);
+        auto titleH = jmin (15.0f, r.getHeight() * 0.3f);
         auto title = r.removeFromTop (titleH);
-        if (soft)
         {
-            auto tc = muted ? c.bg4 : col;
-            g.setGradientFill (ColourGradient (tc.withAlpha (0.95f), 0, title.getY(), tc.withAlpha (0.70f), 0, title.getBottom(), false));
+            g.setColour (headCol);
             Path tp; tp.addRoundedRectangle (title.getX(), title.getY(), title.getWidth(), title.getHeight(), rad, rad, true, true, false, false);
             g.fillPath (tp);
-            titleInk = tc.getPerceivedBrightness() > 0.62f ? Colour (0xff12131c) : Colour (0xfff4f5ff);
         }
-        else if (! full)
-        {
-            g.setColour (muted ? c.bg4.brighter (0.2f) : col);
-            Path tp; tp.addRoundedRectangle (title.getX(), title.getY(), title.getWidth(), title.getHeight(), 5.0f, 5.0f, true, true, false, false);
-            g.fillPath (tp);
-        }
+        Colour titleInk = headCol.getPerceivedBrightness() > 0.6f ? Colour (0xff15171c) : Colour (0xfff4f5f8);
         g.setColour (titleInk);
         g.setFont (FontOptions (10.0f, Font::bold));
         auto label = clip->getName();
@@ -1064,8 +1001,7 @@ public:
         g.drawText (label, title.reduced (5, 0).toNearestInt(), Justification::centredLeft, true);
 
         auto body = r.reduced (2, 2);
-        auto ink = full ? Colour (0xff1c1c1c) : (soft ? col.brighter (0.45f).withMultipliedSaturation (0.85f) : col);
-        if (muted) ink = c.text3;
+        auto ink = muted ? Colour::fromHSL (hue, 0.05f, 0.62f, 1.0f) : Colour::fromHSL (hue, jmin (0.75f, sat * 0.8f + 0.1f), 0.87f, 1.0f);
 
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {
@@ -1182,41 +1118,9 @@ public:
             g.drawText (txt, box, Justification::centred);
         }
 
-        if (soft)
-        {
-            auto ob = getLocalBounds().toFloat().reduced (0.5f);
-            if (playingNow && ! muted)
-            {
-                g.setColour (col.withAlpha (0.16f)); g.fillRoundedRectangle (ob, rad);
-                g.setColour (col.brighter (0.5f).withAlpha (0.8f)); g.drawRoundedRectangle (ob.reduced (1.0f), rad - 0.5f, 1.2f);
-            }
-            if (selected)
-            {
-                // a soft lavender halo inside the edge + a crisp white line
-                for (int i = 3; i >= 1; --i)
-                {
-                    g.setColour (c.glow.withAlpha (0.12f * (float) (4 - i)));
-                    g.drawRoundedRectangle (ob.reduced ((float) i), rad - (float) i * 0.5f, 2.0f);
-                }
-                g.setColour (Colours::white.withAlpha (0.95f));
-                g.drawRoundedRectangle (ob, rad, 1.6f);
-            }
-            else
-            {
-                g.setColour (col.withAlpha (0.55f));
-                g.drawRoundedRectangle (ob, rad, 1.0f);
-            }
-            return;
-        }
-        if (playingNow && ! muted)
-        {
-            // classic themes: the playing clip gets a light wash and a bright edge
-            auto ob = getLocalBounds().toFloat().reduced (0.5f);
-            g.setColour (Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (ob, rad);
-            g.setColour (col.brighter (0.6f)); g.drawRoundedRectangle (ob.reduced (1.0f), rad - 0.5f, 1.2f);
-        }
-        g.setColour (selected ? Colours::white : col.darker (0.4f));
-        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), rad, selected ? 2.0f : 1.0f);
+        auto ob = getLocalBounds().toFloat().reduced (selected ? 1.0f : 0.5f);
+        g.setColour (selected ? Colours::white : bodyCol.darker (0.5f));
+        g.drawRoundedRectangle (ob, rad, selected ? 2.0f : 1.0f);
     }
 
     void mouseDown (const MouseEvent& e) override
@@ -2607,10 +2511,10 @@ public:
                 {
                     auto x1 = (float) view.secToX (a), x2 = (float) view.secToX (b);
                     auto rr = Rectangle<float> (x1, 6.0f, x2 - x1 - 1.0f, (float) getHeight() - 13.0f);
-                    g.setColour (col.withAlpha (c.soft ? 0.18f : 0.25f));
-                    g.fillRoundedRectangle (rr, c.soft ? 6.0f : 4.0f);
+                    g.setColour (col.withAlpha (0.25f));
+                    g.fillRoundedRectangle (rr, 4.0f);
                     g.setColour (col.withAlpha (0.45f));
-                    g.drawRoundedRectangle (rr.reduced (0.5f), c.soft ? 6.0f : 4.0f, 1.0f);
+                    g.drawRoundedRectangle (rr.reduced (0.5f), 4.0f, 1.0f);
                 }
             }
         }
@@ -3390,7 +3294,7 @@ public:
         if (nt == nullptr) return nullptr;
         nt->setName (name);
         TrackHelpers::addDefaultEq (edit, nt.get());
-        nt->setColour (trackColours()[(lanes.size() + Random::getSystemRandom().nextInt (3)) % trackColours().size()]);
+        nt->setColour (TrackPalette::forNewTrack (name, lanes.size()));
         return nt.get();
     }
 

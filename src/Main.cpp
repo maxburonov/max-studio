@@ -507,6 +507,7 @@ public:
                 if (shot.contains ("prefswin")) Timer::callAfterDelay (900, [this, shot]
                 {
                     if (shot.contains ("prefsMixing")) Settings::get().setValue ("prefsWin.section", "Mixing");
+                    if (shot.contains ("prefsLook")) Settings::get().setValue ("prefsWin.section", "Appearance");
                     commands.invokeDirectly (Cmd::settings, false);
                 });
                 if (shot.contains ("playtest")) Timer::callAfterDelay (1500, [this]
@@ -1002,6 +1003,12 @@ public:
         c.edit = [this] { return &project.getEdit(); };
         c.status = [this] (const String& t) { setStatus (t); };
         c.backupsFolder = [this] { return project.backupDirForProject(); };
+        c.recolour = [this]
+        {
+            auto n = TrackHelpers::recolourByType (project.getEdit());
+            arrange.repaint(); arrange.repaintClips();
+            setStatus (n > 0 ? String (n) + " tracks re-coloured by type (Cmd+Z puts the old colours back)" : String ("Every track already has its type's colour"));
+        };
         c.page = [this] (const String& page) -> std::unique_ptr<Component>
         {
             if (page == "audio")
@@ -1013,6 +1020,8 @@ public:
             if (page == "theme") return std::make_unique<SettingsPanel::Appearance> (project);
             if (page == "controllers") return std::make_unique<ControllersPanel> (project);
             if (page == "shortcuts") return std::make_unique<KeyMappingEditorComponent> (*commands.getKeyMappings(), true);
+            if (page == "palette") return std::make_unique<PrefsUI::PaletteEditor>();
+            if (page == "preview") return std::make_unique<PrefsUI::ThemePreview>();
             return {};
         };
         auto& st = Prefs::S();
@@ -1882,6 +1891,40 @@ public:
                 check (a > 0.1 && b2 < 0.03, "item stretch keeps the clip's start in the audio (tone " + String (a, 2) + " for 1 s, then " + String (b2, 3) + ")");
             }
             t->state.getParent().removeChild (t->state, nullptr);
+        }
+        // track colours: by type from the curated palette, no random hues; same category = same colour;
+        // palette edits persist; Re-colour Tracks by Type is undoable
+        {
+            struct F { const char* file; const char* colour; };
+            const F files[] = { { "Kick_01", "Crimson" }, { "SNARE tight", "Crimson" }, { "hihat closed", "Amber" }, { "808 long", "Violet" },
+                                { "Lead Vox comp", "Pink" }, { "piano chords", "Blue" }, { "acoustic gtr", "Green" }, { "take_17", "Steel" } };
+            bool ok = true; String got;
+            auto pal = TrackPalette::swatches();
+            for (int i = 0; i < 8; ++i)
+            {
+                auto c = TrackPalette::forNewTrack (files[i].file, i);
+                auto want = TrackPalette::named (files[i].colour);
+                ok = ok && c == want && pal.contains (c);
+                got << files[i].file << "=" << TrackPalette::names()[pal.indexOf (c)] << " ";
+            }
+            // palette edit persists, reset puts the preset back
+            TrackPalette::setSwatch (14, Colour (0xff123456));
+            bool editOk = TrackPalette::swatches()[14] == Colour (0xff123456);
+            TrackPalette::setSwatch (14, std::nullopt);
+            editOk = editOk && TrackPalette::swatches()[14] == Colour (0xff8c97a8) && Settings::get().getValue ("palette.custom").isEmpty();
+            // re-colour by type, then undo
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+            t->setName ("Bass DI");
+            t->setColour (Colour (0xff00ff00));
+            e.getUndoManager().beginNewTransaction();
+            TrackHelpers::recolourByType (e);
+            bool rec = t->getColour() == TrackPalette::named ("Violet");
+            e.getUndoManager().undo();
+            bool undone = t->getColour() == Colour (0xff00ff00);
+            t->state.getParent().removeChild (t->state, nullptr);
+            check (ok && editOk && rec && undone, "track colours by type (" + got.trimEnd() + "), palette edit "
+                                                  + String (editOk ? "persists" : "FAILS") + ", re-colour by type " + String (rec ? "works" : "FAILS")
+                                                  + " and undoes " + String (undone ? "yes" : "NO"));
         }
         // Settings: pan law in the engine (centre level for each law), project override, reset, search, migration
         {
@@ -2851,12 +2894,12 @@ public:
                 if (type == 2)
                 {
                     int bus = 0; while (bus < 32 && e.getAuxBusName (bus).isNotEmpty()) ++bus;
-                    project.makeBus (nm.isNotEmpty() ? nm : "Bus " + String (bus + 1), bus, {}, trackColours()[bus % 12]);
+                    project.makeBus (nm.isNotEmpty() ? nm : "Bus " + String (bus + 1), bus, {}, TrackPalette::named ("Slate"));
                 }
                 else if (type == 3)
                 {
                     auto f = e.insertNewFolderTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr, true);
-                    f->setName (nm.isNotEmpty() ? nm : String ("Folder")); f->setColour (trackColours()[7]);
+                    f->setName (nm.isNotEmpty() ? nm : String ("Folder")); f->setColour (TrackPalette::forFolder (TrackPalette::named ("Slate")));
                 }
                 else
                 {
@@ -2888,7 +2931,7 @@ public:
         auto n = te::getAudioTracks (e).size();
         t->setName (name.isNotEmpty() ? name : (instrument ? "Instrument " + String (n) : "Audio " + String (n)));
         t->state.setProperty ("maxKind", instrument ? "instrument" : "audio", nullptr);
-        t->setColour (trackColours()[n % 12]);
+        t->setColour (TrackPalette::forNewTrack (t->getName(), n - 1));
         TrackHelpers::addDefaultEq (e, t.get());
         project.selectTrack (t.get());
         if (instrument)
@@ -4062,7 +4105,7 @@ public:
                 auto cur = ThemeManager::get().getMode();
                 auto next = cur == ThemeManager::Mode::dark ? ThemeManager::Mode::logic : ThemeManager::Mode::dark;
                 ThemeManager::get().setMode (next);
-                Settings::get().setValue ("theme2", (int) next);
+                Prefs::S().set ("theme2", (int) next);
                 break;
             }
             case Cmd::addMarker:
@@ -4234,7 +4277,7 @@ public:
                     }
                     break;
             case 2: add (Cmd::toggleFlex); m.addSeparator(); add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::zoomVIn); add (Cmd::zoomVOut); add (Cmd::toggleAutoScroll); m.addSeparator(); add (Cmd::toggleTheme); break;
-            case 3: add (Cmd::addTrack); add (Cmd::addAudioTrack); add (Cmd::addMidiTrack); add (Cmd::addMarker); break;
+            case 3: add (Cmd::addTrack); add (Cmd::addAudioTrack); add (Cmd::addMidiTrack); add (Cmd::addMarker); m.addSeparator(); m.addItem ("Re-colour Tracks by Type", [] { if (Prefs::ctx().recolour) Prefs::ctx().recolour(); }); break;
             case 4: add (Cmd::itemProps); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
                 m.addSeparator();
                 {

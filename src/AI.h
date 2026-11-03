@@ -43,15 +43,8 @@ namespace AI
     // a colour family per kind (drums warm, bass deep blue, vocals pink, keys green, pads violet...)
     inline Colour colourFor (const String& kind)
     {
-        if (kind == "kick" || kind == "snare" || kind == "clap" || kind == "hihat" || kind == "drums" || kind == "perc") return Colour (0xffe9a23b);
-        if (kind == "bass808" || kind == "bass") return Colour (0xff2f7bea);
-        if (kind == "vocal" || kind == "choir") return Colour (0xffe85d86);
-        if (kind == "keys") return Colour (0xff48c25a);
-        if (kind == "synth") return Colour (0xff2db7cc);
-        if (kind == "pad" || kind == "strings") return Colour (0xff9d6be8);
-        if (kind == "guitar" || kind == "eguitar") return Colour (0xffff7a45);
-        if (kind == "fx" || kind == "riser") return Colour (0xffe2c341);
-        return Colour (0xff5b8cff);
+        // by category from the curated palette (Settings > Appearance > Track colours), never a random hue
+        return TrackPalette::forCategory (TrackPalette::categoryOf (kind));
     }
 
     // 1) the file name, when it clearly says what it is

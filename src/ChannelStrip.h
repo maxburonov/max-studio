@@ -166,9 +166,8 @@ struct ConsoleFaderLook : public LookAndFeel_V4
     void drawComboBox (Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box) override
     {
         auto r = Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
-        if (P().soft) g.setColour (box.isMouseOver (true) ? P().bg4 : P().bg3);
-        else g.setColour (box.isMouseOver (true) ? Colour (0xff55575d) : Colour (0xff47484d));
-        g.fillRoundedRectangle (r, P().soft ? 5.0f : 3.0f);
+        g.setColour (box.isMouseOver (true) ? Colour (0xff55575d) : Colour (0xff47484d));
+        g.fillRoundedRectangle (r, 3.0f);
         g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (r, 3.0f, 1.0f);
         Path p; auto ax = (float) w - 8.0f, ay = h * 0.5f;
         p.addTriangle (ax - 3.0f, ay - 1.5f, ax + 3.0f, ay - 1.5f, ax, ay + 2.5f);
@@ -180,14 +179,9 @@ struct ConsoleFaderLook : public LookAndFeel_V4
                            Slider::SliderStyle, Slider& s) override
     {
         auto cx = x + w * 0.5f;
-        g.setColour (P().soft ? P().bg0 : Colour (0xff0d0d0f));
+        g.setColour (Colour (0xff0d0d0f));
         g.fillRoundedRectangle (cx - 2.5f, (float) y, 5.0f, (float) h, 2.5f);
-        if (P().soft)
-        {
-            // the level below the cap glows lavender
-            g.setGradientFill (ColourGradient (P().accent2.withAlpha (0.9f), 0, sliderPos, P().accent.withAlpha (0.35f), 0, (float) (y + h), false));
-            g.fillRoundedRectangle (cx - 1.5f, sliderPos, 3.0f, (float) (y + h) - sliderPos, 1.5f);
-        }
+        
         g.setColour (Colours::white.withAlpha (0.06f));
         g.drawRoundedRectangle (cx - 2.5f, (float) y, 5.0f, (float) h, 2.5f, 1.0f);
         auto cap = Rectangle<float> (cx - 10.0f, sliderPos - 15.0f, 20.0f, 30.0f);
@@ -196,12 +190,7 @@ struct ConsoleFaderLook : public LookAndFeel_V4
         ColourGradient grad (Colour (0xffd9dadd), 0, cap.getY(), Colour (0xff8d9096), 0, cap.getBottom(), false);
         grad.addColour (0.48, Colour (0xffb5b7bc));
         grad.addColour (0.52, Colour (0xff7d8086));
-        if (P().soft)
-        {
-            grad = ColourGradient (Colour (0xffeef0ff), 0, cap.getY(), Colour (0xff9da1c8), 0, cap.getBottom(), false);
-            grad.addColour (0.48, Colour (0xffc9ccef));
-            grad.addColour (0.52, Colour (0xff8f93bd));
-        }
+        
         g.setGradientFill (grad);
         g.fillRoundedRectangle (cap, 3.0f);
         g.setColour (Colours::black.withAlpha (0.55f));
@@ -1659,19 +1648,6 @@ private:
         auto& c = P();
         auto b = getLocalBounds().toFloat();
         auto col = currentTrack ? TrackHelpers::colourOf (*currentTrack) : c.bg4;
-        if (c.soft)
-        {
-            // Max 2026: each strip is a soft card, lit faintly from the top in the track colour
-            g.fillAll (c.bg0);
-            auto card = b.reduced (2.0f, 1.0f);
-            g.setGradientFill (ColourGradient (c.bg2.brighter (0.04f), 0, card.getY(), c.bg1, 0, card.getBottom(), false));
-            g.fillRoundedRectangle (card, 8.0f);
-            g.setGradientFill (ColourGradient (col.withAlpha (0.16f), 0, card.getY(), col.withAlpha (0.0f), 0, card.getY() + 90.0f, false));
-            g.fillRoundedRectangle (card, 8.0f);
-            g.setColour (selected ? c.glow.withAlpha (0.75f) : c.line2);
-            g.drawRoundedRectangle (card.reduced (0.5f), 8.0f, selected ? 1.5f : 1.0f);
-        }
-        else
         {
             ColourGradient bg (Colour (0xff3a3b3f), 0, 0, Colour (0xff2c2d31), 0, b.getBottom(), false);
             g.setGradientFill (bg);
@@ -1696,10 +1672,10 @@ private:
 
         auto lcd = [&] (Rectangle<int> r)
         {
-            g.setColour (c.soft ? c.lcd : Colour (0xff0b0c0d)); g.fillRoundedRectangle (r.toFloat(), c.soft ? 5.0f : 3.0f);
+            g.setColour (Colour (0xff0b0c0d)); g.fillRoundedRectangle (r.toFloat(), 3.0f);
             g.setColour (Colours::black.withAlpha (0.8f)); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 3.0f, 1.0f);
         };
-        auto green = c.soft ? c.green : Colour (0xff47e07a);
+        auto green = Colour (0xff47e07a);
 
         // pan read-out:  < 30   > 0 <   30 >
         lcd (cPanLcd);
@@ -1757,8 +1733,8 @@ private:
         g.drawText (type, cTypeRow, Justification::centred);
 
         // name button
-        g.setColour (selected ? c.accent.withAlpha (0.35f) : (c.soft ? c.bg3 : Colour (0xff4a4b50)));
-        g.fillRoundedRectangle (cNameRow.toFloat(), c.soft ? 5.0f : 3.0f);
+        g.setColour (selected ? c.accent.withAlpha (0.35f) : (Colour (0xff4a4b50)));
+        g.fillRoundedRectangle (cNameRow.toFloat(), 3.0f);
         g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (cNameRow.toFloat().reduced (0.5f), 3.0f, 1.0f);
         g.setColour (Colours::white); g.setFont (FontOptions (10.5f, Font::bold));
         g.drawText (getName(), cNameRow.reduced (3, 0), Justification::centred, true);
@@ -2119,7 +2095,7 @@ private:
         auto& edit = project.getEdit();
         int bus = 0;
         while (bus < 32 && edit.getAuxBusName (bus).isNotEmpty()) ++bus;
-        project.makeBus (kind + " Bus " + String (bus + 1), bus, fx, trackColours()[(bus + 5) % 12]);
+        project.makeBus (kind + " Bus " + String (bus + 1), bus, fx, TrackPalette::named ("Slate"));
         addSend (bus);
     }
 

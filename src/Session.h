@@ -206,6 +206,30 @@ struct PluginChoice
 // Helpers working on Tracktion objects
 namespace TrackHelpers
 {
+    // Track > Re-colour Tracks by Type: every track gets its category's colour (Undo puts the old ones back);
+    // clips that had the track's colour follow it
+    inline int recolourByType (te::Edit& e)
+    {
+        e.getUndoManager().beginNewTransaction ("Re-colour tracks by type");
+        int n = 0;
+        for (auto t : te::getAllTracks (e))
+        {
+            if (t->isMasterTrack() || t->isTempoTrack() || t->isMarkerTrack() || t->isChordTrack() || t->isArrangerTrack()) continue;
+            auto cat = TrackPalette::categoryOf (t->getName(), t->state.getProperty (IDs::trackIcon).toString());
+            auto isFolder = dynamic_cast<te::FolderTrack*> (t) != nullptr;
+            auto nc = isFolder ? TrackPalette::forFolder (cat.isEmpty() ? TrackPalette::named ("Slate") : TrackPalette::forCategory (cat))
+                               : TrackPalette::forCategory (cat);
+            auto old = t->getColour();
+            if (old == nc) continue;
+            t->setColour (nc);
+            if (auto ct = dynamic_cast<te::ClipTrack*> (t))
+                for (auto c : ct->getClips())
+                    if (c->getColour() == old) c->setColour (nc);
+            ++n;
+        }
+        return n;
+    }
+
     // Picks a take. Tracktion's own setCurrentTake only knows takes stored as project
     // items and silently DELETES file takes (what recording without a project makes),
     // so file takes are switched by pointing the clip at the take's file.

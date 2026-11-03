@@ -123,7 +123,7 @@ public:
         if (withDefaultContent)
             buildDefaultProject();
         else
-            for (auto t : te::getAudioTracks (*edit)) { t->setName ("Audio 1"); t->setColour (trackColours()[1]); }
+            for (auto t : te::getAudioTracks (*edit)) { t->setName ("Audio 1"); t->setColour (TrackPalette::forNewTrack ({}, 0)); }
         edit->getUndoManager().clearUndoHistory();
         {
             auto tracks = te::getAudioTracks (*edit);
@@ -501,13 +501,13 @@ private:
     {
         auto& e = *edit;
         for (auto t : te::getAudioTracks (e)) e.deleteTrack (t);
-        e.tempoSequence.getTempo (0)->setBpm (140.0);
+        if (Prefs::S().isDefault ("new.tempo")) e.tempoSequence.getTempo (0)->setBpm (140.0);     // the demo groove (unless a default tempo is set)
         auto& pm = *patterns;
 
         // Drums folder (acts as drum bus)
         auto drums = e.insertNewFolderTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr, true);
         drums->setName ("Drums");
-        drums->setColour (trackColours()[0]);
+        drums->setColour (TrackPalette::forFolder (TrackPalette::forCategory ("drums")));
         drums->state.setProperty (IDs::maxRole, "drumFolder", nullptr);
 
         auto kit = Factory::defaultKit();
@@ -517,7 +517,7 @@ private:
             auto t = e.insertNewAudioTrack (te::TrackInsertPoint (drums.get(), prev), nullptr);
             prev = t.get();
             t->setName (k.name);
-            t->setColour (trackColours()[k.colour]);
+            t->setColour (TrackPalette::forCategory (TrackPalette::categoryOf (k.name)));
             t->state.setProperty (IDs::maxRole, "rackChannel", nullptr);
             auto sampleFile = Factory::writeSample (k.res, k.file);
             setRackSample (*t, sampleFile);
@@ -536,7 +536,7 @@ private:
         // 808 instrument track
         auto bass = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
         bass->setName ("808");
-        bass->setColour (trackColours()[4]);
+        bass->setColour (TrackPalette::forCategory ("bass"));
         bass->state.setProperty (IDs::trackIcon, "bass", nullptr);
         if (auto s = dynamic_cast<te::SamplerPlugin*> (e.getPluginCache().createNewPlugin (te::SamplerPlugin::xmlTypeName, {}).get()))
         {
@@ -548,7 +548,7 @@ private:
         // Synth track
         auto synth = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
         synth->setName ("Synth");
-        synth->setColour (trackColours()[3]);
+        synth->setColour (TrackPalette::forCategory ("synth"));
         if (auto p = e.getPluginCache().createNewPlugin (te::FourOscPlugin::xmlTypeName, {}))
             synth->pluginList.insertPlugin (p, 0, nullptr);
 
@@ -573,13 +573,13 @@ private:
         {
             auto v = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
             v->setName (n);
-            v->setColour (trackColours()[2]);
+            v->setColour (TrackPalette::forCategory (TrackPalette::categoryOf (v->getName())));
             v->state.setProperty (IDs::trackIcon, "vocal", nullptr);
         }
 
         // Reverb + delay buses fed by sends
-        makeBus ("Reverb Bus", 0, te::ReverbPlugin::xmlTypeName, trackColours()[8]);
-        makeBus ("Delay Bus",  1, te::DelayPlugin::xmlTypeName,  trackColours()[5]);
+        makeBus ("Reverb Bus", 0, te::ReverbPlugin::xmlTypeName, TrackPalette::named ("Slate"));
+        makeBus ("Delay Bus",  1, te::DelayPlugin::xmlTypeName,  TrackPalette::named ("Slate"));
 
         auto& tr = e.getTransport();
         tr.setLoopRange ({ te::TimePosition(), e.tempoSequence.toTime (te::BeatPosition::fromBeats (16.0)) });
@@ -653,7 +653,7 @@ public:
         te::Track* after = chans.isEmpty() ? nullptr : chans.getLast();
         auto t = e.insertNewAudioTrack (te::TrackInsertPoint (folder, after), nullptr);
         t->setName (sample.getFileNameWithoutExtension());
-        t->setColour (trackColours()[chans.size() % trackColours().size()]);
+        t->setColour (TrackPalette::forNewTrack (sample.getFileNameWithoutExtension(), chans.size()));
         t->state.setProperty (IDs::maxRole, "rackChannel", nullptr);
         setRackSample (*t, sample);
         TrackHelpers::addDefaultEq (e, t.get());

@@ -519,3 +519,24 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Self-test: pan law markaz darajasi 0 / -2.51 / -3.01 / -4.52 / -6.02 dB, trek ishlatadi, loyiha override;
   reset, oraliq, qidiruv, export/import; eski sozlamalardan migratsiya (backup bilan) — hammasi PASS.
 - Hali yo'q (SETTINGS.md oxirida ro'yxat): metering, recording rejimlari, sync, dither va boshqalar — soxta tugma qo'yilmadi.
+
+## 82. Sokin trek ranglari, glow olib tashlandi, boyroq solid tema
+- Kamalak ranglar sababi: yangi trek rangi "trek soni % 12" (va bir joyda Random) edi. Endi 16 rangli palitra
+  (Crimson #D1434F ... Graphite #5B6270) va qoida: tur bo'yicha (drums/kick/snare/clap Crimson, hats/perc Amber,
+  808/bass Violet, vocals Pink, backing Magenta, keys Blue, synth Cyan, pad Teal, guitar Green, strings Lime,
+  brass Orange, FX Slate), tanilmasa — Steel (tasodifiy emas). Bir xil turdagi treklar bitta rangda.
+  Folder trek — o'z rangining to'qroq varianti; buslar Slate.
+- Settings > Appearance > Track colours: yangi trek rangi (By type / Cycle palette / Single colour / None),
+  bitta rang tanlash, palitra preseti (Max Deep / Classic / Muted / Mono), 16 rangni bosib o'zgartirish + Reset,
+  "Re-colour this project's tracks by type" (Track menyusida ham; Undo bilan qaytadi). Eski loyihalar ranglari o'zgarmaydi.
+- Kliplar: tana = trek rangi to'q (~40% yorqinlik, solid, gradientsiz), sarlavha = to'liq trek rangi, waveform = och
+  tus (~87%), tanlangan = yorqinroq tana + 2 px oq chegara, mute = rangsizlangan. O'ynayotgan klip yorug'i yo'q.
+- Glow butunlay olib tashlandi (12 joy): trek header nuri (endi pastda ingichka solid level chizig'i), Rec/solo halo
+  (solo = solid sariq chegara), tanlangan klip halo, kanal kartasi nuri, knob ring nuri, tugma glow, control bar pill
+  nuri, LCD aura va beat aurasi (endi tekis rang chaqnashi), control bar haze, fader nuri, spektr glow. Palette'dan
+  "glow" va "soft" maydonlari o'chirildi (glow chizadigan kod qolmadi).
+- Dark tema: #14161B fon, #1B1E25 panellar, #171A20 lane'lar, #2A2E38 chegaralar, matn #E6E8EE / #9AA1B0 / #5E6572,
+  ko'k accent #4A7FE0; Studio Grey lane'lari biroz chuqurroq; meter ranglari to'yinganroq.
+- Settings: Theme endi segmentli tanlov, Appearance'da jonli preview (3 trek, kliplar, playhead) darhol yangilanadi.
+- Self-test: 8 ta fayl nomi -> kutilgan ranglar (neytral -> Steel), palitra o'zgarishi saqlanadi va reset bo'ladi,
+  re-colour by type ishlaydi va Undo qaytaradi — PASS.

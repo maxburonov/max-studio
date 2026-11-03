@@ -11,6 +11,7 @@ namespace Prefs
         std::function<std::unique_ptr<Component> (const String&)> page;   // "audio", "plugins", "theme", "controllers", "shortcuts"
         std::function<void (const String&)> status;
         std::function<File()> backupsFolder;
+        std::function<void()> recolour;                                    // Track > Re-colour Tracks by Type
     };
     inline Ctx& ctx() { static Ctx c; return c; }
 
@@ -177,7 +178,13 @@ namespace Prefs
         add (embed ("plugins.list", "Plugins", "Plugin list", "Installed plugins (scan, remove, sort)", "plugins", 380));
 
         //============================================================================== Appearance
-        add (embed ("ui.theme", "Appearance", "Theme", "Theme", "theme", 210));
+        {
+            // (the choice index is the theme mode: 0 match system, 1 dark, 2 Studio Grey)
+            auto d = choice ("theme2", "Appearance", "Theme", "Theme", "Match system: macOS Light = Studio Grey, Dark = Dark (Option+Cmd+T)",
+                             { "Match system", "Dark", "Studio Grey" }, 2);
+            d.apply = [] (const var& v) { if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_THEME", {}).isEmpty() && ThemeManager::get().getMode() != (ThemeManager::Mode) (int) v) ThemeManager::get().setMode ((ThemeManager::Mode) jlimit (0, 2, (int) v)); };
+            add (d);
+        }
         {
             auto d = choice ("ui.scale", "Appearance", "Theme", "Interface size", "Makes everything bigger or smaller", { "90%", "100%", "110%", "125%", "150%" }, 1);
             d.apply = [] (const var& v)
@@ -187,6 +194,22 @@ namespace Prefs
             };
             add (d);
         }
+        add (embed ("ui.preview", "Appearance", "Theme", "Preview", "preview", 168));
+        {
+            auto d = choice ("colour.newTrack", "Appearance", "Track colours", "New track colour",
+                             "By type: drums red, vocals pink, bass violet... (unknown: Steel)", { "By type", "Cycle palette", "Single colour", "None" }, 0);
+            d.keywords = { "colour", "color", "rainbow", "import", "palette" };
+            add (d);
+        }
+        {
+            auto d = choice ("colour.single", "Appearance", "Track colours", "Single colour", "Every new track gets this one", TrackPalette::names(), 7);
+            d.unavailable = [&s] { return s.getInt ("colour.newTrack") == 2 ? String() : String ("Only with New track colour: Single colour"); };
+            add (d);
+        }
+        add (choice ("colour.preset", "Appearance", "Track colours", "Palette", "The 16 colours tracks are given", { "Max Deep", "Classic", "Muted", "Mono" }, 0));
+        add (embed ("colour.palette", "Appearance", "Track colours", "Palette colours (click one to change it)", "palette", 112));
+        add (action ("colour.recolour", "Appearance", "Track colours", "Re-colour this project's tracks by type", "Undo puts the old colours back",
+                     "Re-colour", [] { if (ctx().recolour) ctx().recolour(); }));
         add (toggle ("animateWindows", "Appearance", "Windows", "Windows fade in", "Turn off for the snappiest feel", true));
         add (toggle ("masterVisible", "Appearance", "Windows", "Show the master channel (F4)", "Hide it e.g. while its analyser is on another device", true));
         add (toggle ("tempoAtBottom", "Appearance", "Windows", "Tempo lane under the tracks", "Off: above the tracks", true));

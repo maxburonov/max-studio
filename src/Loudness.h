@@ -481,10 +481,7 @@ inline void drawSpectrum (Graphics& g, Rectangle<int> area, bool large)
         {
             auto bar = Rectangle<float> (x, top, w, r.getBottom() - top);
             g.setGradientFill (grad);
-            g.setOpacity (0.16f);                                   // soft glow
-            g.fillRoundedRectangle (bar.expanded (large ? 2.0f : 0.8f, 0.0f), radius + 1.0f);
-            g.setOpacity (0.92f);
-            g.fillRoundedRectangle (bar, radius);
+            g.fillRoundedRectangle (bar, radius);                  // solid bar (no glow around it)
             g.setOpacity (1.0f);
             g.setColour (Colours::white.withAlpha (0.22f));         // light top edge
             g.fillRoundedRectangle (bar.withHeight (jmin (bar.getHeight(), large ? 2.0f : 1.0f)), radius);
