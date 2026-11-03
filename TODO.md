@@ -99,3 +99,6 @@
     (Intro, Verse, Chorus, Verse, Chorus, Bridge, Chorus, Outro) aniq topiladi. Generatorlar halol nomlandi.
 48. [ ] (navbatda) DAW_TZ.md bosqichlari: AI aniqligini haqiqiy treklarda o'lchash, AudioSuite, Spot, Mastering
     Assistant, kalitni aniqlash, Stem Splitter (mahalliy model), namunalarni avtomatik teglash, AI yordamchi.
+49. [x] (kodda) Crash: New Project / Open (Mac crash 2026-11-03 19:01) — audio muharriri, Clip Properties / Comp
+    oynalari va tashqi muharrir kuzatuvchisi eski loyiha klipini ushlab qolardi. Endi loyiha almashganda hammasi
+    yopiladi / qo'yib yuboriladi. Test hook: MAXSTUDIO_SHOT="demo newproj" → "NEWPROJ survived".

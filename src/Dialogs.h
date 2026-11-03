@@ -13,7 +13,16 @@ inline void showInWindow (const String& title, Component* content, Component* pa
     o.resizable = resizable;
     o.componentToCentreAround = parent;
     o.content.setOwned (content);
-    o.launchAsync();
+    if (auto* w = o.launchAsync()) w->getProperties().set ("maxDialog", true);
+}
+
+// a project is closing / another one opens: the dialogs showing its clips and tracks close first
+// (they hold its clips; released after the project is gone, they crash)
+inline void closeAllDialogs()
+{
+    for (int i = TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
+        if (auto* w = TopLevelWindow::getTopLevelWindow (i); w != nullptr && w->getProperties().contains ("maxDialog"))
+            delete w;
 }
 
 //==============================================================================
@@ -145,6 +154,10 @@ public:
     //==============================================================================
     struct ExternalEditWatcher : private Timer
     {
+        static Array<ExternalEditWatcher*>& all() { static Array<ExternalEditWatcher*> a; return a; }
+        static void stopAll() { while (! all().isEmpty()) delete all().getLast(); }
+        ~ExternalEditWatcher() override { all().removeFirstMatchingValue (this); }
+
         static void open (Project& p, te::WaveAudioClip& c, const File& app)
         {
             auto src = c.getSourceFileReference().getFile();
@@ -188,6 +201,7 @@ public:
         ExternalEditWatcher (Project& p, te::WaveAudioClip& c, const File& f) : project (p), clip (&c), file (f)
         {
             lastMod = file.getLastModificationTime();
+            all().add (this);
             startTimer (700);
         }
 

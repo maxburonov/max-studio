@@ -171,6 +171,9 @@ public:
             sideStrip.setTrack (nullptr, false);
             masterStrip.setTrack (nullptr, false);
             piano.setClip (nullptr);
+            audioEd.setClip (nullptr);          // (it kept the old project's clip alive: crash on New Project)
+            closeAllDialogs();                  // clip properties, comp editor... (they hold clips too)
+            ClipProperties::ExternalEditWatcher::stopAll();
             araPanel.release();
             smart.releaseEdit();
             UndoHistoryWindow::close();
@@ -395,6 +398,37 @@ public:
                                         mc->getSequence().copyFrom (*src[t->getName()], nullptr);
                     aiSong (-1); std::cout << "AISONG " << statusMessage << std::endl;
                     arrange.zoomToFit();
+                });
+                // New Project while the audio editor and a clip's properties are open (crashed on the Mac)
+                if (shot.contains ("newproj")) Timer::callAfterDelay (2500, [this]
+                {
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_np.wav");
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+                        AudioBuffer<float> b (1, 44100); b.clear();
+                        for (int i = 0; i < 44100; ++i) b.setSample (0, i, 0.3f * (float) std::sin (i * 0.05));
+                        if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    auto& e = project.getEdit();
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    if (auto w = dynamic_cast<te::WaveAudioClip*> (t->insertWaveClip ("np", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (1.0) }, {} }, false).get()))
+                    {
+                        std::cout << "NEWPROJ clip" << std::endl;
+                        openAudioEditor (w);
+                        std::cout << "NEWPROJ ed" << std::endl;
+                        showClipProps (*w);
+                        std::cout << "NEWPROJ props" << std::endl;
+                        ClipProperties::ExternalEditWatcher::open (project, *w, File ("/bin/true"));
+                        std::cout << "NEWPROJ opened" << std::endl;
+                        Timer::callAfterDelay (800, [this]
+                        {
+                            std::cout << "NEWPROJ new" << std::endl;
+                            project.newProject();
+                            std::cout << "NEWPROJ done" << std::endl;
+                            Timer::callAfterDelay (1500, [] { std::cout << "NEWPROJ survived" << std::endl; });
+                        });
+                    }
                 });
                 if (shot.contains ("aimix")) Timer::callAfterDelay (3500, [this] { aiMix(); std::cout << "AIMIX " << statusMessage << std::endl; });
                 if (shot.contains ("cyclep")) Timer::callAfterDelay (700, [this]

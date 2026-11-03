@@ -622,3 +622,5 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   zoomSelection (toggle), unsoloAll, unmuteAll, selectFollowing. Self-test: locators / bars / markers / end ok.
 - 2026-11-03: DAW_TZ.md yozildi (raqobatchilar, Logic 13). AI::Song::detect audioga asoslandi (listen + analyse:
   tekstura chegaralari, chroma ketma-ketligi bo'yicha takrorlanish, nomlash qoidalari). Sintetik qo'shiq testi o'tdi.
+- 2026-11-03: Crash hisobotlari ko'rildi. New Project crash (AudioEditor::setClip, eski Edit'dagi WaveAudioClip
+  destruktori) tuzatildi: onEditAboutToChange'da audioEd, closeAllDialogs(), ExternalEditWatcher::stopAll().
