@@ -1,6 +1,7 @@
 #pragma once
 #include "ChordAI.h"
 #include "ChordPlay.h"
+#include "NeuralModels.h"
 // included from Arrange.h (needs ArrangeView)
 
 //==============================================================================
@@ -115,14 +116,14 @@ namespace Chords
         return j;
     }
 
-    // runs anywhere (no edit access)
-    inline ChordAI::Analysis analyse (const Job& j)
+    // the clips mixed on the song's timeline at a rate, mono (R == nullptr) or stereo; t0 = the time of sample 0
+    inline bool renderMix (const Job& j, double rate, std::vector<float>& L, std::vector<float>* R, double& t0)
     {
-        constexpr double rate = 22050.0;
-        double t0 = 1.0e9, t1 = 0;
+        t0 = 1.0e9; double t1 = 0;
         for (auto& s : j.sources) { t0 = jmin (t0, s.start); t1 = jmax (t1, s.start + s.length); }
-        if (j.sources.empty() || t1 <= t0) return {};
-        std::vector<float> mix ((size_t) ((t1 - t0) * rate) + 1, 0.0f);
+        if (j.sources.empty() || t1 <= t0) return false;
+        const auto len = (size_t) ((t1 - t0) * rate) + 1;
+        L.assign (len, 0.0f); if (R != nullptr) R->assign (len, 0.0f);
         AudioFormatManager fm; fm.registerBasicFormats();
         for (auto& s : j.sources)
         {
@@ -141,16 +142,73 @@ namespace Chords
                 reader->read (&buf, 0, n, src0 + blk, true, true);
                 // output samples whose source position falls in [blk, blk + n - 1)
                 auto o0 = (size_t) std::ceil (blk / step), o1 = (size_t) std::ceil ((blk + n - 1) / step);
-                for (size_t o = o0; o < o1 && out0 + o < mix.size(); ++o)
+                for (size_t o = o0; o < o1 && out0 + o < len; ++o)
                 {
                     auto pos = o * step - (double) blk;
                     auto i = (int) pos; auto fr = (float) (pos - i);
-                    float v = 0;
-                    for (int ch = 0; ch < chans; ++ch) { auto* d = buf.getReadPointer (ch); v += d[i] + fr * (d[jmin (i + 1, n - 1)] - d[i]); }
-                    mix[out0 + o] += v * s.gain / (float) chans;
+                    auto at = [&] (int ch) { auto* d = buf.getReadPointer (ch); return d[i] + fr * (d[jmin (i + 1, n - 1)] - d[i]); };
+                    if (R == nullptr)
+                    {
+                        float v = 0;
+                        for (int ch = 0; ch < chans; ++ch) v += at (ch);
+                        L[out0 + o] += v * s.gain / (float) chans;
+                    }
+                    else
+                    {
+                        L[out0 + o] += at (0) * s.gain;
+                        (*R)[out0 + o] += at (jmin (1, chans - 1)) * s.gain;
+                    }
                 }
             }
         }
+        return true;
+    }
+
+    // how loud the vocals stay when the chords are read from a stem split: the singer often carries the third
+    // (B vs Bm), so the vocals are only turned down (tuned on 3 songs vs Logic: 76.2% -> 78.8% root + maj/min)
+    inline constexpr float vocalsInChordMix = 0.5f;
+
+    // runs anywhere (no edit access). With the vocal model (NeuralModels.h) the vocals are split off and turned
+    // down first; the key still comes from the full mix. progress: 0..1
+    inline ChordAI::Analysis analyse (const Job& j, std::function<void (float)> progress = {})
+    {
+        constexpr double rate = 22050.0;
+        double t0 = 0;
+        if (NeuralModels::available() && NeuralModels::have (NeuralModels::vocals))
+        {
+            std::vector<float> L, R, vL, vR, iL, iR;
+            if (renderMix (j, 44100.0, L, &R, t0)
+                && NeuralModels::split (L, R, vL, vR, iL, iR, [&] (float p) { if (progress) progress (p * 0.9f); return true; }))
+            {
+                // 44.1 -> 22.05 kHz (pairs averaged: the chroma only looks below 2.2 kHz)
+                auto down = [] (const std::vector<float>& a, const std::vector<float>& b, const std::vector<float>* c, const std::vector<float>* d, float w)
+                {
+                    std::vector<float> o (a.size() / 2);
+                    for (size_t k = 0; k < o.size(); ++k)
+                    {
+                        auto i = 2 * k;
+                        float v = a[i] + a[i + 1] + b[i] + b[i + 1];
+                        if (c != nullptr) v += w * ((*c)[i] + (*c)[i + 1] + (*d)[i] + (*d)[i + 1]);
+                        o[k] = v * 0.25f;
+                    }
+                    return o;
+                };
+                auto full = down (L, R, nullptr, nullptr, 0);
+                ChordAI::Analyser keyPass (j.beatTimes, j.beatsPerBar);
+                keyPass.add (full.data(), full.size(), rate, t0);
+                auto keyed = keyPass.finish();
+                full = {}; L = {}; R = {};
+                auto mix = down (iL, iR, &vL, &vR, vocalsInChordMix);
+                ChordAI::Analyser an (j.beatTimes, j.beatsPerBar);
+                an.forceKeyRoot = keyed.keyRoot; an.forceKeyMinor = keyed.keyMinor;
+                an.add (mix.data(), mix.size(), rate, t0);
+                auto out = an.finish();
+                if (progress) progress (1.0f);
+                return out;
+            }
+        }
+        std::vector<float> mix;
+        if (! renderMix (j, rate, mix, nullptr, t0)) return {};
         ChordAI::Analyser an (j.beatTimes, j.beatsPerBar);
         an.add (mix.data(), mix.size(), rate, t0);
         return an.finish();

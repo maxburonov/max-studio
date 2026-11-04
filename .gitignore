@@ -4,3 +4,4 @@ build-*/
 .transfer/
 .DS_Store
 *.xcuserstate
+third_party/onnxruntime/

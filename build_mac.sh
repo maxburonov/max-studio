@@ -34,6 +34,7 @@ done
 # sign inside-out: the x86-64 helper, then the app (entitlements: plugins from other developers, JIT in plugins)
 HELPER="$APP/Contents/Helpers/Max Bridge.app"
 [ -d "$HELPER" ] && codesign --force -s - --entitlements resources/MaxBridge.entitlements "$HELPER"
+for L in "$APP/Contents/Frameworks/"*.dylib; do [ -f "$L" ] && codesign --force -s - "$L"; done   # ONNX Runtime
 codesign --force -s - --entitlements resources/MaxStudio.entitlements "$APP"
 # Max Bridge self-test (Rosetta must be installed): the result goes to build-mac/selftest.log
 if true; then

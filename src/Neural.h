@@ -1,0 +1,328 @@
+#pragma once
+// Max Studio neural models, run by ONNX Runtime.
+//  Mac  : CoreML -> Apple Neural Engine + GPU (falls back to the CPU for what they can't do)
+//  else : CPU
+// Plain C++ (no JUCE) so the tests can use it too. Models live in a folder (see modelDir in Main.cpp);
+// when a model is missing the callers use their old DSP way.
+#include <onnxruntime_cxx_api.h>
+#if __APPLE__
+ #include <coreml_provider_factory.h>
+#endif
+#include "pocketfft_hdronly.h"
+#include <atomic>
+#include <cmath>
+#include <complex>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+#include <algorithm>
+
+namespace Neural
+{
+    inline Ort::Env& env()
+    {
+        static Ort::Env e (ORT_LOGGING_LEVEL_WARNING, "MaxStudio");
+        return e;
+    }
+
+    // where a model runs: "Neural Engine" (CoreML), or "CPU"
+    struct Model
+    {
+        std::unique_ptr<Ort::Session> session;
+        std::string device = "CPU", error;
+        std::vector<std::string> inNames, outNames;
+        std::vector<std::vector<int64_t>> inShapes;
+
+        bool load (const std::string& path, bool useNeuralEngine = true)
+        {
+            try
+            {
+                Ort::SessionOptions so;
+                so.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_ENABLE_ALL);
+                so.SetIntraOpNumThreads (0);
+               #if __APPLE__
+                if (useNeuralEngine)
+                {
+                    // MLProgram runs on the Neural Engine and the GPU; static shapes let CoreML compile once
+                    uint32_t flags = COREML_FLAG_CREATE_MLPROGRAM | COREML_FLAG_ONLY_ALLOW_STATIC_INPUT_SHAPES;
+                    if (auto* st = OrtSessionOptionsAppendExecutionProvider_CoreML (so, flags))
+                        Ort::GetApi().ReleaseStatus (st);
+                    else
+                        device = "Neural Engine";
+                }
+               #else
+                (void) useNeuralEngine;
+               #endif
+                session = std::make_unique<Ort::Session> (env(), path.c_str(), so);
+                Ort::AllocatorWithDefaultOptions al;
+                for (size_t i = 0; i < session->GetInputCount(); ++i)
+                {
+                    inNames.push_back (session->GetInputNameAllocated (i, al).get());
+                    inShapes.push_back (session->GetInputTypeInfo (i).GetTensorTypeAndShapeInfo().GetShape());
+                }
+                for (size_t i = 0; i < session->GetOutputCount(); ++i)
+                    outNames.push_back (session->GetOutputNameAllocated (i, al).get());
+                return true;
+            }
+            catch (const std::exception& e) { error = e.what(); session.reset(); return false; }
+        }
+
+        bool ok() const { return session != nullptr; }
+
+        // one input, one output (float)
+        bool run (std::vector<float>& in, const std::vector<int64_t>& shape, std::vector<float>& out)
+        {
+            try
+            {
+                auto mem = Ort::MemoryInfo::CreateCpu (OrtArenaAllocator, OrtMemTypeDefault);
+                auto t = Ort::Value::CreateTensor<float> (mem, in.data(), in.size(), shape.data(), shape.size());
+                const char* inN[] = { inNames[0].c_str() };
+                const char* outN[] = { outNames[0].c_str() };
+                auto r = session->Run (Ort::RunOptions { nullptr }, inN, &t, 1, outN, 1);
+                auto n = r[0].GetTensorTypeAndShapeInfo().GetElementCount();
+                auto* p = r[0].GetTensorData<float>();
+                out.assign (p, p + n);
+                return true;
+            }
+            catch (const std::exception& e) { error = e.what(); return false; }
+        }
+    };
+
+    //==========================================================================
+    // Audio -> notes with Spotify's Basic Pitch (Apache 2.0): polyphonic, 22.05 kHz mono in, per frame (86/s)
+    // note / onset activations for 88 keys out; the notes are decoded like basic_pitch/note_creation.py.
+    struct BasicPitch
+    {
+        Model model;
+        struct Note { double start, len; int pitch; float amp; };
+        static constexpr int sr = 22050, hop = 256, nSamples = sr * 2 - hop, nFrames = 172, overlap = 30;
+
+        bool load (const std::string& path, bool neuralEngine = true) { return model.load (path, neuralEngine); }
+
+        // x: mono at 22050 Hz
+        bool notes (const std::vector<float>& x, std::vector<Note>& out, std::function<bool (float)> progress = {},
+                    float onsetThresh = 0.5f, float frameThresh = 0.3f, int minLen = 11)
+        {
+            out.clear();
+            const int olapLen = overlap * hop, hopSize = nSamples - olapLen, half = overlap / 2;
+            std::vector<float> a ((size_t) olapLen / 2, 0.0f);
+            a.insert (a.end(), x.begin(), x.end());
+            std::vector<float> frames, onsets;   // [time][88]
+            std::vector<float> win ((size_t) nSamples);
+            const std::vector<int64_t> shape { 1, nSamples, 1 };
+            const char* outN[] = { "StatefulPartitionedCall:1", "StatefulPartitionedCall:2" };   // note, onset
+            const size_t steps = (a.size() + (size_t) hopSize - 1) / (size_t) hopSize;
+            try
+            {
+                auto mem = Ort::MemoryInfo::CreateCpu (OrtArenaAllocator, OrtMemTypeDefault);
+                const char* inN[] = { model.inNames[0].c_str() };
+                for (size_t k = 0; k < steps; ++k)
+                {
+                    const size_t i0 = k * (size_t) hopSize;
+                    for (int i = 0; i < nSamples; ++i) win[(size_t) i] = i0 + (size_t) i < a.size() ? a[i0 + (size_t) i] : 0.0f;
+                    auto t = Ort::Value::CreateTensor<float> (mem, win.data(), win.size(), shape.data(), shape.size());
+                    auto r = model.session->Run (Ort::RunOptions { nullptr }, inN, &t, 1, outN, 2);
+                    auto* nt = r[0].GetTensorData<float>(); auto* on = r[1].GetTensorData<float>();
+                    const int nf = (int) r[0].GetTensorTypeAndShapeInfo().GetShape()[1];
+                    for (int f = half; f < nf - half; ++f)
+                    {
+                        frames.insert (frames.end(), nt + f * 88, nt + f * 88 + 88);
+                        onsets.insert (onsets.end(), on + f * 88, on + f * 88 + 88);
+                    }
+                    if (progress && ! progress ((float) (k + 1) / (float) steps)) return false;
+                }
+            }
+            catch (const std::exception& e) { model.error = e.what(); return false; }
+
+            // trim to the audio's length
+            const double perWindow = nFrames - overlap;
+            const size_t expected = (size_t) ((double) x.size() / hopSize * perWindow);
+            const size_t T = std::min (expected, frames.size() / 88);
+            frames.resize (T * 88); onsets.resize (T * 88);
+            auto F = [&] (size_t t, int p) -> float& { return frames[t * 88 + (size_t) p]; };
+
+            // inferred onsets: rises in the frame activations
+            {
+                std::vector<float> diff (T * 88, 0.0f);
+                float maxOn = 0, maxD = 0;
+                for (auto v : onsets) maxOn = std::max (maxOn, v);
+                for (size_t t = 2; t < T; ++t)
+                    for (int p = 0; p < 88; ++p)
+                    {
+                        auto d = std::min (F (t, p) - F (t - 1, p), F (t, p) - F (t - 2, p));
+                        diff[t * 88 + (size_t) p] = std::max (0.0f, d);
+                        maxD = std::max (maxD, diff[t * 88 + (size_t) p]);
+                    }
+                if (maxD > 0) for (size_t i = 0; i < diff.size(); ++i) onsets[i] = std::max (onsets[i], maxOn * diff[i] / maxD);
+            }
+
+            // onset peaks over time, latest first
+            struct Peak { size_t t; int p; };
+            std::vector<Peak> peaks;
+            for (size_t t = 1; t + 1 < T; ++t)
+                for (int p = 0; p < 88; ++p)
+                {
+                    auto v = onsets[t * 88 + (size_t) p];
+                    if (v >= onsetThresh && v > onsets[(t - 1) * 88 + (size_t) p] && v > onsets[(t + 1) * 88 + (size_t) p]) peaks.push_back ({ t, p });
+                }
+            std::vector<float> energy = frames;
+            auto E = [&] (size_t t, int p) -> float& { return energy[t * 88 + (size_t) p]; };
+            const int tol = 11;
+            struct Ev { size_t s, e; int p; };
+            std::vector<Ev> evs;
+            for (auto it = peaks.rbegin(); it != peaks.rend(); ++it)
+            {
+                const size_t s = it->t; const int p = it->p;
+                if (s >= T - 1) continue;
+                size_t i = s + 1; int k = 0;
+                while (i < T - 1 && k < tol) { if (E (i, p) < frameThresh) ++k; else k = 0; ++i; }
+                i -= (size_t) k;
+                if ((int) (i - s) <= minLen) continue;
+                for (size_t t = s; t < i; ++t) { E (t, p) = 0; if (p < 87) E (t, p + 1) = 0; if (p > 0) E (t, p - 1) = 0; }
+                evs.push_back ({ s, i, p });
+            }
+            // the "melodia trick": notes without a clear onset, grown from the strongest remaining energy
+            // energy only ever drops to 0, so the strongest remaining cell is the next one in a sorted list still non-zero
+            std::vector<size_t> cand;
+            for (size_t i = 0; i < energy.size(); ++i) if (energy[i] > frameThresh) cand.push_back (i);
+            std::sort (cand.begin(), cand.end(), [&] (size_t x, size_t y) { return energy[x] > energy[y] || (energy[x] == energy[y] && x < y); });
+            for (auto best : cand)
+            {
+                if (energy[best] <= frameThresh) continue;
+                const size_t mid = best / 88; const int p = (int) (best % 88);
+                E (mid, p) = 0;
+                auto clear = [&] (size_t t) { E (t, p) = 0; if (p < 87) E (t, p + 1) = 0; if (p > 0) E (t, p - 1) = 0; };
+                long i = (long) mid + 1; int k = 0;
+                while (i < (long) T - 1 && k < tol) { if (E ((size_t) i, p) < frameThresh) ++k; else k = 0; clear ((size_t) i); ++i; }
+                const long iEnd = i - 1 - k;
+                i = (long) mid - 1; k = 0;
+                while (i > 0 && k < tol) { if (E ((size_t) i, p) < frameThresh) ++k; else k = 0; clear ((size_t) i); --i; }
+                const long iStart = i + 1 + k;
+                if (iEnd - iStart <= minLen) continue;
+                evs.push_back ({ (size_t) iStart, (size_t) iEnd, p });
+            }
+            // frame -> seconds (basic_pitch model_frames_to_time)
+            const double offset = (double) hop / sr * (nFrames - (double) nSamples / hop) + 0.0018;
+            auto timeOf = [&] (size_t f) { return (double) f * hop / sr - offset * std::floor ((double) f / nFrames); };
+            for (auto& e : evs)
+            {
+                float amp = 0;
+                for (size_t t = e.s; t < e.e; ++t) amp += frames[t * 88 + (size_t) e.p];
+                amp /= (float) std::max<size_t> (1, e.e - e.s);
+                auto t0 = timeOf (e.s), t1 = timeOf (e.e);
+                out.push_back ({ t0, std::max (0.01, t1 - t0), e.p + 21, amp });
+            }
+            std::sort (out.begin(), out.end(), [] (const Note& a, const Note& b) { return a.start < b.start || (a.start == b.start && a.pitch < b.pitch); });
+            return true;
+        }
+    };
+
+    //==========================================================================
+    // Stem split with an MDX-Net model (UVR): stereo 44.1 kHz in, the model's stem out (vocals or instrumental);
+    // the other stem is the mix minus it. Spectrogram in / spectrogram out, 4 channels (L re, L im, R re, R im).
+    struct MdxSplitter
+    {
+        Model model;
+        int nFft = 7680, hop = 1024, dimF = 3072, dimT = 256;
+        float compensate = 1.009f;
+        bool primaryIsVocals = true;
+
+        bool load (const std::string& path, int fft, float comp, bool vocals, bool neuralEngine = true)
+        {
+            nFft = fft; compensate = comp; primaryIsVocals = vocals;
+            if (! model.load (path, neuralEngine)) return false;
+            auto& s = model.inShapes[0];                     // [batch, 4, dim_f, dim_t]
+            if (s.size() == 4) { if (s[2] > 0) dimF = (int) s[2]; if (s[3] > 0) dimT = (int) s[3]; }
+            return true;
+        }
+
+        // L, R: the mix (44.1 kHz). Fills vocals and instrumental (same length). progress 0..1; cancel -> false.
+        bool split (const std::vector<float>& L, const std::vector<float>& R,
+                    std::vector<float>& vocL, std::vector<float>& vocR, std::vector<float>& insL, std::vector<float>& insR,
+                    std::function<bool (float)> progress = {})
+        {
+            const size_t n = L.size();
+            const int chunk = hop * (dimT - 1), trim = nFft / 2, gen = chunk - 2 * trim;
+            const size_t pad = (size_t) gen - n % (size_t) gen;
+            const size_t total = (size_t) trim + n + pad + (size_t) trim;
+            std::vector<float> pl (total, 0.0f), pr (total, 0.0f);
+            std::copy (L.begin(), L.end(), pl.begin() + trim);
+            std::copy (R.begin(), R.end(), pr.begin() + trim);
+
+            const int bins = nFft / 2 + 1;
+            std::vector<float> win ((size_t) nFft);
+            for (int i = 0; i < nFft; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (2.0f * (float) M_PI * (float) i / (float) nFft);   // periodic Hann
+
+            std::vector<float> outL (n + pad, 0.0f), outR (n + pad, 0.0f);
+            std::vector<float> spec ((size_t) 4 * dimF * dimT), res;
+            std::vector<std::complex<float>> cbuf ((size_t) bins);
+            std::vector<float> frame ((size_t) nFft);
+            const pocketfft::shape_t shp { (size_t) nFft };
+            const pocketfft::stride_t sr { sizeof (float) }, sc { sizeof (std::complex<float>) };
+
+            // window sum for the inverse (center=True, the same window twice)
+            std::vector<float> wsum ((size_t) chunk + nFft, 0.0f);
+            for (int t = 0; t < dimT; ++t) for (int i = 0; i < nFft; ++i) wsum[(size_t) (t * hop + i)] += win[(size_t) i] * win[(size_t) i];
+
+            const size_t steps = (n + pad) / (size_t) gen;
+            for (size_t k = 0; k < steps; ++k)
+            {
+                const size_t off = k * (size_t) gen;
+                // STFT, center=True: reflect-pad nFft/2 on both sides of the chunk
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    const float* x = (ch == 0 ? pl : pr).data() + off;
+                    auto at = [&] (int i) { if (i < 0) i = -i; if (i >= chunk) i = 2 * (chunk - 1) - i; return x[i]; };
+                    for (int t = 0; t < dimT; ++t)
+                    {
+                        const int s0 = t * hop - nFft / 2;
+                        for (int i = 0; i < nFft; ++i) frame[(size_t) i] = at (s0 + i) * win[(size_t) i];
+                        pocketfft::r2c (shp, sr, sc, 0, pocketfft::FORWARD, frame.data(), cbuf.data(), 1.0f);
+                        for (int f = 0; f < dimF; ++f)
+                        {
+                            spec[(((size_t) (ch * 2 + 0) * dimF) + f) * dimT + t] = cbuf[(size_t) f].real();
+                            spec[(((size_t) (ch * 2 + 1) * dimF) + f) * dimT + t] = cbuf[(size_t) f].imag();
+                        }
+                    }
+                }
+                if (! model.run (spec, { 1, 4, dimF, dimT }, res) || res.size() != spec.size()) return false;
+
+                // ISTFT, center=True, overlap-add, divided by the window sum
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    std::vector<float> y ((size_t) chunk + nFft, 0.0f);
+                    for (int t = 0; t < dimT; ++t)
+                    {
+                        for (int f = 0; f < bins; ++f)
+                            cbuf[(size_t) f] = f < dimF ? std::complex<float> (res[(((size_t) (ch * 2) * dimF) + f) * dimT + t],
+                                                                               res[(((size_t) (ch * 2 + 1) * dimF) + f) * dimT + t])
+                                                        : std::complex<float> {};
+                        pocketfft::c2r (shp, sc, sr, 0, pocketfft::BACKWARD, cbuf.data(), frame.data(), 1.0f / (float) nFft);
+                        for (int i = 0; i < nFft; ++i) y[(size_t) (t * hop + i)] += frame[(size_t) i] * win[(size_t) i];
+                    }
+                    auto& o = ch == 0 ? outL : outR;
+                    // y index j corresponds to chunk sample j - nFft/2; keep chunk samples trim .. chunk-trim
+                    for (int j = trim; j < chunk - trim; ++j)
+                    {
+                        const size_t yi = (size_t) (j + nFft / 2);
+                        const float w = wsum[yi];
+                        o[off + (size_t) (j - trim)] = w > 1.0e-8f ? y[yi] / w : 0.0f;
+                    }
+                }
+                if (progress && ! progress ((float) (k + 1) / (float) steps)) return false;
+            }
+
+            auto& pL = primaryIsVocals ? vocL : insL; auto& pR = primaryIsVocals ? vocR : insR;
+            auto& sL = primaryIsVocals ? insL : vocL; auto& sR = primaryIsVocals ? insR : vocR;
+            pL.assign (n, 0); pR.assign (n, 0); sL.assign (n, 0); sR.assign (n, 0);
+            for (size_t i = 0; i < n; ++i)
+            {
+                pL[i] = outL[i] * compensate; pR[i] = outR[i] * compensate;
+                sL[i] = L[i] - pL[i];         sR[i] = R[i] - pR[i];
+            }
+            return true;
+        }
+    };
+}

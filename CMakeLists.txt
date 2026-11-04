@@ -83,7 +83,8 @@ juce_add_binary_data(MaxStudioData HEADER_NAME MaxStudioData.h NAMESPACE MaxStud
     resources/Snare.wav
     resources/Rim.wav
     resources/Perc.wav
-    resources/Bass808.wav)
+    resources/Bass808.wav
+    resources/BasicPitch.onnx)
 
 target_compile_features(MaxStudio PRIVATE cxx_std_20)
 set_target_properties(MaxStudio PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
@@ -153,8 +154,52 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_dependencies(MaxStudio MaxBridge)
 endif()
 
+# ONNX Runtime (neural models: Stem Splitter, chords). Mac: CoreML -> Neural Engine + GPU. Taken from
+# third_party/onnxruntime, downloaded there from GitHub the first time; without it the app builds without them.
+set(ORT_VERSION 1.20.1)
+if (APPLE)
+    set(ORT_PKG onnxruntime-osx-universal2-${ORT_VERSION})
+else()
+    set(ORT_PKG onnxruntime-linux-x64-${ORT_VERSION})
+endif()
+set(ORT_ROOT ${CMAKE_SOURCE_DIR}/third_party/onnxruntime/${ORT_PKG})
+if (NOT EXISTS ${ORT_ROOT}/include/onnxruntime_cxx_api.h AND NOT MAXSTUDIO_NO_NEURAL)
+    set(ORT_TGZ ${CMAKE_SOURCE_DIR}/third_party/onnxruntime/${ORT_PKG}.tgz)
+    if (NOT EXISTS ${ORT_TGZ})
+        message(STATUS "Downloading ONNX Runtime ${ORT_VERSION}")
+        file(DOWNLOAD https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/${ORT_PKG}.tgz ${ORT_TGZ} STATUS ORT_DL)
+        list(GET ORT_DL 0 ORT_DL_CODE)
+        if (NOT ORT_DL_CODE EQUAL 0)
+            file(REMOVE ${ORT_TGZ})
+        endif()
+    endif()
+    if (EXISTS ${ORT_TGZ})
+        file(ARCHIVE_EXTRACT INPUT ${ORT_TGZ} DESTINATION ${CMAKE_SOURCE_DIR}/third_party/onnxruntime)
+    endif()
+endif()
+if (EXISTS ${ORT_ROOT}/include/onnxruntime_cxx_api.h AND NOT MAXSTUDIO_NO_NEURAL)
+    message(STATUS "Neural models: ON (ONNX Runtime ${ORT_VERSION})")
+    target_include_directories(MaxStudio PRIVATE ${ORT_ROOT}/include)
+    target_compile_definitions(MaxStudio PRIVATE MAXSTUDIO_NEURAL=1)
+    if (APPLE)
+        set(ORT_LIB ${ORT_ROOT}/lib/libonnxruntime.${ORT_VERSION}.dylib)
+        target_link_libraries(MaxStudio PRIVATE ${ORT_LIB} "-framework CoreML")
+        set_target_properties(MaxStudio PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "@executable_path/../Frameworks")
+        add_custom_command(TARGET MaxStudio POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:MaxStudio>/Frameworks"
+            COMMAND ${CMAKE_COMMAND} -E copy ${ORT_LIB} "$<TARGET_BUNDLE_CONTENT_DIR:MaxStudio>/Frameworks/")
+    else()
+        target_link_libraries(MaxStudio PRIVATE ${ORT_ROOT}/lib/libonnxruntime.so)
+        set_target_properties(MaxStudio PROPERTIES BUILD_RPATH ${ORT_ROOT}/lib)
+    endif()
+else()
+    message(STATUS "Neural models: OFF (no ONNX Runtime)")
+endif()
+
 if (APPLE)
     target_link_libraries(MaxStudio PRIVATE "-framework Accelerate" "-framework AppKit")
+    target_link_libraries(MaxStudio PRIVATE juce::juce_opengl)   # Settings > Performance > Draw with the GPU
+    target_compile_definitions(MaxStudio PRIVATE MAXSTUDIO_GPU=1)
     target_sources(MaxStudio PRIVATE src/MacKeys.mm)
 endif()
 

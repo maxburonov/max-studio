@@ -80,6 +80,16 @@ public:
                                  sideStrip (p, ChannelStrip::Style::mixer), masterStrip (p, ChannelStrip::Style::master)
     {
         StartupLog::stage ("  window parts made (control bar, arrange, mixer, browser, piano roll)");
+        NeuralModels::neuralEngineWanted() = Prefs::flag ("perf.neuralEngine");
+       #if MAXSTUDIO_GPU
+        if (Prefs::flag ("perf.gpu"))   // the whole window drawn by the GPU (OpenGL)
+        {
+            gpu = std::make_unique<OpenGLContext>();
+            gpu->setComponentPaintingEnabled (true);
+            gpu->setContinuousRepainting (false);
+            gpu->attachTo (*this);
+        }
+       #endif
         addAndMakeVisible (top);
         addAndMakeVisible (sideStrip);
         addAndMakeVisible (regionInspector);
@@ -1871,6 +1881,9 @@ public:
 
     ~MainComponent() override
     {
+       #if MAXSTUDIO_GPU
+        if (gpu != nullptr) gpu->detach();
+       #endif
         commands.setFirstCommandTarget (nullptr);
         BridgeSupport::SparePool::get().shutdown();
         ClipView::itemMenu = nullptr;
@@ -3858,6 +3871,38 @@ public:
                 t->deleteRegion ({ te::TimePosition(), te::TimePosition::fromSeconds (1.0e6) }, nullptr);
             }
             check (ok >= 30 && e.state["maxKey"].toString() == "C", "chords from audio: " + String (ok) + "/32 beats exact, key " + e.state["maxKey"].toString() + " | " + got);
+            // the same audio through Basic Pitch (neural build): the first bar's notes are C, E, G and the bass C
+            if (NeuralModels::haveNotes())
+            {
+                std::vector<float> L, R;
+                std::vector<NeuralModels::NoteOut> nn;
+                const double bar = ts.toTime (te::BeatPosition::fromBeats (startBeat + 4)).inSeconds() - t0;
+                bool read = NeuralModels::readStereo (f, 0, t1 - t0, 1.0, L, R, 22050.0);
+                auto t00 = Time::getMillisecondCounterHiRes();
+                bool ran = read && NeuralModels::notes (L, 22050.0, false, nn);
+                auto ms = Time::getMillisecondCounterHiRes() - t00;
+                std::set<int> pcs; int lowest = 128;
+                for (auto& n : nn) if (n.start < bar - 0.05) { pcs.insert (n.pitch % 12); lowest = jmin (lowest, n.pitch); }
+                const bool good = ran && pcs.count (0) && pcs.count (4) && pcs.count (7) && lowest % 12 == 0;
+                String list; for (auto pc : pcs) list << Chords::noteNames[pc] << " ";
+                check (good, "audio to MIDI (Basic Pitch on the " + NeuralModels::device() + "): " + String ((int) nn.size()) + " notes in "
+                             + String (ms, 0) + " ms, first bar " + list + "lowest " + String (lowest) + (ran ? "" : " (did not run)"));
+            }
+            // Stem Splitter (when the vocal model is downloaded): this music has no singer, so the vocals stay quiet
+            // and the instrumental is the music
+            if (NeuralModels::available() && NeuralModels::have (NeuralModels::vocals))
+            {
+                std::vector<float> L, R, vL, vR, iL, iR;
+                NeuralModels::readStereo (f, 0, t1 - t0, 1.0, L, R);
+                auto t00 = Time::getMillisecondCounterHiRes();
+                bool ran = NeuralModels::split (L, R, vL, vR, iL, iR);
+                auto ms = Time::getMillisecondCounterHiRes() - t00;
+                auto rms = [] (const std::vector<float>& x) { double a = 0; for (auto v : x) a += v * v; return std::sqrt (a / (double) jmax ((size_t) 1, x.size())); };
+                const double mixR = rms (L), vocR = rms (vL), insR = rms (iL);
+                check (ran && vL.size() == L.size() && vocR < 0.3 * mixR && insR > 0.7 * mixR,
+                       "Stem Splitter (" + NeuralModels::device() + "): " + String ((t1 - t0), 1) + " s in " + String (ms / 1000.0, 1) + " s, vocals "
+                       + String (vocR / jmax (1.0e-9, mixR) * 100.0, 0) + "% / instrumental " + String (insR / jmax (1.0e-9, mixR) * 100.0, 0) + "% of the mix");
+            }
             // players from those chords: one track per role, the bass plays E under C/E, then the chords change
             // and every player follows in the same undo step
             {
@@ -4056,8 +4101,12 @@ public:
     }
 
     // Audio -> MIDI (melody or drums) onto a new MIDI track under the clip
-    void audioToMidi (bool drums)
+    void audioToMidi (bool drums) { audioToMidi (drums ? 1 : 0); }
+    // mode 0: melody (one note at a time), 1: drums, 2: polyphonic (piano, guitar, chords) - 0 and 2 use Basic Pitch
+    // (Neural Engine) when it is in the build, the pitch tracker otherwise
+    void audioToMidi (int mode)
     {
+        const bool drums = mode == 1;
         te::WaveAudioClip* c = nullptr;
         for (auto w : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { c = w; break; }
         if (c == nullptr) { setStatus ("Select an audio clip (a vocal / bass line, or a drum loop)"); return; }
@@ -4075,8 +4124,19 @@ public:
         te::Clip::Ptr clip = c;
         auto audio = std::make_shared<std::vector<float>> (std::move (a));
         auto result = std::make_shared<decltype (AudioToMidi::melody (*audio, rate))>();
-        runInBackground ("Audio to MIDI: " + c->getName(),
-                         [audio, result, rate] { *result = AudioToMidi::melody (*audio, rate); },
+        const bool neural = NeuralModels::haveNotes();
+        if (mode == 2 && ! neural) { setStatus ("Polyphonic audio to MIDI needs the neural build (ONNX Runtime)"); return; }
+        runInBackground ("Audio to MIDI: " + c->getName() + (neural ? " (Basic Pitch on the " + NeuralModels::device() + ")" : String()),
+                         [audio, result, rate, neural, mode]
+                         {
+                             std::vector<NeuralModels::NoteOut> nn;
+                             if (neural && NeuralModels::notes (*audio, rate, mode == 0, nn))
+                             {
+                                 result->clear();
+                                 for (auto& n : nn) result->push_back ({ n.start, n.len, n.pitch, n.vel });
+                             }
+                             else if (mode == 0) *result = AudioToMidi::melody (*audio, rate);
+                         },
                          [this, clip, result]
                          {
                              auto* wc = dynamic_cast<te::WaveAudioClip*> (clip.get());
@@ -4088,6 +4148,113 @@ public:
                              AudioToMidi::toTrack (project, *wc, notes, false);
                              setStatus (String ((int) notes.size()) + " notes turned into MIDI on a new track - add an instrument with the empty slot");
                          });
+    }
+
+    // Stem Splitter: the selected audio clip -> a vocals track + an instrumental track under it (the original track
+    // is muted). Runs the MDX-Net model on the Neural Engine (Mac) in the background; the model is downloaded once.
+    bool stemJobRunning = false;
+   #if MAXSTUDIO_GPU
+    std::unique_ptr<OpenGLContext> gpu;
+   #endif
+    void stemSplit()
+    {
+        te::WaveAudioClip* c = nullptr;
+        for (auto w : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { c = w; break; }
+        if (c == nullptr) { setStatus ("Stem Splitter: select an audio clip (a song or a mix)"); return; }
+        if (! NeuralModels::available()) { setStatus ("Stem Splitter is not in this build (no ONNX Runtime)"); return; }
+        if (stemJobRunning) { setStatus ("Stem Splitter is already working..."); return; }
+        if (! NeuralModels::have (NeuralModels::vocals))
+        {
+            Component::SafePointer<MainComponent> safe (this);
+            AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Stem Splitter",
+                "The vocal model (MDX-Net, 67 MB) is downloaded once from GitHub into\n"
+                    + NeuralModels::dir().getFullPathName() + "\n\nIt also makes the chord detection better.",
+                "Download", "Cancel", nullptr,
+                ModalCallbackFunction::create ([safe] (int r)
+                {
+                    if (r == 0 || safe == nullptr) return;
+                    safe->stemJobRunning = true;
+                    auto ok = std::make_shared<bool> (false);
+                    safe->runInBackground ("Downloading the vocal model",
+                        [ok, safe]
+                        {
+                            int last = -1;
+                            *ok = NeuralModels::download (NeuralModels::vocals, [&] (float p)
+                            {
+                                auto pc = (int) (p * 100);
+                                if (pc != last) { last = pc; MessageManager::callAsync ([safe, pc] { if (safe) safe->setStatus ("Downloading the vocal model: " + String (pc) + "%"); }); }
+                                return true;
+                            });
+                        },
+                        [ok, safe]
+                        {
+                            safe->stemJobRunning = false;
+                            if (*ok) safe->stemSplit();
+                            else safe->setStatus ("Could not download the vocal model (check the internet connection)");
+                        });
+                }));
+            return;
+        }
+        auto pos = c->getPosition();
+        auto L = std::make_shared<std::vector<float>>(), R = std::make_shared<std::vector<float>>();
+        if (! NeuralModels::readStereo (c->getOriginalFile(), pos.getOffset().inSeconds(), pos.getLength().inSeconds(),
+                                        jmax (0.001, c->getSpeedRatio()), *L, *R))
+        { setStatus ("Could not read " + c->getName()); return; }
+        auto folder = project.hasFile() ? project.getFile().getParentDirectory().getChildFile ("Audio") : Settings::userDir().getChildFile ("Audio");
+        folder.createDirectory();
+        auto base = File::createLegalFileName (c->getName());
+        auto fVoc = folder.getNonexistentChildFile (base + " - Vocals", ".wav"), fIns = folder.getNonexistentChildFile (base + " - Instrumental", ".wav");
+        auto ok = std::make_shared<bool> (false);
+        auto secs = std::make_shared<double> (0);
+        te::Clip::Ptr clip = c;
+        Component::SafePointer<MainComponent> safe (this);
+        stemJobRunning = true;
+        runInBackground ("Stem Splitter: " + c->getName() + " on the " + NeuralModels::device(),
+            [L, R, fVoc, fIns, ok, secs, safe]
+            {
+                auto t0 = Time::getMillisecondCounterHiRes();
+                std::vector<float> vL, vR, iL, iR;
+                int last = -1;
+                if (! NeuralModels::split (*L, *R, vL, vR, iL, iR, [&] (float p)
+                    {
+                        auto pc = (int) (p * 100);
+                        if (pc != last) { last = pc; MessageManager::callAsync ([safe, pc] { if (safe) safe->setStatus ("Stem Splitter: " + String (pc) + "%"); }); }
+                        return true;
+                    })) return;
+                auto write = [] (const File& f, std::vector<float>& a, std::vector<float>& b)
+                {
+                    float* ch[] = { a.data(), b.data() };
+                    AudioBuffer<float> buf (ch, 2, (int) a.size());
+                    WavAudioFormat wav;
+                    std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100.0, 2, 24, {}, 0));
+                    return w != nullptr && w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+                };
+                *ok = write (fVoc, vL, vR) && write (fIns, iL, iR);
+                *secs = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+            },
+            [this, clip, fVoc, fIns, ok, secs]
+            {
+                stemJobRunning = false;
+                auto* wc = dynamic_cast<te::WaveAudioClip*> (clip.get());
+                auto* src = wc != nullptr ? dynamic_cast<te::AudioTrack*> (wc->getTrack()) : nullptr;
+                if (! *ok || src == nullptr) { setStatus ("Stem Splitter failed"); return; }
+                auto& edit = project.getEdit();
+                edit.getUndoManager().beginNewTransaction ("Stem Splitter");
+                auto p = wc->getPosition();
+                te::AudioTrack* after = src;
+                for (auto [f, nm] : { std::pair<File, String> { fVoc, "Vocals" }, { fIns, "Instrumental" } })
+                {
+                    auto t = edit.insertNewAudioTrack (te::TrackInsertPoint (*after, false), nullptr);
+                    if (t == nullptr) continue;
+                    t->setName (src->getName() + " " + nm);
+                    t->setColour (src->getColour());
+                    t->insertWaveClip (f.getFileNameWithoutExtension(), f, { { p.getStart(), p.getLength() }, {} }, false);
+                    after = t.get();
+                }
+                src->setMute (true);
+                setStatus ("Stem Splitter: vocals + instrumental on 2 new tracks (" + String (*secs, 1) + " s on the "
+                           + NeuralModels::device() + "), the original track is muted");
+            });
     }
 
     // Comping: the takes of the selected (or given) clip in lanes
@@ -4696,7 +4863,9 @@ public:
                     if (auto w = dynamic_cast<te::WaveAudioClip*> (c)) clips.add (w);
         if (clips.isEmpty()) { setStatus ("Select audio clips (or a track with audio) to read chords from"); return; }
         if (chordJobRunning) { setStatus ("Already reading chords..."); return; }
-        setStatus ("Reading chords... (in the background)");
+        setStatus (NeuralModels::available() && NeuralModels::have (NeuralModels::vocals)
+                   ? "Reading chords... (vocals split off on the " + NeuralModels::device() + ", in the background)"
+                   : String ("Reading chords... (in the background)"));
         auto job = Chords::prepare (project.getEdit(), clips);
         chordJobRunning = true;
         auto* editAtStart = &project.getEdit();
@@ -5083,6 +5252,8 @@ public:
         add ("Comp Takes...", "Item", [this] { showCompEditor(); });
         add ("Convert Audio to MIDI: Melody", "Item", [this] { audioToMidi (false); });
         add ("Convert Audio to MIDI: Drums", "Item", [this] { audioToMidi (true); });
+        add ("Convert Audio to MIDI: Polyphonic", "Item", [this] { audioToMidi (2); });
+        add ("Stem Splitter: Vocals / Instrumental", "Item", [this] { stemSplit(); });
         add ("Gain Staging: Every Audio Clip in the Project (RMS -18 dBFS)", "Item", [this]
         {
             auto& e = project.getEdit();
@@ -5951,8 +6122,10 @@ public:
                     PopupMenu am;
                     am.addItem ("Melody (vocal, bass, lead line)", [this] { audioToMidi (false); });
                     am.addItem ("Drums (kick, snare, hi-hat)", [this] { audioToMidi (true); });
+                    am.addItem ("Polyphonic (piano, guitar, chords)", NeuralModels::haveNotes(), false, [this] { audioToMidi (2); });
                     m.addSubMenu ("Convert audio to MIDI", am);
                 }
+                m.addItem (String (juce::CharPointer_UTF8 ("Stem Splitter: vocals / instrumental\xe2\x80\xa6")), [this] { stemSplit(); });
                 m.addItem (String (juce::CharPointer_UTF8 ("Comp takes\xe2\x80\xa6")), [this] { showCompEditor(); });
                 {
                     PopupMenu st;

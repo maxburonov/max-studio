@@ -662,3 +662,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   davomida yangraydi, melodiya/vokal faqat bir qismida. Logic bilan (root+maj/min): Insomniac 91.9 -> 94.8%, Voyage 83.8 ->
   82.9%, Doostet 50.8 -> 51.0%; sintetik 99.8%, self-test C/E 32/32. Sinab ko'rilib rad etildi: vokal diapazonini
   pasaytirish (Voyage yomonlashdi), stereo side-kanal (Doostet 36%). Reaper keymap filtri ActionList'dan olib tashlandi.
+- 2026-11-04: "Apple neural engine ham ishlaydigan qilib ishlab chiq butun dawni": ONNX Runtime (GitHub release) qo'shildi,
+  Mac'da CoreML EP (MLProgram) -> Neural Engine + GPU. Stem Splitter (MDX-Net Kim_Vocal_2; serverda CPU'da 212 s qo'shiq 165 s,
+  Mac'da tezroq bo'ladi), akkord tahlili stem bilan (Insomniac 94.4, Voyage 87.4, Doostet 54.5%), Basic Pitch audio->MIDI
+  (sintetik testda hamma notalar to'g'ri, 6.5 s audio 0.26 s). GPU chizish (OpenGL) Settings'da, standart o'chiq.
+  Grafika Neural Engine'da ishlamaydi (u faqat neyron tarmoq uchun) - foydalanuvchiga tushuntirildi.

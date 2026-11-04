@@ -252,6 +252,8 @@ namespace ChordAI
             }
         }
 
+        int forceKeyRoot = -1; bool forceKeyMinor = false;   // set to use a known key instead of the one found here
+
         double tuningCents() const
         {
             if (tuneRe == 0 && tuneIm == 0) return 0;
@@ -277,6 +279,7 @@ namespace ChordAI
                     double c = corr (total, m ? minP : majP, r);
                     if (c > bestK) { bestK = c; out.keyRoot = r; out.keyMinor = m == 1; }
                 }
+            if (forceKeyRoot >= 0) { out.keyRoot = forceKeyRoot; out.keyMinor = forceKeyMinor; }   // e.g. the key heard on the full mix
             std::array<bool, 12> diatonic {};
             {
                 const int majS[7] = { 0, 2, 4, 5, 7, 9, 11 }, minS[7] = { 0, 2, 3, 5, 7, 8, 10 };

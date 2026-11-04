@@ -210,3 +210,10 @@
 88. [x] (kodda) Reaper loyihasini import qilish olib tashlandi (foydalanuvchi so'rovi: kerak emas, xalaqit beradi).
 89. [x] (kodda) Akkord aniqlashni kuchaytirish — barqaror qism (percentil) aralashmasi; Insomniac 94.8%, Voyage 82.9%, Doostet 51%
   (Doostet uchun keyingi qadam: Stem Splitter — vokalni ajratib, akkordni faqat instrumentallardan olish).
+90. [x] (kodda) Neural Engine: ONNX Runtime 1.20.1 (Mac: CoreML -> Neural Engine + GPU; Linux: CPU). src/Neural.h, src/NeuralModels.h.
+91. [x] (kodda) Stem Splitter: vokal / instrumental (UVR MDX-Net Kim_Vocal_2, 67 MB, birinchi ishlatishda GitHub'dan yuklanadi).
+92. [x] (kodda) Akkordlar stem bilan: kalit to'liq miksdan, akkord instrumental + vokal 50% dan (o'rtacha 76.2% -> 78.8%).
+93. [x] (kodda) Audio -> MIDI: Basic Pitch (Spotify, ilova ichida, 230 KB): melodiya + yangi "Polyphonic" (pianino, gitara, akkord).
+94. [x] (kodda) Settings > Performance: "Draw with the GPU" (OpenGL, Mac) va "Use the Neural Engine".
+95. [ ] (Mac'da tekshirish) Neural Engine tezligi (Logic Stem Splitter bilan solishtirish), GPU chizish silliqligi.
+96. [ ] (navbatda) 4 stem (baraban / bass / boshqa): Demucs -> ONNX (Mac'dagi model bilan).
