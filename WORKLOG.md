@@ -667,3 +667,9 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   Mac'da tezroq bo'ladi), akkord tahlili stem bilan (Insomniac 94.4, Voyage 87.4, Doostet 54.5%), Basic Pitch audio->MIDI
   (sintetik testda hamma notalar to'g'ri, 6.5 s audio 0.26 s). GPU chizish (OpenGL) Settings'da, standart o'chiq.
   Grafika Neural Engine'da ishlamaydi (u faqat neyron tarmoq uchun) - foydalanuvchiga tushuntirildi.
+- 2026-11-05: Mac'da build vaqtidagi self-test render'da qotdi (99.9% CPU, Not Responding). Activity Monitor > Sample Process:
+  main thread MainComponent::rebindStrips -> ChannelStrip::setTrack -> LevelMeasurer::removeClient spin lock'da aylanib
+  qolgan — strip o'chirilgan trek / render bo'shatgan playback context metriga ko'rsatkichni ushlab qolgan (use-after-free;
+  Linux'da bo'shatilgan xotira nol bo'lib qolgani uchun bilinmagan). Tuzatildi: uzishdan oldin metr hali edit'ga
+  tegishli ekanini tekshiradi. build_mac.sh: qotgan self-test 300 s dan keyin kill -9 bilan to'xtatiladi (avval build
+  shu joyda qolib, ilova /Applications ga o'rnatilmasdi). Startup endi 1.27 s (avval 7.5 s).

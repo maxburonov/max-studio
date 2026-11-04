@@ -27,6 +27,7 @@ public:
 
     // the measurer went away with its playback context: drop it without touching it
     void forget() { measurer = nullptr; }
+    te::LevelMeasurer* current() const { return measurer; }
 
     bool showScale = false;
     float scaleW = 20.0f;
@@ -348,6 +349,7 @@ public:
 
     ~ChannelStrip() override
     {
+        if (! measurerAlive (meter.current())) meter.forget();   // never unlock freed memory on the way out
         fader.setLookAndFeel (nullptr);
         for (auto* cb : { &inputBox, &autoBox, &groupBox }) cb->setLookAndFeel (nullptr);
         if (style == Style::master) ReferencePlayer::get().removeChangeListener (this);
@@ -355,9 +357,25 @@ public:
     }
 
     // track == nullptr && master == true -> master strip
+    bool measurerAlive (te::LevelMeasurer* m)
+    {
+        if (m == nullptr || project.getEditPtr() == nullptr) return false;
+        auto& edit = project.getEdit();
+        if (auto ctx = edit.getTransport().getCurrentPlaybackContext())
+            if (&ctx->masterLevels == m) return ctx == attachedCtx;
+        for (auto at : te::getAudioTracks (edit))
+            if (auto lm = at->getLevelMeterPlugin())
+                if (&lm->measurer == m) return true;
+        return false;
+    }
+
     void setTrack (te::AudioTrack* t, bool master)
     {
         if (watched.isValid()) watched.removeListener (this);
+        // the meter may point into something already gone (a deleted track's level meter plugin, a playback
+        // context freed by a render): detaching from it would lock freed memory (the Mac render hang), so it is
+        // only detached when it still belongs to the current edit
+        if (! measurerAlive (meter.current())) meter.forget();
         currentTrack = t;
         isMaster = master;
         meter.detach();

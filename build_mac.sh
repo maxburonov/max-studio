@@ -41,7 +41,8 @@ if true; then
     if /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
         HOME="$(mktemp -d)" MAXBRIDGE_TEST_VST2="$PWD/build-mac/Max Test VST2 Gain.vst" MAXSTUDIO_SHOT=selftest \
             "$APP/Contents/MacOS/Max Studio" > build-mac/selftest.log 2>&1 &
-        ST=$!; ( sleep 300; kill $ST 2>/dev/null ) & wait $ST || true
+        ST=$!; ( sleep 300; kill $ST 2>/dev/null; sleep 5; kill -9 $ST 2>/dev/null; echo "SELFTEST FAIL  hung (stopped after 300 s)" >> build-mac/selftest.log ) & KILLER=$!
+        wait $ST || true; kill $KILLER 2>/dev/null || true
         grep -E "SELFTEST (FAIL|DONE)|Max Bridge" build-mac/selftest.log || true
     else
         echo "⚠️  Rosetta is not installed: Intel plugins can't run. Install it: softwareupdate --install-rosetta"
