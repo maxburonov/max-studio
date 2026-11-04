@@ -200,6 +200,6 @@
     "Ask (recent projects)". Menyu bar Logic kabi: File, Edit (+ Region), Track, Navigate, Record (count-in, pre-roll,
     punch, takes), Mix, View, Window, Help. Popup menyular shaffof shisha, yumaloq burchak va ko'k yumaloq tanlov.
     Trek sarlavhasida volume kapsulasi va tutqich kattaroq.
-85. [x] (kodda) Akkordlar 3 qo'shiqda (Logic MIDI bilan): Insomniac 92%, Voyage 86%, Doostet 52% (root+maj/min).
-    Minor kalitda V akkord major (B in Em), bas og'irligi 0.85, akkord almashish jarimasi kuchliroq (melodiya
+85. [x] (kodda) Akkordlar 3 qo'shiqda (Logic MIDI bilan): Insomniac 92%, Voyage 84%, Doostet 51% (root+maj/min).
+    Minor kalitda V akkord major (B in Em), bas og'irligi 0.65, akkord almashish jarimasi kuchliroq (melodiya
     yarim zarbda akkordni almashtirmasin).

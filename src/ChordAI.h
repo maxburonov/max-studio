@@ -315,7 +315,7 @@ namespace ChordAI
                         float bassRoot = bsSum > 0 ? bs[(size_t) r] / bsSum : 0.0f;
                         float bassTone = 0;
                         if (bsSum > 0) for (auto iv : Q[q].iv) bassTone = std::max (bassTone, bs[(size_t) ((r + iv) % 12)] / bsSum);
-                        sc += 0.85f * bassRoot + 0.06f * bassTone + Q[q].prior;
+                        sc += 0.65f * bassRoot + 0.06f * bassTone + Q[q].prior;
                         // the key: a chord whose notes all belong to it is more likely (it decides F#m vs F# when a
                         // power chord leaves the third out); every note outside the key costs a little
                         { int outKey = 0; for (auto iv : Q[q].iv) if (! diatonic[(size_t) ((r + iv) % 12)]) ++outKey;
