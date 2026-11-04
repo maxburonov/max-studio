@@ -169,6 +169,25 @@ namespace StartupLog
 
 namespace UI
 {
+    // a cheap fingerprint of a small value tree (its properties and children), for "did it change?" checks in
+    // timers: no XML text is built
+    inline int64 treeHash (const ValueTree& v)
+    {
+        if (! v.isValid()) return 0;
+        int64 h = (int64) v.getType().toString().hashCode64();
+        for (int i = 0; i < v.getNumProperties(); ++i)
+        {
+            auto id = v.getPropertyName (i);
+            h = h * 31 + id.toString().hashCode64();
+            h = h * 31 + v[id].toString().hashCode64();
+        }
+        for (auto c : v) h = h * 131 + treeHash (c);
+        return h;
+    }
+}
+
+namespace UI
+{
     // Liquid Glass (the Logic Pro 13 / macOS look): a translucent pane - its tint, a soft light at the top, a light
     // rim that fades downwards and a small shadow under it. Cheap (no blur), so it can be used on every button.
     inline void glass (Graphics& g, Rectangle<float> r, float radius, Colour tint, float strength = 1.0f, bool pressed = false)

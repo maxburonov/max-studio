@@ -644,6 +644,7 @@ private:
         }
 
         soloSends = nullptr;
+        autoFades = nullptr;
         selectedTrack = nullptr;
         midiTarget = {};
         patterns = nullptr;
@@ -670,6 +671,7 @@ private:
         edit->playInStopEnabled = true;
         edit->getTransport().ensureContextAllocated();
         soloSends = std::make_unique<SoloSends> (*edit);
+        autoFades = std::make_unique<AutoFades> (*edit);
 
         // make every track hear the inputs it is armed to
         sendChangeMessage();
@@ -677,6 +679,37 @@ private:
         auto tracks = te::getAudioTracks (*edit);
         selectTrack (tracks.isEmpty() ? nullptr : tracks.getFirst());
     }
+
+    //==============================================================================
+    // Click-free edits: an audio clip that appears (dropped, recorded, cut, pasted, glued) with hard edges gets a
+    // 5 ms fade in and out, so its start / end never clicks. Clips made by undo / redo, or that already have
+    // fades, are left as they are. Settings > Editing > "Short fades on new audio clips".
+    struct AutoFades : private ValueTree::Listener
+    {
+        explicit AutoFades (te::Edit& e) : edit (e) { edit.state.addListener (this); }
+        ~AutoFades() override { edit.state.removeListener (this); masterReference.clear(); }
+
+        te::Edit& edit;
+        WeakReference<AutoFades>::Master masterReference;
+        friend class WeakReference<AutoFades>;
+
+        void valueTreeChildAdded (ValueTree&, ValueTree& c) override
+        {
+            if (! c.hasType (te::IDs::AUDIOCLIP) || ! Prefs::flag ("edit.autoFades")) return;
+            if (edit.getUndoManager().isPerformingUndoRedo() || edit.isLoading()) return;
+            // after the clip has its final state (a split / paste sets its properties after adding it)
+            WeakReference<AutoFades> self (this);
+            ValueTree clip (c);
+            MessageManager::callAsync ([self, clip]
+            {
+                if (self == nullptr || ! clip.getParent().isValid()) return;
+                for (auto id : { te::IDs::fadeIn, te::IDs::fadeOut })
+                    if ((double) clip.getProperty (id, 0.0) <= 0.0)
+                        const_cast<ValueTree&> (clip).setProperty (id, 0.005, nullptr);
+            });
+        }
+    };
+    std::unique_ptr<AutoFades> autoFades;
 
     //==============================================================================
     // Solo takes its sends along (as in Logic): a soloed track's sends keep sounding - the buses they go to (and the

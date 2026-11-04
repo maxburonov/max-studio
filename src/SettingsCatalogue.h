@@ -123,6 +123,7 @@ namespace Prefs
         }
 
         //============================================================================== Editing
+        add (toggle ("edit.autoFades", "Editing", "Clips", "Short fades on new audio clips", "5 ms fades on the edges of new / cut audio clips, so they never click", true));
         add (toggle ("smartTool", "Editing", "Tools", "Smart Tool", "The place on a clip picks the job: fades, trim, select, move", true));
         add (toggle ("flexView", "Editing", "Tools", "Flex Time (Cmd+F)", "Click a word on the waveform and drag it onto the beat", false));
         add (toggle ("flex.anchors", "Editing", "Tools", "Flex Time: also hold the neighbouring words",

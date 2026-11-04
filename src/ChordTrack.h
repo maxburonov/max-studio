@@ -358,7 +358,7 @@ public:
     void timerCallback() override
     {
         // follows zoom / scroll and undo
-        auto key = String (view.startSec) + "|" + String (view.pxPerSec) + "|" + String (Chords::list (project.getEdit(), false).toXmlString().hashCode64());
+        auto key = String (view.startSec) + "|" + String (view.pxPerSec) + "|" + String (UI::treeHash (Chords::list (project.getEdit(), false)));
         if (key != lastKey) { lastKey = key; repaint(); }
     }
 

@@ -398,6 +398,24 @@ public:
         autoB.setTooltip ("Show / hide automation (Ctrl+A)");
         autoB.onClick = [this] { Automation::setShown (*track, ! Automation::isShown (*track)); view.changed(); };
         addChildComponent (paramBox);
+        addChildComponent (modeB);
+        modeB.setTooltip ("Automation mode: Read / Touch / Latch / Write (click to choose)");
+        modeB.onClick = [this]
+        {
+            auto at = dynamic_cast<te::AudioTrack*> (track.get());
+            if (at == nullptr) return;
+            PopupMenu m;
+            const te::AutomationMode modes[] = { te::AutomationMode::read, te::AutomationMode::touch, te::AutomationMode::latch, te::AutomationMode::write };
+            const char* names[] = { "Read", "Touch", "Latch", "Write" };
+            for (int i = 0; i < 4; ++i)
+                m.addItem (names[i], true, at->automationMode.get() == modes[i], [this, at, mode = modes[i]]
+                {
+                    at->automationMode = mode;
+                    if (mode != te::AutomationMode::read) project.getEdit().getAutomationRecordManager().setWritingAutomation (true);
+                    updateModeButton();
+                });
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (&modeB));
+        };
         paramBox.onChange = [this]
         {
             auto idx = paramBox.getSelectedItemIndex();
@@ -549,10 +567,14 @@ public:
         auto full = getLocalBounds();
         auto autoArea = full.removeFromBottom (autoH);
         paramBox.setVisible (autoH > 0);
+        if (autoH == 0) modeB.setVisible (false);
         if (autoH > 0)
         {
             refreshParamBox();
-            paramBox.setBounds (autoArea.withTrimmedLeft (indent + 12).reduced (0, 8).withTrimmedRight (10).withHeight (24));
+            auto row = autoArea.withTrimmedLeft (indent + 12).reduced (0, 8).withTrimmedRight (10).withHeight (24);
+            modeB.setVisible (dynamic_cast<te::AudioTrack*> (track.get()) != nullptr);
+            if (modeB.isVisible()) { modeB.setBounds (row.removeFromLeft (52).reduced (0, 2)); row.removeFromLeft (6); updateModeButton(); }
+            paramBox.setBounds (row);
         }
         autoB.setToggleState (autoH > 0, dontSendNotification);
         auto r = full.withTrimmedLeft (indent + (isFolder() ? 24 : 12)).reduced (0, 6);
@@ -813,6 +835,17 @@ private:
     UI::FlatButton muteB { "M" }, soloB { "S" }, recB { "R" }, autoB { "A" };
     Rectangle<float> iconArea;
     ComboBox paramBox;
+    UI::FlatButton modeB { "Read" };
+    // Logic's automation mode button: Read green, Touch / Latch amber, Write red
+    void updateModeButton()
+    {
+        auto at = dynamic_cast<te::AudioTrack*> (track.get());
+        if (at == nullptr) return;
+        auto m = at->automationMode.get();
+        modeB.setButtonText (m == te::AutomationMode::read ? "Read" : m == te::AutomationMode::touch ? "Touch" : m == te::AutomationMode::latch ? "Latch" : "Write");
+        modeB.onColour = m == te::AutomationMode::read ? Colour (0xff4f9f60) : m == te::AutomationMode::write ? Colour (0xffd9473f) : Colour (0xffd9a93f);
+        modeB.setToggleState (true, dontSendNotification);
+    }
     Array<te::AutomatableParameter*> boxParams;
     Slider volume, pan;
 
@@ -3552,9 +3585,21 @@ public:
 
     void rebuildTracks()
     {
-        headers.clear(); lanes.clear();
+        // tracks that are still there keep their header and lane (with their clip views and waveforms): adding,
+        // removing or moving one track no longer rebuilds all of them
+        OwnedArray<TrackHeader> oldHeaders; OwnedArray<TrackLane> oldLanes;
+        oldHeaders.swapWith (headers); oldLanes.swapWith (lanes);
         for (auto t : visibleTracks (project.getEdit(), view))
         {
+            int reuse = -1;
+            for (int i = 0; i < oldLanes.size(); ++i) if (oldLanes[i]->getTrack() == t) { reuse = i; break; }
+            if (reuse >= 0 && reuse < oldHeaders.size() && oldHeaders[reuse]->getTrack() == t)
+            {
+                auto* h = headers.add (oldHeaders.removeAndReturn (reuse));
+                lanes.add (oldLanes.removeAndReturn (reuse));
+                h->resized(); h->repaint();          // its folder depth may have changed
+                continue;
+            }
             auto* h = headers.add (new TrackHeader (project, view, t));
             headerArea.addAndMakeVisible (h);
             h->onReorder = [this] (TrackHeader& hd, int sy, bool done) { reorderDrag (hd, sy, done); };
@@ -3586,6 +3631,7 @@ public:
             l->rebuild();
             laneArea.addAndMakeVisible (l);
         }
+        oldHeaders.clear(); oldLanes.clear();      // tracks that are gone (or hidden in a closed folder)
         layoutTracks();
     }
 

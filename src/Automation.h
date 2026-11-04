@@ -347,6 +347,31 @@ private:
         auto* pp = &param;
         m.addItem ("Clear automation of " + Automation::displayName (param), param.hasAutomationPoints(), false,
                    [this, pp] { pp->getCurve().clear (&project.getEdit().getUndoManager()); repaint(); });
+        m.addItem ("Steps: hold each value until the next point", param.getCurve().getNumPoints() > 1, false, [this, pp]
+        {
+            // a stepped line: one extra point 1 ms before every point, at the previous value
+            auto& c = pp->getCurve();
+            auto& um = project.getEdit().getUndoManager();
+            um.beginNewTransaction ("Automation steps");
+            std::vector<std::pair<double, float>> pts;
+            for (int i = 0; i < c.getNumPoints(); ++i) pts.push_back ({ c.getPointTime (i).inSeconds(), c.getPointValue (i) });
+            for (size_t i = 1; i < pts.size(); ++i)
+            {
+                auto t = pts[i].first - 0.001;
+                if (t <= pts[i - 1].first + 1.0e-4 || std::abs (pts[i].second - pts[i - 1].second) < 1.0e-6) continue;
+                c.addPoint (te::TimePosition::fromSeconds (t), pts[i - 1].second, 0.0f, &um);
+            }
+            repaint();
+        });
+        m.addItem ("Smooth: remove the step points", param.getCurve().getNumPoints() > 2, false, [this, pp]
+        {
+            auto& c = pp->getCurve();
+            auto& um = project.getEdit().getUndoManager();
+            um.beginNewTransaction ("Automation smooth");
+            for (int i = c.getNumPoints() - 1; --i >= 1;)
+                if (c.getPointTime (i + 1).inSeconds() - c.getPointTime (i).inSeconds() < 0.0015) c.removePoint (i, &um);
+            repaint();
+        });
         m.addItem ("Hide automation lane", [this] { Automation::setShown (*track, false); view.changed(); });
         m.showMenuAsync ({});
     }

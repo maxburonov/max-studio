@@ -91,7 +91,7 @@
     Return/Home = boshiga, End = oxiriga; , / . = bir takt; Option+, / . = marker; Ctrl+Cmd+X Cut Section,
     Ctrl+Cmd+Z Insert Silence (loop oralig'i); Z = tanlovga zoom (yana Z = qaytish); Ctrl+Opt+Cmd+S/M = hammasini
     unsolo/unmute; Shift+Opt+F = pleyheddan keyingi kliplarni tanlash. Menyularga qo'shildi, self-test bor.
-45. [ ] (navbatda) Yangi kliplarga avtomatik qisqa fade (chertishga qarshi), pre-roll — dvigatelda ehtiyotkorlik bilan.
+45. [x] (kodda) Yangi kliplarga avtomatik qisqa fade (bor edi: Settings > Editing), pre-roll qo'shildi.
 46. [x] (kodda) DAW_TZ.md: Pro Tools, Logic (11 va 13 va'dalari), Ableton, Studio One, Cubase, Reaper, FL, Bitwig
     ustunliklari va bizda bor/yo'qligi; AI funksiyalarining halol bahosi va bosqichlar.
 47. [x] (kodda) AI "Song parts" qayta yozildi: endi audioni eshitadi (loyiha render qilinib, takt bo'yicha
@@ -192,3 +192,7 @@
 81. [ ] (navbatda) Mac'dagi startup.log bo'yicha sekin ochilish sababini topish (ehtimol 60 ta plaginni yuklash).
 82. [x] (kodda) Plagin nomlari yumshoq (oq-kulrang #d6dbe3, yorug' chetsiz, ranglar biroz xira); transport, toolbar va
     metronom guruhlaridagi shisha kapsulalar olib tashlandi — tugma faqat kursor ostida yengil shisha bo'ladi.
+83. [x] (kodda) Trek qo'shish / o'chirish endi boshqa treklarning sarlavha va lane'larini qayta qurmaydi
+    (60 trekda ~250 ms -> ~13 ms). Pre-roll: Record o'ng tugma > Pre-roll 1/2/4 takt (yozuv boshi yashirin saqlanadi).
+    Avtomatsiya qatorida Read / Touch / Latch / Write tugmasi (Logic ranglari); avtomatsiya menyusida "Steps" (pog'onali)
+    va "Smooth".

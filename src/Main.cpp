@@ -826,6 +826,9 @@ public:
                 // scrolling, idle CPU of the UI
                 if (shot.contains ("bigperf")) Timer::callAfterDelay (1500, [this]
                 {
+                    static bool ran = false;      // (nested message loops below must not start it again)
+                    if (ran) return;
+                    ran = true;
                     auto& e = project.getEdit();
                     auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_long.wav");
                     if (! f.existsAsFile())
@@ -855,6 +858,24 @@ public:
                     }
                     Timer::callAfterDelay (4000, [this]
                     {
+                        static bool ran2 = false;
+                        if (ran2) return;
+                        ran2 = true;
+                        if (SystemStats::getEnvironmentVariable ("BIGPERF_ADDLOOP", {}).isNotEmpty())
+                        {
+                            // for a profiler: add / remove a track over and over
+                            auto& ed = project.getEdit();
+                            for (int i = 0; i < 40; ++i)
+                            {
+                                auto t = ed.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (ed), nullptr);
+                                MessageManager::getInstance()->runDispatchLoopUntil (5);
+                                ed.deleteTrack (t.get());
+                                MessageManager::getInstance()->runDispatchLoopUntil (5);
+                            }
+                            std::cout << "ADDLOOP done" << std::endl;
+                            JUCEApplication::getInstance()->quit();
+                            return;
+                        }
                         auto timeIt = [] (const char* what, std::function<void()> fn, int n = 5)
                         {
                             fn();   // warm
@@ -904,7 +925,7 @@ public:
                         // idle: what the UI thread does with nothing happening (timers, meters)
                         auto cpu0 = std::clock();
                         auto w0 = Time::getMillisecondCounterHiRes();
-                        MessageManager::getInstance()->runDispatchLoopUntil (3000);
+                        MessageManager::getInstance()->runDispatchLoopUntil (1000 * jmax (3, SystemStats::getEnvironmentVariable ("BIGPERF_IDLE", "3").getIntValue()));
                         auto cpuMs = (double) (std::clock() - cpu0) * 1000.0 / CLOCKS_PER_SEC, wallMs = Time::getMillisecondCounterHiRes() - w0;
                         std::cout << "BIGPERF idle process CPU: " << String (100.0 * cpuMs / wallMs, 1) << " % of one core" << std::endl;
                         JUCEApplication::getInstance()->quit();
@@ -3788,6 +3809,38 @@ public:
             for (auto t : added) e.deleteTrack (t);
             f1.deleteFile(); f2.deleteFile();
         }
+        // click-free edits: a new audio clip gets 5 ms fades; undo / redo leaves them alone
+        {
+            auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("ms_fade.wav");
+            {
+                AudioBuffer<float> b (1, 44100); for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, 0.3f * std::sin (i * 0.05f));
+                WavAudioFormat wav; f.deleteFile();
+                std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+                w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            }
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+            te::WaveAudioClip::Ptr c = t->insertWaveClip ("fade", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (1.0) }, {} }, false);
+            MessageManager::getInstance()->runDispatchLoopUntil (50);
+            const bool faded = c != nullptr && std::abs (c->getFadeIn().inSeconds() - 0.005) < 1e-6 && std::abs (c->getFadeOut().inSeconds() - 0.005) < 1e-6;
+            check (faded, "new audio clip gets 5 ms fades (in " + String (c ? c->getFadeIn().inSeconds() * 1000.0 : -1.0, 1) + " ms)");
+            e.deleteTrack (t.get());
+        }
+        // pre-roll trims the recorded clip to where recording was started, the audio stays in sync (hidden head)
+        {
+            auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("ms_preroll.wav");
+            { WavAudioFormat wav; AudioBuffer<float> b (1, 44100 * 8); b.clear(); for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, 0.1f * (float) std::sin (i * 0.05));
+              f.deleteFile(); std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0)); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+            bool ok = false;
+            if (auto c = t->insertWaveClip ("rec", f, { { te::TimePosition::fromSeconds (2.0), te::TimeDuration::fromSeconds (8.0) }, {} }, false))
+            {
+                c->setStart (te::TimePosition::fromSeconds (6.0), true, false);
+                auto p = c->getPosition();
+                ok = std::abs (p.getStart().inSeconds() - 6.0) < 1e-6 && std::abs (p.getOffset().inSeconds() - 4.0) < 1e-6 && std::abs (p.getEnd().inSeconds() - 10.0) < 1e-6;
+            }
+            check (ok, "pre-roll: the recorded clip starts where recording started, audio in sync");
+            e.deleteTrack (t.get());
+        }
         // chord track: chords read from audio (piano + bass, starting at bar 2), checked beat by beat
         {
             auto& ts = e.tempoSequence;
@@ -5312,15 +5365,7 @@ public:
             case Cmd::about:            showInWindow ("About Max Studio", new AboutBox(), this); break;
             case Cmd::settings:         showInWindow ("Settings", new PrefsUI::SettingsWindow(), this, true); break;
             case Cmd::playStop:         top.togglePlay(); break;
-            case Cmd::record:
-                if (tr.isRecording()) tr.stop (true, false);
-                else if (project.quickLookBusy() || e.isRendering())
-                {
-                    project.cancelQuickLook();
-                    top.whenNotRendering ([this] { project.getEdit().getTransport().record (false); });
-                }
-                else tr.record (false);
-                break;
+            case Cmd::record:           top.startRecording(); break;
             case Cmd::goStart:          tr.setPosition (te::TimePosition()); break;
             case Cmd::goEnd:            tr.setPosition (te::TimePosition() + songEnd()); break;
             case Cmd::rewindBar:        moveBars (-1); break;

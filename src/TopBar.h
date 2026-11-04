@@ -1,4 +1,6 @@
 #pragma once
+#include <set>
+#include <optional>
 #include "Groove.h"
 
 //==============================================================================
@@ -916,13 +918,7 @@ public:
         {
             auto& t = project.getEdit().getTransport();
             if (t.isRecording()) { t.stop (true, false); return; }
-            if (project.quickLookBusy() || project.getEdit().isRendering())
-            {
-                project.cancelQuickLook();
-                whenNotRendering ([this] { project.getEdit().getTransport().record (false); });
-                return;
-            }
-            t.record (false);
+            startRecording();
         };
         recB.setTooltip ("Record (right-click: count-in, punch, loop takes)");
         recB.onRightClick = [this]
@@ -934,6 +930,12 @@ public:
             auto ci = [&] (const String& n, te::Edit::CountIn v) { m.addItem (n, true, cur == v, [this, v] { project.getEdit().setCountInMode (v); }); };
             ci ("None", te::Edit::CountIn::none); ci ("1 beat", te::Edit::CountIn::oneBeat); ci ("2 beats", te::Edit::CountIn::twoBeat);
             ci ("1 bar", te::Edit::CountIn::oneBar); ci ("2 bars", te::Edit::CountIn::twoBar);
+            m.addSeparator();
+            m.addSectionHeader ("Pre-roll (play before the recording starts)");
+            auto pr = (int) e.state.getProperty ("maxPreRoll", 0);
+            for (int bars : { 0, 1, 2, 4 })
+                m.addItem (bars == 0 ? String ("Off") : String (bars) + (bars == 1 ? " bar" : " bars"), true, pr == bars,
+                           [this, bars] { project.getEdit().state.setProperty ("maxPreRoll", bars, nullptr); });
             m.addSeparator();
             m.addItem ("Punch in/out (record only inside the cycle)", true, e.recordingPunchInOut.get(), [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); });
             m.addItem ("Loop recording creates takes (Shift+T to switch)", false, true, [] {});
@@ -1277,10 +1279,70 @@ private:
 
     void changeListenerCallback (ChangeBroadcaster*) override { repaint(); }
 
+public:
+    // Record (button, R key, controllers). With a pre-roll the song starts N bars earlier; the recording keeps that
+    // audio hidden under the clip's start (trimmed to where you started, can be pulled out later)
+    void startRecording()
+    {
+        auto& e = project.getEdit();
+        auto& t = e.getTransport();
+        if (t.isRecording()) { t.stop (true, false); return; }
+        if (project.quickLookBusy() || e.isRendering())
+        {
+            project.cancelQuickLook();
+            whenNotRendering ([this] { startRecording(); });
+            return;
+        }
+        const int bars = (int) e.state.getProperty ("maxPreRoll", 0);
+        preRollOrigin.reset();
+        if (bars > 0 && ! t.isPlaying() && ! e.recordingPunchInOut.get())
+        {
+            auto& ts = e.tempoSequence;
+            auto origin = t.getPosition();
+            auto b = ts.toBeats (origin).inBeats();
+            auto bpb = (double) ts.getTimeSigAt (origin).numerator.get();
+            auto start = ts.toTime (te::BeatPosition::fromBeats (jmax (0.0, b - bars * bpb)));
+            if (start < origin)
+            {
+                preRollOrigin = origin;
+                clipsBeforeRecording.clear();
+                for (auto at : te::getAudioTracks (e)) for (auto c : at->getClips()) clipsBeforeRecording.insert (c->itemID.getRawID());
+                t.setPosition (start);
+            }
+        }
+        t.record (false);
+    }
+
+private:
+    std::optional<te::TimePosition> preRollOrigin;
+    std::set<uint64> clipsBeforeRecording;
+    bool sawRecording = false;
+
+    // after a pre-rolled recording: the new clips start where the recording was started
+    void finishPreRoll()
+    {
+        auto origin = *preRollOrigin;
+        preRollOrigin.reset();
+        auto& e = project.getEdit();
+        for (auto at : te::getAudioTracks (e))
+            for (auto c : at->getClips())
+                if (clipsBeforeRecording.count (c->itemID.getRawID()) == 0)
+                {
+                    auto pos = c->getPosition();
+                    if (pos.getStart() < origin && pos.getEnd() > origin) c->setStart (origin, true, false);
+                }
+        clipsBeforeRecording.clear();
+    }
+
     void timerCallback() override
     {
         auto& e = project.getEdit();
         auto& t = e.getTransport();
+        if (preRollOrigin)
+        {
+            if (t.isRecording()) sawRecording = true;
+            else if (sawRecording) { sawRecording = false; finishPreRoll(); }
+        }
         playB.setToggleState (t.isPlaying(), dontSendNotification);
         recB.setToggleState (t.isRecording(), dontSendNotification);
         loopB.setToggleState (t.looping.get(), dontSendNotification);

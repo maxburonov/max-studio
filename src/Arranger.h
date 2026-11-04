@@ -193,7 +193,7 @@ public:
     void timerCallback() override
     {
         auto l = Arranger::list (project.getEdit(), false);
-        auto key = String (view.startSec) + "|" + String (view.pxPerSec) + "|" + (l.isValid() ? String (l.toXmlString().hashCode64()) : String());
+        auto key = String (view.startSec) + "|" + String (view.pxPerSec) + "|" + String (UI::treeHash (l));
         if (key != lastKey) { lastKey = key; repaint(); }
     }
 
