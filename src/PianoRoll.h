@@ -804,14 +804,14 @@ private:
             bool held = n == heldKey;
             if (isBlack (n))
             {
-                g.setColour (held ? P().accent : Colour (0xff1c1c1f));
+                g.setColour (held ? P().accent : Colour (0xff1d1d1d));
                 g.fillRect (r.withWidth (keys.getWidth() * 62 / 100));
             }
             else
             {
                 g.setColour (held ? P().accent.withAlpha (0.6f) : Colour (0xfff4f4f6));
                 g.fillRect (r.withTrimmedRight (1));
-                g.setColour (Colour (0xffb9b9be)); g.fillRect (r.getX(), r.getBottom() - 1, r.getWidth(), 1);
+                g.setColour (Colour (0xffbbbbbb)); g.fillRect (r.getX(), r.getBottom() - 1, r.getWidth(), 1);
             }
             if (n % 12 == 0)
             {

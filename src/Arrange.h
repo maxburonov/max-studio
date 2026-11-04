@@ -112,7 +112,7 @@ public:
             g.fillRoundedRectangle (band, 4.0f);
             g.setColour (on ? col.darker (0.5f) : c.line2); g.drawRoundedRectangle (band.reduced (0.5f), 4.0f, 1.0f);
             // grips at the ends
-            auto ink = on ? (col.getPerceivedBrightness() > 0.6f ? Colour (0xff15161c) : Colours::white) : c.text3;
+            auto ink = on ? (col.getPerceivedBrightness() > 0.6f ? Colour (0xff181818) : Colours::white) : c.text3;
             g.setColour (ink.withAlpha (0.7f));
             for (auto x : { band.getX() + 4.0f, band.getRight() - 6.0f })
                 if (band.getWidth() > 18.0f) { g.fillRect (x, band.getY() + 3.0f, 1.0f, band.getHeight() - 6.0f); g.fillRect (x + 2.0f, band.getY() + 3.0f, 1.0f, band.getHeight() - 6.0f); }
@@ -166,7 +166,7 @@ public:
     static constexpr int stripH = 14;
 
     // the cycle colour of the theme (Studio Grey: Logic's yellow)
-    static Colour cycleColour() { return ThemeManager::get().isLogicTheme() ? P().yellow : P().accent; }
+    static Colour cycleColour() { return P().yellow; }          // (Logic: the cycle is yellow in every appearance)
 
     bool hasLoop() const
     {
@@ -967,7 +967,7 @@ public:
             Path tp; tp.addRoundedRectangle (title.getX(), title.getY(), title.getWidth(), title.getHeight(), rad, rad, true, true, false, false);
             g.fillPath (tp);
         }
-        Colour titleInk = headCol.getPerceivedBrightness() > 0.6f ? Colour (0xff15171c) : Colour (0xfff4f5f8);
+        Colour titleInk = headCol.getPerceivedBrightness() > 0.6f ? Colour (0xff181818) : Colour (0xfff4f5f8);
         g.setColour (titleInk);
         g.setFont (FontOptions (10.0f, Font::bold));
         auto label = clip->getName();
@@ -1696,7 +1696,7 @@ private:
         fxChip = Rectangle<float> ((float) getWidth() - w - 5.0f, titleHeight() + 4.0f, w, big ? 20.0f : 15.0f);
         if (n > 0)
         {
-            g.setColour (Colour (0xff111318).withAlpha (0.85f)); g.fillRoundedRectangle (fxChip, 5.0f);
+            g.setColour (Colour (0xff141414).withAlpha (0.85f)); g.fillRoundedRectangle (fxChip, 5.0f);
             g.setColour (col.brighter (0.4f)); g.drawRoundedRectangle (fxChip.reduced (0.5f), 5.0f, 1.2f);
             g.setColour (Colours::white);
         }

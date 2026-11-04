@@ -146,10 +146,10 @@ public:
         auto* param = Automation::current (*track);
         if (param == nullptr) return;
         auto& curve = param->getCurve();
-        // Logic Pro: the lane takes a faint wash of the track colour, the line is the colour made light
-        auto trackCol = TrackHelpers::colourOf (*track);
-        g.setColour (trackCol.withAlpha (0.07f)); g.fillRect (getLocalBounds().withTrimmedTop (1));
-        auto col = trackCol.withSaturation (jmin (1.0f, trackCol.getSaturation() * 0.85f)).withBrightness (1.0f).interpolatedWith (Colours::white, 0.25f);
+        // Logic Pro: Volume is drawn yellow, every other parameter green; a see-through fill of the same colour
+        // under the line, and each point's value written next to it
+        const bool isVolume = Automation::displayName (*param).containsIgnoreCase ("volume");
+        auto col = isVolume ? Colour (0xfff2dc4c) : Colour (0xff7fe56c);
         auto n = curve.getNumPoints();
 
         // the curve
@@ -189,6 +189,25 @@ public:
             g.drawEllipse (pt.x - rad, pt.y - rad, rad * 2, rad * 2, 1.0f);
         }
 
+        // the values at the points (Logic: "-20,7", "0.67")
+        g.setFont (FontOptions (11.0f, Font::bold));
+        float lastLabelEnd = -1.0e9f;
+        for (int i = 0; i < n; ++i)
+        {
+            auto pt = pointPos (*param, i);
+            if (pt.x < -40 || pt.x > getWidth() + 4 || i == dragIndex) continue;
+            auto txt = param->valueToString (curve.getPointValue (i)).trim();
+            if (isVolume) txt = txt.upToFirstOccurrenceOf (" ", false, false);         // "-20.7" (the lane says it is dB)
+            if (txt.containsChar ('.') && txt.fromFirstOccurrenceOf (".", false, false).length() > 1)
+                txt = String (txt.getDoubleValue(), 1);
+            auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (11.0f, Font::bold), txt) + 6.0f;
+            if (pt.x + 3.0f < lastLabelEnd) continue;                                  // (no labels on top of each other)
+            lastLabelEnd = pt.x + 3.0f + w;
+            auto below = pt.y < area().getCentreY();
+            auto box = Rectangle<float> (pt.x + 3.0f, below ? pt.y + 4.0f : pt.y - 18.0f, 80.0f, 14.0f);
+            g.setColour (Colours::black.withAlpha (0.55f)); g.drawText (txt, box.translated (1.0f, 1.0f), Justification::centredLeft, false);
+            g.setColour (col); g.drawText (txt, box, Justification::centredLeft, false);
+        }
         g.setFont (FontOptions (10.0f));
         g.setColour (c.text3);
         if (n == 0)

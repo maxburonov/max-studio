@@ -534,7 +534,7 @@ private:
         View() { setWantsKeyboardFocus (true); }
         void paint (Graphics& g) override
         {
-            g.fillAll (Colour (0xff141518));
+            g.fillAll (Colour (0xff161616));
             auto r = getLocalBounds().reduced (24);
             auto head = r.removeFromTop (34);
             g.setColour (P().text); g.setFont (FontOptions (18.0f, Font::bold));

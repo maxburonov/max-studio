@@ -80,13 +80,13 @@ namespace PrefsUI
     // Section icons in the macOS System Settings style: a white glyph on a coloured rounded square
     inline Colour sectionColour (const String& s)
     {
-        static const std::map<String, uint32> c { { "General", 0xff8e8e93 }, { "Mixing", 0xffff9500 }, { "Editing", 0xff007aff },
+        static const std::map<String, uint32> c { { "General", 0xff909090 }, { "Mixing", 0xffff9500 }, { "Editing", 0xff007aff },
                                                   { "Recording", 0xffff3b30 }, { "Playback", 0xff34c759 }, { "Audio", 0xffff2d55 },
                                                   { "Audio files", 0xff5856d6 }, { "Plugins", 0xffaf52de }, { "Appearance", 0xff3a3a3c },
                                                   { "Backups", 0xff30b0c7 }, { "Controllers", 0xffff9f0a }, { "Performance", 0xff32ade6 },
-                                                  { "Advanced", 0xff636366 } };
+                                                  { "Advanced", 0xff646464 } };
         auto it = c.find (s);
-        return Colour (it != c.end() ? it->second : 0xff8e8e93);
+        return Colour (it != c.end() ? it->second : 0xff909090);
     }
 
     inline void drawSectionIcon (Graphics& g, Rectangle<float> r, const String& s, bool onAccent = false)

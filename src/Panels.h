@@ -27,7 +27,7 @@ public:
 
     void paint (Graphics& g) override
     {
-        g.fillAll (P().bg0);
+        g.fillAll (ThemeManager::get().isLogicTheme() ? Colour (0xff535353) : Colour (0xff171717));   // (Logic's mixer)
         auto top = getLocalBounds().removeFromTop (36);
         g.setColour (P().bg1); g.fillRect (top);
         g.setColour (P().text); g.setFont (FontOptions (13.0f, Font::bold));

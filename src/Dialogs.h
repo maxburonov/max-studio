@@ -457,7 +457,7 @@ public:
         g.fillAll (Colour (0xff0b0b0d));
         if (logo.isValid())
             g.drawImageWithin (logo, 0, 0, getWidth(), 420, RectanglePlacement::centred);
-        g.setColour (Colour (0xff9a9ca5));
+        g.setColour (Colour (0xff9e9e9e));
         g.setFont (FontOptions (12.0f));
         g.drawText ("Version " + String (JUCE_APPLICATION_VERSION_STRING) + String (juce::CharPointer_UTF8 ("  \xc2\xb7  Built with Tracktion Engine & JUCE  \xc2\xb7  \xc2\xa9 2026 Max")),
                     getLocalBounds().removeFromBottom (44), Justification::centred);

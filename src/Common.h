@@ -32,38 +32,41 @@ namespace Themes
 {
     inline Palette dark()
     {
-        // Pro Tools style: neutral charcoal greys (no blue or lavender tint), solid fills, 1 px borders,
-        // a clear blue for selected / active things only
+        // Logic Pro 13 dark (measured from Apple's screenshots): neutral near-black greys, no tint;
+        // tracks #141414, track headers #1d1d1d, bars #262626 / #282828, mixer #171717, LCD #0f1110
         Palette p;
-        p.bg0 = Colour (0xff1c1c1c); p.bg1 = Colour (0xff222222); p.bg2 = Colour (0xff282828);
-        p.bg3 = Colour (0xff313131); p.bg4 = Colour (0xff3b3b3b);
-        p.line = Colour (0xff353535); p.line2 = Colour (0xff444444);
-        p.text = Colour (0xffe8e8e8); p.text2 = Colour (0xffa6a6a6); p.text3 = Colour (0xff6e6e6e);
-        p.accent = Colour (0xff3b8eea); p.accent2 = Colour (0xff6aaaf0);
-        p.topBar = Colour (0xff2a2a2a); p.topText = p.text;
-        p.lcd = Colour (0xff121212); p.lcdText = Colour (0xffe8e8e8); p.lcdDim = Colour (0xff6e6e6e);
-        p.lane = Colour (0xff1f1f1f); p.laneAlt = Colour (0xff222222); p.ruler = Colour (0xff2a2a2a);
-        p.header = Colour (0xff2b2b2b); p.headerSel = Colour (0xff3a3d42); p.sidePanel = Colour (0xff262626);
-        p.green = Colour (0xff34c76f); p.red = Colour (0xffe5484d); p.yellow = Colour (0xffe6a92e);
-        p.mute = Colour (0xffe6a92e); p.solo = Colour (0xffe6a92e); p.rec = Colour (0xffe5484d);
-        p.clipsFullColour = false;
+        p.bg0 = Colour (0xff141414); p.bg1 = Colour (0xff1d1d1d); p.bg2 = Colour (0xff262626);
+        p.bg3 = Colour (0xff313131); p.bg4 = Colour (0xff474747);
+        p.line = Colour (0xff2a2a2a); p.line2 = Colour (0xff3a3a3a);
+        p.text = Colour (0xffeaeaea); p.text2 = Colour (0xffa8a8a8); p.text3 = Colour (0xff707070);
+        p.accent = Colour (0xff2f7de1); p.accent2 = Colour (0xff5aa2f0);
+        p.topBar = Colour (0xff282828); p.topText = p.text;
+        p.lcd = Colour (0xff0f1110); p.lcdText = Colour (0xffeaeaea); p.lcdDim = Colour (0xff6c6c6c);
+        p.lane = Colour (0xff161616); p.laneAlt = Colour (0xff141414); p.ruler = Colour (0xff161616);
+        p.header = Colour (0xff1d1d1d); p.headerSel = Colour (0xff2c2c2c); p.sidePanel = Colour (0xff1d1d1d);
+        p.green = Colour (0xff367745); p.red = Colour (0xffe0423b); p.yellow = Colour (0xffe6c03a);
+        p.mute = Colour (0xff2f7de1); p.solo = Colour (0xffe6c03a); p.rec = Colour (0xffe0423b);
+        p.clipsFullColour = true;
         return p;
     }
 
     inline Palette logic()
     {
+        // Studio Grey = Logic Pro's grey (measured from Apple's screenshots): light grey control bar #9b9b9b with dark
+        // symbols, toolbar #404040, track headers #4d4d4d (selected #5c5c5c), tracks #2c2c2c, ruler #3f3f3f,
+        // mixer #535353 with strips #4b4b4b, LCD #21242b; neutral greys everywhere else
         Palette p;
-        p.bg0 = Colour (0xff242426); p.bg1 = Colour (0xff484848); p.bg2 = Colour (0xff3d3d3d);      // (a touch deeper: Logic Pro 13)
-        p.bg3 = Colour (0xff5a5a5a); p.bg4 = Colour (0xff676767);
-        p.line = Colour (0xff373737); p.line2 = Colour (0xff5c5c5c);
+        p.bg0 = Colour (0xff2c2c2c); p.bg1 = Colour (0xff484848); p.bg2 = Colour (0xff3f3f3f);
+        p.bg3 = Colour (0xff5e5e5e); p.bg4 = Colour (0xff707070);
+        p.line = Colour (0xff343434); p.line2 = Colour (0xff5a5a5a);
         p.text = Colour (0xfff2f2f2); p.text2 = Colour (0xffcfcfcf); p.text3 = Colour (0xff9a9a9a);
-        p.accent = Colour (0xff1d6ce0); p.accent2 = Colour (0xff6fa8ff);
-        p.topBar = Colour (0xff9c9c9c); p.topText = Colour (0xff1e1e1e);
-        p.lcd = Colour (0xff1f2027); p.lcdText = Colour (0xffe9edf5); p.lcdDim = Colour (0xff7e8597);
-        p.lane = Colour (0xff26272a); p.laneAlt = Colour (0xff242528); p.ruler = Colour (0xff2c2d31);
-        p.header = Colour (0xff4c4c4c); p.headerSel = Colour (0xff676767); p.sidePanel = Colour (0xff4d4d4d);
-        p.green = Colour (0xff34c76f); p.red = Colour (0xffd6403a); p.yellow = Colour (0xffe6a92e);
-        p.mute = Colour (0xff1d6ce0); p.solo = Colour (0xffe2c341); p.rec = Colour (0xffbe2a23);
+        p.accent = Colour (0xff2c6fb9); p.accent2 = Colour (0xff6fa8ff);
+        p.topBar = Colour (0xff9b9b9b); p.topText = Colour (0xff1e1e1e);
+        p.lcd = Colour (0xff21242b); p.lcdText = Colour (0xffe9edf5); p.lcdDim = Colour (0xff7e8597);
+        p.lane = Colour (0xff2c2c2c); p.laneAlt = Colour (0xff2a2a2a); p.ruler = Colour (0xff3f3f3f);
+        p.header = Colour (0xff4d4d4d); p.headerSel = Colour (0xff5c5c5c); p.sidePanel = Colour (0xff4d4d4d);
+        p.green = Colour (0xff34c76f); p.red = Colour (0xffd6403a); p.yellow = Colour (0xffe6c03a);
+        p.mute = Colour (0xff2c6fb9); p.solo = Colour (0xffe6c03a); p.rec = Colour (0xffbe2a23);
         p.clipsFullColour = true;
         return p;
     }
@@ -332,7 +335,7 @@ public:
             {
                 g.setColour (Colours::black.withAlpha (0.35f));
                 g.fillRoundedRectangle (cap.translated (0.0f, 1.5f), 3.5f);
-                ColourGradient grad (Colour (0xff7a7f8a), cap.getX(), cap.getY(), Colour (0xff3d4049), cap.getX(), cap.getBottom(), false);
+                ColourGradient grad (Colour (0xff7a7f8a), cap.getX(), cap.getY(), Colour (0xff424242), cap.getX(), cap.getBottom(), false);
                 g.setGradientFill (grad);
                 g.fillRoundedRectangle (cap, 3.5f);
                 g.setColour (Colour (0x40ffffff));
@@ -351,9 +354,9 @@ public:
             auto cy = (float) y + (float) h * 0.5f;
             g.setColour (P().bg0.darker (0.2f));
             g.fillRoundedRectangle ((float) x, cy - 2.0f, (float) w, 4.0f, 2.0f);
-            g.setColour (P().text3);
+            g.setColour (Colour (0xff4f9f60));             // the level in green, as Logic's track volume slider
             g.fillRoundedRectangle ((float) x, cy - 2.0f, pos - (float) x, 4.0f, 2.0f);
-            g.setColour (Colour (0xffd9dae0));
+            g.setColour (Colour (0xffd9d9d9));
             g.fillEllipse (pos - 6.0f, cy - 6.0f, 12.0f, 12.0f);
             return;
         }

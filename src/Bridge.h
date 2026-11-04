@@ -550,7 +550,7 @@ private:
         }
         void paint (Graphics& g) override
         {
-            g.fillAll (Colour (0xff1e1f23));
+            g.fillAll (Colour (0xff202020));
             g.setFont (FontOptions (12.0f));
             if (plugin.hasCrashed())
             {

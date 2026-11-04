@@ -147,3 +147,9 @@
 69. [x] (kodda) Logic Pro 13 ko'rinishi (Studio Grey): Liquid Glass control bar (guruh kapsulalari), shisha tugmalar,
     fader / pan, Logic uslubidagi regionlar va avtomatsiya, "Logic" trek palitrasi (sukut), biroz to'qroq fon.
     Silliqlik / barqarorlik tahlili DAW_TZ.md 4-bo'limda.
+70. [x] (kodda) Ranglar Logic skrinshotlaridan O'LCHANDI (ko'k tus olib tashlandi): Studio Grey = Logic grey (control bar
+    #9b9b9b, toolbar #404040, header #4d4d4d/#5c5c5c, treklar #2c2c2c, ruler #3f3f3f, mikser #535353/#4b4b4b),
+    Dark = Logic 13 dark (#141414/#1d1d1d/#282828, mikser #171717). 56 ta ko'kimtir qattiq kodlangan kulrang
+    neytrallandi. Plagin slotlari: effekt ko'k #3565af, instrument yashil #4f9f60, o'chiq kulrang; send'lar ko'k.
+    Mikserda nom bloki trek rangida. Trek volume slayderi yashil. Cycle ikkala temada sariq. Avtomatsiya: Volume sariq,
+    qolganlari yashil, nuqtalar yonida qiymat. Control bar ikkala temada Liquid Glass guruhlari.

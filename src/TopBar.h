@@ -77,7 +77,8 @@ public:
 
     void paintButton (Graphics& g, bool over, bool down) override
     {
-        auto logic = ThemeManager::get().isLogicTheme();
+        const bool grey = ThemeManager::get().isLogicTheme();      // Studio Grey: light bar, dark symbols
+        const bool logic = true;                                    // both themes: Logic Pro 13 grouped glass buttons
         auto r = getLocalBounds().toFloat().reduced (1.0f);
         if (logic)
         {
@@ -91,7 +92,7 @@ public:
             else
             {
                 auto a = (on ? 0.16f : 0.0f) + 0.09f * hover.value + (down ? 0.06f : 0.0f);
-                if (a > 0.001f) { g.setColour (Colours::white.withAlpha (a)); g.fillEllipse (disc); }
+                if (a > 0.001f) { g.setColour ((grey ? Colours::black : Colours::white).withAlpha (a * (grey ? 0.8f : 1.0f))); g.fillEllipse (disc); }
             }
         }
         else
@@ -104,7 +105,7 @@ public:
         }
 
         auto c = r.getCentre();
-        auto ink = logic ? Colour (0xffeaeaee) : P().text2;
+        auto ink = grey ? Colour (0xff262626) : Colour (0xffeaeaea);
         if (getToggleState()) ink = logic ? (onColour.isTransparent() ? Colour (0xff6fb4ff) : onColour) : P().accent;
         if (logic && getToggleState() && (kind == play || kind == record)) ink = Colours::white;
         Path p;
@@ -832,14 +833,14 @@ public:
     {
         auto cpu = (float) engine.getDeviceManager().getCpuUsage();
         auto r = getLocalBounds().toFloat();
-        g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xffb4b4b8) : P().text3);
+        g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xff2e2e2e) : P().text3);
         g.setFont (FontOptions (10.0f));
         g.drawText ("CPU", r.removeFromLeft (28), Justification::centredLeft);
         auto bar = r.removeFromLeft (60).withSizeKeepingCentre (60, 5);
         g.setColour (P().bg0.withAlpha (0.6f)); g.fillRoundedRectangle (bar, 2.5f);
         g.setColour (cpu > 0.8f ? P().red : P().green);
         g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * jlimit (0.02f, 1.0f, cpu)), 2.5f);
-        g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xffb4b4b8) : P().text3);
+        g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xff2e2e2e) : P().text3);
         g.drawText (String (roundToInt (cpu * 100)) + "%", r.withTrimmedLeft (6), Justification::centredLeft);
     }
 private:
@@ -1136,24 +1137,22 @@ public:
 
     void paint (Graphics& g) override
     {
-        auto logic = ThemeManager::get().isLogicTheme();
-        if (logic)
+        auto grey = ThemeManager::get().isLogicTheme();
+        // Logic Pro's control bar: Studio Grey = light grey #9b9b9b (dark symbols), Dark = #282828; the buttons in
+        // Liquid Glass capsules (lighter on the grey bar, #474747 on the dark one)
+        if (grey)
         {
-            // Studio Grey: Logic's control-bar grey, a shade deeper and richer (not the flat light grey)
-            g.setGradientFill (ColourGradient (Colour (0xff47474a), 0, 0, Colour (0xff38383b), 0, (float) getHeight(), false));
+            g.setGradientFill (ColourGradient (Colour (0xffa2a2a2), 0, 0, Colour (0xff959595), 0, (float) getHeight(), false));
             g.fillAll();
-            g.setColour (Colours::white.withAlpha (0.06f)); g.fillRect (0, 0, getWidth(), 1);
-            g.setColour (Colour (0xff1f1f21)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
-            for (auto& gr : groups)
-                UI::glass (g, gr, gr.getHeight() * 0.5f, Colour (0xff505156), 1.0f);       // Liquid Glass capsules
+            g.setColour (Colour (0xff6b6b6b)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
         }
         else
         {
-            g.setGradientFill (ColourGradient (Colour (0xff24262b), 0, 0, Colour (0xff1c1d21), 0, (float) getHeight(), false));
-            g.fillAll();
-            g.setColour (Colour (0xff0b0b0d)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+            g.fillAll (Colour (0xff282828));
+            g.setColour (Colour (0xff111111)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
         }
-
+        for (auto& gr : groups)
+            UI::glass (g, gr, gr.getHeight() * 0.5f, grey ? Colour (0xffb3b3b3) : Colour (0xff474747), grey ? 0.75f : 1.0f);
     }
 
     void resized() override

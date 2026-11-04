@@ -170,7 +170,7 @@ struct ConsoleFaderLook : public LookAndFeel_V4
     void drawComboBox (Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box) override
     {
         auto r = Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
-        g.setColour (box.isMouseOver (true) ? Colour (0xff55575d) : Colour (0xff47484d));
+        g.setColour (box.isMouseOver (true) ? Colour (0xff585858) : Colour (0xff494949));
         g.fillRoundedRectangle (r, 3.0f);
         g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (r, 3.0f, 1.0f);
         Path p; auto ax = (float) w - 8.0f, ay = h * 0.5f;
@@ -191,7 +191,7 @@ struct ConsoleFaderLook : public LookAndFeel_V4
         auto cap = Rectangle<float> (cx - 10.0f, sliderPos - 15.0f, 20.0f, 30.0f);
         // Logic Pro 13 console fader: a glass cap (light tint, light rim, soft shadow), its unity line across
         UI::glass (g, cap, 5.0f, Colour (0xffc4c6cb), 1.1f, s.isMouseButtonDown());
-        g.setColour (Colour (0xff1c1d20));
+        g.setColour (Colour (0xff1e1e1e));
         g.fillRect (cap.getX() + 2.0f, cap.getCentreY() - 0.75f, cap.getWidth() - 4.0f, 1.5f);
         g.setColour (Colours::black.withAlpha (0.18f));
         for (int i = 1; i <= 3; ++i)
@@ -318,7 +318,7 @@ public:
             commentEd.setReturnKeyStartsNewLine (true);
             commentEd.setFont (FontOptions (9.5f));
             commentEd.setTextToShowWhenEmpty ("comments", P().text3.withAlpha (0.6f));
-            commentEd.setColour (TextEditor::backgroundColourId, Colour (0xff1a1b1e));
+            commentEd.setColour (TextEditor::backgroundColourId, Colour (0xff1c1c1c));
             commentEd.setColour (TextEditor::outlineColourId, Colours::transparentBlack);
             commentEd.setColour (TextEditor::textColourId, P().text2);
             commentEd.onTextChange = [this] { if (auto t = track()) t->state.setProperty ("maxComment", commentEd.getText(), nullptr); };
@@ -487,13 +487,16 @@ public:
             auto sr = s.area.toFloat();
             if (s.plugin != nullptr)
             {
-                g.setColour (s.isInstrument ? c.bg4 : c.bg3);
-                g.fillRoundedRectangle (sr, 4.0f);
-                g.setColour (s.plugin->isEnabled() ? c.green : c.text3);
-                g.fillEllipse (sr.getX() + 5, sr.getCentreY() - 2.5f, 5, 5);
-                g.setColour (s.plugin->isEnabled() ? c.text : c.text3);
+                // Logic Pro: an effect is a blue slot, an instrument a green one, white names; switched off = grey
+                const bool on = s.plugin->isEnabled();
+                auto slotCol = ! on ? Colour (0xff5d5d5d) : (s.isInstrument ? Colour (0xff4f9f60) : Colour (0xff3565af));
+                g.setColour (slotCol);
+                g.fillRoundedRectangle (sr, 3.5f);
+                g.setColour (Colours::white.withAlpha (on ? 0.14f : 0.06f));
+                g.drawRoundedRectangle (sr.reduced (0.5f), 3.5f, 1.0f);
+                g.setColour (on ? Colours::white : Colour (0xffb4b4b4));
                 g.setFont (FontOptions (10.0f));
-                auto tr = sr.withTrimmedLeft (14).withTrimmedRight (4);
+                auto tr = sr.withTrimmedLeft (5).withTrimmedRight (4);
                 if (s.plugin->getSidechainSourceID().isValid())
                 {
                     g.setColour (c.accent);
@@ -515,7 +518,7 @@ public:
                     if (auto id = s.plugin->getSidechainSourceID(); id.isValid())
                         if (auto src = te::findTrackForID (project.getEdit(), id))
                             name << String (juce::CharPointer_UTF8 (" \xe2\x86\x90 ")) << src->getName();   // "Comp <- Kick"
-                    g.drawText (name, tr.toNearestInt(), Justification::centredLeft, true);
+                    g.drawText (name, tr.toNearestInt(), Justification::centred, true);
                 }
             }
             else
@@ -539,9 +542,10 @@ public:
             auto kr = sendKnobArea (sr.area);
             auto rowArea = sr.area.withRight (kr.getX() - 3);
             const bool hot = draggingSend == sr.plugin, hover = kr.contains (getMouseXYRelative()) && isMouseOver (true);
-            g.setColour (c.bg2); g.fillRoundedRectangle (rowArea.toFloat(), 4.0f);
+            g.setColour (sr.plugin->isEnabled() ? Colour (0xff3565af) : Colour (0xff5d5d5d));      // a Logic send slot
+            g.fillRoundedRectangle (rowArea.toFloat(), 3.5f);
             auto rr = rowArea.reduced (4, 0);
-            g.setColour (isPreFader (*sr.plugin) ? c.yellow : c.accent2); g.setFont (FontOptions (9.5f, Font::bold));
+            g.setColour (isPreFader (*sr.plugin) ? c.yellow : Colours::white.withAlpha (0.75f)); g.setFont (FontOptions (9.5f, Font::bold));
             g.drawText (String::charToString ((juce_wchar) ('A' + sr.index)), rr.removeFromLeft (11), Justification::centredLeft);
             drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), hot, hover);
             if (hot || hover)
@@ -551,7 +555,7 @@ public:
             }
             else
             {
-                g.setColour (c.text2); g.setFont (FontOptions (10.0f));
+                g.setColour (Colours::white); g.setFont (FontOptions (10.0f));
                 g.drawText (sr.name, rr, Justification::centredLeft, true);
             }
         }
@@ -1291,7 +1295,7 @@ private:
         if (phaseBox.isEmpty()) return;
         auto& c = P();
         auto& ps = PhaseScope::get();
-        g.setColour (Colour (0xff1b1c20)); g.fillRoundedRectangle (phaseBox.toFloat(), 6.0f);
+        g.setColour (Colour (0xff1d1d1d)); g.fillRoundedRectangle (phaseBox.toFloat(), 6.0f);
         auto in = phaseBox.reduced (8, 6);
         auto corrColour = [&] (float v) { return v < 0.0f ? c.red : (v < 0.3f ? c.yellow : c.green); };
 
@@ -1419,7 +1423,7 @@ private:
             return c.green;
         };
         auto lb = lufsBox.toFloat();
-        g.setColour (Colour (0xff1b1c20)); g.fillRoundedRectangle (lb, 6.0f);
+        g.setColour (Colour (0xff1d1d1d)); g.fillRoundedRectangle (lb, 6.0f);
         auto in = lufsBox.reduced (8, 6);
         g.setColour (c.text3); g.setFont (FontOptions (8.5f, Font::bold));
         g.drawText (String (juce::CharPointer_UTF8 ("LUFS \xc2\xb7 SHORT-TERM")), in.removeFromTop (16), Justification::centredLeft);
@@ -1668,7 +1672,10 @@ private:
         auto b = getLocalBounds().toFloat();
         auto col = currentTrack ? TrackHelpers::colourOf (*currentTrack) : c.bg4;
         {
-            ColourGradient bg (Colour (0xff3a3b3f), 0, 0, Colour (0xff2c2d31), 0, b.getBottom(), false);
+            // Logic Pro mixer strip: grey #4b4b4b on the #535353 mixer (Studio Grey), #1d1d1d on #171717 (Dark)
+            const bool greyTheme = ThemeManager::get().isLogicTheme();
+            ColourGradient bg (greyTheme ? Colour (0xff4e4e4e) : Colour (0xff1f1f1f), 0, 0,
+                               greyTheme ? Colour (0xff484848) : Colour (0xff1b1b1b), 0, b.getBottom(), false);
             g.setGradientFill (bg);
             g.fillRect (b);
             g.setColour (selected ? c.accent.withAlpha (0.7f) : Colours::black.withAlpha (0.55f));
@@ -1752,11 +1759,15 @@ private:
         g.drawText (type, cTypeRow, Justification::centred);
 
         // name button
-        g.setColour (selected ? c.accent.withAlpha (0.35f) : (Colour (0xff4a4b50)));
-        g.fillRoundedRectangle (cNameRow.toFloat(), 3.0f);
-        g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (cNameRow.toFloat().reduced (0.5f), 3.0f, 1.0f);
-        g.setColour (Colours::white); g.setFont (FontOptions (10.5f, Font::bold));
-        g.drawText (getName(), cNameRow.reduced (3, 0), Justification::centred, true);
+        // (Logic Pro: the name sits on a block of the track's colour; selected = a white frame)
+        {
+            auto nc = currentTrack != nullptr ? TrackHelpers::colourOf (*currentTrack) : Colour (0xff4c4c4c);
+            g.setColour (nc); g.fillRoundedRectangle (cNameRow.toFloat(), 3.0f);
+            if (selected) { g.setColour (Colours::white); g.drawRoundedRectangle (cNameRow.toFloat().reduced (0.75f), 3.0f, 1.5f); }
+            g.setColour (nc.getPerceivedBrightness() > 0.62f ? Colour (0xff141414) : Colours::white);
+            g.setFont (FontOptions (10.5f, Font::bold));
+            g.drawText (getName(), cNameRow.reduced (3, 0), Justification::centred, true);
+        }
 
         // delay compensation view
         lcd (cDlyBox);

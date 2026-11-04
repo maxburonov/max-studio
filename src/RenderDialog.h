@@ -106,8 +106,8 @@ namespace RenderView
         void paint (Graphics& g) override
         {
             // a calm, neutral studio look whatever the theme: charcoal, one accent, monospaced numbers
-            const Colour bg (0xff1b1c1e), panel (0xff141517), line (0xff2c2e32), grid (0xff232528), txt (0xffe9eaec),
-                         txt2 (0xff9a9da3), txt3 (0xff62656b), acc (0xff3b8eea), ok (0xff34c76f), warn (0xffe6a92e), clip (0xffe5484d);
+            const Colour bg (0xff1c1c1c), panel (0xff151515), line (0xff2f2f2f), grid (0xff252525), txt (0xffe9eaec),
+                         txt2 (0xff9e9e9e), txt3 (0xff666666), acc (0xff3b8eea), ok (0xff34c76f), warn (0xffe6a92e), clip (0xffe5484d);
             g.fillAll (bg);
             const auto mono = Font (FontOptions (Font::getDefaultMonospacedFontName(), 15.0f, Font::plain));
             auto r = getLocalBounds().reduced (28, 22).toFloat();
@@ -247,7 +247,7 @@ namespace RenderView
             // progress
             r.removeFromTop (16.0f);
             auto bar = r.removeFromTop (6.0f);
-            g.setColour (Colour (0xff2a2c30)); g.fillRoundedRectangle (bar, 3.0f);
+            g.setColour (Colour (0xff2d2d2d)); g.fillRoundedRectangle (bar, 3.0f);
             g.setColour (done ? ok : acc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) frac), 3.0f);
             r.removeFromTop (18.0f);
 
@@ -309,7 +309,7 @@ namespace RenderView
 
         void runThread()
         {
-            DocumentWindow win ("Rendering", Colour (0xff1b1c1e), DocumentWindow::closeButton, true);
+            DocumentWindow win ("Rendering", Colour (0xff1c1c1c), DocumentWindow::closeButton, true);
             win.setUsingNativeTitleBar (true);
             win.setContentNonOwned (&view, true);
             win.setResizable (true, false);

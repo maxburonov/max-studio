@@ -607,7 +607,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
         Image img (Image::RGB, (n + border * 2) * moduleSize, (n + border * 2) * moduleSize, true);
         Graphics g (img);
         g.fillAll (Colours::white);
-        g.setColour (Colour (0xff111216));
+        g.setColour (Colour (0xff131313));
         for (int y = 0; y < n; ++y)
             for (int x = 0; x < n; ++x)
                 if (qr.getModule (x, y)) g.fillRect ((x + border) * moduleSize, (y + border) * moduleSize, moduleSize, moduleSize);
@@ -700,7 +700,7 @@ inline void drawHQSpectrum (Graphics& g, Rectangle<float> r, const std::vector<f
         auto t = fmt (f) + "  " + HQSpectrum::noteName (f) + "  " + String (pk.db, 1) + " dB";
         auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (11.0f, Font::bold), t) + 12.0f;
         auto box = Rectangle<float> (pt.x - w / 2, pt.y - 24.0f, w, 16.0f);
-        g.setColour (Colour (0xff121316).withAlpha (0.85f)); g.fillRoundedRectangle (box, 4.0f);
+        g.setColour (Colour (0xff141414).withAlpha (0.85f)); g.fillRoundedRectangle (box, 4.0f);
         g.setColour (Colours::white); g.drawText (t, box, Justification::centred);
     }
     if (mouseX >= plot.getX() && mouseX <= plot.getRight())
@@ -712,7 +712,7 @@ inline void drawHQSpectrum (Graphics& g, Rectangle<float> r, const std::vector<f
         auto t = fmt (f) + "    " + HQSpectrum::noteName (f) + "    " + String (s[(size_t) i], 1) + " dB";
         auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (13.0f, Font::bold), t) + 16.0f;
         auto box = Rectangle<float> (jlimit (plot.getX(), plot.getRight() - w, mouseX + 10.0f), plot.getY() + 6.0f, w, 22.0f);
-        g.setColour (Colour (0xff121316).withAlpha (0.9f)); g.fillRoundedRectangle (box, 5.0f);
+        g.setColour (Colour (0xff141414).withAlpha (0.9f)); g.fillRoundedRectangle (box, 5.0f);
         g.setColour (Colours::white); g.setFont (FontOptions (13.0f, Font::bold)); g.drawText (t, box, Justification::centred);
     }
 }
@@ -832,7 +832,7 @@ public:
         w->setVisible (true);
         w->toFront (true);
     }
-    HQSpectrumWindow() : DocumentWindow ("Master meters", Colour (0xff0f1013), DocumentWindow::closeButton | DocumentWindow::maximiseButton, true)
+    HQSpectrumWindow() : DocumentWindow ("Master meters", Colour (0xff111111), DocumentWindow::closeButton | DocumentWindow::maximiseButton, true)
     {
         setUsingNativeTitleBar (true);
         setContentOwned (view = new View(), false);
@@ -914,7 +914,7 @@ private:
         }
         void paint (Graphics& g) override
         {
-            g.fillAll (Colour (0xff0f1013));
+            g.fillAll (Colour (0xff111111));
             auto r = getLocalBounds().reduced (12).withTrimmedTop (72).toFloat();
             auto target = MasterDash::target();
             const int steps[] = { 0, 4, 9, 17 };
@@ -966,13 +966,13 @@ private:
         {
             if (snap.db.size() != (size_t) HQSpectrum::points) return;
             const int w = 800, h = 320;
-            if (! spectrogram.isValid()) { spectrogram = Image (Image::RGB, w, h, true); Graphics (spectrogram).fillAll (Colour (0xff101115)); }
+            if (! spectrogram.isValid()) { spectrogram = Image (Image::RGB, w, h, true); Graphics (spectrogram).fillAll (Colour (0xff121212)); }
             spectrogram.moveImageSection (0, 0, 1, 0, w - 1, h);
             for (int y = 0; y < h; ++y)
             {
                 auto i = (int) ((float) (h - 1 - y) / (h - 1) * (HQSpectrum::points - 1));
                 auto v = jlimit (0.0f, 1.0f, (snap.db[(size_t) i] + 96.0f) / 90.0f);
-                Colour c = v < 0.25f ? Colour (0xff101115).interpolatedWith (Colour (0xff23408e), v / 0.25f)
+                Colour c = v < 0.25f ? Colour (0xff121212).interpolatedWith (Colour (0xff23408e), v / 0.25f)
                          : v < 0.5f ? Colour (0xff23408e).interpolatedWith (Colour (0xff2db7a0), (v - 0.25f) / 0.25f)
                          : v < 0.75f ? Colour (0xff2db7a0).interpolatedWith (Colour (0xffffd166), (v - 0.5f) / 0.25f)
                          : Colour (0xffffd166).interpolatedWith (Colours::white, (v - 0.75f) / 0.25f);

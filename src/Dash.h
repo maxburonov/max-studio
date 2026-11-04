@@ -176,8 +176,8 @@ private:
 // Drawing (the app window). The phone draws the same panels in its page.
 namespace DashDraw
 {
-    inline Colour panel()  { return Colour (0xff17191e); }
-    inline Colour edge()   { return Colour (0xff262a33); }
+    inline Colour panel()  { return Colour (0xff1a1a1a); }
+    inline Colour edge()   { return Colour (0xff2c2c2c); }
     inline Colour label()  { return Colour (0xff7d8292); }
 
     inline Rectangle<float> card (Graphics& g, Rectangle<float> r, const String& title)
@@ -239,7 +239,7 @@ namespace DashDraw
                 auto gr = in.reduced (0, 4);
                 const float lo = target - 24.0f, hi = target + 6.0f;
                 auto gy = [&] (float v) { return gr.getBottom() - gr.getHeight() * jlimit (0.0f, 1.0f, (v - lo) / (hi - lo)); };
-                g.setColour (Colour (0xff101115)); g.fillRoundedRectangle (gr, 4.0f);
+                g.setColour (Colour (0xff121212)); g.fillRoundedRectangle (gr, 4.0f);
                 g.setColour (Colours::white.withAlpha (0.35f)); g.fillRect (gr.getX(), gy (target), gr.getWidth(), 1.0f);
                 g.setColour (label()); g.setFont (FontOptions (9.0f));
                 g.drawText ("last 60 s", gr.reduced (6, 2), Justification::topLeft);
@@ -253,7 +253,7 @@ namespace DashDraw
                 }
                 g.setColour (lufsColour (s.S, target)); g.strokePath (p, PathStrokeType (1.6f));
             }
-            g.setColour (Colour (0xff23262e)); g.fillRoundedRectangle (bar, 4.0f);
+            g.setColour (Colour (0xff282828)); g.fillRoundedRectangle (bar, 4.0f);
             auto x = [&] (float d) { return bar.getX() + bar.getWidth() * jlimit (0.0f, 1.0f, (d + 12.0f) / 18.0f); };
             g.setColour (Colour (0xff48c25a).withAlpha (0.35f)); g.fillRect (Rectangle<float> (x (-1), bar.getY(), x (1) - x (-1), bar.getHeight()));
             if (s.S > -99) { g.setColour (lufsColour (s.S, target)); g.fillRoundedRectangle (Rectangle<float> (x (s.S - target) - 2, bar.getY() - 2, 4, bar.getHeight() + 4), 2.0f); }
@@ -318,7 +318,7 @@ namespace DashDraw
         for (int ch = 0; ch < 2; ++ch)
         {
             auto bar = Rectangle<float> (in.getX() + ch * bw + 4, in.getY(), bw - 8, in.getHeight());
-            g.setColour (Colour (0xff101115)); g.fillRoundedRectangle (bar, 3.0f);
+            g.setColour (Colour (0xff121212)); g.fillRoundedRectangle (bar, 3.0f);
             ColourGradient gr (Colour (0xffff5a5f), 0, toY (0), Colour (0xff3ddc84), 0, toY (-60), false);
             gr.addColour (0.10, Colour (0xffffd166)); gr.addColour (0.25, Colour (0xff3ddc84));
             g.setGradientFill (gr);
@@ -343,7 +343,7 @@ namespace DashDraw
         line ("CORRELATION", String (s.corr, 2));
         // correlation bar (-1 .. +1)
         auto cb = bottom.removeFromTop (12.0f).reduced (0, 2);
-        g.setColour (Colour (0xff101115)); g.fillRoundedRectangle (cb, 3.0f);
+        g.setColour (Colour (0xff121212)); g.fillRoundedRectangle (cb, 3.0f);
         auto cx = cb.getCentreX() + cb.getWidth() * 0.5f * jlimit (-1.0f, 1.0f, s.corr);
         g.setColour (s.corr < 0 ? Colour (0xffff5a5f) : Colour (0xff3ddc84));
         g.fillRect (Rectangle<float> (jmin (cx, cb.getCentreX()), cb.getY(), std::abs (cx - cb.getCentreX()), cb.getHeight()));
@@ -426,7 +426,7 @@ namespace DashDraw
             auto t = a.removeFromTop (14.0f);
             g.drawText (name, t, Justification::centredLeft); g.drawText (text, t, Justification::centredRight);
             a = a.withSizeKeepingCentre (a.getWidth(), 8.0f);
-            g.setColour (Colour (0xff101115)); g.fillRoundedRectangle (a, 3.0f);
+            g.setColour (Colour (0xff121212)); g.fillRoundedRectangle (a, 3.0f);
             auto X = [&] (float x) { return a.getX() + a.getWidth() * (jlimit (lo, hi, x) - lo) / (hi - lo); };
             g.setColour (col); g.fillRoundedRectangle (Rectangle<float> (jmin (X (0), X (v)), a.getY(), std::abs (X (v) - X (0)) + 2.0f, a.getHeight()), 3.0f);
             g.setColour (Colours::white.withAlpha (0.5f)); g.fillRect (X (0), a.getY() - 2.0f, 1.0f, a.getHeight() + 4.0f);
@@ -448,7 +448,7 @@ namespace DashDraw
         for (int ch = 0; ch < 2; ++ch)
         {
             auto bar = Rectangle<float> (bars.getX() + (float) ch * (w + 6.0f), bars.getY(), w, bars.getHeight() - 14.0f);
-            g.setColour (Colour (0xff101115)); g.fillRoundedRectangle (bar, 3.0f);
+            g.setColour (Colour (0xff121212)); g.fillRoundedRectangle (bar, 3.0f);
             ColourGradient gr (Colour (0xff3ddc84), 0, bar.getBottom(), Colour (0xffffd166), 0, Y (-6), false);
             g.setGradientFill (gr);
             auto y = jmin (bar.getBottom(), Y (s.tp[ch]));
