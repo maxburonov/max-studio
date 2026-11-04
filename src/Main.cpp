@@ -700,6 +700,8 @@ public:
                 {
                     auto text = importReaperFile (File (SystemStats::getEnvironmentVariable ("MAXSTUDIO_RPP", {})));
                     std::cout << "RPP " << text << std::endl;
+                    auto out = SystemStats::getEnvironmentVariable ("MAXSTUDIO_RPP_SAVE", {});
+                    if (out.isNotEmpty()) std::cout << "RPP saved " << (project.saveAs (File (out)) ? "ok " : "FAILED ") << out << std::endl;
                     auto& e = project.getEdit();
                     auto dumpList = [] (te::PluginList& l, const String& indent)
                     {

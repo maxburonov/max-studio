@@ -190,7 +190,17 @@ namespace ReaperImport
         return s;
     }
 
-    struct FxInfo { String kind, name, vendor, file; int uid = 0; String auSub, auManu; };
+    struct FxInfo { String kind, name, vendor, file; int uid = 0, vst3OldUid = 0; String auSub, auManu; };
+
+    // JUCE's older VST3 id (deprecatedUid): the same hash over the 16 class-id bytes (as signed chars)
+    inline int vst3OldUid (const String& guid)
+    {
+        auto hex = guid.removeCharacters ("{}-");
+        if (hex.length() != 32) return 0;
+        uint32 v = 0;
+        for (int i = 0; i < 16; ++i) v = v * 31 + (uint32) (int32) (int8) hex.substring (i * 2, i * 2 + 2).getHexValue32();
+        return (int) v;
+    }
 
     // "VST3: Pro-Q 4 (FabFilter)" -> Pro-Q 4 / FabFilter
     inline FxInfo describe (const Node& fx)
@@ -210,7 +220,12 @@ namespace ReaperImport
         {
             f.file = fx.head[1];
             auto id = fx.head[4];                          // 934538646{ED57...} or 1182090804<5653...>
-            if (id.containsChar ('{')) f.uid = vst3Uid (id.fromFirstOccurrenceOf ("{", false, false).upToFirstOccurrenceOf ("}", false, false));
+            if (id.containsChar ('{'))
+            {
+                auto g = id.fromFirstOccurrenceOf ("{", false, false).upToFirstOccurrenceOf ("}", false, false);
+                f.uid = vst3Uid (g);
+                f.vst3OldUid = vst3OldUid (g);
+            }
             else f.uid = id.upToFirstOccurrenceOf ("<", false, false).getIntValue();
         }
         else if (fx.name == "AU")
@@ -289,11 +304,18 @@ namespace ReaperImport
         auto desc = findInstalled (edit.engine, info);
         if (! desc)
         {
+            // not in this computer's plugin list: describe it the way the Mac's scan will (so it is found there on load)
             rep.missing.addIfNotAlreadyThere (info.kind + ": " + info.name + (info.vendor.isNotEmpty() ? " (" + info.vendor + ")" : String()));
             PluginDescription d;
             d.name = info.name; d.manufacturerName = info.vendor; d.uniqueId = d.deprecatedUid = info.uid;
             d.pluginFormatName = info.kind == "AU" ? "AudioUnit" : info.kind;
-            d.fileOrIdentifier = info.file;
+            if (info.kind == "VST3")
+            {
+                d.fileOrIdentifier = "/Library/Audio/Plug-Ins/VST3/" + info.file;
+                d.deprecatedUid = info.vst3OldUid;
+            }
+            else if (info.kind == "VST") d.fileOrIdentifier = "/Library/Audio/Plug-Ins/VST/" + info.file;
+            else d.fileOrIdentifier = "AudioUnit:Effects/aufx," + info.auSub + "," + info.auManu;
             desc = d;
         }
         auto v = te::ExternalPlugin::create (edit.engine, *desc);
