@@ -638,3 +638,9 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   (remap yo'q), MIDI kliplar beat bo'yicha qayta joylanadi. Send knob. showAddSendMenu AuxReturn'li treklarni ham ko'rsatadi.
 - 2026-11-04: Project: Quick Look EditRenderJob orqali fonda (ScopedRenderStatus → keyin ensureContextAllocated),
   TopBar::whenNotRendering. Project::SoloSends (soloIsolate + maxAutoIsolate belgisi, bus zanjirlari, papkalar).
+- 2026-11-04: ChordAI.h (JUCE'siz): 0.37 s oyna, HPSS median ±8, tuning (doiraviy o'rtacha), lin[28..96] overton ayirish,
+  log1p(20*lin/frameMax) (darajadan mustaqil), bas = kadr max (pastki 7 qiymat poli), yarim zarb slotlari, Viterbi
+  (change 2.2, offBeat 1.6), segment ichida zarb bo'yicha bas → slash. Chords::prepare/analyse/apply: kliplar 22.05 kHz
+  mono miks, fonda std::thread → callAsync. ChordPlay.h: uslublar = C major ustida pattern, mapPitch (daraja → akkord
+  tovushi), voiceChord (eng yaqin inversiya), akkord chegarasida nota qayta uriladi. Players (ChordTrack.h): maxChordPlayer
+  xossasi + MAXPATTERN, refreshAll akkord tahrirlarida.

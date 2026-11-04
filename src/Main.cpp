@@ -1,4 +1,5 @@
 #include "TopBar.h"
+#include <thread>
 #include "Arrange.h"
 #include "ChannelRack.h"
 #include "Panels.h"
@@ -143,6 +144,7 @@ public:
         arrange.onAddTrack = [this] (Component* c) { showAddTrack (c); };
         arrange.onStatus = [this] (const String& m) { setStatus (m); };
         arrange.chordLane.onDetect = [this] { detectChords(); };
+        arrange.chordLane.onStatus = [this] (const String& m) { setStatus (m); };
         arrange.onOpenClip = [this] (te::Clip& c) { openClip (c); };
         arrange.onClipProperties = [this] (te::Clip& c) { showClipProps (c); };
         arrange.onAddClipFx = [this] (te::Clip& c) { showClipFxSearch (c); };
@@ -1344,6 +1346,15 @@ public:
                     arrange.setShowChords (true);
                     int b = 0;
                     for (auto n : { "C", "Am", "F", "G", "Dm7", "Bb", "Fmaj7", "E" }) { Chords::add (project.getEdit(), b, 4.0, n); b += 4; }
+                    if (shot.contains ("players"))
+                    {
+                        auto l = Chords::list (project.getEdit(), false);
+                        l.getChild (3).setProperty (Chords::nameID, "G/B", nullptr);
+                        l.getChild (5).setProperty (Chords::confID, 0.4, nullptr);
+                        Players::create (project.getEdit(), ChordPlay::Role::bass, 4);
+                        Players::create (project.getEdit(), ChordPlay::Role::piano, 2);
+                        Players::create (project.getEdit(), ChordPlay::Role::arp, 2);
+                    }
                 }
                 if (shot.contains ("tempo"))
                 {
@@ -3638,6 +3649,92 @@ public:
             auto pk = hq.getPeaks()[0];
             check (std::abs (pk.hz - 1000.0f) < 1.0f && std::abs (pk.db + 6.0f) < 1.0f, "analyzer: 1 kHz tone at " + String (pk.hz, 1) + " Hz, " + String (pk.db, 1) + " dB");
         }
+        // chord track: chords read from audio (piano + bass, starting at bar 2), checked beat by beat
+        {
+            auto& ts = e.tempoSequence;
+            const double sr = 44100.0;
+            const char* prog[] = { "C", "G", "Am", "F", "Dm7", "G7", "C/E", "F" };
+            const double startBeat = 4;
+            const double t0 = ts.toTime (te::BeatPosition::fromBeats (startBeat)).inSeconds();
+            const double t1 = ts.toTime (te::BeatPosition::fromBeats (startBeat + 8 * 4)).inSeconds();
+            AudioBuffer<float> b (1, (int) ((t1 - t0 + 0.5) * sr)); b.clear();
+            auto tone = [&] (double ts0, double dur, int midi, float amp)
+            {
+                auto f = 440.0 * std::pow (2.0, (midi - 69) / 12.0);
+                for (int i = (int) (ts0 * sr); i < jmin (b.getNumSamples(), (int) ((ts0 + dur) * sr)); ++i)
+                {
+                    double t = i / sr - ts0, env = std::exp (-t / 0.9) * jmin (1.0, t * 200.0) * jmin (1.0, (dur - t) * 50.0), v = 0;
+                    for (int h = 1; h <= 5; ++h) v += std::sin (MathConstants<double>::twoPi * f * h * t) / std::pow (h, 1.3);
+                    b.addSample (0, i, (float) (amp * env * v));
+                }
+            };
+            for (int c = 0; c < 8; ++c)
+                for (int beat = 0; beat < 4; ++beat)
+                {
+                    auto bt = startBeat + c * 4 + beat;
+                    auto s0 = ts.toTime (te::BeatPosition::fromBeats (bt)).inSeconds() - t0;
+                    auto s1 = ts.toTime (te::BeatPosition::fromBeats (bt + 1)).inSeconds() - t0;
+                    auto notes = Chords::notesOf (prog[c]);
+                    if (beat % 2 == 0) for (auto n : notes) { int m = 60 + n % 12; if (m > 67) m -= 12; tone (s0, (s1 - s0) * 2, m, 0.08f); }
+                    tone (s0, (s1 - s0) * 0.9, 36 + Chords::bassOf (prog[c]), 0.14f);
+                }
+            auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("ms_chords.wav");
+            f.deleteFile();
+            { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 1, 16, {}, 0)); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+            int ok = 0; String got;
+            if (auto c = t->insertWaveClip ("chords", f, { { te::TimePosition::fromSeconds (t0), te::TimeDuration::fromSeconds (t1 - t0) }, {} }, false))
+            {
+                Array<te::WaveAudioClip*> clips; clips.add (c.get());
+                Chords::detect (e, clips);
+                auto l = Chords::list (e, false);
+                for (int beat = 0; beat < 32; ++beat)
+                {
+                    String name;
+                    for (auto ch : l) if ((double) ch[Chords::beatID] <= startBeat + beat + 0.25 && startBeat + beat + 0.25 < (double) ch[Chords::beatID] + (double) ch[Chords::lenID]) name = ch[Chords::nameID];
+                    if (name == prog[beat / 4]) ++ok;
+                }
+                for (auto ch : l) got << ch[Chords::nameID].toString() << "@" << String ((double) ch[Chords::beatID], 1) << " ";
+                t->deleteRegion ({ te::TimePosition(), te::TimePosition::fromSeconds (1.0e6) }, nullptr);
+            }
+            check (ok >= 30 && e.state["maxKey"].toString() == "C", "chords from audio: " + String (ok) + "/32 beats exact, key " + e.state["maxKey"].toString() + " | " + got);
+            // players from those chords: one track per role, the bass plays E under C/E, then the chords change
+            // and every player follows in the same undo step
+            {
+                int before = te::getAudioTracks (e).size();
+                String msgs;
+                for (auto role : { ChordPlay::Role::bass, ChordPlay::Role::piano, ChordPlay::Role::pluck, ChordPlay::Role::arp })
+                    msgs << Players::create (e, role, role == ChordPlay::Role::bass ? 1 : 0) << " | ";
+                auto tracks = te::getAudioTracks (e);
+                te::MidiClip* bassClip = nullptr; int notes = 0;
+                for (int k = before; k < tracks.size(); ++k)
+                    for (auto c : tracks[k]->getClips())
+                        if (auto mc = dynamic_cast<te::MidiClip*> (c)) { notes += mc->getSequence().getNumNotes(); if (k == before) bassClip = mc; }
+                auto bassAt = [&] (double songBeat)
+                {
+                    if (bassClip == nullptr) return -1;
+                    auto off = e.tempoSequence.toBeats (bassClip->getPosition().getStart()).inBeats();
+                    for (auto n : bassClip->getSequence().getNotes())
+                        if (std::abs (n->getStartBeat().inBeats() + off - songBeat) < 0.02) return n->getNoteNumber() % 12;
+                    return -1;
+                };
+                const bool slashOk = bassAt (startBeat + 24) == 4 && bassAt (startBeat) == 0;
+                // change the first chord C -> D and rewrite: the bass follows; undo brings both back
+                auto l = Chords::list (e, false);
+                e.getUndoManager().beginNewTransaction ("test chord change");
+                l.getChild (0).setProperty (Chords::nameID, "D", &e.getUndoManager());
+                Players::refreshAll (e);
+                const bool follows = bassAt (startBeat) == 2;
+                e.getUndoManager().undo();
+                const bool undone = l.getChild (0)[Chords::nameID].toString() == "C" && bassAt (startBeat) == 0;
+                check (tracks.size() == before + 4 && notes > 300 && slashOk && follows && undone,
+                       "chord players: 4 tracks, " + String (notes) + " notes, slash bass " + String (slashOk ? "ok" : "WRONG " + String (bassAt (startBeat)) + "/" + String (bassAt (startBeat + 24)))
+                       + ", follows a chord change " + String (follows ? "ok" : "NO") + ", undo " + String (undone ? "ok" : "NO") + " | " + msgs);
+                for (int k = tracks.size(); --k >= before;) e.deleteTrack (tracks[k]);
+            }
+            Chords::clear (e);
+            e.deleteTrack (t.get());
+        }
         out ("SELFTEST DONE failed=" + String (failed));
         JUCEApplication::getInstance()->setApplicationReturnValue (failed == 0 ? 0 : 1);
         Timer::callAfterDelay (300, [] { JUCEApplication::getInstance()->quit(); });
@@ -4412,6 +4509,7 @@ public:
         return false;
     }
 
+    bool chordJobRunning = false;
     void detectChords()
     {
         Array<te::WaveAudioClip*> clips;
@@ -4421,19 +4519,32 @@ public:
                 for (auto c : at->getClips())
                     if (auto w = dynamic_cast<te::WaveAudioClip*> (c)) clips.add (w);
         if (clips.isEmpty()) { setStatus ("Select audio clips (or a track with audio) to read chords from"); return; }
-        setStatus ("Reading chords...");
-        auto n = Chords::detect (project.getEdit(), clips);
-        // the project key from the same audio (first clip): used by "follow key"
-        auto info = Warp::analyse (project.engine, clips.getFirst()->getOriginalFile());
-        if (info.root >= 0)
+        if (chordJobRunning) { setStatus ("Already reading chords..."); return; }
+        setStatus ("Reading chords... (in the background)");
+        auto job = Chords::prepare (project.getEdit(), clips);
+        chordJobRunning = true;
+        auto* editAtStart = &project.getEdit();
+        Component::SafePointer<MainComponent> safe (this);
+        std::thread ([job, safe, editAtStart]
         {
-            auto k = Warp::keyName (info.root, info.minor);
-            project.getEdit().state.setProperty ("maxKey", k, nullptr);
-            top.lcd.keyName = k; top.lcd.repaint();
-        }
-        if (! arrange.showChords) arrange.setShowChords (true);
-        arrange.chordLane.repaint();
-        setStatus (String (n) + " chords found, key " + project.getEdit().state.getProperty ("maxKey").toString());
+            auto result = std::make_shared<ChordAI::Analysis> (Chords::analyse (job));
+            MessageManager::callAsync ([safe, result, editAtStart]
+            {
+                if (safe == nullptr) return;
+                auto& self = *safe;
+                self.chordJobRunning = false;
+                if (&self.project.getEdit() != editAtStart) return;   // another project was opened meanwhile
+                auto n = Chords::apply (self.project.getEdit(), *result);
+                auto players = Players::refreshAll (self.project.getEdit());   // players follow the new chords
+                auto k = self.project.getEdit().state.getProperty ("maxKey").toString();
+                self.top.lcd.keyName = k; self.top.lcd.repaint();
+                if (! self.arrange.showChords) self.arrange.setShowChords (true);
+                self.arrange.chordLane.repaint();
+                self.setStatus (String (n) + " chords found, key " + k + (std::abs (result->tuningCents) >= 10
+                                ? ", tuning " + String (result->tuningCents, 0) + " ct" : String())
+                                + (players > 0 ? ", " + String (players) + " player(s) updated" : String()));
+            });
+        }).detach();
     }
 
     void forSelectedAudio (std::function<void (te::WaveAudioClip&)> fn, const String& what)

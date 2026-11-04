@@ -153,3 +153,14 @@
     neytrallandi. Plagin slotlari: effekt ko'k #3565af, instrument yashil #4f9f60, o'chiq kulrang; send'lar ko'k.
     Mikserda nom bloki trek rangida. Trek volume slayderi yashil. Cycle ikkala temada sariq. Avtomatsiya: Volume sariq,
     qolganlari yashil, nuqtalar yonida qiymat. Control bar ikkala temada Liquid Glass guruhlari.
+71. [x] (kodda) Chord track oxiriga yetkazildi (1-3 bosqich):
+    - ChordAI.h: aniq tahlil — HPSS (barabanlarni chiqarib tashlash), tuning (cent), overtonlarni ayirish, bas
+      xromasi, 8 xil akkord (maj, m, 7, maj7, m7, dim, sus2, sus4), slash akkordlar (C/E, Am/G), kalit, Viterbi
+      (loyiha beat'lari bo'yicha, yarim zarb aniqligida), har akkordga ishonch. Fonda ishlaydi.
+      Sintetik test (tests/chord_eval.cpp, 8 qo'shiq): har zarbda aniq 100%. Self-test: 32/32.
+    - Chord lane: rang akkord turiga qarab, ishonchsiz akkord shtrixli + "?", chegarani sichqoncha bilan surish,
+      nomni yozish tekshiriladi (C/E, F#m7, Bdim, Dsus4), transpose slash'ni ham suradi.
+    - ChordPlay.h: Bass (6 uslub), Piano (6, voice leading), Pluck (3), Arp (5) — yangi trek + 4OSC tovushi;
+      foydalanuvchining MIDI klipi pattern bo'ladi (ritm va shakl har akkordda); akkord o'zgarsa hamma ijrochilar
+      shu undo qadamida qayta yoziladi. Test: tests/chordplay_test.cpp + self-test.
+72. [ ] (navbatda) Haqiqiy qo'shiqlarda aniqlikni o'lchash (Logic'da o'lchangan akkordlar bilan solishtirish).
