@@ -1602,44 +1602,62 @@ private:
         if (mine != latencySamples || most - mine != compSamples) { latencySamples = mine; compSamples = most - mine; repaint (cDlyBox); }
     }
 
+    // rows every console strip shows (the same on all strips, so they line up): enough for the strip with the most
+    // plugins / sends, plus one free row for the "+"
+    static std::pair<int, int> consoleRows (te::Edit& e)
+    {
+        int fx = 0, sends = 0;
+        for (auto t : te::getAudioTracks (e))
+        {
+            auto sl = TrackHelpers::fxSlots (t->pluginList);
+            if (! sl.isEmpty()) fx = jmax (fx, sl.getLast().first);
+            int n = 0; for (auto p : t->pluginList.getPlugins()) if (dynamic_cast<te::AuxSendPlugin*> (p)) ++n;
+            sends = jmax (sends, n);
+        }
+        return { jlimit (3, 16, fx + 1), jlimit (2, 12, sends + 1) };
+    }
+    std::pair<int, int> laidRows { -1, -1 };
+
     void layoutConsole()
     {
         slotRects.clear(); sendRects.clear();
         auto r = getLocalBounds().reduced (4, 2);
         if (project.getEditPtr() == nullptr || currentTrack == nullptr) return;
-        const int rowH = 17, ctl = 17;
+        const int rowH = 16, ctl = 16;
 
+        // ---- from the bottom up: name, comments (tall windows), M S, R I, fader, dB boxes, pan, group, auto, out, in
         cColTop = r.removeFromTop (3); r.removeFromTop (6);
-        cIconRow = r.removeFromTop (28); r.removeFromTop (6);
-        // bottom (from the bottom up): name block in the track colour, comments when there is room
-        cColBot = {};
-        cNameRow = r.removeFromBottom (24).expanded (4, 0).withBottom (getHeight()); r.removeFromBottom (6);
-        bool roomy = r.getHeight() > 860;
-        if (roomy) { commentEd.setVisible (true); commentEd.setBounds (r.removeFromBottom (34)); r.removeFromBottom (6); }
-        else commentEd.setVisible (false);
-        cDlyBox = {}; cTypeRow = {};
+        cColBot = {}; cDlyBox = {}; cTypeRow = {}; cLblIns = cLblSends = cLblIO = cLblAuto = cPanLcd = {};
         dbLabel.setVisible (false);
-        // under the fader: R I (audio tracks), M S
+        cNameRow = r.removeFromBottom (22).expanded (4, 0).withBottom (getHeight()); r.removeFromBottom (5);
+        bool roomy = r.getHeight() > 900;
+        if (roomy) { commentEd.setVisible (true); commentEd.setBounds (r.removeFromBottom (30)); r.removeFromBottom (5); }
+        else commentEd.setVisible (false);
         {
-            auto row = r.removeFromBottom (20); auto w = row.getWidth() / 2;
+            auto row = r.removeFromBottom (18); auto w = row.getWidth() / 2;
             muteB.setBounds (row.removeFromLeft (w).reduced (2, 0)); soloB.setBounds (row.reduced (2, 0));
         }
-        r.removeFromBottom (4);
+        r.removeFromBottom (3);
         {
-            auto row = r.removeFromBottom (18).reduced (8, 0); auto w = row.getWidth() / 2;
+            auto row = r.removeFromBottom (16).reduced (8, 0); auto w = row.getWidth() / 2;
             recB.setBounds (row.removeFromLeft (w).reduced (2, 0)); inB.setBounds (row.reduced (2, 0));
         }
         r.removeFromBottom (6);
+        // the fader: compact (Logic's height), the rest of the strip stays free above the controls
+        auto faderZone = r.removeFromBottom (jlimit (170, 250, r.getHeight() / 3));
+        r.removeFromBottom (6);
+        cLevelLcd = r.removeFromBottom (16); r.removeFromBottom (5);
+        pan.setBounds (r.removeFromBottom (34).withSizeKeepingCentre (32, 32)); r.removeFromBottom (5);
+        groupBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
+        autoBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
+        outB.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
+        inputBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (6);
 
+        // ---- from the top: icon, inserts, sends (row counts shared by all strips)
+        cIconRow = r.removeFromTop (24); r.removeFromTop (5);
         auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
-        int lastSlot = slots.isEmpty() ? 0 : slots.getLast().first;
-        int numSends = 0;
-        for (auto p : currentTrack->pluginList.getPlugins()) if (dynamic_cast<te::AuxSendPlugin*> (p)) ++numSends;
-        // the same number of rows on every strip, so strips line up (8 inserts, 4 sends; more only when a strip
-        // needs them); empty rows draw nothing, and the fader gets the rest of the height
-        int fxRows = jmax (8, jmin (16, lastSlot + 1));
-        int sendRows = jmax (4, jmin (12, numSends + 1));
-        cLblIns = {};
+        laidRows = consoleRows (project.getEdit());
+        int fxRows = laidRows.first, sendRows = laidRows.second;
         {
             // the instrument row is always there (empty on audio tracks) so the inserts line up across strips
             Slot sl; sl.area = r.removeFromTop (rowH); sl.plugin = TrackHelpers::findInstrument (currentTrack.get()); sl.isInstrument = true; sl.slot = 0;
@@ -1653,38 +1671,28 @@ private:
             slotRects.add (sl); r.removeFromTop (2);
         }
         r.removeFromTop (6);
-        cLblSends = {};
         {
             int idx = 0;
             for (auto p : currentTrack->pluginList.getPlugins())
                 if (auto send = dynamic_cast<te::AuxSendPlugin*> (p))
                 {
-                    Send sd; sd.area = r.removeFromTop (rowH + 3); sd.plugin = send; sd.index = idx++;
+                    Send sd; sd.area = r.removeFromTop (rowH + 2); sd.plugin = send; sd.index = idx++;
                     sd.name = project.getEdit().getAuxBusName (send->getBusNumber());
                     if (sd.name.isEmpty()) sd.name = "Bus " + String (send->getBusNumber() + 1);
                     sd.level = UI::dbToString (send->getGainDb());
                     sendRects.add (sd); r.removeFromTop (2);
                 }
-            while (idx < sendRows) { Send sd; sd.area = r.removeFromTop (rowH); sd.index = idx++; sendRects.add (sd); r.removeFromTop (2); }
+            while (idx < sendRows) { Send sd; sd.area = r.removeFromTop (rowH + 2); sd.index = idx++; sendRects.add (sd); r.removeFromTop (2); }
         }
-        r.removeFromTop (8);
-        cLblIO = {}; cLblAuto = {};
-        inputBox.setBounds (r.removeFromTop (ctl)); r.removeFromTop (3);
-        outB.setBounds (r.removeFromTop (ctl)); r.removeFromTop (3);
-        autoBox.setBounds (r.removeFromTop (ctl)); r.removeFromTop (3);
-        groupBox.setBounds (r.removeFromTop (ctl)); r.removeFromTop (8);
-        pan.setBounds (r.removeFromTop (40).withSizeKeepingCentre (38, 38));
-        cPanLcd = {}; r.removeFromTop (6);
-        cLevelLcd = r.removeFromTop (18); r.removeFromTop (8);
 
         // fader zone: dB scale | fader | meter | meter scale
-        auto z = r;
-        auto groupW = 18 + 28 + 6 + 10 + 16;
+        auto z = faderZone;
+        auto groupW = 18 + 26 + 6 + 10 + 16;
         z = z.withSizeKeepingCentre (jmin (z.getWidth(), groupW), z.getHeight());
         cFaderScale = z.removeFromLeft (18);
-        fader.setBounds (z.removeFromLeft (28));
+        fader.setBounds (z.removeFromLeft (26));
         z.removeFromLeft (6);
-        cMeterBox = z.removeFromLeft (10).reduced (0, 17);
+        cMeterBox = z.removeFromLeft (10).reduced (0, 16);
         meter.showScale = false;
         meter.setBounds (cMeterBox);
         cMeterScale = z.removeFromLeft (16).withY (cMeterBox.getY()).withHeight (cMeterBox.getHeight());
@@ -2236,6 +2244,8 @@ private:
         {
             repaint (cLevelLcd); repaint (cPanLcd);
             if (++consoleTick % 8 == 0) { updateLatency(); refreshConsole(); }
+            // another strip got a plugin / send in a new row: line up with it
+            if (consoleTick % 4 == 0 && consoleRows (project.getEdit()) != laidRows) layoutConsole();
         }
         if (isMaster && style == Style::master)
         {

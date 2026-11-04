@@ -406,6 +406,7 @@ public:
         };
         addAndMakeVisible (volume);
         volume.getProperties().set ("level", 0.0f);     // the capsule with the live level (see MaxLookAndFeel)
+        volume.getProperties().set ("plain", true); pan.getProperties().set ("plain", true);   // Logic's plain grey thumb / knob
         volume.setSliderStyle (Slider::LinearHorizontal);
         volume.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
@@ -480,7 +481,7 @@ public:
         // the instrument drawn in lines in the track colour (a soft halo when the icon is big)
         {
             auto ink = col.withMultipliedBrightness (sel ? 1.15f : 1.0f).withMultipliedSaturation (0.95f);
-            if (iconArea.getWidth() >= 28) TrackIcons::draw (g, TrackIcons::keyFor (*track), iconArea.reduced (iconArea.getWidth() * 0.08f), ink, true);
+            if (iconArea.getWidth() >= 28) TrackIcons::draw (g, TrackIcons::keyFor (*track), iconArea.reduced (iconArea.getWidth() * 0.08f), ink);
             else TrackIcons::draw (g, TrackIcons::keyFor (*track), iconArea.reduced (1.0f), ink);
         }
         if (auto grp = Groups::groupOf (*track); grp > 0)

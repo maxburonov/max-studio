@@ -654,3 +654,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-04: FlatButton.quiet; TrackHeader: pan Slider (vp->setPan), timer volume/pan sinxron, "level" xossasi kapsulaga;
   header pastidagi glow chizig'i olib tashlandi. RegionInspector sarlavhasi va checkbox. Logic (Mac mini): mikser X bilan
   darrov ochiladi (animatsiyasiz), inspektor: bo'limlar chevron bilan, ostida trek + chiqish strip'lari.
+- 2026-11-04: ChordAI: silent = energiya < max*0.002 yoki (tekis xroma va < 8%); kalit: barcha tovushlar kalitda +0.03,
+  har tashqi tovush -0.03; sus -0.10. Haqiqiy test: scratchpad/real (run.cpp, cmp.py, 115 BPM, faza 0.305 s Logic
+  chegaralaridan). ChannelStrip::consoleRows (umumiy qatorlar), layoutConsole pastdan yuqoriga.

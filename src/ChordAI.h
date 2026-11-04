@@ -39,8 +39,8 @@ namespace ChordAI
             { "maj7", { 0, 4, 7, 11 }, -0.060f },
             { "m7",   { 0, 3, 7, 10 }, -0.060f },
             { "dim",  { 0, 3, 6 },     -0.050f },
-            { "sus4", { 0, 5, 7 },     -0.045f },
-            { "sus2", { 0, 2, 7 },     -0.045f } };
+            { "sus4", { 0, 5, 7 },     -0.10f },
+            { "sus2", { 0, 2, 7 },     -0.10f } };
         return q;
     }
 
@@ -292,7 +292,10 @@ namespace ChordAI
             {
                 auto tr = treble[s]; auto bs = bass[s];
                 float trMax = *std::max_element (tr.begin(), tr.end()), bsSum = std::accumulate (bs.begin(), bs.end(), 0.0f);
-                const bool silent = weight[s] <= 0 || energy[s] / weight[s] < maxE * 0.06f || trMax <= 0;
+                // no chord: real silence (far below the loudest part), or only noise (every pitch class about equal)
+                const float trMean0 = std::accumulate (tr.begin(), tr.end(), 0.0f) / 12.0f;
+                const bool silent = weight[s] <= 0 || energy[s] / weight[s] < maxE * 0.002f || trMax <= 0
+                                 || (trMax < 1.6f * trMean0 && energy[s] / weight[s] < maxE * 0.08f);
                 // whiten: subtract a share of the mean (a pitch-class floor), unit length
                 float mean = std::accumulate (tr.begin(), tr.end(), 0.0f) / 12.0f;
                 for (auto& v : tr) v = std::max (0.0f, v - 0.6f * mean);
@@ -312,7 +315,10 @@ namespace ChordAI
                         float bassTone = 0;
                         if (bsSum > 0) for (auto iv : Q[q].iv) bassTone = std::max (bassTone, bs[(size_t) ((r + iv) % 12)] / bsSum);
                         sc += 0.45f * bassRoot + 0.06f * bassTone + Q[q].prior;
-                        if (diatonic[(size_t) r]) sc += 0.02f;
+                        // the key: a chord whose notes all belong to it is more likely (it decides F#m vs F# when a
+                        // power chord leaves the third out); every note outside the key costs a little
+                        { int outKey = 0; for (auto iv : Q[q].iv) if (! diatonic[(size_t) ((r + iv) % 12)]) ++outKey;
+                          sc += outKey == 0 ? 0.03f : -0.03f * (float) outKey; }
                         em[s][(size_t) (r * (int) Q.size() + (int) q)] = silent ? -1.0f : sc;
                     }
                 em[s][(size_t) NC] = silent ? 1.0f : 0.25f;

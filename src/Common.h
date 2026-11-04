@@ -192,7 +192,6 @@ namespace UI
         g.setColour (Colours::black.withAlpha (0.45f)); g.drawRoundedRectangle (cap.expanded (0.5f), rad + 0.5f, 0.6f);
         // the unity line (white, a faint halo) and the track colour at the foot
         auto cy = cap.getCentreY();
-        g.setColour (Colours::white.withAlpha (0.25f)); g.fillRoundedRectangle (cap.getX() + 3.0f, cy - 2.0f, cap.getWidth() - 6.0f, 4.0f, 2.0f);
         g.setColour (Colours::white.withAlpha (0.95f)); g.fillRoundedRectangle (cap.getX() + 4.0f, cy - 0.9f, cap.getWidth() - 8.0f, 1.8f, 0.9f);
         g.setColour (track.withAlpha (0.95f));
         g.fillRoundedRectangle (cap.getCentreX() - cap.getWidth() * 0.22f, cap.getBottom() - 4.5f, cap.getWidth() * 0.44f, 1.6f, 0.8f);
@@ -364,7 +363,12 @@ public:
             g.strokePath (val, PathStrokeType (ring, PathStrokeType::curved, PathStrokeType::rounded));
         }
         auto bead = r.reduced (ring + size * 0.08f);
-        UI::glassBead (g, bead, s.isMouseButtonDown());
+        if (s.getProperties().contains ("plain"))
+        {
+            g.setColour (Colours::black.withAlpha (0.35f)); g.fillEllipse (bead.translated (0.0f, 1.0f));
+            g.setColour (Colour (s.isMouseButtonDown() ? 0xffbdbdbd : 0xffa3a3a3)); g.fillEllipse (bead);
+        }
+        else UI::glassBead (g, bead, s.isMouseButtonDown());
         g.setColour (Colours::white);
         auto br = bead.getWidth() * 0.5f;
         g.drawLine (c.x + br * 0.25f * std::sin (a), c.y - br * 0.25f * std::cos (a), c.x + br * 0.8f * std::sin (a), c.y - br * 0.8f * std::cos (a), jmax (1.5f, size * 0.06f));
@@ -421,9 +425,18 @@ public:
             }
             auto d = jlimit (10.0f, 16.0f, (float) h - 2.0f);
             Rectangle<float> th (pos - d * 0.5f, cy - d * 0.5f, d, d);
-            UI::glassBead (g, th, s.isMouseButtonDown());
-            g.setColour (Colours::white.withAlpha (0.95f));
-            g.fillRoundedRectangle (pos - 0.75f, cy - d * 0.28f, 1.5f, d * 0.56f, 0.75f);
+            if (s.getProperties().contains ("plain"))
+            {
+                // Logic's track header thumb: a plain light-grey ball, a soft shadow
+                g.setColour (Colours::black.withAlpha (0.35f)); g.fillEllipse (th.translated (0.0f, 1.0f));
+                g.setColour (Colour (s.isMouseButtonDown() ? 0xffd0d0d0 : 0xffb9b9b9)); g.fillEllipse (th);
+            }
+            else
+            {
+                UI::glassBead (g, th, s.isMouseButtonDown());
+                g.setColour (Colours::white.withAlpha (0.95f));
+                g.fillRoundedRectangle (pos - 0.75f, cy - d * 0.28f, 1.5f, d * 0.56f, 0.75f);
+            }
             return;
         }
 

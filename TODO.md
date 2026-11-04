@@ -177,3 +177,9 @@
 76. [x] (kodda) Arrange chap paneli: inspektor sarlavhasi Logic kabi (chevron, "Track:" kulrang + nom oq, trek rangidagi
     shisha ikonka), macOS checkbox'lar; trek sarlavhalari: M S va R A pill guruhlarda, volume — qorong'i kapsula ichida
     jonli daraja (ikki chiziq), shisha tutqich, o'ng tomonda pan knob (trek rangidagi yoy). Chap strip yangi mikser uslubida.
+77. [x] (kodda) Mikser: hamma strip'lar bir tekis (insert/send qatorlari eng ko'p plaginli strip bo'yicha, boshqasi
+    o'zgarsa qayta joylashadi), ixcham fader (170-250 px), boshqaruvlar pastga yig'ilgan. Yorug'lik (halo) olib tashlandi;
+    trek sarlavhasida volume tutqichi va pan oddiy kulrang (shishasiz).
+78. [x] (kodda) Akkord tahlili haqiqiy qo'shiqda (Insomniac, Logic MIDI bilan): asosiy nota + major/minor 78% -> 92%.
+    Kalit bo'yicha akkord tanlash (power chord'da uchinchi pog'ona yo'q bo'lsa), sukunat chegarasi -54 dB + shovqin
+    tekisligi, sus kamroq. Logic'dan farqlar: C#m7 (bizda C#m: B notasi spektrda yo'q), Dmaj7/Emaj7 qisman.
