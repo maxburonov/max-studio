@@ -3140,6 +3140,10 @@ public:
                 // the track under the mouse stays under the mouse
                 auto my = e.getEventRelativeTo (&laneArea).y;
                 view.scrollY = jmax (0, (int) std::round ((view.scrollY + my) * (double) view.defaultTrackH / (double) oldH) - my);
+                // never past the end of the list (one short song: the track flew off the top and the list looked empty)
+                int total = 0;
+                for (auto* l : lanes) if (auto* tr = l->getTrack()) total += view.heightOf (*tr);
+                view.scrollY = jlimit (0, jmax (0, total + 70 - laneArea.getHeight()), view.scrollY);
             }
         }
         else if (alt || cmd != (wheelZooms && ! e.mods.isShiftDown() && vertical))

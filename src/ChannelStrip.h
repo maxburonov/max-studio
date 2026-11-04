@@ -540,7 +540,7 @@ public:
                 }
             }
             else if ((style == Style::mixer || style == Style::side) && ! isMaster && ! s.isInstrument)
-                paintQuietSlot (g, s.area, false, s.area.contains (getMouseXYRelative()) && isMouseOver (true));   // Logic: empty until hovered
+                paintQuietSlot (g, s.area, s.slot == firstFreeSlot(), s.area.contains (getMouseXYRelative()) && isMouseOver (true));   // Logic: the next free slot shows
             else
                 paintEmptySlot (g, s.area, s.isInstrument ? String()
                                                          : (style == Style::side ? String() : String (s.slot)),
@@ -558,7 +558,9 @@ public:
         {
             if (sr.plugin == nullptr && (style == Style::mixer || style == Style::side) && ! isMaster)
             {
-                paintQuietSlot (g, sr.area, false, sr.area.contains (getMouseXYRelative()) && isMouseOver (true));
+                bool firstFree = true;
+                for (auto& o : sendRects) if (o.plugin == nullptr) { firstFree = &o == &sr; break; }
+                paintQuietSlot (g, sr.area, firstFree, sr.area.contains (getMouseXYRelative()) && isMouseOver (true));
                 continue;
             }
             if (sr.plugin == nullptr) { paintEmptySlot (g, sr.area, style == Style::side ? String ("+ send") : String::charToString ((juce_wchar) ('A' + sr.index)), sr.area.contains (getMouseXYRelative()) && isMouseOver (true)); continue; }
@@ -1544,16 +1546,16 @@ private:
         return last + 1;
     }
 
-    // a slot with nothing in it: nothing at all until the mouse is over it (as in Logic), then a faint frame and "+"
+    // a slot with nothing in it: only the next free one shows (a dark slot with "+", as in Logic); the rest appear on hover
     void paintQuietSlot (Graphics& g, Rectangle<int> area, bool next, bool hover)
     {
         auto sr = area.toFloat().reduced (0.5f);
         if (! next && ! hover) return;
-        g.setColour (Colours::black.withAlpha (hover ? 0.30f : 0.18f));
+        g.setColour (Colours::black.withAlpha (hover ? 0.32f : 0.24f));
         g.fillRoundedRectangle (sr, 4.0f);
-        g.setColour (Colours::white.withAlpha (hover ? 0.30f : 0.10f));
+        g.setColour (Colours::white.withAlpha (hover ? 0.32f : 0.13f));
         g.drawRoundedRectangle (sr, 4.0f, 0.8f);
-        g.setColour (Colours::white.withAlpha (hover ? 0.85f : 0.35f)); g.setFont (FontOptions (11.0f, Font::bold));
+        g.setColour (Colours::white.withAlpha (hover ? 0.9f : 0.5f)); g.setFont (FontOptions (11.0f, Font::bold));
         g.drawText ("+", area, Justification::centred);
     }
 
@@ -1673,6 +1675,7 @@ private:
         auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
         laidRows = consoleRows (project.getEdit());
         int fxRows = laidRows.first, sendRows = laidRows.second;
+        cLblIns = r.removeFromTop (11);   // small section names, as on Logic's inspector strip
         {
             // the instrument row is always there (empty on audio tracks) so the inserts line up across strips
             Slot sl; sl.area = r.removeFromTop (rowH); sl.plugin = TrackHelpers::findInstrument (currentTrack.get()); sl.isInstrument = true; sl.slot = 0;
@@ -1685,7 +1688,8 @@ private:
             for (auto& x : slots) if (x.first == i) sl.plugin = x.second;
             slotRects.add (sl); r.removeFromTop (2);
         }
-        r.removeFromTop (6);
+        r.removeFromTop (4);
+        cLblSends = r.removeFromTop (11);
         {
             int idx = 0;
             for (auto p : currentTrack->pluginList.getPlugins())
@@ -1735,6 +1739,11 @@ private:
         g.setColour (col); g.fillRect (cColTop.toFloat().withX (0).withWidth (b.getWidth()));
         if (! cIconRow.isEmpty() && currentTrack != nullptr)
             TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), cIconRow.toFloat().withSizeKeepingCentre (26.0f, 20.0f), col);
+        {
+            g.setColour (P().text3.withAlpha (0.85f)); g.setFont (FontOptions (8.5f));
+            if (! cLblIns.isEmpty())   g.drawText (TrackHelpers::isInstrumentTrack (*currentTrack) ? "Instrument / Audio FX" : "Audio FX", cLblIns.withTrimmedLeft (2), Justification::centredLeft, true);
+            if (! cLblSends.isEmpty()) g.drawText ("Sends", cLblSends.withTrimmedLeft (2), Justification::centredLeft, true);
+        }
         paintSlotsAndSends (g);
 
         auto box = [&] (Rectangle<float> r)

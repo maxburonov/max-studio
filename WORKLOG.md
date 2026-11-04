@@ -683,3 +683,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   Animation bilan GPU'da birlashtiradi. Option + wheel self-test'i Mac'da yiqilgan edi (OS voqeani ustidagi Terminal
   oynasiga beradi) — endi voqea to'g'ridan-to'g'ri komponentga yuboriladi. Mac self-test: Stem Splitter Neural Engine'da
   13.7 s audio 23.3 s (Linux CPU'da 12.7 s) — CoreML tezligini keyin o'rganish kerak.
+- 2026-11-05: Video bo'yicha: Option + scroll'da bitta trekli loyihada trek ekrandan yuqoriga chiqib yo'qolardi —
+  scroll ro'yxat chegarasida ushlanadi. Slotlar: keyingi bo'sh slot "+" bilan doim ko'rinadi (qolganlari hover'da),
+  strip'larda kichik "Audio FX" (yoki "Instrument / Audio FX") va "Sends" yozuvlari.
