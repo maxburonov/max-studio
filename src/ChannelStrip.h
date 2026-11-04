@@ -1647,14 +1647,14 @@ private:
         auto faderZone = r.removeFromBottom (jlimit (170, 250, r.getHeight() / 3));
         r.removeFromBottom (6);
         cLevelLcd = r.removeFromBottom (16); r.removeFromBottom (5);
-        pan.setBounds (r.removeFromBottom (34).withSizeKeepingCentre (32, 32)); r.removeFromBottom (5);
+        pan.setBounds (r.removeFromBottom (34).withSizeKeepingCentre (32, 32)); r.removeFromBottom (4);
+        cIconRow = r.removeFromBottom (20); r.removeFromBottom (5);           // the icon sits over the pan (Logic)
         groupBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
         autoBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
         outB.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
         inputBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (6);
 
         // ---- from the top: icon, inserts, sends (row counts shared by all strips)
-        cIconRow = r.removeFromTop (24); r.removeFromTop (5);
         auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
         laidRows = consoleRows (project.getEdit());
         int fxRows = laidRows.first, sendRows = laidRows.second;
@@ -1719,7 +1719,7 @@ private:
         }
         g.setColour (col); g.fillRect (cColTop.toFloat().withX (0).withWidth (b.getWidth()));
         if (! cIconRow.isEmpty() && currentTrack != nullptr)
-            TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), cIconRow.toFloat().withSizeKeepingCentre (28.0f, 28.0f), col);
+            TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), cIconRow.toFloat().withSizeKeepingCentre (26.0f, 20.0f), col);
         paintSlotsAndSends (g);
 
         auto box = [&] (Rectangle<float> r)

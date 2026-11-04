@@ -183,3 +183,6 @@
 78. [x] (kodda) Akkord tahlili haqiqiy qo'shiqda (Insomniac, Logic MIDI bilan): asosiy nota + major/minor 78% -> 92%.
     Kalit bo'yicha akkord tanlash (power chord'da uchinchi pog'ona yo'q bo'lsa), sukunat chegarasi -54 dB + shovqin
     tekisligi, sus kamroq. Logic'dan farqlar: C#m7 (bizda C#m: B notasi spektrda yo'q), Dmaj7/Emaj7 qisman.
+79. [x] (kodda) Option + scroll (Magic Mouse / trackpad) = silliq gorizontal zoom sichqoncha atrofida (eksponensial,
+    har kichik delta ishlaydi), Option+Cmd / Option+Shift + scroll = trek balandligi (mayda qadamlar). Mikser ikonkasi
+    Logic kabi tekis plitka, Automation va Pan orasida.

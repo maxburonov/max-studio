@@ -114,19 +114,12 @@ namespace TrackIcons
         g.strokePath (p, PathStrokeType (w, PathStrokeType::curved, PathStrokeType::rounded));
     }
 
-    // a small glass tile in the track colour with the icon in white (mixer strips)
+    // a small flat tile in the track colour with the icon in a light tint of it (mixer strips, as Logic)
     inline void drawTile (Graphics& g, const String& key, Rectangle<float> r, Colour col)
     {
-        const float rad = r.getWidth() * 0.26f;
-        g.setGradientFill (ColourGradient (col.brighter (0.18f), r.getX(), r.getY(), col.darker (0.25f), r.getX(), r.getBottom(), false));
-        g.fillRoundedRectangle (r, rad);
-        // the lens: light across the top half
-        auto top = r.reduced (r.getWidth() * 0.08f, r.getHeight() * 0.06f).withHeight (r.getHeight() * 0.45f);
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.30f), 0.0f, top.getY(), Colours::white.withAlpha (0.0f), 0.0f, top.getBottom(), false));
-        g.fillRoundedRectangle (top, rad * 0.8f);
-        g.setColour (Colours::white.withAlpha (0.35f)); g.drawRoundedRectangle (r.reduced (0.5f), rad, 0.8f);
-        g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (r.expanded (0.5f), rad + 0.5f, 0.6f);
-        draw (g, key, r.reduced (r.getWidth() * 0.18f), Colours::white.withAlpha (0.95f));
+        g.setColour (col);
+        g.fillRoundedRectangle (r, r.getWidth() * 0.22f);
+        draw (g, key, r.reduced (r.getWidth() * 0.2f), col.interpolatedWith (Colours::white, 0.72f));
     }
 
     inline std::unique_ptr<Drawable> asDrawable (const String& key, Colour ink)

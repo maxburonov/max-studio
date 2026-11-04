@@ -3083,21 +3083,32 @@ public:
         layoutTracks();
     }
 
+    float trackHAccum = 0.0f;
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         // Settings > Editing > Mouse wheel: "Zoom" swaps the plain wheel and Cmd + wheel
         const bool wheelZooms = Settings::get().getIntValue ("view.wheel", 0) == 1;
-        if (e.mods.isCommandDown() != (wheelZooms && ! e.mods.isAltDown() && ! e.mods.isShiftDown() && std::abs (w.deltaX) <= std::abs (w.deltaY)))
+        const bool alt = e.mods.isAltDown(), cmd = e.mods.isCommandDown();
+        if ((alt && cmd) || (alt && e.mods.isShiftDown()))
         {
-            // smooth horizontal zoom around the mouse
-            auto anchor = view.xToSec (e.getEventRelativeTo (&laneArea).x);
-            view.pxPerSec = jlimit (0.5, 2000.0, view.pxPerSec * (1.0 + w.deltaY * 1.5));
-            view.startSec = jmax (0.0, anchor - e.getEventRelativeTo (&laneArea).x / view.pxPerSec);
+            // Option + Cmd (or Option + Shift) + wheel: track height, in fine steps (Magic Mouse / trackpad send tiny deltas)
+            trackHAccum += w.deltaY * 120.0f;
+            if (std::abs (trackHAccum) >= 1.0f)
+            {
+                view.defaultTrackH = jlimit (28, 220, view.defaultTrackH + (int) trackHAccum);
+                trackHAccum -= (float) (int) trackHAccum;
+                view.heights.clear();
+            }
         }
-        else if (e.mods.isAltDown())
+        else if (alt || cmd != (wheelZooms && ! e.mods.isShiftDown() && std::abs (w.deltaX) <= std::abs (w.deltaY)))
         {
-            view.defaultTrackH = jlimit (28, 220, view.defaultTrackH + (int) (w.deltaY * 120));
-            view.heights.clear();
+            // Option + wheel (as in Logic) or Cmd + wheel: horizontal zoom around the mouse, continuous — every small
+            // Magic Mouse / trackpad delta zooms a little (exponential, so in and out feel the same at any zoom)
+            auto mx = (double) e.getEventRelativeTo (&laneArea).x;
+            auto anchor = view.xToSec (mx);
+            auto d = std::abs (w.deltaY) >= std::abs (w.deltaX) ? w.deltaY : w.deltaX;
+            view.pxPerSec = jlimit (0.5, 2000.0, view.pxPerSec * std::exp ((double) d * 2.2));
+            view.startSec = jmax (0.0, anchor - mx / view.pxPerSec);
         }
         else if (e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY))
         {
