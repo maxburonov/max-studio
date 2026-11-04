@@ -712,6 +712,40 @@ public:
                             }
                     }
                 }
+                // splitting a clip keeps the other clips' views (their waveforms do not blink)
+                if (shot.contains ("splitkeep")) Timer::callAfterDelay (1500, [this]
+                {
+                    auto& e = project.getEdit();
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_sk.wav");
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+                        AudioBuffer<float> b (1, 44100 * 4);
+                        for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, 0.4f * (float) std::sin (i * 0.02));
+                        if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    t->insertWaveClip ("a", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (4.0) }, {} }, false);
+                    t->insertWaveClip ("b", f, { { te::TimePosition::fromSeconds (5.0), te::TimeDuration::fromSeconds (4.0) }, {} }, false);
+                    Timer::callAfterDelay (1500, [this, t]
+                    {
+                        auto findView = [this] (const String& name) -> Component*
+                        {
+                            Component* found = nullptr;
+                            std::function<void (Component&)> walk = [&] (Component& c) { for (auto* ch : c.getChildren()) { if (auto* v = dynamic_cast<ClipView*> (ch); v != nullptr && v->getClip().getName() == name) found = v; walk (*ch); } };
+                            walk (arrange);
+                            return found;
+                        };
+                        auto* before = findView ("b");
+                        if (auto c = t->getClips()[0]) t->splitClip (*c, te::TimePosition::fromSeconds (2.0));
+                        Timer::callAfterDelay (500, [findView, before]
+                        {
+                            auto* now = findView ("b");
+                            std::cout << "SPLITKEEP other clip's view kept " << (now == before && before != nullptr ? 1 : 0)
+                                      << " (lane kept " << (now != nullptr && before != nullptr && now->getParentComponent() == before->getParentComponent() ? 1 : 0) << ")" << std::endl;
+                        });
+                    });
+                });
                 // solo takes the sends along: solo a track with a send, the bus it feeds stays audible
                 if (shot.contains ("solosend")) Timer::callAfterDelay (1500, [this]
                 {

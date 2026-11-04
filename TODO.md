@@ -141,3 +141,6 @@
     eshitilib turadi (Logic kabi), solo olinganda qaytadi. Hook: solosend.
 66. [ ] (navbatda) Vokalda ba'zan "double" eshitilishi — foydalanuvchidan aniqlik kerak (qaysi plagin / bus).
 67. [ ] (navbatda) Mono-default plaginlarga stereo chiqish (ehtiyot chorasi) — keyingi o'zgarishlarda, haqiqiy plaginlarda sinab.
+68. [x] (kodda) Klipni kesganda hamma waveformlar o'chib-yonardi: kesish trek ichida kliplar tartibini o'zgartirgani
+    uchun HAMMA trek qatorlari qaytadan qurilardi. Endi faqat treklar ko'chganda qayta quriladi; trek ichida mavjud
+    kliplarning ko'rinishlari saqlanadi, yangi bo'lak qo'shnisining tayyor waveformi bilan darhol chiziladi. Hook: splitkeep.

@@ -1005,6 +1005,14 @@ public:
 
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {
+            // a new view (the other half of a split) whose own picture is still loading draws with a neighbour's
+            // picture of the same file meanwhile
+            te::SmartThumbnail* thumbnail = this->thumbnail.get();
+            if ((thumbnail == nullptr || ! thumbnail->isFullyLoaded()) && getParentComponent() != nullptr)
+                for (auto* sib : getParentComponent()->getChildren())
+                    if (auto* o = dynamic_cast<ClipView*> (sib); o != nullptr && o != this && o->thumbnail != nullptr && o->thumbnail->isFullyLoaded())
+                        if (auto ow = dynamic_cast<te::WaveAudioClip*> (o->clip.get()); ow != nullptr && ow->getPlaybackFile().getFile() == wac->getPlaybackFile().getFile())
+                        { thumbnail = o->thumbnail.get(); break; }
             if (thumbnail != nullptr && thumbnail->isFullyLoaded())
             {
                 // the waveform follows the clip gain (NumPad 8 / 5)
@@ -2596,18 +2604,29 @@ public:
         if (autoLane != nullptr) { autoLane->setBounds (0, baseH, getWidth(), getHeight() - baseH); autoLane->repaint(); }
     }
 
+    // the clips changed (split, cut, added, deleted): the views of clips that are still there are kept as they are
+    // (their waveforms stay drawn), only new clips get a new view - nothing flashes
     void rebuild()
     {
-        clips.clear();
+        OwnedArray<ClipView> old;
+        old.swapWith (clips);
         if (auto ct = dynamic_cast<te::ClipTrack*> (track.get()))
             for (auto c : ct->getClips())
             {
-                auto* cv = clips.add (new ClipView (project, view, c));
-                if (configureClip) configureClip (*cv);
-                addAndMakeVisible (cv);
+                ClipView* cv = nullptr;
+                for (int i = 0; i < old.size(); ++i)
+                    if (&old[i]->getClip() == c) { cv = old.removeAndReturn (i); break; }
+                if (cv == nullptr)
+                {
+                    cv = new ClipView (project, view, c);
+                    if (configureClip) configureClip (*cv);
+                    addAndMakeVisible (cv);
+                }
+                clips.add (cv);
             }
+        old.clear();
         layoutClips();
-        repaint();
+        for (auto* cv : clips) cv->repaint();
     }
 
     // drag on empty lane space = marquee selection (across tracks); click = locate
@@ -3660,5 +3679,9 @@ public:
     void valueTreeChanged() override {}
     void valueTreeChildAdded (ValueTree&, ValueTree& c) override         { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
     void valueTreeChildRemoved (ValueTree&, ValueTree& c, int) override  { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
-    void valueTreeChildOrderChanged (ValueTree& p, int, int) override    { if (p.hasType (te::IDs::EDIT) || te::TrackList::isTrack (p)) triggerAsyncUpdate(); }
+    // (only when tracks move: clips changing order inside a track - a split - must not rebuild every lane)
+    void valueTreeChildOrderChanged (ValueTree& p, int a, int b) override
+    {
+        if (te::TrackList::isTrack (p.getChild (a)) || te::TrackList::isTrack (p.getChild (b))) triggerAsyncUpdate();
+    }
 };
