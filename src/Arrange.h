@@ -425,6 +425,9 @@ public:
         addAndMakeVisible (volume);
         volume.getProperties().set ("level", 0.0f);     // the capsule with the live level (see MaxLookAndFeel)
         volume.getProperties().set ("plain", true); pan.getProperties().set ("plain", true);   // Logic's plain grey thumb / knob
+        // the wheel scrolls / zooms the tracks (Option + up / down = track height), it never turns these (as in Logic)
+        volume.setScrollWheelEnabled (false);
+        pan.setScrollWheelEnabled (false);
         volume.setSliderStyle (Slider::LinearHorizontal);
         volume.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
@@ -1018,7 +1021,7 @@ public:
         auto bright = col.getBrightness();
         auto headCol = muted ? Colour::greyLevel (0.42f) : col.withBrightness (jmin (1.0f, bright * 1.06f + 0.04f));
         auto bodyCol = muted ? Colour::greyLevel (selected ? 0.40f : 0.32f)
-                             : Colour::fromHSV (hue, jmin (1.0f, sat * 0.95f), jlimit (0.30f, 0.95f, bright * (selected ? 0.92f : 0.74f)), 1.0f);
+                             : Colour::fromHSV (hue, jmin (1.0f, sat * 1.02f), jlimit (0.42f, 0.97f, bright * (selected ? 1.0f : 0.88f)), 1.0f);
         g.setColour (bodyCol);
         g.fillRoundedRectangle (r, rad);
 
@@ -1067,7 +1070,8 @@ public:
         g.drawText (label, title.reduced (5, 0).toNearestInt(), Justification::centredLeft, true);
 
         auto body = r.reduced (2, 2);
-        auto ink = muted ? Colours::black.withAlpha (0.45f) : Colour::fromHSV (hue, jmin (1.0f, sat * 0.9f + 0.1f), 0.16f, 0.82f);
+        // crisp: a near-black of the clip's own hue, fully opaque, on a brighter body (it looked washed out)
+        auto ink = muted ? Colours::black.withAlpha (0.55f) : Colour::fromHSV (hue, jmin (1.0f, sat * 0.7f + 0.3f), 0.09f, 1.0f);
 
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {

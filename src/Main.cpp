@@ -3124,6 +3124,45 @@ public:
             t->state.getParent().removeChild (t->state, nullptr);
             check (ok, "Flex Time: one marker per word (" + info + ")");
         }
+        // Option + mouse wheel up / down (as the OS sends it, through the window): the tracks get taller, also with
+        // the pointer on a track header's volume slider (it must not turn the volume); left / right zooms in time
+        if (auto* peer = arrange.getPeer())
+        {
+            auto& v = arrange.view;
+            const int h0 = v.defaultTrackH; const double p0 = v.pxPerSec;
+            const auto hs0 = v.heights;
+            v.defaultTrackH = 60; v.heights.clear(); v.changed();
+            arrange.resized();
+            TrackHeader* hdr = nullptr;
+            std::function<void (Component&)> find = [&] (Component& c) { for (auto* ch : c.getChildren()) { if (hdr == nullptr) if (auto* h = dynamic_cast<TrackHeader*> (ch)) { if (h->isShowing()) hdr = h; } if (hdr == nullptr) find (*ch); } };
+            find (arrange);
+            Slider* vol = nullptr;
+            if (hdr != nullptr) for (auto* ch : hdr->getChildren()) if (auto* sl = dynamic_cast<Slider*> (ch)) if (sl->getSliderStyle() == Slider::LinearHorizontal && sl->isShowing()) vol = sl;
+            auto send = [&] (Component& over, float dx, float dy)
+            {
+                ModifierKeys::currentModifiers = ModifierKeys (ModifierKeys::altModifier);
+                auto pos = peer->globalToLocal (over.getScreenBounds().getCentre().toFloat());
+                MouseWheelDetails w; w.deltaX = dx; w.deltaY = dy; w.isReversed = false; w.isSmooth = true; w.isInertial = false;
+                for (int i = 0; i < 10; ++i) peer->handleMouseWheel (MouseInputSource::InputSourceType::mouse, pos, Time::currentTimeMillis() + i, w);
+                ModifierKeys::currentModifiers = ModifierKeys();
+            };
+            const double volBefore = vol != nullptr ? vol->getValue() : 0;
+            if (vol != nullptr) send (*vol, 0.0f, 0.05f);
+            const int afterHeader = v.defaultTrackH;
+            const bool volSame = vol != nullptr && vol->getValue() == volBefore;
+            Component* lane = nullptr;
+            for (auto* ch : arrange.getChildren()) if (ch->isShowing() && dynamic_cast<TrackHeader*> (ch) == nullptr && ch->getWidth() > 300 && ch->getHeight() > 100) { lane = ch; break; }
+            const int beforeLane = v.defaultTrackH;
+            if (lane != nullptr) send (*lane, 0.0f, -0.05f);
+            const int afterLane = v.defaultTrackH;
+            const double pBefore = v.pxPerSec;
+            if (lane != nullptr) send (*lane, 0.05f, 0.0f);
+            const bool hZoom = v.pxPerSec != pBefore;
+            check (hdr != nullptr && vol != nullptr && afterHeader > 60 && volSame && lane != nullptr && afterLane < beforeLane && hZoom,
+                   "Option + wheel: up/down on a track header " + String (60) + " -> " + String (afterHeader) + " px (volume " + String (volSame ? "untouched" : "CHANGED")
+                   + "), on the tracks " + String (beforeLane) + " -> " + String (afterLane) + " px, left/right zooms in time " + String (hZoom ? "yes" : "NO"));
+            v.defaultTrackH = h0; v.heights = hs0; v.pxPerSec = p0; v.changed();
+        }
         // Quick Look picture: the whole song fitted, the view put back exactly
         {
             auto& v = arrange.view;

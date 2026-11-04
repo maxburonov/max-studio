@@ -539,8 +539,8 @@ public:
                     g.drawText (name, tr.toNearestInt(), Justification::centred, true);
                 }
             }
-            else if (style == Style::mixer && ! isMaster)
-                paintQuietSlot (g, s.area, s.slot == firstFreeSlot (), s.area.contains (getMouseXYRelative()) && isMouseOver (true));
+            else if ((style == Style::mixer || style == Style::side) && ! isMaster && ! s.isInstrument)
+                paintQuietSlot (g, s.area, false, s.area.contains (getMouseXYRelative()) && isMouseOver (true));   // Logic: empty until hovered
             else
                 paintEmptySlot (g, s.area, s.isInstrument ? String()
                                                          : (style == Style::side ? String() : String (s.slot)),
@@ -556,11 +556,9 @@ public:
         // sends
         for (auto& sr : sendRects)
         {
-            if (sr.plugin == nullptr && style == Style::mixer && ! isMaster)
+            if (sr.plugin == nullptr && (style == Style::mixer || style == Style::side) && ! isMaster)
             {
-                bool firstFree = true;
-                for (auto& o : sendRects) if (o.plugin == nullptr) { firstFree = &o == &sr; break; }
-                paintQuietSlot (g, sr.area, firstFree, sr.area.contains (getMouseXYRelative()) && isMouseOver (true));
+                paintQuietSlot (g, sr.area, false, sr.area.contains (getMouseXYRelative()) && isMouseOver (true));
                 continue;
             }
             if (sr.plugin == nullptr) { paintEmptySlot (g, sr.area, style == Style::side ? String ("+ send") : String::charToString ((juce_wchar) ('A' + sr.index)), sr.area.contains (getMouseXYRelative()) && isMouseOver (true)); continue; }
@@ -1546,7 +1544,7 @@ private:
         return last + 1;
     }
 
-    // a console slot with nothing in it: nothing at all, apart from the next free one (a faint "+") and hover
+    // a slot with nothing in it: nothing at all until the mouse is over it (as in Logic), then a faint frame and "+"
     void paintQuietSlot (Graphics& g, Rectangle<int> area, bool next, bool hover)
     {
         auto sr = area.toFloat().reduced (0.5f);

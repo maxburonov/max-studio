@@ -218,3 +218,4 @@
 95. [ ] (Mac'da tekshirish) Neural Engine tezligi (Logic Stem Splitter bilan solishtirish), GPU chizish silliqligi.
 96. [ ] (navbatda) 4 stem (baraban / bass / boshqa): Demucs -> ONNX (Mac'dagi model bilan).
 97. [x] (kodda) Mac render hang: mikser strip'i o'chgan level-metrga ulanib qolardi (use-after-free) — tuzatildi.
+98. [x] (kodda) Bo'sh slotlar hover'gacha ko'rinmaydi; Option + scroll sarlavha ustida ham vertikal zoom; waveform kontrasti.

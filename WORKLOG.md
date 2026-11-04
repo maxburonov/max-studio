@@ -673,3 +673,7 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   Linux'da bo'shatilgan xotira nol bo'lib qolgani uchun bilinmagan). Tuzatildi: uzishdan oldin metr hali edit'ga
   tegishli ekanini tekshiradi. build_mac.sh: qotgan self-test 300 s dan keyin kill -9 bilan to'xtatiladi (avval build
   shu joyda qolib, ilova /Applications ga o'rnatilmasdi). Startup endi 1.27 s (avval 7.5 s).
+- 2026-11-05: Bo'sh plagin / send slotlari (chap strip va mikser) Logic'dagidek ko'rinmaydi — faqat sichqoncha ustida
+  yengil ramka va "+". Option + scroll: trek sarlavhasidagi volume / pan slayderlari g'ildirakni yutib qo'yardi — endi
+  ularda wheel o'chiq, Option + tepa/past hamma joyda trek balandligi (self-test: haqiqiy OS voqeasi oyna orqali).
+  Waveform xira edi: klip foni yorqinroq, waveform shu rangning deyarli qorasi, shaffofsiz.
