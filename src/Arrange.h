@@ -1637,6 +1637,8 @@ private:
     ArrangeView& view;
     te::Clip::Ptr clip;
     std::unique_ptr<te::SmartThumbnail> thumbnail;
+    int lastCachedH = 0;           // the height the cache was made for (-1: make it again now)
+    uint32 resizeStamp = 0;
     te::ClipPosition startPos;
     enum class Mode { none, move, trimStart, trimEnd, slip, envelope, select, fadeIn, fadeOut, crossfade, warp, stretchEnd, stretchStart } mode = Mode::none;
     int warpDrag = -1;
@@ -2336,6 +2338,19 @@ public:
 private:
     void resized() override
     {
+        // while the height keeps changing (Option + wheel, dragging a track's edge) the cached picture would be made
+        // anew at full size for every step (on a Retina screen a 2000 px clip is a 4000 x 500 image each frame):
+        // then the clip draws straight to the screen, only the part that shows, and the cache comes back when it stops
+        if (getHeight() != lastCachedH && lastCachedH > 0)
+        {
+            lastCachedH = getHeight();
+            if (getCachedComponentImage() != nullptr) setCachedComponentImage (nullptr);
+            const auto stamp = ++resizeStamp;
+            Component::SafePointer<ClipView> safe (this);
+            Timer::callAfterDelay (350, [safe, stamp] { if (safe != nullptr && safe->resizeStamp == stamp) { safe->lastCachedH = -1; safe->resized(); } });
+            return;
+        }
+        lastCachedH = getHeight();
         const bool small = (int64) getWidth() * getHeight() <= 2500000 && Settings::get().getBoolValue ("perf.clipCache", true);
         if (small && getCachedComponentImage() == nullptr)
             setCachedComponentImage (new ClipImageCache (*this, [this] { return visualKey(); }));

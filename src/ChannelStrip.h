@@ -1546,17 +1546,20 @@ private:
         return last + 1;
     }
 
-    // a slot with nothing in it: only the next free one shows (a dark slot with "+", as in Logic); the rest appear on hover
+    // a slot with nothing in it: a dark row; the next free one shows "+"
     void paintQuietSlot (Graphics& g, Rectangle<int> area, bool next, bool hover)
     {
+        // every free row is a dark slot (the strip looks full, as in Logic); the next free one has a "+"
         auto sr = area.toFloat().reduced (0.5f);
-        if (! next && ! hover) return;
-        g.setColour (Colours::black.withAlpha (hover ? 0.32f : 0.24f));
-        g.fillRoundedRectangle (sr, 4.0f);
-        g.setColour (Colours::white.withAlpha (hover ? 0.32f : 0.13f));
-        g.drawRoundedRectangle (sr, 4.0f, 0.8f);
-        g.setColour (Colours::white.withAlpha (hover ? 0.9f : 0.5f)); g.setFont (FontOptions (11.0f, Font::bold));
-        g.drawText ("+", area, Justification::centred);
+        g.setColour (Colours::black.withAlpha (hover ? 0.34f : 0.24f));
+        g.fillRoundedRectangle (sr, 3.5f);
+        g.setColour (Colours::white.withAlpha (hover ? 0.32f : 0.07f));
+        g.drawRoundedRectangle (sr, 3.5f, 0.8f);
+        if (next || hover)
+        {
+            g.setColour (Colours::white.withAlpha (hover ? 0.9f : 0.45f)); g.setFont (FontOptions (11.0f, Font::bold));
+            g.drawText ("+", area, Justification::centred);
+        }
     }
 
     Rectangle<int> nameArea() const
@@ -1571,6 +1574,7 @@ private:
     ComboBox autoBox, groupBox;
     UI::FlatButton outB { "Master" };
     TextEditor commentEd;
+    String cLblInsText;
     Rectangle<int> cColTop, cIconRow, cColBot, cLblIns, cLblSends, cLblIO, cLblAuto, cPanLcd, cLevelLcd, cTypeRow, cNameRow, cDlyBox, cFaderScale, cMeterScale, cMeterBox;
     int latencySamples = 0, compSamples = 0;
 
@@ -1675,7 +1679,20 @@ private:
         auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
         laidRows = consoleRows (project.getEdit());
         int fxRows = laidRows.first, sendRows = laidRows.second;
+        {
+            // fill the strip down to the input / output boxes with rows (as in Logic: a full column of slots),
+            // about two thirds inserts, one third sends; every strip is as tall, so the rows still line up
+            const int rowsFit = (r.getHeight() - 11 - 11 - 4 - (rowH + 2)) / (rowH + 2);
+            if (rowsFit > fxRows + sendRows)
+            {
+                const int extra = rowsFit - fxRows - sendRows;
+                const int moreSends = jmin (extra / 3, 12 - sendRows);
+                sendRows += jmax (0, moreSends);
+                fxRows = jmin (16, fxRows + extra - jmax (0, moreSends));
+            }
+        }
         cLblIns = r.removeFromTop (11);   // small section names, as on Logic's inspector strip
+        cLblInsText = TrackHelpers::isInstrumentTrack (*currentTrack) ? "Instrument / Audio FX" : "Audio FX";
         {
             // the instrument row is always there (empty on audio tracks) so the inserts line up across strips
             Slot sl; sl.area = r.removeFromTop (rowH); sl.plugin = TrackHelpers::findInstrument (currentTrack.get()); sl.isInstrument = true; sl.slot = 0;
@@ -1741,7 +1758,7 @@ private:
             TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), cIconRow.toFloat().withSizeKeepingCentre (26.0f, 20.0f), col);
         {
             g.setColour (P().text3.withAlpha (0.85f)); g.setFont (FontOptions (8.5f));
-            if (! cLblIns.isEmpty())   g.drawText (TrackHelpers::isInstrumentTrack (*currentTrack) ? "Instrument / Audio FX" : "Audio FX", cLblIns.withTrimmedLeft (2), Justification::centredLeft, true);
+            if (! cLblIns.isEmpty())   g.drawText (cLblInsText, cLblIns.withTrimmedLeft (2), Justification::centredLeft, true);
             if (! cLblSends.isEmpty()) g.drawText ("Sends", cLblSends.withTrimmedLeft (2), Justification::centredLeft, true);
         }
         paintSlotsAndSends (g);

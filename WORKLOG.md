@@ -686,3 +686,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-05: Video bo'yicha: Option + scroll'da bitta trekli loyihada trek ekrandan yuqoriga chiqib yo'qolardi —
   scroll ro'yxat chegarasida ushlanadi. Slotlar: keyingi bo'sh slot "+" bilan doim ko'rinadi (qolganlari hover'da),
   strip'larda kichik "Audio FX" (yoki "Instrument / Audio FX") va "Sends" yozuvlari.
+- 2026-11-05: "bitta dona plus emas, to'lib tursin": strip'lar input/output qutilarigacha slot qatorlari bilan to'ladi
+  (2/3 insert, 1/3 send), har bo'sh qator to'q slot, keyingisida "+". Bitta trek bilan zoom'da butun dastur qotardi:
+  har qadamda klipning keshi to'liq o'lchamda (Retina'da 2x) qaytadan yaratilardi — balandlik o'zgarib turganda kesh
+  o'chadi va faqat ko'rinadigan qism chiziladi, 350 ms tinchlikdan keyin kesh qaytadi. Self-test crash (bounce in place
+  paytida mikser strip'i o'chgan trekni o'qirdi — yangi "Audio FX" yozuvi) tuzatildi.
