@@ -3382,7 +3382,7 @@ private:
     OwnedArray<TrackLane> lanes;
     ValueTree watched;
     int totalHeight = 0, vScrollExtra = 0;
-    static constexpr int headerW = 290, rulerH = 34;
+    static constexpr int headerW = 340, rulerH = 34;
 
     void attach()
     {

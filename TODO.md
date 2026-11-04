@@ -203,3 +203,7 @@
 85. [x] (kodda) Akkordlar 3 qo'shiqda (Logic MIDI bilan): Insomniac 92%, Voyage 84%, Doostet 51% (root+maj/min).
     Minor kalitda V akkord major (B in Em), bas og'irligi 0.65, akkord almashish jarimasi kuchliroq (melodiya
     yarim zarbda akkordni almashtirmasin).
+86. [x] (kodda) Fonda: AI trek nomlash (fayllarni tinglash alohida oqimda, keyin tez nomlash), audio -> MIDI (melodiya
+    pitch tracking alohida oqimda). runInBackground() — loyiha almashsa natija tashlanadi. Autosave allaqachon fonda
+    (backup + recovery yozuvi Project writer oqimida). Trek paneli kengroq (290 -> 340 px), volume uzunroq.
+87. [ ] (navbatda) Song parts tahlilini fonga o'tkazish (edit'dan ma'lumot nusxasi kerak).

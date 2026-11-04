@@ -1,4 +1,5 @@
 #pragma once
+#include <mutex>
 // included from Main.cpp (after Warp.h, AudioToMidi.h, TrackIcons.h)
 
 //==============================================================================
@@ -227,8 +228,9 @@ namespace AI
     inline Result classify (te::Engine& engine, const File& f)
     {
         static std::map<String, Result> cache;
+        static std::mutex lock;                        // a background naming run can fill the cache meanwhile
         auto key = f.getFullPathName() + String (f.getLastModificationTime().toMilliseconds());
-        if (auto it = cache.find (key); it != cache.end()) return it->second;
+        { std::lock_guard<std::mutex> g (lock); if (auto it = cache.find (key); it != cache.end()) return it->second; }
         Result r;
         if (auto k = kindFromName (f.getFileNameWithoutExtension()); k.isNotEmpty())
         {
@@ -241,7 +243,7 @@ namespace AI
             else { r.kind = "audio"; r.why = "silent or unreadable"; }
         }
         r.name = nameFor (r.kind);
-        cache[key] = r;
+        { std::lock_guard<std::mutex> g (lock); cache[key] = r; }
         return r;
     }
 

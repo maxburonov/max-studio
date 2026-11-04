@@ -1184,13 +1184,17 @@ public:
                         audioToMidi (dr);
                         std::cout << "A2M " << statusMessage << std::endl;
                     }
-                    for (auto t : te::getAudioTracks (e))
-                        for (auto c : t->getClips())
-                            if (auto mc = dynamic_cast<te::MidiClip*> (c); mc != nullptr && c->getName().contains ("MIDI"))
-                            {
-                                String o; for (auto n : mc->getSequence().getNotes()) o << n->getNoteNumber() << "@" << String (n->getStartBeat().inBeats(), 2) << " ";
-                                std::cout << "A2M " << c->getName() << ": " << o << std::endl;
-                            }
+                    Timer::callAfterDelay (3000, [this]     // the melody is found in the background
+                    {
+                        std::cout << "A2M " << statusMessage << std::endl;
+                        for (auto t : te::getAudioTracks (project.getEdit()))
+                            for (auto c : t->getClips())
+                                if (auto mc = dynamic_cast<te::MidiClip*> (c); mc != nullptr && c->getName().contains ("MIDI"))
+                                {
+                                    String o; for (auto n : mc->getSequence().getNotes()) o << n->getNoteNumber() << "@" << String (n->getStartBeat().inBeats(), 2) << " ";
+                                    std::cout << "A2M " << c->getName() << ": " << o << std::endl;
+                                }
+                    });
                 });
                 if (shot.contains ("fademenu")) Timer::callAfterDelay (2500, [this]
                 {
@@ -2402,6 +2406,23 @@ public:
 
     //==============================================================================
     // AI: what is on each track, then a fitting name, icon and colour
+    // heavy work off the UI thread: `work` runs on its own thread (it must not touch the edit), `done` back on the
+    // message thread - only if the same project is still open
+    void runInBackground (const String& what, std::function<void()> work, std::function<void()> done)
+    {
+        setStatus (what + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6 (in the background)")));
+        auto* editAtStart = &project.getEdit();
+        Component::SafePointer<MainComponent> safe (this);
+        std::thread ([work, done, safe, editAtStart]
+        {
+            work();
+            MessageManager::callAsync ([done, safe, editAtStart]
+            {
+                if (safe != nullptr && &safe->project.getEdit() == editAtStart) done();
+            });
+        }).detach();
+    }
+
     void aiNameTracks (bool renameAll, bool selectedOnly)
     {
         Array<te::AudioTrack*> only;
@@ -2411,8 +2432,24 @@ public:
             if (only.isEmpty()) if (auto t = project.selectedAudioTrack()) only.add (t);
             if (only.isEmpty()) { setStatus ("AI: select a track first"); return; }
         }
-        setStatus (AI::nameTracks (project.getEdit(), only, renameAll));
-        arrange.repaint();
+        // listening to every file is the slow part: it fills AI's cache on a background thread, then naming
+        // (fast, cached) runs here
+        Array<File> files;
+        for (auto t : te::getAudioTracks (project.getEdit()))
+            if (only.isEmpty() || only.contains (t))
+                if (auto c = AI::mainClipOf (*t)) files.add (c->getOriginalFile());
+        Array<te::Track::Ptr> keep;
+        for (auto t : only) keep.add (t);
+        auto& engine = project.engine;
+        runInBackground ("AI: listening to " + String (files.size()) + " track(s)",
+                         [files, &engine] { for (auto& f : files) AI::classify (engine, f); },
+                         [this, keep, renameAll]
+                         {
+                             Array<te::AudioTrack*> again;
+                             for (auto& t : keep) if (auto at = dynamic_cast<te::AudioTrack*> (t.get())) again.add (at);
+                             setStatus (AI::nameTracks (project.getEdit(), again, renameAll));
+                             arrange.repaint();
+                         });
     }
 
     void aiWhatIsThis()
@@ -4096,15 +4133,31 @@ public:
         if (c == nullptr) { setStatus ("Select an audio clip (a vocal / bass line, or a drum loop)"); return; }
         std::vector<float> a; double rate = 0;
         if (! AudioToMidi::readUsed (*c, a, rate)) { setStatus ("Could not read " + c->getName()); return; }
-        auto notes = drums ? AudioToMidi::drums (*c, a, rate) : AudioToMidi::melody (a, rate);
-        if (! drums)
+        if (drums)
         {
-            auto speed = jmax (0.001, c->getSpeedRatio());
-            for (auto& n : notes) { n.start /= speed; n.len /= speed; }
+            auto notes = AudioToMidi::drums (*c, a, rate);
+            if (notes.empty()) { setStatus ("No notes found in " + c->getName()); return; }
+            AudioToMidi::toTrack (project, *c, notes, drums);
+            setStatus (String ((int) notes.size()) + " drum hits turned into MIDI on a new track - add an instrument with the empty slot");
+            return;
         }
-        if (notes.empty()) { setStatus ("No notes found in " + c->getName()); return; }
-        AudioToMidi::toTrack (project, *c, notes, drums);
-        setStatus (String ((int) notes.size()) + (drums ? " drum hits" : " notes") + " turned into MIDI on a new track - add an instrument with the empty slot");
+        // pitch tracking (the slow part) on a background thread
+        te::Clip::Ptr clip = c;
+        auto audio = std::make_shared<std::vector<float>> (std::move (a));
+        auto result = std::make_shared<decltype (AudioToMidi::melody (*audio, rate))>();
+        runInBackground ("Audio to MIDI: " + c->getName(),
+                         [audio, result, rate] { *result = AudioToMidi::melody (*audio, rate); },
+                         [this, clip, result]
+                         {
+                             auto* wc = dynamic_cast<te::WaveAudioClip*> (clip.get());
+                             if (wc == nullptr || wc->getTrack() == nullptr) return;
+                             auto notes = *result;
+                             auto speed = jmax (0.001, wc->getSpeedRatio());
+                             for (auto& n : notes) { n.start /= speed; n.len /= speed; }
+                             if (notes.empty()) { setStatus ("No notes found in " + wc->getName()); return; }
+                             AudioToMidi::toTrack (project, *wc, notes, false);
+                             setStatus (String ((int) notes.size()) + " notes turned into MIDI on a new track - add an instrument with the empty slot");
+                         });
     }
 
     // Comping: the takes of the selected (or given) clip in lanes
