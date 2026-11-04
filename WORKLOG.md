@@ -634,3 +634,5 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-04: ReaperImport.h. Reaper VST blok: id, 0xfeed5eee, pinlar (header bir necha qatorga cho'zilishi mumkin),
   chunk; VST3 chunk = [compSize][1][comp][ctrlSize][0][ctrl]. Plagin moslash: VST3 uid (FUID long'lar xeshi), VST2 uid,
   AU subtype/manufacturer, keyin nom. Sidechain: kirish pinlari 3/4 kanallardan oziqlangan plagin.
+- 2026-11-04: TempoEdit (TopBar.h): target = tempo track ochiq bo'lsa pleyhed beat'ida yangi nuqta; TempoSetting::set(..., false)
+  (remap yo'q), MIDI kliplar beat bo'yicha qayta joylanadi. Send knob. showAddSendMenu AuxReturn'li treklarni ham ko'rsatadi.

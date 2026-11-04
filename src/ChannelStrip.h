@@ -549,6 +549,10 @@ public:
             g.setColour (c.accent2); g.setFont (FontOptions (9.0f, Font::bold));
             auto rr = sr.area.reduced (4, 0);
             g.drawText (String::charToString ((juce_wchar) ('A' + sr.index)), rr.removeFromLeft (10), Justification::centredLeft);
+            // Logic-style level knob at the end of the row: turn it by dragging up / down
+            auto kr = sendKnobArea (sr.area);
+            drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), draggingSend == sr.plugin);
+            rr.setRight (kr.getX() - 3);
             g.setColour (c.text2); g.setFont (FontOptions (9.5f));
             g.drawText (sr.name, rr.withTrimmedRight (26), Justification::centredLeft, true);
             g.setColour (c.text3);
@@ -986,6 +990,24 @@ public:
             {
                 if (sr.plugin == nullptr) { showAddSendMenu(); return; }
                 if (e.mods.isPopupMenu()) { if (sr.plugin) showSendMenu (sr.plugin); return; }
+                // the knob: drag up / down to turn it, Option-click = 0 dB, double-click = type the level
+                if (sendKnobArea (sr.area).expanded (2).contains (e.getPosition()))
+                {
+                    if (e.mods.isAltDown())
+                    {
+                        project.getEdit().getUndoManager().beginNewTransaction ("Send level");
+                        sr.plugin->setGainDb (0.0f);
+                        triggerAsyncUpdate();
+                        return;
+                    }
+                    if (e.getNumberOfClicks() < 2)
+                    {
+                        project.getEdit().getUndoManager().beginNewTransaction ("Send level");
+                        draggingSend = sr.plugin; dragStartDb = sr.plugin->getGainDb();
+                        repaint();
+                        return;
+                    }
+                }
                 // a click on the level (right part of the row) = type the send level
                 if (e.x > sr.area.getX() + sr.area.getWidth() * 0.55f && e.getNumberOfClicks() == 1)
                 {
@@ -1040,6 +1062,7 @@ public:
 
     void mouseUp (const MouseEvent&) override
     {
+        if (draggingSend != nullptr) repaint();
         draggingSend = nullptr;
         if (pressedPlugin != nullptr) { TrackHelpers::openWhenReady (pressedPlugin, 0); pressedPlugin = nullptr; }
     }
@@ -2035,6 +2058,36 @@ private:
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
+    // the send knob: a square at the right end of the row
+    static Rectangle<int> sendKnobArea (Rectangle<int> row)
+    {
+        auto d = jlimit (10, 18, row.getHeight() - 2);
+        return row.withTrimmedRight (3).removeFromRight (d).withSizeKeepingCentre (d, d);
+    }
+
+    static void drawSendKnob (Graphics& g, Rectangle<float> r, float db, bool active)
+    {
+        auto& c = P();
+        const float a0 = MathConstants<float>::pi * -0.75f, a1 = MathConstants<float>::pi * 0.75f;
+        // -inf .. +6 dB, with 0 dB at the top-right like a fader's unity
+        auto norm = db <= -60.0f ? 0.0f : jlimit (0.0f, 1.0f, std::pow ((db + 60.0f) / 66.0f, 1.6f));
+        auto ang = a0 + (a1 - a0) * norm;
+        auto ctr = r.getCentre();
+        auto rad = r.getWidth() * 0.5f;
+        g.setColour (c.bg0.darker (0.3f)); g.fillEllipse (r);
+        Path track; track.addCentredArc (ctr.x, ctr.y, rad - 1.6f, rad - 1.6f, 0.0f, a0, a1, true);
+        g.setColour (c.bg3); g.strokePath (track, PathStrokeType (1.6f));
+        if (norm > 0.0f)
+        {
+            Path val; val.addCentredArc (ctr.x, ctr.y, rad - 1.6f, rad - 1.6f, 0.0f, a0, ang, true);
+            g.setColour (active ? c.accent2.brighter (0.3f) : c.accent2); g.strokePath (val, PathStrokeType (1.8f));
+        }
+        auto inner = r.reduced (r.getWidth() * 0.26f);
+        g.setColour (c.bg3.brighter (0.15f)); g.fillEllipse (inner);
+        Point<float> tip (ctr.x + std::sin (ang) * (rad - 3.2f), ctr.y - std::cos (ang) * (rad - 3.2f));
+        g.setColour (c.text); g.drawLine ({ ctr, tip }, 1.4f);
+    }
+
     static bool isPreFader (te::AuxSendPlugin& send)
     {
         auto* list = send.getOwnerList();
@@ -2071,11 +2124,21 @@ private:
         auto& edit = project.getEdit();
         PopupMenu m;
         m.addSectionHeader ("Send to bus");
+        // every bus: named ones, and every track that already receives (a return in its chain, e.g. an imported
+        // PARALLEL / REV / DELAY track) - under the track's own name
+        std::map<int, String> buses;
         for (int bus = 0; bus < 32; ++bus)
+            if (auto name = edit.getAuxBusName (bus); name.isNotEmpty()) buses[bus] = name;
+        for (auto t : te::getAudioTracks (edit))
+            for (auto* p : t->pluginList)
+                if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p))
+                    if (buses.find (r->busNumber.get()) == buses.end() || buses[r->busNumber.get()].startsWith ("Bus ")) buses[r->busNumber.get()] = t->getName();
+        auto me0 = track();
+        for (auto& [bus, name] : buses)
         {
-            auto name = edit.getAuxBusName (bus);
-            if (name.isNotEmpty())
-                m.addItem (String::charToString ((juce_wchar) ('A' + bus)) + "  " + name, [this, bus] { addSend (bus); });
+            bool already = false;
+            if (me0 != nullptr) for (auto* p : me0->pluginList) if (auto sp = dynamic_cast<te::AuxSendPlugin*> (p)) if (sp->getBusNumber() == bus) already = true;
+            m.addItem (String::charToString ((juce_wchar) ('A' + bus)) + "  " + name, ! already, already, [this, b = bus] { addSend (b); });
         }
         // any other track can receive: it becomes a bus (a return is put at the top of its chain)
         PopupMenu toTrack;

@@ -3253,7 +3253,7 @@ private:
     Rectangle<int> tempoHeader, chordHeader, arrangerHeader;
 public:
     bool showTempo = false;
-    void setShowTempo (bool b) { showTempo = b; resized(); repaint(); }
+    void setShowTempo (bool b) { showTempo = b; TempoEdit::trackShown = b; resized(); repaint(); }
     void showColourPaletteForSelected()
     {
         for (auto* h : headers)

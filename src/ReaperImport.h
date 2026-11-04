@@ -497,6 +497,7 @@ namespace ReaperImport
                 {
                     if (nextBus > 31) { rep.notes.add ("More than 32 send buses: some sends were left out"); break; }
                     bus = nextBus++;
+                    edit.setAuxBusName (bus, rcv->getName());          // the send shows "PARALLEL", not "Bus 3"
                     if (auto ret = dynamic_cast<te::AuxReturnPlugin*> (edit.getPluginCache().createNewPlugin (te::AuxReturnPlugin::xmlTypeName, {}).get()))
                     {
                         ret->busNumber = bus;

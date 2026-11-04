@@ -125,3 +125,8 @@
     bypass, master FX, send'lar (pre/post fader → Aux Send/Return), sidechain (Trackspacer kabi).
     Topilmagan plagin ham sozlamasi bilan qo'shiladi. Foydalanuvchi shabloni: 11 trek, 60 plagin, 60 tasi sozlama bilan.
     Test hook: MAXSTUDIO_SHOT=rppimport MAXSTUDIO_RPP=<fayl>.
+59. [x] (kodda) Send qatorida Logic'dagidek level knob (sudrash, Option-click = 0 dB, ikki marta bosish = qiymat).
+60. [x] (kodda) Tempo track ochiq bo'lsa: tempo (yozish / sudrash / tap) pleyhed turgan beat'dan o'zgaradi, oldingi tempo
+    qoladi. Tempo o'zgarganda audio kliplar (kesilgan, warp/flex) joyidan siljimaydi (avval setBpm hammasini surardi);
+    MIDI kliplar taktlarida qoladi.
+61. [x] (kodda) "Send to bus" ro'yxatida qabul qiluvchi har bir trek (PARALLEL, REV, DELAY) chiqadi; importda bus nomlari.

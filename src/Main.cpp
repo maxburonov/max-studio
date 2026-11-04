@@ -2704,6 +2704,31 @@ public:
                     goToMarker (-1);
                     mkOk = mkOk && trn.getPosition().inSeconds() < 0.001;
                     if (mk) mk->removeFromParent();
+                    // tempo track shown: a tempo change starts at the playhead's beat, earlier tempo and clips stay
+                    bool tempoOk = false;
+                    {
+                        auto& ts = e.tempoSequence;
+                        const auto before0 = ts.getTempo (0)->getBpm();
+                        const auto nBefore = ts.getNumTempos();
+                        const auto clipAt = c != nullptr ? c->getPosition().getStart().inSeconds() : -1.0;
+                        trn.setPosition (ts.toTime (te::BeatPosition::fromBeats (8.4)));
+                        e.getUndoManager().beginNewTransaction ("Tempo test");
+                        TempoEdit::trackShown = true;
+                        TempoEdit::set (e, before0 + 20.0);
+                        TempoEdit::trackShown = false;
+                        tempoOk = ts.getNumTempos() == nBefore + 1 && std::abs (ts.getTempo (0)->getBpm() - before0) < 0.001
+                                  && std::abs (ts.getTempoAt (te::BeatPosition::fromBeats (9.0)).getBpm() - (before0 + 20.0)) < 0.001
+                                  && std::abs (ts.getTempoAt (te::BeatPosition::fromBeats (9.0)).getStartBeat().inBeats() - 8.0) < 0.001
+                                  && (c == nullptr || std::abs (c->getPosition().getStart().inSeconds() - clipAt) < 0.0001);
+                        info << " [n " << nBefore << "->" << ts.getNumTempos() << " t0 " << ts.getTempo (0)->getBpm() << " at9 " << ts.getTempoAt (te::BeatPosition::fromBeats (9.0)).getBpm()
+                             << " start " << ts.getTempoAt (te::BeatPosition::fromBeats (9.0)).getStartBeat().inBeats() << " clip " << (c ? c->getPosition().getStart().inSeconds() : -1.0) << "/" << clipAt;
+                        e.getUndoManager().undo();
+                        info << " undo n " << ts.getNumTempos() << "]";
+                        tempoOk = tempoOk && ts.getNumTempos() == nBefore;
+                        trn.setPosition (te::TimePosition());
+                    }
+                    ok = ok && tempoOk;
+                    info << ", tempo from playhead " << (tempoOk ? "ok" : "FAIL");
                     info << ", locators " << (cutOk && insOk ? "ok" : "FAIL") << " bars " << (barOk ? "ok" : "FAIL")
                          << " markers " << (mkOk ? "ok" : "FAIL") << " end " << (endOk ? "ok" : "FAIL");
                     ok = ok && cutOk && insOk && barOk && mkOk && endOk;

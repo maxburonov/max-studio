@@ -2,6 +2,61 @@
 #include "Groove.h"
 
 //==============================================================================
+// Which tempo a change of the project tempo (typed, dragged, tapped) goes to.
+//  Tempo track hidden: the project tempo (or, when the song already has tempo changes, the part the playhead is in).
+//  Tempo track shown (as in Logic): a tempo change from the beat the playhead is on - everything before keeps its
+//  tempo. Clips stay where they are in time (audio, cuts, Flex markers do not move).
+namespace TempoEdit
+{
+    inline bool trackShown = false;
+
+    inline double bpmHere (te::Edit& e)
+    {
+        return e.tempoSequence.getTempoAt (e.getTransport().getPosition()).getBpm();
+    }
+
+    inline te::TempoSetting* target (te::Edit& e)
+    {
+        auto& ts = e.tempoSequence;
+        auto pos = e.getTransport().getPosition();
+        if (! trackShown)
+            return ts.getNumTempos() <= 1 ? ts.getTempo (0) : &ts.getTempoAt (pos);
+        auto beat = std::floor (ts.toBeats (pos).inBeats() + 1.0e-6);
+        auto& cur = ts.getTempoAt (te::BeatPosition::fromBeats (beat));
+        if (std::abs (cur.getStartBeat().inBeats() - beat) < 0.01) return &cur;
+        auto made = ts.insertTempo (te::BeatPosition::fromBeats (beat), cur.getBpm(), 1.0f);
+        return made.get();
+    }
+
+    // audio stays exactly where it is in time (recordings, cuts, Flex / warp markers); MIDI parts stay on their
+    // bars and beats, as their notes do
+    inline void set (te::Edit& e, double bpm)
+    {
+        auto* t = target (e);
+        if (t == nullptr) return;
+        auto& ts = e.tempoSequence;
+        struct Keep { te::Clip::Ptr clip; double startBeat, endBeat, offsetBeats; };
+        std::vector<Keep> midi;
+        for (auto* tr : te::getAudioTracks (e))
+            for (auto* c : tr->getClips())
+                if (dynamic_cast<te::MidiClip*> (c) != nullptr)
+                {
+                    auto p = c->getPosition();
+                    auto sb = ts.toBeats (p.getStart()).inBeats();
+                    midi.push_back ({ c, sb, ts.toBeats (p.getEnd()).inBeats(), sb - ts.toBeats (p.getStart() - p.getOffset()).inBeats() });
+                }
+        t->set (t->getStartBeat(), jlimit (20.0, 400.0, bpm), t->getCurve(), false);      // (false: nothing is moved)
+        for (auto& k : midi)
+        {
+            auto s0 = ts.toTime (te::BeatPosition::fromBeats (k.startBeat));
+            auto s1 = ts.toTime (te::BeatPosition::fromBeats (k.endBeat));
+            auto off = s0 - ts.toTime (te::BeatPosition::fromBeats (k.startBeat - k.offsetBeats));
+            k.clip->setPosition ({ { s0, s1 }, off });
+        }
+    }
+}
+
+//==============================================================================
 // Transport icon button
 class IconButton : public Button
 {
@@ -412,9 +467,10 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         auto cells = getCells();
-        dragStartBpm = project.getEdit().tempoSequence.getTempo (0)->getBpm();
+        dragStartBpm = TempoEdit::bpmHere (project.getEdit());
         auto at = [&] (int i) { return ! cells[i].isEmpty() && cells[i].contains (e.getPosition()); };
         draggingBpm = at (1);
+        if (draggingBpm) project.getEdit().getUndoManager().beginNewTransaction ("Tempo");
         if (at (0) && e.mods.isPopupMenu()) { showPositionMenu(); return; }
         if (at (2)) showTimeSigMenu();
         if (at (3) && onKeyClicked) onKeyClicked();
@@ -426,7 +482,7 @@ public:
     {
         if (! draggingBpm) return;
         auto bpm = jlimit (20.0, 300.0, dragStartBpm - e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.05 : 0.5));
-        project.getEdit().tempoSequence.getTempo (0)->setBpm (std::round (bpm * 100.0) / 100.0);
+        TempoEdit::set (project.getEdit(), std::round (bpm * 100.0) / 100.0);
     }
 
     void mouseDoubleClick (const MouseEvent& e) override
@@ -435,7 +491,7 @@ public:
         if (! cells[0].isEmpty() && cells[0].contains (e.getPosition())) { typePosition(); return; }
         if (cells[1].isEmpty() || ! cells[1].contains (e.getPosition())) return;
         auto* ed = new TextEditor();
-        ed->setText (String (project.getEdit().tempoSequence.getTempo (0)->getBpm(), 2));
+        ed->setText (String (TempoEdit::bpmHere (project.getEdit()), 2));
         ed->setJustification (Justification::centred);
         ed->setBounds (cells[1].reduced (6, 8));
         addAndMakeVisible (ed);
@@ -444,7 +500,7 @@ public:
         auto commit = [this, ed]
         {
             auto v = ed->getText().getDoubleValue();
-            if (v >= 20 && v <= 300) project.getEdit().tempoSequence.getTempo (0)->setBpm (v);
+            if (v >= 20 && v <= 300) { project.getEdit().getUndoManager().beginNewTransaction ("Tempo"); TempoEdit::set (project.getEdit(), v); }
             MessageManager::callAsync ([ed] { delete ed; });
         };
         ed->onReturnKey = commit;
@@ -475,7 +531,8 @@ public:
     {
         if (! pendingBpm || taps.isEmpty()) return;
         if (Time::getMillisecondCounterHiRes() - taps.getLast() < 1600.0) return;
-        project.getEdit().tempoSequence.getTempo (0)->setBpm (*pendingBpm);
+        project.getEdit().getUndoManager().beginNewTransaction ("Tap tempo");
+        TempoEdit::set (project.getEdit(), *pendingBpm);
         pendingBpm.reset();
         taps.clear();
         repaint();
