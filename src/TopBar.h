@@ -91,8 +91,18 @@ public:
             else if (on && kind == record) { g.setColour (Colour (0xffe0423b)); g.fillEllipse (disc); }
             else
             {
-                auto a = (on ? 0.16f : 0.0f) + 0.09f * hover.value + (down ? 0.06f : 0.0f);
-                if (a > 0.001f) { g.setColour ((grey ? Colours::black : Colours::white).withAlpha (a * (grey ? 0.8f : 1.0f))); g.fillEllipse (disc); }
+                if (on)   // switched on (cycle, metronome...): a quiet round shade, the symbol in its colour
+                {
+                    g.setColour ((grey ? Colours::black : Colours::white).withAlpha (grey ? 0.10f : 0.10f));
+                    g.fillEllipse (disc);
+                }
+                if (hover.value > 0.01f || down)
+                {
+                    // under the mouse: a small Liquid Glass bead, faded in
+                    g.beginTransparencyLayer (jlimit (0.0f, 1.0f, hover.value * (down ? 1.0f : 0.85f)));
+                    UI::glass (g, disc, disc.getHeight() * 0.5f, grey ? Colour (0xffb8b8b8) : Colour (0xff4a4a4a), grey ? 0.7f : 0.9f, down);
+                    g.endTransparencyLayer();
+                }
             }
         }
         else
@@ -1151,8 +1161,7 @@ public:
             g.fillAll (Colour (0xff282828));
             g.setColour (Colour (0xff111111)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
         }
-        for (auto& gr : groups)
-            UI::glass (g, gr, gr.getHeight() * 0.5f, grey ? Colour (0xffb3b3b3) : Colour (0xff474747), grey ? 0.75f : 1.0f);
+        // (no capsules behind the button groups: a button shows a little glass only under the mouse)
     }
 
     void resized() override

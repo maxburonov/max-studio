@@ -190,3 +190,5 @@
     gorizontal zoom. Ochilishda oxirgi loyiha oyna yasalishidan OLDIN ochiladi (ko'rinishlar ikki marta qurilmaydi).
     Har ishga tushishda T9/Max Studio/Logs/startup.log — har bosqich qancha vaqt olgani.
 81. [ ] (navbatda) Mac'dagi startup.log bo'yicha sekin ochilish sababini topish (ehtimol 60 ta plaginni yuklash).
+82. [x] (kodda) Plagin nomlari yumshoq (oq-kulrang #d6dbe3, yorug' chetsiz, ranglar biroz xira); transport, toolbar va
+    metronom guruhlaridagi shisha kapsulalar olib tashlandi — tugma faqat kursor ostida yengil shisha bo'ladi.

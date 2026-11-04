@@ -490,12 +490,11 @@ public:
             {
                 // Logic Pro: an effect is a blue slot, an instrument a green one, white names; switched off = grey
                 const bool on = s.plugin->isEnabled();
-                auto slotCol = ! on ? Colour (0xff5d5d5d) : (s.isInstrument ? Colour (0xff4f9f60) : Colour (0xff3565af));
+                // muted Logic colours, no light rim, a soft off-white name (bright white on saturated blue glares)
+                auto slotCol = ! on ? Colour (0xff545454) : (s.isInstrument ? Colour (0xff478f57) : Colour (0xff31599f));
                 g.setColour (slotCol);
                 g.fillRoundedRectangle (sr, 3.5f);
-                g.setColour (Colours::white.withAlpha (on ? 0.14f : 0.06f));
-                g.drawRoundedRectangle (sr.reduced (0.5f), 3.5f, 1.0f);
-                g.setColour (on ? Colours::white : Colour (0xffb4b4b4));
+                g.setColour (on ? Colour (0xffd6dbe3) : Colour (0xff9a9a9a));
                 g.setFont (FontOptions (10.0f));
                 auto tr = sr.withTrimmedLeft (5).withTrimmedRight (4);
                 if (s.plugin->getSidechainSourceID().isValid())
@@ -552,10 +551,10 @@ public:
             auto kr = sendKnobArea (sr.area);
             auto rowArea = sr.area.withRight (kr.getX() - 3);
             const bool hot = draggingSend == sr.plugin, hover = kr.contains (getMouseXYRelative()) && isMouseOver (true);
-            g.setColour (sr.plugin->isEnabled() ? Colour (0xff3565af) : Colour (0xff5d5d5d));      // a Logic send slot
+            g.setColour (sr.plugin->isEnabled() ? Colour (0xff31599f) : Colour (0xff545454));      // a Logic send slot
             g.fillRoundedRectangle (rowArea.toFloat(), 3.5f);
             auto rr = rowArea.reduced (4, 0);
-            g.setColour (isPreFader (*sr.plugin) ? c.yellow : Colours::white.withAlpha (0.75f)); g.setFont (FontOptions (9.5f, Font::bold));
+            g.setColour (isPreFader (*sr.plugin) ? c.yellow : Colour (0xffd6dbe3).withAlpha (0.75f)); g.setFont (FontOptions (9.5f));
             g.drawText (String::charToString ((juce_wchar) ('A' + sr.index)), rr.removeFromLeft (11), Justification::centredLeft);
             drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), hot, hover);
             if (hot || hover)
@@ -565,7 +564,7 @@ public:
             }
             else
             {
-                g.setColour (Colours::white); g.setFont (FontOptions (10.0f));
+                g.setColour (Colour (0xffd6dbe3)); g.setFont (FontOptions (10.0f));
                 g.drawText (sr.name, rr, Justification::centredLeft, true);
             }
         }
