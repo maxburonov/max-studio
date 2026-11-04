@@ -389,10 +389,36 @@ public:
         if (style == Slider::LinearHorizontal || style == Slider::LinearBar)
         {
             auto cy = (float) y + (float) h * 0.5f;
-            g.setColour (P().bg0.darker (0.2f));
-            g.fillRoundedRectangle ((float) x, cy - 2.0f, (float) w, 4.0f, 2.0f);
-            g.setColour (Colour (0xff4f9f60));             // the level in green, as Logic's track volume slider
-            g.fillRoundedRectangle ((float) x, cy - 2.0f, pos - (float) x, 4.0f, 2.0f);
+            if (s.getProperties().contains ("level"))
+            {
+                // Logic's track volume: a dark capsule; the live level runs inside it as two thin lines
+                // (green, yellow near the top, red at the end); the fader position is the glass thumb
+                auto cap = Rectangle<float> ((float) x - 6.0f, cy - 7.0f, (float) w + 12.0f, 14.0f);
+                g.setColour (Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (cap, 7.0f);
+                g.setColour (Colours::white.withAlpha (0.06f)); g.drawLine (cap.getX() + 6, cap.getBottom() - 0.5f, cap.getRight() - 6, cap.getBottom() - 0.5f, 1.0f);
+                auto lv = jlimit (0.0f, 1.0f, (float) s.getProperties()["level"]);
+                if (lv > 0.0f)
+                {
+                    auto lw = (float) w * lv;
+                    ColourGradient lg (Colour (0xff3ccf5d), (float) x, 0.0f, Colour (0xffef5a4a), (float) x + (float) w, 0.0f, false);
+                    lg.addColour (0.70, Colour (0xff3ccf5d)); lg.addColour (0.86, Colour (0xffe8d34a));
+                    g.setGradientFill (lg);
+                    g.fillRoundedRectangle ((float) x, cy - 2.5f, lw, 1.6f, 0.8f);
+                    g.fillRoundedRectangle ((float) x, cy + 0.9f, lw * 0.96f, 1.6f, 0.8f);
+                }
+                else
+                {
+                    g.setColour (Colours::white.withAlpha (0.07f));
+                    g.fillRoundedRectangle ((float) x, cy - 0.75f, (float) w, 1.5f, 0.75f);
+                }
+            }
+            else
+            {
+                g.setColour (P().bg0.darker (0.2f));
+                g.fillRoundedRectangle ((float) x, cy - 2.0f, (float) w, 4.0f, 2.0f);
+                g.setColour (Colour (0xff4f9f60));             // the level in green, as Logic's track volume slider
+                g.fillRoundedRectangle ((float) x, cy - 2.0f, pos - (float) x, 4.0f, 2.0f);
+            }
             auto d = jlimit (10.0f, 16.0f, (float) h - 2.0f);
             Rectangle<float> th (pos - d * 0.5f, cy - d * 0.5f, d, d);
             UI::glassBead (g, th, s.isMouseButtonDown());
@@ -657,6 +683,7 @@ namespace UI
         using TextButton::TextButton;
         Colour onColour;
         bool useAccentWhenOn = true;
+        bool quiet = false;      // off: no box of its own (it sits in a group the parent paints)
 
         void buttonStateChanged() override { hover.set (isOver()); TextButton::buttonStateChanged(); }
 
@@ -665,13 +692,18 @@ namespace UI
             auto r = getLocalBounds().toFloat().reduced (0.5f);
             auto on = getToggleState();
             Colour bg = on ? (onColour.isTransparent() ? P().accent : onColour) : P().bg3;
+            if (quiet && ! on)
+            {
+                if (over || down) { g.setColour (Colours::white.withAlpha (down ? 0.16f : 0.09f)); g.fillRoundedRectangle (r.reduced (1.0f), 4.0f); }
+            }
+            else
             {
                 bg = bg.interpolatedWith (bg.brighter (0.10f), hover.value);
                 if (down) bg = bg.brighter (0.15f);
                 g.setColour (bg);
                 g.fillRoundedRectangle (r, 4.0f);
             }
-            g.setColour (on ? (bg.getPerceivedBrightness() > 0.6f ? Colour (0xff111111) : Colours::white) : P().text);
+            g.setColour (on ? (bg.getPerceivedBrightness() > 0.6f ? Colour (0xff111111) : Colours::white) : (quiet ? P().text.withAlpha (0.85f) : P().text));
             auto size = jmin (12.0f, (float) getHeight() * 0.6f);
             auto avail = (float) getWidth() - 2.0f;
             while (size > 6.5f && GlyphArrangement::getStringWidth (font (size, true), getButtonText()) > avail) size -= 0.5f;

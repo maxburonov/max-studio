@@ -35,13 +35,33 @@ public:
         g.fillAll (c.bg1);
         auto r = getLocalBounds();
         auto head = r.removeFromTop (headerH);
-        g.setColour (c.bg2); g.fillRect (head);
-        g.setColour (c.line); g.fillRect (head.removeFromBottom (1));
-        g.setColour (c.text); g.setFont (FontOptions (11.5f, Font::bold));
+        // section header (Logic's inspector): a chevron, "Track:" / "Region:" in grey, the name in white,
+        // the track's colour as a small glass tile with its icon
+        g.setGradientFill (ColourGradient (c.bg2.brighter (0.05f), 0, (float) head.getY(), c.bg2, 0, (float) head.getBottom(), false));
+        g.fillRect (head);
+        g.setColour (Colours::black.withAlpha (0.35f)); g.fillRect (head.removeFromBottom (1));
         auto* tr = project.selectedTrack.get();
-        auto title = ! clips.empty() ? (clips.size() == 1 ? "Region: " + clips[0]->getName() : "Region: " + String ((int) clips.size()) + " selected")
-                                     : project.masterSelected ? String ("Track: Master") : tr != nullptr ? "Track: " + tr->getName() : String ("Track");
-        g.drawText (title, head.reduced (8, 0), Justification::centredLeft, true);
+        auto hr = head.reduced (8, 0);
+        {
+            Path chev; auto cx = (float) hr.getX() + 4.0f, cy = (float) hr.getCentreY();
+            chev.startNewSubPath (cx - 3.5f, cy - 1.8f); chev.lineTo (cx, cy + 1.8f); chev.lineTo (cx + 3.5f, cy - 1.8f);
+            g.setColour (c.text2); g.strokePath (chev, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+            hr.removeFromLeft (14);
+        }
+        if (tr != nullptr && clips.empty() && ! project.masterSelected)
+        {
+            TrackIcons::drawTile (g, TrackIcons::keyFor (*tr), hr.removeFromRight (16).withSizeKeepingCentre (16, 16).toFloat(), TrackHelpers::colourOf (*tr));
+            hr.removeFromRight (6);
+        }
+        String kind = ! clips.empty() ? "Region:" : "Track:";
+        String name = ! clips.empty() ? (clips.size() == 1 ? clips[0]->getName() : String ((int) clips.size()) + " selected")
+                                      : project.masterSelected ? String ("Master") : tr != nullptr ? tr->getName() : String ("-");
+        g.setFont (FontOptions (11.5f));
+        g.setColour (c.text2);
+        auto kw = (int) std::ceil (GlyphArrangement::getStringWidth (g.getCurrentFont(), kind)) + 5;
+        g.drawText (kind, hr.removeFromLeft (kw), Justification::centredLeft);
+        g.setColour (c.text); g.setFont (FontOptions (11.5f, Font::bold));
+        g.drawText (name, hr, Justification::centredLeft, true);
         auto drawRows = [&] (const std::vector<Row>& rows)
         {
             for (auto& row : rows)
@@ -50,23 +70,26 @@ public:
                 bool hot = rr.contains (getMouseXYRelative()) && isMouseOver() && row.enabled;
                 if (hot) { g.setColour (c.bg2.brighter (0.06f)); g.fillRect (rr); }
                 auto split = labelWidth();
-                g.setColour (row.enabled ? c.text2 : c.text3); g.setFont (FontOptions (10.5f));
+                g.setColour (row.enabled ? c.text2.withAlpha (0.85f) : c.text3); g.setFont (FontOptions (10.5f));
                 g.drawText (row.label + ":", rr.withWidth (split - 6), Justification::centredRight, true);
                 auto vr = rr.withTrimmedLeft (split).withTrimmedRight (6);
                 if (row.kind == Kind::toggle)
                 {
-                    auto box = vr.removeFromLeft (13).withSizeKeepingCentre (12, 12).toFloat();
-                    g.setColour (c.bg0); g.fillRoundedRectangle (box, 2.5f);
-                    g.setColour (c.line2); g.drawRoundedRectangle (box, 2.5f, 1.0f);
-                    if (row.get() > 0.5)
+                    // a macOS checkbox: dark inset box, blue with a white tick when on
+                    auto box = vr.removeFromLeft (14).withSizeKeepingCentre (12, 12).toFloat();
+                    const bool on = row.get() > 0.5;
+                    g.setColour (on ? c.accent : Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (box, 3.0f);
+                    g.setColour (on ? Colours::white.withAlpha (0.25f) : Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (box.reduced (0.5f), 3.0f, 0.8f);
+                    if (on)
                     {
-                        g.setColour (c.accent); g.fillRoundedRectangle (box.reduced (2.5f), 1.5f);
+                        Path tick; tick.startNewSubPath (box.getX() + 2.8f, box.getCentreY()); tick.lineTo (box.getX() + 5.2f, box.getBottom() - 3.0f); tick.lineTo (box.getRight() - 2.6f, box.getY() + 3.0f);
+                        g.setColour (Colours::white); g.strokePath (tick, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
                     }
                 }
                 else
                 {
                     g.setColour (row.enabled ? c.text : c.text3);
-                    g.setFont (FontOptions (11.0f, Font::bold));
+                    g.setFont (FontOptions (11.0f));
                     g.drawText (row.text(), vr, Justification::centredLeft, true);
                     if (row.kind == Kind::choice && row.enabled)
                     {

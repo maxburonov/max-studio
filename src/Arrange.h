@@ -405,6 +405,7 @@ public:
                 track->state.setProperty (Automation::paramID, Automation::keyFor (*boxParams[idx]), nullptr);
         };
         addAndMakeVisible (volume);
+        volume.getProperties().set ("level", 0.0f);     // the capsule with the live level (see MaxLookAndFeel)
         volume.setSliderStyle (Slider::LinearHorizontal);
         volume.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
@@ -416,6 +417,22 @@ public:
                 volume.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Fader"); };
                 volume.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
             }
+        addAndMakeVisible (pan);
+        pan.setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
+        pan.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
+        pan.setRotaryParameters (MathConstants<float>::pi * 1.25f, MathConstants<float>::pi * 2.75f, true);
+        pan.setRange (-1.0, 1.0, 0.0);
+        pan.setDoubleClickReturnValue (true, 0.0);
+        pan.setPopupDisplayEnabled (true, false, nullptr);
+        pan.textFromValueFunction = [] (double v) { auto p = roundToInt (v * 100.0); return p == 0 ? String ("centre") : (p < 0 ? "L" + String (-p) : "R" + String (p)); };
+        if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
+            if (auto vp = at->getVolumePlugin())
+            {
+                pan.setValue (vp->getPan(), dontSendNotification);
+                pan.onValueChange = [this, vp] { vp->setPan ((float) pan.getValue()); };
+                pan.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Pan"); };
+            }
+        for (auto* b : { &muteB, &soloB, &recB, &autoB }) b->quiet = true;   // they sit in pill groups (painted by the header)
         if (isFolder()) { recB.setVisible (false); autoB.setVisible (false); }
         update();
         attachMeter();
@@ -440,19 +457,25 @@ public:
         bool sel = project.selectedTrack.get() == track.get();
         auto col = TrackHelpers::colourOf (*track);
         volume.getProperties().set ("trackColour", (int64) col.getARGB());
+        pan.getProperties().set ("trackColour", (int64) col.getARGB());
         auto indent = depthOf (*track) * 14;
         g.fillAll (sel ? c.headerSel : (isFolder() ? c.bg2 : c.header));
         g.setColour (c.line);
         g.fillRect (0, getHeight() - 1, getWidth(), 1);
         g.setColour (col);
         g.fillRect (indent, 0, 4, getHeight() - 1);
-        // sound passing through: a thin solid level bar along the bottom in the track colour (no glow)
-        if (glow > 0.02f)
+        // M S and R A sit in two dark pill groups (Logic's header look)
+        auto pill = [&] (Component& a, Component& b)
         {
-            auto w = (float) (getWidth() - indent - 4) * jlimit (0.0f, 1.0f, glow);
-            g.setColour (col);
-            g.fillRect ((float) indent + 4.0f, (float) getHeight() - 3.0f, w, 2.0f);
-        }
+            if (! a.isVisible()) return;
+            auto r = a.getBounds().getUnion (b.isVisible() ? b.getBounds() : a.getBounds()).toFloat().expanded (1.5f, 1.0f);
+            g.setColour (Colours::black.withAlpha (ThemeManager::get().isLogicTheme() ? 0.22f : 0.35f));
+            g.fillRoundedRectangle (r, 5.0f);
+            g.setColour (Colours::white.withAlpha (0.05f));
+            g.drawLine (r.getX() + 4, r.getBottom() - 0.5f, r.getRight() - 4, r.getBottom() - 0.5f, 1.0f);
+        };
+        pill (muteB, soloB);
+        pill (recB, autoB);
 
         // the instrument drawn in lines in the track colour (a soft halo when the icon is big)
         {
@@ -544,15 +567,17 @@ public:
         auto nameRow = r.removeFromTop (18);
         nameLabel.setBounds (nameRow.withTrimmedRight (60));
         nameLabel.setFont (FontOptions (small ? 11.5f : 13.0f, Font::bold));
-        if (small) { muteB.setVisible (false); soloB.setVisible (false); recB.setVisible (false); autoB.setVisible (false); volume.setVisible (false); return; }
+        if (small) { muteB.setVisible (false); soloB.setVisible (false); recB.setVisible (false); autoB.setVisible (false); volume.setVisible (false); pan.setVisible (false); return; }
         muteB.setVisible (true); soloB.setVisible (true); recB.setVisible (! isFolder()); autoB.setVisible (! isFolder()); volume.setVisible (true);
         r.removeFromTop (6);
         auto row = r.removeFromTop (18);
-        muteB.setBounds (row.removeFromLeft (22)); row.removeFromLeft (3);
-        soloB.setBounds (row.removeFromLeft (22)); row.removeFromLeft (3);
-        if (recB.isVisible()) { recB.setBounds (row.removeFromLeft (22)); row.removeFromLeft (3); }
-        if (autoB.isVisible()) { autoB.setBounds (row.removeFromLeft (22)); row.removeFromLeft (8); }
-        volume.setBounds (row.withTrimmedRight (10));
+        muteB.setBounds (row.removeFromLeft (21)); row.removeFromLeft (1);
+        soloB.setBounds (row.removeFromLeft (21)); row.removeFromLeft (8);
+        if (recB.isVisible()) { recB.setBounds (row.removeFromLeft (21)); row.removeFromLeft (1); }
+        if (autoB.isVisible()) { autoB.setBounds (row.removeFromLeft (21)); row.removeFromLeft (10); }
+        pan.setVisible (! isFolder() && row.getWidth() > 90);
+        if (pan.isVisible()) { pan.setBounds (row.removeFromRight (34).withSizeKeepingCentre (24, 24).translated (-6, 0)); row.removeFromRight (2); }
+        volume.setBounds (row.withTrimmedRight (pan.isVisible() ? 0 : 10).withSizeKeepingCentre (row.getWidth(), 18));
     }
 
     void mouseDown (const MouseEvent& e) override
@@ -788,7 +813,7 @@ private:
     Rectangle<float> iconArea;
     ComboBox paramBox;
     Array<te::AutomatableParameter*> boxParams;
-    Slider volume;
+    Slider volume, pan;
 
     // live lights
     te::LevelMeasurer* measurer = nullptr;
@@ -823,6 +848,13 @@ private:
         if (next < 0.01f) next = 0.0f;
         bool changed = std::abs (next - glow) > 0.01f;
         glow = next;
+        if (changed) { volume.getProperties().set ("level", glow); volume.repaint(); changed = false; }
+        if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
+            if (auto vp = at->getVolumePlugin())
+            {
+                if (! pan.isMouseButtonDown() && std::abs (pan.getValue() - vp->getPan()) > 1.0e-4) pan.setValue (vp->getPan(), dontSendNotification);
+                if (! volume.isMouseButtonDown() && std::abs (volume.getValue() - vp->getSliderPos()) > 1.0e-4) volume.setValue (vp->getSliderPos(), dontSendNotification);
+            }
         if (recB.getToggleState())
         {
             pulse = 0.5f + 0.5f * std::sin ((float) Time::getMillisecondCounterHiRes() * 0.0042f);

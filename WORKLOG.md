@@ -651,3 +651,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-04: ChannelStrip layoutConsole / paintConsole qayta yozildi: 8 insert + 4 send qator (kerak bo'lsa ko'proq),
   instrument qatori doim joy oladi, paintQuietSlot (faqat birinchi bo'sh slot "+"), cLevelLcd = ikki dB qutichasi,
   cNameRow strip pastida to'liq kenglikda; ConsoleFaderLook drawComboBox — qorong'i shisha pill.
+- 2026-11-04: FlatButton.quiet; TrackHeader: pan Slider (vp->setPan), timer volume/pan sinxron, "level" xossasi kapsulaga;
+  header pastidagi glow chizig'i olib tashlandi. RegionInspector sarlavhasi va checkbox. Logic (Mac mini): mikser X bilan
+  darrov ochiladi (animatsiyasiz), inspektor: bo'limlar chevron bilan, ostida trek + chiqish strip'lari.
