@@ -80,6 +80,7 @@ public:
     MainComponent (Project& p) : project (p), top (p), arrange (p), rack (p), mixer (p), browser (p), piano (p), smart (p),
                                  sideStrip (p, ChannelStrip::Style::mixer), masterStrip (p, ChannelStrip::Style::master)
     {
+        StartupLog::stage ("  window parts made (control bar, arrange, mixer, browser, piano roll)");
         addAndMakeVisible (top);
         addAndMakeVisible (sideStrip);
         addAndMakeVisible (regionInspector);
@@ -6459,6 +6460,7 @@ public:
         laf = std::make_unique<MaxLookAndFeel>();
         LookAndFeel::setDefaultLookAndFeel (laf.get());
         stage ("look and feel (fonts)");
+        StartupLog::stage ("  making the engine...");
         project = std::make_unique<Project>();
         stage ("engine + project");
         auto testMode = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty();

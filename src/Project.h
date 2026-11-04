@@ -14,11 +14,15 @@ class Project : public ChangeBroadcaster,
 public:
     Project()
     {
+        StartupLog::stage ("  engine made (audio device, plugin list, controllers)");
         engine.getPluginManager().createBuiltInType<MonitorPlugin>();
         engine.getPluginManager().createBuiltInType<TransientPlugin>();
         auto& dm = engine.getDeviceManager();
         dm.deviceManager.addChangeListener (&deviceListener);
+        StartupLog::stage ("  audio device: " + (dm.deviceManager.getCurrentAudioDevice() != nullptr ? dm.deviceManager.getCurrentAudioDevice()->getName() : String ("none"))
+                           + ", " + String (engine.getPluginManager().knownPluginList.getNumTypes()) + " plugins known");
         enableAllMidiInputs();
+        StartupLog::stage ("  MIDI inputs on");
 
         lockFile.create();
         startTimer (30 * 1000);   // backup tick (checks interval)
