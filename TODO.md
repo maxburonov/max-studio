@@ -207,3 +207,4 @@
     pitch tracking alohida oqimda). runInBackground() — loyiha almashsa natija tashlanadi. Autosave allaqachon fonda
     (backup + recovery yozuvi Project writer oqimida). Trek paneli kengroq (290 -> 340 px), volume uzunroq.
 87. [ ] (navbatda) Song parts tahlilini fonga o'tkazish (edit'dan ma'lumot nusxasi kerak).
+88. [x] (kodda) Reaper loyihasini import qilish olib tashlandi (foydalanuvchi so'rovi: kerak emas, xalaqit beradi).
