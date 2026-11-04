@@ -186,3 +186,7 @@
 79. [x] (kodda) Option + scroll (Magic Mouse / trackpad) = silliq gorizontal zoom sichqoncha atrofida (eksponensial,
     har kichik delta ishlaydi), Option+Cmd / Option+Shift + scroll = trek balandligi (mayda qadamlar). Mikser ikonkasi
     Logic kabi tekis plitka, Automation va Pan orasida.
+80. [x] (kodda) Option + tepa/past = trek balandligi (sichqoncha ostidagi trek joyida qoladi), Option + chap/o'ng =
+    gorizontal zoom. Ochilishda oxirgi loyiha oyna yasalishidan OLDIN ochiladi (ko'rinishlar ikki marta qurilmaydi).
+    Har ishga tushishda T9/Max Studio/Logs/startup.log — har bosqich qancha vaqt olgani.
+81. [ ] (navbatda) Mac'dagi startup.log bo'yicha sekin ochilish sababini topish (ehtimol 60 ta plaginni yuklash).

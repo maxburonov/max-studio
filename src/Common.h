@@ -145,6 +145,28 @@ namespace TrackPalette
     }
 }
 
+// Startup timing: every launch writes how long each step took to Logs/startup.log on the Max Studio drive
+// (or the app-data folder), so a slow start can be traced to its step
+namespace StartupLog
+{
+    inline void stage (const String& what)
+    {
+        static const double t0 = Time::getMillisecondCounterHiRes();
+        static double last = t0;
+        static int lines = 0;
+        if (++lines > 60) return;            // only the start of the session
+        auto now = Time::getMillisecondCounterHiRes();
+        auto line = String (now - t0, 0).paddedLeft (' ', 6) + " ms  (+" + String (now - last, 0) + ")  " + what;
+        last = now;
+        if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_STARTUP", {}).isNotEmpty()) std::cerr << "STARTUP " << line << std::endl;
+        File drive ("/Volumes/T9/Max Studio/Logs");
+        auto f = drive.isDirectory() ? drive.getChildFile ("startup.log")
+                                     : File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("startup.log");
+        if (lines == 1) f.replaceWithText ("Max Studio " + String (JUCE_APPLICATION_VERSION_STRING) + "  " + Time::getCurrentTime().toString (true, true) + "\n");
+        f.appendText (line + "\n");
+    }
+}
+
 namespace UI
 {
     // Liquid Glass (the Logic Pro 13 / macOS look): a translucent pane - its tint, a soft light at the top, a light

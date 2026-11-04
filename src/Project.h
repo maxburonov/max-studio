@@ -155,10 +155,12 @@ public:
     {
         if (! f.existsAsFile()) return false;
 
+        StartupLog::stage ("open " + f.getFileName() + ": reading + plugins");
         auto newEdit = loadLive (f);
         if (newEdit == nullptr) return false;
-
+        StartupLog::stage ("edit loaded (" + String (te::getAudioTracks (*newEdit).size()) + " tracks), building the views");
         setEdit (std::move (newEdit), f);
+        StartupLog::stage ("views built");
         addRecent (f);
         markSaved();
         return true;

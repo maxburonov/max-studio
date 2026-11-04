@@ -3089,20 +3089,25 @@ public:
         // Settings > Editing > Mouse wheel: "Zoom" swaps the plain wheel and Cmd + wheel
         const bool wheelZooms = Settings::get().getIntValue ("view.wheel", 0) == 1;
         const bool alt = e.mods.isAltDown(), cmd = e.mods.isCommandDown();
-        if ((alt && cmd) || (alt && e.mods.isShiftDown()))
+        const bool vertical = std::abs (w.deltaY) >= std::abs (w.deltaX);
+        if (alt && vertical)
         {
-            // Option + Cmd (or Option + Shift) + wheel: track height, in fine steps (Magic Mouse / trackpad send tiny deltas)
+            // Option + swipe up / down: track height (vertical zoom), in fine steps (Magic Mouse sends tiny deltas)
             trackHAccum += w.deltaY * 120.0f;
             if (std::abs (trackHAccum) >= 1.0f)
             {
+                const int oldH = view.defaultTrackH;
                 view.defaultTrackH = jlimit (28, 220, view.defaultTrackH + (int) trackHAccum);
                 trackHAccum -= (float) (int) trackHAccum;
                 view.heights.clear();
+                // the track under the mouse stays under the mouse
+                auto my = e.getEventRelativeTo (&laneArea).y;
+                view.scrollY = jmax (0, (int) std::round ((view.scrollY + my) * (double) view.defaultTrackH / (double) oldH) - my);
             }
         }
-        else if (alt || cmd != (wheelZooms && ! e.mods.isShiftDown() && std::abs (w.deltaX) <= std::abs (w.deltaY)))
+        else if (alt || cmd != (wheelZooms && ! e.mods.isShiftDown() && vertical))
         {
-            // Option + wheel (as in Logic) or Cmd + wheel: horizontal zoom around the mouse, continuous — every small
+            // Option + swipe left / right, or Cmd + wheel: horizontal zoom around the mouse, continuous — every small
             // Magic Mouse / trackpad delta zooms a little (exponential, so in and out feel the same at any zoom)
             auto mx = (double) e.getEventRelativeTo (&laneArea).x;
             auto anchor = view.xToSec (mx);

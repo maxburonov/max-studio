@@ -6307,8 +6307,11 @@ public:
     const String getApplicationVersion() override    { return JUCE_APPLICATION_VERSION_STRING; }
     bool moreThanOneInstanceAllowed() override       { return true; }   // the plugin-scan helper is a second instance
 
+    static void stage (const char* what) { StartupLog::stage (what); }
+
     void initialise (const String& commandLine) override
     {
+        stage ("initialise");
         SystemStats::setApplicationCrashHandler (CrashTrail::write);
         if (auto lf = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SELFTEST_LOG", {}); lf.isNotEmpty())
             File (lf).appendText ("INIT [" + commandLine + "]\n");
@@ -6327,19 +6330,31 @@ public:
             ThemeManager::get().setMode (th == "logic" ? ThemeManager::Mode::logic : th == "aurora" ? ThemeManager::Mode::aurora : ThemeManager::Mode::dark);
         laf = std::make_unique<MaxLookAndFeel>();
         LookAndFeel::setDefaultLookAndFeel (laf.get());
+        stage ("look and feel (fonts)");
         project = std::make_unique<Project>();
+        stage ("engine + project");
         auto testMode = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty();
-        project->newProject (testMode);          // empty project (demo content only for UI tests)
-        window = std::make_unique<MainWindow> (*project);
-
         auto arg = commandLine.unquoted().trim();
         auto recent = project->getRecent();
-        if (arg.endsWithIgnoreCase (".maxs") && File (arg).existsAsFile())
-            project->openProject (File (arg));
-        else if (! testMode && ! project->crashedLastTime()
-                  && Settings::get().getBoolValue ("reopenLastProject", true)
-                  && ! recent.isEmpty() && File (recent[0]).existsAsFile())
-            project->openProject (File (recent[0]));     // continue where you left off
+        // the project to open: the one double-clicked, else the last one (continue where you left off). It is
+        // opened before the window is made, so the views are built once (not for an empty project first)
+        File toOpen;
+        if (arg.endsWithIgnoreCase (".maxs") && File (arg).existsAsFile()) toOpen = File (arg);
+        else if (! testMode && ! project->crashedLastTime() && Settings::get().getBoolValue ("reopenLastProject", true)
+                 && ! recent.isEmpty() && File (recent[0]).existsAsFile()) toOpen = File (recent[0]);
+        bool opened = false;
+        if (toOpen.existsAsFile())
+        {
+            stage ("opening the project...");
+            opened = project->openProject (toOpen);
+            stage (opened ? "project open" : "project could not be opened");
+        }
+        if (! opened) { project->newProject (testMode); stage ("new project"); }   // empty project (demo content only for UI tests)
+        window = std::make_unique<MainWindow> (*project);
+        stage ("main window");
+        MessageManager::callAsync ([] { stage ("message loop running (window on screen)"); });
+
+        if (opened) {}
         else if (project->crashedLastTime())
         {
             // a plugin may have taken the app down: offer the session with third-party plugins taken out
