@@ -170,3 +170,7 @@
     plitka (TrackIcons::drawTile). Logic Mac mini'da o'rganildi.
 74. [ ] (navbatda) Optimizatsiya: mixer strip'larini qayta qurmaslik, ruler/grid faqat ko'rinadigan qism, taymerlar,
     AI ishlari fonda, autosave fonda. O'lchov: shot "bigperf" (qo'shildi).
+75. [x] (kodda) Mixer oynasi qayta qurildi (Pro Tools uslubi o'rniga): tepada shisha ikonka, insertlar faqat band
+    slotlar + bitta "+", bo'sh qatorlar chizilmaydi (strip'lar baribir bir tekis), ixcham I/O / Auto / Group
+    tugmachalari, katta pan, ikki dB qutichasi (volume / peak), shkalali Liquid Glass fader, R I va M S fader ostida,
+    pastda trek rangidagi nom bloki. Delay-comp va tur qatori olib tashlandi.

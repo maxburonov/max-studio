@@ -648,3 +648,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   quduq + yoy + munchoq; vertikal/gorizontal slayderlar shisha. ConsoleFaderLook glassCap. TrackIcons: lineArt()
   SVG yo'llar (48 birlik), draw(..., glow), drawTile. Konsol strip'ida cIconRow. Logic 12 (Mac mini): ikonkalar chiziqli,
   trek rangida; Light/Dark faqat oyna ramkasini o'zgartiradi.
+- 2026-11-04: ChannelStrip layoutConsole / paintConsole qayta yozildi: 8 insert + 4 send qator (kerak bo'lsa ko'proq),
+  instrument qatori doim joy oladi, paintQuietSlot (faqat birinchi bo'sh slot "+"), cLevelLcd = ikki dB qutichasi,
+  cNameRow strip pastida to'liq kenglikda; ConsoleFaderLook drawComboBox — qorong'i shisha pill.

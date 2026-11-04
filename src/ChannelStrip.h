@@ -169,13 +169,15 @@ struct ConsoleFaderLook : public LookAndFeel_V4
     }
     void drawComboBox (Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box) override
     {
+        // a quiet pill: dark glass, a hairline of light at the bottom, a small chevron
         auto r = Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
-        g.setColour (box.isMouseOver (true) ? Colour (0xff585858) : Colour (0xff494949));
-        g.fillRoundedRectangle (r, 3.0f);
-        g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (r, 3.0f, 1.0f);
+        g.setColour (Colours::black.withAlpha (box.isMouseOver (true) ? 0.30f : 0.40f));
+        g.fillRoundedRectangle (r, 4.0f);
+        g.setColour (Colours::white.withAlpha (0.07f));
+        g.drawLine (r.getX() + 4, r.getBottom() - 0.5f, r.getRight() - 4, r.getBottom() - 0.5f, 1.0f);
         Path p; auto ax = (float) w - 8.0f, ay = h * 0.5f;
-        p.addTriangle (ax - 3.0f, ay - 1.5f, ax + 3.0f, ay - 1.5f, ax, ay + 2.5f);
-        g.setColour (Colours::white.withAlpha (0.6f)); g.fillPath (p);
+        p.startNewSubPath (ax - 2.5f, ay - 1.2f); p.lineTo (ax, ay + 1.3f); p.lineTo (ax + 2.5f, ay - 1.2f);
+        g.setColour (Colours::white.withAlpha (0.5f)); g.strokePath (p, PathStrokeType (1.2f, PathStrokeType::curved, PathStrokeType::rounded));
     }
 
     int getSliderThumbRadius (Slider&) override { return 15; }
@@ -520,6 +522,8 @@ public:
                     g.drawText (name, tr.toNearestInt(), Justification::centred, true);
                 }
             }
+            else if (style == Style::mixer && ! isMaster)
+                paintQuietSlot (g, s.area, s.slot == firstFreeSlot (), s.area.contains (getMouseXYRelative()) && isMouseOver (true));
             else
                 paintEmptySlot (g, s.area, s.isInstrument ? String()
                                                          : (style == Style::side ? String() : String (s.slot)),
@@ -535,6 +539,13 @@ public:
         // sends
         for (auto& sr : sendRects)
         {
+            if (sr.plugin == nullptr && style == Style::mixer && ! isMaster)
+            {
+                bool firstFree = true;
+                for (auto& o : sendRects) if (o.plugin == nullptr) { firstFree = &o == &sr; break; }
+                paintQuietSlot (g, sr.area, firstFree, sr.area.contains (getMouseXYRelative()) && isMouseOver (true));
+                continue;
+            }
             if (sr.plugin == nullptr) { paintEmptySlot (g, sr.area, style == Style::side ? String ("+ send") : String::charToString ((juce_wchar) ('A' + sr.index)), sr.area.contains (getMouseXYRelative()) && isMouseOver (true)); continue; }
             // the row (bus letter + name) and, apart from it, the send knob. The level shows in the row while the
             // knob is turned or under the mouse (Logic shows it the same way); a pre-fader send has a yellow letter
@@ -1510,6 +1521,27 @@ private:
         if (hover) { g.setColour (c.text); g.setFont (FontOptions (12.0f, Font::bold)); g.drawText ("+", area, Justification::centred); }
     }
 
+    // the first insert slot after the last plugin (where a new one goes)
+    int firstFreeSlot() const
+    {
+        int last = 0;
+        for (auto& sl : slotRects) if (sl.plugin != nullptr && ! sl.isInstrument) last = jmax (last, sl.slot);
+        return last + 1;
+    }
+
+    // a console slot with nothing in it: nothing at all, apart from the next free one (a faint "+") and hover
+    void paintQuietSlot (Graphics& g, Rectangle<int> area, bool next, bool hover)
+    {
+        auto sr = area.toFloat().reduced (0.5f);
+        if (! next && ! hover) return;
+        g.setColour (Colours::black.withAlpha (hover ? 0.30f : 0.18f));
+        g.fillRoundedRectangle (sr, 4.0f);
+        g.setColour (Colours::white.withAlpha (hover ? 0.30f : 0.10f));
+        g.drawRoundedRectangle (sr, 4.0f, 0.8f);
+        g.setColour (Colours::white.withAlpha (hover ? 0.85f : 0.35f)); g.setFont (FontOptions (11.0f, Font::bold));
+        g.drawText ("+", area, Justification::centred);
+    }
+
     Rectangle<int> nameArea() const
     {
         return getLocalBounds().reduced (style == Style::mixer ? 4 : 5).removeFromTop (style == Style::master ? 26 : (style == Style::mixer ? 18 : 22));
@@ -1573,99 +1605,86 @@ private:
     void layoutConsole()
     {
         slotRects.clear(); sendRects.clear();
-        auto r = getLocalBounds().reduced (3, 2);
+        auto r = getLocalBounds().reduced (4, 2);
         if (project.getEditPtr() == nullptr || currentTrack == nullptr) return;
-        const int rowH = 15, lbl = 12, ctl = 17;
+        const int rowH = 17, ctl = 17;
 
-        cColTop = r.removeFromTop (5); r.removeFromTop (3);
-        cIconRow = r.getHeight() > 600 ? r.removeFromTop (26) : Rectangle<int>();   // the track icon (a glass tile)
-        if (! cIconRow.isEmpty()) r.removeFromTop (2);
-        cColBot = r.removeFromBottom (5); r.removeFromBottom (3);
-
-        // bottom block (from the bottom up): comments, delay comp, name, type, level read-out
-        bool roomy = r.getHeight() > 820;
-        if (roomy) { commentEd.setVisible (true); commentEd.setBounds (r.removeFromBottom (40)); r.removeFromBottom (3); }
+        cColTop = r.removeFromTop (3); r.removeFromTop (6);
+        cIconRow = r.removeFromTop (28); r.removeFromTop (6);
+        // bottom (from the bottom up): name block in the track colour, comments when there is room
+        cColBot = {};
+        cNameRow = r.removeFromBottom (24).expanded (4, 0).withBottom (getHeight()); r.removeFromBottom (6);
+        bool roomy = r.getHeight() > 860;
+        if (roomy) { commentEd.setVisible (true); commentEd.setBounds (r.removeFromBottom (34)); r.removeFromBottom (6); }
         else commentEd.setVisible (false);
-        cDlyBox = r.removeFromBottom (42); r.removeFromBottom (3);
-        cNameRow = r.removeFromBottom (18); r.removeFromBottom (2);
-        cTypeRow = r.removeFromBottom (13); r.removeFromBottom (2);
-        cLevelLcd = r.removeFromBottom (17); r.removeFromBottom (4);
+        cDlyBox = {}; cTypeRow = {};
         dbLabel.setVisible (false);
+        // under the fader: R I (audio tracks), M S
+        {
+            auto row = r.removeFromBottom (20); auto w = row.getWidth() / 2;
+            muteB.setBounds (row.removeFromLeft (w).reduced (2, 0)); soloB.setBounds (row.reduced (2, 0));
+        }
+        r.removeFromBottom (4);
+        {
+            auto row = r.removeFromBottom (18).reduced (8, 0); auto w = row.getWidth() / 2;
+            recB.setBounds (row.removeFromLeft (w).reduced (2, 0)); inB.setBounds (row.reduced (2, 0));
+        }
+        r.removeFromBottom (6);
 
-        // inserts: instrument first, then numbered slots
         auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
         int lastSlot = slots.isEmpty() ? 0 : slots.getLast().first;
         int numSends = 0;
         for (auto p : currentTrack->pluginList.getPlugins()) if (dynamic_cast<te::AuxSendPlugin*> (p)) ++numSends;
-        // console proportions: the fader block is about a third of the strip (150-260 px);
-        // the rest is a FIXED number of insert / send rows that depends only on the strip height,
-        // so moving a plugin to another slot never makes the strip jump
-        const int fixed = 236;                                   // labels, I/O, auto, group, pan, I R, S M
-        const int avail = r.getHeight() - fixed;
-        const int faderH = jlimit (150, 260, (int) (avail * 0.34f));
-        const int rowsRoom = jmax (4, (avail - faderH) / (rowH + 1) - 1);   // -1: the instrument row
-        int fxRows = jlimit (2, 16, (int) std::round (rowsRoom * 0.6));
-        int sendRows = jlimit (2, 12, rowsRoom - fxRows);
-        if (fxRows + sendRows < rowsRoom) fxRows = jmin (16, rowsRoom - sendRows);
-        // a plugin in a slot further down than there are rows: borrow rows from the sends (the total stays)
-        if (lastSlot + 1 > fxRows) { auto need = jmin (16, lastSlot + 1) - fxRows;     // always one free slot after the last plugin
-            auto give = jmin (need, jmax (0, sendRows - jmax (2, numSends))); fxRows += give; sendRows -= give; }
-        if (numSends > sendRows) sendRows = jmin (12, numSends);
-
-        cLblIns = r.removeFromTop (lbl);
+        // the same number of rows on every strip, so strips line up (8 inserts, 4 sends; more only when a strip
+        // needs them); empty rows draw nothing, and the fader gets the rest of the height
+        int fxRows = jmax (8, jmin (16, lastSlot + 1));
+        int sendRows = jmax (4, jmin (12, numSends + 1));
+        cLblIns = {};
         {
+            // the instrument row is always there (empty on audio tracks) so the inserts line up across strips
             Slot sl; sl.area = r.removeFromTop (rowH); sl.plugin = TrackHelpers::findInstrument (currentTrack.get()); sl.isInstrument = true; sl.slot = 0;
-            slotRects.add (sl); r.removeFromTop (1);
+            if (sl.plugin != nullptr) slotRects.add (sl);
+            r.removeFromTop (2);
         }
         for (int i = 1; i <= fxRows; ++i)
         {
             Slot sl; sl.slot = i; sl.area = r.removeFromTop (rowH);
             for (auto& x : slots) if (x.first == i) sl.plugin = x.second;
-            slotRects.add (sl); r.removeFromTop (1);
+            slotRects.add (sl); r.removeFromTop (2);
         }
-        r.removeFromTop (3);
-        cLblSends = r.removeFromTop (lbl);
+        r.removeFromTop (6);
+        cLblSends = {};
         {
             int idx = 0;
             for (auto p : currentTrack->pluginList.getPlugins())
                 if (auto send = dynamic_cast<te::AuxSendPlugin*> (p))
                 {
-                    Send sd; sd.area = r.removeFromTop (rowH + 5); sd.plugin = send; sd.index = idx++;
+                    Send sd; sd.area = r.removeFromTop (rowH + 3); sd.plugin = send; sd.index = idx++;
                     sd.name = project.getEdit().getAuxBusName (send->getBusNumber());
                     if (sd.name.isEmpty()) sd.name = "Bus " + String (send->getBusNumber() + 1);
                     sd.level = UI::dbToString (send->getGainDb());
-                    sendRects.add (sd); r.removeFromTop (1);
+                    sendRects.add (sd); r.removeFromTop (2);
                 }
-            while (idx < sendRows) { Send sd; sd.area = r.removeFromTop (rowH); sd.index = idx++; sendRects.add (sd); r.removeFromTop (1); }
+            while (idx < sendRows) { Send sd; sd.area = r.removeFromTop (rowH); sd.index = idx++; sendRects.add (sd); r.removeFromTop (2); }
         }
-        r.removeFromTop (3);
-        cLblIO = r.removeFromTop (lbl);
-        inputBox.setBounds (r.removeFromTop (ctl)); r.removeFromTop (2);
+        r.removeFromTop (8);
+        cLblIO = {}; cLblAuto = {};
+        inputBox.setBounds (r.removeFromTop (ctl)); r.removeFromTop (3);
         outB.setBounds (r.removeFromTop (ctl)); r.removeFromTop (3);
-        cLblAuto = r.removeFromTop (lbl);
-        autoBox.setBounds (r.removeFromTop (ctl)); r.removeFromTop (4);
-        groupBox.setBounds (r.removeFromTop (ctl)); r.removeFromTop (3);
-        pan.setBounds (r.removeFromTop (34).withSizeKeepingCentre (32, 32));
-        cPanLcd = r.removeFromTop (13).reduced (4, 0); r.removeFromTop (4);
-        {
-            auto row = r.removeFromTop (20).reduced (6, 0); auto w = row.getWidth() / 2;
-            inB.setBounds (row.removeFromLeft (w).reduced (3, 1)); recB.setBounds (row.reduced (3, 1));
-        }
-        r.removeFromTop (3);
-        {
-            auto row = r.removeFromTop (20).reduced (6, 0); auto w = row.getWidth() / 2;
-            soloB.setBounds (row.removeFromLeft (w).reduced (3, 1)); muteB.setBounds (row.reduced (3, 1));
-        }
-        r.removeFromTop (6);
+        autoBox.setBounds (r.removeFromTop (ctl)); r.removeFromTop (3);
+        groupBox.setBounds (r.removeFromTop (ctl)); r.removeFromTop (8);
+        pan.setBounds (r.removeFromTop (40).withSizeKeepingCentre (38, 38));
+        cPanLcd = {}; r.removeFromTop (6);
+        cLevelLcd = r.removeFromTop (18); r.removeFromTop (8);
 
         // fader zone: dB scale | fader | meter | meter scale
         auto z = r;
-        auto groupW = 16 + 24 + 4 + 10 + 16;
+        auto groupW = 18 + 28 + 6 + 10 + 16;
         z = z.withSizeKeepingCentre (jmin (z.getWidth(), groupW), z.getHeight());
-        cFaderScale = z.removeFromLeft (16);
-        fader.setBounds (z.removeFromLeft (24));
-        z.removeFromLeft (4);
-        cMeterBox = z.removeFromLeft (10).reduced (0, 15);
+        cFaderScale = z.removeFromLeft (18);
+        fader.setBounds (z.removeFromLeft (28));
+        z.removeFromLeft (6);
+        cMeterBox = z.removeFromLeft (10).reduced (0, 17);
         meter.showScale = false;
         meter.setBounds (cMeterBox);
         cMeterScale = z.removeFromLeft (16).withY (cMeterBox.getY()).withHeight (cMeterBox.getHeight());
@@ -1677,119 +1696,79 @@ private:
         auto& c = P();
         auto b = getLocalBounds().toFloat();
         auto col = currentTrack ? TrackHelpers::colourOf (*currentTrack) : c.bg4;
+        const bool greyTheme = ThemeManager::get().isLogicTheme();
         {
-            // Logic Pro mixer strip: grey #4b4b4b on the #535353 mixer (Studio Grey), #1d1d1d on #171717 (Dark)
-            const bool greyTheme = ThemeManager::get().isLogicTheme();
-            ColourGradient bg (greyTheme ? Colour (0xff4e4e4e) : Colour (0xff1f1f1f), 0, 0,
-                               greyTheme ? Colour (0xff484848) : Colour (0xff1b1b1b), 0, b.getBottom(), false);
-            g.setGradientFill (bg);
+            // the strip: Logic's greys (#4b4b4b on the #535353 mixer / #1d1d1d on #171717), a little light at the top,
+            // hairline separators; the selected strip is a shade lighter with a light edge
+            auto top = greyTheme ? Colour (0xff525252) : Colour (0xff222222);
+            auto bot = greyTheme ? Colour (0xff474747) : Colour (0xff1a1a1a);
+            if (selected) { top = top.brighter (0.10f); bot = bot.brighter (0.10f); }
+            g.setGradientFill (ColourGradient (top, 0, 0, bot, 0, b.getBottom(), false));
             g.fillRect (b);
-            g.setColour (selected ? c.accent.withAlpha (0.7f) : Colours::black.withAlpha (0.55f));
-            g.drawRect (b, selected ? 1.5f : 1.0f);
-            g.setColour (Colours::white.withAlpha (0.05f)); g.fillRect (b.getX() + 1, b.getY() + 1, 1.0f, b.getHeight() - 2);
+            g.setColour (Colours::black.withAlpha (greyTheme ? 0.35f : 0.6f)); g.fillRect (b.getRight() - 1.0f, 0.0f, 1.0f, b.getHeight());
+            g.setColour (Colours::white.withAlpha (greyTheme ? 0.07f : 0.04f)); g.fillRect (b.getX(), 0.0f, 1.0f, b.getHeight());
+            if (selected) { g.setColour (Colours::white.withAlpha (0.25f)); g.drawRect (b, 1.0f); }
         }
-
-        g.setColour (col); g.fillRoundedRectangle (cColTop.toFloat(), 1.5f); g.fillRoundedRectangle (cColBot.toFloat(), 1.5f);
+        g.setColour (col); g.fillRect (cColTop.toFloat().withX (0).withWidth (b.getWidth()));
         if (! cIconRow.isEmpty() && currentTrack != nullptr)
-            TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), cIconRow.toFloat().withSizeKeepingCentre (24.0f, 24.0f), col);
-
-        auto label = [&] (Rectangle<int> r, const String& t)
-        {
-            g.setColour (Colours::white.withAlpha (0.55f)); g.setFont (FontOptions (8.5f, Font::bold));
-            g.drawText (t, r, Justification::centred);
-        };
-        label (cLblIns, String (juce::CharPointer_UTF8 ("INSERTS")));
-        label (cLblSends, "SENDS");
-        label (cLblIO, "I / O");
-        label (cLblAuto, "AUTO");
+            TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), cIconRow.toFloat().withSizeKeepingCentre (28.0f, 28.0f), col);
         paintSlotsAndSends (g);
 
-        auto lcd = [&] (Rectangle<int> r)
+        auto box = [&] (Rectangle<float> r)
         {
-            g.setColour (Colour (0xff0b0c0d)); g.fillRoundedRectangle (r.toFloat(), 3.0f);
-            g.setColour (Colours::black.withAlpha (0.8f)); g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 3.0f, 1.0f);
+            g.setColour (Colours::black.withAlpha (greyTheme ? 0.42f : 0.55f)); g.fillRoundedRectangle (r, 4.0f);
+            g.setColour (Colours::white.withAlpha (0.06f)); g.drawLine (r.getX() + 3, r.getBottom() - 0.5f, r.getRight() - 3, r.getBottom() - 0.5f, 1.0f);
         };
-        auto green = Colour (0xff47e07a);
-
-        // pan read-out:  < 30   > 0 <   30 >
-        lcd (cPanLcd);
-        if (volume)
+        // dB boxes under the pan: fader level | peak (green, yellow near 0, red over)
         {
-            auto pv = roundToInt (volume->getPan() * 100.0f);
-            String t = pv == 0 ? String (juce::CharPointer_UTF8 ("\xe2\x96\xb8 0 \xe2\x97\x82")) : (pv < 0 ? String (juce::CharPointer_UTF8 ("\xe2\x97\x82 ")) + String (-pv) : String (pv) + String (juce::CharPointer_UTF8 (" \xe2\x96\xb8")));
-            g.setFont (FontOptions (9.0f, Font::bold));
-            g.setColour (green.withAlpha (0.65f)); g.drawText ("pan", cPanLcd.reduced (4, 0), Justification::centredLeft);
-            g.setColour (green); g.drawText (t, cPanLcd.reduced (4, 0), Justification::centredRight);
+            auto lr = cLevelLcd.toFloat();
+            auto left = lr.removeFromLeft (lr.getWidth() * 0.5f - 1.5f); lr.removeFromLeft (3.0f);
+            box (left); box (lr);
+            g.setFont (FontOptions (10.5f).withStyle ("Regular"));
+            g.setColour (c.text);
+            if (volume) g.drawText (UI::dbToString (volume->getVolumeDb()), left, Justification::centred);
+            auto pk = meter.getPeakDb();
+            g.setColour (pk > 0.0f ? Colour (0xffff5a4e) : pk > -3.0f ? Colour (0xfff0c94d) : Colour (0xff5fd47a));
+            g.drawText (pk > -99.0f ? String (pk, 1) : String ("-inf"), lr, Justification::centred);
         }
 
-        // fader dB scale (positions taken from the fader itself)
+        // fader dB scale: ticks and numbers, 0 stronger
         g.setFont (FontOptions (8.0f));
-        const float marks[] = { 12, 6, 0, -5, -10, -15, -20, -30, -40, -60 };
+        const float marks[] = { 6, 0, -6, -12, -18, -24, -30, -40, -60 };
         float lastY = -100.0f;
         for (auto db : marks)
         {
             auto y = (float) fader.getY() + (float) fader.getPositionOfValue (te::decibelsToVolumeFaderPosition (db));
-            if (y - lastY < 10.5f) continue;          // too close to the previous mark at this height
+            if (y - lastY < 11.0f) continue;
             lastY = y;
-            g.setColour (db == 0 ? Colours::white.withAlpha (0.85f) : Colours::white.withAlpha (0.5f));
-            g.drawText (String (std::abs ((int) db)), Rectangle<float> ((float) cFaderScale.getX(), y - 5, (float) cFaderScale.getWidth() - 3, 10), Justification::centredRight);
-            g.setColour (Colours::white.withAlpha (0.18f));
-            g.fillRect ((float) cFaderScale.getRight() - 2, y - 0.5f, 3.0f, 1.0f);
-        }
-        {
-            auto y = (float) fader.getY() + (float) fader.getPositionOfValue (0.0);
-            g.setColour (Colours::white.withAlpha (0.5f));
-            g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x88\x9e")), Rectangle<float> ((float) cFaderScale.getX(), y - 6, (float) cFaderScale.getWidth() - 3, 10), Justification::centredRight);
+            const bool unity = db == 0;
+            g.setColour (Colours::white.withAlpha (unity ? 0.9f : 0.45f));
+            g.setFont (FontOptions (unity ? 8.5f : 8.0f, unity ? Font::bold : Font::plain));
+            g.drawText (unity ? String ("0") : String ((int) db), Rectangle<float> ((float) cFaderScale.getX() - 4, y - 5, (float) cFaderScale.getWidth() - 2, 10), Justification::centredRight);
+            g.setColour (Colours::white.withAlpha (unity ? 0.8f : 0.25f));
+            g.fillRect ((float) cFaderScale.getRight() - (unity ? 5.0f : 3.0f), y - (unity ? 0.75f : 0.5f), unity ? 6.0f : 4.0f, unity ? 1.5f : 1.0f);
         }
         // meter scale on the right
-        const int mticks[] = { 0, 5, 10, 15, 20, 25, 30, 40, 50 };
+        g.setFont (FontOptions (7.5f));
+        const int mticks[] = { 0, 6, 12, 18, 24, 36, 48, 60 };
         auto mb = cMeterBox.toFloat();
         for (auto d : mticks)
         {
             auto y = LevelMeter::dbToY ((float) -d, mb);
-            g.setColour (d == 0 ? c.red.withAlpha (0.9f) : Colours::white.withAlpha (0.45f));
+            g.setColour (Colours::white.withAlpha (d == 0 ? 0.75f : 0.4f));
             g.drawText (String (d), Rectangle<float> ((float) cMeterScale.getX() + 3, y - 5, (float) cMeterScale.getWidth() - 3, 10), Justification::centredLeft);
         }
 
-        // level read-out: fader dB on the left, peak on the right (red over 0)
-        lcd (cLevelLcd);
-        g.setFont (FontOptions (10.0f, Font::bold));
-        g.setColour (green);
-        if (volume) g.drawText (UI::dbToString (volume->getVolumeDb()), cLevelLcd.reduced (5, 0), Justification::centredLeft);
-        auto pk = meter.getPeakDb();
-        g.setColour (pk > 0.0f ? c.red : green.withAlpha (0.7f));
-        g.drawText (pk > -99.0f ? String (pk, 1) : String ("-inf"), cLevelLcd.reduced (5, 0), Justification::centredRight);
-
-        // track type + output
-        auto type = currentTrack == nullptr ? String() : (TrackHelpers::roleOf (*currentTrack) == "bus" ? String ("bus")
-                     : (TrackHelpers::findInstrument (currentTrack.get()) != nullptr ? String ("inst") : String ("audio")));
-        g.setColour (Colours::white.withAlpha (0.45f)); g.setFont (FontOptions (8.5f));
-        g.drawText (type, cTypeRow, Justification::centred);
-
-        // name button
-        // (Logic Pro: the name sits on a block of the track's colour; selected = a white frame)
+        // name block in the track colour across the strip's foot
         {
-            auto nc = currentTrack != nullptr ? TrackHelpers::colourOf (*currentTrack) : Colour (0xff4c4c4c);
-            g.setColour (nc); g.fillRoundedRectangle (cNameRow.toFloat(), 3.0f);
-            if (selected) { g.setColour (Colours::white); g.drawRoundedRectangle (cNameRow.toFloat().reduced (0.75f), 3.0f, 1.5f); }
-            g.setColour (nc.getPerceivedBrightness() > 0.62f ? Colour (0xff141414) : Colours::white);
-            g.setFont (FontOptions (10.5f, Font::bold));
-            g.drawText (getName(), cNameRow.reduced (3, 0), Justification::centred, true);
+            auto nr = cNameRow.toFloat();
+            g.setGradientFill (ColourGradient (col.brighter (0.12f), 0, nr.getY(), col, 0, nr.getBottom(), false));
+            g.fillRect (nr);
+            g.setColour (Colours::white.withAlpha (0.25f)); g.fillRect (nr.withHeight (1.0f));
+            g.setColour (col.getPerceivedBrightness() > 0.68f ? Colour (0xff141414) : Colours::white);
+            g.setFont (FontOptions (11.0f, Font::bold));
+            g.drawText (getName(), nr.reduced (4, 0), Justification::centred, true);
         }
-
-        // delay compensation view
-        lcd (cDlyBox);
-        auto dl = cDlyBox.reduced (5, 2);
-        auto line = [&] (const String& k, int v)
-        {
-            auto rr = dl.removeFromTop (dl.getHeight() / 3 + 1);
-            g.setFont (FontOptions (8.5f, Font::bold));
-            g.setColour (green.withAlpha (0.65f)); g.drawText (k, rr, Justification::centredLeft);
-            g.setColour (green); g.drawText (String (v), rr, Justification::centredRight);
-        };
-        line ("dly", latencySamples);
-        line ("+/-", 0);
-        line ("cmp", compSamples);
     }
 
     void bindVolume (te::VolumeAndPanPlugin& vp)
