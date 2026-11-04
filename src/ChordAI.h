@@ -279,6 +279,7 @@ namespace ChordAI
             {
                 const int majS[7] = { 0, 2, 4, 5, 7, 9, 11 }, minS[7] = { 0, 2, 3, 5, 7, 8, 10 };
                 for (int i = 0; i < 7; ++i) diatonic[(size_t) ((out.keyRoot + (out.keyMinor ? minS[i] : majS[i])) % 12)] = true;
+                if (out.keyMinor) diatonic[(size_t) ((out.keyRoot + 11) % 12)] = true;    // minor keys raise the 7th (B major in E minor)
             }
 
             // emissions
@@ -314,18 +315,20 @@ namespace ChordAI
                         float bassRoot = bsSum > 0 ? bs[(size_t) r] / bsSum : 0.0f;
                         float bassTone = 0;
                         if (bsSum > 0) for (auto iv : Q[q].iv) bassTone = std::max (bassTone, bs[(size_t) ((r + iv) % 12)] / bsSum);
-                        sc += 0.45f * bassRoot + 0.06f * bassTone + Q[q].prior;
+                        sc += 0.85f * bassRoot + 0.06f * bassTone + Q[q].prior;
                         // the key: a chord whose notes all belong to it is more likely (it decides F#m vs F# when a
                         // power chord leaves the third out); every note outside the key costs a little
                         { int outKey = 0; for (auto iv : Q[q].iv) if (! diatonic[(size_t) ((r + iv) % 12)]) ++outKey;
-                          sc += outKey == 0 ? 0.03f : -0.03f * (float) outKey; }
+                          sc += outKey == 0 ? 0.03f : -0.03f * (float) outKey;
+                          // in a minor key the chord on the 5th is usually major (V, V7): B, not Bm, in E minor
+                          if (out.keyMinor && r == (out.keyRoot + 7) % 12 && (q == 0 || q == 2)) sc += 0.05f; }
                         em[s][(size_t) (r * (int) Q.size() + (int) q)] = silent ? -1.0f : sc;
                     }
                 em[s][(size_t) NC] = silent ? 1.0f : 0.25f;
             }
 
             // Viterbi over half beats: staying is free, a change costs; a change off the beat costs more
-            const float beta = 12.0f, change = 2.2f, offBeat = 1.6f, barBonus = 0.4f;
+            const float beta = 12.0f, change = 5.0f, offBeat = 2.5f, barBonus = 1.0f;
             std::vector<std::vector<int>> back (S, std::vector<int> ((size_t) nStates, 0));
             std::vector<float> score ((size_t) nStates), next ((size_t) nStates);
             for (int k = 0; k < nStates; ++k) score[(size_t) k] = beta * em[0][(size_t) k];

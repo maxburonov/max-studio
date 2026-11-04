@@ -58,7 +58,8 @@ namespace Prefs
         };
 
         //============================================================================== General
-        add (toggle ("reopenLastProject", "General", "Startup", "Open the last project on start", "Off: Max Studio starts with a new, empty project", true));
+        add (choice ("startup.mode", "General", "Startup", "When Max Studio starts", "A new empty project, the project you had open last, or a list to choose from",
+                     { "New empty project", "Last project", "Ask (recent projects)" }, 0));
         add (toggle ("project.quicklook", "General", "Saving", "Quick Look preview of projects",
                      "Space on a project in Finder plays its first 30 s and shows the arrangement (like Logic)", true));
         add (number ("recent.count", "General", "Startup", "Recent projects to remember", "How many projects File > Open Recent lists", 12, 0, 30, 1, "projects"));

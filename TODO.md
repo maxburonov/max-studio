@@ -196,3 +196,10 @@
     (60 trekda ~250 ms -> ~13 ms). Pre-roll: Record o'ng tugma > Pre-roll 1/2/4 takt (yozuv boshi yashirin saqlanadi).
     Avtomatsiya qatorida Read / Touch / Latch / Write tugmasi (Logic ranglari); avtomatsiya menyusida "Steps" (pog'onali)
     va "Smooth".
+84. [x] (kodda) Ishga tushganda: Settings > General > Startup — "New empty project" (sukut), "Last project",
+    "Ask (recent projects)". Menyu bar Logic kabi: File, Edit (+ Region), Track, Navigate, Record (count-in, pre-roll,
+    punch, takes), Mix, View, Window, Help. Popup menyular shaffof shisha, yumaloq burchak va ko'k yumaloq tanlov.
+    Trek sarlavhasida volume kapsulasi va tutqich kattaroq.
+85. [x] (kodda) Akkordlar 3 qo'shiqda (Logic MIDI bilan): Insomniac 92%, Voyage 86%, Doostet 52% (root+maj/min).
+    Minor kalitda V akkord major (B in Em), bas og'irligi 0.85, akkord almashish jarimasi kuchliroq (melodiya
+    yarim zarbda akkordni almashtirmasin).

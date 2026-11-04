@@ -108,7 +108,7 @@ public:
         };
         top.lcd.onKeyClicked = [this] { showKeyMenu(); };
         top.lcd.getGrid = [this] { return arrange.view.gridBeats; };
-        ClipView::itemMenu = [this] { return getMenuForIndex (4, "Item"); };
+        ClipView::itemMenu = [this] { return legacyMenu (4); };
         top.onToggleCycle = [this] { toggleCycle(); };
         ChannelStrip::onStream = [] { StreamWindow::show(); };
         ChannelStrip::isStreaming = [] { return StreamNet::Server::get().isRunning(); };
@@ -5717,7 +5717,8 @@ public:
     StringArray getMenuBarNames() override
     {
         // the last entry shows the audio sample rate ([48 kHz]); its menu switches it
-        return { "File", "Edit", "View", "Insert", "Item", "Track", "Options", "Actions", "Window", "Help", sampleRateTitle() };
+        // Logic Pro's menu bar (the sample rate at the end switches the audio rate)
+        return { "File", "Edit", "Track", "Navigate", "Record", "Mix", "View", "Window", "Help", sampleRateTitle() };
     }
 
     String sampleRateTitle() const
@@ -5750,9 +5751,91 @@ public:
         return m;
     }
 
+    // the menus, in Logic's order; their content comes from the earlier menus (legacyMenu) plus the commands
+    // Logic keeps under Navigate / Record / Mix
     PopupMenu getMenuForIndex (int index, const String&) override
     {
-        if (index == 10) return sampleRateMenu();
+        PopupMenu m;
+        auto add = [&] (int id) { m.addCommandItem (&commands, id); };
+        switch (index)
+        {
+            case 0: return legacyMenu (0);                                   // File
+            case 1:                                                          // Edit (+ region functions)
+                m = legacyMenu (1);
+                m.addSeparator();
+                m.addSubMenu ("Region", legacyMenu (4));
+                return m;
+            case 2:                                                          // Track
+                m = legacyMenu (3);
+                m.addSeparator();
+                {
+                    auto src = legacyMenu (5);
+                    for (PopupMenu::MenuItemIterator it (src); it.next();) m.addItem (it.getItem());
+                }
+                return m;
+            case 3:                                                          // Navigate
+                add (Cmd::goStart); add (Cmd::goEnd); add (Cmd::rewindBar); add (Cmd::forwardBar);
+                m.addSeparator(); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::addMarker);
+                m.addSeparator(); add (Cmd::toggleLoop); add (Cmd::loopToMarquee); add (Cmd::cycleToSelection);
+                m.addSeparator(); add (Cmd::prevTrack); add (Cmd::nextTrack); add (Cmd::prevClip); add (Cmd::nextClip);
+                add (Cmd::prevTransient); add (Cmd::nextTransient);
+                return m;
+            case 4:                                                          // Record
+            {
+                add (Cmd::record); add (Cmd::playStop); m.addSeparator();
+                add (Cmd::toggleClick); add (Cmd::tapTempo);
+                auto& e = project.getEdit();
+                PopupMenu ci;
+                auto cur = e.getCountInMode();
+                auto c = [&] (const String& n, te::Edit::CountIn v) { ci.addItem (n, true, cur == v, [this, v] { project.getEdit().setCountInMode (v); }); };
+                c ("None", te::Edit::CountIn::none); c ("1 beat", te::Edit::CountIn::oneBeat); c ("2 beats", te::Edit::CountIn::twoBeat);
+                c ("1 bar", te::Edit::CountIn::oneBar); c ("2 bars", te::Edit::CountIn::twoBar);
+                m.addSubMenu ("Count-in", ci);
+                PopupMenu pr;
+                auto preRoll = (int) e.state.getProperty ("maxPreRoll", 0);
+                for (int bars : { 0, 1, 2, 4 })
+                    pr.addItem (bars == 0 ? String ("Off") : String (bars) + (bars == 1 ? " bar" : " bars"), true, preRoll == bars,
+                                [this, bars] { project.getEdit().state.setProperty ("maxPreRoll", bars, nullptr); });
+                m.addSubMenu ("Pre-roll", pr);
+                m.addItem ("Punch in/out (record only inside the cycle)", true, e.recordingPunchInOut.get(), [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); });
+                m.addSeparator();
+                m.addItem ("Capture MIDI (keep what was just played)", [this] { captureMidi(); });
+                add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes);
+                m.addItem (String (juce::CharPointer_UTF8 ("Comp takes\xe2\x80\xa6")), [this] { showCompEditor(); });
+                return m;
+            }
+            case 5:                                                          // Mix
+            {
+                add (Cmd::showMixer); add (Cmd::quickFx); add (Cmd::showRouting); add (Cmd::monoMaster);
+                m.addSeparator(); add (Cmd::toggleAutomation); add (Cmd::automateLastTouched);
+                m.addSeparator(); add (Cmd::bounceInPlace); add (Cmd::render);
+                return m;
+            }
+            case 6:                                                          // View (+ options, grid)
+                m = legacyMenu (2);
+                m.addSeparator();
+                m.addSubMenu ("Grid, snap and options", legacyMenu (6));
+                return m;
+            case 7:                                                          // Window
+                m = legacyMenu (8);
+                m.addSeparator();
+                {
+                    // from the old Actions menu: the action list and Key Shortcuts (the transport is under Navigate / Record)
+                    auto src = legacyMenu (7);
+                    for (PopupMenu::MenuItemIterator it (src); it.next();)
+                        if (it.getItem().commandManager == nullptr || it.getItem().itemID == Cmd::actionList) m.addItem (it.getItem());
+                }
+                add (Cmd::settings);
+                return m;
+            case 8: return legacyMenu (9);                                   // Help
+            case 9: return sampleRateMenu();
+            default: break;
+        }
+        return m;
+    }
+
+    PopupMenu legacyMenu (int index)
+    {
         PopupMenu m;
         auto add = [&] (int id) { m.addCommandItem (&commands, id); };
         switch (index)
@@ -6385,8 +6468,9 @@ public:
         // opened before the window is made, so the views are built once (not for an empty project first)
         File toOpen;
         if (arg.endsWithIgnoreCase (".maxs") && File (arg).existsAsFile()) toOpen = File (arg);
-        else if (! testMode && ! project->crashedLastTime() && Settings::get().getBoolValue ("reopenLastProject", true)
+        else if (! testMode && ! project->crashedLastTime() && Prefs::choice ("startup.mode") == 1
                  && ! recent.isEmpty() && File (recent[0]).existsAsFile()) toOpen = File (recent[0]);
+        const bool askOnStart = ! testMode && toOpen == File() && ! project->crashedLastTime() && Prefs::choice ("startup.mode") == 2 && ! recent.isEmpty();
         bool opened = false;
         if (toOpen.existsAsFile())
         {
@@ -6398,6 +6482,21 @@ public:
         window = std::make_unique<MainWindow> (*project);
         stage ("main window");
         MessageManager::callAsync ([] { stage ("message loop running (window on screen)"); });
+        if (askOnStart)
+            Timer::callAfterDelay (300, [this, recent]
+            {
+                // "Ask": the recent projects, a new one or another file
+                PopupMenu m;
+                m.addSectionHeader ("Open a project");
+                for (int i = 0; i < jmin (10, recent.size()); ++i)
+                    if (File f (recent[i]); f.existsAsFile())
+                        m.addItem (f.getFileNameWithoutExtension(), [this, f] { project->openProject (f); });
+                m.addSeparator();
+                m.addItem ("New empty project", [] {});
+                m.addItem (String (juce::CharPointer_UTF8 ("Open\xe2\x80\xa6")), [this] { if (window && window->main) window->main->commands.invokeDirectly (Cmd::openProject, true); });
+                if (window != nullptr)
+                    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (window->getScreenBounds().withSizeKeepingCentre (2, 2)).withMinimumWidth (280));
+            });
 
         if (opened) {}
         else if (project->crashedLastTime())

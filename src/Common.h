@@ -292,9 +292,9 @@ public:
         setColour (ComboBox::textColourId, c.text);
         setColour (ComboBox::outlineColourId, c.line2);
         setColour (ComboBox::arrowColourId, c.text2);
-        setColour (PopupMenu::backgroundColourId, c.bg2);
+        setColour (PopupMenu::backgroundColourId, Colours::transparentBlack);          // see-through: drawPopupMenuBackground paints the glass
         setColour (PopupMenu::textColourId, c.text);
-        setColour (PopupMenu::highlightedBackgroundColourId, c.accent);
+        setColour (PopupMenu::highlightedBackgroundColourId, Colours::transparentBlack); // the rounded highlight is drawn per item
         setColour (PopupMenu::highlightedTextColourId, Colours::white);
         setColour (PopupMenu::headerTextColourId, c.text3);
         setColour (Label::textColourId, c.text);
@@ -438,8 +438,8 @@ public:
             {
                 // Logic's track volume: a dark capsule; the live level runs inside it as two thin lines
                 // (green, yellow near the top, red at the end); the fader position is the glass thumb
-                auto cap = Rectangle<float> ((float) x - 6.0f, cy - 7.0f, (float) w + 12.0f, 14.0f);
-                g.setColour (Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (cap, 7.0f);
+                auto cap = Rectangle<float> ((float) x - 8.0f, cy - 9.0f, (float) w + 16.0f, 18.0f);
+                g.setColour (Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (cap, 9.0f);
                 g.setColour (Colours::white.withAlpha (0.06f)); g.drawLine (cap.getX() + 6, cap.getBottom() - 0.5f, cap.getRight() - 6, cap.getBottom() - 0.5f, 1.0f);
                 auto lv = jlimit (0.0f, 1.0f, (float) s.getProperties()["level"]);
                 if (lv > 0.0f)
@@ -464,7 +464,7 @@ public:
                 g.setColour (Colour (0xff4f9f60));             // the level in green, as Logic's track volume slider
                 g.fillRoundedRectangle ((float) x, cy - 2.0f, pos - (float) x, 4.0f, 2.0f);
             }
-            auto d = jlimit (10.0f, 16.0f, (float) h - 2.0f);
+            auto d = s.getProperties().contains ("level") ? jlimit (12.0f, 19.0f, (float) h) : jlimit (10.0f, 16.0f, (float) h - 2.0f);
             Rectangle<float> th (pos - d * 0.5f, cy - d * 0.5f, d, d);
             if (s.getProperties().contains ("plain"))
             {
@@ -508,11 +508,45 @@ public:
     Font getAlertWindowTitleFont() override   { return FontOptions (15.0f, Font::bold); }
     Font getAlertWindowMessageFont() override { return FontOptions (13.0f); }
 
+    // right-click / popup menus as macOS draws them (Logic): a rounded, see-through glass pane, items with a
+    // rounded highlight
     void drawPopupMenuBackground (Graphics& g, int w, int h) override
     {
-        g.fillAll (P().bg2);
-        g.setColour (P().line2);
-        g.drawRect (0, 0, w, h);
+        auto r = Rectangle<float> (0, 0, (float) w, (float) h);
+        const bool grey = ThemeManager::get().isLogicTheme();
+        g.setColour ((grey ? Colour (0xff3a3a3a) : Colour (0xff262626)).withAlpha (0.90f));
+        g.fillRoundedRectangle (r, 9.0f);
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.07f), 0, 0, Colours::white.withAlpha (0.0f), 0, (float) jmin (h, 120), false));
+        g.fillRoundedRectangle (r, 9.0f);
+        g.setColour (Colours::white.withAlpha (0.16f)); g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f);
+    }
+    int getPopupMenuBorderSize() override { return 6; }
+
+    // the menu bar inside the window (Windows / Linux; the Mac uses its own menu bar): the open / hovered title
+    // sits on a rounded pill, as on macOS
+    void drawMenuBarItem (Graphics& g, int w, int h, int, const String& text, bool isMouseOverItem, bool isMenuOpen,
+                          bool, MenuBarComponent&) override
+    {
+        if (isMenuOpen || isMouseOverItem)
+        {
+            g.setColour (Colours::white.withAlpha (isMenuOpen ? 0.18f : 0.10f));
+            g.fillRoundedRectangle (Rectangle<float> (0, 0, (float) w, (float) h).reduced (2.0f, 3.0f), (float) h * 0.5f - 3.0f);
+        }
+        g.setColour (P().text);
+        g.setFont (FontOptions (13.0f));
+        g.drawFittedText (text, 0, 0, w, h, Justification::centred, 1);
+    }
+
+    void drawPopupMenuItem (Graphics& g, const Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted,
+                            bool isTicked, bool hasSubMenu, const String& text, const String& shortcutKeyText,
+                            const Drawable* icon, const Colour* textColour) override
+    {
+        if (isHighlighted && isActive && ! isSeparator)
+        {
+            g.setColour (Colour (0xff2f6fd8));
+            g.fillRoundedRectangle (area.toFloat().reduced (5.0f, 0.5f), 5.0f);
+        }
+        LookAndFeel_V4::drawPopupMenuItem (g, area, isSeparator, isActive, isHighlighted, isTicked, hasSubMenu, text, shortcutKeyText, icon, textColour);
     }
 
     void drawScrollbar (Graphics& g, ScrollBar&, int x, int y, int w, int h, bool vertical,

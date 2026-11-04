@@ -599,8 +599,8 @@ public:
         if (recB.isVisible()) { recB.setBounds (row.removeFromLeft (21)); row.removeFromLeft (1); }
         if (autoB.isVisible()) { autoB.setBounds (row.removeFromLeft (21)); row.removeFromLeft (10); }
         pan.setVisible (! isFolder() && row.getWidth() > 90);
-        if (pan.isVisible()) { pan.setBounds (row.removeFromRight (34).withSizeKeepingCentre (24, 24).translated (-6, 0)); row.removeFromRight (2); }
-        volume.setBounds (row.withTrimmedRight (pan.isVisible() ? 0 : 10).withSizeKeepingCentre (row.getWidth(), 18));
+        if (pan.isVisible()) { pan.setBounds (row.removeFromRight (36).withSizeKeepingCentre (26, 26).translated (-6, 0)); row.removeFromRight (4); }
+        volume.setBounds (row.withTrimmedRight (pan.isVisible() ? 0 : 10).withTrimmedLeft (4).withSizeKeepingCentre (row.getWidth() - 8, 20));
     }
 
     void mouseDown (const MouseEvent& e) override
