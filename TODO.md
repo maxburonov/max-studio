@@ -130,3 +130,7 @@
     qoladi. Tempo o'zgarganda audio kliplar (kesilgan, warp/flex) joyidan siljimaydi (avval setBpm hammasini surardi);
     MIDI kliplar taktlarida qoladi.
 61. [x] (kodda) "Send to bus" ro'yxatida qabul qiluvchi har bir trek (PARALLEL, REV, DELAY) chiqadi; importda bus nomlari.
+62. [x] (kodda) Eng yaqin zoom'da hammasi qotardi: klip yuz minglab piksel kenglikda bo'lib, waveform har bir piksel
+    uchun hisoblanardi. Endi faqat ekrandagi qismi chiziladi (3 daqiqalik klip, 2000 px/s: ~5 ms/kadr). Hook: zoomperf.
+63. [x] (kodda) Send knob alohida, Logic uslubida: qator (harf + bus nomi), yonida aniq ko'rinadigan knob; daraja knob
+    burilganda yoki ustida turganda ko'rinadi; pre-fader send sariq harf.

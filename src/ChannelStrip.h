@@ -542,25 +542,25 @@ public:
         for (auto& sr : sendRects)
         {
             if (sr.plugin == nullptr) { paintEmptySlot (g, sr.area, style == Style::side ? String ("+ send") : String::charToString ((juce_wchar) ('A' + sr.index)), sr.area.contains (getMouseXYRelative()) && isMouseOver (true)); continue; }
-            g.setColour (c.bg2); g.fillRoundedRectangle (sr.area.toFloat(), 4.0f);
-            auto lvl = jlimit (0.0f, 1.0f, (sr.plugin->getGainDb() + 60.0f) / 66.0f);
-            g.setColour (c.accent2.withAlpha (0.22f));
-            g.fillRoundedRectangle (sr.area.toFloat().withWidth (sr.area.getWidth() * lvl), 4.0f);
-            g.setColour (c.accent2); g.setFont (FontOptions (9.0f, Font::bold));
-            auto rr = sr.area.reduced (4, 0);
-            g.drawText (String::charToString ((juce_wchar) ('A' + sr.index)), rr.removeFromLeft (10), Justification::centredLeft);
-            // Logic-style level knob at the end of the row: turn it by dragging up / down
+            // the row (bus letter + name) and, apart from it, the send knob. The level shows in the row while the
+            // knob is turned or under the mouse (Logic shows it the same way); a pre-fader send has a yellow letter
             auto kr = sendKnobArea (sr.area);
-            drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), draggingSend == sr.plugin);
-            rr.setRight (kr.getX() - 3);
-            g.setColour (c.text2); g.setFont (FontOptions (9.5f));
-            g.drawText (sr.name, rr.withTrimmedRight (26), Justification::centredLeft, true);
-            g.setColour (c.text3);
-            g.drawText (sr.level, rr, Justification::centredRight);
-            if (isPreFader (*sr.plugin))
+            auto rowArea = sr.area.withRight (kr.getX() - 3);
+            const bool hot = draggingSend == sr.plugin, hover = kr.contains (getMouseXYRelative()) && isMouseOver (true);
+            g.setColour (c.bg2); g.fillRoundedRectangle (rowArea.toFloat(), 4.0f);
+            auto rr = rowArea.reduced (4, 0);
+            g.setColour (isPreFader (*sr.plugin) ? c.yellow : c.accent2); g.setFont (FontOptions (9.5f, Font::bold));
+            g.drawText (String::charToString ((juce_wchar) ('A' + sr.index)), rr.removeFromLeft (11), Justification::centredLeft);
+            drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), hot, hover);
+            if (hot || hover)
             {
-                g.setColour (c.yellow.withAlpha (0.85f)); g.setFont (FontOptions (7.0f, Font::bold));
-                g.drawText ("PRE", sr.area.withTrimmedRight (2).withHeight (8), Justification::topRight);
+                g.setColour (c.text); g.setFont (FontOptions (10.0f, Font::bold));
+                g.drawText (sr.level + " dB", rr, Justification::centredLeft, true);
+            }
+            else
+            {
+                g.setColour (c.text2); g.setFont (FontOptions (10.0f));
+                g.drawText (sr.name, rr, Justification::centredLeft, true);
             }
         }
 
@@ -711,8 +711,8 @@ public:
             for (auto pl : currentTrack->pluginList.getPlugins())
                 if (auto send = dynamic_cast<te::AuxSendPlugin*> (pl))
                 {
-                    if (la.getHeight() < rowH) break;
-                    Send sd; sd.area = la.removeFromTop (rowH); sd.plugin = send; sd.index = idx++;
+                    if (la.getHeight() < rowH + 4) break;
+                    Send sd; sd.area = la.removeFromTop (rowH + 4); sd.plugin = send; sd.index = idx++;
                     sd.name = project.getEdit().getAuxBusName (send->getBusNumber());
                     if (sd.name.isEmpty()) sd.name = "Bus " + String (send->getBusNumber() + 1);
                     sd.level = UI::dbToString (send->getGainDb());
@@ -1628,7 +1628,7 @@ private:
             for (auto p : currentTrack->pluginList.getPlugins())
                 if (auto send = dynamic_cast<te::AuxSendPlugin*> (p))
                 {
-                    Send sd; sd.area = r.removeFromTop (rowH); sd.plugin = send; sd.index = idx++;
+                    Send sd; sd.area = r.removeFromTop (rowH + 5); sd.plugin = send; sd.index = idx++;
                     sd.name = project.getEdit().getAuxBusName (send->getBusNumber());
                     if (sd.name.isEmpty()) sd.name = "Bus " + String (send->getBusNumber() + 1);
                     sd.level = UI::dbToString (send->getGainDb());
@@ -1942,7 +1942,7 @@ private:
             for (auto p : currentTrack->pluginList.getPlugins())
                 if (auto send = dynamic_cast<te::AuxSendPlugin*> (p))
                 {
-                    Send s; s.area = r.removeFromTop (slotH); s.plugin = send; s.index = idx++;
+                    Send s; s.area = r.removeFromTop (slotH + 3); s.plugin = send; s.index = idx++;
                     s.name = project.getEdit().getAuxBusName (send->getBusNumber());
                     if (s.name.isEmpty()) s.name = "Bus " + String (send->getBusNumber() + 1);
                     s.level = UI::dbToString (send->getGainDb());
@@ -2058,34 +2058,41 @@ private:
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
-    // the send knob: a square at the right end of the row
+    // the send knob: its own round control right of the row (as in Logic's mixer)
     static Rectangle<int> sendKnobArea (Rectangle<int> row)
     {
-        auto d = jlimit (10, 18, row.getHeight() - 2);
-        return row.withTrimmedRight (3).removeFromRight (d).withSizeKeepingCentre (d, d);
+        auto d = jlimit (14, 22, row.getHeight());
+        return row.removeFromRight (d).withSizeKeepingCentre (d, d);
     }
 
-    static void drawSendKnob (Graphics& g, Rectangle<float> r, float db, bool active)
+    static void drawSendKnob (Graphics& g, Rectangle<float> r, float db, bool active, bool hover)
     {
         auto& c = P();
         const float a0 = MathConstants<float>::pi * -0.75f, a1 = MathConstants<float>::pi * 0.75f;
-        // -inf .. +6 dB, with 0 dB at the top-right like a fader's unity
-        auto norm = db <= -60.0f ? 0.0f : jlimit (0.0f, 1.0f, std::pow ((db + 60.0f) / 66.0f, 1.6f));
+        // -inf .. +6 dB; 0 dB sits at about two o'clock, like Logic's send knobs
+        auto norm = db <= -60.0f ? 0.0f : jlimit (0.0f, 1.0f, std::pow ((db + 60.0f) / 66.0f, 2.2f));
         auto ang = a0 + (a1 - a0) * norm;
         auto ctr = r.getCentre();
         auto rad = r.getWidth() * 0.5f;
-        g.setColour (c.bg0.darker (0.3f)); g.fillEllipse (r);
-        Path track; track.addCentredArc (ctr.x, ctr.y, rad - 1.6f, rad - 1.6f, 0.0f, a0, a1, true);
-        g.setColour (c.bg3); g.strokePath (track, PathStrokeType (1.6f));
-        if (norm > 0.0f)
+        auto arcCol = active ? c.accent2.brighter (0.35f) : (hover ? c.accent2.brighter (0.15f) : c.accent2);
+        // ring: the full range dim, the level bright
+        Path track; track.addCentredArc (ctr.x, ctr.y, rad - 1.5f, rad - 1.5f, 0.0f, a0, a1, true);
+        g.setColour (Colours::black.withAlpha (0.45f)); g.strokePath (track, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        if (norm > 0.001f)
         {
-            Path val; val.addCentredArc (ctr.x, ctr.y, rad - 1.6f, rad - 1.6f, 0.0f, a0, ang, true);
-            g.setColour (active ? c.accent2.brighter (0.3f) : c.accent2); g.strokePath (val, PathStrokeType (1.8f));
+            Path val; val.addCentredArc (ctr.x, ctr.y, rad - 1.5f, rad - 1.5f, 0.0f, a0, ang, true);
+            g.setColour (arcCol); g.strokePath (val, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
         }
-        auto inner = r.reduced (r.getWidth() * 0.26f);
-        g.setColour (c.bg3.brighter (0.15f)); g.fillEllipse (inner);
-        Point<float> tip (ctr.x + std::sin (ang) * (rad - 3.2f), ctr.y - std::cos (ang) * (rad - 3.2f));
-        g.setColour (c.text); g.drawLine ({ ctr, tip }, 1.4f);
+        // the cap: a small raised disc with a light top
+        auto cap = r.reduced (r.getWidth() * 0.24f);
+        g.setGradientFill (ColourGradient (c.bg4.brighter (0.25f), cap.getCentreX(), cap.getY(), c.bg2.darker (0.2f), cap.getCentreX(), cap.getBottom(), false));
+        g.fillEllipse (cap);
+        g.setColour (Colours::black.withAlpha (0.5f)); g.drawEllipse (cap, 0.8f);
+        // the pointer: a short line from the cap's edge
+        auto pr = cap.getWidth() * 0.5f;
+        Point<float> p1 (ctr.x + std::sin (ang) * pr * 0.25f, ctr.y - std::cos (ang) * pr * 0.25f);
+        Point<float> p2 (ctr.x + std::sin (ang) * (pr - 1.0f), ctr.y - std::cos (ang) * (pr - 1.0f));
+        g.setColour (Colours::white.withAlpha (0.95f)); g.drawLine ({ p1, p2 }, 1.6f);
     }
 
     static bool isPreFader (te::AuxSendPlugin& send)

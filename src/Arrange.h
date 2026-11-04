@@ -1028,6 +1028,18 @@ public:
                 auto drawRange = [&] (Rectangle<float> area, te::TimeRange range)
                 {
                     if (area.getWidth() < 0.5f || range.getLength().inSeconds() <= 0) return;
+                    // only the part on screen: zoomed far in, a clip is hundreds of thousands of pixels wide and
+                    // the waveform would be worked out for every one of them (everything froze at full zoom)
+                    {
+                        auto vis = g.getClipBounds().toFloat().expanded (4.0f, 0.0f);
+                        auto x0 = jmax (area.getX(), vis.getX()), x1 = jmin (area.getRight(), vis.getRight());
+                        if (x1 <= x0) return;
+                        auto t0 = range.getStart().inSeconds(), len = range.getLength().inSeconds();
+                        auto ta = t0 + len * (x0 - area.getX()) / area.getWidth();
+                        auto tb = t0 + len * (x1 - area.getX()) / area.getWidth();
+                        area = area.withX (x0).withWidth (x1 - x0);
+                        range = te::TimeRange (te::TimePosition::fromSeconds (ta), te::TimePosition::fromSeconds (tb));
+                    }
                     if (thumbnail->getNumChannels() > 1 && area.getHeight() > 30)
                     {
                         auto top = area.removeFromTop (area.getHeight() / 2);
@@ -2139,7 +2151,8 @@ private:
         auto& curve = info.curve;
         Path p;
         bool started = false;
-        for (float x = a.getX(); x <= a.getRight(); x += 2.0f)
+        auto vis = g.getClipBounds().toFloat();                    // (only what is on screen: see the waveform)
+        for (float x = jmax (a.getX(), vis.getX() - 4.0f); x <= jmin (a.getRight(), vis.getRight() + 4.0f); x += 2.0f)
         {
             auto b = te::BeatPosition::fromBeats (xToContentBeat (x));
             auto v = curve.getValueAt (te::EditPosition (b), kind == Take::Kind::vol ? 1.0f : 0.0f);

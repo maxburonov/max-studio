@@ -695,6 +695,50 @@ public:
                     mover.f = [this] { auto& tr = project.getEdit().getTransport(); tr.setPosition (tr.getPosition() + te::TimeDuration::fromSeconds (1.0 / 60.0)); };
                     mover.startTimerHz (60);
                 });
+                // a few sends, to look at the send rows / knobs
+                if (shot.contains ("addsends"))
+                {
+                    auto& e = project.getEdit();
+                    int k = 0;
+                    for (auto t : te::getAudioTracks (e))
+                    {
+                        if (k++ >= 4) break;
+                        for (int bus : { 0, 1 })
+                            if (auto snd = dynamic_cast<te::AuxSendPlugin*> (e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
+                            {
+                                snd->busNumber = bus;
+                                t->pluginList.insertPlugin (*snd, t->pluginList.indexOf (t->getVolumePlugin()) + 1, nullptr);
+                                snd->setGainDb (bus == 0 ? -12.0f - 6.0f * k : -3.0f * k);
+                            }
+                    }
+                }
+                // paint cost at the deepest zoom with a 3-minute audio clip (froze before)
+                if (shot.contains ("zoomperf")) Timer::callAfterDelay (1500, [this]
+                {
+                    auto& e = project.getEdit();
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_long.wav");
+                    if (! f.existsAsFile())
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 44100, 2, 16, {}, 0));
+                        AudioBuffer<float> b (2, 44100 * 180);
+                        for (int i = 0; i < b.getNumSamples(); ++i) { auto v = 0.4f * (float) std::sin (i * 0.02) * (float) std::sin (i * 0.00003); b.setSample (0, i, v); b.setSample (1, i, v); }
+                        if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint (nullptr, nullptr), nullptr);
+                    t->insertWaveClip ("long", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (180.0) }, {} }, false);
+                    Timer::callAfterDelay (3000, [this]
+                    {
+                        for (double pps : { 50.0, 500.0, 2000.0 })
+                        {
+                            arrange.view.pxPerSec = pps; arrange.view.startSec = 60.0; arrange.view.changed();
+                            arrange.resized();
+                            auto t0 = Time::getMillisecondCounterHiRes();
+                            for (int i = 0; i < 5; ++i) arrange.createComponentSnapshot (arrange.getLocalBounds());
+                            std::cout << "ZOOMPERF " << pps << " px/s: " << String ((Time::getMillisecondCounterHiRes() - t0) / 5.0, 1) << " ms per frame" << std::endl;
+                        }
+                    });
+                });
                 // Reaper import: MAXSTUDIO_RPP=<file>, prints what was made
                 if (shot.contains ("rppimport")) Timer::callAfterDelay (1200, [this]
                 {
