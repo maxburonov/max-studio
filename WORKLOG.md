@@ -624,3 +624,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   tekstura chegaralari, chroma ketma-ketligi bo'yicha takrorlanish, nomlash qoidalari). Sintetik qo'shiq testi o'tdi.
 - 2026-11-03: Crash hisobotlari ko'rildi. New Project crash (AudioEditor::setClip, eski Edit'dagi WaveAudioClip
   destruktori) tuzatildi: onEditAboutToChange'da audioEd, closeAllDialogs(), ExternalEditWatcher::stopAll().
+- 2026-11-04: Flex no-op undo qadamlari olib tashlandi (undoCurrentTransactionOnly). Space watcher thread +
+  CFRunLoopCopyCurrentMode / CFRunLoopPerformBlock; space.log diagnostikasi. Grey top bar gradient. Panellar
+  animatsiyasiz (ui.slidePanels).

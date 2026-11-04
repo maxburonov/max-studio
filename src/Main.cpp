@@ -198,6 +198,9 @@ public:
                 bool typing = dynamic_cast<TextEditor*> (f) != nullptr;
                 auto* active = TopLevelWindow::getActiveTopLevelWindow();
                 bool mainActive = active != nullptr && active == getTopLevelComponent();
+                if (! k.repeat)
+                    spaceLog ("key event: active window " + (active == nullptr ? String ("none") : active->getName().quoted())
+                              + (mainActive ? " (main)" : "") + (typing ? ", typing" : ""));
                 if (! typing && mainActive && k.repeat) return true;    // holding Space down: no play / stop stutter
                 if (! typing && ! mainActive && ! araPanel.isParentOf (f) && f != &araPanel)
                 {
@@ -253,24 +256,21 @@ public:
                 }
             return false;
         });
-        BridgeSupport::onHostKey = [this] (int key, double at) { if (key == 49) spacePressed (at > 0 ? at : maxUptime()); };
+        BridgeSupport::onHostKey = [this] (int key, double at) { if (key == 49) { spaceLog ("from an Intel plugin window"); spacePressed (at > 0 ? at : maxUptime()); } };
         // Space while a plugin holds the mouse in its own window (holding an EQ band's "listen" button): no key event
         // reaches the app then, so the key is read from the window server
-        spacePoll.f = [this]
+        // (a thread reads the key; the press is handed to the main thread inside the plugin's own run-loop mode,
+        // because a plugin holding the mouse may run a loop in which no timer of ours would fire)
+        maxStartSpaceWatcher ([this] (double at)
         {
-            const bool down = maxIsKeyDown (49);
-            if (down && ! spaceWasDown && maxIsMouseDown() && maxFrontIsUs())
-            {
-                auto* active = TopLevelWindow::getActiveTopLevelWindow();
-                bool typing = dynamic_cast<TextEditor*> (Component::getCurrentlyFocusedComponent()) != nullptr;
-                if ((active == nullptr || active != getTopLevelComponent()) && ! typing)
-                    spacePressed (maxUptime() - 0.008);         // (pressed somewhere in the last poll interval)
-            }
-            spaceWasDown = down;
-        };
-       #if JUCE_MAC
-        spacePoll.startTimerHz (60);
-       #endif
+            auto* active = TopLevelWindow::getActiveTopLevelWindow();
+            bool typing = dynamic_cast<TextEditor*> (Component::getCurrentlyFocusedComponent()) != nullptr;
+            bool front = maxFrontIsUs();
+            spaceLog ("watcher press: front " + String (front ? "us" : "OTHER APP") + ", active window "
+                      + (active == nullptr ? String ("none") : active->getName().quoted()) + (typing ? ", typing" : ""));
+            if (front && (active == nullptr || active != getTopLevelComponent()) && ! typing)
+                spacePressed (at);
+        }, [this] (const char* line) { spaceLog (line); });
         PluginWindow::onKey = [this] (const KeyPress& kp)
         {
             // Linux / JUCE-drawn editors: the same keys arrive here
@@ -1197,7 +1197,6 @@ public:
     }
     std::unique_ptr<FileChooser> midiChooser;
     struct FnTimer : public Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } };
-    FnTimer spacePoll;
     bool spaceWasDown = false;
     double lastSpaceToggle = 0;
     // one Space press = one play / stop, whichever way it arrived (key event, window-server poll, Intel helper).
@@ -1205,9 +1204,27 @@ public:
     // plugin held back until the mouse was released is recognised as the press the poll already played / stopped
     void spacePressed (double at)
     {
-        if (std::abs (at - lastSpaceToggle) < 0.12) return;
+        if (std::abs (at - lastSpaceToggle) < 0.12) { spaceLog ("  same press: ignored"); return; }
         lastSpaceToggle = at;
+        spaceLog ("  PLAY / STOP");
         commands.invokeDirectly (Cmd::playStop, true);
+    }
+    // what happens to Space, for finding out why it does not play somewhere: Max Studio drive / Logs / space.log
+    // (the first 400 lines of a run)
+    int spaceLogLines = 0;
+    void spaceLog (const String& s)
+    {
+       #if JUCE_MAC
+        if (++spaceLogLines > 400) return;
+        File dir ("/Volumes/T9/Max Studio/Logs");
+        if (! dir.getParentDirectory().isDirectory()) return;
+        dir.createDirectory();
+        auto f = dir.getChildFile ("space.log");
+        if (spaceLogLines == 1) f.replaceWithText ("Max Studio " + String (JUCE_APPLICATION_VERSION_STRING) + " " + Time::getCurrentTime().toString (true, true) + "\n");
+        f.appendText (Time::getCurrentTime().formatted ("%H:%M:%S") + String::formatted (".%03d ", Time::getCurrentTime().getMilliseconds()) + s + "\n");
+       #else
+        ignoreUnused (s);
+       #endif
     }
 
     //==============================================================================
@@ -1601,12 +1618,28 @@ public:
     }
 
     //==============================================================================
-    // Panels with classic slide animation
+    // Panels open at once, as in Logic (Settings > Appearance: "Slide panels in" for the old slide)
+    static bool slidePanels() { return Settings::get().getBoolValue ("ui.slidePanels", false); }
+    static void slideIn (Component& c, Rectangle<int> target, Rectangle<int> from)
+    {
+        if (! slidePanels()) { c.setBounds (target); return; }
+        c.setBounds (from);
+        Desktop::getInstance().getAnimator().animateComponent (&c, target, 1.0f, 110, false, 0.0, 1.0);
+    }
+
     void toggleMixer()
     {
         mixerVisible = ! mixerVisible;
         auto area = getLocalBounds().withTrimmedTop (topH).withTrimmedBottom (statusH).withTrimmedRight (masterVisible ? masterW + 5 : 0);
         if (toolbarVisible) area.removeFromTop (34);
+        if (! slidePanels())
+        {
+            mixer.setBounds (area);
+            mixer.setVisible (mixerVisible);
+            if (mixerVisible) mixer.toFront (false);
+            else grabKeyboardFocus();
+            return;
+        }
         if (mixerVisible) { mixer.setBounds (area.translated (0, area.getHeight())); mixer.setVisible (true); mixer.toFront (false); }
         // slide a picture of the mixer (not dozens of live strips): smooth even with many plugins
         mixer.setBufferedToImage (true);
@@ -1628,8 +1661,7 @@ public:
         if (browserVisible)
         {
             auto target = browser.getBounds();
-            browser.setBounds (browser.isBottom() ? target.translated (0, target.getHeight()) : target.translated (target.getWidth(), 0));
-            Desktop::getInstance().getAnimator().animateComponent (&browser, target, 1.0f, 200, false, 0.0, 1.0);
+            slideIn (browser, target, browser.isBottom() ? target.translated (0, target.getHeight()) : target.translated (target.getWidth(), 0));
         }
     }
 
@@ -1641,8 +1673,7 @@ public:
         if (pianoVisible)
         {
             auto target = piano.getBounds();
-            piano.setBounds (target.translated (0, target.getHeight()));
-            Desktop::getInstance().getAnimator().animateComponent (&piano, target, 1.0f, 200, false, 0.0, 1.0);
+            slideIn (piano, target, target.translated (0, target.getHeight()));
             piano.grabKeyboardFocus();
         }
         else grabKeyboardFocus();
@@ -1659,8 +1690,7 @@ public:
             audioEd.setVisible (true);
             resized();
             auto target = audioEd.getBounds();
-            audioEd.setBounds (target.translated (0, target.getHeight()));
-            Desktop::getInstance().getAnimator().animateComponent (&audioEd, target, 1.0f, 200, false, 0.0, 1.0);
+            slideIn (audioEd, target, target.translated (0, target.getHeight()));
         }
         audioEd.grabKeyboardFocus();
     }

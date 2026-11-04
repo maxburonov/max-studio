@@ -102,3 +102,11 @@
 49. [x] (kodda) Crash: New Project / Open (Mac crash 2026-11-03 19:01) — audio muharriri, Clip Properties / Comp
     oynalari va tashqi muharrir kuzatuvchisi eski loyiha klipini ushlab qolardi. Endi loyiha almashganda hammasi
     yopiladi / qo'yib yuboriladi. Test hook: MAXSTUDIO_SHOT="demo newproj" → "NEWPROJ survived".
+50. [x] (kodda) Flex: hech narsani o'zgartirmagan bosish Undo'da bo'sh qadam qoldirmaydi (Cmd+Z har safar haqiqiy
+    o'zgarishni qaytaradi).
+51. [x] (kodda) Space (plagin sichqonchani ushlab turganda): alohida oqim (thread) tugmani 4 ms'da o'qiydi va bosishni
+    plaginning o'z run-loop rejimida asosiy oqimga beradi (JUCE timer u paytda ishlamasligi mumkin edi).
+    Diagnostika: T9/Max Studio/Logs/space.log.
+52. [x] (kodda) Studio Grey: top bar Logic'ning control bar kulrangi, biroz to'qroq va to'yinganroq (gradient).
+53. [x] (kodda) Mixer (F3), brauzer, piano roll, audio muharriri animatsiyasiz darhol ochiladi
+    (Settings > Appearance > "Slide panels in" bilan eski holat).

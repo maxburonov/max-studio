@@ -753,14 +753,14 @@ public:
     {
         auto cpu = (float) engine.getDeviceManager().getCpuUsage();
         auto r = getLocalBounds().toFloat();
-        g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xff3a3a3a) : P().text3);
+        g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xffb4b4b8) : P().text3);
         g.setFont (FontOptions (10.0f));
         g.drawText ("CPU", r.removeFromLeft (28), Justification::centredLeft);
         auto bar = r.removeFromLeft (60).withSizeKeepingCentre (60, 5);
         g.setColour (P().bg0.withAlpha (0.6f)); g.fillRoundedRectangle (bar, 2.5f);
         g.setColour (cpu > 0.8f ? P().red : P().green);
         g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * jlimit (0.02f, 1.0f, cpu)), 2.5f);
-        g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xff3a3a3a) : P().text3);
+        g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xffb4b4b8) : P().text3);
         g.drawText (String (roundToInt (cpu * 100)) + "%", r.withTrimmedLeft (6), Justification::centredLeft);
     }
 private:
@@ -1027,9 +1027,13 @@ public:
         auto logic = ThemeManager::get().isLogicTheme();
         if (logic)
         {
-            g.fillAll (Colour (0xff9c9c9c));
-            g.setColour (Colour (0xff6e6e6e)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+            // Studio Grey: Logic's control-bar grey, a shade deeper and richer (not the flat light grey)
+            g.setGradientFill (ColourGradient (Colour (0xff47474a), 0, 0, Colour (0xff38383b), 0, (float) getHeight(), false));
+            g.fillAll();
+            g.setColour (Colours::white.withAlpha (0.06f)); g.fillRect (0, 0, getWidth(), 1);
+            g.setColour (Colour (0xff1f1f21)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
         }
+        else
         {
             g.setGradientFill (ColourGradient (Colour (0xff24262b), 0, 0, Colour (0xff1c1d21), 0, (float) getHeight(), false));
             g.fillAll();

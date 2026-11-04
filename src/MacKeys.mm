@@ -1,6 +1,9 @@
 #import <AppKit/AppKit.h>
 #include "MacKeys.h"
 #include <unistd.h>
+#include <thread>
+#include <memory>
+#include <string>
 
 static std::function<bool (const MacKeyEvent&)> gKeyHandler;
 
@@ -36,6 +39,42 @@ bool maxIsMouseDown()
 }
 
 double maxUptime() { return [[NSProcessInfo processInfo] systemUptime]; }
+
+void maxStartSpaceWatcher (std::function<void (double)> onPress, std::function<void (const char*)> log)
+{
+    static bool started = false;
+    if (started) return;
+    started = true;
+    auto press = std::make_shared<std::function<void (double)>> (std::move (onPress));
+    auto lg = std::make_shared<std::function<void (const char*)>> (std::move (log));
+    std::thread ([press, lg]
+    {
+        bool was = false;
+        for (;;)
+        {
+            usleep (4000);
+            const bool down = CGEventSourceKeyState (kCGEventSourceStateCombinedSessionState, (CGKeyCode) 49);
+            if (down == was) continue;
+            was = down;
+            const bool mouse = CGEventSourceButtonState (kCGEventSourceStateCombinedSessionState, kCGMouseButtonLeft);
+            const double t = [[NSProcessInfo processInfo] systemUptime];
+            CFRunLoopRef main = CFRunLoopGetMain();
+            CFStringRef mode = CFRunLoopCopyCurrentMode (main);
+            char modeName[128] = "(not running)";
+            if (mode != nullptr) CFStringGetCString (mode, modeName, sizeof (modeName), kCFStringEncodingUTF8);
+            char line[256];
+            snprintf (line, sizeof (line), "watcher: space %s, mouse %s, main loop mode %s", down ? "DOWN" : "up", mouse ? "held" : "free", modeName);
+            auto text = std::make_shared<std::string> (line);
+            const bool fire = down && mouse;
+            CFRunLoopPerformBlock (main, mode != nullptr ? (CFTypeRef) mode : (CFTypeRef) kCFRunLoopCommonModes, ^{
+                if (*lg) (*lg) (text->c_str());
+                if (fire && *press) (*press) (t);
+            });
+            CFRunLoopWakeUp (main);
+            if (mode != nullptr) CFRelease (mode);
+        }
+    }).detach();
+}
 
 bool maxFrontIsUs()
 {

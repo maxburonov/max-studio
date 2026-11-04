@@ -1150,6 +1150,7 @@ public:
                 warpDrag = idx; mode = Mode::warp; flexCreated = false;
                 warpDragStart = markerTimelineSec (idx);
                 project.getEdit().getUndoManager().beginNewTransaction ("Move stretch marker");
+                rememberWarp();
                 return;
             }
 
@@ -1457,7 +1458,16 @@ public:
         if (mode == Mode::warp && flexCreated && e.getDistanceFromDragStart() < 3 && ! e.mods.isShiftDown() && view.snap)
             flexPullToGrid();
         if (mode == Mode::warp)
-            if (auto w = dynamic_cast<te::WaveAudioClip*> (clip.get())) StretchMarkers::removeUnneeded (*w);
+            if (auto w = dynamic_cast<te::WaveAudioClip*> (clip.get()))
+            {
+                StretchMarkers::removeUnneeded (*w);
+                // nothing really changed (a click that left no moved marker): no empty step in Undo
+                auto now = warpSnapshot (*w);
+                bool same = w->getWarpTime() == warpWasOn && now.size() == warpBefore.size();
+                for (size_t i = 0; same && i < now.size(); ++i)
+                    same = std::abs (now[i].first - warpBefore[i].first) < 1.0e-6 && std::abs (now[i].second - warpBefore[i].second) < 1.0e-6;
+                if (same || (! warpWasOn && now.size() <= 2)) project.getEdit().getUndoManager().undoCurrentTransactionOnly();
+            }
         flexCreated = false;
         if (mode == Mode::slip && altCutPending) altCut (e.getMouseDownX());
         altCutPending = false;
@@ -1538,6 +1548,20 @@ private:
     enum class Mode { none, move, trimStart, trimEnd, slip, envelope, select, fadeIn, fadeOut, crossfade, warp, stretchEnd, stretchStart } mode = Mode::none;
     int warpDrag = -1;
     double warpDragStart = 0.0;          // the dragged marker's place on the timeline when the drag began
+    // the clip's markers before a Flex click / marker drag: a click that changes nothing leaves no Undo step
+    std::vector<std::pair<double, double>> warpBefore;
+    bool warpWasOn = false;
+    std::vector<std::pair<double, double>> warpSnapshot (te::WaveAudioClip& w)
+    {
+        std::vector<std::pair<double, double>> v;
+        if (w.getWarpTime())
+            for (auto* m : w.getWarpTimeManager().getMarkers()) v.push_back ({ m->sourceTime.inSeconds(), m->warpTime.inSeconds() });
+        return v;
+    }
+    void rememberWarp()
+    {
+        if (auto w = dynamic_cast<te::WaveAudioClip*> (clip.get())) { warpWasOn = w->getWarpTime(); warpBefore = warpSnapshot (*w); }
+    }
     bool flexCreated = false;            // the dragged marker was just made by a click in Flex Time
     float flexHoverX = -1.0f;            // where a click would put a marker (shown as a thin line)
     Rectangle<float> badgeRect, fxChip;
@@ -1590,6 +1614,7 @@ private:
         if (w == nullptr) return false;
         auto click = flexSnap (*w, xToContent (*w, e.position.x));
         project.getEdit().getUndoManager().beginNewTransaction ("Flex marker");
+        rememberWarp();
         StretchMarkers::enable (*w);
         // one grid step (at least 1/4 note) around the word: the words outside it stay put (with "hold the neighbours")
         double gapSec = 0.25;

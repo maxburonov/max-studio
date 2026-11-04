@@ -246,6 +246,7 @@ namespace Prefs
         add (action ("colour.recolour", "Appearance", "Track colours", "Re-colour this project's tracks by type", "Undo puts the old colours back",
                      "Re-colour", [] { if (ctx().recolour) ctx().recolour(); }));
         add (toggle ("animateWindows", "Appearance", "Windows", "Windows fade in", "Turn off for the snappiest feel", true));
+        add (toggle ("ui.slidePanels", "Appearance", "Windows", "Slide panels in", "Mixer, browser, editors slide in instead of appearing at once", false));
         add (toggle ("masterVisible", "Appearance", "Windows", "Show the master channel (F4)", "Hide it e.g. while its analyser is on another device", true));
         add (toggle ("tempoAtBottom", "Appearance", "Windows", "Tempo lane under the tracks", "Off: above the tracks", true));
 

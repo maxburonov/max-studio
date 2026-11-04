@@ -15,7 +15,13 @@ bool maxIsKeyDown (int keyCode);
 bool maxIsMouseDown();
 double maxUptime();          // seconds since boot (the clock of key events, the same in every process)
 bool maxFrontIsUs();         // Max Studio or one of its Intel plugin helpers is the frontmost app
+// a thread that watches Space in the window server (every 4 ms). A new press while the left mouse button is held
+// (a plugin's own mouse loop, e.g. an EQ band's "listen" button) calls onPress(when) on the main thread - inside
+// whatever run-loop mode the plugin's loop runs, so it arrives even while that loop is going. log() gets a line
+// for every Space down / up the thread sees (diagnostics)
+void maxStartSpaceWatcher (std::function<void (double)> onPress, std::function<void (const char*)> log);
 #else
+inline void maxStartSpaceWatcher (std::function<void (double)>, std::function<void (const char*)>) {}
 inline void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)>) {}
 inline bool maxIsKeyDown (int) { return false; }
 inline bool maxIsMouseDown() { return false; }
