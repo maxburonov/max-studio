@@ -631,3 +631,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   animateWindows sukut=false, Glide k=0.6, playhead glide 45 ms.
 - 2026-11-04: setFirstCommandTarget (plagin oynasidan buyruqlar). PlayheadOverlay hitTest ±4 px, sudrash.
   edit.clickLocates sukut=false, lane / bo'sh joy / select-zone ham shunga bo'ysunadi.
+- 2026-11-04: ReaperImport.h. Reaper VST blok: id, 0xfeed5eee, pinlar (header bir necha qatorga cho'zilishi mumkin),
+  chunk; VST3 chunk = [compSize][1][comp][ctrlSize][0][ctrl]. Plagin moslash: VST3 uid (FUID long'lar xeshi), VST2 uid,
+  AU subtype/manufacturer, keyin nom. Sidechain: kirish pinlari 3/4 kanallardan oziqlangan plagin.

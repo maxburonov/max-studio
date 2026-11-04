@@ -21,6 +21,7 @@
 #include "AudioToMidi.h"
 #include "AI.h"
 #include "AIGen.h"
+#include "ReaperImport.h"
 #include "Stream.h"
 #include "Bridge.h"
 
@@ -42,7 +43,7 @@ namespace Cmd
         undo, redo, zoomFit, zoomIn, zoomOut, toggleSnap, gridHalf, grid1_4, grid1_8, grid1_16, grid1_32, gridBar,
         toggleTheme, addMarker, selectAll, backupNow, toggleAutoScroll, monoMaster,
         showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
-        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker, toggleFlex, exportMidi, saveTrackTemplate, findTrack, bounceInPlace, collectMedia, goEnd, rewindBar, forwardBar, prevMarker, nextMarker, cutSection, insertSilence, zoomSelection, unsoloAll, unmuteAll, selectFollowing,
+        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker, toggleFlex, exportMidi, saveTrackTemplate, findTrack, bounceInPlace, collectMedia, goEnd, rewindBar, forwardBar, prevMarker, nextMarker, cutSection, insertSilence, zoomSelection, unsoloAll, unmuteAll, selectFollowing, importReaper,
         lastCmd
     };
 }
@@ -694,6 +695,42 @@ public:
                     mover.f = [this] { auto& tr = project.getEdit().getTransport(); tr.setPosition (tr.getPosition() + te::TimeDuration::fromSeconds (1.0 / 60.0)); };
                     mover.startTimerHz (60);
                 });
+                // Reaper import: MAXSTUDIO_RPP=<file>, prints what was made
+                if (shot.contains ("rppimport")) Timer::callAfterDelay (1200, [this]
+                {
+                    auto text = importReaperFile (File (SystemStats::getEnvironmentVariable ("MAXSTUDIO_RPP", {})));
+                    std::cout << "RPP " << text << std::endl;
+                    auto& e = project.getEdit();
+                    auto dumpList = [] (te::PluginList& l, const String& indent)
+                    {
+                        for (auto* p : l)
+                        {
+                            String extra;
+                            if (auto x = dynamic_cast<te::ExternalPlugin*> (p))
+                            {
+                                MemoryBlock mb; mb.fromBase64Encoding (x->state.getProperty (te::IDs::state).toString());
+                                extra << " state " << (int) mb.getSize();
+                                if (auto xml = AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()))
+                                    if (auto* c = xml->getChildByName ("IComponent")) { MemoryBlock cm; cm.fromBase64Encoding (c->getAllSubText()); extra << " (VST3 component " << (int) cm.getSize() << " " << String::toHexString (cm.getData(), jmin (6, (int) cm.getSize())) << ")"; }
+                                if (mb.getSize() > 8 && ! AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()))
+                                    extra << " [" << String::toHexString (mb.getData(), 4) << " .. " << String::toHexString (static_cast<const char*> (mb.getData()) + mb.getSize() - 4, 4) << "]";
+                                if (p->getSidechainSourceID().isValid()) extra << " sidechain";
+                            }
+                            if (auto s = dynamic_cast<te::AuxSendPlugin*> (p)) extra << " bus " << s->getBusNumber() << " " << String (s->getGainDb(), 1) << " dB";
+                            if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p)) extra << " bus " << r->busNumber.get();
+                            std::cout << indent << (p->isEnabled() ? "" : "[off] ") << p->getName() << extra << std::endl;
+                        }
+                    };
+                    std::cout << "RPP master:" << std::endl; dumpList (e.getMasterPluginList(), "    ");
+                    for (auto* t : te::getAllTracks (e))
+                    {
+                        if (dynamic_cast<te::AudioTrack*> (t) == nullptr && dynamic_cast<te::FolderTrack*> (t) == nullptr) continue;
+                        String vol;
+                        if (auto* v = ReaperImport::faderOf (*t)) vol = String (v->getVolumeDb(), 1) + " dB";
+                        std::cout << "RPP track " << (t->getParentFolderTrack() ? "  " : "") << t->getName() << "  " << vol << std::endl;
+                        dumpList (t->pluginList, "      ");
+                    }
+                });
                 // a plugin window has the keyboard: Space (the command) must still play / stop
                 if (shot.contains ("cmdroute")) Timer::callAfterDelay (1500, [this]
                 {
@@ -1290,6 +1327,36 @@ public:
         });
     }
     std::unique_ptr<FileChooser> midiChooser;
+    std::unique_ptr<FileChooser> rppChooser;
+
+    // File > Import Reaper Project: a new project made from the .rpp (the open one is asked about first)
+    void importReaperProject()
+    {
+        rppChooser = std::make_unique<FileChooser> ("Import a Reaper project", File::getSpecialLocation (File::userMusicDirectory), "*.rpp;*.RPP");
+        rppChooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& c)
+        {
+            auto f = c.getResult();
+            if (! f.existsAsFile()) return;
+            confirmDiscard ([this, f] { importReaperFile (f); });
+        });
+    }
+
+    String importReaperFile (const File& f)
+    {
+        project.newProject (false);
+        auto& e = project.getEdit();
+        // (the new project's empty starter track goes: the Reaper tracks replace it)
+        for (auto t : te::getAudioTracks (e)) if (t->getClips().isEmpty() && t->pluginList.size() <= 3) e.deleteTrack (t);
+        auto rep = ReaperImport::import (e, f);
+        e.getUndoManager().clearUndoHistory();
+        arrange.zoomToFit();
+        auto text = "Imported \"" + f.getFileNameWithoutExtension() + "\": " + rep.summary();
+        setStatus ("Imported " + f.getFileName() + ": " + String (rep.tracks) + " tracks, " + String (rep.plugins) + " plugins"
+                   + (rep.missing.isEmpty() ? String() : ", " + String (rep.missing.size()) + " not installed"));
+        if ((! rep.missing.isEmpty() || ! rep.notes.isEmpty()) && ! Settings::isTestRun())
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Reaper project imported", text);
+        return text;
+    }
     struct FnTimer : public Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } };
     bool spaceWasDown = false;
     double lastSpaceToggle = 0;
@@ -4719,6 +4786,7 @@ public:
             case Cmd::clipPitchReset: info.setInfo ("Clip Pitch Reset", {}, "Item", 0); info.addDefaultKeypress (K::numberPad0, cmdK); break;
             case Cmd::automateLastTouched: info.setInfo ("Automate Last Touched Parameter", {}, "Track", 0); info.addDefaultKeypress (K::F9Key, 0); break;
             case Cmd::trackColour:    info.setInfo (String (juce::CharPointer_UTF8 ("Track Colour\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('c', ModifierKeys::altModifier); break;
+            case Cmd::importReaper:   info.setInfo (String (juce::CharPointer_UTF8 ("Import Reaper Project\xe2\x80\xa6")), "A Reaper project (.rpp) as a new Max Studio project: tracks, plugins with their settings, sends", "File", 0); break;
             case Cmd::importFromProject: info.setInfo (String (juce::CharPointer_UTF8 ("Import from Project\xe2\x80\xa6")), {}, "File", 0); info.addDefaultKeypress ('i', cmdK | sh); break;
             case Cmd::copy:           info.setInfo ("Copy (tracks or clips)", {}, "Edit", 0); info.addDefaultKeypress ('c', cmdK); break;
             case Cmd::paste:          info.setInfo ("Paste", {}, "Edit", 0); info.addDefaultKeypress ('v', cmdK); break;
@@ -4943,6 +5011,7 @@ public:
             case Cmd::quickActions:     showQuickActions(); break;
             case Cmd::prevGridLine:     moveToGridLine (-1); break;
             case Cmd::removeMelodyne:   removeMelodyne(); break;
+            case Cmd::importReaper:     importReaperProject(); break;
             case Cmd::importFromProject:
                 showInWindow ("Import from Project", new ImportProjectPanel (project, [this] (const String& m) { setStatus (m); }), this, true);
                 break;
@@ -5265,7 +5334,7 @@ public:
                     m.addSubMenu ("Versions", vers, vers.getNumItems() > 0);
                 }
                 m.addSeparator();
-                add (Cmd::importFromProject); m.addSeparator();
+                add (Cmd::importFromProject); add (Cmd::importReaper); m.addSeparator();
                 add (Cmd::render); add (Cmd::backupNow);
                 m.addItem ("Add to Render Queue (whole song)", project.hasFile(), false, [this] { project.save(); RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); });
                 m.addItem ("Add to Render Queue (cycle range)", project.hasFile(), false, [this] { project.save(); RenderQueue::add (project.getFile(), true); setStatus ("Added to render queue"); });

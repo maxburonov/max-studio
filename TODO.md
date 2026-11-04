@@ -120,3 +120,8 @@
     commands.setFirstCommandTarget(MainComponent). Test hook: MAXSTUDIO_SHOT="demo cmdroute".
 57. [x] (kodda) Arrange'da bo'sh joyga / klipga bosish pleyhedni siljitmaydi (Logic kabi): pleyhed ruler'dan yoki
     uning chizig'ini sudrab siljiydi (yangi). Settings > Editing > "Clicking in the arrange moves the playhead".
+58. [x] (kodda) File > Import Reaper Project (.rpp): treklar, papkalar, volume/pan/mute/solo, tempo, audio itemlar,
+    HAMMA plaginlar O'Z SOZLAMALARI bilan (VST3 → JUCE VST3PluginState, VST2 → FXB FBCh, AU → ClassInfo plist),
+    bypass, master FX, send'lar (pre/post fader → Aux Send/Return), sidechain (Trackspacer kabi).
+    Topilmagan plagin ham sozlamasi bilan qo'shiladi. Foydalanuvchi shabloni: 11 trek, 60 plagin, 60 tasi sozlama bilan.
+    Test hook: MAXSTUDIO_SHOT=rppimport MAXSTUDIO_RPP=<fayl>.
