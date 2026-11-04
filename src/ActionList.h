@@ -376,7 +376,7 @@ private:
     void importKeyMap()
     {
         chooser = std::make_unique<FileChooser> ("Import a key map", File::getSpecialLocation (File::userHomeDirectory),
-                                                 "*.ReaperKeyMap;*.ini;*.html;*.htm;*.txt;*.csv");
+                                                 "*.ini;*.html;*.htm;*.txt;*.csv");
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc)
         {
             auto f = fc.getResult();

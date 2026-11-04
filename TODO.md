@@ -208,3 +208,5 @@
     (backup + recovery yozuvi Project writer oqimida). Trek paneli kengroq (290 -> 340 px), volume uzunroq.
 87. [ ] (navbatda) Song parts tahlilini fonga o'tkazish (edit'dan ma'lumot nusxasi kerak).
 88. [x] (kodda) Reaper loyihasini import qilish olib tashlandi (foydalanuvchi so'rovi: kerak emas, xalaqit beradi).
+89. [x] (kodda) Akkord aniqlashni kuchaytirish — barqaror qism (percentil) aralashmasi; Insomniac 94.8%, Voyage 82.9%, Doostet 51%
+  (Doostet uchun keyingi qadam: Stem Splitter — vokalni ajratib, akkordni faqat instrumentallardan olish).

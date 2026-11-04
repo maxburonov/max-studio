@@ -131,6 +131,7 @@ namespace ChordAI
         {
             const size_t slots = beats.size() > 1 ? (beats.size() - 1) * 2 : 0;
             treble.assign (slots, {}); bass.assign (slots, {}); energy.assign (slots, 0.0f); weight.assign (slots, 0.0f);
+            frameTr.assign (slots, {});
         }
 
         // audio placed at startTime (s) in the song; mono
@@ -245,6 +246,7 @@ namespace ChordAI
                     for (auto& v : bs) v = top > floorV ? std::max (0.0f, v - floorV) / (top - floorV) : 0.0f;
                 }
                 for (int i = 0; i < 12; ++i) { treble[(size_t) slot][(size_t) i] += tr[(size_t) i]; bass[(size_t) slot][(size_t) i] += bs[(size_t) i]; }
+                frameTr[(size_t) slot].push_back (tr);
                 energy[(size_t) slot] += e;
                 weight[(size_t) slot] += 1.0f;
             }
@@ -281,6 +283,31 @@ namespace ChordAI
                 for (int i = 0; i < 7; ++i) diatonic[(size_t) ((out.keyRoot + (out.keyMinor ? minS[i] : majS[i])) % 12)] = true;
                 if (out.keyMinor) diatonic[(size_t) ((out.keyRoot + 11) % 12)] = true;    // minor keys raise the 7th (B major in E minor)
             }
+
+            // the steady part of the harmony: per beat (2 slots) and pitch class, a low percentile over the frames —
+            // a chord note sounds the whole beat, a melody note only a part of it; blended with the plain sum
+            constexpr float steadyMix = 0.7f, steadyPercentile = 0.3f;   // tuned on 3 songs vs Logic
+            for (size_t s0 = 0; s0 < S; s0 += 2)
+                {
+                    std::vector<float> vals;
+                    std::array<float, 12> steady {};
+                    size_t n = 0;
+                    for (size_t s = s0; s < std::min (S, s0 + 2); ++s) n += frameTr[s].size();
+                    if (n < 3) continue;
+                    for (int i = 0; i < 12; ++i)
+                    {
+                        vals.clear();
+                        for (size_t s = s0; s < std::min (S, s0 + 2); ++s) for (auto& f : frameTr[s]) vals.push_back (f[(size_t) i]);
+                        auto k = (size_t) (vals.size() * steadyPercentile);
+                        std::nth_element (vals.begin(), vals.begin() + (long) k, vals.end());
+                        steady[(size_t) i] = vals[k];
+                    }
+                    for (size_t s = s0; s < std::min (S, s0 + 2); ++s)
+                    {
+                        auto w = std::max (1.0f, weight[s]);
+                        for (int i = 0; i < 12; ++i) treble[s][(size_t) i] = (1.0f - steadyMix) * treble[s][(size_t) i] + steadyMix * steady[(size_t) i] * w;
+                    }
+                }
 
             // emissions
             const auto& Q = qualities();
@@ -409,6 +436,7 @@ namespace ChordAI
         std::vector<double> beats;
         int bpb;
         std::vector<std::array<float, 12>> treble, bass;
+        std::vector<std::vector<std::array<float, 12>>> frameTr;   // every frame's treble chroma, per slot (for the steady part)
         std::vector<float> energy, weight;
         double tuneRe = 0, tuneIm = 0;
 

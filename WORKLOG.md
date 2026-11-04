@@ -657,3 +657,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-04: ChordAI: silent = energiya < max*0.002 yoki (tekis xroma va < 8%); kalit: barcha tovushlar kalitda +0.03,
   har tashqi tovush -0.03; sus -0.10. Haqiqiy test: scratchpad/real (run.cpp, cmp.py, 115 BPM, faza 0.305 s Logic
   chegaralaridan). ChannelStrip::consoleRows (umumiy qatorlar), layoutConsole pastdan yuqoriga.
+- 2026-11-04: Akkord aniqlash kuchaytirildi ("Akkoedlarni yechadigan yo'lingni kuchaytir"): har beat uchun xromaning
+  barqaror qismi (kadrlar bo'yicha 30-percentil) oddiy yig'indiga 0.7 nisbatda aralashtiriladi — akkord tovushi butun beat
+  davomida yangraydi, melodiya/vokal faqat bir qismida. Logic bilan (root+maj/min): Insomniac 91.9 -> 94.8%, Voyage 83.8 ->
+  82.9%, Doostet 50.8 -> 51.0%; sintetik 99.8%, self-test C/E 32/32. Sinab ko'rilib rad etildi: vokal diapazonini
+  pasaytirish (Voyage yomonlashdi), stereo side-kanal (Doostet 36%). Reaper keymap filtri ActionList'dan olib tashlandi.
