@@ -879,7 +879,18 @@ public:
         playB.onRightClick = [this] { showPlayMenu(); };
         playB.setTooltip ("Play (right-click: play-from options, Customize Control Bar)");
         stopB.onClick = [this] { auto& t = project.getEdit().getTransport(); if (t.isPlaying()) stopAndReturn(); else { t.setPosition (te::TimePosition()); lastLocate = te::TimePosition(); } };
-        recB.onClick  = [this] { auto& t = project.getEdit().getTransport(); if (t.isRecording()) t.stop (true, false); else t.record (false); };
+        recB.onClick  = [this]
+        {
+            auto& t = project.getEdit().getTransport();
+            if (t.isRecording()) { t.stop (true, false); return; }
+            if (project.quickLookBusy() || project.getEdit().isRendering())
+            {
+                project.cancelQuickLook();
+                whenNotRendering ([this] { project.getEdit().getTransport().record (false); });
+                return;
+            }
+            t.record (false);
+        };
         recB.setTooltip ("Record (right-click: count-in, punch, loop takes)");
         recB.onRightClick = [this]
         {
@@ -953,6 +964,13 @@ public:
         auto& e = project.getEdit();
         auto& t = e.getTransport();
         if (t.isPlaying()) { stopAndReturn(); return; }
+        // the Quick Look preview is being made in the background: drop it and play as soon as it has let go
+        if (project.quickLookBusy() || e.isRendering())
+        {
+            project.cancelQuickLook();
+            whenNotRendering ([this] { togglePlay(); });
+            return;
+        }
 
         auto flags = playFromFlags();
         auto marquee = project.getEdit().state.getProperty ("maxMarqueeStart");
@@ -966,6 +984,21 @@ public:
         else if ((flags & fromLastLocate) && lastLocate)      t.setPosition (*lastLocate);
         if (! lastLocate) lastLocate = t.getPosition();
         t.play (false);
+    }
+
+    void whenNotRendering (std::function<void()> then, int tries = 0)
+    {
+        auto& e = project.getEdit();
+        if (! e.isRendering() || tries > 100)
+        {
+            if (e.shouldPlay()) e.getTransport().ensureContextAllocated();
+            then();
+            return;
+        }
+        Timer::callAfterDelay (15, [sp = Component::SafePointer<Component> (this), this, then, tries]
+        {
+            if (sp != nullptr) whenNotRendering (then, tries + 1);
+        });
     }
 
     // Stop puts the playhead back where you placed it (the last locate), so the next

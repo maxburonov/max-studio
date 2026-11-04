@@ -8,7 +8,8 @@
 // Owns the engine and the current Edit (project). Handles new/open/save,
 // templates, backups and crash recovery.
 class Project : public ChangeBroadcaster,
-                private Timer
+                private Timer,
+                private te::RenderManager::Job::Listener
 {
 public:
     Project()
@@ -26,6 +27,8 @@ public:
     ~Project() override
     {
         stopTimer();
+        cancelQuickLook (false);
+        soloSends = nullptr;
         engine.getDeviceManager().deviceManager.removeChangeListener (&deviceListener);
         if (edit != nullptr)
         {
@@ -260,7 +263,9 @@ public:
     bool save()
     {
         if (! hasFile()) return false;
-        return writeTo (file, true) && (writeQuickLook (file), true);
+        if (! writeTo (file, true)) return false;
+        queueQuickLook (file);
+        return true;
     }
 
     //==============================================================================
@@ -332,13 +337,112 @@ public:
         setAttr (f, qlImageAttr, image);
     }
 
+    //==============================================================================
+    // Quick Look in the background: ⌘S writes the project at once; the preview (picture + 30 s of the mix) is made
+    // a moment later while nothing plays, the mix on a render thread. Play / record cancels it (it is made again
+    // after the next save). It never marks the project as changed.
+    struct QLTimer : Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } } qlTimer;
+    File qlTarget, qlTmp;
+    bool qlPending = false;
+    double qlQueuedAt = 0;
+    te::RenderManager::Job::Ptr qlJob;
+
+    bool quickLookBusy() const { return qlJob != nullptr; }
+
+    void queueQuickLook (const File& f)
+    {
+        if (! Prefs::flag ("project.quicklook") || (Settings::isTestRun() && SystemStats::getEnvironmentVariable ("MAXSTUDIO_QLTEST", {}).isEmpty())) return;
+        cancelQuickLook (false);
+        qlTarget = f;
+        qlPending = true;
+        qlQueuedAt = Time::getMillisecondCounterHiRes();
+        qlTimer.f = [this] { quickLookTick(); };
+        qlTimer.startTimer (250);
+    }
+
+    void quickLookTick()
+    {
+        if (! qlPending || edit == nullptr) { qlTimer.stopTimer(); return; }
+        auto& tr = edit->getTransport();
+        if (tr.isPlaying() || tr.isRecording() || Time::getMillisecondCounterHiRes() - qlQueuedAt < 700.0) return;
+        if (Component::isMouseButtonDownAnywhere()) return;
+        qlTimer.stopTimer();
+        qlPending = false;
+        startQuickLook();
+    }
+
+    void startQuickLook()
+    {
+        const bool wasClean = ! edit->hasChangedSinceSaved();
+        // the picture (quick, here)
+        MemoryBlock image;
+        if (snapshotForPreview)
+            if (auto img = snapshotForPreview(); img.isValid())
+            {
+                MemoryOutputStream o (image, false);
+                PNGImageFormat png; png.writeImageToStream (img, o);
+            }
+        if (wasClean) edit->resetChangedStatus();              // (fitting the picture touched the view, nothing else)
+        if (image.getSize() > 0) lastPreviewImage = image;
+        setAttr (qlTarget, qlImageAttr, lastPreviewImage);
+        if (lastPreviewAudio.getSize() > 0) setAttr (qlTarget, qlAudioAttr, lastPreviewAudio);
+
+        // the mix, on a render thread
+        auto len = edit->getLength().inSeconds();
+        if (len < 0.5) return;
+        qlTmp = engine.getTemporaryFileManager().getTempFile ("quicklook-" + String (Random::getSystemRandom().nextInt (1 << 30)) + ".flac");
+        te::Renderer::Parameters p (*edit);
+        p.destFile = qlTmp;
+        p.audioFormat = engine.getAudioFileFormatManager().getFlacFormat();
+        p.bitDepth = 16;
+        p.sampleRateForAudio = 32000.0;
+        p.blockSizeForAudio = 1024;
+        p.mustRenderInMono = true;
+        p.time = { te::TimePosition(), te::TimePosition::fromSeconds (jmin (30.0, len)) };
+        p.tracksToDo = te::toBitSet (te::getAllTracks (*edit));
+        p.usePlugins = true;
+        p.useMasterPlugins = true;
+        qlJob = te::EditRenderJob::getOrCreateRenderJob (engine, p, false, false, false);
+        if (qlJob != nullptr) qlJob->addListener (this);
+    }
+
+    void jobFinished (te::RenderManager::Job& j, bool ok) override
+    {
+        if (qlJob == nullptr || &j != qlJob.get()) return;
+        qlJob->removeListener (this);
+        qlJob = nullptr;
+        if (ok && qlTmp.existsAsFile())
+        {
+            MemoryBlock audio;
+            qlTmp.loadFileAsData (audio);
+            if (audio.getSize() > 0) { lastPreviewAudio = audio; setAttr (qlTarget, qlAudioAttr, audio); }
+        }
+        qlTmp.deleteFile();
+        if (edit != nullptr && edit->shouldPlay()) edit->getTransport().ensureContextAllocated();   // (the render took it)
+    }
+
+    // play / record / closing: stop making the preview (it is made again after the next save)
+    void cancelQuickLook (bool makeAgainLater = true)
+    {
+        if (qlJob != nullptr)
+        {
+            qlJob->removeListener (this);
+            qlJob->cancelJob();
+            qlJob = nullptr;
+            qlTmp.deleteFile();
+            if (makeAgainLater && qlTarget.existsAsFile()) qlPending = false;
+        }
+        if (! makeAgainLater) { qlPending = false; qlTimer.stopTimer(); }
+        if (edit != nullptr && edit->shouldPlay() && ! edit->isRendering()) edit->getTransport().ensureContextAllocated();
+    }
+
     bool saveAs (const File& f)
     {
         auto target = f.withFileExtension ("maxs");
         target.getParentDirectory().createDirectory();
         if (! writeTo (target, true)) return false;
         file = target;
-        writeQuickLook (file);
+        queueQuickLook (file);
         addRecent (file);
         sendChangeMessage();
         return true;
@@ -484,11 +588,13 @@ private:
         if (edit != nullptr)
         {
             edit->getTransport().stop (false, true);
+            cancelQuickLook (false);
             if (onEditAboutToChange) onEditAboutToChange();
             engine.getExternalControllerManager().detachFromEdit (edit.get());
             if (selection) engine.getExternalControllerManager().detachFromSelectionManager (selection.get());
         }
 
+        soloSends = nullptr;
         selectedTrack = nullptr;
         midiTarget = {};
         patterns = nullptr;
@@ -514,6 +620,7 @@ private:
         engine.getExternalControllerManager().setCurrentEdit (edit.get(), selection.get());   // FaderPort / MCU follow this project
         edit->playInStopEnabled = true;
         edit->getTransport().ensureContextAllocated();
+        soloSends = std::make_unique<SoloSends> (*edit);
 
         // make every track hear the inputs it is armed to
         sendChangeMessage();
@@ -521,6 +628,72 @@ private:
         auto tracks = te::getAudioTracks (*edit);
         selectTrack (tracks.isEmpty() ? nullptr : tracks.getFirst());
     }
+
+    //==============================================================================
+    // Solo takes its sends along (as in Logic): a soloed track's sends keep sounding - the buses they go to (and the
+    // folders those sit in) are solo-safe while it is soloed. Marked "maxAutoIsolate" so only our own are undone.
+    struct SoloSends : private ValueTree::Listener, private AsyncUpdater
+    {
+        explicit SoloSends (te::Edit& e) : edit (e) { edit.state.addListener (this); triggerAsyncUpdate(); }
+        ~SoloSends() override { edit.state.removeListener (this); }
+
+        te::Edit& edit;
+        static inline const Identifier autoID { "maxAutoIsolate" };
+
+        void valueTreePropertyChanged (ValueTree&, const Identifier& i) override
+        {
+            if (i == te::IDs::solo || i == te::IDs::busNum || i == te::IDs::enabled) triggerAsyncUpdate();
+        }
+        void valueTreeChildAdded (ValueTree&, ValueTree&) override { triggerAsyncUpdate(); }
+        void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { triggerAsyncUpdate(); }
+
+        static void setIsolate (te::Track& t, bool on)
+        {
+            const bool mine = t.state.getProperty (autoID);
+            if (on && ! t.isSoloIsolate (false)) { t.state.setProperty (te::IDs::soloIsolate, true, nullptr); t.state.setProperty (autoID, true, nullptr); }
+            else if (! on && mine) { t.state.setProperty (te::IDs::soloIsolate, false, nullptr); t.state.removeProperty (autoID, nullptr); }
+        }
+
+        void handleAsyncUpdate() override
+        {
+            auto tracks = te::getAudioTracks (edit);
+            std::set<te::Track*> keep;
+            bool any = false;
+            for (auto* t : te::getAllTracks (edit)) if (t->isSolo (false)) any = true;
+            if (any)
+            {
+                std::set<int> buses;
+                auto addSendsOf = [&buses] (te::Track& t)
+                {
+                    for (auto* p : t.pluginList)
+                        if (auto s = dynamic_cast<te::AuxSendPlugin*> (p); s != nullptr && s->isEnabled()) buses.insert (s->getBusNumber());
+                };
+                for (auto* t : tracks) if (t->isSolo (true)) addSendsOf (*t);
+                // follow bus -> bus chains too (a reverb bus sending to another bus)
+                for (bool grew = true; grew;)
+                {
+                    grew = false;
+                    for (auto* t : tracks)
+                    {
+                        if (keep.count (t) > 0 || t->isSolo (true)) continue;
+                        for (auto* p : t->pluginList)
+                            if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p); r != nullptr && buses.count (r->busNumber.get()) > 0)
+                            {
+                                keep.insert (t);
+                                for (auto f = t->getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack()) keep.insert (f);
+                                addSendsOf (*t);
+                                grew = true;
+                                break;
+                            }
+                    }
+                }
+            }
+            for (auto* t : te::getAllTracks (edit))
+                if (dynamic_cast<te::AudioTrack*> (t) != nullptr || dynamic_cast<te::FolderTrack*> (t) != nullptr)
+                    setIsolate (*t, keep.count (t) > 0);
+        }
+    };
+    std::unique_ptr<SoloSends> soloSends;
 
     bool writeTo (const File& f, bool markAsSaved)
     {

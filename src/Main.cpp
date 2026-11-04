@@ -712,6 +712,53 @@ public:
                             }
                     }
                 }
+                // solo takes the sends along: solo a track with a send, the bus it feeds stays audible
+                if (shot.contains ("solosend")) Timer::callAfterDelay (1500, [this]
+                {
+                    auto& e = project.getEdit();
+                    auto src = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    auto other = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    auto folder = e.insertNewFolderTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr, true);
+                    auto bus = e.insertNewAudioTrack (te::TrackInsertPoint (folder.get(), nullptr), nullptr);
+                    auto ret = dynamic_cast<te::AuxReturnPlugin*> (e.getPluginCache().createNewPlugin (te::AuxReturnPlugin::xmlTypeName, {}).get());
+                    ret->busNumber = 5; bus->pluginList.insertPlugin (*ret, 0, nullptr);
+                    auto snd = dynamic_cast<te::AuxSendPlugin*> (e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get());
+                    snd->busNumber = 5; src->pluginList.insertPlugin (*snd, 0, nullptr);
+                    src->setSolo (true);
+                    Timer::callAfterDelay (300, [this, src, other, folder, bus]
+                    {
+                        std::cout << "SOLOSEND soloed: bus " << bus->shouldBePlayed() << " folder " << folder->shouldBePlayed() << " other " << other->shouldBePlayed() << std::endl;
+                        src->setSolo (false);
+                        Timer::callAfterDelay (300, [bus, folder] { std::cout << "SOLOSEND unsoloed: bus isolate " << bus->isSoloIsolate (false) << " folder isolate " << folder->isSoloIsolate (false) << std::endl; });
+                    });
+                });
+                // Quick Look in the background: save returns at once, play during the preview render still plays,
+                // the preview is made when idle, and the project stays "saved"
+                if (shot.contains ("qlbg")) Timer::callAfterDelay (1500, [this]
+                {
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("qlbg/QL Test.maxs");
+                    auto t0 = Time::getMillisecondCounterHiRes();
+                    project.saveAs (f);
+                    std::cout << "QLBG save took " << String (Time::getMillisecondCounterHiRes() - t0, 0) << " ms" << std::endl;
+                    Timer::callAfterDelay (1100, [this]
+                    {
+                        std::cout << "QLBG rendering " << (project.quickLookBusy() ? 1 : 0) << std::endl;
+                        top.togglePlay();
+                        Timer::callAfterDelay (800, [this]
+                        {
+                            std::cout << "QLBG playing after cancel " << (project.getEdit().getTransport().isPlaying() ? 1 : 0) << std::endl;
+                            top.togglePlay();
+                            project.save();
+                            Timer::callAfterDelay (6000, [this]
+                            {
+                                std::cout << "QLBG preview audio " << (int) project.lastPreviewAudio.getSize() << " bytes, busy " << (project.quickLookBusy() ? 1 : 0)
+                                          << ", changed " << (project.hasChanged() ? 1 : 0) << ", rendering " << (project.getEdit().isRendering() ? 1 : 0) << std::endl;
+                                project.getEdit().getTransport().play (false);
+                                Timer::callAfterDelay (300, [this] { std::cout << "QLBG plays after " << (project.getEdit().getTransport().isPlaying() ? 1 : 0) << std::endl; });
+                            });
+                        });
+                    });
+                });
                 // paint cost at the deepest zoom with a 3-minute audio clip (froze before)
                 if (shot.contains ("zoomperf")) Timer::callAfterDelay (1500, [this]
                 {
@@ -4980,7 +5027,15 @@ public:
             case Cmd::about:            showInWindow ("About Max Studio", new AboutBox(), this); break;
             case Cmd::settings:         showInWindow ("Settings", new PrefsUI::SettingsWindow(), this, true); break;
             case Cmd::playStop:         top.togglePlay(); break;
-            case Cmd::record:           if (tr.isRecording()) tr.stop (true, false); else tr.record (false); break;
+            case Cmd::record:
+                if (tr.isRecording()) tr.stop (true, false);
+                else if (project.quickLookBusy() || e.isRendering())
+                {
+                    project.cancelQuickLook();
+                    top.whenNotRendering ([this] { project.getEdit().getTransport().record (false); });
+                }
+                else tr.record (false);
+                break;
             case Cmd::goStart:          tr.setPosition (te::TimePosition()); break;
             case Cmd::goEnd:            tr.setPosition (te::TimePosition() + songEnd()); break;
             case Cmd::rewindBar:        moveBars (-1); break;

@@ -636,3 +636,5 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   AU subtype/manufacturer, keyin nom. Sidechain: kirish pinlari 3/4 kanallardan oziqlangan plagin.
 - 2026-11-04: TempoEdit (TopBar.h): target = tempo track ochiq bo'lsa pleyhed beat'ida yangi nuqta; TempoSetting::set(..., false)
   (remap yo'q), MIDI kliplar beat bo'yicha qayta joylanadi. Send knob. showAddSendMenu AuxReturn'li treklarni ham ko'rsatadi.
+- 2026-11-04: Project: Quick Look EditRenderJob orqali fonda (ScopedRenderStatus → keyin ensureContextAllocated),
+  TopBar::whenNotRendering. Project::SoloSends (soloIsolate + maxAutoIsolate belgisi, bus zanjirlari, papkalar).

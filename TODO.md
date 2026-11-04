@@ -134,3 +134,10 @@
     uchun hisoblanardi. Endi faqat ekrandagi qismi chiziladi (3 daqiqalik klip, 2000 px/s: ~5 ms/kadr). Hook: zoomperf.
 63. [x] (kodda) Send knob alohida, Logic uslubida: qator (harf + bus nomi), yonida aniq ko'rinadigan knob; daraja knob
     burilganda yoki ustida turganda ko'rinadi; pre-fader send sariq harf.
+64. [x] (kodda) Quick Look fonda: Cmd+S darhol (7 ms) saqlaydi; preview (rasm + 30 s miks) bir oz keyin, hech narsa
+    chalmayotganda, render oqimida tayyorlanadi; Play/Record uni bekor qiladi va darhol chaladi. Preview loyihani
+    "o'zgargan" qilmaydi — saqlab chiqishda qayta so'ramaydi. Hook: qlbg (MAXSTUDIO_QLTEST=1).
+65. [x] (kodda) Solo send'lari bilan: solo qilingan trekning send'lari boradigan bus'lar (va ular turgan papka)
+    eshitilib turadi (Logic kabi), solo olinganda qaytadi. Hook: solosend.
+66. [ ] (navbatda) Vokalda ba'zan "double" eshitilishi — foydalanuvchidan aniqlik kerak (qaysi plagin / bus).
+67. [ ] (navbatda) Mono-default plaginlarga stereo chiqish (ehtiyot chorasi) — keyingi o'zgarishlarda, haqiqiy plaginlarda sinab.
