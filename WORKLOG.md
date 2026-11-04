@@ -627,3 +627,5 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-04: Flex no-op undo qadamlari olib tashlandi (undoCurrentTransactionOnly). Space watcher thread +
   CFRunLoopCopyCurrentMode / CFRunLoopPerformBlock; space.log diagnostikasi. Grey top bar gradient. Panellar
   animatsiyasiz (ui.slidePanels).
+- 2026-11-04: TrackLane WARPTIME/WARPMARKERS/WARPMARKER o'zgarishlarida repaintClipsSoon() (undo/redo ko'rinmasdi).
+  animateWindows sukut=false, Glide k=0.6, playhead glide 45 ms.

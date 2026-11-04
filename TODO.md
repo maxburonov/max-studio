@@ -110,3 +110,8 @@
 52. [x] (kodda) Studio Grey: top bar Logic'ning control bar kulrangi, biroz to'qroq va to'yinganroq (gradient).
 53. [x] (kodda) Mixer (F3), brauzer, piano roll, audio muharriri animatsiyasiz darhol ochiladi
     (Settings > Appearance > "Slide panels in" bilan eski holat).
+54. [x] (kodda) Flex Undo/Redo: marker o'zgarishlari (undo/redo bilan ham) klipni darhol qayta chizdirmasdi — ekran
+    keyingi tasodifiy repaint'gacha eski holatda qolardi ("5-6 undo hech narsa, keyin birdan boshiga"). Endi har bir
+    undo qadami darhol ko'rinadi. Test hook: MAXSTUDIO_SHOT="demo fxundo" (6 so'z sichqoncha bilan, 6 undo qadam).
+55. [x] (kodda) Animatsiyalar: oyna/dialoglarning fade-in'i sukut bo'yicha o'chiq, hover 2 barobar tez,
+    grid bo'yicha pleyhed siljishi 45 ms.

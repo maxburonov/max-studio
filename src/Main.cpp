@@ -399,6 +399,76 @@ public:
                     aiSong (-1); std::cout << "AISONG " << statusMessage << std::endl;
                     arrange.zoomToFit();
                 });
+                // Flex Time by mouse, six words one after another, then Undo step by step (each step = one word back)
+                if (shot.contains ("fxundo")) Timer::callAfterDelay (2500, [this]
+                {
+                    auto& e = project.getEdit();
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_fu.wav");
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+                        AudioBuffer<float> b (1, 44100 * 8); b.clear();
+                        for (int w = 0; w < 7; ++w)
+                            for (int i = (int) ((0.5 + w) * 44100); i < (int) ((0.85 + w) * 44100); ++i)
+                                b.setSample (0, i, 0.5f * (float) std::sin (i * 0.031));
+                        if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    t->insertWaveClip ("fu", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (8.0) }, {} }, false);
+                    std::cout << "FLEXUNDO start" << std::endl;
+                    Prefs::S().set ("flexView", true);
+                    arrange.zoomToRange (0.0, 8.0);
+                    std::cout << "FLEXUNDO zoomed" << std::endl;
+                    Timer::callAfterDelay (800, [this, f]
+                    {
+                        auto& e = project.getEdit();
+                        auto& um = e.getUndoManager();
+                        um.clearUndoHistory();
+                        ClipView* cv = nullptr;
+                        std::function<void (Component&)> find = [&] (Component& c)
+                        {
+                            for (auto* ch : c.getChildren())
+                            {
+                                if (auto* v = dynamic_cast<ClipView*> (ch); v != nullptr && v->getClip().getName() == "fu") cv = v;
+                                find (*ch);
+                            }
+                        };
+                        find (arrange);
+                        if (cv == nullptr) { std::cout << "FLEXUNDO no clip view" << std::endl; return; }
+                        auto src = Desktop::getInstance().getMainMouseSource();
+                        auto ev = [&] (Point<float> p, Point<float> down, bool dragged)
+                        {
+                            return MouseEvent (src, p, ModifierKeys (ModifierKeys::leftButtonModifier), 1.0f, 0, 0, 0, 0, cv, cv,
+                                               Time::getCurrentTime(), down, Time::getCurrentTime(), 1, dragged);
+                        };
+                        auto w = dynamic_cast<te::WaveAudioClip*> (&cv->getClip());
+                        auto moved = [w]
+                        {
+                            int n = 0;
+                            if (w->getWarpTime()) for (auto* m : w->getWarpTimeManager().getMarkers()) if (StretchMarkers::isMoved (*m)) ++n;
+                            return n;
+                        };
+                        const float y = cv->getHeight() * 0.6f;
+                        const float pps = (float) cv->getWidth() / 8.0f;
+                        for (int k = 0; k < 6; ++k)
+                        {
+                            Point<float> d ((float) (0.5 + k) * pps + 1.0f, y);
+                            cv->mouseDown (ev (d, d, false));
+                            for (int st = 1; st <= 5; ++st) cv->mouseDrag (ev (d.translated (4.0f * st, 0), d, true));
+                            cv->mouseUp (ev (d.translated (20.0f, 0), d, true));
+                            std::cout << "FLEXUNDO word " << k << ": moved markers " << moved() << ", undo steps " << um.getUndoDescriptions().size() << std::endl;
+                        }
+                        std::cout << "FLEXUNDO history: " << um.getUndoDescriptions().joinIntoString (" | ") << std::endl;
+                        for (int k = 0; k < 7; ++k)
+                        {
+                            auto t0 = Time::getMillisecondCounterHiRes();
+                            auto ok = um.undo();
+                            std::cout << "FLEXUNDO undo " << k << (ok ? "" : " (nothing)") << ": moved markers " << moved()
+                                      << " in " << String (Time::getMillisecondCounterHiRes() - t0, 1) << " ms" << std::endl;
+                        }
+                        ignoreUnused (f);
+                    });
+                });
                 // New Project while the audio editor and a clip's properties are open (crashed on the Mac)
                 if (shot.contains ("newproj")) Timer::callAfterDelay (2500, [this]
                 {
@@ -4435,7 +4505,7 @@ public:
         gliding = true;
         glide.tick = [this]
         {
-            auto t = jlimit (0.0, 1.0, (Time::getMillisecondCounterHiRes() - glideStart) / 90.0);
+            auto t = jlimit (0.0, 1.0, (Time::getMillisecondCounterHiRes() - glideStart) / 45.0);
             auto eased = 1.0 - std::pow (1.0 - t, 3.0);
             project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (glideFrom + (glideTo - glideFrom) * eased));
             if (t >= 1.0) { gliding = false; glide.stopTimer(); }
@@ -5632,7 +5702,7 @@ private:
     std::vector<Component::SafePointer<Component>> seen;
     void timerCallback() override
     {
-        if (! Settings::get().getBoolValue ("animateWindows", true)) return;
+        if (! Settings::get().getBoolValue ("animateWindows", false)) return;
         auto& d = Desktop::getInstance();
         seen.erase (std::remove_if (seen.begin(), seen.end(), [] (auto& p) { return p == nullptr || ! p->isVisible(); }), seen.end());
         for (int i = 0; i < d.getNumComponents(); ++i)

@@ -691,7 +691,7 @@ public:
         tabs.addTab ("Performance", P().bg2, new OptionsPage ("Performance (applies when the project is reopened)", {
             { "perf.readAhead", "Read stretched / warped audio ahead on a background thread", "Like Reaper's media buffer: less work on the audio thread for time-stretched clips", {}, 1 },
             { "perf.dropBypassed", "Bypassed plugins use no CPU at all", "They are taken out of the audio graph (switching bypass rebuilds it, which can click once)", {}, 0 },
-            { "animateWindows", "Windows fade in", "Turn off for the snappiest feel", {}, 1 },
+            { "animateWindows", "Windows fade in", "Turn off for the snappiest feel", {}, 0 },
         }), true);
         tabs.addTab ("Appearance", P().bg2, new Appearance (p), true);
         tabs.addTab ("Audio", P().bg2, new AudioDeviceSelectorComponent (p.engine.getDeviceManager().deviceManager, 0, 64, 0, 64, true, true, true, false), true);

@@ -2739,13 +2739,27 @@ private:
 
     void handleAsyncUpdate() override { rebuild(); }
     void valueTreeChanged() override {}
-    void valueTreeChildAdded (ValueTree&, ValueTree& c) override
+    void valueTreeChildAdded (ValueTree& p, ValueTree& c) override
     {
         if (te::Clip::isClipState (c)) triggerAsyncUpdate();
+        else if (isWarp (p) || isWarp (c)) repaintClipsSoon();         // stretch markers added (also by Undo / Redo)
     }
-    void valueTreeChildRemoved (ValueTree&, ValueTree& c, int) override
+    void valueTreeChildRemoved (ValueTree& p, ValueTree& c, int) override
     {
         if (te::Clip::isClipState (c)) triggerAsyncUpdate();
+        else if (isWarp (p) || isWarp (c)) repaintClipsSoon();
+    }
+    static bool isWarp (const ValueTree& v)
+    {
+        return v.hasType (te::IDs::WARPMARKERS) || v.hasType (te::IDs::WARPMARKER) || v.hasType (te::IDs::WARPTIME);
+    }
+    // one repaint for a burst of changes (an Undo of a Flex edit touches several markers)
+    bool repaintPending = false;
+    void repaintClipsSoon()
+    {
+        if (repaintPending) return;
+        repaintPending = true;
+        MessageManager::callAsync ([sp = SafePointer<TrackLane> (this)] { if (sp) { sp->repaintPending = false; sp->repaintClips(); } });
     }
     void valueTreePropertyChanged (ValueTree& v, const Identifier& i) override
     {
@@ -2756,6 +2770,8 @@ private:
         }
         else if (v.getParent().hasType (te::IDs::SEQUENCE) || v.hasType (te::IDs::NOTE))
             for (auto* c : clips) c->repaint();
+        else if (isWarp (v) || isWarp (v.getParent()))
+            repaintClipsSoon();                                         // a stretch marker moved (also by Undo / Redo)
     }
 
     void layoutClipsAsync()

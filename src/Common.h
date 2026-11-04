@@ -546,7 +546,7 @@ namespace UI
     // a 0..1 value that glides towards its target (smooth hover / open), stops its timer when settled
     struct Glide : private Timer
     {
-        explicit Glide (Component& c, float speed = 0.28f) : owner (c), k (speed) {}
+        explicit Glide (Component& c, float speed = 0.6f) : owner (c), k (speed) {}
         float value = 0.0f, target = 0.0f;
         void set (bool on)
         {
