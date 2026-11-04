@@ -181,6 +181,9 @@ public:
 
         buildExtras();
         commands.registerAllCommandsForTarget (this);
+        // every command goes to the project window, whichever window has the keyboard: without this, Space / Cmd+S /
+        // Cmd+Z sent from a plugin's window found no target and did nothing
+        commands.setFirstCommandTarget (this);
         commands.getKeyMappings()->resetToDefaultMappings();
         if (auto xml = Settings::get().getXmlValue ("keyMappings"))
             commands.getKeyMappings()->restoreFromXml (*xml);
@@ -690,6 +693,27 @@ public:
                     static Mover mover;
                     mover.f = [this] { auto& tr = project.getEdit().getTransport(); tr.setPosition (tr.getPosition() + te::TimeDuration::fromSeconds (1.0 / 60.0)); };
                     mover.startTimerHz (60);
+                });
+                // a plugin window has the keyboard: Space (the command) must still play / stop
+                if (shot.contains ("cmdroute")) Timer::callAfterDelay (1500, [this]
+                {
+                    te::Plugin::Ptr pl;
+                    for (auto t : te::getAudioTracks (project.getEdit()))
+                        for (auto p : t->pluginList.getPlugins()) if (pl == nullptr && dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr) pl = p;
+                    if (pl == nullptr) { std::cout << "CMDROUTE no plugin" << std::endl; return; }
+                    pl->showWindowExplicitly();
+                    Timer::callAfterDelay (600, [this]
+                    {
+                        for (int i = 0; i < TopLevelWindow::getNumTopLevelWindows(); ++i)
+                            if (auto* w = dynamic_cast<PluginWindow*> (TopLevelWindow::getTopLevelWindow (i))) { w->toFront (true); w->grabKeyboardFocus(); }
+                        Timer::callAfterDelay (300, [this]
+                        {
+                            auto* a = TopLevelWindow::getActiveTopLevelWindow();
+                            commands.invokeDirectly (Cmd::playStop, false);
+                            std::cout << "CMDROUTE active " << (a ? a->getName() : String ("none")) << ", playing "
+                                      << (project.getEdit().getTransport().isPlaying() ? 1 : 0) << std::endl;
+                        });
+                    });
                 });
                 if (shot.contains ("reopen")) Timer::callAfterDelay (1500, [this, shot]
                 {
@@ -1277,7 +1301,8 @@ public:
         if (std::abs (at - lastSpaceToggle) < 0.12) { spaceLog ("  same press: ignored"); return; }
         lastSpaceToggle = at;
         spaceLog ("  PLAY / STOP");
-        commands.invokeDirectly (Cmd::playStop, true);
+        top.togglePlay();                                   // (directly: no command routing in between)
+        Timer::callAfterDelay (60, [this] { spaceLog (String ("  transport now ") + (project.getEdit().getTransport().isPlaying() ? "PLAYING" : "stopped")); });
     }
     // what happens to Space, for finding out why it does not play somewhere: Max Studio drive / Logs / space.log
     // (the first 400 lines of a run)
@@ -1597,6 +1622,7 @@ public:
 
     ~MainComponent() override
     {
+        commands.setFirstCommandTarget (nullptr);
         BridgeSupport::SparePool::get().shutdown();
         ClipView::itemMenu = nullptr;
         MasterDash::get().isPlaying = nullptr;

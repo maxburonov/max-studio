@@ -1209,8 +1209,11 @@ public:
         {
             mode = Mode::select;
             view.clearMarquee();
-            auto t = jmax (0.0, view.xToSec (e.getEventRelativeTo (getParentComponent()).x));
-            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (t));
+            if (Prefs::flag ("edit.clickLocates"))
+            {
+                auto t = jmax (0.0, view.xToSec (e.getEventRelativeTo (getParentComponent()).x));
+                project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (t));
+            }
         }
 
         slipping = mode == Mode::slip;
@@ -2691,8 +2694,9 @@ public:
             project.getEdit().state.removeProperty ("maxMarqueeStart", nullptr);
             for (auto* sib : getParentComponent()->getChildren()) sib->repaint();
         }
-        auto t = jmax (0.0, view.xToSec (e.x));
-        project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (t));
+        // (as in Logic: the playhead moves from the ruler or by dragging it; a click here selects)
+        if (Prefs::flag ("edit.clickLocates"))
+            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
             if (TrackHelpers::findInstrument (at) != nullptr)
                 project.routeMidiTo (at);
@@ -2786,8 +2790,22 @@ class PlayheadOverlay : public Component, private Timer
 public:
     PlayheadOverlay (Project& p, ArrangeView& v) : project (p), view (v)
     {
-        setInterceptsMouseClicks (false, false);
+        // only the playhead line itself takes the mouse: grab it and drag it anywhere (the rest clicks through)
+        setInterceptsMouseClicks (true, false);
+        setMouseCursor (MouseCursor::LeftRightResizeCursor);
         startTimerHz (60);
+    }
+
+    bool hitTest (int x, int) override
+    {
+        auto px = view.secToX (project.getEdit().getTransport().getPosition().inSeconds());
+        return std::abs ((double) x - px) <= 4.0;
+    }
+    void mouseDown (const MouseEvent& e) override { mouseDrag (e); }
+    void mouseDrag (const MouseEvent& e) override
+    {
+        project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+        repaint();
     }
 
     void paint (Graphics& g) override
@@ -2863,7 +2881,8 @@ public:
         {
             project.getSelection().deselectAll();
             if (view.hasMarquee()) { view.clearMarquee(); project.getEdit().state.removeProperty ("maxMarqueeStart", nullptr); }
-            project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+            if (Prefs::flag ("edit.clickLocates"))
+                project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
             repaint();
         };
         zoomSliders.zoomH = [this] (double f) { zoomAroundPlayhead (f); };

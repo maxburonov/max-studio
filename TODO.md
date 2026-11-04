@@ -115,3 +115,8 @@
     undo qadami darhol ko'rinadi. Test hook: MAXSTUDIO_SHOT="demo fxundo" (6 so'z sichqoncha bilan, 6 undo qadam).
 55. [x] (kodda) Animatsiyalar: oyna/dialoglarning fade-in'i sukut bo'yicha o'chiq, hover 2 barobar tez,
     grid bo'yicha pleyhed siljishi 45 ms.
+56. [x] (kodda) Space (va Cmd+S, Cmd+Z) plagin oynasidan: ASOSIY SABAB topildi — buyruqlar fokusdagi oynadan
+    "target" qidirardi, plagin oynasida topolmay jim qolardi (Linux'da tasdiqlandi: playing 0 → 1).
+    commands.setFirstCommandTarget(MainComponent). Test hook: MAXSTUDIO_SHOT="demo cmdroute".
+57. [x] (kodda) Arrange'da bo'sh joyga / klipga bosish pleyhedni siljitmaydi (Logic kabi): pleyhed ruler'dan yoki
+    uning chizig'ini sudrab siljiydi (yangi). Settings > Editing > "Clicking in the arrange moves the playhead".

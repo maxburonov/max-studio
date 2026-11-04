@@ -128,7 +128,7 @@ namespace Prefs
         add (toggle ("flex.anchors", "Editing", "Tools", "Flex Time: also hold the neighbouring words",
                      "Off: one marker per click. On: the words more than one grid step away (at least a beat) stay exactly in place", false));
         add (choice ("rippleMode", "Editing", "Tools", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0));
-        add (toggle ("edit.clickLocates", "Editing", "Tools", "Clicking a clip moves the playhead", "Only while stopped; during playback a click never jumps", true));
+        add (toggle ("edit.clickLocates", "Editing", "Tools", "Clicking in the arrange moves the playhead", "Off (as in Logic): a click selects; the playhead moves from the ruler or by dragging it", false));
         add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "New projects start with snapping on", true));
         add (choice ("edit.grid", "Editing", "Grid", "Grid size", "The grid new projects start with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
         add (toggle ("view.follow", "Editing", "Grid", "Follow the playhead", "The view scrolls along while playing (F toggles)", true));
