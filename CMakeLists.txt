@@ -198,8 +198,7 @@ endif()
 
 if (APPLE)
     target_link_libraries(MaxStudio PRIVATE "-framework Accelerate" "-framework AppKit")
-    target_link_libraries(MaxStudio PRIVATE juce::juce_opengl)   # Settings > Performance > Draw with the GPU
-    target_compile_definitions(MaxStudio PRIVATE MAXSTUDIO_GPU=1)
+    # (OpenGL drawing was tried: JUCE paints on its own thread then, and it crashed in text layout - left out)
     target_sources(MaxStudio PRIVATE src/MacKeys.mm)
 endif()
 

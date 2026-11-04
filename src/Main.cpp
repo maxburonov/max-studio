@@ -3126,7 +3126,7 @@ public:
         }
         // Option + mouse wheel up / down (as the OS sends it, through the window): the tracks get taller, also with
         // the pointer on a track header's volume slider (it must not turn the volume); left / right zooms in time
-        if (auto* peer = arrange.getPeer())
+        if (arrange.isShowing())
         {
             auto& v = arrange.view;
             const int h0 = v.defaultTrackH; const double p0 = v.pxPerSec;
@@ -3138,13 +3138,22 @@ public:
             find (arrange);
             Slider* vol = nullptr;
             if (hdr != nullptr) for (auto* ch : hdr->getChildren()) if (auto* sl = dynamic_cast<Slider*> (ch)) if (sl->getSliderStyle() == Slider::LinearHorizontal && sl->isShowing()) vol = sl;
+            // straight to the component under that point, bubbling up as JUCE does (through the window, the OS
+            // gives the event to whatever window is on top there - on the build Mac that is the Terminal)
             auto send = [&] (Component& over, float dx, float dy)
             {
-                ModifierKeys::currentModifiers = ModifierKeys (ModifierKeys::altModifier);
-                auto pos = peer->globalToLocal (over.getScreenBounds().getCentre().toFloat());
+                auto centre = over.getLocalBounds().getCentre();
+                Component* target = over.getComponentAt (centre);
+                if (target == nullptr) target = &over;
                 MouseWheelDetails w; w.deltaX = dx; w.deltaY = dy; w.isReversed = false; w.isSmooth = true; w.isInertial = false;
-                for (int i = 0; i < 10; ++i) peer->handleMouseWheel (MouseInputSource::InputSourceType::mouse, pos, Time::currentTimeMillis() + i, w);
-                ModifierKeys::currentModifiers = ModifierKeys();
+                auto src = Desktop::getInstance().getMainMouseSource();
+                for (int i = 0; i < 10; ++i)
+                {
+                    auto pos = target->getLocalPoint (&over, centre).toFloat();
+                    MouseEvent me (src, pos, ModifierKeys (ModifierKeys::altModifier), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                   target, target, Time::getCurrentTime(), pos, Time::getCurrentTime(), 0, false);
+                    target->mouseWheelMove (me, w);
+                }
             };
             const double volBefore = vol != nullptr ? vol->getValue() : 0;
             if (vol != nullptr) send (*vol, 0.0f, 0.05f);

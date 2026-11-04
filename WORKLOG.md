@@ -677,3 +677,9 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   yengil ramka va "+". Option + scroll: trek sarlavhasidagi volume / pan slayderlari g'ildirakni yutib qo'yardi — endi
   ularda wheel o'chiq, Option + tepa/past hamma joyda trek balandligi (self-test: haqiqiy OS voqeasi oyna orqali).
   Waveform xira edi: klip foni yorqinroq, waveform shu rangning deyarli qorasi, shaffofsiz.
+- 2026-11-05: Mac crash (Console > Crash Reports): "OpenGL Renderer" thread, FlatButton::paint -> GlyphArrangement ->
+  heap corruption (BUG IN CLIENT OF LIBMALLOC). "Draw with the GPU" (OpenGL) yoqilgan edi — JUCE bunda oynani alohida
+  thread'da chizadi va bu xavfsiz emas. Opsiya olib tashlandi (juce_opengl ulanmaydi); Mac oynalarni baribir Core
+  Animation bilan GPU'da birlashtiradi. Option + wheel self-test'i Mac'da yiqilgan edi (OS voqeani ustidagi Terminal
+  oynasiga beradi) — endi voqea to'g'ridan-to'g'ri komponentga yuboriladi. Mac self-test: Stem Splitter Neural Engine'da
+  13.7 s audio 23.3 s (Linux CPU'da 12.7 s) — CoreML tezligini keyin o'rganish kerak.

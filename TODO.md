@@ -219,3 +219,5 @@
 96. [ ] (navbatda) 4 stem (baraban / bass / boshqa): Demucs -> ONNX (Mac'dagi model bilan).
 97. [x] (kodda) Mac render hang: mikser strip'i o'chgan level-metrga ulanib qolardi (use-after-free) — tuzatildi.
 98. [x] (kodda) Bo'sh slotlar hover'gacha ko'rinmaydi; Option + scroll sarlavha ustida ham vertikal zoom; waveform kontrasti.
+99. [x] (kodda) GPU (OpenGL) chizish crash qildi — opsiya olib tashlandi.
+100. [ ] (navbatda) Stem Splitter Neural Engine'da sekin (23 s / 13.7 s audio): CoreML EP sozlamalari / CPU bilan solishtirish.

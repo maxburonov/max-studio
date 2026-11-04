@@ -275,7 +275,6 @@ namespace Prefs
             add (d);
         }
         add (toggle ("perf.clipCache", "Performance", "Drawing", "Cache clip pictures", "Clips are drawn once and reused while scrolling", true));
-        add (toggle ("perf.gpu", "Performance", "Drawing", "Draw with the GPU", "The windows are drawn by the graphics chip (OpenGL): smoother zoom and scrolling, less CPU. Restart to apply", false));
         add (toggle ("perf.neuralEngine", "Performance", "AI", "Use the Neural Engine", "Stem Splitter and chord detection run on the Apple Neural Engine + GPU (off: the CPU). Restart to apply", true));
         {
             StringArray cores { "All (" + String (SystemStats::getNumCpus()) + ")" };
