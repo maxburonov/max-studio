@@ -79,18 +79,34 @@ public:
     {
         auto logic = ThemeManager::get().isLogicTheme();
         auto r = getLocalBounds().toFloat().reduced (1.0f);
-        Colour bg = logic ? Colour (0xff9c9c9c) : P().bg3;
-        if (getToggleState()) bg = logic ? Colour (0xff7d7d7d) : P().accent.withAlpha (0.25f);
-        bg = bg.interpolatedWith (bg.brighter (0.10f), hover.value);
-        if (down) bg = bg.darker (0.1f);
+        if (logic)
         {
+            // Studio Grey (Logic Pro 13): the buttons sit together on one glass capsule the bar paints; a button
+            // itself only shows a soft round light when it is on or under the mouse. Playing = a green disc,
+            // recording = a red one
+            auto disc = r.withSizeKeepingCentre (jmin (r.getWidth(), r.getHeight()) - 2.0f, jmin (r.getWidth(), r.getHeight()) - 2.0f);
+            const bool on = getToggleState();
+            if (on && kind == play)        { g.setColour (Colour (0xff2fb24c)); g.fillEllipse (disc); }
+            else if (on && kind == record) { g.setColour (Colour (0xffe0423b)); g.fillEllipse (disc); }
+            else
+            {
+                auto a = (on ? 0.16f : 0.0f) + 0.09f * hover.value + (down ? 0.06f : 0.0f);
+                if (a > 0.001f) { g.setColour (Colours::white.withAlpha (a)); g.fillEllipse (disc); }
+            }
+        }
+        else
+        {
+            Colour bg = getToggleState() ? P().accent.withAlpha (0.25f) : P().bg3;
+            bg = bg.interpolatedWith (bg.brighter (0.10f), hover.value);
+            if (down) bg = bg.darker (0.1f);
             g.setColour (bg); g.fillRoundedRectangle (r, 6.0f);
-            if (! logic) { g.setColour (P().line2); g.drawRoundedRectangle (r, 6.0f, 1.0f); }
+            g.setColour (P().line2); g.drawRoundedRectangle (r, 6.0f, 1.0f);
         }
 
         auto c = r.getCentre();
-        auto ink = logic ? Colour (0xff3a3a3a) : P().text2;
-        if (getToggleState()) ink = logic ? Colour (0xff1e1e1e) : P().accent;
+        auto ink = logic ? Colour (0xffeaeaee) : P().text2;
+        if (getToggleState()) ink = logic ? (onColour.isTransparent() ? Colour (0xff6fb4ff) : onColour) : P().accent;
+        if (logic && getToggleState() && (kind == play || kind == record)) ink = Colours::white;
         Path p;
         switch (kind)
         {
@@ -101,10 +117,13 @@ public:
             case play:
                 p.addTriangle (c.x - 5, c.y - 7, c.x - 5, c.y + 7, c.x + 7, c.y);
                 if (! logic && ! getToggleState()) ink = P().green;
-                if (getToggleState()) ink = P().green;
+                if (getToggleState()) ink = logic ? Colours::white : P().green;
                 break;
             case stop:      p.addRoundedRectangle (c.x - 6, c.y - 6, 12, 12, 2); break;
-            case record:    p.addEllipse (c.x - 6.5f, c.y - 6.5f, 13, 13); ink = P().red; break;
+            case record:
+                if (logic && getToggleState()) { p.addEllipse (c.x - 4.5f, c.y - 4.5f, 9, 9); ink = Colours::white; }
+                else { p.addEllipse (c.x - 6.5f, c.y - 6.5f, 13, 13); ink = logic ? Colour (0xffe8463f) : P().red; }
+                break;
             case loop:
             {
                 Path q; q.addRoundedRectangle (c.x - 8, c.y - 5, 16, 10, 5);
@@ -305,9 +324,12 @@ public:
         auto r = getLocalBounds().toFloat();
         ColourGradient bg (c.lcd.brighter (0.06f), 0, 0, c.lcd.darker (0.12f), 0, r.getBottom(), false);
         
-        g.setGradientFill (bg); g.fillRoundedRectangle (r, 8.0f);
+        g.setGradientFill (bg); g.fillRoundedRectangle (r, 10.0f);
         {
-            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
+            // a glass rim: light along the top edge, fading down (Logic Pro 13)
+            ColourGradient rim (Colours::white.withAlpha (0.20f), 0.0f, r.getY(), Colours::white.withAlpha (0.02f), 0.0f, r.getY() + r.getHeight() * 0.6f, false);
+            g.setGradientFill (rim); g.drawRoundedRectangle (r.reduced (1.5f), 9.0f, 1.0f);
         }
         g.setColour (Colours::white.withAlpha (0.05f)); g.drawLine (10, 1.5f, r.getWidth() - 10, 1.5f, 1.0f);
 
@@ -1122,6 +1144,8 @@ public:
             g.fillAll();
             g.setColour (Colours::white.withAlpha (0.06f)); g.fillRect (0, 0, getWidth(), 1);
             g.setColour (Colour (0xff1f1f21)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+            for (auto& gr : groups)
+                UI::glass (g, gr, gr.getHeight() * 0.5f, Colour (0xff505156), 1.0f);       // Liquid Glass capsules
         }
         else
         {
@@ -1187,7 +1211,22 @@ public:
         for (auto* b : trans) { b->setBounds (left.removeFromLeft (36).withSizeKeepingCentre (34, 34)); }
         auto right = Rectangle<int> (lcdX + lcdW + 10, r.getY(), modesW, r.getHeight());
         for (auto* b : modes) { b->setBounds (right.removeFromLeft (36).withSizeKeepingCentre (34, 34)); }
+
+        // the glass capsules each group of buttons sits on (Studio Grey)
+        groups.clear();
+        auto group = [this] (std::initializer_list<Component*> cs)
+        {
+            Rectangle<int> u;
+            for (auto* c : cs) if (c->isVisible()) u = u.isEmpty() ? c->getBounds() : u.getUnion (c->getBounds());
+            if (! u.isEmpty()) groups.add (u.toFloat().expanded (4.0f, 2.0f));
+        };
+        group ({ &inspB, &toolB });
+        group ({ &startB, &rew, &fwdB, &stopB, &playB, &recB });
+        group ({ &loopB, &clickB, &countB, &punchB, &lowLatB });
+        group ({ &libB });
+        repaint();
     }
+    Array<Rectangle<float>> groups;
 
     LCDDisplay lcd;
 

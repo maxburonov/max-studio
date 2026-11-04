@@ -950,9 +950,13 @@ public:
         // solid colours, no glassy gradient and no glow: body = the track colour deep (about 40 % brightness),
         // header = the full track colour, waveform = a light tint of it; selected = brighter body + a 2 px outline;
         // muted = desaturated
+        // Logic Pro regions: the body IS the track colour (a little deeper), the name bar a touch lighter, and the
+        // waveform / notes drawn dark on it; selected = lighter body + white outline; muted = grey
         auto hue = col.getHue(), sat = col.getSaturation();
-        auto headCol = muted ? col.withSaturation (sat * 0.15f).withMultipliedBrightness (0.7f) : col;
-        auto bodyCol = Colour::fromHSV (hue, sat * (muted ? 0.12f : 0.85f), selected ? 0.50f : 0.38f, 1.0f);
+        auto bright = col.getBrightness();
+        auto headCol = muted ? Colour::greyLevel (0.42f) : col.withBrightness (jmin (1.0f, bright * 1.06f + 0.04f));
+        auto bodyCol = muted ? Colour::greyLevel (selected ? 0.40f : 0.32f)
+                             : Colour::fromHSV (hue, jmin (1.0f, sat * 0.95f), jlimit (0.30f, 0.95f, bright * (selected ? 0.92f : 0.74f)), 1.0f);
         g.setColour (bodyCol);
         g.fillRoundedRectangle (r, rad);
 
@@ -1001,7 +1005,7 @@ public:
         g.drawText (label, title.reduced (5, 0).toNearestInt(), Justification::centredLeft, true);
 
         auto body = r.reduced (2, 2);
-        auto ink = muted ? Colour::fromHSL (hue, 0.05f, 0.62f, 1.0f) : Colour::fromHSL (hue, jmin (0.75f, sat * 0.8f + 0.1f), 0.87f, 1.0f);
+        auto ink = muted ? Colours::black.withAlpha (0.45f) : Colour::fromHSV (hue, jmin (1.0f, sat * 0.9f + 0.1f), 0.16f, 0.82f);
 
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {

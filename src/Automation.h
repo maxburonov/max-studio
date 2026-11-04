@@ -146,7 +146,10 @@ public:
         auto* param = Automation::current (*track);
         if (param == nullptr) return;
         auto& curve = param->getCurve();
-        auto col = TrackHelpers::colourOf (*track).brighter (0.25f);
+        // Logic Pro: the lane takes a faint wash of the track colour, the line is the colour made light
+        auto trackCol = TrackHelpers::colourOf (*track);
+        g.setColour (trackCol.withAlpha (0.07f)); g.fillRect (getLocalBounds().withTrimmedTop (1));
+        auto col = trackCol.withSaturation (jmin (1.0f, trackCol.getSaturation() * 0.85f)).withBrightness (1.0f).interpolatedWith (Colours::white, 0.25f);
         auto n = curve.getNumPoints();
 
         // the curve
@@ -159,28 +162,31 @@ public:
             auto y = valueToY (*param, v);
             if (x == 0) p.startNewSubPath ((float) x, y); else p.lineTo ((float) x, y);
         }
-        g.setColour (n > 0 ? col : col.withAlpha (0.35f));
-        g.strokePath (p, PathStrokeType (n > 0 ? 1.8f : 1.2f));
-
         if (n > 0)
         {
             Path fill (p);
             fill.lineTo ((float) getWidth(), (float) getHeight());
             fill.lineTo (0.0f, (float) getHeight());
             fill.closeSubPath();
-            g.setColour (col.withAlpha (0.10f));
+            g.setGradientFill (ColourGradient (col.withAlpha (0.20f), 0.0f, area().getY(), col.withAlpha (0.02f), 0.0f, (float) getHeight(), false));
             g.fillPath (fill);
         }
+        g.setColour (Colours::black.withAlpha (n > 0 ? 0.35f : 0.15f));
+        g.strokePath (p, PathStrokeType (n > 0 ? 3.2f : 2.2f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (n > 0 ? col : col.withAlpha (0.4f));
+        g.strokePath (p, PathStrokeType (n > 0 ? 1.8f : 1.2f, PathStrokeType::curved, PathStrokeType::rounded));
 
         for (int i = 0; i < n; ++i)
         {
             auto pt = pointPos (*param, i);
             if (pt.x < -6 || pt.x > getWidth() + 6) continue;
             bool hot = i == dragIndex || i == hoverIndex;
+            const float rad = hot ? 4.5f : 3.5f;
+            g.setColour (Colours::black.withAlpha (0.5f)); g.fillEllipse (pt.x - rad - 1.0f, pt.y - rad - 1.0f, rad * 2 + 2.0f, rad * 2 + 2.0f);
             g.setColour (hot ? Colours::white : col);
-            g.fillEllipse (pt.x - 4.0f, pt.y - 4.0f, 8.0f, 8.0f);
-            g.setColour (c.bg0);
-            g.drawEllipse (pt.x - 4.0f, pt.y - 4.0f, 8.0f, 8.0f, 1.0f);
+            g.fillEllipse (pt.x - rad, pt.y - rad, rad * 2, rad * 2);
+            g.setColour (Colours::white.withAlpha (hot ? 1.0f : 0.8f));
+            g.drawEllipse (pt.x - rad, pt.y - rad, rad * 2, rad * 2, 1.0f);
         }
 
         g.setFont (FontOptions (10.0f));
@@ -191,9 +197,8 @@ public:
         {
             auto pt = pointPos (*param, dragIndex);
             auto txt = param->valueToString (curve.getPointValue (dragIndex));
-            g.setColour (c.bg2.withAlpha (0.9f));
             auto box = Rectangle<float> (pt.x + 8.0f, jlimit (2.0f, (float) getHeight() - 18.0f, pt.y - 8.0f), 70.0f, 16.0f);
-            g.fillRoundedRectangle (box, 3.0f);
+            UI::glass (g, box, 8.0f, c.bg2.withAlpha (0.92f), 0.8f);
             g.setColour (c.text);
             g.drawText (txt, box, Justification::centred);
         }

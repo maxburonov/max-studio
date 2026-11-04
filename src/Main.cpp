@@ -2691,7 +2691,8 @@ public:
             TrackPalette::setSwatch (14, Colour (0xff123456));
             bool editOk = TrackPalette::swatches()[14] == Colour (0xff123456);
             TrackPalette::setSwatch (14, std::nullopt);
-            editOk = editOk && TrackPalette::swatches()[14] == Colour (0xff8c97a8) && Settings::get().getValue ("palette.custom").isEmpty();
+            editOk = editOk && TrackPalette::swatches()[14] == TrackPalette::preset (Settings::get().getIntValue ("colour.preset", 4))[14]
+                     && Settings::get().getValue ("palette.custom").isEmpty();
             // re-colour by type, then undo
             auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
             t->setName ("Bass DI");

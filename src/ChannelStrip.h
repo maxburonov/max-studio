@@ -189,16 +189,8 @@ struct ConsoleFaderLook : public LookAndFeel_V4
         g.setColour (Colours::white.withAlpha (0.06f));
         g.drawRoundedRectangle (cx - 2.5f, (float) y, 5.0f, (float) h, 2.5f, 1.0f);
         auto cap = Rectangle<float> (cx - 10.0f, sliderPos - 15.0f, 20.0f, 30.0f);
-        g.setColour (Colours::black.withAlpha (0.45f));
-        g.fillRoundedRectangle (cap.translated (0, 2), 3.0f);
-        ColourGradient grad (Colour (0xffd9dadd), 0, cap.getY(), Colour (0xff8d9096), 0, cap.getBottom(), false);
-        grad.addColour (0.48, Colour (0xffb5b7bc));
-        grad.addColour (0.52, Colour (0xff7d8086));
-        
-        g.setGradientFill (grad);
-        g.fillRoundedRectangle (cap, 3.0f);
-        g.setColour (Colours::black.withAlpha (0.55f));
-        g.drawRoundedRectangle (cap, 3.0f, 1.0f);
+        // Logic Pro 13 console fader: a glass cap (light tint, light rim, soft shadow), its unity line across
+        UI::glass (g, cap, 5.0f, Colour (0xffc4c6cb), 1.1f, s.isMouseButtonDown());
         g.setColour (Colour (0xff1c1d20));
         g.fillRect (cap.getX() + 2.0f, cap.getCentreY() - 0.75f, cap.getWidth() - 4.0f, 1.5f);
         g.setColour (Colours::black.withAlpha (0.18f));

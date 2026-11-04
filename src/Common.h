@@ -53,14 +53,14 @@ namespace Themes
     inline Palette logic()
     {
         Palette p;
-        p.bg0 = Colour (0xff272727); p.bg1 = Colour (0xff484848); p.bg2 = Colour (0xff3d3d3d);
+        p.bg0 = Colour (0xff242426); p.bg1 = Colour (0xff484848); p.bg2 = Colour (0xff3d3d3d);      // (a touch deeper: Logic Pro 13)
         p.bg3 = Colour (0xff5a5a5a); p.bg4 = Colour (0xff676767);
         p.line = Colour (0xff373737); p.line2 = Colour (0xff5c5c5c);
         p.text = Colour (0xfff2f2f2); p.text2 = Colour (0xffcfcfcf); p.text3 = Colour (0xff9a9a9a);
         p.accent = Colour (0xff1d6ce0); p.accent2 = Colour (0xff6fa8ff);
         p.topBar = Colour (0xff9c9c9c); p.topText = Colour (0xff1e1e1e);
         p.lcd = Colour (0xff1f2027); p.lcdText = Colour (0xffe9edf5); p.lcdDim = Colour (0xff7e8597);
-        p.lane = Colour (0xff292a2d); p.laneAlt = Colour (0xff27282b); p.ruler = Colour (0xff2e2f33);
+        p.lane = Colour (0xff26272a); p.laneAlt = Colour (0xff242528); p.ruler = Colour (0xff2c2d31);
         p.header = Colour (0xff4c4c4c); p.headerSel = Colour (0xff676767); p.sidePanel = Colour (0xff4d4d4d);
         p.green = Colour (0xff34c76f); p.red = Colour (0xffd6403a); p.yellow = Colour (0xffe6a92e);
         p.mute = Colour (0xff1d6ce0); p.solo = Colour (0xffe2c341); p.rec = Colour (0xffbe2a23);
@@ -116,9 +116,17 @@ namespace TrackPalette
                                      "Indigo", "Violet", "Magenta", "Pink", "Brown", "Slate", "Steel", "Graphite" };
         return n;
     }
-    // presets: 0 Max Deep (default), 1 Classic, 2 Muted, 3 Mono
+    // presets: 0 Max Deep, 1 Classic, 2 Muted, 3 Mono, 4 Logic (default: Logic Pro's bright, clean track colours)
     inline Array<Colour> preset (int which)
     {
+        if (which == 4)
+        {
+            const uint32 logic[] = { 0xffe5484d, 0xfff0883e, 0xfff3c044, 0xffa3cf3f, 0xff58c05a, 0xff35b39c, 0xff3ec2e6, 0xff3d8ef0,
+                                     0xff616fe6, 0xff9d6ae4, 0xffd45bcf, 0xffee6aa0, 0xffbf8656, 0xff7f8ca3, 0xffa8b2c0, 0xff6c7078 };
+            Array<Colour> a;
+            for (auto c : logic) a.add (Colour (c));
+            return a;
+        }
         const uint32 deep[] = { 0xffd1434f, 0xffe27a33, 0xffe6a92e, 0xff8dbb3f, 0xff3fa66b, 0xff2fa39a, 0xff3aa7d6, 0xff4a7fe0,
                                 0xff6a63d9, 0xff9a5dd6, 0xffcc4fb0, 0xffe0587f, 0xff9a6a4a, 0xff6f7c93, 0xff8c97a8, 0xff5b6270 };
         Array<Colour> a;
@@ -132,6 +140,29 @@ namespace TrackPalette
         }
         return a;
     }
+}
+
+namespace UI
+{
+    // Liquid Glass (the Logic Pro 13 / macOS look): a translucent pane - its tint, a soft light at the top, a light
+    // rim that fades downwards and a small shadow under it. Cheap (no blur), so it can be used on every button.
+    inline void glass (Graphics& g, Rectangle<float> r, float radius, Colour tint, float strength = 1.0f, bool pressed = false)
+    {
+        g.setColour (Colours::black.withAlpha (0.30f * strength));
+        g.fillRoundedRectangle (r.translated (0.0f, 1.0f), radius);
+        ColourGradient body (tint.brighter (pressed ? 0.0f : 0.12f), r.getX(), r.getY(), tint.darker (0.22f), r.getX(), r.getBottom(), false);
+        g.setGradientFill (body);
+        g.fillRoundedRectangle (r, radius);
+        auto top = r.reduced (1.0f).withHeight (r.getHeight() * 0.52f);
+        ColourGradient spec (Colours::white.withAlpha ((pressed ? 0.05f : 0.17f) * strength), 0.0f, top.getY(),
+                             Colours::white.withAlpha (0.0f), 0.0f, top.getBottom(), false);
+        g.setGradientFill (spec);
+        g.fillRoundedRectangle (top, jmax (1.0f, radius - 1.0f));
+        ColourGradient rim (Colours::white.withAlpha (0.32f * strength), 0.0f, r.getY(), Colours::white.withAlpha (0.04f * strength), 0.0f, r.getBottom(), false);
+        g.setGradientFill (rim);
+        g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
+    }
+
 }
 
 //==============================================================================
@@ -235,7 +266,11 @@ public:
         if (b.getToggleState())  c = findColour (TextButton::buttonOnColourId);
         if (down)                c = c.brighter (0.15f);
         else if (over)           c = c.brighter (0.07f);
-        
+        if (ThemeManager::get().isLogicTheme() && r.getHeight() >= 16.0f)
+        {
+            UI::glass (g, r, jmin (8.0f, r.getHeight() * 0.32f), c, 0.9f, down);       // Liquid Glass (Studio Grey)
+            return;
+        }
         g.setColour (c);
         g.fillRoundedRectangle (r, 5.0f);
     }
@@ -267,8 +302,12 @@ public:
         g.setColour (s.findColour (Slider::rotarySliderFillColourId));
         g.strokePath (val, PathStrokeType (2.5f, PathStrokeType::curved, PathStrokeType::rounded));
 
-        g.setColour (P().bg3.brighter (0.1f));
-        g.fillEllipse (r.reduced (size * 0.22f));
+        // the knob: a small glass bead (light on top, darker below, a thin light rim)
+        auto bead = r.reduced (size * 0.22f);
+        ColourGradient bg (P().bg4.brighter (0.18f), bead.getCentreX(), bead.getY(), P().bg2.darker (0.25f), bead.getCentreX(), bead.getBottom(), false);
+        g.setGradientFill (bg); g.fillEllipse (bead);
+        ColourGradient rimG (Colours::white.withAlpha (0.28f), 0.0f, bead.getY(), Colours::white.withAlpha (0.03f), 0.0f, bead.getBottom(), false);
+        g.setGradientFill (rimG); g.drawEllipse (bead.reduced (0.5f), 1.0f);
         g.setColour (P().text);
         auto len = rad * 0.55f;
         g.drawLine (c.x, c.y, c.x + len * std::sin (a), c.y - len * std::cos (a), 2.0f);
@@ -287,14 +326,18 @@ public:
             auto capH = std::round (capW * 1.3f);
             Rectangle<float> cap (cx - capW * 0.5f, pos - capH * 0.5f, capW, capH);
             auto light = ThemeManager::get().isLogicTheme();
-            g.setColour (Colours::black.withAlpha (0.35f));
-            g.fillRoundedRectangle (cap.translated (0.0f, 1.5f), 3.5f);
-            ColourGradient grad (light ? Colour (0xfff2f2f2) : Colour (0xff7a7f8a), cap.getX(), cap.getY(),
-                                 light ? Colour (0xffc4c4c4) : Colour (0xff3d4049), cap.getX(), cap.getBottom(), false);
-            g.setGradientFill (grad);
-            g.fillRoundedRectangle (cap, 3.5f);
-            g.setColour (light ? Colour (0x55000000) : Colour (0x40ffffff));
-            g.drawRoundedRectangle (cap.reduced (0.5f), 3.5f, 1.0f);
+            if (light)
+                UI::glass (g, cap, 5.0f, Colour (0xffc9cacf), 1.0f, s.isMouseButtonDown());     // a glass cap (Logic Pro 13)
+            else
+            {
+                g.setColour (Colours::black.withAlpha (0.35f));
+                g.fillRoundedRectangle (cap.translated (0.0f, 1.5f), 3.5f);
+                ColourGradient grad (Colour (0xff7a7f8a), cap.getX(), cap.getY(), Colour (0xff3d4049), cap.getX(), cap.getBottom(), false);
+                g.setGradientFill (grad);
+                g.fillRoundedRectangle (cap, 3.5f);
+                g.setColour (Colour (0x40ffffff));
+                g.drawRoundedRectangle (cap.reduced (0.5f), 3.5f, 1.0f);
+            }
             g.setColour (P().accent);
             g.fillRect (cap.getX() + 3.0f, cap.getCentreY() - 0.75f, cap.getWidth() - 6.0f, 1.5f);
             g.setColour (light ? Colour (0x40000000) : Colour (0x30ffffff));
@@ -731,7 +774,7 @@ namespace TrackPalette
     // the swatches in use: the chosen preset, with the swatches the user changed ("palette.custom": 16 hex, "-" = preset's)
     inline Array<Colour> swatches()
     {
-        auto a = preset (Settings::get().getIntValue ("colour.preset", 0));
+        auto a = preset (Settings::get().getIntValue ("colour.preset", 4));
         StringArray custom;
         custom.addTokens (Settings::get().getValue ("palette.custom"), " ", {});
         for (int i = 0; i < jmin (16, custom.size()); ++i)

@@ -144,3 +144,6 @@
 68. [x] (kodda) Klipni kesganda hamma waveformlar o'chib-yonardi: kesish trek ichida kliplar tartibini o'zgartirgani
     uchun HAMMA trek qatorlari qaytadan qurilardi. Endi faqat treklar ko'chganda qayta quriladi; trek ichida mavjud
     kliplarning ko'rinishlari saqlanadi, yangi bo'lak qo'shnisining tayyor waveformi bilan darhol chiziladi. Hook: splitkeep.
+69. [x] (kodda) Logic Pro 13 ko'rinishi (Studio Grey): Liquid Glass control bar (guruh kapsulalari), shisha tugmalar,
+    fader / pan, Logic uslubidagi regionlar va avtomatsiya, "Logic" trek palitrasi (sukut), biroz to'qroq fon.
+    Silliqlik / barqarorlik tahlili DAW_TZ.md 4-bo'limda.

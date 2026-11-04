@@ -241,7 +241,7 @@ namespace Prefs
             d.unavailable = [&s] { return s.getInt ("colour.newTrack") == 2 ? String() : String ("Only with New track colour: Single colour"); };
             add (d);
         }
-        add (choice ("colour.preset", "Appearance", "Track colours", "Palette", "The 16 colours tracks are given", { "Max Deep", "Classic", "Muted", "Mono" }, 0));
+        add (choice ("colour.preset", "Appearance", "Track colours", "Palette", "The 16 colours tracks are given", { "Max Deep", "Classic", "Muted", "Mono", "Logic" }, 4));
         add (embed ("colour.palette", "Appearance", "Track colours", "Palette colours (click one to change it)", "palette", 112));
         add (action ("colour.recolour", "Appearance", "Track colours", "Re-colour this project's tracks by type", "Undo puts the old colours back",
                      "Re-colour", [] { if (ctx().recolour) ctx().recolour(); }));

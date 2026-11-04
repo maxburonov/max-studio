@@ -95,3 +95,30 @@ Belgilar: ✅ bor · 🟡 bor, lekin to'liq emas · ❌ yo'q
 
 Aniqlikni o'lchash uchun haqiqiy material kerak: 15–20 ta alohida trek (vokal, baraban, bas, gitara, klavish...)
 va 3–5 ta tayyor qo'shiq.
+
+## 4. Logic Pro 13 ko'rinishi, silliqligi va barqarorligi (2026-11-04)
+
+**Qilindi (Studio Grey):** Liquid Glass — control bar tugmalari guruh bo'lib bitta shisha kapsulada (o'tish, transport,
+rejimlar), tugma faqat yoqilganda / ustida yumshoq doira; Play = yashil disk, Record = qizil. LCD shisha cheti, matnli
+tugmalar shisha, fader qopqoqlari shisha, pan knob shisha munchoq. Regionlar Logic kabi: tana — trek rangi, waveform /
+notalar to'q rangda, nom satri biroz ochroq. Trek ranglari: "Logic" palitrasi (sukut). Avtomatsiya: chiziq trek
+rangining ochi, ostida gradient, nuqtalar oq halqa bilan, qatorda trek rangi xira. Fon biroz to'qroq (kontrast).
+
+**Silliqlik — Logic'dan o'rganilgan qoidalar va bizdagi holat:**
+- Faqat ko'rinadigan narsani chizish: waveform / clip gain — qilindi (eng yaqin zoom ~5 ms/kadr). Qolganlari: ruler va
+  grid ham faqat ko'rinadigan oraliqni chizadi.
+- Interfeys animatsiyalari qisqa yoki yo'q: panel / oyna animatsiyalari olib tashlandi, hover tezlashtirildi.
+- Og'ir ish fonda: Quick Look render fonda — qilindi. Navbatda: Song parts tahlili, AI nomlash, audio → MIDI ham fonda
+  (progress bilan), hozir UI'ni bir necha soniya ushlab turishi mumkin.
+- Qayta qurish o'rniga yangilash: klip kesilganda treklar qayta qurilmaydi — qilindi. Navbatda: mixer strip'lari ham
+  plagin qo'shilganda butunlay qayta qurilmasin.
+- Meterlar / pleyhed: o'zgargan qismnigina qayta chizish (bor); 120 Hz ekranlarda vsync bilan (navbatda, CVDisplayLink).
+
+**Barqarorlik:**
+- Bor: crash hisobotlari, sessiyani tiklash + safe mode (uchinchi tomon plaginlarisiz ochish), avtomatik backup,
+  Intel plaginlar alohida jarayonda (yiqilsa DAW yiqilmaydi), loyiha almashganda eski kliplarni ushlab qolish crash'i
+  tuzatildi.
+- Navbatda: ARM plaginlar uchun ham ixtiyoriy "sandbox" (Bitwig kabi, xavfli plaginlarni alohida jarayonda),
+  avtomatik saqlash (autosave) har N daqiqada fonda, uzoq sessiya testi (8 soat chalish, xotira o'sishini kuzatish),
+  plagin skaneri alohida jarayonda (yiqiladigan plagin skanerni yiqitmasin).
+
