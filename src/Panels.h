@@ -62,6 +62,7 @@ private:
         if (project.getEditPtr() == nullptr) return;
         watched = project.getEdit().state;
         watched.addListener (this);
+        strips.clear();      // a new edit: nothing to keep
         rebuild();
     }
 
@@ -74,18 +75,30 @@ public:
     }
 private:
 
+    // a track added / removed / moved: strips of tracks that are still there are kept (no plugin UI or meter is
+    // rebuilt), only new tracks get a new strip
     void rebuild()
     {
-        strips.clear();
-        for (auto t : te::getAudioTracks (project.getEdit()))
+        auto tracks = te::getAudioTracks (project.getEdit());
+        OwnedArray<ChannelStrip> old;
+        old.swapWith (strips);
+        for (auto t : tracks)
         {
-            auto* s = strips.add (new ChannelStrip (project, ChannelStrip::Style::mixer));
-            s->setTrack (t, false);
+            ChannelStrip* s = nullptr;
+            for (int i = 0; i < old.size(); ++i)
+                if (old[i]->getTrack() == t) { s = old.removeAndReturn (i); break; }
+            if (s == nullptr)
+            {
+                s = new ChannelStrip (project, ChannelStrip::Style::mixer);
+                s->setTrack (t, false);
+                s->onSelect = [this] (te::Track* tr) { project.selectTrack (tr); };
+                s->onEmptySlotClicked = [this] (te::Track* tr, int sl, Component* c) { if (onEmptySlot) onEmptySlot (tr, sl, c); };
+                content.addAndMakeVisible (s);
+            }
             s->setSelected (project.selectedTrack.get() == t);
-            s->onSelect = [this] (te::Track* tr) { project.selectTrack (tr); };
-            s->onEmptySlotClicked = [this] (te::Track* tr, int sl, Component* c) { if (onEmptySlot) onEmptySlot (tr, sl, c); };
-            content.addAndMakeVisible (s);
+            strips.add (s);
         }
+        old.clear();   // strips of deleted tracks
         resized();
     }
 
@@ -99,6 +112,11 @@ private:
     void valueTreeChanged() override {}
     void valueTreeChildAdded (ValueTree&, ValueTree& c) override         { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
     void valueTreeChildRemoved (ValueTree&, ValueTree& c, int) override  { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
+    void valueTreeChildOrderChanged (ValueTree& parent, int a, int b) override
+    {
+        auto ca = parent.getChild (a), cb = parent.getChild (b);
+        if (te::TrackList::isTrack (ca) || te::TrackList::isTrack (cb)) triggerAsyncUpdate();   // tracks moved
+    }
 };
 
 #include "MediaBrowser.h"

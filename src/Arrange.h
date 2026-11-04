@@ -439,6 +439,7 @@ public:
         auto& c = P();
         bool sel = project.selectedTrack.get() == track.get();
         auto col = TrackHelpers::colourOf (*track);
+        volume.getProperties().set ("trackColour", (int64) col.getARGB());
         auto indent = depthOf (*track) * 14;
         g.fillAll (sel ? c.headerSel : (isFolder() ? c.bg2 : c.header));
         g.setColour (c.line);
@@ -453,17 +454,12 @@ public:
             g.fillRect ((float) indent + 4.0f, (float) getHeight() - 3.0f, w, 2.0f);
         }
 
-        if (iconArea.getWidth() >= 28)
+        // the instrument drawn in lines in the track colour (a soft halo when the icon is big)
         {
-            // a solid tile in the track colour behind a big icon
-            g.setColour (col.withAlpha (sel ? 0.30f : 0.20f));
-            g.fillRoundedRectangle (iconArea, iconArea.getWidth() * 0.22f);
-            g.setColour (col.withAlpha (0.35f));
-            g.drawRoundedRectangle (iconArea.reduced (0.5f), iconArea.getWidth() * 0.22f, 1.0f);
-            TrackIcons::draw (g, TrackIcons::keyFor (*track), iconArea.reduced (iconArea.getWidth() * 0.2f), sel ? c.text : c.text2);
+            auto ink = col.withMultipliedBrightness (sel ? 1.15f : 1.0f).withMultipliedSaturation (0.95f);
+            if (iconArea.getWidth() >= 28) TrackIcons::draw (g, TrackIcons::keyFor (*track), iconArea.reduced (iconArea.getWidth() * 0.08f), ink, true);
+            else TrackIcons::draw (g, TrackIcons::keyFor (*track), iconArea.reduced (1.0f), ink);
         }
-        else
-            TrackIcons::draw (g, TrackIcons::keyFor (*track), iconArea.reduced (1.0f), sel ? c.text : c.text2);
         if (auto grp = Groups::groupOf (*track); grp > 0)
         {
             auto badge = Rectangle<float> (getWidth() - 22.0f, (float) getHeight() - 20.0f, 16.0f, 14.0f);

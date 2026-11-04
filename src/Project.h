@@ -27,6 +27,8 @@ public:
     ~Project() override
     {
         stopTimer();
+        waitForWrites();        // a save or backup still being written finishes first
+        *aliveFlag = false;
         cancelQuickLook (false);
         soloSends = nullptr;
         engine.getDeviceManager().deviceManager.removeChangeListener (&deviceListener);
@@ -43,6 +45,10 @@ public:
         MaxUIBehaviour::focusedEdit = nullptr;
         edit = nullptr;     // clean exit
     }
+
+    std::atomic<int> writesPending { 0 };
+    std::shared_ptr<bool> aliveFlag = std::make_shared<bool> (true);
+    ThreadPool writer { ThreadPoolOptions{}.withThreadName ("Project writer").withNumberOfThreads (1) };
 
     te::Engine engine { "Max Studio", std::make_unique<MaxUIBehaviour>(), std::make_unique<MaxEngineBehaviour>() };
 
@@ -104,6 +110,7 @@ public:
 
     std::unique_ptr<te::Edit> loadLive (const File& f)
     {
+        waitForWrites();     // a file just saved in the background is complete before it is read
         return makeEdit (te::loadEditFromFile (engine, f, te::ProjectItemID {}), f);
     }
 
@@ -260,12 +267,52 @@ public:
         return true;
     }
 
+    //==============================================================================
+    // Background writing: the state is flushed and copied on the message thread (fast), turned into XML and
+    // written on one writer thread (the slow part). Writes happen in order. Quitting and opening wait for them.
+    bool writeInBackground (const File& f, bool markAsSaved, std::function<void (bool)> done = {})
+    {
+        if (edit == nullptr) return false;
+        const auto t0 = Time::getMillisecondCounterHiRes();
+        edit->flushState();
+        auto copy = edit->state.createCopy();
+        if (markAsSaved) markSaved();
+        lastMessageThreadSaveMs = Time::getMillisecondCounterHiRes() - t0;
+        ++writesPending;
+        auto alive = aliveFlag;
+        writer.addJob ([copy, f, done, alive, this]
+        {
+            bool ok = false;
+            if (auto xml = copy.createXml()) ok = xml->writeTo (f);
+            --writesPending;
+            if (done) MessageManager::callAsync ([done, ok, alive] { if (*alive) done (ok); });
+        });
+        return true;
+    }
+
+    void waitForWrites (int timeoutMs = 20000)
+    {
+        auto end = Time::getMillisecondCounter() + (uint32) timeoutMs;
+        while (writesPending.load() > 0 && Time::getMillisecondCounter() < end) Thread::sleep (2);
+    }
+
+    double lastMessageThreadSaveMs = 0;   // (self-test: how long a save holds the screen)
+
+    // the old way, all on the message thread (save as / templates; and the self-test compares)
+    bool writeNow (const File& f, bool markAsSaved) { return writeTo (f, markAsSaved); }
+
+    // ⌘S: the project's state is copied right away (and marked saved), the file is written on a background
+    // thread, so a big project doesn't stop the screen or the playback. Quick Look follows once the file is there.
     bool save()
     {
         if (! hasFile()) return false;
-        if (! writeTo (file, true)) return false;
-        queueQuickLook (file);
-        return true;
+        auto target = file;
+        return writeInBackground (target, true, [this, target] (bool ok)
+        {
+            if (ok) { if (target == file) queueQuickLook (target); }
+            else AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Save failed",
+                                                   "The project could not be written to\n" + target.getFullPathName() + "\n\nCheck the drive, then save again (or Save As).");
+        });
     }
 
     //==============================================================================
@@ -508,8 +555,8 @@ public:
         if (edit == nullptr) return;
         auto stamp = Time::getCurrentTime().formatted ("%d.%m.%Y_%H-%M-%S");
         auto f = backupDirForProject().getChildFile (getTitle() + "_" + stamp + ".maxs");
-        writeTo (f, false);
-        writeTo (recoveryFile(), false);
+        writeInBackground (f, false);
+        writeInBackground (recoveryFile(), false);
         pruneBackups (backupDirForProject(), jlimit (1, 500, Settings::get().getIntValue ("backups.keep", 50)));
     }
 
@@ -705,6 +752,7 @@ private:
         return ok;
     }
 
+
     void markSaved()
     {
         if (edit != nullptr) edit->resetChangedStatus();
@@ -743,7 +791,7 @@ private:
         {
             // keep the crash-recovery copy fresh
             if (edit->hasChangedSinceSaved())
-                writeTo (recoveryFile(), false);
+                writeInBackground (recoveryFile(), false);
         }
     }
 

@@ -644,3 +644,7 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   mono miks, fonda std::thread → callAsync. ChordPlay.h: uslublar = C major ustida pattern, mapPitch (daraja → akkord
   tovushi), voiceChord (eng yaqin inversiya), akkord chegarasida nota qayta uriladi. Players (ChordTrack.h): maxChordPlayer
   xossasi + MAXPATTERN, refreshAll akkord tahrirlarida.
+- 2026-11-04: Common.h UI::glassCap / glassBead / trackColourOf (Slider property "trackColour"); drawRotarySlider —
+  quduq + yoy + munchoq; vertikal/gorizontal slayderlar shisha. ConsoleFaderLook glassCap. TrackIcons: lineArt()
+  SVG yo'llar (48 birlik), draw(..., glow), drawTile. Konsol strip'ida cIconRow. Logic 12 (Mac mini): ikonkalar chiziqli,
+  trek rangida; Light/Dark faqat oyna ramkasini o'zgartiradi.

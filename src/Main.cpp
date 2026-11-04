@@ -822,6 +822,94 @@ public:
                         }
                     });
                 });
+                // big-session timings: 60 tracks (audio, MIDI, automation), the arrange at four zooms, the mixer,
+                // scrolling, idle CPU of the UI
+                if (shot.contains ("bigperf")) Timer::callAfterDelay (1500, [this]
+                {
+                    auto& e = project.getEdit();
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_long.wav");
+                    if (! f.existsAsFile())
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 44100, 2, 16, {}, 0));
+                        AudioBuffer<float> b (2, 44100 * 180);
+                        for (int i = 0; i < b.getNumSamples(); ++i) { auto v = 0.4f * (float) std::sin (i * 0.02) * (float) std::sin (i * 0.00003); b.setSample (0, i, v); b.setSample (1, i, v); }
+                        if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    for (int k = 0; k < 60; ++k)
+                    {
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                        t->setName ("Track " + String (k + 1));
+                        if (k % 2 == 0)
+                            for (int c = 0; c < 6; ++c)
+                                t->insertWaveClip ("a", f, { { te::TimePosition::fromSeconds (c * 30.0), te::TimeDuration::fromSeconds (28.0) }, te::TimeDuration::fromSeconds (c * 2.0) }, false);
+                        else if (auto mc = t->insertMIDIClip ({ te::TimePosition(), te::TimePosition::fromSeconds (180.0) }, nullptr))
+                            for (int n = 0; n < 1200; ++n) mc->getSequence().addNote (40 + (n * 7) % 40, te::BeatPosition::fromBeats (n * 0.25), te::BeatDuration::fromBeats (0.2), 90, 0, nullptr);
+                        if (k % 5 == 0)
+                            if (auto vp = t->getVolumePlugin())
+                            {
+                                auto& curve = vp->volParam->getCurve();
+                                for (int pt = 0; pt < 200; ++pt) curve.addPoint (te::TimePosition::fromSeconds (pt * 0.9), (float) (0.5 + 0.3 * std::sin (pt * 0.3)), 0.0f, nullptr);
+                                t->state.setProperty ("maxAutoShown", true, nullptr);
+                            }
+                    }
+                    Timer::callAfterDelay (4000, [this]
+                    {
+                        auto timeIt = [] (const char* what, std::function<void()> fn, int n = 5)
+                        {
+                            fn();   // warm
+                            auto t0 = Time::getMillisecondCounterHiRes();
+                            for (int i = 0; i < n; ++i) fn();
+                            std::cout << "BIGPERF " << what << ": " << String ((Time::getMillisecondCounterHiRes() - t0) / n, 1) << " ms" << std::endl;
+                        };
+                        for (double pps : { 2.0, 20.0, 200.0, 2000.0 })
+                        {
+                            arrange.view.pxPerSec = pps; arrange.view.startSec = 40.0; arrange.view.changed();
+                            arrange.resized();
+                            timeIt (("arrange frame at " + String (pps) + " px/s").toRawUTF8(), [this] { arrange.createComponentSnapshot (arrange.getLocalBounds()); });
+                        }
+                        arrange.view.pxPerSec = 40.0; arrange.view.changed(); arrange.resized();
+                        timeIt ("scroll step (move + frame)", [this] { arrange.view.startSec += 0.5; arrange.view.changed(); arrange.createComponentSnapshot (arrange.getLocalBounds()); }, 20);
+                        timeIt ("mixer frame", [this] { mixer.setBounds (0, 0, 1600, 900); mixer.createComponentSnapshot (mixer.getLocalBounds()); });
+                        timeIt ("add a track (all views follow)", [this]
+                        {
+                            auto& ed = project.getEdit();
+                            auto t = ed.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (ed), nullptr);
+                            MessageManager::getInstance()->runDispatchLoopUntil (30);
+                            ed.deleteTrack (t.get());
+                            MessageManager::getInstance()->runDispatchLoopUntil (30);
+                        }, 3);
+                        // a plugin on one track while the mixer is open: only that strip should change
+                        {
+                            std::optional<PluginChoice> eq;
+                            for (auto& c : PluginChoice::all (project.engine, false)) if (c.name == "MS EQ") eq = c;
+                            auto tracks = te::getAudioTracks (project.getEdit());
+                            if (eq && tracks.size() > 3)
+                            {
+                                if (! mixer.isVisible()) toggleMixer();
+                                MessageManager::getInstance()->runDispatchLoopUntil (300);
+                                timeIt ("add + remove a plugin, mixer open", [this, &eq, &tracks]
+                                {
+                                    auto& ed = project.getEdit();
+                                    auto t0 = Time::getMillisecondCounterHiRes();
+                                    TrackHelpers::addPluginToTrack (ed, tracks[3], *eq, 1, false);
+                                    MessageManager::getInstance()->runDispatchLoopUntil (40);
+                                    for (auto* p : tracks[3]->pluginList) if (p->getName().contains ("Equaliser")) { p->deleteFromParent(); break; }
+                                    MessageManager::getInstance()->runDispatchLoopUntil (40);
+                                    std::cout << "  (" << String (Time::getMillisecondCounterHiRes() - t0 - 80.0, 1) << " ms of work)" << std::endl;
+                                }, 3);
+                            }
+                        }
+                        timeIt ("save the project", [this] { project.save(); }, 3);
+                        // idle: what the UI thread does with nothing happening (timers, meters)
+                        auto cpu0 = std::clock();
+                        auto w0 = Time::getMillisecondCounterHiRes();
+                        MessageManager::getInstance()->runDispatchLoopUntil (3000);
+                        auto cpuMs = (double) (std::clock() - cpu0) * 1000.0 / CLOCKS_PER_SEC, wallMs = Time::getMillisecondCounterHiRes() - w0;
+                        std::cout << "BIGPERF idle process CPU: " << String (100.0 * cpuMs / wallMs, 1) << " % of one core" << std::endl;
+                        JUCEApplication::getInstance()->quit();
+                    });
+                });
                 // Reaper import: MAXSTUDIO_RPP=<file>, prints what was made
                 if (shot.contains ("rppimport")) Timer::callAfterDelay (1200, [this]
                 {
@@ -3649,6 +3737,57 @@ public:
             auto pk = hq.getPeaks()[0];
             check (std::abs (pk.hz - 1000.0f) < 1.0f && std::abs (pk.db + 6.0f) < 1.0f, "analyzer: 1 kHz tone at " + String (pk.hz, 1) + " Hz, " + String (pk.db, 1) + " dB");
         }
+        // mixer strips: moving a fader or a plugin knob does not lay the strip out again; adding a plugin does
+        {
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+            ChannelStrip strip (project, ChannelStrip::Style::mixer);
+            strip.setBounds (0, 0, 96, 700);
+            strip.setTrack (t.get(), false);
+            strip.flushUpdates();
+            auto eqPlug = e.getPluginCache().createNewPlugin (te::EqualiserPlugin::xmlTypeName, {});
+            t->pluginList.insertPlugin (eqPlug, 0, nullptr);
+            strip.flushUpdates();
+            const int before = ChannelStrip::layoutCount;
+            auto vp = t->getVolumePlugin();
+            for (int i = 0; i < 200; ++i)
+            {
+                if (vp) vp->setVolumeDb (-20.0f + i * 0.1f);
+                if (auto eq = dynamic_cast<te::EqualiserPlugin*> (eqPlug.get())) eq->loGainValue = (float) (i % 20 - 10);
+                strip.flushUpdates();
+            }
+            const int forKnobs = ChannelStrip::layoutCount - before;
+            t->pluginList.insertPlugin (e.getPluginCache().createNewPlugin (te::ReverbPlugin::xmlTypeName, {}), 1, nullptr);
+            strip.flushUpdates();
+            const int forAdd = ChannelStrip::layoutCount - before - forKnobs;
+            check (forKnobs == 0 && forAdd == 1, "mixer strip: 400 fader / knob changes -> " + String (forKnobs) + " layouts (want 0), plugin added -> " + String (forAdd) + " (want 1)");
+            strip.setTrack (nullptr, false);
+            e.deleteTrack (t.get());
+        }
+        // saving in the background: a big project (40 tracks x 1500 notes) holds the screen only for the copy
+        {
+            Array<te::AudioTrack*> added;
+            for (int k = 0; k < 40; ++k)
+            {
+                auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                added.add (t.get());
+                if (auto mc = t->insertMIDIClip ({ te::TimePosition(), te::TimePosition::fromSeconds (60.0) }, nullptr))
+                    for (int n = 0; n < 1500; ++n) mc->getSequence().addNote (36 + n % 48, te::BeatPosition::fromBeats (n * 0.125), te::BeatDuration::fromBeats (0.1), 90, 0, nullptr);
+            }
+            auto f1 = File::getSpecialLocation (File::tempDirectory).getChildFile ("ms_savetest_sync.maxs");
+            auto f2 = File::getSpecialLocation (File::tempDirectory).getChildFile ("ms_savetest_bg.maxs");
+            f2.deleteFile();
+            auto t0 = Time::getMillisecondCounterHiRes();
+            project.writeNow (f1, false);
+            auto syncMs = Time::getMillisecondCounterHiRes() - t0;
+            project.writeInBackground (f2, false);
+            auto bgMs = project.lastMessageThreadSaveMs;
+            project.waitForWrites();
+            const bool same = f2.existsAsFile() && std::abs (f2.getSize() - f1.getSize()) < 64;
+            check (same && bgMs < syncMs * 0.5, "background save: screen held " + String (bgMs, 1) + " ms instead of " + String (syncMs, 1)
+                   + " ms, file " + String (same ? "identical size" : "DIFFERENT") + " (" + File::descriptionOfSizeInBytes (f1.getSize()) + ")");
+            for (auto t : added) e.deleteTrack (t);
+            f1.deleteFile(); f2.deleteFile();
+        }
         // chord track: chords read from audio (piano + bass, starting at bar 2), checked beat by beat
         {
             auto& ts = e.tempoSequence;
@@ -4951,7 +5090,7 @@ public:
         add ("Restore Plugins Taken Out in Safe Mode", "Track", [this] { setStatus (String (project.restoreSafeModePlugins()) + " plugin(s) restored"); });
         add ("Open in Safe Mode...", "File", [this] { openSafeDialog(); });
         add ("Render Queue...", "File", [this] { showInWindow ("Render Queue", new RenderQueue (project), this); });
-        add ("Add to Render Queue", "File", [this] { project.save(); if (project.hasFile()) { RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); } });
+        add ("Add to Render Queue", "File", [this] { project.save(); project.waitForWrites(); if (project.hasFile()) { RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); } });
         add ("Spectrum Analyzer (full screen)", "View", [] { SpectrumWindow::show(); });
         add ("Tempo Track: Top / Bottom", "View", [this] { Settings::get().setValue ("tempoAtBottom", ! Settings::get().getBoolValue ("tempoAtBottom", true)); arrange.setShowTempo (true); });
         add ("Media Browser: Dock Right / Bottom", "View", [this] { Settings::get().setValue ("browserDock", browser.isBottom() ? "right" : "bottom"); resized(); });
@@ -5608,8 +5747,8 @@ public:
                 m.addSeparator();
                 add (Cmd::importFromProject); add (Cmd::importReaper); m.addSeparator();
                 add (Cmd::render); add (Cmd::backupNow);
-                m.addItem ("Add to Render Queue (whole song)", project.hasFile(), false, [this] { project.save(); RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); });
-                m.addItem ("Add to Render Queue (cycle range)", project.hasFile(), false, [this] { project.save(); RenderQueue::add (project.getFile(), true); setStatus ("Added to render queue"); });
+                m.addItem ("Add to Render Queue (whole song)", project.hasFile(), false, [this] { project.save(); project.waitForWrites(); RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); });
+                m.addItem ("Add to Render Queue (cycle range)", project.hasFile(), false, [this] { project.save(); project.waitForWrites(); RenderQueue::add (project.getFile(), true); setStatus ("Added to render queue"); });
                 m.addItem (String (juce::CharPointer_UTF8 ("Render Queue\xe2\x80\xa6")), [this] { showInWindow ("Render Queue", new RenderQueue (project), this); });
                 {
                     // restore an earlier version from this project's Backups folder (newest first)

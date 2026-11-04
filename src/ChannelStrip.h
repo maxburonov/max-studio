@@ -188,21 +188,13 @@ struct ConsoleFaderLook : public LookAndFeel_V4
         
         g.setColour (Colours::white.withAlpha (0.06f));
         g.drawRoundedRectangle (cx - 2.5f, (float) y, 5.0f, (float) h, 2.5f, 1.0f);
-        auto cap = Rectangle<float> (cx - 10.0f, sliderPos - 15.0f, 20.0f, 30.0f);
-        // Logic Pro 13 console fader: a glass cap (light tint, light rim, soft shadow), its unity line across
-        UI::glass (g, cap, 5.0f, Colour (0xffc4c6cb), 1.1f, s.isMouseButtonDown());
-        g.setColour (Colour (0xff1e1e1e));
-        g.fillRect (cap.getX() + 2.0f, cap.getCentreY() - 0.75f, cap.getWidth() - 4.0f, 1.5f);
-        g.setColour (Colours::black.withAlpha (0.18f));
-        for (int i = 1; i <= 3; ++i)
-        {
-            g.fillRect (cap.getX() + 3.0f, cap.getCentreY() - 1.0f - i * 3.5f, cap.getWidth() - 6.0f, 1.0f);
-            g.fillRect (cap.getX() + 3.0f, cap.getCentreY() + i * 3.5f, cap.getWidth() - 6.0f, 1.0f);
-        }
+        auto cap = Rectangle<float> (cx - 12.0f, sliderPos - 17.0f, 24.0f, 34.0f);
+        // Logic Pro 13 console fader: a Liquid Glass cap — the slot shows through it
+        UI::glassCap (g, cap, UI::trackColourOf (s, P().accent), s.isMouseButtonDown());
         if (s.isMouseOverOrDragging())
         {
-            g.setColour (P().accent.withAlpha (0.6f));
-            g.drawRoundedRectangle (cap.expanded (1.0f), 3.5f, 1.0f);
+            g.setColour (Colours::white.withAlpha (0.35f));
+            g.drawRoundedRectangle (cap.expanded (1.5f), 7.0f, 1.0f);
         }
     }
 };
@@ -408,6 +400,8 @@ public:
     }
 
     te::AudioTrack* getTrack() const   { return currentTrack.get(); }
+    void flushUpdates()                { handleUpdateNowIfNeeded(); }
+    static inline int layoutCount = 0;   // (self-test: how often strips lay out)
     bool showsMaster() const           { return isMaster; }
     std::function<void (te::Track*)> onSelect;
     std::function<void (te::Track*, int slot, Component*)> onEmptySlotClicked;
@@ -415,6 +409,11 @@ public:
 
     void paint (Graphics& g) override
     {
+        if (currentTrack != nullptr)   // the fader cap and the pan arc carry the track colour
+        {
+            auto tc = (int64) TrackHelpers::colourOf (*currentTrack).getARGB();
+            fader.getProperties().set ("trackColour", tc); pan.getProperties().set ("trackColour", tc);
+        }
         if (style != Style::mixer) { paintCompact (g); return; }
         if (! isMaster) { paintConsole (g); return; }
         auto& c = P();
@@ -737,6 +736,11 @@ public:
             return;
         }
         auto light = ThemeManager::get().isLogicTheme();
+        if (currentTrack != nullptr)
+        {
+            auto tc = (int64) TrackHelpers::colourOf (*currentTrack).getARGB();
+            fader.getProperties().set ("trackColour", tc); pan.getProperties().set ("trackColour", tc);
+        }
 
         // free space above the list: track colour wash + hint (double-click adds a plugin)
         if (! topSpace.isEmpty() && topSpace.getHeight() > 40)
@@ -744,7 +748,7 @@ public:
             auto tc = TrackHelpers::colourOf (*currentTrack);
             g.setGradientFill (ColourGradient (tc.withAlpha (0.16f), 0.0f, (float) topSpace.getY(), tc.withAlpha (0.0f), 0.0f, (float) topSpace.getBottom(), false));
             g.fillRoundedRectangle (topSpace.toFloat().reduced (1.0f), 5.0f);
-            TrackIcons::draw (g, TrackIcons::keyFor (*currentTrack), topSpace.toFloat().withSizeKeepingCentre (28.0f, 28.0f).withY ((float) topSpace.getY() + 8.0f), c.text3);
+            TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), topSpace.toFloat().withSizeKeepingCentre (28.0f, 28.0f).withY ((float) topSpace.getY() + 8.0f), tc);
             g.setColour (c.text3); g.setFont (FontOptions (8.5f));
             g.drawFittedText ("double-click\nto add a plugin", topSpace.withTrimmedTop (40).withHeight (26), Justification::centred, 2);
         }
@@ -1518,7 +1522,7 @@ private:
     ComboBox autoBox, groupBox;
     UI::FlatButton outB { "Master" };
     TextEditor commentEd;
-    Rectangle<int> cColTop, cColBot, cLblIns, cLblSends, cLblIO, cLblAuto, cPanLcd, cLevelLcd, cTypeRow, cNameRow, cDlyBox, cFaderScale, cMeterScale, cMeterBox;
+    Rectangle<int> cColTop, cIconRow, cColBot, cLblIns, cLblSends, cLblIO, cLblAuto, cPanLcd, cLevelLcd, cTypeRow, cNameRow, cDlyBox, cFaderScale, cMeterScale, cMeterBox;
     int latencySamples = 0, compSamples = 0;
 
     void refreshConsole()
@@ -1574,6 +1578,8 @@ private:
         const int rowH = 15, lbl = 12, ctl = 17;
 
         cColTop = r.removeFromTop (5); r.removeFromTop (3);
+        cIconRow = r.getHeight() > 600 ? r.removeFromTop (26) : Rectangle<int>();   // the track icon (a glass tile)
+        if (! cIconRow.isEmpty()) r.removeFromTop (2);
         cColBot = r.removeFromBottom (5); r.removeFromBottom (3);
 
         // bottom block (from the bottom up): comments, delay comp, name, type, level read-out
@@ -1684,6 +1690,8 @@ private:
         }
 
         g.setColour (col); g.fillRoundedRectangle (cColTop.toFloat(), 1.5f); g.fillRoundedRectangle (cColBot.toFloat(), 1.5f);
+        if (! cIconRow.isEmpty() && currentTrack != nullptr)
+            TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), cIconRow.toFloat().withSizeKeepingCentre (24.0f, 24.0f), col);
 
         auto label = [&] (Rectangle<int> r, const String& t)
         {
@@ -2210,17 +2218,34 @@ private:
 
     void handleAsyncUpdate() override
     {
+        ++layoutCount;
         String name = isMaster ? String ("MASTER") : (currentTrack ? currentTrack->getName() : String());
         setName (name);
         layout();
         refreshButtons();
     }
 
+    // The strip watches its whole track, but only a few changes move things on it: the track's own properties,
+    // plugins added / removed / reordered, a plugin switched on or off, renamed or a send's bus. Turning a knob,
+    // moving the fader or an automation curve changes plugin state many times a second: that only needs a repaint
+    // (the fader follows on the timer), not a new layout.
+    static bool changesLayout (const Identifier& id)
+    {
+        static const Identifier ids[] = { te::IDs::enabled, te::IDs::name, te::IDs::type, te::IDs::busNum, te::IDs::sidechainSourceID,
+                                          te::IDs::frozen, te::IDs::mute, te::IDs::solo, te::IDs::colour };
+        for (auto& i : ids) if (i == id) return true;
+        return id.toString().startsWith ("max");     // our own plugin properties (slot number, bypass look...)
+    }
+    bool isPluginTree (const ValueTree& v) const { return v.hasType (te::IDs::PLUGIN) && v.getParent() == watched; }
     void valueTreeChanged() override {}
-    void valueTreePropertyChanged (ValueTree&, const Identifier&) override { triggerAsyncUpdate(); }
-    void valueTreeChildAdded (ValueTree&, ValueTree&) override             { triggerAsyncUpdate(); }
-    void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override      { triggerAsyncUpdate(); }
-    void valueTreeChildOrderChanged (ValueTree&, int, int) override        { triggerAsyncUpdate(); }
+    void valueTreePropertyChanged (ValueTree& v, const Identifier& id) override
+    {
+        if (v == watched || (isPluginTree (v) && changesLayout (id))) triggerAsyncUpdate();
+        else if (isPluginTree (v) && isShowing()) repaint();      // send level / bypass look
+    }
+    void valueTreeChildAdded (ValueTree& parent, ValueTree&) override              { if (parent == watched) triggerAsyncUpdate(); }
+    void valueTreeChildRemoved (ValueTree& parent, ValueTree&, int) override       { if (parent == watched) triggerAsyncUpdate(); }
+    void valueTreeChildOrderChanged (ValueTree& parent, int, int) override         { if (parent == watched) triggerAsyncUpdate(); }
 
     double lastSound = 0, lastQuietDraw = 0;
     void timerCallback() override

@@ -164,3 +164,9 @@
       foydalanuvchining MIDI klipi pattern bo'ladi (ritm va shakl har akkordda); akkord o'zgarsa hamma ijrochilar
       shu undo qadamida qayta yoziladi. Test: tests/chordplay_test.cpp + self-test.
 72. [ ] (navbatda) Haqiqiy qo'shiqlarda aniqlikni o'lchash (Logic'da o'lchangan akkordlar bilan solishtirish).
+73. [x] (kodda) Liquid Glass faderlar (Logic 13 taqdimoti asosida): shaffof qopqoq, markazda oq chiziq, pastida trek
+    rangi (UI::glassCap); pan — qorong'i chuqurcha, trek rangidagi yoy, shisha munchoq (UI::glassBead); trek volume
+    tutqichi shisha. Ikonkalar: sarlavhada asbobning chiziqli rasmi trek rangida (30 ta, SVG yo'llar), mikserda shisha
+    plitka (TrackIcons::drawTile). Logic Mac mini'da o'rganildi.
+74. [ ] (navbatda) Optimizatsiya: mixer strip'larini qayta qurmaslik, ruler/grid faqat ko'rinadigan qism, taymerlar,
+    AI ishlari fonda, autosave fonda. O'lchov: shot "bigperf" (qo'shildi).
