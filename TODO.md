@@ -271,7 +271,7 @@
 82. [ ] Auto-Tune Vocal EQ'ni Plugin Lab'da o'lchash (endi lab faqat ochiladigan formatni tanlaydi) va Track / Air / Tilt xususiyatlarini solishtirish.
 83. [x] XATO: mono trek faqat chapdan chalinardi — yangi trekka avtomatik qo'yiladigan Max EQ mono kirishga 2 kanal qaytarardi (o'ng bo'sh). Endi EQ / Transient mono'da mono; Max Verb stereo kirish so'raydi (mono ovoz ikkala tomonga, dum keng).
 84. [~] Max Verb'da chirsillash (foydalanuvchi eshitdi, hamma xarakterda): DSP toza — 7 xarakter x (tasodifiy bloklar, 44.1/48/96 kHz, knoblar burab turilganda, engine render) chirsillash 0, CPU 1-2 %. Denormal himoyasi qo'shildi; zoom'dagi qotish (katta rasm) tuzatildi — Mac'da qayta tekshirish kerak.
-85. [ ] Max Comp: 10 ta dizayn varianti.
+85. [~] Max Comp: 10 ta dizayn varianti ko'rsatildi (design/maxcomp/comp10_sheet.png: 1 Studio, 2 Meter, 3 Curve, 4 One Knob, 5 Rack, 6 Character cards, 7 Pills, 8 Pro, 9 Faceplate, 10 Vocal) — tanlov kutilmoqda.
 86. [x] XATO: vokalni yaqinlashtirganda (zoom) hamma narsa qotardi — klip rasmi butun klip enida (yuz minglab piksel) chizilardi; endi faqat ekrandagi qismi (+256 px) saqlanadi. 80 000 px/s da kadr 4.8 ms.
 87. [x] Sendlarda qabul qiluvchi trek nomi (masalan "Reverb Bus"), "Bus 1" emas.
 88. [x] Stereo kanalda mono plugin stereo ishlaydi (Reaper kabi): stereo qila oladigan plugin stereo'ga o'tkaziladi; faqat mono plugin — dual mono (o'ng tomonga ikkinchi nusxa, parametrlar har blokda tenglanadi).
