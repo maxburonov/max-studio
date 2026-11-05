@@ -819,3 +819,10 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   SPACE / TONE / OUTPUT / MOTION / DUCK / ECHO. Umumiy ko'rinish src/MaxLook.h ga ko'chdi (Max EQ ham shundan).
   Self-test (o'lchov): Decay 2.0 s -> RT60 2.01 s, L/R korrelyatsiya 0.01, damping 400 Hz 1.99 s / 8 kHz 0.66 s, Mix 0 = aynan
   quruq, duck -20 dB / 1 s keyin 0 dB, Freeze 3 s da 0.2 dB, 6 rejim 30 s decay'da barqaror, 1 s stereo audio 16.5 ms.
+- 2026-11-05: Max Verb oynasi tasdiqlangan 1-variant (optimallashtirilgan) bo'yicha: chapda 6 xarakter (rang butun oynaga
+  o'tadi: knob yoyi, nur, duck/width, tugmalar), markazda katta SPACE (makro: Decay xarakter oralig'ida log, Size, Diffusion,
+  Early), TONE (makro: High Cut, Damping, Treble) va MIX; o'ngda DUCK (Off/Light -6/Heavy -14, release avtomatik, "now"
+  chizig'i), PRE-DELAY (ms yoki SYNC nota, sudrash), WIDTH slayderi, OUTPUT metr; pastda Freeze, Clean Tail, Echo (bosish
+  = yoq/o'chir, yorliq = vaqt/ping-pong/feedback menyusi), Advanced (16 ta to'liq knob). A/B, undo/redo, preset.
+  Clean Tail (yangi DSP): wet'da 320 Hz -3.5 dB, 220 Hz low cut, 5.5 kHz dan yuqori qism sibilant bo'lsa pasayadi.
+  Self-test: Clean Tail hiss -2.2 dB, mud -3.0 dB, o'rta 0.3 dB. Tinglash uchun namunalar: hook "verbdemo".

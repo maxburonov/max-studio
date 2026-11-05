@@ -36,6 +36,7 @@ namespace MaxVerb
         bool echoBounce = true;
         bool freeze = false;
         float outputDb = 0.0f;
+        bool cleanTail = false;       // the tail without mud (a dip at 300 Hz, lows cut higher) and without hissing esses
     };
 
     // the character of each mode: line lengths, early-reflection pattern, colour
@@ -126,6 +127,8 @@ namespace MaxVerb
             for (auto& l : loss) l.clear();
             for (auto& b : cutL) b.clear(); for (auto& b : cutR) b.clear();
             duckEnv = 0; erLp = {}; erLpR = {}; phase = 0;
+            for (auto* b : { &mudL, &mudR, &lowL, &lowR, &essL, &essR }) b->clear();
+            envAll = envHi = 0; essGain = 1.0f;
         }
         void set (const Settings& s) { target = s; }
         float duckNow() const { return duckGainDb; }
@@ -148,6 +151,7 @@ namespace MaxVerb
             const float echoD = s.echoMs * 0.001f * sr;
             const bool echoOn = s.echoLevel > 0.001f && echoD > 1.0f;
             const float grit = character.grit;
+            const float essA = 1.0f - std::exp (-1.0f / (0.002f * sr)), essR2 = 1.0f - std::exp (-1.0f / (0.06f * sr));
             double e = 0;
             for (int i = 0; i < n; ++i)
             {
@@ -214,6 +218,18 @@ namespace MaxVerb
                 float wl = tL + erL + exL * 0.6f, wr = tR + erR + exR * 0.6f;
                 // tone: low / high cut on the wet
                 wl = cutL[1].run (cutL[0].run (wl)); wr = cutR[1].run (cutR[0].run (wr));
+                if (s.cleanTail)
+                {
+                    // mud: a gentle dip and a higher low cut; esses: the top of the wet ducks when it gets hissy
+                    wl = mudL.run (lowL.run (wl)); wr = mudR.run (lowR.run (wr));
+                    const float hl = essL.run (wl), hr = essR.run (wr);
+                    const float lvlAll = jmax (std::abs (wl), std::abs (wr)), lvlHi = jmax (std::abs (hl), std::abs (hr));
+                    envAll += (lvlAll - envAll) * (lvlAll > envAll ? essA : essR2);
+                    envHi += (lvlHi - envHi) * (lvlHi > envHi ? essA : essR2);
+                    const float want = envHi > 1.0e-6f ? jlimit (0.3f, 1.0f, 0.3f * envAll / envHi) : 1.0f;
+                    essGain += (want - essGain) * 0.01f;
+                    wl += hl * (essGain - 1.0f); wr += hr * (essGain - 1.0f);
+                }
                 // width
                 const float mid = 0.5f * (wl + wr), side = 0.5f * (wl - wr) * s.width;
                 wl = mid + side; wr = mid - side;
@@ -243,6 +259,8 @@ namespace MaxVerb
         Line pre, echoL, echoR, er;
         Biquad cutL[2], cutR[2];
         OnePole erLp, erLpR;
+        Biquad mudL, mudR, lowL, lowR, essL, essR;
+        float envAll = 0, envHi = 0, essGain = 1.0f;
         float len[numLines] {}, inGain[numLines] {}, outL[numLines] {}, outR[numLines] {}, modMul[numLines] {};
         int apLen[4] {}, tapPos[numTaps] {}, preSamples = 0;
         float tapGain[numTaps] {};
@@ -294,8 +312,16 @@ namespace MaxVerb
                     loss[(size_t) k].set (gd, gn, cur.damping, sr);
                 }
             }
-            if (toneChanged)
+            if (toneChanged || force)
             {
+                auto bell = [this] (Biquad& b, double f, double q, double db)
+                {
+                    const double w0 = MathConstants<double>::twoPi * f / sr, cw = std::cos (w0), al = std::sin (w0) / (2 * q), A = std::pow (10.0, db / 40.0), a0 = 1 + al / A;
+                    b.b0 = (1 + al * A) / a0; b.b1 = -2 * cw / a0; b.b2 = (1 - al * A) / a0; b.a1 = -2 * cw / a0; b.a2 = (1 - al / A) / a0;
+                };
+                bell (mudL, 320.0, 0.9, -3.5); bell (mudR, 320.0, 0.9, -3.5);
+                lowL.pass (220.0, sr, true); lowR.pass (220.0, sr, true);
+                essL.pass (5500.0, sr, true, 0.6); essR.pass (5500.0, sr, true, 0.6);
                 const float hc = jmin (cur.highCut, character.highCut);
                 cutL[0].pass (cur.lowCut, sr, true); cutR[0].pass (cur.lowCut, sr, true);
                 cutL[1].pass (hc, sr, false);        cutR[1].pass (hc, sr, false);
@@ -357,6 +383,8 @@ public:
         echoBounceV.referTo (state, "echoBounce", um, true);
         predelaySyncV.referTo (state, "predelaySync", um, 0);     // 0 = ms, else a note: 1 1/64 .. 6 1/4 etc
         echoSyncV.referTo (state, "echoSync", um, 0);
+        cleanTailV.referTo (state, "cleanTail", um, false);
+        toneV.referTo (state, "toneMacro", um, 0.5f);
         startTimerHz (4);
         timerCallback();
     }
@@ -403,6 +431,7 @@ public:
         te::copyPropertiesToCachedValues (v, mixV, predelayV, sizeV, decayV, diffusionV, earlyV, lowCutV, highCutV, bassMultV, dampingV, trebleMultV);
         te::copyPropertiesToCachedValues (v, modDepthV, modRateV, widthV, duckV, duckReleaseV, echoTimeV, echoFeedbackV, echoLevelV, freezeV, outputV);
         te::copyPropertiesToCachedValues (v, modeV, echoBounceV, predelaySyncV, echoSyncV);
+        te::copyPropertiesToCachedValues (v, cleanTailV, toneV);
         for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
     }
 
@@ -429,6 +458,7 @@ public:
         s.echoFeedback = echoFeedback->getCurrentValue(); s.echoLevel = echoLevel->getCurrentValue(); s.echoBounce = echoBounceV.get();
         s.freeze = freeze->getCurrentValue() > 0.5f;
         s.outputDb = output->getCurrentValue();
+        s.cleanTail = cleanTailV.get();
         return s;
     }
     double getSampleRate() const { return sampleRate; }
@@ -440,7 +470,46 @@ public:
     CachedValue<float> mixV, predelayV, sizeV, decayV, diffusionV, earlyV, lowCutV, highCutV, bassMultV, dampingV, trebleMultV,
                        modDepthV, modRateV, widthV, duckV, duckReleaseV, echoTimeV, echoFeedbackV, echoLevelV, freezeV, outputV;
     CachedValue<int> modeV, predelaySyncV, echoSyncV;
-    CachedValue<bool> echoBounceV;
+    CachedValue<bool> echoBounceV, cleanTailV;
+    CachedValue<float> toneV;                 // the TONE macro (0 dark .. 1 bright), only for the knob's position
+
+    //==========================================================================
+    // the macros of the main page: SPACE (size, decay, diffusion, early - shaped for the character) and TONE
+    // (high cut, damping, treble decay); they write the real parameters, so every one stays automatable
+    static void decayRange (int mode, float& lo, float& hi)
+    {
+        const float r[][2] = { { 0.25f, 1.6f }, { 0.5f, 3.0f }, { 1.0f, 7.0f }, { 0.6f, 4.5f }, { 0.8f, 6.0f }, { 2.5f, 20.0f } };
+        lo = r[jlimit (0, 5, mode)][0]; hi = r[jlimit (0, 5, mode)][1];
+    }
+    float spaceMacro() const
+    {
+        float lo, hi; decayRange (modeV.get(), lo, hi);
+        return jlimit (0.0f, 1.0f, std::log (jmax (lo, decay->getCurrentValue()) / lo) / std::log (hi / lo));
+    }
+    void setSpace (float v)
+    {
+        v = jlimit (0.0f, 1.0f, v);
+        float lo, hi; decayRange (modeV.get(), lo, hi);
+        decay->setParameter (lo * std::pow (hi / lo, v), sendNotification);
+        size->setParameter (0.15f + 0.85f * v, sendNotification);
+        diffusion->setParameter (0.65f + 0.3f * v, sendNotification);
+        early->setParameter (jlimit (0.0f, 1.0f, 0.7f - 0.5f * v), sendNotification);
+    }
+    void setTone (float v)
+    {
+        v = jlimit (0.0f, 1.0f, v);
+        toneV = v;
+        highCut->setParameter (3000.0f * std::pow (18000.0f / 3000.0f, v), sendNotification);
+        damping->setParameter (1800.0f * std::pow (12000.0f / 1800.0f, v), sendNotification);
+        trebleMult->setParameter (0.22f + 0.7f * v, sendNotification);
+    }
+    static String toneName (float v) { return v < 0.2f ? "Dark" : v < 0.42f ? "Warm" : v < 0.62f ? "Neutral" : v < 0.82f ? "Bright" : "Airy"; }
+    void setMode (int m)
+    {
+        const float sp = spaceMacro();
+        modeV = jlimit (0, MaxVerb::numModes - 1, m);
+        setSpace (sp);                      // the same place on the SPACE knob, in the new character's range
+    }
     std::atomic<float> tailNow { 0 }, duckNow { 0 }, outPeak { 0 };
 
     // presets: name, mode, then mix, predelay, size, decay, diffusion, early, lowCut, highCut, bass, damping, treble, modDepth, modRate, width, duck
@@ -490,17 +559,16 @@ inline const char* MaxVerbPlugin::xmlTypeName = "MaxVerb";
 
 
 //==============================================================================
-// The Max Verb window (the Max Studio 2026 look): the space drawn on top (pre-delay, early reflections, how the lows /
-// mids / highs die away, the echoes, the live tail), the six characters, then cards of ring knobs: SPACE, TONE, OUTPUT,
-// MOTION, DUCK, ECHO.
+// The Max Verb window: few controls, a big result. The character on the left (its colour runs through the window),
+// one big SPACE knob (size + decay + density, shaped for the character), TONE and MIX; DUCK, PRE-DELAY, WIDTH and the
+// output on the right; Freeze, Clean Tail, Echo and the full set of controls (Advanced) along the bottom.
 class MaxVerbEditor : public te::Plugin::EditorComponent, private Timer
 {
 public:
     explicit MaxVerbEditor (MaxVerbPlugin& p) : plugin (p)
     {
-        setSize (1084, 650);
-        constrainer.setMinimumSize (1000, 620);
-        history.fill (0.0f);
+        setSize (964, 564);
+        constrainer.setMinimumSize (900, 540);
         startTimerHz (30);
     }
     bool allowWindowResizing() override                         { return true; }
@@ -511,74 +579,75 @@ public:
         const uint32 c[] = { 0xffffd23f, 0xffff9a4a, 0xff38b6ff, 0xffdcdce2, 0xffff5a6e, 0xff9b7bff };
         return Colour (c[(size_t) jlimit (0, 5, m)]);
     }
+    static const char* modeHint (int m) { const char* h[] = { "tight, close", "warm, round", "big, smooth", "bright, dense", "80s, chorused", "huge, moving" }; return h[jlimit (0, 5, m)]; }
+
+    bool showAdvanced = false;
 
     void resized() override
     {
         auto r = getLocalBounds();
         top = r.removeFromTop (52);
-        auto t = top.reduced (16, 11).toFloat();
-        prevB = t.removeFromLeft (30); t.removeFromLeft (8);
-        presetB = t.removeFromLeft (170); t.removeFromLeft (8);
-        nextB = t.removeFromLeft (30);
-        powerB = t.removeFromRight (30); t.removeFromRight (8);
-        redoB = t.removeFromRight (30); t.removeFromRight (6);
-        undoB = t.removeFromRight (30);
-        r.removeFromTop (14);
-        r = r.reduced (18, 0).withTrimmedBottom (16);
-        display = r.removeFromTop (186).toFloat();
-        r.removeFromTop (12);
-        auto modeRow = r.removeFromTop (36).toFloat();
-        freezeB = modeRow.removeFromRight (110);
-        modeRow.removeFromRight (10);
-        modeBox = modeRow;
-        r.removeFromTop (12);
-        const int rowH = (r.getHeight() - 12) / 2;
-        auto row1 = r.removeFromTop (rowH); r.removeFromTop (12);
-        auto row2 = r;
-        cards.clear(); knobs.clear();
-        kw = 62;
-        auto card = [this] (Rectangle<int>& row, const String& title, int nKnobs, int extraW = 0, bool last = false)
+        auto t = top.reduced (18, 11).toFloat();
+        prevB = t.removeFromLeft (28); t.removeFromLeft (8);
+        presetB = t.removeFromLeft (180); t.removeFromLeft (8);
+        nextB = t.removeFromLeft (28);
+        powerB = t.removeFromRight (28); t.removeFromRight (8);
+        redoB = t.removeFromRight (28); t.removeFromRight (8);
+        undoB = t.removeFromRight (28); t.removeFromRight (8);
+        abB = t.removeFromRight (40);
+        auto body = r.withTrimmedTop (18).reduced (18, 0).withTrimmedBottom (18);
+        auto left = body.removeFromLeft (168).toFloat();
+        auto right = body.removeFromRight (168).toFloat();
+        body.removeFromLeft (18); body.removeFromRight (18);
+        modeRects.clear();
+        const float ch = (left.getHeight() - 8.0f * 5) / 6.0f;
+        for (int m = 0; m < 6; ++m) { modeRects.add (left.removeFromTop (ch)); left.removeFromTop (8.0f); }
+        const float rh = (right.getHeight() - 8.0f * 3) / 4.3f;
+        duckCard = right.removeFromTop (rh); right.removeFromTop (8);
+        preCard = right.removeFromTop (rh); right.removeFromTop (8);
+        widthCard = right.removeFromTop (rh); right.removeFromTop (8);
+        outCard = right;
+        auto bottom = body.removeFromBottom (44).toFloat();
+        const float bw = (bottom.getWidth() - 8.0f * 3) / 4.0f;
+        freezeB = bottom.removeFromLeft (bw); bottom.removeFromLeft (8);
+        cleanB = bottom.removeFromLeft (bw); bottom.removeFromLeft (8);
+        echoB = bottom.removeFromLeft (bw); bottom.removeFromLeft (8);
+        advB = bottom;
+        centre = body.withTrimmedBottom (14).toFloat();
+        const float big = jmin (centre.getWidth() * 0.24f, centre.getHeight() * 0.29f);
+        spaceC = { centre.getCentreX(), centre.getY() + centre.getHeight() * 0.38f };
+        spaceR = big;
+        toneC = { centre.getX() + centre.getWidth() * 0.11f + 10.0f, centre.getY() + centre.getHeight() * 0.74f };
+        mixC = { centre.getRight() - centre.getWidth() * 0.11f - 10.0f, toneC.y };
+        smallR = big * 0.36f;
+        // the advanced page: every control as a small knob, in the middle
+        advKnobs.clear();
+        auto ar = centre.reduced (8, 4);
+        struct K { const char* l; te::AutomatableParameter* p; };
+        const K ks[] = { { "SIZE", plugin.size.get() }, { "DECAY", plugin.decay.get() }, { "DIFFUSION", plugin.diffusion.get() }, { "EARLY", plugin.early.get() },
+                         { "LOW CUT", plugin.lowCut.get() }, { "HIGH CUT", plugin.highCut.get() }, { "BASS", plugin.bassMult.get() }, { "TREBLE", plugin.trebleMult.get() },
+                         { "DAMP FREQ", plugin.damping.get() }, { "MOD DEPTH", plugin.modDepth.get() }, { "MOD RATE", plugin.modRate.get() }, { "DUCK REL.", plugin.duckRelease.get() },
+                         { "ECHO TIME", plugin.echoTime.get() }, { "ECHO FB", plugin.echoFeedback.get() }, { "ECHO LEVEL", plugin.echoLevel.get() }, { "OUTPUT", plugin.output.get() } };
+        const float cw = ar.getWidth() / 4.0f, rowH = ar.getHeight() / 4.0f;
+        for (int i = 0; i < 16; ++i)
         {
-            const int w = last ? row.getWidth() : nKnobs * kw + (nKnobs - 1) * 10 + 36 + extraW;
-            auto c = row.removeFromLeft (w).toFloat();
-            if (! last) row.removeFromLeft (12);
-            cards.push_back ({ c, title });
-            return c;
-        };
-        auto place = [this] (Rectangle<float> c, std::initializer_list<std::pair<const char*, te::AutomatableParameter*>> ks, Colour col)
-        {
-            auto in = c.reduced (18, 12); in.removeFromTop (28);
-            for (auto& k : ks) { knobs.push_back ({ in.removeFromLeft ((float) kw).withHeight ((float) kw + 34), k.first, k.second, col }); in.removeFromLeft (10); }
-            return in;
-        };
-        const Colour neutral (0xffe8e8ea), tone (0xffc9c9cd);
-        auto space = card (row1, "SPACE", 5);
-        place (space, { { "SIZE", plugin.size.get() }, { "DECAY", plugin.decay.get() }, { "PRE-DELAY", plugin.predelay.get() }, { "DIFFUSION", plugin.diffusion.get() }, { "EARLY", plugin.early.get() } }, Colour());
-        auto toneC = card (row1, "TONE", 5);
-        place (toneC, { { "LOW CUT", plugin.lowCut.get() }, { "HIGH CUT", plugin.highCut.get() }, { "BASS", plugin.bassMult.get() }, { "DAMP FREQ", plugin.damping.get() }, { "TREBLE", plugin.trebleMult.get() } }, tone);
-        auto outC = card (row1, "OUTPUT", 2, 0, true);
-        auto rest = place (outC, { { "MIX", plugin.mix.get() }, { "OUTPUT", plugin.output.get() } }, neutral);
-        meterArea = rest.withTrimmedLeft (10).withWidth (24.0f).withHeight (70.0f);
-        auto motion = card (row2, "MOTION", 3);
-        place (motion, { { "DEPTH", plugin.modDepth.get() }, { "RATE", plugin.modRate.get() }, { "WIDTH", plugin.width.get() } }, tone);
-        auto duckC = card (row2, "DUCK", 2, 120);
-        auto duckRest = place (duckC, { { "AMOUNT", plugin.duck.get() }, { "RELEASE", plugin.duckRelease.get() } }, neutral);
-        duckMeter = duckRest.withTrimmedLeft (10).withSizeKeepingCentre (jmin (110.0f, duckRest.getWidth() - 10.0f), 50.0f).withY (duckRest.getY() + 8.0f);
-        auto echoC = card (row2, "ECHO", 3, 0, true);
-        auto echoRest = place (echoC, { { "TIME", plugin.echoTime.get() }, { "FEEDBACK", plugin.echoFeedback.get() }, { "LEVEL", plugin.echoLevel.get() } }, neutral);
-        bounceB = echoRest.withTrimmedLeft (10).withHeight (26.0f).withWidth (jmin (130.0f, echoRest.getWidth() - 10.0f));
-        echoSyncB = bounceB.translated (0, 34.0f);
-        preSyncB = Rectangle<float> (space.getRight() - 18 - 70, space.getY() + 10, 70, 22);
+            auto cell = Rectangle<float> (ar.getX() + cw * (float) (i % 4), ar.getY() + rowH * (float) (i / 4), cw, rowH);
+            const float kw = jmin (cell.getWidth() - 30.0f, cell.getHeight() - 36.0f, 64.0f);
+            advKnobs.push_back ({ cell.withSizeKeepingCentre (kw, kw + 32.0f), ks[i].l, ks[i].p });
+        }
     }
 
     void paint (Graphics& g) override
     {
         using namespace MaxLook;
-        g.fillAll (bg);
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.045f), getWidth() * 0.18f, -40.0f, Colours::transparentWhite, getWidth() * 0.18f, 380.0f, true));
-        g.fillRect (getLocalBounds());
         const auto st = plugin.settings();
         const auto mc = modeColour (st.mode);
+        g.fillAll (bg);
+        // the character's light behind the centre, a little white from the top left
+        g.setGradientFill (ColourGradient (mc.withAlpha (0.11f), spaceC.x, spaceC.y, mc.withAlpha (0.0f), spaceC.x + spaceR * 2.4f, spaceC.y, true));
+        g.fillRect (getLocalBounds());
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.04f), getWidth() * 0.18f, -40.0f, Colours::transparentWhite, getWidth() * 0.18f, 360.0f, true));
+        g.fillRect (getLocalBounds());
 
         // ---- top bar
         g.setColour (Colour (line)); g.fillRect (top.withTop (top.getBottom() - 1));
@@ -596,70 +665,156 @@ public:
             g.setColour (mc); g.fillEllipse (Rectangle<float> (8, 8).withCentre ({ tb.getX() - 14.0f, tr.getCentreY() }));
             g.setColour (Colour (0xffd6d6da)); g.setFont (f); g.drawText (title, tb, Justification::centredLeft, false);
         }
+        icon (g, abB, (int) plugin.state.getProperty ("abSlot", 0) == 0 ? "A|b" : "a|B");
         icon (g, undoB, String (juce::CharPointer_UTF8 ("\xe2\x86\xb6")));
         icon (g, redoB, String (juce::CharPointer_UTF8 ("\xe2\x86\xb7")));
         icon (g, powerB, String (juce::CharPointer_UTF8 ("\xe2\x8f\xbb")), plugin.isEnabled());
 
-        // ---- the space
-        drawSpace (g, st, mc);
-
-        // ---- modes + freeze
+        // ---- characters
+        for (int m = 0; m < 6; ++m)
         {
-            StringArray names; for (int m = 0; m < MaxVerb::numModes; ++m) names.add (MaxVerb::modeName (m));
-            modeRects = segmented (g, modeBox, names, st.mode, mc);
-            const bool fz = st.freeze;
-            cardFill (g, freezeB, 10.0f, fz ? Colour (0x1a9fd8ff) : Colour (0x0affffff));
-            if (fz) { g.setColour (Colour (0xff9fd8ff).withAlpha (0.6f)); g.drawRoundedRectangle (freezeB.reduced (0.5f), 10.0f, 1.0f); }
-            g.setColour (fz ? Colour (0xffcdeeff) : dim); g.setFont (FontOptions (UI::fs (12.0f), fz ? Font::bold : Font::plain));
-            g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x9d\x84  Freeze")), freezeB, Justification::centred, false);
+            auto r = modeRects[m];
+            const bool on = m == st.mode;
+            const auto c = modeColour (m);
+            if (on)
+            {
+                g.setGradientFill (ColourGradient (c.withAlpha (0.14f), 0, r.getY(), c.withAlpha (0.05f), 0, r.getBottom(), false));
+                g.fillRoundedRectangle (r, 13.0f);
+                g.setColour (c.withAlpha (0.45f)); g.drawRoundedRectangle (r.reduced (0.5f), 13.0f, 1.0f);
+            }
+            else cardFill (g, r, 13.0f);
+            auto in = r.reduced (12, 0);
+            auto dot = in.removeFromLeft (9).withSizeKeepingCentre (9, 9);
+            if (on) { g.setColour (c.withAlpha (0.35f)); g.fillEllipse (dot.expanded (4)); }
+            g.setColour (c); g.fillEllipse (dot);
+            in.removeFromLeft (10);
+            auto nameR = in.withHeight (in.getHeight() * 0.5f).translated (0, in.getHeight() * 0.06f);
+            g.setColour (on ? Colours::white : dim); g.setFont (FontOptions (UI::fs (13.0f)));
+            g.drawText (MaxVerb::modeName (m), nameR, Justification::bottomLeft, false);
+            g.setColour (faint); g.setFont (FontOptions (UI::fs (10.0f)));
+            g.drawText (modeHint (m), nameR.translated (0, nameR.getHeight()).withHeight (14), Justification::topLeft, false);
         }
 
-        // ---- cards
-        for (auto& c : cards)
+        // ---- centre
+        if (showAdvanced) paintAdvanced (g, mc);
+        else
         {
-            cardFill (g, c.area, 18.0f);
-            g.setColour (Colour (0xffd0d0d4)); g.setFont (caps (11.0f));
-            g.drawText (c.title, c.area.reduced (18, 12).removeFromTop (22), Justification::centredLeft, false);
+            for (int i = 0; i < 4; ++i)
+            {
+                g.setColour (mc.withAlpha (0.09f - 0.02f * (float) i));
+                g.drawEllipse (Rectangle<float> ((spaceR + 40 + 24 * i) * 2, (spaceR + 40 + 24 * i) * 2).withCentre (spaceC), 1.0f);
+            }
+            const float sp = plugin.spaceMacro();
+            bigKnob (g, spaceC, spaceR, sp, mc);
+            g.setColour (text); g.setFont (FontOptions (UI::fs (spaceR * 0.36f), Font::plain));
+            const String dv = st.freeze ? String (juce::CharPointer_UTF8 ("\xe2\x88\x9e")) : String (st.decay, st.decay < 10 ? 1 : 0) + " s";
+            g.drawText (dv, Rectangle<float> (spaceR * 2, spaceR * 0.5f).withCentre (spaceC.translated (0, -spaceR * 0.06f)), Justification::centred, false);
+            g.setColour (faint); g.setFont (caps (9.5f, 0.24f));
+            g.drawText ("DECAY  " + String (juce::CharPointer_UTF8 ("\xc2\xb7")) + "  SIZE " + String (roundToInt (st.size * 100.0f)) + "%",
+                        Rectangle<float> (spaceR * 2, 14).withCentre (spaceC.translated (0, spaceR * 0.26f)), Justification::centred, false);
+            g.setColour (Colour (0xffd0d0d4)); g.setFont (caps (12.0f, 0.34f));
+            g.drawText ("SPACE", Rectangle<float> (200, 16).withCentre (spaceC.translated (0, spaceR + 46)), Justification::centred, false);
+            smallKnob (g, toneC, smallR, plugin.toneV.get(), Colour (0xffe8e8ea), "TONE", MaxVerbPlugin::toneName (plugin.toneV.get()));
+            smallKnob (g, mixC, smallR, plugin.mix->getCurrentNormalisedValue(), Colour (0xffe8e8ea), "MIX", plugin.mix->getCurrentValueAsString());
         }
-        for (auto& k : knobs)
+
+        // ---- right: duck, pre-delay, width, output
         {
-            auto col = k.colour.isTransparent() ? mc : k.colour;
-            String val = k.param->getCurrentValueAsString();
-            float frac = k.param->getCurrentNormalisedValue();
-            if (k.param == plugin.predelay.get() && plugin.predelaySyncV.get() > 0) { val = MaxVerbPlugin::noteNames()[plugin.predelaySyncV.get()]; frac = plugin.predelaySyncV.get() / 13.0f; }
-            if (k.param == plugin.echoTime.get() && plugin.echoSyncV.get() > 0) { val = MaxVerbPlugin::noteNames()[plugin.echoSyncV.get()]; frac = plugin.echoSyncV.get() / 13.0f; }
-            const bool enabled = ! ((k.param == plugin.echoTime.get() || k.param == plugin.echoFeedback.get()) && st.echoLevel < 0.001f)
-                              && ! (k.param == plugin.duckRelease.get() && st.duckDb > -0.05f);
-            knob (g, k.area, k.label, val, frac, col, enabled);
+            cardFill (g, duckCard, 14.0f);
+            auto in = duckCard.reduced (14, 12);
+            auto head = in.removeFromTop (14);
+            g.setColour (faint); g.setFont (caps (9.5f, 0.2f)); g.drawText ("DUCK", head, Justification::centredLeft, false);
+            g.setColour (dim); g.setFont (FontOptions (UI::fs (10.5f)));
+            g.drawText ("now " + String (plugin.duckNow.load(), 1), head, Justification::centredRight, false);
+            in.removeFromTop (10);
+            const float dd = st.duckDb;
+            const int sel = dd > -1.0f ? 0 : (dd > -10.0f ? 1 : 2);
+            duckSeg = segmented (g, in.removeFromTop (26), { "Off", "Light", "Heavy" }, sel, mc);
+            in.removeFromTop (12);
+            auto bar = in.removeFromTop (5);
+            g.setColour (Colour (0xff1e1e20)); g.fillRoundedRectangle (bar, 2.5f);
+            const float frac = dd < -0.05f ? jlimit (0.0f, 1.0f, plugin.duckNow.load() / dd) : 0.0f;
+            g.setColour (mc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * frac), 2.5f);
         }
-        // pre-delay sync chip
-        chip (g, preSyncB, plugin.predelaySyncV.get() > 0 ? "SYNC" : "MS", plugin.predelaySyncV.get() > 0);
-        chip (g, bounceB, "PING-PONG", st.echoBounce);
-        chip (g, echoSyncB, plugin.echoSyncV.get() > 0 ? "TEMPO SYNC" : "FREE TIME", plugin.echoSyncV.get() > 0);
-        // duck meter
         {
-            auto dm = duckMeter;
-            g.setColour (faint); g.setFont (caps (8.5f, 0.18f));
-            g.drawText ("DUCKING NOW", dm.removeFromTop (14), Justification::centredLeft, false);
-            auto bar = dm.removeFromTop (14).withSizeKeepingCentre (dm.getWidth(), 8.0f);
-            g.setColour (Colour (0xff1e1e20)); g.fillRoundedRectangle (bar, 4.0f);
-            const float d = plugin.duckNow.load();
-            const float frac = st.duckDb < -0.05f ? jlimit (0.0f, 1.0f, d / st.duckDb) : 0.0f;
-            g.setColour (mc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * frac), 4.0f);
-            g.setColour (text); g.setFont (FontOptions (UI::fs (12.0f)));
-            g.drawText (String (d, 1) + " dB", dm.removeFromTop (20), Justification::centredLeft, false);
+            cardFill (g, preCard, 14.0f);
+            auto in = preCard.reduced (14, 12);
+            auto head = in.removeFromTop (14);
+            const bool sync = plugin.predelaySyncV.get() > 0;
+            g.setColour (faint); g.setFont (caps (9.5f, 0.2f)); g.drawText ("PRE-DELAY", head, Justification::centredLeft, false);
+            syncB = head.removeFromRight (44);
+            g.setColour (sync ? mc.brighter (0.6f) : faint); g.drawText (sync ? "SYNC" : "MS", syncB, Justification::centredRight, false);
+            in.removeFromTop (8);
+            preValue = in;
+            g.setColour (text); g.setFont (FontOptions (UI::fs (24.0f)));
+            g.drawText (sync ? MaxVerbPlugin::noteNames()[plugin.predelaySyncV.get()] : String (roundToInt (st.predelayMs)) + " ms", in.removeFromTop (30), Justification::centredLeft, false);
+            g.setColour (faint); g.setFont (FontOptions (UI::fs (10.5f)));
+            g.drawText (sync ? String (roundToInt (st.predelayMs)) + " ms at " + String (roundToInt (plugin.bpm())) + " BPM" : String ("drag up / down"), in.removeFromTop (14), Justification::centredLeft, false);
         }
-        // output meter
         {
-            auto m = meterArea;
-            g.setColour (Colour (0xff1e1e20)); g.fillRoundedRectangle (m.withWidth (9.0f), 4.0f);
-            const float db = Decibels::gainToDecibels (plugin.outPeak.load(), -60.0f);
-            const float h = m.getHeight() * jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
-            g.setGradientFill (ColourGradient (Colour (0xff4fe07a), 0, m.getBottom(), Colour (0xffff5a6e), 0, m.getY(), false));
-            g.fillRoundedRectangle (m.withWidth (9.0f).withTop (m.getBottom() - h), 4.0f);
+            cardFill (g, widthCard, 14.0f);
+            auto in = widthCard.reduced (14, 12);
+            auto head = in.removeFromTop (14);
+            g.setColour (faint); g.setFont (caps (9.5f, 0.2f)); g.drawText ("WIDTH", head, Justification::centredLeft, false);
+            g.setColour (text); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
+            g.drawText (plugin.width->getCurrentValueAsString(), head, Justification::centredRight, false);
+            in.removeFromTop (16);
+            widthTrack = in.removeFromTop (6);
+            const float f = plugin.width->getCurrentNormalisedValue();
+            g.setColour (Colour (0xff1e1e20)); g.fillRoundedRectangle (widthTrack, 3.0f);
+            g.setGradientFill (ColourGradient (Colour (0xff2a2a2d), widthTrack.getX(), 0, mc, widthTrack.getRight(), 0, false));
+            g.fillRoundedRectangle (widthTrack.withWidth (widthTrack.getWidth() * f), 3.0f);
+            const Point<float> th (widthTrack.getX() + widthTrack.getWidth() * f, widthTrack.getCentreY());
+            g.setColour (mc.withAlpha (0.35f)); g.fillEllipse (Rectangle<float> (24, 24).withCentre (th));
+            g.setColour (text); g.fillEllipse (Rectangle<float> (17, 17).withCentre (th));
+            in.removeFromTop (10);
+            g.setColour (faint); g.setFont (caps (8.5f, 0.14f));
+            g.drawText ("MONO", in.removeFromTop (12), Justification::centredLeft, false);
+            g.drawText ("WIDE", in.translated (0, -12).removeFromTop (12), Justification::centredRight, false);
         }
+        {
+            cardFill (g, outCard, 14.0f);
+            auto in = outCard.reduced (14, 12);
+            g.setColour (faint); g.setFont (caps (9.5f, 0.2f)); g.drawText ("OUTPUT", in.removeFromTop (14), Justification::centredLeft, false);
+            in.removeFromTop (12);
+            for (int c = 0; c < 2; ++c)
+            {
+                auto m = in.removeFromTop (6); in.removeFromTop (5);
+                g.setColour (Colour (0xff1e1e20)); g.fillRoundedRectangle (m, 3.0f);
+                const float db = Decibels::gainToDecibels (plugin.outPeak.load(), -60.0f);
+                const float w = m.getWidth() * jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
+                g.setGradientFill (ColourGradient (Colour (0xff4fe07a), m.getX(), 0, Colour (0xffffd23f), m.getX() + m.getWidth() * 0.8f, 0, false));
+                g.fillRoundedRectangle (m.withWidth (w), 3.0f);
+            }
+            g.setColour (dim); g.setFont (FontOptions (UI::fs (11.0f)));
+            g.drawText (plugin.output->getCurrentValueAsString(), in.removeFromTop (16), Justification::centredLeft, false);
+        }
+
+        // ---- bottom buttons
+        toggle (g, freezeB, String (juce::CharPointer_UTF8 ("\xe2\x9d\x84  Freeze")), st.freeze, mc);
+        toggle (g, cleanB, "Clean Tail", st.cleanTail, mc, true);
+        {
+            const bool on = st.echoLevel > 0.001f;
+            toggle (g, echoB, "", on, mc);
+            auto r = echoB.reduced (12, 0);
+            const String chip = (plugin.echoSyncV.get() > 0 ? MaxVerbPlugin::noteNames()[plugin.echoSyncV.get()] : String (roundToInt (st.echoMs)) + " ms")
+                                + (st.echoBounce ? String (juce::CharPointer_UTF8 (" \xc2\xb7 Ping-Pong")) : String());
+            const float cw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (10.0f)), chip) + 14.0f;
+            const float tw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f)), "Echo");
+            auto content = Rectangle<float> (tw + 10.0f + cw, 22.0f).withCentre (r.getCentre());
+            g.setColour (on ? text : dim); g.setFont (FontOptions (UI::fs (12.5f)));
+            g.drawText ("Echo", content.removeFromLeft (tw), Justification::centredLeft, false);
+            content.removeFromLeft (10);
+            echoChip = content;
+            g.setColour (on ? mc.withAlpha (0.18f) : Colours::white.withAlpha (0.05f)); g.fillRoundedRectangle (echoChip, 6.0f);
+            g.setColour (on ? mc.withAlpha (0.45f) : Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (echoChip.reduced (0.5f), 6.0f, 1.0f);
+            g.setColour (on ? Colours::white : dim); g.setFont (FontOptions (UI::fs (10.0f)));
+            g.drawText (chip, echoChip, Justification::centred, false);
+        }
+        toggle (g, advB, String ("Advanced ") + (showAdvanced ? String (juce::CharPointer_UTF8 ("\xe2\x96\xb4")) : String (juce::CharPointer_UTF8 ("\xe2\x96\xbe"))), showAdvanced, Colours::white);
     }
 
+    //==========================================================================
     void mouseDown (const MouseEvent& e) override
     {
         const auto pos = e.position;
@@ -680,203 +835,239 @@ public:
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
             return;
         }
+        if (abB.contains (pos)) { switchAB(); repaint(); return; }
         if (undoB.contains (pos)) { um.undo(); repaint(); return; }
         if (redoB.contains (pos)) { um.redo(); repaint(); return; }
         if (powerB.contains (pos)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
-        for (int m = 0; m < modeRects.size(); ++m) if (modeRects[m].contains (pos)) { um.beginNewTransaction ("Max Verb Mode"); plugin.modeV = m; repaint(); return; }
-        if (freezeB.contains (pos)) { um.beginNewTransaction ("Max Verb Freeze"); plugin.freeze->setParameter (plugin.freeze->getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification); repaint(); return; }
-        if (preSyncB.contains (pos)) { um.beginNewTransaction ("Max Verb Pre-Delay Sync"); plugin.predelaySyncV = plugin.predelaySyncV.get() > 0 ? 0 : 4; repaint(); return; }
-        if (bounceB.contains (pos)) { um.beginNewTransaction ("Max Verb Ping-Pong"); plugin.echoBounceV = ! plugin.echoBounceV.get(); repaint(); return; }
-        if (echoSyncB.contains (pos)) { um.beginNewTransaction ("Max Verb Echo Sync"); plugin.echoSyncV = plugin.echoSyncV.get() > 0 ? 0 : 7; repaint(); return; }
-        for (auto& k : knobs)
-            if (k.area.withHeight (k.area.getWidth()).contains (pos))
+        for (int m = 0; m < modeRects.size(); ++m)
+            if (modeRects[m].contains (pos)) { um.beginNewTransaction ("Max Verb Character"); plugin.setMode (m); repaint(); return; }
+        for (int i = 0; i < duckSeg.size(); ++i)
+            if (duckSeg[i].contains (pos))
             {
-                um.beginNewTransaction ("Max Verb");
-                drag.k = &k; drag.startY = pos.y; drag.startNorm = k.param->getCurrentNormalisedValue();
-                drag.startNote = k.param == plugin.predelay.get() ? plugin.predelaySyncV.get() : (k.param == plugin.echoTime.get() ? plugin.echoSyncV.get() : 0);
-                k.param->parameterChangeGestureBegin();
-                return;
+                um.beginNewTransaction ("Max Verb Duck");
+                const float amounts[] = { 0.0f, -6.0f, -14.0f }, rel[] = { 300.0f, 250.0f, 420.0f };
+                plugin.duck->setParameter (amounts[i], sendNotification);
+                plugin.duckRelease->setParameter (rel[i], sendNotification);
+                repaint(); return;
             }
+        if (syncB.contains (pos)) { um.beginNewTransaction ("Max Verb Pre-Delay Sync"); plugin.predelaySyncV = plugin.predelaySyncV.get() > 0 ? 0 : 4; repaint(); return; }
+        if (freezeB.contains (pos)) { um.beginNewTransaction ("Max Verb Freeze"); plugin.freeze->setParameter (plugin.freeze->getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification); repaint(); return; }
+        if (cleanB.contains (pos)) { um.beginNewTransaction ("Max Verb Clean Tail"); plugin.cleanTailV = ! plugin.cleanTailV.get(); repaint(); return; }
+        if (echoChip.contains (pos)) { showEchoMenu(); return; }
+        if (echoB.contains (pos))
+        {
+            um.beginNewTransaction ("Max Verb Echo");
+            const bool on = plugin.echoLevel->getCurrentValue() > 0.001f;
+            plugin.echoLevel->setParameter (on ? 0.0f : 0.3f, sendNotification);
+            if (! on && plugin.echoSyncV.get() == 0) plugin.echoSyncV = 7;
+            repaint(); return;
+        }
+        if (advB.contains (pos)) { showAdvanced = ! showAdvanced; repaint(); return; }
+        um.beginNewTransaction ("Max Verb");
+        drag.startY = pos.y; drag.startX = pos.x;
+        if (showAdvanced)
+        {
+            for (auto& k : advKnobs)
+                if (k.area.withHeight (k.area.getWidth()).contains (pos))
+                { drag.what = Drag::param; drag.p = k.param; drag.start = k.param->getCurrentNormalisedValue(); k.param->parameterChangeGestureBegin(); return; }
+        }
+        else
+        {
+            if (pos.getDistanceFrom (spaceC) < spaceR + 14) { drag.what = Drag::space; drag.start = plugin.spaceMacro(); return; }
+            if (pos.getDistanceFrom (toneC) < smallR + 12) { drag.what = Drag::tone; drag.start = plugin.toneV.get(); return; }
+            if (pos.getDistanceFrom (mixC) < smallR + 12) { drag.what = Drag::param; drag.p = plugin.mix.get(); drag.start = plugin.mix->getCurrentNormalisedValue(); drag.p->parameterChangeGestureBegin(); return; }
+        }
+        if (preValue.contains (pos)) { drag.what = Drag::pre; drag.start = plugin.predelay->getCurrentNormalisedValue(); drag.startNote = plugin.predelaySyncV.get(); return; }
+        if (widthCard.contains (pos)) { drag.what = Drag::width; setWidthFrom (pos.x); return; }
     }
+
     void mouseDrag (const MouseEvent& e) override
     {
-        if (drag.k == nullptr) return;
         const float dy = (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f);
-        auto* p = drag.k->param;
-        if (drag.startNote > 0)
+        switch (drag.what)
         {
-            auto& cv = p == plugin.predelay.get() ? plugin.predelaySyncV : plugin.echoSyncV;
-            cv = jlimit (1, 13, drag.startNote + (int) std::round (dy * 13.0f));
+            case Drag::space: plugin.setSpace (drag.start + dy); break;
+            case Drag::tone:  plugin.setTone (drag.start + dy); break;
+            case Drag::param: if (drag.p) drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + dy), sendNotification); break;
+            case Drag::pre:
+                if (drag.startNote > 0) plugin.predelaySyncV = jlimit (1, 13, drag.startNote + (int) std::round (dy * 13.0f));
+                else plugin.predelay->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + dy), sendNotification);
+                break;
+            case Drag::width: setWidthFrom (e.position.x); break;
+            default: return;
         }
-        else p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + dy), sendNotification);
         repaint();
     }
-    void mouseUp (const MouseEvent&) override { if (drag.k) drag.k->param->parameterChangeGestureEnd(); drag = {}; }
+    void mouseUp (const MouseEvent&) override { if (drag.what == Drag::param && drag.p) drag.p->parameterChangeGestureEnd(); drag = {}; }
+
     void mouseDoubleClick (const MouseEvent& e) override
     {
-        for (auto& k : knobs)
-            if (k.area.withHeight (k.area.getWidth()).contains (e.position))
-            {
-                plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Default");
-                if (auto d = k.param->getDefaultValue()) k.param->setParameter (*d, sendNotification);
-                repaint(); return;
-            }
+        auto& um = plugin.edit.getUndoManager();
+        um.beginNewTransaction ("Max Verb Default");
+        const auto pos = e.position;
+        if (! showAdvanced && pos.getDistanceFrom (spaceC) < spaceR + 14) { plugin.setSpace (0.5f); repaint(); return; }
+        if (! showAdvanced && pos.getDistanceFrom (toneC) < smallR + 12) { plugin.setTone (0.5f); repaint(); return; }
+        auto reset = [] (te::AutomatableParameter* p) { if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification); };
+        if (! showAdvanced && pos.getDistanceFrom (mixC) < smallR + 12) { reset (plugin.mix.get()); repaint(); return; }
+        if (showAdvanced) for (auto& k : advKnobs) if (k.area.withHeight (k.area.getWidth()).contains (pos)) { reset (k.param); repaint(); return; }
+        if (widthCard.contains (pos)) { reset (plugin.width.get()); repaint(); }
     }
+
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        for (auto& k : knobs)
-            if (k.area.withHeight (k.area.getWidth()).contains (e.position))
-            {
-                const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
-                k.param->setNormalisedParameter (jlimit (0.0f, 1.0f, k.param->getCurrentNormalisedValue() + step), sendNotification);
-                repaint(); return;
-            }
+        const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
+        const auto pos = e.position;
+        if (! showAdvanced && pos.getDistanceFrom (spaceC) < spaceR + 14) plugin.setSpace (plugin.spaceMacro() + step);
+        else if (! showAdvanced && pos.getDistanceFrom (toneC) < smallR + 12) plugin.setTone (plugin.toneV.get() + step);
+        else if (! showAdvanced && pos.getDistanceFrom (mixC) < smallR + 12) plugin.mix->setNormalisedParameter (jlimit (0.0f, 1.0f, plugin.mix->getCurrentNormalisedValue() + step), sendNotification);
+        else if (showAdvanced) { for (auto& k : advKnobs) if (k.area.contains (pos)) k.param->setNormalisedParameter (jlimit (0.0f, 1.0f, k.param->getCurrentNormalisedValue() + step), sendNotification); }
+        repaint();
     }
 
 private:
     MaxVerbPlugin& plugin;
     ComponentBoundsConstrainer constrainer;
     Rectangle<int> top;
-    Rectangle<float> prevB, nextB, presetB, undoB, redoB, powerB, display, modeBox, freezeB, meterArea, duckMeter, bounceB, echoSyncB, preSyncB;
-    Array<Rectangle<float>> modeRects;
-    struct Card { Rectangle<float> area; String title; };
-    struct Knob { Rectangle<float> area; const char* label; te::AutomatableParameter* param; Colour colour; };
-    std::vector<Card> cards;
-    std::vector<Knob> knobs;
-    struct Drag { Knob* k = nullptr; float startY = 0, startNorm = 0; int startNote = 0; } drag;
-    std::array<float, 180> history;
-    int kw = 62;
+    Rectangle<float> prevB, nextB, presetB, abB, undoB, redoB, powerB, duckCard, preCard, widthCard, outCard, freezeB, cleanB, echoB, advB, centre,
+                     syncB, preValue, widthTrack, echoChip;
+    Array<Rectangle<float>> modeRects, duckSeg;
+    Point<float> spaceC, toneC, mixC;
+    float spaceR = 100, smallR = 34;
+    struct AdvKnob { Rectangle<float> area; const char* label; te::AutomatableParameter* param; };
+    std::vector<AdvKnob> advKnobs;
+    struct Drag { enum What { none, space, tone, param, pre, width } what = none; te::AutomatableParameter* p = nullptr; float startY = 0, startX = 0, start = 0; int startNote = 0; } drag;
     int64 lastHash = 0;
+
+    void setWidthFrom (float x)
+    {
+        if (widthTrack.getWidth() <= 0) return;
+        plugin.width->setNormalisedParameter (jlimit (0.0f, 1.0f, (x - widthTrack.getX()) / widthTrack.getWidth()), sendNotification);
+    }
+
+    void switchAB()
+    {
+        const int cur = (int) plugin.state.getProperty ("abSlot", 0);
+        auto snapshot = [this]
+        {
+            DynamicObject::Ptr o = new DynamicObject();
+            for (int i = 0; i < plugin.state.getNumProperties(); ++i)
+            {
+                auto id = plugin.state.getPropertyName (i);
+                if (id.toString().startsWith ("ab") || id.toString() == "presetName" || id.toString() == "presetIndex") continue;
+                o->setProperty (id, plugin.state.getProperty (id));
+            }
+            return JSON::toString (var (o.get()), true);
+        };
+        plugin.state.setProperty (cur == 0 ? "abA" : "abB", snapshot(), nullptr);
+        auto other = JSON::parse (plugin.state.getProperty (cur == 0 ? "abB" : "abA").toString());
+        if (auto* obj = other.getDynamicObject())
+        {
+            plugin.edit.getUndoManager().beginNewTransaction ("Max Verb A / B");
+            for (auto& nv : obj->getProperties()) plugin.state.setProperty (nv.name, nv.value, plugin.getUndoManager());
+            for (auto p : plugin.getAutomatableParameters()) p->updateFromAttachedValue();
+        }
+        plugin.state.setProperty ("abSlot", cur == 0 ? 1 : 0, nullptr);
+    }
+
+    void showEchoMenu()
+    {
+        PopupMenu m, times;
+        const auto& names = MaxVerbPlugin::noteNames();
+        for (int i = 1; i < names.size(); ++i)
+            times.addItem (names[i], true, plugin.echoSyncV.get() == i, [this, i]
+            {
+                plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Echo Time");
+                plugin.echoSyncV = i;
+                if (plugin.echoLevel->getCurrentValue() < 0.001f) plugin.echoLevel->setParameter (0.3f, sendNotification);
+                repaint();
+            });
+        m.addSubMenu ("Time", times);
+        m.addItem ("Ping-Pong", true, plugin.echoBounceV.get(), [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Ping-Pong"); plugin.echoBounceV = ! plugin.echoBounceV.get(); repaint(); });
+        PopupMenu fb;
+        for (int k : { 15, 30, 45, 60, 75 })
+            fb.addItem (String (k) + " %", true, std::abs (plugin.echoFeedback->getCurrentValue() * 100.0f - (float) k) < 3.0f,
+                        [this, k] { plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Echo Feedback"); plugin.echoFeedback->setParameter (k / 100.0f, sendNotification); repaint(); });
+        m.addSubMenu ("Feedback", fb);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
 
     void icon (Graphics& g, Rectangle<float> r, const String& glyph, bool lit = false)
     {
-        MaxLook::cardFill (g, r, 10.0f, lit ? Colour (0x1affffff) : Colour (0x0affffff));
-        if (lit) { g.setColour (Colours::white.withAlpha (0.3f)); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f); }
-        g.setColour (lit ? Colours::white : MaxLook::dim); g.setFont (FontOptions (UI::fs (13.0f)));
+        MaxLook::cardFill (g, r, 9.0f, lit ? Colour (0x1affffff) : Colour (0x0affffff));
+        if (lit) { g.setColour (Colours::white.withAlpha (0.3f)); g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f); }
+        g.setColour (lit ? Colours::white : MaxLook::dim); g.setFont (FontOptions (UI::fs (12.5f)));
         g.drawText (glyph, r, Justification::centred, false);
     }
-    void chip (Graphics& g, Rectangle<float> r, const String& t, bool on)
+
+    void toggle (Graphics& g, Rectangle<float> r, const String& t, bool on, Colour mc, bool dot = false)
     {
-        MaxLook::cardFill (g, r, 8.0f, on ? Colour (0x16ffffff) : Colour (0x08ffffff));
-        g.setColour (on ? MaxLook::text : MaxLook::faint); g.setFont (MaxLook::caps (8.5f, 0.14f));
-        g.drawText (t, r, Justification::centred, false);
+        MaxLook::cardFill (g, r, 12.0f, on ? Colour (0x12ffffff) : MaxLook::card);
+        if (on) { g.setColour (Colours::white.withAlpha (0.2f)); g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f); }
+        if (t.isEmpty()) return;
+        g.setFont (FontOptions (UI::fs (12.5f)));
+        const float tw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f)), t) + (dot ? 15.0f : 0.0f);
+        auto c = Rectangle<float> (tw, r.getHeight()).withCentre (r.getCentre());
+        if (dot)
+        {
+            auto d = c.removeFromLeft (7).withSizeKeepingCentre (7, 7);
+            g.setColour (on ? mc : Colour (0xff2c2c2f)); g.fillEllipse (d);
+            if (on) { g.setColour (mc.withAlpha (0.35f)); g.fillEllipse (d.expanded (3)); }
+            c.removeFromLeft (8);
+        }
+        g.setColour (on ? Colours::white : MaxLook::dim);
+        g.drawText (t, c, Justification::centredLeft, false);
     }
 
-    // the space: time across, level down; pre-delay, early reflections, the decay of lows / mids / highs, echoes, the live tail
-    void drawSpace (Graphics& g, const MaxVerb::Settings& st, Colour mc)
+    // the big ring knob: ticks, a lit arc in the character's colour with a glow, a dark body, a short pointer at the rim
+    void bigKnob (Graphics& g, Point<float> c, float r, float frac, Colour col)
     {
-        using namespace MaxLook;
-        auto d = display;
-        g.setGradientFill (ColourGradient (Colour (0xff0d0d0e), 0, d.getY(), Colour (0xff080809), 0, d.getBottom(), false));
-        g.fillRoundedRectangle (d, 18.0f);
-        g.setColour (Colour (line)); g.drawRoundedRectangle (d.reduced (0.5f), 18.0f, 1.0f);
-        Graphics::ScopedSaveState ss (g);
-        Path clip; clip.addRoundedRectangle (d, 18.0f); g.reduceClipRegion (clip);
-        auto in = d.reduced (18, 16);
-        auto info = in.removeFromRight (170);
-        in.removeFromRight (12);
-        const float span = jlimit (1.0f, 32.0f, st.freeze ? 8.0f : st.decay * jmax (1.0f, st.bassMult) * 1.15f + st.predelayMs * 0.001f);
-        auto tx = [&] (float sec) { return in.getX() + in.getWidth() * sec / span; };
-        auto ly = [&] (float db) { return in.getY() + in.getHeight() * jlimit (0.0f, 1.0f, -db / 60.0f); };
-        // grid
-        g.setFont (FontOptions (UI::fs (10.0f)));
-        for (int k = 0; k <= 6; ++k)
+        const float a0 = MathConstants<float>::pi * 1.25f, a1 = MathConstants<float>::pi * 2.75f, ang = a0 + (a1 - a0) * jlimit (0.0f, 1.0f, frac);
+        auto at = [&] (float a, float rr) { return Point<float> (c.x + rr * std::sin (a), c.y - rr * std::cos (a)); };
+        const float tw = jmax (6.0f, r * 0.09f);
+        for (int k = 0; k <= 48; ++k)
         {
-            const float sec = span * k / 6.0f;
-            g.setColour (Colours::white.withAlpha (0.035f)); g.fillRect (tx (sec), in.getY(), 1.0f, in.getHeight());
-            g.setColour (faint); g.drawText (String (sec, sec < 10 ? 1 : 0) + " s", Rectangle<float> (tx (sec) + 4, in.getBottom() - 12, 40, 12), Justification::centredLeft);
+            const float a = a0 + (a1 - a0) * (float) k / 48.0f;
+            g.setColour (a <= ang + 0.001f ? col : Colour (0xff2c2c2f));
+            g.drawLine (Line<float> (at (a, r + tw * 0.9f), at (a, r + tw * (k % 4 == 0 ? 2.0f : 1.5f))), 1.6f);
         }
-        for (int db = -12; db >= -48; db -= 12) { g.setColour (Colours::white.withAlpha (0.03f)); g.fillRect (in.getX(), ly ((float) db), in.getWidth(), 1.0f); }
-        // live tail (scrolling history) behind
+        Path track; track.addCentredArc (c.x, c.y, r, r, 0.0f, a0, a1, true);
+        g.setColour (Colour (0xff1e1e20)); g.strokePath (track, PathStrokeType (tw, PathStrokeType::curved, PathStrokeType::rounded));
+        Path arc; arc.addCentredArc (c.x, c.y, r, r, 0.0f, a0, ang, true);
+        g.setColour (col.withAlpha (0.18f)); g.strokePath (arc, PathStrokeType (tw * 2.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (col.withAlpha (0.30f)); g.strokePath (arc, PathStrokeType (tw * 1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (col); g.strokePath (arc, PathStrokeType (tw, PathStrokeType::curved, PathStrokeType::rounded));
+        const float br = r - tw * 2.2f;
+        g.setGradientFill (ColourGradient (Colour (0xff2e2e32), c.x - br * 0.4f, c.y - br * 0.5f, Colour (0xff0c0c0d), c.x + br * 0.6f, c.y + br, true));
+        g.fillEllipse (Rectangle<float> (br * 2, br * 2).withCentre (c));
+        g.setColour (Colours::white.withAlpha (0.10f)); g.drawEllipse (Rectangle<float> (br * 2, br * 2).withCentre (c), 1.0f);
+        g.setColour (Colours::white); g.drawLine (Line<float> (at (ang, br * 0.8f), at (ang, br * 0.94f)), jmax (2.5f, r * 0.03f));
+    }
+
+    void smallKnob (Graphics& g, Point<float> c, float r, float frac, Colour col, const String& label, const String& value)
+    {
+        MaxLook::knob (g, Rectangle<float> (r * 2 + 16, r * 2 + 16 + 34).withCentre (c.translated (0, 17)), label, value, frac, col);
+    }
+
+    void paintAdvanced (Graphics& g, Colour mc)
+    {
+        MaxLook::cardFill (g, centre, 18.0f);
+        for (auto& k : advKnobs)
         {
-            Path h; h.startNewSubPath (in.getX(), in.getBottom());
-            for (int i = 0; i < (int) history.size(); ++i)
-            {
-                const float x = in.getX() + in.getWidth() * (float) i / (float) (history.size() - 1);
-                h.lineTo (x, ly (jmax (-60.0f, Decibels::gainToDecibels (history[(size_t) i], -60.0f))));
-            }
-            h.lineTo (in.getRight(), in.getBottom()); h.closeSubPath();
-            g.setGradientFill (ColourGradient (mc.withAlpha (0.16f), 0, in.getY(), mc.withAlpha (0.0f), 0, in.getBottom(), false));
-            g.fillPath (h);
-        }
-        // pre-delay gap
-        const float pd = st.predelayMs * 0.001f;
-        g.setColour (Colours::white.withAlpha (0.04f)); g.fillRect (Rectangle<float> (in.getX(), in.getY(), tx (pd) - in.getX(), in.getHeight()));
-        // early reflections: spikes
-        if (st.early > 0.01f && MaxVerb::characterOf (st.mode).erLevel > 0)
-        {
-            const auto ch = MaxVerb::characterOf (st.mode);
-            const float erMax = (0.012f + 0.09f * st.size) * ch.erScale;
-            const float shape[] = { 0.07f, 0.11f, 0.16f, 0.21f, 0.29f, 0.34f, 0.43f, 0.52f, 0.61f, 0.73f, 0.86f, 1.0f };
-            for (int t = 0; t < 12; ++t)
-            {
-                const float x = tx (pd + erMax * shape[t]);
-                const float lvl = -6.0f - 18.0f * shape[t] + 10.0f * (1.0f - st.early);
-                g.setColour (mc.withAlpha (0.8f)); g.fillRect (x, ly (lvl), 1.5f, in.getBottom() - ly (lvl));
-            }
-        }
-        // echoes
-        if (st.echoLevel > 0.001f && st.echoMs > 1)
-        {
-            float lvl = Decibels::gainToDecibels (st.echoLevel), t = pd + st.echoMs * 0.001f;
-            for (int k = 0; k < 24 && t < span && lvl > -60.0f; ++k)
-            {
-                const float x = tx (t);
-                g.setColour (Colours::white.withAlpha (0.55f)); g.fillRect (x - 1.0f, ly (lvl), 3.0f, in.getBottom() - ly (lvl));
-                t += st.echoMs * 0.001f; lvl += Decibels::gainToDecibels (jmax (0.001f, st.echoFeedback));
-            }
-        }
-        // decay lines: lows (bass x), mids, highs (treble x)
-        auto decayLine = [&] (float rt, Colour c, float thick, const String& label)
-        {
-            Path p;
-            const float start = -8.0f;
-            p.startNewSubPath (tx (pd), ly (start));
-            const float tEnd = st.freeze ? span : jmin (span, pd + rt * (60.0f + start) / 60.0f);
-            p.lineTo (tx (tEnd), ly (st.freeze ? start : -60.0f));
-            g.setColour (c.withAlpha (0.18f)); g.strokePath (p, PathStrokeType (thick + 6.0f, PathStrokeType::curved, PathStrokeType::rounded));
-            g.setColour (c); g.strokePath (p, PathStrokeType (thick, PathStrokeType::curved, PathStrokeType::rounded));
-            (void) label;
-        };
-        decayLine (st.decay * st.bassMult, Colour (0xffff9a4a), 1.6f, "LOW");
-        decayLine (st.decay * st.trebleMult, Colour (0xff38b6ff), 1.6f, "HIGH");
-        decayLine (st.decay, Colour (0xfff4f4f6), 2.4f, "MID");
-        // the numbers on the right
-        {
-            auto r = info;
-            g.setColour (mc); g.setFont (caps (10.0f, 0.18f));
-            g.drawText (String (MaxVerb::modeName (st.mode)).toUpperCase() + (st.freeze ? String (juce::CharPointer_UTF8 (" \xc2\xb7 FROZEN")) : String()), r.removeFromTop (16), Justification::centredLeft, false);
-            r.removeFromTop (6);
-            g.setColour (text); g.setFont (FontOptions (UI::fs (30.0f)));
-            g.drawText (st.freeze ? String (juce::CharPointer_UTF8 ("\xe2\x88\x9e")) : String (st.decay, st.decay < 10 ? 2 : 1) + " s", r.removeFromTop (38), Justification::centredLeft, false);
-            g.setColour (faint); g.setFont (caps (8.5f, 0.18f));
-            g.drawText ("DECAY (RT60)", r.removeFromTop (14), Justification::centredLeft, false);
-            r.removeFromTop (10);
-            auto row = [&] (Colour c, const String& name, const String& v)
-            {
-                auto rr = r.removeFromTop (18);
-                g.setColour (c); g.fillRoundedRectangle (rr.removeFromLeft (14).withSizeKeepingCentre (14, 3), 1.5f);
-                rr.removeFromLeft (8);
-                g.setColour (dim); g.setFont (FontOptions (UI::fs (11.0f)));
-                g.drawText (name, rr, Justification::centredLeft, false);
-                g.setColour (text); g.drawText (v, rr, Justification::centredRight, false);
-            };
-            row (Colour (0xffff9a4a), "Lows", String (st.decay * st.bassMult, 2) + " s");
-            row (Colour (0xfff4f4f6), "Mids", String (st.decay, 2) + " s");
-            row (Colour (0xff38b6ff), "Highs", String (st.decay * st.trebleMult, 2) + " s");
-            row (Colours::white.withAlpha (0.3f), "Pre-delay", plugin.predelaySyncV.get() > 0 ? MaxVerbPlugin::noteNames()[plugin.predelaySyncV.get()] : String (roundToInt (st.predelayMs)) + " ms");
+            String v = k.param->getCurrentValueAsString();
+            float f = k.param->getCurrentNormalisedValue();
+            if (k.param == plugin.echoTime.get() && plugin.echoSyncV.get() > 0) { v = MaxVerbPlugin::noteNames()[plugin.echoSyncV.get()]; f = plugin.echoSyncV.get() / 13.0f; }
+            const bool main = k.param == plugin.size.get() || k.param == plugin.decay.get();
+            MaxLook::knob (g, k.area, k.label, v, f, main ? mc : Colour (0xffc9c9cd));
         }
     }
 
     void timerCallback() override
     {
-        std::rotate (history.begin(), history.begin() + 1, history.end());
-        history.back() = plugin.tailNow.load();
-        int64 h = plugin.modeV.get() * 7 + plugin.predelaySyncV.get() * 31 + plugin.echoSyncV.get() * 131 + (plugin.echoBounceV.get() ? 1 : 0) + (plugin.isEnabled() ? 3 : 0);
+        int64 h = plugin.modeV.get() * 7 + plugin.predelaySyncV.get() * 31 + plugin.echoSyncV.get() * 131 + (plugin.echoBounceV.get() ? 1 : 0)
+                + (plugin.cleanTailV.get() ? 5 : 0) + (plugin.isEnabled() ? 3 : 0) + (showAdvanced ? 11 : 0);
         for (auto p : plugin.getAutomatableParameters()) h = h * 31 + (int64) (p->getCurrentValue() * 1000.0f);
-        h = h * 31 + (int64) (plugin.duckNow.load() * 10.0f) + (int64) (plugin.outPeak.load() * 300.0f);
-        bool tail = false; for (auto v : history) tail = tail || v > 1.0e-4f;
-        if (h != lastHash || tail) repaint();
+        h = h * 31 + (int64) (plugin.duckNow.load() * 10.0f) + (int64) (plugin.outPeak.load() * 300.0f) + (int64) (plugin.toneV.get() * 1000.0f);
+        if (h != lastHash) repaint();
         lastHash = h;
         plugin.outPeak = plugin.outPeak.load() * 0.85f;
     }

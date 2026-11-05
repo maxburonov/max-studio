@@ -1502,6 +1502,43 @@ public:
                             }
                             pl->showWindowExplicitly();
                         }
+                // listening examples: a dry voice through each character (MAXSTUDIO_DEMO_IN = a wav), written next to it
+                if (shot.contains ("verbdemo"))
+                {
+                    File in (SystemStats::getEnvironmentVariable ("MAXSTUDIO_DEMO_IN", {}));
+                    AudioFormatManager fm; fm.registerBasicFormats();
+                    if (std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (in)); rd != nullptr)
+                    {
+                        const int len = (int) rd->lengthInSamples, tail = (int) (rd->sampleRate * 3.0);
+                        AudioBuffer<float> src (2, len); rd->read (&src, 0, len, 0, true, true);
+                        for (int m = 0; m < MaxVerb::numModes; ++m)
+                        {
+                            MaxVerb::Settings st;
+                            st.mode = m; st.mix = 0.32f; st.cleanTail = true; st.duckDb = m == MaxVerb::plate || m == MaxVerb::hall ? -6.0f : 0.0f;
+                            float lo, hi; MaxVerbPlugin::decayRange (m, lo, hi);
+                            const float sp = 0.55f;
+                            st.decay = lo * std::pow (hi / lo, sp); st.size = 0.15f + 0.85f * sp; st.diffusion = 0.65f + 0.3f * sp; st.early = 0.7f - 0.5f * sp;
+                            st.predelayMs = m == MaxVerb::room ? 8.0f : 28.0f;
+                            st.highCut = 3000.0f * std::pow (6.0f, 0.55f); st.damping = 1800.0f * std::pow (12000.0f / 1800.0f, 0.55f); st.trebleMult = 0.22f + 0.7f * 0.55f;
+                            MaxVerb::Core core; core.set (st); core.prepare (rd->sampleRate, 512);
+                            AudioBuffer<float> b (2, len + tail); b.clear();
+                            for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, src, jmin (c, src.getNumChannels() - 1), 0, len);
+                            for (int p0 = 0; p0 < b.getNumSamples(); p0 += 512)
+                            {
+                                float* ch[2] = { b.getWritePointer (0, p0), b.getWritePointer (1, p0) };
+                                core.process (ch, 2, jmin (512, b.getNumSamples() - p0));
+                            }
+                            b.applyGain (0.9f / jmax (0.01f, b.getMagnitude (0, b.getNumSamples())));
+                            auto out = in.getSiblingFile ("MaxVerb " + String (m + 1) + " " + MaxVerb::modeName (m) + ".wav");
+                            out.deleteFile();
+                            WavAudioFormat wav;
+                            if (std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (out), rd->sampleRate, 2, 24, {}, 0)); w != nullptr)
+                                w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                            std::cout << "VERBDEMO " << out.getFullPathName() << std::endl;
+                        }
+                    }
+                    JUCEApplication::getInstance()->systemRequestedQuit();
+                }
                 if (shot.contains ("maxverb"))
                     if (auto at = project.selectedAudioTrack())
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {}))
@@ -2999,6 +3036,27 @@ public:
                 }
                 const double dropDb = 10.0 * std::log10 ((eEnd + 1e-30) / (eFreeze + 1e-30));
                 check (std::abs (dropDb) < 3.0, "Max Verb Freeze: the tail stays (" + String (dropDb, 2) + " dB in 3 s)");
+            }
+            // Clean Tail: the hiss and the mud of the tail go down, the body stays
+            {
+                Random rnd (9);
+                auto noise = [&rnd, vsr] (int i, int) { return i < (int) (vsr * 0.3) ? (rnd.nextFloat() - 0.5f) * 0.8f : 0.0f; };
+                auto bandDb = [vsr] (const std::vector<float>& x, double lo, double hi)
+                {
+                    MaxVerb::Biquad a, b; a.pass (lo, vsr, true); b.pass (hi, vsr, false);
+                    double e = 0; for (size_t i = (size_t) (vsr * 0.4); i < x.size(); ++i) { auto v = b.run (a.run (x[i])); e += v * v; }
+                    return 10.0 * std::log10 (e + 1e-30);
+                };
+                auto t7 = st; t7.decay = 2.5f;
+                run (t7, noise, (int) (vsr * 2.5), l, r);
+                const double hiOff = bandDb (l, 6000, 16000), mudOff = bandDb (l, 200, 450), midOff = bandDb (l, 1000, 2500);
+                Random rnd2 (9);
+                auto noise2 = [&rnd2, vsr] (int i, int) { return i < (int) (vsr * 0.3) ? (rnd2.nextFloat() - 0.5f) * 0.8f : 0.0f; };
+                t7.cleanTail = true;
+                run (t7, noise2, (int) (vsr * 2.5), l, r);
+                const double hiOn = bandDb (l, 6000, 16000), mudOn = bandDb (l, 200, 450), midOn = bandDb (l, 1000, 2500);
+                check (hiOn < hiOff - 2.0 && mudOn < mudOff - 1.5 && std::abs (midOn - midOff) < 2.0,
+                       "Max Verb Clean Tail: hiss " + String (hiOn - hiOff, 1) + " dB, mud " + String (mudOn - mudOff, 1) + " dB, body " + String (midOn - midOff, 1) + " dB");
             }
             // every mode: stable (no blow-up), and fast enough
             {
