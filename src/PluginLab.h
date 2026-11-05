@@ -241,11 +241,11 @@ namespace PluginLab
         std::optional<PluginDescription> best;
         auto score = [&] (const PluginDescription& d)        // exact name > starts with > contains; VST3 > AU
         {
-            int s = d.name.equalsIgnoreCase (name) ? 30 : d.name.startsWithIgnoreCase (name) ? 20 : 10;
+            int s = (d.name.equalsIgnoreCase (name) || File (d.fileOrIdentifier).getFileNameWithoutExtension().equalsIgnoreCase (name)) ? 30 : d.name.startsWithIgnoreCase (name) ? 20 : 10;
             return s + (d.pluginFormatName == "VST3" ? 1 : 0);
         };
         for (auto& d : engine.getPluginManager().knownPluginList.getTypes())
-            if (d.name.containsIgnoreCase (name) && ! d.isInstrument)
+            if ((d.name.containsIgnoreCase (name) || File (d.fileOrIdentifier).getFileNameWithoutExtension().equalsIgnoreCase (name)) && ! d.isInstrument)
                 if (! best || score (d) > score (*best)) best = d;
         if (best) return best;
         // not scanned yet: open the plugin file itself (VST3 folder first, then Audio Units)
