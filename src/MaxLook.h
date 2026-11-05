@@ -72,6 +72,10 @@ namespace MaxLook
             g.setColour (lit.withAlpha (0.25f)); g.strokePath (arc, PathStrokeType (8.0f, PathStrokeType::curved, PathStrokeType::rounded));
         }
         g.setColour (lit); g.strokePath (arc, PathStrokeType (4.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        if (enabled && frac > 0.005f)                  // a small light at the end of the arc
+        {
+            g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (4.6f, 4.6f).withCentre (at (ang, r - 7.0f)));
+        }
         const float br = r - 14.0f;
         g.setGradientFill (ColourGradient (Colour (0xff2a2a2d), c.x - br * 0.4f, c.y - br * 0.5f, Colour (0xff111113), c.x + br * 0.6f, c.y + br, true));
         g.fillEllipse (Rectangle<float> (br * 2, br * 2).withCentre (c));
@@ -85,5 +89,113 @@ namespace MaxLook
         g.setColour (enabled ? text : faint); g.setFont (FontOptions (UI::fs (12.5f)));
         g.drawText (value, area.removeFromTop (16).expanded (14.0f, 0.0f), Justification::centred, false);
     }
-}
 
+    //==========================================================================
+    // icons, drawn as lines (never font glyphs: the same crisp shape on every Mac and at every size)
+    enum class Icon { prev, next, undo, redo, power, menu, freeze, random };
+    inline void drawIcon (Graphics& g, Icon icon, Point<float> c, Colour col, float scale = 1.0f)
+    {
+        Path p;
+        const float k = scale;
+        auto P = [&] (float x, float y) { return Point<float> (c.x + x * k, c.y + y * k); };
+        switch (icon)
+        {
+            case Icon::prev:  p.startNewSubPath (P (2.5f, -5)); p.lineTo (P (-2.5f, 0)); p.lineTo (P (2.5f, 5)); break;
+            case Icon::next:  p.startNewSubPath (P (-2.5f, -5)); p.lineTo (P (2.5f, 0)); p.lineTo (P (-2.5f, 5)); break;
+            case Icon::undo:
+                p.addCentredArc (c.x, c.y + 1.5f * k, 5.0f * k, 5.0f * k, 0.0f, -MathConstants<float>::halfPi, MathConstants<float>::halfPi * 1.4f, true);
+                p.startNewSubPath (P (-8.0f, -1.0f)); p.lineTo (P (-5.0f, 2.5f)); p.lineTo (P (-2.0f, -1.0f));
+                break;
+            case Icon::redo:
+                p.addCentredArc (c.x, c.y + 1.5f * k, 5.0f * k, 5.0f * k, 0.0f, -MathConstants<float>::halfPi * 1.4f, MathConstants<float>::halfPi, true);
+                p.startNewSubPath (P (8.0f, -1.0f)); p.lineTo (P (5.0f, 2.5f)); p.lineTo (P (2.0f, -1.0f));
+                break;
+            case Icon::power:
+                p.addCentredArc (c.x, c.y + 0.8f * k, 5.6f * k, 5.6f * k, 0.0f, MathConstants<float>::pi * 0.2f, MathConstants<float>::pi * 1.8f, true);
+                p.startNewSubPath (P (0, -6.2f)); p.lineTo (P (0, -0.5f));
+                break;
+            case Icon::menu:  for (int i = -1; i <= 1; ++i) p.addEllipse (c.x + i * 5.0f * k - 1.2f * k, c.y - 1.2f * k, 2.4f * k, 2.4f * k); break;
+            case Icon::freeze:
+                for (int i = 0; i < 3; ++i)
+                {
+                    const float a = MathConstants<float>::pi * (float) i / 3.0f;
+                    p.startNewSubPath (P (-6.0f * std::cos (a), -6.0f * std::sin (a))); p.lineTo (P (6.0f * std::cos (a), 6.0f * std::sin (a)));
+                }
+                break;
+            case Icon::random:
+                p.addCentredArc (c.x, c.y, 5.0f * k, 5.0f * k, 0.0f, 0.5f, MathConstants<float>::twoPi - 0.3f, true);
+                p.startNewSubPath (P (5.5f, -5.5f)); p.lineTo (P (4.8f, -1.6f)); p.lineTo (P (1.2f, -2.6f));
+                break;
+        }
+        g.setColour (col);
+        if (icon == Icon::menu) g.fillPath (p);
+        else g.strokePath (p, PathStrokeType (1.6f * jmax (0.8f, k), PathStrokeType::curved, PathStrokeType::rounded));
+    }
+    // a square button with an icon; lit = on (it glows in the tint), hover 0..1 lifts it
+    inline void iconButton (Graphics& g, Rectangle<float> r, Icon icon, bool lit = false, Colour tint = Colours::white, float hover = 0.0f)
+    {
+        cardFill (g, r, 9.0f, Colour::fromFloatRGBA (1, 1, 1, 0.04f + 0.04f * hover + (lit ? 0.04f : 0.0f)));
+        if (lit) { g.setColour (tint.withAlpha (0.30f)); g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f); }
+        if (lit) drawIcon (g, icon, r.getCentre(), tint.withAlpha (0.35f), 1.15f);          // the glow
+        drawIcon (g, icon, r.getCentre(), lit ? Colours::white : dim.interpolatedWith (text, hover));
+    }
+
+    //==========================================================================
+    // light motion: values that ease to where they should be (about 120-250 ms), redrawn at 30 frames a second
+    struct Smooth
+    {
+        float v = 0.0f; bool started = false;
+        // returns true while it is still moving
+        bool step (float target, float k = 0.25f)
+        {
+            if (! started) { v = target; started = true; return false; }
+            const float d = target - v;
+            if (std::abs (d) < 1.0e-4f) { v = target; return false; }
+            v += d * k; return true;
+        }
+    };
+    struct SmoothColour
+    {
+        Colour c; bool started = false;
+        bool step (Colour target, float k = 0.22f)
+        {
+            if (! started || c == target) { c = target; started = true; return false; }
+            c = c.interpolatedWith (target, k);
+            if (std::abs (c.getFloatRed() - target.getFloatRed()) + std::abs (c.getFloatGreen() - target.getFloatGreen()) + std::abs (c.getFloatBlue() - target.getFloatBlue()) < 0.004f) c = target;
+            return true;
+        }
+    };
+    // the aura: a ribbon of thin lines drifting slowly; it swells with the sound (level 0..1) and holds still when frozen
+    inline void aura (Graphics& g, Rectangle<float> area, Colour c, float level, double t, int lines = 14)
+    {
+        const float lv = jlimit (0.0f, 1.0f, level);
+        const float amp = area.getHeight() * (0.10f + 0.30f * lv);
+        for (int k = 0; k < lines; ++k)
+        {
+            Path p;
+            const float off = (float) (k - lines / 2) * area.getHeight() * 0.012f;
+            for (float x = area.getX(); x <= area.getRight() + 0.5f; x += 4.0f)
+            {
+                const float u = (x - area.getX()) / area.getWidth();
+                const float env = std::pow (std::sin (u * MathConstants<float>::pi), 1.3f);
+                const float y = area.getCentreY() + env * ((float) std::sin (u * 6.2 + t * 0.9 + k * 0.22) * amp
+                                                       + (float) std::sin (u * 13.1 - t * 1.4 + k * 0.31) * amp * 0.33f + off);
+                if (x == area.getX()) p.startNewSubPath (x, y); else p.lineTo (x, y);
+            }
+            const float mid = 1.0f - std::abs ((float) k - lines * 0.5f) / (lines * 0.5f);
+            g.setColour (c.withAlpha ((0.05f + 0.06f * mid) * (0.6f + 0.6f * lv)));
+            g.strokePath (p, PathStrokeType (1.1f));
+        }
+    }
+    // a small rounded label over a knob while it is turned
+    inline void bubble (Graphics& g, Point<float> at, const String& t, float alpha)
+    {
+        if (alpha <= 0.01f) return;
+        g.setFont (FontOptions (UI::fs (11.5f)));
+        const float w = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.5f)), t) + 18.0f;
+        auto r = Rectangle<float> (w, 22.0f).withCentre (at);
+        g.setColour (Colour (0xff141416).withAlpha (0.94f * alpha)); g.fillRoundedRectangle (r, 8.0f);
+        g.setColour (Colours::white.withAlpha (0.10f * alpha)); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+        g.setColour (text.withAlpha (alpha)); g.drawText (t, r, Justification::centred, false);
+    }
+}

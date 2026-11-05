@@ -252,6 +252,8 @@
 63. [ ] UAD SSL G Bus Compressor va UAD fishkalari (Unison, Power/Headroom, Mix, HP filter sidechain, auto release va h.k.) — o'rganib o'z kompressorimizga.
 64. [x] Max Verb: Ducking foizda (0-100 %, slayder; release miqdorga qarab 200-500 ms).
 65. [x] Max EQ (Pro-Q 4 dan): kursor ostida chastota / nota / dB / band turi; strelkalar bilan band surish (yarim ton, 0.5 dB; Shift = mayda).
-66. [ ] SLIMZ Reverb X g'oyalari: ritmik Gate (8 qadam, nota tezligi, attack/release), Shimmer xarakteri, Low/High Cut egri chiziqlari — avval PNG maket.
-67. [ ] Pluginlarda yengil animatsiya (SLIMZ uslubida): Max Verb aurasi (dum darajasiga qarab oqadigan chiziqlar), rang almashinuvi, knoblar silliq, gate ritmi, jonli metrlar; Max EQ'da ham — maket (verb_anim.mp4) tasdig'ini kutmoqda.
+66. [x] SLIMZ Reverb X g'oyalari: ritmik Gate (8 qadam, nota tezligi, attack/release), Shimmer xarakteri, Low/High Cut egri chiziqlari — avval PNG maket.
+67. [x] (Max Verb) Pluginlarda yengil animatsiya (SLIMZ uslubida): Max Verb aurasi (dum darajasiga qarab oqadigan chiziqlar), rang almashinuvi, knoblar silliq, gate ritmi, jonli metrlar; Max EQ'da ham — maket (verb_anim.mp4) tasdig'ini kutmoqda.
 68. [ ] Har bir knob va belgini mukammallashtirish: matnli belgilar (‹ › ↶ ↷ ⏻) o'rniga vektor ikonlar, hover / bosish holatlari, qiymat pufakchasi.
+69. [ ] Max EQ uchun ALOHIDA animatsiya (Verb aurasi emas) — avval maket.
+70. [ ] SLIMZ Chain X'dan: ingichka halqa knoblar (uchida nuqta), "suyuqlik" to'ladigan doira knob (Amount/Mix), siljiydigan GR / to'lqin grafigi (kompressor, limiter, Vocal Rider), modul kartalari zanjiri (Vocal Chain Assistant).

@@ -11,9 +11,9 @@
 //   Cosmic (huge and moving). Freeze holds the tail.
 namespace MaxVerb
 {
-    enum Mode { room, chamber, hall, plate, vintage, cosmic };
-    constexpr int numModes = 6, numLines = 8;
-    inline const char* modeName (int m) { const char* n[] = { "Room", "Chamber", "Hall", "Plate", "Vintage", "Cosmic" }; return n[jlimit (0, numModes - 1, m)]; }
+    enum Mode { room, chamber, hall, plate, vintage, cosmic, shimmer };
+    constexpr int numModes = 7, numLines = 8, gateSteps = 8;
+    inline const char* modeName (int m) { const char* n[] = { "Room", "Chamber", "Hall", "Plate", "Vintage", "Cosmic", "Shimmer" }; return n[jlimit (0, numModes - 1, m)]; }
 
     struct Settings
     {
@@ -37,6 +37,13 @@ namespace MaxVerb
         bool freeze = false;
         float outputDb = 0.0f;
         bool cleanTail = false;       // the tail without mud (a dip at 300 Hz, lows cut higher) and without hissing esses
+        // Gate: a rhythm on the wet (8 steps at a tempo note), each step a level; attack / release shape the edges
+        bool gateOn = false;
+        std::array<float, 8> gateLevels { 1.0f, 0.35f, 1.0f, 0.6f, 1.0f, 0.0f, 0.8f, 0.35f };
+        float gateStepBeats = 0.25f, gateAttackMs = 2.0f, gateReleaseMs = 60.0f, gateDepth = 1.0f;
+        // the song position at the start of the block (beats) and how far one sample moves it; playing = follow the song
+        double beatPos = 0.0, beatsPerSample = 0.0;
+        bool playing = false;
     };
 
     // the character of each mode: line lengths, early-reflection pattern, colour
@@ -50,6 +57,7 @@ namespace MaxVerb
             case plate:   return { 0.55f, 0.00f, 0.00f, 0.95f, 1.0f, 0.0f, 20000.0f };
             case vintage: return { 0.85f, 0.60f, 0.50f, 0.85f, 2.2f, 0.6f, 20000.0f };
             case cosmic:  return { 1.60f, 1.40f, 0.30f, 0.90f, 3.0f, 0.0f, 20000.0f };
+            case shimmer: return { 1.40f, 1.20f, 0.25f, 0.92f, 1.6f, 0.0f, 20000.0f };
             default:      return { 1.00f, 1.00f, 0.55f, 0.85f, 1.0f, 0.0f, 20000.0f };   // hall
         }
     }
@@ -62,6 +70,7 @@ namespace MaxVerb
     //   Plate   ~ a steel plate             bass 1.15x  8 kHz 0.50x  dense at once, cut above ~13 kHz
     //   Vintage ~ an 80s digital unit       bass 1.60x  8 kHz 0.40x  dark (cut near 8 kHz)
     //   Cosmic  ~ a huge modern space       bass 1.30x  8 kHz 0.64x  open to 14 kHz
+    //   Shimmer ~ a big space that climbs an octave as it rings (the octave fed back into the tail)
     struct Voicing { float bass, damping, treble, highCut; };
     inline Voicing voicingOf (int m)
     {
@@ -72,6 +81,7 @@ namespace MaxVerb
             case plate:   return { 1.15f, 2500.0f, 0.50f, 13000.0f };
             case vintage: return { 1.60f, 2000.0f, 0.40f, 8000.0f };
             case cosmic:  return { 1.30f, 4500.0f, 0.64f, 14000.0f };
+            case shimmer: return { 1.10f, 6000.0f, 0.80f, 16000.0f };
             default:      return { 1.55f, 2500.0f, 0.42f, 10000.0f };   // hall
         }
     }
@@ -140,6 +150,22 @@ namespace MaxVerb
         void clear() { z1 = z2 = 0; }
     };
 
+    // an octave up, from a delay line read twice as fast by two heads that cross-fade (Hann windows that add up to 1)
+    struct OctaveUp
+    {
+        Line buf; float d = 0, win = 2048;
+        void prepare (float sr) { win = std::round (0.045f * sr); buf.setMax ((int) win + 8); d = win; }
+        void clear() { buf.clear(); }
+        inline float run (float x)
+        {
+            buf.push (x);
+            d -= 1.0f; if (d < 0.0f) d += win;                   // reading 2 samples for every 1 written = one octave up
+            float d2 = d + win * 0.5f; if (d2 >= win) d2 -= win;
+            const float w1 = std::sin (MathConstants<float>::pi * d / win), w2 = std::sin (MathConstants<float>::pi * d2 / win);
+            return buf.read (d + 1.0f) * w1 * w1 + buf.read (d2 + 1.0f) * w2 * w2;
+        }
+    };
+
     //==========================================================================
     struct Core
     {
@@ -153,6 +179,7 @@ namespace MaxVerb
             for (auto& a : ap) a.setMax ((int) (0.03f * sr * 2.2f));
             er.setMax ((int) (0.2f * sr * 1.6f));
             wetL.resize ((size_t) maxBlock); wetR.resize ((size_t) maxBlock);
+            octave.prepare (sr);
             reset();
             apply (true);
         }
@@ -166,9 +193,11 @@ namespace MaxVerb
             duckEnv = 0; erLp = {}; erLpR = {}; phase = 0;
             for (auto* b : { &mudL, &mudR, &lowL, &lowR, &essL, &essR }) b->clear();
             envAll = envHi = 0; essGain = 1.0f;
+            octave.clear(); shHp.clear(); shLp.clear(); shimmerFb = 0; gateEnv = 1.0f; gateFree = 0;
         }
         void set (const Settings& s) { target = s; }
         float duckNow() const { return duckGainDb; }
+        int gateStep() const { return gateStepNow; }
         float tailLevel() const { return tailRms; }
 
         void process (float* const* ch, int nch, int n)
@@ -189,6 +218,9 @@ namespace MaxVerb
             const bool echoOn = s.echoLevel > 0.001f && echoD > 1.0f;
             const float grit = character.grit;
             const float essA = 1.0f - std::exp (-1.0f / (0.002f * sr)), essR2 = 1.0f - std::exp (-1.0f / (0.06f * sr));
+            const float shimmerAmt = (s.mode == shimmer && ! s.freeze) ? 0.32f : 0.0f;
+            const float gA = 1.0f - std::exp (-1.0f / (jmax (0.2f, s.gateAttackMs) * 0.001f * sr)), gR = 1.0f - std::exp (-1.0f / (jmax (1.0f, s.gateReleaseMs) * 0.001f * sr));
+            const double bps = s.beatsPerSample > 0 ? s.beatsPerSample : 2.0 / sr;
             double e = 0;
             for (int i = 0; i < n; ++i)
             {
@@ -232,6 +264,8 @@ namespace MaxVerb
                     erL = erLp.lp (erL, 0.55f) * erG;
                     erR = erLpR.lp (erR, 0.55f) * erG;
                 }
+                // Shimmer: the tail an octave up, cleaned (no lows, no fizz), softly limited, fed back in
+                if (shimmerAmt > 0.0f) x += shimmerFb * shimmerAmt;
                 // the tail: 8 modulated lines, Householder mixed, each with its own frequency-dependent loss
                 phase += modInc; if (phase > MathConstants<float>::twoPi) phase -= MathConstants<float>::twoPi;
                 float o[numLines]; float sum = 0;
@@ -251,6 +285,7 @@ namespace MaxVerb
                     lines[(size_t) k].push (v + (s.freeze ? 0.0f : x * inGain[k]));
                     tL += o[k] * outL[k]; tR += o[k] * outR[k];
                 }
+                if (shimmerAmt > 0.0f) shimmerFb = std::tanh (shLp.run (shHp.run (octave.run (hh * 1.2f))));
                 tL *= tailG * 0.35f; tR *= tailG * 0.35f;
                 float wl = tL + erL + exL * 0.6f, wr = tR + erR + exR * 0.6f;
                 // tone: low / high cut on the wet
@@ -278,6 +313,16 @@ namespace MaxVerb
                     duck = Decibels::decibelsToGain (s.duckDb * k);
                 }
                 duckGainDb = Decibels::gainToDecibels (duck);
+                // gate: the step under the song position (or a free clock when stopped) sets the wet level
+                if (s.gateOn)
+                {
+                    const double beat = s.playing ? s.beatPos + bps * i : (gateFree += bps);
+                    const int stp = (int) std::floor (beat / jmax (1.0e-3, (double) s.gateStepBeats)) & (gateSteps - 1);
+                    const float want = 1.0f - s.gateDepth * (1.0f - s.gateLevels[(size_t) stp]);
+                    gateEnv += (want - gateEnv) * (want > gateEnv ? gA : gR);
+                    gateStepNow = stp;
+                    duck *= gateEnv;
+                }
                 e += (double) (wl * wl + wr * wr);
                 L[i] = (inL * dryG + wl * wetG * duck) * outG;
                 if (stereoIn) R[i] = (inR * dryG + wr * wetG * duck) * outG;
@@ -298,6 +343,7 @@ namespace MaxVerb
         OnePole erLp, erLpR;
         Biquad mudL, mudR, lowL, lowR, essL, essR;
         float envAll = 0, envHi = 0, essGain = 1.0f;
+        OctaveUp octave; Biquad shHp, shLp; float shimmerFb = 0, gateEnv = 1.0f; double gateFree = 0; int gateStepNow = 0;
         float len[numLines] {}, inGain[numLines] {}, outL[numLines] {}, outR[numLines] {}, modMul[numLines] {};
         int apLen[4] {}, tapPos[numTaps] {}, preSamples = 0;
         float tapGain[numTaps] {};
@@ -357,6 +403,7 @@ namespace MaxVerb
                     b.b0 = (1 + al * A) / a0; b.b1 = -2 * cw / a0; b.b2 = (1 - al * A) / a0; b.a1 = -2 * cw / a0; b.a2 = (1 - al / A) / a0;
                 };
                 bell (mudL, 320.0, 0.9, -3.5); bell (mudR, 320.0, 0.9, -3.5);
+                shHp.pass (400.0, sr, true); shLp.pass (7000.0, sr, false);
                 lowL.pass (220.0, sr, true); lowR.pass (220.0, sr, true);
                 essL.pass (5500.0, sr, true, 0.6); essR.pass (5500.0, sr, true, 0.6);
                 const float hc = jmin (cur.highCut, character.highCut);
@@ -422,6 +469,12 @@ public:
         echoSyncV.referTo (state, "echoSync", um, 0);
         cleanTailV.referTo (state, "cleanTail", um, false);
         toneV.referTo (state, "toneMacro", um, 0.5f);
+        gateOnV.referTo (state, "gateOn", um, false);
+        gateNoteV.referTo (state, "gateNote", um, 4);                         // 1/16
+        gateLevelsV.referTo (state, "gateLevels", um, "1 0.35 1 0.6 1 0 0.8 0.35");
+        gateAttackV.referTo (state, "gateAttack", um, 2.0f);
+        gateReleaseV.referTo (state, "gateRelease", um, 60.0f);
+        gateDepthV.referTo (state, "gateDepth", um, 1.0f);
         startTimerHz (4);
         timerCallback();
     }
@@ -451,13 +504,19 @@ public:
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
         if (rc.destBuffer == nullptr || ! isEnabled()) return;
-        core.set (settings());
+        auto s = settings();
+        s.playing = rc.isPlaying;
+        const double bpb = bpm() / 60.0;
+        s.beatPos = rc.editTime.getStart().inSeconds() * bpb;
+        s.beatsPerSample = bpb / jmax (1.0, sampleRate);
+        core.set (s);
         auto& buf = *rc.destBuffer;
         const int nch = jmin (2, buf.getNumChannels());
         float* ch[2] = { buf.getWritePointer (0, rc.bufferStartSample), nch > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : nullptr };
         core.process (ch, nch, rc.bufferNumSamples);
         tailNow = core.tailLevel();
         duckNow = core.duckNow();
+        gateStepNow = core.gateStep();
         float pk = 0;
         for (int c = 0; c < nch; ++c) for (int i = 0; i < rc.bufferNumSamples; ++i) pk = jmax (pk, std::abs (ch[c][i]));
         outPeak = jmax (pk, outPeak.load() * 0.9f);
@@ -468,7 +527,7 @@ public:
         te::copyPropertiesToCachedValues (v, mixV, predelayV, sizeV, decayV, diffusionV, earlyV, lowCutV, highCutV, bassMultV, dampingV, trebleMultV);
         te::copyPropertiesToCachedValues (v, modDepthV, modRateV, widthV, duckV, duckReleaseV, echoTimeV, echoFeedbackV, echoLevelV, freezeV, outputV);
         te::copyPropertiesToCachedValues (v, modeV, echoBounceV, predelaySyncV, echoSyncV);
-        te::copyPropertiesToCachedValues (v, cleanTailV, toneV);
+        te::copyPropertiesToCachedValues (v, cleanTailV, toneV, gateOnV, gateNoteV, gateLevelsV, gateAttackV, gateReleaseV, gateDepthV);
         for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
     }
 
@@ -496,6 +555,10 @@ public:
         s.freeze = freeze->getCurrentValue() > 0.5f;
         s.outputDb = output->getCurrentValue();
         s.cleanTail = cleanTailV.get();
+        s.gateOn = gateOnV.get();
+        s.gateStepBeats = (float) noteBeats (jlimit (1, 13, gateNoteV.get()));
+        s.gateLevels = gateLevels;
+        s.gateAttackMs = gateAttackV.get(); s.gateReleaseMs = gateReleaseV.get(); s.gateDepth = jlimit (0.0f, 1.0f, gateDepthV.get());
         return s;
     }
     double getSampleRate() const { return sampleRate; }
@@ -509,14 +572,31 @@ public:
     CachedValue<int> modeV, predelaySyncV, echoSyncV;
     CachedValue<bool> echoBounceV, cleanTailV;
     CachedValue<float> toneV;                 // the TONE macro (0 dark .. 1 bright), only for the knob's position
+    CachedValue<bool> gateOnV;
+    CachedValue<int> gateNoteV;
+    CachedValue<String> gateLevelsV;          // 8 levels, "1 0.35 1 ..."
+    CachedValue<float> gateAttackV, gateReleaseV, gateDepthV;
+    std::array<float, 8> gateLevels { 1.0f, 0.35f, 1.0f, 0.6f, 1.0f, 0.0f, 0.8f, 0.35f };   // parsed (message thread)
+    std::atomic<int> gateStepNow { 0 };
+    void setGateLevel (int i, float v)
+    {
+        gateLevels[(size_t) jlimit (0, 7, i)] = jlimit (0.0f, 1.0f, v);
+        StringArray t; for (auto x : gateLevels) t.add (String (x, 2));
+        gateLevelsV = t.joinIntoString (" ");
+    }
+    void parseGateLevels()
+    {
+        auto t = StringArray::fromTokens (gateLevelsV.get(), " ", "");
+        for (int i = 0; i < 8; ++i) gateLevels[(size_t) i] = i < t.size() ? jlimit (0.0f, 1.0f, t[i].getFloatValue()) : 1.0f;
+    }
 
     //==========================================================================
     // the macros of the main page: SPACE (size, decay, diffusion, early - shaped for the character) and TONE
     // (high cut, damping, treble decay); they write the real parameters, so every one stays automatable
     static void decayRange (int mode, float& lo, float& hi)
     {
-        const float r[][2] = { { 0.25f, 1.6f }, { 0.5f, 3.0f }, { 1.0f, 7.0f }, { 0.6f, 4.5f }, { 0.8f, 6.0f }, { 2.5f, 20.0f } };
-        lo = r[jlimit (0, 5, mode)][0]; hi = r[jlimit (0, 5, mode)][1];
+        const float r[][2] = { { 0.25f, 1.6f }, { 0.5f, 3.0f }, { 1.0f, 7.0f }, { 0.6f, 4.5f }, { 0.8f, 6.0f }, { 2.5f, 20.0f }, { 2.0f, 15.0f } };
+        lo = r[jlimit (0, 6, mode)][0]; hi = r[jlimit (0, 6, mode)][1];
     }
     float spaceMacro() const
     {
@@ -593,6 +673,7 @@ private:
     {
         auto& tr = edit.getTransport();
         bpmNow = edit.tempoSequence.getTempoAt (tr.getPosition()).getBpm();
+        parseGateLevels();
     }
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxVerbPlugin)
@@ -618,10 +699,10 @@ public:
 
     static Colour modeColour (int m)
     {
-        const uint32 c[] = { 0xffffd23f, 0xffff9a4a, 0xff38b6ff, 0xffdcdce2, 0xffff5a6e, 0xff9b7bff };
-        return Colour (c[(size_t) jlimit (0, 5, m)]);
+        const uint32 c[] = { 0xffffd23f, 0xffff9a4a, 0xff38b6ff, 0xffdcdce2, 0xffff5a6e, 0xff9b7bff, 0xff7ef0d8 };
+        return Colour (c[(size_t) jlimit (0, 6, m)]);
     }
-    static const char* modeHint (int m) { const char* h[] = { "tight, close", "warm, round", "big, smooth", "bright, dense", "80s, chorused", "huge, moving" }; return h[jlimit (0, 5, m)]; }
+    static const char* modeHint (int m) { const char* h[] = { "tight, close", "warm, round", "big, smooth", "bright, dense", "80s, chorused", "huge, moving", "octave up, glow" }; return h[jlimit (0, 6, m)]; }
 
     bool showAdvanced = false;
 
@@ -642,21 +723,30 @@ public:
         auto right = body.removeFromRight (168).toFloat();
         body.removeFromLeft (18); body.removeFromRight (18);
         modeRects.clear();
-        const float ch = (left.getHeight() - 8.0f * 5) / 6.0f;
-        for (int m = 0; m < 6; ++m) { modeRects.add (left.removeFromTop (ch)); left.removeFromTop (8.0f); }
+        const float ch = (left.getHeight() - 7.0f * 6) / 7.0f;
+        for (int m = 0; m < MaxVerb::numModes; ++m) { modeRects.add (left.removeFromTop (ch)); left.removeFromTop (7.0f); }
         const float rh = (right.getHeight() - 8.0f * 3) / 4.3f;
         duckCard = right.removeFromTop (rh); right.removeFromTop (8);
         preCard = right.removeFromTop (rh); right.removeFromTop (8);
         widthCard = right.removeFromTop (rh); right.removeFromTop (8);
         outCard = right;
         auto bottom = body.removeFromBottom (44).toFloat();
-        const float bw = (bottom.getWidth() - 8.0f * 3) / 4.0f;
+        const float bw = (bottom.getWidth() - 8.0f * 4) / 5.0f;
         freezeB = bottom.removeFromLeft (bw); bottom.removeFromLeft (8);
         cleanB = bottom.removeFromLeft (bw); bottom.removeFromLeft (8);
         echoB = bottom.removeFromLeft (bw); bottom.removeFromLeft (8);
+        gateB = bottom.removeFromLeft (bw); bottom.removeFromLeft (8);
         advB = bottom;
         centre = body.withTrimmedBottom (14).toFloat();
-        const float big = jmin (centre.getWidth() * 0.24f, centre.getHeight() * 0.29f);
+        fullCentre = centre;
+        // Gate on: its panel takes the lower part of the middle, the knobs move up
+        gatePanel = {};
+        if (plugin.gateOnV.get() && ! showAdvanced)
+        {
+            gatePanel = centre.removeFromBottom (122.0f);
+            centre.removeFromBottom (10.0f);
+        }
+        const float big = jmin (centre.getWidth() * 0.24f, centre.getHeight() * (gatePanel.isEmpty() ? 0.29f : 0.33f));
         spaceC = { centre.getCentreX(), centre.getY() + centre.getHeight() * 0.38f };
         spaceR = big;
         toneC = { centre.getX() + centre.getWidth() * 0.11f + 10.0f, centre.getY() + centre.getHeight() * 0.74f };
@@ -664,7 +754,7 @@ public:
         smallR = big * 0.36f;
         // the advanced page: every control as a small knob, in the middle
         advKnobs.clear();
-        auto ar = centre.reduced (8, 4);
+        auto ar = fullCentre.reduced (8, 4);
         struct K { const char* l; te::AutomatableParameter* p; };
         const K ks[] = { { "SIZE", plugin.size.get() }, { "DECAY", plugin.decay.get() }, { "DIFFUSION", plugin.diffusion.get() }, { "EARLY", plugin.early.get() },
                          { "LOW CUT", plugin.lowCut.get() }, { "HIGH CUT", plugin.highCut.get() }, { "BASS", plugin.bassMult.get() }, { "TREBLE", plugin.trebleMult.get() },
@@ -683,7 +773,7 @@ public:
     {
         using namespace MaxLook;
         const auto st = plugin.settings();
-        const auto mc = modeColour (st.mode);
+        const auto mc = shownColour.started ? shownColour.c : modeColour (st.mode);     // eases to the new character's colour
         g.fillAll (bg);
         // the character's light behind the centre, a little white from the top left
         g.setGradientFill (ColourGradient (mc.withAlpha (0.11f), spaceC.x, spaceC.y, mc.withAlpha (0.0f), spaceC.x + spaceR * 2.4f, spaceC.y, true));
@@ -693,7 +783,7 @@ public:
 
         // ---- top bar
         g.setColour (Colour (line)); g.fillRect (top.withTop (top.getBottom() - 1));
-        icon (g, prevB, "<"); icon (g, nextB, ">");
+        iconButton (g, prevB, Icon::prev, false, mc, hoverOf (prevB)); iconButton (g, nextB, Icon::next, false, mc, hoverOf (nextB));
         cardFill (g, presetB, 10.0f, Colour (0x0affffff));
         g.setColour (text); g.setFont (FontOptions (UI::fs (12.5f)));
         g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetB.reduced (12, 0), Justification::centredLeft, true);
@@ -708,12 +798,12 @@ public:
             g.setColour (Colour (0xffd6d6da)); g.setFont (f); g.drawText (title, tb, Justification::centredLeft, false);
         }
         icon (g, abB, (int) plugin.state.getProperty ("abSlot", 0) == 0 ? "A|b" : "a|B");
-        icon (g, undoB, String (juce::CharPointer_UTF8 ("\xe2\x86\xb6")));
-        icon (g, redoB, String (juce::CharPointer_UTF8 ("\xe2\x86\xb7")));
-        icon (g, powerB, String (juce::CharPointer_UTF8 ("\xe2\x8f\xbb")), plugin.isEnabled());
+        iconButton (g, undoB, Icon::undo, false, mc, hoverOf (undoB));
+        iconButton (g, redoB, Icon::redo, false, mc, hoverOf (redoB));
+        iconButton (g, powerB, Icon::power, plugin.isEnabled(), mc, hoverOf (powerB));
 
         // ---- characters
-        for (int m = 0; m < 6; ++m)
+        for (int m = 0; m < MaxVerb::numModes; ++m)
         {
             auto r = modeRects[m];
             const bool on = m == st.mode;
@@ -724,7 +814,7 @@ public:
                 g.fillRoundedRectangle (r, 13.0f);
                 g.setColour (c.withAlpha (0.45f)); g.drawRoundedRectangle (r.reduced (0.5f), 13.0f, 1.0f);
             }
-            else cardFill (g, r, 13.0f);
+            else cardFill (g, r, 13.0f, Colour (card).brighter (0.06f * hoverOf (r)));
             auto in = r.reduced (12, 0);
             auto dot = in.removeFromLeft (9).withSizeKeepingCentre (9, 9);
             if (on) { g.setColour (c.withAlpha (0.35f)); g.fillEllipse (dot.expanded (4)); }
@@ -741,12 +831,19 @@ public:
         if (showAdvanced) paintAdvanced (g, mc);
         else
         {
+            // the aura: a ribbon that drifts behind SPACE and swells with the tail (still while frozen)
+            {
+                Graphics::ScopedSaveState ss (g);
+                const auto ar = Rectangle<float> (fullCentre.getX() + 6.0f, spaceC.y - spaceR * 0.8f, fullCentre.getWidth() - 12.0f, spaceR * 1.6f);
+                g.reduceClipRegion (ar.toNearestInt());
+                aura (g, ar, mc, auraLevel.v, animT);
+            }
             for (int i = 0; i < 4; ++i)
             {
                 g.setColour (mc.withAlpha (0.09f - 0.02f * (float) i));
                 g.drawEllipse (Rectangle<float> ((spaceR + 40 + 24 * i) * 2, (spaceR + 40 + 24 * i) * 2).withCentre (spaceC), 1.0f);
             }
-            const float sp = plugin.spaceMacro();
+            const float sp = spaceS.started ? spaceS.v : plugin.spaceMacro();
             bigKnob (g, spaceC, spaceR, sp, mc);
             g.setColour (text); g.setFont (FontOptions (UI::fs (spaceR * 0.36f), Font::plain));
             const String dv = st.freeze ? String (juce::CharPointer_UTF8 ("\xe2\x88\x9e")) : String (st.decay, st.decay < 10 ? 1 : 0) + " s";
@@ -756,8 +853,16 @@ public:
                         Rectangle<float> (spaceR * 2, 14).withCentre (spaceC.translated (0, spaceR * 0.26f)), Justification::centred, false);
             g.setColour (Colour (0xffd0d0d4)); g.setFont (caps (12.0f, 0.34f));
             g.drawText ("SPACE", Rectangle<float> (200, 16).withCentre (spaceC.translated (0, spaceR + 46)), Justification::centred, false);
-            smallKnob (g, toneC, smallR, plugin.toneV.get(), Colour (0xffe8e8ea), "TONE", MaxVerbPlugin::toneName (plugin.toneV.get()));
-            smallKnob (g, mixC, smallR, plugin.mix->getCurrentNormalisedValue(), Colour (0xffe8e8ea), "MIX", plugin.mix->getCurrentValueAsString());
+            smallKnob (g, toneC, smallR, toneS.started ? toneS.v : plugin.toneV.get(), Colour (0xffe8e8ea), "TONE", MaxVerbPlugin::toneName (plugin.toneV.get()));
+            smallKnob (g, mixC, smallR, mixS.started ? mixS.v : plugin.mix->getCurrentNormalisedValue(), Colour (0xffe8e8ea), "MIX", plugin.mix->getCurrentValueAsString());
+            // while a knob turns: its value in a small label above it
+            if (bubbleAlpha.v > 0.01f)
+            {
+                const auto at = bubbleOn == 0 ? spaceC.translated (0, -spaceR - 34) : bubbleOn == 1 ? toneC.translated (0, -smallR - 26) : mixC.translated (0, -smallR - 26);
+                const String bt = bubbleOn == 0 ? String (roundToInt (plugin.spaceMacro() * 100.0f)) + " %" : bubbleOn == 1 ? String (roundToInt (plugin.toneV.get() * 100.0f)) + " %" : plugin.mix->getCurrentValueAsString();
+                bubble (g, at, bt, bubbleAlpha.v);
+            }
+            if (! gatePanel.isEmpty()) paintGate (g, mc);
         }
 
         // ---- right: duck, pre-delay, width, output
@@ -765,7 +870,7 @@ public:
             cardFill (g, duckCard, 14.0f);
             auto in = duckCard.reduced (14, 12);
             auto head = in.removeFromTop (14);
-            g.setColour (faint); g.setFont (caps (9.5f, 0.2f)); g.drawText ("DUCK", head, Justification::centredLeft, false);
+            g.setColour (faint); g.setFont (caps (9.5f, 0.2f)); g.drawText ("DUCKING", head, Justification::centredLeft, false);
             g.setColour (dim); g.setFont (FontOptions (UI::fs (10.5f)));
             g.drawText ("now " + String (plugin.duckNow.load(), 1), head, Justification::centredRight, false);
             in.removeFromTop (6);
@@ -850,7 +955,7 @@ public:
             toggle (g, echoB, "", on, mc);
             auto r = echoB.reduced (12, 0);
             const String chip = (plugin.echoSyncV.get() > 0 ? MaxVerbPlugin::noteNames()[plugin.echoSyncV.get()] : String (roundToInt (st.echoMs)) + " ms")
-                                + (st.echoBounce ? String (juce::CharPointer_UTF8 (" \xc2\xb7 Ping-Pong")) : String());
+                                + (st.echoBounce ? String (juce::CharPointer_UTF8 (" \xc2\xb7 PP")) : String());
             const float cw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (10.0f)), chip) + 14.0f;
             const float tw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f)), "Echo");
             auto content = Rectangle<float> (tw + 10.0f + cw, 22.0f).withCentre (r.getCentre());
@@ -862,6 +967,22 @@ public:
             g.setColour (on ? mc.withAlpha (0.45f) : Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (echoChip.reduced (0.5f), 6.0f, 1.0f);
             g.setColour (on ? Colours::white : dim); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (chip, echoChip, Justification::centred, false);
+        }
+        {
+            const bool on = plugin.gateOnV.get();
+            toggle (g, gateB, "", on, mc);
+            const String chip = MaxVerbPlugin::noteNames()[jlimit (1, 13, plugin.gateNoteV.get())] + String (juce::CharPointer_UTF8 (" \xc2\xb7 8"));
+            const float cw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (10.0f)), chip) + 14.0f;
+            const float tw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f)), "Gate");
+            auto content = Rectangle<float> (tw + 10.0f + cw, 22.0f).withCentre (gateB.getCentre());
+            g.setColour (on ? text : dim); g.setFont (FontOptions (UI::fs (12.5f)));
+            g.drawText ("Gate", content.removeFromLeft (tw), Justification::centredLeft, false);
+            content.removeFromLeft (10);
+            gateChip = content;
+            g.setColour (on ? mc.withAlpha (0.18f) : Colours::white.withAlpha (0.05f)); g.fillRoundedRectangle (gateChip, 6.0f);
+            g.setColour (on ? mc.withAlpha (0.45f) : Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (gateChip.reduced (0.5f), 6.0f, 1.0f);
+            g.setColour (on ? Colours::white : dim); g.setFont (FontOptions (UI::fs (10.0f)));
+            g.drawText (chip, gateChip, Justification::centred, false);
         }
         toggle (g, advB, String ("Advanced ") + (showAdvanced ? String (juce::CharPointer_UTF8 ("\xe2\x96\xb4")) : String (juce::CharPointer_UTF8 ("\xe2\x96\xbe"))), showAdvanced, Colours::white);
     }
@@ -906,7 +1027,54 @@ public:
             if (! on && plugin.echoSyncV.get() == 0) plugin.echoSyncV = 7;
             repaint(); return;
         }
-        if (advB.contains (pos)) { showAdvanced = ! showAdvanced; repaint(); return; }
+        if (gateChip.contains (pos)) { showGateMenu(); return; }
+        if (gateB.contains (pos))
+        {
+            um.beginNewTransaction ("Max Verb Gate");
+            plugin.gateOnV = ! plugin.gateOnV.get();
+            resized(); repaint(); return;
+        }
+        if (advB.contains (pos)) { showAdvanced = ! showAdvanced; resized(); repaint(); return; }
+        // the gate panel
+        if (! gatePanel.isEmpty() && gatePanel.contains (pos))
+        {
+            if (gateRandomB.contains (pos))
+            {
+                um.beginNewTransaction ("Max Verb Gate Random");
+                Random rnd;
+                for (int i = 0; i < 8; ++i) { const float r = rnd.nextFloat(); plugin.setGateLevel (i, r < 0.2f ? 0.0f : r < 0.45f ? 0.35f : r < 0.65f ? 0.6f : 1.0f); }
+                plugin.setGateLevel (0, 1.0f);          // the downbeat stays
+                repaint(); return;
+            }
+            for (int i = 0; i < gateStepRects.size(); ++i)
+                if (gateStepRects[i].expanded (3, 0).contains (pos))
+                {
+                    um.beginNewTransaction ("Max Verb Gate Step");
+                    drag.what = Drag::gate; setGateStepFrom (pos); return;
+                }
+            for (int i = 0; i < gateRateRects.size(); ++i)
+                if (gateRateRects[i].contains (pos))
+                {
+                    um.beginNewTransaction ("Max Verb Gate Rate");
+                    const int note = plugin.gateNoteV.get();
+                    const int base = note == 10 || note == 9 || note == 11 ? 0 : note == 7 || note == 6 || note == 8 ? 1 : note == 4 || note == 3 || note == 5 ? 2 : 3;
+                    const bool trip = note == 9 || note == 6 || note == 3, dot = note == 11 || note == 8 || note == 5;
+                    const int straight[] = { 10, 7, 4, 2 }, triplet[] = { 9, 6, 3, 3 }, dotted[] = { 11, 8, 5, 5 };
+                    if (i < 4) plugin.gateNoteV = trip ? triplet[i] : dot ? dotted[i] : straight[i];
+                    else if (i == 4) plugin.gateNoteV = trip ? straight[base] : triplet[base];
+                    else plugin.gateNoteV = dot ? straight[base] : dotted[base];
+                    repaint(); return;
+                }
+            for (int i = 0; i < gateValueRects.size(); ++i)
+                if (gateValueRects[i].contains (pos))
+                {
+                    um.beginNewTransaction ("Max Verb Gate");
+                    drag.what = Drag::gateValue; drag.startNote = i; drag.startY = pos.y;
+                    drag.start = i == 0 ? plugin.gateAttackV.get() : i == 1 ? plugin.gateReleaseV.get() : plugin.gateDepthV.get();
+                    return;
+                }
+            return;
+        }
         um.beginNewTransaction ("Max Verb");
         drag.startY = pos.y; drag.startX = pos.x;
         if (showAdvanced)
@@ -939,6 +1107,15 @@ public:
                 break;
             case Drag::width: setWidthFrom (e.position.x); break;
             case Drag::duck:  setDuckFrom (e.position.x); break;
+            case Drag::gate:  setGateStepFrom (e.position); break;
+            case Drag::gateValue:
+            {
+                const float d = (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.2f : 1.0f);
+                if (drag.startNote == 0) plugin.gateAttackV = jlimit (0.2f, 50.0f, drag.start * std::pow (1.02f, d));
+                else if (drag.startNote == 1) plugin.gateReleaseV = jlimit (5.0f, 500.0f, drag.start * std::pow (1.02f, d));
+                else plugin.gateDepthV = jlimit (0.0f, 1.0f, drag.start + d * 0.005f);
+                break;
+            }
             default: return;
         }
         repaint();
@@ -978,6 +1155,16 @@ private:
     MaxVerbPlugin& plugin;
     ComponentBoundsConstrainer constrainer;
     Rectangle<int> top;
+    // motion: the colour, the knobs and the aura ease; a value label shows while a knob turns
+    MaxLook::SmoothColour shownColour;
+    MaxLook::Smooth spaceS, toneS, mixS, auraLevel, bubbleAlpha;
+    int bubbleOn = 0; double bubbleUntil = 0, animT = 0;
+    float lastSpace = -1, lastTone = -1, lastMix = -1;
+    Point<float> mousePos { -100, -100 };
+    float hoverOf (Rectangle<float> r) const { return r.contains (mousePos) ? 1.0f : 0.0f; }
+    // the gate panel
+    Rectangle<float> gateB, gateChip, gatePanel, fullCentre, gateRandomB, gateRateBox;
+    Array<Rectangle<float>> gateStepRects, gateRateRects, gateValueRects;
     Rectangle<float> prevB, nextB, presetB, abB, undoB, redoB, powerB, duckCard, preCard, widthCard, outCard, freezeB, cleanB, echoB, advB, centre,
                      syncB, preValue, widthTrack, echoChip;
     Array<Rectangle<float>> modeRects;
@@ -986,8 +1173,39 @@ private:
     float spaceR = 100, smallR = 34;
     struct AdvKnob { Rectangle<float> area; const char* label; te::AutomatableParameter* param; };
     std::vector<AdvKnob> advKnobs;
-    struct Drag { enum What { none, space, tone, param, pre, width, duck } what = none; te::AutomatableParameter* p = nullptr; float startY = 0, startX = 0, start = 0; int startNote = 0; } drag;
+    struct Drag { enum What { none, space, tone, param, pre, width, duck, gate, gateValue } what = none; te::AutomatableParameter* p = nullptr; float startY = 0, startX = 0, start = 0; int startNote = 0; } drag;
     int64 lastHash = 0;
+
+    void setGateStepFrom (Point<float> pos)
+    {
+        for (int i = 0; i < gateStepRects.size(); ++i)
+        {
+            auto r = gateStepRects[i];
+            if (pos.x >= r.getX() - 4 && pos.x <= r.getRight() + 4)
+            {
+                float v = jlimit (0.0f, 1.0f, (r.getBottom() - pos.y) / r.getHeight());
+                if (v < 0.06f) v = 0.0f; else if (v > 0.94f) v = 1.0f;
+                plugin.setGateLevel (i, v);
+            }
+        }
+        repaint();
+    }
+    void showGateMenu()
+    {
+        PopupMenu m;
+        const auto& names = MaxVerbPlugin::noteNames();
+        for (int i = 1; i < names.size(); ++i)
+            m.addItem (names[i], true, plugin.gateNoteV.get() == i, [this, i]
+            {
+                plugin.edit.getUndoManager().beginNewTransaction ("Max Verb Gate Rate");
+                plugin.gateNoteV = i;
+                if (! plugin.gateOnV.get()) { plugin.gateOnV = true; resized(); }
+                repaint();
+            });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
+    void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
+    void mouseExit (const MouseEvent&) override  { mousePos = { -100, -100 }; }
 
     // ducking from the slider: 0 .. 100 % (= 0 .. -30 dB), the release longer for more (200 .. 500 ms, so it breathes back)
     void setDuckFrom (float x)
@@ -1061,8 +1279,8 @@ private:
 
     void toggle (Graphics& g, Rectangle<float> r, const String& t, bool on, Colour mc, bool dot = false)
     {
-        MaxLook::cardFill (g, r, 12.0f, on ? Colour (0x12ffffff) : MaxLook::card);
-        if (on) { g.setColour (Colours::white.withAlpha (0.2f)); g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f); }
+        MaxLook::cardFill (g, r, 12.0f, on ? mc.withAlpha (0.10f) : MaxLook::card.brighter (0.08f * hoverOf (r)));
+        if (on) { g.setColour (mc.withAlpha (0.45f)); g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f); }
         if (t.isEmpty()) return;
         g.setFont (FontOptions (UI::fs (12.5f)));
         const float tw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f)), t) + (dot ? 15.0f : 0.0f);
@@ -1108,9 +1326,73 @@ private:
         MaxLook::knob (g, Rectangle<float> (r * 2 + 16, r * 2 + 16 + 34).withCentre (c.translated (0, 17)), label, value, frac, col);
     }
 
+    // the gate: 8 steps (drag a step up / down for its level), the rate, the edges (attack, release) and how deep it cuts
+    void paintGate (Graphics& g, Colour mc)
+    {
+        using namespace MaxLook;
+        auto r = gatePanel;
+        g.setColour (card); g.fillRoundedRectangle (r, 16.0f);
+        g.setColour (mc.withAlpha (0.35f)); g.drawRoundedRectangle (r.reduced (0.5f), 16.0f, 1.0f);
+        auto in = r.reduced (16, 10);
+        auto head = in.removeFromTop (14);
+        g.setColour (faint); g.setFont (caps (9.0f, 0.2f));
+        g.drawText (String ("GATE  ") + String (juce::CharPointer_UTF8 ("\xc2\xb7")) + "  RHYTHM ON THE TAIL", head, Justification::centredLeft, false);
+        gateRandomB = head.removeFromRight (84);
+        g.setColour (mc.brighter (0.5f).withAlpha (0.6f + 0.4f * hoverOf (gateRandomB)));
+        g.drawText ("RANDOM", gateRandomB.withTrimmedRight (18), Justification::centredRight, false);
+        drawIcon (g, Icon::random, { gateRandomB.getRight() - 7.0f, gateRandomB.getCentreY() }, mc.brighter (0.5f), 0.75f);
+        in.removeFromTop (8);
+        auto steps = in.removeFromTop (54);
+        gateStepRects.clear();
+        const float sw = (steps.getWidth() - 7.0f * 7) / 8.0f;
+        const int now = plugin.gateStepNow.load();
+        for (int i = 0; i < 8; ++i)
+        {
+            auto sr = steps.removeFromLeft (sw); steps.removeFromLeft (7);
+            gateStepRects.add (sr);
+            g.setColour (Colour (0xff1b1b1e)); g.fillRoundedRectangle (sr, 6.0f);
+            const float v = plugin.gateLevels[(size_t) i];
+            auto fill = sr.withTop (sr.getBottom() - sr.getHeight() * v);
+            const bool hot = i == now && plugin.isEnabled();
+            if (hot) { g.setColour (mc.withAlpha (0.35f)); g.fillRoundedRectangle (sr.expanded (2), 8.0f); }
+            g.setGradientFill (ColourGradient (mc.brighter (0.35f).withAlpha (hot ? 1.0f : 0.6f), 0, fill.getY(), mc.withAlpha (hot ? 1.0f : 0.5f), 0, fill.getBottom(), false));
+            if (v > 0.01f) g.fillRoundedRectangle (fill, 6.0f);
+        }
+        in.removeFromTop (10);
+        auto row = in.removeFromTop (24);
+        const StringArray rates { "1/4", "1/8", "1/16", "1/32", "T", "D" };
+        gateRateBox = row.removeFromLeft (jmin (220.0f, row.getWidth() * 0.42f));
+        // rate: the note, plus triplet / dotted of it
+        const int note = plugin.gateNoteV.get();
+        const int base = note == 10 || note == 9 || note == 11 ? 0 : note == 7 || note == 6 || note == 8 ? 1 : note == 4 || note == 3 || note == 5 ? 2 : 3;
+        const bool trip = note == 9 || note == 6 || note == 3, dot = note == 11 || note == 8 || note == 5;
+        gateRateRects = segmented (g, gateRateBox, rates, base, mc);
+        if (trip || dot)
+        {
+            auto tr = gateRateRects[trip ? 4 : 5];
+            g.setColour (mc.withAlpha (0.13f)); g.fillRoundedRectangle (tr, 8.0f);
+            g.setColour (text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold)); g.drawText (trip ? "T" : "D", tr, Justification::centred, false);
+        }
+        row.removeFromLeft (16);
+        gateValueRects.clear();
+        const String names[] = { "ATK", "REL", "DEPTH" };
+        const String vals[] = { String (plugin.gateAttackV.get(), 1) + " ms", String (roundToInt (plugin.gateReleaseV.get())) + " ms", String (roundToInt (plugin.gateDepthV.get() * 100.0f)) + " %" };
+        const float vw = row.getWidth() / 3.0f;
+        for (int i = 0; i < 3; ++i)
+        {
+            auto vr = row.removeFromLeft (vw);
+            gateValueRects.add (vr);
+            if (hoverOf (vr) > 0) { g.setColour (Colours::white.withAlpha (0.04f)); g.fillRoundedRectangle (vr, 7.0f); }
+            g.setColour (faint); g.setFont (caps (8.5f, 0.16f));
+            g.drawText (names[i], vr.withTrimmedLeft (6), Justification::centredLeft, false);
+            g.setColour (text); g.setFont (FontOptions (UI::fs (12.0f)));
+            g.drawText (vals[i], vr.withTrimmedRight (6), Justification::centredRight, false);
+        }
+    }
+
     void paintAdvanced (Graphics& g, Colour mc)
     {
-        MaxLook::cardFill (g, centre, 18.0f);
+        MaxLook::cardFill (g, fullCentre, 18.0f);
         for (auto& k : advKnobs)
         {
             String v = k.param->getCurrentValueAsString();
@@ -1123,12 +1405,19 @@ private:
 
     void timerCallback() override
     {
-        int64 h = plugin.modeV.get() * 7 + plugin.predelaySyncV.get() * 31 + plugin.echoSyncV.get() * 131 + (plugin.echoBounceV.get() ? 1 : 0)
-                + (plugin.cleanTailV.get() ? 5 : 0) + (plugin.isEnabled() ? 3 : 0) + (showAdvanced ? 11 : 0);
-        for (auto p : plugin.getAutomatableParameters()) h = h * 31 + (int64) (p->getCurrentValue() * 1000.0f);
-        h = h * 31 + (int64) (plugin.duckNow.load() * 10.0f) + (int64) (plugin.outPeak.load() * 300.0f) + (int64) (plugin.toneV.get() * 1000.0f);
-        if (h != lastHash) repaint();
-        lastHash = h;
+        // light motion at 30 frames a second: colour, knobs, aura, the value label; the aura holds still while frozen
+        const bool frozen = plugin.freeze->getCurrentValue() > 0.5f;
+        if (! frozen) animT += 1.0 / 30.0;
+        shownColour.step (modeColour (plugin.modeV.get()), 0.2f);
+        const float sp = plugin.spaceMacro(), tn = plugin.toneV.get(), mx = plugin.mix->getCurrentNormalisedValue();
+        const double now = Time::getMillisecondCounterHiRes();
+        auto touched = [&] (float& last, float v, int which) { if (last >= 0 && std::abs (last - v) > 1.0e-4f) { bubbleOn = which; bubbleUntil = now + 700.0; } last = v; };
+        touched (lastSpace, sp, 0); touched (lastTone, tn, 1); touched (lastMix, mx, 2);
+        spaceS.step (sp, 0.3f); toneS.step (tn, 0.3f); mixS.step (mx, 0.3f);
+        bubbleAlpha.step (now < bubbleUntil || drag.what == Drag::space || drag.what == Drag::tone ? 1.0f : 0.0f, 0.25f);
+        const float tailDb = Decibels::gainToDecibels (plugin.tailNow.load(), -80.0f);
+        auraLevel.step (plugin.isEnabled() ? jlimit (0.0f, 1.0f, (tailDb + 54.0f) / 42.0f) : 0.0f, 0.12f);
+        repaint();
         plugin.outPeak = plugin.outPeak.load() * 0.85f;
     }
 };

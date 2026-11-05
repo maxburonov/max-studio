@@ -1546,7 +1546,8 @@ public:
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {}))
                         {
                             at->pluginList.insertPlugin (pl, 0, nullptr);
-                            if (auto* v = dynamic_cast<MaxVerbPlugin*> (pl.get())) { v->loadPreset (1); v->echoLevel->setParameter (0.35f, sendNotification); v->echoSyncV = 7; }
+                            if (auto* v = dynamic_cast<MaxVerbPlugin*> (pl.get())) { v->loadPreset (1); v->echoLevel->setParameter (0.35f, sendNotification); v->echoSyncV = 7;
+                                                                                   if (shot.contains ("verbgate")) { v->setMode (MaxVerb::shimmer); v->gateOnV = true; v->duck->setParameter (-12.0f, sendNotification); } }
                             pl->showWindowExplicitly();
                         }
                 if (shot.contains ("plugwin"))
@@ -3078,7 +3079,7 @@ public:
                     worstMs = jmax (worstMs, (Time::getMillisecondCounterHiRes() - t0) / 5.0);
                     for (auto v : l) if (! std::isfinite (v) || std::abs (v) > 40.0f) { stable = false; break; }
                 }
-                check (stable && worstMs < 120.0, "Max Verb: all 6 modes stable at 30 s decay, " + String (worstMs, 1) + " ms per second of stereo audio");
+                check (stable && worstMs < 120.0, "Max Verb: all " + String (MaxVerb::numModes) + " modes stable at 30 s decay, " + String (worstMs, 1) + " ms per second of stereo audio");
             }
         }
         // 1c2. Max Verb voicings vs the measured references: bass and treble decay relative to 1 kHz, per character
@@ -3108,6 +3109,7 @@ public:
             String report; bool ok = true;
             for (int m = 0; m < MaxVerb::numModes; ++m)
             {
+                if (m == MaxVerb::shimmer) continue;          // (its octave climbs on purpose: tested below)
                 const auto vo = MaxVerb::voicingOf (m);
                 MaxVerb::Settings st;
                 st.mode = m; st.mix = 1.0f; st.early = 0.0f; st.predelayMs = 0; st.decay = 2.0f; st.size = 0.6f; st.modDepth = 0.2f;
@@ -3124,6 +3126,50 @@ public:
                        << String (rt, 2) << "x (" << String (vo.treble, 2) << ")" << (good ? "" : " <-") << "; ";
             }
             check (ok, "Max Verb voicings match the measured references: " + report);
+        }
+        // 1c3. Max Verb Shimmer (the tail climbs an octave) and Gate (the steps cut the wet in rhythm)
+        {
+            const double vsr = 48000.0;
+            auto render = [vsr] (MaxVerb::Settings st, std::function<float (int)> in, int n)
+            {
+                MaxVerb::Core core; core.set (st); core.prepare (vsr, 512);
+                std::vector<float> l ((size_t) n), r ((size_t) n);
+                for (int i = 0; i < n; ++i) l[(size_t) i] = r[(size_t) i] = in (i);
+                for (int p0 = 0; p0 < n; p0 += 512) { float* ch[2] = { l.data() + p0, r.data() + p0 }; core.process (ch, 2, jmin (512, n - p0)); }
+                return l;
+            };
+            auto toneAt = [vsr] (const std::vector<float>& x, int from, int len, double f)
+            {
+                double re = 0, im = 0;
+                for (int i = 0; i < len; ++i) { const double w = MathConstants<double>::twoPi * f * (from + i) / vsr; re += x[(size_t) (from + i)] * std::cos (w); im += x[(size_t) (from + i)] * std::sin (w); }
+                return 10.0 * std::log10 (re * re + im * im + 1e-30);
+            };
+            MaxVerb::Settings st; st.mix = 1.0f; st.decay = 4.0f; st.size = 0.7f; st.predelayMs = 0; st.lowCut = 20; st.highCut = 20000; st.modDepth = 0.2f;
+            auto burst = [vsr] (int i) { return i < (int) (vsr * 0.5) ? (float) (0.3 * std::sin (MathConstants<double>::twoPi * 440.0 * i / vsr)) : 0.0f; };
+            const int n = (int) (vsr * 3);
+            auto hall = st; hall.mode = MaxVerb::hall;
+            auto shim = st; shim.mode = MaxVerb::shimmer;
+            const auto a = render (hall, burst, n), b = render (shim, burst, n);
+            const int from = (int) (vsr * 1.2), len = (int) (vsr * 0.8);
+            const double octHall = toneAt (a, from, len, 880.0) - toneAt (a, from, len, 440.0), octShim = toneAt (b, from, len, 880.0) - toneAt (b, from, len, 440.0);
+            float worst = 0; for (auto v : b) worst = jmax (worst, std::abs (v));
+            check (octShim > octHall + 10.0 && std::isfinite (worst) && worst < 4.0f,
+                   "Max Verb Shimmer: the octave in the tail " + String (octShim, 1) + " dB vs Hall " + String (octHall, 1) + " dB (peak " + String (worst, 2) + ")");
+            // gate: levels on, off, on, off..., 1/16 at 120 BPM (125 ms a step), free clock
+            auto gt = st; gt.mode = MaxVerb::hall; gt.decay = 6.0f; gt.gateOn = true; gt.gateStepBeats = 0.25f; gt.beatsPerSample = 2.0 / vsr;
+            gt.gateLevels = { 1, 0, 1, 0, 1, 0, 1, 0 }; gt.gateAttackMs = 1.0f; gt.gateReleaseMs = 5.0f;
+            Random rnd (3);
+            const auto x = render (gt, [&rnd] (int) { return (rnd.nextFloat() - 0.5f) * 0.4f; }, (int) (vsr * 3));
+            const int stepS = (int) (vsr * 0.125);
+            double on = 0, off = 0;
+            for (int k = 8; k < 22; ++k)
+            {
+                const int s0 = k * stepS + stepS / 4, s1 = k * stepS + stepS * 3 / 4;
+                double e = 0; for (int i = s0; i < s1; ++i) e += (double) x[(size_t) i] * x[(size_t) i];
+                (k % 2 == 0 ? on : off) += e;
+            }
+            const double depth = 10.0 * std::log10 ((on + 1e-30) / (off + 1e-30));
+            check (depth > 30.0, "Max Verb Gate: on steps " + String (depth, 1) + " dB over off steps (1/16 at 120 BPM)");
         }
         // 1d. Plugin Lab: a plugin measured (through the test gain plugin): every file written, the impulse is there
         {

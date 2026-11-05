@@ -839,3 +839,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-05: Max Verb Ducking foizda (100 % = wet -30 dB, release avtomatik). Max EQ: kursor ostida qo'shiladigan bandning
   soyasi (shtrix chiziq, rangli to'ldirish, nuqta) va o'qish (Hz / nota / dB / tur), strelka bilan surish. SLIMZ Reverb X videosi
   o'rganildi (Room, Plate 1/2, Hall, Shimmer; 8 qadamli gate + ADSR; foizli ducking).
+- 2026-11-05: Max Verb: Shimmer xarakteri (dum oktava yuqoriga: ikki boshli Hann o'qish, 400 Hz-7 kHz, tanh, 0.32 qaytish),
+  Gate (8 qadam, nota tezligi + T/D, attack / release / depth, Random, qo'shiq pozitsiyasiga sinxron, to'xtaganda o'z soati).
+  Animatsiya: aura (dum darajasiga qarab oqadigan chiziqlar, Freeze'da to'xtaydi), xarakter rangi silliq almashadi, knoblar
+  silliq ergashadi, burashda qiymat pufakchasi, hover. Vektor ikonlar (MaxLook::Icon: prev/next/undo/redo/power/menu/freeze/
+  random), knob yoyi uchida nuqta. Self-test: Shimmer oktava -14.6 dB (Hall -55.7), Gate 68 dB. SLIMZ Chain X videosi o'rganildi.
