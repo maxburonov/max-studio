@@ -230,3 +230,4 @@
 40. [ ] Vokal sifati uchun keyingi qadam: BS-RoFormer / Mel-RoFormer (eng yaxshi vokal SDR), lekin ancha og'ir.
 41. [x] (kodda, T9 + GitHub) Umumiy dizayn LP13 uslubida: fon / panel kulranglari, matn, accent, belgilar, shriftlar + trek palitrasi (LP13 o'lchangan).
 42. [x] Settings: waveform uslubi (och LP13 / qora siyoh). 43. [x] Settings > Playback bo'limini mukammallashtirish. 44. [ ] Savol: o'z pluginlarimiz kerakmi?
+45. [x] Chap strip (inspektor): pastdagi nom bo'yalmasin, Sampler tepasidagi qizil chiziq yo'q, auto read + group bitta qatorda (kichik, jim).

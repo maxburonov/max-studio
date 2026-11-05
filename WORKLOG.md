@@ -773,3 +773,7 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   to start, yangi: Stop at the end of the project), "Playhead" (Follow, Follow style, Clicking moves the playhead - Editing
   bo'limidan ko'chdi; yangi: scrubbing - stop holatida playhead / ruler sudralganda audio eshitiladi, TransportControl::
   setUserDragging). Common.h namespace Playback. Self-test failed=0.
+- 2026-11-05: Chap strip (trek inspektori ostida, ChannelStrip::inspectorStrip): tepadagi 3 px trek rangi chizig'i yo'q,
+  pastdagi nom bo'yalmaydi (strip kulrangida oq matn, ustida 2 px trek rangi). Automation va Group bitta qatorda yonma-yon;
+  matnlar "Read / Touch / Latch / Write", "No Group / Group A..": Read va No Group kulrang, Touch sariq, Latch binafsha,
+  Write qizil, guruh o'z rangida (mikserda ham). Self-test failed=0.

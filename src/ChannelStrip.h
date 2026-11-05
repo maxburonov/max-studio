@@ -302,7 +302,7 @@ public:
             outB.onClick = [this] { showOutputMenu(); };
             inB.setTooltip ("Input monitoring: on / auto");
             inB.onClick = [this] { toggleMonitoring(); };
-            autoBox.addItemList ({ "auto read", "auto touch", "auto latch", "auto write" }, 1);
+            autoBox.addItemList ({ "Read", "Touch", "Latch", "Write" }, 1);
             autoBox.setTooltip ("Automation mode for this track");
             autoBox.onChange = [this]
             {
@@ -311,11 +311,12 @@ public:
                 auto m = modes[jlimit (0, 3, autoBox.getSelectedItemIndex())];
                 t->automationMode = m;
                 if (m != te::AutomationMode::read) project.getEdit().getAutomationRecordManager().setWritingAutomation (true);
+                refreshConsole();
                 repaint();
             };
-            groupBox.addItem ("no group", 1);
-            for (int i = 0; i < 8; ++i) groupBox.addItem ("group " + String::charToString ((juce_wchar) ('A' + i)), i + 2);
-            groupBox.onChange = [this] { if (auto t = track()) Groups::setGroup (*t, groupBox.getSelectedId() - 1); };
+            groupBox.addItem ("No Group", 1);
+            for (int i = 0; i < 8; ++i) groupBox.addItem ("Group " + String::charToString ((juce_wchar) ('A' + i)), i + 2);
+            groupBox.onChange = [this] { if (auto t = track()) Groups::setGroup (*t, groupBox.getSelectedId() - 1); refreshConsole(); };
             commentEd.setMultiLine (true, true);
             commentEd.setReturnKeyStartsNewLine (true);
             commentEd.setFont (FontOptions (UI::fs (9.5f)));
@@ -1152,6 +1153,9 @@ public:
 private:
     Project& project;
     Style style;
+public:
+    bool inspectorStrip = false;      // the strip under the track inspector (not the mixer): quieter, auto + group on one row
+private:
     te::AudioTrack::Ptr currentTrack;
     bool isMaster = false, selected = false;
     ValueTree watched;
@@ -1593,6 +1597,13 @@ private:
         const te::AutomationMode modes[] = { te::AutomationMode::read, te::AutomationMode::touch, te::AutomationMode::latch, te::AutomationMode::write };
         for (int i = 0; i < 4; ++i) if (t->automationMode.get() == modes[i]) autoBox.setSelectedItemIndex (i, dontSendNotification);
         groupBox.setSelectedId (Groups::groupOf (*t) + 1, dontSendNotification);
+        // quiet unless something is set: Read and No Group in grey; Touch yellow, Latch violet, Write red; a group in its colour
+        {
+            const Colour modeCols[] = { Colours::white.withAlpha (0.62f), Colour (0xffe6c03a), Colour (0xffb47cff), Colour (0xffff5a52) };
+            autoBox.setColour (ComboBox::textColourId, modeCols[jlimit (0, 3, autoBox.getSelectedItemIndex())]);
+            auto grp = Groups::groupOf (*t);
+            groupBox.setColour (ComboBox::textColourId, grp > 0 ? Groups::colour (grp) : Colours::white.withAlpha (0.62f));
+        }
         auto dest = t->getOutput().getDestinationTrack();
         outB.setButtonText (dest != nullptr ? dest->getName() : String ("Master"));
         auto cm = t->state.getProperty ("maxComment").toString();
@@ -1677,8 +1688,18 @@ private:
         cLevelLcd = r.removeFromBottom (16); r.removeFromBottom (5);
         pan.setBounds (r.removeFromBottom (34).withSizeKeepingCentre (32, 32)); r.removeFromBottom (4);
         cIconRow = r.removeFromBottom (20); r.removeFromBottom (5);           // the icon sits over the pan (Logic)
-        groupBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
-        autoBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
+        if (inspectorStrip)
+        {
+            // the track inspector's strip: automation mode and group side by side on one row
+            auto row = r.removeFromBottom (ctl); r.removeFromBottom (2);
+            autoBox.setBounds (row.removeFromLeft (row.getWidth() / 2 - 1)); row.removeFromLeft (2);
+            groupBox.setBounds (row);
+        }
+        else
+        {
+            groupBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
+            autoBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
+        }
         outB.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
         inputBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (6);
 
@@ -1760,7 +1781,7 @@ private:
             g.setColour (Colours::white.withAlpha (greyTheme ? 0.07f : 0.04f)); g.fillRect (b.getX(), 0.0f, 1.0f, b.getHeight());
             if (selected) { g.setColour (Colours::white.withAlpha (0.25f)); g.drawRect (UI::crisp (b, 1.0f), 1.0f); }
         }
-        g.setColour (col); g.fillRect (cColTop.toFloat().withX (0).withWidth (b.getWidth()));
+        if (! inspectorStrip) { g.setColour (col); g.fillRect (cColTop.toFloat().withX (0).withWidth (b.getWidth())); }
         if (! cIconRow.isEmpty() && currentTrack != nullptr)
             TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), cIconRow.toFloat().withSizeKeepingCentre (26.0f, 20.0f), col);
         {
@@ -1818,10 +1839,20 @@ private:
         // name block in the track colour across the strip's foot
         {
             auto nr = cNameRow.toFloat();
-            g.setGradientFill (ColourGradient (col.brighter (0.12f), 0, nr.getY(), col, 0, nr.getBottom(), false));
-            g.fillRect (nr);
-            g.setColour (Colours::white.withAlpha (0.25f)); g.fillRect (nr.withHeight (1.0f));
-            g.setColour (col.getPerceivedBrightness() > 0.68f ? Colour (0xff141414) : Colours::white);
+            if (inspectorStrip)
+            {
+                // the track inspector: the name on the strip's own grey, a thin line in the track colour above it
+                g.setColour (Colours::black.withAlpha (0.25f)); g.fillRect (nr);
+                g.setColour (col); g.fillRect (nr.withHeight (2.0f));
+                g.setColour (P().text);
+            }
+            else
+            {
+                g.setGradientFill (ColourGradient (col.brighter (0.12f), 0, nr.getY(), col, 0, nr.getBottom(), false));
+                g.fillRect (nr);
+                g.setColour (Colours::white.withAlpha (0.25f)); g.fillRect (nr.withHeight (1.0f));
+                g.setColour (col.getPerceivedBrightness() > 0.68f ? Colour (0xff141414) : Colours::white);
+            }
             g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
             g.drawText (getName(), nr.reduced (4, 0), Justification::centred, true);
         }

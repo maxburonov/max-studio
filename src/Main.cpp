@@ -198,6 +198,7 @@ public:
         };
         project.endWait = [this] { Jobs::finish (holdJob); holdJob = 0; };
         addAndMakeVisible (top);
+        sideStrip.inspectorStrip = true;
         addAndMakeVisible (sideStrip);
         addAndMakeVisible (regionInspector);
         regionInspector.onLayoutChanged = [this] { resized(); };
