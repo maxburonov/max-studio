@@ -1488,6 +1488,7 @@ public:
                                 eq->values[4].mode = ChannelEQ::dynamicMode; setp (eq->params[4].threshold, -30); setp (eq->params[4].range, -7);
                                 eq->values[5].mode = ChannelEQ::spectralMode; setp (eq->params[5].freq, 6500); setp (eq->params[5].range, -9); setp (eq->params[5].q, 1.6f);
                                 eq->values[6].stereo = ChannelEQ::side;
+                                if (shot.contains ("eqtrack")) { eq->values[0].track = true; eq->values[0].harm = 2.0f; }
                                 // something for the analyzer to show (no audio device here): noise with a falling slope
                                 auto feedTest = std::make_shared<std::function<void()>>();
                                 auto safe = te::Plugin::Ptr (eq);
@@ -2989,6 +2990,49 @@ public:
             const double ms = (Time::getMillisecondCounterHiRes() - t0) / 4.0;
             check (finite && quiet == 0 && ms < (dragMode == 2 ? 150.0 : 60.0) && worstJump < 0.06f, String ("Max EQ: a ") + ChannelEQ::modeName (dragMode) + " bell dragged 60 Hz - 12 kHz with the gain moving: biggest step " + String (worstJump, 3) + ", lowest block " + String (minDb, 1)
                    + " dB, dropouts " + String (quiet) + ", " + String (ms, 1) + " ms per second");
+        }
+        // 1b0. Max EQ Track: a voice gliding 200 -> 300 Hz; a band on its 2nd harmonic (-12 dB) follows it the whole way
+        {
+            const double sr = 48000.0;
+            ChannelEQ::Core core; core.prepare (sr); core.tracking = true;
+            for (int i = 0; i < ChannelEQ::numBands; ++i) { auto x = ChannelEQ::defaults (i); x.on = false; core.setBand (i, x); }
+            ChannelEQ::BandParams bb; bb.on = true; bb.shape = ChannelEQ::bell; bb.gainDb = -12.0f; bb.q = 4.0f; bb.freq = 400.0f;
+            const int blk = 256, n = (int) (sr * 3) / blk * blk;              // (whole blocks)
+            std::vector<float> outL ((size_t) n), dryL ((size_t) n);
+            double ph = 0, f0 = 200;
+            std::vector<float> l (blk), r (blk);
+            std::vector<double> f0At ((size_t) n);
+            for (int p0 = 0; p0 < n; p0 += blk)
+            {
+                const float pitch = core.pitch.pitch.load();
+                if (pitch > 0) bb.freq = pitch * 2.0f;                       // (as the plugin does: harmonic x pitch)
+                core.setBand (0, bb);
+                for (int i = 0; i < blk; ++i)
+                {
+                    f0 = 200.0 + 100.0 * jlimit (0.0, 1.0, ((p0 + i) / sr - 0.5) / 2.0);    // holds 0.5 s, glides 2 s
+                    ph += MathConstants<double>::twoPi * f0 / sr;
+                    const float v = (float) (0.15 * std::sin (ph) + 0.15 * std::sin (2 * ph) + 0.08 * std::sin (3 * ph));
+                    l[(size_t) i] = r[(size_t) i] = v; dryL[(size_t) (p0 + i)] = v; f0At[(size_t) (p0 + i)] = f0;
+                }
+                float* ch[2] = { l.data(), r.data() }; core.process (ch, 2, blk);
+                for (int i = 0; i < blk; ++i) outL[(size_t) (p0 + i)] = l[(size_t) i];
+            }
+            // the 2nd harmonic's level (out vs in) in windows along the glide
+            auto harm2 = [&] (const std::vector<float>& x, int from, int len)
+            {
+                double re = 0, im = 0, phs = 0;
+                for (int i = from; i < from + len; ++i) { phs += MathConstants<double>::twoPi * 2.0 * f0At[(size_t) i] / sr; re += x[(size_t) i] * std::cos (phs); im += x[(size_t) i] * std::sin (phs); }
+                return std::sqrt (re * re + im * im);
+            };
+            double worst = -1.0e9; String along;
+            for (double t : { 0.8, 1.4, 2.0, 2.7 })
+            {
+                const int from = (int) (t * sr), len = (int) (0.1 * sr);
+                const double db = 20.0 * std::log10 (harm2 (outL, from, len) / harm2 (dryL, from, len));
+                worst = jmax (worst, db); along << String (t, 1) << " s " << String (db, 1) << " dB; ";
+            }
+            check (worst < -8.0 && core.pitch.pitch.load() > 290.0f && core.pitch.pitch.load() < 310.0f,
+                   "Max EQ Track: the 2nd harmonic followed and cut along a 200-300 Hz glide (" + along + "pitch at the end " + String (core.pitch.pitch.load(), 1) + " Hz)");
         }
         // 1b2. Max EQ Linear Phase: the FIR has the curve's gain and no phase shift (a symmetric impulse, N/2 late)
         {

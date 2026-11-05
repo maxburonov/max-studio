@@ -233,7 +233,7 @@ namespace PluginLab
                 sr = dev->getCurrentSampleRate();          // the card runs at the interface's rate: the plugin must too
         String err;
         auto inst = engine.getPluginManager().pluginFormatManager.createPluginInstance (desc, sr, block, err);
-        if (inst == nullptr) return "could not open " + desc.name + ": " + err;
+        if (inst == nullptr) return "could not open " + desc.name + " (" + desc.pluginFormatName + ", " + desc.fileOrIdentifier + "): " + err;
         inst->enableAllBuses();
         AudioProcessor::BusesLayout lay;
         lay.inputBuses.add (AudioChannelSet::stereo()); lay.outputBuses.add (AudioChannelSet::stereo());
@@ -355,8 +355,14 @@ namespace PluginLab
             int s = (d.name.equalsIgnoreCase (name) || File (d.fileOrIdentifier).getFileNameWithoutExtension().equalsIgnoreCase (name)) ? 30 : d.name.startsWithIgnoreCase (name) ? 20 : 10;
             return s + (d.pluginFormatName == "VST3" ? 1 : 0);
         };
+        // only a format this build can open (the known list may still hold VST2 / AAX entries of the same plugin)
+        auto openable = [&] (const PluginDescription& d)
+        {
+            for (auto* fmt : engine.getPluginManager().pluginFormatManager.getFormats()) if (fmt->getName() == d.pluginFormatName) return true;
+            return false;
+        };
         for (auto& d : engine.getPluginManager().knownPluginList.getTypes())
-            if ((d.name.containsIgnoreCase (name) || File (d.fileOrIdentifier).getFileNameWithoutExtension().equalsIgnoreCase (name)) && ! d.isInstrument)
+            if ((d.name.containsIgnoreCase (name) || File (d.fileOrIdentifier).getFileNameWithoutExtension().equalsIgnoreCase (name)) && ! d.isInstrument && openable (d))
                 if (! best || score (d) > score (*best)) best = d;
         if (best) return best;
         // not scanned yet: open the plugin file itself (VST3 folder first, then Audio Units)

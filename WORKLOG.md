@@ -870,3 +870,7 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-05: Track Header Configuration paneli: Row (belgi: power / M / S / qor / R / I / A, fader, pan, "1", rang ustuni, ikonka,
   klaviatura; ko'k katak), 3 guruh, Settings bilan sinxron. Volume kapsulasi 22 px, qatorning qolgan butun eni. UAD SSL G va 4K Buss
   trial tugagani uchun signalni o'zgartirmaydi (o'lchovda kirish = chiqish).
+- 2026-11-05: Max EQ Track (Auto-Tune Vocal EQ kabi): PitchTracker (YIN, ~12 kHz ga dekimatsiya, oyna 512, 60-1000 Hz, ovozsizda ushlab
+  turadi, oktavada silliq), har bandda Track tugmasi + Harmonic (x0.5..x32, yarimtadan; Shift = mayda), nuqtani surish garmonikani
+  tanlaydi, grafikda fundamental chizig'i + nota va garmonika belgilar. Self-test: 200->300 Hz sirpanishda 2-garmonika butun yo'l
+  -12 dB, oxirgi pitch 300.1 Hz. Test massivi chegarasi xatosi tuzatildi. Plugin Lab: faqat ochiladigan format (VST2/AAX yozuvlari o'tkaziladi).

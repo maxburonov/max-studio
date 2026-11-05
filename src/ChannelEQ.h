@@ -330,6 +330,72 @@ namespace ChannelEQ
 
     //==========================================================================
     // the audio part, on its own (the plugin and the self-test use it)
+    // Track: the voice's pitch, so a band can follow one of its harmonics (the boxy resonance moves with the note).
+    // YIN on the signal decimated to ~12 kHz (a 43 ms window, a new estimate every ~5 ms), 60 .. 1000 Hz; held while
+    // there is no clear pitch (breaths, esses), and glided in octaves so a band never jumps.
+    struct PitchTracker
+    {
+        static constexpr int W = 512, maxLag = 200, hop = 64;
+        double sr = 48000.0; int dec = 4; float decSr = 12000.0f;
+        std::vector<float> ring = std::vector<float> ((size_t) (W + maxLag) * 2, 0.0f);
+        int pos = 0, sinceHop = 0, decCount = 0; float acc = 0, lp1 = 0, lp2 = 0;
+        std::atomic<float> pitch { 0.0f };      // Hz, 0 = none yet
+        float shown = 0.0f, confidence = 0.0f;
+        void prepare (double rate)
+        {
+            sr = rate; dec = jmax (1, (int) std::round (rate / 12000.0)); decSr = (float) (rate / dec);
+            std::fill (ring.begin(), ring.end(), 0.0f); pos = sinceHop = decCount = 0; acc = lp1 = lp2 = 0; pitch = 0; shown = 0;
+        }
+        void push (const float* l, const float* r, int n)
+        {
+            const float a = 1.0f - std::exp (-MathConstants<float>::twoPi * 2500.0f / (float) sr);     // anti-alias before the decimation
+            for (int i = 0; i < n; ++i)
+            {
+                const float x = r != nullptr ? 0.5f * (l[i] + r[i]) : l[i];
+                lp1 += a * (x - lp1); lp2 += a * (lp1 - lp2);
+                acc += lp2;
+                if (++decCount < dec) continue;
+                decCount = 0;
+                const float v = acc / (float) dec; acc = 0;
+                const int len = W + maxLag;
+                ring[(size_t) pos] = v; ring[(size_t) (pos + len)] = v;       // doubled: a window reads without wrapping
+                pos = (pos + 1) % len;
+                if (++sinceHop >= hop) { sinceHop = 0; estimate(); }
+            }
+        }
+    private:
+        float d[maxLag + 1] {};
+        void estimate()
+        {
+            const int len = W + maxLag;
+            const float* x = ring.data() + pos;              // the last len samples, oldest first
+            double energy = 0; for (int i = 0; i < W; ++i) energy += (double) x[i] * x[i];
+            if (energy < 1.0e-5 * W) { confidence = 0; return; }           // silence: keep the last pitch
+            const int minLag = (int) (decSr / 1000.0f);
+            d[0] = 1.0f; double run = 0;
+            for (int t = 1; t <= maxLag; ++t)
+            {
+                double s2 = 0;
+                for (int i = 0; i < W; ++i) { const double df = (double) x[i] - x[i + t]; s2 += df * df; }
+                run += s2;
+                d[t] = run > 0 ? (float) (s2 * t / run) : 1.0f;           // cumulative mean normalised difference
+            }
+            int best = -1;
+            for (int t = jmax (2, minLag); t < maxLag; ++t)
+                if (d[t] < 0.15f) { while (t + 1 < maxLag && d[t + 1] < d[t]) ++t; best = t; break; }
+            if (best < 0) { confidence = 0; return; }                       // unvoiced: hold
+            const float a = d[best - 1], b = d[best], c = d[best + 1];
+            const float frac = (a - 2 * b + c) != 0 ? 0.5f * (a - c) / (a - 2 * b + c) : 0.0f;
+            const float hz = decSr / ((float) best + jlimit (-0.5f, 0.5f, frac));
+            if (hz < 60.0f || hz > 1000.0f) return;
+            confidence = 1.0f - b;
+            // glide in octaves (fast, but no jumps): 60 % of the way each estimate
+            shown = shown <= 0 ? hz : shown * std::pow (hz / shown, 0.6f);
+            pitch = shown;
+            (void) len;
+        }
+    };
+
     // A long FIR, run as a uniformly partitioned convolution (blocks of 512, FFT 1024). The input history is shared, so a new
     // impulse response is used from the very next block: the old and the new outputs are cross-faded over that one block
     // (no gap, no click, however often the curve changes). The new response is handed over lock-free from the message thread.
@@ -517,6 +583,7 @@ namespace ChannelEQ
             for (auto& d : dyn) d = {};
             spectral.prepare (sampleRate);
             spectral.setBands (target);
+            pitch.prepare (sampleRate);
             dirty = true;
         }
         void reset()
@@ -540,6 +607,7 @@ namespace ChannelEQ
         void process (float* const* ch, int numChannels, int numSamples)
         {
             numChannels = jmin (2, numChannels);
+            if (tracking) pitch.push (ch[0], numChannels > 1 ? ch[1] : nullptr, numSamples);     // the voice's pitch, before the EQ
             if (spectralDirty) { spectralDirty = false; spectral.setBands (target); }
             for (int start = 0; start < numSamples; start += chunk)
             {
@@ -577,6 +645,8 @@ namespace ChannelEQ
         SpectralStage spectral;
         LinearStage lin;
         bool linear = false;            // set from the plugin (the message thread loads the FIR first)
+        PitchTracker pitch;
+        bool tracking = false;          // a band follows the voice (set from the plugin)
 
     private:
         static constexpr int chunk = 32;
@@ -750,6 +820,8 @@ public:
             v.shape.referTo (state, id + "shape", um, d.shape);
             v.stereo.referTo (state, id + "stereo", um, 0);
             v.mode.referTo (state, id + "mode", um, 0);
+            v.track.referTo (state, id + "track", um, false);
+            v.harm.referTo (state, id + "harm", um, 2.0f);
             v.used.referTo (state, id + "used", um, false);
             if (! state.hasProperty (id + "used") && state.hasProperty (id + "on")) v.used.setValue (true, nullptr);   // saved before bands could be added
             auto& p = params[(size_t) b];
@@ -833,6 +905,8 @@ public:
         x.on = v.used.get() && p.on->getCurrentValue() > 0.5f;
         x.shape = jlimit (0, ChannelEQ::numShapes - 1, v.shape.get());
         x.freq = p.freq->getCurrentValue();
+        if (v.track.get())                                   // Track: on the voice's harmonic (the set frequency while no pitch yet)
+            if (const float f0 = core.pitch.pitch.load(); f0 > 0.0f) x.freq = jlimit (20.0f, 20000.0f, f0 * jlimit (0.25f, 32.0f, v.harm.get()));
         x.gainDb = p.gain->getCurrentValue();
         x.q = p.q->getCurrentValue();
         x.slope = roundToInt (p.slope->getCurrentValue());
@@ -877,6 +951,7 @@ public:
         {
             auto& x = values[(size_t) b];
             te::copyPropertiesToCachedValues (v, x.on, x.freq, x.gain, x.q, x.slope, x.threshold, x.range, x.shape, x.stereo, x.mode, x.used);
+            te::copyPropertiesToCachedValues (v, x.track, x.harm);
             const String id ("b" + String (b));
             if (! v.hasProperty (id + "used") && v.hasProperty (id + "on")) x.used.setValue (true, nullptr);
         }
@@ -885,6 +960,18 @@ public:
     }
 
     double getSampleRate() const { return sampleRate; }
+    float voicePitch() const { return core.pitch.pitch.load(); }
+    // Track on: the band keeps where it is now, as a harmonic of the voice (to the nearest half)
+    void setTrack (int b, bool on)
+    {
+        auto& v = values[(size_t) b];
+        if (on)
+        {
+            const float f0 = voicePitch() > 0 ? voicePitch() : 220.0f;
+            v.harm = jlimit (0.5f, 32.0f, std::round (params[(size_t) b].freq->getCurrentValue() / f0 * 2.0f) / 2.0f);
+        }
+        v.track = on;
+    }
 
     // the editor's analyzer: a mono copy of the audio (only while an editor is open), read on the message thread
     std::atomic<bool> analyzerWanted { false };
@@ -1000,7 +1087,8 @@ public:
 
     std::unique_ptr<EditorComponent> createEditor() override;
 
-    struct Values { CachedValue<float> on, freq, gain, q, slope, threshold, range; CachedValue<int> shape, stereo, mode; CachedValue<bool> used; };
+    struct Values { CachedValue<float> on, freq, gain, q, slope, threshold, range; CachedValue<int> shape, stereo, mode; CachedValue<bool> used;
+                    CachedValue<bool> track; CachedValue<float> harm; };     // Track: the band at harm x the voice's pitch
     struct Params { te::AutomatableParameter::Ptr on, freq, gain, q, slope, threshold, range; };
     std::array<Values, ChannelEQ::numBands> values;
     std::array<Params, ChannelEQ::numBands> params;
@@ -1048,6 +1136,9 @@ private:
         core.setAutoGain (autoGainValue.get());
         core.setSolo (soloBand.load());
         core.linear = linearValue.get() && core.lin.ready.load();
+        bool anyTrack = false;
+        for (auto& v : values) anyTrack = anyTrack || (v.used.get() && v.track.get());
+        core.tracking = anyTrack || analyzerWanted.load();       // (the window shows the pitch, so Track starts where it is)
     }
 
     //==========================================================================
@@ -1339,6 +1430,31 @@ public:
                 g.setColour (Colours::white.withAlpha (0.08f)); g.strokePath (p, PathStrokeType (8.0f, PathStrokeType::curved, PathStrokeType::rounded));
                 g.setColour (Colour (0xfff4f4f6)); g.strokePath (p, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
             }
+            // the voice's pitch (while a band tracks it): a thin line at the fundamental with its note, faint ticks at
+            // the harmonics - the tracked bands sit on these
+            {
+                bool anyTrack = false;
+                for (int b = 0; b < ChannelEQ::numBands; ++b) anyTrack = anyTrack || (plugin.values[(size_t) b].used.get() && plugin.values[(size_t) b].track.get());
+                const float f0 = plugin.voicePitch();
+                if (anyTrack && f0 > 0)
+                {
+                    const float x0 = (float) freqToX (f0);
+                    g.setColour (Colours::white.withAlpha (0.28f)); g.fillRect (x0 - 0.5f, (float) gr.getY() + 18.0f, 1.0f, (float) gr.getHeight() - 18.0f);
+                    for (int hN = 2; hN <= 16; ++hN)
+                    {
+                        const double fh = f0 * hN; if (fh > 20000.0) break;
+                        const float xh = (float) freqToX (fh);
+                        g.setColour (Colours::white.withAlpha (hN <= 4 ? 0.14f : 0.08f));
+                        g.fillRect (xh - 0.5f, (float) gr.getBottom() - 14.0f, 1.0f, 14.0f);
+                    }
+                    const String t = noteName (f0) + "  " + String (roundToInt (f0)) + " Hz";
+                    g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+                    const float tw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (10.5f), Font::bold), t) + 14.0f;
+                    auto lab = Rectangle<float> (tw, 18.0f).withCentre ({ x0, (float) gr.getY() + 12.0f });
+                    g.setColour (Colour (0xe0141416)); g.fillRoundedRectangle (lab, 6.0f);
+                    g.setColour (Colours::white.withAlpha (0.8f)); g.drawText (t, lab, Justification::centred, false);
+                }
+            }
             // under the cursor: the band a double-click would add, as a shadow, and where the cursor is (Hz, note, dB)
             if (hovering && gr.contains (hoverPos))
             {
@@ -1457,19 +1573,30 @@ public:
                 g.setColour (Colour (0xffd0d0d4)); g.setFont (caps (11.0f));
                 g.drawText ("BAND " + String (selected + 1), head.withTrimmedLeft (16), Justification::centredLeft, false);
                 g.setColour (faint); g.setFont (caps (9.5f, 0.12f));
-                g.drawText (String (ChannelEQ::shapeName (bp.shape)).toUpperCase() + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + String (ChannelEQ::modeName (canDyn ? bp.mode : 0)).toUpperCase()
-                              + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + String (ChannelEQ::stereoName (bp.stereo)).toUpperCase(),
-                            head.withTrimmedLeft (90), Justification::centredLeft, false);
+                const bool tracked = plugin.values[(size_t) selected].track.get();
+                const float f0 = plugin.voicePitch();
+                const String sub = tracked ? String ("TRACK ") + String (juce::CharPointer_UTF8 ("\xc3\x97")) + String (plugin.values[(size_t) selected].harm.get(), 1)
+                                             + (f0 > 0 ? String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + noteName (f0) : String())
+                                           : String (ChannelEQ::shapeName (bp.shape)).toUpperCase();
+                g.setColour (tracked ? col.brighter (0.4f) : faint);
+                g.drawText (sub, head.withTrimmedLeft (90), Justification::centredLeft, false);
                 auto hr = head;
-                auto st = hr.removeFromRight (230);
+                auto st = hr.removeFromRight (196);
                 stereoRects = segmented (g, st, { "Stereo", "L", "R", "M", "S" }, bp.stereo);
-                hr.removeFromRight (10);
-                modeRects = segmented (g, hr.removeFromRight (230), { "Static", "Dynamic", "Spectral" }, canDyn ? bp.mode : 0);
+                hr.removeFromRight (8);
+                modeRects = segmented (g, hr.removeFromRight (206), { "Static", "Dynamic", "Spectral" }, canDyn ? bp.mode : 0);
+                hr.removeFromRight (8);
+                // Track: the band follows a harmonic of the voice (the pitch is shown while on)
+                trackB = hr.removeFromRight (70);
+                cardFill (g, trackB, 10.0f, tracked ? col.withAlpha (0.16f) : Colour (0x0affffff));
+                if (tracked) { g.setColour (col.withAlpha (0.5f)); g.drawRoundedRectangle (trackB.reduced (0.5f), 10.0f, 1.0f); }
+                g.setColour (tracked ? Colours::white : dim); g.setFont (FontOptions (UI::fs (11.5f), tracked ? Font::bold : Font::plain));
+                g.drawText ("Track", trackB, Justification::centred, false);
                 in.removeFromTop (12);
                 auto& pr = plugin.params[(size_t) selected];
                 const bool isCut = ChannelEQ::isCut (bp.shape);
                 struct K { const char* l; te::AutomatableParameter* p; bool en; Colour c; };
-                const K ks[] = { { "FREQ", pr.freq.get(), true, col },
+                const K ks[] = { { tracked ? "HARMONIC" : "FREQ", pr.freq.get(), ! tracked, col },
                                  { isCut ? "SLOPE" : "GAIN", isCut ? pr.slope.get() : pr.gain.get(), isCut || canDyn || ChannelEQ::hasGain (bp.shape), col },
                                  { "Q", pr.q.get(), ChannelEQ::hasQ (bp.shape), col },
                                  { "THRESH", pr.threshold.get(), canDyn && bp.mode != 0, Colour (0xffc9c9cd) },
@@ -1480,6 +1607,18 @@ public:
                 {
                     auto a = kr.removeFromLeft (74).toFloat();
                     kr.removeFromLeft (22);
+                    const bool harmKnob = slot == 0 && tracked;
+                    const float hNorm = harmKnob ? std::log (plugin.values[(size_t) selected].harm.get() / 0.5f) / std::log (64.0f) : 0.0f;
+                    if (harmKnob)
+                    {
+                        // tracking: this knob is the harmonic (x0.5 .. x32); its value shows the frequency it lands on now
+                        knob (g, a, k.l, String (juce::CharPointer_UTF8 ("\xc3\x97")) + String (plugin.values[(size_t) selected].harm.get(), 1) + "  " + hzText (bp.freq),
+                              easedKnob (slot, hNorm), k.c, true, knobHover[(size_t) slot].v, knobActive[(size_t) slot].v);
+                        knobRects.add ({ a.withHeight (a.getWidth()), nullptr });
+                        knobSlotParam[(size_t) slot] = nullptr; knobSlotRect[(size_t) slot] = a.withHeight (a.getWidth());
+                        harmKnobRect = a.withHeight (a.getWidth());
+                        ++slot; continue;
+                    }
                     knob (g, a, k.l, k.en ? k.p->getCurrentValueAsString() : String (juce::CharPointer_UTF8 ("\xe2\x80\x93")),
                           easedKnob (slot, k.p->getCurrentNormalisedValue()), k.c, k.en, knobHover[(size_t) slot].v, knobActive[(size_t) slot].v);
                     knobRects.add ({ a.withHeight (a.getWidth()), k.en ? k.p : nullptr });
@@ -1590,6 +1729,12 @@ public:
                 if (modeRects[i].contains (pos) && ChannelEQ::hasGain (v.shape.get())) { setMode (selected, i); return; }
             for (int i = 0; i < stereoRects.size(); ++i)
                 if (stereoRects[i].contains (pos)) { um.beginNewTransaction ("Max EQ Stereo"); v.stereo = i; repaint(); return; }
+            if (trackB.contains (pos)) { um.beginNewTransaction ("Max EQ Track"); plugin.setTrack (selected, ! v.track.get()); repaint(); return; }
+            if (v.track.get() && harmKnobRect.contains (pos))
+            {
+                um.beginNewTransaction ("Max EQ Harmonic");
+                drag = {}; drag.harmBand = selected; drag.startY = pos.y; drag.startNorm = v.harm.get(); return;
+            }
         }
         if (auto* prm = knobAt (pos))
         {
@@ -1625,6 +1770,14 @@ public:
             drag.param->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + (drag.startY - e.position.y) * 0.005f * fine), sendNotification);
             repaint(); return;
         }
+        if (drag.harmBand >= 0)
+        {
+            // the harmonic knob: up = higher (in octaves), Shift = fine; it snaps to halves unless Shift is held
+            float h = drag.startNorm * std::pow (2.0f, (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.002f : 0.012f));
+            if (! e.mods.isShiftDown()) h = std::round (h * 2.0f) / 2.0f;
+            plugin.values[(size_t) drag.harmBand].harm = jlimit (0.5f, 32.0f, h);
+            repaint(); return;
+        }
         if (drag.band < 0) return;
         auto& pr = plugin.params[(size_t) drag.band];
         const int shape = plugin.values[(size_t) drag.band].shape.get();
@@ -1632,7 +1785,11 @@ public:
             pr.q->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.startNorm + (drag.startY - e.position.y) * 0.004f * fine), sendNotification);
         else
         {
-            pr.freq->setParameter ((float) jlimit (20.0, 20000.0, xToFreq (jlimit ((float) graph.getX(), (float) graph.getRight(), e.position.x))), sendNotification);
+            const double fx = jlimit (20.0, 20000.0, xToFreq (jlimit ((float) graph.getX(), (float) graph.getRight(), e.position.x)));
+            auto& vv = plugin.values[(size_t) drag.band];
+            if (vv.track.get() && plugin.voicePitch() > 0)        // a tracked band: dragging sideways picks the harmonic
+                vv.harm = jlimit (0.5f, 32.0f, (float) (e.mods.isShiftDown() ? fx / plugin.voicePitch() : std::round (fx / plugin.voicePitch() * 2.0) / 2.0));
+            else pr.freq->setParameter ((float) fx, sendNotification);
             if (ChannelEQ::hasGain (shape))
                 pr.gain->setParameter ((float) jlimit (-24.0, 24.0, yToDb (e.position.y) * (shape == ChannelEQ::tiltShelf ? 2.0 : 1.0)), sendNotification);
         }
@@ -1752,6 +1909,8 @@ private:
     }
     bool hovering = false;
     Point<float> hoverPos, mousePos { -100, -100 };
+    Rectangle<float> trackB, harmKnobRect;
+    static String hzText (float f) { return f >= 1000.0f ? String (f / 1000.0f, 2) + " kHz" : String (roundToInt (f)) + " Hz"; }
     // the turning knobs ease to their values (a new band, a preset, A / B: they sweep there), lift under the pointer and
     // light up while turned; 5 band knobs + the output gain
     std::array<MaxLook::Smooth, 6> knobEase, knobHover, knobActive;
@@ -1793,7 +1952,7 @@ private:
     struct BarItem { Rectangle<float> area; int id; };
     std::vector<BarItem> barItems;
     static constexpr int range = 18;
-    struct Drag { int band = -1; bool qMode = false; float startY = 0, startNorm = 0; te::AutomatableParameter* param = nullptr; } drag;
+    struct Drag { int band = -1; bool qMode = false; float startY = 0, startNorm = 0; te::AutomatableParameter* param = nullptr; int harmBand = -1; } drag;
     int64 lastHash = 0;
     std::array<float, 64> spectralShown {};
     static constexpr int fftOrder = 13, fftSize = 1 << fftOrder;
@@ -1990,6 +2149,8 @@ private:
         for (auto p : plugin.getAutomatableParameters()) h = h * 31 + (int64) (p->getCurrentValue() * 1000.0f);
         for (auto& v : plugin.values) h = h * 31 + v.shape.get() * 100 + v.stereo.get() * 10 + v.mode.get() + (v.used.get() ? 1000 : 0);
         for (auto& d : plugin.dynNow) h = h * 31 + (int64) (d.load() * 50.0f);
+        h = h * 31 + (int64) (plugin.voicePitch() * 4.0f);                                     // a tracked band moves with the voice
+        for (auto& v : plugin.values) h = h * 31 + (v.track.get() ? 7 : 0) + (int64) (v.harm.get() * 20.0f);
         for (auto& d : plugin.outPeak) h = h * 31 + (int64) (d.load() * 200.0f);
         h = h * 31 + (int64) (plugin.autoGainNow.load() * 100.0f) + plugin.state.getProperty ("abSlot", 0).toString().hashCode();
         bool changed = h != lastHash;
