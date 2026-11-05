@@ -265,3 +265,6 @@
 76. [x] XATO tuzatildi: Max EQ Linear rejimida bandni surganda / gain burganda ovoz uzilardi (JUCE Convolution har yangi FIR'da jim qolardi) — o'z FirConv (512 blokli bo'lingan FFT, umumiy kirish tarixi, bir blokda eski/yangi aralashtirish, lock-free uzatish). Natural rejimida ham 0 dB dan o'tishda filtr uzilmaydi.
 77. [ ] Apollo yoniq: UAD DSP kompressorlarini (SSL G Bus — attack/release/ratio qadamlari bilan, API 2500, 33609, Distressor, Fairchild, dbx 160, CL 1B) real vaqtda o'lchash; Max Comp "Bus" = SSL G xarakteri.
 78. [x] Track Header Configuration (Logic kabi): On/Off, Mute, Solo, Freeze, Record, Input Monitoring, Automation; Volume, Pan; trek raqami, rangli ustun, ikonka, instrument nomi — Settings > Appearance > Track Header va trek sarlavhasida o'ng tugma.
+79. [x] Track Header Configuration paneli ikonkalar bilan (Logic kabi: rangli belgi + katak + nom, Buttons / Controls / Other).
+80. [x] Trek sarlavhasidagi volume kapsulasi uzunroq va balandroq.
+81. [!] UAD SSL G / 4K Buss: trial tugagan — o'lchab bo'lmaydi. Max Comp "Bus" = SSL G hujjatlari (ratio 2/4/10, attack 0.1-30 ms, release 0.1-1.2 s + Auto, SC filter, mix) + bx_townhouse / IK Bus Comp o'lchovlari.

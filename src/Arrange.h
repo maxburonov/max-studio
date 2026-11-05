@@ -398,37 +398,106 @@ namespace HeaderConfig
     inline int64 hash() { int64 h = 0; for (auto& i : items()) h = h * 2 + (on (i.key) ? 1 : 0); return h; }
     inline std::function<void (te::AudioTrack&)>& freezeHook() { static std::function<void (te::AudioTrack&)> f; return f; }   // (set by the main window)
 
-    // the panel: three groups of check boxes, like Logic's
-    struct Panel : public Component
+    // the panel (as in Logic): a list in three groups; each row = the button's own coloured badge, a check box, the name
+    struct Row : public Component
     {
-        OwnedArray<ToggleButton> boxes;
+        String key, label; int index = 0;
+        Row (const Item& it, int i) : key (it.key), label (it.label), index (i) { setRepaintsOnMouseActivity (true); }
+        void mouseUp (const MouseEvent& e) override { if (e.mouseWasClicked()) { Prefs::S().set (key, ! on (key.toRawUTF8())); repaint(); } }
+        void paint (Graphics& g) override
+        {
+            const bool v = on (key.toRawUTF8());
+            auto r = getLocalBounds().toFloat().reduced (8, 3);
+            if (isMouseOver()) { g.setColour (Colours::white.withAlpha (0.05f)); g.fillRoundedRectangle (getLocalBounds().toFloat().reduced (3, 1), 6.0f); }
+            // the badge: what the button looks like in the header
+            auto badge = r.removeFromLeft (24).withSizeKeepingCentre (24, 20);
+            drawBadge (g, badge, index);
+            r.removeFromLeft (10);
+            // the check box
+            auto box = r.removeFromLeft (16).withSizeKeepingCentre (16, 16);
+            if (v) { g.setColour (Colour (0xff2f86f0)); g.fillRoundedRectangle (box, 4.0f);
+                     Path tick; tick.startNewSubPath (box.getX() + 3.8f, box.getCentreY()); tick.lineTo (box.getX() + 6.8f, box.getBottom() - 4.2f); tick.lineTo (box.getRight() - 3.5f, box.getY() + 4.0f);
+                     g.setColour (Colours::white); g.strokePath (tick, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded)); }
+            else   { g.setColour (Colours::white.withAlpha (0.06f)); g.fillRoundedRectangle (box, 4.0f); g.setColour (Colours::white.withAlpha (0.22f)); g.drawRoundedRectangle (box.reduced (0.5f), 4.0f, 1.0f); }
+            r.removeFromLeft (10);
+            g.setColour (v ? P().text : P().text2); g.setFont (FontOptions (UI::fs (13.0f)));
+            g.drawText (label, r, Justification::centredLeft, true);
+        }
+        static void drawBadge (Graphics& g, Rectangle<float> b, int i)
+        {
+            const auto key = String (items()[(size_t) i].key);
+            auto chip = [&] (Colour c, const String& letter)
+            {
+                g.setColour (c); g.fillRoundedRectangle (b, 5.0f);
+                g.setColour (c.getPerceivedBrightness() > 0.7f ? Colour (0xff1a1a1a) : Colours::white);
+                g.setFont (FontOptions (UI::fs (11.5f), Font::bold)); g.drawText (letter, b, Justification::centred);
+            };
+            const auto grey = Colour (0xff3a3a3e);
+            if (key == "th.onoff")      { g.setColour (Colour (0xff2f86f0)); g.fillRoundedRectangle (b, 5.0f);
+                                          Path p; p.addCentredArc (b.getCentreX(), b.getCentreY() + 0.8f, 5.2f, 5.2f, 0.0f, 0.65f, MathConstants<float>::twoPi - 0.65f, true);
+                                          p.startNewSubPath (b.getCentreX(), b.getCentreY() - 6.0f); p.lineTo (b.getCentreX(), b.getCentreY() - 0.6f);
+                                          g.setColour (Colours::white); g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded)); }
+            else if (key == "th.mute")       chip (Colour (0xff3a86d8), "M");
+            else if (key == "th.solo")       chip (Colour (0xffe8a82a), "S");
+            else if (key == "th.freeze")     { g.setColour (Colour (0xff3aa0e8)); g.fillRoundedRectangle (b, 5.0f);
+                                               Path p; for (int k = 0; k < 3; ++k) { const float a = MathConstants<float>::pi * (float) k / 3.0f;
+                                                   p.startNewSubPath (b.getCentreX() - 5.5f * std::cos (a), b.getCentreY() - 5.5f * std::sin (a)); p.lineTo (b.getCentreX() + 5.5f * std::cos (a), b.getCentreY() + 5.5f * std::sin (a)); }
+                                               g.setColour (Colours::white); g.strokePath (p, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded)); }
+            else if (key == "th.record")     chip (Colour (0xffd9473f), "R");
+            else if (key == "th.input")      chip (Colour (0xffe8782a), "I");
+            else if (key == "th.automation") chip (Colour (0xffc9b23a), "A");
+            else if (key == "th.volume")     { g.setColour (grey); g.fillRoundedRectangle (b, 5.0f);
+                                               g.setColour (Colours::white.withAlpha (0.5f)); g.fillRoundedRectangle (b.getX() + 4, b.getCentreY() - 1, b.getWidth() - 8, 2, 1);
+                                               g.setColour (Colours::white); g.fillEllipse (b.getX() + 13, b.getCentreY() - 3.5f, 7, 7); }
+            else if (key == "th.pan")        { g.setColour (grey); g.fillRoundedRectangle (b, 5.0f);
+                                               auto c = b.getCentre(); g.setColour (Colours::white.withAlpha (0.85f)); g.drawEllipse (c.x - 6, c.y - 6, 12, 12, 1.4f);
+                                               g.drawLine (c.x, c.y, c.x + 3.5f, c.y - 4.5f, 1.6f); }
+            else if (key == "th.numbers")    chip (grey, "1");
+            else if (key == "th.colourBar")  { g.setColour (grey); g.fillRoundedRectangle (b, 5.0f);
+                                               const uint32 cs[] = { 0xffcc2b3b, 0xffcba212, 0xff2bb250, 0xff0997cc };
+                                               for (int k = 0; k < 4; ++k) { g.setColour (Colour (cs[k])); g.fillRect (b.getX() + 4 + k * 4.2f, b.getY() + 4, 3.2f, b.getHeight() - 8); } }
+            else if (key == "th.icons")      { g.setColour (grey); g.fillRoundedRectangle (b, 5.0f);
+                                               if (! TrackIcons::all().empty()) TrackIcons::draw (g, TrackIcons::all().front().key, b.reduced (3.0f), Colour (0xff6fb8ff)); }
+            else if (key == "th.instrument") { g.setColour (grey); g.fillRoundedRectangle (b, 5.0f);
+                                               auto k = b.reduced (5, 5); g.setColour (Colours::white.withAlpha (0.9f)); g.fillRect (k);
+                                               g.setColour (Colour (0xff1a1a1a)); for (int j = 1; j < 4; ++j) g.fillRect (k.getX() + k.getWidth() * j / 4.0f - 0.5f, k.getY(), 1.0f, k.getHeight());
+                                               for (int j : { 1, 2 }) g.fillRect (k.getX() + k.getWidth() * j / 4.0f - 1.5f, k.getY(), 3.0f, k.getHeight() * 0.55f); }
+        }
+    };
+    struct Panel : public Component, private Timer
+    {
+        OwnedArray<Row> rows;
         Panel()
         {
-            for (auto& it : items())
-            {
-                auto* b = boxes.add (new ToggleButton (it.label));
-                b->setToggleState (on (it.key), dontSendNotification);
-                const String key (it.key);
-                b->onClick = [b, key] { Prefs::S().set (key, b->getToggleState()); };
-                addAndMakeVisible (b);
-            }
-            setSize (420, 250);
+            for (int i = 0; i < (int) items().size(); ++i) addAndMakeVisible (rows.add (new Row (items()[(size_t) i], i)));
+            setSize (250, 30 * (int) items().size() + 3 * 30 + 12);
+            startTimerHz (10);          // (Settings may change the same choices: stay in step)
         }
+        void timerCallback() override { for (auto* r : rows) r->repaint(); }
         void paint (Graphics& g) override
         {
             g.fillAll (P().bg2);
-            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
-            const char* heads[] = { "BUTTONS", "CONTROLS", "OTHER" };
-            for (int c = 0; c < 3; ++c) g.drawText (heads[c], 16 + c * 136, 10, 130, 16, Justification::centredLeft);
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
+            const char* heads[] = { "Buttons", "Controls", "Other" };
+            int y = 8;
+            for (int gIdx = 0; gIdx < 3; ++gIdx)
+            {
+                g.setColour (P().text2); g.drawText (heads[gIdx], 12, y, 200, 22, Justification::centredLeft);
+                y += 26;
+                for (auto& it : items()) if (it.group == gIdx) y += 30;
+                if (gIdx < 2) { g.setColour (P().line); g.fillRect (12, y + 1, getWidth() - 24, 1); }
+                y += 4;
+            }
         }
         void resized() override
         {
-            int y[3] = { 32, 32, 32 };
-            for (int i = 0; i < boxes.size(); ++i)
+            int y = 8;
+            for (int gIdx = 0; gIdx < 3; ++gIdx)
             {
-                const int gIdx = items()[(size_t) i].group;
-                boxes[i]->setBounds (12 + gIdx * 136, y[gIdx], 132, 26);
-                y[gIdx] += 28;
+                y += 26;
+                for (int i = 0; i < rows.size(); ++i)
+                    if (items()[(size_t) i].group == gIdx) { rows[i]->setBounds (0, y, getWidth(), 30); y += 30; }
+                y += 4;
             }
         }
     };
@@ -729,10 +798,11 @@ public:
         place (muteB, soloB.isVisible() ? 1 : 8); place (soloB, 8);
         place (freezeB, 8);
         place (recB, inputB.isVisible() ? 1 : (autoB.isVisible() ? 1 : 8)); place (inputB, autoB.isVisible() ? 8 : 8);
-        place (autoB, 10);
+        place (autoB, 6);
         pan.setVisible (! isFolder() && on ("th.pan") && row.getWidth() > (volume.isVisible() ? 90 : 30));
-        if (pan.isVisible()) { pan.setBounds (row.removeFromRight (36).withSizeKeepingCentre (26, 26).translated (-6, 0)); row.removeFromRight (4); }
-        if (volume.isVisible()) volume.setBounds (row.withTrimmedRight (pan.isVisible() ? 0 : 10).withTrimmedLeft (4).withSizeKeepingCentre (row.getWidth() - 8, 20));
+        if (pan.isVisible()) { pan.setBounds (row.removeFromRight (26).withSizeKeepingCentre (24, 24).translated (-3, 0)); }
+        // the volume capsule (with the live level): as long and tall as the row allows
+        if (volume.isVisible()) volume.setBounds (row.withTrimmedRight (pan.isVisible() ? 2 : 8).withHeight (22).translated (0, -2));
     }
 
     void mouseDown (const MouseEvent& e) override

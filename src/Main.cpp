@@ -1543,6 +1543,8 @@ public:
                 }
                 if (shot.contains ("thall"))          // every Track Header button on
                     for (auto k : { "th.onoff", "th.freeze", "th.input" }) Prefs::S().set (k, true);
+                if (shot.contains ("thpanel"))        // the Track Header Configuration panel
+                    Timer::callAfterDelay (1500, [this] { HeaderConfig::showPanel (arrange); });
                 if (shot.contains ("maxverb"))
                     if (auto at = project.selectedAudioTrack())
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {}))

@@ -867,3 +867,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   taymerda o'zgarishni sezib qayta joylashadi. Yangi tugmalar: On/Off (setProcessing + maxTrackOff saqlanadi), Freeze (asosiy
   toggleFreeze), Input Monitoring (I). Rangli ustun o'chsa ingichka rang chizig'i qoladi. SETTINGS.md yangilandi.
   Plugin Lab: Apollo yoniq — UAD DSP ro'yxati (SSL G Bus attack/release/ratio qadamlari bilan va boshqalar) ishga tushirildi.
+- 2026-11-05: Track Header Configuration paneli: Row (belgi: power / M / S / qor / R / I / A, fader, pan, "1", rang ustuni, ikonka,
+  klaviatura; ko'k katak), 3 guruh, Settings bilan sinxron. Volume kapsulasi 22 px, qatorning qolgan butun eni. UAD SSL G va 4K Buss
+  trial tugagani uchun signalni o'zgartirmaydi (o'lchovda kirish = chiqish).
