@@ -847,3 +847,10 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-05: Foydalanuvchi: EQ spektriga animatsiya kerak emas, toza qorong'i qolsin; animatsiya knoblarga. MaxLook::knob hover /
   active (burashda nur qalinlashadi, uchidagi nuqta kattalashadi, qiymat rangga kiradi); Max EQ knoblari band / preset / A-B
   almashganda silliq sirpanadi, qo'l ostida darhol ergashadi, g'ildirak bilan ham yonadi. Max Verb SPACE / TONE / MIX ham shunday.
+- 2026-11-05: Plugin Lab 2-o'lchov: 69 plugin (366 holat) o'lchandi va tahlil qilindi (analysis.json har holatda). Ochilmadi: Solid Bus
+  Comp, Vari Comp, Auto-Tune Vocal EQ (VST3/AU yo'q). EchoBoy jim (litsenziya). UAD DSP pluginlari (SSL G, API 2500, 33609, Distressor,
+  Fairchild, dbx 160, CL 1B) qurilmasiz signalni o'zgartirmay o'tkazadi — o'lchab bo'lmaydi. Kompressor xarakterlari (standart holat):
+  FET (UADx 1176 / Black 76) attack 3-6 ms, release 260-320 ms, asosan 2-garmonika (-64 / -44 dB @ -12 dBFS);
+  Opto (LA-2A Gray / White 2A) attack 9-24 ms, release 70-195 ms, 2- va 3-garmonika teng (~-50 dB), yumshoq tizza -21 dBFS dan;
+  Bus (bx_townhouse / IK Bus Compressor) attack ~10 ms, release 110-135 ms, toza (2-garm. -60..-72); LA-3A attack 5, release 48 ms.
+  Max Comp maketi SLIMZ uslubida qayta chizildi (comp2.png): to'lqin lentalari + GR, xarakter pill qatori, suyuq AMOUNT shari, pill slayderlar.
