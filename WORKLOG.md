@@ -777,3 +777,9 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   pastdagi nom bo'yalmaydi (strip kulrangida oq matn, ustida 2 px trek rangi). Automation va Group bitta qatorda yonma-yon;
   matnlar "Read / Touch / Latch / Write", "No Group / Group A..": Read va No Group kulrang, Touch sariq, Latch binafsha,
   Write qizil, guruh o'z rangida (mikserda ham). Self-test failed=0.
+- 2026-11-05: Master: fader yonidagi bo'sh ustun (M / AB ostida) o'lchov kartalari bilan to'ldirildi: PEAK, TRUE PK, SHORT,
+  INTEGR., MAX M, LRA, PLR (joy bo'lgancha; peak -0.1 dan yuqori qizil, -1 dan yuqori sariq; true peak -1 dan yuqori qizil).
+  "Bypass all" (power belgisi): master'da FX tugmasi yonida, treklarda (mikser va chap strip) "Audio FX" yozuvi o'ngida,
+  faqat effekt bo'lsa ko'rinadi. TrackHelpers::toggleAllFx (Session.h): faqat yoqiq effektlarni o'chiradi va maxBypassAll
+  belgisini qo'yadi, qayta bosilganda faqat o'shalarni yoqadi (qo'lda o'chirilgani o'chiq qoladi), instrumentlarga
+  tegmaydi, bitta undo qadami. Self-test qo'shildi; failed=0.

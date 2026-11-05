@@ -351,6 +351,34 @@ namespace TrackHelpers
         return out;
     }
 
+    // one switch for every effect of a track / the master (hear it with and without them). It switches off only
+    // the effects that are on, marks them, and switching back on turns on just those (an effect you had
+    // switched off stays off). Instruments are never bypassed. One undo step.
+    inline bool allFxBypassed (te::PluginList& list)
+    {
+        for (auto& s : fxSlots (list)) if ((bool) s.second->state.getProperty ("maxBypassAll", false)) return true;
+        return false;
+    }
+    inline bool hasFx (te::PluginList& list) { return ! fxSlots (list).isEmpty(); }
+    inline void toggleAllFx (te::PluginList& list, te::Edit& edit)
+    {
+        auto& um = edit.getUndoManager();
+        const bool back = allFxBypassed (list);
+        um.beginNewTransaction (back ? "Plugins Back On" : "Bypass All Plugins");
+        for (auto& s : fxSlots (list))
+        {
+            auto& p = *s.second;
+            if (back)
+            {
+                if ((bool) p.state.getProperty ("maxBypassAll", false)) { p.setEnabled (true); p.state.removeProperty ("maxBypassAll", &um); }
+            }
+            else if (p.isEnabled())
+            {
+                p.setEnabled (false); p.state.setProperty ("maxBypassAll", true, &um);
+            }
+        }
+    }
+
     inline te::Plugin* findInstrument (te::Track* t)
     {
         if (t == nullptr) return nullptr;

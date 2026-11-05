@@ -252,6 +252,9 @@ public:
         soloB.onClick = [this] { if (auto t = track()) t->setSolo (! t->isSolo (false)); refreshButtons(); };
         recB.onClick  = [this] { toggleArm(); };
 
+        // every strip (mixer, track inspector, master): one switch for all its effects
+        addChildComponent (bypassAllB);
+        bypassAllB.onClick = [this] { if (auto* l = fxList()) { TrackHelpers::toggleAllFx (*l, project.getEdit()); refreshBypassAll(); } };
         if (style != Style::mixer)
         {
             meter.showScale = true;
@@ -1178,6 +1181,35 @@ private:
     Array<Send> sendRects;
     Rectangle<int> labelInst, labelFx, labelSends, lufsArea, gapArea;
     // compact (side / master) strip
+    // the power switch for all of a strip's effects (Session.h toggleAllFx)
+    struct BypassAllButton : public Button
+    {
+        BypassAllButton() : Button ("bypassAll") { setTooltip ("Bypass all plugins (click again: the same ones back on)"); }
+        bool bypassed = false;
+        void paintButton (Graphics& g, bool over, bool down) override
+        {
+            auto r = getLocalBounds().toFloat();
+            if (over || down) { g.setColour (Colours::white.withAlpha (down ? 0.16f : 0.09f)); g.fillRoundedRectangle (r, 3.0f); }
+            auto d = jmin (r.getWidth(), r.getHeight()) - 4.0f;
+            auto c = r.withSizeKeepingCentre (d, d);
+            auto ink = bypassed ? P().yellow : (over ? P().text : P().text2);
+            Path arc; arc.addCentredArc (c.getCentreX(), c.getCentreY() + d * 0.04f, d * 0.40f, d * 0.40f, 0.0f,
+                                         MathConstants<float>::pi * 0.22f, MathConstants<float>::pi * 1.78f, true);
+            g.setColour (ink);
+            g.strokePath (arc, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.drawLine (c.getCentreX(), c.getY() + d * 0.02f, c.getCentreX(), c.getCentreY(), 1.4f);
+        }
+    };
+    BypassAllButton bypassAllB;
+    te::PluginList* fxList() { return project.getEditPtr() == nullptr ? nullptr : TrackHelpers::pluginListFor (project.getEdit(), isMaster ? nullptr : (te::Track*) currentTrack.get()); }
+    void refreshBypassAll()
+    {
+        auto* l = fxList();
+        const bool b = l != nullptr && TrackHelpers::allFxBypassed (*l);
+        if (b != bypassAllB.bypassed) { bypassAllB.bypassed = b; bypassAllB.repaint(); repaint(); }
+    }
+    Rectangle<int> readoutsArea;      // master: measurements beside the fader
+
     UI::FlatButton fxBarB { "FX" }, trkPhaseB { juce::CharPointer_UTF8 ("\xc3\x98") }, routeB { "I/O" }, inB { "IN" }, envB { "none" };
     ComboBox inputBox;
     Array<te::InputDeviceInstance*> inputChoices;
@@ -1262,7 +1294,13 @@ private:
             la.removeFromTop (1);
         }
         r.removeFromTop (4);
-        fxBarB.setBounds (r.removeFromTop (18));
+        {
+            auto fxRow = r.removeFromTop (18);
+            bypassAllB.setVisible (true);
+            bypassAllB.setBounds (fxRow.removeFromRight (24));
+            fxRow.removeFromRight (3);
+            fxBarB.setBounds (fxRow);
+        }
         r.removeFromTop (4);
 
         // pan · MONO · Ø · DIM
@@ -1316,9 +1354,11 @@ private:
         dbLabel.setBounds (dbArea.withWidth (70));
         peakArea = dbArea.withTrimmedLeft (70).withTrimmedRight (36);
         auto main = r;
-        auto col = main.removeFromRight (32);
-        auto placeCol = [&] (Component& b) { b.setBounds (col.removeFromTop (22)); col.removeFromTop (4); };
+        auto col = main.removeFromRight (46);
+        auto placeCol = [&] (Component& b) { b.setBounds (col.removeFromTop (22).withSizeKeepingCentre (32, 22)); col.removeFromTop (4); };
         placeCol (muteB); placeCol (abCol);
+        col.removeFromTop (4);
+        readoutsArea = col;
         main.removeFromRight (4);
         fader.setBounds (main.removeFromRight (30));
         main.removeFromRight (4);
@@ -1505,6 +1545,36 @@ private:
         // ---- dB + peaks
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
         g.drawText ("L " + peakText (0) + "   R " + peakText (1), peakArea, Justification::centred);
+
+        // measurements beside the fader (the column under M / AB): each a small card, label over value
+        if (! readoutsArea.isEmpty())
+        {
+            auto ra = readoutsArea;
+            auto txt = [] (float v, int dec = 1) { return v > -69.9f ? String (v, dec) : String ("-"); };
+            const float pk = meter.getPeakDb(), tp = lm.truePeakDb, st = lm.shortTerm, in = lm.integrated;
+            struct Cell { const char* label; String value; Colour col; };
+            const Cell cells[] = {
+                { "PEAK", pk > -99.0f ? String (pk, 1) : String ("-inf"), pk > -0.1f ? c.red : (pk > -1.0f ? c.yellow : c.text) },
+                { "TRUE PK", txt (tp), tp > -1.0f ? c.red : c.text },
+                { "SHORT", txt (st), c.text },
+                { "INTEGR.", txt (in), Colour (0xff5aa0ff) },
+                { "MAX M", txt (lm.maxMomentary), c.text },
+                { "LRA", lm.lra > -69.9f ? String (lm.lra, 1) : String ("-"), c.text },
+                { "PLR", (tp > -69.9f && in > -69.9f) ? String (tp - in, 1) : String ("-"), c.text },
+            };
+            for (auto& cl : cells)
+            {
+                if (ra.getHeight() < 30) break;
+                auto cr = ra.removeFromTop (30).toFloat();
+                ra.removeFromTop (4);
+                g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2); g.fillRoundedRectangle (cr, 4.0f);
+                auto lr = cr.reduced (2.0f, 3.0f);
+                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
+                g.drawText (cl.label, lr.removeFromTop (9.0f), Justification::centred, false);
+                g.setColour (cl.col); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
+                g.drawText (cl.value, lr, Justification::centred, false);
+            }
+        }
 
         // LUFS short-term bar with target line
         auto lbar = lufsBarArea.toFloat().withTrimmedTop (2);
@@ -1721,6 +1791,9 @@ private:
         }
         cLblIns = r.removeFromTop (11);   // small section names, as on Logic's inspector strip
         cLblInsText = TrackHelpers::isInstrumentTrack (*currentTrack) ? "Instrument / Audio FX" : "Audio FX";
+        bypassAllB.setVisible (TrackHelpers::hasFx (currentTrack->pluginList));
+        bypassAllB.setBounds (cLblIns.withLeft (cLblIns.getRight() - 16).withSizeKeepingCentre (16, 15));
+        refreshBypassAll();
         {
             // the instrument row is always there (empty on audio tracks) so the inserts line up across strips
             Slot sl; sl.area = r.removeFromTop (rowH); sl.plugin = TrackHelpers::findInstrument (currentTrack.get()); sl.isInstrument = true; sl.slot = 0;
@@ -2322,7 +2395,7 @@ private:
         if (style == Style::mixer && ! isMaster && currentTrack != nullptr)
         {
             repaint (cLevelLcd); repaint (cPanLcd);
-            if (++consoleTick % 8 == 0) { updateLatency(); refreshConsole(); }
+            if (++consoleTick % 8 == 0) { updateLatency(); refreshConsole(); refreshBypassAll(); bypassAllB.setVisible (TrackHelpers::hasFx (currentTrack->pluginList)); }
             // another strip got a plugin / send in a new row: line up with it
             if (consoleTick % 4 == 0 && consoleRows (project.getEdit()) != laidRows) layoutConsole();
         }
@@ -2343,13 +2416,14 @@ private:
             LoudnessMeter::get().update();
             SpectrumAnalyzer::get().update();
             PhaseScope::get().update();
+            if (++consoleTick % 8 == 0) refreshBypassAll();
             // silent for a while: the read-outs don't move, so draw them only once a second
             auto now = Time::getMillisecondCounterHiRes();
             if (meter.getLevelDb() > -99.0f) lastSound = now;
             if (now - lastSound < 3000.0 || now - lastQuietDraw > 1000.0)
             {
                 lastQuietDraw = now;
-                repaint (lufsBox); repaint (lufsBarArea); repaint (peakArea); repaint (phaseBox);
+                repaint (lufsBox); repaint (lufsBarArea); repaint (peakArea); repaint (phaseBox); repaint (readoutsArea);
             }
         }
         if (isMaster && project.masterSelected != shownAsSelected) { shownAsSelected = project.masterSelected; repaint(); }

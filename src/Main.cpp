@@ -2757,6 +2757,28 @@ public:
             for (int i = e.getMasterPluginList().size(); --i >= 0;)
                 if (auto p = e.getMasterPluginList()[i]; p != nullptr && p->getName().contains ("Equaliser")) p->deleteFromParent();
         }
+        // 1b. one switch bypasses every effect and puts back only the ones that were on
+        {
+            std::optional<PluginChoice> eq;
+            for (auto& c : PluginChoice::all (project.engine, false)) if (c.name == "MS EQ") eq = c;
+            auto& ml = e.getMasterPluginList();
+            if (eq) for (int slot = 1; slot <= 3; ++slot) TrackHelpers::addPluginToTrack (e, nullptr, *eq, slot, false);
+            Array<te::Plugin*> eqs;
+            for (auto p : ml.getPlugins()) if (p->getName().contains ("Equaliser")) eqs.add (p);
+            bool ok = eqs.size() >= 3;
+            if (ok)
+            {
+                eqs[1]->setEnabled (false);                       // one the user had switched off
+                TrackHelpers::toggleAllFx (ml, e);
+                bool allOff = TrackHelpers::allFxBypassed (ml);
+                for (auto* p : eqs) allOff = allOff && ! p->isEnabled();
+                TrackHelpers::toggleAllFx (ml, e);
+                ok = allOff && eqs[0]->isEnabled() && ! eqs[1]->isEnabled() && eqs[2]->isEnabled() && ! TrackHelpers::allFxBypassed (ml);
+            }
+            check (ok, "Bypass all effects: all off, then back on - the one switched off by hand stays off");
+            for (int i = ml.size(); --i >= 0;)
+                if (auto p = ml[i]; p != nullptr && p->getName().contains ("Equaliser")) p->deleteFromParent();
+        }
         // 2. glue: two MIDI clips -> one, notes kept
         {
             te::AudioTrack* kick = nullptr;
