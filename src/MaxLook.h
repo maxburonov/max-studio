@@ -49,7 +49,9 @@ namespace MaxLook
         return out;
     }
     // a ring knob: dotted scale, a lit arc in its colour, a dark body and a white pointer
-    inline void knob (Graphics& g, Rectangle<float> area, const String& label, const String& value, float frac, Colour col, bool enabled = true)
+    // hover 0..1: the pointer is over it (it lifts); active 0..1: it is being turned (the light grows)
+    inline void knob (Graphics& g, Rectangle<float> area, const String& label, const String& value, float frac, Colour col, bool enabled = true,
+                      float hover = 0.0f, float active = 0.0f)
     {
         auto top = area.removeFromTop (area.getWidth());
         const auto c = top.getCentre();
@@ -69,24 +71,27 @@ namespace MaxLook
         Path arc; arc.addCentredArc (c.x, c.y, r - 7.0f, r - 7.0f, 0.0f, a0, ang, true);
         if (enabled)
         {
-            g.setColour (lit.withAlpha (0.25f)); g.strokePath (arc, PathStrokeType (8.0f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (lit.withAlpha (0.25f + 0.15f * hover + 0.2f * active)); g.strokePath (arc, PathStrokeType (8.0f + 6.0f * active, PathStrokeType::curved, PathStrokeType::rounded));
+            if (active > 0.01f) { g.setColour (lit.withAlpha (0.12f * active)); g.strokePath (arc, PathStrokeType (16.0f, PathStrokeType::curved, PathStrokeType::rounded)); }
         }
         g.setColour (lit); g.strokePath (arc, PathStrokeType (4.0f, PathStrokeType::curved, PathStrokeType::rounded));
         if (enabled && frac > 0.005f)                  // a small light at the end of the arc
         {
-            g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (4.6f, 4.6f).withCentre (at (ang, r - 7.0f)));
+            const float d = 4.6f + 1.8f * active;
+            if (active > 0.01f) { g.setColour (lit.withAlpha (0.5f * active)); g.fillEllipse (Rectangle<float> (d * 2.4f, d * 2.4f).withCentre (at (ang, r - 7.0f))); }
+            g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (d, d).withCentre (at (ang, r - 7.0f)));
         }
         const float br = r - 14.0f;
         g.setGradientFill (ColourGradient (Colour (0xff2a2a2d), c.x - br * 0.4f, c.y - br * 0.5f, Colour (0xff111113), c.x + br * 0.6f, c.y + br, true));
         g.fillEllipse (Rectangle<float> (br * 2, br * 2).withCentre (c));
-        g.setColour (Colours::white.withAlpha (0.10f)); g.drawEllipse (Rectangle<float> (br * 2, br * 2).withCentre (c), 1.0f);
+        g.setColour (Colours::white.withAlpha (0.10f + 0.12f * hover + 0.1f * active)); g.drawEllipse (Rectangle<float> (br * 2, br * 2).withCentre (c), 1.0f);
         g.setColour (enabled ? Colours::white : faint);
         g.drawLine (Line<float> (c, at (ang, br * 0.82f)), 2.2f);
         area.removeFromTop (4);
         // the names may be wider than the knob: they spill a little into the gap
         g.setColour (faint); g.setFont (caps (8.5f, 0.12f));
         g.drawText (label, area.removeFromTop (12).expanded (14.0f, 0.0f), Justification::centred, false);
-        g.setColour (enabled ? text : faint); g.setFont (FontOptions (UI::fs (12.5f)));
+        g.setColour (enabled ? (active > 0.01f ? text.interpolatedWith (lit.brighter (0.6f), 0.4f * active) : text) : faint); g.setFont (FontOptions (UI::fs (12.5f)));
         g.drawText (value, area.removeFromTop (16).expanded (14.0f, 0.0f), Justification::centred, false);
     }
 

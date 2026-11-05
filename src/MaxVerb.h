@@ -844,7 +844,7 @@ public:
                 g.drawEllipse (Rectangle<float> ((spaceR + 40 + 24 * i) * 2, (spaceR + 40 + 24 * i) * 2).withCentre (spaceC), 1.0f);
             }
             const float sp = spaceS.started ? spaceS.v : plugin.spaceMacro();
-            bigKnob (g, spaceC, spaceR, sp, mc);
+            bigKnob (g, spaceC, spaceR, sp, mc, spaceHover.v, spaceActive.v);
             g.setColour (text); g.setFont (FontOptions (UI::fs (spaceR * 0.36f), Font::plain));
             const String dv = st.freeze ? String (juce::CharPointer_UTF8 ("\xe2\x88\x9e")) : String (st.decay, st.decay < 10 ? 1 : 0) + " s";
             g.drawText (dv, Rectangle<float> (spaceR * 2, spaceR * 0.5f).withCentre (spaceC.translated (0, -spaceR * 0.06f)), Justification::centred, false);
@@ -853,8 +853,8 @@ public:
                         Rectangle<float> (spaceR * 2, 14).withCentre (spaceC.translated (0, spaceR * 0.26f)), Justification::centred, false);
             g.setColour (Colour (0xffd0d0d4)); g.setFont (caps (12.0f, 0.34f));
             g.drawText ("SPACE", Rectangle<float> (200, 16).withCentre (spaceC.translated (0, spaceR + 46)), Justification::centred, false);
-            smallKnob (g, toneC, smallR, toneS.started ? toneS.v : plugin.toneV.get(), Colour (0xffe8e8ea), "TONE", MaxVerbPlugin::toneName (plugin.toneV.get()));
-            smallKnob (g, mixC, smallR, mixS.started ? mixS.v : plugin.mix->getCurrentNormalisedValue(), Colour (0xffe8e8ea), "MIX", plugin.mix->getCurrentValueAsString());
+            smallKnob (g, toneC, smallR, toneS.started ? toneS.v : plugin.toneV.get(), Colour (0xffe8e8ea), "TONE", MaxVerbPlugin::toneName (plugin.toneV.get()), toneHover.v, toneActive.v);
+            smallKnob (g, mixC, smallR, mixS.started ? mixS.v : plugin.mix->getCurrentNormalisedValue(), Colour (0xffe8e8ea), "MIX", plugin.mix->getCurrentValueAsString(), mixHover.v, mixActive.v);
             // while a knob turns: its value in a small label above it
             if (bubbleAlpha.v > 0.01f)
             {
@@ -1157,7 +1157,7 @@ private:
     Rectangle<int> top;
     // motion: the colour, the knobs and the aura ease; a value label shows while a knob turns
     MaxLook::SmoothColour shownColour;
-    MaxLook::Smooth spaceS, toneS, mixS, auraLevel, bubbleAlpha;
+    MaxLook::Smooth spaceS, toneS, mixS, auraLevel, bubbleAlpha, spaceHover, toneHover, mixHover, spaceActive, toneActive, mixActive;
     int bubbleOn = 0; double bubbleUntil = 0, animT = 0;
     float lastSpace = -1, lastTone = -1, lastMix = -1;
     Point<float> mousePos { -100, -100 };
@@ -1297,7 +1297,7 @@ private:
     }
 
     // the big ring knob: ticks, a lit arc in the character's colour with a glow, a dark body, a short pointer at the rim
-    void bigKnob (Graphics& g, Point<float> c, float r, float frac, Colour col)
+    void bigKnob (Graphics& g, Point<float> c, float r, float frac, Colour col, float hover = 0, float active = 0)
     {
         const float a0 = MathConstants<float>::pi * 1.25f, a1 = MathConstants<float>::pi * 2.75f, ang = a0 + (a1 - a0) * jlimit (0.0f, 1.0f, frac);
         auto at = [&] (float a, float rr) { return Point<float> (c.x + rr * std::sin (a), c.y - rr * std::cos (a)); };
@@ -1311,7 +1311,7 @@ private:
         Path track; track.addCentredArc (c.x, c.y, r, r, 0.0f, a0, a1, true);
         g.setColour (Colour (0xff1e1e20)); g.strokePath (track, PathStrokeType (tw, PathStrokeType::curved, PathStrokeType::rounded));
         Path arc; arc.addCentredArc (c.x, c.y, r, r, 0.0f, a0, ang, true);
-        g.setColour (col.withAlpha (0.18f)); g.strokePath (arc, PathStrokeType (tw * 2.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (col.withAlpha (0.18f + 0.08f * hover + 0.12f * active)); g.strokePath (arc, PathStrokeType (tw * (2.6f + 1.2f * active), PathStrokeType::curved, PathStrokeType::rounded));
         g.setColour (col.withAlpha (0.30f)); g.strokePath (arc, PathStrokeType (tw * 1.6f, PathStrokeType::curved, PathStrokeType::rounded));
         g.setColour (col); g.strokePath (arc, PathStrokeType (tw, PathStrokeType::curved, PathStrokeType::rounded));
         const float br = r - tw * 2.2f;
@@ -1319,11 +1319,18 @@ private:
         g.fillEllipse (Rectangle<float> (br * 2, br * 2).withCentre (c));
         g.setColour (Colours::white.withAlpha (0.10f)); g.drawEllipse (Rectangle<float> (br * 2, br * 2).withCentre (c), 1.0f);
         g.setColour (Colours::white); g.drawLine (Line<float> (at (ang, br * 0.8f), at (ang, br * 0.94f)), jmax (2.5f, r * 0.03f));
+        // the light at the end of the arc (bigger while turned)
+        const float d = tw * (0.9f + 0.5f * active);
+        if (frac > 0.005f)
+        {
+            g.setColour (col.withAlpha (0.35f + 0.3f * active)); g.fillEllipse (Rectangle<float> (d * 2.2f, d * 2.2f).withCentre (at (ang, r)));
+            g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (d, d).withCentre (at (ang, r)));
+        }
     }
 
-    void smallKnob (Graphics& g, Point<float> c, float r, float frac, Colour col, const String& label, const String& value)
+    void smallKnob (Graphics& g, Point<float> c, float r, float frac, Colour col, const String& label, const String& value, float hover = 0, float active = 0)
     {
-        MaxLook::knob (g, Rectangle<float> (r * 2 + 16, r * 2 + 16 + 34).withCentre (c.translated (0, 17)), label, value, frac, col);
+        MaxLook::knob (g, Rectangle<float> (r * 2 + 16, r * 2 + 16 + 34).withCentre (c.translated (0, 17)), label, value, frac, col, true, hover, active);
     }
 
     // the gate: 8 steps (drag a step up / down for its level), the rate, the edges (attack, release) and how deep it cuts
@@ -1413,7 +1420,14 @@ private:
         const double now = Time::getMillisecondCounterHiRes();
         auto touched = [&] (float& last, float v, int which) { if (last >= 0 && std::abs (last - v) > 1.0e-4f) { bubbleOn = which; bubbleUntil = now + 700.0; } last = v; };
         touched (lastSpace, sp, 0); touched (lastTone, tn, 1); touched (lastMix, mx, 2);
-        spaceS.step (sp, 0.3f); toneS.step (tn, 0.3f); mixS.step (mx, 0.3f);
+        spaceS.step (sp, drag.what == Drag::space ? 0.7f : 0.3f); toneS.step (tn, drag.what == Drag::tone ? 0.7f : 0.3f); mixS.step (mx, 0.5f);
+        spaceHover.step (! showAdvanced && mousePos.getDistanceFrom (spaceC) < spaceR + 14 ? 1.0f : 0.0f, 0.3f);
+        toneHover.step (! showAdvanced && mousePos.getDistanceFrom (toneC) < smallR + 12 ? 1.0f : 0.0f, 0.3f);
+        mixHover.step (! showAdvanced && mousePos.getDistanceFrom (mixC) < smallR + 12 ? 1.0f : 0.0f, 0.3f);
+        spaceActive.step (drag.what == Drag::space ? 1.0f : 0.0f, drag.what == Drag::space ? 0.4f : 0.12f);
+        toneActive.step (drag.what == Drag::tone ? 1.0f : 0.0f, drag.what == Drag::tone ? 0.4f : 0.12f);
+        const bool mixTurn = drag.what == Drag::param && drag.p == plugin.mix.get();
+        mixActive.step (mixTurn ? 1.0f : 0.0f, mixTurn ? 0.4f : 0.12f);
         bubbleAlpha.step (now < bubbleUntil || drag.what == Drag::space || drag.what == Drag::tone ? 1.0f : 0.0f, 0.25f);
         const float tailDb = Decibels::gainToDecibels (plugin.tailNow.load(), -80.0f);
         auraLevel.step (plugin.isEnabled() ? jlimit (0.0f, 1.0f, (tailDb + 54.0f) / 42.0f) : 0.0f, 0.12f);

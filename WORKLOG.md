@@ -844,3 +844,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   Animatsiya: aura (dum darajasiga qarab oqadigan chiziqlar, Freeze'da to'xtaydi), xarakter rangi silliq almashadi, knoblar
   silliq ergashadi, burashda qiymat pufakchasi, hover. Vektor ikonlar (MaxLook::Icon: prev/next/undo/redo/power/menu/freeze/
   random), knob yoyi uchida nuqta. Self-test: Shimmer oktava -14.6 dB (Hall -55.7), Gate 68 dB. SLIMZ Chain X videosi o'rganildi.
+- 2026-11-05: Foydalanuvchi: EQ spektriga animatsiya kerak emas, toza qorong'i qolsin; animatsiya knoblarga. MaxLook::knob hover /
+  active (burashda nur qalinlashadi, uchidagi nuqta kattalashadi, qiymat rangga kiradi); Max EQ knoblari band / preset / A-B
+  almashganda silliq sirpanadi, qo'l ostida darhol ergashadi, g'ildirak bilan ham yonadi. Max Verb SPACE / TONE / MIX ham shunday.

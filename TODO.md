@@ -255,5 +255,5 @@
 66. [x] SLIMZ Reverb X g'oyalari: ritmik Gate (8 qadam, nota tezligi, attack/release), Shimmer xarakteri, Low/High Cut egri chiziqlari — avval PNG maket.
 67. [x] (Max Verb) Pluginlarda yengil animatsiya (SLIMZ uslubida): Max Verb aurasi (dum darajasiga qarab oqadigan chiziqlar), rang almashinuvi, knoblar silliq, gate ritmi, jonli metrlar; Max EQ'da ham — maket (verb_anim.mp4) tasdig'ini kutmoqda.
 68. [ ] Har bir knob va belgini mukammallashtirish: matnli belgilar (‹ › ↶ ↷ ⏻) o'rniga vektor ikonlar, hover / bosish holatlari, qiymat pufakchasi.
-69. [ ] Max EQ uchun ALOHIDA animatsiya (Verb aurasi emas) — avval maket.
+69. [x] Max EQ animatsiyasi: spektr toza qorong'i (animatsiyasiz); faqat knoblar: silliq o'tish (band / preset / A-B), hover, burashda nur.
 70. [ ] SLIMZ Chain X'dan: ingichka halqa knoblar (uchida nuqta), "suyuqlik" to'ladigan doira knob (Amount/Mix), siljiydigan GR / to'lqin grafigi (kompressor, limiter, Vocal Rider), modul kartalari zanjiri (Vocal Chain Assistant).

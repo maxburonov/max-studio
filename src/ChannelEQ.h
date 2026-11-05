@@ -1208,12 +1208,17 @@ public:
                                  { "THRESH", pr.threshold.get(), canDyn && bp.mode != 0, Colour (0xffc9c9cd) },
                                  { "RANGE", pr.range.get(), canDyn && bp.mode != 0, Colour (0xffc9c9cd) } };
                 auto kr = in;
+                int slot = 0;
                 for (auto& k : ks)
                 {
                     auto a = kr.removeFromLeft (74).toFloat();
                     kr.removeFromLeft (22);
-                    knob (g, a, k.l, k.en ? k.p->getCurrentValueAsString() : String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), k.p->getCurrentNormalisedValue(), k.c, k.en);
+                    knob (g, a, k.l, k.en ? k.p->getCurrentValueAsString() : String (juce::CharPointer_UTF8 ("\xe2\x80\x93")),
+                          easedKnob (slot, k.p->getCurrentNormalisedValue()), k.c, k.en, knobHover[(size_t) slot].v, knobActive[(size_t) slot].v);
                     knobRects.add ({ a.withHeight (a.getWidth()), k.en ? k.p : nullptr });
+                    knobSlotParam[(size_t) slot] = k.en ? k.p : nullptr;
+                    knobSlotRect[(size_t) slot] = a.withHeight (a.getWidth());
+                    ++slot;
                 }
                 // how much the band moves now (Dynamic)
                 if (canDyn && bp.mode != 0)
@@ -1248,8 +1253,10 @@ public:
             g.drawText (ag ? String ("AUTO GAIN ") + (agv > 0 ? "+" : "") + String (agv, 1) + " dB" : String ("AUTO GAIN"), autoGainB, Justification::centred, false);
             in.removeFromTop (12);
             auto ka = in.removeFromLeft (74).toFloat();
-            knob (g, ka, "GAIN", plugin.outputParam->getCurrentValueAsString(), plugin.outputParam->getCurrentNormalisedValue(), Colour (0xffe8e8ea));
+            knob (g, ka, "GAIN", plugin.outputParam->getCurrentValueAsString(), easedKnob (5, plugin.outputParam->getCurrentNormalisedValue()), Colour (0xffe8e8ea), true,
+                  knobHover[5].v, knobActive[5].v);
             outKnob = ka.withHeight (ka.getWidth());
+            knobSlotParam[5] = plugin.outputParam.get(); knobSlotRect[5] = outKnob;
             in.removeFromLeft (30);
             auto mr = in.removeFromLeft (24).withHeight (74.0f);
             for (int c = 0; c < 2; ++c)
@@ -1359,12 +1366,13 @@ public:
 
     void mouseMove (const MouseEvent& e) override
     {
+        mousePos = e.position;
         bool overBar = false;
         for (auto& it : barItems) if (it.area.contains (e.position)) overBar = true;
         const bool h = graph.contains (e.getPosition()) && ! overBar && pointAt (e.position) < 0;
         if (h != hovering || (h && e.position.getDistanceFrom (hoverPos) > 0.5f)) { hovering = h; hoverPos = e.position; repaint (graph); }
     }
-    void mouseExit (const MouseEvent&) override { if (hovering) { hovering = false; repaint (graph); } }
+    void mouseExit (const MouseEvent&) override { mousePos = { -100, -100 }; if (hovering) { hovering = false; repaint (graph); } }
 
     void mouseUp (const MouseEvent&) override
     {
@@ -1409,6 +1417,7 @@ public:
         te::AutomatableParameter* prm = knobAt (e.position);
         if (prm == nullptr && graph.contains (e.getPosition()) && selected >= 0) prm = plugin.params[(size_t) selected].q.get();
         if (prm == nullptr) return;
+        wheelParam = prm; wheelUntil = Time::getMillisecondCounterHiRes() + 600.0;
         const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
         prm->setNormalisedParameter (jlimit (0.0f, 1.0f, prm->getCurrentNormalisedValue() + step), sendNotification);
         repaint();
@@ -1467,7 +1476,36 @@ private:
         return String (n[((m % 12) + 12) % 12]) + String (m / 12 - 1);
     }
     bool hovering = false;
-    Point<float> hoverPos;
+    Point<float> hoverPos, mousePos { -100, -100 };
+    // the turning knobs ease to their values (a new band, a preset, A / B: they sweep there), lift under the pointer and
+    // light up while turned; 5 band knobs + the output gain
+    std::array<MaxLook::Smooth, 6> knobEase, knobHover, knobActive;
+    std::array<float, 6> knobTarget {};
+    std::array<te::AutomatableParameter*, 6> knobSlotParam {};
+    std::array<Rectangle<float>, 6> knobSlotRect {};
+    double wheelUntil = 0; te::AutomatableParameter* wheelParam = nullptr;
+    float easedKnob (int slot, float target)
+    {
+        knobTarget[(size_t) slot] = target;
+        auto& e = knobEase[(size_t) slot];
+        if (! e.started) e.step (target);
+        return e.v;
+    }
+    bool stepKnobs()
+    {
+        bool moving = false;
+        const double now = Time::getMillisecondCounterHiRes();
+        for (size_t i = 0; i < 6; ++i)
+        {
+            static const bool shotKnobs = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).contains ("eqknob");   // (screenshots)
+            const bool over = knobSlotParam[i] != nullptr && (knobSlotRect[i].contains (mousePos) || (shotKnobs && i == 0));
+            const bool turning = knobSlotParam[i] != nullptr && (drag.param == knobSlotParam[i] || (wheelParam == knobSlotParam[i] && now < wheelUntil) || (shotKnobs && i == 1));
+            moving |= knobEase[i].step (knobTarget[i], turning ? 0.7f : 0.3f);      // under the hand it follows at once
+            moving |= knobHover[i].step (over ? 1.0f : 0.0f, 0.3f);
+            moving |= knobActive[i].step (turning ? 1.0f : 0.0f, turning ? 0.4f : 0.12f);
+        }
+        return moving;
+    }
 
     ChannelEQPlugin& plugin;
     ComponentBoundsConstrainer constrainer;
@@ -1690,6 +1728,7 @@ private:
         }
         if (plugin.analyzerMode.load() > 0 && updateSpectrum()) changed = true;
         for (auto& d : plugin.outPeak) d = d.load() * 0.85f;
+        if (stepKnobs()) changed = true;
         if (changed) repaint();
     }
 
