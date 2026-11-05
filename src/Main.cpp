@@ -1482,6 +1482,9 @@ public:
                                 setp (eq->params[3].gain, -4.5f); setp (eq->params[3].freq, 380); setp (eq->params[3].q, 2.2f);
                                 setp (eq->params[4].gain, 5); setp (eq->params[4].freq, 3200); setp (eq->params[4].q, 0.9f);
                                 setp (eq->params[6].gain, 2.5f);
+                                eq->values[4].mode = ChannelEQ::dynamicMode; setp (eq->params[4].threshold, -30); setp (eq->params[4].range, -7);
+                                eq->values[5].mode = ChannelEQ::spectralMode; setp (eq->params[5].freq, 6500); setp (eq->params[5].range, -9); setp (eq->params[5].q, 1.6f);
+                                eq->values[6].stereo = ChannelEQ::side;
                                 // something for the analyzer to show (no audio device here): noise with a falling slope
                                 auto feedTest = std::make_shared<std::function<void()>>();
                                 auto safe = te::Plugin::Ptr (eq);
@@ -2822,6 +2825,58 @@ public:
             ChannelEQ::Core flat; for (int i = 0; i < ChannelEQ::numBands; ++i) flat.setBand (i, ChannelEQ::defaults (i)); flat.prepare (sr);
             float x[64] {}; float* xc[2] = { x, x }; flat.process (xc, 1, 64);
             check (flat.activeSections() == 0, "Channel EQ: a flat EQ runs no filters");
+            // the new parts: tone generator + RMS over the last half (after any latency)
+            auto rmsDb = [] (ChannelEQ::Core& k, double rate, double f, float amp, bool stereoDiff = false, int skip = 0)
+            {
+                k.reset();
+                const int n = (int) rate;
+                std::vector<float> l ((size_t) n), r ((size_t) n);
+                for (int i = 0; i < n; ++i)
+                {
+                    auto v = (float) (amp * std::sin (MathConstants<double>::twoPi * f * i / rate));
+                    l[(size_t) i] = v; r[(size_t) i] = stereoDiff ? -v : v;
+                }
+                for (int st = 0; st < n; st += 480) { float* c2[2] = { l.data() + st, r.data() + st }; k.process (c2, 2, jmin (480, n - st)); }
+                double e = 0; int cnt = 0;
+                for (int i = n / 2 + skip; i < n; ++i) { e += (double) l[(size_t) i] * l[(size_t) i]; ++cnt; }
+                return 20.0 * std::log10 (jmax (1.0e-12, std::sqrt (e / jmax (1, cnt)) / (amp / std::sqrt (2.0))));
+            };
+            auto flatBands = [] { std::array<ChannelEQ::BandParams, ChannelEQ::numBands> fb; for (int i = 0; i < ChannelEQ::numBands; ++i) fb[(size_t) i] = ChannelEQ::defaults (i); return fb; };
+            auto load = [] (ChannelEQ::Core& k, const std::array<ChannelEQ::BandParams, ChannelEQ::numBands>& bb, double rate) { for (int i = 0; i < ChannelEQ::numBands; ++i) k.setBand (i, bb[(size_t) i]); k.prepare (rate); };
+            {
+                // Dynamic: a 1 kHz bell at 0 dB, threshold -30, range -12: a loud tone is pulled down, a quiet one is not
+                auto bb = flatBands(); bb[3].freq = 1000.0f; bb[3].q = 1.0f; bb[3].mode = ChannelEQ::dynamicMode; bb[3].threshold = -30.0f; bb[3].range = -12.0f;
+                ChannelEQ::Core k; load (k, bb, sr);
+                const double loud = rmsDb (k, sr, 1000.0, 0.5f), quiet = rmsDb (k, sr, 1000.0, 0.003f), other = rmsDb (k, sr, 100.0, 0.5f);
+                check (loud < -8.0 && loud > -12.5 && std::abs (quiet) < 0.5 && std::abs (other) < 1.0,
+                       "Channel EQ Dynamic: loud 1 kHz " + String (loud, 1) + " dB, quiet " + String (quiet, 1) + " dB, 100 Hz " + String (other, 1) + " dB");
+            }
+            {
+                // Spectral: nothing over the threshold = the signal comes back the same (only delayed); a loud resonance is turned down
+                auto bb = flatBands(); bb[3].freq = 1000.0f; bb[3].q = 1.0f; bb[3].mode = ChannelEQ::spectralMode; bb[3].threshold = -10.0f; bb[3].range = -12.0f;
+                ChannelEQ::Core k; load (k, bb, sr);
+                const double quiet = rmsDb (k, sr, 1000.0, 0.01f, false, ChannelEQ::SpectralStage::latency);
+                const double loud = rmsDb (k, sr, 1000.0, 0.7f, false, ChannelEQ::SpectralStage::latency);
+                const double away = rmsDb (k, sr, 150.0, 0.7f, false, ChannelEQ::SpectralStage::latency);
+                check (k.usesSpectral() && std::abs (quiet) < 0.3 && loud < -5.0 && std::abs (away) < 1.0,
+                       "Channel EQ Spectral: quiet = same " + String (quiet, 2) + " dB, loud resonance " + String (loud, 1) + " dB, 150 Hz " + String (away, 2) + " dB");
+            }
+            {
+                // Mid / Side: +9 dB on the Side does nothing to a mono (L = R) tone and lifts an L = -R one
+                auto bb = flatBands(); bb[3].freq = 1000.0f; bb[3].gainDb = 9.0f; bb[3].stereo = ChannelEQ::side;
+                ChannelEQ::Core k; load (k, bb, sr);
+                const double mono = rmsDb (k, sr, 1000.0, 0.2f), wide = rmsDb (k, sr, 1000.0, 0.2f, true);
+                check (std::abs (mono) < 0.2 && wide > 8.5, "Channel EQ Side band: mono " + String (mono, 2) + " dB, side " + String (wide, 1) + " dB");
+            }
+            {
+                // Notch, Auto Gain
+                auto bb = flatBands(); bb[3].freq = 1000.0f; bb[3].shape = ChannelEQ::notch; bb[3].q = 4.0f;
+                ChannelEQ::Core k; load (k, bb, sr);
+                const double n1 = rmsDb (k, sr, 1000.0, 0.3f);
+                auto ag = flatBands(); ag[2].freq = 1000.0f; ag[2].gainDb = 6.0f; ag[2].q = 0.5f;
+                const float agDb = ChannelEQ::autoGainFor (ag, sr);
+                check (n1 < -30.0 && agDb < -1.0 && agDb > -6.0, "Channel EQ Notch " + String (n1, 1) + " dB at 1 kHz, Auto Gain for a wide +6 dB bell " + String (agDb, 1) + " dB");
+            }
             // the plugin itself: on a track, its parameters and state
             if (auto t = te::getAudioTracks (e).getFirst())
             {

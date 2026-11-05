@@ -234,3 +234,6 @@
 46. [ ] Master fader yonidagi bo'sh joy o'lchovlar bilan. 47. [ ] Bitta tugma: trekdagi / masterdagi hamma pluginlarni bypass / qayta yoqish.
 46. [x] Master fader yonida o'lchovlar ustuni; bitta tugma bilan trek / master'dagi barcha effektlarni bypass va qayta yoqish.
 47. [x] (1-3 bosqich kodda) Channel EQ (o'zimizniki): 8 band, grafik oyna, analizator, yangi treklarda standart.
+48. [ ] Plugin dizayni 2026 uslubida (design/reference-2026.png): umumiy plugin "look" — EQ va keyingilarga.
+49. [ ] Reverb (Raum / Fusion Field / VintageVerb xarakterlari, duck), Delay (ping-pong, duck, tempo), Compressor/Limiter (UAD xarakteri).
+50. [ ] DAW bo'ylab "tugallanmagan" joylar auditi va tuzatish.

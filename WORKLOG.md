@@ -791,3 +791,14 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   Output, Analyzer Off/Post/Pre (FFT 4096, +3 dB/okt egilish; audio thread'dan AbstractFifo, faqat oyna ochiq bo'lsa).
   Yangi treklarda standart EQ endi Channel EQ (Settings'da Pro-Q va boshqasini tanlash mumkin). Self-test: o'lchangan javob =
   chizilgan egri 0.3 dB ichida, tekis EQ filtrsiz, plagin parametrlari. Hook "chaneq". failed=0.
+- 2026-11-05: Channel EQ 2: har band shakli o'zgaradi (Bell, Low/High Shelf, Low/High Cut, Notch, Band Pass, Tilt Shelf),
+  stereo joylashuv (Stereo/Left/Right/Mid/Side), rejim: Static / Dynamic (band o'z chastotalarini tinglaydi - bandpass
+  detektor, 3 ms / 80 ms, 2:1, Range gacha; koeffitsientlar 32 sample'da qayta hisoblanadi) / Spectral (STFT 2048, hop 512,
+  sqrt-Hann, har bin darajasi, 4:1; latency 2560 sample - engine'ga aytiladi, rejim o'zgarsa restartPlayback). Band Solo
+  (Option + band tugmasi yoki menyu), Auto Gain (gain bandlari egri chizig'ining o'rtachasi). O'ng tugma menyusi: Shape,
+  Slope, Stereo, Mode, Solo, Reset. Pastda 5 qator: Freq, Gain/Slope, Q, Thresh, Range. Self-test: Dynamic -12 dB loud /
+  0 quiet, Spectral quiet = aynan o'zi (delay bilan) / loud -5.2 dB, Side band mono'ga ta'sir qilmaydi, Notch -150 dB,
+  Auto Gain. failed=0.
+- 2026-11-05: Foydalanuvchi: boshqa MacBook'da tashqi pluginsiz ishlash uchun o'z pluginlarimiz to'liq sifatli bo'lsin;
+  Reverb (Raum, Fusion Field, VintageVerb kabi + duck), Delay (ping-pong + duck), UAD xarakteri; dizayn 2026 kayfiyatida
+  (design/reference-2026.png), "tugallanmaganlik hissi" beradigan hamma narsani bartaraf qilish.
