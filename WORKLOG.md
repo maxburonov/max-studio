@@ -691,3 +691,9 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   har qadamda klipning keshi to'liq o'lchamda (Retina'da 2x) qaytadan yaratilardi — balandlik o'zgarib turganda kesh
   o'chadi va faqat ko'rinadigan qism chiziladi, 350 ms tinchlikdan keyin kesh qaytadi. Self-test crash (bounce in place
   paytida mikser strip'i o'chgan trekni o'qirdi — yangi "Audio FX" yozuvi) tuzatildi.
+- 2026-11-05: Quick Look qayta qilindi (Logic'dagidek). Logic: Space'da loyiha saqlangandagi trek oynasining rasmi,
+  audio yo'q. Bizda xattr'ga yozilardi — T9 (exFAT) xattr saqlamaydi, Telegram / AirDrop ham olib tashlaydi, shuning
+  uchun Mac'da ishlamasdi. Endi: har saqlashda butun qo'shiqni sig'dirgan rasm (JPEG ~100 KB, 16 ms) + tempo, o'lchov,
+  kalit, treklar, uzunlik, saqlangan vaqt loyiha faylining OXIRIGA <MAXPREVIEW .../> element bo'lib yoziladi (JPEG
+  kodlash yozuvchi thread'da). Har saqlashdagi 30 s miks render olib tashlandi (CPU va playback'ni band qilardi).
+  Preview.m / Thumbnail.m faylning o'zidan o'qiydi (MaxPreviewData.h), eski loyihalar uchun xattr ham o'qiladi.

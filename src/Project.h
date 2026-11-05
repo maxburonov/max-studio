@@ -8,10 +8,13 @@
 // Owns the engine and the current Edit (project). Handles new/open/save,
 // templates, backups and crash recovery.
 class Project : public ChangeBroadcaster,
-                private Timer,
-                private te::RenderManager::Job::Listener
+                private Timer
 {
 public:
+    // the Quick Look picture + facts a save puts into the project file (see takePreview)
+    static inline const Identifier previewID { "MAXPREVIEW" };
+    struct Preview { Image picture; NamedValueSet info; };
+
     Project()
     {
         StartupLog::stage ("  engine made (audio device, plugin list, controllers)");
@@ -276,7 +279,7 @@ public:
     //==============================================================================
     // Background writing: the state is flushed and copied on the message thread (fast), turned into XML and
     // written on one writer thread (the slow part). Writes happen in order. Quitting and opening wait for them.
-    bool writeInBackground (const File& f, bool markAsSaved, std::function<void (bool)> done = {})
+    bool writeInBackground (const File& f, bool markAsSaved, std::function<void (bool)> done = {}, Preview preview = {})
     {
         if (edit == nullptr) return false;
         const auto t0 = Time::getMillisecondCounterHiRes();
@@ -286,10 +289,12 @@ public:
         lastMessageThreadSaveMs = Time::getMillisecondCounterHiRes() - t0;
         ++writesPending;
         auto alive = aliveFlag;
-        writer.addJob ([copy, f, done, alive, this]
+        writer.addJob ([copy, f, done, alive, preview, this]
         {
             bool ok = false;
-            if (auto xml = copy.createXml()) ok = xml->writeTo (f);
+            auto tree = copy;
+            putPreview (tree, preview);             // (the picture is turned into JPEG here, off the screen's thread)
+            if (auto xml = tree.createXml()) ok = xml->writeTo (f);
             --writesPending;
             if (done) MessageManager::callAsync ([done, ok, alive] { if (*alive) done (ok); });
         });
@@ -313,189 +318,86 @@ public:
     {
         if (! hasFile()) return false;
         auto target = file;
-        return writeInBackground (target, true, [this, target] (bool ok)
+        auto preview = takePreview();
+        return writeInBackground (target, true, [target] (bool ok)
         {
-            if (ok) { if (target == file) queueQuickLook (target); }
-            else AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Save failed",
+            if (! ok) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Save failed",
                                                    "The project could not be written to\n" + target.getFullPathName() + "\n\nCheck the drive, then save again (or Save As).");
-        });
+        }, preview);
     }
 
     //==============================================================================
-    // Finder Quick Look (Space on a project, like Logic): a short mix of the song and a picture of the arrangement
-    // are kept with the project file (in its extended attributes, so the project itself stays the same file);
-    // Max Studio's Quick Look extension shows the picture and plays the sound. Thumbnails in Finder use the picture.
-    static constexpr const char* qlAudioAttr = "uz.max.maxstudio.preview-audio";
-    static constexpr const char* qlImageAttr = "uz.max.maxstudio.preview-image";
-    std::function<Image()> snapshotForPreview;              // set by the main window: the arrangement as it looks
-    MemoryBlock lastPreviewAudio, lastPreviewImage;          // kept to put back when a save can't make a new one
+    // Finder Quick Look (Space on a project), as in Logic: a picture of the tracks area (the whole song fitted) is
+    // saved with every save, and Quick Look shows it with the project's tempo, key, length and tracks. The picture
+    // is kept INSIDE the project file (a MAXPREVIEW element at its end), so it survives any drive (exFAT, network),
+    // copying, AirDrop and messengers - extended attributes did not (the T9 drive kept none).
+    // No sound: making a mix at every save took the CPU and the playback for a while (Logic has none either).
+    std::function<Image()> snapshotForPreview;              // set by the main window: the arrangement, whole song
 
-    static bool setAttr (const File& f, const char* name, const MemoryBlock& data)
+    Preview takePreview()
     {
-       #if JUCE_MAC
-        return data.getSize() > 0 && ::setxattr (f.getFullPathName().toRawUTF8(), name, data.getData(), data.getSize(), 0, 0) == 0;
-       #else
-        ignoreUnused (f, name, data); return false;
-       #endif
-    }
-    static MemoryBlock getAttr (const File& f, const char* name)
-    {
-        MemoryBlock mb;
-       #if JUCE_MAC
-        auto n = ::getxattr (f.getFullPathName().toRawUTF8(), name, nullptr, 0, 0, 0);
-        if (n > 0) { mb.setSize ((size_t) n); if (::getxattr (f.getFullPathName().toRawUTF8(), name, mb.getData(), (size_t) n, 0, 0) != n) mb.reset(); }
-       #else
-        ignoreUnused (f, name);
-       #endif
-        return mb;
-    }
-
-    // the mix (up to 30 s from the start, mono 32 kHz FLAC: small) and the picture (PNG); false = nothing made
-    bool makeQuickLookData (MemoryBlock& audio, MemoryBlock& image)
-    {
-        if (edit == nullptr) return false;
-        if (snapshotForPreview)
-            if (auto img = snapshotForPreview(); img.isValid())
-            {
-                MemoryOutputStream o (image, false);
-                PNGImageFormat png; png.writeImageToStream (img, o);
-            }
-        auto len = edit->getLength().inSeconds();
-        if (len < 0.5 || edit->getTransport().isPlaying() || edit->getTransport().isRecording()) return image.getSize() > 0;
-        auto tmp = engine.getTemporaryFileManager().getTempFile ("quicklook-preview.flac");
-        tmp.deleteFile();
-        te::Renderer::Parameters p (*edit);
-        p.destFile = tmp;
-        p.audioFormat = engine.getAudioFileFormatManager().getFlacFormat();
-        p.bitDepth = 16;
-        p.sampleRateForAudio = 32000.0;
-        p.mustRenderInMono = true;
-        p.time = { te::TimePosition(), te::TimePosition::fromSeconds (jmin (30.0, len)) };
-        p.tracksToDo = te::toBitSet (te::getAllTracks (*edit));
-        p.usePlugins = true;
-        p.useMasterPlugins = true;
-        if (te::Renderer::renderToFile ("Quick Look preview", p).existsAsFile()) tmp.loadFileAsData (audio);
-        tmp.deleteFile();
-        return audio.getSize() > 0 || image.getSize() > 0;
-    }
-
-    void writeQuickLook (const File& f)
-    {
-        if (! Prefs::flag ("project.quicklook")) return;
-        MemoryBlock audio, image;
-        makeQuickLookData (audio, image);
-        if (audio.getSize() > 0) lastPreviewAudio = audio; else audio = lastPreviewAudio;     // (while playing: the last one)
-        if (image.getSize() > 0) lastPreviewImage = image; else image = lastPreviewImage;
-        setAttr (f, qlAudioAttr, audio);
-        setAttr (f, qlImageAttr, image);
-    }
-
-    //==============================================================================
-    // Quick Look in the background: ⌘S writes the project at once; the preview (picture + 30 s of the mix) is made
-    // a moment later while nothing plays, the mix on a render thread. Play / record cancels it (it is made again
-    // after the next save). It never marks the project as changed.
-    struct QLTimer : Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } } qlTimer;
-    File qlTarget, qlTmp;
-    bool qlPending = false;
-    double qlQueuedAt = 0;
-    te::RenderManager::Job::Ptr qlJob;
-
-    bool quickLookBusy() const { return qlJob != nullptr; }
-
-    void queueQuickLook (const File& f)
-    {
-        if (! Prefs::flag ("project.quicklook") || (Settings::isTestRun() && SystemStats::getEnvironmentVariable ("MAXSTUDIO_QLTEST", {}).isEmpty())) return;
-        cancelQuickLook (false);
-        qlTarget = f;
-        qlPending = true;
-        qlQueuedAt = Time::getMillisecondCounterHiRes();
-        qlTimer.f = [this] { quickLookTick(); };
-        qlTimer.startTimer (250);
-    }
-
-    void quickLookTick()
-    {
-        if (! qlPending || edit == nullptr) { qlTimer.stopTimer(); return; }
-        auto& tr = edit->getTransport();
-        if (tr.isPlaying() || tr.isRecording() || Time::getMillisecondCounterHiRes() - qlQueuedAt < 700.0) return;
-        if (Component::isMouseButtonDownAnywhere()) return;
-        qlTimer.stopTimer();
-        qlPending = false;
-        startQuickLook();
-    }
-
-    void startQuickLook()
-    {
+        Preview p;
+        if (edit == nullptr || ! Prefs::flag ("project.quicklook")) return p;
         const bool wasClean = ! edit->hasChangedSinceSaved();
-        // the picture (quick, here)
-        MemoryBlock image;
-        if (snapshotForPreview)
-            if (auto img = snapshotForPreview(); img.isValid())
-            {
-                MemoryOutputStream o (image, false);
-                PNGImageFormat png; png.writeImageToStream (img, o);
-            }
+        if (snapshotForPreview) p.picture = snapshotForPreview();
         if (wasClean) edit->resetChangedStatus();              // (fitting the picture touched the view, nothing else)
-        if (image.getSize() > 0) lastPreviewImage = image;
-        setAttr (qlTarget, qlImageAttr, lastPreviewImage);
-        if (lastPreviewAudio.getSize() > 0) setAttr (qlTarget, qlAudioAttr, lastPreviewAudio);
-
-        // the mix, on a render thread
-        auto len = edit->getLength().inSeconds();
-        if (len < 0.5) return;
-        qlTmp = engine.getTemporaryFileManager().getTempFile ("quicklook-" + String (Random::getSystemRandom().nextInt (1 << 30)) + ".flac");
-        te::Renderer::Parameters p (*edit);
-        p.destFile = qlTmp;
-        p.audioFormat = engine.getAudioFileFormatManager().getFlacFormat();
-        p.bitDepth = 16;
-        p.sampleRateForAudio = 32000.0;
-        p.blockSizeForAudio = 1024;
-        p.mustRenderInMono = true;
-        p.time = { te::TimePosition(), te::TimePosition::fromSeconds (jmin (30.0, len)) };
-        p.tracksToDo = te::toBitSet (te::getAllTracks (*edit));
-        p.usePlugins = true;
-        p.useMasterPlugins = true;
-        qlJob = te::EditRenderJob::getOrCreateRenderJob (engine, p, false, false, false);
-        if (qlJob != nullptr) qlJob->addListener (this);
+        auto& ts = edit->tempoSequence;
+        p.info.set ("tempo", String (ts.getTempoAt (te::TimePosition()).getBpm(), 1).trimCharactersAtEnd (".0"));
+        auto& sig = ts.getTimeSigAt (te::TimePosition());
+        p.info.set ("sig", String (sig.numerator.get()) + "/" + String (sig.denominator.get()));
+        p.info.set ("key", edit->state.getProperty ("maxKey").toString());
+        int tracks = 0;
+        for (auto t : te::getAllTracks (*edit))
+            if (! t->isMasterTrack() && ! t->isTempoTrack() && ! t->isMarkerTrack() && ! t->isChordTrack() && ! t->isArrangerTrack()) ++tracks;
+        p.info.set ("tracks", tracks);
+        p.info.set ("length", edit->getLength().inSeconds());
+        p.info.set ("saved", String (Time::currentTimeMillis()));   // ms since 1970
+        return p;
     }
 
-    void jobFinished (te::RenderManager::Job& j, bool ok) override
+    // (any thread) the picture as JPEG + the facts, put at the end of the project's tree; no picture: the old one
+    // stays, unless previews are switched off
+    static void putPreview (ValueTree& root, const Preview& p)
     {
-        if (qlJob == nullptr || &j != qlJob.get()) return;
-        qlJob->removeListener (this);
-        qlJob = nullptr;
-        if (ok && qlTmp.existsAsFile())
+        if (! p.picture.isValid())
         {
-            MemoryBlock audio;
-            qlTmp.loadFileAsData (audio);
-            if (audio.getSize() > 0) { lastPreviewAudio = audio; setAttr (qlTarget, qlAudioAttr, audio); }
+            if (! Prefs::flag ("project.quicklook")) root.removeChild (root.getChildWithName (previewID), nullptr);
+            return;
         }
-        qlTmp.deleteFile();
-        if (edit != nullptr && edit->shouldPlay()) edit->getTransport().ensureContextAllocated();   // (the render took it)
+        MemoryOutputStream jpg;
+        JPEGImageFormat fmt; fmt.setQuality (0.82f);
+        if (! fmt.writeImageToStream (p.picture, jpg)) return;
+        root.removeChild (root.getChildWithName (previewID), nullptr);
+        ValueTree v (previewID);
+        for (auto& nv : p.info) v.setProperty (nv.name, nv.value, nullptr);
+        v.setProperty ("w", p.picture.getWidth(), nullptr);
+        v.setProperty ("h", p.picture.getHeight(), nullptr);
+        v.setProperty ("image", Base64::toBase64 (jpg.getData(), jpg.getDataSize()), nullptr);
+        root.appendChild (v, nullptr);
     }
 
-    // play / record / closing: stop making the preview (it is made again after the next save)
-    void cancelQuickLook (bool makeAgainLater = true)
+    // (self-test) what a save would put in the file
+    bool makeQuickLookData (MemoryBlock& image)
     {
-        if (qlJob != nullptr)
-        {
-            qlJob->removeListener (this);
-            qlJob->cancelJob();
-            qlJob = nullptr;
-            qlTmp.deleteFile();
-            if (makeAgainLater && qlTarget.existsAsFile()) qlPending = false;
-        }
-        if (! makeAgainLater) { qlPending = false; qlTimer.stopTimer(); }
-        if (edit != nullptr && edit->shouldPlay() && ! edit->isRendering()) edit->getTransport().ensureContextAllocated();
+        auto p = takePreview();
+        if (! p.picture.isValid()) return false;
+        ValueTree t ("EDIT");
+        putPreview (t, p);
+        auto b64 = t.getChildWithName (previewID).getProperty ("image").toString();
+        MemoryOutputStream o (image, false);
+        return Base64::convertFromBase64 (o, b64) && image.getSize() > 0;
     }
+
+    // (the old background mix is gone; kept so callers need no change)
+    bool quickLookBusy() const { return false; }
+    void cancelQuickLook (bool = true) {}
 
     bool saveAs (const File& f)
     {
         auto target = f.withFileExtension ("maxs");
         target.getParentDirectory().createDirectory();
-        if (! writeTo (target, true)) return false;
+        if (! writeTo (target, true, takePreview())) return false;
         file = target;
-        queueQuickLook (file);
         addRecent (file);
         sendChangeMessage();
         return true;
@@ -781,12 +683,22 @@ private:
     };
     std::unique_ptr<SoloSends> soloSends;
 
-    bool writeTo (const File& f, bool markAsSaved)
+    bool writeTo (const File& f, bool markAsSaved, const Preview& preview = {})
     {
         if (edit == nullptr) return false;
         edit->flushState();
-        te::EditFileOperations ops (*edit);
-        auto ok = ops.writeToFile (f, false);
+        bool ok = false;
+        if (preview.picture.isValid())
+        {
+            auto tree = edit->state.createCopy();
+            putPreview (tree, preview);
+            if (auto xml = tree.createXml()) ok = xml->writeTo (f);
+        }
+        else
+        {
+            te::EditFileOperations ops (*edit);
+            ok = ops.writeToFile (f, false);
+        }
         if (ok && markAsSaved) markSaved();
         return ok;
     }

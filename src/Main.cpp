@@ -797,7 +797,7 @@ public:
                             project.save();
                             Timer::callAfterDelay (6000, [this]
                             {
-                                std::cout << "QLBG preview audio " << (int) project.lastPreviewAudio.getSize() << " bytes, busy " << (project.quickLookBusy() ? 1 : 0)
+                                std::cout << "QLBG preview in the file " << (project.getFile().loadFileAsString().contains ("<MAXPREVIEW") ? 1 : 0) << ", busy " << (project.quickLookBusy() ? 1 : 0)
                                           << ", changed " << (project.hasChanged() ? 1 : 0) << ", rendering " << (project.getEdit().isRendering() ? 1 : 0) << std::endl;
                                 project.getEdit().getTransport().play (false);
                                 Timer::callAfterDelay (300, [this] { std::cout << "QLBG plays after " << (project.getEdit().getTransport().isPlaying() ? 1 : 0) << std::endl; });
@@ -3180,11 +3180,26 @@ public:
             if (auto out = SystemStats::getEnvironmentVariable ("MAXSTUDIO_QLPIC", {}); out.isNotEmpty())
                 { File (out).deleteFile(); FileOutputStream o { File (out) }; PNGImageFormat png; png.writeImageToStream (img, o); }
             bool back = v.startSec == s0 && v.pxPerSec == p0 && v.defaultTrackH == h0;
-            MemoryBlock a, im;
-            project.makeQuickLookData (a, im);
-            check (img.isValid() && img.getWidth() > 200 && back && im.getSize() > 1000,
+            // what a save writes: the picture (JPEG) and the facts inside the project file, read back as Quick Look does
+            auto t00 = Time::getMillisecondCounterHiRes();
+            auto pv = project.takePreview();
+            auto takeMs = Time::getMillisecondCounterHiRes() - t00;
+            auto tree = project.getEdit().state.createCopy();
+            Project::putPreview (tree, pv);
+            auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_ql.maxs");
+            if (auto xml = tree.createXml()) xml->writeTo (f);
+            auto text = f.loadFileAsString();
+            auto at = text.lastIndexOf ("<MAXPREVIEW");
+            MemoryOutputStream jpg;
+            bool decoded = false;
+            if (auto back2 = parseXML (f))
+                if (auto* pe = back2->getChildByName ("MAXPREVIEW"))
+                    decoded = Base64::convertFromBase64 (jpg, pe->getStringAttribute ("image")) && JPEGImageFormat().loadFrom (jpg.getData(), jpg.getDataSize()).isValid();
+            f.deleteFile();
+            check (img.isValid() && img.getWidth() > 200 && back && at > 0 && decoded && takeMs < 400,
                    "Quick Look: arrangement picture " + String (img.getWidth()) + "x" + String (img.getHeight()) + ", view put back " + String (back ? "yes" : "NO")
-                   + ", preview audio " + String ((int) a.getSize() / 1024) + " KB");
+                   + ", in the project file " + String ((int) jpg.getDataSize() / 1024) + " KB JPEG at its end " + String (at > 0 && text.length() - text.indexOf (at, "/>") < 64 ? "yes" : "NO")
+                   + ", taken in " + String (takeMs, 0) + " ms");
         }
         // Settings: pan law in the engine (centre level for each law), project override, reset, search, migration
         {
