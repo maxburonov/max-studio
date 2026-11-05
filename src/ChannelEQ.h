@@ -330,6 +330,81 @@ namespace ChannelEQ
 
     //==========================================================================
     // the audio part, on its own (the plugin and the self-test use it)
+    // Linear Phase: the static bands as one long symmetric FIR (no phase shift at all, the same delay at every frequency),
+    // made from the curve itself; left / right in one stereo convolution, Mid / Side bands in a second one when there are any
+    struct LinearStage
+    {
+        static int sizeFor (double sr) { return sr > 100000.0 ? 32768 : sr > 50000.0 ? 16384 : 8192; }
+        int N = 8192;
+        dsp::Convolution lr, ms;
+        std::atomic<bool> msOn { false }, ready { false };
+        void prepare (double sr, int maxBlock)
+        {
+            N = sizeFor (sr);
+            const dsp::ProcessSpec spec { sr, (uint32) jmax (2048, maxBlock), 2 };
+            lr.prepare (spec); ms.prepare (spec);
+        }
+        void reset() { lr.reset(); ms.reset(); }
+        int latency() const { return N / 2; }
+
+        // magnitude (linear) at FFT bins -> a windowed, centred FIR
+        static AudioBuffer<float> design (const std::vector<std::vector<float>>& mags, int N)
+        {
+            AudioBuffer<float> ir ((int) mags.size(), N);
+            dsp::FFT fft ((int) std::round (std::log2 (N)));
+            std::vector<float> buf ((size_t) N * 2);
+            for (int c = 0; c < (int) mags.size(); ++c)
+            {
+                std::fill (buf.begin(), buf.end(), 0.0f);
+                for (int k = 0; k <= N / 2; ++k) { buf[(size_t) (2 * k)] = mags[(size_t) c][(size_t) k]; buf[(size_t) (2 * k + 1)] = 0.0f; }
+                fft.performRealOnlyInverseTransform (buf.data());          // zero phase: a symmetric impulse around 0
+                for (int i = 0; i < N; ++i)
+                {
+                    const int src = (i + N / 2) % N;                          // centre it: N/2 samples of delay
+                    const float w = 0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * (float) i / (float) N);
+                    ir.setSample (c, i, buf[(size_t) src] * w);
+                }
+            }
+            return ir;
+        }
+        void load (AudioBuffer<float>&& lrIr, AudioBuffer<float>* msIr, double sr)
+        {
+            lr.loadImpulseResponse (std::move (lrIr), sr, dsp::Convolution::Stereo::yes, dsp::Convolution::Trim::no, dsp::Convolution::Normalise::no);
+            if (msIr != nullptr) ms.loadImpulseResponse (std::move (*msIr), sr, dsp::Convolution::Stereo::yes, dsp::Convolution::Trim::no, dsp::Convolution::Normalise::no);
+            msOn = msIr != nullptr;
+            ready = true;
+        }
+        void process (float* const* ch, int nch, int n)
+        {
+            for (int st = 0; st < n; st += 2048)
+            {
+                float* part[2] = { ch[0] + st, nch > 1 ? ch[1] + st : nullptr };
+                processPart (part, nch, jmin (2048, n - st));
+            }
+        }
+        void processPart (float* const* ch, int nch, int n)
+        {
+            float* p[2] = { ch[0], nch > 1 ? ch[1] : ch[0] };
+            {
+                dsp::AudioBlock<float> blk (p, (size_t) jmin (2, nch), (size_t) n);
+                lr.process (dsp::ProcessContextReplacing<float> (blk));
+            }
+            if (msOn.load() && nch > 1)
+            {
+                for (int i = 0; i < n; ++i) { const float m = 0.5f * (p[0][i] + p[1][i]), sd = 0.5f * (p[0][i] - p[1][i]); p[0][i] = m; p[1][i] = sd; }
+                dsp::AudioBlock<float> blk (p, 2, (size_t) n);
+                ms.process (dsp::ProcessContextReplacing<float> (blk));
+                for (int i = 0; i < n; ++i) { const float m = p[0][i], sd = p[1][i]; p[0][i] = m + sd; p[1][i] = m - sd; }
+            }
+            else if (msOn.load())
+            {
+                // mono: no sides; the Mid bands still apply (after a matching delay, through the same kind of filter)
+                dsp::AudioBlock<float> blk (p, 1, (size_t) n);
+                ms.process (dsp::ProcessContextReplacing<float> (blk));
+            }
+        }
+    };
+
     struct Core
     {
         void prepare (double sampleRate)
@@ -370,7 +445,8 @@ namespace ChannelEQ
                 float* c1 = numChannels > 1 ? ch[1] + start : nullptr;
                 float dryL[chunk], dryR[chunk];
                 if (solo >= 0) { std::copy (c0, c0 + n, dryL); if (c1) std::copy (c1, c1 + n, dryR); }
-                for (int b = 0; b < numBands; ++b) processBand (b, c0, c1, n);
+                for (int b = 0; b < numBands; ++b)
+                    if (! (linear && current[(size_t) b].mode == staticMode)) processBand (b, c0, c1, n);    // (static bands: in the FIR)
                 if (solo >= 0)
                 {
                     // solo: just what the band listens to, from the dry signal
@@ -386,6 +462,7 @@ namespace ChannelEQ
                 }
                 lastOutGain = g;
             }
+            if (linear && lin.ready.load()) lin.process (ch, numChannels, numSamples);
             if (spectral.isActive()) spectral.process (ch, numChannels, numSamples);
             // denormals: the states die down to exactly nothing in silence
             for (auto& b : state) for (auto& c : b) for (auto& z : c) { if (std::abs (z.z1) < 1.0e-20) z.z1 = 0; if (std::abs (z.z2) < 1.0e-20) z.z2 = 0; }
@@ -394,6 +471,8 @@ namespace ChannelEQ
         int activeSections() const { int n = 0; for (int b = 0; b < numBands; ++b) n += nsec[b]; return n; }
         float dynamicNow (int band) const { return dyn[(size_t) band].move; }
         SpectralStage spectral;
+        LinearStage lin;
+        bool linear = false;            // set from the plugin (the message thread loads the FIR first)
 
     private:
         static constexpr int chunk = 32;
@@ -527,7 +606,7 @@ namespace ChannelEQ
 }
 
 //==============================================================================
-class ChannelEQPlugin : public te::Plugin
+class ChannelEQPlugin : public te::Plugin, private Timer
 {
 public:
     static const char* getPluginName() { return "Max EQ"; }
@@ -582,14 +661,17 @@ public:
         }
         outputValue.referTo (state, "outputGain", um, 0.0f);
         autoGainValue.referTo (state, "autoGain", um, false);
+        linearValue.referTo (state, "linearPhase", um, false);
         outputParam = addParam ("outputGain", "Output Gain", { -24.0f, 24.0f }, db, num);
         outputParam->attachToCurrentValue (outputValue);
-        lastLatency = core.usesSpectral();
+        lastLatency = latencyNow();
         state.addListener (&latencyWatch);
+        startTimerHz (15);
     }
 
     ~ChannelEQPlugin() override
     {
+        stopTimer();
         state.removeListener (&latencyWatch);
         notifyListenersOfDeletion();
         for (auto p : getAutomatableParameters()) p->detachFromCurrentValue();
@@ -601,8 +683,13 @@ public:
     String getSelectableDescription() override          { return getName(); }
     BusLayout getBusses() const override                { return BusLayout::singlePassThrough(); }
     bool needsConstantBufferSize() override             { return false; }
-    double getLatencySeconds() override                 { return usesSpectral() ? ChannelEQ::SpectralStage::latency / sampleRate : 0.0; }
-    double getTailLength() const override               { return usesSpectral() ? ChannelEQ::SpectralStage::latency / sampleRate : 0.0; }
+    double getLatencySeconds() override                 { return latencyNow() / sampleRate; }
+    double getTailLength() const override               { return latencyNow() / sampleRate; }
+    // the delay this EQ adds now (samples): the spectral stage, and the FIR in Linear Phase
+    int latencyNow() const
+    {
+        return (usesSpectral() ? ChannelEQ::SpectralStage::latency : 0) + (linearValue.get() ? ChannelEQ::LinearStage::sizeFor (sampleRate) / 2 : 0);
+    }
 
     bool usesSpectral() const
     {
@@ -619,6 +706,9 @@ public:
         sampleRate = info.sampleRate;
         pull();
         core.prepare (info.sampleRate);
+        core.lin.prepare (info.sampleRate, info.blockSizeSamples);
+        linearHash = 0;
+        if (linearValue.get()) buildLinear();
     }
     void deinitialise() override {}
     void reset() override { core.reset(); }
@@ -679,7 +769,7 @@ public:
             const String id ("b" + String (b));
             if (! v.hasProperty (id + "used") && v.hasProperty (id + "on")) x.used.setValue (true, nullptr);
         }
-        te::copyPropertiesToCachedValues (v, outputValue, autoGainValue);
+        te::copyPropertiesToCachedValues (v, outputValue, autoGainValue, linearValue);
         for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
     }
 
@@ -702,12 +792,13 @@ public:
             auto& v = values[(size_t) b];
             if (v.used.get()) continue;
             auto& p = params[(size_t) b];
-            const int shape = freq < 32.0f ? ChannelEQ::lowCut : freq > 15000.0f ? ChannelEQ::highCut : ChannelEQ::bell;
+            // the ends: a low cut at the very bottom, a high shelf (air) from 14 kHz, a bell in between
+            const int shape = freq < 32.0f ? ChannelEQ::lowCut : freq >= 14000.0f ? ChannelEQ::highShelf : ChannelEQ::bell;
             v.used = true; v.shape = shape; v.stereo = 0; v.mode = 0;
             p.on->setParameter (1.0f, sendNotification);
             p.freq->setParameter (jlimit (20.0f, 20000.0f, freq), sendNotification);
             p.gain->setParameter (ChannelEQ::isCut (shape) ? 0.0f : jlimit (-24.0f, 24.0f, gainDb), sendNotification);
-            p.q->setParameter (ChannelEQ::isCut (shape) ? 0.71f : 1.0f, sendNotification);
+            p.q->setParameter (shape == ChannelEQ::bell ? 1.0f : 0.71f, sendNotification);
             p.slope->setParameter (2.0f, sendNotification);
             p.threshold->setParameter (-24.0f, sendNotification);
             p.range->setParameter (-6.0f, sendNotification);
@@ -809,7 +900,7 @@ public:
 private:
     ChannelEQ::Core core;
     double sampleRate = 44100.0;
-    bool lastLatency = false;
+    int lastLatency = 0;
 
     // a Spectral band switched on / off changes the plugin's delay: the engine is told (the graph is rebuilt)
     struct LatencyWatch : public ValueTree::Listener
@@ -819,8 +910,9 @@ private:
         void valueTreePropertyChanged (ValueTree&, const Identifier& id) override
         {
             auto s = id.toString();
-            if (! (s.endsWith ("mode") || s.endsWith ("on") || s.endsWith ("shape") || s.endsWith ("used"))) return;
-            const bool now = owner.usesSpectral();
+            if (! (s.endsWith ("mode") || s.endsWith ("on") || s.endsWith ("shape") || s.endsWith ("used") || s == "linearPhase")) return;
+            if (s == "linearPhase" && owner.linearValue.get()) owner.buildLinear (true);
+            const int now = owner.latencyNow();
             if (now == owner.lastLatency) return;
             owner.lastLatency = now;
             MessageManager::callAsync ([p = te::Plugin::Ptr (&owner)] { p->edit.restartPlayback(); });
@@ -844,7 +936,62 @@ private:
         core.setOutputDb (outputParam->getCurrentValue());
         core.setAutoGain (autoGainValue.get());
         core.setSolo (soloBand.load());
+        core.linear = linearValue.get() && core.lin.ready.load();
     }
+
+    //==========================================================================
+public:
+    // Linear Phase: the FIR is made here (message thread) whenever the static bands change, then handed to the convolution
+    CachedValue<bool> linearValue;
+    int64 linearHash = 0;
+    void timerCallback() override { if (linearValue.get()) buildLinear(); }
+    void buildLinear (bool force = false)
+    {
+        const auto all = bands();
+        int64 h = 17;
+        bool anyMS = false;
+        for (auto& b : all)
+            if (b.on && b.mode == ChannelEQ::staticMode)
+            {
+                h = h * 31 + b.shape; h = h * 31 + (int64) (b.freq * 10); h = h * 31 + (int64) (b.gainDb * 100); h = h * 31 + (int64) (b.q * 1000);
+                h = h * 31 + b.slope; h = h * 31 + b.stereo;
+                anyMS = anyMS || b.stereo == ChannelEQ::mid || b.stereo == ChannelEQ::side;
+            }
+        h = h * 31 + (int64) sampleRate;
+        if (! force && h == linearHash && core.lin.ready.load()) return;
+        linearHash = h;
+        const int N = ChannelEQ::LinearStage::sizeFor (sampleRate);
+        // each static band's sections once, then the response at every bin for the four placements
+        std::vector<std::vector<float>> mags (4, std::vector<float> ((size_t) N / 2 + 1, 1.0f));
+        std::vector<std::complex<double>> hh[4];
+        for (auto& x : hh) x.assign ((size_t) N / 2 + 1, { 1.0, 0.0 });
+        for (auto& b : all)
+        {
+            if (! b.on || b.mode != ChannelEQ::staticMode) continue;
+            ChannelEQ::Coeffs c[4];
+            const int ns = ChannelEQ::sectionsFor (b, sampleRate, c);
+            if (ns == 0) continue;
+            const int targets[4] = { b.stereo == ChannelEQ::stereo || b.stereo == ChannelEQ::left, b.stereo == ChannelEQ::stereo || b.stereo == ChannelEQ::right,
+                                     b.stereo == ChannelEQ::mid, b.stereo == ChannelEQ::side };
+            for (int k = 0; k <= N / 2; ++k)
+            {
+                const double w = MathConstants<double>::twoPi * jmax (1, k) / N;
+                std::complex<double> r (1.0, 0.0);
+                for (int i = 0; i < ns; ++i) r *= ChannelEQ::responseOf (c[i], w);
+                for (int t = 0; t < 4; ++t) if (targets[t]) hh[t][(size_t) k] *= r;
+            }
+        }
+        for (int t = 0; t < 4; ++t)
+            for (int k = 0; k <= N / 2; ++k) mags[(size_t) t][(size_t) k] = (float) std::abs (hh[t][(size_t) k]);
+        auto lr = ChannelEQ::LinearStage::design ({ mags[0], mags[1] }, N);
+        if (anyMS)
+        {
+            auto ms = ChannelEQ::LinearStage::design ({ mags[2], mags[3] }, N);
+            core.lin.load (std::move (lr), &ms, sampleRate);
+        }
+        else core.lin.load (std::move (lr), nullptr, sampleRate);
+    }
+private:
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChannelEQPlugin)
 };
@@ -890,6 +1037,8 @@ public:
         redoB = t.removeFromRight (30); t.removeFromRight (6);
         undoB = t.removeFromRight (30); t.removeFromRight (10);
         analyzerBox = t.removeFromRight (150);
+        t.removeFromRight (10);
+        phaseBox = t.removeFromRight (140);
         r.removeFromTop (14);
         auto bottom = r.removeFromBottom (178 + 16).withTrimmedBottom (16).reduced (18, 0);
         outPanel = bottom.removeFromRight (250).toFloat();
@@ -922,8 +1071,9 @@ public:
 
         // ---- top bar
         g.setColour (Colour (line)); g.fillRect (top.withTop (top.getBottom() - 1));
-        iconButton (g, prevB, "<");
-        iconButton (g, nextB, ">");
+        const Colour teal (0xff2fd6b4);
+        MaxLook::iconButton (g, prevB, MaxLook::Icon::prev, false, teal, hoverOf (prevB));
+        MaxLook::iconButton (g, nextB, MaxLook::Icon::next, false, teal, hoverOf (nextB));
         cardFill (g, presetB, 10.0f, Colour (0x0affffff));
         g.setColour (text); g.setFont (FontOptions (UI::fs (12.5f)));
         g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetB.reduced (12, 0), Justification::centredLeft, true);
@@ -940,9 +1090,10 @@ public:
         }
         const int am = plugin.analyzerMode.load();
         anRects = segmented (g, analyzerBox, { "Off", "Pre", "Post" }, am == 0 ? 0 : (am == 2 ? 1 : 2));
-        iconButton (g, undoB, String (juce::CharPointer_UTF8 ("\xe2\x86\xb6")));
-        iconButton (g, redoB, String (juce::CharPointer_UTF8 ("\xe2\x86\xb7")));
-        iconButton (g, powerB, String (juce::CharPointer_UTF8 ("\xe2\x8f\xbb")), plugin.isEnabled());
+        phaseRects = segmented (g, phaseBox, { "Natural", "Linear" }, plugin.linearValue.get() ? 1 : 0);
+        MaxLook::iconButton (g, undoB, MaxLook::Icon::undo, false, teal, hoverOf (undoB));
+        MaxLook::iconButton (g, redoB, MaxLook::Icon::redo, false, teal, hoverOf (redoB));
+        MaxLook::iconButton (g, powerB, MaxLook::Icon::power, plugin.isEnabled(), teal, hoverOf (powerB));
 
         // ---- graph
         auto gr = graph.toFloat();
@@ -982,19 +1133,24 @@ public:
             // analyzer: a soft white fill
             if (am > 0 && ! spectrum.empty())
             {
-                Path sp;
+                // a clean dark spectrum: one smooth line (through the midpoints), a faint fill fading to the floor
                 const int n = (int) spectrum.size();
-                sp.startNewSubPath (gr.getX(), gr.getBottom());
-                for (int i = 0; i < n; ++i)
+                auto yOf = [&] (int i) { return gr.getBottom() - (gr.getHeight() - 30.0f) * jlimit (0.0f, 1.0f, (spectrum[(size_t) jlimit (0, n - 1, i)] + 84.0f) / 84.0f); };
+                auto xOf = [&] (int i) { return gr.getX() + gr.getWidth() * (float) i / (float) (n - 1); };
+                Path edge;
+                edge.startNewSubPath (xOf (0), yOf (0));
+                for (int i = 1; i < n; ++i)
                 {
-                    const float x = gr.getX() + gr.getWidth() * (float) i / (float) (n - 1);
-                    const float y = gr.getBottom() - (gr.getHeight() - 30.0f) * jlimit (0.0f, 1.0f, (spectrum[(size_t) i] + 84.0f) / 84.0f);
-                    sp.lineTo (x, y);
+                    const float mx = 0.5f * (xOf (i - 1) + xOf (i)), my = 0.5f * (yOf (i - 1) + yOf (i));
+                    edge.quadraticTo (xOf (i - 1), yOf (i - 1), mx, my);
                 }
-                sp.lineTo (gr.getRight(), gr.getBottom()); sp.closeSubPath();
-                g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.16f), 0, gr.getY() + gr.getHeight() * 0.3f, Colours::white.withAlpha (0.0f), 0, gr.getBottom(), false));
+                edge.lineTo (xOf (n - 1), yOf (n - 1));
+                Path sp (edge);
+                sp.lineTo (gr.getRight(), gr.getBottom()); sp.lineTo (gr.getX(), gr.getBottom()); sp.closeSubPath();
+                g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.075f), 0, gr.getY() + gr.getHeight() * 0.25f, Colours::white.withAlpha (0.0f), 0, gr.getBottom(), false));
                 g.fillPath (sp);
-                g.setColour (Colours::white.withAlpha (0.20f)); g.strokePath (sp, PathStrokeType (1.0f));
+                g.setColour (Colours::white.withAlpha (0.05f)); g.strokePath (edge, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+                g.setColour (Colours::white.withAlpha (0.30f)); g.strokePath (edge, PathStrokeType (1.1f, PathStrokeType::curved, PathStrokeType::rounded));
             }
             const int steps = jmax (64, (int) gr.getWidth() / 2);
             auto curve = [&] (int only, const float* extra)
@@ -1288,6 +1444,14 @@ public:
         }
         if (presetB.contains (pos)) { showPresetMenu(); return; }
         for (int i = 0; i < abRects.size(); ++i) if (abRects[i].contains (pos)) { plugin.switchAB (i); selected = -1; repaint(); return; }
+        for (int i = 0; i < phaseRects.size(); ++i)
+            if (phaseRects[i].contains (pos))
+            {
+                // Linear: no phase shift (for the master, parallel paths, drum buses), at the cost of a delay the engine makes up
+                um.beginNewTransaction ("Max EQ Phase");
+                plugin.linearValue = i == 1;
+                repaint(); return;
+            }
         for (int i = 0; i < anRects.size(); ++i)
             if (anRects[i].contains (pos))
             {
@@ -1458,9 +1622,9 @@ private:
     {
         ChannelEQ::BandParams b;
         b.freq = (float) jlimit (20.0, 20000.0, xToFreq (pos.x));
-        b.shape = b.freq < 32.0f ? ChannelEQ::lowCut : b.freq > 15000.0f ? ChannelEQ::highCut : ChannelEQ::bell;
+        b.shape = b.freq < 32.0f ? ChannelEQ::lowCut : b.freq >= 14000.0f ? ChannelEQ::highShelf : ChannelEQ::bell;
         b.gainDb = ChannelEQ::isCut (b.shape) ? 0.0f : (float) jlimit (-24.0, 24.0, yToDb (pos.y));
-        b.q = ChannelEQ::isCut (b.shape) ? 0.71f : 1.0f;
+        b.q = b.shape == ChannelEQ::bell ? 1.0f : 0.71f;
         b.slope = 2;
         return b;
     }
@@ -1484,6 +1648,7 @@ private:
     std::array<te::AutomatableParameter*, 6> knobSlotParam {};
     std::array<Rectangle<float>, 6> knobSlotRect {};
     double wheelUntil = 0; te::AutomatableParameter* wheelParam = nullptr;
+    float hoverOf (Rectangle<float> r) const { return r.contains (mousePos) ? 1.0f : 0.0f; }
     float easedKnob (int slot, float target)
     {
         knobTarget[(size_t) slot] = target;
@@ -1510,8 +1675,8 @@ private:
     ChannelEQPlugin& plugin;
     ComponentBoundsConstrainer constrainer;
     Rectangle<int> top, graph;
-    Rectangle<float> prevB, nextB, presetB, abBox, analyzerBox, undoB, redoB, powerB, bandPanel, outPanel, autoGainB, outKnob;
-    Array<Rectangle<float>> abRects, anRects, modeRects, stereoRects;
+    Rectangle<float> prevB, nextB, presetB, abBox, analyzerBox, phaseBox, undoB, redoB, powerB, bandPanel, outPanel, autoGainB, outKnob;
+    Array<Rectangle<float>> abRects, anRects, phaseRects, modeRects, stereoRects;
     struct KnobHit { Rectangle<float> area; te::AutomatableParameter* param; };
     Array<KnobHit> knobRects;
     struct BarItem { Rectangle<float> area; int id; };
@@ -1520,7 +1685,7 @@ private:
     struct Drag { int band = -1; bool qMode = false; float startY = 0, startNorm = 0; te::AutomatableParameter* param = nullptr; } drag;
     int64 lastHash = 0;
     std::array<float, 64> spectralShown {};
-    static constexpr int fftOrder = 12, fftSize = 1 << fftOrder;
+    static constexpr int fftOrder = 13, fftSize = 1 << fftOrder;
     dsp::FFT fft { fftOrder };
     std::vector<float> ring = std::vector<float> ((size_t) fftSize, 0.0f);
     int ringPos = 0;
@@ -1760,14 +1925,31 @@ private:
         fft.performFrequencyOnlyForwardTransform (buf.data());
         const double sr = rate();
         const float norm = 2.0f / (fftSize * 0.5f);
+        // the power in 1/6 octave around each column (a natural, ear-like curve rather than single FFT bins),
+        // tilted 4.5 dB / octave so a balanced mix reads flat
+        std::vector<float> now ((size_t) cols);
         for (int c = 0; c < cols; ++c)
         {
-            const double f0 = 20.0 * std::pow (1000.0, (double) c / cols), f1 = 20.0 * std::pow (1000.0, (double) (c + 1) / cols);
-            int b0 = jlimit (1, fftSize / 2 - 1, (int) std::floor (f0 / sr * fftSize)), b1 = jlimit (b0, fftSize / 2 - 1, (int) std::ceil (f1 / sr * fftSize));
-            float m = 0; for (int b = b0; b <= b1; ++b) m = jmax (m, buf[(size_t) b]);
-            const float db = Decibels::gainToDecibels (m * norm, -120.0f) + 3.0f * (float) std::log2 (jmax (20.0, f0) / 1000.0);
+            const double fc = 20.0 * std::pow (1000.0, (c + 0.5) / cols);
+            const double lo = fc / std::pow (2.0, 1.0 / 12.0), hi = fc * std::pow (2.0, 1.0 / 12.0);
+            const double bLo = lo / sr * fftSize, bHi = hi / sr * fftSize;
+            int b0 = jlimit (1, fftSize / 2 - 1, (int) std::floor (bLo)), b1 = jlimit (b0, fftSize / 2 - 1, (int) std::ceil (bHi));
+            double e = 0, wsum = 0;
+            for (int b = b0; b <= b1; ++b)
+            {
+                const double x = (b - 0.5 * (bLo + bHi)) / jmax (0.5, 0.5 * (bHi - bLo));       // a soft (raised cosine) window
+                const double w = std::abs (x) >= 1.0 ? 0.15 : 0.5 + 0.5 * std::cos (MathConstants<double>::pi * x);
+                e += w * (double) buf[(size_t) b] * buf[(size_t) b]; wsum += w;
+            }
+            const float mag = (float) std::sqrt (e / jmax (1.0e-9, wsum));
+            now[(size_t) c] = Decibels::gainToDecibels (mag * norm, -120.0f) + 4.5f * (float) std::log2 (fc / 1000.0);
+        }
+        // calm ballistics: it rises quickly and settles back slowly (about 12 dB a second), like a good meter
+        for (int c = 0; c < cols; ++c)
+        {
             auto& v = spectrum[(size_t) c];
-            v = db > v ? v + (db - v) * 0.6f : jmax (db, v - 1.2f);
+            const float db = now[(size_t) c];
+            v = db > v ? v + (db - v) * 0.45f : jmax (db, v - 0.4f);
         }
         return true;
     }

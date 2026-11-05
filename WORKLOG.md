@@ -854,3 +854,7 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   Opto (LA-2A Gray / White 2A) attack 9-24 ms, release 70-195 ms, 2- va 3-garmonika teng (~-50 dB), yumshoq tizza -21 dBFS dan;
   Bus (bx_townhouse / IK Bus Compressor) attack ~10 ms, release 110-135 ms, toza (2-garm. -60..-72); LA-3A attack 5, release 48 ms.
   Max Comp maketi SLIMZ uslubida qayta chizildi (comp2.png): to'lqin lentalari + GR, xarakter pill qatori, suyuq AMOUNT shari, pill slayderlar.
+- 2026-11-05: Max EQ: >= 14 kHz da High Shelf; Linear Phase (LinearStage: dsp::Convolution, kriv magnitudasidan oyna (Hann) bilan
+  markazlangan FIR, L/R va M/S bosqichlari, xabar oqimida 15 Hz da qayta quriladi, latencyNow() = spectral + N/2); oynada
+  Natural | Linear; vektor ikonlar. Self-test: impuls N/2 da, simmetrik 0.000 %, 1 kHz +6.00 dB, 100 Hz 0.07, 10 kHz 0.05.
+  Analizator: 8192 FFT, 1/6 okt. energiya, 4.5 dB/okt, ko'tarilish 0.45 / tushish 0.4 dB kadrda, midpoint-quadratic chiziq.

@@ -2948,6 +2948,41 @@ public:
                 if (p) p->deleteFromParent();
             }
         }
+        // 1b2. Max EQ Linear Phase: the FIR has the curve's gain and no phase shift (a symmetric impulse, N/2 late)
+        {
+            const double sr = 48000.0;
+            const int N = ChannelEQ::LinearStage::sizeFor (sr);
+            ChannelEQ::BandParams bell; bell.on = true; bell.shape = ChannelEQ::bell; bell.freq = 1000; bell.gainDb = 6; bell.q = 1.0f;
+            ChannelEQ::Coeffs c[4]; const int ns = ChannelEQ::sectionsFor (bell, sr, c);
+            std::vector<float> mag ((size_t) N / 2 + 1);
+            for (int k = 0; k <= N / 2; ++k)
+            {
+                std::complex<double> r (1.0, 0.0);
+                for (int i = 0; i < ns; ++i) r *= ChannelEQ::responseOf (c[i], MathConstants<double>::twoPi * jmax (1, k) / N);
+                mag[(size_t) k] = (float) std::abs (r);
+            }
+            ChannelEQ::LinearStage st; st.prepare (sr, 512);
+            st.load (ChannelEQ::LinearStage::design ({ mag, mag }, N), nullptr, sr);
+            // the convolution takes its new impulse on a background thread: run silence until it is in
+            std::vector<float> l (512, 0.0f), r (512, 0.0f);
+            for (int k = 0; k < 40; ++k) { float* ch[2] = { l.data(), r.data() }; st.process (ch, 2, 512); Thread::sleep (10); }
+            const int len = N * 2;
+            std::vector<float> x ((size_t) len, 0.0f), y ((size_t) len, 0.0f); x[0] = 1.0f; y[0] = 1.0f;
+            for (int p0 = 0; p0 < len; p0 += 512) { float* ch[2] = { x.data() + p0, y.data() + p0 }; st.process (ch, 2, jmin (512, len - p0)); }
+            int peak = 0; for (int i = 0; i < len; ++i) if (std::abs (x[(size_t) i]) > std::abs (x[(size_t) peak])) peak = i;
+            double asym = 0, tot = 0;
+            for (int d = 1; d < N / 2 - 1; ++d) { asym += std::abs (x[(size_t) (peak + d)] - x[(size_t) (peak - d)]); tot += std::abs (x[(size_t) (peak + d)]); }
+            auto gainAt = [&] (double f)
+            {
+                double re = 0, im = 0;
+                for (int i = 0; i < N; ++i) { const double w = MathConstants<double>::twoPi * f * i / sr; re += x[(size_t) i] * std::cos (w); im -= x[(size_t) i] * std::sin (w); }
+                return 20.0 * std::log10 (std::sqrt (re * re + im * im) + 1e-12);
+            };
+            const double g1k = gainAt (1000.0), g100 = gainAt (100.0), g10k = gainAt (10000.0);
+            check (peak == N / 2 && asym < tot * 0.01 + 1e-9 && std::abs (g1k - 6.0) < 0.3 && std::abs (g100) < 0.4 && std::abs (g10k) < 0.4,
+                   "Max EQ Linear Phase: impulse centred at " + String (peak) + " (N/2 = " + String (N / 2) + "), symmetric (" + String (asym / jmax (1e-9, tot) * 100.0, 3)
+                   + " %), 1 kHz " + String (g1k, 2) + " dB, 100 Hz " + String (g100, 2) + " dB, 10 kHz " + String (g10k, 2) + " dB");
+        }
         // 1c. Max Verb: measured decay, damping, mix, duck, freeze, stereo, CPU
         {
             const double vsr = 48000.0;

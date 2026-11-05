@@ -258,3 +258,7 @@
 69. [x] Max EQ animatsiyasi: spektr toza qorong'i (animatsiyasiz); faqat knoblar: silliq o'tish (band / preset / A-B), hover, burashda nur.
 70. [ ] SLIMZ Chain X'dan: ingichka halqa knoblar (uchida nuqta), "suyuqlik" to'ladigan doira knob (Amount/Mix), siljiydigan GR / to'lqin grafigi (kompressor, limiter, Vocal Rider), modul kartalari zanjiri (Vocal Chain Assistant).
 71. [ ] Max Comp (vokal kompressori): FET / Opto / Tube / Bus / Clean xarakterlari (Plugin Lab o'lchovlari: 1176, LA-2A, Sta-Level, SSL G, API 2500, 33609, Distressor...), "suyuqlik" AMOUNT, siljiydigan GR grafigi, Ratio, Attack, Release (Auto), Mix, Sidechain HP, Auto Gain, De-ess, Vintage drive, Smart "Listen & set" — maket ko'rsatildi (comp.png).
+72. [x] Max EQ: 14 kHz dan yuqorida qo'shilgan band = High Shelf (bell emas), kursor soyasi ham.
+73. [x] Max EQ: Linear Phase (Natural / Linear) — statik bandlar 8192 (48 kHz; 96 kHz da 16384) nuqtali simmetrik FIR, M/S alohida, kechikish DAW'ga aytiladi; dinamik / spectral bandlar o'z yo'lida.
+74. [x] Max EQ spektri tabiiyroq: 8192 FFT, 1/6 oktava energiya silliqlash, 4.5 dB/okt og'ish, sokin ballistika, toza silliq chiziq.
+75. [ ] Max Comp: tepada haqiqiy signal (kirgan xira, chiqqan yorqin) + GR tepadan, threshold chiziqlari (comp3.png) — tasdiq kutilmoqda.
