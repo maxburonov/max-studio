@@ -704,3 +704,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   butun modelni Neural Engine'ga olsin; Linux CPU'da ham 12.7 -> 10.8 s), birinchi ishlatishda CPU va Neural Engine bir
   bo'lak bilan o'lchanib tezrog'i tanlanadi (eslab qolinadi), pastki o'ngda progress paneli (qolgan vaqt, Cancel),
   xato sababi status'da. Master strip slotlari treklardagidek to'q qatorlar + "+".
+- 2026-11-05: Logic'dagidek kutish oynasi (src/JobProgress.h): har qanday kutishda asosiy oyna tepasida markazda kichik
+  panel — ish nomi, hozirgi qadam, progress (uzunligi noma'lum bo'lsa yurib turuvchi chiziq), qolgan vaqt yoki o'tgan
+  vaqt, mumkin bo'lsa Cancel; bir nechta ish ustma-ust. Barcha runInBackground ishlari avtomatik (AI nomlash fayl bo'yicha,
+  audio -> MIDI Basic Pitch foizi bilan, model yuklash MB bilan, Stem Splitter: model yuklash / ajratish / yozish
+  qadamlari, Cancel), akkord tahlili foizi bilan; ekranni ushlaydigan ishlar (loyiha ochish, freeze) oldindan chiziladi.

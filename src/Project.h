@@ -159,8 +159,14 @@ public:
         markSaved();
     }
 
+    // a wait that holds the screen: the main window shows its progress panel meanwhile
+    std::function<void (const String& what, const String& step)> beginWait;
+    std::function<void()> endWait;
+
     bool openProject (const File& f)
     {
+        if (beginWait) beginWait ("Opening " + f.getFileNameWithoutExtension(), "Reading the project, loading its plugins and audio");
+        struct End { std::function<void()>& f; ~End() { if (f) f(); } } end { endWait };
         if (! f.existsAsFile()) return false;
 
         StartupLog::stage ("open " + f.getFileName() + ": reading + plugins");

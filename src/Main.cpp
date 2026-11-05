@@ -20,6 +20,7 @@
 #include "QuickActions.h"
 #include "Comping.h"
 #include "AudioToMidi.h"
+#include "JobProgress.h"
 #include "AI.h"
 #include "AIGen.h"
 #include "Stream.h"
@@ -90,6 +91,14 @@ public:
             gpu->attachTo (*this);
         }
        #endif
+        addChildComponent (jobsOverlay);
+        project.beginWait = [this] (const String& what, const String& step)
+        {
+            holdJob = Jobs::start (what, step);
+            jobsOverlay.setBounds (getLocalBounds());
+            jobsOverlay.refreshNow();
+        };
+        project.endWait = [this] { Jobs::finish (holdJob); holdJob = 0; };
         addAndMakeVisible (top);
         addAndMakeVisible (sideStrip);
         addAndMakeVisible (regionInspector);
@@ -780,6 +789,13 @@ public:
                 });
                 // Quick Look in the background: save returns at once, play during the preview render still plays,
                 // the preview is made when idle, and the project stays "saved"
+                // the progress panels: a job with a length (Cancel) and one without
+                if (shot.contains ("jobs"))
+                {
+                    auto a = Jobs::start ("Stem Splitter: Seninle  (3:32)", "Separating vocals and instrumental on the Neural Engine", true);
+                    Jobs::update (a, 0.42f);
+                    Jobs::start ("Reading chords", "Splitting off the vocals, then listening to the harmony");
+                }
                 if (shot.contains ("qlbg")) Timer::callAfterDelay (1500, [this]
                 {
                     auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("qlbg/QL Test.maxs");
@@ -1926,6 +1942,8 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
+        jobsOverlay.setBounds (r);
+        jobsOverlay.topInset = topH + (toolbarVisible ? 34 : 0) + 14;
         top.setBounds (r.removeFromTop (topH));
         if (toolbarVisible) toolbar->setBounds (r.removeFromTop (34));
         r.removeFromBottom (statusH);
@@ -2356,14 +2374,21 @@ public:
     // heavy work off the UI thread: `work` runs on its own thread (it must not touch the edit), `done` back on the
     // message thread - only if the same project is still open
     // done: only if the same project is still open; always: in any case (clearing "busy" flags, panels)
-    void runInBackground (const String& what, std::function<void()> work, std::function<void()> done, std::function<void()> always = {})
+    // every background job shows in the progress panel (Jobs::Overlay); inside work, Jobs::updateCurrent (p, step)
+    // moves its bar and Jobs::currentCancelled() says Cancel was pressed (cancellable jobs)
+    void runInBackground (const String& what, std::function<void()> work, std::function<void()> done, std::function<void()> always = {},
+                          bool cancellable = false, const String& firstStep = {})
     {
         setStatus (what + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6 (in the background)")));
         auto* editAtStart = &project.getEdit();
         Component::SafePointer<MainComponent> safe (this);
-        std::thread ([work, done, always, safe, editAtStart]
+        const int job = Jobs::start (what, firstStep.isNotEmpty() ? firstStep : String ("Working") + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")), cancellable);
+        std::thread ([work, done, always, safe, editAtStart, job]
         {
+            Jobs::currentJob = job;
             work();
+            Jobs::currentJob = 0;
+            Jobs::finish (job);
             MessageManager::callAsync ([done, always, safe, editAtStart]
             {
                 if (safe == nullptr) return;
@@ -2392,7 +2417,14 @@ public:
         for (auto t : only) keep.add (t);
         auto& engine = project.engine;
         runInBackground ("AI: listening to " + String (files.size()) + " track(s)",
-                         [files, &engine] { for (auto& f : files) AI::classify (engine, f); },
+                         [files, &engine]
+                         {
+                             for (int i = 0; i < files.size(); ++i)
+                             {
+                                 Jobs::updateCurrent ((float) i / (float) jmax (1, files.size()), "Listening to " + files[i].getFileName());
+                                 AI::classify (engine, files[i]);
+                             }
+                         },
                          [this, keep, renameAll]
                          {
                              Array<te::AudioTrack*> again;
@@ -4201,7 +4233,8 @@ public:
                          [audio, result, rate, neural, mode]
                          {
                              std::vector<NeuralModels::NoteOut> nn;
-                             if (neural && NeuralModels::notes (*audio, rate, mode == 0, nn))
+                             if (neural) Jobs::updateCurrent (0.0f, "Basic Pitch is listening for notes on the " + NeuralModels::device());
+                             if (neural && NeuralModels::notes (*audio, rate, mode == 0, nn, [] (float p) { Jobs::updateCurrent (p); return true; }))
                              {
                                  result->clear();
                                  for (auto& n : nn) result->push_back ({ n.start, n.len, n.pitch, n.vel });
@@ -4225,49 +4258,8 @@ public:
     // is muted). Runs the MDX-Net model on the Neural Engine (Mac) in the background; the model is downloaded once.
     bool stemJobRunning = false;
 
-    // a long job in the background (Stem Splitter): a small panel at the bottom right with its name, a bar and
-    // Cancel, so it is clear that something is happening and how far it got
-    struct JobPanel : public Component
-    {
-        Label title;
-        double progress = 0;
-        ProgressBar bar { progress };
-        TextButton cancel { "Cancel" };
-        std::shared_ptr<std::atomic<bool>> cancelled;
-        JobPanel()
-        {
-            title.setFont (FontOptions (12.0f, Font::bold));
-            title.setColour (Label::textColourId, Colours::white.withAlpha (0.9f));
-            addAndMakeVisible (title); addAndMakeVisible (bar); addAndMakeVisible (cancel);
-            cancel.onClick = [this] { if (cancelled) *cancelled = true; title.setText ("Stopping...", dontSendNotification); };
-        }
-        void paint (Graphics& g) override
-        {
-            g.setColour (Colour (0xf0262a30)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.0f);
-            g.setColour (Colours::white.withAlpha (0.12f)); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 8.0f, 1.0f);
-        }
-        void resized() override
-        {
-            auto r = getLocalBounds().reduced (12, 8);
-            title.setBounds (r.removeFromTop (20));
-            r.removeFromTop (4);
-            cancel.setBounds (r.removeFromRight (70).withSizeKeepingCentre (70, 22));
-            r.removeFromRight (8);
-            bar.setBounds (r.withSizeKeepingCentre (r.getWidth(), 16));
-        }
-    } jobPanel;
-
-    void showJob (const String& what, std::shared_ptr<std::atomic<bool>> cancelFlag)
-    {
-        jobPanel.cancelled = cancelFlag;
-        jobPanel.title.setText (what, dontSendNotification);
-        jobPanel.progress = 0;
-        if (jobPanel.getParentComponent() == nullptr) addChildComponent (jobPanel);
-        jobPanel.setBounds (getWidth() - 400, getHeight() - statusH - 78, 380, 66);
-        jobPanel.setVisible (true);
-        jobPanel.toFront (false);
-    }
-    void hideJob() { jobPanel.setVisible (false); jobPanel.cancelled = nullptr; }
+    Jobs::Overlay jobsOverlay;     // "what is happening": the progress panels
+    int holdJob = 0;
    #if MAXSTUDIO_GPU
     std::unique_ptr<OpenGLContext> gpu;
    #endif
@@ -4297,8 +4289,8 @@ public:
                             *ok = NeuralModels::download (NeuralModels::vocals, [&] (float p)
                             {
                                 auto pc = (int) (p * 100);
-                                if (pc != last) { last = pc; MessageManager::callAsync ([safe, pc] { if (safe) safe->setStatus ("Downloading the vocal model: " + String (pc) + "%"); }); }
-                                return true;
+                                if (pc != last) { last = pc; Jobs::updateCurrent (p, String (p * 67.0f, 1) + " of 67 MB from GitHub"); }
+                                return ! Jobs::currentCancelled();
                             });
                         },
                         [ok, safe]
@@ -4306,7 +4298,7 @@ public:
                             safe->stemJobRunning = false;
                             if (*ok) safe->stemSplit();
                             else safe->setStatus ("Could not download the vocal model (check the internet connection)");
-                        });
+                        }, [safe] { safe->stemJobRunning = false; }, true, "Connecting to GitHub");
                 }));
             return;
         }
@@ -4324,37 +4316,30 @@ public:
         te::Clip::Ptr clip = c;
         Component::SafePointer<MainComponent> safe (this);
         stemJobRunning = true;
-        auto cancelled = std::make_shared<std::atomic<bool>> (false);
         auto why = std::make_shared<String>();
         const auto songSecs = (double) L->size() / 44100.0;
-        showJob ("Stem Splitter: " + c->getName() + String::formatted (" (%d:%02d)", (int) songSecs / 60, (int) songSecs % 60), cancelled);
-        runInBackground ("Stem Splitter: " + c->getName(),
-            [L, R, fVoc, fIns, ok, secs, safe, cancelled, why]
+        runInBackground ("Stem Splitter: " + c->getName() + String::formatted ("  (%d:%02d)", (int) songSecs / 60, (int) songSecs % 60),
+            [L, R, fVoc, fIns, ok, secs, why]
             {
                 auto t0 = Time::getMillisecondCounterHiRes();
                 std::vector<float> vL, vR, iL, iR;
-                int last = -1;
                 String err;
+                Jobs::updateCurrent (-1.0f, Settings::get().getValue ("neural.mdxDevice", {}).isEmpty()
+                                               ? "Loading the model, finding the faster of CPU and Neural Engine (once)"
+                                               : "Loading the model");
                 if (NeuralModels::splitter (&err) == nullptr) { *why = "the model could not be loaded" + (err.isNotEmpty() ? ": " + err : String()); return; }
+                int last = -1;
                 if (! NeuralModels::split (*L, *R, vL, vR, iL, iR, [&] (float p)
                     {
-                        auto pc = (int) (p * 100);
-                        if (pc != last)
+                        if ((int) (p * 100) != last)
                         {
-                            last = pc;
-                            auto el = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
-                            auto left = p > 0.02f ? el / p - el : -1.0;
-                            MessageManager::callAsync ([safe, p, left]
-                            {
-                                if (safe == nullptr) return;
-                                safe->jobPanel.progress = p;
-                                safe->setStatus ("Stem Splitter on the " + NeuralModels::splitterDevice() + ": " + String ((int) (p * 100)) + "%"
-                                                 + (left >= 0 ? String::formatted ("  (about %d:%02d left)", (int) left / 60, (int) left % 60) : String()));
-                            });
+                            last = (int) (p * 100);
+                            Jobs::updateCurrent (p, "Separating vocals and instrumental on the " + NeuralModels::splitterDevice());
                         }
-                        return ! cancelled->load();
+                        return ! Jobs::currentCancelled();
                     }))
-                { *why = cancelled->load() ? "cancelled" : "the model stopped"; return; }
+                { *why = Jobs::currentCancelled() ? "cancelled" : "the model stopped"; return; }
+                Jobs::updateCurrent (1.0f, "Writing the two files");
                 auto write = [] (const File& f, std::vector<float>& a, std::vector<float>& b)
                 {
                     float* ch[] = { a.data(), b.data() };
@@ -4392,7 +4377,7 @@ public:
                 setStatus ("Stem Splitter: vocals + instrumental on 2 new tracks (" + String (*secs, 1) + " s on the "
                            + NeuralModels::splitterDevice() + "), the original track is muted");
             },
-            [this] { stemJobRunning = false; hideJob(); });
+            [this] { stemJobRunning = false; }, true, "Reading the audio");
     }
 
     // Comping: the takes of the selected (or given) clip in lanes
@@ -4411,6 +4396,9 @@ public:
         auto t = project.selectedAudioTrack();
         if (t == nullptr) { setStatus ("Select a track to freeze"); return; }
         bool frozen = t->isFrozen (te::Track::individualFreeze);
+        Jobs::Scoped wait (frozen ? "Unfreezing " + t->getName() : "Freezing " + t->getName(),
+                           frozen ? "Putting the plugins back" : "Rendering the track with its plugins to audio");
+        jobsOverlay.refreshNow();
         auto r = t->setFrozen (! frozen, te::Track::individualFreeze);
         if (r.failed()) setStatus ("Freeze: " + r.getErrorMessage());
         else setStatus (t->getName() + (frozen ? " unfrozen" : " frozen (plugins bypassed, CPU freed)"));
@@ -5008,9 +4996,12 @@ public:
         chordJobRunning = true;
         auto* editAtStart = &project.getEdit();
         Component::SafePointer<MainComponent> safe (this);
-        std::thread ([job, safe, editAtStart]
+        const bool stems = NeuralModels::available() && NeuralModels::have (NeuralModels::vocals);
+        const int pj = Jobs::start ("Reading chords", stems ? "Splitting off the vocals, then listening to the harmony" : String ("Listening to the harmony, beat by beat"));
+        std::thread ([job, safe, editAtStart, pj]
         {
-            auto result = std::make_shared<ChordAI::Analysis> (Chords::analyse (job));
+            auto result = std::make_shared<ChordAI::Analysis> (Chords::analyse (job, [pj] (float p) { Jobs::update (pj, p); }));
+            Jobs::finish (pj);
             MessageManager::callAsync ([safe, result, editAtStart]
             {
                 if (safe == nullptr) return;
