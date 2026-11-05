@@ -82,7 +82,7 @@ namespace PluginLab
             const bool named = n.contains ("mode") || n.contains ("type") || n.contains ("algo") || n.contains ("color") || n.contains ("colour")
                             || n.contains ("character") || n.contains ("model") || n.contains ("room") || n.contains ("space")
                             || n.contains ("ratio") || n.contains ("style") || n.contains ("circuit") || n.contains ("flavo") || n.contains ("voice")
-                            || n.contains ("vintage") || n.contains ("machine") || n.contains ("speed");
+                            || n.contains ("vintage") || n.contains ("machine") || n.contains ("speed") || n.contains ("module") || n.contains ("unit");
             if (named && steps >= 2 && steps <= 40 && ! n.contains ("mix")) out.add (prm);
         }
         return out;
