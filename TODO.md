@@ -253,3 +253,5 @@
 64. [x] Max Verb: Ducking foizda (0-100 %, slayder; release miqdorga qarab 200-500 ms).
 65. [x] Max EQ (Pro-Q 4 dan): kursor ostida chastota / nota / dB / band turi; strelkalar bilan band surish (yarim ton, 0.5 dB; Shift = mayda).
 66. [ ] SLIMZ Reverb X g'oyalari: ritmik Gate (8 qadam, nota tezligi, attack/release), Shimmer xarakteri, Low/High Cut egri chiziqlari — avval PNG maket.
+67. [ ] Pluginlarda yengil animatsiya (SLIMZ uslubida): Max Verb aurasi (dum darajasiga qarab oqadigan chiziqlar), rang almashinuvi, knoblar silliq, gate ritmi, jonli metrlar; Max EQ'da ham — maket (verb_anim.mp4) tasdig'ini kutmoqda.
+68. [ ] Har bir knob va belgini mukammallashtirish: matnli belgilar (‹ › ↶ ↷ ⏻) o'rniga vektor ikonlar, hover / bosish holatlari, qiymat pufakchasi.
