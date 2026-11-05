@@ -378,6 +378,66 @@ private:
     }
 };
 
+//==============================================================================
+// Track Header Configuration (as in Logic): which buttons and controls every track header shows. Settings > Appearance >
+// Track Header, or right-click a track header. One choice for all tracks.
+namespace HeaderConfig
+{
+    struct Item { const char* key; const char* label; bool def; int group; };      // group 0 buttons, 1 controls, 2 other
+    inline const std::vector<Item>& items()
+    {
+        static const std::vector<Item> v {
+            { "th.onoff", "On / Off", false, 0 }, { "th.mute", "Mute", true, 0 }, { "th.solo", "Solo", true, 0 }, { "th.freeze", "Freeze", false, 0 },
+            { "th.record", "Record", true, 0 }, { "th.input", "Input Monitoring", false, 0 }, { "th.automation", "Automation", true, 0 },
+            { "th.volume", "Volume", true, 1 }, { "th.pan", "Pan", true, 1 },
+            { "th.numbers", "Track Numbers", true, 2 }, { "th.colourBar", "Colour Column", true, 2 }, { "th.icons", "Track Icons", true, 2 },
+            { "th.instrument", "Instrument Name", true, 2 } };
+        return v;
+    }
+    inline bool on (const char* key) { return Prefs::flag (key); }
+    inline int64 hash() { int64 h = 0; for (auto& i : items()) h = h * 2 + (on (i.key) ? 1 : 0); return h; }
+    inline std::function<void (te::AudioTrack&)>& freezeHook() { static std::function<void (te::AudioTrack&)> f; return f; }   // (set by the main window)
+
+    // the panel: three groups of check boxes, like Logic's
+    struct Panel : public Component
+    {
+        OwnedArray<ToggleButton> boxes;
+        Panel()
+        {
+            for (auto& it : items())
+            {
+                auto* b = boxes.add (new ToggleButton (it.label));
+                b->setToggleState (on (it.key), dontSendNotification);
+                const String key (it.key);
+                b->onClick = [b, key] { Prefs::S().set (key, b->getToggleState()); };
+                addAndMakeVisible (b);
+            }
+            setSize (420, 250);
+        }
+        void paint (Graphics& g) override
+        {
+            g.fillAll (P().bg2);
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+            const char* heads[] = { "BUTTONS", "CONTROLS", "OTHER" };
+            for (int c = 0; c < 3; ++c) g.drawText (heads[c], 16 + c * 136, 10, 130, 16, Justification::centredLeft);
+        }
+        void resized() override
+        {
+            int y[3] = { 32, 32, 32 };
+            for (int i = 0; i < boxes.size(); ++i)
+            {
+                const int gIdx = items()[(size_t) i].group;
+                boxes[i]->setBounds (12 + gIdx * 136, y[gIdx], 132, 26);
+                y[gIdx] += 28;
+            }
+        }
+    };
+    inline void showPanel (Component& near)
+    {
+        CallOutBox::launchAsynchronously (std::make_unique<Panel>(), near.getScreenBounds(), nullptr);
+    }
+}
+
 class TrackHeader : public Component, private te::ValueTreeAllEventListener, private AsyncUpdater, private Timer
 {
 public:
@@ -387,11 +447,40 @@ public:
         addAndMakeVisible (nameLabel);
         nameLabel.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         nameLabel.setInterceptsMouseClicks (false, false);
-        for (auto* b : { &muteB, &soloB, &recB })
+        for (auto* b : { &muteB, &soloB, &recB, &onB, &freezeB, &inputB })
         {
             addAndMakeVisible (b);
             b->setClickingTogglesState (false);
         }
+        onB.setTooltip ("Track On / Off (off: it does no work at all)");
+        freezeB.setTooltip ("Freeze: render the track to audio (frees the CPU)");
+        inputB.setTooltip ("Input monitoring: hear the input while not recording");
+        onB.onClick = [this]
+        {
+            const bool off = ! (bool) track->state.getProperty ("maxTrackOff", false);
+            track->state.setProperty ("maxTrackOff", off, &project.getEdit().getUndoManager());
+            track->setProcessing (! off);
+            project.getEdit().restartPlayback();
+            update();
+        };
+        freezeB.onClick = [this]
+        {
+            if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
+                if (auto& f = HeaderConfig::freezeHook()) { project.selectTrack (at); f (*at); update(); }
+        };
+        inputB.onClick = [this]
+        {
+            if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
+                for (auto in : project.getEdit().getAllInputDevices())
+                    if (te::isOnTargetTrack (*in, *at, 0))
+                    {
+                        auto& dev = in->getInputDevice();
+                        dev.setMonitorMode (dev.getMonitorMode() == te::InputDevice::MonitorMode::on ? te::InputDevice::MonitorMode::automatic
+                                                                                                    : te::InputDevice::MonitorMode::on);
+                    }
+            update();
+        };
+        if ((bool) track->state.getProperty ("maxTrackOff", false)) track->setProcessing (false);
         muteB.onClick = [this] { track->setMute (! track->isMuted (false)); update(); };
         soloB.onClick = [this] { track->setSolo (! track->isSolo (false)); update(); };
         recB.onClick  = [this] { toggleArm(); };
@@ -456,7 +545,8 @@ public:
                 pan.onValueChange = [this, vp] { vp->setPan ((float) pan.getValue()); };
                 pan.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Pan"); };
             }
-        for (auto* b : { &muteB, &soloB, &recB, &autoB }) b->quiet = true;   // they sit in pill groups (painted by the header)
+        for (auto* b : { &muteB, &soloB, &recB, &autoB, &onB, &freezeB, &inputB }) b->quiet = true;   // they sit in pill groups (painted by the header)
+        configHash = HeaderConfig::hash();
         if (isFolder()) { recB.setVisible (false); autoB.setVisible (false); }
         update();
         attachMeter();
@@ -499,11 +589,13 @@ public:
         g.setColour (c.line);
         g.fillRect (0, getHeight() - 1, getWidth(), 1);
         // the track's number on a column in its colour (Logic Pro 13)
-        g.setColour (col);
+        const bool colourBar = HeaderConfig::on ("th.colourBar"), numbers = HeaderConfig::on ("th.numbers");
+        g.setColour (colourBar ? col : (sel ? c.headerSel : c.header).brighter (0.04f));
         g.fillRect (indent, 0, numberW, getHeight() - 1);
-        if (auto at = dynamic_cast<te::AudioTrack*> (track.get()); at != nullptr && getHeight() >= 22)
+        if (! colourBar) { g.setColour (col); g.fillRect (indent + numberW - 3, 0, 3, getHeight() - 1); }
+        if (auto at = dynamic_cast<te::AudioTrack*> (track.get()); at != nullptr && getHeight() >= 22 && numbers)
         {
-            g.setColour (col.getPerceivedBrightness() > 0.72f ? Colour (0xff141414) : Colours::white);
+            g.setColour (! colourBar ? c.text2 : col.getPerceivedBrightness() > 0.72f ? Colour (0xff141414) : Colours::white);
             g.setFont (FontOptions (UI::fs (numberW >= 20 ? 11.5f : 10.0f)));
             g.drawText (String (at->getAudioTrackNumber()), Rectangle<int> (indent, 0, numberW, jmin (getHeight() - 1, 40)), Justification::centred);
         }
@@ -516,10 +608,14 @@ public:
             else g.setColour (Colour (0xff404040));
             g.fillRoundedRectangle (r, 5.0f);
         };
+        pill (onB, onB);
         pill (muteB, soloB);
-        pill (recB, autoB);
+        pill (freezeB, freezeB);
+        pill (recB, inputB.isVisible() ? inputB : autoB);
+        if (inputB.isVisible() && autoB.isVisible()) pill (autoB, autoB);
 
         // the instrument drawn in lines in the track colour (a soft halo when the icon is big)
+        if (HeaderConfig::on ("th.icons"))
         {
             auto ink = col.withMultipliedBrightness (sel ? 1.15f : 1.0f).withMultipliedSaturation (0.95f);
             if (iconArea.getWidth() >= 28) TrackIcons::draw (g, TrackIcons::keyFor (*track), iconArea.reduced (iconArea.getWidth() * 0.08f), ink);
@@ -550,7 +646,7 @@ public:
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText ("Rack", getLocalBounds().withTrimmedRight (8).withHeight (26), Justification::centredRight);
         }
-        else if (auto inst = TrackHelpers::findInstrument (track.get()))
+        else if (auto inst = HeaderConfig::on ("th.instrument") ? TrackHelpers::findInstrument (track.get()) : nullptr)
         {
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (inst->getName(), getLocalBounds().withTrimmedRight (8).withHeight (26), Justification::centredRight, true);
@@ -604,6 +700,8 @@ public:
         auto r = full.withTrimmedLeft (indent + numberW + (isFolder() ? 18 : 8)).reduced (0, 6);
         auto small = full.getHeight() < 50;
         // the icon: its own column, centred on the track, growing with the track height
+        iconArea = {};
+        if (HeaderConfig::on ("th.icons"))
         {
             auto sz = jlimit (16, 72, full.getHeight() - (small ? 8 : 16));
             auto col = r.removeFromLeft (sz);
@@ -614,17 +712,27 @@ public:
         auto nameRow = r.removeFromTop (18);
         nameLabel.setBounds (nameRow.withTrimmedRight (60));
         nameLabel.setFont (FontOptions (UI::fs (small ? 11.5f : 13.0f)));      // Logic Pro 13: track names in the regular weight
-        if (small) { muteB.setVisible (false); soloB.setVisible (false); recB.setVisible (false); autoB.setVisible (false); volume.setVisible (false); pan.setVisible (false); return; }
-        muteB.setVisible (true); soloB.setVisible (true); recB.setVisible (! isFolder()); autoB.setVisible (! isFolder()); volume.setVisible (true);
+        if (small) { for (auto* b : { &muteB, &soloB, &recB, &autoB, &onB, &freezeB, &inputB }) b->setVisible (false); volume.setVisible (false); pan.setVisible (false); return; }
+        using HeaderConfig::on;
+        const bool audio = dynamic_cast<te::AudioTrack*> (track.get()) != nullptr && ! isFolder();
+        onB.setVisible (on ("th.onoff"));
+        muteB.setVisible (on ("th.mute")); soloB.setVisible (on ("th.solo"));
+        freezeB.setVisible (audio && on ("th.freeze"));
+        recB.setVisible (audio && on ("th.record")); inputB.setVisible (audio && on ("th.input"));
+        autoB.setVisible (! isFolder() && on ("th.automation"));
+        volume.setVisible (on ("th.volume"));
         r.removeFromTop (6);
         auto row = r.removeFromTop (18);
-        muteB.setBounds (row.removeFromLeft (21)); row.removeFromLeft (1);
-        soloB.setBounds (row.removeFromLeft (21)); row.removeFromLeft (8);
-        if (recB.isVisible()) { recB.setBounds (row.removeFromLeft (21)); row.removeFromLeft (1); }
-        if (autoB.isVisible()) { autoB.setBounds (row.removeFromLeft (21)); row.removeFromLeft (10); }
-        pan.setVisible (! isFolder() && row.getWidth() > 90);
+        // the buttons in their pill groups (power | M S | freeze | R I | A), each group 8 px apart
+        auto place = [&] (UI::FlatButton& b, int gap) { if (! b.isVisible()) return; b.setBounds (row.removeFromLeft (21)); row.removeFromLeft (gap); };
+        place (onB, 8);
+        place (muteB, soloB.isVisible() ? 1 : 8); place (soloB, 8);
+        place (freezeB, 8);
+        place (recB, inputB.isVisible() ? 1 : (autoB.isVisible() ? 1 : 8)); place (inputB, autoB.isVisible() ? 8 : 8);
+        place (autoB, 10);
+        pan.setVisible (! isFolder() && on ("th.pan") && row.getWidth() > (volume.isVisible() ? 90 : 30));
         if (pan.isVisible()) { pan.setBounds (row.removeFromRight (36).withSizeKeepingCentre (26, 26).translated (-6, 0)); row.removeFromRight (4); }
-        volume.setBounds (row.withTrimmedRight (pan.isVisible() ? 0 : 10).withTrimmedLeft (4).withSizeKeepingCentre (row.getWidth() - 8, 20));
+        if (volume.isVisible()) volume.setBounds (row.withTrimmedRight (pan.isVisible() ? 0 : 10).withTrimmedLeft (4).withSizeKeepingCentre (row.getWidth() - 8, 20));
     }
 
     void mouseDown (const MouseEvent& e) override
@@ -707,6 +815,7 @@ public:
     {
         PopupMenu m;
         m.addItem ("Rename", [this] { rename(); });
+        m.addItem (String (juce::CharPointer_UTF8 ("Track Header Configuration\xe2\x80\xa6")), [this] { HeaderConfig::showPanel (*this); });
         auto cols = trackColours();
         m.addItem (String (juce::CharPointer_UTF8 ("Track colour\xe2\x80\xa6  (\xe2\x8c\xa5" "C)")), [this] { showPalette(); });
         PopupMenu icons;
@@ -847,7 +956,13 @@ private:
             for (auto in : project.getEdit().getAllInputDevices())
                 if (te::isOnTargetTrack (*in, *at, 0)) armed = armed || in->isRecordingEnabled (at->itemID);
             recB.setToggleState (armed, dontSendNotification);
+            bool mon = false;
+            for (auto in : project.getEdit().getAllInputDevices())
+                if (te::isOnTargetTrack (*in, *at, 0)) mon = mon || in->getInputDevice().getMonitorMode() == te::InputDevice::MonitorMode::on;
+            inputB.setToggleState (mon, dontSendNotification);
+            freezeB.setToggleState (at->isFrozen (te::Track::anyFreeze), dontSendNotification);
         }
+        onB.setToggleState (! (bool) track->state.getProperty ("maxTrackOff", false), dontSendNotification);
         repaint();
     }
 
@@ -856,7 +971,9 @@ private:
     ArrangeView& view;
     te::Track::Ptr track;
     Label nameLabel;
-    UI::FlatButton muteB { "M" }, soloB { "S" }, recB { "R" }, autoB { "A" };
+    UI::FlatButton muteB { "M" }, soloB { "S" }, recB { "R" }, autoB { "A" }, onB { String (juce::CharPointer_UTF8 ("\xe2\x8f\xbb")) },
+                   freezeB { String (juce::CharPointer_UTF8 ("\xe2\x9d\x84")) }, inputB { "I" };
+    int64 configHash = 0;
     Rectangle<float> iconArea;
     ComboBox paramBox;
     UI::FlatButton modeB { "Read" };
@@ -893,6 +1010,8 @@ private:
 
     void timerCallback() override
     {
+        // the Track Header Configuration changed (Settings or the panel): lay out again
+        if (const auto h = HeaderConfig::hash(); h != configHash) { configHash = h; resized(); repaint(); }
         if (! P().animate) { if (glow > 0) { glow = 0; repaint(); } return; }
         float target = 0.0f;
         if (measurer != nullptr)

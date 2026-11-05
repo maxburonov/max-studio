@@ -863,3 +863,7 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   Testlar: band surilishi (Static/Dynamic/Spectral) — uzilish 0, sakrash < 0.06; Linear har 64 ms yangi FIR — uzilish 0, sakrash 0.019;
   Linear impuls 4608 da simmetrik, 1 kHz +6.00 dB. Natural: 0 dB dan o'tgan band o'z 0 dB filtri bilan davom etadi.
   Plugin Lab: so'rov qatori "Nom | param=qiymat | step=a,b,c"; UAD DSP (Apollo) pluginlari real vaqtda (paced), uzun reverb signallarisiz.
+- 2026-11-05: Track Header Configuration: HeaderConfig (Arrange.h) — 13 ta belgi (th.*), panel (CallOutBox, 3 guruh), sarlavha
+  taymerda o'zgarishni sezib qayta joylashadi. Yangi tugmalar: On/Off (setProcessing + maxTrackOff saqlanadi), Freeze (asosiy
+  toggleFreeze), Input Monitoring (I). Rangli ustun o'chsa ingichka rang chizig'i qoladi. SETTINGS.md yangilandi.
+  Plugin Lab: Apollo yoniq — UAD DSP ro'yxati (SSL G Bus attack/release/ratio qadamlari bilan va boshqalar) ishga tushirildi.

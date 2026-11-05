@@ -264,3 +264,4 @@
 75. [ ] Max Comp: tepada haqiqiy signal (kirgan xira, chiqqan yorqin) + GR tepadan, threshold chiziqlari (comp3.png) — tasdiq kutilmoqda.
 76. [x] XATO tuzatildi: Max EQ Linear rejimida bandni surganda / gain burganda ovoz uzilardi (JUCE Convolution har yangi FIR'da jim qolardi) — o'z FirConv (512 blokli bo'lingan FFT, umumiy kirish tarixi, bir blokda eski/yangi aralashtirish, lock-free uzatish). Natural rejimida ham 0 dB dan o'tishda filtr uzilmaydi.
 77. [ ] Apollo yoniq: UAD DSP kompressorlarini (SSL G Bus — attack/release/ratio qadamlari bilan, API 2500, 33609, Distressor, Fairchild, dbx 160, CL 1B) real vaqtda o'lchash; Max Comp "Bus" = SSL G xarakteri.
+78. [x] Track Header Configuration (Logic kabi): On/Off, Mute, Solo, Freeze, Record, Input Monitoring, Automation; Volume, Pan; trek raqami, rangli ustun, ikonka, instrument nomi — Settings > Appearance > Track Header va trek sarlavhasida o'ng tugma.

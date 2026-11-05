@@ -134,6 +134,19 @@ namespace Prefs
         add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "New projects start with snapping on", true));
         add (choice ("edit.grid", "Editing", "Grid", "Grid size", "The grid new projects start with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
         add (choice ("view.wheel", "Editing", "Grid", "Mouse wheel", "Zoom: the plain wheel zooms at the mouse, Cmd + wheel scrolls", { "Scroll", "Zoom" }, 0));
+        add (toggle ("th.onoff", "Appearance", "Track Header", "On / Off button", "A power button: an off track does no work at all", false));
+        add (toggle ("th.mute", "Appearance", "Track Header", "Mute button", "", true));
+        add (toggle ("th.solo", "Appearance", "Track Header", "Solo button", "", true));
+        add (toggle ("th.freeze", "Appearance", "Track Header", "Freeze button", "Render the track to audio from its header", false));
+        add (toggle ("th.record", "Appearance", "Track Header", "Record button", "", true));
+        add (toggle ("th.input", "Appearance", "Track Header", "Input Monitoring button", "Hear the input while not recording", false));
+        add (toggle ("th.automation", "Appearance", "Track Header", "Automation button", "", true));
+        add (toggle ("th.volume", "Appearance", "Track Header", "Volume", "", true));
+        add (toggle ("th.pan", "Appearance", "Track Header", "Pan", "", true));
+        add (toggle ("th.numbers", "Appearance", "Track Header", "Track numbers", "", true));
+        add (toggle ("th.colourBar", "Appearance", "Track Header", "Colour column", "Off: a thin colour edge only", true));
+        add (toggle ("th.icons", "Appearance", "Track Header", "Track icons", "They grow with the track height", true));
+        add (toggle ("th.instrument", "Appearance", "Track Header", "Instrument name", "", true));
         add (number ("track.height", "Editing", "Tracks", "Track height", "Height of a track that was not resized by hand", 62, 28, 220, 2, "px"));
         add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it", true));
         add (choice ("dropMulti", "Editing", "Tracks", "Several files dropped at once", "Where they go on the timeline",

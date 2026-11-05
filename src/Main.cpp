@@ -1541,6 +1541,8 @@ public:
                     }
                     JUCEApplication::getInstance()->systemRequestedQuit();
                 }
+                if (shot.contains ("thall"))          // every Track Header button on
+                    for (auto k : { "th.onoff", "th.freeze", "th.input" }) Prefs::S().set (k, true);
                 if (shot.contains ("maxverb"))
                     if (auto at = project.selectedAudioTrack())
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {}))
@@ -2055,6 +2057,7 @@ public:
             return t;
         };
         c.repaintClips = [this] { arrange.repaintClips(); };
+        HeaderConfig::freezeHook() = [this] (te::AudioTrack&) { toggleFreeze(); };    // the header's freeze button (the track is selected first)
         // Plugin Lab: a measuring request left on the drive is run by a background helper (never in a test run)
         if (! Settings::isTestRun())
         {

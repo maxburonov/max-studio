@@ -45,6 +45,13 @@ setting that differs from its default, a Global / Project badge on project setti
 | Playback | Stop at the end of the project | playback.stopAtEnd | Global | off | not while cycling / recording | TopBar timer |
 | Playback | Hear the audio while dragging the playhead | playback.scrub | Global | off | TransportControl::setUserDragging | Ruler, PlayheadOverlay |
 | Appearance | Waveform look | clips.waveStyle | Global | Light on the track colour | Light / Dark on a bright region | ClipView::paint |
+| Appearance | Track Header: On / Off button | th.onoff | Global | Off | On / Off | TrackHeader (setProcessing, maxTrackOff) |
+| Appearance | Track Header: Mute / Solo | th.mute, th.solo | Global | On | On / Off | TrackHeader::resized |
+| Appearance | Track Header: Freeze button | th.freeze | Global | Off | On / Off | TrackHeader (freezeHook -> toggleFreeze) |
+| Appearance | Track Header: Record / Input Monitoring | th.record, th.input | Global | On / Off | On / Off | TrackHeader |
+| Appearance | Track Header: Automation | th.automation | Global | On | On / Off | TrackHeader |
+| Appearance | Track Header: Volume / Pan | th.volume, th.pan | Global | On | On / Off | TrackHeader::resized |
+| Appearance | Track Header: numbers, colour column, icons, instrument name | th.numbers, th.colourBar, th.icons, th.instrument | Global | On | On / Off | TrackHeader::paint |
 | Audio | Audio device, sample rate, buffer | (device) | Global | | | JUCE device manager |
 | Audio | Low Latency limit | lowLatencyMs | Global | 3 ms | 1 / 3 / 5 / 10 / 20 ms | Low Latency button |
 | Audio files | Loops follow tempo and key | followOnDrop | Global | on | | drop handling |
