@@ -240,7 +240,7 @@
 51. [ ] Vocal Rider (vokal darajasini silliq tenglash, maqsad darajasi, avtomatizatsiyaga yozish).
 52. [ ] Aqlli pluginlar: Smart EQ, Smart Compressor, Smart Limiter (LUFS), Vocal Chain Assistant.
 53. [x] Max EQ (sobiq Channel EQ) 2026 dizaynda (qora variant, band qatori yo'q, 24 band, suzuvchi panel, knoblar, preset, A/B).
-54. [x] Max EQ: Track rejimi (Auto-Tune Vocal EQ'dagidek): band chastotasi vokal pitch'iga / garmonikasiga ergashadi — 'korobka' chastotalarini ushlash.
+54. [-] (foydalanuvchi so'rovi bilan olib tashlandi) Max EQ: Track rejimi (Auto-Tune Vocal EQ'dagidek): band chastotasi vokal pitch'iga / garmonikasiga ergashadi — 'korobka' chastotalarini ushlash.
 55. [x] Max Verb (reverb, duck, echo, freeze, 6 xarakter) — keyingisi: Max Delay.
 56. [x] (kodda) Plugin Lab: Mac'dagi pluginlarni apparatdek o'lchash (impuls, sweep, noise burst, vokal, daraja zinasi, attack/release; har rejim / tur / ratio uchun). So'rov fayli: T9/Max Studio/Plugin Lab/request.txt.
 57. [ ] O'lchovlar: Raum, ValhallaVintageVerb, Fusion Field 4, ValhallaRoom/Plate/Delay, Lexicon, 1176, LA-2A, Retro Sta-Level, Ozone Vintage, Gem Dopamine -> natijalarni Max Verb / Max Delay / kompressorga joriy qilish.
@@ -269,3 +269,6 @@
 80. [x] Trek sarlavhasidagi volume kapsulasi uzunroq va balandroq.
 81. [!] UAD SSL G / 4K Buss: trial tugagan — o'lchab bo'lmaydi. Max Comp "Bus" = SSL G hujjatlari (ratio 2/4/10, attack 0.1-30 ms, release 0.1-1.2 s + Auto, SC filter, mix) + bx_townhouse / IK Bus Comp o'lchovlari.
 82. [ ] Auto-Tune Vocal EQ'ni Plugin Lab'da o'lchash (endi lab faqat ochiladigan formatni tanlaydi) va Track / Air / Tilt xususiyatlarini solishtirish.
+83. [x] XATO: mono trek faqat chapdan chalinardi — yangi trekka avtomatik qo'yiladigan Max EQ mono kirishga 2 kanal qaytarardi (o'ng bo'sh). Endi EQ / Transient mono'da mono; Max Verb stereo kirish so'raydi (mono ovoz ikkala tomonga, dum keng).
+84. [ ] Max Verb'da chirsillash (foydalanuvchi eshitdi): DSP renderda chirsillash yo'q (7 xarakter tekshirildi) — Mac'da qachon chiqishini aniqlash.
+85. [ ] Max Comp: 10 ta dizayn varianti.

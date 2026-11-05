@@ -489,7 +489,8 @@ public:
     String getPluginType() override                     { return xmlTypeName; }
     String getShortName (int) override                  { return "Verb"; }
     String getSelectableDescription() override          { return getName(); }
-    BusLayout getBusses() const override                { return BusLayout::singlePassThrough(); }
+    // stereo in and out: on a mono track the engine feeds the voice to both sides, the space comes out wide
+    BusLayout getBusses() const override                { return BusLayout::singleStereoInOut(); }
     double getTailLength() const override               { return freezeV.get() > 0.5f ? 0.0 : jmin (30.0, (double) decayV.get() * jmax (1.0, (double) bassMultV.get()) * 1.3 + 0.6); }
 
     void initialise (const te::PluginInitialisationInfo& info) override

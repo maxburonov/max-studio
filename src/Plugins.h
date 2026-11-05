@@ -108,6 +108,7 @@ public:
     String getPluginType() override                     { return xmlTypeName; }
     String getSelectableDescription() override          { return getName(); }
     BusLayout getBusses() const override                { return BusLayout::singlePassThrough(); }
+    int getNumOutputChannelsGivenInputs (int numInputs) override { return jlimit (1, 2, numInputs); }   // (mono stays mono)
 
     void initialise (const te::PluginInitialisationInfo& info) override
     {

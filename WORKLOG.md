@@ -874,3 +874,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   turadi, oktavada silliq), har bandda Track tugmasi + Harmonic (x0.5..x32, yarimtadan; Shift = mayda), nuqtani surish garmonikani
   tanlaydi, grafikda fundamental chizig'i + nota va garmonika belgilar. Self-test: 200->300 Hz sirpanishda 2-garmonika butun yo'l
   -12 dB, oxirgi pitch 300.1 Hz. Test massivi chegarasi xatosi tuzatildi. Plugin Lab: faqat ochiladigan format (VST2/AAX yozuvlari o'tkaziladi).
+- 2026-11-05: Track funksiyasi butunlay olib tashlandi (foydalanuvchi). Mono trek xatosi: PluginNode chiqish kanallarini
+  getNumOutputChannelsGivenInputs dan oladi; bizning pluginlar (singlePassThrough + standart L/R nomlar) mono kirishga 2 qaytarardi,
+  engine 1 kanalni ko'chirib o'ngni bo'sh qoldirardi, VolumeAndPan esa stereo deb mono->stereo qilmasdi. Tuzatish: ChannelEQ / Transient
+  -> kirish soni, MaxVerb -> singleStereoInOut (engine mono->stereo qiladi). Self-test: plugin trekda L 0.0 / R 0.0 dB (Natural va Linear),
+  mono -> 1 kanal, Max Verb kirishi stereo. Max Verb renderlarida (7 xarakter, vokal) chirsillash topilmadi.
