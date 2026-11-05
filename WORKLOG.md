@@ -809,3 +809,13 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   (Freq, Gain/Slope, Q, Thresh, Range), Static/Dynamic/Spectral va Stereo/L/R/M/S tanlagichlari, "Gain now". Output: knob,
   Auto Gain, L/R peak metr. Tepada: preset (Flat, Vocal Air, Vocal Presence, De-Mud, Kick Punch, Bass Tight, Acoustic
   Guitar, Master Sheen, Telephone), A/B (holat JSON'da), undo/redo, analizator Off/Pre/Post, power. Self-test failed=0.
+- 2026-11-05: Max Verb (src/MaxVerb.h, "MaxVerb"): o'zimizning algoritmik reverb. Pre-delay (ms / tempo nota) -> Echo (vaqt /
+  tempo, feedback, ping-pong, daraja) -> 4 all-pass diffuziya -> erta akslar (12 tap, rejim/o'lchamga qarab) + 8 liniyali FDN
+  (Householder, modulyatsiyali liniyalar, har liniyada bas/treble so'nish filtri: Bass x, Treble x, Damping freq) -> Low/High
+  Cut -> Width -> Duck (quruq signal konverti, miqdor + release) -> Mix (equal-power). 6 xarakter: Room, Chamber, Hall, Plate,
+  Vintage (qorong'iroq, kuchli chorus, tanh "grit"), Cosmic. Freeze (yo'qotishsiz: modulyatsiya o'chadi, butun uzunliklar).
+  8 preset (Vocal Plate, Vocal Hall Duck, Small Room, Drum Chamber, Church Ambience, 80s Vintage, Cosmic Pad, Snare Plate).
+  Oyna: makon grafigi (pre-delay, erta akslar, Lows/Mids/Highs so'nish chiziqlari, ekolar, jonli dum), rejimlar, kartalar
+  SPACE / TONE / OUTPUT / MOTION / DUCK / ECHO. Umumiy ko'rinish src/MaxLook.h ga ko'chdi (Max EQ ham shundan).
+  Self-test (o'lchov): Decay 2.0 s -> RT60 2.01 s, L/R korrelyatsiya 0.01, damping 400 Hz 1.99 s / 8 kHz 0.66 s, Mix 0 = aynan
+  quruq, duck -20 dB / 1 s keyin 0 dB, Freeze 3 s da 0.2 dB, 6 rejim 30 s decay'da barqaror, 1 s stereo audio 16.5 ms.

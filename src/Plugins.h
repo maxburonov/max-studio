@@ -3,6 +3,7 @@
 #include "Loudness.h"
 #include "MasterTap.h"
 #include "ChannelEQ.h"
+#include "MaxVerb.h"
 
 //==============================================================================
 // Master monitoring utility: MONO / phase. Never applied when rendering.

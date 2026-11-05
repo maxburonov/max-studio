@@ -240,3 +240,5 @@
 51. [ ] Vocal Rider (vokal darajasini silliq tenglash, maqsad darajasi, avtomatizatsiyaga yozish).
 52. [ ] Aqlli pluginlar: Smart EQ, Smart Compressor, Smart Limiter (LUFS), Vocal Chain Assistant.
 53. [x] Max EQ (sobiq Channel EQ) 2026 dizaynda (qora variant, band qatori yo'q, 24 band, suzuvchi panel, knoblar, preset, A/B).
+54. [ ] Max EQ: Track rejimi (Auto-Tune Vocal EQ'dagidek): band chastotasi vokal pitch'iga / garmonikasiga ergashadi — 'korobka' chastotalarini ushlash.
+55. [x] Max Verb (reverb, duck, echo, freeze, 6 xarakter) — keyingisi: Max Delay.

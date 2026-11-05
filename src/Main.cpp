@@ -1502,6 +1502,14 @@ public:
                             }
                             pl->showWindowExplicitly();
                         }
+                if (shot.contains ("maxverb"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (auto* v = dynamic_cast<MaxVerbPlugin*> (pl.get())) { v->loadPreset (1); v->echoLevel->setParameter (0.35f, sendNotification); v->echoSyncV = 7; }
+                            pl->showWindowExplicitly();
+                        }
                 if (shot.contains ("plugwin"))
                     if (auto at = project.selectedAudioTrack())
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (te::CompressorPlugin::xmlTypeName, {}))
@@ -2892,6 +2900,119 @@ public:
                 }
                 check (ok, "Channel EQ plugin on a track: 30+ automatable parameters, a change reaches its state");
                 if (p) p->deleteFromParent();
+            }
+        }
+        // 1c. Max Verb: measured decay, damping, mix, duck, freeze, stereo, CPU
+        {
+            const double vsr = 48000.0;
+            auto run = [vsr] (MaxVerb::Settings st, std::function<float (int, int)> input, int samples, std::vector<float>& outL, std::vector<float>& outR,
+                              std::function<void (MaxVerb::Core&, int)> during = {})
+            {
+                MaxVerb::Core core; core.set (st); core.prepare (vsr, 512);
+                outL.assign ((size_t) samples, 0.0f); outR.assign ((size_t) samples, 0.0f);
+                for (int i = 0; i < samples; ++i) { outL[(size_t) i] = input (i, 0); outR[(size_t) i] = input (i, 1); }
+                for (int st0 = 0; st0 < samples; st0 += 512)
+                {
+                    if (during) during (core, st0);
+                    float* ch[2] = { outL.data() + st0, outR.data() + st0 };
+                    core.process (ch, 2, jmin (512, samples - st0));
+                }
+            };
+            // RT60 from the energy decay (Schroeder), -5 .. -35 dB
+            auto rt60 = [vsr] (const std::vector<float>& x)
+            {
+                std::vector<double> edc (x.size());
+                double acc = 0;
+                for (int i = (int) x.size() - 1; i >= 0; --i) { acc += (double) x[(size_t) i] * x[(size_t) i]; edc[(size_t) i] = acc; }
+                const double e0 = edc[0];
+                int i5 = -1, i35 = -1;
+                for (int i = 0; i < (int) edc.size(); ++i)
+                {
+                    const double d = 10.0 * std::log10 (edc[(size_t) i] / e0 + 1e-30);
+                    if (i5 < 0 && d <= -5.0) i5 = i;
+                    if (i35 < 0 && d <= -35.0) { i35 = i; break; }
+                }
+                if (i5 < 0 || i35 < 0) return -1.0;
+                return 2.0 * (i35 - i5) / vsr;          // 30 dB of fall, doubled
+            };
+            MaxVerb::Settings st;
+            st.mix = 1.0f; st.early = 0.0f; st.predelayMs = 0; st.decay = 2.0f; st.bassMult = 1.0f; st.trebleMult = 1.0f;
+            st.modDepth = 0.0f; st.lowCut = 20.0f; st.highCut = 20000.0f; st.mode = MaxVerb::hall;
+            std::vector<float> l, r;
+            auto impulse = [] (int i, int) { return i == 0 ? 1.0f : 0.0f; };
+            run (st, impulse, (int) (vsr * 7), l, r);
+            std::vector<float> mono (l.size()); for (size_t i = 0; i < l.size(); ++i) mono[i] = l[i] + r[i];
+            const double rt = rt60 (mono);
+            // stereo: left and right tails are different (a wide space), not one copy
+            double sl = 0, sr2 = 0, slr = 0;
+            for (size_t i = (size_t) (vsr * 0.2); i < (size_t) (vsr * 1.5); ++i) { sl += l[i] * l[i]; sr2 += r[i] * r[i]; slr += l[i] * r[i]; }
+            const double corr = slr / std::sqrt (sl * sr2 + 1e-30);
+            check (rt > 1.6 && rt < 2.4 && std::abs (corr) < 0.5, "Max Verb decay 2.0 s measures RT60 " + String (rt, 2) + " s, L/R correlation " + String (corr, 2));
+            // damping: the top dies faster than the bottom
+            {
+                auto t2 = st; t2.trebleMult = 0.3f; t2.damping = 3000.0f;
+                run (t2, impulse, (int) (vsr * 7), l, r);
+                MaxVerb::Biquad lp, hp; lp.pass (400.0, vsr, false); hp.pass (8000.0, vsr, true);
+                std::vector<float> lo (l.size()), hi (l.size());
+                for (size_t i = 0; i < l.size(); ++i) { lo[i] = lp.run (l[i] + r[i]); hi[i] = hp.run (l[i] + r[i]); }
+                const double rl = rt60 (lo), rh = rt60 (hi);
+                check (rh > 0 && rl > 0 && rh < rl * 0.6, "Max Verb damping: 400 Hz decays in " + String (rl, 2) + " s, 8 kHz in " + String (rh, 2) + " s");
+            }
+            // mix 0 = exactly the dry signal
+            {
+                auto t3 = st; t3.mix = 0.0f;
+                auto tone = [vsr] (int i, int c) { return (float) (0.3 * std::sin (MathConstants<double>::twoPi * (c ? 330.0 : 220.0) * i / vsr)); };
+                run (t3, tone, (int) vsr, l, r);
+                float worst = 0;
+                for (int i = 0; i < (int) vsr; ++i) worst = jmax (worst, std::abs (l[(size_t) i] - tone (i, 0)), std::abs (r[(size_t) i] - tone (i, 1)));
+                check (worst < 1.0e-6f, "Max Verb Mix 0 = the dry signal (" + String (worst, 9) + ")");
+            }
+            // duck: while the voice plays the wet is down, after it stops the tail comes up
+            {
+                auto t4 = st; t4.duckDb = -20.0f; t4.duckRelease = 200.0f;
+                float during = 0, after = 0;
+                auto burst = [vsr] (int i, int) { return i < (int) vsr ? (float) (0.4 * std::sin (MathConstants<double>::twoPi * 440.0 * i / vsr)) : 0.0f; };
+                run (t4, burst, (int) (vsr * 2.5), l, r, [&] (MaxVerb::Core& k, int pos)
+                {
+                    if (pos == (int) (vsr * 0.8) - ((int) (vsr * 0.8) % 512)) during = k.duckNow();
+                    if (pos == (int) (vsr * 2.0) - ((int) (vsr * 2.0) % 512)) after = k.duckNow();
+                });
+                check (during < -15.0f && after > -1.0f, "Max Verb duck -20 dB: " + String (during, 1) + " dB while playing, " + String (after, 1) + " dB 1 s after");
+            }
+            // freeze holds the tail
+            {
+                auto t5 = st; t5.decay = 1.0f;
+                Random rnd (3);
+                auto noise = [&rnd, vsr] (int i, int) { return i < (int) (vsr * 0.5) ? (rnd.nextFloat() - 0.5f) * 0.5f : 0.0f; };
+                double eFreeze = 0, eEnd = 0;
+                MaxVerb::Core core; core.set (t5); core.prepare (vsr, 512);
+                std::vector<float> a ((size_t) 512), b ((size_t) 512);
+                for (int pos = 0; pos < (int) (vsr * 4); pos += 512)
+                {
+                    if (pos >= (int) (vsr * 0.6)) { t5.freeze = true; core.set (t5); }
+                    for (int i = 0; i < 512; ++i) { a[(size_t) i] = noise (pos + i, 0); b[(size_t) i] = a[(size_t) i]; }
+                    float* ch[2] = { a.data(), b.data() };
+                    core.process (ch, 2, 512);
+                    double e = 0; for (int i = 0; i < 512; ++i) e += a[(size_t) i] * a[(size_t) i];
+                    if (pos >= (int) (vsr * 0.7) && pos < (int) (vsr * 0.9)) eFreeze += e;
+                    if (pos >= (int) (vsr * 3.6) && pos < (int) (vsr * 3.8)) eEnd += e;
+                }
+                const double dropDb = 10.0 * std::log10 ((eEnd + 1e-30) / (eFreeze + 1e-30));
+                check (std::abs (dropDb) < 3.0, "Max Verb Freeze: the tail stays (" + String (dropDb, 2) + " dB in 3 s)");
+            }
+            // every mode: stable (no blow-up), and fast enough
+            {
+                Random rnd (5);
+                bool stable = true; double worstMs = 0;
+                for (int m = 0; m < MaxVerb::numModes; ++m)
+                {
+                    auto t6 = st; t6.mode = m; t6.decay = 30.0f; t6.modDepth = 1.0f; t6.size = 1.0f; t6.echoLevel = 0.5f; t6.echoMs = 180; t6.echoFeedback = 0.9f;
+                    const auto t0 = Time::getMillisecondCounterHiRes();
+                    run (t6, [&rnd] (int, int) { return (rnd.nextFloat() - 0.5f) * 1.6f; }, (int) (vsr * 5), l, r);
+                    worstMs = jmax (worstMs, (Time::getMillisecondCounterHiRes() - t0) / 5.0);
+                    for (auto v : l) if (! std::isfinite (v) || std::abs (v) > 40.0f) { stable = false; break; }
+                }
+                check (stable && worstMs < 120.0, "Max Verb: all 6 modes stable at 30 s decay, " + String (worstMs, 1) + " ms per second of stereo audio");
             }
         }
         // 1b. one switch bypasses every effect and puts back only the ones that were on
