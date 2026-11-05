@@ -26,10 +26,10 @@ setting that differs from its default, a Global / Project badge on project setti
 | Editing | Smart Tool | smartTool | Global | on | | ClipView |
 | Editing | Flex Time | flexView | Global | off | | ClipView, Flex button, Cmd+F |
 | Editing | Ripple edit | rippleMode | Global | Off | Off / Per track / All tracks | edit commands |
-| Editing | Clicking a clip moves the playhead | edit.clickLocates | Global | on | | ClipView::mouseUp |
+| Playback | Clicking in the arrange moves the playhead | edit.clickLocates | Global | on | | ClipView::mouseUp |
 | Editing | Snap to grid | edit.snap | Global | on | | ArrangeView |
 | Editing | Grid size | edit.grid | Global | 1/4 | 1/16 … 1 bar | ArrangeView |
-| Editing | Follow the playhead | view.follow | Global | on | | ArrangeView |
+| Playback | Follow the playhead | view.follow | Global | on | | ArrangeView |
 | Editing | Track height | track.height | Global | 62 px | 28–220 px | ArrangeView |
 | Editing | Channel EQ on every new track | defaultEqOnNewTracks | Global | on | | new tracks |
 | Editing | Several files dropped at once | dropMulti | Global | Separate tracks | 3 choices | drop handling |
@@ -38,6 +38,13 @@ setting that differs from its default, a Global / Project badge on project setti
 | Recording | Click volume for new projects | metronome.volume | Global | 100 % | 20–100 % | Project::newProject |
 | Recording | Accent the first beat in new projects | metronome.accent | Global | on | | Project::newProject |
 | Playback | Return to start position on stop | returnOnStop | Global | on | | transport |
+| Playback | Play starts from: the marquee selection | playFrom.marquee | Global | off | (was bit 1 of playFrom2) | TopBar::togglePlay |
+| Playback | Play starts from: the cycle start | playFrom.cycle | Global | off | (bit 2) | TopBar::togglePlay |
+| Playback | Play starts from: the selected region | playFrom.region | Global | off | (bit 4) | TopBar::togglePlay |
+| Playback | Play starts from: where you last put the playhead | playFrom.lastLocate | Global | on | (bit 8) | TopBar::togglePlay |
+| Playback | Stop at the end of the project | playback.stopAtEnd | Global | off | not while cycling / recording | TopBar timer |
+| Playback | Hear the audio while dragging the playhead | playback.scrub | Global | off | TransportControl::setUserDragging | Ruler, PlayheadOverlay |
+| Appearance | Waveform look | clips.waveStyle | Global | Light on the track colour | Light / Dark on a bright region | ClipView::paint |
 | Audio | Audio device, sample rate, buffer | (device) | Global | | | JUCE device manager |
 | Audio | Low Latency limit | lowLatencyMs | Global | 3 ms | 1 / 3 / 5 / 10 / 20 ms | Low Latency button |
 | Audio files | Loops follow tempo and key | followOnDrop | Global | on | | drop handling |
@@ -68,7 +75,7 @@ setting that differs from its default, a Global / Project badge on project setti
 | General | Key (new projects) | new.key | Global | Not set | 24 keys | Project::newProject (maxKey) |
 | Mixing | Peak hold | meter.peakHold | Global | 1.5 s | Off / 1 s / 1.5 s / 3 s / until clicked | every level meter |
 | Mixing | Meter fall-off | meter.falloff | Global | Normal | Slow / Normal / Fast | every level meter |
-| Editing | Follow style | view.followMode | Global | Page | Page / Smooth (centred) | PlayheadOverlay |
+| Playback | Follow style | view.followMode | Global | Page | Page / Smooth (centred) | PlayheadOverlay |
 | Editing | Mouse wheel | view.wheel | Global | Scroll | Scroll / Zoom at mouse | ArrangeComponent::mouseWheelMove |
 | Recording | Count-in length | countIn.length | Global | 1 bar | 1 bar / 2 bars / 1 beat / 2 beats | Record count-in |
 | Audio files | Render bit depth / sample rate / dither / normalise / tail / show in Finder | render.bits / rate / dither / level / tail / reveal | Global | 24-bit, device rate, on, off, none, on | | Render dialog defaults |

@@ -1972,6 +1972,7 @@ public:
                     t << "  " << d.key << " = " << Prefs::S().get (d.key).toString() << "\n";
             return t;
         };
+        c.repaintClips = [this] { arrange.repaintClips(); };
         c.recolour = [this]
         {
             auto n = TrackHelpers::recolourByType (project.getEdit());

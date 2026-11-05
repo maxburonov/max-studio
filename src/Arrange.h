@@ -214,6 +214,7 @@ public:
         }
         loopDrag = LoopDrag::none;
         tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
+        Playback::scrub (tr, true);
     }
 
     void mouseDrag (const MouseEvent& e) override
@@ -255,6 +256,7 @@ public:
             tr.looping = ! tr.looping.get();
         }
         loopDrag = LoopDrag::none; dragged = false;
+        Playback::scrub (project.getEdit().getTransport(), false);
         repaint();
     }
 
@@ -1138,9 +1140,17 @@ public:
         // light name bar with dark text; muted = grey
         auto hue = col.getHue(), sat = col.getSaturation();
         auto bright = col.getBrightness();
+        // Settings > Appearance > Waveforms: 0 light on the track colour, 1 dark ink on a bright clip (name bar on top)
+        const bool darkWave = Settings::get().getIntValue ("clips.waveStyle", 0) == 1;
         auto bodyCol = muted ? Colour::greyLevel (selected ? 0.36f : 0.30f)
                              : (selected ? col.withBrightness (jmin (1.0f, bright * 1.12f + 0.04f)) : col);
         auto headCol = muted ? bodyCol : (selected ? Colour::fromHSV (hue, jmin (0.28f, sat * 0.35f), 1.0f, 1.0f) : bodyCol);
+        if (darkWave)
+        {
+            headCol = muted ? Colour::greyLevel (0.42f) : col.withBrightness (jmin (1.0f, bright * 1.06f + 0.04f));
+            bodyCol = muted ? Colour::greyLevel (selected ? 0.40f : 0.32f)
+                            : Colour::fromHSV (hue, jmin (1.0f, sat * 1.02f), jlimit (0.42f, 0.97f, bright * (selected ? 1.0f : 0.88f)), 1.0f);
+        }
         g.setColour (bodyCol);
         g.fillRoundedRectangle (r, rad);
 
@@ -1191,6 +1201,8 @@ public:
         auto body = r.reduced (2, 2);
         // the waveform / notes: a very light tint of the track colour (Logic Pro 13: body #4544d7 -> wave #c5c4fb)
         auto ink = muted ? Colour::greyLevel (0.72f) : Colour::fromHSV (hue, jmin (0.22f, sat * 0.30f), 0.98f, 1.0f);
+        if (darkWave)   // a near-black of the clip's own hue, fully opaque, on the bright body
+            ink = muted ? Colours::black.withAlpha (0.45f) : Colour::fromHSV (hue, jmin (1.0f, sat * 0.9f + 0.1f), 0.16f, 0.82f);
 
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {
@@ -2485,7 +2497,7 @@ private:
         bool inMarquee = t != nullptr && view.marqueeTracks.count (t->itemID) > 0;
         k.add (project.getSelection().isSelected (clip.get())).add (view.waveScale).add (view.pxPerSec)
          .add (inMarquee ? view.marqueeStart : -1.0).add (inMarquee ? view.marqueeEnd : -1.0)
-         .add ((int64) P().bg0.getARGB()).add ((int64) P().accent.getARGB()).add (ThemeManager::get().isLogicTheme())
+         .add ((int64) P().bg0.getARGB()).add ((int64) P().accent.getARGB()).add (ThemeManager::get().isLogicTheme()).add (Settings::get().getIntValue ("clips.waveStyle", 0))
          .add ((int) hoverZone).add ((int) mode).add (playingNow).add (slipping).add (isMouseOver())
          .add (t != nullptr && t->isMuted (true)).add (view.snap).add (view.gridBeats)
          .add (clip->getPosition().getOffset().inSeconds()).add (clip->getPosition().getStart().inSeconds()).add (clip->getPosition().getLength().inSeconds());
@@ -3037,12 +3049,13 @@ public:
         auto px = view.secToX (project.getEdit().getTransport().getPosition().inSeconds());
         return std::abs ((double) x - px) <= 4.0;
     }
-    void mouseDown (const MouseEvent& e) override { mouseDrag (e); }
+    void mouseDown (const MouseEvent& e) override { mouseDrag (e); Playback::scrub (project.getEdit().getTransport(), true); }
     void mouseDrag (const MouseEvent& e) override
     {
         project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
         repaint();
     }
+    void mouseUp (const MouseEvent&) override { Playback::scrub (project.getEdit().getTransport(), false); }
 
     void paint (Graphics& g) override
     {

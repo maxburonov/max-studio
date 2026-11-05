@@ -13,6 +13,7 @@ namespace Prefs
         std::function<File()> backupsFolder;
         std::function<void()> recolour;                                    // Track > Re-colour Tracks by Type
         std::function<void()> clearCache;                                  // waveform pictures
+        std::function<void()> repaintClips;                                // after a change to how regions look
         std::function<String()> diagnostics;                               // text for a bug report
     };
     inline Ctx& ctx() { static Ctx c; return c; }
@@ -130,15 +131,8 @@ namespace Prefs
         add (toggle ("flex.anchors", "Editing", "Tools", "Flex Time: also hold the neighbouring words",
                      "Off: one marker per click. On: the words more than one grid step away (at least a beat) stay exactly in place", false));
         add (choice ("rippleMode", "Editing", "Tools", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0));
-        add (toggle ("edit.clickLocates", "Editing", "Tools", "Clicking in the arrange moves the playhead", "Off: a click selects; the playhead moves from the ruler or by dragging it", false));
         add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "New projects start with snapping on", true));
         add (choice ("edit.grid", "Editing", "Grid", "Grid size", "The grid new projects start with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
-        add (toggle ("view.follow", "Editing", "Grid", "Follow the playhead", "The view scrolls along while playing (F toggles)", true));
-        {
-            auto d = choice ("view.followMode", "Editing", "Grid", "Follow style", "Page: jumps near the edge. Smooth: the playhead stays in the middle", { "Page", "Smooth" }, 0);
-            d.unavailable = [&s] { return s.getBool ("view.follow") ? String() : String ("Follow the playhead is off"); };
-            add (d);
-        }
         add (choice ("view.wheel", "Editing", "Grid", "Mouse wheel", "Zoom: the plain wheel zooms at the mouse, Cmd + wheel scrolls", { "Scroll", "Zoom" }, 0));
         add (number ("track.height", "Editing", "Tracks", "Track height", "Height of a track that was not resized by hand", 62, 28, 220, 2, "px"));
         add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it", true));
@@ -169,7 +163,21 @@ namespace Prefs
         add (choice ("countIn.length", "Recording", "Count-in", "Count-in length", "When count-in is switched on (right-click Record)", { "1 bar", "2 bars", "1 beat", "2 beats" }, 0));
 
         //============================================================================== Playback
-        add (toggle ("returnOnStop", "Playback", "Transport", "Return to start position on stop", "Stop sends the playhead back to where play started", true));
+        // Play starts from... (the same four switches as right-clicking the Play button; the first that applies wins)
+        add (toggle ("playFrom.marquee", "Playback", "Play starts from", "The marquee selection", "When a part is marked with the marquee tool", false));
+        add (toggle ("playFrom.cycle", "Playback", "Play starts from", "The cycle start", "When the cycle is on", false));
+        add (toggle ("playFrom.region", "Playback", "Play starts from", "The selected region", "When a region is selected", false));
+        add (toggle ("playFrom.lastLocate", "Playback", "Play starts from", "Where you last put the playhead", "Otherwise: where the playhead is now", true));
+        add (toggle ("returnOnStop", "Playback", "Stop", "Return to start position on stop", "Stop sends the playhead back to where play started", true));
+        add (toggle ("playback.stopAtEnd", "Playback", "Stop", "Stop at the end of the project", "After the last region (not while cycling or recording)", false));
+        add (toggle ("view.follow", "Playback", "Playhead", "Follow the playhead", "The view scrolls along while playing (F toggles)", true));
+        {
+            auto d = choice ("view.followMode", "Playback", "Playhead", "Follow style", "Page: jumps near the edge. Smooth: the playhead stays in the middle", { "Page", "Smooth" }, 0);
+            d.unavailable = [&s] { return s.getBool ("view.follow") ? String() : String ("Follow the playhead is off"); };
+            add (d);
+        }
+        add (toggle ("edit.clickLocates", "Playback", "Playhead", "Clicking in the arrange moves the playhead", "Off: a click selects; the playhead moves from the ruler or by dragging it", false));
+        add (toggle ("playback.scrub", "Playback", "Playhead", "Hear the audio while dragging the playhead", "Scrubbing: drag the playhead or the ruler while stopped", false));
 
         //============================================================================== Audio
         add (embed ("audio.device", "Audio", "Device", "Audio device, sample rate and buffer", "audio", 430));
@@ -232,6 +240,14 @@ namespace Prefs
             add (d);
         }
         add (embed ("ui.preview", "Appearance", "Theme", "Preview", "preview", 168));
+        {
+            auto d = choice ("clips.waveStyle", "Appearance", "Waveforms", "Waveform look",
+                             "Light: the region in the track colour, the waveform a light tint of it. Dark: a bright region, the waveform near-black",
+                             { "Light on the track colour", "Dark on a bright region" }, 0);
+            d.keywords = { "waveform", "region", "clip", "black", "dark", "light" };
+            d.apply = [] (const var&) { if (ctx().repaintClips) ctx().repaintClips(); };
+            add (d);
+        }
         {
             auto d = choice ("colour.newTrack", "Appearance", "Track colours", "New track colour",
                              "By type: drums red, vocals pink, bass violet... (not recognised: a palette colour)", { "By type", "Cycle palette", "Single colour", "None" }, 0);

@@ -1003,8 +1003,8 @@ public:
     // marquee selection > cycle > selected region > last locate > playhead.
     enum PlayFrom { fromMarquee = 1, fromCycle = 2, fromSelectedRegion = 4, fromLastLocate = 8 };
 
-    static int playFromFlags()           { return Settings::get().getIntValue ("playFrom2", fromLastLocate); }
-    static void togglePlayFromFlag (int f) { Settings::get().setValue ("playFrom2", playFromFlags() ^ f); }
+    static int playFromFlags()           { return Playback::playFromFlags(); }       // Settings > Playback > Play starts from
+    static void togglePlayFromFlag (int f) { Playback::togglePlayFromFlag (f); }
 
     void togglePlay()
     {
@@ -1379,6 +1379,16 @@ private:
             pos = t.getPosition();
             stoppedAt = pos;
             ignoreLocatesUntil = now + 400.0;
+        }
+        // Settings > Playback: stop at the end of the project (not while cycling or recording)
+        if (t.isPlaying() && ! t.looping.get() && ! t.isRecording() && Settings::get().getBoolValue ("playback.stopAtEnd", false))
+        {
+            auto len = project.getEdit().getLength();
+            if (len.inSeconds() > 0.5 && pos.inSeconds() > len.inSeconds() + 0.25)
+            {
+                stopAndReturn();
+                pos = t.getPosition();
+            }
         }
         wasPlaying = t.isPlaying();
         if (! t.isPlaying())

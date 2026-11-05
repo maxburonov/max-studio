@@ -971,6 +971,39 @@ struct Settings
     }
 };
 
+// Settings > Playback helpers used by the transport, the ruler and the playhead
+namespace Playback
+{
+    // Play starts from... (each one on its own; the first that applies wins: marquee, cycle, selected region, last locate)
+    enum PlayFrom { fromMarquee = 1, fromCycle = 2, fromSelectedRegion = 4, fromLastLocate = 8 };
+    inline const char* playFromKey (int f)
+    {
+        return f == fromMarquee ? "playFrom.marquee" : f == fromCycle ? "playFrom.cycle" : f == fromSelectedRegion ? "playFrom.region" : "playFrom.lastLocate";
+    }
+    inline int playFromFlags()
+    {
+        auto& s = Settings::get();
+        if (s.containsKey ("playFrom2"))          // the old single number: split into the four switches once
+        {
+            auto old = s.getIntValue ("playFrom2", fromLastLocate);
+            for (int f : { fromMarquee, fromCycle, fromSelectedRegion, fromLastLocate }) s.setValue (playFromKey (f), (old & f) != 0);
+            s.removeValue ("playFrom2");
+        }
+        int flags = 0;
+        for (int f : { fromMarquee, fromCycle, fromSelectedRegion, fromLastLocate })
+            if (s.getBoolValue (playFromKey (f), f == fromLastLocate)) flags |= f;
+        return flags;
+    }
+    inline void togglePlayFromFlag (int f) { Settings::get().setValue (playFromKey (f), (playFromFlags() & f) == 0); }
+
+    // dragging the playhead / clicking the ruler while stopped plays the audio under it
+    inline void scrub (te::TransportControl& t, bool on)
+    {
+        if (on && (t.isPlaying() || ! Settings::get().getBoolValue ("playback.scrub", false))) return;
+        if (on != t.isUserDragging()) t.setUserDragging (on);
+    }
+}
+
 //==============================================================================
 namespace TrackPalette
 {

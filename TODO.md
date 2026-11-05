@@ -229,3 +229,4 @@
 39. [ ] Basic Pitch Neural Engine'da 0 nota beradi (Mac self-test) — CPU bilan solishtirib tanlash (Demucs'dagidek).
 40. [ ] Vokal sifati uchun keyingi qadam: BS-RoFormer / Mel-RoFormer (eng yaxshi vokal SDR), lekin ancha og'ir.
 41. [x] (kodda, T9 + GitHub) Umumiy dizayn LP13 uslubida: fon / panel kulranglari, matn, accent, belgilar, shriftlar + trek palitrasi (LP13 o'lchangan).
+42. [x] Settings: waveform uslubi (och LP13 / qora siyoh). 43. [x] Settings > Playback bo'limini mukammallashtirish. 44. [ ] Savol: o'z pluginlarimiz kerakmi?

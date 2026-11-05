@@ -766,3 +766,10 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-05: T9 bilan birlashtirish (3-way: t9now asos): boshqa chatdagi UI::fs, text2/text3 kontrasti, 21 fayl qabul
   qilindi. Klip to'lqini: boshqa chatda "kechagi qora siyoh"ga qaytarilgan edi; foydalanuvchining shu chatdagi so'nggi
   talabi (LP13: tana = trek rangi, to'lqin och tus) bo'yicha och tus qoldirildi.
+- 2026-11-05: Settings > Appearance > Waveforms > "Waveform look": Light (tana = trek rangi, to'lqin och tus, LP13) /
+  Dark (yorqin region, qora siyoh - boshqa chatdagi uslub). clips.waveStyle, ClipView visualKey'da.
+- 2026-11-05: Settings > Playback qayta tuzildi: "Play starts from" (marquee / cycle / selected region / last locate - Play
+  tugmasining o'ng tugma menyusi bilan bir xil kalitlar; eski playFrom2 bir marta 4 ta kalitga bo'linadi), "Stop" (Return
+  to start, yangi: Stop at the end of the project), "Playhead" (Follow, Follow style, Clicking moves the playhead - Editing
+  bo'limidan ko'chdi; yangi: scrubbing - stop holatida playhead / ruler sudralganda audio eshitiladi, TransportControl::
+  setUserDragging). Common.h namespace Playback. Self-test failed=0.
