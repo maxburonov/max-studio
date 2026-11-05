@@ -115,6 +115,7 @@ struct PluginChoice
             list.add (pc);
         };
 
+        addBuiltIn (ChannelEQPlugin::xmlTypeName,      "Channel EQ",     "EQ", false);
         addBuiltIn (te::EqualiserPlugin::xmlTypeName,  "MS EQ",          "EQ", false);
         addBuiltIn (te::CompressorPlugin::xmlTypeName, "MS Compressor",  "Compressor", false);
         addBuiltIn (te::ReverbPlugin::xmlTypeName,     "MS Reverb",      "Reverb", false);
@@ -515,14 +516,15 @@ namespace TrackHelpers
     }
 
     //==============================================================================
-    // Every new track starts with the channel EQ (Pro-Q 4 by default; Options can
-    // pick another plugin or switch it off). Flat by default, so it costs nothing to the sound.
+    // Every new track starts with the channel EQ (Max Studio's own Channel EQ by default; Options can pick another
+    // plugin, e.g. Pro-Q, or switch it off). Flat by default, so it costs nothing to the sound or the CPU.
     inline std::optional<PluginChoice> defaultEq (te::Engine& engine)
     {
         auto id = Settings::get().getValue ("defaultEqId");
         auto list = PluginChoice::all (engine, false);
         if (id.isNotEmpty())
             for (auto& c : list) if (c.id == id) return c;
+        for (auto& c : list) if (c.xmlType == ChannelEQPlugin::xmlTypeName) return c;
         for (auto want : { "pro-q 4", "pro-q4", "pro-q 3" })
         {
             // prefer the VST3 / AU stereo version, not "(Mono)" or multichannel variants

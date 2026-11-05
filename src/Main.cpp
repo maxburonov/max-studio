@@ -1469,6 +1469,35 @@ public:
                                 }
                             arrange.view.changed();
                         }
+                if (shot.contains ("chaneq"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (ChannelEQPlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (auto* eq = dynamic_cast<ChannelEQPlugin*> (pl.get()))
+                            {
+                                auto setp = [] (te::AutomatableParameter::Ptr p, float v) { if (p) p->setParameter (v, sendNotification); };
+                                setp (eq->params[0].on, 1); setp (eq->params[0].freq, 60);
+                                setp (eq->params[1].gain, 3); setp (eq->params[1].freq, 110);
+                                setp (eq->params[3].gain, -4.5f); setp (eq->params[3].freq, 380); setp (eq->params[3].q, 2.2f);
+                                setp (eq->params[4].gain, 5); setp (eq->params[4].freq, 3200); setp (eq->params[4].q, 0.9f);
+                                setp (eq->params[6].gain, 2.5f);
+                                // something for the analyzer to show (no audio device here): noise with a falling slope
+                                auto feedTest = std::make_shared<std::function<void()>>();
+                                auto safe = te::Plugin::Ptr (eq);
+                                *feedTest = [safe, feedTest]
+                                {
+                                    auto* q = dynamic_cast<ChannelEQPlugin*> (safe.get());
+                                    if (q == nullptr || q->getReferenceCount() <= 1) return;
+                                    static Random rnd; static float lp = 0, lp2 = 0;
+                                    int k = 0; const int n = jmin (2400, q->fifo.getFreeSpace());
+                                    q->fifo.write (n).forEach ([&] (int i) { auto w = rnd.nextFloat() * 2 - 1; lp = lp * 0.97f + w * 0.03f; lp2 = lp2 * 0.6f + w * 0.4f; q->fifoData[(size_t) i] = 0.5f * lp + 0.08f * lp2 + 0.02f * w; ++k; });
+                                    Timer::callAfterDelay (50, *feedTest);
+                                };
+                                (*feedTest)();
+                            }
+                            pl->showWindowExplicitly();
+                        }
                 if (shot.contains ("plugwin"))
                     if (auto at = project.selectedAudioTrack())
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (te::CompressorPlugin::xmlTypeName, {}))
@@ -2756,6 +2785,58 @@ public:
             check (eq.has_value() && e.getMasterPluginList().size() >= before + 6, "6 plugins on the master");
             for (int i = e.getMasterPluginList().size(); --i >= 0;)
                 if (auto p = e.getMasterPluginList()[i]; p != nullptr && p->getName().contains ("Equaliser")) p->deleteFromParent();
+        }
+        // 1a. Channel EQ: the measured response of the audio part matches the curve it draws
+        {
+            auto measure = [] (ChannelEQ::Core& core, double sr, double f)
+            {
+                core.reset();
+                const int n = (int) sr;                    // 1 s of a sine, the last half measured
+                std::vector<float> l ((size_t) n), r ((size_t) n);
+                for (int i = 0; i < n; ++i) l[(size_t) i] = r[(size_t) i] = (float) (0.25 * std::sin (MathConstants<double>::twoPi * f * i / sr));
+                float* ch[2] = { l.data(), r.data() };
+                for (int s = 0; s < n; s += 512) { float* c2[2] = { ch[0] + s, ch[1] + s }; core.process (c2, 2, jmin (512, n - s)); }
+                double e = 0; for (int i = n / 2; i < n; ++i) e += (double) l[(size_t) i] * l[(size_t) i];
+                return 20.0 * std::log10 (std::sqrt (e / (n / 2)) / (0.25 / std::sqrt (2.0)));
+            };
+            const double sr = 48000.0;
+            ChannelEQ::Core core;
+            std::array<ChannelEQ::BandParams, ChannelEQ::numBands> b;
+            for (int i = 0; i < ChannelEQ::numBands; ++i) b[(size_t) i] = ChannelEQ::defaults (i);
+            b[0].on = true; b[0].freq = 80.0f; b[0].slope = 2;            // 24 dB/oct high pass at 80 Hz
+            b[3].gainDb = 9.0f; b[3].freq = 1000.0f; b[3].q = 1.4f;       // +9 dB bell at 1 kHz
+            b[6].gainDb = -6.0f;                                           // -6 dB high shelf at 10 kHz
+            for (int i = 0; i < ChannelEQ::numBands; ++i) core.setBand (i, b[(size_t) i]);
+            core.prepare (sr);
+            double worst = 0; String report;
+            for (double f : { 30.0, 80.0, 300.0, 1000.0, 3000.0, 15000.0 })
+            {
+                auto got = measure (core, sr, f), want = ChannelEQ::magnitudeDb (b, f, sr);
+                worst = jmax (worst, std::abs (got - want));
+                report << String (f, 0) << " Hz " << String (got, 1) << "/" << String (want, 1) << "  ";
+            }
+            const bool shape = ChannelEQ::magnitudeDb (b, 1000.0, sr) > 8.5 && ChannelEQ::magnitudeDb (b, 30.0, sr) < -15.0
+                            && std::abs (ChannelEQ::magnitudeDb (b, 300.0, sr)) < 1.5 && ChannelEQ::magnitudeDb (b, 15000.0, sr) < -5.0;
+            check (worst < 0.3 && shape, "Channel EQ: measured = drawn curve within 0.3 dB (" + report.trim() + ")");
+            // flat = nothing to do (no sections), so a fresh EQ costs no CPU
+            ChannelEQ::Core flat; for (int i = 0; i < ChannelEQ::numBands; ++i) flat.setBand (i, ChannelEQ::defaults (i)); flat.prepare (sr);
+            float x[64] {}; float* xc[2] = { x, x }; flat.process (xc, 1, 64);
+            check (flat.activeSections() == 0, "Channel EQ: a flat EQ runs no filters");
+            // the plugin itself: on a track, its parameters and state
+            if (auto t = te::getAudioTracks (e).getFirst())
+            {
+                auto p = e.getPluginCache().createNewPlugin (ChannelEQPlugin::xmlTypeName, {});
+                t->pluginList.insertPlugin (p, 0, nullptr);
+                auto* eqp = dynamic_cast<ChannelEQPlugin*> (p.get());
+                bool ok = eqp != nullptr && eqp->getAutomatableParameters().size() >= 30;
+                if (ok)
+                {
+                    eqp->params[3].gain->setParameter (6.0f, sendNotification);
+                    ok = std::abs (eqp->values[3].gain.get() - 6.0f) < 0.01f && std::abs (eqp->band (3).gainDb - 6.0f) < 0.01f;
+                }
+                check (ok, "Channel EQ plugin on a track: 30+ automatable parameters, a change reaches its state");
+                if (p) p->deleteFromParent();
+            }
         }
         // 1b. one switch bypasses every effect and puts back only the ones that were on
         {

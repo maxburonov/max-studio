@@ -2,6 +2,7 @@
 #include "Common.h"
 #include "Loudness.h"
 #include "MasterTap.h"
+#include "ChannelEQ.h"
 
 //==============================================================================
 // Master monitoring utility: MONO / phase. Never applied when rendering.

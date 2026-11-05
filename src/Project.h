@@ -21,6 +21,7 @@ public:
         StartupLog::stage ("  engine made (audio device, plugin list, controllers)");
         engine.getPluginManager().createBuiltInType<MonitorPlugin>();
         engine.getPluginManager().createBuiltInType<TransientPlugin>();
+        engine.getPluginManager().createBuiltInType<ChannelEQPlugin>();
         auto& dm = engine.getDeviceManager();
         dm.deviceManager.addChangeListener (&deviceListener);
         StartupLog::stage ("  audio device: " + (dm.deviceManager.getCurrentAudioDevice() != nullptr ? dm.deviceManager.getCurrentAudioDevice()->getName() : String ("none"))

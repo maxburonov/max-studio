@@ -783,3 +783,11 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   faqat effekt bo'lsa ko'rinadi. TrackHelpers::toggleAllFx (Session.h): faqat yoqiq effektlarni o'chiradi va maxBypassAll
   belgisini qo'yadi, qayta bosilganda faqat o'shalarni yoqadi (qo'lda o'chirilgani o'chiq qoladi), instrumentlarga
   tegmaydi, bitta undo qadami. Self-test qo'shildi; failed=0.
+- 2026-11-05: Channel EQ (src/ChannelEQ.h, "MaxChannelEQ"): 8 band - High Pass 6/12/24/48 dB/oct (Butterworth kaskad,
+  foydalanuvchi Q oxirgi bo'g'inda), Low Shelf, 4 Bell, High Shelf, Low Pass; Output gain. RBJ biquad, double, TDF-II,
+  parametrlar 32 sample'lik qadamlarda siljiydi (frequency log shkalada), 0 dB band / o'chiq band = filtr yo'q (tekis EQ
+  CPU sarflamaydi), latency 0. 35 avtomatlashtiriladigan parametr. Oyna: band tugmalari, grafik (nuqtani sudrash: frekans /
+  gain, Option-drag yoki g'ildirak = Q, ikki marta bosish = on/off), pastda har band raqamlari (sudrash, ikki marta = default),
+  Output, Analyzer Off/Post/Pre (FFT 4096, +3 dB/okt egilish; audio thread'dan AbstractFifo, faqat oyna ochiq bo'lsa).
+  Yangi treklarda standart EQ endi Channel EQ (Settings'da Pro-Q va boshqasini tanlash mumkin). Self-test: o'lchangan javob =
+  chizilgan egri 0.3 dB ichida, tekis EQ filtrsiz, plagin parametrlari. Hook "chaneq". failed=0.

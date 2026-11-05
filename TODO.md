@@ -233,3 +233,4 @@
 45. [x] Chap strip (inspektor): pastdagi nom bo'yalmasin, Sampler tepasidagi qizil chiziq yo'q, auto read + group bitta qatorda (kichik, jim).
 46. [ ] Master fader yonidagi bo'sh joy o'lchovlar bilan. 47. [ ] Bitta tugma: trekdagi / masterdagi hamma pluginlarni bypass / qayta yoqish.
 46. [x] Master fader yonida o'lchovlar ustuni; bitta tugma bilan trek / master'dagi barcha effektlarni bypass va qayta yoqish.
+47. [x] (1-3 bosqich kodda) Channel EQ (o'zimizniki): 8 band, grafik oyna, analizator, yangi treklarda standart.
