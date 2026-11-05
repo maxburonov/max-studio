@@ -5,3 +5,4 @@ build-*/
 .DS_Store
 *.xcuserstate
 third_party/onnxruntime/
+__pycache__/
