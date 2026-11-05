@@ -242,3 +242,6 @@
 53. [x] Max EQ (sobiq Channel EQ) 2026 dizaynda (qora variant, band qatori yo'q, 24 band, suzuvchi panel, knoblar, preset, A/B).
 54. [ ] Max EQ: Track rejimi (Auto-Tune Vocal EQ'dagidek): band chastotasi vokal pitch'iga / garmonikasiga ergashadi — 'korobka' chastotalarini ushlash.
 55. [x] Max Verb (reverb, duck, echo, freeze, 6 xarakter) — keyingisi: Max Delay.
+56. [x] (kodda) Plugin Lab: Mac'dagi pluginlarni apparatdek o'lchash (impuls, sweep, noise burst, vokal, daraja zinasi, attack/release; har rejim / tur / ratio uchun). So'rov fayli: T9/Max Studio/Plugin Lab/request.txt.
+57. [ ] O'lchovlar: Raum, ValhallaVintageVerb, Fusion Field 4, ValhallaRoom/Plate/Delay, Lexicon, 1176, LA-2A, Retro Sta-Level, Ozone Vintage, Gem Dopamine -> natijalarni Max Verb / Max Delay / kompressorga joriy qilish.
+58. [ ] Gem Dopamine'ni o'rganish va o'z versiyamiz (Max Dopamine nomi emas — o'z nomimiz bilan).

@@ -826,3 +826,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   = yoq/o'chir, yorliq = vaqt/ping-pong/feedback menyusi), Advanced (16 ta to'liq knob). A/B, undo/redo, preset.
   Clean Tail (yangi DSP): wet'da 320 Hz -3.5 dB, 220 Hz low cut, 5.5 kHz dan yuqori qism sibilant bo'lsa pasayadi.
   Self-test: Clean Tail hiss -2.2 dB, mud -3.0 dB, o'rta 0.3 dB. Tinglash uchun namunalar: hook "verbdemo".
+- 2026-11-05: Plugin Lab (src/PluginLab.h). Max Studio ochilgandan 9 s keyin "Plugin Lab/request.txt" bo'lsa, undagi har plugin
+  (VST3, topilmasa AU) oflayn rejimda (setNonRealtime) 48 kHz da o'lchanadi: ir.wav (12 s dum), ir_left.wav, sweep.wav (8 s log
+  sweep -12 dBFS), burst.wav, levels.wav (1 kHz -48..0 dBFS, 3 dB zina), attrel.wav (-30 -> -10 -> -30 dBFS), voice.wav.
+  Standart holat + har rejim/tur/xarakter/ratio/speed qadami (eng ko'pi 32 holat). Mix -> 100 % wet. Hisobot har plugin
+  tugashi bilan yoziladi (bitta plugin crash qilsa ham tayyorlari qoladi). Self-test: test plugin o'lchandi (impuls 0.250).

@@ -21,6 +21,7 @@
 #include "Comping.h"
 #include "AudioToMidi.h"
 #include "JobProgress.h"
+#include "PluginLab.h"
 #include "AI.h"
 #include "AIGen.h"
 #include "Stream.h"
@@ -2052,6 +2053,12 @@ public:
             return t;
         };
         c.repaintClips = [this] { arrange.repaintClips(); };
+        // Plugin Lab: a measuring request left on the drive is run a few seconds after the start (never in a test run)
+        if (! Settings::isTestRun())
+            Timer::callAfterDelay (9000, [this]
+            {
+                PluginLab::runRequestIfAny (project.engine, PluginLab::labFolder().getChildFile ("_voice.wav"), [this] (const String& m) { setStatus (m); });
+            });
         c.recolour = [this]
         {
             auto n = TrackHelpers::recolourByType (project.getEdit());
@@ -3072,6 +3079,34 @@ public:
                 }
                 check (stable && worstMs < 120.0, "Max Verb: all 6 modes stable at 30 s decay, " + String (worstMs, 1) + " ms per second of stereo audio");
             }
+        }
+        // 1d. Plugin Lab: a plugin measured (through the test gain plugin): every file written, the impulse is there
+        {
+            BridgedVST3Format fmt;
+            OwnedArray<PluginDescription> found;
+            fmt.findAllTypesForFile (found, "test:gain");
+            bool ok = false; String what = "no test plugin";
+            if (! found.isEmpty())
+            {
+                auto lab = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxlab_test");
+                lab.deleteRecursively(); lab.createDirectory();
+                setenv ("MAXSTUDIO_LAB", lab.getFullPathName().toRawUTF8(), 1);
+                what = PluginLab::measure (project.engine, *found[0], {}, {});
+                unsetenv ("MAXSTUDIO_LAB");
+                auto d = lab.getChildFile (PluginLab::safeName (found[0]->name)).getChildFile ("default");
+                AudioFormatManager fm; fm.registerBasicFormats();
+                float peak = 0; int64 len = 0;
+                if (std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (d.getChildFile ("ir.wav"))); rd != nullptr)
+                {
+                    len = rd->lengthInSamples;
+                    AudioBuffer<float> b (2, (int) jmin ((int64) 4800, len)); rd->read (&b, 0, b.getNumSamples(), 0, true, true);
+                    peak = b.getMagnitude (0, 0, b.getNumSamples());
+                }
+                ok = d.getChildFile ("sweep.wav").existsAsFile() && d.getChildFile ("burst.wav").existsAsFile() && d.getChildFile ("ir_left.wav").existsAsFile()
+                  && len > 48000 * 11 && peak > 0.05f;
+                what << ", impulse peak " << String (peak, 3);
+            }
+            check (ok, "Plugin Lab measures a plugin (" + what + ")");
         }
         // 1b. one switch bypasses every effect and puts back only the ones that were on
         {
