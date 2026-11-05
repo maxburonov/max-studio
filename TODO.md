@@ -257,3 +257,4 @@
 68. [ ] Har bir knob va belgini mukammallashtirish: matnli belgilar (‹ › ↶ ↷ ⏻) o'rniga vektor ikonlar, hover / bosish holatlari, qiymat pufakchasi.
 69. [x] Max EQ animatsiyasi: spektr toza qorong'i (animatsiyasiz); faqat knoblar: silliq o'tish (band / preset / A-B), hover, burashda nur.
 70. [ ] SLIMZ Chain X'dan: ingichka halqa knoblar (uchida nuqta), "suyuqlik" to'ladigan doira knob (Amount/Mix), siljiydigan GR / to'lqin grafigi (kompressor, limiter, Vocal Rider), modul kartalari zanjiri (Vocal Chain Assistant).
+71. [ ] Max Comp (vokal kompressori): FET / Opto / Tube / Bus / Clean xarakterlari (Plugin Lab o'lchovlari: 1176, LA-2A, Sta-Level, SSL G, API 2500, 33609, Distressor...), "suyuqlik" AMOUNT, siljiydigan GR grafigi, Ratio, Attack, Release (Auto), Mix, Sidechain HP, Auto Gain, De-ess, Vintage drive, Smart "Listen & set" — maket ko'rsatildi (comp.png).
