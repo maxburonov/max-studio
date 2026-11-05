@@ -1,6 +1,8 @@
 // Max Studio Quick Look preview (Space on a .maxs project in Finder), as in Logic: the picture of the tracks
 // saved with the project, big, with the project's name and facts (tempo, time signature, key, tracks, length, saved)
-// above it, and a player for the first 30 s of the mix under it (plays at once). All of it is inside the project
+// above it, and a player for the first 30 s of the mix under it. The sound starts by itself only in the Space window:
+// Finder also uses this preview, small, in its column view / gallery / preview pane when a project is just selected,
+// and there it stays silent (its player can still be clicked). All of it is inside the project
 // file itself (MaxPreviewData.h), so it works on any drive and survives copying and sending.
 #import <Cocoa/Cocoa.h>
 #import <Quartz/Quartz.h>
@@ -11,6 +13,8 @@
 @interface MaxPreviewViewController : NSViewController <QLPreviewingController>
 @property (strong) AVPlayer* player;
 @property (strong) NSURL* audioURL;
+@property BOOL autoPlayed;
+@property (strong) NSTimer* sizeWatch;
 @end
 
 @implementation MaxPreviewViewController
@@ -73,6 +77,8 @@
         if ([audio writeToURL: tmp atomically: YES]) { self.audioURL = tmp; self.player = [AVPlayer playerWithURL: tmp]; pv.player = self.player; }
     }
     const CGFloat playerH = self.player != nil ? 44 : 0;
+    if (self.player == nil && img != nil)
+        sub.stringValue = [sub.stringValue stringByAppendingString: @"   \u00B7   no sound saved yet (save in Max Studio, wait a few seconds while nothing plays)"];
 
     [root addSubview: title]; [root addSubview: sub]; [root addSubview: iv]; [root addSubview: pv];
     [NSLayoutConstraint activateConstraints: @[
@@ -97,12 +103,41 @@
         CGFloat w = 1100, h = w * img.size.height / img.size.width + 66 + (playerH > 0 ? playerH + 8 : 0);
         self.preferredContentSize = NSMakeSize (w, MIN (900, MAX (360, h)));
     }
-    if (self.player != nil) [self.player play];
+    self.autoPlayed = NO;
     handler (nil);
+    [self watchSize];
 }
+
+// Space opens a big panel; Finder's own preview of a selected file is a narrow column. Only the big one plays.
+- (void) playIfBig
+{
+    if (self.player == nil || self.autoPlayed) return;
+    const NSSize sz = self.view.bounds.size;
+    if (sz.width >= 560 && sz.height >= 300) { self.autoPlayed = YES; [self.player play]; }
+}
+
+// The view first comes at its own size and is fitted to its place a moment later, and a Quick Look extension is
+// not always told when it appears: so for 3 s after the preview is ready its size is looked at every 0.15 s
+// and the sound starts as soon as it is the big Space window.
+- (void) watchSize
+{
+    [self.sizeWatch invalidate];
+    if (self.player == nil) return;
+    __block int ticks = 0;
+    __weak MaxPreviewViewController* me = self;
+    self.sizeWatch = [NSTimer scheduledTimerWithTimeInterval: 0.15 repeats: YES block: ^(NSTimer* t)
+    {
+        MaxPreviewViewController* s = me;
+        if (s == nil || s.autoPlayed || ++ticks > 20) { [t invalidate]; return; }
+        [s playIfBig];
+    }];
+}
+
+- (void) viewDidAppear { [super viewDidAppear]; [self playIfBig]; }
 
 - (void) viewWillDisappear
 {
+    [self.sizeWatch invalidate];
     [self.player pause];
     if (self.audioURL != nil) [[NSFileManager defaultManager] removeItemAtURL: self.audioURL error: nil];
     [super viewWillDisappear];

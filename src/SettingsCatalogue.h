@@ -61,9 +61,7 @@ namespace Prefs
         add (choice ("startup.mode", "General", "Startup", "When Max Studio starts", "A new empty project, the project you had open last, or a list to choose from",
                      { "New empty project", "Last project", "Ask (recent projects)" }, 0));
         add (toggle ("project.quicklook", "General", "Saving", "Quick Look preview of projects",
-                     "Space on a project in Finder shows a picture of its tracks with tempo, key and length (as in Logic); the picture is kept inside the project file", true));
-        add (toggle ("project.quicklookAudio", "General", "Saving", "Quick Look plays the song",
-                     "The first 30 s of the mix, made in the background a moment after saving while nothing plays (about 0.5 MB in the project file)", true));
+                     "Space on a project in Finder shows a sharp picture of its tracks with tempo, key and length, and plays the first 30 s of the mix (made in the background after saving, while nothing plays). Kept inside the project file, about 1-2 MB", true));
         add (number ("recent.count", "General", "Startup", "Recent projects to remember", "How many projects File > Open Recent lists", 12, 0, 30, 1, "projects"));
         {
             auto d = number ("new.tempo", "General", "New projects", "Tempo", "The tempo a new project starts with", 120, 30, 300, 1, "BPM");
@@ -100,7 +98,7 @@ namespace Prefs
                 switch ((int) v)
                 {
                     case 0: return String ("Centre at full level; hard left / right are louder (+6 dB)");
-                    case 2: return String ("Equal power: same loudness anywhere (Pro Tools / Logic style)");
+                    case 2: return String ("Equal power: same loudness anywhere (the usual studio choice)");
                     case 4: return String ("Linear: mono-compatible, centre 6 dB down");
                     default: return String();
                 }
@@ -132,7 +130,7 @@ namespace Prefs
         add (toggle ("flex.anchors", "Editing", "Tools", "Flex Time: also hold the neighbouring words",
                      "Off: one marker per click. On: the words more than one grid step away (at least a beat) stay exactly in place", false));
         add (choice ("rippleMode", "Editing", "Tools", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0));
-        add (toggle ("edit.clickLocates", "Editing", "Tools", "Clicking in the arrange moves the playhead", "Off (as in Logic): a click selects; the playhead moves from the ruler or by dragging it", false));
+        add (toggle ("edit.clickLocates", "Editing", "Tools", "Clicking in the arrange moves the playhead", "Off: a click selects; the playhead moves from the ruler or by dragging it", false));
         add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "New projects start with snapping on", true));
         add (choice ("edit.grid", "Editing", "Grid", "Grid size", "The grid new projects start with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
         add (toggle ("view.follow", "Editing", "Grid", "Follow the playhead", "The view scrolls along while playing (F toggles)", true));
@@ -171,7 +169,7 @@ namespace Prefs
         add (choice ("countIn.length", "Recording", "Count-in", "Count-in length", "When count-in is switched on (right-click Record)", { "1 bar", "2 bars", "1 beat", "2 beats" }, 0));
 
         //============================================================================== Playback
-        add (toggle ("returnOnStop", "Playback", "Transport", "Return to start position on stop", "Like Cubase: Stop sends the playhead back to where play started", true));
+        add (toggle ("returnOnStop", "Playback", "Transport", "Return to start position on stop", "Stop sends the playhead back to where play started", true));
 
         //============================================================================== Audio
         add (embed ("audio.device", "Audio", "Device", "Audio device, sample rate and buffer", "audio", 430));
@@ -245,7 +243,7 @@ namespace Prefs
             d.unavailable = [&s] { return s.getInt ("colour.newTrack") == 2 ? String() : String ("Only with New track colour: Single colour"); };
             add (d);
         }
-        add (choice ("colour.preset", "Appearance", "Track colours", "Palette", "The 16 colours tracks are given", { "Max Deep", "Classic", "Muted", "Mono", "Logic" }, 4));
+        add (choice ("colour.preset", "Appearance", "Track colours", "Palette", "The 16 colours tracks are given", { "Max Deep", "Classic", "Muted", "Mono", "Studio" }, 4));
         add (embed ("colour.palette", "Appearance", "Track colours", "Palette colours (click one to change it)", "palette", 112));
         add (action ("colour.recolour", "Appearance", "Track colours", "Re-colour this project's tracks by type", "Undo puts the old colours back",
                      "Re-colour", [] { if (ctx().recolour) ctx().recolour(); }));
@@ -267,7 +265,7 @@ namespace Prefs
 
         //============================================================================== Performance
         {
-            auto d = toggle ("perf.readAhead", "Performance", "Audio engine", "Read stretched audio ahead", "Like Reaper's media buffer: less work on the audio thread", true);
+            auto d = toggle ("perf.readAhead", "Performance", "Audio engine", "Read stretched audio ahead", "A media buffer: less work on the audio thread", true);
             d.restart = true;
             add (d);
         }

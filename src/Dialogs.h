@@ -670,7 +670,7 @@ public:
         addAndMakeVisible (tabs);
         tabs.setTabBarDepth (34);
         tabs.addTab ("General", P().bg2, new OptionsPage ("General", {
-            { "returnOnStop", "Return to Start Position on Stop", "Like Cubase: on Stop (Space, the Stop button, FaderPort, a keyboard controller) the playhead goes back to where play started", {}, 1 },
+            { "returnOnStop", "Return to Start Position on Stop", "On Stop (Space, the Stop button, FaderPort, a keyboard controller) the playhead goes back to where play started", {}, 1 },
             { "clickRecordOnly", "Metronome only while recording", "The click stays silent during playback", {}, 0 },
             { "masterVisible", "Show the master channel (F4)", "Hide it e.g. while its analyser is shown on another device", {}, 1 },
             { "tempoAtBottom", "Tempo / signature lane under the tracks", "Off = above the tracks", {}, 1 },
@@ -688,7 +688,7 @@ public:
             { "ai.nameOnDrop", "AI names, icons and colours new tracks from their sound", "Kick, Snare, Vocals, Bass... when an audio file is dropped on empty space", {}, 1 },
         }), true);
         tabs.addTab ("Performance", P().bg2, new OptionsPage ("Performance (applies when the project is reopened)", {
-            { "perf.readAhead", "Read stretched / warped audio ahead on a background thread", "Like Reaper's media buffer: less work on the audio thread for time-stretched clips", {}, 1 },
+            { "perf.readAhead", "Read stretched / warped audio ahead on a background thread", "A media buffer: less work on the audio thread for time-stretched clips", {}, 1 },
             { "perf.dropBypassed", "Bypassed plugins use no CPU at all", "They are taken out of the audio graph (switching bypass rebuilds it, which can click once)", {}, 0 },
             { "animateWindows", "Windows fade in", "Turn off for the snappiest feel", {}, 0 },
         }), true);
@@ -739,7 +739,7 @@ public:
         {
             logic.setBounds (24, 48, 400, 26); sys.setBounds (24, 78, 400, 26); dark.setBounds (24, 108, 400, 26);
         }
-        ToggleButton sys { "Match system" }, dark { String (juce::CharPointer_UTF8 ("Dark \xc2\xb7 neutral charcoal (Pro Tools style)")) }, logic { String (juce::CharPointer_UTF8 ("Studio Grey \xc2\xb7 light grey, blue accent (default)")) };
+        ToggleButton sys { "Match system" }, dark { String (juce::CharPointer_UTF8 ("Dark \xc2\xb7 neutral charcoal")) }, logic { String (juce::CharPointer_UTF8 ("Studio Grey \xc2\xb7 light grey, blue accent (default)")) };
     };
 
     struct Backups : public Component

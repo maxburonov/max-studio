@@ -464,7 +464,18 @@ public:
     ~TrackHeader() override
     {
         stopTimer();
-        if (measurer != nullptr) measurer->removeClient (meterClient);
+        // the track's level meter is detached from only when it is still the one this header joined (still in the
+        // edit); otherwise its memory may be gone, or it may still hold the client: then the client is left behind
+        // (never freed), so nothing ever writes into freed memory either way
+        if (measurer != nullptr)
+        {
+            bool alive = false;
+            if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
+                if (auto lm = at->getLevelMeterPlugin())
+                    alive = &lm->measurer == measurer && te::findTrackForID (track->edit, track->itemID) == track.get();
+            if (alive) measurer->removeClient (*meterClient);
+            else (void) meterClient.release();
+        }
         track->state.removeListener (this);
     }
 
@@ -854,7 +865,7 @@ private:
 
     // live lights
     te::LevelMeasurer* measurer = nullptr;
-    te::LevelMeasurer::Client meterClient;
+    std::unique_ptr<te::LevelMeasurer::Client> meterClient = std::make_unique<te::LevelMeasurer::Client>();
     float glow = 0.0f, pulse = 0.0f;
 public:
     static inline float debugGlow = 0.0f;       // test hook: pretend every track has signal
@@ -866,7 +877,7 @@ private:
             if (auto lm = at->getLevelMeterPlugin())
             {
                 measurer = &lm->measurer;
-                measurer->addClient (meterClient);
+                measurer->addClient (*meterClient);
             }
     }
 
@@ -876,7 +887,7 @@ private:
         float target = 0.0f;
         if (measurer != nullptr)
         {
-            auto db = jmax (meterClient.getAndClearAudioLevel (0).dB, meterClient.getAndClearAudioLevel (1).dB);
+            auto db = jmax (meterClient->getAndClearAudioLevel (0).dB, meterClient->getAndClearAudioLevel (1).dB);
             target = jlimit (0.0f, 1.0f, (db + 48.0f) / 42.0f);          // -48 dB .. -6 dB -> 0 .. 1
         }
         if (debugGlow > 0.0f) target = debugGlow;
@@ -987,6 +998,94 @@ struct ClipImageCache : public CachedComponentImage
     uint64 lastKey = 0;
 };
 
+// The waveform, smooth and sharp (as in the big DAWs): the peaks of every real screen pixel (two per point on a
+// Retina screen) joined into one filled outline, drawn with anti-aliasing in screen pixels - no stairs, no blur.
+// The peaks come from the thumbnail while it has enough detail (256 samples a point); zoomed in further, the part
+// on screen is read from the audio file itself (only that part: a few thousand samples), so it stays exact.
+inline void drawWaveSmooth (Graphics& g, te::SmartThumbnail& th, AudioFormatReader* file, Rectangle<float> area,
+                            te::TimeRange range, int channel, float zoom)
+{
+    if (area.getWidth() < 0.5f || area.getHeight() < 1.0f || range.getLength().inSeconds() <= 0) return;
+    const float px = jlimit (1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+    Graphics::ScopedSaveState inPixels (g);
+    if (px > 1.01f) { g.addTransform (AffineTransform::scale (1.0f / px)); area = area * px; }
+    const int x0 = (int) std::floor (area.getX()), x1 = (int) std::ceil (area.getRight());
+    const int cols = x1 - x0;
+    if (cols <= 0) return;
+    const double t0 = range.getStart().inSeconds(), len = range.getLength().inSeconds();
+    const double secPerCol = len / (double) cols;
+
+    std::vector<float> lo ((size_t) cols, 0.0f), hi ((size_t) cols, 0.0f);
+    bool done = false;
+    if (file != nullptr && file->sampleRate > 0 && secPerCol * file->sampleRate < 512.0)
+    {
+        // zoomed in: the samples themselves
+        const double sr = file->sampleRate;
+        const int64 s0 = jmax ((int64) 0, (int64) std::floor (t0 * sr));
+        const int64 s1 = jmin (file->lengthInSamples, (int64) std::ceil ((t0 + len) * sr) + 1);
+        const int n = (int) jlimit ((int64) 0, (int64) 4000000, s1 - s0);
+        if (n > 1)
+        {
+            AudioBuffer<float> buf ((int) jmax (1u, file->numChannels), n);
+            file->read (&buf, 0, n, s0, true, true);
+            const float* d = buf.getReadPointer (jlimit (0, buf.getNumChannels() - 1, channel));
+            for (int c = 0; c < cols; ++c)
+            {
+                const double ta = t0 + secPerCol * c, tb = ta + secPerCol;
+                // the line between the samples at this column's two edges (wider than a sample: no steps)
+                auto at = [&] (double t)
+                {
+                    const double pos = t * sr - (double) s0;
+                    const int i = jlimit (0, n - 1, (int) std::floor (pos));
+                    const int j = jmin (n - 1, i + 1);
+                    const float fr = (float) jlimit (0.0, 1.0, pos - (double) i);
+                    return d[i] + fr * (d[j] - d[i]);
+                };
+                const float ea = at (ta), eb = at (tb);
+                float mn = jmin (ea, eb), mx = jmax (ea, eb);
+                // and every sample inside it
+                const int a = jlimit (0, n, (int) std::ceil (ta * sr - (double) s0));
+                const int b = jlimit (a, n, (int) std::ceil (tb * sr - (double) s0));
+                for (int i = a; i < b; ++i) { mn = jmin (mn, d[i]); mx = jmax (mx, d[i]); }
+                lo[(size_t) c] = mn; hi[(size_t) c] = mx;
+            }
+            done = true;
+        }
+    }
+    if (! done)
+        for (int c = 0; c < cols; ++c)
+        {
+            float mn = 0.0f, mx = 0.0f;
+            const double a = t0 + secPerCol * c;
+            th.getApproximateMinMax (a, a + secPerCol, channel, mn, mx);
+            lo[(size_t) c] = mn; hi[(size_t) c] = mx;
+        }
+
+    const float mid = area.getCentreY(), half = area.getHeight() * 0.5f;
+    auto yOf = [&] (float v) { return mid - jlimit (-1.0f, 1.0f, v * zoom) * half; };
+    Path p;
+    p.preallocateSpace (cols * 6 + 8);
+    for (int c = 0; c < cols; ++c)
+    {
+        float top = yOf (hi[(size_t) c]), bot = yOf (lo[(size_t) c]);
+        if (bot - top < 1.0f) { const float m = 0.5f * (top + bot); top = m - 0.5f; bot = m + 0.5f; }   // silence: a hairline
+        const float x = (float) (x0 + c) + 0.5f;
+        if (c == 0) p.startNewSubPath ((float) x0, top);
+        p.lineTo (x, top);
+        if (c == cols - 1) p.lineTo ((float) x1, top);
+        hi[(size_t) c] = bot;                                   // (kept for the way back)
+    }
+    for (int c = cols; --c >= 0;)
+    {
+        const float x = (float) (x0 + c) + 0.5f;
+        if (c == cols - 1) p.lineTo ((float) x1, hi[(size_t) c]);
+        p.lineTo (x, hi[(size_t) c]);
+        if (c == 0) p.lineTo ((float) x0, hi[(size_t) c]);
+    }
+    p.closeSubPath();
+    g.fillPath (p);
+}
+
 class ClipView : public Component
 {
 public:
@@ -1001,6 +1100,20 @@ public:
     }
 
     te::Clip& getClip() { return *clip; }
+
+    // the clip's file, for the exact waveform when zoomed far in (opened the first time it is needed)
+    AudioFormatReader* peakReader (te::WaveAudioClip& w)
+    {
+        auto f = w.getPlaybackFile().getFile();
+        if (f != peakFile)
+        {
+            peakFile = f;
+            peakFileReader.reset (w.edit.engine.getAudioFileFormatManager().readFormatManager.createReaderFor (f));
+        }
+        return peakFileReader.get();
+    }
+    File peakFile;
+    std::unique_ptr<AudioFormatReader> peakFileReader;
 
     void paint (Graphics& g) override
     {
@@ -1121,10 +1234,10 @@ public:
                     if (thumbnail->getNumChannels() > 1 && area.getHeight() > 30)
                     {
                         auto top = area.removeFromTop (area.getHeight() / 2);
-                        thumbnail->drawChannel (g, top.toNearestInt(), range, 0, waveZoom);
-                        thumbnail->drawChannel (g, area.toNearestInt(), range, 1, waveZoom);
+                        drawWaveSmooth (g, *thumbnail, peakReader (*wac), top, range, 0, waveZoom);
+                        drawWaveSmooth (g, *thumbnail, peakReader (*wac), area, range, 1, waveZoom);
                     }
-                    else thumbnail->drawChannel (g, area.toNearestInt(), range, 0, waveZoom);
+                    else drawWaveSmooth (g, *thumbnail, peakReader (*wac), area, range, 0, waveZoom);
                 };
                 auto& wms = wac->getWarpTimeManager().getMarkers();
                 if (wac->getWarpTime() && wms.size() >= 2 && ! wac->getIsReversed())

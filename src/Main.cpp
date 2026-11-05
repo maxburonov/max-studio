@@ -69,6 +69,104 @@ namespace CrashTrail
     }
 }
 
+//==============================================================================
+// Stem Splitter: which stems (as in Logic: Vocals, Drums, Bass, Other; and Instrumental = the mix without the
+// vocals) and the quality. Remembered. Shows how much has to be downloaded once.
+class StemSplitDialog : public Component
+{
+public:
+    // wanted[k]: drums, bass, other, vocals (the model's order); instrumental; best quality
+    std::function<void (std::array<bool, 4>, bool, bool)> onSplit;
+
+    StemSplitDialog()
+    {
+        auto wanted = Settings::get().getValue ("stems.wanted", "1111");
+        for (int i = 0; i < 4; ++i)
+        {
+            auto* t = toggles[i];
+            addAndMakeVisible (*t);
+            t->setToggleState (wanted[uiToModel[i]] != '0', dontSendNotification);
+            t->onClick = [this] { update(); };
+        }
+        addAndMakeVisible (instrumental);
+        instrumental.setToggleState (Settings::get().getBoolValue ("stems.instrumental", false), dontSendNotification);
+        instrumental.onClick = [this] { update(); };
+        addAndMakeVisible (quality);
+        quality.addItem ("Fast - one model for all stems", 1);
+        quality.addItem (String (juce::CharPointer_UTF8 ("Best - a fine-tuned model per stem (about 4\xc3\x97 the time)")), 2);
+        quality.setSelectedId (Settings::get().getBoolValue ("stems.best", false) ? 2 : 1, dontSendNotification);
+        quality.onChange = [this] { update(); };
+        addAndMakeVisible (split); addAndMakeVisible (cancel);
+        cancel.onClick = [this] { close(); };
+        split.onClick = [this]
+        {
+            auto w = modelWanted();
+            String s; for (bool b : w) s << (b ? "1" : "0");
+            Settings::get().setValue ("stems.wanted", s);
+            Settings::get().setValue ("stems.instrumental", instrumental.getToggleState());
+            Settings::get().setValue ("stems.best", quality.getSelectedId() == 2);
+            auto cb = onSplit; auto instr = instrumental.getToggleState(); auto best = quality.getSelectedId() == 2;
+            close();
+            if (cb) cb (w, instr, best);
+        };
+        setSize (460, 300);
+        update();
+    }
+
+    std::array<bool, 4> modelWanted() const
+    {
+        std::array<bool, 4> w { false, false, false, false };
+        for (int i = 0; i < 4; ++i) w[(size_t) uiToModel[i]] = toggles[i]->getToggleState();
+        return w;
+    }
+
+    void paint (Graphics& g) override
+    {
+        g.fillAll (P().bg2);
+        g.setColour (P().text); g.setFont (FontOptions (14.0f, Font::bold));
+        g.drawText ("Separate the selected clip into", 24, 16, 400, 20, Justification::centredLeft);
+        g.setColour (P().text2); g.setFont (FontOptions (12.0f));
+        g.drawText ("Quality", 24, 150, 100, 20, Justification::centredLeft);
+        g.drawMultiLineText (note, 24, 222, getWidth() - 48);
+    }
+
+    void resized() override
+    {
+        for (int i = 0; i < 4; ++i) toggles[i]->setBounds (24 + (i % 2) * 200, 46 + (i / 2) * 30, 190, 26);
+        instrumental.setBounds (24, 108, 400, 26);
+        quality.setBounds (24, 172, getWidth() - 48, 26);
+        cancel.setBounds (getWidth() - 224, getHeight() - 44, 96, 28);
+        split.setBounds (getWidth() - 120, getHeight() - 44, 96, 28);
+    }
+
+private:
+    // the order on screen (Vocals first, as in Logic) -> the model's order
+    static constexpr int uiToModel[4] = { 3, 0, 1, 2 };
+    ToggleButton vocals { "Vocals" }, drums { "Drums" }, bass { "Bass" }, other { "Other (the rest)" };
+    ToggleButton* toggles[4] = { &vocals, &drums, &bass, &other };
+    ToggleButton instrumental { "Instrumental (everything but the vocals)" };
+    ComboBox quality;
+    UI::FlatButton split { "Split" }, cancel { "Cancel" };
+    String note;
+
+    void update()
+    {
+        auto w = modelWanted();
+        const bool any = std::any_of (w.begin(), w.end(), [] (bool b) { return b; }) || instrumental.getToggleState();
+        split.setEnabled (any);
+        bool need[4] = { w[0], w[1], w[2], w[3] || instrumental.getToggleState() };
+        int64 mb = 0;
+        for (auto* f : NeuralModels::stemFiles (quality.getSelectedId() == 2, need))
+            if (! NeuralModels::have (*f)) mb += f->bytes;
+        note = String ("HT-Demucs on this computer (no internet needed after the download).");
+        if (mb > 0) note << "\nDownloads once from GitHub: " << String ((double) mb / 1.0e6, 0) << " MB, into "
+                         << NeuralModels::dir().getFullPathName();
+        repaint();
+    }
+
+    void close() { if (auto* dw = findParentComponentOfClass<DialogWindow>()) dw->exitModalState (0); }
+};
+
 class MainComponent : public Component,
                       public ApplicationCommandTarget,
                       public MenuBarModel,
@@ -1803,11 +1901,12 @@ public:
         auto area = arrange.getLocalBounds();
         area.setBottom (jlimit (area.getY() + 60, area.getBottom(), arrange.tracksBottom() + 2));
         area.setRight (jlimit (area.getX() + 300, area.getRight(), arrange.lanesLeft() + (int) std::ceil (v.secToX (len)) + 12));
-        auto img = arrange.createComponentSnapshot (area, true, 1.0f);
+        // twice the pixels (a Retina screen): Quick Look shows it about 1100 points wide, so it stays sharp
+        auto img = arrange.createComponentSnapshot (area, true, 2.0f);
         v.startSec = oldStart; v.pxPerSec = oldPx; v.scrollY = oldScroll; v.defaultTrackH = oldH; v.heights = oldHeights;
         v.changed();
         arrange.resized();
-        if (img.getWidth() > 1600) img = img.rescaled (1600, img.getHeight() * 1600 / img.getWidth(), Graphics::highResamplingQuality);
+        if (img.getWidth() > 3200) img = img.rescaled (3200, img.getHeight() * 3200 / img.getWidth(), Graphics::highResamplingQuality);
         return img;
     }
 
@@ -3219,7 +3318,7 @@ public:
             if (auto out = SystemStats::getEnvironmentVariable ("MAXSTUDIO_QLPIC", {}); out.isNotEmpty())
                 { File (out).deleteFile(); FileOutputStream o { File (out) }; PNGImageFormat png; png.writeImageToStream (img, o); }
             bool back = v.startSec == s0 && v.pxPerSec == p0 && v.defaultTrackH == h0;
-            // what a save writes: the picture (JPEG) and the facts inside the project file, read back as Quick Look does
+            // what a save writes: the picture (PNG) and the facts inside the project file, read back as Quick Look does
             auto t00 = Time::getMillisecondCounterHiRes();
             auto pv = project.takePreview();
             auto takeMs = Time::getMillisecondCounterHiRes() - t00;
@@ -3233,11 +3332,11 @@ public:
             bool decoded = false;
             if (auto back2 = parseXML (f))
                 if (auto* pe = back2->getChildByName ("MAXPREVIEW"))
-                    decoded = Base64::convertFromBase64 (jpg, pe->getStringAttribute ("image")) && JPEGImageFormat().loadFrom (jpg.getData(), jpg.getDataSize()).isValid();
+                    decoded = Base64::convertFromBase64 (jpg, pe->getStringAttribute ("image")) && PNGImageFormat().loadFrom (jpg.getData(), jpg.getDataSize()).isValid();
             f.deleteFile();
             check (img.isValid() && img.getWidth() > 200 && back && at > 0 && decoded && takeMs < 400,
                    "Quick Look: arrangement picture " + String (img.getWidth()) + "x" + String (img.getHeight()) + ", view put back " + String (back ? "yes" : "NO")
-                   + ", in the project file " + String ((int) jpg.getDataSize() / 1024) + " KB JPEG at its end " + String (at > 0 && text.length() - text.indexOf (at, "/>") < 64 ? "yes" : "NO")
+                   + ", in the project file " + String ((int) jpg.getDataSize() / 1024) + " KB PNG at its end " + String (at > 0 && text.length() - text.indexOf (at, "/>") < 64 ? "yes" : "NO")
                    + ", taken in " + String (takeMs, 0) + " ms");
         }
         // Settings: pan law in the engine (centre level for each law), project override, reset, search, migration
@@ -4006,6 +4105,30 @@ public:
                        + String (vocR / jmax (1.0e-9, mixR) * 100.0, 0) + "% / instrumental " + String (insR / jmax (1.0e-9, mixR) * 100.0, 0) + "% of the mix"
                        + " | runs on the " + NeuralModels::splitterDevice() + " (one piece: " + Settings::get().getValue ("neural.mdxTimes", "not timed") + ")");
             }
+            // Stem Splitter with HT-Demucs (when downloaded): no singer here, so the vocals stay quiet, and the four
+            // stems add up to the mix again
+            if (NeuralModels::available() && NeuralModels::have (NeuralModels::demucs) && NeuralModels::have (NeuralModels::demucsData))
+            {
+                std::vector<float> L, R, st[8];
+                NeuralModels::readStereo (f, 0, t1 - t0, 1.0, L, R);
+                bool all[4] = { true, true, true, true };
+                String err;
+                auto t00 = Time::getMillisecondCounterHiRes();
+                bool ran = NeuralModels::separateStems (L, R, all, false, st, {}, err);
+                auto ms = Time::getMillisecondCounterHiRes() - t00;
+                double mix = 0, voc = 0, res = 0;
+                for (size_t i = 0; ran && i < L.size() && i < st[6].size(); ++i)
+                {
+                    const double sum = (double) st[0][i] + st[2][i] + st[4][i] + st[6][i];
+                    mix += (double) L[i] * L[i]; voc += (double) st[6][i] * st[6][i]; res += (sum - L[i]) * (sum - L[i]);
+                }
+                mix = jmax (1.0e-12, mix);
+                check (ran && std::sqrt (voc / mix) < 0.3 && std::sqrt (res / mix) < 0.25,
+                       "Stem Splitter (HT-Demucs, 4 stems): " + String ((t1 - t0), 1) + " s in " + String (ms / 1000.0, 1) + " s, vocals "
+                       + String (std::sqrt (voc / mix) * 100.0, 0) + "% of the mix, stems add up to the mix within "
+                       + String (std::sqrt (res / mix) * 100.0, 0) + "% | on the " + NeuralModels::demucsDevice() + " ("
+                       + Settings::get().getValue ("neural.demucsTimes", "not timed") + ")" + (err.isNotEmpty() ? " | " + err : String()));
+            }
             // players from those chords: one track per role, the bass plays E under C/E, then the chords change
             // and every player follows in the same undo step
             {
@@ -4254,8 +4377,8 @@ public:
                          });
     }
 
-    // Stem Splitter: the selected audio clip -> a vocals track + an instrumental track under it (the original track
-    // is muted). Runs the MDX-Net model on the Neural Engine (Mac) in the background; the model is downloaded once.
+    // Stem Splitter: the selected audio clip -> the chosen stems (vocals, drums, bass, other, instrumental) on new
+    // tracks under it (the original track is muted). HT-Demucs in the background; the models are downloaded once.
     bool stemJobRunning = false;
 
     Jobs::Overlay jobsOverlay;     // "what is happening": the progress panels
@@ -4270,38 +4393,66 @@ public:
         if (c == nullptr) { setStatus ("Stem Splitter: select an audio clip (a song or a mix)"); return; }
         if (! NeuralModels::available()) { setStatus ("Stem Splitter is not in this build (no ONNX Runtime)"); return; }
         if (stemJobRunning) { setStatus ("Stem Splitter is already working..."); return; }
-        if (! NeuralModels::have (NeuralModels::vocals))
+        auto* dlg = new StemSplitDialog();
+        te::Clip::Ptr clip = c;
+        Component::SafePointer<MainComponent> safe (this);
+        dlg->onSplit = [safe, clip] (std::array<bool, 4> wanted, bool instrumental, bool best)
         {
-            Component::SafePointer<MainComponent> safe (this);
-            AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Stem Splitter",
-                "The vocal model (MDX-Net, 67 MB) is downloaded once from GitHub into\n"
-                    + NeuralModels::dir().getFullPathName() + "\n\nIt also makes the chord detection better.",
-                "Download", "Cancel", nullptr,
-                ModalCallbackFunction::create ([safe] (int r)
+            if (safe != nullptr) safe->startStemSplit (clip, wanted, instrumental, best);
+        };
+        showInWindow ("Stem Splitter", dlg, this);
+    }
+
+    // downloads what is missing (once), then separates in the background and puts each stem on a new track under
+    // the clip's track (the original is muted)
+    void startStemSplit (te::Clip::Ptr clip, std::array<bool, 4> wanted, bool instrumental, bool best)
+    {
+        auto* c = dynamic_cast<te::WaveAudioClip*> (clip.get());
+        if (c == nullptr || c->getTrack() == nullptr) { setStatus ("Stem Splitter: the clip was removed meanwhile"); return; }
+        if (stemJobRunning) { setStatus ("Stem Splitter is already working..."); return; }
+        bool need[4] = { wanted[0], wanted[1], wanted[2], wanted[3] || instrumental };
+        Component::SafePointer<MainComponent> safe (this);
+
+        std::vector<const NeuralModels::Info*> missing;
+        for (auto* f : NeuralModels::stemFiles (best, need)) if (! NeuralModels::have (*f)) missing.push_back (f);
+        if (! missing.empty())
+        {
+            int64 total = 0; for (auto* f : missing) total += f->bytes;
+            stemJobRunning = true;
+            auto ok = std::make_shared<bool> (false);
+            runInBackground ("Downloading the Stem Splitter models",
+                [ok, missing, total]
                 {
-                    if (r == 0 || safe == nullptr) return;
-                    safe->stemJobRunning = true;
-                    auto ok = std::make_shared<bool> (false);
-                    safe->runInBackground ("Downloading the vocal model",
-                        [ok, safe]
-                        {
-                            int last = -1;
-                            *ok = NeuralModels::download (NeuralModels::vocals, [&] (float p)
+                    int64 before = 0; int last = -1;
+                    for (auto* f : missing)
+                    {
+                        if (! NeuralModels::download (*f, [&] (float p)
                             {
-                                auto pc = (int) (p * 100);
-                                if (pc != last) { last = pc; Jobs::updateCurrent (p, String (p * 67.0f, 1) + " of 67 MB from GitHub"); }
+                                const auto got = before + (int64) (p * (float) f->bytes);
+                                const auto pc = (int) (1000 * got / jmax ((int64) 1, total));
+                                if (pc != last)
+                                {
+                                    last = pc;
+                                    Jobs::updateCurrent ((float) got / (float) total,
+                                                         String ((double) got / 1.0e6, 0) + " of " + String ((double) total / 1.0e6, 0) + " MB from GitHub");
+                                }
                                 return ! Jobs::currentCancelled();
-                            });
-                        },
-                        [ok, safe]
-                        {
-                            safe->stemJobRunning = false;
-                            if (*ok) safe->stemSplit();
-                            else safe->setStatus ("Could not download the vocal model (check the internet connection)");
-                        }, [safe] { safe->stemJobRunning = false; }, true, "Connecting to GitHub");
-                }));
+                            }))
+                            return;
+                        before += f->bytes;
+                    }
+                    *ok = true;
+                },
+                [ok, safe, clip, wanted, instrumental, best]
+                {
+                    if (safe == nullptr) return;
+                    safe->stemJobRunning = false;
+                    if (*ok) safe->startStemSplit (clip, wanted, instrumental, best);
+                    else safe->setStatus ("Could not download the Stem Splitter models (check the internet connection)");
+                }, [safe] { if (safe != nullptr) safe->stemJobRunning = false; }, true, "Connecting to GitHub");
             return;
         }
+
         auto pos = c->getPosition();
         auto L = std::make_shared<std::vector<float>>(), R = std::make_shared<std::vector<float>>();
         if (! NeuralModels::readStereo (c->getOriginalFile(), pos.getOffset().inSeconds(), pos.getLength().inSeconds(),
@@ -4309,37 +4460,35 @@ public:
         { setStatus ("Could not read " + c->getName()); return; }
         auto folder = project.hasFile() ? project.getFile().getParentDirectory().getChildFile ("Audio") : Settings::userDir().getChildFile ("Audio");
         folder.createDirectory();
-        auto base = File::createLegalFileName (c->getName());
-        auto fVoc = folder.getNonexistentChildFile (base + " - Vocals", ".wav"), fIns = folder.getNonexistentChildFile (base + " - Instrumental", ".wav");
+        const auto base = File::createLegalFileName (c->getName());
+
+        // what comes out, in the order of the new tracks (Logic's order); k: model stem, -1: instrumental
+        struct Out { int k; String name; File file; };
+        auto outs = std::make_shared<std::vector<Out>>();
+        for (int k : { 3, 0, 1, 2 })
+            if (wanted[(size_t) k]) outs->push_back ({ k, StringArray { "Drums", "Bass", "Other", "Vocals" }[k], {} });
+        if (instrumental) outs->push_back ({ -1, "Instrumental", {} });
+        for (auto& o : *outs) o.file = folder.getNonexistentChildFile (base + " - " + o.name, ".wav");
+
         auto ok = std::make_shared<bool> (false);
         auto secs = std::make_shared<double> (0);
-        te::Clip::Ptr clip = c;
-        Component::SafePointer<MainComponent> safe (this);
-        stemJobRunning = true;
         auto why = std::make_shared<String>();
+        stemJobRunning = true;
         const auto songSecs = (double) L->size() / 44100.0;
+        std::array<bool, 4> needArr { need[0], need[1], need[2], need[3] };
         runInBackground ("Stem Splitter: " + c->getName() + String::formatted ("  (%d:%02d)", (int) songSecs / 60, (int) songSecs % 60),
-            [L, R, fVoc, fIns, ok, secs, why]
+            [L, R, outs, ok, secs, why, needArr, best]
             {
                 auto t0 = Time::getMillisecondCounterHiRes();
-                std::vector<float> vL, vR, iL, iR;
+                std::vector<float> st[8];
+                float lastP = 0.0f;
                 String err;
-                Jobs::updateCurrent (-1.0f, Settings::get().getValue ("neural.mdxDevice", {}).isEmpty()
-                                               ? "Loading the model, finding the faster of CPU and Neural Engine (once)"
-                                               : "Loading the model");
-                if (NeuralModels::splitter (&err) == nullptr) { *why = "the model could not be loaded" + (err.isNotEmpty() ? ": " + err : String()); return; }
-                int last = -1;
-                if (! NeuralModels::split (*L, *R, vL, vR, iL, iR, [&] (float p)
-                    {
-                        if ((int) (p * 100) != last)
-                        {
-                            last = (int) (p * 100);
-                            Jobs::updateCurrent (p, "Separating vocals and instrumental on the " + NeuralModels::splitterDevice());
-                        }
-                        return ! Jobs::currentCancelled();
-                    }))
-                { *why = Jobs::currentCancelled() ? "cancelled" : "the model stopped"; return; }
-                Jobs::updateCurrent (1.0f, "Writing the two files");
+                bool want[4] = { needArr[0], needArr[1], needArr[2], needArr[3] };
+                const bool done = NeuralModels::separateStems (*L, *R, want, best, st,
+                    [&] (float p) { lastP = p; Jobs::updateCurrent (p); return ! Jobs::currentCancelled(); }, err,
+                    [&] (const String& s) { Jobs::updateCurrent (lastP > 0 ? lastP : -1.0f, s); });
+                if (! done) { *why = Jobs::currentCancelled() ? String ("cancelled") : "the model stopped" + (err.isNotEmpty() ? ": " + err : String()); return; }
+                Jobs::updateCurrent (1.0f, "Writing " + String ((int) outs->size()) + (outs->size() == 1 ? " file" : " files"));
                 auto write = [] (const File& f, std::vector<float>& a, std::vector<float>& b)
                 {
                     float* ch[] = { a.data(), b.data() };
@@ -4348,10 +4497,19 @@ public:
                     std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 44100.0, 2, 24, {}, 0));
                     return w != nullptr && w->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
                 };
-                *ok = write (fVoc, vL, vR) && write (fIns, iL, iR);
+                bool all = true;
+                for (auto& o : *outs)
+                {
+                    if (o.k >= 0) { all = all && write (o.file, st[o.k * 2], st[o.k * 2 + 1]); continue; }
+                    // instrumental = the mix minus the vocals (keeps everything the stems would lose)
+                    std::vector<float> a (*L), b (*R);
+                    for (size_t i = 0; i < a.size() && i < st[6].size(); ++i) { a[i] -= st[6][i]; b[i] -= st[7][i]; }
+                    all = all && write (o.file, a, b);
+                }
+                *ok = all;
                 *secs = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
             },
-            [this, clip, fVoc, fIns, ok, secs, why]
+            [this, clip, outs, ok, secs, why, best]
             {
                 auto* wc = dynamic_cast<te::WaveAudioClip*> (clip.get());
                 auto* src = wc != nullptr ? dynamic_cast<te::AudioTrack*> (wc->getTrack()) : nullptr;
@@ -4364,18 +4522,18 @@ public:
                 edit.getUndoManager().beginNewTransaction ("Stem Splitter");
                 auto p = wc->getPosition();
                 te::AudioTrack* after = src;
-                for (auto [f, nm] : { std::pair<File, String> { fVoc, "Vocals" }, { fIns, "Instrumental" } })
+                for (auto& o : *outs)
                 {
                     auto t = edit.insertNewAudioTrack (te::TrackInsertPoint (*after, false), nullptr);
                     if (t == nullptr) continue;
-                    t->setName (src->getName() + " " + nm);
+                    t->setName (src->getName() + " " + o.name);
                     t->setColour (src->getColour());
-                    t->insertWaveClip (f.getFileNameWithoutExtension(), f, { { p.getStart(), p.getLength() }, {} }, false);
+                    t->insertWaveClip (o.file.getFileNameWithoutExtension(), o.file, { { p.getStart(), p.getLength() }, {} }, false);
                     after = t.get();
                 }
                 src->setMute (true);
-                setStatus ("Stem Splitter: vocals + instrumental on 2 new tracks (" + String (*secs, 1) + " s on the "
-                           + NeuralModels::splitterDevice() + "), the original track is muted");
+                setStatus ("Stem Splitter: " + String ((int) outs->size()) + " stems on new tracks in " + String (*secs, 1) + " s ("
+                           + (best ? "Best" : "Fast") + ", " + NeuralModels::demucsDevice() + "), the original track is muted");
             },
             [this] { stemJobRunning = false; }, true, "Reading the audio");
     }
@@ -5382,7 +5540,7 @@ public:
         add ("Convert Audio to MIDI: Melody", "Item", [this] { audioToMidi (false); });
         add ("Convert Audio to MIDI: Drums", "Item", [this] { audioToMidi (true); });
         add ("Convert Audio to MIDI: Polyphonic", "Item", [this] { audioToMidi (2); });
-        add ("Stem Splitter: Vocals / Instrumental", "Item", [this] { stemSplit(); });
+        add (String (juce::CharPointer_UTF8 ("Stem Splitter\xe2\x80\xa6")), "Item", [this] { stemSplit(); });
         add ("Gain Staging: Every Audio Clip in the Project (RMS -18 dBFS)", "Item", [this]
         {
             auto& e = project.getEdit();
@@ -6254,7 +6412,7 @@ public:
                     am.addItem ("Polyphonic (piano, guitar, chords)", NeuralModels::haveNotes(), false, [this] { audioToMidi (2); });
                     m.addSubMenu ("Convert audio to MIDI", am);
                 }
-                m.addItem (String (juce::CharPointer_UTF8 ("Stem Splitter: vocals / instrumental\xe2\x80\xa6")), [this] { stemSplit(); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Stem Splitter: vocals, drums, bass, other\xe2\x80\xa6")), [this] { stemSplit(); });
                 m.addItem (String (juce::CharPointer_UTF8 ("Comp takes\xe2\x80\xa6")), [this] { showCompEditor(); });
                 {
                     PopupMenu st;

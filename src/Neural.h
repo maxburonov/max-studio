@@ -346,4 +346,93 @@ namespace Neural
             return true;
         }
     };
+
+    //==========================================================================
+    // Stem split with HT-Demucs (Meta, MIT; ONNX export by hi-ogawa/demucs-onnx): stereo 44.1 kHz waveform in,
+    // 4 stems out (drums, bass, other, vocals), 7.8 s at a time. Done like demucs.apply_model: the whole song is
+    // normalised (mean / std of its mono mix), cut into segments that overlap by a quarter, every segment's output
+    // weighted by a triangle and added up, divided by the summed weights. A short last segment borrows audio from
+    // before it (centred padding) and only its own part is kept.
+    struct DemucsSplitter
+    {
+        Model model;
+        static constexpr int segment = 343980;           // the model's fixed input length (7.8 s)
+        static constexpr int numStems = 4;
+        static const char* stemName (int k) { static const char* n[] = { "Drums", "Bass", "Other", "Vocals" }; return n[k]; }
+
+        bool load (const std::string& path, bool neuralEngine = true)
+        {
+            if (! model.load (path, neuralEngine)) return false;
+            auto& s = model.inShapes[0];
+            if (s.size() != 3 || s[2] != segment) { model.error = "unexpected model input"; model.session.reset(); return false; }
+            return true;
+        }
+
+        // one segment (2 x segment, planar L then R) -> 4 x 2 x segment
+        bool runSegment (std::vector<float>& in, std::vector<float>& out)
+        {
+            return model.run (in, { 1, 2, segment }, out) && out.size() == (size_t) numStems * 2 * segment;
+        }
+
+        // L, R: the mix. wanted[k]: which stems to fill (all are computed; the others are left empty).
+        // out[k * 2 + ch]. progress 0..1; returning false cancels.
+        bool separate (const std::vector<float>& L, const std::vector<float>& R, const bool wanted[numStems],
+                       std::vector<float> out[numStems * 2], std::function<bool (float)> progress = {})
+        {
+            const size_t n = std::min (L.size(), R.size());
+            if (n == 0) return false;
+            // normalise like demucs/separate.py: by the mono mix's mean and std
+            double sum = 0, sq = 0;
+            for (size_t i = 0; i < n; ++i) { const double m = 0.5 * ((double) L[i] + (double) R[i]); sum += m; sq += m * m; }
+            const double mean = sum / (double) n;
+            const double var = n > 1 ? (sq - (double) n * mean * mean) / (double) (n - 1) : 0.0;
+            const float mu = (float) mean, sd = (float) std::sqrt (std::max (var, 1.0e-12)) + 1.0e-8f;
+
+            const int stride = (int) (0.75 * segment);
+            const int half = segment / 2;
+            std::vector<float> weight ((size_t) segment);
+            for (int i = 0; i < segment; ++i) weight[(size_t) i] = (float) (i < half ? i + 1 : segment - i) / (float) half;
+
+            std::vector<float> acc[numStems * 2];
+            for (int k = 0; k < numStems; ++k) if (wanted[k]) { acc[k * 2].assign (n, 0.0f); acc[k * 2 + 1].assign (n, 0.0f); }
+            std::vector<float> wsum (n, 0.0f), in ((size_t) 2 * segment), res;
+
+            const size_t steps = (n + (size_t) stride - 1) / (size_t) stride;
+            for (size_t s = 0; s < steps; ++s)
+            {
+                const int64_t off = (int64_t) (s * (size_t) stride);
+                const int64_t len = std::min<int64_t> (segment, (int64_t) n - off);
+                const int64_t start = off - (segment - len) / 2;            // centred padding (TensorChunk.padded)
+                for (int64_t i = 0; i < segment; ++i)
+                {
+                    const int64_t j = start + i;
+                    const bool inside = j >= 0 && j < (int64_t) n;
+                    in[(size_t) i]           = inside ? (L[(size_t) j] - mu) / sd : 0.0f;
+                    in[(size_t) (segment + i)] = inside ? (R[(size_t) j] - mu) / sd : 0.0f;
+                }
+                if (! runSegment (in, res)) return false;
+                const int64_t trim = off - start;                           // centre_trim back to this chunk
+                for (int k = 0; k < numStems; ++k)
+                {
+                    if (! wanted[k]) continue;
+                    for (int ch = 0; ch < 2; ++ch)
+                    {
+                        const float* o = res.data() + ((size_t) k * 2 + (size_t) ch) * segment + trim;
+                        float* a = acc[k * 2 + ch].data() + off;
+                        for (int64_t i = 0; i < len; ++i) a[i] += weight[(size_t) i] * o[i];
+                    }
+                }
+                for (int64_t i = 0; i < len; ++i) wsum[(size_t) (off + i)] += weight[(size_t) i];
+                if (progress && ! progress ((float) (s + 1) / (float) steps)) return false;
+            }
+            for (int k = 0; k < numStems * 2; ++k)
+            {
+                if (! wanted[k / 2]) { out[k].clear(); continue; }
+                auto& a = acc[k];
+                for (size_t i = 0; i < n; ++i) a[i] = a[i] / std::max (wsum[i], 1.0e-8f) * sd + mu;
+                out[k] = std::move (a);
+            }
+            return true;
+        }
+    };
 }

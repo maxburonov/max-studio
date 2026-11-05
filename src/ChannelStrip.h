@@ -16,17 +16,24 @@ public:
     {
         detach();
         measurer = m;
-        if (measurer != nullptr) measurer->addClient (client);
+        if (measurer != nullptr) measurer->addClient (*client);
     }
 
     void detach()
     {
-        if (measurer != nullptr) measurer->removeClient (client);
+        if (measurer != nullptr) measurer->removeClient (*client);
         measurer = nullptr;
     }
 
-    // the measurer went away with its playback context: drop it without touching it
-    void forget() { measurer = nullptr; }
+    // the measurer may be gone (a deleted track, a playback context freed by a render): drop it without touching
+    // it. It may also still be alive (then it still holds our client and writes to it, and clears it when its graph
+    // is rebuilt — the crash after Stem Splitter added tracks): so the client is left behind, never freed (a few
+    // hundred bytes), and a new one is used from now on.
+    void forget()
+    {
+        if (measurer != nullptr) { (void) client.release(); client = std::make_unique<te::LevelMeasurer::Client>(); }
+        measurer = nullptr;
+    }
     te::LevelMeasurer* current() const { return measurer; }
 
     bool showScale = false;
@@ -92,7 +99,7 @@ public:
 
 private:
     te::LevelMeasurer* measurer = nullptr;
-    te::LevelMeasurer::Client client;
+    std::unique_ptr<te::LevelMeasurer::Client> client = std::make_unique<te::LevelMeasurer::Client>();
     float level[2] = { -100, -100 }, peak[2] = { -100, -100 };
     float peakHoldDb[2] = { -100, -100 };
     bool wasStill = false;
@@ -104,7 +111,7 @@ private:
         for (int ch = 0; ch < 2; ++ch)
         {
             float db = -100.0f;
-            if (measurer != nullptr) db = client.getAndClearAudioLevel (ch).dB;
+            if (measurer != nullptr) db = client->getAndClearAudioLevel (ch).dB;
             // ballistics
             // (Settings > Mixing > Meters: fall-off speed and peak hold)
             const float fall[] = { 1.2f, 2.4f, 4.8f };

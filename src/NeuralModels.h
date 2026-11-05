@@ -15,6 +15,28 @@ namespace NeuralModels
                                "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_2.onnx",
                                66759214, 7680, 1.009f, true, "Vocal / instrumental split (MDX-Net)" };
 
+    // HT-Demucs (Meta, MIT), ONNX by hi-ogawa/demucs-onnx: the Stem Splitter's 4 stems (drums, bass, other, vocals).
+    // Every model file uses the shared dft.bin next to it (its STFT weights). "Best" = the four fine-tuned
+    // specialists (htdemucs_ft), each one used for its own stem: better, about 4x the time.
+    #define MAXSTUDIO_DEMUCS_URL "https://github.com/hi-ogawa/demucs-onnx/releases/download/models-2026-07-11/"
+    inline const Info demucsData { "dft.bin", MAXSTUDIO_DEMUCS_URL "dft.bin", 135708672, 0, 1.0f, false, "Demucs STFT weights" };
+    inline const Info demucs     { "htdemucs.onnx", MAXSTUDIO_DEMUCS_URL "htdemucs.onnx", 168708913, 0, 1.0f, false, "4 stems (HT-Demucs)" };
+    inline const Info demucsFt[4] {
+        { "htdemucs_ft_drums.onnx",  MAXSTUDIO_DEMUCS_URL "htdemucs_ft_drums.onnx",  168708913, 0, 1.0f, false, "Drums (HT-Demucs fine-tuned)" },
+        { "htdemucs_ft_bass.onnx",   MAXSTUDIO_DEMUCS_URL "htdemucs_ft_bass.onnx",   168708913, 0, 1.0f, false, "Bass (HT-Demucs fine-tuned)" },
+        { "htdemucs_ft_other.onnx",  MAXSTUDIO_DEMUCS_URL "htdemucs_ft_other.onnx",  168708913, 0, 1.0f, false, "Other (HT-Demucs fine-tuned)" },
+        { "htdemucs_ft_vocals.onnx", MAXSTUDIO_DEMUCS_URL "htdemucs_ft_vocals.onnx", 168708913, 0, 1.0f, false, "Vocals (HT-Demucs fine-tuned)" } };
+    #undef MAXSTUDIO_DEMUCS_URL
+
+    // the files a Stem Splitter run needs (best: the specialists of the wanted stems)
+    inline std::vector<const Info*> stemFiles (bool best, const bool wanted[4])
+    {
+        std::vector<const Info*> v { &demucsData };
+        if (! best) v.push_back (&demucs);
+        else for (int k = 0; k < 4; ++k) if (wanted[k]) v.push_back (&demucsFt[k]);
+        return v;
+    }
+
     inline bool available()
     {
        #if MAXSTUDIO_NEURAL
@@ -127,6 +149,121 @@ namespace NeuralModels
     }
     // one split at a time (the model is not shared between threads)
     inline std::mutex& runLock() { static std::mutex m; return m; }
+   #endif
+
+   #if MAXSTUDIO_NEURAL
+    // HT-Demucs: loaded for one Stem Splitter run (one model in memory at a time; ~0.5-1 GB while it works).
+    // The first time, one segment is timed on the CPU and on the Neural Engine + GPU and the faster is kept.
+    inline std::shared_ptr<Neural::DemucsSplitter> loadDemucs (const Info& m, String* error = nullptr,
+                                                               std::function<void (const String&)> step = {})
+    {
+        if (! have (m) || ! have (demucsData)) { if (error != nullptr) *error = "the model is not downloaded"; return {}; }
+        const auto path = fileOf (m).getFullPathName().toStdString();
+        auto load = [&] (bool ane) -> std::shared_ptr<Neural::DemucsSplitter>
+        {
+            auto d = std::make_shared<Neural::DemucsSplitter>();
+            if (d->load (path, ane)) return d;
+            if (error != nullptr) *error = d->model.error;
+            return {};
+        };
+        if (! useNeuralEngine()) return load (false);
+        auto choice = Settings::get().getValue ("neural.demucsDevice", {});
+        if (choice == "cpu") return load (false);
+        if (choice == "ane") { if (auto d = load (true)) return d; return load (false); }
+
+        if (step) step ("Finding the faster of CPU and Neural Engine (only the first time)");
+        // a test segment (a chord over a beat, so every stem has something); the Neural Engine is used only when it
+        // gives the same stems as the CPU (CoreML can also run a model and return wrong numbers without an error)
+        std::vector<float> x ((size_t) 2 * Neural::DemucsSplitter::segment);
+        for (int i = 0; i < Neural::DemucsSplitter::segment; ++i)
+        {
+            const double t = i / 44100.0, ph = std::fmod (t, 0.5);
+            const double y = 0.3 * std::sin (6.2832 * 55 * t) + 0.6 * std::exp (-ph * 25) * std::sin (6.2832 * 60 * ph)
+                           + 0.1 * (std::sin (6.2832 * 261.6 * t) + std::sin (6.2832 * 329.6 * t) + std::sin (6.2832 * 392 * t));
+            x[(size_t) i] = x[(size_t) (Neural::DemucsSplitter::segment + i)] = (float) y;
+        }
+        auto timeIt = [&x] (Neural::DemucsSplitter& d, std::vector<float>& y)
+        {
+            auto in = x;
+            if (! d.runSegment (in, y)) return 1.0e9;                         // (first run: compiling)
+            in = x;
+            auto t0 = Time::getMillisecondCounterHiRes();
+            if (! d.runSegment (in, y)) return 1.0e9;
+            return Time::getMillisecondCounterHiRes() - t0;
+        };
+        double tA = 1.0e9, tC = 1.0e9;
+        std::vector<float> yA, yC;
+        std::shared_ptr<Neural::DemucsSplitter> best;
+        if (auto c = load (false)) { tC = timeIt (*c, yC); if (tC < 1.0e9) best = c; }
+        if (auto a = load (true))
+        {
+            tA = timeIt (*a, yA);
+            double diff = 0, ref = 0;
+            for (size_t i = 0; i < yA.size() && i < yC.size(); ++i) { diff += (double) (yA[i] - yC[i]) * (yA[i] - yC[i]); ref += (double) yC[i] * yC[i]; }
+            const bool same = best == nullptr || (yA.size() == yC.size() && diff <= 0.01 * ref);
+            if (! same) tA = 1.0e9;                                            // wrong numbers: not used
+            if (tA < tC) best = a;
+        }
+        if (best != nullptr)
+        {
+            Settings::get().setValue ("neural.demucsDevice", tA <= tC ? "ane" : "cpu");
+            Settings::get().setValue ("neural.demucsTimes", String (tA, 0) + " ms Neural Engine / " + String (tC, 0) + " ms CPU per 7.8 s");
+            Settings::get().saveIfNeeded();
+        }
+        return best;
+    }
+
+    inline String demucsDevice()
+    {
+        auto c = Settings::get().getValue ("neural.demucsDevice", {});
+        return c == "cpu" ? String ("CPU") : c == "ane" ? String ("Neural Engine") : (useNeuralEngine() ? String ("Neural Engine") : String ("CPU"));
+    }
+
+    // stereo 44.1 kHz -> the wanted stems (out[k * 2 + ch], k: drums, bass, other, vocals). best: the specialists.
+    // step: what is happening now (for the progress panel). false when cancelled or failed (error says why).
+    inline bool separateStems (const std::vector<float>& L, const std::vector<float>& R, const bool wanted[4], bool best,
+                               std::vector<float> out[8], std::function<bool (float)> progress, String& error,
+                               std::function<void (const String&)> step = {})
+    {
+        std::lock_guard<std::mutex> g (runLock());
+        std::vector<int> passes;                 // -1: the one 4-stem model; k: the specialist of stem k
+        if (! best) passes.push_back (-1);
+        else for (int k = 0; k < 4; ++k) if (wanted[k]) passes.push_back (k);
+        for (size_t p = 0; p < passes.size(); ++p)
+        {
+            const int k = passes[p];
+            const Info& m = k < 0 ? demucs : demucsFt[k];
+            if (step) step ("Loading " + String (m.what));
+            auto d = loadDemucs (m, &error, step);
+            if (d == nullptr) { if (error.isEmpty()) error = "the model could not be loaded"; return false; }
+            bool w[4] = { false, false, false, false };
+            for (int j = 0; j < 4; ++j) w[j] = k < 0 ? wanted[j] : j == k;
+            std::vector<float> got[8];
+            const String what = k < 0 ? String ("Separating the stems") : "Separating " + String (Neural::DemucsSplitter::stemName (k)).toLowerCase();
+            auto prog = [&] (float f)
+            {
+                if (step) step (what + " on the " + (d->model.device == "CPU" ? String ("CPU") : String ("Neural Engine")));
+                return ! progress || progress (((float) p + f) / (float) passes.size());
+            };
+            bool ok = d->separate (L, R, w, got, prog);
+            if (! ok && d->model.device != "CPU" && d->model.error.size() > 0)
+            {
+                // the Neural Engine could not run it: the CPU from now on
+                Settings::get().setValue ("neural.demucsDevice", "cpu"); Settings::get().saveIfNeeded();
+                d.reset();
+                d = loadDemucs (m, &error, step);
+                ok = d != nullptr && d->separate (L, R, w, got, prog);
+            }
+            if (! ok) { if (error.isEmpty() && d != nullptr) error = d->model.error; return false; }
+            for (int j = 0; j < 8; ++j) if (w[j / 2]) out[j] = std::move (got[j]);
+        }
+        return true;
+    }
+   #else
+    inline String demucsDevice() { return "CPU"; }
+    inline bool separateStems (const std::vector<float>&, const std::vector<float>&, const bool*, bool, std::vector<float>*,
+                               std::function<bool (float)>, String& error, std::function<void (const String&)> = {})
+    { error = "this build has no ONNX Runtime"; return false; }
    #endif
 
     inline String device()

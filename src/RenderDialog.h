@@ -313,10 +313,10 @@ namespace RenderView
             win.setUsingNativeTitleBar (true);
             win.setContentNonOwned (&view, true);
             win.setResizable (true, false);
-            win.setResizeLimits (900, 520, 4000, 3000);
-            // big: most of the screen it is on
+            win.setResizeLimits (760, 440, 4000, 3000);
+            // about half of the screen it is on, in its middle
             if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
-                win.centreWithSize (jlimit (900, 1600, (int) (d->userBounds.getWidth() * 0.72f)), jlimit (520, 900, (int) (d->userBounds.getHeight() * 0.62f)));
+                win.centreWithSize (jlimit (760, 1300, (int) (d->userBounds.getWidth() * 0.58f)), jlimit (440, 740, (int) (d->userBounds.getHeight() * 0.50f)));
             else win.centreWithSize (view.getWidth(), view.getHeight());
             win.setAlwaysOnTop (true);
             win.setVisible (true);
@@ -451,7 +451,7 @@ public:
         cancelB.onClick = [this] { close(); };
         queueB.setEnabled (project.hasFile());
         updateSummary();
-        setSize (620, 560);
+        setSize (560, 500);
     }
 
     void paint (Graphics& g) override

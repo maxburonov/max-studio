@@ -2,8 +2,8 @@
 // included from Main.cpp
 
 //==============================================================================
-// "What is happening": every wait in Max Studio shows a small panel (like Logic's progress windows), centred near
-// the top of the main window: what is being done, the current step, a bar (or a moving stripe when the length is not
+// "What is happening": every wait in Max Studio shows a small panel (like Logic's progress windows), in the
+// middle of the main window: what is being done, the current step, a bar (or a moving stripe when the length is not
 // known), the time left, and Cancel where the job can stop. Several jobs stack. Thread-safe: a job is started,
 // updated and finished from any thread; the panel follows on the screen.
 namespace Jobs
@@ -194,15 +194,17 @@ namespace Jobs
             seenVersion = v;
             auto jobs = snapshot();
             boxes.clear();
-            const int w = jmin (460, getWidth() - 40), h = 78;
-            int y = topInset;
+            const int w = jmin (460, getWidth() - 40), h = 78, gap = 8;
+            // in the middle of the window (several jobs: the stack is centred), never over the control bar
+            const int stackH = (int) jobs.size() * (h + gap) - gap;
+            int y = jmax (topInset, (getHeight() - stackH) / 2);
             for (auto& j : jobs)
             {
                 Box b; b.job = j;
                 b.area = Rectangle<int> ((getWidth() - w) / 2, y, w, h);
                 b.cancel = Rectangle<int> (b.area.getRight() - 16 - 78, b.area.getY() + 32, 78, 24);
                 boxes.push_back (b);
-                y += h + 8;
+                y += h + gap;
             }
             setVisible (! boxes.empty());
             if (! boxes.empty()) toFront (false);

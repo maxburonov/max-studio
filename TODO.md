@@ -224,3 +224,7 @@
 101. [x] (kodda) Quick Look Logic'dagidek: rasm + ma'lumot loyiha faylining ichida, audio yo'q. (Mac'da tekshirish kerak)
 102. [x] (kodda) Quick Look ovozi (fayl ichida), rasm faqat treklar; Stem Splitter tezligi / progress / Cancel; master slotlari.
 103. [x] (kodda) Umumiy kutish oynasi (Logic'dagidek): Stem, akkordlar, audio->MIDI, AI nomlash, yuklash, ochish, freeze.
+37. [x] (kodda) Quick Look: faqat Space bosilganda ovoz chalsin (Finder yon panelida jim).
+38. [x] (kodda) Stem Splitter: HT-Demucs, 4 stem + Instrumental, Fast / Best. Mac'da tezlikni o'lchash kerak.
+39. [ ] Basic Pitch Neural Engine'da 0 nota beradi (Mac self-test) — CPU bilan solishtirib tanlash (Demucs'dagidek).
+40. [ ] Vokal sifati uchun keyingi qadam: BS-RoFormer / Mel-RoFormer (eng yaxshi vokal SDR), lekin ancha og'ir.

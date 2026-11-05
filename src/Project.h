@@ -363,11 +363,11 @@ public:
         p.info.set ("tracks", tracks);
         p.info.set ("length", edit->getLength().inSeconds());
         p.info.set ("saved", String (Time::currentTimeMillis()));   // ms since 1970
-        if (Prefs::flag ("project.quicklookAudio")) p.audio = lastPreviewAudio;
+        p.audio = lastPreviewAudio;
         return p;
     }
 
-    // (any thread) the picture as JPEG + the facts, put at the end of the project's tree; no picture: the old one
+    // (any thread) the picture as PNG (no blur: the tracks' text and waveforms stay sharp) + the facts, put at the end of the project's tree; no picture: the old one
     // stays, unless previews are switched off
     static void putPreview (ValueTree& root, const Preview& p)
     {
@@ -377,7 +377,7 @@ public:
             return;
         }
         MemoryOutputStream jpg;
-        JPEGImageFormat fmt; fmt.setQuality (0.82f);
+        PNGImageFormat fmt;
         if (! fmt.writeImageToStream (p.picture, jpg)) return;
         root.removeChild (root.getChildWithName (previewID), nullptr);
         ValueTree v (previewID);
@@ -406,6 +406,18 @@ public:
     // a save while nothing plays, then put into the saved file's MAXPREVIEW (and into every later save). Play or
     // record stops it; it is made again after the next save. At most once a minute; never marks the project changed.
     MemoryBlock lastPreviewAudio;
+    // what happens to it, for finding out why a project has no sound in Quick Look: Max Studio drive / Logs /
+    // quicklook.log (or the app-data folder), the last 200 lines of a run
+    static void qlLog (const String& s)
+    {
+        static int lines = 0;
+        if (++lines > 200) return;
+        File drive ("/Volumes/T9/Max Studio/Logs");
+        auto f = drive.isDirectory() ? drive.getChildFile ("quicklook.log")
+                                     : File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("quicklook.log");
+        if (lines == 1) f.replaceWithText ("Max Studio " + String (JUCE_APPLICATION_VERSION_STRING) + "  " + Time::getCurrentTime().toString (true, true) + "\n");
+        f.appendText (Time::getCurrentTime().formatted ("%H:%M:%S ") + s + "\n");
+    }
     struct QLTimer : Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } } qlTimer;
     File qlTarget, qlTmp;
     bool qlPending = false;
@@ -416,9 +428,11 @@ public:
 
     void queueQuickLookAudio (const File& f)
     {
-        if (! Prefs::flag ("project.quicklook") || ! Prefs::flag ("project.quicklookAudio")) return;
+        if (! Prefs::flag ("project.quicklook")) { qlLog ("saved " + f.getFileName() + ": Quick Look is switched off"); return; }
         if (Settings::isTestRun() && SystemStats::getEnvironmentVariable ("MAXSTUDIO_QLTEST", {}).isEmpty()) return;
-        if (Time::getMillisecondCounterHiRes() - qlLastMade < 60000.0 && lastPreviewAudio.getSize() > 0) return;
+        if (Time::getMillisecondCounterHiRes() - qlLastMade < 60000.0 && lastPreviewAudio.getSize() > 0)
+        { qlLog ("saved " + f.getFileName() + ": the sound made less than a minute ago went in with the save"); return; }
+        qlLog ("saved " + f.getFileName() + ": the sound will be made when nothing plays");
         cancelQuickLook (false);
         qlTarget = f;
         qlPending = true;
@@ -431,12 +445,14 @@ public:
     {
         if (! qlPending || edit == nullptr) { qlTimer.stopTimer(); return; }
         auto& tr = edit->getTransport();
-        if (tr.isPlaying() || tr.isRecording() || Time::getMillisecondCounterHiRes() - qlQueuedAt < 1500.0) return;
+        // 1.5 s of quiet first (after a stop too)
+        if (tr.isPlaying() || tr.isRecording() || edit->isRendering()) { qlQueuedAt = Time::getMillisecondCounterHiRes(); return; }
+        if (Time::getMillisecondCounterHiRes() - qlQueuedAt < 1500.0) return;
         if (Component::isMouseButtonDownAnywhere()) return;
         qlTimer.stopTimer();
         qlPending = false;
         auto len = edit->getLength().inSeconds();
-        if (len < 0.5) return;
+        if (len < 0.5) { qlLog ("no sound: the song is empty"); return; }
         qlTmp = engine.getTemporaryFileManager().getTempFile ("quicklook-" + String (Random::getSystemRandom().nextInt (1 << 30)) + ".flac");
         te::Renderer::Parameters p (*edit);
         p.destFile = qlTmp;
@@ -451,6 +467,7 @@ public:
         p.useMasterPlugins = true;
         qlJob = te::EditRenderJob::getOrCreateRenderJob (engine, p, false, false, false);
         if (qlJob != nullptr) qlJob->addListener (this);
+        qlLog (qlJob != nullptr ? "making " + String (jmin (30.0, len), 1) + " s of the mix" : String ("the render could not start"));
     }
 
     void jobFinished (te::RenderManager::Job& j, bool ok) override
@@ -460,6 +477,7 @@ public:
         qlJob = nullptr;
         MemoryBlock audio;
         if (ok && qlTmp.existsAsFile()) qlTmp.loadFileAsData (audio);
+        qlLog ("render " + String (ok ? "finished" : "FAILED") + ", " + String ((int) audio.getSize() / 1024) + " KB of sound");
         qlTmp.deleteFile();
         if (edit != nullptr && edit->shouldPlay()) edit->getTransport().ensureContextAllocated();   // (the render took it)
         if (audio.getSize() == 0) return;
@@ -470,12 +488,14 @@ public:
         ++writesPending;
         writer.addJob ([target, audio, this]
         {
+            bool done = false;
             if (auto xml = parseXML (target))
                 if (auto* pe = xml->getChildByName (previewID.toString()))
                 {
                     pe->setAttribute ("audio", Base64::toBase64 (audio.getData(), audio.getSize()));
-                    xml->writeTo (target);
+                    done = xml->writeTo (target);
                 }
+            qlLog (done ? "the sound is in " + target.getFileName() : "the sound could NOT be put into " + target.getFileName() + " (no MAXPREVIEW, or not written)");
             --writesPending;
         });
     }
@@ -489,6 +509,15 @@ public:
             qlJob->cancelJob();
             qlJob = nullptr;
             qlTmp.deleteFile();
+            // stopped by play / record: made again once that stops (a save followed by play left no sound before)
+            if (makeAgainLater && qlTarget != File())
+            {
+                qlLog ("stopped by play / record: made again when it stops");
+                qlPending = true;
+                qlQueuedAt = Time::getMillisecondCounterHiRes();
+                qlTimer.f = [this] { quickLookTick(); };
+                qlTimer.startTimer (250);
+            }
         }
         if (! makeAgainLater) { qlPending = false; qlTimer.stopTimer(); }
         if (edit != nullptr && edit->shouldPlay() && ! edit->isRendering()) edit->getTransport().ensureContextAllocated();

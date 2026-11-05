@@ -709,3 +709,42 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   vaqt, mumkin bo'lsa Cancel; bir nechta ish ustma-ust. Barcha runInBackground ishlari avtomatik (AI nomlash fayl bo'yicha,
   audio -> MIDI Basic Pitch foizi bilan, model yuklash MB bilan, Stem Splitter: model yuklash / ajratish / yozish
   qadamlari, Cancel), akkord tahlili foizi bilan; ekranni ushlaydigan ishlar (loyiha ochish, freeze) oldindan chiziladi.
+- 2026-11-05: Quick Look: ovoz faqat Space oynasida o'zi chalinadi. Finder bu preview'ni fayl shunchaki tanlanganda ham
+  (column view / preview pane, kichik) ishlatadi va u yerda ham chalib yuborardi. Endi ko'rsatilgandan 0.35 s keyin
+  o'lcham tekshiriladi: >= 560x300 bo'lsa chaladi, kichik panelda jim (player'ni bosib chalish mumkin).
+- 2026-11-05: Stem Splitter HT-Demucs'ga o'tdi (Meta, MIT; ONNX: github.com/hi-ogawa/demucs-onnx, release
+  models-2026-07-11): 4 stem — Vocals, Drums, Bass, Other — va ixtiyoriy Instrumental (mix - vocals). Oyna: stemlarni
+  tanlash + sifat: Fast (htdemucs, bitta model, 169 MB + dft.bin 136 MB) yoki Best (htdemucs_ft, har stemga o'z
+  modeli, ~4x vaqt, har biri 169 MB). Tanlov eslab qolinadi. Ajratish demucs.apply_model kabi: butun qo'shiq mono
+  mean/std bilan normallanadi, 7.8 s segmentlar 25% ustma-ust, uchburchak og'irlik, qisqa oxirgi segment markazdan
+  pad. Linux testi (sun'iy aralashma): drums 18.4 dB, bass 26.2 dB, other 18.1 dB SDR, vokal ~jim; 2 yadroda 7.8 s
+  segment 6 s. Birinchi ishlatishda CPU va Neural Engine bitta segmentda o'lchanadi; Neural Engine faqat natijasi
+  CPU bilan bir xil bo'lsa (xato energiyasi <= 1%) tanlanadi (Basic Pitch ANE'da 0 nota bergan — CoreML xatosiz
+  noto'g'ri natija qaytarishi mumkin), ishlash paytida ANE xato bersa CPU'ga o'tadi. Self-test: Demucs bor bo'lsa
+  4 stem, vokal jim, stemlar yig'indisi = mix, vaqt va qurilma log'ga yoziladi. Akkord tahlili eski Kim_Vocal_2'da.
+- 2026-11-05: Kutish paneli (JobProgress) endi asosiy oynaning o'rtasida (bir nechta ish bo'lsa stek markazda,
+  control bar ustiga chiqmaydi). Render sozlamalari oynasi 620x560 -> 560x500; jonli render oynasi ekranning
+  72%x62% -> 58%x50% (900..1600 x 520..900 -> 760..1300 x 440..740, min 760x440).
+- 2026-11-05: Crash (Stem Splitter oxirida, yangi treklar qo'shilib graf qayta qurilganda): LevelMeterPlugin::deinitialise
+  -> LevelMeasurer::clear o'chirilgan klientga yozardi. ChannelStrip LevelMeter::forget() metrdan uzilmasdan klientni
+  bo'shatardi — metr aslida tirik bo'lsa, klient osilib qolardi. Endi forget() klientni bo'shatmaydi (qoldiriladi,
+  bir necha yuz bayt) va yangisini oladi; TrackHeader ham faqat metr hali o'sha trekniki bo'lsa uziladi, aks holda
+  klientni qoldiradi. Self-test Mac'da pre-roll testidan keyin (CoreML modellar) 300 s da qotib qolmoqda — o'rganish kerak.
+- 2026-11-05: Quick Look rasmi xira edi (1x, <= 1600 px, JPEG 0.82, Retina'da ~2x cho'zilardi): endi 2x (Retina) snapshot,
+  <= 3200 px, PNG (yo'qotishsiz). Ovoz chalinmay qolgan edi (viewDidAppear extension'da ishonchli emas): endi preview
+  tayyor bo'lgach 3 s davomida har 0.15 s o'lcham tekshiriladi, >= 560x300 bo'lishi bilan chaladi. Ikki sozlama bitta:
+  "Quick Look preview of projects" (rasm + 30 s ovoz); project.quicklookAudio olib tashlandi.
+- 2026-11-05: Dasturda boshqa DAW nomlari ko'rinmaydi (foydalanuvchi talabi): Settings va Preferences matnlaridan
+  Logic / Pro Tools / Cubase / Reaper olib tashlandi, palitra "Logic" -> "Studio" (indeks o'zgarmadi). Tekshirish:
+  barcha string literal'lar skan qilinadi (izohlar hisob emas).
+- 2026-11-05: Waveform xira (ekran 1x, 3440x1440 ultrawide): drawChannel ustunlarni butun nuqtaga, uchlarini piksel
+  orasiga qo'yadi -> antialiasing chetlarni yuvadi. Endi o'zimizning drawWaveCrisp (Arrange.h): har jismoniy piksel uchun
+  bitta ustun (Retina'da 2x), getApproximateMinMax, tepa / past butun pikselga, RectangleList<int> bilan bitta fillRectList.
+  Jim joy - 1 px markaz chizig'i. (Kecha OpenGL yoqilganda boshqa renderer chizgani uchun tiniqroq ko'ringan bo'lishi mumkin.)
+- 2026-11-05: Quick Look ovozi: test.maxs'da ovoz umuman yo'q edi (QL panelida pleyer qatori yo'q). Saqlab darhol Play
+  bosilsa render bekor qilinardi va qayta qilinmasdi - endi Play / Record to'xtagach 1.5 s jimlikdan keyin qaytadan
+  qilinadi. Har qadam Logs/quicklook.log ga yoziladi. QL'da ovoz bo'lmasa sarlavha ostida "no sound saved yet" yozuvi.
+- 2026-11-05: Waveform "Nuendo 3 kabi" zinapoya edi (kuchli zoom'da thumbnail 256 sample/nuqta = ~172 nuqta/s, piksellar
+  ko'proq). drawWaveCrisp -> drawWaveSmooth: har jismoniy piksel peak'lari bitta to'ldirilgan Path (antialiasing,
+  ekran piksellarida); bir pikselga < 512 sample to'g'ri kelsa ekrandagi qism fayldan o'qiladi (ClipView::peakReader,
+  faqat ko'rinadigan qism, <= 4M sample), sample'dan ham kuchli zoom'da sample'lar orasi chiziq bilan tutashtiriladi.

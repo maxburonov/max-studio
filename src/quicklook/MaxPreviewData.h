@@ -1,5 +1,5 @@
 // Reads what Max Studio saves for Quick Look: a <MAXPREVIEW .../> element at the end of the project file (a picture
-// of the tracks area as JPEG in base64, plus tempo, key, time signature, tracks, length, when it was saved).
+// of the tracks area as PNG (JPEG in older saves) in base64, plus tempo, key, time signature, tracks, length, when it was saved).
 // Older projects kept a PNG in the extended attribute "uz.max.maxstudio.preview-image": read as a fallback.
 #import <Cocoa/Cocoa.h>
 #include <sys/xattr.h>
