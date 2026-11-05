@@ -912,6 +912,8 @@ public:
         float dynNow[ChannelEQ::numBands];
         for (int b = 0; b < ChannelEQ::numBands; ++b) dynNow[b] = bands[(size_t) b].mode == ChannelEQ::dynamicMode ? plugin.dynNow[(size_t) b].load() : 0.0f;
         if (selected >= 0 && ! plugin.values[(size_t) selected].used.get()) selected = -1;
+        if (selected < 0)       // the panel always shows a band: the first one (by slot) while none is picked
+            for (int b = 0; b < ChannelEQ::numBands; ++b) if (plugin.values[(size_t) b].used.get()) { selected = b; break; }
 
         // ---- top bar
         g.setColour (Colour (line)); g.fillRect (top.withTop (top.getBottom() - 1));
@@ -1108,10 +1110,32 @@ public:
             auto head = in.removeFromTop (30);
             if (selected < 0)
             {
-                g.setColour (faint); g.setFont (caps (11.0f));
-                g.drawText ("NO BAND PICKED", head, Justification::centredLeft, false);
-                g.setColour (dim); g.setFont (FontOptions (UI::fs (12.5f)));
-                g.drawText ("Double-click the graph to add a band, or click a point to pick it.", in.withTrimmedTop (30), Justification::centredLeft, false);
+                // an EQ with no bands yet: the band's controls are there (dimmed) - click any of them, or double-click
+                // the graph, to start a band
+                const auto col = bandColour (0);
+                g.setColour (col.withAlpha (0.5f)); g.fillEllipse (Rectangle<float> (8, 8).withCentre ({ head.getX() + 4.0f, head.getCentreY() }));
+                g.setColour (dim); g.setFont (caps (11.0f));
+                g.drawText ("NEW BAND", head.withTrimmedLeft (16), Justification::centredLeft, false);
+                g.setColour (faint); g.setFont (caps (9.5f, 0.12f));
+                g.drawText ("BELL" + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + "STATIC" + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + "STEREO",
+                            head.withTrimmedLeft (112), Justification::centredLeft, false);
+                auto hr = head;
+                segmented (g, hr.removeFromRight (230), { "Stereo", "L", "R", "M", "S" }, 0);
+                hr.removeFromRight (10);
+                segmented (g, hr.removeFromRight (230), { "Static", "Dynamic", "Spectral" }, 0);
+                in.removeFromTop (12);
+                struct K { const char* l; const char* v; float n; };
+                const K ks[] = { { "FREQ", "1.00 kHz", 0.57f }, { "GAIN", "0.0 dB", 0.5f }, { "Q", "1.00", 0.4f },
+                                 { "THRESH", "\xe2\x80\x93", 0.0f }, { "RANGE", "\xe2\x80\x93", 0.0f } };
+                auto kr = in;
+                for (auto& k : ks)
+                {
+                    auto a = kr.removeFromLeft (74).toFloat();
+                    kr.removeFromLeft (22);
+                    knob (g, a, k.l, String (juce::CharPointer_UTF8 (k.v)), k.n, col, false);
+                }
+                g.setColour (faint); g.setFont (FontOptions (UI::fs (11.5f)));
+                g.drawText ("Click here or double-click the graph to start a band", kr.withTrimmedLeft (20).toFloat(), Justification::centredLeft, false);
             }
             else
             {
@@ -1227,6 +1251,12 @@ public:
             if (it.area.contains (pos)) { barAction (it.id); return; }
         // bottom
         if (autoGainB.contains (pos)) { um.beginNewTransaction ("Max EQ Auto Gain"); plugin.autoGainValue = ! plugin.autoGainValue.get(); repaint(); return; }
+        if (selected < 0 && bandPanel.contains (pos) && plugin.bandsInUse() == 0)
+        {
+            um.beginNewTransaction ("Max EQ Add Band");
+            selected = plugin.addBand (1000.0f, 0.0f);
+            repaint(); return;
+        }
         if (selected >= 0)
         {
             auto& v = plugin.values[(size_t) selected];

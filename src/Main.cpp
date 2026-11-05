@@ -1478,7 +1478,8 @@ public:
                             if (auto* eq = dynamic_cast<ChannelEQPlugin*> (pl.get()))
                             {
                                 auto setp = [] (te::AutomatableParameter::Ptr p, float v) { if (p) p->setParameter (v, sendNotification); };
-                                for (int i = 0; i < 7; ++i) eq->values[(size_t) i].used = true;
+                                const bool empty = shot.contains ("chaneq0");          // a new Max EQ, no bands yet
+                                for (int i = 0; i < 7; ++i) eq->values[(size_t) i].used = ! empty;
                                 setp (eq->params[0].on, 1); setp (eq->params[0].freq, 60);
                                 setp (eq->params[1].gain, 3); setp (eq->params[1].freq, 110);
                                 setp (eq->params[3].gain, -4.5f); setp (eq->params[3].freq, 380); setp (eq->params[3].q, 2.2f);
@@ -2053,12 +2054,12 @@ public:
             return t;
         };
         c.repaintClips = [this] { arrange.repaintClips(); };
-        // Plugin Lab: a measuring request left on the drive is run a few seconds after the start (never in a test run)
+        // Plugin Lab: a measuring request left on the drive is run by a background helper (never in a test run)
         if (! Settings::isTestRun())
-            Timer::callAfterDelay (9000, [this]
-            {
-                PluginLab::runRequestIfAny (project.engine, PluginLab::labFolder().getChildFile ("_voice.wav"), [this] (const String& m) { setStatus (m); });
-            });
+        {
+            labWatch.status = [this] (const String& m) { setStatus (m); };
+            labWatch.startTimer (5000);
+        }
         c.recolour = [this]
         {
             auto n = TrackHelpers::recolourByType (project.getEdit());
@@ -3079,6 +3080,50 @@ public:
                 }
                 check (stable && worstMs < 120.0, "Max Verb: all 6 modes stable at 30 s decay, " + String (worstMs, 1) + " ms per second of stereo audio");
             }
+        }
+        // 1c2. Max Verb voicings vs the measured references: bass and treble decay relative to 1 kHz, per character
+        {
+            const double vsr = 48000.0;
+            auto rt60 = [vsr] (const std::vector<float>& x)
+            {
+                std::vector<double> edc (x.size()); double acc = 0;
+                for (int i = (int) x.size() - 1; i >= 0; --i) { acc += (double) x[(size_t) i] * x[(size_t) i]; edc[(size_t) i] = acc; }
+                int i5 = -1, i25 = -1;
+                for (int i = 0; i < (int) edc.size(); ++i)
+                {
+                    const double d = 10.0 * std::log10 (edc[(size_t) i] / edc[0] + 1e-30);
+                    if (i5 < 0 && d <= -5.0) i5 = i;
+                    if (i25 < 0 && d <= -25.0) { i25 = i; break; }
+                }
+                return (i5 < 0 || i25 < 0) ? -1.0 : 3.0 * (i25 - i5) / vsr;       // T20
+            };
+            auto bandRt = [&] (const std::vector<float>& x, double f)
+            {
+                MaxVerb::Biquad h1, h2, l1, l2;
+                h1.pass (f / 1.41, vsr, true); h2.pass (f / 1.41, vsr, true); l1.pass (f * 1.41, vsr, false); l2.pass (f * 1.41, vsr, false);
+                std::vector<float> y (x.size());
+                for (size_t i = 0; i < x.size(); ++i) y[i] = l2.run (l1.run (h2.run (h1.run (x[i]))));
+                return rt60 (y);
+            };
+            String report; bool ok = true;
+            for (int m = 0; m < MaxVerb::numModes; ++m)
+            {
+                const auto vo = MaxVerb::voicingOf (m);
+                MaxVerb::Settings st;
+                st.mode = m; st.mix = 1.0f; st.early = 0.0f; st.predelayMs = 0; st.decay = 2.0f; st.size = 0.6f; st.modDepth = 0.2f;
+                st.lowCut = 20.0f; st.highCut = 20000.0f; st.bassMult = vo.bass; st.damping = vo.damping; st.trebleMult = vo.treble;
+                MaxVerb::Core core; core.set (st); core.prepare (vsr, 512);
+                const int n = (int) (vsr * 8);
+                std::vector<float> l ((size_t) n, 0.0f), r ((size_t) n, 0.0f); l[0] = r[0] = 1.0f;
+                for (int p0 = 0; p0 < n; p0 += 512) { float* ch[2] = { l.data() + p0, r.data() + p0 }; core.process (ch, 2, jmin (512, n - p0)); }
+                std::vector<float> mono ((size_t) n); for (int i = 0; i < n; ++i) mono[(size_t) i] = l[(size_t) i] + r[(size_t) i];
+                const double r1 = bandRt (mono, 1000.0), rb = bandRt (mono, 125.0) / r1, rt = bandRt (mono, 8000.0) / r1;
+                const bool good = r1 > 1.5 && r1 < 2.6 && std::abs (rb / vo.bass - 1.0) < 0.25 && std::abs (rt / vo.treble - 1.0) < 0.3;
+                ok = ok && good;
+                report << MaxVerb::modeName (m) << " 1k " << String (r1, 2) << "s bass " << String (rb, 2) << "x (" << String (vo.bass, 2) << ") 8k "
+                       << String (rt, 2) << "x (" << String (vo.treble, 2) << ")" << (good ? "" : " <-") << "; ";
+            }
+            check (ok, "Max Verb voicings match the measured references: " + report);
         }
         // 1d. Plugin Lab: a plugin measured (through the test gain plugin): every file written, the impulse is there
         {
@@ -4785,6 +4830,7 @@ public:
     bool stemJobRunning = false;
 
     Jobs::Overlay jobsOverlay;     // "what is happening": the progress panels
+    PluginLab::Background labWatch;   // runs Plugin Lab requests in a helper process
     int holdJob = 0;
    #if MAXSTUDIO_GPU
     std::unique_ptr<OpenGLContext> gpu;
@@ -7289,6 +7335,22 @@ public:
         if (auto lf = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SELFTEST_LOG", {}); lf.isNotEmpty())
             File (lf).appendText ("INIT [" + commandLine + "]\n");
         // child process used for crash-safe plugin scanning
+        // the Plugin Lab helper: no window, measure what Plugin Lab/request.txt asks for, then quit
+        if (commandLine.contains ("--plugin-lab"))
+        {
+            isScanner = true;
+            #if JUCE_MAC
+             Process::setDockIconVisible (false);
+            #endif
+            labEngine = std::make_unique<te::Engine> ("Max Studio", std::make_unique<MaxUIBehaviour>(), std::make_unique<MaxEngineBehaviour>());
+            MessageManager::callAsync ([this]
+            {
+                PluginLab::runRequestIfAny (*labEngine, PluginLab::labFolder().getChildFile ("_voice.wav"), {});
+                labEngine.reset();
+                quit();
+            });
+            return;
+        }
         if (te::PluginManager::startChildProcessPluginScan (commandLine))
         {
             isScanner = true;
@@ -7414,6 +7476,7 @@ private:
     std::unique_ptr<Project> project;
     std::unique_ptr<MainWindow> window;
     bool isScanner = false;
+    std::unique_ptr<te::Engine> labEngine;        // only in the Plugin Lab helper
 };
 
 START_JUCE_APPLICATION (MaxStudioApp)

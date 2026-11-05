@@ -26,9 +26,27 @@ namespace PluginLab
             w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
     }
 
+    // a playing transport at 120 BPM, 4/4: tempo-synced plugins (delays, rhythmic effects) need one, some stay silent without
+    struct PlayHead : AudioPlayHead
+    {
+        int64 pos = 0; double sr = 48000.0;
+        Optional<PositionInfo> getPosition() const override
+        {
+            PositionInfo i;
+            i.setBpm (120.0); i.setTimeSignature (TimeSignature { 4, 4 });
+            i.setTimeInSamples (pos); i.setTimeInSeconds ((double) pos / sr);
+            const double ppq = (double) pos / sr * 2.0;
+            i.setPpqPosition (ppq); i.setPpqPositionOfLastBarStart (std::floor (ppq / 4.0) * 4.0);
+            i.setIsPlaying (true);
+            return i;
+        }
+    };
+
     // run a stereo signal through the plugin, block by block, and return what came out (input + a tail)
     inline AudioBuffer<float> run (AudioPluginInstance& p, const AudioBuffer<float>& in, int tailSamples, int block)
     {
+        static PlayHead head;           // one transport for the whole lab (it keeps running, like a song)
+        p.setPlayHead (&head);
         const int total = in.getNumSamples() + tailSamples;
         const int chans = jmax (2, jmax (p.getTotalNumInputChannels(), p.getTotalNumOutputChannels()));
         AudioBuffer<float> out (2, total);
@@ -43,6 +61,7 @@ namespace PluginLab
                     work.copyFrom (c, 0, in, c, pos, jmin (n, in.getNumSamples() - pos));
             AudioBuffer<float> view (work.getArrayOfWritePointers(), chans, n);
             p.processBlock (view, midi);
+            head.pos += n;
             midi.clear();
             for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, view, jmin (c, chans - 1), 0, n);
         }
@@ -183,7 +202,7 @@ namespace PluginLab
             const int steps = prm->getNumSteps();
             for (int s = 0; s < steps; ++s) configs.push_back ({ prm->getName (40), prm, s });
         }
-        if (configs.size() > 32) configs.resize (32);          // a plugin with many switches: the first 32 settings
+        if (configs.size() > 16) configs.resize (16);          // a plugin with many switches: the first 16 settings
         int done = 0;
         for (auto& c : configs)
         {
@@ -283,6 +302,18 @@ namespace PluginLab
         auto req = labFolder().getChildFile ("request.txt");
         if (! req.existsAsFile()) return;
         StringArray names; names.addLines (req.loadFileAsString()); names.trim(); names.removeEmptyStrings();
+        for (auto& n : names) if (n.startsWith ("#")) n = {};                                        // comments
+        names.removeEmptyStrings();
+        if (names.contains ("ALL", true))                                                            // every effect plugin
+        {
+            names.clear();
+            for (auto& d : engine.getPluginManager().knownPluginList.getTypes())
+                if (! d.isInstrument && d.pluginFormatName == "VST3") names.addIfNotAlreadyThere (d.name);
+            for (auto& d : engine.getPluginManager().knownPluginList.getTypes())
+                if (! d.isInstrument && d.pluginFormatName == "AudioUnit") names.addIfNotAlreadyThere (d.name);
+            for (auto& n : names) if (labFolder().getChildFile (safeName (n)).getChildFile ("plugin.txt").existsAsFile()) n = {};   // done already
+            names.removeEmptyStrings();
+        }
         req.moveFileTo (labFolder().getChildFile ("request.done"));
         StringArray log;
         Jobs::Scoped job ("Plugin Lab", "measuring " + String (names.size()) + " plugins");
@@ -300,4 +331,27 @@ namespace PluginLab
         labFolder().getChildFile ("report.txt").replaceWithText (Time::getCurrentTime().toString (true, true) + "\n" + log.joinIntoString ("\n"));
         if (status) status ("Plugin Lab: " + log.joinIntoString (" | "));
     }
+
+    // the lab runs in a second, windowless Max Studio process ("--plugin-lab"), so the open project keeps playing and the
+    // window never freezes; a plugin that crashes takes only the helper down. Max Studio looks for a request every 5 s.
+    struct Background : Timer
+    {
+        std::unique_ptr<ChildProcess> child;
+        std::function<void (const String&)> status;
+        void timerCallback() override
+        {
+            if (child != nullptr)
+            {
+                if (child->isRunning()) return;
+                child.reset();
+                auto rep = labFolder().getChildFile ("report.txt");
+                if (status) status ("Plugin Lab finished: " + String (StringArray::fromLines (rep.loadFileAsString()).size()) + " plugins (Plugin Lab/report.txt)");
+            }
+            if (! labFolder().getChildFile ("request.txt").existsAsFile()) return;
+            child = std::make_unique<ChildProcess>();
+            const auto exe = File::getSpecialLocation (File::currentExecutableFile).getFullPathName();
+            if (! child->start (StringArray { exe, "--plugin-lab" }, 0)) { child.reset(); return; }
+            if (status) status ("Plugin Lab: measuring in the background...");
+        }
+    };
 }

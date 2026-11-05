@@ -831,3 +831,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   sweep -12 dBFS), burst.wav, levels.wav (1 kHz -48..0 dBFS, 3 dB zina), attrel.wav (-30 -> -10 -> -30 dBFS), voice.wav.
   Standart holat + har rejim/tur/xarakter/ratio/speed qadami (eng ko'pi 32 holat). Mix -> 100 % wet. Hisobot har plugin
   tugashi bilan yoziladi (bitta plugin crash qilsa ham tayyorlari qoladi). Self-test: test plugin o'lchandi (impuls 0.250).
+- 2026-11-05: Plugin Lab natijalari (13 plugin) tahlil qilindi; Max Verb ovoz profillari (Voicing) o'lchovdan: Room 1.05x/0.75x,
+  Chamber 1.30x/0.64x, Hall 1.55x/0.42x, Plate 1.15x/0.50x, Vintage 1.60x/0.40x, Cosmic 1.30x/0.64x (bas/8 kHz decay nisbati),
+  TONE neytral = o'lchangan profil. So'nish filtri 3 polosali (bas 180 Hz polka + damping polka), modulyatsiyali o'qish Hermite,
+  Vintage grit kichik signalda 1x. Self-test: 6 xarakter o'lchanib referensga mos. Max EQ bo'sh panel o'rniga doim band
+  boshqaruvlari. Plugin Lab endi fon jarayonida (Max Studio --plugin-lab), PlayHead 120 BPM, "ALL" rejimi, 16 holatgacha.

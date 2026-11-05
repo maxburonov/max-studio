@@ -45,12 +45,34 @@ namespace MaxVerb
     {
         switch (m)
         {
-            case room:    return { 0.45f, 0.45f, 1.00f, 0.70f, 0.6f, 0.0f, 16000.0f };
-            case chamber: return { 0.70f, 0.70f, 0.75f, 0.80f, 0.8f, 0.0f, 15000.0f };
-            case plate:   return { 0.55f, 0.00f, 0.00f, 0.95f, 1.0f, 0.0f, 18000.0f };
-            case vintage: return { 0.85f, 0.60f, 0.50f, 0.85f, 2.2f, 0.6f, 7500.0f };
-            case cosmic:  return { 1.60f, 1.40f, 0.30f, 0.90f, 3.0f, 0.0f, 16000.0f };
-            default:      return { 1.00f, 1.00f, 0.55f, 0.85f, 1.0f, 0.0f, 16000.0f };   // hall
+            case room:    return { 0.45f, 0.45f, 1.00f, 0.70f, 0.6f, 0.0f, 20000.0f };
+            case chamber: return { 0.70f, 0.70f, 0.75f, 0.80f, 0.8f, 0.0f, 20000.0f };
+            case plate:   return { 0.55f, 0.00f, 0.00f, 0.95f, 1.0f, 0.0f, 20000.0f };
+            case vintage: return { 0.85f, 0.60f, 0.50f, 0.85f, 2.2f, 0.6f, 20000.0f };
+            case cosmic:  return { 1.60f, 1.40f, 0.30f, 0.90f, 3.0f, 0.0f, 20000.0f };
+            default:      return { 1.00f, 1.00f, 0.55f, 0.85f, 1.0f, 0.0f, 20000.0f };   // hall
+        }
+    }
+
+    // the measured voicing of each character at TONE = neutral (Plugin Lab, Nov 2026: the RT60 of the bass and of the
+    // treble relative to 1 kHz, where the treble starts to die faster, and where the tail is cut):
+    //   Room    ~ a tight studio room       bass 1.05x  8 kHz 0.75x  rolls off above ~9 kHz
+    //   Chamber ~ an echo chamber           bass 1.30x  8 kHz 0.64x  flat to 8 kHz
+    //   Hall    ~ a classic concert hall    bass 1.55x  8 kHz 0.42x  warm, -14 dB at 8 kHz in the tail
+    //   Plate   ~ a steel plate             bass 1.15x  8 kHz 0.50x  dense at once, cut above ~13 kHz
+    //   Vintage ~ an 80s digital unit       bass 1.60x  8 kHz 0.40x  dark (cut near 8 kHz)
+    //   Cosmic  ~ a huge modern space       bass 1.30x  8 kHz 0.64x  open to 14 kHz
+    struct Voicing { float bass, damping, treble, highCut; };
+    inline Voicing voicingOf (int m)
+    {
+        switch (m)
+        {
+            case room:    return { 1.05f, 5000.0f, 0.75f, 9500.0f };
+            case chamber: return { 1.30f, 4500.0f, 0.64f, 12000.0f };
+            case plate:   return { 1.15f, 2500.0f, 0.50f, 13000.0f };
+            case vintage: return { 1.60f, 2000.0f, 0.40f, 8000.0f };
+            case cosmic:  return { 1.30f, 4500.0f, 0.64f, 14000.0f };
+            default:      return { 1.55f, 2500.0f, 0.42f, 10000.0f };   // hall
         }
     }
 
@@ -66,8 +88,10 @@ namespace MaxVerb
             const float pos = (float) w - 1.0f - delay;
             const int i0 = (int) std::floor (pos);
             const float f = pos - (float) i0;
-            const float a = buf[(size_t) (i0 & mask)], b = buf[(size_t) ((i0 - 1) & mask)];
-            return a + (b - a) * f;
+            // 4-point Hermite: no treble loss per pass (a linear read dulls a modulated tail with every round)
+            const float xm1 = buf[(size_t) ((i0 + 1) & mask)], x0 = buf[(size_t) (i0 & mask)], x1 = buf[(size_t) ((i0 - 1) & mask)], x2 = buf[(size_t) ((i0 - 2) & mask)];
+            const float c1 = 0.5f * (x1 - xm1), c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2, c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+            return ((c3 * f + c2) * f + c1) * f + x0;
         }
         inline float readInt (int delay) const { return buf[(size_t) ((w - 1 - delay) & mask)]; }
     };
@@ -75,18 +99,31 @@ namespace MaxVerb
     struct OnePole { float z = 0; inline float lp (float x, float a) { z += a * (x - z); return z; } };
 
     // shelving loss filter for one line: DC gain gd (bass), Nyquist gain gn (treble), turning over at fc
+    // per-pass loss of one delay line, in three bands: bass (below ~250 Hz), mids, and treble (above the damping
+    // frequency) - two one-pole shelves around the mid gain, so the bass setting does not stretch the mids
     struct Loss
     {
-        float b0 = 1, b1 = 0, a1 = 0, x1 = 0, y1 = 0;
-        void set (float gd, float gn, float fc, float sr)
+        struct Shelf
         {
-            const float p = std::exp (-MathConstants<float>::twoPi * jlimit (200.0f, sr * 0.45f, fc) / sr);
-            a1 = -p;
-            const float s = gd * (1.0f + a1), d = gn * (1.0f - a1);
-            b0 = 0.5f * (s + d); b1 = 0.5f * (s - d);
+            float b0 = 1, b1 = 0, a1 = 0, x1 = 0, y1 = 0;
+            void set (float dc, float nyq, float fc, float sr)
+            {
+                a1 = -std::exp (-MathConstants<float>::twoPi * jlimit (40.0f, sr * 0.45f, fc) / sr);
+                const float s = dc * (1.0f + a1), d = nyq * (1.0f - a1);
+                b0 = 0.5f * (s + d); b1 = 0.5f * (s - d);
+            }
+            inline float run (float x) { const float y = b0 * x + b1 * x1 - a1 * y1; x1 = x; y1 = y; return y; }
+            void clear() { x1 = y1 = 0; }
+        } low, high;
+        float g = 1.0f;
+        void set (float gMid, float gd, float gn, float fc, float sr)
+        {
+            g = gMid;
+            low.set (gd / gMid, 1.0f, 180.0f, sr);
+            high.set (1.0f, gn / gMid, fc, sr);
         }
-        inline float run (float x) { const float y = b0 * x + b1 * x1 - a1 * y1; x1 = x; y1 = y; return y; }
-        void clear() { x1 = y1 = 0; }
+        inline float run (float x) { return g * high.run (low.run (x)); }
+        void clear() { low.clear(); high.clear(); }
     };
 
     struct Biquad
@@ -210,7 +247,7 @@ namespace MaxVerb
                 {
                     float v = o[k] - hh;
                     v = s.freeze ? v : loss[(size_t) k].run (v);
-                    if (grit > 0.0f) v = std::tanh (v * (1.0f + grit)) / (1.0f + grit * 0.6f);
+                    if (grit > 0.0f) v = std::tanh (v * (1.0f + grit)) / (1.0f + grit);      // unity for small signals: grit only on loud peaks
                     lines[(size_t) k].push (v + (s.freeze ? 0.0f : x * inGain[k]));
                     tL += o[k] * outL[k]; tR += o[k] * outR[k];
                 }
@@ -309,7 +346,7 @@ namespace MaxVerb
                     const float g = std::pow (10.0f, -3.0f * len[k] / (sr * rt));            // per pass, mid
                     const float gd = std::pow (g, 1.0f / jmax (0.2f, cur.bassMult));          // bass lasts bassMult longer
                     const float gn = std::pow (g, 1.0f / jmax (0.05f, cur.trebleMult));       // treble trebleMult as long
-                    loss[(size_t) k].set (gd, gn, cur.damping, sr);
+                    loss[(size_t) k].set (g, gd, gn, cur.damping, sr);
                 }
             }
             if (toneChanged || force)
@@ -499,9 +536,12 @@ public:
     {
         v = jlimit (0.0f, 1.0f, v);
         toneV = v;
-        highCut->setParameter (3000.0f * std::pow (18000.0f / 3000.0f, v), sendNotification);
-        damping->setParameter (1800.0f * std::pow (12000.0f / 1800.0f, v), sendNotification);
-        trebleMult->setParameter (0.22f + 0.7f * v, sendNotification);
+        // around the character's measured voicing: neutral = as measured, Dark / Airy about 1.2 octaves either way
+        const auto vo = MaxVerb::voicingOf (modeV.get());
+        const float k = (v - 0.5f) * 2.0f;
+        highCut->setParameter (jlimit (2500.0f, 20000.0f, vo.highCut * std::pow (2.0f, 1.2f * k)), sendNotification);
+        damping->setParameter (jlimit (1000.0f, 14000.0f, vo.damping * std::pow (2.0f, k)), sendNotification);
+        trebleMult->setParameter (jlimit (0.12f, 1.0f, vo.treble * std::pow (1.7f, k)), sendNotification);
     }
     static String toneName (float v) { return v < 0.2f ? "Dark" : v < 0.42f ? "Warm" : v < 0.62f ? "Neutral" : v < 0.82f ? "Bright" : "Airy"; }
     void setMode (int m)
@@ -509,6 +549,8 @@ public:
         const float sp = spaceMacro();
         modeV = jlimit (0, MaxVerb::numModes - 1, m);
         setSpace (sp);                      // the same place on the SPACE knob, in the new character's range
+        bassMult->setParameter (MaxVerb::voicingOf (modeV.get()).bass, sendNotification);
+        setTone (toneV.get());              // the character's measured voicing, at the same TONE position
     }
     std::atomic<float> tailNow { 0 }, duckNow { 0 }, outPeak { 0 };
 

@@ -245,3 +245,8 @@
 56. [x] (kodda) Plugin Lab: Mac'dagi pluginlarni apparatdek o'lchash (impuls, sweep, noise burst, vokal, daraja zinasi, attack/release; har rejim / tur / ratio uchun). So'rov fayli: T9/Max Studio/Plugin Lab/request.txt.
 57. [ ] O'lchovlar: Raum, ValhallaVintageVerb, Fusion Field 4, ValhallaRoom/Plate/Delay, Lexicon, 1176, LA-2A, Retro Sta-Level, Ozone Vintage, Gem Dopamine -> natijalarni Max Verb / Max Delay / kompressorga joriy qilish.
 58. [ ] Gem Dopamine'ni o'rganish va o'z versiyamiz (Max Dopamine nomi emas — o'z nomimiz bilan).
+59. [x] Max Verb xarakterlari o'lchovlarga moslandi (bas / 8 kHz decay nisbatlari, dum yorqinligi); 3 polosali so'nish filtri, Hermite interpolatsiya, Vintage grit to'g'rilandi.
+60. [x] Max EQ: "No band picked" yo'q — panel doim band funksiyalarini ko'rsatadi (band bo'lmasa: xira "New band", bosilsa 1 kHz band).
+61. [x] Plugin Lab fon jarayonida (--plugin-lab): Max Studio ochiq turganda request.txt ni har 5 s tekshiradi; oyna qotmaydi; tempo/playhead beriladi (EchoBoy uchun); "ALL" = hamma effektlar.
+62. [ ] Max EQ: kursor ostida qo'shiladigan bandning soyasi (Pro-Q 4 kabi) + Pro-Q 4 qulayliklari.
+63. [ ] UAD SSL G Bus Compressor va UAD fishkalari (Unison, Power/Headroom, Mix, HP filter sidechain, auto release va h.k.) — o'rganib o'z kompressorimizga.
