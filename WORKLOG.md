@@ -836,3 +836,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   TONE neytral = o'lchangan profil. So'nish filtri 3 polosali (bas 180 Hz polka + damping polka), modulyatsiyali o'qish Hermite,
   Vintage grit kichik signalda 1x. Self-test: 6 xarakter o'lchanib referensga mos. Max EQ bo'sh panel o'rniga doim band
   boshqaruvlari. Plugin Lab endi fon jarayonida (Max Studio --plugin-lab), PlayHead 120 BPM, "ALL" rejimi, 16 holatgacha.
+- 2026-11-05: Max Verb Ducking foizda (100 % = wet -30 dB, release avtomatik). Max EQ: kursor ostida qo'shiladigan bandning
+  soyasi (shtrix chiziq, rangli to'ldirish, nuqta) va o'qish (Hz / nota / dB / tur), strelka bilan surish. SLIMZ Reverb X videosi
+  o'rganildi (Room, Plate 1/2, Hall, Shimmer; 8 qadamli gate + ADSR; foizli ducking).

@@ -248,5 +248,8 @@
 59. [x] Max Verb xarakterlari o'lchovlarga moslandi (bas / 8 kHz decay nisbatlari, dum yorqinligi); 3 polosali so'nish filtri, Hermite interpolatsiya, Vintage grit to'g'rilandi.
 60. [x] Max EQ: "No band picked" yo'q — panel doim band funksiyalarini ko'rsatadi (band bo'lmasa: xira "New band", bosilsa 1 kHz band).
 61. [x] Plugin Lab fon jarayonida (--plugin-lab): Max Studio ochiq turganda request.txt ni har 5 s tekshiradi; oyna qotmaydi; tempo/playhead beriladi (EchoBoy uchun); "ALL" = hamma effektlar.
-62. [ ] Max EQ: kursor ostida qo'shiladigan bandning soyasi (Pro-Q 4 kabi) + Pro-Q 4 qulayliklari.
+62. [x] Max EQ: kursor ostida qo'shiladigan bandning soyasi (Pro-Q 4 kabi) + Pro-Q 4 qulayliklari.
 63. [ ] UAD SSL G Bus Compressor va UAD fishkalari (Unison, Power/Headroom, Mix, HP filter sidechain, auto release va h.k.) — o'rganib o'z kompressorimizga.
+64. [x] Max Verb: Ducking foizda (0-100 %, slayder; release miqdorga qarab 200-500 ms).
+65. [x] Max EQ (Pro-Q 4 dan): kursor ostida chastota / nota / dB / band turi; strelkalar bilan band surish (yarim ton, 0.5 dB; Shift = mayda).
+66. [ ] SLIMZ Reverb X g'oyalari: ritmik Gate (8 qadam, nota tezligi, attack/release), Shimmer xarakteri, Low/High Cut egri chiziqlari — avval PNG maket.

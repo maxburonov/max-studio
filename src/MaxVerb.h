@@ -409,7 +409,7 @@ public:
         add (modDepth, modDepthV, "modDepth", "Mod Depth", { 0.0f, 1.0f }, 0.35f, pct);
         add (modRate, modRateV, "modRate", "Mod Rate", logRange (0.05f, 5.0f), 0.6f, [] (float v) { return String (v, 2) + " Hz"; });
         add (width, widthV, "width", "Width", { 0.0f, 1.5f }, 1.0f, pct);
-        add (duck, duckV, "duck", "Duck", { -30.0f, 0.0f }, 0.0f, db);
+        add (duck, duckV, "duck", "Ducking", { -30.0f, 0.0f }, 0.0f, [] (float v) { return String (roundToInt (-v / 30.0f * 100.0f)) + " %"; });   // 100 % = -30 dB
         add (duckRelease, duckReleaseV, "duckRelease", "Duck Release", logRange (20.0f, 2000.0f), 300.0f, ms);
         add (echoTime, echoTimeV, "echoTime", "Echo Time", logRange (10.0f, 2000.0f), 250.0f, ms);
         add (echoFeedback, echoFeedbackV, "echoFeedback", "Echo Feedback", { 0.0f, 0.95f }, 0.3f, pct);
@@ -768,15 +768,25 @@ public:
             g.setColour (faint); g.setFont (caps (9.5f, 0.2f)); g.drawText ("DUCK", head, Justification::centredLeft, false);
             g.setColour (dim); g.setFont (FontOptions (UI::fs (10.5f)));
             g.drawText ("now " + String (plugin.duckNow.load(), 1), head, Justification::centredRight, false);
-            in.removeFromTop (10);
-            const float dd = st.duckDb;
-            const int sel = dd > -1.0f ? 0 : (dd > -10.0f ? 1 : 2);
-            duckSeg = segmented (g, in.removeFromTop (26), { "Off", "Light", "Heavy" }, sel, mc);
+            in.removeFromTop (6);
+            // the amount in percent (100 % = the wet 30 dB down while the voice sings); the release follows the amount
+            const float dd = st.duckDb, pct = jlimit (0.0f, 1.0f, -dd / 30.0f);
+            g.setColour (pct > 0.005f ? text : dim); g.setFont (FontOptions (UI::fs (22.0f)));
+            g.drawText (pct > 0.005f ? String (roundToInt (pct * 100.0f)) + " %" : String ("Off"), in.removeFromTop (28), Justification::centredLeft, false);
+            in.removeFromTop (6);
+            duckTrack = in.removeFromTop (6);
+            g.setColour (Colour (0xff1e1e20)); g.fillRoundedRectangle (duckTrack, 3.0f);
+            g.setGradientFill (ColourGradient (Colour (0xff2a2a2d), duckTrack.getX(), 0, mc, duckTrack.getRight(), 0, false));
+            g.fillRoundedRectangle (duckTrack.withWidth (duckTrack.getWidth() * pct), 3.0f);
+            const Point<float> th (duckTrack.getX() + duckTrack.getWidth() * pct, duckTrack.getCentreY());
+            g.setColour (mc.withAlpha (0.35f)); g.fillEllipse (Rectangle<float> (24, 24).withCentre (th));
+            g.setColour (text); g.fillEllipse (Rectangle<float> (17, 17).withCentre (th));
             in.removeFromTop (12);
-            auto bar = in.removeFromTop (5);
-            g.setColour (Colour (0xff1e1e20)); g.fillRoundedRectangle (bar, 2.5f);
+            // how far it is down right now
+            auto bar = in.removeFromTop (4);
+            g.setColour (Colour (0xff1e1e20)); g.fillRoundedRectangle (bar, 2.0f);
             const float frac = dd < -0.05f ? jlimit (0.0f, 1.0f, plugin.duckNow.load() / dd) : 0.0f;
-            g.setColour (mc); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * frac), 2.5f);
+            g.setColour (mc.withAlpha (0.8f)); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * frac * pct), 2.0f);
         }
         {
             cardFill (g, preCard, 14.0f);
@@ -883,15 +893,7 @@ public:
         if (powerB.contains (pos)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         for (int m = 0; m < modeRects.size(); ++m)
             if (modeRects[m].contains (pos)) { um.beginNewTransaction ("Max Verb Character"); plugin.setMode (m); repaint(); return; }
-        for (int i = 0; i < duckSeg.size(); ++i)
-            if (duckSeg[i].contains (pos))
-            {
-                um.beginNewTransaction ("Max Verb Duck");
-                const float amounts[] = { 0.0f, -6.0f, -14.0f }, rel[] = { 300.0f, 250.0f, 420.0f };
-                plugin.duck->setParameter (amounts[i], sendNotification);
-                plugin.duckRelease->setParameter (rel[i], sendNotification);
-                repaint(); return;
-            }
+        if (duckCard.contains (pos)) { um.beginNewTransaction ("Max Verb Ducking"); drag.what = Drag::duck; plugin.duck->parameterChangeGestureBegin(); setDuckFrom (pos.x); return; }
         if (syncB.contains (pos)) { um.beginNewTransaction ("Max Verb Pre-Delay Sync"); plugin.predelaySyncV = plugin.predelaySyncV.get() > 0 ? 0 : 4; repaint(); return; }
         if (freezeB.contains (pos)) { um.beginNewTransaction ("Max Verb Freeze"); plugin.freeze->setParameter (plugin.freeze->getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification); repaint(); return; }
         if (cleanB.contains (pos)) { um.beginNewTransaction ("Max Verb Clean Tail"); plugin.cleanTailV = ! plugin.cleanTailV.get(); repaint(); return; }
@@ -936,11 +938,17 @@ public:
                 else plugin.predelay->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + dy), sendNotification);
                 break;
             case Drag::width: setWidthFrom (e.position.x); break;
+            case Drag::duck:  setDuckFrom (e.position.x); break;
             default: return;
         }
         repaint();
     }
-    void mouseUp (const MouseEvent&) override { if (drag.what == Drag::param && drag.p) drag.p->parameterChangeGestureEnd(); drag = {}; }
+    void mouseUp (const MouseEvent&) override
+    {
+        if (drag.what == Drag::param && drag.p) drag.p->parameterChangeGestureEnd();
+        if (drag.what == Drag::duck) plugin.duck->parameterChangeGestureEnd();
+        drag = {};
+    }
 
     void mouseDoubleClick (const MouseEvent& e) override
     {
@@ -972,14 +980,24 @@ private:
     Rectangle<int> top;
     Rectangle<float> prevB, nextB, presetB, abB, undoB, redoB, powerB, duckCard, preCard, widthCard, outCard, freezeB, cleanB, echoB, advB, centre,
                      syncB, preValue, widthTrack, echoChip;
-    Array<Rectangle<float>> modeRects, duckSeg;
+    Array<Rectangle<float>> modeRects;
+    Rectangle<float> duckTrack;
     Point<float> spaceC, toneC, mixC;
     float spaceR = 100, smallR = 34;
     struct AdvKnob { Rectangle<float> area; const char* label; te::AutomatableParameter* param; };
     std::vector<AdvKnob> advKnobs;
-    struct Drag { enum What { none, space, tone, param, pre, width } what = none; te::AutomatableParameter* p = nullptr; float startY = 0, startX = 0, start = 0; int startNote = 0; } drag;
+    struct Drag { enum What { none, space, tone, param, pre, width, duck } what = none; te::AutomatableParameter* p = nullptr; float startY = 0, startX = 0, start = 0; int startNote = 0; } drag;
     int64 lastHash = 0;
 
+    // ducking from the slider: 0 .. 100 % (= 0 .. -30 dB), the release longer for more (200 .. 500 ms, so it breathes back)
+    void setDuckFrom (float x)
+    {
+        if (duckTrack.getWidth() <= 0) return;
+        const float pct = jlimit (0.0f, 1.0f, (x - duckTrack.getX()) / duckTrack.getWidth());
+        plugin.duck->setParameter (-30.0f * pct, sendNotification);
+        plugin.duckRelease->setParameter (200.0f + 300.0f * pct, sendNotification);
+        repaint();
+    }
     void setWidthFrom (float x)
     {
         if (widthTrack.getWidth() <= 0) return;

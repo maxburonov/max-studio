@@ -896,6 +896,11 @@ public:
         bottom.removeFromRight (12);
         bandPanel = bottom.toFloat();
         graph = r.withTrimmedBottom (12).reduced (18, 0);
+        if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).contains ("eqhover"))     // (screenshots: the cursor's shadow)
+        {
+            hovering = true;
+            hoverPos = { graph.getX() + graph.getWidth() * 0.78f, graph.getY() + graph.getHeight() * 0.3f };
+        }
     }
 
     void paint (Graphics& g) override
@@ -1066,6 +1071,45 @@ public:
                 g.fillPath (toZero (p));
                 g.setColour (Colours::white.withAlpha (0.08f)); g.strokePath (p, PathStrokeType (8.0f, PathStrokeType::curved, PathStrokeType::rounded));
                 g.setColour (Colour (0xfff4f4f6)); g.strokePath (p, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
+            }
+            // under the cursor: the band a double-click would add, as a shadow, and where the cursor is (Hz, note, dB)
+            if (hovering && gr.contains (hoverPos))
+            {
+                const auto gb = ghostBand (hoverPos);
+                std::array<ChannelEQ::BandParams, ChannelEQ::numBands> one {};
+                for (auto& x : one) x.on = false;
+                one[0] = gb;
+                if (plugin.bandsInUse() < ChannelEQ::numBands)
+                {
+                    Path gp;
+                    for (int i = 0; i <= steps; ++i)
+                    {
+                        const double x = gr.getX() + gr.getWidth() * i / steps;
+                        const double y = dbToY (ChannelEQ::magnitudeDb (one, xToFreq (x), sr, 0));
+                        if (i == 0) gp.startNewSubPath ((float) x, (float) y); else gp.lineTo ((float) x, (float) y);
+                    }
+                    const auto gc = bandColour (firstFreeSlot());
+                    g.setColour (gc.withAlpha (0.10f)); g.fillPath (toZero (gp));
+                    g.setColour (gc.withAlpha (0.45f));
+                    Path dashed; const float dl[] = { 4.0f, 4.0f };
+                    PathStrokeType (1.3f).createDashedStroke (dashed, gp, dl, 2);
+                    g.fillPath (dashed);
+                    const auto hp = Point<float> ((float) freqToX (gb.freq), ChannelEQ::isCut (gb.shape) ? (float) dbToY (0) : hoverPos.y);
+                    g.setColour (gc.withAlpha (0.7f)); g.drawEllipse (Rectangle<float> (12, 12).withCentre (hp), 1.4f);
+                }
+                // the readout
+                const double f = xToFreq (hoverPos.x), dB = yToDb (hoverPos.y);
+                const String txt = (f < 1000.0 ? String (f, 0) + " Hz" : String (f / 1000.0, f < 10000.0 ? 2 : 1) + " kHz")
+                                 + "   " + noteName (f) + "   " + (dB > 0 ? "+" : "") + String (dB, 1) + " dB"
+                                 + (plugin.bandsInUse() < ChannelEQ::numBands ? "   " + String (ChannelEQ::shapeName (gb.shape)) : String());
+                g.setFont (FontOptions (UI::fs (11.0f)));
+                const float tw = GlyphArrangement::getStringWidth (g.getCurrentFont(), txt) + 16.0f;
+                auto tr = Rectangle<float> (tw, 20.0f).withPosition (hoverPos.x + 14.0f, hoverPos.y - 30.0f);
+                if (tr.getRight() > gr.getRight() - 4) tr.setX (hoverPos.x - 14.0f - tw);
+                if (tr.getY() < gr.getY() + 4) tr.setY (hoverPos.y + 14.0f);
+                g.setColour (Colour (0xe0141416)); g.fillRoundedRectangle (tr, 6.0f);
+                g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (tr, 6.0f, 1.0f);
+                g.setColour (Colour (0xffd8d8dc)); g.drawText (txt, tr, Justification::centred, false);
             }
             // the points
             for (int b = 0; b < ChannelEQ::numBands; ++b)
@@ -1313,6 +1357,15 @@ public:
         repaint();
     }
 
+    void mouseMove (const MouseEvent& e) override
+    {
+        bool overBar = false;
+        for (auto& it : barItems) if (it.area.contains (e.position)) overBar = true;
+        const bool h = graph.contains (e.getPosition()) && ! overBar && pointAt (e.position) < 0;
+        if (h != hovering || (h && e.position.getDistanceFrom (hoverPos) > 0.5f)) { hovering = h; hoverPos = e.position; repaint (graph); }
+    }
+    void mouseExit (const MouseEvent&) override { if (hovering) { hovering = false; repaint (graph); } }
+
     void mouseUp (const MouseEvent&) override
     {
         if (drag.param != nullptr) drag.param->parameterChangeGestureEnd();
@@ -1368,10 +1421,54 @@ public:
             plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Remove Band");
             plugin.removeBand (selected); selected = -1; repaint(); return true;
         }
+        // arrows nudge the picked band: left / right = frequency (a semitone, Shift a tenth of one), up / down = gain (0.5 dB, Shift 0.1)
+        if (selected >= 0)
+        {
+            const bool fine = k.getModifiers().isShiftDown();
+            auto& pr = plugin.params[(size_t) selected];
+            const int kc = k.getKeyCode();
+            if (kc == KeyPress::leftKey || kc == KeyPress::rightKey)
+            {
+                const float st = (kc == KeyPress::rightKey ? 1.0f : -1.0f) * (fine ? 0.1f : 1.0f);
+                pr.freq->setParameter (jlimit (20.0f, 20000.0f, pr.freq->getCurrentValue() * std::pow (2.0f, st / 12.0f)), sendNotification);
+                repaint(); return true;
+            }
+            if ((kc == KeyPress::upKey || kc == KeyPress::downKey) && ChannelEQ::hasGain (plugin.values[(size_t) selected].shape.get()))
+            {
+                const float st = (kc == KeyPress::upKey ? 1.0f : -1.0f) * (fine ? 0.1f : 0.5f);
+                pr.gain->setParameter (jlimit (-24.0f, 24.0f, pr.gain->getCurrentValue() + st), sendNotification);
+                repaint(); return true;
+            }
+        }
         return false;
     }
 
 private:
+    // the band a double-click at this point would add (the same rule as addBand: cuts at the ends, else a bell)
+    ChannelEQ::BandParams ghostBand (Point<float> pos) const
+    {
+        ChannelEQ::BandParams b;
+        b.freq = (float) jlimit (20.0, 20000.0, xToFreq (pos.x));
+        b.shape = b.freq < 32.0f ? ChannelEQ::lowCut : b.freq > 15000.0f ? ChannelEQ::highCut : ChannelEQ::bell;
+        b.gainDb = ChannelEQ::isCut (b.shape) ? 0.0f : (float) jlimit (-24.0, 24.0, yToDb (pos.y));
+        b.q = ChannelEQ::isCut (b.shape) ? 0.71f : 1.0f;
+        b.slope = 2;
+        return b;
+    }
+    int firstFreeSlot() const
+    {
+        for (int b = 0; b < ChannelEQ::numBands; ++b) if (! plugin.values[(size_t) b].used.get()) return b;
+        return 0;
+    }
+    static String noteName (double f)
+    {
+        const int m = (int) std::round (69.0 + 12.0 * std::log2 (f / 440.0));
+        const char* n[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        return String (n[((m % 12) + 12) % 12]) + String (m / 12 - 1);
+    }
+    bool hovering = false;
+    Point<float> hoverPos;
+
     ChannelEQPlugin& plugin;
     ComponentBoundsConstrainer constrainer;
     Rectangle<int> top, graph;
