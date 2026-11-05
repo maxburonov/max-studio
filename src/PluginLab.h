@@ -50,6 +50,7 @@ namespace PluginLab
         const double sr = p.getSampleRate() > 0 ? p.getSampleRate() : 48000.0;
         double due = Time::getMillisecondCounterHiRes();
         static PlayHead head;           // one transport for the whole lab (it keeps running, like a song)
+        head.sr = p.getSampleRate() > 0 ? p.getSampleRate() : 48000.0;
         p.setPlayHead (&head);
         const int total = in.getNumSamples() + tailSamples;
         const int chans = jmax (2, jmax (p.getTotalNumInputChannels(), p.getTotalNumOutputChannels()));
@@ -197,6 +198,12 @@ namespace PluginLab
             }
         return o;
     }
+    // "threshold" finds "Thresh", "make up" finds "Makeup": either name inside the other, spaces and case ignored
+    inline bool nameMatches (const String& paramName, const String& key)
+    {
+        auto a = paramName.toLowerCase().removeCharacters (" -_"), b = key.toLowerCase().removeCharacters (" -_");
+        return a.isNotEmpty() && b.isNotEmpty() && (a.contains (b) || b.contains (a));
+    }
     // a parameter to the value it should show: the normalised value whose text is closest (or n = normalised)
     inline String setByText (AudioProcessorParameter& prm, const String& want)
     {
@@ -219,7 +226,11 @@ namespace PluginLab
     inline String measure (te::Engine& engine, const PluginDescription& desc, const File& voiceFile, std::function<void (float, const String&)> progress,
                            const Options& opt = {})
     {
-        const double sr = 48000.0; const int block = 512;
+        const bool dspCard = desc.name.startsWith ("UAD ") && ! desc.name.startsWith ("UADx");
+        double sr = 48000.0; const int block = 512;
+        if (dspCard)
+            if (auto* dev = engine.getDeviceManager().deviceManager.getCurrentAudioDevice(); dev != nullptr && dev->getCurrentSampleRate() > 0)
+                sr = dev->getCurrentSampleRate();          // the card runs at the interface's rate: the plugin must too
         String err;
         auto inst = engine.getPluginManager().pluginFormatManager.createPluginInstance (desc, sr, block, err);
         if (inst == nullptr) return "could not open " + desc.name + ": " + err;
@@ -228,7 +239,7 @@ namespace PluginLab
         lay.inputBuses.add (AudioChannelSet::stereo()); lay.outputBuses.add (AudioChannelSet::stereo());
         inst->setBusesLayout (lay);
         // offline (exact, every block waited for), except DSP-card plugins: those are run in real time
-        paced = desc.name.startsWith ("UAD ") && ! desc.name.startsWith ("UADx");
+        paced = dspCard;
         inst->setNonRealtime (! paced);
         inst->setRateAndBufferSizeDetails (sr, block);
         inst->prepareToPlay (sr, block);
@@ -238,7 +249,7 @@ namespace PluginLab
         dir.createDirectory();
         StringArray info;
         info.add (desc.name + "  " + desc.manufacturerName + "  " + desc.pluginFormatName + "  " + desc.version);
-        info.add ("latency " + String (inst->getLatencySamples()) + " samples at 48 kHz");
+        info.add ("latency " + String (inst->getLatencySamples()) + " samples at " + String (sr / 1000.0, 1) + " kHz");
         info.add ("parameters:");
         for (auto* prm : inst->getParameters())
             info.add ("  " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + "  (steps " + String (prm->getNumSteps()) + ", default " + String (prm->getDefaultValue(), 3) + ")");
@@ -265,7 +276,7 @@ namespace PluginLab
             Array<AudioProcessorParameter*> asked;
             for (auto& want : opt.steps)
                 for (auto* prm : inst->getParameters())
-                    if (prm->getName (64).toLowerCase().contains (want) && prm->getNumSteps() >= 2 && prm->getNumSteps() <= 40) { asked.addIfNotAlreadyThere (prm); break; }
+                    if (nameMatches (prm->getName (64), want) && prm->getNumSteps() >= 2 && prm->getNumSteps() <= 40) { asked.addIfNotAlreadyThere (prm); break; }
             for (auto* prm : switches) if (! asked.contains (prm)) asked.add (prm);
             switches = asked;
             if (! opt.sets.empty()) configs.resize (1);        // set by hand: no automatic "driven" (the request says how hard)
@@ -285,7 +296,7 @@ namespace PluginLab
             makeFullyWet (*inst, notes);
             for (auto& [key, val] : opt.sets)
                 for (auto* prm : inst->getParameters())
-                    if (prm->getName (64).toLowerCase().contains (key)) { notes.add ("set " + prm->getName (64) + " = " + setByText (*prm, val) + " (asked)"); break; }
+                    if (nameMatches (prm->getName (64), key)) { notes.add ("set " + prm->getName (64) + " = " + setByText (*prm, val) + " (asked)"); break; }
             String folderName = c.set.empty() ? "default" : c.name;
             for (auto& [prm, v] : c.set) { prm->setValueNotifyingHost (v); notes.add ("set " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " (driven)"); }
             if (c.prm != nullptr)
@@ -325,6 +336,7 @@ namespace PluginLab
         }
         inst->releaseResources();
         dir.getChildFile ("plugin.txt").replaceWithText (info.joinIntoString ("\n"));
+        if (std::abs (sr - 48000.0) > 1.0) writeWav (dir.getChildFile ("sweep_ref.wav"), sig.sweep, sr);   // (another rate: its own reference sweep)
         // the test signals themselves, once (for the analysis)
         auto sigDir = labFolder().getChildFile ("_signals"); sigDir.createDirectory();
         if (! sigDir.getChildFile ("sweep.wav").existsAsFile()) writeWav (sigDir.getChildFile ("sweep.wav"), sig.sweep, sr);

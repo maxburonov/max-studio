@@ -36,7 +36,8 @@ def read_wav(path):
 def db(x): return 20 * np.log10(np.maximum(np.abs(x), 1e-12))
 
 
-def band(x, f0, sr=SR, frac=1.0):
+def band(x, f0, sr=None, frac=1.0):
+    sr = sr or SR
     """octave band (fft brick with raised-cosine edges)"""
     n = len(x); X = np.fft.rfft(x); f = np.fft.rfftfreq(n, 1 / sr)
     lo, hi = f0 / 2 ** (frac / 2), f0 * 2 ** (frac / 2)
@@ -44,7 +45,8 @@ def band(x, f0, sr=SR, frac=1.0):
     return np.fft.irfft(X * w, n)
 
 
-def rt60(x, sr=SR):
+def rt60(x, sr=None):
+    sr = sr or SR
     """T20 from the Schroeder integral (-5 .. -25 dB), and EDT (0 .. -10)"""
     e = x ** 2
     if e.sum() <= 0: return None, None
@@ -164,7 +166,15 @@ def analyze_attrel(out):
 
 
 def analyze_setting(d, sig):
+    global SR
     res = {}
+    # the rate this setting was measured at (a DSP card runs at the interface's rate)
+    for n in ('levels.wav', 'sweep.wav', 'ir.wav'):
+        if os.path.exists(os.path.join(d, n)):
+            SR = read_wav(os.path.join(d, n))[1]; break
+    ref = os.path.join(os.path.dirname(d.rstrip('/')), 'sweep_ref.wav')
+    if os.path.exists(ref): sig = dict(sig, sweep=read_wav(ref)[0])
+    res['rate'] = SR
     try: res['settings'] = open(os.path.join(d, 'settings.txt')).read().strip().splitlines()
     except OSError: pass
     p = lambda n: os.path.join(d, n)
