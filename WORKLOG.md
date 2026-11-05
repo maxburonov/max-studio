@@ -858,3 +858,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   markazlangan FIR, L/R va M/S bosqichlari, xabar oqimida 15 Hz da qayta quriladi, latencyNow() = spectral + N/2); oynada
   Natural | Linear; vektor ikonlar. Self-test: impuls N/2 da, simmetrik 0.000 %, 1 kHz +6.00 dB, 100 Hz 0.07, 10 kHz 0.05.
   Analizator: 8192 FFT, 1/6 okt. energiya, 4.5 dB/okt, ko'tarilish 0.45 / tushish 0.4 dB kadrda, midpoint-quadratic chiziq.
+- 2026-11-05: Max EQ Linear Phase uzilishi: JUCE dsp::Convolution yangi IR yuklanganda bir necha blok jim (test: 4.3 s da 229 uzilish)
+  -> FirConv (UPOLS 512/1024, FDL umumiy, yangi spektr keyingi blokdan, bitta blok krossfeyd, atomic handover). Kechikish N/2 + 512.
+  Testlar: band surilishi (Static/Dynamic/Spectral) — uzilish 0, sakrash < 0.06; Linear har 64 ms yangi FIR — uzilish 0, sakrash 0.019;
+  Linear impuls 4608 da simmetrik, 1 kHz +6.00 dB. Natural: 0 dB dan o'tgan band o'z 0 dB filtri bilan davom etadi.
+  Plugin Lab: so'rov qatori "Nom | param=qiymat | step=a,b,c"; UAD DSP (Apollo) pluginlari real vaqtda (paced), uzun reverb signallarisiz.

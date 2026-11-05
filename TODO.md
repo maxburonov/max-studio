@@ -262,3 +262,5 @@
 73. [x] Max EQ: Linear Phase (Natural / Linear) — statik bandlar 8192 (48 kHz; 96 kHz da 16384) nuqtali simmetrik FIR, M/S alohida, kechikish DAW'ga aytiladi; dinamik / spectral bandlar o'z yo'lida.
 74. [x] Max EQ spektri tabiiyroq: 8192 FFT, 1/6 oktava energiya silliqlash, 4.5 dB/okt og'ish, sokin ballistika, toza silliq chiziq.
 75. [ ] Max Comp: tepada haqiqiy signal (kirgan xira, chiqqan yorqin) + GR tepadan, threshold chiziqlari (comp3.png) — tasdiq kutilmoqda.
+76. [x] XATO tuzatildi: Max EQ Linear rejimida bandni surganda / gain burganda ovoz uzilardi (JUCE Convolution har yangi FIR'da jim qolardi) — o'z FirConv (512 blokli bo'lingan FFT, umumiy kirish tarixi, bir blokda eski/yangi aralashtirish, lock-free uzatish). Natural rejimida ham 0 dB dan o'tishda filtr uzilmaydi.
+77. [ ] Apollo yoniq: UAD DSP kompressorlarini (SSL G Bus — attack/release/ratio qadamlari bilan, API 2500, 33609, Distressor, Fairchild, dbx 160, CL 1B) real vaqtda o'lchash; Max Comp "Bus" = SSL G xarakteri.

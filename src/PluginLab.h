@@ -43,8 +43,12 @@ namespace PluginLab
     };
 
     // run a stereo signal through the plugin, block by block, and return what came out (input + a tail)
+    // paced: in real time (a block every block-length): DSP-card plugins only work as they would while a song plays
+    inline bool paced = false;
     inline AudioBuffer<float> run (AudioPluginInstance& p, const AudioBuffer<float>& in, int tailSamples, int block)
     {
+        const double sr = p.getSampleRate() > 0 ? p.getSampleRate() : 48000.0;
+        double due = Time::getMillisecondCounterHiRes();
         static PlayHead head;           // one transport for the whole lab (it keeps running, like a song)
         p.setPlayHead (&head);
         const int total = in.getNumSamples() + tailSamples;
@@ -62,6 +66,12 @@ namespace PluginLab
             AudioBuffer<float> view (work.getArrayOfWritePointers(), chans, n);
             p.processBlock (view, midi);
             head.pos += n;
+            if (paced)
+            {
+                due += 1000.0 * n / sr;
+                const double wait = due - Time::getMillisecondCounterHiRes();
+                if (wait > 1.0) Thread::sleep ((int) wait);
+            }
             midi.clear();
             for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, view, jmin (c, chans - 1), 0, n);
         }
@@ -170,7 +180,44 @@ namespace PluginLab
     };
 
     // measure one plugin: its default, then each step of each mode switch (others at default)
-    inline String measure (te::Engine& engine, const PluginDescription& desc, const File& voiceFile, std::function<void (float, const String&)> progress)
+    // what a request line may add: "Name | threshold=-10 dB, makeup=0 | step=attack,release,ratio"
+    //   name=value  : a parameter (found by part of its name) set by its shown value (or 0..1 with a trailing n: "mix=1n"), for every setting
+    //   step=a,b    : step through these switches too (one at a time, the others as set)
+    struct Options { std::vector<std::pair<String, String>> sets; StringArray steps; };
+    inline Options parseOptions (const StringArray& parts)
+    {
+        Options o;
+        for (int i = 1; i < parts.size(); ++i)
+            for (auto item : StringArray::fromTokens (parts[i], ",", ""))
+            {
+                item = item.trim();
+                if (item.startsWithIgnoreCase ("step=")) { for (auto st : StringArray::fromTokens (item.fromFirstOccurrenceOf ("=", false, false), ",;", "")) o.steps.add (st.trim().toLowerCase()); }
+                else if (item.contains ("=")) o.sets.push_back ({ item.upToFirstOccurrenceOf ("=", false, false).trim().toLowerCase(), item.fromFirstOccurrenceOf ("=", false, false).trim() });
+                else if (o.steps.size() > 0) o.steps.add (item.toLowerCase());          // (step=a,b,c split by the comma above)
+            }
+        return o;
+    }
+    // a parameter to the value it should show: the normalised value whose text is closest (or n = normalised)
+    inline String setByText (AudioProcessorParameter& prm, const String& want)
+    {
+        if (want.endsWithIgnoreCase ("n")) { prm.setValueNotifyingHost (jlimit (0.0f, 1.0f, want.dropLastCharacters (1).getFloatValue())); return prm.getCurrentValueAsText(); }
+        const double target = want.retainCharacters ("0123456789.-").getDoubleValue();
+        float best = prm.getValue(); double bestErr = 1e30;
+        const int n = prm.getNumSteps() > 1 && prm.getNumSteps() < 400 ? prm.getNumSteps() : 400;
+        for (int i = 0; i < n; ++i)
+        {
+            const float v = n > 1 ? (float) i / (float) (n - 1) : 0.0f;
+            const auto t = prm.getText (v, 64);
+            const double x = t.retainCharacters ("0123456789.-").getDoubleValue();
+            const double err = t.containsIgnoreCase (want) ? -1.0 : std::abs (x - target);
+            if (err < bestErr) { bestErr = err; best = v; }
+        }
+        prm.setValueNotifyingHost (best);
+        return prm.getCurrentValueAsText();
+    }
+
+    inline String measure (te::Engine& engine, const PluginDescription& desc, const File& voiceFile, std::function<void (float, const String&)> progress,
+                           const Options& opt = {})
     {
         const double sr = 48000.0; const int block = 512;
         String err;
@@ -180,7 +227,9 @@ namespace PluginLab
         AudioProcessor::BusesLayout lay;
         lay.inputBuses.add (AudioChannelSet::stereo()); lay.outputBuses.add (AudioChannelSet::stereo());
         inst->setBusesLayout (lay);
-        inst->setNonRealtime (true);                    // offline: exact, every block waited for
+        // offline (exact, every block waited for), except DSP-card plugins: those are run in real time
+        paced = desc.name.startsWith ("UAD ") && ! desc.name.startsWith ("UADx");
+        inst->setNonRealtime (! paced);
         inst->setRateAndBufferSizeDetails (sr, block);
         inst->prepareToPlay (sr, block);
         MemoryBlock defaultState; inst->getStateInformation (defaultState);
@@ -195,21 +244,50 @@ namespace PluginLab
             info.add ("  " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + "  (steps " + String (prm->getNumSteps()) + ", default " + String (prm->getDefaultValue(), 3) + ")");
         Signals sig (sr, voiceFile);
 
-        struct Config { String name; AudioProcessorParameter* prm = nullptr; int step = -1; };
+        struct Config { String name; AudioProcessorParameter* prm = nullptr; int step = -1; std::vector<std::pair<AudioProcessorParameter*, float>> set; };
         std::vector<Config> configs { { "default" } };
-        for (auto* prm : modeSwitches (*inst))
+        // dynamics: the default often does not compress at all (threshold at the top): measure it driven, too
+        {
+            std::vector<std::pair<AudioProcessorParameter*, float>> mid, hard;
+            for (auto* prm : inst->getParameters())
+            {
+                const auto n = prm->getName (64).toLowerCase();
+                if (n.contains ("thresh"))                                  { mid.push_back ({ prm, 0.35f }); hard.push_back ({ prm, 0.1f }); }
+                else if (n.contains ("peak red"))                           { mid.push_back ({ prm, 0.55f }); hard.push_back ({ prm, 0.8f }); }
+                else if (n == "input" || n == "input gain" || n == "in")    { mid.push_back ({ prm, 0.65f }); hard.push_back ({ prm, 0.85f }); }
+            }
+            if (! mid.empty()) { configs.push_back ({ "driven", nullptr, -1, mid }); configs.push_back ({ "driven hard", nullptr, -1, hard }); }
+        }
+        auto switches = modeSwitches (*inst);
+        if (! opt.steps.isEmpty())
+        {
+            // asked for: these switches (any step count up to 40), first
+            Array<AudioProcessorParameter*> asked;
+            for (auto& want : opt.steps)
+                for (auto* prm : inst->getParameters())
+                    if (prm->getName (64).toLowerCase().contains (want) && prm->getNumSteps() >= 2 && prm->getNumSteps() <= 40) { asked.addIfNotAlreadyThere (prm); break; }
+            for (auto* prm : switches) if (! asked.contains (prm)) asked.add (prm);
+            switches = asked;
+            if (! opt.sets.empty()) configs.resize (1);        // set by hand: no automatic "driven" (the request says how hard)
+        }
+        for (auto* prm : switches)
         {
             const int steps = prm->getNumSteps();
             for (int s = 0; s < steps; ++s) configs.push_back ({ prm->getName (40), prm, s });
         }
         if (configs.size() > 16) configs.resize (16);          // a plugin with many switches: the first 16 settings
+        if (paced && configs.size() > (opt.steps.isEmpty() ? 6u : 16u)) configs.resize (opt.steps.isEmpty() ? 6 : 16);   // (real time is slow)
         int done = 0;
         for (auto& c : configs)
         {
             inst->setStateInformation (defaultState.getData(), (int) defaultState.getSize());
             StringArray notes;
             makeFullyWet (*inst, notes);
-            String folderName = "default";
+            for (auto& [key, val] : opt.sets)
+                for (auto* prm : inst->getParameters())
+                    if (prm->getName (64).toLowerCase().contains (key)) { notes.add ("set " + prm->getName (64) + " = " + setByText (*prm, val) + " (asked)"); break; }
+            String folderName = c.set.empty() ? "default" : c.name;
+            for (auto& [prm, v] : c.set) { prm->setValueNotifyingHost (v); notes.add ("set " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " (driven)"); }
             if (c.prm != nullptr)
             {
                 const float v = c.prm->getNumSteps() > 1 ? (float) c.step / (float) (c.prm->getNumSteps() - 1) : 0.0f;
@@ -223,14 +301,16 @@ namespace PluginLab
             inst->reset();
             AudioBuffer<float> silence (2, (int) sr); silence.clear();
             run (*inst, silence, 0, block);                                  // let it settle
-            writeWav (out.getChildFile ("ir.wav"), run (*inst, sig.impulse, (int) (sr * 12), block), sr);
-            inst->reset(); run (*inst, silence, 0, block);
-            writeWav (out.getChildFile ("ir_left.wav"), run (*inst, sig.impulseLeft, (int) (sr * 6), block), sr);
-            inst->reset(); run (*inst, silence, 0, block);
+            if (! paced)                                                     // (in real time: the long reverb tails are skipped)
+            {
+                writeWav (out.getChildFile ("ir.wav"), run (*inst, sig.impulse, (int) (sr * 12), block), sr);
+                inst->reset(); run (*inst, silence, 0, block);
+                writeWav (out.getChildFile ("ir_left.wav"), run (*inst, sig.impulseLeft, (int) (sr * 6), block), sr);
+                inst->reset(); run (*inst, silence, 0, block);
+            }
             writeWav (out.getChildFile ("sweep.wav"), run (*inst, sig.sweep, (int) (sr * 8), block), sr);
             inst->reset(); run (*inst, silence, 0, block);
-            writeWav (out.getChildFile ("burst.wav"), run (*inst, sig.burst, (int) (sr * 8), block), sr);
-            inst->reset(); run (*inst, silence, 0, block);
+            if (! paced) { writeWav (out.getChildFile ("burst.wav"), run (*inst, sig.burst, (int) (sr * 8), block), sr); inst->reset(); run (*inst, silence, 0, block); }
             writeWav (out.getChildFile ("levels.wav"), run (*inst, sig.levels, (int) (sr * 2), block), sr);
             inst->reset(); run (*inst, silence, 0, block);
             writeWav (out.getChildFile ("attrel.wav"), run (*inst, sig.attRel, (int) (sr * 1), block), sr);
@@ -319,12 +399,14 @@ namespace PluginLab
         Jobs::Scoped job ("Plugin Lab", "measuring " + String (names.size()) + " plugins");
         for (int i = 0; i < names.size(); ++i)
         {
-            auto d = find (engine, names[i]);
-            if (! d) { log.add (names[i] + ": not found"); continue; }
+            const auto parts = StringArray::fromTokens (names[i], "|", "");
+            const auto opt = parseOptions (parts);
+            auto d = find (engine, parts[0].trim());
+            if (! d) { log.add (parts[0].trim() + ": not found"); continue; }
             log.add (measure (engine, *d, voiceFile, [&] (float p, const String& what)
             {
                 job.set (((float) i + p) / (float) names.size(), what);
-            }));
+            }, opt));
             // written after every plugin: if one plugin crashes the app, the finished ones are kept
             labFolder().getChildFile ("report.txt").replaceWithText (log.joinIntoString ("\n"));
         }

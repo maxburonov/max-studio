@@ -330,22 +330,142 @@ namespace ChannelEQ
 
     //==========================================================================
     // the audio part, on its own (the plugin and the self-test use it)
+    // A long FIR, run as a uniformly partitioned convolution (blocks of 512, FFT 1024). The input history is shared, so a new
+    // impulse response is used from the very next block: the old and the new outputs are cross-faded over that one block
+    // (no gap, no click, however often the curve changes). The new response is handed over lock-free from the message thread.
+    struct FirConv
+    {
+        static constexpr int B = 512, M = 2 * B, bins = B + 1;
+        using Cx = std::complex<float>;
+        int P = 16, nch = 2;
+        dsp::FFT fft { 10 };
+        struct Spectra { std::vector<Cx> h; };          // [ch][partition][bin]
+        std::unique_ptr<Spectra> cur, pending;
+        std::atomic<int> handover { 0 };                  // 0 free, 1 a new one waits, 2 the audio thread is taking it
+        std::vector<Cx> fdl;                              // [ch][partition][bin], a ring
+        int fdlPos = 0;
+        std::vector<float> inBuf, outBuf, work, prev;     // [ch][...]
+        int fill = 0;
+        bool hasIr = false;
+
+        void prepare (int taps, int channels)
+        {
+            nch = channels; P = (taps + B - 1) / B;
+            auto mk = [&] { auto x = std::make_unique<Spectra>(); x->h.assign ((size_t) (nch * P * bins), Cx {}); return x; };
+            cur = mk(); pending = mk(); accum.assign ((size_t) bins, {});
+            fdl.assign ((size_t) (nch * P * bins), Cx {});
+            inBuf.assign ((size_t) (nch * B), 0.0f); outBuf.assign ((size_t) (nch * B), 0.0f);
+            prev.assign ((size_t) (nch * B), 0.0f); work.assign ((size_t) (2 * M), 0.0f);
+            fill = 0; fdlPos = 0; hasIr = false; handover = 0;
+        }
+        void reset()
+        {
+            std::fill (fdl.begin(), fdl.end(), Cx {}); std::fill (inBuf.begin(), inBuf.end(), 0.0f);
+            std::fill (outBuf.begin(), outBuf.end(), 0.0f); std::fill (prev.begin(), prev.end(), 0.0f); fill = 0;
+        }
+        static int latency() { return B; }
+
+        // message thread: the impulse response (one per channel) -> partition spectra -> handed over (returns false if busy)
+        bool setImpulse (const AudioBuffer<float>& ir)
+        {
+            int expected = 1;
+            handover.compare_exchange_strong (expected, 0);          // a newer one replaces one not taken yet
+            if (handover.load() != 0) return false;                   // being taken right now: try again on the next tick
+            std::vector<float> buf ((size_t) (2 * M));
+            for (int c = 0; c < nch; ++c)
+                for (int p = 0; p < P; ++p)
+                {
+                    std::fill (buf.begin(), buf.end(), 0.0f);
+                    const int src = jmin (c, ir.getNumChannels() - 1);
+                    for (int i = 0; i < B; ++i) { const int t = p * B + i; if (t < ir.getNumSamples()) buf[(size_t) i] = ir.getSample (src, t); }
+                    fft.performRealOnlyForwardTransform (buf.data(), true);
+                    auto* dst = pending->h.data() + (size_t) ((c * P + p) * bins);
+                    for (int k = 0; k < bins; ++k) dst[k] = { buf[(size_t) (2 * k)], buf[(size_t) (2 * k + 1)] };
+                }
+            handover = 1;
+            return true;
+        }
+
+        void process (float* const* ch, int numCh, int n)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                for (int c = 0; c < nch; ++c)
+                {
+                    float* x = ch[jmin (c, numCh - 1)];
+                    inBuf[(size_t) (c * B + fill)] = c < numCh ? x[i] : 0.0f;
+                }
+                for (int c = 0; c < numCh && c < nch; ++c) ch[c][i] = outBuf[(size_t) (c * B + fill)];
+                if (++fill == B) { fill = 0; block(); }
+            }
+        }
+
+    private:
+        void block()
+        {
+            // a new response waiting: take it (both are run for this block and cross-faded)
+            bool fade = false, took = false;
+            int expected = 1;
+            if (handover.compare_exchange_strong (expected, 2))
+            {
+                std::swap (cur, pending);        // cur = the new one, pending = the old one (used for this block's fade)
+                fade = hasIr; hasIr = true; took = true;
+            }
+            struct Release { std::atomic<int>& h; bool on; ~Release() { if (on) h = 0; } } release { handover, took };   // the slot is free after this block
+            if (! hasIr) { std::fill (outBuf.begin(), outBuf.end(), 0.0f); return; }
+            fdlPos = (fdlPos + P - 1) % P;
+            for (int c = 0; c < nch; ++c)
+            {
+                // input spectrum of [previous block, this block]
+                std::fill (work.begin(), work.end(), 0.0f);
+                for (int i = 0; i < B; ++i) { work[(size_t) i] = prev[(size_t) (c * B + i)]; work[(size_t) (B + i)] = inBuf[(size_t) (c * B + i)]; }
+                for (int i = 0; i < B; ++i) prev[(size_t) (c * B + i)] = inBuf[(size_t) (c * B + i)];
+                fft.performRealOnlyForwardTransform (work.data(), true);
+                auto* slot = fdl.data() + (size_t) ((c * P + fdlPos) * bins);
+                for (int k = 0; k < bins; ++k) slot[k] = { work[(size_t) (2 * k)], work[(size_t) (2 * k + 1)] };
+                auto run = [&] (const Spectra& sp, float* out)
+                {
+                    auto& acc = accum; std::fill (acc.begin(), acc.end(), Cx {});
+                    for (int p = 0; p < P; ++p)
+                    {
+                        const auto* X = fdl.data() + (size_t) ((c * P + (fdlPos + p) % P) * bins);
+                        const auto* H = sp.h.data() + (size_t) ((c * P + p) * bins);
+                        for (int k = 0; k < bins; ++k) acc[(size_t) k] += X[k] * H[k];
+                    }
+                    for (int k = 0; k < bins; ++k) { work[(size_t) (2 * k)] = acc[(size_t) k].real(); work[(size_t) (2 * k + 1)] = acc[(size_t) k].imag(); }
+                    fft.performRealOnlyInverseTransform (work.data());
+                    for (int i = 0; i < B; ++i) out[i] = work[(size_t) (B + i)];        // overlap-save: the second half
+                };
+                float* o = outBuf.data() + (size_t) (c * B);
+                run (*cur, o);
+                if (fade)
+                {
+                    float old[B];
+                    run (*pending, old);
+                    for (int i = 0; i < B; ++i) { const float w = (float) (i + 1) / (float) B; o[i] = old[i] + (o[i] - old[i]) * w; }
+                }
+            }
+        }
+        std::vector<Cx> accum;
+    };
+
     // Linear Phase: the static bands as one long symmetric FIR (no phase shift at all, the same delay at every frequency),
     // made from the curve itself; left / right in one stereo convolution, Mid / Side bands in a second one when there are any
     struct LinearStage
     {
         static int sizeFor (double sr) { return sr > 100000.0 ? 32768 : sr > 50000.0 ? 16384 : 8192; }
+        static int latencyFor (double sr) { return sizeFor (sr) / 2 + FirConv::latency(); }
         int N = 8192;
-        dsp::Convolution lr, ms;
+        FirConv lr, ms;
         std::atomic<bool> msOn { false }, ready { false };
-        void prepare (double sr, int maxBlock)
+        void prepare (double sr, int)
         {
             N = sizeFor (sr);
-            const dsp::ProcessSpec spec { sr, (uint32) jmax (2048, maxBlock), 2 };
-            lr.prepare (spec); ms.prepare (spec);
+            lr.prepare (N, 2); ms.prepare (N, 2);
+            ready = false; msOn = false;
         }
         void reset() { lr.reset(); ms.reset(); }
-        int latency() const { return N / 2; }
+        int latency() const { return N / 2 + FirConv::latency(); }
 
         // magnitude (linear) at FFT bins -> a windowed, centred FIR
         static AudioBuffer<float> design (const std::vector<std::vector<float>>& mags, int N)
@@ -367,41 +487,25 @@ namespace ChannelEQ
             }
             return ir;
         }
-        void load (AudioBuffer<float>&& lrIr, AudioBuffer<float>* msIr, double sr)
+        // (message thread) returns false when the audio thread is just taking the previous one: call again soon
+        bool load (AudioBuffer<float>&& lrIr, AudioBuffer<float>* msIr, double)
         {
-            lr.loadImpulseResponse (std::move (lrIr), sr, dsp::Convolution::Stereo::yes, dsp::Convolution::Trim::no, dsp::Convolution::Normalise::no);
-            if (msIr != nullptr) ms.loadImpulseResponse (std::move (*msIr), sr, dsp::Convolution::Stereo::yes, dsp::Convolution::Trim::no, dsp::Convolution::Normalise::no);
+            if (! lr.setImpulse (lrIr)) return false;
+            if (msIr != nullptr) ms.setImpulse (*msIr);
             msOn = msIr != nullptr;
             ready = true;
+            return true;
         }
         void process (float* const* ch, int nch, int n)
         {
-            for (int st = 0; st < n; st += 2048)
-            {
-                float* part[2] = { ch[0] + st, nch > 1 ? ch[1] + st : nullptr };
-                processPart (part, nch, jmin (2048, n - st));
-            }
-        }
-        void processPart (float* const* ch, int nch, int n)
-        {
-            float* p[2] = { ch[0], nch > 1 ? ch[1] : ch[0] };
-            {
-                dsp::AudioBlock<float> blk (p, (size_t) jmin (2, nch), (size_t) n);
-                lr.process (dsp::ProcessContextReplacing<float> (blk));
-            }
+            lr.process (ch, nch, n);
             if (msOn.load() && nch > 1)
             {
-                for (int i = 0; i < n; ++i) { const float m = 0.5f * (p[0][i] + p[1][i]), sd = 0.5f * (p[0][i] - p[1][i]); p[0][i] = m; p[1][i] = sd; }
-                dsp::AudioBlock<float> blk (p, 2, (size_t) n);
-                ms.process (dsp::ProcessContextReplacing<float> (blk));
-                for (int i = 0; i < n; ++i) { const float m = p[0][i], sd = p[1][i]; p[0][i] = m + sd; p[1][i] = m - sd; }
+                for (int i = 0; i < n; ++i) { const float m = 0.5f * (ch[0][i] + ch[1][i]), sd = 0.5f * (ch[0][i] - ch[1][i]); ch[0][i] = m; ch[1][i] = sd; }
+                ms.process (ch, 2, n);
+                for (int i = 0; i < n; ++i) { const float m = ch[0][i], sd = ch[1][i]; ch[0][i] = m + sd; ch[1][i] = m - sd; }
             }
-            else if (msOn.load())
-            {
-                // mono: no sides; the Mid bands still apply (after a matching delay, through the same kind of filter)
-                dsp::AudioBlock<float> blk (p, 1, (size_t) n);
-                ms.process (dsp::ProcessContextReplacing<float> (blk));
-            }
+            else if (msOn.load()) ms.process (ch, 1, n);
         }
     };
 
@@ -594,6 +698,13 @@ namespace ChannelEQ
                 }
                 if (c.mode != dynamicMode) dyn[(size_t) b].applied = dyn[(size_t) b].move = 0.0f;
                 nsec[b] = sectionsFor (c, sr, sec[b], dyn[(size_t) b].applied);
+                // a band that was working and passes 0 dB (the gain dragged through the middle line) keeps running as its
+                // own 0 dB filter: the same state goes on, so there is no gap or click (it stops only when switched off)
+                if (nsec[b] == 0 && before > 0 && c.on && hasGain (c.shape))
+                {
+                    auto flat = c; flat.gainDb = (c.gainDb + dyn[(size_t) b].applied) >= 0.0f ? 0.011f : -0.011f;
+                    nsec[b] = sectionsFor (flat, sr, sec[b], 0.0f);
+                }
                 if (nsec[b] != before) for (auto& chs : state[(size_t) b]) for (auto& z : chs) z = {};
             }
             dirty = false;
@@ -688,7 +799,7 @@ public:
     // the delay this EQ adds now (samples): the spectral stage, and the FIR in Linear Phase
     int latencyNow() const
     {
-        return (usesSpectral() ? ChannelEQ::SpectralStage::latency : 0) + (linearValue.get() ? ChannelEQ::LinearStage::sizeFor (sampleRate) / 2 : 0);
+        return (usesSpectral() ? ChannelEQ::SpectralStage::latency : 0) + (linearValue.get() ? ChannelEQ::LinearStage::latencyFor (sampleRate) : 0);
     }
 
     bool usesSpectral() const
@@ -987,9 +1098,9 @@ public:
         if (anyMS)
         {
             auto ms = ChannelEQ::LinearStage::design ({ mags[2], mags[3] }, N);
-            core.lin.load (std::move (lr), &ms, sampleRate);
+            if (! core.lin.load (std::move (lr), &ms, sampleRate)) linearHash = 0;      // busy: again on the next tick
         }
-        else core.lin.load (std::move (lr), nullptr, sampleRate);
+        else if (! core.lin.load (std::move (lr), nullptr, sampleRate)) linearHash = 0;
     }
 private:
 

@@ -2948,6 +2948,43 @@ public:
                 if (p) p->deleteFromParent();
             }
         }
+        // 1b1. Max EQ: a bell dragged across the frequencies (as with the mouse) - the sound never drops out
+        for (int dragMode = 0; dragMode < 3; ++dragMode)
+        {
+            const double sr = 48000.0;
+            ChannelEQ::Core core; core.prepare (sr);
+            ChannelEQ::BandParams b; b.on = true; b.shape = ChannelEQ::bell; b.freq = 100; b.gainDb = 9; b.q = 2.0f; b.mode = dragMode; b.threshold = -40.0f; b.range = -6.0f;
+            for (int i = 0; i < ChannelEQ::numBands; ++i) { auto x = ChannelEQ::defaults (i); x.on = false; core.setBand (i, x); }
+            core.setBand (0, b);
+            const int blk = 256, nBlocks = (int) (sr * 4 / blk);
+            std::vector<float> l ((size_t) blk), r ((size_t) blk);
+            double minDb = 0, phase = 0; bool finite = true; int quiet = 0; float worstJump = 0, prevOut = 0;
+            const auto t0 = Time::getMillisecondCounterHiRes();
+            for (int k = 0; k < nBlocks; ++k)
+            {
+                // the hand: up and down between 60 Hz and 12 kHz, the gain wobbling too (a bell dragged on the graph)
+                const double u = (double) k / nBlocks;
+                b.freq = (float) (60.0 * std::pow (200.0, 0.5 - 0.5 * std::cos (u * MathConstants<double>::twoPi * 3)));
+                b.gainDb = (float) (9.0 * std::sin (u * 23.0));
+                core.setBand (0, b);
+                for (int i = 0; i < blk; ++i) { const float v = (float) (0.2 * std::sin (phase)); phase += MathConstants<double>::twoPi * 440.0 / sr; l[(size_t) i] = v; r[(size_t) i] = v; }
+                float* ch[2] = { l.data(), r.data() };
+                core.process (ch, 2, blk);
+                double e = 0;
+                for (int i = 0; i < blk; ++i)
+                {
+                    if (! std::isfinite (l[(size_t) i])) finite = false;
+                    e += (double) l[(size_t) i] * l[(size_t) i];
+                    if (k > 14) worstJump = jmax (worstJump, std::abs (l[(size_t) i] - prevOut));     // a click = a jump far bigger than the sine moves
+                    prevOut = l[(size_t) i];
+                }
+                const double db = 10.0 * std::log10 (e / blk + 1e-30) - 10.0 * std::log10 (0.02);
+                if (k > 14) { minDb = jmin (minDb, db); if (db < -30.0) ++quiet; }      // (after the spectral stage's delay)
+            }
+            const double ms = (Time::getMillisecondCounterHiRes() - t0) / 4.0;
+            check (finite && quiet == 0 && ms < (dragMode == 2 ? 150.0 : 60.0) && worstJump < 0.06f, String ("Max EQ: a ") + ChannelEQ::modeName (dragMode) + " bell dragged 60 Hz - 12 kHz with the gain moving: biggest step " + String (worstJump, 3) + ", lowest block " + String (minDb, 1)
+                   + " dB, dropouts " + String (quiet) + ", " + String (ms, 1) + " ms per second");
+        }
         // 1b2. Max EQ Linear Phase: the FIR has the curve's gain and no phase shift (a symmetric impulse, N/2 late)
         {
             const double sr = 48000.0;
@@ -2963,25 +3000,56 @@ public:
             }
             ChannelEQ::LinearStage st; st.prepare (sr, 512);
             st.load (ChannelEQ::LinearStage::design ({ mag, mag }, N), nullptr, sr);
-            // the convolution takes its new impulse on a background thread: run silence until it is in
-            std::vector<float> l (512, 0.0f), r (512, 0.0f);
-            for (int k = 0; k < 40; ++k) { float* ch[2] = { l.data(), r.data() }; st.process (ch, 2, 512); Thread::sleep (10); }
+            const int lat = st.latency();
             const int len = N * 2;
             std::vector<float> x ((size_t) len, 0.0f), y ((size_t) len, 0.0f); x[0] = 1.0f; y[0] = 1.0f;
             for (int p0 = 0; p0 < len; p0 += 512) { float* ch[2] = { x.data() + p0, y.data() + p0 }; st.process (ch, 2, jmin (512, len - p0)); }
             int peak = 0; for (int i = 0; i < len; ++i) if (std::abs (x[(size_t) i]) > std::abs (x[(size_t) peak])) peak = i;
             double asym = 0, tot = 0;
             for (int d = 1; d < N / 2 - 1; ++d) { asym += std::abs (x[(size_t) (peak + d)] - x[(size_t) (peak - d)]); tot += std::abs (x[(size_t) (peak + d)]); }
+            std::vector<float> xs ((size_t) N); for (int i = 0; i < N; ++i) xs[(size_t) i] = x[(size_t) (peak - N / 2 + i)];   // the filter itself
             auto gainAt = [&] (double f)
             {
                 double re = 0, im = 0;
-                for (int i = 0; i < N; ++i) { const double w = MathConstants<double>::twoPi * f * i / sr; re += x[(size_t) i] * std::cos (w); im -= x[(size_t) i] * std::sin (w); }
+                for (int i = 0; i < N; ++i) { const double w = MathConstants<double>::twoPi * f * i / sr; re += xs[(size_t) i] * std::cos (w); im -= xs[(size_t) i] * std::sin (w); }
                 return 20.0 * std::log10 (std::sqrt (re * re + im * im) + 1e-12);
             };
             const double g1k = gainAt (1000.0), g100 = gainAt (100.0), g10k = gainAt (10000.0);
-            check (peak == N / 2 && asym < tot * 0.01 + 1e-9 && std::abs (g1k - 6.0) < 0.3 && std::abs (g100) < 0.4 && std::abs (g10k) < 0.4,
-                   "Max EQ Linear Phase: impulse centred at " + String (peak) + " (N/2 = " + String (N / 2) + "), symmetric (" + String (asym / jmax (1e-9, tot) * 100.0, 3)
+            check (peak == lat && asym < tot * 0.01 + 1e-9 && std::abs (g1k - 6.0) < 0.3 && std::abs (g100) < 0.4 && std::abs (g10k) < 0.4,
+                   "Max EQ Linear Phase: impulse centred at " + String (peak) + " (latency " + String (lat) + "), symmetric (" + String (asym / jmax (1e-9, tot) * 100.0, 3)
                    + " %), 1 kHz " + String (g1k, 2) + " dB, 100 Hz " + String (g100, 2) + " dB, 10 kHz " + String (g10k, 2) + " dB");
+        }
+        // 1b3. Max EQ Linear Phase while a band is dragged: the FIR is remade ~15 times a second - the sound must not drop out
+        {
+            const double sr = 48000.0;
+            const int N = ChannelEQ::LinearStage::sizeFor (sr);
+            ChannelEQ::LinearStage st; st.prepare (sr, 512);
+            auto irFor = [&] (double f, double db)
+            {
+                ChannelEQ::BandParams bb; bb.on = true; bb.shape = ChannelEQ::bell; bb.freq = (float) f; bb.gainDb = (float) db; bb.q = 1.5f;
+                ChannelEQ::Coeffs c[4]; const int ns = ChannelEQ::sectionsFor (bb, sr, c);
+                std::vector<float> mag ((size_t) N / 2 + 1, 1.0f);
+                for (int k = 0; k <= N / 2; ++k)
+                {
+                    std::complex<double> r (1.0, 0.0);
+                    for (int i = 0; i < ns; ++i) r *= ChannelEQ::responseOf (c[i], MathConstants<double>::twoPi * jmax (1, k) / N);
+                    mag[(size_t) k] = (float) std::abs (r);
+                }
+                return ChannelEQ::LinearStage::design ({ mag, mag }, N);
+            };
+            st.load (irFor (200, 6), nullptr, sr);
+            std::vector<float> l (512), r (512);
+            double phase = 0; int quiet = 0; double minDb = 0; float jump = 0, prevV = 0;
+            for (int k = 0; k < 400; ++k)          // ~4.3 s
+            {
+                if (k % 6 == 0) st.load (irFor (100.0 * std::pow (2.0, (k % 60) / 10.0), 6.0 * std::sin (k * 0.1)), nullptr, sr);
+                for (int i = 0; i < 512; ++i) { const float v = (float) (0.2 * std::sin (phase)); phase += MathConstants<double>::twoPi * 440.0 / sr; l[(size_t) i] = r[(size_t) i] = v; }
+                float* ch[2] = { l.data(), r.data() }; st.process (ch, 2, 512);
+                double e = 0; for (auto v : l) { e += (double) v * v; if (k > 30) jump = jmax (jump, std::abs (v - prevV)); prevV = v; }
+                const double db = 10.0 * std::log10 (e / 512 + 1e-30) - 10.0 * std::log10 (0.02);
+                if (k > 30) { minDb = jmin (minDb, db); if (db < -20.0) ++quiet; }
+            }
+            check (quiet == 0 && jump < 0.05f, "Max EQ Linear Phase while dragged (a new FIR every 64 ms): lowest block " + String (minDb, 1) + " dB, dropouts " + String (quiet) + ", biggest step " + String (jump, 3));
         }
         // 1c. Max Verb: measured decay, damping, mix, duck, freeze, stereo, CPU
         {
