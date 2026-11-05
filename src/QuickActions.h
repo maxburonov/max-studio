@@ -91,7 +91,7 @@ public:
     void paint (Graphics& g) override
     {
         g.fillAll (P().bg2);
-        g.setColour (P().text3); g.setFont (FontOptions (10.0f, Font::bold));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText ("NAME", 12, 8, 60, 16, Justification::centredLeft);
         g.drawText ("STEPS (run top to bottom)", 12, 58, 220, 16, Justification::centredLeft);
         g.drawText ("ACTIONS  (double-click to add)", getWidth() / 2 + 6, 58, 260, 16, Justification::centredLeft);
@@ -140,9 +140,9 @@ private:
         void paintListBoxItem (int row, Graphics& g, int w, int h, bool sel) override
         {
             if (sel) g.fillAll (P().accent.withAlpha (0.3f));
-            g.setColour (P().text3); g.setFont (FontOptions (11.0f));
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawText (String (row + 1) + ".", 4, 0, 24, h, Justification::centredRight);
-            g.setColour (P().text); g.setFont (FontOptions (12.0f));
+            g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText (owner->macro.steps[row], 34, 0, w - 38, h, Justification::centredLeft, true);
         }
     } stepModel;
@@ -175,7 +175,7 @@ private:
     void paintListBoxItem (int row, Graphics& g, int w, int h, bool sel) override
     {
         if (sel) g.fillAll (P().accent.withAlpha (0.3f));
-        g.setColour (P().text); g.setFont (FontOptions (12.0f));
+        g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.0f)));
         g.drawText (shown[row], 6, 0, w - 8, h, Justification::centredLeft, true);
     }
     void listBoxItemDoubleClicked (int, const MouseEvent&) override { addSelected(); }
@@ -192,7 +192,7 @@ public:
     {
         addAndMakeVisible (search);
         search.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Search actions\xe2\x80\xa6  (\xe2\x86\xb5 runs the first one)")), P().text3);
-        search.setFont (FontOptions (15.0f));
+        search.setFont (FontOptions (UI::fs (15.0f)));
         search.onTextChange = [this] { rebuild(); };
         search.onReturnKey = [this] { if (auto* b = buttons[jmax (0, cur)]) b->triggerClick(); };
         search.onEscapeKey = [this] { close(); };
@@ -213,7 +213,7 @@ public:
     void paint (Graphics& g) override
     {
         g.fillAll (P().bg2);
-        g.setColour (P().text3); g.setFont (FontOptions (10.0f, Font::bold));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText (search.getText().isEmpty() ? String (CharPointer_UTF8 ("MACROS  \xc2\xb7  right-click to edit  \xc2\xb7  type to find any action")) : String ("RESULTS"), label, Justification::centredLeft);
     }
 

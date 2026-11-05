@@ -208,7 +208,7 @@ public:
         auto l = Arranger::list (ed, false);
         if (! l.isValid() || l.getNumChildren() == 0)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (10.5f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
             g.drawText ("Right-click: add a section (Intro, Verse, Chorus...) from the cycle or at the playhead. Drag a section to move the song part, Option-drag copies it",
                         getLocalBounds().reduced (8, 0), Justification::centredLeft, true);
             return;
@@ -222,8 +222,8 @@ public:
             bool sel = s == selected;
             g.setColour (col.withAlpha (dragging && s == selected ? 0.25f : (sel ? 0.75f : 0.55f)));
             g.fillRoundedRectangle (r, 4.0f);
-            g.setColour (col.brighter (0.3f)); g.drawRoundedRectangle (r, 4.0f, sel ? 1.6f : 1.0f);
-            g.setColour (Colours::white); g.setFont (FontOptions (11.5f, Font::bold));
+            g.setColour (col.brighter (0.3f)); g.drawRoundedRectangle (UI::crisp (r), 4.0f, sel ? 1.6f : 1.0f);
+            g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
             g.drawText (name, r.reduced (6.0f, 0.0f), Justification::centredLeft, true);
         }
         if (dragging && dropBeat >= 0)
@@ -234,7 +234,7 @@ public:
             {
                 auto w = (float) (view.secToX (Arranger::toSec (ed, dropBeat + (double) sec[Arranger::lenID])) - x);
                 g.setColour (c.accent.withAlpha (0.25f)); g.fillRoundedRectangle (x, 3.0f, w, (float) getHeight() - 6.0f, 4.0f);
-                g.setColour (Colours::white); g.setFont (FontOptions (10.5f, Font::bold));
+                g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
                 g.drawText ((copyDrag ? "Copy: " : "Move: ") + sec[Arranger::nameID].toString(), Rectangle<float> (x + 6, 0, jmax (60.0f, w), (float) getHeight()), Justification::centredLeft, true);
             }
         }

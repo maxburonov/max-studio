@@ -123,9 +123,9 @@ public:
     void paint (Graphics& g) override
     {
         g.fillAll (P().bg2);
-        g.setColour (P().text); g.setFont (FontOptions (14.0f, Font::bold));
+        g.setColour (P().text); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
         g.drawText ("Separate the selected clip into", 24, 16, 400, 20, Justification::centredLeft);
-        g.setColour (P().text2); g.setFont (FontOptions (12.0f));
+        g.setColour (P().text2); g.setFont (FontOptions (UI::fs (12.0f)));
         g.drawText ("Quality", 24, 150, 100, 20, Justification::centredLeft);
         g.drawMultiLineText (note, 24, 222, getWidth() - 48);
     }
@@ -1425,7 +1425,35 @@ public:
                 if (shot.contains ("settings")) commands.invokeDirectly (Cmd::settings, true);
                 if (shot.contains ("piano")) openFirstMidiClip();
                 if (shot.contains ("newproj")) { project.newProject (true); Timer::callAfterDelay (800, [this] { project.newProject (true); }); }
-                if (shot.contains ("dropwav")) { arrange.dropFiles ({ "/tmp/mshome/song.wav" }, 300, 60); Timer::callAfterDelay (1500, [this] { arrange.zoomToFit(); }); }
+                // several audio files, each on a track of its own in a new project (MAXSTUDIO_DROP = a|b|c)
+                // several audio files, each on a track of its own, in place of the demo song (MAXSTUDIO_DROP = a|b|c)
+                if (shot.contains ("dropstems"))
+                {
+                    auto& e = project.getEdit();
+                    for (auto t : te::getAllTracks (e))
+                        if (dynamic_cast<te::AudioTrack*> (t) != nullptr || dynamic_cast<te::FolderTrack*> (t) != nullptr)
+                            if (t->getParentFolderTrack() == nullptr) e.deleteTrack (t);
+                    auto files = StringArray::fromTokens (SystemStats::getEnvironmentVariable ("MAXSTUDIO_DROP", {}), "|", "");
+                    const int hues[] = { 7, 11, 2, 4, 9, 5, 0, 12 };
+                    te::Track* last = nullptr;
+                    for (int i = 0; i < files.size(); ++i)
+                    {
+                        File f (files[i]);
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint (nullptr, last), nullptr);
+                        if (t == nullptr) continue;
+                        t->setName (f.getFileNameWithoutExtension());
+                        t->setColour (TrackPalette::preset (4)[hues[i % 8]]);
+                        te::AudioFile af (e.engine, f);
+                        auto len = te::TimeDuration::fromSeconds (af.getLength());
+                        if (auto wc = t->insertWaveClip (f.getFileNameWithoutExtension(), f, { { te::TimePosition(), len } }, false))
+                            wc->setColour (t->getColour());
+                        last = t.get();
+                    }
+                    Timer::callAfterDelay (1500, [this] { arrange.zoomToFit(); });
+                }
+                else if (shot.contains ("dropwav")) { arrange.dropFiles (SystemStats::getEnvironmentVariable ("MAXSTUDIO_DROP", {}).isNotEmpty()
+                                                                    ? StringArray::fromTokens (SystemStats::getEnvironmentVariable ("MAXSTUDIO_DROP", {}), "|", "")
+                                                                    : StringArray { "/tmp/mshome/song.wav" }, 300, 60); Timer::callAfterDelay (1500, [this] { arrange.zoomToFit(); }); }
                 if (shot.contains ("auto"))
                     for (auto t : te::getAudioTracks (project.getEdit()))
                         if (t->getName() == "Synth" || t->getName() == "808")
@@ -2024,7 +2052,7 @@ public:
         g.fillRect (sb);
         g.setColour (P().line); g.fillRect (sb.withHeight (1));
         g.setColour (P().text3);
-        g.setFont (FontOptions (11.0f));
+        g.setFont (FontOptions (UI::fs (11.0f)));
         auto& dm = project.engine.getDeviceManager().deviceManager;
         String left;
         if (auto* d = dm.getCurrentAudioDevice())
@@ -2293,7 +2321,7 @@ public:
         void paint (Graphics& g) override
         {
             g.fillAll (P().bg2);
-            g.setColour (P().text3); g.setFont (FontOptions (10.0f));
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x8c\x83\xe2\x86\x90 / \xe2\x8c\x83\xe2\x86\x92 switch")), getLocalBounds().removeFromTop (34).reduced (10, 0), Justification::centredRight);
         }
     private:
@@ -4592,7 +4620,7 @@ public:
                 b->onClick = [this, i] { setType (i); };
                 addAndMakeVisible (b);
             }
-            for (auto* l : { &countL, &nameL, &inputL }) { addAndMakeVisible (l); l->setColour (Label::textColourId, P().text2); l->setFont (FontOptions (12.0f)); }
+            for (auto* l : { &countL, &nameL, &inputL }) { addAndMakeVisible (l); l->setColour (Label::textColourId, P().text2); l->setFont (FontOptions (UI::fs (12.0f))); }
             countL.setText ("Number", dontSendNotification); nameL.setText ("Name", dontSendNotification); inputL.setText ("Input", dontSendNotification);
             addAndMakeVisible (count); count.setRange (1, 16, 1); count.setValue (1); count.setSliderStyle (Slider::IncDecButtons); count.setTextBoxStyle (Slider::TextBoxLeft, false, 40, 24);
             addAndMakeVisible (nameEd); nameEd.setTextToShowWhenEmpty ("automatic (Audio 1, Audio 2...)", P().text3);
@@ -4625,7 +4653,7 @@ public:
         void paint (Graphics& g) override
         {
             g.fillAll (P().bg2);
-            g.setColour (P().text); g.setFont (FontOptions (13.0f, Font::bold));
+            g.setColour (P().text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
             g.drawText ("New Tracks", getLocalBounds().reduced (14, 0).removeFromTop (30), Justification::centredLeft);
         }
         void resized() override
@@ -4706,7 +4734,7 @@ public:
         {
             auto t = edit.getParameterControlMappings().getTextForRow (row);
             if (sel) g.fillAll (P().accent.withAlpha (0.25f));
-            g.setColour (P().text); g.setFont (FontOptions (12.0f));
+            g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText (t.first, 8, 0, w / 2 - 8, h, Justification::centredLeft, true);
             g.setColour (P().text2);
             g.drawText (t.second, w / 2, 0, w / 2 - 8, h, Justification::centredLeft, true);
@@ -6604,7 +6632,7 @@ public:
         {
             addAndMakeVisible (search);
             search.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Search commands or keys\xe2\x80\xa6  (e.g. melodyne, cmd+m)")), P().text3);
-            search.setFont (FontOptions (14.0f));
+            search.setFont (FontOptions (UI::fs (14.0f)));
             search.onTextChange = [this]
             {
                 editor.words = StringArray::fromTokens (search.getText().toLowerCase().replace ("cmd", "command"), " ", {});

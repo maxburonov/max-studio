@@ -696,6 +696,15 @@ private:
         selection->editViewID = 1;
         patterns = std::make_unique<PatternModel> (*edit);
 
+        // tracks still in an older palette colour take its new version (the project stays "unchanged")
+        {
+            const bool wasClean = ! edit->hasChangedSinceSaved();
+            for (auto t : te::getAllTracks (*edit))
+                if (auto c = t->getColour(); ! c.isTransparent())
+                    if (auto nc = TrackPalette::updatedColour (c); nc != c) t->setColour (nc);
+            if (wasClean) edit->resetChangedStatus();
+        }
+
         // master metering / monitoring utility always sits at the very end of the master chain
         {
             auto& ml = edit->getMasterPluginList();

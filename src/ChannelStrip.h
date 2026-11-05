@@ -47,7 +47,7 @@ public:
         {
             auto sc = r.removeFromLeft (scaleW);
             g.setColour (P().text3);
-            g.setFont (FontOptions (fullScale ? 8.0f : 8.5f));
+            g.setFont (FontOptions (UI::fs (fullScale ? 8.0f : 8.5f)));
             static const int ticksFull[] = { 0, -6, -12, -18, -24, -30, -36, -42, -48, -54 };
             static const int ticksShort[] = { 0, -3, -6, -12, -18, -24, -40 };
             if (fullScale)
@@ -169,7 +169,7 @@ private:
 struct ConsoleFaderLook : public LookAndFeel_V4
 {
     // small flat selectors for I/O, automation and group
-    Font getComboBoxFont (ComboBox&) override { return Font (FontOptions (9.5f)); }
+    Font getComboBoxFont (ComboBox&) override { return Font (FontOptions (UI::fs (9.5f))); }
     void positionComboBoxText (ComboBox& box, Label& l) override
     {
         l.setBounds (3, 0, box.getWidth() - 14, box.getHeight());
@@ -231,7 +231,7 @@ public:
         fader.setSliderStyle (Slider::LinearVertical);
         fader.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
         dbLabel.setJustificationType (Justification::centred);
-        dbLabel.setFont (FontOptions (11.0f));
+        dbLabel.setFont (FontOptions (UI::fs (11.0f)));
         dbLabel.setInterceptsMouseClicks (false, false);      // a click on it = type the fader value (handled by the strip)
         dbLabel.setTooltip ("Click: type the level (+3 / -3 = change, -6 = set)");
         meter.showScale = (style == Style::master);
@@ -318,7 +318,7 @@ public:
             groupBox.onChange = [this] { if (auto t = track()) Groups::setGroup (*t, groupBox.getSelectedId() - 1); };
             commentEd.setMultiLine (true, true);
             commentEd.setReturnKeyStartsNewLine (true);
-            commentEd.setFont (FontOptions (9.5f));
+            commentEd.setFont (FontOptions (UI::fs (9.5f)));
             commentEd.setTextToShowWhenEmpty ("comments", P().text3.withAlpha (0.6f));
             commentEd.setColour (TextEditor::backgroundColourId, Colour (0xff1c1c1c));
             commentEd.setColour (TextEditor::outlineColourId, Colours::transparentBlack);
@@ -450,7 +450,7 @@ public:
             g.setColour (selected ? c.headerSel : c.bg1);
             g.fillRoundedRectangle (r.reduced (1.0f), 8.0f);
             g.setColour (selected ? c.accent.withAlpha (0.6f) : c.line);
-            g.drawRoundedRectangle (r.reduced (1.0f), 8.0f, 1.0f);
+            g.drawRoundedRectangle (UI::crisp (r.reduced (1.0f), 1.0f), 8.0f, 1.0f);
         }
         else
         {
@@ -471,13 +471,13 @@ public:
             g.setColour (col); g.fillRect (nameR.removeFromBottom (3));
             g.setColour (c.text);
         }
-        g.setFont (FontOptions (style == Style::master ? 12.5f : (style == Style::mixer ? 10.5f : 11.5f), Font::bold));
+        g.setFont (FontOptions (UI::fs (style == Style::master ? 12.5f : (style == Style::mixer ? 10.5f : 11.5f)), Font::bold));
         g.drawText (getName(), nameArea().reduced (2, 0), Justification::centred, true);
 
         // section labels
         g.setColour (c.text3);
-        g.setFont (FontOptions (9.0f));
-        g.setFont (FontOptions (9.0f, Font::bold));
+        g.setFont (FontOptions (UI::fs (9.0f)));
+        g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
         if (! labelInst.isEmpty()) g.drawText ("INSTRUMENT", labelInst, Justification::centredLeft);
         g.drawText (isMaster ? "MASTER FX" : "AUDIO FX", labelFx, Justification::centredLeft);
         if (! labelSends.isEmpty()) g.drawText ("SENDS", labelSends, Justification::centredLeft);
@@ -490,11 +490,11 @@ public:
             g.setColour (c.bg0); g.fillRoundedRectangle (lr, 4.0f);
             auto pk = meter.getPeakDb();
             auto rr = lr.reduced (6, 0);
-            g.setFont (FontOptions (9.0f)); g.setColour (c.text3);
+            g.setFont (FontOptions (UI::fs (9.0f))); g.setColour (c.text3);
             g.drawText ("Peak", rr, Justification::centredLeft);
-            g.setFont (FontOptions (11.0f, Font::bold)); g.setColour (pk > -1.0f ? c.yellow : c.text);
+            g.setFont (FontOptions (UI::fs (11.0f), Font::bold)); g.setColour (pk > -1.0f ? c.yellow : c.text);
             g.drawText (pk > -99 ? String (pk, 1) : "-inf", rr.withTrimmedLeft (28).withTrimmedRight (22), Justification::centredLeft);
-            g.setFont (FontOptions (9.0f)); g.setColour (c.text2);
+            g.setFont (FontOptions (UI::fs (9.0f))); g.setColour (c.text2);
             g.drawText ("1-2", rr, Justification::centredRight);
         }
     }
@@ -520,16 +520,16 @@ public:
                 g.setColour (slotCol);
                 g.fillRoundedRectangle (sr, 3.5f);
                 g.setColour (on ? Colour (0xffd6dbe3) : Colour (0xff9a9a9a));
-                g.setFont (FontOptions (10.0f));
+                g.setFont (FontOptions (UI::fs (10.0f)));
                 auto tr = sr.withTrimmedLeft (5).withTrimmedRight (4);
                 if (s.plugin->getSidechainSourceID().isValid())
                 {
                     g.setColour (c.accent);
                     g.fillRoundedRectangle (tr.removeFromRight (18).reduced (1, 3), 3.0f);
                     g.setColour (Colours::black);
-                    g.setFont (FontOptions (8.0f, Font::bold));
+                    g.setFont (FontOptions (UI::fs (8.0f), Font::bold));
                     g.drawText ("SC", tr.withX (tr.getRight()).withWidth (18), Justification::centred);
-                    g.setColour (c.text); g.setFont (FontOptions (10.0f));
+                    g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.0f)));
                 }
                 if (s.plugin->isMissing())
                 {
@@ -579,17 +579,17 @@ public:
             g.setColour (sr.plugin->isEnabled() ? Colour (0xff31599f) : Colour (0xff545454));      // a Logic send slot
             g.fillRoundedRectangle (rowArea.toFloat(), 3.5f);
             auto rr = rowArea.reduced (4, 0);
-            g.setColour (isPreFader (*sr.plugin) ? c.yellow : Colour (0xffd6dbe3).withAlpha (0.75f)); g.setFont (FontOptions (9.5f));
+            g.setColour (isPreFader (*sr.plugin) ? c.yellow : Colour (0xffd6dbe3).withAlpha (0.75f)); g.setFont (FontOptions (UI::fs (9.5f)));
             g.drawText (String::charToString ((juce_wchar) ('A' + sr.index)), rr.removeFromLeft (11), Justification::centredLeft);
             drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), hot, hover);
             if (hot || hover)
             {
-                g.setColour (c.text); g.setFont (FontOptions (10.0f, Font::bold));
+                g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
                 g.drawText (sr.level + " dB", rr, Justification::centredLeft, true);
             }
             else
             {
-                g.setColour (Colour (0xffd6dbe3)); g.setFont (FontOptions (10.0f));
+                g.setColour (Colour (0xffd6dbe3)); g.setFont (FontOptions (UI::fs (10.0f)));
                 g.drawText (sr.name, rr, Justification::centredLeft, true);
             }
         }
@@ -766,7 +766,7 @@ public:
         g.fillAll (c.sidePanel);
         if (project.getEditPtr() == nullptr || (! isMaster && currentTrack == nullptr))
         {
-            g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawFittedText ("No track selected", getLocalBounds().reduced (6), Justification::centred, 3);
             return;
         }
@@ -784,7 +784,7 @@ public:
             g.setGradientFill (ColourGradient (tc.withAlpha (0.16f), 0.0f, (float) topSpace.getY(), tc.withAlpha (0.0f), 0.0f, (float) topSpace.getBottom(), false));
             g.fillRoundedRectangle (topSpace.toFloat().reduced (1.0f), 5.0f);
             TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), topSpace.toFloat().withSizeKeepingCentre (28.0f, 28.0f).withY ((float) topSpace.getY() + 8.0f), tc);
-            g.setColour (c.text3); g.setFont (FontOptions (8.5f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f)));
             g.drawFittedText ("double-click\nto add a plugin", topSpace.withTrimmedTop (40).withHeight (26), Justification::centred, 2);
         }
 
@@ -794,37 +794,37 @@ public:
         paintSlotsAndSends (g);
         if (! labelSends.isEmpty())
         {
-            g.setColour (c.text3); g.setFont (FontOptions (8.0f, Font::bold));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.0f), Font::bold));
             g.drawText ("SENDS", labelSends, Justification::centredLeft);
         }
         if (! outputRow.isEmpty())
         {
             g.setColour (c.accent.withAlpha (0.18f)); g.fillRoundedRectangle (outputRow.toFloat(), 3.0f);
-            g.setColour (c.accent); g.setFont (FontOptions (9.5f, Font::bold));
+            g.setColour (c.accent); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
             g.drawText ("1 / 2", outputRow.reduced (5, 0), Justification::centredLeft);
-            g.setColour (c.text3); g.setFont (FontOptions (8.5f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f)));
             g.drawText ("OUT", outputRow.reduced (5, 0), Justification::centredRight);
         }
 
         // pan box
         g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2);
         g.fillRoundedRectangle (greyBox.toFloat(), 4.0f);
-        g.setColour (c.text2); g.setFont (FontOptions (9.0f));
+        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.0f)));
         g.drawText (panText(), panLabelArea, Justification::centred);
 
         // db readout(s)
         if (isMaster)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (9.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
             auto pr = peakArea;
             g.drawText (peakText (0), pr.removeFromLeft (pr.getWidth() / 2), Justification::centred);
             g.drawText (peakText (1), pr, Justification::centred);
 
             auto lr = lufsArea;
-            g.setColour (c.text3); g.setFont (FontOptions (8.5f, Font::bold));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
             g.drawText ("PEAK", lr.removeFromLeft (30), Justification::centredLeft);
             auto pk = meter.getPeakDb();
-            g.setColour (pk > -1.0f ? c.yellow : c.text); g.setFont (FontOptions (10.0f, Font::bold));
+            g.setColour (pk > -1.0f ? c.yellow : c.text); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.drawText (pk > -99 ? String (pk, 1) : "-inf", lr, Justification::centredLeft);
         }
 
@@ -836,14 +836,14 @@ public:
         g.setColour (c.text);
         if (isMaster)
         {
-            g.setFont (FontOptions (11.0f, Font::bold));
+            g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
             g.drawText ("MASTER", bottomBox, Justification::centred);
         }
         else
         {
             auto idx = te::getAudioTracks (project.getEdit()).indexOf (currentTrack.get()) + 1;
             auto rr = bottomBox.reduced (4, 0);
-            g.setFont (FontOptions (10.0f, Font::bold));
+            g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.setColour (c.text2);
             g.drawText (String (idx), rr.removeFromLeft (16), Justification::centredLeft);
             g.setColour (c.text);
@@ -1075,12 +1075,12 @@ public:
                 draggedPlugin() = pressedPlugin;
                 // a small pill with the plugin's name follows the cursor (not a snapshot of the whole strip)
                 auto name = pressedPlugin->getName();
-                auto w = jlimit (60, 220, GlyphArrangement::getStringWidthInt (FontOptions (11.0f, Font::bold), name) + 20);
+                auto w = jlimit (60, 220, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f), Font::bold), name) + 20);
                 Image img (Image::ARGB, w, 20, true);
                 {
                     Graphics g (img);
                     g.setColour (P().accent.withAlpha (0.9f)); g.fillRoundedRectangle (0.5f, 0.5f, (float) w - 1.0f, 19.0f, 5.0f);
-                    g.setColour (Colours::white); g.setFont (FontOptions (11.0f, Font::bold));
+                    g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
                     g.drawText (name, 0, 0, w, 20, Justification::centred, true);
                 }
                 dc->startDragging ("maxplugin:" + name, this, ScaledImage (img), false, nullptr, &e.source);
@@ -1352,9 +1352,9 @@ private:
         };
 
         auto top = in.removeFromTop (14);
-        g.setColour (c.text3); g.setFont (FontOptions (8.5f, Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
         g.drawText (String (juce::CharPointer_UTF8 ("PHASE \xc2\xb7 STEREO")), top, Justification::centredLeft);
-        g.setColour (corrColour (ps.correlation)); g.setFont (FontOptions (11.0f, Font::bold));
+        g.setColour (corrColour (ps.correlation)); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
         g.drawText ((ps.correlation >= 0 ? "+" : "") + String (ps.correlation, 2), top, Justification::centredRight);
 
         if (phaseBox.getHeight() < 80)
@@ -1366,7 +1366,7 @@ private:
 
         auto barRow = in.removeFromBottom (20);
         auto scale = barRow.removeFromBottom (8);
-        g.setColour (c.text3); g.setFont (FontOptions (7.5f, Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
         g.drawText ("-1", scale, Justification::centredLeft);
         g.drawText ("0", scale, Justification::centred);
         g.drawText ("+1", scale, Justification::centredRight);
@@ -1388,7 +1388,7 @@ private:
         auto d = rad * 0.7071f;
         g.drawLine (ctr.x - d, ctr.y - d, ctr.x + d, ctr.y + d, 0.6f);
         g.drawLine (ctr.x + d, ctr.y - d, ctr.x - d, ctr.y + d, 0.6f);
-        g.setColour (c.text3); g.setFont (FontOptions (7.5f, Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
         g.drawText ("M", Rectangle<float> (ctr.x - 6, scope.getY() + 3, 12, 9), Justification::centred);
         g.drawText ("L", Rectangle<float> (ctr.x - d - 2, ctr.y - d - 2, 9, 9), Justification::centred);
         g.drawText ("R", Rectangle<float> (ctr.x + d - 7, ctr.y - d - 2, 9, 9), Justification::centred);
@@ -1410,9 +1410,9 @@ private:
         auto num = [&] (const String& label, const String& v, Colour vc)
         {
             auto rr = in.removeFromTop (30);
-            g.setColour (vc); g.setFont (FontOptions (13.0f, Font::bold));
+            g.setColour (vc); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
             g.drawText (v, rr.removeFromTop (16), Justification::centredLeft);
-            g.setColour (c.text3); g.setFont (FontOptions (7.5f, Font::bold));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
             g.drawText (label, rr, Justification::topLeft);
         };
         num ("CORRELATION", String (ps.correlation, 2), corrColour (ps.correlation));
@@ -1421,7 +1421,7 @@ private:
         num ("BALANCE", std::abs (b) < 0.3f ? String ("C") : String (b < 0 ? "L " : "R ") + String (std::abs (b), 1) + " dB", std::abs (b) > 3.0f ? c.yellow : c.text);
         if (ps.correlation < -0.05f && ! ps.isIdle())
         {
-            g.setColour (c.red); g.setFont (FontOptions (8.5f, Font::bold));
+            g.setColour (c.red); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
             g.drawText ("OUT OF PHASE", in.removeFromTop (12), Justification::centredLeft);
         }
     }
@@ -1442,14 +1442,14 @@ private:
         g.setColour (well); g.fillRoundedRectangle (listArea.toFloat(), 4.0f);
         paintSlotsAndSends (g);
         g.setColour (c.accent.withAlpha (0.18f)); g.fillRoundedRectangle (outputRow.toFloat(), 3.0f);
-        g.setColour (c.accent); g.setFont (FontOptions (10.0f, Font::bold));
+        g.setColour (c.accent); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText ("1 / 2", outputRow.reduced (6, 0), Justification::centredLeft);
-        g.setColour (c.text3); g.setFont (FontOptions (9.0f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
         g.drawText ("OUT", outputRow.reduced (6, 0), Justification::centredRight);
 
         g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2);
         g.fillRoundedRectangle (greyBox.toFloat(), 4.0f);
-        g.setColour (c.text2); g.setFont (FontOptions (9.0f));
+        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.0f)));
         g.drawText (panText(), panLabelArea, Justification::centred);
 
         // ---- LUFS
@@ -1464,18 +1464,18 @@ private:
         auto lb = lufsBox.toFloat();
         g.setColour (Colour (0xff1d1d1d)); g.fillRoundedRectangle (lb, 6.0f);
         auto in = lufsBox.reduced (8, 6);
-        g.setColour (c.text3); g.setFont (FontOptions (8.5f, Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
         g.drawText (String (juce::CharPointer_UTF8 ("LUFS \xc2\xb7 SHORT-TERM")), in.removeFromTop (16), Justification::centredLeft);
-        g.setColour (colourFor (lm.shortTerm)); g.setFont (FontOptions (30.0f, Font::bold));
+        g.setColour (colourFor (lm.shortTerm)); g.setFont (FontOptions (UI::fs (30.0f), Font::bold));
         g.drawText (lufsText (lm.shortTerm), in.removeFromTop (32), Justification::centredLeft);
         auto grid = in.removeFromTop (60);
         auto cellW = grid.getWidth() / 3;
         auto cell = [&] (int i, const String& label, const String& v, Colour vc)
         {
             auto cr = Rectangle<int> (grid.getX() + (i % 3) * cellW, grid.getY() + (i / 3) * 30, cellW, 30);
-            g.setColour (vc); g.setFont (FontOptions (13.0f, Font::bold));
+            g.setColour (vc); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
             g.drawText (v, cr.removeFromTop (16), Justification::centredLeft);
-            g.setColour (c.text3); g.setFont (FontOptions (7.5f, Font::bold));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
             g.drawText (label, cr, Justification::topLeft);
         };
         cell (0, "MOMENTARY", lufsText (lm.momentary), c.text);
@@ -1495,11 +1495,11 @@ private:
         // ---- reference
         g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2);
         g.fillRoundedRectangle (refBox.toFloat(), 5.0f);
-        g.setColour (c.text3); g.setFont (FontOptions (8.5f, Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
         g.drawText ("REFERENCE", refBox.reduced (6).removeFromTop (16), Justification::centredLeft);
 
         // ---- dB + peaks
-        g.setColour (c.text3); g.setFont (FontOptions (9.0f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
         g.drawText ("L " + peakText (0) + "   R " + peakText (1), peakArea, Justification::centred);
 
         // LUFS short-term bar with target line
@@ -1518,7 +1518,7 @@ private:
         auto nb = bottomBox.toFloat();
         g.setColour (c.bg2); g.fillRoundedRectangle (nb, 3.0f);
         g.setColour (c.accent); g.fillRect (nb.removeFromTop (2.0f));
-        g.setColour (c.text); g.setFont (FontOptions (11.5f, Font::bold));
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
         g.drawText ("MASTER", bottomBox, Justification::centred);
     }
     te::AuxSendPlugin* draggingSend = nullptr;
@@ -1539,10 +1539,10 @@ private:
         g.fillRoundedRectangle (sr, 4.0f);
         g.setColour (hover ? c.accent.withAlpha (0.8f) : c.line2.withAlpha (light ? 0.9f : 0.6f));
         g.drawRoundedRectangle (sr.reduced (0.5f), 4.0f, 1.0f);
-        g.setFont (FontOptions (8.5f));
+        g.setFont (FontOptions (UI::fs (8.5f)));
         g.setColour (c.text3.withAlpha (0.8f));
         if (label.isNotEmpty()) g.drawText (label, area.withTrimmedLeft (5), Justification::centredLeft);
-        if (hover) { g.setColour (c.text); g.setFont (FontOptions (12.0f, Font::bold)); g.drawText ("+", area, Justification::centred); }
+        if (hover) { g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold)); g.drawText ("+", area, Justification::centred); }
     }
 
     // the first insert slot after the last plugin (where a new one goes)
@@ -1564,7 +1564,7 @@ private:
         g.drawRoundedRectangle (sr, 3.5f, 0.8f);
         if (next || hover)
         {
-            g.setColour (Colours::white.withAlpha (hover ? 0.9f : 0.45f)); g.setFont (FontOptions (11.0f, Font::bold));
+            g.setColour (Colours::white.withAlpha (hover ? 0.9f : 0.45f)); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
             g.drawText ("+", area, Justification::centred);
         }
     }
@@ -1758,13 +1758,13 @@ private:
             g.fillRect (b);
             g.setColour (Colours::black.withAlpha (greyTheme ? 0.35f : 0.6f)); g.fillRect (b.getRight() - 1.0f, 0.0f, 1.0f, b.getHeight());
             g.setColour (Colours::white.withAlpha (greyTheme ? 0.07f : 0.04f)); g.fillRect (b.getX(), 0.0f, 1.0f, b.getHeight());
-            if (selected) { g.setColour (Colours::white.withAlpha (0.25f)); g.drawRect (b, 1.0f); }
+            if (selected) { g.setColour (Colours::white.withAlpha (0.25f)); g.drawRect (UI::crisp (b, 1.0f), 1.0f); }
         }
         g.setColour (col); g.fillRect (cColTop.toFloat().withX (0).withWidth (b.getWidth()));
         if (! cIconRow.isEmpty() && currentTrack != nullptr)
             TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), cIconRow.toFloat().withSizeKeepingCentre (26.0f, 20.0f), col);
         {
-            g.setColour (P().text3.withAlpha (0.85f)); g.setFont (FontOptions (8.5f));
+            g.setColour (P().text3.withAlpha (0.85f)); g.setFont (FontOptions (UI::fs (8.5f)));
             if (! cLblIns.isEmpty())   g.drawText (cLblInsText, cLblIns.withTrimmedLeft (2), Justification::centredLeft, true);
             if (! cLblSends.isEmpty()) g.drawText ("Sends", cLblSends.withTrimmedLeft (2), Justification::centredLeft, true);
         }
@@ -1780,7 +1780,7 @@ private:
             auto lr = cLevelLcd.toFloat();
             auto left = lr.removeFromLeft (lr.getWidth() * 0.5f - 1.5f); lr.removeFromLeft (3.0f);
             box (left); box (lr);
-            g.setFont (FontOptions (10.5f).withStyle ("Regular"));
+            g.setFont (FontOptions (UI::fs (10.5f)).withStyle ("Regular"));
             g.setColour (c.text);
             if (volume) g.drawText (UI::dbToString (volume->getVolumeDb()), left, Justification::centred);
             auto pk = meter.getPeakDb();
@@ -1789,7 +1789,7 @@ private:
         }
 
         // fader dB scale: ticks and numbers, 0 stronger
-        g.setFont (FontOptions (8.0f));
+        g.setFont (FontOptions (UI::fs (8.0f)));
         const float marks[] = { 6, 0, -6, -12, -18, -24, -30, -40, -60 };
         float lastY = -100.0f;
         for (auto db : marks)
@@ -1799,13 +1799,13 @@ private:
             lastY = y;
             const bool unity = db == 0;
             g.setColour (Colours::white.withAlpha (unity ? 0.9f : 0.45f));
-            g.setFont (FontOptions (unity ? 8.5f : 8.0f, unity ? Font::bold : Font::plain));
+            g.setFont (FontOptions (UI::fs (unity ? 8.5f : 8.0f), unity ? Font::bold : Font::plain));
             g.drawText (unity ? String ("0") : String ((int) db), Rectangle<float> ((float) cFaderScale.getX() - 4, y - 5, (float) cFaderScale.getWidth() - 2, 10), Justification::centredRight);
             g.setColour (Colours::white.withAlpha (unity ? 0.8f : 0.25f));
             g.fillRect ((float) cFaderScale.getRight() - (unity ? 5.0f : 3.0f), y - (unity ? 0.75f : 0.5f), unity ? 6.0f : 4.0f, unity ? 1.5f : 1.0f);
         }
         // meter scale on the right
-        g.setFont (FontOptions (7.5f));
+        g.setFont (FontOptions (UI::fs (7.5f)));
         const int mticks[] = { 0, 6, 12, 18, 24, 36, 48, 60 };
         auto mb = cMeterBox.toFloat();
         for (auto d : mticks)
@@ -1822,7 +1822,7 @@ private:
             g.fillRect (nr);
             g.setColour (Colours::white.withAlpha (0.25f)); g.fillRect (nr.withHeight (1.0f));
             g.setColour (col.getPerceivedBrightness() > 0.68f ? Colour (0xff141414) : Colours::white);
-            g.setFont (FontOptions (11.0f, Font::bold));
+            g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
             g.drawText (getName(), nr.reduced (4, 0), Justification::centred, true);
         }
     }

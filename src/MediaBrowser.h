@@ -108,14 +108,14 @@ public:
         auto& c = P();
         g.fillAll (c.bg1);
         g.setColour (c.line); g.fillRect (isBottom() ? Rectangle<int> (0, 0, getWidth(), 1) : Rectangle<int> (0, 0, 1, getHeight()));
-        g.setColour (c.text); g.setFont (FontOptions (12.5f, Font::bold));
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
         g.drawText ("Browser", headerArea.withTrimmedLeft (10), Justification::centredLeft);
 
         // section labels
-        g.setColour (c.text3); g.setFont (FontOptions (9.5f, Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
         g.drawText ("PLACES", placesLabel, Justification::centredLeft);
         // breadcrumb
-        g.setColour (c.text2); g.setFont (FontOptions (11.5f, Font::bold));
+        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
         auto crumb = searching() ? String (CharPointer_UTF8 ("Results in \xe2\x80\x9c")) + folder.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\x9d \xc2\xb7 ")) + String (items.size())
                                  : (showingRecent ? String ("Recent") : folder.getFileName().isEmpty() ? folder.getFullPathName() : folder.getFileName());
         g.drawText (crumb, crumbArea, Justification::centredLeft, true);
@@ -126,7 +126,7 @@ public:
         auto wave = waveArea();
         if (current.existsAsFile())
         {
-            g.setColour (c.text); g.setFont (FontOptions (11.5f, Font::bold));
+            g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
             g.drawText (current.getFileName(), previewArea.reduced (8, 4).removeFromTop (16), Justification::centredLeft, true);
             if (thumb.getTotalLength() > 0)
             {
@@ -137,12 +137,12 @@ public:
                 g.setColour (transport.isPlaying() ? Colours::white : c.text3);
                 g.fillRect (x, (float) wave.getY(), 1.0f, (float) wave.getHeight());
             }
-            g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (info, previewArea.reduced (8, 4).removeFromBottom (14), Justification::centredLeft, true);
         }
         else
         {
-            g.setColour (c.text3); g.setFont (FontOptions (11.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawText (String (CharPointer_UTF8 ("Select a sound to hear it \xc2\xb7 drag it onto a track")), previewArea, Justification::centred, true);
         }
     }
@@ -354,9 +354,9 @@ private:
             auto& pl = owner->placeList.getReference (row);
             bool active = pl.recent ? owner->showingRecent : (! owner->showingRecent && row == owner->activePlace());
             if (active) { g.setColour (c.accent.withAlpha (0.25f)); g.fillRoundedRectangle (2.0f, 1.0f, w - 4.0f, h - 2.0f, 4.0f); }
-            g.setColour (pl.user ? c.yellow : c.text3); g.setFont (FontOptions (11.0f));
+            g.setColour (pl.user ? c.yellow : c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawText (String (CharPointer_UTF8 (pl.recent ? "\xe2\x8f\xb1" : pl.user ? "\xe2\x98\x85" : "\xe2\x96\xa2")), 6, 0, 16, h, Justification::centred);
-            g.setColour (c.text); g.setFont (FontOptions (12.0f, pl.user ? Font::bold : Font::plain));
+            g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), pl.user ? Font::bold : Font::plain));
             g.drawText (pl.name, 26, 0, w - 30, h, Justification::centredLeft, true);
         }
         void listBoxItemClicked (int row, const MouseEvent& e) override
@@ -544,7 +544,7 @@ private:
         else if (it.file == current) { g.setColour (c.accent.withAlpha (0.12f)); g.fillRect (0, 0, w, h); }
         auto icon = it.isDir ? "\xe2\x96\xb8" : isMidi (it.file) ? "\xe2\x99\xaa" : "\xe2\x88\xbf";
         g.setColour (it.isDir ? c.yellow : isMidi (it.file) ? c.green : c.accent);
-        g.setFont (FontOptions (12.0f, Font::bold));
+        g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
         g.drawText (String (CharPointer_UTF8 (icon)), 4, 0, 16, h, Justification::centred);
         String right;
         if (! it.isDir && isAudio (it.file))
@@ -557,11 +557,11 @@ private:
                                            : String::formatted ("%d:%02d", (int) inf.seconds / 60, (int) inf.seconds % 60));
             }
         }
-        auto rw = right.isEmpty() ? 0 : GlyphArrangement::getStringWidthInt (FontOptions (10.5f), right) + 8;
-        g.setColour (c.text); g.setFont (FontOptions (12.0f, it.isDir ? Font::bold : Font::plain));
+        auto rw = right.isEmpty() ? 0 : GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (10.5f)), right) + 8;
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), it.isDir ? Font::bold : Font::plain));
         auto name = searching() ? it.file.getFileName() + "   " + it.file.getParentDirectory().getFileName() : it.file.getFileName();
         g.drawText (it.isDir ? it.file.getFileName() : name, 22, 0, w - 26 - rw, h, Justification::centredLeft, true);
-        if (rw > 0) { g.setColour (c.text3); g.setFont (FontOptions (10.5f)); g.drawText (right, w - rw - 4, 0, rw, h, Justification::centredRight); }
+        if (rw > 0) { g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f))); g.drawText (right, w - rw - 4, 0, rw, h, Justification::centredRight); }
     }
 
     void selectedRowsChanged (int row) override

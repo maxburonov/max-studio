@@ -23,7 +23,7 @@ public:
         g.fillRect (0, sigH, getWidth(), 1);
 
         // time signatures
-        g.setFont (FontOptions (10.5f, Font::bold));
+        g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
         for (auto sig : ts.getTimeSigs())
         {
             auto x = (float) view.secToX (ts.toTime (sig->getStartBeat()).inSeconds());
@@ -49,7 +49,7 @@ public:
         g.setColour (c.green.withAlpha (0.9f));
         g.strokePath (p, PathStrokeType (1.6f));
 
-        g.setFont (FontOptions (10.0f));
+        g.setFont (FontOptions (UI::fs (10.0f)));
         for (int i = 0; i < ts.getNumTempos(); ++i)
         {
             auto pt = pointPos (i);

@@ -316,6 +316,34 @@ public:
                                       {} };
     }
 
+    // Max Studio: the Mac system font (SF Pro, with its optical sizes) for JUCE's default sans-serif, in its
+    // regular or semibold weight - the font of the Mac's own apps, which no app can name directly
+    static Typeface::Ptr findSystemTypefaceWeighted (bool semibold)
+    {
+        CFUniquePtr<CTFontRef> base (CTFontCreateUIFontForLanguage (kCTFontUIFontSystem, 0.0, nullptr));
+        if (base == nullptr) return {};
+        CFUniquePtr<CTFontRef> ctFont;
+        if (semibold)
+        {
+            CGFloat w = 0.3; // NSFontWeightSemibold
+            CFUniquePtr<CFNumberRef> weight (CFNumberCreate (nullptr, kCFNumberCGFloatType, &w));
+            const void* tk[] { kCTFontWeightTrait };
+            const void* tv[] { weight.get() };
+            CFUniquePtr<CFDictionaryRef> traits (CFDictionaryCreate (nullptr, tk, tv, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks));
+            const void* ak[] { kCTFontTraitsAttribute };
+            const void* av[] { traits.get() };
+            CFUniquePtr<CFDictionaryRef> attrs (CFDictionaryCreate (nullptr, ak, av, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks));
+            CFUniquePtr<CTFontDescriptorRef> desc (CTFontDescriptorCreateWithAttributes (attrs.get()));
+            ctFont.reset (CTFontCreateCopyWithAttributes (base.get(), 0.0, nullptr, desc.get()));
+        }
+        if (ctFont == nullptr) ctFont = std::move (base);
+
+        HbFont result { hb_coretext_font_create (ctFont.get()), IncrementRef::no };
+        if (result == nullptr) return {};
+        return new CoreTextTypeface { std::move (ctFont), std::move (result), Font::getDefaultSansSerifFontName(),
+                                      semibold ? "Bold" : "Regular", {} };
+    }
+
 private:
     static TypefaceAscentDescent getNativeMetrics (CTFontRef ctFont)
     {
@@ -474,7 +502,13 @@ Typeface::Ptr Font::Native::getDefaultPlatformTypefaceForFont (const Font& font)
     auto newFont = font;
     auto faceName = font.getTypefaceName();
 
-    if (faceName == getDefaultSansSerifFontName())       newFont.setTypefaceName (defaultNames.defaultSans);
+    if (faceName == getDefaultSansSerifFontName())
+    {
+        const auto style = font.getTypefaceStyle();
+        if (auto t = CoreTextTypeface::findSystemTypefaceWeighted (style.containsIgnoreCase ("bold") || style.containsIgnoreCase ("semibold")))
+            return t;
+        newFont.setTypefaceName (defaultNames.defaultSans);
+    }
     else if (faceName == getDefaultSerifFontName())      newFont.setTypefaceName (defaultNames.defaultSerif);
     else if (faceName == getDefaultMonospacedFontName()) newFont.setTypefaceName (defaultNames.defaultFixed);
 

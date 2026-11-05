@@ -82,7 +82,7 @@ public:
         g.setColour (c.lane); g.fillRect (view);
         if (clip == nullptr || thumb == nullptr)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (13.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (13.0f)));
             g.drawText ("Double-click an audio clip to edit it here", view, Justification::centred);
             return;
         }
@@ -104,7 +104,7 @@ public:
                 g.fillRect ((float) x, (float) view.getY(), 1.0f, (float) view.getHeight());
                 if (bar)
                 {
-                    g.setColour (c.text2); g.setFont (FontOptions (10.0f));
+                    g.setColour (c.text2); g.setFont (FontOptions (UI::fs (10.0f)));
                     g.drawText (String (b / 4 + 1), (int) x + 3, ruler.getY() + 2, 40, ruler.getHeight() - 4, Justification::centredLeft);
                 }
             }
@@ -117,7 +117,7 @@ public:
         if (col.isTransparent()) if (auto t = clip->getTrack()) col = TrackHelpers::colourOf (*t);
         auto clipRect = Rectangle<float> ((float) timeToX (cs), (float) view.getY() + 2.0f, (float) (timeToX (ce) - timeToX (cs)), (float) view.getHeight() - 4.0f);
         g.setColour (col.withAlpha (0.16f)); g.fillRoundedRectangle (clipRect, 5.0f);
-        g.setColour (col.withAlpha (0.7f)); g.drawRoundedRectangle (clipRect, 5.0f, 1.0f);
+        g.setColour (col.withAlpha (0.7f)); g.drawRoundedRectangle (UI::crisp (clipRect, 1.0f), 5.0f, 1.0f);
 
         // waveform, segment by segment (between warp markers each part is drawn where it plays)
         if (thumb->isFullyLoaded())
@@ -153,7 +153,7 @@ public:
         }
         else
         {
-            g.setColour (c.text3); g.setFont (FontOptions (12.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText ("Reading the audio...", clipRect, Justification::centred);
         }
 
@@ -187,7 +187,7 @@ public:
         g.setColour (c.text); g.fillRect ((float) ph, (float) view.getY(), 1.0f, (float) view.getHeight());
 
         // hint
-        g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
         g.drawText (clip->getWarpTime() ? "double-click: add a warp marker   drag a marker: move it (Shift: free)   Option-click: remove   Cmd+wheel: zoom"
                                         : "Warp is off: switch it on to stretch with markers   Cmd+wheel: zoom",
                     getLocalBounds().removeFromBottom (16).reduced (10, 0), Justification::centredLeft);
@@ -209,13 +209,13 @@ public:
     {
         auto& c = P();
         auto bar = getLocalBounds().removeFromTop (toolH).reduced (12, 5);
-        g.setColour (c.text); g.setFont (FontOptions (13.0f, Font::bold));
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         String t = clip != nullptr ? clip->getName() : String ("Audio editor");
         if (clip != nullptr)
         {
             auto info = Warp::analyse (project.engine, clip->getOriginalFile());
             g.drawText (t, bar.removeFromLeft (220).removeFromTop (16), Justification::centredLeft, true);
-            g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             String sub;
             if (info.bpm > 0 && ! info.oneShot) sub << String (info.bpm, 1) << " BPM  ";
             if (info.root >= 0) sub << Warp::keyName (info.root, info.minor) << "  ";

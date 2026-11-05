@@ -26,7 +26,7 @@ public:
         lockBtn.setTooltip ("Scale lock: new and moved notes always land on the project key's scale");
         lockBtn.onClick = [this] { Settings::get().setValue ("prScaleLock", lockBtn.getToggleState()); };
 
-        title.setFont (FontOptions (13.0f, Font::bold));
+        title.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         title.setColour (Label::textColourId, P().text);
 
         gridBox.addItemList ({ "1/4", "1/8", "1/16", "1/32", "1/8T", "1/16T", "Bar" }, 1);
@@ -102,7 +102,7 @@ public:
 
         if (clip == nullptr)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (13.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (13.0f)));
             g.drawText (String (juce::CharPointer_UTF8 ("Double-click a MIDI clip (or press F7 with one selected) to edit it here")), grid, Justification::centred);
             return;
         }
@@ -707,7 +707,7 @@ private:
                 if (label.getWidth() > 14.0f)
                 {
                     g.setColour (col.withAlpha (0.85f)); g.fillRoundedRectangle (label, 3.0f);
-                    g.setColour (Colour (0xff141414)); g.setFont (FontOptions (10.5f, Font::bold));
+                    g.setColour (Colour (0xff141414)); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
                     g.drawText (name, label.reduced (4.0f, 0.0f), Justification::centredLeft, true);
                 }
             }
@@ -720,7 +720,7 @@ private:
         g.fillRect (px, (float) grid.getY(), 1.0f, (float) grid.getHeight());
 
         // bar numbers along the top of the grid
-        g.setFont (FontOptions (10.0f));
+        g.setFont (FontOptions (UI::fs (10.0f)));
         for (int bar = (int) std::floor (startBeat / 4.0); beatToX (bar * 4.0) < grid.getRight(); ++bar)
         {
             g.setColour (c.text3);
@@ -755,7 +755,7 @@ private:
                     g.setColour (col.withSaturation (0.15f).withAlpha (0.28f));
                     g.fillRoundedRectangle (r, 2.0f);
                     g.setColour (col.withAlpha (0.35f));
-                    g.drawRoundedRectangle (r, 2.0f, 0.8f);
+                    g.drawRoundedRectangle (UI::crisp (r, 0.8f), 2.0f, 0.8f);
                 }
             }
     }
@@ -815,7 +815,7 @@ private:
             }
             if (n % 12 == 0)
             {
-                g.setColour (Colour (0xff555555)); g.setFont (FontOptions (9.5f, Font::bold));
+                g.setColour (Colour (0xff555555)); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
                 g.drawText ("C" + String (n / 12 - 2), r.withTrimmedRight (4), Justification::centredRight);
             }
         }
@@ -827,7 +827,7 @@ private:
         auto& c = P();
         g.setColour (c.bg0); g.fillRect (velArea);
         g.setColour (c.line); g.fillRect (velArea.getX(), velArea.getY(), velArea.getWidth(), 1);
-        g.setColour (c.text3); g.setFont (FontOptions (9.5f, Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
         g.drawText ("VELOCITY", velArea.withX (6).withWidth (keyW - 8).withHeight (16), Justification::centredLeft);
         Graphics::ScopedSaveState ss (g);
         g.reduceClipRegion (velArea.withLeft (grid.getX()));

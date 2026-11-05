@@ -457,7 +457,7 @@ inline void drawSpectrum (Graphics& g, Rectangle<int> area, bool large)
         g.fillRect (r.getX(), toY (d), r.getWidth(), 1.0f);
         if (large)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (String ((int) d), scale.withY ((int) toY (d) - 6).withHeight (12).withTrimmedRight (6), Justification::centredRight);
         }
     }
@@ -492,13 +492,13 @@ inline void drawSpectrum (Graphics& g, Rectangle<int> area, bool large)
             g.fillRoundedRectangle (x, toY (sa.peak[b]) - 1.0f, w, large ? 2.0f : 1.2f, 1.0f);
             if (large && w > 26.0f)
             {
-                g.setColour (c.text2); g.setFont (FontOptions (9.0f));
+                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (9.0f)));
                 g.drawText (String (sa.peak[b], 0), Rectangle<float> (x, toY (sa.peak[b]) - 14.0f, w, 11.0f), Justification::centred);
             }
         }
     }
 
-    g.setColour (c.text3); g.setFont (FontOptions (large ? 11.0f : 7.0f));
+    g.setColour (c.text3); g.setFont (FontOptions (UI::fs (large ? 11.0f : 7.0f)));
     for (int b = 0; b < n; b += (large ? 1 : 3))
         g.drawText (SpectrumAnalyzer::label (b), Rectangle<float> (r.getX() + b * bw - 6.0f, (float) labels.getY() + (large ? 4.0f : 0.0f), bw + 12.0f, large ? 14.0f : 10.0f), Justification::centred);
 }
@@ -537,10 +537,10 @@ private:
             g.fillAll (Colour (0xff161616));
             auto r = getLocalBounds().reduced (24);
             auto head = r.removeFromTop (34);
-            g.setColour (P().text); g.setFont (FontOptions (18.0f, Font::bold));
+            g.setColour (P().text); g.setFont (FontOptions (UI::fs (18.0f), Font::bold));
             g.drawText ("Master spectrum", head, Justification::centredLeft);
             auto& lm = LoudnessMeter::get();
-            g.setColour (P().text2); g.setFont (FontOptions (13.0f));
+            g.setColour (P().text2); g.setFont (FontOptions (UI::fs (13.0f)));
             g.drawText ("Short-term " + (lm.shortTerm > -70 ? String (lm.shortTerm, 1) : String ("-inf")) + " LUFS     Integrated "
                         + (lm.integrated > -70 ? String (lm.integrated, 1) : String ("-inf")) + " LUFS     True peak "
                         + (lm.truePeakDb > -70 ? String (lm.truePeakDb, 1) : String ("-inf")) + " dBTP     (double-click or Esc to close)",

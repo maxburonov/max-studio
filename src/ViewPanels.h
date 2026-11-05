@@ -56,12 +56,12 @@ public:
         auto& c = P();
         g.fillAll (c.bg1);
         g.setColour (c.line); g.fillRect (0, 0, getWidth(), 1);
-        g.setColour (c.text); g.setFont (FontOptions (13.0f, Font::bold));
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText (track ? track->getName() : String ("No track selected"), header.withWidth (220), Justification::centredLeft);
-        g.setColour (c.text3); g.setFont (FontOptions (10.0f, Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText ("SMART CONTROLS", header.withTrimmedLeft (230).withWidth (140), Justification::centredLeft);
 
-        g.setFont (FontOptions (10.5f));
+        g.setFont (FontOptions (UI::fs (10.5f)));
         auto label = [&] (Component& k, const String& t)
         {
             g.setColour (c.text2);
@@ -189,7 +189,7 @@ public:
         for (auto* b : buttons)
         {
             if (b == nullptr) { r.removeFromLeft (14); continue; }
-            auto w = GlyphArrangement::getStringWidthInt (FontOptions (12.0f, Font::bold), b->getButtonText()) + 22;
+            auto w = GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f), Font::bold), b->getButtonText()) + 22;
             b->setBounds (r.removeFromLeft (w));
             r.removeFromLeft (4);
         }
@@ -241,7 +241,7 @@ public:
     void paint (Graphics& g) override
     {
         g.fillAll (P().bg2);
-        g.setColour (P().text3); g.setFont (FontOptions (10.5f, Font::bold));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
         g.drawText ("YOUR TOOLBAR", 12, 8, 200, 16, Justification::centredLeft);
         g.drawText ("ADD AN ACTION", getWidth() / 2 + 6, 8, 200, 16, Justification::centredLeft);
     }
@@ -261,7 +261,7 @@ public:
     void paintListBoxItem (int row, Graphics& g, int w, int h, bool selected) override
     {
         if (selected) g.fillAll (P().accent.withAlpha (0.35f));
-        g.setColour (P().text); g.setFont (FontOptions (12.5f));
+        g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.5f)));
         auto id = ids[row];
         g.drawText (id == 0 ? String (juce::CharPointer_UTF8 ("\xe2\x80\x94 separator \xe2\x80\x94")) : commands.getNameOfCommand (id), 8, 0, w - 16, h, Justification::centredLeft, true);
     }
@@ -282,9 +282,9 @@ private:
         {
             if (selected) g.fillAll (P().accent.withAlpha (0.35f));
             auto id = owner->shown[row];
-            g.setColour (P().text); g.setFont (FontOptions (12.5f));
+            g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.5f)));
             g.drawText (owner->commands.getNameOfCommand (id), 8, 0, w - 90, h, Justification::centredLeft, true);
-            g.setColour (P().text3); g.setFont (FontOptions (10.5f));
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f)));
             if (auto* ci = owner->commands.getCommandForID (id)) g.drawText (ci->categoryName, w - 90, 0, 84, h, Justification::centredRight, true);
         }
         void listBoxItemDoubleClicked (int, const MouseEvent&) override { owner->addSelected(); }

@@ -109,7 +109,7 @@ namespace RenderView
             const Colour bg (0xff1c1c1c), panel (0xff151515), line (0xff2f2f2f), grid (0xff252525), txt (0xffe9eaec),
                          txt2 (0xff9e9e9e), txt3 (0xff666666), acc (0xff3b8eea), ok (0xff34c76f), warn (0xffe6a92e), clip (0xffe5484d);
             g.fillAll (bg);
-            const auto mono = Font (FontOptions (Font::getDefaultMonospacedFontName(), 15.0f, Font::plain));
+            const auto mono = Font (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (15.0f), Font::plain));
             auto r = getLocalBounds().reduced (28, 22).toFloat();
             const auto tot = (double) wave.total.load(), wr = (double) wave.written.load();
             const auto frac = tot > 0 ? jlimit (0.0, 1.0, wr / tot) : 0.0;
@@ -119,13 +119,13 @@ namespace RenderView
 
             // header
             auto head = r.removeFromTop (58.0f);
-            g.setColour (txt); g.setFont (FontOptions (22.0f, Font::bold));
+            g.setColour (txt); g.setFont (FontOptions (UI::fs (22.0f), Font::bold));
             g.drawText (done ? "Render complete" : "Rendering", head.removeFromTop (30.0f), Justification::centredLeft);
-            g.setColour (txt2); g.setFont (FontOptions (13.0f));
+            g.setColour (txt2); g.setFont (FontOptions (UI::fs (13.0f)));
             g.drawText (fileName + (detail.isNotEmpty() ? String (juce::CharPointer_UTF8 ("   \xc2\xb7   ")) + detail : String()), head, Justification::centredLeft, true);
             {
                 auto pct = Rectangle<float> (r.getRight() - 220.0f, r.getY() - 58.0f, 220.0f, 58.0f);
-                g.setColour (done ? ok : txt); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 34.0f, Font::bold));
+                g.setColour (done ? ok : txt); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (34.0f), Font::bold));
                 g.drawText (done ? String (juce::CharPointer_UTF8 ("\xe2\x9c\x93 Done")) : String (frac * 100.0, 1) + "%", pct, Justification::centredRight);
             }
             r.removeFromTop (14.0f);
@@ -146,7 +146,7 @@ namespace RenderView
                 const double steps[] = { 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600 };
                 double step = 600;
                 for (auto st : steps) if (totalSec / st <= 16.0) { step = st; break; }
-                g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 10.5f, Font::plain));
+                g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (10.5f), Font::plain));
                 for (double t = 0; t <= totalSec + 1.0e-6; t += step)
                 {
                     auto x = inner.getX() + (float) (t / jmax (1.0e-6, totalSec)) * inner.getWidth();
@@ -162,7 +162,7 @@ namespace RenderView
             {
                 const auto mid = lane.getCentreY(), h = lane.getHeight() * 0.5f - 3.0f;
                 // dB grid: 0, -6, -12, -18 (as amplitude), labelled on the left
-                g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 9.5f, Font::plain));
+                g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (9.5f), Font::plain));
                 for (float db : { 0.0f, -6.0f, -12.0f, -18.0f })
                 {
                     auto a = Decibels::decibelsToGain (db) * h;
@@ -191,7 +191,7 @@ namespace RenderView
                 }
                 if (tag.isNotEmpty())
                 {
-                    g.setColour (txt2); g.setFont (FontOptions (11.0f, Font::bold));
+                    g.setColour (txt2); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
                     g.drawText (tag, Rectangle<float> (lane.getX() + 8.0f, lane.getY() + 4.0f, 20.0f, 14.0f), Justification::centredLeft);
                 }
             };
@@ -210,7 +210,7 @@ namespace RenderView
                 auto tag = Rectangle<float> (x + 4.0f, ruler.getY() - 1.0f, 64.0f, 16.0f);
                 if (tag.getRight() > inner.getRight()) tag.setX (x - 68.0f);
                 g.setColour (txt); g.fillRoundedRectangle (tag, 3.0f);
-                g.setColour (panel); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 10.5f, Font::bold));
+                g.setColour (panel); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (10.5f), Font::bold));
                 g.drawText (mmss (renderedSec), tag, Justification::centred);
             }
 
@@ -233,10 +233,10 @@ namespace RenderView
                         if (lv > -12.0f) { g.setColour (warn); g.fillRect (bar.withTop (jmax (y, toY (-3.0f))).withBottom (toY (-12.0f))); }
                         if (lv > -3.0f)  { g.setColour (clip); g.fillRect (bar.withTop (y).withBottom (toY (-3.0f))); }
                     }
-                    g.setColour (txt3); g.setFont (FontOptions (10.0f, Font::bold));
+                    g.setColour (txt3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
                     g.drawText (ch == 0 ? "L" : "R", Rectangle<float> (bar.getX(), m.getBottom() + 4.0f, barW, 12.0f), Justification::centred);
                 }
-                g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 9.0f, Font::plain));
+                g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (9.0f), Font::plain));
                 for (float db : { 0.0f, -6.0f, -12.0f, -24.0f, -36.0f, -48.0f })
                 {
                     g.setColour (txt3);
@@ -274,14 +274,14 @@ namespace RenderView
                 auto t = Rectangle<float> (row.getX() + (float) i * (tw + 12.0f), row.getY(), tw, row.getHeight());
                 g.setColour (panel); g.fillRoundedRectangle (t, 6.0f);
                 g.setColour (line); g.drawRoundedRectangle (t.reduced (0.5f), 6.0f, 1.0f);
-                g.setColour (txt3); g.setFont (FontOptions (10.0f, Font::bold));
+                g.setColour (txt3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
                 g.drawText (tiles[i].label, t.reduced (14.0f, 10.0f).removeFromTop (13.0f), Justification::centredLeft);
                 g.setColour (tiles[i].col); g.setFont (mono.withHeight (19.0f).boldened());
                 g.drawText (tiles[i].value, t.reduced (14.0f, 9.0f).withTrimmedTop (17.0f), Justification::centredLeft, true);
             }
             if (pk > -0.01f)
             {
-                g.setColour (clip); g.setFont (FontOptions (12.5f, Font::bold));
+                g.setColour (clip); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
                 g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x9a\xa0  The mix clips: lower the master or use a limiter")), r.removeFromTop (26.0f).withTrimmedTop (8.0f), Justification::centredLeft);
             }
         }
@@ -458,14 +458,14 @@ public:
     {
         auto& c = P();
         g.fillAll (c.bg2);
-        g.setFont (FontOptions (11.0f, Font::bold));
+        g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
         for (auto& l : labels)
         {
             g.setColour (c.text3);
             g.drawText (l.first, l.second, Justification::centredRight);
         }
         g.setColour (c.bg1); g.fillRoundedRectangle (summaryArea.toFloat(), 6.0f);
-        g.setColour (c.text2); g.setFont (FontOptions (11.5f));
+        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.5f)));
         g.drawFittedText (summary, summaryArea.reduced (10, 6), Justification::topLeft, 4);
     }
 

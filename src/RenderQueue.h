@@ -55,7 +55,7 @@ public:
     void paint (Graphics& g) override
     {
         g.fillAll (P().bg1);
-        g.setColour (P().text3); g.setFont (FontOptions (11.0f));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText ("Add jobs with File > Add to Render Queue (saved projects only). Each job renders to WAV in Music/Max Studio/Renders.",
                     getLocalBounds().reduced (14, 10).removeFromBottom (18), Justification::centredLeft);
     }
@@ -79,9 +79,9 @@ public:
         if (! isPositiveAndBelow (row, jobs.size())) return;
         auto& j = jobs.getReference (row);
         if (sel) { g.setColour (P().accent.withAlpha (0.25f)); g.fillRect (0, 0, w, h); }
-        g.setColour (P().text); g.setFont (FontOptions (12.5f));
+        g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.5f)));
         g.drawText (j.project.getFileNameWithoutExtension() + (j.cycleOnly ? "  (cycle)" : ""), 10, 0, w / 2, h, Justification::centredLeft, true);
-        g.setColour (P().text3); g.setFont (FontOptions (11.0f));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + j.output.getFileName(), w / 2, 0, w / 3, h, Justification::centredLeft, true);
         g.setColour (j.status.startsWith ("Done") ? P().green : j.status.startsWith ("Fail") ? P().red : P().text2);
         g.drawText (j.status.isEmpty() ? String ("queued") : j.status, w - 120, 0, 110, h, Justification::centredRight);

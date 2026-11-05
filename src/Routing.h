@@ -91,7 +91,7 @@ public:
     {
         auto& c = P();
         g.fillAll (c.bg1);
-        g.setFont (FontOptions (10.5f, Font::bold));
+        g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
         g.setColour (c.text3);
         g.drawText ("TRACK", 14, 14, nameW, 20, Justification::centredLeft);
         g.drawText ("OUTPUT", 14 + nameW, 14, outW, 20, Justification::centredLeft);
@@ -106,13 +106,13 @@ public:
             g.setColour (r % 2 ? c.bg2.withAlpha (0.5f) : Colours::transparentBlack);
             g.fillRect (8, y, getWidth() - 16, rowH);
             g.setColour (TrackHelpers::colourOf (*t)); g.fillRect (10, y + 4, 3, rowH - 8);
-            g.setColour (c.text); g.setFont (FontOptions (12.0f));
+            g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText (t->getName(), 18, y, nameW - 8, rowH, Justification::centredLeft, true);
 
             auto out = t->getOutput().getDestinationTrack();
             auto outBox = Rectangle<int> (14 + nameW, y + 3, outW - 10, rowH - 6);
             g.setColour (c.bg0); g.fillRoundedRectangle (outBox.toFloat(), 4.0f);
-            g.setColour (out ? c.accent2 : c.text2); g.setFont (FontOptions (11.0f));
+            g.setColour (out ? c.accent2 : c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawText (out ? String (juce::CharPointer_UTF8 ("\xe2\x86\x92 ")) + out->getName() : String ("Master"), outBox.reduced (6, 0), Justification::centredLeft, true);
 
             for (int i = 0; i < buses.size(); ++i)
@@ -125,7 +125,7 @@ public:
                     auto lvl = jlimit (0.0f, 1.0f, (send->getGainDb() + 60.0f) / 66.0f);
                     g.setColour (c.accent.withAlpha (0.25f)); g.fillRoundedRectangle (cell, 4.0f);
                     g.setColour (c.accent); g.fillRoundedRectangle (cell.withWidth (cell.getWidth() * lvl), 4.0f);
-                    g.setColour (Colours::white); g.setFont (FontOptions (10.5f, Font::bold));
+                    g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
                     g.drawText (String (send->getGainDb(), 1) + " dB", cell, Justification::centred);
                 }
                 else
@@ -135,7 +135,7 @@ public:
                 }
             }
         }
-        g.setColour (c.text3); g.setFont (FontOptions (10.5f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
         g.drawText ("Click a cell to add / remove a send, drag up/down for level. Click Output to route a track into another track.",
                     14, getHeight() - 26, getWidth() - 28, 20, Justification::centredLeft);
     }

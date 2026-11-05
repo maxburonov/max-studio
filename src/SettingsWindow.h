@@ -7,7 +7,7 @@
 
 namespace PrefsUI
 {
-    inline Font font (float size, bool bold = false) { return Font (FontOptions (size, bold ? Font::bold : Font::plain)); }
+    inline Font font (float size, bool bold = false) { return Font (FontOptions (UI::fs (size), bold ? Font::bold : Font::plain)); }
 
     // a modern on / off switch
     struct Switch : public ToggleButton
@@ -36,7 +36,7 @@ namespace PrefsUI
         {
             auto r = getLocalBounds().toFloat().reduced (0.5f);
             g.setColour (P().bg4.interpolatedWith (P().bg2, 0.3f)); g.fillRoundedRectangle (r, 7.0f);
-            g.setColour (P().line2); g.drawRoundedRectangle (r, 7.0f, 1.0f);
+            g.setColour (P().line2); g.drawRoundedRectangle (UI::crisp (r, 1.0f), 7.0f, 1.0f);
             const float w = r.getWidth() / (float) jmax (1, choices.size());
             for (int i = 0; i < choices.size(); ++i)
             {
@@ -451,7 +451,7 @@ namespace PrefsUI
             g.drawText (heading.toUpperCase(), 16, 6, getWidth() - 32, 22, Justification::centredLeft);
             auto box = getLocalBounds().toFloat().withTrimmedTop (30.0f).reduced (0.5f);
             g.setColour (P().bg3.interpolatedWith (P().bg2, 0.35f)); g.fillRoundedRectangle (box, 11.0f);
-            g.setColour (P().line2.withAlpha (0.8f)); g.drawRoundedRectangle (box, 11.0f, 1.0f);
+            g.setColour (P().line2.withAlpha (0.8f)); g.drawRoundedRectangle (UI::crisp (box, 1.0f), 11.0f, 1.0f);
             g.setColour (P().line2.withAlpha (0.5f));
             for (int i = 1; i < rows.size(); ++i) g.fillRect (16.0f, (float) rows[i]->getY(), (float) getWidth() - 32.0f, 1.0f);
         }

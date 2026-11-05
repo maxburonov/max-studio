@@ -145,7 +145,7 @@ public:
             g.fillRoundedRectangle (chip.area.toFloat(), 6.0f);
             if (sel) { g.setColour (c.accent); g.drawRoundedRectangle (chip.area.toFloat().reduced (0.5f), 6.0f, 1.0f); }
             g.setColour (sel ? c.accent2 : c.text2);
-            g.setFont (FontOptions (11.5f));
+            g.setFont (FontOptions (UI::fs (11.5f)));
             g.drawText (pat[IDs::name].toString(), chip.area.reduced (10, 0), Justification::centredLeft);
         }
 
@@ -156,9 +156,9 @@ public:
         auto head = rackArea.withHeight (40);
         g.setColour (c.bg2);
         g.fillRect (head.withTrimmedTop (12)); g.fillRoundedRectangle (head.toFloat(), 12.0f);
-        g.setColour (c.text); g.setFont (FontOptions (13.0f, Font::bold));
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText ("Channel Rack", head.reduced (14, 0), Justification::centredLeft);
-        g.setColour (c.text3); g.setFont (FontOptions (11.0f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText ("Swing", head.withTrimmedLeft (140).withWidth (40), Justification::centredLeft);
         g.setColour (c.accent2);
         g.drawText (String (roundToInt (swing.getValue() * 100)) + "%", head.withTrimmedLeft (214).withWidth (40), Justification::centredLeft);
@@ -169,7 +169,7 @@ public:
         auto playStep = currentStep();
 
         // step number header
-        g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
         for (int s = 0; s < len; ++s)
         {
             auto cell = stepRect (0, s).withY (gridTop - 22).withHeight (18);
@@ -187,7 +187,7 @@ public:
             if (playStep >= 0) hitNow = PatternModel::getStep (pat, t->itemID, playStep) > 0;
 
             // number + LED
-            g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (String (row + 1), rackArea.getX() + 8, y, 18, rowH, Justification::centred);
             g.setColour (t->isMuted (false) ? c.bg4 : c.green);
             g.fillEllipse ((float) rackArea.getX() + 34, (float) y + rowH * 0.5f - 5, 10, 10);
@@ -197,7 +197,7 @@ public:
             g.setColour (hitNow ? col.interpolatedWith (c.bg3, 0.55f) : (t == selectedChannel ? c.bg4 : c.bg3));
             g.fillRoundedRectangle (nameR.toFloat(), 6.0f);
             g.setColour (col); g.fillRect (nameR.removeFromLeft (3));
-            g.setColour (c.text); g.setFont (FontOptions (12.0f, Font::bold));
+            g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
             g.drawText (t->getName(), nameR.reduced (8, 0), Justification::centredLeft, true);
 
             // steps
@@ -224,7 +224,7 @@ public:
         }
 
         // add-channel row hint
-        g.setColour (c.text3); g.setFont (FontOptions (11.0f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText ("Drag a sample here or click +", addChannel.getBounds().translated (180, 0).withWidth (260), Justification::centredLeft);
 
         // channel detail panel
@@ -233,9 +233,9 @@ public:
         g.setColour (c.line); g.drawRoundedRectangle (det.reduced (0.5f), 10.0f, 1.0f);
         if (selectedChannel != nullptr)
         {
-            g.setColour (c.text); g.setFont (FontOptions (12.5f, Font::bold));
+            g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
             g.drawText (String (juce::CharPointer_UTF8 ("Selected channel \xc2\xb7 ")) + selectedChannel->getName(), detailArea.reduced (14, 10).removeFromTop (18), Justification::centredLeft);
-            g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             File sf (selectedChannel->state[IDs::sample].toString());
             g.drawText (sf.getFileName() + String (juce::CharPointer_UTF8 ("   \xc2\xb7   ")) + sf.getParentDirectory().getFileName(), detailArea.reduced (14, 10).withTrimmedTop (20).removeFromTop (14), Justification::centredLeft);
             g.drawText ("Transient", attackK.getBounds().translated (0, -16).withWidth (140).withHeight (14), Justification::centredLeft);
@@ -255,7 +255,7 @@ public:
         for (int i = 0; i < pm().numPatterns(); ++i)
         {
             auto pat = pm().getPattern (i);
-            auto w = 30 + (int) GlyphArrangement::getStringWidth (FontOptions (11.5f), pat[IDs::name].toString());
+            auto w = 30 + (int) GlyphArrangement::getStringWidth (FontOptions (UI::fs (11.5f)), pat[IDs::name].toString());
             patternChips.add ({ top.removeFromLeft (w), pat[IDs::patternId].toString() });
             top.removeFromLeft (6);
         }

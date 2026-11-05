@@ -927,9 +927,18 @@ void CoreGraphicsContext::drawGlyphs (Span<const uint16_t> glyphs,
         applyTransform (AffineTransform::scale (1.0f, -1.0f).followedBy (transform));
 
         CopyableHeapBlock<CGPoint> pos (glyphs.size());
-        std::transform (positions.begin(), positions.end(), pos.begin(), [this] (const auto& p)
+
+        // Max Studio: like macOS's own text, each glyph's baseline sits on a whole device pixel (unrotated text
+        // only; x stays fractional). JUCE left baselines between pixels, so on a 1x screen the text was soft.
+        const auto toDevice = CGContextGetUserSpaceToDeviceSpaceTransform (context.get());
+        const bool snapBaseline = std::abs (toDevice.b) < 1.0e-6 && std::abs (toDevice.c) < 1.0e-6 && std::abs (toDevice.d) > 1.0e-6;
+
+        std::transform (positions.begin(), positions.end(), pos.begin(), [this, toDevice, snapBaseline] (const auto& p)
         {
-            return CGPointApplyAffineTransform (CGPointMake (p.x, -p.y), state->inverseTextMatrix);
+            auto y = (CGFloat) -p.y;
+            if (snapBaseline)
+                y = (std::round (toDevice.d * y + toDevice.ty) - toDevice.ty) / toDevice.d;
+            return CGPointApplyAffineTransform (CGPointMake (p.x, y), state->inverseTextMatrix);
         });
 
         CTFontDrawGlyphs (state->fontRef.get(), glyphs.data(), pos.data(), glyphs.size(), context.get());

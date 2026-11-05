@@ -43,9 +43,9 @@ public:
         const bool now = row == current, future = row > current;
         if (now) { g.setColour (P().accent.withAlpha (0.28f)); g.fillRect (0, 0, w, h); }
         g.setColour (future ? P().text3 : P().text);
-        g.setFont (FontOptions (12.5f, now ? Font::bold : Font::plain));
+        g.setFont (FontOptions (UI::fs (12.5f), now ? Font::bold : Font::plain));
         g.drawText (rows[row], 30, 0, w - 40, h, Justification::centredLeft, true);
-        g.setColour (P().text3); g.setFont (FontOptions (10.5f));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f)));
         g.drawText (row == 0 ? String() : String (row), 0, 0, 24, h, Justification::centredRight);
         if (now) { g.setColour (P().accent); g.fillRect (0, 3, 3, h - 6); }
     }

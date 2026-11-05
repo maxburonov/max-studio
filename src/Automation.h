@@ -190,7 +190,7 @@ public:
         }
 
         // the values at the points (Logic: "-20,7", "0.67")
-        g.setFont (FontOptions (11.0f, Font::bold));
+        g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
         float lastLabelEnd = -1.0e9f;
         for (int i = 0; i < n; ++i)
         {
@@ -200,7 +200,7 @@ public:
             if (isVolume) txt = txt.upToFirstOccurrenceOf (" ", false, false);         // "-20.7" (the lane says it is dB)
             if (txt.containsChar ('.') && txt.fromFirstOccurrenceOf (".", false, false).length() > 1)
                 txt = String (txt.getDoubleValue(), 1);
-            auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (11.0f, Font::bold), txt) + 6.0f;
+            auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f), Font::bold), txt) + 6.0f;
             if (pt.x + 3.0f < lastLabelEnd) continue;                                  // (no labels on top of each other)
             lastLabelEnd = pt.x + 3.0f + w;
             auto below = pt.y < area().getCentreY();
@@ -208,7 +208,7 @@ public:
             g.setColour (Colours::black.withAlpha (0.55f)); g.drawText (txt, box.translated (1.0f, 1.0f), Justification::centredLeft, false);
             g.setColour (col); g.drawText (txt, box, Justification::centredLeft, false);
         }
-        g.setFont (FontOptions (10.0f));
+        g.setFont (FontOptions (UI::fs (10.0f)));
         g.setColour (c.text3);
         if (n == 0)
             g.drawText ("Click to add automation points for " + Automation::displayName (*param), getLocalBounds().reduced (8, 4), Justification::topLeft);

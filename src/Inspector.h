@@ -56,11 +56,11 @@ public:
         String kind = ! clips.empty() ? "Region:" : "Track:";
         String name = ! clips.empty() ? (clips.size() == 1 ? clips[0]->getName() : String ((int) clips.size()) + " selected")
                                       : project.masterSelected ? String ("Master") : tr != nullptr ? tr->getName() : String ("-");
-        g.setFont (FontOptions (11.5f));
+        g.setFont (FontOptions (UI::fs (11.5f)));
         g.setColour (c.text2);
         auto kw = (int) std::ceil (GlyphArrangement::getStringWidth (g.getCurrentFont(), kind)) + 5;
         g.drawText (kind, hr.removeFromLeft (kw), Justification::centredLeft);
-        g.setColour (c.text); g.setFont (FontOptions (11.5f, Font::bold));
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
         g.drawText (name, hr, Justification::centredLeft, true);
         auto drawRows = [&] (const std::vector<Row>& rows)
         {
@@ -70,7 +70,7 @@ public:
                 bool hot = rr.contains (getMouseXYRelative()) && isMouseOver() && row.enabled;
                 if (hot) { g.setColour (c.bg2.brighter (0.06f)); g.fillRect (rr); }
                 auto split = labelWidth();
-                g.setColour (row.enabled ? c.text2.withAlpha (0.85f) : c.text3); g.setFont (FontOptions (10.5f));
+                g.setColour (row.enabled ? c.text2.withAlpha (0.85f) : c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
                 g.drawText (row.label + ":", rr.withWidth (split - 6), Justification::centredRight, true);
                 auto vr = rr.withTrimmedLeft (split).withTrimmedRight (6);
                 if (row.kind == Kind::toggle)
@@ -89,11 +89,11 @@ public:
                 else
                 {
                     g.setColour (row.enabled ? c.text : c.text3);
-                    g.setFont (FontOptions (11.0f));
+                    g.setFont (FontOptions (UI::fs (11.0f)));
                     g.drawText (row.text(), vr, Justification::centredLeft, true);
                     if (row.kind == Kind::choice && row.enabled)
                     {
-                        g.setColour (c.text3); g.setFont (FontOptions (9.0f));
+                        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
                         g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x87\x95")), vr, Justification::centredRight);
                     }
                 }
@@ -102,7 +102,7 @@ public:
         if (clips.empty()) { drawRows (trackRows()); return; }
         drawRows (rowsFor (false));
         auto more = r.removeFromTop (rowH);
-        g.setColour (c.text2); g.setFont (FontOptions (10.5f, Font::bold));
+        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
         g.drawText (String (juce::CharPointer_UTF8 (isMoreOpen() ? "\xe2\x96\xbc More" : "\xe2\x96\xb6 More")), more.withTrimmedLeft (8), Justification::centredLeft);
         if (isMoreOpen()) drawRows (rowsFor (true));
     }

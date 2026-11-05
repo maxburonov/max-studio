@@ -115,10 +115,10 @@ namespace Jobs
 
                 auto in = b.area.reduced (16, 12);
                 auto top = in.removeFromTop (18);
-                g.setColour (Colours::white.withAlpha (0.94f)); g.setFont (FontOptions (13.0f, Font::bold));
+                g.setColour (Colours::white.withAlpha (0.94f)); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
                 auto right = top.removeFromRight (120);
                 g.drawText (b.job.title, top, Justification::centredLeft, true);
-                g.setColour (Colours::white.withAlpha (0.55f)); g.setFont (FontOptions (11.0f));
+                g.setColour (Colours::white.withAlpha (0.55f)); g.setFont (FontOptions (UI::fs (11.0f)));
                 g.drawText (timeText (b.job), right, Justification::centredRight, true);
                 in.removeFromTop (8);
                 auto barRow = in.removeFromTop (8);
@@ -138,7 +138,7 @@ namespace Jobs
                     g.fillRoundedRectangle (Rectangle<float> (x, bar.getY(), w, bar.getHeight()), 4.0f);
                 }
                 in.removeFromTop (7);
-                g.setColour (Colours::white.withAlpha (0.62f)); g.setFont (FontOptions (11.0f));
+                g.setColour (Colours::white.withAlpha (0.62f)); g.setFont (FontOptions (UI::fs (11.0f)));
                 g.drawText (b.job.detail, in.removeFromTop (16), Justification::centredLeft, true);
                 if (b.job.cancellable)
                 {
@@ -146,7 +146,7 @@ namespace Jobs
                     const bool stop = b.job.cancelled->load();
                     g.setColour (Colours::white.withAlpha (stop ? 0.05f : (b.cancel.contains (getMouseXYRelative()) ? 0.20f : 0.12f)));
                     g.fillRoundedRectangle (cr, 6.0f);
-                    g.setColour (Colours::white.withAlpha (stop ? 0.4f : 0.9f)); g.setFont (FontOptions (11.5f));
+                    g.setColour (Colours::white.withAlpha (stop ? 0.4f : 0.9f)); g.setFont (FontOptions (UI::fs (11.5f)));
                     g.drawText (stop ? "Stopping" : "Cancel", b.cancel, Justification::centred);
                 }
             }

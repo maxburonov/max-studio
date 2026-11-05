@@ -50,13 +50,13 @@ public:
     {
         auto& c = P();
         g.fillAll (c.bg2);
-        g.setColour (c.text); g.setFont (FontOptions (13.0f, Font::bold));
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText (source.existsAsFile() ? source.getFileNameWithoutExtension() : String ("Choose a project to import from"), titleRow, Justification::centredLeft, true);
-        g.setColour (c.text3); g.setFont (FontOptions (11.0f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText (info, infoRow, Justification::centredLeft, true);
         // column header
         g.setColour (c.bg1); g.fillRect (headerRow);
-        g.setColour (c.text3); g.setFont (FontOptions (10.0f, Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         auto col = [&] (int i) { return columnRect (i, headerRow); };
         g.drawText ("NUM", col (1), Justification::centredLeft);
         g.drawText ("NAME", col (2), Justification::centredLeft);
@@ -66,7 +66,7 @@ public:
         g.drawText ("SENDS", col (6), Justification::centred);
         if (rows.isEmpty())
         {
-            g.setColour (c.text3); g.setFont (FontOptions (12.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText ("Pick a project with Choose... or from Recent projects", list.getBounds(), Justification::centred);
         }
     }
@@ -234,26 +234,26 @@ private:
         {
             auto b = area.withSizeKeepingCentre (13, 13).toFloat();
             g.setColour (c.bg0); g.fillRoundedRectangle (b, 2.5f);
-            g.setColour (enabled ? c.line2 : c.line); g.drawRoundedRectangle (b, 2.5f, 1.0f);
+            g.setColour (enabled ? c.line2 : c.line); g.drawRoundedRectangle (UI::crisp (b, 1.0f), 2.5f, 1.0f);
             if (on && enabled) { g.setColour (c.accent); g.fillRoundedRectangle (b.reduced (2.5f), 1.5f); }
         };
         box (columnRect (0, full), r.import, true);
-        g.setColour (c.text3); g.setFont (FontOptions (11.0f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText (String (r.num), columnRect (1, full), Justification::centredLeft);
-        g.setColour (c.text); g.setFont (FontOptions (12.0f, r.depth == 0 ? Font::bold : Font::plain));
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), r.depth == 0 ? Font::bold : Font::plain));
         auto nameArea = columnRect (2, full).withTrimmedLeft (r.depth * 16);
         g.drawText (r.name, nameArea, Justification::centredLeft, true);
         if (r.external > 0)
         {
-            auto nw = GlyphArrangement::getStringWidthInt (FontOptions (12.0f), r.name) + 10;
-            g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+            auto nw = GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f)), r.name) + 10;
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (r.pluginNames.joinIntoString (", "), nameArea.withTrimmedLeft (nw), Justification::centredLeft, true);
         }
-        g.setColour (c.text2); g.setFont (FontOptions (11.0f));
+        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText (r.type, columnRect (3, full), Justification::centredLeft);
         box (columnRect (4, full), r.content, r.clips > 0);
         const char* pl[] = { "All", "No VST", "None" };
-        g.setColour (r.plugins == 0 ? c.text : c.text3); g.setFont (FontOptions (11.0f, Font::bold));
+        g.setColour (r.plugins == 0 ? c.text : c.text3); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
         g.drawText (pl[r.plugins], columnRect (5, full), Justification::centred);
         box (columnRect (6, full), r.withSends, r.sends > 0);
     }

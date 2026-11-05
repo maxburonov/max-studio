@@ -179,7 +179,7 @@ public:
         // PDC (latency) at the far right
         if (latencySamples > 0)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (10.0f, Font::bold));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.drawText ("PDC " + String (latencySamples), latencyArea, Justification::centredRight);
         }
     }
@@ -240,7 +240,7 @@ private:
             auto bg = on ? c.accent.withAlpha (0.85f) : c.bg0.withAlpha (over ? 0.9f : 0.7f);
             if (down) bg = bg.brighter (0.1f);
             g.setColour (bg); g.fillRoundedRectangle (r, 5.0f);
-            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (r, 5.0f, 1.0f);
+            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (UI::crisp (r, 1.0f), 5.0f, 1.0f);
             g.setColour (on ? Colours::white : c.text);
             if (kind == arrowL || kind == arrowR)
             {
@@ -250,7 +250,7 @@ private:
                 g.fillPath (t);
                 return;
             }
-            g.setFont (FontOptions (kind == ab ? 11.5f : 11.0f, Font::bold));
+            g.setFont (FontOptions (UI::fs (kind == ab ? 11.5f : 11.0f), Font::bold));
             auto tr = kind == ab ? r : r.reduced (8.0f, 0.0f);
             if (kind == sidechain)
             {
@@ -291,8 +291,8 @@ private:
             { Graphics::ScopedSaveState ss (g);
               Path clip; clip.addRoundedRectangle (r, 5.0f); g.reduceClipRegion (clip);
               g.setColour (c.accent.withAlpha (0.55f)); g.fillRect (r.withWidth (r.getWidth() * value)); }
-            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (r, 5.0f, 1.0f);
-            g.setColour (c.text); g.setFont (FontOptions (11.0f, Font::bold));
+            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (UI::crisp (r, 1.0f), 5.0f, 1.0f);
+            g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
             g.drawText ("Mix " + String (roundToInt (value * 100.0f)) + "%", r, Justification::centred);
         }
         void mouseDown (const MouseEvent&) override { startValue = value; if (onStart) onStart(); }

@@ -434,7 +434,7 @@ public:
         auto l = Chords::list (edit, false);
         if (! l.isValid() || l.getNumChildren() == 0)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (10.5f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
             g.drawText ("Right-click: detect chords from the selected audio, or double-click to type one",
                         getLocalBounds().reduced (8, 0), Justification::centredLeft);
             return;
@@ -464,8 +464,8 @@ public:
                 PathStrokeType (1.0f).createDashedStroke (p, p, dash, 2);
                 g.fillPath (p);
             }
-            else g.drawRoundedRectangle (r, 3.0f, 1.0f);
-            g.setColour (c.text.withAlpha (unsure ? 0.7f : 1.0f)); g.setFont (FontOptions (11.5f, Font::bold));
+            else g.drawRoundedRectangle (UI::crisp (r, 1.0f), 3.0f, 1.0f);
+            g.setColour (c.text.withAlpha (unsure ? 0.7f : 1.0f)); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
             g.drawText (name + (unsure ? " ?" : ""), r.reduced (5.0f, 0.0f), Justification::centredLeft, true);
             ++i;
         }

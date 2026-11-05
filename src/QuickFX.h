@@ -60,9 +60,9 @@ struct MissingVst3Scan : public Component, private Timer
     {
         g.fillAll (P().bg2);
         auto r = getLocalBounds().reduced (16);
-        g.setColour (P().text); g.setFont (FontOptions (13.0f, Font::bold));
+        g.setColour (P().text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText ("Scanning " + String (jmin (index + 1, files.size())) + " of " + String (files.size()), r.removeFromTop (20), Justification::centredLeft);
-        g.setColour (P().text2); g.setFont (FontOptions (12.0f));
+        g.setColour (P().text2); g.setFont (FontOptions (UI::fs (12.0f)));
         g.drawText (File (files[jmin (index, files.size() - 1)]).getFileName(), r.removeFromTop (20), Justification::centredLeft, true);
         r.removeFromTop (10);
         auto bar = r.removeFromTop (6).toFloat();
@@ -118,7 +118,7 @@ public:
 
         addAndMakeVisible (search);
         search.addListener (this);
-        search.setFont (FontOptions (15.0f));
+        search.setFont (FontOptions (UI::fs (15.0f)));
         search.setIndents (12, 8);
         search.onReturnKey = [this] { activateCurrent (ModifierKeys::getCurrentModifiers()); };
         search.onEscapeKey = [this] { close(); };
@@ -129,7 +129,7 @@ public:
                                          : "Search plugins for " + (target == nullptr ? String ("Master") : target->getName());
         hint.setText (what + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6  (name, maker or type)")), dontSendNotification);
         hint.setColour (Label::textColourId, P().text3);
-        hint.setFont (FontOptions (15.0f));
+        hint.setFont (FontOptions (UI::fs (15.0f)));
         hint.setInterceptsMouseClicks (false, false);
 
         if (mode == Mode::palette)
@@ -184,7 +184,7 @@ public:
         auto& c = P();
         g.fillAll (c.bg2);
         g.setColour (c.text3);
-        g.setFont (FontOptions (10.0f, Font::bold));
+        g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
 
         if (mode == Mode::palette)
         {
@@ -194,7 +194,7 @@ public:
             g.drawText (l, sectionLabel, Justification::centredLeft);
             if (search.getText().isEmpty() && favourites().isEmpty() && group == "Quick FX")
             {
-                g.setFont (FontOptions (11.0f));
+                g.setFont (FontOptions (UI::fs (11.0f)));
                 g.drawText (String (juce::CharPointer_UTF8 ("Nothing pinned yet: type to find a plugin, \xe2\x8c\x98-click its button to pin it here")),
                             sectionLabel.withTrimmedLeft (70), Justification::centredLeft);
             }
@@ -209,7 +209,7 @@ public:
                 auto r = columnRect (i, header);
                 bool active = sortColumn == i;
                 g.setColour (active ? c.text : c.text3);
-                g.setFont (FontOptions (10.5f, active ? Font::bold : Font::plain));
+                g.setFont (FontOptions (UI::fs (10.5f), active ? Font::bold : Font::plain));
                 String t = StringArray { "NAME", "MAKER", "TYPE", "FORMAT" }[i];
                 if (active) t << (sortAscending ? String (juce::CharPointer_UTF8 ("  \xe2\x96\xb2")) : String (juce::CharPointer_UTF8 ("  \xe2\x96\xbc")));
                 g.drawText (t, r.reduced (8, 0), i == 3 ? Justification::centredRight : Justification::centredLeft);
@@ -218,7 +218,7 @@ public:
 
         g.setColour (c.line);
         g.fillRect (footer.withHeight (1));
-        g.setColour (c.text3); g.setFont (FontOptions (11.0f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
         auto txt = mode == Mode::palette
             ? String (juce::CharPointer_UTF8 ("click insert    \xe2\x8c\xa5 all selected tracks    \xe2\x8c\x98 pin / unpin    esc close"))
             : String (juce::CharPointer_UTF8 ("click or \xe2\x86\xb5 insert + open    \xe2\x8c\xa5 all selected tracks    \xe2\x8c\x98\xe2\x86\xb5 pin to Quick FX    click a column to sort"));
@@ -243,7 +243,7 @@ public:
             int x = r.getX(), y = r.getY(), rowH = 24;
             for (auto* b : chips)
             {
-                auto w = GlyphArrangement::getStringWidthInt (FontOptions (12.0f, Font::bold), b->getButtonText()) + 20;
+                auto w = GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f), Font::bold), b->getButtonText()) + 20;
                 if (x + w > r.getRight()) { x = r.getX(); y += rowH + 4; }
                 b->setBounds (x, y, w, rowH);
                 x += w + 4;
@@ -404,9 +404,9 @@ public:
             g.setColour (c.accent.withAlpha (0.85f));
             g.fillRoundedRectangle (fr.withTrimmedTop (2), 2.0f);
             g.fillRoundedRectangle (fr.withWidth (7).withHeight (4), 1.5f);
-            g.setColour (selected ? c.accent2 : c.text); g.setFont (FontOptions (13.0f, Font::bold));
+            g.setColour (selected ? c.accent2 : c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
             g.drawText (rw.maker, r.reduced (4, 0), Justification::centredLeft, true);
-            g.setColour (c.text3); g.setFont (FontOptions (11.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawText (String (rw.count), r.reduced (8, 0), Justification::centredRight);
             return;
         }
@@ -414,12 +414,12 @@ public:
         if (selected) { g.setColour (c.accent.withAlpha (0.22f)); g.fillRoundedRectangle (2.0f, 1.0f, w - 4.0f, h - 2.0f, 6.0f); }
         bool fav = favourites().contains (ch.id);
         auto nameR = columnRect (0, full).withTrimmedLeft (28);
-        g.setColour (selected ? c.accent2 : c.text); g.setFont (FontOptions (13.0f));
+        g.setColour (selected ? c.accent2 : c.text); g.setFont (FontOptions (UI::fs (13.0f)));
         g.drawText ((fav ? String (juce::CharPointer_UTF8 ("\xe2\x98\x85 ")) : String()) + ch.name, nameR.reduced (8, 0), Justification::centredLeft, true);
-        g.setColour (c.text2); g.setFont (FontOptions (12.0f));
+        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (12.0f)));
         g.drawText (ch.maker, columnRect (1, full).reduced (8, 0), Justification::centredLeft, true);
         g.drawText (ch.category, columnRect (2, full).reduced (8, 0), Justification::centredLeft, true);
-        g.setColour (c.text3); g.setFont (FontOptions (10.5f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
         g.drawText (formatOf (ch), columnRect (3, full).reduced (8, 0), Justification::centredRight);
     }
 
@@ -470,19 +470,19 @@ private:
                 g.fillRoundedRectangle (r.withWidth (4.0f).reduced (0.0f, 8.0f), 2.0f);
                 if (sel || hi) { g.setColour (c.accent); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, sel ? 1.6f : 1.0f); }
                 auto tr = rects[i].reduced (12, 7);
-                g.setColour (c.text); g.setFont (FontOptions (12.5f, Font::bold));
+                g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
                 g.drawText (ch.name, tr.removeFromTop (20), Justification::centredLeft, true);
-                g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
                 g.drawText (ch.category + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + ch.maker, tr, Justification::centredLeft, true);
                 if (favs.contains (ch.id))
                 {
-                    g.setColour (c.yellow); g.setFont (FontOptions (11.0f));
+                    g.setColour (c.yellow); g.setFont (FontOptions (UI::fs (11.0f)));
                     g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x98\x85")), rects[i].reduced (8, 6), Justification::topRight);
                 }
             }
             if (owner->shown.isEmpty())
             {
-                g.setColour (c.text3); g.setFont (FontOptions (12.0f));
+                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
                 g.drawText (owner->search.getText().isEmpty() ? String ("Search above, or pin your favourite plugins here") : String ("No plugins found"), getLocalBounds(), Justification::centred);
             }
         }

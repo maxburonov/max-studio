@@ -51,9 +51,9 @@ public:
         g.fillAll (c.bg1);
         auto r = getLocalBounds();
         auto head = r.removeFromTop (headerH);
-        g.setColour (c.text); g.setFont (FontOptions (13.0f, Font::bold));
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText ("Comp takes", head.reduced (12, 0).removeFromTop (22), Justification::centredLeft);
-        g.setColour (c.text3); g.setFont (FontOptions (10.5f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
         g.drawText ("Drag across a take to use that part of it.  Click a take to use it for the whole piece.  Cmd+Z undoes.",
                     head.reduced (12, 0).withTrimmedTop (20).removeFromTop (16), Justification::centredLeft);
 
@@ -65,7 +65,7 @@ public:
         {
             auto x1 = timeToX (piece.start), x2 = timeToX (piece.end);
             g.setColour (laneColour (piece.take)); g.fillRoundedRectangle (Rectangle<float> (x1 + 1, (float) comp.getY(), x2 - x1 - 2, (float) comp.getHeight()), 3.0f);
-            g.setColour (Colours::black.withAlpha (0.8f)); g.setFont (FontOptions (9.5f, Font::bold));
+            g.setColour (Colours::black.withAlpha (0.8f)); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
             g.drawText (piece.take >= 0 ? "Take " + String (piece.take + 1) : String ("original"), Rectangle<float> (x1, (float) comp.getY(), x2 - x1, (float) comp.getHeight()), Justification::centred);
         }
 
@@ -76,7 +76,7 @@ public:
             g.setColour (c.line); g.fillRect (lane.removeFromBottom (1));
             auto label = Rectangle<int> (0, lane.getY(), laneLeft, lane.getHeight());
             g.setColour (laneColour (i)); g.fillRect (label.removeFromLeft (4));
-            g.setColour (c.text); g.setFont (FontOptions (11.5f, Font::bold));
+            g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
             auto nm = names[i];
             if (nm.isEmpty() || nm.contains ("<")) nm = "Take " + String (i + 1);
             g.drawText (nm, label.reduced (8, 0), Justification::centredLeft, true);
@@ -96,7 +96,7 @@ public:
             auto lane = laneRect (dragLane);
             auto a = timeToX (jmin (dragA, dragB)), b = timeToX (jmax (dragA, dragB));
             g.setColour (Colours::white.withAlpha (0.18f)); g.fillRect (Rectangle<float> (a, (float) lane.getY(), b - a, (float) lane.getHeight()));
-            g.setColour (Colours::white); g.drawRect (Rectangle<float> (a, (float) lane.getY(), b - a, (float) lane.getHeight()), 1.0f);
+            g.setColour (Colours::white); g.drawRect (UI::crisp (Rectangle<float> (a, (float) lane.getY(), b - a, (float) lane.getHeight()), 1.0f), 1.0f);
         }
     }
 

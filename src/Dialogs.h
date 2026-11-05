@@ -104,7 +104,7 @@ public:
     {
         g.fillAll (P().bg2);
         g.setColour (P().text3);
-        g.setFont (FontOptions (10.0f));
+        g.setFont (FontOptions (UI::fs (10.0f)));
         g.drawText ("TIME STRETCH / PITCH SHIFT", 20, 196, 300, 14, Justification::centredLeft);
         g.drawText ("EXTERNAL EDITOR", 20, 318, 300, 14, Justification::centredLeft);
     }
@@ -290,7 +290,7 @@ public:
     void paint (Graphics& g) override
     {
         g.fillAll (P().bg2);
-        g.setColour (P().text3); g.setFont (FontOptions (10.0f));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f)));
         auto h = getLocalBounds().reduced (16).removeFromTop (18);
         const char* cols[] = { "CLIP", "SOURCE BPM", "DETECTED FROM", "LENGTH", "\xe2\x86\x92 TARGET", "RATE" };
         int xs[] = { 0, 260, 360, 500, 590, 670 };
@@ -324,11 +324,11 @@ public:
         auto& r = rows.getReference (i);
         if (sel) { g.setColour (P().accent.withAlpha (0.18f)); g.fillRect (0, 0, w, h); }
         if (! r.sure) { g.setColour (P().yellow.withAlpha (0.08f)); g.fillRect (0, 0, w, h); }
-        g.setColour (P().text); g.setFont (FontOptions (12.5f));
+        g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.5f)));
         g.drawText (r.clip->getName(), 0, 0, 250, h, Justification::centredLeft, true);
-        g.setFont (FontOptions (13.0f, Font::bold));
+        g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText (String (r.bpm, 1), 260, 0, 90, h, Justification::centredLeft);
-        g.setFont (FontOptions (11.5f));
+        g.setFont (FontOptions (UI::fs (11.5f)));
         g.setColour (r.sure ? P().green : P().yellow);
         g.fillEllipse (360.0f, h * 0.5f - 4, 8, 8);
         g.setColour (P().text2);
@@ -458,7 +458,7 @@ public:
         if (logo.isValid())
             g.drawImageWithin (logo, 0, 0, getWidth(), 420, RectanglePlacement::centred);
         g.setColour (Colour (0xff9e9e9e));
-        g.setFont (FontOptions (12.0f));
+        g.setFont (FontOptions (UI::fs (12.0f)));
         g.drawText ("Version " + String (JUCE_APPLICATION_VERSION_STRING) + String (juce::CharPointer_UTF8 ("  \xc2\xb7  Built with Tracktion Engine & JUCE  \xc2\xb7  \xc2\xa9 2026 Max")),
                     getLocalBounds().removeFromBottom (44), Justification::centred);
     }
@@ -505,26 +505,26 @@ public:
     void paint (Graphics& g) override
     {
         g.fillAll (P().bg2);
-        g.setColour (P().text3); g.setFont (FontOptions (10.5f, Font::bold));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
         g.drawText ("FADERPORT", 16, 8, 220, 18, Justification::centredLeft);
         g.drawText ("MIDI IN", 250, 8, 200, 18, Justification::centredLeft);
         g.drawText ("MIDI OUT (LEDs, motor fader)", 470, 8, 220, 18, Justification::centredLeft);
         auto* d = FaderPortDriver::current();
-        g.setFont (FontOptions (12.0f));
+        g.setFont (FontOptions (UI::fs (12.0f)));
         g.setColour (d != nullptr && d->isConnected() ? Colour (0xff58c46a) : P().text2);
         g.drawText (d != nullptr ? d->getStatus() : String ("Driver not running"), 16, 64, getWidth() - 32, 18, Justification::centredLeft, true);
-        g.setColour (P().text3); g.setFont (FontOptions (10.5f, Font::bold));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
         g.drawText ("LAST MESSAGES FROM THE FADERPORT (press a button to test)", 16, 88, 420, 16, Justification::centredLeft);
-        g.setFont (FontOptions (12.0f));
+        g.setFont (FontOptions (UI::fs (12.0f)));
         g.setColour (P().text);
         auto msgs = d != nullptr ? d->recentMessages() : StringArray();
         if (msgs.isEmpty()) { g.setColour (P().text3); g.drawText ("nothing yet", 16, 106, 300, 18, Justification::centredLeft); }
         for (int i = 0; i < jmin (4, msgs.size()); ++i) g.drawText (msgs[i], 16 + (i % 2) * 230, 106 + (i / 2) * 18, 220, 18, Justification::centredLeft, true);
-        g.setColour (P().text3); g.setFont (FontOptions (11.0f));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawFittedText ("Fader = selected track volume (Master button: master).  Knob = pan; Channel / Zoom / Scroll / Section / Marker change what it does, "
                           "push = reset.  Prev / Next = track (Shift: undo / redo).  Stop when stopped = go to start.  Shift + Marker = add marker.",
                           16, 146, getWidth() - 32, 30, Justification::topLeft, 2);
-        g.setColour (P().text3); g.setFont (FontOptions (10.5f, Font::bold));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
         g.drawText ("OTHER CONTROL SURFACES (Mackie MCU and others)", 16, 186, 400, 18, Justification::centredLeft);
     }
 
@@ -629,9 +629,9 @@ public:
     void paint (Graphics& g) override
     {
         g.fillAll (P().bg2);
-        g.setColour (P().text); g.setFont (FontOptions (14.0f, Font::bold));
+        g.setColour (P().text); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
         g.drawText (heading, 24, 14, getWidth() - 48, 22, Justification::centredLeft);
-        g.setFont (FontOptions (12.5f));
+        g.setFont (FontOptions (UI::fs (12.5f)));
         int y = 48;
         for (size_t i = 0; i < options.size(); ++i, y += rowH)
         {
@@ -640,9 +640,9 @@ public:
                 g.setColour (P().text);
                 g.drawText (options[i].label, 24, y, 330, 24, Justification::centredLeft, true);
             }
-            g.setColour (P().text3); g.setFont (FontOptions (10.5f));
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f)));
             g.drawText (options[i].help, 48, y + 22, getWidth() - 72, 14, Justification::centredLeft, true);
-            g.setFont (FontOptions (12.5f));
+            g.setFont (FontOptions (UI::fs (12.5f)));
         }
     }
     void resized() override
@@ -730,9 +730,9 @@ public:
         void paint (Graphics& g) override
         {
             g.fillAll (P().bg2);
-            g.setColour (P().text); g.setFont (FontOptions (14.0f, Font::bold));
+            g.setColour (P().text); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
             g.drawText ("Theme", 24, 18, 200, 20, Justification::centredLeft);
-            g.setColour (P().text3); g.setFont (FontOptions (11.5f));
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.5f)));
             g.drawText (String (juce::CharPointer_UTF8 ("Match system: macOS Light \xe2\x86\x92 Studio Grey, macOS Dark \xe2\x86\x92 Dark.  Quick toggle: \xe2\x8c\xa5\xe2\x8c\x98T")), 24, 178, 600, 20, Justification::centredLeft);
         }
         void resized() override
@@ -759,9 +759,9 @@ public:
         void paint (Graphics& g) override
         {
             g.fillAll (P().bg2);
-            g.setColour (P().text); g.setFont (FontOptions (14.0f, Font::bold));
+            g.setColour (P().text); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
             g.drawText ("Automatic backups", 24, 18, 300, 20, Justification::centredLeft);
-            g.setColour (P().text2); g.setFont (FontOptions (12.0f));
+            g.setColour (P().text2); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawMultiLineText ("Saved projects: a Backups folder next to the project file.\n"
                                  "Unsaved projects: ~/Music/Max Studio/Unsaved Backups, named Title_dd.mm.yyyy_HH-MM-SS.maxs\n"
                                  "A crash-recovery copy is kept and offered on the next launch.", 24, 120, getWidth() - 48);

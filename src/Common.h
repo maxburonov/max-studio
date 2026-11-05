@@ -11,6 +11,21 @@ namespace te = tracktion;
 using namespace juce;
 using namespace std::literals;
 
+// Text size on screen: on a 1x display (no Retina) text under 11 px runs together and looks cheap, so it is made a
+// little bigger there (7.5 -> 9.6, 9 -> 10.2, 10 -> 10.6); on a Retina display every size stays as designed.
+namespace UI
+{
+    inline float fs (float size)
+    {
+        static const bool lowDensity = []
+        {
+            if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay()) return d->scale < 1.5;
+            return false;
+        }();
+        return lowDensity && size < 11.0f ? 11.0f - (11.0f - size) * 0.4f : size;
+    }
+}
+
 //==============================================================================
 // Max Studio colour tokens. Two themes: "Dark" (graphite + orange) and
 // "Logic" (sampled from a reference DAW on the author's screen).
@@ -38,12 +53,12 @@ namespace Themes
         p.bg0 = Colour (0xff141414); p.bg1 = Colour (0xff1d1d1d); p.bg2 = Colour (0xff262626);
         p.bg3 = Colour (0xff313131); p.bg4 = Colour (0xff474747);
         p.line = Colour (0xff2a2a2a); p.line2 = Colour (0xff3a3a3a);
-        p.text = Colour (0xffeaeaea); p.text2 = Colour (0xffa8a8a8); p.text3 = Colour (0xff707070);
+        p.text = Colour (0xffeaeaea); p.text2 = Colour (0xffb6b6b6); p.text3 = Colour (0xff868686);
         p.accent = Colour (0xff2f7de1); p.accent2 = Colour (0xff5aa2f0);
         p.topBar = Colour (0xff282828); p.topText = p.text;
         p.lcd = Colour (0xff0f1110); p.lcdText = Colour (0xffeaeaea); p.lcdDim = Colour (0xff6c6c6c);
         p.lane = Colour (0xff161616); p.laneAlt = Colour (0xff141414); p.ruler = Colour (0xff161616);
-        p.header = Colour (0xff1d1d1d); p.headerSel = Colour (0xff2c2c2c); p.sidePanel = Colour (0xff1d1d1d);
+        p.header = Colour (0xff262626); p.headerSel = Colour (0xff323232); p.sidePanel = Colour (0xff1d1d1d);   // LP13 headers #262626
         p.green = Colour (0xff367745); p.red = Colour (0xffe0423b); p.yellow = Colour (0xffe6c03a);
         p.mute = Colour (0xff2f7de1); p.solo = Colour (0xffe6c03a); p.rec = Colour (0xffe0423b);
         p.clipsFullColour = true;
@@ -120,18 +135,39 @@ namespace TrackPalette
         return n;
     }
     // presets: 0 Max Deep, 1 Classic, 2 Muted, 3 Mono, 4 Logic (default: Logic Pro's bright, clean track colours)
+    inline Array<Colour> preset (int which);
+    // the Max Deep colours before 2026-11-05: tracks still in one of them get the new one when a project opens
+    inline Colour updatedColour (Colour c)
+    {
+        static const uint32 old[] = { 0xffd1434f, 0xffe27a33, 0xffe6a92e, 0xff8dbb3f, 0xff3fa66b, 0xff2fa39a, 0xff3aa7d6, 0xff4a7fe0,
+                                      0xff6a63d9, 0xff9a5dd6, 0xffcc4fb0, 0xffe0587f, 0xff9a6a4a, 0xff6f7c93, 0xff8c97a8, 0xff5b6270 };
+        // and the "Studio" preset before 2026-11-05 (now the Logic Pro 13 colours)
+        static const uint32 oldStudio[] = { 0xffe5484d, 0xfff0883e, 0xfff3c044, 0xffa3cf3f, 0xff58c05a, 0xff35b39c, 0xff3ec2e6, 0xff3d8ef0,
+                                            0xff616fe6, 0xff9d6ae4, 0xffd45bcf, 0xffee6aa0, 0xffbf8656, 0xff7f8ca3, 0xffa8b2c0, 0xff6c7078 };
+        for (int i = 0; i < 16; ++i)
+        {
+            if (c.getARGB() == old[i]) return preset (0)[i];
+            if (c.getARGB() == oldStudio[i]) return preset (4)[i];
+        }
+        return c;
+    }
+
     inline Array<Colour> preset (int which)
     {
         if (which == 4)
         {
-            const uint32 logic[] = { 0xffe5484d, 0xfff0883e, 0xfff3c044, 0xffa3cf3f, 0xff58c05a, 0xff35b39c, 0xff3ec2e6, 0xff3d8ef0,
-                                     0xff616fe6, 0xff9d6ae4, 0xffd45bcf, 0xffee6aa0, 0xffbf8656, 0xff7f8ca3, 0xffa8b2c0, 0xff6c7078 };
+            // Logic Pro 13's track colours, measured from Apple's 2026 screenshots (amber, green, teal, cyan, blue, indigo,
+            // violet, magenta, brown); crimson, orange, lime and pink made in the same way (no reds in those pictures)
+            const uint32 logic[] = { 0xffcc2b3b, 0xffd36d1c, 0xffcba212, 0xff84b521, 0xff2bb250, 0xff11c9a4, 0xff0997cc, 0xff1671b7,
+                                     0xff4643d7, 0xff7638d3, 0xffc728c9, 0xffd12f7c, 0xffa6692e, 0xff5e6f8c, 0xff7b8796, 0xff4e545e };
             Array<Colour> a;
             for (auto c : logic) a.add (Colour (c));
             return a;
         }
-        const uint32 deep[] = { 0xffd1434f, 0xffe27a33, 0xffe6a92e, 0xff8dbb3f, 0xff3fa66b, 0xff2fa39a, 0xff3aa7d6, 0xff4a7fe0,
-                                0xff6a63d9, 0xff9a5dd6, 0xffcc4fb0, 0xffe0587f, 0xff9a6a4a, 0xff6f7c93, 0xff8c97a8, 0xff5b6270 };
+        // measured from Logic's own regions (green 1BA231, yellow C9A510, purple 5F40D6, blue 376EAB, magenta 983CB9),
+        // the rest made in the same rich, mid-bright way
+        const uint32 deep[] = { 0xffc62f3b, 0xffd2691e, 0xffc9a510, 0xff6fa51b, 0xff1ba231, 0xff1a9c8a, 0xff1f95c4, 0xff376eab,
+                                0xff4a4fd0, 0xff5f40d6, 0xff983cb9, 0xffc9346e, 0xff8a5a33, 0xff5e6f8c, 0xff7b8796, 0xff4e545e };
         Array<Colour> a;
         for (auto c : deep)
         {
@@ -169,6 +205,15 @@ namespace StartupLog
 
 namespace UI
 {
+    // a 1 px frame that is sharp on any screen: its edges on whole points, the line in the middle of a pixel row
+    // (a frame on a whole-pixel edge is spread over two pixels at half strength - soft, most of all on a 1x screen)
+    inline Rectangle<float> crisp (Rectangle<float> r, float stroke = 1.0f)
+    {
+        return Rectangle<float>::leftTopRightBottom (std::round (r.getX()), std::round (r.getY()), std::round (r.getRight()), std::round (r.getBottom()))
+                   .reduced (stroke * 0.5f);
+    }
+    inline Rectangle<float> crisp (Rectangle<int> r, float stroke = 1.0f) { return crisp (r.toFloat(), stroke); }
+
     // a cheap fingerprint of a small value tree (its properties and children), for "did it change?" checks in
     // timers: no XML text is built
     inline int64 treeHash (const ValueTree& v)
@@ -265,13 +310,8 @@ public:
     MaxLookAndFeel()
     {
        #if JUCE_MAC
-        // an Apple-style font everywhere (menus, right-click menus, dialogs): SF Pro when it is installed,
-        // otherwise Helvetica Neue - instead of JUCE's old default (Lucida Grande)
-        {
-            auto names = Font::findAllTypefaceNames();
-            for (auto n : { "SF Pro Text", "SF Pro", "SF Pro Display", "Helvetica Neue" })
-                if (names.contains (n)) { setDefaultSansSerifTypefaceName (n); break; }
-        }
+        // the Mac's own system font everywhere (SF Pro, like Logic and every Apple app): JUCE's default sans-serif is
+        // mapped to it in juce_Fonts_mac.mm (regular, and semibold for bold), so nothing is set here
        #endif
         ThemeManager::get().addChangeListener (this);
         applyColours();
@@ -368,7 +408,7 @@ public:
     }
 
     // right-click and menu-bar menus: the same font as the rest of the app, a calm size
-    Font getPopupMenuFont() override { return Font (FontOptions (14.0f)); }
+    Font getPopupMenuFont() override { return Font (FontOptions (UI::fs (14.0f))); }
     Font getComboBoxFont (ComboBox& b) override { return Font (FontOptions (jmin (14.0f, (float) b.getHeight() * 0.6f))); }
 
     Font getTextButtonFont (TextButton&, int h) override   { return FontOptions (jmin (13.0f, (float) h * 0.55f)); }
@@ -505,8 +545,8 @@ public:
     }
     int getCallOutBoxBorderSize (const CallOutBox&) override { return 14; }
     float getCallOutBoxCornerSize (const CallOutBox&) override { return 12.0f; }
-    Font getAlertWindowTitleFont() override   { return FontOptions (15.0f, Font::bold); }
-    Font getAlertWindowMessageFont() override { return FontOptions (13.0f); }
+    Font getAlertWindowTitleFont() override   { return FontOptions (UI::fs (15.0f), Font::bold); }
+    Font getAlertWindowMessageFont() override { return FontOptions (UI::fs (13.0f)); }
 
     // right-click / popup menus as macOS draws them (Logic): a rounded, see-through glass pane, items with a
     // rounded highlight
@@ -533,7 +573,7 @@ public:
             g.fillRoundedRectangle (Rectangle<float> (0, 0, (float) w, (float) h).reduced (2.0f, 3.0f), (float) h * 0.5f - 3.0f);
         }
         g.setColour (P().text);
-        g.setFont (FontOptions (13.0f));
+        g.setFont (FontOptions (UI::fs (13.0f)));
         g.drawFittedText (text, 0, 0, w, h, Justification::centred, 1);
     }
 
@@ -563,14 +603,14 @@ public:
     {
         g.fillAll (P().topBar);
         g.setColour (P().topText);
-        g.setFont (FontOptions (13.0f, Font::bold));
+        g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText (w.getName(), 0, 0, width, height, Justification::centred);
     }
 
     // Segmented-control style tabs (Logic preference window feel)
     int getTabButtonBestWidth (TabBarButton& b, int depth) override
     {
-        return GlyphArrangement::getStringWidthInt (FontOptions (13.0f), b.getButtonText()) + depth;
+        return GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (13.0f)), b.getButtonText()) + depth;
     }
 
     void drawTabButton (TabBarButton& b, Graphics& g, bool over, bool) override
@@ -580,7 +620,7 @@ public:
         if (front)       { g.setColour (P().accent); g.fillRoundedRectangle (r, 6.0f); }
         else if (over)   { g.setColour (P().bg3);    g.fillRoundedRectangle (r, 6.0f); }
         g.setColour (front ? Colours::white : P().text2);
-        g.setFont (FontOptions (13.0f, front ? Font::bold : Font::plain));
+        g.setFont (FontOptions (UI::fs (13.0f), front ? Font::bold : Font::plain));
         g.drawText (b.getButtonText(), r, Justification::centred);
     }
 
@@ -618,12 +658,12 @@ public:
         }
         r.removeFromLeft (4);
         g.setColour (P().text);
-        g.setFont (FontOptions (12.5f));
+        g.setFont (FontOptions (UI::fs (12.5f)));
         auto sizeW = isDirectory ? 0 : 70;
         g.drawText (filename, r.withTrimmedRight (sizeW), Justification::centredLeft, true);
         if (! isDirectory)
         {
-            g.setColour (P().text3); g.setFont (FontOptions (10.5f));
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f)));
             g.drawText (fileSizeDescription, r.removeFromRight (sizeW), Justification::centredRight);
         }
     }
@@ -716,16 +756,16 @@ namespace UI
                 addAndMakeVisible (ed);
                 ed.setText (cur, false);
                 ed.setJustification (Justification::centred);
-                ed.setFont (FontOptions (15.0f, Font::bold));
+                ed.setFont (FontOptions (UI::fs (15.0f), Font::bold));
                 ed.onReturnKey = [this] { auto txt = ed.getText(); auto fn = onApply; if (auto* cb = findParentComponentOfClass<CallOutBox>()) cb->dismiss(); if (fn) fn (txt); };
                 ed.onEscapeKey = [this] { if (auto* cb = findParentComponentOfClass<CallOutBox>()) cb->dismiss(); };
                 setSize (200, 78);
             }
             void paint (Graphics& g) override
             {
-                g.setColour (P().text); g.setFont (FontOptions (11.0f, Font::bold));
+                g.setColour (P().text); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
                 g.drawText (title, getLocalBounds().removeFromTop (18).reduced (6, 0), Justification::centredLeft);
-                g.setColour (P().text3); g.setFont (FontOptions (9.5f));
+                g.setColour (P().text3); g.setFont (FontOptions (UI::fs (9.5f)));
                 g.drawText (hint, getLocalBounds().removeFromBottom (18).reduced (6, 0), Justification::centredLeft, true);
             }
             void resized() override { ed.setBounds (getLocalBounds().reduced (6, 20)); }
@@ -739,7 +779,7 @@ namespace UI
 
     inline Font font (float size, bool bold = false)
     {
-        return FontOptions (size, bold ? Font::bold : Font::plain);
+        return FontOptions (UI::fs (size), bold ? Font::bold : Font::plain);
     }
 
     // Small flat button that paints with theme colours

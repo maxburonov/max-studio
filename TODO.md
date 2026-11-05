@@ -228,3 +228,4 @@
 38. [x] (kodda) Stem Splitter: HT-Demucs, 4 stem + Instrumental, Fast / Best. Mac'da tezlikni o'lchash kerak.
 39. [ ] Basic Pitch Neural Engine'da 0 nota beradi (Mac self-test) — CPU bilan solishtirib tanlash (Demucs'dagidek).
 40. [ ] Vokal sifati uchun keyingi qadam: BS-RoFormer / Mel-RoFormer (eng yaxshi vokal SDR), lekin ancha og'ir.
+41. [ ] Umumiy dizayn LP13 uslubida: fon / panel kulranglari, matn, accent, belgilar, shriftlar + trek palitrasi (LP13 o'lchangan).

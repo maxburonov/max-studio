@@ -95,7 +95,7 @@ public:
             {
                 if (on)   // switched on (cycle, metronome...): a quiet round shade, the symbol in its colour
                 {
-                    g.setColour ((grey ? Colours::black : Colours::white).withAlpha (grey ? 0.10f : 0.10f));
+                    g.setColour ((grey ? Colours::black : Colours::white).withAlpha (grey ? 0.10f : 0.22f));
                     g.fillEllipse (disc);
                 }
                 if (hover.value > 0.01f || down)
@@ -113,7 +113,7 @@ public:
             bg = bg.interpolatedWith (bg.brighter (0.10f), hover.value);
             if (down) bg = bg.darker (0.1f);
             g.setColour (bg); g.fillRoundedRectangle (r, 6.0f);
-            g.setColour (P().line2); g.drawRoundedRectangle (r, 6.0f, 1.0f);
+            g.setColour (P().line2); g.drawRoundedRectangle (UI::crisp (r, 1.0f), 6.0f, 1.0f);
         }
 
         auto c = r.getCentre();
@@ -157,7 +157,7 @@ public:
                 break;
             case countIn:
             {
-                g.setColour (ink); g.setFont (FontOptions (10.0f, Font::bold));
+                g.setColour (ink); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
                 g.drawText ("1234", r, Justification::centred);
                 g.fillRect (c.x - 9, c.y + 7, 18.0f, 1.5f);
                 return;
@@ -221,7 +221,7 @@ private:
             case help:
                 p.addEllipse (c.x - 8, c.y - 8, 16, 16);
                 g.strokePath (p, st);
-                g.setFont (FontOptions (11.0f, Font::bold));
+                g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
                 g.drawText ("?", Rectangle<float> (c.x - 8, c.y - 8, 16, 16), Justification::centred);
                 break;
             case toolbar:      // a strip of tools: three rounded chips on a rail
@@ -379,13 +379,27 @@ public:
             auto clock = String::formatted ("%02d:%02d:%02d.%03d", (int) secs / 3600, ((int) secs / 60) % 60, (int) secs % 60, (int) (std::fmod (secs, 1.0) * 1000.0));
             auto bars = String::formatted ("%d.%d.%d.%d", bb.bars + 1, bb.getWholeBeats() + 1, sixteenth, ticks);
             auto mode = posMode();
-            auto mono = [] (float h, bool bold) { return Font (FontOptions (Font::getDefaultMonospacedFontName(), h, bold ? Font::bold : Font::plain)); };
+            // the system font (SF Pro on the Mac, like Logic's LCD); digits sit in fixed cells, so nothing jumps
+            auto mono = [] (float h, bool bold) { return Font (FontOptions (UI::fs (h), bold ? Font::bold : Font::plain)); };
+            auto drawFixed = [&] (const String& t, Rectangle<int> row, const Font& f, Colour col)
+            {
+                auto charW = GlyphArrangement::getStringWidth (f, "0");
+                auto x = (float) row.getX();
+                g.setFont (f); g.setColour (col);
+                for (auto ch : t)
+                {
+                    const bool digit = CharacterFunctions::isDigit (ch);
+                    auto w = digit ? charW : charW * 0.55f;
+                    g.drawText (String::charToString (ch), Rectangle<float> (x, (float) row.getY(), w, (float) row.getHeight()), Justification::centred);
+                    x += w;
+                }
+            };
             // bars . beats . division . ticks in fixed columns, so the numbers don't jump around
             auto drawBars = [&] (Rectangle<int> row, float h, Colour col)
             {
                 const int cw[] = { 4, 2, 2, 4 };      // characters per field
                 const int vals[] = { bb.bars + 1, bb.getWholeBeats() + 1, sixteenth, ticks };
-                auto f = mono (h, true);
+                auto f = mono (h, false);
                 auto charW = GlyphArrangement::getStringWidth (f, "0");
                 auto x = (float) row.getX();
                 for (int i = 0; i < 4; ++i)
@@ -401,16 +415,14 @@ public:
             {
                 auto top = cr.removeFromTop (cr.getHeight() / 2 + 2);
                 drawBars (top, 23.0f, tr.isRecording() ? c.red : text);
-                g.setColour (text.withAlpha (0.85f)); g.setFont (mono (18.0f, true));
-                g.drawText (clock, cr, Justification::centredLeft);
+                drawFixed (clock, cr, mono (18.0f, false), text.withAlpha (0.85f));
             }
             else
             {
                 auto bottom = cr.removeFromBottom (12);
                 if (mode == 1) drawBars (cr, 29.0f, tr.isRecording() ? c.red : text);
-                else { g.setColour (tr.isRecording() ? c.red : text); g.setFont (mono (28.0f, true)); g.drawText (clock, cr, Justification::centredLeft); }
-                g.setColour (dim); g.setFont (mono (11.0f, false));
-                g.drawText (mode == 1 ? clock : bars, bottom, Justification::centredLeft);
+                else drawFixed (clock, cr, mono (28.0f, false), tr.isRecording() ? c.red : text);
+                drawFixed (mode == 1 ? clock : bars, bottom, mono (11.0f, false), dim);
             }
         }
         // tempo
@@ -441,9 +453,9 @@ public:
             auto cr = cells[4].reduced (8, 7);
             auto row = [&] (Rectangle<int> rr, const char* l, const String& v)
             {
-                g.setColour (dim); g.setFont (FontOptions (8.5f, Font::bold));
+                g.setColour (dim); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
                 g.drawText (l, rr.removeFromLeft (12), Justification::centredLeft);
-                g.setColour (on ? c.yellow : text.withAlpha (0.55f)); g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 13.5f, Font::bold));
+                g.setColour (on ? c.yellow : text.withAlpha (0.55f)); g.setFont (FontOptions (UI::fs (13.5f), Font::plain));
                 g.drawText (v, rr, Justification::centredLeft);
             };
             row (cr.removeFromTop (cr.getHeight() / 2), "L", fmt (lr.getStart()));
@@ -464,7 +476,7 @@ public:
                 g.setColour (lights[i].on ? lights[i].col.withAlpha (0.9f) : Colours::white.withAlpha (0.06f));
                 g.fillRoundedRectangle (lr, 2.5f);
                 g.setColour (lights[i].on ? Colour (0xff111111) : dim);
-                g.setFont (FontOptions (7.5f, Font::bold));
+                g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
                 g.drawText (lights[i].t, lr, Justification::centred);
             }
         }
@@ -601,7 +613,7 @@ public:
     void typePosition()
     {
         auto* ed = new TextEditor();
-        ed->setFont (FontOptions (Font::getDefaultMonospacedFontName(), 18.0f, Font::bold));
+        ed->setFont (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (18.0f), Font::bold));
         ed->setText (String (project.getEdit().tempoSequence.toBarsAndBeats (project.getEdit().getTransport().getPosition()).bars + 1));
         ed->setBounds (getCells()[0].reduced (6, 10));
         addAndMakeVisible (ed);
@@ -661,10 +673,10 @@ private:
     {
         auto& c = P();
         g.setColour (col.isTransparent() ? c.lcdText : col);
-        g.setFont (FontOptions (22.0f, Font::bold));
+        g.setFont (FontOptions (UI::fs (22.0f), Font::bold));
         g.drawText (big, r.withTrimmedBottom (16), Justification::centredBottom);
         g.setColour (c.lcdDim);
-        g.setFont (FontOptions (8.5f, Font::bold));
+        g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
         g.drawText (small, r.withTrimmedTop (r.getHeight() - 18), Justification::centredTop);
     }
 
@@ -846,7 +858,7 @@ public:
         auto cpu = (float) engine.getDeviceManager().getCpuUsage();
         auto r = getLocalBounds().toFloat();
         g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xff2e2e2e) : P().text3);
-        g.setFont (FontOptions (10.0f));
+        g.setFont (FontOptions (UI::fs (10.0f)));
         g.drawText ("CPU", r.removeFromLeft (28), Justification::centredLeft);
         auto bar = r.removeFromLeft (60).withSizeKeepingCentre (60, 5);
         g.setColour (P().bg0.withAlpha (0.6f)); g.fillRoundedRectangle (bar, 2.5f);
@@ -1104,7 +1116,7 @@ public:
                 String lastGroup;
                 for (auto& it : ControlBar::items())
                 {
-                    if (lastGroup != it.group) { auto* l = headers.add (new Label ({}, String (it.group).toUpperCase())); l->setFont (FontOptions (10.0f, Font::bold)); l->setColour (Label::textColourId, P().text3); addAndMakeVisible (l); order.add (l); lastGroup = it.group; }
+                    if (lastGroup != it.group) { auto* l = headers.add (new Label ({}, String (it.group).toUpperCase())); l->setFont (FontOptions (UI::fs (10.0f), Font::bold)); l->setColour (Label::textColourId, P().text3); addAndMakeVisible (l); order.add (l); lastGroup = it.group; }
                     auto* t = toggles.add (new ToggleButton (it.name));
                     t->setToggleState (ControlBar::shown (it.id), dontSendNotification);
                     String id (it.id);
@@ -1125,7 +1137,7 @@ public:
             void paint (Graphics& g) override
             {
                 g.fillAll (P().bg2);
-                g.setColour (P().text); g.setFont (FontOptions (13.0f, Font::bold));
+                g.setColour (P().text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
                 g.drawText ("Customize Control Bar and Display", getLocalBounds().reduced (12, 0).removeFromTop (30), Justification::centredLeft);
             }
             void resized() override
@@ -1163,7 +1175,14 @@ public:
             g.fillAll (Colour (0xff282828));
             g.setColour (Colour (0xff111111)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
         }
-        // (no capsules behind the button groups: a button shows a little glass only under the mouse)
+        // the capsules the button groups sit on (Logic Pro 13: #444444 on the #272727 bar, fully round)
+        for (auto& gr : groups)
+        {
+            g.setColour (grey ? Colour (0xffb4b4b4) : Colour (0xff444444));
+            g.fillRoundedRectangle (gr, gr.getHeight() * 0.5f);
+            g.setColour (Colours::white.withAlpha (grey ? 0.25f : 0.06f));
+            g.drawRoundedRectangle (gr.reduced (0.5f), gr.getHeight() * 0.5f - 0.5f, 1.0f);
+        }
     }
 
     void resized() override
@@ -1270,9 +1289,9 @@ private:
             g.setColour (logic ? Colour (0xff8a8a8a) : P().bg3.brighter (over ? 0.08f : 0.0f));
             g.fillRoundedRectangle (r, 8.0f);
             g.setColour (logic ? Colour (0xff777777) : P().line2);
-            g.drawRoundedRectangle (r, 8.0f, 1.0f);
+            g.drawRoundedRectangle (UI::crisp (r, 1.0f), 8.0f, 1.0f);
             g.setColour (logic ? Colour (0xff141414) : P().accent);
-            g.setFont (FontOptions (13.0f, Font::bold));
+            g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
             g.drawText (text, getLocalBounds(), Justification::centred);
         }
     } quickFx, quickActions { "\xe2\x96\xb6  Quick Actions" };

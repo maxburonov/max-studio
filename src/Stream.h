@@ -627,7 +627,7 @@ inline void drawHQSpectrum (Graphics& g, Rectangle<float> r, const std::vector<f
     auto plot = r.withTrimmedLeft (40.0f).withTrimmedBottom (22.0f).withTrimmedRight (8.0f);
     auto X = [&] (float hz) { return plot.getX() + plot.getWidth() * std::log (hz / HQSpectrum::fMin) / std::log (HQSpectrum::fMax / HQSpectrum::fMin); };
     auto Y = [&] (float d) { return plot.getY() + plot.getHeight() * (top - jlimit (bot, top, d)) / (top - bot); };
-    g.setFont (FontOptions (11.0f));
+    g.setFont (FontOptions (UI::fs (11.0f)));
     for (float d = top; d >= bot; d -= 6.0f)
     {
         bool major = std::fmod (-d, 12.0f) < 0.1f;
@@ -689,7 +689,7 @@ inline void drawHQSpectrum (Graphics& g, Rectangle<float> r, const std::vector<f
     }
     auto fmt = [] (float f) { return f >= 1000 ? String (f / 1000.0f, f >= 10000 ? 2 : 3) + " kHz" : String (f, 1) + " Hz"; };
     // the three loudest peaks (exact frequency, measured between the FFT bins)
-    g.setFont (FontOptions (11.0f, Font::bold));
+    g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
     for (auto& pk : HQSpectrum::get().getPeaks())
     {
         if (pk.hz <= 0 || pk.db < bot + 20.0f) continue;
@@ -698,7 +698,7 @@ inline void drawHQSpectrum (Graphics& g, Rectangle<float> r, const std::vector<f
         auto pt = Point<float> (X (f), Y (s[(size_t) i]));
         g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (5.0f, 5.0f).withCentre (pt));
         auto t = fmt (f) + "  " + HQSpectrum::noteName (f) + "  " + String (pk.db, 1) + " dB";
-        auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (11.0f, Font::bold), t) + 12.0f;
+        auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f), Font::bold), t) + 12.0f;
         auto box = Rectangle<float> (pt.x - w / 2, pt.y - 24.0f, w, 16.0f);
         g.setColour (Colour (0xff141414).withAlpha (0.85f)); g.fillRoundedRectangle (box, 4.0f);
         g.setColour (Colours::white); g.drawText (t, box, Justification::centred);
@@ -710,10 +710,10 @@ inline void drawHQSpectrum (Graphics& g, Rectangle<float> r, const std::vector<f
         g.setColour (Colours::white.withAlpha (0.5f)); g.fillRect (mouseX, plot.getY(), 1.0f, plot.getHeight());
         g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ mouseX, Y (s[(size_t) i]) }));
         auto t = fmt (f) + "    " + HQSpectrum::noteName (f) + "    " + String (s[(size_t) i], 1) + " dB";
-        auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (13.0f, Font::bold), t) + 16.0f;
+        auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (13.0f), Font::bold), t) + 16.0f;
         auto box = Rectangle<float> (jlimit (plot.getX(), plot.getRight() - w, mouseX + 10.0f), plot.getY() + 6.0f, w, 22.0f);
         g.setColour (Colour (0xff141414).withAlpha (0.9f)); g.fillRoundedRectangle (box, 5.0f);
-        g.setColour (Colours::white); g.setFont (FontOptions (13.0f, Font::bold)); g.drawText (t, box, Justification::centred);
+        g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (13.0f), Font::bold)); g.drawText (t, box, Justification::centred);
     }
 }
 
@@ -772,9 +772,9 @@ private:
             auto& s = StreamNet::Server::get();
             auto r = getLocalBounds().reduced (20);
             auto head = r.removeFromTop (44);
-            g.setColour (c.text); g.setFont (FontOptions (16.0f, Font::bold));
+            g.setColour (c.text); g.setFont (FontOptions (UI::fs (16.0f), Font::bold));
             g.drawText ("Scan with the phone's camera", head.removeFromTop (22), Justification::centredLeft);
-            g.setColour (c.text3); g.setFont (FontOptions (12.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText ("The phone must be on the same Wi-Fi as this Mac. Nothing leaves your network.", head, Justification::centredLeft);
             r.removeFromBottom (44);
             auto left = r.removeFromLeft (r.getWidth() / 2).reduced (8, 0), right = r.reduced (8, 0);
@@ -782,9 +782,9 @@ private:
             {
                 g.setColour (c.bg2); g.fillRoundedRectangle (a.toFloat(), 10.0f);
                 auto in = a.reduced (14);
-                g.setColour (c.text); g.setFont (FontOptions (14.0f, Font::bold));
+                g.setColour (c.text); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
                 g.drawText (title, in.removeFromTop (20), Justification::centred);
-                g.setColour (c.text3); g.setFont (FontOptions (11.5f));
+                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.5f)));
                 g.drawText (sub, in.removeFromTop (16), Justification::centred);
                 auto urlArea = in.removeFromBottom (36);
                 if (img.isValid() && s.isRunning())
@@ -792,12 +792,12 @@ private:
                     auto q = in.reduced (4).withSizeKeepingCentre (jmin (in.getWidth(), in.getHeight()) - 8, jmin (in.getWidth(), in.getHeight()) - 8);
                     g.drawImage (img, q.toFloat(), RectanglePlacement::centred);
                 }
-                g.setColour (c.text2); g.setFont (FontOptions (11.0f));
+                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
                 g.drawText (s.isRunning() ? url : String ("sharing is off"), urlArea.removeFromTop (16), Justification::centred, true);
             };
             card (left, qrL, "Listen", "the master mix plays on the device", s.url (true));
             card (right, qrS, "Analyzer", "every frequency, touch for Hz / note / dB", s.url (false));
-            g.setColour (c.text2); g.setFont (FontOptions (12.0f));
+            g.setColour (c.text2); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText (s.isRunning() ? String (s.numListening()) + " listening   " + String (s.numWatching()) + " watching the analyzer"
                                       : String ("Not sharing"), getLocalBounds().reduced (20).removeFromBottom (32), Justification::centredLeft);
         }

@@ -201,11 +201,11 @@ public:
     {
         auto& c = P();
         g.fillAll (c.bg2);
-        g.setColour (c.text3); g.setFont (FontOptions (10.0f, Font::bold));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText ("CATEGORY", headerRow.withWidth (100).withTrimmedLeft (8), Justification::centredLeft);
         g.drawText ("ACTION", headerRow.withTrimmedLeft (110), Justification::centredLeft);
         g.drawText ("SHORTCUT", headerRow.withTrimmedRight (8), Justification::centredRight);
-        g.setColour (c.text2); g.setFont (FontOptions (11.5f));
+        g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.5f)));
         g.drawText (status.isNotEmpty() ? status : String (ids.size()) + " actions", statusRow, Justification::centredLeft);
     }
 
@@ -323,9 +323,9 @@ private:
         void paint (Graphics& g) override
         {
             g.fillAll (P().bg2);
-            g.setColour (P().text2); g.setFont (FontOptions (12.0f));
+            g.setColour (P().text2); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText ("Press the key combination, then Return", getLocalBounds().removeFromTop (40), Justification::centred);
-            g.setColour (P().text); g.setFont (FontOptions (20.0f, Font::bold));
+            g.setColour (P().text); g.setFont (FontOptions (UI::fs (20.0f), Font::bold));
             g.drawText (current.isValid() ? current.getTextDescriptionWithIcons() : String ("..."),
                         getLocalBounds().withTrimmedTop (36), Justification::centred);
         }
@@ -405,17 +405,17 @@ private:
         if (sel) g.fillAll (c.accent.withAlpha (0.35f));
         else if (row % 2) g.fillAll (c.bg1.brighter (0.03f));
         auto info = commands.getCommandForID (id);
-        g.setColour (c.text3); g.setFont (FontOptions (11.0f));
+        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText (info ? info->categoryName : String(), 8, 0, 96, h, Justification::centredLeft, true);
         auto keys = shortcutText (id);
-        auto kw = keys.isEmpty() ? 0 : GlyphArrangement::getStringWidthInt (FontOptions (11.5f, Font::bold), keys) + 14;
-        g.setColour (c.text); g.setFont (FontOptions (12.5f));
+        auto kw = keys.isEmpty() ? 0 : GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.5f), Font::bold), keys) + 14;
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f)));
         g.drawText (commands.getNameOfCommand (id), 110, 0, w - 120 - kw, h, Justification::centredLeft, true);
         if (kw > 0)
         {
             Rectangle<int> chip (w - kw - 8, 4, kw, h - 8);
             g.setColour (c.bg2.brighter (0.15f)); g.fillRoundedRectangle (chip.toFloat(), 4.0f);
-            g.setColour (c.text2); g.setFont (FontOptions (11.5f, Font::bold));
+            g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
             g.drawText (keys, chip, Justification::centred);
         }
     }

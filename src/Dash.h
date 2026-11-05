@@ -185,7 +185,7 @@ namespace DashDraw
         g.setColour (panel()); g.fillRoundedRectangle (r, 10.0f);
         g.setColour (edge()); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f);
         auto t = r.reduced (12.0f, 8.0f).removeFromTop (16.0f);
-        g.setColour (label()); g.setFont (FontOptions (10.5f, Font::bold));
+        g.setColour (label()); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
         g.drawText (title.toUpperCase(), t, Justification::centredLeft);
         return r.reduced (12.0f, 8.0f).withTrimmedTop (20.0f);
     }
@@ -208,12 +208,12 @@ namespace DashDraw
         auto big = in.removeFromTop (in.getHeight() * 0.42f);
         auto cell = [&] (Rectangle<float> a, const String& name, const String& value, const String& unit, Colour c, float size)
         {
-            g.setColour (label()); g.setFont (FontOptions (10.0f, Font::bold));
+            g.setColour (label()); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.drawText (name, a.removeFromTop (14.0f), Justification::centredLeft);
-            g.setColour (c); g.setFont (FontOptions (size, Font::bold));
+            g.setColour (c); g.setFont (FontOptions (UI::fs (size), Font::bold));
             auto vr = a.removeFromTop (size + 4.0f);
             g.drawText (value, vr, Justification::centredLeft);
-            g.setColour (label()); g.setFont (FontOptions (10.0f));
+            g.setColour (label()); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (unit, a.removeFromTop (12.0f), Justification::centredLeft);
         };
         auto w = big.getWidth() / 3.0f;
@@ -241,7 +241,7 @@ namespace DashDraw
                 auto gy = [&] (float v) { return gr.getBottom() - gr.getHeight() * jlimit (0.0f, 1.0f, (v - lo) / (hi - lo)); };
                 g.setColour (Colour (0xff121212)); g.fillRoundedRectangle (gr, 4.0f);
                 g.setColour (Colours::white.withAlpha (0.35f)); g.fillRect (gr.getX(), gy (target), gr.getWidth(), 1.0f);
-                g.setColour (label()); g.setFont (FontOptions (9.0f));
+                g.setColour (label()); g.setFont (FontOptions (UI::fs (9.0f)));
                 g.drawText ("last 60 s", gr.reduced (6, 2), Justification::topLeft);
                 auto n = (int) s.hist.size(), from = jmax (0, n - 600);
                 Path p;
@@ -298,7 +298,7 @@ namespace DashDraw
         }
         g.setColour (Colours::white); g.setFont (FontOptions (sz * 0.11f, Font::bold));
         g.drawText (num (s.I), Rectangle<float> (sz * 0.5f, sz * 0.14f).withCentre (c.translated (0, -sz * 0.03f)), Justification::centred);
-        g.setColour (label()); g.setFont (FontOptions (9.5f, Font::bold));
+        g.setColour (label()); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
         g.drawText ("I  LUFS", Rectangle<float> (inner * 2.4f, 12.0f).withCentre (c.translated (0, sz * 0.06f)), Justification::centred);
     }
 
@@ -308,7 +308,7 @@ namespace DashDraw
         auto bottom = in.removeFromBottom (96.0f);
         auto scale = in.removeFromLeft (26.0f);
         auto toY = [&] (float d) { return in.getBottom() - in.getHeight() * jlimit (0.0f, 1.0f, (d + 60.0f) / 60.0f); };
-        g.setFont (FontOptions (9.5f));
+        g.setFont (FontOptions (UI::fs (9.5f)));
         for (int d = 0; d >= -60; d -= 6)
         {
             g.setColour (label()); g.drawText (String (d), Rectangle<float> (scale.getX(), toY ((float) d) - 6, 22, 12), Justification::centredRight);
@@ -327,15 +327,15 @@ namespace DashDraw
             g.fillRect (bar.withTop (toY (s.rms[ch])));                                              // RMS (wide)
             g.setOpacity (1.0f);
             g.setColour (Colours::white); g.fillRect (bar.getX(), toY (s.hold[ch]) - 1.0f, bar.getWidth(), 2.0f);
-            g.setColour (label()); g.setFont (FontOptions (10.0f, Font::bold));
+            g.setColour (label()); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.drawText (ch == 0 ? "L" : "R", bar.withTop (bar.getBottom() + 2).withHeight (12), Justification::centred);
         }
         bottom.removeFromTop (14);
         auto line = [&] (const String& name, const String& value)
         {
             auto row = bottom.removeFromTop (16.0f);
-            g.setColour (label()); g.setFont (FontOptions (10.0f, Font::bold)); g.drawText (name, row, Justification::centredLeft);
-            g.setColour (Colours::white); g.setFont (FontOptions (12.0f, Font::bold)); g.drawText (value, row, Justification::centredRight);
+            g.setColour (label()); g.setFont (FontOptions (UI::fs (10.0f), Font::bold)); g.drawText (name, row, Justification::centredLeft);
+            g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (12.0f), Font::bold)); g.drawText (value, row, Justification::centredRight);
         };
         line ("PEAK HOLD", num (s.hold[0]) + "  /  " + num (s.hold[1]) + " dB");
         line ("RMS", num (s.rms[0]) + "  /  " + num (s.rms[1]) + " dB");
@@ -361,7 +361,7 @@ namespace DashDraw
         g.drawLine (c.x, a.getY(), c.x, a.getBottom()); g.drawLine (a.getX(), c.y, a.getRight(), c.y);
         g.drawLine (a.getX() + sz * 0.15f, a.getY() + sz * 0.15f, a.getRight() - sz * 0.15f, a.getBottom() - sz * 0.15f);
         g.drawLine (a.getRight() - sz * 0.15f, a.getY() + sz * 0.15f, a.getX() + sz * 0.15f, a.getBottom() - sz * 0.15f);
-        g.setColour (label()); g.setFont (FontOptions (10.0f, Font::bold));
+        g.setColour (label()); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText ("M", Rectangle<float> (20, 12).withCentre ({ c.x, a.getY() + 8 }), Justification::centred);
         g.drawText ("L", Rectangle<float> (20, 12).withCentre ({ a.getX() + sz * 0.17f, a.getY() + sz * 0.13f }), Justification::centred);
         g.drawText ("R", Rectangle<float> (20, 12).withCentre ({ a.getRight() - sz * 0.17f, a.getY() + sz * 0.13f }), Justification::centred);
@@ -386,13 +386,13 @@ namespace DashDraw
         auto light = [&] (Rectangle<float> a, bool on, const String& t)
         {
             g.setColour (on ? red : Colours::white.withAlpha (0.05f)); g.fillRoundedRectangle (a, 4.0f);
-            g.setColour (on ? Colours::white : label()); g.setFont (FontOptions (10.0f, Font::bold));
+            g.setColour (on ? Colours::white : label()); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.drawText (t, a, Justification::centred);
         };
         light (lights.removeFromLeft (120.0f), s.overTP, "TRUE PEAK OVER");
         lights.removeFromLeft (8.0f);
         light (lights.removeFromLeft (120.0f), s.overLoud, "LOUDNESS OVER");
-        g.setColour (label()); g.setFont (FontOptions (11.0f));
+        g.setColour (label()); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText (String::formatted ("%d:%02d", (int) s.secs / 60, (int) s.secs % 60), lights, Justification::centredRight);
         in.removeFromTop (8.0f);
         auto bars = in.removeFromRight (jmin (120.0f, in.getWidth() * 0.28f));
@@ -400,7 +400,7 @@ namespace DashDraw
         auto meters = in.removeFromBottom (64.0f);
         // numbers
         auto big = in.removeFromTop (in.getHeight() * 0.28f);
-        g.setColour (label()); g.setFont (FontOptions (10.0f, Font::bold));
+        g.setColour (label()); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText ("INTEGRATED", big.removeFromTop (14.0f), Justification::centredLeft);
         g.setColour (lufsColour (s.I, pr.target)); g.setFont (FontOptions (jmin (44.0f, big.getHeight() * 0.8f), Font::bold));
         g.drawText (num (s.I) + " LUFS", big, Justification::centredLeft);
@@ -422,7 +422,7 @@ namespace DashDraw
         // correlation and mono downmix
         auto hm = [&] (Rectangle<float> a, const String& name, float v, float lo, float hi, const String& text, Colour col)
         {
-            g.setColour (label()); g.setFont (FontOptions (10.0f, Font::bold));
+            g.setColour (label()); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             auto t = a.removeFromTop (14.0f);
             g.drawText (name, t, Justification::centredLeft); g.drawText (text, t, Justification::centredRight);
             a = a.withSizeKeepingCentre (a.getWidth(), 8.0f);
@@ -438,7 +438,7 @@ namespace DashDraw
         // L / R true peak bars, -60 .. +3 dBTP
         auto scale = bars.removeFromLeft (24.0f);
         auto Y = [&] (float d) { return bars.getY() + bars.getHeight() * (3.0f - jlimit (-60.0f, 3.0f, d)) / 63.0f; };
-        g.setFont (FontOptions (9.0f));
+        g.setFont (FontOptions (UI::fs (9.0f)));
         for (float d : { 3.0f, 0.0f, -6.0f, -12.0f, -20.0f, -30.0f, -40.0f, -60.0f })
         {
             g.setColour (label()); g.drawText (String ((int) d), scale.withY (Y (d) - 6).withHeight (12).withTrimmedRight (3), Justification::centredRight);
@@ -455,7 +455,7 @@ namespace DashDraw
             g.fillRoundedRectangle (Rectangle<float> (bar.getX(), y, w, bar.getBottom() - y), 3.0f);
             if (s.tp[ch] > pr.tpLimit) { g.setColour (red); g.fillRect (bar.getX(), Y (s.tp[ch]), w, Y (pr.tpLimit) - Y (s.tp[ch])); }
             g.setColour (s.tpHold[ch] > pr.tpLimit ? red : Colours::white); g.fillRect (bar.getX(), Y (s.tpHold[ch]) - 1.0f, w, 2.0f);
-            g.setColour (label()); g.setFont (FontOptions (10.0f, Font::bold));
+            g.setColour (label()); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.drawText (ch == 0 ? "L" : "R", Rectangle<float> (bar.getX(), bar.getBottom() + 1, w, 13), Justification::centred);
         }
         g.setColour (red.withAlpha (0.7f)); g.fillRect (bars.getX(), Y (pr.tpLimit), bars.getWidth(), 1.0f);

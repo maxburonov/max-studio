@@ -748,3 +748,21 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   ko'proq). drawWaveCrisp -> drawWaveSmooth: har jismoniy piksel peak'lari bitta to'ldirilgan Path (antialiasing,
   ekran piksellarida); bir pikselga < 512 sample to'g'ri kelsa ekrandagi qism fayldan o'qiladi (ClipView::peakReader,
   faqat ko'rinadigan qism, <= 4M sample), sample'dan ham kuchli zoom'da sample'lar orasi chiziq bilan tutashtiriladi.
+- 2026-11-05: Trek rangi: waveform siyohi kechagi holatga qaytdi (fromHSV (hue, sat*0.9+0.1, 0.16, 0.82), muted 0.45) -
+  bugun tunda deyarli qora / shaffofsiz qilingan edi. Tanilmagan treklarning to'q tasodifiy rangi 11-03 dan beri, o'zgarmadi.
+- 2026-11-05: "Arzon ko'rinish" (1x 3440x1440 monitorda asl piksellarda ko'rildi): matn tiniq, lekin 7-9 px yozuvlar
+  (BPM / GRID / KEY, REC..GROOVE, LUFS yorliqlari) 1x ekranda bir-biriga yopishadi, kulrang yorliqlar kontrasti past.
+  UI::fs (Common.h): 1x displeyda 11 px dan kichik matn kattalashadi (s' = 11 - (11 - s) * 0.4; 7.5 -> 9.6, 10 -> 10.6),
+  Retina'da o'zgarmaydi; 300+ FontOptions o'lchami shu orqali (sed). Dark tema text2 a8 -> b6, text3 70 -> 86.
+- 2026-11-05: So'rov: "umumiy dizaynni o'rganib chiq, umumiy ranglarimizni, belgilarni, shriftlarni o'xshat" (LP13).
+  Reja: Apple skrinshotlaridan o'lchash -> solishtirish jadvali (rasm) -> kod (palitra, tema, shrift, belgilar) -> build.
+- 2026-11-05: LP13 dizayn (Apple newsroom 2x rasm, canvas o'lchash): bar #272727, kapsula #444444, LCD #101010, trek sarlavhasi
+  #262626, M S / R I kapsulasi #404040 (harflar #bfbfbf), slayder chuquri #191919, yashil #48b15e; audio region tanasi = trek
+  rangi (#4544d7), to'lqin #c5c4fb (shu rang, to'yinganlik ~0.22, yorqinlik ~0.98). Kodda: juce_Fonts_mac.mm — JUCE'ning
+  sukut sans-serif'i = Mac tizim shrifti (SF Pro, bold = Semibold), Common.h'dagi Helvetica Neue tanlovi olib tashlandi;
+  LCD raqamlari tizim shriftida, raqamlar qat'iy kataklarda; control bar guruh kapsulalari qaytdi (#444444); trek sarlavhasida
+  20 px raqamli rang ustuni, nom oddiy qalinlikda; "Studio" (standart) palitra = LP13 ranglari, eski qiymatlar loyiha
+  ochilganda yangisiga o'tadi. Self-test hook "dropstems" (MAXSTUDIO_DROP=a|b|c). Solishtirish: scratchpad/lp13_compare.png.
+- 2026-11-05: T9 bilan birlashtirish (3-way: t9now asos): boshqa chatdagi UI::fs, text2/text3 kontrasti, 21 fayl qabul
+  qilindi. Klip to'lqini: boshqa chatda "kechagi qora siyoh"ga qaytarilgan edi; foydalanuvchining shu chatdagi so'nggi
+  talabi (LP13: tana = trek rangi, to'lqin och tus) bo'yicha och tus qoldirildi.

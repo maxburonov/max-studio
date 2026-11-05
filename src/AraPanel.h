@@ -77,7 +77,7 @@ public:
         auto head = getLocalBounds().removeFromTop (headerH);
         g.setColour (c.bg2); g.fillRect (head);
         g.setColour (c.line); g.fillRect (head.removeFromBottom (1));
-        g.setColour (c.text); g.setFont (FontOptions (12.0f, Font::bold));
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
         auto th = head.reduced (10, 0).withTrimmedRight (220);
         if (analysing)
         {
@@ -85,14 +85,14 @@ public:
             auto bar = st.removeFromRight (110).withSizeKeepingCentre (110, 6).toFloat();
             g.setColour (c.bg0); g.fillRoundedRectangle (bar, 3.0f);
             g.setColour (c.accent); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * jlimit (0.03f, 1.0f, progress)), 3.0f);
-            g.setColour (c.text2); g.setFont (FontOptions (11.0f));
+            g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawText ("Analysing audio  " + String (roundToInt (progress * 100.0f)) + "%", st.withTrimmedRight (8), Justification::centredRight);
-            g.setColour (c.text); g.setFont (FontOptions (12.0f, Font::bold));
+            g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
         }
         g.drawText (title, th, Justification::centredLeft, true);
         if (editor == nullptr)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (12.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
             g.drawText ("Select an audio clip and press Cmd+M", getLocalBounds().withTrimmedTop (headerH), Justification::centred);
         }
     }

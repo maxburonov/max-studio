@@ -92,7 +92,7 @@ public:
         g.setColour (c.bg0.withAlpha (0.55f)); g.fillRect (strip);
         if (hoverStrip && ! hasLoop())
         {
-            g.setColour (c.text3); g.setFont (FontOptions (9.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
             g.drawText ("drag here to draw a cycle", strip.reduced (8, 0), Justification::centredLeft);
         }
         if (hasLoop())
@@ -118,7 +118,7 @@ public:
                 if (band.getWidth() > 18.0f) { g.fillRect (x, band.getY() + 3.0f, 1.0f, band.getHeight() - 6.0f); g.fillRect (x + 2.0f, band.getY() + 3.0f, 1.0f, band.getHeight() - 6.0f); }
             if (band.getWidth() > 70.0f)
             {
-                g.setFont (FontOptions (8.5f, Font::bold));
+                g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
                 auto& ts2 = edit.tempoSequence;
                 auto bars = (ts2.toBeats (loop.getEnd()).inBeats() - ts2.toBeats (loop.getStart()).inBeats()) / 4.0;
                 g.drawText (on ? "CYCLE  " + String (bars, bars == std::floor (bars) ? 0 : 2) + " bars" : String ("cycle off"), band.reduced (10, 0), Justification::centred);
@@ -129,7 +129,7 @@ public:
         auto endSec = view.xToSec (getWidth());
         auto startBar = jmax (0, ts.toBarsAndBeats (te::TimePosition::fromSeconds (jmax (0.0, view.startSec))).bars);
         int stepBars = view.pxPerSec < 6 ? 8 : (view.pxPerSec < 14 ? 4 : (view.pxPerSec < 28 ? 2 : 1));
-        g.setFont (FontOptions (10.0f));
+        g.setFont (FontOptions (UI::fs (10.0f)));
         for (int bar = startBar; ; ++bar)
         {
             auto t = ts.toTime (te::tempo::BarsAndBeats { bar, {} }).inSeconds();
@@ -152,7 +152,7 @@ public:
             g.setColour (c.accent2);
             Path p; p.addTriangle (x - 4, 18, x + 4, 18, x, 24);
             g.fillPath (p);
-            g.setFont (FontOptions (9.5f, Font::bold));
+            g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
             g.drawText (m->getName(), (int) x + 6, 13, 120, 12, Justification::centredLeft);
         }
 
@@ -383,7 +383,7 @@ public:
     {
         track->state.addListener (this);
         addAndMakeVisible (nameLabel);
-        nameLabel.setFont (FontOptions (13.0f, Font::bold));
+        nameLabel.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         nameLabel.setInterceptsMouseClicks (false, false);
         for (auto* b : { &muteB, &soloB, &recB })
         {
@@ -481,6 +481,7 @@ public:
 
     te::Track* getTrack() const { return track.get(); }
     std::function<void()> onLayoutChanged;
+    static constexpr int numberW = 20;       // the numbered colour column on the left
 
     bool isFolder() const       { return dynamic_cast<te::FolderTrack*> (track.get()) != nullptr; }
 
@@ -495,17 +496,23 @@ public:
         g.fillAll (sel ? c.headerSel : (isFolder() ? c.bg2 : c.header));
         g.setColour (c.line);
         g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        // the track's number on a column in its colour (Logic Pro 13)
         g.setColour (col);
-        g.fillRect (indent, 0, 4, getHeight() - 1);
-        // M S and R A sit in two dark pill groups (Logic's header look)
+        g.fillRect (indent, 0, numberW, getHeight() - 1);
+        if (auto at = dynamic_cast<te::AudioTrack*> (track.get()); at != nullptr && getHeight() >= 22)
+        {
+            g.setColour (col.getPerceivedBrightness() > 0.72f ? Colour (0xff141414) : Colours::white);
+            g.setFont (FontOptions (UI::fs (numberW >= 20 ? 11.5f : 10.0f)));
+            g.drawText (String (at->getAudioTrackNumber()), Rectangle<int> (indent, 0, numberW, jmin (getHeight() - 1, 40)), Justification::centred);
+        }
+        // M S and R A sit in two pill groups (Logic Pro 13: #404040 capsules on the #262626 header)
         auto pill = [&] (Component& a, Component& b)
         {
             if (! a.isVisible()) return;
             auto r = a.getBounds().getUnion (b.isVisible() ? b.getBounds() : a.getBounds()).toFloat().expanded (1.5f, 1.0f);
-            g.setColour (Colours::black.withAlpha (ThemeManager::get().isLogicTheme() ? 0.22f : 0.35f));
+            if (ThemeManager::get().isLogicTheme()) g.setColour (Colours::black.withAlpha (0.22f));
+            else g.setColour (Colour (0xff404040));
             g.fillRoundedRectangle (r, 5.0f);
-            g.setColour (Colours::white.withAlpha (0.05f));
-            g.drawLine (r.getX() + 4, r.getBottom() - 0.5f, r.getRight() - 4, r.getBottom() - 0.5f, 1.0f);
         };
         pill (muteB, soloB);
         pill (recB, autoB);
@@ -520,7 +527,7 @@ public:
         {
             auto badge = Rectangle<float> (getWidth() - 22.0f, (float) getHeight() - 20.0f, 16.0f, 14.0f);
             g.setColour (Groups::colour (grp)); g.fillRoundedRectangle (badge, 3.0f);
-            g.setColour (Colours::black); g.setFont (FontOptions (9.5f, Font::bold));
+            g.setColour (Colours::black); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
             g.drawText (Groups::letter (grp), badge, Justification::centred);
         }
 
@@ -528,21 +535,22 @@ public:
         {
             bool open = view.collapsed.count (track->itemID) == 0;
             Path tri;
-            if (open) tri.addTriangle (indent + 12.0f, 14.0f, indent + 20.0f, 14.0f, indent + 16.0f, 19.0f);
-            else      tri.addTriangle (indent + 13.0f, 12.0f, indent + 13.0f, 20.0f, indent + 18.0f, 16.0f);
+            const float tx = (float) (indent + numberW + 4);
+            if (open) tri.addTriangle (tx, 14.0f, tx + 8.0f, 14.0f, tx + 4.0f, 19.0f);
+            else      tri.addTriangle (tx + 1.0f, 12.0f, tx + 1.0f, 20.0f, tx + 6.0f, 16.0f);
             g.setColour (c.text2); g.fillPath (tri);
             g.setColour (c.accent2);
-            g.setFont (FontOptions (10.0f));
+            g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (String (juce::CharPointer_UTF8 ("Folder \xc2\xb7 bus")), getLocalBounds().withTrimmedRight (8).withHeight (28), Justification::centredRight);
         }
         else if (TrackHelpers::roleOf (*track) == "rackChannel")
         {
-            g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText ("Rack", getLocalBounds().withTrimmedRight (8).withHeight (26), Justification::centredRight);
         }
         else if (auto inst = TrackHelpers::findInstrument (track.get()))
         {
-            g.setColour (c.text3); g.setFont (FontOptions (10.0f));
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText (inst->getName(), getLocalBounds().withTrimmedRight (8).withHeight (26), Justification::centredRight, true);
         }
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()); at != nullptr && at->isFrozen (te::Track::anyFreeze))
@@ -554,7 +562,7 @@ public:
             g.setColour (Colour (0xff7fc8ff).withAlpha (0.12f)); g.fillRect (tagArea);
             auto tag = tagArea.removeFromRight (56).withSizeKeepingCentre (54, 14).toFloat();
             g.setColour (Colour (0xff7fc8ff)); g.fillRoundedRectangle (tag, 3.0f);
-            g.setColour (Colour (0xff10202c)); g.setFont (FontOptions (8.5f, Font::bold));
+            g.setColour (Colour (0xff10202c)); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
             g.drawText ("FROZEN", tag, Justification::centred);
         }
     }
@@ -591,7 +599,7 @@ public:
             paramBox.setBounds (row);
         }
         autoB.setToggleState (autoH > 0, dontSendNotification);
-        auto r = full.withTrimmedLeft (indent + (isFolder() ? 24 : 12)).reduced (0, 6);
+        auto r = full.withTrimmedLeft (indent + numberW + (isFolder() ? 18 : 8)).reduced (0, 6);
         auto small = full.getHeight() < 50;
         // the icon: its own column, centred on the track, growing with the track height
         {
@@ -603,7 +611,7 @@ public:
         if (small) r = r.withSizeKeepingCentre (r.getWidth(), 18);
         auto nameRow = r.removeFromTop (18);
         nameLabel.setBounds (nameRow.withTrimmedRight (60));
-        nameLabel.setFont (FontOptions (small ? 11.5f : 13.0f, Font::bold));
+        nameLabel.setFont (FontOptions (UI::fs (small ? 11.5f : 13.0f)));      // Logic Pro 13: track names in the regular weight
         if (small) { muteB.setVisible (false); soloB.setVisible (false); recB.setVisible (false); autoB.setVisible (false); volume.setVisible (false); pan.setVisible (false); return; }
         muteB.setVisible (true); soloB.setVisible (true); recB.setVisible (! isFolder()); autoB.setVisible (! isFolder()); volume.setVisible (true);
         r.removeFromTop (6);
@@ -627,7 +635,7 @@ public:
             if (TrackHelpers::findInstrument (at) != nullptr)
                 project.routeMidiTo (at);
 
-        if (isFolder() && e.x < depthOf (*track) * 14 + 24 && e.y < 28)
+        if (isFolder() && e.x < depthOf (*track) * 14 + numberW + 18 && e.y < 28)
         {
             if (view.collapsed.count (track->itemID)) view.collapsed.erase (track->itemID);
             else view.collapsed.insert (track->itemID);
@@ -636,7 +644,7 @@ public:
         }
 
         if (e.mods.isPopupMenu()) showMenu();
-        else if (e.x < 6) showPalette();          // the colour strip
+        else if (e.x < depthOf (*track) * 14 + numberW) showPalette();          // the colour column
         dragStartH = getHeight();
     }
 
@@ -1125,16 +1133,14 @@ public:
         bool muted = clip->isMuted();
         auto r = getLocalBounds().toFloat().reduced (0.5f, 0.5f);
         const float rad = 5.0f;
-        // solid colours, no glassy gradient and no glow: body = the track colour deep (about 40 % brightness),
-        // header = the full track colour, waveform = a light tint of it; selected = brighter body + a 2 px outline;
-        // muted = desaturated
-        // Logic Pro regions: the body IS the track colour (a little deeper), the name bar a touch lighter, and the
-        // waveform / notes drawn dark on it; selected = lighter body + white outline; muted = grey
+        // regions as in Logic: the body IS the track colour, the name written straight on it (white), the
+        // waveform / notes a very light tint of the colour (so they read as lit); selected = a lighter body and a
+        // light name bar with dark text; muted = grey
         auto hue = col.getHue(), sat = col.getSaturation();
         auto bright = col.getBrightness();
-        auto headCol = muted ? Colour::greyLevel (0.42f) : col.withBrightness (jmin (1.0f, bright * 1.06f + 0.04f));
-        auto bodyCol = muted ? Colour::greyLevel (selected ? 0.40f : 0.32f)
-                             : Colour::fromHSV (hue, jmin (1.0f, sat * 1.02f), jlimit (0.42f, 0.97f, bright * (selected ? 1.0f : 0.88f)), 1.0f);
+        auto bodyCol = muted ? Colour::greyLevel (selected ? 0.36f : 0.30f)
+                             : (selected ? col.withBrightness (jmin (1.0f, bright * 1.12f + 0.04f)) : col);
+        auto headCol = muted ? bodyCol : (selected ? Colour::fromHSV (hue, jmin (0.28f, sat * 0.35f), 1.0f, 1.0f) : bodyCol);
         g.setColour (bodyCol);
         g.fillRoundedRectangle (r, rad);
 
@@ -1147,7 +1153,7 @@ public:
         }
         Colour titleInk = headCol.getPerceivedBrightness() > 0.6f ? Colour (0xff181818) : Colour (0xfff4f5f8);
         g.setColour (titleInk);
-        g.setFont (FontOptions (10.0f, Font::bold));
+        g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         auto label = clip->getName();
         if (clip->state.hasProperty (IDs::patternId)) label = String (juce::CharPointer_UTF8 ("\xe2\x96\xa6 ")) + label;
         if (auto w = dynamic_cast<te::WaveAudioClip*> (clip.get()); w != nullptr && w->hasAnyTakes())
@@ -1168,23 +1174,23 @@ public:
                 badge << (badge.isEmpty() ? "" : "  ") << "WARP";
             if (badge.isNotEmpty() && title.getWidth() > 90)
             {
-                auto bw = (float) GlyphArrangement::getStringWidthInt (FontOptions (9.5f, Font::bold), badge) + 10.0f;
+                auto bw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (9.5f), Font::bold), badge) + 10.0f;
                 auto br = title.removeFromRight (bw).reduced (1.0f, 1.5f).translated (-2.0f, 0.0f);
                 badgeRect = br;
                 g.setColour (Colours::black.withAlpha (0.55f));
                 g.fillRoundedRectangle (br, 3.0f);
                 g.setColour (gainDb > 0.05f ? Colour (0xffffd27a) : Colours::white);
-                g.setFont (FontOptions (9.5f, Font::bold));
+                g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
                 g.drawText (badge, br, Justification::centred);
                 g.setColour (titleInk);
-                g.setFont (FontOptions (10.0f, Font::bold));
+                g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             }
         }
         g.drawText (label, title.reduced (5, 0).toNearestInt(), Justification::centredLeft, true);
 
         auto body = r.reduced (2, 2);
-        // crisp: a near-black of the clip's own hue, fully opaque, on a brighter body (it looked washed out)
-        auto ink = muted ? Colours::black.withAlpha (0.55f) : Colour::fromHSV (hue, jmin (1.0f, sat * 0.7f + 0.3f), 0.09f, 1.0f);
+        // the waveform / notes: a very light tint of the track colour (Logic Pro 13: body #4544d7 -> wave #c5c4fb)
+        auto ink = muted ? Colour::greyLevel (0.72f) : Colour::fromHSV (hue, jmin (0.22f, sat * 0.30f), 0.98f, 1.0f);
 
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {
@@ -1305,7 +1311,7 @@ public:
         {
             auto box = (mode == Mode::stretchEnd ? getLocalBounds().toFloat().removeFromRight (70) : getLocalBounds().toFloat().removeFromLeft (74).withTrimmedLeft (4.0f)).removeFromTop (16).translated (-4, 18);
             g.setColour (Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (box, 4.0f);
-            g.setColour (Colours::white); g.setFont (FontOptions (10.0f, Font::bold));
+            g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x87\xa2 ")) + String (1.0 / stretchRatio, 2) + "x", box, Justification::centred);
         }
         if (slipping)
@@ -1317,13 +1323,13 @@ public:
             auto box = getLocalBounds().toFloat().removeFromRight (96).removeFromTop (16).translated (-4, 18);
             g.setColour (Colours::black.withAlpha (0.6f));
             g.fillRoundedRectangle (box, 4.0f);
-            g.setColour (Colours::white); g.setFont (FontOptions (10.0f, Font::bold));
+            g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.drawText (txt, box, Justification::centred);
         }
 
         auto ob = getLocalBounds().toFloat().reduced (selected ? 1.0f : 0.5f);
         g.setColour (selected ? Colours::white : bodyCol.darker (0.5f));
-        g.drawRoundedRectangle (ob, rad, selected ? 2.0f : 1.0f);
+        g.drawRoundedRectangle (UI::crisp (ob), rad, selected ? 2.0f : 1.0f);
     }
 
     void mouseDown (const MouseEvent& e) override
@@ -1873,7 +1879,7 @@ private:
         if (n == 0 && ! isMouseOver (false)) return;            // empty: only shows when the mouse is on the clip
         auto big = getHeight() >= 60;
         auto text = n > 0 ? "FX " + String (n) : String ("+ FX");
-        auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (big ? 11.0f : 9.5f, Font::bold), text) + (big ? 16.0f : 12.0f);
+        auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (big ? 11.0f : 9.5f), Font::bold), text) + (big ? 16.0f : 12.0f);
         fxChip = Rectangle<float> ((float) getWidth() - w - 5.0f, titleHeight() + 4.0f, w, big ? 20.0f : 15.0f);
         if (n > 0)
         {
@@ -1886,7 +1892,7 @@ private:
             g.setColour (Colours::black.withAlpha (over ? 0.55f : 0.35f)); g.fillRoundedRectangle (fxChip, 5.0f);
             g.setColour (Colours::white.withAlpha (0.8f));
         }
-        g.setFont (FontOptions (big ? 11.0f : 9.5f, Font::bold));
+        g.setFont (FontOptions (UI::fs (big ? 11.0f : 9.5f), Font::bold));
         g.drawText (text, fxChip, Justification::centred);
     }
 
@@ -1993,7 +1999,7 @@ private:
             auto box = Rectangle<float> (x + 8.0f, th + 4.0f, 168.0f, 31.0f);
             if (box.getRight() > getWidth()) box.setX (x - 176.0f);
             g.setColour (Colour (0xf0202226)); g.fillRoundedRectangle (box, 4.0f);
-            g.setColour (Colours::white); g.setFont (FontOptions (10.0f));
+            g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (10.0f)));
             for (int i = 0; i < lines.size(); ++i) g.drawText (lines[i], box.reduced (6.0f, 3.0f).withHeight (13.0f).translated (0.0f, 13.0f * (float) i), Justification::centredLeft);
         }
         // the markers: a line over the whole waveform with a grip at the top; moved = orange, anchor = faint
@@ -2018,7 +2024,7 @@ private:
             g.setColour (col.withAlpha (moved || hot ? 1.0f : 0.75f)); g.fillRoundedRectangle (grip, 2.5f);
         }
         // stretch amount of every segment, e.g. 1.06x (shown when it isn't 1.00x)
-        g.setFont (FontOptions (9.0f, Font::bold));
+        g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
         for (int i = 0; i + 1 < ms.size(); ++i)
         {
             auto srcLen = (ms[i + 1]->sourceTime - ms[i]->sourceTime).inSeconds();
@@ -2329,7 +2335,7 @@ private:
         auto col = kind == Take::Kind::vol ? Colour (0xff6fe36f) : kind == Take::Kind::pan ? Colour (0xffe3c26f) : Colour (0xff6fc8e3);
         g.setColour (Colours::black.withAlpha (0.18f));
         g.fillRect (a);
-        g.setFont (FontOptions (9.5f, Font::bold));
+        g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
         g.setColour (col);
         g.drawText (Take::nameOf (kind), a.reduced (4.0f, 1.0f).toNearestInt(), Justification::topRight);
 
@@ -2839,7 +2845,7 @@ public:
             auto col = TrackHelpers::colourOf (*track);
             g.setColour (col.withAlpha (0.35f)); g.fillRoundedRectangle (r, 4.0f);
             g.setColour (col); g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.5f);
-            g.setColour (Colours::white.withAlpha (0.85f)); g.setFont (FontOptions (10.5f, Font::bold));
+            g.setColour (Colours::white.withAlpha (0.85f)); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
             g.drawText ("MIDI", r.reduced (6, 2), Justification::topLeft);
         }
         if (view.hasMarquee() && view.marqueeTracks.count (track->itemID))
@@ -3176,9 +3182,9 @@ public:
         {
             g.setColour (P().header);
             g.fillRect (tempoHeader);
-            g.setColour (P().text); g.setFont (FontOptions (12.0f, Font::bold));
+            g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
             g.drawText ("Tempo", tempoHeader.reduced (14, 0).withTrimmedTop (18), Justification::centredLeft);
-            g.setColour (P().text3); g.setFont (FontOptions (10.0f));
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f)));
             g.drawText ("Signature", tempoHeader.reduced (14, 0).withHeight (18), Justification::centredLeft);
             g.drawText (String ("click: add  |  Alt-click: delete"), tempoHeader.reduced (14, 0).withTrimmedTop (18), Justification::centredRight);
             g.setColour (P().line); g.fillRect (tempoHeader.withTop (tempoHeader.getBottom() - 1));
@@ -3186,7 +3192,7 @@ public:
         if (! arrangerHeader.isEmpty())
         {
             g.setColour (P().header.darker (0.1f)); g.fillRect (arrangerHeader);
-            g.setColour (P().text2); g.setFont (FontOptions (11.0f, Font::bold));
+            g.setColour (P().text2); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
             g.drawText ("Arranger", arrangerHeader.reduced (14, 0), Justification::centredLeft);
             g.setColour (P().line); g.fillRect (arrangerHeader.withTop (arrangerHeader.getBottom() - 1));
         }
@@ -3194,7 +3200,7 @@ public:
         {
             g.setColour (P().header);
             g.fillRect (chordHeader);
-            g.setColour (P().text); g.setFont (FontOptions (12.0f, Font::bold));
+            g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
             g.drawText ("Chords", chordHeader.reduced (14, 0), Justification::centredLeft);
             g.setColour (P().line); g.fillRect (chordHeader.withTop (chordHeader.getBottom() - 1));
         }
