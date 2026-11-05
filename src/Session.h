@@ -115,7 +115,7 @@ struct PluginChoice
             list.add (pc);
         };
 
-        addBuiltIn (ChannelEQPlugin::xmlTypeName,      "Channel EQ",     "EQ", false);
+        addBuiltIn (ChannelEQPlugin::xmlTypeName,      "Max EQ",         "EQ", false);
         addBuiltIn (te::EqualiserPlugin::xmlTypeName,  "MS EQ",          "EQ", false);
         addBuiltIn (te::CompressorPlugin::xmlTypeName, "MS Compressor",  "Compressor", false);
         addBuiltIn (te::ReverbPlugin::xmlTypeName,     "MS Reverb",      "Reverb", false);

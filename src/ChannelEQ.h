@@ -2,7 +2,7 @@
 #include "Common.h"
 
 //==============================================================================
-// Max Studio Channel EQ. 8 bands, each with its own shape (Bell, Low / High Shelf, Low / High Cut 6-48 dB/oct, Notch,
+// Max EQ (Max Studio's own channel EQ). 8 bands, each with its own shape (Bell, Low / High Shelf, Low / High Cut 6-48 dB/oct, Notch,
 // Band Pass, Tilt Shelf), stereo placement (Stereo / Left / Right / Mid / Side) and mode:
 //   Static   - a plain filter;
 //   Dynamic  - the band's gain moves by up to Range when its own frequencies go over Threshold;
@@ -14,7 +14,7 @@ namespace ChannelEQ
     enum Shape { bell, lowShelf, highShelf, lowCut, highCut, notch, bandPass, tiltShelf };
     enum Stereo { stereo, left, right, mid, side };
     enum Mode { staticMode, dynamicMode, spectralMode };
-    constexpr int numBands = 8, numShapes = 8;
+    constexpr int numBands = 24, numShapes = 8;     // up to 24 bands; a band is added where you double-click
 
     inline const char* shapeName (int s)
     {
@@ -26,7 +26,7 @@ namespace ChannelEQ
     inline bool isCut (int shape)   { return shape == lowCut || shape == highCut; }
     inline bool hasGain (int shape) { return shape == bell || shape == lowShelf || shape == highShelf || shape == tiltShelf; }
     inline bool hasQ (int shape)    { return shape != tiltShelf; }
-    inline int defaultShape (int band) { const int s[] = { lowCut, lowShelf, bell, bell, bell, bell, highShelf, highCut }; return s[jlimit (0, 7, band)]; }
+    inline int defaultShape (int band) { const int s[] = { lowCut, lowShelf, bell, bell, bell, bell, highShelf, highCut }; return band < 8 ? s[band] : (int) bell; }
 
     struct BandParams
     {
@@ -56,7 +56,8 @@ namespace ChannelEQ
             case 4:               b.freq = 2000.0f;  b.q = 1.0f;  break;
             case 5:               b.freq = 5000.0f;  b.q = 1.0f;  break;
             case 6:               b.freq = 10000.0f; b.q = 0.71f; break;
-            default: b.on = false; b.freq = 18000.0f; b.q = 0.71f; b.slope = 2; break;
+            case 7:  b.on = false; b.freq = 18000.0f; b.q = 0.71f; b.slope = 2; break;
+            default: b.on = false; b.freq = 1000.0f;  b.q = 1.0f; break;
         }
         return b;
     }
@@ -528,7 +529,7 @@ namespace ChannelEQ
 class ChannelEQPlugin : public te::Plugin
 {
 public:
-    static const char* getPluginName() { return "Channel EQ"; }
+    static const char* getPluginName() { return "Max EQ"; }
     static const char* xmlTypeName;
 
     ChannelEQPlugin (te::PluginCreationInfo info) : Plugin (info)
@@ -558,6 +559,8 @@ public:
             v.shape.referTo (state, id + "shape", um, d.shape);
             v.stereo.referTo (state, id + "stereo", um, 0);
             v.mode.referTo (state, id + "mode", um, 0);
+            v.used.referTo (state, id + "used", um, false);
+            if (! state.hasProperty (id + "used") && state.hasProperty (id + "on")) v.used.setValue (true, nullptr);   // saved before bands could be added
             auto& p = params[(size_t) b];
             p.on = addParam (id + "on", nm + " On", { 0.0f, 1.0f, 1.0f }, [] (float x) { return x > 0.5f ? String ("On") : String ("Off"); }, [] (const String& s) { return s.containsIgnoreCase ("on") ? 1.0f : 0.0f; });
             p.freq = addParam (id + "freq", nm + " Frequency", logRange (20.0f, 20000.0f), hz, hzIn);
@@ -605,7 +608,7 @@ public:
         for (int b = 0; b < ChannelEQ::numBands; ++b)
         {
             const auto& v = values[(size_t) b];
-            if (v.on.get() > 0.5f && v.mode.get() == ChannelEQ::spectralMode && ChannelEQ::hasGain (v.shape.get())) return true;
+            if (v.used.get() && v.on.get() > 0.5f && v.mode.get() == ChannelEQ::spectralMode && ChannelEQ::hasGain (v.shape.get())) return true;
         }
         return false;
     }
@@ -625,7 +628,7 @@ public:
         const auto& p = params[(size_t) b];
         const auto& v = values[(size_t) b];
         ChannelEQ::BandParams x;
-        x.on = p.on->getCurrentValue() > 0.5f;
+        x.on = v.used.get() && p.on->getCurrentValue() > 0.5f;
         x.shape = jlimit (0, ChannelEQ::numShapes - 1, v.shape.get());
         x.freq = p.freq->getCurrentValue();
         x.gainDb = p.gain->getCurrentValue();
@@ -657,12 +660,24 @@ public:
         core.process (chans, nch, rc.bufferNumSamples);
         if (mode == 1) feed (chans, nch, rc.bufferNumSamples);          // post
         for (int b = 0; b < ChannelEQ::numBands; ++b) dynNow[(size_t) b] = core.dynamicNow (b);
+        for (int c = 0; c < nch; ++c)
+        {
+            float pk = 0; for (int i = 0; i < rc.bufferNumSamples; ++i) pk = jmax (pk, std::abs (chans[c][i]));
+            outPeak[(size_t) c] = jmax (pk, outPeak[(size_t) c].load() * 0.92f);
+        }
+        if (nch == 1) outPeak[1] = outPeak[0].load();
         autoGainNow = core.autoGainDb();
     }
 
     void restorePluginStateFromValueTree (const ValueTree& v) override
     {
-        for (auto& x : values) te::copyPropertiesToCachedValues (v, x.on, x.freq, x.gain, x.q, x.slope, x.threshold, x.range, x.shape, x.stereo, x.mode);
+        for (int b = 0; b < ChannelEQ::numBands; ++b)
+        {
+            auto& x = values[(size_t) b];
+            te::copyPropertiesToCachedValues (v, x.on, x.freq, x.gain, x.q, x.slope, x.threshold, x.range, x.shape, x.stereo, x.mode, x.used);
+            const String id ("b" + String (b));
+            if (! v.hasProperty (id + "used") && v.hasProperty (id + "on")) x.used.setValue (true, nullptr);
+        }
         te::copyPropertiesToCachedValues (v, outputValue, autoGainValue);
         for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
     }
@@ -675,6 +690,101 @@ public:
     std::atomic<int> soloBand { -1 };               // band solo: hear only what this band works on
     std::array<std::atomic<float>, ChannelEQ::numBands> dynNow {};
     std::atomic<float> autoGainNow { 0.0f };
+    std::array<std::atomic<float>, 2> outPeak {};
+
+    //==========================================================================
+    // bands: added where you double-click, removed with the panel's x (they keep their slot, so automation stays put)
+    int addBand (float freq, float gainDb)
+    {
+        for (int b = 0; b < ChannelEQ::numBands; ++b)
+        {
+            auto& v = values[(size_t) b];
+            if (v.used.get()) continue;
+            auto& p = params[(size_t) b];
+            const int shape = freq < 32.0f ? ChannelEQ::lowCut : freq > 15000.0f ? ChannelEQ::highCut : ChannelEQ::bell;
+            v.used = true; v.shape = shape; v.stereo = 0; v.mode = 0;
+            p.on->setParameter (1.0f, sendNotification);
+            p.freq->setParameter (jlimit (20.0f, 20000.0f, freq), sendNotification);
+            p.gain->setParameter (ChannelEQ::isCut (shape) ? 0.0f : jlimit (-24.0f, 24.0f, gainDb), sendNotification);
+            p.q->setParameter (ChannelEQ::isCut (shape) ? 0.71f : 1.0f, sendNotification);
+            p.slope->setParameter (2.0f, sendNotification);
+            p.threshold->setParameter (-24.0f, sendNotification);
+            p.range->setParameter (-6.0f, sendNotification);
+            return b;
+        }
+        return -1;
+    }
+    void removeBand (int b)
+    {
+        if (b < 0 || b >= ChannelEQ::numBands) return;
+        values[(size_t) b].used = false;
+        if (soloBand.load() == b) soloBand = -1;
+    }
+    int bandsInUse() const { int n = 0; for (auto& v : values) n += v.used.get() ? 1 : 0; return n; }
+
+    // presets: a few starting points (each band: shape, freq, gain, Q)
+    struct PresetBand { int shape; float freq, gain, q; };
+    struct Preset { const char* name; std::vector<PresetBand> bands; };
+    static const std::vector<Preset>& presets()
+    {
+        using S = ChannelEQ::Shape;
+        static const std::vector<Preset> p {
+            { "Flat", {} },
+            { "Vocal Air",      { { S::lowCut, 90, 0, 0.71f }, { S::bell, 300, -2.5f, 1.2f }, { S::bell, 3200, 2.0f, 0.9f }, { S::highShelf, 11000, 3.0f, 0.71f } } },
+            { "Vocal Presence", { { S::lowCut, 100, 0, 0.71f }, { S::bell, 450, -2.0f, 1.4f }, { S::bell, 2500, 3.0f, 1.0f }, { S::bell, 7500, -1.5f, 3.0f } } },
+            { "De-Mud",         { { S::bell, 280, -3.5f, 1.3f }, { S::bell, 500, -2.0f, 1.6f } } },
+            { "Kick Punch",     { { S::lowCut, 30, 0, 0.71f }, { S::bell, 60, 3.5f, 1.2f }, { S::bell, 380, -4.0f, 1.8f }, { S::bell, 3500, 3.0f, 1.4f } } },
+            { "Bass Tight",     { { S::lowCut, 35, 0, 0.71f }, { S::lowShelf, 90, 2.0f, 0.71f }, { S::bell, 250, -3.0f, 1.2f }, { S::bell, 900, 1.5f, 1.0f } } },
+            { "Acoustic Guitar",{ { S::lowCut, 80, 0, 0.71f }, { S::bell, 220, -3.0f, 1.0f }, { S::bell, 5000, 2.0f, 0.8f }, { S::highShelf, 12000, 2.0f, 0.71f } } },
+            { "Master Sheen",   { { S::lowCut, 25, 0, 0.71f }, { S::tiltShelf, 900, 1.0f, 0.71f }, { S::highShelf, 14000, 1.5f, 0.71f } } },
+            { "Telephone",      { { S::lowCut, 400, 0, 0.71f }, { S::bell, 1500, 6.0f, 1.0f }, { S::highCut, 3500, 0, 0.71f } } },
+        };
+        return p;
+    }
+    void loadPreset (int index)
+    {
+        const auto& ps = presets();
+        if (index < 0 || index >= (int) ps.size()) return;
+        edit.getUndoManager().beginNewTransaction (String ("Max EQ Preset: ") + ps[(size_t) index].name);
+        for (int b = 0; b < ChannelEQ::numBands; ++b) removeBand (b);
+        for (auto& pb : ps[(size_t) index].bands)
+        {
+            const int b = addBand (pb.freq, pb.gain);
+            if (b < 0) break;
+            values[(size_t) b].shape = pb.shape;
+            params[(size_t) b].gain->setParameter (pb.gain, sendNotification);
+            params[(size_t) b].q->setParameter (pb.q, sendNotification);
+        }
+        state.setProperty ("presetName", ps[(size_t) index].name, getUndoManager());
+    }
+
+    // A / B: two settings to compare; switching keeps the other one
+    void switchAB (int slot)
+    {
+        const int cur = (int) state.getProperty ("abSlot", 0);
+        if (slot == cur) return;
+        auto snapshot = [this]
+        {
+            DynamicObject::Ptr o = new DynamicObject();
+            for (int i = 0; i < state.getNumProperties(); ++i)
+            {
+                auto id = state.getPropertyName (i);
+                if (id.toString().startsWith ("ab") || id.toString() == "presetName" || id.toString() == "analyzerMode") continue;
+                o->setProperty (id, state.getProperty (id));
+            }
+            return JSON::toString (var (o.get()), true);
+        };
+        state.setProperty (cur == 0 ? "abA" : "abB", snapshot(), nullptr);
+        auto other = JSON::parse (state.getProperty (slot == 0 ? "abA" : "abB").toString());
+        if (auto* obj = other.getDynamicObject())
+        {
+            edit.getUndoManager().beginNewTransaction ("Max EQ A / B");
+            for (int b = 0; b < ChannelEQ::numBands; ++b) values[(size_t) b].used = false;
+            for (auto& nv : obj->getProperties()) state.setProperty (nv.name, nv.value, getUndoManager());
+            for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
+        }
+        state.setProperty ("abSlot", slot, nullptr);
+    }
     AbstractFifo fifo { 1 << 15 };
     std::vector<float> fifoData = std::vector<float> ((size_t) (1 << 15));
     int readAnalyzer (float* dest, int max)
@@ -687,7 +797,7 @@ public:
 
     std::unique_ptr<EditorComponent> createEditor() override;
 
-    struct Values { CachedValue<float> on, freq, gain, q, slope, threshold, range; CachedValue<int> shape, stereo, mode; };
+    struct Values { CachedValue<float> on, freq, gain, q, slope, threshold, range; CachedValue<int> shape, stereo, mode; CachedValue<bool> used; };
     struct Params { te::AutomatableParameter::Ptr on, freq, gain, q, slope, threshold, range; };
     std::array<Values, ChannelEQ::numBands> values;
     std::array<Params, ChannelEQ::numBands> params;
@@ -708,7 +818,7 @@ private:
         void valueTreePropertyChanged (ValueTree&, const Identifier& id) override
         {
             auto s = id.toString();
-            if (! (s.endsWith ("mode") || s.endsWith ("on") || s.endsWith ("shape"))) return;
+            if (! (s.endsWith ("mode") || s.endsWith ("on") || s.endsWith ("shape") || s.endsWith ("used"))) return;
             const bool now = owner.usesSpectral();
             if (now == owner.lastLatency) return;
             owner.lastLatency = now;
@@ -740,10 +850,92 @@ private:
 inline const char* ChannelEQPlugin::xmlTypeName = "MaxChannelEQ";
 
 //==============================================================================
-// The Channel EQ window: the bands' switches on top (right-click: shape, slope, stereo, Static / Dynamic / Spectral,
-// solo), a big graph (drag a point: left / right = frequency, up / down = gain, wheel or Option-drag = Q; double-click =
-// on / off), the analyzer behind it, a Dynamic / Spectral band's range and live movement, and the numbers below
-// (drag up / down, double-click = default)
+// The Channel EQ window (2026 look: near-black, rounded cards, colour only on the bands).
+// No row of band switches: double-click the graph to add a band (up to 24) where you want it, click a point to pick it -
+// a small bar appears over it (on / off, shape, mode, stereo, solo, remove) - drag it (left / right = frequency,
+// up / down = gain; wheel or Option-drag = Q). The picked band's knobs sit below, the output on the right.
+namespace EQLook
+{
+    const Colour bg (0xff09090a), card (0xff121213), card2 (0xff171718), line (0x12ffffff), text (0xffececee), dim (0xff8c8c92), faint (0xff5a5a60);
+    inline Colour bandColour (int b)
+    {
+        const uint32 c[] = { 0xffff5a6e, 0xffff9a4a, 0xffffd23f, 0xff4fe07a, 0xff2fd6b4, 0xff38b6ff, 0xff9b7bff, 0xffef62e6 };
+        return Colour (c[(size_t) (jmax (0, b) % 8)]);
+    }
+    inline Font caps (float size, float spacing = 0.22f)
+    {
+        Font f (FontOptions (UI::fs (size), Font::bold));
+        f.setExtraKerningFactor (spacing);
+        return f;
+    }
+    inline void cardFill (Graphics& g, Rectangle<float> r, float radius, Colour fill = card)
+    {
+        g.setColour (fill); g.fillRoundedRectangle (r, radius);
+        g.setColour (Colour (line)); g.drawRoundedRectangle (r.reduced (0.5f), radius, 1.0f);
+    }
+    // a pill-shaped group of choices; returns the rectangles of the items
+    inline Array<Rectangle<float>> segmented (Graphics& g, Rectangle<float> r, const StringArray& items, int on, Colour onTint = Colours::white)
+    {
+        cardFill (g, r, 10.0f, Colour (0x0affffff));
+        Array<Rectangle<float>> out;
+        auto in = r.reduced (2.0f);
+        float total = 0; Array<float> w;
+        for (auto& s : items) { auto x = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.5f)), s) + 22.0f; w.add (x); total += x; }
+        const float k = jmin (1.0f, in.getWidth() / jmax (1.0f, total));
+        float x = in.getX();
+        for (int i = 0; i < items.size(); ++i)
+        {
+            auto ir = Rectangle<float> (x, in.getY(), w[i] * k, in.getHeight());
+            if (i == on)
+            {
+                g.setColour (onTint.withAlpha (0.13f)); g.fillRoundedRectangle (ir, 8.0f);
+                g.setColour (onTint.withAlpha (0.28f)); g.drawRoundedRectangle (ir.reduced (0.5f), 8.0f, 1.0f);
+            }
+            g.setColour (i == on ? text : dim); g.setFont (FontOptions (UI::fs (11.5f), i == on ? Font::bold : Font::plain));
+            g.drawText (items[i], ir, Justification::centred, false);
+            out.add (ir);
+            x += w[i] * k;
+        }
+        return out;
+    }
+    // a ring knob: dotted scale, a lit arc in its colour, a dark body and a white pointer
+    inline void knob (Graphics& g, Rectangle<float> area, const String& label, const String& value, float frac, Colour col, bool enabled = true)
+    {
+        auto top = area.removeFromTop (area.getWidth());
+        const auto c = top.getCentre();
+        const float r = top.getWidth() * 0.5f - 2.0f;
+        const float a0 = MathConstants<float>::pi * 1.25f, a1 = MathConstants<float>::pi * 2.75f;
+        const float ang = a0 + (a1 - a0) * jlimit (0.0f, 1.0f, frac);
+        auto at = [&] (float a, float rr) { return Point<float> (c.x + rr * std::sin (a), c.y - rr * std::cos (a)); };
+        const auto lit = enabled ? col : faint;
+        for (int k = 0; k <= 24; ++k)
+        {
+            const float a = a0 + (a1 - a0) * (float) k / 24.0f;
+            g.setColour (a <= ang + 0.001f ? lit.withAlpha (0.9f) : Colour (0xff2c2c2f));
+            g.drawLine (Line<float> (at (a, r - 1.0f), at (a, r + 1.5f)), 1.4f);
+        }
+        Path track; track.addCentredArc (c.x, c.y, r - 7.0f, r - 7.0f, 0.0f, a0, a1, true);
+        g.setColour (Colour (0xff232325)); g.strokePath (track, PathStrokeType (4.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        Path arc; arc.addCentredArc (c.x, c.y, r - 7.0f, r - 7.0f, 0.0f, a0, ang, true);
+        if (enabled)
+        {
+            g.setColour (lit.withAlpha (0.25f)); g.strokePath (arc, PathStrokeType (8.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+        g.setColour (lit); g.strokePath (arc, PathStrokeType (4.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        const float br = r - 14.0f;
+        g.setGradientFill (ColourGradient (Colour (0xff2a2a2d), c.x - br * 0.4f, c.y - br * 0.5f, Colour (0xff111113), c.x + br * 0.6f, c.y + br, true));
+        g.fillEllipse (Rectangle<float> (br * 2, br * 2).withCentre (c));
+        g.setColour (Colours::white.withAlpha (0.10f)); g.drawEllipse (Rectangle<float> (br * 2, br * 2).withCentre (c), 1.0f);
+        g.setColour (enabled ? Colours::white : faint);
+        g.drawLine (Line<float> (c, at (ang, br * 0.82f)), 2.2f);
+        area.removeFromTop (4);
+        g.setColour (faint); g.setFont (caps (8.5f, 0.18f));
+        g.drawText (label, area.removeFromTop (12), Justification::centred, false);
+        g.setColour (enabled ? text : faint); g.setFont (FontOptions (UI::fs (12.5f)));
+        g.drawText (value, area.removeFromTop (16), Justification::centred, false);
+    }
+}
+
 class ChannelEQEditor : public te::Plugin::EditorComponent, private Timer
 {
 public:
@@ -751,8 +943,10 @@ public:
     {
         plugin.analyzerWanted = true;
         plugin.analyzerMode = jlimit (0, 2, (int) plugin.state.getProperty ("analyzerMode", 1));
-        setSize (900, 470);
-        constrainer.setMinimumSize (660, 380);
+        setWantsKeyboardFocus (true);
+        setSize (1084, 624);
+        constrainer.setMinimumSize (820, 520);
+        for (int b = 0; b < ChannelEQ::numBands; ++b) if (plugin.values[(size_t) b].used.get()) { selected = b; break; }
         startTimerHz (30);
     }
     ~ChannelEQEditor() override { plugin.analyzerWanted = false; plugin.soloBand = -1; }
@@ -760,115 +954,105 @@ public:
     bool allowWindowResizing() override                         { return true; }
     ComponentBoundsConstrainer* getBoundsConstrainer() override { return &constrainer; }
 
-    static Colour bandColour (int b)
-    {
-        const uint32 c[] = { 0xffe0485a, 0xffe8843a, 0xffe2bd2a, 0xff3cc864, 0xff1fd3ae, 0xff20a8e0, 0xff8a63ec, 0xffd94fd6 };
-        return Colour (c[jlimit (0, 7, b)]);
-    }
+    int selected = -1;
 
     void resized() override
     {
         auto r = getLocalBounds();
-        header = r.removeFromTop (38);
-        strip = r.removeFromBottom (108);
-        graph = r.reduced (10, 6);
-        auto hb = header.reduced (10, 6);
-        outputCell = hb.removeFromRight (110);
-        hb.removeFromRight (6);
-        autoGainButton = hb.removeFromRight (80);
-        hb.removeFromRight (6);
-        analyzerButton = hb.removeFromRight (104);
-        hb.removeFromRight (10);
-        cols.clear();
-        const int w = hb.getWidth() / ChannelEQ::numBands;
-        for (int b = 0; b < ChannelEQ::numBands; ++b) cols.add (hb.removeFromLeft (w));
-        auto sb = strip.reduced (10, 6);
-        labelCol = sb.removeFromLeft (44);
-        stripCols.clear();
-        const int sw = sb.getWidth() / ChannelEQ::numBands;
-        for (int b = 0; b < ChannelEQ::numBands; ++b) stripCols.add (sb.removeFromLeft (sw).reduced (3, 0));
+        top = r.removeFromTop (52);
+        auto t = top.reduced (16, 11).toFloat();
+        prevB = t.removeFromLeft (30); t.removeFromLeft (8);
+        presetB = t.removeFromLeft (150); t.removeFromLeft (8);
+        nextB = t.removeFromLeft (30); t.removeFromLeft (10);
+        abBox = t.removeFromLeft (74);
+        powerB = t.removeFromRight (30); t.removeFromRight (8);
+        redoB = t.removeFromRight (30); t.removeFromRight (6);
+        undoB = t.removeFromRight (30); t.removeFromRight (10);
+        analyzerBox = t.removeFromRight (150);
+        r.removeFromTop (14);
+        auto bottom = r.removeFromBottom (178 + 16).withTrimmedBottom (16).reduced (18, 0);
+        outPanel = bottom.removeFromRight (250).toFloat();
+        bottom.removeFromRight (12);
+        bandPanel = bottom.toFloat();
+        graph = r.withTrimmedBottom (12).reduced (18, 0);
     }
 
     void paint (Graphics& g) override
     {
-        const auto& c = P();
-        g.fillAll (Colour (0xff1d1d1d));
+        using namespace EQLook;
+        g.fillAll (Colour (0xff050506));
+        auto win = getLocalBounds().toFloat();
+        g.setColour (bg); g.fillRect (win);
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.045f), win.getX() + win.getWidth() * 0.18f, win.getY() - 40.0f,
+                                           Colours::transparentWhite, win.getX() + win.getWidth() * 0.18f, win.getY() + 380.0f, true));
+        g.fillRect (win);
         const auto bands = plugin.bands();
         const double sr = rate();
         float dynNow[ChannelEQ::numBands];
         for (int b = 0; b < ChannelEQ::numBands; ++b) dynNow[b] = bands[(size_t) b].mode == ChannelEQ::dynamicMode ? plugin.dynNow[(size_t) b].load() : 0.0f;
-        const int solo = plugin.soloBand.load();
+        if (selected >= 0 && ! plugin.values[(size_t) selected].used.get()) selected = -1;
 
-        // ---- header
-        for (int b = 0; b < ChannelEQ::numBands; ++b)
+        // ---- top bar
+        g.setColour (Colour (line)); g.fillRect (top.withTop (top.getBottom() - 1));
+        iconButton (g, prevB, "<");
+        iconButton (g, nextB, ">");
+        cardFill (g, presetB, 10.0f, Colour (0x0affffff));
+        g.setColour (text); g.setFont (FontOptions (UI::fs (12.5f)));
+        g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetB.reduced (12, 0), Justification::centredLeft, true);
+        g.setColour (dim); g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x96\xbe")), presetB.reduced (10, 0), Justification::centredRight);
+        abRects = segmented (g, abBox, { "A", "B" }, (int) plugin.state.getProperty ("abSlot", 0));
         {
-            auto r = cols[b].reduced (3, 0).toFloat();
-            const auto& bp = bands[(size_t) b];
-            const bool hot = b == selected;
-            g.setColour (bp.on ? bandColour (b).withAlpha (hot ? 0.95f : 0.75f) : Colour (0xff333333));
-            g.fillRoundedRectangle (r, 6.0f);
-            if (hot) { g.setColour (Colours::white.withAlpha (0.85f)); g.drawRoundedRectangle (UI::crisp (r), 6.0f, 1.0f); }
-            if (solo == b) { g.setColour (Colour (0xffffd24a)); g.drawRoundedRectangle (r.reduced (1.0f), 6.0f, 2.0f); }
-            auto ink = bp.on ? Colours::white : c.text3;
-            drawShapeSymbol (g, bp.shape, r.removeFromLeft (r.getHeight() + 2).reduced (6.0f, 5.0f), ink);
-            // badges: D / S (mode), L R M S (stereo)
-            String badge;
-            if (bp.mode == ChannelEQ::dynamicMode && ChannelEQ::hasGain (bp.shape)) badge << "D";
-            if (bp.mode == ChannelEQ::spectralMode && ChannelEQ::hasGain (bp.shape)) badge << "SP";
-            if (bp.stereo != ChannelEQ::stereo) badge << (badge.isEmpty() ? "" : " ") << String::charToString (ChannelEQ::stereoName (bp.stereo)[0]);
-            g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
-            if (badge.isNotEmpty())
-            {
-                auto br = r.removeFromRight ((float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (9.0f), Font::bold), badge) + 8.0f).reduced (0, 6.0f).translated (-3.0f, 0);
-                g.setColour (Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (br, 3.0f);
-                g.setColour (ink); g.setFont (FontOptions (UI::fs (9.0f), Font::bold)); g.drawText (badge, br, Justification::centred);
-                g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
-            }
-            g.setColour (ink);
-            if (GlyphArrangement::getStringWidth (FontOptions (UI::fs (10.5f), Font::bold), shortShape (bp.shape)) <= r.getWidth() - 2)
-                g.drawText (shortShape (bp.shape), r.withTrimmedRight (2), Justification::centredLeft, false);
+            auto tr = top.toFloat();
+            const String title ("MAX EQ");
+            auto f = caps (13.0f, 0.32f);
+            const float w = (float) GlyphArrangement::getStringWidth (f, title);
+            auto tb = Rectangle<float> (tr.getCentreX() - w * 0.5f + 10.0f, tr.getY(), w + 10.0f, tr.getHeight());
+            g.setColour (Colour (0xff2fd6b4)); g.fillEllipse (Rectangle<float> (8, 8).withCentre ({ tb.getX() - 14.0f, tr.getCentreY() }));
+            g.setColour (Colour (0xffd6d6da)); g.setFont (f); g.drawText (title, tb, Justification::centredLeft, false);
         }
-        pill (g, analyzerButton, plugin.analyzerMode.load() > 0, String (std::array<const char*, 3> { "Analyzer Off", "Analyzer: Post", "Analyzer: Pre" }[(size_t) jlimit (0, 2, plugin.analyzerMode.load())]));
-        {
-            String ag = "Auto Gain";
-            if (plugin.autoGainValue.get()) { auto v = plugin.autoGainNow.load(); ag = (v > 0 ? "+" : "") + String (v, 1) + " dB"; }
-            pill (g, autoGainButton, plugin.autoGainValue.get(), ag);
-        }
-        drawValueCell (g, outputCell, "OUTPUT", plugin.outputParam.get());
+        const int am = plugin.analyzerMode.load();
+        anRects = segmented (g, analyzerBox, { "Off", "Pre", "Post" }, am == 0 ? 0 : (am == 2 ? 1 : 2));
+        iconButton (g, undoB, String (juce::CharPointer_UTF8 ("\xe2\x86\xb6")));
+        iconButton (g, redoB, String (juce::CharPointer_UTF8 ("\xe2\x86\xb7")));
+        iconButton (g, powerB, String (juce::CharPointer_UTF8 ("\xe2\x8f\xbb")), plugin.isEnabled());
 
         // ---- graph
         auto gr = graph.toFloat();
-        g.setColour (Colour (0xff121212)); g.fillRoundedRectangle (gr, 8.0f);
+        g.setGradientFill (ColourGradient (Colour (0xff0d0d0e), 0, gr.getY(), Colour (0xff080809), 0, gr.getBottom(), false));
+        g.fillRoundedRectangle (gr, 18.0f);
+        g.setColour (Colour (line)); g.drawRoundedRectangle (gr.reduced (0.5f), 18.0f, 1.0f);
         {
             Graphics::ScopedSaveState ss (g);
-            g.reduceClipRegion (graph);
+            Path clip; clip.addRoundedRectangle (gr, 18.0f); g.reduceClipRegion (clip);
             g.setFont (FontOptions (UI::fs (10.0f)));
             for (double f : { 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0 })
             {
                 auto x = (float) freqToX (f);
-                g.setColour (Colours::white.withAlpha (f == 100.0 || f == 1000.0 || f == 10000.0 ? 0.10f : 0.05f));
+                g.setColour (Colours::white.withAlpha (f == 100.0 || f == 1000.0 || f == 10000.0 ? 0.07f : 0.035f));
                 g.fillRect (x, gr.getY(), 1.0f, gr.getHeight());
-                g.setColour (c.text3);
-                g.drawText (f >= 1000.0 ? String ((int) (f / 1000.0)) + "k" : String ((int) f), Rectangle<float> (x + 3, gr.getBottom() - 15, 30, 12), Justification::centredLeft);
+                g.setColour (faint);
+                g.drawText (f >= 1000.0 ? String ((int) (f / 1000.0)) + "k" : String ((int) f), Rectangle<float> (x + 5, gr.getBottom() - 18, 30, 12), Justification::centredLeft);
             }
-            for (int d = -range; d <= range; d += 6)
+            for (int d = -range + 6; d < range; d += 6)
             {
                 auto y = (float) dbToY (d);
-                g.setColour (Colours::white.withAlpha (d == 0 ? 0.16f : 0.05f));
-                g.fillRect (gr.getX(), y, gr.getWidth(), 1.0f);
-                if (d != -range && d != range)
+                if (d == 0) { g.setColour (Colours::white.withAlpha (0.10f)); g.fillRect (gr.getX(), y, gr.getWidth(), 1.0f); }
+                else
                 {
-                    g.setColour (c.text3);
-                    g.drawText ((d > 0 ? "+" : "") + String (d), Rectangle<float> (gr.getRight() - 34, y - 12, 30, 11), Justification::centredRight);
+                    Path dl; dl.startNewSubPath (gr.getX(), y); dl.lineTo (gr.getRight(), y);
+                    Path dashed; const float pat[] = { 2.0f, 5.0f }; PathStrokeType (1.0f).createDashedStroke (dashed, dl, pat, 2);
+                    g.setColour (Colours::white.withAlpha (0.035f)); g.fillPath (dashed);
+                    g.setColour (faint); g.drawText ((d > 0 ? "+" : "") + String (d), Rectangle<float> (gr.getRight() - 36, y - 14, 30, 12), Justification::centredRight);
                 }
             }
-            if (solo >= 0)
+            if (plugin.bandsInUse() == 0 || selected < 0)
             {
-                g.setColour (Colour (0xffffd24a)); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-                g.drawText ("SOLO  Band " + String (solo + 1) + "  (click the band's switch with Option to stop)", gr.reduced (10, 6).removeFromTop (14), Justification::centredLeft);
+                g.setColour (faint); g.setFont (FontOptions (UI::fs (11.0f)));
+                g.drawText (String (juce::CharPointer_UTF8 ("Double-click to add a band  \xc2\xb7  drag a point  \xc2\xb7  wheel = Q  \xc2\xb7  Option-click = solo")),
+                            gr.reduced (16, 12).removeFromTop (14), Justification::centredLeft, false);
             }
-            // analyzer behind everything
-            if (plugin.analyzerMode.load() > 0 && ! spectrum.empty())
+            // analyzer: a soft white fill
+            if (am > 0 && ! spectrum.empty())
             {
                 Path sp;
                 const int n = (int) spectrum.size();
@@ -876,13 +1060,13 @@ public:
                 for (int i = 0; i < n; ++i)
                 {
                     const float x = gr.getX() + gr.getWidth() * (float) i / (float) (n - 1);
-                    const float y = gr.getBottom() - gr.getHeight() * jlimit (0.0f, 1.0f, (spectrum[(size_t) i] + 84.0f) / 84.0f);
+                    const float y = gr.getBottom() - (gr.getHeight() - 30.0f) * jlimit (0.0f, 1.0f, (spectrum[(size_t) i] + 84.0f) / 84.0f);
                     sp.lineTo (x, y);
                 }
-                sp.lineTo (gr.getRight(), gr.getBottom());
-                sp.closeSubPath();
-                g.setColour (Colours::white.withAlpha (0.10f)); g.fillPath (sp);
-                g.setColour (Colours::white.withAlpha (0.22f)); g.strokePath (sp, PathStrokeType (1.0f));
+                sp.lineTo (gr.getRight(), gr.getBottom()); sp.closeSubPath();
+                g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.16f), 0, gr.getY() + gr.getHeight() * 0.3f, Colours::white.withAlpha (0.0f), 0, gr.getBottom(), false));
+                g.fillPath (sp);
+                g.setColour (Colours::white.withAlpha (0.20f)); g.strokePath (sp, PathStrokeType (1.0f));
             }
             const int steps = jmax (64, (int) gr.getWidth() / 2);
             auto curve = [&] (int only, const float* extra)
@@ -897,13 +1081,13 @@ public:
                 return p;
             };
             auto toZero = [&] (Path p) { p.lineTo (gr.getRight(), (float) dbToY (0)); p.lineTo (gr.getX(), (float) dbToY (0)); p.closeSubPath(); return p; };
-            // Dynamic / Spectral bands: where they can go (the range), a dashed edge
+            // Dynamic / Spectral bands: their range (a soft zone with a dashed edge)
             for (int b = 0; b < ChannelEQ::numBands; ++b)
             {
                 const auto& bp = bands[(size_t) b];
                 if (! bp.on || bp.mode == ChannelEQ::staticMode || ! ChannelEQ::hasGain (bp.shape) || std::abs (bp.range) < 0.05f) continue;
                 float ex[ChannelEQ::numBands] {}; ex[b] = bp.range;
-                auto edge = curve (b, ex), base = curve (b, nullptr);
+                auto edge = curve (b, ex);
                 Path zone (edge);
                 for (int i = steps; i >= 0; --i)
                 {
@@ -912,78 +1096,182 @@ public:
                 }
                 zone.closeSubPath();
                 g.setColour (bandColour (b).withAlpha (0.10f)); g.fillPath (zone);
-                Path dashed; const float dl[] = { 4.0f, 3.0f };
-                PathStrokeType (1.0f).createDashedStroke (dashed, edge, dl, 2);
-                g.setColour (bandColour (b).withAlpha (0.6f)); g.fillPath (dashed);
-                (void) base;
+                // the dashed edge only where the band reaches (not along the whole 0 dB line)
+                Path reach; bool inSeg = false;
+                for (int i = 0; i <= steps; ++i)
+                {
+                    const double x = gr.getX() + gr.getWidth() * i / steps;
+                    const double d = ChannelEQ::magnitudeDb (bands, xToFreq (x), sr, b, ex);
+                    if (std::abs (d) < 0.25) { inSeg = false; continue; }
+                    if (! inSeg) { reach.startNewSubPath ((float) x, (float) dbToY (d)); inSeg = true; }
+                    else reach.lineTo ((float) x, (float) dbToY (d));
+                }
+                Path dashed; const float pat[] = { 4.0f, 4.0f };
+                PathStrokeType (1.0f).createDashedStroke (dashed, reach, pat, 2);
+                g.setColour (bandColour (b).withAlpha (0.65f)); g.fillPath (dashed);
             }
             if (selected >= 0 && bands[(size_t) selected].on)
             {
                 auto p = curve (selected, dynNow);
-                g.setColour (bandColour (selected).withAlpha (0.18f)); g.fillPath (toZero (p));
-                g.setColour (bandColour (selected).withAlpha (0.75f)); g.strokePath (p, PathStrokeType (1.2f));
+                g.setColour (bandColour (selected).withAlpha (0.16f)); g.fillPath (toZero (p));
             }
-            // Spectral bands working now: a glow along the bottom of what they turn down
-            bool anySpectral = false;
-            for (auto& bp : bands) anySpectral = anySpectral || (bp.on && bp.mode == ChannelEQ::spectralMode && ChannelEQ::hasGain (bp.shape));
+            // Spectral bands working now: a glowing line of what they turn down
+            bool anySpectral = false; int spectralBand = -1;
+            for (int b = 0; b < ChannelEQ::numBands; ++b)
+                if (bands[(size_t) b].on && bands[(size_t) b].mode == ChannelEQ::spectralMode && ChannelEQ::hasGain (bands[(size_t) b].shape)) { anySpectral = true; spectralBand = b; }
             if (anySpectral)
             {
-                Path sm;
-                sm.startNewSubPath (gr.getX(), (float) dbToY (0));
+                Path sm; bool started = false;
                 for (int i = 0; i < 64; ++i)
-                    sm.lineTo (gr.getX() + gr.getWidth() * (i + 0.5f) / 64.0f, (float) dbToY (spectralShown[(size_t) i]));
-                sm.lineTo (gr.getRight(), (float) dbToY (0));
-                g.setColour (Colour (0xffffd24a).withAlpha (0.55f)); g.strokePath (sm, PathStrokeType (1.2f));
+                {
+                    if (spectralShown[(size_t) i] > -0.05f && ! started) continue;
+                    const float x = gr.getX() + gr.getWidth() * (i + 0.5f) / 64.0f, y = (float) dbToY (spectralShown[(size_t) i]);
+                    if (! started) { sm.startNewSubPath (x, (float) dbToY (0)); started = true; }
+                    sm.lineTo (x, y);
+                }
+                if (started)
+                {
+                    const auto sc = bandColour (spectralBand);
+                    g.setColour (sc.withAlpha (0.22f)); g.strokePath (sm, PathStrokeType (6.0f, PathStrokeType::curved, PathStrokeType::rounded));
+                    g.setColour (sc.withAlpha (0.9f)); g.strokePath (sm, PathStrokeType (1.4f));
+                }
             }
+            // the whole EQ: a white line with a soft glow and fill
             {
                 auto p = curve (-1, dynNow);
-                g.setColour (Colour (0xffeaeaea).withAlpha (0.07f)); g.fillPath (toZero (p));
-                g.setColour (Colour (0xfff0f0f0)); g.strokePath (p, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+                g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.08f), 0, gr.getY(), Colours::white.withAlpha (0.0f), 0, gr.getBottom(), false));
+                g.fillPath (toZero (p));
+                g.setColour (Colours::white.withAlpha (0.08f)); g.strokePath (p, PathStrokeType (8.0f, PathStrokeType::curved, PathStrokeType::rounded));
+                g.setColour (Colour (0xfff4f4f6)); g.strokePath (p, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
             }
+            // the points
             for (int b = 0; b < ChannelEQ::numBands; ++b)
             {
+                if (! plugin.values[(size_t) b].used.get()) continue;
                 auto pt = handleOf (b, bands);
-                const bool on = bands[(size_t) b].on;
-                const float rad = b == selected ? 8.0f : 6.5f;
-                auto col = bandColour (b);
-                g.setColour (on ? col : col.withSaturation (0.15f).withAlpha (0.55f));
+                const bool on = bands[(size_t) b].on, hot = b == selected;
+                const auto col = bandColour (b);
+                if (hot)
+                {
+                    g.setGradientFill (ColourGradient (col.withAlpha (0.45f), pt.x, pt.y, col.withAlpha (0.0f), pt.x + 34.0f, pt.y, true));
+                    g.fillEllipse (Rectangle<float> (68, 68).withCentre (pt));
+                }
+                const float rad = hot ? 11.0f : 8.5f;
+                g.setColour (on ? col : Colour (0xff2a2a2d));
                 g.fillEllipse (Rectangle<float> (rad * 2, rad * 2).withCentre (pt));
-                g.setColour (b == selected ? Colours::white : Colours::black.withAlpha (0.45f));
-                g.drawEllipse (Rectangle<float> (rad * 2, rad * 2).withCentre (pt), b == selected ? 1.6f : 1.0f);
+                g.setColour (hot ? Colours::white : Colours::black.withAlpha (0.5f));
+                g.drawEllipse (Rectangle<float> (rad * 2, rad * 2).withCentre (pt), hot ? 2.0f : 1.0f);
                 if (bands[(size_t) b].mode != ChannelEQ::staticMode && ChannelEQ::hasGain (bands[(size_t) b].shape))
                 {
-                    g.setColour (col.withAlpha (0.9f));
-                    g.drawEllipse (Rectangle<float> (rad * 2 + 6, rad * 2 + 6).withCentre (pt), 1.0f);
+                    Path ring; ring.addEllipse (Rectangle<float> (rad * 2 + 10, rad * 2 + 10).withCentre (pt));
+                    Path dashed; const float pat[] = { 3.0f, 3.0f }; PathStrokeType (1.0f).createDashedStroke (dashed, ring, pat, 2);
+                    g.setColour (col.withAlpha (0.85f)); g.fillPath (dashed);
                 }
-                g.setColour (Colours::black.withAlpha (on ? 0.75f : 0.5f)); g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
-                g.drawText (String (b + 1), Rectangle<float> (rad * 2, rad * 2).withCentre (pt), Justification::centred);
+                g.setColour (on ? Colour (0xff0b0b0c) : dim); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+                g.drawText (String (b + 1), Rectangle<float> (rad * 2, rad * 2).withCentre (pt), Justification::centred, false);
+                if (plugin.soloBand.load() == b)
+                {
+                    g.setColour (Colour (0xffffd23f)); g.drawEllipse (Rectangle<float> (rad * 2 + 18, rad * 2 + 18).withCentre (pt), 1.5f);
+                }
             }
+            // the picked band's bar, over its point
+            barItems.clear();
+            if (selected >= 0) drawBandBar (g, bands, gr);
         }
 
-        // ---- the bands' numbers
-        g.setColour (Colour (0xff262626)); g.fillRect (strip);
-        g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (strip.withHeight (1));
+        // ---- bottom: the picked band
+        cardFill (g, bandPanel, 18.0f);
+        modeRects.clear(); stereoRects.clear(); knobRects.clear();
         {
-            auto lr = labelCol; lr.removeFromTop (4);
-            const int rowH = (lr.getHeight() - 8) / 5;
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
-            for (auto* t : { "FREQ", "GAIN", "Q", "THRESH", "RANGE" }) g.drawText (t, lr.removeFromTop (rowH), Justification::centredLeft);
+            auto in = bandPanel.reduced (18, 14);
+            auto head = in.removeFromTop (30);
+            if (selected < 0)
+            {
+                g.setColour (faint); g.setFont (caps (11.0f));
+                g.drawText ("NO BAND PICKED", head, Justification::centredLeft, false);
+                g.setColour (dim); g.setFont (FontOptions (UI::fs (12.5f)));
+                g.drawText ("Double-click the graph to add a band, or click a point to pick it.", in.withTrimmedTop (30), Justification::centredLeft, false);
+            }
+            else
+            {
+                const auto& bp = bands[(size_t) selected];
+                const auto col = bandColour (selected);
+                const bool canDyn = ChannelEQ::hasGain (bp.shape);
+                g.setColour (col); g.fillEllipse (Rectangle<float> (8, 8).withCentre ({ head.getX() + 4.0f, head.getCentreY() }));
+                g.setColour (Colour (0xffd0d0d4)); g.setFont (caps (11.0f));
+                g.drawText ("BAND " + String (selected + 1), head.withTrimmedLeft (16), Justification::centredLeft, false);
+                g.setColour (faint); g.setFont (caps (9.5f, 0.12f));
+                g.drawText (String (ChannelEQ::shapeName (bp.shape)).toUpperCase() + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + String (ChannelEQ::modeName (canDyn ? bp.mode : 0)).toUpperCase()
+                              + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + String (ChannelEQ::stereoName (bp.stereo)).toUpperCase(),
+                            head.withTrimmedLeft (90), Justification::centredLeft, false);
+                auto hr = head;
+                auto st = hr.removeFromRight (230);
+                stereoRects = segmented (g, st, { "Stereo", "L", "R", "M", "S" }, bp.stereo);
+                hr.removeFromRight (10);
+                modeRects = segmented (g, hr.removeFromRight (230), { "Static", "Dynamic", "Spectral" }, canDyn ? bp.mode : 0);
+                in.removeFromTop (12);
+                auto& pr = plugin.params[(size_t) selected];
+                const bool isCut = ChannelEQ::isCut (bp.shape);
+                struct K { const char* l; te::AutomatableParameter* p; bool en; Colour c; };
+                const K ks[] = { { "FREQ", pr.freq.get(), true, col },
+                                 { isCut ? "SLOPE" : "GAIN", isCut ? pr.slope.get() : pr.gain.get(), isCut || canDyn || ChannelEQ::hasGain (bp.shape), col },
+                                 { "Q", pr.q.get(), ChannelEQ::hasQ (bp.shape), col },
+                                 { "THRESH", pr.threshold.get(), canDyn && bp.mode != 0, Colour (0xffc9c9cd) },
+                                 { "RANGE", pr.range.get(), canDyn && bp.mode != 0, Colour (0xffc9c9cd) } };
+                auto kr = in;
+                for (auto& k : ks)
+                {
+                    auto a = kr.removeFromLeft (74).toFloat();
+                    kr.removeFromLeft (22);
+                    knob (g, a, k.l, k.en ? k.p->getCurrentValueAsString() : String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), k.p->getCurrentNormalisedValue(), k.c, k.en);
+                    knobRects.add ({ a.withHeight (a.getWidth()), k.en ? k.p : nullptr });
+                }
+                // how much the band moves now (Dynamic)
+                if (canDyn && bp.mode != 0)
+                {
+                    auto gn = kr.withTrimmedLeft (20).withSizeKeepingCentre (jmin (180.0f, kr.getWidth() - 20.0f), 60.0f);
+                    g.setColour (faint); g.setFont (caps (8.5f, 0.18f));
+                    g.drawText ("GAIN NOW", gn.removeFromTop (14), Justification::centredLeft, false);
+                    auto bar = gn.removeFromTop (14).withSizeKeepingCentre (gn.getWidth(), 8.0f);
+                    g.setColour (Colour (0xff1e1e20)); g.fillRoundedRectangle (bar, 4.0f);
+                    const float mv = bp.mode == ChannelEQ::dynamicMode ? dynNow[selected] : spectralPeakMove();
+                    const float frac = jlimit (0.0f, 1.0f, std::abs (mv) / jmax (0.5f, std::abs (bp.range)));
+                    auto fill = mv < 0 ? bar.withWidth (bar.getWidth() * 0.5f * frac).withRightX (bar.getCentreX())
+                                       : bar.withX (bar.getCentreX()).withWidth (bar.getWidth() * 0.5f * frac);
+                    g.setColour (col); g.fillRoundedRectangle (fill, 4.0f);
+                    g.setColour (text); g.setFont (FontOptions (UI::fs (12.0f)));
+                    g.drawText (String (mv, 1) + " dB", gn.removeFromTop (20), Justification::centredLeft, false);
+                }
+            }
         }
-        for (int b = 0; b < ChannelEQ::numBands; ++b)
+        // ---- output
+        cardFill (g, outPanel, 18.0f);
         {
-            auto r = stripCols[b];
-            const auto& pr = plugin.params[(size_t) b];
-            const auto& bp = bands[(size_t) b];
-            const float alpha = bp.on ? 1.0f : 0.45f;
-            const bool dynOn = bp.mode != ChannelEQ::staticMode && ChannelEQ::hasGain (bp.shape);
-            r.removeFromTop (4);
-            const int rowH = (r.getHeight() - 8) / 5;
-            drawValueLine (g, r.removeFromTop (rowH), pr.freq.get(), alpha, b == selected ? bandColour (b) : Colour());
-            drawValueLine (g, r.removeFromTop (rowH), ChannelEQ::isCut (bp.shape) ? pr.slope.get() : (ChannelEQ::hasGain (bp.shape) ? pr.gain.get() : nullptr), alpha, {});
-            drawValueLine (g, r.removeFromTop (rowH), ChannelEQ::hasQ (bp.shape) ? pr.q.get() : nullptr, alpha, {});
-            drawValueLine (g, r.removeFromTop (rowH), dynOn ? pr.threshold.get() : nullptr, alpha, {});
-            drawValueLine (g, r.removeFromTop (rowH), dynOn ? pr.range.get() : nullptr, alpha, {});
-            if (b > 0) { g.setColour (Colours::white.withAlpha (0.05f)); g.fillRect (stripCols[b].getX() - 3, strip.getY() + 8, 1, strip.getHeight() - 16); }
+            auto in = outPanel.reduced (18, 14);
+            auto head = in.removeFromTop (30);
+            g.setColour (Colour (0xffd0d0d4)); g.setFont (caps (11.0f));
+            g.drawText ("OUTPUT", head, Justification::centredLeft, false);
+            autoGainB = head.removeFromRight (124).reduced (0, 2);
+            const bool ag = plugin.autoGainValue.get();
+            cardFill (g, autoGainB, 10.0f, ag ? Colour (0x14ffffff) : Colour (0x0affffff));
+            g.setColour (ag ? text : dim); g.setFont (FontOptions (UI::fs (11.0f)));
+            auto agv = plugin.autoGainNow.load();
+            g.drawText (ag ? String ("AUTO GAIN ") + (agv > 0 ? "+" : "") + String (agv, 1) + " dB" : String ("AUTO GAIN"), autoGainB, Justification::centred, false);
+            in.removeFromTop (12);
+            auto ka = in.removeFromLeft (74).toFloat();
+            knob (g, ka, "GAIN", plugin.outputParam->getCurrentValueAsString(), plugin.outputParam->getCurrentNormalisedValue(), Colour (0xffe8e8ea));
+            outKnob = ka.withHeight (ka.getWidth());
+            in.removeFromLeft (30);
+            auto mr = in.removeFromLeft (24).withHeight (74.0f);
+            for (int c = 0; c < 2; ++c)
+            {
+                auto m = mr.removeFromLeft (8).toFloat(); mr.removeFromLeft (4);
+                g.setColour (Colour (0xff1e1e20)); g.fillRoundedRectangle (m, 4.0f);
+                const float db = Decibels::gainToDecibels (plugin.outPeak[(size_t) c].load(), -60.0f);
+                const float h = m.getHeight() * jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
+                g.setGradientFill (ColourGradient (Colour (0xff4fe07a), 0, m.getBottom(), Colour (0xffff5a6e), 0, m.getY(), false));
+                g.fillRoundedRectangle (m.withTop (m.getBottom() - h), 4.0f);
+            }
         }
     }
 
@@ -991,59 +1279,61 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         drag = {};
-        auto pos = e.position;
-        for (int b = 0; b < ChannelEQ::numBands; ++b)
-            if (cols[b].contains (e.getPosition()))
+        const auto pos = e.position;
+        auto& um = plugin.edit.getUndoManager();
+        // top bar
+        if (prevB.contains (pos) || nextB.contains (pos))
+        {
+            const int n = (int) ChannelEQPlugin::presets().size();
+            int i = (int) plugin.state.getProperty ("presetIndex", 0);
+            i = (i + (prevB.contains (pos) ? n - 1 : 1)) % n;
+            plugin.state.setProperty ("presetIndex", i, nullptr);
+            plugin.loadPreset (i); selected = -1; repaint(); return;
+        }
+        if (presetB.contains (pos)) { showPresetMenu(); return; }
+        for (int i = 0; i < abRects.size(); ++i) if (abRects[i].contains (pos)) { plugin.switchAB (i); selected = -1; repaint(); return; }
+        for (int i = 0; i < anRects.size(); ++i)
+            if (anRects[i].contains (pos))
             {
-                selected = b;
-                if (e.mods.isPopupMenu()) { showBandMenu (b); return; }
-                if (e.mods.isAltDown()) { plugin.soloBand = plugin.soloBand.load() == b ? -1 : b; repaint(); return; }
-                auto& prm = *plugin.params[(size_t) b].on;
-                beginEdit ("Channel EQ Band On / Off");
-                prm.setParameter (prm.getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification);
-                repaint(); return;
+                const int m = i == 0 ? 0 : (i == 1 ? 2 : 1);
+                plugin.analyzerMode = m; plugin.state.setProperty ("analyzerMode", m, nullptr); spectrum.clear(); repaint(); return;
             }
-        if (analyzerButton.contains (e.getPosition()))
+        if (undoB.contains (pos)) { um.undo(); repaint(); return; }
+        if (redoB.contains (pos)) { um.redo(); repaint(); return; }
+        if (powerB.contains (pos)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        // the band's bar
+        for (auto& it : barItems)
+            if (it.area.contains (pos)) { barAction (it.id); return; }
+        // bottom
+        if (autoGainB.contains (pos)) { um.beginNewTransaction ("Max EQ Auto Gain"); plugin.autoGainValue = ! plugin.autoGainValue.get(); repaint(); return; }
+        if (selected >= 0)
         {
-            const int m = (plugin.analyzerMode.load() + 1) % 3;
-            plugin.analyzerMode = m;
-            plugin.state.setProperty ("analyzerMode", m, nullptr);
-            spectrum.clear();
-            repaint(); return;
+            auto& v = plugin.values[(size_t) selected];
+            for (int i = 0; i < modeRects.size(); ++i)
+                if (modeRects[i].contains (pos) && ChannelEQ::hasGain (v.shape.get())) { setMode (selected, i); return; }
+            for (int i = 0; i < stereoRects.size(); ++i)
+                if (stereoRects[i].contains (pos)) { um.beginNewTransaction ("Max EQ Stereo"); v.stereo = i; repaint(); return; }
         }
-        if (autoGainButton.contains (e.getPosition()))
+        if (auto* prm = knobAt (pos))
         {
-            beginEdit ("Channel EQ Auto Gain");
-            plugin.autoGainValue = ! plugin.autoGainValue.get();
-            repaint(); return;
-        }
-        if (auto* prm = valueParamAt (e.getPosition()))
-        {
-            beginEdit ("Channel EQ");
+            um.beginNewTransaction ("Max EQ");
             drag.param = prm; drag.startNorm = prm->getCurrentNormalisedValue(); drag.startY = pos.y;
             prm->parameterChangeGestureBegin();
             return;
         }
         if (graph.contains (e.getPosition()))
         {
-            const auto bands = plugin.bands();
-            int best = -1; float bestD = 16.0f;
-            for (int b = 0; b < ChannelEQ::numBands; ++b)
-            {
-                auto d = handleOf (b, bands).getDistanceFrom (pos);
-                if (d < bestD) { bestD = d; best = b; }
-            }
+            const int best = pointAt (pos);
+            if (best >= 0 && e.mods.isAltDown()) { plugin.soloBand = plugin.soloBand.load() == best ? -1 : best; selected = best; repaint(); return; }
             selected = best;
             if (best >= 0 && e.mods.isPopupMenu()) { showBandMenu (best); return; }
             if (best >= 0)
             {
-                beginEdit ("Channel EQ");
-                drag.band = best;
-                drag.qMode = e.mods.isAltDown();
-                drag.startY = pos.y;
-                drag.startNorm = plugin.params[(size_t) best].q->getCurrentNormalisedValue();
+                um.beginNewTransaction ("Max EQ");
+                drag.band = best; drag.qMode = e.mods.isAltDown(); drag.startY = pos.y;
                 auto& pr = plugin.params[(size_t) best];
-                if (! bands[(size_t) best].on) pr.on->setParameter (1.0f, sendNotification);
+                drag.startNorm = pr.q->getCurrentNormalisedValue();
+                if (pr.on->getCurrentValue() < 0.5f) pr.on->setParameter (1.0f, sendNotification);
                 for (auto* x : { pr.freq.get(), pr.gain.get(), pr.q.get() }) x->parameterChangeGestureBegin();
             }
             repaint();
@@ -1085,24 +1375,34 @@ public:
 
     void mouseDoubleClick (const MouseEvent& e) override
     {
-        if (auto* prm = valueParamAt (e.getPosition()))
+        auto& um = plugin.edit.getUndoManager();
+        if (auto* prm = knobAt (e.position))
         {
-            beginEdit ("Channel EQ Default");
+            um.beginNewTransaction ("Max EQ Default");
             if (auto d = prm->getDefaultValue()) prm->setParameter (*d, sendNotification);
             repaint(); return;
         }
-        if (graph.contains (e.getPosition()) && selected >= 0)
+        if (! graph.contains (e.getPosition())) return;
+        for (auto& it : barItems) if (it.area.contains (e.position)) return;
+        const int hit = pointAt (e.position);
+        if (hit >= 0)
         {
-            auto& prm = *plugin.params[(size_t) selected].on;
-            beginEdit ("Channel EQ Band On / Off");
-            prm.setParameter (prm.getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification);
-            repaint();
+            um.beginNewTransaction ("Max EQ Band On / Off");
+            auto& on = *plugin.params[(size_t) hit].on;
+            on.setParameter (on.getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification);
         }
+        else
+        {
+            um.beginNewTransaction ("Max EQ Add Band");
+            const int b = plugin.addBand ((float) xToFreq (e.position.x), (float) yToDb (e.position.y));
+            if (b >= 0) selected = b;
+        }
+        repaint();
     }
 
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
-        te::AutomatableParameter* prm = valueParamAt (e.getPosition());
+        te::AutomatableParameter* prm = knobAt (e.position);
         if (prm == nullptr && graph.contains (e.getPosition()) && selected >= 0) prm = plugin.params[(size_t) selected].q.get();
         if (prm == nullptr) return;
         const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
@@ -1110,18 +1410,30 @@ public:
         repaint();
     }
 
-    int selected = 3;
+    bool keyPressed (const KeyPress& k) override
+    {
+        if ((k == KeyPress::backspaceKey || k == KeyPress::deleteKey) && selected >= 0)
+        {
+            plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Remove Band");
+            plugin.removeBand (selected); selected = -1; repaint(); return true;
+        }
+        return false;
+    }
 
 private:
     ChannelEQPlugin& plugin;
     ComponentBoundsConstrainer constrainer;
-    Rectangle<int> header, graph, strip, analyzerButton, autoGainButton, outputCell, labelCol;
-    Array<Rectangle<int>> cols, stripCols;
-    static constexpr int range = 24;
+    Rectangle<int> top, graph;
+    Rectangle<float> prevB, nextB, presetB, abBox, analyzerBox, undoB, redoB, powerB, bandPanel, outPanel, autoGainB, outKnob;
+    Array<Rectangle<float>> abRects, anRects, modeRects, stereoRects;
+    struct KnobHit { Rectangle<float> area; te::AutomatableParameter* param; };
+    Array<KnobHit> knobRects;
+    struct BarItem { Rectangle<float> area; int id; };
+    std::vector<BarItem> barItems;
+    static constexpr int range = 18;
     struct Drag { int band = -1; bool qMode = false; float startY = 0, startNorm = 0; te::AutomatableParameter* param = nullptr; } drag;
     int64 lastHash = 0;
     std::array<float, 64> spectralShown {};
-
     static constexpr int fftOrder = 12, fftSize = 1 << fftOrder;
     dsp::FFT fft { fftOrder };
     std::vector<float> ring = std::vector<float> ((size_t) fftSize, 0.0f);
@@ -1129,157 +1441,195 @@ private:
     std::vector<float> spectrum;
 
     double rate() const { return plugin.getSampleRate() > 0 ? plugin.getSampleRate() : 48000.0; }
-    void beginEdit (const String& what) { plugin.edit.getUndoManager().beginNewTransaction (what); }
-
-    static String shortShape (int s)
-    {
-        const char* n[] = { "Bell", "Low", "High", "Cut", "Cut", "Notch", "Band", "Tilt" };
-        return n[jlimit (0, 7, s)];
-    }
-
-    void showBandMenu (int b)
-    {
-        auto& v = plugin.values[(size_t) b];
-        auto& pr = plugin.params[(size_t) b];
-        PopupMenu m, shapes, slopes, stereoM, modes;
-        for (int s = 0; s < ChannelEQ::numShapes; ++s)
-            shapes.addItem (ChannelEQ::shapeName (s), true, v.shape.get() == s, [this, b, s]
-            {
-                beginEdit ("Channel EQ Shape");
-                auto& vv = plugin.values[(size_t) b];
-                vv.shape = s;
-                if (! ChannelEQ::hasGain (s)) vv.mode = ChannelEQ::staticMode;
-                plugin.params[(size_t) b].on->setParameter (1.0f, sendNotification);
-                repaint();
-            });
-        m.addSubMenu ("Shape", shapes);
-        if (ChannelEQ::isCut (v.shape.get()))
-        {
-            const char* sl[] = { "6 dB/Oct", "12 dB/Oct", "24 dB/Oct", "48 dB/Oct" };
-            for (int i = 0; i < 4; ++i)
-                slopes.addItem (sl[i], true, roundToInt (pr.slope->getCurrentValue()) == i, [this, b, i] { beginEdit ("Channel EQ Slope"); plugin.params[(size_t) b].slope->setParameter ((float) i, sendNotification); repaint(); });
-            m.addSubMenu ("Slope", slopes);
-        }
-        for (int s = 0; s < 5; ++s)
-            stereoM.addItem (ChannelEQ::stereoName (s), true, v.stereo.get() == s, [this, b, s] { beginEdit ("Channel EQ Stereo"); plugin.values[(size_t) b].stereo = s; repaint(); });
-        m.addSubMenu ("Stereo Placement", stereoM);
-        const bool canDyn = ChannelEQ::hasGain (v.shape.get());
-        for (int md = 0; md < 3; ++md)
-            modes.addItem (String (ChannelEQ::modeName (md)) + (md == 2 ? String (" (adds ") + String (roundToInt (1000.0 * ChannelEQ::SpectralStage::latency / rate())) + " ms latency)" : String()),
-                           canDyn || md == 0, v.mode.get() == md, [this, b, md]
-                           {
-                               beginEdit ("Channel EQ Mode");
-                               plugin.values[(size_t) b].mode = md;
-                               if (md != 0 && std::abs (plugin.params[(size_t) b].range->getCurrentValue()) < 0.1f) plugin.params[(size_t) b].range->setParameter (-6.0f, sendNotification);
-                               repaint();
-                           });
-        m.addSubMenu ("Mode", modes);
-        m.addSeparator();
-        m.addItem ("Solo (hear only this band)", true, plugin.soloBand.load() == b, [this, b] { plugin.soloBand = plugin.soloBand.load() == b ? -1 : b; repaint(); });
-        m.addItem ("Reset Band", [this, b]
-        {
-            beginEdit ("Channel EQ Reset Band");
-            const auto d = ChannelEQ::defaults (b);
-            auto& p2 = plugin.params[(size_t) b];
-            auto& v2 = plugin.values[(size_t) b];
-            v2.shape = d.shape; v2.stereo = 0; v2.mode = 0;
-            p2.on->setParameter (d.on ? 1.0f : 0.0f, sendNotification); p2.freq->setParameter (d.freq, sendNotification);
-            p2.gain->setParameter (0.0f, sendNotification); p2.q->setParameter (d.q, sendNotification); p2.slope->setParameter ((float) d.slope, sendNotification);
-            p2.threshold->setParameter (-24.0f, sendNotification); p2.range->setParameter (-6.0f, sendNotification);
-            repaint();
-        });
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
-    }
-
     double freqToX (double f) const { auto gr = graph.toDouble(); return gr.getX() + gr.getWidth() * std::log (f / 20.0) / std::log (1000.0); }
     double xToFreq (double x) const { auto gr = graph.toDouble(); return 20.0 * std::pow (1000.0, (x - gr.getX()) / gr.getWidth()); }
-    double dbToY (double d) const { auto gr = graph.toDouble().reduced (0, 14); return gr.getCentreY() - d / range * gr.getHeight() * 0.5; }
-    double yToDb (double y) const { auto gr = graph.toDouble().reduced (0, 14); return (gr.getCentreY() - y) / (gr.getHeight() * 0.5) * range; }
+    double dbToY (double d) const { auto gr = graph.toDouble().reduced (0, 20); return gr.getCentreY() - d / range * gr.getHeight() * 0.5; }
+    double yToDb (double y) const { auto gr = graph.toDouble().reduced (0, 20); return (gr.getCentreY() - y) / (gr.getHeight() * 0.5) * range; }
+
+    float spectralPeakMove() const { float m = 0; for (auto v : spectralShown) m = jmin (m, v); return m; }
+
+    void iconButton (Graphics& g, Rectangle<float> r, const String& glyph, bool lit = false)
+    {
+        EQLook::cardFill (g, r, 10.0f, lit ? Colour (0x1affffff) : Colour (0x0affffff));
+        if (lit) { g.setColour (Colours::white.withAlpha (0.3f)); g.drawRoundedRectangle (r.reduced (0.5f), 10.0f, 1.0f); }
+        g.setColour (lit ? Colours::white : EQLook::dim); g.setFont (FontOptions (UI::fs (13.0f)));
+        g.drawText (glyph, r, Justification::centred, false);
+    }
 
     Point<float> handleOf (int b, const std::array<ChannelEQ::BandParams, ChannelEQ::numBands>& bands) const
     {
         const auto& p = bands[(size_t) b];
+        const int shape = plugin.values[(size_t) b].shape.get();
+        const float freq = plugin.params[(size_t) b].freq->getCurrentValue();
         double db = 0.0;
-        if (ChannelEQ::isCut (p.shape))
-            db = p.on ? ChannelEQ::magnitudeDb (bands, p.freq, rate(), b) : 0.0;     // on the cut's own curve
-        else if (p.shape == ChannelEQ::tiltShelf) db = p.gainDb * 0.5;
-        else if (ChannelEQ::hasGain (p.shape)) db = p.gainDb;
-        return { (float) freqToX (p.freq), (float) dbToY (db) };
+        if (ChannelEQ::isCut (shape)) { auto one = p; one.on = true; std::array<ChannelEQ::BandParams, ChannelEQ::numBands> a {}; for (auto& x : a) x.on = false; a[0] = one; db = ChannelEQ::magnitudeDb (a, freq, rate(), 0); }
+        else if (shape == ChannelEQ::tiltShelf) db = p.gainDb * 0.5;
+        else if (ChannelEQ::hasGain (shape)) db = plugin.params[(size_t) b].gain->getCurrentValue();
+        return { (float) freqToX (freq), (float) jlimit ((double) graph.getY() + 12.0, (double) graph.getBottom() - 12.0, dbToY (db)) };
     }
 
-    te::AutomatableParameter* valueParamAt (Point<int> pos)
+    int pointAt (Point<float> pos) const
     {
-        if (outputCell.contains (pos)) return plugin.outputParam.get();
+        const auto bands = plugin.bands();
+        int best = -1; float bestD = 16.0f;
         for (int b = 0; b < ChannelEQ::numBands; ++b)
         {
-            auto r = stripCols[b];
-            if (! r.contains (pos)) continue;
-            r.removeFromTop (4);
-            const int rowH = (r.getHeight() - 8) / 5;
-            const auto& pr = plugin.params[(size_t) b];
-            const int shape = plugin.values[(size_t) b].shape.get();
-            const bool dynOn = plugin.values[(size_t) b].mode.get() != ChannelEQ::staticMode && ChannelEQ::hasGain (shape);
-            selected = b;
-            if (r.removeFromTop (rowH).contains (pos)) return pr.freq.get();
-            if (r.removeFromTop (rowH).contains (pos)) return ChannelEQ::isCut (shape) ? pr.slope.get() : (ChannelEQ::hasGain (shape) ? pr.gain.get() : nullptr);
-            if (r.removeFromTop (rowH).contains (pos)) return ChannelEQ::hasQ (shape) ? pr.q.get() : nullptr;
-            if (r.removeFromTop (rowH).contains (pos)) return dynOn ? pr.threshold.get() : nullptr;
-            return dynOn ? pr.range.get() : nullptr;
+            if (! plugin.values[(size_t) b].used.get()) continue;
+            auto d = handleOf (b, bands).getDistanceFrom (pos);
+            if (d < bestD) { bestD = d; best = b; }
         }
+        return best;
+    }
+
+    te::AutomatableParameter* knobAt (Point<float> pos)
+    {
+        if (outKnob.contains (pos)) return plugin.outputParam.get();
+        for (auto& k : knobRects) if (k.area.contains (pos)) return k.param;
         return nullptr;
     }
 
-    void pill (Graphics& g, Rectangle<int> r, bool on, const String& text)
+    void setMode (int b, int md)
     {
-        auto rr = r.toFloat();
-        g.setColour (on ? Colour (0xff444444) : Colour (0xff2c2c2c)); g.fillRoundedRectangle (rr, rr.getHeight() * 0.5f);
-        g.setColour (on ? P().text : P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
-        g.drawText (text, rr, Justification::centred);
+        plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Mode");
+        plugin.values[(size_t) b].mode = md;
+        if (md != 0 && std::abs (plugin.params[(size_t) b].range->getCurrentValue()) < 0.1f) plugin.params[(size_t) b].range->setParameter (-6.0f, sendNotification);
+        repaint();
     }
 
-    void drawValueLine (Graphics& g, Rectangle<int> r, te::AutomatableParameter* prm, float alpha, Colour mark)
+    // the small bar over the picked point: name and values, then on / off, shape, mode, stereo, solo, remove
+    void drawBandBar (Graphics& g, const std::array<ChannelEQ::BandParams, ChannelEQ::numBands>& bands, Rectangle<float> gr)
     {
-        auto rr = r.reduced (0, 1).toFloat();
-        if (! mark.isTransparent()) { g.setColour (mark.withAlpha (0.16f)); g.fillRoundedRectangle (rr, 4.0f); }
-        g.setColour (P().text.withAlpha (prm != nullptr ? alpha : 0.25f)); g.setFont (FontOptions (UI::fs (11.0f)));
-        g.drawText (prm != nullptr ? prm->getCurrentValueAsString() : String (juce::CharPointer_UTF8 ("\xe2\x80\x93")), rr, Justification::centred, true);
-    }
-
-    void drawValueCell (Graphics& g, Rectangle<int> r, const String& label, te::AutomatableParameter* prm)
-    {
-        auto rr = r.toFloat();
-        g.setColour (Colour (0xff2c2c2c)); g.fillRoundedRectangle (rr, rr.getHeight() * 0.5f);
-        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
-        g.drawText (label, rr.reduced (10, 0), Justification::centredLeft);
-        g.setColour (P().text); g.setFont (FontOptions (UI::fs (11.5f)));
-        if (prm) g.drawText (prm->getCurrentValueAsString(), rr.reduced (10, 0), Justification::centredRight);
-    }
-
-    void drawShapeSymbol (Graphics& g, int shape, Rectangle<float> r, Colour ink)
-    {
-        Path p;
-        const float x0 = r.getX(), x1 = r.getRight(), y0 = r.getY(), y1 = r.getBottom(), ym = r.getCentreY(), w = r.getWidth();
-        switch (shape)
+        const auto& bp = bands[(size_t) selected];
+        const auto& pr = plugin.params[(size_t) selected];
+        const auto col = EQLook::bandColour (selected);
+        const auto pt = handleOf (selected, bands);
+        String vals = pr.freq->getCurrentValueAsString();
+        if (ChannelEQ::hasGain (bp.shape)) vals << "   " << pr.gain->getCurrentValueAsString();
+        if (ChannelEQ::isCut (bp.shape)) vals << "   " << pr.slope->getCurrentValueAsString();
+        if (ChannelEQ::hasQ (bp.shape)) vals << "   Q " << pr.q->getCurrentValueAsString();
+        const bool canDyn = ChannelEQ::hasGain (bp.shape);
+        struct I { String t; int id; bool lit; };
+        const I items[] = { { String (juce::CharPointer_UTF8 ("\xe2\x8f\xbb")), 0, bp.on },
+                            { String (ChannelEQ::shapeName (bp.shape)), 1, false },
+                            { String (ChannelEQ::modeName (canDyn ? bp.mode : 0)), 2, canDyn && bp.mode != 0 },
+                            { String (ChannelEQ::stereoName (bp.stereo)), 3, bp.stereo != 0 },
+                            { "Solo", 4, plugin.soloBand.load() == selected },
+                            { String (juce::CharPointer_UTF8 ("\xe2\x9c\x95")), 5, false } };
+        float w = 24.0f;
+        Array<float> ws;
+        for (auto& it : items) { const float x = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f)), it.t) + 22.0f; ws.add (x); w += x + 6.0f; }
+        w = jmax (w, (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.5f)), vals) + 100.0f);
+        const float h = 62.0f;
+        auto r = Rectangle<float> (pt.x - w * 0.5f, pt.y - h - 26.0f, w, h);
+        if (r.getY() < gr.getY() + 6.0f) r.setY (pt.y + 26.0f);
+        r.setX (jlimit (gr.getX() + 6.0f, gr.getRight() - w - 6.0f, r.getX()));
+        g.setColour (Colours::black.withAlpha (0.45f)); g.fillRoundedRectangle (r.translated (0, 4), 14.0f);
+        EQLook::cardFill (g, r, 14.0f, Colour (0xff1a1a1c));
+        g.setColour (Colours::white.withAlpha (0.14f)); g.drawRoundedRectangle (r.reduced (0.5f), 14.0f, 1.0f);
+        auto row1 = r.reduced (14, 8).removeFromTop (18);
+        g.setColour (col); g.setFont (EQLook::caps (10.0f, 0.16f));
+        g.drawText ("BAND " + String (selected + 1), row1, Justification::centredLeft, false);
+        g.setColour (EQLook::text); g.setFont (FontOptions (UI::fs (11.5f)));
+        g.drawText (vals, row1.withTrimmedLeft (62), Justification::centredLeft, false);
+        float x = r.getX() + 12.0f;
+        for (int i = 0; i < 6; ++i)
         {
-            case ChannelEQ::lowCut:    p.startNewSubPath (x0, y1); p.quadraticTo (x0 + w * 0.35f, ym - 1, x0 + w * 0.55f, ym - 2); p.lineTo (x1, ym - 2); break;
-            case ChannelEQ::highCut:   p.startNewSubPath (x0, ym - 2); p.lineTo (x0 + w * 0.45f, ym - 2); p.quadraticTo (x0 + w * 0.65f, ym - 1, x1, y1); break;
-            case ChannelEQ::lowShelf:  p.startNewSubPath (x0, y0 + 2); p.lineTo (x0 + w * 0.3f, y0 + 2); p.cubicTo (x0 + w * 0.5f, y0 + 2, x0 + w * 0.5f, ym + 2, x0 + w * 0.7f, ym + 2); p.lineTo (x1, ym + 2); break;
-            case ChannelEQ::highShelf: p.startNewSubPath (x0, ym + 2); p.lineTo (x0 + w * 0.3f, ym + 2); p.cubicTo (x0 + w * 0.5f, ym + 2, x0 + w * 0.5f, y0 + 2, x0 + w * 0.7f, y0 + 2); p.lineTo (x1, y0 + 2); break;
-            case ChannelEQ::notch:     p.startNewSubPath (x0, y0 + 3); p.lineTo (x0 + w * 0.4f, y0 + 3); p.lineTo (r.getCentreX(), y1); p.lineTo (x0 + w * 0.6f, y0 + 3); p.lineTo (x1, y0 + 3); break;
-            case ChannelEQ::bandPass:  p.startNewSubPath (x0, y1); p.quadraticTo (r.getCentreX(), y0 - 4, x1, y1); break;
-            case ChannelEQ::tiltShelf: p.startNewSubPath (x0, y1 - 2); p.lineTo (x0 + w * 0.3f, y1 - 2); p.lineTo (x0 + w * 0.7f, y0 + 2); p.lineTo (x1, y0 + 2); break;
-            default:                   p.startNewSubPath (x0, ym + 3); p.cubicTo (x0 + w * 0.35f, ym + 3, x0 + w * 0.4f, y0, r.getCentreX(), y0); p.cubicTo (x0 + w * 0.6f, y0, x0 + w * 0.65f, ym + 3, x1, ym + 3); break;
+            auto ir = Rectangle<float> (x, r.getY() + 30.0f, ws[i], 22.0f);
+            const bool lit = items[i].lit;
+            g.setColour (lit ? col.withAlpha (0.18f) : Colours::white.withAlpha (0.06f)); g.fillRoundedRectangle (ir, 7.0f);
+            g.setColour (lit ? col.withAlpha (0.55f) : Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (ir.reduced (0.5f), 7.0f, 1.0f);
+            g.setColour (lit ? col.brighter (0.6f) : Colour (0xffb9b9be)); g.setFont (FontOptions (UI::fs (11.0f)));
+            g.drawText (items[i].t, ir, Justification::centred, false);
+            barItems.push_back ({ ir, items[i].id });
+            x += ws[i] + 6.0f;
         }
-        g.setColour (ink); g.strokePath (p, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (Colours::white.withAlpha (0.18f));
+        g.drawLine (pt.x, r.getY() < pt.y ? r.getBottom() : r.getY(), pt.x, r.getY() < pt.y ? pt.y - 13.0f : pt.y + 13.0f, 1.0f);
+    }
+
+    void barAction (int id)
+    {
+        if (selected < 0) return;
+        auto& um = plugin.edit.getUndoManager();
+        const int b = selected;
+        switch (id)
+        {
+            case 0: { um.beginNewTransaction ("Max EQ Band On / Off"); auto& on = *plugin.params[(size_t) b].on; on.setParameter (on.getCurrentValue() > 0.5f ? 0.0f : 1.0f, sendNotification); break; }
+            case 1:
+            {
+                PopupMenu m;
+                for (int s = 0; s < ChannelEQ::numShapes; ++s)
+                    m.addItem (ChannelEQ::shapeName (s), true, plugin.values[(size_t) b].shape.get() == s, [this, b, s]
+                    {
+                        plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Shape");
+                        auto& vv = plugin.values[(size_t) b];
+                        vv.shape = s;
+                        if (! ChannelEQ::hasGain (s)) vv.mode = ChannelEQ::staticMode;
+                        repaint();
+                    });
+                if (ChannelEQ::isCut (plugin.values[(size_t) b].shape.get()))
+                {
+                    m.addSeparator();
+                    const char* sl[] = { "6 dB/Oct", "12 dB/Oct", "24 dB/Oct", "48 dB/Oct" };
+                    for (int i = 0; i < 4; ++i)
+                        m.addItem (sl[i], true, roundToInt (plugin.params[(size_t) b].slope->getCurrentValue()) == i,
+                                   [this, b, i] { plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Slope"); plugin.params[(size_t) b].slope->setParameter ((float) i, sendNotification); repaint(); });
+                }
+                m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+                return;
+            }
+            case 2:
+            {
+                if (! ChannelEQ::hasGain (plugin.values[(size_t) b].shape.get())) return;
+                PopupMenu m;
+                for (int md = 0; md < 3; ++md)
+                    m.addItem (String (ChannelEQ::modeName (md)) + (md == 2 ? String (" (adds ") + String (roundToInt (1000.0 * ChannelEQ::SpectralStage::latency / rate())) + " ms latency)" : String()),
+                               true, plugin.values[(size_t) b].mode.get() == md, [this, b, md] { setMode (b, md); });
+                m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+                return;
+            }
+            case 3:
+            {
+                PopupMenu m;
+                for (int s = 0; s < 5; ++s)
+                    m.addItem (ChannelEQ::stereoName (s), true, plugin.values[(size_t) b].stereo.get() == s,
+                               [this, b, s] { plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Stereo"); plugin.values[(size_t) b].stereo = s; repaint(); });
+                m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+                return;
+            }
+            case 4: plugin.soloBand = plugin.soloBand.load() == b ? -1 : b; break;
+            case 5: um.beginNewTransaction ("Max EQ Remove Band"); plugin.removeBand (b); selected = -1; break;
+            default: break;
+        }
+        repaint();
+    }
+
+    void showBandMenu (int b)
+    {
+        selected = b;
+        PopupMenu m;
+        m.addItem ("Solo (hear only this band)", true, plugin.soloBand.load() == b, [this, b] { plugin.soloBand = plugin.soloBand.load() == b ? -1 : b; repaint(); });
+        m.addItem ("Remove Band", [this, b] { plugin.edit.getUndoManager().beginNewTransaction ("Max EQ Remove Band"); plugin.removeBand (b); selected = -1; repaint(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
+
+    void showPresetMenu()
+    {
+        PopupMenu m;
+        const auto& ps = ChannelEQPlugin::presets();
+        for (int i = 0; i < (int) ps.size(); ++i)
+            m.addItem (ps[(size_t) i].name, [this, i] { plugin.state.setProperty ("presetIndex", i, nullptr); plugin.loadPreset (i); selected = -1; repaint(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
     void timerCallback() override
     {
-        int64 h = plugin.analyzerMode.load() * 7 + plugin.soloBand.load() * 13 + (plugin.autoGainValue.get() ? 1 : 0);
+        int64 h = plugin.analyzerMode.load() * 7 + plugin.soloBand.load() * 13 + (plugin.autoGainValue.get() ? 1 : 0) + (plugin.isEnabled() ? 3 : 0);
         for (auto p : plugin.getAutomatableParameters()) h = h * 31 + (int64) (p->getCurrentValue() * 1000.0f);
-        for (auto& v : plugin.values) h = h * 31 + v.shape.get() * 100 + v.stereo.get() * 10 + v.mode.get();
+        for (auto& v : plugin.values) h = h * 31 + v.shape.get() * 100 + v.stereo.get() * 10 + v.mode.get() + (v.used.get() ? 1000 : 0);
         for (auto& d : plugin.dynNow) h = h * 31 + (int64) (d.load() * 50.0f);
-        h = h * 31 + (int64) (plugin.autoGainNow.load() * 100.0f);
+        for (auto& d : plugin.outPeak) h = h * 31 + (int64) (d.load() * 200.0f);
+        h = h * 31 + (int64) (plugin.autoGainNow.load() * 100.0f) + plugin.state.getProperty ("abSlot", 0).toString().hashCode();
         bool changed = h != lastHash;
         lastHash = h;
         for (int i = 0; i < 64; ++i)
@@ -1291,6 +1641,7 @@ private:
             s = ns;
         }
         if (plugin.analyzerMode.load() > 0 && updateSpectrum()) changed = true;
+        for (auto& d : plugin.outPeak) d = d.load() * 0.85f;
         if (changed) repaint();
     }
 

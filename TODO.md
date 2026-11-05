@@ -237,3 +237,6 @@
 48. [ ] Plugin dizayni 2026 uslubida (design/reference-2026.png): umumiy plugin "look" — EQ va keyingilarga.
 49. [ ] Reverb (Raum / Fusion Field / VintageVerb xarakterlari, duck), Delay (ping-pong, duck, tempo), Compressor/Limiter (UAD xarakteri).
 50. [ ] DAW bo'ylab "tugallanmagan" joylar auditi va tuzatish.
+51. [ ] Vocal Rider (vokal darajasini silliq tenglash, maqsad darajasi, avtomatizatsiyaga yozish).
+52. [ ] Aqlli pluginlar: Smart EQ, Smart Compressor, Smart Limiter (LUFS), Vocal Chain Assistant.
+53. [x] Max EQ (sobiq Channel EQ) 2026 dizaynda (qora variant, band qatori yo'q, 24 band, suzuvchi panel, knoblar, preset, A/B).

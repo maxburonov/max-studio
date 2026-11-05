@@ -802,3 +802,10 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-05: Foydalanuvchi: boshqa MacBook'da tashqi pluginsiz ishlash uchun o'z pluginlarimiz to'liq sifatli bo'lsin;
   Reverb (Raum, Fusion Field, VintageVerb kabi + duck), Delay (ping-pong + duck), UAD xarakteri; dizayn 2026 kayfiyatida
   (design/reference-2026.png), "tugallanmaganlik hissi" beradigan hamma narsani bartaraf qilish.
+- 2026-11-05: Max EQ (nomi "Channel EQ" dan o'zgardi; xmlType "MaxChannelEQ" o'sha - saqlangan loyihalar ochiladi) 2026
+  dizaynda: qora (#09090a) fon, kartalar #121213, rang faqat bandlarda. Band qatori yo'q: grafikda ikki marta bosish = band
+  qo'shish (24 tagacha, "used" belgisi, eski holatlarda bandlar "on" bo'lsa used), nuqta ustida suzuvchi panel (on/off,
+  shakl, rejim, stereo, Solo, o'chirish), Delete/Backspace = bandni o'chirish. Pastda tanlangan bandning halqali knoblari
+  (Freq, Gain/Slope, Q, Thresh, Range), Static/Dynamic/Spectral va Stereo/L/R/M/S tanlagichlari, "Gain now". Output: knob,
+  Auto Gain, L/R peak metr. Tepada: preset (Flat, Vocal Air, Vocal Presence, De-Mud, Kick Punch, Bass Tight, Acoustic
+  Guitar, Master Sheen, Telephone), A/B (holat JSON'da), undo/redo, analizator Off/Pre/Post, power. Self-test failed=0.

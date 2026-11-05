@@ -1477,6 +1477,7 @@ public:
                             if (auto* eq = dynamic_cast<ChannelEQPlugin*> (pl.get()))
                             {
                                 auto setp = [] (te::AutomatableParameter::Ptr p, float v) { if (p) p->setParameter (v, sendNotification); };
+                                for (int i = 0; i < 7; ++i) eq->values[(size_t) i].used = true;
                                 setp (eq->params[0].on, 1); setp (eq->params[0].freq, 60);
                                 setp (eq->params[1].gain, 3); setp (eq->params[1].freq, 110);
                                 setp (eq->params[3].gain, -4.5f); setp (eq->params[3].freq, 380); setp (eq->params[3].q, 2.2f);
