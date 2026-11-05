@@ -3398,6 +3398,9 @@ public:
     }
     bool showChords = false;
     void setShowChords (bool b) { showChords = b; resized(); repaint(); }
+    // (Quick Look picture) where the tracks end, in this component: below the last one there is only empty space
+    int tracksBottom() const { return laneArea.getY() + totalHeight - view.scrollY; }
+    int lanesLeft() const    { return laneArea.getX(); }
 private:
     ScrollBar hScroll { false }, vScroll { true };
     UI::FlatButton addTrackButton { "+" };

@@ -539,7 +539,7 @@ public:
                     g.drawText (name, tr.toNearestInt(), Justification::centred, true);
                 }
             }
-            else if ((style == Style::mixer || style == Style::side) && ! isMaster && ! s.isInstrument)
+            else if (! s.isInstrument)    // tracks and the master alike: dark rows, "+" on the next free one
                 paintQuietSlot (g, s.area, s.slot == firstFreeSlot(), s.area.contains (getMouseXYRelative()) && isMouseOver (true));   // Logic: the next free slot shows
             else
                 paintEmptySlot (g, s.area, s.isInstrument ? String()

@@ -222,3 +222,4 @@
 99. [x] (kodda) GPU (OpenGL) chizish crash qildi — opsiya olib tashlandi.
 100. [ ] (navbatda) Stem Splitter Neural Engine'da sekin (23 s / 13.7 s audio): CoreML EP sozlamalari / CPU bilan solishtirish.
 101. [x] (kodda) Quick Look Logic'dagidek: rasm + ma'lumot loyiha faylining ichida, audio yo'q. (Mac'da tekshirish kerak)
+102. [x] (kodda) Quick Look ovozi (fayl ichida), rasm faqat treklar; Stem Splitter tezligi / progress / Cancel; master slotlari.

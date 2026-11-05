@@ -1783,7 +1783,11 @@ public:
         v.defaultTrackH = jlimit (28, 90, (arrange.getHeight() - 60) / jmax (1, n));
         v.changed();
         arrange.resized();
-        auto img = arrange.createComponentSnapshot (arrange.getLocalBounds(), true, 1.0f);
+        // only the tracks: the ruler down to the last track, and up to the end of the song (no empty arrange area)
+        auto area = arrange.getLocalBounds();
+        area.setBottom (jlimit (area.getY() + 60, area.getBottom(), arrange.tracksBottom() + 2));
+        area.setRight (jlimit (area.getX() + 300, area.getRight(), arrange.lanesLeft() + (int) std::ceil (v.secToX (len)) + 12));
+        auto img = arrange.createComponentSnapshot (area, true, 1.0f);
         v.startSec = oldStart; v.pxPerSec = oldPx; v.scrollY = oldScroll; v.defaultTrackH = oldH; v.heights = oldHeights;
         v.changed();
         arrange.resized();
@@ -2351,17 +2355,20 @@ public:
     // AI: what is on each track, then a fitting name, icon and colour
     // heavy work off the UI thread: `work` runs on its own thread (it must not touch the edit), `done` back on the
     // message thread - only if the same project is still open
-    void runInBackground (const String& what, std::function<void()> work, std::function<void()> done)
+    // done: only if the same project is still open; always: in any case (clearing "busy" flags, panels)
+    void runInBackground (const String& what, std::function<void()> work, std::function<void()> done, std::function<void()> always = {})
     {
         setStatus (what + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6 (in the background)")));
         auto* editAtStart = &project.getEdit();
         Component::SafePointer<MainComponent> safe (this);
-        std::thread ([work, done, safe, editAtStart]
+        std::thread ([work, done, always, safe, editAtStart]
         {
             work();
-            MessageManager::callAsync ([done, safe, editAtStart]
+            MessageManager::callAsync ([done, always, safe, editAtStart]
             {
-                if (safe != nullptr && &safe->project.getEdit() == editAtStart) done();
+                if (safe == nullptr) return;
+                if (always) always();
+                if (&safe->project.getEdit() == editAtStart) done();
             });
         }).detach();
     }
@@ -3963,8 +3970,9 @@ public:
                 auto rms = [] (const std::vector<float>& x) { double a = 0; for (auto v : x) a += v * v; return std::sqrt (a / (double) jmax ((size_t) 1, x.size())); };
                 const double mixR = rms (L), vocR = rms (vL), insR = rms (iL);
                 check (ran && vL.size() == L.size() && vocR < 0.3 * mixR && insR > 0.7 * mixR,
-                       "Stem Splitter (" + NeuralModels::device() + "): " + String ((t1 - t0), 1) + " s in " + String (ms / 1000.0, 1) + " s, vocals "
-                       + String (vocR / jmax (1.0e-9, mixR) * 100.0, 0) + "% / instrumental " + String (insR / jmax (1.0e-9, mixR) * 100.0, 0) + "% of the mix");
+                       "Stem Splitter: " + String ((t1 - t0), 1) + " s in " + String (ms / 1000.0, 1) + " s, vocals "
+                       + String (vocR / jmax (1.0e-9, mixR) * 100.0, 0) + "% / instrumental " + String (insR / jmax (1.0e-9, mixR) * 100.0, 0) + "% of the mix"
+                       + " | runs on the " + NeuralModels::splitterDevice() + " (one piece: " + Settings::get().getValue ("neural.mdxTimes", "not timed") + ")");
             }
             // players from those chords: one track per role, the bass plays E under C/E, then the chords change
             // and every player follows in the same undo step
@@ -4216,6 +4224,50 @@ public:
     // Stem Splitter: the selected audio clip -> a vocals track + an instrumental track under it (the original track
     // is muted). Runs the MDX-Net model on the Neural Engine (Mac) in the background; the model is downloaded once.
     bool stemJobRunning = false;
+
+    // a long job in the background (Stem Splitter): a small panel at the bottom right with its name, a bar and
+    // Cancel, so it is clear that something is happening and how far it got
+    struct JobPanel : public Component
+    {
+        Label title;
+        double progress = 0;
+        ProgressBar bar { progress };
+        TextButton cancel { "Cancel" };
+        std::shared_ptr<std::atomic<bool>> cancelled;
+        JobPanel()
+        {
+            title.setFont (FontOptions (12.0f, Font::bold));
+            title.setColour (Label::textColourId, Colours::white.withAlpha (0.9f));
+            addAndMakeVisible (title); addAndMakeVisible (bar); addAndMakeVisible (cancel);
+            cancel.onClick = [this] { if (cancelled) *cancelled = true; title.setText ("Stopping...", dontSendNotification); };
+        }
+        void paint (Graphics& g) override
+        {
+            g.setColour (Colour (0xf0262a30)); g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.0f);
+            g.setColour (Colours::white.withAlpha (0.12f)); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 8.0f, 1.0f);
+        }
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (12, 8);
+            title.setBounds (r.removeFromTop (20));
+            r.removeFromTop (4);
+            cancel.setBounds (r.removeFromRight (70).withSizeKeepingCentre (70, 22));
+            r.removeFromRight (8);
+            bar.setBounds (r.withSizeKeepingCentre (r.getWidth(), 16));
+        }
+    } jobPanel;
+
+    void showJob (const String& what, std::shared_ptr<std::atomic<bool>> cancelFlag)
+    {
+        jobPanel.cancelled = cancelFlag;
+        jobPanel.title.setText (what, dontSendNotification);
+        jobPanel.progress = 0;
+        if (jobPanel.getParentComponent() == nullptr) addChildComponent (jobPanel);
+        jobPanel.setBounds (getWidth() - 400, getHeight() - statusH - 78, 380, 66);
+        jobPanel.setVisible (true);
+        jobPanel.toFront (false);
+    }
+    void hideJob() { jobPanel.setVisible (false); jobPanel.cancelled = nullptr; }
    #if MAXSTUDIO_GPU
     std::unique_ptr<OpenGLContext> gpu;
    #endif
@@ -4272,18 +4324,37 @@ public:
         te::Clip::Ptr clip = c;
         Component::SafePointer<MainComponent> safe (this);
         stemJobRunning = true;
-        runInBackground ("Stem Splitter: " + c->getName() + " on the " + NeuralModels::device(),
-            [L, R, fVoc, fIns, ok, secs, safe]
+        auto cancelled = std::make_shared<std::atomic<bool>> (false);
+        auto why = std::make_shared<String>();
+        const auto songSecs = (double) L->size() / 44100.0;
+        showJob ("Stem Splitter: " + c->getName() + String::formatted (" (%d:%02d)", (int) songSecs / 60, (int) songSecs % 60), cancelled);
+        runInBackground ("Stem Splitter: " + c->getName(),
+            [L, R, fVoc, fIns, ok, secs, safe, cancelled, why]
             {
                 auto t0 = Time::getMillisecondCounterHiRes();
                 std::vector<float> vL, vR, iL, iR;
                 int last = -1;
+                String err;
+                if (NeuralModels::splitter (&err) == nullptr) { *why = "the model could not be loaded" + (err.isNotEmpty() ? ": " + err : String()); return; }
                 if (! NeuralModels::split (*L, *R, vL, vR, iL, iR, [&] (float p)
                     {
                         auto pc = (int) (p * 100);
-                        if (pc != last) { last = pc; MessageManager::callAsync ([safe, pc] { if (safe) safe->setStatus ("Stem Splitter: " + String (pc) + "%"); }); }
-                        return true;
-                    })) return;
+                        if (pc != last)
+                        {
+                            last = pc;
+                            auto el = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+                            auto left = p > 0.02f ? el / p - el : -1.0;
+                            MessageManager::callAsync ([safe, p, left]
+                            {
+                                if (safe == nullptr) return;
+                                safe->jobPanel.progress = p;
+                                safe->setStatus ("Stem Splitter on the " + NeuralModels::splitterDevice() + ": " + String ((int) (p * 100)) + "%"
+                                                 + (left >= 0 ? String::formatted ("  (about %d:%02d left)", (int) left / 60, (int) left % 60) : String()));
+                            });
+                        }
+                        return ! cancelled->load();
+                    }))
+                { *why = cancelled->load() ? "cancelled" : "the model stopped"; return; }
                 auto write = [] (const File& f, std::vector<float>& a, std::vector<float>& b)
                 {
                     float* ch[] = { a.data(), b.data() };
@@ -4295,12 +4366,15 @@ public:
                 *ok = write (fVoc, vL, vR) && write (fIns, iL, iR);
                 *secs = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
             },
-            [this, clip, fVoc, fIns, ok, secs]
+            [this, clip, fVoc, fIns, ok, secs, why]
             {
-                stemJobRunning = false;
                 auto* wc = dynamic_cast<te::WaveAudioClip*> (clip.get());
                 auto* src = wc != nullptr ? dynamic_cast<te::AudioTrack*> (wc->getTrack()) : nullptr;
-                if (! *ok || src == nullptr) { setStatus ("Stem Splitter failed"); return; }
+                if (! *ok || src == nullptr)
+                {
+                    setStatus ("Stem Splitter: " + (why->isNotEmpty() ? *why : src == nullptr ? String ("the clip was removed meanwhile") : String ("the files could not be written")));
+                    return;
+                }
                 auto& edit = project.getEdit();
                 edit.getUndoManager().beginNewTransaction ("Stem Splitter");
                 auto p = wc->getPosition();
@@ -4316,8 +4390,9 @@ public:
                 }
                 src->setMute (true);
                 setStatus ("Stem Splitter: vocals + instrumental on 2 new tracks (" + String (*secs, 1) + " s on the "
-                           + NeuralModels::device() + "), the original track is muted");
-            });
+                           + NeuralModels::splitterDevice() + "), the original track is muted");
+            },
+            [this] { stemJobRunning = false; hideJob(); });
     }
 
     // Comping: the takes of the selected (or given) clip in lanes

@@ -697,3 +697,10 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   kalit, treklar, uzunlik, saqlangan vaqt loyiha faylining OXIRIGA <MAXPREVIEW .../> element bo'lib yoziladi (JPEG
   kodlash yozuvchi thread'da). Har saqlashdagi 30 s miks render olib tashlandi (CPU va playback'ni band qilardi).
   Preview.m / Thumbnail.m faylning o'zidan o'qiydi (MaxPreviewData.h), eski loyihalar uchun xattr ham o'qiladi.
+- 2026-11-05: Quick Look ovozi qaytdi: saqlashdan 1.5 s keyin (hech narsa chalinmayotganda, daqiqasiga ko'pi bilan bir marta)
+  30 s mono FLAC fonda render qilinadi va loyiha faylidagi MAXPREVIEW'ga yoziladi (keyingi saqlashlarga ham); Settings >
+  General > "Quick Look plays the song". Rasm faqat treklar: ruler'dan oxirgi trekkacha, qo'shiq oxirigacha kesiladi.
+  Tempo yozuvi tuzatildi (140 -> "14" bo'lardi). Stem Splitter: modellarning batch o'lchami 1 ga qotirildi (CoreML
+  butun modelni Neural Engine'ga olsin; Linux CPU'da ham 12.7 -> 10.8 s), birinchi ishlatishda CPU va Neural Engine bir
+  bo'lak bilan o'lchanib tezrog'i tanlanadi (eslab qolinadi), pastki o'ngda progress paneli (qolgan vaqt, Cancel),
+  xato sababi status'da. Master strip slotlari treklardagidek to'q qatorlar + "+".

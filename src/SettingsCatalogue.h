@@ -62,6 +62,8 @@ namespace Prefs
                      { "New empty project", "Last project", "Ask (recent projects)" }, 0));
         add (toggle ("project.quicklook", "General", "Saving", "Quick Look preview of projects",
                      "Space on a project in Finder shows a picture of its tracks with tempo, key and length (as in Logic); the picture is kept inside the project file", true));
+        add (toggle ("project.quicklookAudio", "General", "Saving", "Quick Look plays the song",
+                     "The first 30 s of the mix, made in the background a moment after saving while nothing plays (about 0.5 MB in the project file)", true));
         add (number ("recent.count", "General", "Startup", "Recent projects to remember", "How many projects File > Open Recent lists", 12, 0, 30, 1, "projects"));
         {
             auto d = number ("new.tempo", "General", "New projects", "Tempo", "The tempo a new project starts with", 120, 30, 300, 1, "BPM");

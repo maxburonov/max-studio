@@ -42,6 +42,27 @@ namespace Neural
                 Ort::SessionOptions so;
                 so.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_ENABLE_ALL);
                 so.SetIntraOpNumThreads (0);
+                // the batch size is left open in these models (-1): CoreML then keeps parts of the graph on the
+                // CPU and copies between them (a song took 1.5x its length). Fixed to 1, the whole model compiles
+                // for the Neural Engine.
+                try
+                {
+                    Ort::SessionOptions probeOpts;
+                    probeOpts.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_DISABLE_ALL);
+                    Ort::Session probe (env(), path.c_str(), probeOpts);
+                    for (size_t i = 0; i < probe.GetInputCount(); ++i)
+                    {
+                        auto typeInfo = probe.GetInputTypeInfo (i);          // (owns what info points into)
+                        auto info = typeInfo.GetTensorTypeAndShapeInfo();
+                        auto shape = info.GetShape();
+                        std::vector<const char*> names (shape.size(), nullptr);
+                        info.GetSymbolicDimensions (names.data(), names.size());
+                        for (size_t d = 0; d < shape.size(); ++d)
+                            if (shape[d] < 0 && names[d] != nullptr && names[d][0] != 0)
+                                if (auto* st = Ort::GetApi().AddFreeDimensionOverrideByName (so, names[d], 1)) Ort::GetApi().ReleaseStatus (st);
+                    }
+                }
+                catch (...) {}
                #if __APPLE__
                 if (useNeuralEngine)
                 {

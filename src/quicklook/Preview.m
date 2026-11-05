@@ -1,11 +1,16 @@
-// Max Studio Quick Look preview (Space on a .maxs project in Finder), as in Logic: the picture of the tracks area
+// Max Studio Quick Look preview (Space on a .maxs project in Finder), as in Logic: the picture of the tracks
 // saved with the project, big, with the project's name and facts (tempo, time signature, key, tracks, length, saved)
-// above it. The picture is inside the project file itself (MaxPreviewData.h), so it works on any drive.
+// above it, and a player for the first 30 s of the mix under it (plays at once). All of it is inside the project
+// file itself (MaxPreviewData.h), so it works on any drive and survives copying and sending.
 #import <Cocoa/Cocoa.h>
 #import <Quartz/Quartz.h>
+#import <AVKit/AVKit.h>
+#import <AVFoundation/AVFoundation.h>
 #import "MaxPreviewData.h"
 
 @interface MaxPreviewViewController : NSViewController <QLPreviewingController>
+@property (strong) AVPlayer* player;
+@property (strong) NSURL* audioURL;
 @end
 
 @implementation MaxPreviewViewController
@@ -50,7 +55,26 @@
     iv.layer.masksToBounds = YES;
     iv.image = img != nil ? img : [[NSWorkspace sharedWorkspace] iconForFile: url.path];
 
-    [root addSubview: title]; [root addSubview: sub]; [root addSubview: iv];
+    // the sound: decoded into our own temporary folder, then played at once
+    NSData* audio = nil;
+    if ([info[@"audio"] length] > 0) audio = [[NSData alloc] initWithBase64EncodedString: info[@"audio"] options: NSDataBase64DecodingIgnoreUnknownCharacters];
+    if (audio == nil)
+    {
+        const char* path = url.fileSystemRepresentation;
+        ssize_t n = getxattr (path, "uz.max.maxstudio.preview-audio", NULL, 0, 0, 0);
+        if (n > 0) { NSMutableData* d = [NSMutableData dataWithLength: (NSUInteger) n]; if (getxattr (path, "uz.max.maxstudio.preview-audio", d.mutableBytes, (size_t) n, 0, 0) == n) audio = d; }
+    }
+    AVPlayerView* pv = [[AVPlayerView alloc] init];
+    pv.controlsStyle = AVPlayerViewControlsStyleInline;
+    pv.translatesAutoresizingMaskIntoConstraints = NO;
+    if (audio != nil)
+    {
+        NSURL* tmp = [[NSURL fileURLWithPath: NSTemporaryDirectory()] URLByAppendingPathComponent: [NSString stringWithFormat: @"maxpreview-%@.flac", [NSUUID UUID].UUIDString]];
+        if ([audio writeToURL: tmp atomically: YES]) { self.audioURL = tmp; self.player = [AVPlayer playerWithURL: tmp]; pv.player = self.player; }
+    }
+    const CGFloat playerH = self.player != nil ? 44 : 0;
+
+    [root addSubview: title]; [root addSubview: sub]; [root addSubview: iv]; [root addSubview: pv];
     [NSLayoutConstraint activateConstraints: @[
         [title.topAnchor constraintEqualToAnchor: root.topAnchor constant: 14],
         [title.leadingAnchor constraintEqualToAnchor: root.leadingAnchor constant: 16],
@@ -61,14 +85,26 @@
         [iv.topAnchor constraintEqualToAnchor: sub.bottomAnchor constant: 10],
         [iv.leadingAnchor constraintEqualToAnchor: root.leadingAnchor constant: 10],
         [iv.trailingAnchor constraintEqualToAnchor: root.trailingAnchor constant: -10],
-        [iv.bottomAnchor constraintEqualToAnchor: root.bottomAnchor constant: -10] ]];
+        [iv.bottomAnchor constraintEqualToAnchor: pv.topAnchor constant: playerH > 0 ? -8 : 0],
+        [pv.leadingAnchor constraintEqualToAnchor: root.leadingAnchor constant: 10],
+        [pv.trailingAnchor constraintEqualToAnchor: root.trailingAnchor constant: -10],
+        [pv.bottomAnchor constraintEqualToAnchor: root.bottomAnchor constant: -10],
+        [pv.heightAnchor constraintEqualToConstant: playerH] ]];
 
     // the window takes the picture's shape
     if (img != nil && img.size.width > 0)
     {
-        CGFloat w = 1100, h = w * img.size.height / img.size.width + 66;
+        CGFloat w = 1100, h = w * img.size.height / img.size.width + 66 + (playerH > 0 ? playerH + 8 : 0);
         self.preferredContentSize = NSMakeSize (w, MIN (900, MAX (360, h)));
     }
+    if (self.player != nil) [self.player play];
     handler (nil);
+}
+
+- (void) viewWillDisappear
+{
+    [self.player pause];
+    if (self.audioURL != nil) [[NSFileManager defaultManager] removeItemAtURL: self.audioURL error: nil];
+    [super viewWillDisappear];
 }
 @end

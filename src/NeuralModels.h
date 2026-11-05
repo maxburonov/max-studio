@@ -67,7 +67,14 @@ namespace NeuralModels
     }
 
     inline std::atomic<bool>& neuralEngineWanted() { static std::atomic<bool> b { true }; return b; }   // set from Settings
-    inline bool useNeuralEngine() { return neuralEngineWanted() && SystemStats::getEnvironmentVariable ("MAXSTUDIO_NO_ANE", {}).isEmpty(); }
+    inline bool useNeuralEngine()
+    {
+       #if JUCE_MAC
+        return neuralEngineWanted() && SystemStats::getEnvironmentVariable ("MAXSTUDIO_NO_ANE", {}).isEmpty();
+       #else
+        return false;    // (only Macs have one)
+       #endif
+    }
 
    #if MAXSTUDIO_NEURAL
     // the loaded vocal splitter, shared (one model in memory); nullptr when it is not downloaded / failed
@@ -78,11 +85,43 @@ namespace NeuralModels
         std::lock_guard<std::mutex> g (lock);
         if (s == nullptr && have (vocals))
         {
-            auto n = std::make_shared<Neural::MdxSplitter>();
-            if (n->load (fileOf (vocals).getFullPathName().toStdString(), vocals.nFft, vocals.compensate, vocals.vocals,
-                         useNeuralEngine()))
-                s = n;
-            else if (error != nullptr) *error = n->model.error;
+            const auto path = fileOf (vocals).getFullPathName().toStdString();
+            auto load = [&] (bool ane) -> std::shared_ptr<Neural::MdxSplitter>
+            {
+                auto n = std::make_shared<Neural::MdxSplitter>();
+                if (n->load (path, vocals.nFft, vocals.compensate, vocals.vocals, ane)) return n;
+                if (error != nullptr) *error = n->model.error;
+                return {};
+            };
+            if (! useNeuralEngine()) s = load (false);
+            else
+            {
+                // the Neural Engine is not always the faster one for this model: the first time, one piece is
+                // timed on both and the faster is kept (remembered; Settings > Performance > Use the Neural Engine)
+                auto choice = Settings::get().getValue ("neural.mdxDevice", {});
+                if (choice == "cpu") s = load (false);
+                else if (choice == "ane") s = load (true);
+                else
+                {
+                    auto ane = load (true), cpu = load (false);
+                    auto timeIt = [] (Neural::MdxSplitter& m)
+                    {
+                        std::vector<float> x ((size_t) (m.hop * (m.dimT - 1)), 0.001f), a, b, c, d;
+                        m.split (x, x, a, b, c, d);                                   // (first run: compiling)
+                        auto t0 = Time::getMillisecondCounterHiRes();
+                        m.split (x, x, a, b, c, d);
+                        return Time::getMillisecondCounterHiRes() - t0;
+                    };
+                    const double tA = ane != nullptr ? timeIt (*ane) : 1.0e9, tC = cpu != nullptr ? timeIt (*cpu) : 1.0e9;
+                    s = tA <= tC ? ane : cpu;
+                    if (s != nullptr)
+                    {
+                        Settings::get().setValue ("neural.mdxDevice", tA <= tC ? "ane" : "cpu");
+                        Settings::get().setValue ("neural.mdxTimes", String (tA, 0) + " ms Neural Engine / " + String (tC, 0) + " ms CPU");
+                        Settings::get().saveIfNeeded();
+                    }
+                }
+            }
         }
         return s;
     }
@@ -96,6 +135,12 @@ namespace NeuralModels
         if (useNeuralEngine()) return "Neural Engine";
        #endif
         return "CPU";
+    }
+    // where the vocal splitter runs (after its first use picked the faster)
+    inline String splitterDevice()
+    {
+        auto c = Settings::get().getValue ("neural.mdxDevice", {});
+        return c == "cpu" ? String ("CPU") : c == "ane" ? String ("Neural Engine") : device();
     }
 
     // Basic Pitch (Spotify, Apache 2.0; 230 KB, inside the app): audio -> notes, also chords (polyphonic)
