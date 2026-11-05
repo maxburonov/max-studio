@@ -879,3 +879,13 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   engine 1 kanalni ko'chirib o'ngni bo'sh qoldirardi, VolumeAndPan esa stereo deb mono->stereo qilmasdi. Tuzatish: ChannelEQ / Transient
   -> kirish soni, MaxVerb -> singleStereoInOut (engine mono->stereo qiladi). Self-test: plugin trekda L 0.0 / R 0.0 dB (Natural va Linear),
   mono -> 1 kanal, Max Verb kirishi stereo. Max Verb renderlarida (7 xarakter, vokal) chirsillash topilmadi.
+- 2026-11-05: Foydalanuvchining 5 ta xatosi. (1) Zoom qotishi: ClipImageCache klipning butun enida rasm yaratardi (180 s klip 80 000 px/s
+  da 14 mln px) — endi klip 4096 fizik pikseldan keng bo'lsa faqat ko'rinadigan qism (+256 px) keshlanadi; zoomperf: 50..80 000 px/s
+  kadr 4.8-6.3 ms. (2) Sendlar qabul qiluvchi trek nomini ko'rsatadi (sendTargetName: AuxReturn turgan trek, bo'lmasa bus nomi).
+  (3) ExternalPlugin: mono layoutda kelgan plugin stereo qo'llasa stereo'ga o'tkaziladi; faqat 1-kirish/1-chiqish effekt stereo
+  kanalda dual mono (ikkinchi nusxa, sinxron / async yaratish, holat ko'chiriladi, parametrlar har blokda tenglanadi). (4) Master:
+  o'lchovlar ustuni olib tashlandi; chapda peak metr, o'rtada fader, o'ngda LUFS metr (M va S ustunlari, max M chizig'i, target, shkala
+  -6..-54). (5) Max Verb chirsillashi: plugin yo'lida (tasodifiy bloklar 1..1024), 48/96 kHz, knoblar burab turilganda (size, decay,
+  pre-delay, mix, damping) va engine renderida — 7 xarakterda chirsillash topilmadi, CPU 1.3-1.9 % real vaqt; ScopedNoDenormals
+  (Max Verb, Max EQ). Self-test failed=0.
+

@@ -222,6 +222,12 @@ private:
     int lastBlockSizeSamples = 0;
 
     juce::MidiBuffer midiBuffer;
+    // Max Studio: a mono-only effect on a stereo channel runs as dual mono (a second instance for the right side,
+    // parameters kept equal), so it stays stereo instead of being summed to mono
+    std::unique_ptr<juce::AudioPluginInstance> dualMonoR;
+    juce::MidiBuffer dualMonoMidi;
+    std::unique_ptr<juce::AudioPluginInstance> pendingTwin;
+    void syncDualMono();
     MPESourceID midiSourceID = createUniqueMPESourceID();
     std::atomic<bool> midiPanicNeeded { false };
 

@@ -938,7 +938,7 @@ public:
                     t->insertWaveClip ("long", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (180.0) }, {} }, false);
                     Timer::callAfterDelay (3000, [this]
                     {
-                        for (double pps : { 50.0, 500.0, 2000.0 })
+                        for (double pps : { 50.0, 500.0, 2000.0, 20000.0, 80000.0 })
                         {
                             arrange.view.pxPerSec = pps; arrange.view.startSec = 60.0; arrange.view.changed();
                             arrange.resized();
@@ -1539,6 +1539,87 @@ public:
                             std::cout << "VERBDEMO " << out.getFullPathName() << std::endl;
                         }
                     }
+                    JUCEApplication::getInstance()->systemRequestedQuit();
+                }
+                if (shot.contains ("verbedit")) Timer::callAfterDelay (1500, [this]
+                {
+                    // Max Verb inside the real engine: a vocal clip on a mono and a stereo track, each mode rendered
+                    static bool ran = false;
+                    if (ran) return;
+                    ran = true;
+                    auto& e = project.getEdit();
+                    File in (SystemStats::getEnvironmentVariable ("MAXSTUDIO_DEMO_IN", {}));
+                    for (auto t : te::getAudioTracks (e)) t->setMute (true);
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint (nullptr, nullptr), nullptr);
+                    t->insertWaveClip ("v", in, { { te::TimePosition(), te::TimeDuration::fromSeconds (9.0) }, {} }, false);
+                    auto pl = e.getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {});
+                    t->pluginList.insertPlugin (pl, 0, nullptr);
+                    auto* v = dynamic_cast<MaxVerbPlugin*> (pl.get());
+                    for (int m = 0; m < MaxVerb::numModes; ++m)
+                    {
+                        v->loadPreset (1); v->setMode (m); v->mix->setParameter (0.4f, sendNotification);
+                        te::Renderer::Parameters p (e);
+                        p.destFile = in.getSiblingFile ("Edit " + String (m + 1) + " " + MaxVerb::modeName (m) + ".wav");
+                        p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+                        p.bitDepth = 32; p.sampleRateForAudio = 44100; p.blockSizeForAudio = 512;
+                        p.time = { te::TimePosition(), te::TimePosition::fromSeconds (12.0) };
+                        p.tracksToDo = te::toBitSet (te::getAllTracks (e));
+                        p.usePlugins = true;
+                        te::Renderer::renderToFile ("verb", p);
+                        std::cout << "VERBEDIT " << p.destFile.getFullPathName() << std::endl;
+                    }
+                    JUCEApplication::getInstance()->systemRequestedQuit();
+                });
+                if (shot.contains ("verbplug"))
+                {
+                    // the plugin as the engine runs it: applyToBuffer, block sizes that change all the time, playing
+                    File in (SystemStats::getEnvironmentVariable ("MAXSTUDIO_DEMO_IN", {}));
+                    std::cout << "VERBPLUG start " << in.getFullPathName() << " tracks " << te::getAudioTracks (project.getEdit()).size() << std::endl;
+                    AudioFormatManager fm; fm.registerBasicFormats();
+                    if (std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (in)); rd != nullptr)
+                        if (auto at = te::getAudioTracks (project.getEdit()).getFirst())
+                            if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {}))
+                            {
+                                at->pluginList.insertPlugin (pl, 0, nullptr);
+                                auto* v = dynamic_cast<MaxVerbPlugin*> (pl.get());
+                                const double sr = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SR", {}).getDoubleValue() > 0 ? SystemStats::getEnvironmentVariable ("MAXSTUDIO_SR", {}).getDoubleValue() : rd->sampleRate;
+                                const int len = (int) rd->lengthInSamples + (int) (sr * 3);
+                                AudioBuffer<float> src (2, len); src.clear(); rd->read (&src, 0, (int) rd->lengthInSamples, 0, true, true);
+                                for (int m = 0; m < MaxVerb::numModes; ++m)
+                                {
+                                    v->loadPreset (1); v->setMode (m); v->mix->setParameter (1.0f, sendNotification);
+                                    te::PluginInitialisationInfo info { te::TimePosition(), sr, 1024 };
+                                    v->initialise (info);
+                                    AudioBuffer<float> out (2, len); out.clear();
+                                    Random rnd (m + 1); int pos = 0; double t = 0;
+                                    const auto t0 = Time::getMillisecondCounterHiRes();
+                                    while (pos < len)
+                                    {
+                                        const int n = jmin (len - pos, 1 + rnd.nextInt (1024));
+                                        AudioBuffer<float> blk (2, n);
+                                        for (int c = 0; c < 2; ++c) blk.copyFrom (c, 0, src, c, pos, n);
+                                        if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_SWEEP", {}).isNotEmpty())
+                                        {   // turn the knobs while it plays (as a user does)
+                                            const float u = (float) (0.5 + 0.5 * std::sin (t * 0.9));
+                                            v->size->setParameter (0.15f + 0.8f * u, sendNotification);
+                                            v->decay->setParameter (0.8f + 5.0f * u, sendNotification);
+                                            v->predelay->setParameter (5.0f + 80.0f * u, sendNotification);
+                                            v->mix->setParameter (0.3f + 0.6f * u, sendNotification);
+                                            v->damping->setParameter (2000.0f + 8000.0f * u, sendNotification);
+                                        }
+                                        te::PluginRenderContext rc (&blk, 0, n, nullptr, 0.0, te::TimeRange (te::TimePosition::fromSeconds (t), te::TimePosition::fromSeconds (t + n / sr)), true, false, false, false);
+                                        v->applyToBuffer (rc);
+                                        for (int c = 0; c < 2; ++c) out.copyFrom (c, pos, blk, c, 0, n);
+                                        pos += n; t += n / sr;
+                                    }
+                                    auto f = in.getSiblingFile ("Plug " + String (m + 1) + " " + MaxVerb::modeName (m) + ".wav");
+                                    f.deleteFile();
+                                    WavAudioFormat wav;
+                                    if (std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 2, 32, {}, 0)); w != nullptr)
+                                        w->writeFromAudioSampleBuffer (out, 0, out.getNumSamples());
+                                    std::cout << "VERBPLUG " << f.getFullPathName() << " cpu " << String (100.0 * (Time::getMillisecondCounterHiRes() - t0) / (1000.0 * len / sr), 1) << " % of real time" << std::endl;
+                                }
+                            }
                     JUCEApplication::getInstance()->systemRequestedQuit();
                 }
                 if (shot.contains ("thall"))          // every Track Header button on

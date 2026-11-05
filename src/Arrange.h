@@ -1168,9 +1168,22 @@ struct ClipImageCache : public CachedComponentImage
     {
         auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
         auto bounds = owner.getLocalBounds();
-        auto ib = bounds * scale;
+        // Zoomed far in, a clip can be hundreds of thousands of pixels wide: an image of all of it froze the whole
+        // app (every animation waited for it). Then only the part on screen (plus a margin) is kept as the image.
+        auto region = bounds;
+        if (bounds.getWidth() * scale > 4096.0f)
+        {
+            auto v = bounds;                                     // the part not cut off by any parent
+            for (auto* c = &owner; c->getParentComponent() != nullptr; c = c->getParentComponent())
+                v = v.getIntersection (owner.getLocalArea (c->getParentComponent(), c->getParentComponent()->getLocalBounds()));
+            if (v.isEmpty()) return;
+            region = v.expanded (256, 0).getIntersection (bounds);
+            if (! cachedRegion.contains (v)) valid = false;      // scrolled past the kept part: draw again
+            else region = cachedRegion;
+        }
+        auto ib = (region.withZeroOrigin().toFloat() * scale).getSmallestIntegerContainer();
         auto key = visualKey ? visualKey() : 0;
-        if (image.isNull() || image.getBounds() != ib || key != lastKey) { valid = false; lastKey = key; }
+        if (image.isNull() || image.getBounds() != ib || key != lastKey || region != cachedRegion) { valid = false; lastKey = key; }
         if (image.isNull() || image.getBounds() != ib)
             image = Image (Image::ARGB, jmax (1, ib.getWidth()), jmax (1, ib.getHeight()), true,
                            *g.getInternalContext().getPreferredImageTypeForTemporaryImages());
@@ -1179,12 +1192,16 @@ struct ClipImageCache : public CachedComponentImage
             image.clear (image.getBounds());
             Graphics ig (image);
             ig.addTransform (AffineTransform::scale (scale));
+            ig.setOrigin (-region.getPosition());
+            ig.reduceClipRegion (region);
             owner.paintEntireComponent (ig, true);
             valid = true;
+            cachedRegion = region;
         }
         g.setColour (Colours::black.withAlpha (owner.getAlpha()));
-        g.drawImageTransformed (image, AffineTransform::scale ((float) bounds.getWidth() / (float) jmax (1, ib.getWidth()),
-                                                               (float) bounds.getHeight() / (float) jmax (1, ib.getHeight())), false);
+        g.drawImageTransformed (image, AffineTransform::scale ((float) region.getWidth() / (float) jmax (1, ib.getWidth()),
+                                                               (float) region.getHeight() / (float) jmax (1, ib.getHeight()))
+                                           .translated ((float) region.getX(), (float) region.getY()), false);
     }
     bool invalidateAll() override { valid = false; return true; }
     bool invalidate (const Rectangle<int>&) override { valid = false; return true; }
@@ -1195,6 +1212,7 @@ struct ClipImageCache : public CachedComponentImage
     Image image;
     bool valid = false;
     uint64 lastKey = 0;
+    Rectangle<int> cachedRegion;
 };
 
 // The waveform, smooth and sharp (as in the big DAWs): the peaks of every real screen pixel (two per point on a

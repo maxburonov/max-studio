@@ -4,6 +4,17 @@
 #include "TrackIcons.h"
 #include "Routing.h"
 
+// the name a send shows: the track that receives the bus (its return), else the bus's own name, else "Bus N"
+inline juce::String sendTargetName (tracktion::Edit& edit, int bus)
+{
+    for (auto t : tracktion::getAudioTracks (edit))
+        for (auto* p : t->pluginList)
+            if (auto r = dynamic_cast<tracktion::AuxReturnPlugin*> (p))
+                if (r->busNumber.get() == bus) return t->getName();
+    auto n = edit.getAuxBusName (bus);
+    return n.isNotEmpty() ? n : juce::String ("Bus " + juce::String (bus + 1));
+}
+
 //==============================================================================
 // Smooth peak meter (fast attack, smooth release, 1.5 s peak hold)
 class LevelMeter : public Component, private Timer
@@ -747,8 +758,7 @@ public:
                 {
                     if (la.getHeight() < rowH + 4) break;
                     Send sd; sd.area = la.removeFromTop (rowH + 4); sd.plugin = send; sd.index = idx++;
-                    sd.name = project.getEdit().getAuxBusName (send->getBusNumber());
-                    if (sd.name.isEmpty()) sd.name = "Bus " + String (send->getBusNumber() + 1);
+                    sd.name = sendTargetName (project.getEdit(), send->getBusNumber());
                     sd.level = UI::dbToString (send->getGainDb());
                     sendRects.add (sd);
                     la.removeFromTop (gap);
@@ -1349,23 +1359,26 @@ private:
         }
         r.removeFromTop (6);
 
-        // meters + fader + column
-        dbArea = r.removeFromTop (14);
-        dbLabel.setBounds (dbArea.withWidth (70));
-        peakArea = dbArea.withTrimmedLeft (70).withTrimmedRight (36);
+        // meters + fader, like a track channel: the peak meter (dBFS) on the left, the loudness meter (LUFS:
+        // momentary + short-term) on the right; M / AB sit on the row above
+        dbArea = r.removeFromTop (22);
+        {
+            auto top = dbArea;
+            abCol.setBounds (top.removeFromRight (30).withSizeKeepingCentre (30, 18)); top.removeFromRight (3);
+            muteB.setBounds (top.removeFromRight (26).withSizeKeepingCentre (26, 18)); top.removeFromRight (3);
+            dbLabel.setBounds (top.removeFromLeft (56));
+            peakArea = top;
+        }
+        r.removeFromTop (3);
+        readoutsArea = {};
         auto main = r;
-        auto col = main.removeFromRight (46);
-        auto placeCol = [&] (Component& b) { b.setBounds (col.removeFromTop (22).withSizeKeepingCentre (32, 22)); col.removeFromTop (4); };
-        placeCol (muteB); placeCol (abCol);
-        col.removeFromTop (4);
-        readoutsArea = col;
-        main.removeFromRight (4);
-        fader.setBounds (main.removeFromRight (30));
-        main.removeFromRight (4);
-        lufsBarArea = main.removeFromRight (14);
-        main.removeFromRight (4);
+        const int side = (main.getWidth() - 30 - 8) / 2;
         meter.scaleW = 22.0f;
-        meter.setBounds (main);
+        meter.setBounds (main.removeFromLeft (side));
+        main.removeFromLeft (4);
+        fader.setBounds (main.removeFromLeft (30));
+        main.removeFromLeft (4);
+        lufsBarArea = main;
         changeListenerCallback (nullptr);
         repaint();
     }
@@ -1576,17 +1589,39 @@ private:
             }
         }
 
-        // LUFS short-term bar with target line
-        auto lbar = lufsBarArea.toFloat().withTrimmedTop (2);
-        g.setColour (c.bg0.darker (0.4f)); g.fillRoundedRectangle (lbar, 2.0f);
-        auto toY = [&] (float v) { return lbar.getBottom() - jlimit (0.0f, 1.0f, (v + 60.0f) / 60.0f) * lbar.getHeight(); };
-        if (lm.shortTerm > -70.0f)
+        // the loudness meter: momentary + short-term bars, a LUFS scale, the target line, values on top
         {
-            ColourGradient gr (Colour (0xff5aa0ff), 0, lbar.getY(), Colour (0xff2c6fd6), 0, lbar.getBottom(), false);
-            g.setGradientFill (gr);
-            g.fillRoundedRectangle (lbar.withTop (toY (lm.shortTerm)), 2.0f);
+            auto la = lufsBarArea.toFloat();
+            auto head = la.removeFromTop (12.0f);
+            auto scale = la.removeFromRight (22.0f);
+            la.removeFromBottom (2.0f);
+            const float lo = -54.0f, hi = 0.0f;
+            auto toY = [&] (float v) { return la.getBottom() - jlimit (0.0f, 1.0f, (v - lo) / (hi - lo)) * la.getHeight(); };
+            const float bw = jmin (24.0f, (la.getWidth() - 3.0f) * 0.5f);
+            auto mBar = la.removeFromLeft (bw); la.removeFromLeft (3.0f);
+            auto sBar = la.removeFromLeft (bw);
+            for (auto* bar : { &mBar, &sBar }) { g.setColour (c.bg0.darker (0.4f)); g.fillRoundedRectangle (*bar, 2.0f); }
+            auto fillBar = [&] (Rectangle<float> bar, float v, Colour top, Colour bottom)
+            {
+                if (v <= lo) return;
+                g.setGradientFill (ColourGradient (top, 0, bar.getY(), bottom, 0, bar.getBottom(), false));
+                g.fillRoundedRectangle (bar.withTop (toY (v)), 2.0f);
+            };
+            fillBar (mBar, lm.momentary,  Colour (0xff8fc4ff), Colour (0xff3b7fe0));
+            fillBar (sBar, lm.shortTerm,  Colour (0xff5aa0ff), Colour (0xff2c6fd6));
+            if (lm.maxMomentary > lo) { g.setColour (c.text.withAlpha (0.8f)); g.fillRect (mBar.getX(), toY (lm.maxMomentary) - 0.5f, mBar.getWidth(), 1.0f); }
+            g.setColour (c.yellow); g.fillRect (mBar.getX() - 2.0f, toY (target) - 1.0f, sBar.getRight() - mBar.getX() + 4.0f, 2.0f);
+            g.setFont (FontOptions (UI::fs (8.0f)));
+            for (float v : { -6.0f, -9.0f, -14.0f, -18.0f, -23.0f, -30.0f, -40.0f, -54.0f })
+            {
+                g.setColour (c.text3); g.drawText (String ((int) v), scale.withY (toY (v) - 5.0f).withHeight (10.0f), Justification::centredRight, false);
+                g.setColour (c.line2.withAlpha (0.5f)); g.fillRect (sBar.getRight() + 1.0f, toY (v), 2.0f, 1.0f);
+            }
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
+            g.drawText ("M", mBar.withY (head.getY()).withHeight (head.getHeight()), Justification::centred, false);
+            g.drawText ("S", sBar.withY (head.getY()).withHeight (head.getHeight()), Justification::centred, false);
+            g.drawText ("LUFS", head, Justification::centredRight, false);
         }
-        g.setColour (c.yellow); g.fillRect (lbar.getX() - 2.0f, toY (target) - 1.0f, lbar.getWidth() + 4.0f, 2.0f);
 
         // name
         auto nb = bottomBox.toFloat();
@@ -1814,8 +1849,7 @@ private:
                 if (auto send = dynamic_cast<te::AuxSendPlugin*> (p))
                 {
                     Send sd; sd.area = r.removeFromTop (rowH + 2); sd.plugin = send; sd.index = idx++;
-                    sd.name = project.getEdit().getAuxBusName (send->getBusNumber());
-                    if (sd.name.isEmpty()) sd.name = "Bus " + String (send->getBusNumber() + 1);
+                    sd.name = sendTargetName (project.getEdit(), send->getBusNumber());
                     sd.level = UI::dbToString (send->getGainDb());
                     sendRects.add (sd); r.removeFromTop (2);
                 }
@@ -2093,8 +2127,7 @@ private:
                 if (auto send = dynamic_cast<te::AuxSendPlugin*> (p))
                 {
                     Send s; s.area = r.removeFromTop (slotH + 3); s.plugin = send; s.index = idx++;
-                    s.name = project.getEdit().getAuxBusName (send->getBusNumber());
-                    if (s.name.isEmpty()) s.name = "Bus " + String (send->getBusNumber() + 1);
+                    s.name = sendTargetName (project.getEdit(), send->getBusNumber());
                     s.level = UI::dbToString (send->getGainDb());
                     sendRects.add (s);
                     r.removeFromTop (gap);

@@ -854,6 +854,7 @@ public:
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
         if (rc.destBuffer == nullptr || ! isEnabled()) return;
+        ScopedNoDenormals noDenormals;                  // (long decaying tails: no slow denormal maths)
         pull();
         auto& buf = *rc.destBuffer;
         const int nch = jmin (2, buf.getNumChannels());

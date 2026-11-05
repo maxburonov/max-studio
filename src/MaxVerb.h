@@ -505,6 +505,7 @@ public:
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
         if (rc.destBuffer == nullptr || ! isEnabled()) return;
+        ScopedNoDenormals noDenormals;                  // (long decaying tails: no slow denormal maths)
         auto s = settings();
         s.playing = rc.isPlaying;
         const double bpb = bpm() / 60.0;

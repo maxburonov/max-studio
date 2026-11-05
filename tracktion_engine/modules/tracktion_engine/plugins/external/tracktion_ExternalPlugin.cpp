@@ -1139,6 +1139,8 @@ void ExternalPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
 
         if (chunk.getSize() > 0)
             callBlockingCatching ([&pi, &chunk] { pi->setStateInformation (chunk.getData(), (int) chunk.getSize()); });
+
+        syncDualMono();
     }
 }
 
@@ -1207,6 +1209,12 @@ void ExternalPlugin::initialise (const PluginInitialisationInfo& info)
         lastSampleRate = info.sampleRate;
         lastBlockSizeSamples = info.blockSizeSamples;
 
+        if (dualMonoR != nullptr)
+        {
+            dualMonoR->setPlayHead (nullptr);
+            dualMonoR->prepareToPlay (info.sampleRate, info.blockSizeSamples);
+        }
+
         latencySamples = pi->getLatencySamples();
         latencySeconds = latencySamples / info.sampleRate;
 
@@ -1219,6 +1227,7 @@ void ExternalPlugin::initialise (const PluginInitialisationInfo& info)
         pi->setPlayHead (nullptr);
         playhead = std::make_unique<PluginPlayHead> (*this);
         pi->setPlayHead (playhead.get());
+        if (dualMonoR != nullptr) dualMonoR->setPlayHead (playhead.get());
     }
     else
     {
@@ -1237,6 +1246,7 @@ void ExternalPlugin::deinitialise()
 
         const juce::ScopedLock sl (processMutex);
         pi->setPlayHead (nullptr); // must be done first!
+        if (dualMonoR != nullptr) dualMonoR->setPlayHead (nullptr);
 
         if (playhead != nullptr)
             playhead->setCurrentContext (nullptr);
@@ -1250,6 +1260,7 @@ void ExternalPlugin::reset()
         CRASH_TRACER_PLUGIN (getDebugName());
         const juce::ScopedLock sl (processMutex);
         pi->reset();
+        if (dualMonoR != nullptr) dualMonoR->reset();
     }
 }
 
@@ -1417,6 +1428,29 @@ void ExternalPlugin::applyToBuffer (const PluginRenderContext& fc)
         {
             processPluginBlock (*pi, fc, processedBypass);
         }
+        else if (dualMonoR != nullptr && destNumChans == 2 && numInputChannels == 1 && numOutputChannels == 1)
+        {
+            // dual mono: the left side through this instance, the right through the twin (same settings)
+            auto& rp = dualMonoR->getParameters();
+            auto& lp = pi->getParameters();
+            for (int i = 0, n = std::min (rp.size(), lp.size()); i < n; ++i)
+            {
+                auto v = lp.getUnchecked (i)->getValue();
+                if (rp.getUnchecked (i)->getValue() != v) rp.getUnchecked (i)->setValue (v);
+            }
+
+            auto chans = fc.destBuffer->getArrayOfWritePointers();
+            juce::AudioBuffer<float> left (chans, 1, fc.destBuffer->getNumSamples());
+            juce::AudioBuffer<float> right (chans + 1, 1, fc.destBuffer->getNumSamples());
+            PluginRenderContext fcL (fc), fcR (fc);
+            fcL.destBuffer = &left;
+            fcR.destBuffer = &right;
+            processPluginBlock (*pi, fcL, processedBypass);
+            dualMonoMidi.clear();
+            std::swap (midiBuffer, dualMonoMidi);       // (the twin gets no MIDI; what the left one sent stays)
+            processPluginBlock (*dualMonoR, fcR, processedBypass);
+            std::swap (midiBuffer, dualMonoMidi);
+        }
         else
         {
             AudioScratchBuffer asb (numChansToProcess, fc.bufferNumSamples);
@@ -1489,6 +1523,21 @@ void ExternalPlugin::applyToBuffer (const PluginRenderContext& fc)
                 fc.bufferForMidiMessages->addMidiMessage (juce::MidiMessage (midiData, numBytes, time), midiSourceID);
             }
         }
+    }
+}
+
+void ExternalPlugin::syncDualMono()
+{
+    auto pi = getAudioPluginInstance();
+    if (pi == nullptr || dualMonoR == nullptr)
+        return;
+
+    juce::MemoryBlock mb;
+    pi->getStateInformation (mb);
+    if (mb.getSize() > 0)
+    {
+        const juce::ScopedLock sl (processMutex);
+        dualMonoR->setStateInformation (mb.getData(), (int) mb.getSize());
     }
 }
 
@@ -1910,6 +1959,54 @@ void ExternalPlugin::completePluginInstanceCreation (std::unique_ptr<juce::Audio
     }
 
     newInstance->enableAllBuses();
+
+    // Max Studio: a plugin that can work in stereo but came up mono (some formats default to it) is set to stereo
+    if (newInstance->getMainBusNumInputChannels() == 1 || newInstance->getMainBusNumOutputChannels() == 1)
+    {
+        auto layout = newInstance->getBusesLayout();
+        if (! layout.inputBuses.isEmpty())  layout.inputBuses.getReference (0)  = juce::AudioChannelSet::stereo();
+        if (! layout.outputBuses.isEmpty()) layout.outputBuses.getReference (0) = juce::AudioChannelSet::stereo();
+        if (newInstance->checkBusesLayoutSupported (layout))
+            newInstance->setBusesLayout (layout);
+    }
+
+    {
+        const juce::ScopedLock sl (processMutex);
+        dualMonoR.reset();
+    }
+
+    if (auto d = newInstance->getPluginDescription();
+        ! d.isInstrument && newInstance->getMainBusNumInputChannels() == 1 && newInstance->getMainBusNumOutputChannels() == 1)
+    {
+        auto& dm = engine.getDeviceManager();
+        auto adopt = [safe = makeSafeRef (*this)] (std::unique_ptr<juce::AudioPluginInstance> r)
+        {
+            auto* ep = safe.get();
+            if (ep == nullptr || r == nullptr) return;
+            r->enableAllBuses();
+            if (r->getMainBusNumInputChannels() != 1 || r->getMainBusNumOutputChannels() != 1) return;
+            if (ep->isInstancePrepared) r->prepareToPlay (ep->lastSampleRate, ep->lastBlockSizeSamples);
+            r->setPlayHead (ep->playhead.get());
+            {
+                const juce::ScopedLock sl (ep->processMutex);
+                ep->dualMonoR = std::move (r);
+            }
+            ep->syncDualMono();
+        };
+
+        if (requiresAsyncInstantiation (engine, d))
+        {
+            engine.getPluginManager().pluginFormatManager
+                .createPluginInstanceAsync (d, dm.getSampleRate(), dm.getBlockSize(),
+                                            [adopt] (std::unique_ptr<juce::AudioPluginInstance> r, const juce::String&) mutable { adopt (std::move (r)); });
+        }
+        else
+        {
+            juce::String err;
+            pendingTwin = engine.getPluginManager().createPluginInstance (d, dm.getSampleRate(), dm.getBlockSize(), err);
+        }
+    }
+
     loadedInstance = LoadedInstance::create (*this, std::move (newInstance));
     hasLoadedInstance = true;
     isAsyncInitialising = false;
@@ -1930,6 +2027,18 @@ void ExternalPlugin::completePluginInstanceCreation (std::unique_ptr<juce::Audio
     supportsMPE = pi->supportsMPE();
 
     engine.getEngineBehaviour().doAdditionalInitialisation (*this);
+
+    if (pendingTwin != nullptr)
+    {
+        auto r = std::move (pendingTwin);
+        r->enableAllBuses();
+        if (r->getMainBusNumInputChannels() == 1 && r->getMainBusNumOutputChannels() == 1)
+        {
+            r->setPlayHead (playhead.get());
+            const juce::ScopedLock sl (processMutex);
+            dualMonoR = std::move (r);
+        }
+    }
 
     restorePluginStateFromValueTree (state);
     buildParameterList();
