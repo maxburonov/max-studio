@@ -888,4 +888,7 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   -6..-54). (5) Max Verb chirsillashi: plugin yo'lida (tasodifiy bloklar 1..1024), 48/96 kHz, knoblar burab turilganda (size, decay,
   pre-delay, mix, damping) va engine renderida — 7 xarakterda chirsillash topilmadi, CPU 1.3-1.9 % real vaqt; ScopedNoDenormals
   (Max Verb, Max EQ). Self-test failed=0.
+- 2026-11-06: Max Magic Comp maketi (SLIMZ Chain X'dagi kompressor paneli o'rganildi): chapda AMOUNT halqasi, o'rtada daraja tarixi
+  (moviy chiziq, threshold'dan yuqorisi oq nur bilan), tepadan GR egri chizig'i va o'ng chetda GR ustuni, pastda chapda GR qiymati,
+  o'ngda Output; yuqorida Ratio / Soft Knee / Auto Makeup. Rasm va 10 s animatsiya (AMOUNT 0 -> 70 -> 40 %).
 

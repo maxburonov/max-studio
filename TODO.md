@@ -276,3 +276,4 @@
 87. [x] Sendlarda qabul qiluvchi trek nomi (masalan "Reverb Bus"), "Bus 1" emas.
 88. [x] Stereo kanalda mono plugin stereo ishlaydi (Reaper kabi): stereo qila oladigan plugin stereo'ga o'tkaziladi; faqat mono plugin — dual mono (o'ng tomonga ikkinchi nusxa, parametrlar har blokda tenglanadi).
 89. [x] Master: PEAK / TRUE PK ... PLR ustuni olib tashlandi; trek kanalidagidek ikki tomonda ikki xil o'lchov: chapda peak (dBFS), o'ngda loudness (M + S, LUFS shkala, target chizig'i); M / AB yuqori qatorda.
+90. [~] Max Magic Comp (foydalanuvchi tanlovi, SLIMZ Chain uslubida): bitta AMOUNT (threshold, ratio, tezlik birga), grafikda ovoz darajasi chizig'i + threshold shtrixi + tepadan GR, Ratio / Soft Knee / Auto Makeup chiplari, Output, IN/OUT, Mix, SC 100 Hz; moviy urg'u. Maket: design/maxcomp/magic.png + magic.mp4 — tasdiq kutilmoqda, keyin DSP.
