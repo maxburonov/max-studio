@@ -15,6 +15,7 @@ namespace Peaks
         int numChannels = 1;
         double sampleRate = 44100.0;
         int64 length = 0;
+        int64 fileSize = 0, fileTime = 0;          // the audio file these peaks were made from
         // [level][channel] interleaved min,max as int16
         std::vector<int16> mm[numLevels][2];
 
@@ -49,10 +50,14 @@ namespace Peaks
         {
             if (! f.existsAsFile()) return nullptr;
             const auto key = keyOf (f);
+            const int64 size = f.getSize(), time = f.getLastModificationTime().toMilliseconds();
+            // a file still being written (recording, a bounce, a render): no peaks until it has been quiet for 2 s
+            // (making them from a growing file would start again with every new block)
+            if (Time::currentTimeMillis() - time < 2000) return nullptr;
             {
                 const ScopedLock sl (lock);
-                if (auto it = ready.find (key); it != ready.end()) return it->second;
-                if (failed.count (key) > 0) return nullptr;
+                if (auto it = ready.find (key); it != ready.end() && it->second->fileSize == size && it->second->fileTime == time) return it->second;
+                if (failed.count (key + String (size) + "/" + String (time)) > 0) return nullptr;
                 for (auto& j : queue) if (j.key == key) return nullptr;
                 if (key == busyKey) return nullptr;
                 queue.push_back ({ key, f, &formats });
@@ -65,8 +70,7 @@ namespace Peaks
 
         static File folder()
         {
-            auto d = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("Peaks");
-            d.createDirectory();
+            static const File d = [] { auto f = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("Peaks"); f.createDirectory(); return f; }();
             return d;
         }
         // (for tests) make the peaks now, on this thread
@@ -78,7 +82,7 @@ namespace Peaks
         }
 
     private:
-        struct Job { String key; File file; AudioFormatManager* formats; };
+        struct Job { String key; File file; AudioFormatManager* formats = nullptr; };
         CriticalSection lock;
         std::map<String, std::shared_ptr<const Data>> ready;
         std::set<String> failed;
@@ -91,7 +95,7 @@ namespace Peaks
         static String keyOf (const File& f)
         {
             return f.getFileNameWithoutExtension().retainCharacters ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-").substring (0, 40)
-                   + "-" + String::toHexString ((f.getFullPathName() + "|" + String (f.getSize()) + "|" + String (f.getLastModificationTime().toMilliseconds())).hashCode64());
+                   + "-" + String::toHexString (f.getFullPathName().hashCode64());
         }
 
         void run() override
@@ -108,7 +112,8 @@ namespace Peaks
                 {
                     const ScopedLock sl (lock);
                     busyKey = {};
-                    if (d != nullptr) ready[job.key] = d; else failed.insert (job.key);
+                    if (d != nullptr) ready[job.key] = d;
+                    else failed.insert (job.key + String (job.file.getSize()) + "/" + String (job.file.getLastModificationTime().toMilliseconds()));
                 }
                 if (d != nullptr)
                 {
@@ -121,13 +126,15 @@ namespace Peaks
         std::shared_ptr<const Data> build (const File& f, AudioFormatManager& formats, const String& key)
         {
             auto pf = folder().getChildFile (key + ".maxpeaks");
-            if (auto d = load (pf)) return d;
+            const int64 size = f.getSize(), time = f.getLastModificationTime().toMilliseconds();
+            if (auto d = load (pf); d != nullptr && d->fileSize == size && d->fileTime == time) return d;
             std::unique_ptr<AudioFormatReader> rd (formats.createReaderFor (f));
             if (rd == nullptr || rd->lengthInSamples <= 0) return nullptr;
             auto d = std::make_shared<Data>();
             d->numChannels = (int) jlimit (1u, 2u, rd->numChannels);
             d->sampleRate = rd->sampleRate > 0 ? rd->sampleRate : 44100.0;
             d->length = rd->lengthInSamples;
+            d->fileSize = size; d->fileTime = time;
             const int block = spp[0] * 2048;
             AudioBuffer<float> buf ((int) jmax (1u, rd->numChannels), block);
             const int64 n0 = (d->length + spp[0] - 1) / spp[0];
@@ -179,8 +186,9 @@ namespace Peaks
                 FileOutputStream out (tmp);
                 if (! out.openedOk()) return;
                 out.truncate();
-                out.write ("MXPK", 4); out.writeInt (1);
+                out.write ("MXPK", 4); out.writeInt (2);
                 out.writeInt (d.numChannels); out.writeDouble (d.sampleRate); out.writeInt64 (d.length);
+                out.writeInt64 (d.fileSize); out.writeInt64 (d.fileTime);
                 for (int lv = 0; lv < numLevels; ++lv)
                 {
                     out.writeInt64 (d.count (lv));
@@ -195,9 +203,10 @@ namespace Peaks
             FileInputStream in (pf);
             if (! in.openedOk()) return nullptr;
             char magic[4] {};
-            if (in.read (magic, 4) != 4 || std::memcmp (magic, "MXPK", 4) != 0 || in.readInt() != 1) return nullptr;
+            if (in.read (magic, 4) != 4 || std::memcmp (magic, "MXPK", 4) != 0 || in.readInt() != 2) return nullptr;
             auto d = std::make_shared<Data>();
             d->numChannels = jlimit (1, 2, in.readInt()); d->sampleRate = in.readDouble(); d->length = in.readInt64();
+            d->fileSize = in.readInt64(); d->fileTime = in.readInt64();
             for (int lv = 0; lv < numLevels; ++lv)
             {
                 const int64 n = in.readInt64();

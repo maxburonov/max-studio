@@ -1691,6 +1691,7 @@ private:
     UI::FlatButton outB { "Master" };
     TextEditor commentEd;
     String cLblInsText;
+    int lcdKey = 0x7fffffff;
     Rectangle<int> cColTop, cIconRow, cColBot, cLblIns, cLblSends, cLblIO, cLblAuto, cPanLcd, cLevelLcd, cTypeRow, cNameRow, cDlyBox, cFaderScale, cMeterScale, cMeterBox;
     int latencySamples = 0, compSamples = 0;
 
@@ -2427,7 +2428,12 @@ private:
         if (volume) { auto pos = volume->getSliderPos(); if (std::abs (pos - fader.getValue()) > 1e-4) { fader.setValue (pos, dontSendNotification); updateDb(); } }
         if (style == Style::mixer && ! isMaster && currentTrack != nullptr)
         {
-            repaint (cLevelLcd); repaint (cPanLcd);
+            // the read-outs only when what they show changed (60 strips x 8 a second added up)
+            {
+                const float vdb = volume ? volume->getVolumeDb() : 0.0f, pk = meter.getPeakDb(), pn = volume ? volume->getPan() : 0.0f;
+                const int key = (int) std::round (vdb * 10.0f) * 7919 + (int) std::round (pk * 10.0f) * 31 + (int) std::round (pn * 100.0f);
+                if (key != lcdKey) { lcdKey = key; repaint (cLevelLcd); repaint (cPanLcd); }
+            }
             if (++consoleTick % 8 == 0) { updateLatency(); refreshConsole(); refreshBypassAll(); bypassAllB.setVisible (TrackHelpers::hasFx (currentTrack->pluginList)); }
             // another strip got a plugin / send in a new row: line up with it
             if (consoleTick % 4 == 0 && consoleRows (project.getEdit()) != laidRows) layoutConsole();

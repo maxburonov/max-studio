@@ -282,4 +282,5 @@
 93. [x] Collect: proyektda ishlatilgan, boshqa papkadagi fayllarni proyekt papkasiga yig'ish (saqlashda / menyudan).
 94. [x] Render oynasidagi waveform = umumiy (treklardagi) silliq waveform.
 95. [ ] Cmd+Shift+R Render oynasini mukammallashtirish.
-96. [ ] DAW tezligiga xalaqit beradigan muammolarni topib yechish (profil: chizish, taymerlar, audio thread).
+96. [~] DAW tezligiga xalaqit beradigan muammolarni topib yechish (profil: chizish, taymerlar, audio thread).
+97. [ ] Render oynasi (Cmd+Shift+R) yangi dizayni — maket ko'rsatildi (design/render.png), tasdiq kutilmoqda.

@@ -396,7 +396,16 @@ namespace HeaderConfig
         return v;
     }
     inline bool on (const char* key) { return Prefs::flag (key); }
-    inline int64 hash() { int64 h = 0; for (auto& i : items()) h = h * 2 + (on (i.key) ? 1 : 0); return h; }
+    // (asked 30 times a second by every track header: worked out at most every 100 ms, not 1800 times a second)
+    inline int64 hash()
+    {
+        static int64 cached = -1; static double at = -1.0e9;
+        const double now = Time::getMillisecondCounterHiRes();
+        if (now - at < 100.0 && cached >= 0) return cached;
+        int64 h = 0; for (auto& i : items()) h = h * 2 + (on (i.key) ? 1 : 0);
+        cached = h; at = now;
+        return h;
+    }
     inline std::function<void (te::AudioTrack&)>& freezeHook() { static std::function<void (te::AudioTrack&)> f; return f; }   // (set by the main window)
 
     // the panel (as in Logic): a list in three groups; each row = the button's own coloured badge, a check box, the name

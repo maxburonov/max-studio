@@ -901,4 +901,9 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   64 namunadan mayda zoom'da faylning o'zi (faqat ekrandagi qismi). Tayyor bo'lganda waveform bir marta qayta chiziladi.
   Self-test: 20 s stereo, 54 oraliq aniq. Collect: saqlashda (va Save As'da) boshqa papkadagi audio <proyekt>/Audio ga ko'chiriladi
   (Settings > General > Saving, standart yoqiq). Render oynasining waveformi umumiy fillWaveOutline bilan (4096 bin, peak + RMS).
+- 2026-11-06: Tezlik. 60 trekli sessiya, mixer ochiq, bo'sh turganda: 132.9 % -> 12.7 % (bir yadro). Sabablar: (1) peak oqimidagi
+  o'zim yaratgan xato (Job.formats boshlang'ich qiymatsiz -> bo'sh faylni to'xtovsiz qayta qurardi) tuzatildi; (2) har trek sarlavhasi
+  sekundiga 30 marta Track Header sozlamalari hash'ini hisoblardi (1800/s) -> 100 ms kesh; (3) mixer kanallarining dB/pan displeylari
+  har taktda qayta chizilardi -> faqat qiymat o'zgarganda. Yozilayotgan fayl (yozish, bounce, render) uchun peak 2 s jim turgandan keyin
+  quriladi; peak fayl kaliti endi yo'l, fayl hajmi va vaqti fayl ichida tekshiriladi.
 
