@@ -514,6 +514,49 @@ public:
         }
     }
 
+    // the colour of a plugin's kind (the chip in its slot), from its Quick FX group
+    static Colour fxKindColour (te::Plugin& p)
+    {
+        String group;
+        if (auto* ext = dynamic_cast<te::ExternalPlugin*> (&p)) group = PluginChoice::categoryFor (ext->desc);
+        else
+        {
+            auto n = p.getName().toLowerCase();
+            group = n.contains ("eq") ? "EQ" : n.contains ("comp") ? "Compressor" : n.contains ("limit") ? "Limiter"
+                  : n.contains ("verb") ? "Reverb" : n.contains ("delay") ? "Delay" : n.contains ("chorus") || n.contains ("phaser") ? "Modulation"
+                  : n.contains ("pitch") ? "Pitch" : n.contains ("satur") || n.contains ("dist") ? "Saturation" : "Utility";
+        }
+        static const std::map<String, uint32> col {
+            { "EQ", 0xff4fd1c5 }, { "Compressor", 0xfff2a541 }, { "Limiter", 0xfff06a4f }, { "Mastering", 0xfff06a4f },
+            { "Reverb", 0xffa78bfa }, { "Delay", 0xff7aa7ff }, { "Saturation", 0xffff7a9a }, { "Modulation", 0xff5ee08a },
+            { "Pitch", 0xfff8d34a }, { "De-esser", 0xfff2a541 }, { "Vocal", 0xffff9ad5 }, { "Stereo", 0xff6fd0ff },
+            { "Metering", 0xff9aa3b2 }, { "Utility", 0xff9aa3b2 }, { "Instrument", 0xff5ee08a } };
+        if (auto it = col.find (group); it != col.end()) return Colour (it->second);
+        return Colour (0xff9aa3b2);
+    }
+
+    // a small picture of the Channel EQ's curve (0 dB in the middle, +-18 dB at the edges)
+    static void paintEqThumb (Graphics& g, ChannelEQPlugin& eq, Rectangle<float> r, bool on)
+    {
+        const auto bands = eq.bands();
+        bool any = false; for (auto& b : bands) any = any || b.on;
+        if (! any || r.getWidth() < 10) return;
+        const double sr = 48000.0;
+        Path p;
+        const int steps = jmax (8, (int) r.getWidth() / 2);
+        for (int i = 0; i <= steps; ++i)
+        {
+            const double f = 20.0 * std::pow (1000.0, i / (double) steps);
+            const double db = jlimit (-18.0, 18.0, ChannelEQ::magnitudeDb (bands, f, sr));
+            const float x = r.getX() + r.getWidth() * i / (float) steps;
+            const float y = r.getCentreY() - (float) (db / 18.0) * r.getHeight() * 0.5f;
+            if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+        }
+        Path fill (p); fill.lineTo (r.getRight(), r.getCentreY()); fill.lineTo (r.getX(), r.getCentreY()); fill.closeSubPath();
+        g.setColour (Colour (0xff4fd1c5).withAlpha (on ? 0.22f : 0.1f)); g.fillPath (fill);
+        g.setColour (Colour (0xff4fd1c5).withAlpha (on ? 0.65f : 0.3f)); g.strokePath (p, PathStrokeType (1.0f));
+    }
+
     void paintSlotsAndSends (Graphics& g)
     {
         auto& c = P();
@@ -534,9 +577,20 @@ public:
                 auto slotCol = ! on ? Colour (0xff545454) : (s.isInstrument ? Colour (0xff478f57) : Colour (0xff31599f));
                 g.setColour (slotCol);
                 g.fillRoundedRectangle (sr, 3.5f);
+                // the Channel EQ's curve, small, behind its name
+                if (auto* eq = dynamic_cast<ChannelEQPlugin*> (s.plugin.get()); eq != nullptr && sr.getWidth() > 40)
+                    paintEqThumb (g, *eq, sr.reduced (2.0f, 1.5f), on);
+                // a coloured chip: what kind of effect it is (EQ, dynamics, space, colour...)
+                const auto kind = fxKindColour (*s.plugin);
+                auto tr = sr.withTrimmedLeft (5).withTrimmedRight (4);
+                if (! s.isInstrument && on && sr.getWidth() > 36)
+                {
+                    g.setColour (kind);
+                    g.fillRoundedRectangle (sr.getX() + 2.5f, sr.getY() + 3.0f, 3.0f, sr.getHeight() - 6.0f, 1.5f);
+                    tr.removeFromLeft (3);
+                }
                 g.setColour (on ? Colour (0xffd6dbe3) : Colour (0xff9a9a9a));
                 g.setFont (FontOptions (UI::fs (10.0f)));
-                auto tr = sr.withTrimmedLeft (5).withTrimmedRight (4);
                 if (s.plugin->getSidechainSourceID().isValid())
                 {
                     g.setColour (c.accent);

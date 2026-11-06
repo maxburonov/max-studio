@@ -3,8 +3,10 @@
 #include "Arrange.h"
 #include "ChannelRack.h"
 #include "Panels.h"
+#include "ChordPad.h"
 #include "QuickFX.h"
 #include "Dialogs.h"
+#include "ShortcutSheet.h"
 #include "PianoRoll.h"
 #include "ViewPanels.h"
 #include "Tools.h"
@@ -46,6 +48,7 @@ namespace Cmd
         toggleTheme, addMarker, selectAll, backupNow, toggleAutoScroll, monoMaster,
         showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
         cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker, toggleFlex, exportMidi, saveTrackTemplate, findTrack, bounceInPlace, collectMedia, goEnd, rewindBar, forwardBar, prevMarker, nextMarker, cutSection, insertSilence, zoomSelection, unsoloAll, unmuteAll, selectFollowing,
+        shortcutSheet, chordPads,
         lastCmd
     };
 }
@@ -473,6 +476,8 @@ public:
                 }
                 if (shot.contains ("bdock")) Settings::get().setValue ("browserDock", "bottom");
                 if (shot.contains ("browser")) toggleBrowser();
+                if (shot.contains ("chordpad")) Timer::callAfterDelay (800, [this] { commands.invokeDirectly (Cmd::chordPads, false); });
+                if (shot.contains ("keysheet")) Timer::callAfterDelay (800, [this] { commands.invokeDirectly (Cmd::shortcutSheet, false); });
                 if (shot.contains ("bsearch")) Timer::callAfterDelay (2500, [this, v = shot.contains ("bverb")] { browser.debugSearch (v ? "vocal" : "kick"); });
                 if (shot.contains ("bfile")) browser.debugOpen (File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Loops"), 0);
                 if (shot.contains ("mixer")) toggleMixer();
@@ -3564,6 +3569,21 @@ public:
             check (hasSampler && sounds == 3 && firstKey == 36, "Browser: Drum Kit track from 3 sounds: " + String (sounds) + " sounds, first on key " + String (firstKey));
             root.deleteRecursively();
         }
+        // 1c1c. Chord Pads: the voicing, the key's chords, a pad plays its chord and lets it go
+        {
+            auto am = ChordPad::voice (9, ChordPad::sets()[0][1], 60);
+            const bool voiced = am.size() == 3 && am[0] == 57 && am[1] == 60 && am[2] == 64;
+            const bool keyOk = ChordPad::inKey (9, ChordPad::sets()[0][1], 0, false) && ! ChordPad::inKey (1, ChordPad::sets()[0][0], 0, false)
+                            && ChordPad::inKey (7, ChordPad::sets()[1][2], 0, false);
+            ChordPad::Keyboard kb (project);
+            int ons = 0, offs = 0; kb.onMidi = [&] (const MidiMessage& m) { if (m.isNoteOn()) ++ons; else if (m.isNoteOff()) ++offs; };
+            kb.set = 1; kb.pressPad (7, 2);                       // G7
+            const int held = kb.soundingNotes().size();
+            kb.releasePad();
+            check (voiced && keyOk && held == 4 && ons == 4 && offs == 4 && kb.soundingNotes().isEmpty(),
+                   "Chord Pads: Am voiced " + String (am[0]) + " " + String (am[1]) + " " + String (am[2]) + ", key chords " + String (keyOk ? "ok" : "wrong")
+                   + ", G7 pad: " + String (held) + " notes, " + String (ons) + " on / " + String (offs) + " off");
+        }
         // 1c2. Max Compressor: the static curve, the characters' speed, mono / stereo, no colour in Clean
         {
             const double csr = 48000.0;
@@ -6609,6 +6629,8 @@ public:
             case Cmd::render:         info.setInfo (String (juce::CharPointer_UTF8 ("Render to File\xe2\x80\xa6")), {}, "File", 0); info.addDefaultKeypress ('r', cmdK | sh); break;
             case Cmd::backupNow:      info.setInfo ("Back Up Now", {}, "File", 0); break;
             case Cmd::about:          info.setInfo ("About Max Studio", {}, "Help", 0); break;
+            case Cmd::shortcutSheet:  info.setInfo ("Keyboard Shortcuts", {}, "Help", 0); info.addDefaultKeypress ('/', cmdK); break;
+            case Cmd::chordPads:      info.setInfo (String (juce::CharPointer_UTF8 ("Chord Pads & Keyboard\xe2\x80\xa6")), {}, "Window", 0); info.addDefaultKeypress ('k', alt); break;
             case Cmd::settings:       info.setInfo (String (juce::CharPointer_UTF8 ("Settings\xe2\x80\xa6")), {}, "Options", 0); info.addDefaultKeypress (',', cmdK); break;
             case Cmd::playStop:       info.setInfo ("Play / Stop", {}, "Transport", 0); info.addDefaultKeypress (K::spaceKey, 0); break;
             case Cmd::record:         info.setInfo ("Record", {}, "Transport", 0); info.addDefaultKeypress ('*', 0); break;
@@ -6779,6 +6801,8 @@ public:
             case Cmd::render:           renderDialog(); break;
             case Cmd::backupNow:        project.backupNow(); setStatus ("Backup saved"); break;
             case Cmd::about:            showInWindow ("About Max Studio", new AboutBox(), this); break;
+            case Cmd::shortcutSheet:    showInWindow ("Keyboard Shortcuts", new ShortcutSheet (commands), this, true); break;
+            case Cmd::chordPads:        showInWindow ("Chord Pads", new ChordPad::Keyboard (project), this, true); break;
             case Cmd::settings:         showInWindow ("Settings", new PrefsUI::SettingsWindow(), this, true); break;
             case Cmd::playStop:         top.togglePlay(); break;
             case Cmd::record:           top.startRecording(); break;
@@ -7465,8 +7489,8 @@ public:
                     add (Cmd::monoMaster); break;
             case 7: add (Cmd::playStop); add (Cmd::record); add (Cmd::goStart); add (Cmd::goEnd); add (Cmd::rewindBar); add (Cmd::forwardBar); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::toggleLoop); add (Cmd::toggleClick); add (Cmd::tapTempo);
                     m.addSeparator(); add (Cmd::actionList); m.addItem (String (juce::CharPointer_UTF8 ("Key Shortcuts\xe2\x80\xa6")), [this] { showKeyEditor(); }); break;
-            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); break;
-            case 9: add (Cmd::toggleQuickHelp); add (Cmd::about); break;
+            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); break;
+            case 9: add (Cmd::toggleQuickHelp); add (Cmd::shortcutSheet); add (Cmd::about); break;
             default: break;
         }
         return m;

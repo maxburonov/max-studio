@@ -936,3 +936,9 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Topilgan xato: wordsOf belgini raqam sifatida qo'shardi (juce_wchar << ) — tuzatildi.
 - Self-test: qidiruv, akkordlar, Drum Kit — PASS.
 - Stem (109) qilinmadi: optimal sifat uchun yangi modellar kerak.
+
+## Video funksiyalari (davomi)
+- Keyboard Shortcuts varag'i (Help, Cmd+/): hamma buyruq kalitlari guruhlab, ustunlarda, filtr bilan; o'zgartirilgan kalitlar ham.
+- Kanal yo'li: Channel EQ slotida kichik EQ egri chizig'i; har plugin slotida turi bo'yicha rangli chip (EQ, kompressor, reverb...).
+- Chord Pads & Keyboard (Window, Alt+K): 12 ildiz x akkord turi to'ri (5 / 7 / Sus / Dim / Alt), tonallik akkordlari yoritiladi, Sustain, oktava, velocity, Mod / Pitch polosalari, 4 oktava klaviatura; tanlangan trekka jonli MIDI. Self-test PASS.
+- Avtomatsiya qiymat yozuvlari (110) allaqachon bor edi.
