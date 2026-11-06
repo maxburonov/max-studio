@@ -316,3 +316,4 @@
 124. [x] Mac title bar'dagi "Max Studio — Untitled" yozuvi olib tashlandi (tepasi bir xil kulrang).
 125. [x] Settings: o'z joyi bor sozlamalar sahifalardan olindi (Track Header 13 ta -> Track Header panelini ochuvchi tugma; Smart Tool, Flex, Ripple, Follow Playhead, Follow style, Master ko'rinishi, Tempo joyi, Quick Help, Quick FX tartibi). Qidiruv ularni hali ham topadi.
 126. [x] Quick FX va Quick Instrument: qatorlar faqat pin qilinganlar; qidirilganda hammasi chiqadi (pinlanganlar oldinda); Cmd+click = pin.
+127. [x] Menyular atrofidagi oq ramka (Mac, dark mavzuda ko'rildi): rang sxemasi (setColourScheme) bizning ranglarimizdan keyin qo'yilib, menyu fonini yana shaffofmas qilardi -> sxema birinchi qo'yiladi.

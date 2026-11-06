@@ -408,6 +408,19 @@ public:
     void applyColours()
     {
         auto& c = P();
+        // the scheme first: setColourScheme() sets every widget colour again, so the colours below must come after it
+        // (it used to come last and made e.g. the menus' window opaque - white corners on the Mac)
+        auto scheme = getCurrentColourScheme();
+        scheme.setUIColour (ColourScheme::windowBackground, c.bg0);
+        scheme.setUIColour (ColourScheme::widgetBackground, c.bg3);
+        scheme.setUIColour (ColourScheme::menuBackground, c.bg2);
+        scheme.setUIColour (ColourScheme::outline, c.line2);
+        scheme.setUIColour (ColourScheme::defaultText, c.text);
+        scheme.setUIColour (ColourScheme::defaultFill, c.accent);
+        scheme.setUIColour (ColourScheme::highlightedText, Colours::white);
+        scheme.setUIColour (ColourScheme::highlightedFill, c.accent);
+        scheme.setUIColour (ColourScheme::menuText, c.text);
+        setColourScheme (scheme);
         setColour (ResizableWindow::backgroundColourId, c.bg0);
         setColour (DocumentWindow::backgroundColourId, c.bg0);
         setColour (TextButton::buttonColourId, c.bg3);
@@ -459,17 +472,6 @@ public:
         setColour (ResizableWindow::backgroundColourId, c.bg0);
         setColour (juce::LookAndFeel_V4::ColourScheme::UIColour::windowBackground, c.bg0);
 
-        auto scheme = getCurrentColourScheme();
-        scheme.setUIColour (ColourScheme::windowBackground, c.bg0);
-        scheme.setUIColour (ColourScheme::widgetBackground, c.bg3);
-        scheme.setUIColour (ColourScheme::menuBackground, c.bg2);
-        scheme.setUIColour (ColourScheme::outline, c.line2);
-        scheme.setUIColour (ColourScheme::defaultText, c.text);
-        scheme.setUIColour (ColourScheme::defaultFill, c.accent);
-        scheme.setUIColour (ColourScheme::highlightedText, Colours::white);
-        scheme.setUIColour (ColourScheme::highlightedFill, c.accent);
-        scheme.setUIColour (ColourScheme::menuText, c.text);
-        setColourScheme (scheme);
     }
 
     Typeface::Ptr getTypefaceForFont (const Font& f) override
