@@ -928,3 +928,11 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-06: Foydalanuvchi bergan YouTube videosi (17 daqiqa, touchscreen'li noutbukdagi DAW obzori) Chrome orqali kadrma-kadr
   (~35 kadr) o'rganildi; funksiyalar TODO 105-115 ga yozildi.
 
+
+## Yagona Browser (TODO 105-108)
+- src/BrowserIndex.h: fon indeksi (nom + papka so'zlari, sinonimlar: lofi = lo-fi, kicks = kick), relevance, Find similar (uzunlik, balandlik, yorqinlik, shovqin, attack), MIDI akkord nomlari, Drum Kit / xromatik Sampler trek.
+- MediaBrowser: LIBRARY (All / Loops / One-shots / Instruments / Effects / Plug-in presets / MIDI & chords / Favorites) + LOCATIONS; bitta qidiruv tovush, instrument, effekt, preset (Max Verb / Max Compressor ichki + saqlangan .maxpreset) bo'yicha; turi bo'yicha rangli ikonka; o'ng tugma menyusi: yangi trek, playhead, Sampler, Drum Kit, Find similar, Favorites, Rename, Show in Finder, Info, Move to Trash (tasdiq bilan).
+- Preview: takt soni; MIDI'da akkordlar. Arrange: bir nechta fayl tashlanganda Drum Kit / Sampler varianti.
+- Topilgan xato: wordsOf belgini raqam sifatida qo'shardi (juce_wchar << ) — tuzatildi.
+- Self-test: qidiruv, akkordlar, Drum Kit — PASS.
+- Stem (109) qilinmadi: optimal sifat uchun yangi modellar kerak.

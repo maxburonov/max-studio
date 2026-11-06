@@ -192,6 +192,7 @@ public:
        #endif
         // Quick Instrument (Quick FX's second tab): a new instrument track named after the instrument
         QuickFXPalette::newInstrumentTrack = [this] (const String& name) -> te::Track* { return addTrack (true, name, false); };
+        MediaBrowser::makeInstrumentTrack = QuickFXPalette::newInstrumentTrack;
         addChildComponent (jobsOverlay);
         project.beginWait = [this] (const String& what, const String& step)
         {
@@ -472,6 +473,7 @@ public:
                 }
                 if (shot.contains ("bdock")) Settings::get().setValue ("browserDock", "bottom");
                 if (shot.contains ("browser")) toggleBrowser();
+                if (shot.contains ("bsearch")) Timer::callAfterDelay (2500, [this, v = shot.contains ("bverb")] { browser.debugSearch (v ? "vocal" : "kick"); });
                 if (shot.contains ("bfile")) browser.debugOpen (File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Loops"), 0);
                 if (shot.contains ("mixer")) toggleMixer();
                 if (shot.contains ("play")) top.togglePlay();
@@ -2264,6 +2266,8 @@ public:
     ~MainComponent() override
     {
         QuickFXPalette::newInstrumentTrack = nullptr;
+        MediaBrowser::makeInstrumentTrack = nullptr;
+        BrowserIndex::Index::get().onChanged = nullptr;
         RenderView::Window::kept().reset();               // (a finished render window still open)
        #if MAXSTUDIO_GPU
         if (gpu != nullptr) gpu->detach();
@@ -3520,6 +3524,45 @@ public:
             }
             check (pk != nullptr && worst < 0.002f && onDisk, "Peak files: 20 s stereo made in " + String (made, 0) + " ms, saved to disk " + String (onDisk ? "yes" : "no")
                    + ", " + String (checks) + " ranges cover the samples (worst " + String (worst, 4) + ")");
+        }
+        // 1c1b. Browser: relevance, synonyms, the chords of a MIDI file, a Drum Kit track
+        {
+            auto root = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_browser");
+            root.deleteRecursively(); root.getChildFile ("Lofi Drums/Kicks").createDirectory();
+            auto kick = root.getChildFile ("Lofi Drums/Kicks/Dusty Kick 01.wav");
+            auto e1 = BrowserIndex::Index::makeEntry (kick, root);
+            auto e2 = BrowserIndex::Index::makeEntry (root.getChildFile ("Lofi Drums/Snares/Snare Lofi.wav"), root);
+            auto e3 = BrowserIndex::Index::makeEntry (root.getChildFile ("Piano/Grand C3.wav"), root);
+            const auto q = BrowserIndex::queryWords ("lo-fi kick");
+            const int s1 = BrowserIndex::score (e1, q), s2 = BrowserIndex::score (e2, q), s3 = BrowserIndex::score (e3, q);
+            check (s1 > 0 && s2 == 0 && s3 == 0, "Browser search: \"lo-fi kick\" finds the kick in Lofi Drums (" + String (s1) + "), not the snare (" + String (s2) + ") or the piano (" + String (s3) + ")");
+            // C - Am - F - G as block chords
+            MidiMessageSequence seq; const int ch[4][3] = { { 60, 64, 67 }, { 57, 60, 64 }, { 53, 57, 60 }, { 55, 59, 62 } };
+            for (int c = 0; c < 4; ++c) for (int n : ch[c]) { seq.addEvent (MidiMessage::noteOn (1, n, (uint8) 100), c * 1920.0); seq.addEvent (MidiMessage::noteOff (1, n), c * 1920.0 + 1800.0); }
+            MidiFile mf; mf.setTicksPerQuarterNote (480); mf.addTrack (seq);
+            auto mid = root.getChildFile ("prog.mid");
+            { FileOutputStream os (mid); mf.writeTo (os); }
+            auto chords = BrowserIndex::midiChords (mid);
+            check (chords.startsWith ("C") && chords.contains ("Am") && chords.contains ("F") && chords.contains ("G"), "Browser: the chords of a MIDI file: " + chords);
+            // a Drum Kit track from three sounds: one per key from C1
+            Array<File> kit;
+            for (int i = 0; i < 3; ++i)
+            {
+                auto f = root.getChildFile ("hit" + String (i) + ".wav");
+                AudioBuffer<float> b (1, 4800); for (int k = 0; k < 4800; ++k) b.setSample (0, k, 0.5f * std::exp (-k / 600.0f) * (float) std::sin (k * 0.05 * (i + 1)));
+                { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 48000.0, 1, 16, {}, 0)); if (w) w->writeFromAudioSampleBuffer (b, 0, 4800); }
+                kit.add (f);
+            }
+            auto& edit = project.getEdit();
+            int sounds = 0, firstKey = -1; bool hasSampler = false;
+            if (auto t = SamplerTracks::makeKit (edit, kit))
+            {
+                if (auto s = t->pluginList.findFirstPluginOfType<te::SamplerPlugin>())
+                { hasSampler = true; sounds = s->getNumSounds(); firstKey = s->getKeyNote (0); }
+                edit.deleteTrack (t);
+            }
+            check (hasSampler && sounds == 3 && firstKey == 36, "Browser: Drum Kit track from 3 sounds: " + String (sounds) + " sounds, first on key " + String (firstKey));
+            root.deleteRecursively();
         }
         // 1c2. Max Compressor: the static curve, the characters' speed, mono / stereo, no colour in Clean
         {

@@ -1,0 +1,336 @@
+#pragma once
+// included from Panels.h (before MediaBrowser.h)
+#include "ChordAI.h"
+
+//==============================================================================
+// What the unified Browser searches and does, apart from drawing:
+//   Index        : every audio / MIDI file under your sound places (shortcuts, Max Studio Samples, Renders, this project),
+//                  made in the background, with words taken from the name AND the folders ("Kicks/808 Sub C.wav" is a
+//                  kick, an 808, a sub, in C), BPM and key read from the name.
+//   score()      : relevance of an entry for the typed words (name > folders, whole word > part, synonyms: lofi = lo-fi).
+//   Similar      : "Find similar": a few numbers of the sound (length, loudness, brightness, noisiness, attack) and the
+//                  nearest sounds of the same kind.
+//   midiChords() : the chords of a MIDI file, by name ("D minor - Gm7, Em7, Bm, DM7").
+//   SamplerTracks: a Drum Kit track (one sound per key from C1) or a chromatic Sampler track from files.
+namespace BrowserIndex
+{
+    inline bool isAudio (const File& f) { return f.hasFileExtension ("wav;aif;aiff;flac;mp3;ogg;m4a;caf"); }
+    inline bool isMidi (const File& f)  { return f.hasFileExtension ("mid;midi"); }
+
+    // words of a name: "DECAP_kick_brash_full-metal 140bpm" -> decap kick brash full metal 140bpm
+    inline StringArray wordsOf (const String& s)
+    {
+        String t;
+        t.preallocateBytes ((size_t) s.getNumBytesAsUTF8() + 1);
+        for (auto c : s.toLowerCase())
+            t += String::charToString (CharacterFunctions::isLetterOrDigit (c) || c == '#' ? c : (juce_wchar) ' ');
+        auto w = StringArray::fromTokens (t, " ", {});
+        w.removeEmptyStrings();
+        return w;
+    }
+
+    // a few spellings that mean the same
+    inline String canonical (String w)
+    {
+        static const std::map<String, String> syn {
+            { "lofi", "lofi" }, { "lo", "lofi" }, { "hihat", "hat" }, { "hh", "hat" }, { "hats", "hat" }, { "hat", "hat" },
+            { "kicks", "kick" }, { "bd", "kick" }, { "snares", "snare" }, { "sd", "snare" }, { "claps", "clap" },
+            { "percussion", "perc" }, { "percs", "perc" }, { "vox", "vocal" }, { "vocals", "vocal" }, { "voice", "vocal" },
+            { "keys", "keys" }, { "pianos", "piano" }, { "ep", "rhodes" }, { "synths", "synth" }, { "pads", "pad" },
+            { "basses", "bass" }, { "808s", "808" }, { "fx", "fx" }, { "sfx", "fx" }, { "riser", "rise" }, { "risers", "rise" },
+            { "loops", "loop" }, { "oneshot", "shot" }, { "oneshots", "shot" }, { "shots", "shot" }, { "guitars", "guitar" } };
+        if (auto it = syn.find (w); it != syn.end()) return it->second;
+        return w;
+    }
+
+    struct Entry
+    {
+        File file;
+        String name, hay;            // lower-case name; every word (name + folders), space separated, canonical
+        int64 size = 0;
+        bool midi = false;
+    };
+
+    // "lo-fi" typed as two words still finds "lofi"
+    inline StringArray queryWords (const String& q)
+    {
+        auto w = wordsOf (q.replace ("lo-fi", "lofi").replace ("lo fi", "lofi").replace ("hi-hat", "hihat").replace ("hi hat", "hihat")
+                           .replace ("one-shot", "oneshot").replace ("one shot", "oneshot"));
+        StringArray out;
+        for (auto& x : w) out.add (canonical (x));
+        return out;
+    }
+
+    // relevance (0 = no match): every word must be found somewhere
+    inline int score (const Entry& e, const StringArray& words)
+    {
+        if (words.isEmpty()) return 1;
+        int s = 0;
+        const auto nameWords = " " + e.hay.upToFirstOccurrenceOf ("|", false, false) + " ";
+        const auto folderWords = " " + e.hay.fromFirstOccurrenceOf ("|", false, false) + " ";
+        for (auto& w : words)
+        {
+            if (nameWords.contains (" " + w + " ")) s += 30;
+            else if (nameWords.contains (" " + w)) s += 18;
+            else if (e.name.contains (w)) s += 10;
+            else if (folderWords.contains (" " + w + " ")) s += 8;
+            else if (folderWords.contains (w)) s += 4;
+            else return 0;
+        }
+        if (e.name.startsWith (words[0])) s += 6;
+        s -= jmin (10, e.name.length() / 12);          // shorter names first among equals
+        return jmax (1, s);
+    }
+
+    //==========================================================================
+    class Index : private Thread
+    {
+    public:
+        static Index& get() { static Index i; return i; }
+
+        // (message thread) the folders to index; started again when they change
+        void setRoots (const Array<File>& dirs)
+        {
+            {
+                const ScopedLock sl (lock);
+                if (dirs == roots && (built || isThreadRunning())) return;
+                roots = dirs;
+                wanted = true;
+            }
+            if (! isThreadRunning()) startThread (Priority::low);
+            else notify();
+        }
+        void rebuild() { { const ScopedLock sl (lock); wanted = true; } if (! isThreadRunning()) startThread (Priority::low); else notify(); }
+
+        std::vector<Entry> snapshot() { const ScopedLock sl (lock); return entries; }
+        bool ready() const { return built; }
+        std::atomic<int> generation { 0 };
+        std::function<void()> onChanged;      // (message thread)
+
+        static Entry makeEntry (const File& f, const File& root)
+        {
+            Entry e;
+            e.file = f; e.name = f.getFileNameWithoutExtension().toLowerCase(); e.midi = isMidi (f);
+            StringArray nw, fw;
+            for (auto& w : wordsOf (f.getFileNameWithoutExtension())) nw.add (canonical (w));
+            for (auto& w : wordsOf (f.getParentDirectory().getRelativePathFrom (root.getParentDirectory()))) fw.add (canonical (w));
+            if (e.midi) fw.add ("midi");
+            e.hay = nw.joinIntoString (" ") + "|" + fw.joinIntoString (" ");
+            return e;
+        }
+
+    private:
+        CriticalSection lock;
+        Array<File> roots;
+        std::vector<Entry> entries;
+        std::atomic<bool> built { false };
+        bool wanted = false;
+
+        Index() : Thread ("Max Studio browser index") {}
+        ~Index() override { stopThread (3000); }
+
+        void run() override
+        {
+            while (! threadShouldExit())
+            {
+                Array<File> dirs;
+                {
+                    const ScopedLock sl (lock);
+                    if (! wanted) { dirs.clear(); }
+                    else { dirs = roots; wanted = false; }
+                }
+                if (dirs.isEmpty()) { wait (-1); continue; }
+                std::vector<Entry> found;
+                std::set<String> seen;
+                for (auto& root : dirs)
+                {
+                    if (! root.isDirectory()) continue;
+                    int visited = 0;
+                    for (const auto& it : RangedDirectoryIterator (root, true, "*", File::findFiles))
+                    {
+                        if (threadShouldExit()) return;
+                        if (++visited > 200000 || found.size() > 150000) break;
+                        auto f = it.getFile();
+                        if (f.getFileName().startsWithChar ('.') || ! (isAudio (f) || isMidi (f))) continue;
+                        if (f.getFullPathName().contains ("/Peaks/") || f.getFullPathName().contains ("/Backups/")) continue;
+                        if (! seen.insert (f.getFullPathName()).second) continue;
+                        found.push_back (makeEntry (f, root));
+                    }
+                }
+                {
+                    const ScopedLock sl (lock);
+                    entries = std::move (found);
+                }
+                built = true;
+                ++generation;
+                MessageManager::callAsync ([] { if (auto& f = Index::get().onChanged) f(); });
+            }
+        }
+    };
+
+    //==========================================================================
+    // "Find similar": the character of a sound in a few numbers (first 4 s, mono)
+    struct Features { float seconds = 0, rmsDb = -100, centroid = 0, zcr = 0, attack = 0; bool ok = false; };
+
+    inline Features featuresOf (const File& f, AudioFormatManager& fm)
+    {
+        Features ft;
+        std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (f));
+        if (rd == nullptr || rd->sampleRate <= 0 || rd->lengthInSamples <= 0) return ft;
+        ft.seconds = (float) (rd->lengthInSamples / rd->sampleRate);
+        const int n = (int) jmin ((int64) (rd->sampleRate * 4.0), rd->lengthInSamples);
+        AudioBuffer<float> b ((int) jmax (1u, rd->numChannels), n);
+        rd->read (&b, 0, n, 0, true, true);
+        std::vector<float> m ((size_t) n);
+        for (int i = 0; i < n; ++i) { float v = 0; for (int c = 0; c < b.getNumChannels(); ++c) v += b.getSample (c, i); m[(size_t) i] = v / (float) b.getNumChannels(); }
+        double sq = 0; int z = 0, peakAt = 0; float peak = 0;
+        for (int i = 0; i < n; ++i)
+        {
+            sq += (double) m[(size_t) i] * m[(size_t) i];
+            if (i > 0 && (m[(size_t) i] >= 0) != (m[(size_t) i - 1] >= 0)) ++z;
+            if (std::abs (m[(size_t) i]) > peak) { peak = std::abs (m[(size_t) i]); peakAt = i; }
+        }
+        ft.rmsDb = (float) (10.0 * std::log10 (sq / jmax (1, n) + 1e-12));
+        ft.zcr = (float) z / (float) jmax (1, n) * (float) rd->sampleRate;      // crossings a second
+        ft.attack = (float) peakAt / (float) rd->sampleRate;
+        // brightness: the spectral centroid of a few 2048 frames
+        juce::dsp::FFT fft (11);
+        std::vector<float> buf (4096);
+        double num = 0, den = 0;
+        for (int start = 0; start + 2048 <= n; start += jmax (2048, n / 8))
+        {
+            std::fill (buf.begin(), buf.end(), 0.0f);
+            for (int i = 0; i < 2048; ++i) buf[(size_t) i] = m[(size_t) (start + i)] * (0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * i / 2047.0f));
+            fft.performFrequencyOnlyForwardTransform (buf.data());
+            for (int k = 1; k < 1024; ++k) { const double hz = k * rd->sampleRate / 2048.0; num += hz * buf[(size_t) k]; den += buf[(size_t) k]; }
+        }
+        ft.centroid = den > 0 ? (float) (num / den) : 0.0f;
+        ft.ok = true;
+        return ft;
+    }
+
+    inline float distance (const Features& a, const Features& b)
+    {
+        auto lg = [] (float v) { return std::log2 (jmax (1.0e-3f, v)); };
+        return 1.0f * std::abs (lg (a.seconds) - lg (b.seconds))
+             + 0.08f * std::abs (a.rmsDb - b.rmsDb)
+             + 1.5f * std::abs (lg (a.centroid) - lg (b.centroid))
+             + 0.8f * std::abs (lg (a.zcr) - lg (b.zcr))
+             + 0.6f * std::abs (lg (a.attack + 0.002f) - lg (b.attack + 0.002f));
+    }
+
+    //==========================================================================
+    // the chords of a MIDI file, in order (repeats joined): "Gm7, Em7, Bm, DM7"
+    inline String midiChords (const File& f, int maxChords = 8)
+    {
+        FileInputStream in (f);
+        MidiFile mf;
+        if (! in.openedOk() || ! mf.readFrom (in)) return {};
+        const double tpq = jmax (1, (int) mf.getTimeFormat());
+        struct N { double t; int note; };
+        std::vector<N> ns;
+        for (int tr = 0; tr < mf.getNumTracks(); ++tr)
+            for (auto* ev : *mf.getTrack (tr))
+                if (ev->message.isNoteOn()) ns.push_back ({ ev->message.getTimeStamp() / tpq, ev->message.getNoteNumber() });
+        if (ns.empty()) return {};
+        std::sort (ns.begin(), ns.end(), [] (const N& a, const N& b) { return a.t < b.t; });
+        StringArray names;
+        size_t i = 0;
+        while (i < ns.size() && names.size() < maxChords)
+        {
+            // notes that start within an eighth of a beat of each other are one chord
+            const double t0 = ns[i].t;
+            std::array<int, 12> pc {}; int lowest = 128;
+            while (i < ns.size() && ns[i].t - t0 < 0.125) { ++pc[(size_t) (ns[i].note % 12)]; lowest = jmin (lowest, ns[i].note); ++i; }
+            int count = 0; for (auto v : pc) if (v > 0) ++count;
+            if (count < 3) continue;
+            int bestRoot = -1, bestQ = -1; float best = -100;
+            for (int root = 0; root < 12; ++root)
+                for (int q = 0; q < (int) ChordAI::qualities().size(); ++q)
+                {
+                    std::array<bool, 12> want {};
+                    for (auto iv : ChordAI::qualities()[(size_t) q].iv) want[(size_t) ((root + iv) % 12)] = true;
+                    float s = ChordAI::qualities()[(size_t) q].prior;
+                    for (int p = 0; p < 12; ++p) s += (pc[(size_t) p] > 0) == want[(size_t) p] ? (want[(size_t) p] ? 1.0f : 0.0f) : (want[(size_t) p] ? -1.0f : -0.6f);
+                    if (lowest % 12 == root) s += 0.3f;
+                    if (s > best) { best = s; bestRoot = root; bestQ = q; }
+                }
+            auto nm = String (ChordAI::chordName (bestRoot, bestQ));
+            if (names.isEmpty() || names[names.size() - 1] != nm) names.add (nm);
+        }
+        return names.joinIntoString (", ");
+    }
+}
+
+//==============================================================================
+// Tracks made from sounds: a Drum Kit (one sound per key from C1 = 36) or a Sampler that plays one sound across the
+// keyboard (its root from a note in the name, "Pad C3", else C3)
+namespace SamplerTracks
+{
+    inline int rootFromName (const String& name)
+    {
+        static const char* nm[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        auto w = BrowserIndex::wordsOf (name);
+        for (int i = w.size(); --i >= 0;)
+        {
+            auto s = w[i].toUpperCase();
+            for (int pc = 11; pc >= 0; --pc)
+                if (s.startsWith (nm[pc]) && s.length() <= (int) strlen (nm[pc]) + 2)
+                {
+                    auto oct = s.substring ((int) strlen (nm[pc]));
+                    if (oct.containsOnly ("0123456789-") && oct.isNotEmpty()) return jlimit (0, 127, (oct.getIntValue() + 2) * 12 + pc);   // C3 = 60
+                }
+        }
+        return 60;
+    }
+
+    inline te::AudioTrack* newTrack (te::Edit& edit, const String& name, te::Track* after)
+    {
+        auto nt = after != nullptr ? edit.insertNewAudioTrack (te::TrackInsertPoint (*after, false), nullptr)
+                                   : edit.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (edit), nullptr);
+        if (nt == nullptr) return nullptr;
+        nt->setName (name);
+        nt->state.setProperty ("maxKind", "instrument", nullptr);
+        nt->setColour (TrackPalette::forNewTrack (name, te::getAudioTracks (edit).size() - 1));
+        return nt.get();
+    }
+
+    // Drum Kit: every file on its own key, C1 (36) upwards
+    inline te::AudioTrack* makeKit (te::Edit& edit, const Array<File>& files, te::Track* after = nullptr)
+    {
+        if (files.isEmpty()) return nullptr;
+        auto* t = newTrack (edit, "Drum Kit", after);
+        if (t == nullptr) return nullptr;
+        if (auto s = dynamic_cast<te::SamplerPlugin*> (edit.getPluginCache().createNewPlugin (te::SamplerPlugin::xmlTypeName, {}).get()))
+        {
+            t->pluginList.insertPlugin (*s, 0, nullptr);
+            int key = 36;
+            for (auto& f : files)
+            {
+                if (key > 127) break;
+                s->addSound (f.getFullPathName(), f.getFileNameWithoutExtension(), 0.0, 0.0, 0.0f);
+                const int i = s->getNumSounds() - 1;
+                s->setSoundParams (i, key, key, key);
+                s->setSoundOpenEnded (i, true);
+                ++key;
+            }
+        }
+        TrackHelpers::addDefaultEq (edit, t);
+        return t;
+    }
+
+    // a Sampler track playing one sound across the keyboard
+    inline te::AudioTrack* makeChromatic (te::Edit& edit, const File& file, te::Track* after = nullptr)
+    {
+        auto* t = newTrack (edit, file.getFileNameWithoutExtension(), after);
+        if (t == nullptr) return nullptr;
+        if (auto s = dynamic_cast<te::SamplerPlugin*> (edit.getPluginCache().createNewPlugin (te::SamplerPlugin::xmlTypeName, {}).get()))
+        {
+            t->pluginList.insertPlugin (*s, 0, nullptr);
+            s->addSound (file.getFullPathName(), file.getFileNameWithoutExtension(), 0.0, 0.0, 0.0f);
+            s->setSoundParams (0, rootFromName (file.getFileNameWithoutExtension()), 0, 127);
+        }
+        TrackHelpers::addDefaultEq (edit, t);
+        return t;
+    }
+}

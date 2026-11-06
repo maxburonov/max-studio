@@ -119,4 +119,5 @@ private:
     }
 };
 
+#include "BrowserIndex.h"
 #include "MediaBrowser.h"

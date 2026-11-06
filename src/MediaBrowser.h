@@ -3,6 +3,11 @@
 
 //==============================================================================
 // Media Browser (F5 / Y). Docked on the right of the arrange (or along the bottom).
+//  Library  : one search for everything: sounds (loops, one-shots), MIDI and chord files, instruments, effects and
+//             plug-in presets; by relevance (name, then the folders' words; lofi = lo-fi), a coloured icon per kind;
+//             All / Loops / One-shots / Instruments / Effects / Plug-in presets / MIDI & chords / Favorites.
+//  Actions  : right-click: a new track with the sound, at the playhead, a Sampler or Drum Kit track, Find similar,
+//             favourites, rename, Show in Finder, info, Move to Trash; instruments / effects / presets go on tracks.
 //  Places   : your shortcuts (sample folders, renders...) + built-in places + Recent.
 //             "+ Add shortcut", right-click to rename / remove / reveal.
 //  Files    : folders first, then audio and MIDI with length and BPM. Search looks
@@ -52,7 +57,7 @@ public:
         transport.setGain ((float) volume.getValue());
 
         addAndMakeVisible (search);
-        search.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Search this folder and below\xe2\x80\xa6")), P().text3);
+        search.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Search everything: sounds, instruments, effects, presets, MIDI\xe2\x80\xa6")), P().text3);
         search.onTextChange = [this] { startTimer (250); };   // search after typing pauses
         search.onEscapeKey = [this] { search.clear(); refresh(); };
         search.onReturnKey = [this] { refresh(); };
@@ -113,10 +118,13 @@ public:
 
         // section labels
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-        g.drawText ("PLACES", placesLabel, Justification::centredLeft);
+        g.drawText ("LIBRARY", placesLabel, Justification::centredLeft);
         // breadcrumb
         g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
-        auto crumb = searching() ? String (CharPointer_UTF8 ("Results in \xe2\x80\x9c")) + folder.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\x9d \xc2\xb7 ")) + String (items.size())
+        auto crumb = similarTo != File() ? String (CharPointer_UTF8 ("Similar to \xe2\x80\x9c")) + similarTo.getFileNameWithoutExtension() + String (CharPointer_UTF8 ("\xe2\x80\x9d")) + (similarBusy ? String (CharPointer_UTF8 ("  \xc2\xb7 listening\xe2\x80\xa6")) : String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (items.size()))
+                   : category.isNotEmpty() ? category + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (items.size()) + (searching() ? String (CharPointer_UTF8 (" \xc2\xb7 by relevance")) : String())
+                                                 + (BrowserIndex::Index::get().ready() ? String() : String (CharPointer_UTF8 (" \xc2\xb7 indexing\xe2\x80\xa6")))
+                   : searching() ? String (CharPointer_UTF8 ("Results in \xe2\x80\x9c")) + folder.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\x9d \xc2\xb7 ")) + String (items.size())
                                  : (showingRecent ? String ("Recent") : folder.getFileName().isEmpty() ? folder.getFullPathName() : folder.getFileName());
         g.drawText (crumb, crumbArea, Justification::centredLeft, true);
 
@@ -143,7 +151,8 @@ public:
         else
         {
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText (String (CharPointer_UTF8 ("Select a sound to hear it \xc2\xb7 drag it onto a track")), previewArea, Justification::centred, true);
+            g.drawFittedText (info.isNotEmpty() ? info : String (CharPointer_UTF8 ("Select a sound to hear it \xc2\xb7 drag it onto a track")),
+                              previewArea.reduced (12, 0).withTrimmedBottom (50), Justification::centred, 3);
         }
     }
 
@@ -189,7 +198,60 @@ public:
 private:
     //==============================================================================
     struct Place { String name; File dir; bool user = false; bool recent = false; };
-    struct Item { File file; bool isDir = false; };
+    enum class Kind { dir, audio, midi, instrument, effect, preset };
+    struct Item
+    {
+        File file; bool isDir = false;
+        Kind kind = Kind::audio;
+        PluginChoice plugin;                 // instrument / effect / preset's plugin
+        String title, presetPlugin;          // preset: its name and the plugin's name
+        int builtinPreset = -1;              // a built-in plugin's own preset (index), or -1
+        File presetFile;                     // a saved preset (.maxpreset)
+        int score = 0;
+    };
+    static const StringArray& categories()
+    {
+        static const StringArray c { "All", "Loops", "One-shots", "Instruments", "Effects", "Plug-in presets", "MIDI & chords", "Favorites" };
+        return c;
+    }
+    static Colour kindColour (Kind k)
+    {
+        switch (k)
+        {
+            case Kind::instrument: case Kind::midi: return Colour (0xff3fbf6a);
+            case Kind::effect: return Colour (0xffe6b13a);
+            case Kind::preset: return Colour (0xff9b7bff);
+            case Kind::dir: return P().yellow;
+            default: return Colour (0xff3b8eea);
+        }
+    }
+    String category = Settings::get().getValue ("browserCategory", "All");     // "" = browsing a folder (Locations)
+    File similarTo;                                                             // Find similar: the sound
+    bool similarBusy = false;
+    Array<Item> similarItems;
+    std::vector<PluginChoice> pluginCache;
+    StringArray favourites() const { return StringArray::fromLines (Settings::get().getValue ("browserFavs")); }
+    static String idOf (const Item& it)
+    {
+        switch (it.kind)
+        {
+            case Kind::instrument: case Kind::effect: return "plugin:" + it.plugin.id;
+            case Kind::preset: return "preset:" + it.plugin.id + ":" + it.title;
+            default: return it.file.getFullPathName();
+        }
+    }
+    void toggleFavourite (const Item& it)
+    {
+        auto f = favourites(); auto id = idOf (it);
+        if (f.contains (id)) f.removeString (id); else f.add (id);
+        f.removeEmptyStrings();
+        Settings::get().setValue ("browserFavs", f.joinIntoString ("\n"));
+        refresh();
+    }
+public:
+    // a new instrument track named after the instrument (set by the main window)
+    static inline std::function<te::Track* (const String&)> makeInstrumentTrack;
+private:
     struct FileInfo { double seconds = -1; double bpm = 0; int channels = 0; bool done = false; };
 
     Project& project;
@@ -242,7 +304,7 @@ private:
 
     bool searching() const { return search.getText().trim().isNotEmpty(); }
 
-    int placesHeight() const { return 18 + placeList.size() * places.getRowHeight() + 28; }
+    int placesHeight() const { return 18 + (categories().size() + 1 + placeList.size()) * places.getRowHeight() + 28; }
 
     void layoutPlaces (Rectangle<int> r, int)
     {
@@ -261,10 +323,17 @@ private:
         r.removeFromTop (5);
         search.setBounds (r.removeFromTop (26));
         r.removeFromTop (5);
-        auto fr = r.removeFromTop (22);
-        auto w = fr.getWidth() / jmax (1, filters.size());
-        for (auto* b : filters) b->setBounds (fr.removeFromLeft (w).reduced (1, 0));
-        r.removeFromTop (5);
+        // the type filters belong to folder browsing; the Library has its own categories
+        const bool lib = category.isNotEmpty() || similarTo != File();
+        for (auto* b : filters) b->setVisible (! lib);
+        if (! lib)
+        {
+            auto fr = r.removeFromTop (22);
+            auto w = fr.getWidth() / jmax (1, filters.size());
+            for (auto* b : filters) b->setBounds (fr.removeFromLeft (w).reduced (1, 0));
+            r.removeFromTop (5);
+        }
+        upB.setEnabled (! lib); 
         list.setBounds (r);
     }
 
@@ -313,6 +382,15 @@ private:
             if (v.getFileName() != "Macintosh HD") placeList.add ({ v.getFileName(), v });
         placeList.add ({ "Recent", {}, false, true });
         places.updateContent(); places.repaint();
+        {
+            Array<File> roots;
+            for (auto& pl : placeList) if (pl.user && pl.dir.isDirectory()) roots.add (pl.dir);
+            roots.add (Settings::samplesDir());
+            roots.add (renders);
+            if (project.hasFile()) roots.add (project.getFile().getParentDirectory());
+            BrowserIndex::Index::get().onChanged = [sp = Component::SafePointer<MediaBrowser> (this)] { if (sp != nullptr && sp->category.isNotEmpty()) sp->refresh(); };
+            BrowserIndex::Index::get().setRoots (roots);
+        }
         resized();
     }
 
@@ -346,22 +424,45 @@ private:
     struct PlacesModel : public ListBoxModel
     {
         MediaBrowser* owner = nullptr;
-        int getNumRows() override { return owner->placeList.size(); }
-        void paintListBoxItem (int row, Graphics& g, int w, int h, bool) override
+        int getNumRows() override { return categories().size() + 1 + owner->placeList.size(); }
+        void paintListBoxItem (int rowIn, Graphics& g, int w, int h, bool) override
         {
-            if (! isPositiveAndBelow (row, owner->placeList.size())) return;
             auto& c = P();
+            const int nc = categories().size();
+            if (rowIn < nc)
+            {
+                const bool on = owner->category == categories()[rowIn] && owner->similarTo == File();
+                if (on) { g.setColour (c.accent.withAlpha (0.25f)); g.fillRoundedRectangle (2.0f, 1.0f, w - 4.0f, h - 2.0f, 4.0f); }
+                const Colour dots[] = { c.text3, Colour (0xff3b8eea), Colour (0xff3b8eea), Colour (0xff3fbf6a), Colour (0xffe6b13a), Colour (0xff9b7bff), Colour (0xff3fbf6a), c.yellow };
+                g.setColour (dots[rowIn]); g.fillEllipse (10.0f, h * 0.5f - 3.5f, 7.0f, 7.0f);
+                g.setColour (on ? c.text : c.text.withAlpha (0.85f)); g.setFont (FontOptions (UI::fs (12.0f), on ? Font::bold : Font::plain));
+                g.drawText (categories()[rowIn], 26, 0, w - 30, h, Justification::centredLeft, true);
+                return;
+            }
+            if (rowIn == nc)
+            {
+                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
+                g.drawText ("LOCATIONS", 6, 0, w - 8, h, Justification::bottomLeft);
+                return;
+            }
+            const int row = rowIn - nc - 1;
+            if (! isPositiveAndBelow (row, owner->placeList.size())) return;
             auto& pl = owner->placeList.getReference (row);
-            bool active = pl.recent ? owner->showingRecent : (! owner->showingRecent && row == owner->activePlace());
+            bool active = owner->category.isEmpty() && (pl.recent ? owner->showingRecent : (! owner->showingRecent && row == owner->activePlace()));
             if (active) { g.setColour (c.accent.withAlpha (0.25f)); g.fillRoundedRectangle (2.0f, 1.0f, w - 4.0f, h - 2.0f, 4.0f); }
             g.setColour (pl.user ? c.yellow : c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawText (String (CharPointer_UTF8 (pl.recent ? "\xe2\x8f\xb1" : pl.user ? "\xe2\x98\x85" : "\xe2\x96\xa2")), 6, 0, 16, h, Justification::centred);
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), pl.user ? Font::bold : Font::plain));
             g.drawText (pl.name, 26, 0, w - 30, h, Justification::centredLeft, true);
         }
-        void listBoxItemClicked (int row, const MouseEvent& e) override
+        void listBoxItemClicked (int rowIn, const MouseEvent& e) override
         {
+            const int nc = categories().size();
+            if (rowIn < nc) { owner->setCategory (categories()[rowIn]); return; }
+            const int row = rowIn - nc - 1;
             if (! isPositiveAndBelow (row, owner->placeList.size())) return;
+            owner->category = {}; owner->similarTo = File();
+            Settings::get().setValue ("browserCategory", String());
             auto pl = owner->placeList[row];
             if (e.mods.isPopupMenu()) { owner->placeMenu (row); return; }
             if (pl.recent) owner->openRecent(); else owner->open (pl.dir);
@@ -394,12 +495,20 @@ private:
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&places).withMousePosition());
     }
 
+    void setCategory (const String& c)
+    {
+        category = c; similarTo = File();
+        Settings::get().setValue ("browserCategory", c);
+        refresh();
+    }
+
     //==============================================================================
     // Files
     void open (const File& dir, bool remember = true)
     {
         if (! dir.isDirectory()) return;
         showingRecent = false;
+        category = {}; similarTo = File();
         folder = dir;
         if (remember && (history.isEmpty() || history.getLast() != dir)) history.add (dir);
         Settings::get().setValue ("browserFolder", dir.getFullPathName());
@@ -410,6 +519,7 @@ private:
     void openRecent()
     {
         showingRecent = true;
+        category = {}; similarTo = File();
         search.clear();
         refresh();
     }
@@ -440,6 +550,19 @@ private:
     {
         stopTimer();
         items.clear();
+        resized();
+        if (similarTo != File())
+        {
+            items = similarItems;
+            list.updateContent(); list.deselectAllRows(); list.repaint(); places.repaint(); repaint();
+            return;
+        }
+        if (category.isNotEmpty())
+        {
+            libraryRefresh();
+            list.updateContent(); list.deselectAllRows(); list.repaint(); places.repaint(); repaint();
+            return;
+        }
         if (showingRecent)
         {
             for (auto s : StringArray::fromLines (Settings::get().getValue ("browserRecent")))
@@ -484,6 +607,118 @@ private:
     }
 
     void timerCallback() override { stopTimer(); refresh(); }
+
+    // Library: everything that matches, by relevance
+    void libraryRefresh()
+    {
+        const auto words = BrowserIndex::queryWords (search.getText());
+        const auto favs = favourites();
+        const bool fav = category == "Favorites";
+        auto add = [this] (Item it) { items.add (std::move (it)); };
+        // sounds and MIDI
+        if (category == "All" || category == "Loops" || category == "One-shots" || category == "MIDI & chords" || fav)
+            for (auto& e : BrowserIndex::Index::get().snapshot())
+            {
+                if (fav && ! favs.contains (e.file.getFullPathName())) continue;
+                if (category == "MIDI & chords" && ! e.midi) continue;
+                const bool loop = (" " + e.hay).contains (" loop") || e.name.contains ("bpm");
+                if (category == "Loops" && (e.midi || ! loop)) continue;
+                if (category == "One-shots" && (e.midi || loop)) continue;
+                const int sc = BrowserIndex::score (e, words);
+                if (sc == 0) continue;
+                Item it; it.file = e.file; it.kind = e.midi ? Kind::midi : Kind::audio; it.score = sc; it.title = e.file.getFileNameWithoutExtension();
+                add (it);
+            }
+        // instruments and effects
+        if (category == "All" || category == "Instruments" || category == "Effects" || category == "Plug-in presets" || fav)
+        {
+            if (pluginCache.empty()) for (auto& c : PluginChoice::all (project.engine, true)) pluginCache.push_back (c);
+            for (auto& c : pluginCache)
+            {
+                BrowserIndex::Entry e; e.name = c.name.toLowerCase();
+                StringArray nw; for (auto& w : BrowserIndex::wordsOf (c.name)) nw.add (BrowserIndex::canonical (w));
+                StringArray fw; for (auto& w : BrowserIndex::wordsOf (c.maker + " " + c.category + (c.isInstrument ? " instrument synth" : " effect"))) fw.add (BrowserIndex::canonical (w));
+                e.hay = nw.joinIntoString (" ") + "|" + fw.joinIntoString (" ");
+                if (category != "Plug-in presets")
+                {
+                    const bool want = category == "All" || fav || (category == "Instruments") == c.isInstrument;
+                    if (want && (! fav || favs.contains ("plugin:" + c.id)))
+                        if (const int sc = BrowserIndex::score (e, words); sc > 0)
+                        { Item it; it.kind = c.isInstrument ? Kind::instrument : Kind::effect; it.plugin = c; it.title = c.name; it.score = sc; add (it); }
+                }
+                // its presets: Max Studio's own plugins' built-in ones, and the ones you saved
+                if (category == "Instruments" || category == "Effects") continue;
+                StringArray names; Array<File> filesOf; Array<int> builtin;
+                if (c.xmlType == MaxVerbPlugin::xmlTypeName) { int i = 0; for (auto& pr : MaxVerbPlugin::presets()) { names.add (pr.name); filesOf.add ({}); builtin.add (i++); } }
+                if (c.xmlType == MaxCompPlugin::xmlTypeName) { int i = 0; for (auto& pr : MaxCompPlugin::presets()) { names.add (pr.name); filesOf.add ({}); builtin.add (i++); } }
+                if (c.xmlType == te::ExternalPlugin::xmlTypeName)
+                    for (auto& pf : PluginPresets::list (c.desc)) { names.add (pf.getFileNameWithoutExtension()); filesOf.add (pf); builtin.add (-1); }
+                for (int i = 0; i < names.size(); ++i)
+                {
+                    if (fav && ! favs.contains ("preset:" + c.id + ":" + names[i])) continue;
+                    BrowserIndex::Entry pe; pe.name = names[i].toLowerCase();
+                    StringArray pw; for (auto& w : BrowserIndex::wordsOf (names[i])) pw.add (BrowserIndex::canonical (w));
+                    pe.hay = pw.joinIntoString (" ") + "|" + e.hay.replace ("|", " ") + " preset";
+                    if (const int sc = BrowserIndex::score (pe, words); sc > 0)
+                    {
+                        Item it; it.kind = Kind::preset; it.plugin = c; it.title = names[i]; it.presetPlugin = c.name;
+                        it.builtinPreset = builtin[i]; it.presetFile = filesOf[i]; it.score = sc; add (it);
+                    }
+                }
+            }
+        }
+        // best first; with no words: instruments, effects, presets, then sounds, A-Z
+        auto rank = [] (Kind k) { return k == Kind::instrument ? 0 : k == Kind::effect ? 1 : k == Kind::preset ? 2 : 3; };
+        std::stable_sort (items.begin(), items.end(), [&] (const Item& a, const Item& b)
+        {
+            if (a.score != b.score) return a.score > b.score;
+            if (words.isEmpty() && rank (a.kind) != rank (b.kind)) return rank (a.kind) < rank (b.kind);
+            return a.title.compareNatural (b.title) < 0;
+        });
+        if (items.size() > 800) items.removeRange (800, items.size() - 800);
+    }
+
+    // Find similar: the nearest sounds of the same kind (loop / one-shot), worked out in the background
+    void findSimilar (const File& f)
+    {
+        similarTo = f; similarBusy = true; similarItems.clear();
+        refresh();
+        auto entries = BrowserIndex::Index::get().snapshot();
+        Thread::launch ([sp = Component::SafePointer<MediaBrowser> (this), f, entries = std::move (entries)]
+        {
+            AudioFormatManager fm; fm.registerBasicFormats();
+            static CriticalSection cacheLock;
+            static std::map<String, BrowserIndex::Features> cache;
+            auto feat = [&] (const File& x)
+            {
+                { const ScopedLock sl (cacheLock); if (auto it = cache.find (x.getFullPathName()); it != cache.end()) return it->second; }
+                auto ft = BrowserIndex::featuresOf (x, fm);
+                const ScopedLock sl (cacheLock); cache[x.getFullPathName()] = ft;
+                return ft;
+            };
+            const auto me = feat (f);
+            const bool loop = f.getFileName().toLowerCase().contains ("loop") || me.seconds > 2.5f;
+            std::vector<std::pair<float, File>> near;
+            int looked = 0;
+            for (auto& e : entries)
+            {
+                if (e.midi || e.file == f) continue;
+                if (++looked > 2500) break;
+                auto ft = feat (e.file);
+                if (! ft.ok || (ft.seconds > 2.5f) != loop) continue;
+                near.push_back ({ BrowserIndex::distance (me, ft), e.file });
+            }
+            std::sort (near.begin(), near.end(), [] (auto& a, auto& b) { return a.first < b.first; });
+            Array<Item> out;
+            for (size_t i = 0; i < near.size() && i < 60; ++i) { Item it; it.file = near[i].second; it.kind = Kind::audio; it.title = it.file.getFileNameWithoutExtension(); out.add (it); }
+            MessageManager::callAsync ([sp, f, out]
+            {
+                if (sp == nullptr || sp->similarTo != f) return;
+                sp->similarItems = out; sp->similarBusy = false;
+                sp->refresh();
+            });
+        });
+    }
 
     // length / BPM, read in the background for the rows you see
     FileInfo infoFor (const File& f)
@@ -535,19 +770,66 @@ private:
 
     int getNumRows() override { return items.size(); }
 
+    static Kind kindOf (const Item& it)
+    {
+        if (it.isDir) return Kind::dir;
+        if (it.kind == Kind::instrument || it.kind == Kind::effect || it.kind == Kind::preset) return it.kind;
+        return isMidi (it.file) ? Kind::midi : Kind::audio;
+    }
+    static bool isFileItem (const Item& it) { auto k = kindOf (it); return k == Kind::audio || k == Kind::midi; }
+
+    // a small glyph per kind on a tinted tile
+    static void drawKindIcon (Graphics& g, Kind k, Rectangle<float> r)
+    {
+        auto col = kindColour (k);
+        g.setColour (col.withAlpha (k == Kind::dir ? 0.0f : 0.18f)); g.fillRoundedRectangle (r, 3.5f);
+        g.setColour (col);
+        auto c = r.getCentre();
+        const float u = r.getWidth() / 14.0f;
+        switch (k)
+        {
+            case Kind::dir:
+            { Path p; p.addTriangle (c.x - 2.5f * u, c.y - 4 * u, c.x - 2.5f * u, c.y + 4 * u, c.x + 3.5f * u, c.y); g.fillPath (p); break; }
+            case Kind::audio:
+                for (int i = 0; i < 5; ++i)
+                { const float hh[] = { 3, 7, 10, 6, 4 }; g.fillRoundedRectangle (c.x - 4.5f * u + i * 2.2f * u, c.y - hh[i] * 0.5f * u, 1.4f * u, hh[i] * u, 0.6f * u); }
+                break;
+            case Kind::midi:
+                for (int i = 0; i < 3; ++i) g.fillRect (c.x - 4.5f * u + i * 3.3f * u, c.y - (2 - i) * 2.2f * u, 2.8f * u, 1.6f * u);
+                break;
+            case Kind::instrument:
+                g.drawRoundedRectangle (r.reduced (3.0f * u), u, 1.1f);
+                for (int i = 1; i < 4; ++i) g.fillRect (r.getX() + 3 * u + i * 2.0f * u, r.getY() + 3 * u, 1.0f * u, 4.0f * u);
+                break;
+            case Kind::effect:
+                for (int i = 0; i < 3; ++i)
+                {
+                    const float x = c.x - 3.5f * u + i * 3.5f * u, y = c.y + (i == 1 ? 2.0f : -1.5f) * u;
+                    g.fillRect (x - 0.5f * u, r.getY() + 2.5f * u, 1.0f * u, r.getHeight() - 5 * u);
+                    g.fillEllipse (x - 1.4f * u, y - 1.4f * u, 2.8f * u, 2.8f * u);
+                }
+                break;
+            case Kind::preset:
+            {
+                Path p; p.startNewSubPath (c.x - 3 * u, c.y - 4.5f * u); p.lineTo (c.x + 3 * u, c.y - 4.5f * u);
+                p.lineTo (c.x + 3 * u, c.y + 4.5f * u); p.lineTo (c.x, c.y + 2.2f * u); p.lineTo (c.x - 3 * u, c.y + 4.5f * u); p.closeSubPath();
+                g.fillPath (p); break;
+            }
+        }
+    }
+
     void paintListBoxItem (int row, Graphics& g, int w, int h, bool selected) override
     {
         if (! isPositiveAndBelow (row, items.size())) return;
         auto& c = P();
         auto& it = items.getReference (row);
+        const auto k = kindOf (it);
         if (selected) { g.setColour (c.accent.withAlpha (0.3f)); g.fillRoundedRectangle (1.0f, 0.0f, w - 2.0f, (float) h, 3.0f); }
-        else if (it.file == current) { g.setColour (c.accent.withAlpha (0.12f)); g.fillRect (0, 0, w, h); }
-        auto icon = it.isDir ? "\xe2\x96\xb8" : isMidi (it.file) ? "\xe2\x99\xaa" : "\xe2\x88\xbf";
-        g.setColour (it.isDir ? c.yellow : isMidi (it.file) ? c.green : c.accent);
-        g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
-        g.drawText (String (CharPointer_UTF8 (icon)), 4, 0, 16, h, Justification::centred);
+        else if (isFileItem (it) && it.file == current) { g.setColour (c.accent.withAlpha (0.12f)); g.fillRect (0, 0, w, h); }
+        const float is = jmin (16.0f, h - 4.0f);
+        drawKindIcon (g, k, { 4.0f, (h - is) * 0.5f, is, is });
         String right;
-        if (! it.isDir && isAudio (it.file))
+        if (k == Kind::audio)
         {
             auto inf = infoFor (it.file);
             if (inf.done && inf.seconds >= 0)
@@ -557,19 +839,36 @@ private:
                                            : String::formatted ("%d:%02d", (int) inf.seconds / 60, (int) inf.seconds % 60));
             }
         }
-        auto rw = right.isEmpty() ? 0 : GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (10.5f)), right) + 8;
-        g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), it.isDir ? Font::bold : Font::plain));
-        auto name = searching() ? it.file.getFileName() + "   " + it.file.getParentDirectory().getFileName() : it.file.getFileName();
-        g.drawText (it.isDir ? it.file.getFileName() : name, 22, 0, w - 26 - rw, h, Justification::centredLeft, true);
-        if (rw > 0) { g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f))); g.drawText (right, w - rw - 4, 0, rw, h, Justification::centredRight); }
+        else if (k == Kind::instrument) right = "Instrument";
+        else if (k == Kind::effect) right = it.plugin.category.isNotEmpty() ? it.plugin.category : String ("Effect");
+        else if (k == Kind::preset) right = it.presetPlugin;
+        else if (k == Kind::midi) right = "MIDI";
+        if (favourites().contains (idOf (it))) right = String (CharPointer_UTF8 ("\xe2\x98\x85 ")) + right;
+        auto rw = right.isEmpty() ? 0 : jmin (w / 2, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (10.5f)), right) + 8);
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.0f), k == Kind::dir ? Font::bold : Font::plain));
+        String name;
+        if (k == Kind::instrument || k == Kind::effect) name = it.plugin.name + (it.plugin.maker.isNotEmpty() ? "   " + it.plugin.maker : String());
+        else if (k == Kind::preset) name = it.title;
+        else name = (searching() || category.isNotEmpty() || similarTo != File()) && k != Kind::dir
+                        ? it.file.getFileName() + "   " + it.file.getParentDirectory().getFileName() : it.file.getFileName();
+        g.drawText (name, 26, 0, w - 30 - rw, h, Justification::centredLeft, true);
+        if (rw > 0) { g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f))); g.drawText (right, w - rw - 4, 0, rw, h, Justification::centredRight, true); }
     }
 
     void selectedRowsChanged (int row) override
     {
         if (! isPositiveAndBelow (row, items.size())) return;
         auto& it = items.getReference (row);
-        if (it.isDir) return;
-        select (it.file);
+        const auto k = kindOf (it);
+        if (k == Kind::dir) return;
+        if (isFileItem (it)) { select (it.file); return; }
+        // instruments / effects / presets: what a double-click does
+        stopPreview(); transport.setSource (nullptr); readerSource = nullptr; thumb.clear(); current = File();
+        const String dot (CharPointer_UTF8 (" \xc2\xb7 "));
+        info = (k == Kind::preset ? "Preset" + dot + it.presetPlugin : (k == Kind::instrument ? String ("Instrument") : String ("Effect")) + dot + it.plugin.maker)
+             + dot + (k == Kind::instrument || (k == Kind::preset && it.plugin.isInstrument) ? "double-click: a new track with it"
+                                                                                               : "double-click: on the selected track");
+        repaint();
     }
 
     void listBoxItemDoubleClicked (int row, const MouseEvent&) override
@@ -577,29 +876,157 @@ private:
         if (! isPositiveAndBelow (row, items.size())) return;
         auto it = items[row];
         if (it.isDir) open (it.file);
+        else if (! isFileItem (it)) usePlugin (it, false);
         else insertSelected();
     }
 
-    void returnKeyPressed (int) override { insertSelected(); }
+    void returnKeyPressed (int row) override
+    {
+        if (isPositiveAndBelow (row, items.size()) && ! items[row].isDir && ! isFileItem (items[row])) { usePlugin (items[row], false); return; }
+        insertSelected();
+    }
+
+    // an instrument, an effect or a preset onto a track
+    void usePlugin (const Item& it, bool onSelected)
+    {
+        auto& edit = project.getEdit();
+        const bool inst = it.plugin.isInstrument;
+        te::Track* t = nullptr;
+        if (inst && ! onSelected && makeInstrumentTrack) t = makeInstrumentTrack (it.kind == Kind::preset ? it.title : it.plugin.name);
+        else t = project.selectedAudioTrack();
+        if (inst && t == nullptr) return;
+        auto p = TrackHelpers::addPluginToTrack (edit, t, it.plugin, inst ? 0 : -1, it.kind != Kind::preset);
+        if (p == nullptr || it.kind != Kind::preset) return;
+        if (it.builtinPreset >= 0)
+        {
+            if (auto* v = dynamic_cast<MaxVerbPlugin*> (p.get())) v->loadPreset (it.builtinPreset);
+            if (auto* mc = dynamic_cast<MaxCompPlugin*> (p.get())) mc->loadPreset (it.builtinPreset);
+            TrackHelpers::openWhenReady (p, 0);
+            return;
+        }
+        // a saved preset: once the plugin has loaded
+        auto file = it.presetFile;
+        auto tries = std::make_shared<int> (0);
+        auto step = std::make_shared<std::function<void()>>();
+        *step = [p, file, tries, step]
+        {
+            if (auto* ext = dynamic_cast<te::ExternalPlugin*> (p.get()))
+                if (ext->getAudioPluginInstance() != nullptr || ++*tries > 100)
+                {
+                    PluginPresets::load (*ext, file);
+                    TrackHelpers::openWhenReady (p, 0);
+                    *step = nullptr;
+                    return;
+                }
+            if (*step) Timer::callAfterDelay (50, [step] { if (*step) (*step)(); });
+        };
+        (*step)();
+    }
+
+    void moveToTrash (const File& f)
+    {
+        auto opts = MessageBoxOptions::makeOptionsOkCancel (MessageBoxIconType::WarningIcon, "Move to Trash",
+                                                           "Move \"" + f.getFileName() + "\" to the Trash?", "Move to Trash", "Cancel", this);
+        AlertWindow::showAsync (opts, [sp = Component::SafePointer<MediaBrowser> (this), f] (int r)
+        {
+            if (r != 1 || sp == nullptr) return;
+            if (sp->current == f) { sp->stopPreview(); sp->transport.setSource (nullptr); sp->readerSource = nullptr; sp->thumb.clear(); sp->current = File(); }
+            if (f.moveToTrash()) { BrowserIndex::Index::get().rebuild(); sp->refresh(); }
+        });
+    }
+
+    void renameFile (const File& f)
+    {
+        auto* aw = new AlertWindow ("Rename", {}, MessageBoxIconType::NoIcon, this);
+        aw->addTextEditor ("name", f.getFileNameWithoutExtension());
+        aw->addButton ("Rename", 1, KeyPress (KeyPress::returnKey));
+        aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+        aw->enterModalState (true, ModalCallbackFunction::create ([sp = Component::SafePointer<MediaBrowser> (this), aw, f] (int r)
+        {
+            auto name = File::createLegalFileName (aw->getTextEditorContents ("name").trim());
+            if (r != 1 || sp == nullptr || name.isEmpty()) return;
+            auto to = f.getSiblingFile (name + f.getFileExtension());
+            if (to.exists()) return;
+            if (sp->current == f) { sp->stopPreview(); sp->transport.setSource (nullptr); sp->readerSource = nullptr; }
+            if (f.moveFileTo (to)) { BrowserIndex::Index::get().rebuild(); sp->refresh(); sp->select (to); }
+        }), true);
+    }
+
+    void showFileInfo (const File& f)
+    {
+        String t;
+        t << f.getFullPathName() << "\n\n" << File::descriptionOfSizeInBytes (f.getSize())
+          << "   modified " << f.getLastModificationTime().toString (true, true, false) << "\n";
+        if (std::unique_ptr<AudioFormatReader> r { formatManager.createReaderFor (f) })
+            t << String (r->sampleRate / 1000.0, 1) << " kHz, " << (int) r->bitsPerSample << " bit, " << (int) r->numChannels << " ch, "
+              << String (r->lengthInSamples / jmax (1.0, r->sampleRate), 2) << " s\n";
+        if (isMidi (f)) if (auto ch = BrowserIndex::midiChords (f, 16); ch.isNotEmpty()) t << "Chords: " << ch << "\n";
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, f.getFileName(), t, "OK", this);
+    }
 
     void listBoxItemClicked (int row, const MouseEvent& e) override
     {
         if (! e.mods.isPopupMenu() || ! isPositiveAndBelow (row, items.size())) return;
+        if (! list.isRowSelected (row)) list.selectRow (row);
         auto it = items[row];
+        const auto k = kindOf (it);
+        const bool fav = favourites().contains (idOf (it));
         PopupMenu m;
-        if (it.isDir)
+        if (k == Kind::dir)
         {
             m.addItem ("Open", [this, it] { open (it.file); });
             m.addItem ("Add to shortcuts", [this, it] { addShortcut (it.file); });
+            m.addItem ("Reveal in Finder", [it] { it.file.revealToUser(); });
+        }
+        else if (! isFileItem (it))
+        {
+            if (it.plugin.isInstrument)
+            {
+                m.addItem ("New track with it", [this, it] { usePlugin (it, false); });
+                m.addItem ("Put on the selected track", project.selectedAudioTrack() != nullptr, false, [this, it] { usePlugin (it, true); });
+            }
+            else
+                m.addItem (project.selectedAudioTrack() != nullptr ? "Add to the selected track" : "Add to Master", [this, it] { usePlugin (it, true); });
+            m.addSeparator();
+            m.addItem (fav ? "Remove from Favorites" : "Add to Favorites", [this, it] { toggleFavourite (it); });
+            if (it.presetFile.existsAsFile()) m.addItem ("Show in Finder", [it] { it.presetFile.revealToUser(); });
         }
         else
         {
-            m.addItem ("Insert on selected track (at the playhead)", [this] { insertSelected(); });
-            m.addItem ("Insert on a new track", [this, it] { insertFiles ({ it.file }, true); });
+            Array<File> sel;
+            for (int i = 0; i < list.getNumSelectedRows(); ++i)
+                if (auto r = list.getSelectedRow (i); isPositiveAndBelow (r, items.size()) && kindOf (items[r]) == Kind::audio) sel.add (items[r].file);
+            if (k == Kind::audio)
+            {
+                m.addItem ("New track with this sound", [this, it] { insertFiles ({ it.file }, true); });
+                m.addItem ("Place at the playhead (selected track)", [this] { insertSelected(); });
+                m.addSeparator();
+                m.addItem ("New Sampler track (played across the keys)", [this, it]
+                {
+                    auto& edit = project.getEdit();
+                    if (auto t = SamplerTracks::makeChromatic (edit, it.file, project.selectedAudioTrack())) project.selectTrack (t);
+                    pushRecent (it.file);
+                });
+                m.addItem ("New Drum Kit track" + (sel.size() > 1 ? " (" + String (sel.size()) + " sounds)" : String()), [this, sel, it]
+                {
+                    auto files = sel.isEmpty() ? Array<File> { it.file } : sel;
+                    if (auto t = SamplerTracks::makeKit (project.getEdit(), files, project.selectedAudioTrack())) project.selectTrack (t);
+                    for (auto& f : files) pushRecent (f);
+                });
+                m.addItem (String (CharPointer_UTF8 ("Find similar sounds")), [this, it] { findSimilar (it.file); });
+            }
+            else
+                m.addItem ("Show the chords", [this, it] { showFileInfo (it.file); });
+            m.addSeparator();
+            m.addItem (fav ? "Remove from Favorites" : "Add to Favorites", [this, it] { toggleFavourite (it); });
+            m.addItem ("Rename...", [this, it] { renameFile (it.file); });
+            m.addItem ("Show in Finder", [it] { it.file.revealToUser(); });
+            m.addItem ("Show in its folder", [this, it] { open (it.file.getParentDirectory()); });
+            m.addItem ("Info", [this, it] { showFileInfo (it.file); });
             m.addItem ("Add enclosing folder to shortcuts", [this, it] { addShortcut (it.file.getParentDirectory()); });
-            if (searching()) m.addItem ("Show in its folder", [this, it] { open (it.file.getParentDirectory()); });
+            m.addSeparator();
+            m.addItem ("Move to Trash...", [this, it] { moveToTrash (it.file); });
         }
-        m.addItem ("Reveal in Finder", [it] { it.file.revealToUser(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&list).withMousePosition());
     }
 
@@ -607,7 +1034,7 @@ private:
     {
         StringArray paths;
         for (int i = 0; i < rows.size(); ++i)
-            if (isPositiveAndBelow (rows[i], items.size()) && ! items[rows[i]].isDir)
+            if (isPositiveAndBelow (rows[i], items.size()) && isFileItem (items[rows[i]]))
                 paths.add (items[rows[i]].file.getFullPathName());
         if (paths.isEmpty()) return {};
         stopPreview();
@@ -624,7 +1051,13 @@ private:
         transport.setSource (nullptr);
         readerSource = nullptr;
         info = {};
-        if (isMidi (f)) { thumb.clear(); info = "MIDI file - drag it onto an instrument track"; repaint(); return; }
+        if (isMidi (f))
+        {
+            thumb.clear();
+            auto ch = BrowserIndex::midiChords (f, 8);
+            info = ch.isNotEmpty() ? "Chords: " + ch : String ("MIDI file - drag it onto an instrument track");
+            repaint(); return;
+        }
         thumb.setSource (new FileInputSource (f));
         if (auto* reader = formatManager.createReaderFor (f))
         {
@@ -640,6 +1073,7 @@ private:
             {
                 auto wi = Warp::analyse (project.engine, f);
                 if (auto d = Warp::describe (wi); d.isNotEmpty()) info << dot << d;
+                if (wi.bpm > 0) if (const double bars = len * wi.bpm / 240.0; bars >= 0.9) info << dot << String (bars, std::abs (bars - std::round (bars)) < 0.05 ? 0 : 1) << (std::round (bars) == 1 ? " bar" : " bars");
             }
             if (autoB.getToggleState()) playPreview();
         }
@@ -688,7 +1122,7 @@ private:
     {
         Array<File> files;
         for (int i = 0; i < list.getNumSelectedRows(); ++i)
-            if (auto r = list.getSelectedRow (i); isPositiveAndBelow (r, items.size()) && ! items[r].isDir) files.add (items[r].file);
+            if (auto r = list.getSelectedRow (i); isPositiveAndBelow (r, items.size()) && isFileItem (items[r])) files.add (items[r].file);
         if (files.isEmpty() && current.existsAsFile()) files.add (current);
         insertFiles (files, project.selectedAudioTrack() == nullptr);
     }
@@ -725,6 +1159,7 @@ private:
 public:
     // UI tests: open a folder and select one of its rows
     void debugOpen (const File& dir, int row) { open (dir); list.selectRow (row); }
+    void debugSearch (const String& q) { setCategory ("All"); search.setText (q, true); refresh(); list.selectRow (0); }
 
     // the preview playhead moves while playing
     void tick() { if (animating) { if (! transport.isPlaying() && ! loopB.getToggleState()) stopPreview(); repaint (previewArea); } }

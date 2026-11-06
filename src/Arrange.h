@@ -45,6 +45,7 @@ struct ArrangeView : public ChangeBroadcaster
 #include "Warp.h"
 #include "TrackIcons.h"
 #include "Routing.h"
+#include "BrowserIndex.h"
 
 //==============================================================================
 // Visible track list helper (folders + children, collapsed folders hide children)
@@ -3819,16 +3820,18 @@ public:
     std::function<void (te::AudioTrack&)> onTrackFromDrop;
 
     // several files at once: asks how to place them (like Reaper's "Insert Multiple Media Items")
-    enum class MultiDrop { separateTracks = 0, sequential = 1, lanes = 2 };
+    enum class MultiDrop { separateTracks = 0, sequential = 1, lanes = 2, drumKit = 3, sampler = 4 };
 
     struct MultiDropPanel : public Component
     {
         MultiDropPanel (std::function<void (int)> done) : onDone (std::move (done))
         {
             const char* labels[] = { "Same time position on separate tracks", "Sequential time positions on a single track",
-                                     "Same time position in fixed lanes on a single track (takes)" };
+                                     "Same time position in fixed lanes on a single track (takes)",
+                                     "A Drum Kit track: one sound per key (from C1)",
+                                     "A Sampler track: the first sound played across the keys" };
             auto last = Settings::get().getIntValue ("dropMulti", 0);
-            for (int i = 0; i < 3; ++i)
+            for (int i = 0; i < 5; ++i)
             {
                 auto* b = opts.add (new ToggleButton (labels[i]));
                 b->setRadioGroupId (41);
@@ -3839,7 +3842,7 @@ public:
             ok.onClick = [this] { finish (true); };
             cancel.onClick = [this] { finish (false); };
             ok.setButtonText ("OK"); cancel.setButtonText ("Cancel");
-            setSize (440, 168);
+            setSize (440, 224);
         }
         void paint (Graphics& g) override { g.fillAll (P().bg2); }
         void resized() override
@@ -3941,6 +3944,14 @@ public:
         auto& edit = project.getEdit();
         edit.getUndoManager().beginNewTransaction ("Insert media");
         auto* target = dynamic_cast<te::AudioTrack*> (targetPtr.get());
+        if (mode == MultiDrop::drumKit || mode == MultiDrop::sampler)
+        {
+            Array<File> files; for (auto& a : audio) files.add (File (a));
+            auto* t = mode == MultiDrop::drumKit ? SamplerTracks::makeKit (edit, files, target)
+                                                 : SamplerTracks::makeChromatic (edit, files.getFirst(), target);
+            if (t != nullptr) project.selectTrack (t);
+            return;
+        }
         auto insert = [&] (te::AudioTrack& trk, const File& f, te::TimePosition at) -> te::WaveAudioClip*
         {
             te::AudioFile af (edit.engine, f);
