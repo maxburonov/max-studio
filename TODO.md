@@ -286,7 +286,7 @@
 97. [ ] Render oynasi (Cmd+Shift+R) yangi dizayni — maket ko'rsatildi (design/render.png), tasdiq kutilmoqda.
 98. [x] Butun DAW bo'yicha shu turdagi xatolarni qidirish (foydalanuvchi: "Logikani mukammal qil"): clang-tidy (bugprone, clang-analyzer, member-init), fon oqimlari, taymerlar, audio oqim, async chaqiruvlar, fayl o'chirishlar.
 99. [x] Render tugagach waveform oynasi yopilmaydi: "Render complete", Close va Show in Finder (Render oynasidan).
-100. [x] Quick FX ichida Quick Instrument bo'limi (ikki tab): bosish = yangi instrument trek, ⌥ = tanlangan trekka; ⌘ = pin (alohida ro'yxat).
+100. [x] Quick FX ichida Quick Instrument bo'limi (ikki tab, Tab tugmasi yoki tepadagi tablar bilan almashadi): bosish = yangi instrument trek, ⌥ = tanlangan trekka; ⌘ = pin (alohida ro'yxat).
 101. [x] Quick FX tugmasi: B varianti (shaffof tugma, chekkasi violet-ko'k-feruza rang o'tishli, chaqmoq yonib turgan doirada, ⌃F).
 102. [x] Peak fayllari proyekt papkasida (<proyekt>/Peaks); saqlanmagan proyektda Max Studio/Peaks, saqlangach proyektga o'tadi.
 103. [x] Menyulardagi buzilgan "…" belgilari (UTF-8 noto'g'ri yozilgan 6 joy) tuzatildi.

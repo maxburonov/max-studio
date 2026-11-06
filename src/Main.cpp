@@ -1160,6 +1160,13 @@ public:
                 if (shot.contains ("glowtest")) { TrackHeader::debugGlow = 0.85f; ClipView::debugPlaying = true; }
                 if (shot.contains ("qinst")) Settings::get().setValue ("quickFxTab", true);
                 if (shot.contains ("quickfx")) showQuickFx();
+                if (shot.contains ("qtab")) Timer::callAfterDelay (1500, []
+                {
+                    auto* f = Component::getCurrentlyFocusedComponent();
+                    std::cout << "QTAB focus " << (f ? typeid (*f).name() : "none") << std::endl;
+                    if (f != nullptr) if (auto* peer = f->getPeer()) peer->handleKeyPress (KeyPress (KeyPress::tabKey));
+                    std::cout << "QTAB instruments " << (Settings::get().getBoolValue ("quickFxTab", false) ? 1 : 0) << std::endl;
+                });
                 if (shot.contains ("freeze")) Timer::callAfterDelay (900, [this]
                 {
                     static bool ran = false; if (ran) return; ran = true;

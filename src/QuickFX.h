@@ -241,8 +241,8 @@ public:
         g.fillRect (footer.withHeight (1));
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
         auto txt = mode == Mode::palette
-            ? (instruments ? String (juce::CharPointer_UTF8 ("click a new track    \xe2\x8c\xa5 on the selected track    \xe2\x8c\x98 pin / unpin    esc close"))
-                           : String (juce::CharPointer_UTF8 ("click insert    \xe2\x8c\xa5 all selected tracks    \xe2\x8c\x98 pin / unpin    esc close")))
+            ? (instruments ? String (juce::CharPointer_UTF8 ("tab Quick FX    click a new track    \xe2\x8c\xa5 on the selected track    \xe2\x8c\x98 pin / unpin    esc close"))
+                           : String (juce::CharPointer_UTF8 ("tab instruments    click insert    \xe2\x8c\xa5 all selected tracks    \xe2\x8c\x98 pin / unpin    esc close")))
             : String (juce::CharPointer_UTF8 ("click or \xe2\x86\xb5 insert + open    \xe2\x8c\xa5 all selected tracks    \xe2\x8c\x98\xe2\x86\xb5 pin to Quick FX    click a column to sort"));
         g.drawText (txt, footer.reduced (12, 0), Justification::centredLeft);
     }
@@ -315,7 +315,12 @@ public:
                 }
     }
 
-    bool keyPressed (const KeyPress& k) override { return navigate (k, false); }
+    bool keyPressed (const KeyPress& k) override
+    {
+        if (mode == Mode::palette && k.isKeyCode (KeyPress::tabKey)) { setTab (! instruments); return true; }
+        return navigate (k, false);
+    }
+    void focusSearch() { search.grabKeyboardFocus(); }
 
     // Up/Down (and Left/Right in the grid once you're in it) move through the results,
     // Page Up/Down and Home/End jump; Return picks. Typing keeps going to the search box.
@@ -363,7 +368,12 @@ public:
     {
         QuickFXPalette& o;
         NavKeys (QuickFXPalette& p) : o (p) {}
-        bool keyPressed (const KeyPress& k, Component*) override { return o.navigate (k, true); }
+        bool keyPressed (const KeyPress& k, Component*) override
+        {
+            // Tab (or Shift+Tab) switches Quick FX <-> Quick Instrument
+            if (o.mode == Mode::palette && k.isKeyCode (KeyPress::tabKey)) { o.setTab (! o.instruments); return true; }
+            return o.navigate (k, true);
+        }
     };
     NavKeys navKeys { *this };
     bool navActive = false;
@@ -860,7 +870,7 @@ public:
         palette->refreshTarget();
         setVisible (true);
         toFront (true);
-        palette->grabKeyboardFocus();
+        palette->focusSearch();
     }
     void hide()
     {
@@ -868,6 +878,12 @@ public:
         setVisible (false);
     }
     void closeButtonPressed() override { hide(); }
+    // keys that reach the window itself (its content not focused yet) go to the palette (Tab, arrows, Esc)
+    bool keyPressed (const KeyPress& k) override
+    {
+        if (palette != nullptr && palette->keyPressed (k)) return true;
+        return DocumentWindow::keyPressed (k);
+    }
 
 private:
     QuickFXPalette* palette = nullptr;
