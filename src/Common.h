@@ -648,17 +648,36 @@ public:
 
     // right-click / popup menus as macOS draws them (Logic): a rounded, see-through glass pane, items with a
     // rounded highlight
+    // the menu's window is see-through: the pane (rounded) and its soft shadow are drawn here, inside a margin.
+    // The system's own shadow is off (getMenuWindowFlags): on the Mac it is worked out from the rectangular window
+    // and left square, light corners outside the rounded pane.
+    static constexpr float menuMargin = 6.0f;
+    int getMenuWindowFlags() override { return 0; }
     void drawPopupMenuBackground (Graphics& g, int w, int h) override
     {
-        auto r = Rectangle<float> (0, 0, (float) w, (float) h);
+        auto full = Rectangle<float> (0, 0, (float) w, (float) h);
+        if (! Desktop::canUseSemiTransparentWindows())
+        {
+            // (no see-through windows: an opaque pane to the edges, square corners)
+            g.setColour (Colour (0xff1c1d22)); g.fillRect (full);
+            g.setColour (Colours::white.withAlpha (0.10f)); g.drawRect (full, 1.0f);
+            return;
+        }
+        g.fillAll (Colours::transparentBlack);
+        auto r = full.reduced (menuMargin);
+        for (int i = (int) menuMargin; i >= 1; --i)
+        {
+            g.setColour (Colours::black.withAlpha (0.05f * (float) (menuMargin + 1 - i) / menuMargin));
+            g.fillRoundedRectangle (r.expanded ((float) i).translated (0.0f, 1.5f), 12.0f + (float) i);
+        }
         const bool grey = ThemeManager::get().isLogicTheme();
-        g.setColour ((grey ? Colour (0xff35363a) : Colour (0xff1c1d22)).withAlpha (0.97f));
+        g.setColour ((grey ? Colour (0xff35363a) : Colour (0xff1c1d22)).withAlpha (0.98f));
         g.fillRoundedRectangle (r, 12.0f);
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.05f), 0, 0, Colours::white.withAlpha (0.0f), 0, (float) jmin (h, 120), false));
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.05f), 0, r.getY(), Colours::white.withAlpha (0.0f), 0, r.getY() + (float) jmin (h, 120), false));
         g.fillRoundedRectangle (r, 12.0f);
         g.setColour (Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f);
     }
-    int getPopupMenuBorderSize() override { return 7; }
+    int getPopupMenuBorderSize() override { return Desktop::canUseSemiTransparentWindows() ? 7 + (int) menuMargin : 7; }
 
     // the menu bar inside the window (Windows / Linux; the Mac uses its own menu bar): the open / hovered title
     // sits on a rounded pill, as on macOS

@@ -1,5 +1,7 @@
 # Max Studio — keyingi paketda qilinadigan ishlar (muallif aytganlari)
 
+> Doimiy qoida (2026-11-06): "build qil" deyilsa — T9 ga sync, Mac'da build (build_mac.sh), xatoni tuzatib qayta build, ishga tushirib tekshirish: hammasi bitta yurishda, oraliq fayllarsiz. Har sync oldidan clang -fsyntax-only tekshiruvi.
+
 1. [x] F3 mixer ochilganda o'ng tomondagi master paneli qisqarib qolmasin — har doimgi (asosiy oynadagi) kattaligida tursin.
 2. [x] Chap tarafdagi track paneli (asosiy oynadagi tanlangan trek kanali) F3 mixerdagi konsol uslubidagi kanal bilan bir xil bo'lsin
    (inserts, sends, I/O, auto, group, pan, I/R, S/M, shkalali fader va meter, displeylar, nom, delay comp, comments).
@@ -307,3 +309,4 @@
 117. [x] Dizaynsiz joylar: hamma menyular bir xil dizaynda (27 px qator, ikonka ustuni: o'zining yoki so'zidan, kulrang klavish, chevron, accent belgi, Delete qizil, bo'lim sarlavhalari), tasdiq/ma'lumot oynalari (rangli belgi), tooltip, checkbox/radio, drop-down, progress bar. Klip menyusidagi takrorlar olib tashlandi, "Take Vol / RST" nomlari tuzatildi.
 118. [x] Fade in / fade out waveformda ko'rinadi (to'lqin fade egri chizig'i bo'yicha kichrayadi), klip rasmi fade / gain o'zgarsa yangilanadi.
 119. [x] Ishlash testi (engine ichida render): Max Sampler, Drum Kit, Max Remix FX (idle = dry, gate, avtomatlashtirilgan tape stop), Browser preset / instrument, Move to folder, Chord Pads, Shortcuts — hammasi PASS. Review topgan xatolar tuzatildi.
+120. [x] Menyu burchaklari (Mac): tizim soyasi to'rtburchak oynadan hisoblanib, yumaloq menyu atrofida och burchaklar qoldirardi -> tizim soyasi o'chirildi, soya va yumaloq panel menyuning o'zida chiziladi.
