@@ -1,6 +1,6 @@
 # Max Studio — keyingi paketda qilinadigan ishlar (muallif aytganlari)
 
-> Doimiy qoida (2026-11-06): "build qil" deyilsa — T9 ga sync, Mac'da build (build_mac.sh), xatoni tuzatib qayta build, ishga tushirib tekshirish: hammasi bitta yurishda, oraliq fayllarsiz. Har sync oldidan clang -fsyntax-only tekshiruvi.
+> Doimiy qoida (2026-11-06): ishni T9 ga to'liq sync qilib (oraliq fayllarsiz), clang -fsyntax-only bilan tekshirib, "build'ga tayyor" deb aytaman — build'ni muallif o'zi qiladi (so'ralsa men qilaman). Build xatosi bo'lsa log'ni o'qib tuzataman.
 
 1. [x] F3 mixer ochilganda o'ng tomondagi master paneli qisqarib qolmasin — har doimgi (asosiy oynadagi) kattaligida tursin.
 2. [x] Chap tarafdagi track paneli (asosiy oynadagi tanlangan trek kanali) F3 mixerdagi konsol uslubidagi kanal bilan bir xil bo'lsin
@@ -313,3 +313,4 @@
 121. [x] Studio Grey: Mac oynasining eng tepasi (title bar) ham top bar rangida (kulrang), Logic kabi; dark mavzuda qorong'i.
 122. [x] Umumiy shriftlar 7% kattaroq (Settings > Appearance > Text size, 85-140%).
 123. [x] Scroll in Play (Logic kabi): ijro paytida playhead o'rtada turadi, qo'shiq uning ostida har kadrda silliq suriladi (VBlank, pozitsiya soat bilan silliqlanadi). Arrange tepasida tugma (Flex yonida), View menyusi, Ctrl+Shift+F.
+124. [x] Mac title bar'dagi "Max Studio — Untitled" yozuvi olib tashlandi (tepasi bir xil kulrang).
