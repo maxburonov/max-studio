@@ -233,6 +233,89 @@ namespace UI
 
 namespace UI
 {
+    // small line icons for menus (16 x 16 box); also picked from an item's words when it has no icon of its own
+    inline Path menuGlyph (const String& name)
+    {
+        Path p;
+        auto line = [&] (float x0, float y0, float x1, float y1) { p.startNewSubPath (x0, y0); p.lineTo (x1, y1); };
+        if (name == "pen")    { p.startNewSubPath (3, 13); p.lineTo (3, 10); p.lineTo (11, 2); p.lineTo (14, 5); p.lineTo (6, 13); p.closeSubPath(); }
+        if (name == "dup")    { p.addRectangle (2, 5, 8, 8); p.addRectangle (5, 2, 8, 8); }
+        if (name == "plus")   { line (3, 8, 13, 8); line (8, 3, 8, 13); }
+        if (name == "folder") { p.startNewSubPath (2, 4); p.lineTo (6, 4); p.lineTo (8, 6); p.lineTo (14, 6); p.lineTo (14, 13); p.lineTo (2, 13); p.closeSubPath(); }
+        if (name == "group")  { p.addEllipse (2.5f, 4, 6, 6); p.addEllipse (7.5f, 4, 6, 6); }
+        if (name == "snow")   { for (int a = 0; a < 3; ++a) { const float t = a * MathConstants<float>::pi / 3.0f; line (8 - 6 * std::cos (t), 8 - 6 * std::sin (t), 8 + 6 * std::cos (t), 8 + 6 * std::sin (t)); } }
+        if (name == "bounce") { p.startNewSubPath (2, 12); p.lineTo (6, 4); p.lineTo (10, 10); p.lineTo (14, 4); }
+        if (name == "auto")   { p.startNewSubPath (2, 12); p.lineTo (6, 8); p.lineTo (10, 10); p.lineTo (14, 3); p.addEllipse (4.6f, 6.6f, 2.8f, 2.8f); p.addEllipse (8.6f, 8.6f, 2.8f, 2.8f); }
+        if (name == "tmpl")   { p.addRectangle (2, 3, 12, 10); line (2, 7, 14, 7); }
+        if (name == "head")   { for (int i = 0; i < 3; ++i) line (2, 4 + i * 4.0f, 14, 4 + i * 4.0f); p.addEllipse (5, 2.5f, 3, 3); p.addEllipse (9, 6.5f, 3, 3); }
+        if (name == "icons")  { p.addRoundedRectangle (2, 2, 5, 5, 1); p.addRoundedRectangle (9, 2, 5, 5, 1); p.addRoundedRectangle (2, 9, 5, 5, 1); p.addRoundedRectangle (9, 9, 5, 5, 1); }
+        if (name == "trash")  { line (3, 5, 13, 5); p.startNewSubPath (4, 5); p.lineTo (5, 14); p.lineTo (11, 14); p.lineTo (12, 5); p.startNewSubPath (6, 5); p.lineTo (7, 2.5f); p.lineTo (9, 2.5f); p.lineTo (10, 5); }
+        if (name == "scissors") { p.addEllipse (2, 9, 4, 4); p.addEllipse (2, 3, 4, 4); line (5.5f, 6, 14, 12); line (5.5f, 10, 14, 4); }
+        if (name == "copy")   { p.addRoundedRectangle (2, 5, 8, 9, 1.5f); p.startNewSubPath (5, 4); p.lineTo (5, 2); p.lineTo (14, 2); p.lineTo (14, 11); p.lineTo (11, 11); }
+        if (name == "paste")  { p.addRoundedRectangle (3, 3, 10, 11, 1.5f); p.addRoundedRectangle (6, 1.5f, 4, 3, 1); }
+        if (name == "undo")   { p.startNewSubPath (5, 4); p.lineTo (2, 7); p.lineTo (5, 10); p.startNewSubPath (2, 7); p.cubicTo (8, 7, 14, 7, 14, 12); }
+        if (name == "reveal") { p.addEllipse (2, 2, 9, 9); line (9.5f, 9.5f, 14, 14); }
+        if (name == "info")   { p.addEllipse (2, 2, 12, 12); line (8, 7, 8, 11); p.addEllipse (7.4f, 4.4f, 1.2f, 1.2f); }
+        if (name == "gear")   { p.addEllipse (5, 5, 6, 6); for (int a = 0; a < 6; ++a) { const float t = a * MathConstants<float>::pi / 3.0f; line (8 + 4.5f * std::cos (t), 8 + 4.5f * std::sin (t), 8 + 6.5f * std::cos (t), 8 + 6.5f * std::sin (t)); } }
+        if (name == "star")   { for (int i = 0; i < 10; ++i) { const float a = i * MathConstants<float>::pi / 5.0f - MathConstants<float>::halfPi, r = i % 2 ? 2.6f : 6.0f; if (i == 0) p.startNewSubPath (8 + r * std::cos (a), 8.5f + r * std::sin (a)); else p.lineTo (8 + r * std::cos (a), 8.5f + r * std::sin (a)); } p.closeSubPath(); }
+        if (name == "play")   { p.addTriangle (5, 3, 5, 13, 13, 8); }
+        if (name == "wave")   { const float h[] = { 4, 8, 11, 7, 4 }; for (int i = 0; i < 5; ++i) line (2.5f + i * 2.75f, 8 - h[i] * 0.5f, 2.5f + i * 2.75f, 8 + h[i] * 0.5f); }
+        if (name == "power")  { p.addCentredArc (8, 8.5f, 5.5f, 5.5f, 0.0f, 0.6f, MathConstants<float>::twoPi - 0.6f, true); line (8, 2, 8, 7); }
+        if (name == "mute")   { p.startNewSubPath (2, 6); p.lineTo (5, 6); p.lineTo (9, 3); p.lineTo (9, 13); p.lineTo (5, 10); p.lineTo (2, 10); p.closeSubPath(); line (11, 6, 14, 10); line (14, 6, 11, 10); }
+        if (name == "split")  { line (8, 2, 8, 14); p.startNewSubPath (2, 5); p.lineTo (5, 8); p.lineTo (2, 11); p.startNewSubPath (14, 5); p.lineTo (11, 8); p.lineTo (14, 11); }
+        if (name == "export") { line (8, 10, 8, 2); p.startNewSubPath (5, 5); p.lineTo (8, 2); p.lineTo (11, 5); p.startNewSubPath (3, 9); p.lineTo (3, 14); p.lineTo (13, 14); p.lineTo (13, 9); }
+        if (name == "load")   { line (8, 2, 8, 10); p.startNewSubPath (5, 7); p.lineTo (8, 10); p.lineTo (11, 7); p.startNewSubPath (3, 9); p.lineTo (3, 14); p.lineTo (13, 14); p.lineTo (13, 9); }
+        if (name == "colour") { p.addEllipse (2, 2, 12, 12); line (8, 2, 8, 14); }
+        if (name == "plug")   { line (6, 2, 6, 5); line (10, 2, 10, 5); p.addRoundedRectangle (4, 5, 8, 5, 1.5f); line (8, 10, 8, 14); }
+        if (name == "refresh") { p.addCentredArc (8, 8, 5.5f, 5.5f, 0.0f, 0.4f, MathConstants<float>::twoPi - 0.6f, true); p.startNewSubPath (11.5f, 1.8f); p.lineTo (12.3f, 4.6f); p.lineTo (9.4f, 5.0f); }
+        return p;
+    }
+
+    // the icon an item gets from its words (Rename, Delete..., Show in Finder): "" = none
+    inline String menuGlyphFor (const String& textIn)
+    {
+        auto t = textIn.toLowerCase().trim();
+        auto starts = [&] (const char* w) { return t.startsWith (w); };
+        if (starts ("rename")) return "pen";
+        if (starts ("delete") || starts ("remove") || starts ("move to trash") || starts ("clear")) return "trash";
+        if (starts ("duplicate") || starts ("clone")) return "dup";
+        if (starts ("copy")) return "copy";
+        if (starts ("paste")) return "paste";
+        if (starts ("cut")) return "scissors";
+        if (starts ("split") || starts ("chop")) return "split";
+        if (starts ("undo") || starts ("revert") || starts ("reset")) return "undo";
+        if (t.contains ("finder") || starts ("reveal") || starts ("show in") || starts ("find")) return "reveal";
+        if (starts ("info") || starts ("properties") || starts ("about")) return "info";
+        if (starts ("settings") || starts ("options") || starts ("preferences") || t.contains ("configuration")) return "gear";
+        if (t.contains ("favorite") || t.contains ("favourite")) return "star";
+        if (starts ("play") || starts ("preview") || starts ("audition")) return "play";
+        if (starts ("new") || starts ("add") || starts ("insert") || starts ("create")) return "plus";
+        if (starts ("freeze") || starts ("unfreeze")) return "snow";
+        if (starts ("bounce") || starts ("render")) return "bounce";
+        if (t.contains ("automation") || starts ("automate")) return "auto";
+        if (t.contains ("template")) return "tmpl";
+        if (starts ("export") || starts ("save")) return "export";
+        if (starts ("import") || starts ("load") || starts ("open") || starts ("replace")) return "load";
+        if (starts ("colour") || starts ("color") || t.contains (" colour")) return "colour";
+        if (starts ("mute") || starts ("unmute")) return "mute";
+        if (starts ("bypass") || starts ("enable") || starts ("disable") || starts ("turn ")) return "power";
+        if (starts ("group")) return "group";
+        if (starts ("move to folder") || starts ("folder")) return "folder";
+        if (starts ("rescan") || starts ("scan") || starts ("reload") || starts ("refresh") || starts ("analyse") || starts ("analyze")) return "refresh";
+        if (t.contains ("plugin") || t.contains ("plug-in")) return "plug";
+        if (t.contains ("waveform") || t.contains ("audio")) return "wave";
+        return {};
+    }
+    // items that destroy something are drawn red
+    inline bool menuDanger (const String& textIn)
+    {
+        auto t = textIn.toLowerCase().trim();
+        return t.startsWith ("delete") || t.startsWith ("move to trash") || t.startsWith ("remove all") || t.startsWith ("clear list");
+    }
+}
+
+namespace UI
+{
     // Liquid Glass (the Logic Pro 13 / macOS look): a translucent pane - its tint, a soft light at the top, a light
     // rim that fades downwards and a small shadow under it. Cheap (no blur), so it can be used on every button.
     inline void glass (Graphics& g, Rectangle<float> r, float radius, Colour tint, float strength = 1.0f, bool pressed = false)
@@ -527,9 +610,23 @@ public:
     void drawAlertBox (Graphics& g, AlertWindow& alert, const Rectangle<int>& textArea, TextLayout& layout) override
     {
         auto b = alert.getLocalBounds().toFloat();
-        g.setColour (P().bg2); g.fillRoundedRectangle (b, 10.0f);
-        g.setColour (P().line2); g.drawRoundedRectangle (b.reduced (0.5f), 10.0f, 1.0f);
-        layout.draw (g, textArea.withX (24).withRight (alert.getWidth() - 24).toFloat());
+        const bool grey = ThemeManager::get().isLogicTheme();
+        g.setColour (grey ? Colour (0xff35363a) : Colour (0xff1c1d22)); g.fillRoundedRectangle (b, 14.0f);
+        g.setColour (Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (b.reduced (0.5f), 14.0f, 1.0f);
+        auto text = textArea.toFloat();
+        const auto type = alert.getAlertType();
+        if (type != MessageBoxIconType::NoIcon)
+        {
+            // a round badge: ! warning (amber), ? question (accent), i info (accent)
+            const Colour col = type == MessageBoxIconType::WarningIcon ? Colour (0xfff2a541) : P().accent;
+            auto badge = Rectangle<float> (24.0f, text.getY() + 2.0f, 36.0f, 36.0f);
+            g.setColour (col.withAlpha (0.18f)); g.fillEllipse (badge);
+            g.setColour (col); g.setFont (FontOptions (UI::fs (18.0f), Font::bold));
+            g.drawText (type == MessageBoxIconType::WarningIcon ? "!" : type == MessageBoxIconType::QuestionIcon ? "?" : "i", badge, Justification::centred);
+            text = text.withLeft (76.0f).withRight (alert.getWidth() - 24.0f);
+        }
+        else text = text.withX (24.0f).withRight (alert.getWidth() - 24.0f);
+        layout.draw (g, text);
     }
 
     int getAlertWindowButtonHeight() override { return 30; }
@@ -554,13 +651,13 @@ public:
     {
         auto r = Rectangle<float> (0, 0, (float) w, (float) h);
         const bool grey = ThemeManager::get().isLogicTheme();
-        g.setColour ((grey ? Colour (0xff3a3a3a) : Colour (0xff262626)).withAlpha (0.90f));
-        g.fillRoundedRectangle (r, 9.0f);
-        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.07f), 0, 0, Colours::white.withAlpha (0.0f), 0, (float) jmin (h, 120), false));
-        g.fillRoundedRectangle (r, 9.0f);
-        g.setColour (Colours::white.withAlpha (0.16f)); g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f);
+        g.setColour ((grey ? Colour (0xff35363a) : Colour (0xff1c1d22)).withAlpha (0.97f));
+        g.fillRoundedRectangle (r, 12.0f);
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.05f), 0, 0, Colours::white.withAlpha (0.0f), 0, (float) jmin (h, 120), false));
+        g.fillRoundedRectangle (r, 12.0f);
+        g.setColour (Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f);
     }
-    int getPopupMenuBorderSize() override { return 6; }
+    int getPopupMenuBorderSize() override { return 7; }
 
     // the menu bar inside the window (Windows / Linux; the Mac uses its own menu bar): the open / hovered title
     // sits on a rounded pill, as on macOS
@@ -577,16 +674,156 @@ public:
         g.drawFittedText (text, 0, 0, w, h, Justification::centred, 1);
     }
 
+    // every menu item the same way: a rounded highlight, an icon column (the item's own, or one from its words),
+    // the text, the key in grey on the right, a chevron for a submenu, a check in the accent colour; deleting is red
+    void getIdealPopupMenuItemSize (const String& text, bool isSeparator, int standardMenuItemHeight, int& w, int& h) override
+    {
+        if (isSeparator) { w = 50; h = 9; return; }
+        auto font = getPopupMenuFont();
+        h = standardMenuItemHeight > 0 ? jmax (standardMenuItemHeight, 26) : 27;
+        w = GlyphArrangement::getStringWidthInt (font, text) + 44 + 34 + 28;
+    }
+    void drawPopupMenuSectionHeader (Graphics& g, const Rectangle<int>& area, const String& name) override
+    {
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+        g.drawText (name.toUpperCase(), area.withTrimmedLeft (14).withTrimmedTop (6), Justification::centredLeft, true);
+    }
     void drawPopupMenuItem (Graphics& g, const Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted,
                             bool isTicked, bool hasSubMenu, const String& text, const String& shortcutKeyText,
                             const Drawable* icon, const Colour* textColour) override
     {
-        if (isHighlighted && isActive && ! isSeparator)
+        auto r = area.toFloat();
+        if (isSeparator)
         {
-            g.setColour (Colour (0xff2f6fd8));
-            g.fillRoundedRectangle (area.toFloat().reduced (5.0f, 0.5f), 5.0f);
+            g.setColour (Colours::white.withAlpha (0.08f));
+            g.fillRect (r.getX() + 6.0f, r.getCentreY(), r.getWidth() - 12.0f, 1.0f);
+            return;
         }
-        LookAndFeel_V4::drawPopupMenuItem (g, area, isSeparator, isActive, isHighlighted, isTicked, hasSubMenu, text, shortcutKeyText, icon, textColour);
+        const bool danger = UI::menuDanger (text);
+        const Colour red (0xffff6b70);
+        if (isHighlighted && isActive)
+        {
+            g.setColour (danger ? red.withAlpha (0.20f) : Colour (0xff2f6fd8).withAlpha (0.85f));
+            g.fillRoundedRectangle (r.reduced (5.0f, 1.0f), 7.0f);
+        }
+        Colour ink = textColour != nullptr ? *textColour : (danger ? red : P().text);
+        if (textColour != nullptr && isHighlighted && ! danger && textColour->getPerceivedBrightness() < 0.5f) ink = Colours::white;
+        if (! isActive) ink = ink.withAlpha (0.38f);
+        // the icon column
+        auto iconBox = Rectangle<float> (r.getX() + 14.0f, r.getCentreY() - 8.0f, 16.0f, 16.0f);
+        if (icon != nullptr)
+            icon->drawWithin (g, iconBox, RectanglePlacement::centred, isActive ? 1.0f : 0.4f);
+        else if (auto name = UI::menuGlyphFor (text); name.isNotEmpty())
+        {
+            auto p = UI::menuGlyph (name);
+            Path stroked; PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded).createStrokedPath (stroked, p);
+            g.setColour ((danger ? red : (isHighlighted ? Colours::white : P().text2)).withAlpha (isActive ? 1.0f : 0.4f));
+            g.fillPath (stroked, AffineTransform::translation (iconBox.getX(), iconBox.getY()));
+        }
+        auto textR = r.withTrimmedLeft (40.0f).withTrimmedRight (14.0f);
+        if (hasSubMenu)
+        {
+            auto c = Point<float> (r.getRight() - 18.0f, r.getCentreY());
+            Path ch; ch.startNewSubPath (c.x - 2.5f, c.y - 4.0f); ch.lineTo (c.x + 1.5f, c.y); ch.lineTo (c.x - 2.5f, c.y + 4.0f);
+            g.setColour (isHighlighted ? Colours::white : P().text3);
+            g.strokePath (ch, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
+            textR.removeFromRight (16.0f);
+        }
+        if (isTicked)
+        {
+            auto c = Point<float> (r.getRight() - (hasSubMenu ? 36.0f : 20.0f), r.getCentreY());
+            Path tk; tk.startNewSubPath (c.x - 4.5f, c.y); tk.lineTo (c.x - 1.5f, c.y + 3.0f); tk.lineTo (c.x + 4.5f, c.y - 3.5f);
+            g.setColour (isHighlighted ? Colours::white : P().accent);
+            g.strokePath (tk, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+            textR.removeFromRight (18.0f);
+        }
+        if (shortcutKeyText.isNotEmpty())
+        {
+            auto keyText = shortcutKeyText;     // JUCE writes a plain key as "shortcut: 'W'"
+            if (keyText.startsWithIgnoreCase ("shortcut:")) keyText = keyText.fromFirstOccurrenceOf (":", false, false).trim().unquoted().toUpperCase();
+            g.setColour (isHighlighted && ! danger ? Colours::white.withAlpha (0.75f) : P().text3);
+            g.setFont (FontOptions (UI::fs (11.5f)));
+            auto kw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.5f)), keyText) + 4.0f;
+            g.drawText (keyText, textR.removeFromRight (kw), Justification::centredRight, false);
+            textR.removeFromRight (10.0f);
+        }
+        g.setColour (isHighlighted && ! danger && textColour == nullptr ? Colours::white : ink);
+        g.setFont (FontOptions (UI::fs (13.5f)));
+        g.drawFittedText (text, textR.toNearestInt(), Justification::centredLeft, 1, 0.9f);
+    }
+
+    // tooltips: a small dark card
+    void drawTooltip (Graphics& g, const String& text, int w, int h) override
+    {
+        auto r = Rectangle<float> (0, 0, (float) w, (float) h);
+        g.setColour (Colour (0xff1c1d22)); g.fillRoundedRectangle (r, 7.0f);
+        g.setColour (Colours::white.withAlpha (0.12f)); g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, 1.0f);
+        g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.5f)));
+        g.drawFittedText (text, r.reduced (10.0f, 4.0f).toNearestInt(), Justification::centredLeft, 4);
+    }
+    Rectangle<int> getTooltipBounds (const String& tipText, Point<int> screenPos, Rectangle<int> parentArea) override
+    {
+        const int w = jmin (360, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f)), tipText) + 24);
+        const int lines = jmax (1, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f)), tipText) / 336 + 1);
+        const int h = 10 + lines * 17;
+        return Rectangle<int> (screenPos.x > parentArea.getCentreX() ? screenPos.x - (w + 12) : screenPos.x + 24,
+                               screenPos.y > parentArea.getCentreY() ? screenPos.y - (h + 6) : screenPos.y + 6, w, h).constrainedWithin (parentArea);
+    }
+
+    // check boxes and radio choices: rounded, the accent when on (a radio group gets round marks)
+    void drawTickBox (Graphics& g, Component& c, float x, float y, float w, float h, bool ticked, bool isEnabled, bool over, bool) override
+    {
+        auto r = Rectangle<float> (x, y, w, h).reduced (1.0f);
+        const bool radio = dynamic_cast<Button*> (&c) != nullptr && static_cast<Button&> (c).getRadioGroupId() != 0;
+        const auto acc = P().accent;
+        if (radio)
+        {
+            g.setColour (ticked ? acc : Colours::white.withAlpha (over ? 0.14f : 0.08f)); g.fillEllipse (r);
+            if (! ticked) { g.setColour (Colours::white.withAlpha (0.22f)); g.drawEllipse (r.reduced (0.5f), 1.0f); }
+            if (ticked) { g.setColour (Colours::white); g.fillEllipse (r.withSizeKeepingCentre (r.getWidth() * 0.4f, r.getHeight() * 0.4f)); }
+        }
+        else
+        {
+            g.setColour (ticked ? acc : Colours::white.withAlpha (over ? 0.14f : 0.08f)); g.fillRoundedRectangle (r, 4.0f);
+            if (! ticked) { g.setColour (Colours::white.withAlpha (0.22f)); g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f); }
+            if (ticked)
+            {
+                Path tk; auto c2 = r.getCentre(); const float u = r.getWidth() / 14.0f;
+                tk.startNewSubPath (c2.x - 3.5f * u, c2.y); tk.lineTo (c2.x - 1.0f * u, c2.y + 2.6f * u); tk.lineTo (c2.x + 3.8f * u, c2.y - 3.0f * u);
+                g.setColour (Colours::white); g.strokePath (tk, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+            }
+        }
+        if (! isEnabled) { g.setColour (P().bg1.withAlpha (0.5f)); g.fillRoundedRectangle (r, 4.0f); }
+    }
+    void drawToggleButton (Graphics& g, ToggleButton& b, bool over, bool down) override
+    {
+        const float box = jmin (18.0f, (float) b.getHeight() - 6.0f);
+        drawTickBox (g, b, 2.0f, (b.getHeight() - box) * 0.5f, box, box, b.getToggleState(), b.isEnabled(), over, down);
+        g.setColour (b.findColour (ToggleButton::textColourId).withMultipliedAlpha (b.isEnabled() ? 1.0f : 0.5f));
+        g.setFont (FontOptions (UI::fs (13.0f)));
+        g.drawFittedText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft ((int) box + 12).withTrimmedRight (2), Justification::centredLeft, 2);
+    }
+
+    // drop-down fields: a rounded field and a chevron
+    void drawComboBox (Graphics& g, int w, int h, bool down, int, int, int, int, ComboBox& box) override
+    {
+        auto r = Rectangle<float> (0, 0, (float) w, (float) h).reduced (0.5f);
+        const bool over = box.isMouseOver (true);
+        g.setColour (box.findColour (ComboBox::backgroundColourId).brighter (over || down ? 0.08f : 0.0f)); g.fillRoundedRectangle (r, jmin (7.0f, h * 0.3f));
+        g.setColour (Colours::white.withAlpha (box.hasKeyboardFocus (true) ? 0.25f : 0.12f)); g.drawRoundedRectangle (r, jmin (7.0f, h * 0.3f), 1.0f);
+        auto c = Point<float> ((float) w - 13.0f, h * 0.5f);
+        Path ch; ch.startNewSubPath (c.x - 4.0f, c.y - 2.0f); ch.lineTo (c.x, c.y + 2.0f); ch.lineTo (c.x + 4.0f, c.y - 2.0f);
+        g.setColour (box.findColour (ComboBox::arrowColourId).withMultipliedAlpha (box.isEnabled() ? 1.0f : 0.4f));
+        g.strokePath (ch, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
+    }
+
+    void drawProgressBar (Graphics& g, ProgressBar& bar, int w, int h, double progress, const String& text) override
+    {
+        auto r = Rectangle<float> (0, 0, (float) w, (float) h);
+        g.setColour (Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (r, h * 0.5f);
+        if (progress >= 0.0 && progress <= 1.0) { g.setColour (P().accent); g.fillRoundedRectangle (r.withWidth (jmax ((float) h, (float) (w * progress))), h * 0.5f); }
+        if (text.isNotEmpty()) { g.setColour (P().text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold)); g.drawText (text, r, Justification::centred); }
+        juce::ignoreUnused (bar);
     }
 
     void drawScrollbar (Graphics& g, ScrollBar&, int x, int y, int w, int h, bool vertical,

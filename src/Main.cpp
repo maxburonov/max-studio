@@ -497,6 +497,8 @@ public:
                 if (shot.contains ("chordpad")) Timer::callAfterDelay (800, [this] { commands.invokeDirectly (Cmd::chordPads, false); });
                 if (shot.contains ("keysheet")) Timer::callAfterDelay (800, [this] { commands.invokeDirectly (Cmd::shortcutSheet, false); });
                 if (shot.contains ("bsearch")) Timer::callAfterDelay (2500, [this, v = shot.contains ("bverb")] { browser.debugSearch (v ? "vocal" : "kick"); });
+                if (shot.contains ("brmenu")) Timer::callAfterDelay (3500, [this] { browser.debugItemMenu(); });
+                if (shot.contains ("balert")) Timer::callAfterDelay (3500, [this] { browser.debugTrash(); });
                 if (shot.contains ("bfile")) browser.debugOpen (File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Loops"), 0);
                 if (shot.contains ("mixer")) toggleMixer();
                 if (shot.contains ("play")) top.togglePlay();
@@ -1635,7 +1637,7 @@ public:
                                 struct Feed : public Timer { std::function<void()> f; void timerCallback() override { f(); } };
                                 static Feed feed;
                                 static double ft = 0;
-                                feed.f = [c, &rnd]
+                                feed.f = [c]
                                 {
                                     std::vector<float> fl (882), fr (882);
                                     for (int i = 0; i < 882; ++i)
@@ -6785,9 +6787,9 @@ public:
             case Cmd::toggleSmart:     info.setInfo ("Smart Controls", {}, "View", 0); info.addDefaultKeypress ('b', 0); info.setTicked (smartVisible); break;
             case Cmd::showEditors:     info.setInfo ("Editors", {}, "View", 0); break;
             case Cmd::loopToMarquee:  info.setInfo ("Set Loop to Marquee Selection", {}, "Edit", 0); info.addDefaultKeypress ('u', cmdK); break;
-            case Cmd::takeVol:   info.setInfo ("Take Vol", {}, "Item", 0); break;
-            case Cmd::takePan:   info.setInfo ("Take Pan", {}, "Item", 0); break;
-            case Cmd::takePitch: info.setInfo ("Take Pitch", {}, "Item", 0); break;
+            case Cmd::takeVol:   info.setInfo ("Show Take Volume Envelope", {}, "Item", 0); break;
+            case Cmd::takePan:   info.setInfo ("Show Take Pan Envelope", {}, "Item", 0); break;
+            case Cmd::takePitch: info.setInfo ("Show Take Pitch Envelope", {}, "Item", 0); break;
             case Cmd::toggleSmartTool: info.setInfo ("Smart Tool", {}, "Options", 0); info.addDefaultKeypress (K::F6Key, ModifierKeys::altModifier); info.setTicked (Settings::get().getBoolValue ("smartTool", true)); break;
             case Cmd::nextTransient:  info.setInfo ("Tab to Next Transient", {}, "Transport", 0); info.addDefaultKeypress (K::tabKey, 0); break;
             case Cmd::prevTransient:  info.setInfo ("Tab to Previous Transient", {}, "Transport", 0); info.addDefaultKeypress (K::tabKey, ModifierKeys::shiftModifier); break;
@@ -6821,7 +6823,7 @@ public:
             }
             case Cmd::actionList:     info.setInfo (String (juce::CharPointer_UTF8 ("Action List\xe2\x80\xa6")), {}, "Options", 0); info.addDefaultKeypress ('a', cmdK | sh); break;
             case Cmd::toggleMonoStereo: info.setInfo ("Mono / Stereo (two clips selected: merge to stereo)", {}, "Edit", 0); break;
-            case Cmd::takeReset: info.setInfo ("RST", {}, "Item", 0); break;
+            case Cmd::takeReset: info.setInfo ("Reset Take Envelopes", {}, "Item", 0); break;
             case Cmd::nextTake:         info.setInfo ("Next Take", {}, "Item", 0); info.addDefaultKeypress ('t', ModifierKeys::shiftModifier); break;
             case Cmd::prevTake:         info.setInfo ("Previous Take", {}, "Item", 0); info.addDefaultKeypress ('t', ModifierKeys::shiftModifier | ModifierKeys::ctrlModifier); break;
             case Cmd::explodeTakes:     info.setInfo ("Explode Takes to New Tracks", {}, "Item", 0); break;

@@ -410,7 +410,7 @@ namespace Take
         c.state.setProperty (envID, k == Kind::vol ? "vol" : k == Kind::pan ? "pan" : k == Kind::pitch ? "pitch" : "", nullptr);
     }
 
-    inline String nameOf (Kind k) { return k == Kind::vol ? "Take Vol" : k == Kind::pan ? "Take Pan" : k == Kind::pitch ? "Take Pitch" : String(); }
+    inline String nameOf (Kind k) { return k == Kind::vol ? "Take Volume" : k == Kind::pan ? "Take Pan" : k == Kind::pitch ? "Take Pitch" : String(); }
 
     inline te::CurveModifierType typeOf (Kind k)
     {

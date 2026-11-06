@@ -948,3 +948,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-06: T9 sync26 (base 30e512f -> 0069527): 25 ta fayl md5 bilan tekshirildi (hammasi asl holida), 42 fayl yozildi, hech narsa o'chirilmadi.
 
 - 2026-11-06: Trek menyusi (A): PopupMenu custom item'lar (MenuCard, MenuSwatches), glyph() ikonkalar, qator balandligi 27, klavishlar komandalardan olinadi (TrackHeader::shortcutOf), amallar TrackHeader::trackAction orqali asosiy oynaga.
+
+- 2026-11-06: Mac build xatosi: Main.cpp:1638 static `rnd` lambda capture (clang xato beradi, gcc yo'q) — tuzatildi. Endi har sync oldidan clang -fsyntax-only bilan tekshiriladi.
+- 2026-11-06: MaxLookAndFeel: menyu, alert, tooltip, tick box, toggle, combo box, progress bar dizayni; UI::menuGlyph / menuGlyphFor / menuDanger.

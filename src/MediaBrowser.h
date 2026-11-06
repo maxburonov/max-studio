@@ -968,7 +968,11 @@ private:
 
     void listBoxItemClicked (int row, const MouseEvent& e) override
     {
-        if (! e.mods.isPopupMenu() || ! isPositiveAndBelow (row, items.size())) return;
+        if (e.mods.isPopupMenu()) showItemMenu (row);
+    }
+    void showItemMenu (int row)
+    {
+        if (! isPositiveAndBelow (row, items.size())) return;
         if (! list.isRowSelected (row)) list.selectRow (row);
         auto it = items[row];
         const auto k = kindOf (it);
@@ -1161,6 +1165,8 @@ private:
 public:
     // UI tests: open a folder and select one of its rows
     void debugOpen (const File& dir, int row) { open (dir); list.selectRow (row); }
+    void debugItemMenu() { showItemMenu (0); }
+    void debugTrash() { if (! items.isEmpty()) moveToTrash (items[0].file); }
     void debugSearch (const String& q) { setCategory ("All"); search.setText (q, true); refresh(); list.selectRow (0); }
 
     // the preview playhead moves while playing

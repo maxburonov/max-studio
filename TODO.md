@@ -304,3 +304,4 @@
 115. [x] Klavish buyruqlari varag'i (shortcut cheat sheet) oynasi.
 
 116. [x] Trek o'ng tugma menyusi qayta dizayn (A varianti): trek kartasi (ikonka, nom, klip/plugin soni), ranglar va ikonkalar menyuning o'zida (darhol o'zgaradi), ikonkali amallar klavishlari bilan, yangi: New track below, Move to folder, Freeze, Bounce in place, Show automation, Save as template; Delete qizil.
+117. [x] Dizaynsiz joylar: hamma menyular bir xil dizaynda (27 px qator, ikonka ustuni: o'zining yoki so'zidan, kulrang klavish, chevron, accent belgi, Delete qizil, bo'lim sarlavhalari), tasdiq/ma'lumot oynalari (rangli belgi), tooltip, checkbox/radio, drop-down, progress bar. Klip menyusidagi takrorlar olib tashlandi, "Take Vol / RST" nomlari tuzatildi.

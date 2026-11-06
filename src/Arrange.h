@@ -3008,13 +3008,12 @@ private:
         // the Item functions work on the selection: make sure this clip is in it
         if (! project.getSelection().isSelected (clip.get())) project.getSelection().selectOnly (clip.get());
         PopupMenu m;
-        m.addItem (String (juce::CharPointer_UTF8 ("Properties\xe2\x80\xa6  (F1)")), [this] { if (onShowProperties) onShowProperties (*clip); });
-        m.addItem (clip->isMuted() ? "Unmute  (W)" : "Mute  (W)", [this] { clip->setMuted (! clip->isMuted()); repaint(); });
-        m.addItem ("Split at playhead  (A)", [this]
+        // (Properties and Mute are in the Item part below, with their keys)
+        m.addItem (PopupMenu::Item ("Split at playhead").setAction ([this]
         {
             auto pos = project.getEdit().getTransport().getPosition();
             if (auto ct = dynamic_cast<te::ClipTrack*> (clip->getTrack())) ct->splitClip (*clip, pos);
-        });
+        }));
         if (clip->state.hasProperty (IDs::patternId))
             m.addItem ("Make unique", [this] { clip->state.removeProperty (IDs::patternId, nullptr); repaint(); });
         {
@@ -3023,7 +3022,7 @@ private:
             for (auto k : { Take::Kind::vol, Take::Kind::pan, Take::Kind::pitch })
                 env.addItem (Take::nameOf (k), true, cur == k, [this, k, cur] { Take::show (*clip, cur == k ? Take::Kind::none : k); repaint(); });
             env.addSeparator();
-            env.addItem ("RST (reset all take envelopes)", [this]
+            env.addItem ("Reset all take envelopes", [this]
             {
                 if (auto* l = clip->getAutomationCurveList (false))
                     for (int i = (int) l->getItems().size(); --i >= 0;) l->removeCurve (i);
