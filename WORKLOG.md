@@ -906,4 +906,13 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   sekundiga 30 marta Track Header sozlamalari hash'ini hisoblardi (1800/s) -> 100 ms kesh; (3) mixer kanallarining dB/pan displeylari
   har taktda qayta chizilardi -> faqat qiymat o'zgarganda. Yozilayotgan fayl (yozish, bounce, render) uchun peak 2 s jim turgandan keyin
   quriladi; peak fayl kaliti endi yo'l, fayl hajmi va vaqti fayl ichida tekshiriladi.
+- 2026-11-06: Audit (peak oqimidagi xatodan keyin). clang-tidy butun dastur kodi bo'yicha (Main.cpp ichidagi hamma header, Bridge helper):
+  bugprone-*, clang-analyzer core/cplusplus, member-init — jiddiy topilma yo'q; boshlang'ich qiymatsiz maydonlar (MacKeyEvent, ChordPlay
+  Style.role, SettingsWindow idx) to'ldirildi. Tuzatilganlar: (1) Render: bekor qilinganda / xatoda mavjud faylni o'chirib yuborardi
+  (bir xil nom tanlansa eski fayl yo'qolardi) — endi vaqtinchalik ".rendering" faylga yoziladi, faqat muvaffaqiyatda almashtiriladi;
+  (2) fon ishlari (AI, ajratish) natijani "o'sha proyekt hali ochiqmi" deb Edit manziliga qarab tekshirardi — yangi Edit eski manzilda
+  yaralsa natija boshqa proyektga tushardi; endi Project::editSerial; (3) Channel Rack'da kanal o'chirish async'da yo'q bo'lgan oynaga /
+  boshqa proyektga murojaat qilishi mumkin edi — SafePointer + trek tekshiruvi; (4) Max Bridge zaxira jarayoni o'chirishdan keyin
+  qolib ketishi mumkin edi; (5) Stream pump hech kim ulanmaganda sekundiga 100 marta uyg'onardi -> 4 marta. Audio oqim tekshirildi:
+  lock / allocation / fayl o'qish yo'q. Self-test 75 PASS, failed=0.
 

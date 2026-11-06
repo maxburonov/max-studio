@@ -649,6 +649,11 @@ public:
 
 private:
     std::unique_ptr<te::Edit> edit;
+public:
+    // goes up with every project opened / made: a background job compares it, not the Edit's address (a new Edit
+    // can be made at the old one's address)
+    uint64 editSerial = 0;
+private:
     std::unique_ptr<te::SelectionManager> selection;
     std::unique_ptr<PatternModel> patterns;
     File file;
@@ -692,6 +697,7 @@ private:
         selection = nullptr;
         MaxUIBehaviour::focusedEdit = nullptr;
         edit = std::move (newEdit);
+        ++editSerial;
         MaxUIBehaviour::focusedEdit = edit.get();
         Prefs::S().setProjectState (edit->state);         // this project's own settings (pan law, metronome...)
         file = f;

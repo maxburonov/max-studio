@@ -71,7 +71,7 @@ namespace ChordPlay
     struct Style
     {
         std::string name;
-        Role role;
+        Role role {};
         double lengthBeats = 4;
         std::vector<Note> pattern;      // over C major
         bool voiceLead = false;          // chord notes (pitch 60 / 64 / 67 ...) are re-voiced each chord

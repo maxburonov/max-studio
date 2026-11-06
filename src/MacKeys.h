@@ -5,7 +5,7 @@
 // macOS: sees every key press of the app before it is delivered, even the ones that go
 // into a plugin's own window (which never reach JUCE). The handler gets the hardware key
 // code (top-row digits and numpad digits are different keys) and returns true to swallow it.
-struct MacKeyEvent { int keyCode; bool alt, cmd, shift, ctrl, numpad; bool repeat = false; double time = 0; };   // time: seconds since boot
+struct MacKeyEvent { int keyCode = 0; bool alt = false, cmd = false, shift = false, ctrl = false, numpad = false; bool repeat = false; double time = 0; };   // time: seconds since boot
 
 #if defined (__APPLE__)
 void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler);

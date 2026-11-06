@@ -371,8 +371,13 @@ namespace RenderView
     };
 
     // renders like te::Renderer::renderToFile, but with the waveform window; the reason is put into `error` when no file comes out
-    inline File render (const te::Renderer::Parameters& r, String& error)
+    inline File render (const te::Renderer::Parameters& target, String& error)
     {
+        // written to a temporary file next to the target first: a cancelled or failed render never deletes a file
+        // that was there before (choosing an existing name used to lose it on Cancel)
+        auto r = target;
+        r.destFile = target.destFile.getSiblingFile ("." + target.destFile.getFileNameWithoutExtension() + ".rendering" + target.destFile.getFileExtension());
+        r.destFile.deleteFile();
         error.clear();
         log ("start  " + r.destFile.getFullPathName() + "  " + String (r.time.getStart().inSeconds(), 2) + "-" + String (r.time.getEnd().inSeconds(), 2) + " s  "
              + String (r.sampleRateForAudio) + " Hz  " + String (r.bitDepth) + " bit  tracks " + String (r.tracksToDo.countNumberOfSetBits()));
@@ -412,8 +417,10 @@ namespace RenderView
             log ("fail   " + error);
             return {};
         }
-        log ("done   " + String (r.destFile.getSize() / 1024) + " KB");
-        return r.destFile;
+        if (target.destFile.existsAsFile() && ! target.destFile.deleteFile()) { r.destFile.deleteFile(); error = "Can't replace " + target.destFile.getFullPathName(); log ("fail   " + error); return {}; }
+        if (! r.destFile.moveFileTo (target.destFile)) { error = "Can't write " + target.destFile.getFullPathName(); log ("fail   " + error); return {}; }
+        log ("done   " + String (target.destFile.getSize() / 1024) + " KB");
+        return target.destFile;
     }
 }
 

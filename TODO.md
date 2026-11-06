@@ -284,3 +284,4 @@
 95. [ ] Cmd+Shift+R Render oynasini mukammallashtirish.
 96. [~] DAW tezligiga xalaqit beradigan muammolarni topib yechish (profil: chizish, taymerlar, audio thread).
 97. [ ] Render oynasi (Cmd+Shift+R) yangi dizayni — maket ko'rsatildi (design/render.png), tasdiq kutilmoqda.
+98. [x] Butun DAW bo'yicha shu turdagi xatolarni qidirish (foydalanuvchi: "Logikani mukammal qil"): clang-tidy (bugprone, clang-analyzer, member-init), fon oqimlari, taymerlar, audio oqim, async chaqiruvlar, fayl o'chirishlar.

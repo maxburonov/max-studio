@@ -490,7 +490,7 @@ setMode(mode);setView(view);requestAnimationFrame(frame);
                 std::string dashMsg;
                 while (! threadShouldExit())
                 {
-                    wait (10);
+                    wait (owner.nAudio.load() > 0 || owner.nSpec.load() > 0 ? 10 : 250);   // (nobody listening: a slow tick)
                     bool anyAudio = owner.nAudio.load() > 0, anySpec = owner.nSpec.load() > 0;
                     int frames = anyAudio ? AudioTap::get().read (pcm, 4096) : 0;
                     bool sendSpec = false;

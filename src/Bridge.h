@@ -239,7 +239,7 @@ namespace BridgeSupport
                 if (c->start())
                 {
                     const ScopedLock sl (lock);
-                    if (spare == nullptr) spare = std::move (c);
+                    if (spare == nullptr && wanted) spare = std::move (c);     // (not after shutdown: no helper left behind)
                 }
                 starting = false;
             });

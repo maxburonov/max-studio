@@ -2731,7 +2731,7 @@ public:
                           bool cancellable = false, const String& firstStep = {})
     {
         setStatus (what + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6 (in the background)")));
-        auto* editAtStart = &project.getEdit();
+        const auto editAtStart = project.editSerial;
         Component::SafePointer<MainComponent> safe (this);
         const int job = Jobs::start (what, firstStep.isNotEmpty() ? firstStep : String ("Working") + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")), cancellable);
         std::thread ([work, done, always, safe, editAtStart, job]
@@ -2744,7 +2744,7 @@ public:
             {
                 if (safe == nullptr) return;
                 if (always) always();
-                if (&safe->project.getEdit() == editAtStart) done();
+                if (safe->project.editSerial == editAtStart) done();
             });
         }).detach();
     }
@@ -6034,7 +6034,7 @@ public:
                    : String ("Reading chords... (in the background)"));
         auto job = Chords::prepare (project.getEdit(), clips);
         chordJobRunning = true;
-        auto* editAtStart = &project.getEdit();
+        const auto editAtStart = project.editSerial;
         Component::SafePointer<MainComponent> safe (this);
         const bool stems = NeuralModels::available() && NeuralModels::have (NeuralModels::vocals);
         const int pj = Jobs::start ("Reading chords", stems ? "Splitting off the vocals, then listening to the harmony" : String ("Listening to the harmony, beat by beat"));
@@ -6047,7 +6047,7 @@ public:
                 if (safe == nullptr) return;
                 auto& self = *safe;
                 self.chordJobRunning = false;
-                if (&self.project.getEdit() != editAtStart) return;   // another project was opened meanwhile
+                if (self.project.editSerial != editAtStart) return;   // another project was opened meanwhile
                 auto n = Chords::apply (self.project.getEdit(), *result);
                 auto players = Players::refreshAll (self.project.getEdit());   // players follow the new chords
                 auto k = self.project.getEdit().state.getProperty ("maxKey").toString();

@@ -183,7 +183,7 @@ public:
                 WavAudioFormat wav;
                 std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (os.get(), rate, reader->numChannels, 32, {}, 0));
                 if (wr == nullptr) return;
-                os.release();
+                (void) os.release();          // (the writer owns the stream now)
                 wr->writeFromAudioReader (*reader, s0, n);
             }
             auto newOffset = (usedStart - from) / speed;

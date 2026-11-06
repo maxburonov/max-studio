@@ -661,7 +661,7 @@ namespace PrefsUI
                     cs->setSize (300, 280);
                     struct L : public ChangeListener
                     {
-                        int idx;
+                        int idx = 0;
                         void changeListenerCallback (ChangeBroadcaster* b) override
                         {
                             if (auto* sel = dynamic_cast<ColourSelector*> (b))

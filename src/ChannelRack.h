@@ -474,7 +474,15 @@ private:
         {
             auto tp = te::Track::Ptr (&t);
             selectedChannel = nullptr;
-            MessageManager::callAsync ([this, tp] { project.getEdit().deleteTrack (tp.get()); refresh(); });
+            // (the rack may be gone, or another project open, by the time this runs)
+            MessageManager::callAsync ([safe = Component::SafePointer<ChannelRack> (this), tp]
+            {
+                if (safe == nullptr || safe->project.getEditPtr() == nullptr) return;
+                auto& e = safe->project.getEdit();
+                if (te::findTrackForID (e, tp->itemID) != tp.get()) return;
+                e.deleteTrack (tp.get());
+                safe->refresh();
+            });
         });
         m.showMenuAsync (PopupMenu::Options().withMousePosition());
     }
