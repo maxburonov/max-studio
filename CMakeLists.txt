@@ -8,6 +8,8 @@ add_subdirectory(tracktion_engine/modules/juce ./build_juce)
 # ARA 2 (Melodyne, VocAlign, RePitch...): Celemony's open ARA SDK, bundled in ara_sdk/
 juce_set_ara_sdk_path ("${CMAKE_CURRENT_SOURCE_DIR}/ara_sdk")
 add_subdirectory(tracktion_engine/modules ./build_tracktion)
+# Max Studio Pitch: the pitch editor engine (standard C++20, no JUCE; the editor UI is src/PitchEditor.h)
+add_subdirectory(mspitch)
 
 # Info.plist keys an Xcode build always has. Some plugin GUIs (e.g. Waves, Metal based)
 # decide how to draw from DTSDKName etc.; without them their window can stay white.
@@ -108,6 +110,9 @@ target_compile_definitions(MaxStudio PRIVATE
 
 target_link_libraries(MaxStudio PRIVATE
     MaxStudioData
+    mspitch_analysis
+    mspitch_tuning
+    mspitch_dsp
     juce_ara_sdk
     tracktion::tracktion_core
     tracktion::tracktion_engine

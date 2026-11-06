@@ -30,6 +30,9 @@
 #include "Bridge.h"
 
 bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolValue (key, def); }
+#include "PitchEditor.h"
+#include "mspitch/core/Synth.h"
+#include "mspitch/core/WavIO.h"
 #include "AudioEditor.h"
 #include "UndoHistory.h"
 #include "SettingsWindow.h"
@@ -831,6 +834,28 @@ public:
                     arrange.view.pxPerSec = 300; arrange.view.defaultTrackH = 160; arrange.view.gridBeats = 1.0; arrange.view.scrollY = 0; arrange.view.changed();
                 });
                 if (shot.contains ("nocache")) Settings::get().setValue ("perf.clipCache", false);
+                if (shot.contains ("pitchview")) Timer::callAfterDelay (1200, [this, shot]
+                {
+                    // a synthetic voice (microtonal notes, vibrato, a slide, a short run) on a new track, opened in Pitch
+                    mspitch::SynthScore s; s.name = "voice"; s.sampleRate = 44100; s.breathDb = -48;
+                    auto note = [&s] (double t, double d, double c, double vib = 0, double glide = 0)
+                    { mspitch::SynthNote n; n.start = t; n.duration = d; n.cents = c; n.vibratoDepth = vib; n.vibratoRate = 5.6; n.glideIn = glide; s.notes.push_back (n); };
+                    note (0.10, 0.55, 6204); note (0.70, 0.30, 6358); note (1.00, 0.20, 6392, 0, 0.03); note (1.20, 0.18, 6553, 0, 0.03); note (1.38, 0.30, 6383, 0, 0.03);
+                    note (1.68, 0.62, 6232, 0, 0.22); note (2.41, 0.86, 6538, 46); note (3.58, 0.52, 6700); note (4.15, 0.80, 6846, 40);
+                    auto sig = mspitch::synthesize (s);
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("Max Pitch demo voice.wav");
+                    mspitch::writeWav (f.getFullPathName().toStdString(), sig);
+                    auto& e = project.getEdit();
+                    e.ensureNumberOfAudioTracks (1);
+                    auto t = te::getAudioTracks (e).getLast();
+                    auto c = dynamic_cast<te::WaveAudioClip*> (t->insertWaveClip ("Lead Vocal", f, { { te::TimePosition::fromSeconds (16.0), te::TimeDuration::fromSeconds (sig.durationSeconds()) }, {} }, false).get());
+                    if (c == nullptr) return;
+                    if (shot.contains ("pitchscale")) Settings::get().setValue ("audioEditor.pitchView", true);
+                    openAudioEditor (c);
+                    pianoH = 620; resized();
+                    if (shot.contains ("pitchscale")) Timer::callAfterDelay (300, [this] { audioEd.getPitchCanvas().chooseScale (1); });
+                    project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (17.55));
+                });
                 if (shot.contains ("farzoom")) Timer::callAfterDelay (1500, [this]
                 {
                     // zoomed far out, the playhead past 10 minutes (the grid, ruler and display at that zoom)

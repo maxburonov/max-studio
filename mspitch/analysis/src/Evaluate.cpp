@@ -1,0 +1,98 @@
+#include "mspitch/analysis/Evaluate.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+namespace mspitch
+{
+    namespace
+    {
+        double percentile (std::vector<double> v, double p)
+        {
+            if (v.empty()) return 0.0;
+            std::sort (v.begin(), v.end());
+            const double idx = p * (double) (v.size() - 1);
+            const size_t lo = (size_t) std::floor (idx), hi = std::min (v.size() - 1, lo + 1);
+            return v[lo] + (v[hi] - v[lo]) * (idx - (double) lo);
+        }
+    }
+
+    F0Metrics evaluate (const F0Track& est, const GroundTruth& g, double guard)
+    {
+        F0Metrics m;
+        std::vector<double> errs, steady;
+        int within50 = 0, within10 = 0, steadyVoiced = 0, steadyWithin10 = 0, octave = 0;
+        const int guardFrames = (int) std::lround (guard / g.hopSeconds);
+        for (size_t i = 0; i < g.cents.size(); ++i)
+        {
+            const double t = (double) i * g.hopSeconds;
+            const long k = est.hopSeconds > 0 ? std::lround (t / est.hopSeconds) : -1;
+            const bool haveEst = k >= 0 && k < (long) est.frames.size();
+            const bool ev = haveEst && est.frames[(size_t) k].voiced;
+            bool nearEdge = false;
+            for (int d = -guardFrames; d <= guardFrames && ! nearEdge; ++d)
+            {
+                const long j = (long) i + d;
+                if (j >= 0 && j < (long) g.voiced.size() && g.voiced[(size_t) j] != g.voiced[i]) nearEdge = true;
+                // a note change inside a legato line is an edge too
+                if (j >= 0 && j < (long) g.noteIndex.size() && g.noteIndex[(size_t) j] != g.noteIndex[i]) nearEdge = true;
+            }
+            if (g.voiced[i])
+            {
+                ++m.truthVoiced;
+                if (! nearEdge) ++steadyVoiced;
+                if (ev)
+                {
+                    ++m.bothVoiced;
+                    const double e = std::abs (est.frames[(size_t) k].cents - g.cents[i]);
+                    errs.push_back (e);
+                    if (e <= 50) ++within50;
+                    if (e <= 10) ++within10;
+                    if (e > 600) ++octave;
+                    if (! nearEdge) { steady.push_back (e); if (e <= 10) ++steadyWithin10; }
+                }
+            }
+            else
+            {
+                ++m.truthUnvoiced;
+                if (ev && ! nearEdge) ++m.falseAlarms;
+            }
+        }
+        if (! errs.empty())
+        {
+            double sum = 0; for (auto e : errs) sum += e;
+            m.meanAbsCents = sum / (double) errs.size();
+            m.medianAbsCents = percentile (errs, 0.5);
+            m.p95AbsCents = percentile (errs, 0.95);
+            m.maxAbsCents = *std::max_element (errs.begin(), errs.end());
+            m.octaveErrors = (double) octave / (double) errs.size();
+        }
+        if (m.truthVoiced > 0)
+        {
+            m.rpa50 = (double) within50 / m.truthVoiced;
+            m.rpa10 = (double) within10 / m.truthVoiced;
+            m.voicingRecall = (double) m.bothVoiced / m.truthVoiced;
+        }
+        if (m.truthUnvoiced > 0) m.voicingFalseAlarm = (double) m.falseAlarms / m.truthUnvoiced;
+        m.steadyMedianAbsCents = percentile (steady, 0.5);
+        m.steadyP95AbsCents = percentile (steady, 0.95);
+        m.steadyRpa10 = steadyVoiced > 0 ? (double) steadyWithin10 / steadyVoiced : 0.0;
+        return m;
+    }
+
+    std::string metricsHeader()
+    {
+        return "| signal | median c | p95 c | mean c | max c | RPA50 | RPA10 | steady median c | steady p95 c | steady RPA10 | octave err | voicing recall | false alarm |\n"
+               "|---|---|---|---|---|---|---|---|---|---|---|---|---|\n";
+    }
+
+    std::string metricsRow (const std::string& name, const F0Metrics& m)
+    {
+        char b[512];
+        std::snprintf (b, sizeof b, "| %s | %.2f | %.2f | %.2f | %.1f | %.1f%% | %.1f%% | %.2f | %.2f | %.1f%% | %.2f%% | %.1f%% | %.2f%% |\n",
+                       name.c_str(), m.medianAbsCents, m.p95AbsCents, m.meanAbsCents, m.maxAbsCents, 100 * m.rpa50, 100 * m.rpa10,
+                       m.steadyMedianAbsCents, m.steadyP95AbsCents, 100 * m.steadyRpa10, 100 * m.octaveErrors, 100 * m.voicingRecall, 100 * m.voicingFalseAlarm);
+        return b;
+    }
+}
