@@ -25,6 +25,8 @@ public:
         engine.getPluginManager().createBuiltInType<ChannelEQPlugin>();
         engine.getPluginManager().createBuiltInType<MaxVerbPlugin>();
         engine.getPluginManager().createBuiltInType<MaxCompPlugin>();
+        engine.getPluginManager().createBuiltInType<MaxRemixPlugin>();
+        engine.getPluginManager().createBuiltInType<MaxSamplerPlugin>();
         auto& dm = engine.getDeviceManager();
         dm.deviceManager.addChangeListener (&deviceListener);
         StartupLog::stage ("  audio device: " + (dm.deviceManager.getCurrentAudioDevice() != nullptr ? dm.deviceManager.getCurrentAudioDevice()->getName() : String ("none"))

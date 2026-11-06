@@ -651,6 +651,7 @@ private:
                 StringArray names; Array<File> filesOf; Array<int> builtin;
                 if (c.xmlType == MaxVerbPlugin::xmlTypeName) { int i = 0; for (auto& pr : MaxVerbPlugin::presets()) { names.add (pr.name); filesOf.add ({}); builtin.add (i++); } }
                 if (c.xmlType == MaxCompPlugin::xmlTypeName) { int i = 0; for (auto& pr : MaxCompPlugin::presets()) { names.add (pr.name); filesOf.add ({}); builtin.add (i++); } }
+                if (c.xmlType == MaxRemixPlugin::xmlTypeName) { int i = 0; for (auto& pr : MaxRemixPlugin::presets()) { names.add (pr.name); filesOf.add ({}); builtin.add (i++); } }
                 if (c.xmlType == te::ExternalPlugin::xmlTypeName)
                     for (auto& pf : PluginPresets::list (c.desc)) { names.add (pf.getFileNameWithoutExtension()); filesOf.add (pf); builtin.add (-1); }
                 for (int i = 0; i < names.size(); ++i)
@@ -901,6 +902,7 @@ private:
         {
             if (auto* v = dynamic_cast<MaxVerbPlugin*> (p.get())) v->loadPreset (it.builtinPreset);
             if (auto* mc = dynamic_cast<MaxCompPlugin*> (p.get())) mc->loadPreset (it.builtinPreset);
+            if (auto* rx = dynamic_cast<MaxRemixPlugin*> (p.get())) rx->loadPreset (it.builtinPreset);
             TrackHelpers::openWhenReady (p, 0);
             return;
         }

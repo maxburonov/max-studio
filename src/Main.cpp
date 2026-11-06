@@ -1559,6 +1559,34 @@ public:
                     }
                     JUCEApplication::getInstance()->systemRequestedQuit();
                 }
+                if (shot.contains ("mswin"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxSamplerPlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (auto* ms = dynamic_cast<MaxSamplerPlugin*> (pl.get()))
+                            {
+                                auto wavs = File::getSpecialLocation (File::userMusicDirectory).findChildFiles (File::findFiles, true, "*Loop*.wav");
+                                if (wavs.isEmpty()) wavs = File::getSpecialLocation (File::userMusicDirectory).findChildFiles (File::findFiles, true, "*.wav");
+                                if (! wavs.isEmpty()) ms->setSoundFile (0, wavs[0]);
+                                ms->setValue (0, "start", 0.06f); ms->setValue (0, "end", 0.82f); ms->setValue (0, "loop", true); ms->setValue (0, "sync", true);
+                                ms->setValue (0, "attack", 120.0f); ms->setValue (0, "decay", 600.0f); ms->setValue (0, "sustain", -4.0f); ms->setValue (0, "release", 500.0f);
+                                ms->glideV = 40.0f; ms->voicesV = 1;
+                            }
+                            Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
+                        }
+                if (shot.contains ("rxwin"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxRemixPlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (auto* rx = dynamic_cast<MaxRemixPlugin*> (pl.get()))
+                            {
+                                rx->loadPreset (1);
+                                rx->padP[RemixFX::tapeStop]->setParameter (1.0f, dontSendNotification);
+                            }
+                            Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
+                        }
                 if (shot.contains ("mcwin"))
                     if (auto at = project.selectedAudioTrack())
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxCompPlugin::xmlTypeName, {}))
@@ -3583,6 +3611,80 @@ public:
             check (voiced && keyOk && held == 4 && ons == 4 && offs == 4 && kb.soundingNotes().isEmpty(),
                    "Chord Pads: Am voiced " + String (am[0]) + " " + String (am[1]) + " " + String (am[2]) + ", key chords " + String (keyOk ? "ok" : "wrong")
                    + ", G7 pad: " + String (held) + " notes, " + String (ons) + " on / " + String (offs) + " off");
+        }
+        // 1c1d. Max Remix FX: untouched when idle, gate, reverse plays backwards, tape stop slows to silence
+        {
+            const double rsr = 48000.0; const int len = 48000;
+            auto run = [&] (RemixFX::Settings st, std::vector<float>& sig, double bpm = 120.0)
+            {
+                RemixFX::Core c; c.prepare (rsr); c.set (st);
+                std::vector<float> l = sig, r = sig;
+                for (int pos = 0; pos < len; pos += 480)
+                {
+                    float* ch[2] = { l.data() + pos, r.data() + pos };
+                    c.process (ch, 2, 480, bpm, pos / rsr * bpm / 60.0);
+                }
+                return l;
+            };
+            std::vector<float> ramp ((size_t) len);
+            for (int i = 0; i < len; ++i) ramp[(size_t) i] = 0.5f * (float) std::sin (MathConstants<double>::twoPi * 220.0 * i / rsr);
+            RemixFX::Settings idle;
+            auto o = run (idle, ramp);
+            float worst = 0; for (int i = 0; i < len; ++i) worst = jmax (worst, std::abs (o[(size_t) i] - ramp[(size_t) i]));
+            // gate 1/16 at 120 bpm, every other step: the closed steps are quiet
+            RemixFX::Settings gs; gs.gateOn = true; gs.gateSteps = 0x5555; gs.gateRate = 1;
+            o = run (gs, ramp);
+            auto rmsOf = [&] (int a, int b) { double e = 0; for (int i = a; i < b; ++i) e += (double) o[(size_t) i] * o[(size_t) i]; return std::sqrt (e / jmax (1, b - a)); };
+            const int step = (int) (rsr * 0.125);                 // a 1/16 at 120 bpm
+            const double openR = rmsOf (step * 4 + 600, step * 5 - 1600), closedR = rmsOf (step * 5 + 1200, step * 6 - 200);
+            // reverse a rising ramp: the output goes down while it is held
+            std::vector<float> rise ((size_t) len); for (int i = 0; i < len; ++i) rise[(size_t) i] = (float) i / len;
+            RemixFX::Settings rs; rs.pads[RemixFX::reverse] = true; rs.sync = 1;
+            o = run (rs, rise);
+            const bool backwards = o[(size_t) 30000] > o[(size_t) 31000] && o[(size_t) 31000] > o[(size_t) 32000];
+            // tape stop: after one beat it has stopped (silent)
+            RemixFX::Settings ts; ts.pads[RemixFX::tapeStop] = true; ts.sync = 1;
+            o = run (ts, ramp);
+            const double endR = rmsOf (25000, 30000), startR = rmsOf (200, 3000);
+            check (worst < 1.0e-6f && closedR < openR * 0.15 && backwards && endR < startR * 0.2,
+                   "Max Remix FX: idle = dry (" + String (worst, 7) + "), gate open " + String (openR, 3) + " / closed " + String (closedR, 4)
+                   + ", reverse " + String (backwards ? "backwards" : "WRONG") + ", tape stop " + String (startR, 3) + " -> " + String (endR, 4));
+        }
+        // 1c1e. Max Sampler: root from the name, a key an octave up plays an octave up, release ends the note, slices
+        {
+            auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_samp/Tone A3.wav");
+            f.getParentDirectory().createDirectory();
+            const double fsr = 44100.0; const int flen = 44100;
+            {
+                AudioBuffer<float> b (1, flen);
+                for (int i = 0; i < flen; ++i) b.setSample (0, i, 0.5f * (float) std::sin (MathConstants<double>::twoPi * 220.0 * i / fsr));
+                WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), fsr, 1, 16, {}, 0));
+                if (w) w->writeFromAudioSampleBuffer (b, 0, flen);
+            }
+            const int root = MaxSamp::rootFromName (f.getFileNameWithoutExtension());
+            MaxSamp::Engine en; en.prepare (48000.0);
+            en.setSound (0, MaxSamp::load (f));
+            MaxSamp::Settings st; st.mode = MaxSamp::chromatic; st.layers[0].root = root; st.layers[0].release = 20; st.layers[0].attack = 0;
+            en.set (st);
+            en.noteOn (root + 12, 1.0f);
+            std::vector<float> l (9600, 0.0f), r (9600, 0.0f);
+            en.render (l.data(), r.data(), 9600, 0.0);
+            int zc = 0; for (int i = 2400; i < 9600; ++i) if ((l[(size_t) i - 1] < 0) != (l[(size_t) i] < 0)) ++zc;
+            const double hz = zc / 2.0 / (7200.0 / 48000.0);
+            en.noteOff (root + 12);
+            std::vector<float> l2 (9600, 0.0f), r2 (9600, 0.0f);
+            en.render (l2.data(), r2.data(), 9600, 0.2);
+            const bool ended = en.activeVoices() == 0;
+            // slice: C1 = the first sixteenth of the sound, D1 = the third
+            MaxSamp::Settings ss = st; ss.mode = MaxSamp::slice; en.set (ss);
+            en.noteOn (38, 1.0f);
+            std::vector<float> l3 (64, 0.0f), r3 (64, 0.0f);
+            en.render (l3.data(), r3.data(), 16, 0.0);
+            const float ph = en.playhead (0);
+            check (root == 69 && std::abs (hz - 440.0) < 8.0 && ended && ph > 0.124f && ph < 0.13f,
+                   "Max Sampler: root " + String (root) + " (69), a key an octave up plays " + String (hz, 1) + " Hz (440), release "
+                   + String (ended ? "ends the note" : "HANGS") + ", slice D1 starts at " + String (ph, 3) + " (0.125)");
+            f.getParentDirectory().deleteRecursively();
         }
         // 1c2. Max Compressor: the static curve, the characters' speed, mono / stereo, no colour in Clean
         {

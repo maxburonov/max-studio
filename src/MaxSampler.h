@@ -1,0 +1,753 @@
+#pragma once
+// included from Plugins.h
+#include "MaxLook.h"
+
+//==============================================================================
+// Max Sampler: one sound played from the keys, up to four layers (A - D) of it.
+//   Modes    : Classic (every key plays it as it is, held = plays), One-shot (plays to the end), Slice (the sound cut in
+//              16 from C1 upwards), Chromatic (the keys play it higher / lower from its root note).
+//   Play     : Speed, Tune, Fine, Pan, the amp envelope (Attack, Decay, Sustain, Release), Filter, Gain - per layer.
+//   Motion   : a wobble in time with the song (rate 1/1 - 1/16) on the pitch, the filter and the pan.
+//   Trim     : Start / End (also dragged on the waveform), fade in and out.
+//   Below    : Root (from the file's name: "Pad C3.wav"), Loop, Reverse, Sync to tempo (a loop's BPM from its name
+//              follows the song), Glide, Voices. Drop a sound on the window (or Load) to fill the selected layer.
+namespace MaxSamp
+{
+    enum Mode { classic, oneShot, slice, chromatic, numModes };
+    inline const char* modeName (int m) { static const char* n[] = { "Classic", "One-shot", "Slice", "Chromatic" }; return n[jlimit (0, numModes - 1, m)]; }
+    constexpr int numLayers = 4;
+
+    struct Layer
+    {
+        float start = 0, end = 1, speed = 1, tune = 0, fine = 0, pan = 0;
+        float attack = 2, decay = 300, sustainDb = 0, release = 200, cutoff = 1, gainDb = 0, fadeIn = 0, fadeOut = 0;
+        int root = 60; bool loop = false, reverse = false, sync = false, on = true;
+        double fileBpm = 0;
+    };
+    struct Settings
+    {
+        std::array<Layer, numLayers> layers;
+        int mode = chromatic, voices = 8, motionRate = 2;          // rate 0 = 1/1 ... 4 = 1/16
+        float glideMs = 0, motionPitch = 0, motionCut = 0, motionPan = 0;
+        double bpm = 120.0;
+    };
+
+    // a loaded sound (shared with the audio thread)
+    struct Sound
+    {
+        AudioBuffer<float> data;
+        double sampleRate = 44100.0;
+        File file;
+        std::vector<float> peaks;     // max |x| in 1024 bins, for the window
+    };
+    using SoundPtr = std::shared_ptr<const Sound>;
+
+    inline SoundPtr load (const File& f)
+    {
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+        if (r == nullptr || r->lengthInSamples <= 0) return {};
+        const int len = (int) std::min<int64> (r->lengthInSamples, (int64) (r->sampleRate * 120.0));   // up to two minutes
+        auto s = std::make_shared<Sound>();
+        s->data.setSize (2, len);
+        r->read (&s->data, 0, len, 0, true, true);
+        if (r->numChannels == 1) s->data.copyFrom (1, 0, s->data, 0, 0, len);
+        s->sampleRate = r->sampleRate; s->file = f;
+        s->peaks.assign (1024, 0.0f);
+        for (int i = 0; i < len; ++i)
+        {
+            auto& p = s->peaks[(size_t) jmin (1023, (int) ((int64) i * 1024 / len))];
+            p = jmax (p, std::abs (s->data.getSample (0, i)), std::abs (s->data.getSample (1, i)));
+        }
+        return s;
+    }
+
+    // "Pad C3", "Bass_F#2" -> the MIDI note (C3 = 60); 60 if the name has none
+    inline int rootFromName (const String& name)
+    {
+        static const char* nm[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        auto words = StringArray::fromTokens (name.toUpperCase().replaceCharacters ("_-.()", "     "), " ", {});
+        for (int i = words.size(); --i >= 0;)
+            for (int pc = 11; pc >= 0; --pc)
+                if (words[i].startsWith (nm[pc]))
+                {
+                    auto oct = words[i].substring ((int) strlen (nm[pc]));
+                    if (oct.isNotEmpty() && oct.length() <= 2 && oct.containsOnly ("0123456789-")) return jlimit (0, 127, (oct.getIntValue() + 2) * 12 + pc);
+                }
+        return 60;
+    }
+    inline double bpmFromName (const String& name)
+    {
+        auto words = StringArray::fromTokens (name.toLowerCase().replaceCharacters ("_-.()", "     "), " ", {});
+        for (int i = 0; i < words.size(); ++i)
+        {
+            auto w = words[i];
+            if (w.endsWith ("bpm") && w.dropLastCharacters (3).containsOnly ("0123456789.") && w.length() > 3) return w.dropLastCharacters (3).getDoubleValue();
+            if (w == "bpm" && i > 0 && words[i - 1].containsOnly ("0123456789.")) return words[i - 1].getDoubleValue();
+        }
+        return 0;
+    }
+
+    //==========================================================================
+    class Engine
+    {
+    public:
+        void prepare (double sampleRate) { sr = sampleRate; for (auto& v : voices) v = {}; }
+        void setSound (int layer, SoundPtr s) { std::atomic_store (&sounds[(size_t) layer], std::move (s)); }
+        SoundPtr sound (int layer) const { return std::atomic_load (&sounds[(size_t) layer]); }
+        void set (const Settings& s) { st = s; }
+
+        void noteOn (int note, float vel)
+        {
+            int made = 0;
+            for (int l = 0; l < numLayers; ++l)
+            {
+                auto snd = sound (l);
+                const auto& L = st.layers[(size_t) l];
+                if (snd == nullptr || ! L.on) continue;
+                const int len = snd->data.getNumSamples();
+                double a = L.start * len, b = jmax (a + 32.0, (double) L.end * len);
+                if (st.mode == slice)
+                {
+                    const int k = note - 36;
+                    if (k < 0 || k >= 16) continue;
+                    const double w = (b - a) / 16.0; a += k * w; b = a + w;
+                }
+                auto* v = freeVoice();
+                if (v == nullptr) continue;
+                double glideFrom = -1;
+                if (st.voices == 1 && st.glideMs > 0 && lastNote >= 0) glideFrom = lastNote;
+                *v = {};
+                v->active = true; v->layer = l; v->note = note; v->vel = vel; v->sound = snd;
+                v->a = a; v->b = b; v->pos = L.reverse ? b - 1 : a; v->age = ++ageCounter;
+                v->pitchNote = glideFrom >= 0 ? glideFrom : note;
+                ++made;
+            }
+            if (made > 0) lastNote = note;
+        }
+        void noteOff (int note)
+        {
+            for (auto& v : voices)
+                if (v.active && v.note == note && ! v.released && st.mode != oneShot) v.released = true;
+        }
+        void allOff() { for (auto& v : voices) if (v.active) v.released = true; }
+
+        // adds into out (2 channels), n samples; beat = the song position or < 0 when stopped
+        void render (float* l, float* r, int n, double beat)
+        {
+            if (beat < 0) beat = freeBeat;
+            freeBeat = beat + n * st.bpm / 60.0 / sr;
+            const double rateBeats = std::pow (0.5, st.motionRate) * 4.0;      // 1/1 = 4 beats ... 1/16 = 0.25
+            const double glideCoef = st.glideMs > 0 ? 1.0 - std::exp (-1.0 / (st.glideMs * 0.001 * sr)) : 1.0;
+            for (auto& v : voices)
+            {
+                if (! v.active) continue;
+                const auto& L = st.layers[(size_t) v.layer];
+                const auto& d = v.sound->data;
+                const float* s0 = d.getReadPointer (0); const float* s1 = d.getReadPointer (1);
+                const int len = d.getNumSamples();
+                double speed = L.speed;
+                if (L.sync && L.fileBpm > 0) speed *= st.bpm / L.fileBpm;
+                const double ratio = v.sound->sampleRate / sr;
+                const float att = jmax (1.0f, L.attack * 0.001f * (float) sr), dec = jmax (1.0f, L.decay * 0.001f * (float) sr), rel = jmax (1.0f, L.release * 0.001f * (float) sr);
+                const float sus = Decibels::decibelsToGain (L.sustainDb, -60.0f);
+                const float gain = Decibels::decibelsToGain (L.gainDb) * (0.25f + 0.75f * v.vel);
+                for (int i = 0; i < n; ++i)
+                {
+                    // motion: one LFO in time with the song
+                    const double ph = std::fmod (beat + i * st.bpm / 60.0 / sr, rateBeats) / rateBeats;
+                    const float lfo = (float) std::sin (MathConstants<double>::twoPi * ph);
+                    v.pitchNote += (v.note - v.pitchNote) * glideCoef;
+                    double semis = L.tune + L.fine * 0.01 + lfo * st.motionPitch;
+                    if (st.mode == chromatic) semis += v.pitchNote - L.root;
+                    const double inc = ratio * speed * std::pow (2.0, semis / 12.0);
+                    // the sound (linear interpolation)
+                    const int i0 = jlimit (0, len - 1, (int) v.pos), i1 = jmin (len - 1, i0 + 1);
+                    const float f = (float) (v.pos - std::floor (v.pos));
+                    float xl = s0[i0] + (s0[i1] - s0[i0]) * f, xr = s1[i0] + (s1[i1] - s1[i0]) * f;
+                    // fades at the trim points
+                    const double fromA = (v.pos - v.a) / v.sound->sampleRate * 1000.0, toB = (v.b - v.pos) / v.sound->sampleRate * 1000.0;
+                    float fade = 1.0f;
+                    if (L.fadeIn > 0 && fromA < L.fadeIn) fade *= (float) (fromA / L.fadeIn);
+                    if (L.fadeOut > 0 && toB < L.fadeOut && ! L.loop) fade *= (float) (toB / L.fadeOut);
+                    // envelope
+                    if (v.released) { v.env -= v.relStep > 0 ? v.relStep : (v.relStep = jmax (1.0e-6f, v.env / rel)); if (v.env <= 0) { v.active = false; break; } }
+                    else if (v.stage == 0) { v.env += 1.0f / att; if (v.env >= 1.0f) { v.env = 1.0f; v.stage = 1; } }
+                    else if (v.stage == 1) { v.env += (sus - v.env) / dec * 3.0f; if (std::abs (v.env - sus) < 1.0e-4f) v.stage = 2; }
+                    // filter (one pole low-pass, a little colour; 1 = open)
+                    const float cut = jlimit (0.0f, 1.0f, L.cutoff + lfo * st.motionCut * 0.5f);
+                    if (cut < 0.999f)
+                    {
+                        const float fc = 30.0f * std::pow (600.0f, cut);
+                        const float k = 1.0f - std::exp (-MathConstants<float>::twoPi * fc / (float) sr);
+                        v.z1l += (xl - v.z1l) * k; v.z2l += (v.z1l - v.z2l) * k; xl = v.z2l;
+                        v.z1r += (xr - v.z1r) * k; v.z2r += (v.z1r - v.z2r) * k; xr = v.z2r;
+                    }
+                    const float pan = jlimit (-1.0f, 1.0f, L.pan + lfo * st.motionPan);
+                    const float g = v.env * gain * fade;
+                    l[i] += xl * g * jmin (1.0f, 1.0f - pan);
+                    r[i] += xr * g * jmin (1.0f, 1.0f + pan);
+                    // move
+                    v.pos += L.reverse ? -inc : inc;
+                    if (! L.reverse && v.pos >= v.b) { if (L.loop && st.mode != slice) v.pos = v.a + (v.pos - v.b); else { v.active = false; break; } }
+                    if (L.reverse && v.pos < v.a) { if (L.loop && st.mode != slice) v.pos = v.b - (v.a - v.pos); else { v.active = false; break; } }
+                }
+                if (! v.active) v.sound = nullptr;
+            }
+        }
+
+        int activeVoices() const { int c = 0; for (auto& v : voices) c += v.active ? 1 : 0; return c; }
+        // where layer `l` plays now (0..1 of the sound), or -1
+        float playhead (int l) const
+        {
+            for (auto& v : voices) if (v.active && v.layer == l && v.sound != nullptr) return (float) (v.pos / v.sound->data.getNumSamples());
+            return -1.0f;
+        }
+
+    private:
+        struct Voice
+        {
+            bool active = false, released = false;
+            int layer = 0, note = 60, stage = 0; float vel = 1, env = 0, relStep = 0;
+            double pos = 0, a = 0, b = 0, pitchNote = 60; uint32 age = 0;
+            float z1l = 0, z2l = 0, z1r = 0, z2r = 0;
+            SoundPtr sound;
+        };
+        Voice* freeVoice()
+        {
+            const int limit = jlimit (1, 16, st.voices);
+            int used = 0; Voice* oldest = nullptr; Voice* free = nullptr;
+            for (int i = 0; i < 16; ++i)
+            {
+                auto& v = voices[(size_t) i];
+                if (v.active) { ++used; if (oldest == nullptr || v.age < oldest->age) oldest = &v; }
+                else if (free == nullptr) free = &v;
+            }
+            if (used >= limit * numLayers || free == nullptr) { if (oldest != nullptr) { oldest->sound = nullptr; oldest->active = false; return oldest; } return nullptr; }
+            return free;
+        }
+        double sr = 48000.0, freeBeat = 0;
+        Settings st;
+        std::array<Voice, 16> voices;
+        std::array<SoundPtr, numLayers> sounds;
+        uint32 ageCounter = 0; int lastNote = -1;
+    };
+}
+
+//==============================================================================
+class MaxSamplerPlugin : public te::Plugin
+{
+public:
+    static const char* getPluginName() { return "Max Sampler"; }
+    static const char* xmlTypeName;
+
+    MaxSamplerPlugin (te::PluginCreationInfo info) : Plugin (info)
+    {
+        auto um = getUndoManager();
+        volV.referTo (state, "volume", um, 0.0f);
+        volume = addParam ("volume", "Volume", { -40.0f, 12.0f }, [] (float v) { return (v > 0 ? "+" : "") + String (v, 1) + " dB"; },
+                           [] (const String& s) { return s.retainCharacters ("0123456789.-").getFloatValue(); });
+        volume->attachToCurrentValue (volV);
+        modeV.referTo (state, "mode", um, (int) MaxSamp::chromatic);
+        voicesV.referTo (state, "voices", um, 8);
+        glideV.referTo (state, "glide", um, 0.0f);
+        mRateV.referTo (state, "motionRate", um, 2);
+        mPitchV.referTo (state, "motionPitch", um, 0.0f);
+        mCutV.referTo (state, "motionCut", um, 0.0f);
+        mPanV.referTo (state, "motionPan", um, 0.0f);
+        for (int i = 0; i < MaxSamp::numLayers; ++i) loadLayer (i);
+        refreshSnapshot();
+    }
+    ~MaxSamplerPlugin() override
+    {
+        notifyListenersOfDeletion();
+        for (auto p : getAutomatableParameters()) p->detachFromCurrentValue();
+    }
+
+    String getName() const override                     { return getPluginName(); }
+    String getPluginType() override                     { return xmlTypeName; }
+    String getShortName (int) override                  { return "Sampler"; }
+    String getSelectableDescription() override          { return getName(); }
+    bool isSynth() override                             { return true; }
+    bool takesMidiInput() override                      { return true; }
+    bool takesAudioInput() override                     { return false; }
+    bool producesAudioWhenNoAudioInput() override       { return true; }
+    int getNumOutputChannelsGivenInputs (int) override  { return 2; }
+    BusLayout getBusses() const override                { return BusLayout::singleStereoInOut(); }
+    bool needsConstantBufferSize() override             { return false; }
+
+    void initialise (const te::PluginInitialisationInfo& info) override { engine.prepare (info.sampleRate); }
+    void deinitialise() override {}
+    void reset() override { engine.allOff(); }
+
+    void applyToBuffer (const te::PluginRenderContext& rc) override
+    {
+        if (rc.destBuffer == nullptr) return;
+        auto& buf = *rc.destBuffer;
+        te::clearChannels (buf, 0, -1, rc.bufferStartSample, rc.bufferNumSamples);
+        if (! isEnabled() || buf.getNumChannels() < 1) return;
+        ScopedNoDenormals noDenormals;
+        MaxSamp::Settings s;
+        { const SpinLock::ScopedLockType sl (snapLock); s = snapshot; }
+        s.bpm = edit.tempoSequence.getBpmAt (rc.editTime.getStart());
+        engine.set (s);
+        const double beat = rc.isPlaying ? edit.tempoSequence.toBeats (rc.editTime.getStart()).inBeats() : -1.0;
+        float* l = buf.getWritePointer (0, rc.bufferStartSample);
+        float* r = buf.getNumChannels() > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : l;
+        int done = 0;
+        auto renderTo = [&] (int upTo)
+        {
+            upTo = jlimit (done, rc.bufferNumSamples, upTo);
+            if (upTo > done) engine.render (l + done, r + done, upTo - done, beat < 0 ? -1.0 : beat + done * s.bpm / 60.0 / sampleRate);
+            done = upTo;
+        };
+        if (rc.bufferForMidiMessages != nullptr)
+        {
+            if (rc.bufferForMidiMessages->isAllNotesOff) engine.allOff();
+            for (auto& m : *rc.bufferForMidiMessages)
+            {
+                renderTo (roundToInt (m.getTimeStamp() * sampleRate));
+                if (m.isNoteOn()) { engine.noteOn (m.getNoteNumber(), m.getFloatVelocity()); lastPlayed = m.getNoteNumber(); }
+                else if (m.isNoteOff()) engine.noteOff (m.getNoteNumber());
+                else if (m.isAllNotesOff() || m.isAllSoundOff()) engine.allOff();
+            }
+        }
+        renderTo (rc.bufferNumSamples);
+        const float g = Decibels::decibelsToGain (volume->getCurrentValue());
+        if (std::abs (g - 1.0f) > 1.0e-6f) for (int c = 0; c < jmin (2, buf.getNumChannels()); ++c) buf.applyGain (c, rc.bufferStartSample, rc.bufferNumSamples, g);
+        if (buf.getNumChannels() == 1) {}   // (mono: left only)
+    }
+
+    void restorePluginStateFromValueTree (const ValueTree& v) override
+    {
+        te::copyPropertiesToCachedValues (v, volV, glideV, mPitchV, mCutV, mPanV);
+        te::copyPropertiesToCachedValues (v, modeV, voicesV, mRateV);
+        for (auto prop : layerProps()) for (int i = 0; i < MaxSamp::numLayers; ++i)
+            if (v.hasProperty (key (i, prop))) state.setProperty (key (i, prop), v[key (i, prop)], nullptr);
+        for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
+        for (int i = 0; i < MaxSamp::numLayers; ++i) loadLayer (i);
+        refreshSnapshot();
+    }
+
+    // the audio thread reads a copy of the settings, made here when the state changes (never the state itself)
+    void valueTreePropertyChanged (ValueTree& v, const Identifier& id) override
+    {
+        te::Plugin::valueTreePropertyChanged (v, id);
+        if (v == state) refreshSnapshot();
+    }
+    void refreshSnapshot()
+    {
+        auto s = settings();
+        const SpinLock::ScopedLockType sl (snapLock);
+        snapshot = s;
+    }
+
+    // a layer's settings live in the state as "l0_start", "l2_tune" ...
+    static StringArray layerProps() { return { "file", "start", "end", "speed", "tune", "fine", "pan", "attack", "decay", "sustain", "release", "cutoff", "gain", "fadeIn", "fadeOut", "root", "loop", "reverse", "sync", "on" }; }
+    static Identifier key (int layer, const String& prop) { return Identifier ("l" + String (layer) + "_" + prop); }
+    var get (int layer, const String& prop, var def) const { return state.getProperty (key (layer, prop), def); }
+    void setValue (int layer, const String& prop, var v) { state.setProperty (key (layer, prop), v, getUndoManager()); }
+
+    MaxSamp::Settings settings() const
+    {
+        MaxSamp::Settings s;
+        s.mode = jlimit (0, MaxSamp::numModes - 1, modeV.get());
+        s.voices = jlimit (1, 16, voicesV.get());
+        s.glideMs = glideV.get(); s.motionRate = jlimit (0, 4, mRateV.get());
+        s.motionPitch = mPitchV.get(); s.motionCut = mCutV.get(); s.motionPan = mPanV.get();
+        for (int i = 0; i < MaxSamp::numLayers; ++i)
+        {
+            auto& L = s.layers[(size_t) i];
+            L.start = (float) get (i, "start", 0.0f); L.end = (float) get (i, "end", 1.0f);
+            L.speed = (float) get (i, "speed", 1.0f); L.tune = (float) get (i, "tune", 0.0f); L.fine = (float) get (i, "fine", 0.0f);
+            L.pan = (float) get (i, "pan", 0.0f); L.attack = (float) get (i, "attack", 2.0f); L.decay = (float) get (i, "decay", 300.0f);
+            L.sustainDb = (float) get (i, "sustain", 0.0f); L.release = (float) get (i, "release", 200.0f); L.cutoff = (float) get (i, "cutoff", 1.0f);
+            L.gainDb = (float) get (i, "gain", 0.0f); L.fadeIn = (float) get (i, "fadeIn", 0.0f); L.fadeOut = (float) get (i, "fadeOut", 0.0f);
+            L.root = (int) get (i, "root", 60); L.loop = (bool) get (i, "loop", false); L.reverse = (bool) get (i, "reverse", false);
+            L.sync = (bool) get (i, "sync", false); L.on = (bool) get (i, "on", true);
+            L.fileBpm = MaxSamp::bpmFromName (File (get (i, "file", String()).toString()).getFileNameWithoutExtension());
+        }
+        return s;
+    }
+
+    // a sound into a layer (from the window, a drop or a track made from the Browser)
+    bool setSoundFile (int layer, const File& f)
+    {
+        auto snd = MaxSamp::load (f);
+        if (snd == nullptr) return false;
+        edit.getUndoManager().beginNewTransaction ("Max Sampler: load " + f.getFileName());
+        setValue (layer, "file", f.getFullPathName());
+        setValue (layer, "root", MaxSamp::rootFromName (f.getFileNameWithoutExtension()));
+        setValue (layer, "start", 0.0f); setValue (layer, "end", 1.0f); setValue (layer, "on", true);
+        keep.push_back (snd);
+        engine.setSound (layer, snd);
+        refreshSnapshot();
+        return true;
+    }
+    MaxSamp::SoundPtr sound (int layer) const { return engine.sound (layer); }
+    MaxSamp::Engine& getEngine() { return engine; }
+
+    std::unique_ptr<EditorComponent> createEditor() override;
+
+    te::AutomatableParameter::Ptr volume;
+    CachedValue<float> volV, glideV, mPitchV, mCutV, mPanV;
+    CachedValue<int> modeV, voicesV, mRateV;
+    std::atomic<int> lastPlayed { -1 };
+
+private:
+    void loadLayer (int i)
+    {
+        auto path = get (i, "file", String()).toString();
+        if (path.isEmpty()) { engine.setSound (i, {}); return; }
+        auto cur = engine.sound (i);
+        if (cur != nullptr && cur->file.getFullPathName() == path) return;
+        auto snd = MaxSamp::load (File (path));
+        if (snd != nullptr) keep.push_back (snd);
+        engine.setSound (i, snd);
+    }
+    MaxSamp::Engine engine;
+    SpinLock snapLock;
+    MaxSamp::Settings snapshot;
+    std::vector<MaxSamp::SoundPtr> keep;        // (a replaced sound is freed here, never on the audio thread)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxSamplerPlugin)
+};
+inline const char* MaxSamplerPlugin::xmlTypeName = "MaxSampler";
+
+//==============================================================================
+class MaxSamplerEditor : public te::Plugin::EditorComponent, public FileDragAndDropTarget, public DragAndDropTarget, private Timer
+{
+public:
+    explicit MaxSamplerEditor (MaxSamplerPlugin& p) : plugin (p)
+    {
+        setSize (1000, 640);
+        constrainer.setMinimumSize (900, 580);
+        startTimerHz (30);
+    }
+    bool allowWindowResizing() override                         { return true; }
+    ComponentBoundsConstrainer* getBoundsConstrainer() override { return &constrainer; }
+    static Colour accent() { return Colour (0xff2fd6b4); }
+
+    struct Knob { String prop, label; float lo, hi, def; bool global = false; std::function<String (float)> text; };
+    std::vector<Knob> knobsForTab() const
+    {
+        auto ms = [] (float v) { return v >= 1000 ? String (v / 1000.0f, 2) + " s" : String (roundToInt (v)) + " ms"; };
+        if (tab == 0) return {
+            { "speed", "SPEED", 0.25f, 4.0f, 1.0f, false, [] (float v) { return String (v, 2) + String (CharPointer_UTF8 ("\xc3\x97")); } },
+            { "tune", "TUNE", -24.0f, 24.0f, 0.0f, false, [] (float v) { return String (roundToInt (v)) + " st"; } },
+            { "fine", "FINE", -100.0f, 100.0f, 0.0f, false, [] (float v) { return String (roundToInt (v)) + " ct"; } },
+            { "pan", "PAN", -1.0f, 1.0f, 0.0f, false, [] (float v) { return std::abs (v) < 0.01f ? String ("C") : String (roundToInt (std::abs (v) * 100)) + (v < 0 ? "L" : "R"); } },
+            { "attack", "ATTACK", 0.0f, 2000.0f, 2.0f, false, ms },
+            { "decay", "DECAY", 1.0f, 4000.0f, 300.0f, false, ms },
+            { "sustain", "SUSTAIN", -60.0f, 0.0f, 0.0f, false, [] (float v) { return String (v, 1) + " dB"; } },
+            { "release", "RELEASE", 1.0f, 6000.0f, 200.0f, false, ms },
+            { "cutoff", "FILTER", 0.0f, 1.0f, 1.0f, false, [] (float v) { if (v >= 0.999f) return String ("Open"); auto f = 30.0f * std::pow (600.0f, v); return f >= 1000 ? String (f / 1000.0f, 1) + " kHz" : String (roundToInt (f)) + " Hz"; } },
+            { "gain", "GAIN", -24.0f, 12.0f, 0.0f, false, [] (float v) { return (v > 0 ? "+" : "") + String (v, 1) + " dB"; } } };
+        if (tab == 1) return {
+            { "motionRate", "RATE", 0.0f, 4.0f, 2.0f, true, [] (float v) { static const char* r[] = { "1/1", "1/2", "1/4", "1/8", "1/16" }; return String (r[jlimit (0, 4, roundToInt (v))]); } },
+            { "motionPitch", "PITCH", 0.0f, 2.0f, 0.0f, true, [] (float v) { return String (v, 2) + " st"; } },
+            { "motionCut", "FILTER", 0.0f, 1.0f, 0.0f, true, [] (float v) { return String (roundToInt (v * 100)) + " %"; } },
+            { "motionPan", "PAN", 0.0f, 1.0f, 0.0f, true, [] (float v) { return String (roundToInt (v * 100)) + " %"; } } };
+        return {
+            { "start", "START", 0.0f, 1.0f, 0.0f, false, [this] (float v) { return secondsText (v); } },
+            { "end", "END", 0.0f, 1.0f, 1.0f, false, [this] (float v) { return secondsText (v); } },
+            { "fadeIn", "FADE IN", 0.0f, 1000.0f, 0.0f, false, ms },
+            { "fadeOut", "FADE OUT", 0.0f, 2000.0f, 0.0f, false, ms } };
+    }
+    String secondsText (float frac) const
+    {
+        auto s = plugin.sound (layer);
+        if (s == nullptr) return String (roundToInt (frac * 100)) + " %";
+        return String (frac * s->data.getNumSamples() / s->sampleRate, 2) + " s";
+    }
+    float valueOf (const Knob& k) const
+    {
+        if (k.global) return (float) plugin.state.getProperty (k.prop, k.def);
+        return (float) plugin.get (layer, k.prop, k.def);
+    }
+    void setKnob (const Knob& k, float v)
+    {
+        v = jlimit (k.lo, k.hi, v);
+        if (k.prop == "motionRate") v = (float) roundToInt (v);
+        if (k.global) plugin.state.setProperty (k.prop, k.prop == "motionRate" ? var ((int) v) : var (v), plugin.getUndoManager());
+        else plugin.setValue (layer, k.prop, v);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().toFloat();
+        top = r.removeFromTop (52.0f);
+        auto t = top.reduced (18.0f, 11.0f);
+        loadB = t.removeFromLeft (120.0f);
+        powerB = t.removeFromRight (28.0f); t.removeFromRight (8.0f);
+        redoB = t.removeFromRight (28.0f); t.removeFromRight (8.0f);
+        undoB = t.removeFromRight (28.0f);
+        auto body = r.reduced (18.0f);
+        auto row = body.removeFromTop (34.0f); body.removeFromTop (14.0f);
+        tabR.clear(); layerR.clear(); modeR.clear();
+        for (int i = 0; i < 3; ++i) { tabR.push_back (row.removeFromLeft (96.0f)); row.removeFromLeft (8.0f); }
+        row.removeFromLeft (24.0f);
+        for (int i = 0; i < MaxSamp::numLayers; ++i) { layerR.push_back (row.removeFromLeft (40.0f)); row.removeFromLeft (6.0f); }
+        for (int i = MaxSamp::numModes; --i >= 0;)
+        {
+            auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (13.0f)), MaxSamp::modeName (i)) + 18.0f;
+            modeR.insert (modeR.begin(), row.removeFromRight (w));
+        }
+        auto bottom = body.removeFromBottom (52.0f); body.removeFromBottom (14.0f);
+        knobsArea = body.removeFromBottom (130.0f); body.removeFromBottom (12.0f);
+        wave = body;
+        chips.clear();
+        auto b = bottom.reduced (12.0f, 8.0f);
+        for (float w : { 170.0f, 80.0f, 100.0f, 140.0f, 120.0f, 100.0f }) { chips.push_back (b.removeFromLeft (w)); b.removeFromLeft (10.0f); }
+    }
+
+    void paint (Graphics& g) override
+    {
+        using namespace MaxLook;
+        g.fillAll (bg);
+        const auto ac = accent();
+        g.setColour (line); g.fillRect (top.getX(), top.getBottom() - 1.0f, top.getWidth(), 1.0f);
+        cardFill (g, loadB, 8.0f, card2);
+        g.setColour (text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
+        g.drawText (String (CharPointer_UTF8 ("Load sound\xe2\x80\xa6")), loadB, Justification::centred);
+        g.setFont (caps (14.0f, 0.12f)); g.drawText ("MAX SAMPLER", top, Justification::centred);
+        iconButton (g, undoB, Icon::undo, false, ac, 0.0f);
+        iconButton (g, redoB, Icon::redo, false, ac, 0.0f);
+        iconButton (g, powerB, Icon::power, plugin.isEnabled(), ac, 0.0f);
+
+        static const char* tabs[] = { "Play", "Motion", "Trim" };
+        for (int i = 0; i < 3; ++i)
+        {
+            cardFill (g, tabR[(size_t) i], 10.0f, i == tab ? ac.withAlpha (0.22f) : card2);
+            if (i == tab) { g.setColour (ac.withAlpha (0.6f)); g.drawRoundedRectangle (tabR[(size_t) i].reduced (0.5f), 10.0f, 1.0f); }
+            g.setColour (i == tab ? text : dim); g.setFont (FontOptions (UI::fs (13.5f)));
+            g.drawText (tabs[i], tabR[(size_t) i], Justification::centred);
+        }
+        for (int i = 0; i < MaxSamp::numLayers; ++i)
+        {
+            const bool has = plugin.sound (i) != nullptr, on = (bool) plugin.get (i, "on", true);
+            g.setColour (i == layer ? ac : card2); g.fillRoundedRectangle (layerR[(size_t) i], 10.0f);
+            g.setColour (i == layer ? Colours::black : (has && on ? text : faint)); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
+            g.drawText (String::charToString ((juce_wchar) ('A' + i)), layerR[(size_t) i], Justification::centred);
+            if (has && ! on) { g.setColour (faint); g.drawLine (layerR[(size_t) i].getX() + 8, layerR[(size_t) i].getBottom() - 8, layerR[(size_t) i].getRight() - 8, layerR[(size_t) i].getY() + 8, 1.5f); }
+        }
+        for (int i = 0; i < MaxSamp::numModes; ++i)
+        {
+            g.setColour (i == plugin.modeV.get() ? text : faint); g.setFont (FontOptions (UI::fs (13.0f), i == plugin.modeV.get() ? Font::bold : Font::plain));
+            g.drawText (MaxSamp::modeName (i), modeR[(size_t) i], Justification::centred);
+        }
+
+        // the sound
+        cardFill (g, wave, 14.0f, Colour (0xff0b0b0e));
+        auto snd = plugin.sound (layer);
+        auto inner = wave.reduced (14.0f, 18.0f);
+        const float st = (float) plugin.get (layer, "start", 0.0f), en = (float) plugin.get (layer, "end", 1.0f);
+        if (snd != nullptr)
+        {
+            const float xs = inner.getX() + inner.getWidth() * st, xe = inner.getX() + inner.getWidth() * en;
+            const int bars = jmax (32, (int) inner.getWidth() / 3);
+            for (int i = 0; i < bars; ++i)
+            {
+                const int a = i * 1024 / bars, b = jmax (a + 1, (i + 1) * 1024 / bars);
+                float pk = 0; for (int k = a; k < b; ++k) pk = jmax (pk, snd->peaks[(size_t) k]);
+                const float x = inner.getX() + inner.getWidth() * (i + 0.5f) / bars;
+                const float h = jmax (1.0f, pk * inner.getHeight() * 0.48f);
+                g.setColour (x >= xs && x <= xe ? ac : Colour (0xff3a3d44));
+                g.fillRect (x - 1.0f, inner.getCentreY() - h, 2.0f, h * 2.0f);
+            }
+            // the amp envelope over the trimmed part
+            {
+                const auto s = plugin.settings().layers[(size_t) layer];
+                const double secs = (en - st) * snd->data.getNumSamples() / snd->sampleRate / jmax (0.01f, s.speed);
+                auto xOfMs = [&] (double ms) { return xs + (float) jlimit (0.0, 1.0, ms / 1000.0 / jmax (0.01, secs)) * (xe - xs); };
+                const float yTop = inner.getY() + 8.0f, yBot = inner.getBottom();
+                const float susY = yBot - (yBot - yTop) * Decibels::decibelsToGain (s.sustainDb, -60.0f);
+                Path p;
+                p.startNewSubPath (xs, yBot);
+                p.lineTo (xOfMs (s.attack), yTop);
+                p.lineTo (xOfMs (s.attack + s.decay), susY);
+                const float relX = jmax (xOfMs (s.attack + s.decay), xe - (float) jlimit (0.0, 1.0, s.release / 1000.0 / jmax (0.01, secs)) * (xe - xs));
+                p.lineTo (relX, susY);
+                p.lineTo (xe, yBot);
+                g.setColour (Colours::white.withAlpha (0.85f)); g.strokePath (p, PathStrokeType (1.5f));
+                g.setColour (text); g.setFont (caps (10.0f));
+                g.drawText ("AMP ENVELOPE", Rectangle<float> (xOfMs (s.attack) + 6.0f, yTop + 4.0f, 140.0f, 14.0f), Justification::centredLeft);
+            }
+            for (auto [x, lab] : { std::pair<float, const char*> { xs, "START" }, { xe, "END" } })
+            {
+                g.setColour (ac); g.fillRect (x - 1.0f, inner.getY(), 2.0f, inner.getHeight());
+                auto tag = Rectangle<float> (x - 26.0f, wave.getY() + 4.0f, 52.0f, 18.0f);
+                g.fillRoundedRectangle (tag, 9.0f);
+                g.setColour (Colours::black); g.setFont (caps (9.5f)); g.drawText (lab, tag, Justification::centred);
+            }
+            if (auto ph = plugin.getEngine().playhead (layer); ph >= 0)
+            {
+                g.setColour (Colours::white); g.fillRect (inner.getX() + inner.getWidth() * ph, inner.getY(), 1.0f, inner.getHeight());
+            }
+            g.setColour (faint); g.setFont (FontOptions (UI::fs (11.0f)));
+            g.drawText (String (snd->data.getNumSamples() / snd->sampleRate, 1) + " s", wave.reduced (14.0f, 4.0f), Justification::bottomRight);
+            g.drawText (snd->file.getFileName(), wave.reduced (14.0f, 4.0f), Justification::bottomLeft);
+        }
+        else
+        {
+            g.setColour (dim); g.setFont (FontOptions (UI::fs (14.0f)));
+            g.drawText (String ("Drop a sound here (from the Browser or Finder) for layer ") + String::charToString ((juce_wchar) ('A' + layer)), wave, Justification::centred);
+        }
+        if (dropHover) { g.setColour (ac.withAlpha (0.15f)); g.fillRoundedRectangle (wave, 14.0f); }
+
+        // knobs
+        auto ks = knobsForTab();
+        const float kw = jmin (96.0f, knobsArea.getWidth() / jmax (1, (int) ks.size()));
+        auto kr = knobsArea.withSizeKeepingCentre (kw * ks.size(), knobsArea.getHeight());
+        knobR.clear();
+        for (auto& k : ks)
+        {
+            auto a = kr.removeFromLeft (kw).reduced (12.0f, 0.0f);
+            knobR.push_back (a);
+            const float v = valueOf (k);
+            knob (g, a, k.label, k.text (v), (v - k.lo) / (k.hi - k.lo), ac, snd != nullptr || k.global);
+        }
+
+        // chips
+        const auto L = plugin.settings().layers[(size_t) layer];
+        static const char* nm[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const bool detected = snd != nullptr && MaxSamp::rootFromName (snd->file.getFileNameWithoutExtension()) == L.root && snd->file.getFileName().containsAnyOf ("0123456789");
+        const String chipText[] = { "Root " + String (nm[L.root % 12]) + String (L.root / 12 - 2) + (detected ? " (from name)" : ""),
+                                    "Loop", "Reverse", "Sync to tempo", "Glide " + String (roundToInt (plugin.glideV.get())) + " ms", "Voices " + String (plugin.voicesV.get()) };
+        const bool lit[] = { false, L.loop, L.reverse, L.sync, plugin.glideV.get() > 0, false };
+        cardFill (g, chips.front().getUnion (chips.back()).expanded (12.0f, 8.0f), 14.0f, card);
+        for (size_t i = 0; i < chips.size(); ++i)
+        {
+            cardFill (g, chips[i], 10.0f, lit[i] ? ac.withAlpha (0.22f) : card2);
+            g.setColour (lit[i] ? text : dim); g.setFont (FontOptions (UI::fs (12.5f)));
+            g.drawText (chipText[i], chips[i], Justification::centred, true);
+        }
+    }
+
+    void mouseDown (const MouseEvent& e) override
+    {
+        auto p = e.position;
+        auto& um = plugin.edit.getUndoManager();
+        if (undoB.contains (p)) { um.undo(); repaint(); return; }
+        if (redoB.contains (p)) { um.redo(); repaint(); return; }
+        if (powerB.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        if (loadB.contains (p)) { chooseFile(); return; }
+        for (int i = 0; i < 3; ++i) if (tabR[(size_t) i].contains (p)) { tab = i; repaint(); return; }
+        for (int i = 0; i < MaxSamp::numLayers; ++i)
+            if (layerR[(size_t) i].contains (p))
+            {
+                if (e.mods.isPopupMenu() || i == layer) { if (plugin.sound (i) != nullptr) plugin.setValue (i, "on", ! (bool) plugin.get (i, "on", true)); }
+                layer = i; repaint(); return;
+            }
+        for (int i = 0; i < MaxSamp::numModes; ++i) if (modeR[(size_t) i].contains (p)) { plugin.modeV = i; repaint(); return; }
+        for (size_t i = 0; i < chips.size(); ++i)
+            if (chips[i].contains (p))
+            {
+                if (i == 0) { rootMenu(); return; }
+                if (i == 1) plugin.setValue (layer, "loop", ! (bool) plugin.get (layer, "loop", false));
+                if (i == 2) plugin.setValue (layer, "reverse", ! (bool) plugin.get (layer, "reverse", false));
+                if (i == 3) plugin.setValue (layer, "sync", ! (bool) plugin.get (layer, "sync", false));
+                if (i == 4) { const float steps[] = { 0, 20, 40, 80, 160 }; int k = 0; for (int s = 0; s < 5; ++s) if (std::abs (steps[s] - plugin.glideV.get()) < 1) k = s; plugin.glideV = steps[(k + 1) % 5]; if (plugin.glideV.get() > 0) plugin.voicesV = 1; }
+                if (i == 5) { const int vs[] = { 1, 4, 8, 16 }; int k = 2; for (int s = 0; s < 4; ++s) if (vs[s] == plugin.voicesV.get()) k = s; plugin.voicesV = vs[(k + 1) % 4]; }
+                repaint(); return;
+            }
+        // knobs: drag up / down (Shift = fine), double-click = default
+        auto ks = knobsForTab();
+        for (size_t i = 0; i < knobR.size() && i < ks.size(); ++i)
+            if (knobR[i].contains (p))
+            {
+                if (e.getNumberOfClicks() > 1) { setKnob (ks[i], ks[i].def); repaint(); return; }
+                dragKnob = (int) i; dragStart = valueOf (ks[i]); um.beginNewTransaction ("Max Sampler: " + ks[i].label.toLowerCase());
+                return;
+            }
+        // the trim handles on the waveform
+        auto inner = wave.reduced (14.0f, 18.0f);
+        if (wave.contains (p) && plugin.sound (layer) != nullptr)
+        {
+            const float st = (float) plugin.get (layer, "start", 0.0f), en = (float) plugin.get (layer, "end", 1.0f);
+            const float xs = inner.getX() + inner.getWidth() * st, xe = inner.getX() + inner.getWidth() * en;
+            dragTrim = std::abs (p.x - xs) < std::abs (p.x - xe) ? 1 : 2;
+            um.beginNewTransaction ("Max Sampler: trim");
+            mouseDrag (e);
+        }
+    }
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (dragKnob >= 0)
+        {
+            auto ks = knobsForTab();
+            if (dragKnob >= (int) ks.size()) return;
+            auto& k = ks[(size_t) dragKnob];
+            const float range = k.hi - k.lo;
+            setKnob (k, dragStart - e.getDistanceFromDragStartY() / (e.mods.isShiftDown() ? 800.0f : 200.0f) * range);
+            repaint(); return;
+        }
+        if (dragTrim > 0)
+        {
+            auto inner = wave.reduced (14.0f, 18.0f);
+            const float v = jlimit (0.0f, 1.0f, (e.position.x - inner.getX()) / inner.getWidth());
+            if (dragTrim == 1) plugin.setValue (layer, "start", jmin (v, (float) plugin.get (layer, "end", 1.0f) - 0.002f));
+            else plugin.setValue (layer, "end", jmax (v, (float) plugin.get (layer, "start", 0.0f) + 0.002f));
+            repaint();
+        }
+    }
+    void mouseUp (const MouseEvent&) override { dragKnob = -1; dragTrim = 0; }
+
+    // drops: files from the Finder, or sounds from the Browser
+    bool isInterestedInFileDrag (const StringArray&) override { return true; }
+    void fileDragEnter (const StringArray&, int, int) override { dropHover = true; repaint(); }
+    void fileDragExit (const StringArray&) override { dropHover = false; repaint(); }
+    void filesDropped (const StringArray& files, int, int) override { dropHover = false; if (! files.isEmpty()) loadInto (File (files[0])); }
+    bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("mediafile:"); }
+    void itemDragEnter (const SourceDetails&) override { dropHover = true; repaint(); }
+    void itemDragExit (const SourceDetails&) override { dropHover = false; repaint(); }
+    void itemDropped (const SourceDetails& d) override
+    {
+        dropHover = false;
+        auto paths = StringArray::fromLines (d.description.toString().fromFirstOccurrenceOf ("mediafile:", false, false));
+        // several sounds: one per layer from the selected one
+        for (int i = 0; i < paths.size() && layer + i < MaxSamp::numLayers; ++i) plugin.setSoundFile (layer + i, File (paths[i]));
+        repaint();
+    }
+
+private:
+    void loadInto (const File& f) { plugin.setSoundFile (layer, f); repaint(); }
+    void chooseFile()
+    {
+        chooser = std::make_unique<FileChooser> ("A sound for layer " + String::charToString ((juce_wchar) ('A' + layer)), File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg;*.m4a;*.caf");
+        chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [sp = Component::SafePointer<MaxSamplerEditor> (this)] (const FileChooser& fc)
+        {
+            if (sp != nullptr && fc.getResult().existsAsFile()) sp->loadInto (fc.getResult());
+        });
+    }
+    void rootMenu()
+    {
+        PopupMenu m;
+        static const char* nm[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const int cur = (int) plugin.get (layer, "root", 60);
+        for (int oct = 0; oct <= 6; ++oct)
+        {
+            PopupMenu o;
+            for (int pc = 0; pc < 12; ++pc)
+            {
+                const int n = (oct + 2) * 12 + pc - 24 + 24;
+                o.addItem (String (nm[pc]) + String (oct), true, n == cur, [this, n] { plugin.setValue (layer, "root", n); repaint(); });
+            }
+            m.addSubMenu ("Octave " + String (oct), o);
+        }
+        if (plugin.lastPlayed.load() >= 0)
+            m.addItem ("The last key played (" + String (nm[plugin.lastPlayed.load() % 12]) + String (plugin.lastPlayed.load() / 12 - 2) + ")",
+                       [this] { plugin.setValue (layer, "root", plugin.lastPlayed.load()); repaint(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (chips[0].toNearestInt())));
+    }
+    void timerCallback() override { if (plugin.getEngine().activeVoices() > 0 || wasPlaying) { wasPlaying = plugin.getEngine().activeVoices() > 0; repaint (wave.toNearestInt()); } }
+
+    MaxSamplerPlugin& plugin;
+    ComponentBoundsConstrainer constrainer;
+    std::unique_ptr<FileChooser> chooser;
+    Rectangle<float> top, loadB, undoB, redoB, powerB, wave, knobsArea;
+    std::vector<Rectangle<float>> tabR, layerR, modeR, knobR, chips;
+    int tab = 0, layer = 0, dragKnob = -1, dragTrim = 0;
+    float dragStart = 0;
+    bool dropHover = false, wasPlaying = false;
+};
+inline std::unique_ptr<te::Plugin::EditorComponent> MaxSamplerPlugin::createEditor() { return std::make_unique<MaxSamplerEditor> (*this); }

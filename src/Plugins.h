@@ -5,6 +5,8 @@
 #include "ChannelEQ.h"
 #include "MaxVerb.h"
 #include "MaxComp.h"
+#include "MaxRemix.h"
+#include "MaxSampler.h"
 
 //==============================================================================
 // Master monitoring utility: MONO / phase. Never applied when rendering.

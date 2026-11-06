@@ -118,6 +118,8 @@ struct PluginChoice
         addBuiltIn (ChannelEQPlugin::xmlTypeName,      "Max EQ",         "EQ", false);
         addBuiltIn (te::EqualiserPlugin::xmlTypeName,  "MS EQ",          "EQ", false);
         addBuiltIn (MaxCompPlugin::xmlTypeName,        "Max Compressor", "Compressor", false);
+        addBuiltIn (MaxRemixPlugin::xmlTypeName,       "Max Remix FX", "Modulation", false);
+        addBuiltIn (MaxSamplerPlugin::xmlTypeName,     "Max Sampler", "Instrument", true);
         addBuiltIn (te::CompressorPlugin::xmlTypeName, "MS Compressor",  "Compressor", false);
         addBuiltIn (MaxVerbPlugin::xmlTypeName,        "Max Verb",       "Reverb", false);
         addBuiltIn (te::ReverbPlugin::xmlTypeName,     "MS Reverb",      "Reverb", false);

@@ -319,16 +319,15 @@ namespace SamplerTracks
         return t;
     }
 
-    // a Sampler track playing one sound across the keyboard
+    // a Max Sampler track playing one sound across the keyboard (its root note from the name)
     inline te::AudioTrack* makeChromatic (te::Edit& edit, const File& file, te::Track* after = nullptr)
     {
         auto* t = newTrack (edit, file.getFileNameWithoutExtension(), after);
         if (t == nullptr) return nullptr;
-        if (auto s = dynamic_cast<te::SamplerPlugin*> (edit.getPluginCache().createNewPlugin (te::SamplerPlugin::xmlTypeName, {}).get()))
+        if (auto p = edit.getPluginCache().createNewPlugin (MaxSamplerPlugin::xmlTypeName, {}))
         {
-            t->pluginList.insertPlugin (*s, 0, nullptr);
-            s->addSound (file.getFullPathName(), file.getFileNameWithoutExtension(), 0.0, 0.0, 0.0f);
-            s->setSoundParams (0, rootFromName (file.getFileNameWithoutExtension()), 0, 127);
+            t->pluginList.insertPlugin (p, 0, nullptr);
+            if (auto* ms = dynamic_cast<MaxSamplerPlugin*> (p.get())) ms->setSoundFile (0, file);
         }
         TrackHelpers::addDefaultEq (edit, t);
         return t;
