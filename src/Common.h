@@ -611,8 +611,9 @@ public:
     {
         auto b = alert.getLocalBounds().toFloat();
         const bool grey = ThemeManager::get().isLogicTheme();
-        g.setColour (grey ? Colour (0xff35363a) : Colour (0xff1c1d22)); g.fillRoundedRectangle (b, 14.0f);
-        g.setColour (Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (b.reduced (0.5f), 14.0f, 1.0f);
+        // an alert is an opaque window (on the Mac too): it is filled to its corners, the system draws the shadow
+        g.setColour (grey ? Colour (0xff35363a) : Colour (0xff1c1d22)); g.fillRect (b);
+        g.setColour (Colours::white.withAlpha (0.10f)); g.drawRect (b, 1.0f);
         auto text = textArea.toFloat();
         const auto type = alert.getAlertType();
         if (type != MessageBoxIconType::NoIcon)
@@ -756,8 +757,8 @@ public:
     void drawTooltip (Graphics& g, const String& text, int w, int h) override
     {
         auto r = Rectangle<float> (0, 0, (float) w, (float) h);
-        g.setColour (Colour (0xff1c1d22)); g.fillRoundedRectangle (r, 7.0f);
-        g.setColour (Colours::white.withAlpha (0.12f)); g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, 1.0f);
+        g.setColour (Colour (0xff1c1d22)); g.fillRect (r);                // (an opaque window: filled to its corners)
+        g.setColour (Colours::white.withAlpha (0.12f)); g.drawRect (r, 1.0f);
         g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.5f)));
         g.drawFittedText (text, r.reduced (10.0f, 4.0f).toNearestInt(), Justification::centredLeft, 4);
     }

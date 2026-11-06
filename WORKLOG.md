@@ -951,3 +951,4 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 
 - 2026-11-06: Mac build xatosi: Main.cpp:1638 static `rnd` lambda capture (clang xato beradi, gcc yo'q) — tuzatildi. Endi har sync oldidan clang -fsyntax-only bilan tekshiriladi.
 - 2026-11-06: MaxLookAndFeel: menyu, alert, tooltip, tick box, toggle, combo box, progress bar dizayni; UI::menuGlyph / menuGlyphFor / menuDanger.
+- 2026-11-06: Alert va tooltip oynalari opaque (Mac'da ham): burchaklari bo'yalmay qolardi -> butun to'rtburchak bo'yaladi. Menyular Mac'da shaffof oyna (burchaklar toza); serverdagi Xvfb'da shaffoflik yo'q, shuning uchun skrinshotlarda oq burchak.
