@@ -310,3 +310,5 @@
 118. [x] Fade in / fade out waveformda ko'rinadi (to'lqin fade egri chizig'i bo'yicha kichrayadi), klip rasmi fade / gain o'zgarsa yangilanadi.
 119. [x] Ishlash testi (engine ichida render): Max Sampler, Drum Kit, Max Remix FX (idle = dry, gate, avtomatlashtirilgan tape stop), Browser preset / instrument, Move to folder, Chord Pads, Shortcuts — hammasi PASS. Review topgan xatolar tuzatildi.
 120. [x] Menyu burchaklari (Mac): tizim soyasi to'rtburchak oynadan hisoblanib, yumaloq menyu atrofida och burchaklar qoldirardi -> tizim soyasi o'chirildi, soya va yumaloq panel menyuning o'zida chiziladi.
+121. [x] Studio Grey: Mac oynasining eng tepasi (title bar) ham top bar rangida (kulrang), Logic kabi; dark mavzuda qorong'i.
+122. [x] Umumiy shriftlar 7% kattaroq (Settings > Appearance > Text size, 85-140%).

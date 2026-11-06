@@ -8128,9 +8128,16 @@ private:
     bool firstPass = true;
 };
 
-class MainWindow : public DocumentWindow
+class MainWindow : public DocumentWindow, private ChangeListener
 {
     WindowFader fader;
+    // the title bar in the top bar's colour (Studio Grey: grey, as Logic's window; Dark: dark)
+    void applyTitleBar()
+    {
+        if (auto* peer = getPeer())
+            maxSetTitleBar (peer->getNativeHandle(), P().topBar.getARGB(), ! ThemeManager::get().isLogicTheme());
+    }
+    void changeListenerCallback (ChangeBroadcaster*) override { applyTitleBar(); }
 public:
     MainWindow (Project& p) : DocumentWindow ("Max Studio", Colours::black, DocumentWindow::allButtons), project (p)
     {
@@ -8162,11 +8169,14 @@ public:
         else if (saved.isEmpty() || ! restoreWindowStateFromString (saved)) setBounds (ua);
         trackState = ! testMode;
         setVisible (true);
+        applyTitleBar();
+        ThemeManager::get().addChangeListener (this);
         mc->grabKeyboardFocus();
     }
 
     ~MainWindow() override
     {
+        ThemeManager::get().removeChangeListener (this);
         saveState();
        #if JUCE_MAC
         MenuBarModel::setMacMainMenu (nullptr);
@@ -8241,6 +8251,8 @@ public:
         ThemeManager::get().setMode ((ThemeManager::Mode) Settings::get().getIntValue ("theme2", (int) ThemeManager::Mode::logic));   // default: Studio Grey
         if (auto th = SystemStats::getEnvironmentVariable ("MAXSTUDIO_THEME", {}); th.isNotEmpty())
             ThemeManager::get().setMode (th == "logic" ? ThemeManager::Mode::logic : th == "aurora" ? ThemeManager::Mode::aurora : ThemeManager::Mode::dark);
+        UI::textScale = (float) jlimit (0.85, 1.4, Prefs::number ("ui.textSize") / 100.0);
+        if (Prefs::number ("ui.textSize") <= 0) UI::textScale = 1.07f;
         laf = std::make_unique<MaxLookAndFeel>();
         LookAndFeel::setDefaultLookAndFeel (laf.get());
         stage ("look and feel (fonts)");

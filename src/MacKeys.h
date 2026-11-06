@@ -9,6 +9,8 @@ struct MacKeyEvent { int keyCode = 0; bool alt = false, cmd = false, shift = fal
 
 #if defined (__APPLE__)
 void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler);
+// the window's title bar in a colour of ours (the top bar's), dark or light title text (as Logic's grey window)
+void maxSetTitleBar (void* nativeView, unsigned int argb, bool darkAppearance);
 // the key / mouse state straight from the window server: works even while a plugin holds the mouse in its own
 // tracking loop (e.g. holding a band's "listen" button in an EQ), when no key event reaches the app
 bool maxIsKeyDown (int keyCode);
@@ -23,6 +25,7 @@ void maxStartSpaceWatcher (std::function<void (double)> onPress, std::function<v
 #else
 inline void maxStartSpaceWatcher (std::function<void (double)>, std::function<void (const char*)>) {}
 inline void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)>) {}
+inline void maxSetTitleBar (void*, unsigned int, bool) {}
 inline bool maxIsKeyDown (int) { return false; }
 inline bool maxIsMouseDown() { return false; }
 inline double maxUptime() { return std::chrono::duration<double> (std::chrono::steady_clock::now().time_since_epoch()).count(); }

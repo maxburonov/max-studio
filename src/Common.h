@@ -15,6 +15,8 @@ using namespace std::literals;
 // little bigger there (7.5 -> 9.6, 9 -> 10.2, 10 -> 10.6); on a Retina display every size stays as designed.
 namespace UI
 {
+    // every text a little bigger than designed (setting "ui.textScale", read at start; 1.07 = the default)
+    inline float textScale = 1.07f;
     inline float fs (float size)
     {
         static const bool lowDensity = []
@@ -22,6 +24,7 @@ namespace UI
             if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay()) return d->scale < 1.5;
             return false;
         }();
+        size *= textScale;
         return lowDensity && size < 11.0f ? 11.0f - (11.0f - size) * 0.4f : size;
     }
 }

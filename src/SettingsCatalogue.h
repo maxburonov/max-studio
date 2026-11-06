@@ -136,6 +136,7 @@ namespace Prefs
         add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "New projects start with snapping on", true));
         add (choice ("edit.grid", "Editing", "Grid", "Grid size", "The grid new projects start with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
         add (choice ("view.wheel", "Editing", "Grid", "Mouse wheel", "Zoom: the plain wheel zooms at the mouse, Cmd + wheel scrolls", { "Scroll", "Zoom" }, 0));
+        add (number ("ui.textSize", "Appearance", "Text", "Text size", "Every text in Max Studio, from 85 to 140 % (after a restart)", 107, 85, 140, 1, "%"));
         add (toggle ("th.onoff", "Appearance", "Track Header", "On / Off button", "A power button: an off track does no work at all", false));
         add (toggle ("th.mute", "Appearance", "Track Header", "Mute button", "", true));
         add (toggle ("th.solo", "Appearance", "Track Header", "Solo button", "", true));

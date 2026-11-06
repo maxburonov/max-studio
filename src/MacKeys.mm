@@ -84,3 +84,14 @@ bool maxFrontIsUs()
     NSString* path = [[front executableURL] path];
     return path != nil && [path hasSuffix: @"/Max Bridge"];
 }
+
+void maxSetTitleBar (void* nativeView, unsigned int argb, bool darkAppearance)
+{
+    NSView* view = (NSView*) nativeView;
+    NSWindow* w = view != nil ? [view window] : nil;
+    if (w == nil) return;
+    w.titlebarAppearsTransparent = YES;           // the title bar shows the window's own colour
+    w.backgroundColor = [NSColor colorWithSRGBRed: ((argb >> 16) & 255) / 255.0 green: ((argb >> 8) & 255) / 255.0
+                                              blue: (argb & 255) / 255.0 alpha: 1.0];
+    w.appearance = [NSAppearance appearanceNamed: darkAppearance ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+}
