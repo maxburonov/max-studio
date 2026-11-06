@@ -1541,6 +1541,32 @@ public:
                     }
                     JUCEApplication::getInstance()->systemRequestedQuit();
                 }
+                if (shot.contains ("mcwin"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxCompPlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (auto* c = dynamic_cast<MaxCompPlugin*> (pl.get()))
+                            {
+                                c->loadPreset (0);
+                                // a voice-like level through the meters, so the window shows a picture
+                                MagicComp::Settings st = c->settings();
+                                c->getCore().set (st); c->getCore().prepare (44100.0);
+                                std::vector<float> l (512), r (512);
+                                for (int blk = 0; blk < 44100 * 6 / 512; ++blk)
+                                {
+                                    for (int i = 0; i < 512; ++i)
+                                    {
+                                        const double t = (blk * 512 + i) / 44100.0, ph = std::fmod (t, 3.2) / 3.2;
+                                        const double env = ph < 0.78 ? Decibels::decibelsToGain (-34.0 + 26.0 * (0.6 + 0.4 * std::abs (std::sin (t * 4.1))) * (0.8 + 0.2 * std::sin (t * 0.9))) : 0.003;
+                                        l[(size_t) i] = r[(size_t) i] = (float) (env * std::sin (t * 2 * MathConstants<double>::pi * 220.0) * 1.41);
+                                    }
+                                    float* ch[2] = { l.data(), r.data() };
+                                    c->getCore().process (ch, 2, 512);
+                                }
+                            }
+                            pl->showWindowExplicitly();
+                        }
                 if (shot.contains ("verbedit")) Timer::callAfterDelay (1500, [this]
                 {
                     // Max Verb inside the real engine: a vocal clip on a mono and a stereo track, each mode rendered
@@ -3403,6 +3429,81 @@ public:
             }
             const double depth = 10.0 * std::log10 ((on + 1e-30) / (off + 1e-30));
             check (depth > 30.0, "Max Verb Gate: on steps " + String (depth, 1) + " dB over off steps (1/16 at 120 BPM)");
+        }
+        // 1c2. Max Compressor: the static curve, the characters' speed, mono / stereo, no colour in Clean
+        {
+            const double csr = 48000.0;
+            auto runComp = [csr] (MagicComp::Settings st, std::function<float (int)> sig, int len, std::vector<float>& out, int nch = 2)
+            {
+                MagicComp::Core c; c.set (st); c.prepare (csr);
+                out.assign ((size_t) len, 0.0f);
+                std::vector<float> l ((size_t) len), r ((size_t) len);
+                for (int i = 0; i < len; ++i) l[(size_t) i] = r[(size_t) i] = sig (i);
+                for (int pos = 0; pos < len; pos += 256)
+                {
+                    const int n = jmin (256, len - pos);
+                    float* ch[2] = { l.data() + pos, nch > 1 ? r.data() + pos : nullptr };
+                    c.process (ch, nch, n);
+                }
+                out = l;
+            };
+            auto rmsDb = [] (const std::vector<float>& v, int a, int b) { double s = 0; for (int i = a; i < b; ++i) s += (double) v[(size_t) i] * v[(size_t) i]; return 10.0 * std::log10 (s / jmax (1, b - a) + 1e-30); };
+            auto sine = [csr] (float db) { const float a = Decibels::decibelsToGain (db); return [a, csr] (int i) { return a * (float) std::sin (MathConstants<double>::twoPi * 1000.0 * i / csr); }; };
+            // Clean, hard knee, ratio 4, amount 0.5 (threshold -18): a -6 dBFS sine (peak) comes out 9 dB lower
+            MagicComp::Settings st; st.character = MagicComp::clean; st.amount = 0.5f; st.ratioMode = 3; st.softKnee = false; st.autoMakeup = false; st.scHz = 0;
+            std::vector<float> o; const int len = (int) csr * 3;
+            runComp (st, sine (-6.0f), len, o);
+            const double drop = (-6.0 - 3.01) - rmsDb (o, len - 24000, len);
+            check (std::abs (drop - 9.0) < 0.8, "Max Compressor static curve: -6 dBFS over -18 dB at 4:1 pulls " + String (drop, 2) + " dB (9.0 expected)");
+            // amount 0 = no change
+            {
+                auto s0 = st; s0.amount = 0.0f; s0.character = MagicComp::clean;
+                runComp (s0, sine (-12.0f), 24000, o);
+                float worst = 0; auto sg = sine (-12.0f);
+                for (int i = 0; i < 24000; ++i) worst = jmax (worst, std::abs (o[(size_t) i] - sg (i)));
+                check (worst < 1.0e-4f, "Max Compressor Amount 0 = the dry signal (" + String (worst, 7) + ")");
+            }
+            // speed: the time to 2/3 of the reduction after a 20 dB step, per character
+            String speeds; bool order = true; double last = 0;
+            for (int c : { MagicComp::fet, MagicComp::clean, MagicComp::opto, MagicComp::tube })
+            {
+                auto s2 = st; s2.character = c; s2.softKnee = true; s2.amount = 0.6f;
+                auto step = [csr] (int i) { return (i < (int) csr ? 0.03f : 0.3f) * (float) std::sin (MathConstants<double>::twoPi * 1000.0 * i / csr); };
+                runComp (s2, step, (int) csr * 3, o);
+                // envelope after the step
+                std::vector<float> env; for (int b = (int) csr; b < (int) csr * 3; b += 48) { float m = 0; for (int i = b; i < b + 48; ++i) m = jmax (m, std::abs (o[(size_t) i])); env.push_back (m); }
+                const float top = env.front(), fin = env.back(), target = top - (top - fin) * 0.667f;
+                int k = 0; while (k < (int) env.size() && env[(size_t) k] > target) ++k;
+                const double ms = k * 1.0;
+                speeds << MagicComp::charName (c) << " " << String (ms, 0) << " ms  ";
+                if (c != MagicComp::fet && ms < last * 0.9) order = false;
+                last = ms;
+            }
+            check (order, "Max Compressor attack (2/3 of the reduction): " + speeds);
+            // Tube adds a second harmonic, Clean none
+            {
+                auto h2 = [&] (int c)
+                {
+                    auto s3 = st; s3.character = c; s3.amount = 0.8f; s3.softKnee = true;
+                    runComp (s3, sine (-3.0f), (int) csr * 2, o);
+                    double re1 = 0, im1 = 0, re2 = 0, im2 = 0;
+                    for (int i = (int) csr; i < (int) csr * 2; ++i)
+                    {
+                        const double ph = MathConstants<double>::twoPi * 1000.0 * i / csr;
+                        re1 += o[(size_t) i] * std::cos (ph); im1 += o[(size_t) i] * std::sin (ph);
+                        re2 += o[(size_t) i] * std::cos (2 * ph); im2 += o[(size_t) i] * std::sin (2 * ph);
+                    }
+                    return 10.0 * std::log10 ((re2 * re2 + im2 * im2) / (re1 * re1 + im1 * im1 + 1e-30) + 1e-30);
+                };
+                const double tube = h2 (MagicComp::tube), clean = h2 (MagicComp::clean);
+                check (tube > -70.0 && tube < -30.0 && clean < -90.0, "Max Compressor colour: Tube h2 " + String (tube, 1) + " dB, Clean h2 " + String (clean, 1) + " dB");
+            }
+            // mono in: one channel, the same reduction
+            {
+                runComp (st, sine (-6.0f), len, o, 1);
+                const double dropM = (-6.0 - 3.01) - rmsDb (o, len - 24000, len);
+                check (std::abs (dropM - drop) < 0.1, "Max Compressor on a mono track: " + String (dropM, 2) + " dB (stereo " + String (drop, 2) + ")");
+            }
         }
         // 1d. Plugin Lab: a plugin measured (through the test gain plugin): every file written, the impulse is there
         {

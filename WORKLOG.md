@@ -891,4 +891,9 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-06: Max Magic Comp maketi (SLIMZ Chain X'dagi kompressor paneli o'rganildi): chapda AMOUNT halqasi, o'rtada daraja tarixi
   (moviy chiziq, threshold'dan yuqorisi oq nur bilan), tepadan GR egri chizig'i va o'ng chetda GR ustuni, pastda chapda GR qiymati,
   o'ngda Output; yuqorida Ratio / Soft Knee / Auto Makeup. Rasm va 10 s animatsiya (AMOUNT 0 -> 70 -> 40 %).
+- 2026-11-06: Max Compressor (src/MaxComp.h). DSP: SC high-pass -> stereo bog'langan detektor (FET/Clean peak, Opto/Tube/Bus RMS) ->
+  knee'li statik egri -> attack/release + ikki bosqichli sekin release (Opto, Tube, Bus, Clean) -> xarakter rangi (h2/h3, DC bloker) ->
+  Auto Makeup (o'rtacha GR ning 3/4 qismi, sekin) -> Output -> Mix. Oyna maketdagidek: AMOUNT halqasi, daraja tarixi (70 nuqta/s),
+  threshold shtrixi (suriladi), tepadan GR, GR ustuni, Ratio menyusi, Soft Knee, Auto Makeup, xarakterlar, SC menyusi, IN/OUT, Mix.
+  8 ta preset. Nomi foydalanuvchi so'rovi bilan "Max Compressor". Self-test 5 ta yangi tekshiruv, failed=0.
 

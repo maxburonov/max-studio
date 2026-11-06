@@ -23,6 +23,7 @@ public:
         engine.getPluginManager().createBuiltInType<TransientPlugin>();
         engine.getPluginManager().createBuiltInType<ChannelEQPlugin>();
         engine.getPluginManager().createBuiltInType<MaxVerbPlugin>();
+        engine.getPluginManager().createBuiltInType<MaxCompPlugin>();
         auto& dm = engine.getDeviceManager();
         dm.deviceManager.addChangeListener (&deviceListener);
         StartupLog::stage ("  audio device: " + (dm.deviceManager.getCurrentAudioDevice() != nullptr ? dm.deviceManager.getCurrentAudioDevice()->getName() : String ("none"))
