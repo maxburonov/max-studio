@@ -435,6 +435,18 @@ public:
             Cmd::takeVol, Cmd::takePan, Cmd::takePitch, Cmd::takeReset, 0,
             Cmd::toggleSnap, Cmd::toggleSmartTool, Cmd::zoomFit, Cmd::addMarker, 0,
             Cmd::quickFx, Cmd::addTrack, Cmd::showRack, Cmd::render });
+        // the plugin window's Automate button: the same lane as "Automate Last Touched Parameter"
+        PluginFrame::lastTouchedParam = [this] { return lastTouched.get(); };
+        PluginFrame::automateParam = [this] (te::AutomatableParameter::Ptr p)
+        {
+            auto* t = p != nullptr ? p->getTrack() : nullptr;
+            if (t == nullptr) return;
+            t->state.setProperty (Automation::paramID, Automation::keyFor (*p), nullptr);
+            Automation::setShown (*t, true);
+            project.selectTrack (t);
+            arrange.view.changed();
+            setStatus ("Automation lane: " + t->getName() + String (juce::CharPointer_UTF8 (" \xe2\x80\xba ")) + Automation::displayName (*p));
+        };
         toolbar->dynamicLabel = [] (CommandID id) { return id == Cmd::externalEdit && ExternalEditors::shortName (0).isNotEmpty() ? ExternalEditors::shortName (0) : String(); };
         toolbar->dynamicName  = [] (CommandID id) { return id == Cmd::externalEdit && ExternalEditors::name (0).isNotEmpty() ? "Open in " + ExternalEditors::name (0) : String(); };
         toolbar->setItems (toolbar->load());
@@ -2550,6 +2562,7 @@ public:
 
     ~MainComponent() override
     {
+        PluginFrame::automateParam = nullptr; PluginFrame::lastTouchedParam = nullptr;
         QuickFXPalette::newInstrumentTrack = nullptr;
         MediaBrowser::makeInstrumentTrack = nullptr;
         TrackHeader::trackAction = nullptr;

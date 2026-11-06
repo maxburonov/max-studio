@@ -125,33 +125,50 @@ namespace PluginPresets
 
 void showGenericControls (te::Plugin::Ptr plugin);     // (below, after GenericPluginPanel)
 
-class PluginFrame : public Component, private Timer
+class PluginFrame : public Component, private Timer, private AudioProcessorListener
 {
 public:
-    static constexpr int headerH = 36;
+    static constexpr int headerH = 48;
+    // set by the main window: open an automation lane for a parameter, and the parameter moved last
+    static inline std::function<void (te::AutomatableParameter::Ptr)> automateParam;
+    static inline std::function<te::AutomatableParameter::Ptr()> lastTouchedParam;
 
     PluginFrame (te::Plugin& p, Component& ed) : plugin (p), editor (ed), ext (dynamic_cast<te::ExternalPlugin*> (&p))
     {
         addAndMakeVisible (editor);
-        for (auto* b : { &power, &presetB, &prevB, &nextB, &aB, &bB, &scB, &moreB })
+        for (auto* b : { &power, &trackB, &presetB, &prevB, &nextB, &starB, &aB, &bB, &copyB, &undoB, &redoB, &scB, &latB, &autoB, &pinB, &moreB })
             addAndMakeVisible (b);
         moreB.onClick = [this] { showMoreMenu(); };
-        moreB.setTooltip ("More: generic controls, randomize, rename, reload");
+        moreB.setTooltip ("More: generic controls, copy / paste settings, randomize, rename, reload");
         power.onClick = [this] { plugin.setEnabled (! plugin.isEnabled()); repaint(); };
-        power.setTooltip ("Bypass (the plugin is skipped)");
+        power.setTooltip ("Bypass: the plugin is skipped while off");
+        trackB.onClick = [this] { showTrackMenu(); };
+        trackB.setTooltip ("The track and slot of this plugin: click to open another plugin of the track");
         presetB.onClick = [this] { showPresetMenu(); };
-        presetB.setTooltip ("Presets: factory and your own, Save, Set as default (new instances open with it)");
+        presetB.setTooltip ("Presets: your own and factory ones, Save, Set as default (a dot: changed since it was loaded)");
         prevB.onClick = [this] { stepPreset (-1); };
         nextB.onClick = [this] { stepPreset (1); };
         prevB.setTooltip ("Previous preset"); nextB.setTooltip ("Next preset");
+        starB.onClick = [this] { toggleFavourite(); };
+        starB.setTooltip ("Favourite preset: favourites come first in the preset menu");
         aB.onClick = [this] { switchAB (0); };
         bB.onClick = [this] { switchAB (1); };
+        copyB.onClick = [this] { copyAB(); };
         aB.setTooltip ("A / B: compare two settings (the other one is remembered)"); bB.setTooltip (aB.getTooltip());
+        copyB.setTooltip ("Copy the settings you hear into the other slot (A to B, or B to A)");
+        undoB.onClick = [this] { plugin.edit.getUndoManager().undo(); updateLabels(); };
+        redoB.onClick = [this] { plugin.edit.getUndoManager().redo(); updateLabels(); };
         scB.onClick = [this] { showSidechainMenu(); };
-        scB.setVisible (plugin.canSidechain());
         scB.setTooltip ("Side chain: which track feeds the plugin's side-chain input");
+        autoB.onClick = [this] { showAutomateMenu(); };
+        autoB.setTooltip ("Automate: open an automation lane for a parameter (the one you moved last first)");
+        pinB.onClick = [this] { setPinned (! isPinned()); };
+        pinB.setTooltip ("Keep on top: the window stays over every other window, even other apps");
+        latB.setTooltip ("Latency");
         const bool hasPresets = ext != nullptr;
-        for (auto* b : { &presetB, &prevB, &nextB, &aB, &bB }) b->setVisible (hasPresets);
+        for (auto* b : { &presetB, &prevB, &nextB, &starB, &aB, &bB, &copyB }) b->setVisible (hasPresets);
+        scB.setVisible (plugin.canSidechain());
+        latB.setVisible (ext != nullptr);
         if (ext != nullptr && ! ext->isSynth() && ext->wetGain != nullptr && ext->dryGain != nullptr)
         {
             addAndMakeVisible (mix);
@@ -164,120 +181,274 @@ public:
             };
             mix.setTooltip ("Dry / wet: drag or scroll (Shift = fine); double-click = 100% wet");
         }
+        if (ext != nullptr) if (auto* pi = ext->getAudioPluginInstance()) { instance = pi; pi->addListener (this); }
         updateLabels();
         startTimerHz (4);
-        setSize (jmax (editor.getWidth(), 520), editor.getHeight() + headerH);
+        setSize (jmax (editor.getWidth(), minWidth), editor.getHeight() + headerH);
     }
+    ~PluginFrame() override
+    {
+        // (after "Reload plugin" the old instance is gone: only the one we listen to is told)
+        if (instance != nullptr && ext != nullptr && ext->getAudioPluginInstance() == instance) instance->removeListener (this);
+    }
+
+    static constexpr int minWidth = 940;          // (room for the whole header; a narrow plugin GUI sits centred)
+
+    // the window stays over every window (the plugin's own state keeps it, so it opens pinned again)
+    bool isPinned() const { return (bool) plugin.state.getProperty ("maxPinned", false); }
+    void setPinned (bool on) { plugin.state.setProperty ("maxPinned", on, nullptr); pinB.repaint(); }
+
+    // ---- colours: the header has the main window's top-bar colour; cyan and violet are the accents
+    static bool grey()          { return ThemeManager::get().isLogicTheme(); }
+    static Colour cyan()        { return grey() ? Colour (0xff0a9fd6) : Colour (0xff00c2ff); }
+    static Colour violet()      { return grey() ? Colour (0xff6a4ff0) : Colour (0xff7c5cff); }
+    static Colour groupFill()   { return grey() ? Colour (0xffb3b3b3) : Colour (0xff1d1d1d); }
+    static Colour groupLine()   { return grey() ? Colour (0xff7d7d7d) : Colour (0xff3a3a3a); }
+    static Colour fieldFill()   { return grey() ? Colour (0xffc4c4c4) : Colour (0xff353535); }
+    static Colour ink()         { return P().topText; }
+    static Colour dim()         { return grey() ? Colour (0xff3d3d3d) : Colour (0xff868686); }
 
     void paint (Graphics& g) override
     {
         auto r = getLocalBounds().removeFromTop (headerH).toFloat();
-        auto& c = P();
-        g.setGradientFill (ColourGradient (c.bg3.brighter (0.06f), 0, r.getY(), c.bg2.darker (0.15f), 0, r.getBottom(), false));
-        g.fillRect (r);
+        g.setColour (P().topBar); g.fillRect (r);
         g.setColour (Colours::black.withAlpha (0.45f)); g.fillRect (r.removeFromBottom (1.0f));
-        // PDC (latency) at the far right
-        if (latencySamples > 0)
+        for (auto gr : groups)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-            g.drawText ("PDC " + String (latencySamples), latencyArea, Justification::centredRight);
+            auto f = gr.toFloat().reduced (0.5f);
+            g.setColour (groupFill()); g.fillRoundedRectangle (f, 9.0f);
+            g.setColour (groupLine()); g.drawRoundedRectangle (f, 9.0f, 1.0f);
         }
+        if (! sepX.isEmpty()) { g.setColour (groupLine()); g.fillRect (sepX); }
     }
 
     void resized() override
     {
         auto r = getLocalBounds();
-        auto h = r.removeFromTop (headerH).reduced (8, 6);
-        power.setBounds (h.removeFromLeft (24)); h.removeFromLeft (8);
+        auto h = r.removeFromTop (headerH).reduced (10, 7);          // 34 px tall
+        groups.clear(); sepX = {};
+        const int bw = 26;
+        auto group = [this] (Rectangle<int> area) { groups.add (area); return area.reduced (4, 4); };
+
+        // right side first: [automate pin more] | mix | latency | side chain
+        {
+            auto gr = group (h.removeFromRight (3 * bw + 2 * 2 + 8));
+            for (auto* b : { &autoB, &pinB, &moreB }) { b->setBounds (gr.removeFromLeft (bw)); gr.removeFromLeft (2); }
+            h.removeFromRight (8);
+        }
+        if (mix.isVisible()) { sepX = h.removeFromRight (1).withSizeKeepingCentre (1, 22); h.removeFromRight (8); mix.setBounds (h.removeFromRight (78)); h.removeFromRight (8); }
+        auto chip = [&] (HeaderButton& b, int w) { b.setBounds (h.removeFromRight (w).withSizeKeepingCentre (w, 26)); h.removeFromRight (6); };
+        auto chipW = [] (const HeaderButton& b, const char* pre, int lo, int hi)
+        {
+            return jlimit (lo, hi, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.5f), Font::bold), b.label)
+                                   + GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f)), String (CharPointer_UTF8 (pre))) + 32);
+        };
+        if (latB.isVisible()) chip (latB, chipW (latB, "\xe2\x97\xb7", 70, 120));
+        if (scB.isVisible())  chip (scB, chipW (scB, "\xe2\x87\xa2 SC", 96, 180));
+
+        // left: power | track | presets | A B copy | undo redo
+        power.setBounds (h.removeFromLeft (34)); h.removeFromLeft (8);
+        const int presetsW = presetB.isVisible() ? 3 * bw + 130 + 8 + 3 * 2 : 0, abW = presetB.isVisible() ? 2 * bw + 40 + 8 + 4 : 0, undoW = 2 * bw + 8 + 2;
+        auto trackW = jlimit (110, 230, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f), Font::bold), trackB.label + trackB.sub) + 46);
+        const bool showTrack = h.getWidth() >= trackW + 8 + presetsW + 8 + abW + 8 + undoW;
+        trackB.setVisible (showTrack && plugin.getOwnerTrack() != nullptr);
+        if (trackB.isVisible()) { trackB.setBounds (group (h.removeFromLeft (trackW)).expanded (4, 4).reduced (1)); h.removeFromLeft (8); }
+        const bool showUndo = h.getWidth() >= presetsW + 8 + abW + 8 + undoW;
         if (presetB.isVisible())
         {
-            presetB.setBounds (h.removeFromLeft (jmin (200, jmax (120, h.getWidth() / 3)))); h.removeFromLeft (3);
-            prevB.setBounds (h.removeFromLeft (22)); h.removeFromLeft (2);
-            nextB.setBounds (h.removeFromLeft (22)); h.removeFromLeft (10);
-            aB.setBounds (h.removeFromLeft (26)); h.removeFromLeft (2); bB.setBounds (h.removeFromLeft (26)); h.removeFromLeft (10);
+            const int extra = jmax (0, jmin (130, h.getWidth() - (presetsW + 8 + abW + 8 + (showUndo ? undoW : 0))));
+            auto gr = group (h.removeFromLeft (presetsW + extra));
+            prevB.setBounds (gr.removeFromLeft (bw)); gr.removeFromLeft (2);
+            starB.setBounds (gr.removeFromRight (bw)); gr.removeFromRight (2);
+            nextB.setBounds (gr.removeFromRight (bw)); gr.removeFromRight (2);
+            presetB.setBounds (gr);
+            h.removeFromLeft (8);
+            auto ab = group (h.removeFromLeft (abW));
+            aB.setBounds (ab.removeFromLeft (bw)); ab.removeFromLeft (2); bB.setBounds (ab.removeFromLeft (bw)); ab.removeFromLeft (2); copyB.setBounds (ab);
+            h.removeFromLeft (8);
         }
-        moreB.setBounds (h.removeFromRight (26)); h.removeFromRight (8);
-        latencyArea = h.removeFromRight (latencySamples > 0 ? 64 : 0);
-        if (mix.isVisible()) { mix.setBounds (h.removeFromRight (96)); h.removeFromRight (8); }
-        if (scB.isVisible()) scB.setBounds (h.removeFromRight (jmin (190, jmax (110, h.getWidth()))));
+        undoB.setVisible (showUndo); redoB.setVisible (showUndo);
+        if (showUndo)
+        {
+            auto gr = group (h.removeFromLeft (undoW));
+            undoB.setBounds (gr.removeFromLeft (bw)); gr.removeFromLeft (2); redoB.setBounds (gr.removeFromLeft (bw));
+        }
         // the plugin's own GUI keeps its size, centred when the header is wider
         editor.setBounds (r.withSizeKeepingCentre (editor.getWidth(), r.getHeight()).withY (headerH));
+        repaint (0, 0, getWidth(), headerH);
     }
 
     void childBoundsChanged (Component* c) override
     {
         if (c == &editor)
         {
-            auto w = jmax (editor.getWidth(), 520), hgt = editor.getHeight() + headerH;
+            auto w = jmax (editor.getWidth(), minWidth), hgt = editor.getHeight() + headerH;
             if (getWidth() != w || getHeight() != hgt) setSize (w, hgt);
         }
     }
 
 private:
-    // ---- small header buttons, drawn to match the app
+    // ---- header buttons, drawn to match the app
     struct HeaderButton : public Button
     {
-        enum Kind { power, text, arrowL, arrowR, ab, sidechain } kind;
-        String label;
-        std::function<bool()> lit;
+        enum Kind { power, text, arrowL, arrowR, ab, sidechain, track, star, undo, redo, automate, pin, more, latency, copy } kind;
+        String label, sub;
+        std::function<bool()> lit, enabledFn;
         std::function<Colour()> dot;
+        bool modified = false;
         HeaderButton (Kind k, String l = {}) : Button (l), kind (k), label (std::move (l)) {}
         void paintButton (Graphics& g, bool over, bool down) override
         {
-            auto& c = P();
             auto r = getLocalBounds().toFloat().reduced (0.5f);
-            bool on = lit && lit();
+            const bool on = lit && lit();
+            const bool en = enabledFn ? enabledFn() : true;
+            const auto ink = PluginFrame::ink(), dim = PluginFrame::dim();
             if (kind == power)
             {
-                auto col = on ? Colour (0xff3ddc84) : c.text3;          // green = running, grey = bypassed
-                g.setColour (col.withAlpha (over ? 0.25f : 0.14f)); g.fillEllipse (r);
-                auto ir = r.reduced (6.0f);
-                Path p; p.addCentredArc (ir.getCentreX(), ir.getCentreY(), ir.getWidth() / 2, ir.getHeight() / 2, 0, 0.6f, MathConstants<float>::twoPi - 0.6f, true);
-                g.setColour (col); g.strokePath (p, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
-                g.drawLine (ir.getCentreX(), ir.getY() - 1.0f, ir.getCentreX(), ir.getCentreY(), 1.8f);
+                auto col = on ? PluginFrame::violet() : dim;
+                auto c = r.reduced (1.0f);
+                if (on) { g.setColour (col.withAlpha (0.30f)); g.fillEllipse (c.expanded (1.5f)); }
+                g.setGradientFill (ColourGradient (col.brighter (0.25f), c.getCentreX(), c.getY(), col.darker (0.25f), c.getCentreX(), c.getBottom(), false));
+                g.fillEllipse (c.reduced (1.5f));
+                if (over) { g.setColour (Colours::white.withAlpha (0.12f)); g.fillEllipse (c.reduced (1.5f)); }
+                auto ir = c.reduced (10.0f);
+                Path p; p.addCentredArc (ir.getCentreX(), ir.getCentreY(), ir.getWidth() / 2, ir.getHeight() / 2, 0, 0.65f, MathConstants<float>::twoPi - 0.65f, true);
+                g.setColour (on ? Colours::white : Colours::white.withAlpha (0.8f));
+                g.strokePath (p, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+                g.drawLine (ir.getCentreX(), ir.getY() - 1.5f, ir.getCentreX(), ir.getCentreY() - 0.5f, 2.0f);
                 return;
             }
-            auto bg = on ? c.accent.withAlpha (0.85f) : c.bg0.withAlpha (over ? 0.9f : 0.7f);
-            if (down) bg = bg.brighter (0.1f);
-            g.setColour (bg); g.fillRoundedRectangle (r, 5.0f);
-            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (UI::crisp (r, 1.0f), 5.0f, 1.0f);
-            g.setColour (on ? Colours::white : c.text);
-            if (kind == arrowL || kind == arrowR)
+            if (kind == sidechain || kind == latency)                  // round chips
             {
-                auto cx = r.getCentreX(), cy = r.getCentreY();
-                Path t; if (kind == arrowL) t.addTriangle (cx + 3, cy - 4.5f, cx + 3, cy + 4.5f, cx - 3.5f, cy);
-                        else t.addTriangle (cx - 3, cy - 4.5f, cx - 3, cy + 4.5f, cx + 3.5f, cy);
-                g.fillPath (t);
+                g.setColour (PluginFrame::groupFill()); g.fillRoundedRectangle (r, r.getHeight() / 2);
+                g.setColour (over && kind == sidechain ? PluginFrame::cyan().withAlpha (0.7f) : PluginFrame::groupLine()); g.drawRoundedRectangle (r, r.getHeight() / 2, 1.0f);
+                auto tr = r.reduced (10.0f, 0.0f);
+                g.setFont (FontOptions (UI::fs (11.0f)));
+                g.setColour (dim);
+                auto pre = kind == sidechain ? String (CharPointer_UTF8 ("\xe2\x87\xa2 SC")) : String (CharPointer_UTF8 ("\xe2\x97\xb7"));
+                auto pw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f)), pre) + 6.0f;
+                g.drawText (pre, tr.removeFromLeft (pw), Justification::centredLeft, false);
+                g.setColour (kind == sidechain && ! on ? dim : (PluginFrame::grey() ? Colour (0xff005f82) : PluginFrame::cyan()));   // (darker on the light grey)
+                g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
+                g.drawText (label, tr, Justification::centredLeft, true);
                 return;
             }
-            g.setFont (FontOptions (UI::fs (kind == ab ? 11.5f : 11.0f), Font::bold));
-            auto tr = kind == ab ? r : r.reduced (8.0f, 0.0f);
-            if (kind == sidechain)
+            if (kind == track)
             {
-                auto d = tr.removeFromLeft (10.0f).withSizeKeepingCentre (8.0f, 8.0f);
-                g.setColour (dot ? dot() : c.text3); g.fillEllipse (d);
-                tr.removeFromLeft (6.0f);
-                g.setColour (on ? Colours::white : c.text);
+                if (over) { g.setColour (ink.withAlpha (0.06f)); g.fillRoundedRectangle (r, 8.0f); }
+                auto tr = r.reduced (8.0f, 0.0f);
+                auto sw = tr.removeFromLeft (8.0f).withSizeKeepingCentre (8.0f, 20.0f);
+                g.setColour (dot ? dot() : dim); g.fillRoundedRectangle (sw, 2.5f);
+                tr.removeFromLeft (8.0f);
+                auto ch = tr.removeFromRight (10.0f);
+                Path t; t.addTriangle (ch.getX() + 1, ch.getCentreY() - 2, ch.getRight() - 1, ch.getCentreY() - 2, ch.getCentreX(), ch.getCentreY() + 3);
+                g.setColour (dim); g.fillPath (t);
+                AttributedString a; a.append (label, FontOptions (UI::fs (12.5f), Font::bold), ink); a.append (sub, FontOptions (UI::fs (11.5f)), dim);
+                a.setJustification (Justification::centredLeft); a.setWordWrap (AttributedString::none);
+                TextLayout l; l.createLayout (a, 1000.0f);
+                Graphics::ScopedSaveState ss (g); g.reduceClipRegion (tr.toNearestInt());
+                l.draw (g, tr.withTrimmedRight (-1000.0f));
+                return;
+            }
+            // flat buttons inside a group
+            const bool accentOn = on && (kind == ab || kind == pin);
+            if (accentOn) { g.setColour (PluginFrame::cyan()); g.fillRoundedRectangle (r, 6.0f); }
+            else if (kind == text) { g.setColour (PluginFrame::fieldFill().brighter (over ? 0.06f : 0.0f)); g.fillRoundedRectangle (r, 6.0f); }
+            else if (over || down) { g.setColour (ink.withAlpha (down ? 0.16f : 0.09f)); g.fillRoundedRectangle (r, 6.0f); }
+            const auto col = accentOn ? Colours::white : (en ? ink : ink.withAlpha (0.35f));
+            g.setColour (col);
+            auto cx = r.getCentreX(), cy = r.getCentreY();
+            const PathStrokeType st (1.6f, PathStrokeType::curved, PathStrokeType::rounded);
+            switch (kind)
+            {
+                case arrowL: case arrowR:
+                {
+                    Path t; const float d = kind == arrowL ? -1.0f : 1.0f;
+                    t.startNewSubPath (cx - 2.0f * d, cy - 5.0f); t.lineTo (cx + 2.5f * d, cy); t.lineTo (cx - 2.0f * d, cy + 5.0f);
+                    g.strokePath (t, st); return;
+                }
+                case undo: case redo:
+                {
+                    // a hook arrow: down on the right, round over the top, the head pointing back (undo: left)
+                    const float d = kind == undo ? 1.0f : -1.0f;
+                    Path p; p.startNewSubPath (cx + 5.0f * d, cy + 5.0f);
+                    p.lineTo (cx + 5.0f * d, cy);
+                    p.quadraticTo (cx + 5.0f * d, cy - 4.0f, cx + 1.0f * d, cy - 4.0f);
+                    p.lineTo (cx - 3.0f * d, cy - 4.0f);
+                    g.strokePath (p, st);
+                    Path a; a.addTriangle (cx - 7.0f * d, cy - 4.0f, cx - 2.5f * d, cy - 7.5f, cx - 2.5f * d, cy - 0.5f);
+                    g.fillPath (a); return;
+                }
+                case star:
+                {
+                    Path p; p.addStar ({ cx, cy }, 5, 3.0f, 7.0f, 0.0f);
+                    if (on) { g.setColour (PluginFrame::violet()); g.fillPath (p); }
+                    else g.strokePath (p, PathStrokeType (1.3f, PathStrokeType::mitered));
+                    return;
+                }
+                case automate:
+                {
+                    g.drawEllipse (Rectangle<float> (cx - 6.0f, cy - 6.0f, 12.0f, 12.0f), 1.5f);
+                    g.fillEllipse (Rectangle<float> (cx - 2.0f, cy - 2.0f, 4.0f, 4.0f));
+                    for (auto [dx, dy] : { std::pair { 0.0f, -1.0f }, { 0.0f, 1.0f }, { -1.0f, 0.0f }, { 1.0f, 0.0f } })
+                        g.drawLine (cx + dx * 6.0f, cy + dy * 6.0f, cx + dx * 9.0f, cy + dy * 9.0f, 1.5f);
+                    return;
+                }
+                case pin:
+                {
+                    // a push pin, leaning
+                    Graphics::ScopedSaveState ss (g);
+                    g.addTransform (AffineTransform::rotation (0.6f, cx, cy));
+                    Path p;
+                    p.addRoundedRectangle (cx - 3.0f, cy - 7.5f, 6.0f, 6.0f, 1.5f);
+                    p.addRoundedRectangle (cx - 6.0f, cy - 2.0f, 12.0f, 2.5f, 1.2f);
+                    g.fillPath (p);
+                    g.drawLine (cx, cy + 0.5f, cx, cy + 7.5f, 1.5f);
+                    return;
+                }
+                case more:
+                    for (int i = -1; i <= 1; ++i) g.fillEllipse (cx + (float) i * 5.0f - 1.5f, cy - 1.5f, 3.0f, 3.0f);
+                    return;
+                default: break;
             }
             if (kind == text)
             {
-                // a little chevron on the right: it is a menu
+                auto tr = r.reduced (10.0f, 0.0f);
                 auto ch = tr.removeFromRight (10.0f);
                 Path t; t.addTriangle (ch.getX() + 1, ch.getCentreY() - 2, ch.getRight() - 1, ch.getCentreY() - 2, ch.getCentreX(), ch.getCentreY() + 3);
-                g.setColour (c.text3); g.fillPath (t);
-                g.setColour (c.text);
+                g.setColour (dim); g.fillPath (t);
+                g.setColour (ink); g.setFont (FontOptions (UI::fs (12.5f)));
+                auto w = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f)), label);
+                auto textR = tr.withTrimmedRight (modified ? 14.0f : 4.0f);
+                g.drawText (label, textR, Justification::centredLeft, true);
+                if (modified)
+                {
+                    auto x = jmin (textR.getX() + w + 6.0f, textR.getRight() + 4.0f);
+                    g.setColour (PluginFrame::violet()); g.fillEllipse (x, cy - 3.0f, 6.0f, 6.0f);
+                }
+                return;
             }
-            g.drawText (label, tr, kind == ab ? Justification::centred : Justification::centredLeft, true);
+            g.setFont (FontOptions (UI::fs (kind == copy ? 11.0f : 12.5f), kind == ab ? Font::bold : Font::plain));
+            if (kind == copy && ! accentOn) g.setColour (dim);
+            g.drawText (label, r, Justification::centred, false);
         }
     };
 
     te::Plugin& plugin;
     Component& editor;
     te::ExternalPlugin* ext = nullptr;
-    HeaderButton power { HeaderButton::power }, presetB { HeaderButton::text, "Default" }, prevB { HeaderButton::arrowL }, nextB { HeaderButton::arrowR },
-                 aB { HeaderButton::ab, "A" }, bB { HeaderButton::ab, "B" }, moreB { HeaderButton::ab, String (CharPointer_UTF8 ("\xe2\x8b\xaf")) }, scB { HeaderButton::sidechain, "Side chain: off" };
-    // dry / wet: a pill that fills with the wet amount
-    struct MixPill : public Component, public SettableTooltipClient
+    AudioPluginInstance* instance = nullptr;
+    HeaderButton power { HeaderButton::power }, trackB { HeaderButton::track }, presetB { HeaderButton::text, "Default" },
+                 prevB { HeaderButton::arrowL }, nextB { HeaderButton::arrowR }, starB { HeaderButton::star },
+                 aB { HeaderButton::ab, "A" }, bB { HeaderButton::ab, "B" }, copyB { HeaderButton::copy, String (CharPointer_UTF8 ("A\xe2\x86\x92" "B")) },
+                 undoB { HeaderButton::undo }, redoB { HeaderButton::redo },
+                 scB { HeaderButton::sidechain, "off" }, latB { HeaderButton::latency, "0 ms" },
+                 autoB { HeaderButton::automate }, pinB { HeaderButton::pin }, moreB { HeaderButton::more };
+    Array<Rectangle<int>> groups;
+    Rectangle<int> sepX;
+
+    // dry / wet: a ring knob with its value beside it
+    struct MixKnob : public Component, public SettableTooltipClient
     {
         float value = 1.0f, startValue = 1.0f;
         std::function<void()> onStart;
@@ -285,15 +456,22 @@ private:
         void set (float v) { v = jlimit (0.0f, 1.0f, v); if (v != value) { value = v; if (onChange) onChange (v); repaint(); } }
         void paint (Graphics& g) override
         {
-            auto& c = P();
-            auto r = getLocalBounds().toFloat().reduced (0.5f);
-            g.setColour (c.bg0.withAlpha (0.8f)); g.fillRoundedRectangle (r, 5.0f);
-            { Graphics::ScopedSaveState ss (g);
-              Path clip; clip.addRoundedRectangle (r, 5.0f); g.reduceClipRegion (clip);
-              g.setColour (c.accent.withAlpha (0.55f)); g.fillRect (r.withWidth (r.getWidth() * value)); }
-            g.setColour (Colours::black.withAlpha (0.35f)); g.drawRoundedRectangle (UI::crisp (r, 1.0f), 5.0f, 1.0f);
-            g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-            g.drawText ("Mix " + String (roundToInt (value * 100.0f)) + "%", r, Justification::centred);
+            auto r = getLocalBounds().toFloat();
+            auto k = r.removeFromLeft (30.0f).withSizeKeepingCentre (30.0f, 30.0f).reduced (2.0f);
+            // (angles clockwise from 12 o'clock: from 7:30 round to 4:30)
+            const float a0 = -MathConstants<float>::pi * 0.75f, span = MathConstants<float>::pi * 1.5f;
+            Path bgA; bgA.addCentredArc (k.getCentreX(), k.getCentreY(), k.getWidth() / 2 - 1.5f, k.getHeight() / 2 - 1.5f, 0, a0, a0 + span, true);
+            g.setColour (PluginFrame::groupLine()); g.strokePath (bgA, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+            if (value > 0.001f)
+            {
+                Path vA; vA.addCentredArc (k.getCentreX(), k.getCentreY(), k.getWidth() / 2 - 1.5f, k.getHeight() / 2 - 1.5f, 0, a0, a0 + span * value, true);
+                g.setColour (PluginFrame::cyan()); g.strokePath (vA, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+            }
+            r.removeFromLeft (7.0f);
+            g.setColour (PluginFrame::dim()); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
+            g.drawText ("MIX", r.removeFromTop (r.getHeight() / 2).withTrimmedTop (2.0f), Justification::bottomLeft, false);
+            g.setColour (PluginFrame::ink()); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
+            g.drawText (String (roundToInt (value * 100.0f)) + "%", r.withTrimmedBottom (2.0f), Justification::topLeft, false);
         }
         void mouseDown (const MouseEvent&) override { startValue = value; if (onStart) onStart(); }
         void mouseDrag (const MouseEvent& e) override
@@ -304,19 +482,35 @@ private:
         void mouseDoubleClick (const MouseEvent&) override { if (onStart) onStart(); set (1.0f); }
         void mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w) override { set (value + (w.deltaY > 0 ? 0.05f : -0.05f)); }
     } mix;
-    Rectangle<int> latencyArea;
-    int latencySamples = 0;
+    int latencySamples = -1;
     String presetName { "Default" };
     MemoryBlock abState[2];
     int abSlot = 0;
+    std::atomic<bool> changedSinceLoad { false };
+    std::atomic<uint32> ignoreChangesUntil { 0 };
+
+    // a parameter moved: the preset name gets its "changed" dot (not while a preset / A-B state is being loaded)
+    void audioProcessorParameterChanged (AudioProcessor*, int, float) override
+    {
+        if (Time::getMillisecondCounter() > ignoreChangesUntil.load()) changedSinceLoad = true;
+    }
+    void audioProcessorChanged (AudioProcessor*, const ChangeDetails&) override {}
+    void loaded() { ignoreChangesUntil = Time::getMillisecondCounter() + 400; changedSinceLoad = false; }
 
     void timerCallback() override
     {
-        // follow changes made elsewhere (bypass from the mixer, latency, side chain)
+        // follow changes made elsewhere (bypass from the mixer, latency, side chain, undo)
         auto lat = ext != nullptr && ext->getAudioPluginInstance() != nullptr ? ext->getAudioPluginInstance()->getLatencySamples() : 0;
-        if (lat != latencySamples) { latencySamples = lat; resized(); repaint(); }
+        if (lat != latencySamples) { latencySamples = lat; updateLabels(); resized(); }
         updateLabels();
-        power.repaint();
+        for (auto* b : { &power, &presetB, &undoB, &redoB, &pinB, &starB }) b->repaint();
+    }
+
+    bool undoIsOurs (bool redo) const
+    {
+        auto& um = plugin.edit.getUndoManager();
+        if (redo ? ! um.canRedo() : ! um.canUndo()) return false;
+        return (redo ? um.getRedoDescription() : um.getUndoDescription()).startsWith (plugin.getName() + ":");
     }
 
     void updateLabels()
@@ -324,22 +518,117 @@ private:
         power.lit = [this] { return plugin.isEnabled(); };
         aB.lit = [this] { return abSlot == 0; };
         bB.lit = [this] { return abSlot == 1; };
+        pinB.lit = [this] { return isPinned(); };
+        starB.lit = [this] { return isFavourite (presetName); };
+        undoB.enabledFn = [this] { return undoIsOurs (false); };
+        redoB.enabledFn = [this] { return undoIsOurs (true); };
+        undoB.setTooltip (undoIsOurs (false) ? "Undo " + plugin.edit.getUndoManager().getUndoDescription().fromFirstOccurrenceOf (": ", false, false) : String ("Undo (this plugin's changes only)"));
+        redoB.setTooltip (undoIsOurs (true) ? "Redo " + plugin.edit.getUndoManager().getRedoDescription().fromFirstOccurrenceOf (": ", false, false) : String ("Redo (this plugin's changes only)"));
+        copyB.label = String (abSlot == 0 ? "A" : "B") + String (CharPointer_UTF8 ("\xe2\x86\x92")) + String (abSlot == 0 ? "B" : "A");
         presetB.label = presetName;
+        presetB.modified = changedSinceLoad.load();
+        if (auto* t = plugin.getOwnerTrack())
+        {
+            auto list = userPlugins (*t);
+            auto idx = list.indexOf (&plugin);
+            trackB.label = t->getName();
+            trackB.sub = idx >= 0 ? String (CharPointer_UTF8 (" \xc2\xb7 slot ")) + String (idx + 1) + " of " + String (list.size()) : String();
+            trackB.dot = [this] { auto* tt = plugin.getOwnerTrack(); return tt != nullptr && ! tt->getColour().isTransparent() ? tt->getColour() : P().accent; };
+            trackB.repaint();
+        }
+        if (ext != nullptr)
+        {
+            const double rate = jmax (1.0, plugin.edit.engine.getDeviceManager().getSampleRate());
+            const double ms = jmax (0, latencySamples) * 1000.0 / rate;
+            latB.label = (ms < 0.05 ? String ("0") : String (ms, ms < 10.0 ? 1 : 0)) + " ms";
+            latB.setTooltip ("Latency: " + String (jmax (0, latencySamples)) + " samples (made up for automatically)");
+            latB.repaint();
+        }
         if (plugin.canSidechain())
         {
             auto id = plugin.getSidechainSourceID();
             te::Track* src = nullptr;
             for (auto t : te::getAudioTracks (plugin.edit)) if (t->itemID == id) src = t;
-            scB.label = src != nullptr ? "SC: " + src->getName() : String ("Side chain: off");
+            scB.label = src != nullptr ? src->getName() : String ("off");
             scB.lit = [this] { return plugin.getSidechainSourceID().isValid(); };
-            scB.dot = [this]
-            {
-                for (auto t : te::getAudioTracks (plugin.edit)) if (t->itemID == plugin.getSidechainSourceID()) return t->getColour().isTransparent() ? P().accent : t->getColour();
-                return P().text3;
-            };
             scB.repaint();
         }
-        presetB.repaint();
+        presetB.repaint(); copyB.repaint();
+    }
+
+    // the plugins a person put on the track (not the track's own volume / meter)
+    static Array<te::Plugin*> userPlugins (te::Track& t)
+    {
+        Array<te::Plugin*> out;
+        for (auto* p : t.pluginList)
+            if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr)
+                out.add (p);
+        return out;
+    }
+
+    void showTrackMenu()
+    {
+        auto* t = plugin.getOwnerTrack();
+        if (t == nullptr) return;
+        PopupMenu m;
+        m.addSectionHeader (t->getName());
+        int i = 0;
+        for (auto* p : userPlugins (*t))
+        {
+            ++i;
+            te::Plugin::Ptr pp (p);
+            m.addItem (String (i) + "   " + p->getDisplayName() + (p->isEnabled() ? String() : String ("  (off)")), true, p == &plugin,
+                       [pp] { if (pp->windowState != nullptr) pp->showWindowExplicitly(); });
+        }
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&trackB));
+    }
+
+    // ---- favourite presets (kept per plugin type)
+    String favKey() const { return ext != nullptr ? "presetFavourites." + String::toHexString (ext->desc.createIdentifierString().hashCode64()) : String(); }
+    StringArray favourites() const { return StringArray::fromTokens (Settings::get().getValue (favKey()), "\n", {}); }
+    bool isFavourite (const String& n) const { return ext != nullptr && favourites().contains (n); }
+    void toggleFavourite()
+    {
+        if (ext == nullptr) return;
+        auto f = favourites();
+        if (f.contains (presetName)) f.removeString (presetName); else f.add (presetName);
+        f.removeEmptyStrings();
+        Settings::get().setValue (favKey(), f.joinIntoString ("\n"));
+        starB.repaint();
+    }
+
+    void showAutomateMenu()
+    {
+        if (! automateParam) return;
+        PopupMenu m;
+        auto last = lastTouchedParam ? lastTouchedParam() : nullptr;
+        if (last != nullptr && last->getPlugin() == &plugin)
+        {
+            m.addItem ("Last moved: " + last->getParameterName(), [last] { automateParam (last); });
+            m.addSeparator();
+        }
+        int n = 0;
+        PopupMenu all;
+        for (auto* prm : plugin.getAutomatableParameters())
+        {
+            if (++n > 200) break;
+            te::AutomatableParameter::Ptr pp (prm);
+            all.addItem (prm->getParameterName(), [pp] { automateParam (pp); });
+        }
+        if (n == 0) m.addItem ("This plugin has no parameters to automate", false, false, [] {});
+        else if (last == nullptr || last->getPlugin() != &plugin) { m.addSectionHeader ("Move a control in the plugin, or pick one:"); m.addSubMenu ("All parameters", all); }
+        else m.addSubMenu ("All parameters", all);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&autoB));
+    }
+
+    void copyAB()
+    {
+        if (ext == nullptr) return;
+        auto* pi = ext->getAudioPluginInstance();
+        if (pi == nullptr) return;
+        pi->getStateInformation (abState[1 - abSlot]);
+        copyB.label = "Copied"; copyB.repaint();
+        Timer::callAfterDelay (900, [sp = SafePointer<PluginFrame> (this)] { if (sp != nullptr) sp->updateLabels(); });
     }
 
     // ---- presets
@@ -349,6 +638,15 @@ private:
         PopupMenu m;
         auto& d = ext->desc;
         auto user = PluginPresets::list (d);
+        {
+            auto fav = favourites();
+            bool any = false;
+            for (auto f : user) if (fav.contains (f.getFileNameWithoutExtension()))
+            {
+                if (! any) { m.addSectionHeader (String (CharPointer_UTF8 ("â Favourites"))); any = true; }
+                m.addItem (f.getFileNameWithoutExtension(), true, f.getFileNameWithoutExtension() == presetName, [this, f] { loadPresetFile (f); });
+            }
+        }
         if (! user.isEmpty())
         {
             m.addSectionHeader ("Your presets");
@@ -361,7 +659,7 @@ private:
             for (int i = 0; i < jmin (n, 512); ++i)
                 factory.addItem (ext->getProgramName (i).isNotEmpty() ? ext->getProgramName (i) : "Program " + String (i + 1),
                                  [this, i] { plugin.edit.getUndoManager().beginNewTransaction (plugin.getName() + ": preset");
-                                             ext->setCurrentProgram (i, true); presetName = ext->getProgramName (i); updateLabels(); });
+                                             loaded(); ext->setCurrentProgram (i, true); presetName = ext->getProgramName (i); loaded(); updateLabels(); });
             m.addSubMenu ("Factory presets", factory);
         }
         m.addSeparator();
@@ -387,7 +685,8 @@ private:
     void loadPresetFile (const File& f)
     {
         plugin.edit.getUndoManager().beginNewTransaction (plugin.getName() + ": preset");
-        if (PluginPresets::load (*ext, f)) { presetName = f.getFileNameWithoutExtension(); mix.value = ext->wetGain != nullptr ? ext->wetGain->getCurrentValue() : 1.0f; mix.repaint(); updateLabels(); }
+        loaded();
+        if (PluginPresets::load (*ext, f)) { loaded(); presetName = f.getFileNameWithoutExtension(); mix.value = ext->wetGain != nullptr ? ext->wetGain->getCurrentValue() : 1.0f; mix.repaint(); updateLabels(); }
     }
 
     void savePresetAs()
@@ -402,7 +701,7 @@ private:
             if (r == 1 && sp != nullptr && name.isNotEmpty())
             {
                 PluginPresets::save (*ext, PluginPresets::dirFor (ext->desc).getChildFile (name + ".maxpreset"));
-                presetName = name; updateLabels();
+                presetName = name; changedSinceLoad = false; updateLabels();
             }
         }), true);
     }
@@ -422,7 +721,9 @@ private:
         if (n > 1)
         {
             auto i = (ext->getCurrentProgram() + dir + n) % n;
+            loaded();
             ext->setCurrentProgram (i, true);
+            loaded();
             presetName = ext->getProgramName (i);
             updateLabels();
         }
@@ -435,7 +736,7 @@ private:
             plugin.edit.getUndoManager().beginNewTransaction (plugin.getName() + ": reset");
             for (auto* prm : pi->getParameters()) prm->setValueNotifyingHost (prm->getDefaultValue());
             ext->flushPluginStateToValueTree();
-            presetName = "Default"; updateLabels();
+            presetName = "Default"; loaded(); updateLabels();
         }
     }
 
@@ -446,6 +747,7 @@ private:
         auto* pi = ext->getAudioPluginInstance();
         if (pi == nullptr) return;
         pi->getStateInformation (abState[abSlot]);
+        ignoreChangesUntil = Time::getMillisecondCounter() + 400;
         if (abState[slot].getSize() > 0) pi->setStateInformation (abState[slot].getData(), (int) abState[slot].getSize());
         else abState[slot] = abState[abSlot];          // first time: B starts as a copy of A
         abSlot = slot;
@@ -529,7 +831,12 @@ public:
     {
         if (auto* pi = p.getAudioPluginInstance()) { instance = pi; pi->addListener (this); }
     }
-    ~PluginParamUndo() override { if (instance != nullptr) instance->removeListener (this); }
+    ~PluginParamUndo() override
+    {
+        if (instance == nullptr) return;
+        if (auto ext = dynamic_cast<te::ExternalPlugin*> (plugin.get()); ext != nullptr && ext->getAudioPluginInstance() == instance)
+            instance->removeListener (this);
+    }
 
 private:
     struct Change : public UndoableAction
@@ -600,7 +907,8 @@ public:
     void timerCallback() override
     {
         // over Max Studio while it is in front (Settings > Plugins: can be switched off)
-        auto front = Process::isForegroundProcess() && Settings::get().getBoolValue ("plugins.onTop", true);
+        auto front = (bool) plugin.state.getProperty ("maxPinned", false)
+                     || (Process::isForegroundProcess() && Settings::get().getBoolValue ("plugins.onTop", true));
         if (front != isAlwaysOnTop()) setAlwaysOnTop (front);
     }
 
