@@ -925,4 +925,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   <proyekt>/Peaks dan fayli o'chirilgan yoki proyekt endi ishlatmaydigan peak'lar, Max Studio/Peaks dan fayli yo'qlari va eski
   formatdagilar o'chiriladi; engine eskizlari 30 kun ishlatilmasa ishga tushishda o'chiriladi. Self-test: 2 -> 1 -> 0.
   Quick FX tugmasi B dizaynida (Quick Actions ham shu uslubda, ▶ belgisi bilan).
+- 2026-11-06: Foydalanuvchi bergan YouTube videosi (17 daqiqa, touchscreen'li noutbukdagi DAW obzori) Chrome orqali kadrma-kadr
+  (~35 kadr) o'rganildi; funksiyalar TODO 105-115 ga yozildi.
 

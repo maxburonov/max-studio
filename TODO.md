@@ -291,3 +291,15 @@
 102. [x] Peak fayllari proyekt papkasida (<proyekt>/Peaks); saqlanmagan proyektda Max Studio/Peaks, saqlangach proyektga o'tadi.
 103. [x] Menyulardagi buzilgan "…" belgilari (UTF-8 noto'g'ri yozilgan 6 joy) tuzatildi.
 104. [x] O'chirilgan / proyektda ishlatilmay qolgan fayllarning waveform keshi avtomatik o'chiriladi (proyekt Peaks va umumiy kesh); engine'ning eski (30 kun) eskizlari ham.
+105. [ ] (video o'rganildi: touchscreen'li DAW obzori) Yagona Browser: bitta qidiruv instrumentlar, effektlar, plugin presetlari, loop / one-shot, MIDI akkord fayllari va foydalanuvchi papkalari bo'yicha; "Relevance" saralash, turi bo'yicha rangli ikonka; chap ustun: All / Loops & One-Shots / Instruments / Effects / Plug-in Presets / Sound Library / Locations; Loops | One-Shots filtri; teglar bo'yicha "dark lofi piano" kabi qidiruv.
+106. [ ] Browser elementining o'ng tugma menyusi: yangi trek bilan, playhead'ga qo'yish, Sampler (xromatik / optimallashtirilgan) yoki Drum Machine bilan trek, Find Similar, Favorites, Rename, Delete, Show in Finder, Info.
+107. [ ] Bir nechta sample'ni sudrab tashlab: avtomatik drum kit (pad'larga) yoki xromatik sampler trek.
+108. [ ] Browser pastida preview qatori: waveform, uzunlik, BPM, taktlar, tonallik; MIDI akkord fayllarida akkord nomlari.
+109. [ ] Stem Splitter: 6 stem (Vocals, Drums, Bass, Guitar, Piano, Other) + barabanlarni Kick / Snare / Hi-Hat / Toms / Cymbals ga ajratish, papka-stack'larga, tanlanmaganlardan submix.
+110. [ ] Avtomatsiya nuqtalarida qiymat yozuvlari (-5.0 dB, +3.3 ...).
+111. [ ] Max Remix FX: XY filtr (cutoff / rezonans), reverse, vinyl/scratch, tape stop, gate, downsampler — bir oynada.
+112. [ ] Ekran klaviaturasi + akkord pad'lari (ildiz x akkord turi to'ri; 5 / 7 / Sus / Dim / Alt rejimlari, Sustain, velocity, mod / pitch polosalari) — sensorli ekranga mos.
+113. [ ] Max Sampler (bitta sample pleyer): Play / Motion / Trim, A-D manbalar, tezlik, pan, sozlash.
+114. [ ] Kanal yo'lida EQ egri chizig'ining kichik ko'rinishi, plugin nomlari rangli "chip"lar.
+115. [ ] Klavish buyruqlari varag'i (shortcut cheat sheet) oynasi.
+
