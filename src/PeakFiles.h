@@ -1,0 +1,215 @@
+#pragma once
+#include "Common.h"
+
+//==============================================================================
+// Peak files (as Reaper's .reapeaks): every audio file's waveform is worked out once, in the background, and kept on
+// disk (Max Studio/Peaks/<name>-<key>.maxpeaks). Four levels of min / max (64, 512, 4096 and 32768 samples a peak),
+// so drawing at any zoom reads a handful of numbers a pixel - nothing is worked out again on zoom in or out.
+namespace Peaks
+{
+    constexpr int numLevels = 4;
+    constexpr int spp[numLevels] = { 64, 512, 4096, 32768 };
+
+    struct Data
+    {
+        int numChannels = 1;
+        double sampleRate = 44100.0;
+        int64 length = 0;
+        // [level][channel] interleaved min,max as int16
+        std::vector<int16> mm[numLevels][2];
+
+        int64 count (int level) const { return (int64) mm[level][0].size() / 2; }
+
+        // min / max of [t0, t1) seconds on a channel; false when nothing fits
+        bool getMinMax (double t0, double t1, int ch, float& mn, float& mx) const
+        {
+            ch = jlimit (0, numChannels - 1, ch);
+            const double s0 = t0 * sampleRate, s1 = t1 * sampleRate, span = s1 - s0;
+            int lv = 0;
+            while (lv + 1 < numLevels && (double) spp[lv + 1] <= span) ++lv;
+            const auto& v = mm[lv][ch];
+            const int64 n = count (lv);
+            if (n <= 0) return false;
+            int64 a = (int64) std::floor (s0 / spp[lv]), b = (int64) std::ceil (s1 / spp[lv]);
+            a = jlimit ((int64) 0, n - 1, a); b = jlimit (a + 1, n, b);
+            int lo = 32767, hi = -32768;
+            for (int64 i = a; i < b; ++i) { lo = jmin (lo, (int) v[(size_t) (i * 2)]); hi = jmax (hi, (int) v[(size_t) (i * 2 + 1)]); }
+            mn = (float) lo / 32767.0f; mx = (float) hi / 32767.0f;
+            return true;
+        }
+    };
+
+    class Cache : private Thread
+    {
+    public:
+        static Cache& get() { static Cache c; return c; }
+
+        // ready peaks of the file, or nullptr (then they are being made; onReady is called when they are)
+        std::shared_ptr<const Data> find (const File& f, AudioFormatManager& formats)
+        {
+            if (! f.existsAsFile()) return nullptr;
+            const auto key = keyOf (f);
+            {
+                const ScopedLock sl (lock);
+                if (auto it = ready.find (key); it != ready.end()) return it->second;
+                if (failed.count (key) > 0) return nullptr;
+                for (auto& j : queue) if (j.key == key) return nullptr;
+                if (key == busyKey) return nullptr;
+                queue.push_back ({ key, f, &formats });
+            }
+            notify();
+            return nullptr;
+        }
+        std::function<void()> onReady;              // (message thread)
+        std::atomic<uint32> generation { 0 };      // goes up whenever a file's peaks become ready
+
+        static File folder()
+        {
+            auto d = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("Peaks");
+            d.createDirectory();
+            return d;
+        }
+        // (for tests) make the peaks now, on this thread
+        std::shared_ptr<const Data> makeNow (const File& f, AudioFormatManager& formats)
+        {
+            auto d = build (f, formats, keyOf (f));
+            if (d != nullptr) { const ScopedLock sl (lock); ready[keyOf (f)] = d; }
+            return d;
+        }
+
+    private:
+        struct Job { String key; File file; AudioFormatManager* formats; };
+        CriticalSection lock;
+        std::map<String, std::shared_ptr<const Data>> ready;
+        std::set<String> failed;
+        std::deque<Job> queue;
+        String busyKey;
+
+        Cache() : Thread ("Max Studio peaks") { startThread (Thread::Priority::low); }
+        ~Cache() override { stopThread (4000); }
+
+        static String keyOf (const File& f)
+        {
+            return f.getFileNameWithoutExtension().retainCharacters ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-").substring (0, 40)
+                   + "-" + String::toHexString ((f.getFullPathName() + "|" + String (f.getSize()) + "|" + String (f.getLastModificationTime().toMilliseconds())).hashCode64());
+        }
+
+        void run() override
+        {
+            while (! threadShouldExit())
+            {
+                Job job;
+                {
+                    const ScopedLock sl (lock);
+                    if (! queue.empty()) { job = queue.front(); queue.pop_front(); busyKey = job.key; }
+                }
+                if (job.formats == nullptr) { wait (500); continue; }
+                auto d = build (job.file, *job.formats, job.key);
+                {
+                    const ScopedLock sl (lock);
+                    busyKey = {};
+                    if (d != nullptr) ready[job.key] = d; else failed.insert (job.key);
+                }
+                if (d != nullptr)
+                {
+                    ++generation;
+                    MessageManager::callAsync ([] { if (auto& f = Cache::get().onReady) f(); });
+                }
+            }
+        }
+
+        std::shared_ptr<const Data> build (const File& f, AudioFormatManager& formats, const String& key)
+        {
+            auto pf = folder().getChildFile (key + ".maxpeaks");
+            if (auto d = load (pf)) return d;
+            std::unique_ptr<AudioFormatReader> rd (formats.createReaderFor (f));
+            if (rd == nullptr || rd->lengthInSamples <= 0) return nullptr;
+            auto d = std::make_shared<Data>();
+            d->numChannels = (int) jlimit (1u, 2u, rd->numChannels);
+            d->sampleRate = rd->sampleRate > 0 ? rd->sampleRate : 44100.0;
+            d->length = rd->lengthInSamples;
+            const int block = spp[0] * 2048;
+            AudioBuffer<float> buf ((int) jmax (1u, rd->numChannels), block);
+            const int64 n0 = (d->length + spp[0] - 1) / spp[0];
+            for (int c = 0; c < d->numChannels; ++c) d->mm[0][c].resize ((size_t) n0 * 2);
+            int64 pos = 0, peak = 0;
+            while (pos < d->length)
+            {
+                if (threadShouldExit() && Thread::getCurrentThread() == this) return nullptr;
+                const int num = (int) jmin ((int64) block, d->length - pos);
+                rd->read (&buf, 0, num, pos, true, true);
+                for (int s = 0; s < num; s += spp[0], ++peak)
+                {
+                    const int e = jmin (num, s + spp[0]);
+                    for (int c = 0; c < d->numChannels; ++c)
+                    {
+                        const float* p = buf.getReadPointer (jmin (c, buf.getNumChannels() - 1));
+                        float lo = p[s], hi = p[s];
+                        for (int i = s + 1; i < e; ++i) { lo = jmin (lo, p[i]); hi = jmax (hi, p[i]); }
+                        d->mm[0][c][(size_t) (peak * 2)]     = (int16) jlimit (-32767, 32767, (int) std::floor (lo * 32767.0f));
+                        d->mm[0][c][(size_t) (peak * 2 + 1)] = (int16) jlimit (-32767, 32767, (int) std::ceil (hi * 32767.0f));
+                    }
+                }
+                pos += num;
+            }
+            for (int lv = 1; lv < numLevels; ++lv)
+            {
+                const int k = spp[lv] / spp[lv - 1];
+                const int64 nPrev = d->count (lv - 1), n = (nPrev + k - 1) / k;
+                for (int c = 0; c < d->numChannels; ++c)
+                {
+                    auto& src = d->mm[lv - 1][c]; auto& dst = d->mm[lv][c];
+                    dst.resize ((size_t) n * 2);
+                    for (int64 i = 0; i < n; ++i)
+                    {
+                        int lo = 32767, hi = -32768;
+                        for (int64 j = i * k; j < jmin (nPrev, (i + 1) * k); ++j) { lo = jmin (lo, (int) src[(size_t) (j * 2)]); hi = jmax (hi, (int) src[(size_t) (j * 2 + 1)]); }
+                        dst[(size_t) (i * 2)] = (int16) lo; dst[(size_t) (i * 2 + 1)] = (int16) hi;
+                    }
+                }
+            }
+            save (pf, *d);
+            return d;
+        }
+
+        static void save (const File& pf, const Data& d)
+        {
+            auto tmp = pf.getSiblingFile (pf.getFileName() + ".part");
+            {
+                FileOutputStream out (tmp);
+                if (! out.openedOk()) return;
+                out.truncate();
+                out.write ("MXPK", 4); out.writeInt (1);
+                out.writeInt (d.numChannels); out.writeDouble (d.sampleRate); out.writeInt64 (d.length);
+                for (int lv = 0; lv < numLevels; ++lv)
+                {
+                    out.writeInt64 (d.count (lv));
+                    for (int c = 0; c < d.numChannels; ++c) out.write (d.mm[lv][c].data(), d.mm[lv][c].size() * sizeof (int16));
+                }
+            }
+            tmp.moveFileTo (pf);
+        }
+        static std::shared_ptr<const Data> load (const File& pf)
+        {
+            if (! pf.existsAsFile()) return nullptr;
+            FileInputStream in (pf);
+            if (! in.openedOk()) return nullptr;
+            char magic[4] {};
+            if (in.read (magic, 4) != 4 || std::memcmp (magic, "MXPK", 4) != 0 || in.readInt() != 1) return nullptr;
+            auto d = std::make_shared<Data>();
+            d->numChannels = jlimit (1, 2, in.readInt()); d->sampleRate = in.readDouble(); d->length = in.readInt64();
+            for (int lv = 0; lv < numLevels; ++lv)
+            {
+                const int64 n = in.readInt64();
+                if (n < 0 || n > (int64) 1 << 30) return nullptr;
+                for (int c = 0; c < d->numChannels; ++c)
+                {
+                    d->mm[lv][c].resize ((size_t) n * 2);
+                    const auto bytes = (int) (n * 2 * (int64) sizeof (int16));
+                    if (in.read (d->mm[lv][c].data(), bytes) != bytes) return nullptr;
+                }
+            }
+            return d;
+        }
+    };
+}

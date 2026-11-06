@@ -278,8 +278,8 @@
 89. [x] Master: PEAK / TRUE PK ... PLR ustuni olib tashlandi; trek kanalidagidek ikki tomonda ikki xil o'lchov: chapda peak (dBFS), o'ngda loudness (M + S, LUFS shkala, target chizig'i); M / AB yuqori qatorda.
 90. [x] Max Compressor (oldin "Max Magic Comp" deb atalgan; SLIMZ Chain uslubida): bitta AMOUNT (threshold -36*Amount, ratio Auto 1.5..8 yoki 2-20:1, tezlik xarakterdan), FET / Opto / Tube / Bus / Clean (Plugin Lab o'lchovlari), Soft Knee, Auto Makeup, SC HP, Output, Mix, presetlar, A/B; grafikda daraja + threshold (sichqoncha bilan suriladi) + tepadan GR. Self-test: statik egri 9.07 dB (9.0), xarakter tezligi, Tube h2 -48 dB, mono.
 91. [x] Max Compressor grafigi: Max AI Studio'dagidek oyna-simmetrik peak ustunlari (kirgan xira, chiqqan moviy, threshold'dan oshgan qismi oq, jimlik = ingichka chiziq), threshold chizig'i (suriladi), tepadan GR.
-92. [ ] Waveform peak fayllari (Reaper .reapeaks kabi): bir marta hisoblab diskka saqlash, har zoomda qayta o'qimaslik; ko'p darajali (mipmap) min/max.
-93. [ ] Collect: proyektda ishlatilgan, boshqa papkadagi fayllarni proyekt papkasiga yig'ish (saqlashda / menyudan).
-94. [ ] Render oynasidagi waveform = umumiy (treklardagi) silliq waveform.
+92. [x] Waveform peak fayllari (Reaper .reapeaks kabi): bir marta hisoblab diskka saqlash, har zoomda qayta o'qimaslik; ko'p darajali (mipmap) min/max.
+93. [x] Collect: proyektda ishlatilgan, boshqa papkadagi fayllarni proyekt papkasiga yig'ish (saqlashda / menyudan).
+94. [x] Render oynasidagi waveform = umumiy (treklardagi) silliq waveform.
 95. [ ] Cmd+Shift+R Render oynasini mukammallashtirish.
 96. [ ] DAW tezligiga xalaqit beradigan muammolarni topib yechish (profil: chizish, taymerlar, audio thread).

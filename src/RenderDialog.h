@@ -28,7 +28,7 @@ namespace RenderView
     // receives every block the renderer writes and keeps min / max per column
     struct Wave : public AudioFormatWriter::ThreadedWriter::IncomingDataReceiver
     {
-        static constexpr int bins = 900;
+        static constexpr int bins = 4096;                     // fine enough for a Retina-wide window
         std::atomic<float> lo[2][bins], hi[2][bins];          // per channel (left / right; mono uses 0)
         std::atomic<float> rmsSq[2][bins];                    // mean square per column (the solid inner part)
         std::atomic<int> binCount[bins];
@@ -106,8 +106,8 @@ namespace RenderView
         void paint (Graphics& g) override
         {
             // a calm, neutral studio look whatever the theme: charcoal, one accent, monospaced numbers
-            const Colour bg (0xff1c1c1c), panel (0xff151515), line (0xff2f2f2f), grid (0xff252525), txt (0xffe9eaec),
-                         txt2 (0xff9e9e9e), txt3 (0xff666666), acc (0xff3b8eea), ok (0xff34c76f), warn (0xffe6a92e), clip (0xffe5484d);
+            const Colour bg (0xff111318), panel (0xff0b0c10), line (0xff262a33), grid (0xff1a1d24), txt (0xffe9edf3),
+                         txt2 (0xff9aa0ae), txt3 (0xff5c6272), acc (0xff5aa8ff), ok (0xff34c76f), warn (0xffe6a92e), clip (0xffe5484d);
             g.fillAll (bg);
             const auto mono = Font (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (15.0f), Font::plain));
             auto r = getLocalBounds().reduced (28, 22).toFloat();
@@ -134,8 +134,8 @@ namespace RenderView
             auto area = r.removeFromTop (r.getHeight() - 150.0f);
             auto meters = area.removeFromRight (86.0f);
             area.removeFromRight (14.0f);
-            g.setColour (panel); g.fillRoundedRectangle (area, 6.0f);
-            g.setColour (line); g.drawRoundedRectangle (area.reduced (0.5f), 6.0f, 1.0f);
+            g.setColour (panel); g.fillRoundedRectangle (area, 12.0f);
+            g.setColour (line); g.drawRoundedRectangle (area.reduced (0.5f), 12.0f, 1.0f);
             auto inner = area.reduced (0.0f, 8.0f);
             auto scale = inner.removeFromLeft (46.0f);
             auto ruler = inner.removeFromTop (22.0f);
@@ -175,19 +175,41 @@ namespace RenderView
                     for (float y : { mid - a, mid + a })
                         g.drawText (db == 0.0f ? String ("0") : String ((int) db), Rectangle<float> (scale.getX(), y - 6.0f, scale.getWidth() - 8.0f, 12.0f), Justification::centredRight);
                 }
-                g.setColour (line); g.fillRect (lane.getX(), mid, lane.getWidth(), 1.0f);
-                const float bw = lane.getWidth() / (float) Wave::bins;
-                // outer: peak (min / max) in a muted accent, inner: RMS in the full accent - like a mastering editor
-                for (int i = 0; i < doneBins; ++i)
+                // the mix drawn as every waveform in Max Studio: per screen pixel a min / max joined into one smooth
+                // outline (the peaks, softer) with the RMS inside it (full colour); clipping marked red at the top
                 {
-                    auto x = lane.getX() + (float) i * bw;
-                    auto top = jmin (1.0f, wave.hi[ch][i].load()), bot = jmax (-1.0f, wave.lo[ch][i].load());
-                    g.setColour (acc.withMultipliedBrightness (0.62f));
-                    g.fillRect (x, mid - top * h, jmax (1.0f, bw), jmax (1.0f, (top - bot) * h));
-                    auto rms = jmin (1.0f, std::sqrt (wave.rmsSq[ch][i].load()));
-                    g.setColour (acc);
-                    g.fillRect (x, mid - rms * h, jmax (1.0f, bw), jmax (1.0f, rms * 2.0f * h));
-                    if (top > 0.999f || bot < -0.999f) { g.setColour (clip); g.fillRect (x, lane.getY(), jmax (1.5f, bw), 4.0f); }
+                    Graphics::ScopedSaveState ss (g);
+                    const float px = jlimit (1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
+                    auto la = lane.withTrimmedTop (3.0f).withTrimmedBottom (3.0f);
+                    if (px > 1.01f) { g.addTransform (AffineTransform::scale (1.0f / px)); la = la * px; }
+                    const int x0 = (int) std::floor (la.getX());
+                    const int xDone = (int) std::floor (la.getX() + la.getWidth() * (float) doneBins / (float) Wave::bins);
+                    const int cols = xDone - x0;
+                    if (cols > 0)
+                    {
+                        std::vector<float> lo ((size_t) cols), hi ((size_t) cols), rl ((size_t) cols), rh ((size_t) cols);
+                        std::vector<bool> clipped ((size_t) cols);
+                        const double binsPerCol = (double) Wave::bins / (double) la.getWidth();
+                        for (int c = 0; c < cols; ++c)
+                        {
+                            const int b0 = jlimit (0, Wave::bins - 1, (int) std::floor (c * binsPerCol));
+                            const int b1 = jlimit (b0, Wave::bins - 1, (int) std::ceil ((c + 1) * binsPerCol) - 1);
+                            float mn = 0, mx = 0, rs = 0;
+                            for (int bi = b0; bi <= b1; ++bi)
+                            {
+                                mn = jmin (mn, wave.lo[ch][bi].load()); mx = jmax (mx, wave.hi[ch][bi].load());
+                                rs = jmax (rs, std::sqrt (wave.rmsSq[ch][bi].load()));
+                            }
+                            lo[(size_t) c] = mn; hi[(size_t) c] = mx; rl[(size_t) c] = -rs; rh[(size_t) c] = rs;
+                            clipped[(size_t) c] = mx > 0.999f || mn < -0.999f;
+                        }
+                        g.setColour (acc.withAlpha (0.45f));
+                        fillWaveOutline (g, la, lo, hi, x0, xDone, 1.0f);
+                        g.setColour (acc);
+                        fillWaveOutline (g, la, rl, rh, x0, xDone, 1.0f);
+                        g.setColour (clip);
+                        for (int c = 0; c < cols; ++c) if (clipped[(size_t) c]) g.fillRect ((float) (x0 + c), la.getY(), 1.0f, 4.0f * px);
+                    }
                 }
                 if (tag.isNotEmpty())
                 {
@@ -216,8 +238,8 @@ namespace RenderView
 
             // stereo meters (peak of the last block) with a dB scale
             {
-                g.setColour (panel); g.fillRoundedRectangle (meters, 6.0f);
-                g.setColour (line); g.drawRoundedRectangle (meters.reduced (0.5f), 6.0f, 1.0f);
+                g.setColour (panel); g.fillRoundedRectangle (meters, 12.0f);
+                g.setColour (line); g.drawRoundedRectangle (meters.reduced (0.5f), 12.0f, 1.0f);
                 auto m = meters.reduced (12.0f, 14.0f).withTrimmedBottom (18.0f);
                 auto toY = [&m] (float db) { return m.getBottom() - m.getHeight() * jlimit (0.0f, 1.0f, (db + 48.0f) / 48.0f); };
                 const float barW = 14.0f;
@@ -272,8 +294,8 @@ namespace RenderView
             for (int i = 0; i < 6; ++i)
             {
                 auto t = Rectangle<float> (row.getX() + (float) i * (tw + 12.0f), row.getY(), tw, row.getHeight());
-                g.setColour (panel); g.fillRoundedRectangle (t, 6.0f);
-                g.setColour (line); g.drawRoundedRectangle (t.reduced (0.5f), 6.0f, 1.0f);
+                g.setColour (panel); g.fillRoundedRectangle (t, 12.0f);
+                g.setColour (line); g.drawRoundedRectangle (t.reduced (0.5f), 12.0f, 1.0f);
                 g.setColour (txt3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
                 g.drawText (tiles[i].label, t.reduced (14.0f, 10.0f).removeFromTop (13.0f), Justification::centredLeft);
                 g.setColour (tiles[i].col); g.setFont (mono.withHeight (19.0f).boldened());

@@ -63,6 +63,8 @@ namespace Prefs
                      { "New empty project", "Last project", "Ask (recent projects)" }, 0));
         add (toggle ("project.quicklook", "General", "Saving", "Quick Look preview of projects",
                      "Space on a project in Finder shows a sharp picture of its tracks with tempo, key and length, and plays the first 30 s of the mix (made in the background after saving, while nothing plays). Kept inside the project file, about 1-2 MB", true));
+        add (toggle ("project.collect", "General", "Saving", "Collect audio into the project folder",
+                     "When saving, audio files used from other folders (imports, drags from Finder) are copied into the project's Audio folder and the clips use the copies - the project folder then holds everything it needs", true));
         add (number ("recent.count", "General", "Startup", "Recent projects to remember", "How many projects File > Open Recent lists", 12, 0, 30, 1, "projects"));
         {
             auto d = number ("new.tempo", "General", "New projects", "Tempo", "The tempo a new project starts with", 120, 30, 300, 1, "BPM");

@@ -896,4 +896,9 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   Auto Makeup (o'rtacha GR ning 3/4 qismi, sekin) -> Output -> Mix. Oyna maketdagidek: AMOUNT halqasi, daraja tarixi (70 nuqta/s),
   threshold shtrixi (suriladi), tepadan GR, GR ustuni, Ratio menyusi, Soft Knee, Auto Makeup, xarakterlar, SC menyusi, IN/OUT, Mix.
   8 ta preset. Nomi foydalanuvchi so'rovi bilan "Max Compressor". Self-test 5 ta yangi tekshiruv, failed=0.
+- 2026-11-06: Peak fayllari (src/PeakFiles.h): har audio fayl uchun fon oqimida 4 darajali min/max (64/512/4096/32768 namuna),
+  diskka "Max Studio/Peaks/<nom>-<kalit>.maxpeaks" (kalit = yo'l + hajm + o'zgartirilgan vaqt); klip chizish shu fayldan o'qiydi,
+  64 namunadan mayda zoom'da faylning o'zi (faqat ekrandagi qismi). Tayyor bo'lganda waveform bir marta qayta chiziladi.
+  Self-test: 20 s stereo, 54 oraliq aniq. Collect: saqlashda (va Save As'da) boshqa papkadagi audio <proyekt>/Audio ga ko'chiriladi
+  (Settings > General > Saving, standart yoqiq). Render oynasining waveformi umumiy fillWaveOutline bilan (4096 bin, peak + RMS).
 

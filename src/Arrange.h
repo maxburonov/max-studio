@@ -1,5 +1,6 @@
 #pragma once
 #include "Project.h"
+#include "PeakFiles.h"
 
 //==============================================================================
 // View state for the arrange window (time <-> pixels, track heights)
@@ -1219,8 +1220,40 @@ struct ClipImageCache : public CachedComponentImage
 // Retina screen) joined into one filled outline, drawn with anti-aliasing in screen pixels - no stairs, no blur.
 // The peaks come from the thumbnail while it has enough detail (256 samples a point); zoomed in further, the part
 // on screen is read from the audio file itself (only that part: a few thousand samples), so it stays exact.
+// The waveform's shape: per screen pixel a min and a max, joined into one filled outline (anti-aliased, in physical
+// pixels - the caller has already scaled `area` and the context); silence is a hairline. Used by the clips and the
+// render window, so every waveform in Max Studio looks the same.
+inline void fillWaveOutline (Graphics& g, Rectangle<float> area, std::vector<float>& lo, std::vector<float>& hi, int x0, int x1, float zoom)
+{
+    const int cols = (int) lo.size();
+    if (cols <= 0) return;
+    const float mid = area.getCentreY(), half = area.getHeight() * 0.5f;
+    auto yOf = [&] (float v) { return mid - jlimit (-1.0f, 1.0f, v * zoom) * half; };
+    Path p;
+    p.preallocateSpace (cols * 6 + 8);
+    for (int c = 0; c < cols; ++c)
+    {
+        float top = yOf (hi[(size_t) c]), bot = yOf (lo[(size_t) c]);
+        if (bot - top < 1.0f) { const float m = 0.5f * (top + bot); top = m - 0.5f; bot = m + 0.5f; }   // silence: a hairline
+        const float x = (float) (x0 + c) + 0.5f;
+        if (c == 0) p.startNewSubPath ((float) x0, top);
+        p.lineTo (x, top);
+        if (c == cols - 1) p.lineTo ((float) x1, top);
+        hi[(size_t) c] = bot;                                   // (kept for the way back)
+    }
+    for (int c = cols; --c >= 0;)
+    {
+        const float x = (float) (x0 + c) + 0.5f;
+        if (c == cols - 1) p.lineTo ((float) x1, hi[(size_t) c]);
+        p.lineTo (x, hi[(size_t) c]);
+        if (c == 0) p.lineTo ((float) x0, hi[(size_t) c]);
+    }
+    p.closeSubPath();
+    g.fillPath (p);
+}
+
 inline void drawWaveSmooth (Graphics& g, te::SmartThumbnail& th, AudioFormatReader* file, Rectangle<float> area,
-                            te::TimeRange range, int channel, float zoom)
+                            te::TimeRange range, int channel, float zoom, const Peaks::Data* peaks = nullptr)
 {
     if (area.getWidth() < 0.5f || area.getHeight() < 1.0f || range.getLength().inSeconds() <= 0) return;
     const float px = jlimit (1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
@@ -1234,7 +1267,8 @@ inline void drawWaveSmooth (Graphics& g, te::SmartThumbnail& th, AudioFormatRead
 
     std::vector<float> lo ((size_t) cols, 0.0f), hi ((size_t) cols, 0.0f);
     bool done = false;
-    if (file != nullptr && file->sampleRate > 0 && secPerCol * file->sampleRate < 512.0)
+    // zoomed in past the finest peak level (64 samples a peak): the samples themselves (only the part on screen)
+    if (file != nullptr && file->sampleRate > 0 && secPerCol * file->sampleRate < (peaks != nullptr ? (double) Peaks::spp[0] : 512.0))
     {
         // zoomed in: the samples themselves
         const double sr = file->sampleRate;
@@ -1269,6 +1303,18 @@ inline void drawWaveSmooth (Graphics& g, te::SmartThumbnail& th, AudioFormatRead
             done = true;
         }
     }
+    if (! done && peaks != nullptr)
+    {
+        // the peak file: a few numbers a column at any zoom
+        for (int c = 0; c < cols; ++c)
+        {
+            float mn = 0.0f, mx = 0.0f;
+            const double a = t0 + secPerCol * c;
+            peaks->getMinMax (a, a + secPerCol, channel, mn, mx);
+            lo[(size_t) c] = mn; hi[(size_t) c] = mx;
+        }
+        done = true;
+    }
     if (! done)
         for (int c = 0; c < cols; ++c)
         {
@@ -1278,29 +1324,7 @@ inline void drawWaveSmooth (Graphics& g, te::SmartThumbnail& th, AudioFormatRead
             lo[(size_t) c] = mn; hi[(size_t) c] = mx;
         }
 
-    const float mid = area.getCentreY(), half = area.getHeight() * 0.5f;
-    auto yOf = [&] (float v) { return mid - jlimit (-1.0f, 1.0f, v * zoom) * half; };
-    Path p;
-    p.preallocateSpace (cols * 6 + 8);
-    for (int c = 0; c < cols; ++c)
-    {
-        float top = yOf (hi[(size_t) c]), bot = yOf (lo[(size_t) c]);
-        if (bot - top < 1.0f) { const float m = 0.5f * (top + bot); top = m - 0.5f; bot = m + 0.5f; }   // silence: a hairline
-        const float x = (float) (x0 + c) + 0.5f;
-        if (c == 0) p.startNewSubPath ((float) x0, top);
-        p.lineTo (x, top);
-        if (c == cols - 1) p.lineTo ((float) x1, top);
-        hi[(size_t) c] = bot;                                   // (kept for the way back)
-    }
-    for (int c = cols; --c >= 0;)
-    {
-        const float x = (float) (x0 + c) + 0.5f;
-        if (c == cols - 1) p.lineTo ((float) x1, hi[(size_t) c]);
-        p.lineTo (x, hi[(size_t) c]);
-        if (c == 0) p.lineTo ((float) x0, hi[(size_t) c]);
-    }
-    p.closeSubPath();
-    g.fillPath (p);
+    fillWaveOutline (g, area, lo, hi, x0, x1, zoom);
 }
 
 class ClipView : public Component
@@ -1331,6 +1355,20 @@ public:
     }
     File peakFile;
     std::unique_ptr<AudioFormatReader> peakFileReader;
+    // the clip's peak file (made once in the background, then kept on disk)
+    const Peaks::Data* peaksOf (te::WaveAudioClip& w)
+    {
+        auto f = w.getPlaybackFile().getFile();
+        if (f != peaksFileNow || (peaksNow == nullptr && peaksGen != Peaks::Cache::get().generation.load()))
+        {
+            peaksFileNow = f; peaksGen = Peaks::Cache::get().generation.load();
+            peaksNow = Peaks::Cache::get().find (f, w.edit.engine.getAudioFileFormatManager().readFormatManager);
+        }
+        return peaksNow.get();
+    }
+    File peaksFileNow;
+    std::shared_ptr<const Peaks::Data> peaksNow;
+    uint32 peaksGen = 0;
 
     void paint (Graphics& g) override
     {
@@ -1459,10 +1497,10 @@ public:
                     if (thumbnail->getNumChannels() > 1 && area.getHeight() > 30)
                     {
                         auto top = area.removeFromTop (area.getHeight() / 2);
-                        drawWaveSmooth (g, *thumbnail, peakReader (*wac), top, range, 0, waveZoom);
-                        drawWaveSmooth (g, *thumbnail, peakReader (*wac), area, range, 1, waveZoom);
+                        drawWaveSmooth (g, *thumbnail, peakReader (*wac), top, range, 0, waveZoom, peaksOf (*wac));
+                        drawWaveSmooth (g, *thumbnail, peakReader (*wac), area, range, 1, waveZoom, peaksOf (*wac));
                     }
-                    else drawWaveSmooth (g, *thumbnail, peakReader (*wac), area, range, 0, waveZoom);
+                    else drawWaveSmooth (g, *thumbnail, peakReader (*wac), area, range, 0, waveZoom, peaksOf (*wac));
                 };
                 auto& wms = wac->getWarpTimeManager().getMarkers();
                 if (wac->getWarpTime() && wms.size() >= 2 && ! wac->getIsReversed())
@@ -2707,7 +2745,8 @@ private:
          .add ((int64) P().bg0.getARGB()).add ((int64) P().accent.getARGB()).add (ThemeManager::get().isLogicTheme()).add (Settings::get().getIntValue ("clips.waveStyle", 0))
          .add ((int) hoverZone).add ((int) mode).add (playingNow).add (slipping).add (isMouseOver())
          .add (t != nullptr && t->isMuted (true)).add (view.snap).add (view.gridBeats)
-         .add (clip->getPosition().getOffset().inSeconds()).add (clip->getPosition().getStart().inSeconds()).add (clip->getPosition().getLength().inSeconds());
+         .add (clip->getPosition().getOffset().inSeconds()).add (clip->getPosition().getStart().inSeconds()).add (clip->getPosition().getLength().inSeconds())
+         .add ((int64) Peaks::Cache::get().generation.load());
         return k.peekKey();
     }
 

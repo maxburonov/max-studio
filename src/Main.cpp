@@ -938,7 +938,7 @@ public:
                     t->insertWaveClip ("long", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (180.0) }, {} }, false);
                     Timer::callAfterDelay (3000, [this]
                     {
-                        for (double pps : { 50.0, 500.0, 2000.0, 20000.0, 80000.0 })
+                        for (double pps : { 50.0, 500.0, 2000.0, 20000.0, 80000.0, 8.0 })
                         {
                             arrange.view.pxPerSec = pps; arrange.view.startSec = 60.0; arrange.view.changed();
                             arrange.resized();
@@ -3452,6 +3452,36 @@ public:
             }
             const double depth = 10.0 * std::log10 ((on + 1e-30) / (off + 1e-30));
             check (depth > 30.0, "Max Verb Gate: on steps " + String (depth, 1) + " dB over off steps (1/16 at 120 BPM)");
+        }
+        // 1c1. peak files: made once, kept on disk, the same min / max as the samples at every level
+        {
+            auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_peaks.wav");
+            const double psr = 44100.0; const int len = (int) psr * 20;
+            AudioBuffer<float> b (2, len);
+            Random rnd (7);
+            for (int i = 0; i < len; ++i) { const float v = 0.8f * (float) std::sin (i * 0.013) * (float) std::sin (i * 0.00004) + 0.05f * (rnd.nextFloat() - 0.5f); b.setSample (0, i, v); b.setSample (1, i, -0.5f * v); }
+            f.deleteFile();
+            { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), psr, 2, 16, {}, 0)); if (w) w->writeFromAudioSampleBuffer (b, 0, len); }
+            AudioFormatManager fm; fm.registerBasicFormats();
+            const auto t0 = Time::getMillisecondCounterHiRes();
+            auto pk = Peaks::Cache::get().makeNow (f, fm);
+            const auto made = Time::getMillisecondCounterHiRes() - t0;
+            float worst = 0; int checks = 0;
+            if (pk != nullptr)
+                for (double span : { 0.002, 0.02, 0.2, 2.0 })
+                    for (double st = 0.37; st + span < 19.5; st += 3.1)
+                        for (int c = 0; c < 2; ++c)
+                        {
+                            float mn, mx; pk->getMinMax (st, st + span, c, mn, mx);
+                            const int a0 = (int) (st * psr), a1 = (int) ((st + span) * psr);
+                            float tmn = 1, tmx = -1; for (int i = a0; i < a1; ++i) { tmn = jmin (tmn, b.getSample (c, i)); tmx = jmax (tmx, b.getSample (c, i)); }
+                            // a peak level may reach a little outside the range (up to one peak), never less than the truth
+                            worst = jmax (worst, jmax (0.0f, mn - tmn), jmax (0.0f, tmx - mx));
+                            ++checks;
+                        }
+            const bool onDisk = Peaks::Cache::folder().findChildFiles (File::findFiles, false, "maxst_peaks-*.maxpeaks").size() > 0;
+            check (pk != nullptr && worst < 0.002f && onDisk, "Peak files: 20 s stereo made in " + String (made, 0) + " ms, saved to disk " + String (onDisk ? "yes" : "no")
+                   + ", " + String (checks) + " ranges cover the samples (worst " + String (worst, 4) + ")");
         }
         // 1c2. Max Compressor: the static curve, the characters' speed, mono / stereo, no colour in Clean
         {
@@ -6120,7 +6150,9 @@ public:
             dir.createDirectory();
             if (project.saveAs (dir.getChildFile (f.getFileName()).withFileExtension ("maxs")))
             {
-                setStatus ("Saved");
+                const int n = collectOnSave();
+                if (n > 0) project.save();
+                setStatus (n > 0 ? "Saved (" + String (n) + " file" + (n == 1 ? "" : "s") + " collected into the project folder)" : String ("Saved"));
                 if (then) then();
             }
         });
@@ -6128,8 +6160,18 @@ public:
 
     void doSave()
     {
-        if (project.hasFile()) { if (project.save()) setStatus ("Saved"); }
+        if (project.hasFile())
+        {
+            const int n = collectOnSave();
+            if (project.save()) setStatus (n > 0 ? "Saved (" + String (n) + " file" + (n == 1 ? "" : "s") + " collected into the project folder)" : String ("Saved"));
+        }
         else saveAsDialog();
+    }
+    // Settings > General > Saving: audio used from other folders is copied into <project>/Audio when saving
+    int collectOnSave()
+    {
+        if (! Prefs::flag ("project.collect")) return 0;
+        return jmax (0, collectMedia());
     }
 
     void saveTemplateDialog()
@@ -7792,6 +7834,12 @@ public:
         if (! opened) { project->newProject (testMode); stage ("new project"); }   // empty project (demo content only for UI tests)
         window = std::make_unique<MainWindow> (*project);
         stage ("main window");
+        // a file's peaks are ready: draw the waveforms again (once per file)
+        Peaks::Cache::get().onReady = []
+        {
+            for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
+                if (auto* c = Desktop::getInstance().getComponent (i)) c->repaint();
+        };
         MessageManager::callAsync ([] { stage ("message loop running (window on screen)"); });
         if (askOnStart)
             Timer::callAfterDelay (300, [this, recent]
