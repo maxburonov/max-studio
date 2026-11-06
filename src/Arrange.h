@@ -17,6 +17,8 @@ struct ArrangeView : public ChangeBroadcaster
     bool snap = true;
     double gridBeats = 1.0;        // 1 beat by default; 4 = 1 bar
     bool autoScroll = true;
+    // Scroll in Play (as in Logic): while playing the playhead stays put and the song glides under it, every frame
+    bool scrollInPlay = Settings::get().getBoolValue ("view.scrollInPlay", false);
 
     // marquee (time-range) selection across one or more tracks
     double marqueeStart = -1, marqueeEnd = -1;
@@ -3539,6 +3541,24 @@ public:
         startTimerHz (60);
     }
 
+    // where the song is now, smoothed: the engine's position moves in audio blocks (every 5 - 20 ms), so frame by
+    // frame it would stutter; between its updates the time runs on with the clock, small differences are eased out
+    double smoothPosition()
+    {
+        auto& tr = project.getEdit().getTransport();
+        const double eng = tr.getPosition().inSeconds();
+        const double now = Time::getMillisecondCounterHiRes() * 0.001;
+        if (! tr.isPlaying() || estTime <= 0.0) { est = eng; estTime = now; return eng; }
+        const double rate = tr.isPlaying() ? 1.0 : 0.0;
+        double pred = est + (now - estTime) * rate;
+        if (std::abs (pred - eng) > 0.08) pred = eng;                // a jump (loop, locate): take it
+        else pred += (eng - pred) * 0.08;                             // drift: eased out over a few frames
+        est = pred; estTime = now;
+        return pred;
+    }
+    // the playhead's x in Scroll in Play: the middle of the lanes once the song gets there
+    std::function<void (double)> onScrollInPlay;
+
     bool hitTest (int x, int) override
     {
         auto px = view.secToX (project.getEdit().getTransport().getPosition().inSeconds());
@@ -3554,7 +3574,7 @@ public:
 
     void paint (Graphics& g) override
     {
-        auto x = (float) view.secToX (project.getEdit().getTransport().getPosition().inSeconds());
+        auto x = (float) view.secToX (shownPos);
         if (x < 0 || x > getWidth()) return;
         auto col = ThemeManager::get().isLogicTheme() ? Colour (0xffe9e9e9) : P().accent;
         g.setColour (col.withAlpha (0.35f));
@@ -3573,16 +3593,31 @@ private:
     ArrangeView& view;
     int lastBlink = 0;
     float lastX = -1;
+    double est = 0.0, estTime = 0.0, shownPos = 0.0;
+    // every frame of the screen (not a timer): the line and Scroll in Play move with the display
+    VBlankAttachment vblank { this, [this] { frame(); } };
+
+    void frame()
+    {
+        auto& tr = project.getEdit().getTransport();
+        if (! tr.isPlaying()) return;                                  // (stopped: the timer below)
+        shownPos = smoothPosition();
+        if (view.scrollInPlay && onScrollInPlay) onScrollInPlay (shownPos);
+        auto x = (float) view.secToX (shownPos);
+        if (std::abs (x - lastX) > 0.05f || view.scrollInPlay)
+        {
+            repaint ((int) jmin (x, lastX) - 4, 0, (int) std::abs (x - lastX) + 10, getHeight());
+            lastX = x;
+        }
+    }
 
     void timerCallback() override
     {
         auto& tr = project.getEdit().getTransport();
-        auto x = (float) view.secToX (tr.getPosition().inSeconds());
-        // follow the playhead: page by page (jump near the right edge) or smooth (the playhead stays in the middle)
-        const bool smooth = Settings::get().getIntValue ("view.followMode", 0) == 1;
-        if (tr.isPlaying() && view.autoScroll && onFollow
-            && (smooth ? std::abs (x - getWidth() * 0.5f) > 1.0f : (x > getWidth() * 0.85f || x < 0)))
-            onFollow (tr.getPosition().inSeconds());
+        if (tr.isPlaying()) { if (! view.scrollInPlay) followPage(); return; }     // (playing: frame() moves it)
+        shownPos = tr.getPosition().inSeconds();
+        estTime = 0.0;
+        auto x = (float) view.secToX (shownPos);
         if (std::abs (x - lastX) > 0.2f)
         {
             repaint ((int) jmin (x, lastX) - 4, 0, (int) std::abs (x - lastX) + 10, getHeight());
@@ -3593,6 +3628,12 @@ private:
             auto phase = (int) (Time::getMillisecondCounter() / 530) % 2;
             if (phase != lastBlink) { lastBlink = phase; repaint ((int) x - 4, 0, 10, getHeight()); }
         }
+    }
+    // Follow Playhead (without Scroll in Play): a page further when the playhead gets near the right edge
+    void followPage()
+    {
+        auto x = (float) view.secToX (shownPos);
+        if (view.autoScroll && onFollow && (x > getWidth() * 0.85f || x < 0)) onFollow (shownPos);
     }
 };
 
@@ -3620,6 +3661,9 @@ public:
         flexB.setColour (TextButton::buttonOnColourId, Colour (0xffffa53c));
         flexB.setColour (TextButton::textColourOnId, Colours::black);
         flexB.onClick = [this] { Prefs::S().set ("flexView", flexB.getToggleState()); repaintClips(); };
+        addAndMakeVisible (scrollPlayB);
+        scrollPlayB.setToggleState (view.scrollInPlay, dontSendNotification);
+        scrollPlayB.onClick = [this] { setScrollInPlay (scrollPlayB.getToggleState()); };
         // a click in the empty space under the tracks: nothing selected any more, the playhead goes there
         laneArea.onClick = [this] (const MouseEvent& e)
         {
@@ -3656,9 +3700,17 @@ public:
         ThemeManager::get().addChangeListener (this);
         playhead.onFollow = [this] (double t)
         {
-            const bool smooth = Settings::get().getIntValue ("view.followMode", 0) == 1;
-            view.startSec = jmax (0.0, smooth ? t - laneArea.getWidth() * 0.5 / view.pxPerSec : t - 2.0);
+            view.startSec = jmax (0.0, t - 2.0);
             view.changed();
+        };
+        // Scroll in Play: the playhead in the middle of the lanes, the song under it moves every frame; until the
+        // song gets to the middle the view stays at its start (the playhead walks to the middle first)
+        playhead.onScrollInPlay = [this] (double t)
+        {
+            const double want = jmax (0.0, t - laneArea.getWidth() * 0.5 / view.pxPerSec);
+            if (std::abs (want - view.startSec) * view.pxPerSec < 0.05) return;
+            view.startSec = want;
+            scrollNow();
         };
         addTrackButton.onClick = [this] { if (onAddTrack) onAddTrack (&addTrackButton); };
         attach();
@@ -3723,6 +3775,7 @@ public:
         top.removeFromLeft (headerW);
         zoomSliders.setBounds (top.removeFromRight (170).reduced (2, 4));
         flexB.setBounds (top.removeFromRight (44).reduced (2, 5));
+        scrollPlayB.setBounds (top.removeFromRight (30).reduced (2, 5));
         ruler.setBounds (top.withTrimmedRight (2));
         tempoTrack.setVisible (showTempo);
         // the tempo / signature lane sits under the tracks by default (View menu: top / bottom)
@@ -4001,6 +4054,44 @@ private:
     };
     ZoomSliders zoomSliders { view };
     TextButton flexB;
+    // Scroll in Play on / off (the icon: the playhead with the song moving under it)
+    struct ScrollPlayButton : public Button
+    {
+        ScrollPlayButton() : Button ("Scroll in Play") { setClickingTogglesState (true); setTooltip ("Scroll in Play: while playing, the playhead stays in the middle and the song glides under it"); }
+        void paintButton (Graphics& g, bool over, bool down) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (0.5f);
+            const bool on = getToggleState();
+            g.setColour (on ? Colour (0xffffa53c) : P().bg3.withAlpha (over ? 1.0f : 0.8f)); g.fillRoundedRectangle (r, 5.0f);
+            auto ink = on ? Colour (0xff1a1a1a) : P().text2;
+            if (down) ink = ink.withAlpha (0.7f);
+            g.setColour (ink);
+            const float cx = r.getCentreX(), cy = r.getCentreY();
+            g.fillRect (cx - 0.75f, r.getY() + 4.0f, 1.5f, r.getHeight() - 8.0f);          // the playhead
+            Path a;                                                                       // the song moving left
+            a.startNewSubPath (cx - 4.0f, cy); a.lineTo (cx - 9.0f, cy);
+            a.startNewSubPath (cx - 7.0f, cy - 2.5f); a.lineTo (cx - 9.5f, cy); a.lineTo (cx - 7.0f, cy + 2.5f);
+            a.startNewSubPath (cx + 9.0f, cy); a.lineTo (cx + 4.0f, cy);
+            g.strokePath (a, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+    } scrollPlayB;
+public:
+    // a scroll this frame: every view listener now (not on the next message - that would lag a frame behind)
+    void scrollNow()
+    {
+        const auto t0 = Time::getMillisecondCounterHiRes();
+        view.sendSynchronousChangeMessage();
+        scrollCost = scrollCost * 0.9 + (Time::getMillisecondCounterHiRes() - t0) * 0.1;
+    }
+public:
+    double scrollCost = 0.0;            // ms a scroll takes (averaged; tests)
+    void setScrollInPlay (bool on)
+    {
+        view.scrollInPlay = on;
+        Settings::get().setValue ("view.scrollInPlay", on);
+        scrollPlayB.setToggleState (on, dontSendNotification);
+    }
+private:
 public:
     void syncFlexButton() { flexB.setToggleState (Settings::get().getBoolValue ("flexView", false), dontSendNotification); }
 private:

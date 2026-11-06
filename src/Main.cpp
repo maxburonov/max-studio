@@ -48,7 +48,7 @@ namespace Cmd
         toggleTheme, addMarker, selectAll, backupNow, toggleAutoScroll, monoMaster,
         showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
         cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker, toggleFlex, exportMidi, saveTrackTemplate, findTrack, bounceInPlace, collectMedia, goEnd, rewindBar, forwardBar, prevMarker, nextMarker, cutSection, insertSilence, zoomSelection, unsoloAll, unmuteAll, selectFollowing,
-        shortcutSheet, chordPads,
+        shortcutSheet, chordPads, scrollInPlay,
         lastCmd
     };
 }
@@ -494,6 +494,23 @@ public:
                 if (shot.contains ("bdock")) Settings::get().setValue ("browserDock", "bottom");
                 if (shot.contains ("browser")) toggleBrowser();
                 if (shot.contains ("trackmenu")) Timer::callAfterDelay (900, [this] { arrange.debugTrackMenu (2); });
+                if (shot.contains ("scrollplay")) Timer::callAfterDelay (1500, [this]
+                {
+                    // (no audio device here) what Scroll in Play does every frame: the view a little further, everything now
+                    arrange.view.pxPerSec = 120; arrange.view.changed();
+                    const auto t0 = Time::getMillisecondCounterHiRes();
+                    double worst = 0;
+                    for (int f = 0; f < 240; ++f)
+                    {
+                        const auto a = Time::getMillisecondCounterHiRes();
+                        arrange.view.startSec = f / 60.0;
+                        arrange.scrollNow();
+                        { Image img (Image::ARGB, jmax (1, arrange.getWidth()), jmax (1, arrange.getHeight()), true); Graphics g (img); arrange.paintEntireComponent (g, true); }   // (the whole arrange painted again)
+                        worst = jmax (worst, Time::getMillisecondCounterHiRes() - a);
+                    }
+                    std::cout << "SCROLLPLAY 240 frames in " << (Time::getMillisecondCounterHiRes() - t0) << " ms, scroll (layout) " << arrange.scrollCost << " ms a frame, worst frame " << worst << " ms" << std::endl;
+                    JUCEApplication::getInstance()->systemRequestedQuit();
+                });
                 if (shot.contains ("chordpad")) Timer::callAfterDelay (800, [this] { commands.invokeDirectly (Cmd::chordPads, false); });
                 if (shot.contains ("keysheet")) Timer::callAfterDelay (800, [this] { commands.invokeDirectly (Cmd::shortcutSheet, false); });
                 if (shot.contains ("bsearch")) Timer::callAfterDelay (2500, [this, v = shot.contains ("bverb")] { browser.debugSearch (v ? "vocal" : "kick"); });
@@ -6958,6 +6975,7 @@ public:
             case Cmd::backupNow:      info.setInfo ("Back Up Now", {}, "File", 0); break;
             case Cmd::about:          info.setInfo ("About Max Studio", {}, "Help", 0); break;
             case Cmd::shortcutSheet:  info.setInfo ("Keyboard Shortcuts", {}, "Help", 0); info.addDefaultKeypress ('/', cmdK); break;
+            case Cmd::scrollInPlay:   info.setInfo ("Scroll in Play", "While playing, the playhead stays in the middle and the song glides under it", "View", 0); info.addDefaultKeypress ('f', ModifierKeys::ctrlModifier | ModifierKeys::shiftModifier); info.setTicked (arrange.view.scrollInPlay); break;
             case Cmd::chordPads:      info.setInfo (String (juce::CharPointer_UTF8 ("Chord Pads & Keyboard\xe2\x80\xa6")), {}, "Window", 0); info.addDefaultKeypress ('k', alt); break;
             case Cmd::settings:       info.setInfo (String (juce::CharPointer_UTF8 ("Settings\xe2\x80\xa6")), {}, "Options", 0); info.addDefaultKeypress (',', cmdK); break;
             case Cmd::playStop:       info.setInfo ("Play / Stop", {}, "Transport", 0); info.addDefaultKeypress (K::spaceKey, 0); break;
@@ -7130,6 +7148,7 @@ public:
             case Cmd::backupNow:        project.backupNow(); setStatus ("Backup saved"); break;
             case Cmd::about:            showInWindow ("About Max Studio", new AboutBox(), this); break;
             case Cmd::shortcutSheet:    showInWindow ("Keyboard Shortcuts", new ShortcutSheet (commands), this, true); break;
+            case Cmd::scrollInPlay:     arrange.setScrollInPlay (! arrange.view.scrollInPlay); setStatus (arrange.view.scrollInPlay ? "Scroll in Play on" : "Scroll in Play off"); break;
             case Cmd::chordPads:        showInWindow ("Chord Pads", new ChordPad::Keyboard (project), this, true); break;
             case Cmd::settings:         showInWindow ("Settings", new PrefsUI::SettingsWindow(), this, true); break;
             case Cmd::playStop:         top.togglePlay(); break;
@@ -7685,7 +7704,7 @@ public:
                         m.addSubMenu ("Ripple edit  (Option+P)", rp);
                     }
                     break;
-            case 2: add (Cmd::toggleFlex); m.addSeparator(); add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomSelection); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::zoomVIn); add (Cmd::zoomVOut); add (Cmd::toggleAutoScroll); m.addSeparator(); add (Cmd::toggleTheme); break;
+            case 2: add (Cmd::toggleFlex); m.addSeparator(); add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomSelection); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::zoomVIn); add (Cmd::zoomVOut); add (Cmd::toggleAutoScroll); add (Cmd::scrollInPlay); m.addSeparator(); add (Cmd::toggleTheme); break;
             case 3: add (Cmd::addTrack); add (Cmd::addAudioTrack); add (Cmd::addMidiTrack); add (Cmd::addMarker); m.addSeparator();
                     add (Cmd::findTrack); add (Cmd::saveTrackTemplate);
                     {

@@ -312,3 +312,4 @@
 120. [x] Menyu burchaklari (Mac): tizim soyasi to'rtburchak oynadan hisoblanib, yumaloq menyu atrofida och burchaklar qoldirardi -> tizim soyasi o'chirildi, soya va yumaloq panel menyuning o'zida chiziladi.
 121. [x] Studio Grey: Mac oynasining eng tepasi (title bar) ham top bar rangida (kulrang), Logic kabi; dark mavzuda qorong'i.
 122. [x] Umumiy shriftlar 7% kattaroq (Settings > Appearance > Text size, 85-140%).
+123. [x] Scroll in Play (Logic kabi): ijro paytida playhead o'rtada turadi, qo'shiq uning ostida har kadrda silliq suriladi (VBlank, pozitsiya soat bilan silliqlanadi). Arrange tepasida tugma (Flex yonida), View menyusi, Ctrl+Shift+F.
