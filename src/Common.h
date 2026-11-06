@@ -777,22 +777,91 @@ public:
         g.drawFittedText (text, textR.toNearestInt(), Justification::centredLeft, 1, 0.9f);
     }
 
-    // tooltips: a small dark card
+    // tooltips: a rounded card - a title line (the words before ": ", with the key in a small chip) and the
+    // explanation under it in a quieter colour. (MaxTooltipWindow makes the window see-through, so the card is round)
+    struct TipParts { String title, body, key; };
+    static TipParts splitTip (const String& tip)
+    {
+        TipParts t; auto s = tip.trim();
+        if (s.endsWithChar (')'))                                         // "... (Ctrl+A)" -> a key chip
+        {
+            auto open = s.lastIndexOfChar ('(');
+            auto inner = s.substring (open + 1, s.length() - 1).trim();
+            if (open > 0 && inner.length() <= 14 && ! inner.containsChar (' ')
+                && (inner.containsChar ('+') || inner.length() <= 3 || inner.getLastCharacter() > 0x2000 || (int) inner[0] > 0x2000))
+            { t.key = inner; s = s.substring (0, open).trim(); }
+        }
+        auto colon = s.indexOf (": ");
+        if (colon > 0 && colon <= 34) { t.title = s.substring (0, colon); t.body = s.substring (colon + 2).trim(); }
+        else t.title = s;
+        if (t.body.isNotEmpty()) t.body = t.body.substring (0, 1).toUpperCase() + t.body.substring (1);
+        return t;
+    }
+    static constexpr int tipMargin = 6, tipWidth = 300;
+    static TextLayout tipBodyLayout (const String& body, float width)
+    {
+        AttributedString a; a.append (body, FontOptions (UI::fs (12.0f)), Colours::white); a.setLineSpacing (2.0f);
+        TextLayout l; l.createLayout (a, width); return l;
+    }
     void drawTooltip (Graphics& g, const String& text, int w, int h) override
     {
-        auto r = Rectangle<float> (0, 0, (float) w, (float) h);
-        g.setColour (Colour (0xff1c1d22)); g.fillRect (r);                // (an opaque window: filled to its corners)
-        g.setColour (Colours::white.withAlpha (0.12f)); g.drawRect (r, 1.0f);
-        g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.5f)));
-        g.drawFittedText (text, r.reduced (10.0f, 4.0f).toNearestInt(), Justification::centredLeft, 4);
+        const bool see = Desktop::canUseSemiTransparentWindows();
+        const float m = see ? (float) tipMargin : 0.0f;
+        auto r = Rectangle<float> (0, 0, (float) w, (float) h).reduced (m);
+        const bool dark = P().bg0.getPerceivedBrightness() < 0.5f;
+        const auto card = dark ? Colour (0xff24262c) : Colour (0xfffbfbfc);
+        const auto ink = dark ? Colour (0xfff2f3f5) : Colour (0xff1d1e22);
+        const auto quiet = ink.withAlpha (0.62f);
+        if (see)
+        {
+            for (int i = 0; i < 3; ++i)                                     // a soft shadow (the window is see-through)
+            { g.setColour (Colours::black.withAlpha (dark ? 0.10f : 0.05f)); g.fillRoundedRectangle (r.expanded ((float) (3 - i)).translated (0, 1.5f), 9.0f + (float) (3 - i)); }
+            g.setColour (card); g.fillRoundedRectangle (r, 8.0f);
+            g.setColour (dark ? Colours::white.withAlpha (0.10f) : Colours::black.withAlpha (0.10f)); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+        }
+        else
+        {
+            g.fillAll (card);
+            g.setColour (dark ? Colours::white.withAlpha (0.12f) : Colours::black.withAlpha (0.12f)); g.drawRect (r, 1.0f);
+        }
+        auto t = splitTip (text);
+        auto in = r.reduced (11.0f, 7.0f);
+        auto titleRow = in.removeFromTop (18.0f);
+        if (t.key.isNotEmpty())
+        {
+            auto f = FontOptions (UI::fs (11.0f));
+            auto kw = (float) GlyphArrangement::getStringWidthInt (f, t.key) + 12.0f;
+            auto chip = titleRow.removeFromRight (kw).withSizeKeepingCentre (kw, 16.0f);
+            g.setColour (ink.withAlpha (0.10f)); g.fillRoundedRectangle (chip, 4.0f);
+            g.setColour (ink.withAlpha (0.75f)); g.setFont (f); g.drawText (t.key, chip, Justification::centred, false);
+            titleRow.removeFromRight (8.0f);
+        }
+        g.setColour (ink); g.setFont (FontOptions (UI::fs (12.5f), t.body.isNotEmpty() ? Font::bold : Font::plain));
+        g.drawFittedText (t.title, titleRow.toNearestInt(), Justification::centredLeft, 1, 0.85f);
+        if (t.body.isNotEmpty())
+        {
+            in.removeFromTop (3.0f);
+            AttributedString a; a.append (t.body, FontOptions (UI::fs (12.0f)), quiet); a.setLineSpacing (2.0f);
+            TextLayout l; l.createLayout (a, in.getWidth()); l.draw (g, in);
+        }
     }
     Rectangle<int> getTooltipBounds (const String& tipText, Point<int> screenPos, Rectangle<int> parentArea) override
     {
-        const int w = jmin (360, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f)), tipText) + 24);
-        const int lines = jmax (1, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f)), tipText) / 336 + 1);
-        const int h = 10 + lines * 17;
-        return Rectangle<int> (screenPos.x > parentArea.getCentreX() ? screenPos.x - (w + 12) : screenPos.x + 24,
-                               screenPos.y > parentArea.getCentreY() ? screenPos.y - (h + 6) : screenPos.y + 6, w, h).constrainedWithin (parentArea);
+        const int m = Desktop::canUseSemiTransparentWindows() ? tipMargin : 0;
+        auto t = splitTip (tipText);
+        auto titleW = GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f), Font::bold), t.title)
+                      + (t.key.isNotEmpty() ? GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f)), t.key) + 20 : 0);
+        int innerW = jmin (tipWidth - 22, jmax (titleW + 2, 60));
+        int h = 7 + 18 + 7;
+        if (t.body.isNotEmpty())
+        {
+            auto bodyW = GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f)), t.body);
+            innerW = jmin (tipWidth - 22, jmax (innerW, bodyW + 2));
+            h += 3 + (int) std::ceil (tipBodyLayout (t.body, (float) innerW).getHeight());
+        }
+        const int w = innerW + 22 + 2 * m; h += 2 * m;
+        return Rectangle<int> (screenPos.x > parentArea.getCentreX() ? screenPos.x - (w + 8) : screenPos.x + 18,
+                               screenPos.y > parentArea.getCentreY() ? screenPos.y - (h + 2) : screenPos.y + 4, w, h).constrainedWithin (parentArea);
     }
 
     // check boxes and radio choices: rounded, the accent when on (a radio group gets round marks)
@@ -1366,4 +1435,31 @@ struct MeterPrefs
 
 // the palette (old callers index it; new tracks use TrackPalette::forNewTrack)
 inline Array<Colour> trackColours() { return TrackPalette::swatches(); }
+
+// the tooltip window, see-through so the card has round corners and its own shadow (TooltipWindow makes itself opaque)
+struct MaxTooltipWindow : public juce::TooltipWindow
+{
+    MaxTooltipWindow (int delayMs) : juce::TooltipWindow (nullptr, delayMs)
+    {
+        if (juce::Desktop::canUseSemiTransparentWindows()) setOpaque (false);
+    }
+};
+
+// the external audio editors chosen in the settings (1 = primary, 2 = second): their names for buttons and menus
+namespace ExternalEditors
+{
+    inline juce::File app (int which) { return juce::File (Settings::get().getValue (which == 0 ? "externalEditor1" : "externalEditor2")); }
+    inline juce::String name (int which)                      // "iZotope RX 11 Audio Editor" (empty: none chosen yet)
+    {
+        auto f = app (which);
+        return f.exists() ? f.getFileNameWithoutExtension() : juce::String();
+    }
+    inline juce::String shortName (int which)                 // for a toolbar button: "RX 11 Audio Editor"
+    {
+        auto n = name (which);
+        for (auto v : { "iZotope ", "Adobe ", "Steinberg ", "Sony ", "MAGIX ", "Acon Digital " })
+            if (n.startsWithIgnoreCase (v) && n.length() > (int) strlen (v) + 2) { n = n.substring ((int) strlen (v)); break; }
+        return n.length() > 24 ? n.substring (0, 23).trimEnd() + juce::String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")) : n;
+    }
+}
 

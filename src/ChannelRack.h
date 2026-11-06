@@ -74,11 +74,11 @@ public:
                 if (c.getResult().existsAsFile()) { selectedChannel = project.addRackChannel (c.getResult()); refresh(); }
             });
         };
-        prevSample.onClick = [this] { if (auto t = selectedChannel) { project.stepRackSample (*t, -1); preview (*t); repaint(); } };
-        nextSample.onClick = [this] { if (auto t = selectedChannel) { project.stepRackSample (*t, +1); preview (*t); repaint(); } };
+        prevSample.onClick = [this] { if (auto t = (checkSelection(), selectedChannel)) { project.stepRackSample (*t, -1); preview (*t); repaint(); } };
+        nextSample.onClick = [this] { if (auto t = (checkSelection(), selectedChannel)) { project.stepRackSample (*t, +1); preview (*t); repaint(); } };
         loadSample.onClick = [this]
         {
-            if (auto t = selectedChannel)
+            if (auto t = (checkSelection(), selectedChannel))
             {
                 File cur (t->state[IDs::sample].toString());
                 auto fc = std::make_shared<FileChooser> ("Replace sample", cur.getParentDirectory(), "*.wav;*.aif;*.aiff;*.flac;*.mp3");
@@ -130,11 +130,23 @@ public:
         repaint();
     }
 
+    // the selected channel's track may have been deleted (the rack keeps a plain pointer): forget it then
+    bool checkSelection()
+    {
+        if (selectedChannel == nullptr || project.getEditPtr() == nullptr) return true;
+        if (pm().getChannelTracks().contains (selectedChannel)) return true;
+        selectedChannel = nullptr;
+        attackK.bind (nullptr); sustainK.bind (nullptr); speedK.bind (nullptr); mixK.bind (nullptr);
+        MessageManager::callAsync ([sp = Component::SafePointer<ChannelRack> (this)] { if (sp != nullptr) sp->refresh(); });
+        return false;
+    }
+
     void paint (Graphics& g) override
     {
         auto& c = P();
         g.fillAll (c.bg0);
         if (project.getEditPtr() == nullptr) return;
+        checkSelection();
 
         // pattern chips
         for (auto& chip : patternChips)
@@ -357,7 +369,7 @@ private:
 
     TransientPlugin* currentTransient() const
     {
-        return selectedChannel != nullptr ? selectedChannel->pluginList.findFirstPluginOfType<TransientPlugin>() : nullptr;
+        return const_cast<ChannelRack*> (this)->checkSelection() && selectedChannel != nullptr ? selectedChannel->pluginList.findFirstPluginOfType<TransientPlugin>() : nullptr;
     }
     te::AudioTrack* selectedChannel = nullptr;
     ValueTree patternsTree;
@@ -406,7 +418,7 @@ private:
     void bindTransient()
     {
         attackK.bind (nullptr); sustainK.bind (nullptr); speedK.bind (nullptr); mixK.bind (nullptr);
-        if (selectedChannel == nullptr) return;
+        if (! checkSelection() || selectedChannel == nullptr) return;
         auto tp = selectedChannel->pluginList.findFirstPluginOfType<TransientPlugin>();
         if (tp == nullptr)
             if (auto p = project.getEdit().getPluginCache().createNewPlugin (TransientPlugin::xmlTypeName, {}))

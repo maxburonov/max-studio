@@ -202,7 +202,8 @@ public:
         place (warpB, 54); place (gridB, 92); place (quantB, 70); place (tempoB, 92); bar.removeFromLeft (6);
         place (revB, 64); place (normB, 74); place (gainDownB, 44); place (gainUpB, 44); place (pitchDownB, 44); place (pitchUpB, 44); bar.removeFromLeft (6);
         place (modeBox, 130); bar.removeFromLeft (6);
-        place (melB, 82); place (extB, 98);
+        place (melB, 82);
+        place (extB, jlimit (98, 170, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f), Font::bold), extB.getButtonText()) + 22));
     }
 
     void paintOverChildren (Graphics& g) override
@@ -379,6 +380,16 @@ private:
     void timerCallback() override
     {
         if (clip != nullptr && clip->getTrack() == nullptr) setClip (nullptr);        // deleted
+        {   // the button names the external editor chosen in the settings
+            auto n = ExternalEditors::shortName (0);
+            auto t = n.isEmpty() ? String ("Ext. editor") : n;
+            if (extB.getButtonText() != t)
+            {
+                extB.setButtonText (t);
+                extB.setTooltip (n.isEmpty() ? String ("Open in the external editor (choose one in the settings)") : "Open in " + ExternalEditors::name (0));
+                resized();
+            }
+        }
         if (isShowing() && clip != nullptr)
         {
             refreshButtons();

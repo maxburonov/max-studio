@@ -213,10 +213,15 @@ namespace RenderView
                             lo[(size_t) c] = mn; hi[(size_t) c] = mx; rl[(size_t) c] = -rs; rh[(size_t) c] = rs;
                             clipped[(size_t) c] = mx > 0.999f || mn < -0.999f;
                         }
-                        g.setColour (acc.withAlpha (0.45f));
+                        // like a region in the arrange: the written part is a violet region, the wave in light lavender on it
+                        const auto regionCol = Colour (0xff3f46c6), waveCol = Colour (0xffc4c6f7);
+                        auto body = Rectangle<float> ((float) x0, lane.getY() * (px > 1.01f ? px : 1.0f),
+                                                      (float) cols, lane.getHeight() * (px > 1.01f ? px : 1.0f));
+                        g.setColour (regionCol); g.fillRoundedRectangle (body, 5.0f * px);
+                        g.setColour (Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (body.reduced (0.5f * px), 5.0f * px, 1.0f * px);
+                        g.setColour (waveCol);
                         fillWaveOutline (g, la, lo, hi, x0, xDone, 1.0f);
-                        g.setColour (acc);
-                        fillWaveOutline (g, la, rl, rh, x0, xDone, 1.0f);
+                        g.setColour (waveCol.withAlpha (0.55f)); g.fillRect (body.getX(), la.getCentreY() - 0.5f * px, body.getWidth(), 1.0f * px);
                         g.setColour (clip);
                         for (int c = 0; c < cols; ++c) if (clipped[(size_t) c]) g.fillRect ((float) (x0 + c), la.getY(), 1.0f, 4.0f * px);
                     }

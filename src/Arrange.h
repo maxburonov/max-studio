@@ -132,9 +132,15 @@ public:
         // bars
         auto endSec = view.xToSec (getWidth());
         auto startBar = jmax (0, ts.toBarsAndBeats (te::TimePosition::fromSeconds (jmax (0.0, view.startSec))).bars);
-        int stepBars = view.pxPerSec < 6 ? 8 : (view.pxPerSec < 14 ? 4 : (view.pxPerSec < 28 ? 2 : 1));
+        // the ticks never closer than ~6 px and the numbers ~44 px apart, at any zoom (1, 2, 4, 8 ... bars)
+        const double barPx = view.pxPerSec * 60.0 / jmax (1.0, ts.getTempoAt (te::TimePosition::fromSeconds (jmax (0.0, view.startSec))).getBpm())
+                             * jmax (1, ts.getTimeSigAt (te::TimePosition::fromSeconds (jmax (0.0, view.startSec))).numerator.get());
+        int tickBars = 1, stepBars = 1;
+        while (barPx * tickBars < 6.0 && tickBars < 4096) tickBars *= 2;
+        while (barPx * stepBars < 44.0 && stepBars < 8192) stepBars *= 2;
+        startBar -= startBar % tickBars;
         g.setFont (FontOptions (UI::fs (10.0f)));
-        for (int bar = startBar; ; ++bar)
+        for (int bar = startBar; ; bar += tickBars)
         {
             auto t = ts.toTime (te::tempo::BarsAndBeats { bar, {} }).inSeconds();
             if (t > endSec) break;
@@ -3164,7 +3170,7 @@ private:
                 wm.addSubMenu ("Pitch shift / time stretch mode", sm);
                 m.addSubMenu ("Warp & follow", wm);
             }
-            m.addItem (String (juce::CharPointer_UTF8 ("Open in external editor\xe2\x80\xa6")), [this] { if (onOpen) onOpen (*clip); });
+            m.addItem ((ExternalEditors::name (0).isEmpty() ? String ("Open in external editor") : "Open in " + ExternalEditors::name (0)) + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")), [this] { if (onOpen) onOpen (*clip); });
         }
         if (itemMenu)
         {
@@ -3209,13 +3215,19 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
     auto bpb = ts.getTimeSigAt (te::TimePosition::fromSeconds (jmax (0.0, view.startSec))).numerator.get();
     auto beatPx = view.pxPerSec * 60.0 / jmax (1.0, ts.getTempoAt (te::TimePosition::fromSeconds (jmax (0.0, view.startSec))).getBpm());
     auto div = view.gridBeats;
-    for (int bar = startBar; ; ++bar)
+    // zoomed far out the bar lines would stand a pixel or two apart (a grey haze): only every 2nd / 4th / 8th...
+    // bar then, so they never come closer than ~14 px, and every 4th of those a little stronger
+    const double barPx = beatPx * jmax (1, bpb);
+    int barStep = 1;
+    while (barPx * barStep < 14.0 && barStep < 4096) barStep *= 2;
+    startBar -= startBar % barStep;
+    for (int bar = startBar; ; bar += barStep)
     {
         auto t = ts.toTime (te::tempo::BarsAndBeats { bar, {} }).inSeconds();
         if (t > endSec) break;
-        g.setColour (bar % 4 == 0 ? c.line2.withAlpha (0.55f) : c.line.withAlpha (0.6f));
+        g.setColour (bar % (barStep * 4) == 0 ? c.line2.withAlpha (0.55f) : c.line.withAlpha (0.6f));
         g.fillRect ((int) view.secToX (t), 0, 1, height);
-        if (beatPx > 14)
+        if (barStep == 1 && beatPx > 14)
             for (int b = 1; b < bpb; ++b)
             {
                 auto bt = ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds();
@@ -3223,7 +3235,7 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
                 g.fillRect ((int) view.secToX (bt), 0, 1, height);
             }
         // the grid division (1/8 ... 1/128) once it is far enough apart to read
-        if (div < 1.0 && beatPx * div >= 7.0)
+        if (barStep == 1 && div < 1.0 && beatPx * div >= 7.0)
             for (double b = div; b < bpb - 1.0e-6; b += div)
             {
                 if (std::abs (b - std::round (b)) < 1.0e-6) continue;
@@ -3708,7 +3720,7 @@ public:
         playhead.onScrollInPlay = [this] (double t)
         {
             const double want = jmax (0.0, t - laneArea.getWidth() * 0.5 / view.pxPerSec);
-            if (std::abs (want - view.startSec) * view.pxPerSec < 0.05) return;
+            if (std::abs (want - view.startSec) * view.pxPerSec < 0.01) return;
             view.startSec = want;
             scrollNow();
         };
@@ -4494,8 +4506,10 @@ public:
         addTrackButton.setBounds (Rectangle<int> (10, y + 8, headerW - 20, 30));
         vScrollExtra = 50;
 
-        auto editLen = jmax (60.0, project.getEdit().getLength().inSeconds() + 30.0);
-        hScroll.setRangeLimits (0.0, editLen);
+        // (the limits always hold the view itself: Scroll in Play goes on past the end; and no notification - a
+        // narrower limit would move the view back, which stopped Scroll in Play when zoomed out)
+        auto editLen = jmax (jmax (60.0, project.getEdit().getLength().inSeconds() + 30.0), view.startSec + laneArea.getWidth() / view.pxPerSec);
+        hScroll.setRangeLimits ({ 0.0, editLen }, dontSendNotification);
         hScroll.setCurrentRange (view.startSec, laneArea.getWidth() / view.pxPerSec, dontSendNotification);
         vScroll.setRangeLimits (0.0, jmax ((double) totalHeight + vScrollExtra, (double) laneArea.getHeight()));
         vScroll.setCurrentRange (view.scrollY, laneArea.getHeight(), dontSendNotification);

@@ -166,15 +166,25 @@ public:
         for (auto id : ids)
         {
             if (id == 0 || commands.getCommandForID (id) == nullptr) { buttons.add (nullptr); continue; }   // separator
-            auto* b = buttons.add (new UI::FlatButton (commands.getNameOfCommand (id)));
+            auto* b = buttons.add (new UI::FlatButton (labelOf (id)));
             auto key = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id);
-            b->setTooltip (commands.getNameOfCommand (id) + (key.isEmpty() ? String() : "  (" + key.getFirst().getTextDescriptionWithIcons() + ")")
+            b->setTooltip (nameOf (id) + (key.isEmpty() ? String() : "  (" + key.getFirst().getTextDescriptionWithIcons() + ")")
                            + "   Right-click: remove / customize");
             b->onClick = [this, id] { commands.invokeDirectly (id, true); };
             b->addMouseListener (this, false);
             addAndMakeVisible (b);
         }
         resized(); repaint();
+    }
+
+    // a button may name what it opens (the external editor chosen in the settings): the main window calls this now and then
+    std::function<String (CommandID)> dynamicLabel, dynamicName;
+    String labelOf (CommandID id) const { auto t = dynamicLabel ? dynamicLabel (id) : String(); return t.isNotEmpty() ? t : commands.getNameOfCommand (id); }
+    String nameOf (CommandID id) const  { auto t = dynamicName ? dynamicName (id) : String(); return t.isNotEmpty() ? t : commands.getNameOfCommand (id); }
+    void refreshLabels()
+    {
+        for (int i = 0; i < buttons.size(); ++i)
+            if (buttons[i] != nullptr && buttons[i]->getButtonText() != labelOf (items[i])) { setItems (items); return; }
     }
 
     void paint (Graphics& g) override
@@ -202,7 +212,7 @@ public:
         for (int i = 0; i < buttons.size(); ++i) if (buttons[i] != nullptr && e.eventComponent == buttons[i]) index = i;
         PopupMenu m;
         if (index >= 0)
-            m.addItem ("Remove \"" + commands.getNameOfCommand (items[index]) + "\" from the toolbar", [this, index] { auto ids = items; ids.remove (index); save (ids); setItems (ids); });
+            m.addItem ("Remove \"" + labelOf (items[index]) + "\" from the toolbar", [this, index] { auto ids = items; ids.remove (index); save (ids); setItems (ids); });
         m.addItem (String (juce::CharPointer_UTF8 ("Customize Toolbar\xe2\x80\xa6")), [this] { customize(); });
         m.addItem ("Reset to the default buttons", [this] { Settings::get().removeValue ("toolbarItems"); setItems (defaultIds); });
         m.showMenuAsync (PopupMenu::Options().withMousePosition());

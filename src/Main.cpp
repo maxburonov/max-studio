@@ -435,6 +435,9 @@ public:
             Cmd::takeVol, Cmd::takePan, Cmd::takePitch, Cmd::takeReset, 0,
             Cmd::toggleSnap, Cmd::toggleSmartTool, Cmd::zoomFit, Cmd::addMarker, 0,
             Cmd::quickFx, Cmd::addTrack, Cmd::showRack, Cmd::render });
+        toolbar->dynamicLabel = [] (CommandID id) { return id == Cmd::externalEdit && ExternalEditors::shortName (0).isNotEmpty() ? ExternalEditors::shortName (0) : String(); };
+        toolbar->dynamicName  = [] (CommandID id) { return id == Cmd::externalEdit && ExternalEditors::name (0).isNotEmpty() ? "Open in " + ExternalEditors::name (0) : String(); };
+        toolbar->setItems (toolbar->load());
         addChildComponent (*toolbar);
         setWantsKeyboardFocus (true);
 
@@ -811,6 +814,23 @@ public:
                     arrange.view.pxPerSec = 300; arrange.view.defaultTrackH = 160; arrange.view.gridBeats = 1.0; arrange.view.scrollY = 0; arrange.view.changed();
                 });
                 if (shot.contains ("nocache")) Settings::get().setValue ("perf.clipCache", false);
+                if (shot.contains ("farzoom")) Timer::callAfterDelay (1500, [this]
+                {
+                    // zoomed far out, the playhead past 10 minutes (the grid, ruler and display at that zoom)
+                    arrange.view.pxPerSec = 1.6; arrange.view.startSec = 0; arrange.view.changed();
+                    project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (628.25));
+                });
+                if (shot.contains ("tipshot")) Timer::callAfterDelay (2500, [this, shot]
+                {
+                    static MaxTooltipWindow tw (100);
+                    auto at = getScreenBounds().getCentre();
+                    tw.displayTip (at, shot.contains ("tipkey") ? "Show / hide automation (Ctrl+A)" : "Scroll in Play: while playing, the playhead stays in the middle and the song glides under it");
+                });
+                if (shot.contains ("emptyproj")) Timer::callAfterDelay (1200, [this]
+                {
+                    project.selectTrack (nullptr);
+                    for (auto* t : te::getAudioTracks (project.getEdit())) project.getEdit().deleteTrack (t);
+                });
                 if (shot.contains ("renderview")) Timer::callAfterDelay (500, []
                 {
                     // the render window's picture with a mix two thirds written (for screenshots)
@@ -2512,7 +2532,7 @@ public:
         for (auto k : { "edit.snap", "edit.grid" }) st.listen (k, applyGrid);
         auto applyTips = [this]
         {
-            if (Prefs::flag ("tooltips.show")) tooltips = std::make_unique<TooltipWindow> (nullptr, (int) Prefs::number ("tooltips.delay"));
+            if (Prefs::flag ("tooltips.show")) tooltips = std::make_unique<MaxTooltipWindow> ((int) Prefs::number ("tooltips.delay"));
             else tooltips = nullptr;
             commands.commandStatusChanged();
         };
@@ -2582,10 +2602,12 @@ public:
         // the mixer covers everything except the master column (the master stays the main window's one)
         auto mixArea = r.withTrimmedRight (masterVisible ? masterW + 5 : 0);
         mixer.setBounds (mixerVisible ? mixArea : mixArea.translated (0, mixArea.getHeight()));
-        sideStrip.setVisible (inspectorVisible);
-        sideSplit.setVisible (inspectorVisible);
-        regionInspector.setVisible (inspectorVisible);
-        if (inspectorVisible)
+        shownInspectorHasTracks = hasTracksForInspector();
+        const bool showInspector = inspectorVisible && shownInspectorHasTracks;   // no tracks: nothing to inspect, no "Master" strip
+        sideStrip.setVisible (showInspector);
+        sideSplit.setVisible (showInspector);
+        regionInspector.setVisible (showInspector);
+        if (showInspector)
         {
             // the region inspector widens the column while it is open (closed = narrow strip)
             auto colW = regionInspector.isOpen() ? jmax (sideW, (int) RegionInspector::minWidth) : sideW;
@@ -6893,7 +6915,7 @@ public:
             arrange.repaintClips();
             setStatus ("Gain staging: " + String (n) + " audio clips set to about -18 dBFS RMS (faders untouched)");
         });
-        add ("Open in External Editor 2", "Item", [this] { for (auto c : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { ClipProperties::openInEditor (project, c, 1); break; } });
+        add (ExternalEditors::name (1).isEmpty() ? String ("Open in External Editor 2") : "Open in " + ExternalEditors::name (1), "Item", [this] { for (auto c : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { ClipProperties::openInEditor (project, c, 1); break; } });
         add ("Choose External Editors...", "Options", [this]
         {
             PopupMenu m;
@@ -7071,7 +7093,7 @@ public:
             case Cmd::duplicate:      info.setInfo ("Duplicate", {}, "Item", 0); info.addDefaultKeypress ('d', cmdK); break;
             case Cmd::itemProps:      info.setInfo (String (juce::CharPointer_UTF8 ("Item Properties\xe2\x80\xa6")), {}, "Item", 0); info.addDefaultKeypress (K::F1Key, 0); break;
             case Cmd::tempoMatch:     info.setInfo (String (juce::CharPointer_UTF8 ("Tempo Match\xe2\x80\xa6")), {}, "Item", 0); info.addDefaultKeypress ('7', cmdK | alt | sh | ModifierKeys::ctrlModifier); break;
-            case Cmd::externalEdit:   info.setInfo ("Open in External Editor", {}, "Item", 0); info.addDefaultKeypress ('e', cmdK | alt | sh); break;
+            case Cmd::externalEdit:   info.setInfo (ExternalEditors::name (0).isEmpty() ? String ("Open in External Editor") : "Open in " + ExternalEditors::name (0), {}, "Item", 0); info.addDefaultKeypress ('e', cmdK | alt | sh); break;
             case Cmd::undo:           info.setInfo ("Undo", {}, "Edit", 0); info.addDefaultKeypress ('z', cmdK); break;
             case Cmd::redo:           info.setInfo ("Redo", {}, "Edit", 0); info.addDefaultKeypress ('z', cmdK | sh); break;
             case Cmd::undoHistory:    info.setInfo ("Undo History", "Every change in order: click one to go back to it", "Edit", 0); info.addDefaultKeypress ('z', alt); break;
@@ -8073,6 +8095,7 @@ private:
         {
             if (auto xml = commands.getKeyMappings()->createXml (true))
                 Settings::get().setValue ("keyMappings", xml.get());
+            menuItemsChanged();          // the menus show the new keys (the Mac menu bar is built again)
             return;
         }
         if (src == &ThemeManager::get())
@@ -8103,9 +8126,19 @@ private:
 
     String shownRate;
 
+    // the inspector column only has something to show once the project has an audio / MIDI track
+    bool hasTracksForInspector()
+    {
+        auto* e = project.getEditPtr();
+        return e != nullptr && ! te::getAudioTracks (*e).isEmpty();
+    }
+    bool shownInspectorHasTracks = true;
+
     void timerCallback() override
     {
         syncViewButtons();
+        if (hasTracksForInspector() != shownInspectorHasTracks) resized();
+        if (toolbar != nullptr) toolbar->refreshLabels();          // the external editor's name on its button
         if (araPanel.hasEditor() && ! araPanel.checkStillValid()) { araVisible = false; resized(); }
         if (auto r = sampleRateTitle(); r != shownRate) { shownRate = r; menuItemsChanged(); }
         if (auto* w = findParentComponentOfClass<DocumentWindow>())

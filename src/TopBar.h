@@ -381,16 +381,26 @@ public:
             auto mode = posMode();
             // the system font (SF Pro on the Mac, like Logic's LCD); digits sit in fixed cells, so nothing jumps
             auto mono = [] (float h, bool bold) { return Font (FontOptions (UI::fs (h), bold ? Font::bold : Font::plain)); };
-            auto drawFixed = [&] (const String& t, Rectangle<int> row, const Font& f, Colour col)
+            // (each character in its own cell, never "..." - a digit a hair wider than its cell was cut to an ellipsis -
+            //  and the font shrinks a little when the whole line would not fit the cell)
+            auto drawFixed = [&] (const String& t, Rectangle<int> row, Font f, Colour col)
             {
-                auto charW = GlyphArrangement::getStringWidth (f, "0");
+                auto widthOf = [&t] (const Font& ff)
+                {
+                    auto cw = GlyphArrangement::getStringWidth (ff, "0") * 1.06f; float sum = 0;
+                    for (auto ch : t) sum += CharacterFunctions::isDigit (ch) ? cw : cw * 0.55f;
+                    return sum;
+                };
+                if (auto need = widthOf (f); need > (float) row.getWidth() && need > 0)
+                    f = f.withHeight (f.getHeight() * jmax (0.6f, (float) row.getWidth() / need));
+                auto charW = GlyphArrangement::getStringWidth (f, "0") * 1.06f;
                 auto x = (float) row.getX();
                 g.setFont (f); g.setColour (col);
                 for (auto ch : t)
                 {
                     const bool digit = CharacterFunctions::isDigit (ch);
                     auto w = digit ? charW : charW * 0.55f;
-                    g.drawText (String::charToString (ch), Rectangle<float> (x, (float) row.getY(), w, (float) row.getHeight()), Justification::centred);
+                    g.drawText (String::charToString (ch), Rectangle<float> (x - 2.0f, (float) row.getY(), w + 4.0f, (float) row.getHeight()), Justification::centred, false);
                     x += w;
                 }
             };
@@ -400,15 +410,17 @@ public:
                 const int cw[] = { 4, 2, 2, 4 };      // characters per field
                 const int vals[] = { bb.bars + 1, bb.getWholeBeats() + 1, sixteenth, ticks };
                 auto f = mono (h, false);
+                if (auto need = GlyphArrangement::getStringWidth (f, "0") * 15.0f; need > (float) row.getWidth())
+                    f = f.withHeight (f.getHeight() * jmax (0.6f, (float) row.getWidth() / need));
                 auto charW = GlyphArrangement::getStringWidth (f, "0");
                 auto x = (float) row.getX();
                 for (int i = 0; i < 4; ++i)
                 {
                     auto w = charW * (float) cw[i];
                     g.setColour (col); g.setFont (f);
-                    g.drawText (String (vals[i]), Rectangle<float> (x, (float) row.getY(), w, (float) row.getHeight()), Justification::centredRight);
+                    g.drawText (String (vals[i]), Rectangle<float> (x - 4.0f, (float) row.getY(), w + 4.0f, (float) row.getHeight()), Justification::centredRight, false);
                     x += w;
-                    if (i < 3) { g.setColour (col.withAlpha (0.45f)); g.drawText (".", Rectangle<float> (x, (float) row.getY(), charW, (float) row.getHeight()), Justification::centred); x += charW; }
+                    if (i < 3) { g.setColour (col.withAlpha (0.45f)); g.drawText (".", Rectangle<float> (x, (float) row.getY(), charW, (float) row.getHeight()), Justification::centred, false); x += charW; }
                 }
             };
             if (mode == 0)

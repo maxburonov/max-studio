@@ -317,3 +317,12 @@
 125. [x] Settings: o'z joyi bor sozlamalar sahifalardan olindi (Track Header 13 ta -> Track Header panelini ochuvchi tugma; Smart Tool, Flex, Ripple, Follow Playhead, Follow style, Master ko'rinishi, Tempo joyi, Quick Help, Quick FX tartibi). Qidiruv ularni hali ham topadi.
 126. [x] Quick FX va Quick Instrument: qatorlar faqat pin qilinganlar; qidirilganda hammasi chiqadi (pinlanganlar oldinda); Cmd+click = pin.
 127. [x] Menyular atrofidagi oq ramka (Mac, dark mavzuda ko'rildi): rang sxemasi (setColourScheme) bizning ranglarimizdan keyin qo'yilib, menyu fonini yana shaffofmas qilardi -> sxema birinchi qo'yiladi.
+128. [x] Klaviatura buyruqlari o'zgartirilsa menyular (Mac menyu satri ham) yangi tugmani ko'rsatadi.
+129. [x] Scroll in Play uzoq zoom'da ham to'xtamaydi (scrollbar chegarasi ko'rinishni orqaga surardi) — loyiha oxirigacha va undan keyin ham davom etadi.
+130. [x] Tooltip yangi dizayn: yumaloq karta, sarlavha qalin, izoh ostida yumshoq rangda, tugma (Ctrl+A) alohida chip; dark/grey mavzuga mos.
+131. [x] Loyihada audio/MIDI trek bo'lmasa chapdagi inspektor va "Master" strip ko'rinmaydi.
+132. [x] Tanlangan external editor nomi toolbarda (masalan "RX 11 Audio Editor"), audio editor tugmasida, Item menyusida, clip menyusida va Clip Properties tugmalarida chiqadi.
+133. [x] Juda uzoq zoom'da setka: bar chiziqlari 14 px dan yaqin bo'lmaydi (har 2/4/8... bar), ruler raqamlari ham ~44 px oraliqda.
+134. [x] Displey: 10 daqiqadan keyin soat "00:10:0..." bo'lib kesilardi — har belgi ellipsissiz, sig'masa shrift biroz kichrayadi.
+135. [x] Render oynasidagi waveform arrange'dagidek: binafsha region, och lavanda rangli to'lqin.
+136. [x] Xato (test paytida topildi): Channel Rack tanlangan kanal treki o'chirilganda dastur yiqilardi (eski ko'rsatkich) — tuzatildi.
