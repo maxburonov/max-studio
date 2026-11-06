@@ -946,3 +946,5 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Max Sampler (yangi instrument): A-D qatlamlar, Classic / One-shot / Slice / Chromatic, Play (Speed, Tune, Fine, Pan, ADSR, Filter, Gain), Motion (tempga mos LFO: pitch / filter / pan), Trim (Start / End waveformda sudraladi, fade), Root nomdan, Loop, Reverse, Sync to tempo (nomdagi BPM), Glide, Voices. Browser'dan / Finder'dan tashlash. Browser'dagi "New Sampler track" endi Max Sampler bilan. Sozlamalar audio oqimga nusxa (snapshot) orqali beriladi. Self-test PASS.
 
 - 2026-11-06: T9 sync26 (base 30e512f -> 0069527): 25 ta fayl md5 bilan tekshirildi (hammasi asl holida), 42 fayl yozildi, hech narsa o'chirilmadi.
+
+- 2026-11-06: Trek menyusi (A): PopupMenu custom item'lar (MenuCard, MenuSwatches), glyph() ikonkalar, qator balandligi 27, klavishlar komandalardan olinadi (TrackHeader::shortcutOf), amallar TrackHeader::trackAction orqali asosiy oynaga.

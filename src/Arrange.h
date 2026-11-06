@@ -892,27 +892,258 @@ public:
         ed->onEscapeKey = [ed] { MessageManager::callAsync ([ed] { delete ed; }); };
     }
 
+    // --- the right-click menu: a card for the track (its icon, name, what it holds), its colours and icons in
+    //     place (they change at once, the menu stays open), then the actions with their icons and keys
+    static inline std::function<void (const String& action, te::Track&)> trackAction;     // set by the main window
+    static inline std::function<String (const String& action)> shortcutOf;
+
+    static std::unique_ptr<Drawable> glyph (const String& name, Colour c)
+    {
+        Path p;
+        auto line = [&] (float x0, float y0, float x1, float y1) { p.startNewSubPath (x0, y0); p.lineTo (x1, y1); };
+        if (name == "pen")    { p.startNewSubPath (3, 13); p.lineTo (3, 10); p.lineTo (11, 2); p.lineTo (14, 5); p.lineTo (6, 13); p.closeSubPath(); }
+        if (name == "dup")    { p.addRectangle (2, 5, 8, 8); p.addRectangle (5, 2, 8, 8); }
+        if (name == "plus")   { line (3, 8, 13, 8); line (8, 3, 8, 13); }
+        if (name == "folder") { p.startNewSubPath (2, 4); p.lineTo (6, 4); p.lineTo (8, 6); p.lineTo (14, 6); p.lineTo (14, 13); p.lineTo (2, 13); p.closeSubPath(); }
+        if (name == "group")  { p.addEllipse (2.5f, 4, 6, 6); p.addEllipse (7.5f, 4, 6, 6); }
+        if (name == "snow")   { for (int a = 0; a < 3; ++a) { const float t = a * MathConstants<float>::pi / 3.0f; line (8 - 6 * std::cos (t), 8 - 6 * std::sin (t), 8 + 6 * std::cos (t), 8 + 6 * std::sin (t)); } }
+        if (name == "bounce") { p.startNewSubPath (2, 12); p.lineTo (6, 4); p.lineTo (10, 10); p.lineTo (14, 4); }
+        if (name == "auto")   { p.startNewSubPath (2, 12); p.lineTo (6, 8); p.lineTo (10, 10); p.lineTo (14, 3); p.addEllipse (4.6f, 6.6f, 2.8f, 2.8f); p.addEllipse (8.6f, 8.6f, 2.8f, 2.8f); }
+        if (name == "tmpl")   { p.addRectangle (2, 3, 12, 10); line (2, 7, 14, 7); }
+        if (name == "head")   { for (int i = 0; i < 3; ++i) line (2, 4 + i * 4.0f, 14, 4 + i * 4.0f); p.addEllipse (5, 2.5f, 3, 3); p.addEllipse (9, 6.5f, 3, 3); }
+        if (name == "icons")  { p.addRoundedRectangle (2, 2, 5, 5, 1); p.addRoundedRectangle (9, 2, 5, 5, 1); p.addRoundedRectangle (2, 9, 5, 5, 1); p.addRoundedRectangle (9, 9, 5, 5, 1); }
+        if (name == "trash")  { line (3, 5, 13, 5); p.startNewSubPath (4, 5); p.lineTo (5, 14); p.lineTo (11, 14); p.lineTo (12, 5); p.startNewSubPath (6, 5); p.lineTo (7, 2.5f); p.lineTo (9, 2.5f); p.lineTo (10, 5); }
+        auto out = std::make_unique<DrawableComposite>();
+        auto box = std::make_unique<DrawablePath>(); Path bp; bp.addRectangle (0, 0, 16, 16); box->setPath (bp); box->setFill (Colours::transparentBlack);
+        auto ink = std::make_unique<DrawablePath>(); Path ip; PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded).createStrokedPath (ip, p); ink->setPath (ip); ink->setFill (c);
+        out->addAndMakeVisible (box.release()); out->addAndMakeVisible (ink.release());
+        out->resetBoundingBoxToContentArea();
+        return out;
+    }
+
+    String describeTrack() const
+    {
+        String kind = track->isFolderTrack() ? "Folder" : TrackHelpers::isInstrumentTrack (*track) ? "Instrument track" : "Audio track";
+        int clips = 0, plugins = 0;
+        if (auto ct = dynamic_cast<te::ClipTrack*> (track.get())) clips = ct->getClips().size();
+        if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
+            for (auto pl : at->pluginList.getPlugins())
+            {
+                if (dynamic_cast<te::VolumeAndPanPlugin*> (pl) != nullptr || dynamic_cast<te::LevelMeterPlugin*> (pl) != nullptr) continue;
+                if (dynamic_cast<te::AuxReturnPlugin*> (pl) != nullptr) kind = "Bus";
+                ++plugins;
+            }
+        if (auto f = dynamic_cast<te::FolderTrack*> (track.get())) return kind + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (f->getAllSubTracks (false).size()) + " tracks";
+        const String dot (CharPointer_UTF8 (" \xc2\xb7 "));
+        return kind + dot + String (clips) + (clips == 1 ? " clip" : " clips") + dot + String (plugins) + (plugins == 1 ? " plugin" : " plugins");
+    }
+
+    // the card at the top: the icon on a tile of the track's colour, the name, what it holds
+    struct MenuCard : public PopupMenu::CustomComponent
+    {
+        MenuCard (TrackHeader& h) : PopupMenu::CustomComponent (false), owner (h) {}
+        void getIdealSize (int& w, int& h) override { w = 300; h = 64; }
+        void paint (Graphics& g) override
+        {
+            if (owner.track == nullptr) return;
+            auto col = TrackHelpers::colourOf (*owner.track);
+            auto tile = Rectangle<float> (12.0f, 10.0f, 40.0f, 40.0f);
+            g.setColour (col.withAlpha (0.2f)); g.fillRoundedRectangle (tile, 10.0f);
+            TrackIcons::draw (g, TrackIcons::keyFor (*owner.track), tile.reduced (9.0f), col);
+            g.setColour (P().text); g.setFont (FontOptions (UI::fs (15.0f), Font::bold));
+            g.drawText (owner.track->getName(), 64, 12, getWidth() - 74, 20, Justification::centredLeft, true);
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
+            g.drawText (owner.describeTrack(), 64, 32, getWidth() - 74, 16, Justification::centredLeft, true);
+            g.setColour (Colours::white.withAlpha (0.07f)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        }
+        TrackHeader& owner;
+    };
+
+    // a row of choices drawn in place (colours or icons); a click applies and the menu stays open
+    struct MenuSwatches : public PopupMenu::CustomComponent
+    {
+        MenuSwatches (TrackHeader& h, bool icons) : PopupMenu::CustomComponent (false), owner (h), isIcons (icons)
+        {
+            if (isIcons)
+            {
+                keys.add (TrackIcons::keyFor (*owner.track));
+                for (auto k : { "vocal", "drums", "kick", "keys", "synth", "bass808", "guitar", "fx", "pad", "folder", "bus", "audio", "strings", "brass" })
+                    if (! keys.contains (k) && keys.size() < 16) keys.add (k);
+            }
+            else cols = trackColours();
+        }
+        int count() const { return isIcons ? keys.size() : cols.size() + 1; }
+        int perRow() const { return isIcons ? 8 : 9; }
+        void getIdealSize (int& w, int& h) override { w = 300; h = 22 + ((count() + perRow() - 1) / perRow()) * (isIcons ? 34 : 31) + 4; }
+        Rectangle<float> cell (int i) const
+        {
+            const float step = isIcons ? 34.5f : 30.7f, sz = isIcons ? 30.0f : 28.0f;
+            return { 12.0f + (i % perRow()) * step, 22.0f + (i / perRow()) * (isIcons ? 34.0f : 31.0f), sz, sz };
+        }
+        void paint (Graphics& g) override
+        {
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+            g.drawText (isIcons ? "ICON" : "COLOUR", 14, 4, 100, 16, Justification::centredLeft);
+            const auto mouse = getMouseXYRelative().toFloat();
+            for (int i = 0; i < count(); ++i)
+            {
+                auto c = cell (i);
+                const bool hot = c.contains (mouse) && isMouseOver();
+                if (isIcons)
+                {
+                    const bool cur = keys[i] == TrackIcons::keyFor (*owner.track);
+                    auto tc = TrackHelpers::colourOf (*owner.track);
+                    g.setColour (cur ? tc.withAlpha (0.28f) : Colours::white.withAlpha (hot ? 0.12f : 0.06f)); g.fillRoundedRectangle (c, 7.0f);
+                    TrackIcons::draw (g, keys[i], c.reduced (7.0f), cur ? tc.brighter (0.4f) : P().text2);
+                }
+                else if (i == cols.size())
+                {
+                    g.setColour (Colours::white.withAlpha (hot ? 0.16f : 0.08f)); g.fillEllipse (c.reduced (5.0f));
+                    g.setColour (P().text2); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
+                    g.drawText ("+", c, Justification::centred);
+                }
+                else
+                {
+                    const bool cur = owner.track->getColour() == cols[i];
+                    g.setColour (cols[i]); g.fillEllipse (c.reduced (hot ? 4.0f : 5.0f));
+                    if (cur) { g.setColour (Colours::white); g.drawEllipse (c.reduced (2.0f), 2.0f); }
+                }
+            }
+        }
+        void mouseMove (const MouseEvent&) override { repaint(); }
+        void mouseExit (const MouseEvent&) override { repaint(); }
+        void mouseUp (const MouseEvent& e) override
+        {
+            for (int i = 0; i < count(); ++i)
+                if (cell (i).contains (e.position))
+                {
+                    if (isIcons) { owner.track->state.setProperty (IDs::trackIcon, keys[i], nullptr); owner.repaint(); }
+                    else if (i == cols.size()) { auto* o = &owner; triggerMenuItem(); MessageManager::callAsync ([sp = Component::SafePointer<TrackHeader> (o)] { if (sp != nullptr) sp->showPalette(); }); return; }
+                    else
+                    {
+                        // the selection too, when this track is part of it
+                        Array<te::Track*> targets;
+                        if (owner.project.getSelection().isSelected (owner.track.get()))
+                            for (auto st : owner.project.getSelection().getItemsOfType<te::Track>()) targets.add (st);
+                        if (targets.isEmpty()) targets.add (owner.track.get());
+                        for (auto* t : targets) applyColourTo (*t, cols[i]);
+                        if (auto* p = owner.getParentComponent()) p->repaint();
+                    }
+                    if (auto* p = getParentComponent()) p->repaint();     // the card above shows it at once
+                    return;
+                }
+        }
+        TrackHeader& owner;
+        bool isIcons;
+        Array<Colour> cols;
+        StringArray keys;
+    };
+
     void showMenu()
     {
         PopupMenu m;
-        m.addItem ("Rename", [this] { rename(); });
-        m.addItem (String (juce::CharPointer_UTF8 ("Track Header Configuration\xe2\x80\xa6")), [this] { HeaderConfig::showPanel (*this); });
-        auto cols = trackColours();
-        m.addItem (String (juce::CharPointer_UTF8 ("Track colour\xe2\x80\xa6  (\xe2\x8c\xa5" "C)")), [this] { showPalette(); });
-        PopupMenu icons;
-        auto curIcon = TrackIcons::keyFor (*track);
-        for (auto& cat : TrackIcons::categories())
+        auto ink = P().text2;
+        auto item = [&] (const String& text, const String& icon, const String& key, std::function<void()> f, bool danger = false)
         {
-            PopupMenu sub;
-            int iconId = 300;
-            for (auto& it : TrackIcons::all())
+            PopupMenu::Item it (text);
+            it.image = glyph (icon, danger ? Colour (0xffff6b70) : ink);
+            it.action = std::move (f);
+            if (key.isNotEmpty() && shortcutOf) it.shortcutKeyDescription = shortcutOf (key);
+            if (danger) it.colour = Colour (0xffff6b70);
+            m.addItem (std::move (it));
+        };
+        auto sub = [&] (const String& text, const String& icon, PopupMenu s)
+        {
+            PopupMenu::Item it (text);
+            it.image = glyph (icon, ink);
+            it.subMenu = std::make_unique<PopupMenu> (std::move (s));
+            m.addItem (std::move (it));
+        };
+        auto act = [this] (const String& a) { return [this, a] { if (trackAction && track != nullptr) trackAction (a, *track); }; };
+
+        m.addCustomItem (-1, std::make_unique<MenuCard> (*this), nullptr, "Track");
+        m.addCustomItem (-1, std::make_unique<MenuSwatches> (*this, false), nullptr, "Colour");
+        m.addCustomItem (-1, std::make_unique<MenuSwatches> (*this, true), nullptr, "Icon");
+        m.addSeparator();
+
+        item ("Rename", "pen", {}, [this] { rename(); });
+        item ("Duplicate track", "dup", {}, [this]
+        {
+            auto& edit = project.getEdit();
+            juce::ignoreUnused (edit.copyTrack (track.get(), te::TrackInsertPoint (*track, false)));
+        });
+        item (String (CharPointer_UTF8 ("New track below\xe2\x80\xa6")), "plus", "newBelow", act ("newBelow"));
+        {
+            // Move to folder: every folder (not itself or one inside it), or out of the one it is in
+            PopupMenu f;
+            auto& edit = project.getEdit();
+            te::Track::Ptr t = track;
+            for (auto ft : te::getAllTracks (edit))
+                if (auto folder = dynamic_cast<te::FolderTrack*> (ft); folder != nullptr && folder != track.get())
+                {
+                    bool inside = false;
+                    for (auto p = folder->getParentFolderTrack(); p != nullptr; p = p->getParentFolderTrack()) inside = inside || p == track.get();
+                    if (inside) continue;
+                    te::Track::Ptr fp (folder);
+                    f.addItem (folder->getName(), true, track->getParentFolderTrack() == folder, [this, t, fp]
+                    {
+                        auto& e = project.getEdit();
+                        e.getUndoManager().beginNewTransaction ("Move to folder");
+                        auto subs = dynamic_cast<te::FolderTrack*> (fp.get())->getAllSubTracks (false);
+                        te::Track* last = nullptr; for (auto s2 : subs) if (s2 != t.get()) last = s2;
+                        e.moveTrack (t, te::TrackInsertPoint (fp.get(), last));
+                    });
+                }
+            if (auto parent = track->getParentFolderTrack())
             {
-                if (cat == it.category) sub.addItem (iconId, it.label, true, curIcon == it.key, TrackIcons::asDrawable (it.key, P().text));
-                ++iconId;
+                f.addSeparator();
+                te::Track::Ptr pp (parent);
+                f.addItem ("Out of \"" + parent->getName() + "\"", [this, t, pp]
+                {
+                    auto& e = project.getEdit();
+                    e.getUndoManager().beginNewTransaction ("Move out of folder");
+                    e.moveTrack (t, te::TrackInsertPoint (*pp, false));
+                });
             }
-            icons.addSubMenu (cat, sub);
+            if (f.getNumItems() == 0) f.addItem ("No folders yet", false, false, [] {});
+            sub ("Move to folder", "folder", f);
         }
         {
+            PopupMenu groups;
+            auto curGroup = Groups::groupOf (*track);
+            auto setG = [this] (int g)
+            {
+                bool inSel = project.getSelection().isSelected (track.get());
+                if (inSel) for (auto t : project.getSelection().getItemsOfType<te::Track>()) Groups::setGroup (*t, g);
+                else Groups::setGroup (*track, g);
+                if (auto* p = getParentComponent()) p->repaint();
+                repaint();
+            };
+            groups.addItem ("No group", true, curGroup == 0, [setG] { setG (0); });
+            for (int gi = 1; gi <= 8; ++gi)
+            {
+                PopupMenu::Item it ("Group " + Groups::letter (gi) + "  (volume, mute, solo linked)");
+                it.colour = Groups::colour (gi); it.isTicked = curGroup == gi; it.action = [setG, gi] { setG (gi); };
+                groups.addItem (std::move (it));
+            }
+            sub ("Group", "group", groups);
+        }
+        {
+            // every icon, by kind (the row above has the usual ones)
+            PopupMenu icons;
+            auto curIcon = TrackIcons::keyFor (*track);
+            for (auto& cat : TrackIcons::categories())
+            {
+                PopupMenu s;
+                for (auto& it : TrackIcons::all())
+                    if (cat == it.category)
+                    {
+                        auto key = String (it.key);
+                        s.addItem (PopupMenu::Item (it.label).setTicked (curIcon == key).setImage (TrackIcons::asDrawable (key, P().text))
+                                       .setAction ([this, key] { track->state.setProperty (IDs::trackIcon, key, nullptr); repaint(); }));
+                    }
+                icons.addSubMenu (cat, s);
+            }
             PopupMenu custom;
             auto files = TrackIcons::customIcons();
             for (int i = 0; i < files.size(); ++i)
@@ -933,53 +1164,30 @@ public:
                 });
             });
             icons.addSubMenu ("Custom Icons", custom);
+            icons.addSeparator();
+            icons.addItem ("Automatic (from name)", [this] { track->state.removeProperty (IDs::trackIcon, nullptr); repaint(); });
+            sub ("All icons", "icons", icons);
         }
-        icons.addSeparator();
-        icons.addItem (299, "Automatic (from name)");
-        m.addSubMenu ("Icon", icons);
-        PopupMenu groups;
-        auto curGroup = Groups::groupOf (*track);
-        groups.addItem (499, "No group", true, curGroup == 0);
-        for (int gi = 1; gi <= 8; ++gi)
-            groups.addColouredItem (500 + gi, "Group " + Groups::letter (gi) + "  (volume, mute, solo linked)", Groups::colour (gi), true, curGroup == gi);
-        m.addSubMenu ("Group", groups);
-        m.addItem ("Duplicate track", [this]
-        {
-            auto& edit = project.getEdit();
-            auto copy = edit.copyTrack (track.get(), te::TrackInsertPoint (*track, false));
-            juce::ignoreUnused (copy);
-        });
         m.addSeparator();
-        m.addItem ("Delete track", [this]
+        if (! track->isFolderTrack())
+        {
+            item ("Freeze / Unfreeze", "snow", "freeze", act ("freeze"));
+            item ("Bounce in place", "bounce", "bounce", act ("bounce"));
+        }
+        item ("Show automation", "auto", "automation", act ("automation"));
+        item (String (CharPointer_UTF8 ("Save as track template\xe2\x80\xa6")), "tmpl", "template", act ("template"));
+        item (String (CharPointer_UTF8 ("Header configuration\xe2\x80\xa6")), "head", {}, [this] { HeaderConfig::showPanel (*this); });
+        m.addSeparator();
+        item ("Delete track", "trash", "delete", [this]
         {
             auto t = track;
             MessageManager::callAsync ([t, this] { project.selectTrack (nullptr); project.getEdit().deleteTrack (t.get()); });
-        });
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition(),
-                         [this, cols] (int r)
-                         {
-                             if (r >= 100 && r < 100 + cols.size())
-                                 applyColour (cols[r - 100]);
-                             if (r == 499 || (r > 500 && r <= 508))
-                             {
-                                 // apply to every selected track when this one is part of the selection
-                                 auto g = r == 499 ? 0 : r - 500;
-                                 bool inSel = project.getSelection().isSelected (track.get());
-                                 if (inSel) for (auto t : project.getSelection().getItemsOfType<te::Track>()) Groups::setGroup (*t, g);
-                                 else Groups::setGroup (*track, g);
-                                 if (auto* p = getParentComponent()) p->repaint();
-                                 repaint();
-                             }
-                             if (r == 299) { track->state.removeProperty (IDs::trackIcon, nullptr); repaint(); }
-                             if (r >= 300 && r < 300 + (int) TrackIcons::all().size())
-                             {
-                                 track->state.setProperty (IDs::trackIcon, TrackIcons::all()[(size_t) (r - 300)].key, nullptr);
-                                 repaint();
-                             }
-                         });
+        }, true);
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition().withMinimumWidth (300).withStandardItemHeight (27));
     }
 
 public:
+    void debugMenu() { showMenu(); }     // (UI tests)
     // the palette next to this header; the colour goes to every selected track if this one is selected
     void showPalette()
     {
@@ -3794,6 +4002,9 @@ private:
     ScrollBar hScroll { false }, vScroll { true };
     UI::FlatButton addTrackButton { "+" };
     OwnedArray<TrackHeader> headers;
+public:
+    void debugTrackMenu (int i) { if (isPositiveAndBelow (i, headers.size())) headers[i]->debugMenu(); }
+private:
     OwnedArray<TrackLane> lanes;
     ValueTree watched;
     int totalHeight = 0, vScrollExtra = 0;

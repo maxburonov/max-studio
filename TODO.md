@@ -303,3 +303,4 @@
 114. [x] Kanal yo'lida EQ egri chizig'ining kichik ko'rinishi, plugin nomlari rangli "chip"lar.
 115. [x] Klavish buyruqlari varag'i (shortcut cheat sheet) oynasi.
 
+116. [x] Trek o'ng tugma menyusi qayta dizayn (A varianti): trek kartasi (ikonka, nom, klip/plugin soni), ranglar va ikonkalar menyuning o'zida (darhol o'zgaradi), ikonkali amallar klavishlari bilan, yangi: New track below, Move to folder, Freeze, Bounce in place, Show automation, Save as template; Delete qizil.

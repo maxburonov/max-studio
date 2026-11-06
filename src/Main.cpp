@@ -196,6 +196,23 @@ public:
         // Quick Instrument (Quick FX's second tab): a new instrument track named after the instrument
         QuickFXPalette::newInstrumentTrack = [this] (const String& name) -> te::Track* { return addTrack (true, name, false); };
         MediaBrowser::makeInstrumentTrack = QuickFXPalette::newInstrumentTrack;
+        // the track menu's actions and keys
+        TrackHeader::trackAction = [this] (const String& a, te::Track& t)
+        {
+            project.selectTrack (&t);
+            if (a == "freeze") { toggleFreeze(); return; }
+            const int id = a == "newBelow" ? (int) Cmd::addTrack : a == "bounce" ? (int) Cmd::bounceInPlace
+                         : a == "automation" ? (int) Cmd::toggleAutomation : a == "template" ? (int) Cmd::saveTrackTemplate : 0;
+            if (id != 0) commands.invokeDirectly (id, true);
+        };
+        TrackHeader::shortcutOf = [this] (const String& a) -> String
+        {
+            const int id = a == "newBelow" ? (int) Cmd::addTrack : a == "bounce" ? (int) Cmd::bounceInPlace : a == "automation" ? (int) Cmd::toggleAutomation
+                         : a == "template" ? (int) Cmd::saveTrackTemplate : a == "delete" ? (int) Cmd::deleteTracks : 0;
+            if (id == 0 || commands.getKeyMappings() == nullptr) return {};
+            auto keys = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id);
+            return keys.isEmpty() ? String() : ShortcutSheet::pretty (keys[0]);
+        };
         addChildComponent (jobsOverlay);
         project.beginWait = [this] (const String& what, const String& step)
         {
@@ -476,6 +493,7 @@ public:
                 }
                 if (shot.contains ("bdock")) Settings::get().setValue ("browserDock", "bottom");
                 if (shot.contains ("browser")) toggleBrowser();
+                if (shot.contains ("trackmenu")) Timer::callAfterDelay (900, [this] { arrange.debugTrackMenu (2); });
                 if (shot.contains ("chordpad")) Timer::callAfterDelay (800, [this] { commands.invokeDirectly (Cmd::chordPads, false); });
                 if (shot.contains ("keysheet")) Timer::callAfterDelay (800, [this] { commands.invokeDirectly (Cmd::shortcutSheet, false); });
                 if (shot.contains ("bsearch")) Timer::callAfterDelay (2500, [this, v = shot.contains ("bverb")] { browser.debugSearch (v ? "vocal" : "kick"); });
@@ -2300,6 +2318,8 @@ public:
     {
         QuickFXPalette::newInstrumentTrack = nullptr;
         MediaBrowser::makeInstrumentTrack = nullptr;
+        TrackHeader::trackAction = nullptr;
+        TrackHeader::shortcutOf = nullptr;
         BrowserIndex::Index::get().onChanged = nullptr;
         RenderView::Window::kept().reset();               // (a finished render window still open)
        #if MAXSTUDIO_GPU
