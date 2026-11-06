@@ -944,3 +944,5 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - Avtomatsiya qiymat yozuvlari (110) allaqachon bor edi.
 - Max Remix FX (yangi plugin, "Modulation"): XY filtr (Low/High/Band-pass, Hold), 16 qadamli Gate (1/8, 1/16, 1/32), Reverse, Scratch, Tape Stop, Repeat 1/8, Downsample, Wobble; bosib turilganda ishlaydi, Shift = qoladi, MIDI C1-G1, hammasi avtomatlashtiriladi; Sync 1/2-1/8, Mix, 7 preset. Hech narsa bosilmasa tovush o'zgarmaydi (self-test).
 - Max Sampler (yangi instrument): A-D qatlamlar, Classic / One-shot / Slice / Chromatic, Play (Speed, Tune, Fine, Pan, ADSR, Filter, Gain), Motion (tempga mos LFO: pitch / filter / pan), Trim (Start / End waveformda sudraladi, fade), Root nomdan, Loop, Reverse, Sync to tempo (nomdagi BPM), Glide, Voices. Browser'dan / Finder'dan tashlash. Browser'dagi "New Sampler track" endi Max Sampler bilan. Sozlamalar audio oqimga nusxa (snapshot) orqali beriladi. Self-test PASS.
+
+- 2026-11-06: T9 sync26 (base 30e512f -> 0069527): 25 ta fayl md5 bilan tekshirildi (hammasi asl holida), 42 fayl yozildi, hech narsa o'chirilmadi.
