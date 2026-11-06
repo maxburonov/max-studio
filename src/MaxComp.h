@@ -551,7 +551,7 @@ public:
         if (pos.getDistanceFrom (outC) < outR + 14) { startDrag (plugin.output.get()); return; }
         if (mixBar.expanded (4, 8).contains (pos) || mixValue.contains (pos)) { startDrag (plugin.mix.get()); drag.horizontal = true; setMixFrom (pos.x); return; }
         // the threshold line can be dragged on the graph (it moves AMOUNT)
-        if (graph.contains (pos) && std::abs (pos.y - yOfDb (plugin.getCore().thrMeter.load())) < 10.0f) { startDrag (plugin.amount.get()); drag.threshold = true; return; }
+        if (graph.contains (pos) && std::abs (std::abs (pos.y - midOf()) - (midOf() - yOfDb (plugin.getCore().thrMeter.load()))) < 10.0f) { startDrag (plugin.amount.get()); drag.threshold = true; return; }
     }
     void mouseDrag (const MouseEvent& e) override
     {
@@ -623,8 +623,10 @@ private:
     {
         plugin.mix->setParameter (jlimit (0.0f, 1.0f, (x - mixBar.getX()) / jmax (1.0f, mixBar.getWidth())), sendNotification);
     }
-    float yOfDb (float db) const { return graph.getY() + 14.0f + (-db / 60.0f) * (graph.getHeight() - 28.0f); }
-    float dbOfY (float y) const { return -60.0f * (y - graph.getY() - 14.0f) / jmax (1.0f, graph.getHeight() - 28.0f); }
+    float midOf() const { return graph.getCentreY() + 16.0f; }
+    float halfH() const { return jmin (graph.getBottom() - 14.0f - midOf(), midOf() - graph.getY() - 64.0f); }
+    float yOfDb (float db) const { return midOf() - halfH() * halfOf (db); }
+    float dbOfY (float y) const { return -42.0f + 42.0f * std::pow (jlimit (0.0f, 1.0f, std::abs (midOf() - y) / jmax (1.0f, halfH())), 1.0f / 1.6f); }
 
     void chip (Graphics& g, Rectangle<float> r, const String& t, bool on)
     {
@@ -657,8 +659,10 @@ private:
         g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (7.0f + 2.0f * active, 7.0f + 2.0f * active).withCentre (tip));
     }
 
-    // the graph: the voice's peak history drawn in dots (a column of dots per moment, lit up to the level; above the
-    // threshold the dots turn white - what is being pulled down), the threshold line, the gain reduction from the top
+    // the graph: the voice as mirrored peak bars (as the waveforms in Max AI Studio): the incoming level dim behind,
+    // what comes out bright in front, its tips over the threshold white; silence is a hairline; the threshold as two
+    // dashed lines (dragged with the mouse), the gain reduction from the top
+    float halfOf (float db) const { return std::pow (jlimit (0.0f, 1.0f, (db + 42.0f) / 42.0f), 1.6f); }
     void paintGraph (Graphics& g, Colour ac)
     {
         auto& core = plugin.getCore();
@@ -666,49 +670,50 @@ private:
         g.setColour (Colour (0xff0a0b10)); g.fillRoundedRectangle (graph, 14.0f);
         g.setColour (Colour (0x0fffffff)); g.drawRoundedRectangle (graph.reduced (0.5f), 14.0f, 1.0f);
         const float scaleW = 36.0f;
-        auto plot = graph.withTrimmedRight (scaleW + 12.0f).reduced (10.0f, 0.0f);
-        g.setFont (FontOptions (UI::fs (9.0f)));
-        for (int db = 0; db >= -48; db -= 12)
-        {
-            const float y = yOfDb ((float) db);
-            if (db < 0) { g.setColour (Colour (0x08ffffff)); g.fillRect (plot.getX(), y, plot.getWidth(), 1.0f); }
-            g.setColour (MaxLook::faint); g.drawText (String (db), Rectangle<float> (graph.getRight() - scaleW - 4.0f, y - 6.0f, scaleW, 12.0f), Justification::centredRight, false);
-        }
-        const float pitch = 6.0f, dot = 3.0f;
+        auto plot = graph.withTrimmedRight (scaleW + 12.0f).reduced (12.0f, 0.0f);
+        const float midY = midOf(), half = halfH();
+        const float pitch = 4.0f, barW = 2.2f;
         const int cols = jmax (2, (int) (plot.getWidth() / pitch));
         const int w = h.write.load (std::memory_order_acquire);
-        const int span = jmin (MagicComp::History::size - 1, cols * 2);          // two history points a column (~6 s)
+        const int span = jmin (MagicComp::History::size - 1, (int) (cols * 1.2f));
         auto at = [&] (int back) { return (w - 1 - back + MagicComp::History::size * 2) % MagicComp::History::size; };
-        const float thr = core.thrMeter.load(), ty = yOfDb (thr);
-        const float floorY = yOfDb (-60.0f);
+        const float thr = core.thrMeter.load(), tHalf = half * halfOf (thr);
+        // the silence line
+        g.setColour (ac.withAlpha (0.35f)); g.fillRect (plot.getX(), midY - 0.5f, plot.getWidth(), 1.0f);
         std::vector<float> grCol ((size_t) cols);
         for (int c = 0; c < cols; ++c)
         {
-            // newest on the right
             const int back0 = (cols - 1 - c) * span / cols, back1 = jmax (back0, (cols - c) * span / cols - 1);
             float lv = -90.0f, gr = 0.0f;
             for (int b = back0; b <= back1; ++b) { lv = jmax (lv, h.level[(size_t) at (b)]); gr = jmax (gr, h.gr[(size_t) at (b)]); }
             grCol[(size_t) c] = gr;
-            const float x = plot.getX() + c * pitch + pitch * 0.5f;
-            const float top = yOfDb (jlimit (-60.0f, 0.0f, lv));
-            for (float y = floorY; y > graph.getY() + 10.0f; y -= pitch)
+            const float x = plot.getX() + c * pitch;
+            const float hin = half * halfOf (lv), hout = half * halfOf (lv - gr + core.makeupMeter.load() * 0.0f);
+            if (hin < 1.0f) continue;
+            g.setColour (Colours::white.withAlpha (0.10f));                                   // what came in
+            g.fillRoundedRectangle (x, midY - hin, barW, hin * 2.0f, barW * 0.5f);
+            g.setColour (ac.withAlpha (0.9f));                                                 // what goes out
+            g.fillRoundedRectangle (x, midY - hout, barW, hout * 2.0f, barW * 0.5f);
+            if (hin > tHalf)                                                                   // the part being pulled down
             {
-                const bool lit = y >= top;
-                if (! lit) { g.setColour (Colour (0x0affffff)); g.fillEllipse (x - dot * 0.5f, y - dot * 0.5f, dot, dot); continue; }
-                const float k = jlimit (0.0f, 1.0f, (floorY - y) / jmax (1.0f, floorY - graph.getY()));
-                if (y < ty) { g.setColour (Colours::white.withAlpha (0.92f)); g.fillEllipse (x - dot * 0.6f, y - dot * 0.6f, dot * 1.2f, dot * 1.2f); }
-                else { g.setColour (ac.withAlpha (0.35f + 0.5f * k)); g.fillEllipse (x - dot * 0.5f, y - dot * 0.5f, dot, dot); }
+                g.setColour (Colours::white.withAlpha (0.85f));
+                g.fillRoundedRectangle (x, midY - hin, barW, hin - tHalf, barW * 0.5f);
+                g.fillRoundedRectangle (x, midY + tHalf, barW, hin - tHalf, barW * 0.5f);
             }
         }
+        const float ty = midY - tHalf;
         // the threshold
         {
-            Path tl; tl.startNewSubPath (plot.getX(), ty); tl.lineTo (plot.getRight(), ty);
             Path dashed; const float dl[] = { 4.0f, 5.0f };
-            PathStrokeType (1.0f).createDashedStroke (dashed, tl, dl, 2);
-            const bool hot = std::abs (mousePos.y - ty) < 10.0f && graph.contains (mousePos);
+            for (float yy : { ty, midY + tHalf })
+            {
+                Path tl, d; tl.startNewSubPath (plot.getX(), yy); tl.lineTo (plot.getRight(), yy);
+                PathStrokeType (1.0f).createDashedStroke (d, tl, dl, 2);
+                dashed.addPath (d);
+            }
+            const bool hot = (std::abs (mousePos.y - ty) < 10.0f || std::abs (mousePos.y - (midY + tHalf)) < 10.0f) && graph.contains (mousePos);
             g.setColour (ac.withAlpha (hot ? 0.95f : 0.6f)); g.fillPath (dashed);
-            auto tag = Rectangle<float> (plot.getRight() - 128.0f, ty + 6.0f, 120.0f, 18.0f);
-            if (tag.getBottom() > graph.getBottom() - 4.0f) tag.setY (ty - 24.0f);
+            auto tag = Rectangle<float> (plot.getRight() - 128.0f, jmax (graph.getY() + 4.0f, ty - 24.0f), 120.0f, 18.0f);
             g.setColour (Colour (0xd90a0b10)); g.fillRoundedRectangle (tag, 9.0f);
             g.setColour (ac.withAlpha (0.3f)); g.drawRoundedRectangle (tag.reduced (0.5f), 9.0f, 1.0f);
             g.setColour (ac.withAlpha (0.9f)); g.setFont (MaxLook::caps (8.0f, 0.25f));
