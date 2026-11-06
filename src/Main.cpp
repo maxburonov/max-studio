@@ -2434,6 +2434,7 @@ public:
         auto& c = Prefs::ctx();
         c.edit = [this] { return &project.getEdit(); };
         c.status = [this] (const String& t) { setStatus (t); };
+        c.trackHeaderPanel = [this] { HeaderConfig::showPanel (arrange); };
         c.backupsFolder = [this] { return project.backupDirForProject(); };
         c.clearCache = [this]
         {

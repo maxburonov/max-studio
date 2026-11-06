@@ -15,6 +15,7 @@ namespace Prefs
         std::function<void()> clearCache;                                  // waveform pictures
         std::function<void()> repaintClips;                                // after a change to how regions look
         std::function<String()> diagnostics;                               // text for a bug report
+        std::function<void()> trackHeaderPanel;                            // the track header's own panel (track menu)
     };
     inline Ctx& ctx() { static Ctx c; return c; }
 
@@ -137,6 +138,9 @@ namespace Prefs
         add (choice ("edit.grid", "Editing", "Grid", "Grid size", "The grid new projects start with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
         add (choice ("view.wheel", "Editing", "Grid", "Mouse wheel", "Zoom: the plain wheel zooms at the mouse, Cmd + wheel scrolls", { "Scroll", "Zoom" }, 0));
         add (number ("ui.textSize", "Appearance", "Text", "Text size", "Every text in Max Studio, from 85 to 140 % (after a restart)", 107, 85, 140, 1, "%"));
+        add (action ("th.open", "Appearance", "Track Header", "Track header buttons and controls",
+                     String (juce::CharPointer_UTF8 ("Also: right-click a track > Header configuration\xe2\x80\xa6")),
+                     String (juce::CharPointer_UTF8 ("Open\xe2\x80\xa6")), [] { if (ctx().trackHeaderPanel) ctx().trackHeaderPanel(); }));
         add (toggle ("th.onoff", "Appearance", "Track Header", "On / Off button", "A power button: an off track does no work at all", false));
         add (toggle ("th.mute", "Appearance", "Track Header", "Mute button", "", true));
         add (toggle ("th.solo", "Appearance", "Track Header", "Solo button", "", true));
@@ -367,5 +371,19 @@ namespace Prefs
                                                        }));
                      }));
         add (toggle ("prefs.showHidden", "Advanced", "Settings file", "Show hidden / experimental settings", "Settings that are still being tried out", false));
+
+        // settings that have a place of their own in the app: not repeated on the pages (search still finds them)
+        for (auto k : { "th.onoff", "th.mute", "th.solo", "th.freeze", "th.record", "th.input", "th.automation", "th.volume", "th.pan",
+                        "th.numbers", "th.colourBar", "th.icons", "th.instrument" })
+            s.markInPlace (k, "the track header panel");
+        s.markInPlace ("smartTool", "the toolbar");
+        s.markInPlace ("flexView", "the Flex button above the tracks (Cmd+F)");
+        s.markInPlace ("rippleMode", "Edit > Ripple (Option+P)");
+        s.markInPlace ("view.follow", "View > Follow Playhead (F)");
+        s.markInPlace ("view.followMode", "View > Scroll in Play");
+        s.markInPlace ("masterVisible", "View > Master (F4)");
+        s.markInPlace ("tempoAtBottom", "View > Tempo Track: Top / Bottom");
+        s.markInPlace ("tooltips.show", "Help > Quick Help (Shift+/)");
+        s.markInPlace ("quickFxSort", "the Quick FX window");
     }
 }

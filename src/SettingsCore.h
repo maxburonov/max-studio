@@ -28,6 +28,7 @@ namespace Prefs
         Scope scope = Scope::global;
         bool restart = false;                       // takes effect after a restart (shown as a tag)
         bool advanced = false;                      // only with "Show hidden / experimental settings"
+        String inPlace;                             // has a place of its own in the app (that place): not on the pages, search finds it
         std::function<String()> unavailable;        // non-empty text = disabled on this system, with the reason
         std::function<String (const var&)> warning; // inline warning for a risky value
         std::function<void (const var&)> apply;     // called on start, on every change and on project load
@@ -59,6 +60,11 @@ namespace Prefs
         }
 
         const std::vector<Def>& all() const { return defs; }
+        void markInPlace (const String& key, const String& where)
+        {
+            if (auto it = index.find (key); it != index.end()) defs[(size_t) it->second].inPlace = where;
+            else jassertfalse;
+        }
         const Def* find (const String& key) const
         {
             auto it = index.find (key);

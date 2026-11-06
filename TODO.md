@@ -314,3 +314,5 @@
 122. [x] Umumiy shriftlar 7% kattaroq (Settings > Appearance > Text size, 85-140%).
 123. [x] Scroll in Play (Logic kabi): ijro paytida playhead o'rtada turadi, qo'shiq uning ostida har kadrda silliq suriladi (VBlank, pozitsiya soat bilan silliqlanadi). Arrange tepasida tugma (Flex yonida), View menyusi, Ctrl+Shift+F.
 124. [x] Mac title bar'dagi "Max Studio — Untitled" yozuvi olib tashlandi (tepasi bir xil kulrang).
+125. [x] Settings: o'z joyi bor sozlamalar sahifalardan olindi (Track Header 13 ta -> Track Header panelini ochuvchi tugma; Smart Tool, Flex, Ripple, Follow Playhead, Follow style, Master ko'rinishi, Tempo joyi, Quick Help, Quick FX tartibi). Qidiruv ularni hali ham topadi.
+126. [x] Quick FX va Quick Instrument: qatorlar faqat pin qilinganlar; qidirilganda hammasi chiqadi (pinlanganlar oldinda); Cmd+click = pin.

@@ -585,6 +585,7 @@ namespace PrefsUI
             for (auto& d : Prefs::S().all())
             {
                 if (d.advanced && ! showHidden) continue;
+                if (d.inPlace.isNotEmpty() && q.isEmpty()) continue;          // (lives in its own place in the app)
                 if (q.isEmpty() ? d.section != current : ! matches (d, q)) continue;
                 auto title = q.isEmpty() ? d.group : d.section + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + d.group;
                 auto*& card = byGroup[title];

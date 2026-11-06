@@ -524,7 +524,7 @@ private:
             if (owner->shown.isEmpty())
             {
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
-                g.drawText (owner->search.getText().isEmpty() ? String ("Search above, or pin your favourite plugins here") : String ("No plugins found"), getLocalBounds(), Justification::centred);
+                g.drawText (owner->search.getText().isEmpty() ? String (juce::CharPointer_UTF8 ("Search above, then \xe2\x8c\x98-click a result to pin it here")) : String ("No plugins found"), getLocalBounds(), Justification::centred);
             }
         }
 
@@ -608,8 +608,8 @@ private:
     void updateHint()
     {
         if (mode != Mode::palette) return;
-        hint.setText (instruments ? String (juce::CharPointer_UTF8 ("Search instruments\xe2\x80\xa6  (click: a new instrument track, \xe2\x8c\xa5 click: on the selected track)"))
-                                  : "Search your Quick FX for " + (targetTrack == nullptr ? String ("Master") : targetTrack->getName()) + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")),
+        hint.setText (instruments ? String (juce::CharPointer_UTF8 ("Search instruments\xe2\x80\xa6  (click: a new track, \xe2\x8c\xa5 click: the selected track, \xe2\x8c\x98 click: pin)"))
+                                  : "Search plugins for " + (targetTrack == nullptr ? String ("Master") : targetTrack->getName()) + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6  (\xe2\x8c\x98 click: pin to Quick FX)")),
                       dontSendNotification);
     }
 
@@ -671,10 +671,11 @@ private:
             for (auto& id : favourites())
                 if (auto c = findChoice (id))
                     if (allowed (*c) && (words.isEmpty() || matches (*c, words))) shown.add (*c);
-            // Quick Instrument with nothing pinned yet, or a search: every instrument (there are few)
-            if (instruments && (favourites().isEmpty() || words.size() > 0))
+            // the rows hold only what you pinned (Cmd+click or right-click > Pin); a search also finds every other
+            // plugin / instrument (after the pinned ones)
+            if (words.size() > 0)
                 for (auto& c : all)
-                    if (allowed (c) && (words.isEmpty() || matches (c, words)) && ! favourites().contains (c.id)) shown.add (c);
+                    if (allowed (c) && matches (c, words) && ! favourites().contains (c.id)) shown.add (c);
             auto sortMode = Settings::get().getIntValue ("quickFxSort", 0);
             if (sortMode == 0)
             {
