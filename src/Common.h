@@ -483,6 +483,13 @@ public:
     {
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
         auto c = bg;
+        // in an alert made directly (not through createAlertWindow): the Return button is the accent one
+        if (auto* tb = dynamic_cast<TextButton*> (&b); tb != nullptr && dynamic_cast<AlertWindow*> (b.getParentComponent()) != nullptr
+                                                        && isAlertPrimary (b))
+        {
+            c = P().accent;
+            if (tb->findColour (TextButton::textColourOffId) != Colours::white) tb->setColour (TextButton::textColourOffId, Colours::white);
+        }
         if (b.getToggleState())  c = findColour (TextButton::buttonOnColourId);
         if (down)                c = c.brighter (0.15f);
         else if (over)           c = c.brighter (0.07f);
@@ -612,24 +619,69 @@ public:
         LookAndFeel_V4::drawLinearSlider (g, x, y, w, h, pos, 0, 0, style, s);
     }
 
+    // alerts: a rounded card (the window is see-through where the system allows it), a round badge for the kind,
+    // the buttons on a darker footer band, the default button (Return) in the accent colour
+    AlertWindow* createAlertWindow (const String& title, const String& message, const String& b1, const String& b2, const String& b3,
+                                    MessageBoxIconType icon, int numButtons, Component* associated) override
+    {
+        auto* aw = LookAndFeel_V4::createAlertWindow (title, message, b1, b2, b3, icon, numButtons, associated);
+        if (aw != nullptr) styleAlert (*aw);
+        return aw;
+    }
+    // the default button of an alert: Return, or the first one (it gives 1: "Save", "OK", "Yes"...)
+    static bool isAlertPrimary (Button& b) { return b.isRegisteredForShortcut (KeyPress (KeyPress::returnKey)) || b.getCommandID() == 1; }
+    Array<int> getWidthsForTextButtons (AlertWindow& aw, const Array<TextButton*>& bs) override
+    {
+        auto w = LookAndFeel_V4::getWidthsForTextButtons (aw, bs);
+        for (auto& x : w) x = jmax (96, x + 12);
+        return w;
+    }
+    static void styleAlert (AlertWindow& aw)
+    {
+        if (Desktop::canUseSemiTransparentWindows()) aw.setOpaque (false);
+        for (auto* c : aw.getChildren())
+            if (auto* b = dynamic_cast<TextButton*> (c))
+            {
+                const bool primary = isAlertPrimary (*b);
+                b->setColour (TextButton::buttonColourId, primary ? P().accent : (ThemeManager::get().isLogicTheme() ? Colour (0xff4a4b50) : Colour (0xff2c2e35)));
+                b->setColour (TextButton::textColourOffId, primary ? Colours::white : P().text);
+            }
+    }
     void drawAlertBox (Graphics& g, AlertWindow& alert, const Rectangle<int>& textArea, TextLayout& layout) override
     {
         auto b = alert.getLocalBounds().toFloat();
         const bool grey = ThemeManager::get().isLogicTheme();
-        // an alert is an opaque window (on the Mac too): it is filled to its corners, the system draws the shadow
-        g.setColour (grey ? Colour (0xff35363a) : Colour (0xff1c1d22)); g.fillRect (b);
-        g.setColour (Colours::white.withAlpha (0.10f)); g.drawRect (b, 1.0f);
-        auto text = textArea.toFloat();
+        const bool round = ! alert.isOpaque();
+        const auto card = grey ? Colour (0xff3a3b3f) : Colour (0xff1e1f24), foot = grey ? Colour (0xff323336) : Colour (0xff17181c);
+        // the footer band: from a little above the buttons to the bottom
+        float footTop = b.getBottom();
+        for (auto* c : alert.getChildren())
+            if (dynamic_cast<Button*> (c) != nullptr && c->isVisible()) footTop = jmin (footTop, (float) c->getY() - 14.0f);
+        {
+            Graphics::ScopedSaveState ss (g);
+            Path shape; shape.addRoundedRectangle (b, round ? 12.0f : 0.0f);
+            g.reduceClipRegion (shape);
+            g.setColour (card); g.fillRect (b);
+            if (footTop < b.getBottom())
+            {
+                g.setColour (foot); g.fillRect (b.withTop (footTop));
+                g.setColour (Colours::white.withAlpha (0.06f)); g.fillRect (b.withTop (footTop).withHeight (1.0f));
+            }
+        }
+        g.setColour (Colours::white.withAlpha (grey ? 0.14f : 0.10f));
+        if (round) g.drawRoundedRectangle (b.reduced (0.5f), 12.0f, 1.0f); else g.drawRect (b, 1.0f);
+        auto text = textArea.toFloat().withTop (22.0f).withBottom (footTop);
         const auto type = alert.getAlertType();
         if (type != MessageBoxIconType::NoIcon)
         {
             // a round badge: ! warning (amber), ? question (accent), i info (accent)
             const Colour col = type == MessageBoxIconType::WarningIcon ? Colour (0xfff2a541) : P().accent;
-            auto badge = Rectangle<float> (24.0f, text.getY() + 2.0f, 36.0f, 36.0f);
-            g.setColour (col.withAlpha (0.18f)); g.fillEllipse (badge);
-            g.setColour (col); g.setFont (FontOptions (UI::fs (18.0f), Font::bold));
+            auto badge = Rectangle<float> (24.0f, 22.0f, 40.0f, 40.0f);
+            g.setColour (col.withAlpha (0.16f)); g.fillEllipse (badge);
+            g.setColour (col.withAlpha (0.45f)); g.drawEllipse (badge.reduced (0.5f), 1.0f);
+            g.setColour (col); g.setFont (FontOptions (UI::fs (19.0f), Font::bold));
             g.drawText (type == MessageBoxIconType::WarningIcon ? "!" : type == MessageBoxIconType::QuestionIcon ? "?" : "i", badge, Justification::centred);
-            text = text.withLeft (76.0f).withRight (alert.getWidth() - 24.0f);
+            text = text.withLeft (80.0f).withRight (alert.getWidth() - 24.0f);
         }
         else text = text.withX (24.0f).withRight (alert.getWidth() - 24.0f);
         layout.draw (g, text);

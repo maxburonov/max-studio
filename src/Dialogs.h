@@ -457,12 +457,12 @@ public:
     }
     void paint (Graphics& g) override
     {
-        g.fillAll (Colour (0xff0b0b0d));
+        g.fillAll (Colour (0xff050609));          // (the logo picture's own edge colour)
         if (logo.isValid())
             g.drawImageWithin (logo, 0, 0, getWidth(), 420, RectanglePlacement::centred);
         g.setColour (Colour (0xff9e9e9e));
         g.setFont (FontOptions (UI::fs (12.0f)));
-        g.drawText ("Version " + String (JUCE_APPLICATION_VERSION_STRING) + String (juce::CharPointer_UTF8 ("  \xc2\xb7  Built with Tracktion Engine & JUCE  \xc2\xb7  \xc2\xa9 2026 Max")),
+        g.drawText ("Version " + String (JUCE_APPLICATION_VERSION_STRING) + String (juce::CharPointer_UTF8 ("  \xc2\xb7  Built with Tracktion Engine & JUCE  \xc2\xb7  \xc2\xa9 2026 Max Buronov")),
                     getLocalBounds().removeFromBottom (44), Justification::centred);
     }
 private:

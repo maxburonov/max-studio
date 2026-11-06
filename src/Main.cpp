@@ -530,6 +530,11 @@ public:
                 if (shot.contains ("keysheet")) Timer::callAfterDelay (800, [this] { commands.invokeDirectly (Cmd::shortcutSheet, false); });
                 if (shot.contains ("bsearch")) Timer::callAfterDelay (2500, [this, v = shot.contains ("bverb")] { browser.debugSearch (v ? "vocal" : "kick"); });
                 if (shot.contains ("brmenu")) Timer::callAfterDelay (3500, [this] { browser.debugItemMenu(); });
+                if (shot.contains ("savealert")) Timer::callAfterDelay (1500, [this]
+                {
+                    AlertWindow::showYesNoCancelBox (MessageBoxIconType::QuestionIcon, "Save changes?",
+                        "Do you want to save the changes to \"" + project.getTitle() + "\"?", "Save", "Don't Save", "Cancel", this, nullptr);
+                });
                 if (shot.contains ("balert")) Timer::callAfterDelay (3500, [this] { browser.debugTrash(); });
                 if (shot.contains ("bfile")) browser.debugOpen (File::getSpecialLocation (File::userMusicDirectory).getChildFile ("Loops"), 0);
                 if (shot.contains ("mixer")) toggleMixer();

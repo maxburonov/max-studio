@@ -48,6 +48,26 @@ if true; then
         echo "⚠️  Rosetta is not installed: Intel plugins can't run. Install it: softwareupdate --install-rosetta"
     fi
 fi
+# a zip to take to another Mac: "Max Studio <version>.zip" next to this script (the app + how to open it)
+VER="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist" 2>/dev/null || echo 0.1)"
+PKG="build-mac/package/Max Studio $VER"; rm -rf "build-mac/package"; mkdir -p "$PKG"
+ditto "$APP" "$PKG/Max Studio.app"
+cat > "$PKG/O'rnatish (Install).txt" <<TXT
+Max Studio $VER  (Apple Silicon Mac, macOS 12 or newer)
+
+1. "Max Studio.app" ni Applications papkasiga torting.
+2. Birinchi marta: ilovani o'ng tugma bilan bosing -> Open -> Open.
+   (Ilova Apple'da notarizatsiya qilinmagan. "Open" bo'lmasa: System Settings -> Privacy & Security -> "Open Anyway".)
+   Yoki Terminal'da:  xattr -dr com.apple.quarantine "/Applications/Max Studio.app"
+3. Intel pluginlari uchun Rosetta kerak:  softwareupdate --install-rosetta
+
+1. Drag "Max Studio.app" to Applications.
+2. First launch: right-click the app -> Open -> Open (it is not notarized).
+3. Intel-only plugins need Rosetta:  softwareupdate --install-rosetta
+TXT
+rm -f "Max Studio $VER.zip"
+ditto -c -k --sequesterRsrc --keepParent "$PKG" "Max Studio $VER.zip"
+echo "📦 Max Studio $VER.zip ($(du -h "Max Studio $VER.zip" | cut -f1))"
 rm -rf "/Applications/Max Studio.app"
 cp -R "$APP" /Applications/
 xattr -dr com.apple.quarantine "/Applications/Max Studio.app" 2>/dev/null || true
