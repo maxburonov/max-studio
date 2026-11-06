@@ -326,3 +326,4 @@
 134. [x] Displey: 10 daqiqadan keyin soat "00:10:0..." bo'lib kesilardi — har belgi ellipsissiz, sig'masa shrift biroz kichrayadi.
 135. [x] Render oynasidagi waveform arrange'dagidek: binafsha region, och lavanda rangli to'lqin.
 136. [x] Xato (test paytida topildi): Channel Rack tanlangan kanal treki o'chirilganda dastur yiqilardi (eski ko'rsatkich) — tuzatildi.
+137. [x] Mustaqil tekshiruv (sync36 kodi): uzun tooltiplar bir qatorga kesilardi -> o'raladi; toolbar tooltip formati; Channel Rack knoblari o'chirilgan trek pluginiga tegishi mumkin edi (trek Ptr bilan ushlanadi, har kadrda tekshiriladi, menyu va "Replace sample" trekni qayta topadi); Windows'da tooltip atrofida to'rtburchak soya, Mac'da ikki qavat soya; external editor fayli sekundiga 20 marta tekshirilardi (endi 2 s kesh); Scroll in Play 0.25 px dan kichik siljishda qayta chizmaydi; render oynasida dB chiziqlari region ustida ham ko'rinadi; (dB)/(ms) kabi yozuvlar tugma deb olinmaydi.

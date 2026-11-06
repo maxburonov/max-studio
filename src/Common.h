@@ -788,12 +788,15 @@ public:
             auto open = s.lastIndexOfChar ('(');
             auto inner = s.substring (open + 1, s.length() - 1).trim();
             if (open > 0 && inner.length() <= 14 && ! inner.containsChar (' ')
-                && (inner.containsChar ('+') || inner.length() <= 3 || inner.getLastCharacter() > 0x2000 || (int) inner[0] > 0x2000))
+                && (inner.containsChar ('+') || (inner.length() <= 3 && inner == inner.toUpperCase()) || inner.getLastCharacter() > 0x2000 || (int) inner[0] > 0x2000))
             { t.key = inner; s = s.substring (0, open).trim(); }
         }
         auto colon = s.indexOf (": ");
-        if (colon > 0 && colon <= 34) { t.title = s.substring (0, colon); t.body = s.substring (colon + 2).trim(); }
+        if (colon > 0 && colon <= 48) { t.title = s.substring (0, colon); t.body = s.substring (colon + 2).trim(); }
         else t.title = s;
+        // a long tip without a title: all of it wraps as the text (nothing is cut to one line)
+        if (t.body.isEmpty() && GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f)), t.title) > tipWidth - 22 - (t.key.isNotEmpty() ? 50 : 0))
+        { t.body = t.title; t.title = {}; }
         if (t.body.isNotEmpty()) t.body = t.body.substring (0, 1).toUpperCase() + t.body.substring (1);
         return t;
     }
@@ -814,8 +817,10 @@ public:
         const auto quiet = ink.withAlpha (0.62f);
         if (see)
         {
+           #if ! JUCE_MAC                                                  // (the Mac gives the round card its own shadow)
             for (int i = 0; i < 3; ++i)                                     // a soft shadow (the window is see-through)
             { g.setColour (Colours::black.withAlpha (dark ? 0.10f : 0.05f)); g.fillRoundedRectangle (r.expanded ((float) (3 - i)).translated (0, 1.5f), 9.0f + (float) (3 - i)); }
+           #endif
             g.setColour (card); g.fillRoundedRectangle (r, 8.0f);
             g.setColour (dark ? Colours::white.withAlpha (0.10f) : Colours::black.withAlpha (0.10f)); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
         }
@@ -826,7 +831,8 @@ public:
         }
         auto t = splitTip (text);
         auto in = r.reduced (11.0f, 7.0f);
-        auto titleRow = in.removeFromTop (18.0f);
+        const bool hasTitle = t.title.isNotEmpty() || t.key.isNotEmpty();
+        auto titleRow = hasTitle ? in.removeFromTop (18.0f) : Rectangle<float>();
         if (t.key.isNotEmpty())
         {
             auto f = FontOptions (UI::fs (11.0f));
@@ -840,10 +846,16 @@ public:
         g.drawFittedText (t.title, titleRow.toNearestInt(), Justification::centredLeft, 1, 0.85f);
         if (t.body.isNotEmpty())
         {
-            in.removeFromTop (3.0f);
-            AttributedString a; a.append (t.body, FontOptions (UI::fs (12.0f)), quiet); a.setLineSpacing (2.0f);
+            if (hasTitle) in.removeFromTop (3.0f);
+            AttributedString a; a.append (t.body, FontOptions (UI::fs (12.0f)), hasTitle ? quiet : ink.withAlpha (0.9f)); a.setLineSpacing (2.0f);
             TextLayout l; l.createLayout (a, in.getWidth()); l.draw (g, in);
         }
+    }
+    // a see-through tooltip draws its own round shadow: no square DropShadower box around it
+    std::unique_ptr<DropShadower> createDropShadowerForComponent (Component& c) override
+    {
+        if (dynamic_cast<TooltipWindow*> (&c) != nullptr && ! c.isOpaque()) return nullptr;
+        return LookAndFeel_V4::createDropShadowerForComponent (c);
     }
     Rectangle<int> getTooltipBounds (const String& tipText, Point<int> screenPos, Rectangle<int> parentArea) override
     {
@@ -851,13 +863,14 @@ public:
         auto t = splitTip (tipText);
         auto titleW = GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.5f), Font::bold), t.title)
                       + (t.key.isNotEmpty() ? GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f)), t.key) + 20 : 0);
-        int innerW = jmin (tipWidth - 22, jmax (titleW + 2, 60));
-        int h = 7 + 18 + 7;
+        const bool hasTitle = t.title.isNotEmpty() || t.key.isNotEmpty();
+        int innerW = hasTitle ? jmin (tipWidth - 22, jmax (titleW + 2, 60)) : 40;
+        int h = 7 + (hasTitle ? 18 : 0) + 7;
         if (t.body.isNotEmpty())
         {
             auto bodyW = GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f)), t.body);
             innerW = jmin (tipWidth - 22, jmax (innerW, bodyW + 2));
-            h += 3 + (int) std::ceil (tipBodyLayout (t.body, (float) innerW).getHeight());
+            h += (hasTitle ? 3 : 0) + (int) std::ceil (tipBodyLayout (t.body, (float) innerW).getHeight());
         }
         const int w = innerW + 22 + 2 * m; h += 2 * m;
         return Rectangle<int> (screenPos.x > parentArea.getCentreX() ? screenPos.x - (w + 8) : screenPos.x + 18,
@@ -1451,8 +1464,19 @@ namespace ExternalEditors
     inline juce::File app (int which) { return juce::File (Settings::get().getValue (which == 0 ? "externalEditor1" : "externalEditor2")); }
     inline juce::String name (int which)                      // "iZotope RX 11 Audio Editor" (empty: none chosen yet)
     {
-        auto f = app (which);
-        return f.exists() ? f.getFileNameWithoutExtension() : juce::String();
+        // (asked by timers and menus: looked at again at most every 2 s - the app may sit on a slow / unmounted disk)
+        struct Cache { juce::String path, name; juce::uint32 at = 0; bool valid = false; };
+        static Cache cache[2];
+        auto& c = cache[which == 0 ? 0 : 1];
+        auto path = Settings::get().getValue (which == 0 ? "externalEditor1" : "externalEditor2");
+        auto now = juce::Time::getMillisecondCounter();
+        if (! c.valid || path != c.path || now - c.at > 2000)
+        {
+            juce::File f (path);
+            c.path = path; c.at = now; c.valid = true;
+            c.name = path.isNotEmpty() && f.exists() ? f.getFileNameWithoutExtension() : juce::String();
+        }
+        return c.name;
     }
     inline juce::String shortName (int which)                 // for a toolbar button: "RX 11 Audio Editor"
     {

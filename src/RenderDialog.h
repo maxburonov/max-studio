@@ -197,20 +197,17 @@ namespace RenderView
                     const int cols = xDone - x0;
                     if (cols > 0)
                     {
-                        std::vector<float> lo ((size_t) cols), hi ((size_t) cols), rl ((size_t) cols), rh ((size_t) cols);
+                        std::vector<float> lo ((size_t) cols), hi ((size_t) cols);
                         std::vector<bool> clipped ((size_t) cols);
                         const double binsPerCol = (double) Wave::bins / (double) la.getWidth();
                         for (int c = 0; c < cols; ++c)
                         {
                             const int b0 = jlimit (0, Wave::bins - 1, (int) std::floor (c * binsPerCol));
                             const int b1 = jlimit (b0, Wave::bins - 1, (int) std::ceil ((c + 1) * binsPerCol) - 1);
-                            float mn = 0, mx = 0, rs = 0;
+                            float mn = 0, mx = 0;
                             for (int bi = b0; bi <= b1; ++bi)
-                            {
-                                mn = jmin (mn, wave.lo[ch][bi].load()); mx = jmax (mx, wave.hi[ch][bi].load());
-                                rs = jmax (rs, std::sqrt (wave.rmsSq[ch][bi].load()));
-                            }
-                            lo[(size_t) c] = mn; hi[(size_t) c] = mx; rl[(size_t) c] = -rs; rh[(size_t) c] = rs;
+                            { mn = jmin (mn, wave.lo[ch][bi].load()); mx = jmax (mx, wave.hi[ch][bi].load()); }
+                            lo[(size_t) c] = mn; hi[(size_t) c] = mx;
                             clipped[(size_t) c] = mx > 0.999f || mn < -0.999f;
                         }
                         // like a region in the arrange: the written part is a violet region, the wave in light lavender on it
@@ -219,6 +216,15 @@ namespace RenderView
                                                       (float) cols, lane.getHeight() * (px > 1.01f ? px : 1.0f));
                         g.setColour (regionCol); g.fillRoundedRectangle (body, 5.0f * px);
                         g.setColour (Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (body.reduced (0.5f * px), 5.0f * px, 1.0f * px);
+                        {   // the dB lines stay faintly visible over the written part
+                            const float sc = px > 1.01f ? px : 1.0f;
+                            g.setColour (Colours::white.withAlpha (0.10f));
+                            for (float db : { -6.0f, -12.0f, -18.0f })
+                            {
+                                auto a = Decibels::decibelsToGain (db) * h;
+                                for (float y : { mid - a, mid + a }) g.fillRect (body.getX(), y * sc, body.getWidth(), sc);
+                            }
+                        }
                         g.setColour (waveCol);
                         fillWaveOutline (g, la, lo, hi, x0, xDone, 1.0f);
                         g.setColour (waveCol.withAlpha (0.55f)); g.fillRect (body.getX(), la.getCentreY() - 0.5f * px, body.getWidth(), 1.0f * px);

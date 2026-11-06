@@ -71,7 +71,7 @@ public:
             auto fc = std::make_shared<FileChooser> ("Choose a sample", Settings::samplesDir(), "*.wav;*.aif;*.aiff;*.flac;*.mp3");
             fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, fc] (const FileChooser& c)
             {
-                if (c.getResult().existsAsFile()) { selectedChannel = project.addRackChannel (c.getResult()); refresh(); }
+                if (c.getResult().existsAsFile()) { setSelected (project.addRackChannel (c.getResult())); refresh(); }
             });
         };
         prevSample.onClick = [this] { if (auto t = (checkSelection(), selectedChannel)) { project.stepRackSample (*t, -1); preview (*t); repaint(); } };
@@ -82,9 +82,10 @@ public:
             {
                 File cur (t->state[IDs::sample].toString());
                 auto fc = std::make_shared<FileChooser> ("Replace sample", cur.getParentDirectory(), "*.wav;*.aif;*.aiff;*.flac;*.mp3");
-                fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, fc, t] (const FileChooser& c)
+                fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, fc, tp = te::Track::Ptr (t), id = t->itemID] (const FileChooser& c)
                 {
-                    if (c.getResult().existsAsFile()) { project.setRackSample (*t, c.getResult()); t->setName (c.getResult().getFileNameWithoutExtension()); repaint(); }
+                    auto* t = project.getEditPtr() != nullptr ? dynamic_cast<te::AudioTrack*> (te::findTrackForID (project.getEdit(), id)) : nullptr;
+                    if (t != nullptr && t == tp.get() && c.getResult().existsAsFile()) { project.setRackSample (*t, c.getResult()); t->setName (c.getResult().getFileNameWithoutExtension()); repaint(); }
                 });
             }
         };
@@ -106,7 +107,7 @@ public:
         if (patternsTree.isValid()) patternsTree.removeListener (this);
         patternsTree = {};
         attackK.bind (nullptr); sustainK.bind (nullptr); speedK.bind (nullptr); mixK.bind (nullptr);
-        selectedChannel = nullptr;
+        setSelected (nullptr);
     }
 
     void refresh()
@@ -124,7 +125,7 @@ public:
         }
         auto chans = pm().getChannelTracks();
         if (selectedChannel == nullptr || ! chans.contains (selectedChannel))
-            selectedChannel = chans.isEmpty() ? nullptr : chans.getFirst();
+            setSelected (chans.isEmpty() ? nullptr : chans.getFirst());
         bindTransient();
         resized();
         repaint();
@@ -134,8 +135,8 @@ public:
     bool checkSelection()
     {
         if (selectedChannel == nullptr || project.getEditPtr() == nullptr) return true;
-        if (pm().getChannelTracks().contains (selectedChannel)) return true;
-        selectedChannel = nullptr;
+        if (pm().getChannelTracks().contains (selectedChannel)) return true;     // (safe: selectedHold keeps it alive)
+        setSelected (nullptr);
         attackK.bind (nullptr); sustainK.bind (nullptr); speedK.bind (nullptr); mixK.bind (nullptr);
         MessageManager::callAsync ([sp = Component::SafePointer<ChannelRack> (this)] { if (sp != nullptr) sp->refresh(); });
         return false;
@@ -321,7 +322,7 @@ public:
             if (ledR.contains (e.getPosition())) { t->setMute (! t->isMuted (false)); repaint(); return; }
             if (nameR.contains (e.getPosition()))
             {
-                selectedChannel = t;
+                setSelected (t);
                 project.selectTrack (t);
                 bindTransient();
                 preview (*t);
@@ -372,6 +373,8 @@ private:
         return const_cast<ChannelRack*> (this)->checkSelection() && selectedChannel != nullptr ? selectedChannel->pluginList.findFirstPluginOfType<TransientPlugin>() : nullptr;
     }
     te::AudioTrack* selectedChannel = nullptr;
+    te::Track::Ptr selectedHold;        // keeps the selected track object alive, so the pointer above never dangles
+    void setSelected (te::AudioTrack* t) { selectedChannel = t; selectedHold = t; }
     ValueTree patternsTree;
 
     struct Chip { Rectangle<int> area; String id; };
@@ -447,31 +450,46 @@ private:
         }
     }
 
-    void channelMenu (te::AudioTrack& t)
+    void channelMenu (te::AudioTrack& track)
     {
-        PopupMenu m;
-        m.addItem ("Rename", [this, &t]
+        // (the menu is async: the track is looked up again when an item is picked - it may be gone by then)
+        auto hold = te::Track::Ptr (&track);
+        auto live = [this, hold]() -> te::AudioTrack*
         {
+            if (project.getEditPtr() == nullptr) return nullptr;
+            return te::findTrackForID (project.getEdit(), hold->itemID) == hold.get() ? dynamic_cast<te::AudioTrack*> (hold.get()) : nullptr;
+        };
+        PopupMenu m;
+        m.addItem ("Rename", [this, live]
+        {
+            auto* tPtr = live(); if (tPtr == nullptr) return;
+            auto& t = *tPtr;
             auto* aw = new AlertWindow ("Rename channel", {}, MessageBoxIconType::NoIcon);
             aw->addTextEditor ("n", t.getName());
             aw->addButton ("OK", 1, KeyPress (KeyPress::returnKey));
             aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
-            aw->enterModalState (true, ModalCallbackFunction::create ([aw, &t] (int r) { if (r == 1) t.setName (aw->getTextEditorContents ("n")); }), true);
+            aw->enterModalState (true, ModalCallbackFunction::create ([aw, live] (int r) { if (r == 1) if (auto* t2 = live()) t2->setName (aw->getTextEditorContents ("n")); }), true);
         });
-        m.addItem ("Clear steps", [this, &t]
+        m.addItem ("Clear steps", [this, live]
         {
+            auto* tPtr = live(); if (tPtr == nullptr) return;
+            auto& t = *tPtr;
             auto pat = pm().getSelected();
             for (int s = 0; s < (int) pat[IDs::lengthSteps]; ++s) pm().setStepNoRegen (pat, t.itemID, s, 0);
             pm().regenerate (pat); repaint();
         });
-        m.addItem ("Fill every 4 steps", [this, &t]
+        m.addItem ("Fill every 4 steps", [this, live]
         {
+            auto* tPtr = live(); if (tPtr == nullptr) return;
+            auto& t = *tPtr;
             auto pat = pm().getSelected();
             for (int s = 0; s < (int) pat[IDs::lengthSteps]; ++s) pm().setStepNoRegen (pat, t.itemID, s, s % 4 == 0 ? 110 : 0);
             pm().regenerate (pat); repaint();
         });
-        m.addItem ("Randomize (humanize)", [this, &t]
+        m.addItem ("Randomize (humanize)", [this, live]
         {
+            auto* tPtr = live(); if (tPtr == nullptr) return;
+            auto& t = *tPtr;
             auto pat = pm().getSelected();
             Random r;
             for (int s = 0; s < (int) pat[IDs::lengthSteps]; ++s)
@@ -482,10 +500,12 @@ private:
             pm().regenerate (pat); repaint();
         });
         m.addSeparator();
-        m.addItem ("Delete channel", [this, &t]
+        m.addItem ("Delete channel", [this, live]
         {
+            auto* tPtr = live(); if (tPtr == nullptr) return;
+            auto& t = *tPtr;
             auto tp = te::Track::Ptr (&t);
-            selectedChannel = nullptr;
+            setSelected (nullptr);
             // (the rack may be gone, or another project open, by the time this runs)
             MessageManager::callAsync ([safe = Component::SafePointer<ChannelRack> (this), tp]
             {
@@ -514,6 +534,7 @@ private:
 
     void timerCallback() override
     {
+        if (isShowing()) checkSelection();          // a deleted channel: the knobs let go of its plugin at once
         auto s = currentStep();
         if (s != lastStep) { lastStep = s; repaint (rackArea); }
     }

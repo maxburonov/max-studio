@@ -168,8 +168,8 @@ public:
             if (id == 0 || commands.getCommandForID (id) == nullptr) { buttons.add (nullptr); continue; }   // separator
             auto* b = buttons.add (new UI::FlatButton (labelOf (id)));
             auto key = commands.getKeyMappings()->getKeyPressesAssignedToCommand (id);
-            b->setTooltip (nameOf (id) + (key.isEmpty() ? String() : "  (" + key.getFirst().getTextDescriptionWithIcons() + ")")
-                           + "   Right-click: remove / customize");
+            b->setTooltip (nameOf (id) + ": right-click to remove it or customize the toolbar"
+                           + (key.isEmpty() ? String() : " (" + key.getFirst().getTextDescriptionWithIcons() + ")"));
             b->onClick = [this, id] { commands.invokeDirectly (id, true); };
             b->addMouseListener (this, false);
             addAndMakeVisible (b);

@@ -380,6 +380,7 @@ private:
     void timerCallback() override
     {
         if (clip != nullptr && clip->getTrack() == nullptr) setClip (nullptr);        // deleted
+        if (isShowing())
         {   // the button names the external editor chosen in the settings
             auto n = ExternalEditors::shortName (0);
             auto t = n.isEmpty() ? String ("Ext. editor") : n;

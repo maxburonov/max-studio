@@ -822,9 +822,12 @@ public:
                 });
                 if (shot.contains ("tipshot")) Timer::callAfterDelay (2500, [this, shot]
                 {
-                    static MaxTooltipWindow tw (100);
+                    auto* tw = new MaxTooltipWindow (100);          // (deleted again before the app quits)
+                    Timer::callAfterDelay (4000, [tw] { delete tw; });
                     auto at = getScreenBounds().getCentre();
-                    tw.displayTip (at, shot.contains ("tipkey") ? "Show / hide automation (Ctrl+A)" : "Scroll in Play: while playing, the playhead stays in the middle and the song glides under it");
+                    tw->displayTip (at, shot.contains ("tiplong") ? "Stream the master to phones / tablets on your network (listen, or a detailed analyzer) with a QR code"
+                                     : shot.contains ("tipbar") ? "Item Properties: right-click to remove it or customize the toolbar (F1)"
+                                     : shot.contains ("tipkey") ? "Show / hide automation (Ctrl+A)" : "Scroll in Play: while playing, the playhead stays in the middle and the song glides under it");
                 });
                 if (shot.contains ("emptyproj")) Timer::callAfterDelay (1200, [this]
                 {

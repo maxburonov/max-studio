@@ -3720,7 +3720,7 @@ public:
         playhead.onScrollInPlay = [this] (double t)
         {
             const double want = jmax (0.0, t - laneArea.getWidth() * 0.5 / view.pxPerSec);
-            if (std::abs (want - view.startSec) * view.pxPerSec < 0.01) return;
+            if (std::abs (want - view.startSec) * view.pxPerSec < 0.25) return;      // (under a quarter pixel: nothing to move yet)
             view.startSec = want;
             scrollNow();
         };

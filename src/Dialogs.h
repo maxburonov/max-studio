@@ -94,7 +94,7 @@ public:
         externalB.onClick = [this] { openExternal (0); };
         externalB2.onClick = [this] { openExternal (1); };
         for (int i = 0; i < 2; ++i)                                     // the buttons name the chosen editors
-            if (auto n = ExternalEditors::name (i); n.isNotEmpty())
+            if (auto n = ExternalEditors::shortName (i); n.isNotEmpty())
                 (i == 0 ? externalB : externalB2).setButtonText ("Open in " + n + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")));
         externalB.setEnabled (dynamic_cast<te::WaveAudioClip*> (clip.get()) != nullptr);
         externalB2.setEnabled (externalB.isEnabled());
