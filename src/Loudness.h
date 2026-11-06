@@ -409,12 +409,15 @@ private:
     int writePos = 0, fresh = 0, silentTicks = 0;
     double peakTime[numBands] {};
 
+public:
+    // (one for the master is get(); a plugin window can keep its own)
     SpectrumAnalyzer()
     {
         for (int i = 0; i < numBands; ++i) { level[i] = -100.0f; peak[i] = -100.0f; }
         for (int i = 0; i < size; ++i) hann[(size_t) i] = 0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * i / (size - 1));
     }
 
+private:
     void computeBands (bool haveData)
     {
         auto now = Time::getMillisecondCounterHiRes();
@@ -441,9 +444,8 @@ private:
 
 //==============================================================================
 // Draws the analyzer (used small in the master strip and full-screen on double-click)
-inline void drawSpectrum (Graphics& g, Rectangle<int> area, bool large)
+inline void drawSpectrumFrom (Graphics& g, Rectangle<int> area, bool large, SpectrumAnalyzer& sa, int labelEvery = 0)
 {
-    auto& sa = SpectrumAnalyzer::get();
     auto& c = P();
     auto labels = area.removeFromBottom (large ? 20 : 11);
     auto scale = large ? area.removeFromLeft (34) : Rectangle<int>();
@@ -499,9 +501,11 @@ inline void drawSpectrum (Graphics& g, Rectangle<int> area, bool large)
     }
 
     g.setColour (c.text3); g.setFont (FontOptions (UI::fs (large ? 11.0f : 7.0f)));
-    for (int b = 0; b < n; b += (large ? 1 : 3))
+    for (int b = 0; b < n; b += (labelEvery > 0 ? labelEvery : (large ? 1 : 3)))
         g.drawText (SpectrumAnalyzer::label (b), Rectangle<float> (r.getX() + b * bw - 6.0f, (float) labels.getY() + (large ? 4.0f : 0.0f), bw + 12.0f, large ? 14.0f : 10.0f), Justification::centred);
 }
+
+inline void drawSpectrum (Graphics& g, Rectangle<int> area, bool large) { drawSpectrumFrom (g, area, large, SpectrumAnalyzer::get()); }
 
 //==============================================================================
 // Full-screen analyzer (double-click the small one; double-click or Esc closes)

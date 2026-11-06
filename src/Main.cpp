@@ -1552,6 +1552,7 @@ public:
                                 // a voice-like level through the meters, so the window shows a picture
                                 MagicComp::Settings st = c->settings();
                                 c->getCore().set (st); c->getCore().prepare (44100.0);
+                                static Random rnd (3);
                                 std::vector<float> l (512), r (512);
                                 for (int blk = 0; blk < 44100 * 6 / 512; ++blk)
                                 {
@@ -1559,11 +1560,33 @@ public:
                                     {
                                         const double t = (blk * 512 + i) / 44100.0, ph = std::fmod (t, 3.2) / 3.2;
                                         const double env = ph < 0.78 ? Decibels::decibelsToGain (-34.0 + 26.0 * (0.6 + 0.4 * std::abs (std::sin (t * 4.1))) * (0.8 + 0.2 * std::sin (t * 0.9))) : 0.003;
-                                        l[(size_t) i] = r[(size_t) i] = (float) (env * std::sin (t * 2 * MathConstants<double>::pi * 220.0) * 1.41);
+                                        double v = 0; for (int k = 1; k <= 24; ++k) v += std::sin (t * 2 * MathConstants<double>::pi * 196.0 * k + k) / (k * 0.8);
+                                        v += (rnd.nextFloat() - 0.5) * 0.3;
+                                        l[(size_t) i] = r[(size_t) i] = (float) (env * v * 0.5);
                                     }
                                     float* ch[2] = { l.data(), r.data() };
                                     c->getCore().process (ch, 2, 512);
                                 }
+                                // keep it playing (the meters and the analyzer move as in a session)
+                                struct Feed : public Timer { std::function<void()> f; void timerCallback() override { f(); } };
+                                static Feed feed;
+                                static double ft = 0;
+                                feed.f = [c, &rnd]
+                                {
+                                    std::vector<float> fl (882), fr (882);
+                                    for (int i = 0; i < 882; ++i)
+                                    {
+                                        const double t = ft + i / 44100.0, ph = std::fmod (t, 3.2) / 3.2;
+                                        const double env = ph < 0.78 ? Decibels::decibelsToGain (-34.0 + 26.0 * (0.6 + 0.4 * std::abs (std::sin (t * 4.1)))) : 0.003;
+                                        double v = 0; for (int k = 1; k <= 24; ++k) v += std::sin (t * 2 * MathConstants<double>::pi * 196.0 * k + k) / (k * 0.8);
+                                        v += (rnd.nextFloat() - 0.5) * 0.3;
+                                        fl[(size_t) i] = fr[(size_t) i] = (float) (env * v * 0.5);
+                                    }
+                                    ft += 882 / 44100.0;
+                                    float* ch[2] = { fl.data(), fr.data() };
+                                    c->getCore().process (ch, 2, 882);
+                                };
+                                feed.startTimer (20);
                             }
                             pl->showWindowExplicitly();
                         }

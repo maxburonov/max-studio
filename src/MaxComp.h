@@ -551,10 +551,7 @@ public:
         if (pos.getDistanceFrom (outC) < outR + 14) { startDrag (plugin.output.get()); return; }
         if (mixBar.expanded (4, 8).contains (pos) || mixValue.contains (pos)) { startDrag (plugin.mix.get()); drag.horizontal = true; setMixFrom (pos.x); return; }
         // the threshold line can be dragged on the graph (it moves AMOUNT)
-        if (graph.contains (pos) && std::abs (pos.y - yOfDb (plugin.getCore().thrMeter.load())) < 10.0f)
-        {
-            startDrag (plugin.amount.get()); drag.threshold = true; return;
-        }
+        if (graph.contains (pos) && std::abs (pos.y - yOfDb (plugin.getCore().thrMeter.load())) < 10.0f) { startDrag (plugin.amount.get()); drag.threshold = true; return; }
     }
     void mouseDrag (const MouseEvent& e) override
     {
@@ -660,6 +657,8 @@ private:
         g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (7.0f + 2.0f * active, 7.0f + 2.0f * active).withCentre (tip));
     }
 
+    // the graph: the voice's peak history drawn in dots (a column of dots per moment, lit up to the level; above the
+    // threshold the dots turn white - what is being pulled down), the threshold line, the gain reduction from the top
     void paintGraph (Graphics& g, Colour ac)
     {
         auto& core = plugin.getCore();
@@ -667,46 +666,39 @@ private:
         g.setColour (Colour (0xff0a0b10)); g.fillRoundedRectangle (graph, 14.0f);
         g.setColour (Colour (0x0fffffff)); g.drawRoundedRectangle (graph.reduced (0.5f), 14.0f, 1.0f);
         const float scaleW = 36.0f;
-        auto plot = graph.withTrimmedRight (scaleW + 12.0f).reduced (8.0f, 0.0f);
+        auto plot = graph.withTrimmedRight (scaleW + 12.0f).reduced (10.0f, 0.0f);
         g.setFont (FontOptions (UI::fs (9.0f)));
         for (int db = 0; db >= -48; db -= 12)
         {
             const float y = yOfDb ((float) db);
-            if (db < 0) { g.setColour (Colour (0x0affffff)); g.fillRect (plot.getX(), y, plot.getWidth(), 1.0f); }
+            if (db < 0) { g.setColour (Colour (0x08ffffff)); g.fillRect (plot.getX(), y, plot.getWidth(), 1.0f); }
             g.setColour (MaxLook::faint); g.drawText (String (db), Rectangle<float> (graph.getRight() - scaleW - 4.0f, y - 6.0f, scaleW, 12.0f), Justification::centredRight, false);
         }
-        // the history, oldest on the left
-        const int n = 420;
+        const float pitch = 6.0f, dot = 3.0f;
+        const int cols = jmax (2, (int) (plot.getWidth() / pitch));
         const int w = h.write.load (std::memory_order_acquire);
-        std::vector<float> lv ((size_t) n), gv ((size_t) n);
-        for (int i = 0; i < n; ++i)
-        {
-            const int idx = (w - n + i + MagicComp::History::size * 2) % MagicComp::History::size;
-            lv[(size_t) i] = jlimit (-60.0f, 0.0f, h.level[(size_t) idx]); gv[(size_t) i] = h.gr[(size_t) idx];
-        }
-        auto xOf = [&] (int i) { return plot.getX() + plot.getWidth() * (float) i / (float) (n - 1); };
+        const int span = jmin (MagicComp::History::size - 1, cols * 2);          // two history points a column (~6 s)
+        auto at = [&] (int back) { return (w - 1 - back + MagicComp::History::size * 2) % MagicComp::History::size; };
         const float thr = core.thrMeter.load(), ty = yOfDb (thr);
+        const float floorY = yOfDb (-60.0f);
+        std::vector<float> grCol ((size_t) cols);
+        for (int c = 0; c < cols; ++c)
         {
-        Graphics::ScopedSaveState ss (g);
-        g.reduceClipRegion (plot.withTrimmedLeft (-8.0f).toNearestInt());
-        Path level, fill;
-        for (int i = 0; i < n; ++i)
-        {
-            const Point<float> p (xOf (i), yOfDb (lv[(size_t) i]));
-            if (i == 0) { level.startNewSubPath (p); fill.startNewSubPath (p.x, graph.getBottom()); }
-            else level.lineTo (p);
-            fill.lineTo (p);
-        }
-        fill.lineTo (xOf (n - 1), graph.getBottom()); fill.closeSubPath();
-        g.setGradientFill (ColourGradient (ac.withAlpha (0.16f), 0, graph.getY(), ac.withAlpha (0.0f), 0, graph.getBottom(), false));
-        g.fillPath (fill);
-        g.setColour (ac.withAlpha (0.75f)); g.strokePath (level, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
-        // above the threshold: what is being pulled down glows
-        {
-            Graphics::ScopedSaveState s2 (g);
-            g.reduceClipRegion (Rectangle<float> (plot.getX() - 8.0f, graph.getY(), plot.getWidth() + 16.0f, ty - graph.getY()).toNearestInt());
-            g.setColour (ac.withAlpha (0.25f)); g.strokePath (level, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
-            g.setColour (Colours::white); g.strokePath (level, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+            // newest on the right
+            const int back0 = (cols - 1 - c) * span / cols, back1 = jmax (back0, (cols - c) * span / cols - 1);
+            float lv = -90.0f, gr = 0.0f;
+            for (int b = back0; b <= back1; ++b) { lv = jmax (lv, h.level[(size_t) at (b)]); gr = jmax (gr, h.gr[(size_t) at (b)]); }
+            grCol[(size_t) c] = gr;
+            const float x = plot.getX() + c * pitch + pitch * 0.5f;
+            const float top = yOfDb (jlimit (-60.0f, 0.0f, lv));
+            for (float y = floorY; y > graph.getY() + 10.0f; y -= pitch)
+            {
+                const bool lit = y >= top;
+                if (! lit) { g.setColour (Colour (0x0affffff)); g.fillEllipse (x - dot * 0.5f, y - dot * 0.5f, dot, dot); continue; }
+                const float k = jlimit (0.0f, 1.0f, (floorY - y) / jmax (1.0f, floorY - graph.getY()));
+                if (y < ty) { g.setColour (Colours::white.withAlpha (0.92f)); g.fillEllipse (x - dot * 0.6f, y - dot * 0.6f, dot * 1.2f, dot * 1.2f); }
+                else { g.setColour (ac.withAlpha (0.35f + 0.5f * k)); g.fillEllipse (x - dot * 0.5f, y - dot * 0.5f, dot, dot); }
+            }
         }
         // the threshold
         {
@@ -714,7 +706,7 @@ private:
             Path dashed; const float dl[] = { 4.0f, 5.0f };
             PathStrokeType (1.0f).createDashedStroke (dashed, tl, dl, 2);
             const bool hot = std::abs (mousePos.y - ty) < 10.0f && graph.contains (mousePos);
-            g.setColour (ac.withAlpha (hot ? 0.95f : 0.55f)); g.fillPath (dashed);
+            g.setColour (ac.withAlpha (hot ? 0.95f : 0.6f)); g.fillPath (dashed);
             auto tag = Rectangle<float> (plot.getRight() - 128.0f, ty + 6.0f, 120.0f, 18.0f);
             if (tag.getBottom() > graph.getBottom() - 4.0f) tag.setY (ty - 24.0f);
             g.setColour (Colour (0xd90a0b10)); g.fillRoundedRectangle (tag, 9.0f);
@@ -722,22 +714,21 @@ private:
             g.setColour (ac.withAlpha (0.9f)); g.setFont (MaxLook::caps (8.0f, 0.25f));
             g.drawText ("THRESHOLD " + String (thr, 1), tag, Justification::centred, false);
         }
-        // the gain reduction, from the top
+        // the gain reduction from the top: a glowing line over the same columns
         {
             auto grY = [&] (float gr) { return graph.getY() + 12.0f + gr * 7.0f; };
             Path gp, gf;
-            for (int i = 0; i < n; ++i)
+            for (int c = 0; c < cols; ++c)
             {
-                const Point<float> p (xOf (i), grY (gv[(size_t) i]));
-                if (i == 0) { gp.startNewSubPath (p); gf.startNewSubPath (p.x, graph.getY()); }
+                const Point<float> p (plot.getX() + c * pitch + pitch * 0.5f, grY (grCol[(size_t) c]));
+                if (c == 0) { gp.startNewSubPath (p); gf.startNewSubPath (p.x, graph.getY() + 12.0f); }
                 else gp.lineTo (p);
                 gf.lineTo (p);
             }
-            gf.lineTo (xOf (n - 1), graph.getY()); gf.closeSubPath();
+            gf.lineTo (plot.getX() + (cols - 1) * pitch + pitch * 0.5f, graph.getY() + 12.0f); gf.closeSubPath();
             g.setColour (ac.withAlpha (0.10f)); g.fillPath (gf);
             g.setColour (ac.withAlpha (0.25f)); g.strokePath (gp, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
             g.setColour (ac); g.strokePath (gp, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
-        }
         }
         // the GR column at the right edge and the number
         const float grNow = grShown.v;
