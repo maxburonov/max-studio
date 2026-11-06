@@ -65,7 +65,7 @@ namespace ChordPad
         Array<int> soundingNotes() const { Array<int> a; for (int i = 0; i < 128; ++i) if (down[(size_t) i] > 0) a.add (i); return a; }
         void pressPad (int col, int row) { padDown (col, row); }
         void releasePad() { padUp(); }
-        int set = Settings::get().getIntValue ("chordPadSet", 0);
+        int set = jlimit (0, 4, Settings::get().getIntValue ("chordPadSet", 0));
         bool sustain = false;
         std::function<void (const MidiMessage&)> onMidi;          // tests: what is sent
 
@@ -283,7 +283,7 @@ namespace ChordPad
             if (bendStrip.contains (p)) { draggingBend = true; mouseDrag (e); return; }
             if (padArea.contains (p))
             {
-                const int rows = (int) sets()[(size_t) set].size();
+                const int rows = (int) sets()[(size_t) jlimit (0, (int) sets().size() - 1, set)].size();
                 padDown ((int) ((p.x - padArea.getX()) / (padArea.getWidth() / 12.0f)), (int) ((p.y - padArea.getY()) / (padArea.getHeight() / rows)));
                 return;
             }

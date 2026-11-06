@@ -1320,6 +1320,25 @@ public:
                                 }
                     });
                 });
+                if (shot.contains ("fadewave")) Timer::callAfterDelay (1200, [this]
+                {
+                    // a clip with a fade in and a fade out: the waveform follows them
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("Fade Test.wav");
+                    {
+                        AudioBuffer<float> b (2, 48000 * 6); Random r (5);
+                        for (int i = 0; i < b.getNumSamples(); ++i) { const float v = 0.6f * (float) std::sin (i * 0.02) * (0.6f + 0.4f * r.nextFloat()); b.setSample (0, i, v); b.setSample (1, i, v * 0.9f); }
+                        WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), 48000.0, 2, 24, {}, 0));
+                        if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    auto& e = project.getEdit();
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint (nullptr, nullptr), nullptr);
+                    t->setName ("Fades");
+                    if (auto c = t->insertWaveClip ("Fade Test", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (6.0) }, {} }, false))
+                    {
+                        c->setFadeIn (te::TimeDuration::fromSeconds (2.0)); c->setFadeInType (te::AudioFadeCurve::sCurve);
+                        c->setFadeOut (te::TimeDuration::fromSeconds (1.5)); c->setFadeOutType (te::AudioFadeCurve::linear);
+                    }
+                });
                 if (shot.contains ("fademenu")) Timer::callAfterDelay (2500, [this]
                 {
                     std::function<ClipView* (Component&)> find = [&] (Component& c) -> ClipView* {
@@ -1685,6 +1704,178 @@ public:
                     }
                     JUCEApplication::getInstance()->systemRequestedQuit();
                 });
+                // (in a message of its own: the renders below run the message loop, and a timer's lambda would be deleted
+                // under them when its timer fires again)
+                if (shot.contains ("feattest")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this]
+                {
+                    // the new features inside the real engine (rendered offline), and the Browser / track actions
+                    static bool ran = false;
+                    if (ran) return;
+                    ran = true;
+                    int fails = 0;
+                    auto report = [&fails] (bool ok, const String& what) { if (! ok) ++fails; std::cout << "FEATTEST " << (ok ? "PASS  " : "FAIL  ") << what << std::endl; };
+                    auto& e = project.getEdit();
+                    for (auto t : te::getAudioTracks (e)) t->setMute (true);
+                    auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_feat");
+                    dir.deleteRecursively(); dir.createDirectory();
+                    auto writeWav = [] (const File& f, double sr, int len, std::function<float (int)> fn)
+                    {
+                        AudioBuffer<float> b (1, len); for (int i = 0; i < len; ++i) b.setSample (0, i, fn (i));
+                        WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 1, 24, {}, 0));
+                        if (w) w->writeFromAudioSampleBuffer (b, 0, len);
+                    };
+                    auto tone = dir.getChildFile ("Tone A3.wav");
+                    writeWav (tone, 44100.0, 44100 * 2, [] (int i) { return 0.4f * (float) std::sin (MathConstants<double>::twoPi * 220.0 * i / 44100.0); });
+                    auto hitA = dir.getChildFile ("HitA.wav"), hitB = dir.getChildFile ("HitB.wav");
+                    writeWav (hitA, 44100.0, 8000, [] (int i) { return 0.6f * std::exp (-i / 900.0f) * (float) std::sin (i * 0.03); });
+                    writeWav (hitB, 44100.0, 8000, [] (int i) { return 0.6f * std::exp (-i / 900.0f) * (float) std::sin (i * 0.2); });
+                    auto render = [&] (Array<te::Track*> tracks, double secs, const String& name) -> AudioBuffer<float>
+                    {
+                        for (auto t : te::getAudioTracks (e)) t->setMute (! tracks.contains (t));
+                        te::Renderer::Parameters p (e);
+                        p.destFile = dir.getChildFile (name + ".wav");
+                        p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+                        p.bitDepth = 32; p.sampleRateForAudio = 48000; p.blockSizeForAudio = 480;
+                        p.time = { te::TimePosition(), te::TimePosition::fromSeconds (secs) };
+                        p.tracksToDo = te::toBitSet (te::getAllTracks (e));
+                        p.usePlugins = true; p.useMasterPlugins = false;
+                        te::Renderer::renderToFile (name, p);
+                        AudioBuffer<float> out;
+                        AudioFormatManager fm; fm.registerBasicFormats();
+                        if (std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (p.destFile)); r != nullptr)
+                        { out.setSize ((int) r->numChannels, (int) r->lengthInSamples); r->read (&out, 0, (int) r->lengthInSamples, 0, true, true); }
+                        return out;
+                    };
+                    auto rms = [] (const AudioBuffer<float>& b, double a, double z) { if (b.getNumSamples() == 0) return 0.0; const int i0 = (int) (a * 48000), i1 = jmin (b.getNumSamples(), (int) (z * 48000)); double s = 0; for (int i = i0; i < i1; ++i) s += (double) b.getSample (0, i) * b.getSample (0, i); return std::sqrt (s / jmax (1, i1 - i0)); };
+                    auto hzOf = [] (const AudioBuffer<float>& b, double a, double z) { if (b.getNumSamples() == 0) return 0.0; const int i0 = (int) (a * 48000), i1 = jmin (b.getNumSamples(), (int) (z * 48000)); int zc = 0; for (int i = i0 + 1; i < i1; ++i) if ((b.getSample (0, i - 1) < 0) != (b.getSample (0, i) < 0)) ++zc; return zc / 2.0 / ((i1 - i0) / 48000.0); };
+                    auto beats = [&] (double b) { return e.tempoSequence.toTime (te::BeatPosition::fromBeats (b)); };
+                    auto midiOn = [&] (te::AudioTrack* t, std::vector<std::pair<int, double>> notes, double lenBeats)
+                    {
+                        if (auto mc = t->insertMIDIClip ({ te::TimePosition(), beats (16) }, nullptr))
+                            for (auto& [n, b] : notes) mc->getSequence().addNote (n, te::BeatPosition::fromBeats (b), te::BeatDuration::fromBeats (lenBeats), 110, 0, nullptr);
+                    };
+                    const double spb = 60.0 / e.tempoSequence.getBpmAt (te::TimePosition());
+
+                    // 1. Max Sampler track from a sound (Browser "New Sampler track"): A3 root, A4 plays 440 Hz, the release ends it
+                    {
+                        auto* t = SamplerTracks::makeChromatic (e, tone);
+                        auto* ms = t != nullptr ? t->pluginList.findFirstPluginOfType<MaxSamplerPlugin>() : nullptr;
+                        report (ms != nullptr && ms->sound (0) != nullptr && (int) ms->get (0, "root", 0) == 69, "Max Sampler track made from a sound, root A3 from its name");
+                        if (t != nullptr)
+                        {
+                            midiOn (t, { { 81, 0.0 } }, 2.0);
+                            auto out = render ({ t }, spb * 4, "sampler");
+                            const double hz = hzOf (out, 0.1, spb * 1.8), on = rms (out, 0.1, spb * 1.8), after = rms (out, spb * 2.0 + 0.5, spb * 4);
+                            report (std::abs (hz - 440.0) < 10 && on > 0.05 && after < on * 0.01, "Max Sampler in the engine: A4 = " + String (hz, 1) + " Hz, level " + String (on, 3) + ", after the note " + String (after, 5));
+                            // its state comes back (save / load)
+                            auto xml = ms->state.createCopy();
+                            if (auto p2 = e.getPluginCache().createNewPlugin (MaxSamplerPlugin::xmlTypeName, {}))
+                                if (auto* m2 = dynamic_cast<MaxSamplerPlugin*> (p2.get()); m2 != nullptr && (m2->restorePluginStateFromValueTree (xml), true))
+                                    report (m2->sound (0) != nullptr && (int) m2->get (0, "root", 0) == 69, "Max Sampler state restores (sound and root)");
+                            project.selectTrack (nullptr); e.deleteTrack (t);
+                        }
+                    }
+                    // 2. Drum Kit from two sounds: C1 and C#1 play them
+                    {
+                        auto* t = SamplerTracks::makeKit (e, { hitA, hitB });
+                        if (t != nullptr)
+                        {
+                            midiOn (t, { { 36, 0.0 }, { 37, 2.0 } }, 0.5);
+                            auto out = render ({ t }, spb * 4, "kit");
+                            report (rms (out, 0.0, 0.1) > 0.02 && rms (out, spb * 2, spb * 2 + 0.1) > 0.02 && rms (out, spb * 1.0, spb * 1.9) < 0.002,
+                                    "Drum Kit in the engine: hit 1 " + String (rms (out, 0.0, 0.1), 3) + ", hit 2 " + String (rms (out, spb * 2, spb * 2 + 0.1), 3));
+                            project.selectTrack (nullptr); e.deleteTrack (t);
+                        }
+                        else report (false, "Drum Kit track");
+                    }
+                    // 3. Max Remix FX on a sound: nothing pressed = dry; Gate (automatable switch) chops it in time
+                    {
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint (nullptr, nullptr), nullptr);
+                        auto noise = dir.getChildFile ("Tone long.wav");
+                        writeWav (noise, 48000.0, 48000 * 6, [] (int i) { return 0.3f * (float) std::sin (MathConstants<double>::twoPi * 330.0 * i / 48000.0); });
+                        t->insertWaveClip ("n", noise, { { te::TimePosition(), te::TimeDuration::fromSeconds (6.0) }, {} }, false);
+                        auto dry = render ({ t.get() }, 4.0, "dry");
+                        auto pl = e.getPluginCache().createNewPlugin (MaxRemixPlugin::xmlTypeName, {});
+                        t->pluginList.insertPlugin (pl, 0, nullptr);
+                        auto* rx = dynamic_cast<MaxRemixPlugin*> (pl.get());
+                        auto idle = render ({ t.get() }, 4.0, "idle");
+                        // (the engine fades in the first few ms whenever a track has a plugin: compared from 0.1 s)
+                        float worst = 0; for (int i = 4800; i < jmin (dry.getNumSamples(), idle.getNumSamples()); ++i) worst = jmax (worst, std::abs (dry.getSample (0, i) - idle.getSample (0, i)));
+                        report (idle.getNumSamples() > 0 && worst < 1.0e-4f, "Max Remix FX idle in the engine = dry (" + String (worst, 6) + ")");
+                        rx->gateStepsV = 0x5555; rx->gateRateV = 1; rx->gateP->setParameter (1.0f, sendNotification);
+                        auto gated = render ({ t.get() }, 4.0, "gated");
+                        const double step = spb / 4.0;
+                        const double o = rms (gated, step * 8 + 0.01, step * 9 - 0.03), c = rms (gated, step * 9 + 0.015, step * 10 - 0.005);
+                        report (c < o * 0.2 && o > 0.1, "Max Remix FX gate in the engine, in time: open " + String (o, 3) + " / closed " + String (c, 4));
+                        rx->gateP->setParameter (0.0f, sendNotification);
+                        // Tape Stop written as automation: on at 1 s; before it the sound, a beat after it silence, the song
+                        // plays on underneath (the switch off again at 3 s: the sound is back)
+                        {
+                            auto& c = rx->padP[RemixFX::tapeStop]->getCurve();
+                            c.addPoint (te::TimePosition(), 0.0f, 0.0f, nullptr);
+                            c.addPoint (te::TimePosition::fromSeconds (0.999), 0.0f, 0.0f, nullptr);
+                            c.addPoint (te::TimePosition::fromSeconds (1.0), 1.0f, 0.0f, nullptr);
+                            c.addPoint (te::TimePosition::fromSeconds (2.999), 1.0f, 0.0f, nullptr);
+                            c.addPoint (te::TimePosition::fromSeconds (3.0), 0.0f, 0.0f, nullptr);
+                        }
+                        auto stopped = render ({ t.get() }, 4.0, "tapestop");
+                        const double before = rms (stopped, 0.3, 0.95), slowing = rms (stopped, 1.02, 1.0 + spb * 0.5), after = rms (stopped, 1.0 + spb + 0.05, 2.95), back = rms (stopped, 3.1, 3.9);
+                        report (before > 0.15 && slowing > 0.02 && after < 0.005 && back > 0.15, "Max Remix FX tape stop (automated at 1 s): before " + String (before, 3)
+                                + ", slowing " + String (slowing, 3) + ", stopped " + String (after, 4) + ", back " + String (back, 3));
+                        // save / load keeps the switches and the gate steps
+                        if (auto p2 = e.getPluginCache().createNewPlugin (MaxRemixPlugin::xmlTypeName, {}))
+                            if (auto* r2 = dynamic_cast<MaxRemixPlugin*> (p2.get()); r2 != nullptr && (r2->restorePluginStateFromValueTree (rx->state), true))
+                                report (r2->gateStepsV.get() == 0x5555 && r2->gateRateV.get() == 1, "Max Remix FX state restores (gate steps and rate)");
+                        project.selectTrack (nullptr); e.deleteTrack (t.get());
+                    }
+                    // 4. Browser actions: a preset onto a new track, an instrument as a new track
+                    {
+                        const int before = te::getAudioTracks (e).size();
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint (nullptr, nullptr), nullptr);
+                        project.selectTrack (t.get());
+                        PluginChoice comp; for (auto& c : PluginChoice::all (project.engine, true)) if (c.xmlType == MaxCompPlugin::xmlTypeName) comp = c;
+                        auto p = TrackHelpers::addPluginToTrack (e, t.get(), comp, -1, false);
+                        if (auto* mc = dynamic_cast<MaxCompPlugin*> (p.get())) mc->loadPreset (2);
+                        report (p != nullptr && p->state.getProperty ("presetName").toString() == "Warm Vocal", "Browser preset: Max Compressor \"Warm Vocal\" on the selected track");
+                        PluginChoice inst; for (auto& c : PluginChoice::all (project.engine, true)) if (c.xmlType == MaxSamplerPlugin::xmlTypeName) inst = c;
+                        te::Track* nt = MediaBrowser::makeInstrumentTrack ? MediaBrowser::makeInstrumentTrack (inst.name) : nullptr;
+                        if (nt != nullptr) TrackHelpers::addPluginToTrack (e, nt, inst, 0, false);
+                        report (nt != nullptr && nt->getName() == "Max Sampler" && TrackHelpers::isInstrumentTrack (*nt), "Browser instrument: a new track named after it");
+                        if (nt != nullptr) { project.selectTrack (nullptr); e.deleteTrack (nt); }
+                        project.selectTrack (nullptr); e.deleteTrack (t.get());
+                        report (te::getAudioTracks (e).size() == before, "the test tracks are gone again");
+                    }
+                    // 5. Track menu: move into a folder and out again
+                    {
+                        auto folder = e.insertNewFolderTrack (te::TrackInsertPoint (nullptr, nullptr), nullptr, false);
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint (nullptr, nullptr), nullptr);
+                        e.moveTrack (t, te::TrackInsertPoint (folder.get(), nullptr));
+                        const bool in = t->getParentFolderTrack() == folder.get();
+                        e.moveTrack (t, te::TrackInsertPoint (*folder, false));
+                        report (in && t->getParentFolderTrack() == nullptr, "Track menu: Move to folder, and out of it");
+                        project.selectTrack (nullptr); e.deleteTrack (t.get()); project.selectTrack (nullptr); e.deleteTrack (folder.get());
+                    }
+                    // 6. Chord Pads into a track: the notes reach the track's instrument (live MIDI)
+                    {
+                        auto* t = SamplerTracks::makeChromatic (e, tone);
+                        project.selectTrack (t);
+                        ChordPad::Keyboard kb (project);
+                        int sent = 0; kb.onMidi = [&] (const MidiMessage& m) { if (m.isNoteOn()) ++sent; };
+                        kb.set = 0; kb.pressPad (0, 0); kb.releasePad();
+                        report (sent == 3 && kb.soundingNotes().isEmpty(), "Chord Pads: C major sent to the selected track (3 notes) and let go");
+                        if (t != nullptr) { project.selectTrack (nullptr); e.deleteTrack (t); }
+                    }
+                    // 7. Shortcut sheet lists commands with keys
+                    {
+                        ShortcutSheet sh (commands);
+                        int n = 0; for (auto& g : sh.groups()) n += (int) g.rows.size();
+                        report (n > 80, "Keyboard Shortcuts sheet: " + String (n) + " commands with keys");
+                    }
+                    for (auto t : te::getAudioTracks (e)) t->setMute (false);
+                    dir.deleteRecursively();
+                    std::cout << "FEATTEST DONE failed=" << fails << std::endl;
+                    JUCEApplication::getInstance()->systemRequestedQuit();
+                }); });
                 if (shot.contains ("verbplug"))
                 {
                     // the plugin as the engine runs it: applyToBuffer, block sizes that change all the time, playing
@@ -3706,6 +3897,19 @@ public:
             check (root == 69 && std::abs (hz - 440.0) < 8.0 && ended && ph > 0.124f && ph < 0.13f,
                    "Max Sampler: root " + String (root) + " (69), a key an octave up plays " + String (hz, 1) + " Hz (440), release "
                    + String (ended ? "ends the note" : "HANGS") + ", slice D1 starts at " + String (ph, 3) + " (0.125)");
+            // Voices: 2 = at most two at once (the oldest gives way); 1 with glide = one voice that glides
+            {
+                MaxSamp::Settings vs = st; vs.voices = 2; vs.mode = MaxSamp::chromatic; en.set (vs);
+                en.allOff(); std::vector<float> z1 (48000, 0.0f), z2 (48000, 0.0f); en.render (z1.data(), z2.data(), 48000, 0.0);
+                en.noteOn (60, 1.0f); en.noteOn (64, 1.0f); en.noteOn (67, 1.0f);
+                std::vector<float> a1 (64, 0.0f), a2 (64, 0.0f); en.render (a1.data(), a2.data(), 64, 0.0);
+                const int two = en.activeVoices();
+                vs.voices = 1; vs.glideMs = 40.0f; en.set (vs);
+                en.allOff(); en.render (z1.data(), z2.data(), 48000, 0.0);
+                en.noteOn (60, 1.0f); en.render (a1.data(), a2.data(), 64, 0.0); en.noteOn (72, 1.0f); en.render (a1.data(), a2.data(), 64, 0.0);
+                const int one = en.activeVoices();
+                check (two == 2 && one == 1, "Max Sampler voices: limit 2 -> " + String (two) + " playing, mono glide -> " + String (one));
+            }
             f.getParentDirectory().deleteRecursively();
         }
         // 1c2. Max Compressor: the static curve, the characters' speed, mono / stereo, no colour in Clean

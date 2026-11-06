@@ -113,7 +113,14 @@ namespace MaxSamp
                     if (k < 0 || k >= 16) continue;
                     const double w = (b - a) / 16.0; a += k * w; b = a + w;
                 }
-                auto* v = freeVoice();
+                // one voice (mono): a held note glides to the new one instead of starting again
+                if (st.voices == 1)
+                    if (auto* held = heldVoice (l); held != nullptr && st.glideMs > 0 && st.mode == chromatic)
+                    {
+                        held->note = note; held->vel = vel; held->age = ++ageCounter;
+                        ++made; continue;
+                    }
+                auto* v = freeVoice (l);
                 if (v == nullptr) continue;
                 double glideFrom = -1;
                 if (st.voices == 1 && st.glideMs > 0 && lastNote >= 0) glideFrom = lastNote;
@@ -194,15 +201,22 @@ namespace MaxSamp
                 }
                 if (! v.active) v.sound = nullptr;
             }
+            // what the window shows (it never reads the voices themselves)
+            int count = 0;
+            for (int l = 0; l < numLayers; ++l)
+            {
+                float ph = -1.0f; uint32 newest = 0;
+                for (auto& v : voices)
+                    if (v.active && v.layer == l && v.sound != nullptr && v.age >= newest) { newest = v.age; ph = (float) (v.pos / v.sound->data.getNumSamples()); }
+                playheads[(size_t) l] = ph;
+            }
+            for (auto& v : voices) count += v.active ? 1 : 0;
+            activeCount = count;
         }
 
-        int activeVoices() const { int c = 0; for (auto& v : voices) c += v.active ? 1 : 0; return c; }
-        // where layer `l` plays now (0..1 of the sound), or -1
-        float playhead (int l) const
-        {
-            for (auto& v : voices) if (v.active && v.layer == l && v.sound != nullptr) return (float) (v.pos / v.sound->data.getNumSamples());
-            return -1.0f;
-        }
+        int activeVoices() const { return activeCount.load(); }
+        // where layer `l` plays now (0..1 of the sound), or -1 (safe from any thread)
+        float playhead (int l) const { return playheads[(size_t) jlimit (0, numLayers - 1, l)].load(); }
 
     private:
         struct Voice
@@ -213,22 +227,35 @@ namespace MaxSamp
             float z1l = 0, z2l = 0, z1r = 0, z2r = 0;
             SoundPtr sound;
         };
-        Voice* freeVoice()
+        Voice* heldVoice (int layer)
+        {
+            Voice* best = nullptr;
+            for (auto& v : voices) if (v.active && ! v.released && v.layer == layer && (best == nullptr || v.age > best->age)) best = &v;
+            return best;
+        }
+        // a free voice for a layer; at the Voices limit (per layer) the oldest of that layer is taken over
+        Voice* freeVoice (int layer)
         {
             const int limit = jlimit (1, 16, st.voices);
-            int used = 0; Voice* oldest = nullptr; Voice* free = nullptr;
-            for (int i = 0; i < 16; ++i)
+            int used = 0; Voice* oldest = nullptr; Voice* oldestAny = nullptr; Voice* free = nullptr;
+            for (auto& v : voices)
             {
-                auto& v = voices[(size_t) i];
-                if (v.active) { ++used; if (oldest == nullptr || v.age < oldest->age) oldest = &v; }
+                if (v.active)
+                {
+                    if (oldestAny == nullptr || v.age < oldestAny->age) oldestAny = &v;
+                    if (v.layer == layer) { ++used; if (oldest == nullptr || v.age < oldest->age) oldest = &v; }
+                }
                 else if (free == nullptr) free = &v;
             }
-            if (used >= limit * numLayers || free == nullptr) { if (oldest != nullptr) { oldest->sound = nullptr; oldest->active = false; return oldest; } return nullptr; }
-            return free;
+            Voice* take = used >= limit ? oldest : (free != nullptr ? free : oldestAny);
+            if (take != nullptr && take->active) { take->sound = nullptr; take->active = false; }
+            return take;
         }
         double sr = 48000.0, freeBeat = 0;
         Settings st;
         std::array<Voice, 16> voices;
+        std::array<std::atomic<float>, numLayers> playheads { -1.0f, -1.0f, -1.0f, -1.0f };
+        std::atomic<int> activeCount { 0 };
         std::array<SoundPtr, numLayers> sounds;
         uint32 ageCounter = 0; int lastNote = -1;
     };
@@ -276,7 +303,11 @@ public:
     BusLayout getBusses() const override                { return BusLayout::singleStereoInOut(); }
     bool needsConstantBufferSize() override             { return false; }
 
-    void initialise (const te::PluginInitialisationInfo& info) override { engine.prepare (info.sampleRate); }
+    void initialise (const te::PluginInitialisationInfo& info) override
+    {
+        engine.prepare (info.sampleRate);
+        monoR.assign ((size_t) jmax (8192, info.blockSizeSamples * 4), 0.0f);
+    }
     void deinitialise() override {}
     void reset() override { engine.allOff(); }
 
@@ -285,7 +316,13 @@ public:
         if (rc.destBuffer == nullptr) return;
         auto& buf = *rc.destBuffer;
         te::clearChannels (buf, 0, -1, rc.bufferStartSample, rc.bufferNumSamples);
-        if (! isEnabled() || buf.getNumChannels() < 1) return;
+        if (! isEnabled())
+        {
+            // bypassed: nothing sounds, and no note stays held for when it is switched on again
+            engine.allOff();
+            return;
+        }
+        if (buf.getNumChannels() < 1) return;
         ScopedNoDenormals noDenormals;
         MaxSamp::Settings s;
         { const SpinLock::ScopedLockType sl (snapLock); s = snapshot; }
@@ -293,7 +330,10 @@ public:
         engine.set (s);
         const double beat = rc.isPlaying ? edit.tempoSequence.toBeats (rc.editTime.getStart()).inBeats() : -1.0;
         float* l = buf.getWritePointer (0, rc.bufferStartSample);
-        float* r = buf.getNumChannels() > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : l;
+        const bool mono = buf.getNumChannels() < 2;
+        if (mono && (int) monoR.size() < rc.bufferNumSamples) return;          // (sized in initialise)
+        if (mono) std::fill (monoR.begin(), monoR.begin() + rc.bufferNumSamples, 0.0f);
+        float* r = mono ? monoR.data() : buf.getWritePointer (1, rc.bufferStartSample);
         int done = 0;
         auto renderTo = [&] (int upTo)
         {
@@ -315,7 +355,7 @@ public:
         renderTo (rc.bufferNumSamples);
         const float g = Decibels::decibelsToGain (volume->getCurrentValue());
         if (std::abs (g - 1.0f) > 1.0e-6f) for (int c = 0; c < jmin (2, buf.getNumChannels()); ++c) buf.applyGain (c, rc.bufferStartSample, rc.bufferNumSamples, g);
-        if (buf.getNumChannels() == 1) {}   // (mono: left only)
+        if (mono) for (int i = 0; i < rc.bufferNumSamples; ++i) l[i] = (l[i] + r[i]) * 0.5f;     // (a mono track: both sides once)
     }
 
     void restorePluginStateFromValueTree (const ValueTree& v) override
@@ -323,7 +363,10 @@ public:
         te::copyPropertiesToCachedValues (v, volV, glideV, mPitchV, mCutV, mPanV);
         te::copyPropertiesToCachedValues (v, modeV, voicesV, mRateV);
         for (auto prop : layerProps()) for (int i = 0; i < MaxSamp::numLayers; ++i)
+        {
             if (v.hasProperty (key (i, prop))) state.setProperty (key (i, prop), v[key (i, prop)], nullptr);
+            else state.removeProperty (key (i, prop), nullptr);
+        }
         for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
         for (int i = 0; i < MaxSamp::numLayers; ++i) loadLayer (i);
         refreshSnapshot();
@@ -333,7 +376,10 @@ public:
     void valueTreePropertyChanged (ValueTree& v, const Identifier& id) override
     {
         te::Plugin::valueTreePropertyChanged (v, id);
-        if (v == state) refreshSnapshot();
+        if (v != state) return;
+        for (int i = 0; i < MaxSamp::numLayers; ++i)
+            if (id == key (i, "file")) loadLayer (i);           // (undo / redo of a loaded sound)
+        refreshSnapshot();
     }
     void refreshSnapshot()
     {
@@ -351,10 +397,11 @@ public:
     MaxSamp::Settings settings() const
     {
         MaxSamp::Settings s;
-        s.mode = jlimit (0, MaxSamp::numModes - 1, modeV.get());
-        s.voices = jlimit (1, 16, voicesV.get());
-        s.glideMs = glideV.get(); s.motionRate = jlimit (0, 4, mRateV.get());
-        s.motionPitch = mPitchV.get(); s.motionCut = mCutV.get(); s.motionPan = mPanV.get();
+        // (straight from the state: when the listener runs, the CachedValues may not have their new value yet)
+        s.mode = jlimit (0, MaxSamp::numModes - 1, (int) state.getProperty ("mode", (int) MaxSamp::chromatic));
+        s.voices = jlimit (1, 16, (int) state.getProperty ("voices", 8));
+        s.glideMs = (float) state.getProperty ("glide", 0.0f); s.motionRate = jlimit (0, 4, (int) state.getProperty ("motionRate", 2));
+        s.motionPitch = (float) state.getProperty ("motionPitch", 0.0f); s.motionCut = (float) state.getProperty ("motionCut", 0.0f); s.motionPan = (float) state.getProperty ("motionPan", 0.0f);
         for (int i = 0; i < MaxSamp::numLayers; ++i)
         {
             auto& L = s.layers[(size_t) i];
@@ -375,12 +422,12 @@ public:
     {
         auto snd = MaxSamp::load (f);
         if (snd == nullptr) return false;
-        edit.getUndoManager().beginNewTransaction ("Max Sampler: load " + f.getFileName());
+        keep.push_back (snd);
+        engine.setSound (layer, snd);                                 // (before the property: its listener then sees it loaded)
         setValue (layer, "file", f.getFullPathName());
         setValue (layer, "root", MaxSamp::rootFromName (f.getFileNameWithoutExtension()));
         setValue (layer, "start", 0.0f); setValue (layer, "end", 1.0f); setValue (layer, "on", true);
-        keep.push_back (snd);
-        engine.setSound (layer, snd);
+        pruneKept();
         refreshSnapshot();
         return true;
     }
@@ -395,6 +442,16 @@ public:
     std::atomic<int> lastPlayed { -1 };
 
 private:
+    // sounds nobody uses any more (not a layer, not a playing voice) are freed here, on the message thread
+    void pruneKept()
+    {
+        std::vector<MaxSamp::SoundPtr> live;
+        for (int i = 0; i < MaxSamp::numLayers; ++i) if (auto sp = engine.sound (i)) live.push_back (sp);
+        keep.erase (std::remove_if (keep.begin(), keep.end(), [&] (const MaxSamp::SoundPtr& k)
+        {
+            return std::find (live.begin(), live.end(), k) == live.end() && k.use_count() <= 1;
+        }), keep.end());
+    }
     void loadLayer (int i)
     {
         auto path = get (i, "file", String()).toString();
@@ -404,9 +461,11 @@ private:
         auto snd = MaxSamp::load (File (path));
         if (snd != nullptr) keep.push_back (snd);
         engine.setSound (i, snd);
+        pruneKept();
     }
     MaxSamp::Engine engine;
     SpinLock snapLock;
+    std::vector<float> monoR;
     MaxSamp::Settings snapshot;
     std::vector<MaxSamp::SoundPtr> keep;        // (a replaced sound is freed here, never on the audio thread)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxSamplerPlugin)
@@ -705,12 +764,13 @@ public:
         dropHover = false;
         auto paths = StringArray::fromLines (d.description.toString().fromFirstOccurrenceOf ("mediafile:", false, false));
         // several sounds: one per layer from the selected one
+        plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: load sounds");
         for (int i = 0; i < paths.size() && layer + i < MaxSamp::numLayers; ++i) plugin.setSoundFile (layer + i, File (paths[i]));
         repaint();
     }
 
 private:
-    void loadInto (const File& f) { plugin.setSoundFile (layer, f); repaint(); }
+    void loadInto (const File& f) { plugin.edit.getUndoManager().beginNewTransaction ("Max Sampler: load " + f.getFileName()); plugin.setSoundFile (layer, f); repaint(); }
     void chooseFile()
     {
         chooser = std::make_unique<FileChooser> ("A sound for layer " + String::charToString ((juce_wchar) ('A' + layer)), File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.ogg;*.m4a;*.caf");
@@ -737,7 +797,7 @@ private:
         if (plugin.lastPlayed.load() >= 0)
             m.addItem ("The last key played (" + String (nm[plugin.lastPlayed.load() % 12]) + String (plugin.lastPlayed.load() / 12 - 2) + ")",
                        [this] { plugin.setValue (layer, "root", plugin.lastPlayed.load()); repaint(); });
-        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (chips[0].toNearestInt())));
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (chips[0].toNearestInt())));
     }
     void timerCallback() override { if (plugin.getEngine().activeVoices() > 0 || wasPlaying) { wasPlaying = plugin.getEngine().activeVoices() > 0; repaint (wave.toNearestInt()); } }
 

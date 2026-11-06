@@ -55,6 +55,7 @@ namespace RemixFX
             filterAmt = gateAmt = 0.0f; source = -1; srcPhase = 0; heldL = heldR = 0; holdCount = 0;
         }
         void set (const Settings& s) { st = s; }
+        void restartSource() { source = -1; for (int p : { reverse, scratch, tapeStop, repeat }) amt[(size_t) p] = 0.0f; }
 
         // beat = the song position (in beats) of the first sample, or < 0 when stopped (then it runs freely)
         void process (float* const* ch, int nch, int n, double bpm, double beat)
@@ -268,6 +269,7 @@ public:
         gateRateV.referTo (state, "gateRate", um, 1);
         syncV.referTo (state, "sync", um, 1);
         holdV.referTo (state, "hold", um, false);
+        refreshInts();
     }
     ~MaxRemixPlugin() override
     {
@@ -286,20 +288,33 @@ public:
 
     void initialise (const te::PluginInitialisationInfo& info) override { core.prepare (info.sampleRate); }
     void deinitialise() override {}
-    void reset() override { core.reset(); }
+    void reset() override { core.reset(); midiHeld = 0; }
 
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
-        if (rc.destBuffer == nullptr || ! isEnabled()) return;
-        ScopedNoDenormals noDenormals;
-        // MIDI notes C1 - G1 hold the pads (36 Reverse ... 41 Wobble, 42 Gate, 43 Filter)
+        // MIDI notes C1 - G1 hold the pads (36 Reverse ... 41 Wobble, 42 Gate, 43 Filter); read while bypassed too, so a
+        // pad never stays held
         if (rc.bufferForMidiMessages != nullptr)
+        {
+            if (rc.bufferForMidiMessages->isAllNotesOff) midiHeld = 0;
             for (auto& m : *rc.bufferForMidiMessages)
-                if (m.isNoteOnOrOff() && m.getNoteNumber() >= 36 && m.getNoteNumber() <= 43)
+            {
+                if (m.isAllNotesOff() || m.isAllSoundOff()) midiHeld = 0;
+                else if (m.isNoteOnOrOff() && m.getNoteNumber() >= 36 && m.getNoteNumber() <= 43)
                 {
                     const int b = m.getNoteNumber() - 36;
                     if (m.isNoteOn()) midiHeld |= (1 << b); else midiHeld &= ~(1 << b);
                 }
+            }
+        }
+        if (rc.destBuffer == nullptr || ! isEnabled()) return;
+        ScopedNoDenormals noDenormals;
+        // the song jumped or started: a held Reverse / Tape Stop... starts again from here
+        {
+            const double t0s = rc.editTime.getStart().inSeconds();
+            if (rc.isPlaying != wasPlaying || std::abs (t0s - lastEnd) > 0.002) core.restartSource();
+            wasPlaying = rc.isPlaying; lastEnd = rc.editTime.getEnd().inSeconds();
+        }
         core.set (settings());
         auto& buf = *rc.destBuffer;
         const int nch = jmin (2, buf.getNumChannels());
@@ -318,6 +333,7 @@ public:
         for (auto& p : padV) te::copyPropertiesToCachedValues (v, p);
         te::copyPropertiesToCachedValues (v, filterModeV, gateStepsV, gateRateV, syncV, holdV);
         for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
+        refreshInts();
     }
 
     RemixFX::Settings settings() const
@@ -329,8 +345,8 @@ public:
         s.gateOn = gateP->getCurrentValue() >= 0.5f || livePress[RemixFX::numPads] || (mh & (1 << 6)) != 0;
         for (int i = 0; i < RemixFX::numPads; ++i)
             s.pads[(size_t) i] = padP[(size_t) i]->getCurrentValue() >= 0.5f || livePress[(size_t) i] || (mh & (1 << i)) != 0;
-        s.filterMode = jlimit (0, 2, filterModeV.get());
-        s.gateSteps = gateStepsV.get(); s.gateRate = jlimit (0, 2, gateRateV.get()); s.sync = jlimit (0, 2, syncV.get());
+        s.filterMode = jlimit (0, 2, aFilterMode.load());
+        s.gateSteps = aGateSteps.load(); s.gateRate = jlimit (0, 2, aGateRate.load()); s.sync = jlimit (0, 2, aSync.load());
         return s;
     }
 
@@ -374,10 +390,22 @@ public:
     // held in the window right now (pads, then Gate, then the XY pad): not saved, not automation
     std::array<std::atomic<bool>, RemixFX::numPads + 2> livePress {};
     std::atomic<int> midiHeld { 0 };
+    std::atomic<int> aFilterMode { 0 }, aGateSteps { 0xB59B }, aGateRate { 1 }, aSync { 1 };     // (what the audio thread reads)
+    void refreshInts()
+    {
+        aFilterMode = (int) state.getProperty ("filterMode", 0); aGateSteps = (int) state.getProperty ("gateSteps", 0xB59B);
+        aGateRate = (int) state.getProperty ("gateRate", 1); aSync = (int) state.getProperty ("sync", 1);
+    }
+    void valueTreePropertyChanged (ValueTree& v, const Identifier& id) override
+    {
+        te::Plugin::valueTreePropertyChanged (v, id);
+        if (v == state) refreshInts();
+    }
     RemixFX::Core& getCore() { return core; }
 
 private:
     RemixFX::Core core;
+    bool wasPlaying = false; double lastEnd = -1.0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxRemixPlugin)
 };
 inline const char* MaxRemixPlugin::xmlTypeName = "MaxRemixFX";
@@ -578,14 +606,14 @@ public:
             PopupMenu m;
             for (int i = 0; i < (int) MaxRemixPlugin::presets().size(); ++i)
                 m.addItem (MaxRemixPlugin::presets()[(size_t) i].name, [this, i] { plugin.loadPreset (i); repaint(); });
-            m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (presetB.toNearestInt())));
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (presetB.toNearestInt())));
             return;
         }
         if (modeB.contains (p))
         {
             PopupMenu m; const char* modes[] = { "Low-pass", "High-pass", "Band-pass" };
             for (int i = 0; i < 3; ++i) m.addItem (modes[i], true, plugin.filterModeV.get() == i, [this, i] { plugin.filterModeV = i; repaint(); });
-            m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (modeB.toNearestInt())));
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (modeB.toNearestInt())));
             return;
         }
         if (holdB.contains (p))

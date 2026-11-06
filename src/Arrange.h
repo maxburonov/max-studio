@@ -1155,12 +1155,13 @@ public:
             custom.addItem (String (juce::CharPointer_UTF8 ("Add a picture\xe2\x80\xa6")), [this]
             {
                 auto fc = std::make_shared<FileChooser> ("Icon picture", File::getSpecialLocation (File::userPicturesDirectory), "*.png;*.jpg;*.jpeg");
-                fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this, fc] (const FileChooser& c)
+                te::Track::Ptr t = track;
+                fc->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [sp = Component::SafePointer<TrackHeader> (this), t, fc] (const FileChooser& c)
                 {
                     auto f = c.getResult();
                     if (! f.existsAsFile()) return;
                     auto dest = TrackIcons::customFolder().getNonexistentChildFile (f.getFileNameWithoutExtension(), f.getFileExtension(), false);
-                    if (f.copyFileTo (dest)) { track->state.setProperty (IDs::trackIcon, "custom:" + dest.getFullPathName(), nullptr); repaint(); }
+                    if (f.copyFileTo (dest)) { t->state.setProperty (IDs::trackIcon, "custom:" + dest.getFullPathName(), nullptr); if (sp != nullptr) sp->repaint(); }
                 });
             });
             icons.addSubMenu ("Custom Icons", custom);
@@ -1181,7 +1182,8 @@ public:
         item ("Delete track", "trash", "delete", [this]
         {
             auto t = track;
-            MessageManager::callAsync ([t, this] { project.selectTrack (nullptr); project.getEdit().deleteTrack (t.get()); });
+            auto* pr = &project;
+            MessageManager::callAsync ([t, pr] { pr->selectTrack (nullptr); if (pr->getEditPtr() != nullptr && t->state.getParent().isValid()) pr->getEdit().deleteTrack (t.get()); });
         }, true);
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition().withMinimumWidth (300).withStandardItemHeight (27));
     }
@@ -1470,8 +1472,10 @@ inline void fillWaveOutline (Graphics& g, Rectangle<float> area, std::vector<flo
     g.fillPath (p);
 }
 
+// gainAt (optional): the level at an x of the caller's coordinates (fades): the waveform shows what is heard
 inline void drawWaveSmooth (Graphics& g, te::SmartThumbnail& th, AudioFormatReader* file, Rectangle<float> area,
-                            te::TimeRange range, int channel, float zoom, const Peaks::Data* peaks = nullptr)
+                            te::TimeRange range, int channel, float zoom, const Peaks::Data* peaks = nullptr,
+                            const std::function<float (float)>& gainAt = {})
 {
     if (area.getWidth() < 0.5f || area.getHeight() < 1.0f || range.getLength().inSeconds() <= 0) return;
     const float px = jlimit (1.0f, 4.0f, g.getInternalContext().getPhysicalPixelScaleFactor());
@@ -1542,6 +1546,12 @@ inline void drawWaveSmooth (Graphics& g, te::SmartThumbnail& th, AudioFormatRead
             lo[(size_t) c] = mn; hi[(size_t) c] = mx;
         }
 
+    if (gainAt)
+        for (int c = 0; c < cols; ++c)
+        {
+            const float gn = jmax (0.0f, gainAt (((float) (x0 + c) + 0.5f) / px));
+            lo[(size_t) c] *= gn; hi[(size_t) c] *= gn;
+        }
     fillWaveOutline (g, area, lo, hi, x0, x1, zoom);
 }
 
@@ -1713,13 +1723,30 @@ public:
                         area = area.withX (x0).withWidth (x1 - x0);
                         range = te::TimeRange (te::TimePosition::fromSeconds (ta), te::TimePosition::fromSeconds (tb));
                     }
+                    // the fades shape the waveform (as they shape the sound)
+                    std::function<float (float)> fadeGain;
+                    {
+                        const float fi = (float) (wac->getFadeIn().inSeconds() * view.pxPerSec), fo = (float) (wac->getFadeOut().inSeconds() * view.pxPerSec);
+                        const float w = (float) getWidth();
+                        const auto ti = wac->getFadeInType(), to = wac->getFadeOutType();
+                        const bool flipped = wac->getIsReversed();       // (the context is mirrored for a reversed clip)
+                        if (fi > 0.5f || fo > 0.5f)
+                            fadeGain = [fi, fo, w, ti, to, flipped] (float xIn)
+                            {
+                                const float x = flipped ? w - xIn : xIn;
+                                float gn = 1.0f;
+                                if (fi > 0.5f && x < fi) gn *= te::AudioFadeCurve::alphaToGainForType (ti, jlimit (0.0f, 1.0f, x / fi));
+                                if (fo > 0.5f && x > w - fo) gn *= te::AudioFadeCurve::alphaToGainForType (to, jlimit (0.0f, 1.0f, (w - x) / fo));
+                                return gn;
+                            };
+                    }
                     if (thumbnail->getNumChannels() > 1 && area.getHeight() > 30)
                     {
                         auto top = area.removeFromTop (area.getHeight() / 2);
-                        drawWaveSmooth (g, *thumbnail, peakReader (*wac), top, range, 0, waveZoom, peaksOf (*wac));
-                        drawWaveSmooth (g, *thumbnail, peakReader (*wac), area, range, 1, waveZoom, peaksOf (*wac));
+                        drawWaveSmooth (g, *thumbnail, peakReader (*wac), top, range, 0, waveZoom, peaksOf (*wac), fadeGain);
+                        drawWaveSmooth (g, *thumbnail, peakReader (*wac), area, range, 1, waveZoom, peaksOf (*wac), fadeGain);
                     }
-                    else drawWaveSmooth (g, *thumbnail, peakReader (*wac), area, range, 0, waveZoom, peaksOf (*wac));
+                    else drawWaveSmooth (g, *thumbnail, peakReader (*wac), area, range, 0, waveZoom, peaksOf (*wac), fadeGain);
                 };
                 auto& wms = wac->getWarpTimeManager().getMarkers();
                 if (wac->getWarpTime() && wms.size() >= 2 && ! wac->getIsReversed())
@@ -2966,6 +2993,10 @@ private:
          .add (t != nullptr && t->isMuted (true)).add (view.snap).add (view.gridBeats)
          .add (clip->getPosition().getOffset().inSeconds()).add (clip->getPosition().getStart().inSeconds()).add (clip->getPosition().getLength().inSeconds())
          .add ((int64) Peaks::Cache::get().generation.load());
+        // the fades and the clip's gain change the picture
+        if (auto ac = dynamic_cast<te::AudioClipBase*> (clip.get()))
+            k.add (ac->getFadeIn().inSeconds()).add (ac->getFadeOut().inSeconds()).add ((int) ac->getFadeInType()).add ((int) ac->getFadeOutType())
+             .add ((double) ac->getGainDB()).add (ac->getIsReversed());
         return k.peekKey();
     }
 

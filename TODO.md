@@ -305,3 +305,5 @@
 
 116. [x] Trek o'ng tugma menyusi qayta dizayn (A varianti): trek kartasi (ikonka, nom, klip/plugin soni), ranglar va ikonkalar menyuning o'zida (darhol o'zgaradi), ikonkali amallar klavishlari bilan, yangi: New track below, Move to folder, Freeze, Bounce in place, Show automation, Save as template; Delete qizil.
 117. [x] Dizaynsiz joylar: hamma menyular bir xil dizaynda (27 px qator, ikonka ustuni: o'zining yoki so'zidan, kulrang klavish, chevron, accent belgi, Delete qizil, bo'lim sarlavhalari), tasdiq/ma'lumot oynalari (rangli belgi), tooltip, checkbox/radio, drop-down, progress bar. Klip menyusidagi takrorlar olib tashlandi, "Take Vol / RST" nomlari tuzatildi.
+118. [x] Fade in / fade out waveformda ko'rinadi (to'lqin fade egri chizig'i bo'yicha kichrayadi), klip rasmi fade / gain o'zgarsa yangilanadi.
+119. [x] Ishlash testi (engine ichida render): Max Sampler, Drum Kit, Max Remix FX (idle = dry, gate, avtomatlashtirilgan tape stop), Browser preset / instrument, Move to folder, Chord Pads, Shortcuts — hammasi PASS. Review topgan xatolar tuzatildi.

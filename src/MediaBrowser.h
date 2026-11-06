@@ -92,6 +92,7 @@ public:
 
     ~MediaBrowser() override
     {
+        ++similarGeneration();          // a Find similar still running stops
         infoThread.stopThread (2000);
         stopTimer();
         anim.stopTimer();
@@ -680,16 +681,22 @@ private:
     }
 
     // Find similar: the nearest sounds of the same kind (loop / one-shot), worked out in the background
+    // (shared by the search threads; made once, never destroyed, so a thread still running at quit is safe)
+    static std::atomic<int>& similarGeneration() { static auto* g = new std::atomic<int> (0); return *g; }
+    static CriticalSection& similarCacheLock() { static auto* c = new CriticalSection(); return *c; }
+    static std::map<String, BrowserIndex::Features>& similarCache() { static auto* m = new std::map<String, BrowserIndex::Features>(); return *m; }
     void findSimilar (const File& f)
     {
         similarTo = f; similarBusy = true; similarItems.clear();
         refresh();
         auto entries = BrowserIndex::Index::get().snapshot();
-        Thread::launch ([sp = Component::SafePointer<MediaBrowser> (this), f, entries = std::move (entries)]
+        // one search at a time: a newer one (or closing the browser) stops the older
+        const int gen = ++similarGeneration();
+        Thread::launch ([sp = Component::SafePointer<MediaBrowser> (this), f, gen, entries = std::move (entries)]
         {
             AudioFormatManager fm; fm.registerBasicFormats();
-            static CriticalSection cacheLock;
-            static std::map<String, BrowserIndex::Features> cache;
+            auto& cacheLock = similarCacheLock();
+            auto& cache = similarCache();
             auto feat = [&] (const File& x)
             {
                 { const ScopedLock sl (cacheLock); if (auto it = cache.find (x.getFullPathName()); it != cache.end()) return it->second; }
@@ -704,11 +711,13 @@ private:
             for (auto& e : entries)
             {
                 if (e.midi || e.file == f) continue;
-                if (++looked > 2500) break;
+                if (++looked > 2500 || similarGeneration().load() != gen) break;
                 auto ft = feat (e.file);
                 if (! ft.ok || (ft.seconds > 2.5f) != loop) continue;
                 near.push_back ({ BrowserIndex::distance (me, ft), e.file });
             }
+            if (similarGeneration().load() != gen) return;
+            { const ScopedLock sl (cacheLock); if (cache.size() > 20000) cache.clear(); }
             std::sort (near.begin(), near.end(), [] (auto& a, auto& b) { return a.first < b.first; });
             Array<Item> out;
             for (size_t i = 0; i < near.size() && i < 60; ++i) { Item it; it.file = near[i].second; it.kind = Kind::audio; it.title = it.file.getFileNameWithoutExtension(); out.add (it); }
