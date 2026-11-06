@@ -190,6 +190,8 @@ public:
             gpu->attachTo (*this);
         }
        #endif
+        // Quick Instrument (Quick FX's second tab): a new instrument track named after the instrument
+        QuickFXPalette::newInstrumentTrack = [this] (const String& name) -> te::Track* { return addTrack (true, name, false); };
         addChildComponent (jobsOverlay);
         project.beginWait = [this] (const String& what, const String& step)
         {
@@ -789,7 +791,7 @@ public:
                     f.deleteFile();
                     FileOutputStream o (f); PNGImageFormat png; png.writeImageToStream (img, o);
                 });
-                if (shot.contains ("rendershot")) Timer::callAfterDelay (1200, [this]
+                if (shot.contains ("rendershot")) Timer::callAfterDelay (1200, [this, shot]
                 {
                     auto& e = project.getEdit();
                     te::Renderer::Parameters p (e);
@@ -799,7 +801,8 @@ public:
                     p.time = { te::TimePosition(), te::TimePosition::fromSeconds (14.0) };
                     p.tracksToDo = te::toBitSet (te::getAllTracks (e));
                     String err;
-                    RenderView::render (p, err);
+                    auto out = RenderView::render (p, err, shot.contains ("keep"));
+                    std::cout << "RENDERSHOT " << out.getFullPathName() << " kept " << (RenderView::Window::kept() != nullptr ? 1 : 0) << " " << err << std::endl;
                 });
                 if (shot.contains ("prefswin")) Timer::callAfterDelay (900, [this, shot]
                 {
@@ -1155,6 +1158,7 @@ public:
                                   << " dyn " << x.dynamics << " zcr " << x.zcr << std::endl;
                     }
                 if (shot.contains ("glowtest")) { TrackHeader::debugGlow = 0.85f; ClipView::debugPlaying = true; }
+                if (shot.contains ("qinst")) Settings::get().setValue ("quickFxTab", true);
                 if (shot.contains ("quickfx")) showQuickFx();
                 if (shot.contains ("freeze")) Timer::callAfterDelay (900, [this]
                 {
@@ -2252,6 +2256,8 @@ public:
 
     ~MainComponent() override
     {
+        QuickFXPalette::newInstrumentTrack = nullptr;
+        RenderView::Window::kept().reset();               // (a finished render window still open)
        #if MAXSTUDIO_GPU
         if (gpu != nullptr) gpu->detach();
        #endif
@@ -3480,6 +3486,18 @@ public:
                             ++checks;
                         }
             const bool onDisk = Peaks::Cache::folder().findChildFiles (File::findFiles, false, "maxst_peaks-*.maxpeaks").size() > 0;
+            // with a saved project: the peaks go into <project>/Peaks
+            {
+                auto pdir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_peakproj");
+                pdir.deleteRecursively(); pdir.createDirectory();
+                auto inside = pdir.getChildFile ("Audio").getChildFile ("take.wav");
+                inside.getParentDirectory().createDirectory(); f.copyFileTo (inside);
+                Peaks::Cache::get().setProjectFolder (pdir);
+                auto pk2 = Peaks::Cache::get().makeNow (inside, fm);
+                Peaks::Cache::get().setProjectFolder ({});
+                const bool inProject = pdir.getChildFile ("Peaks").findChildFiles (File::findFiles, false, "take-*.maxpeaks").size() == 1;
+                check (pk2 != nullptr && inProject, "Peak files of a saved project are kept in its own folder (Peaks): " + String (inProject ? "yes" : "no"));
+            }
             check (pk != nullptr && worst < 0.002f && onDisk, "Peak files: 20 s stereo made in " + String (made, 0) + " ms, saved to disk " + String (onDisk ? "yes" : "no")
                    + ", " + String (checks) + " ranges cover the samples (worst " + String (worst, 4) + ")");
         }
@@ -6654,10 +6672,10 @@ public:
             case Cmd::editInMelodyne: info.setInfo ("Edit in Melodyne (ARA)", {}, "Item", 0); info.addDefaultKeypress ('m', cmdK); break;
             case Cmd::removeMelodyne: info.setInfo ("Remove Melodyne from Clip", {}, "Item", 0); break;
             case Cmd::toggleAutoScroll: info.setInfo ("Follow Playhead", {}, "View", 0); info.addDefaultKeypress ('f', 0); break;
-            case Cmd::collectMedia:   info.setInfo (String (juce::CharPointer_UTF8 ("Collect Media into Project Folderâ¦")), "Copies every audio file the project uses from elsewhere into its Audio folder", "File", 0); break;
-            case Cmd::exportMidi:     info.setInfo (String (juce::CharPointer_UTF8 ("Export MIDIâ¦")), "The selected MIDI clips (or every MIDI clip) as a standard MIDI file", "File", 0); break;
-            case Cmd::saveTrackTemplate: info.setInfo (String (juce::CharPointer_UTF8 ("Save Track as Templateâ¦")), "The selected track with its plugins, sends and settings (no clips)", "Track", 0); break;
-            case Cmd::findTrack:      info.setInfo (String (juce::CharPointer_UTF8 ("Find Trackâ¦")), "Type part of a name: the track is selected and shown", "Track", 0); info.addDefaultKeypress ('f', cmdK | alt); break;
+            case Cmd::collectMedia:   info.setInfo (String (juce::CharPointer_UTF8 ("Collect Media into Project Folder\xe2\x80\xa6")), "Copies every audio file the project uses from elsewhere into its Audio folder", "File", 0); break;
+            case Cmd::exportMidi:     info.setInfo (String (juce::CharPointer_UTF8 ("Export MIDI\xe2\x80\xa6")), "The selected MIDI clips (or every MIDI clip) as a standard MIDI file", "File", 0); break;
+            case Cmd::saveTrackTemplate: info.setInfo (String (juce::CharPointer_UTF8 ("Save Track as Template\xe2\x80\xa6")), "The selected track with its plugins, sends and settings (no clips)", "Track", 0); break;
+            case Cmd::findTrack:      info.setInfo (String (juce::CharPointer_UTF8 ("Find Track\xe2\x80\xa6")), "Type part of a name: the track is selected and shown", "Track", 0); info.addDefaultKeypress ('f', cmdK | alt); break;
             case Cmd::bounceInPlace:  info.setInfo ("Bounce in Place", "The selected clips (or track) with its plugins become audio on a new track; the original is muted", "Item", 0); info.addDefaultKeypress ('b', cmdK | alt); break;
             case Cmd::toggleFlex:     info.setInfo ("Flex Time (stretch markers on the waveform)", "Click a word on the waveform and drag it onto the beat: only that part stretches", "Item", 0);
                                       info.setTicked (Settings::get().getBoolValue ("flexView", false)); info.addDefaultKeypress ('f', ModifierKeys::commandModifier); break;

@@ -952,6 +952,15 @@ struct Settings
         return a;
     }
     static void setQuickFx (const StringArray& a)  { get().setValue ("quickFx", a.joinIntoString ("\n")); get().saveIfNeeded(); }
+    // pinned instruments of Quick Instrument (the second tab of Quick FX)
+    static StringArray quickInst()
+    {
+        StringArray a;
+        a.addTokens (get().getValue ("quickInst", ""), "\n", {});
+        a.removeEmptyStrings();
+        return a;
+    }
+    static void setQuickInst (const StringArray& a) { get().setValue ("quickInst", a.joinIntoString ("\n")); get().saveIfNeeded(); }
 
     static StringArray recentFx()
     {

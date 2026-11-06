@@ -1371,6 +1371,7 @@ public:
         if (f != peaksFileNow || (peaksNow == nullptr && peaksGen != Peaks::Cache::get().generation.load()))
         {
             peaksFileNow = f; peaksGen = Peaks::Cache::get().generation.load();
+            Peaks::Cache::get().setProjectFolder (project.hasFile() ? project.getFile().getParentDirectory() : File());
             peaksNow = Peaks::Cache::get().find (f, w.edit.engine.getAudioFileFormatManager().readFormatManager);
         }
         return peaksNow.get();

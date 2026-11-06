@@ -915,4 +915,10 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   boshqa proyektga murojaat qilishi mumkin edi — SafePointer + trek tekshiruvi; (4) Max Bridge zaxira jarayoni o'chirishdan keyin
   qolib ketishi mumkin edi; (5) Stream pump hech kim ulanmaganda sekundiga 100 marta uyg'onardi -> 4 marta. Audio oqim tekshirildi:
   lock / allocation / fayl o'qish yo'q. Self-test 75 PASS, failed=0.
+- 2026-11-06: Render oynasidan render qilinganda jarayon oynasi tugagach qoladi (Kept oyna: "Render complete", to'liq waveform,
+  Close, Show in Finder; keyingi render uni almashtiradi; dastur yopilganda tozalanadi); kichik oynada plitkalar sig'adi. Vaqtinchalik
+  fayl nomi oynada ko'rinib qolishi tuzatildi. Quick FX: "Quick FX | Quick Instrument" tablari; instrumentlar ro'yxati (pin qilingan,
+  bo'lmasa hammasi), bosish = shu nomli yangi instrument trek + instrument, Option = tanlangan trekka. Peak fayllari proyekt papkasida
+  (<proyekt>/Peaks, proyekt ichidagi fayl nisbiy yo'l bo'yicha kalitlanadi - papka boshqa diskka ko'chsa ham ishlaydi). 6 ta buzilgan
+  UTF-8 menyu matni (Swing amount…, Export MIDI… va h.k.) tuzatildi. Self-test 76 PASS.
 

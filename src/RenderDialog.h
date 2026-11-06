@@ -90,18 +90,28 @@ namespace RenderView
     class View : public Component, private Timer
     {
     public:
-        std::function<void()> onCancel;
+        std::function<void()> onCancel, onClose;
 
         View (Wave& w, const String& name, const String& details) : wave (w), fileName (name), detail (details)
         {
             setSize (1240, 640);
             addAndMakeVisible (cancelB);
-            cancelB.onClick = [this] { if (onCancel) onCancel(); };
+            cancelB.onClick = [this] { if (done) { if (onClose) onClose(); } else if (onCancel) onCancel(); };
+            addChildComponent (revealB);
+            revealB.onClick = [this] { if (result.existsAsFile()) result.revealToUser(); };
             startTimerHz (30);
             start = Time::getMillisecondCounterHiRes();
         }
 
-        void finished() { done = true; cancelB.setButtonText ("Close"); repaint(); }
+        // the render ended: the window stays with the finished picture (Close / Show in Finder)
+        void finished (const File& file = {})
+        {
+            done = true; result = file;
+            cancelB.setButtonText ("Close");
+            revealB.setVisible (file != File());          // (the file is put in place right after this)
+            stopTimer();
+            repaint();
+        }
 
         void paint (Graphics& g) override
         {
@@ -131,7 +141,7 @@ namespace RenderView
             r.removeFromTop (14.0f);
 
             // the waveform panel + the meters on the right
-            auto area = r.removeFromTop (r.getHeight() - 150.0f);
+            auto area = r.removeFromTop (r.getHeight() - 190.0f);
             auto meters = area.removeFromRight (86.0f);
             area.removeFromRight (14.0f);
             g.setColour (panel); g.fillRoundedRectangle (area, 12.0f);
@@ -289,7 +299,7 @@ namespace RenderView
                 { "SPEED", String (speed, 1) + "x", txt },
                 { "PEAK", pk > -99.0f ? String (pk, 1) + " dBFS" : String ("-inf"), pk > -0.01f ? clip : (pk > -1.0f ? warn : txt) },
                 { "RMS", rms > -99.0f ? String (rms, 1) + " dBFS" : String ("-inf"), txt } };
-            auto row = r.removeFromTop (64.0f).withTrimmedRight (150.0f);
+            auto row = r.removeFromTop (64.0f);
             const float tw = (row.getWidth() - 5 * 12.0f) / 6.0f;
             for (int i = 0; i < 6; ++i)
             {
@@ -298,7 +308,7 @@ namespace RenderView
                 g.setColour (line); g.drawRoundedRectangle (t.reduced (0.5f), 12.0f, 1.0f);
                 g.setColour (txt3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
                 g.drawText (tiles[i].label, t.reduced (14.0f, 10.0f).removeFromTop (13.0f), Justification::centredLeft);
-                g.setColour (tiles[i].col); g.setFont (mono.withHeight (19.0f).boldened());
+                g.setColour (tiles[i].col); g.setFont (mono.withHeight (jlimit (12.0f, 19.0f, tw * 0.12f)).boldened());
                 g.drawText (tiles[i].value, t.reduced (14.0f, 9.0f).withTrimmedTop (17.0f), Justification::centredLeft, true);
             }
             if (pk > -0.01f)
@@ -308,14 +318,19 @@ namespace RenderView
             }
         }
 
-        void resized() override { cancelB.setBounds (getWidth() - 28 - 130, getHeight() - 22 - 64 + 17, 130, 32); }
+        void resized() override
+        {
+            cancelB.setBounds (getWidth() - 28 - 130, getHeight() - 18 - 32, 130, 32);
+            revealB.setBounds (cancelB.getBounds().translated (-142, 0));
+        }
 
     private:
         Wave& wave;
         String fileName, detail;
         double start = 0;
         bool done = false;
-        TextButton cancelB { "Cancel" };
+        File result;
+        TextButton cancelB { "Cancel" }, revealB { "Show in Finder" };
         void timerCallback() override { repaint(); }
     };
 
@@ -323,15 +338,29 @@ namespace RenderView
     class Window : private Thread
     {
     public:
-        Window (te::Renderer::RenderTask& t, Wave& w, const String& name, const String& details)
-            : Thread ("Max Studio render"), task (t), view (w, name, details)
+        Window (te::Renderer::RenderTask& t, std::shared_ptr<Wave> w, const String& name, const String& details)
+            : Thread ("Max Studio render"), task (t), wave (std::move (w)), viewPtr (std::make_unique<View> (*wave, name, details)), view (*viewPtr)
         {
             view.onCancel = [this] { signalThreadShouldExit(); };
         }
 
+        // the finished render window kept on screen (Render dialog): one at a time, closed by its Close button
+        struct Kept : public DocumentWindow
+        {
+            Kept() : DocumentWindow ("Render", Colour (0xff111318), DocumentWindow::closeButton, true) {}
+            void closeButtonPressed() override { MessageManager::callAsync ([] { kept().reset(); }); }
+            std::shared_ptr<Wave> wave;
+            std::unique_ptr<View> view;
+        };
+        static std::unique_ptr<Kept>& kept() { static std::unique_ptr<Kept> k; return k; }
+        bool keepOpen = false;
+        File resultFile;
+
         void runThread()
         {
-            DocumentWindow win ("Rendering", Colour (0xff1c1c1c), DocumentWindow::closeButton, true);
+            kept().reset();                                   // (the last one gives way to the new render)
+            auto winPtr = std::make_unique<Kept>();
+            auto& win = *winPtr;
             win.setUsingNativeTitleBar (true);
             win.setContentNonOwned (&view, true);
             win.setResizable (true, false);
@@ -349,6 +378,17 @@ namespace RenderView
            #else
             waitForThreadToExit (-1);
            #endif
+            if (keepOpen && ! threadShouldExit())
+            {
+                // stays: the picture of what was written, Close and Show in Finder
+                view.finished (resultFile);
+                win.setName ("Render complete");
+                win.setAlwaysOnTop (false);
+                win.wave = wave; win.view = std::move (viewPtr);
+                win.view->onClose = [] { MessageManager::callAsync ([] { kept().reset(); }); };
+                kept() = std::move (winPtr);
+                return;
+            }
             view.finished();
             win.setContentNonOwned (nullptr, false);
         }
@@ -356,7 +396,9 @@ namespace RenderView
 
     private:
         te::Renderer::RenderTask& task;
-        View view;
+        std::shared_ptr<Wave> wave;
+        std::unique_ptr<View> viewPtr;
+        View& view;
         void run() override
         {
             static const bool slow = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SLOW_RENDER", {}).isNotEmpty();   // (screenshots)
@@ -371,7 +413,7 @@ namespace RenderView
     };
 
     // renders like te::Renderer::renderToFile, but with the waveform window; the reason is put into `error` when no file comes out
-    inline File render (const te::Renderer::Parameters& target, String& error)
+    inline File render (const te::Renderer::Parameters& target, String& error, bool keepWindow = false)
     {
         // written to a temporary file next to the target first: a cancelled or failed render never deletes a file
         // that was there before (choosing an existing name used to lose it on Cancel)
@@ -388,14 +430,16 @@ namespace RenderView
 
         const te::Edit::ScopedRenderStatus srs (*r.edit, true);
         te::TransportControl::stopAllTransports (*r.engine, false, true);
-        Wave wave;
-        auto task = te::render_utils::createRenderTask (r, "Rendering", nullptr, &wave);
+        auto wave = std::make_shared<Wave>();
+        auto task = te::render_utils::createRenderTask (r, "Rendering", nullptr, wave.get());
         if (task == nullptr) { error = "Couldn't start the render (the selected range was empty)"; log ("fail   " + error); return {}; }
         bool cancelled = false;
         {
             auto details = String (r.sampleRateForAudio / 1000.0, 1) + " kHz  " + String (r.bitDepth) + "-bit  "
                          + String::formatted ("%d:%02d", (int) r.time.getLength().inSeconds() / 60, (int) r.time.getLength().inSeconds() % 60);
-            Window w (*task, wave, r.destFile.getFileName(), details);
+            Window w (*task, wave, target.destFile.getFileName(), details);
+            w.keepOpen = keepWindow;
+            w.resultFile = target.destFile;
            #if JUCE_MODAL_LOOPS_PERMITTED
             w.runThread();
            #else
@@ -773,7 +817,7 @@ private:
             p.metadata.set ("bpm", String (edit.tempoSequence.getTempo (0)->getBpm()));
             if (status) status ("Rendering " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
             String err;
-            auto out = RenderView::render (p, err);
+            auto out = RenderView::render (p, err, true);
             if (! out.existsAsFile())
             {
                 lastError = err;

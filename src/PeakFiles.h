@@ -3,7 +3,8 @@
 
 //==============================================================================
 // Peak files (as Reaper's .reapeaks): every audio file's waveform is worked out once, in the background, and kept on
-// disk (Max Studio/Peaks/<name>-<key>.maxpeaks). Four levels of min / max (64, 512, 4096 and 32768 samples a peak),
+// disk: in the project's own folder (<project>/Peaks/<name>-<key>.maxpeaks, so they travel with the project) or, for a
+// project not saved yet, in Max Studio/Peaks. Four levels of min / max (64, 512, 4096 and 32768 samples a peak),
 // so drawing at any zoom reads a handful of numbers a pixel - nothing is worked out again on zoom in or out.
 namespace Peaks
 {
@@ -49,7 +50,8 @@ namespace Peaks
         std::shared_ptr<const Data> find (const File& f, AudioFormatManager& formats)
         {
             if (! f.existsAsFile()) return nullptr;
-            const auto key = keyOf (f);
+            const auto dir = projectDir;
+            const auto key = keyOf (f, dir);
             const int64 size = f.getSize(), time = f.getLastModificationTime().toMilliseconds();
             // a file still being written (recording, a bounce, a render): no peaks until it has been quiet for 2 s
             // (making them from a growing file would start again with every new block)
@@ -60,7 +62,7 @@ namespace Peaks
                 if (failed.count (key + String (size) + "/" + String (time)) > 0) return nullptr;
                 for (auto& j : queue) if (j.key == key) return nullptr;
                 if (key == busyKey) return nullptr;
-                queue.push_back ({ key, f, &formats });
+                queue.push_back ({ key, f, &formats, dir });
             }
             notify();
             return nullptr;
@@ -73,16 +75,26 @@ namespace Peaks
             static const File d = [] { auto f = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("Peaks"); f.createDirectory(); return f; }();
             return d;
         }
+        // the open project's folder (message thread; empty = not saved yet): its peaks are kept in <folder>/Peaks
+        void setProjectFolder (const File& dir) { projectDir = dir; }
+        static File folderFor (const File& projectFolder)
+        {
+            if (projectFolder == File() || ! projectFolder.isDirectory()) return folder();
+            auto d = projectFolder.getChildFile ("Peaks");
+            d.createDirectory();
+            return d;
+        }
         // (for tests) make the peaks now, on this thread
         std::shared_ptr<const Data> makeNow (const File& f, AudioFormatManager& formats)
         {
-            auto d = build (f, formats, keyOf (f));
-            if (d != nullptr) { const ScopedLock sl (lock); ready[keyOf (f)] = d; }
+            auto d = build (f, formats, keyOf (f, projectDir), projectDir);
+            if (d != nullptr) { const ScopedLock sl (lock); ready[keyOf (f, projectDir)] = d; }
             return d;
         }
 
     private:
-        struct Job { String key; File file; AudioFormatManager* formats = nullptr; };
+        struct Job { String key; File file; AudioFormatManager* formats = nullptr; File projectFolder; };
+        File projectDir;
         CriticalSection lock;
         std::map<String, std::shared_ptr<const Data>> ready;
         std::set<String> failed;
@@ -92,10 +104,12 @@ namespace Peaks
         Cache() : Thread ("Max Studio peaks") { startThread (Thread::Priority::low); }
         ~Cache() override { stopThread (4000); }
 
-        static String keyOf (const File& f)
+        // a file inside the project is known by its path in the project (the folder can move to another drive)
+        static String keyOf (const File& f, const File& projectFolder)
         {
+            const auto where = (projectFolder != File() && f.isAChildOf (projectFolder)) ? f.getRelativePathFrom (projectFolder) : f.getFullPathName();
             return f.getFileNameWithoutExtension().retainCharacters ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-").substring (0, 40)
-                   + "-" + String::toHexString (f.getFullPathName().hashCode64());
+                   + "-" + String::toHexString (where.hashCode64());
         }
 
         void run() override
@@ -108,7 +122,7 @@ namespace Peaks
                     if (! queue.empty()) { job = queue.front(); queue.pop_front(); busyKey = job.key; }
                 }
                 if (job.formats == nullptr) { wait (500); continue; }
-                auto d = build (job.file, *job.formats, job.key);
+                auto d = build (job.file, *job.formats, job.key, job.projectFolder);
                 {
                     const ScopedLock sl (lock);
                     busyKey = {};
@@ -123,11 +137,18 @@ namespace Peaks
             }
         }
 
-        std::shared_ptr<const Data> build (const File& f, AudioFormatManager& formats, const String& key)
+        std::shared_ptr<const Data> build (const File& f, AudioFormatManager& formats, const String& key, const File& projectFolder)
         {
-            auto pf = folder().getChildFile (key + ".maxpeaks");
+            auto pf = folderFor (projectFolder).getChildFile (key + ".maxpeaks");
             const int64 size = f.getSize(), time = f.getLastModificationTime().toMilliseconds();
             if (auto d = load (pf); d != nullptr && d->fileSize == size && d->fileTime == time) return d;
+            // made before the project was saved (Max Studio/Peaks): taken into the project folder
+            if (projectFolder != File())
+                if (auto d = load (folder().getChildFile (keyOf (f, {}) + ".maxpeaks")); d != nullptr && d->fileSize == size && d->fileTime == time)
+                {
+                    save (pf, *d);
+                    return d;
+                }
             std::unique_ptr<AudioFormatReader> rd (formats.createReaderFor (f));
             if (rd == nullptr || rd->lengthInSamples <= 0) return nullptr;
             auto d = std::make_shared<Data>();

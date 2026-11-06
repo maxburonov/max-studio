@@ -729,7 +729,7 @@ private:
                                  [this, sixteenths, pct] { Groove::set (project.getEdit(), Groove::makeMpc (project.engine, sixteenths, pct), Groove::strength (project.getEdit())); });
             }
             mpc.addSeparator();
-            mpc.addItem (String (juce::CharPointer_UTF8 ("Swing amountâ¦  (any %)")), [this] { showSwingPanel(); });
+            mpc.addItem (String (juce::CharPointer_UTF8 ("Swing amount\xe2\x80\xa6  (any %)")), [this] { showSwingPanel(); });
             grooves.addSubMenu (String ("MPC Swing") + (isMpc ? "  (" + cur.fromFirstOccurrenceOf ("MPC ", false, false) + ")" : String()), mpc);
         }
 
@@ -738,7 +738,7 @@ private:
             strengthMenu.addItem (String (pct) + "%", true, std::abs (str * 100.0f - (float) pct) < 1.0f,
                                   [this, pct] { Groove::set (project.getEdit(), Groove::current (project.getEdit()), (float) pct / 100.0f); });
         strengthMenu.addSeparator();
-        strengthMenu.addItem (String (juce::CharPointer_UTF8 ("Any amountâ¦")), [this] { showSwingPanel(); });
+        strengthMenu.addItem (String (juce::CharPointer_UTF8 ("Any amount\xe2\x80\xa6")), [this] { showSwingPanel(); });
         grooves.addSubMenu ("Strength", strengthMenu);
         grooves.addSeparator();
         grooves.addItem (String (juce::CharPointer_UTF8 ("Read groove from file\xe2\x80\xa6")), [this] { readGrooveFromFile(); });

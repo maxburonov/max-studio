@@ -110,11 +110,15 @@ class QuickFXPalette : public Component, private TextEditor::Listener, private L
 public:
     std::function<void (const PluginChoice&)> onChoose;     // set: picking calls this instead of inserting on the track
     enum class Mode { palette, slot };
+    // Quick Instrument (the second tab): makes a new instrument track with the instrument (set by the main window)
+    static inline std::function<te::Track* (const String& name)> newInstrumentTrack;
+    bool instruments = Settings::get().getBoolValue ("quickFxTab", false);      // the Quick Instrument tab is open
 
     QuickFXPalette (Project& p, Mode m, te::Track* target, int slot)
         : project (p), mode (m), targetTrack (target), targetSlot (slot)
     {
         all = PluginChoice::all (project.engine, true);
+        if (mode != Mode::palette) instruments = (targetSlot == 0);        // the instrument slot pins to Quick Instrument
 
         addAndMakeVisible (search);
         search.addListener (this);
@@ -128,6 +132,7 @@ public:
         String what = mode == Mode::slot ? (slot == 0 ? String ("Search instruments") : "Search plugins for slot " + String (slot))
                                          : "Search plugins for " + (target == nullptr ? String ("Master") : target->getName());
         hint.setText (what + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6  (name, maker or type)")), dontSendNotification);
+        if (mode == Mode::palette && instruments) updateHint();
         hint.setColour (Label::textColourId, P().text3);
         hint.setFont (FontOptions (UI::fs (15.0f)));
         hint.setInterceptsMouseClicks (false, false);
@@ -188,11 +193,27 @@ public:
 
         if (mode == Mode::palette)
         {
+            // the two tabs: Quick FX | Quick Instrument
+            {
+                auto whole = tabFx.getUnion (tabInst).toFloat();
+                g.setColour (c.bg1); g.fillRoundedRectangle (whole, 9.0f);
+                g.setColour (c.line); g.drawRoundedRectangle (whole.reduced (0.5f), 9.0f, 1.0f);
+                for (int i = 0; i < 2; ++i)
+                {
+                    const bool on = (i == 1) == instruments;
+                    auto tr = (i == 0 ? tabFx : tabInst).toFloat().reduced (2.5f);
+                    if (on) { g.setColour (c.accent.withAlpha (0.18f)); g.fillRoundedRectangle (tr, 7.0f); g.setColour (c.accent.withAlpha (0.5f)); g.drawRoundedRectangle (tr, 7.0f, 1.0f); }
+                    g.setColour (on ? c.text : c.text3); g.setFont (FontOptions (UI::fs (12.0f), on ? Font::bold : Font::plain));
+                    g.drawText (i == 0 ? "Quick FX" : "Quick Instrument", tr, Justification::centred);
+                }
+                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+            }
+            const String home = instruments ? "QUICK INSTRUMENT" : "QUICK FX";
             String l = search.getText().isNotEmpty() ? String (juce::CharPointer_UTF8 ("RESULTS \xc2\xb7 ")) + String (shown.size())
                      : group != "Quick FX" ? group.toUpperCase() + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + String (shown.size())
-                     : String ("QUICK FX");
+                     : home;
             g.drawText (l, sectionLabel, Justification::centredLeft);
-            if (search.getText().isEmpty() && favourites().isEmpty() && group == "Quick FX")
+            if (search.getText().isEmpty() && favourites().isEmpty() && group == "Quick FX" && ! instruments)
             {
                 g.setFont (FontOptions (UI::fs (11.0f)));
                 g.drawText (String (juce::CharPointer_UTF8 ("Nothing pinned yet: type to find a plugin, \xe2\x8c\x98-click its button to pin it here")),
@@ -220,7 +241,8 @@ public:
         g.fillRect (footer.withHeight (1));
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
         auto txt = mode == Mode::palette
-            ? String (juce::CharPointer_UTF8 ("click insert    \xe2\x8c\xa5 all selected tracks    \xe2\x8c\x98 pin / unpin    esc close"))
+            ? (instruments ? String (juce::CharPointer_UTF8 ("click a new track    \xe2\x8c\xa5 on the selected track    \xe2\x8c\x98 pin / unpin    esc close"))
+                           : String (juce::CharPointer_UTF8 ("click insert    \xe2\x8c\xa5 all selected tracks    \xe2\x8c\x98 pin / unpin    esc close")))
             : String (juce::CharPointer_UTF8 ("click or \xe2\x86\xb5 insert + open    \xe2\x8c\xa5 all selected tracks    \xe2\x8c\x98\xe2\x86\xb5 pin to Quick FX    click a column to sort"));
         g.drawText (txt, footer.reduced (12, 0), Justification::centredLeft);
     }
@@ -233,6 +255,13 @@ public:
         Settings::get().setValue (key + "W", getWidth());
         Settings::get().setValue (key + "H", getHeight());
         auto r = getLocalBounds().reduced (12);
+        tabFx = tabInst = {};
+        if (mode == Mode::palette)
+        {
+            auto tabs = r.removeFromTop (30).withWidth (jmin (r.getWidth(), 320));
+            tabFx = tabs.removeFromLeft (tabs.getWidth() / 2); tabInst = tabs;
+            r.removeFromTop (8);
+        }
         search.setBounds (r.removeFromTop (40));
         hint.setBounds (search.getBounds().reduced (9, 0));
         r.removeFromTop (10);
@@ -271,6 +300,8 @@ public:
 
     void mouseDown (const MouseEvent& e) override
     {
+        if (tabFx.contains (e.getPosition()))   { setTab (false); return; }
+        if (tabInst.contains (e.getPosition())) { setTab (true); return; }
         if (mode == Mode::slot && header.contains (e.getPosition()))
             for (int i = 0; i < 4; ++i)
                 if (columnRect (i, header).contains (e.getPosition()))
@@ -535,8 +566,7 @@ public:
     {
         if (! targetProvider) return;
         targetTrack = targetProvider();
-        hint.setText ("Search your Quick FX for " + (targetTrack == nullptr ? String ("Master") : targetTrack->getName())
-                      + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")), dontSendNotification);
+        updateHint();
     }
 private:
     OwnedArray<UI::FlatButton> chips;
@@ -552,7 +582,26 @@ private:
     int sortColumn = Settings::get().getIntValue ("slotSortColumn", 0);
     bool sortAscending = Settings::get().getBoolValue ("slotSortAsc", true);
 
-    static StringArray favourites() { return Settings::quickFx(); }
+    StringArray favourites() const { return instruments ? Settings::quickInst() : Settings::quickFx(); }
+    void setFavourites (const StringArray& a) const { if (instruments) Settings::setQuickInst (a); else Settings::setQuickFx (a); }
+    Rectangle<int> tabFx, tabInst;
+    void setTab (bool inst)
+    {
+        if (instruments == inst) return;
+        instruments = inst;
+        Settings::get().setValue ("quickFxTab", inst);
+        search.setText ({}, false);
+        updateHint();
+        filter();
+        repaint();
+    }
+    void updateHint()
+    {
+        if (mode != Mode::palette) return;
+        hint.setText (instruments ? String (juce::CharPointer_UTF8 ("Search instruments\xe2\x80\xa6  (click: a new instrument track, \xe2\x8c\xa5 click: on the selected track)"))
+                                  : "Search your Quick FX for " + (targetTrack == nullptr ? String ("Master") : targetTrack->getName()) + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")),
+                      dontSendNotification);
+    }
 
     static String formatOf (const PluginChoice& ch)
     {
@@ -579,7 +628,7 @@ private:
     {
         if (mode == Mode::slot && targetSlot == 0) return c.isInstrument;   // instrument slot
         if (mode == Mode::slot) return ! c.isInstrument;
-        return ! c.isInstrument;                                               // Quick FX = effects
+        return instruments ? c.isInstrument : ! c.isInstrument;              // Quick FX = effects, Quick Instrument = instruments
     }
 
     bool matches (const PluginChoice& c, const StringArray& words) const
@@ -611,7 +660,11 @@ private:
             // only your Quick FX (pinned plugins); the search filters them; the plugin manager / slot search has the rest
             for (auto& id : favourites())
                 if (auto c = findChoice (id))
-                    if (words.isEmpty() || matches (*c, words)) shown.add (*c);
+                    if (allowed (*c) && (words.isEmpty() || matches (*c, words))) shown.add (*c);
+            // Quick Instrument with nothing pinned yet, or a search: every instrument (there are few)
+            if (instruments && (favourites().isEmpty() || words.size() > 0))
+                for (auto& c : all)
+                    if (allowed (c) && (words.isEmpty() || matches (c, words)) && ! favourites().contains (c.id)) shown.add (c);
             auto sortMode = Settings::get().getIntValue ("quickFxSort", 0);
             if (sortMode == 0)
             {
@@ -678,7 +731,7 @@ private:
     {
         auto ids = favourites();
         if (ids.contains (choice.id)) ids.removeString (choice.id); else ids.add (choice.id);
-        Settings::setQuickFx (ids);
+        setFavourites (ids);
         filter();
     }
 
@@ -688,7 +741,8 @@ private:
         m.addItem ("Insert on selected track", [this, ch] { insertChoice (ch, {}); });
         m.addItem ("Insert on all selected tracks", [this, ch] { insertChoice (ch, ModifierKeys::altModifier); });
         m.addSeparator();
-        m.addItem (favourites().contains (ch.id) ? "Unpin from Quick FX" : "Pin to Quick FX", [this, ch] { togglePinned (ch); });
+        const String where = instruments ? "Quick Instrument" : "Quick FX";
+        m.addItem (favourites().contains (ch.id) ? "Unpin from " + where : "Pin to " + where, [this, ch] { togglePinned (ch); });
         if (ch.xmlType == te::ExternalPlugin::xmlTypeName)
         {
             PopupMenu gm;
@@ -717,6 +771,17 @@ private:
         if (onChoose) { onChoose (choice); close(); return; }     // a custom target (e.g. Clip FX)
 
         auto& edit = project.getEdit();
+        if (mode == Mode::palette && instruments)
+        {
+            // Quick Instrument: a new instrument track (named after it) with the instrument; Option = on the selected track
+            if (targetProvider) targetTrack = targetProvider();
+            te::Track* t = nullptr;
+            if (mods.isAltDown() && targetTrack != nullptr) t = targetTrack;
+            else if (newInstrumentTrack) t = newInstrumentTrack (choice.name);
+            if (t != nullptr) TrackHelpers::addPluginToTrack (edit, t, choice, 0);
+            if (stayOpen) { search.setText ({}, true); search.grabKeyboardFocus(); return; }
+            close(); return;
+        }
         if (mods.isAltDown())
         {
             auto sel = project.getSelection().getItemsOfType<te::AudioTrack>();
