@@ -3,6 +3,7 @@
  #include <sys/xattr.h>
 #endif
 #include "Session.h"
+#include "PeakFiles.h"
 
 //==============================================================================
 // Owns the engine and the current Edit (project). Handles new/open/save,
@@ -324,10 +325,24 @@ public:
 
     // ⌘S: the project's state is copied right away (and marked saved), the file is written on a background
     // thread, so a big project doesn't stop the screen or the playback. Quick Look follows once the file is there.
+    // the waveform caches of files that are gone (deleted, or no longer used by this project) are removed, in the
+    // background (after every save and when a project opens)
+    void tidyPeaks()
+    {
+        if (edit == nullptr) return;
+        StringArray used;
+        for (auto t : te::getAudioTracks (*edit))
+            for (auto c : t->getClips())
+                if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
+                    used.addIfNotAlreadyThere (w->getOriginalFile().getFullPathName());
+        Peaks::Cache::get().tidy (hasFile() ? file.getParentDirectory() : File(), used);
+    }
+
     bool save()
     {
         if (! hasFile()) return false;
         auto target = file;
+        tidyPeaks();
         auto preview = takePreview();
         return writeInBackground (target, true, [this, target] (bool ok)
         {
@@ -532,6 +547,7 @@ public:
         target.getParentDirectory().createDirectory();
         if (! writeTo (target, true, takePreview())) return false;
         file = target;
+        tidyPeaks();
         queueQuickLookAudio (file);
         addRecent (file);
         sendChangeMessage();
@@ -704,6 +720,7 @@ private:
         selection = std::make_unique<te::SelectionManager> (engine);
         selection->editViewID = 1;
         patterns = std::make_unique<PatternModel> (*edit);
+        if (f.existsAsFile()) MessageManager::callAsync ([this, serial = editSerial] { if (serial == editSerial) tidyPeaks(); });
 
         // tracks still in an older palette colour take its new version (the project stays "unchanged")
         {

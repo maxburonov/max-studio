@@ -1206,7 +1206,7 @@ public:
         }
         // right side: Quick FX, Library, CPU
         auto rr = r;
-        quickFx.setBounds (rr.removeFromRight (120).withSizeKeepingCentre (120, 32));
+        quickFx.setBounds (rr.removeFromRight (136).withSizeKeepingCentre (136, 34));
         rr.removeFromRight (6);
         libB.setVisible (shown ("library"));
         if (shown ("library")) { libB.setBounds (rr.removeFromRight (32).withSizeKeepingCentre (32, 32)); rr.removeFromRight (12); }
@@ -1278,23 +1278,55 @@ public:
 private:
     CpuMeter cpu;
 
+    // Quick FX (design B): a dark glass pill with a gradient edge (violet -> blue -> teal), the bolt in a glowing
+    // gradient circle, the name and the shortcut; hover lights the edge, the press dims it
     struct QuickFxButton : public Button
     {
-        QuickFxButton (const char* utf8Label = "\xe2\x9a\xa1  Quick FX") : Button ("Quick"), text (CharPointer_UTF8 (utf8Label)) {}
-        String text;
-        void paintButton (Graphics& g, bool over, bool) override
+        QuickFxButton (const char* utf8Label = "Quick FX", bool playGlyph = false, const char* key = "\xe2\x8c\x83" "F")
+            : Button ("Quick"), text (CharPointer_UTF8 (utf8Label)), shortcut (CharPointer_UTF8 (key)), play (playGlyph) {}
+        String text, shortcut;
+        bool play = false;
+        void paintButton (Graphics& g, bool over, bool down) override
         {
-            auto logic = ThemeManager::get().isLogicTheme();
-            auto r = getLocalBounds().toFloat().reduced (0.5f);
-            g.setColour (logic ? Colour (0xff8a8a8a) : P().bg3.brighter (over ? 0.08f : 0.0f));
-            g.fillRoundedRectangle (r, 8.0f);
-            g.setColour (logic ? Colour (0xff777777) : P().line2);
-            g.drawRoundedRectangle (UI::crisp (r, 1.0f), 8.0f, 1.0f);
-            g.setColour (logic ? Colour (0xff141414) : P().accent);
+            auto r = getLocalBounds().toFloat().reduced (1.0f);
+            const float rad = r.getHeight() * 0.5f;
+            const Colour c0 (0xff8b7bff), c1 (0xff5aa8ff), c2 (0xff3ce0c8);
+            ColourGradient edge (c0, r.getX(), 0, c2, r.getRight(), 0, false);
+            edge.addColour (0.5, c1);
+            const bool light = ThemeManager::get().isLogicTheme();
+            g.setColour (light ? Colour (0xfff4f5f8) : Colour (0xff181b23).brighter (over ? 0.06f : 0.0f).darker (down ? 0.2f : 0.0f));
+            g.fillRoundedRectangle (r, rad);
+            if (over) { g.setGradientFill (edge); g.setOpacity (0.10f); g.fillRoundedRectangle (r, rad); g.setOpacity (1.0f); }
+            g.setGradientFill (edge);
+            g.drawRoundedRectangle (r.reduced (0.75f), rad, over ? 1.8f : 1.4f);
+            // the glyph in its circle
+            auto dot = Rectangle<float> (r.getHeight() - 10.0f, r.getHeight() - 10.0f).withPosition (r.getX() + 5.0f, r.getY() + 5.0f);
+            for (int k = 3; k >= 1; --k)
+            {
+                g.setColour (c1.withAlpha (0.10f * (float) (4 - k) * (over ? 1.4f : 1.0f)));
+                g.fillEllipse (dot.expanded ((float) k * 1.6f));
+            }
+            g.setGradientFill (ColourGradient (c0, dot.getX(), dot.getY(), c2, dot.getRight(), dot.getBottom(), false));
+            g.fillEllipse (dot);
+            Path glyph;
+            const auto cx = dot.getCentreX(), cy = dot.getCentreY(), u = dot.getHeight() / 20.0f;
+            if (play) glyph.addTriangle (cx - 3.0f * u, cy - 5.0f * u, cx - 3.0f * u, cy + 5.0f * u, cx + 5.5f * u, cy);
+            else
+            {
+                glyph.startNewSubPath (cx + 1.5f * u, cy - 8.0f * u); glyph.lineTo (cx - 5.0f * u, cy + 1.0f * u); glyph.lineTo (cx - 0.5f * u, cy + 1.0f * u);
+                glyph.lineTo (cx - 1.5f * u, cy + 8.0f * u); glyph.lineTo (cx + 5.0f * u, cy - 1.2f * u); glyph.lineTo (cx + 0.5f * u, cy - 1.2f * u); glyph.closeSubPath();
+            }
+            g.setColour (Colour (0xff0b0c10)); g.fillPath (glyph);
+            // name + shortcut
+            auto tr = r.withTrimmedLeft (dot.getRight() - r.getX() + 8.0f).withTrimmedRight (10.0f);
+            g.setColour (light ? Colour (0xff1b1d24) : Colour (0xffe9edf3));
             g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
-            g.drawText (text, getLocalBounds(), Justification::centred);
+            g.drawText (text, tr, Justification::centredLeft, false);
+            g.setColour (light ? Colour (0xff8a90a0) : Colour (0xff5c6272));
+            g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+            g.drawText (shortcut, tr, Justification::centredRight, false);
         }
-    } quickFx, quickActions { "\xe2\x96\xb6  Quick Actions" };
+    } quickFx, quickActions { "Quick Actions", true, "\xe2\x8c\x83" "Q" };
 
     void changeListenerCallback (ChangeBroadcaster*) override { repaint(); }
 

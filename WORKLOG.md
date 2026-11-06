@@ -921,4 +921,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   bo'lmasa hammasi), bosish = shu nomli yangi instrument trek + instrument, Option = tanlangan trekka. Peak fayllari proyekt papkasida
   (<proyekt>/Peaks, proyekt ichidagi fayl nisbiy yo'l bo'yicha kalitlanadi - papka boshqa diskka ko'chsa ham ishlaydi). 6 ta buzilgan
   UTF-8 menyu matni (Swing amount…, Export MIDI… va h.k.) tuzatildi. Self-test 76 PASS.
+- 2026-11-06: Waveform keshi tozalanadi: peak fayliga manba yo'li yoziladi (format 3); saqlashda va proyekt ochilganda fonda:
+  <proyekt>/Peaks dan fayli o'chirilgan yoki proyekt endi ishlatmaydigan peak'lar, Max Studio/Peaks dan fayli yo'qlari va eski
+  formatdagilar o'chiriladi; engine eskizlari 30 kun ishlatilmasa ishga tushishda o'chiriladi. Self-test: 2 -> 1 -> 0.
+  Quick FX tugmasi B dizaynida (Quick Actions ham shu uslubda, ▶ belgisi bilan).
 

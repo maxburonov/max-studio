@@ -17,6 +17,7 @@ namespace Peaks
         double sampleRate = 44100.0;
         int64 length = 0;
         int64 fileSize = 0, fileTime = 0;          // the audio file these peaks were made from
+        String source;                             // its path (relative to the project folder when inside it)
         // [level][channel] interleaved min,max as int16
         std::vector<int16> mm[numLevels][2];
 
@@ -84,6 +85,42 @@ namespace Peaks
             d.createDirectory();
             return d;
         }
+        // Housekeeping (in the background): a peak file whose audio file is gone is deleted - in the project's Peaks
+        // folder also the ones of files the project no longer uses (`used`: the full paths it uses now; empty = keep
+        // those); in Max Studio/Peaks the ones of deleted files and of an older format
+        void tidy (const File& projectFolder, const StringArray& used)
+        {
+            { const ScopedLock sl (lock); Job j; j.tidy = true; j.projectFolder = projectFolder; j.used = used; queue.push_back (j); }
+            notify();
+        }
+        int tidyNow (const File& projectFolder, const StringArray& used)
+        {
+            int removed = 0;
+            auto sweep = [&] (const File& dir, const File& base, bool checkUsed)
+            {
+                if (! dir.isDirectory()) return;
+                for (auto& pf : dir.findChildFiles (File::findFiles, false, "*"))
+                {
+                    if (pf.getFileName().endsWith (".maxpeaks.part")) { if (Time::getCurrentTime() - pf.getLastModificationTime() > RelativeTime::minutes (10)) { pf.deleteFile(); ++removed; } continue; }
+                    if (! pf.hasFileExtension ("maxpeaks")) continue;
+                    const auto src = sourceOf (pf);
+                    File f;
+                    if (src.isNotEmpty()) f = File::isAbsolutePath (src) ? File (src) : base.getChildFile (src);
+                    const bool gone = src.isEmpty() || ! f.existsAsFile();
+                    const bool unused = checkUsed && ! used.isEmpty() && ! used.contains (f.getFullPathName());
+                    if (gone || unused)
+                    {
+                        pf.deleteFile(); ++removed;
+                        const ScopedLock sl (lock);
+                        ready.erase (pf.getFileNameWithoutExtension());
+                    }
+                }
+            };
+            if (projectFolder != File()) sweep (projectFolder.getChildFile ("Peaks"), projectFolder, true);
+            sweep (folder(), {}, false);
+            return removed;
+        }
+
         // (for tests) make the peaks now, on this thread
         std::shared_ptr<const Data> makeNow (const File& f, AudioFormatManager& formats)
         {
@@ -93,7 +130,7 @@ namespace Peaks
         }
 
     private:
-        struct Job { String key; File file; AudioFormatManager* formats = nullptr; File projectFolder; };
+        struct Job { String key; File file; AudioFormatManager* formats = nullptr; File projectFolder; bool tidy = false; StringArray used; };
         File projectDir;
         CriticalSection lock;
         std::map<String, std::shared_ptr<const Data>> ready;
@@ -121,6 +158,7 @@ namespace Peaks
                     const ScopedLock sl (lock);
                     if (! queue.empty()) { job = queue.front(); queue.pop_front(); busyKey = job.key; }
                 }
+                if (job.tidy) { tidyNow (job.projectFolder, job.used); { const ScopedLock sl (lock); busyKey = {}; } continue; }
                 if (job.formats == nullptr) { wait (500); continue; }
                 auto d = build (job.file, *job.formats, job.key, job.projectFolder);
                 {
@@ -156,6 +194,7 @@ namespace Peaks
             d->sampleRate = rd->sampleRate > 0 ? rd->sampleRate : 44100.0;
             d->length = rd->lengthInSamples;
             d->fileSize = size; d->fileTime = time;
+            d->source = (projectFolder != File() && f.isAChildOf (projectFolder)) ? f.getRelativePathFrom (projectFolder) : f.getFullPathName();
             const int block = spp[0] * 2048;
             AudioBuffer<float> buf ((int) jmax (1u, rd->numChannels), block);
             const int64 n0 = (d->length + spp[0] - 1) / spp[0];
@@ -207,9 +246,10 @@ namespace Peaks
                 FileOutputStream out (tmp);
                 if (! out.openedOk()) return;
                 out.truncate();
-                out.write ("MXPK", 4); out.writeInt (2);
+                out.write ("MXPK", 4); out.writeInt (3);
                 out.writeInt (d.numChannels); out.writeDouble (d.sampleRate); out.writeInt64 (d.length);
                 out.writeInt64 (d.fileSize); out.writeInt64 (d.fileTime);
+                out.writeString (d.source);
                 for (int lv = 0; lv < numLevels; ++lv)
                 {
                     out.writeInt64 (d.count (lv));
@@ -218,16 +258,27 @@ namespace Peaks
             }
             tmp.moveFileTo (pf);
         }
+        // the audio file a peak file was made from (only the header is read); empty = an older format or unreadable
+        static String sourceOf (const File& pf)
+        {
+            FileInputStream in (pf);
+            if (! in.openedOk()) return {};
+            char magic[4] {};
+            if (in.read (magic, 4) != 4 || std::memcmp (magic, "MXPK", 4) != 0 || in.readInt() != 3) return {};
+            in.readInt(); in.readDouble(); in.readInt64(); in.readInt64(); in.readInt64();
+            return in.readString();
+        }
         static std::shared_ptr<const Data> load (const File& pf)
         {
             if (! pf.existsAsFile()) return nullptr;
             FileInputStream in (pf);
             if (! in.openedOk()) return nullptr;
             char magic[4] {};
-            if (in.read (magic, 4) != 4 || std::memcmp (magic, "MXPK", 4) != 0 || in.readInt() != 2) return nullptr;
+            if (in.read (magic, 4) != 4 || std::memcmp (magic, "MXPK", 4) != 0 || in.readInt() != 3) return nullptr;
             auto d = std::make_shared<Data>();
             d->numChannels = jlimit (1, 2, in.readInt()); d->sampleRate = in.readDouble(); d->length = in.readInt64();
             d->fileSize = in.readInt64(); d->fileTime = in.readInt64();
+            d->source = in.readString();
             for (int lv = 0; lv < numLevels; ++lv)
             {
                 const int64 n = in.readInt64();

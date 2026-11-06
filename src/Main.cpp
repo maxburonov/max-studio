@@ -3497,6 +3497,19 @@ public:
                 Peaks::Cache::get().setProjectFolder ({});
                 const bool inProject = pdir.getChildFile ("Peaks").findChildFiles (File::findFiles, false, "take-*.maxpeaks").size() == 1;
                 check (pk2 != nullptr && inProject, "Peak files of a saved project are kept in its own folder (Peaks): " + String (inProject ? "yes" : "no"));
+                // housekeeping: a file no longer used by the project, then a deleted file, lose their peak files
+                auto second = pdir.getChildFile ("Audio").getChildFile ("other.wav");
+                f.copyFileTo (second);
+                Peaks::Cache::get().setProjectFolder (pdir); Peaks::Cache::get().makeNow (second, fm); Peaks::Cache::get().setProjectFolder ({});
+                auto peaksIn = [&] { return pdir.getChildFile ("Peaks").findChildFiles (File::findFiles, false, "*.maxpeaks").size(); };
+                const int before = peaksIn();
+                Peaks::Cache::get().tidyNow (pdir, StringArray { inside.getFullPathName() });      // only take.wav is used now
+                const int afterUnused = peaksIn();
+                inside.deleteFile();
+                Peaks::Cache::get().tidyNow (pdir, {});
+                const int afterDeleted = peaksIn();
+                check (before == 2 && afterUnused == 1 && afterDeleted == 0,
+                       "Waveform cache follows the files: " + String (before) + " -> " + String (afterUnused) + " (one no longer used) -> " + String (afterDeleted) + " (file deleted)");
             }
             check (pk != nullptr && worst < 0.002f && onDisk, "Peak files: 20 s stereo made in " + String (made, 0) + " ms, saved to disk " + String (onDisk ? "yes" : "no")
                    + ", " + String (checks) + " ranges cover the samples (worst " + String (worst, 4) + ")");
@@ -7852,6 +7865,16 @@ public:
         if (! opened) { project->newProject (testMode); stage ("new project"); }   // empty project (demo content only for UI tests)
         window = std::make_unique<MainWindow> (*project);
         stage ("main window");
+        // the engine's own waveform cache (thumbnails) is cleaned once at start: files not used for 30 days go
+        {
+            auto thumbs = project->engine.getTemporaryFileManager().getThumbnailsFolder();
+            Thread::launch ([thumbs]
+            {
+                const auto old = Time::getCurrentTime() - RelativeTime::days (30);
+                for (auto& f : thumbs.findChildFiles (File::findFiles, true))
+                    if (f.getLastAccessTime() < old && f.getLastModificationTime() < old) f.deleteFile();
+            });
+        }
         // a file's peaks are ready: draw the waveforms again (once per file)
         Peaks::Cache::get().onReady = []
         {
