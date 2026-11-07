@@ -170,8 +170,8 @@ In the app: Pitch tab > click the status line > Sound engine: B (PSOLA, default)
 | -500 c | 4 | 0 | 2 |
 | **all** | **12** | **1** | **5** |
 
-What the user heard in the worse version (tags, one pair can have several): clicks / breaks 13, noise / hiss 9,
-timbre changed 7, robotic / metallic 5. In the pairs where B lost, "clicks / breaks" was ticked in 11 of 12.
+What the user heard in the worse version (tags, one pair can have several): clicks / breaks 11, noise / hiss 7,
+timbre changed 6, robotic / metallic 4. In the 12 pairs where B lost, "clicks / breaks" was ticked in 9.
 Two songs (035, 036) gave mostly "no difference".
 
 **Decision: path A is the default sound engine** (Pitch tab > status line > Sound engine; B stays selectable).
