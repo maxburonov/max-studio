@@ -159,7 +159,6 @@ public:
         undoB.onClick = [this] { plugin.edit.getUndoManager().undo(); updateLabels(); };
         redoB.onClick = [this] { plugin.edit.getUndoManager().redo(); updateLabels(); };
         scB.onClick = [this] { showSidechainMenu(); };
-        scB.setTooltip ("Side chain: which track feeds the plugin's side-chain input");
         autoB.onClick = [this] { showAutomateMenu(); };
         autoB.setTooltip ("Automate: open an automation lane for a parameter (the one you moved last first)");
         pinB.onClick = [this] { setPinned (! isPinned()); };
@@ -192,7 +191,7 @@ public:
         if (instance != nullptr && ext != nullptr && ext->getAudioPluginInstance() == instance) instance->removeListener (this);
     }
 
-    static constexpr int minWidth = 940;          // (room for the whole header; a narrow plugin GUI sits centred)
+    static constexpr int minWidth = 380;          // (the header gets compact down to this; a narrower plugin GUI sits centred)
 
     // the window stays over every window (the plugin's own state keeps it, so it opens pinned again)
     bool isPinned() const { return (bool) plugin.state.getProperty ("maxPinned", false); }
@@ -222,55 +221,106 @@ public:
         if (! sepX.isEmpty()) { g.setColour (groupLine()); g.fillRect (sepX); }
     }
 
+    // The header fits the plugin's own width (a narrow plugin gets a compact header, not a wide empty window).
+    // What does not fit goes, in this order, into the "..." menu: the track chip, latency, undo / redo, automate +
+    // keep on top, the favourite star, A->B copy; then the side-chain chip and the mix knob get compact, then the
+    // preset arrows go and the preset name gets narrower.
+    struct Fit { bool track = true, lat = true, undo = true, autoPin = true, star = true, copy = true, scFull = true, mixFull = true, arrows = true; int level = 0; };
+    Fit fit;
+    static constexpr int fitLevels = 10;
+    static Fit fitFor (int level)
+    {
+        Fit f; f.level = level;
+        if (level >= 1) f.track = false;
+        if (level >= 2) f.lat = false;
+        if (level >= 3) f.undo = false;
+        if (level >= 4) f.autoPin = false;
+        if (level >= 5) f.star = false;
+        if (level >= 6) f.copy = false;
+        if (level >= 7) f.scFull = false;
+        if (level >= 8) f.mixFull = false;
+        if (level >= 9) f.arrows = false;
+        return f;
+    }
+    static constexpr int bw = 26, gap = 8, nameFull = 130, nameMin = 64, scCompactW = 58, mixCompactW = 34;
+    int trackChipW() const { return jlimit (110, 230, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f), Font::bold), trackB.label + trackB.sub) + 46); }
+    static int chipW (const String& label, const char* pre, int lo, int hi)
+    {
+        return jlimit (lo, hi, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.5f), Font::bold), label)
+                               + GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f)), String (CharPointer_UTF8 (pre))) + 32);
+    }
+    // the header's width at one level, with the preset name at nameW
+    int neededWidth (const Fit& f, int nameW) const
+    {
+        const bool hasPresets = ext != nullptr;
+        int w = 20 + 34 + gap;                                                    // margins, power
+        if (f.track && plugin.getOwnerTrack() != nullptr) w += trackChipW() + gap;
+        if (hasPresets)
+        {
+            w += (f.arrows ? 2 * (bw + 2) : 0) + (f.star ? bw + 2 : 0) + nameW + 8 + gap;
+            w += 2 * bw + 2 + (f.copy ? 2 + 40 : 0) + 8 + gap;
+        }
+        if (f.undo) w += 2 * bw + 2 + 8 + gap;
+        w += (f.autoPin ? 3 * bw + 4 : bw) + 8 + gap;
+        if (mix.isVisible()) w += (f.mixFull ? 78 : mixCompactW) + 1 + 2 * gap;
+        if (f.lat && ext != nullptr) w += chipW (latB.label, "\xe2\x97\xb7", 70, 120) + 6;
+        if (scB.isVisible()) w += (f.scFull ? chipW (scB.label, "\xe2\x87\xa2 SC", 96, 180) : scCompactW) + 6;
+        return w;
+    }
+
     void resized() override
     {
         auto r = getLocalBounds();
+        const int W = getWidth();
+        const bool hasPresets = ext != nullptr;
+        fit = fitFor (fitLevels - 1);
+        for (int lv = 0; lv < fitLevels; ++lv)
+            if (neededWidth (fitFor (lv), nameFull) <= W) { fit = fitFor (lv); break; }
+        const int nameW = jmax (nameMin, jmin (nameFull + 130, nameFull + W - neededWidth (fit, nameFull)));
+
         auto h = r.removeFromTop (headerH).reduced (10, 7);          // 34 px tall
         groups.clear(); sepX = {};
-        const int bw = 26;
         auto group = [this] (Rectangle<int> area) { groups.add (area); return area.reduced (4, 4); };
 
         // right side first: [automate pin more] | mix | latency | side chain
+        autoB.setVisible (fit.autoPin); pinB.setVisible (fit.autoPin);
         {
-            auto gr = group (h.removeFromRight (3 * bw + 2 * 2 + 8));
-            for (auto* b : { &autoB, &pinB, &moreB }) { b->setBounds (gr.removeFromLeft (bw)); gr.removeFromLeft (2); }
-            h.removeFromRight (8);
+            auto gr = group (h.removeFromRight ((fit.autoPin ? 3 * bw + 4 : bw) + 8));
+            if (fit.autoPin) for (auto* b : { &autoB, &pinB }) { b->setBounds (gr.removeFromLeft (bw)); gr.removeFromLeft (2); }
+            moreB.setBounds (gr.removeFromLeft (bw));
+            h.removeFromRight (gap);
         }
-        if (mix.isVisible()) { sepX = h.removeFromRight (1).withSizeKeepingCentre (1, 22); h.removeFromRight (8); mix.setBounds (h.removeFromRight (78)); h.removeFromRight (8); }
+        mix.compact = ! fit.mixFull;
+        if (mix.isVisible()) { sepX = h.removeFromRight (1).withSizeKeepingCentre (1, 22); h.removeFromRight (gap); mix.setBounds (h.removeFromRight (fit.mixFull ? 78 : mixCompactW)); h.removeFromRight (gap); }
         auto chip = [&] (HeaderButton& b, int w) { b.setBounds (h.removeFromRight (w).withSizeKeepingCentre (w, 26)); h.removeFromRight (6); };
-        auto chipW = [] (const HeaderButton& b, const char* pre, int lo, int hi)
-        {
-            return jlimit (lo, hi, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.5f), Font::bold), b.label)
-                                   + GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f)), String (CharPointer_UTF8 (pre))) + 32);
-        };
-        if (latB.isVisible()) chip (latB, chipW (latB, "\xe2\x97\xb7", 70, 120));
-        if (scB.isVisible())  chip (scB, chipW (scB, "\xe2\x87\xa2 SC", 96, 180));
+        if (ext != nullptr) latB.setVisible (fit.lat);
+        if (latB.isVisible()) chip (latB, chipW (latB.label, "\xe2\x97\xb7", 70, 120));
+        scB.compact = ! fit.scFull;
+        if (scB.isVisible())  chip (scB, fit.scFull ? chipW (scB.label, "\xe2\x87\xa2 SC", 96, 180) : scCompactW);
 
         // left: power | track | presets | A B copy | undo redo
-        power.setBounds (h.removeFromLeft (34)); h.removeFromLeft (8);
-        const int presetsW = presetB.isVisible() ? 3 * bw + 130 + 8 + 3 * 2 : 0, abW = presetB.isVisible() ? 2 * bw + 40 + 8 + 4 : 0, undoW = 2 * bw + 8 + 2;
-        auto trackW = jlimit (110, 230, GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (12.0f), Font::bold), trackB.label + trackB.sub) + 46);
-        const bool showTrack = h.getWidth() >= trackW + 8 + presetsW + 8 + abW + 8 + undoW;
-        trackB.setVisible (showTrack && plugin.getOwnerTrack() != nullptr);
-        if (trackB.isVisible()) { trackB.setBounds (group (h.removeFromLeft (trackW)).expanded (4, 4).reduced (1)); h.removeFromLeft (8); }
-        const bool showUndo = h.getWidth() >= presetsW + 8 + abW + 8 + undoW;
-        if (presetB.isVisible())
+        power.setBounds (h.removeFromLeft (34)); h.removeFromLeft (gap);
+        trackB.setVisible (fit.track && plugin.getOwnerTrack() != nullptr);
+        if (trackB.isVisible()) { trackB.setBounds (group (h.removeFromLeft (trackChipW())).expanded (4, 4).reduced (1)); h.removeFromLeft (gap); }
+        prevB.setVisible (hasPresets && fit.arrows); nextB.setVisible (hasPresets && fit.arrows);
+        starB.setVisible (hasPresets && fit.star); copyB.setVisible (hasPresets && fit.copy);
+        if (hasPresets)
         {
-            const int extra = jmax (0, jmin (130, h.getWidth() - (presetsW + 8 + abW + 8 + (showUndo ? undoW : 0))));
-            auto gr = group (h.removeFromLeft (presetsW + extra));
-            prevB.setBounds (gr.removeFromLeft (bw)); gr.removeFromLeft (2);
-            starB.setBounds (gr.removeFromRight (bw)); gr.removeFromRight (2);
-            nextB.setBounds (gr.removeFromRight (bw)); gr.removeFromRight (2);
+            auto gr = group (h.removeFromLeft ((fit.arrows ? 2 * (bw + 2) : 0) + (fit.star ? bw + 2 : 0) + nameW + 8));
+            if (fit.arrows) { prevB.setBounds (gr.removeFromLeft (bw)); gr.removeFromLeft (2); }
+            if (fit.star) { starB.setBounds (gr.removeFromRight (bw)); gr.removeFromRight (2); }
+            if (fit.arrows) { nextB.setBounds (gr.removeFromRight (bw)); gr.removeFromRight (2); }
             presetB.setBounds (gr);
-            h.removeFromLeft (8);
-            auto ab = group (h.removeFromLeft (abW));
-            aB.setBounds (ab.removeFromLeft (bw)); ab.removeFromLeft (2); bB.setBounds (ab.removeFromLeft (bw)); ab.removeFromLeft (2); copyB.setBounds (ab);
-            h.removeFromLeft (8);
+            h.removeFromLeft (gap);
+            auto ab = group (h.removeFromLeft (2 * bw + 2 + (fit.copy ? 2 + 40 : 0) + 8));
+            aB.setBounds (ab.removeFromLeft (bw)); ab.removeFromLeft (2); bB.setBounds (ab.removeFromLeft (bw));
+            if (fit.copy) { ab.removeFromLeft (2); copyB.setBounds (ab); }
+            h.removeFromLeft (gap);
         }
-        undoB.setVisible (showUndo); redoB.setVisible (showUndo);
-        if (showUndo)
+        undoB.setVisible (fit.undo); redoB.setVisible (fit.undo);
+        if (fit.undo)
         {
-            auto gr = group (h.removeFromLeft (undoW));
+            auto gr = group (h.removeFromLeft (2 * bw + 2 + 8));
             undoB.setBounds (gr.removeFromLeft (bw)); gr.removeFromLeft (2); redoB.setBounds (gr.removeFromLeft (bw));
         }
         // the plugin's own GUI keeps its size, centred when the header is wider
@@ -295,7 +345,7 @@ private:
         String label, sub;
         std::function<bool()> lit, enabledFn;
         std::function<Colour()> dot;
-        bool modified = false;
+        bool modified = false, compact = false;         // compact: the side-chain chip shows only "SC" and a dot
         HeaderButton (Kind k, String l = {}) : Button (l), kind (k), label (std::move (l)) {}
         void paintButton (Graphics& g, bool over, bool down) override
         {
@@ -325,6 +375,17 @@ private:
                 auto tr = r.reduced (10.0f, 0.0f);
                 g.setFont (FontOptions (UI::fs (11.0f)));
                 g.setColour (dim);
+                if (kind == sidechain && compact)
+                {
+                    // "SC" and a dot: cyan = a track feeds the side chain, hollow = off (the source is in the tooltip)
+                    g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
+                    g.setColour (on ? (PluginFrame::grey() ? Colour (0xff005f82) : PluginFrame::cyan()) : dim);
+                    g.drawText ("SC", tr.withTrimmedRight (12.0f), Justification::centred, false);
+                    auto d = Rectangle<float> (tr.getRight() - 9.0f, r.getCentreY() - 3.5f, 7.0f, 7.0f);
+                    if (on) { g.setColour (PluginFrame::cyan()); g.fillEllipse (d); }
+                    else { g.setColour (dim); g.drawEllipse (d.reduced (0.5f), 1.2f); }
+                    return;
+                }
                 auto pre = kind == sidechain ? String (CharPointer_UTF8 ("\xe2\x87\xa2 SC")) : String (CharPointer_UTF8 ("\xe2\x97\xb7"));
                 auto pw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.0f)), pre) + 6.0f;
                 g.drawText (pre, tr.removeFromLeft (pw), Justification::centredLeft, false);
@@ -451,6 +512,7 @@ private:
     struct MixKnob : public Component, public SettableTooltipClient
     {
         float value = 1.0f, startValue = 1.0f;
+        bool compact = false;
         std::function<void()> onStart;
         std::function<void (float)> onChange;
         void set (float v) { v = jlimit (0.0f, 1.0f, v); if (v != value) { value = v; if (onChange) onChange (v); repaint(); } }
@@ -466,6 +528,13 @@ private:
             {
                 Path vA; vA.addCentredArc (k.getCentreX(), k.getCentreY(), k.getWidth() / 2 - 1.5f, k.getHeight() / 2 - 1.5f, 0, a0, a0 + span * value, true);
                 g.setColour (PluginFrame::cyan()); g.strokePath (vA, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+            }
+            if (compact)
+            {
+                // only the ring, the value inside it
+                g.setColour (PluginFrame::ink()); g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
+                g.drawText (String (roundToInt (value * 100.0f)), k, Justification::centred, false);
+                return;
             }
             r.removeFromLeft (7.0f);
             g.setColour (PluginFrame::dim()); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
@@ -551,6 +620,7 @@ private:
             for (auto t : te::getAudioTracks (plugin.edit)) if (t->itemID == id) src = t;
             scB.label = src != nullptr ? src->getName() : String ("off");
             scB.lit = [this] { return plugin.getSidechainSourceID().isValid(); };
+            scB.setTooltip ("Side chain: " + (src != nullptr ? src->getName() : String ("off")) + " (click: which track feeds the plugin's side-chain input)");
             scB.repaint();
         }
         presetB.repaint(); copyB.repaint();
@@ -618,7 +688,7 @@ private:
         if (n == 0) m.addItem ("This plugin has no parameters to automate", false, false, [] {});
         else if (last == nullptr || last->getPlugin() != &plugin) { m.addSectionHeader ("Move a control in the plugin, or pick one:"); m.addSubMenu ("All parameters", all); }
         else m.addSubMenu ("All parameters", all);
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&autoB));
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (autoB.isVisible() ? (Component*) &autoB : (Component*) &moreB));
     }
 
     void copyAB()
@@ -778,6 +848,33 @@ private:
     void showMoreMenu()
     {
         PopupMenu m;
+        // what the compact header left out (a narrow plugin): the same actions, with their state
+        bool any = false;
+        if (! undoB.isVisible())
+        {
+            m.addItem (undoB.getTooltip(), undoIsOurs (false), false, [this] { plugin.edit.getUndoManager().undo(); updateLabels(); });
+            m.addItem (redoB.getTooltip(), undoIsOurs (true), false, [this] { plugin.edit.getUndoManager().redo(); updateLabels(); });
+            any = true;
+        }
+        if (ext != nullptr && ! copyB.isVisible())
+        {
+            m.addItem ("Copy settings " + copyB.label, [this] { copyAB(); }); any = true;
+        }
+        if (ext != nullptr && ! starB.isVisible())
+        {
+            m.addItem ("Favourite preset", true, isFavourite (presetName), [this] { toggleFavourite(); }); any = true;
+        }
+        if (! autoB.isVisible())
+        {
+            m.addItem (String (CharPointer_UTF8 ("Automate a parameter\xe2\x80\xa6")), [this] { showAutomateMenu(); });
+            m.addItem ("Keep on top", true, isPinned(), [this] { setPinned (! isPinned()); });
+            any = true;
+        }
+        if (ext != nullptr && ! latB.isVisible())
+        {
+            m.addItem ("Latency: " + latB.label + " (" + String (jmax (0, latencySamples)) + " samples)", false, false, [] {}); any = true;
+        }
+        if (any) m.addSeparator();
         m.addItem ("Generic controls (every parameter as a slider)", [this] { showGenericControls (&plugin); });
         if (ext != nullptr)
             m.addItem ("Randomize settings", [this]

@@ -44,6 +44,7 @@ namespace
             Row r; r.file = c[0]; r.start = std::stod (c[1]); r.end = std::stod (c[2]); r.ruleScore = std::stod (c[3]);
             double* v[] = { &r.f.durationS, &r.f.levelAboveFloorDb, &r.f.levelBelowVoiceDb, &r.f.highLowRatioDb, &r.f.centroidHz, &r.f.flatness, &r.f.gapToNextVoiceS, &r.f.gapFromLastVoiceS };
             for (int i = 0; i < 8; ++i) *v[i] = std::stod (c[(size_t) 4 + (size_t) i]);
+            r.f.centroidHz *= 1000.0;                             // (the CSV has it in kHz; the feature is in Hz)
             if (c.size() > 12 && ! c[12].empty()) r.label = std::stoi (c[12]);
             rows.push_back (r);
         }

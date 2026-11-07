@@ -685,7 +685,7 @@ private:
     {
         StringArray s { "WAV", "AIFF", "FLAC", "OGG Vorbis" };
        #if MAXSTUDIO_LAME
-        s.add ("MP3 (encoder by LAME project)");
+        s.add ("MP3");
        #else
         s.add (lameBinary().existsAsFile() ? "MP3" : "MP3 (install lame)");
        #endif
@@ -849,6 +849,9 @@ private:
         int done = 0;
         lastError.clear();
         File last;
+        // the settings window goes away as soon as the render window comes up (it comes back only if nothing was rendered)
+        auto* settingsWindow = findParentComponentOfClass<DialogWindow>();
+        if (settingsWindow != nullptr) settingsWindow->setVisible (false);
         for (auto& j : js)
         {
             auto base = fileNameFor (j.trackName, j.regionName);
@@ -901,7 +904,7 @@ private:
             p.metadata.set ("bpm", String (edit.tempoSequence.getTempo (0)->getBpm()));
             if (status) status ("Rendering " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
             String err;
-            auto out = RenderView::render (p, err, true);
+            auto out = RenderView::render (p, err, false);      // (the render window closes by itself when it is done)
             if (! out.existsAsFile())
             {
                 lastError = err;
@@ -957,6 +960,7 @@ private:
                                               lastError + "\n\nDetails: " + Settings::appDataDir().getChildFile ("render.log").getFullPathName());
         if (done > 0 && revealT.getToggleState()) (done == 1 ? last : folder).revealToUser();
         if (done > 0) close();
+        else if (settingsWindow != nullptr) settingsWindow->setVisible (true);
     }
 
     void addToProject (const File& f, te::TimePosition at, const String& name)

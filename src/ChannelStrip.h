@@ -1068,6 +1068,10 @@ public:
             if (cLevelLcd.contains (e.getPosition()) && e.x < cLevelLcd.getCentreX()) { askFaderValue (cLevelLcd); return; }
             if (cPanLcd.contains (e.getPosition())) { askPanValue (cPanLcd); return; }
         }
+        // (selecting the track / master can swap the strip that shows it, and then this strip never gets the mouse-up:
+        // a plugin clicked on a strip that was not selected yet opens on the mouse-down - one click, not two)
+        const bool selectionChanges = isMaster ? ! project.masterSelected
+                                               : (currentTrack != nullptr && project.selectedTrack.get() != (te::Track*) currentTrack.get());
         if (onSelect && ! isMaster) onSelect (currentTrack.get());
         if (isMaster && ! project.masterSelected) { project.selectMaster(); repaint(); }
 
@@ -1078,6 +1082,7 @@ public:
             {
                 if (e.mods.isPopupMenu()) showPluginMenu (s.plugin, s.slot);
                 else if (e.mods.isAltDown()) s.plugin->setEnabled (! s.plugin->isEnabled());
+                else if (selectionChanges && e.getNumberOfClicks() == 1) TrackHelpers::openWhenReady (s.plugin, 0);
                 else pressedPlugin = s.plugin;          // opens on mouse-up unless it gets dragged
             }
             else if (onEmptySlotClicked)

@@ -50,6 +50,9 @@ namespace mspitch
         double score (const BreathFeatures& f) const;
         bool save (const std::string& path) const;
         bool load (const std::string& path);
+        bool loadFromText (const std::string& json);
+        // the model trained on the user's own vocals, built into the program (analysis/src/BreathModelBuiltIn.cpp)
+        bool loadBuiltIn();
     };
 
     // every candidate (score set by the model if given and valid, else by the rules); `breaths` = score >= minScore

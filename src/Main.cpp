@@ -1079,6 +1079,88 @@ public:
                     });
                 });
                 // solo takes the sends along: solo a track with a send, the bus it feeds stays audible
+                // sendlevel: how loud a send really arrives on its bus. A 1 kHz tone (-12 dBFS) on a new track, post-fader send
+                // at -12 dB to a new bus (only the return on it). Rendered twice, the second time with the send's polarity
+                // flipped: (A + B) / 2 = the dry track, (A - B) / 2 = what came through the send. Mono and stereo sources.
+                static bool sendLevelDone = false; if (shot.contains ("sendlevel") && ! sendLevelDone && (sendLevelDone = true)) Timer::callAfterDelay (1500, [this]
+                {
+                    auto& e = project.getEdit();
+                    auto dir = File ("/tmp/sendlevel"); dir.createDirectory();
+                    auto rmsDb = [] (const AudioBuffer<float>& b, int ch, int from) { double s2 = 0; int n = b.getNumSamples() - from; for (int i = from; i < b.getNumSamples(); ++i) s2 += (double) b.getSample (ch, i) * b.getSample (ch, i); return Decibels::gainToDecibels ((float) std::sqrt (s2 / jmax (1, n)), -150.0f); };
+                    std::cout << "SENDLEVEL panLaw default=" << (int) te::getDefaultPanLaw() << std::endl;
+                    int busNo = 9;
+                    for (int chans : { 1 })
+                    {
+                        auto wav = dir.getChildFile ("tone" + String (chans) + ".wav"); wav.deleteFile();
+                        {
+                            WavAudioFormat wf; std::unique_ptr<OutputStream> os (wav.createOutputStream());
+                            std::unique_ptr<AudioFormatWriter> w (wf.createWriterFor (os.get(), 44100.0, (unsigned) chans, 24, {}, 0));
+                            if (w != nullptr) os.release();
+                            AudioBuffer<float> b (chans, 44100 * 4);
+                            for (int c = 0; c < chans; ++c) for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (c, i, 0.2512f * std::sqrt (2.0f) * std::sin (MathConstants<float>::twoPi * 1000.0f * i / 44100.0f));
+                            w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                        }
+                        auto src = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                        src->setName ("SL src " + String (chans));
+                        src->insertWaveClip ("tone", wav, { { te::TimePosition(), te::TimeDuration::fromSeconds (4.0) }, {} }, false);
+                        auto bus = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                        bus->setName ("SL bus " + String (chans));
+                        auto ret = dynamic_cast<te::AuxReturnPlugin*> (e.getPluginCache().createNewPlugin (te::AuxReturnPlugin::xmlTypeName, {}).get());
+                        ret->busNumber = busNo; bus->pluginList.insertPlugin (*ret, 0, nullptr);
+                        auto snd = dynamic_cast<te::AuxSendPlugin*> (e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get());
+                        snd->busNumber = busNo;
+                        auto vi = src->pluginList.indexOf (src->getVolumePlugin());
+                        src->pluginList.insertPlugin (*snd, vi < 0 ? -1 : vi + 1, nullptr);      // post-fader, as the strip makes it
+                        snd->setGainDb (-12.0f);
+                        AudioBuffer<float> got[2];
+                        for (int inv : { 0, 1 })
+                        {
+                            snd->invertPhase = inv == 1;
+                            te::Renderer::Parameters p (e);
+                            auto f = dir.getChildFile ("out" + String (chans) + "_" + String (inv) + ".wav"); f.deleteFile();
+                            p.destFile = f; p.audioFormat = e.engine.getAudioFileFormatManager().getWavFormat();
+                            p.bitDepth = 32; p.sampleRateForAudio = 44100; p.blockSizeForAudio = 512;
+                            p.time = { te::TimePosition(), te::TimePosition::fromSeconds (3.0) };
+                            juce::BigInteger bits; auto all = te::getAllTracks (e);
+                            bits.setBit (all.indexOf (src.get())); bits.setBit (all.indexOf (bus.get()));
+                            p.tracksToDo = bits; p.usePlugins = true; p.useMasterPlugins = false;
+                            te::Renderer::renderToFile ("t", p);
+                            AudioFormatManager afm; afm.registerBasicFormats();
+                            if (auto r = std::unique_ptr<AudioFormatReader> (afm.createReaderFor (f)))
+                            { got[inv].setSize (2, (int) r->lengthInSamples); got[inv].clear(); r->read (&got[inv], 0, got[inv].getNumSamples(), 0, true, true); }
+                        }
+                        const int n = jmin (got[0].getNumSamples(), got[1].getNumSamples());
+                        if (n < 44100) { std::cout << "SENDLEVEL chans=" << chans << " no render" << std::endl; ++busNo; continue; }
+                        AudioBuffer<float> dry (2, n), sent (2, n);
+                        for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i)
+                        {
+                            const float a = got[0].getSample (jmin (c, got[0].getNumChannels() - 1), i), b = got[1].getSample (jmin (c, got[1].getNumChannels() - 1), i);
+                            dry.setSample (c, i, 0.5f * (a + b)); sent.setSample (c, i, 0.5f * (a - b));
+                        }
+                        std::cout << "SENDLEVEL chans=" << chans << " source=-12.0 dB rms per channel"
+                                  << " | dry L " << String (rmsDb (dry, 0, 22050), 2) << " R " << String (rmsDb (dry, 1, 22050), 2)
+                                  << " | through the -12 dB send L " << String (rmsDb (sent, 0, 22050), 2) << " R " << String (rmsDb (sent, 1, 22050), 2) << std::endl;
+                        ++busNo;
+                    }
+                    // Max Verb at 100 % wet: its level against the input (white noise, -18 dBFS, 4 s; the last 2 s measured)
+                    for (int m = 0; m < MaxVerb::numModes; ++m)
+                    {
+                        MaxVerb::Core core; core.prepare (44100.0, 512);
+                        MaxVerb::Settings st; st.mode = m; st.mix = 1.0f; core.set (st);
+                        Random rnd (7); double inE = 0, outE = 0; int cnt = 0;
+                        AudioBuffer<float> b (2, 512);
+                        for (int blk = 0; blk < 44100 * 4 / 512; ++blk)
+                        {
+                            for (int i = 0; i < 512; ++i) { auto v = (rnd.nextFloat() * 2.0f - 1.0f) * 0.2172f; b.setSample (0, i, v); b.setSample (1, i, v); }
+                            const bool meas = blk >= 44100 * 2 / 512;
+                            if (meas) for (int i = 0; i < 512; ++i) inE += (double) b.getSample (0, i) * b.getSample (0, i);
+                            core.process (b.getArrayOfWritePointers(), 2, 512);
+                            if (meas) { for (int i = 0; i < 512; ++i) outE += 0.5 * ((double) b.getSample (0, i) * b.getSample (0, i) + (double) b.getSample (1, i) * b.getSample (1, i)); cnt += 512; }
+                        }
+                        std::cout << "SENDLEVEL maxverb " << MaxVerb::modeName (m) << " wet/in " << String (10.0 * std::log10 (outE / jmax (1e-20, inE)), 2) << " dB" << std::endl;
+                    }
+                    std::cout << "SENDLEVEL DONE" << std::endl;
+                });
                 if (shot.contains ("solosend")) Timer::callAfterDelay (1500, [this]
                 {
                     auto& e = project.getEdit();
@@ -1334,6 +1416,157 @@ public:
                         tracks.getFirst()->pluginList.insertPlugin (pl, 0, nullptr);
                         Timer::callAfterDelay (800, [pl] { pl->showWindowExplicitly(); });
                     }
+                });
+                // splitgap: does cutting a clip while it plays leave a gap? The engine is driven like a sound card (the hosted
+                // device, 256-sample blocks at real-time pace on its own thread); a 1 kHz tone plays on a new track (every
+                // other track muted); the clip is cut at the playhead at 1.5 s and 2.5 s; every 64 samples of the output are
+                // checked for a drop.
+                static bool splitGapDone = false; if (shot.contains ("splitgap") && ! splitGapDone && (splitGapDone = true)) Timer::callAfterDelay (1500, [this, shot]
+                {
+                    auto& e = project.getEdit();
+                    auto& hdi = e.engine.getDeviceManager().getHostedAudioDeviceInterface();
+                    te::HostedAudioDeviceInterface::Parameters hp; hp.sampleRate = 44100.0; hp.blockSize = 256; hp.inputChannels = 0; hp.outputChannels = 2;
+                    hdi.initialise (hp);
+                    hdi.prepareToPlay (44100.0, 256);
+                    { auto& dmm = e.engine.getDeviceManager().deviceManager;
+                      auto setup = dmm.getAudioDeviceSetup(); setup.outputDeviceName = "Hosted Device"; setup.inputDeviceName = {}; setup.sampleRate = 44100.0; setup.bufferSize = 256;
+                      setup.useDefaultOutputChannels = true; setup.useDefaultInputChannels = false; setup.inputChannels.clear();
+                      auto err = dmm.setAudioDeviceSetup (setup, true);
+                      auto* dev = dmm.getCurrentAudioDevice();
+                      std::cout << "SPLITGAP setup error '" << err << "' open " << (int) (dev && dev->isOpen()) << std::endl;
+                      std::cout << "SPLITGAP device type " << dmm.getCurrentAudioDeviceType() << " device " << (dev ? dev->getName() : String ("none")) << " playing " << (int) (dev && dev->isPlaying()) << std::endl; }
+                    Timer::callAfterDelay (1000, [this, &hdi, shot] { auto& e = project.getEdit();
+                    auto dir = File ("/tmp/splitgap"); dir.createDirectory();
+                    auto wav = dir.getChildFile ("tone.wav"); wav.deleteFile();
+                    {
+                        WavAudioFormat wf; std::unique_ptr<OutputStream> os (wav.createOutputStream());
+                        std::unique_ptr<AudioFormatWriter> w (wf.createWriterFor (os.get(), 44100.0, 1, 24, {}, 0));
+                        if (w != nullptr) os.release();
+                        AudioBuffer<float> b (1, 44100 * 8);
+                        for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, 0.25f * std::sin (MathConstants<float>::twoPi * 1000.0f * i / 44100.0f));
+                        if (w != nullptr) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    for (auto t : te::getAudioTracks (e)) t->setMute (true);
+                    auto src = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    src->setName ("Split gap");
+                    auto toneClip = src->insertWaveClip ("tone", wav, { { te::TimePosition(), te::TimeDuration::fromSeconds (8.0) }, {} }, false);
+                    if (shot.contains ("splitgapts") && toneClip != nullptr)
+                    {
+                        toneClip->setTimeStretchMode (te::TimeStretcher::defaultMode);      // as a dropped file gets it
+                        std::cout << "SPLITGAP clip stretch mode " << (int) toneClip->getTimeStretchMode() << std::endl;
+                    }
+                    if (shot.contains ("splitgapfx"))
+                    {
+                        // a bridged plugin on the track (like every third-party plugin): it brings one block of latency
+                        BridgedVST3Format fmt; OwnedArray<PluginDescription> found; fmt.findAllTypesForFile (found, "test:gain");
+                        if (! found.isEmpty())
+                        {
+                            e.engine.getPluginManager().knownPluginList.addType (*found[0]);
+                            PluginChoice ch; ch.xmlType = te::ExternalPlugin::xmlTypeName; ch.desc = *found[0]; ch.name = found[0]->name;
+                            if (auto pl = ch.create (e)) { src->pluginList.insertPlugin (pl, 0, nullptr); std::cout << "SPLITGAP plugin " << pl->getName() << " latency " << pl->getLatencySeconds() * 1000.0 << " ms" << std::endl; }
+                        }
+                        else std::cout << "SPLITGAP no test plugin" << std::endl;
+                    }
+                    e.getTransport().freePlaybackContext(); e.getTransport().ensureContextAllocated (true);
+                    e.getTransport().setPosition (te::TimePosition());
+                    e.getTransport().play (false);
+                    std::cout << "SPLITGAP playing " << (int) e.getTransport().isPlaying() << " context " << (int) (e.getCurrentPlaybackContext() != nullptr) << std::endl;
+                    struct Rec { std::vector<float> data; std::atomic<int> n { 0 }; std::atomic<bool> stop { false }; };
+                    auto rec = std::make_shared<Rec>(); rec->data.resize (44100 * 6);
+                    std::thread ([rec, &hdi]
+                    {
+                        AudioBuffer<float> b (2, 256); MidiBuffer m;
+                        auto next = std::chrono::steady_clock::now();
+                        while (! rec->stop && rec->n + 256 <= (int) rec->data.size())
+                        {
+                            b.clear(); m.clear();
+                            hdi.processBlock (b, m);
+                            std::memcpy (rec->data.data() + rec->n.load(), b.getReadPointer (0), 256 * sizeof (float));
+                            rec->n += 256;
+                            next += std::chrono::microseconds (5805);
+                            std::this_thread::sleep_until (next);
+                        }
+                    }).detach();
+                    auto cut = [this, src] (const char* what)
+                    {
+                        auto pos = src->edit.getTransport().getPosition();
+                        for (auto c : Array<te::Clip*> (src->getClips()))
+                            if (c->getPosition().time.contains (pos)) { src->splitClip (*c, pos); break; }
+                        std::cout << "SPLITGAP " << what << " cut at " << pos.inSeconds() << " s" << std::endl;
+                        Timer::callAfterDelay (300, [src]
+                        {
+                            String f; for (auto c : src->getClips()) if (auto w = dynamic_cast<te::WaveAudioClip*> (c)) f << String (w->getPosition().getStart().inSeconds(), 3) << ": in " << String (w->getFadeIn().inSeconds() * 1000.0, 1) << " ms out " << String (w->getFadeOut().inSeconds() * 1000.0, 1) << " ms; ";
+                            std::cout << "SPLITGAP fades " << f << " (autoFades " << (int) Prefs::flag ("edit.autoFades") << ")" << std::endl;
+                        });
+                    };
+                    Timer::callAfterDelay (1500, [cut] { cut ("first"); });
+                    Timer::callAfterDelay (2500, [cut] { cut ("second"); });
+                    Timer::callAfterDelay (4800, [rec]
+                    {
+                        rec->stop = true;
+                        const int n = rec->n;
+                        String gaps; int found = 0, startedAt = -1;
+                        for (int i = 0; i + 64 <= n; i += 64)
+                        {
+                            double e2 = 0; for (int k = 0; k < 64; ++k) e2 += (double) rec->data[(size_t) (i + k)] * rec->data[(size_t) (i + k)];
+                            const bool loud = std::sqrt (e2 / 64.0) > 0.02;
+                            if (startedAt < 0) { if (loud) startedAt = i; continue; }
+                            if (! loud && i + 64 < n - 2048) { gaps << String (i / 44100.0, 3) << " s; "; ++found; }
+                        }
+                        double pk = 0; for (int i = 0; i < n; ++i) pk = jmax (pk, (double) std::abs (rec->data[(size_t) i]));
+                        // a pure tone obeys x[n+1] = 2 cos(w) x[n] - x[n-1]; a jump, a skip or a hole breaks it
+                        {
+                            const double c2 = 2.0 * std::cos (MathConstants<double>::twoPi * 1000.0 / 44100.0);
+                            String jumps; int nj = 0; double lastT = -1;
+                            for (int i = 1; i + 1 < n - 2048; ++i)
+                            {
+                                const double r = rec->data[(size_t) i + 1] - c2 * rec->data[(size_t) i] + rec->data[(size_t) i - 1];
+                                if (std::abs (r) > 0.01 && rec->data[(size_t) i - 1] != 0.0f)
+                                {
+                                    const double t = i / 44100.0;
+                                    if (t - lastT > 0.01) { jumps << String (t, 4) << " s (" << String (r, 3) << "); "; ++nj; }
+                                    lastT = t;
+                                }
+                            }
+                            if (auto os = File ("/tmp/splitgap/out.f32").createOutputStream()) { os->setPosition (0); os->truncate(); os->write (rec->data.data(), (size_t) n * sizeof (float)); }
+                            std::cout << "SPLITGAP breaks in the tone: " << nj << " at " << jumps << std::endl;
+                        }
+                        std::cout << "SPLITGAP peak " << pk << std::endl;
+                        std::cout << "SPLITGAP recorded " << String (n / 44100.0, 2) << " s, sound from " << String (startedAt / 44100.0, 3) << " s, quiet 64-sample pieces: " << found << " at " << gaps << std::endl;
+                        std::cout << "SPLITGAP DONE" << std::endl;
+                    });
+                    });
+                });
+                // idletest: an empty track goes to sleep (stopped transport), wakes when a clip lands on it
+                static bool idleDone = false; if (shot.contains ("idletest") && ! idleDone && (idleDone = true)) Timer::callAfterDelay (1500, [this]
+                {
+                    auto& e = project.getEdit();
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    t->setName ("Idle test");
+                    Timer::callAfterDelay (1500, [this, t]
+                    {
+                        std::cout << "IDLETEST empty: processing " << (int) t->isProcessing (false) << " sleeping tracks " << project.sleepingTracks() << std::endl;
+                        auto wav = File ("/tmp/splitgap/tone.wav");
+                        t->insertWaveClip ("tone", wav, { { te::TimePosition(), te::TimeDuration::fromSeconds (2.0) }, {} }, false);
+                        Timer::callAfterDelay (300, [this, t]
+                        {
+                            std::cout << "IDLETEST with a clip: processing " << (int) t->isProcessing (false) << " sleeping tracks " << project.sleepingTracks() << std::endl;
+                            std::cout << "IDLETEST DONE" << std::endl;
+                        });
+                    });
+                });
+                // pluginwNNN: the plugin window made NNN px wide (the compact header), at the top left
+                if (shot.contains ("pluginw")) Timer::callAfterDelay (2600, [shot]
+                {
+                    const int w = shot.fromFirstOccurrenceOf ("pluginw", false, false).getIntValue();
+                    for (int i = 0; i < TopLevelWindow::getNumTopLevelWindows(); ++i)
+                        if (auto* pw = dynamic_cast<PluginWindow*> (TopLevelWindow::getTopLevelWindow (i)))
+                        {
+                            pw->setTopLeftPosition (40, 60);
+                            if (w > 0) pw->setSize (w, pw->getHeight());
+                            if (auto* fr = pw->getContentComponent()) std::cout << "PLUGINW " << w << " frame " << fr->getWidth() << std::endl;
+                            pw->toFront (false);
+                        }
                 });
                 if (shot.contains ("undohist")) Timer::callAfterDelay (900, [this]
                 {
@@ -6405,13 +6638,20 @@ public:
         for (auto t : te::getClipTracks (edit))
         {
             if (v.marqueeTracks.count (t->itemID) == 0) continue;
+            // (copies of the clip list: splitting adds clips and removing deletes them - the track's own list changes
+            // under the loop, which crashed on Delete with a marquee, 12:14)
             for (auto edge : { s, e })
-                for (auto c : t->getClips())
+            {
+                auto clips = t->getClips();
+                for (auto c : clips)
                     if (c->getPosition().time.contains (edge) && c->getPosition().getStart() != edge)
                     { t->splitClip (*c, edge); break; }
+            }
+            Array<te::Clip::Ptr> doomed;
             for (auto c : t->getClips())
                 if (c->getPosition().getStart() >= s && c->getPosition().getEnd() <= e)
-                    c->removeFromParent();
+                    doomed.add (c);
+            for (auto& c : doomed) c->removeFromParent();
         }
         if (rippleMode() == 1)
         {
@@ -7158,7 +7398,7 @@ public:
                                       info.addDefaultKeypress ('x', cmdK | ModifierKeys::ctrlModifier); break;
             case Cmd::insertSilence:  info.setInfo ("Insert Silence Between Locators", "Pushes everything from the loop start to the right by the loop length", "Edit", 0);
                                       info.addDefaultKeypress ('z', cmdK | ModifierKeys::ctrlModifier); break;
-            case Cmd::toggleLoop:     info.setInfo ("Toggle Loop", {}, "Transport", 0); info.addDefaultKeypress ('l', cmdK | alt); break;
+            case Cmd::toggleLoop:     info.setInfo ("Toggle Loop", {}, "Transport", 0); info.addDefaultKeypress ('l', cmdK | alt); info.setTicked (project.getEditPtr() != nullptr && project.getEdit().getTransport().looping.get()); break;
             case Cmd::toggleMaster:   info.setInfo ("Show / Hide Master", "Hides the master channel (e.g. while its analyser is shown on another device)", "View", 0); info.addDefaultKeypress (KeyPress::F4Key, 0); info.setTicked (masterVisible); break;
             case Cmd::prevClip:       info.setInfo ("Select Previous Clip", "The clip before the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::leftKey, 0); break;
             case Cmd::nextClip:       info.setInfo ("Select Next Clip", "The clip after the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::rightKey, 0); break;
@@ -7167,9 +7407,9 @@ public:
             case Cmd::cycleToSelection: info.setInfo ("Cycle the Selection", "Makes the time selection, the selected clips or the bar under the playhead the cycle, and turns the cycle on", "Transport", 0); info.addDefaultKeypress ('p', 0); break;
             case Cmd::toggleClick:    info.setInfo ("Metronome On / Off", {}, "Transport", 0); info.addDefaultKeypress ('k', 0); info.addDefaultKeypress ('k', cmdK); info.setTicked (project.getEditPtr() && project.getEdit().clickTrackEnabled.get()); break;
             case Cmd::tapTempo:       info.setInfo ("Tap Tempo", {}, "Transport", 0); info.addDefaultKeypress ('t', cmdK | alt | sh); break;
-            case Cmd::showMixer:      info.setInfo ("Mixer", {}, "Window", 0); info.addDefaultKeypress (K::F3Key, 0); break;
-            case Cmd::showBrowser:    info.setInfo ("Media Browser", {}, "Window", 0); info.addDefaultKeypress (K::F5Key, 0); break;
-            case Cmd::showRack:       info.setInfo ("Channel Rack", {}, "Window", 0); info.addDefaultKeypress (K::F6Key, 0); break;
+            case Cmd::showMixer:      info.setInfo ("Mixer", {}, "Window", 0); info.addDefaultKeypress (K::F3Key, 0); info.setTicked (mixerVisible); break;
+            case Cmd::showBrowser:    info.setInfo ("Media Browser", {}, "Window", 0); info.addDefaultKeypress (K::F5Key, 0); info.setTicked (browserVisible); break;
+            case Cmd::showRack:       info.setInfo ("Channel Rack", {}, "Window", 0); info.addDefaultKeypress (K::F6Key, 0); info.setTicked (rackVisible); break;
             case Cmd::toggleInspector: info.setInfo ("Inspector", {}, "View", 0); info.addDefaultKeypress ('i', 0); info.setTicked (inspectorVisible); break;
             case Cmd::toggleLibrary:   info.setInfo ("Library", {}, "View", 0); info.addDefaultKeypress ('y', 0); info.setTicked (browserVisible); break;
             case Cmd::toggleQuickHelp: info.setInfo ("Quick Help", {}, "Help", 0); info.addDefaultKeypress ('/', sh); info.setTicked (tooltips != nullptr); break;
@@ -7219,7 +7459,7 @@ public:
             case Cmd::explodeTakes:     info.setInfo ("Explode Takes to New Tracks", {}, "Item", 0); break;
             case Cmd::showRouting:      info.setInfo (String (juce::CharPointer_UTF8 ("Routing Matrix\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('r', ModifierKeys::altModifier); break;
             case Cmd::toggleTempoTrack: info.setInfo ("Tempo & Signature Track", {}, "View", 0); info.addDefaultKeypress ('g', ModifierKeys::altModifier); info.setTicked (arrange.showTempo); break;
-            case Cmd::toggleAutomation: info.setInfo ("Show Automation", {}, "Track", 0); info.addDefaultKeypress ('a', ModifierKeys::ctrlModifier); break;
+            case Cmd::toggleAutomation: info.setInfo ("Show Automation", {}, "Track", 0); info.addDefaultKeypress ('a', ModifierKeys::ctrlModifier); info.setTicked (project.selectedTrack != nullptr && Automation::isShown (*project.selectedTrack)); break;
             case Cmd::showPiano:      info.setInfo ("Piano Roll", {}, "Window", 0); info.addDefaultKeypress (K::F7Key, 0); break;
             case Cmd::showArrange:    info.setInfo ("Arrange", {}, "Window", 0); break;
             case Cmd::quickFx:        info.setInfo (String (juce::CharPointer_UTF8 ("Quick FX\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('f', ModifierKeys::ctrlModifier); break;
@@ -7229,8 +7469,8 @@ public:
             case Cmd::deleteTracks:   info.setInfo ("Delete Track", {}, "Track", 0); info.addDefaultKeypress (K::deleteKey, sh); break;
             case Cmd::prevTrack:      info.setInfo ("Previous Track", {}, "Track", 0); info.addDefaultKeypress (K::upKey, 0); break;
             case Cmd::nextTrack:      info.setInfo ("Next Track", {}, "Track", 0); info.addDefaultKeypress (K::downKey, 0); break;
-            case Cmd::muteTrack:      info.setInfo ("Mute Track", {}, "Track", 0); info.addDefaultKeypress ('m', 0); break;
-            case Cmd::soloTrack:      info.setInfo ("Solo Track", {}, "Track", 0); info.addDefaultKeypress ('s', 0); break;
+            case Cmd::muteTrack:      info.setInfo ("Mute Track", {}, "Track", 0); info.addDefaultKeypress ('m', 0); info.setTicked (project.selectedTrack != nullptr && project.selectedTrack->isMuted (false)); break;
+            case Cmd::soloTrack:      info.setInfo ("Solo Track", {}, "Track", 0); info.addDefaultKeypress ('s', 0); info.setTicked (project.selectedTrack != nullptr && project.selectedTrack->isSolo (false)); break;
             case Cmd::split:          info.setInfo ("Split at Playhead", {}, "Item", 0); info.addDefaultKeypress ('a', 0); break;
             case Cmd::deleteItems:    info.setInfo ("Delete", {}, "Item", 0); info.addDefaultKeypress (K::deleteKey, 0); info.addDefaultKeypress (K::backspaceKey, 0); break;
             case Cmd::muteItem:       info.setInfo ("Mute Item", {}, "Item", 0); info.addDefaultKeypress ('w', 0); break;
@@ -7254,15 +7494,15 @@ public:
             case Cmd::addStretchMarker: info.setInfo ("Add Stretch Marker", "At the mouse on an audio clip (or the playhead on the selected clip): the audio there jumps to the nearest grid line", "Item", 0); info.addDefaultKeypress ('w', ModifierKeys::shiftModifier); break;
             case Cmd::zoomVIn:        info.setInfo ("Zoom In Vertically", "Taller tracks (or taller notes in the piano roll)", "View", 0); info.addDefaultKeypress (K::downKey, cmdK); break;
             case Cmd::zoomVOut:       info.setInfo ("Zoom Out Vertically", "Lower tracks (or smaller notes in the piano roll)", "View", 0); info.addDefaultKeypress (K::upKey, cmdK); break;
-            case Cmd::toggleSnap:     info.setInfo ("Snap", {}, "Options", 0); info.addDefaultKeypress ('j', 0); break;
-            case Cmd::gridHalf:       info.setInfo ("Grid 1/2", {}, "Options", 0); info.addDefaultKeypress ('1', 0); break;
-            case Cmd::grid1_4:        info.setInfo ("Grid 1/4", {}, "Options", 0); info.addDefaultKeypress ('2', 0); break;
-            case Cmd::grid1_8:        info.setInfo ("Grid 1/8", {}, "Options", 0); info.addDefaultKeypress ('3', 0); break;
-            case Cmd::grid1_16:       info.setInfo ("Grid 1/16", {}, "Options", 0); info.addDefaultKeypress ('4', 0); break;
-            case Cmd::grid1_32:       info.setInfo ("Grid 1/32", {}, "Options", 0); info.addDefaultKeypress ('5', 0); break;
-            case Cmd::gridBar:        info.setInfo ("Grid 1 bar", {}, "Options", 0); info.addDefaultKeypress ('\'', 0); break;
-            case Cmd::grid1_64:       info.setInfo ("Grid 1/64", {}, "Options", 0); info.addDefaultKeypress ('6', 0); break;
-            case Cmd::grid1_128:      info.setInfo ("Grid 1/128", {}, "Options", 0); info.addDefaultKeypress ('7', 0); break;
+            case Cmd::toggleSnap:     info.setInfo ("Snap", {}, "Options", 0); info.addDefaultKeypress ('j', 0); info.setTicked (arrange.view.snap); break;
+            case Cmd::gridHalf:       info.setInfo ("Grid 1/2", {}, "Options", 0); info.addDefaultKeypress ('1', 0); info.setTicked (std::abs (arrange.view.gridBeats - 2.0) < 1e-6); break;
+            case Cmd::grid1_4:        info.setInfo ("Grid 1/4", {}, "Options", 0); info.addDefaultKeypress ('2', 0); info.setTicked (std::abs (arrange.view.gridBeats - 1.0) < 1e-6); break;
+            case Cmd::grid1_8:        info.setInfo ("Grid 1/8", {}, "Options", 0); info.addDefaultKeypress ('3', 0); info.setTicked (std::abs (arrange.view.gridBeats - 0.5) < 1e-6); break;
+            case Cmd::grid1_16:       info.setInfo ("Grid 1/16", {}, "Options", 0); info.addDefaultKeypress ('4', 0); info.setTicked (std::abs (arrange.view.gridBeats - 0.25) < 1e-6); break;
+            case Cmd::grid1_32:       info.setInfo ("Grid 1/32", {}, "Options", 0); info.addDefaultKeypress ('5', 0); info.setTicked (std::abs (arrange.view.gridBeats - 0.125) < 1e-6); break;
+            case Cmd::gridBar:        info.setInfo ("Grid 1 bar", {}, "Options", 0); info.addDefaultKeypress ('\'', 0); info.setTicked (std::abs (arrange.view.gridBeats - 4.0) < 1e-6); break;
+            case Cmd::grid1_64:       info.setInfo ("Grid 1/64", {}, "Options", 0); info.addDefaultKeypress ('6', 0); info.setTicked (std::abs (arrange.view.gridBeats - 0.0625) < 1e-6); break;
+            case Cmd::grid1_128:      info.setInfo ("Grid 1/128", {}, "Options", 0); info.addDefaultKeypress ('7', 0); info.setTicked (std::abs (arrange.view.gridBeats - 0.03125) < 1e-6); break;
             case Cmd::toggleTheme:    info.setInfo ("Switch Theme", {}, "View", 0); info.addDefaultKeypress ('t', cmdK | alt); break;
             case Cmd::addMarker:      info.setInfo ("Insert Marker", {}, "Insert", 0); info.addDefaultKeypress ('m', cmdK | alt); break;
             case Cmd::quickActions:   info.setInfo (String (juce::CharPointer_UTF8 ("Quick Actions\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('q', ModifierKeys::ctrlModifier); break;
@@ -7270,7 +7510,7 @@ public:
             case Cmd::prevGridLine:   info.setInfo ("Move Cursor to Previous Grid Line", {}, "Transport", 0); info.addDefaultKeypress ('-', 0); info.addDefaultKeypress (K::numberPadSubtract, 0); break;
             case Cmd::editInMelodyne: info.setInfo ("Edit in Melodyne (ARA)", {}, "Item", 0); info.addDefaultKeypress ('m', cmdK); break;
             case Cmd::removeMelodyne: info.setInfo ("Remove Melodyne from Clip", {}, "Item", 0); break;
-            case Cmd::toggleAutoScroll: info.setInfo ("Follow Playhead", {}, "View", 0); info.addDefaultKeypress ('f', 0); break;
+            case Cmd::toggleAutoScroll: info.setInfo ("Follow Playhead", {}, "View", 0); info.addDefaultKeypress ('f', 0); info.setTicked (arrange.view.autoScroll); break;
             case Cmd::collectMedia:   info.setInfo (String (juce::CharPointer_UTF8 ("Collect Media into Project Folder\xe2\x80\xa6")), "Copies every audio file the project uses from elsewhere into its Audio folder", "File", 0); break;
             case Cmd::exportMidi:     info.setInfo (String (juce::CharPointer_UTF8 ("Export MIDI\xe2\x80\xa6")), "The selected MIDI clips (or every MIDI clip) as a standard MIDI file", "File", 0); break;
             case Cmd::saveTrackTemplate: info.setInfo (String (juce::CharPointer_UTF8 ("Save Track as Template\xe2\x80\xa6")), "The selected track with its plugins, sends and settings (no clips)", "Track", 0); break;
@@ -7278,7 +7518,7 @@ public:
             case Cmd::bounceInPlace:  info.setInfo ("Bounce in Place", "The selected clips (or track) with its plugins become audio on a new track; the original is muted", "Item", 0); info.addDefaultKeypress ('b', cmdK | alt); break;
             case Cmd::toggleFlex:     info.setInfo ("Flex Time (stretch markers on the waveform)", "Click a word on the waveform and drag it onto the beat: only that part stretches", "Item", 0);
                                       info.setTicked (Settings::get().getBoolValue ("flexView", false)); info.addDefaultKeypress ('f', ModifierKeys::commandModifier); break;
-            case Cmd::monoMaster:     info.setInfo ("Master Mono", {}, "Options", 0); info.addDefaultKeypress ('m', sh); break;
+            case Cmd::monoMaster:     info.setInfo ("Master Mono", {}, "Options", 0); info.addDefaultKeypress ('m', sh); info.setTicked (MonitorPlugin::mono.load()); break;
             default: break;
         }
     }

@@ -45,6 +45,7 @@ public:
         *aliveFlag = false;
         cancelQuickLook (false);
         soloSends = nullptr;
+        idleTracks = nullptr;
         engine.getDeviceManager().deviceManager.removeChangeListener (&deviceListener);
         if (edit != nullptr)
         {
@@ -708,6 +709,7 @@ private:
         }
 
         soloSends = nullptr;
+        idleTracks = nullptr;
         autoFades = nullptr;
         selectedTrack = nullptr;
         midiTarget = {};
@@ -746,6 +748,7 @@ private:
         edit->playInStopEnabled = true;
         edit->getTransport().ensureContextAllocated();
         soloSends = std::make_unique<SoloSends> (*edit);
+        idleTracks = std::make_unique<IdleTracks> (*edit);
         autoFades = std::make_unique<AutoFades> (*edit);
 
         // make every track hear the inputs it is armed to
@@ -778,9 +781,27 @@ private:
             MessageManager::callAsync ([self, clip]
             {
                 if (self == nullptr || ! clip.getParent().isValid()) return;
-                for (auto id : { te::IDs::fadeIn, te::IDs::fadeOut })
-                    if ((double) clip.getProperty (id, 0.0) <= 0.0)
-                        const_cast<ValueTree&> (clip).setProperty (id, 0.005, nullptr);
+                // a cut is not a new edge: the two halves of a clip that was split play on without a break, so the
+                // cut point gets no fade (a fade out + in there was a short dip at every cut - heard as a tiny pause)
+                bool joinedBefore = false, joinedAfter = false;
+                {
+                    auto startOf  = [] (const ValueTree& v) { return (double) v.getProperty (te::IDs::start, 0.0); };
+                    auto endOf    = [&] (const ValueTree& v) { return startOf (v) + (double) v.getProperty (te::IDs::length, 0.0); };
+                    auto originOf = [&] (const ValueTree& v) { return startOf (v) - (double) v.getProperty (te::IDs::offset, 0.0) / jmax (1.0e-6, (double) v.getProperty (te::IDs::speed, 1.0)); };
+                    auto parent = clip.getParent();
+                    for (int i = 0; i < parent.getNumChildren(); ++i)
+                    {
+                        auto o = parent.getChild (i);
+                        if (o == clip || ! o.hasType (te::IDs::AUDIOCLIP)) continue;
+                        if (o.getProperty (te::IDs::source) != clip.getProperty (te::IDs::source)) continue;
+                        if ((double) o.getProperty (te::IDs::speed, 1.0) != (double) clip.getProperty (te::IDs::speed, 1.0)) continue;
+                        if (std::abs (originOf (o) - originOf (clip)) > 1.0e-4) continue;
+                        if (std::abs (endOf (o) - startOf (clip)) < 1.0e-4) joinedBefore = true;
+                        if (std::abs (startOf (o) - endOf (clip)) < 1.0e-4) joinedAfter = true;
+                    }
+                }
+                if (! joinedBefore && (double) clip.getProperty (te::IDs::fadeIn, 0.0) <= 0.0)  const_cast<ValueTree&> (clip).setProperty (te::IDs::fadeIn, 0.005, nullptr);
+                if (! joinedAfter && (double) clip.getProperty (te::IDs::fadeOut, 0.0) <= 0.0) const_cast<ValueTree&> (clip).setProperty (te::IDs::fadeOut, 0.005, nullptr);
             });
         }
     };
@@ -851,6 +872,97 @@ private:
         }
     };
     std::unique_ptr<SoloSends> soloSends;
+
+    //==============================================================================
+    // Smart CPU: a track that cannot make a sound - no clips (arrange or clip slots), no input / record target, no
+    // automation, and no send coming in from a track that is awake - leaves the audio engine (its plugins use no CPU).
+    // It wakes as soon as it gets any of these (at once, also while playing); it only goes to sleep while the transport
+    // is stopped, so playback never changes under you. Tracks the user switched off, folders and the master are left
+    // alone. Marked "maxIdleSleep" (no undo step) so only our own are woken. Settings > Performance > "Idle tracks sleep".
+    struct IdleTracks : private ValueTree::Listener, private AsyncUpdater, private Timer
+    {
+        explicit IdleTracks (te::Edit& e) : edit (e) { edit.state.addListener (this); triggerAsyncUpdate(); startTimer (1000); }
+        ~IdleTracks() override { edit.state.removeListener (this); }
+
+        te::Edit& edit;
+        static inline const Identifier sleepID { "maxIdleSleep" };
+        int changes = 0;                                       // (tests)
+
+        void valueTreePropertyChanged (ValueTree&, const Identifier& i) override
+        {
+            if (i == te::IDs::busNum || i == te::IDs::enabled || i == Identifier ("maxTrackOff"))
+                triggerAsyncUpdate();
+        }
+        void valueTreeChildAdded (ValueTree&, ValueTree&) override { triggerAsyncUpdate(); }
+        void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { triggerAsyncUpdate(); }
+        void timerCallback() override { handleAsyncUpdate(); }
+
+        static bool hasContent (te::AudioTrack& t)
+        {
+            if (! t.getClips().isEmpty()) return true;
+            for (auto* slot : t.getClipSlotList().getClipSlots()) if (slot->getClip() != nullptr) return true;
+            for (auto* p : t.pluginList)
+                if (p->isAutomationNeeded()) return true;      // (an automated generator / filter sweep may sound)
+            return false;
+        }
+
+        void handleAsyncUpdate() override
+        {
+            if (edit.isLoading()) return;
+            const bool on = Prefs::flag ("perf.sleepIdle");
+            auto tracks = te::getAudioTracks (edit);
+            std::set<te::AudioTrack*> awake;
+            if (on)
+            {
+                for (auto* t : tracks) if (hasContent (*t)) awake.insert (t);
+                for (auto* in : edit.getAllInputDevices())
+                    for (auto id : in->getTargets())
+                        for (auto* t : tracks) if (t->itemID == id) awake.insert (t);
+                // a bus is awake when an awake track sends to it (and so on down a chain of buses)
+                for (bool grew = true; grew;)
+                {
+                    grew = false;
+                    std::set<int> buses;
+                    for (auto* t : awake)
+                        for (auto* p : t->pluginList)
+                            if (auto snd = dynamic_cast<te::AuxSendPlugin*> (p); snd != nullptr && snd->isEnabled()) buses.insert (snd->getBusNumber());
+                    for (auto* t : tracks)
+                    {
+                        if (awake.count (t) > 0) continue;
+                        for (auto* p : t->pluginList)
+                            if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p); r != nullptr && buses.count (r->busNumber.get()) > 0) { awake.insert (t); grew = true; break; }
+                    }
+                }
+            }
+            const bool stopped = ! edit.getTransport().isPlaying() && ! edit.getTransport().isRecording();
+            bool changed = false;
+            for (auto* t : tracks)
+            {
+                const bool mine = (bool) t->state.getProperty (sleepID, false);
+                const bool userOff = (bool) t->state.getProperty ("maxTrackOff", false);
+                const bool shouldSleep = on && ! userOff && awake.count (t) == 0;
+                if (shouldSleep && ! mine && stopped && t->isProcessing (false))
+                {
+                    t->state.setProperty (sleepID, true, nullptr);
+                    t->state.setProperty (te::IDs::process, false, nullptr);
+                    changed = true;
+                }
+                else if (! shouldSleep && mine)
+                {
+                    t->state.removeProperty (sleepID, nullptr);
+                    if (! userOff) t->state.setProperty (te::IDs::process, true, nullptr);
+                    changed = true;
+                }
+            }
+            if (changed) { ++changes; edit.restartPlayback(); }
+        }
+
+        int sleeping() const { int n = 0; for (auto* t : te::getAudioTracks (edit)) if ((bool) t->state.getProperty (sleepID, false)) ++n; return n; }
+    };
+public:
+    int sleepingTracks() const { return idleTracks != nullptr ? idleTracks->sleeping() : -1; }
+private:
+    std::unique_ptr<IdleTracks> idleTracks;
 
     bool writeTo (const File& f, bool markAsSaved, const Preview& preview = {})
     {

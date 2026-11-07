@@ -59,3 +59,14 @@ TEST_CASE ("breaths: candidates between phrases, lowered softly, never removed",
     CHECK (back->breathGain (br[1]) == Approx (-12.0));
     WARN ("breath mechanics checked");
 }
+
+TEST_CASE ("the breath model built in (trained on the user's vocals) loads and uses the same units as the detector")
+{
+    mspitch::BreathModel m;
+    REQUIRE (m.loadBuiltIn());
+    REQUIRE (m.valid());
+    CHECK (m.trainedOn.find ("40 files") != std::string::npos);
+    // the centroid feature is in kHz in vec(): its mean must be a few kHz, not thousandths (a unit mix-up once)
+    CHECK (m.mean[4] > 0.5);
+    CHECK (m.mean[4] < 12.0);
+}

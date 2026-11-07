@@ -2370,7 +2370,34 @@ void WaveNodeRealTime::replaceStateIfPossible (NodeGraph* nodeGraphToReplace)
     assert (getNodeProperties().nodeID == (size_t) editItemID.getRawID());
 
     if (auto oldWaveNode = findNodeWithID<WaveNodeRealTime> (*nodeGraphToReplace, (size_t) editItemID.getRawID()))
+    {
         replaceStateIfPossible (*oldWaveNode);
+        return;
+    }
+
+    // Max Studio: a clip that is new to the graph but plays what an old clip was playing there (the right half of a
+    // clip cut while it plays: the same file, mapped to the same times, and the old clip covered this clip's start).
+    // Its first block fades in from the old clip's last output sample instead of from zero - from zero was a click /
+    // tiny drop at every cut during play.
+    if (! isOfflineRender)
+    {
+        auto sameMapping = [this] (const WaveNodeRealTime& o)
+        {
+            if (std::abs (o.speedRatio - speedRatio) > 1.0e-9) return false;
+            const bool byTime = o.editPositionTime.getStart() <= editPositionTime.getStart() && editPositionTime.getStart() < o.editPositionTime.getEnd()
+                                 && std::abs (((o.editPositionTime.getStart() - o.offsetTime) - (editPositionTime.getStart() - offsetTime)).inSeconds()) < 1.0e-4;
+            const bool byBeats = o.editPositionBeats.getStart() <= editPositionBeats.getStart() && editPositionBeats.getStart() < o.editPositionBeats.getEnd()
+                                 && std::abs (((o.editPositionBeats.getStart() - o.offsetBeats) - (editPositionBeats.getStart() - offsetBeats)).inBeats()) < 1.0e-6;
+            return byTime || byBeats;
+        };
+        for (auto& n : nodeGraphToReplace->sortedNodes)
+            if (auto other = dynamic_cast<WaveNodeRealTime*> (n.node))
+                if (other != this && other->channelState != nullptr && other->audioFile.getHash() == audioFile.getHash() && sameMapping (*other))
+                {
+                    channelState = std::make_shared<std::vector<float>> (*other->channelState);   // a copy: both nodes keep their own
+                    break;
+                }
+    }
 }
 
 void WaveNodeRealTime::replaceStateIfPossible (WaveNodeRealTime& other)

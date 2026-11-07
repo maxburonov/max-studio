@@ -306,6 +306,10 @@ namespace Prefs
             add (d);
         }
         {
+            add (toggle ("perf.sleepIdle", "Performance", "Audio engine", "Idle tracks sleep (save CPU)",
+                         "A track with no clips, no input and no send coming in leaves the audio engine until it gets one", true));
+        }
+        {
             auto d = toggle ("perf.dropBypassed", "Performance", "Audio engine", "Bypassed plugins use no CPU", "They leave the audio graph (switching bypass can click once)", false);
             d.restart = true;
             add (d);

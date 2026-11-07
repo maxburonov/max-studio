@@ -1800,8 +1800,9 @@ private:
     {
         static const mspitch::BreathModel m = []
         {
+            // a model file in the app's data folder wins (a newer training); else the one built in (the user's vocals)
             mspitch::BreathModel x;
-            x.load (Settings::appDataDir().getChildFile ("breath-model.json").getFullPathName().toStdString());
+            if (! x.load (Settings::appDataDir().getChildFile ("breath-model.json").getFullPathName().toStdString())) x.loadBuiltIn();
             return x;
         }();
         return m.valid() ? &m : nullptr;

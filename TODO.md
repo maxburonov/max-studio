@@ -342,7 +342,14 @@
      2b. [x] (foydalanuvchi: "Boshla", 2026-11-07) Pitch shift: B yo'li (PSOLA + spektral envelope), keyin A yo'li (WORLD tipi, litsenziya tekshiruvi) — klip keshlangan faylga render, Original / Edited / A/B.
      2c. [x] (boshlandi 2026-11-07, foydalanuvchi uxlayotganda: "to'xtama") O'z neyron F0 modelimiz: PyTorch, sintetik ma'lumotda o'qitish, ONNX, pYIN bilan solishtirish.
      2d. Ko'r tinglash testi (A va B), qaror.
-153. [ ] Nafas nazorati (Breath Control): aniqlash (qoida -> foydalanuvchi vokallarida o'qitilgan model, faqat uning vokallari), F7 Breath, hech qachon to'liq o'chirmaydi (eng ko'pi -24 dB), yumshoq o'tish, tabiiylik.
+160. [x] Smart CPU: ishlatilmayotgan trek (klip yo'q, kirish yo'q, uyg'oq trekdan send kelmaydi, avtomatsiya yo'q) audio dvigateldan chiqadi; biror narsa kelsa darhol uyg'onadi; faqat transport to'xtaganda uxlaydi. Settings > Performance > Idle tracks sleep.
+159. [x] Master (va tanlanmagan trek) pluginini birinchi bosishda ochish.
+158. [x] Render: format nomi faqat 'MP3'; Rendering oynasi chiqqanda sozlamalar oynasi yopiladi, render tugagach render oynasi ham yopiladi.
+157. [x] Play paytida kesganda kichik pauza: (1) kesilgan joyga 5 ms avto-fade qo'yilardi -> kesilgan joyga fade qo'yilmaydi; (2) yangi bo'lak 0 dan fade-in bilan boshlanardi -> eski bo'lakning oxirgi namunasidan davom etadi (Tracktion WaveNode). O'lchandi (splitgap).
+156. [x] Yiqilish 12:14: marquee + Delete (klip ro'yxati aylanayotganda o'chirilardi).
+155. [x] Send balandligi: boshqa DAW'da reverb send -20 dB baland eshitilardi, bizda -12 dB da ham kam (reverb va delay mix 100%). Send yo'lini o'lchash (mono/stereo manba), Max Verb wet darajasi, sababni topib tuzatish.
+154. [x] Plagin oynasi shapkasi plagin kengligiga moslashsin (ixcham); View menyusida Scroll in Play kabi yoqilgan/o'chiqligi ko'rinmaydigan joylar (belgi) — hammasini tuzatish.
+153. [ ] (2-qism bajarildi: 40 vokal tahlili, model o'qitildi, ilovaga qurildi; inson belgilari bilan aniqlik tekshiruvi qoldi) Nafas nazorati (Breath Control): aniqlash (qoida -> foydalanuvchi vokallarida o'qitilgan model, faqat uning vokallari), F7 Breath, hech qachon to'liq o'chirmaydi (eng ko'pi -24 dB), yumshoq o'tish, tabiiylik.
 152. [x] Render: MP3 jim xato beradi (fayl chiqmaydi) -> LAME 4.0 (LGPL, foydalanuvchi bergan) ilova ichida libmp3lame.dylib sifatida; xato bo'lsa WAV saqlanadi, xabar ko'rsatiladi.
 151. [ ] Pitch: Reference Singer (TZ FR-5.3/5.4/5.5; 15.3 #5 DTW) — reference audio import, pYIN, DTW bilan vaqt/ibora moslash, reference egri kanvasda, nota markazlari farqi, shubhali joylarni foydalanuvchi tasdiqlaydi, yaqinlashish darajasi 0-100% faqat tanlangan notalarga. Foydalanuvchi: jadval bo'yicha — 2b, 2c, 2d dan keyin.
 150. [x] Pitch (2b): sibilantlar nazorati kuchli (aniqlash, himoya, F8 Sibilant dB), ekstremal o'zgarishda tabiiylik (±2400 c gacha o'lchov, HNR).

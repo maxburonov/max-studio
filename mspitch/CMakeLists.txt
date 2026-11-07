@@ -22,7 +22,7 @@ mspitch_lib(mspitch_core core/src/Units.cpp core/src/WavIO.cpp core/src/Synth.cp
 target_include_directories(mspitch_core PUBLIC ${MSPITCH_THIRD_PARTY})          # nlohmann/json (MIT)
 
 set(MSPITCH_DIR analysis)
-mspitch_lib(mspitch_analysis analysis/src/PYin.cpp analysis/src/Evaluate.cpp analysis/src/Notes.cpp analysis/src/Quality.cpp analysis/src/Sibilants.cpp analysis/src/Breaths.cpp)
+mspitch_lib(mspitch_analysis analysis/src/PYin.cpp analysis/src/Evaluate.cpp analysis/src/Notes.cpp analysis/src/Quality.cpp analysis/src/Sibilants.cpp analysis/src/Breaths.cpp analysis/src/BreathModelBuiltIn.cpp)
 target_include_directories(mspitch_analysis PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)   # pocketfft (BSD-3)
 target_link_libraries(mspitch_analysis PUBLIC mspitch_core)
 

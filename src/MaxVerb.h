@@ -207,7 +207,12 @@ namespace MaxVerb
             const bool stereoIn = nch > 1;
             float* L = ch[0]; float* R = stereoIn ? ch[1] : ch[0];
             const float mix = jlimit (0.0f, 1.0f, s.mix);
-            const float dryG = std::cos (mix * MathConstants<float>::halfPi), wetG = std::sin (mix * MathConstants<float>::halfPi);
+            // the wet level: each character brought to the input's level at 100 % wet (measured with steady white
+            // noise at the default settings - sendlevel hook: before this the wet came out 5.8 - 10.7 dB under the
+            // input, so a send had to be about 8 dB higher than in other hosts for the same amount of reverb)
+            static constexpr float makeupDb[numModes] = { 5.77f, 7.40f, 8.94f, 7.41f, 8.73f, 10.74f, 10.40f };
+            const float makeup = Decibels::decibelsToGain (makeupDb[jlimit (0, numModes - 1, s.mode)]);
+            const float dryG = std::cos (mix * MathConstants<float>::halfPi), wetG = std::sin (mix * MathConstants<float>::halfPi) * makeup;
             const float outG = Decibels::decibelsToGain (s.outputDb);
             const float erG = s.early * character.erLevel * 1.4f, tailG = (1.0f - 0.6f * s.early);
             const float diff = jlimit (0.0f, 0.82f, s.diffusion * character.diffusion * 0.82f);

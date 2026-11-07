@@ -5,6 +5,7 @@
 #include <cmath>
 #include <complex>
 #include <fstream>
+#include <sstream>
 
 namespace mspitch
 {
@@ -50,7 +51,13 @@ namespace mspitch
     bool BreathModel::load (const std::string& path)
     {
         std::ifstream f (path); if (! f) return false;
-        auto j = nlohmann::json::parse (f, nullptr, false);
+        std::stringstream ss; ss << f.rdbuf();
+        return loadFromText (ss.str());
+    }
+
+    bool BreathModel::loadFromText (const std::string& text)
+    {
+        auto j = nlohmann::json::parse (text, nullptr, false);
         if (j.is_discarded() || j.value ("format", std::string()) != "mspitch-breath-model") return false;
         w = j["w"].get<std::vector<double>>(); b = j["b"]; mean = j["mean"].get<std::vector<double>>(); sd = j["sd"].get<std::vector<double>>();
         trainedOn = j.value ("trainedOn", std::string());
