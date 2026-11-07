@@ -58,7 +58,18 @@ public:
         selectedTrack = nullptr;   // must let go of the track before the edit goes (else its clips outlive the edit)
         lockFile.deleteFile();     // a clean quit: never offer recovery for it next time
         MaxUIBehaviour::focusedEdit = nullptr;
-        edit = nullptr;     // clean exit
+        // A Quick Look render job (the sound made after a save) keeps a play graph that holds the edit's tracks, and the
+        // engine deletes such jobs only in ~Engine - after the edit was gone: quitting after a save crashed (10:58,
+        // ~AudioTrack from RenderManager::cleanUp). Its deletion can't be waited for here (the message loop has ended),
+        // so when one was made the edit is let go without deleting it: the process ends anyway, the job's tracks then
+        // still have their edit, and nothing is left half-destroyed.
+        if (qlEverStarted && SystemStats::getEnvironmentVariable ("MAXSTUDIO_TEST_OLD_QUIT", {}).isEmpty())
+        {
+            edit->getTransport().freePlaybackContext();
+            [[maybe_unused]] auto* keep = edit.release();
+        }
+        else
+            edit = nullptr;     // clean exit
     }
 
     std::atomic<int> writesPending { 0 };
@@ -444,6 +455,7 @@ public:
     bool qlPending = false;
     double qlQueuedAt = 0, qlLastMade = -1.0e9;
     te::RenderManager::Job::Ptr qlJob;
+    bool qlEverStarted = false;                 // (see ~Project)
 
     bool quickLookBusy() const { return qlJob != nullptr; }
 
@@ -487,6 +499,7 @@ public:
         p.usePlugins = true;
         p.useMasterPlugins = true;
         qlJob = te::EditRenderJob::getOrCreateRenderJob (engine, p, false, false, false);
+        if (qlJob != nullptr) qlEverStarted = true;
         if (qlJob != nullptr) qlJob->addListener (this);
         qlLog (qlJob != nullptr ? "making " + String (jmin (30.0, len), 1) + " s of the mix" : String ("the render could not start"));
     }
@@ -716,6 +729,13 @@ private:
         patterns = nullptr;
         selection = nullptr;
         MaxUIBehaviour::focusedEdit = nullptr;
+        // (the old edit is kept, not deleted, when a Quick Look render job was made for it - see ~Project)
+        if (edit != nullptr && qlEverStarted)
+        {
+            edit->getTransport().freePlaybackContext();
+            [[maybe_unused]] auto* keep = edit.release();
+            qlEverStarted = false;
+        }
         edit = std::move (newEdit);
         ++editSerial;
         MaxUIBehaviour::focusedEdit = edit.get();

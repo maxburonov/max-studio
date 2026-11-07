@@ -1555,6 +1555,14 @@ public:
                         });
                     });
                 });
+                // qlquit: save, let the Quick Look sound start rendering, then quit (10:58: quitting after a save crashed)
+                static bool qlqDone = false; if (shot.contains ("qlquit") && ! qlqDone && (qlqDone = true)) Timer::callAfterDelay (1500, [this]
+                {
+                    auto f = File ("/tmp/qlquit/test.maxs"); f.getParentDirectory().createDirectory(); f.deleteFile();
+                    std::cout << "QLQUIT saved " << (int) project.saveAs (f) << std::endl;
+                    Timer::callAfterDelay (2000, [] { std::cout << "QLQUIT quitting" << std::endl; JUCEApplication::getInstance()->systemRequestedQuit(); });
+                });
+                static bool dragDone = false; if (shot.contains ("dragtest") && ! dragDone && (dragDone = true)) Timer::callAfterDelay (1500, [this] { arrange.debugDragTest(); });
                 // pluginwNNN: the plugin window made NNN px wide (the compact header), at the top left
                 if (shot.contains ("pluginw")) Timer::callAfterDelay (2600, [shot]
                 {

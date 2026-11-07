@@ -1853,11 +1853,18 @@ public:
             showFxChipMenu();
             return;
         }
-        if (e.mods.isCommandDown()) sel.addToSelection (clip.get());
-        else if (! sel.isSelected (clip.get())) sel.selectOnly (clip.get());
+        // Shift / Cmd + click: add to the selection (or take it out again on release, if it was in and nothing was dragged)
+        wasSelectedAtDown = sel.isSelected (clip.get());
+        if ((e.mods.isCommandDown() || e.mods.isShiftDown()) && ! e.mods.isPopupMenu()) sel.addToSelection (clip.get());
+        else if (! wasSelectedAtDown) sel.selectOnly (clip.get());
         if (auto t = clip->getTrack()) project.selectTrack (t);
 
         startPos = clip->getPosition();
+        // every selected clip moves together (time and track)
+        group.clear();
+        for (auto c : sel.getItemsOfType<te::Clip>())
+            if (c != clip.get()) group.push_back ({ te::Clip::Ptr (c), c->getPosition() });
+        trackDelta = 0;
 
         // take envelope editing (Vol / Pan / Pitch line over the clip)
         if (Take::shown (*clip) != Take::Kind::none && ! e.mods.isPopupMenu() && e.x > 7 && e.x < getWidth() - 7)
@@ -2016,10 +2023,19 @@ public:
             }
             case Mode::move:
             {
-                auto newStart = snapped (startPos.getStart().inSeconds() + delta);
-                clip->setStart (te::TimePosition::fromSeconds (jmax (0.0, newStart)), false, true);
-                // vertical: move to another track
-                if (onMoveToTrackAt) onMoveToTrackAt (*clip, e.getEventRelativeTo (getParentComponent()->getParentComponent()).y);
+                if (e.getDistanceFromDragStart() < 4 && ! moved) return;
+                if (! moved) { moved = true; project.getEdit().getUndoManager().beginNewTransaction ("Move clips"); }
+                // the clicked clip follows the grid; the others keep their distance to it (none goes before 0)
+                auto newStart = jmax (0.0, snapped (startPos.getStart().inSeconds() + delta));
+                auto shift = newStart - startPos.getStart().inSeconds();
+                for (auto& g : group) shift = jmax (shift, -g.second.getStart().inSeconds());
+                clip->setStart (te::TimePosition::fromSeconds (startPos.getStart().inSeconds() + shift), false, true);
+                for (auto& g : group)
+                    if (g.first != nullptr) g.first->setStart (te::TimePosition::fromSeconds (g.second.getStart().inSeconds() + shift), false, true);
+                // vertical: which track it lands on is shown while dragging; the clips change track on release
+                // (moving them during the drag took the clip view away under the mouse and the drag stopped)
+                if (onTrackDelta) trackDelta = onTrackDelta (*clip, e.getScreenY());
+                if (onTrackPreview) onTrackPreview (allMoving(), trackDelta);
                 break;
             }
             case Mode::stretchEnd:
@@ -2167,6 +2183,14 @@ public:
     {
         // a plain click on a clip (no drag): it alone is selected. While stopped the playhead also goes there
         // (the start point); while playing it doesn't jump - locating during playback is the ruler's job
+        if (mode == Mode::move && moved)
+        {
+            if (onTrackPreview) onTrackPreview ({}, 0);
+            if (trackDelta != 0 && onMoveByTracks) { auto clips = allMoving(); auto d = trackDelta; MessageManager::callAsync ([f = onMoveByTracks, clips, d] { f (clips, d); }); }
+        }
+        // Shift / Cmd click on a clip that was selected: out of the selection
+        if (mode == Mode::move && ! moved && wasSelectedAtDown && (e.mods.isCommandDown() || e.mods.isShiftDown()) && ! e.mods.isPopupMenu())
+            project.getSelection().deselect (clip.get());
         if (mode == Mode::move && e.getDistanceFromDragStart() < 4 && ! e.mods.isAnyModifierKeyDown() && ! e.mods.isPopupMenu()
             && e.getNumberOfClicks() == 1)
         {
@@ -2200,7 +2224,7 @@ public:
             project.getEdit().state.removeProperty ("maxMarqueeStart", nullptr);
             if (auto* lane = getParentComponent()) lane->repaint();
         }
-        slipping = false; mode = Mode::none; envDrag = -1; warpDrag = -1; neighbour = nullptr; repaint();
+        slipping = false; mode = Mode::none; envDrag = -1; warpDrag = -1; neighbour = nullptr; moved = false; group.clear(); trackDelta = 0; repaint();
     }
 
     void mouseMove (const MouseEvent& e) override
@@ -2258,6 +2282,12 @@ public:
     std::function<void()> onChanged;
     std::function<void (te::Clip&)> onOpen;
     std::function<void (te::Clip&, int y)> onMoveToTrackAt;
+    // moving clips to other tracks: how many tracks down (up < 0) the pointer is; a preview while dragging; the move
+    std::function<int (te::Clip&, int screenY)> onTrackDelta;
+    std::function<void (Array<te::Clip::Ptr>, int)> onTrackPreview, onMoveByTracks;
+    int debugMode() const { return (int) mode; }
+    int debugDelta() const { return trackDelta; }
+    Array<te::Clip::Ptr> allMoving() const { Array<te::Clip::Ptr> a; a.add (clip); for (auto& g : group) if (g.first != nullptr) a.add (g.first); return a; }
     std::function<void (te::Clip&)> onShowProperties;
     std::function<void (te::Clip&)> onAddClipFx;
     std::function<void (te::Clip&)> onCompTakes;
@@ -2270,6 +2300,9 @@ private:
     int lastCachedH = 0;           // the height the cache was made for (-1: make it again now)
     uint32 resizeStamp = 0;
     te::ClipPosition startPos;
+    std::vector<std::pair<te::Clip::Ptr, te::ClipPosition>> group;     // the other selected clips, moved along
+    int trackDelta = 0;
+    bool moved = false, wasSelectedAtDown = false;
     enum class Mode { none, move, trimStart, trimEnd, slip, envelope, select, fadeIn, fadeOut, crossfade, warp, stretchEnd, stretchStart } mode = Mode::none;
     int warpDrag = -1;
     double warpDragStart = 0.0;          // the dragged marker's place on the timeline when the drag began
@@ -2588,7 +2621,9 @@ private:
         // lower half, at the ends: trim
         if (p.x > w - edge) return Zone::trimEnd;
         if (p.x < edge) return Zone::trimStart;
-        if (p.y > titleHeight() && p.y < h * 0.5f) return Zone::select;
+        // a thin band under the name: a time range inside the clip; the rest of the clip moves it (moving is the
+        // usual job, so it gets most of the clip)
+        if (h > 44.0f && p.y > titleHeight() && p.y < titleHeight() + jmin (14.0f, h * 0.2f)) return Zone::select;
         return Zone::grab;
     }
 
@@ -3344,9 +3379,11 @@ public:
                 if (cv == nullptr)
                 {
                     cv = new ClipView (project, view, c);
-                    if (configureClip) configureClip (*cv);
                     addAndMakeVisible (cv);
                 }
+                // (every time: a lane makes its first clip views before the arrange window has given it configureClip -
+                // those clips had no callbacks, so dragging them to another track did nothing)
+                if (configureClip) configureClip (*cv);
                 clips.add (cv);
             }
         old.clear();
@@ -3393,8 +3430,12 @@ public:
     double drawA = -1, drawB = -1;
     bool canDrawMidi() const { return dynamic_cast<te::AudioTrack*> (track.get()) != nullptr && TrackHelpers::roleOf (*track) != "bus"; }
 
+    std::function<void (Rectangle<int>, bool additive, bool done)> onBand;
+    bool banding = false;
+
     void mouseUp (const MouseEvent&) override
     {
+        if (banding) { banding = false; if (onBand) onBand ({}, false, true); return; }
         if (drawA < 0) return;
         auto a = jmin (drawA, drawB), b = jmax (drawA, drawB);
         drawA = drawB = -1;
@@ -3426,6 +3467,16 @@ public:
             repaint();
             return;
         }
+        // a plain drag on empty space: the rubber band (selects the clips it touches);
+        // ⌥ (Option) + drag: a time range across the tracks (for cutting / deleting / looping a section)
+        if (! e.mods.isAltDown() && onBand)
+        {
+            onBand (Rectangle<int>::leftTopRightBottom (jmin (e.getMouseDownScreenX(), e.getScreenX()), jmin (e.getMouseDownScreenY(), e.getScreenY()),
+                                                        jmax (e.getMouseDownScreenX(), e.getScreenX()) + 1, jmax (e.getMouseDownScreenY(), e.getScreenY()) + 1),
+                    e.mods.isShiftDown() || e.mods.isCommandDown(), false);
+            banding = true;
+            return;
+        }
         auto a = snappedSec (e.getMouseDownX()), b = snappedSec (e.x);
         view.marqueeStart = jmin (a, b);
         view.marqueeEnd = jmax (a, b);
@@ -3442,9 +3493,10 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         drawA = drawB = -1;
+        banding = false;
         setMouseCursor (MouseCursor::NormalCursor);
         project.selectTrack (track.get());
-        project.getSelection().deselectAll();
+        if (! (e.mods.isShiftDown() || e.mods.isCommandDown())) project.getSelection().deselectAll();
         if (view.hasMarquee())
         {
             view.clearMarquee();
@@ -4384,24 +4436,139 @@ public:
                 }
                 return out;
             };
+            l->onBand = [this] (Rectangle<int> r, bool add, bool done) { bandSelect (r, add, done); };
             l->configureClip = [this] (ClipView& cv)
             {
                 cv.onOpen = [this] (te::Clip& c) { if (onOpenClip) onOpenClip (c); };
                 cv.onShowProperties = [this] (te::Clip& c) { if (onClipProperties) onClipProperties (c); };
                 cv.onAddClipFx = [this] (te::Clip& c) { if (onAddClipFx) onAddClipFx (c); };
                 cv.onCompTakes = [this] (te::Clip& c) { if (onCompTakes) onCompTakes (c); };
-                cv.onMoveToTrackAt = [this] (te::Clip& c, int y)
+                cv.onTrackDelta = [this] (te::Clip& c, int screenY)
                 {
-                    if (auto t = dynamic_cast<te::ClipTrack*> (trackAtY (y)))
-                        if (t != c.getTrack() && dynamic_cast<te::AudioTrack*> (t) != nullptr)
-                            c.moveTo (*t);
+                    int from = laneIndexOf (c.getTrack()), to = -1;
+                    for (int i = 0; i < lanes.size(); ++i)
+                    {
+                        auto sb = lanes[i]->getScreenBounds();
+                        if (screenY >= sb.getY() && screenY < sb.getBottom()) { to = i; break; }
+                    }
+                    if (to < 0 && ! lanes.isEmpty()) to = screenY < lanes.getFirst()->getScreenY() ? 0 : lanes.size() - 1;
+                    return from < 0 || to < 0 ? 0 : to - from;
                 };
+                cv.onTrackPreview = [this] (Array<te::Clip::Ptr> clips, int delta) { showClipGhost (clips, delta); };
+                cv.onMoveByTracks = [this] (Array<te::Clip::Ptr> clips, int delta) { moveClipsByTracks (clips, delta); };
             };
             l->rebuild();
             laneArea.addAndMakeVisible (l);
         }
         oldHeaders.clear(); oldLanes.clear();      // tracks that are gone (or hidden in a closed folder)
         layoutTracks();
+    }
+
+    int laneIndexOf (const te::Track* t) const
+    {
+        for (int i = 0; i < lanes.size(); ++i) if (lanes[i]->getTrack() == t) return i;
+        return -1;
+    }
+    // the track a clip lands on, `delta` lanes away: an audio / instrument track (folders and the like are skipped over)
+    te::AudioTrack* landingTrack (const te::Track* from, int delta) const
+    {
+        int i = laneIndexOf (from);
+        if (i < 0) return nullptr;
+        int target = jlimit (0, lanes.size() - 1, i + delta);
+        const int step = delta > 0 ? 1 : -1;
+        for (int k = target; k >= 0 && k < lanes.size(); k += step)
+            if (auto at = dynamic_cast<te::AudioTrack*> (lanes[k]->getTrack())) return at;
+        for (int k = target - step; k >= 0 && k < lanes.size() && k != i; k -= step)
+            if (auto at = dynamic_cast<te::AudioTrack*> (lanes[k]->getTrack())) return at;
+        return nullptr;
+    }
+
+    // while clips are dragged up / down: their outlines on the tracks they will land on
+    struct ClipGhost : public Component
+    {
+        std::vector<Rectangle<int>> boxes;
+        void paint (Graphics& g) override
+        {
+            for (auto& b : boxes)
+            {
+                auto r = b.toFloat().reduced (0.5f);
+                g.setColour (P().accent.withAlpha (0.18f)); g.fillRoundedRectangle (r, 4.0f);
+                g.setColour (P().accent.withAlpha (0.9f));  g.drawRoundedRectangle (r, 4.0f, 1.5f);
+            }
+        }
+        bool hitTest (int, int) override { return false; }
+    } clipGhost;
+
+    void showClipGhost (const Array<te::Clip::Ptr>& clips, int delta)
+    {
+        clipGhost.boxes.clear();
+        if (delta != 0)
+            for (auto& c : clips)
+                if (auto* t = landingTrack (c->getTrack(), delta))
+                    if (auto li = laneIndexOf (t); li >= 0)
+                    {
+                        auto lb = lanes[li]->getBounds();
+                        auto pos = c->getPosition();
+                        auto x0 = (int) view.secToX (pos.getStart().inSeconds()), x1 = (int) view.secToX (pos.getEnd().inSeconds());
+                        clipGhost.boxes.push_back ({ x0, lb.getY() + 2, jmax (4, x1 - x0), lb.getHeight() - 4 });
+                    }
+        if (clipGhost.getParentComponent() == nullptr) laneArea.addAndMakeVisible (clipGhost);
+        clipGhost.setBounds (laneArea.getLocalBounds());
+        clipGhost.toFront (false);
+        clipGhost.setVisible (! clipGhost.boxes.empty());
+        clipGhost.repaint();
+    }
+
+    void moveClipsByTracks (const Array<te::Clip::Ptr>& clips, int delta)
+    {
+        // all or nothing in one undo step with the time move (the drag already began "Move clips")
+        for (auto& c : clips)
+            if (auto* t = landingTrack (c->getTrack(), delta); t != nullptr && t != c->getTrack())
+                c->moveTo (*t);
+        auto& sel = project.getSelection();
+        sel.deselectAll();
+        for (auto& c : clips) sel.addToSelection (c.get());
+    }
+
+    // rubber band: drag on empty lane space selects every clip the box touches (Shift / Cmd = add to the selection)
+    struct Band : public Component
+    {
+        void paint (Graphics& g) override
+        {
+            auto r = getLocalBounds().toFloat().reduced (0.5f);
+            g.setColour (P().accent.withAlpha (0.12f)); g.fillRect (r);
+            g.setColour (P().accent.withAlpha (0.8f));  g.drawRect (r, 1.0f);
+        }
+        bool hitTest (int, int) override { return false; }
+    } band;
+    Array<te::Clip*> bandBase;
+
+    void bandSelect (Rectangle<int> screenRect, bool additive, bool done)
+    {
+        auto& sel = project.getSelection();
+        if (done) { band.setVisible (false); bandBase.clear(); return; }
+        if (! band.isVisible())
+        {
+            bandBase.clear();
+            if (additive) for (auto c : sel.getItemsOfType<te::Clip>()) bandBase.add (c);
+        }
+        if (band.getParentComponent() == nullptr) laneArea.addAndMakeVisible (band);
+        band.setBounds (laneArea.getLocalArea (nullptr, screenRect));
+        band.toFront (false);
+        band.setVisible (true);
+        Array<te::Clip*> hit;
+        for (auto* l : lanes)
+            if (l->getScreenBounds().intersects (screenRect))
+                for (auto* cv : l->getClipViews())
+                    if (cv->getScreenBounds().intersects (screenRect)) hit.add (&cv->getClipRef());
+        // only when it changed (a selection change repaints a lot)
+        Array<te::Clip*> want (bandBase); for (auto* c : hit) want.addIfNotAlreadyThere (c);
+        auto now = sel.getItemsOfType<te::Clip>();
+        bool same = (int) now.size() == want.size();
+        for (auto c : now) if (! want.contains (c)) same = false;
+        if (same) return;
+        sel.deselectAll();
+        for (auto* c : want) sel.addToSelection (c);
     }
 
     // track reordering: a line shows where the dragged track(s) will land
@@ -4414,6 +4581,70 @@ public:
             g.fillEllipse (0.0f, getHeight() / 2.0f - 4.0f, 8.0f, 8.0f);
         }
     } dropLine;
+
+    // test (hook dragtest): a rubber band over two lanes, then a clip dragged one track down and released
+    void debugDragTest()
+    {
+        if (lanes.size() < 3) { std::cout << "DRAGTEST too few tracks" << std::endl; return; }
+        auto src = Desktop::getInstance().getMainMouseSource();
+        auto now = Time::getCurrentTime();
+        auto ev = [src, now] (Component* c, Point<int> p, Point<int> down, bool dragged, ModifierKeys mods = ModifierKeys (ModifierKeys::leftButtonModifier)) {
+            return MouseEvent (src, p.toFloat(), mods, 1.0f, 0, 0, 0, 0, c, c, now, down.toFloat(), now, 1, dragged); };
+        // 1) rubber band: from empty space right of the clips on lane A to the middle of lane B, back over the clips
+        int a = -1;
+        for (int i = 0; i + 1 < lanes.size() && a < 0; ++i)
+            if (lanes[i]->getClipViews().size() > 0 && lanes[i + 1]->getClipViews().size() > 0) a = i;
+        if (a < 0) { std::cout << "DRAGTEST no two lanes with clips" << std::endl; return; }
+        auto* la = lanes[a];
+        int right = 0; for (auto* cv : la->getClipViews()) right = jmax (right, cv->getRight());
+        auto down = Point<int> (right + 60, la->getHeight() / 2);
+        auto toScreenB = lanes[a + 1]->localPointToGlobal (Point<int> (right - 30, lanes[a + 1]->getHeight() / 2));
+        auto endInA = la->getLocalPoint (nullptr, toScreenB);
+        la->mouseDown (ev (la, down, down, false));
+        la->mouseDrag (ev (la, endInA, down, true));
+        la->mouseUp (ev (la, endInA, down, true));
+        auto selected = project.getSelection().getItemsOfType<te::Clip>();
+        String names; for (auto c : selected) names << c->getTrack()->getName() << ":" << String (c->getPosition().getStart().inSeconds(), 2) << " ";
+        std::cout << "DRAGTEST band selected " << (int) selected.size() << " clips: " << names << std::endl;
+        // 2) drag the first clip of lane A one lane down
+        auto* cv = la->getClipViews()[0];
+        te::Clip::Ptr moving (&cv->getClipRef());
+        auto from = moving->getTrack()->getName();
+        project.getSelection().deselectAll();
+        auto d0 = Point<int> (cv->getWidth() / 2, cv->getHeight() - 6);
+        auto targetScreen = lanes[a + 1]->localPointToGlobal (Point<int> (cv->getX() + cv->getWidth() / 2 + 3, lanes[a + 1]->getHeight() - 6));
+        auto d1 = cv->getLocalPoint (nullptr, targetScreen);
+        cv->mouseDown (ev (cv, d0, d0, false));
+        cv->mouseDrag (ev (cv, d0 + Point<int> (0, 8), d0, true));
+        cv->mouseDrag (ev (cv, d1, d0, true));
+        std::cout << "DRAGTEST direct delta " << (cv->onTrackDelta ? cv->onTrackDelta (*moving, targetScreen.y) : -99) << " event screenY " << ev (cv, d1, d0, true).getScreenY() << std::endl;
+        std::cout << "DRAGTEST ghost boxes while dragging " << (int) clipGhost.boxes.size() << " (mode " << cv->debugMode() << ", delta " << cv->debugDelta() << ", from y " << cv->getScreenY() << " to " << targetScreen.y << ")" << std::endl;
+        { String lb; for (auto* l : lanes) lb << l->getTrack()->getName() << " " << l->getScreenY() << "-" << l->getScreenBounds().getBottom() << "; "; std::cout << "DRAGTEST lanes " << lb << std::endl; }
+        cv->mouseUp (ev (cv, d1, d0, true));
+        Timer::callAfterDelay (400, [this, moving, from, a, ev]
+        {
+            std::cout << "DRAGTEST clip moved from " << from << " to " << moving->getTrack()->getName() << std::endl;
+            // 3) two selected clips (lanes a+1 and a+2, the last clip of each) dragged one track down together
+            auto* l1 = lanes[a + 1]; auto* l2 = lanes[a + 2];
+            if (l1->getClipViews().isEmpty() || l2->getClipViews().isEmpty()) { std::cout << "DRAGTEST DONE" << std::endl; return; }
+            auto* c1 = l1->getClipViews().getLast(); auto* c2 = l2->getClipViews().getLast();
+            te::Clip::Ptr p1 (&c1->getClipRef()), p2 (&c2->getClipRef());
+            auto& sel = project.getSelection(); sel.deselectAll(); sel.addToSelection (p1.get()); sel.addToSelection (p2.get());
+            auto t1 = p1->getTrack()->getName(), t2 = p2->getTrack()->getName();
+            auto d0 = Point<int> (c1->getWidth() / 2, c1->getHeight() - 6);
+            auto target = l2->localPointToGlobal (Point<int> (c1->getX() + c1->getWidth() / 2, l2->getHeight() - 6));
+            auto d1 = c1->getLocalPoint (nullptr, target);
+            c1->mouseDown (ev (c1, d0, d0, false));
+            c1->mouseDrag (ev (c1, d0 + Point<int> (0, 8), d0, true));
+            c1->mouseDrag (ev (c1, d1, d0, true));
+            c1->mouseUp (ev (c1, d1, d0, true));
+            Timer::callAfterDelay (400, [p1, p2, t1, t2]
+            {
+                std::cout << "DRAGTEST group: " << t1 << " -> " << p1->getTrack()->getName() << ", " << t2 << " -> " << p2->getTrack()->getName() << std::endl;
+                std::cout << "DRAGTEST DONE" << std::endl;
+            });
+        });
+    }
 
     // test: Cmd-drag across the empty part of a track's lane (x pixels)
     void debugCmdDraw (const String& trackName, int x1, int x2)
