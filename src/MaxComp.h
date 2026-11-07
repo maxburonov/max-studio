@@ -1,6 +1,7 @@
 #pragma once
 #include "Common.h"
 #include "MaxLook.h"
+#include "MaxModule.h"
 
 //==============================================================================
 // Max Compressor: one AMOUNT that sets threshold, ratio and speed together, five characters measured in the Plugin Lab:
@@ -332,445 +333,79 @@ private:
 inline const char* MaxCompPlugin::xmlTypeName = "MaxCompressor";
 
 //==============================================================================
-// The window: AMOUNT on the left, the voice's level with the threshold on it and the gain reduction from the top in
-// the middle, OUTPUT on the right; Ratio / Soft Knee / Auto Makeup above, the characters below, IN / OUT and Mix last.
-class MaxCompEditor : public te::Plugin::EditorComponent, private Timer
+// The window in the module look (design/module_comp.png, approved 2026-11-07): the voice's level and the gain
+// reduction on the glass display, Amount (big), Output, Mix, Ratio and the sidechain high-pass as menus, Knee and
+// Make-up lit buttons, the five characters below. Sky-blue accent.
+class MaxCompEditor : public MaxModule::Editor
 {
 public:
-    explicit MaxCompEditor (MaxCompPlugin& p) : plugin (p)
+    explicit MaxCompEditor (MaxCompPlugin& p) : Editor (p, "Comp", Colour (0xff00b8ff), 700, 392), plugin (p)
     {
-        setSize (964, 564);
-        constrainer.setMinimumSize (860, 520);
-        startTimerHz (30);
-    }
-    bool allowWindowResizing() override                         { return true; }
-    ComponentBoundsConstrainer* getBoundsConstrainer() override { return &constrainer; }
-
-    static Colour accent() { return Colour (0xff5fd4f4); }
-
-    void resized() override
-    {
-        auto r = getLocalBounds();
-        top = r.removeFromTop (52);
-        auto t = top.reduced (18, 11).toFloat();
-        prevB = t.removeFromLeft (28); t.removeFromLeft (8);
-        presetB = t.removeFromLeft (180); t.removeFromLeft (8);
-        nextB = t.removeFromLeft (28);
-        powerB = t.removeFromRight (28); t.removeFromRight (8);
-        redoB = t.removeFromRight (28); t.removeFromRight (8);
-        undoB = t.removeFromRight (28); t.removeFromRight (8);
-        abB = t.removeFromRight (40);
-        panel = r.reduced (18).toFloat();
-        auto p = panel.reduced (18, 14);
-        header = p.removeFromTop (26);
+        presetNames = [] { StringArray n; for (auto& q : MaxCompPlugin::presets()) n.add (q.name); return n; };
+        loadPreset = [this] (int i) { plugin.state.setProperty ("presetIndex", i, nullptr); plugin.loadPreset (i); };
+        addButton ({ 30, 70, 140, 34 }, [this]
         {
-            auto h = header;
-            makeupB = h.removeFromRight (112); h.removeFromRight (8);
-            kneeB = h.removeFromRight (96); h.removeFromRight (8);
-            ratioB = h.removeFromRight (140);
-        }
-        p.removeFromTop (16);
-        bottom = p.removeFromBottom (24);
-        p.removeFromBottom (12);
-        auto chars = p.removeFromBottom (48);
-        charRow = chars.removeFromTop (30).withSizeKeepingCentre (jmin (400.0f, chars.getWidth()), 30.0f);
-        hintArea = chars;
-        p.removeFromBottom (10);
-        const float side = jmin (200.0f, p.getWidth() * 0.22f);
-        auto left = p.removeFromLeft (side), right = p.removeFromRight (side);
-        graph = p.reduced (14, 0);
-        amountC = { left.getCentreX(), left.getCentreY() - 10.0f }; amountR = jmin (64.0f, left.getWidth() * 0.34f);
-        outC = { right.getCentreX(), right.getCentreY() - 10.0f }; outR = amountR * 0.64f;
-        {
-            auto b = bottom;
-            scB = b.removeFromLeft (90);
-            const float w = b.getWidth();
-            auto mixArea = b.removeFromRight (w * 0.22f);
-            mixLabel = mixArea.removeFromLeft (34); { auto mb = mixArea.removeFromLeft (mixArea.getWidth() - 44); mixBar = mb.withSizeKeepingCentre (mb.getWidth(), 9.0f); }
-            mixValue = mixArea;
-            b.removeFromLeft (w * 0.05f);
-            inMeterArea = b.removeFromLeft (b.getWidth() * 0.5f).reduced (12, 0);
-            outMeterArea = b.reduced (12, 0);
-        }
-    }
-
-    void paint (Graphics& g) override
-    {
-        using namespace MaxLook;
-        const auto ac = accent();
-        const auto st = plugin.settings();
-        auto& core = plugin.getCore();
-        g.setGradientFill (ColourGradient (Colour (0xff12141b), 0, 0, Colour (0xff0c0d12), 0, (float) getHeight(), false));
-        g.fillAll();
-
-        // ---- top bar (the family's)
-        g.setColour (Colour (line)); g.fillRect (top.withTop (top.getBottom() - 1));
-        iconButton (g, prevB, Icon::prev, false, ac, hoverOf (prevB)); iconButton (g, nextB, Icon::next, false, ac, hoverOf (nextB));
-        cardFill (g, presetB, 10.0f, Colour (0x0affffff));
-        g.setColour (text); g.setFont (FontOptions (UI::fs (12.5f)));
-        g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetB.reduced (12, 0), Justification::centredLeft, true);
-        g.setColour (dim); g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x96\xbe")), presetB.reduced (10, 0), Justification::centredRight);
-        g.setColour (Colour (0xffd8dce6)); g.setFont (caps (13.0f, 0.32f));
-        g.drawText ("MAX COMPRESSOR", top, Justification::centred, false);
-        cardFill (g, abB, 9.0f, Colour::fromFloatRGBA (1, 1, 1, 0.04f + 0.04f * hoverOf (abB)));
-        g.setColour (Colour (0xff9aa0ae)); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-        g.drawText ((int) plugin.state.getProperty ("abSlot", 0) == 0 ? "A | b" : "a | B", abB, Justification::centred, false);
-        iconButton (g, undoB, Icon::undo, false, ac, hoverOf (undoB));
-        iconButton (g, redoB, Icon::redo, false, ac, hoverOf (redoB));
-        iconButton (g, powerB, Icon::power, plugin.isEnabled(), ac, hoverOf (powerB));
-
-        // ---- panel + header
-        g.setColour (Colour (0xff0f1117)); g.fillRoundedRectangle (panel, 18.0f);
-        g.setColour (Colour (0x0fffffff)); g.drawRoundedRectangle (panel.reduced (0.5f), 18.0f, 1.0f);
-        {
-            auto h = header;
-            auto dot = h.removeFromLeft (14);
-            g.setColour (ac.withAlpha (0.35f)); g.fillEllipse (Rectangle<float> (12, 12).withCentre (dot.getCentre()));
-            g.setColour (ac); g.fillEllipse (Rectangle<float> (7, 7).withCentre (dot.getCentre()));
-            h.removeFromLeft (6);
-            g.setColour (Colour (0xffd6f3ff)); g.setFont (caps (10.5f, 0.3f));
-            g.drawText ("MAX COMPRESSOR", h.removeFromLeft (150), Justification::centredLeft, false);
-            g.setColour (faint); g.setFont (caps (8.0f, 0.3f));
-            g.drawText ("DYNAMICS", h.removeFromLeft (90), Justification::centredLeft, false);
-        }
-        const int rm = st.ratioMode;
-        chip (g, ratioB, rm == 0 ? "RATIO AUTO " + String (core.ratioMeter.load(), 1) + ":1" : "RATIO " + String (MagicComp::ratioValue (rm), 0) + ":1", rm != 0);
-        chip (g, kneeB, "SOFT KNEE", st.softKnee);
-        chip (g, makeupB, "AUTO MAKEUP", st.autoMakeup);
-
-        paintGraph (g, ac);
-
-        // ---- AMOUNT
-        {
-            const float a = amountS.v;
-            ringKnob (g, amountC, amountR, a, ac, amountHover.v, amountActive.v, 3.0f);
-            g.setColour (text); g.setFont (FontOptions (UI::fs (amountR * 0.42f), Font::plain));
-            g.drawText (String (roundToInt (a * 100.0f)) + " %", Rectangle<float> (amountR * 2, amountR).withCentre (amountC), Justification::centred, false);
-            g.setColour (Colour (0xffcfd6e2)); g.setFont (caps (9.5f, 0.3f));
-            g.drawText ("AMOUNT", Rectangle<float> (160, 14).withCentre ({ amountC.x, amountC.y + amountR + 26 }), Justification::centred, false);
-            g.setColour (faint); g.setFont (FontOptions (UI::fs (10.0f)));
-            g.drawText ("threshold " + String (core.thrMeter.load(), 1) + " dB", Rectangle<float> (190, 14).withCentre ({ amountC.x, amountC.y + amountR + 44 }), Justification::centred, false);
-        }
-        // ---- OUTPUT
-        {
-            const float v = plugin.output->getCurrentNormalisedValue();
-            ringKnob (g, outC, outR, v, Colour (0xffcfd6e2), outHover.v, outActive.v, 2.5f);
-            g.setColour (text); g.setFont (FontOptions (UI::fs (15.0f)));
-            const float db = plugin.output->getCurrentValue();
-            g.drawText ((db > 0.05f ? "+" : "") + String (db, 1), Rectangle<float> (outR * 2, 20).withCentre (outC), Justification::centred, false);
-            g.setColour (Colour (0xffcfd6e2)); g.setFont (caps (9.5f, 0.3f));
-            g.drawText ("OUTPUT", Rectangle<float> (120, 14).withCentre ({ outC.x, outC.y + outR + 24 }), Justification::centred, false);
-            g.setColour (faint); g.setFont (FontOptions (UI::fs (10.0f)));
-            g.drawText (st.autoMakeup ? "make-up +" + String (core.makeupMeter.load(), 1) + " dB" : String ("dB"), Rectangle<float> (160, 14).withCentre ({ outC.x, outC.y + outR + 42 }), Justification::centred, false);
-        }
-        // ---- characters
-        {
-            StringArray names; for (int c = 0; c < MagicComp::numChars; ++c) names.add (MagicComp::charName (c));
-            charRects = segmented (g, charRow, names, st.character, ac);
-            g.setColour (faint); g.setFont (FontOptions (UI::fs (10.5f)));
-            g.drawText (MagicComp::charHint (st.character), hintArea, Justification::centred, false);
-        }
-        // ---- bottom: sidechain, IN / OUT, mix
-        {
-            chip (g, scB, st.scHz > 0 ? "SC " + String (roundToInt (st.scHz)) + " Hz" : String ("SC OFF"), st.scHz > 0);
-            auto meter = [&] (Rectangle<float> a, const char* lbl, float lin)
-            {
-                g.setColour (faint); g.setFont (caps (8.0f, 0.3f));
-                g.drawText (lbl, a.removeFromLeft (34), Justification::centredLeft, false);
-                auto bar = a.withSizeKeepingCentre (a.getWidth(), 5.0f);
-                g.setColour (Colour (0xff1a1d26)); g.fillRoundedRectangle (bar, 2.5f);
-                const float f = jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (lin, -60.0f) + 60.0f) / 60.0f);
-                g.setColour (lin > 0.89f ? Colour (0xffff5a4f) : Colour (0xff7fe3a6)); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * f), 2.5f);
-            };
-            meter (inMeterArea, "IN", core.inMeter.load());
-            meter (outMeterArea, "OUT", core.outMeter.load());
-            g.setColour (faint); g.setFont (caps (8.0f, 0.3f)); g.drawText ("MIX", mixLabel, Justification::centredLeft, false);
-            g.setColour (Colour (0xff1a1d26)); g.fillRoundedRectangle (mixBar, 4.5f);
-            g.setColour (ac.withAlpha (0.55f)); g.fillRoundedRectangle (mixBar.withWidth (jmax (9.0f, mixBar.getWidth() * plugin.mix->getCurrentValue())), 4.5f);
-            g.setColour (dim); g.setFont (caps (8.0f, 0.2f));
-            g.drawText (String (roundToInt (plugin.mix->getCurrentValue() * 100.0f)) + " %", mixValue, Justification::centredRight, false);
-        }
-    }
-
-    void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
-    void mouseExit (const MouseEvent&) override { mousePos = { -100, -100 }; }
-
-    void mouseDown (const MouseEvent& e) override
-    {
-        const auto pos = e.position;
-        auto& um = plugin.edit.getUndoManager();
-        drag = {};
-        if (prevB.contains (pos) || nextB.contains (pos))
-        {
-            const int n = (int) MaxCompPlugin::presets().size();
-            int i = (int) plugin.state.getProperty ("presetIndex", -1);
-            i = ((i < 0 ? 0 : i) + (prevB.contains (pos) ? n - 1 : 1)) % n;
-            plugin.state.setProperty ("presetIndex", i, nullptr); plugin.loadPreset (i); repaint(); return;
-        }
-        if (presetB.contains (pos))
-        {
-            PopupMenu m;
-            const auto& ps = MaxCompPlugin::presets();
-            for (int i = 0; i < (int) ps.size(); ++i) m.addItem (ps[(size_t) i].name, [this, i] { plugin.state.setProperty ("presetIndex", i, nullptr); plugin.loadPreset (i); repaint(); });
-            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
-            return;
-        }
-        if (abB.contains (pos)) { switchAB(); repaint(); return; }
-        if (undoB.contains (pos)) { um.undo(); repaint(); return; }
-        if (redoB.contains (pos)) { um.redo(); repaint(); return; }
-        if (powerB.contains (pos)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
-        if (ratioB.contains (pos))
+            const int r = plugin.ratioModeV.get();
+            return r == 0 ? String ("Ratio auto") : "Ratio " + String (MagicComp::ratioValue (r), 0) + ":1";
+        }, [] { return false; }, [this]
         {
             PopupMenu m;
             for (int i = 0; i < MagicComp::numRatios; ++i)
                 m.addItem (i == 0 ? String ("Auto (follows Amount)") : String (MagicComp::ratioValue (i), 0) + " : 1", true, plugin.ratioModeV.get() == i,
-                           [this, i] { plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Ratio"); plugin.ratioModeV = i; repaint(); });
+                           [this, i] { plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Ratio"); plugin.ratioModeV = i; });
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
-            return;
-        }
-        if (kneeB.contains (pos)) { um.beginNewTransaction ("Max Compressor Knee"); plugin.softKneeV = ! plugin.softKneeV.get(); repaint(); return; }
-        if (makeupB.contains (pos)) { um.beginNewTransaction ("Max Compressor Make-up"); plugin.autoMakeupV = ! plugin.autoMakeupV.get(); repaint(); return; }
-        if (scB.contains (pos))
+        }, "Ratio");
+        addButton ({ 30, 126, 140, 28 }, [this]
+        {
+            const float hz = plugin.scHzV.get();
+            return hz > 0 ? "SC HPF " + String (roundToInt (hz)) + " Hz" : String ("SC HPF off");
+        }, [this] { return plugin.scHzV.get() > 0; }, [this]
         {
             PopupMenu m;
             for (float hz : { 0.0f, 60.0f, 100.0f, 150.0f, 250.0f })
                 m.addItem (hz > 0 ? String (roundToInt (hz)) + " Hz" : String ("Off"), true, std::abs (plugin.scHzV.get() - hz) < 0.5f,
-                           [this, hz] { plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Sidechain"); plugin.scHzV = hz; repaint(); });
+                           [this, hz] { plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Sidechain"); plugin.scHzV = hz; });
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
-            return;
-        }
-        for (int c = 0; c < charRects.size(); ++c)
-            if (charRects[c].contains (pos)) { um.beginNewTransaction ("Max Compressor Character"); plugin.characterV = c; repaint(); return; }
-        auto startDrag = [&] (te::AutomatableParameter* p)
-        {
-            um.beginNewTransaction ("Max Compressor " + p->getParameterName());
-            drag.p = p; drag.startY = pos.y; drag.startX = pos.x; drag.start = p->getCurrentNormalisedValue();
-            p->parameterChangeGestureBegin();
-        };
-        if (pos.getDistanceFrom (amountC) < amountR + 14) { startDrag (plugin.amount.get()); return; }
-        if (pos.getDistanceFrom (outC) < outR + 14) { startDrag (plugin.output.get()); return; }
-        if (mixBar.expanded (4, 8).contains (pos) || mixValue.contains (pos)) { startDrag (plugin.mix.get()); drag.horizontal = true; setMixFrom (pos.x); return; }
-        // the threshold line can be dragged on the graph (it moves AMOUNT)
-        if (graph.contains (pos) && std::abs (std::abs (pos.y - midOf()) - (midOf() - yOfDb (plugin.getCore().thrMeter.load()))) < 10.0f) { startDrag (plugin.amount.get()); drag.threshold = true; return; }
-    }
-    void mouseDrag (const MouseEvent& e) override
-    {
-        mousePos = e.position;
-        if (drag.p == nullptr) return;
-        if (drag.horizontal) { setMixFrom (e.position.x); repaint(); return; }
-        if (drag.threshold)
-        {
-            const float db = dbOfY (e.position.y);
-            drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, -db / 36.0f), sendNotification);
-            repaint(); return;
-        }
-        const float dy = (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f);
-        drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + dy), sendNotification);
-        repaint();
-    }
-    void mouseUp (const MouseEvent&) override
-    {
-        if (drag.p != nullptr) drag.p->parameterChangeGestureEnd();
-        drag = {};
-    }
-    void mouseDoubleClick (const MouseEvent& e) override
-    {
-        auto reset = [] (te::AutomatableParameter* p) { if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification); };
-        plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Default");
-        if (e.position.getDistanceFrom (amountC) < amountR + 14) reset (plugin.amount.get());
-        else if (e.position.getDistanceFrom (outC) < outR + 14) reset (plugin.output.get());
-        else if (mixBar.expanded (4, 8).contains (e.position)) reset (plugin.mix.get());
-        repaint();
-    }
-    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
-    {
-        const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
-        auto nudge = [step] (te::AutomatableParameter* p) { p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + step), sendNotification); };
-        if (e.position.getDistanceFrom (amountC) < amountR + 14) nudge (plugin.amount.get());
-        else if (e.position.getDistanceFrom (outC) < outR + 14) nudge (plugin.output.get());
-        else if (mixBar.expanded (4, 8).contains (e.position)) nudge (plugin.mix.get());
-        repaint();
+        });
+        addButton ({ 530, 70, 66, 34 }, [] { return String ("Knee"); }, [this] { return plugin.softKneeV.get(); }, [this] { plugin.softKneeV = ! plugin.softKneeV.get(); });
+        addButton ({ 604, 70, 66, 34 }, [] { return String ("Make-up"); }, [this] { return plugin.autoMakeupV.get(); }, [this] { plugin.autoMakeupV = ! plugin.autoMakeupV.get(); });
+        addKnob (Rectangle<float> (88, 88).withCentre ({ 350, 214 }), plugin.amount.get(), "Amount", true);
+        addKnob (Rectangle<float> (52, 52).withCentre ({ 130, 222 }), plugin.output.get(), "Output");
+        addKnob (Rectangle<float> (52, 52).withCentre ({ 570, 222 }), plugin.mix.get(), "Mix");
+        StringArray chars; for (int c = 0; c < MagicComp::numChars; ++c) chars.add (String (MagicComp::charName (c)).toUpperCase());
+        addSegment ({ 110, 338, 480, 34 }, chars, [this] { return plugin.characterV.get(); }, [this] (int c) { plugin.characterV = c; });
+        abSkip = { "presetName", "presetIndex" };
     }
 
 private:
     MaxCompPlugin& plugin;
-    ComponentBoundsConstrainer constrainer;
-    Rectangle<int> top;
-    Rectangle<float> prevB, nextB, presetB, abB, undoB, redoB, powerB, panel, header, ratioB, kneeB, makeupB, graph, charRow, hintArea, bottom,
-                     scB, inMeterArea, outMeterArea, mixLabel, mixBar, mixValue;
-    Array<Rectangle<float>> charRects;
-    Point<float> amountC, outC;
-    float amountR = 60, outR = 40;
-    Point<float> mousePos { -100, -100 };
-    MaxLook::Smooth amountS, amountHover, amountActive, outHover, outActive, grShown;
-    struct Drag { te::AutomatableParameter* p = nullptr; float startY = 0, startX = 0, start = 0; bool horizontal = false, threshold = false; } drag;
-    float hoverOf (Rectangle<float> r) const { return r.contains (mousePos) ? 1.0f : 0.0f; }
+    Rectangle<float> display { 200, 56, 300, 100 };
 
-    void timerCallback() override
+    void paintDisplay (Graphics& g) override
     {
-        amountS.step (plugin.amount->getCurrentValue(), drag.p == plugin.amount.get() ? 0.6f : 0.3f);
-        amountHover.step (mousePos.getDistanceFrom (amountC) < amountR + 14 ? 1.0f : 0.0f, 0.3f);
-        amountActive.step (drag.p == plugin.amount.get() ? 1.0f : 0.0f, drag.p == plugin.amount.get() ? 0.4f : 0.12f);
-        outHover.step (mousePos.getDistanceFrom (outC) < outR + 14 ? 1.0f : 0.0f, 0.3f);
-        outActive.step (drag.p == plugin.output.get() ? 1.0f : 0.0f, drag.p == plugin.output.get() ? 0.4f : 0.12f);
-        grShown.step (plugin.getCore().grMeter.load(), 0.5f);
+        using namespace MaxModule;
         auto& core = plugin.getCore();
-        core.inMeter = core.inMeter.load() * 0.85f; core.outMeter = core.outMeter.load() * 0.85f;
-        repaint();
-    }
-
-    void setMixFrom (float x)
-    {
-        plugin.mix->setParameter (jlimit (0.0f, 1.0f, (x - mixBar.getX()) / jmax (1.0f, mixBar.getWidth())), sendNotification);
-    }
-    float midOf() const { return graph.getCentreY() + 16.0f; }
-    float halfH() const { return jmin (graph.getBottom() - 14.0f - midOf(), midOf() - graph.getY() - 64.0f); }
-    float yOfDb (float db) const { return midOf() - halfH() * halfOf (db); }
-    float dbOfY (float y) const { return -42.0f + 42.0f * std::pow (jlimit (0.0f, 1.0f, std::abs (midOf() - y) / jmax (1.0f, halfH())), 1.0f / 1.6f); }
-
-    void chip (Graphics& g, Rectangle<float> r, const String& t, bool on)
-    {
-        const auto ac = accent();
-        const float h = hoverOf (r);
-        g.setColour (on ? ac.withAlpha (0.10f + 0.05f * h) : Colour::fromFloatRGBA (1, 1, 1, 0.03f + 0.03f * h)); g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
-        g.setColour (on ? ac.withAlpha (0.35f) : Colour (0x12ffffff)); g.drawRoundedRectangle (r.reduced (0.5f), r.getHeight() * 0.5f, 1.0f);
-        g.setColour (on ? Colour (0xffcfefff) : MaxLook::dim); g.setFont (MaxLook::caps (8.5f, 0.25f));
-        g.drawText (t, r, Justification::centred, false);
-    }
-    // a thin ring knob with a white dot at the tip; hover lifts it, turning grows the light
-    static void ringKnob (Graphics& g, Point<float> c, float r, float frac, Colour col, float hover, float active, float thick)
-    {
-        const float a0 = MathConstants<float>::pi * 1.25f, a1 = MathConstants<float>::pi * 2.75f;
-        const float an = a0 + (a1 - a0) * jlimit (0.0f, 1.0f, frac);
-        g.setColour (Colour (0xff0c0e14)); g.fillEllipse (Rectangle<float> (r * 2, r * 2).withCentre (c));
-        Path bgArc; bgArc.addCentredArc (c.x, c.y, r, r, 0, a0, a1, true);
-        g.setColour (Colour (0xff1e222c).brighter (0.25f * hover)); g.strokePath (bgArc, PathStrokeType (thick, PathStrokeType::curved, PathStrokeType::rounded));
-        if (frac > 0.001f)
-        {
-            Path arc; arc.addCentredArc (c.x, c.y, r, r, 0, a0, an, true);
-            for (int k = 3; k >= 1; --k)
-            {
-                g.setColour (col.withAlpha ((0.05f + 0.06f * active) * (float) (4 - k)));
-                g.strokePath (arc, PathStrokeType (thick + (float) k * (3.0f + 2.0f * active), PathStrokeType::curved, PathStrokeType::rounded));
-            }
-            g.setColour (col); g.strokePath (arc, PathStrokeType (thick, PathStrokeType::curved, PathStrokeType::rounded));
-        }
-        const Point<float> tip (c.x + r * std::sin (an), c.y - r * std::cos (an));
-        g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (7.0f + 2.0f * active, 7.0f + 2.0f * active).withCentre (tip));
-    }
-
-    // the graph: the voice as mirrored peak bars (as the waveforms in Max AI Studio): the incoming level dim behind,
-    // what comes out bright in front, its tips over the threshold white; silence is a hairline; the threshold as two
-    // dashed lines (dragged with the mouse), the gain reduction from the top
-    float halfOf (float db) const { return std::pow (jlimit (0.0f, 1.0f, (db + 42.0f) / 42.0f), 1.6f); }
-    void paintGraph (Graphics& g, Colour ac)
-    {
-        auto& core = plugin.getCore();
+        glass (g, display, accent);
+        caps (g, "Gain reduction", Rectangle<float> (display.getX() + 16, display.getY() + 10, 150, 14), accent.withSaturation (0.45f).brighter (0.8f), 9.0f, Justification::centredLeft);
+        caps (g, MaxModule::u8 ("\xe2\x88\x92") + String (core.grMeter.load(), 1) + " dB", Rectangle<float> (display.getRight() - 116, display.getY() + 10, 100, 14), text2(), 9.0f, Justification::centredRight);
+        caps (g, String (MagicComp::charName (plugin.characterV.get())) + MaxModule::u8 (" \xc2\xb7 ") + String (MagicComp::charHint (plugin.characterV.get())),
+              Rectangle<float> (display.getX() + 16, display.getBottom() - 18, display.getWidth() - 32, 12), text3(), 8.0f, Justification::centredLeft);
+        // the level (grey) and the gain reduction from the top (accent), the last ~7 s
         auto& h = core.history();
-        g.setColour (Colour (0xff0a0b10)); g.fillRoundedRectangle (graph, 14.0f);
-        g.setColour (Colour (0x0fffffff)); g.drawRoundedRectangle (graph.reduced (0.5f), 14.0f, 1.0f);
-        const float scaleW = 36.0f;
-        auto plot = graph.withTrimmedRight (scaleW + 12.0f).reduced (12.0f, 0.0f);
-        const float midY = midOf(), half = halfH();
-        const float pitch = 4.0f, barW = 2.2f;
-        const int cols = jmax (2, (int) (plot.getWidth() / pitch));
-        const int w = h.write.load (std::memory_order_acquire);
-        const int span = jmin (MagicComp::History::size - 1, (int) (cols * 1.2f));
-        auto at = [&] (int back) { return (w - 1 - back + MagicComp::History::size * 2) % MagicComp::History::size; };
-        const float thr = core.thrMeter.load(), tHalf = half * halfOf (thr);
-        // the silence line
-        g.setColour (ac.withAlpha (0.35f)); g.fillRect (plot.getX(), midY - 0.5f, plot.getWidth(), 1.0f);
-        std::vector<float> grCol ((size_t) cols);
-        for (int c = 0; c < cols; ++c)
+        const int n = MagicComp::History::size, w = h.write.load (std::memory_order_acquire);
+        const auto area = Rectangle<float> (display.getX() + 16, display.getY() + 30, display.getWidth() - 32, display.getHeight() - 52);
+        Path lvl, gr;
+        for (int i = 0; i < n; ++i)
         {
-            const int back0 = (cols - 1 - c) * span / cols, back1 = jmax (back0, (cols - c) * span / cols - 1);
-            float lv = -90.0f, gr = 0.0f;
-            for (int b = back0; b <= back1; ++b) { lv = jmax (lv, h.level[(size_t) at (b)]); gr = jmax (gr, h.gr[(size_t) at (b)]); }
-            grCol[(size_t) c] = gr;
-            const float x = plot.getX() + c * pitch;
-            const float hin = half * halfOf (lv), hout = half * halfOf (lv - gr + core.makeupMeter.load() * 0.0f);
-            if (hin < 1.0f) continue;
-            g.setColour (Colours::white.withAlpha (0.10f));                                   // what came in
-            g.fillRoundedRectangle (x, midY - hin, barW, hin * 2.0f, barW * 0.5f);
-            g.setColour (ac.withAlpha (0.9f));                                                 // what goes out
-            g.fillRoundedRectangle (x, midY - hout, barW, hout * 2.0f, barW * 0.5f);
-            if (hin > tHalf)                                                                   // the part being pulled down
-            {
-                g.setColour (Colours::white.withAlpha (0.85f));
-                g.fillRoundedRectangle (x, midY - hin, barW, hin - tHalf, barW * 0.5f);
-                g.fillRoundedRectangle (x, midY + tHalf, barW, hin - tHalf, barW * 0.5f);
-            }
+            const int k = (w + i) % n;
+            const float x = area.getX() + area.getWidth() * (float) i / (float) (n - 1);
+            const float yl = area.getBottom() - area.getHeight() * jlimit (0.0f, 1.0f, (h.level[(size_t) k] + 60.0f) / 60.0f);
+            const float yg = area.getY() + area.getHeight() * jlimit (0.0f, 1.0f, h.gr[(size_t) k] / 20.0f);
+            if (i == 0) { lvl.startNewSubPath (x, yl); gr.startNewSubPath (x, yg); } else { lvl.lineTo (x, yl); gr.lineTo (x, yg); }
         }
-        const float ty = midY - tHalf;
-        // the threshold
-        {
-            Path dashed; const float dl[] = { 4.0f, 5.0f };
-            for (float yy : { ty, midY + tHalf })
-            {
-                Path tl, d; tl.startNewSubPath (plot.getX(), yy); tl.lineTo (plot.getRight(), yy);
-                PathStrokeType (1.0f).createDashedStroke (d, tl, dl, 2);
-                dashed.addPath (d);
-            }
-            const bool hot = (std::abs (mousePos.y - ty) < 10.0f || std::abs (mousePos.y - (midY + tHalf)) < 10.0f) && graph.contains (mousePos);
-            g.setColour (ac.withAlpha (hot ? 0.95f : 0.6f)); g.fillPath (dashed);
-            auto tag = Rectangle<float> (plot.getRight() - 128.0f, jmax (graph.getY() + 4.0f, ty - 24.0f), 120.0f, 18.0f);
-            g.setColour (Colour (0xd90a0b10)); g.fillRoundedRectangle (tag, 9.0f);
-            g.setColour (ac.withAlpha (0.3f)); g.drawRoundedRectangle (tag.reduced (0.5f), 9.0f, 1.0f);
-            g.setColour (ac.withAlpha (0.9f)); g.setFont (MaxLook::caps (8.0f, 0.25f));
-            g.drawText ("THRESHOLD " + String (thr, 1), tag, Justification::centred, false);
-        }
-        // the gain reduction from the top: a glowing line over the same columns
-        {
-            auto grY = [&] (float gr) { return graph.getY() + 12.0f + gr * 7.0f; };
-            Path gp, gf;
-            for (int c = 0; c < cols; ++c)
-            {
-                const Point<float> p (plot.getX() + c * pitch + pitch * 0.5f, grY (grCol[(size_t) c]));
-                if (c == 0) { gp.startNewSubPath (p); gf.startNewSubPath (p.x, graph.getY() + 12.0f); }
-                else gp.lineTo (p);
-                gf.lineTo (p);
-            }
-            gf.lineTo (plot.getX() + (cols - 1) * pitch + pitch * 0.5f, graph.getY() + 12.0f); gf.closeSubPath();
-            g.setColour (ac.withAlpha (0.10f)); g.fillPath (gf);
-            g.setColour (ac.withAlpha (0.25f)); g.strokePath (gp, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
-            g.setColour (ac); g.strokePath (gp, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
-        }
-        // the GR column at the right edge and the number
-        const float grNow = grShown.v;
-        auto col = Rectangle<float> (graph.getRight() - scaleW - 12.0f, graph.getY() + 14.0f, 6.0f, graph.getHeight() - 28.0f);
-        g.setColour (Colour (0xff1a1d26)); g.fillRoundedRectangle (col, 3.0f);
-        g.setColour (ac); g.fillRoundedRectangle (col.withHeight (jmin (col.getHeight(), grNow * 7.0f)), 3.0f);
-        auto box = Rectangle<float> (graph.getX() + 10.0f, graph.getBottom() - 56.0f, 150.0f, 46.0f);
-        g.setColour (Colour (0xe00a0b10)); g.fillRoundedRectangle (box, 10.0f);
-        g.setColour (MaxLook::dim); g.setFont (MaxLook::caps (8.0f, 0.25f));
-        g.drawText ("GAIN REDUCTION", box.reduced (10, 6).removeFromTop (12), Justification::centredLeft, false);
-        g.setColour (ac); g.setFont (FontOptions (UI::fs (19.0f), Font::bold));
-        g.drawText ((grNow > 0.05f ? "-" : "") + String (grNow, 1) + " dB", box.reduced (10, 4).removeFromBottom (24), Justification::centredLeft, false);
-    }
-
-    void switchAB()
-    {
-        const int cur = (int) plugin.state.getProperty ("abSlot", 0);
-        auto snapshot = [this]
-        {
-            DynamicObject::Ptr o = new DynamicObject();
-            for (int i = 0; i < plugin.state.getNumProperties(); ++i)
-            {
-                auto id = plugin.state.getPropertyName (i);
-                if (id.toString().startsWith ("ab") || id.toString() == "presetName" || id.toString() == "presetIndex") continue;
-                o->setProperty (id, plugin.state.getProperty (id));
-            }
-            return JSON::toString (var (o.get()), true);
-        };
-        plugin.state.setProperty (cur == 0 ? "abA" : "abB", snapshot(), nullptr);
-        auto other = JSON::parse (plugin.state.getProperty (cur == 0 ? "abB" : "abA").toString());
-        if (auto* obj = other.getDynamicObject())
-        {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor A / B");
-            for (auto& nv : obj->getProperties()) plugin.state.setProperty (nv.name, nv.value, plugin.getUndoManager());
-            for (auto p : plugin.getAutomatableParameters()) p->updateFromAttachedValue();
-        }
-        plugin.state.setProperty ("abSlot", cur == 0 ? 1 : 0, nullptr);
+        g.setColour (Colour (0xffcfd2da).withAlpha (0.55f)); g.strokePath (lvl, PathStrokeType (1.2f));
+        g.setColour (accent.withAlpha (0.35f)); g.strokePath (gr, PathStrokeType (4.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (accent.brighter (0.6f)); g.strokePath (gr, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
     }
 };
 

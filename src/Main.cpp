@@ -2153,6 +2153,19 @@ public:
                             }
                             Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
                         }
+                if (shot.contains ("mvwin"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (auto* v = dynamic_cast<MaxVerbPlugin*> (pl.get()))
+                            {
+                                v->loadPreset (1); v->state.setProperty ("presetIndex", 1, nullptr);
+                                if (shot.contains ("mvgate")) v->gateOnV = true;
+                                if (shot.contains ("mvmore")) v->state.setProperty ("shotMore", true, nullptr);
+                            }
+                            Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
+                        }
                 if (shot.contains ("mcwin"))
                     if (auto at = project.selectedAudioTrack())
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxCompPlugin::xmlTypeName, {}))

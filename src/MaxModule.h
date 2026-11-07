@@ -113,3 +113,258 @@ namespace MaxModule
         g.drawText (value, Rectangle<float> (area.getX() - 40.0f, area.getBottom() + (big ? 38.0f : 31.0f), area.getWidth() + 80.0f, 18.0f), Justification::centred, false);
     }
 }
+
+namespace MaxModule
+{
+    //==========================================================================
+    // A plug-in window in the module look: the top bar (presets, A | B, undo, redo, power), knobs, lit buttons and
+    // segments are registered once; the subclass draws its display (and anything special) in paintDisplay().
+    class Editor : public te::Plugin::EditorComponent, protected Timer
+    {
+    public:
+        Editor (te::Plugin& p, const String& name, Colour accentColour, int w, int h) : plugin (p), title (name), accent (accentColour)
+        {
+            setSize (w, h);
+            startTimerHz (30);
+        }
+        bool allowWindowResizing() override                         { return false; }
+        ComponentBoundsConstrainer* getBoundsConstrainer() override { return nullptr; }
+
+        // presets: names, the current index, and how to load one
+        std::function<StringArray()> presetNames;
+        std::function<void (int)> loadPreset;
+        StringArray abSkip { "presetName", "presetIndex" };
+
+        struct Knob { Rectangle<float> area; te::AutomatableParameter* param = nullptr; String label; std::function<String()> value; bool big = false;
+                      std::function<float()> frac; std::function<void (float)> setFrac; std::function<bool()> shown; MaxLook::Smooth s, hover;
+                      bool visible() const { return ! shown || shown(); } };
+        struct Button { Rectangle<float> r; std::function<String()> text; std::function<bool()> lit; std::function<void()> click; String caption; std::function<bool()> shown; MaxLook::Smooth s, hover;
+                        bool visible() const { return ! shown || shown(); } };
+        struct Segment { Rectangle<float> r; StringArray items; std::function<int()> get; std::function<void (int)> set; String caption; MaxLook::Smooth s; };
+
+        Knob& addKnob (Rectangle<float> area, te::AutomatableParameter* p, const String& label, bool big = false)
+        {
+            auto k = std::make_unique<Knob>(); k->area = area; k->param = p; k->label = label; k->big = big;
+            k->value = [p] { return p->getCurrentValueAsString(); };
+            knobs.push_back (std::move (k)); return *knobs.back();
+        }
+        Button& addButton (Rectangle<float> r, std::function<String()> text, std::function<bool()> lit, std::function<void()> click, const String& caption = {})
+        {
+            auto b = std::make_unique<Button>(); b->r = r; b->text = std::move (text); b->lit = std::move (lit); b->click = std::move (click); b->caption = caption;
+            buttons.push_back (std::move (b)); return *buttons.back();
+        }
+        Segment& addSegment (Rectangle<float> r, const StringArray& items, std::function<int()> get, std::function<void (int)> set, const String& caption = {})
+        {
+            auto s = std::make_unique<Segment>(); s->r = r; s->items = items; s->get = std::move (get); s->set = std::move (set); s->caption = caption;
+            segments.push_back (std::move (s)); return *segments.back();
+        }
+
+        void paint (Graphics& g) override
+        {
+            background (g, getLocalBounds().toFloat(), accent);
+            paintTop (g);
+            paintDisplay (g);
+            for (auto& s : segments)
+            {
+                segment (g, s->r, s->items, s->get(), s->s.v, accent);
+                if (s->caption.isNotEmpty()) caps (g, s->caption, s->r.translated (0, s->r.getHeight() + 8).withHeight (14), text2());
+            }
+            for (auto& b : buttons)
+            {
+                if (! b->visible()) continue;
+                const float on = b->s.v;
+                g.setColour (well()); g.fillRoundedRectangle (b->r, 9.0f);
+                if (on > 0.01f) for (int k = 3; k >= 1; --k) { g.setColour (accent.withAlpha (0.08f * on)); g.drawRoundedRectangle (b->r.expanded ((float) k), 10.0f, 2.0f); }
+                g.setColour (edge().interpolatedWith (accent, on).brighter (0.25f * b->hover.v)); g.drawRoundedRectangle (b->r.reduced (0.5f), 9.0f, 1.0f);
+                caps (g, b->text(), b->r, text3().interpolatedWith (Colours::white, jmax (on, 0.4f * b->hover.v)), 9.5f);
+                if (b->caption.isNotEmpty()) caps (g, b->caption, b->r.translated (0, b->r.getHeight() + 8).withHeight (14), text2());
+            }
+            for (auto& k : knobs)
+                if (k->visible()) knob (g, k->area, k->s.v, accent, k->label, k->value(), k->big, k->hover.v);
+            paintOver (g);
+        }
+
+        void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
+        void mouseExit (const MouseEvent&) override   { mousePos = { -100, -100 }; }
+        void mouseDown (const MouseEvent& e) override
+        {
+            const auto pos = e.position;
+            auto& um = plugin.edit.getUndoManager();
+            drag = {};
+            if (prevB.contains (pos) || nextB.contains (pos))
+            {
+                if (presetNames && loadPreset)
+                {
+                    const int n = presetNames().size();
+                    int i = (int) plugin.state.getProperty ("presetIndex", -1);
+                    i = ((i < 0 ? 0 : i) + (prevB.contains (pos) ? n - 1 : 1)) % jmax (1, n);
+                    loadPreset (i);
+                }
+                repaint(); return;
+            }
+            if (presetB.contains (pos) && presetNames && loadPreset)
+            {
+                PopupMenu m;
+                const auto names = presetNames();
+                const int cur = (int) plugin.state.getProperty ("presetIndex", -1);
+                for (int i = 0; i < names.size(); ++i) m.addItem (names[i], true, i == cur, [this, i] { loadPreset (i); repaint(); });
+                m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+                return;
+            }
+            if (abB.contains (pos)) { switchAB(); repaint(); return; }
+            if (undoB.contains (pos)) { um.undo(); repaint(); return; }
+            if (redoB.contains (pos)) { um.redo(); repaint(); return; }
+            if (powerB.contains (pos)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+            for (auto& s : segments)
+                if (s->r.contains (pos))
+                {
+                    const int i = jlimit (0, s->items.size() - 1, (int) ((pos.x - s->r.getX()) / s->r.getWidth() * (float) s->items.size()));
+                    um.beginNewTransaction (title + " " + s->caption);
+                    s->set (i); repaint(); return;
+                }
+            for (auto& b : buttons) if (b->visible() && b->r.contains (pos)) { um.beginNewTransaction (title + " " + b->text()); b->click(); repaint(); return; }
+            if (mouseDownExtra (e)) return;
+            if (auto* k = knobAt (pos))
+            {
+                um.beginNewTransaction (title + " " + k->label);
+                drag.k = k; drag.startY = pos.y; drag.start = fracOf (*k);
+                if (k->param != nullptr) k->param->parameterChangeGestureBegin();
+            }
+        }
+        void mouseDrag (const MouseEvent& e) override
+        {
+            mousePos = e.position;
+            if (drag.k == nullptr) { mouseDragExtra (e); return; }
+            const float dy = (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f);
+            setFrac (*drag.k, jlimit (0.0f, 1.0f, drag.start + dy));
+        }
+        void mouseUp (const MouseEvent& e) override
+        {
+            if (drag.k != nullptr && drag.k->param != nullptr) drag.k->param->parameterChangeGestureEnd();
+            if (drag.k == nullptr) mouseUpExtra (e);
+            drag = {};
+        }
+        void mouseDoubleClick (const MouseEvent& e) override
+        {
+            if (auto* k = knobAt (e.position); k != nullptr && k->param != nullptr)
+            {
+                plugin.edit.getUndoManager().beginNewTransaction (title + " Default");
+                if (auto d = k->param->getDefaultValue()) k->param->setParameter (*d, sendNotification);
+            }
+        }
+        void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
+        {
+            if (auto* k = knobAt (e.position))
+            {
+                const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
+                setFrac (*k, jlimit (0.0f, 1.0f, fracOf (*k) + step));
+            }
+        }
+
+    protected:
+        te::Plugin& plugin;
+        String title;
+        Colour accent;
+        Rectangle<float> prevB { 16, 15, 26, 26 }, presetB { 48, 15, 124, 26 }, nextB { 178, 15, 26, 26 }, abB, undoB, redoB, powerB;
+        Point<float> mousePos { -100, -100 };
+        std::vector<std::unique_ptr<Knob>> knobs;
+        std::vector<std::unique_ptr<Button>> buttons;
+        std::vector<std::unique_ptr<Segment>> segments;
+        struct Drag { Knob* k = nullptr; float startY = 0, start = 0; } drag;
+        std::map<int, MaxLook::Smooth> hovers;
+
+        virtual void paintDisplay (Graphics&) {}
+        virtual void paintOver (Graphics&) {}
+        virtual bool mouseDownExtra (const MouseEvent&) { return false; }
+        virtual void mouseDragExtra (const MouseEvent&) {}
+        virtual void mouseUpExtra (const MouseEvent&) {}
+        virtual void tick() {}
+
+        void resized() override
+        {
+            const float w = (float) getWidth();
+            powerB = { w - 42, 15, 26, 26 }; redoB = { w - 74, 15, 26, 26 }; undoB = { w - 106, 15, 26, 26 }; abB = { w - 166, 15, 54, 26 };
+        }
+        static float fracOf (Knob& k) { return k.frac ? k.frac() : (k.param != nullptr ? k.param->getCurrentNormalisedValue() : 0.0f); }
+        static void setFrac (Knob& k, float v) { if (k.setFrac) k.setFrac (v); else if (k.param != nullptr) k.param->setNormalisedParameter (v, sendNotification); }
+        Knob* knobAt (Point<float> pos)
+        {
+            for (auto& k : knobs) if (k->visible() && pos.getDistanceFrom (k->area.getCentre()) < k->area.getWidth() * 0.5f + 12.0f) return k.get();
+            return nullptr;
+        }
+        float hov (int id) { return hovers[id].v; }
+
+        void paintTop (Graphics& g)
+        {
+            auto keyIcon = [&] (Rectangle<float> r, MaxLook::Icon ic, int id, bool lit = false)
+            {
+                key (g, r, hov (id), lit, accent);
+                MaxLook::drawIcon (g, ic, r.getCentre(), lit ? accent : text2().interpolatedWith (text(), hov (id)), 0.85f);
+            };
+            if (presetNames)
+            {
+                keyIcon (prevB, MaxLook::Icon::prev, 1); keyIcon (nextB, MaxLook::Icon::next, 2);
+                key (g, presetB, hov (3));
+                g.setColour (text()); g.setFont (FontOptions (UI::fs (11.5f)));
+                g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetB.reduced (10, 0), Justification::centredLeft, true);
+                g.setColour (text3()); g.drawText (u8 ("\xe2\x96\xbe"), presetB.reduced (9, 0), Justification::centredRight, false);
+            }
+            {
+                auto f = MaxLook::caps (13.0f, 0.34f);
+                const String a ("MAX "), b = title.toUpperCase();
+                const float wa = GlyphArrangement::getStringWidth (f, a), wb = GlyphArrangement::getStringWidth (f, b);
+                const float x = (float) getWidth() * 0.5f - (wa + wb) * 0.5f;
+                g.setFont (f);
+                g.setColour (text()); g.drawText (a, Rectangle<float> (x, 15, wa + 4, 26), Justification::centredLeft, false);
+                g.setColour (accent); g.drawText (b, Rectangle<float> (x + wa, 15, wb + 8, 26), Justification::centredLeft, false);
+            }
+            key (g, abB, hov (5));
+            {
+                const bool slotB = (int) plugin.state.getProperty ("abSlot", 0) == 1;
+                g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
+                auto ar = abB.reduced (8, 0);
+                g.setColour (slotB ? text3() : text()); g.drawText ("A", ar.removeFromLeft (ar.getWidth() * 0.42f), Justification::centredRight, false);
+                g.setColour (Colour (0xff555555)); g.drawText ("|", ar.removeFromLeft (ar.getWidth() * 0.27f), Justification::centred, false);
+                g.setColour (slotB ? text() : text3()); g.drawText ("B", ar, Justification::centredLeft, false);
+            }
+            keyIcon (undoB, MaxLook::Icon::undo, 6); keyIcon (redoB, MaxLook::Icon::redo, 7);
+            keyIcon (powerB, MaxLook::Icon::power, 8, plugin.isEnabled());
+        }
+
+        void timerCallback() override
+        {
+            for (auto& k : knobs) { k->s.step (fracOf (*k), 0.3f); k->hover.step (mousePos.getDistanceFrom (k->area.getCentre()) < k->area.getWidth() * 0.5f + 12.0f ? 1.0f : 0.0f, 0.3f); }
+            for (auto& b : buttons) { b->s.step (b->lit() ? 1.0f : 0.0f, 0.3f); b->hover.step (b->r.contains (mousePos) ? 1.0f : 0.0f, 0.3f); }
+            for (auto& s : segments) s->s.step ((float) jmax (0, s->get()), 0.3f);
+            const std::pair<int, Rectangle<float>> hv[] = { { 1, prevB }, { 2, nextB }, { 3, presetB }, { 5, abB }, { 6, undoB }, { 7, redoB }, { 8, powerB } };
+            for (auto& [id, r] : hv) hovers[id].step (r.contains (mousePos) ? 1.0f : 0.0f, 0.3f);
+            tick();
+            repaint();
+        }
+
+        void switchAB()
+        {
+            const int cur = (int) plugin.state.getProperty ("abSlot", 0);
+            auto snapshot = [this]
+            {
+                DynamicObject::Ptr o = new DynamicObject();
+                for (int i = 0; i < plugin.state.getNumProperties(); ++i)
+                {
+                    auto id = plugin.state.getPropertyName (i);
+                    if (id.toString().startsWith ("ab") || abSkip.contains (id.toString())) continue;
+                    o->setProperty (id, plugin.state.getProperty (id));
+                }
+                return JSON::toString (var (o.get()), true);
+            };
+            plugin.state.setProperty (cur == 0 ? "abA" : "abB", snapshot(), nullptr);
+            auto other = JSON::parse (plugin.state.getProperty (cur == 0 ? "abB" : "abA").toString());
+            if (auto* obj = other.getDynamicObject())
+            {
+                plugin.edit.getUndoManager().beginNewTransaction (title + " A / B");
+                for (auto& nv : obj->getProperties()) plugin.state.setProperty (nv.name, nv.value, plugin.getUndoManager());
+                for (auto p : plugin.getAutomatableParameters()) p->updateFromAttachedValue();
+            }
+            plugin.state.setProperty ("abSlot", cur == 0 ? 1 : 0, nullptr);
+        }
+    };
+}
