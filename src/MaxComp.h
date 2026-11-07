@@ -613,7 +613,6 @@ private:
             g.setColour (Colours::black.withAlpha (0.6f)); g.fillRect (r.withTop (r.getBottom() - 2));
             g.setColour (Colours::black.withAlpha (0.18f)); g.fillRect (r.withWidth (38)); g.fillRect (r.withTrimmedLeft (r.getWidth() - 38));
             for (auto c : { Point<float> (19, 30), Point<float> (19, (float) H - 30), Point<float> (741, 30), Point<float> (741, (float) H - 30) }) screw (g, c);
-            badge (g, { 46, (float) H - 23 });
             // name
             g.setFont (font (15, false, 0.4f)); g.setColour (Colour (0xffe8eaed));
             g.drawText ("MAX", Rectangle<float> (62, 32, 60, 20), Justification::centredLeft, false);

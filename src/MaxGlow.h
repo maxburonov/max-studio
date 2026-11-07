@@ -7,7 +7,7 @@
 // Window: the module look the user chose (design/style_module.png), rose accent.
 #include "Common.h"
 #include "MaxLook.h"
-#include "MaxModule.h"
+#include "MaxHardware.h"
 #include "mspitch/dsp/Enhancer.h"
 
 class MaxGlowPlugin : public te::Plugin
@@ -181,117 +181,113 @@ private:
 inline const char* MaxGlowPlugin::xmlTypeName = "MaxGlow";
 
 //==============================================================================
-// The window: the module look (MaxModule, design/style_module.png) - Model 361 | 180, Voice mode, a glass display of
-// the lift right now, Level, Dry, Compression (big), Wet, Loudness match. Rose accent (saturated, no yellow).
+// The Max Glow window (design/glow_v6.png, variant 2, chosen 2026-11-07 23:44): black glass; the reference's order -
+// Level, Dry, Compression (big), Wet in one row, each with a rose light ring showing its value; Model 361 | 180, Vocal
+// and Match on the right; the lift right now as a thin light bar under the preset.
 class MaxGlowEditor : public te::Plugin::EditorComponent, private Timer
 {
 public:
     explicit MaxGlowEditor (MaxGlowPlugin& p) : plugin (p)
     {
-        lift.fill (0.0f);
-        setSize (660, 340);
+        setSize (640, 270);
         startTimerHz (30);
     }
     bool allowWindowResizing() override                         { return false; }
     ComponentBoundsConstrainer* getBoundsConstrainer() override { return nullptr; }
 
-    static Colour accent() { return Colour (0xffff1f6b); }
-
-    void resized() override
-    {
-        prevB = { 16, 15, 26, 26 }; presetB = { 48, 15, 124, 26 }; nextB = { 178, 15, 26, 26 };
-        powerB = { 618, 15, 26, 26 }; redoB = { 586, 15, 26, 26 }; undoB = { 554, 15, 26, 26 }; abB = { 494, 15, 54, 26 };
-        titleR = { 210, 15, 280, 26 };
-        display = { 236, 56, 188, 86 };
-        modelB = { 30, 70, 122, 34 }; voiceB = { 508, 70, 122, 34 };
-        compK = Rectangle<float> (88, 88).withCentre ({ 330, 216 });
-        levelK = Rectangle<float> (52, 52).withCentre ({ 104, 222 });
-        dryK = Rectangle<float> (52, 52).withCentre ({ 192, 222 });
-        wetK = Rectangle<float> (52, 52).withCentre ({ 470, 222 });
-        matchB = { 528, 204, 104, 34 };
-    }
+    static Colour rose() { return Colour (0xffff2d74); }
 
     void paint (Graphics& g) override
     {
-        using namespace MaxModule;
-        background (g, getLocalBounds().toFloat(), accent());
-        // top bar
-        auto keyIcon = [&] (Rectangle<float> r, MaxLook::Icon ic, int id, bool lit = false)
-        {
-            key (g, r, hov (id), lit, accent());
-            MaxLook::drawIcon (g, ic, r.getCentre(), lit ? accent() : text2().interpolatedWith (text(), hov (id)), 0.85f);
-        };
-        keyIcon (prevB, MaxLook::Icon::prev, 1); keyIcon (nextB, MaxLook::Icon::next, 2);
-        key (g, presetB, hov (3));
-        g.setColour (text()); g.setFont (FontOptions (UI::fs (11.5f)));
-        g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetB.reduced (10, 0), Justification::centredLeft, true);
-        g.setColour (text3()); g.drawText (u8 ("\xe2\x96\xbe"), presetB.reduced (9, 0), Justification::centredRight, false);
-        {
-            auto f = MaxLook::caps (13.0f, 0.34f);
-            const String a ("MAX "), b ("GLOW");
-            const float wa = GlyphArrangement::getStringWidth (f, a), wb = GlyphArrangement::getStringWidth (f, b);
-            const float x = titleR.getCentreX() - (wa + wb) * 0.5f;
-            g.setFont (f);
-            g.setColour (text()); g.drawText (a, Rectangle<float> (x, titleR.getY(), wa + 4, titleR.getHeight()), Justification::centredLeft, false);
-            g.setColour (accent()); g.drawText (b, Rectangle<float> (x + wa, titleR.getY(), wb + 8, titleR.getHeight()), Justification::centredLeft, false);
-        }
-        key (g, abB, hov (5));
-        {
-            const bool slotB = (int) plugin.state.getProperty ("abSlot", 0) == 1;
-            g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
-            auto ar = abB.reduced (8, 0);
-            g.setColour (slotB ? text3() : text()); g.drawText ("A", ar.removeFromLeft (ar.getWidth() * 0.42f), Justification::centredRight, false);
-            g.setColour (Colour (0xff555555)); g.drawText ("|", ar.removeFromLeft (ar.getWidth() * 0.27f), Justification::centred, false);
-            g.setColour (slotB ? text() : text3()); g.drawText ("B", ar, Justification::centredLeft, false);
-        }
-        keyIcon (undoB, MaxLook::Icon::undo, 6); keyIcon (redoB, MaxLook::Icon::redo, 7);
-        keyIcon (powerB, MaxLook::Icon::power, 8, plugin.isEnabled());
+        using namespace MaxHW;
+        const auto r = getLocalBounds().toFloat();
+        const Colour text (0xfff4e9ee), dim (0xff8d8590);
+        // the glass
+        g.fillAll (Colour (0xff050506));
+        g.setGradientFill (ColourGradient (Colour (0xff16161a), 0, 0, Colour (0xff050506), 0, r.getBottom(), false));
+        g.fillRoundedRectangle (r, 14);
+        g.setColour (Colours::white.withAlpha (0.025f)); g.fillRoundedRectangle (r.reduced (2).withHeight (120), 12);
+        g.setColour (Colour (0xff2a2a30)); g.drawRoundedRectangle (r.reduced (0.5f), 14, 1);
 
-        // the glass display: the lift right now and its last 4 seconds
-        glass (g, display, accent());
-        caps (g, "Lift now", display.withTrimmedLeft (16).withTrimmedTop (12).withHeight (14), accent().withSaturation (0.35f).brighter (0.6f), 9.0f, Justification::centredLeft);
+        // name, preset, A | B, undo, redo, power
+        g.setFont (font (13, false, 0.38f)); g.setColour (text);
+        g.drawText ("MAX", Rectangle<float> (26, 26, 50, 20), Justification::centredLeft, false);
+        g.setFont (font (13, true, 0.38f)); g.setColour (rose());
+        g.drawText ("GLOW", Rectangle<float> (72, 26, 80, 20), Justification::centredLeft, false);
+        g.setFont (FontOptions (11.0f)); g.setColour (presetR.contains (mousePos) ? text : Colour (0xffd8cfd3));
+        g.drawText (u8 ("\xe2\x80\xb9   ") + plugin.state.getProperty ("presetName", "Default").toString() + u8 ("   \xe2\x80\xba"), presetR, Justification::centred, true);
+        const bool slotB = (int) plugin.state.getProperty ("abSlot", 0) == 1;
+        g.setFont (font (8, true, 0.1f));
+        g.setColour (slotB ? dim : text); g.drawText ("A", aR, Justification::centred, false);
+        g.setColour (slotB ? text : dim); g.drawText ("B", bR, Justification::centred, false);
+        g.setFont (font (7, true, 0.2f));
+        g.setColour (undoR.contains (mousePos) ? text : dim); g.drawText ("UNDO", undoR, Justification::centred, false);
+        g.setColour (redoR.contains (mousePos) ? text : dim); g.drawText ("REDO", redoR, Justification::centred, false);
+        lamp (g, powerC, Colour (0xffff1a2e), plugin.isEnabled(), 4.0f);
+
+        // the lift right now: a thin bar (0 .. 6 dB) and its value
         {
-            const float v = liftS.v;
-            g.setColour (Colour (0xffffd6e3)); g.setFont (FontOptions (UI::fs (28.0f), Font::bold));
-            const String num = (v >= 0.05f ? "+" : "") + String (v, 1);
-            g.drawText (num, Rectangle<float> (display.getX() + 16, display.getY() + 28, 120, 34), Justification::centredLeft, false);
-            const float w = GlyphArrangement::getStringWidth (Font (FontOptions (UI::fs (28.0f), Font::bold)), num);
-            g.setColour (accent().withSaturation (0.35f).brighter (0.5f)); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
-            g.drawText ("dB", Rectangle<float> (display.getX() + 22 + w, display.getY() + 38, 30, 20), Justification::centredLeft, false);
-            Path p;
-            const int n = (int) lift.size();
-            const auto cr = Rectangle<float> (display.getX() + 16, display.getY() + 60, display.getWidth() - 32, 18);
-            for (int i = 0; i < n; ++i)
+            const auto bar = Rectangle<float> (250, 56, 140, 3);
+            g.setColour (Colour (0xff1d1d22)); g.fillRoundedRectangle (bar, 1.5f);
+            const float f = jlimit (0.0f, 1.0f, liftS.v / 6.0f);
+            if (f > 0.005f)
             {
-                const float val = lift[(size_t) ((liftPos + i) % n)];
-                const float x = cr.getX() + cr.getWidth() * (float) i / (float) (n - 1), y = cr.getBottom() - cr.getHeight() * jlimit (0.0f, 1.0f, val / 15.0f);
-                if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+                g.setColour (rose().withAlpha (0.25f)); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * f).expanded (0, 2), 3);
+                g.setColour (rose()); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * f), 1.5f);
             }
-            g.setColour (accent().withAlpha (0.35f)); g.strokePath (p, PathStrokeType (4.0f, PathStrokeType::curved, PathStrokeType::rounded));
-            g.setColour (accent().brighter (0.5f)); g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setFont (font (6.5f, true, 0.24f)); g.setColour (dim);
+            g.drawText ("LIFT  +" + String (liftS.v, 1) + " dB", Rectangle<float> (220, 64, 200, 12), Justification::centred, false);
         }
 
-        // Model and Voice mode
-        segment (g, modelB, { "361", "180" }, plugin.modelV.get(), modelS.v, accent());
-        caps (g, "Model", modelB.translated (0, 42).withHeight (14), text2());
-        segment (g, voiceB, { "OFF", "VOCAL" }, plugin.vocalV.get() ? 1 : 0, vocalS.v, accent());
-        caps (g, "Voice mode", voiceB.translated (0, 42).withHeight (14), text2());
-
-        // knobs
-        knob (g, levelK, levelS.v, accent(), "Level", plugin.level->getCurrentValueAsString(), false, hov (21));
-        knob (g, dryK, dryS.v, accent(), "Dry", plugin.dry->getCurrentValueAsString(), false, hov (22));
-        knob (g, compK, compS.v, accent(), "Compression", String (roundToInt (plugin.compression->getCurrentValue() * 100.0f)) + " %", true, hov (20));
-        knob (g, wetK, wetS.v, accent(), "Wet", plugin.wet->getCurrentValueAsString(), false, hov (23));
-
-        // Loudness match
+        // the four knobs with their light rings
+        auto ring = [&] (Point<float> c, float rad, float v, float w)
         {
-            const bool on = plugin.matchV.get();
-            g.setColour (well()); g.fillRoundedRectangle (matchB, 9.0f);
-            if (matchS.v > 0.01f) for (int k = 3; k >= 1; --k) { g.setColour (accent().withAlpha (0.08f * matchS.v)); g.drawRoundedRectangle (matchB.expanded ((float) k), 10.0f, 2.0f); }
-            g.setColour (edge().interpolatedWith (accent(), matchS.v).brighter (0.2f * hov (30))); g.drawRoundedRectangle (matchB.reduced (0.5f), 9.0f, 1.0f);
-            caps (g, on ? "Match " + dbTxt (plugin.matchDb.load()) : String ("Match off"), matchB, on ? Colours::white : text3(), 9.5f);
-            caps (g, "Loudness", matchB.translated (0, 46).withHeight (14), text2());
+            const float a0 = -0.75f * MathConstants<float>::pi, a1 = 0.75f * MathConstants<float>::pi;
+            Path bg; bg.addCentredArc (c.x, c.y, rad, rad, 0, a0, a1, true);
+            g.setColour (Colour (0xff1d1d22)); g.strokePath (bg, PathStrokeType (w, PathStrokeType::curved, PathStrokeType::rounded));
+            if (v < 0.005f) return;
+            Path on; on.addCentredArc (c.x, c.y, rad, rad, 0, a0, a0 + (a1 - a0) * jlimit (0.0f, 1.0f, v), true);
+            g.setColour (rose().withAlpha (0.16f)); g.strokePath (on, PathStrokeType (w * 3.2f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (rose().withAlpha (0.28f)); g.strokePath (on, PathStrokeType (w * 1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (rose()); g.strokePath (on, PathStrokeType (w, PathStrokeType::curved, PathStrokeType::rounded));
+        };
+        struct K { Point<float> c; te::AutomatableParameter* p; const char* name; MaxLook::Smooth* s; };
+        const K small[] = { { levelC, plugin.level.get(), "LEVEL", &levelS }, { dryC, plugin.dry.get(), "DRY", &dryS }, { wetC, plugin.wet.get(), "WET", &wetS } };
+        for (auto& k : small)
+        {
+            ring (k.c, 34, k.s->v, 3);
+            knobAt (g, KnobKind::aluminium, k.c, 24, knobAngle (k.s->v));
+            g.setFont (font (7.5f, true, 0.3f)); g.setColour (dim);
+            g.drawText (k.name, Rectangle<float> (120, 12).withCentre (k.c.translated (0, 52)), Justification::centred, false);
+            g.setFont (FontOptions (10.5f, Font::bold)); g.setColour (text);
+            g.drawText (valueText (k.p), Rectangle<float> (120, 14).withCentre (k.c.translated (0, 68)), Justification::centred, false);
         }
+        ring (compC, 64, compS.v, 4);
+        knobAt (g, KnobKind::bakelite, compC, 48, knobAngle (compS.v));
+        g.setFont (font (8.5f, true, 0.34f)); g.setColour (dim);
+        g.drawText ("COMPRESSION", Rectangle<float> (200, 12).withCentre (compC.translated (0, 86)), Justification::centred, false);
+        g.setFont (FontOptions (11.5f, Font::bold)); g.setColour (text);
+        g.drawText (valueText (plugin.compression.get()), Rectangle<float> (120, 14).withCentre (compC.translated (0, 102)), Justification::centred, false);
+
+        // the pills: Model 361 | 180, Vocal, Match
+        auto pill = [&] (Rectangle<float> b, const String& t, bool on, Colour col = rose())
+        {
+            const float hv = b.contains (mousePos) ? 1.0f : 0.0f;
+            if (on) { g.setColour (col.withAlpha (0.25f)); g.fillRoundedRectangle (b.expanded (3), b.getHeight() * 0.5f + 3); }
+            g.setColour (on ? col : Colour (0xff16161a).brighter (0.15f * hv)); g.fillRoundedRectangle (b, b.getHeight() * 0.5f);
+            g.setColour (on ? col.brighter (0.35f) : Colour (0xff2a2a30)); g.drawRoundedRectangle (b.reduced (0.5f), b.getHeight() * 0.5f, 1);
+            g.setFont (font (7.5f, true, 0.14f)); g.setColour (on ? Colours::white : dim);
+            g.drawText (t, b, Justification::centred, false);
+        };
+        pill (m361R, "361", plugin.modelV.get() == 0);
+        pill (m180R, "180", plugin.modelV.get() != 0, Colour (0xff2f8bff));     // the two models, two colours (as on the reference)
+        pill (vocalR, "VOCAL", plugin.vocalV.get());
+        pill (matchR, "MATCH", plugin.matchV.get());
+        g.setFont (font (6.5f, true, 0.3f)); g.setColour (dim);
+        g.drawText ("MODEL", Rectangle<float> (100, 10).withCentre ({ m361R.getRight() + 3, m361R.getBottom() + 14 }), Justification::centred, false);
+        g.drawText ("VOICE", Rectangle<float> (100, 10).withCentre ({ vocalR.getCentreX(), vocalR.getBottom() + 14 }), Justification::centred, false);
+        if (plugin.matchV.get())
+            g.drawText ("MATCH " + String (plugin.matchDb.load(), 1) + " dB", Rectangle<float> (120, 10).withCentre ({ matchR.getCentreX(), matchR.getBottom() + 14 }), Justification::centred, false);
     }
 
     void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
@@ -301,32 +297,36 @@ public:
         const auto pos = e.position;
         auto& um = plugin.edit.getUndoManager();
         drag = {};
-        if (prevB.contains (pos) || nextB.contains (pos))
+        const int n = (int) MaxGlowPlugin::presets().size();
+        if (presetR.contains (pos))
         {
-            const int n = (int) MaxGlowPlugin::presets().size();
-            int i = (int) plugin.state.getProperty ("presetIndex", -1);
-            i = ((i < 0 ? 0 : i) + (prevB.contains (pos) ? n - 1 : 1)) % n;
-            plugin.loadPreset (i); repaint(); return;
-        }
-        if (presetB.contains (pos))
-        {
-            PopupMenu m;
-            const auto& ps = MaxGlowPlugin::presets();
             const int cur = (int) plugin.state.getProperty ("presetIndex", -1);
-            for (int i = 0; i < (int) ps.size(); ++i) m.addItem (ps[(size_t) i].name, true, i == cur, [this, i] { plugin.loadPreset (i); repaint(); });
-            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
-            return;
+            const float third = presetR.getWidth() / 3.0f;
+            if (pos.x < presetR.getX() + third * 0.6f)       plugin.loadPreset (((cur < 0 ? 0 : cur) + n - 1) % n);
+            else if (pos.x > presetR.getRight() - third * 0.6f) plugin.loadPreset (((cur < 0 ? -1 : cur) + 1) % n);
+            else
+            {
+                PopupMenu m;
+                for (int i = 0; i < n; ++i) m.addItem (MaxGlowPlugin::presets()[(size_t) i].name, true, i == cur, [this, i] { plugin.loadPreset (i); repaint(); });
+                m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+            }
+            repaint(); return;
         }
-        if (modelB.contains (pos)) { um.beginNewTransaction ("Max Glow Model"); plugin.modelV = pos.x < modelB.getCentreX() ? 0 : 1; repaint(); return; }
-        if (voiceB.contains (pos)) { um.beginNewTransaction ("Max Glow Voice Mode"); plugin.vocalV = pos.x >= voiceB.getCentreX(); repaint(); return; }
-        if (matchB.contains (pos)) { um.beginNewTransaction ("Max Glow Loudness Match"); plugin.matchV = ! plugin.matchV.get(); repaint(); return; }
-        if (abB.contains (pos)) { switchAB(); repaint(); return; }
-        if (undoB.contains (pos)) { um.undo(); repaint(); return; }
-        if (redoB.contains (pos)) { um.redo(); repaint(); return; }
-        if (powerB.contains (pos)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        if (aR.expanded (4).contains (pos) || bR.expanded (4).contains (pos))
+        {
+            if (bR.expanded (4).contains (pos) != ((int) plugin.state.getProperty ("abSlot", 0) == 1)) switchAB();
+            repaint(); return;
+        }
+        if (undoR.contains (pos)) { um.undo(); repaint(); return; }
+        if (redoR.contains (pos)) { um.redo(); repaint(); return; }
+        if (pos.getDistanceFrom (powerC) < 12) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        if (m361R.contains (pos)) { um.beginNewTransaction ("Max Glow Model"); plugin.modelV = 0; repaint(); return; }
+        if (m180R.contains (pos)) { um.beginNewTransaction ("Max Glow Model"); plugin.modelV = 1; repaint(); return; }
+        if (vocalR.contains (pos)) { um.beginNewTransaction ("Max Glow Vocal"); plugin.vocalV = ! plugin.vocalV.get(); repaint(); return; }
+        if (matchR.contains (pos)) { um.beginNewTransaction ("Max Glow Loudness Match"); plugin.matchV = ! plugin.matchV.get(); repaint(); return; }
         if (auto* p = paramAt (pos))
         {
-            um.beginNewTransaction ("Max Glow " + p->getParameterName());
+            um.beginNewTransaction ("Max Glow");
             drag.p = p; drag.startY = pos.y; drag.start = p->getCurrentNormalisedValue();
             p->parameterChangeGestureBegin();
         }
@@ -335,8 +335,7 @@ public:
     {
         mousePos = e.position;
         if (drag.p == nullptr) return;
-        const float dy = (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f);
-        drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + dy), sendNotification);
+        drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f)), sendNotification);
     }
     void mouseUp (const MouseEvent&) override { if (drag.p != nullptr) drag.p->parameterChangeGestureEnd(); drag = {}; }
     void mouseDoubleClick (const MouseEvent& e) override
@@ -350,63 +349,38 @@ public:
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         if (auto* p = paramAt (e.position))
-        {
-            const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
-            p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + step), sendNotification);
-        }
+            p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }
 
 private:
     MaxGlowPlugin& plugin;
-    Rectangle<float> prevB, nextB, presetB, titleR, abB, undoB, redoB, powerB, display, modelB, voiceB, compK, levelK, dryK, wetK, matchB;
     Point<float> mousePos { -100, -100 };
-    struct Drag { te::AutomatableParameter* p = nullptr; float startY = 0, start = 0; } drag;
-    MaxLook::Smooth compS, levelS, dryS, wetS, liftS, matchS, vocalS, modelS;
-    std::map<int, MaxLook::Smooth> hovers;
-    std::array<float, 120> lift {};
-    int liftPos = 0;
+    MaxLook::Smooth compS, levelS, dryS, wetS, liftS;
+    const Point<float> levelC { 80, 150 }, dryC { 190, 150 }, compC { 320, 150 }, wetC { 450, 150 }, powerC { 604, 33 };
+    const Rectangle<float> presetR { 230, 26, 180, 20 }, aR { 494, 28, 10, 12 }, bR { 506, 28, 10, 12 }, undoR { 520, 28, 30, 12 }, redoR { 552, 28, 30, 12 },
+                           m361R { 522, 104, 52, 22 }, m180R { 578, 104, 52, 22 }, vocalR { 550, 160, 52, 22 }, matchR { 550, 214, 52, 22 };
+    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; } drag;
 
-    float hov (int id) { return hovers[id].v; }
-    static String dbTxt (float v) { return (v < -0.05f ? MaxModule::u8 ("\xe2\x88\x92") : String ("+")) + String (std::abs (v), 1) + " dB"; }
-    te::AutomatableParameter* paramAt (Point<float> pos) const
+    te::AutomatableParameter* paramAt (Point<float> p)
     {
-        auto near = [&] (Rectangle<float> r) { return pos.getDistanceFrom (r.getCentre()) < r.getWidth() * 0.5f + 12.0f; };
-        if (near (compK)) return plugin.compression.get();
-        if (near (levelK)) return plugin.level.get();
-        if (near (dryK)) return plugin.dry.get();
-        if (near (wetK)) return plugin.wet.get();
+        if (p.getDistanceFrom (compC) < 66) return plugin.compression.get();
+        if (p.getDistanceFrom (levelC) < 36) return plugin.level.get();
+        if (p.getDistanceFrom (dryC) < 36)   return plugin.dry.get();
+        if (p.getDistanceFrom (wetC) < 36)   return plugin.wet.get();
         return nullptr;
+    }
+    static String valueText (te::AutomatableParameter* p)
+    {
+        auto s = p->getCurrentValueAsString();
+        if (s == "+0.0 dB" || s == "-0.0 dB") s = "0 dB";
+        return s;
     }
     float liftNow() const
     {
         auto& e = const_cast<MaxGlowPlugin&> (plugin).getEffect();
         float m = 0; for (auto& v : e.liftNowDb) m = jmax (m, v.load());
-        return m;
+        return plugin.isEnabled() ? m : 0.0f;
     }
-
-    void timerCallback() override
-    {
-        compS.step (plugin.compression->getCurrentNormalisedValue(), 0.3f);
-        levelS.step (plugin.level->getCurrentNormalisedValue(), 0.3f);
-        dryS.step (plugin.dry->getCurrentNormalisedValue(), 0.3f);
-        wetS.step (plugin.wet->getCurrentNormalisedValue(), 0.3f);
-        const float l = liftNow();
-        liftS.step (l, 0.25f);
-        lift[(size_t) liftPos] = l; liftPos = (liftPos + 1) % (int) lift.size();
-        matchS.step (plugin.matchV.get() ? 1.0f : 0.0f, 0.3f);
-        vocalS.step (plugin.vocalV.get() ? 1.0f : 0.0f, 0.3f);
-        modelS.step ((float) plugin.modelV.get(), 0.3f);
-        const std::pair<int, Rectangle<float>> hv[] = { { 1, prevB }, { 2, nextB }, { 3, presetB }, { 5, abB }, { 6, undoB }, { 7, redoB }, { 8, powerB },
-                                                        { 20, compK }, { 21, levelK }, { 22, dryK }, { 23, wetK }, { 30, matchB } };
-        for (auto& [id, r] : hv)
-        {
-            const bool knobLike = id >= 20 && id <= 23;
-            const bool in = knobLike ? mousePos.getDistanceFrom (r.getCentre()) < r.getWidth() * 0.5f + 12.0f : r.contains (mousePos);
-            hovers[id].step (in ? 1.0f : 0.0f, 0.3f);
-        }
-        repaint();
-    }
-
     void switchAB()
     {
         const int cur = (int) plugin.state.getProperty ("abSlot", 0);
@@ -415,8 +389,8 @@ private:
             DynamicObject::Ptr o = new DynamicObject();
             for (int i = 0; i < plugin.state.getNumProperties(); ++i)
             {
-                auto id = plugin.state.getPropertyName (i);
-                if (id.toString().startsWith ("ab") || id.toString() == "presetName" || id.toString() == "presetIndex") continue;
+                auto id = plugin.state.getPropertyName (i).toString();
+                if (id.startsWith ("ab") || id == "presetName" || id == "presetIndex") continue;
                 o->setProperty (id, plugin.state.getProperty (id));
             }
             return JSON::toString (var (o.get()), true);
@@ -430,6 +404,15 @@ private:
             for (auto p : plugin.getAutomatableParameters()) p->updateFromAttachedValue();
         }
         plugin.state.setProperty ("abSlot", cur == 0 ? 1 : 0, nullptr);
+    }
+    void timerCallback() override
+    {
+        compS.step (plugin.compression->getCurrentNormalisedValue(), 0.35f);
+        levelS.step (plugin.level->getCurrentNormalisedValue(), 0.35f);
+        dryS.step (plugin.dry->getCurrentNormalisedValue(), 0.35f);
+        wetS.step (plugin.wet->getCurrentNormalisedValue(), 0.35f);
+        liftS.step (liftNow(), 0.25f);
+        repaint();
     }
 };
 

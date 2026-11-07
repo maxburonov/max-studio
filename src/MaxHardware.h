@@ -235,20 +235,78 @@ namespace MaxHW
         if (on) { g.setColour (Colours::white.withAlpha (0.5f)); g.fillEllipse (Rectangle<float> (r, r * 0.7f).withCentre (c.translated (-r * 0.25f, -r * 0.3f))); }
     }
 
-    // a red jewel pilot lamp in a chrome bezel (power)
-    inline void jewel (Graphics& g, Point<float> c, bool on, float r = 7.0f)
+    // a jewel lamp in a chrome bezel; `glow` 0 (dark) .. 1 (fully lit), so it can follow a level
+    inline void jewel (Graphics& g, Point<float> c, float glow, float r = 7.0f, Colour col = Colour (0xffe3102b))
     {
-        const Colour red (0xffe3102b);
-        if (on) for (int k = 5; k >= 1; --k) { g.setColour (red.withAlpha (0.06f)); g.fillEllipse (Rectangle<float> (2 * (r + 3.0f * k), 2 * (r + 3.0f * k)).withCentre (c)); }
-        g.setColour (Colours::black.withAlpha (0.6f)); g.fillEllipse (Rectangle<float> (2 * r + 6, 2 * r + 6).withCentre (c.translated (0, 1.2f)));
+        glow = jlimit (0.0f, 1.0f, glow);
+        for (int k = 6; k >= 1; --k) { g.setColour (col.withAlpha (0.07f * glow)); g.fillEllipse (Rectangle<float> (2 * (r + 3.2f * k), 2 * (r + 3.2f * k)).withCentre (c)); }
+        g.setColour (Colours::black.withAlpha (0.6f)); g.fillEllipse (Rectangle<float> (2 * r + r * 0.9f, 2 * r + r * 0.9f).withCentre (c.translated (0, 1.5f)));
         g.setGradientFill (ColourGradient (Colour (0xffe9ecef), c.x - r, c.y - r, Colour (0xff2f3338), c.x + r, c.y + r, false));
-        g.fillEllipse (Rectangle<float> (2 * r + 5, 2 * r + 5).withCentre (c));
-        ColourGradient lens (on ? Colour (0xffffe0e4) : Colour (0xff6a2a32), c.x - r * 0.3f, c.y - r * 0.35f, on ? Colour (0xff6a0010) : Colour (0xff1a0507), c.x + r, c.y + r, true);
-        lens.addColour (0.3, on ? Colour (0xffff5a6e) : Colour (0xff4a1018)); lens.addColour (0.65, on ? red : Colour (0xff2c080d));
+        g.fillEllipse (Rectangle<float> (2 * r + r * 0.8f, 2 * r + r * 0.8f).withCentre (c));
+        auto mix = [&] (Colour off, Colour on) { return off.interpolatedWith (on, glow); };
+        ColourGradient lens (mix (Colour (0xff6a2a32), Colour (0xfffff0f3)), c.x - r * 0.3f, c.y - r * 0.35f, mix (Colour (0xff1a0507), col.withMultipliedBrightness (0.45f)), c.x + r, c.y + r, true);
+        lens.addColour (0.3, mix (Colour (0xff4a1018), col.brighter (0.5f))); lens.addColour (0.65, mix (Colour (0xff2c080d), col));
         g.setGradientFill (lens); g.fillEllipse (Rectangle<float> (2 * r, 2 * r).withCentre (c));
-        g.setColour (Colours::white.withAlpha (on ? 0.18f : 0.08f));     // the facets
+        g.setColour (Colours::white.withAlpha (0.08f + 0.12f * glow));     // the facets
         for (int i = 0; i < 12; ++i) { const float a = (float) i * MathConstants<float>::pi / 6.0f; g.drawLine (c.x + r * 0.3f * std::cos (a), c.y + r * 0.3f * std::sin (a), c.x + r * 0.85f * std::cos (a), c.y + r * 0.85f * std::sin (a), 0.6f); }
         g.setColour (Colours::white.withAlpha (0.7f)); g.fillEllipse (Rectangle<float> (r * 0.6f, r * 0.38f).withCentre (c.translated (-r * 0.32f, -r * 0.4f)));
+    }
+
+    // a slide switch: a dark slot, a knurled aluminium thumb at the left (false) or the right (true)
+    inline void slideSwitch (Graphics& g, Point<float> c, float pos)
+    {
+        const auto slot = Rectangle<float> (52, 16).withCentre (c);
+        g.setColour (Colour (0xff1a0209).darker (0.3f)); g.fillRoundedRectangle (slot, 3);
+        g.setColour (Colours::black); g.drawRoundedRectangle (slot, 3, 1);
+        g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (slot.reduced (1).withHeight (3));
+        const float x = c.x - 12 + 24 * jlimit (0.0f, 1.0f, pos);
+        const auto th = Rectangle<float> (24, 12).withCentre ({ x, c.y });
+        g.setColour (Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (th.translated (0, 1.5f), 2);
+        g.setGradientFill (ColourGradient (Colour (0xffe9ecef), 0, th.getY(), Colour (0xff6f757c), 0, th.getBottom(), false));
+        g.fillRoundedRectangle (th, 2);
+        g.setColour (Colour (0xff2a2d31));
+        for (int i = -2; i <= 2; ++i) g.drawLine (x + 3.0f * i, th.getY() + 2, x + 3.0f * i, th.getBottom() - 2, 0.8f);
+    }
+
+    // the preset window: recessed smoked glass lit warm from behind, cream text, arrows at the ends
+    inline void presetWindow (Graphics& g, Rectangle<float> r, const String& name)
+    {
+        g.setGradientFill (ColourGradient (Colour (0xff050505), 0, r.getY(), Colour (0xff3a3d42), 0, r.getBottom(), false));
+        g.fillRoundedRectangle (r.expanded (2), 3);
+        const auto w = r.reduced (1);
+        g.setGradientFill (ColourGradient (Colour (0xff3b2610), w.getCentreX(), w.getCentreY() + 4, Colour (0xff0d0905), w.getRight(), w.getCentreY(), true));
+        g.fillRoundedRectangle (w, 2);
+        g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (w.withHeight (3));
+        const Colour cream (0xfff6e7c8);
+        const String t = name.toUpperCase();
+        g.setFont (font (9.0f, true, 0.14f));
+        g.setColour (Colour (0xffffc46b).withAlpha (0.18f));
+        for (auto d : { Point<float> (-0.8f, 0), Point<float> (0.8f, 0), Point<float> (0, -0.8f), Point<float> (0, 0.8f) })
+            g.drawText (t, r.reduced (22, 0).translated (d.x, d.y), Justification::centred, true);
+        g.setColour (cream.withAlpha (0.55f));
+        g.drawText (u8 ("\xe2\x97\x82"), r.withWidth (22), Justification::centred, false);
+        g.drawText (u8 ("\xe2\x96\xb8"), r.withTrimmedLeft (r.getWidth() - 22), Justification::centred, false);
+        g.setColour (cream); g.drawText (t, r.reduced (22, 0), Justification::centred, true);
+        g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.10f), w.getX(), w.getY(), Colours::transparentWhite, w.getX() + w.getWidth() * 0.5f, w.getBottom(), false));
+        g.fillRoundedRectangle (w, 2);
+    }
+
+    // a brushed aluminium key (pressed = a little lower, the light along its top edge shorter)
+    inline void aluKey (Graphics& g, Rectangle<float> r, const String& text, bool pressed, float hover = 0.0f)
+    {
+        g.setColour (Colour (0xff050505)); g.fillRoundedRectangle (r.expanded (2), 4);
+        const auto k = r.translated (0, pressed ? 1.5f : 0.0f);
+        g.setColour (Colours::black.withAlpha (0.5f)); g.fillRoundedRectangle (k.translated (0, 2), 3);
+        g.setGradientFill (ColourGradient (Colour (0xffe3e6e9).brighter (0.06f * hover), 0, k.getY(), Colour (0xffa9aeb4), 0, k.getBottom(), false));
+        g.fillRoundedRectangle (k, 3);
+        Random rnd ((int) (r.getX() * 7 + r.getY()));
+        for (float x = k.getX() + 1; x < k.getRight() - 1; x += 0.7f)
+        {
+            g.setColour ((rnd.nextBool() ? Colours::white : Colours::black).withAlpha (0.05f * rnd.nextFloat()));
+            g.fillRect (x, k.getY() + 1, 0.5f, k.getHeight() - 2);
+        }
+        g.setColour (Colours::white.withAlpha (pressed ? 0.4f : 0.7f)); g.fillRect (k.getX() + 1, k.getY() + 1, k.getWidth() - 2, 1.0f);
+        label (g, text, k.withTrimmedTop (2), Colour (0xff26292d), 7.0f, 0.16f);
     }
 
     // the Max Studio badge for the lower left corner of every plug-in: a small enamel plaque in a chrome rim with our

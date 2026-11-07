@@ -2109,6 +2109,7 @@ public:
                             at->pluginList.insertPlugin (pl, 0, nullptr);
                             if (auto* gp = dynamic_cast<MaxGlowPlugin*> (pl.get()))
                             {
+                                if (shot.contains ("mg180")) gp->modelV = 1;
                                 // a voice-like sound with breathy noise between phrases, so the window has spectra
                                 Random rnd (9); double ph = 0, lp = 0;
                                 AudioBuffer<float> b (2, 44100 * 3);
