@@ -2081,8 +2081,8 @@ public:
                                         const double t = (blk * 512 + i) / 44100.0, c = std::fmod (t, 1.75);
                                         double v = 0;
                                         if (t < 0.3) v = 0.0;
-                                        else if (c < 1.3) { ph += 2 * MathConstants<double>::pi * 210.0 / 44100.0; for (int k = 1; k <= 16; ++k) v += std::sin (k * ph) / k; v *= 0.25; }
-                                        else if (c < 1.7) { lp += 0.25 * (rnd.nextDouble() * 2 - 1 - lp); v = lp * 0.12; }
+                                        else if (c < 1.3) { ph += 2 * MathConstants<double>::pi * 210.0 / 44100.0; for (int k = 1; k <= 16; ++k) v += std::sin (k * ph) / k; v *= 0.25 * (0.3 + 0.7 * std::sin (MathConstants<double>::pi * c / 1.3)) * (0.75 + 0.25 * std::sin (t * 9.0)); }
+                                        else if (c < 1.7) { lp += 0.25 * (rnd.nextDouble() * 2 - 1 - lp); v = lp * 0.05; }
                                         v += (rnd.nextDouble() * 2 - 1) * 0.0003;            // the room
                                         l[(size_t) i] = r[(size_t) i] = (float) v;
                                     }

@@ -60,6 +60,7 @@ namespace
         return s;
     }
 
+    float lastAvgCut = 0; bool lastLearned = false; int lastMaskEntries = 0;
     std::vector<float> run (const std::vector<float>& in, const BreathControl::Settings& st, int& latency, int& found)
     {
         BreathControl bc; bc.prepare (sr, 512); bc.set (st);
@@ -73,6 +74,8 @@ namespace
             bc.process (ch, 2, n);
         }
         found = bc.breathsFound.load();
+        lastAvgCut = bc.avgCutDb.load(); lastLearned = bc.learned.load();
+        lastMaskEntries = 0; for (int i = 0; i < BreathControl::historySize; ++i) if (bc.historyMask[i].load() > 0.5f) ++lastMaskEntries;
         std::vector<float> out (in.size(), 0.0f);
         for (size_t i = 0; i < in.size(); ++i) out[i] = l[i + (size_t) latency];
         return out;
@@ -93,6 +96,11 @@ TEST_CASE ("Max Breath: breaths go to the set level under the voice, nothing els
     auto out = run (song.x, st, lat, found);
     CHECK (lat == (int) std::lround (0.2 * sr));
     CHECK (found == 2);
+    // the window's numbers: the mean deepest cut of the breaths heard, the voice learnt, the breaths on the map
+    INFO ("avg cut " << lastAvgCut << ", map entries " << lastMaskEntries);
+    CHECK (lastLearned);
+    CHECK (lastAvgCut < -10.0f); CHECK (lastAvgCut > -15.0f);
+    CHECK (lastMaskEntries > 55); CHECK (lastMaskEntries < 80);              // 0.4 s + 0.3 s of breath = 70 entries of 10 ms
     const size_t edge = (size_t) (0.03 * sr);
     for (auto& b : song.breath)
     {

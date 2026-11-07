@@ -35,8 +35,10 @@ namespace mspitch
         voiceLevel = -100.0; floorLevel = -90.0; voiceSeen = false;
         voiceHist.assign (260, 0.0); floorHist.assign (260, 0.0);
         runStart = lastCandEnd = lastWritten = -1; runFrames = gapFrames = 0; runLevelSum = 0; runConfirmed = false;
-        smoothGain = 1.0; smoothMask = 0.0; hpX = hpY = 0.0; historyCount = 0; historyMin = 0.0;
-        breathsFound = 0;
+        smoothGain = 1.0; smoothMask = 0.0; hpX = hpY = 0.0; historyCount = 0; historyMin = 0.0; historyPk = 0.0; historyMk = 0.0;
+        outBreath = false; outBreathMin = 0.0; cutSum = 0.0; cutCount = 0;
+        breathsFound = 0; avgCutDb = 0.0f; learned = false;
+        for (int i = 0; i < historySize; ++i) { history[i] = 0.0f; historyPeak[i] = -100.0f; historyMask[i] = 0.0f; }
     }
 
     void BreathControl::writeTarget (long long from, long long to, double g, double m)
@@ -97,14 +99,14 @@ namespace mspitch
 
         // the song's levels, as the offline detector takes them, from what has been heard (slowly forgotten, ~60 s):
         // the floor = the quiet tenth of the unsung frames (digital silence left out), the voice = the median sung frame
-        addToHistogram (voiced ? voiceHist : floorHist, lvl);
+        if (settings.learn || ! voiceSeen) addToHistogram (voiced ? voiceHist : floorHist, lvl);
         voiceSeen = voiceWeight() >= 1.0 / (hop / sr);                // a second of singing heard
         if (voiceSeen) voiceLevel = percentile (voiceHist, 0.5);
         floorLevel = percentile (floorHist, 0.1, -90.0);
         // a vocal with nothing but silence between its phrases has no room to measure (its quiet tenth would be the
         // breaths themselves): the floor is then taken as 40 dB under the singing
         if (voiceSeen) floorLevel = std::min (floorLevel, voiceLevel - 40.0);
-        voiceDb = (float) voiceLevel;
+        voiceDb = (float) voiceLevel; floorDb = (float) floorLevel; learned = voiceSeen;
 
         const bool sibilant = bright >= 8.0;
         const bool cand = voiceSeen && ! voiced && ! sibilant && lvl >= floorLevel + aboveFloorDb;
@@ -192,13 +194,21 @@ namespace mspitch
             const double a = settings.listen ? smoothMask : smoothGain;
             ch[0][i] = (float) (ol * a);
             if (stereo) ch[1][i] = (float) (orr * a);
-            historyMin = std::min (historyMin, 20.0 * std::log10 (std::max (smoothGain, 1e-6)));
+            const double gDbNow = 20.0 * std::log10 (std::max (smoothGain, 1e-6));
+            historyMin = std::min (historyMin, gDbNow);
+            historyPk = std::max (historyPk, std::max (std::abs (ol), std::abs (orr)));
+            historyMk = std::max (historyMk, smoothMask);
+            // each breath heard: its deepest cut, for the mean
+            if (smoothMask > 0.5) { if (! outBreath) { outBreath = true; outBreathMin = 0.0; } outBreathMin = std::min (outBreathMin, gDbNow); }
+            else if (outBreath) { outBreath = false; cutSum += outBreathMin; ++cutCount; avgCutDb = (float) (cutSum / cutCount); }
             if (++historyCount >= historyStep)
             {
                 const int p = historyPos.load();
                 history[p].store ((float) historyMin);
+                historyPeak[p].store ((float) (20.0 * std::log10 (std::max (historyPk, 1e-5))));
+                historyMask[p].store ((float) historyMk);
                 historyPos.store ((p + 1) % historySize);
-                historyCount = 0; historyMin = 0.0;
+                historyCount = 0; historyMin = 0.0; historyPk = 0.0; historyMk = 0.0;
             }
         }
         for (int c2 = 2; c2 < numChannels; ++c2) for (int i = 0; i < numSamples; ++i) ch[c2][i] = 0.0f;
