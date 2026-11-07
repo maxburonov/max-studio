@@ -341,7 +341,7 @@
      2a. [x] Nota segmentatsiyasi o'lchov bilan (onset F1, chegara xatosi ms) + tahrir modeli (non-destructive) + F1 Select / F2 Pitch / F3 Vibrato / F4 Drift asboblari, inspektor, undo/redo.
      2b. [x] (foydalanuvchi: "Boshla", 2026-11-07) Pitch shift: B yo'li (PSOLA + spektral envelope), keyin A yo'li (WORLD tipi, litsenziya tekshiruvi) — klip keshlangan faylga render, Original / Edited / A/B.
      2c. [x] (boshlandi 2026-11-07, foydalanuvchi uxlayotganda: "to'xtama") O'z neyron F0 modelimiz: PyTorch, sintetik ma'lumotda o'qitish, ONNX, pYIN bilan solishtirish.
-     2d. [~] A yo'li (WORLD tipi) qurildi va o'lchandi (docs/pitch/STAGE2D_REPORT.md); ko'r tinglash sahifasi tayyor (18 juft, foydalanuvchi vokallari) — foydalanuvchi tinglashi, keyin qaror.
+     2d. [x] Ko'r test natijasi (16:00): A 12, B 1, farqi yo'q 5 -> A asosiy dvigatel. A yo'li (WORLD tipi) qurildi va o'lchandi (docs/pitch/STAGE2D_REPORT.md); ko'r tinglash sahifasi tayyor (18 juft, foydalanuvchi vokallari) — foydalanuvchi tinglashi, keyin qaror.
 166. [x] Track Header sozlamalari: alohida kichik panel o'rniga odatiy Settings oynasi (Appearance > Track Header), oynalar bir xil.
 165. [ ] Bo'sh vaqtda: yangi pluginlar dizayni yoki qurilishini boshlash (foydalanuvchi, 15:00).
 164. [x] Render oynasi yangi dizayni (design/render_v2.png, tasdiqlandi 15:01) — kodda.

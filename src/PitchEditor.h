@@ -1638,7 +1638,7 @@ private:
                 r->progress = 0.2f * (float) (pos + n) / (float) len;
             }
             if (r->cancel) { r->done = true; return; }
-            // the sound engine: B (PSOLA) or A (WORLD-type) - which one stays is decided by the blind listening test
+            // the sound engine: A (WORLD-type, chosen by the blind listening test) or B (PSOLA)
             std::unique_ptr<mspitch::PitchShifter> shifter;
             if (engineA) shifter = std::make_unique<mspitch::WorldShifter>(); else shifter = std::make_unique<mspitch::PsolaShifter>();
             auto res = shifter->renderChannels (guide, ch, pe);
@@ -1826,11 +1826,11 @@ private:
         m.addItem ("pYIN + MaxF0 (our model)", true, useMaxF0(), [this] { setMaxF0 (true); });
         m.addItem ("pYIN only", true, ! useMaxF0(), [this] { setMaxF0 (false); });
         m.addSectionHeader ("Sound engine (moved notes)");
+        m.addItem ("A: WORLD-type (chosen by the blind test)", true, useEngineA(), [this] { setEngineA (true); });
         m.addItem ("B: PSOLA", true, ! useEngineA(), [this] { setEngineA (false); });
-        m.addItem ("A: WORLD-type (being tested)", true, useEngineA(), [this] { setEngineA (true); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition().withDeletionCheck (*this));
     }
-    static bool useEngineA() { return Settings::get().getValue ("pitch.engine", "B") == "A"; }
+    static bool useEngineA() { return Settings::get().getValue ("pitch.engine", "A") == "A"; }      // A won the blind test (2026-11-07: 12 A, 1 B, 5 same)
     void setEngineA (bool on)
     {
         if (on == useEngineA()) return;

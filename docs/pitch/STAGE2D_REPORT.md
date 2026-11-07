@@ -160,3 +160,20 @@ grain but loses some periodicity when lowering. Which one sounds more natural is
 Page: the private artifact "Pitch ko'r test" (answers are stored with it; Claude reads them).
 Tool that made the pairs: `mspitch/tools/mspitch_abtest.cpp` (`build_abtest.sh` builds it with g++ only).
 In the app: Pitch tab > click the status line > Sound engine: B (PSOLA, default) / A (WORLD-type, being tested).
+
+## Result of the blind test (the user, 2026-11-07, 18 pairs, headphones)
+
+| edit | A preferred | B preferred | no difference |
+|---|---|---|---|
+| tune | 3 | 1 | 2 |
+| +300 c | 5 | 0 | 1 |
+| -500 c | 4 | 0 | 2 |
+| **all** | **12** | **1** | **5** |
+
+What the user heard in the worse version (tags, one pair can have several): clicks / breaks 13, noise / hiss 9,
+timbre changed 7, robotic / metallic 5. In the pairs where B lost, "clicks / breaks" was ticked in 11 of 12.
+Two songs (035, 036) gave mostly "no difference".
+
+**Decision: path A is the default sound engine** (Pitch tab > status line > Sound engine; B stays selectable).
+Next for A: its weak case (very noisy input moved +1900 c or more) and speed; for B (if kept): the clicks heard on
+real vocals.
