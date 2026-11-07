@@ -423,7 +423,7 @@ public:
         label (g, "B", bR, slotB ? Colour (0xffe8eaed) : Colour (0xff5d6168), 8.0f, 0.1f);
         label (g, "UNDO", undoR, undoR.contains (mousePos) ? ink : Colour (0xff5d6168), 7.0f, 0.2f);
         label (g, "REDO", redoR, redoR.contains (mousePos) ? ink : Colour (0xff5d6168), 7.0f, 0.2f);
-        jewel (g, powerC, plugin.isEnabled());
+        lamp (g, powerC, Colour (0xffff1a2e), plugin.isEnabled(), 4.5f);
     }
 
     void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
