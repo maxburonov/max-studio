@@ -874,6 +874,11 @@ public:
                         std::printf ("PITCHEDIT notes=%d corrected=%d undo=%d redo=%d\n", n, (int) afterCorrect, (int) afterUndo, (int) afterRedo);
                         std::fflush (stdout);
                         if (shot.contains ("pitchvib")) pc.setTool (2);
+                        if (shot.contains ("pitchbreath"))
+                        {
+                            audioEd.getPitchCanvas().breathsForTest (-10.0);
+                            std::printf ("PITCHBREATH breaths=%d\n", audioEd.getPitchCanvas().breathCount()); std::fflush (stdout);
+                        }
                         if (shot.contains ("pitchsib"))
                         {
                             audioEd.getPitchCanvas().sibilantsForTest (-6.0);

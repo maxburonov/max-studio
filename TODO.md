@@ -342,6 +342,7 @@
      2b. [x] (foydalanuvchi: "Boshla", 2026-11-07) Pitch shift: B yo'li (PSOLA + spektral envelope), keyin A yo'li (WORLD tipi, litsenziya tekshiruvi) — klip keshlangan faylga render, Original / Edited / A/B.
      2c. [x] (boshlandi 2026-11-07, foydalanuvchi uxlayotganda: "to'xtama") O'z neyron F0 modelimiz: PyTorch, sintetik ma'lumotda o'qitish, ONNX, pYIN bilan solishtirish.
      2d. Ko'r tinglash testi (A va B), qaror.
+153. [ ] Nafas nazorati (Breath Control): aniqlash (qoida -> foydalanuvchi vokallarida o'qitilgan model, faqat uning vokallari), F7 Breath, hech qachon to'liq o'chirmaydi (eng ko'pi -24 dB), yumshoq o'tish, tabiiylik.
 152. [x] Render: MP3 jim xato beradi (fayl chiqmaydi) -> LAME 4.0 (LGPL, foydalanuvchi bergan) ilova ichida libmp3lame.dylib sifatida; xato bo'lsa WAV saqlanadi, xabar ko'rsatiladi.
 151. [ ] Pitch: Reference Singer (TZ FR-5.3/5.4/5.5; 15.3 #5 DTW) — reference audio import, pYIN, DTW bilan vaqt/ibora moslash, reference egri kanvasda, nota markazlari farqi, shubhali joylarni foydalanuvchi tasdiqlaydi, yaqinlashish darajasi 0-100% faqat tanlangan notalarga. Foydalanuvchi: jadval bo'yicha — 2b, 2c, 2d dan keyin.
 150. [x] Pitch (2b): sibilantlar nazorati kuchli (aniqlash, himoya, F8 Sibilant dB), ekstremal o'zgarishda tabiiylik (±2400 c gacha o'lchov, HNR).

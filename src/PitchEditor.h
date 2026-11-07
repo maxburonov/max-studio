@@ -12,6 +12,7 @@
 #include "mspitch/analysis/Notes.h"
 #include "mspitch/edit/NoteEdits.h"
 #include "mspitch/analysis/Sibilants.h"
+#include "mspitch/analysis/Breaths.h"
 #include "mspitch/dsp/PitchShifter.h"
 #include "mspitch/ml/HarmonicNet.h"
 #include <set>
@@ -111,8 +112,8 @@ public:
     }
 
     // ---- tools (F1 - F12; stage 2a: Select, Pitch, Vibrato, Drift)
-    enum Tool { selectTool = 0, pitchTool, vibratoTool, driftTool, formantTool, gainTool, fadeTool, sibilantTool, timingTool, attackTool, splitTool, aiTool };
-    void setTool (int t) { if ((t >= 0 && t <= gainTool) || t == sibilantTool) { tool = t; repaint(); } }
+    enum Tool { selectTool = 0, pitchTool, vibratoTool, driftTool, formantTool, gainTool, breathTool, sibilantTool, timingTool, attackTool, splitTool, aiTool };
+    void setTool (int t) { if ((t >= 0 && t <= gainTool) || t == sibilantTool || t == breathTool) { tool = t; repaint(); } }
     int getTool() const { return tool; }
 
     // ---- analysis (a background thread; results are cached for the session per file + channel)
@@ -126,6 +127,7 @@ public:
         std::vector<float> histogram;           // 10-cent bins of voiced frames (absolute cents 0 .. 12000)
         std::vector<mspitch::Note> notes;       // the rule-based note split (stage 1 preview)
         mspitch::SibilantTrack sibilants;       // "s", "sh" ...: never pitch-shifted, their own level (F8)
+        std::vector<mspitch::Breath> breaths;   // breaths: their own level (F7), never removed
         bool maxf0 = false;                     // the pitch chosen by MaxF0 (our model) on top of pYIN
         double analyseSeconds = 0.0;
     };
@@ -348,8 +350,8 @@ public:
         if (! L.plot.contains (e.getPosition())) return;
         if (const int sb = sibilantAt (e.position); sb >= 0)
         {
-            beginEdit ("Pitch: sibilant level back");
-            edits.setSibilantGain (job->sibilants.segments[(size_t) sb], 0.0);
+            beginEdit (tool == breathTool ? "Pitch: breath level back" : "Pitch: sibilant level back");
+            setMarkGain (edits, sb, 0.0);
             commitEdits(); dragLabel = sibilantLabel (sb); return;
         }
         if (const int j = joinAt (e.position); j >= 0)
@@ -391,13 +393,14 @@ public:
         }
         if (const int sb = sibilantAt (e.position); sb >= 0)
         {
-            if (e.mods.isShiftDown() || e.mods.isCommandDown()) { if (selSib.count (sb)) selSib.erase (sb); else selSib.insert (sb); }
-            else if (! selSib.count (sb)) selSib = { sb };
+            auto& sel = marksSel();
+            if (e.mods.isShiftDown() || e.mods.isCommandDown()) { if (sel.count (sb)) sel.erase (sb); else sel.insert (sb); }
+            else if (! sel.count (sb)) sel = { sb };
             drag = Drag::sibilant; dragStart = pos; dragFrom = edits; dragNote = sb;
-            beginEdit ("Pitch: sibilant level");
+            beginEdit (tool == breathTool ? "Pitch: breath level" : "Pitch: sibilant level");
             repaint(); return;
         }
-        if (tool == sibilantTool) { if (! e.mods.isShiftDown()) selSib.clear(); repaint(); return; }
+        if (tool == sibilantTool || tool == breathTool) { if (! e.mods.isShiftDown()) marksSel().clear(); repaint(); return; }
         if (const int j = joinAt (e.position); j >= 0)
         {
             drag = Drag::transition; dragNote = j + 1; dragStart = pos; dragFrom = edits;
@@ -443,14 +446,16 @@ public:
         {   // up = louder, down = quieter (0.1 dB per pixel, Option = 0.02), -60 .. +24 dB
             const double dy = (double) (dragStart.y - e.getPosition().y);
             edits = dragFrom;
-            for (int i : selSib)
+            const auto& sel = marksSel();
+            for (int i : sel)
             {
-                const auto& sb = job->sibilants.segments[(size_t) i];
-                const double g0 = dragFrom.sibilantGain (sb);
-                edits.setSibilantGain (sb, jlimit (-60.0, 24.0, std::round ((g0 + dy * (e.mods.isAltDown() ? 0.02 : 0.1)) * 10.0) / 10.0));
+                const double g0 = markGain (dragFrom, i);
+                setMarkGain (edits, i, std::round ((g0 + dy * (e.mods.isAltDown() ? 0.02 : 0.1)) * 10.0) / 10.0);
             }
-            const double gv = edits.sibilantGain (job->sibilants.segments[(size_t) dragNote]);
-            dragLabel = "Sibilant " + String (gv >= 0 ? "+" : "") + String (gv, 1) + " dB" + (selSib.size() > 1 ? "  (" + String ((int) selSib.size()) + ")" : String());
+            const double gv = markGain (edits, dragNote);
+            dragLabel = String (tool == breathTool ? "Breath " : "Sibilant ") + String (gv >= 0 ? "+" : "") + String (gv, 1) + " dB"
+                      + (tool == breathTool && gv <= mspitch::NoteEdits::breathFloorDb + 0.05 ? "  (floor)" : "")
+                      + (sel.size() > 1 ? "  (" + String ((int) sel.size()) + ")" : String());
             repaint(); return;
         }
         if (drag == Drag::transition && dragNote > 0)
@@ -524,8 +529,8 @@ public:
         const int kc = k.getKeyCode();
         for (int i = 0; i < 12; ++i)
             if (kc == KeyPress::F1Key + i) { setTool (i); return true; }
-        if (k == KeyPress ('a', ModifierKeys::commandModifier, 0) && job != nullptr && job->done && tool == sibilantTool)
-        { selSib.clear(); for (int i = 0; i < (int) job->sibilants.segments.size(); ++i) selSib.insert (i); repaint(); return true; }
+        if (k == KeyPress ('a', ModifierKeys::commandModifier, 0) && job != nullptr && job->done && (tool == sibilantTool || tool == breathTool))
+        { auto& sel = marksSel(); sel.clear(); for (int i = 0; i < markCount (tool == breathTool); ++i) sel.insert (i); repaint(); return true; }
         if (k == KeyPress ('a', ModifierKeys::commandModifier, 0) && job != nullptr && job->done)
         { selection.clear(); for (int i = 0; i < (int) job->notes.size(); ++i) selection.insert (i); repaint(); return true; }
         if (k == KeyPress::escapeKey && ! selection.empty()) { selection.clear(); repaint(); return true; }
@@ -571,6 +576,14 @@ public:
         beginEdit ("Pitch: test sibilants");
         for (auto& sb : job->sibilants.segments) edits.setSibilantGain (sb, gainDb);
         commitEdits(); tool = sibilantTool; hoverSib = 0; selSib = { 0 }; repaint();
+    }
+    int breathCount() const { return markCount (true); }
+    void breathsForTest (double gainDb)
+    {
+        if (breathCount() == 0) return;
+        beginEdit ("Pitch: test breaths");
+        for (auto& b : job->breaths) edits.setBreathGain (b, gainDb);
+        commitEdits(); tool = breathTool; hoverSib = 0; selBr = { 0 }; repaint();
     }
     te::WaveAudioClip* clipForTest() const { return clip.get(); }
     bool renderIdle() const { return renders.empty() && pending.empty(); }
@@ -703,7 +716,7 @@ private:
     void startAnalysis()
     {
         // the analysis changes: nothing may point into the old one's notes / sibilants / joins any more
-        selection.clear(); selSib.clear(); hoverNote = hoverSib = hoverJoin = -1; joins.clear(); curve = {};
+        selection.clear(); selSib.clear(); selBr.clear(); hoverNote = hoverSib = hoverJoin = -1; joins.clear(); curve = {};
         drag = Drag::none; dragNote = -1;
         if (job != nullptr && ! job->done && job.use_count() <= 2) cancelJob (job);   // (nobody else waits for it)
         job = nullptr;
@@ -779,6 +792,7 @@ private:
                 }
             j->notes = mspitch::splitNotes (track);
             j->sibilants = mspitch::detectSibilants (sig, track);
+            j->breaths = mspitch::detectBreaths (sig, track, j->sibilants, {}, breathModel());
             j->track = std::move (track);
             j->done = true;
         }).detach();
@@ -1172,7 +1186,7 @@ private:
     {
         std::vector<Chip> out;
         auto r = layout().tools.reduced (8, 4);
-        static const char* names[] = { "Select", "Pitch", "Vibrato", "Drift", "Formant", "Gain", "Fade", "Sibilant", "Timing", "Attack", "Split", "AI" };
+        static const char* names[] = { "Select", "Pitch", "Vibrato", "Drift", "Formant", "Gain", "Breath", "Sibilant", "Timing", "Attack", "Split", "AI" };
         for (int i = 0; i < 12; ++i)
         {
             const int w = 36 + GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.5f)), names[i]);
@@ -1190,13 +1204,13 @@ private:
         using namespace PitchLook;
         g.setColour (band()); g.fillRect (area);
         g.setColour (line()); g.fillRect (area.getX(), area.getBottom() - 1, area.getWidth(), 1);
-        static const char* names[] = { "Select", "Pitch", "Vibrato", "Drift", "Formant", "Gain", "Fade", "Sibilant", "Timing", "Attack", "Split", "AI" };
+        static const char* names[] = { "Select", "Pitch", "Vibrato", "Drift", "Formant", "Gain", "Breath", "Sibilant", "Timing", "Attack", "Split", "AI" };
         for (auto& c : toolChips())
         {
             auto r = c.r.toFloat();
             if (c.id < 12)
             {
-                const bool on = c.id == tool, ready = c.id <= gainTool || c.id == sibilantTool;
+                const bool on = c.id == tool, ready = c.id <= gainTool || c.id == sibilantTool || c.id == breathTool;
                 if (on) { g.setColour (accent()); g.fillRoundedRectangle (r, 7.0f); }
                 auto k = r.reduced (5.0f, 7.0f).removeFromLeft (24.0f);
                 g.setColour (on ? Colour (0xff5443c9) : P().bg3); g.fillRoundedRectangle (k, 4.0f);
@@ -1228,8 +1242,8 @@ private:
             if (! c.r.contains (p)) continue;
             if (c.id < 12)
             {
-                if (c.id == sibilantTool && tool == sibilantTool) showSibilantMenu (c.r);
-                else if (c.id <= gainTool || c.id == sibilantTool) setTool (c.id);
+                if ((c.id == sibilantTool || c.id == breathTool) && tool == c.id) showMarksMenu (c.r);
+                else if (c.id <= gainTool || c.id == sibilantTool || c.id == breathTool) setTool (c.id);
                 else showToolNote (c.id);
             }
             else if (c.id == 100) showCorrectMenu (c.r);
@@ -1302,10 +1316,10 @@ private:
                 "Drag up or down: the slow drift inside the note is kept or flattened (0 - 100%).",
                 "Drag up or down: the voice's formants (its colour) move up or down, the pitch stays (Option = fine).",
                 "Drag up or down: the note gets louder or quieter (Option = fine).",
-                "",
+                "The breath marks at the bottom: drag up / down = that breath's level (never removed: -24 dB at most), Shift = several, double-click = back. Click F7 again: all at once.",
                 "The \"s\" / \"sh\" marks at the bottom: drag up / down = that sibilant's level, Shift = several, double-click = back. Click F8 again: all at once. They are never pitch-shifted." };
             g.setColour (Colour (0xff9db8ff)); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-            static const char* titles[] = { "F1 \xc2\xb7 SELECT", "F2 \xc2\xb7 PITCH", "F3 \xc2\xb7 VIBRATO", "F4 \xc2\xb7 DRIFT", "F5 \xc2\xb7 FORMANT", "F6 \xc2\xb7 GAIN", "", "F8 \xc2\xb7 SIBILANT" };
+            static const char* titles[] = { "F1 \xc2\xb7 SELECT", "F2 \xc2\xb7 PITCH", "F3 \xc2\xb7 VIBRATO", "F4 \xc2\xb7 DRIFT", "F5 \xc2\xb7 FORMANT", "F6 \xc2\xb7 GAIN", "F7 \xc2\xb7 BREATH", "F8 \xc2\xb7 SIBILANT" };
             g.drawText (String (CharPointer_UTF8 (titles[jlimit (0, 7, tool)])), c.reduced (12, 8).removeFromTop (14), Justification::centredLeft, false);
             g.setColour (text().withAlpha (0.8f)); g.setFont (FontOptions (UI::fs (11.0f)));
             g.drawFittedText (hints[jlimit (0, 7, tool)], c.reduced (12, 8).withTrimmedTop (18), Justification::topLeft, 4);
@@ -1573,6 +1587,7 @@ private:
         // the per-hop edit for the shifter
         auto rc = ed.apply (jb->track, jb->notes, sc);
         ed.applySibilants (rc, jb->sibilants, jb->track.hopSeconds);
+        ed.applyBreaths (rc, jb->breaths, jb->track.hopSeconds);
         mspitch::PitchEdit pe;
         pe.hopSeconds = jb->track.hopSeconds;
         const auto& fr = jb->track.frames;
@@ -1684,77 +1699,112 @@ private:
         setListenOriginal (p.x < r.getCentreX());
     }
 
-    // ---- F8 Sibilant: the detected "s" / "sh" as small marks on the bottom of the canvas; each has its own level
-    std::set<int> selSib;
-    int hoverSib = -1;
-    Rectangle<float> sibilantRect (int i, Rectangle<int> plot) const
+    // ---- F7 Breath and F8 Sibilant: the detected breaths and "s" / "sh" as small marks on the bottom of the canvas;
+    // each has its own level (breaths: -24 dB at most, never removed). The tool in use says which kind is edited.
+    std::set<int> selSib, selBr;
+    int hoverSib = -1;                          // (the hovered mark of the kind in use)
+    std::set<int>& marksSel() { return tool == breathTool ? selBr : selSib; }
+    int markCount (bool br) const { return job == nullptr || ! job->done ? 0 : br ? (int) job->breaths.size() : (int) job->sibilants.segments.size(); }
+    double markStart (bool br, int i) const { return br ? job->breaths[(size_t) i].start : job->sibilants.segments[(size_t) i].start; }
+    double markEnd (bool br, int i) const { return br ? job->breaths[(size_t) i].end : job->sibilants.segments[(size_t) i].end; }
+    double markGain (const mspitch::NoteEdits& ed, int i) const
+    { return tool == breathTool ? ed.breathGain (job->breaths[(size_t) i]) : ed.sibilantGain (job->sibilants.segments[(size_t) i]); }
+    void setMarkGain (mspitch::NoteEdits& ed, int i, double g) const
     {
-        const auto& sb = job->sibilants.segments[(size_t) i];
-        const float x0 = (float) timeToX (sb.start, plot), x1 = (float) timeToX (sb.end, plot);
-        const float h = tool == sibilantTool ? 22.0f : 12.0f;
+        if (tool == breathTool) ed.setBreathGain (job->breaths[(size_t) i], g);
+        else ed.setSibilantGain (job->sibilants.segments[(size_t) i], jlimit (-60.0, 24.0, g));
+    }
+    Rectangle<float> markRect (bool br, int i, Rectangle<int> plot) const
+    {
+        const float x0 = (float) timeToX (markStart (br, i), plot), x1 = (float) timeToX (markEnd (br, i), plot);
+        const bool on = tool == (br ? breathTool : sibilantTool);
+        const float h = on ? 22.0f : 12.0f;
         return { x0, (float) plot.getBottom() - h - 4.0f, jmax (4.0f, x1 - x0), h };
     }
-    int sibilantAt (Point<float> p) const
+    int sibilantAt (Point<float> p) const       // the mark under p, of the kind the tool edits
     {
-        if (job == nullptr || ! job->done || tool != sibilantTool) return -1;
+        if (job == nullptr || ! job->done || (tool != sibilantTool && tool != breathTool)) return -1;
+        const bool br = tool == breathTool;
         auto plot = plotArea();
-        for (int i = 0; i < (int) job->sibilants.segments.size(); ++i)
-            if (sibilantRect (i, plot).expanded (2.0f, 4.0f).contains (p)) return i;
+        for (int i = 0; i < markCount (br); ++i)
+            if (markRect (br, i, plot).expanded (2.0f, 4.0f).contains (p)) return i;
         return -1;
     }
     String sibilantLabel (int i) const
     {
-        const auto& sb = job->sibilants.segments[(size_t) i];
-        const double gv = edits.sibilantGain (sb);
-        return String (sb.centroidHz > 5000 ? "s" : "sh") + "  " + String (roundToInt ((sb.end - sb.start) * 1000)) + " ms  "
+        const bool br = tool == breathTool;
+        const double gv = markGain (edits, i);
+        const String kind = br ? String ("breath") : String (job->sibilants.segments[(size_t) i].centroidHz > 5000 ? "s" : "sh");
+        return kind + "  " + String (roundToInt ((markEnd (br, i) - markStart (br, i)) * 1000)) + " ms  "
              + String (CharPointer_UTF8 ("\xc2\xb7  ")) + (std::abs (gv) < 0.05 ? String ("0 dB") : String (gv >= 0 ? "+" : "") + String (gv, 1) + " dB");
     }
     void drawSibilants (Graphics& g, Rectangle<int> plot)
     {
         using namespace PitchLook;
-        const Colour sc (0xff7fd1c7);           // soft teal: not a note, not a warning
-        for (int i = 0; i < (int) job->sibilants.segments.size(); ++i)
+        for (const bool br : { true, false })
         {
-            const auto& sb = job->sibilants.segments[(size_t) i];
-            if (sb.end < viewStart || sb.start > viewEnd) continue;
-            auto r = sibilantRect (i, plot);
-            const bool on = tool == sibilantTool, sel = selSib.count (i) > 0, hot = i == hoverSib;
-            const double gv = edits.sibilantGain (sb);
-            g.setColour (sc.withAlpha (on ? (hot || sel ? 0.55f : 0.32f) : 0.16f)); g.fillRoundedRectangle (r, 4.0f);
-            // the level: a bar inside (0 dB = half height, +-24 dB = full / empty)
-            if (on && std::abs (gv) > 0.05)
+            const Colour sc (br ? 0xffa9bcd6 : 0xff7fd1c7);          // breaths: a soft blue-grey; sibilants: soft teal
+            const bool on = tool == (br ? breathTool : sibilantTool);
+            const auto& sel = br ? selBr : selSib;
+            for (int i = 0; i < markCount (br); ++i)
             {
-                const float frac = (float) jlimit (0.0, 1.0, 0.5 + gv / 48.0);
-                g.setColour (sc.withAlpha (0.85f)); g.fillRect (r.withTop (r.getBottom() - r.getHeight() * frac).reduced (2.0f, 0.0f).withTrimmedBottom (2.0f));
-            }
-            g.setColour (sel ? Colours::white : sc.withAlpha (on ? 0.9f : 0.4f)); g.drawRoundedRectangle (r, 4.0f, sel ? 1.6f : 1.0f);
-            if (on && r.getWidth() > 14.0f)
-            {
-                g.setColour (Colours::white.withAlpha (0.9f)); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-                g.drawText (sb.centroidHz > 5000 ? "s" : "sh", r.withTrimmedTop (1.0f), Justification::centred, false);
+                if (markEnd (br, i) < viewStart || markStart (br, i) > viewEnd) continue;
+                auto r = markRect (br, i, plot);
+                const bool s2 = on && sel.count (i) > 0, hot = on && i == hoverSib;
+                const double gv = br ? edits.breathGain (job->breaths[(size_t) i]) : edits.sibilantGain (job->sibilants.segments[(size_t) i]);
+                g.setColour (sc.withAlpha (on ? (hot || s2 ? 0.55f : 0.32f) : 0.14f)); g.fillRoundedRectangle (r, 4.0f);
+                // the level: a bar inside (0 dB = half height, -24 dB = empty, +24 dB = full)
+                if (on && std::abs (gv) > 0.05)
+                {
+                    const float frac = (float) jlimit (0.0, 1.0, 0.5 + gv / 48.0);
+                    g.setColour (sc.withAlpha (0.85f)); g.fillRect (r.withTop (r.getBottom() - r.getHeight() * frac).reduced (2.0f, 0.0f).withTrimmedBottom (2.0f));
+                }
+                g.setColour (s2 ? Colours::white : sc.withAlpha (on ? 0.9f : 0.35f)); g.drawRoundedRectangle (r, 4.0f, s2 ? 1.6f : 1.0f);
+                if (on && r.getWidth() > 16.0f)
+                {
+                    g.setColour (Colours::white.withAlpha (0.9f)); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
+                    g.drawText (br ? "br" : (job->sibilants.segments[(size_t) i].centroidHz > 5000 ? "s" : "sh"), r.withTrimmedTop (1.0f), Justification::centred, false);
+                }
             }
         }
     }
-    void showSibilantMenu (Rectangle<int> r)
+    void showMarksMenu (Rectangle<int> r)
     {
         if (job == nullptr || ! job->done) return;
+        const bool br = tool == breathTool;
         PopupMenu m;
-        m.addSectionHeader (String ((int) job->sibilants.segments.size()) + " sibilants found");
-        for (double gdb : { -3.0, -6.0, -9.0, -12.0 })
-            m.addItem ("All sibilants " + String (gdb, 0) + " dB", [this, gdb]
+        m.addSectionHeader (String (markCount (br)) + (br ? " breaths found (never removed: -24 dB at most)" : " sibilants found"));
+        const std::vector<double> steps = br ? std::vector<double> { -6.0, -10.0, -15.0, -24.0 } : std::vector<double> { -3.0, -6.0, -9.0, -12.0 };
+        for (double gdb : steps)
+            m.addItem (String (br ? "All breaths " : "All sibilants ") + String (gdb, 0) + " dB", [this, gdb, br]
             {
-                beginEdit ("Pitch: all sibilants");
-                for (auto& sb : job->sibilants.segments) edits.setSibilantGain (sb, gdb);
+                if (job == nullptr || ! job->done || (tool == breathTool) != br) return;
+                beginEdit (br ? "Pitch: all breaths" : "Pitch: all sibilants");
+                for (int i = 0; i < markCount (br); ++i) setMarkGain (edits, i, gdb);
                 commitEdits();
             });
         m.addSeparator();
-        m.addItem ("All sibilants back to 0 dB", [this]
+        m.addItem (String (br ? "All breaths" : "All sibilants") + " back to 0 dB", [this, br]
         {
-            beginEdit ("Pitch: all sibilants back");
-            for (auto& sb : job->sibilants.segments) edits.setSibilantGain (sb, 0.0);
+            if (job == nullptr || ! job->done || (tool == breathTool) != br) return;
+            beginEdit (br ? "Pitch: all breaths back" : "Pitch: all sibilants back");
+            for (int i = 0; i < markCount (br); ++i) setMarkGain (edits, i, 0.0);
             commitEdits();
         });
         m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (r)).withDeletionCheck (*this));
+    }
+
+    // the breath model trained on the user's own vocals (mspitch_breaths), if there is one next to the app's data;
+    // until then the rules decide
+    static const mspitch::BreathModel* breathModel()
+    {
+        static const mspitch::BreathModel m = []
+        {
+            mspitch::BreathModel x;
+            x.load (Settings::appDataDir().getChildFile ("breath-model.json").getFullPathName().toStdString());
+            return x;
+        }();
+        return m.valid() ? &m : nullptr;
     }
 
     // ---- the pitch detector: pYIN alone, or pYIN's voicing with MaxF0 (our own model, trained on our synthetic

@@ -200,6 +200,39 @@ namespace mspitch
         }
     }
 
+    double NoteEdits::breathGain (const Breath& b) const
+    {
+        for (auto& e : breaths) if (e.firstFrame == b.firstFrame) return e.gainDb;
+        return 0.0;
+    }
+
+    void NoteEdits::setBreathGain (const Breath& b, double gainDb)
+    {
+        gainDb = std::clamp (gainDb, breathFloorDb, breathMaxDb);
+        auto it = std::find_if (breaths.begin(), breaths.end(), [&] (auto& x) { return x.firstFrame == b.firstFrame; });
+        if (std::abs (gainDb) < 1e-9) { if (it != breaths.end()) breaths.erase (it); return; }
+        if (it != breaths.end()) it->gainDb = gainDb; else breaths.push_back ({ b.firstFrame, gainDb });
+    }
+
+    void NoteEdits::applyBreaths (EditedCurve& c, const std::vector<Breath>& br, double hop, double ramp) const
+    {
+        const int n = (int) c.gainDb.size();
+        const int r = hop > 0 ? std::max (1, (int) std::lround (ramp / hop)) : 1;
+        for (auto& b : br)
+        {
+            const double g = std::clamp (breathGain (b), breathFloorDb, breathMaxDb);
+            if (std::abs (g) < 1e-9) continue;
+            for (int f = b.firstFrame - r; f <= b.lastFrame + r; ++f)
+            {
+                if (f < 0 || f >= n) continue;
+                double w = 1.0;                                     // inside: the full change; the edges: a raised cosine
+                if (f < b.firstFrame) w = 0.5 - 0.5 * std::cos (3.141592653589793 * (double) (f - (b.firstFrame - r)) / (double) r);
+                if (f > b.lastFrame)  w = 0.5 - 0.5 * std::cos (3.141592653589793 * (double) ((b.lastFrame + r) - f) / (double) r);
+                c.gainDb[(size_t) f] += g * w;
+            }
+        }
+    }
+
     std::vector<bool> NoteEdits::protectedFrames (const SibilantTrack& sib, size_t frames, double hop, double pad)
     {
         std::vector<bool> p (frames, false);
@@ -230,6 +263,11 @@ namespace mspitch
         for (auto& e : edits)
             j["notes"].push_back ({ { "first", e.firstFrame }, { "shift", e.shiftCents }, { "cc", e.centerCorrection },
                                     { "drift", e.driftPreserve }, { "orn", e.ornamentPreserve }, { "formant", e.formantCents }, { "gain", e.gainDb }, { "transition", e.transition } });
+        if (! breaths.empty())
+        {
+            j["breaths"] = nlohmann::json::array();
+            for (auto& e : breaths) j["breaths"].push_back ({ { "first", e.firstFrame }, { "gain", e.gainDb } });
+        }
         if (! sibilants.empty())
         {
             j["sibilants"] = nlohmann::json::array();
@@ -254,6 +292,12 @@ namespace mspitch
                 e.formantCents = x.value ("formant", 0.0); e.gainDb = x.value ("gain", 0.0);
                 e.transition = std::clamp (x.value ("transition", 1.0), 0.25, 4.0);
                 if (e.firstFrame >= 0) out.set (e);
+            }
+        if (j.contains ("breaths") && j["breaths"].is_array())
+            for (auto& x : j["breaths"])
+            {
+                SibilantEdit e { x.value ("first", -1), std::clamp (x.value ("gain", 0.0), breathFloorDb, breathMaxDb) };
+                if (e.firstFrame >= 0 && std::abs (e.gainDb) > 1e-9) out.breaths.push_back (e);
             }
         if (j.contains ("sibilants") && j["sibilants"].is_array())
             for (auto& x : j["sibilants"])

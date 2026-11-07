@@ -19,6 +19,7 @@
 // Uncertain notes (low confidence) are never changed by the automatic macros; a person can still edit them by hand.
 #include "mspitch/analysis/Notes.h"
 #include "mspitch/analysis/Sibilants.h"
+#include "mspitch/analysis/Breaths.h"
 #include "mspitch/tuning/Scale.h"
 #include <optional>
 #include <string>
@@ -84,14 +85,22 @@ namespace mspitch
 
         NoteEdit get (const Note& n) const;                 // the note's edit (identity if untouched)
         void set (const NoteEdit& e);                       // stores it (drops it again when it is identity)
-        void clear() { edits.clear(); sibilants.clear(); }
-        bool empty() const { return edits.empty() && sibilants.empty(); }
+        void clear() { edits.clear(); sibilants.clear(); breaths.clear(); }
+        bool empty() const { return edits.empty() && sibilants.empty() && breaths.empty(); }
 
         double sibilantGain (const Sibilant& s) const;
         void setSibilantGain (const Sibilant& s, double gainDb);
         // the sibilants' levels into a rendered curve, and which frames the renderer must leave as they are
         // (the sibilants, `padSeconds` wider on each side)
         void applySibilants (EditedCurve& curve, const SibilantTrack& sib, double hopSeconds) const;
+
+        // F7 Breath: each detected breath's own level. Never removed: -24 dB at most; the change fades in / out over
+        // `rampSeconds` around the breath, so the edges stay soft
+        std::vector<SibilantEdit> breaths;     // (same shape: the breath's first frame, its gain)
+        static constexpr double breathFloorDb = -24.0, breathMaxDb = 6.0;
+        double breathGain (const Breath& b) const;
+        void setBreathGain (const Breath& b, double gainDb);
+        void applyBreaths (EditedCurve& curve, const std::vector<Breath>& br, double hopSeconds, double rampSeconds = 0.015) const;
         static std::vector<bool> protectedFrames (const SibilantTrack& sib, size_t frames, double hopSeconds, double padSeconds = 0.005);
 
         // the centre after the edit (what the blob shows)
