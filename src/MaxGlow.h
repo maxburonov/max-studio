@@ -3,8 +3,9 @@
 // measured in the Plugin Lab, every knob across its range on a fresh instance) carried over 1 to 1:
 //   Model 1 / 2, Vocal, Compression, Level (-15 .. +15 dB on the effect), Dry, Wet (both square law)
 //   output = Dry^2 x input + Wet^2 x Level x effect   (measured: exact to -146 .. -152 dB)
-// The effect is mspitch::Enhancer with the profile fitted by null tests (Enhancer::referenceProfile, numbers there).
-// Window: the module look the user chose (design/style_module.png), rose accent.
+// The effect: model 361 at Compression 0.4 is mspitch::Dop361 (four bands, fitted 2026-11-08); elsewhere it is still
+// mspitch::Enhancer with its older null-test profile (Enhancer::referenceProfile), the two faded within +-0.15.
+// The whole output is 32 samples late and reports that latency, as the reference does.
 #include "Common.h"
 #include "MaxLook.h"
 #include "MaxHardware.h"
