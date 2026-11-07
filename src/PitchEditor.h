@@ -75,7 +75,11 @@ public:
         rootBox.onChange = [this] { scale.rootCents = 6000.0 + (rootBox.getSelectedId() - 1) * 100.0; storeScale(); repaint(); };
         chanBox.addItem ("Mix", 1); chanBox.addItem ("L", 2); chanBox.addItem ("R", 3);
         chanBox.setTooltip ("Which channel of a stereo file is analysed");
-        chanBox.onChange = [this] { startAnalysis(); };
+        chanBox.onChange = [this]
+        {   // the analysed channel belongs to the clip (its edits are tied to that analysis)
+            if (clip != nullptr) clip->state.setProperty ("mspitchChannel", chanBox.getSelectedId() <= 1 ? -1 : chanBox.getSelectedId() - 2, nullptr);
+            startAnalysis(); loadEdits(); scheduleRender (0);
+        };
         addAndMakeVisible (fitB); fitB.setTooltip ("Show the whole clip (double-click the canvas does the same)");
         fitB.onClick = [this] { fitToClip(); };
         setWantsKeyboardFocus (true);
@@ -83,19 +87,22 @@ public:
     }
     ~PitchCanvas() override
     {
-        if (job != nullptr) job->cancel = true;
-        if (render != nullptr) render->cancel = true;
-        if (clip != nullptr) clip->state.removeListener (this);
+        if (job != nullptr && ! job->done) cancelJob (job);
+        for (auto& r : renders) r->cancel = true;
+        watched.removeListener (this);
     }
 
     void setClip (te::WaveAudioClip* c)
     {
         if (c == clip.get()) return;
-        if (clip != nullptr) clip->state.removeListener (this);
-        if (render != nullptr) { render->cancel = true; render = nullptr; }
+        watchEdit();
         clip = c;
-        selection.clear(); selSib.clear(); hoverNote = -1; hoverSib = -1;
-        if (clip != nullptr) clip->state.addListener (this);
+        renderStatus = {};
+        if (clip != nullptr)
+        {
+            const int ch = (int) clip->state.getProperty ("mspitchChannel", -1);
+            chanBox.setSelectedId (ch < 0 ? 1 : ch + 2, dontSendNotification);
+        }
         restoreScale();
         startAnalysis();
         loadEdits();                            // after the job is chosen, so the curve is never built on another clip's analysis
@@ -113,8 +120,8 @@ public:
         std::atomic<double> progress { 0.0 };
         std::atomic<bool> done { false }, cancel { false }, failed { false };
         mspitch::F0Track track;
-        double duration = 0.0, sampleRate = 44100.0;
-        int channels = 1;
+        std::atomic<double> duration { 0.0 }, sampleRate { 44100.0 };       // (read while the thread runs)
+        std::atomic<int> channels { 1 };
         std::vector<float> histogram;           // 10-cent bins of voiced frames (absolute cents 0 .. 12000)
         std::vector<mspitch::Note> notes;       // the rule-based note split (stage 1 preview)
         mspitch::SibilantTrack sibilants;       // "s", "sh" ...: never pitch-shifted, their own level (F8)
@@ -564,7 +571,7 @@ public:
         commitEdits(); tool = sibilantTool; hoverSib = 0; selSib = { 0 }; repaint();
     }
     te::WaveAudioClip* clipForTest() const { return clip.get(); }
-    bool renderIdle() const { return render == nullptr && renderDue == 0; }
+    bool renderIdle() const { return renders.empty() && pending.empty(); }
     String renderState() const { return renderStatus; }
     void listenForTest (bool original) { setListenOriginal (original); }
     int noteCount() const { return job != nullptr && job->done ? (int) job->notes.size() : 0; }
@@ -628,7 +635,7 @@ private:
     double centsToY (double c, Rectangle<int> a) const { return a.getBottom() - (c - centsLo) / jmax (1e-9, centsHi - centsLo) * a.getHeight(); }
     double yToCents (int y, Rectangle<int> a) const { return centsLo + (double) (a.getBottom() - y) / jmax (1, a.getHeight()) * (centsHi - centsLo); }
 
-    double duration() const { return job != nullptr && job->duration > 0 ? job->duration : (clip != nullptr ? clip->getSourceLength().inSeconds() : 5.0); }
+    double duration() const { return job != nullptr && job->duration.load() > 0 ? job->duration.load() : (clip != nullptr ? clip->getSourceLength().inSeconds() : 5.0); }
 
     // the seconds of the source file that the clip plays
     std::pair<double, double> usedRange() const
@@ -693,22 +700,40 @@ private:
 
     void startAnalysis()
     {
-        if (job != nullptr && ! job->done) job->cancel = true;
+        // the analysis changes: nothing may point into the old one's notes / sibilants / joins any more
+        selection.clear(); selSib.clear(); hoverNote = hoverSib = hoverJoin = -1; joins.clear(); curve = {};
+        drag = Drag::none; dragNote = -1;
+        if (job != nullptr && ! job->done && job.use_count() <= 2) cancelJob (job);   // (nobody else waits for it)
         job = nullptr;
-        if (clip == nullptr) { repaint(); return; }
-        const File file = originalFile();
-        const int channel = chanBox.getSelectedId() <= 1 ? -1 : chanBox.getSelectedId() - 2;
-        jobKey = file.getFullPathName() + "|" + String (file.getLastModificationTime().toMilliseconds()) + "|" + String (file.getSize()) + "|" + String (channel);
-        if (auto it = cache().find (jobKey); it != cache().end() && ! it->second->failed) { job = it->second; fittedOnce = false; resized(); repaint(); return; }
-        auto j = std::make_shared<Job>();
-        job = j;
         fittedOnce = false;
-        cache()[jobKey] = j;
+        if (clip == nullptr) { repaint(); return; }
+        const int channel = chanBox.getSelectedId() <= 1 ? -1 : chanBox.getSelectedId() - 2;
+        job = analysisFor (originalFile(), channel, &jobKey);
+        resized();
+        repaint();
+    }
+
+    // a cancelled analysis leaves the cache, so the next request starts a fresh one
+    static void cancelJob (const std::shared_ptr<Job>& j)
+    {
+        j->cancel = true;
+        for (auto it = cache().begin(); it != cache().end(); ++it) if (it->second == j) { cache().erase (it); break; }
+    }
+
+    // the analysis of a file (one channel or the mix): from this session's cache, or started in the background
+    static std::shared_ptr<Job> analysisFor (const File& file, int channel, String* keyOut)
+    {
+        const String key = file.getFullPathName() + "|" + String (file.getLastModificationTime().toMilliseconds()) + "|" + String (file.getSize()) + "|" + String (channel);
+        if (keyOut != nullptr) *keyOut = key;
+        if (auto it = cache().find (key); it != cache().end() && ! it->second->failed && ! it->second->cancel) return it->second;
+        auto j = std::make_shared<Job>();
+        cache()[key] = j;
         std::thread ([j, file, channel]
         {
             AudioFormatManager fm; fm.registerBasicFormats();
             std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (file));
             if (reader == nullptr || reader->lengthInSamples <= 0) { j->failed = true; j->done = true; return; }
+            auto stop = [&j] { j->failed = true; j->done = true; };          // cancelled: finished, not usable
             mspitch::Signal sig;
             sig.sampleRate = reader->sampleRate;
             j->sampleRate = reader->sampleRate;
@@ -729,10 +754,11 @@ private:
                 }
                 j->progress = 0.1 * (double) pos / (double) len;
             }
+            if (j->cancel) { stop(); return; }
             j->duration = sig.durationSeconds();
             const auto t0 = Time::getMillisecondCounterHiRes();
             auto track = mspitch::PYin().analyse (sig, [j] (double p) { j->progress = 0.1 + 0.9 * p; return ! j->cancel.load(); });
-            if (j->cancel) return;
+            if (j->cancel) { stop(); return; }
             j->analyseSeconds = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
             j->histogram.assign (1200, 0.0f);
             for (auto& f : track.frames)
@@ -746,15 +772,15 @@ private:
             j->track = std::move (track);
             j->done = true;
         }).detach();
-        resized();
-        repaint();
+        return j;
     }
 
     void timerCallback() override
     {
+        watchEdit();
+        renderTick();
         if (job != nullptr && ! job->done) { repaint(); return; }
         if (job != nullptr && job->done && ! fittedOnce) { fittedOnce = true; recomputeCurve(); resized(); fitToClip(); scheduleRender (0); }
-        renderTick();
         const double ph = playheadSeconds();
         if (std::abs (ph - lastPlayhead) > 1e-4)
         {
@@ -974,7 +1000,7 @@ private:
         if (job != nullptr && job->done && ! job->failed)
             s << "F0: pYIN  " << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String (job->track.hopSeconds * 1000.0, 0) << " ms  "
               << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String ((int) job->track.frames.size()) << " frames  "
-              << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String (roundToInt (job->duration / jmax (1e-3, job->analyseSeconds))) << String (CharPointer_UTF8 ("\xc3\x97")) << " real time";
+              << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String (roundToInt (job->duration.load() / jmax (1e-3, job->analyseSeconds))) << String (CharPointer_UTF8 ("\xc3\x97")) << " real time";
         else if (job != nullptr && ! job->failed) s << "Analysing  " << roundToInt (job->progress.load() * 100) << "%";
         g.setColour (dim()); g.drawText (s, bar, Justification::centredRight, true);
     }
@@ -1105,10 +1131,14 @@ private:
         repaint();
     }
     bool ignoreTreeChange = false;
+    // every clip's edits (undo / redo reaches clips that are not shown too): the sound follows the edits
     void valueTreePropertyChanged (ValueTree& v, const Identifier& id) override
     {
-        if (clip == nullptr || v != clip->state || ignoreTreeChange) return;
-        if (id == Identifier ("mspitchEdits")) { loadEdits(); scheduleRender(); repaint(); }     // undo / redo
+        if (ignoreTreeChange || id != Identifier ("mspitchEdits")) return;
+        if (clip != nullptr && v == clip->state) { loadEdits(); scheduleRender(); repaint(); return; }
+        for (auto* t : te::getAudioTracks (project.getEdit()))
+            for (auto* c : t->getClips())
+                if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && w->state == v) { requestRender (w, 50); return; }
     }
     void resetSelected()
     {
@@ -1201,7 +1231,7 @@ private:
     {
         PopupMenu m;
         m.addItem (String (id == aiTool ? "AI: stage 2c" : "Comes in a later stage"), false, false, [] {});
-        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition().withDeletionCheck (*this));
     }
     void showCorrectMenu (Rectangle<int> r)
     {
@@ -1215,11 +1245,12 @@ private:
         m.addSeparator();
         m.addItem ("Back to the original", [this]
         {
+            if (job == nullptr || ! job->done) return;
             beginEdit ("Pitch: back to the original");
             if (selection.empty()) edits.clear(); else for (int i : selection) { mspitch::NoteEdit id; id.firstFrame = job->notes[(size_t) i].firstFrame; edits.set (id); }
             commitEdits();
         });
-        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (r)));
+        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (r)).withDeletionCheck (*this));
     }
 
     // ---- the inspector (right): the selected note, its three layers, formant and gain
@@ -1357,144 +1388,225 @@ private:
         std::atomic<bool> cancel { false }, done { false }, failed { false };
         std::atomic<float> progress { 0.0f };
         File out; String key; double seconds = 0;
+        te::WaveAudioClip::Ptr target;
     };
-    std::shared_ptr<RenderJob> render;
-    uint32 renderDue = 0;                       // when to start (debounced after an edit), 0 = nothing waiting
+    std::vector<std::shared_ptr<RenderJob>> renders;       // running (several clips can render at once)
+    struct Pending { te::WaveAudioClip::Ptr clip; uint32 due = 0; };
+    std::vector<Pending> pending;                          // clips waiting for a render (debounce / their analysis)
+    std::map<String, String> wanted;                       // clip id -> the render key it should play now
     String renderStatus;
     static constexpr int abWidth = 150;
 
-    File originalFile() const
+    // ---- per clip: the original file, the listening choice, the analysed channel (all kept on the clip)
+    static File originalOf (const te::WaveAudioClip& c)
     {
-        if (clip == nullptr) return {};
-        const auto p = clip->state.getProperty ("mspitchOriginal").toString();
-        return p.isNotEmpty() ? File (p) : clip->getOriginalFile();
+        const auto p = c.state.getProperty ("mspitchOriginal").toString();
+        return p.isNotEmpty() ? File (p) : c.getOriginalFile();
     }
-    bool listenOriginal() const { return clip != nullptr && clip->state.getProperty ("mspitchListen").toString() == "original"; }
+    File originalFile() const { return clip != nullptr ? originalOf (*clip) : File(); }
+    static bool listenOriginalOf (const te::WaveAudioClip& c) { return c.state.getProperty ("mspitchListen").toString() == "original"; }
+    bool listenOriginal() const { return clip != nullptr && listenOriginalOf (*clip); }
+    static int channelOf (const te::WaveAudioClip& c) { return (int) c.state.getProperty ("mspitchChannel", -1); }
     File renderDir() const
     {
-        auto d = project.hasFile() ? project.getFile().getParentDirectory().getChildFile ("Pitch Renders") : Settings::appDataDir().getChildFile ("Pitch Renders");
+        auto d = project.hasFile() ? project.getFile().getParentDirectory().getChildFile (File::createLegalFileName (project.getFile().getFileNameWithoutExtension()) + " Pitch Renders")
+                                   : Settings::appDataDir().getChildFile ("Pitch Renders");
         d.createDirectory();
         return d;
     }
-    void scheduleRender (int delayMs = 150) { renderDue = Time::getMillisecondCounter() + (uint32) jmax (1, delayMs); }
+    static bool isRenderFile (const File& f) { return f.getFileName().contains (" pitch ") && f.getParentDirectory().getFileName().endsWith ("Pitch Renders"); }
 
-    // the clip plays `f` (no undo step); the original is remembered the first time
-    void playFile (const File& f)
+    void requestRender (te::WaveAudioClip* c, int delayMs)
     {
-        if (clip == nullptr || f == File()) return;
-        if (clip->state.getProperty ("mspitchOriginal").toString().isEmpty())
+        if (c == nullptr) return;
+        const uint32 due = Time::getMillisecondCounter() + (uint32) jmax (1, delayMs);
+        for (auto& p : pending) if (p.clip.get() == c) { p.due = due; return; }
+        pending.push_back ({ c, due });
+    }
+    void scheduleRender (int delayMs = 150) { if (clip != nullptr) requestRender (clip.get(), delayMs); }
+
+    // the clip plays `f` (no undo step: the sound follows the edits, which are the undo steps)
+    void playFileFor (te::WaveAudioClip& c, const File& f)
+    {
+        if (f == File()) return;
+        if (c.state.getProperty ("mspitchOriginal").toString().isEmpty())
         {
-            if (f == clip->getOriginalFile()) return;              // still the original: nothing to remember yet
-            clip->state.setProperty ("mspitchOriginal", clip->getOriginalFile().getFullPathName(), nullptr);
+            if (f == c.getOriginalFile()) return;                  // still the original: nothing to remember yet
+            c.state.setProperty ("mspitchOriginal", c.getOriginalFile().getFullPathName(), nullptr);
         }
-        if (clip->getOriginalFile() == f) return;
-        clip->state.setProperty (te::IDs::source, f.getFullPathName(), nullptr);
-        clip->sourceMediaChanged();
+        if (c.getOriginalFile() == f) return;
+        c.state.setProperty (te::IDs::source, f.getFullPathName(), nullptr);
+        c.sourceMediaChanged();
         project.getEdit().restartPlayback();
     }
-    File lastRender;                            // the render this clip played before (removed once nothing uses it)
-    void playEdited (const File& f)
+    void playFile (const File& f) { if (clip != nullptr) playFileFor (*clip, f); }
+    void playEditedFor (te::WaveAudioClip& c, const File& out)
     {
-        const auto before = clip->getOriginalFile();
-        playFile (listenOriginal() ? originalFile() : f);
-        if (before != f && before != originalFile() && before.getParentDirectory() == renderDir()) forgetRender (before);
-        lastRender = f;
+        c.state.setProperty ("mspitchRender", out.getFullPathName(), nullptr);      // this clip's latest render
+        playFileFor (c, listenOriginalOf (c) ? originalOf (c) : out);
     }
-    // a render no clip of the project plays any more is deleted (renders are a cache; they can be made again)
-    void forgetRender (const File& f)
+    // another feature replaced the clip's audio (not with a render of ours): that file is the new original
+    static void adoptReplacedSource (te::WaveAudioClip& c)
     {
-        for (auto* t : te::getAudioTracks (project.getEdit()))
-            for (auto* c : t->getClips())
-                if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && w->getOriginalFile() == f) return;
-        f.deleteFile();
+        const auto cur = c.getOriginalFile();
+        const auto orig = c.state.getProperty ("mspitchOriginal").toString();
+        if (orig.isNotEmpty() && cur != File (orig) && ! isRenderFile (cur)) c.state.setProperty ("mspitchOriginal", cur.getFullPathName(), nullptr);
     }
+
     void setListenOriginal (bool original)
     {
         if (clip == nullptr) return;
         clip->state.setProperty ("mspitchListen", original ? "original" : "edited", nullptr);
+        const File last (clip->state.getProperty ("mspitchRender").toString());
         if (original) playFile (originalFile());
-        else if (lastRender.existsAsFile() && ! edits.empty()) playFile (lastRender);
+        else if (! edits.empty() && last.existsAsFile()) playFile (last);        // this clip's own latest render
         else scheduleRender (0);
         repaint();
     }
 
-    void renderTick()
+    // ---- a session: renders never deleted while it runs (undo may want them back); when a saved project is
+    // opened, its render folder keeps only what its clips use (no undo history exists yet)
+    ValueTree watched;
+    void watchEdit()
     {
-        if (render != nullptr)
-        {
-            if (! render->done) { renderStatus = "Rendering " + String (roundToInt (render->progress.load() * 100)) + "%"; repaint (layout().bar); return; }
-            auto r = render; render = nullptr;
-            if (r->failed) renderStatus = "Render failed";
-            else
-            {
-                renderStatus = String (CharPointer_UTF8 ("Edited \xc2\xb7 ")) + (r->seconds < 1.0 ? String (jmax (1, roundToInt (r->seconds * 1000))) + " ms" : String (r->seconds, 1) + " s");
-                playEdited (r->out);
-            }
-            repaint();
-        }
-        if (renderDue == 0 || Time::getMillisecondCounter() < renderDue) return;
-        if (job == nullptr || ! job->done || job->failed || clip == nullptr) return;     // waits for the analysis
-        renderDue = 0;
-        startRender();
+        auto* e = project.getEditPtr();
+        const ValueTree now = e != nullptr ? e->state : ValueTree();
+        if (now == watched) return;
+        watched.removeListener (this);
+        for (auto& r : renders) r->cancel = true;
+        renders.clear(); pending.clear(); wanted.clear();
+        watched = now;
+        watched.addListener (this);
+        if (e != nullptr && project.hasFile()) cleanRenderFolder();
+    }
+    void cleanRenderFolder()
+    {
+        const auto dir = project.getFile().getParentDirectory().getChildFile (File::createLegalFileName (project.getFile().getFileNameWithoutExtension()) + " Pitch Renders");
+        if (! dir.isDirectory()) return;
+        std::set<String> used;
+        for (auto* t : te::getAudioTracks (project.getEdit()))
+            for (auto* c : t->getClips())
+                if (auto* w = dynamic_cast<te::WaveAudioClip*> (c))
+                {
+                    used.insert (w->getOriginalFile().getFullPathName());
+                    used.insert (w->state.getProperty ("mspitchOriginal").toString());
+                    used.insert (w->state.getProperty ("mspitchRender").toString());
+                }
+        for (auto& f : dir.findChildFiles (File::findFiles, false, "*"))
+            if (f.getFileName().contains (" pitch ") && (f.hasFileExtension ("wav") || f.hasFileExtension ("part")) && ! used.count (f.getFullPathName()))
+                f.deleteFile();
     }
 
-    void startRender()
+    static String renderName (const String& key) { return " pitch " + String::toHexString (key.hashCode64()); }
+
+    void renderTick()
     {
-        const File orig = originalFile();
-        if (edits.empty())
+        // finished renders: played if they are still what their clip wants
+        for (size_t i = 0; i < renders.size();)
+        {
+            auto r = renders[i];
+            if (! r->done) { ++i; continue; }
+            renders.erase (renders.begin() + (long) i);
+            const bool current = r->target != nullptr && wanted[r->target->itemID.toString()] == r->key;
+            if (current && ! r->failed && ! r->cancel) playEditedFor (*r->target, r->out);
+            if (r->target.get() == clip.get() && current)
+                renderStatus = r->failed ? String ("Render failed")
+                             : String (CharPointer_UTF8 ("Edited \xc2\xb7 ")) + (r->seconds < 1.0 ? String (jmax (1, roundToInt (r->seconds * 1000))) + " ms" : String (r->seconds, 1) + " s");
+            repaint();
+        }
+        for (auto& r : renders)
+            if (r->target.get() == clip.get()) { renderStatus = "Rendering " + String (roundToInt (r->progress.load() * 100)) + "%"; repaint (layout().bar); }
+        // waiting clips whose time has come (and whose analysis is ready)
+        const auto now = Time::getMillisecondCounter();
+        for (size_t i = 0; i < pending.size();)
+        {
+            auto p = pending[i];
+            if (now < p.due) { ++i; continue; }
+            auto& c = *p.clip;
+            std::shared_ptr<Job> jb = p.clip.get() == clip.get() ? job : analysisFor (originalOf (c), channelOf (c), nullptr);
+            if (jb == nullptr) { pending.erase (pending.begin() + (long) i); continue; }
+            if (! jb->done) { ++i; continue; }                                        // waits for the analysis
+            pending.erase (pending.begin() + (long) i);
+            if (jb->failed) { playFileFor (c, originalOf (c)); continue; }
+            startRenderFor (c, jb);
+        }
+    }
+
+    // the edits of a clip (the shown one: what is on screen; another: from its state)
+    void editsOf (te::WaveAudioClip& c, mspitch::NoteEdits& ed, mspitch::Scale& sc) const
+    {
+        if (&c == clip.get()) { ed = edits; sc = scale; return; }
+        ed.clear();
+        if (auto j = c.state.getProperty ("mspitchEdits").toString(); j.isNotEmpty())
+            if (auto e = mspitch::NoteEdits::fromJson (j.toStdString())) ed = *e;
+        sc = mspitch::Scale::twelveTet (6000.0);
+        if (auto j = c.state.getProperty ("mspitchScale").toString(); j.isNotEmpty())
+            if (auto s2 = mspitch::scaleFromJson (j.toStdString())) sc = *s2;
+    }
+
+    void startRenderFor (te::WaveAudioClip& c, const std::shared_ptr<Job>& jb)
+    {
+        adoptReplacedSource (c);
+        const File orig = originalOf (c);
+        const String id = c.itemID.toString();
+        mspitch::NoteEdits ed; mspitch::Scale sc;
+        editsOf (c, ed, sc);
+        for (auto& r : renders) if (r->target.get() == &c) r->cancel = true;          // an older render of this clip
+        if (ed.empty())
         {   // nothing edited: the clip plays its original
-            const auto before = clip->getOriginalFile();
-            playFile (orig);
-            if (before != orig && before.getParentDirectory() == renderDir()) forgetRender (before);
-            renderStatus = {};
+            wanted[id] = {};
+            c.state.removeProperty ("mspitchRender", nullptr);
+            playFileFor (c, orig);
+            if (&c == clip.get()) renderStatus = {};
             repaint(); return;
         }
         // the per-hop edit for the shifter
+        auto rc = ed.apply (jb->track, jb->notes, sc);
+        ed.applySibilants (rc, jb->sibilants, jb->track.hopSeconds);
         mspitch::PitchEdit pe;
-        pe.hopSeconds = job->track.hopSeconds;
-        const auto& fr = job->track.frames;
-        auto rc = curve;
-        edits.applySibilants (rc, job->sibilants, job->track.hopSeconds);
-        pe.protect = mspitch::NoteEdits::protectedFrames (job->sibilants, fr.size(), job->track.hopSeconds);
+        pe.hopSeconds = jb->track.hopSeconds;
+        const auto& fr = jb->track.frames;
+        pe.protect = mspitch::NoteEdits::protectedFrames (jb->sibilants, fr.size(), jb->track.hopSeconds);
         for (size_t f = 0; f < fr.size(); ++f)
         {
             pe.sourceHz.push_back (fr[f].voiced ? fr[f].hz : 0.0);
-            pe.shiftCents.push_back (f < curve.shift.size() ? curve.shift[f] : 0.0);
-            pe.formantCents.push_back (f < curve.formant.size() ? curve.formant[f] : 0.0);
+            pe.shiftCents.push_back (f < rc.shift.size() ? rc.shift[f] : 0.0);
+            pe.formantCents.push_back (f < rc.formant.size() ? rc.formant[f] : 0.0);
             pe.gainDb.push_back (f < rc.gainDb.size() ? rc.gainDb[f] : 0.0);
         }
         const String key = orig.getFullPathName() + "|" + String (orig.getLastModificationTime().toMilliseconds()) + "|" + String (orig.getSize())
-                         + "|" + jobKey + "|" + String (edits.toJson()) + "|" + String (mspitch::scaleToJson (scale)) + "|psola-b2";
-        const File out = renderDir().getChildFile (File::createLegalFileName (orig.getFileNameWithoutExtension()) + " pitch "
-                                                   + String::toHexString (key.hashCode64()) + ".wav");
-        if (out.existsAsFile()) { renderStatus = "Edited"; playEdited (out); repaint(); return; }
+                         + "|" + String (channelOf (c)) + "|" + String (ed.toJson()) + "|" + String (mspitch::scaleToJson (sc)) + "|psola-b3";
+        wanted[id] = key;
+        const File out = renderDir().getChildFile (File::createLegalFileName (orig.getFileNameWithoutExtension()) + renderName (key) + ".wav");
+        if (out.existsAsFile()) { if (&c == clip.get()) renderStatus = "Edited"; playEditedFor (c, out); repaint(); return; }
         auto r = std::make_shared<RenderJob>();
-        r->out = out; r->key = key;
-        render = r;
-        renderStatus = "Rendering";
+        r->out = out; r->key = key; r->target = &c;
+        renders.push_back (r);
+        if (&c == clip.get()) renderStatus = "Rendering";
         std::thread ([r, orig, pe]
         {
             const auto t0 = Time::getMillisecondCounterHiRes();
+            auto fail = [&r] { r->failed = true; r->done = true; };
             AudioFormatManager fm; fm.registerBasicFormats();
             std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (orig));
-            if (reader == nullptr || reader->lengthInSamples <= 0) { r->failed = true; r->done = true; return; }
+            if (reader == nullptr || reader->lengthInSamples <= 0) { fail(); return; }
             const int nch = jmax (1, (int) reader->numChannels);
             const auto len = (int64) reader->lengthInSamples;
             std::vector<mspitch::Signal> ch ((size_t) nch);
             mspitch::Signal guide;
             guide.sampleRate = reader->sampleRate;
             guide.samples.assign ((size_t) len, 0.0f);
-            for (auto& c : ch) { c.sampleRate = reader->sampleRate; c.samples.assign ((size_t) len, 0.0f); }
+            for (auto& c2 : ch) { c2.sampleRate = reader->sampleRate; c2.samples.assign ((size_t) len, 0.0f); }
             AudioBuffer<float> buf (nch, 65536);
             for (int64 pos = 0; pos < len && ! r->cancel; pos += 65536)
             {
                 const int n = (int) std::min<int64> (65536, len - pos);
                 reader->read (&buf, 0, n, pos, true, true);
-                for (int c = 0; c < nch; ++c)
+                for (int c2 = 0; c2 < nch; ++c2)
                     for (int i = 0; i < n; ++i)
                     {
-                        const float v = buf.getSample (c, i);
-                        ch[(size_t) c].samples[(size_t) (pos + i)] = v;
+                        const float v = buf.getSample (c2, i);
+                        ch[(size_t) c2].samples[(size_t) (pos + i)] = v;
                         guide.samples[(size_t) (pos + i)] += v / (float) nch;
                     }
                 r->progress = 0.2f * (float) (pos + n) / (float) len;
@@ -1504,25 +1616,26 @@ private:
             auto res = shifter.renderChannels (guide, ch, pe);
             r->progress = 0.85f;
             if (r->cancel) { r->done = true; return; }
-            // written next to the final name first, then moved, so a half-written file is never played
-            const File tmp = r->out.getSiblingFile (r->out.getFileNameWithoutExtension() + ".part");
-            tmp.deleteFile();
+            // written to a file of its own first, then moved, so a half-written file is never played and two
+            // renders never share one
+            const File tmp = r->out.getSiblingFile (r->out.getFileNameWithoutExtension() + "." + String::toHexString (Random().nextInt64()) + ".part");
             {
                 WavAudioFormat wav;
                 std::unique_ptr<OutputStream> os (tmp.createOutputStream());
                 std::unique_ptr<AudioFormatWriter> w (os != nullptr ? wav.createWriterFor (os.get(), reader->sampleRate, (unsigned int) nch, 24, {}, 0) : nullptr);
-                if (w == nullptr) { r->failed = true; r->done = true; return; }
+                if (w == nullptr) { tmp.deleteFile(); fail(); return; }
                 os.release();
                 AudioBuffer<float> ob (nch, 65536);
-                for (int64 pos = 0; pos < len; pos += 65536)
+                for (int64 pos = 0; pos < len && ! r->cancel; pos += 65536)
                 {
                     const int n = (int) std::min<int64> (65536, len - pos);
-                    for (int c = 0; c < nch; ++c)
-                        for (int i = 0; i < n; ++i) ob.setSample (c, i, jlimit (-1.0f, 1.0f, res[(size_t) c].samples[(size_t) (pos + i)]));
+                    for (int c2 = 0; c2 < nch; ++c2)
+                        for (int i = 0; i < n; ++i) ob.setSample (c2, i, jlimit (-1.0f, 1.0f, res[(size_t) c2].samples[(size_t) (pos + i)]));
                     w->writeFromAudioSampleBuffer (ob, 0, n);
                 }
             }
-            if (! tmp.moveFileTo (r->out)) { tmp.deleteFile(); r->failed = true; r->done = true; return; }
+            if (r->cancel) { tmp.deleteFile(); r->done = true; return; }
+            if (! (r->out.existsAsFile() ? tmp.deleteFile() : tmp.moveFileTo (r->out))) { tmp.deleteFile(); fail(); return; }
             r->seconds = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
             r->progress = 1.0f;
             r->done = true;
@@ -1543,13 +1656,14 @@ private:
         g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
         g.setColour (orig ? Colours::white : dim()); g.drawText ("Original", left, Justification::centred, false);
         g.setColour (! orig ? Colours::white : (any ? dim() : dim().withAlpha (0.5f))); g.drawText ("Edited", right, Justification::centred, false);
-        if (render != nullptr)
-        {   // a thin progress line under the switch
-            g.setColour (violet()); g.fillRect (r.getX(), r.getBottom() + 1.0f, r.getWidth() * render->progress.load(), 2.0f);
-        }
+        for (auto& rj : renders)
+            if (rj->target.get() == clip.get())
+            {   // a thin progress line under the switch
+                g.setColour (violet()); g.fillRect (r.getX(), r.getBottom() + 1.0f, r.getWidth() * rj->progress.load(), 2.0f);
+            }
         if (renderStatus.isNotEmpty())
         {
-            g.setColour (render != nullptr ? Colour (0xfff2b33d) : dim()); g.setFont (FontOptions (UI::fs (10.5f)));
+            g.setColour (renderStatus.startsWith ("Rendering") ? Colour (0xfff2b33d) : dim()); g.setFont (FontOptions (UI::fs (10.5f)));
             g.drawText (renderStatus, Rectangle<float> (r.getX() - 130.0f, r.getY(), 124.0f, r.getHeight()), Justification::centredRight, false);
         }
     }
@@ -1630,6 +1744,6 @@ private:
             for (auto& sb : job->sibilants.segments) edits.setSibilantGain (sb, 0.0);
             commitEdits();
         });
-        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (r)));
+        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (r)).withDeletionCheck (*this));
     }
 };

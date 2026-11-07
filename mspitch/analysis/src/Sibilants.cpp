@@ -23,6 +23,7 @@ namespace mspitch
         const pocketfft::stride_t st { sizeof (double) }, sc { sizeof (std::complex<double>) };
         const double hzPerBin = sr / (double) N;
         const size_t lo0 = (size_t) std::ceil (80.0 / hzPerBin), lo1 = (size_t) (p.splitHz / hzPerBin), hi1 = std::min (bins - 1, (size_t) (std::min (12000.0, sr * 0.45) / hzPerBin));
+        if (hi1 <= lo1 + 1 || lo1 <= lo0 + 1) return out;           // (a sample rate too low for the bands)
         std::vector<bool> pass (nf, false);
         std::vector<double> cent (nf, 0.0), lev (nf, -200.0);
         for (size_t f = 0; f < nf; ++f)

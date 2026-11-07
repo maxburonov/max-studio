@@ -6,6 +6,7 @@
 #include "mspitch/core/Synth.h"
 #include "mspitch/core/Units.h"
 #include <cmath>
+#include <chrono>
 using Catch::Approx;
 
 namespace
@@ -183,4 +184,23 @@ TEST_CASE ("PSOLA: a whole edit (correct pitch + one note moved) is rendered as 
     UNSCOPED_INFO ("largest step: input " << din << ", render " << dout);
     CHECK (dout < din * 1.5);
     WARN ("phrase edit measured");
+}
+
+TEST_CASE ("PSOLA: voiced parts that end mid-hop (review finding): marks stay ordered, no scan from the start", "[psola]")
+{
+    // a vowel cut every 137 ms by noise: many voiced segments that end inside a hop
+    mspitch::SynthScore s; s.name = "chopped"; s.breathDb = -30;
+    for (int i = 0; i < 70; ++i) { mspitch::SynthNote n; n.start = 0.05 + i * 0.274; n.duration = 0.137; n.cents = 5700 + (i % 5) * 100; s.notes.push_back (n); }
+    auto sig = mspitch::synthesize (s);
+    auto t = mspitch::PYin().analyse (sig);
+    auto e = constantShift (t, 300.0);
+    mspitch::PsolaShifter b;
+    const auto marks = b.pitchMarks (sig, e);
+    for (size_t i = 1; i < marks.size(); ++i) REQUIRE (marks[i] > marks[i - 1]);
+    const auto t0 = std::chrono::steady_clock::now();
+    auto out = b.render (sig, e);
+    const double secs = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+    UNSCOPED_INFO ("19 s chopped voice rendered in " << secs << " s");
+    CHECK (out.samples.size() == sig.samples.size());
+    CHECK (secs < 2.0);
 }

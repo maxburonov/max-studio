@@ -129,12 +129,15 @@ namespace mspitch
             // voiced segments (hop resolution) and the polarity of their pulses (the sign of the skew)
             std::vector<std::pair<long, long>> seg;
             std::vector<double> pol;
-            const long hopS = std::max (1L, (long) std::lround (e.hopSeconds * sr));
-            for (long s = 0; s < n; s += hopS)
+            // (hop k starts at k * hop exactly: no rounding drift over a long file)
+            const double hopS = e.hopSeconds * sr;
+            const long hops = (long) std::ceil ((double) n / std::max (1.0, hopS));
+            for (long k = 0; k < hops; ++k)
             {
-                if (! voicedAt (s)) continue;
-                if (! seg.empty() && seg.back().second >= s - hopS) seg.back().second = std::min (n - 1, s + hopS - 1);
-                else seg.push_back ({ s, std::min (n - 1, s + hopS - 1) });
+                const long s0 = (long) std::lround ((double) k * hopS), s1 = std::min (n - 1, (long) std::lround ((double) (k + 1) * hopS) - 1);
+                if (s0 >= n || ! voicedAt (s0)) continue;
+                if (! seg.empty() && seg.back().second >= s0 - 1) seg.back().second = s1;
+                else seg.push_back ({ s0, s1 });
             }
             for (auto& sg : seg)
             {
@@ -162,9 +165,12 @@ namespace mspitch
             {
                 const int si = segOf (last);
                 long mark = -1;
-                if (si >= 0)
+                const double hzHere = si >= 0 ? hzAt (e, (double) last / sr) : 0.0;
+                if (si >= 0 && hzHere < p.minHz)
+                    mark = seg[(size_t) si].second + 1;      // the last hop of the segment ends unvoiced: step out of it
+                else if (si >= 0)
                 {
-                    const double T = sr / hzAt (e, (double) last / sr);
+                    const double T = sr / hzHere;
                     const double sgn = pol[(size_t) si];
                     long lo, hi;
                     if (! lastV) { lo = last + 1; hi = last + (long) std::ceil (T); }

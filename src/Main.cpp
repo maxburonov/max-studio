@@ -885,7 +885,7 @@ public:
                             auto* clipP = audioEd.getPitchCanvas().clipForTest();
                             auto tries = std::make_shared<int> (0);
                             auto poll = std::make_shared<std::function<void()>>();
-                            *poll = [this, clipP, tries, poll]
+                            *poll = [this, clipP, tries, poll, shotFlags = shot]
                             {
                                 auto& pcv = audioEd.getPitchCanvas();
                                 if (! pcv.renderIdle() && ++*tries < 100) { Timer::callAfterDelay (100, *poll); return; }
@@ -900,6 +900,28 @@ public:
                                 pcv.listenForTest (false);
                                 std::printf ("PITCHRENDER A/B edited -> playing '%s'\n", clipP->getOriginalFile().getFileName().toRawUTF8());
                                 std::fflush (stdout);
+                                if (! shotFlags.contains ("pitchundo")) return;
+                                // review finding 3: undo while another clip is shown must still change clip A's sound
+                                const String before = clipP->getOriginalFile().getFileName();
+                                auto* track = dynamic_cast<te::AudioTrack*> (clipP->getTrack());
+                                auto& um = project.getEdit().getUndoManager();
+                                um.beginNewTransaction ("test: another clip");
+                                auto* other = dynamic_cast<te::WaveAudioClip*> (track->insertWaveClip ("Other", File (clipP->state.getProperty ("mspitchOriginal").toString()),
+                                    { { te::TimePosition::fromSeconds (40.0), te::TimeDuration::fromSeconds (2.0) }, {} }, false).get());
+                                if (other != nullptr) openAudioEditor (other);
+                                um.beginNewTransaction();
+                                um.undo();                    // (the other clip goes again; the Pitch tab still shows it, not clip A)
+                                um.undo();                    // clip A's last pitch edit
+                                auto tries2 = std::make_shared<int> (0);
+                                auto poll2 = std::make_shared<std::function<void()>>();
+                                *poll2 = [this, clipP, before, tries2, poll2]
+                                {
+                                    auto& pc2 = audioEd.getPitchCanvas();
+                                    if ((! pc2.renderIdle() || clipP->getOriginalFile().getFileName() == before) && ++*tries2 < 80) { Timer::callAfterDelay (100, *poll2); return; }
+                                    std::printf ("PITCHUNDO other clip shown, undo -> clip A plays '%s' (before '%s')\n", clipP->getOriginalFile().getFileName().toRawUTF8(), before.toRawUTF8());
+                                    std::fflush (stdout);
+                                };
+                                Timer::callAfterDelay (200, *poll2);
                             };
                             Timer::callAfterDelay (300, *poll);
                         }

@@ -123,7 +123,7 @@ namespace mspitch
             if (! steady) continue;
             const long T = (long) std::lround (s.sampleRate / t.frames[f].hz);
             const long a = (long) std::lround (t.frames[f].time * s.sampleRate) - W / 2;
-            if (a < 0 || a + W + T >= (long) s.samples.size()) continue;
+            if (a < 0 || a + W + T + 2 >= (long) s.samples.size()) continue;
             // the best lag within +-2 samples of one period (the F0 is rounded)
             double best = -1;
             for (long L = T - 2; L <= T + 2; ++L)
