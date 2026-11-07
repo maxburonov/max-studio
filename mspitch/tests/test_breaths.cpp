@@ -65,7 +65,7 @@ TEST_CASE ("the breath model built in (trained on the user's vocals) loads and u
     mspitch::BreathModel m;
     REQUIRE (m.loadBuiltIn());
     REQUIRE (m.valid());
-    CHECK (m.trainedOn.find ("40 files") != std::string::npos);
+    CHECK (m.trainedOn.find ("39 files") != std::string::npos);
     // the centroid feature is in kHz in vec(): its mean must be a few kHz, not thousandths (a unit mix-up once)
     CHECK (m.mean[4] > 0.5);
     CHECK (m.mean[4] < 12.0);

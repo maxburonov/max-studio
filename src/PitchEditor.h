@@ -531,6 +531,16 @@ public:
             if (kc == KeyPress::F1Key + i) { setTool (i); return true; }
         if (k == KeyPress ('a', ModifierKeys::commandModifier, 0) && job != nullptr && job->done && (tool == sibilantTool || tool == breathTool))
         { auto& sel = marksSel(); sel.clear(); for (int i = 0; i < markCount (tool == breathTool); ++i) sel.insert (i); repaint(); return true; }
+        // F7 / F8: the selected marks up / down 1 dB (Shift: 3 dB) - quick, without the mouse
+        if ((k.getKeyCode() == KeyPress::upKey || k.getKeyCode() == KeyPress::downKey) && job != nullptr && job->done
+             && (tool == sibilantTool || tool == breathTool) && ! marksSel().empty())
+        {
+            const double step = (k.getKeyCode() == KeyPress::upKey ? 1.0 : -1.0) * (k.getModifiers().isShiftDown() ? 3.0 : 1.0);
+            beginEdit (tool == breathTool ? "Pitch: breath level" : "Pitch: sibilant level");
+            for (int i : marksSel()) if (i < markCount (tool == breathTool)) setMarkGain (edits, i, markGain (edits, i) + step);
+            commitEdits();
+            return true;
+        }
         if (k == KeyPress ('a', ModifierKeys::commandModifier, 0) && job != nullptr && job->done)
         { selection.clear(); for (int i = 0; i < (int) job->notes.size(); ++i) selection.insert (i); repaint(); return true; }
         if (k == KeyPress::escapeKey && ! selection.empty()) { selection.clear(); repaint(); return true; }
@@ -1786,6 +1796,21 @@ private:
                 for (int i = 0; i < markCount (br); ++i) setMarkGain (edits, i, gdb);
                 commitEdits();
             });
+        if (br)
+        {
+            // even: every breath brought to the same distance under the singing (a loud breath goes down more, a
+            // quiet one less or not at all) - sounds more natural than one fixed cut for all
+            m.addSeparator();
+            for (double under : { 15.0, 20.0, 25.0, 30.0 })
+                m.addItem ("Every breath " + String (under, 0) + " dB under the voice", [this, under]
+                {
+                    if (job == nullptr || ! job->done || tool != breathTool) return;
+                    beginEdit ("Pitch: breaths even");
+                    for (int i = 0; i < markCount (true); ++i)
+                        setMarkGain (edits, i, jmin (0.0, job->breaths[(size_t) i].features.levelBelowVoiceDb - under));
+                    commitEdits();
+                });
+        }
         m.addSeparator();
         m.addItem (String (br ? "All breaths" : "All sibilants") + " back to 0 dB", [this, br]
         {

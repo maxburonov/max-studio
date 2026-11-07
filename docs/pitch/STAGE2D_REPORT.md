@@ -177,3 +177,6 @@ Two songs (035, 036) gave mostly "no difference".
 **Decision: path A is the default sound engine** (Pitch tab > status line > Sound engine; B stays selectable).
 Next for A: its weak case (very noisy input moved +1900 c or more) and speed; for B (if kept): the clicks heard on
 real vocals.
+
+Note (the user, 16:05): 035 is not a voice but the reverb return track of a song (sent by mistake). Its three pairs
+were all "no difference" - nothing to judge there. Without 035: A 12, B 1, no difference 2 (15 pairs).

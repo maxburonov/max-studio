@@ -1,4 +1,4 @@
-// The breath model trained on the user's own vocals (40 songs, T9 data/voices, 2026-11-07) with
+// The breath model trained on the user's own vocals (39 songs, T9 data/voices, 2026-11-07; 035 left out: a reverb return) with
 // tools/mspitch_voices train; the same as mspitch/models/breath-model.json. Regenerate both together.
 #include "mspitch/analysis/Breaths.h"
 
@@ -7,38 +7,38 @@ namespace mspitch
     bool BreathModel::loadBuiltIn()
     {
         static const char* text = R"MSJSON({
- "b": 4.896685684438422,
+ "b": 4.902645015801651,
  "format": "mspitch-breath-model",
  "mean": [
-  0.19987528344671235,
-  45.08023820861677,
-  32.09035094108842,
-  -6.122385559600906,
-  3.876260063945576,
-  0.2627258041175061,
-  1.003390022675742,
-  1.064712018140594
+  0.199146963375058,
+  45.3222198748262,
+  32.303390776587875,
+  -5.856924723189628,
+  3.9134045975892366,
+  0.2656101178699577,
+  1.0075683820120787,
+  1.0784561891516191
  ],
  "sd": [
-  0.1343227586576156,
-  15.632139522599974,
-  15.511123270122917,
-  10.017907356582581,
-  2.1420437994210855,
-  0.17283990796098508,
-  3.957092867404111,
-  4.0838652488274905
+  0.13482974104164283,
+  15.60666497782607,
+  15.502265650726757,
+  9.745468695101462,
+  2.13668748131286,
+  0.17206991260297352,
+  3.9911371981000503,
+  4.124076992257425
  ],
- "trainedOn": "the user's own vocals: 40 files, 4386 candidates, 1981 breath / 224 not used for training",
+ "trainedOn": "the user's own vocals: 39 files (035 left out: a reverb return, not a voice), 4291 candidates, 1934 breath / 223 not used for training",
  "w": [
-  0.45533201115405325,
-  1.1179360888852938,
-  -1.1364320891566384,
-  -0.710297569409195,
-  0.03757735031060373,
-  0.8858322078013343,
-  -0.5311072142449501,
-  -0.3302756277486673
+  0.44532641368226855,
+  1.1240419572076819,
+  -1.128402031170402,
+  -0.7080097485623753,
+  0.040581347262764654,
+  0.8982302285354536,
+  -0.5385044590410388,
+  -0.33355328130471334
  ]
 })MSJSON";
         return loadFromText (text);
