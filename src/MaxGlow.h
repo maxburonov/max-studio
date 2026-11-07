@@ -9,6 +9,7 @@
 #include "MaxLook.h"
 #include "MaxHardware.h"
 #include "mspitch/dsp/Enhancer.h"
+#include "mspitch/dsp/Dop361.h"
 
 class MaxGlowPlugin : public te::Plugin
 {
@@ -48,17 +49,21 @@ public:
     BusLayout getBusses() const override                { return BusLayout::singlePassThrough(); }
     int getNumOutputChannelsGivenInputs (int numInputs) override { return jlimit (1, 2, numInputs); }
     bool needsConstantBufferSize() override             { return false; }
+    // 32 samples, as the reference reports (and is): with latency compensation both line up for a null test
+    double getLatencySeconds() override                 { return (double) refDelay / jmax (1.0, sr); }
 
     void initialise (const te::PluginInitialisationInfo& info) override
     {
         sr = info.sampleRate;
         effect.prepare (sr);
+        d361.prepare (sr, mspitch::Dop361::fitDefault());
         lastKey = {};
         wetBuf.setSize (2, jmax (512, info.blockSizeSamples), false, false, true);
-        inPow = outPow = 0;
+        newBuf.setSize (2, jmax (512, info.blockSizeSamples), false, false, true);
+        inPow = outPow = 0; clearDelay();
     }
     void deinitialise() override {}
-    void reset() override { effect.reset(); inPow = outPow = 0; }
+    void reset() override { effect.reset(); d361.reset(); inPow = outPow = 0; clearDelay(); }
 
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
@@ -69,7 +74,7 @@ public:
     // (also used by the window preview hook: the same path without a host)
     void preview (AudioBuffer<float>& b, double rate)
     {
-        if (std::abs (rate - sr) > 0.5 || wetBuf.getNumSamples() == 0) { sr = rate; effect.prepare (sr); lastKey = {}; wetBuf.setSize (2, 512); inPow = outPow = 0; }
+        if (std::abs (rate - sr) > 0.5 || wetBuf.getNumSamples() == 0) { sr = rate; effect.prepare (sr); d361.prepare (sr, mspitch::Dop361::fitDefault()); lastKey = {}; wetBuf.setSize (2, 512); newBuf.setSize (2, 512); inPow = outPow = 0; clearDelay(); }
         for (int i = 0; i < b.getNumSamples(); i += 512) processRange (b, i, jmin (512, b.getNumSamples() - i));
     }
     void processRange (AudioBuffer<float>& buf, int start, int n)
@@ -84,6 +89,27 @@ public:
         for (int c = 0; c < nch; ++c) wetBuf.copyFrom (c, 0, buf, c, rc.bufferStartSample, n);
         float* ch[2] = { wetBuf.getWritePointer (0), nch > 1 ? wetBuf.getWritePointer (1) : nullptr };
         effect.process (ch, nch, n);
+        // model 361: the new four-band model (fitted 2026-11-08) where it was fitted - Compression 0.4 - faded into the
+        // older fit within +-0.15 of it, so the knob stays smooth until the other settings are fitted too
+        {
+            const bool m361 = k.model == 0 && ! k.vocal;
+            const float wNew = m361 ? jmax (0.0f, 1.0f - std::abs ((float) k.comp - 0.4f) / 0.15f) : 0.0f;
+            if (m361)
+            {
+                if (newBuf.getNumSamples() < n) newBuf.setSize (2, n, false, false, true);
+                for (int c = 0; c < nch; ++c) newBuf.copyFrom (c, 0, buf, c, rc.bufferStartSample, n);
+                float* nc[2] = { newBuf.getWritePointer (0), nch > 1 ? newBuf.getWritePointer (1) : nullptr };
+                d361.process (nc, nch, n);
+                if (wNew > 0.0f)
+                    for (int c = 0; c < nch; ++c)
+                    {
+                        wetBuf.applyGain (c, 0, n, 1.0f - wNew);
+                        wetBuf.addFrom (c, 0, newBuf, c, 0, n, wNew);
+                    }
+            }
+            float old = 0; for (auto& v : effect.liftNowDb) old = jmax (old, v.load());
+            liftShown = (1.0f - wNew) * old + wNew * (float) d361.liftDb();
+        }
         const float d = dry->getCurrentValue(), w = wet->getCurrentValue();
         const float dg = d * d, wg = w * w * Decibels::decibelsToGain (30.0f * (level->getCurrentValue() - 0.5f));
         const bool match = matchV.get();
@@ -105,7 +131,8 @@ public:
             g = match && outPow > 1e-12 && inPow > 1e-12 ? (float) jlimit (0.25, 4.0, std::sqrt (inPow / outPow)) : 1.0f;
             for (int c = 0; c < nch; ++c)
             {
-                const float y = outS[c] * g;
+                // the whole output 32 samples late, as on the reference (which reports those 32 samples as its latency)
+                const float y = delayed (c, outS[c] * g);
                 buf.setSample (c, rc.bufferStartSample + i, y);
                 pkOut = jmax (pkOut, std::abs (y));
             }
@@ -155,6 +182,7 @@ public:
     CachedValue<int> modelV;
     CachedValue<bool> vocalV, matchV;
     mspitch::Enhancer& getEffect() { return effect; }
+    std::atomic<float> liftShown { 0 };
     std::atomic<float> inMeter { 0 }, outMeter { 0 }, matchDb { 0 };
     double getSampleRate() const { return sr; }
 
@@ -166,6 +194,13 @@ public:
 private:
     struct Key { int model = -1; bool vocal = false; float comp = -1; bool operator== (const Key& o) const { return model == o.model && vocal == o.vocal && comp == o.comp; } };
     mspitch::Enhancer effect;
+    mspitch::Dop361 d361;
+    AudioBuffer<float> newBuf;
+    static constexpr int refDelay = 32;
+    std::array<std::array<float, refDelay>, 2> dline {};
+    std::array<int, 2> dpos {};
+    void clearDelay() { for (auto& d : dline) d.fill (0.0f); dpos = {}; }
+    float delayed (int c, float v) { auto& d = dline[(size_t) c]; int& p = dpos[(size_t) c]; const float o = d[(size_t) p]; d[(size_t) p] = v; p = (p + 1) % refDelay; return o; }
     AudioBuffer<float> wetBuf;
     Key lastKey;
     double sr = 44100.0, inPow = 0, outPow = 0;
@@ -462,9 +497,7 @@ private:
     }
     float liftNow() const
     {
-        auto& e = const_cast<MaxGlowPlugin&> (plugin).getEffect();
-        float m = 0; for (auto& v : e.liftNowDb) m = jmax (m, v.load());
-        return plugin.isEnabled() ? m : 0.0f;
+        return plugin.isEnabled() ? plugin.liftShown.load() : 0.0f;
     }
     void timerCallback() override
     {
