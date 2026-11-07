@@ -338,57 +338,92 @@ namespace PluginLab
         if (configs.size() > cap) configs.resize (cap);        // a plugin with many switches: the first settings
         if (paced && configs.size() > (opt.steps.isEmpty() ? 6u : 16u)) configs.resize (opt.steps.isEmpty() ? 6 : 16);   // (real time is slow)
         int done = 0;
+        AudioBuffer<float> firstVoice;
+        // every setting on a fresh instance: some plugins keep the last setting's values through setStateInformation
+        // (Gem Dopamine, 2026-11-07: the renders of a sweep were found shifted against their settings - two settings
+        // that should be the same came out -3 dB apart, two that should differ came out the same)
+        auto freshInstance = [&]() -> std::unique_ptr<AudioPluginInstance>
+        {
+            String e2;
+            auto f = engine.getPluginManager().pluginFormatManager.createPluginInstance (desc, sr, block, e2);
+            if (f == nullptr) return {};
+            f->enableAllBuses(); f->setBusesLayout (lay);
+            f->setNonRealtime (! paced); f->setRateAndBufferSizeDetails (sr, block); f->prepareToPlay (sr, block);
+            return f;
+        };
+        auto map = [] (AudioPluginInstance& to, AudioProcessorParameter* from) -> AudioProcessorParameter*
+        {
+            if (from == nullptr) return nullptr;
+            const int i = from->getParameterIndex();
+            return i >= 0 && i < to.getParameters().size() ? to.getParameters()[i] : nullptr;
+        };
+        configs.push_back ({ "default again" });               // the repeat check: must come out as the first
         for (auto& c : configs)
         {
-            inst->setStateInformation (defaultState.getData(), (int) defaultState.getSize());
+            auto fresh = freshInstance();
+            AudioPluginInstance* cur = fresh != nullptr ? fresh.get() : inst.get();
+            if (fresh == nullptr) cur->setStateInformation (defaultState.getData(), (int) defaultState.getSize());
+            auto* cprm = map (*cur, c.prm);
+            const bool again = c.name == "default again";
             StringArray notes;
-            if (! opt.asIs) makeFullyWet (*inst, notes);
+            if (! opt.asIs) makeFullyWet (*cur, notes);
             else notes.add ("dry / wet as the plugin has them (asis)");
             for (auto& [key, val] : opt.sets)
-                for (auto* prm : inst->getParameters())
+                for (auto* prm : cur->getParameters())
                     if (nameMatches (prm->getName (64), key)) { notes.add ("set " + prm->getName (64) + " = " + setByText (*prm, val) + " (asked)"); break; }
-            String folderName = c.set.empty() ? "default" : c.name;
-            for (auto& [prm, v] : c.set) { prm->setValueNotifyingHost (v); notes.add ("set " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " (driven)"); }
-            if (c.prm != nullptr && c.step < 0)
+            String folderName = again ? "default again" : c.set.empty() ? "default" : c.name;
+            for (auto& [prm0, v] : c.set) if (auto* prm = map (*cur, prm0)) { prm->setValueNotifyingHost (v); notes.add ("set " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " (driven)"); }
+            if (cprm != nullptr && c.step < 0)
             {
-                notes.add ("set " + c.prm->getName (64) + " = " + setByText (*c.prm, c.value) + " (sweep)");
-                folderName = c.name + " - " + c.prm->getCurrentValueAsText();
+                notes.add ("set " + cprm->getName (64) + " = " + setByText (*cprm, c.value) + " (sweep)");
+                folderName = c.name + " - " + cprm->getCurrentValueAsText();
             }
-            else if (c.prm != nullptr)
+            else if (cprm != nullptr)
             {
-                const float v = c.prm->getNumSteps() > 1 ? (float) c.step / (float) (c.prm->getNumSteps() - 1) : 0.0f;
-                c.prm->setValueNotifyingHost (v);
-                folderName = c.name + " - " + c.prm->getCurrentValueAsText();
-                notes.add ("set " + c.prm->getName (64) + " = " + c.prm->getCurrentValueAsText());
+                const float v = cprm->getNumSteps() > 1 ? (float) c.step / (float) (cprm->getNumSteps() - 1) : 0.0f;
+                cprm->setValueNotifyingHost (v);
+                folderName = c.name + " - " + cprm->getCurrentValueAsText();
+                notes.add ("set " + cprm->getName (64) + " = " + cprm->getCurrentValueAsText());
             }
+            // the values are handed over with the audio: one silent block before anything is measured
+            { AudioBuffer<float> one (2, block); one.clear(); run (*cur, one, 0, block); }
             if (progress) progress ((float) done / (float) configs.size(), desc.name + ": " + folderName);
             if (opt.asIs) folderName = "asis " + folderName;
             auto out = dir.getChildFile (safeName (folderName));
             out.createDirectory();
-            inst->reset();
+            cur->reset();
             AudioBuffer<float> silence (2, (int) sr); silence.clear();
-            run (*inst, silence, 0, block);                                  // let it settle
+            run (*cur, silence, 0, block);                                  // let it settle
             if (! paced)                                                     // (in real time: the long reverb tails are skipped)
             {
-                writeWav (out.getChildFile ("ir.wav"), run (*inst, sig.impulse, (int) (sr * 12), block), sr);
-                inst->reset(); run (*inst, silence, 0, block);
-                writeWav (out.getChildFile ("ir_left.wav"), run (*inst, sig.impulseLeft, (int) (sr * 6), block), sr);
-                inst->reset(); run (*inst, silence, 0, block);
+                writeWav (out.getChildFile ("ir.wav"), run (*cur, sig.impulse, (int) (sr * 12), block), sr);
+                cur->reset(); run (*cur, silence, 0, block);
+                writeWav (out.getChildFile ("ir_left.wav"), run (*cur, sig.impulseLeft, (int) (sr * 6), block), sr);
+                cur->reset(); run (*cur, silence, 0, block);
             }
-            writeWav (out.getChildFile ("sweep.wav"), run (*inst, sig.sweep, (int) (sr * 8), block), sr);
-            inst->reset(); run (*inst, silence, 0, block);
-            if (! paced) { writeWav (out.getChildFile ("burst.wav"), run (*inst, sig.burst, (int) (sr * 8), block), sr); inst->reset(); run (*inst, silence, 0, block); }
-            writeWav (out.getChildFile ("levels.wav"), run (*inst, sig.levels, (int) (sr * 2), block), sr);
-            inst->reset(); run (*inst, silence, 0, block);
-            writeWav (out.getChildFile ("attrel.wav"), run (*inst, sig.attRel, (int) (sr * 1), block), sr);
+            writeWav (out.getChildFile ("sweep.wav"), run (*cur, sig.sweep, (int) (sr * 8), block), sr);
+            cur->reset(); run (*cur, silence, 0, block);
+            if (! paced) { writeWav (out.getChildFile ("burst.wav"), run (*cur, sig.burst, (int) (sr * 8), block), sr); cur->reset(); run (*cur, silence, 0, block); }
+            writeWav (out.getChildFile ("levels.wav"), run (*cur, sig.levels, (int) (sr * 2), block), sr);
+            cur->reset(); run (*cur, silence, 0, block);
+            writeWav (out.getChildFile ("attrel.wav"), run (*cur, sig.attRel, (int) (sr * 1), block), sr);
             if (sig.voice.getNumSamples() > 0)
             {
-                inst->reset(); run (*inst, silence, 0, block);
-                writeWav (out.getChildFile ("voice.wav"), run (*inst, sig.voice, (int) (sr * 5), block), sr);
+                cur->reset(); run (*cur, silence, 0, block);
+                auto v = run (*cur, sig.voice, (int) (sr * 5), block);
+                writeWav (out.getChildFile ("voice.wav"), v, sr);
+                if (folderName == "default" || folderName == "asis default") firstVoice = v;
+                if (again && firstVoice.getNumSamples() == v.getNumSamples())
+                {
+                    double e = 0, d = 0;
+                    for (int i = 0; i < v.getNumSamples(); ++i) { const double a = firstVoice.getSample (0, i), b2 = v.getSample (0, i); e += (a - b2) * (a - b2); d += a * a; }
+                    info.add ("repeat check (default measured again at the end): " + String (10.0 * std::log10 (e / jmax (1e-30, d) + 1e-30), 1) + " dB");
+                }
             }
-            notes.add ("latency " + String (inst->getLatencySamples()));
+            notes.add ("latency " + String (cur->getLatencySamples()));
             out.getChildFile ("settings.txt").replaceWithText (notes.joinIntoString ("\n"));
             ++done;
+            if (fresh != nullptr) fresh->releaseResources();
         }
         inst->releaseResources();
         dir.getChildFile ("plugin.txt").replaceWithText (info.joinIntoString ("\n"));
@@ -503,9 +538,10 @@ namespace PluginLab
                 auto rep = labFolder().getChildFile ("report.txt");
                 if (status) status ("Plugin Lab finished: " + String (StringArray::fromLines (rep.loadFileAsString()).size()) + " plugins (Plugin Lab/report.txt)");
             }
-            // a request written for a newer build (it uses options an older one does not know) waits as request.after-build.txt
+            // a request written for a newer build (it uses options an older one does not know) waits as request.after-build-N.txt
             {
-                auto later = labFolder().getChildFile ("request.after-build.txt");
+                // (-2: the lab with a fresh instance per setting; an older build must not take this request)
+                auto later = labFolder().getChildFile ("request.after-build-2.txt");
                 if (later.existsAsFile() && ! labFolder().getChildFile ("request.txt").existsAsFile()) later.moveFileTo (labFolder().getChildFile ("request.txt"));
             }
             if (! labFolder().getChildFile ("request.txt").existsAsFile()) return;

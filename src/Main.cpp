@@ -2063,6 +2063,45 @@ public:
                             }
                             Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
                         }
+                // Max Verb measured like a Plugin Lab reference: each character at its default, 100 % wet, the same signals
+                // (impulse 12 s, left-only impulse, sweep), written as "Plugin Lab"-style folders for tools/lab_analyze.py
+                if (shot.contains ("verblab"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (auto* v = dynamic_cast<MaxVerbPlugin*> (pl.get()))
+                            {
+                                const double sr = 48000.0;
+                                PluginLab::Signals sig (sr, File());
+                                auto root = File (SystemStats::getEnvironmentVariable ("MAXSTUDIO_VERBLAB", "/tmp/verblab")).getChildFile ("Max_Verb");
+                                for (int m = 0; m < MaxVerb::numModes; ++m)
+                                {
+                                    v->setMode (m);
+                                    v->mix->setParameter (1.0f, sendNotification);
+                                    auto st = v->settings();
+                                    auto render = [&] (const AudioBuffer<float>& in, int tail)
+                                    {
+                                        MaxVerb::Core core; core.prepare (sr, 512); core.set (st);
+                                        AudioBuffer<float> b (2, in.getNumSamples() + tail); b.clear();
+                                        for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, in, jmin (c, in.getNumChannels() - 1), 0, in.getNumSamples());
+                                        for (int i = 0; i < b.getNumSamples(); i += 512)
+                                        {
+                                            const int n = jmin (512, b.getNumSamples() - i);
+                                            float* ch[2] = { b.getWritePointer (0, i), b.getWritePointer (1, i) };
+                                            core.process (ch, 2, n);
+                                        }
+                                        return b;
+                                    };
+                                    auto dir = root.getChildFile (MaxVerb::modeName (m)); dir.createDirectory();
+                                    PluginLab::writeWav (dir.getChildFile ("ir.wav"), render (sig.impulse, (int) (sr * 12)), sr);
+                                    PluginLab::writeWav (dir.getChildFile ("ir_left.wav"), render (sig.impulseLeft, (int) (sr * 6)), sr);
+                                    PluginLab::writeWav (dir.getChildFile ("sweep.wav"), render (sig.sweep, (int) (sr * 6)), sr);
+                                    dir.getChildFile ("settings.txt").replaceWithText (String ("Max Verb ") + MaxVerb::modeName (m) + ", default, mix 100 %");
+                                }
+                                std::printf ("VERBLAB done: %s\n", root.getFullPathName().toRawUTF8());
+                            }
+                        }
                 if (shot.contains ("mbwin"))
                     if (auto at = project.selectedAudioTrack())
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxBreathPlugin::xmlTypeName, {}))
