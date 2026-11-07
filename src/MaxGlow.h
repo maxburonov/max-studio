@@ -4,7 +4,7 @@
 //   Model 1 / 2, Vocal, Compression, Level (-15 .. +15 dB on the effect), Dry, Wet (both square law)
 //   output = Dry^2 x input + Wet^2 x Level x effect   (measured: exact to -146 .. -152 dB)
 // The effect is mspitch::Enhancer with the profile fitted by null tests (Enhancer::referenceProfile, numbers there).
-// Window: the approved mockup design/maxglow_mock2.png (dark theme greys, amber).
+// Window: the approved mockup design/maxglow_mock2.png (dark theme greys, rose accent - no yellow, user 2026-11-07).
 #include "Common.h"
 #include "MaxLook.h"
 #include "mspitch/dsp/Enhancer.h"
@@ -203,8 +203,8 @@ public:
         static Colour text()  { return Colour (0xffeaeaea); }
         static Colour text2() { return Colour (0xffb6b6b6); }
         static Colour text3() { return Colour (0xff868686); }
-        static Colour amber() { return Colour (0xffffb547); }
-        static Colour gold()  { return Colour (0xffffd28a); }
+        static Colour amber() { return Colour (0xffff6f91); }   // rose (the user: no yellow)
+        static Colour gold()  { return Colour (0xffffb3c4); }
     };
 
     void resized() override
@@ -462,8 +462,8 @@ private:
             const float a = a0 + span * (float) i / (float) (n - 1);
             const float on = jlimit (0.0f, 1.0f, lit - (float) i + 1.0f);
             const bool tip = (float) i > lit - 3.0f;
-            const auto col = Colour::fromHSV ((28.0f + (float) i * 0.6f) / 360.0f, 0.72f, 1.0f, 1.0f);
-            g.setColour (Colour (0xff333333).interpolatedWith (tip ? Colour (0xffffe3b0) : col, on));
+            const auto col = Colour::fromHSV ((338.0f + (float) i * 0.4f) / 360.0f, 0.62f, 1.0f, 1.0f);
+            g.setColour (Colour (0xff333333).interpolatedWith (tip ? Colour (0xffffd6e0) : col, on));
             g.drawLine ({ c.x + R * 0.905f * std::cos (a), c.y + R * 0.905f * std::sin (a), c.x + R * 0.975f * std::cos (a), c.y + R * 0.975f * std::sin (a) }, 4.0f * R / 125.0f);
         }
         {
@@ -477,8 +477,8 @@ private:
         {
             const float glow = 0.10f + 0.22f * glowS.v + 0.06f * hov (20);
             for (int k = 6; k >= 1; --k) { g.setColour (C::amber().withAlpha (glow * 0.15f)); g.fillEllipse (orb.expanded ((float) k * 2.6f)); }
-            ColourGradient og (Colour (0xff3d3934), c.x - ro * 0.3f, c.y - ro * 0.45f, Colour (0xff181818), c.x + ro * 0.7f, c.y + ro * 0.9f, true);
-            og.addColour (0.6, Colour (0xff262422));
+            ColourGradient og (Colour (0xff3b3537), c.x - ro * 0.3f, c.y - ro * 0.45f, Colour (0xff181818), c.x + ro * 0.7f, c.y + ro * 0.9f, true);
+            og.addColour (0.6, Colour (0xff252223));
             g.setGradientFill (og); g.fillEllipse (orb);
             g.setColour (Colour (0xff4a4a4a)); g.drawEllipse (orb.reduced (0.75f), 1.5f);
         }
