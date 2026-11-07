@@ -2839,7 +2839,13 @@ public:
         auto& c = Prefs::ctx();
         c.edit = [this] { return &project.getEdit(); };
         c.status = [this] (const String& t) { setStatus (t); };
-        c.trackHeaderPanel = [this] { HeaderConfig::showPanel (arrange); };
+        // the track header's buttons are set in the Settings window like everything else (one kind of window)
+        c.trackHeaderPanel = [this]
+        {
+            auto* sw = new PrefsUI::SettingsWindow();
+            showInWindow ("Settings", sw, this, true);
+            MessageManager::callAsync ([sp = Component::SafePointer<PrefsUI::SettingsWindow> (sw)] { if (sp != nullptr) sp->showGroup ("Appearance", "Track Header"); });
+        };
         c.backupsFolder = [this] { return project.backupDirForProject(); };
         c.clearCache = [this]
         {

@@ -44,10 +44,12 @@ int main (int argc, char** argv)
     }
 
     // path B (PSOLA): every voiced frame moved by the same interval; the render analysed again
-    std::printf ("\npitch shift, path B (PSOLA): pitch error of the render (pYIN 40 - 2600 Hz), level, formants\n"
+    std::printf ("\npitch shift, path A (WORLD-type) and path B (PSOLA): pitch error of the render (pYIN 40 - 2600 Hz), level, formants\n"
                  "(formant error = RMS dB of the harmonics against the voice's true envelope; input = the measuring floor)\n\n"
-                 "| signal | shift c | median c | p95 c | level dB | voiced kept | formant err dB: input / PSOLA / resampled | HNR dB: input / PSOLA |\n|---|---|---|---|---|---|---|---|\n");
+                 "| signal | shift c | path | median c | p95 c | level dB | voiced kept | formant err dB: input / render / resampled | HNR dB: input / render |\n|---|---|---|---|---|---|---|---|---|\n");
     mspitch::PsolaShifter psola;
+    mspitch::WorldShifter world;
+    double wAudio = 0, wCpu = 0;
     mspitch::PYinParams wide; wide.fminHz = 40.0; wide.fmaxHz = 2600.0;
     double pAudio = 0, pCpu = 0;
     std::vector<mspitch::SynthScore> ps { mspitch::TestScores::stableMicrotonal (sr), mspitch::TestScores::lowMaleRegister (sr), mspitch::TestScores::highRegister (sr),
@@ -67,22 +69,27 @@ int main (int argc, char** argv)
             if (lowest * std::pow (2.0, c / 1200.0) < 45.0 || highest * std::pow (2.0, c / 1200.0) > 2400.0) continue;   // outside what pYIN can measure
             mspitch::PitchEdit e; e.hopSeconds = t.hopSeconds;
             for (auto& f : t.frames) { e.sourceHz.push_back (f.voiced ? f.hz : 0.0); e.shiftCents.push_back (f.voiced ? c : 0.0); }
-            const auto t0 = std::chrono::steady_clock::now();
-            auto out = psola.render (sig, e);
-            pCpu += std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
-            pAudio += sig.durationSeconds();
-            const auto q = mspitch::measureShift (sig, t, out, e.shiftCents, wide);
             // the reference: plain resampling (formants move with the pitch)
             const double r = std::pow (2.0, c / 1200.0);
             mspitch::Signal rs; rs.sampleRate = sig.sampleRate;
             for (double p = 0; p + 1 < (double) sig.samples.size(); p += r) { const size_t i = (size_t) p; const double f = p - (double) i; rs.samples.push_back ((float) (sig.samples[i] * (1 - f) + sig.samples[i + 1] * f)); }
-            const double fe = mspitch::harmonicEnvelopeErrorDb (out, mspitch::PYin (wide).analyse (out), env, hi);
             const double fr = mspitch::harmonicEnvelopeErrorDb (rs, mspitch::PYin (wide).analyse (rs), env, hi * std::min (1.0, r));
-            const double hnrOut = mspitch::meanHnrDb (out, mspitch::PYin (wide).analyse (out));
-            std::printf ("| %s | %+.0f | %.2f | %.2f | %+.2f | %.1f%% | %.2f / %.2f / %.2f | %.1f / %.1f |\n", s.name.c_str(), c, q.medianCents, q.p95Cents, q.levelDb, q.voicedKept * 100.0, floorDb, fe, fr, hnrIn, hnrOut);
+            for (int path = 0; path < 2; ++path)
+            {
+                const auto t0 = std::chrono::steady_clock::now();
+                auto out = path == 0 ? world.render (sig, e) : psola.render (sig, e);
+                const double cpu = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+                (path == 0 ? wCpu : pCpu) += cpu;
+                (path == 0 ? wAudio : pAudio) += sig.durationSeconds();
+                const auto q = mspitch::measureShift (sig, t, out, e.shiftCents, wide);
+                const double fe = mspitch::harmonicEnvelopeErrorDb (out, mspitch::PYin (wide).analyse (out), env, hi);
+                const double hnrOut = mspitch::meanHnrDb (out, mspitch::PYin (wide).analyse (out));
+                std::printf ("| %s | %+.0f | %s | %.2f | %.2f | %+.2f | %.1f%% | %.2f / %.2f / %.2f | %.1f / %.1f |\n", s.name.c_str(), c, path == 0 ? "A" : "B",
+                             q.medianCents, q.p95Cents, q.levelDb, q.voicedKept * 100.0, floorDb, fe, fr, hnrIn, hnrOut);
+            }
         }
     }
-    std::printf ("\nPSOLA speed: %.1f s of audio in %.3f s = %.0fx real time (one core)\n", pAudio, pCpu, pAudio / pCpu);
+    std::printf ("\nspeed: A (WORLD-type) %.0fx real time, B (PSOLA) %.0fx real time (one core)\n", wAudio / wCpu, pAudio / pCpu);
 
     // sibilants: detection against the synthetic truth, and how unchanged they stay under extreme moves
     std::printf ("\nsibilants (\"s\" / \"sh\" before / after notes, -26 .. -14 dB RMS)\n\n| signal | true / found | segment recall | segment precision | frame precision | frame recall | onset median ms | offset median ms | SNR in sibilants at -2400 / +2400 c (formant half) |\n|---|---|---|---|---|---|---|---|---|\n");

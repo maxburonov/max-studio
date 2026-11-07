@@ -138,9 +138,6 @@ namespace Prefs
         add (choice ("edit.grid", "Editing", "Grid", "Grid size", "The grid new projects start with", { "1/16", "1/8", "1/4", "1/2", "1 bar" }, 2));
         add (choice ("view.wheel", "Editing", "Grid", "Mouse wheel", "Zoom: the plain wheel zooms at the mouse, Cmd + wheel scrolls", { "Scroll", "Zoom" }, 0));
         add (number ("ui.textSize", "Appearance", "Text", "Text size", "Every text in Max Studio, from 85 to 140 % (after a restart)", 107, 85, 140, 1, "%"));
-        add (action ("th.open", "Appearance", "Track Header", "Track header buttons and controls",
-                     String (juce::CharPointer_UTF8 ("Also: right-click a track > Header configuration\xe2\x80\xa6")),
-                     String (juce::CharPointer_UTF8 ("Open\xe2\x80\xa6")), [] { if (ctx().trackHeaderPanel) ctx().trackHeaderPanel(); }));
         add (toggle ("th.onoff", "Appearance", "Track Header", "On / Off button", "A power button: an off track does no work at all", false));
         add (toggle ("th.mute", "Appearance", "Track Header", "Mute button", "", true));
         add (toggle ("th.solo", "Appearance", "Track Header", "Solo button", "", true));
@@ -377,9 +374,7 @@ namespace Prefs
         add (toggle ("prefs.showHidden", "Advanced", "Settings file", "Show hidden / experimental settings", "Settings that are still being tried out", false));
 
         // settings that have a place of their own in the app: not repeated on the pages (search still finds them)
-        for (auto k : { "th.onoff", "th.mute", "th.solo", "th.freeze", "th.record", "th.input", "th.automation", "th.volume", "th.pan",
-                        "th.numbers", "th.colourBar", "th.icons", "th.instrument" })
-            s.markInPlace (k, "the track header panel");
+        // (the track header's buttons are on the Appearance page itself now: one kind of window for settings)
         s.markInPlace ("smartTool", "the toolbar");
         s.markInPlace ("flexView", "the Flex button above the tracks (Cmd+F)");
         s.markInPlace ("rippleMode", "Edit > Ripple (Option+P)");

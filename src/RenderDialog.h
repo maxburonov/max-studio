@@ -539,6 +539,104 @@ inline bool encodeMp3 (const File& wavIn, const File& mp3Out, int kbps, String& 
    #endif
 }
 
+// A row of choices drawn as segments (or as chips that wrap), standing for a ComboBox: a click selects that item of
+// the box (its own onChange saves the setting and updates the summary). The box itself stays hidden.
+struct RenderChoice : public Component, public SettableTooltipClient
+{
+    RenderChoice (ComboBox& b, StringArray l, bool chipsStyle = false) : box (b), labels (std::move (l)), chips (chipsStyle) {}
+    ComboBox& box;
+    StringArray labels;
+    bool chips = false;
+    int hover = -1;
+    std::vector<Rectangle<float>> cells;
+
+    static FontOptions font() { return FontOptions (UI::fs (12.0f), Font::bold); }
+    int preferredWidth() const
+    {
+        int w = 4;
+        for (auto& l : labels) w += GlyphArrangement::getStringWidthInt (font(), l) + (chips ? 22 : 20) + (chips ? 6 : 2);
+        return w;
+    }
+    // chips wrap: the height they need at this width
+    int heightFor (int width) const
+    {
+        if (! chips) return 28;
+        int x = 0, rows = 1;
+        for (auto& l : labels)
+        {
+            const int cw = GlyphArrangement::getStringWidthInt (font(), l) + 22;
+            if (x > 0 && x + cw > width) { ++rows; x = 0; }
+            x += cw + 6;
+        }
+        return rows * 28 + (rows - 1) * 6;
+    }
+    void layout()
+    {
+        cells.clear();
+        auto r = getLocalBounds().toFloat();
+        if (chips)
+        {
+            float x = 0, y = 0;
+            for (auto& l : labels)
+            {
+                const float cw = (float) GlyphArrangement::getStringWidthInt (font(), l) + 22.0f;
+                if (x > 0 && x + cw > r.getWidth()) { x = 0; y += 34.0f; }
+                cells.push_back ({ x, y, cw, 28.0f });
+                x += cw + 6.0f;
+            }
+            return;
+        }
+        auto inner = r.reduced (2.0f);
+        float total = 0; std::vector<float> ws;
+        for (auto& l : labels) { ws.push_back ((float) GlyphArrangement::getStringWidthInt (font(), l) + 18.0f); total += ws.back(); }
+        const float extra = jmax (0.0f, (inner.getWidth() - total - 2.0f * (float) (labels.size() - 1)) / (float) jmax (1, labels.size()));
+        float x = inner.getX();
+        for (auto w : ws) { cells.push_back ({ x, inner.getY(), w + extra, inner.getHeight() }); x += w + extra + 2.0f; }
+    }
+    void resized() override { layout(); }
+    void paint (Graphics& g) override
+    {
+        auto& c = P();
+        if (cells.size() != (size_t) labels.size()) layout();
+        const int sel = box.getSelectedItemIndex();
+        if (! chips)
+        {
+            g.setColour (c.bg1); g.fillRoundedRectangle (getLocalBounds().toFloat(), 8.0f);
+            g.setColour (c.line); g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 8.0f, 1.0f);
+        }
+        g.setFont (font());
+        for (int i = 0; i < labels.size(); ++i)
+        {
+            auto cr = cells[(size_t) i];
+            const bool on = i == sel;
+            if (chips)
+            {
+                g.setColour (on ? P().accent.withAlpha (0.16f) : (i == hover ? c.text.withAlpha (0.05f) : Colours::transparentBlack));
+                g.fillRoundedRectangle (cr, 14.0f);
+                g.setColour (on ? P().accent : c.line.brighter (0.15f));
+                g.drawRoundedRectangle (cr.reduced (0.5f), 14.0f, 1.0f);
+                g.setColour (on ? c.text : c.text2);
+            }
+            else
+            {
+                if (on) { g.setColour (P().accent); g.fillRoundedRectangle (cr, 6.0f); }
+                else if (i == hover) { g.setColour (c.text.withAlpha (0.06f)); g.fillRoundedRectangle (cr, 6.0f); }
+                g.setColour (on ? Colours::white : c.text2);
+            }
+            g.drawText (labels[i], cr, Justification::centred, false);
+        }
+    }
+    int cellAt (Point<float> p) const { for (size_t i = 0; i < cells.size(); ++i) if (cells[i].contains (p)) return (int) i; return -1; }
+    void mouseMove (const MouseEvent& e) override { auto h = cellAt (e.position); if (h != hover) { hover = h; repaint(); } }
+    void mouseExit (const MouseEvent&) override { hover = -1; repaint(); }
+    void mouseUp (const MouseEvent& e) override
+    {
+        auto i = cellAt (e.position);
+        if (i >= 0 && i != box.getSelectedItemIndex()) box.setSelectedItemIndex (i, sendNotification);
+        repaint();
+    }
+};
+
 class RenderDialog : public Component
 {
 public:
@@ -593,65 +691,123 @@ public:
             close();
         };
         cancelB.onClick = [this] { close(); };
+        queueB.setButtonText ("Add to Queue");
+        renderB.setToggleState (true, dontSendNotification);          // (the main button: drawn in the accent colour)
+        folderB.setTooltip ("Click to choose the folder");
         queueB.setEnabled (project.hasFile());
+        // the choices with few items are one click each (the boxes behind them stay hidden)
+        for (auto* b : { &rangeBox, &formatBox, &bitsBox, &chanBox, &levelBox, &qualityBox }) b->setVisible (false);
+        for (auto* ch : { &rangeSeg, &formatSeg, &bitsSeg, &chanSeg, &levelChips, &qualitySeg }) addAndMakeVisible (ch);
         updateSummary();
-        setSize (560, 500);
+        setSize (780, 612);
     }
 
     void paint (Graphics& g) override
     {
         auto& c = P();
-        g.fillAll (c.bg2);
-        g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-        for (auto& l : labels)
+        g.fillAll (c.bg1);
+        // the cards and their headings
+        for (auto& cd : cards)
         {
-            g.setColour (c.text3);
-            g.drawText (l.first, l.second, Justification::centredRight);
+            auto r = cd.area.toFloat();
+            g.setColour (c.bg2); g.fillRoundedRectangle (r, 12.0f);
+            g.setColour (c.line); g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f);
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+            g.drawText (cd.title, cd.area.reduced (14, 0).withHeight (34).withTrimmedTop (6), Justification::centredLeft);
+            if (cd.note.isNotEmpty()) { g.setFont (FontOptions (UI::fs (11.0f))); g.drawText (cd.note, cd.area.reduced (14, 0).withHeight (34).withTrimmedTop (6), Justification::centredRight); }
         }
-        g.setColour (c.bg1); g.fillRoundedRectangle (summaryArea.toFloat(), 6.0f);
+        g.setFont (FontOptions (UI::fs (12.5f)));
+        for (auto& l : labels) { g.setColour (c.text2); g.drawText (l.first, l.second, Justification::centredLeft); }
+        // the song with the range that will be rendered
+        if (! rangeStrip.isEmpty())
+        {
+            auto r = rangeStrip.toFloat();
+            g.setColour (c.bg1); g.fillRoundedRectangle (r, 7.0f);
+            g.setColour (c.line); g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, 1.0f);
+            const double len = jmax (1.0, songSeconds);
+            for (auto& rg : rangesShown)
+            {
+                auto x0 = r.getX() + 3.0f + (float) (rg.getStart() / len) * (r.getWidth() - 6.0f);
+                auto x1 = r.getX() + 3.0f + (float) (rg.getEnd() / len) * (r.getWidth() - 6.0f);
+                auto hr = Rectangle<float> (x0, r.getY() + 3.0f, jmax (2.0f, x1 - x0), r.getHeight() - 6.0f);
+                g.setColour (P().accent.withAlpha (0.22f)); g.fillRoundedRectangle (hr, 4.0f);
+                g.setColour (P().accent); g.fillRect (hr.removeFromLeft (2.0f)); g.fillRect (Rectangle<float> (x1 - 2.0f, r.getY() + 3.0f, 2.0f, r.getHeight() - 6.0f));
+            }
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.5f)));
+            g.drawText (rangeText, rangeStrip.translated (0, rangeStrip.getHeight() + 2).withHeight (18), Justification::centredLeft);
+        }
+        // the footer
+        g.setColour (c.bg2.darker (0.15f)); g.fillRect (footer);
+        g.setColour (c.line); g.fillRect (footer.withHeight (1));
+        auto sr = summaryArea;
+        g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
+        g.drawText (summaryTitle, sr.removeFromTop (sr.getHeight() / 2), Justification::bottomLeft, true);
         g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.5f)));
-        g.drawFittedText (summary, summaryArea.reduced (10, 6), Justification::topLeft, 4);
+        g.drawText (summary, sr, Justification::topLeft, true);
     }
 
     void resized() override
     {
-        labels.clear();
-        auto r = getLocalBounds().reduced (16);
-        auto row = [&] (const String& label, int h = 26) { auto rr = r.removeFromTop (h); r.removeFromTop (6); labels.push_back ({ label, rr.removeFromLeft (110).withTrimmedRight (10) }); return rr; };
-        sourceBox.setBounds (row ("SOURCE"));
-        rangeBox.setBounds (row ("RANGE"));
+        labels.clear(); cards.clear();
+        auto all = getLocalBounds();
+        footer = all.removeFromBottom (64);
         {
-            auto rr = row ("FORMAT");
-            formatBox.setBounds (rr.removeFromLeft (rr.getWidth() / 3).withTrimmedRight (4));
-            bitsBox.setBounds (rr.removeFromLeft (rr.getWidth() / 2).withTrimmedRight (4));
-            auto isLossy = formatIsLossy();
-            bitsBox.setVisible (! isLossy); qualityBox.setVisible (isLossy);
-            qualityBox.setBounds (bitsBox.getBounds());
-            rateBox.setBounds (rr);
+            auto f = footer.reduced (16, 14);
+            renderB.setBounds (f.removeFromRight (110)); f.removeFromRight (8);
+            cancelB.setBounds (f.removeFromRight (90)); f.removeFromRight (8);
+            queueB.setBounds (f.removeFromRight (120)); f.removeFromRight (12);
+            summaryArea = f;
         }
+        auto r = all.reduced (16, 14);
+        auto row = [&] (Rectangle<int>& in, const String& label, int h = 28) { auto rr = in.removeFromTop (h); in.removeFromTop (8); if (label.isNotEmpty()) labels.push_back ({ label, rr.removeFromLeft (92) }); return rr; };
+        auto card = [&] (Rectangle<int> area, const String& title, const String& note = {}) { cards.push_back ({ area, title, note }); return area.reduced (14, 0).withTrimmedTop (40).withTrimmedBottom (12); };
+
+        // top: WHAT | FORMAT
+        auto top = r.removeFromTop (250); r.removeFromTop (12);
+        auto what = card (top.removeFromLeft ((top.getWidth() - 12) / 2), "WHAT"); top.removeFromLeft (12);
+        auto fmtA = card (top, "FORMAT");
+        sourceBox.setBounds (row (what, "Source"));
+        rangeSeg.setBounds (row (what, {}));
+        rangeStrip = what.removeFromTop (30); what.removeFromTop (22);
         {
-            auto rr = row ("CHANNELS");
-            chanBox.setBounds (rr.removeFromLeft (rr.getWidth() / 3).withTrimmedRight (4));
+            auto rr = what.removeFromTop (26); what.removeFromTop (4);
+            tailBox.setBounds (rr.removeFromRight (120));
+            trimT.setBounds (rr);
+        }
+        wrapT.setBounds (what.removeFromTop (24));
+
+        formatSeg.setBounds (row (fmtA, {}, 30));
+        const bool lossy = formatIsLossy();
+        bitsSeg.setVisible (! lossy); qualitySeg.setVisible (lossy && fmt() != m4a && fmt() != ogg);
+        {
+            auto rr = row (fmtA, lossy ? "Quality" : "Bit depth");
+            (lossy ? qualitySeg : bitsSeg).setBounds (rr.removeFromRight (jmin (rr.getWidth(), (lossy ? qualitySeg : bitsSeg).preferredWidth())));
+        }
+        { auto rr = row (fmtA, "Sample rate"); rateBox.setBounds (rr.removeFromRight (jmin (rr.getWidth(), 200))); }
+        { auto rr = row (fmtA, "Channels"); chanSeg.setBounds (rr.removeFromRight (jmin (rr.getWidth(), chanSeg.preferredWidth()))); }
+        {
+            auto rr = fmtA.removeFromTop (24);
             masterFxT.setBounds (rr.removeFromLeft (rr.getWidth() / 2));
             ditherT.setBounds (rr);
+            ditherT.setVisible (! lossy);
         }
-        levelBox.setBounds (row ("LEVEL"));
+
+        // LOUDNESS
         {
-            auto rr = row ("TAIL");
-            tailBox.setBounds (rr.removeFromLeft (140).withTrimmedRight (6));
-            wrapT.setBounds (rr);
+            const int h = levelChips.heightFor (r.getWidth() - 28);
+            auto ld = card (r.removeFromTop (h + 54), "LOUDNESS"); r.removeFromTop (12);
+            levelChips.setBounds (ld.withHeight (h));
         }
-        trimT.setBounds (row (""));
-        nameEd.setBounds (row ("FILE NAME"));
-        folderB.setBounds (row ("FOLDER"));
-        addT.setBounds (row ("", 22));
-        revealT.setBounds (row ("", 22));
-        auto bottom = r.removeFromBottom (32);
-        cancelB.setBounds (bottom.removeFromRight (90)); bottom.removeFromRight (6);
-        queueB.setBounds (bottom.removeFromRight (150)); bottom.removeFromRight (6);
-        renderB.setBounds (bottom.removeFromRight (120));
-        r.removeFromBottom (8);
-        summaryArea = r;
+        // WHERE
+        {
+            auto js = (int) jobsCount;
+            auto wh = card (r, "WHERE", String (js) + (js == 1 ? " file" : " files"));
+            nameEd.setBounds (wh.removeFromTop (32)); wh.removeFromTop (8);
+            folderB.setBounds (wh.removeFromTop (32)); wh.removeFromTop (8);
+            auto rr = wh.removeFromTop (24);
+            revealT.setBounds (rr.removeFromLeft (rr.getWidth() / 2));
+            addT.setBounds (rr);
+        }
     }
 
     // UI test: name + render
@@ -666,9 +822,22 @@ private:
     TextEditor nameEd;
     UI::FlatButton folderB { "" }, renderB { "Render" }, queueB { "Add to Render Queue" }, cancelB { "Cancel" };
     File folder;
-    String summary;
-    Rectangle<int> summaryArea;
+    String summary, summaryTitle, rangeText;
+    Rectangle<int> summaryArea, footer, rangeStrip;
     std::vector<std::pair<String, Rectangle<int>>> labels;
+    struct Card { Rectangle<int> area; String title, note; };
+    std::vector<Card> cards;
+    std::vector<Range<double>> rangesShown;
+    double songSeconds = 0;
+    size_t jobsCount = 0;
+    RenderChoice rangeSeg { rangeBox, { "Song", "Cycle", "Selection", "Markers", "Clips" } },
+                 formatSeg { formatBox, { "WAV", "AIFF", "FLAC", "OGG", "MP3", "M4A" } },
+                 bitsSeg { bitsBox, { "16", "24", "32 float" } },
+                 chanSeg { chanBox, { "Stereo", "Mono" } },
+                 levelChips { levelBox, { "As it is", String (CharPointer_UTF8 ("Peak \xe2\x88\x92" "0.1 dB")), String (CharPointer_UTF8 ("Peak \xe2\x88\x92" "1 dB")),
+                                          String (CharPointer_UTF8 ("\xe2\x88\x92" "14 LUFS \xc2\xb7 streaming")), String (CharPointer_UTF8 ("\xe2\x88\x92" "16 LUFS \xc2\xb7 Apple")),
+                                          String (CharPointer_UTF8 ("\xe2\x88\x92" "9 LUFS \xc2\xb7 club")), String (CharPointer_UTF8 ("\xe2\x88\x92" "23 LUFS \xc2\xb7 broadcast")) }, true },
+                 qualitySeg { qualityBox, { "320", "256", "192", "128 kbps" } };
     std::unique_ptr<FileChooser> chooser;
     String lastError;
 
@@ -826,13 +995,48 @@ private:
     {
         folderB.setButtonText (folder.getFullPathName());
         auto js = jobs();
-        summary = String ((int) js.size()) + " file" + (js.size() == 1 ? "" : "s") + " will be rendered";
-        if (! js.empty()) summary << ", e.g.  " << fileNameFor (js[0].trackName, js[0].regionName) << extOf (fmt());
+        jobsCount = js.size();
+        // the strip: the song, and the part(s) that will be rendered
+        songSeconds = jmax (1.0, project.getEdit().getLength().inSeconds());
+        rangesShown.clear();
+        double total = 0;
+        for (auto& j : js) { rangesShown.push_back ({ j.range.getStart().inSeconds(), j.range.getEnd().inSeconds() }); songSeconds = jmax (songSeconds, j.range.getEnd().inSeconds()); }
+        auto mmss = [] (double t) { return String::formatted ("%d:%02d", (int) t / 60, (int) t % 60); };
+        if (! js.empty())
+        {
+            for (auto& j : js) total += j.range.getLength().inSeconds();
+            rangeText = js.size() == 1 ? mmss (js[0].range.getStart().inSeconds()) + String (CharPointer_UTF8 (" \xe2\x80\x93 ")) + mmss (js[0].range.getEnd().inSeconds())
+                                       : String ((int) js.size()) + " parts, " + mmss (total) + " in all";
+        }
+        else rangeText = "Nothing to render in this range";
+        // about how big the file(s) get
+        {
+            const double rates[] = { 0, 44100, 48000, 88200, 96000 };
+            double rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())];
+            if (rate <= 0) rate = jmax (44100.0, project.engine.getDeviceManager().getSampleRate());
+            const int ch = chanBox.getSelectedItemIndex() == 1 ? 1 : 2;
+            const int bitsArr[] = { 16, 24, 32 };
+            const double kbpsArr[] = { 320, 256, 192, 128 };
+            double bytesPerSec = 0;
+            switch (fmt())
+            {
+                case mp3: bytesPerSec = kbpsArr[jlimit (0, 3, qualityBox.getSelectedItemIndex())] * 125.0; break;
+                case m4a: bytesPerSec = 256.0 * 125.0; break;
+                case ogg: bytesPerSec = 200.0 * 125.0; break;
+                case flac: bytesPerSec = rate * ch * jmin (24, bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())]) / 8.0 * 0.6; break;
+                default: bytesPerSec = rate * ch * bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())] / 8.0; break;
+            }
+            const double mb = bytesPerSec * total / (1024.0 * 1024.0);
+            summaryTitle = js.empty() ? String ("Nothing to render")
+                                      : (js.size() == 1 ? fileNameFor (js[0].trackName, js[0].regionName) + extOf (fmt()) : String ((int) js.size()) + " files")
+                                        + String (CharPointer_UTF8 ("  \xc2\xb7  ")) + mmss (total) + String (CharPointer_UTF8 ("  \xc2\xb7  about ")) + (mb < 10 ? String (mb, 1) : String (roundToInt (mb))) + " MB";
+        }
+        summary = "The render window closes by itself when it is done.";
        #if ! MAXSTUDIO_LAME
-        if (fmt() == mp3 && ! lameBinary().existsAsFile()) summary << "\nMP3 needs the LAME encoder: in Terminal  brew install lame";
+        if (fmt() == mp3 && ! lameBinary().existsAsFile()) summary << "  MP3 needs the LAME encoder: in Terminal  brew install lame";
        #endif
-        if (fmt() == m4a) summary << "\nAAC uses the encoder built into macOS.";
-        if (levelBox.getSelectedItemIndex() >= 3) summary << "\nLoudness normalising keeps the true peak under -1 dBTP.";
+        if (fmt() == m4a) summary << "  AAC uses the encoder built into macOS.";
+        if (levelBox.getSelectedItemIndex() >= 3) summary << "  Loudness normalising keeps the true peak under -1 dBTP.";
         resized();
         repaint();
     }

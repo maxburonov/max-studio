@@ -542,6 +542,14 @@ namespace PrefsUI
             repaint();
         }
 
+        // a section with one of its groups scrolled to the top (e.g. Appearance > Track Header)
+        void showGroup (const String& section, const String& group)
+        {
+            if (sections.contains (section)) showSection (section);
+            for (auto* c : cards)
+                if (c->heading.equalsIgnoreCase (group)) { viewport.setViewPosition (0, jmax (0, c->getY() - 8)); break; }
+        }
+
         // for tests
         int numVisibleRows() const { int n = 0; for (auto* c : cards) n += c->rows.size(); return n; }
         void setSearch (const String& t) { search.setText (t, true); build(); }

@@ -123,14 +123,23 @@ namespace mspitch
             if (! steady) continue;
             const long T = (long) std::lround (s.sampleRate / t.frames[f].hz);
             const long a = (long) std::lround (t.frames[f].time * s.sampleRate) - W / 2;
-            if (a < 0 || a + W + T + 2 >= (long) s.samples.size()) continue;
-            // the best lag within +-2 samples of one period (the F0 is rounded)
-            double best = -1;
-            for (long L = T - 2; L <= T + 2; ++L)
+            if (a < 0 || T < 4 || a + W + T + 4 >= (long) s.samples.size()) continue;
+            // the best lag within +-2 samples of one period (the F0 is rounded); the peak then refined between
+            // samples (a parabola through the best lag and its neighbours) - with whole-sample lags only, a period that
+            // is not a whole number of samples counted as noise, more so the brighter the voice
+            double rs[7] {};
+            int bi = 1;
+            for (long L = T - 3; L <= T + 3; ++L)
             {
                 double xy = 0, xx = 0, yy = 0;
                 for (long i = 0; i < W; ++i) { const double x = s.samples[(size_t) (a + i)], y = s.samples[(size_t) (a + i + L)]; xy += x * y; xx += x * x; yy += y * y; }
-                best = std::max (best, xy / std::sqrt (xx * yy + 1e-30));
+                rs[L - (T - 3)] = xy / std::sqrt (xx * yy + 1e-30);
+            }
+            for (int j = 1; j <= 5; ++j) if (rs[j] > rs[bi]) bi = j;
+            double best = rs[bi];
+            {
+                const double y0 = rs[bi - 1], y1 = rs[bi], y2 = rs[bi + 1], den = y0 - 2.0 * y1 + y2;
+                if (den < 0.0) { const double d = 0.5 * (y0 - y2) / den; best = y1 - 0.25 * (y0 - y2) * d; }
             }
             const double r = std::clamp (best, 1e-4, 0.9999);
             sum += std::min (40.0, 10.0 * std::log10 (r / (1.0 - r))); ++n;

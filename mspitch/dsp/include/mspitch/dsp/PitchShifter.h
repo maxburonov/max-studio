@@ -76,4 +76,39 @@ namespace mspitch
         Params params;
         Signal renderWithMarks (const Signal& input, const std::vector<double>& marks, const std::vector<bool>& voicedMark, const PitchEdit& edit) const;
     };
+
+    // Path A: a WORLD-type vocoder - our own implementation of published methods (Morise et al.: CheapTrick
+    // spectral envelope 2015, band aperiodicity in the spirit of D4C 2016, the WORLD pulse + noise synthesis 2016;
+    // no code from the WORLD library). The voice is described every hop by its F0 (the edit's), a smooth spectral
+    // envelope (pitch-adaptive window, smoothing over one harmonic spacing, cepstral liftering) and how noisy each band
+    // is; it is then rebuilt from minimum-phase pulses at the NEW pitch plus shaped noise, so the envelope (the vowel,
+    // the formants) stays where it was. Only the moved parts are rebuilt (with short crossfades); everything else is
+    // the input bit for bit, as in path B.
+    class WorldShifter : public PitchShifter
+    {
+    public:
+        struct Params
+        {
+            double floorHz = 71.0;          // the lowest F0 the analysis window is made for
+            double q1 = -0.15;              // CheapTrick's compensation lifter
+            double unvoicedHz = 500.0;      // the window for frames without F0
+            double marginSeconds = 0.03;    // a moved part is rebuilt this much wider on each side
+            double fadeSeconds = 0.01;      // crossfade between the input and the rebuilt part
+            unsigned seed = 1;              // the noise (the same for every channel: they stay together)
+            double noise = 1.0;             // x the aperiodicity (tests: 0 = pulses only)
+        };
+        WorldShifter() = default;
+        explicit WorldShifter (Params p) : params (p) {}
+
+        std::string name() const override { return "A: WORLD-type"; }
+        Signal render (const Signal& input, const PitchEdit& edit) override;
+
+        // one frame's analysis (tests, tools): the envelope (power) and the aperiodicity (0..1) per bin of an
+        // fftSize-point spectrum, at sample `centre` with F0 `hz` (0 = unvoiced)
+        struct Frame { std::vector<double> envelope, aperiodicity; size_t fftSize = 0; };
+        Frame analyseFrame (const Signal& input, long centre, double hz) const;
+
+    private:
+        Params params;
+    };
 }

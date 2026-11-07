@@ -1600,7 +1600,8 @@ private:
             pe.gainDb.push_back (f < rc.gainDb.size() ? rc.gainDb[f] : 0.0);
         }
         const String key = orig.getFullPathName() + "|" + String (orig.getLastModificationTime().toMilliseconds()) + "|" + String (orig.getSize())
-                         + "|" + String (channelOf (c)) + "|" + String (ed.toJson()) + "|" + String (mspitch::scaleToJson (sc)) + "|psola-b3";
+                         + "|" + String (channelOf (c)) + "|" + String (ed.toJson()) + "|" + String (mspitch::scaleToJson (sc)) + (useEngineA() ? "|world-a1" : "|psola-b3");
+        const bool engineA = useEngineA();
         wanted[id] = key;
         const File out = renderDir().getChildFile (File::createLegalFileName (orig.getFileNameWithoutExtension()) + renderName (key) + ".wav");
         if (out.existsAsFile()) { if (&c == clip.get()) renderStatus = "Edited"; playEditedFor (c, out); repaint(); return; }
@@ -1608,7 +1609,7 @@ private:
         r->out = out; r->key = key; r->target = &c;
         renders.push_back (r);
         if (&c == clip.get()) renderStatus = "Rendering";
-        std::thread ([r, orig, pe]
+        std::thread ([r, orig, pe, engineA]
         {
             const auto t0 = Time::getMillisecondCounterHiRes();
             auto fail = [&r] { r->failed = true; r->done = true; };
@@ -1637,8 +1638,10 @@ private:
                 r->progress = 0.2f * (float) (pos + n) / (float) len;
             }
             if (r->cancel) { r->done = true; return; }
-            mspitch::PsolaShifter shifter;
-            auto res = shifter.renderChannels (guide, ch, pe);
+            // the sound engine: B (PSOLA) or A (WORLD-type) - which one stays is decided by the blind listening test
+            std::unique_ptr<mspitch::PitchShifter> shifter;
+            if (engineA) shifter = std::make_unique<mspitch::WorldShifter>(); else shifter = std::make_unique<mspitch::PsolaShifter>();
+            auto res = shifter->renderChannels (guide, ch, pe);
             r->progress = 0.85f;
             if (r->cancel) { r->done = true; return; }
             // written to a file of its own first, then moved, so a half-written file is never played and two
@@ -1822,7 +1825,17 @@ private:
         m.addSectionHeader ("Pitch detection");
         m.addItem ("pYIN + MaxF0 (our model)", true, useMaxF0(), [this] { setMaxF0 (true); });
         m.addItem ("pYIN only", true, ! useMaxF0(), [this] { setMaxF0 (false); });
+        m.addSectionHeader ("Sound engine (moved notes)");
+        m.addItem ("B: PSOLA", true, ! useEngineA(), [this] { setEngineA (false); });
+        m.addItem ("A: WORLD-type (being tested)", true, useEngineA(), [this] { setEngineA (true); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition().withDeletionCheck (*this));
+    }
+    static bool useEngineA() { return Settings::get().getValue ("pitch.engine", "B") == "A"; }
+    void setEngineA (bool on)
+    {
+        if (on == useEngineA()) return;
+        Settings::get().setValue ("pitch.engine", on ? "A" : "B");
+        scheduleRender (0);
     }
     void setMaxF0 (bool on)
     {

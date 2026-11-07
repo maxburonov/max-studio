@@ -522,6 +522,8 @@ namespace HeaderConfig
     };
     inline void showPanel (Component& near)
     {
+        // (the Settings window at Appearance > Track Header, when the app has given it; the small panel otherwise)
+        if (Prefs::ctx().trackHeaderPanel) { Prefs::ctx().trackHeaderPanel(); return; }
         CallOutBox::launchAsynchronously (std::make_unique<Panel>(), near.getScreenBounds(), nullptr);
     }
 }

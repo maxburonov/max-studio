@@ -341,11 +341,13 @@
      2a. [x] Nota segmentatsiyasi o'lchov bilan (onset F1, chegara xatosi ms) + tahrir modeli (non-destructive) + F1 Select / F2 Pitch / F3 Vibrato / F4 Drift asboblari, inspektor, undo/redo.
      2b. [x] (foydalanuvchi: "Boshla", 2026-11-07) Pitch shift: B yo'li (PSOLA + spektral envelope), keyin A yo'li (WORLD tipi, litsenziya tekshiruvi) — klip keshlangan faylga render, Original / Edited / A/B.
      2c. [x] (boshlandi 2026-11-07, foydalanuvchi uxlayotganda: "to'xtama") O'z neyron F0 modelimiz: PyTorch, sintetik ma'lumotda o'qitish, ONNX, pYIN bilan solishtirish.
-     2d. Ko'r tinglash testi (A va B), qaror.
-164. [ ] Render oynasi yangi dizayni (maket design/render_v2.png ko'rsatildi, tasdiq kutilmoqda).
+     2d. [~] A yo'li (WORLD tipi) qurildi va o'lchandi (docs/pitch/STAGE2D_REPORT.md); ko'r tinglash sahifasi tayyor (18 juft, foydalanuvchi vokallari) — foydalanuvchi tinglashi, keyin qaror.
+166. [x] Track Header sozlamalari: alohida kichik panel o'rniga odatiy Settings oynasi (Appearance > Track Header), oynalar bir xil.
+165. [ ] Bo'sh vaqtda: yangi pluginlar dizayni yoki qurilishini boshlash (foydalanuvchi, 15:00).
+164. [x] Render oynasi yangi dizayni (design/render_v2.png, tasdiqlandi 15:01) — kodda.
 163. [x] Kliplarni treklar orasida sudrash (bir nechta tanlangani birga; tushadigan joy chizib ko'rsatiladi; qo'yib yuborilganda o'tadi), Shift/Cmd bilan tanlash/olib tashlash, bo'sh joyda sudrab rubber band bilan tanlash (Option + sudrash = vaqt oralig'i), klip ichida vaqt oralig'i tasmasi ingichkaroq.
 162. [x] Yiqilish 10:58: saqlagandan keyin chiqishda (Quick Look render ishi trek grafini ushlab qolardi).
-161. [ ] Retro Sta-Level kabi plagin o'zi yiqilsa (10:42) dastur yiqilmasligi: bunday plaginni keyingi safar Max Bridge'da (alohida jarayonda) ochish taklifi.
+161. [-] (bekor: foydalanuvchi — plagin litsenziyasiz edi, bridge shart emas) Retro Sta-Level kabi plagin o'zi yiqilsa (10:42) dastur yiqilmasligi: bunday plaginni keyingi safar Max Bridge'da (alohida jarayonda) ochish taklifi.
 160. [x] Smart CPU: ishlatilmayotgan trek (klip yo'q, kirish yo'q, uyg'oq trekdan send kelmaydi, avtomatsiya yo'q) audio dvigateldan chiqadi; biror narsa kelsa darhol uyg'onadi; faqat transport to'xtaganda uxlaydi. Settings > Performance > Idle tracks sleep.
 159. [x] Master (va tanlanmagan trek) pluginini birinchi bosishda ochish.
 158. [x] Render: format nomi faqat 'MP3'; Rendering oynasi chiqqanda sozlamalar oynasi yopiladi, render tugagach render oynasi ham yopiladi.
