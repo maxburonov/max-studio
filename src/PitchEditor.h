@@ -813,6 +813,7 @@ private:
     {
         watchEdit();
         renderTick();
+        if (! breathBatch.empty()) breathBatchTick();
         if (job != nullptr && ! job->done) { repaint(); return; }
         if (job != nullptr && job->done && ! fittedOnce) { fittedOnce = true; recomputeCurve(); resized(); fitToClip(); scheduleRender (0); }
         const double ph = playheadSeconds();
@@ -1567,6 +1568,58 @@ private:
     }
 
     // the edits of a clip (the shown one: what is on screen; another: from its state)
+    // ---- breaths of whole tracks (the track menu): each clip analysed (in the background, cached), then every breath
+    // set `under` dB under that clip's singing (under < 0: back to as recorded); the clips render as usual
+    struct BreathBatch { te::WaveAudioClip::Ptr clip; std::shared_ptr<Job> job; double under = 20.0; };
+    std::vector<BreathBatch> breathBatch;
+public:
+    std::function<void (const String&)> onStatus;
+    void levelBreathsOn (te::AudioTrack& t, double under)
+    {
+        int n = 0;
+        project.getEdit().getUndoManager().beginNewTransaction (under < 0 ? "Breaths back" : "Breaths " + String (under, 0) + " dB under the voice");
+        for (auto* c : t.getClips())
+            if (auto* w = dynamic_cast<te::WaveAudioClip*> (c))
+            {
+                breathBatch.push_back ({ w, analysisFor (originalOf (*w), channelOf (*w), nullptr), under });
+                ++n;
+            }
+        if (onStatus) onStatus (n == 0 ? String ("No audio clips on " + t.getName())
+                                        : "Breaths on " + t.getName() + ": " + String (n) + (n == 1 ? " clip" : " clips") + " being analysed");
+    }
+    int breathBatchPending() const { return (int) breathBatch.size(); }
+private:
+    void breathBatchTick()
+    {
+        int changedClips = 0, total = 0;
+        for (size_t i = 0; i < breathBatch.size();)
+        {
+            auto& b = breathBatch[i];
+            if (b.clip == nullptr || ! b.clip->state.getParent().isValid()) { breathBatch.erase (breathBatch.begin() + (long) i); continue; }
+            if (b.job == nullptr || ! b.job->done) { ++i; continue; }
+            if (! b.job->failed)
+            {
+                mspitch::NoteEdits ed; mspitch::Scale sc;
+                editsOf (*b.clip, ed, sc);
+                for (auto& br : b.job->breaths)
+                {
+                    ed.setBreathGain (br, b.under < 0 ? 0.0 : jmin (0.0, br.features.levelBelowVoiceDb - b.under));
+                    ++total;
+                }
+                const String j = ed.empty() ? String() : String (ed.toJson());
+                auto& st = b.clip->state;
+                if (j != st.getProperty ("mspitchEdits").toString())
+                {
+                    if (j.isEmpty()) st.removeProperty ("mspitchEdits", &project.getEdit().getUndoManager());
+                    else st.setProperty ("mspitchEdits", j, &project.getEdit().getUndoManager());
+                    ++changedClips;
+                }
+            }
+            breathBatch.erase (breathBatch.begin() + (long) i);
+        }
+        if (total > 0 && onStatus) onStatus (String (total) + " breaths set" + (breathBatch.empty() ? String() : ", " + String ((int) breathBatch.size()) + " clips still being analysed"));
+    }
+public:
     void editsOf (te::WaveAudioClip& c, mspitch::NoteEdits& ed, mspitch::Scale& sc) const
     {
         if (&c == clip.get()) { ed = edits; sc = scale; return; }
@@ -1828,9 +1881,11 @@ private:
     {
         static const mspitch::BreathModel m = []
         {
-            // a model file in the app's data folder wins (a newer training); else the one built in (the user's vocals)
+            // only a model file in the app's data folder (a training checked by ear). The built-in model learned from
+            // rule-made labels and failed the user's listening test (40 hard cases: 35 % right, the rules 50 %, the
+            // rules with the duration / level limits 82 %), so the rules decide for now.
             mspitch::BreathModel x;
-            if (! x.load (Settings::appDataDir().getChildFile ("breath-model.json").getFullPathName().toStdString())) x.loadBuiltIn();
+            x.load (Settings::appDataDir().getChildFile ("breath-model.json").getFullPathName().toStdString());
             return x;
         }();
         return m.valid() ? &m : nullptr;

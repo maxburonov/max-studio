@@ -154,7 +154,10 @@ namespace mspitch
     std::vector<Breath> detectBreaths (const Signal& s, const F0Track& t, const SibilantTrack& sib, const BreathParams& p, const BreathModel* model)
     {
         auto c = findBreathCandidates (s, t, sib, p, model);
-        c.erase (std::remove_if (c.begin(), c.end(), [&p] (const Breath& b) { return b.score < p.minScore; }), c.end());
+        c.erase (std::remove_if (c.begin(), c.end(), [&p] (const Breath& b)
+        {
+            return b.score < p.minScore || b.features.durationS < p.minBreathSeconds || b.features.levelBelowVoiceDb < p.minBelowVoiceDb;
+        }), c.end());
         return c;
     }
 }

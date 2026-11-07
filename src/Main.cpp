@@ -879,6 +879,21 @@ public:
                             audioEd.getPitchCanvas().breathsForTest (-10.0);
                             std::printf ("PITCHBREATH breaths=%d\n", audioEd.getPitchCanvas().breathCount()); std::fflush (stdout);
                         }
+                        if (shot.contains ("trackbreath"))
+                        {
+                            // the track menu's "Breaths": every clip of the voice's track, without opening them
+                            if (auto* cp = audioEd.getPitchCanvas().clipForTest())
+                                if (auto* at = dynamic_cast<te::AudioTrack*> (cp->getTrack()))
+                                {
+                                    TrackBreaths::level() (*at, 20.0);
+                                    std::printf ("TRACKBREATH queued=%d\n", audioEd.getPitchCanvas().breathBatchPending()); std::fflush (stdout);
+                                    Timer::callAfterDelay (4000, [this, cp]
+                                    {
+                                        std::printf ("TRACKBREATH pending=%d edits=%d\n", audioEd.getPitchCanvas().breathBatchPending(),
+                                                     (int) cp->state.getProperty ("mspitchEdits").toString().length()); std::fflush (stdout);
+                                    });
+                                }
+                        }
                         if (shot.contains ("pitchsib"))
                         {
                             audioEd.getPitchCanvas().sibilantsForTest (-6.0);
@@ -2840,6 +2855,8 @@ public:
         c.edit = [this] { return &project.getEdit(); };
         c.status = [this] (const String& t) { setStatus (t); };
         // the track header's buttons are set in the Settings window like everything else (one kind of window)
+        TrackBreaths::level() = [this] (te::AudioTrack& t, double under) { audioEd.getPitchCanvas().levelBreathsOn (t, under); };
+        audioEd.getPitchCanvas().onStatus = [this] (const String& m) { setStatus (m); };
         c.trackHeaderPanel = [this]
         {
             auto* sw = new PrefsUI::SettingsWindow();

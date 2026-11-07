@@ -21,6 +21,9 @@ namespace mspitch
         double minSeconds = 0.08, maxSeconds = 0.9;
         double bridgeSeconds = 0.03;
         double minScore = 0.5;          // a candidate with a lower score is not a breath
+        // what the user's ears said (40 hard cases, 2026-11-07): the short ones close to the singing's level were note
+        // tails and consonants, not breaths - a breath is at least this long and this far under the voice
+        double minBreathSeconds = 0.15, minBelowVoiceDb = 15.0;
     };
 
     // the numbers a breath is told by (also the model's input)
