@@ -397,11 +397,25 @@ public:
 
         // the preset display, A | B, undo, redo, power
         {
-            g.setColour (Colour (0xff050607)); g.fillRect (presetR);
-            g.setColour (Colour (0xff08131d)); g.fillRect (presetR.reduced (2));
-            g.setColour (Colour (0xff5ec4ff)); g.setFont (font (9.5f, true, 0.14f));
+            // a recessed smoked window lit warm from behind, like the meter
+            g.setGradientFill (ColourGradient (Colour (0xff050505), 0, presetR.getY(), Colour (0xff3a3d42), 0, presetR.getBottom(), false));
+            g.fillRoundedRectangle (presetR.expanded (2), 3);
+            const auto w = presetR.reduced (1);
+            ColourGradient bg (Colour (0xff3b2610), w.getCentreX(), w.getCentreY() + 4, Colour (0xff0d0905), w.getRight(), w.getCentreY(), true);
+            g.setGradientFill (bg); g.fillRoundedRectangle (w, 2);
+            g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (w.withHeight (3));
+            const Colour cream (0xfff6e7c8);
+            g.setFont (font (9.5f, true, 0.14f));
+            g.setColour (Colour (0xffffc46b).withAlpha (0.18f));
+            for (auto d : { Point<float> (-0.8f, 0), Point<float> (0.8f, 0), Point<float> (0, -0.8f), Point<float> (0, 0.8f) })
+                g.drawText (plugin.state.getProperty ("presetName", "Default").toString().toUpperCase(), presetR.reduced (24, 0).translated (d.x, d.y), Justification::centred, true);
+            g.setColour (cream.withAlpha (0.55f));
             g.drawText (MaxHW::u8 ("\xe2\x97\x82"), presetR.withWidth (24), Justification::centred, false);
             g.drawText (MaxHW::u8 ("\xe2\x96\xb8"), presetR.withTrimmedLeft (presetR.getWidth() - 24), Justification::centred, false);
+            g.setColour (cream);
+            g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.10f), w.getX(), w.getY(), Colours::transparentWhite, w.getX() + w.getWidth() * 0.5f, w.getBottom(), false));
+            g.fillRoundedRectangle (w, 2);
+            g.setColour (cream);
             g.drawText (plugin.state.getProperty ("presetName", "Default").toString().toUpperCase(), presetR.reduced (24, 0), Justification::centred, true);
         }
         const bool slotB = (int) plugin.state.getProperty ("abSlot", 0) == 1;
@@ -409,7 +423,7 @@ public:
         label (g, "B", bR, slotB ? Colour (0xffe8eaed) : Colour (0xff5d6168), 8.0f, 0.1f);
         label (g, "UNDO", undoR, undoR.contains (mousePos) ? ink : Colour (0xff5d6168), 7.0f, 0.2f);
         label (g, "REDO", redoR, redoR.contains (mousePos) ? ink : Colour (0xff5d6168), 7.0f, 0.2f);
-        lamp (g, powerC, Colour (0xff1aa3ff), plugin.isEnabled());
+        jewel (g, powerC, plugin.isEnabled());
     }
 
     void mouseMove (const MouseEvent& e) override { mousePos = e.position; }

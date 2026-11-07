@@ -235,6 +235,22 @@ namespace MaxHW
         if (on) { g.setColour (Colours::white.withAlpha (0.5f)); g.fillEllipse (Rectangle<float> (r, r * 0.7f).withCentre (c.translated (-r * 0.25f, -r * 0.3f))); }
     }
 
+    // a red jewel pilot lamp in a chrome bezel (power)
+    inline void jewel (Graphics& g, Point<float> c, bool on, float r = 7.0f)
+    {
+        const Colour red (0xffe3102b);
+        if (on) for (int k = 5; k >= 1; --k) { g.setColour (red.withAlpha (0.06f)); g.fillEllipse (Rectangle<float> (2 * (r + 3.0f * k), 2 * (r + 3.0f * k)).withCentre (c)); }
+        g.setColour (Colours::black.withAlpha (0.6f)); g.fillEllipse (Rectangle<float> (2 * r + 6, 2 * r + 6).withCentre (c.translated (0, 1.2f)));
+        g.setGradientFill (ColourGradient (Colour (0xffe9ecef), c.x - r, c.y - r, Colour (0xff2f3338), c.x + r, c.y + r, false));
+        g.fillEllipse (Rectangle<float> (2 * r + 5, 2 * r + 5).withCentre (c));
+        ColourGradient lens (on ? Colour (0xffffe0e4) : Colour (0xff6a2a32), c.x - r * 0.3f, c.y - r * 0.35f, on ? Colour (0xff6a0010) : Colour (0xff1a0507), c.x + r, c.y + r, true);
+        lens.addColour (0.3, on ? Colour (0xffff5a6e) : Colour (0xff4a1018)); lens.addColour (0.65, on ? red : Colour (0xff2c080d));
+        g.setGradientFill (lens); g.fillEllipse (Rectangle<float> (2 * r, 2 * r).withCentre (c));
+        g.setColour (Colours::white.withAlpha (on ? 0.18f : 0.08f));     // the facets
+        for (int i = 0; i < 12; ++i) { const float a = (float) i * MathConstants<float>::pi / 6.0f; g.drawLine (c.x + r * 0.3f * std::cos (a), c.y + r * 0.3f * std::sin (a), c.x + r * 0.85f * std::cos (a), c.y + r * 0.85f * std::sin (a), 0.6f); }
+        g.setColour (Colours::white.withAlpha (0.7f)); g.fillEllipse (Rectangle<float> (r * 0.6f, r * 0.38f).withCentre (c.translated (-r * 0.32f, -r * 0.4f)));
+    }
+
     // needle ballistics: a damped spring, like a moving coil
     struct Needle
     {
