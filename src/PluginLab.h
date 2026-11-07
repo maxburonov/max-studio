@@ -399,6 +399,12 @@ namespace PluginLab
             { AudioBuffer<float> one (2, block); one.clear(); run (*cur, one, 0, block); }
             if (progress) progress ((float) done / (float) configs.size(), desc.name + ": " + folderName);
             if (opt.asIs) folderName = "asis " + folderName;
+            // settings asked for on the request line name the folder too (so combinations never overwrite the plain ones)
+            if (! opt.sets.empty())
+            {
+                StringArray kv; for (auto& [k, v] : opt.sets) kv.add (k + "=" + v);
+                folderName = "[" + kv.joinIntoString (" ") + "] " + folderName;
+            }
             auto out = dir.getChildFile (safeName (folderName));
             out.createDirectory();
             cur->reset();
@@ -549,8 +555,8 @@ namespace PluginLab
             }
             // a request written for a newer build (it uses options an older one does not know) waits as request.after-build-N.txt
             {
-                // (-3: one fresh instance at a time per setting; an older build must not take this request)
-                auto later = labFolder().getChildFile ("request.after-build-3.txt");
+                // (-4: also names folders by the settings asked for; an older build must not take this request)
+                auto later = labFolder().getChildFile ("request.after-build-4.txt");
                 if (later.existsAsFile() && ! labFolder().getChildFile ("request.txt").existsAsFile()) later.moveFileTo (labFolder().getChildFile ("request.txt"));
             }
             if (! labFolder().getChildFile ("request.txt").existsAsFile()) return;
