@@ -27,20 +27,31 @@ namespace
     }
 }
 
-TEST_CASE ("Max Glow: quiet detail comes up, loud parts stay", "[enhancer]")
+TEST_CASE ("Max Glow: the default follows the reference's measured level curve", "[enhancer]")
 {
-    Enhancer::Settings st; st.autoGain = false; st.liftDb = 10.0; st.depthDb = -40.0;
-    const double quiet1k = changeDb (1000, -60, st), loud1k = changeDb (1000, -6, st);
-    const double quiet200 = changeDb (200, -60, st), quiet12k = changeDb (12000, -60, st), loud12k = changeDb (12000, -10, st);
-    INFO ("1 kHz -60: " << quiet1k << "  -6: " << loud1k << "  200 Hz -60: " << quiet200 << "  12 kHz -60: " << quiet12k << "  -10: " << loud12k);
-    CHECK (quiet1k > 6.0);  CHECK (quiet1k < 11.0);
-    CHECK (quiet200 > 6.0); CHECK (quiet200 < 11.0);
-    CHECK (quiet12k > quiet1k); CHECK (quiet12k < 16.5);          // the Air band lifts more
-    CHECK (std::abs (loud1k) < 0.8);
-    CHECK (std::abs (loud12k) < 1.2);
+    // Gem Dopamine, Plugin Lab 2026-11-05 (default model, fully wet): 1 kHz, 0.4 s steps of 3 dB, peak -48 .. 0 dBFS,
+    // the change in the middle half of each step
+    const double ref[] = { 7.8, 7.75, 7.68, 7.56, 7.38, 7.13, 6.73, 6.17, 5.51, 4.68, 3.72, 2.71, 1.75, 0.93, 0.24, -0.34, -0.78 };
+    const size_t seg = (size_t) (0.4 * sr), n = seg * 17;
+    std::vector<float> l (n), r (n), in (n);
+    for (size_t i = 0; i < n; ++i)
+        in[i] = l[i] = r[i] = (float) (std::pow (10.0, (-48.0 + 3.0 * (double) (i / seg)) / 20.0) * std::sin (2 * pi * 1000.0 * (double) i / sr));
+    Enhancer e; e.prepare (sr); e.set (Enhancer::referenceDefault());
+    for (size_t i = 0; i < n; i += 512) { float* ch[2] = { l.data() + i, r.data() + i }; e.process (ch, 2, (int) std::min<size_t> (512, n - i)); }
+    double sq = 0;
+    for (size_t k = 0; k < 17; ++k)
+    {
+        double a = 0, b = 0;
+        for (size_t i = k * seg + seg / 4; i < (k + 1) * seg - seg / 4; ++i) { a += (double) l[i] * l[i]; b += (double) in[i] * in[i]; }
+        const double d = 10.0 * std::log10 (a / b);
+        INFO ("step " << k << ": " << d << " dB (reference " << ref[k] << ")");
+        CHECK (std::abs (d - ref[k]) < 1.0);
+        sq += (d - ref[k]) * (d - ref[k]);
+    }
+    CHECK (std::sqrt (sq / 17) < 0.6);
     // a band turned off gives nothing there
-    st.band = { 1.0, 0.0, 1.0, 1.0 };
-    CHECK (std::abs (changeDb (1000, -60, st)) < 1.0);
+    auto st = Enhancer::referenceDefault(); st.band = { 0.0, 0.0, 0.0, 0.0 }; st.outputDb = 0.0; st.softLiftDb = 0.0;
+    CHECK (std::abs (changeDb (1000, -60, st)) < 0.05);
 }
 
 TEST_CASE ("Max Glow: no lift = the input; sliding; auto gain", "[enhancer]")

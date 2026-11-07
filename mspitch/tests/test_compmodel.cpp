@@ -1,0 +1,45 @@
+// Max Comp's measured characters: each one's static curve against its reference's Plugin Lab level steps
+// (1 kHz, 0.4 s steps of 3 dB, peak -48 .. 0 dBFS, the change in the middle half of each step).
+#include <catch_amalgamated.hpp>
+#include "mspitch/dsp/CompModel.h"
+#include <cmath>
+#include <vector>
+
+using mspitch::CompModel;
+
+namespace
+{
+    std::vector<double> steps (CompModel::Params p)
+    {
+        const double sr = 48000.0, pi = 3.14159265358979323846;
+        const size_t seg = (size_t) (0.4 * sr), n = seg * 17;
+        std::vector<float> l (n), r (n), in (n);
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double a = std::pow (10.0, (-48.0 + 3.0 * (double) (i / seg)) / 20.0);
+            in[i] = l[i] = r[i] = (float) (a * std::sin (2 * pi * 1000.0 * (double) i / sr));
+        }
+        CompModel m; m.prepare (sr); m.set (p);
+        for (size_t i = 0; i < n; i += 512) { float* ch[2] = { l.data() + i, r.data() + i }; m.process (ch, 2, (int) std::min<size_t> (512, n - i)); }
+        std::vector<double> out;
+        for (size_t k = 0; k < 17; ++k)
+        {
+            double a = 0, b = 0;
+            for (size_t i = k * seg + seg / 4; i < (k + 1) * seg - seg / 4; ++i) { a += (double) l[i] * l[i]; b += (double) in[i] * in[i]; }
+            out.push_back (10.0 * std::log10 (a / b));
+        }
+        return out;
+    }
+    void check (CompModel::Reference r, std::vector<double> ref, double tol)
+    {
+        auto got = steps (CompModel::reference (r));
+        for (size_t k = 0; k < 17; ++k) { INFO ("step " << k << ": " << got[k] << " (reference " << ref[k] << ")"); CHECK (std::abs (got[k] - ref[k]) < tol); }
+    }
+}
+
+TEST_CASE ("Max Comp characters follow their references' level curves", "[compmodel]")
+{
+    check (CompModel::Reference::fet,  { -2.3, -2.3, -2.3, -2.3, -2.3, -2.3, -2.3, -2.3, -2.3, -2.3, -2.3, -2.7, -4.2, -6.3, -8.6, -11.1, -13.6 }, 0.7);
+    check (CompModel::Reference::opto, { 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 4.9, 4.0, 2.2, -0.1, -2.5, -4.9 }, 0.5);
+    check (CompModel::Reference::bus,  { 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.0, 1.0, -0.3, -1.7, -3.3 }, 0.5);
+}

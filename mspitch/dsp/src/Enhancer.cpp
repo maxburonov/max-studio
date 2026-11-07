@@ -16,15 +16,35 @@ namespace mspitch
         Biquad f; f.b0 = (1 + c) / 2 / a0; f.b1 = -(1 + c) / a0; f.b2 = f.b0; f.a1 = -2 * c / a0; f.a2 = (1 - a) / a0; return f;
     }
 
+    // gentle (6 dB / octave) band filters: a band's part of the side path never turns more than 90 degrees from the dry
+    // signal, so the sum only adds (steeper filters cancel at the crossovers: measured -5.9 dB at 3 kHz with 4th order)
+    static Enhancer::Biquad onePoleLp (double sr, double hz)
+    {
+        const double a = std::exp (-2 * pi * hz / sr);
+        Enhancer::Biquad f; f.b0 = 1 - a; f.b1 = 0; f.b2 = 0; f.a1 = -a; f.a2 = 0; return f;
+    }
+    static Enhancer::Biquad onePoleHp (double sr, double hz)
+    {
+        const double a = std::exp (-2 * pi * hz / sr);
+        Enhancer::Biquad f; f.b0 = (1 + a) / 2; f.b1 = -(1 + a) / 2; f.b2 = 0; f.a1 = -a; f.a2 = 0; return f;
+    }
+    static Enhancer::Biquad through() { return {}; }
+
     void Enhancer::prepare (double sampleRate)
     {
         sr = sampleRate > 0 ? sampleRate : 44100.0;
-        const double q = 0.7071;
-        f1[0] = lowpass (sr, 80, q);   f2[0] = lowpass (sr, 80, q);
-        f1[1] = highpass (sr, 80, q);  f2[1] = lowpass (sr, 3000, q); f3[1] = lowpass (sr, 3000, q);
-        f1[2] = highpass (sr, 3000, q); f2[2] = highpass (sr, 3000, q);
-        f1[3] = highpass (sr, 9000, q); f2[3] = highpass (sr, 9000, q);
+        updateFilters();
         reset();
+    }
+
+    void Enhancer::updateFilters()
+    {
+        auto keep = [] (Biquad& f, Biquad n) { n.z1[0] = f.z1[0]; n.z1[1] = f.z1[1]; n.z2[0] = f.z2[0]; n.z2[1] = f.z2[1]; f = n; };
+        const auto& s = settings;
+        keep (f1[0], onePoleLp (sr, s.xLowHz));  keep (f2[0], through());
+        keep (f1[1], onePoleHp (sr, s.xLowHz));  keep (f2[1], onePoleLp (sr, s.xMidHz)); keep (f3[1], through());
+        keep (f1[2], onePoleHp (sr, s.xMidHz));  keep (f2[2], through());
+        keep (f1[3], onePoleHp (sr, s.xAirHz));  keep (f2[3], through());
     }
 
     void Enhancer::reset()
@@ -42,18 +62,32 @@ namespace mspitch
         const auto& st = settings;
         const double atk[] = { 0.001, 0.003, 0.010 }, rel[] = { 0.040, 0.120, 0.400 };
         const int sp = std::clamp (st.speed, 0, 2);
-        const double ca = std::exp (-1.0 / (atk[sp] * sr)), cr = std::exp (-1.0 / (rel[sp] * sr));
+        const double at = st.attackMs > 0 ? st.attackMs * 0.001 : atk[sp], rt = st.releaseMs > 0 ? st.releaseMs * 0.001 : rel[sp];
+        const double ca = std::exp (-1.0 / (at * sr)), cr = std::exp (-1.0 / (rt * sr));
         const double T = std::pow (10.0, std::clamp (st.depthDb, -80.0, 0.0) / 20.0);
         const double lift = std::clamp (st.liftDb, 0.0, 15.0);
         // the side path's gain at low level: (1 + k) = the lift; the Air band lifts half as much again (to 15 dB)
         double k[4];
-        for (int b = 0; b < 4; ++b) k[b] = (std::pow (10.0, std::min (15.0, lift * (b == 3 ? 1.5 : 1.0)) / 20.0) - 1.0) * std::clamp (st.band[(size_t) b], 0.0, 1.5);
+        for (int b = 0; b < 4; ++b) k[b] = (std::pow (10.0, std::min (15.0, lift * (b == 3 ? st.airMult : 1.0)) / 20.0) - 1.0) * std::clamp (st.band[(size_t) b], 0.0, 1.5);
         const double kLo = (std::pow (10.0, lift / 20.0) - 1.0) * std::clamp (st.band[0], 0.0, 1.5);
         const double kHi = (std::pow (10.0, lift / 20.0) - 1.0) * std::clamp (st.band[2], 0.0, 1.5);
         const double drive = 1.0 + 3.0 * std::clamp (st.warmth, 0.0, 1.0), satScale = 3.0 * T * (1.0 + std::max ({ k[0], k[1], k[2], k[3] }));
         const double mix = std::clamp (st.mix, 0.0, 1.0), outG = std::pow (10.0, st.outputDb / 20.0);
         const double agC = std::exp (-1.0 / (3.0 * sr)), mC = std::exp (-1.0 / (0.3 * sr));
+        const double kSoft = std::pow (10.0, std::clamp (st.softLiftDb, 0.0, 15.0) / 20.0) - 1.0, Tsoft = std::pow (10.0, std::clamp (st.softDepthDb, -90.0, 0.0) / 20.0);
+        double cab[4], crb[4], Tb[4];
+        for (int b = 0; b < 4; ++b)
+        {
+            const double m = std::clamp (st.bandTime[(size_t) b], 0.1, 10.0);
+            cab[b] = std::exp (-1.0 / (at * m * sr)); crb[b] = std::exp (-1.0 / (rt * m * sr));
+            Tb[b] = T * std::pow (10.0, std::clamp (st.bandDepthDb[(size_t) b], -30.0, 30.0) / 20.0);
+        }
+        auto followB = [&] (double& e, double x, int b) { e = x > e ? x + cab[b] * (e - x) : x + crb[b] * (e - x); };
         auto follow = [&] (double& e, double x) { e = x > e ? x + ca * (e - x) : x + cr * (e - x); };
+        // the hold: 1 under the threshold, T / level far over it, a soft knee between
+        const double kn = std::clamp (st.knee, 0.5, 16.0);
+        auto holdT = [&] (double e, double t) { return std::pow (1.0 + std::pow (std::max (e, 1e-12) / t, kn), -1.0 / kn); };
+        auto hold = [&] (double e) { return holdT (e, T); };
         const bool sliding = st.character == Character::sliding;
         double maxLift[4] { 0, 0, 0, 0 };
 
@@ -71,8 +105,9 @@ namespace mspitch
                         if (b == 1) v = f3[1].run (v, c);
                         y[c] = v; pk = std::max (pk, std::abs (v));
                     }
-                    follow (env[(size_t) b], pk);
-                    const double g = k[b] * std::min (1.0, T / std::max (env[(size_t) b], 1e-9));
+                    followB (env[(size_t) b], pk, b);
+                    const double trim = std::clamp (st.band[(size_t) b], 0.0, 3.0);
+                    const double g = k[b] * holdT (env[(size_t) b], Tb[b]) + (kSoft > 0 ? kSoft * trim / (1.0 + std::max (env[(size_t) b], 1e-12) / Tsoft) : 0.0);
                     gain[(size_t) b] = g;
                     for (int c = 0; c < nc; ++c) side[c] += g * y[c];
                 }
@@ -96,8 +131,8 @@ namespace mspitch
                     l[c] = slideLo2.run (slideLo1.run (ch[c][i], c), c); pl = std::max (pl, std::abs (l[c]));
                 }
                 follow (hiEnv, ph); follow (loEnv, pl);
-                hiGain = kHi * std::min (1.0, T / std::max (hiEnv, 1e-9));
-                loGain = kLo * std::min (1.0, T / std::max (loEnv, 1e-9));
+                hiGain = kHi * hold (hiEnv);
+                loGain = kLo * hold (loEnv);
                 for (int c = 0; c < nc; ++c) side[c] = hiGain * h[c] + loGain * l[c];
                 gain[0] = loGain; gain[1] = 0; gain[2] = hiGain; gain[3] = 0;
             }

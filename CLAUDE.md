@@ -8,6 +8,11 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
 - Designs are shown as PNG mockups first, then coded (`design/`).
 - Delivery: GitHub (maxburonov/max-studio, main) and the T9 drive ("/Volumes/T9/Max Studio") — check md5 against the
   last synced base first, never overwrite the user's own changes, never delete there (move to `_to_delete`).
+- Every plugin of ours that follows a reference plugin (Plugin Lab measurements in "/Volumes/T9/Max Studio/Plugin Lab":
+  levels, sweep, attack/release, harmonics, voice renders) takes those measurements over 1 to 1 - EVERY parameter measured
+  across its range and carried over, not only the default (user, 2026-11-07, said twice) - and is checked by a null test:
+  the same vocal through both at matching settings, one phase-inverted, the residual measured (dB under the reference
+  render, and how much of the reference's own effect is left). This applies to all our plugins (Glow, Comp, Verb, EQ ...).
 - The user builds on the Mac himself ("Build Max Studio.command"); say "build'ga tayyor" after a clang syntax check.
   The Mac build also writes "Max Studio <version>.zip" (app + install notes) for other Macs.
 

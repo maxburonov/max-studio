@@ -91,6 +91,13 @@ namespace PluginLab
             {
                 if (n.contains ("mod") || n.contains ("er ") || n.contains ("early")) continue;
                 prm->setValueNotifyingHost (1.0f);
+                // a mix that goes past 100 % (one maker's 200 % = more wet than wet) is set to 100 %
+                if (prm->getCurrentValueAsText().retainCharacters ("0123456789.").getDoubleValue() > 100.5)
+                    for (int k = 400; k >= 0; --k)
+                    {
+                        const float v = (float) k / 400.0f;
+                        if (prm->getText (v, 64).retainCharacters ("0123456789.").getDoubleValue() <= 100.05) { prm->setValueNotifyingHost (v); break; }
+                    }
                 notes.add ("set " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " (fully wet)");
             }
             else if (n == "dry" || n.contains ("dry level") || n.contains ("dry gain"))
@@ -184,7 +191,10 @@ namespace PluginLab
     // what a request line may add: "Name | threshold=-10 dB, makeup=0 | step=attack,release,ratio"
     //   name=value  : a parameter (found by part of its name) set by its shown value (or 0..1 with a trailing n: "mix=1n"), for every setting
     //   step=a,b    : step through these switches too (one at a time, the others as set)
-    struct Options { std::vector<std::pair<String, String>> sets; StringArray steps; };
+    //   sweep=Name:v1;v2;v3 : one setting per value of a knob (shown value, or 0..1 with a trailing n), the others as set
+    //   asis        : keep the plugin's own dry / wet (no "fully wet") - how it sounds when it is just put on a track
+    //   sweepall    : every parameter on its own (switches: every step; knobs: 0, .25, .5, .75, 1), the others at default
+    struct Options { std::vector<std::pair<String, String>> sets; StringArray steps; std::vector<std::pair<String, StringArray>> sweeps; bool asIs = false, sweepAll = false; };
     inline Options parseOptions (const StringArray& parts)
     {
         Options o;
@@ -192,6 +202,15 @@ namespace PluginLab
             for (auto item : StringArray::fromTokens (parts[i], ",", ""))
             {
                 item = item.trim();
+                if (item.equalsIgnoreCase ("asis")) { o.asIs = true; continue; }
+                if (item.equalsIgnoreCase ("sweepall")) { o.sweepAll = true; continue; }
+                if (item.startsWithIgnoreCase ("sweep="))
+                {
+                    const auto body = item.fromFirstOccurrenceOf ("=", false, false);
+                    o.sweeps.push_back ({ body.upToFirstOccurrenceOf (":", false, false).trim().toLowerCase(),
+                                          StringArray::fromTokens (body.fromFirstOccurrenceOf (":", false, false), ";", "") });
+                    continue;
+                }
                 if (item.startsWithIgnoreCase ("step=")) { for (auto st : StringArray::fromTokens (item.fromFirstOccurrenceOf ("=", false, false), ",;", "")) o.steps.add (st.trim().toLowerCase()); }
                 else if (item.contains ("=")) o.sets.push_back ({ item.upToFirstOccurrenceOf ("=", false, false).trim().toLowerCase(), item.fromFirstOccurrenceOf ("=", false, false).trim() });
                 else if (o.steps.size() > 0) o.steps.add (item.toLowerCase());          // (step=a,b,c split by the comma above)
@@ -255,7 +274,8 @@ namespace PluginLab
             info.add ("  " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + "  (steps " + String (prm->getNumSteps()) + ", default " + String (prm->getDefaultValue(), 3) + ")");
         Signals sig (sr, voiceFile);
 
-        struct Config { String name; AudioProcessorParameter* prm = nullptr; int step = -1; std::vector<std::pair<AudioProcessorParameter*, float>> set; };
+        struct Config { String name; AudioProcessorParameter* prm = nullptr; int step = -1; std::vector<std::pair<AudioProcessorParameter*, float>> set;
+                        String value; };       // with prm and step -1: a sweep value
         std::vector<Config> configs { { "default" } };
         // dynamics: the default often does not compress at all (threshold at the top): measure it driven, too
         {
@@ -286,20 +306,55 @@ namespace PluginLab
             const int steps = prm->getNumSteps();
             for (int s = 0; s < steps; ++s) configs.push_back ({ prm->getName (40), prm, s });
         }
-        if (configs.size() > 16) configs.resize (16);          // a plugin with many switches: the first 16 settings
+        // asked-for sweeps of knobs come right after the default
+        {
+            std::vector<Config> sw;
+            for (auto& [key, values] : opt.sweeps)
+                for (auto* prm : inst->getParameters())
+                    if (nameMatches (prm->getName (64), key))
+                    {
+                        for (auto v : values) if (v.trim().isNotEmpty()) sw.push_back ({ prm->getName (40), prm, -1, {}, v.trim() });
+                        break;
+                    }
+            if (opt.sweepAll)
+                for (auto* prm : inst->getParameters())
+                {
+                    const auto n = prm->getName (64).toLowerCase();
+                    if (n.contains ("bypass") || n.contains ("power") || n.startsWith ("midi") || n.contains ("program") || n.contains ("meter")
+                        || n.contains ("audition") || n.contains (" pan") || n.endsWith ("pan") || n.contains ("ui ") || n.contains ("zoom")) continue;
+                    if (! prm->isAutomatable()) continue;
+                    bool asked = false;
+                    for (auto& [key, values] : opt.sweeps) if (nameMatches (prm->getName (64), key)) asked = true;
+                    if (asked) continue;
+                    const int steps = prm->getNumSteps();
+                    if (steps >= 2 && steps <= 12)
+                        for (int k = 0; k < steps; ++k) sw.push_back ({ prm->getName (40), prm, -1, {}, String ((float) k / (float) (steps - 1), 4) + "n" });
+                    else
+                        for (auto v : { "0n", "0.25n", "0.5n", "0.75n", "1n" }) sw.push_back ({ prm->getName (40), prm, -1, {}, v });
+                }
+            if (! sw.empty()) { configs.resize (1); configs.insert (configs.begin() + 1, sw.begin(), sw.end()); }
+        }
+        const size_t cap = opt.sweeps.empty() && ! opt.sweepAll ? 16u : 400u;
+        if (configs.size() > cap) configs.resize (cap);        // a plugin with many switches: the first settings
         if (paced && configs.size() > (opt.steps.isEmpty() ? 6u : 16u)) configs.resize (opt.steps.isEmpty() ? 6 : 16);   // (real time is slow)
         int done = 0;
         for (auto& c : configs)
         {
             inst->setStateInformation (defaultState.getData(), (int) defaultState.getSize());
             StringArray notes;
-            makeFullyWet (*inst, notes);
+            if (! opt.asIs) makeFullyWet (*inst, notes);
+            else notes.add ("dry / wet as the plugin has them (asis)");
             for (auto& [key, val] : opt.sets)
                 for (auto* prm : inst->getParameters())
                     if (nameMatches (prm->getName (64), key)) { notes.add ("set " + prm->getName (64) + " = " + setByText (*prm, val) + " (asked)"); break; }
             String folderName = c.set.empty() ? "default" : c.name;
             for (auto& [prm, v] : c.set) { prm->setValueNotifyingHost (v); notes.add ("set " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " (driven)"); }
-            if (c.prm != nullptr)
+            if (c.prm != nullptr && c.step < 0)
+            {
+                notes.add ("set " + c.prm->getName (64) + " = " + setByText (*c.prm, c.value) + " (sweep)");
+                folderName = c.name + " - " + c.prm->getCurrentValueAsText();
+            }
+            else if (c.prm != nullptr)
             {
                 const float v = c.prm->getNumSteps() > 1 ? (float) c.step / (float) (c.prm->getNumSteps() - 1) : 0.0f;
                 c.prm->setValueNotifyingHost (v);
@@ -307,6 +362,7 @@ namespace PluginLab
                 notes.add ("set " + c.prm->getName (64) + " = " + c.prm->getCurrentValueAsText());
             }
             if (progress) progress ((float) done / (float) configs.size(), desc.name + ": " + folderName);
+            if (opt.asIs) folderName = "asis " + folderName;
             auto out = dir.getChildFile (safeName (folderName));
             out.createDirectory();
             inst->reset();
@@ -446,6 +502,11 @@ namespace PluginLab
                 child.reset();
                 auto rep = labFolder().getChildFile ("report.txt");
                 if (status) status ("Plugin Lab finished: " + String (StringArray::fromLines (rep.loadFileAsString()).size()) + " plugins (Plugin Lab/report.txt)");
+            }
+            // a request written for a newer build (it uses options an older one does not know) waits as request.after-build.txt
+            {
+                auto later = labFolder().getChildFile ("request.after-build.txt");
+                if (later.existsAsFile() && ! labFolder().getChildFile ("request.txt").existsAsFile()) later.moveFileTo (labFolder().getChildFile ("request.txt"));
             }
             if (! labFolder().getChildFile ("request.txt").existsAsFile()) return;
             child = std::make_unique<ChildProcess>();
