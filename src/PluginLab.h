@@ -351,19 +351,29 @@ namespace PluginLab
             f->setNonRealtime (! paced); f->setRateAndBufferSizeDetails (sr, block); f->prepareToPlay (sr, block);
             return f;
         };
-        auto map = [] (AudioPluginInstance& to, AudioProcessorParameter* from) -> AudioProcessorParameter*
-        {
-            if (from == nullptr) return nullptr;
-            const int i = from->getParameterIndex();
-            return i >= 0 && i < to.getParameters().size() ? to.getParameters()[i] : nullptr;
-        };
+        // only one instance alive at a time: with the first one still open, every new instance of Gem Dopamine came
+        // out wrong (+8 dB, correlation 0.48 with the input - measured 2026-11-07), so the settings keep parameter
+        // indices and the first instance is closed before the settings are measured
+        struct Idx { int prm = -1; std::vector<std::pair<int, float>> set; };
+        std::vector<Idx> idx;
         configs.push_back ({ "default again" });               // the repeat check: must come out as the first
         for (auto& c : configs)
         {
+            Idx x; x.prm = c.prm != nullptr ? c.prm->getParameterIndex() : -1;
+            for (auto& [prm, v] : c.set) x.set.push_back ({ prm->getParameterIndex(), v });
+            idx.push_back (x);
+        }
+        for (auto& c : configs) { c.prm = nullptr; c.set.clear(); }
+        inst->releaseResources();
+        inst.reset();
+        auto at = [] (AudioPluginInstance& p, int i) -> AudioProcessorParameter* { return i >= 0 && i < p.getParameters().size() ? p.getParameters()[i] : nullptr; };
+        for (size_t ci = 0; ci < configs.size(); ++ci)
+        {
+            auto& c = configs[ci];
             auto fresh = freshInstance();
-            AudioPluginInstance* cur = fresh != nullptr ? fresh.get() : inst.get();
-            if (fresh == nullptr) cur->setStateInformation (defaultState.getData(), (int) defaultState.getSize());
-            auto* cprm = map (*cur, c.prm);
+            if (fresh == nullptr) { info.add ("could not open a fresh instance for " + c.name); continue; }
+            AudioPluginInstance* cur = fresh.get();
+            auto* cprm = at (*cur, idx[ci].prm);
             const bool again = c.name == "default again";
             StringArray notes;
             if (! opt.asIs) makeFullyWet (*cur, notes);
@@ -371,8 +381,8 @@ namespace PluginLab
             for (auto& [key, val] : opt.sets)
                 for (auto* prm : cur->getParameters())
                     if (nameMatches (prm->getName (64), key)) { notes.add ("set " + prm->getName (64) + " = " + setByText (*prm, val) + " (asked)"); break; }
-            String folderName = again ? "default again" : c.set.empty() ? "default" : c.name;
-            for (auto& [prm0, v] : c.set) if (auto* prm = map (*cur, prm0)) { prm->setValueNotifyingHost (v); notes.add ("set " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " (driven)"); }
+            String folderName = again ? "default again" : idx[ci].set.empty() ? "default" : c.name;
+            for (auto& [pi, v] : idx[ci].set) if (auto* prm = at (*cur, pi)) { prm->setValueNotifyingHost (v); notes.add ("set " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " (driven)"); }
             if (cprm != nullptr && c.step < 0)
             {
                 notes.add ("set " + cprm->getName (64) + " = " + setByText (*cprm, c.value) + " (sweep)");
@@ -423,9 +433,8 @@ namespace PluginLab
             notes.add ("latency " + String (cur->getLatencySamples()));
             out.getChildFile ("settings.txt").replaceWithText (notes.joinIntoString ("\n"));
             ++done;
-            if (fresh != nullptr) fresh->releaseResources();
+            fresh->releaseResources();
         }
-        inst->releaseResources();
         dir.getChildFile ("plugin.txt").replaceWithText (info.joinIntoString ("\n"));
         if (std::abs (sr - 48000.0) > 1.0) writeWav (dir.getChildFile ("sweep_ref.wav"), sig.sweep, sr);   // (another rate: its own reference sweep)
         // the test signals themselves, once (for the analysis)
@@ -540,8 +549,8 @@ namespace PluginLab
             }
             // a request written for a newer build (it uses options an older one does not know) waits as request.after-build-N.txt
             {
-                // (-2: the lab with a fresh instance per setting; an older build must not take this request)
-                auto later = labFolder().getChildFile ("request.after-build-2.txt");
+                // (-3: one fresh instance at a time per setting; an older build must not take this request)
+                auto later = labFolder().getChildFile ("request.after-build-3.txt");
                 if (later.existsAsFile() && ! labFolder().getChildFile ("request.txt").existsAsFile()) later.moveFileTo (labFolder().getChildFile ("request.txt"));
             }
             if (! labFolder().getChildFile ("request.txt").existsAsFile()) return;
