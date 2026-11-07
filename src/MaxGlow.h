@@ -4,9 +4,10 @@
 //   Model 1 / 2, Vocal, Compression, Level (-15 .. +15 dB on the effect), Dry, Wet (both square law)
 //   output = Dry^2 x input + Wet^2 x Level x effect   (measured: exact to -146 .. -152 dB)
 // The effect is mspitch::Enhancer with the profile fitted by null tests (Enhancer::referenceProfile, numbers there).
-// Window: the approved mockup design/maxglow_mock2.png (dark theme greys, rose accent - no yellow, user 2026-11-07).
+// Window: the module look the user chose (design/style_module.png), rose accent.
 #include "Common.h"
 #include "MaxLook.h"
+#include "MaxModule.h"
 #include "mspitch/dsp/Enhancer.h"
 
 class MaxGlowPlugin : public te::Plugin
@@ -180,93 +181,117 @@ private:
 inline const char* MaxGlowPlugin::xmlTypeName = "MaxGlow";
 
 //==============================================================================
+// The window: the module look (MaxModule, design/style_module.png) - Model 361 | 180, Voice mode, a glass display of
+// the lift right now, Level, Dry, Compression (big), Wet, Loudness match. Rose accent (saturated, no yellow).
 class MaxGlowEditor : public te::Plugin::EditorComponent, private Timer
 {
 public:
     explicit MaxGlowEditor (MaxGlowPlugin& p) : plugin (p)
     {
-        constrainer.setMinimumSize (900, 560);
-        setSize (984, 600);
+        lift.fill (0.0f);
+        setSize (660, 340);
         startTimerHz (30);
     }
-    bool allowWindowResizing() override                         { return true; }
-    ComponentBoundsConstrainer* getBoundsConstrainer() override { return &constrainer; }
+    bool allowWindowResizing() override                         { return false; }
+    ComponentBoundsConstrainer* getBoundsConstrainer() override { return nullptr; }
 
-    struct C
-    {
-        static Colour win()   { return Colour (0xff1d1d1d); }
-        static Colour bar()   { return Colour (0xff262626); }
-        static Colour card()  { return Colour (0xff141414); }
-        static Colour well()  { return Colour (0xff1a1a1a); }
-        static Colour edge()  { return Colour (0xff2a2a2a); }
-        static Colour edge2() { return Colour (0xff3a3a3a); }
-        static Colour text()  { return Colour (0xffeaeaea); }
-        static Colour text2() { return Colour (0xffb6b6b6); }
-        static Colour text3() { return Colour (0xff868686); }
-        static Colour amber() { return Colour (0xffff1f6b); }   // saturated rose (the user: no yellow, saturated colours)
-        static Colour gold()  { return Colour (0xffff6b9d); }
-    };
+    static Colour accent() { return Colour (0xffff1f6b); }
 
     void resized() override
     {
-        auto r = getLocalBounds().toFloat();
-        topBar = r.removeFromTop (56.0f);
-        {
-            auto t = topBar.reduced (18.0f, 12.0f);
-            prevB = t.removeFromLeft (32); t.removeFromLeft (8);
-            presetB = t.removeFromLeft (170); t.removeFromLeft (8);
-            nextB = t.removeFromLeft (32);
-            powerB = t.removeFromRight (32); t.removeFromRight (8);
-            redoB = t.removeFromRight (32); t.removeFromRight (8);
-            undoB = t.removeFromRight (32); t.removeFromRight (8);
-            abB = t.removeFromRight (62); t.removeFromRight (10);
-            vocalB = t.removeFromRight (96); t.removeFromRight (10);
-            modelB = t.removeFromRight (160);
-            titleR = t;
-        }
-        auto b = r.reduced (18.0f);
-        leftCard = b.removeFromLeft (jmin (300.0f, b.getWidth() * 0.33f)); b.removeFromLeft (18.0f);
-        matchRow = b.removeFromBottom (52.0f); b.removeFromBottom (14.0f);
-        knobRow = b.removeFromBottom (110.0f); b.removeFromBottom (14.0f);
-        mapCard = b;
-        {
-            auto l = leftCard.reduced (18.0f);
-            leftHead = l.removeFromTop (20.0f);
-            note = l.removeFromBottom (40.0f); l.removeFromBottom (12.0f);
-            auto meters = l.removeFromBottom (56.0f); l.removeFromBottom (12.0f);
-            inM = meters.removeFromLeft ((meters.getWidth() - 10.0f) * 0.5f); meters.removeFromLeft (10.0f); outM = meters;
-            const float d = jmin (l.getWidth(), l.getHeight()) - 6.0f;
-            orbArea = l.withSizeKeepingCentre (d, d);
-        }
-        {
-            auto m = mapCard.reduced (18.0f, 16.0f);
-            mapHead = m.removeFromTop (24.0f);
-            m.removeFromTop (8.0f);
-            axisRow = m.removeFromBottom (16.0f);
-            specArea = m;
-        }
-        {
-            const float w = (knobRow.getWidth() - 24.0f) / 3.0f;
-            auto k = knobRow;
-            levelK = k.removeFromLeft (w); k.removeFromLeft (12.0f);
-            dryK = k.removeFromLeft (w); k.removeFromLeft (12.0f);
-            wetK = k;
-        }
+        prevB = { 16, 15, 26, 26 }; presetB = { 48, 15, 124, 26 }; nextB = { 178, 15, 26, 26 };
+        powerB = { 618, 15, 26, 26 }; redoB = { 586, 15, 26, 26 }; undoB = { 554, 15, 26, 26 }; abB = { 494, 15, 54, 26 };
+        titleR = { 210, 15, 280, 26 };
+        display = { 236, 56, 188, 86 };
+        modelB = { 30, 70, 122, 34 }; voiceB = { 508, 70, 122, 34 };
+        compK = Rectangle<float> (88, 88).withCentre ({ 330, 216 });
+        levelK = Rectangle<float> (52, 52).withCentre ({ 104, 222 });
+        dryK = Rectangle<float> (52, 52).withCentre ({ 192, 222 });
+        wetK = Rectangle<float> (52, 52).withCentre ({ 470, 222 });
+        matchB = { 528, 204, 104, 34 };
     }
 
     void paint (Graphics& g) override
     {
-        g.fillAll (C::win());
+        using namespace MaxModule;
+        background (g, getLocalBounds().toFloat(), accent());
+        // top bar
+        auto keyIcon = [&] (Rectangle<float> r, MaxLook::Icon ic, int id, bool lit = false)
         {
-            const auto c = orbArea.getCentre();
-            g.setGradientFill (ColourGradient (C::amber().withAlpha (0.06f), c.x, c.y, C::amber().withAlpha (0.0f), c.x + 300.0f, c.y, true));
-            g.fillEllipse (Rectangle<float> (600, 600).withCentre (c));
+            key (g, r, hov (id), lit, accent());
+            MaxLook::drawIcon (g, ic, r.getCentre(), lit ? accent() : text2().interpolatedWith (text(), hov (id)), 0.85f);
+        };
+        keyIcon (prevB, MaxLook::Icon::prev, 1); keyIcon (nextB, MaxLook::Icon::next, 2);
+        key (g, presetB, hov (3));
+        g.setColour (text()); g.setFont (FontOptions (UI::fs (11.5f)));
+        g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetB.reduced (10, 0), Justification::centredLeft, true);
+        g.setColour (text3()); g.drawText (u8 ("\xe2\x96\xbe"), presetB.reduced (9, 0), Justification::centredRight, false);
+        {
+            auto f = MaxLook::caps (13.0f, 0.34f);
+            const String a ("MAX "), b ("GLOW");
+            const float wa = GlyphArrangement::getStringWidth (f, a), wb = GlyphArrangement::getStringWidth (f, b);
+            const float x = titleR.getCentreX() - (wa + wb) * 0.5f;
+            g.setFont (f);
+            g.setColour (text()); g.drawText (a, Rectangle<float> (x, titleR.getY(), wa + 4, titleR.getHeight()), Justification::centredLeft, false);
+            g.setColour (accent()); g.drawText (b, Rectangle<float> (x + wa, titleR.getY(), wb + 8, titleR.getHeight()), Justification::centredLeft, false);
         }
-        paintTop (g);
-        paintLeft (g);
-        paintMap (g);
-        paintKnobs (g);
-        paintMatch (g);
+        key (g, abB, hov (5));
+        {
+            const bool slotB = (int) plugin.state.getProperty ("abSlot", 0) == 1;
+            g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
+            auto ar = abB.reduced (8, 0);
+            g.setColour (slotB ? text3() : text()); g.drawText ("A", ar.removeFromLeft (ar.getWidth() * 0.42f), Justification::centredRight, false);
+            g.setColour (Colour (0xff555555)); g.drawText ("|", ar.removeFromLeft (ar.getWidth() * 0.27f), Justification::centred, false);
+            g.setColour (slotB ? text() : text3()); g.drawText ("B", ar, Justification::centredLeft, false);
+        }
+        keyIcon (undoB, MaxLook::Icon::undo, 6); keyIcon (redoB, MaxLook::Icon::redo, 7);
+        keyIcon (powerB, MaxLook::Icon::power, 8, plugin.isEnabled());
+
+        // the glass display: the lift right now and its last 4 seconds
+        glass (g, display, accent());
+        caps (g, "Lift now", display.withTrimmedLeft (16).withTrimmedTop (12).withHeight (14), accent().withSaturation (0.35f).brighter (0.6f), 9.0f, Justification::centredLeft);
+        {
+            const float v = liftS.v;
+            g.setColour (Colour (0xffffd6e3)); g.setFont (FontOptions (UI::fs (28.0f), Font::bold));
+            const String num = (v >= 0.05f ? "+" : "") + String (v, 1);
+            g.drawText (num, Rectangle<float> (display.getX() + 16, display.getY() + 28, 120, 34), Justification::centredLeft, false);
+            const float w = GlyphArrangement::getStringWidth (Font (FontOptions (UI::fs (28.0f), Font::bold)), num);
+            g.setColour (accent().withSaturation (0.35f).brighter (0.5f)); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
+            g.drawText ("dB", Rectangle<float> (display.getX() + 22 + w, display.getY() + 38, 30, 20), Justification::centredLeft, false);
+            Path p;
+            const int n = (int) lift.size();
+            const auto cr = Rectangle<float> (display.getX() + 16, display.getY() + 60, display.getWidth() - 32, 18);
+            for (int i = 0; i < n; ++i)
+            {
+                const float val = lift[(size_t) ((liftPos + i) % n)];
+                const float x = cr.getX() + cr.getWidth() * (float) i / (float) (n - 1), y = cr.getBottom() - cr.getHeight() * jlimit (0.0f, 1.0f, val / 15.0f);
+                if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
+            }
+            g.setColour (accent().withAlpha (0.35f)); g.strokePath (p, PathStrokeType (4.0f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (accent().brighter (0.5f)); g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+
+        // Model and Voice mode
+        segment (g, modelB, { "361", "180" }, plugin.modelV.get(), modelS.v, accent());
+        caps (g, "Model", modelB.translated (0, 42).withHeight (14), text2());
+        segment (g, voiceB, { "OFF", "VOCAL" }, plugin.vocalV.get() ? 1 : 0, vocalS.v, accent());
+        caps (g, "Voice mode", voiceB.translated (0, 42).withHeight (14), text2());
+
+        // knobs
+        knob (g, levelK, levelS.v, accent(), "Level", plugin.level->getCurrentValueAsString(), false, hov (21));
+        knob (g, dryK, dryS.v, accent(), "Dry", plugin.dry->getCurrentValueAsString(), false, hov (22));
+        knob (g, compK, compS.v, accent(), "Compression", String (roundToInt (plugin.compression->getCurrentValue() * 100.0f)) + " %", true, hov (20));
+        knob (g, wetK, wetS.v, accent(), "Wet", plugin.wet->getCurrentValueAsString(), false, hov (23));
+
+        // Loudness match
+        {
+            const bool on = plugin.matchV.get();
+            g.setColour (well()); g.fillRoundedRectangle (matchB, 9.0f);
+            if (matchS.v > 0.01f) for (int k = 3; k >= 1; --k) { g.setColour (accent().withAlpha (0.08f * matchS.v)); g.drawRoundedRectangle (matchB.expanded ((float) k), 10.0f, 2.0f); }
+            g.setColour (edge().interpolatedWith (accent(), matchS.v).brighter (0.2f * hov (30))); g.drawRoundedRectangle (matchB.reduced (0.5f), 9.0f, 1.0f);
+            caps (g, on ? "Match " + dbTxt (plugin.matchDb.load()) : String ("Match off"), matchB, on ? Colours::white : text3(), 9.5f);
+            caps (g, "Loudness", matchB.translated (0, 46).withHeight (14), text2());
+        }
     }
 
     void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
@@ -293,8 +318,8 @@ public:
             return;
         }
         if (modelB.contains (pos)) { um.beginNewTransaction ("Max Glow Model"); plugin.modelV = pos.x < modelB.getCentreX() ? 0 : 1; repaint(); return; }
-        if (vocalB.contains (pos)) { um.beginNewTransaction ("Max Glow Vocal"); plugin.vocalV = ! plugin.vocalV.get(); repaint(); return; }
-        if (matchRow.contains (pos)) { um.beginNewTransaction ("Max Glow Loudness Match"); plugin.matchV = ! plugin.matchV.get(); repaint(); return; }
+        if (voiceB.contains (pos)) { um.beginNewTransaction ("Max Glow Voice Mode"); plugin.vocalV = pos.x >= voiceB.getCentreX(); repaint(); return; }
+        if (matchB.contains (pos)) { um.beginNewTransaction ("Max Glow Loudness Match"); plugin.matchV = ! plugin.matchV.get(); repaint(); return; }
         if (abB.contains (pos)) { switchAB(); repaint(); return; }
         if (undoB.contains (pos)) { um.undo(); repaint(); return; }
         if (redoB.contains (pos)) { um.redo(); repaint(); return; }
@@ -333,111 +358,25 @@ public:
 
 private:
     MaxGlowPlugin& plugin;
-    ComponentBoundsConstrainer constrainer;
-    Rectangle<float> topBar, prevB, nextB, presetB, titleR, modelB, vocalB, abB, undoB, redoB, powerB;
-    Rectangle<float> leftCard, leftHead, orbArea, inM, outM, note, mapCard, mapHead, specArea, axisRow, bandRow, knobRow, levelK, dryK, wetK, matchRow;
+    Rectangle<float> prevB, nextB, presetB, titleR, abB, undoB, redoB, powerB, display, modelB, voiceB, compK, levelK, dryK, wetK, matchB;
     Point<float> mousePos { -100, -100 };
     struct Drag { te::AutomatableParameter* p = nullptr; float startY = 0, start = 0; } drag;
-    MaxLook::Smooth ringS, levelS, dryS, wetS, glowS, matchS, vocalS, modelS;
+    MaxLook::Smooth compS, levelS, dryS, wetS, liftS, matchS, vocalS, modelS;
     std::map<int, MaxLook::Smooth> hovers;
-    double t = 0.0;
-    static constexpr int fftOrder = 12, fftSize = 1 << fftOrder, nBins = 96;
-    dsp::FFT fft { fftOrder };
-    std::array<float, nBins> specIn {}, specOut {};
-    bool specStarted = false;
+    std::array<float, 120> lift {};
+    int liftPos = 0;
 
+    float hov (int id) { return hovers[id].v; }
+    static String dbTxt (float v) { return (v < -0.05f ? MaxModule::u8 ("\xe2\x88\x92") : String ("+")) + String (std::abs (v), 1) + " dB"; }
     te::AutomatableParameter* paramAt (Point<float> pos) const
     {
-        if (pos.getDistanceFrom (orbArea.getCentre()) < orbArea.getWidth() * 0.5f) return plugin.compression.get();
-        if (levelK.contains (pos)) return plugin.level.get();
-        if (dryK.contains (pos)) return plugin.dry.get();
-        if (wetK.contains (pos)) return plugin.wet.get();
+        auto near = [&] (Rectangle<float> r) { return pos.getDistanceFrom (r.getCentre()) < r.getWidth() * 0.5f + 12.0f; };
+        if (near (compK)) return plugin.compression.get();
+        if (near (levelK)) return plugin.level.get();
+        if (near (dryK)) return plugin.dry.get();
+        if (near (wetK)) return plugin.wet.get();
         return nullptr;
     }
-    float hov (int id) { return hovers[id].v; }
-    static String u8 (const char* s) { return String (CharPointer_UTF8 (s)); }
-    static void pill (Graphics& g, Rectangle<float> r, float hover = 0.0f, Colour fill = C::well(), Colour edge = C::edge2())
-    {
-        const float rad = r.getHeight() * 0.5f;
-        g.setColour (fill.brighter (0.08f * hover)); g.fillRoundedRectangle (r, rad);
-        g.setColour (edge.brighter (0.25f * hover)); g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
-    }
-    static void card (Graphics& g, Rectangle<float> r, float rad = 18.0f, Colour fill = C::card(), Colour edge = C::edge())
-    {
-        g.setColour (fill); g.fillRoundedRectangle (r, rad);
-        g.setColour (edge); g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
-    }
-    static void caps (Graphics& g, const String& s, Rectangle<float> r, Colour c, float size = 10.5f, Justification j = Justification::centredLeft)
-    {
-        g.setColour (c); g.setFont (MaxLook::caps (size, 0.18f)); g.drawText (s.toUpperCase(), r, j, false);
-    }
-    static String dbText (float v, int dec = 1)
-    {
-        if (std::abs (v) < 0.05f) return "0.0";
-        return (v < 0 ? u8 ("\xe2\x88\x92") : String ("+")) + String (std::abs (v), dec);
-    }
-
-    void paintTop (Graphics& g)
-    {
-        using namespace MaxLook;
-        g.setColour (C::bar()); g.fillRect (topBar);
-        g.setColour (C::edge()); g.fillRect (topBar.withTop (topBar.getBottom() - 1.0f));
-        auto iconPill = [&] (Rectangle<float> r, Icon ic, int id, bool lit = false)
-        {
-            pill (g, r, hov (id));
-            drawIcon (g, ic, r.getCentre(), lit ? C::gold() : C::text2().interpolatedWith (C::text(), hov (id)));
-        };
-        iconPill (prevB, Icon::prev, 1); iconPill (nextB, Icon::next, 2);
-        pill (g, presetB, hov (3));
-        g.setColour (C::text()); g.setFont (FontOptions (UI::fs (12.5f)));
-        g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetB.reduced (14, 0), Justification::centredLeft, true);
-        g.setColour (C::text3()); g.drawText (u8 ("\xe2\x96\xbe"), presetB.reduced (12, 0), Justification::centredRight, false);
-        {
-            auto f = MaxLook::caps (14.0f, 0.32f);
-            const String a ("MAX "), b ("GLOW");
-            const float wa = GlyphArrangement::getStringWidth (f, a), wb = GlyphArrangement::getStringWidth (f, b);
-            const float x = titleR.getCentreX() - (wa + wb) * 0.5f;
-            g.setFont (f);
-            g.setColour (C::text()); g.drawText (a, Rectangle<float> (x, titleR.getY(), wa + 4, titleR.getHeight()), Justification::centredLeft, false);
-            g.setColour (C::amber()); g.drawText (b, Rectangle<float> (x + wa, titleR.getY(), wb + 8, titleR.getHeight()), Justification::centredLeft, false);
-        }
-        // Model 1 | Model 2 (the highlight slides)
-        {
-            pill (g, modelB, 0.0f, C::win(), C::edge());
-            auto in = modelB.reduced (3.0f);
-            auto hl = in.withWidth (in.getWidth() * 0.5f).translated (in.getWidth() * 0.5f * modelS.v, 0);
-            g.setColour (C::edge2()); g.fillRoundedRectangle (hl, hl.getHeight() * 0.5f);
-            for (int m = 0; m < 2; ++m)
-            {
-                auto r = in.withWidth (in.getWidth() * 0.5f).translated (in.getWidth() * 0.5f * (float) m, 0);
-                const bool on = plugin.modelV.get() == m;
-                g.setColour (on ? C::text() : C::text3()); g.setFont (FontOptions (UI::fs (12.0f), on ? Font::bold : Font::plain));
-                g.drawText ("Model " + String (m + 1), r, Justification::centred, false);
-            }
-        }
-        // Vocal switch
-        {
-            pill (g, vocalB, hov (9));
-            g.setColour (C::text()); g.setFont (FontOptions (UI::fs (12.5f)));
-            g.drawText ("Vocal", vocalB.withTrimmedLeft (14.0f), Justification::centredLeft, false);
-            auto sw = Rectangle<float> (28, 16).withCentre ({ vocalB.getRight() - 26.0f, vocalB.getCentreY() });
-            g.setColour (C::edge2().interpolatedWith (C::amber(), vocalS.v)); g.fillRoundedRectangle (sw, 8.0f);
-            g.setColour (C::text2().interpolatedWith (Colours::white, vocalS.v));
-            g.fillEllipse (Rectangle<float> (12, 12).withCentre ({ sw.getX() + 8.0f + 12.0f * vocalS.v, sw.getCentreY() }));
-        }
-        pill (g, abB, hov (5));
-        {
-            const bool slotB = (int) plugin.state.getProperty ("abSlot", 0) == 1;
-            g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
-            auto ar = abB.reduced (10, 0);
-            g.setColour (slotB ? C::text3() : C::text()); g.drawText ("A", ar.removeFromLeft (ar.getWidth() * 0.42f), Justification::centredRight, false);
-            g.setColour (Colour (0xff5a5a5a)); g.drawText ("|", ar.removeFromLeft (ar.getWidth() * 0.27f), Justification::centred, false);
-            g.setColour (slotB ? C::text() : C::text3()); g.drawText ("B", ar, Justification::centredLeft, false);
-        }
-        iconPill (undoB, Icon::undo, 6); iconPill (redoB, Icon::redo, 7);
-        iconPill (powerB, Icon::power, 8, plugin.isEnabled());
-    }
-
     float liftNow() const
     {
         auto& e = const_cast<MaxGlowPlugin&> (plugin).getEffect();
@@ -445,222 +384,26 @@ private:
         return m;
     }
 
-    void paintLeft (Graphics& g)
-    {
-        card (g, leftCard);
-        g.setColour (C::text3()); g.fillEllipse (Rectangle<float> (7, 7).withCentre ({ leftHead.getX() + 4.0f, leftHead.getCentreY() }));
-        caps (g, "Compression", leftHead.withTrimmedLeft (16.0f), C::text2());
-        caps (g, u8 ("drag \xc2\xb7 scroll"), leftHead, C::text3(), 10.5f, Justification::centredRight);
-        const auto c = orbArea.getCentre();
-        const float R = orbArea.getWidth() * 0.5f;
-        const int n = 48;
-        const float lit = ringS.v * (float) (n - 1);
-        const float a0 = degreesToRadians (-225.0f), span = degreesToRadians (270.0f);
-        for (int i = 0; i < n; ++i)
-        {
-            const float a = a0 + span * (float) i / (float) (n - 1);
-            const float on = jlimit (0.0f, 1.0f, lit - (float) i + 1.0f);
-            const bool tip = (float) i > lit - 3.0f;
-            const auto col = Colour::fromHSV ((338.0f + (float) i * 0.4f) / 360.0f, 0.88f, 1.0f, 1.0f);
-            g.setColour (Colour (0xff333333).interpolatedWith (tip ? Colour (0xffff9ec0) : col, on));
-            g.drawLine ({ c.x + R * 0.905f * std::cos (a), c.y + R * 0.905f * std::sin (a), c.x + R * 0.975f * std::cos (a), c.y + R * 0.975f * std::sin (a) }, 4.0f * R / 125.0f);
-        }
-        {
-            const float ah = a0 + span * ringS.v, rr = R * 0.94f;
-            const Point<float> hp (c.x + rr * std::cos (ah), c.y + rr * std::sin (ah));
-            g.setColour (Colours::white.withAlpha (0.18f)); g.fillEllipse (Rectangle<float> (20, 20).withCentre (hp));
-            g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (11, 11).withCentre (hp));
-        }
-        const float ro = R * 0.76f;
-        auto orb = Rectangle<float> (ro * 2, ro * 2).withCentre (c);
-        {
-            const float glow = 0.10f + 0.22f * glowS.v + 0.06f * hov (20);
-            for (int k = 6; k >= 1; --k) { g.setColour (C::amber().withAlpha (glow * 0.15f)); g.fillEllipse (orb.expanded ((float) k * 2.6f)); }
-            ColourGradient og (Colour (0xff3b3537), c.x - ro * 0.3f, c.y - ro * 0.45f, Colour (0xff181818), c.x + ro * 0.7f, c.y + ro * 0.9f, true);
-            og.addColour (0.6, Colour (0xff252223));
-            g.setGradientFill (og); g.fillEllipse (orb);
-            g.setColour (Colour (0xff4a4a4a)); g.drawEllipse (orb.reduced (0.75f), 1.5f);
-        }
-        {
-            Path w;
-            const float y0 = c.y + ro * 0.46f, amp = ro * (0.06f + 0.12f * glowS.v);
-            for (float x = -ro * 0.6f; x <= ro * 0.6f; x += 2.0f)
-            {
-                const float y = y0 - amp * std::exp (-x * x / (ro * ro * 0.09f)) * (0.85f + 0.15f * (float) std::sin (t * 2.0));
-                if (x <= -ro * 0.6f) w.startNewSubPath (c.x + x, y); else w.lineTo (c.x + x, y);
-            }
-            g.setColour (C::amber().withAlpha (0.7f)); g.strokePath (w, PathStrokeType (2.0f));
-        }
-        const float k = ro / 94.0f;
-        caps (g, "Compression", Rectangle<float> (orb.getWidth(), 16).withCentre ({ c.x, c.y - ro * 0.38f }), C::text2(), 10.5f * k, Justification::centred);
-        {
-            const String v (roundToInt (plugin.compression->getCurrentValue() * 100.0f));
-            auto f = FontOptions (UI::fs (46.0f * k), Font::bold);
-            g.setFont (f); g.setColour (C::text());
-            g.drawText (v, Rectangle<float> (orb.getWidth(), 56 * k).withCentre ({ c.x - 6.0f * k, c.y + 4.0f * k }), Justification::centred, false);
-            const float w = GlyphArrangement::getStringWidth (Font (f), v);
-            g.setFont (FontOptions (UI::fs (16.0f * k), Font::bold)); g.setColour (C::text2());
-            g.drawText ("%", Rectangle<float> (c.x + w * 0.5f, c.y - 2.0f * k, 30.0f * k, 22.0f * k), Justification::centredLeft, false);
-        }
-        caps (g, "Lift " + dbText (liftNow()) + " dB", Rectangle<float> (orb.getWidth(), 16).withCentre ({ c.x, c.y + ro * 0.66f }), C::text3(), 10.0f * k, Justification::centred);
-        auto meter = [&] (Rectangle<float> r, const String& name, float pk, Colour col)
-        {
-            card (g, r, 12.0f, C::win(), C::edge());
-            caps (g, name, r.reduced (12, 8).withHeight (14), C::text3(), 10.5f);
-            auto bar = Rectangle<float> (r.getX() + 12, r.getBottom() - 18, r.getWidth() - 24, 6);
-            g.setColour (C::edge()); g.fillRoundedRectangle (bar, 3.0f);
-            const float f = jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (pk, -60.0f) + 60.0f) / 60.0f);
-            g.setColour (col); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * f), 3.0f);
-        };
-        meter (inM, "In", plugin.inMeter.load(), C::text2());
-        meter (outM, "Out", plugin.outMeter.load(), C::amber());
-        g.setColour (C::text3()); g.setFont (FontOptions (UI::fs (11.5f)));
-        g.drawFittedText (u8 ("Lifts what is already there \xe2\x80\x94 breath, air,\nroom, tails. More compression = denser."), note.toNearestInt(), Justification::centred, 2);
-    }
-
-    void paintMap (Graphics& g)
-    {
-        card (g, mapCard);
-        caps (g, "Glow map", mapHead.withWidth (110), C::text2());
-        g.setColour (C::text3()); g.setFont (FontOptions (UI::fs (11.0f)));
-        g.drawText (u8 ("input and output \xc2\xb7 live"), mapHead.withTrimmedLeft (114).withWidth (160), Justification::centredLeft, false);
-        {
-            auto lg = mapHead.withLeft (mapHead.getRight() - 160);
-            g.setColour (Colour (0xff5a5a5a)); g.fillRect (Rectangle<float> (lg.getX(), lg.getCentreY() - 1.5f, 14, 3)); g.setColour (C::text3());
-            g.drawText ("input", lg.withTrimmedLeft (18).withWidth (50), Justification::centredLeft, false);
-            g.setColour (C::amber()); g.fillRect (Rectangle<float> (lg.getX() + 78, lg.getCentreY() - 1.5f, 14, 3)); g.setColour (C::text3());
-            g.drawText ("lifted", lg.withTrimmedLeft (96), Justification::centredLeft, false);
-        }
-        const float x0 = specArea.getX(), W = specArea.getWidth(), top = specArea.getY(), bot = specArea.getBottom();
-        auto xOf = [&] (float hz) { return x0 + W * std::log (hz / 20.0f) / std::log (1000.0f); };
-        auto yOf = [&] (float db) { return top + (bot - top) * jlimit (0.0f, 1.0f, -(db + 6.0f) / 84.0f); };
-        g.setColour (Colours::white.withAlpha (0.05f));
-        g.setFont (FontOptions (UI::fs (9.5f)));
-        for (float hz : { 50.0f, 100.0f, 200.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f, 10000.0f })
-        {
-            g.setColour (Colours::white.withAlpha (0.05f)); g.drawVerticalLine ((int) xOf (hz), top, bot);
-            g.setColour (Colour (0xff5a5a5a));
-            g.drawText (hz >= 1000 ? String ((int) (hz / 1000)) + "k" : String ((int) hz), Rectangle<float> (40, 14).withCentre ({ xOf (hz), axisRow.getCentreY() }), Justification::centred, false);
-        }
-        if (specStarted)
-        {
-            auto curve = [&] (const std::array<float, nBins>& s, bool fill) -> Path
-            {
-                Path p;
-                for (int i = 0; i < nBins; ++i)
-                {
-                    const float hz = 20.0f * std::pow (1000.0f, (float) i / (float) (nBins - 1));
-                    const float x = xOf (hz), y = yOf (s[(size_t) i]);
-                    if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
-                }
-                if (fill) { p.lineTo (x0 + W, bot); p.lineTo (x0, bot); p.closeSubPath(); }
-                return p;
-            };
-            g.setGradientFill (ColourGradient (C::amber().withAlpha (0.42f), 0, top, C::amber().withAlpha (0.0f), 0, bot, false));
-            g.fillPath (curve (specOut, true));
-            g.setColour (Colour (0xff2a2a2a).withAlpha (0.8f)); g.fillPath (curve (specIn, true));
-            g.setColour (Colour (0xff6a6a6a)); g.strokePath (curve (specIn, false), PathStrokeType (1.5f));
-            g.setColour (C::amber().withAlpha (0.25f)); g.strokePath (curve (specOut, false), PathStrokeType (5.0f));
-            g.setColour (C::amber()); g.strokePath (curve (specOut, false), PathStrokeType (2.0f));
-        }
-    }
-
-    void paintKnobs (Graphics& g)
-    {
-        auto one = [&] (Rectangle<float> r, float frac, const String& value, const String& name, int id)
-        {
-            card (g, r, 16.0f, C::card(), C::edge().brighter (0.3f * hov (id)));
-            const auto kc = Point<float> (r.getCentreX(), r.getY() + 38.0f);
-            const float a1 = MathConstants<float>::pi * 1.25f, a2 = MathConstants<float>::pi * 2.75f;
-            Path bg; bg.addCentredArc (kc.x, kc.y, 21, 21, 0, a1, a2, true);
-            g.setColour (Colour (0xff333333)); g.strokePath (bg, PathStrokeType (4.0f, PathStrokeType::curved, PathStrokeType::rounded));
-            Path fg; fg.addCentredArc (kc.x, kc.y, 21, 21, 0, a1, a1 + (a2 - a1) * jlimit (0.001f, 1.0f, frac), true);
-            g.setColour (C::amber()); g.strokePath (fg, PathStrokeType (4.0f, PathStrokeType::curved, PathStrokeType::rounded));
-            g.setColour (C::edge()); g.fillEllipse (Rectangle<float> (26, 26).withCentre (kc));
-            const float a = a1 + (a2 - a1) * frac - MathConstants<float>::halfPi;
-            g.setColour (Colours::white);
-            g.drawLine ({ kc.x + 4.0f * std::cos (a), kc.y + 4.0f * std::sin (a), kc.x + 10.0f * std::cos (a), kc.y + 10.0f * std::sin (a) }, 2.0f);
-            g.setColour (C::text()); g.setFont (FontOptions (UI::fs (15.0f), Font::bold));
-            g.drawText (value, Rectangle<float> (r.getX(), r.getY() + 64, r.getWidth(), 20), Justification::centred, false);
-            caps (g, name, Rectangle<float> (r.getX(), r.getY() + 84, r.getWidth(), 14), C::text3(), 9.5f, Justification::centred);
-        };
-        one (levelK, levelS.v, plugin.level->getCurrentValueAsString(), "Level", 21);
-        one (dryK, dryS.v, plugin.dry->getCurrentValueAsString(), "Dry", 22);
-        one (wetK, wetS.v, plugin.wet->getCurrentValueAsString(), "Wet", 23);
-    }
-
-    void paintMatch (Graphics& g)
-    {
-        const bool on = plugin.matchV.get();
-        card (g, matchRow, 14.0f, C::win(), Colour (0xff4a4a4a).brighter (0.25f * hov (30)));
-        {
-            Path p; const float x = matchRow.getX() + 16.0f, y = matchRow.getCentreY();
-            p.startNewSubPath (x, y + 4); p.lineTo (x + 5, y - 1); p.lineTo (x + 9, y + 2); p.lineTo (x + 14, y - 5);
-            g.setColour (C::amber()); g.strokePath (p, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
-        }
-        auto tr = matchRow.withTrimmedLeft (46.0f).withTrimmedRight (160.0f);
-        g.setColour (C::text()); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
-        g.drawText ("Loudness match", tr.withTrimmedBottom (tr.getHeight() * 0.5f), Justification::bottomLeft, false);
-        g.setColour (C::text3()); g.setFont (FontOptions (UI::fs (11.0f)));
-        g.drawText ("hear the glow, not the volume (off = as measured)", tr.withTrimmedTop (tr.getHeight() * 0.5f + 1.0f), Justification::topLeft, false);
-        if (on)
-        {
-            g.setColour (C::gold()); g.setFont (FontOptions (UI::fs (15.0f), Font::bold));
-            g.drawText (dbText (plugin.matchDb.load()) + " dB", matchRow.withTrimmedRight (70.0f).withLeft (matchRow.getRight() - 170.0f), Justification::centredRight, false);
-        }
-        auto sw = Rectangle<float> (34, 20).withCentre ({ matchRow.getRight() - 34.0f, matchRow.getCentreY() });
-        g.setColour (C::edge2().interpolatedWith (C::amber(), matchS.v)); g.fillRoundedRectangle (sw, 10.0f);
-        g.setColour (C::text2().interpolatedWith (Colours::white, matchS.v));
-        g.fillEllipse (Rectangle<float> (14, 14).withCentre ({ sw.getX() + 10.0f + 14.0f * matchS.v, sw.getCentreY() }));
-    }
-
-    void updateSpectra()
-    {
-        const int N = MaxGlowPlugin::scopeSize, pos = plugin.scopePos.load (std::memory_order_acquire);
-        const float d = plugin.dry->getCurrentValue(), dg = d * d;
-        std::vector<float> a ((size_t) fftSize * 2, 0.0f), b ((size_t) fftSize * 2, 0.0f);
-        for (int i = 0; i < fftSize; ++i)
-        {
-            const int k = (pos - fftSize + i + N) % N;
-            const float w = 0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * (float) i / (float) fftSize);
-            a[(size_t) i] = plugin.scopeIn[(size_t) k] * w;
-            b[(size_t) i] = (plugin.scopeIn[(size_t) k] * dg + plugin.scopeFx[(size_t) k]) * w;
-        }
-        fft.performFrequencyOnlyForwardTransform (a.data()); fft.performFrequencyOnlyForwardTransform (b.data());
-        const double sr = jmax (8000.0, plugin.getSampleRate());
-        for (int i = 0; i < nBins; ++i)
-        {
-            const float f0 = 20.0f * std::pow (1000.0f, ((float) i - 0.5f) / (float) (nBins - 1)), f1 = 20.0f * std::pow (1000.0f, ((float) i + 0.5f) / (float) (nBins - 1));
-            const int k0 = jlimit (1, fftSize / 2 - 1, (int) (f0 / sr * fftSize)), k1 = jlimit (k0 + 1, fftSize / 2, (int) (f1 / sr * fftSize) + 1);
-            double pa = 0, pb = 0;
-            for (int k = k0; k < k1; ++k) { pa += (double) a[(size_t) k] * a[(size_t) k]; pb += (double) b[(size_t) k] * b[(size_t) k]; }
-            const float da = 10.0f * (float) std::log10 (pa / (k1 - k0) + 1e-20) - 60.0f + 4.5f * std::log2 (jmax (20.0f, f0) / 1000.0f);
-            const float dbb = 10.0f * (float) std::log10 (pb / (k1 - k0) + 1e-20) - 60.0f + 4.5f * std::log2 (jmax (20.0f, f0) / 1000.0f);
-            auto ease = [&] (float& v, float target) { v = specStarted ? (target > v ? v + 0.45f * (target - v) : v + 0.15f * (target - v)) : target; };
-            ease (specIn[(size_t) i], jmax (-90.0f, da)); ease (specOut[(size_t) i], jmax (-90.0f, dbb));
-        }
-        specStarted = true;
-    }
-
     void timerCallback() override
     {
-        t += 1.0 / 30.0;
-        ringS.step (plugin.compression->getCurrentNormalisedValue(), 0.3f);
+        compS.step (plugin.compression->getCurrentNormalisedValue(), 0.3f);
         levelS.step (plugin.level->getCurrentNormalisedValue(), 0.3f);
         dryS.step (plugin.dry->getCurrentNormalisedValue(), 0.3f);
         wetS.step (plugin.wet->getCurrentNormalisedValue(), 0.3f);
-        glowS.step (jlimit (0.0f, 1.0f, liftNow() / 12.0f), 0.12f);
+        const float l = liftNow();
+        liftS.step (l, 0.25f);
+        lift[(size_t) liftPos] = l; liftPos = (liftPos + 1) % (int) lift.size();
         matchS.step (plugin.matchV.get() ? 1.0f : 0.0f, 0.3f);
         vocalS.step (plugin.vocalV.get() ? 1.0f : 0.0f, 0.3f);
         modelS.step ((float) plugin.modelV.get(), 0.3f);
-        const std::pair<int, Rectangle<float>> hv[] = { { 1, prevB }, { 2, nextB }, { 3, presetB }, { 5, abB }, { 6, undoB }, { 7, redoB }, { 8, powerB }, { 9, vocalB },
-                                                        { 20, orbArea }, { 21, levelK }, { 22, dryK }, { 23, wetK }, { 30, matchRow } };
+        const std::pair<int, Rectangle<float>> hv[] = { { 1, prevB }, { 2, nextB }, { 3, presetB }, { 5, abB }, { 6, undoB }, { 7, redoB }, { 8, powerB },
+                                                        { 20, compK }, { 21, levelK }, { 22, dryK }, { 23, wetK }, { 30, matchB } };
         for (auto& [id, r] : hv)
         {
-            const bool in = id == 20 ? mousePos.getDistanceFrom (r.getCentre()) < r.getWidth() * 0.5f : r.contains (mousePos);
+            const bool knobLike = id >= 20 && id <= 23;
+            const bool in = knobLike ? mousePos.getDistanceFrom (r.getCentre()) < r.getWidth() * 0.5f + 12.0f : r.contains (mousePos);
             hovers[id].step (in ? 1.0f : 0.0f, 0.3f);
         }
-        updateSpectra();
         repaint();
     }
 
