@@ -794,7 +794,9 @@ private:
             p.destFile = renderFile;
             p.audioFormat = f == aiff ? afm.getAiffFormat() : f == flac ? afm.getFlacFormat() : f == ogg ? afm.getOggFormat() : afm.getWavFormat();
             const int bits[] = { 16, 24, 32 };
-            p.bitDepth = convert ? 24 : (f == ogg ? 16 : bits[jlimit (0, 2, bitsBox.getSelectedItemIndex())]);
+            // (the encoder's input: LAME reads only plain 16-bit WAV - a 24-bit file is written as WAVE_FORMAT_EXTENSIBLE,
+            // which it refuses, and then no MP3 came out at all)
+            p.bitDepth = f == mp3 ? 16 : convert ? 24 : (f == ogg ? 16 : bits[jlimit (0, 2, bitsBox.getSelectedItemIndex())]);
             if (f == flac && p.bitDepth == 32) p.bitDepth = 24;
             const double rates[] = { 0, 44100, 48000, 88200, 96000 };
             auto rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())];
@@ -810,7 +812,7 @@ private:
             p.useMasterPlugins = j.master && masterFxT.getToggleState();
             p.mustRenderInMono = chanBox.getSelectedItemIndex() == 1;
             p.canRenderInMono = p.mustRenderInMono;
-            p.ditheringEnabled = ditherT.getToggleState() && p.bitDepth == 16;
+            p.ditheringEnabled = (ditherT.getToggleState() || f == mp3) && p.bitDepth == 16;
             p.quality = f == ogg ? 8 : 0;
             switch (levelBox.getSelectedItemIndex())
             {
@@ -843,16 +845,30 @@ private:
                 StringArray args;
                 if (f == mp3) args = { lameBinary().getFullPathName(), "--silent", "-b", q, renderFile.getFullPathName(), finalFile.getFullPathName() };
                 else args = { "/usr/bin/afconvert", "-f", "m4af", "-d", "aac", "-b", String (String (q).getIntValue() * 1000), renderFile.getFullPathName(), finalFile.getFullPathName() };
-                bool ok = args[0].isNotEmpty() && cp.start (args) && cp.waitForProcessToFinish (600000) && finalFile.existsAsFile();
+                bool ok = args[0].isNotEmpty() && cp.start (args);
+                const String output = ok ? cp.readAllProcessOutput() : String();
+                ok = ok && cp.waitForProcessToFinish (600000) && cp.getExitCode() == 0 && finalFile.existsAsFile() && finalFile.getSize() > 0;
+                if (! ok)
+                {
+                    // the encoder failed: the render is not lost - it is kept as a WAV under the same name
+                    finalFile.deleteFile();
+                    const auto wavFile = folder.getNonexistentChildFile (base, ".wav", false);
+                    const bool kept = renderFile.moveFileTo (wavFile);
+                    lastError = "Could not encode " + finalFile.getFileName() + (f == mp3 && args[0].isEmpty() ? " (the LAME encoder is missing: brew install lame)" : String())
+                              + (output.trim().isNotEmpty() ? "\n\nEncoder: " + output.trim().substring (0, 400) : String())
+                              + (kept ? "\n\nThe render was kept as " + wavFile.getFileName() : String());
+                    RenderView::log ("fail   " + lastError.replace ("\n", " "));
+                    if (kept) { ++done; last = wavFile; }
+                    continue;
+                }
                 renderFile.deleteFile();
-                if (! ok) { if (status) status ("Could not encode " + finalFile.getFileName() + (f == mp3 ? " (brew install lame)" : String())); continue; }
             }
             ++done;
             last = finalFile;
             if (addT.getToggleState() && ! convert) addToProject (finalFile, j.range.getStart(), j.trackName.isEmpty() ? String ("Bounce") : j.trackName + " (bounce)");
         }
         if (status) status (done > 0 ? "Rendered " + String (done) + " file(s) into " + folder.getFileName() : "Render failed: " + lastError);
-        if (done < (int) js.size() && lastError.isNotEmpty() && lastError != "Render cancelled")
+        if ((done < (int) js.size() || lastError.startsWith ("Could not encode")) && lastError.isNotEmpty() && lastError != "Render cancelled")
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, done > 0 ? "Some files were not rendered" : "Render failed",
                                               lastError + "\n\nDetails: " + Settings::appDataDir().getChildFile ("render.log").getFullPathName());
         if (done > 0 && revealT.getToggleState()) (done == 1 ? last : folder).revealToUser();
