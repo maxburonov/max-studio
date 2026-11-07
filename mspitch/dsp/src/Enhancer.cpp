@@ -45,6 +45,18 @@ namespace mspitch
         keep (f1[1], onePoleHp (sr, s.xLowHz));  keep (f2[1], onePoleLp (sr, s.xMidHz)); keep (f3[1], through());
         keep (f1[2], onePoleHp (sr, s.xMidHz));  keep (f2[2], through());
         keep (f1[3], onePoleHp (sr, s.xAirHz));  keep (f2[3], through());
+        auto shelf = [&] (double db, double hz)
+        {
+            Biquad f;
+            if (std::abs (db) < 1e-6) return f;
+            const double A = std::pow (10.0, db / 40.0), w = 2 * pi * std::min (hz, sr * 0.45) / sr, c = std::cos (w), sn = std::sin (w), al = sn / 2 * std::sqrt (2.0), sq = 2 * std::sqrt (A) * al;
+            const double b0 = A * ((A + 1) + (A - 1) * c + sq), b1 = -2 * A * ((A - 1) + (A + 1) * c), b2 = A * ((A + 1) + (A - 1) * c - sq);
+            const double a0 = (A + 1) - (A - 1) * c + sq, a1 = 2 * ((A - 1) - (A + 1) * c), a2 = (A + 1) - (A - 1) * c - sq;
+            f.b0 = b0 / a0; f.b1 = b1 / a0; f.b2 = b2 / a0; f.a1 = a1 / a0; f.a2 = a2 / a0;
+            return f;
+        };
+        keep (emph, shelf (s.emphDb, s.emphHz));
+        keep (detEmph, shelf (s.detEmphDb, s.emphHz));
     }
 
     void Enhancer::reset()
@@ -52,7 +64,8 @@ namespace mspitch
         for (int b = 0; b < 4; ++b) { f1[(size_t) b].clear(); f2[(size_t) b].clear(); f3[(size_t) b].clear(); env[(size_t) b] = 0; gain[(size_t) b] = 0; }
         hiCorner = 1500.0; loCorner = 300.0; hiEnv = loEnv = hiGain = loGain = 0; sinceSlide = 0;
         slideHi1 = highpass (sr, hiCorner, 0.7071); slideHi2 = slideHi1; slideLo1 = lowpass (sr, loCorner, 0.7071); slideLo2 = slideLo1;
-        inPow = outPow = 0; agDb = 0; meterIn = meterOut = 0;
+        inPow = outPow = 0; agDb = 0; meterIn = meterOut = 0; busMs = 0; busGr = 0;
+        emph.clear(); detEmph.clear();
     }
 
     void Enhancer::process (float* const* ch, int numChannels, int numSamples)
@@ -89,6 +102,9 @@ namespace mspitch
         auto holdT = [&] (double e, double t) { return std::pow (1.0 + std::pow (std::max (e, 1e-12) / t, kn), -1.0 / kn); };
         auto hold = [&] (double e) { return holdT (e, T); };
         const bool sliding = st.character == Character::sliding;
+        const bool busOn = st.busRatio > 1.001 || std::abs (st.emphDb) > 1e-6;
+        auto c1 = [&] (double msT) { return 1.0 - std::exp (-1.0 / (std::max (0.05, msT) * 0.001 * sr)); };
+        const double busA = c1 (st.busAttackMs), busR = c1 (st.busReleaseMs), busRmsK = c1 (st.busRmsMs);
         double maxLift[4] { 0, 0, 0, 0 };
 
         for (int i = 0; i < numSamples; ++i)
@@ -136,13 +152,35 @@ namespace mspitch
                 for (int c = 0; c < nc; ++c) side[c] = hiGain * h[c] + loGain * l[c];
                 gain[0] = loGain; gain[1] = 0; gain[2] = hiGain; gain[3] = 0;
             }
-            double pin = 0, pout = 0;
+            double pin = 0, pout = 0, yv[2] { 0, 0 }, det = 0;
             for (int c = 0; c < nc; ++c)
             {
                 double s = side[c];
                 if (st.warmth > 0.0) s = satScale * std::tanh (s * drive / satScale) / drive;
+                yv[c] = ch[c][i] + mix * s;
+                if (busOn)
+                {
+                    const double d = detEmph.run (yv[c], c);
+                    det = std::max (det, d * d);
+                    yv[c] = emph.run (yv[c], c);
+                }
+            }
+            double busG = 1.0;
+            if (busOn)
+            {
+                busMs += (det - busMs) * busRmsK;
+                const double lvl = 10.0 * std::log10 (busMs * 2.0 + 1e-20);          // a sine's peak level
+                const double over = lvl - st.busThrDb, kk = 1.0 - 1.0 / std::max (1.0, st.busRatio), kn2 = std::max (0.0, st.busKneeDb);
+                double g = 0;
+                if (kn2 < 0.1 || 2 * over > kn2) g = over > 0 ? over * kk : 0;
+                else if (2 * over > -kn2) { const double xk = over + kn2 * 0.5; g = kk * xk * xk / (2 * kn2); }
+                busGr += (g - busGr) * (g > busGr ? busA : busR);
+                busG = std::pow (10.0, -busGr / 20.0);
+            }
+            for (int c = 0; c < nc; ++c)
+            {
                 const double x = ch[c][i];
-                const double y = (x + mix * s);
+                const double y = yv[c] * busG;
                 pin += x * x; pout += y * y;
                 ch[c][i] = (float) y;
             }

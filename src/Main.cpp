@@ -2102,6 +2102,28 @@ public:
                                 std::printf ("VERBLAB done: %s\n", root.getFullPathName().toRawUTF8());
                             }
                         }
+                if (shot.contains ("mgwin"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxGlowPlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (auto* gp = dynamic_cast<MaxGlowPlugin*> (pl.get()))
+                            {
+                                // a voice-like sound with breathy noise between phrases, so the window has spectra
+                                Random rnd (9); double ph = 0, lp = 0;
+                                AudioBuffer<float> b (2, 44100 * 3);
+                                for (int i = 0; i < b.getNumSamples(); ++i)
+                                {
+                                    const double t = i / 44100.0, c = std::fmod (t, 1.2);
+                                    double v = 0;
+                                    if (c < 0.9) { ph += 2 * MathConstants<double>::pi * 196.0 / 44100.0; for (int k = 1; k <= 30; ++k) v += std::sin (k * ph) / (k * k * 0.4 + 0.6); v *= 0.12 * std::sin (MathConstants<double>::pi * c / 0.9); }
+                                    lp += 0.3 * (rnd.nextDouble() * 2 - 1 - lp); v += lp * 0.01;
+                                    b.setSample (0, i, (float) v); b.setSample (1, i, (float) v);
+                                }
+                                gp->preview (b, 44100.0);
+                            }
+                            Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
+                        }
                 if (shot.contains ("mbwin"))
                     if (auto at = project.selectedAudioTrack())
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxBreathPlugin::xmlTypeName, {}))

@@ -1,9 +1,11 @@
 import numpy as np, subprocess, sys
 from null import rd, db
 names=["voice.wav","levels.wav","sweep.wav","attrel.wav"]
+import os
+STATE=os.environ.get("STATE","default")
 data=[]
 for n in names:
-    sr,x=rd("_signals/"+n); _,d=rd("Gem_Dopamine/default/"+n); d=d[32:32+len(x)]
+    sr,x=rd("_signals/"+n); _,d=rd("Gem_Dopamine/"+STATE+"/"+n); d=d[32:32+len(x)]
     data.append((x,d,sr))
 def run(x,sr,p):
     out=subprocess.run(["./glowraw",str(sr)]+[f"{v:.6g}" for v in p],input=np.ascontiguousarray(x).tobytes(),capture_output=True).stdout
@@ -43,9 +45,9 @@ def cost(p,show=False):
     return tot
 if __name__=="__main__":
     # lift depth knee air b0 b1 b2 b3 xl xm xa speed warmth attack release outDb
-    p=np.array([7.073, -25.08, 14.02, 1.27, 1.079, 1.304, 0.3101, 0.9954, 102.9, 4071, 1.304e+04, 1, 0, 14.99, 92.15, -1.948, 1.087, 0.8699, 0.956, 1.11, -0.1641, 0.6195, -0.6711, 1.092,1.5,-45])
-    lo=np.array([2,-60,0.5,0.5,0,0,0,0,30,500,3000,1,0,0.3,10,-3,0.2,0.2,0.2,0.2,-15,-15,-15,-15,0,-90]); hi=np.array([24,-10,16,2.5,3,3,3,3,400,9000,20000,1,0.5,40,600,3,6,6,6,6,15,15,15,15,12,-10])
-    step=0.5*np.array([1,2,1,0.15,0.15,0.15,0.15,0.15,10,300,800,0,0,1,10,0.2,0.2,0.2,0.2,0.2,1.5,1.5,1.5,1.5,0.5,3])
+    p=np.array([float(v) for v in os.environ["START"].split(",")]) if "START" in os.environ else np.array([7.156,-25.63,13.46,1.297,1.099,1.258,0.3347,1.009,102.9,4153,12960,1,0,15.26,94.36,-1.959,0.9651,0.8631,1.003,1.087,0.218,1.235,-1.395,1.002,1.771,-44.44])
+    lo=np.array([2,-60,0.5,0.5,0,0,0,0,30,500,3000,1,0,0.3,10,-12,0.2,0.2,0.2,0.2,-15,-15,-15,-15,0,-90,1,-70,0,0.1,5,0.1,-12,300,-12]); hi=np.array([24,-10,16,2.5,3,3,3,3,400,9000,20000,1,0.5,40,600,12,6,6,6,6,15,15,15,15,12,-10,20,0,30,100,2000,200,12,12000,12])
+    step=0.5*np.array([1,2,1,0.15,0.15,0.15,0.15,0.15,10,300,800,0,0,1,10,0.2,0.2,0.2,0.2,0.2,1.5,1.5,1.5,1.5,0.5,3,0.3,2,1,2,20,3,0.5,300,0.5])
     rng=np.random.default_rng(int(sys.argv[1]) if len(sys.argv)>1 else 0)
     bc=cost(p); print("start",bc)
     iters=int(sys.argv[2]) if len(sys.argv)>2 else 300
