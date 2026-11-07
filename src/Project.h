@@ -25,6 +25,7 @@ public:
         engine.getPluginManager().createBuiltInType<ChannelEQPlugin>();
         engine.getPluginManager().createBuiltInType<MaxVerbPlugin>();
         engine.getPluginManager().createBuiltInType<MaxCompPlugin>();
+        engine.getPluginManager().createBuiltInType<MaxBreathPlugin>();
         engine.getPluginManager().createBuiltInType<MaxRemixPlugin>();
         engine.getPluginManager().createBuiltInType<MaxSamplerPlugin>();
         auto& dm = engine.getDeviceManager();

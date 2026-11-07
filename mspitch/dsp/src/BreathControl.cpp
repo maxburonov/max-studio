@@ -1,0 +1,207 @@
+#include "mspitch/dsp/BreathControl.h"
+#include <algorithm>
+#include <cmath>
+
+namespace mspitch
+{
+    namespace { constexpr double pi = 3.14159265358979323846; inline double toDb (double p) { return 10.0 * std::log10 (p + 1e-12); } }
+
+    void BreathControl::prepare (double sampleRate, int maxBlock)
+    {
+        (void) maxBlock;
+        sr = sampleRate > 0 ? sampleRate : 44100.0;
+        hop = std::max (16, (int) std::lround (0.005 * sr));
+        win = std::max (hop * 2, (int) std::lround (0.030 * sr));
+        lookahead = (int) std::lround (lookaheadSeconds * sr);
+        dec = std::max (1, (int) std::lround (sr / 11025.0));
+        const size_t n = (size_t) (lookahead + win + 4 * hop + 64);
+        mono.assign ((size_t) win, 0.0f);
+        delayL.assign (n, 0.0f); delayR.assign (n, 0.0f);
+        target.assign (n, 1.0f); mask.assign (n, 0.0f);
+        frame.assign ((size_t) win, 0.0f); decimated.assign ((size_t) (win / dec + 1), 0.0f);
+        smoothCoef = std::exp (-1.0 / (0.006 * sr));             // 6 ms edges
+        hpCoef = std::exp (-2.0 * pi * 70.0 / sr);
+        historyStep = std::max (1, (int) std::lround (0.010 * sr));
+        bridgeFrames = std::max (1, (int) std::lround (0.03 * sr / hop));
+        reset();
+    }
+
+    void BreathControl::reset()
+    {
+        std::fill (mono.begin(), mono.end(), 0.0f);
+        std::fill (delayL.begin(), delayL.end(), 0.0f); std::fill (delayR.begin(), delayR.end(), 0.0f);
+        std::fill (target.begin(), target.end(), 1.0f); std::fill (mask.begin(), mask.end(), 0.0f);
+        written = 0; sinceHop = 0;
+        voiceLevel = -100.0; floorLevel = -90.0; voiceSeen = false;
+        voiceHist.assign (260, 0.0); floorHist.assign (260, 0.0);
+        runStart = lastCandEnd = lastWritten = -1; runFrames = gapFrames = 0; runLevelSum = 0; runConfirmed = false;
+        smoothGain = 1.0; smoothMask = 0.0; hpX = hpY = 0.0; historyCount = 0; historyMin = 0.0;
+        breathsFound = 0;
+    }
+
+    void BreathControl::writeTarget (long long from, long long to, double g, double m)
+    {
+        from = std::max (from, written - lookahead);              // the output has not read these yet
+        for (long long i = from; i < to; ++i) { target[ix (i)] = (float) g; mask[ix (i)] = (float) m; }
+    }
+
+    // periodicity of the last window (normalised autocorrelation, 70..800 Hz on a ~11 kHz copy) and the sibilant
+    // measure of the offline detector: energy per Hz above 2 kHz against below it, in dB ("s" / "sh": 8 dB or more)
+    bool BreathControl::frameVoiced (double& highLowDb)
+    {
+        const double k = 1.0 - std::exp (-2.0 * pi * 2000.0 / sr);
+        double l1 = 0, l2 = 0, el = 0, eh = 0;
+        for (int i = 0; i < win; ++i)
+        {
+            const double x = frame[(size_t) i];
+            l1 += k * (x - l1); l2 += k * (l1 - l2);              // 2-pole low-pass at 2 kHz
+            el += l2 * l2; eh += (x - l2) * (x - l2);
+        }
+        highLowDb = 10.0 * std::log10 ((eh / (sr * 0.5 - 2000.0) + 1e-20) / (el / 1930.0 + 1e-20));
+        const int nd = win / dec;
+        for (int k = 0; k < nd; ++k)
+        {
+            double s = 0; for (int j = 0; j < dec; ++j) s += frame[(size_t) (k * dec + j)];
+            decimated[(size_t) k] = (float) (s / dec);
+        }
+        const double dsr = sr / dec;
+        const int lo = std::max (2, (int) (dsr / 800.0)), hi = std::min (nd / 2, (int) (dsr / 70.0));
+        double best = 0;
+        for (int lag = lo; lag <= hi; ++lag)
+        {
+            double xy = 0, xx = 0, yy = 0;
+            for (int k = 0; k + lag < nd; ++k)
+            {
+                const double a = decimated[(size_t) k], b = decimated[(size_t) (k + lag)];
+                xy += a * b; xx += a * a; yy += b * b;
+            }
+            if (xx > 0 && yy > 0) best = std::max (best, xy / std::sqrt (xx * yy));
+        }
+        const double need = 0.75 - 0.35 * std::clamp (settings.sensitivity, 0.0, 1.0);   // 0.5 -> 0.575
+        return best > need;
+    }
+
+    void BreathControl::analyseFrame()
+    {
+        // the window = the last `win` input samples; its label goes to the middle hop
+        const size_t w = (size_t) win, start = (size_t) (written % (long long) w);
+        for (size_t i = 0; i < w; ++i) frame[i] = mono[(start + i) % w];
+        double p = 0; for (auto v : frame) p += (double) v * v;
+        const double lvl = toDb (p / (double) w);
+        levelDb = (float) lvl;
+        double bright = 0;
+        // a pitch found far under the singing (35 dB or more) is a breath's or the room's hum, not a sung note
+        const bool periodic = frameVoiced (bright);
+        const bool voiced = periodic && lvl > (voiceSeen ? voiceLevel - 35.0 : -60.0);
+        const long long b = written - win / 2 + hop / 2, a = b - hop;
+
+        // the song's levels, as the offline detector takes them, from what has been heard (slowly forgotten, ~60 s):
+        // the floor = the quiet tenth of the unsung frames (digital silence left out), the voice = the median sung frame
+        addToHistogram (voiced ? voiceHist : floorHist, lvl);
+        voiceSeen = voiceWeight() >= 1.0 / (hop / sr);                // a second of singing heard
+        if (voiceSeen) voiceLevel = percentile (voiceHist, 0.5);
+        floorLevel = percentile (floorHist, 0.1, -90.0);
+        // a vocal with nothing but silence between its phrases has no room to measure (its quiet tenth would be the
+        // breaths themselves): the floor is then taken as 40 dB under the singing
+        if (voiceSeen) floorLevel = std::min (floorLevel, voiceLevel - 40.0);
+        voiceDb = (float) voiceLevel;
+
+        const bool sibilant = bright >= 8.0;
+        const bool cand = voiceSeen && ! voiced && ! sibilant && lvl >= floorLevel + aboveFloorDb;
+        if (cand && runStart == -2) return;                          // a run that went on too long: wait for a break
+        if (cand)
+        {
+            if (runStart < 0) { runStart = a; runFrames = 0; runLevelSum = 0; runConfirmed = false; lastWritten = a; }
+            ++runFrames; gapFrames = 0; runLevelSum += lvl; lastCandEnd = b;
+            const double below = voiceLevel - runLevelSum / runFrames;
+            const double gDb = std::max (-settings.maxCutDb, std::min (0.0, below - settings.underDb));
+            const double g = std::pow (10.0, gDb / 20.0);
+            if ((double) (b - runStart) > maxBreathSeconds * sr)
+            {
+                // not a breath (a breath is under 0.9 s): what is already set stays, nothing more is taken down
+                runStart = -2; runConfirmed = false; inBreath = false;
+                return;
+            }
+            if (! runConfirmed && (double) (b - runStart) >= minBreathSeconds * sr && below >= minBelowVoiceDb)
+            {
+                runConfirmed = true; breathsFound = breathsFound + 1;
+                writeTarget (runStart, b, g, 1.0);                 // back-filled from the breath's start
+            }
+            else if (runConfirmed) writeTarget (runStart, b, g, 1.0);   // the whole run follows its running mean
+            inBreath = runConfirmed;
+        }
+        else if (runStart != -1)
+        {
+            ++gapFrames;
+            if (runStart == -2) { runStart = -1; return; }
+            if (voiced || sibilant || gapFrames > bridgeFrames)
+            {
+                // the run is over; the frames just before a sung onset go back to 1 (the window overlaps the onset)
+                if (runConfirmed) writeTarget (std::max (runStart, lastCandEnd - (voiced ? 2 * hop : 0)), b, 1.0, 0.0);
+                runStart = -1; runConfirmed = false; inBreath = false;
+            }
+            else if (runConfirmed) writeTarget (lastCandEnd, b, target[ix (lastCandEnd - 1)], 1.0);
+        }
+    }
+
+    void BreathControl::addToHistogram (std::vector<double>& h, double db)
+    {
+        const double forget = std::exp (-(double) hop / sr / 60.0);
+        for (auto& v : h) v *= forget;
+        if (db < -100.0) return;                                      // digital silence / an edited-out gap
+        h[(size_t) std::clamp ((int) ((db + 130.0) * 2.0), 0, (int) h.size() - 1)] += 1.0;
+    }
+
+    double BreathControl::percentile (const std::vector<double>& h, double q, double empty) const
+    {
+        double t = 0; for (auto v : h) t += v;
+        if (t <= 0) return empty;
+        double c = 0;
+        for (size_t i = 0; i < h.size(); ++i) { c += h[i]; if (c >= q * t) return -130.0 + ((double) i + 0.5) / 2.0; }
+        return 0.0;
+    }
+
+    double BreathControl::voiceWeight() const { double t = 0; for (auto v : voiceHist) t += v; return t; }
+
+    void BreathControl::process (float* const* ch, int numChannels, int numSamples)
+    {
+        if (numChannels <= 0 || ch == nullptr || target.empty()) return;
+        const bool stereo = numChannels > 1;
+        const double c = smoothCoef;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float l = ch[0][i], r = stereo ? ch[1][i] : l;
+            // mono, high-passed at 70 Hz (rumble is not a breath)
+            const double x = 0.5 * ((double) l + r);
+            hpY = hpCoef * (hpY + x - hpX); hpX = x;
+            mono[(size_t) (written % (long long) win)] = (float) hpY;
+            delayL[ix (written)] = l; delayR[ix (written)] = r;
+            ++written;
+            if (++sinceHop >= hop) { sinceHop = 0; if (written >= win) analyseFrame(); }
+
+            const long long o = written - 1 - lookahead;           // the sample that goes out now
+            double g = 1.0, m = 0.0, ol = 0.0, orr = 0.0;
+            if (o >= 0)
+            {
+                const size_t k = ix (o);
+                g = target[k]; m = mask[k]; ol = delayL[k]; orr = delayR[k];
+                target[k] = 1.0f; mask[k] = 0.0f;                    // the slot is reused later
+            }
+            smoothGain = g + c * (smoothGain - g);
+            smoothMask = m + c * (smoothMask - m);
+            const double a = settings.listen ? smoothMask : smoothGain;
+            ch[0][i] = (float) (ol * a);
+            if (stereo) ch[1][i] = (float) (orr * a);
+            historyMin = std::min (historyMin, 20.0 * std::log10 (std::max (smoothGain, 1e-6)));
+            if (++historyCount >= historyStep)
+            {
+                const int p = historyPos.load();
+                history[p].store ((float) historyMin);
+                historyPos.store ((p + 1) % historySize);
+                historyCount = 0; historyMin = 0.0;
+            }
+        }
+        for (int c2 = 2; c2 < numChannels; ++c2) for (int i = 0; i < numSamples; ++i) ch[c2][i] = 0.0f;
+        gainDb = (float) (20.0 * std::log10 (std::max (smoothGain, 1e-6)));
+    }
+}

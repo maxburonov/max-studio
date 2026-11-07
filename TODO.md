@@ -356,7 +356,8 @@
 155. [x] Send balandligi: boshqa DAW'da reverb send -20 dB baland eshitilardi, bizda -12 dB da ham kam (reverb va delay mix 100%). Send yo'lini o'lchash (mono/stereo manba), Max Verb wet darajasi, sababni topib tuzatish.
 154. [x] Plagin oynasi shapkasi plagin kengligiga moslashsin (ixcham); View menyusida Scroll in Play kabi yoqilgan/o'chiqligi ko'rinmaydigan joylar (belgi) — hammasini tuzatish.
 167. [~] Nafas: butun trek bo'yicha bitta buyruq (o'ng tugma > Breaths) — qilindi; inspector surgichi — qoldi.
-168. [ ] Nafas modeli: ko'proq quloq belgilari kerak (150-200 ta), keyin qayta o'qitish; Max Breath plagini (maket keyin).
+168. [ ] Nafas modeli: ko'proq quloq belgilari kerak (150-200 ta), keyin qayta o'qitish.
+169. [~] Max Breath plagini (real vaqtda nafasni ovozga nisbatan pasaytirish): yadro mspitch::BreathControl, ichki plagin, oddiy oyna — qilindi; dizayn oynasi (maket keyin) — qoldi.
 153. [ ] (3-qism: strelkalar ±1/±3 dB, 'har nafas ovozdan N dB past' tekislash; 035 siz qayta o'qitildi. 2-qism bajarildi: 40 vokal tahlili, model o'qitildi, ilovaga qurildi; inson belgilari bilan aniqlik tekshiruvi qoldi) Nafas nazorati (Breath Control): aniqlash (qoida -> foydalanuvchi vokallarida o'qitilgan model, faqat uning vokallari), F7 Breath, hech qachon to'liq o'chirmaydi (eng ko'pi -24 dB), yumshoq o'tish, tabiiylik.
 152. [x] Render: MP3 jim xato beradi (fayl chiqmaydi) -> LAME 4.0 (LGPL, foydalanuvchi bergan) ilova ichida libmp3lame.dylib sifatida; xato bo'lsa WAV saqlanadi, xabar ko'rsatiladi.
 151. [ ] Pitch: Reference Singer (TZ FR-5.3/5.4/5.5; 15.3 #5 DTW) — reference audio import, pYIN, DTW bilan vaqt/ibora moslash, reference egri kanvasda, nota markazlari farqi, shubhali joylarni foydalanuvchi tasdiqlaydi, yaqinlashish darajasi 0-100% faqat tanlangan notalarga. Foydalanuvchi: jadval bo'yicha — 2b, 2c, 2d dan keyin.

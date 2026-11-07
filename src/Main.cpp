@@ -2063,6 +2063,35 @@ public:
                             }
                             Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
                         }
+                if (shot.contains ("mbwin"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxBreathPlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (auto* b = dynamic_cast<MaxBreathPlugin*> (pl.get()))
+                            {
+                                // sung phrases with breaths between them, so the window shows a picture
+                                auto& core = b->getCore(); core.set (b->settings()); core.prepare (44100.0, 512);
+                                Random rnd (5); double lp = 0, ph = 0;
+                                std::vector<float> l (512), r (512);
+                                for (int blk = 0; blk < 44100 * 7 / 512; ++blk)
+                                {
+                                    for (int i = 0; i < 512; ++i)
+                                    {
+                                        const double t = (blk * 512 + i) / 44100.0, c = std::fmod (t, 1.75);
+                                        double v = 0;
+                                        if (t < 0.3) v = 0.0;
+                                        else if (c < 1.3) { ph += 2 * MathConstants<double>::pi * 210.0 / 44100.0; for (int k = 1; k <= 16; ++k) v += std::sin (k * ph) / k; v *= 0.25; }
+                                        else if (c < 1.7) { lp += 0.25 * (rnd.nextDouble() * 2 - 1 - lp); v = lp * 0.12; }
+                                        v += (rnd.nextDouble() * 2 - 1) * 0.0003;            // the room
+                                        l[(size_t) i] = r[(size_t) i] = (float) v;
+                                    }
+                                    float* ch[2] = { l.data(), r.data() };
+                                    core.process (ch, 2, 512);
+                                }
+                            }
+                            Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
+                        }
                 if (shot.contains ("mcwin"))
                     if (auto at = project.selectedAudioTrack())
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxCompPlugin::xmlTypeName, {}))

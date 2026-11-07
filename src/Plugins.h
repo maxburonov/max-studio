@@ -5,6 +5,7 @@
 #include "ChannelEQ.h"
 #include "MaxVerb.h"
 #include "MaxComp.h"
+#include "MaxBreath.h"
 #include "MaxRemix.h"
 #include "MaxSampler.h"
 
