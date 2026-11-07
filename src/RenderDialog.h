@@ -811,7 +811,13 @@ public:
     }
 
     // UI test: name + render
-    void debugRun (const String& name) { nameEd.setText (name, true); renderB.triggerClick(); }
+    void debugRun (const String& name)
+    {
+        // (test hook) the source and the format can be chosen by environment: MAXSTUDIO_RENDER_SRC / _FMT = item index
+        auto pick = [] (ComboBox& b, const char* env) { auto v = SystemStats::getEnvironmentVariable (env, {}); if (v.isNotEmpty()) b.setSelectedItemIndex (v.getIntValue(), sendNotificationSync); };
+        pick (sourceBox, "MAXSTUDIO_RENDER_SRC"); pick (formatBox, "MAXSTUDIO_RENDER_FMT"); pick (chanBox, "MAXSTUDIO_RENDER_CH");
+        nameEd.setText (name, true); renderB.triggerClick();
+    }
 
 private:
     Project& project;
@@ -1053,9 +1059,12 @@ private:
         int done = 0;
         lastError.clear();
         File last;
-        // the settings window goes away as soon as the render window comes up (it comes back only if nothing was rendered)
-        auto* settingsWindow = findParentComponentOfClass<DialogWindow>();
-        if (settingsWindow != nullptr) settingsWindow->setVisible (false);
+        // the settings window goes away as soon as the render window comes up (it comes back only if nothing was rendered).
+        // It is made see-through, not hidden: a hidden modal window is dismissed and deleted while the render runs its
+        // own message loop, and then this dialog would be gone under our feet (the crash after the first file).
+        Component::SafePointer<RenderDialog> self (this);
+        Component::SafePointer<DialogWindow> settingsWindow (findParentComponentOfClass<DialogWindow>());
+        if (settingsWindow != nullptr) { settingsWindow->setAlpha (0.0f); settingsWindow->setInterceptsMouseClicks (false, false); }
         for (auto& j : js)
         {
             auto base = fileNameFor (j.trackName, j.regionName);
@@ -1109,6 +1118,7 @@ private:
             if (status) status ("Rendering " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
             String err;
             auto out = RenderView::render (p, err, false);      // (the render window closes by itself when it is done)
+            if (self == nullptr) return;                           // (the dialog was closed meanwhile: stop safely)
             if (! out.existsAsFile())
             {
                 lastError = err;
@@ -1164,7 +1174,7 @@ private:
                                               lastError + "\n\nDetails: " + Settings::appDataDir().getChildFile ("render.log").getFullPathName());
         if (done > 0 && revealT.getToggleState()) (done == 1 ? last : folder).revealToUser();
         if (done > 0) close();
-        else if (settingsWindow != nullptr) settingsWindow->setVisible (true);
+        else if (settingsWindow != nullptr) { settingsWindow->setAlpha (1.0f); settingsWindow->setInterceptsMouseClicks (true, true); }
     }
 
     void addToProject (const File& f, te::TimePosition at, const String& name)

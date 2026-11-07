@@ -59,6 +59,8 @@ public:
         patterns = nullptr;
         selectedTrack = nullptr;   // must let go of the track before the edit goes (else its clips outlive the edit)
         lockFile.deleteFile();     // a clean quit: never offer recovery for it next time
+        waitForWrites();
+        recoveryFile().deleteFile();
         MaxUIBehaviour::focusedEdit = nullptr;
         // A Quick Look render job (the sound made after a save) keeps a play graph that holds the edit's tracks, and the
         // engine deletes such jobs only in ~Engine - after the edit was gone: quitting after a save crashed (10:58,
@@ -133,7 +135,24 @@ public:
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
         if (! id.isValid()) id = te::ProjectItemID::createNewID (te::ProjectID {});
         return te::Edit::createEdit (te::Edit::Options { engine, state, id, liveRole, nullptr,
-                                                          te::Edit::getDefaultNumUndoLevels(), [f] { return f; }, {} });
+                                                          te::Edit::getDefaultNumUndoLevels(), retrieverFor (f), {} });
+    }
+    // The file the edit's relative audio paths (and %projectdir% for recordings) are made from. It is held in a shared
+    // cell that Save As moves along, so a new project saved somewhere keeps finding its audio (it used to stay the
+    // temporary "untitled" file forever: collected audio was written relative to it and lost on reopening).
+    std::function<File()> retrieverFor (const File& f)
+    {
+        nextRef = std::make_shared<File> (f);
+        auto h = nextRef;
+        return [h] { return *h; };
+    }
+    std::shared_ptr<File> nextRef, editRef;
+    // the base written into every saved copy, so a backup or the recovery copy can be opened against the right folder
+    static inline const Identifier baseFileID { "maxBaseFile" };
+    static File baseFileOf (const ValueTree& state)
+    {
+        const auto b = state[baseFileID].toString();
+        return b.isNotEmpty() && File::isAbsolutePath (b) ? File (b) : File();
     }
 
     std::unique_ptr<te::Edit> loadLive (const File& f)
@@ -149,7 +168,7 @@ public:
         {
             auto id = te::ProjectItemID::createNewID (te::ProjectID {});
             setEdit (te::Edit::createEdit (te::Edit::Options { engine, te::loadEditFromFile (engine, File(), id), id, liveRole, nullptr,
-                                                               te::Edit::getDefaultNumUndoLevels(), [tmp] { return tmp; }, {} }), {});
+                                                               te::Edit::getDefaultNumUndoLevels(), retrieverFor (tmp), {} }), {});
         }
         {
             // the defaults for new projects (Settings > General)
@@ -235,8 +254,11 @@ public:
         auto removed = stripExternalPlugins (state);
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
         if (! id.isValid()) id = te::ProjectItemID::createNewID (te::ProjectID{});
+        // (a recovery copy or a backup: its audio paths are relative to the project it came from)
+        const bool isCopy = f == recoveryFile() || f.getParentDirectory().getFileName() == "Backups";
+        const auto base = isCopy && baseFileOf (state).existsAsFile() ? baseFileOf (state) : f;
         auto newEdit = te::Edit::createEdit (te::Edit::Options { engine, state, id, liveRole, nullptr,
-                                                                  te::Edit::getDefaultNumUndoLevels(), [f] { return f; }, {} });
+                                                                  te::Edit::getDefaultNumUndoLevels(), retrieverFor (base), {} });
         if (newEdit == nullptr) return -1;
         setEdit (std::move (newEdit), keepAs);
         edit->markAsChanged();
@@ -295,7 +317,11 @@ public:
     bool restoreBackup (const File& backup)
     {
         auto original = file;
-        auto newEdit = loadLive (backup);
+        waitForWrites();
+        auto state = te::loadEditFromFile (engine, backup, te::ProjectItemID {});
+        // its audio paths are relative to the project it was made from (not to the Backups folder it sits in)
+        const auto base = original.existsAsFile() ? original : (baseFileOf (state).existsAsFile() ? baseFileOf (state) : backup);
+        auto newEdit = makeEdit (state, base);
         if (newEdit == nullptr) return false;
         setEdit (std::move (newEdit), original);
         edit->markAsChanged();
@@ -312,6 +338,7 @@ public:
         const auto t0 = Time::getMillisecondCounterHiRes();
         edit->flushState();
         auto copy = edit->state.createCopy();
+        if (editRef != nullptr) copy.setProperty (baseFileID, editRef->getFullPathName(), nullptr);
         if (markAsSaved) markSaved();
         lastMessageThreadSaveMs = Time::getMillisecondCounterHiRes() - t0;
         ++writesPending;
@@ -563,7 +590,24 @@ public:
     {
         auto target = f.withFileExtension ("maxs");
         target.getParentDirectory().createDirectory();
-        if (! writeTo (target, true, takePreview())) return false;
+        // the clips' audio paths: found from the old place, written again from the new one (relative inside the
+        // project folder, absolute outside it); then recordings and collected audio go to the new folder too
+        const auto oldBase = editRef != nullptr ? *editRef : file;
+        std::vector<std::pair<te::WaveAudioClip*, File>> sources;
+        for (auto t : te::getAudioTracks (*edit))
+            for (auto c : t->getClips())
+                if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
+                    if (auto af = w->getSourceFileReference().getFile(); af != File()) sources.push_back ({ w, af });
+        if (editRef != nullptr) *editRef = target;
+        for (auto& [w, af] : sources)
+            w->state.setProperty (te::IDs::source, te::SourceFileReference::findPathFromFile (*edit, af, af.isAChildOf (target.getParentDirectory())), nullptr);
+        if (! writeTo (target, true, takePreview()))
+        {
+            if (editRef != nullptr) *editRef = oldBase;
+            for (auto& [w, af] : sources)
+                w->state.setProperty (te::IDs::source, te::SourceFileReference::findPathFromFile (*edit, af, af.isAChildOf (oldBase.getParentDirectory())), nullptr);
+            return false;
+        }
         file = target;
         tidyPeaks();
         queueQuickLookAudio (file);
@@ -636,6 +680,33 @@ public:
         writeInBackground (recoveryFile(), false);
         pruneBackups (backupDirForProject(), jlimit (1, 500, Settings::get().getIntValue ("backups.keep", 50)));
     }
+
+    // Restore after a crash: the recovery copy opened against the folder it was made from, saved back to its own
+    // project (an untitled session stays untitled) - never to the hidden recovery file itself
+    File recoveryProject() const
+    {
+        auto st = te::loadEditFromFile (const_cast<te::Engine&> (engine), recoveryFile(), te::ProjectItemID {});
+        auto b = baseFileOf (st);
+        return b.existsAsFile() && ! b.isAChildOf (const_cast<te::Engine&> (engine).getTemporaryFileManager().getTempDirectory()) ? b : File();
+    }
+    bool openRecovery()
+    {
+        const auto rf = recoveryFile();
+        if (! rf.existsAsFile()) return false;
+        waitForWrites();
+        auto state = te::loadEditFromFile (engine, rf, te::ProjectItemID {});
+        if (! state.isValid()) return false;
+        const auto base = baseFileOf (state).existsAsFile() ? baseFileOf (state) : rf;
+        const auto keepAs = recoveryProject();
+        auto newEdit = makeEdit (state, base);
+        if (newEdit == nullptr) return false;
+        setEdit (std::move (newEdit), keepAs);
+        edit->markAsChanged();
+        sendChangeMessage();
+        return true;
+    }
+
+    void writeRecoveryNow() { writeInBackground (recoveryFile(), false); }
 
     // Recovery: a lock file that survives only when the app crashed
     File recoveryFile() const           { return Settings::appDataDir().getChildFile ("recovery.maxs"); }
@@ -714,6 +785,7 @@ private:
 
     void setEdit (std::unique_ptr<te::Edit> newEdit, const File& f)
     {
+        editRef = nextRef;
         if (edit != nullptr)
         {
             edit->getTransport().stop (false, true);
@@ -990,6 +1062,7 @@ private:
     {
         if (edit == nullptr) return false;
         edit->flushState();
+        if (editRef != nullptr) edit->state.setProperty (baseFileID, editRef->getFullPathName(), nullptr);
         bool ok = false;
         if (preview.picture.isValid())
         {

@@ -2247,6 +2247,45 @@ public:
                 });
                 // (in a message of its own: the renders below run the message loop, and a timer's lambda would be deleted
                 // under them when its timer fires again)
+                if (shot.contains ("filetest")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this]
+                {
+                    // project files: a new project with outside audio, Save As (collect on), reopen, a backup, the recovery copy
+                    int fails = 0;
+                    auto check = [&] (const String& what, bool ok, const String& detail = {}) { std::cout << "FILETEST " << (ok ? "PASS " : "FAIL ") << what << (detail.isNotEmpty() ? " (" + detail + ")" : String()) << std::endl; if (! ok) ++fails; };
+                    auto src = File::getSpecialLocation (File::tempDirectory).getChildFile ("filetest_src.wav");
+                    {
+                        AudioBuffer<float> b (2, 44100); for (int i = 0; i < b.getNumSamples(); ++i) { const float v = 0.3f * std::sin (6.2831853f * 440.0f * (float) i / 44100.0f); b.setSample (0, i, v); b.setSample (1, i, v); }
+                        src.deleteFile(); WavAudioFormat wf;
+                        if (auto os = src.createOutputStream()) if (std::unique_ptr<AudioFormatWriter> w (wf.createWriterFor (os.release(), 44100, 2, 24, {}, 0)); w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    auto clipFile = [this] { for (auto t : te::getAudioTracks (project.getEdit())) for (auto c : t->getClips()) if (auto w = dynamic_cast<te::WaveAudioClip*> (c)) return w->getSourceFileReference().getFile(); return File(); };
+                    project.newProject (false);
+                    if (auto t = te::getAudioTracks (project.getEdit())[0]) t->insertWaveClip ("src", src, { { te::TimePosition(), te::TimeDuration::fromSeconds (1.0) }, {} }, false);
+                    const auto dir = Settings::projectsDir().getChildFile ("filetest"); dir.deleteRecursively();
+                    const auto pf = dir.getChildFile ("filetest.maxs");
+                    Settings::get().setValue ("project.collect", true);
+                    check ("save as", project.saveAs (pf));
+                    const int n = collectOnSave(); project.save(); project.waitForWrites();
+                    check ("collected", n == 1 && dir.getChildFile ("Audio/filetest_src.wav").existsAsFile(), String (n));
+                    check ("clip points into the project", clipFile().isAChildOf (dir), clipFile().getFullPathName());
+                    check ("reopen finds the audio", project.openProject (pf) && clipFile().existsAsFile(), clipFile().getFullPathName());
+                    // a backup, opened from its Backups folder
+                    project.backupNow(); project.waitForWrites();
+                    auto bks = dir.getChildFile ("Backups").findChildFiles (File::findFiles, false, "*.maxs");
+                    check ("backup written", bks.size() > 0);
+                    if (bks.size() > 0) check ("backup restore finds the audio", project.restoreBackup (bks[0]) && clipFile().existsAsFile() && project.getFile() == pf, clipFile().getFullPathName());
+                    // the recovery copy: restored against its project, saved back to the project (not to the hidden copy)
+                    project.openProject (pf);
+                    project.getEdit().markAsChanged();
+                    project.writeRecoveryNow(); project.waitForWrites();
+                    check ("recovery belongs to the project", project.recoveryProject() == pf, project.recoveryProject().getFullPathName());
+                    check ("recovery restore finds the audio", project.openRecovery() && clipFile().existsAsFile(), clipFile().getFullPathName());
+                    check ("recovery saves to the project", project.getFile() == pf, project.getFile().getFullPathName());
+                    std::cout << "FILETEST DONE failed=" << fails << std::endl;
+                    JUCEApplication::getInstance()->setApplicationReturnValue (fails == 0 ? 0 : 1);
+                    Timer::callAfterDelay (300, [] { JUCEApplication::getInstance()->quit(); });
+                    Thread::launch ([code = fails == 0 ? 0 : 1] { Thread::sleep (20000); std::fflush (nullptr); std::_Exit (code); });
+                }); });
                 if (shot.contains ("feattest")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this]
                 {
                     // the new features inside the real engine (rendered offline), and the Browser / track actions
@@ -7139,14 +7178,30 @@ public:
             auto dir = f.getParentDirectory();
             if (dir.getFileName() != f.getFileNameWithoutExtension())
                 dir = dir.getChildFile (f.getFileNameWithoutExtension());
-            dir.createDirectory();
-            if (project.saveAs (dir.getChildFile (f.getFileName()).withFileExtension ("maxs")))
+            const auto target = dir.getChildFile (f.getFileName()).withFileExtension ("maxs");
+            auto doIt = [this, dir, target, then]
             {
-                const int n = collectOnSave();
-                if (n > 0) project.save();
-                setStatus (n > 0 ? "Saved (" + String (n) + " file" + (n == 1 ? "" : "s") + " collected into the project folder)" : String ("Saved"));
-                if (then) then();
+                dir.createDirectory();
+                if (project.saveAs (target))
+                {
+                    const int n = collectOnSave();
+                    if (n > 0) project.save();
+                    setStatus (n > 0 ? "Saved (" + String (n) + " file" + (n == 1 ? "" : "s") + " collected into the project folder)" : String ("Saved"));
+                    if (then) then();
+                }
+            };
+            // the chooser only warned about the name typed - the project goes into its own folder, so the file actually
+            // written may be another one: ask before replacing it (unless it is this very project)
+            if (target.existsAsFile() && target != project.getFile())
+            {
+                AlertWindow::showOkCancelBox (MessageBoxIconType::WarningIcon, "Replace project?",
+                                              "A project called \"" + target.getFileNameWithoutExtension() + "\" already exists in\n" + dir.getFullPathName()
+                                                + "\n\nReplacing it overwrites that project.",
+                                              "Replace", "Cancel", nullptr,
+                                              ModalCallbackFunction::create ([doIt] (int r) { if (r == 1) doIt(); }));
+                return;
             }
+            doIt();
         });
     }
 
@@ -8902,8 +8957,10 @@ public:
                     "Restore", "Safe mode", "Start fresh", nullptr,
                     ModalCallbackFunction::create ([this, f] (int r)
                     {
-                        if (r == 1) project->openProject (f);
-                        if (r == 2) project->openProjectSafe (f, f);
+                        // (the recovery copy is opened against its own project, and saves go back to that project)
+                        const bool isRecovery = f == project->recoveryFile();
+                        if (r == 1) { if (isRecovery) project->openRecovery(); else project->openProject (f); }
+                        if (r == 2) project->openProjectSafe (f, isRecovery ? project->recoveryProject() : f);
                     }));
         }
 
