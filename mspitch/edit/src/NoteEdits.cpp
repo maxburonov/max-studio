@@ -176,6 +176,39 @@ namespace mspitch
         return out;
     }
 
+    double NoteEdits::sibilantGain (const Sibilant& sb) const
+    {
+        for (auto& e : sibilants) if (e.firstFrame == sb.firstFrame) return e.gainDb;
+        return 0.0;
+    }
+
+    void NoteEdits::setSibilantGain (const Sibilant& sb, double gainDb)
+    {
+        auto it = std::find_if (sibilants.begin(), sibilants.end(), [&] (auto& x) { return x.firstFrame == sb.firstFrame; });
+        if (std::abs (gainDb) < 1e-9) { if (it != sibilants.end()) sibilants.erase (it); return; }
+        if (it != sibilants.end()) it->gainDb = gainDb; else sibilants.push_back ({ sb.firstFrame, gainDb });
+    }
+
+    void NoteEdits::applySibilants (EditedCurve& c, const SibilantTrack& sib, double hop) const
+    {
+        (void) hop;
+        for (auto& sb : sib.segments)
+        {
+            const double g = sibilantGain (sb);
+            if (std::abs (g) < 1e-9) continue;
+            for (int f = sb.firstFrame; f <= sb.lastFrame && f < (int) c.gainDb.size(); ++f) c.gainDb[(size_t) f] = g;
+        }
+    }
+
+    std::vector<bool> NoteEdits::protectedFrames (const SibilantTrack& sib, size_t frames, double hop, double pad)
+    {
+        std::vector<bool> p (frames, false);
+        const int d = hop > 0 ? (int) std::lround (pad / hop) : 0;
+        for (auto& sb : sib.segments)
+            for (int f = std::max (0, sb.firstFrame - d); f <= std::min ((int) frames - 1, sb.lastFrame + d); ++f) p[(size_t) f] = true;
+        return p;
+    }
+
     void NoteEdits::correctPitch (const std::vector<Note>& notes, double cc, double drift, const std::vector<int>& only, const EditParams& p)
     {
         for (int i = 0; i < (int) notes.size(); ++i)
@@ -197,6 +230,11 @@ namespace mspitch
         for (auto& e : edits)
             j["notes"].push_back ({ { "first", e.firstFrame }, { "shift", e.shiftCents }, { "cc", e.centerCorrection },
                                     { "drift", e.driftPreserve }, { "orn", e.ornamentPreserve }, { "formant", e.formantCents }, { "gain", e.gainDb }, { "transition", e.transition } });
+        if (! sibilants.empty())
+        {
+            j["sibilants"] = nlohmann::json::array();
+            for (auto& e : sibilants) j["sibilants"].push_back ({ { "first", e.firstFrame }, { "gain", e.gainDb } });
+        }
         return j.dump();
     }
 
@@ -216,6 +254,12 @@ namespace mspitch
                 e.formantCents = x.value ("formant", 0.0); e.gainDb = x.value ("gain", 0.0);
                 e.transition = std::clamp (x.value ("transition", 1.0), 0.25, 4.0);
                 if (e.firstFrame >= 0) out.set (e);
+            }
+        if (j.contains ("sibilants") && j["sibilants"].is_array())
+            for (auto& x : j["sibilants"])
+            {
+                SibilantEdit e { x.value ("first", -1), std::clamp (x.value ("gain", 0.0), -60.0, 24.0) };
+                if (e.firstFrame >= 0 && std::abs (e.gainDb) > 1e-9) out.sibilants.push_back (e);
             }
         return out;
     }

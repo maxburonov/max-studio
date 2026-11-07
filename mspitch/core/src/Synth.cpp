@@ -21,6 +21,12 @@ namespace mspitch
             return env / std::pow (1.0 + hz / 500.0, 0.9);
         }
 
+    }
+
+    double synthEnvelopeDb (double hz, double formantShift) { return 20.0 * std::log10 (vowelGain (hz, formantShift)); }
+
+    namespace
+    {
         double noteBasePitch (const SynthScore& s, int i, double t)
         {
             const auto& n = s.notes[(size_t) i];
@@ -116,6 +122,32 @@ namespace mspitch
             out.samples[k] = (float) v;
         }
 
+        // sibilants: white noise through a band-pass (two biquads), 8 ms fades, scaled to their RMS
+        std::mt19937 srng (s.seed * 7919u + 13u);
+        for (auto& sb : s.sibilants)
+        {
+            const size_t a = (size_t) std::max (0.0, sb.start * s.sampleRate), n = (size_t) (sb.duration * s.sampleRate);
+            if (n < 16 || a >= len) continue;
+            std::vector<double> x (n);
+            for (auto& v : x) v = gauss (srng);
+            const double fc = std::sqrt (sb.lowHz * sb.highHz), q = fc / std::max (100.0, sb.highHz - sb.lowHz);
+            const double w0 = 2.0 * 3.141592653589793 * std::min (fc, s.sampleRate * 0.45) / s.sampleRate, alpha = std::sin (w0) / (2.0 * q);
+            const double a0 = 1 + alpha, b0 = alpha / a0, b2 = -alpha / a0, a1 = -2 * std::cos (w0) / a0, a2 = (1 - alpha) / a0;
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+                for (auto& v : x) { const double y = b0 * v + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = v; y2 = y1; y1 = y; v = y; }
+            }
+            double rms = 0; for (double v : x) rms += v * v; rms = std::sqrt (rms / (double) n);
+            const double g = std::pow (10.0, sb.gainDb / 20.0) / std::max (1e-9, rms);
+            const size_t fadeN = (size_t) (0.008 * s.sampleRate);
+            for (size_t i = 0; i < n && a + i < len; ++i)
+            {
+                const double e = std::min ({ 1.0, (double) i / fadeN, (double) (n - 1 - i) / fadeN });
+                out.samples[a + i] += (float) (x[i] * g * e);
+            }
+        }
+
         if (truth != nullptr)
         {
             truth->hopSeconds = hop;
@@ -127,6 +159,9 @@ namespace mspitch
                 const double c = scorePitchAt (s, (double) f * hop, &ni);
                 if (ni >= 0) { truth->cents[f] = c; truth->voiced[f] = true; truth->noteIndex[f] = ni; }
             }
+            truth->sibilant.assign (frames, false);
+            for (auto& sb : s.sibilants)
+                for (size_t f = (size_t) std::max (0.0, std::ceil (sb.start / hop)); f < frames && (double) f * hop < sb.start + sb.duration; ++f) truth->sibilant[f] = true;
         }
         return out;
     }
@@ -275,6 +310,39 @@ namespace mspitch
             // a note after a gap cannot slide from the previous one
             for (size_t i = 1; i < s.notes.size(); ++i)
                 if (s.notes[i].start - (s.notes[i - 1].start + s.notes[i - 1].duration) > 0.001) s.notes[i].glideIn = 0.0;
+            return s;
+        }
+
+        SynthScore withSibilants (uint32_t seed, double sr)
+        {
+            // the phrases, with "s" / "sh" right before a note after a gap ("sa") and right after the last note of a
+            // phrase ("as"); levels -26 .. -14 dB RMS (the vowels are about -12 dB)
+            auto s = phrases (seed, sr);
+            s.name = "sibilants-" + std::to_string (seed);
+            std::mt19937 rng (seed * 31u + 5u);
+            std::uniform_real_distribution<double> u (0.0, 1.0);
+            auto add = [&] (double start, double dur)
+            {
+                SynthSibilant x;
+                x.start = start; x.duration = dur;
+                if (u (rng) < 0.6) { x.lowHz = 4500 + 1000 * u (rng); x.highHz = 9500 + 1500 * u (rng); x.label = "s"; }
+                else { x.lowHz = 2200 + 500 * u (rng); x.highHz = 5500 + 1000 * u (rng); x.label = "sh"; }
+                x.gainDb = -26 + 12 * u (rng);
+                s.sibilants.push_back (x);
+            };
+            for (size_t i = 0; i < s.notes.size(); ++i)
+            {
+                const double end = s.notes[i].start + s.notes[i].duration;
+                const double gap = i + 1 < s.notes.size() ? s.notes[i + 1].start - end : 0.5;
+                if (gap > 0.3)                                       // the end of a phrase: "...as", then the breath
+                    add (end, 0.07 + 0.08 * u (rng));
+                if (gap > 0.07 && i + 1 < s.notes.size())            // before the next note: "sa"
+                {
+                    const double d = std::min (gap - 0.01, 0.06 + 0.1 * u (rng));
+                    add (s.notes[i + 1].start - d, d);
+                }
+            }
+            if (! s.notes.empty()) add (std::max (0.0, s.notes[0].start - 0.12), 0.11);
             return s;
         }
 

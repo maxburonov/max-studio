@@ -9,10 +9,10 @@ working rules: `docs/pitch/PROMPT.md`, decisions: `CLAUDE.md` in the repository 
 | target | what | depends on |
 |---|---|---|
 | `mspitch_core` | units (Hz ↔ cents), mono signal, WAV I/O, synthetic test signals + ground truth JSON | std C++20, nlohmann/json |
-| `mspitch_analysis` | pYIN F0 + voicing (FFT difference function, beta threshold prior, HMM voicing, sparse Viterbi pitch), evaluation metrics | core, pocketfft |
+| `mspitch_analysis` | pYIN F0 + voicing (FFT difference function, beta threshold prior, HMM voicing, sparse Viterbi pitch), evaluation metrics, render quality (pitch error, level, formant error) | core, pocketfft |
 | `mspitch_tuning` | microtonal scales (any cents), nearest centre, root / transpose, JSON load / save | core |
 | `mspitch_edit` | non-destructive note edits (shift, Center Correction, Trajectory / drift, Ornament, formant, gain), the edited curve, Correct Pitch, JSON `mspitch-edits` | analysis, tuning |
-| `mspitch_dsp` | the pitch-shift interface (paths A and B arrive in stage 2) | core |
+| `mspitch_dsp` | the pitch-shift interface; path B = `PsolaShifter` (TD-PSOLA, formants kept, formant shift, level matched) | core, pocketfft |
 | `mspitch_ml` | the model interface (ONNX Runtime + CoreML in stage 2) | core |
 | `mspitch_tests` | Catch2 unit tests | all |
 | `mspitch_synth` | writes the synthetic test signals (WAV + JSON) | core |

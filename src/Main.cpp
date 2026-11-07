@@ -842,6 +842,9 @@ public:
                     { mspitch::SynthNote n; n.start = t; n.duration = d; n.cents = c; n.vibratoDepth = vib; n.vibratoRate = 5.6; n.glideIn = glide; s.notes.push_back (n); };
                     note (0.10, 0.55, 6204); note (0.70, 0.30, 6358); note (1.00, 0.20, 6392, 0, 0.03); note (1.20, 0.18, 6553, 0, 0.03); note (1.38, 0.30, 6383, 0, 0.03);
                     note (1.68, 0.62, 6232, 0, 0.22); note (2.41, 0.86, 6538, 46); note (3.58, 0.52, 6700); note (4.15, 0.80, 6846, 40);
+                    auto sib = [&s] (double t, double d, bool sh)
+                    { mspitch::SynthSibilant x; x.start = t; x.duration = d; x.gainDb = -22; if (sh) { x.lowHz = 2400; x.highHz = 6000; x.label = "sh"; } s.sibilants.push_back (x); };
+                    sib (0.652, 0.046, false); sib (2.31, 0.095, false); sib (3.30, 0.14, true); sib (4.96, 0.12, false);
                     auto sig = mspitch::synthesize (s);
                     auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("Max Pitch demo voice.wav");
                     mspitch::writeWav (f.getFullPathName().toStdString(), sig);
@@ -871,6 +874,35 @@ public:
                         std::printf ("PITCHEDIT notes=%d corrected=%d undo=%d redo=%d\n", n, (int) afterCorrect, (int) afterUndo, (int) afterRedo);
                         std::fflush (stdout);
                         if (shot.contains ("pitchvib")) pc.setTool (2);
+                        if (shot.contains ("pitchsib"))
+                        {
+                            audioEd.getPitchCanvas().sibilantsForTest (-6.0);
+                            std::printf ("PITCHSIB sibilants=%d\n", audioEd.getPitchCanvas().sibilantCount()); std::fflush (stdout);
+                        }
+                        if (shot.contains ("pitchrender"))
+                        {
+                            // stage 2b: the edits are rendered (path B) and the clip plays the render; A/B switches files
+                            auto* clipP = audioEd.getPitchCanvas().clipForTest();
+                            auto tries = std::make_shared<int> (0);
+                            auto poll = std::make_shared<std::function<void()>>();
+                            *poll = [this, clipP, tries, poll]
+                            {
+                                auto& pcv = audioEd.getPitchCanvas();
+                                if (! pcv.renderIdle() && ++*tries < 100) { Timer::callAfterDelay (100, *poll); return; }
+                                const auto playing = clipP->getOriginalFile();
+                                const auto orig = File (clipP->state.getProperty ("mspitchOriginal").toString());
+                                AudioFormatManager fm; fm.registerBasicFormats();
+                                std::unique_ptr<AudioFormatReader> a (fm.createReaderFor (orig)), b (fm.createReaderFor (playing));
+                                std::printf ("PITCHRENDER state='%s' playing='%s' original='%s' samples %lld / %lld\n", pcv.renderState().toRawUTF8(),
+                                             playing.getFileName().toRawUTF8(), orig.getFileName().toRawUTF8(), a ? (long long) a->lengthInSamples : -1LL, b ? (long long) b->lengthInSamples : -1LL);
+                                pcv.listenForTest (true);
+                                std::printf ("PITCHRENDER A/B original -> playing '%s'\n", clipP->getOriginalFile().getFileName().toRawUTF8());
+                                pcv.listenForTest (false);
+                                std::printf ("PITCHRENDER A/B edited -> playing '%s'\n", clipP->getOriginalFile().getFileName().toRawUTF8());
+                                std::fflush (stdout);
+                            };
+                            Timer::callAfterDelay (300, *poll);
+                        }
                         if (shot.contains ("pitchjoin")) { pc.selectNotes ({}); const int j = pc.moveJoinForTest (500.0, 1.6); if (j >= 0) pc.selectNotes ({ j + 1 }); std::printf ("PITCHJOIN join=%d\n", j); std::fflush (stdout); }
                     });
                 });

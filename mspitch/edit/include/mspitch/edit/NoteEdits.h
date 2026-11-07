@@ -18,6 +18,7 @@
 //
 // Uncertain notes (low confidence) are never changed by the automatic macros; a person can still edit them by hand.
 #include "mspitch/analysis/Notes.h"
+#include "mspitch/analysis/Sibilants.h"
 #include "mspitch/tuning/Scale.h"
 #include <optional>
 #include <string>
@@ -37,6 +38,13 @@ namespace mspitch
         double transition = 1.0;            // the transition INTO this note from a touching previous note: length x (0.25 .. 4)
 
         bool isIdentity() const;
+    };
+
+    // F8 Sibilant: one detected sibilant's own level (it is never pitch-shifted)
+    struct SibilantEdit
+    {
+        int firstFrame = -1;                // which detected sibilant (its first frame is its key)
+        double gainDb = 0.0;
     };
 
     struct EditParams
@@ -72,11 +80,19 @@ namespace mspitch
     {
     public:
         std::vector<NoteEdit> edits;        // only notes that were touched
+        std::vector<SibilantEdit> sibilants;    // only sibilants that were touched
 
         NoteEdit get (const Note& n) const;                 // the note's edit (identity if untouched)
         void set (const NoteEdit& e);                       // stores it (drops it again when it is identity)
-        void clear() { edits.clear(); }
-        bool empty() const { return edits.empty(); }
+        void clear() { edits.clear(); sibilants.clear(); }
+        bool empty() const { return edits.empty() && sibilants.empty(); }
+
+        double sibilantGain (const Sibilant& s) const;
+        void setSibilantGain (const Sibilant& s, double gainDb);
+        // the sibilants' levels into a rendered curve, and which frames the renderer must leave as they are
+        // (the sibilants, `padSeconds` wider on each side)
+        void applySibilants (EditedCurve& curve, const SibilantTrack& sib, double hopSeconds) const;
+        static std::vector<bool> protectedFrames (const SibilantTrack& sib, size_t frames, double hopSeconds, double padSeconds = 0.005);
 
         // the centre after the edit (what the blob shows)
         double editedCentre (const Note& n, const Scale& scale) const;

@@ -11,6 +11,8 @@
 #include "mspitch/analysis/PYin.h"
 #include "mspitch/analysis/Notes.h"
 #include "mspitch/edit/NoteEdits.h"
+#include "mspitch/analysis/Sibilants.h"
+#include "mspitch/dsp/PitchShifter.h"
 #include <set>
 #include "mspitch/core/Units.h"
 #include "mspitch/tuning/Scale.h"
@@ -82,6 +84,7 @@ public:
     ~PitchCanvas() override
     {
         if (job != nullptr) job->cancel = true;
+        if (render != nullptr) render->cancel = true;
         if (clip != nullptr) clip->state.removeListener (this);
     }
 
@@ -89,8 +92,9 @@ public:
     {
         if (c == clip.get()) return;
         if (clip != nullptr) clip->state.removeListener (this);
+        if (render != nullptr) { render->cancel = true; render = nullptr; }
         clip = c;
-        selection.clear(); hoverNote = -1;
+        selection.clear(); selSib.clear(); hoverNote = -1; hoverSib = -1;
         if (clip != nullptr) clip->state.addListener (this);
         restoreScale();
         startAnalysis();
@@ -100,7 +104,7 @@ public:
 
     // ---- tools (F1 - F12; stage 2a: Select, Pitch, Vibrato, Drift)
     enum Tool { selectTool = 0, pitchTool, vibratoTool, driftTool, formantTool, gainTool, fadeTool, sibilantTool, timingTool, attackTool, splitTool, aiTool };
-    void setTool (int t) { if (t >= 0 && t <= driftTool) { tool = t; repaint(); } }
+    void setTool (int t) { if ((t >= 0 && t <= gainTool) || t == sibilantTool) { tool = t; repaint(); } }
     int getTool() const { return tool; }
 
     // ---- analysis (a background thread; results are cached for the session per file + channel)
@@ -113,6 +117,7 @@ public:
         int channels = 1;
         std::vector<float> histogram;           // 10-cent bins of voiced frames (absolute cents 0 .. 12000)
         std::vector<mspitch::Note> notes;       // the rule-based note split (stage 1 preview)
+        mspitch::SibilantTrack sibilants;       // "s", "sh" ...: never pitch-shifted, their own level (F8)
         double analyseSeconds = 0.0;
     };
 
@@ -262,7 +267,7 @@ public:
             g.setColour (lavender().withAlpha (0.10f)); g.fillRect (marquee);
             g.setColour (lavender().withAlpha (0.7f)); g.drawRect (marquee, 1);
         }
-        if ((drag == Drag::note || drag == Drag::transition || hoverJoin >= 0) && dragLabel.isNotEmpty())
+        if ((drag == Drag::note || drag == Drag::transition || drag == Drag::sibilant || hoverJoin >= 0 || hoverSib >= 0) && dragLabel.isNotEmpty())
         {
             auto box = Rectangle<float> ((float) hoverPos.x + 14.0f, (float) hoverPos.y - 28.0f, 150.0f, 20.0f);
             g.setColour (accent()); g.fillRoundedRectangle (box, 6.0f);
@@ -318,19 +323,26 @@ public:
     {
         hover = true; hoverPos = e.getPosition();
         const bool inPlot = layout().plot.contains (hoverPos);
-        hoverJoin = inPlot ? joinAt (e.position) : -1;
+        hoverSib = inPlot ? sibilantAt (e.position) : -1;
+        hoverJoin = inPlot && hoverSib < 0 ? joinAt (e.position) : -1;
         const int h = inPlot && hoverJoin < 0 ? noteAt (e.position) : -1;
         if (h != hoverNote) hoverNote = h;
-        dragLabel = hoverJoin >= 0 ? joinLabel (hoverJoin) : String();
-        setMouseCursor ((hoverNote >= 0 && tool != selectTool) || hoverJoin >= 0 ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
+        dragLabel = hoverJoin >= 0 ? joinLabel (hoverJoin) : hoverSib >= 0 ? sibilantLabel (hoverSib) : String();
+        setMouseCursor ((hoverNote >= 0 && tool != selectTool) || hoverJoin >= 0 || hoverSib >= 0 ? MouseCursor::UpDownResizeCursor : MouseCursor::NormalCursor);
         repaint();
     }
-    void mouseExit (const MouseEvent&) override  { hover = false; hoverNote = -1; hoverJoin = -1; dragLabel = {}; repaint(); }
+    void mouseExit (const MouseEvent&) override  { hover = false; hoverNote = -1; hoverJoin = -1; hoverSib = -1; dragLabel = {}; repaint(); }
 
     void mouseDoubleClick (const MouseEvent& e) override
     {
         const auto L = layout();
         if (! L.plot.contains (e.getPosition())) return;
+        if (const int sb = sibilantAt (e.position); sb >= 0)
+        {
+            beginEdit ("Pitch: sibilant level back");
+            edits.setSibilantGain (job->sibilants.segments[(size_t) sb], 0.0);
+            commitEdits(); dragLabel = sibilantLabel (sb); return;
+        }
         if (const int j = joinAt (e.position); j >= 0)
         {   // the transition back to the sung length
             beginEdit ("Pitch: transition as sung");
@@ -360,6 +372,7 @@ public:
         if (L.mini.contains (pos)) { drag = Drag::mini; moveMiniTo (e.position.x); return; }
         if (L.timeRuler.contains (pos)) { setPlayhead (xToTime (e.position.x, L.plot)); return; }
         if (L.tools.contains (pos)) { toolsClick (pos, L.tools); return; }
+        if (L.bar.contains (pos)) { listenClick (pos); return; }
         if (! L.insp.isEmpty() && L.insp.contains (pos)) { inspectorDown (pos, L.insp); return; }
         if (! L.plot.contains (pos) || job == nullptr || ! job->done) return;
         if (e.mods.isMiddleButtonDown() || (e.mods.isAltDown() && noteAt (e.position) < 0))
@@ -367,6 +380,15 @@ public:
             drag = Drag::pan; panStart = pos; panView = { viewStart, viewEnd, centsLo, centsHi };
             setMouseCursor (MouseCursor::DraggingHandCursor); return;
         }
+        if (const int sb = sibilantAt (e.position); sb >= 0)
+        {
+            if (e.mods.isShiftDown() || e.mods.isCommandDown()) { if (selSib.count (sb)) selSib.erase (sb); else selSib.insert (sb); }
+            else if (! selSib.count (sb)) selSib = { sb };
+            drag = Drag::sibilant; dragStart = pos; dragFrom = edits; dragNote = sb;
+            beginEdit ("Pitch: sibilant level");
+            repaint(); return;
+        }
+        if (tool == sibilantTool) { if (! e.mods.isShiftDown()) selSib.clear(); repaint(); return; }
         if (const int j = joinAt (e.position); j >= 0)
         {
             drag = Drag::transition; dragNote = j + 1; dragStart = pos; dragFrom = edits;
@@ -384,7 +406,7 @@ public:
         else if (! selection.count (n)) selection = { n };
         if (tool == selectTool) { repaint(); return; }
         drag = Drag::note; dragNote = n; dragStart = pos; dragFrom = edits;
-        beginEdit (tool == pitchTool ? "Pitch: move notes" : tool == vibratoTool ? "Pitch: vibrato" : "Pitch: drift");
+        beginEdit (tool == pitchTool ? "Pitch: move notes" : tool == vibratoTool ? "Pitch: vibrato" : tool == driftTool ? "Pitch: drift" : tool == formantTool ? "Pitch: formant" : "Pitch: gain");
         repaint();
     }
 
@@ -406,6 +428,20 @@ public:
             marquee = Rectangle<int> (dragStart, e.getPosition()).getIntersection (L.plot);
             for (int i = 0; i < (int) job->notes.size(); ++i)
                 if (marquee.toFloat().intersects (blobRect ((size_t) i, L.plot))) selection.insert (i);
+            repaint(); return;
+        }
+        if (drag == Drag::sibilant && dragNote >= 0)
+        {   // up = louder, down = quieter (0.1 dB per pixel, Option = 0.02), -60 .. +24 dB
+            const double dy = (double) (dragStart.y - e.getPosition().y);
+            edits = dragFrom;
+            for (int i : selSib)
+            {
+                const auto& sb = job->sibilants.segments[(size_t) i];
+                const double g0 = dragFrom.sibilantGain (sb);
+                edits.setSibilantGain (sb, jlimit (-60.0, 24.0, std::round ((g0 + dy * (e.mods.isAltDown() ? 0.02 : 0.1)) * 10.0) / 10.0));
+            }
+            const double gv = edits.sibilantGain (job->sibilants.segments[(size_t) dragNote]);
+            dragLabel = "Sibilant " + String (gv >= 0 ? "+" : "") + String (gv, 1) + " dB" + (selSib.size() > 1 ? "  (" + String ((int) selSib.size()) + ")" : String());
             repaint(); return;
         }
         if (drag == Drag::transition && dragNote > 0)
@@ -451,12 +487,16 @@ public:
             for (int i : selection)
             {
                 auto ne = dragFrom.get (job->notes[(size_t) i]);
-                if (tool == vibratoTool) ne.ornamentPreserve = jlimit (0.0, 2.0, ne.ornamentPreserve + v);
-                else                     ne.driftPreserve = jlimit (0.0, 1.0, ne.driftPreserve + v);
+                if (tool == vibratoTool)      ne.ornamentPreserve = jlimit (0.0, 2.0, ne.ornamentPreserve + v);
+                else if (tool == driftTool)   ne.driftPreserve = jlimit (0.0, 1.0, ne.driftPreserve + v);
+                else if (tool == formantTool) ne.formantCents = jlimit (-1200.0, 1200.0, std::round (ne.formantCents + dy * (e.mods.isAltDown() ? 0.5 : 4.0)));
+                else                          ne.gainDb = jlimit (-24.0, 24.0, std::round ((ne.gainDb + dy * (e.mods.isAltDown() ? 0.01 : 0.1)) * 10.0) / 10.0);
                 edits.set (ne);
             }
             const auto ne = edits.get (job->notes[(size_t) dragNote]);
-            dragLabel = (tool == vibratoTool ? "Vibrato " : "Drift ") + String (roundToInt ((tool == vibratoTool ? ne.ornamentPreserve : ne.driftPreserve) * 100)) + "%";
+            if (tool == formantTool)   dragLabel = "Formant " + String ((ne.formantCents >= 0 ? "+" : "")) + String (roundToInt (ne.formantCents)) + " c";
+            else if (tool == gainTool) dragLabel = "Gain " + String ((ne.gainDb >= 0 ? "+" : "")) + String (ne.gainDb, 1) + " dB";
+            else dragLabel = (tool == vibratoTool ? "Vibrato " : "Drift ") + String (roundToInt ((tool == vibratoTool ? ne.ornamentPreserve : ne.driftPreserve) * 100)) + "%";
         }
         recomputeCurve();
         repaint();
@@ -464,7 +504,7 @@ public:
 
     void mouseUp (const MouseEvent&) override
     {
-        if (drag == Drag::note || drag == Drag::inspector || drag == Drag::transition) commitEdits();
+        if (drag == Drag::note || drag == Drag::inspector || drag == Drag::transition || drag == Drag::sibilant) commitEdits();
         if (drag == Drag::pan) setMouseCursor (MouseCursor::NormalCursor);
         drag = Drag::none; dragNote = -1; dragSlider = -1; marquee = {}; dragLabel = {};
         repaint();
@@ -475,6 +515,8 @@ public:
         const int kc = k.getKeyCode();
         for (int i = 0; i < 12; ++i)
             if (kc == KeyPress::F1Key + i) { setTool (i); return true; }
+        if (k == KeyPress ('a', ModifierKeys::commandModifier, 0) && job != nullptr && job->done && tool == sibilantTool)
+        { selSib.clear(); for (int i = 0; i < (int) job->sibilants.segments.size(); ++i) selSib.insert (i); repaint(); return true; }
         if (k == KeyPress ('a', ModifierKeys::commandModifier, 0) && job != nullptr && job->done)
         { selection.clear(); for (int i = 0; i < (int) job->notes.size(); ++i) selection.insert (i); repaint(); return true; }
         if (k == KeyPress::escapeKey && ! selection.empty()) { selection.clear(); repaint(); return true; }
@@ -513,6 +555,18 @@ public:
             }
         return -1;
     }
+    int sibilantCount() const { return job != nullptr && job->done ? (int) job->sibilants.segments.size() : 0; }
+    void sibilantsForTest (double gainDb)
+    {
+        if (sibilantCount() == 0) return;
+        beginEdit ("Pitch: test sibilants");
+        for (auto& sb : job->sibilants.segments) edits.setSibilantGain (sb, gainDb);
+        commitEdits(); tool = sibilantTool; hoverSib = 0; selSib = { 0 }; repaint();
+    }
+    te::WaveAudioClip* clipForTest() const { return clip.get(); }
+    bool renderIdle() const { return render == nullptr && renderDue == 0; }
+    String renderState() const { return renderStatus; }
+    void listenForTest (bool original) { setListenOriginal (original); }
     int noteCount() const { return job != nullptr && job->done ? (int) job->notes.size() : 0; }
     void correctPitchForTest (double cc, double drift) { correctPitch (cc, drift); }
 
@@ -545,7 +599,7 @@ private:
     int tool = pitchTool;
     bool showOriginal = true;
     // a drag in progress
-    enum class Drag { none, marquee, note, inspector, mini, pan, transition } drag = Drag::none;
+    enum class Drag { none, marquee, note, inspector, mini, pan, transition, sibilant } drag = Drag::none;
     int dragNote = -1, dragSlider = -1;
     Point<int> dragStart;
     mspitch::NoteEdits dragFrom;
@@ -642,7 +696,7 @@ private:
         if (job != nullptr && ! job->done) job->cancel = true;
         job = nullptr;
         if (clip == nullptr) { repaint(); return; }
-        const File file = clip->getOriginalFile();
+        const File file = originalFile();
         const int channel = chanBox.getSelectedId() <= 1 ? -1 : chanBox.getSelectedId() - 2;
         jobKey = file.getFullPathName() + "|" + String (file.getLastModificationTime().toMilliseconds()) + "|" + String (file.getSize()) + "|" + String (channel);
         if (auto it = cache().find (jobKey); it != cache().end() && ! it->second->failed) { job = it->second; fittedOnce = false; resized(); repaint(); return; }
@@ -688,6 +742,7 @@ private:
                     if (b >= 0 && b < 1200) j->histogram[(size_t) b] += 1.0f;
                 }
             j->notes = mspitch::splitNotes (track);
+            j->sibilants = mspitch::detectSibilants (sig, track);
             j->track = std::move (track);
             j->done = true;
         }).detach();
@@ -698,7 +753,8 @@ private:
     void timerCallback() override
     {
         if (job != nullptr && ! job->done) { repaint(); return; }
-        if (job != nullptr && job->done && ! fittedOnce) { fittedOnce = true; recomputeCurve(); resized(); fitToClip(); }
+        if (job != nullptr && job->done && ! fittedOnce) { fittedOnce = true; recomputeCurve(); resized(); fitToClip(); scheduleRender (0); }
+        renderTick();
         const double ph = playheadSeconds();
         if (std::abs (ph - lastPlayhead) > 1e-4)
         {
@@ -868,6 +924,7 @@ private:
             }
         }
         drawJoins (g, plot);
+        drawSibilants (g, plot);
     }
 
     void drawMiniMap (Graphics& g, Rectangle<int> mini)
@@ -909,7 +966,8 @@ private:
         using namespace PitchLook;
         auto bar = layout().bar.reduced (10, 0);
         bar.removeFromLeft (230 + 6 + 62 + 6 + (chanBox.isVisible() ? 62 + 6 : 0) + 4);
-        bar.removeFromRight (64);
+        bar.removeFromRight (64 + abWidth + 8 + 130);
+        drawListen (g);
         g.setFont (FontOptions (UI::fs (11.0f)));
         String s;
         if (scale.placeholder) { g.setColour (Colour (0xfff2b33d)); g.drawText (String (CharPointer_UTF8 ("namuna \xe2\x80\x94 tasdiqlanmagan qiymatlar")), bar.removeFromLeft (220), Justification::centredLeft, false); }
@@ -925,6 +983,7 @@ private:
     void storeScale()
     {
         recomputeCurve();                       // centre correction aims at the new scale's centres
+        scheduleRender();
         if (clip == nullptr) return;
         clip->state.setProperty ("mspitchScale", String (mspitch::scaleToJson (scale)), nullptr);
     }
@@ -1042,13 +1101,14 @@ private:
             else clip->state.setProperty ("mspitchEdits", j, &project.getEdit().getUndoManager());
             ignoreTreeChange = false;
         }
+        scheduleRender();
         repaint();
     }
     bool ignoreTreeChange = false;
     void valueTreePropertyChanged (ValueTree& v, const Identifier& id) override
     {
         if (clip == nullptr || v != clip->state || ignoreTreeChange) return;
-        if (id == Identifier ("mspitchEdits")) { loadEdits(); repaint(); }     // undo / redo
+        if (id == Identifier ("mspitchEdits")) { loadEdits(); scheduleRender(); repaint(); }     // undo / redo
     }
     void resetSelected()
     {
@@ -1096,7 +1156,7 @@ private:
             auto r = c.r.toFloat();
             if (c.id < 12)
             {
-                const bool on = c.id == tool, ready = c.id <= driftTool;
+                const bool on = c.id == tool, ready = c.id <= gainTool || c.id == sibilantTool;
                 if (on) { g.setColour (accent()); g.fillRoundedRectangle (r, 7.0f); }
                 auto k = r.reduced (5.0f, 7.0f).removeFromLeft (24.0f);
                 g.setColour (on ? Colour (0xff5443c9) : P().bg3); g.fillRoundedRectangle (k, 4.0f);
@@ -1128,7 +1188,8 @@ private:
             if (! c.r.contains (p)) continue;
             if (c.id < 12)
             {
-                if (c.id <= driftTool) setTool (c.id);
+                if (c.id == sibilantTool && tool == sibilantTool) showSibilantMenu (c.r);
+                else if (c.id <= gainTool || c.id == sibilantTool) setTool (c.id);
                 else showToolNote (c.id);
             }
             else if (c.id == 100) showCorrectMenu (c.r);
@@ -1139,7 +1200,7 @@ private:
     void showToolNote (int id)
     {
         PopupMenu m;
-        m.addItem (String (id == aiTool ? "AI: stage 2c" : "Comes with the audio engine (stage 2b)"), false, false, [] {});
+        m.addItem (String (id == aiTool ? "AI: stage 2c" : "Comes in a later stage"), false, false, [] {});
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
     void showCorrectMenu (Rectangle<int> r)
@@ -1197,12 +1258,16 @@ private:
                 "Click a note to select it, Shift / Cmd-click for more, drag on the empty canvas to select a range.",
                 "Drag a note up / down: it lands on the scale's centres (Option = 1 cent, Shift = free; double-click = onto the centre). The dot between two notes: drag up = a longer glide, down = shorter.",
                 "Drag up or down: the vibrato and fast ornaments get deeper or flatter (0 - 200%).",
-                "Drag up or down: the slow drift inside the note is kept or flattened (0 - 100%)." };
+                "Drag up or down: the slow drift inside the note is kept or flattened (0 - 100%).",
+                "Drag up or down: the voice's formants (its colour) move up or down, the pitch stays (Option = fine).",
+                "Drag up or down: the note gets louder or quieter (Option = fine).",
+                "",
+                "The \"s\" / \"sh\" marks at the bottom: drag up / down = that sibilant's level, Shift = several, double-click = back. Click F8 again: all at once. They are never pitch-shifted." };
             g.setColour (Colour (0xff9db8ff)); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-            static const char* titles[] = { "F1 \xc2\xb7 SELECT", "F2 \xc2\xb7 PITCH", "F3 \xc2\xb7 VIBRATO", "F4 \xc2\xb7 DRIFT" };
-            g.drawText (String (CharPointer_UTF8 (titles[jlimit (0, 3, tool)])), c.reduced (12, 8).removeFromTop (14), Justification::centredLeft, false);
+            static const char* titles[] = { "F1 \xc2\xb7 SELECT", "F2 \xc2\xb7 PITCH", "F3 \xc2\xb7 VIBRATO", "F4 \xc2\xb7 DRIFT", "F5 \xc2\xb7 FORMANT", "F6 \xc2\xb7 GAIN", "", "F8 \xc2\xb7 SIBILANT" };
+            g.drawText (String (CharPointer_UTF8 (titles[jlimit (0, 7, tool)])), c.reduced (12, 8).removeFromTop (14), Justification::centredLeft, false);
             g.setColour (text().withAlpha (0.8f)); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawFittedText (hints[jlimit (0, 3, tool)], c.reduced (12, 8).withTrimmedTop (18), Justification::topLeft, 4);
+            g.drawFittedText (hints[jlimit (0, 7, tool)], c.reduced (12, 8).withTrimmedTop (18), Justification::topLeft, 4);
         }
         // the selected note
         auto c = Rectangle<int> (r.getX(), r.getY(), r.getWidth(), jmin (r.getHeight(), resetButton (insp).getBottom() + 12 - r.getY()));
@@ -1242,7 +1307,7 @@ private:
             const double v = fieldOf (ne, rw.field);
             String vt = rw.field <= 2 || rw.field == 5 ? String (roundToInt (v * 100)) + "%" : rw.field == 3 ? String (roundToInt (v)) + " c" : String (v, 1) + " dB";
             g.setColour (text().withAlpha (0.85f)); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawText (rw.label + String (rw.field == 3 || rw.field == 4 ? "  (2b)" : ""), bar.withY (bar.getY() - 18).withHeight (16), Justification::centredLeft, false);
+            g.drawText (String (rw.label), bar.withY (bar.getY() - 18).withHeight (16), Justification::centredLeft, false);
             g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
             g.drawText (vt, bar.withY (bar.getY() - 18).withHeight (16), Justification::centredRight, false);
             g.setColour (P().bg3); g.fillRoundedRectangle (bar.toFloat(), 4.0f);
@@ -1282,5 +1347,289 @@ private:
         for (int i : selection) { auto ne = edits.get (job->notes[(size_t) i]); setField (ne, rw.field, rw.field == 3 ? std::round (v) : v); edits.set (ne); }
         recomputeCurve();
         repaint();
+    }
+
+    // ---- the edited sound: rendered (path B, PSOLA) to a cached file per clip; the clip then plays that file.
+    // The original file never changes; its path is kept in the clip ("mspitchOriginal"), so Original / Edited (A/B)
+    // only switches which file the clip plays. The switch is not an undo step (the edits are; the sound follows them).
+    struct RenderJob
+    {
+        std::atomic<bool> cancel { false }, done { false }, failed { false };
+        std::atomic<float> progress { 0.0f };
+        File out; String key; double seconds = 0;
+    };
+    std::shared_ptr<RenderJob> render;
+    uint32 renderDue = 0;                       // when to start (debounced after an edit), 0 = nothing waiting
+    String renderStatus;
+    static constexpr int abWidth = 150;
+
+    File originalFile() const
+    {
+        if (clip == nullptr) return {};
+        const auto p = clip->state.getProperty ("mspitchOriginal").toString();
+        return p.isNotEmpty() ? File (p) : clip->getOriginalFile();
+    }
+    bool listenOriginal() const { return clip != nullptr && clip->state.getProperty ("mspitchListen").toString() == "original"; }
+    File renderDir() const
+    {
+        auto d = project.hasFile() ? project.getFile().getParentDirectory().getChildFile ("Pitch Renders") : Settings::appDataDir().getChildFile ("Pitch Renders");
+        d.createDirectory();
+        return d;
+    }
+    void scheduleRender (int delayMs = 150) { renderDue = Time::getMillisecondCounter() + (uint32) jmax (1, delayMs); }
+
+    // the clip plays `f` (no undo step); the original is remembered the first time
+    void playFile (const File& f)
+    {
+        if (clip == nullptr || f == File()) return;
+        if (clip->state.getProperty ("mspitchOriginal").toString().isEmpty())
+        {
+            if (f == clip->getOriginalFile()) return;              // still the original: nothing to remember yet
+            clip->state.setProperty ("mspitchOriginal", clip->getOriginalFile().getFullPathName(), nullptr);
+        }
+        if (clip->getOriginalFile() == f) return;
+        clip->state.setProperty (te::IDs::source, f.getFullPathName(), nullptr);
+        clip->sourceMediaChanged();
+        project.getEdit().restartPlayback();
+    }
+    File lastRender;                            // the render this clip played before (removed once nothing uses it)
+    void playEdited (const File& f)
+    {
+        const auto before = clip->getOriginalFile();
+        playFile (listenOriginal() ? originalFile() : f);
+        if (before != f && before != originalFile() && before.getParentDirectory() == renderDir()) forgetRender (before);
+        lastRender = f;
+    }
+    // a render no clip of the project plays any more is deleted (renders are a cache; they can be made again)
+    void forgetRender (const File& f)
+    {
+        for (auto* t : te::getAudioTracks (project.getEdit()))
+            for (auto* c : t->getClips())
+                if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && w->getOriginalFile() == f) return;
+        f.deleteFile();
+    }
+    void setListenOriginal (bool original)
+    {
+        if (clip == nullptr) return;
+        clip->state.setProperty ("mspitchListen", original ? "original" : "edited", nullptr);
+        if (original) playFile (originalFile());
+        else if (lastRender.existsAsFile() && ! edits.empty()) playFile (lastRender);
+        else scheduleRender (0);
+        repaint();
+    }
+
+    void renderTick()
+    {
+        if (render != nullptr)
+        {
+            if (! render->done) { renderStatus = "Rendering " + String (roundToInt (render->progress.load() * 100)) + "%"; repaint (layout().bar); return; }
+            auto r = render; render = nullptr;
+            if (r->failed) renderStatus = "Render failed";
+            else
+            {
+                renderStatus = String (CharPointer_UTF8 ("Edited \xc2\xb7 ")) + (r->seconds < 1.0 ? String (jmax (1, roundToInt (r->seconds * 1000))) + " ms" : String (r->seconds, 1) + " s");
+                playEdited (r->out);
+            }
+            repaint();
+        }
+        if (renderDue == 0 || Time::getMillisecondCounter() < renderDue) return;
+        if (job == nullptr || ! job->done || job->failed || clip == nullptr) return;     // waits for the analysis
+        renderDue = 0;
+        startRender();
+    }
+
+    void startRender()
+    {
+        const File orig = originalFile();
+        if (edits.empty())
+        {   // nothing edited: the clip plays its original
+            const auto before = clip->getOriginalFile();
+            playFile (orig);
+            if (before != orig && before.getParentDirectory() == renderDir()) forgetRender (before);
+            renderStatus = {};
+            repaint(); return;
+        }
+        // the per-hop edit for the shifter
+        mspitch::PitchEdit pe;
+        pe.hopSeconds = job->track.hopSeconds;
+        const auto& fr = job->track.frames;
+        auto rc = curve;
+        edits.applySibilants (rc, job->sibilants, job->track.hopSeconds);
+        pe.protect = mspitch::NoteEdits::protectedFrames (job->sibilants, fr.size(), job->track.hopSeconds);
+        for (size_t f = 0; f < fr.size(); ++f)
+        {
+            pe.sourceHz.push_back (fr[f].voiced ? fr[f].hz : 0.0);
+            pe.shiftCents.push_back (f < curve.shift.size() ? curve.shift[f] : 0.0);
+            pe.formantCents.push_back (f < curve.formant.size() ? curve.formant[f] : 0.0);
+            pe.gainDb.push_back (f < rc.gainDb.size() ? rc.gainDb[f] : 0.0);
+        }
+        const String key = orig.getFullPathName() + "|" + String (orig.getLastModificationTime().toMilliseconds()) + "|" + String (orig.getSize())
+                         + "|" + jobKey + "|" + String (edits.toJson()) + "|" + String (mspitch::scaleToJson (scale)) + "|psola-b2";
+        const File out = renderDir().getChildFile (File::createLegalFileName (orig.getFileNameWithoutExtension()) + " pitch "
+                                                   + String::toHexString (key.hashCode64()) + ".wav");
+        if (out.existsAsFile()) { renderStatus = "Edited"; playEdited (out); repaint(); return; }
+        auto r = std::make_shared<RenderJob>();
+        r->out = out; r->key = key;
+        render = r;
+        renderStatus = "Rendering";
+        std::thread ([r, orig, pe]
+        {
+            const auto t0 = Time::getMillisecondCounterHiRes();
+            AudioFormatManager fm; fm.registerBasicFormats();
+            std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (orig));
+            if (reader == nullptr || reader->lengthInSamples <= 0) { r->failed = true; r->done = true; return; }
+            const int nch = jmax (1, (int) reader->numChannels);
+            const auto len = (int64) reader->lengthInSamples;
+            std::vector<mspitch::Signal> ch ((size_t) nch);
+            mspitch::Signal guide;
+            guide.sampleRate = reader->sampleRate;
+            guide.samples.assign ((size_t) len, 0.0f);
+            for (auto& c : ch) { c.sampleRate = reader->sampleRate; c.samples.assign ((size_t) len, 0.0f); }
+            AudioBuffer<float> buf (nch, 65536);
+            for (int64 pos = 0; pos < len && ! r->cancel; pos += 65536)
+            {
+                const int n = (int) std::min<int64> (65536, len - pos);
+                reader->read (&buf, 0, n, pos, true, true);
+                for (int c = 0; c < nch; ++c)
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const float v = buf.getSample (c, i);
+                        ch[(size_t) c].samples[(size_t) (pos + i)] = v;
+                        guide.samples[(size_t) (pos + i)] += v / (float) nch;
+                    }
+                r->progress = 0.2f * (float) (pos + n) / (float) len;
+            }
+            if (r->cancel) { r->done = true; return; }
+            mspitch::PsolaShifter shifter;
+            auto res = shifter.renderChannels (guide, ch, pe);
+            r->progress = 0.85f;
+            if (r->cancel) { r->done = true; return; }
+            // written next to the final name first, then moved, so a half-written file is never played
+            const File tmp = r->out.getSiblingFile (r->out.getFileNameWithoutExtension() + ".part");
+            tmp.deleteFile();
+            {
+                WavAudioFormat wav;
+                std::unique_ptr<OutputStream> os (tmp.createOutputStream());
+                std::unique_ptr<AudioFormatWriter> w (os != nullptr ? wav.createWriterFor (os.get(), reader->sampleRate, (unsigned int) nch, 24, {}, 0) : nullptr);
+                if (w == nullptr) { r->failed = true; r->done = true; return; }
+                os.release();
+                AudioBuffer<float> ob (nch, 65536);
+                for (int64 pos = 0; pos < len; pos += 65536)
+                {
+                    const int n = (int) std::min<int64> (65536, len - pos);
+                    for (int c = 0; c < nch; ++c)
+                        for (int i = 0; i < n; ++i) ob.setSample (c, i, jlimit (-1.0f, 1.0f, res[(size_t) c].samples[(size_t) (pos + i)]));
+                    w->writeFromAudioSampleBuffer (ob, 0, n);
+                }
+            }
+            if (! tmp.moveFileTo (r->out)) { tmp.deleteFile(); r->failed = true; r->done = true; return; }
+            r->seconds = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+            r->progress = 1.0f;
+            r->done = true;
+        }).detach();
+        repaint (layout().bar);
+    }
+
+    // Original | Edited (A/B) in the top bar, and the render state
+    Rectangle<int> abRect() const { auto b = layout().bar.reduced (8, 5); b.removeFromRight (56 + 8); return b.removeFromRight (abWidth); }
+    void drawListen (Graphics& g)
+    {
+        using namespace PitchLook;
+        auto r = abRect().toFloat();
+        const bool orig = listenOriginal(), any = ! edits.empty();
+        g.setColour (P().bg3); g.fillRoundedRectangle (r, 6.0f);
+        auto left = r.withWidth (r.getWidth() / 2), right = left.withX (left.getRight());
+        g.setColour (accent()); g.fillRoundedRectangle ((orig ? left : right).reduced (2.0f), 5.0f);
+        g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
+        g.setColour (orig ? Colours::white : dim()); g.drawText ("Original", left, Justification::centred, false);
+        g.setColour (! orig ? Colours::white : (any ? dim() : dim().withAlpha (0.5f))); g.drawText ("Edited", right, Justification::centred, false);
+        if (render != nullptr)
+        {   // a thin progress line under the switch
+            g.setColour (violet()); g.fillRect (r.getX(), r.getBottom() + 1.0f, r.getWidth() * render->progress.load(), 2.0f);
+        }
+        if (renderStatus.isNotEmpty())
+        {
+            g.setColour (render != nullptr ? Colour (0xfff2b33d) : dim()); g.setFont (FontOptions (UI::fs (10.5f)));
+            g.drawText (renderStatus, Rectangle<float> (r.getX() - 130.0f, r.getY(), 124.0f, r.getHeight()), Justification::centredRight, false);
+        }
+    }
+    void listenClick (Point<int> p)
+    {
+        auto r = abRect();
+        if (! r.contains (p)) return;
+        setListenOriginal (p.x < r.getCentreX());
+    }
+
+    // ---- F8 Sibilant: the detected "s" / "sh" as small marks on the bottom of the canvas; each has its own level
+    std::set<int> selSib;
+    int hoverSib = -1;
+    Rectangle<float> sibilantRect (int i, Rectangle<int> plot) const
+    {
+        const auto& sb = job->sibilants.segments[(size_t) i];
+        const float x0 = (float) timeToX (sb.start, plot), x1 = (float) timeToX (sb.end, plot);
+        const float h = tool == sibilantTool ? 22.0f : 12.0f;
+        return { x0, (float) plot.getBottom() - h - 4.0f, jmax (4.0f, x1 - x0), h };
+    }
+    int sibilantAt (Point<float> p) const
+    {
+        if (job == nullptr || ! job->done || tool != sibilantTool) return -1;
+        auto plot = plotArea();
+        for (int i = 0; i < (int) job->sibilants.segments.size(); ++i)
+            if (sibilantRect (i, plot).expanded (2.0f, 4.0f).contains (p)) return i;
+        return -1;
+    }
+    String sibilantLabel (int i) const
+    {
+        const auto& sb = job->sibilants.segments[(size_t) i];
+        const double gv = edits.sibilantGain (sb);
+        return String (sb.centroidHz > 5000 ? "s" : "sh") + "  " + String (roundToInt ((sb.end - sb.start) * 1000)) + " ms  "
+             + String (CharPointer_UTF8 ("\xc2\xb7  ")) + (std::abs (gv) < 0.05 ? String ("0 dB") : String (gv >= 0 ? "+" : "") + String (gv, 1) + " dB");
+    }
+    void drawSibilants (Graphics& g, Rectangle<int> plot)
+    {
+        using namespace PitchLook;
+        const Colour sc (0xff7fd1c7);           // soft teal: not a note, not a warning
+        for (int i = 0; i < (int) job->sibilants.segments.size(); ++i)
+        {
+            const auto& sb = job->sibilants.segments[(size_t) i];
+            if (sb.end < viewStart || sb.start > viewEnd) continue;
+            auto r = sibilantRect (i, plot);
+            const bool on = tool == sibilantTool, sel = selSib.count (i) > 0, hot = i == hoverSib;
+            const double gv = edits.sibilantGain (sb);
+            g.setColour (sc.withAlpha (on ? (hot || sel ? 0.55f : 0.32f) : 0.16f)); g.fillRoundedRectangle (r, 4.0f);
+            // the level: a bar inside (0 dB = half height, +-24 dB = full / empty)
+            if (on && std::abs (gv) > 0.05)
+            {
+                const float frac = (float) jlimit (0.0, 1.0, 0.5 + gv / 48.0);
+                g.setColour (sc.withAlpha (0.85f)); g.fillRect (r.withTop (r.getBottom() - r.getHeight() * frac).reduced (2.0f, 0.0f).withTrimmedBottom (2.0f));
+            }
+            g.setColour (sel ? Colours::white : sc.withAlpha (on ? 0.9f : 0.4f)); g.drawRoundedRectangle (r, 4.0f, sel ? 1.6f : 1.0f);
+            if (on && r.getWidth() > 14.0f)
+            {
+                g.setColour (Colours::white.withAlpha (0.9f)); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
+                g.drawText (sb.centroidHz > 5000 ? "s" : "sh", r.withTrimmedTop (1.0f), Justification::centred, false);
+            }
+        }
+    }
+    void showSibilantMenu (Rectangle<int> r)
+    {
+        if (job == nullptr || ! job->done) return;
+        PopupMenu m;
+        m.addSectionHeader (String ((int) job->sibilants.segments.size()) + " sibilants found");
+        for (double gdb : { -3.0, -6.0, -9.0, -12.0 })
+            m.addItem ("All sibilants " + String (gdb, 0) + " dB", [this, gdb]
+            {
+                beginEdit ("Pitch: all sibilants");
+                for (auto& sb : job->sibilants.segments) edits.setSibilantGain (sb, gdb);
+                commitEdits();
+            });
+        m.addSeparator();
+        m.addItem ("All sibilants back to 0 dB", [this]
+        {
+            beginEdit ("Pitch: all sibilants back");
+            for (auto& sb : job->sibilants.segments) edits.setSibilantGain (sb, 0.0);
+            commitEdits();
+        });
+        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (r)));
     }
 };
