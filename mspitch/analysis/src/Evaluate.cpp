@@ -1,4 +1,5 @@
 #include "mspitch/analysis/Evaluate.h"
+#include "mspitch/analysis/Notes.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -93,6 +94,55 @@ namespace mspitch
         std::snprintf (b, sizeof b, "| %s | %.2f | %.2f | %.2f | %.1f | %.1f%% | %.1f%% | %.2f | %.2f | %.1f%% | %.2f%% | %.1f%% | %.2f%% |\n",
                        name.c_str(), m.medianAbsCents, m.p95AbsCents, m.meanAbsCents, m.maxAbsCents, 100 * m.rpa50, 100 * m.rpa10,
                        m.steadyMedianAbsCents, m.steadyP95AbsCents, 100 * m.steadyRpa10, 100 * m.octaveErrors, 100 * m.voicingRecall, 100 * m.voicingFalseAlarm);
+        return b;
+    }
+
+    NoteMetrics evaluateNotes (const std::vector<Note>& notes, const SynthScore& score, double tol)
+    {
+        NoteMetrics m;
+        m.truthNotes = (int) score.notes.size();
+        m.estNotes = (int) notes.size();
+        std::vector<bool> used (notes.size(), false);
+        std::vector<double> on, glideOn, off, centre;
+        for (auto& t : score.notes)
+        {
+            const double ref = t.glideIn > 0 ? t.start + t.glideIn * 0.5 : t.start;
+            int best = -1; double bestD = tol;
+            for (size_t i = 0; i < notes.size(); ++i)
+            {
+                if (used[i]) continue;
+                const double d = std::abs (notes[i].start - ref);
+                if (d <= bestD) { bestD = d; best = (int) i; }
+            }
+            if (best < 0) continue;
+            used[(size_t) best] = true;
+            ++m.matched;
+            (t.glideIn > 0 ? glideOn : on).push_back (bestD * 1000.0);
+            off.push_back (std::abs (notes[(size_t) best].end - (t.start + t.duration)) * 1000.0);
+            centre.push_back (std::abs (notes[(size_t) best].centreCents - t.cents));
+        }
+        m.precision = m.estNotes > 0 ? (double) m.matched / m.estNotes : 0.0;
+        m.recall = m.truthNotes > 0 ? (double) m.matched / m.truthNotes : 0.0;
+        m.f1 = m.precision + m.recall > 0 ? 2 * m.precision * m.recall / (m.precision + m.recall) : 0.0;
+        m.medianOnsetMs = percentile (on, 0.5); m.p95OnsetMs = percentile (on, 0.95);
+        m.medianGlideOnsetMs = percentile (glideOn, 0.5); m.p95GlideOnsetMs = percentile (glideOn, 0.95);
+        m.medianOffsetMs = percentile (off, 0.5); m.p95OffsetMs = percentile (off, 0.95);
+        m.medianCentreCents = percentile (centre, 0.5); m.p95CentreCents = percentile (centre, 0.95);
+        return m;
+    }
+
+    std::string noteMetricsHeader()
+    {
+        return "| signal | notes truth / found | onset F1 | precision | recall | onset median ms | onset p95 ms | slide onset median ms | slide p95 ms | offset median ms | offset p95 ms | centre median c | centre p95 c |\n"
+               "|---|---|---|---|---|---|---|---|---|---|---|---|---|\n";
+    }
+
+    std::string noteMetricsRow (const std::string& name, const NoteMetrics& m)
+    {
+        char b[512];
+        std::snprintf (b, sizeof b, "| %s | %d / %d | %.3f | %.3f | %.3f | %.1f | %.1f | %.1f | %.1f | %.1f | %.1f | %.2f | %.2f |\n",
+                       name.c_str(), m.truthNotes, m.estNotes, m.f1, m.precision, m.recall, m.medianOnsetMs, m.p95OnsetMs,
+                       m.medianGlideOnsetMs, m.p95GlideOnsetMs, m.medianOffsetMs, m.p95OffsetMs, m.medianCentreCents, m.p95CentreCents);
         return b;
     }
 }

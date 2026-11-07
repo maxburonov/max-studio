@@ -129,6 +129,28 @@ namespace mspitch
             for (size_t k = 0; k + 1 < pieces.size();)
                 if (isGlide (pieces[k])) { pieces[k + 1].first = pieces[k].first; pieces.erase (pieces.begin() + (long) k); }
                 else ++k;
+            // last tidy: pieces with (nearly) the same centre are one note; a sliver left by the boundary move joins
+            // the neighbour nearer in pitch
+            for (bool again = true; again && pieces.size() > 1;)
+            {
+                again = false;
+                for (size_t k = 0; k + 1 < pieces.size(); ++k)
+                {
+                    const double ma = pieceMedian (pieces[k]), mb = pieceMedian (pieces[k + 1]);
+                    const int la = pieces[k].second - pieces[k].first + 1, lb = pieces[k + 1].second - pieces[k + 1].first + 1;
+                    bool join = std::abs (ma - mb) < 0.6 * p.splitCents;
+                    if (! join && (la < minFrames || lb < minFrames))
+                    {
+                        // the sliver goes to whichever side is nearer in pitch
+                        const size_t sliver = la < minFrames ? k : k + 1;
+                        const double ms = pieceMedian (pieces[sliver]);
+                        const double other = sliver == k ? mb : ma;
+                        const double far = sliver == k ? (k > 0 ? pieceMedian (pieces[k - 1]) : 1e9) : (k + 2 < pieces.size() ? pieceMedian (pieces[k + 2]) : 1e9);
+                        join = std::abs (ms - other) <= std::abs (ms - far);
+                    }
+                    if (join) { pieces[k].second = pieces[k + 1].second; pieces.erase (pieces.begin() + (long) k + 1); again = true; break; }
+                }
+            }
             for (auto& pc : pieces) finish (pc.first, pc.second);
             i = e + 1;
         }

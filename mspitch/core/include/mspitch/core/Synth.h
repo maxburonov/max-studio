@@ -60,6 +60,7 @@ namespace mspitch
         SynthScore portamento (double sampleRate = 44100.0);           // slides of 2-7 semitones over 80-300 ms
         SynthScore melisma (double sampleRate = 44100.0);              // runs of 90-140 ms notes with short glides
         SynthScore withNoise (double snrDb, double sampleRate = 44100.0);   // the microtonal score with white noise
+        SynthScore phrases (uint32_t seed, double sampleRate = 44100.0);   // song-like: phrases, breaths, mixed notes
         std::vector<SynthScore> all (double sampleRate = 44100.0);
     }
 }

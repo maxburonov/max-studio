@@ -242,6 +242,42 @@ namespace mspitch
             return s;
         }
 
+        SynthScore phrases (uint32_t seed, double sr)
+        {
+            // 4 phrases of 5-9 notes: held notes, vibrato on the long ones, slides and jumps, a short run now and
+            // then; centres anywhere (not only 12-TET), a breath between phrases
+            SynthScore s; s.name = "phrases-" + std::to_string (seed); s.sampleRate = sr; s.seed = seed; s.breathDb = -42; s.noiseDb = -70;
+            std::mt19937 rng (seed);
+            std::uniform_real_distribution<double> u (0.0, 1.0);
+            double t = 0.15, c = 5800 + 900 * u (rng);
+            for (int ph = 0; ph < 4; ++ph)
+            {
+                const int n = 5 + (int) (u (rng) * 5);
+                for (int k = 0; k < n; ++k)
+                {
+                    SynthNote x;
+                    const bool run = u (rng) < 0.18;
+                    x.duration = run ? 0.09 + 0.06 * u (rng) : 0.18 + 0.7 * u (rng);
+                    const double step = (u (rng) < 0.5 ? -1 : 1) * (run ? 80 + 120 * u (rng) : 100 + 400 * u (rng));
+                    c = std::clamp (c + step, 4600.0, 7900.0);
+                    x.cents = std::round (c / 5.0) * 5.0;           // any 5-cent step
+                    x.start = t;
+                    x.glideIn = (k > 0 && u (rng) < 0.45) ? (run ? 0.02 : 0.04 + 0.16 * u (rng)) : 0.0;
+                    if (x.glideIn > x.duration * 0.6) x.glideIn = x.duration * 0.6;
+                    if (x.duration > 0.55 && u (rng) < 0.7) { x.vibratoDepth = 20 + 60 * u (rng); x.vibratoRate = 4.5 + 2.5 * u (rng); x.vibratoOnset = 0.2; }
+                    x.label = run ? "melisma" : (x.vibratoDepth > 0 ? "vibrato" : (x.glideIn > 0 ? "portamento" : "stable"));
+                    // legato into the next note, or a short gap (re-attack) now and then
+                    t += x.duration + (u (rng) < 0.3 ? 0.04 + 0.08 * u (rng) : 0.0);
+                    s.notes.push_back (x);
+                }
+                t += 0.35 + 0.3 * u (rng);         // breath
+            }
+            // a note after a gap cannot slide from the previous one
+            for (size_t i = 1; i < s.notes.size(); ++i)
+                if (s.notes[i].start - (s.notes[i - 1].start + s.notes[i - 1].duration) > 0.001) s.notes[i].glideIn = 0.0;
+            return s;
+        }
+
         std::vector<SynthScore> all (double sr)
         {
             return { stableMicrotonal (sr), lowMaleRegister (sr), highRegister (sr), vibrato (sr), portamento (sr), melisma (sr), withNoise (20, sr), withNoise (10, sr) };

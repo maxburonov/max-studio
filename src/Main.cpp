@@ -855,6 +855,24 @@ public:
                     pianoH = 620; resized();
                     if (shot.contains ("pitchscale")) Timer::callAfterDelay (300, [this] { audioEd.getPitchCanvas().chooseScale (1); });
                     project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (17.55));
+                    if (shot.contains ("pitchedit")) Timer::callAfterDelay (2500, [this, shot]
+                    {
+                        // stage 2a: correct every certain note, then flatten one vibrato and select it; undo / redo check
+                        auto& pc = audioEd.getPitchCanvas();
+                        auto& um = project.getEdit().getUndoManager();
+                        const int n = pc.noteCount();
+                        pc.correctPitchForTest (1.0, 1.0);
+                        const size_t afterCorrect = pc.getEdits().edits.size();
+                        um.undo();
+                        const size_t afterUndo = pc.getEdits().edits.size();
+                        um.redo();
+                        const size_t afterRedo = pc.getEdits().edits.size();
+                        if (const int v = pc.widestNote(); v >= 0) { pc.editForTest (v, 0.0, 0.35, 1.0, 1.0); pc.selectNotes ({ v }); }
+                        std::printf ("PITCHEDIT notes=%d corrected=%d undo=%d redo=%d\n", n, (int) afterCorrect, (int) afterUndo, (int) afterRedo);
+                        std::fflush (stdout);
+                        if (shot.contains ("pitchvib")) pc.setTool (2);
+                        if (shot.contains ("pitchjoin")) { pc.selectNotes ({}); const int j = pc.moveJoinForTest (500.0, 1.6); if (j >= 0) pc.selectNotes ({ j + 1 }); std::printf ("PITCHJOIN join=%d\n", j); std::fflush (stdout); }
+                    });
                 });
                 if (shot.contains ("farzoom")) Timer::callAfterDelay (1500, [this]
                 {

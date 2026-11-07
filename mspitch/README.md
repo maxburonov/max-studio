@@ -11,13 +11,14 @@ working rules: `docs/pitch/PROMPT.md`, decisions: `CLAUDE.md` in the repository 
 | `mspitch_core` | units (Hz ↔ cents), mono signal, WAV I/O, synthetic test signals + ground truth JSON | std C++20, nlohmann/json |
 | `mspitch_analysis` | pYIN F0 + voicing (FFT difference function, beta threshold prior, HMM voicing, sparse Viterbi pitch), evaluation metrics | core, pocketfft |
 | `mspitch_tuning` | microtonal scales (any cents), nearest centre, root / transpose, JSON load / save | core |
+| `mspitch_edit` | non-destructive note edits (shift, Center Correction, Trajectory / drift, Ornament, formant, gain), the edited curve, Correct Pitch, JSON `mspitch-edits` | analysis, tuning |
 | `mspitch_dsp` | the pitch-shift interface (paths A and B arrive in stage 2) | core |
 | `mspitch_ml` | the model interface (ONNX Runtime + CoreML in stage 2) | core |
 | `mspitch_tests` | Catch2 unit tests | all |
 | `mspitch_synth` | writes the synthetic test signals (WAV + JSON) | core |
-| `mspitch_bench` | the F0 benchmark (cent errors, speed) | analysis |
+| `mspitch_bench` | the F0 benchmark (cent errors, speed) and the note-split table (onset F1, boundary ms) | analysis |
 
-`core`, `analysis`, `tuning` and `dsp` use no JUCE (they go into the V2 plugin unchanged). The editor UI is
+`core`, `analysis`, `tuning`, `edit` and `dsp` use no JUCE (they go into the V2 plugin unchanged). The editor UI is
 `src/PitchEditor.h` (the "Pitch" tab of Max Studio's audio editor).
 
 ## Build and test on its own

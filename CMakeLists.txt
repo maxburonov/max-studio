@@ -112,6 +112,7 @@ target_link_libraries(MaxStudio PRIVATE
     MaxStudioData
     mspitch_analysis
     mspitch_tuning
+    mspitch_edit
     mspitch_dsp
     juce_ara_sdk
     tracktion::tracktion_core

@@ -2,6 +2,9 @@
 //   mspitch_bench [sampleRate]
 #include "mspitch/analysis/Evaluate.h"
 #include "mspitch/analysis/PYin.h"
+#include "mspitch/analysis/Notes.h"
+#include <string>
+#include <vector>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -24,5 +27,15 @@ int main (int argc, char** argv)
         std::printf ("%s", mspitch::metricsRow (s.name, mspitch::evaluate (track, g)).c_str());
     }
     std::printf ("\nspeed: %.1f s of audio in %.3f s = %.0fx real time (one core)\n", audio, cpu, audio / cpu);
+
+    // note split
+    std::vector<mspitch::SynthScore> sets = mspitch::TestScores::all (sr);
+    for (uint32_t seed = 1; seed <= 6; ++seed) sets.push_back (mspitch::TestScores::phrases (seed, sr));
+    std::printf ("\nnote split (onsets within 50 ms)\n\n%s", mspitch::noteMetricsHeader().c_str());
+    for (auto& s : sets)
+    {
+        auto notes = mspitch::splitNotes (yin.analyse (mspitch::synthesize (s)));
+        std::printf ("%s", mspitch::noteMetricsRow (s.name, mspitch::evaluateNotes (notes, s)).c_str());
+    }
     return 0;
 }
