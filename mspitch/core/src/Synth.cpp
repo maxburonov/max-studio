@@ -13,12 +13,15 @@ namespace mspitch
         constexpr double twoPi = 6.283185307179586;
 
         // a vowel-like spectral envelope: three resonances (an "a": ~730 / 1090 / 2440 Hz) over a gentle tilt
-        double vowelGain (double hz, double shift)
+        // vowels: "a" (the default, as before), "e", "i", "o", "u" (typical adult formants F1 / F2 / F3, Hz)
+        constexpr double vowelTable[5][3] = { { 730, 1090, 2440 }, { 530, 1840, 2480 }, { 270, 2290, 3010 }, { 570, 840, 2410 }, { 300, 870, 2240 } };
+        double vowelGain (double hz, double shift, int vowel = 0, double tilt = 0.9)
         {
             auto peak = [] (double f, double centre, double width) { const double x = (f - centre) / width; return 1.0 / (1.0 + x * x); };
-            const double f1 = 730 * shift, f2 = 1090 * shift, f3 = 2440 * shift;
+            const auto& v = vowelTable[std::clamp (vowel, 0, 4)];
+            const double f1 = v[0] * shift, f2 = v[1] * shift, f3 = v[2] * shift;
             const double env = 0.25 + 1.0 * peak (hz, f1, 90) + 0.6 * peak (hz, f2, 110) + 0.3 * peak (hz, f3, 160);
-            return env / std::pow (1.0 + hz / 500.0, 0.9);
+            return env / std::pow (1.0 + hz / 500.0, tilt);
         }
 
     }
@@ -106,7 +109,7 @@ namespace mspitch
                     auto& ph = phase[(size_t) h - 1];
                     ph += twoPi * fh / s.sampleRate;
                     if (ph > twoPi) ph -= twoPi * std::floor (ph / twoPi);
-                    const double g = vowelGain (fh, s.formantShift);
+                    const double g = vowelGain (fh, s.formantShift, n.vowel >= 0 ? n.vowel : s.vowel, s.tilt);
                     sum += g * std::sin (ph);
                     norm += g * g;
                 }

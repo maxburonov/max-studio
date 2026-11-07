@@ -1,0 +1,1 @@
+(Max Studio: mpglib_interface.c - the MP3 decoder interface - and mpglib/ are left out: only encoding is used. Full source: lame-4.0.tar.gz from The LAME Project, lame.sourceforge.io.)

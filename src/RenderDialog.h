@@ -479,6 +479,66 @@ namespace RenderView
     }
 }
 
+#if MAXSTUDIO_LAME
+ #include <lame.h>
+#endif
+
+// MP3 with the LAME encoder built into Max Studio (libmp3lame 4.0, LGPL): a WAV in, an MP3 out (CBR, joint stereo,
+// the LAME / Info tag written at the start so players know the length). Fills `error` when it fails.
+inline bool encodeMp3 (const File& wavIn, const File& mp3Out, int kbps, String& error)
+{
+   #if MAXSTUDIO_LAME
+    AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (wavIn));
+    if (reader == nullptr) { error = "Can't read the render " + wavIn.getFullPathName(); return false; }
+    const int ch = jlimit (1, 2, (int) reader->numChannels);
+    lame_global_flags* gf = lame_init();
+    if (gf == nullptr) { error = "The MP3 encoder could not start"; return false; }
+    lame_set_in_samplerate (gf, (int) reader->sampleRate);
+    lame_set_num_channels (gf, ch);
+    lame_set_mode (gf, ch == 1 ? MONO : JOINT_STEREO);
+    lame_set_VBR (gf, vbr_off);
+    lame_set_brate (gf, kbps);
+    lame_set_quality (gf, 2);                                        // (0 best .. 9 fastest; 2 = "high quality")
+    lame_set_bWriteVbrTag (gf, 1);
+    if (lame_init_params (gf) < 0) { lame_close (gf); error = "The MP3 encoder refused these settings (" + String (reader->sampleRate) + " Hz, " + String (kbps) + " kbps)"; return false; }
+    mp3Out.deleteFile();
+    std::unique_ptr<FileOutputStream> out (mp3Out.createOutputStream());
+    if (out == nullptr || out->failedToOpen()) { lame_close (gf); error = "Can't write " + mp3Out.getFullPathName(); return false; }
+    const int block = 8192;
+    AudioBuffer<float> buf (ch, block);
+    std::vector<unsigned char> mp3 ((size_t) (block * 5 / 4 + 7200));
+    bool ok = true;
+    for (int64 pos = 0; pos < reader->lengthInSamples && ok; pos += block)
+    {
+        const int n = (int) std::min<int64> (block, reader->lengthInSamples - pos);
+        reader->read (&buf, 0, n, pos, true, ch > 1);
+        const int bytes = lame_encode_buffer_ieee_float (gf, buf.getReadPointer (0), buf.getReadPointer (ch > 1 ? 1 : 0), n, mp3.data(), (int) mp3.size());
+        if (bytes < 0) { error = "MP3 encoding failed (LAME error " + String (bytes) + ")"; ok = false; break; }
+        ok = out->write (mp3.data(), (size_t) bytes);
+    }
+    if (ok)
+    {
+        const int bytes = lame_encode_flush (gf, mp3.data(), (int) mp3.size());
+        ok = bytes >= 0 && out->write (mp3.data(), (size_t) bytes);
+        // the Info tag (length, encoder delay) goes into the first frame, which LAME left free for it
+        std::vector<unsigned char> tag (8192);
+        const size_t t = lame_get_lametag_frame (gf, tag.data(), tag.size());
+        if (ok && t > 0 && t <= tag.size()) { out->flush(); ok = out->setPosition (0) && out->write (tag.data(), t); }
+    }
+    lame_close (gf);
+    out->flush();
+    if (! ok && error.isEmpty()) error = "Can't write " + mp3Out.getFullPathName();
+    out.reset();
+    if (! ok) mp3Out.deleteFile();
+    return ok;
+   #else
+    (void) wavIn; (void) mp3Out; (void) kbps;
+    error = "This build has no MP3 encoder";
+    return false;
+   #endif
+}
+
 class RenderDialog : public Component
 {
 public:
@@ -624,7 +684,11 @@ private:
     static StringArray formatNames()
     {
         StringArray s { "WAV", "AIFF", "FLAC", "OGG Vorbis" };
+       #if MAXSTUDIO_LAME
+        s.add ("MP3 (encoder by LAME project)");
+       #else
         s.add (lameBinary().existsAsFile() ? "MP3" : "MP3 (install lame)");
+       #endif
         s.add ("M4A (AAC)");
         return s;
     }
@@ -764,7 +828,9 @@ private:
         auto js = jobs();
         summary = String ((int) js.size()) + " file" + (js.size() == 1 ? "" : "s") + " will be rendered";
         if (! js.empty()) summary << ", e.g.  " << fileNameFor (js[0].trackName, js[0].regionName) << extOf (fmt());
+       #if ! MAXSTUDIO_LAME
         if (fmt() == mp3 && ! lameBinary().existsAsFile()) summary << "\nMP3 needs the LAME encoder: in Terminal  brew install lame";
+       #endif
         if (fmt() == m4a) summary << "\nAAC uses the encoder built into macOS.";
         if (levelBox.getSelectedItemIndex() >= 3) summary << "\nLoudness normalising keeps the true peak under -1 dBTP.";
         resized();
@@ -796,7 +862,12 @@ private:
             const int bits[] = { 16, 24, 32 };
             // (the encoder's input: LAME reads only plain 16-bit WAV - a 24-bit file is written as WAVE_FORMAT_EXTENSIBLE,
             // which it refuses, and then no MP3 came out at all)
-            p.bitDepth = f == mp3 ? 16 : convert ? 24 : (f == ogg ? 16 : bits[jlimit (0, 2, bitsBox.getSelectedItemIndex())]);
+           #if MAXSTUDIO_LAME
+            const int mp3Bits = 32;                       // (the built-in encoder takes float: no 16-bit step on the way)
+           #else
+            const int mp3Bits = 16;
+           #endif
+            p.bitDepth = f == mp3 ? mp3Bits : convert ? 24 : (f == ogg ? 16 : bits[jlimit (0, 2, bitsBox.getSelectedItemIndex())]);
             if (f == flac && p.bitDepth == 32) p.bitDepth = 24;
             const double rates[] = { 0, 44100, 48000, 88200, 96000 };
             auto rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())];
@@ -845,9 +916,22 @@ private:
                 StringArray args;
                 if (f == mp3) args = { lameBinary().getFullPathName(), "--silent", "-b", q, renderFile.getFullPathName(), finalFile.getFullPathName() };
                 else args = { "/usr/bin/afconvert", "-f", "m4af", "-d", "aac", "-b", String (String (q).getIntValue() * 1000), renderFile.getFullPathName(), finalFile.getFullPathName() };
-                bool ok = args[0].isNotEmpty() && cp.start (args);
-                const String output = ok ? cp.readAllProcessOutput() : String();
-                ok = ok && cp.waitForProcessToFinish (600000) && cp.getExitCode() == 0 && finalFile.existsAsFile() && finalFile.getSize() > 0;
+                bool ok = false;
+                String output;
+               #if MAXSTUDIO_LAME
+                if (f == mp3)
+                {
+                    if (status) status ("Encoding " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
+                    ok = encodeMp3 (renderFile, finalFile, String (q).getIntValue(), output) && finalFile.getSize() > 0;
+                    args.set (0, "built-in");
+                }
+                else
+               #endif
+                {
+                    ok = args[0].isNotEmpty() && cp.start (args);
+                    output = ok ? cp.readAllProcessOutput() : String();
+                    ok = ok && cp.waitForProcessToFinish (600000) && cp.getExitCode() == 0 && finalFile.existsAsFile() && finalFile.getSize() > 0;
+                }
                 if (! ok)
                 {
                     // the encoder failed: the render is not lost - it is kept as a WAV under the same name

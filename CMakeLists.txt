@@ -113,6 +113,7 @@ target_link_libraries(MaxStudio PRIVATE
     mspitch_analysis
     mspitch_tuning
     mspitch_edit
+    mspitch_ml
     mspitch_dsp
     juce_ara_sdk
     tracktion::tracktion_core
@@ -200,6 +201,32 @@ if (EXISTS ${ORT_ROOT}/include/onnxruntime_cxx_api.h AND NOT MAXSTUDIO_NO_NEURAL
     endif()
 else()
     message(STATUS "Neural models: OFF (no ONNX Runtime)")
+endif()
+
+# LAME 4.0 (LGPL-2, The LAME Project): MP3 export. Built as its own shared library (libmp3lame) placed next to the
+# app, so it stays a separate, replaceable library as the LGPL asks; no external encoder has to be installed.
+set(LAME_DIR ${CMAKE_SOURCE_DIR}/third_party/lame-4.0)
+if (EXISTS ${LAME_DIR}/include/lame.h)
+    file(GLOB LAME_SRC ${LAME_DIR}/libmp3lame/*.c)
+    add_library(mp3lame SHARED ${LAME_SRC})
+    target_include_directories(mp3lame PRIVATE ${LAME_DIR} ${LAME_DIR}/libmp3lame PUBLIC ${LAME_DIR}/include)
+    target_compile_definitions(mp3lame PRIVATE HAVE_CONFIG_H)
+    if (NOT MSVC)
+        target_compile_options(mp3lame PRIVATE -w)                    # (their code, their warnings)
+    endif()
+    if (NOT APPLE AND NOT WIN32)
+        target_link_libraries(mp3lame PRIVATE m)
+    endif()
+    target_link_libraries(MaxStudio PRIVATE mp3lame)
+    target_compile_definitions(MaxStudio PRIVATE MAXSTUDIO_LAME=1)
+    if (APPLE)
+        set_target_properties(mp3lame PROPERTIES INSTALL_NAME_DIR "@rpath" BUILD_WITH_INSTALL_NAME_DIR TRUE)
+        set_target_properties(MaxStudio PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "@executable_path/../Frameworks")
+        add_custom_command(TARGET MaxStudio POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_BUNDLE_CONTENT_DIR:MaxStudio>/Frameworks"
+            COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:mp3lame>" "$<TARGET_BUNDLE_CONTENT_DIR:MaxStudio>/Frameworks/")
+    endif()
+    message(STATUS "MP3 export: LAME 4.0 (libmp3lame, built in)")
 endif()
 
 if (APPLE)

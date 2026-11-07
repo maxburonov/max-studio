@@ -13,6 +13,7 @@
 #include "mspitch/edit/NoteEdits.h"
 #include "mspitch/analysis/Sibilants.h"
 #include "mspitch/dsp/PitchShifter.h"
+#include "mspitch/ml/HarmonicNet.h"
 #include <set>
 #include "mspitch/core/Units.h"
 #include "mspitch/tuning/Scale.h"
@@ -125,6 +126,7 @@ public:
         std::vector<float> histogram;           // 10-cent bins of voiced frames (absolute cents 0 .. 12000)
         std::vector<mspitch::Note> notes;       // the rule-based note split (stage 1 preview)
         mspitch::SibilantTrack sibilants;       // "s", "sh" ...: never pitch-shifted, their own level (F8)
+        bool maxf0 = false;                     // the pitch chosen by MaxF0 (our model) on top of pYIN
         double analyseSeconds = 0.0;
     };
 
@@ -379,7 +381,7 @@ public:
         if (L.mini.contains (pos)) { drag = Drag::mini; moveMiniTo (e.position.x); return; }
         if (L.timeRuler.contains (pos)) { setPlayhead (xToTime (e.position.x, L.plot)); return; }
         if (L.tools.contains (pos)) { toolsClick (pos, L.tools); return; }
-        if (L.bar.contains (pos)) { listenClick (pos); return; }
+        if (L.bar.contains (pos)) { if (! abRect().contains (pos) && pos.x > abRect().getX() - 420) showTrackerMenu(); else listenClick (pos); return; }
         if (! L.insp.isEmpty() && L.insp.contains (pos)) { inspectorDown (pos, L.insp); return; }
         if (! L.plot.contains (pos) || job == nullptr || ! job->done) return;
         if (e.mods.isMiddleButtonDown() || (e.mods.isAltDown() && noteAt (e.position) < 0))
@@ -723,12 +725,15 @@ private:
     // the analysis of a file (one channel or the mix): from this session's cache, or started in the background
     static std::shared_ptr<Job> analysisFor (const File& file, int channel, String* keyOut)
     {
-        const String key = file.getFullPathName() + "|" + String (file.getLastModificationTime().toMilliseconds()) + "|" + String (file.getSize()) + "|" + String (channel);
+        const bool useModel = useMaxF0();
+        const String key = file.getFullPathName() + "|" + String (file.getLastModificationTime().toMilliseconds()) + "|" + String (file.getSize()) + "|" + String (channel)
+                         + (useModel ? "|maxf0" : "");
         if (keyOut != nullptr) *keyOut = key;
         if (auto it = cache().find (key); it != cache().end() && ! it->second->failed && ! it->second->cancel) return it->second;
         auto j = std::make_shared<Job>();
         cache()[key] = j;
-        std::thread ([j, file, channel]
+        j->maxf0 = useModel;
+        std::thread ([j, file, channel, useModel]
         {
             AudioFormatManager fm; fm.registerBasicFormats();
             std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (file));
@@ -757,7 +762,12 @@ private:
             if (j->cancel) { stop(); return; }
             j->duration = sig.durationSeconds();
             const auto t0 = Time::getMillisecondCounterHiRes();
-            auto track = mspitch::PYin().analyse (sig, [j] (double p) { j->progress = 0.1 + 0.9 * p; return ! j->cancel.load(); });
+            const double pyShare = useModel ? 0.5 : 0.9;
+            auto track = mspitch::PYin().analyse (sig, [j, pyShare] (double p) { j->progress = 0.1 + pyShare * p; return ! j->cancel.load(); });
+            if (j->cancel) { stop(); return; }
+            if (useModel)
+                track = mspitch::neuralTrack (sig, track, maxf0Net(), mspitch::NeuralMode::model, maxf0Net().voicingAssist,
+                                              [j] (double p) { j->progress = 0.6 + 0.4 * p; return ! j->cancel.load(); });
             if (j->cancel) { stop(); return; }
             j->analyseSeconds = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
             j->histogram.assign (1200, 0.0f);
@@ -998,7 +1008,7 @@ private:
         String s;
         if (scale.placeholder) { g.setColour (Colour (0xfff2b33d)); g.drawText (String (CharPointer_UTF8 ("namuna \xe2\x80\x94 tasdiqlanmagan qiymatlar")), bar.removeFromLeft (220), Justification::centredLeft, false); }
         if (job != nullptr && job->done && ! job->failed)
-            s << "F0: pYIN  " << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String (job->track.hopSeconds * 1000.0, 0) << " ms  "
+            s << (job->maxf0 ? "F0: pYIN + MaxF0  " : "F0: pYIN  ") << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String (job->track.hopSeconds * 1000.0, 0) << " ms  "
               << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String ((int) job->track.frames.size()) << " frames  "
               << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String (roundToInt (job->duration.load() / jmax (1e-3, job->analyseSeconds))) << String (CharPointer_UTF8 ("\xc3\x97")) << " real time";
         else if (job != nullptr && ! job->failed) s << "Analysing  " << roundToInt (job->progress.load() * 100) << "%";
@@ -1745,5 +1755,28 @@ private:
             commitEdits();
         });
         m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (r)).withDeletionCheck (*this));
+    }
+
+    // ---- the pitch detector: pYIN alone, or pYIN's voicing with MaxF0 (our own model, trained on our synthetic
+    // voices) choosing the pitch; a setting of the app (a changed choice re-analyses)
+    static bool useMaxF0() { return Settings::get().getBoolValue ("pitch.maxf0", true); }
+    static const mspitch::HarmonicNet& maxf0Net()
+    {
+        static const mspitch::HarmonicNet net = [] { mspitch::HarmonicNet n; n.loadBuiltIn(); return n; }();
+        return net;
+    }
+    void showTrackerMenu()
+    {
+        PopupMenu m;
+        m.addSectionHeader ("Pitch detection");
+        m.addItem ("pYIN + MaxF0 (our model)", true, useMaxF0(), [this] { setMaxF0 (true); });
+        m.addItem ("pYIN only", true, ! useMaxF0(), [this] { setMaxF0 (false); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition().withDeletionCheck (*this));
+    }
+    void setMaxF0 (bool on)
+    {
+        if (on == useMaxF0()) return;
+        Settings::get().setValue ("pitch.maxf0", on);
+        startAnalysis(); loadEdits(); scheduleRender (0);
     }
 };

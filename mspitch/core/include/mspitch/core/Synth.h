@@ -21,6 +21,7 @@ namespace mspitch
         double vibratoOnset = 0.15;             // seconds until the vibrato has its full depth
         double glideIn = 0.0;                   // seconds of portamento from the previous note's pitch (0 = a jump)
         double gainDb = 0.0;
+        int vowel = -1;                         // 0..4 = a e i o u; -1 = the score's
         std::string label;                      // "stable", "vibrato", "portamento", "melisma" (what the test is about)
     };
 
@@ -43,6 +44,8 @@ namespace mspitch
         int harmonics = 24;
         double formantShift = 1.0;              // scales the vowel envelope (1 = an "a"-like vowel)
         std::vector<SynthSibilant> sibilants;
+        int vowel = 0;                          // 0..4 = a e i o u (formants: a 730/1090/2440 ... u 300/870/2240 Hz)
+        double tilt = 0.9;                      // spectral tilt power (higher = darker)
         uint32_t seed = 1;
     };
 

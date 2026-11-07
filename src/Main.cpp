@@ -928,6 +928,28 @@ public:
                         if (shot.contains ("pitchjoin")) { pc.selectNotes ({}); const int j = pc.moveJoinForTest (500.0, 1.6); if (j >= 0) pc.selectNotes ({ j + 1 }); std::printf ("PITCHJOIN join=%d\n", j); std::fflush (stdout); }
                     });
                 });
+                if (shot.contains ("mp3test")) Timer::callAfterDelay (500, []
+                {
+                    // the built-in MP3 encoder: a 3 s stereo tone (440 / 660 Hz) -> WAV -> MP3
+                    auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("mp3test");
+                    dir.createDirectory();
+                    auto wav = dir.getChildFile ("tone.wav"), mp3 = dir.getChildFile ("tone.mp3");
+                    {
+                        WavAudioFormat fmt;
+                        std::unique_ptr<OutputStream> os (wav.createOutputStream());
+                        if (auto* fos = dynamic_cast<FileOutputStream*> (os.get())) { fos->setPosition (0); fos->truncate(); }
+                        std::unique_ptr<AudioFormatWriter> w (fmt.createWriterFor (os.get(), 48000.0, 2, 32, {}, 0));
+                        os.release();
+                        AudioBuffer<float> b (2, 48000 * 3);
+                        for (int i = 0; i < b.getNumSamples(); ++i)
+                        { b.setSample (0, i, 0.5f * std::sin (6.2831853f * 440.0f * (float) i / 48000.0f)); b.setSample (1, i, 0.5f * std::sin (6.2831853f * 660.0f * (float) i / 48000.0f)); }
+                        w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    String err;
+                    const bool ok = encodeMp3 (wav, mp3, 320, err);
+                    std::printf ("MP3TEST ok=%d size=%lld file=%s err='%s'\n", ok ? 1 : 0, (long long) mp3.getSize(), mp3.getFullPathName().toRawUTF8(), err.toRawUTF8());
+                    std::fflush (stdout);
+                });
                 if (shot.contains ("farzoom")) Timer::callAfterDelay (1500, [this]
                 {
                     // zoomed far out, the playhead past 10 minutes (the grid, ruler and display at that zoom)
