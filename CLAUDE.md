@@ -5,7 +5,8 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
 ## Max Studio (the DAW)
 - C++20, JUCE 8 + Tracktion Engine, macOS arm64 (min 13.0). Main code in `src/` (headers included from `src/Main.cpp`).
 - No other DAW names in the UI (Logic, Pro Tools, Cubase, Reaper, FL Studio ...).
-- Designs are shown as PNG mockups first, then coded (`design/`).
+- Designs are shown as PNG mockups first, then coded (`design/`). Accent colours always saturated (vivid, not pastel);
+  no yellow / amber accents (user, 2026-11-07).
 - Delivery: GitHub (maxburonov/max-studio, main) and the T9 drive ("/Volumes/T9/Max Studio") — check md5 against the
   last synced base first, never overwrite the user's own changes, never delete there (move to `_to_delete`).
 - Every plugin of ours that follows a reference plugin (Plugin Lab measurements in "/Volumes/T9/Max Studio/Plugin Lab":

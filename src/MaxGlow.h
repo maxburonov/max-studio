@@ -203,8 +203,8 @@ public:
         static Colour text()  { return Colour (0xffeaeaea); }
         static Colour text2() { return Colour (0xffb6b6b6); }
         static Colour text3() { return Colour (0xff868686); }
-        static Colour amber() { return Colour (0xffff6f91); }   // rose (the user: no yellow)
-        static Colour gold()  { return Colour (0xffffb3c4); }
+        static Colour amber() { return Colour (0xffff1f6b); }   // saturated rose (the user: no yellow, saturated colours)
+        static Colour gold()  { return Colour (0xffff6b9d); }
     };
 
     void resized() override
@@ -242,7 +242,6 @@ public:
             auto m = mapCard.reduced (18.0f, 16.0f);
             mapHead = m.removeFromTop (24.0f);
             m.removeFromTop (8.0f);
-            bandRow = m.removeFromBottom (36.0f); m.removeFromBottom (6.0f);
             axisRow = m.removeFromBottom (16.0f);
             specArea = m;
         }
@@ -462,8 +461,8 @@ private:
             const float a = a0 + span * (float) i / (float) (n - 1);
             const float on = jlimit (0.0f, 1.0f, lit - (float) i + 1.0f);
             const bool tip = (float) i > lit - 3.0f;
-            const auto col = Colour::fromHSV ((338.0f + (float) i * 0.4f) / 360.0f, 0.62f, 1.0f, 1.0f);
-            g.setColour (Colour (0xff333333).interpolatedWith (tip ? Colour (0xffffd6e0) : col, on));
+            const auto col = Colour::fromHSV ((338.0f + (float) i * 0.4f) / 360.0f, 0.88f, 1.0f, 1.0f);
+            g.setColour (Colour (0xff333333).interpolatedWith (tip ? Colour (0xffff9ec0) : col, on));
             g.drawLine ({ c.x + R * 0.905f * std::cos (a), c.y + R * 0.905f * std::sin (a), c.x + R * 0.975f * std::cos (a), c.y + R * 0.975f * std::sin (a) }, 4.0f * R / 125.0f);
         }
         {
@@ -524,7 +523,7 @@ private:
         card (g, mapCard);
         caps (g, "Glow map", mapHead.withWidth (110), C::text2());
         g.setColour (C::text3()); g.setFont (FontOptions (UI::fs (11.0f)));
-        g.drawText (u8 ("lift per band \xc2\xb7 live"), mapHead.withTrimmedLeft (114).withWidth (160), Justification::centredLeft, false);
+        g.drawText (u8 ("input and output \xc2\xb7 live"), mapHead.withTrimmedLeft (114).withWidth (160), Justification::centredLeft, false);
         {
             auto lg = mapHead.withLeft (mapHead.getRight() - 160);
             g.setColour (Colour (0xff5a5a5a)); g.fillRect (Rectangle<float> (lg.getX(), lg.getCentreY() - 1.5f, 14, 3)); g.setColour (C::text3());
@@ -563,30 +562,6 @@ private:
             g.setColour (Colour (0xff6a6a6a)); g.strokePath (curve (specIn, false), PathStrokeType (1.5f));
             g.setColour (C::amber().withAlpha (0.25f)); g.strokePath (curve (specOut, false), PathStrokeType (5.0f));
             g.setColour (C::amber()); g.strokePath (curve (specOut, false), PathStrokeType (2.0f));
-        }
-        // the four bands of Model 1, live
-        auto& e = plugin.getEffect();
-        const char* names[] = { "Low", "Mid", "High", "Air" };
-        const float edges[] = { 20.0f, 100.0f, 4000.0f, 12000.0f, 20000.0f };
-        // under their place on the axis, but never narrower than a readable chip; they never overlap
-        std::array<Rectangle<float>, 4> rr;
-        {
-            const float minW = 96.0f, gap = 6.0f;
-            const float airX = jmin (xOf (edges[3]) + 2.0f, x0 + W - minW), highX = jmin (xOf (edges[2]) + 2.0f, airX - gap - minW);
-            const float midX = jmax (x0 + minW + gap, xOf (edges[1]) + 2.0f);
-            rr[0] = { x0, bandRow.getY(), midX - gap - x0, bandRow.getHeight() };
-            rr[1] = { midX, bandRow.getY(), highX - gap - midX, bandRow.getHeight() };
-            rr[2] = { highX, bandRow.getY(), airX - gap - highX, bandRow.getHeight() };
-            rr[3] = { airX, bandRow.getY(), x0 + W - airX, bandRow.getHeight() };
-        }
-        for (int b = 0; b < 4; ++b)
-        {
-            auto r = rr[(size_t) b];
-            const float v = e.liftNowDb[(size_t) b].load();
-            card (g, r, 10.0f, C::win(), b == 3 ? C::amber().withAlpha (0.6f) : C::edge2());
-            caps (g, names[b], r.reduced (10, 4).withHeight (14), C::text3(), 9.5f);
-            g.setColour (C::gold()); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
-            g.drawText (dbText (v) + " dB", r.reduced (10, 4).withTrimmedTop (14), Justification::centredLeft, false);
         }
     }
 

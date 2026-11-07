@@ -153,8 +153,8 @@ public:
         static Colour text()   { return Colour (0xffeaeaea); }
         static Colour text2()  { return Colour (0xffb6b6b6); }
         static Colour text3()  { return Colour (0xff868686); }
-        static Colour violet() { return Colour (0xff9d7bff); }
-        static Colour lav()    { return Colour (0xffb9a7ff); }
+        static Colour violet() { return Colour (0xff7a3cff); }
+        static Colour lav()    { return Colour (0xffa47bff); }
         static Colour green()  { return Colour (0xff4cc37a); }
     };
 
