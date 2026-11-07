@@ -194,7 +194,8 @@ namespace PluginLab
     //   sweep=Name:v1;v2;v3 : one setting per value of a knob (shown value, or 0..1 with a trailing n), the others as set
     //   asis        : keep the plugin's own dry / wet (no "fully wet") - how it sounds when it is just put on a track
     //   sweepall    : every parameter on its own (switches: every step; knobs: 0, .25, .5, .75, 1), the others at default
-    struct Options { std::vector<std::pair<String, String>> sets; StringArray steps; std::vector<std::pair<String, StringArray>> sweeps; bool asIs = false, sweepAll = false; };
+    //   extra       : also run every Plugin Lab/_extra/*.wav (identification signals) -> x_<name>.wav in each setting's folder
+    struct Options { std::vector<std::pair<String, String>> sets; StringArray steps; std::vector<std::pair<String, StringArray>> sweeps; bool asIs = false, sweepAll = false, extra = false; };
     inline Options parseOptions (const StringArray& parts)
     {
         Options o;
@@ -204,6 +205,7 @@ namespace PluginLab
                 item = item.trim();
                 if (item.equalsIgnoreCase ("asis")) { o.asIs = true; continue; }
                 if (item.equalsIgnoreCase ("sweepall")) { o.sweepAll = true; continue; }
+                if (item.equalsIgnoreCase ("extra")) { o.extra = true; continue; }
                 if (item.startsWithIgnoreCase ("sweep="))
                 {
                     const auto body = item.fromFirstOccurrenceOf ("=", false, false);
@@ -436,6 +438,17 @@ namespace PluginLab
                     info.add ("repeat check (default measured again at the end): " + String (10.0 * std::log10 (e / jmax (1e-30, d) + 1e-30), 1) + " dB");
                 }
             }
+            // identification signals (request option "extra"): each file in _extra, 1 s of tail, the plugin reset before each
+            if (opt.extra)
+                for (auto& f : labFolder().getChildFile ("_extra").findChildFiles (File::findFiles, false, "*.wav"))
+                {
+                    AudioFormatManager fm; fm.registerBasicFormats();
+                    std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (f));
+                    if (rd == nullptr || std::abs (rd->sampleRate - sr) > 1.0) continue;
+                    AudioBuffer<float> in (2, (int) rd->lengthInSamples); rd->read (&in, 0, (int) rd->lengthInSamples, 0, true, true);
+                    cur->reset(); run (*cur, silence, 0, block);
+                    writeWav (out.getChildFile ("x_" + f.getFileName()), run (*cur, in, (int) sr, block), sr);
+                }
             notes.add ("latency " + String (cur->getLatencySamples()));
             out.getChildFile ("settings.txt").replaceWithText (notes.joinIntoString ("\n"));
             ++done;
@@ -555,9 +568,12 @@ namespace PluginLab
             }
             // a request written for a newer build (it uses options an older one does not know) waits as request.after-build-N.txt
             {
-                // (-4: also names folders by the settings asked for; an older build must not take this request)
-                auto later = labFolder().getChildFile ("request.after-build-4.txt");
-                if (later.existsAsFile() && ! labFolder().getChildFile ("request.txt").existsAsFile()) later.moveFileTo (labFolder().getChildFile ("request.txt"));
+                // (-4: also names folders by the settings asked for; -5: the "extra" signals; an older build must not take these)
+                for (auto name : { "request.after-build-4.txt", "request.after-build-5.txt" })
+                {
+                    auto later = labFolder().getChildFile (name);
+                    if (later.existsAsFile() && ! labFolder().getChildFile ("request.txt").existsAsFile()) later.moveFileTo (labFolder().getChildFile ("request.txt"));
+                }
             }
             if (! labFolder().getChildFile ("request.txt").existsAsFile()) return;
             child = std::make_unique<ChildProcess>();

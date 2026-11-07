@@ -98,7 +98,8 @@ namespace mspitch
             const double* an[] = { c0, c25, c40, c75, c100 };
             const double at[] = { 0.0, 0.25, 0.4, 0.75, 1.0 };
             auto isLog = [] (int i) { return i == 8 || i == 9 || i == 10 || i == 13 || i == 14 || i == 29 || i == 30 || i == 31 || i == 33; };
-            const double c = std::clamp (compression, 0.0, 1.0);
+            // model 180 does not use Compression on the reference (renders at 0 and 1 are identical to the bit, 2026-11-08)
+            const double c = model == 1 ? 0.4 : std::clamp (compression, 0.0, 1.0);
             int k = 0; while (k < 3 && c > at[k + 1]) ++k;
             const double t = (c - at[k]) / (at[k + 1] - at[k]);
             double v[profileSize];

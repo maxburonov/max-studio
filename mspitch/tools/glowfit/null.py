@@ -15,7 +15,7 @@ def align(ref,y):
         if v>bv: bv=v;best=lag
     return best
 def test(name,p,show=True):
-    sr,x=rd("_signals/"+name); _,d=rd("Gem_Dopamine/default/"+name)
+    sr,x=rd("_signals/"+name); _,d=rd("Gem_Dopamine/"+(__import__("os").environ.get("SET","default"))+"/"+name)
     lag=32   # measured: every signal, by full cross-correlation
     d=d[lag:lag+len(x)]; o=ours(x,sr,p)[:len(d)]; x=x[:len(d)]
     res=db(d-o)-db(d); eff=db(d-o)-db(d-x)
