@@ -251,6 +251,36 @@ namespace MaxHW
         g.setColour (Colours::white.withAlpha (0.7f)); g.fillEllipse (Rectangle<float> (r * 0.6f, r * 0.38f).withCentre (c.translated (-r * 0.32f, -r * 0.4f)));
     }
 
+    // the Max Studio badge for the lower left corner of every plug-in: a small enamel plaque in a chrome rim with our
+    // mark (the ring and the M of the app icon) and the name
+    inline void badge (Graphics& g, Point<float> topLeft)
+    {
+        const auto r = Rectangle<float> (topLeft.x, topLeft.y, 104, 18);
+        g.setColour (Colours::black.withAlpha (0.55f)); g.fillRoundedRectangle (r.translated (0, 1.2f).expanded (1), 4);
+        g.setGradientFill (ColourGradient (Colour (0xffe9ecef), 0, r.getY(), Colour (0xff4a4f55), 0, r.getBottom(), false));
+        g.fillRoundedRectangle (r, 4);
+        const auto in = r.reduced (1.2f);
+        g.setGradientFill (ColourGradient (Colour (0xff1b1e26), 0, in.getY(), Colour (0xff0b0c10), 0, in.getBottom(), false));
+        g.fillRoundedRectangle (in, 3);
+        g.setColour (Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (in.withHeight (in.getHeight() * 0.45f), 3);
+        // the mark
+        const Point<float> c (in.getX() + 9.5f, in.getCentreY());
+        const float R = 5.6f;
+        Path ring; ring.addEllipse (Rectangle<float> (2 * R, 2 * R).withCentre (c));
+        g.setGradientFill (ColourGradient (Colour (0xff2f7bff), c.x - R, c.y - R, Colour (0xff8a4dff), c.x + R, c.y + R, false));
+        g.strokePath (ring, PathStrokeType (1.5f));
+        Path m;
+        m.startNewSubPath (c.x - 2.6f, c.y + 2.4f); m.lineTo (c.x - 2.6f, c.y - 1.6f);
+        m.quadraticTo (c.x - 1.3f, c.y - 2.9f, c.x, c.y - 0.4f);
+        m.quadraticTo (c.x + 1.3f, c.y - 2.9f, c.x + 2.6f, c.y - 1.6f); m.lineTo (c.x + 2.6f, c.y + 2.4f);
+        g.setColour (Colours::white); g.strokePath (m, PathStrokeType (1.3f, PathStrokeType::curved, PathStrokeType::rounded));
+        // the name
+        g.setFont (font (7.5f, true, 0.3f)); g.setColour (Colour (0xffe8eaed));
+        g.drawText ("MAX", Rectangle<float> (in.getX() + 20, in.getY(), 30, in.getHeight()), Justification::centredLeft, false);
+        g.setFont (font (7.5f, false, 0.3f)); g.setColour (Colour (0xffa9aeb6));
+        g.drawText ("STUDIO", Rectangle<float> (in.getX() + 45, in.getY(), 50, in.getHeight()), Justification::centredLeft, false);
+    }
+
     // needle ballistics: a damped spring, like a moving coil
     struct Needle
     {

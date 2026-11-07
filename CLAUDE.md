@@ -7,6 +7,7 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
 - No other DAW names in the UI (Logic, Pro Tools, Cubase, Reaper, FL Studio ...).
 - Designs are shown as PNG mockups first, then coded (`design/`). Accent colours always saturated (vivid, not pastel);
   no yellow / amber accents (user, 2026-11-07); exception: analog meter faces may have a warm incandescent backlight (user, 2026-11-07 23:01).
+- Every plug-in window carries the Max Studio badge in its lower left corner (MaxHW::badge; user, 2026-11-07).
 - Delivery: GitHub (maxburonov/max-studio, main) and the T9 drive ("/Volumes/T9/Max Studio") — check md5 against the
   last synced base first, never overwrite the user's own changes, never delete there (move to `_to_delete`).
 - Every plugin of ours that follows a reference plugin (Plugin Lab measurements in "/Volumes/T9/Max Studio/Plugin Lab":

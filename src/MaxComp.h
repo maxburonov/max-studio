@@ -342,7 +342,7 @@ class MaxCompEditor : public te::Plugin::EditorComponent, private Timer
 public:
     explicit MaxCompEditor (MaxCompPlugin& p) : plugin (p)
     {
-        setSize (760, 380);
+        setSize (760, 392);
         startTimerHz (60);
     }
     bool allowWindowResizing() override                         { return false; }
@@ -612,7 +612,8 @@ private:
             g.setColour (Colours::white.withAlpha (0.18f)); g.fillRect (r.withHeight (1.5f));
             g.setColour (Colours::black.withAlpha (0.6f)); g.fillRect (r.withTop (r.getBottom() - 2));
             g.setColour (Colours::black.withAlpha (0.18f)); g.fillRect (r.withWidth (38)); g.fillRect (r.withTrimmedLeft (r.getWidth() - 38));
-            for (auto c : { Point<float> (19, 30), Point<float> (19, 350), Point<float> (741, 30), Point<float> (741, 350) }) screw (g, c);
+            for (auto c : { Point<float> (19, 30), Point<float> (19, (float) H - 30), Point<float> (741, 30), Point<float> (741, (float) H - 30) }) screw (g, c);
+            badge (g, { 46, (float) H - 23 });
             // name
             g.setFont (font (15, false, 0.4f)); g.setColour (Colour (0xffe8eaed));
             g.drawText ("MAX", Rectangle<float> (62, 32, 60, 20), Justification::centredLeft, false);
