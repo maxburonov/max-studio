@@ -57,12 +57,35 @@ public:
 
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
-        if (rc.destBuffer == nullptr || ! isEnabled()) return;
+        if (rc.destBuffer == nullptr) return;
         ScopedNoDenormals noDenormals;
-        core.set (settings());
         auto& buf = *rc.destBuffer;
         const int nch = jmin (2, buf.getNumChannels());
         if (nch <= 0) return;
+        // the look-ahead is reported as latency even when bypassed, so bypassed the dry signal is just as late
+        // (fed all the time, so switching is clean)
+        const int L = core.latencySamples();
+        for (auto& d : bypassLine) if ((int) d.size() != L) { d.assign ((size_t) jmax (1, L), 0.0f); bypassPos = 0; }
+        if (! isEnabled())
+        {
+            int p = bypassPos;
+            for (int i = 0; i < rc.bufferNumSamples; ++i, p = (p + 1) % (int) bypassLine[0].size())
+                for (int c = 0; c < nch; ++c)
+                {
+                    auto& d = bypassLine[(size_t) c];
+                    const float v = buf.getSample (c, rc.bufferStartSample + i);
+                    buf.setSample (c, rc.bufferStartSample + i, d[(size_t) p]); d[(size_t) p] = v;
+                }
+            bypassPos = p;
+            return;
+        }
+        {
+            int p = bypassPos;
+            for (int i = 0; i < rc.bufferNumSamples; ++i, p = (p + 1) % (int) bypassLine[0].size())
+                for (int c = 0; c < nch; ++c) bypassLine[(size_t) c][(size_t) p] = buf.getSample (c, rc.bufferStartSample + i);
+            bypassPos = p;
+        }
+        core.set (settings());
         float* ch[2] = { buf.getWritePointer (0, rc.bufferStartSample), nch > 1 ? buf.getWritePointer (1, rc.bufferStartSample) : nullptr };
         core.process (ch, nch, rc.bufferNumSamples);
     }
@@ -119,6 +142,8 @@ public:
 
 private:
     mspitch::BreathControl core;
+    std::array<std::vector<float>, 2> bypassLine;
+    int bypassPos = 0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxBreathPlugin)
 };
 

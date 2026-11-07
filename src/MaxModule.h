@@ -133,7 +133,7 @@ namespace MaxModule
         // presets: names, the current index, and how to load one
         std::function<StringArray()> presetNames;
         std::function<void (int)> loadPreset;
-        StringArray abSkip { "presetName", "presetIndex" };
+        StringArray abSkip { "enabled", "customName", "sidechainSourceID", "windowX", "windowY", "windowLocked", "frozen", "process", "id", "type" };
 
         struct Knob { Rectangle<float> area; te::AutomatableParameter* param = nullptr; String label; std::function<String()> value; bool big = false;
                       std::function<float()> frac; std::function<void (float)> setFrac; std::function<bool()> shown; MaxLook::Smooth s, hover;

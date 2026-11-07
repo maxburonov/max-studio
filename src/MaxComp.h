@@ -317,6 +317,7 @@ public:
         output->setParameter (p.output, sendNotification);
         mix->setParameter (p.mix, sendNotification);
         state.setProperty ("presetName", p.name, getUndoManager());
+        state.setProperty ("presetIndex", i, nullptr);
     }
 
     std::unique_ptr<EditorComponent> createEditor() override;
@@ -336,7 +337,7 @@ inline const char* MaxCompPlugin::xmlTypeName = "MaxCompressor";
 // The Max Comp window: the hardware look (design/real_comp.png, approved 2026-11-07 23:03 - "knobs even more natural").
 // A black brushed rack plate; the gain reduction on a cream meter lit warm from inside; Amount (bakelite), Output,
 // Mix and the sidechain high-pass (spun aluminium); the character on a five-position rotary switch; Ratio, Knee and
-// Make-up on bat toggles; the preset on a small blue display.
+// Make-up on bat toggles; the preset on a small warm-lit window (as the meter).
 class MaxCompEditor : public te::Plugin::EditorComponent, private Timer
 {
 public:
@@ -571,7 +572,7 @@ private:
             for (int i = 0; i < plugin.state.getNumProperties(); ++i)
             {
                 auto id = plugin.state.getPropertyName (i).toString();
-                if (id.startsWith ("ab") || id == "presetName" || id == "presetIndex") continue;
+                if (id.startsWith ("ab") || StringArray { "enabled", "customName", "sidechainSourceID", "windowX", "windowY", "windowLocked", "frozen", "process", "id", "type" }.contains (id)) continue;
                 o->setProperty (id, plugin.state.getProperty (id));
             }
             return JSON::toString (var (o.get()), true);

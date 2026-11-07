@@ -2415,7 +2415,10 @@ public:
                     for (auto t : te::getAudioTracks (e)) t->setMute (false);
                     dir.deleteRecursively();
                     std::cout << "FEATTEST DONE failed=" << fails << std::endl;
-                    JUCEApplication::getInstance()->systemRequestedQuit();
+                    // a test run ends without asking to save (like the self-test)
+                    JUCEApplication::getInstance()->setApplicationReturnValue (fails == 0 ? 0 : 1);
+                    Timer::callAfterDelay (300, [] { JUCEApplication::getInstance()->quit(); });
+                    Thread::launch ([code = fails == 0 ? 0 : 1] { Thread::sleep (20000); std::fflush (nullptr); std::_Exit (code); });
                 }); });
                 if (shot.contains ("verbplug"))
                 {

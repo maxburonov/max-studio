@@ -49,13 +49,25 @@ namespace mspitch
             cmk = std::pow (10.0, P[40] / 20.0);
         }
         void reset() { prepare (sr, P); }
+        void resetChannel (int c)
+        {
+            auto& h = ch[(size_t) c]; h = Channel();
+            h.lp1 = rbj (true, P[1], P[2]); h.hp3 = rbj (false, P[3], P[4]); h.hp4 = rbj (false, P[5], P[6]);
+            for (int b = 0; b < 4; ++b) h.g[(size_t) b] = P[(size_t) (7 + 6 * b)];
+        }
 
         // in place, each channel on its own (the reference was measured with the same signal on both)
         void process (float* const* chans, int numChannels, int n)
         {
             for (int c = 0; c < numChannels && c < 2; ++c)
                 if (chans[c] != nullptr)
-                    for (int i = 0; i < n; ++i) chans[c][i] = (float) tick (ch[(size_t) c], chans[c][i]);
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const float x = chans[c][i];
+                        double y = tick (ch[(size_t) c], std::isfinite (x) ? x : 0.0f);   // a bad input sample counts as silence
+                        if (! std::isfinite (y)) { resetChannel (c); y = 0.0; }       // and the state never stays broken
+                        chans[c][i] = (float) y;
+                    }
         }
         // the last lift (dB, the largest band) for the window
         double liftDb() const { double m = 0; for (auto& c : ch) m = std::max (m, c.liftDb); return m; }
@@ -72,6 +84,7 @@ namespace mspitch
 
         Biq rbj (bool lp, double f, double q) const
         {
+            f = std::min (f, 0.45 * sr);       // (a low sample rate: the corner stays under Nyquist)
             const double w = 2 * 3.14159265358979323846 * f / sr, c = std::cos (w), s = std::sin (w), al = s / (2 * q), a0 = 1 + al;
             Biq b;
             if (lp) { b.b0 = (1 - c) / 2 / a0; b.b1 = (1 - c) / a0; b.b2 = (1 - c) / 2 / a0; }

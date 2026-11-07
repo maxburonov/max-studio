@@ -68,8 +68,16 @@ public:
 
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
-        if (rc.destBuffer == nullptr || ! isEnabled()) return;
+        if (rc.destBuffer == nullptr) return;
         ScopedNoDenormals noDenormals;
+        if (! isEnabled())
+        {
+            // bypassed: the reported latency stays, so the dry signal is still 32 samples late (the track stays in time)
+            auto& b = *rc.destBuffer;
+            for (int c = 0; c < jmin (2, b.getNumChannels()); ++c)
+                for (int i = 0; i < rc.bufferNumSamples; ++i) b.setSample (c, rc.bufferStartSample + i, delayed (c, b.getSample (c, rc.bufferStartSample + i)));
+            return;
+        }
         processRange (*rc.destBuffer, rc.bufferStartSample, rc.bufferNumSamples);
     }
     // (also used by the window preview hook: the same path without a host)
@@ -86,30 +94,29 @@ public:
         // the effect's inner settings follow Model / Vocal / Compression (recomputed when one moves)
         const Key k { modelV.get(), vocalV.get(), compression->getCurrentValue() };
         if (! (k == lastKey)) { effect.set (mspitch::Enhancer::referenceProfile (k.model, k.vocal, k.comp)); lastKey = k; }
-        if (wetBuf.getNumSamples() < n) wetBuf.setSize (2, n, false, false, true);
-        for (int c = 0; c < nch; ++c) wetBuf.copyFrom (c, 0, buf, c, rc.bufferStartSample, n);
-        float* ch[2] = { wetBuf.getWritePointer (0), nch > 1 ? wetBuf.getWritePointer (1) : nullptr };
-        effect.process (ch, nch, n);
         // model 361: the new four-band model (fitted 2026-11-08) where it was fitted - Compression 0.4 - faded into the
-        // older fit within +-0.15 of it, so the knob stays smooth until the other settings are fitted too
+        // older fit within +-0.15 of it, so the knob stays smooth until the other settings are fitted too. Each engine
+        // runs only while it is heard.
+        const bool m361 = k.model == 0 && ! k.vocal;
+        const float wNew = m361 ? jmax (0.0f, 1.0f - std::abs ((float) k.comp - 0.4f) / 0.15f) : 0.0f;
+        if (wetBuf.getNumSamples() < n) wetBuf.setSize (2, n, false, false, true);
+        if (newBuf.getNumSamples() < n) newBuf.setSize (2, n, false, false, true);
+        for (int c = 0; c < nch; ++c) wetBuf.copyFrom (c, 0, buf, c, rc.bufferStartSample, n);
+        if (wNew < 1.0f)
         {
-            const bool m361 = k.model == 0 && ! k.vocal;
-            const float wNew = m361 ? jmax (0.0f, 1.0f - std::abs ((float) k.comp - 0.4f) / 0.15f) : 0.0f;
-            if (m361)
+            float* ch[2] = { wetBuf.getWritePointer (0), nch > 1 ? wetBuf.getWritePointer (1) : nullptr };
+            effect.process (ch, nch, n);
+        }
+        if (wNew > 0.0f)
+        {
+            for (int c = 0; c < nch; ++c) newBuf.copyFrom (c, 0, buf, c, rc.bufferStartSample, n);
+            float* nc[2] = { newBuf.getWritePointer (0), nch > 1 ? newBuf.getWritePointer (1) : nullptr };
+            d361.process (nc, nch, n);
+            for (int c = 0; c < nch; ++c)
             {
-                if (newBuf.getNumSamples() < n) newBuf.setSize (2, n, false, false, true);
-                for (int c = 0; c < nch; ++c) newBuf.copyFrom (c, 0, buf, c, rc.bufferStartSample, n);
-                float* nc[2] = { newBuf.getWritePointer (0), nch > 1 ? newBuf.getWritePointer (1) : nullptr };
-                d361.process (nc, nch, n);
-                if (wNew > 0.0f)
-                    for (int c = 0; c < nch; ++c)
-                    {
-                        wetBuf.applyGain (c, 0, n, 1.0f - wNew);
-                        wetBuf.addFrom (c, 0, newBuf, c, 0, n, wNew);
-                    }
+                wetBuf.applyGain (c, 0, n, 1.0f - wNew);
+                wetBuf.addFrom (c, 0, newBuf, c, 0, n, wNew);
             }
-            float old = 0; for (auto& v : effect.liftNowDb) old = jmax (old, v.load());
-            liftShown = (1.0f - wNew) * old + wNew * (float) d361.liftDb();
         }
         const float d = dry->getCurrentValue(), w = wet->getCurrentValue();
         const float dg = d * d, wg = w * w * Decibels::decibelsToGain (30.0f * (level->getCurrentValue() - 0.5f));
@@ -140,6 +147,8 @@ public:
             pushScope (in0, wg * wetBuf.getSample (0, i) * g);
         }
         matchDb = (float) Decibels::gainToDecibels (g);
+        // the lift shown: how much louder the output is than the input right now (Dry / Wet / Level included)
+        liftShown = inPow > 1e-9 ? (float) jlimit (0.0, 24.0, 10.0 * std::log10 ((outPow + 1e-12) / inPow)) : 0.0f;
         inMeter = jmax (pkIn, inMeter.load() * 0.9f); outMeter = jmax (pkOut, outMeter.load() * 0.9f);
     }
 
@@ -481,7 +490,7 @@ private:
             for (int i = 0; i < plugin.state.getNumProperties(); ++i)
             {
                 auto id = plugin.state.getPropertyName (i).toString();
-                if (id.startsWith ("ab") || id == "presetName" || id == "presetIndex") continue;
+                if (id.startsWith ("ab") || StringArray { "enabled", "customName", "sidechainSourceID", "windowX", "windowY", "windowLocked", "frozen", "process", "id", "type" }.contains (id)) continue;
                 o->setProperty (id, plugin.state.getProperty (id));
             }
             return JSON::toString (var (o.get()), true);
