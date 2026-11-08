@@ -1155,3 +1155,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 21:58: Foydalanuvchi: (Max Comp) dizaynni tasdiqlayman. -> kodga.
 - 2026-11-08 22:03: Foydalanuvchi (master panel skrinshoti): master panel ranglarini ham to'yintir - ranglar o'zgarmasin, faqat to'yinsin.
 - 2026-11-08 22:30: 207 Max Comp yangi oyna, 208 master ranglari to'yintirildi, 209 inspektor ostida strip. selftest/feattest failed=0.
+- 2026-11-08 22:20: Foydalanuvchi: tayyor trekdan chord aniqlashni qanday mukammallashtiramiz? -> javob/reja.
+- 2026-11-08 22:36: Foydalanuvchi (skrinshot): auto fx va bus folder'larda volume control bo'lsin, mixerdagi gain ishlasin.
+- 2026-11-08 22:37: Foydalanuvchi: nega auto fx folder bus'ga Max Glow qo'ya olmayapman?
+- 2026-11-08 22:43: Foydalanuvchi: chord uchun nechta trek va MIDI kerak? -> 10 ta (kamida 5), WAV + MIDI, T9 'Chord Test'.
+- 2026-11-08 23:00: 210/211 tayyor: folder fader (bus: Volume & Pan, oddiy: VCA), inspektor ostida FOLDER BUS strip, bus insert endi FX slot (Max Glow qo'yiladi), pre-fader. folderlevel failed=0; clang syntax ok.

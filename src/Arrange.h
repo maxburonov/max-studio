@@ -669,6 +669,17 @@ public:
                 volume.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Fader"); };
                 volume.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
             }
+        // (user, 22:36: "AUTO FX and every bus folder: the volume should work") a folder's fader is its bus level
+        if (auto ft = dynamic_cast<te::FolderTrack*> (track.get()))
+        {
+            te::Track::Ptr keep (ft);
+            volume.setRange (0, 1, 0);
+            volume.setValue (TrackHelpers::folderSliderPos (*ft), dontSendNotification);
+            volume.onValueChange = [this, keep] { if (auto f = dynamic_cast<te::FolderTrack*> (keep.get())) TrackHelpers::setFolderSliderPos (*f, (float) volume.getValue()); };
+            volume.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder level"); };
+            volume.setDoubleClickReturnValue (true, te::decibelsToVolumeFaderPosition (0.0f));
+            volume.setTooltip ("The folder level (everything in the folder)");
+        }
         addAndMakeVisible (pan);
         pan.setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
         pan.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
@@ -1385,6 +1396,9 @@ private:
                 if (! pan.isMouseButtonDown() && std::abs (pan.getValue() - vp->getPan()) > 1.0e-4) pan.setValue (vp->getPan(), dontSendNotification);
                 if (! volume.isMouseButtonDown() && std::abs (volume.getValue() - vp->getSliderPos()) > 1.0e-4) volume.setValue (vp->getSliderPos(), dontSendNotification);
             }
+        if (auto ft = dynamic_cast<te::FolderTrack*> (track.get()))
+            if (const auto pos = TrackHelpers::folderSliderPos (*ft); ! volume.isMouseButtonDown() && std::abs (volume.getValue() - pos) > 1.0e-4)
+                volume.setValue (pos, dontSendNotification);
         if (recB.getToggleState())
         {
             pulse = 0.5f + 0.5f * std::sin ((float) Time::getMillisecondCounterHiRes() * 0.0042f);

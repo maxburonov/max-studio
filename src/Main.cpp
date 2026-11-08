@@ -329,6 +329,7 @@ public:
             mixer.releaseEdit();
             rack.releaseEdit();
             sideStrip.setTrack (nullptr, false);
+            sideFolder.reset();
             masterStrip.setTrack (nullptr, false);
             piano.setClip (nullptr);
             audioEd.setClip (nullptr);          // (it kept the old project's clip alive: crash on New Project)
@@ -2068,6 +2069,76 @@ public:
                         if (! ev.empty()) std::cout << "AFXLAT first DELAY clip at " << String (ev[0].start, 3) << " s, its syllable (from the read vocal) " << String (job->source->phrases[(size_t) ev[0].phrase].lastSyllable, 3) << " s" << std::endl;
                     }
                     std::cout << "AFXLAT done" << std::endl;
+                }); });
+                // (22:36) a folder's level: a bus folder (Volume & Pan) and a plain folder (VCA), rendered and measured; a
+                // bus insert goes before the bus fader; "+ insert" offers effects (not the instrument slot)
+                if (shot.contains ("folderlevel")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this] {
+                    static bool ran = false; if (ran) return; ran = true;
+                    auto& e = project.getEdit();
+                    int failed = 0;
+                    auto check = [&] (bool ok, const String& what) { std::cout << "FLEVEL " << (ok ? "ok " : "FAILED ") << what << std::endl; if (! ok) ++failed; };
+                    for (auto tr : te::getAudioTracks (e)) tr->setMute (true);
+                    const double sr = 44100;
+                    AudioBuffer<float> v (1, (int) (sr * 3)); for (int i = 0; i < v.getNumSamples(); ++i) v.setSample (0, i, 0.25f * (float) std::sin (MathConstants<double>::twoPi * 440.0 * i / sr));
+                    File wf ("/tmp/mshome/flevel.wav"); wf.getParentDirectory().createDirectory(); wf.deleteFile();
+                    { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (wf), sr, 1, 24, {}, 0)); w->writeFromAudioSampleBuffer (v, 0, v.getNumSamples()); }
+                    auto rms = [&]
+                    {
+                        te::Renderer::Parameters p (e);
+                        p.destFile = File ("/tmp/mshome/flevel mix.wav"); p.destFile.deleteFile();
+                        p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat(); p.bitDepth = 32; p.sampleRateForAudio = sr;
+                        p.time = { te::TimePosition(), te::TimePosition::fromSeconds (3.0) };
+                        p.tracksToDo = te::toBitSet (te::getAllTracks (e)); p.usePlugins = true;
+                        String err; auto f = RenderView::render (p, err);
+                        AudioFormatManager fm; fm.registerBasicFormats();
+                        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+                        AudioBuffer<float> m (2, r ? (int) r->lengthInSamples : 0); if (r) r->read (&m, 0, m.getNumSamples(), 0, true, true);
+                        double acc = 0; int n = 0;
+                        for (int i = (int) (0.5 * sr); i < jmin (m.getNumSamples(), (int) (2.5 * sr)); ++i) { acc += m.getSample (0, i) * m.getSample (0, i); ++n; }
+                        return n > 0 ? 10.0 * std::log10 (acc / n + 1e-20) : -200.0;
+                    };
+                    te::Track::Ptr busKeep;
+                    for (bool bus : { true, false })
+                    {
+                        const String kind = bus ? "bus folder" : "plain folder";
+                        auto folder = e.insertNewFolderTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr, bus);
+                        auto* ft = dynamic_cast<te::FolderTrack*> (folder.get());
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint (folder.get(), nullptr), nullptr);
+                        t->insertWaveClip ("tone", wf, { { te::TimePosition(), te::TimeDuration::fromSeconds (3.0) }, {} }, false);
+                        check (t->getParentFolderTrack() == ft, kind + ": the track is inside");
+                        check (TrackHelpers::hasFolderLevel (*ft), kind + ": has a level (" + String (ft->getVolumePlugin() ? "Volume & Pan" : "VCA") + ")");
+                        TrackHelpers::setFolderLevelDb (*ft, 0.0f);
+                        const double a = rms();
+                        TrackHelpers::setFolderLevelDb (*ft, -12.0f);
+                        const double b = rms();
+                        std::cout << "FLEVEL " << kind << ": 0 dB -> " << String (a, 2) << " dB RMS, -12 dB -> " << String (b, 2) << " dB RMS, difference " << String (a - b, 2) << " dB" << std::endl;
+                        check (std::abs ((a - b) - 12.0) < 0.3, kind + ": -12 dB on the folder makes the mix 12 dB lower");
+                        // the arrange fader's slider position: 0.5 down from 0 dB
+                        TrackHelpers::setFolderSliderPos (*ft, te::decibelsToVolumeFaderPosition (-6.0f));
+                        check (std::abs (TrackHelpers::folderLevelDb (*ft) + 6.0f) < 0.1f, kind + ": the fader position sets -6 dB (" + String (TrackHelpers::folderLevelDb (*ft), 2) + ")");
+                        TrackHelpers::setFolderLevelDb (*ft, 0.0f);
+                        if (bus)
+                        {
+                            const int slot = TrackHelpers::nextSlot (e, ft);
+                            check (slot >= 1, "bus folder: the next insert slot is an effect slot (" + String (slot) + ")");
+                            if (auto pl = e.getPluginCache().createNewPlugin (MaxGlowPlugin::xmlTypeName, {}))
+                            {
+                                TrackHelpers::insertAtSlot (e, ft, pl, slot);
+                                check (ft->pluginList.indexOf (pl.get()) < ft->pluginList.indexOf (ft->getVolumePlugin()), "bus folder: Max Glow goes before the bus fader");
+                                check (ft->isSubmixFolder(), "bus folder: still a bus");
+                                const double g = rms();
+                                std::cout << "FLEVEL bus with Max Glow: " << String (g, 2) << " dB RMS" << std::endl;
+                                check (g > -200.0, "bus folder: plays with Max Glow on it");
+                            }
+                            else check (false, "Max Glow made");
+                        }
+                        if (bus) { ft->setName ("AUTO FX"); busKeep = ft; ft->setMute (true); } else { t->setMute (true); ft->setMute (true); }
+                    }
+                    if (busKeep != nullptr) { busKeep->setMute (false); project.selectTrack (busKeep.get()); }
+                    rebindStrips();
+                    std::cout << "FLEVEL side strip for the selected bus folder: " << (sideFolder != nullptr && sideFolder->isVisible() ? "shown" : "MISSING") << std::endl;
+                    if (sideFolder == nullptr || ! sideFolder->isVisible()) ++failed;
+                    std::cout << "FLEVEL done failed=" << failed << std::endl;
                 }); });
                 // (21:09) a clip let go on the global lanes: tempo from that bar, a marker, the key; the lane under a point
                 if (shot.contains ("globaldrop")) Timer::callAfterDelay (1800, [this] { MessageManager::callAsync ([this]
@@ -4182,6 +4253,7 @@ public:
         const bool smartInsp = Settings::get().getBoolValue ("inspector.smart", true);
         smartInspector.setVisible (showInspector && smartInsp);
         sideStrip.setVisible (showInspector);
+        if (sideFolder != nullptr) sideFolder->setVisible (false);     // (shown below when the column is there)
         sideSplit.setVisible (showInspector);
         regionInspector.setVisible (showInspector && ! smartInsp);
         if (showInspector && smartInsp)
@@ -4191,6 +4263,7 @@ public:
             auto col = r.removeFromLeft (jmax (sideW, 236));
             smartInspector.setBounds (col.removeFromTop (jlimit (160, (int) (col.getHeight() * 0.6), smartInspector.idealHeight())));
             sideStrip.setBounds (col);
+            if (sideFolder != nullptr) { sideFolder->setBounds (col.reduced (3, 2)); sideFolder->setVisible (true); sideStrip.setVisible (false); }
             sideSplit.setBounds (r.removeFromLeft (5));
         }
         else if (showInspector)
@@ -4200,6 +4273,7 @@ public:
             auto col = r.removeFromLeft (colW);
             regionInspector.setBounds (col.removeFromTop (jmin (regionInspector.idealHeight(), col.getHeight() / 2)));
             sideStrip.setBounds (col);
+            if (sideFolder != nullptr) { sideFolder->setBounds (col.reduced (3, 2)); sideFolder->setVisible (true); sideStrip.setVisible (false); }
             sideSplit.setBounds (r.removeFromLeft (5));
         }
         masterStrip.setVisible (masterVisible);
@@ -4468,6 +4542,9 @@ public:
 
     void showSlotSearch (te::Track* t, int slot, Component* origin)
     {
+        // slot 0 is the instrument slot: a folder bus has none (user, 22:37: "why can't I put Max Glow on the AUTO FX
+        // bus?" - its "+ insert" opened the instrument search), so there and for "+ Add FX" it is the next free slot
+        if (slot <= 0 && (t == nullptr || t->isFolderTrack())) slot = TrackHelpers::nextSlot (project.getEdit(), t);
         auto pal = std::make_unique<QuickFXPalette> (project, QuickFXPalette::Mode::slot, t, slot);
         auto* raw = pal.get();
         auto pos = origin->getScreenBounds();
@@ -9843,7 +9920,7 @@ private:
     void smartAction (const String& a, te::Clip* c, Component* origin)
     {
         if (c != nullptr && a != "addfx" && a != "openautofx" && a != "readkey") project.getSelection().selectOnly (c);
-        if (a == "addfx")       { if (auto* t = project.masterSelected ? nullptr : project.selectedTrack.get(); t != nullptr || project.masterSelected) showSlotSearch (t, 0, origin); return; }
+        if (a == "addfx")       { if (auto* t = project.masterSelected ? nullptr : project.selectedTrack.get(); t != nullptr || project.masterSelected) showSlotSearch (t, TrackHelpers::nextSlot (project.getEdit(), t), origin); return; }
         if (a == "readkey")     { smartInspector.readTempoKey (c); return; }
         if (a == "autofx" || a == "openautofx") { autoFx(); return; }
         if (a == "stems")       { stemSplit(); return; }
@@ -9860,6 +9937,7 @@ private:
     std::unique_ptr<TooltipWindow> tooltips;
     bool inspectorVisible = true, toolbarVisible = false, smartVisible = false;
     ChannelStrip sideStrip, masterStrip;
+    std::unique_ptr<FolderStrip> sideFolder;      // instead of sideStrip while a folder bus is selected
     bool mixerVisible = false, browserVisible = false, rackVisible = false, pianoVisible = false, audioEdVisible = false;
     AudioEditor audioEd { project };
     int pianoH = Settings::get().getIntValue ("pianoH", 360);
@@ -9910,6 +9988,20 @@ private:
         if (project.getEditPtr() == nullptr) return;
         lastTouched.attach (project.getEdit());
         sideStrip.setTrack (project.selectedAudioTrack(), false);
+        // (user, 22:36) a selected folder bus gets its own strip under the inspector: level, pan, mute / solo, inserts
+        auto* selFolder = dynamic_cast<te::FolderTrack*> (project.selectedTrack.get());
+        if (selFolder == nullptr || ! TrackHelpers::hasFolderLevel (*selFolder)) selFolder = nullptr;
+        if (selFolder == nullptr ? sideFolder != nullptr : (sideFolder == nullptr || sideFolder->getTrack() != selFolder))
+        {
+            sideFolder.reset();
+            if (selFolder != nullptr)
+            {
+                sideFolder = std::make_unique<FolderStrip> (project, *selFolder);
+                sideFolder->onEmptySlot = [this] (te::Track* t, int slot, Component* c) { showSlotSearch (t, slot, c); };
+                addChildComponent (*sideFolder);
+            }
+            resized();
+        }
         masterStrip.setTrack (nullptr, true);
         auto key = project.getEdit().state.getProperty ("maxKey", "Cm").toString();
         top.lcd.keyName = key;

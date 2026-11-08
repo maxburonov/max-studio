@@ -15,7 +15,7 @@ public:
         fader.setTextValueSuffix (" dB");
         fader.setTooltip ("The folder bus level (everything in the folder goes through it)");
         fader.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder bus level"); };
-        fader.onValueChange = [this] { if (auto v = vol()) if (std::abs (v->getVolumeDb() - (float) fader.getValue()) > 0.05f) v->setVolumeDb ((float) fader.getValue()); };
+        fader.onValueChange = [this] { if (auto f = ft()) if (std::abs (TrackHelpers::folderLevelDb (*f) - (float) fader.getValue()) > 0.05f) TrackHelpers::setFolderLevelDb (*f, (float) fader.getValue()); };
         pan.setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
         pan.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
         pan.setRange (-1.0, 1.0, 0.01); pan.setDoubleClickReturnValue (true, 0.0);
@@ -79,7 +79,7 @@ public:
         for (int i = 0; i < slotRects.size(); ++i)
         {
             if (! slotRects[i].contains (e.getPosition())) continue;
-            if (i >= (int) list.size()) { if (onEmptySlot) onEmptySlot (folder.get(), 0, this); return; }
+            if (i >= (int) list.size()) { if (onEmptySlot) onEmptySlot (folder.get(), TrackHelpers::nextSlot (project.getEdit(), folder.get()), this); return; }
             te::Plugin::Ptr pl = list[(size_t) i];
             if (! e.mods.isPopupMenu()) { pl->showWindowExplicitly(); return; }
             PopupMenu m;
@@ -96,6 +96,7 @@ private:
     Slider fader, pan;
     UI::FlatButton muteB { "M" }, soloB { "S" };
 
+    te::FolderTrack* ft() const { return dynamic_cast<te::FolderTrack*> (folder.get()); }
     te::VolumeAndPanPlugin* vol() const { auto f = dynamic_cast<te::FolderTrack*> (folder.get()); return f != nullptr ? f->getVolumePlugin() : nullptr; }
     Array<Rectangle<int>> slotRects;
     int lastInserts = -1;
@@ -110,11 +111,9 @@ private:
     }
     void sync()
     {
-        if (auto v = vol())
-        {
-            if (! fader.isMouseButtonDown()) fader.setValue (v->getVolumeDb(), dontSendNotification);
-            if (! pan.isMouseButtonDown()) pan.setValue (v->getPan(), dontSendNotification);
-        }
+        if (auto f = ft(); f != nullptr && ! fader.isMouseButtonDown()) fader.setValue (TrackHelpers::folderLevelDb (*f), dontSendNotification);
+        if (auto v = vol(); v != nullptr && ! pan.isMouseButtonDown()) pan.setValue (v->getPan(), dontSendNotification);
+        pan.setEnabled (vol() != nullptr);      // a plain (VCA) folder has no pan of its own
         if (folder != nullptr)
         {
             muteB.setToggleState (folder->isMuted (false), dontSendNotification);

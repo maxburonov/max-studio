@@ -452,9 +452,15 @@ namespace TrackHelpers
             }
 
             if (track != nullptr)
+            {
                 if (auto at = dynamic_cast<te::AudioTrack*> (track))
                     if (auto vp = at->getVolumePlugin())
                         index = jmin (index, list.indexOf (vp));
+                // a folder bus too: its inserts go before its fader (pre-fader, as on a track)
+                if (auto ft = dynamic_cast<te::FolderTrack*> (track))
+                    if (auto vp = ft->getVolumePlugin())
+                        index = jmin (index, list.indexOf (vp));
+            }
         }
 
         plugin->state.setProperty (maxSlot, slot, nullptr);
@@ -567,6 +573,32 @@ namespace TrackHelpers
     {
         auto c = t.getColour();
         return c.isTransparent() ? Colour (0xff6b6f7a) : c;
+    }
+
+    // A folder's level: a bus (summing) folder has its own Volume & Pan, a plain folder its VCA (it scales the
+    // tracks inside). Empty when it has neither.
+    inline bool hasFolderLevel (te::FolderTrack& f)    { return f.getVolumePlugin() != nullptr || f.getVCAPlugin() != nullptr; }
+    inline float folderLevelDb (te::FolderTrack& f)
+    {
+        if (auto v = f.getVolumePlugin()) return v->getVolumeDb();
+        if (auto v = f.getVCAPlugin()) return v->getVolumeDb();
+        return 0.0f;
+    }
+    inline void setFolderLevelDb (te::FolderTrack& f, float db)
+    {
+        if (auto v = f.getVolumePlugin()) v->setVolumeDb (db);
+        else if (auto c = f.getVCAPlugin()) c->setVolumeDb (db);
+    }
+    inline float folderSliderPos (te::FolderTrack& f)
+    {
+        if (auto v = f.getVolumePlugin()) return v->getSliderPos();
+        if (auto v = f.getVCAPlugin()) return v->getSliderPos();
+        return te::decibelsToVolumeFaderPosition (0.0f);
+    }
+    inline void setFolderSliderPos (te::FolderTrack& f, float pos)
+    {
+        if (auto v = f.getVolumePlugin()) v->setSliderPos (pos);
+        else if (auto c = f.getVCAPlugin()) c->setSliderPos (pos);
     }
 
     inline String roleOf (te::Track& t)  { return t.state.getProperty (IDs::maxRole).toString(); }
