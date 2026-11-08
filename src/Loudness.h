@@ -467,9 +467,9 @@ inline void drawSpectrumFrom (Graphics& g, Rectangle<int> area, bool large, Spec
     const int n = SpectrumAnalyzer::numBands;
     auto bw = r.getWidth() / (float) n;
     // soft, modern palette: mint -> sky -> lavender -> rose, matched to the level (not the band)
-    ColourGradient grad (Colour (0xff86dcc6), r.getX(), r.getBottom(), Colour (0xffeea3c4), r.getX(), r.getY(), false);
-    grad.addColour (0.40, Colour (0xff86b4f2));
-    grad.addColour (0.70, Colour (0xffb2a4f4));
+    ColourGradient grad (UI::vivid (Colour (0xff86dcc6)), r.getX(), r.getBottom(), UI::vivid (Colour (0xffeea3c4)), r.getX(), r.getY(), false);
+    grad.addColour (0.40, UI::vivid (Colour (0xff86b4f2)));
+    grad.addColour (0.70, UI::vivid (Colour (0xffb2a4f4)));
     const float radius = large ? 3.0f : 1.5f;
     for (int b = 0; b < n; ++b)
     {

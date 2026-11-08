@@ -15,6 +15,15 @@ using namespace std::literals;
 // little bigger there (7.5 -> 9.6, 9 -> 10.2, 10 -> 10.6); on a Retina display every size stays as designed.
 namespace UI
 {
+    // (user, 2026-11-08 22:03: "saturate the master panel's colours - the same colours, only saturated") a colour made
+    // more saturated: the same hue and brightness; greys stay grey
+    inline juce::Colour vivid (juce::Colour c)
+    {
+        const float sat = c.getSaturation();
+        if (sat < 0.08f) return c;
+        return c.withSaturation (juce::jmin (1.0f, sat * 1.3f + 0.15f));
+    }
+
     // every text a little bigger than designed (setting "ui.textScale", read at start; 1.07 = the default)
     inline float textScale = 1.07f;
     inline float fs (float size)

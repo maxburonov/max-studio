@@ -1147,3 +1147,11 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 21:26: Foydalanuvchi: AUTO FX bus papkasiga umumiy kompressiya/reverb qanday qo'yaman (yopishtirish uchun)? -> javob.
 - 2026-11-08 21:27: Foydalanuvchi: aqlli variantni (A) qil. -> Smart Inspector.
 - 2026-11-08 22:05: Smart Inspector (205), bus insert slotlari + glue comp (206). selftest/feattest/autofxtest failed=0; smartinsp hook: LUFS -23.01.
+- 2026-11-08 21:54: Foydalanuvchi: kompressor o'lchamlari qanday edi? Dizaynini Glow/Breath'ga yaqin qilamizmi? -> javob + maket.
+- 2026-11-08 22:15: Max Comp Fresh maketi (design/maxcomp_fresh.png) yuborildi.
+- 2026-11-08 21:56: Foydalanuvchi: Opto, Tube - hammasida ranglar xarakterga qarab o'zgarsin. -> 5 xarakter rangi bilan maket.
+- 2026-11-08 22:20: maxcomp_fresh_characters.png (5 xarakter rangi) yuborildi.
+- 2026-11-08 21:58: Foydalanuvchi (skrinshot Smart Inspector): pastda mixer paneli kerak. -> Smart Inspector ostida channel strip.
+- 2026-11-08 21:58: Foydalanuvchi: (Max Comp) dizaynni tasdiqlayman. -> kodga.
+- 2026-11-08 22:03: Foydalanuvchi (master panel skrinshoti): master panel ranglarini ham to'yintir - ranglar o'zgarmasin, faqat to'yinsin.
+- 2026-11-08 22:30: 207 Max Comp yangi oyna, 208 master ranglari to'yintirildi, 209 inspektor ostida strip. selftest/feattest failed=0.

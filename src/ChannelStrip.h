@@ -84,9 +84,9 @@ public:
 
             auto y = dbToY (level[ch], bar);
             auto filled = bar.withTop (y);
-            ColourGradient grad (Colour (0xffff5a5f), 0, bar.getY(), Colour (0xff2fbf71), 0, bar.getBottom(), false);
-            grad.addColour (0.12, Colour (0xffff7a2e));
-            grad.addColour (0.3, Colour (0xff3ddc84));
+            ColourGradient grad (UI::vivid (Colour (0xffff5a5f)), 0, bar.getY(), UI::vivid (Colour (0xff2fbf71)), 0, bar.getBottom(), false);
+            grad.addColour (0.12, UI::vivid (Colour (0xffff7a2e)));
+            grad.addColour (0.3, UI::vivid (Colour (0xff3ddc84)));
             g.setGradientFill (grad);
             g.fillRoundedRectangle (filled, 2.0f);
 
@@ -1467,16 +1467,16 @@ private:
         if (phaseBox.isEmpty()) return;
         auto& c = P();
         auto& ps = PhaseScope::get();
-        g.setColour (Colour (0xff1d1d1d)); g.fillRoundedRectangle (phaseBox.toFloat(), 6.0f);
+        g.setColour (UI::vivid (Colour (0xff1d1d1d))); g.fillRoundedRectangle (phaseBox.toFloat(), 6.0f);
         auto in = phaseBox.reduced (8, 6);
-        auto corrColour = [&] (float v) { return v < 0.0f ? c.red : (v < 0.3f ? c.yellow : c.green); };
+        auto corrColour = [&] (float v) { return v < 0.0f ? UI::vivid (c.red) : (v < 0.3f ? UI::vivid (c.yellow) : UI::vivid (c.green)); };
 
         // correlation bar: -1 (out of phase) ... 0 ... +1 (mono)
         auto drawBar = [&] (Rectangle<int> br)
         {
             auto bar = br.toFloat().withSizeKeepingCentre ((float) br.getWidth(), 6.0f);
-            ColourGradient grad (c.red.withAlpha (0.55f), bar.getX(), 0, c.green.withAlpha (0.55f), bar.getRight(), 0, false);
-            grad.addColour (0.5, c.yellow.withAlpha (0.45f));
+            ColourGradient grad (UI::vivid (c.red).withAlpha (0.55f), bar.getX(), 0, UI::vivid (c.green).withAlpha (0.55f), bar.getRight(), 0, false);
+            grad.addColour (0.5, UI::vivid (c.yellow).withAlpha (0.45f));
             g.setGradientFill (grad); g.fillRoundedRectangle (bar, 3.0f);
             g.setColour (Colours::white.withAlpha (0.35f)); g.fillRect (bar.getCentreX() - 0.5f, bar.getY() - 2.0f, 1.0f, bar.getHeight() + 4.0f);
             auto x = bar.getX() + (jlimit (-1.0f, 1.0f, ps.correlation) + 1.0f) * 0.5f * bar.getWidth();
@@ -1528,7 +1528,7 @@ private:
 
         // points: newest brightest, coloured by correlation
         auto k = rad / jmax (0.02f, ps.gain);
-        auto col = corrColour (ps.correlation).interpolatedWith (c.accent, 0.35f);
+        auto col = corrColour (ps.correlation).interpolatedWith (UI::vivid (c.accent), 0.35f);
         for (int i = 0; i < PhaseScope::numPoints; ++i)
         {
             int idx = (ps.head + i) % PhaseScope::numPoints;
@@ -1551,10 +1551,10 @@ private:
         num ("CORRELATION", String (ps.correlation, 2), corrColour (ps.correlation));
         num ("WIDTH", String (roundToInt (ps.width * 100.0f)) + "%", c.text);
         auto b = ps.balance;
-        num ("BALANCE", std::abs (b) < 0.3f ? String ("C") : String (b < 0 ? "L " : "R ") + String (std::abs (b), 1) + " dB", std::abs (b) > 3.0f ? c.yellow : c.text);
+        num ("BALANCE", std::abs (b) < 0.3f ? String ("C") : String (b < 0 ? "L " : "R ") + String (std::abs (b), 1) + " dB", std::abs (b) > 3.0f ? UI::vivid (c.yellow) : c.text);
         if (ps.correlation < -0.05f && ! ps.isIdle())
         {
-            g.setColour (c.red); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+            g.setColour (UI::vivid (c.red)); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
             g.drawText ("OUT OF PHASE", in.removeFromTop (12), Justification::centredLeft);
         }
     }
@@ -1566,7 +1566,7 @@ private:
         if (project.masterSelected)
         {
             // selected master: Quick FX and Alt+number work on it
-            g.setColour (c.accent.withAlpha (0.9f));
+            g.setColour (UI::vivid (c.accent).withAlpha (0.9f));
             g.drawRect (getLocalBounds(), 2);
         }
         auto light = ThemeManager::get().isLogicTheme();
@@ -1574,8 +1574,8 @@ private:
 
         g.setColour (well); g.fillRoundedRectangle (listArea.toFloat(), 4.0f);
         paintSlotsAndSends (g);
-        g.setColour (c.accent.withAlpha (0.18f)); g.fillRoundedRectangle (outputRow.toFloat(), 3.0f);
-        g.setColour (c.accent); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+        g.setColour (UI::vivid (c.accent).withAlpha (0.18f)); g.fillRoundedRectangle (outputRow.toFloat(), 3.0f);
+        g.setColour (UI::vivid (c.accent)); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText ("1 / 2", outputRow.reduced (6, 0), Justification::centredLeft);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
         g.drawText ("OUT", outputRow.reduced (6, 0), Justification::centredRight);
@@ -1591,11 +1591,11 @@ private:
         auto colourFor = [&] (float v)
         {
             if (v <= -70.0f) return c.text3;
-            if (v > target + 1.0f) return v > target + 3.0f ? c.red : c.yellow;
-            return c.green;
+            if (v > target + 1.0f) return v > target + 3.0f ? UI::vivid (c.red) : UI::vivid (c.yellow);
+            return UI::vivid (c.green);
         };
         auto lb = lufsBox.toFloat();
-        g.setColour (Colour (0xff1d1d1d)); g.fillRoundedRectangle (lb, 6.0f);
+        g.setColour (UI::vivid (Colour (0xff1d1d1d))); g.fillRoundedRectangle (lb, 6.0f);
         auto in = lufsBox.reduced (8, 6);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
         g.drawText (String (juce::CharPointer_UTF8 ("LUFS \xc2\xb7 SHORT-TERM")), in.removeFromTop (16), Justification::centredLeft);
@@ -1614,8 +1614,8 @@ private:
         cell (0, "MOMENTARY", lufsText (lm.momentary), c.text);
         cell (1, "INTEGRATED", lufsText (lm.integrated), colourFor (lm.integrated));
         cell (2, "LRA (LU)", lm.lra <= -70.0f ? String ("-") : String (lm.lra, 1), c.text);
-        cell (3, "TRUE PEAK", lufsText (lm.truePeakDb), lm.truePeakDb > -1.0f ? c.red : (lm.truePeakDb > -2.0f ? c.yellow : c.text));
-        cell (4, "CORREL.", String (lm.getCorrelation(), 2), lm.getCorrelation() < 0.0f ? c.red : c.text);
+        cell (3, "TRUE PEAK", lufsText (lm.truePeakDb), lm.truePeakDb > -1.0f ? UI::vivid (c.red) : (lm.truePeakDb > -2.0f ? UI::vivid (c.yellow) : c.text));
+        cell (4, "CORREL.", String (lm.getCorrelation(), 2), lm.getCorrelation() < 0.0f ? UI::vivid (c.red) : c.text);
         auto secs = (int) lm.seconds;
         cell (5, "TIME", String (secs / 60) + ":" + String (secs % 60).paddedLeft ('0', 2), c.text);
 
@@ -1646,10 +1646,10 @@ private:
             const float pk = meter.getPeakDb(), tp = lm.truePeakDb, st = lm.shortTerm, in = lm.integrated;
             struct Cell { const char* label; String value; Colour col; };
             const Cell cells[] = {
-                { "PEAK", pk > -99.0f ? String (pk, 1) : String ("-inf"), pk > -0.1f ? c.red : (pk > -1.0f ? c.yellow : c.text) },
-                { "TRUE PK", txt (tp), tp > -1.0f ? c.red : c.text },
+                { "PEAK", pk > -99.0f ? String (pk, 1) : String ("-inf"), pk > -0.1f ? UI::vivid (c.red) : (pk > -1.0f ? UI::vivid (c.yellow) : c.text) },
+                { "TRUE PK", txt (tp), tp > -1.0f ? UI::vivid (c.red) : c.text },
                 { "SHORT", txt (st), c.text },
-                { "INTEGR.", txt (in), Colour (0xff5aa0ff) },
+                { "INTEGR.", txt (in), UI::vivid (Colour (0xff5aa0ff)) },
                 { "MAX M", txt (lm.maxMomentary), c.text },
                 { "LRA", lm.lra > -69.9f ? String (lm.lra, 1) : String ("-"), c.text },
                 { "PLR", (tp > -69.9f && in > -69.9f) ? String (tp - in, 1) : String ("-"), c.text },
@@ -1686,10 +1686,10 @@ private:
                 g.setGradientFill (ColourGradient (top, 0, bar.getY(), bottom, 0, bar.getBottom(), false));
                 g.fillRoundedRectangle (bar.withTop (toY (v)), 2.0f);
             };
-            fillBar (mBar, lm.momentary,  Colour (0xff8fc4ff), Colour (0xff3b7fe0));
-            fillBar (sBar, lm.shortTerm,  Colour (0xff5aa0ff), Colour (0xff2c6fd6));
+            fillBar (mBar, lm.momentary,  UI::vivid (Colour (0xff8fc4ff)), UI::vivid (Colour (0xff3b7fe0)));
+            fillBar (sBar, lm.shortTerm,  UI::vivid (Colour (0xff5aa0ff)), UI::vivid (Colour (0xff2c6fd6)));
             if (lm.maxMomentary > lo) { g.setColour (c.text.withAlpha (0.8f)); g.fillRect (mBar.getX(), toY (lm.maxMomentary) - 0.5f, mBar.getWidth(), 1.0f); }
-            g.setColour (c.yellow); g.fillRect (mBar.getX() - 2.0f, toY (target) - 1.0f, sBar.getRight() - mBar.getX() + 4.0f, 2.0f);
+            g.setColour (UI::vivid (c.yellow)); g.fillRect (mBar.getX() - 2.0f, toY (target) - 1.0f, sBar.getRight() - mBar.getX() + 4.0f, 2.0f);
             g.setFont (FontOptions (UI::fs (8.0f)));
             for (float v : { -6.0f, -9.0f, -14.0f, -18.0f, -23.0f, -30.0f, -40.0f, -54.0f })
             {
@@ -1705,7 +1705,7 @@ private:
         // name
         auto nb = bottomBox.toFloat();
         g.setColour (c.bg2); g.fillRoundedRectangle (nb, 3.0f);
-        g.setColour (c.accent); g.fillRect (nb.removeFromTop (2.0f));
+        g.setColour (UI::vivid (c.accent)); g.fillRect (nb.removeFromTop (2.0f));
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
         g.drawText ("MASTER", bottomBox, Justification::centred);
     }

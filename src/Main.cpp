@@ -240,6 +240,7 @@ public:
         regionInspector.onLayoutChanged = [this] { resized(); };
         addChildComponent (smartInspector);
         smartInspector.onAction = [this] (const String& a, te::Clip* c, Component* origin) { smartAction (a, c, origin); };
+        smartInspector.onHeightChanged = [this] { resized(); };
         addAndMakeVisible (masterStrip);
         addAndMakeVisible (arrange);
         addChildComponent (rack);
@@ -2149,6 +2150,46 @@ public:
                             std::cout << "SMARTI picture" << std::endl;
                         });
                     std::cout << "SMARTI done, failed=" << failed << std::endl;
+                }); });
+                // the new Max Comp window (2026-11-08 21:58): a picture of it in each character, with 7 s of a vocal-like
+                // signal through its core (the display's history and meters)
+                if (shot.contains ("compfresh")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this]
+                {
+                    auto& e = project.getEdit();
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    auto pl = e.getPluginCache().createNewPlugin (MaxCompPlugin::xmlTypeName, {});
+                    t->pluginList.insertPlugin (pl, 0, nullptr);
+                    auto* mc = dynamic_cast<MaxCompPlugin*> (pl.get());
+                    if (mc == nullptr) { std::cout << "COMPFRESH no plugin" << std::endl; return; }
+                    for (int ch = 0; ch < MagicComp::numChars; ++ch)
+                    {
+                        mc->characterV = ch;
+                        mc->amount->setParameter (0.3f + 0.08f * ch, sendNotification);
+                        auto& core = mc->getCore();
+                        core.set (mc->settings());
+                        core.prepare (44100.0);
+                        const double sr = 44100;
+                        AudioBuffer<float> b (2, 512);
+                        for (int blk = 0; blk < (int) (7.5 * sr / 512); ++blk)
+                        {
+                            for (int i = 0; i < 512; ++i)
+                            {
+                                const double tt = (blk * 512 + i) / sr, f = std::fmod (tt, 2.4);
+                                const double env = f < 1.9 ? 0.25 * (0.75 + 0.25 * std::sin (tt * 7.0)) * (std::fmod (tt, 0.45) < 0.38 ? 1.0 : 0.35) : 0.002;
+                                const float v = (float) (env * std::sin (MathConstants<double>::twoPi * 220.0 * tt) + env * 0.4 * std::sin (MathConstants<double>::twoPi * 440.0 * tt));
+                                b.setSample (0, i, v); b.setSample (1, i, v);
+                            }
+                            float* chs[2] = { b.getWritePointer (0), b.getWritePointer (1) };
+                            core.process (chs, 2, 512);
+                        }
+                        auto ed = mc->createEditor();
+                        ed->setSize (720, 456);
+                        auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 2.0f);
+                        File png ("/tmp/maxcomp_fresh_" + String (ch) + ".png"); png.deleteFile();
+                        FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
+                        std::cout << "COMPFRESH " << MagicComp::charName (ch) << " GR " << core.grMeter.load() << " dB" << std::endl;
+                    }
+                    std::cout << "COMPFRESH done" << std::endl;
                 }); });
                 // a mono vocal bounced in place (2026-11-08: checked after the glue came out on the left only)
                 if (shot.contains ("bouncemono")) Timer::callAfterDelay (1500, [this]
@@ -4140,12 +4181,16 @@ public:
         // inspector over the channel strip
         const bool smartInsp = Settings::get().getBoolValue ("inspector.smart", true);
         smartInspector.setVisible (showInspector && smartInsp);
-        sideStrip.setVisible (showInspector && ! smartInsp);
+        sideStrip.setVisible (showInspector);
         sideSplit.setVisible (showInspector);
         regionInspector.setVisible (showInspector && ! smartInsp);
         if (showInspector && smartInsp)
         {
-            smartInspector.setBounds (r.removeFromLeft (jmax (sideW, 236)));
+            // (user, 21:58: "the mixer panel underneath") the Smart Inspector on top, as tall as what it shows (at most
+            // 60 % of the column), the selected track's channel strip under it
+            auto col = r.removeFromLeft (jmax (sideW, 236));
+            smartInspector.setBounds (col.removeFromTop (jlimit (160, (int) (col.getHeight() * 0.6), smartInspector.idealHeight())));
+            sideStrip.setBounds (col);
             sideSplit.setBounds (r.removeFromLeft (5));
         }
         else if (showInspector)

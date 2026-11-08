@@ -2,6 +2,7 @@
 #include "Common.h"
 #include "MaxLook.h"
 #include "MaxHardware.h"
+#include "MaxFresh.h"
 
 //==============================================================================
 // Max Compressor: one AMOUNT that sets threshold, ratio and speed together, five characters measured in the Plugin Lab:
@@ -498,6 +499,15 @@ public:
             if (Rectangle<float> (56, 16).withCentre ({ charC.x + 52 * std::cos (a), charC.y + 52 * std::sin (a) }).contains (pos))
             { um.beginNewTransaction ("Max Compressor Character"); plugin.characterV = i; repaint(); return; }
         }
+        // right-click on the plate: back to the new look
+        if (e.mods.isPopupMenu() && paramAt (pos) == nullptr)
+        {
+            PopupMenu m;
+            te::Plugin::Ptr pp (&plugin);
+            m.addItem ("Use the new look", [pp] { Settings::get().setValue ("maxcomp.look", "fresh"); MessageManager::callAsync ([pp] { pp->hideWindowForShutdown(); pp->showWindowExplicitly(); }); });
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+            return;
+        }
         um.beginNewTransaction ("Max Compressor");
         drag.startY = pos.y;
         if      (pos.getDistanceFrom (amountC) < 58) { drag.p = plugin.amount.get(); }
@@ -708,4 +718,290 @@ private:
     }
 };
 
-inline std::unique_ptr<te::Plugin::EditorComponent> MaxCompPlugin::createEditor() { return std::make_unique<MaxCompEditor> (*this); }
+//==============================================================================
+// The Max Comp window in the look of Max Glow and Max Breath (design/maxcomp_fresh_characters.png, approved
+// 2026-11-08 21:58): the night display shows the last 7 s - what comes in (grey), what goes out (the white line), the
+// gain reduction hanging from the top - with the threshold, the reduction now and the levels in and out; the character
+// keys on the left. The colour follows the character (user, 21:56): FET red, Opto blue, Tube magenta, Bus green, Clean
+// cyan. Below: Output, Amount, Mix; Power and Auto Gain (make-up); Ratio, Knee and the sidechain high-pass on pills.
+// (The hardware window above stays: "Classic look" in the bar's corner, remembered.)
+class MaxCompFreshEditor : public te::Plugin::EditorComponent, private Timer
+{
+public:
+    explicit MaxCompFreshEditor (MaxCompPlugin& p) : plugin (p) { shown = jmax (0.0f, p.getCore().grMeter.load()); setSize (720, 456); startTimerHz (30); }
+    bool allowWindowResizing() override                         { return false; }
+    ComponentBoundsConstrainer* getBoundsConstrainer() override { return nullptr; }
+
+    struct Look { Colour acc, deep, mid; const char* hint; };
+    static Look lookOf (int c)
+    {
+        switch (jlimit (0, MagicComp::numChars - 1, c))
+        {
+            case MagicComp::fet:  return { Colour (0xffff3d2e), Colour (0xff3a0d0a), Colour (0xff1c0605), "FAST  \xc2\xb7  BRIGHT  \xc2\xb7  FORWARD" };
+            case MagicComp::opto: return { Colour (0xff1f6bff), Colour (0xff0f2050), Colour (0xff08102a), "SMOOTH  \xc2\xb7  SLOW  \xc2\xb7  WARM" };
+            case MagicComp::tube: return { Colour (0xffe0249f), Colour (0xff3b0a2e), Colour (0xff1c0516), "THICK  \xc2\xb7  GENTLE DRIVE" };
+            case MagicComp::bus:  return { Colour (0xff00c853), Colour (0xff063a1d), Colour (0xff03190d), "GLUE FOR THE WHOLE MIX" };
+            default:              return { Colour (0xff00b8d4), Colour (0xff05323a), Colour (0xff02171b), "TRANSPARENT  \xc2\xb7  EXACT" };
+        }
+    }
+
+    void paint (Graphics& g) override
+    {
+        using namespace MaxHW;
+        const int ch = plugin.characterV.get();
+        const auto L = lookOf (ch);
+        if (back.isNull() || backChar != ch) { back = buildBack (ch); backChar = ch; }
+        g.drawImage (back, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
+        bar.paint (g, mousePos, plugin.isEnabled(), plugin.state.getProperty ("presetName", "Vocal Magic").toString(), (int) plugin.state.getProperty ("abSlot", 0) == 1);
+        g.setFont (font (7.5f, true, 0.3f)); g.setColour (classicR.contains (mousePos) ? Colour (0xffe8e8ec) : Colour (0xff8a8b93));
+        g.drawText ("CLASSIC LOOK", classicR, Justification::centredRight, false);
+        // the character keys
+        for (int i = 0; i < MagicComp::numChars; ++i)
+            MaxFresh::pill (g, charR (i), String (MagicComp::charName (i)).toUpperCase(), i == ch, L.acc, charR (i).contains (mousePos));
+        g.setFont (font (7.5f, true, 0.4f)); g.setColour (Colour (0xff6a7290));
+        g.drawText ("CHARACTER", charR (MagicComp::numChars - 1).translated (0, 22).withHeight (10), Justification::centred, false);
+        paintDisplay (g, L.acc);
+        // the knobs
+        for (auto& k : knobs()) MaxFresh::knob (g, k.c, k.r, k.p->getCurrentNormalisedValue(), k.value(), k.name, k.unit, L.acc);
+        // Power, Auto Gain
+        MaxFresh::roundKey (g, powerKey, keyR, plugin.isEnabled(), L.acc);
+        MaxFresh::powerIcon (g, powerKey, plugin.isEnabled() ? L.acc : Colour (0xffa3a9c2));
+        MaxFresh::roundKey (g, autoKey, keyR, plugin.autoMakeupV.get(), L.acc);
+        g.setFont (font (9.5f, true, 0.1f)); g.setColour (plugin.autoMakeupV.get() ? L.acc : Colour (0xffa3a9c2));
+        g.drawText ("AG", Rectangle<float> (30, 14).withCentre (autoKey), Justification::centred, false);
+        // the pills: Ratio, Knee, the sidechain high-pass
+        const String ratio = plugin.ratioModeV.get() == 0 ? String ("AUTO") : String (MagicComp::ratioValue (plugin.ratioModeV.get()), 0) + " : 1";
+        const String sc = plugin.scHzV.get() <= 0.0f ? String ("OFF") : String (roundToInt (plugin.scHzV.get())) + " Hz";
+        optPill (g, optR (0), "RATIO", ratio, L.acc);
+        optPill (g, optR (1), "KNEE", plugin.softKneeV.get() ? "SOFT" : "HARD", L.acc);
+        optPill (g, optR (2), "SC HPF", sc, L.acc);
+    }
+
+    void mouseMove (const MouseEvent& e) override { mousePos = e.position; repaint(); }
+    void mouseExit (const MouseEvent&) override   { mousePos = { -100, -100 }; repaint(); }
+    void mouseDown (const MouseEvent& e) override
+    {
+        const auto pos = e.position;
+        auto& um = plugin.edit.getUndoManager();
+        drag = {};
+        if (classicR.contains (pos)) { Settings::get().setValue ("maxcomp.look", "classic"); reopen(); return; }
+        if (bar.click (*this, plugin, pos)) { repaint(); return; }
+        for (int i = 0; i < MagicComp::numChars; ++i)
+            if (charR (i).expanded (2).contains (pos)) { um.beginNewTransaction ("Max Compressor Character"); plugin.characterV = i; repaint(); return; }
+        if (pos.getDistanceFrom (powerKey) < keyR + 4) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        if (pos.getDistanceFrom (autoKey) < keyR + 4) { um.beginNewTransaction ("Max Compressor Make-Up"); plugin.autoMakeupV = ! plugin.autoMakeupV.get(); repaint(); return; }
+        if (optR (0).contains (pos))
+        {
+            PopupMenu m;
+            m.addItem ("Auto (follows Amount)", true, plugin.ratioModeV.get() == 0, [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Ratio"); plugin.ratioModeV = 0; repaint(); });
+            for (int i = 1; i < MagicComp::numRatios; ++i)
+                m.addItem (String (MagicComp::ratioValue (i), 0) + " : 1", true, plugin.ratioModeV.get() == i, [this, i]
+                { plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Ratio"); plugin.state.setProperty ("ratioManual", i, plugin.getUndoManager()); plugin.ratioModeV = i; repaint(); });
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+            return;
+        }
+        if (optR (1).contains (pos)) { um.beginNewTransaction ("Max Compressor Knee"); plugin.softKneeV = ! plugin.softKneeV.get(); repaint(); return; }
+        if (optR (2).contains (pos))
+        {
+            PopupMenu m;
+            for (float hz : { 0.0f, 60.0f, 100.0f, 150.0f, 250.0f })
+                m.addItem (hz <= 0 ? String ("Off") : String (roundToInt (hz)) + " Hz", true, std::abs (plugin.scHzV.get() - hz) < 1.0f, [this, hz]
+                { plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Sidechain HPF"); plugin.scHzV = hz; repaint(); });
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+            return;
+        }
+        if (auto* p = paramAt (pos))
+        {
+            um.beginNewTransaction ("Max Compressor");
+            drag.p = p; drag.startY = pos.y; drag.start = p->getCurrentNormalisedValue();
+            p->parameterChangeGestureBegin();
+        }
+    }
+    void mouseDrag (const MouseEvent& e) override
+    {
+        mousePos = e.position;
+        if (drag.p == nullptr) return;
+        drag.p->setNormalisedParameter (jlimit (0.0f, 1.0f, drag.start + (drag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.001f : 0.005f)), sendNotification);
+        repaint();
+    }
+    void mouseUp (const MouseEvent&) override { if (drag.p != nullptr) drag.p->parameterChangeGestureEnd(); drag = {}; }
+    void mouseDoubleClick (const MouseEvent& e) override
+    {
+        if (auto* p = paramAt (e.position))
+        {
+            plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor Default");
+            if (auto d = p->getDefaultValue()) p->setParameter (*d, sendNotification);
+        }
+    }
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
+    {
+        if (auto* p = paramAt (e.position))
+            MaxWheel::step (plugin.edit.getUndoManager(), p, "Max Compressor " + p->getParameterName()),
+            p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
+    }
+
+private:
+    MaxCompPlugin& plugin;
+    Image back; int backChar = -1;
+    Point<float> mousePos { -100, -100 };
+    MaxFresh::TopBar bar;
+    const Rectangle<float> display { 0, 30, 720, 196 }, deck { 0, 226, 720, 230 }, classicR { 600, 8, 110, 14 };
+    static constexpr float px0 = 150, px1 = 540, pyTop = 92, pyBot = 210, dbRange = 60;
+    const Point<float> powerKey { 54, 386 }, autoKey { 666, 386 };
+    static constexpr float keyR = 19.0f;
+    struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; } drag;
+    struct K { Point<float> c; float r; te::AutomatableParameter* p; String name, unit; std::function<String()> value; String lo, hi; };
+
+    static Rectangle<float> charR (int i) { return { 22, 88.0f + 22.0f * (float) i, 86, 18 }; }
+    static Rectangle<float> optR (int i)  { const float w[3] = { 92, 86, 110 }, x[3] = { 247, 347, 441 }; return { x[i], 416, w[i], 22 }; }
+    static void optPill (Graphics& g, Rectangle<float> r, const String& name, const String& value, Colour acc)
+    {
+        using namespace MaxHW;
+        g.setColour (Colours::white.withAlpha (0.55f)); g.fillRoundedRectangle (r, 11.0f);
+        g.setColour (Colour (0xff7882b4).withAlpha (0.25f)); g.drawRoundedRectangle (r.reduced (0.5f), 11.0f, 1.0f);
+        g.setFont (font (8.0f, true, 0.2f));
+        const float nw = GlyphArrangement::getStringWidth (g.getCurrentFont(), name) + 10.0f;
+        const float vw = GlyphArrangement::getStringWidth (g.getCurrentFont(), value);
+        const float x0 = r.getCentreX() - (nw + vw) * 0.5f;
+        g.setColour (Colour (0xff7c86a8)); g.drawText (name, Rectangle<float> (x0, r.getY(), nw, r.getHeight()), Justification::centredLeft, false);
+        g.setColour (acc); g.drawText (value, Rectangle<float> (x0 + nw, r.getY(), vw + 4, r.getHeight()), Justification::centredLeft, false);
+    }
+    static String dbText (float v, int dec)
+    {
+        const String mag = dec == 0 ? String (roundToInt (std::abs (v))) : String (std::abs (v), dec);
+        if (std::abs (v) < (dec == 0 ? 0.5f : 0.05f)) return dec == 0 ? String ("0") : String ("0.0");
+        return (v < 0 ? MaxHW::u8 ("\xe2\x88\x92") : String ("+")) + mag;
+    }
+    std::vector<K> knobs() const
+    {
+        const float y = 322;
+        auto* o = plugin.output.get(); auto* a = plugin.amount.get(); auto* m = plugin.mix.get();
+        return { { { 205, y + 4 }, 42, o, "OUTPUT", "dB", [o] { return dbText (o->getCurrentValue(), 1); }, MaxHW::u8 ("\xe2\x88\x92" "18"), "+18" },
+                 { { 360, y }, 62, a, "AMOUNT", "%", [a] { return String (roundToInt (a->getCurrentValue() * 100.0f)); }, "0", "100" },
+                 { { 515, y + 4 }, 42, m, "MIX", "%", [m] { return String (roundToInt (m->getCurrentValue() * 100.0f)); }, "0", "100" } };
+    }
+    te::AutomatableParameter* paramAt (Point<float> p) const
+    {
+        for (auto& k : knobs()) if (p.getDistanceFrom (k.c) < k.r + 8) return k.p;
+        return nullptr;
+    }
+    static float dbY (float db) { return pyTop + (pyBot - pyTop) * jlimit (0.0f, 1.0f, -db / dbRange); }
+
+    void paintDisplay (Graphics& g, Colour acc)
+    {
+        using namespace MaxHW;
+        auto& core = plugin.getCore();
+        auto& h = core.history();
+        const int Hn = (int) h.level.size(), w = h.write.load (std::memory_order_acquire);
+        const int cols = (int) ((px1 - px0) / 2.0f);
+        std::vector<float> in ((size_t) cols + 1), gr ((size_t) cols + 1);
+        for (int c = 0; c <= cols; ++c)
+        {
+            const int i0 = c * Hn / (cols + 1), i1 = jmax (i0 + 1, (c + 1) * Hn / (cols + 1));
+            float lv = -120, gm = 0;
+            for (int i = i0; i < i1; ++i) { const int e = (w + i) % Hn; lv = jmax (lv, h.level[(size_t) e]); gm = jmax (gm, h.gr[(size_t) e]); }
+            in[(size_t) c] = jmax (-dbRange, lv); gr[(size_t) c] = gm;
+        }
+        auto X = [] (int c) { return px0 + 2.0f * (float) c; };
+        const float mk = core.makeupMeter.load();
+        // what comes in
+        {
+            Path p; p.startNewSubPath (X (0), pyBot);
+            for (int c = 0; c <= cols; ++c) p.lineTo (X (c), dbY (in[(size_t) c]));
+            p.lineTo (X (cols), pyBot); p.closeSubPath();
+            g.setGradientFill (ColourGradient (Colour (0xffd8e2f5).withAlpha (0.5f), 0, pyTop, Colour (0xffd8e2f5).withAlpha (0.04f), 0, pyBot, false));
+            g.fillPath (p);
+        }
+        // what goes out (minus the reduction, plus the make-up)
+        {
+            Path o; o.startNewSubPath (X (0), dbY (in[0] - gr[0] + mk));
+            for (int c = 1; c <= cols; ++c) o.lineTo (X (c), dbY (in[(size_t) c] - gr[(size_t) c] + mk));
+            g.setColour (Colour (0xfff0f5ff).withAlpha (0.85f)); g.strokePath (o, PathStrokeType (1.0f));
+        }
+        // the reduction, hanging from the top (3.2 px a dB)
+        {
+            Path p; p.startNewSubPath (X (0), pyTop - 6);
+            for (int c = 0; c <= cols; ++c) p.lineTo (X (c), pyTop - 6 + jmin (30.0f, gr[(size_t) c]) * 3.2f);
+            p.lineTo (X (cols), pyTop - 6); p.closeSubPath();
+            g.setGradientFill (ColourGradient (acc.withAlpha (0.95f), 0, pyTop - 6, acc.withAlpha (0.25f), 0, pyTop + 60, false));
+            g.fillPath (p);
+        }
+        // the threshold
+        {
+            const float t = core.thrMeter.load();
+            Path l; l.startNewSubPath (px0, dbY (t)); l.lineTo (px1, dbY (t));
+            Path d; const float dl[] = { 4.0f, 4.0f }; PathStrokeType (1.0f).createDashedStroke (d, l, dl, 2);
+            g.setColour (acc); g.fillPath (d);
+            g.setFont (font (7.5f, true, 0.25f));
+            g.drawText ("THR " + dbText (t, 0), Rectangle<float> (px1 + 8, dbY (t) - 6, 60, 12), Justification::centredLeft, false);
+        }
+        // the reduction now, the levels in and out
+        const float grNow = plugin.isEnabled() ? shown : 0.0f;
+        g.setColour (Colour (0xfff2f4ff)); g.setFont (FontOptions (34.0f).withStyle ("Light"));
+        g.drawText (grNow > 0.05f ? MaxHW::u8 ("\xe2\x88\x92") + String (grNow, 1) : String ("0.0"), Rectangle<float> (560, 98, 140, 40), Justification::centredRight, false);
+        g.setFont (font (7.5f, true, 0.45f)); g.setColour (Colour (0xff8a93b8));
+        g.drawText ("GAIN REDUCTION dB", Rectangle<float> (540, 140, 160, 10), Justification::centredRight, false);
+        auto lvl = [] (float lin) { return lin > 1.0e-5f ? MaxHW::u8 ("\xe2\x88\x92") + String (std::abs (Decibels::gainToDecibels (lin)), 1) : String ("-"); };
+        g.setColour (Colour (0xff6f7898));
+        g.drawText ("IN " + lvl (core.inMeter.load()) + MaxHW::u8 ("  \xc2\xb7  ") + "OUT " + lvl (core.outMeter.load()), Rectangle<float> (540, 158, 160, 10), Justification::centredRight, false);
+    }
+
+    Image buildBack (int ch) const
+    {
+        using namespace MaxHW;
+        const auto L = lookOf (ch);
+        const int W = getWidth(), H = getHeight();
+        Image img (Image::ARGB, (int) (W * imgScale), (int) (H * imgScale), true);
+        Graphics g (img);
+        g.addTransform (AffineTransform::scale (imgScale));
+        MaxFresh::paintBar (g, W);
+        MaxFresh::paintDisplay (g, display, L.deep, L.mid);
+        MaxFresh::title (g, display, "M A X   C O M P", u8 (L.hint), L.acc.interpolatedWith (Colours::white, 0.35f).withAlpha (0.85f));
+        g.setFont (FontOptions (8.0f));
+        for (float db : { 0.0f, -20.0f, -40.0f })
+        {
+            g.setColour (Colour (0xff96b4ff).withAlpha (0.08f)); g.fillRect (px0, dbY (db), px1 - px0, 1.0f);
+            g.setColour (Colour (0xff56689a));
+            g.drawText (db == 0 ? String ("0") : u8 ("\xe2\x88\x92") + String ((int) -db), Rectangle<float> (px0 - 36, dbY (db) - 6, 30, 12), Justification::centredRight, false);
+        }
+        MaxFresh::paintDeck (g, deck, Colour (0xffebe9f6), Colour (0xffdcd9ee));
+        g.setFont (FontOptions (9.0f)); g.setColour (Colour (0xff918db2));
+        for (auto& k : knobs())
+        {
+            const float yy = k.c.y + k.r + 8;
+            g.drawText (k.lo, Rectangle<float> (40, 12).withCentre ({ k.c.x - k.r * 0.85f, yy }), Justification::centred, false);
+            g.drawText (k.hi, Rectangle<float> (40, 12).withCentre ({ k.c.x + k.r * 0.85f, yy }), Justification::centred, false);
+        }
+        MaxFresh::keyCaption (g, powerKey, keyR, "POWER");
+        MaxFresh::keyCaption (g, autoKey, keyR, "AUTO GAIN");
+        return img;
+    }
+
+    void reopen()
+    {
+        // the window is made again with the other look (the plugin's window shows its editor)
+        te::Plugin::Ptr p (&plugin);
+        MessageManager::callAsync ([p] { p->hideWindowForShutdown(); p->showWindowExplicitly(); });
+    }
+
+    int lastWrite = -1; int64 stateHash = 0; float shown = 0;
+    void timerCallback() override
+    {
+        auto& core = plugin.getCore();
+        const float gr = jmax (0.0f, core.grMeter.load());
+        shown += (gr - shown) * 0.25f;
+        int64 hh = plugin.isEnabled() ? 1 : 0;
+        for (auto* p : plugin.getAutomatableParameters()) hh = hh * 31 + (int64) std::llround (p->getCurrentValue() * 10000.0f);
+        hh = hh * 31 + (int64) UI::treeHash (plugin.state);
+        if (hh != stateHash) { stateHash = hh; repaint(); return; }
+        const int w = core.history().write.load();
+        if (w != lastWrite) { lastWrite = w; repaint (display.toNearestInt()); }
+    }
+};
+
+inline std::unique_ptr<te::Plugin::EditorComponent> MaxCompPlugin::createEditor()
+{
+    // the new look (design/maxcomp_fresh_characters.png) unless the classic hardware one was chosen
+    if (Settings::get().getValue ("maxcomp.look", "fresh") == "classic") return std::make_unique<MaxCompEditor> (*this);
+    return std::make_unique<MaxCompFreshEditor> (*this);
+}

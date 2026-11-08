@@ -19,6 +19,7 @@ public:
     // an action button: "autofx", "stems", "chords", "tempo", "bounce", "comp", "piano", "props", "addfx", "openautofx";
     // the clip it is about (or nullptr: the track)
     std::function<void (const String& action, te::Clip* clip, Component* origin)> onAction;
+    std::function<void()> onHeightChanged;           // what it shows grew or shrank: the column is laid out again
 
     //==========================================================================
     void paint (Graphics& g) override
@@ -98,6 +99,9 @@ public:
         scroll = jlimit (0, jmax (0, contentH - getHeight()), scroll - roundToInt (w.deltaY * 120.0f));
         repaint();
     }
+
+    // how tall its content is now (the channel strip goes under it)
+    int idealHeight() { layout(); return contentH; }
 
     // (tests) what it shows now
     String describe()
@@ -478,6 +482,7 @@ private:
     }
 
     String lastKey;
+    int lastH = -1;
     void timerCallback() override
     {
         if (! isShowing()) return;
@@ -489,6 +494,8 @@ private:
             for (auto p : t->pluginList) { k << p->getName() << (int) p->isEnabled(); if (auto* m = mainParam (*p)) k << m->getCurrentValue(); }
         if (auto* t = project.selectedTrack.get()) if (auto* c = clipFor (*t)) k << c->itemID.toString() << c->getName();
         if (k != lastKey) { lastKey = k; repaint(); }
+        const int h = idealHeight();
+        if (h != lastH) { lastH = h; if (onHeightChanged) onHeightChanged(); }
     }
 
 public:
