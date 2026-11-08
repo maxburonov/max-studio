@@ -119,7 +119,9 @@ namespace maxdsp
         const bool cand = ! voiced && ! sibilant && ! loud && lvl >= floorLevel + aboveFloorDb;
         // a faint pitch inside a breath (a hum, the throat) does not end it; a sung note does
         const bool sung = voiced && lvl > voiceNow - 20.0;
-        if (sung || (lvl > voiceNow - minPeakBelowVoiceDb)) lastSungEnd = b + 2 * hop;   // nothing before this is pre-rolled into
+        // nothing before this is pre-rolled into: a loud frame, or any pitched one (a note's fading tail - the
+        // independent test, 2026-11-08, found the pre-roll taking the last 10-20 ms of the note before down)
+        if (sung || (lvl > voiceNow - minPeakBelowVoiceDb) || (periodic && lvl > voiceNow - 30.0)) lastSungEnd = b + hop;
         if (cand && runStart == -2) return;                          // a run that went on too long: wait for a break
         if (cand)
         {
@@ -142,7 +144,9 @@ namespace maxdsp
             {
                 runConfirmed = true; breathsFound = breathsFound + 1;
                 // back-filled from the breath's start - and a little before it: a breath swells in from below the
-                // level that starts a run (the user's marks, 2026-11-08: the first 50-300 ms were heard uncut)
+                // level that starts a run (the user's marks, 2026-11-08: the first 50-300 ms were heard uncut). How far
+                // back is bounded by the look-ahead: a breath is confirmed 0.15 s after it starts and only what has not
+                // gone out yet can be changed - about 35 ms (measured by the independent test)
                 runStart = std::max (runStart - (long long) (preRollSeconds * sr), lastSungEnd);
                 writeTarget (runStart, b, g, 1.0);
             }

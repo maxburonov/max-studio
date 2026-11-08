@@ -1112,3 +1112,7 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 14:35: Foydalanuvchi: build qildim, Plugin Lab ishlaganini tekshir. 14:50: tekshirildi (TODO 193 izohi), Plugin Lab tuzatildi, 2-bosqich so'rovi yozildi; bounce tekshirildi - xato yo'q (196).
 - 2026-11-08 15:00: Foydalanuvchi: Breath Review'da 157 ta belgiladi (charchadi). 15:01: Slate/SSL plaginlarini test qilmaymiz -> 2-bosqich so'rovi T9'da _to_delete ga olindi (TODO 193 bekor).
 - 2026-11-08 15:20: Max Breath 157 belgi bo'yicha tuzatildi (TODO 195): xato kesishlar 16 -> 6, nafas boshlari 39 -> 46 / 63.
+- 2026-11-08 15:24: Foydalanuvchi: Max Breath'ni mustaqil testerda testla.
+- 2026-11-08 15:26: Foydalanuvchi: tayyor ovozga FX, chop, reverse, reverb qilingan video bor - o'rganib, shu asosda yangi plagin (TODO 197).
+- 2026-11-08 15:45: Mustaqil test natijasi (TODO 195) - pre-roll nota dumidan himoyalandi, hujjat to'g'rilandi.
+- 2026-11-08 15:36-15:38: Foydalanuvchi: kod/dizayn yo'q, asosiy ovoz va uning ostidagi FX - tayyor ish; eshitib tahlil qilib shu ishni osonlashtiradigan plagin. 'ideas' papkani biriktirdi (22 wav).

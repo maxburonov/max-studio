@@ -17,3 +17,10 @@ Measured 2026-11-08 (default settings, 30 / 12 / 0.5):
 
 The 6 breaths given up are all 40-56 dB under the singing (dull, humming: the same as the after-note tails that were
 the false cuts).
+| + pre-roll stops at any pitched frame within 30 dB of the singing (a note's tail), pre-roll ~35 ms (look-ahead bound) | 83/106 | 42/63 | 31/36 | 6/6 |
+
+Independent test (2026-11-08, own harness and scoring): the brightness rule fixed 12 of the 16 cut non-breaths and
+gave up 8 quiet dull breaths (43-48 dB under the singing, mostly GULZOR VC TOZA) - brightness alone does not tell
+those from after-note hum; no new cuts near the singing; the pre-roll is ~35 ms, not 80 (the look-ahead bounds it)
+and touched the last 10-20 ms of the note before - now stopped at pitched frames.
+

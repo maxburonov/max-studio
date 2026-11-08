@@ -38,7 +38,7 @@ namespace maxdsp
 
         int latencySamples() const { return lookahead; }
         static constexpr double lookaheadSeconds = 0.2, minBreathSeconds = 0.15, maxBreathSeconds = 0.9, minBelowVoiceDb = 15.0, maxCutDb = 40.0, sibilantWithinDb = 30.0, assumedVoiceDb = -20.0,
-                                minPeakBelowVoiceDb = 8.0, minBreathBrightDb = -17.0, preRollSeconds = 0.08,
+                                minPeakBelowVoiceDb = 8.0, minBreathBrightDb = -17.0, preRollSeconds = 0.04,
                                 aboveFloorDb = 8.0;
 
         // for the display (any thread)
