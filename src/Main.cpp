@@ -1798,9 +1798,15 @@ public:
                     auto c = t->insertWaveClip ("vox", f, { { te::TimePosition::fromSeconds (at), te::TimeDuration::fromSeconds (16.0) }, {} }, false);
                     auto& sel = project.getSelection(); sel.deselectAll(); sel.selectOnly (c.get());
                     auto job = prepareAutoFx();
-                    check (job.has_value(), "the vocal rendered and analysed");
+                    check (job.has_value(), "the vocal read and analysed");
                     if (! job) return;
                     check (job->source->phrases.size() == 4, "4 phrases found (" + String ((int) job->source->phrases.size()) + ")");
+                    {
+                        // read from the clip itself (no render): sample for sample the recording
+                        double d = 0; const int nn = jmin ((int) job->source->mono.size(), b.getNumSamples());
+                        for (int i = 0; i < nn; ++i) d = jmax (d, (double) std::abs (job->source->mono[(size_t) i] - b.getSample (0, i)));
+                        check (nn > (int) (15 * sr) && d < 1e-4, "the vocal read from the clip, not rendered (largest difference " + String (d, 7) + ")");
+                    }
                     check (job->source->tempoText.contains ("123"), "the project's tempo: " + job->source->tempoText);
                     // the dialog (a picture of it, and its preview is what Create makes)
                     auto* dlg = new AutoFxUI::Dialog (job->source);
@@ -1854,6 +1860,17 @@ public:
                                 }
                             }
                     check (clips == (int) preview.size() && onGrid == clips, String (clips) + " clips, " + String (onGrid) + " where the preview put them, on " + String (tracks) + " FX tracks");
+                    // opened again: as it was made (the FX on its tracks now, the settings, the seed)
+                    {
+                        auto again = prepareAutoFx();
+                        AutoFxUI::Dialog d4 (again ? again->source : job->source);
+                        const auto evNow = eventsFromFolder (*folder, *job);
+                        d4.restore (settings, live, evNow);
+                        bool same = d4.preview().size() == preview.size();
+                        for (size_t i = 0; same && i < preview.size(); ++i) same = std::abs (d4.preview()[i].start - preview[i].start) < 1e-4 && d4.preview()[i].label == preview[i].label;
+                        check (again.has_value() && std::abs (again->start - job->start) < 1e-6 && same && (int) folder->state.getProperty ("maxAfxSeed") == (int) settings.seed,
+                               "opened again as made: " + String ((int) d4.preview().size()) + " FX from the AUTO FX tracks, the same places and names, seed " + String ((int) settings.seed));
+                    }
                     check (t->getParentFolderTrack() == nullptr && folder != nullptr && te::getAllTracks (e).indexOf (folder) == te::getAllTracks (e).indexOf (t.get()) + 1, "the folder right under the vocal");
                     // again: replaced, not added
                     auto settings2 = settings; settings2.seed = 8; AutoFxUI::save (settings2, true);
@@ -3403,7 +3420,11 @@ public:
     {
         auto& e = project.getEdit();
         if (src == nullptr || range.getLength().inSeconds() <= 0.0) return {};
-        // the vocal as it sounds (its plug-ins, clip gain and fades)
+        const double rate = project.engine.getDeviceManager().getSampleRate() > 0 ? project.engine.getDeviceManager().getSampleRate() : 44100.0;
+        // the vocal read from its clips themselves (user, 19:47: no render - the dry recording, with the clip's gain and
+        // fades); a clip that is stretched, warped, reversed, looped or pitched is rendered as it sounds instead
+        std::optional<AudioBuffer<float>> direct = readClipsDry (*src, range, rate);
+        if (direct) return makeAutoFxJob (*direct, rate, src, range);
         auto dir = (project.getFile().existsAsFile() ? project.getFile().getParentDirectory() : Settings::userDir()).getChildFile ("Auto FX");
         dir.createDirectory();
         te::Renderer::Parameters p (e);
@@ -3422,13 +3443,71 @@ public:
         if (r == nullptr) { setStatus ("Auto FX: the vocal could not be rendered " + err); return {}; }
         AudioBuffer<float> b ((int) r->numChannels, (int) r->lengthInSamples);
         r->read (&b, 0, b.getNumSamples(), 0, true, true);
+        return makeAutoFxJob (b, r->sampleRate, src, range);
+    }
 
+    // the clips of `track` in `range`, mixed onto one buffer from the files (nothing rendered); none when a clip needs
+    // its processing (stretch, warp, reverse, loop, pitch)
+    std::optional<AudioBuffer<float>> readClipsDry (te::Track& track, te::TimeRange range, double rate)
+    {
+        auto* at = dynamic_cast<te::AudioTrack*> (&track);
+        if (at == nullptr) return {};
+        const double t0 = range.getStart().inSeconds(), len = range.getLength().inSeconds();
+        AudioBuffer<float> out (1, (int) std::ceil (len * rate));
+        out.clear();
+        AudioFormatManager fm; fm.registerBasicFormats();
+        int used = 0;
+        for (auto c : at->getClips())
+        {
+            auto* w = dynamic_cast<te::WaveAudioClip*> (c);
+            if (w == nullptr) continue;
+            const auto pos = w->getPosition();
+            const double cs = pos.getStart().inSeconds(), ce = pos.getEnd().inSeconds();
+            if (ce <= t0 || cs >= t0 + len) continue;
+            if (w->getAutoTempo() || w->getWarpTime() || w->getIsReversed() || w->isLooping() || std::abs (w->getPitchChange()) > 1e-4f
+                || std::abs (w->getSpeedRatio() - 1.0) > 1e-6 || w->isMuted()) return {};
+            std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (w->getOriginalFile()));
+            if (r == nullptr || r->sampleRate <= 0) return {};
+            const double from = std::max (cs, t0), to = std::min (ce, t0 + len);
+            const double srcFrom = pos.getOffset().inSeconds() + (from - cs);
+            const int64 a = (int64) std::floor (srcFrom * r->sampleRate) - 1;
+            const int64 n = (int64) std::ceil ((to - from) * r->sampleRate) + 4;
+            AudioBuffer<float> b ((int) r->numChannels, (int) n);
+            b.clear();
+            r->read (&b, 0, (int) n, a, true, true);
+            const float gain = Decibels::decibelsToGain (w->getGainDB());
+            const double fi = w->getFadeIn().inSeconds(), fo = w->getFadeOut().inSeconds();
+            const int i0 = (int) std::lround ((from - t0) * rate), i1 = (int) std::lround ((to - t0) * rate);
+            for (int i = jmax (0, i0); i < jmin (out.getNumSamples(), i1); ++i)
+            {
+                const double t = t0 + i / rate;                                   // time on the edit
+                const double sp = (srcFrom + (t - from)) * r->sampleRate - (double) a; // its sample in `b`
+                const int j = (int) sp; const float f = (float) (sp - j);
+                if (j < 0 || j + 1 >= b.getNumSamples()) continue;
+                float v = 0;
+                for (int ch = 0; ch < b.getNumChannels(); ++ch) v += b.getSample (ch, j) + (b.getSample (ch, j + 1) - b.getSample (ch, j)) * f;
+                v /= (float) b.getNumChannels();
+                float g = gain;
+                if (fi > 0 && t - cs < fi) g *= (float) ((t - cs) / fi);
+                if (fo > 0 && ce - t < fo) g *= (float) ((ce - t) / fo);
+                out.addSample (0, i, v * g);
+            }
+            ++used;
+        }
+        if (used == 0) return {};
+        return out;
+    }
+
+    // the analysis of a vocal (one buffer, any channels) on the edit from range.start
+    std::optional<AutoFxJob> makeAutoFxJob (const AudioBuffer<float>& b, double rate, te::Track* src, te::TimeRange range)
+    {
+        auto& e = project.getEdit();
         auto s = std::make_shared<AutoFxUI::Source>();
-        s->sampleRate = r->sampleRate;
+        s->sampleRate = rate;
         s->mono.assign ((size_t) b.getNumSamples(), 0.0f);
         for (int ch = 0; ch < b.getNumChannels(); ++ch)
             for (int i = 0; i < b.getNumSamples(); ++i) s->mono[(size_t) i] += b.getSample (ch, i) / (float) b.getNumChannels();
-        s->length = (double) b.getNumSamples() / r->sampleRate;
+        s->length = (double) b.getNumSamples() / rate;
         s->phrases = maxdsp::autofx::findPhrases (s->mono.data(), s->mono.size(), s->sampleRate);
         s->name = src->getName();
         auto* ep = &e;
@@ -3481,10 +3560,77 @@ public:
                     range = any ? range.getUnionWith (c->getPosition().time) : c->getPosition().time;
                     any = true;
                 }
+        // an AUTO FX folder, one of its tracks or clips selected: its vocal, over the range it was made for
+        te::Track* afxFolder = nullptr;
+        if (project.selectedTrack != nullptr && project.selectedTrack->state.hasProperty ("maxAutoFx")) afxFolder = project.selectedTrack.get();
+        if (src != nullptr && src->getParentFolderTrack() != nullptr && src->getParentFolderTrack()->state.hasProperty ("maxAutoFx")) afxFolder = src->getParentFolderTrack();
+        if (afxFolder == nullptr && src == nullptr && project.selectedTrack != nullptr && project.selectedTrack->getParentFolderTrack() != nullptr
+            && project.selectedTrack->getParentFolderTrack()->state.hasProperty ("maxAutoFx")) afxFolder = project.selectedTrack->getParentFolderTrack();
+        if (afxFolder != nullptr)
+        {
+            src = nullptr;
+            for (auto t : te::getAllTracks (project.getEdit())) if (t->itemID.toString() == afxFolder->state.getProperty ("maxAutoFx").toString()) src = t;
+            if (src == nullptr) { setStatus ("Auto FX: the vocal this AUTO FX was made from is gone"); return {}; }
+            range = afxFolderRange (*afxFolder);
+            any = true;
+        }
         if (! any || src == nullptr) { setStatus ("Auto FX: select a vocal clip (or a vocal track)"); return {}; }
-        if (auto* f = src->getParentFolderTrack(); f != nullptr && f->state.hasProperty ("maxAutoFx"))
-        { setStatus ("Auto FX: that is an Auto FX track - select the vocal it was made from"); return {}; }
+        // made before for this vocal, and the selection inside that range: the same range (so it opens as it was made)
+        if (auto* f = autoFxFolderOf (*src))
+        {
+            const auto fr = afxFolderRange (*f);
+            if (range.getStart() >= fr.getStart() - te::TimeDuration::fromSeconds (0.01) && range.getEnd() <= fr.getEnd() + te::TimeDuration::fromSeconds (0.01)) range = fr;
+        }
         return prepareAutoFxFor (src, range);
+    }
+
+    te::Track* autoFxFolderOf (te::Track& vocal)
+    {
+        for (auto t : te::getAllTracks (project.getEdit())) if (t->state.getProperty ("maxAutoFx").toString() == vocal.itemID.toString()) return t;
+        return nullptr;
+    }
+    static te::TimeRange afxFolderRange (te::Track& f)
+    {
+        return { te::TimePosition::fromSeconds ((double) f.state.getProperty ("maxAfxStart")), te::TimePosition::fromSeconds ((double) f.state.getProperty ("maxAfxEnd")) };
+    }
+    // the FX as they are now on an AUTO FX folder's tracks (moved, deleted, made again by hand - as they are), on the
+    // job's time line
+    std::vector<maxdsp::autofx::Event> eventsFromFolder (te::Track& folder, const AutoFxJob& job)
+    {
+        namespace af = maxdsp::autofx;
+        std::vector<af::Event> out;
+        auto* ft = dynamic_cast<te::FolderTrack*> (&folder);
+        if (ft == nullptr) return out;
+        AudioFormatManager fm; fm.registerBasicFormats();
+        const double sr = job.source->sampleRate;
+        for (auto sub : ft->getAllSubTracks (false))
+            if (auto at = dynamic_cast<te::AudioTrack*> (sub))
+            {
+                const int kind = (int) at->state.getProperty ("maxAfxKind", -1);
+                if (kind < 0 || kind >= af::numKinds) continue;
+                for (auto c : at->getClips())
+                    if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && ! w->isMuted())
+                    {
+                        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (w->getOriginalFile()));
+                        if (r == nullptr) continue;
+                        const auto pos = w->getPosition();
+                        const int n = (int) std::lround (pos.getLength().inSeconds() * sr);
+                        AudioBuffer<float> b (2, jmax (1, n)); b.clear();
+                        r->read (&b, 0, b.getNumSamples(), (int64) std::lround (pos.getOffset().inSeconds() * r->sampleRate), true, true);
+                        af::Event e;
+                        e.kind = (af::Kind) kind;
+                        e.start = pos.getStart().inSeconds() - job.start;
+                        e.label = w->getName().toStdString();
+                        e.phrase = (int) w->state.getProperty ("maxAfxPhrase", -1);
+                        const float g = Decibels::decibelsToGain (w->getGainDB());
+                        e.left.assign (b.getReadPointer (0), b.getReadPointer (0) + b.getNumSamples());
+                        e.right.assign (b.getReadPointer (b.getNumChannels() > 1 ? 1 : 0), b.getReadPointer (b.getNumChannels() > 1 ? 1 : 0) + b.getNumSamples());
+                        if (g != 1.0f) { for (auto& v : e.left) v *= g; for (auto& v : e.right) v *= g; }
+                        out.push_back (std::move (e));
+                    }
+            }
+        std::sort (out.begin(), out.end(), [] (const af::Event& a, const af::Event& b) { return a.start < b.start; });
+        return out;
     }
 
     void autoFx()
@@ -3493,6 +3639,16 @@ public:
         if (! job) return;
         if (job->source->phrases.empty()) { setStatus ("Auto FX: no sung phrases found in \"" + job->source->name + "\""); return; }
         auto* dlg = new AutoFxUI::Dialog (job->source);
+        // made before (the same vocal and range): it opens as it was left - its settings, its dice, and the FX as they
+        // are on the AUTO FX tracks now
+        if (auto* f = job->track != nullptr ? autoFxFolderOf (*job->track) : nullptr)
+            if (std::abs ((double) f->state.getProperty ("maxAfxStart") - job->start) < 0.01)
+            {
+                bool live = (bool) f->state.getProperty ("maxAfxLive", true);
+                auto st = AutoFxUI::fromVar (JSON::parse (f->state.getProperty ("maxAfxSettings").toString()), &live);
+                st.seed = (uint32_t) (int) f->state.getProperty ("maxAfxSeed", (int) st.seed);
+                dlg->restore (st, live, eventsFromFolder (*f, *job));
+            }
         Component::SafePointer<MainComponent> safe (this);
         dlg->onCreate = [safe, j = *job] (const maxdsp::autofx::Settings& st, const std::vector<maxdsp::autofx::Event>& ev, bool live)
         {
@@ -3585,6 +3741,7 @@ public:
         folder->state.setProperty ("maxAfxEnd", job.end, &um);
         folder->state.setProperty ("maxAfxLive", liveBus, &um);
         folder->state.setProperty ("maxAfxSettings", JSON::toString (AutoFxUI::toVar (st, liveBus), true), &um);
+        folder->state.setProperty ("maxAfxSeed", (int) st.seed, &um);
         int placed = 0;
         std::set<int> kinds;
         for (size_t i = 0; i < ev.size(); ++i)

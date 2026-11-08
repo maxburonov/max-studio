@@ -267,6 +267,22 @@ namespace AutoFxUI
             }
             return b;
         }
+        // opened again on an AUTO FX made before: its settings, seed, and the FX as they are on its tracks (nothing is
+        // rolled again until something is changed)
+        void restore (const af::Settings& st, bool live_, std::vector<af::Event> current)
+        {
+            ++genId;                                           // (the first roll of the constructor is not wanted)
+            const auto key = settings;
+            settings = st; settings.keyTonic = key.keyTonic; settings.keyMinor = key.keyMinor;
+            liveBus = live_; live.setToggleState (liveBus, dontSendNotification);
+            density.setValue (settings.density * 100, dontSendNotification); level.setValue (settings.levelDb, dontSendNotification);
+            variety.setValue (settings.variety, dontSendNotification); underDensity.setValue (settings.underDensity * 100, dontSendNotification);
+            underLevel.setValue (settings.underLevelDb, dontSendNotification); underVariety.setValue (settings.underVariety, dontSendNotification);
+            startDensity.setValue (settings.startDensity * 100, dontSendNotification); fillDensity.setValue (settings.fillDensity * 100, dontSendNotification);
+            events = std::move (current); locked.clear();
+            restored = true; computing = false; create.setEnabled (true);
+            repaint();
+        }
         bool isListening() const { return playing; }
         void startListening()
         {
@@ -292,6 +308,7 @@ namespace AutoFxUI
             if (source == nullptr || source->mono.empty()) { events.clear(); repaint(); return; }
             auto st = settings; st.duck = ! liveBus;          // a live ducking compressor on the bus does it instead
             const int id = ++genId;
+            restored = false;
             computing = true; create.setEnabled (false); repaint();
             auto src = source; auto lk = locked; auto alive_ = alive;
             Component::SafePointer<Dialog> safe (this);
@@ -331,7 +348,7 @@ namespace AutoFxUI
             g.setColour (P().text2); g.setFont (FontOptions (UI::fs (12.5f)));
             const String dot (CharPointer_UTF8 ("  \xc2\xb7  "));
             String info; info << "\"" << (source ? source->name : String()) << "\"" << dot << (source ? (int) source->phrases.size() : 0) << " phrases" << dot
-                              << (computing ? String (CharPointer_UTF8 ("making\xe2\x80\xa6")) : String ((int) events.size()) + " FX");
+                              << (computing ? String (CharPointer_UTF8 ("making\xe2\x80\xa6")) : String ((int) events.size()) + " FX" + (restored ? "  (as made)" : ""));
             g.drawText (info, 108, 0, 220, headerH, Justification::centredLeft, true);
             auto pillR = Rectangle<int> (332, 14, 214, headerH - 28);
             g.setColour (P().bg3); g.fillRoundedRectangle (pillR.toFloat(), 6.0f);
@@ -429,6 +446,7 @@ namespace AutoFxUI
         std::vector<af::Event> events;
         std::vector<af::Event> locked;
         int genId = 0;
+        bool restored = false;                  // opened as it was made (until the first change)
         bool computing = false;
         std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
         ThreadPool pool { 1 };
