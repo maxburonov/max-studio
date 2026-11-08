@@ -91,7 +91,7 @@ namespace
 TEST_CASE ("Max Breath: breaths go to the set level under the voice, nothing else changes", "[breathcontrol]")
 {
     auto song = makeSong (-30.0);                                 // breaths 18 dB under the voice
-    BreathControl::Settings st; st.underDb = 30.0;              // -> about 12 dB down
+    BreathControl::Settings st; st.underDb = 30.0; st.reduceDb = 6.0;   // -> about 12 dB down (to 30 under)
     int lat = 0, found = 0;
     auto out = run (song.x, st, lat, found);
     CHECK (lat == (int) std::lround (0.2 * sr));
@@ -101,7 +101,7 @@ TEST_CASE ("Max Breath: breaths go to the set level under the voice, nothing els
     CHECK (lastLearned);
     CHECK (lastAvgCut < -10.0f); CHECK (lastAvgCut > -15.0f);
     CHECK (lastMaskEntries > 55); CHECK (lastMaskEntries < 80);              // 0.4 s + 0.3 s of breath = 70 entries of 10 ms
-    const size_t edge = (size_t) (0.03 * sr);
+    const size_t edge = (size_t) (0.07 * sr);   // (the last window before the next word is given back)
     for (auto& b : song.breath)
     {
         const double d = diffDb (song.x, out, b, edge);
@@ -118,21 +118,67 @@ TEST_CASE ("Max Breath: breaths go to the set level under the voice, nothing els
     for (auto& r : song.ess) { const double d = diffDb (song.x, out, r, 0); INFO ("s " << d); CHECK (std::abs (d) < 0.5); }
 }
 
-TEST_CASE ("Max Breath: a breath already far enough under is left alone; Max cut holds; Listen hears only breaths", "[breathcontrol]")
+TEST_CASE ("Max Breath: Reduce takes every breath down, Under the voice takes a loud one further; Listen hears only breaths", "[breathcontrol]")
 {
     auto song = makeSong (-30.0);
-    const size_t edge = (size_t) (0.03 * sr);
+    const size_t edge = (size_t) (0.07 * sr);   // (the last window before the next word is given back)
     int lat = 0, found = 0;
-    BreathControl::Settings st; st.underDb = 15.0;              // already 18 under -> 0 dB
+    BreathControl::Settings st; st.underDb = 15.0; st.reduceDb = 0.0;   // already 18 under, nothing asked -> 0 dB
     auto out = run (song.x, st, lat, found);
     for (auto& b : song.breath) CHECK (std::abs (diffDb (song.x, out, b, edge)) < 0.3);
 
-    st.underDb = 40.0; st.maxCutDb = 6.0;                       // would be 22 down, held at 6
+    st.underDb = 15.0; st.reduceDb = 6.0;                       // already under: Reduce still takes it 6 down
     out = run (song.x, st, lat, found);
-    for (auto& b : song.breath) { const double d = diffDb (song.x, out, b, edge); INFO (d); CHECK (d > -6.3); CHECK (d < -5.5); }
+    for (auto& b : song.breath) { const double d = diffDb (song.x, out, b, edge); INFO (d); CHECK (d > -6.5); CHECK (d < -5.5); }
+
+    st.underDb = 40.0; st.reduceDb = 6.0;                       // a loud one: to 40 under = 22 down
+    out = run (song.x, st, lat, found);
+    for (auto& b : song.breath) { const double d = diffDb (song.x, out, b, edge); INFO (d); CHECK (d > -23.5); CHECK (d < -20.5); }
 
     st = {}; st.listen = true;
     out = run (song.x, st, lat, found);
     for (auto& b : song.breath) CHECK (std::abs (diffDb (song.x, out, b, edge)) < 0.3);
     for (size_t k = 1; k < song.voice.size(); ++k) CHECK (diffDb (song.x, out, song.voice[k], (size_t) (0.05 * sr)) < -40.0);
+}
+
+// 2026-11-08: the user's vocals - breaths 30-50 dB under the voice were left as they were (already under the
+// target), and the breath before the first line was not touched (no voice learnt yet)
+TEST_CASE ("Max Breath: a quiet breath still goes down by Reduce; so does the breath before the first line", "[breathcontrol]")
+{
+    auto song = makeSong (-50.0);                                 // breaths 38 dB under the voice
+    const size_t edge = (size_t) (0.07 * sr);   // (the last window before the next word is given back)
+    int lat = 0, found = 0;
+    BreathControl::Settings st;                                    // defaults: 30 under, Reduce 12
+    auto out = run (song.x, st, lat, found);
+    CHECK (found == 2);
+    for (auto& b : song.breath) { const double d = diffDb (song.x, out, b, edge); INFO (d); CHECK (d > -13.0); CHECK (d < -11.0); }
+    for (auto& r : song.ess) { const double d = diffDb (song.x, out, r, 0); INFO ("s " << d); CHECK (std::abs (d) < 0.5); }
+    for (size_t k = 1; k < song.voice.size(); ++k) CHECK (std::abs (diffDb (song.x, out, song.voice[k], (size_t) (0.01 * sr))) < 0.05);
+
+    // a breath at the very start, before anything was sung
+    std::vector<float> lead ((size_t) (0.5 * sr), 0.0f);
+    std::mt19937 rng (3); std::normal_distribution<double> n (0.0, 1.0); double lp = 0;
+    const size_t b0 = (size_t) (0.1 * sr), b1 = (size_t) (0.45 * sr);
+    for (size_t i = b0; i < b1; ++i) { lp += 0.25 * (n (rng) - lp); lead[i] = (float) lp; }
+    setRms (lead, b0, b1, -45.0);
+    lead.insert (lead.end(), song.x.begin(), song.x.end());
+    out = run (lead, st, lat, found);
+    const double d = diffDb (lead, out, { b0, b1 }, edge);
+    INFO ("first breath " << d);
+    CHECK (d < -9.0);
+}
+
+// a consonant between words (unvoiced, loud: its burst near the singing) is not a breath
+TEST_CASE ("Max Breath: a loud unvoiced consonant is left alone", "[breathcontrol]")
+{
+    auto song = makeSong (-30.0);
+    // the second breath made a loud dull "h" (4 dB under the voice)
+    auto r = song.breath[1];
+    setRms (song.x, r.first, r.second, -16.0);
+    int lat = 0, found = 0;
+    BreathControl::Settings st;
+    auto out = run (song.x, st, lat, found);
+    const double d = diffDb (song.x, out, r, (size_t) (0.03 * sr));
+    INFO ("consonant " << d);
+    CHECK (std::abs (d) < 0.5);
 }

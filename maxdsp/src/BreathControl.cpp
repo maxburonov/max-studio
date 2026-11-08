@@ -107,16 +107,26 @@ namespace maxdsp
         // breaths themselves): the floor is then taken as 40 dB under the singing
         if (voiceSeen) floorLevel = std::min (floorLevel, voiceLevel - 40.0);
         voiceDb = (float) voiceLevel; floorDb = (float) floorLevel; learned = voiceSeen;
+        // before a second of singing has been heard (the breath before the first line): a usual vocal level is assumed
+        const double voiceNow = voiceSeen ? voiceLevel : assumedVoiceDb;
+        if (! voiceSeen) floorLevel = std::min (floorLevel, voiceNow - 40.0);
 
-        const bool sibilant = bright >= 8.0;
-        const bool cand = voiceSeen && ! voiced && ! sibilant && lvl >= floorLevel + aboveFloorDb;
+        // an "s" / "sh" is bright and loud; a quiet bright hiss between phrases is a breath's air
+        const bool sibilant = bright >= 8.0 && lvl > voiceNow - sibilantWithinDb;
+        // loud (near the singing): a consonant or a note's attack, which ends a breath
+        const bool loud = lvl > voiceNow - minPeakBelowVoiceDb;
+        const bool cand = ! voiced && ! sibilant && ! loud && lvl >= floorLevel + aboveFloorDb;
+        // a faint pitch inside a breath (a hum, the throat) does not end it; a sung note does
+        const bool sung = voiced && lvl > voiceNow - 20.0;
         if (cand && runStart == -2) return;                          // a run that went on too long: wait for a break
         if (cand)
         {
-            if (runStart < 0) { runStart = a; runFrames = 0; runLevelSum = 0; runConfirmed = false; lastWritten = a; }
-            ++runFrames; gapFrames = 0; runLevelSum += lvl; lastCandEnd = b;
-            const double below = voiceLevel - runLevelSum / runFrames;
-            const double gDb = std::max (-settings.maxCutDb, std::min (0.0, below - settings.underDb));
+            if (runStart < 0) { runStart = a; runFrames = 0; runLevelSum = 0; runPeak = -200.0; runConfirmed = false; lastWritten = a; }
+            ++runFrames; gapFrames = 0; runLevelSum += lvl; if (runFrames > win / hop) runPeak = std::max (runPeak, lvl);   // (the first window still overlaps the note before)
+            lastCandEnd = b;
+            const double below = voiceNow - runLevelSum / runFrames;
+            const double cut = std::clamp (std::max (settings.reduceDb, settings.underDb - below), 0.0, maxCutDb);
+            const double gDb = -cut;
             const double g = std::pow (10.0, gDb / 20.0);
             if ((double) (b - runStart) > maxBreathSeconds * sr)
             {
@@ -124,7 +134,8 @@ namespace maxdsp
                 runStart = -2; runConfirmed = false; inBreath = false;
                 return;
             }
-            if (! runConfirmed && (double) (b - runStart) >= minBreathSeconds * sr && below >= minBelowVoiceDb)
+            if (! runConfirmed && (double) (b - runStart) >= minBreathSeconds * sr && below >= minBelowVoiceDb
+                && voiceNow - runPeak >= minPeakBelowVoiceDb)       // a consonant's burst comes near the singing
             {
                 runConfirmed = true; breathsFound = breathsFound + 1;
                 writeTarget (runStart, b, g, 1.0);                 // back-filled from the breath's start
@@ -136,10 +147,13 @@ namespace maxdsp
         {
             ++gapFrames;
             if (runStart == -2) { runStart = -1; return; }
-            if (voiced || sibilant || gapFrames > bridgeFrames)
+            if (sung || sibilant || loud || gapFrames > (voiced ? 3 * bridgeFrames : bridgeFrames))
             {
-                // the run is over; the frames just before a sung onset go back to 1 (the window overlaps the onset)
-                if (runConfirmed) writeTarget (std::max (runStart, lastCandEnd - (voiced ? 2 * hop : 0)), b, 1.0, 0.0);
+                // the run is over; before an onset (a note, an "s", a consonant) a window's length goes back to 1: the
+                // rise into the word is already in those frames (independent test 2026-11-08: the first 20-50 ms of
+                // a word after a breath were cut)
+                const bool onset = sung || sibilant || loud;
+                if (runConfirmed) writeTarget (std::max (runStart, lastCandEnd - (onset ? win + hop : 0)), b, 1.0, 0.0);
                 runStart = -1; runConfirmed = false; inBreath = false;
             }
             else if (runConfirmed) writeTarget (lastCandEnd, b, target[ix (lastCandEnd - 1)], 1.0);

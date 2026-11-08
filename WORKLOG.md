@@ -1088,3 +1088,9 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 12:19-12:23: Foydalanuvchi (skrinshotlar bilan): global yig'ilganda chip'lar ham yashirinsin; inspektor 'Master' bo'lib qolmasin (trek bo'lsa tanlansin, bo'sh loyihada bo'sh); arrange va audio editor waveform'i bir xil bo'lsin -> TODO 185-187.
 - 2026-11-08 12:30: Foydalanuvchi: Clip inspektor paneli o'rniga nima qilsak bo'ladi - g'oya ayt, tasdiqlasam qilamiz (TODO 188).
 - 2026-11-08 13:05: 183 davom (bass loop akkordlarga 4/4 to'g'ri), 185 (yig'ilgan GLOBAL'da chip yo'q), 186 (trek doim tanlangan, Master faqat master strip bosilganda), 187 (audio editor = arrange klip ko'rinishi: ClipLook + drawWaveSmooth). selftest/feattest/filetest 0 xato, clang toza.
+- 2026-11-08 12:57: Foydalanuvchi: Max Breath sezilarli ishlamayapti, tuzat, mustaqil testerda testla (TODO 189).
+- 2026-11-08 12:59: Foydalanuvchi: Max Glow algoritmi juda yoqdi, faqat dizaynini Fresh Air'dan ilhomlanib qil (TODO 190).
+- 2026-11-08 13:12: Foydalanuvchi: Max Glow maketida tepada VU metr bo'laversin, Fresh Air'nikiday.
+- 2026-11-08 13:14: Foydalanuvchi: Glow dizaynini tasdiqladi; chiqish signalini avtomatik tuzatadigan tugma (ovoz balandligi kompensatsiyasi) ham qo'shilsin.
+- 2026-11-08 13:30: Max Breath tuzatildi (189, mustaqil tester 2 marta tekshirdi), Max Glow yangi oynasi kodda (190).
+- 2026-11-08 13:27: Foydalanuvchi: Windows VST3 plagin bersam, xarakter/funksiyalarini o'rganib shu asosda Max plagin yasay olasanmi? (TODO 191)

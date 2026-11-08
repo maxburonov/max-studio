@@ -25,7 +25,9 @@ public:
             p->attachToCurrentValue (v);
         };
         add (under, underV, "under", "Under the voice", { 15.0f, 50.0f, 0.5f }, 30.0f, [] (float v) { return String (v, 1) + " dB"; });
-        add (maxCut, maxCutV, "maxCut", "Max cut", { 0.0f, 30.0f, 0.5f }, 24.0f, [] (float v) { return "-" + String (v, 1) + " dB"; });
+        // "maxCut" (the id old projects keep) is now Reduce: every breath goes down at least this much (2026-11-08: the
+        // old meaning - only a cap - left most breaths as they were)
+        add (maxCut, maxCutV, "maxCut", "Reduce", { 0.0f, 30.0f, 0.5f }, 12.0f, [] (float v) { return "-" + String (v, 1) + " dB"; });
         add (sensitivity, sensitivityV, "sensitivity", "Sensitivity", { 0.0f, 1.0f }, 0.5f, [] (float v) { return String (roundToInt (v * 100.0f)) + " %"; });
         listenV.referTo (state, "listen", um, false);
         learnV.referTo (state, "learn", um, true);
@@ -100,7 +102,7 @@ public:
     {
         maxdsp::BreathControl::Settings s;
         s.underDb = under->getCurrentValue();
-        s.maxCutDb = maxCut->getCurrentValue();
+        s.reduceDb = maxCut->getCurrentValue();
         s.sensitivity = sensitivity->getCurrentValue();
         s.listen = listenV.get();
         s.learn = learnV.get();
@@ -111,12 +113,12 @@ public:
     static const std::vector<Preset>& presets()
     {
         static const std::vector<Preset> p {
-            { "Natural Vocal", 30.0f, 24.0f, 0.50f },
-            { "Gentle",        24.0f, 12.0f, 0.40f },
-            { "Clean Pop",     35.0f, 24.0f, 0.55f },
-            { "Rap Tight",     40.0f, 30.0f, 0.60f },
-            { "Podcast",       32.0f, 24.0f, 0.50f },
-            { "Ballad Air",    20.0f, 10.0f, 0.45f },
+            { "Natural Vocal", 30.0f, 12.0f, 0.50f },
+            { "Gentle",        24.0f,  6.0f, 0.40f },
+            { "Clean Pop",     35.0f, 15.0f, 0.55f },
+            { "Rap Tight",     40.0f, 20.0f, 0.60f },
+            { "Podcast",       32.0f, 15.0f, 0.50f },
+            { "Ballad Air",    20.0f,  4.0f, 0.45f },
         };
         return p;
     }
@@ -152,7 +154,7 @@ inline const char* MaxBreathPlugin::xmlTypeName = "MaxBreath";
 
 //==============================================================================
 // The window in the module look (design/module_breath.png, approved 2026-11-07): Auto-learn, Listen, the breath map
-// on the glass display, Under the voice (big), Max cut, Sensitivity. Violet accent.
+// on the glass display, Under the voice (big), Reduce, Sensitivity. Violet accent.
 class MaxBreathEditor : public MaxModule::Editor
 {
 public:
@@ -166,7 +168,7 @@ public:
                    [this] { plugin.listenV = ! plugin.listenV.get(); }, "Breaths only");
         auto& u = addKnob (Rectangle<float> (92, 92).withCentre ({ 350, 230 }), plugin.under.get(), "Under the voice", true);
         u.value = [this] { return String (roundToInt (plugin.under->getCurrentValue())) + " dB"; };
-        auto& m = addKnob (Rectangle<float> (52, 52).withCentre ({ 130, 236 }), plugin.maxCut.get(), "Max cut");
+        auto& m = addKnob (Rectangle<float> (52, 52).withCentre ({ 130, 236 }), plugin.maxCut.get(), "Reduce");
         m.value = [this] { return MaxModule::u8 ("\xe2\x88\x92") + String (roundToInt (plugin.maxCut->getCurrentValue())) + " dB"; };
         addKnob (Rectangle<float> (52, 52).withCentre ({ 570, 236 }), plugin.sensitivity.get(), "Sensitivity");
     }

@@ -1,0 +1,160 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  :root { --acc: #2f6bff; --acc2: #6a3cff; --pink: #ff2d74; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #2a2b30; font-family: Inter, sans-serif; padding: 40px; display: flex; gap: 40px; }
+  .win { width: 720px; border-radius: 12px; overflow: hidden; box-shadow: 0 30px 60px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06); }
+  .cap { font-size: 12px; color: #ddd; margin: 0 0 10px 4px; font-weight: 600; }
+  /* the plug-in's own bar */
+  .bar { height: 34px; background: #16171b; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid #0a0a0c; color: #c9cad0; font-size: 11px; }
+  .lamp { width: 9px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ff8c95, #ff1a2e 55%, #8a0010); box-shadow: 0 0 8px #ff1a2e; }
+  .preset { background: #202127; border-radius: 4px; padding: 5px 10px; width: 210px; display: flex; justify-content: space-between; }
+  .ab { display: flex; gap: 3px; } .ab span { padding: 4px 7px; border-radius: 3px; background: #202127; font-weight: 700; }
+  .ab .on { background: #34353d; color: #fff; }
+  .dim { color: #85868e; }
+  /* the dark display: night glass */
+  .top { position: relative; height: 196px; overflow: hidden;
+         background: radial-gradient(120% 140% at 50% 120%, #1b2350 0%, #0b0f22 45%, #05060c 100%); }
+  .title { position: absolute; top: 22px; width: 100%; text-align: center; color: #f2f4ff; font-weight: 300; letter-spacing: 11px; font-size: 15px; }
+  .sub { position: absolute; top: 44px; width: 100%; text-align: center; color: #7f88b4; letter-spacing: 4px; font-size: 8.5px; font-weight: 500; }
+  .halo { position: absolute; left: 50%; bottom: -150px; width: 520px; height: 300px; transform: translateX(-50%);
+          background: radial-gradient(closest-side, var(--hc1), transparent 70%); filter: blur(6px); opacity: .9; }
+  .bars { position: absolute; left: 110px; right: 110px; bottom: 34px; height: 92px; display: flex; align-items: flex-end; gap: 7px; }
+  .bars i { flex: 1; border-radius: 3px 3px 1px 1px; background: linear-gradient(to top, var(--b1), var(--b2)); box-shadow: 0 0 12px var(--bglow); }
+  .bars i.base { background: rgba(200,210,255,.18); box-shadow: none; }
+  .axis { position: absolute; left: 110px; right: 110px; bottom: 18px; display: flex; justify-content: space-between; color: #5d6690; font-size: 8px; letter-spacing: 1px; }
+  .vu { position: absolute; left: 0; top: 0; }
+  .lift { position: absolute; right: 26px; top: 76px; text-align: right; color: #fff; }
+  .lift b { display: block; font-weight: 200; font-size: 34px; letter-spacing: -1px; }
+  .lift span { font-size: 8.5px; letter-spacing: 3px; color: #8b93bd; }
+  .model { position: absolute; left: 24px; top: 80px; display: flex; flex-direction: column; gap: 6px; }
+  .model span { width: 54px; text-align: center; padding: 5px 0; border-radius: 12px; font-size: 10px; font-weight: 700; letter-spacing: 2px; color: #7c84ad; border: 1px solid #2a3058; }
+  .model .on { color: #fff; border-color: var(--acc); background: color-mix(in srgb, var(--acc) 28%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--acc) 60%, transparent); }
+  .model label { font-size: 7.5px; letter-spacing: 3px; color: #555d86; text-align: center; margin-top: 2px; }
+  /* the notch where the display meets the deck */
+  .notch { position: absolute; bottom: -1px; left: 50%; width: 22px; height: 11px; transform: translateX(-50%); background: #e8ebf5; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+  /* the frosted deck */
+  .deck { position: relative; height: 230px;
+          background:
+            radial-gradient(60% 80% at 50% 0%, rgba(255,255,255,.75), transparent 70%),
+            repeating-linear-gradient(45deg, rgba(120,130,170,.035) 0 1px, transparent 1px 3px),
+            linear-gradient(#e8ebf5, #d9deee); }
+  .knob { position: absolute; border-radius: 50%;
+          background: radial-gradient(circle at 38% 30%, #ffffff 0%, #f4f6fc 45%, #dde2f0 100%);
+          box-shadow: 0 18px 30px rgba(60,70,120,.28), 0 4px 8px rgba(60,70,120,.18), inset 0 -6px 14px rgba(120,130,180,.18), inset 0 2px 2px #fff; }
+  .knob .val { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #4b5170; }
+  .knob .val b { font-weight: 200; font-size: 30px; line-height: 1; }
+  .knob .val span { margin-top: 8px; font-size: 8.5px; letter-spacing: 2.5px; font-weight: 600; color: #8a90ad; }
+  .ring { position: absolute; border-radius: 50%; }
+  .tick { position: absolute; width: 2px; height: 14px; background: #9aa1c0; border-radius: 1px; transform-origin: 50% 100%; }
+  .scale { position: absolute; font-size: 9px; color: #8f95b2; letter-spacing: 1px; }
+  .small { position: absolute; text-align: center; font-size: 8.5px; letter-spacing: 2.5px; color: #7d84a3; font-weight: 600; }
+  .pwr { position: absolute; left: 34px; bottom: 30px; width: 40px; height: 40px; border-radius: 50%; background: radial-gradient(circle at 40% 30%, #fff, #e3e7f3); box-shadow: 0 6px 12px rgba(60,70,120,.25), inset 0 -3px 6px rgba(120,130,180,.2);
+         display: flex; align-items: center; justify-content: center; color: var(--acc); font-size: 17px; }
+</style></head><body>
+
+<div>
+  <div class="cap">180 (blue)</div>
+  <div class="win" style="--hc1: rgba(47,107,255,.55); --b1:#2f6bff; --b2:#8fb3ff; --bglow: rgba(47,107,255,.6)">
+    <div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>Default</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span></div>
+    <div class="top">
+      <div class="halo"></div>
+      <div class="title">M A X &nbsp; G L O W</div>
+      <div class="sub">VOCAL ENHANCER</div>
+      <div class="model"><span>361</span><span class="on">180</span><label>MODEL</label></div>
+      <svg class="vu" id="v1" width="720" height="196"></svg>
+      <div class="lift"><b>+0.9</b><span>LIFT · dB</span></div>
+
+    </div>
+    <div class="deck" id="d1"></div>
+  </div>
+</div>
+
+<div>
+  <div class="cap">361 (pink)</div>
+  <div class="win" style="--acc:#ff2d74; --hc1: rgba(255,45,116,.5); --b1:#ff2d74; --b2:#ff9cc0; --bglow: rgba(255,45,116,.6)">
+    <div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>VC Bola 1</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span></div>
+    <div class="top">
+      <div class="halo"></div>
+      <div class="title">M A X &nbsp; G L O W</div>
+      <div class="sub">VOCAL ENHANCER</div>
+      <div class="model"><span class="on">361</span><span>180</span><label>MODEL</label></div>
+      <svg class="vu" id="v2" width="720" height="196"></svg>
+      <div class="lift"><b>+1.6</b><span>LIFT · dB</span></div>
+
+    </div>
+    <div class="deck" id="d2"></div>
+  </div>
+</div>
+
+<script>
+// the VU arc: output RMS lights the ticks (accent, turning hot red near 0 dBFS), the peak is a white needle tick
+function vu(id, acc, rms, peak) {
+  const svg = document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
+  const cx = 360, cy = 262, R = 140, a0 = -55, a1 = 55;               // degrees from straight up
+  const marks = [-60, -36, -24, -18, -12, -6, -3, 0];
+  const pos = db => { // piecewise: more room near the top of the scale
+    for (let i = 0; i + 1 < marks.length; ++i) if (db <= marks[i + 1]) return (i + (db - marks[i]) / (marks[i + 1] - marks[i])) / (marks.length - 1);
+    return 1; };
+  const ang = f => (a0 + (a1 - a0) * f) * Math.PI / 180;
+  const pt = (f, r) => [cx + r * Math.sin(ang(f)), cy - r * Math.cos(ang(f))];
+  const el = (n, at) => { const e = document.createElementNS(NS, n); for (const k in at) e.setAttribute(k, at[k]); svg.appendChild(e); return e; };
+  const defs = el('defs', {});
+  defs.innerHTML = `<filter id="gl${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
+  const N = 84, fr = pos(rms), fp = pos(peak);
+  const hot = '#ff2a3d';
+  for (let i = 0; i <= N; ++i) {
+    const f = i / N, [x0, y0] = pt(f, R - 9), [x1, y1] = pt(f, R + (i % 6 == 0 ? 4 : 0));
+    const zoneHot = f > pos(-6);
+    const lit = f <= fr;
+    const c = lit ? (zoneHot ? hot : acc) : (zoneHot ? 'rgba(255,42,61,.28)' : 'rgba(160,175,235,.22)');
+    el('line', { x1: x0, y1: y0, x2: x1, y2: y1, stroke: c, 'stroke-width': lit ? 2.2 : 1.6, 'stroke-linecap': 'round', filter: lit ? `url(#gl${id})` : '' });
+  }
+  // peak: a longer white tick
+  { const [x0, y0] = pt(fp, R - 14), [x1, y1] = pt(fp, R + 7); el('line', { x1: x0, y1: y0, x2: x1, y2: y1, stroke: '#ffffff', 'stroke-width': 2.4, 'stroke-linecap': 'round', filter: `url(#gl${id})` }); }
+  // scale numbers inside the arc
+  marks.forEach(m => { const [x, y] = pt(pos(m), R + 15); const t = el('text', { x, y: y + 3, 'text-anchor': 'middle', fill: m >= -6 ? '#ff6b7a' : '#7f88b4', 'font-size': 9, 'font-family': 'Inter', 'letter-spacing': '.5' }); t.textContent = m == 0 ? '0' : '' + m; });
+  const t = el('text', { x: cx, y: cy - R + 44, 'text-anchor': 'middle', fill: '#5d6690', 'font-size': 7.5, 'font-family': 'Inter', 'letter-spacing': '3' }); t.textContent = 'OUTPUT · dBFS';
+}
+function bars(id, hs) {
+  const el = document.getElementById(id);
+  hs.forEach((h, i) => { const b = document.createElement('i'); b.style.height = h + '%'; if (h < 12) b.className = 'base'; el.appendChild(b); });
+}
+vu('v1', '#2f6bff', -14, -8);
+vu('v2', '#ff2d74', -10, -4.5);
+
+function deck(id, acc, vals) {
+  const d = document.getElementById(id);
+  // three knobs: DRY, WET (big, centre), LEVEL; a power button; scale numbers
+  const ks = [ { x: 175, y: 112, r: 54, name: 'DRY', v: vals[0], lo: '−∞', hi: '0' },
+               { x: 360, y: 108, r: 74, name: 'WET', v: vals[1], lo: '0', hi: '100' },
+               { x: 545, y: 112, r: 54, name: 'LEVEL', v: vals[2], lo: '−12', hi: '+12' } ];
+  ks.forEach(k => {
+    // accent arc (value) around the knob
+    const ring = document.createElement('div'); ring.className = 'ring';
+    const R = k.r + 9; ring.style.left = (k.x - R) + 'px'; ring.style.top = (k.y - R) + 'px'; ring.style.width = ring.style.height = 2 * R + 'px';
+    const span = 270 * k.v.f;
+    ring.style.background = `conic-gradient(from 225deg, ${acc} 0deg ${span}deg, rgba(120,130,170,.18) ${span}deg 270deg, transparent 270deg)`;
+    ring.style.mask = ring.style.webkitMask = `radial-gradient(circle, transparent ${R - 3.5}px, #000 ${R - 3}px)`;
+    ring.style.filter = `drop-shadow(0 0 4px ${acc})`;
+    d.appendChild(ring);
+    const kn = document.createElement('div'); kn.className = 'knob';
+    kn.style.left = (k.x - k.r) + 'px'; kn.style.top = (k.y - k.r) + 'px'; kn.style.width = kn.style.height = 2 * k.r + 'px';
+    kn.innerHTML = `<div class="val"><b style="font-size:${k.r > 60 ? 38 : 26}px">${k.v.t}</b><span>${k.name}</span></div>`;
+    // pointer: a short accent line near the rim
+    const a = (-135 + 270 * k.v.f) * Math.PI / 180;
+    const p = document.createElement('div');
+    p.style.cssText = `position:absolute;width:3px;height:${k.r * 0.22}px;border-radius:2px;background:${acc};left:${k.r - 1.5 + Math.sin(a) * k.r * 0.74}px;top:${k.r - k.r * 0.11 - Math.cos(a) * k.r * 0.74}px;transform:rotate(${a}rad);box-shadow:0 0 6px ${acc}`;
+    kn.appendChild(p);
+    d.appendChild(kn);
+    const lo = document.createElement('div'); lo.className = 'scale'; lo.textContent = k.lo; lo.style.left = (k.x - k.r - 6) + 'px'; lo.style.top = (k.y + k.r + 4) + 'px'; d.appendChild(lo);
+    const hi = document.createElement('div'); hi.className = 'scale'; hi.textContent = k.hi; hi.style.left = (k.x + k.r - 8) + 'px'; hi.style.top = (k.y + k.r + 4) + 'px'; d.appendChild(hi);
+  });
+  const pw = document.createElement('div'); pw.className = 'pwr'; pw.textContent = '⏻'; d.appendChild(pw);
+  const pl = document.createElement('div'); pl.className = 'small'; pl.textContent = 'POWER'; pl.style.left = '30px'; pl.style.bottom = '76px'; d.appendChild(pl);
+}
+deck('d1', '#2f6bff', [ { f: 1.0, t: '0' }, { f: 0.42, t: '42' }, { f: 0.5, t: '0.0' } ]);
+deck('d2', '#ff2d74', [ { f: 0.85, t: '−3' }, { f: 0.64, t: '64' }, { f: 0.58, t: '+1.5' } ]);
+</script>
+</body></html>

@@ -121,7 +121,7 @@ public:
         const float d = dry->getCurrentValue(), w = wet->getCurrentValue();
         const float dg = d * d, wg = w * w * Decibels::decibelsToGain (30.0f * (level->getCurrentValue() - 0.5f));
         const bool match = matchV.get();
-        const double agK = std::exp (-1.0 / (3.0 * sr));
+        const double agK = std::exp (-1.0 / (3.0 * sr)), vuK = std::exp (-1.0 / (0.05 * sr));
         float pkIn = 0, pkOut = 0, g = 1.0f;
         for (int i = 0; i < n; ++i)
         {
@@ -143,13 +143,17 @@ public:
                 const float y = delayed (c, outS[c] * g);
                 buf.setSample (c, rc.bufferStartSample + i, y);
                 pkOut = jmax (pkOut, std::abs (y));
+                vuMs += (double) y * y / nch;
             }
+            vuPow = vuMs + vuK * (vuPow - vuMs); vuMs = 0;
             pushScope (in0, wg * wetBuf.getSample (0, i) * g);
         }
         matchDb = (float) Decibels::gainToDecibels (g);
         // the lift shown: how much louder the output is than the input right now (Dry / Wet / Level included)
         liftShown = inPow > 1e-9 ? (float) jlimit (0.0, 24.0, 10.0 * std::log10 ((outPow + 1e-12) / inPow)) : 0.0f;
         inMeter = jmax (pkIn, inMeter.load() * 0.9f); outMeter = jmax (pkOut, outMeter.load() * 0.9f);
+        outRmsDb = (float) (10.0 * std::log10 (vuPow + 1.0e-12));
+        outPeakHeld = jmax (outPeakHeld.load(), pkOut);     // the window takes it (and sets it back to 0)
     }
 
     void restorePluginStateFromValueTree (const ValueTree& v) override
@@ -194,6 +198,7 @@ public:
     maxdsp::Enhancer& getEffect() { return effect; }
     std::atomic<float> liftShown { 0 };
     std::atomic<float> inMeter { 0 }, outMeter { 0 }, matchDb { 0 };
+    std::atomic<float> outRmsDb { -120.0f }, outPeakHeld { 0.0f };      // the VU: output RMS (50 ms) and the peak since last read
     double getSampleRate() const { return sr; }
 
     // the scope for the window: the input and the effect path (as it is mixed in), 8192 samples each
@@ -213,7 +218,7 @@ private:
     float delayed (int c, float v) { auto& d = dline[(size_t) c]; int& p = dpos[(size_t) c]; const float o = d[(size_t) p]; d[(size_t) p] = v; p = (p + 1) % refDelay; return o; }
     AudioBuffer<float> wetBuf;
     Key lastKey;
-    double sr = 44100.0, inPow = 0, outPow = 0;
+    double sr = 44100.0, inPow = 0, outPow = 0, vuPow = 0, vuMs = 0;
     void pushScope (float in, float fx)
     {
         const int p = scopePos.load (std::memory_order_relaxed);
@@ -226,44 +231,47 @@ private:
 inline const char* MaxGlowPlugin::xmlTypeName = "MaxGlow";
 
 //==============================================================================
-// The Max Glow window (design/glow_v10.png, variant B, chosen 2026-11-08 00:33): smoked glass; the model keys and the
-// lights follow the model's colour (361 rose, 180 blue - two models, two colours, as on the reference). Dry, Wet, Comp,
-// Level as ivory knobs in rings of dots (Comp only in 361, as on the reference), the name and the lift as a thin bar. Vocal and loudness match are in the
-// right-click menu (and on the name plate) - not on the panel.
+// The Max Glow window (design/maxglow_fresh.png, approved 2026-11-08 13:14): a night-glass display on top - the name,
+// the model keys (361 rose, 180 blue: the model's colour runs through the window), an output VU on an arc (RMS lights
+// the ticks, red from -6 dBFS, a white tick for the peak), the lift - and a frosted light deck below with soft white
+// knobs in value rings: Dry, Wet (big), Comp (361 only, as on the reference), Level; Power and Auto gain (loudness
+// match: the output follows the input's loudness) as round keys. Vocal mode is in the right-click menu.
 class MaxGlowEditor : public te::Plugin::EditorComponent, private Timer
 {
 public:
     explicit MaxGlowEditor (MaxGlowPlugin& p) : plugin (p)
     {
-        setSize (820, 220);
+        setSize (720, 456);
         startTimerHz (30);
     }
     bool allowWindowResizing() override                         { return false; }
     ComponentBoundsConstrainer* getBoundsConstrainer() override { return nullptr; }
 
+    Colour accent() const { return plugin.modelV.get() != 0 ? Colour (0xff2f6bff) : Colour (0xffff2d74); }
+
     void paint (Graphics& g) override
     {
         using namespace MaxHW;
         const bool m180 = plugin.modelV.get() != 0;
-        const Colour col = m180 ? Colour (0xff2f8bff) : Colour (0xffff2d74);
-        if (glass.isNull()) glass = buildGlass();
-        g.drawImage (glass, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
+        const Colour col = accent();
+        if (back.isNull() || backModel != (int) m180) { back = buildBack (m180); backModel = (int) m180; }
+        g.drawImage (back, getLocalBounds().toFloat(), RectanglePlacement::stretchToFit);
 
-        // the top bar
-        const Colour barText (0xffe8e8ec), barDim (0xff9a9aa2);
+        // the top bar (the same keys as on our other plug-ins)
+        const Colour barText (0xffe8e8ec), barDim (0xff8a8b93);
         lamp (g, powerC, Colour (0xffff1a2e), plugin.isEnabled(), 3.6f);
         g.setFont (FontOptions (12.0f)); g.setColour (prevR.contains (mousePos) ? barText : barDim);
         g.drawText (u8 ("\xe2\x80\xb9"), prevR, Justification::centred, false);
         g.setColour (nextR.contains (mousePos) ? barText : barDim);
         g.drawText (u8 ("\xe2\x80\xba"), nextR, Justification::centred, false);
-        g.setColour (Colour (0xff181a1e).brighter (presetR.contains (mousePos) ? 0.08f : 0.0f)); g.fillRoundedRectangle (presetR, 3);
+        g.setColour (Colour (0xff202127).brighter (presetR.contains (mousePos) ? 0.08f : 0.0f)); g.fillRoundedRectangle (presetR, 4);
         g.setFont (FontOptions (11.0f)); g.setColour (barText);
         g.drawText (plugin.state.getProperty ("presetName", "Default").toString(), presetR.reduced (10, 0), Justification::centredLeft, true);
         g.setColour (barDim); g.drawText (u8 ("\xe2\x96\xbe"), presetR.reduced (8, 0), Justification::centredRight, false);
         const bool slotB = (int) plugin.state.getProperty ("abSlot", 0) == 1;
         for (auto [r, t, on] : { std::tuple<Rectangle<float>, const char*, bool> { aR, "A", ! slotB }, { bR, "B", slotB } })
         {
-            g.setColour (on ? Colour (0xff2a2a2e) : Colour (0xff181a1e)); g.fillRoundedRectangle (r, 3);
+            g.setColour (on ? Colour (0xff34353d) : Colour (0xff202127)); g.fillRoundedRectangle (r, 3);
             g.setFont (FontOptions (11.0f, Font::bold)); g.setColour (on ? Colours::white : barDim);
             g.drawText (t, r, Justification::centred, false);
         }
@@ -272,64 +280,52 @@ public:
         g.setColour (redoR.contains (mousePos) ? barText : barDim);
         g.drawText (u8 ("\xe2\x86\xb7"), redoR, Justification::centred, false);
 
-        // the model keys: a thin ring that lights in the model's colour
+        // the display's halo, in the model's colour
+        {
+            Graphics::ScopedSaveState s (g);
+            g.reduceClipRegion (display.toNearestInt());
+            ColourGradient halo (col.withAlpha (0.28f), meterC.x, display.getBottom() + 30, col.withAlpha (0.0f), meterC.x + 190, display.getBottom() + 30, true);
+            g.setGradientFill (halo); g.fillRect (display);
+        }
+        // the model keys
         auto key = [&] (Rectangle<float> r, const char* t, bool on, Colour c)
         {
             const float rad = r.getHeight() * 0.5f, hv = r.contains (mousePos) ? 1.0f : 0.0f;
             if (on)
             {
                 for (int k = 4; k >= 1; --k) { g.setColour (c.withAlpha (0.05f)); g.fillRoundedRectangle (r.expanded (2.0f * k), rad + 2.0f * k); }
-                g.setColour (c.withAlpha (0.18f)); g.fillRoundedRectangle (r, rad);
+                g.setColour (c.withAlpha (0.28f)); g.fillRoundedRectangle (r, rad);
             }
-            g.setColour (on ? c : Colour (0xff2c3038).brighter (0.3f * hv)); g.drawRoundedRectangle (r.reduced (0.75f), rad, 1.5f);
-            g.setFont (font (10.0f, true, 0.14f)); g.setColour (on ? c.brighter (0.25f) : Colour (0xff6b7280));
+            g.setColour (on ? c : Colour (0xff2a3058).brighter (0.4f * hv)); g.drawRoundedRectangle (r.reduced (0.75f), rad, 1.2f);
+            g.setFont (font (10.0f, true, 0.18f)); g.setColour (on ? Colours::white : Colour (0xff7c84ad));
             g.drawText (t, r, Justification::centred, false);
         };
         key (key361, "361", ! m180, Colour (0xffff2d74));
-        key (key180, "180", m180, Colour (0xff2f8bff));
+        key (key180, "180", m180, Colour (0xff2f6bff));
 
-        // the knobs: ivory caps, a ring of dots lit up to the value
-        for (auto& k : knobs())
+        paintMeter (g, col);
+
+        // the lift (or, with Auto gain on, the gain it sets)
         {
-            const float v = k.p->getCurrentNormalisedValue(), R = 25;
-            for (int i = 0; i < 31; ++i)
+            const bool autoOn = plugin.matchV.get();
+            const float v = autoOn ? autoS.v : liftS.v;
+            g.setFont (FontOptions (34.0f).withStyle ("Light")); g.setColour (Colours::white);
+            g.drawText ((v >= 0 ? "+" : u8 ("\xe2\x88\x92")) + String (std::abs (v), 1), liftR, Justification::centredRight, false);
+            g.setFont (font (8.5f, false, 0.3f)); g.setColour (autoOn ? col.brighter (0.4f) : Colour (0xff8b93bd));
+            g.drawText (autoOn ? u8 ("AUTO \xc2\xb7 dB") : u8 ("LIFT \xc2\xb7 dB"), liftR.translated (0, 30).withHeight (12), Justification::centredRight, false);
+            if (plugin.vocalV.get())
             {
-                const float f = (float) i / 30.0f, a = degreesToRadians (-225.0f + 270.0f * f);
-                const bool on = f <= v + 1.0e-4f;
-                const float d = i % 5 == 0 ? 3.2f : 2.0f;
-                const Point<float> p (k.c.x + (R + 12) * std::cos (a), k.c.y + (R + 12) * std::sin (a));
-                if (on) { g.setColour (col.withAlpha (0.25f)); g.fillEllipse (Rectangle<float> (d + 3, d + 3).withCentre (p)); }
-                g.setColour (on ? col : Colour (0xff2a2d33)); g.fillEllipse (Rectangle<float> (d, d).withCentre (p));
-            }
-            const auto& body = ivoryKnob (R);
-            const float side = (float) body.getWidth() / imgScale;
-            g.drawImage (body, Rectangle<float> (side, side).withCentre (k.c), RectanglePlacement::stretchToFit);
-            const float a = degreesToRadians (knobAngle (v));
-            g.setColour (Colour (0xff1d1e21));
-            g.drawLine (k.c.x + R * 0.3f * std::cos (a), k.c.y + R * 0.3f * std::sin (a), k.c.x + R * 0.9f * std::cos (a), k.c.y + R * 0.9f * std::sin (a), 2.5f);
-            g.setFont (font (8.5f, true, 0.28f)); g.setColour (Colour (0xffc9ccd1));
-            g.drawText (k.name, Rectangle<float> (120, 12).withCentre (k.c.translated (0, 54)), Justification::centred, false);
-            if (drag.p == k.p || k.c.getDistanceFrom (mousePos) < 36)
-            {
-                g.setFont (FontOptions (9.5f)); g.setColour (Colour (0xff8b929c));
-                g.drawText (k.p->getCurrentValueAsString(), Rectangle<float> (120, 12).withCentre (k.c.translated (0, 68)), Justification::centred, false);
+                g.setColour (Colour (0xff8b93bd));
+                g.drawText ("VOCAL", liftR.translated (0, 44).withHeight (12), Justification::centredRight, false);
             }
         }
 
-        // the lift: a thin bar in the model's colour (0 .. 8 dB)
-        const auto bar = Rectangle<float> (626, 128, 124, 3);
-        g.setColour (Colour (0xff1d1f24)); g.fillRoundedRectangle (bar, 1.5f);
-        const float f = jlimit (0.0f, 1.0f, liftS.v / 8.0f);
-        if (f > 0.005f)
-        {
-            g.setColour (col.withAlpha (0.3f)); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * f).expanded (0, 2), 3);
-            g.setColour (col); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * f), 1.5f);
-        }
-        g.setFont (font (6.5f, true, 0.24f)); g.setColour (Colour (0xff8b929c));
-        String t = "LIFT  +" + String (liftS.v, 1) + " dB";
-        if (plugin.vocalV.get()) t << "   VOCAL";
-        if (plugin.matchV.get()) t << "   MATCH";
-        g.drawText (t, Rectangle<float> (626, 140, 160, 10), Justification::centredLeft, false);
+        // the knobs
+        for (auto& k : knobs()) paintKnob (g, k, col);
+
+        // Power and Auto gain: round white keys
+        roundKey (g, powerKey, plugin.isEnabled(), col, true);
+        roundKey (g, autoKey, plugin.matchV.get(), col, false);
     }
 
     void mouseMove (const MouseEvent& e) override { mousePos = e.position; repaint(); }
@@ -358,7 +354,12 @@ public:
         }
         if (undoR.contains (pos)) { um.undo(); repaint(); return; }
         if (redoR.contains (pos)) { um.redo(); repaint(); return; }
-        if (pos.getDistanceFrom (powerC) < 12) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        if (pos.getDistanceFrom (powerC) < 12 || pos.getDistanceFrom (powerKey) < keyR + 4) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        if (pos.getDistanceFrom (autoKey) < keyR + 4)
+        {
+            um.beginNewTransaction ("Max Glow Auto Gain");
+            plugin.matchV = ! plugin.matchV.get(); repaint(); return;
+        }
         if (key361.expanded (4).contains (pos)) { um.beginNewTransaction ("Max Glow Model"); plugin.modelV = 0; repaint(); return; }
         if (key180.expanded (4).contains (pos)) { um.beginNewTransaction ("Max Glow Model"); plugin.modelV = 1; repaint(); return; }
         if (auto* p = paramAt (pos))
@@ -393,103 +394,260 @@ public:
 
 private:
     MaxGlowPlugin& plugin;
-    Image glass;
+    Image back; int backModel = -1;
     Point<float> mousePos { -100, -100 };
-    MaxLook::Smooth liftS;
+    MaxLook::Smooth liftS, autoS;
+    float rmsDb = -120.0f, peakDb = -120.0f; double peakAt = 0;
     const Point<float> powerC { 20, 15 };
-    const Rectangle<float> prevR { 40, 5, 16, 20 }, nextR { 56, 5, 16, 20 }, presetR { 74, 5, 220, 20 }, aR { 304, 5, 22, 20 }, bR { 330, 5, 22, 20 },
-                           undoR { 364, 5, 20, 20 }, redoR { 386, 5, 20, 20 }, key361 { 76, 80, 54, 30 }, key180 { 76, 134, 54, 30 }, plateR { 610, 60, 160, 40 };
+    const Rectangle<float> prevR { 40, 5, 16, 20 }, nextR { 56, 5, 16, 20 }, presetR { 74, 5, 210, 20 }, aR { 294, 5, 22, 20 }, bR { 320, 5, 22, 20 },
+                           undoR { 354, 5, 20, 20 }, redoR { 376, 5, 20, 20 };
+    const Rectangle<float> display { 0, 30, 720, 196 }, deck { 0, 226, 720, 230 };
+    const Rectangle<float> key361 { 24, 110, 54, 22 }, key180 { 24, 140, 54, 22 }, plateR { 240, 42, 240, 40 }, liftR { 556, 98, 140, 34 };
+    const Point<float> meterC { 360, 292 };
+    static constexpr float meterR = 140.0f, meterA = 55.0f;
+    const Point<float> powerKey { 54, 404 }, autoKey { 666, 404 };
+    static constexpr float keyR = 19.0f;
     struct Drag { te::AutomatableParameter* p = nullptr; float start = 0, startY = 0; } drag;
-    struct K { Point<float> c; te::AutomatableParameter* p; const char* name; };
+    struct K { Point<float> c; float r; te::AutomatableParameter* p; const char* name; String lo, hi; };
 
     // Dry, Wet, Comp, Level in 361; Dry, Wet, Level in 180 (as on the reference)
     std::vector<K> knobs() const
     {
-        const float y = 120;
+        const float y = 334;
         if (plugin.modelV.get() != 0)
-            return { { { 255, y }, plugin.dry.get(), "DRY" }, { { 388, y }, plugin.wet.get(), "WET" }, { { 520, y }, plugin.level.get(), "LEVEL" } };
-        return { { { 230, y }, plugin.dry.get(), "DRY" }, { { 335, y }, plugin.wet.get(), "WET" }, { { 440, y }, plugin.compression.get(), "COMP" }, { { 545, y }, plugin.level.get(), "LEVEL" } };
+            return { { { 205, y }, 40, plugin.dry.get(), "DRY", "0", "100" }, { { 360, y }, 56, plugin.wet.get(), "WET", "0", "100" },
+                     { { 515, y }, 40, plugin.level.get(), "LEVEL", MaxHW::u8 ("\xe2\x88\x92" "15"), "+15" } };
+        return { { { 172, y }, 38, plugin.dry.get(), "DRY", "0", "100" }, { { 306, y }, 54, plugin.wet.get(), "WET", "0", "100" },
+                 { { 440, y }, 38, plugin.compression.get(), "COMP", "0", "100" }, { { 560, y }, 38, plugin.level.get(), "LEVEL", MaxHW::u8 ("\xe2\x88\x92" "15"), "+15" } };
     }
     te::AutomatableParameter* paramAt (Point<float> p) const
     {
-        for (auto& k : knobs()) if (p.getDistanceFrom (k.c) < 38) return k.p;
+        for (auto& k : knobs()) if (p.getDistanceFrom (k.c) < k.r + 8) return k.p;
         return nullptr;
     }
+    String knobText (const K& k) const
+    {
+        const float v = k.p->getCurrentValue();
+        if (k.p == plugin.level.get())
+        {
+            const float d = 30.0f * (v - 0.5f);
+            return std::abs (d) < 0.05f ? String ("0.0") : (d > 0 ? "+" : MaxHW::u8 ("\xe2\x88\x92")) + String (std::abs (d), 1);
+        }
+        return String (roundToInt (v * 100.0f));
+    }
+
+    // the meter: 0..1 along the arc for a level in dBFS (more room near the top of the scale)
+    static float meterPos (float db)
+    {
+        static const float marks[] = { -60, -36, -24, -18, -12, -6, -3, 0 };
+        if (db <= marks[0]) return 0.0f;
+        for (int i = 0; i + 1 < 8; ++i)
+            if (db <= marks[i + 1]) return ((float) i + (db - marks[i]) / (marks[i + 1] - marks[i])) / 7.0f;
+        return 1.0f;
+    }
+    Point<float> arcPoint (float f, float r) const
+    {
+        const float a = degreesToRadians (-meterA + 2.0f * meterA * f);
+        return { meterC.x + r * std::sin (a), meterC.y - r * std::cos (a) };
+    }
+    static constexpr int meterTicks = 84;
+    void paintMeter (Graphics& g, Colour col)
+    {
+        const float fr = meterPos (rmsDb), fp = meterPos (peakDb), hotFrom = meterPos (-6.0f);
+        const Colour hot (0xffff2a3d);
+        for (int i = 0; i <= meterTicks; ++i)
+        {
+            const float f = (float) i / meterTicks;
+            if (f > fr || rmsDb < -60.0f) break;
+            const auto c = f > hotFrom ? hot : col;
+            const auto a = arcPoint (f, meterR - 9), b = arcPoint (f, meterR + (i % 6 == 0 ? 4.0f : 0.0f));
+            g.setColour (c.withAlpha (0.25f)); g.drawLine ({ a, b }, 5.0f);
+            g.setColour (c); g.drawLine ({ a, b }, 2.2f);
+        }
+        if (peakDb > -60.0f)
+        {
+            const auto a = arcPoint (fp, meterR - 14), b = arcPoint (fp, meterR + 7);
+            g.setColour (Colours::white.withAlpha (0.3f)); g.drawLine ({ a, b }, 5.0f);
+            g.setColour (Colours::white); g.drawLine ({ a, b }, 2.4f);
+        }
+    }
+
+    void paintKnob (Graphics& g, const K& k, Colour col)
+    {
+        const float v = k.p->getCurrentNormalisedValue();
+        const float R = k.r + 9.0f;
+        const float a0 = degreesToRadians (-135.0f), a1 = degreesToRadians (135.0f), av = a0 + (a1 - a0) * v;
+        Path track; track.addCentredArc (k.c.x, k.c.y, R, R, 0.0f, a0, a1, true);
+        g.setColour (Colour (0xff7882aa).withAlpha (0.22f)); g.strokePath (track, PathStrokeType (3.5f, PathStrokeType::curved, PathStrokeType::rounded));
+        if (v > 0.002f)
+        {
+            Path val; val.addCentredArc (k.c.x, k.c.y, R, R, 0.0f, a0, av, true);
+            g.setColour (col.withAlpha (0.25f)); g.strokePath (val, PathStrokeType (7.0f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (col); g.strokePath (val, PathStrokeType (3.5f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+        const auto& cap = whiteKnob (k.r);
+        const float side = (float) cap.getWidth() / MaxHW::imgScale;
+        g.drawImage (cap, Rectangle<float> (side, side).withCentre (k.c), RectanglePlacement::stretchToFit);
+        // the pointer: a short accent line near the rim
+        const Point<float> p0 (k.c.x + k.r * 0.62f * std::sin (av), k.c.y - k.r * 0.62f * std::cos (av)),
+                           p1 (k.c.x + k.r * 0.84f * std::sin (av), k.c.y - k.r * 0.84f * std::cos (av));
+        g.setColour (col.withAlpha (0.3f)); g.drawLine ({ p0, p1 }, 5.0f);
+        g.setColour (col); g.drawLine ({ p0, p1 }, 3.0f);
+        // the value and the name on the cap
+        const bool big = k.r > 50;
+        g.setColour (Colour (0xff4b5170));
+        g.setFont (FontOptions (big ? 34.0f : 24.0f).withStyle ("Light"));
+        g.drawText (knobText (k), Rectangle<float> (k.r * 2, big ? 36.0f : 26.0f).withCentre (k.c.translated (0, -5)), Justification::centred, false);
+        g.setFont (MaxHW::font (8.0f, true, 0.3f)); g.setColour (Colour (0xff8a90ad));
+        g.drawText (k.name, Rectangle<float> (k.r * 2, 10).withCentre (k.c.translated (0, big ? 22.0f : 17.0f)), Justification::centred, false);
+    }
+
+    void roundKey (Graphics& g, Point<float> c, bool on, Colour col, bool power)
+    {
+        if (on) for (int k = 4; k >= 1; --k) { g.setColour (col.withAlpha (0.06f)); g.fillEllipse (Rectangle<float> (2 * keyR + 4.0f * k, 2 * keyR + 4.0f * k).withCentre (c)); }
+        const auto& cap = whiteKnob (keyR);
+        const float side = (float) cap.getWidth() / MaxHW::imgScale;
+        g.drawImage (cap, Rectangle<float> (side, side).withCentre (c), RectanglePlacement::stretchToFit);
+        const Colour ink = on ? col : Colour (0xffa3a9c2);
+        if (power)
+        {
+            Path p; p.addCentredArc (c.x, c.y, 7.0f, 7.0f, 0.0f, degreesToRadians (35.0f), degreesToRadians (325.0f), true);
+            g.setColour (ink); g.strokePath (p, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.drawLine (c.x, c.y - 9.0f, c.x, c.y - 2.0f, 1.8f);
+        }
+        else
+        {
+            g.setColour (ink); g.setFont (MaxHW::font (9.5f, true, 0.06f));
+            g.drawText ("A", Rectangle<float> (2 * keyR, 2 * keyR).withCentre (c), Justification::centred, false);
+            // two small arcs: the level kept in step
+            Path p; p.addCentredArc (c.x, c.y, 11.0f, 11.0f, 0.0f, degreesToRadians (-60.0f), degreesToRadians (-20.0f), true);
+            p.addCentredArc (c.x, c.y, 11.0f, 11.0f, 0.0f, degreesToRadians (120.0f), degreesToRadians (160.0f), true);
+            g.strokePath (p, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+    }
+
     void showMenu()
     {
         PopupMenu m;
         m.addSectionHeader ("Max Glow");
         m.addItem ("Vocal mode", true, plugin.vocalV.get(), [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Glow Vocal"); plugin.vocalV = ! plugin.vocalV.get(); repaint(); });
-        m.addItem ("Loudness match", true, plugin.matchV.get(), [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Glow Loudness Match"); plugin.matchV = ! plugin.matchV.get(); repaint(); });
+        m.addItem ("Auto gain (output as loud as the input)", true, plugin.matchV.get(), [this] { plugin.edit.getUndoManager().beginNewTransaction ("Max Glow Auto Gain"); plugin.matchV = ! plugin.matchV.get(); repaint(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
-    // a matte translucent key in a black bezel, lit from inside when on
-    static void cap (Graphics& g, Rectangle<float> r, bool on, Colour col)
-    {
-        g.setColour (Colour (0xff0a0a0b)); g.fillRoundedRectangle (r.expanded (4), 3);
-        g.setColour (Colours::white.withAlpha (0.12f)); g.fillRect (r.expanded (4).withHeight (1));
-        if (on) for (int k = 4; k >= 1; --k) { g.setColour (col.withAlpha (0.06f)); g.fillRoundedRectangle (r.expanded (3.0f + 2.5f * k), 4 + k); }
-        ColourGradient fill (on ? col.brighter (0.9f) : col.withMultipliedBrightness (0.38f).withMultipliedSaturation (0.6f), r.getCentreX(), r.getY() + r.getHeight() * 0.55f,
-                             on ? col.darker (0.6f) : col.withMultipliedBrightness (0.16f).withMultipliedSaturation (0.6f), r.getRight() + 4, r.getY() + r.getHeight() * 0.55f, true);
-        fill.addColour (0.55, on ? col : col.withMultipliedBrightness (0.26f).withMultipliedSaturation (0.6f));
-        g.setGradientFill (fill); g.fillRoundedRectangle (r, 1.5f);
-        MaxHW::grain (g, r, 0.10f, (int) r.getY());
-        g.setColour (Colours::black.withAlpha (0.5f)); g.drawRoundedRectangle (r, 1.5f, 1.0f);
-        g.setColour (Colours::white.withAlpha (on ? 0.35f : 0.12f)); g.fillRect (r.getX() + 1, r.getY() + 1, r.getWidth() - 2, 1.0f);
-    }
-    // the smoked glass panel (static): top bar, the glass, the printing
-    Image buildGlass() const
+
+    // the static window: the bar, the night display with its printing and the meter's unlit ticks, the frosted deck
+    Image buildBack (bool m180) const
     {
         using namespace MaxHW;
         const int W = getWidth(), H = getHeight();
         Image img (Image::ARGB, (int) (W * imgScale), (int) (H * imgScale), true);
         Graphics g (img);
         g.addTransform (AffineTransform::scale (imgScale));
-        g.fillAll (Colour (0xff0e0f12));
-        const auto f = Rectangle<float> (0, 30, (float) W, (float) H - 30);
-        g.setGradientFill (ColourGradient (Colour (0xff14161b), 0, f.getY(), Colour (0xff060709), 0, f.getBottom(), false));
-        g.fillRect (f);
-        { ColourGradient gl (Colour (0xff0a0b0e), 0, f.getY(), Colour (0xff0a0b0e), 0, f.getBottom(), false); gl.addColour (0.5, Colour (0xff0a0b0e)); }
-        g.setColour (Colours::white.withAlpha (0.03f)); g.fillRect (f.withHeight (60));
-        g.setColour (Colours::white.withAlpha (0.25f)); g.fillRect (f.withHeight (1));
-        grain (g, f, 0.025f, 17);
-        g.setFont (font (13.0f, false, 0.36f)); g.setColour (Colour (0xfff4f6f8));
-        g.drawText ("MAX GLOW", Rectangle<float> (plateR.getX(), 82, plateR.getWidth(), 18), Justification::centred, false);
-        g.setFont (font (6.0f, true, 0.34f)); g.setColour (Colour (0xff6b7280));
-        g.drawText ("VOCAL ENHANCER", Rectangle<float> (plateR.getX(), 101, plateR.getWidth(), 10), Justification::centred, false);
-        g.setColour (Colour (0xff6b7280));
-        g.drawText ("MODEL", Rectangle<float> (key361.getX(), key180.getBottom() + 10, key361.getWidth(), 10), Justification::centred, false);
+        // the bar
+        g.setColour (Colour (0xff16171b)); g.fillRect (0, 0, W, 30);
+        g.setColour (Colour (0xff0a0a0c)); g.fillRect (0, 29, W, 1);
+        // the display: night glass, a little lighter towards the meter
+        {
+            ColourGradient bg (Colour (0xff1b2350), meterC.x, display.getBottom() + 40, Colour (0xff05060c), meterC.x, display.getY() - 120, true);
+            bg.addColour (0.45, Colour (0xff0b0f22));
+            g.setGradientFill (bg); g.fillRect (display);
+            grain (g, display, 0.02f, 23);
+        }
+        g.setColour (Colour (0xfff2f4ff)); g.setFont (FontOptions (15.0f).withStyle ("Light"));
+        {
+            // the name, widely spaced
+            const String name ("M A X   G L O W");
+            g.setFont (font (15.0f, false, 0.55f));
+            g.drawText (name, Rectangle<float> (0, display.getY() + 14, (float) W, 20), Justification::centred, false);
+        }
+        g.setFont (font (8.5f, true, 0.45f)); g.setColour (Colour (0xff7f88b4));
+        g.drawText ("VOCAL ENHANCER", Rectangle<float> (0, display.getY() + 38, (float) W, 12), Justification::centred, false);
+        g.setFont (font (7.5f, true, 0.4f)); g.setColour (Colour (0xff555d86));
+        g.drawText ("MODEL", Rectangle<float> (key361.getX(), key180.getBottom() + 8, key361.getWidth(), 10), Justification::centred, false);
+        // the meter: unlit ticks (the red zone from -6 dBFS), the scale, its caption
+        const float hotFrom = meterPos (-6.0f);
+        for (int i = 0; i <= meterTicks; ++i)
+        {
+            const float f = (float) i / meterTicks;
+            const auto a = arcPoint (f, meterR - 9), b = arcPoint (f, meterR + (i % 6 == 0 ? 4.0f : 0.0f));
+            g.setColour (f > hotFrom ? Colour (0xffff2a3d).withAlpha (0.28f) : Colour (0xffa0afeb).withAlpha (0.22f));
+            g.drawLine ({ a, b }, 1.6f);
+        }
+        g.setFont (FontOptions (9.0f));
+        for (float m : { -60.0f, -36.0f, -24.0f, -18.0f, -12.0f, -6.0f, -3.0f, 0.0f })
+        {
+            const auto p = arcPoint (meterPos (m), meterR + 15);
+            g.setColour (m >= -6.0f ? Colour (0xffff6b7a) : Colour (0xff7f88b4));
+            g.drawText (m == 0.0f ? String ("0") : u8 ("\xe2\x88\x92") + String ((int) -m), Rectangle<float> (30, 12).withCentre (p), Justification::centred, false);
+        }
+        g.setFont (font (7.5f, true, 0.4f)); g.setColour (Colour (0xff5d6690));
+        g.drawText (u8 ("OUTPUT \xc2\xb7 dBFS"), Rectangle<float> (0, meterC.y - meterR + 38, (float) W, 10), Justification::centred, false);
+        // the deck: frosted, lighter at the top, a fine diagonal grain
+        {
+            g.setGradientFill (ColourGradient (Colour (0xffe8ebf5), 0, deck.getY(), Colour (0xffd9deee), 0, deck.getBottom(), false));
+            g.fillRect (deck);
+            ColourGradient sheen (Colours::white.withAlpha (0.7f), deck.getCentreX(), deck.getY(), Colours::white.withAlpha (0.0f), deck.getCentreX() + 300, deck.getY(), true);
+            g.setGradientFill (sheen); g.fillRect (deck);
+            g.setColour (Colour (0xff7882aa).withAlpha (0.035f));
+            for (float x = -deck.getHeight(); x < deck.getWidth(); x += 3.0f)
+                g.drawLine (x, deck.getBottom(), x + deck.getHeight(), deck.getY(), 1.0f);
+            g.setColour (Colours::white.withAlpha (0.6f)); g.fillRect (deck.withHeight (1));
+        }
+        // the scale ends under each knob, the key captions
+        g.setFont (FontOptions (9.0f)); g.setColour (Colour (0xff8f95b2));
+        for (auto& k : knobs())
+        {
+            const float yy = k.c.y + k.r + 8;
+            g.drawText (k.lo, Rectangle<float> (40, 12).withCentre ({ k.c.x - k.r * 0.85f, yy }), Justification::centred, false);
+            g.drawText (k.hi, Rectangle<float> (40, 12).withCentre ({ k.c.x + k.r * 0.85f, yy }), Justification::centred, false);
+        }
+        g.setFont (font (8.0f, true, 0.3f)); g.setColour (Colour (0xff7d84a3));
+        g.drawText ("POWER", Rectangle<float> (80, 10).withCentre (powerKey.translated (0, -keyR - 14)), Justification::centred, false);
+        g.drawText ("AUTO GAIN", Rectangle<float> (80, 10).withCentre (autoKey.translated (0, -keyR - 14)), Justification::centred, false);
         return img;
     }
-    // an ivory knob cap with its shadow (cached by size)
-    static const Image& ivoryKnob (float R)
+    // a soft white knob cap with its shadow (cached by size)
+    static const Image& whiteKnob (float R)
     {
         using namespace MaxHW;
         static std::map<int, Image> cache;
         auto it = cache.find (roundToInt (R * 10));
         if (it != cache.end()) return it->second;
-        const float pad = R * 0.5f + 6.0f, side = 2 * (R + pad);
+        const float pad = R * 0.6f + 8.0f, side = 2 * (R + pad);
         Image img (Image::ARGB, (int) std::ceil (side * imgScale), (int) std::ceil (side * imgScale), true);
         {
             Graphics g (img); g.addTransform (AffineTransform::scale (imgScale));
             const Point<float> c (side * 0.5f, side * 0.5f);
-            softShadow (g, Rectangle<float> (2 * R + 4, 2 * R).withCentre (c.translated (2, 7)), 0.7f, 8);
-            ColourGradient cap (Colour (0xfffbf8f1), c.x - R * 0.2f, c.y - R * 0.4f, Colour (0xffa59e90), c.x + R, c.y + R, true);
-            cap.addColour (0.6, Colour (0xffddd6c8));
+            for (int k = 8; k >= 1; --k)
+            {
+                // a wide soft shadow, cool grey-blue (the deck's light), offset down
+                g.setColour (Colour (0xff3c4678).withAlpha (0.035f));
+                g.fillEllipse (Rectangle<float> (2 * R + 2.5f * k, 2 * R + 2.5f * k).withCentre (c.translated (0, R * 0.22f + k * 0.8f)));
+            }
+            ColourGradient cap (Colours::white, c.x - R * 0.24f, c.y - R * 0.4f, Colour (0xffdde2f0), c.x + R * 0.5f, c.y + R, true);
+            cap.addColour (0.45, Colour (0xfff4f6fc));
             g.setGradientFill (cap); g.fillEllipse (Rectangle<float> (2 * R, 2 * R).withCentre (c));
-            g.setColour (Colour (0xff7a7466)); g.drawEllipse (Rectangle<float> (2 * R, 2 * R).withCentre (c), 1.0f);
-            g.setColour (Colours::white.withAlpha (0.35f)); g.drawEllipse (Rectangle<float> (2 * R - 6, 2 * R - 6).withCentre (c.translated (0, -0.5f)), 0.8f);
+            g.setColour (Colour (0xff7882b4).withAlpha (0.18f)); g.drawEllipse (Rectangle<float> (2 * R, 2 * R).withCentre (c), 1.0f);
+            g.setColour (Colours::white.withAlpha (0.9f)); g.drawEllipse (Rectangle<float> (2 * R - 3, 2 * R - 3).withCentre (c.translated (0, -0.5f)), 0.8f);
         }
         return cache.emplace (roundToInt (R * 10), img).first->second;
     }
     void switchAB() { MaxAB::switchTo (plugin, (int) plugin.state.getProperty ("abSlot", 0) == 0 ? 1 : 0); }
-    float liftNow() const
-    {
-        return plugin.isEnabled() ? plugin.liftShown.load() : 0.0f;
-    }
     void timerCallback() override
     {
-        if (liftS.step (liftNow(), 0.25f)) repaint (Rectangle<int> (600, 120, 210, 40));
+        bool meter = false;
+        // VU ballistics: the RMS rises and falls over ~300 ms, the peak holds 1 s then falls 20 dB/s
+        const float rIn = plugin.isEnabled() ? plugin.outRmsDb.load() : -120.0f;
+        const float pk = plugin.outPeakHeld.exchange (0.0f);
+        const float pIn = pk > 1.0e-6f && plugin.isEnabled() ? 20.0f * std::log10 (pk) : -120.0f;
+        const float newRms = rmsDb + (jmax (-120.0f, rIn) - rmsDb) * 0.12f;
+        if (std::abs (newRms - rmsDb) > 0.05f) { rmsDb = newRms; meter = true; }
+        const double now = Time::getMillisecondCounterHiRes() * 0.001;
+        if (pIn >= peakDb) { if (pIn > peakDb + 0.05f) meter = true; peakDb = pIn; peakAt = now; }
+        else if (now - peakAt > 1.0 && peakDb > -120.0f) { peakDb = jmax (-120.0f, peakDb - 20.0f / 30.0f); meter = true; }
+        if (liftS.step (plugin.isEnabled() ? plugin.liftShown.load() : 0.0f, 0.25f)) meter = true;
+        if (autoS.step (plugin.isEnabled() ? plugin.matchDb.load() : 0.0f, 0.25f)) meter = true;
+        if (meter) repaint (display.toNearestInt());
         // anything else changed (automation, undo, a preset): repaint the whole window
         const float sig = (float) plugin.modelV.get() * 1000.0f + plugin.dry->getCurrentNormalisedValue() + plugin.wet->getCurrentNormalisedValue() * 3.0f
                         + plugin.compression->getCurrentNormalisedValue() * 7.0f + plugin.level->getCurrentNormalisedValue() * 13.0f
