@@ -84,7 +84,7 @@ namespace AutoFxUI
             if (chs.size() > k) s.choice[k] = chs[k].getIntValue();
         }
         auto num = [&] (const char* key, double d) { return v.hasProperty (key) ? (double) v[key] : d; };
-        s.style = (af::Style) jlimit (0, 3, (int) num ("style", (int) s.style));
+        s.style = (af::Style) jlimit (0, (int) af::Style::numStyles - 1, (int) num ("style", (int) s.style));
         s.wordFilter = (int) num ("wordFilter", s.wordFilter); s.density = num ("density", s.density); s.levelDb = num ("level", s.levelDb);
         s.variety = (int) num ("variety", s.variety); s.underDensity = num ("underDensity", s.underDensity); s.underLevelDb = num ("underLevel", s.underLevelDb);
         s.underVariety = (int) num ("underVariety", s.underVariety); s.startDensity = num ("startDensity", s.startDensity); s.fillDensity = num ("fillDensity", s.fillDensity);
@@ -114,7 +114,7 @@ namespace AutoFxUI
         s.underLevelDb = p.getDoubleValue ("autofx.underLevel", s.underLevelDb);
         s.underVariety = p.getIntValue ("autofx.underVariety", s.underVariety);
         s.seed = (uint32_t) p.getIntValue ("autofx.seed", (int) s.seed);
-        s.style = (af::Style) jlimit (0, 3, p.getIntValue ("autofx.style", (int) s.style));
+        s.style = (af::Style) jlimit (0, (int) af::Style::numStyles - 1, p.getIntValue ("autofx.style", (int) af::Style::reference));   // (new: the measured works)
         return s;
     }
     inline af::Settings load (bool* liveBus = nullptr)
@@ -209,7 +209,7 @@ namespace AutoFxUI
             knob (underVariety, 1, 6, 1, settings.underVariety, {}, [this] (double v) { settings.underVariety = (int) v; });
             knob (startDensity, 0, 100, 1, settings.startDensity * 100, " %", [this] (double v) { settings.startDensity = v / 100.0; });
             knob (fillDensity, 0, 100, 1, settings.fillDensity * 100, " %", [this] (double v) { settings.fillDensity = v / 100.0; });
-            setSize (1080, 736);
+            setSize (1080, 758);
             regenerate();
         }
 
@@ -379,7 +379,7 @@ namespace AutoFxUI
             rows.clear();
             int y = headerH + 8;
             auto section = [&] (const String& t) { rows.push_back ({ Row::header, -1, { 0, y, listW, 22 }, t }); y += 22; };
-            rows.push_back ({ Row::style, -1, { 0, y, listW, rowH }, {} }); y += rowH + 4;
+            rows.push_back ({ Row::style, -1, { 0, y, listW, 52 }, {} }); y += 52 + 4;
             section ("AT THE PHRASE ENDS - INTO THE GAP");
             for (int k = 0; k < af::firstUnderVoice; ++k)
             {
@@ -420,8 +420,8 @@ namespace AutoFxUI
                 if (! r.area.contains (e.getPosition())) continue;
                 if (r.type == Row::style)
                 {
-                    for (int i = 0; i < 4; ++i)
-                        if (chipRect (r, i, 4, 74).contains (e.getPosition())) setStyle ((af::Style) i);
+                    for (int i = 0; i < numStyleChips; ++i)
+                        if (styleChip (r, i).contains (e.getPosition())) setStyle (styleOrder[i]);
                     return;
                 }
                 if (r.type == Row::fx)
@@ -474,8 +474,18 @@ namespace AutoFxUI
         {
             settings.style = st;
             const auto eff = source ? af::resolveStyle (st, source->tempo, source->length) : st;
-            if (eff == af::Style::energetic) { settings.density = 0.8; settings.underDensity = 0.6; settings.variety = 4; settings.underVariety = 3; }
-            else if (eff == af::Style::classic) { settings.density = 0.6; settings.underDensity = 0.4; settings.variety = 3; settings.underVariety = 2; }
+            auto set = [&] (double d, double u, int v, int uv) { settings.density = d; settings.underDensity = u; settings.variety = v; settings.underVariety = uv; };
+            switch (eff)
+            {
+                case af::Style::energetic: set (0.8, 0.6, 4, 3); break;
+                case af::Style::classic:   set (0.6, 0.4, 3, 2); break;
+                case af::Style::pop:       set (0.7, 0.45, 3, 2); break;
+                case af::Style::trap:      set (0.8, 0.5, 4, 3); break;
+                case af::Style::rnb:       set (0.6, 0.5, 3, 3); break;
+                case af::Style::dance:     set (0.8, 0.5, 4, 3); break;
+                case af::Style::reference: set (0.7, 0.35, 3, 2); break;    // (70 % = the works' 8.8 throws a minute)
+                default: break;
+            }
             density.setValue (settings.density * 100, dontSendNotification); underDensity.setValue (settings.underDensity * 100, dontSendNotification);
             variety.setValue (settings.variety, dontSendNotification); underVariety.setValue (settings.underVariety, dontSendNotification);
             regenerate();
@@ -540,11 +550,25 @@ namespace AutoFxUI
             const auto eff = af::resolveStyle (settings.style, source->tempo, source->length);
             if (settings.style == af::Style::autoByTempo) return String (CharPointer_UTF8 ("\xe2\x86\x92 ")) + af::styleName (eff) + " (tempo)";
             if (settings.style == af::Style::manual) return "the note values as set";
+            if (settings.style == af::Style::reference) return "your 24 works, measured";
             return "the style picks the note values";
         }
 
+        // the styles on two lines: Reference (the measured works) first
+        static constexpr int numStyleChips = 9;
+        static constexpr af::Style styleOrder[numStyleChips] = { af::Style::reference, af::Style::autoByTempo, af::Style::pop, af::Style::trap, af::Style::rnb,
+                                                                 af::Style::dance, af::Style::classic, af::Style::energetic, af::Style::manual };
+        inline static const Colour styleColour[numStyleChips] = { Colour (0xff00a3c4), Colour (0xff2f7de1), Colour (0xffe0249f), Colour (0xffe8402e), Colour (0xff7c3aed),
+                                                                  Colour (0xff00a84a), Colour (0xff5b5bff), Colour (0xffff1f5a), Colour (0xff5b6b7f) };
+        Rectangle<int> styleChip (const Row& r, int i) const
+        {
+            const int line = i < 5 ? 0 : 1, n = line == 0 ? 5 : 4, k = line == 0 ? i : i - 5, w = 60, gap = 4;
+            const int x0 = r.area.getRight() - 12 - 5 * w - 4 * gap + (5 - n) * (w + gap);
+            return { x0 + k * (w + gap), r.area.getY() + 3 + line * 25, w, 21 };
+        }
         Rectangle<int> chipRect (const Row& r, int i, int n, int w = 44) const
         {
+            if (n > 4 && w == 44) w = 33;                 // (the delay's seven note values)
             const int gap = 4, x0 = r.area.getRight() - 12 - n * w - (n - 1) * gap;
             return { x0 + i * (w + gap), r.area.getCentreY() - 10, w, 20 };
         }
@@ -557,8 +581,8 @@ namespace AutoFxUI
                 g.drawText ("STYLE", r.area.getX() + 16, r.area.getY() + 3, 80, 15, Justification::centredLeft);
                 g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f)));
                 g.drawText (styleNote(), r.area.getX() + 16, r.area.getY() + 17, 140, 13, Justification::centredLeft, true);
-                const Colour sc[4] = { Colour (0xff2f7de1), Colour (0xffff1f5a), Colour (0xff7c3aed), Colour (0xff5b6b7f) };
-                for (int i = 0; i < 4; ++i) chip (g, chipRect (r, i, 4, 74), af::styleName ((af::Style) i), (int) settings.style == i, sc[i], true);
+                for (int i = 0; i < numStyleChips; ++i)
+                    chip (g, styleChip (r, i), String (CharPointer_UTF8 (af::styleName (styleOrder[i]))), settings.style == styleOrder[i], styleColour[i], true);
                 return;
             }
             if (r.type == Row::header)

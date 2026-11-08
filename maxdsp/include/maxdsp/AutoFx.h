@@ -47,7 +47,18 @@ namespace maxdsp::autofx
     // and picks each FX's tempo choice itself. energetic: stutters, gates, 1/8 and 1/16, ping-pong, pitch up;
     // classic: 1/4 and 1/2 delays, long reverbs, beds, harmonies, no stutter or gate; autoByTempo: classic under
     // 95 BPM, energetic from there; manual: every kind as switched on, the tempo choice as set
-    enum class Style { autoByTempo, energetic, classic, manual };
+    // (20:15, the user: "make the Random presets better, learn from another source too") the genre styles from mixing
+    // guides (docs/fxideas/style_sources.md): pop - the dotted 1/8 lead delay, 1-2 repeats; trap - 1/4 or 1/8, 2-3
+    // repeats, returns 400 Hz - 8 kHz, short reverbs, octave-down layers, ad-lib fills; R&B - dotted 1/8 with 2-3
+    // repeats, 30-60 ms slap doubles, harmonies; dance - dotted 1/8, stutters, gates, reverse swells into phrases.
+    // Auto chooses by the tempo: under 85 BPM classic (a ballad), 85-105 R&B, 105-128 pop, from 128 energetic.
+    // reference (20:20, the user: "the FX in the videos I sent are made very well - take them over perfectly"): the 24
+    // measured works 1 : 1 - the delay's note values in their measured shares (1 beat 68, 2 beats 48, 1/8 24, 1 bar
+    // 23, 3 beats 14, 1.5 beats 7, dotted 1/8 6), the number of repeats as measured (1: 78 %, 2: 15 %, 3+: 7 %),
+    // 8.8 throws a minute, the echo centred, its tone (-1.2 dB at 250 Hz, -6.5 dB at 8 kHz), stutters at 1/8, 1/16,
+    // 1/8T, reverb tails of 1.8 s, doublers and octave layers (the works' track names), no ping-pong or auto-pan
+    // (no hard panning was found), reverse swells rare.
+    enum class Style { autoByTempo, energetic, classic, manual, pop, trap, rnb, dance, reference, numStyles };
     const char* styleName (Style s);
 
     struct Settings
@@ -105,6 +116,7 @@ namespace maxdsp::autofx
     };
     // autoByTempo resolved (by the tempo in the middle of the vocal, `length` seconds long)
     Style resolveStyle (Style s, const TempoMap& tempo, double length);
+    Style styleForTempo (double bpm);
 
     // a pitch shift that keeps the length (for doubles and harmonies that stay on the words)
     std::vector<float> shiftKeepLength (const std::vector<float>& x, double semitones, double sampleRate);

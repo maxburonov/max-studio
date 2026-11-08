@@ -1813,7 +1813,7 @@ public:
                     auto& st = dlg->current(); st.density = 1.0; st.underDensity = 1.0; st.seed = 7; dlg->regenerateNow();
                     if (shot.contains ("autofxshot"))
                     {
-                        dlg->setSize (1080, 736);
+                        dlg->setSize (1080, 758);
                         auto img = dlg->createComponentSnapshot (dlg->getLocalBounds(), true, 1.0f);
                         File png ("/tmp/autofx_dialog.png"); png.deleteFile();
                         FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
@@ -1851,7 +1851,7 @@ public:
                                         ++ends;
                                         // its note value (1/4 = a beat ...) after a phrase's last syllable
                                         const auto nv = cl->getName().fromFirstOccurrenceOf (" ", false, false).trim();
-                                        const double beats = nv == "1/2" ? 2.0 : nv == "3/16" ? 0.75 : nv == "1/8" ? 0.5 : 1.0;
+                                        const double beats = nv == "1/2" ? 2.0 : nv == "1/8." ? 0.75 : nv == "1/8" ? 0.5 : 1.0;
                                         const double beat = beats * 60.0 / 123.0;
                                         bool ok = false;
                                         for (auto& q : job->source->phrases) if (std::abs (at + q.lastSyllable + beat - st0) < 1e-3) ok = true;
@@ -1919,7 +1919,7 @@ public:
                         AutoFxUI::Dialog d3 (job->source); d3.regenerateNow();
                         auto mix = d3.fxMix();
                         const auto& ev0 = d3.preview().front();
-                        const double from = jmax (0.0, ev0.start - 0.01);
+                        const double from = std::round (jmax (0.0, ev0.start - 0.01) * 44100.0) / 44100.0;
                         AutoFxPlayer pl; pl.devRate = 44100.0; pl.set (mix, 44100.0, from);
                         AudioBuffer<float> out (2, 4410);
                         float* o2[2] = { out.getWritePointer (0), out.getWritePointer (1) };

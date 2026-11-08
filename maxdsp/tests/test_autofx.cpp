@@ -4,6 +4,7 @@
 #include <cmath>
 #include <set>
 #include <limits>
+#include <map>
 #include <random>
 
 using namespace maxdsp::autofx;
@@ -165,7 +166,7 @@ TEST_CASE ("autofx: the styles - classic never stutters or gates, energetic does
     CHECK (classicKinds.count ("GATE") == 0);
     CHECK (energeticKinds.count ("STUTTER") == 1);
     CHECK (energeticKinds.count ("GATE") == 1);
-    for (auto& d : classicDelays) CHECK ((d == "DELAY 1/4" || d == "DELAY 1/2"));
+    for (auto& d : classicDelays) CHECK ((d == "DELAY 1/4" || d == "DELAY 1/2" || d == "DELAY 1 bar" || d == "DELAY 1/2." || d == "DELAY 1/4."));   // (slow values only)
     CHECK (classicKinds.count ("REVERB") == 1);
     CHECK (classicKinds.count ("BED") == 1);
 }
@@ -393,4 +394,110 @@ TEST_CASE ("autofx: from the independent test - stutter at most the syllable's l
         CHECK (std::abs ((double) on / sr - 0.3) < 0.012);
         CHECK (std::abs (y.back()) < 1e-3f);
     }
+}
+
+namespace
+{
+    // 16 lines (four blocks of four), 1.6 s each with 0.9 s gaps, 4 words each
+    std::vector<float> longSong (std::vector<std::pair<double, double>>& at)
+    {
+        std::vector<float> x ((size_t) (42 * sr), 0.0f);
+        for (int k = 0; k < 16; ++k) { const double a = 0.5 + k * 2.5; at.push_back ({ a, a + 1.6 }); sing (x, a, a + 1.6, 4, 196.0 + 20.0 * (k % 3)); }
+        return x;
+    }
+}
+
+TEST_CASE ("autofx: the genre styles keep to what the guides say", "[autofx]")
+{
+    std::vector<std::pair<double, double>> at; auto x = longSong (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    REQUIRE (ph.size() == 16);
+    CHECK (styleForTempo (80) == Style::classic);
+    CHECK (styleForTempo (90) == Style::rnb);
+    CHECK (styleForTempo (115) == Style::pop);
+    CHECK (styleForTempo (140) == Style::energetic);
+    std::map<Style, std::set<std::string>> labels;
+    std::map<Style, std::set<std::string>> kinds;
+    double whisperOffset = -1;
+    for (auto st : { Style::pop, Style::trap, Style::rnb, Style::dance })
+        for (uint32_t seed = 1; seed < 40; ++seed)
+        {
+            Settings s; s.style = st; s.density = 1.0; s.underDensity = 1.0; s.variety = 7; s.underVariety = 6; s.seed = seed;
+            for (auto& e : generate (x.data(), x.size(), sr, ph, TempoMap::constant (120.0), s))
+            {
+                labels[st].insert (e.label.substr (0, e.label.find (" (")));
+                kinds[st].insert (kindName (e.kind));
+                if (st == Style::rnb && e.kind == whisperDouble) whisperOffset = e.start - ph[(size_t) e.phrase].start;
+            }
+        }
+    // pop: the dotted eighth lead delay, no 1/8 delay, no 1/8T stutter
+    CHECK (labels[Style::pop].count ("DELAY 1/8.") == 1);
+    CHECK (labels[Style::pop].count ("DELAY 1/8") == 0);
+    CHECK (labels[Style::pop].count ("STUTTER 1/8T") == 0);
+    // trap: no 1/2 delay; pitch echoes and octave doubles go down
+    CHECK (labels[Style::trap].count ("DELAY 1/2") == 0);
+    CHECK (labels[Style::trap].count ("PITCH +12") == 0);
+    CHECK (labels[Style::trap].count ("OCTAVE +12") == 0);
+    CHECK (labels[Style::trap].count ("OCTAVE -12") == 1);
+    // R&B: a 40 ms slap double
+    CHECK (std::abs (whisperOffset - 0.040) < 1e-6);
+    // dance: stutters and gates
+    CHECK (kinds[Style::dance].count ("STUTTER") == 1);
+    CHECK (kinds[Style::dance].count ("GATE") == 1);
+}
+
+TEST_CASE ("autofx: Random is musical - the same line of the next block mostly gets the same FX, a colour not twice in a row", "[autofx]")
+{
+    std::vector<std::pair<double, double>> at; auto x = longSong (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    REQUIRE (ph.size() == 16);
+    int same4 = 0, pairs4 = 0, rep1 = 0, pairs1 = 0;
+    for (uint32_t seed = 1; seed < 60; ++seed)
+    {
+        Settings s; s.style = Style::pop; s.density = 1.0; s.underDensity = 0; s.startDensity = 0; s.fillDensity = 0; s.variety = 5; s.seed = seed;
+        std::map<int, int> kindAt;
+        for (auto& e : generate (x.data(), x.size(), sr, ph, TempoMap::constant (120.0), s)) if (e.slot() == 0) kindAt[e.phrase] = (int) e.kind;
+        for (auto [i, k] : kindAt)
+        {
+            if (kindAt.count (i - 4)) { ++pairs4; if (kindAt[i - 4] == k) ++same4; }
+            if (kindAt.count (i - 1) && k != delayThrow) { ++pairs1; if (kindAt[i - 1] == k) ++rep1; }
+        }
+    }
+    INFO ("same as 4 lines before " << same4 << "/" << pairs4 << ", a colour twice in a row " << rep1 << "/" << pairs1);
+    CHECK ((double) same4 / pairs4 > 0.45);
+    CHECK ((double) rep1 / std::max (1, pairs1) < 0.25);
+}
+
+TEST_CASE ("autofx: Reference = the 24 measured works (rate, repeats, no ping-pong or auto-pan, centred echoes)", "[autofx]")
+{
+    // 4 minutes of lines: 2.2 s sung, 1.3 s gaps
+    std::vector<float> x ((size_t) (240 * sr), 0.0f);
+    for (double a = 0.5; a + 2.2 < 239.0; a += 3.5) sing (x, a, a + 2.2, 4);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    REQUIRE (ph.size() > 60);
+    int throws = 0, multi = 0, delays = 0; double minutes = 0;
+    std::set<std::string> kinds;
+    for (uint32_t seed = 1; seed <= 10; ++seed)
+    {
+        Settings s; s.style = Style::reference; s.seed = seed; s.underDensity = 0; s.startDensity = 0; s.fillDensity = 0;
+        for (auto& e : generate (x.data(), x.size(), sr, ph, TempoMap::constant (110.0), s))
+        {
+            kinds.insert (kindName (e.kind)); ++throws;
+            if (e.kind == delayThrow)
+            {
+                ++delays;
+                double l = 0, r = 0; for (size_t i = 0; i < e.left.size(); ++i) { l += (double) e.left[i] * e.left[i]; r += (double) e.right[i] * e.right[i]; }
+                CHECK (std::abs (10 * std::log10 ((l + 1e-20) / (r + 1e-20))) < 1.2);      // centred (measured: within 1.2 dB)
+                if (e.left.size() > (size_t) (1.2 * 60.0 / 110.0 * sr * 1.0 + 0.4 * sr)) ++multi;
+            }
+        }
+        minutes += 240.0 / 60.0;
+    }
+    const double perMin = throws / minutes;
+    INFO ("Reference: " << perMin << " FX a minute, delays " << delays << ", with more than one echo " << multi);
+    CHECK (perMin > 8.0);
+    CHECK (perMin < 12.5);                         // the works: 8.8 delays + ~1.8 stutters + ~0.7 reverbs a minute
+    CHECK ((double) delays / throws > 0.6);
+    CHECK (kinds.count ("PING-PONG") == 0);
+    CHECK (kinds.count ("AUTO-PAN") == 0);
 }

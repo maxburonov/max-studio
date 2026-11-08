@@ -196,35 +196,94 @@ namespace maxdsp::autofx
 
     const char* styleName (Style s)
     {
-        switch (s) { case Style::autoByTempo: return "Auto"; case Style::energetic: return "Energetic"; case Style::classic: return "Classic"; default: return "Manual"; }
+        switch (s)
+        {
+            case Style::autoByTempo: return "Auto";   case Style::energetic: return "Energetic"; case Style::classic: return "Classic";
+            case Style::pop: return "Pop";            case Style::trap: return "Trap";           case Style::rnb: return "R&B";
+            case Style::dance: return "Dance";        case Style::reference: return "Reference";  default: return "Manual";
+        }
     }
     Style resolveStyle (Style s, const TempoMap& tm, double length)
     {
         if (s != Style::autoByTempo) return s;
         if (! tm.toBeats || ! tm.toSeconds) return Style::energetic;
         const double mid = length * 0.5, beat = tm.toSeconds (tm.toBeats (mid) + 1.0) - mid;
-        return beat > 0 && 60.0 / beat < 95.0 ? Style::classic : Style::energetic;
+        return beat > 0 ? styleForTempo (60.0 / beat) : Style::energetic;
+    }
+    Style styleForTempo (double bpm)
+    {
+        return bpm < 85.0 ? Style::classic : bpm < 105.0 ? Style::rnb : bpm < 128.0 ? Style::pop : Style::energetic;
     }
 
     namespace
     {
         // a style's weight of each kind (0: never) and of each of its tempo choices (in choices() order)
-        struct StyleTable { double kind[numKinds]; std::vector<double> choice[numKinds]; std::vector<double> filter; };
+        // ... and how its FX sound: the delay's repeats, its return filter, the reverb's decay and pre-delay, the slap of
+        // a double, and how many throws a minute it aims at (the 24 measured works: median 8.8, 1 - 13.6)
+        struct StyleTable
+        {
+            double kind[numKinds]; std::vector<double> choice[numKinds]; std::vector<double> filter;
+            int delayTaps = 4; double echoHp = 0, echoLp = 9000, reverbDecay = 1.8, reverbPre = 0.0, slapMs = 12, perMinute = 8.8;
+            std::vector<double> tapsShare;          // the share of throws with 1, 2, 3 ... echoes (else always delayTaps)
+            bool holdRate = false;                  // keep to perMinute (the measured rate) whatever the density
+        };
         const StyleTable& table (Style st)
         {
             static const StyleTable energetic {
                 { 3, 2, 1.5, 2, 2, 0.6, 1.5,   2, 1, 1, 0.5, 2, 0.5,   0.7, 1.2 },
-                { { 2, 0, 1, 2 }, { 2, 0, 1 }, { 2, 1, 0 }, { 2, 1, 0 }, { 1, 2, 1 }, { 0, 1, 0 }, { 2, 1, 0 },
+                { { 2, 0, 1, 2, 0, 0, 0 }, { 2, 0, 1 }, { 2, 1, 0 }, { 2, 1, 0 }, { 1, 2, 1 }, { 0, 1, 0 }, { 2, 1, 0 },
                   { 2, 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 1, 0 }, { 2, 0, 1 }, { 1, 0, 0, 1 },   { 2, 1, 0 }, { 1, 0, 2 } },
-                { 2, 1, 2 } };
+                { 2, 1, 2 },  3, 300, 8500, 1.4, 0.020, 12, 11.0, {}, false };
             static const StyleTable classic {
                 { 3, 0.8, 0.5, 1, 0, 2.5, 0.7,   1, 1, 1, 2, 0, 1.5,   1.5, 0.8 },
-                { { 2, 2, 0, 0 }, { 0, 1, 0 }, { 0, 1, 0 }, { 0, 1, 1 }, { 0, 0, 0 }, { 2, 0, 1 }, { 0, 1, 1 },
+                { { 2, 2, 0, 0, 1, 0.5, 0.5 }, { 0, 1, 0 }, { 0, 1, 0 }, { 0, 1, 1 }, { 0, 0, 0 }, { 2, 0, 1 }, { 0, 1, 1 },
                   { 0, 1, 0 }, { 1, 0 }, { 1, 0 }, { 1, 0, 1 }, { 0, 0, 0 }, { 1, 1, 1, 0 },   { 0, 1, 1 }, { 1, 1, 0 } },
-                { 1, 2, 0 } };
+                { 1, 2, 0 },  4, 150, 7000, 2.4, 0.050, 15, 6.0, {}, false };
+            // (choices: delay 1/4 1/2 1/8. 1/8 | ping 1/8 1/4 1/8T | pitch +12 -12 -24 | word 1/4 1/2 bar | stutter 1/8 1/16 1/8T
+            //  | reverb bar 2b 4b | pan 1/4 1/2 bar | echo 1/8 1/4 1/8. | octave -12 +12 | whisper wide centre | bed 1/4 1/8 1/2
+            //  | gate 1/16 1/8 1/8T | harmony 5th 3rd 6th 8ve | swell beat 2b bar | fill 1/4 1/2 1/8)
+            static const StyleTable pop {
+                { 3, 1.5, 0.5, 1.5, 0.7, 1.5, 1,   1.5, 0.7, 1, 1, 0.5, 1.5,   1, 1 },
+                { { 2, 1, 3, 0, 0, 0, 0.3 }, { 1, 1, 0 }, { 1, 0, 0 }, { 2, 1, 0 }, { 1, 1, 0 }, { 1, 2, 0 }, { 0, 2, 1 },
+                  { 1, 1, 2 }, { 1, 1 }, { 1, 0 }, { 1, 0, 1 }, { 1, 1, 0 }, { 1, 2, 1, 0 },   { 0, 1, 1 }, { 1, 1, 0 } },
+                { 1, 1, 0 },  2, 250, 9000, 1.8, 0.030, 12, 9.0, {}, false };
+            static const StyleTable trap {
+                { 3, 2, 2, 1.5, 1.5, 0.5, 1.5,   2, 2, 1, 0.3, 1.5, 0.3,   0.3, 1.5 },
+                { { 2, 0, 2, 2, 0, 0, 0 }, { 2, 1, 1 }, { 0, 2, 1 }, { 2, 1, 0 }, { 1, 2, 2 }, { 0, 1, 0 }, { 2, 1, 0 },
+                  { 2, 1, 1 }, { 3, 0 }, { 1, 0 }, { 0, 1, 0 }, { 2, 1, 1 }, { 0, 1, 0, 0 },   { 1, 0, 0 }, { 1, 0, 2 } },
+                { 1, 0, 2 },  3, 400, 8000, 1.0, 0.020, 12, 11.0, {}, false };
+            static const StyleTable rnb {
+                { 3, 1, 0.3, 1, 0.3, 2, 0.7,   1, 0.7, 1.5, 1.5, 0.3, 2,   1.2, 1 },
+                { { 2, 1, 3, 0, 0, 0, 0.5 }, { 0, 1, 0 }, { 0, 1, 0 }, { 0, 1, 1 }, { 0, 0, 1 }, { 2, 0, 1 }, { 0, 1, 1 },
+                  { 0, 1, 1 }, { 1, 0 }, { 1, 1 }, { 1, 0, 1 }, { 0, 1, 1 }, { 1, 2, 1, 0 },   { 0, 1, 1 }, { 1, 1, 0 } },
+                { 0, 2, 0 },  3, 200, 7500, 2.0, 0.040, 40, 8.0, {}, false };
+            static const StyleTable dance {
+                { 3, 2, 1, 2, 2, 1.5, 1.5,   1, 1, 0.7, 1, 2, 0.5,   1.5, 1 },
+                { { 1, 1, 3, 1, 0.5, 0, 0 }, { 1, 1, 0 }, { 2, 0, 0 }, { 1, 1, 1 }, { 1, 2, 0 }, { 1, 1, 0 }, { 1, 1, 1 },
+                  { 1, 1, 1 }, { 1, 1 }, { 1, 0 }, { 1, 1, 0 }, { 2, 1, 0 }, { 1, 0, 0, 1 },   { 1, 1, 1 }, { 1, 1, 1 } },
+                { 2, 1, 0 },  3, 300, 9000, 1.6, 0.025, 12, 10.0, {}, false };
+            // the 24 measured works (docs/fxideas/voice_fx_findings.json)
+            static const StyleTable reference = []
+            {
+                StyleTable t {
+                    // a minute of the works: 8.8 delay throws, ~1.8 stutters (43 in 24 one-minute works), ~0.7 reverb tails (17)
+                    { 8.8, 0, 0.3, 0.3, 1.8, 0.7, 0,   0.3, 0.7, 1, 0.3, 0, 0.2,   0.1, 0.5 },
+                    { { 68, 48, 6, 24, 23, 14, 7 }, { 1, 1, 1 }, { 1, 1, 1 }, { 2, 1, 0 }, { 1, 1, 0.5 }, { 1, 1, 0.5 }, { 1, 1, 1 },
+                      { 1, 1, 0 }, { 1, 1 }, { 1, 1 }, { 1, 0, 1 }, { 1, 1, 0 }, { 1, 1, 1, 1 },   { 1, 1, 0 }, { 1, 1, 0 } },
+                    { 1, 1, 0 },  1, 190, 5600, 1.8, 0.0, 12, 11.3, {}, false };   // (HP 190 / LP 5.6 kHz: -1.5 dB at 250 Hz, -1.0 at 4k, -7.1 at 8k; measured -1.2, -2.7, -6.5)
+                t.tapsShare = { 215, 42, 12, 4, 2 };
+                t.holdRate = true;
+                return t;
+            }();
             static const StyleTable manual {
-                { 3, 1.5, 1, 1.5, 1, 1, 1,   1, 1, 1, 1, 1, 1,   1, 1 }, {}, {} };
-            return st == Style::classic ? classic : st == Style::energetic ? energetic : manual;
+                { 3, 1.5, 1, 1.5, 1, 1, 1,   1, 1, 1, 1, 1, 1,   1, 1 }, {}, {}, 4, 0, 9000, 1.8, 0.0, 12, 8.8, {}, false };
+            switch (st)
+            {
+                case Style::classic: return classic; case Style::energetic: return energetic; case Style::pop: return pop;
+                case Style::trap: return trap;       case Style::rnb: return rnb;             case Style::dance: return dance;
+                case Style::reference: return reference;
+                default: return manual;
+            }
         }
         template <class Rng> int pick (const std::vector<double>& w, Rng& rng)
         {
@@ -380,14 +439,15 @@ namespace maxdsp::autofx
     {
         switch (k)
         {
-            case delayThrow:  return { { "1/4", 1.0 }, { "1/2", 2.0 }, { "3/16", 0.75 }, { "1/8", 0.5 } };
+            case delayThrow:  return { { "1/4", 1.0 }, { "1/2", 2.0 }, { "1/8.", 0.75 }, { "1/8", 0.5 },       // (1/8. = a dotted eighth)
+                                       { "1 bar", (double) bpb }, { "1/2.", 3.0 }, { "1/4.", 1.5 } };
             case pingPong:    return { { "1/8", 0.5 }, { "1/4", 1.0 }, { "1/8T", 1.0 / 3.0 } };
             case pitchEcho:   return { { "+12", 12.0 }, { "-12", -12.0 }, { "-24", -24.0 } };    // semitones (echoes 1/4 apart)
             case wordRepeat:  return { { "1/4", 1.0 }, { "1/2", 2.0 }, { "1 bar", (double) bpb } };
             case stutter:     return { { "1/8", 0.5 }, { "1/16", 0.25 }, { "1/8T", 1.0 / 3.0 } };
             case reverbThrow: return { { "1 bar", (double) bpb }, { "2 beat", 2.0 }, { "4 beat", 4.0 } };  // how long the tail rings
             case autoPan:     return { { "1/4", 1.0 }, { "1/2", 2.0 }, { "1 bar", (double) bpb } };       // one sweep L -> R
-            case wordEcho:    return { { "1/8", 0.5 }, { "1/4", 1.0 }, { "3/16", 0.75 } };
+            case wordEcho:    return { { "1/8", 0.5 }, { "1/4", 1.0 }, { "1/8.", 0.75 } };
             case octaveDouble:return { { "-12", -12.0 }, { "+12", 12.0 } };                            // semitones, last two words
             case whisperDouble:return { { "wide", 0.6 }, { "centre", 0.0 } };                           // pan
             case bed:         return { { "1/4", 1.0 }, { "1/8", 0.5 }, { "1/2", 2.0 } };               // its delay
@@ -439,6 +499,29 @@ namespace maxdsp::autofx
             if (! runs.empty() && (double) (f - runs.back().second) * fs < 0.12) runs.back().second = g;
             else runs.push_back ({ f, g });
             f = g;
+        }
+        // a long run is several lines sung with only a breath between them: split where it stays 12 dB under the voice
+        // for 0.15 s or more (a word's own dips are shorter; the measured echoes land in dips of 16 dB, median)
+        {
+            std::vector<std::pair<size_t, size_t>> split;
+            const double low = voice - 12.0;
+            const size_t minLen = (size_t) std::ceil (0.15 / fs);
+            for (auto [a, b] : runs)
+            {
+                size_t from = a, f = a;
+                while (f < b)
+                {
+                    if (env[f] < low)
+                    {
+                        size_t g = f; while (g < b && env[g] < low) ++g;
+                        if (g - f >= minLen && f > from && g < b) { split.push_back ({ from, f }); from = g; }
+                        f = g;
+                    }
+                    else ++f;
+                }
+                split.push_back ({ from, b });
+            }
+            runs.swap (split);
         }
         auto dipBefore = [&] (double from, double to, double depth)
         {
@@ -492,12 +575,17 @@ namespace maxdsp::autofx
         auto styleAt = [&] (double t)
         {
             if (s.style != Style::autoByTempo) return s.style;
-            return 60.0 / beatLen (t) < 95.0 ? Style::classic : Style::energetic;
+            return styleForTempo (60.0 / beatLen (t));
         };
         Style style = resolveStyle (s.style, tm, (double) n / sr);
         auto weight = [&] (Kind k) { return table (style).kind[k]; };
         // a kind can be in play when the style (either of them, in Auto) uses it
-        auto poolWeight = [&] (Kind k) { return s.style == Style::autoByTempo ? std::max (table (Style::energetic).kind[k], table (Style::classic).kind[k]) : weight (k); };
+        auto poolWeight = [&] (Kind k)
+        {
+            if (s.style != Style::autoByTempo) return weight (k);
+            double w = 0; for (auto st : { Style::energetic, Style::classic, Style::pop, Style::rnb }) w = std::max (w, table (st).kind[k]);
+            return w;
+        };
         // a seeded draw of `count` kinds among the enabled ones of [from, to), by the style's weights
         auto drawPool = [&] (int from, int to, int count)
         {
@@ -541,6 +629,8 @@ namespace maxdsp::autofx
             const double b = tm.toBeats (t); return tm.toSeconds (std::ceil (b / div - 1e-6) * div);
         };
 
+        int motif[4] = { -1, -1, -1, -1 }, lastKind = -1;
+        double tokens = 1.0, lastT = 0.0;
         for (size_t i = 0; i < ph.size() && ! pool.empty(); ++i)
         {
             if (s.onlyPhrase >= 0 && (int) i != s.onlyPhrase) continue;
@@ -548,18 +638,54 @@ namespace maxdsp::autofx
             style = styleAt (p.end);
             const double beat = beatLen (p.end);
             const double gapEnd = i + 1 < ph.size() ? ph[i + 1].start : p.end + 4.0 * beat;
-            if ((gapEnd - p.end) / beat < s.minGapBeats) continue;
+            // (Reference: an echo also goes into a breath - the works' echoes land in any dip, and go on under the next line)
+            if ((gapEnd - p.end) / beat < (table (styleAt (p.end)).holdRate ? std::min (s.minGapBeats, 0.25) : s.minGapBeats)) continue;
             const bool big = sectionEnd && sectionEnd (p.end);
-            if (! big && uni (rng) > s.density * partWeight (p.end)) continue;
-            // the kind: weighted among the pool (a section's end: the biggest that is in play)
+            // a longer gap more likely gets one (it is there to be filled; "less is more" in the short ones)
+            const double gapB = (gapEnd - p.end) / beat, gapFactor = std::clamp (0.6 + 0.2 * gapB, 0.6, 1.4);
+            // the 4th line of a block of four is a block's end: a bigger FX, and more likely
+            const int line = (int) (i % 4);
+            const bool blockEnd = line == 3;
+            const double dens = table (style).holdRate ? 1.0 : s.density;     // (Reference: the rate below decides how many)
+            if (! big && uni (rng) > std::min (1.0, dens * partWeight (p.end) * gapFactor * (blockEnd ? 1.3 : 1.0))) continue;
+            // the measured rate (Reference): a throw is spent from a bucket that fills at perMinute (the density
+            // scales it: 100 % = the works' 8.8 a minute)
+            if (table (style).holdRate)
+            {
+                const double rate = table (style).perMinute / 60.0 * std::max (0.0, s.density / 0.7);
+                tokens = std::min (2.0, tokens + (p.end - lastT) * rate);
+                lastT = p.end;
+                if (tokens < 1.0 && ! big) continue;
+                tokens -= 1.0;
+            }
+            const size_t made = events.size();
+            // the kind: the same as the same line of the last block, mostly (a mix repeats its throws - the chorus's
+            // lines get theirs each time), else weighted among the pool (a section's / block's end: the bigger ones);
+            // a colour (not the delay) is not used on two lines in a row
             Kind k = pool[0];
             {
-                std::vector<Kind> cands = pool;
-                if (big) { std::vector<Kind> bigOnes; for (auto c : pool) if (c == reverbThrow || c == stutter || c == wordRepeat) bigOnes.push_back (c); if (! bigOnes.empty()) cands = bigOnes; }
-                std::vector<double> cw; for (auto c : cands) cw.push_back (weight (c));
-                const int ci = pick (cw, rng);
-                if (ci < 0) continue;                                // nothing of the pool fits this phrase's style
-                k = cands[(size_t) ci];
+                std::vector<Kind> cands;
+                for (auto c : pool) if (weight (c) > 0) cands.push_back (c);
+                if (cands.empty()) continue;                          // nothing of the pool fits this phrase's style
+                const bool canRepeat = motif[line] >= 0 && std::find (cands.begin(), cands.end(), (Kind) motif[line]) != cands.end();
+                if (canRepeat && ! big && uni (rng) < 0.6) k = (Kind) motif[line];
+                else
+                {
+                    if (big || blockEnd)
+                    {
+                        std::vector<Kind> bigOnes;
+                        for (auto c : cands) if (c == reverbThrow || c == stutter || c == wordRepeat || c == pingPong) bigOnes.push_back (c);
+                        if (! bigOnes.empty() && (big || uni (rng) < 0.6)) cands = bigOnes;
+                    }
+                    if (cands.size() > 1 && lastKind >= 0 && lastKind != delayThrow)
+                        cands.erase (std::remove (cands.begin(), cands.end(), (Kind) lastKind), cands.end());
+                    std::vector<double> cw; for (auto c : cands) cw.push_back (weight (c));
+                    const int ci = pick (cw, rng);
+                    if (ci < 0) continue;
+                    k = cands[(size_t) ci];
+                }
+                motif[line] = (int) k;
+                lastKind = (int) k;
             }
             const auto ch = choices (k, tm.beatsPerBar);
             const auto& cv = ch[choiceOf (k, ch.size())];
@@ -585,15 +711,33 @@ namespace maxdsp::autofx
                 case delayThrow:
                 {
                     // a long delay that would first echo inside the next phrase: the 1/4 instead (the echo belongs in the gap)
+                    // a note value whose first echo would land inside the next phrase: another one the style uses that
+                    // lands in the gap (by the same weights - so the shares stay as measured where the gaps allow),
+                    // else the 1/4
                     double div = cv.second;
-                    if (div > 1.0 && after (p.lastSyllable, div) >= gapEnd - 0.05) { div = 1.0; e.label = std::string (kindName (k)) + " 1/4"; }
+                    if (div > 0.5 && after (p.lastSyllable, div) >= gapEnd - 0.05)
+                    {
+                        const auto& w0 = table (style).choice[delayThrow];
+                        std::vector<double> w (ch.size(), 0.0);
+                        for (size_t c = 0; c < ch.size(); ++c)
+                            if (after (p.lastSyllable, ch[c].second) < gapEnd - 0.05) w[c] = style != Style::manual && w0.size() == ch.size() ? w0[c] : 1.0;
+                        const int c = pick (w, rng);
+                        const auto& alt = c >= 0 ? ch[(size_t) c] : ch[0];
+                        div = alt.second; e.label = std::string (kindName (k)) + " " + alt.first;
+                    }
                     const double t0 = after (p.lastSyllable, div);
-                    for (int tap = 0; tap < 4; ++tap)
+                    // the style's repeats and return filter (the measured echoes: about flat, -6 dB at 8 kHz; the guides:
+                    // a high-pass on the return); each later tap a little darker
+                    const auto& tb = table (style);
+                    int taps = std::clamp (tb.delayTaps, 1, 6);
+                    if (! tb.tapsShare.empty()) taps = 1 + std::max (0, pick (tb.tapsShare, rng));
+                    const double hp = tb.echoHp > 20 ? tb.echoHp : 0.0;
+                    for (int tap = 0; tap < taps; ++tap)
                     {
                         const double t = after (p.lastSyllable, div * (tap + 1));
                         if (t >= p.end + 2.0 * tm.beatsPerBar * beat || t - t0 > 8.0) break;
-                        // later taps a little darker (the measured echoes: about flat, -6 dB at 8 kHz)
-                        auto src = tap == 0 ? syl : filtered (syl, { Biquad::make (2, 9000.0 - 1500.0 * tap, 0.707, sr) });
+                        auto src = hp > 0 ? filtered (syl, { Biquad::make (0, hp, 0.707, sr), Biquad::make (2, tb.echoLp - 1200.0 * tap, 0.707, sr) })
+                                          : filtered (syl, { Biquad::make (2, tb.echoLp - 1200.0 * tap, 0.707, sr) });
                         addAt (o, src, (size_t) std::lround ((t - t0) * sr), dbToGain (lvl - 2.5 * tap), 0.0);
                     }
                     finish (t0, true);
@@ -662,9 +806,9 @@ namespace maxdsp::autofx
                 }
                 case reverbThrow:
                 {
-                    const double pre = beat / 8.0;                       // a 1/32 note
+                    const double pre = table (style).reverbPre > 0 ? table (style).reverbPre : beat / 8.0;   // the style's, else a 1/32 note
                     const double ring = std::min (8.0, std::max (cv.second * beat, 1.0));
-                    o = reverb (syl, sr, 1.8, pre, (p.end - p.lastSyllable) + ring);
+                    o = reverb (syl, sr, table (style).reverbDecay, pre, (p.end - p.lastSyllable) + ring);
                     // the tail at the level asked (the reverb's own gain is about -6 dB)
                     for (auto& v : o.l) v *= (float) dbToGain (lvl + 9.0);
                     for (auto& v : o.r) v *= (float) dbToGain (lvl + 9.0);
@@ -689,19 +833,29 @@ namespace maxdsp::autofx
                 }
                 default: break;
             }
+            if (events.size() == made && table (style).holdRate) tokens += 1.0;     // nothing fitted: the throw is not spent
         }
         // ---- under the voice: at most one per phrase, while it sings (a seeded `underVariety` of the enabled kinds)
+        // (one colour holds a block of four lines mostly - a double or a bed that comes and goes every line sounds random)
         std::vector<Kind> upool = drawPool (firstUnderVoice, harmony + 1, s.underVariety);
+        int blockKind = -1;
         for (size_t i = 0; i < ph.size() && ! upool.empty(); ++i)
         {
             if (s.onlyPhrase >= 0 && (int) i != s.onlyPhrase) continue;
             const auto& p = ph[i];
             style = styleAt (p.start);
+            if (i % 4 == 0) blockKind = -1;
             if (uni (rng) > s.underDensity * partWeight (p.start)) continue;
-            std::vector<double> uw; for (auto c : upool) uw.push_back (weight (c));
-            const int ui = pick (uw, rng);
-            if (ui < 0) continue;
-            const Kind k = upool[(size_t) ui];
+            Kind k;
+            if (blockKind >= 0 && weight ((Kind) blockKind) > 0 && uni (rng) < 0.7) k = (Kind) blockKind;
+            else
+            {
+                std::vector<double> uw; for (auto c : upool) uw.push_back (weight (c));
+                const int ui = pick (uw, rng);
+                if (ui < 0) continue;
+                k = upool[(size_t) ui];
+            }
+            blockKind = (int) k;
             const double beat = beatLen (p.start), lvl = s.underLevelDb;
             const auto ch = choices (k, tm.beatsPerBar);
             const auto& cv = ch[choiceOf (k, ch.size())];
@@ -743,7 +897,7 @@ namespace maxdsp::autofx
                     auto rmsOf = [] (const std::vector<float>& v) { double a = 0; for (auto q : v) a += (double) q * q; return 10 * std::log10 (a / std::max<size_t> (1, v.size()) + 1e-20); };
                     const double comp = std::min (18.0, rmsOf (line) - rmsOf (src));
                     addAt (o, src, 0, dbToGain (lvl + comp), (i % 2 == 0 ? -1.0 : 1.0) * cv.second);
-                    start = p.start + 0.012;                                   // 12 ms behind: a double, not a flam
+                    start = p.start + table (style).slapMs / 1000.0;           // the style's slap (12 ms; R&B 40): a double, not a flam
                     break;
                 }
                 case bed:
