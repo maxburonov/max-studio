@@ -325,9 +325,12 @@ public:
 
     void paint (Graphics& g) override
     {
-        g.fillAll (Colour (0xff202024));
-        g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
         const bool open = GlobalLanes::isOpen();
+        // folded (user, 21:09): the bar stops where the track headers end; the lanes' side is plain lane (it opens
+        // to the right edge only when the global tracks are shown)
+        if (open) g.fillAll (Colour (0xff202024));
+        else { g.fillAll (P().lane); g.setColour (Colour (0xff202024)); g.fillRect (0, 0, headerW, getHeight()); }
+        g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, getHeight() - 1, open ? getWidth() : headerW, 1);
         // caret + title (inside the header column)
         Path caret;
         const float cx = 18.0f, cy = getHeight() * 0.5f;
@@ -376,7 +379,7 @@ public:
                 changed();
                 return;
             }
-        if (e.x < headerW || ! GlobalLanes::isOpen()) { GlobalLanes::setOpen (! GlobalLanes::isOpen()); changed(); }
+        if (e.x < headerW) { GlobalLanes::setOpen (! GlobalLanes::isOpen()); changed(); }
     }
 
     int headerW = 250;

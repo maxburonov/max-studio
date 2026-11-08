@@ -196,6 +196,8 @@ public:
        #endif
         // Quick Instrument (Quick FX's second tab): a new instrument track named after the instrument
         QuickFXPalette::newInstrumentTrack = [this] (const String& name) -> te::Track* { return addTrack (true, name, false); };
+        // a clip let go on a global lane (Arrange.h GlobalDrop)
+        GlobalDrop::dropped = [this] (int lane, te::Clip& c, double at) { globalDrop (lane, c, at); };
         // an Auto FX clip's right-click: another FX in its place
         ClipMenuExtras::add = [this] (PopupMenu& m, te::Clip& c)
         {
@@ -2061,6 +2063,53 @@ public:
                         if (! ev.empty()) std::cout << "AFXLAT first DELAY clip at " << String (ev[0].start, 3) << " s, its syllable (from the read vocal) " << String (job->source->phrases[(size_t) ev[0].phrase].lastSyllable, 3) << " s" << std::endl;
                     }
                     std::cout << "AFXLAT done" << std::endl;
+                }); });
+                // (21:09) a clip let go on the global lanes: tempo from that bar, a marker, the key; the lane under a point
+                if (shot.contains ("globaldrop")) Timer::callAfterDelay (1800, [this] { MessageManager::callAsync ([this]
+                {
+                    auto& e = project.getEdit();
+                    int failed = 0;
+                    auto check = [&] (bool ok, const String& what) { std::cout << "GDROP " << (ok ? "ok " : "FAILED ") << what << std::endl; if (! ok) ++failed; };
+                    GlobalLanes::setOpen (true);
+                    for (int i = 0; i < GlobalLanes::numLanes; ++i) GlobalLanes::setShown (i, true);
+                    arrange.globalChanged();
+                    e.tempoSequence.getTempo (0)->setBpm (120.0);
+                    // 16 s of a beat at 100 BPM: a click and an A (220 Hz) a beat
+                    const double sr = 44100;
+                    AudioBuffer<float> b (1, (int) (sr * 16)); b.clear();
+                    for (int k = 0; k * 0.6 < 15.9; ++k)
+                        for (int i = 0; i < (int) (0.25 * sr); ++i)
+                        {
+                            const int j = (int) (k * 0.6 * sr) + i; if (j >= b.getNumSamples()) break;
+                            const double env = std::exp (-i / (0.05 * sr));
+                            b.setSample (0, j, (float) (env * (0.6 * (i < 200 ? 1.0 : 0.0) + 0.4 * std::sin (MathConstants<double>::twoPi * 220.0 * i / sr) + 0.2 * std::sin (MathConstants<double>::twoPi * 277.18 * i / sr) + 0.2 * std::sin (MathConstants<double>::twoPi * 329.63 * i / sr))));
+                        }
+                    File f ("/tmp/mshome/drop beat.wav"); f.getParentDirectory().createDirectory(); f.deleteFile();
+                    { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 1, 24, {}, 0)); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr); t->setName ("Drop");
+                    const double bar3 = e.tempoSequence.toTime (te::BeatPosition::fromBeats (8.0)).inSeconds();
+                    auto c = t->insertWaveClip ("beat", f, { { te::TimePosition::fromSeconds (bar3), te::TimeDuration::fromSeconds (16.0) }, {} }, false);
+                    globalDrop (GlobalLanes::tempo, *c, bar3 + 0.2);
+                    const double before = e.tempoSequence.getBpmAt (te::TimePosition::fromSeconds (1.0)), atBar3 = e.tempoSequence.getBpmAt (te::TimePosition::fromSeconds (bar3 + 1.0));
+                    check (std::abs (before - 120.0) < 0.01 && std::abs (atBar3 - 100.0) < 1.5, "tempo: before bar 3 " + String (before, 2) + " BPM, from bar 3 " + String (atBar3, 2) + " (the clip: 100) - " + statusMessage);
+                    const int markersBefore = e.getMarkerManager().getMarkers().size();
+                    globalDrop (GlobalLanes::markers, *c, bar3);
+                    check (e.getMarkerManager().getMarkers().size() == markersBefore + 1, "a marker at the clip's start");
+                    globalDrop (GlobalLanes::signature, *c, bar3);
+                    check (e.state.getProperty ("maxKey").toString().isNotEmpty(), "the key from the clip: " + e.state.getProperty ("maxKey").toString() + " - " + statusMessage);
+                    // the lane under a screen point: the tempo lane's middle
+                    if (GlobalDrop::laneAt)
+                    {
+                        auto* top = getTopLevelComponent(); (void) top;
+                        Point<int> p (arrange.getScreenX() + arrange.getWidth() / 2, 0);
+                        int found = -1;
+                        for (int y = arrange.getScreenY(); y < arrange.getScreenY() + 300 && found != GlobalLanes::tempo; ++y) { p.y = y; found = GlobalDrop::laneAt (p); }
+                        check (found == GlobalLanes::tempo, "a clip over the tempo lane finds it (" + String (found) + ")");
+                    }
+                    e.getUndoManager().undo(); e.getUndoManager().undo(); e.getUndoManager().undo();
+                    check (std::abs (e.tempoSequence.getBpmAt (te::TimePosition::fromSeconds (bar3 + 1.0)) - 120.0) < 0.01, "Undo: the tempo is back");
+                    GlobalLanes::setOpen (false); arrange.globalChanged();
+                    std::cout << "GDROP done, failed=" << failed << std::endl;
                 }); });
                 // a mono vocal bounced in place (2026-11-08: checked after the glue came out on the left only)
                 if (shot.contains ("bouncemono")) Timer::callAfterDelay (1500, [this]
@@ -3976,6 +4025,7 @@ public:
     {
         PluginFrame::automateParam = nullptr; PluginFrame::lastTouchedParam = nullptr;
         ClipMenuExtras::add = nullptr;
+        GlobalDrop::dropped = nullptr;
         if (autoFxPlayerOn) project.engine.getDeviceManager().deviceManager.removeAudioCallback (&autoFxPlayer);
         QuickFXPalette::newInstrumentTrack = nullptr;
         MediaBrowser::makeInstrumentTrack = nullptr;
@@ -7128,6 +7178,73 @@ public:
     // Tempo Detect: a recording played without a click sets the project tempo.
     //  follow = false: one tempo for the song (the clip is moved so its first beat is on a bar)
     //  follow = true : a tempo point on every bar, so the grid follows the player's drift
+    // a clip let go on a global lane (user, 21:09): tempo - the clip's tempo from the bar where it was let go (the
+    // clip keeps its audio as played); chords - its chords onto the chord track; arrange - the song's parts;
+    // markers - a marker at its start, named after it; signature - its key becomes the project key
+    void globalDrop (int lane, te::Clip& c, double at)
+    {
+        auto& e = project.getEdit();
+        auto& ts = e.tempoSequence;
+        auto* w = dynamic_cast<te::WaveAudioClip*> (&c);
+        switch (lane)
+        {
+            case GlobalLanes::tempo:
+            {
+                if (w == nullptr) { setStatus ("Tempo: let go an audio clip here (a MIDI clip has no tempo of its own)"); return; }
+                auto info = Warp::analyse (project.engine, w->getOriginalFile());
+                if (info.bpm <= 0) { setStatus ("Tempo: no steady beat found in " + c.getName()); return; }
+                const double bpm = std::round (info.bpm * 100.0) / 100.0;
+                const int bpb = jmax (1, (int) ts.getTimeSigAt (te::TimePosition::fromSeconds (at)).numerator.get());
+                const double barBeat = std::round (ts.toBeats (te::TimePosition::fromSeconds (at)).inBeats() / bpb) * bpb;
+                e.getUndoManager().beginNewTransaction ("Tempo from " + c.getName());
+                w->setAutoTempo (false);                           // the audio stays as played, the grid follows it
+                // the tempo points from that bar on give way to this one
+                ts.removeTemposBetween ({ ts.toTime (te::BeatPosition::fromBeats (barBeat - 0.01)), te::TimePosition::fromSeconds (1.0e6) }, false);
+                if (barBeat < 0.5) ts.getTempo (0)->setBpm (bpm);
+                else ts.insertTempo (te::BeatPosition::fromBeats (barBeat), bpm, 0.0f);
+                const int bar = (int) std::lround (barBeat / bpb) + 1;
+                setStatus ("Tempo from \"" + c.getName() + "\": " + String (bpm, 2) + " BPM from bar " + String (bar)
+                           + (bpm >= 110 ? "  (if it is half as fast: " + String (bpm / 2.0, 2) + " - set it in the tempo lane)" : bpm < 75 ? "  (if it is twice as fast: " + String (bpm * 2.0, 2) + ")" : String())
+                           + " - Cmd+Z undoes it");
+                arrange.repaint();
+                return;
+            }
+            case GlobalLanes::chords:
+            {
+                if (w == nullptr) { setStatus ("Chords: let go an audio clip here"); return; }
+                project.getSelection().selectOnly (&c);
+                if (! GlobalLanes::shown (GlobalLanes::chords)) GlobalLanes::setShown (GlobalLanes::chords, true);
+                detectChords();
+                return;
+            }
+            case GlobalLanes::arrange:
+                project.getSelection().selectOnly (&c);
+                aiSong (-1);
+                return;
+            case GlobalLanes::markers:
+            {
+                e.getUndoManager().beginNewTransaction ("Marker from " + c.getName());
+                if (auto m = e.getMarkerManager().createMarker (-1, c.getPosition().getStart(), {}, nullptr)) m->setName (c.getName());
+                setStatus ("A marker \"" + c.getName() + "\" at the clip's start");
+                arrange.repaint();
+                return;
+            }
+            case GlobalLanes::signature:
+            {
+                if (w == nullptr) { setStatus ("Key: let go an audio clip here"); return; }
+                auto info = Warp::analyse (project.engine, w->getOriginalFile());
+                if (info.root < 0) { setStatus ("Key: no key found in " + c.getName()); return; }
+                const auto k = Warp::keyName (info.root, info.minor);
+                e.getUndoManager().beginNewTransaction ("Project key from " + c.getName());
+                e.state.setProperty ("maxKey", k, &e.getUndoManager());
+                setStatus ("Project key from \"" + c.getName() + "\": " + k + " (sure " + String (roundToInt (info.keyConfidence * 100.0f)) + " %) - Cmd+Z undoes it");
+                arrange.repaint();
+                return;
+            }
+            default: return;
+        }
+    }
+
     void smartTempo (bool follow)
     {
         te::WaveAudioClip* c = nullptr;

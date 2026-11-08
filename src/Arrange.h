@@ -52,6 +52,14 @@ struct ArrangeView : public ChangeBroadcaster
 
 // entries the app adds to a clip's right-click menu (it knows things the arrange does not)
 namespace ClipMenuExtras { inline std::function<void (PopupMenu&, te::Clip&)> add; }
+// a clip dragged onto a global lane (as in other DAWs: the tempo lane reads its tempo, the chord lane its chords ...):
+// `laneAt` - the lane under a screen point (-1: none; the arrange shows it lit), `dropped` - released there
+namespace GlobalDrop
+{
+    inline std::function<int (Point<int>)> laneAt;
+    inline std::function<void (int lane, te::Clip&, double seconds)> dropped;
+    inline std::function<void (int lane)> hover;
+}
 
 //==============================================================================
 // Visible track list helper (folders + children, collapsed folders hide children)
@@ -2099,6 +2107,11 @@ public:
                 // (moving them during the drag took the clip view away under the mouse and the drag stopped)
                 if (onTrackDelta) trackDelta = onTrackDelta (*clip, e.getScreenY());
                 if (onTrackPreview) onTrackPreview (allMoving(), trackDelta);
+                // over a global lane: lit there (released: the clip goes back and the lane acts on it)
+                {
+                    const int gl = GlobalDrop::laneAt ? GlobalDrop::laneAt (e.getScreenPosition()) : -1;
+                    if (gl != globalHover) { globalHover = gl; if (GlobalDrop::hover) GlobalDrop::hover (gl); }
+                }
                 break;
             }
             case Mode::stretchEnd:
@@ -2246,6 +2259,21 @@ public:
     {
         // a plain click on a clip (no drag): it alone is selected. While stopped the playhead also goes there
         // (the start point); while playing it doesn't jump - locating during playback is the ruler's job
+        if (mode == Mode::move && moved && globalHover >= 0)
+        {
+            // dropped on a global lane: the move is taken back, the lane acts on the clip (where it was let go)
+            const int lane = globalHover;
+            globalHover = -1;
+            if (GlobalDrop::hover) GlobalDrop::hover (-1);
+            if (onTrackPreview) onTrackPreview ({}, 0);
+            const double at = jmax (0.0, view.xToSec ((float) (getX() + e.x)));
+            project.getEdit().getUndoManager().undoCurrentTransactionOnly();
+            te::Clip::Ptr c = clip;
+            mode = Mode::none; moved = false; group.clear(); trackDelta = 0;
+            MessageManager::callAsync ([lane, c, at] { if (GlobalDrop::dropped && c->getTrack() != nullptr) GlobalDrop::dropped (lane, *c, at); });
+            repaint();
+            return;
+        }
         if (mode == Mode::move && moved)
         {
             if (onTrackPreview) onTrackPreview ({}, 0);
@@ -2365,6 +2393,7 @@ private:
     te::ClipPosition startPos;
     std::vector<std::pair<te::Clip::Ptr, te::ClipPosition>> group;     // the other selected clips, moved along
     int trackDelta = 0;
+    int globalHover = -1;           // the global lane under a dragged clip
     bool moved = false, wasSelectedAtDown = false;
     enum class Mode { none, move, trimStart, trimEnd, slip, envelope, select, fadeIn, fadeOut, crossfade, warp, stretchEnd, stretchStart } mode = Mode::none;
     int warpDrag = -1;
@@ -3846,6 +3875,15 @@ public:
         addChildComponent (sigLane);
         globalBar.onChanged = [this] { globalChanged(); };
         globalHeads.onChanged = [this] { globalChanged(); };
+        // a clip dragged over a global lane: the lane under it, lit
+        GlobalDrop::laneAt = [this] (Point<int> sp)
+        {
+            Component* lc[] = { &arrangerLane, &markerLane, &sigLane, &tempoTrack, &chordLane };
+            for (int i = 0; i < GlobalLanes::numLanes; ++i)
+                if (lc[i]->isVisible() && lc[i]->getScreenBounds().expanded (0, 2).contains (sp)) return i;
+            return -1;
+        };
+        GlobalDrop::hover = [this] (int lane) { globalLit = lane; repaint(); };
         showTempo = GlobalLanes::shown (GlobalLanes::tempo);
         showChords = GlobalLanes::shown (GlobalLanes::chords);
         showArranger = GlobalLanes::shown (GlobalLanes::arrange);
@@ -3928,6 +3966,7 @@ public:
 
     ~ArrangeComponent() override
     {
+        GlobalDrop::laneAt = nullptr; GlobalDrop::hover = nullptr;
         detach();
         ThemeManager::get().removeChangeListener (this);
         project.removeChangeListener (this);
@@ -3942,6 +3981,27 @@ public:
     std::function<void (te::Clip&)> onAddClipFx;
     std::function<void (te::Clip&)> onExternalEdit;
     std::function<void (const String&)> onStatus;
+
+    // a clip held over a global lane: the lane lit, and what letting go does
+    int globalLit = -1;
+    void paintOverChildren (Graphics& g) override
+    {
+        if (globalLit < 0) return;
+        Component* lc[] = { &arrangerLane, &markerLane, &sigLane, &tempoTrack, &chordLane };
+        auto r = lc[globalLit]->getBounds().toFloat();
+        const auto col = GlobalLanes::colour (globalLit);
+        g.setColour (col.withAlpha (0.22f)); g.fillRect (r);
+        g.setColour (col); g.drawRect (r, 2.0f);
+        const char* what[] = { "Let go: find the song's parts (Verse, Chorus ...)", "Let go: a marker at the clip's start",
+                               "Let go: the clip's key becomes the project key", "Let go: the clip's tempo, from this bar on",
+                               "Let go: the clip's chords onto the chord track" };
+        g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
+        const auto text = String (what[globalLit]);
+        const float tw = GlyphArrangement::getStringWidth (g.getCurrentFont(), text) + 24.0f;
+        Rectangle<float> pill (r.getX() + 10.0f, r.getCentreY() - 10.0f, tw, 20.0f);
+        g.setColour (Colour (0xee101014)); g.fillRoundedRectangle (pill, 10.0f);
+        g.setColour (Colours::white); g.drawText (text, pill, Justification::centred);
+    }
 
     void paint (Graphics& g) override
     {
