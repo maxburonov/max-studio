@@ -1,11 +1,11 @@
 #pragma once
-// Max Breath (built-in plug-in): breaths in a vocal brought down while it plays. The work is mspitch::BreathControl
+// Max Breath (built-in plug-in): breaths in a vocal brought down while it plays. The work is maxdsp::BreathControl
 // (standard C++, the same core goes into the V2 plug-in); this file is the Tracktion plug-in and its window
 // (the approved mockup design/maxbreath_mock2.png: the app's dark greys, violet only where a breath is).
 #include "Common.h"
 #include "MaxLook.h"
 #include "MaxModule.h"
-#include "mspitch/dsp/BreathControl.h"
+#include "maxdsp/BreathControl.h"
 
 class MaxBreathPlugin : public te::Plugin
 {
@@ -44,8 +44,8 @@ public:
     int getNumOutputChannelsGivenInputs (int numInputs) override { return jlimit (1, 2, numInputs); }
     bool needsConstantBufferSize() override             { return false; }
     // the look-ahead: the host plays the track earlier by this much, so nothing is late
-    double getLatencySeconds() override                 { return mspitch::BreathControl::lookaheadSeconds; }
-    double getTailLength() const override               { return mspitch::BreathControl::lookaheadSeconds; }
+    double getLatencySeconds() override                 { return maxdsp::BreathControl::lookaheadSeconds; }
+    double getTailLength() const override               { return maxdsp::BreathControl::lookaheadSeconds; }
 
     void initialise (const te::PluginInitialisationInfo& info) override
     {
@@ -96,9 +96,9 @@ public:
         for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
     }
 
-    mspitch::BreathControl::Settings settings() const
+    maxdsp::BreathControl::Settings settings() const
     {
-        mspitch::BreathControl::Settings s;
+        maxdsp::BreathControl::Settings s;
         s.underDb = under->getCurrentValue();
         s.maxCutDb = maxCut->getCurrentValue();
         s.sensitivity = sensitivity->getCurrentValue();
@@ -132,7 +132,7 @@ public:
         state.setProperty ("presetName", p.name, getUndoManager());
         state.setProperty ("presetIndex", i, nullptr);
     }
-    mspitch::BreathControl& getCore() { return core; }
+    maxdsp::BreathControl& getCore() { return core; }
 
     std::unique_ptr<EditorComponent> createEditor() override;
 
@@ -141,7 +141,7 @@ public:
     CachedValue<bool> listenV, learnV;
 
 private:
-    mspitch::BreathControl core;
+    maxdsp::BreathControl core;
     std::array<std::vector<float>, 2> bypassLine;
     int bypassPos = 0;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxBreathPlugin)
@@ -189,7 +189,7 @@ private:
         caps (g, stat, Rectangle<float> (display.getRight() - 176, display.getY() + 10, 160, 14), text2(), 9.0f, Justification::centredRight);
         // the map: the last 6 s, newest on the right; violet = a breath (taken down)
         const auto area = Rectangle<float> (display.getX() + 16, display.getY() + 30, display.getWidth() - 32, display.getHeight() - 40);
-        const int N = 600, H = mspitch::BreathControl::historySize, pos = core.historyPos.load();
+        const int N = 600, H = maxdsp::BreathControl::historySize, pos = core.historyPos.load();
         auto ent = [&] (int i) { return (pos - N + i + H * 4) % H; };
         const float mid = area.getCentreY(), half = area.getHeight() * 0.5f;
         // capsules where a breath was

@@ -9,7 +9,7 @@ add_subdirectory(tracktion_engine/modules/juce ./build_juce)
 juce_set_ara_sdk_path ("${CMAKE_CURRENT_SOURCE_DIR}/ara_sdk")
 add_subdirectory(tracktion_engine/modules ./build_tracktion)
 # Max Studio Pitch: the pitch editor engine (standard C++20, no JUCE; the editor UI is src/PitchEditor.h)
-add_subdirectory(mspitch)
+add_subdirectory(maxdsp)          # our plug-ins' DSP (Max Pitch left the DAW 2026-11-08: a separate program now)
 
 # Info.plist keys an Xcode build always has. Some plugin GUIs (e.g. Waves, Metal based)
 # decide how to draw from DTSDKName etc.; without them their window can stay white.
@@ -110,11 +110,7 @@ target_compile_definitions(MaxStudio PRIVATE
 
 target_link_libraries(MaxStudio PRIVATE
     MaxStudioData
-    mspitch_analysis
-    mspitch_tuning
-    mspitch_edit
-    mspitch_ml
-    mspitch_dsp
+    maxdsp
     juce_ara_sdk
     tracktion::tracktion_core
     tracktion::tracktion_engine

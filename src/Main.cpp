@@ -30,9 +30,6 @@
 #include "Bridge.h"
 
 bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolValue (key, def); }
-#include "PitchEditor.h"
-#include "mspitch/core/Synth.h"
-#include "mspitch/core/WavIO.h"
 #include "AudioEditor.h"
 #include "UndoHistory.h"
 #include "SettingsWindow.h"
@@ -850,120 +847,6 @@ public:
                     arrange.view.pxPerSec = 300; arrange.view.defaultTrackH = 160; arrange.view.gridBeats = 1.0; arrange.view.scrollY = 0; arrange.view.changed();
                 });
                 if (shot.contains ("nocache")) Settings::get().setValue ("perf.clipCache", false);
-                if (shot.contains ("pitchview")) Timer::callAfterDelay (1200, [this, shot]
-                {
-                    // a synthetic voice (microtonal notes, vibrato, a slide, a short run) on a new track, opened in Pitch
-                    mspitch::SynthScore s; s.name = "voice"; s.sampleRate = 44100; s.breathDb = -48;
-                    auto note = [&s] (double t, double d, double c, double vib = 0, double glide = 0)
-                    { mspitch::SynthNote n; n.start = t; n.duration = d; n.cents = c; n.vibratoDepth = vib; n.vibratoRate = 5.6; n.glideIn = glide; s.notes.push_back (n); };
-                    note (0.10, 0.55, 6204); note (0.70, 0.30, 6358); note (1.00, 0.20, 6392, 0, 0.03); note (1.20, 0.18, 6553, 0, 0.03); note (1.38, 0.30, 6383, 0, 0.03);
-                    note (1.68, 0.62, 6232, 0, 0.22); note (2.41, 0.86, 6538, 46); note (3.58, 0.52, 6700); note (4.15, 0.80, 6846, 40);
-                    auto sib = [&s] (double t, double d, bool sh)
-                    { mspitch::SynthSibilant x; x.start = t; x.duration = d; x.gainDb = -22; if (sh) { x.lowHz = 2400; x.highHz = 6000; x.label = "sh"; } s.sibilants.push_back (x); };
-                    sib (0.652, 0.046, false); sib (2.31, 0.095, false); sib (3.30, 0.14, true); sib (4.96, 0.12, false);
-                    auto sig = mspitch::synthesize (s);
-                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("Max Pitch demo voice.wav");
-                    mspitch::writeWav (f.getFullPathName().toStdString(), sig);
-                    auto& e = project.getEdit();
-                    e.ensureNumberOfAudioTracks (1);
-                    auto t = te::getAudioTracks (e).getLast();
-                    auto c = dynamic_cast<te::WaveAudioClip*> (t->insertWaveClip ("Lead Vocal", f, { { te::TimePosition::fromSeconds (16.0), te::TimeDuration::fromSeconds (sig.durationSeconds()) }, {} }, false).get());
-                    if (c == nullptr) return;
-                    if (shot.contains ("pitchscale")) Settings::get().setValue ("audioEditor.pitchView", true);
-                    openAudioEditor (c);
-                    pianoH = 620; resized();
-                    if (shot.contains ("pitchscale")) Timer::callAfterDelay (300, [this] { audioEd.getPitchCanvas().chooseScale (1); });
-                    project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (17.55));
-                    if (shot.contains ("pitchedit")) Timer::callAfterDelay (2500, [this, shot]
-                    {
-                        // stage 2a: correct every certain note, then flatten one vibrato and select it; undo / redo check
-                        auto& pc = audioEd.getPitchCanvas();
-                        auto& um = project.getEdit().getUndoManager();
-                        const int n = pc.noteCount();
-                        pc.correctPitchForTest (1.0, 1.0);
-                        const size_t afterCorrect = pc.getEdits().edits.size();
-                        um.undo();
-                        const size_t afterUndo = pc.getEdits().edits.size();
-                        um.redo();
-                        const size_t afterRedo = pc.getEdits().edits.size();
-                        if (const int v = pc.widestNote(); v >= 0) { pc.editForTest (v, 0.0, 0.35, 1.0, 1.0); pc.selectNotes ({ v }); }
-                        std::printf ("PITCHEDIT notes=%d corrected=%d undo=%d redo=%d\n", n, (int) afterCorrect, (int) afterUndo, (int) afterRedo);
-                        std::fflush (stdout);
-                        if (shot.contains ("pitchvib")) pc.setTool (2);
-                        if (shot.contains ("pitchbreath"))
-                        {
-                            audioEd.getPitchCanvas().breathsForTest (-10.0);
-                            std::printf ("PITCHBREATH breaths=%d\n", audioEd.getPitchCanvas().breathCount()); std::fflush (stdout);
-                        }
-                        if (shot.contains ("trackbreath"))
-                        {
-                            // the track menu's "Breaths": every clip of the voice's track, without opening them
-                            if (auto* cp = audioEd.getPitchCanvas().clipForTest())
-                                if (auto* at = dynamic_cast<te::AudioTrack*> (cp->getTrack()))
-                                {
-                                    TrackBreaths::level() (*at, 20.0);
-                                    std::printf ("TRACKBREATH queued=%d\n", audioEd.getPitchCanvas().breathBatchPending()); std::fflush (stdout);
-                                    Timer::callAfterDelay (4000, [this, cp]
-                                    {
-                                        std::printf ("TRACKBREATH pending=%d edits=%d\n", audioEd.getPitchCanvas().breathBatchPending(),
-                                                     (int) cp->state.getProperty ("mspitchEdits").toString().length()); std::fflush (stdout);
-                                    });
-                                }
-                        }
-                        if (shot.contains ("pitchsib"))
-                        {
-                            audioEd.getPitchCanvas().sibilantsForTest (-6.0);
-                            std::printf ("PITCHSIB sibilants=%d\n", audioEd.getPitchCanvas().sibilantCount()); std::fflush (stdout);
-                        }
-                        if (shot.contains ("pitchrender"))
-                        {
-                            // stage 2b: the edits are rendered (path B) and the clip plays the render; A/B switches files
-                            auto* clipP = audioEd.getPitchCanvas().clipForTest();
-                            auto tries = std::make_shared<int> (0);
-                            auto poll = std::make_shared<std::function<void()>>();
-                            *poll = [this, clipP, tries, poll, shotFlags = shot]
-                            {
-                                auto& pcv = audioEd.getPitchCanvas();
-                                if (! pcv.renderIdle() && ++*tries < 100) { Timer::callAfterDelay (100, *poll); return; }
-                                const auto playing = clipP->getOriginalFile();
-                                const auto orig = File (clipP->state.getProperty ("mspitchOriginal").toString());
-                                AudioFormatManager fm; fm.registerBasicFormats();
-                                std::unique_ptr<AudioFormatReader> a (fm.createReaderFor (orig)), b (fm.createReaderFor (playing));
-                                std::printf ("PITCHRENDER state='%s' playing='%s' original='%s' samples %lld / %lld\n", pcv.renderState().toRawUTF8(),
-                                             playing.getFileName().toRawUTF8(), orig.getFileName().toRawUTF8(), a ? (long long) a->lengthInSamples : -1LL, b ? (long long) b->lengthInSamples : -1LL);
-                                pcv.listenForTest (true);
-                                std::printf ("PITCHRENDER A/B original -> playing '%s'\n", clipP->getOriginalFile().getFileName().toRawUTF8());
-                                pcv.listenForTest (false);
-                                std::printf ("PITCHRENDER A/B edited -> playing '%s'\n", clipP->getOriginalFile().getFileName().toRawUTF8());
-                                std::fflush (stdout);
-                                if (! shotFlags.contains ("pitchundo")) return;
-                                // review finding 3: undo while another clip is shown must still change clip A's sound
-                                const String before = clipP->getOriginalFile().getFileName();
-                                auto* track = dynamic_cast<te::AudioTrack*> (clipP->getTrack());
-                                auto& um = project.getEdit().getUndoManager();
-                                um.beginNewTransaction ("test: another clip");
-                                auto* other = dynamic_cast<te::WaveAudioClip*> (track->insertWaveClip ("Other", File (clipP->state.getProperty ("mspitchOriginal").toString()),
-                                    { { te::TimePosition::fromSeconds (40.0), te::TimeDuration::fromSeconds (2.0) }, {} }, false).get());
-                                if (other != nullptr) openAudioEditor (other);
-                                um.beginNewTransaction();
-                                um.undo();                    // (the other clip goes again; the Pitch tab still shows it, not clip A)
-                                um.undo();                    // clip A's last pitch edit
-                                auto tries2 = std::make_shared<int> (0);
-                                auto poll2 = std::make_shared<std::function<void()>>();
-                                *poll2 = [this, clipP, before, tries2, poll2]
-                                {
-                                    auto& pc2 = audioEd.getPitchCanvas();
-                                    if ((! pc2.renderIdle() || clipP->getOriginalFile().getFileName() == before) && ++*tries2 < 80) { Timer::callAfterDelay (100, *poll2); return; }
-                                    std::printf ("PITCHUNDO other clip shown, undo -> clip A plays '%s' (before '%s')\n", clipP->getOriginalFile().getFileName().toRawUTF8(), before.toRawUTF8());
-                                    std::fflush (stdout);
-                                };
-                                Timer::callAfterDelay (200, *poll2);
-                            };
-                            Timer::callAfterDelay (300, *poll);
-                        }
-                        if (shot.contains ("pitchjoin")) { pc.selectNotes ({}); const int j = pc.moveJoinForTest (500.0, 1.6); if (j >= 0) pc.selectNotes ({ j + 1 }); std::printf ("PITCHJOIN join=%d\n", j); std::fflush (stdout); }
-                    });
-                });
                 if (shot.contains ("mp3test")) Timer::callAfterDelay (500, []
                 {
                     // the built-in MP3 encoder: a 3 s stereo tone (440 / 660 Hz) -> WAV -> MP3
@@ -3048,8 +2931,6 @@ public:
         c.edit = [this] { return &project.getEdit(); };
         c.status = [this] (const String& t) { setStatus (t); };
         // the track header's buttons are set in the Settings window like everything else (one kind of window)
-        TrackBreaths::level() = [this] (te::AudioTrack& t, double under) { audioEd.getPitchCanvas().levelBreathsOn (t, under); };
-        audioEd.getPitchCanvas().onStatus = [this] (const String& m) { setStatus (m); };
         c.trackHeaderPanel = [this]
         {
             auto* sw = new PrefsUI::SettingsWindow();

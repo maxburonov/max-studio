@@ -1,0 +1,6 @@
+start
+  voice: null -16.3 dB under the reference; of its effect left -4.3 dB
+  bursts: null -18.1 dB under the reference; of its effect left -8.5 dB
+  pink: null -16.6 dB under the reference; of its effect left -8.6 dB
+  twotone: null -19.6 dB under the reference; of its effect left -10.7 dB
+  lsweeps: null -21.3 dB under the reference; of its effect left -9.0 dB

@@ -1,0 +1,13 @@
+start
+  voice: null -3.6 dB under the reference; of its effect left 8.4 dB
+  bursts: null -3.9 dB under the reference; of its effect left 5.8 dB
+  pink: null -3.0 dB under the reference; of its effect left 5.1 dB
+  twotone: null -4.1 dB under the reference; of its effect left 4.8 dB
+  lsweeps: null -3.5 dB under the reference; of its effect left 8.7 dB
+end
+  voice: null -28.5 dB under the reference; of its effect left -16.5 dB
+  bursts: null -24.1 dB under the reference; of its effect left -14.5 dB
+  pink: null -15.9 dB under the reference; of its effect left -7.9 dB
+  twotone: null -31.8 dB under the reference; of its effect left -22.9 dB
+  lsweeps: null -18.3 dB under the reference; of its effect left -6.1 dB
+2.07761 83.9074 0.590914 2702.49 1.04902 7605.17 0.874176 2.25669 0.0700744 0.899865 0.463445 1.18859e-06 26.7382 1.83922 0.0686846 0.555804 0.439404 9.66134 11.236 3.02865 0.0643551 0.752277 0.522448 2.52999 3198.57 1.32045 0.102742 0.983418 0.79546 52.9156 2.23769 1 0 1 -19.592 1.8582 85.9709 76.3945 61.0589 1 -0.683064

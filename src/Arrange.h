@@ -565,9 +565,6 @@ namespace HeaderConfig
     }
 }
 
-// the track menu's "Breaths": set by the main window (the work is done by the Pitch editor's analysis and renders)
-namespace TrackBreaths { inline std::function<void (te::AudioTrack&, double underDb)>& level() { static std::function<void (te::AudioTrack&, double)> f; return f; } }
-
 class TrackHeader : public Component, private te::ValueTreeAllEventListener, private AsyncUpdater, private Timer
 {
 public:
@@ -1223,18 +1220,6 @@ public:
             sub ("All icons", "icons", icons);
         }
         m.addSeparator();
-        if (auto at = dynamic_cast<te::AudioTrack*> (track.get()); at != nullptr && TrackBreaths::level())
-        {
-            // every voice clip of the track at once (the clips need not be opened): breaths brought to one distance
-            // under the singing, never removed (-24 dB at most)
-            PopupMenu br;
-            te::AudioTrack::Ptr keep (at);
-            for (double under : { 15.0, 20.0, 25.0, 30.0 })
-                br.addItem ("Every breath " + String (under, 0) + " dB under the voice", [keep, under] { if (TrackBreaths::level()) TrackBreaths::level() (*keep, under); });
-            br.addSeparator();
-            br.addItem ("Breaths back as recorded", [keep] { if (TrackBreaths::level()) TrackBreaths::level() (*keep, -1.0); });
-            sub ("Breaths", "breath", br);
-        }
         if (! track->isFolderTrack())
         {
             item ("Freeze / Unfreeze", "snow", "freeze", act ("freeze"));
@@ -3183,6 +3168,17 @@ private:
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {
             m.addItem ("Reverse", [wac] { wac->setIsReversed (! wac->getIsReversed()); });
+            // a clip edited in the old built-in pitch editor (it left the DAW, 2026-11-08) plays its render; this puts
+            // the untouched recording back (the render file stays where it is)
+            if (const auto orig = wac->state.getProperty ("mspitchOriginal").toString(); orig.isNotEmpty() && File (orig).existsAsFile()
+                                                                                         && wac->getOriginalFile() != File (orig))
+                m.addItem ("Back to the original recording (before the pitch edit)", [wac, orig]
+                {
+                    wac->edit.getUndoManager().beginNewTransaction ("Original recording");
+                    wac->state.setProperty (te::IDs::source, orig, &wac->edit.getUndoManager());
+                    wac->sourceMediaChanged();
+                    wac->edit.restartPlayback();
+                });
             if (wac->hasAnyTakes() && wac->getNumTakes (true) > 1)
             {
                 PopupMenu takes;

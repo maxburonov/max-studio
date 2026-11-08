@@ -17,27 +17,18 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
 - The user builds on the Mac himself ("Build Max Studio.command"); say "build'ga tayyor" after a clang syntax check.
   The Mac build also writes "Max Studio <version>.zip" (app + install notes) for other Macs.
 
-## Max Studio Pitch (inside Max Studio) — fixed decisions
-- Spec: `docs/pitch/TZ.md` (section 15 wins over 3.2 and 13), rules: `docs/pitch/PROMPT.md`.
-- It replaces a general vocal pitch editor (pop / 12-TET is as important as maqom) and opens as the "Pitch" tab of
-  the audio editor (double-click an audio clip). Edits render to a cached file per clip; the original never changes.
-- Engine in `mspitch/`: `core`, `analysis`, `tuning`, `dsp` = standard C++20 only (no JUCE) → reused in the V2 plugin.
-  `ml` = ONNX Runtime + CoreML EP (compare with Core ML directly later). UI = `src/PitchEditor.h` (JUCE).
-- Pitch shift only with DSP: path A (WORLD-type) and path B (PSOLA / phase vocoder + spectral envelope) behind one
-  interface (`mspitch::PitchShifter`), chosen by a blind A/B test. No neural resynthesis.
-- Three layers per note: Center Correction, Trajectory Preserve, Ornament Preserve. Not every wobble is vibrato.
-  Uncertain segments are never changed automatically — they show in the confidence map.
-- Scales / maqom profiles are JSON data (`mspitch-scale`), each system its own centres; unconfirmed values are
-  `"placeholder": true` and shown as examples.
+## Max Pitch — not in the DAW any more (user, 2026-11-08 11:40)
+- Max Pitch was taken out of Max Studio completely: it will be made again from the start as a separate program, with
+  the voice datasets trained again. The last in-DAW version is the GitHub branch `archive/max-pitch-v1`
+  (engine `mspitch/`, editor `src/PitchEditor.h`); its spec `docs/pitch/TZ.md`, `docs/pitch/PROMPT.md` stays for the new one.
+- Do not add pitch-editor code back into the DAW. Old projects: clips edited with it keep playing their render; the clip
+  menu offers "Back to the original recording".
+- The plug-ins' DSP that lived in `mspitch/dsp` is now `maxdsp/` (namespace `maxdsp`, standard C++20, Catch2 tests):
+  BreathControl (Max Breath), Enhancer + Dop361 (Max Glow), CompModel; fit tools in `maxdsp/tools`.
 - Tests: Catch2 (C++), pytest (Python research). Never claim a number that was not measured; give the method.
 - Third-party code: say the licence before adding it. Do not copy closed products' code, UI or algorithms.
-- Data: no commercial recordings without consent; use the synthetic generator (`mspitch_synth`).
-- Look (user's choice, v4 mockup `design/pitch_editor_mock4.png`): near-black navy, every note lavender, white pitch
-  curve, violet accent; a note off its centre keeps its colour and gets a small dot + "+27 c". Tools on F1-F12.
-- Each stage: report what was done, how it was checked, how to run it, the next step — then wait for approval.
 
 ## Build / test commands (server)
 - App: `cd /home/claude/maxstudio && CPATH=/home/claude/xstub cmake --build build -j2 --target MaxStudio`
-- Pitch engine alone: `cmake -S mspitch -B /tmp/mspb -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build /tmp/mspb && /tmp/mspb/mspitch_tests`
-- Benchmark: `/tmp/mspb/mspitch_bench`
-- Screenshots: `./shot.sh <name> "<hooks>" dark|logic <secs>` (hook `pitchview` opens the Pitch tab on a synthetic voice)
+- Plug-in DSP alone: `cmake -S maxdsp -B /tmp/mdb -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build /tmp/mdb && /tmp/mdb/maxdsp_tests`
+- Screenshots: `./shot.sh <name> "<hooks>" dark|logic <secs>` (WINSIZE=1280x760 for a window size)

@@ -37,11 +37,6 @@ public:
         addB (melB, "Open this clip in Melodyne (ARA)", [this] { if (onMelodyne && clip != nullptr) onMelodyne (*clip); });
         addB (extB, "Open in the external editor (iZotope RX...)", [this] { if (clip != nullptr) ClipProperties::openInEditor (project, clip.get(), 0); });
         addB (closeB, "Close (Esc)", [this] { if (onClose) onClose(); });
-        // Waveform | Pitch (the pitch editor); the last choice is remembered, Pitch by default
-        addB (waveTab, "Waveform: warp markers, quantize, gain and the other audio tools", [this] { setPitchView (false); });
-        addB (pitchTab, "Pitch: the voice's pitch on a cent scale (Max Studio Pitch)", [this] { setPitchView (true); });
-        addChildComponent (pitchCanvas);
-        pitchView = Settings::get().getBoolValue ("audioEditor.pitchView", true);
         addAndMakeVisible (modeBox);
         for (int i = 0; i < (int) StretchModes::all().size(); ++i) modeBox.addItem (StretchModes::all()[(size_t) i].name, i + 1);
         modeBox.setTooltip ("Pitch shift / time stretch mode (Soloist = a single voice, no phasiness)");
@@ -58,21 +53,10 @@ public:
     std::function<void()> onClose;
     std::function<void (te::WaveAudioClip&)> onMelodyne;
 
-    void setPitchView (bool on)
-    {
-        pitchView = on;
-        Settings::get().setValue ("audioEditor.pitchView", on);
-        if (on) pitchCanvas.setClip (clip.get());
-        refreshButtons();
-        resized(); repaint();
-    }
-    bool isPitchView() const { return pitchView; }
-    PitchCanvas& getPitchCanvas() { return pitchCanvas; }
 
     void setClip (te::WaveAudioClip* c)
     {
         clip = c;
-        if (pitchView || c == nullptr) pitchCanvas.setClip (c);
         transients.clear();
         thumb = nullptr;
         if (clip != nullptr)
@@ -216,12 +200,6 @@ public:
         auto place = [&bar] (Component& comp, int w) { comp.setBounds (bar.removeFromLeft (w)); bar.removeFromLeft (4); };
         closeB.setBounds (bar.removeFromRight (26));
         bar.removeFromLeft (200);                // the clip name is drawn here
-        waveTab.setBounds (bar.removeFromLeft (74)); pitchTab.setBounds (bar.removeFromLeft (54)); bar.removeFromLeft (10);
-        waveTab.setToggleState (! pitchView, dontSendNotification); pitchTab.setToggleState (pitchView, dontSendNotification);
-        pitchCanvas.setVisible (pitchView);
-        pitchCanvas.setBounds (getLocalBounds().withTrimmedTop (toolH));
-        for (auto* b : std::initializer_list<Component*> { &warpB, &gridB, &quantB, &tempoB, &revB, &normB, &gainDownB, &gainUpB, &pitchDownB, &pitchUpB, &modeBox, &melB, &extB })
-            b->setVisible (! pitchView);
         place (warpB, 54); place (gridB, 92); place (quantB, 70); place (tempoB, 92); bar.removeFromLeft (6);
         place (revB, 64); place (normB, 74); place (gainDownB, 44); place (gainUpB, 44); place (pitchDownB, 44); place (pitchUpB, 44); bar.removeFromLeft (6);
         place (modeBox, 130); bar.removeFromLeft (6);
@@ -339,9 +317,7 @@ private:
     UI::FlatButton warpB { "Warp" }, gridB { "Warp to grid" }, quantB { "Quantize" }, tempoB { "Follow tempo" },
                    revB { "Reverse" }, normB { "Normalize" }, gainDownB { "-1 dB" }, gainUpB { "+1 dB" },
                    pitchDownB { "-1 st" }, pitchUpB { "+1 st" }, melB { "Melodyne" }, extB { "Ext. editor" },
-                   closeB { juce::CharPointer_UTF8 ("\xc3\x97") }, waveTab { "Waveform" }, pitchTab { "Pitch" };
-    PitchCanvas pitchCanvas { project };
-    bool pitchView = true;
+                   closeB { juce::CharPointer_UTF8 ("\xc3\x97") };
     ComboBox modeBox;
 
     double gridBeats() const { return getGrid ? getGrid() : 0.25; }

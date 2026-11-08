@@ -3,14 +3,14 @@
 // measured in the Plugin Lab, every knob across its range on a fresh instance) carried over 1 to 1:
 //   Model 1 / 2, Vocal, Compression, Level (-15 .. +15 dB on the effect), Dry, Wet (both square law)
 //   output = Dry^2 x input + Wet^2 x Level x effect   (measured: exact to -146 .. -152 dB)
-// The effect: model 361 at Compression 0.4 is mspitch::Dop361 (four bands, fitted 2026-11-08); elsewhere it is still
-// mspitch::Enhancer with its older null-test profile (Enhancer::referenceProfile), the two faded within +-0.15.
+// The effect: model 361 at Compression 0.4 is maxdsp::Dop361 (four bands, fitted 2026-11-08); elsewhere it is still
+// maxdsp::Enhancer with its older null-test profile (Enhancer::referenceProfile), the two faded within +-0.15.
 // The whole output is 32 samples late and reports that latency, as the reference does.
 #include "Common.h"
 #include "MaxLook.h"
 #include "MaxHardware.h"
-#include "mspitch/dsp/Enhancer.h"
-#include "mspitch/dsp/Dop361.h"
+#include "maxdsp/Enhancer.h"
+#include "maxdsp/Dop361.h"
 
 class MaxGlowPlugin : public te::Plugin
 {
@@ -57,7 +57,7 @@ public:
     {
         sr = info.sampleRate;
         effect.prepare (sr);
-        d361.prepare (sr, mspitch::Dop361::fitDefault());
+        d361.prepare (sr, maxdsp::Dop361::fitDefault());
         lastKey = {};
         wetBuf.setSize (2, jmax (512, info.blockSizeSamples), false, false, true);
         newBuf.setSize (2, jmax (512, info.blockSizeSamples), false, false, true);
@@ -83,7 +83,7 @@ public:
     // (also used by the window preview hook: the same path without a host)
     void preview (AudioBuffer<float>& b, double rate)
     {
-        if (std::abs (rate - sr) > 0.5 || wetBuf.getNumSamples() == 0) { sr = rate; effect.prepare (sr); d361.prepare (sr, mspitch::Dop361::fitDefault()); lastKey = {}; wetBuf.setSize (2, 512); newBuf.setSize (2, 512); inPow = outPow = 0; clearDelay(); }
+        if (std::abs (rate - sr) > 0.5 || wetBuf.getNumSamples() == 0) { sr = rate; effect.prepare (sr); d361.prepare (sr, maxdsp::Dop361::fitDefault()); lastKey = {}; wetBuf.setSize (2, 512); newBuf.setSize (2, 512); inPow = outPow = 0; clearDelay(); }
         for (int i = 0; i < b.getNumSamples(); i += 512) processRange (b, i, jmin (512, b.getNumSamples() - i));
     }
     void processRange (AudioBuffer<float>& buf, int start, int n)
@@ -93,7 +93,7 @@ public:
         if (nch <= 0 || n <= 0) return;
         // the effect's inner settings follow Model / Vocal / Compression (recomputed when one moves)
         const Key k { modelV.get(), vocalV.get(), compression->getCurrentValue() };
-        if (! (k == lastKey)) { effect.set (mspitch::Enhancer::referenceProfile (k.model, k.vocal, k.comp)); lastKey = k; }
+        if (! (k == lastKey)) { effect.set (maxdsp::Enhancer::referenceProfile (k.model, k.vocal, k.comp)); lastKey = k; }
         // model 361: the new four-band model (fitted 2026-11-08) where it was fitted - Compression 0.4 - faded into the
         // older fit within +-0.15 of it, so the knob stays smooth until the other settings are fitted too. Each engine
         // runs only while it is heard.
@@ -191,7 +191,7 @@ public:
     CachedValue<float> compressionV, levelV, dryV, wetV;
     CachedValue<int> modelV;
     CachedValue<bool> vocalV, matchV;
-    mspitch::Enhancer& getEffect() { return effect; }
+    maxdsp::Enhancer& getEffect() { return effect; }
     std::atomic<float> liftShown { 0 };
     std::atomic<float> inMeter { 0 }, outMeter { 0 }, matchDb { 0 };
     double getSampleRate() const { return sr; }
@@ -203,8 +203,8 @@ public:
 
 private:
     struct Key { int model = -1; bool vocal = false; float comp = -1; bool operator== (const Key& o) const { return model == o.model && vocal == o.vocal && comp == o.comp; } };
-    mspitch::Enhancer effect;
-    mspitch::Dop361 d361;
+    maxdsp::Enhancer effect;
+    maxdsp::Dop361 d361;
     AudioBuffer<float> newBuf;
     static constexpr int refDelay = 32;
     std::array<std::array<float, refDelay>, 2> dline {};
