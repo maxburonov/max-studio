@@ -1110,3 +1110,5 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 14:30: Foydalanuvchi: Bounce in place'ni ham tekshir, u ham shunday bo'lishi mumkin (TODO 196).
 - 2026-11-08 14:33: Foydalanuvchi bounce testini to'xtatdi: Breath Review testida xato bor - ba'zi belgilangan joylarga so'zlar ham kirgan, testda buni tuzatish imkonini qo'sh (to'lqinda haqiqiy nafas oralig'ini belgilash).
 - 2026-11-08 14:35: Foydalanuvchi: build qildim, Plugin Lab ishlaganini tekshir. 14:50: tekshirildi (TODO 193 izohi), Plugin Lab tuzatildi, 2-bosqich so'rovi yozildi; bounce tekshirildi - xato yo'q (196).
+- 2026-11-08 15:00: Foydalanuvchi: Breath Review'da 157 ta belgiladi (charchadi). 15:01: Slate/SSL plaginlarini test qilmaymiz -> 2-bosqich so'rovi T9'da _to_delete ga olindi (TODO 193 bekor).
+- 2026-11-08 15:20: Max Breath 157 belgi bo'yicha tuzatildi (TODO 195): xato kesishlar 16 -> 6, nafas boshlari 39 -> 46 / 63.

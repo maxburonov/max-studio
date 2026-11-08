@@ -34,7 +34,7 @@ namespace maxdsp
         written = 0; sinceHop = 0;
         voiceLevel = -100.0; floorLevel = -90.0; voiceSeen = false;
         voiceHist.assign (260, 0.0); floorHist.assign (260, 0.0);
-        runStart = lastCandEnd = lastWritten = -1; runFrames = gapFrames = 0; runLevelSum = 0; runConfirmed = false;
+        runStart = lastCandEnd = lastWritten = -1; runFrames = gapFrames = 0; runLevelSum = 0; runConfirmed = false; lastSungEnd = 0;
         smoothGain = 1.0; smoothMask = 0.0; hpX = hpY = 0.0; historyCount = 0; historyMin = 0.0; historyPk = 0.0; historyMk = 0.0; historySq = 0.0;
         outBreath = false; outBreathMin = 0.0; cutSum = 0.0; cutCount = 0;
         breathsFound = 0; avgCutDb = 0.0f; learned = false;
@@ -80,6 +80,7 @@ namespace maxdsp
             if (xx > 0 && yy > 0) best = std::max (best, xy / std::sqrt (xx * yy));
         }
         const double need = 0.75 - 0.35 * std::clamp (settings.sensitivity, 0.0, 1.0);   // 0.5 -> 0.575
+        lastPeriodicity = best;
         return best > need;
     }
 
@@ -118,11 +119,12 @@ namespace maxdsp
         const bool cand = ! voiced && ! sibilant && ! loud && lvl >= floorLevel + aboveFloorDb;
         // a faint pitch inside a breath (a hum, the throat) does not end it; a sung note does
         const bool sung = voiced && lvl > voiceNow - 20.0;
+        if (sung || (lvl > voiceNow - minPeakBelowVoiceDb)) lastSungEnd = b + 2 * hop;   // nothing before this is pre-rolled into
         if (cand && runStart == -2) return;                          // a run that went on too long: wait for a break
         if (cand)
         {
-            if (runStart < 0) { runStart = a; runFrames = 0; runLevelSum = 0; runPeak = -200.0; runConfirmed = false; lastWritten = a; }
-            ++runFrames; gapFrames = 0; runLevelSum += lvl; if (runFrames > win / hop) runPeak = std::max (runPeak, lvl);   // (the first window still overlaps the note before)
+            if (runStart < 0) { runStart = a; runFrames = 0; runLevelSum = 0; runPeak = -200.0; runBrightSum = 0; runPerSum = 0; runConfirmed = false; lastWritten = a; }
+            ++runFrames; gapFrames = 0; runLevelSum += lvl; runBrightSum += bright; runPerSum += lastPeriodicity; if (runFrames > win / hop) runPeak = std::max (runPeak, lvl);   // (the first window still overlaps the note before)
             lastCandEnd = b;
             const double below = voiceNow - runLevelSum / runFrames;
             const double cut = std::clamp (std::max (settings.reduceDb, settings.underDb - below), 0.0, maxCutDb);
@@ -135,10 +137,14 @@ namespace maxdsp
                 return;
             }
             if (! runConfirmed && (double) (b - runStart) >= minBreathSeconds * sr && below >= minBelowVoiceDb
-                && voiceNow - runPeak >= minPeakBelowVoiceDb)       // a consonant's burst comes near the singing
+                && voiceNow - runPeak >= minPeakBelowVoiceDb        // a consonant's burst comes near the singing
+                && runBrightSum / runFrames >= minBreathBrightDb)   // a dull, humming tail after a note is not a breath
             {
                 runConfirmed = true; breathsFound = breathsFound + 1;
-                writeTarget (runStart, b, g, 1.0);                 // back-filled from the breath's start
+                // back-filled from the breath's start - and a little before it: a breath swells in from below the
+                // level that starts a run (the user's marks, 2026-11-08: the first 50-300 ms were heard uncut)
+                runStart = std::max (runStart - (long long) (preRollSeconds * sr), lastSungEnd);
+                writeTarget (runStart, b, g, 1.0);
             }
             else if (runConfirmed) writeTarget (runStart, b, g, 1.0);   // the whole run follows its running mean
             inBreath = runConfirmed;

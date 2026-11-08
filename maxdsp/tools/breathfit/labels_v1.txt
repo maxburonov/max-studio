@@ -1,0 +1,157 @@
+e000 breath 4.134 4.398
+e001 breath 6.332 6.697
+e002 breath 8.585 8.938
+e003 breath
+e004 breath 15.441 15.604
+e005 breath 18.964 19.056
+e006 mixed 21.035 21.567
+e007 breath 23.495 23.804
+e008 breath 25.794 26.004
+e009 breath 28.485 28.518
+e010 breath 30.128 30.412
+e011 breath 34.633 34.94
+e012 mixed
+e013 not
+e014 breath 43.605 43.903
+e015 breath 45.72 45.902
+e016 breath 48.074 48.349
+e017 breath 50.131 50.303
+e018 breath 52.877 53.104
+e019 mixed 55.95 56.217
+e020 breath
+e021 breath 60.447 60.664
+e022 breath
+e023 breath 65.066 65.188
+e024 mixed 67.197 67.384
+e025 breath 69.521 69.624
+e026 breath 71.603 71.838
+e027 breath 79.605 80.478
+e028 not
+e029 breath 90.959 91.696
+e030 breath
+e031 breath 96.039 96.219
+e032 breath 98.272 98.506
+e033 breath 101.679 102.003
+e034 breath 106.323 106.517
+e035 breath 108.076 108.412
+e036 breath
+e037 not
+e038 breath
+e039 breath 116.297 116.495
+e040 breath 119.615 119.851
+e041 breath 124.355 124.464
+e042 breath 125.939 126.26
+e043 breath 129.319 129.624
+e044 breath 131.643 131.91
+e045 breath 133.827 134.117
+e046 breath
+e047 breath 140.687 140.873
+e048 breath
+e049 breath
+e050 breath 151.483 151.896
+e051 breath 157.89 158.433
+e052 breath
+e053 breath
+e054 breath 169.939 170.082
+e055 breath 174.393 174.562
+e056 breath 176.628 176.803
+e057 breath 178.795 178.993
+e058 breath 182.631 183.072
+e059 breath 187.178 187.536
+e060 breath
+e061 not
+e062 mixed
+e063 mixed
+e064 breath
+e065 not
+e066 not
+e067 breath 101.462 101.713
+e068 not
+e069 not
+e070 not
+e071 not
+e072 breath 107.947 108.097
+e073 not
+e074 breath 47.939 48.078
+e075 not 14.688 14.827
+e076 breath 129.226 129.324
+e077 breath 48.086 48.365
+e078 not 163.408 163.468
+e079 not
+e080 breath 8.587 8.97
+e081 not
+e082 breath 4.06 4.171
+e083 not
+e084 not
+e085 not
+e086 breath
+e087 breath
+e088 not
+e089 mixed 23.458 23.552
+e091 breath
+e092 breath 32.317 32.902
+e093 breath 37.219 37.478
+e094 breath 40.254 40.7
+e095 breath
+e096 breath
+e097 breath
+e098 breath
+e099 breath 55.488 55.943
+e100 breath 58.746 58.924
+e101 breath 63.554 63.794
+e102 breath 71.246 71.6
+e103 breath 74.745 75.075
+e104 breath 78.715 78.867
+e105 breath
+e106 breath 114.171 114.371
+e107 breath 116.19 116.414
+e108 breath
+e109 breath 124.124 124.347
+e110 mixed 127.04 127.305
+e111 breath 127.202 127.673
+e112 breath
+e113 breath 139.85 140.044
+e114 breath
+e115 breath 177.833 178.978
+e116 breath
+e117 not 182.872 183.457
+e118 unsure
+e119 breath 183.985 184.648
+e120 breath 185.354 185.929
+e121 unsure
+e122 unsure
+e123 unsure
+e124 not
+e125 not
+e126 not
+e127 breath 116.397 116.722
+e128 breath 32.48 33.248
+e129 not
+e130 not
+e131 not
+e132 breath 71.223 71.51
+e133 not
+e134 not
+e135 unsure
+e136 unsure
+e137 breath
+e138 breath
+e139 not
+e140 breath 13.761 14.251
+e141 not
+e142 breath 18.817 19.49
+e143 not
+e144 breath
+e145 not
+e146 breath
+e147 not
+e148 breath 33.506 33.845
+e149 not
+e150 breath 38.104 38.638
+e151 not
+e152 breath
+e153 not 46.481 46.689
+e154 breath
+e155 mixed 51.986 52.055
+e156 breath
+e157 breath

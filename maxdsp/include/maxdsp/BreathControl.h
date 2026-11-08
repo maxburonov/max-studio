@@ -38,7 +38,7 @@ namespace maxdsp
 
         int latencySamples() const { return lookahead; }
         static constexpr double lookaheadSeconds = 0.2, minBreathSeconds = 0.15, maxBreathSeconds = 0.9, minBelowVoiceDb = 15.0, maxCutDb = 40.0, sibilantWithinDb = 30.0, assumedVoiceDb = -20.0,
-                                minPeakBelowVoiceDb = 8.0,
+                                minPeakBelowVoiceDb = 8.0, minBreathBrightDb = -17.0, preRollSeconds = 0.08,
                                 aboveFloorDb = 8.0;
 
         // for the display (any thread)
@@ -66,7 +66,8 @@ namespace maxdsp
         bool voiceSeen = false;
         // the current candidate run
         long long runStart = -1, lastCandEnd = -1, lastWritten = -1;
-        int runFrames = 0, gapFrames = 0; double runLevelSum = 0, runPeak = -200.0; bool runConfirmed = false;
+        int runFrames = 0, gapFrames = 0; double runLevelSum = 0, runPeak = -200.0, runBrightSum = 0, runPerSum = 0, lastPeriodicity = 0;
+        long long lastSungEnd = 0; bool runConfirmed = false;
         double smoothGain = 1.0, smoothMask = 0.0, smoothCoef = 0.0, hpX = 0.0, hpY = 0.0, hpCoef = 0.99;
         std::vector<float> frame, decimated;
         bool frameVoiced (double& highLowDb);
