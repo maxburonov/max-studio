@@ -31,6 +31,9 @@ public:
         sync(); startTimerHz (10);
     }
     te::Track* getTrack() const { return folder.get(); }
+    // (user, 21:26: "how do I put a common compressor / reverb on the AUTO FX bus?") the bus's own inserts: click one
+    // to open it, right-click to bypass or remove it, the empty slot to add one
+    std::function<void (te::Track*, int, Component*)> onEmptySlot;
 
     void paint (Graphics& g) override
     {
@@ -50,8 +53,41 @@ public:
         pan.setBounds (r.removeFromTop (44).withSizeKeepingCentre (40, 40));
         auto ms = r.removeFromTop (24);
         muteB.setBounds (ms.removeFromLeft (ms.getWidth() / 2).reduced (2)); soloB.setBounds (ms.reduced (2));
+        // inserts (up to 6 shown, then the empty one)
+        slotRects.clear();
+        auto ins = r.removeFromTop (jmin (6, (int) inserts().size()) * 19 + 22);
+        for (int i = 0; i < jmin (6, (int) inserts().size()) + 1; ++i) slotRects.add (ins.removeFromTop (19).reduced (0, 1));
         r.removeFromBottom (26);
         fader.setBounds (r.reduced (8, 6));
+    }
+    void paintOverChildren (Graphics& g) override
+    {
+        auto list = inserts();
+        g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+        for (int i = 0; i < slotRects.size(); ++i)
+        {
+            auto r = slotRects[i].toFloat();
+            const bool empty = i >= (int) list.size();
+            g.setColour (empty ? P().bg0 : (list[(size_t) i]->isEnabled() ? Colour (0xff3b2a63) : P().bg2)); g.fillRoundedRectangle (r, 3.0f);
+            g.setColour (empty ? P().text3 : (list[(size_t) i]->isEnabled() ? Colour (0xffe9ddff) : P().text3));
+            g.drawText (empty ? String ("+  insert") : list[(size_t) i]->getName(), r.reduced (5, 0), Justification::centredLeft, true);
+        }
+    }
+    void mouseDown (const MouseEvent& e) override
+    {
+        auto list = inserts();
+        for (int i = 0; i < slotRects.size(); ++i)
+        {
+            if (! slotRects[i].contains (e.getPosition())) continue;
+            if (i >= (int) list.size()) { if (onEmptySlot) onEmptySlot (folder.get(), 0, this); return; }
+            te::Plugin::Ptr pl = list[(size_t) i];
+            if (! e.mods.isPopupMenu()) { pl->showWindowExplicitly(); return; }
+            PopupMenu m;
+            m.addItem (pl->isEnabled() ? "Bypass" : "Turn on", [this, pl] { project.getEdit().getUndoManager().beginNewTransaction ("Bypass"); pl->setEnabled (! pl->isEnabled()); repaint(); });
+            m.addItem ("Remove", [this, pl] { project.getEdit().getUndoManager().beginNewTransaction ("Remove plugin"); pl->deleteFromParent(); resized(); repaint(); });
+            m.showMenuAsync (PopupMenu::Options().withMousePosition());
+            return;
+        }
     }
 
 private:
@@ -61,6 +97,17 @@ private:
     UI::FlatButton muteB { "M" }, soloB { "S" };
 
     te::VolumeAndPanPlugin* vol() const { auto f = dynamic_cast<te::FolderTrack*> (folder.get()); return f != nullptr ? f->getVolumePlugin() : nullptr; }
+    Array<Rectangle<int>> slotRects;
+    int lastInserts = -1;
+    // the bus's plugins but its own fader and meter
+    std::vector<te::Plugin*> inserts() const
+    {
+        std::vector<te::Plugin*> v;
+        if (folder != nullptr)
+            for (auto p : folder->pluginList)
+                if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr) v.push_back (p);
+        return v;
+    }
     void sync()
     {
         if (auto v = vol())
@@ -74,7 +121,11 @@ private:
             soloB.setToggleState (folder->isSolo (false), dontSendNotification);
         }
     }
-    void timerCallback() override { sync(); }
+    void timerCallback() override
+    {
+        sync();
+        if (const int n = (int) inserts().size(); n != lastInserts) { lastInserts = n; resized(); repaint(); }
+    }
 };
 
 //==============================================================================
@@ -167,6 +218,7 @@ private:
             {
                 if (! f->isSubmixFolder()) continue;
                 auto* fs = folders.add (new FolderStrip (project, *f));
+                fs->onEmptySlot = [this] (te::Track* tr, int sl, Component* c) { if (onEmptySlot) onEmptySlot (tr, sl, c); };
                 content.addAndMakeVisible (fs);
                 order.add (fs);
                 continue;

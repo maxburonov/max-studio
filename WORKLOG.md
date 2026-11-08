@@ -1143,3 +1143,7 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 20:56: Foydalanuvchi: GULZOR 123 BPM emas, teng yarmi (61.5). -> demo 61.5 BPM'da qayta.
 - 2026-11-08 21:09: Foydalanuvchi (2 skrinshot): GLOBAL yig'ilganda trek sarlavhasi tugagan joyda to'xtasin, o'ng tarafi faqat ochilganda oxirigacha; klipni tempo trekka tashlasa o'sha bardan tempo avtomat, chord trekka tashlasa chord trek yasasin va h.k.; inspektor oynasi (Track: Audio 1) ishlatilmaydi - fikr bering.
 - 2026-11-08 21:40: 203/204 tayyor (GLOBAL yig'iq holda faqat sarlavha ustunida; klipni global lane'ga tashlash); selftest/feattest failed=0; 205 bo'yicha g'oyalar yozildi.
+- 2026-11-08 21:25: Foydalanuvchi: inspektor oynasi variantlarini PNG tashla. -> design/inspector_options.png (A aqlli inspektor, B channel strip, C olib tashlash).
+- 2026-11-08 21:26: Foydalanuvchi: AUTO FX bus papkasiga umumiy kompressiya/reverb qanday qo'yaman (yopishtirish uchun)? -> javob.
+- 2026-11-08 21:27: Foydalanuvchi: aqlli variantni (A) qil. -> Smart Inspector.
+- 2026-11-08 22:05: Smart Inspector (205), bus insert slotlari + glue comp (206). selftest/feattest/autofxtest failed=0; smartinsp hook: LUFS -23.01.

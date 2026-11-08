@@ -1,0 +1,146 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  :root { --bg0:#141414; --bg1:#1d1d1d; --bg2:#262626; --bg3:#313131; --bg4:#474747; --line:#2a2a2a; --text:#eaeaea; --t2:#b6b6b6; --t3:#868686;
+          --blue:#2f7de1; --pink:#ff2ec4; --green:#00c853; --red:#ff3d2e; --violet:#7c3aed; --cyan:#00a3c4; --teal:#14b8a6; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#0b0b0d; font-family: -apple-system, "SF Pro Text", "Inter", "Helvetica Neue", Arial, sans-serif; color:var(--text); }
+  .page { display:flex; gap:22px; padding:22px; width:1720px; }
+  .opt { flex:1; }
+  .opt h1 { font-size:17px; margin:0 0 4px; }
+  .opt .sub { font-size:12px; color:var(--t3); margin:0 0 12px; height:32px; }
+  .tag { display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:9px; background:var(--blue); color:#fff; margin-left:6px; vertical-align:2px; }
+  .app { display:flex; height:760px; background:var(--bg0); border:1px solid #222; border-radius:8px; overflow:hidden; }
+  .insp { width:236px; background:var(--bg1); border-right:1px solid var(--line); padding:10px 10px; font-size:11.5px; overflow:hidden; }
+  .arr { flex:1; position:relative; background:var(--bg0); }
+  .hdrcol { position:absolute; left:0; top:0; bottom:0; width:150px; background:var(--bg2); border-right:1px solid var(--line); }
+  .trk { position:absolute; left:0; right:0; height:58px; border-bottom:1px solid #0c0c0c; }
+  .trk .h { position:absolute; left:0; width:150px; top:0; bottom:0; padding:8px 10px; font-weight:700; font-size:12px; }
+  .trk .h small { display:block; color:var(--t3); font-weight:500; margin-top:3px; }
+  .trk .clip { position:absolute; top:5px; height:48px; border-radius:4px; opacity:.92; }
+  .ruler { position:absolute; left:150px; right:0; top:0; height:26px; background:#161616; border-bottom:1px solid #222; color:var(--t3); font-size:10px; }
+  .sec { color:var(--t3); font-size:10px; font-weight:800; letter-spacing:.6px; margin:12px 0 6px; }
+  .row { display:flex; align-items:center; justify-content:space-between; height:24px; }
+  .pill { font-size:10px; font-weight:700; padding:3px 8px; border-radius:10px; background:var(--bg3); color:var(--t2); }
+  .on { background:var(--green); color:#04140a; }
+  .chain { background:var(--bg2); border-radius:6px; padding:6px 8px; margin-bottom:5px; }
+  .chain .n { font-weight:700; }
+  .knob { width:20px; height:20px; border-radius:50%; background: radial-gradient(circle at 40% 35%, #f2f2f2, #9a9aa0); display:inline-block; vertical-align:middle; margin-left:6px; border:2px solid #2a2a2a; }
+  .val { color:var(--t2); font-variant-numeric: tabular-nums; }
+  .meter { height:7px; border-radius:4px; background:#111; overflow:hidden; margin:4px 0 2px; }
+  .meter i { display:block; height:100%; background:linear-gradient(90deg,var(--green),var(--teal) 70%,var(--red)); }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:5px; }
+  .btn { background:var(--bg3); border-radius:5px; padding:7px 6px; font-size:10.5px; font-weight:700; text-align:center; }
+  .btn.acc { background:var(--blue); }
+  .note { font-size:10.5px; color:var(--t3); line-height:1.35; margin-top:10px; }
+  /* channel strips */
+  .strips { display:flex; gap:6px; height:100%; }
+  .strip { flex:1; background:var(--bg2); border-radius:6px; padding:6px; display:flex; flex-direction:column; align-items:stretch; font-size:10px; }
+  .slot { height:18px; border-radius:3px; background:#1a1a1a; margin-bottom:3px; padding:2px 5px; color:var(--t2); font-weight:600; }
+  .slot.f { background:#3b2a63; color:#e9ddff; }
+  .fader { flex:1; position:relative; margin:8px 0 6px; display:flex; gap:5px; justify-content:center; }
+  .track { width:6px; background:#0f0f0f; border-radius:3px; position:relative; }
+  .cap { position:absolute; left:-9px; width:24px; height:34px; border-radius:4px; background:linear-gradient(#e4e4e8,#9c9ca4); border:1px solid #000; }
+  .vu { width:8px; background:#0f0f0f; border-radius:3px; position:relative; overflow:hidden; }
+  .vu i { position:absolute; bottom:0; left:0; right:0; background:linear-gradient(0deg,var(--green),var(--teal) 70%,var(--red)); }
+  .name { text-align:center; font-weight:800; font-size:11px; padding:4px 0; border-radius:3px; }
+  .tip { position:absolute; left:160px; top:118px; width:250px; background:#1b1b20; border:1px solid #3a3a44; border-radius:8px; padding:10px 12px; font-size:11px; box-shadow:0 8px 24px rgba(0,0,0,.55); }
+  .tip b { font-size:12px; }
+</style></head>
+<body><div class="page">
+
+<!-- A -->
+<div class="opt">
+  <h1>A · Smart Inspector <span class="tag">recommended</span></h1>
+  <div class="sub">It shows what the selection needs: the vocal chain and its main knobs, the clip's level, tempo and key, and the actions.</div>
+  <div class="app">
+    <div class="insp">
+      <div class="row"><b style="font-size:13px"><span style="color:var(--pink)">●</span> Lead Vox</b><span class="pill">Vocal</span></div>
+      <div class="sec">VOCAL CHAIN</div>
+      <div class="chain"><div class="row"><span class="n">Max Breath</span><span><span class="pill on">ON</span><span class="knob"></span></span></div><div class="row"><span class="val">Reduce −12 dB</span><span class="val">23 cut</span></div></div>
+      <div class="chain"><div class="row"><span class="n">Max Glow</span><span><span class="pill on">ON</span><span class="knob"></span></span></div><div class="row"><span class="val">Wet 40 %</span><span class="val">Auto gain</span></div></div>
+      <div class="chain"><div class="row"><span class="n">Max Comp</span><span><span class="pill">OFF</span><span class="knob"></span></span></div><div class="row"><span class="val">Amount 0 dB GR</span><span></span></div></div>
+      <div class="chain"><div class="row"><span class="n">Max Verb</span><span><span class="pill on">ON</span><span class="knob"></span></span></div><div class="row"><span class="val">Mix 18 % · Plate</span><span></span></div></div>
+      <div class="sec">CLIP · "Lead Vox 3"</div>
+      <div class="row"><span>Loudness</span><span class="val">−18.2 LUFS · peak −3.1</span></div>
+      <div class="meter"><i style="width:72%"></i></div>
+      <div class="row"><span>Tempo (from the audio)</span><span class="val">61.5 BPM</span></div>
+      <div class="row"><span>Key</span><span class="val">A minor · 68 %</span></div>
+      <div class="row"><span>Gain · Fades</span><span class="val">+1.5 dB · 10 / 40 ms</span></div>
+      <div class="row"><span>Takes</span><span class="val">3 (comp)</span></div>
+      <div class="sec">DO</div>
+      <div class="grid">
+        <div class="btn acc">Auto FX…</div><div class="btn">Stem Split…</div>
+        <div class="btn">Detect Chords</div><div class="btn">Tempo → Project</div>
+        <div class="btn">Bounce</div><div class="btn">Comp Takes…</div>
+      </div>
+      <div class="note">Nothing selected: the project in short (tempo, key, length, loudness). A MIDI clip: its notes, velocity and quantize.</div>
+    </div>
+    <div class="arr">
+      <div class="ruler"></div><div class="hdrcol"></div>
+      <div class="trk" style="top:26px"><div class="h" style="border-left:4px solid var(--pink)">Lead Vox<small>Audio · 4 FX</small></div><div class="clip" style="left:180px;width:260px;background:#b8246f"></div></div>
+      <div class="trk" style="top:84px"><div class="h" style="border-left:4px solid var(--blue)">Beat<small>Audio</small></div><div class="clip" style="left:160px;width:300px;background:#2559b8"></div></div>
+      <div class="trk" style="top:142px"><div class="h" style="border-left:4px solid var(--teal)">Bass<small>Instrument</small></div><div class="clip" style="left:200px;width:240px;background:#0f8a7f"></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- B -->
+<div class="opt">
+  <h1>B · Channel strip</h1>
+  <div class="sub">The selected track's mixer strip and where it goes (bus or master): fader, inserts, sends, pan.</div>
+  <div class="app">
+    <div class="insp" style="padding:8px">
+      <div class="strips">
+        <div class="strip">
+          <div class="slot">EQ  ▁▂▅▂▁</div>
+          <div class="slot f">Max Breath</div><div class="slot f">Max Glow</div><div class="slot f">Max Verb</div><div class="slot"></div>
+          <div style="color:var(--t3);margin:4px 0 2px">SENDS</div><div class="slot">Bus 1 · −8 dB</div>
+          <div class="row" style="height:28px;justify-content:center"><span class="knob" style="margin:0"></span></div>
+          <div class="fader"><div class="track"><div class="cap" style="top:38%"></div></div><div class="vu"><i style="height:64%"></i></div><div class="vu"><i style="height:60%"></i></div></div>
+          <div class="val" style="text-align:center">−1.5 dB</div>
+          <div class="row" style="justify-content:center;gap:4px"><span class="pill">M</span><span class="pill">S</span><span class="pill">R</span></div>
+          <div class="name" style="background:var(--pink);color:#21031a">Lead Vox</div>
+        </div>
+        <div class="strip">
+          <div class="slot">EQ  ▁▁▂▁▁</div>
+          <div class="slot f">Max Comp</div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+          <div style="color:var(--t3);margin:4px 0 2px">SENDS</div><div class="slot"></div>
+          <div class="row" style="height:28px;justify-content:center"><span class="knob" style="margin:0"></span></div>
+          <div class="fader"><div class="track"><div class="cap" style="top:30%"></div></div><div class="vu"><i style="height:72%"></i></div><div class="vu"><i style="height:70%"></i></div></div>
+          <div class="val" style="text-align:center">0.0 dB</div>
+          <div class="row" style="justify-content:center;gap:4px"><span class="pill">M</span><span class="pill">S</span></div>
+          <div class="name" style="background:#5b6b7f">Master</div>
+        </div>
+      </div>
+    </div>
+    <div class="arr">
+      <div class="ruler"></div><div class="hdrcol"></div>
+      <div class="trk" style="top:26px"><div class="h" style="border-left:4px solid var(--pink)">Lead Vox<small>Audio · 4 FX</small></div><div class="clip" style="left:180px;width:260px;background:#b8246f"></div></div>
+      <div class="trk" style="top:84px"><div class="h" style="border-left:4px solid var(--blue)">Beat<small>Audio</small></div><div class="clip" style="left:160px;width:300px;background:#2559b8"></div></div>
+      <div class="trk" style="top:142px"><div class="h" style="border-left:4px solid var(--teal)">Bass<small>Instrument</small></div><div class="clip" style="left:200px;width:240px;background:#0f8a7f"></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- C -->
+<div class="opt">
+  <h1>C · No inspector</h1>
+  <div class="sub">The arrange gets the room. A track's details show on hover over its header; I (key) brings back a panel if wanted.</div>
+  <div class="app">
+    <div class="arr">
+      <div class="ruler"></div><div class="hdrcol"></div>
+      <div class="trk" style="top:26px"><div class="h" style="border-left:4px solid var(--pink)">Lead Vox<small>Audio · 4 FX</small></div><div class="clip" style="left:180px;width:420px;background:#b8246f"></div></div>
+      <div class="trk" style="top:84px"><div class="h" style="border-left:4px solid var(--blue)">Beat<small>Audio</small></div><div class="clip" style="left:160px;width:470px;background:#2559b8"></div></div>
+      <div class="trk" style="top:142px"><div class="h" style="border-left:4px solid var(--teal)">Bass<small>Instrument</small></div><div class="clip" style="left:200px;width:380px;background:#0f8a7f"></div></div>
+      <div class="tip"><b>Lead Vox</b> <span class="pill" style="margin-left:6px">Vocal</span>
+        <div class="row"><span>Plugins</span><span class="val">Breath · Glow · Verb</span></div>
+        <div class="row"><span>Output</span><span class="val">Master · send Bus 1</span></div>
+        <div class="row"><span>Clip</span><span class="val">−18.2 LUFS · 61.5 BPM · Am</span></div>
+        <div style="color:var(--t3);font-size:10px;margin-top:4px">(hover the header; it goes when the mouse leaves)</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</div></body></html>

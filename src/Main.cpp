@@ -32,6 +32,7 @@
 bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolValue (key, def); }
 #include "AudioEditor.h"
 #include "AutoFxDialog.h"
+#include "SmartInspector.h"
 #include "UndoHistory.h"
 #include "SettingsWindow.h"
 
@@ -237,6 +238,8 @@ public:
         addAndMakeVisible (sideStrip);
         addAndMakeVisible (regionInspector);
         regionInspector.onLayoutChanged = [this] { resized(); };
+        addChildComponent (smartInspector);
+        smartInspector.onAction = [this] (const String& a, te::Clip* c, Component* origin) { smartAction (a, c, origin); };
         addAndMakeVisible (masterStrip);
         addAndMakeVisible (arrange);
         addChildComponent (rack);
@@ -1879,15 +1882,16 @@ public:
                     // the live bus: EQ, reverb, a compressor keyed by the vocal
                     {
                         auto* fl = folder;
-                        int eqs = 0, verbs = 0, comps = 0; bool keyed = false;
+                        int eqs = 0, verbs = 0, comps = 0, glue = 0; bool keyed = false;
                         if (fl != nullptr)
                             for (auto pl : fl->pluginList)
                             {
                                 if (dynamic_cast<ChannelEQPlugin*> (pl) != nullptr) ++eqs;
                                 if (dynamic_cast<MaxVerbPlugin*> (pl) != nullptr) ++verbs;
+                                if (dynamic_cast<MaxCompPlugin*> (pl) != nullptr) ++glue;
                                 if (auto* c = dynamic_cast<te::CompressorPlugin*> (pl)) { ++comps; keyed = c->getSidechainSourceID() == t->itemID && c->useSidechainTrigger.get(); }
                             }
-                        check (! live || (eqs == 1 && verbs == 1 && comps == 1 && keyed), "the live bus: EQ, reverb and a compressor the vocal ducks");
+                        check (! live || (eqs == 1 && glue == 1 && verbs == 1 && comps == 1 && keyed), "the live bus: EQ, glue compressor, reverb and a compressor the vocal ducks");
                     }
                     // another FX here: one clip made again, the rest untouched
                     {
@@ -2110,6 +2114,41 @@ public:
                     check (std::abs (e.tempoSequence.getBpmAt (te::TimePosition::fromSeconds (bar3 + 1.0)) - 120.0) < 0.01, "Undo: the tempo is back");
                     GlobalLanes::setOpen (false); arrange.globalChanged();
                     std::cout << "GDROP done, failed=" << failed << std::endl;
+                }); });
+                // the Smart Inspector (21:27): a vocal with Max Breath, its clip; the loudness of a 997 Hz sine at -20 dBFS
+                // (BS.1770: one channel at 0 dBFS reads -3.01 LUFS, so -23.01)
+                if (shot.contains ("smartinsp")) Timer::callAfterDelay (1800, [this, shot] { MessageManager::callAsync ([this, shot]
+                {
+                    auto& e = project.getEdit();
+                    int failed = 0;
+                    auto check = [&] (bool ok, const String& what) { std::cout << "SMARTI " << (ok ? "ok " : "FAILED ") << what << std::endl; if (! ok) ++failed; };
+                    const double sr = 48000;
+                    AudioBuffer<float> b (1, (int) (sr * 10));
+                    for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, (float) (0.1 * std::sin (MathConstants<double>::twoPi * 997.0 * i / sr)));
+                    File f ("/tmp/mshome/smart sine.wav"); f.getParentDirectory().createDirectory(); f.deleteFile();
+                    { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 1, 24, {}, 0)); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr); t->setName ("Lead Vox");
+                    auto c = t->insertWaveClip ("Lead Vox 3", f, { { te::TimePosition::fromSeconds (2.0), te::TimeDuration::fromSeconds (10.0) }, {} }, false);
+                    if (auto pl = e.getPluginCache().createNewPlugin (MaxBreathPlugin::xmlTypeName, {})) t->pluginList.insertPlugin (pl, 0, nullptr);
+                    if (auto pl = e.getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {})) t->pluginList.insertPlugin (pl, -1, nullptr);
+                    auto [lufs, peak] = SmartInspector::measureNow (*c);
+                    check (std::abs (lufs + 23.01) < 0.2 && std::abs (peak + 20.0) < 0.05, "loudness " + String (lufs, 2) + " LUFS (BS.1770: -23.01), peak " + String (peak, 2) + " dBFS");
+                    project.selectTrack (t.get());
+                    project.getSelection().selectOnly (c.get());
+                    smartInspector.readTempoKey (c.get());
+                    resized();
+                    const auto d = smartInspector.describe();
+                    std::cout << d;
+                    check (d.contains ("Max Breath") && d.contains ("Max Verb") && d.contains ("Loudness") && d.contains ("Auto FX"), "it shows the chain, the clip and the actions");
+                    if (shot.contains ("smartpic"))
+                        Timer::callAfterDelay (1200, [this]
+                        {
+                            auto img = smartInspector.createComponentSnapshot (smartInspector.getLocalBounds(), true, 2.0f);
+                            File png ("/tmp/smart_inspector.png"); png.deleteFile();
+                            FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
+                            std::cout << "SMARTI picture" << std::endl;
+                        });
+                    std::cout << "SMARTI done, failed=" << failed << std::endl;
                 }); });
                 // a mono vocal bounced in place (2026-11-08: checked after the glue came out on the left only)
                 if (shot.contains ("bouncemono")) Timer::callAfterDelay (1500, [this]
@@ -3801,6 +3840,19 @@ public:
         {
             auto& pc = e.getPluginCache();
             if (auto eq = pc.createNewPlugin (ChannelEQPlugin::xmlTypeName, {})) folder->pluginList.insertPlugin (eq, -1, nullptr);
+            // a glue compressor for the whole bus (Max Comp, its "Mix Glue": the bus character, gentle) - set here, not
+            // by its preset (that would be an Undo step of its own)
+            if (auto gc = pc.createNewPlugin (MaxCompPlugin::xmlTypeName, {}))
+            {
+                folder->pluginList.insertPlugin (gc, -1, nullptr);
+                if (auto* mc = dynamic_cast<MaxCompPlugin*> (gc.get()))
+                {
+                    const auto& pr = MaxCompPlugin::presets()[3];
+                    mc->characterV = pr.character; mc->ratioModeV = pr.ratioMode; mc->scHzV = pr.scHz;
+                    mc->amount->setParameter (pr.amount, sendNotification); mc->output->setParameter (pr.output, sendNotification); mc->mix->setParameter (pr.mix, sendNotification);
+                    mc->state.setProperty ("presetName", pr.name, nullptr);
+                }
+            }
             if (auto rv = pc.createNewPlugin (MaxVerbPlugin::xmlTypeName, {}))
             {
                 folder->pluginList.insertPlugin (rv, -1, nullptr);
@@ -4084,10 +4136,19 @@ public:
         mixer.setBounds (mixerVisible ? mixArea : mixArea.translated (0, mixArea.getHeight()));
         shownInspectorHasTracks = hasTracksForInspector();
         const bool showInspector = inspectorVisible && shownInspectorHasTracks;   // no tracks: nothing to inspect, no "Master" strip
-        sideStrip.setVisible (showInspector);
+        // the Smart Inspector (SmartInspector.h, 2026-11-08) has the column; "inspector.smart" off: the old region
+        // inspector over the channel strip
+        const bool smartInsp = Settings::get().getBoolValue ("inspector.smart", true);
+        smartInspector.setVisible (showInspector && smartInsp);
+        sideStrip.setVisible (showInspector && ! smartInsp);
         sideSplit.setVisible (showInspector);
-        regionInspector.setVisible (showInspector);
-        if (showInspector)
+        regionInspector.setVisible (showInspector && ! smartInsp);
+        if (showInspector && smartInsp)
+        {
+            smartInspector.setBounds (r.removeFromLeft (jmax (sideW, 236)));
+            sideSplit.setBounds (r.removeFromLeft (5));
+        }
+        else if (showInspector)
         {
             // the region inspector widens the column while it is open (closed = narrow strip)
             auto colW = regionInspector.isOpen() ? jmax (sideW, (int) RegionInspector::minWidth) : sideW;
@@ -9731,6 +9792,23 @@ private:
     PianoRoll piano;
     GroupLinker groupLinker { project };
     RegionInspector regionInspector { project };
+    SmartInspector smartInspector { project };
+
+    // the Smart Inspector's buttons: the clip it shows is selected first (the commands work on the selection)
+    void smartAction (const String& a, te::Clip* c, Component* origin)
+    {
+        if (c != nullptr && a != "addfx" && a != "openautofx" && a != "readkey") project.getSelection().selectOnly (c);
+        if (a == "addfx")       { if (auto* t = project.masterSelected ? nullptr : project.selectedTrack.get(); t != nullptr || project.masterSelected) showSlotSearch (t, 0, origin); return; }
+        if (a == "readkey")     { smartInspector.readTempoKey (c); return; }
+        if (a == "autofx" || a == "openautofx") { autoFx(); return; }
+        if (a == "stems")       { stemSplit(); return; }
+        if (a == "chords")      { detectChords(); return; }
+        if (a == "tempo")       { smartTempo (false); return; }
+        if (a == "bounce")      { bounceInPlace(); return; }
+        if (a == "comp")        { showCompEditor (c); return; }
+        if (a == "piano" && c != nullptr) { openClip (*c); return; }
+        if (a == "props" && c != nullptr) { showClipProps (*c); return; }
+    }
     SmartControls smart;
     std::unique_ptr<ToolbarRow> toolbar;
     std::unique_ptr<FaderPortDriver> faderPort;
