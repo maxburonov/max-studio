@@ -262,6 +262,7 @@ public:
             muteB.setVisible (false); soloB.setVisible (false); recB.setVisible (false);
         }
         muteB.onColour = P().mute; soloB.onColour = P().solo; recB.onColour = P().rec;
+        soloB.blinkWhenOn = true;
         muteB.onClick = [this] { if (auto t = track()) t->setMute (! t->isMuted (false)); refreshButtons(); };
         soloB.onClick = [this] { if (auto t = track()) t->setSolo (! t->isSolo (false)); refreshButtons(); };
         recB.onClick  = [this] { toggleArm(); };

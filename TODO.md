@@ -377,3 +377,6 @@
    PAST: qolganlari (WORKLOG 2026-11-08 tester A/B/C/D yozuvlari).
 
 178. [ ] 177 dan qolganlar (2026-11-08 07:00): ijro boshlanishida 6 tadan 1 da jim bloklar; nota bo'linishi notalarni o'tkazib yuboradi (tadqiqot); aisong hook osilishi; 60/30 Hz to'liq qayta chizish (CPU); light tema past kontrast; bo'sh lane / ruler o'ng tugma menyusi; qisqartirilgan matnlar (mikser strip, Settings izohi, Quick FX maslahat, browser); qisqa tugma yozuvlari bir xil emas; tooltiplar standart o'chiq; Comp preset oynasi amber qolsinmi - foydalanuvchi javobi kutilmoqda.
+
+179. [x] (2026-11-08 08:25) Solo bosilgan trekda S tugmasi o'chib-yonib turadi (miltillaydi) - [x] kodlandi (FlatButton::blinkWhenOn: 0.55 s yorqin / 0.45 s xira, hamma tugma bir xil fazada; trek header, mikser strip, folder bus).
+180. [x] (2026-11-08 08:25) Global treklar birinchi trek tepasida (Arrange, Markers, Signature/Key, Tempo, Chords). Foydalanuvchi 08:32 da B (ixcham) ni tanladi -> kodlandi (src/GlobalTracks.h, Shift+G).

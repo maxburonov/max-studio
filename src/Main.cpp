@@ -50,7 +50,7 @@ namespace Cmd
         undo, redo, zoomFit, zoomIn, zoomOut, toggleSnap, gridHalf, grid1_4, grid1_8, grid1_16, grid1_32, gridBar,
         toggleTheme, addMarker, selectAll, backupNow, toggleAutoScroll, monoMaster,
         showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
-        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker, toggleFlex, exportMidi, saveTrackTemplate, findTrack, bounceInPlace, collectMedia, goEnd, rewindBar, forwardBar, prevMarker, nextMarker, cutSection, insertSilence, zoomSelection, unsoloAll, unmuteAll, selectFollowing,
+        cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker, toggleFlex, exportMidi, saveTrackTemplate, findTrack, bounceInPlace, collectMedia, goEnd, rewindBar, forwardBar, prevMarker, nextMarker, cutSection, insertSilence, zoomSelection, unsoloAll, unmuteAll, selectFollowing, toggleGlobal,
         shortcutSheet, chordPads, scrollInPlay,
         lastCmd
     };
@@ -1663,6 +1663,25 @@ public:
                             std::cout << "RIPPLE after " << t->getClips()[0]->getPosition().getStart().inSeconds() << std::endl;
                         }
                     Settings::get().setValue ("rippleMode", 0);
+                });
+                // global tracks screenshot: sections, markers, a time-signature change, tempo changes and chords
+                if (shot.contains ("globalshot")) Timer::callAfterDelay (800, [this]
+                {
+                    auto& e = project.getEdit();
+                    Arranger::add (e, 0, 16, "Intro"); Arranger::add (e, 16, 32, "Verse 1"); Arranger::add (e, 48, 16, "Chorus"); Arranger::add (e, 64, 24, "Verse 2");
+                    auto& mm = e.getMarkerManager();
+                    for (auto [b, n] : std::initializer_list<std::pair<double, const char*>> { { 16.0, "Vox in" }, { 32.0, "Drop" }, { 56.0, "Break" }, { 80.0, "Outro" } })
+                        if (auto m = mm.createMarker (-1, e.tempoSequence.toTime (te::BeatPosition::fromBeats (b)), {}, nullptr)) m->setName (n);
+                    auto& ts = e.tempoSequence;
+                    ts.insertTempo (te::BeatPosition::fromBeats (32.0), 140.0, 0.0f);
+                    ts.insertTempo (te::BeatPosition::fromBeats (46.0), 128.0, 1.0f);
+                    ts.insertTempo (te::BeatPosition::fromBeats (48.0), 140.0, 0.0f);
+                    ts.insertTempo (te::BeatPosition::fromBeats (64.0), 146.0, 1.0f);
+                    const char* ch[] = { "Cm", "Ab", "Eb", "Bb", "Cm", "Fm", "Ab", "G7", "Cm", "Ab", "Bb" };
+                    for (int i = 0; i < 11; ++i) Chords::add (e, i * 8.0, 8.0, ch[i]);
+                    project.getSelection().deselectAll();
+                    if (auto t = te::getAudioTracks (e)[1]) t->setSolo (true);
+                    arrange.globalChanged();
                 });
                 if (shot.contains ("arranger")) Timer::callAfterDelay (800, [this, shot]
                 {
@@ -3725,7 +3744,7 @@ public:
         else
             msg << " on the chord track (select an instrument track to get them as MIDI too)";
         setStatus (msg);
-        if (! arrange.showChords) arrange.setShowChords (true);
+        if (! (arrange.showChords && GlobalLanes::isOpen())) arrange.setShowChords (true);
         arrange.repaint();
     }
 
@@ -3765,7 +3784,7 @@ public:
         auto& edit = project.getEdit();
         edit.getUndoManager().beginNewTransaction ("AI song structure");
         setStatus (form < 0 ? AI::Song::detect (edit) : AI::Song::applyForm (edit, form));
-        if (! arrange.showArranger) commands.invokeDirectly (Cmd::toggleArranger, true);
+        if (! (arrange.showArranger && GlobalLanes::isOpen())) arrange.setShowArranger (true);
         arrange.repaint();
     }
 
@@ -7141,7 +7160,7 @@ public:
                 auto players = Players::refreshAll (self.project.getEdit());   // players follow the new chords
                 auto k = self.project.getEdit().state.getProperty ("maxKey").toString();
                 self.top.lcd.keyName = k; self.top.lcd.repaint();
-                if (! self.arrange.showChords) self.arrange.setShowChords (true);
+                if (! (self.arrange.showChords && GlobalLanes::isOpen())) self.arrange.setShowChords (true);
                 self.arrange.chordLane.repaint();
                 self.setStatus (String (n) + " chords found, key " + k + (std::abs (result->tuningCents) >= 10
                                 ? ", tuning " + String (result->tuningCents, 0) + " ct" : String())
@@ -7586,7 +7605,6 @@ public:
         add ("Render Queue...", "File", [this] { showInWindow ("Render Queue", new RenderQueue (project), this); });
         add ("Add to Render Queue", "File", [this] { project.save(); project.waitForWrites(); if (project.hasFile()) { RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); } });
         add ("Spectrum Analyzer (full screen)", "View", [] { SpectrumWindow::show(); });
-        add ("Tempo Track: Top / Bottom", "View", [this] { Settings::get().setValue ("tempoAtBottom", ! Settings::get().getBoolValue ("tempoAtBottom", true)); arrange.setShowTempo (true); });
         add ("Media Browser: Dock Right / Bottom", "View", [this] { Settings::get().setValue ("browserDock", browser.isBottom() ? "right" : "bottom"); resized(); });
         add ("Dropped Loops Follow Tempo & Key (on/off)", "Options", [this] { auto on = ! Settings::get().getBoolValue ("followOnDrop", true); Settings::get().setValue ("followOnDrop", on); setStatus (on ? "Loops follow the project" : "Loops stay as they are"); });
         add ("New Tracks Start with EQ (on/off)", "Options", [this] { auto on = ! Settings::get().getBoolValue ("defaultEqOnNewTracks", true); Settings::get().setValue ("defaultEqOnNewTracks", on); setStatus (on ? "New tracks get the channel EQ" : "New tracks start empty"); });
@@ -7697,6 +7715,7 @@ public:
             case Cmd::importFromProject: info.setInfo (String (juce::CharPointer_UTF8 ("Import from Project\xe2\x80\xa6")), {}, "File", 0); info.addDefaultKeypress ('i', cmdK | sh); break;
             case Cmd::copy:           info.setInfo ("Copy (tracks or clips)", {}, "Edit", 0); info.addDefaultKeypress ('c', cmdK); break;
             case Cmd::paste:          info.setInfo ("Paste", {}, "Edit", 0); info.addDefaultKeypress ('v', cmdK); break;
+            case Cmd::toggleGlobal:   info.setInfo ("Global Tracks", "Arrange, markers, signature, tempo and chords above the first track", "View", 0); info.addDefaultKeypress ('g', sh); info.setTicked (GlobalLanes::isOpen()); break;
             case Cmd::toggleArranger: info.setInfo ("Arranger Track", {}, "View", 0); info.addDefaultKeypress ('a', ModifierKeys::altModifier | ModifierKeys::shiftModifier); info.setTicked (arrange.showArranger); break;
             case Cmd::cut:            info.setInfo ("Cut (marquee range or clips)", {}, "Edit", 0); info.addDefaultKeypress ('x', cmdK); break;
             case Cmd::rippleCycle:    info.setInfo ("Ripple Edit: Off / Per Track / All Tracks", {}, "Edit", 0); info.addDefaultKeypress ('p', alt);
@@ -7717,7 +7736,7 @@ public:
             case Cmd::prevTake:         info.setInfo ("Previous Take", {}, "Item", 0); info.addDefaultKeypress ('t', ModifierKeys::shiftModifier | ctrlX); break;
             case Cmd::explodeTakes:     info.setInfo ("Explode Takes to New Tracks", {}, "Item", 0); break;
             case Cmd::showRouting:      info.setInfo (String (juce::CharPointer_UTF8 ("Routing Matrix\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('r', ModifierKeys::altModifier); break;
-            case Cmd::toggleTempoTrack: info.setInfo ("Tempo & Signature Track", {}, "View", 0); info.addDefaultKeypress ('g', ModifierKeys::altModifier); info.setTicked (arrange.showTempo); break;
+            case Cmd::toggleTempoTrack: info.setInfo ("Tempo Track", {}, "View", 0); info.addDefaultKeypress ('g', ModifierKeys::altModifier); info.setTicked (arrange.showTempo && GlobalLanes::isOpen()); break;
             case Cmd::toggleAutomation: info.setInfo ("Show Automation", {}, "Track", 0); info.addDefaultKeypress ('a', ctrlX); info.setTicked (project.selectedTrack != nullptr && Automation::isShown (*project.selectedTrack)); break;
             case Cmd::showPiano:      info.setInfo ("Piano Roll", {}, "Window", 0); info.addDefaultKeypress (K::F7Key, 0); break;
             case Cmd::showArrange:    info.setInfo ("Arrange", {}, "Window", 0); break;
@@ -7930,7 +7949,7 @@ public:
                 break;
             case Cmd::actionList:       showInWindow ("Action List", new ActionList (commands, importTable()), this, true); break;
             case Cmd::showRouting:      showInWindow ("Routing", new RoutingMatrix (project), this); break;
-            case Cmd::toggleTempoTrack: arrange.setShowTempo (! arrange.showTempo); break;
+            case Cmd::toggleTempoTrack: arrange.setShowTempo (! (arrange.showTempo && GlobalLanes::isOpen())); break;
             case Cmd::trackColour:      arrange.showColourPaletteForSelected(); break;
             case Cmd::closePluginWindows: closeTopPluginWindow(); break;
             case Cmd::copy:             copySelection(); break;
@@ -7944,7 +7963,8 @@ public:
                 break;
             case Cmd::paste:            pasteClipboard(); break;
             case Cmd::cut:              cutSelection(); break;
-            case Cmd::toggleArranger:   arrange.setShowArranger (! arrange.showArranger); break;
+            case Cmd::toggleArranger:   arrange.setShowArranger (! (arrange.showArranger && GlobalLanes::isOpen())); break;
+            case Cmd::toggleGlobal:     arrange.toggleGlobal(); commands.commandStatusChanged(); break;
             case Cmd::rippleCycle:
             {
                 auto m = (rippleMode() + 1) % 3;
@@ -8167,7 +8187,7 @@ public:
             case Cmd::clipOctaveUp:   clipPitch (12, false); break;
             case Cmd::clipOctaveDown: clipPitch (-12, false); break;
             case Cmd::clipPitchReset: clipPitch (0, true); break;
-            case Cmd::toggleChordTrack: arrange.setShowChords (! arrange.showChords); break;
+            case Cmd::toggleChordTrack: arrange.setShowChords (! (arrange.showChords && GlobalLanes::isOpen())); break;
             case Cmd::detectChords:     detectChords(); break;
             case Cmd::nextTransient:    tabToTransient (true); break;
             case Cmd::prevTransient:    tabToTransient (false); break;
@@ -8398,7 +8418,7 @@ public:
                         m.addSubMenu ("Ripple edit  (Option+P)", rp);
                     }
                     break;
-            case 2: add (Cmd::toggleFlex); m.addSeparator(); add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomSelection); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::zoomVIn); add (Cmd::zoomVOut); add (Cmd::toggleAutoScroll); add (Cmd::scrollInPlay); m.addSeparator(); add (Cmd::toggleTheme); break;
+            case 2: add (Cmd::toggleFlex); m.addSeparator(); add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleGlobal); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomSelection); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::zoomVIn); add (Cmd::zoomVOut); add (Cmd::toggleAutoScroll); add (Cmd::scrollInPlay); m.addSeparator(); add (Cmd::toggleTheme); break;
             case 3: add (Cmd::addTrack); add (Cmd::addAudioTrack); add (Cmd::addMidiTrack); add (Cmd::addMarker); m.addSeparator();
                     add (Cmd::findTrack); add (Cmd::saveTrackTemplate);
                     {

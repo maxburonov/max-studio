@@ -12,20 +12,23 @@ class TempoTrack : public Component, private Timer
 public:
     TempoTrack (Project& p, ArrangeView& v) : project (p), view (v) { startTimerHz (10); }
 
-    static constexpr int sigH = 18;
+    // the time signatures have their own lane in the global tracks now (GlobalTracks.h): no strip here
+    int sigH = 0;
 
     void paint (Graphics& g) override
     {
         auto& c = P();
         auto& ts = project.getEdit().tempoSequence;
-        g.fillAll (c.ruler.darker (0.05f));
-        g.setColour (c.line); g.fillRect (0, getHeight() - 1, getWidth(), 1);
-        g.fillRect (0, sigH, getWidth(), 1);
+        const Colour col (0xffff4d8d);       // the tempo lane's colour (GlobalLanes::tempo)
+        g.fillAll (Colour (0xff17171a));
+        g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        if (sigH > 0) { g.setColour (c.line); g.fillRect (0, sigH, getWidth(), 1); }
 
         // time signatures
         g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
         for (auto sig : ts.getTimeSigs())
         {
+            if (sigH <= 0) break;
             auto x = (float) view.secToX (ts.toTime (sig->getStartBeat()).inSeconds());
             if (x > getWidth()) continue;
             g.setColour (c.accent2);
@@ -37,8 +40,6 @@ public:
         // tempo curve
         updateRange();
         auto a = tempoArea();
-        g.setColour (c.line.withAlpha (0.4f));
-        g.fillRect (a.getX(), a.getCentreY(), a.getWidth(), 1);
         Path p;
         for (int x = 0; x <= getWidth(); x += 2)
         {
@@ -46,17 +47,26 @@ public:
             auto y = bpmToY (bpm);
             if (x == 0) p.startNewSubPath ((float) x, y); else p.lineTo ((float) x, y);
         }
-        g.setColour (c.green.withAlpha (0.9f));
-        g.strokePath (p, PathStrokeType (1.6f));
+        {
+            // a soft fill under the line
+            Path fill (p);
+            fill.lineTo ((float) getWidth(), (float) getHeight()); fill.lineTo (0.0f, (float) getHeight()); fill.closeSubPath();
+            g.setGradientFill (ColourGradient (col.withAlpha (0.32f), 0, (float) a.getY(), col.withAlpha (0.02f), 0, (float) getHeight(), false));
+            g.fillPath (fill);
+        }
+        g.setColour (col);
+        g.strokePath (p, PathStrokeType (1.8f));
 
         g.setFont (FontOptions (UI::fs (10.0f)));
         for (int i = 0; i < ts.getNumTempos(); ++i)
         {
             auto pt = pointPos (i);
             bool hot = i == dragIndex || i == hoverIndex;
-            g.setColour (hot ? Colours::white : c.green);
-            g.fillEllipse (pt.x - 3.5f, pt.y - 3.5f, 7.0f, 7.0f);
-            if (pt.x < getWidth() - 40)
+            g.setColour (Colour (0xff17171a)); g.fillEllipse (pt.x - 4.0f, pt.y - 4.0f, 8.0f, 8.0f);
+            g.setColour (hot ? Colours::white : col);
+            g.drawEllipse (pt.x - 3.5f, pt.y - 3.5f, 7.0f, 7.0f, 1.8f);
+            // the value next to a point: when the lane is tall enough, or on the point under the mouse
+            if (pt.x < getWidth() - 40 && (getHeight() >= 56 || hot))
             {
                 g.setColour (c.text2);
                 g.drawText (String (ts.getTempo (i)->getBpm(), 1), Rectangle<float> (pt.x + 5.0f, pt.y - 13.0f, 50.0f, 12.0f), Justification::centredLeft);
@@ -71,9 +81,23 @@ public:
 
         auto hit = pointAt (e.position);
         if (hit >= 0 && e.mods.isPopupMenu()) { showPointMenu (hit); return; }
-        if (e.y < sigH || e.mods.isPopupMenu())
+        if (e.y < sigH)
         {
             showSigMenu (e);
+            return;
+        }
+        if (e.mods.isPopupMenu())
+        {
+            PopupMenu m;
+            const auto beat = snapBeat (e.x);
+            const auto bpm = ts.getBpmAt (ts.toTime (te::BeatPosition::fromBeats (beat)));
+            m.addItem ("Add a tempo change here (" + String (bpm, 1) + " BPM)", [this, beat, bpm]
+            {
+                project.getEdit().getUndoManager().beginNewTransaction ("Tempo");
+                project.getEdit().tempoSequence.insertTempo (te::BeatPosition::fromBeats (beat), bpm, 1.0f);
+                repaint();
+            });
+            m.showMenuAsync (PopupMenu::Options().withMousePosition());
             return;
         }
 
@@ -131,7 +155,7 @@ private:
     double lo = 60, hi = 200;
     bool lockedRange = false;
 
-    Rectangle<int> tempoArea() const { return getLocalBounds().withTrimmedTop (sigH + 5).withTrimmedBottom (5); }
+    Rectangle<int> tempoArea() const { return getLocalBounds().withTrimmedTop (sigH + 6).withTrimmedBottom (6); }
 
     void updateRange()
     {

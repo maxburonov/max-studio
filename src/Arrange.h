@@ -43,6 +43,7 @@ struct ArrangeView : public ChangeBroadcaster
 #include "TempoTrack.h"
 #include "ChordTrack.h"
 #include "Arranger.h"
+#include "GlobalTracks.h"
 #include "Tools.h"
 #include "Warp.h"
 #include "TrackIcons.h"
@@ -155,9 +156,11 @@ public:
             }
         }
 
-        // markers
+        // markers (in the ruler only while the global Markers lane is hidden)
+        const bool markerLane = Settings::get().getBoolValue ("global.open", true) && Settings::get().getBoolValue ("global.markers", true);
         for (auto m : edit.getMarkerManager().getMarkers())
         {
+            if (markerLane) break;
             auto x = (float) view.secToX (m->getPosition().getStart().inSeconds());
             g.setColour (c.accent2);
             Path p; p.addTriangle (x - 4, 18, x + 4, 18, x, 24);
@@ -1269,6 +1272,7 @@ private:
         muteB.setToggleState (track->isMuted (false), dontSendNotification);
         soloB.setToggleState (track->isSolo (false), dontSendNotification);
         muteB.onColour = P().mute; soloB.onColour = P().solo; recB.onColour = P().rec;
+        soloB.blinkWhenOn = true;
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
         {
             bool armed = false;
@@ -3731,8 +3735,20 @@ class ArrangeComponent : public Component,
                          private ScrollBar::Listener
 {
 public:
-    ArrangeComponent (Project& p) : project (p), ruler (p, view), playhead (p, view), tempoTrack (p, view), chordLane (p, view), arrangerLane (p, view)
+    ArrangeComponent (Project& p) : project (p), ruler (p, view), playhead (p, view), tempoTrack (p, view), chordLane (p, view), arrangerLane (p, view),
+                                    markerLane (p, view), sigLane (p, view), globalHeads (p)
     {
+        // the global tracks (GlobalTracks.h): bar, lane names, lanes
+        addAndMakeVisible (globalBar);
+        addChildComponent (globalHeads);
+        addChildComponent (markerLane);
+        addChildComponent (sigLane);
+        globalBar.onChanged = [this] { globalChanged(); };
+        globalHeads.onChanged = [this] { globalChanged(); };
+        showTempo = GlobalLanes::shown (GlobalLanes::tempo);
+        showChords = GlobalLanes::shown (GlobalLanes::chords);
+        showArranger = GlobalLanes::shown (GlobalLanes::arrange);
+        TempoEdit::trackShown = showTempo && GlobalLanes::isOpen();
         addAndMakeVisible (ruler);
         addAndMakeVisible (zoomSliders);
         // Word Stretch on / off (⌘F): stretch markers right on the waveform
@@ -3742,8 +3758,8 @@ public:
         flexB.setToggleState (Settings::get().getBoolValue ("flexView", false), dontSendNotification);
         flexB.setTooltip (String (juce::CharPointer_UTF8 ("Word Stretch (\xe2\x8c\x98" "F): click a word on the waveform and drag it onto the beat - only that word stretches. "
                                                           "A click alone pulls it onto the nearest grid line. Shift = off the grid, double-click a marker = remove.")));
-        flexB.setColour (TextButton::buttonOnColourId, Colour (0xffffa53c));
-        flexB.setColour (TextButton::textColourOnId, Colours::black);
+        flexB.setColour (TextButton::buttonOnColourId, P().accent);
+        flexB.setColour (TextButton::textColourOnId, Colours::white);
         flexB.onClick = [this] { Prefs::S().set ("flexView", flexB.getToggleState()); repaintClips(); };
         addAndMakeVisible (scrollPlayB);
         scrollPlayB.setToggleState (view.scrollInPlay, dontSendNotification);
@@ -3822,32 +3838,7 @@ public:
         g.fillAll (P().lane);
         g.setColour (P().ruler);
         g.fillRect (0, 0, headerW, rulerH);
-        if (! tempoHeader.isEmpty())
-        {
-            g.setColour (P().header);
-            g.fillRect (tempoHeader);
-            g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
-            g.drawText ("Tempo", tempoHeader.reduced (14, 0).withTrimmedTop (18), Justification::centredLeft);
-            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f)));
-            g.drawText ("Signature", tempoHeader.reduced (14, 0).withHeight (18), Justification::centredLeft);
-            g.drawText (String ("click: add  |  Alt-click: delete"), tempoHeader.reduced (14, 0).withTrimmedTop (18), Justification::centredRight);
-            g.setColour (P().line); g.fillRect (tempoHeader.withTop (tempoHeader.getBottom() - 1));
-        }
-        if (! arrangerHeader.isEmpty())
-        {
-            g.setColour (P().header.darker (0.1f)); g.fillRect (arrangerHeader);
-            g.setColour (P().text2); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-            g.drawText ("Arranger", arrangerHeader.reduced (14, 0), Justification::centredLeft);
-            g.setColour (P().line); g.fillRect (arrangerHeader.withTop (arrangerHeader.getBottom() - 1));
-        }
-        if (! chordHeader.isEmpty())
-        {
-            g.setColour (P().header);
-            g.fillRect (chordHeader);
-            g.setColour (P().text); g.setFont (FontOptions (UI::fs (12.0f), Font::bold));
-            g.drawText ("Chords", chordHeader.reduced (14, 0), Justification::centredLeft);
-            g.setColour (P().line); g.fillRect (chordHeader.withTop (chordHeader.getBottom() - 1));
-        }
+        if (globalBottom > 0) { g.setColour (Colour (0xff0a0a0a)); g.fillRect (0, globalBottom - 3, getWidth(), 3); }
         g.setColour (P().line);
         g.fillRect (headerW - 1, 0, 1, getHeight());
     }
@@ -3861,35 +3852,30 @@ public:
         flexB.setBounds (top.removeFromRight (62).reduced (2, 5));
         scrollPlayB.setBounds (top.removeFromRight (30).reduced (2, 5));
         ruler.setBounds (top.withTrimmedRight (2));
-        tempoTrack.setVisible (showTempo);
-        // the tempo / signature lane sits under the tracks by default (View menu: top / bottom)
-        auto tempoBottom = Settings::get().getBoolValue ("tempoAtBottom", true);
+        // the global tracks, above the first track, in a fixed order (design/global_tracks_B.png)
+        {
+            globalBar.headerW = headerW;
+            globalBar.setBounds (r.removeFromTop (GlobalLanes::barH));
+            const bool open = GlobalLanes::isOpen();
+            Component* laneComps[] = { &arrangerLane, &markerLane, &sigLane, &tempoTrack, &chordLane };
+            globalHeads.rows.clear();
+            const int top = r.getY();
+            for (int i = 0; i < GlobalLanes::numLanes; ++i)
+            {
+                const bool on = open && GlobalLanes::shown (i);
+                laneComps[i]->setVisible (on);
+                if (! on) continue;
+                auto lr = r.removeFromTop (GlobalLanes::height (i));
+                globalHeads.rows.push_back ({ i, lr.getY() - top, lr.getHeight() });
+                laneComps[i]->setBounds (lr.withTrimmedLeft (headerW).withTrimmedRight (12));
+            }
+            globalHeads.setVisible (! globalHeads.rows.empty());
+            globalHeads.setBounds (0, top, headerW, r.getY() - top);
+            if (! globalHeads.rows.empty()) r.removeFromTop (3);          // a dark gap before the tracks
+            globalBottom = r.getY();
+            globalHeads.repaint();
+        }
         Rectangle<int> hScrollArea;
-        if (showTempo)
-        {
-            Rectangle<int> tt;
-            if (tempoBottom) { auto block = r.removeFromBottom (64 + 12); hScrollArea = block.removeFromBottom (12); tt = block; }
-            else tt = r.removeFromTop (64);
-            tempoHeader = tt.removeFromLeft (headerW);
-            tempoTrack.setBounds (tt.withTrimmedRight (12));
-        }
-        else tempoHeader = {};
-        arrangerLane.setVisible (showArranger);
-        if (showArranger)
-        {
-            auto ar = r.removeFromTop (26);
-            arrangerHeader = ar.removeFromLeft (headerW);
-            arrangerLane.setBounds (ar.withTrimmedRight (12));
-        }
-        else arrangerHeader = {};
-        chordLane.setVisible (showChords);
-        if (showChords)
-        {
-            auto cr = r.removeFromTop (28);
-            chordHeader = cr.removeFromLeft (headerW);
-            chordLane.setBounds (cr.withTrimmedRight (12));
-        }
-        else chordHeader = {};
         vScroll.setBounds (r.removeFromRight (12));
         if (hScrollArea.isEmpty()) hScrollArea = r.removeFromBottom (12);
         hScroll.setBounds (hScrollArea.withTrimmedLeft (headerW).withTrimmedRight (hScrollArea.getBottom() > r.getBottom() ? 12 : 0));
@@ -4186,20 +4172,35 @@ private:
 public:
     ChordLane chordLane;
     ArrangerLane arrangerLane;
+    MarkerLane markerLane;
+    SignatureLane sigLane;
+    GlobalBar globalBar;
+    GlobalHeads globalHeads;
+    int globalBottom = 0;
+    // a lane switched on from a menu or a command: on, and the global tracks open
+    void setGlobalLane (int lane, bool b) { GlobalLanes::setShown (lane, b); if (b) GlobalLanes::setOpen (true); globalChanged(); }
+    void toggleGlobal() { GlobalLanes::setOpen (! GlobalLanes::isOpen()); globalChanged(); }
+    void globalChanged()
+    {
+        showTempo = GlobalLanes::shown (GlobalLanes::tempo);
+        showChords = GlobalLanes::shown (GlobalLanes::chords);
+        showArranger = GlobalLanes::shown (GlobalLanes::arrange);
+        TempoEdit::trackShown = showTempo && GlobalLanes::isOpen();
+        ruler.repaint(); globalBar.repaint();
+        resized(); repaint();
+    }
     bool showArranger = false;
-    void setShowArranger (bool b) { showArranger = b; resized(); repaint(); }
-private:
-    Rectangle<int> tempoHeader, chordHeader, arrangerHeader;
+    void setShowArranger (bool b) { setGlobalLane (GlobalLanes::arrange, b); }
 public:
     bool showTempo = false;
-    void setShowTempo (bool b) { showTempo = b; TempoEdit::trackShown = b; resized(); repaint(); }
+    void setShowTempo (bool b) { setGlobalLane (GlobalLanes::tempo, b); }
     void showColourPaletteForSelected()
     {
         for (auto* h : headers)
             if (h->getTrack() == project.selectedTrack.get()) { h->showPalette(); return; }
     }
     bool showChords = false;
-    void setShowChords (bool b) { showChords = b; resized(); repaint(); }
+    void setShowChords (bool b) { setGlobalLane (GlobalLanes::chords, b); }
     // (Quick Look picture) where the tracks end, in this component: below the last one there is only empty space
     int tracksBottom() const { return laneArea.getY() + totalHeight - view.scrollY; }
     int lanesLeft() const    { return laneArea.getX(); }

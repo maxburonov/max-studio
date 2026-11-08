@@ -23,6 +23,7 @@ public:
         pan.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder bus pan"); };
         pan.onValueChange = [this] { if (auto v = vol()) if (std::abs (v->getPan() - (float) pan.getValue()) > 0.005f) v->setPan ((float) pan.getValue()); };
         for (auto* b : { &muteB, &soloB }) { b->setClickingTogglesState (false); addAndMakeVisible (*b); }
+        muteB.onColour = P().mute; soloB.onColour = P().solo; soloB.blinkWhenOn = true;
         muteB.setTooltip ("Mute the folder bus"); soloB.setTooltip ("Solo the folder bus");
         muteB.onClick = [this] { if (folder != nullptr) { project.getEdit().getUndoManager().beginNewTransaction ("Mute"); folder->setMute (! folder->isMuted (false)); } };
         soloB.onClick = [this] { if (folder != nullptr) { project.getEdit().getUndoManager().beginNewTransaction ("Solo"); folder->setSolo (! folder->isSolo (false)); } };
@@ -57,7 +58,7 @@ private:
     Project& project;
     te::Track::Ptr folder;             // (the strip is rebuilt when the folder is deleted)
     Slider fader, pan;
-    TextButton muteB { "M" }, soloB { "S" };
+    UI::FlatButton muteB { "M" }, soloB { "S" };
 
     te::VolumeAndPanPlugin* vol() const { auto f = dynamic_cast<te::FolderTrack*> (folder.get()); return f != nullptr ? f->getVolumePlugin() : nullptr; }
     void sync()
@@ -69,8 +70,8 @@ private:
         }
         if (folder != nullptr)
         {
-            muteB.setColour (TextButton::buttonColourId, folder->isMuted (false) ? P().mute : P().bg2);
-            soloB.setColour (TextButton::buttonColourId, folder->isSolo (false) ? P().solo : P().bg2);
+            muteB.setToggleState (folder->isMuted (false), dontSendNotification);
+            soloB.setToggleState (folder->isSolo (false), dontSendNotification);
         }
     }
     void timerCallback() override { sync(); }

@@ -429,8 +429,8 @@ public:
         auto& c = P();
         auto& edit = project.getEdit();
         auto& ts = edit.tempoSequence;
-        g.fillAll (c.ruler.darker (0.08f));
-        g.setColour (c.line); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        g.fillAll (Colour (0xff17171a));
+        g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
         auto l = Chords::list (edit, false);
         if (! l.isValid() || l.getNumChildren() == 0)
         {
@@ -450,8 +450,8 @@ public:
             auto name = ch[Chords::nameID].toString();
             int root = -1, q = 0, bass = -1;
             ChordAI::parseChord (name.toStdString(), root, q, bass);
-            // colour by sound: major green, minor blue, 7ths amber, dim / sus grey-violet
-            auto col = q == 1 || q == 4 ? Colour (0xff7a8cff) : q == 2 || q == 3 ? Colour (0xffe0b25a) : q >= 5 ? Colour (0xffb59ad8) : Colour (0xff6fd3a8);
+            // the chord lane's blue, a shade per sound: major blue, minor indigo, 7ths sky, dim / sus violet
+            auto col = q == 1 || q == 4 ? Colour (0xff6f6bff) : q == 2 || q == 3 ? Colour (0xff22b8ff) : q >= 5 ? Colour (0xffb06bff) : Colour (0xff4f8dff);
             const float conf = ch.hasProperty (Chords::confID) ? (float) (double) ch[Chords::confID] : 1.0f;
             const bool unsure = conf < 0.55f;
             g.setColour (col.withAlpha ((i == selected ? 0.55f : 0.32f) * (unsure ? 0.55f : 1.0f)));

@@ -1208,14 +1208,20 @@ namespace UI
         Colour onColour;
         bool useAccentWhenOn = true;
         bool quiet = false;      // off: no box of its own (it sits in a group the parent paints)
+        bool blinkWhenOn = false;   // Solo: while on it pulses (bright / dim, every button in step), so a forgotten solo is seen
 
         void buttonStateChanged() override { hover.set (isOver()); TextButton::buttonStateChanged(); }
 
+        // the phase every blinking button shares: 0.55 s bright, 0.45 s dim
+        static bool blinkBright() { return Time::getMillisecondCounter() % 1000 < 550; }
+
         void paintButton (Graphics& g, bool over, bool down) override
         {
+            blink.check();
             auto r = getLocalBounds().toFloat().reduced (0.5f);
             auto on = getToggleState();
             Colour bg = on ? (onColour.isTransparent() ? P().accent : onColour) : P().bg3;
+            if (on && blinkWhenOn && ! blinkBright()) bg = bg.interpolatedWith (P().bg3, 0.6f);
             if (quiet && ! on)
             {
                 if (over || down) { g.setColour (Colours::white.withAlpha (down ? 0.16f : 0.09f)); g.fillRoundedRectangle (r.reduced (1.0f), 4.0f); }
@@ -1236,6 +1242,20 @@ namespace UI
         }
     private:
         Glide hover { *this };
+        // repaints at the blink's edges, only while it is on (no timer at all for the other buttons)
+        struct Blink : private Timer
+        {
+            Blink (FlatButton& b) : owner (b) {}
+            void check() { const bool want = owner.blinkWhenOn && owner.getToggleState() && owner.isShowing(); if (want != isTimerRunning()) { if (want) startTimer (50); else stopTimer(); } }
+            FlatButton& owner;
+            bool last = true;
+            void timerCallback() override
+            {
+                if (! (owner.blinkWhenOn && owner.getToggleState())) { stopTimer(); owner.repaint(); return; }
+                const bool now = FlatButton::blinkBright();
+                if (now != last) { last = now; owner.repaint(); }
+            }
+        } blink { *this };
     };
 }
 

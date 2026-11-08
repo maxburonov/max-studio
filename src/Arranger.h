@@ -20,12 +20,12 @@ namespace Arranger
     inline Colour colourFor (const String& name)
     {
         auto n = name.toLowerCase();
-        if (n.contains ("intro"))  return Colour (0xff5b8cff);
-        if (n.contains ("verse") || n.contains ("kuplet")) return Colour (0xff48c25a);
+        if (n.contains ("intro"))  return Colour (0xff7c5cff);
+        if (n.contains ("verse") || n.contains ("kuplet")) return Colour (0xff4f8dff);
         if (n.contains ("pre"))    return Colour (0xff2db7cc);
-        if (n.contains ("chorus") || n.contains ("naqarot") || n.contains ("hook") || n.contains ("drop")) return Colour (0xffe85d86);
+        if (n.contains ("chorus") || n.contains ("naqarot") || n.contains ("hook") || n.contains ("drop")) return Colour (0xffff4d8d);
         if (n.contains ("bridge")) return Colour (0xff9d6be8);
-        if (n.contains ("break"))  return Colour (0xffe2c341);
+        if (n.contains ("break"))  return Colour (0xff22d3ee);
         if (n.contains ("outro"))  return Colour (0xffff7a45);
         return Colour (0xff8a8f99);
     }
@@ -260,8 +260,8 @@ public:
     {
         auto& c = P();
         auto& ed = project.getEdit();
-        g.fillAll (c.ruler.darker (0.12f));
-        g.setColour (c.line); g.fillRect (0, getHeight() - 1, getWidth(), 1);
+        g.fillAll (Colour (0xff17171a));
+        g.setColour (Colour (0xff0c0c0c)); g.fillRect (0, getHeight() - 1, getWidth(), 1);
         auto l = Arranger::list (ed, false);
         if (! l.isValid() || l.getNumChildren() == 0)
         {
