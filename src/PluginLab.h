@@ -196,8 +196,9 @@ namespace PluginLab
     //   sweep=Name:v1;v2;v3 : one setting per value of a knob (shown value, or 0..1 with a trailing n), the others as set
     //   asis        : keep the plugin's own dry / wet (no "fully wet") - how it sounds when it is just put on a track
     //   sweepall    : every parameter on its own (switches: every step; knobs: 0, .25, .5, .75, 1), the others at default
+    //   realtime    : run in real time (a plugin that gives silence when rendered faster than real time)
     //   extra       : also run every Plugin Lab/_extra/*.wav (identification signals) -> x_<name>.wav in each setting's folder
-    struct Options { std::vector<std::pair<String, String>> sets; StringArray steps; std::vector<std::pair<String, StringArray>> sweeps; bool asIs = false, sweepAll = false, extra = false; };
+    struct Options { std::vector<std::pair<String, String>> sets; StringArray steps; std::vector<std::pair<String, StringArray>> sweeps; bool asIs = false, sweepAll = false, extra = false, realtime = false; };
     inline Options parseOptions (const StringArray& parts)
     {
         Options o;
@@ -208,6 +209,7 @@ namespace PluginLab
                 if (item.equalsIgnoreCase ("asis")) { o.asIs = true; continue; }
                 if (item.equalsIgnoreCase ("sweepall")) { o.sweepAll = true; continue; }
                 if (item.equalsIgnoreCase ("extra")) { o.extra = true; continue; }
+                if (item.equalsIgnoreCase ("realtime")) { o.realtime = true; continue; }
                 if (item.startsWithIgnoreCase ("sweep="))
                 {
                     const auto body = item.fromFirstOccurrenceOf ("=", false, false);
@@ -226,6 +228,14 @@ namespace PluginLab
     {
         auto a = paramName.toLowerCase().removeCharacters (" -_"), b = key.toLowerCase().removeCharacters (" -_");
         return a.isNotEmpty() && b.isNotEmpty() && (a.contains (b) || b.contains (a));
+    }
+    // the parameter a request names: an exact name first ("Release" must not take "Auto Release"), else one containing it
+    inline AudioProcessorParameter* paramFor (AudioProcessor& p, const String& key)
+    {
+        const auto k = key.toLowerCase().removeCharacters (" -_");
+        for (auto* prm : p.getParameters()) if (prm->getName (64).toLowerCase().removeCharacters (" -_") == k) return prm;
+        for (auto* prm : p.getParameters()) if (nameMatches (prm->getName (64), key)) return prm;
+        return nullptr;
     }
     // a parameter to the value it should show: the normalised value whose text is closest (or n = normalised)
     inline String setByText (AudioProcessorParameter& prm, const String& want)
@@ -262,7 +272,7 @@ namespace PluginLab
         lay.inputBuses.add (AudioChannelSet::stereo()); lay.outputBuses.add (AudioChannelSet::stereo());
         inst->setBusesLayout (lay);
         // offline (exact, every block waited for), except DSP-card plugins: those are run in real time
-        paced = dspCard;
+        paced = dspCard || opt.realtime;        // realtime: a plugin that stays silent offline (some do, in a trial)
         inst->setNonRealtime (! paced);
         inst->setRateAndBufferSizeDetails (sr, block);
         inst->prepareToPlay (sr, block);
@@ -314,12 +324,8 @@ namespace PluginLab
         {
             std::vector<Config> sw;
             for (auto& [key, values] : opt.sweeps)
-                for (auto* prm : inst->getParameters())
-                    if (nameMatches (prm->getName (64), key))
-                    {
-                        for (auto v : values) if (v.trim().isNotEmpty()) sw.push_back ({ prm->getName (40), prm, -1, {}, v.trim() });
-                        break;
-                    }
+                if (auto* prm = paramFor (*inst, key))
+                    for (auto v : values) if (v.trim().isNotEmpty()) sw.push_back ({ prm->getName (40), prm, -1, {}, v.trim() });
             if (opt.sweepAll)
                 for (auto* prm : inst->getParameters())
                 {
@@ -328,7 +334,7 @@ namespace PluginLab
                         || n.contains ("audition") || n.contains (" pan") || n.endsWith ("pan") || n.contains ("ui ") || n.contains ("zoom")) continue;
                     if (! prm->isAutomatable()) continue;
                     bool asked = false;
-                    for (auto& [key, values] : opt.sweeps) if (nameMatches (prm->getName (64), key)) asked = true;
+                    for (auto& [key, values] : opt.sweeps) if (paramFor (*inst, key) == prm) asked = true;
                     if (asked) continue;
                     const int steps = prm->getNumSteps();
                     if (steps >= 2 && steps <= 12)
@@ -340,7 +346,7 @@ namespace PluginLab
         }
         const size_t cap = opt.sweeps.empty() && ! opt.sweepAll ? 16u : 400u;
         if (configs.size() > cap) configs.resize (cap);        // a plugin with many switches: the first settings
-        if (paced && configs.size() > (opt.steps.isEmpty() ? 6u : 16u)) configs.resize (opt.steps.isEmpty() ? 6 : 16);   // (real time is slow)
+        if (dspCard && configs.size() > (opt.steps.isEmpty() ? 6u : 16u)) configs.resize (opt.steps.isEmpty() ? 6 : 16);   // (real time is slow)
         int done = 0;
         AudioBuffer<float> firstVoice;
         // every setting on a fresh instance: some plugins keep the last setting's values through setStateInformation
@@ -383,8 +389,7 @@ namespace PluginLab
             if (! opt.asIs) makeFullyWet (*cur, notes);
             else notes.add ("dry / wet as the plugin has them (asis)");
             for (auto& [key, val] : opt.sets)
-                for (auto* prm : cur->getParameters())
-                    if (nameMatches (prm->getName (64), key)) { notes.add ("set " + prm->getName (64) + " = " + setByText (*prm, val) + " (asked)"); break; }
+                if (auto* prm = paramFor (*cur, key)) notes.add ("set " + prm->getName (64) + " = " + setByText (*prm, val) + " (asked)");
             String folderName = again ? "default again" : idx[ci].set.empty() ? "default" : c.name;
             for (auto& [pi, v] : idx[ci].set) if (auto* prm = at (*cur, pi)) { prm->setValueNotifyingHost (v); notes.add ("set " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " (driven)"); }
             if (cprm != nullptr && c.step < 0)
@@ -468,7 +473,7 @@ namespace PluginLab
     }
 
     // find a plugin by (part of) its name: the known list first (VST3 before AU), else the plugin file itself
-    inline std::optional<PluginDescription> find (te::Engine& engine, const String& name)
+    inline std::optional<PluginDescription> find (te::Engine& engine, const String& name, const String& onlyFormat = {})
     {
         std::optional<PluginDescription> best;
         auto score = [&] (const PluginDescription& d)        // exact name > starts with > contains; VST3 > AU
@@ -483,7 +488,8 @@ namespace PluginLab
             return false;
         };
         for (auto& d : engine.getPluginManager().knownPluginList.getTypes())
-            if ((d.name.containsIgnoreCase (name) || File (d.fileOrIdentifier).getFileNameWithoutExtension().equalsIgnoreCase (name)) && ! d.isInstrument && openable (d))
+            if ((d.name.containsIgnoreCase (name) || File (d.fileOrIdentifier).getFileNameWithoutExtension().equalsIgnoreCase (name)) && ! d.isInstrument && openable (d)
+                && (onlyFormat.isEmpty() || d.pluginFormatName == onlyFormat))
                 if (! best || score (d) > score (*best)) best = d;
         if (best) return best;
         // not scanned yet: open the plugin file itself (VST3 folder first, then Audio Units)
@@ -492,7 +498,7 @@ namespace PluginLab
         for (auto& pl : places)
             for (auto* fmt : engine.getPluginManager().pluginFormatManager.getFormats())
             {
-                if (fmt->getName() != pl.first) continue;
+                if (fmt->getName() != pl.first || (onlyFormat.isNotEmpty() && onlyFormat != pl.first)) continue;
                 auto parts = StringArray::fromTokens (pl.second, "|", "");
                 Array<File> hits;
                 for (auto& f : File (parts[0]).findChildFiles (File::findFilesAndDirectories, false, parts[1]))
@@ -542,10 +548,18 @@ namespace PluginLab
             const auto opt = parseOptions (parts);
             auto d = find (engine, parts[0].trim());
             if (! d) { log.add (parts[0].trim() + ": not found"); continue; }
-            log.add (measure (engine, *d, voiceFile, [&] (float p, const String& what)
+            auto result = measure (engine, *d, voiceFile, [&] (float p, const String& what)
             {
                 job.set (((float) i + p) / (float) names.size(), what);
-            }, opt));
+            }, opt);
+            // a VST3 that will not open (SSL autoBUS, 2026-11-08: "Unable to load VST-3 plug-in file"): its Audio Unit
+            if (result.startsWith ("could not open") && d->pluginFormatName == "VST3")
+                if (auto au = find (engine, parts[0].trim(), "AudioUnit"))
+                    result = result + " -> AU: " + measure (engine, *au, voiceFile, [&] (float p, const String& what)
+                    {
+                        job.set (((float) i + p) / (float) names.size(), what);
+                    }, opt);
+            log.add (result);
             // written after every plugin: if one plugin crashes the app, the finished ones are kept
             labFolder().getChildFile ("report.txt").replaceWithText (log.joinIntoString ("\n"));
         }
@@ -570,8 +584,9 @@ namespace PluginLab
             }
             // a request written for a newer build (it uses options an older one does not know) waits as request.after-build-N.txt
             {
-                // (-4: also names folders by the settings asked for; -5: the "extra" signals; an older build must not take these)
-                for (auto name : { "request.after-build-4.txt", "request.after-build-5.txt" })
+                // (-4: also names folders by the settings asked for; -5: the "extra" signals; -6: exact parameter names first,
+                // "realtime"; an older build must not take these)
+                for (auto name : { "request.after-build-4.txt", "request.after-build-5.txt", "request.after-build-6.txt" })
                 {
                     auto later = labFolder().getChildFile (name);
                     if (later.existsAsFile() && ! labFolder().getChildFile ("request.txt").existsAsFile()) later.moveFileTo (labFolder().getChildFile ("request.txt"));

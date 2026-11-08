@@ -1107,3 +1107,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 14:11: Foydalanuvchi: glue qilsam shunday holat (skrinshot: yopishtirilgan vokal klipida pastki kanal bo'sh, waveform kichik) (TODO 194).
 - 2026-11-08 14:14: Foydalanuvchi: Max Breath'ni kuchaytirish uchun yangi ovozlar tayyorladim, plagin ba'zan adashyapti (TODO 195).
 - 2026-11-08 14:25: Glue tuzatildi (194). 'test for breath' (10 vokal) tahlili boshlandi (195): PEKI +3 va QURALAY -12 versiyalarida nafaslar allaqachon olib tashlangan (raqamli jimlik) - u yerda kam topilishi to'g'ri.
+- 2026-11-08 14:30: Foydalanuvchi: Bounce in place'ni ham tekshir, u ham shunday bo'lishi mumkin (TODO 196).
+- 2026-11-08 14:33: Foydalanuvchi bounce testini to'xtatdi: Breath Review testida xato bor - ba'zi belgilangan joylarga so'zlar ham kirgan, testda buni tuzatish imkonini qo'sh (to'lqinda haqiqiy nafas oralig'ini belgilash).
+- 2026-11-08 14:35: Foydalanuvchi: build qildim, Plugin Lab ishlaganini tekshir. 14:50: tekshirildi (TODO 193 izohi), Plugin Lab tuzatildi, 2-bosqich so'rovi yozildi; bounce tekshirildi - xato yo'q (196).

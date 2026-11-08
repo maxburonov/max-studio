@@ -1762,6 +1762,33 @@ public:
                                   << " (source " << String (Decibels::gainToDecibels (b.getRMSLevel (0, 0, b.getNumSamples())), 1) << " dB)" << std::endl;
                     }
                 });
+                // a mono vocal bounced in place (2026-11-08: checked after the glue came out on the left only)
+                if (shot.contains ("bouncemono")) Timer::callAfterDelay (1500, [this]
+                {
+                    static bool ran = false; if (ran) return; ran = true;
+                    auto& e = project.getEdit();
+                    const double sr = 44100;
+                    AudioBuffer<float> b (1, (int) (sr * 4)); b.clear();
+                    for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, (float) (0.3 * std::sin (MathConstants<double>::twoPi * 220.0 * i / sr)));
+                    File f ("/tmp/mshome/mono bounce.wav"); f.getParentDirectory().createDirectory(); f.deleteFile();
+                    { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 1, 24, {}, 0)); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    t->setName ("Mono src");
+                    auto c = t->insertWaveClip ("vox", f, { { te::TimePosition::fromSeconds (1.0), te::TimeDuration::fromSeconds (4.0) }, {} }, false);
+                    auto& sel = project.getSelection(); sel.deselectAll(); sel.selectOnly (c.get());
+                    auto* bt = bounceInPlace();
+                    std::cout << "BOUNCEMONO status " << statusMessage << std::endl;
+                    if (auto at = dynamic_cast<te::AudioTrack*> (bt))
+                        for (auto cl : at->getClips()) if (auto w = dynamic_cast<te::WaveAudioClip*> (cl))
+                        {
+                            AudioFormatManager fm; fm.registerBasicFormats();
+                            std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (w->getOriginalFile()));
+                            if (r == nullptr) { std::cout << "BOUNCEMONO cannot read" << std::endl; continue; }
+                            AudioBuffer<float> o ((int) r->numChannels, (int) r->lengthInSamples); r->read (&o, 0, o.getNumSamples(), 0, true, true);
+                            String rms; for (int ch = 0; ch < o.getNumChannels(); ++ch) rms << " ch" << ch << " " << String (Decibels::gainToDecibels (o.getRMSLevel (ch, 0, o.getNumSamples())), 1) << " dB";
+                            std::cout << "BOUNCEMONO result " << (int) r->numChannels << " ch," << rms << " (source " << String (Decibels::gainToDecibels (b.getRMSLevel (0, 0, b.getNumSamples())), 1) << " dB)" << std::endl;
+                        }
+                });
                 if (shot.contains ("gluetest")) MessageManager::callAsync ([this]
                 {
                     static bool ran = false; if (ran) return; ran = true;
