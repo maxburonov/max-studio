@@ -50,6 +50,7 @@ namespace maxdsp
         static constexpr int historySize = 1200;
         std::atomic<float> history[historySize] {};             // applied gain, dB (the lowest in the 10 ms)
         std::atomic<float> historyPeak[historySize] {};         // the signal's peak before the gain, dB
+        std::atomic<float> historyLevel[historySize] {};        // its mean level (RMS) before the gain, dB - the same measure as voiceDb
         std::atomic<float> historyMask[historySize] {};         // 1 = a breath
         std::atomic<int> historyPos { 0 };
 
@@ -74,7 +75,7 @@ namespace maxdsp
         void addToHistogram (std::vector<double>& h, double db);
         double percentile (const std::vector<double>& h, double q, double empty = -100.0) const;
         double voiceWeight() const;
-        int historyStep = 441, historyCount = 0; double historyMin = 0.0, historyPk = 0.0, historyMk = 0.0;
+        int historyStep = 441, historyCount = 0; double historyMin = 0.0, historyPk = 0.0, historyMk = 0.0, historySq = 0.0;
         bool outBreath = false; double outBreathMin = 0.0, cutSum = 0.0; int cutCount = 0;
 
         void analyseFrame();

@@ -35,10 +35,10 @@ namespace maxdsp
         voiceLevel = -100.0; floorLevel = -90.0; voiceSeen = false;
         voiceHist.assign (260, 0.0); floorHist.assign (260, 0.0);
         runStart = lastCandEnd = lastWritten = -1; runFrames = gapFrames = 0; runLevelSum = 0; runConfirmed = false;
-        smoothGain = 1.0; smoothMask = 0.0; hpX = hpY = 0.0; historyCount = 0; historyMin = 0.0; historyPk = 0.0; historyMk = 0.0;
+        smoothGain = 1.0; smoothMask = 0.0; hpX = hpY = 0.0; historyCount = 0; historyMin = 0.0; historyPk = 0.0; historyMk = 0.0; historySq = 0.0;
         outBreath = false; outBreathMin = 0.0; cutSum = 0.0; cutCount = 0;
         breathsFound = 0; avgCutDb = 0.0f; learned = false;
-        for (int i = 0; i < historySize; ++i) { history[i] = 0.0f; historyPeak[i] = -100.0f; historyMask[i] = 0.0f; }
+        for (int i = 0; i < historySize; ++i) { history[i] = 0.0f; historyPeak[i] = -100.0f; historyLevel[i] = -120.0f; historyMask[i] = 0.0f; }
     }
 
     void BreathControl::writeTarget (long long from, long long to, double g, double m)
@@ -211,6 +211,7 @@ namespace maxdsp
             const double gDbNow = 20.0 * std::log10 (std::max (smoothGain, 1e-6));
             historyMin = std::min (historyMin, gDbNow);
             historyPk = std::max (historyPk, std::max (std::abs (ol), std::abs (orr)));
+            historySq += 0.5 * (ol * ol + orr * orr);
             historyMk = std::max (historyMk, smoothMask);
             // each breath heard: its deepest cut, for the mean
             if (smoothMask > 0.5) { if (! outBreath) { outBreath = true; outBreathMin = 0.0; } outBreathMin = std::min (outBreathMin, gDbNow); }
@@ -220,9 +221,10 @@ namespace maxdsp
                 const int p = historyPos.load();
                 history[p].store ((float) historyMin);
                 historyPeak[p].store ((float) (20.0 * std::log10 (std::max (historyPk, 1e-5))));
+                historyLevel[p].store ((float) (10.0 * std::log10 (historySq / historyStep + 1e-12)));
                 historyMask[p].store ((float) historyMk);
                 historyPos.store ((p + 1) % historySize);
-                historyCount = 0; historyMin = 0.0; historyPk = 0.0; historyMk = 0.0;
+                historyCount = 0; historyMin = 0.0; historyPk = 0.0; historyMk = 0.0; historySq = 0.0;
             }
         }
         for (int c2 = 2; c2 < numChannels; ++c2) for (int i = 0; i < numSamples; ++i) ch[c2][i] = 0.0f;

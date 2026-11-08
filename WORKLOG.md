@@ -1094,3 +1094,11 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 13:14: Foydalanuvchi: Glow dizaynini tasdiqladi; chiqish signalini avtomatik tuzatadigan tugma (ovoz balandligi kompensatsiyasi) ham qo'shilsin.
 - 2026-11-08 13:30: Max Breath tuzatildi (189, mustaqil tester 2 marta tekshirdi), Max Glow yangi oynasi kodda (190).
 - 2026-11-08 13:27: Foydalanuvchi: Windows VST3 plagin bersam, xarakter/funksiyalarini o'rganib shu asosda Max plagin yasay olasanmi? (TODO 191)
+- 2026-11-08 13:31: Foydalanuvchi: VST'ni senga jo'natsamchi? (TODO 191: fayl kelsa - metama'lumot o'qiladi, xarakter Windows'dagi renderlar orqali o'lchanadi)
+- 2026-11-08 13:35: Foydalanuvchi: Plugin Lab'dagi eski plaginlarni o'chirdi, yangi 'test windows' papka tashladi (Slate VBC x4, VTM, FG-X).
+- 2026-11-08 13:37: Foydalanuvchi: iLok kerak emas, o'zing o'qib ko'r (plagin DLL'larini). Javob: litsenziyasi chetlab o'tilgan nusxani ishga tushirmayman va ichini ochmayman (disassembly); o'lchov yoki ochiq ma'lumot asosida o'z modelimiz taklif qilindi.
+- 2026-11-08 13:41: Foydalanuvchi: litsenziya yo'q, trial olsam bo'ladimi yoki Windows topaymi? Javob: Slate/SSL Complete Access 14 kunlik trial (Mac va Windows) - litsenziyali, Mac'da Plugin Lab'da o'lchanadi; trial boshlanishidan oldin test to'plami tayyorlanadi.
+- 2026-11-08 13:42: Foydalanuvchi: Max Breath ancha yaxshi ishlayapti; dizaynini Fresh Air'dan ilhomlanib qayta qil, avval PNG (TODO 192).
+- 2026-11-08 13:45: Foydalanuvchi (Breath maketi): o'ngdagi 'AVG CUT / BREATHS' joyi shart emas; analizatorni ham o'zgartirib ko'r.
+- 2026-11-08 13:46: Foydalanuvchi: Breath maketi (2-variant, yangi analizator) - 'zo'r'. Kodga o'tkazilmoqda.
+- 2026-11-08 13:58: Max Breath yangi oynasi kodda (192). Testlar 0 xato, maxdsp 8315 assert, clang toza.
