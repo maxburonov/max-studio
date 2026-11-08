@@ -1905,7 +1905,7 @@ private:
             }
         }
         cLblIns = r.removeFromTop (11);   // small section names, as on Logic's inspector strip
-        cLblInsText = TrackHelpers::isInstrumentTrack (*currentTrack) ? "Instrument / Audio FX" : "Audio FX";
+        cLblInsText = TrackHelpers::isInstrumentTrack (*currentTrack) ? "Inst / FX" : "Audio FX";
         bypassAllB.setVisible (TrackHelpers::hasFx (currentTrack->pluginList));
         bypassAllB.setBounds (cLblIns.withLeft (cLblIns.getRight() - 16).withSizeKeepingCentre (16, 15));
         refreshBypassAll();

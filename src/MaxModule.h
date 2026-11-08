@@ -337,14 +337,22 @@ namespace MaxModule
 
         void timerCallback() override
         {
-            for (auto& k : knobs) { k->s.step (fracOf (*k), 0.3f); k->hover.step (mousePos.getDistanceFrom (k->area.getCentre()) < k->area.getWidth() * 0.5f + 12.0f ? 1.0f : 0.0f, 0.3f); }
-            for (auto& b : buttons) { b->s.step (b->lit() ? 1.0f : 0.0f, 0.3f); b->hover.step (b->r.contains (mousePos) ? 1.0f : 0.0f, 0.3f); }
-            for (auto& s : segments) s->s.step ((float) jmax (0, s->get()), 0.3f);
+            bool moving = false;
+            for (auto& k : knobs) { moving |= k->s.step (fracOf (*k), 0.3f); moving |= k->hover.step (mousePos.getDistanceFrom (k->area.getCentre()) < k->area.getWidth() * 0.5f + 12.0f ? 1.0f : 0.0f, 0.3f); }
+            for (auto& b : buttons) { moving |= b->s.step (b->lit() ? 1.0f : 0.0f, 0.3f); moving |= b->hover.step (b->r.contains (mousePos) ? 1.0f : 0.0f, 0.3f); }
+            for (auto& s : segments) moving |= s->s.step ((float) jmax (0, s->get()), 0.3f);
             const std::pair<int, Rectangle<float>> hv[] = { { 1, prevB }, { 2, nextB }, { 3, presetB }, { 5, abB }, { 6, undoB }, { 7, redoB }, { 8, powerB } };
-            for (auto& [id, r] : hv) hovers[id].step (r.contains (mousePos) ? 1.0f : 0.0f, 0.3f);
+            for (auto& [id, r] : hv) moving |= hovers[id].step (r.contains (mousePos) ? 1.0f : 0.0f, 0.3f);
             tick();
-            repaint();
+            // the whole window only while something moves or the state changed; else just the live display
+            // (the whole editor was repainted 30 times a second, at rest too)
+            const auto h = UI::treeHash (plugin.state) * 31 + (plugin.isEnabled() ? 1 : 0);
+            if (moving || h != stateHash) { stateHash = h; repaint(); }
+            else if (! liveArea().isEmpty()) repaint (liveArea().getSmallestIntegerContainer());
         }
+        // the part that changes by itself (a meter, a display): repainted every frame
+        virtual Rectangle<float> liveArea() const { return {}; }
+        int64 stateHash = 0;
 
         void switchAB() { MaxAB::switchTo (plugin, (int) plugin.state.getProperty ("abSlot", 0) == 0 ? 1 : 0, abSkip); }
     };

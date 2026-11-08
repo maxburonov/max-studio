@@ -817,6 +817,7 @@ private:
     MaxVerbPlugin& plugin;
     bool advanced = false;
     Rectangle<float> display { 201, 57, 299, 99 }, echoR { 531, 71, 65, 33 }, gateR { 605, 71, 65, 33 };
+    Rectangle<float> liveArea() const override { return display.expanded (4.0f); }
     Rectangle<float> gateRateR, gateRandomR;
     Array<Rectangle<float>> gateSteps;
     bool draggingSteps = false;

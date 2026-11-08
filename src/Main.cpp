@@ -484,6 +484,7 @@ public:
         startTimerHz (2);
         setSize (1600, 1000);
 
+        TrackLane::onPaste = [this] { pasteClipboard(); };
         // test hooks (used for automated screenshots)
         auto shot = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {});
         if (shot.isNotEmpty())
@@ -575,6 +576,9 @@ public:
                 });
                 if (shot.contains ("aisong")) Timer::callAfterDelay (700, [this]
                 {
+                    // (once: the render's progress window runs a message loop, and the hooks came round again inside it -
+                    // render after render, nested, never finishing)
+                    static bool ran = false; if (ran) return; ran = true;
                     auto& e = project.getEdit();
                     // build: intro (synth) 4, verse (kick hat snare synth) 8, chorus (all) 8, verse 8, chorus 8, outro (synth) 4
                     std::map<String, te::MidiList*> src;
@@ -599,7 +603,10 @@ public:
                                 for (int bar = p.at; bar < p.at + p.len; bar += 4)
                                     if (auto mc = t->insertMIDIClip ({ ts.toTime (te::BeatPosition::fromBeats (bar * 4.0)), ts.toTime (te::BeatPosition::fromBeats ((bar + 4) * 4.0)) }, nullptr))
                                         mc->getSequence().copyFrom (*src[t->getName()], nullptr);
-                    aiSong (-1); std::cout << "AISONG " << statusMessage << std::endl;
+                    Component::SafePointer<MainComponent> self (this);
+                    aiSong (-1);
+                    if (self != nullptr) std::cout << "AISONG " << statusMessage << std::endl;
+                    else { std::cout << "AISONG the window was closed while it listened" << std::endl; return; }
                     arrange.zoomToFit();
                 });
                 // Word Stretch by mouse, six words one after another, then Undo step by step (each step = one word back)
@@ -3783,7 +3790,12 @@ public:
     {
         auto& edit = project.getEdit();
         edit.getUndoManager().beginNewTransaction ("AI song structure");
-        setStatus (form < 0 ? AI::Song::detect (edit) : AI::Song::applyForm (edit, form));
+        // (listening renders the song with a progress window, which runs its own message loop: the window - or the
+        // app - may be closed meanwhile, so nothing of this component is touched afterwards unless it is still here)
+        Component::SafePointer<MainComponent> self (this);
+        const auto result = form < 0 ? AI::Song::detect (edit) : AI::Song::applyForm (edit, form);
+        if (self == nullptr) return;
+        setStatus (result);
         if (! (arrange.showArranger && GlobalLanes::isOpen())) arrange.setShowArranger (true);
         arrange.repaint();
     }

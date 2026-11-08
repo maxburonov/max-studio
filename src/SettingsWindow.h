@@ -309,7 +309,8 @@ namespace PrefsUI
             auto avail = width - 32 - controlWidth() - 70;
             const auto why = def.unavailable ? def.unavailable() : String();
             auto tw = GlyphArrangement::getStringWidthInt (font (11.5f), why.isNotEmpty() ? why : def.help);
-            return tw > avail && avail > 50 ? 2 : 1;
+            // as many lines as the text needs (two were not always enough: a long one was cut with "...")
+            return avail > 50 ? jlimit (1, 5, (int) std::ceil ((double) tw * 1.08 / (double) avail)) : 1;
         }
         int preferredHeight (int width) const
         {

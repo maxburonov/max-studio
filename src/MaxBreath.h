@@ -174,6 +174,7 @@ public:
 private:
     MaxBreathPlugin& plugin;
     Rectangle<float> display { 200, 56, 300, 100 };
+    Rectangle<float> liveArea() const override { return display.expanded (4.0f); }
 
     void paintDisplay (Graphics& g) override
     {

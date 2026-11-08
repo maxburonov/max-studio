@@ -486,7 +486,7 @@ namespace AI::Song
         { juce::Array<te::Track*> all; for (auto t : tracks) all.add (t); p.tracksToDo = te::toBitSet (all); }
         p.usePlugins = true;
         p.useMasterPlugins = false;
-        if (! te::Renderer::renderToFile ("Song structure", p).existsAsFile()) return out;
+        if (! te::Renderer::renderToFile ("Song structure", p).existsAsFile()) { tmp.deleteFile(); return out; }
 
         AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (tmp));

@@ -216,8 +216,8 @@ public:
             if (search.getText().isEmpty() && favourites().isEmpty() && group == "Quick FX" && ! instruments)
             {
                 g.setFont (FontOptions (UI::fs (11.0f)));
-                g.drawText (String (juce::CharPointer_UTF8 ("Nothing pinned yet: type to find a plugin, \xe2\x8c\x98-click its button to pin it here")),
-                            sectionLabel.withTrimmedLeft (70), Justification::centredLeft);
+                g.drawFittedText (String (juce::CharPointer_UTF8 ("Type to find a plugin; \xe2\x8c\x98-click one to pin it here")),
+                                  sectionLabel.withTrimmedLeft (70), Justification::centredLeft, 1, 0.85f);
             }
         }
         else

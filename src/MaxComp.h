@@ -436,8 +436,8 @@ public:
         ledReal (g, powerC, plugin.isEnabled(), 4.5f);
     }
 
-    void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
-    void mouseExit (const MouseEvent&) override   { mousePos = { -100, -100 }; }
+    void mouseMove (const MouseEvent& e) override { mousePos = e.position; repaint(); }
+    void mouseExit (const MouseEvent&) override   { mousePos = { -100, -100 }; repaint(); }
 
     void mouseDown (const MouseEvent& e) override
     {
@@ -544,6 +544,7 @@ private:
     Image plate, glassImg;
     MaxHW::Needle needle;
     float shownGr = 0;
+    int64 stateHash = 0;
     Point<float> mousePos { -100, -100 };
     const Point<float> amountC { 130, 166 }, outputC { 640, 140 }, mixC { 640, 262 }, scC { 520, 272 }, charC { 380, 272 },
                        ratioC { 70, 306 }, kneeC { 130, 306 }, makeupC { 190, 306 }, powerC { 700, 44 };
@@ -579,10 +580,22 @@ private:
     void timerCallback() override
     {
         const float gr = plugin.isEnabled() ? jmax (0.0f, plugin.getCore().grMeter.load()) : 0.0f;
+        // everything else (knobs, switches, the power LED, the preset) only when the plugin's state changed:
+        // turned here, by automation, undo, a preset or A/B
+        {
+            int64 h = plugin.isEnabled() ? 1 : 0;
+            for (auto* p : plugin.getAutomatableParameters()) h = h * 31 + (int64) std::llround (p->getCurrentValue() * 10000.0f);
+            h = h * 31 + (int64) UI::treeHash (plugin.state);
+            if (h != stateHash) { stateHash = h; repaint(); }
+        }
+        const float before = needle.pos, shownBefore = shownGr;
         needle.step (gr, 1.0f / 60.0f);
         needle.pos = jlimit (-0.3f, 21.0f, needle.pos);
         shownGr += (gr - shownGr) * 0.15f;
-        repaint();
+        // only the meter (and its read-out under it) is drawn again, and only when the needle moved
+        // (the whole 760 x 392 editor was repainted 60 times a second, at rest too)
+        if (std::abs (needle.pos - before) > 0.002f || std::abs (shownGr - shownBefore) > 0.01f || std::abs (needle.vel) > 0.001f)
+            repaint (meter.expanded (6.0f, 28.0f).getSmallestIntegerContainer());
     }
 
     // the static plate (with scales, labels and the meter face) and the meter's shroud + glass, drawn once

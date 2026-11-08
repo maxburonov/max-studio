@@ -218,6 +218,38 @@ public:
     {
         auto& tr = project.getEdit().getTransport();
         downSec = snapSec (view.xToSec (e.x));
+        if (e.mods.isPopupMenu())
+        {
+            // right-click: what can be done at this point of the song
+            const double sec = downSec;
+            PopupMenu m;
+            m.addItem ("Move the playhead here", [&tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); });
+            m.addItem ("Play from here", [&tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); tr.play (false); });
+            m.addSeparator();
+            m.addItem ("Cycle starts here", [this, &tr, sec]
+            {
+                auto l = tr.getLoopRange(); const double e2 = l.getEnd().inSeconds() > sec + 0.05 ? l.getEnd().inSeconds() : sec + 4.0 * 60.0 / project.getEdit().tempoSequence.getBpmAt (te::TimePosition::fromSeconds (sec)) * 4.0;
+                tr.setLoopRange ({ te::TimePosition::fromSeconds (sec), te::TimePosition::fromSeconds (e2) }); tr.looping = true; repaint();
+            });
+            m.addItem ("Cycle ends here", hasLoop() && tr.getLoopRange().getStart().inSeconds() < sec - 0.05, false, [this, &tr, sec]
+            {
+                tr.setLoopRange ({ tr.getLoopRange().getStart(), te::TimePosition::fromSeconds (sec) }); tr.looping = true; repaint();
+            });
+            m.addItem ("Cycle on / off", hasLoop(), tr.looping.get(), [this, &tr] { tr.looping = ! tr.looping.get(); repaint(); });
+            m.addSeparator();
+            m.addItem ("Add a marker here", [this, sec]
+            {
+                auto& e2 = project.getEdit();
+                e2.getUndoManager().beginNewTransaction ("Add marker");
+                auto& mm = e2.getMarkerManager();
+                if (auto mk = mm.createMarker (-1, te::TimePosition::fromSeconds (sec), {}, nullptr)) mk->setName ("Marker " + String (mm.getMarkers().size()));
+                repaint();
+            });
+            m.showMenuAsync (PopupMenu::Options().withMousePosition());
+            loopDrag = LoopDrag::none; ignoreUp = true;
+            return;
+        }
+        ignoreUp = false;
         if (e.y < stripH)
         {
             loopDrag = zoneAt (e.x);
@@ -232,6 +264,7 @@ public:
 
     void mouseDrag (const MouseEvent& e) override
     {
+        if (ignoreUp) return;          // (a right-click menu is open)
         auto& tr = project.getEdit().getTransport();
         if (loopDrag == LoopDrag::none) { tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x)))); return; }
         if (e.getDistanceFromDragStart() < 3) return;
@@ -269,6 +302,7 @@ public:
             tr.looping = ! tr.looping.get();
         }
         loopDrag = LoopDrag::none; dragged = false;
+        if (ignoreUp) { ignoreUp = false; return; }
         Playback::scrub (project.getEdit().getTransport(), false);
         repaint();
     }
@@ -278,7 +312,7 @@ private:
     ArrangeView& view;
     LoopDrag loopDrag = LoopDrag::none;
     te::TimeRange startLoop;
-    bool dragged = false, hoverStrip = false;
+    bool dragged = false, hoverStrip = false, ignoreUp = false;
     double downSec = 0;
 
     double snapSec (double s) const
@@ -3514,11 +3548,61 @@ public:
         for (auto* sib : getParentComponent()->getChildren()) sib->repaint();
     }
 
+    // the main window pastes (at the playhead) - set once by it
+    static inline std::function<void()> onPaste;
+
+    // right-click on an empty spot of a lane
+    void showLaneMenu (int x)
+    {
+        auto& ed = project.getEdit();
+        auto& ts = ed.tempoSequence;
+        const double sec = jmax (0.0, view.xToSec (x));
+        const double bar = std::floor (ts.toBeats (te::TimePosition::fromSeconds (sec)).inBeats() / 4.0) * 4.0;
+        const auto barT = ts.toTime (te::BeatPosition::fromBeats (bar));
+        PopupMenu m;
+        m.addSectionHeader (track->getName() + String (CharPointer_UTF8 (" Â· bar ")) + String ((int) (bar / 4.0) + 1));
+        if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
+        {
+            const bool inst = TrackHelpers::findInstrument (at) != nullptr;
+            m.addItem ("New MIDI clip here (1 bar)", inst, false, [this, at, bar]
+            {
+                auto& ts2 = project.getEdit().tempoSequence;
+                project.getEdit().getUndoManager().beginNewTransaction ("New MIDI clip");
+                if (auto mc = at->insertMIDIClip ({ ts2.toTime (te::BeatPosition::fromBeats (bar)), ts2.toTime (te::BeatPosition::fromBeats (bar + 4.0)) }, nullptr))
+                    mc->setColour (TrackHelpers::colourOf (*at));
+            });
+        }
+        m.addItem ("Paste here", onPaste != nullptr, false, [this, barT]
+        {
+            project.getEdit().getTransport().setPosition (barT);
+            if (onPaste) onPaste();
+        });
+        m.addItem ("Select all clips on this track", [this]
+        {
+            if (auto ct = dynamic_cast<te::ClipTrack*> (track.get()))
+            {
+                project.getSelection().deselectAll();
+                for (auto c : ct->getClips()) project.getSelection().addToSelection (c);
+            }
+        });
+        m.addSeparator();
+        m.addItem ("Move the playhead here", [this, sec] { project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (sec)); });
+        m.addItem ("Add a marker here", [this, barT]
+        {
+            auto& e2 = project.getEdit();
+            e2.getUndoManager().beginNewTransaction ("Add marker");
+            auto& mm = e2.getMarkerManager();
+            if (auto mk = mm.createMarker (-1, barT, {}, nullptr)) mk->setName ("Marker " + String (mm.getMarkers().size()));
+        });
+        m.showMenuAsync (PopupMenu::Options().withMousePosition());
+    }
+
     void mouseDown (const MouseEvent& e) override
     {
         drawA = drawB = -1;
         banding = false;
         setMouseCursor (MouseCursor::NormalCursor);
+        if (e.mods.isPopupMenu()) { project.selectTrack (track.get()); showLaneMenu (e.x); return; }
         project.selectTrack (track.get());
         if (! (e.mods.isShiftDown() || e.mods.isCommandDown())) project.getSelection().deselectAll();
         if (view.hasMarquee())
@@ -3767,6 +3851,15 @@ public:
         // a click in the empty space under the tracks: nothing selected any more, the playhead goes there
         laneArea.onClick = [this] (const MouseEvent& e)
         {
+            if (e.mods.isPopupMenu())
+            {
+                // right-click under the tracks: a new track, or paste
+                PopupMenu m;
+                m.addItem (String (CharPointer_UTF8 ("Add a trackâ¦")), [this] { if (onAddTrack) onAddTrack (&addTrackButton); });
+                m.addItem ("Paste at the playhead", TrackLane::onPaste != nullptr, false, [] { if (TrackLane::onPaste) TrackLane::onPaste(); });
+                m.showMenuAsync (PopupMenu::Options().withMousePosition());
+                return;
+            }
             project.getSelection().deselectAll();
             if (view.hasMarquee()) { view.clearMarquee(); project.getEdit().state.removeProperty ("maxMarqueeStart", nullptr); project.getEdit().state.removeProperty ("maxMarqueeEnd", nullptr); }
             if (Prefs::flag ("edit.clickLocates"))
@@ -3808,7 +3901,7 @@ public:
         playhead.onScrollInPlay = [this] (double t)
         {
             const double want = jmax (0.0, t - laneArea.getWidth() * 0.5 / view.pxPerSec);
-            if (std::abs (want - view.startSec) * view.pxPerSec < 0.25) return;      // (under a quarter pixel: nothing to move yet)
+            if (std::abs (want - view.startSec) * view.pxPerSec < 0.5) return;       // (under half a pixel: nothing visible moves yet - the whole arrange was laid out again for it)
             view.startSec = want;
             scrollNow();
         };

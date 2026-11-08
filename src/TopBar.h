@@ -95,7 +95,8 @@ public:
             {
                 if (on)   // switched on (cycle, metronome...): a quiet round shade, the symbol in its colour
                 {
-                    g.setColour ((grey ? Colours::black : Colours::white).withAlpha (grey ? 0.10f : 0.22f));
+                    // (light theme: a blue shade, not grey on grey - the pale blue symbol on grey could hardly be seen)
+                    g.setColour (grey ? Colour (0xff1f6fe0).withAlpha (0.16f) : Colours::white.withAlpha (0.22f));
                     g.fillEllipse (disc);
                 }
                 if (hover.value > 0.01f || down)
@@ -118,7 +119,7 @@ public:
 
         auto c = r.getCentre();
         auto ink = grey ? Colour (0xff262626) : Colour (0xffeaeaea);
-        if (getToggleState()) ink = logic ? (onColour.isTransparent() ? Colour (0xff6fb4ff) : onColour) : P().accent;
+        if (getToggleState()) ink = logic ? (onColour.isTransparent() ? (grey ? Colour (0xff1764d8) : Colour (0xff6fb4ff)) : onColour) : P().accent;
         if (logic && getToggleState() && (kind == play || kind == record)) ink = Colours::white;
         Path p;
         switch (kind)
