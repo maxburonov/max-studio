@@ -380,3 +380,4 @@
 
 179. [x] (2026-11-08 08:25) Solo bosilgan trekda S tugmasi o'chib-yonib turadi (miltillaydi) - [x] kodlandi (FlatButton::blinkWhenOn: 0.55 s yorqin / 0.45 s xira, hamma tugma bir xil fazada; trek header, mikser strip, folder bus).
 180. [x] (2026-11-08 08:25) Global treklar birinchi trek tepasida (Arrange, Markers, Signature/Key, Tempo, Chords). Foydalanuvchi 08:32 da B (ixcham) ni tanladi -> kodlandi (src/GlobalTracks.h, Shift+G).
+181. [x] (2026-11-08 08:49) Comp: preset oynasi shundayligicha qoladi (foydalanuvchi: "norm"); Power - tabiiy qizil LED (xrom halqa, gumbaz linza, ichi qizib turadi); Ratio / Knee / Make-up - haqiqiy tumbler (xrom olti qirrali gayka, rezbali vtulka, konussimon richag, shar uchi, panelga soya). MaxHW::toggleReal, MaxHW::ledReal.

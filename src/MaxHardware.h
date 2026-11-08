@@ -227,6 +227,104 @@ namespace MaxHW
         g.setColour (Colour (0xff5a5e64)); g.drawEllipse (Rectangle<float> (8.4f, 8.4f).withCentre (c.translated (0, dy)), 0.6f);
     }
 
+    // a real bat-handle toggle switch, seen from the front and a little above: a chrome hex nut on a threaded
+    // bushing, a tapered chrome lever with a ball tip, its shadow on the panel. Down = the lever comes towards you
+    // (shorter, bigger tip), up = away (longer, smaller tip)
+    inline void toggleReal (Graphics& g, Point<float> c, bool up)
+    {
+        // the nut: a hexagon, light from the top left
+        Path hex;
+        for (int i = 0; i < 6; ++i)
+        {
+            const float a = MathConstants<float>::pi / 6.0f + (float) i * MathConstants<float>::pi / 3.0f;
+            const Point<float> p (c.x + 11.5f * std::cos (a), c.y + 11.5f * std::sin (a));
+            if (i == 0) hex.startNewSubPath (p); else hex.lineTo (p);
+        }
+        hex.closeSubPath();
+        g.setColour (Colours::black.withAlpha (0.45f)); g.fillPath (hex, AffineTransform::translation (1.2f, 2.2f));
+        g.setGradientFill (ColourGradient (Colour (0xfff3f4f6), c.x - 9, c.y - 10, Colour (0xff3c4046), c.x + 9, c.y + 10, false));
+        g.fillPath (hex);
+        // the facets of the hexagon: each a slightly different shade
+        for (int i = 0; i < 6; ++i)
+        {
+            const float a0 = MathConstants<float>::pi / 6.0f + (float) i * MathConstants<float>::pi / 3.0f, a1 = a0 + MathConstants<float>::pi / 3.0f;
+            Path f;
+            f.startNewSubPath (c.x + 11.5f * std::cos (a0), c.y + 11.5f * std::sin (a0));
+            f.lineTo (c.x + 11.5f * std::cos (a1), c.y + 11.5f * std::sin (a1));
+            f.lineTo (c.x + 8.2f * std::cos (a1), c.y + 8.2f * std::sin (a1));
+            f.lineTo (c.x + 8.2f * std::cos (a0), c.y + 8.2f * std::sin (a0));
+            f.closeSubPath();
+            const float lightA = std::cos ((a0 + a1) * 0.5f + 2.356f);     // facing the light (top left) = brighter
+            g.setColour (lightA > 0 ? Colours::white.withAlpha (0.22f * lightA) : Colours::black.withAlpha (-0.28f * lightA));
+            g.fillPath (f);
+        }
+        g.setColour (Colours::black.withAlpha (0.55f)); g.strokePath (hex, PathStrokeType (0.7f));
+        // the threaded bushing
+        const auto bush = Rectangle<float> (12.4f, 12.4f).withCentre (c);
+        g.setGradientFill (ColourGradient (Colour (0xff9aa0a7), c.x - 6, c.y - 6, Colour (0xff23262a), c.x + 6, c.y + 6, false));
+        g.fillEllipse (bush);
+        g.setColour (Colours::black.withAlpha (0.35f));
+        for (float k = 0.0f; k < 3.0f; k += 1.0f) g.drawEllipse (bush.reduced (1.2f + k * 1.4f), 0.5f);
+        g.setColour (Colour (0xff0d0e10)); g.fillEllipse (Rectangle<float> (5.6f, 5.6f).withCentre (c));
+
+        // the lever
+        const float len = up ? 19.0f : 13.5f, tipR = up ? 4.3f : 5.3f, dir = up ? -1.0f : 1.0f;
+        const Point<float> tip (c.x, c.y + dir * len);
+        // its shadow on the panel (down and to the right, soft)
+        for (int k = 3; k >= 1; --k)
+        {
+            g.setColour (Colours::black.withAlpha (0.10f));
+            g.drawLine (c.x + 2.0f, c.y + 2.0f, tip.x + 3.0f + (float) k, tip.y + 4.0f + (float) k, 4.5f + (float) k * 1.6f);
+        }
+        // a tapered rod with a cylinder's shading
+        Path rod;
+        rod.startNewSubPath (c.x - 2.8f, c.y); rod.lineTo (tip.x - 1.9f, tip.y); rod.lineTo (tip.x + 1.9f, tip.y); rod.lineTo (c.x + 2.8f, c.y); rod.closeSubPath();
+        ColourGradient cyl (Colour (0xff4a4f55), c.x - 2.8f, 0, Colour (0xff2a2d31), c.x + 2.8f, 0, false);
+        cyl.addColour (0.30, Colour (0xfff7f8fa)); cyl.addColour (0.48, Colour (0xffc9ced4)); cyl.addColour (0.75, Colour (0xff6b7077));
+        g.setGradientFill (cyl); g.fillPath (rod);
+        // the ball tip: a sphere lit from the top left
+        const auto ball = Rectangle<float> (tipR * 2.0f, tipR * 2.0f).withCentre (tip);
+        g.setColour (Colours::black.withAlpha (0.35f)); g.fillEllipse (ball.translated (0.8f, 1.2f));
+        ColourGradient sph (Colours::white, tip.x - tipR * 0.45f, tip.y - tipR * 0.5f, Colour (0xff33373c), tip.x + tipR, tip.y + tipR, true);
+        sph.addColour (0.35, Colour (0xffd9dde2)); sph.addColour (0.7, Colour (0xff7d838a));
+        g.setGradientFill (sph); g.fillEllipse (ball);
+        g.setColour (Colours::black.withAlpha (0.4f)); g.drawEllipse (ball, 0.5f);
+    }
+
+    // a real red LED: a chrome bezel, a domed lens. Off: dark wine red glass. On: a hot core, the dome lit
+    // through, a little red light on the panel around it
+    inline void ledReal (Graphics& g, Point<float> c, bool on, float r = 4.5f)
+    {
+        if (on)
+            for (int k = 5; k >= 1; --k) { g.setColour (Colour (0xffff1e12).withAlpha (0.045f)); g.fillEllipse (Rectangle<float> (2 * (r + 2.2f * k), 2 * (r + 2.2f * k)).withCentre (c)); }
+        // the bezel
+        const float br = r + 2.2f;
+        g.setColour (Colours::black.withAlpha (0.5f)); g.fillEllipse (Rectangle<float> (2 * br, 2 * br).withCentre (c.translated (0.6f, 1.2f)));
+        g.setGradientFill (ColourGradient (Colour (0xffeef0f3), c.x - br, c.y - br, Colour (0xff2c2f34), c.x + br, c.y + br, false));
+        g.fillEllipse (Rectangle<float> (2 * br, 2 * br).withCentre (c));
+        g.setColour (Colour (0xff0a0b0c)); g.fillEllipse (Rectangle<float> (2 * r + 1.2f, 2 * r + 1.2f).withCentre (c));
+        // the lens
+        const auto lens = Rectangle<float> (2 * r, 2 * r).withCentre (c);
+        if (on)
+        {
+            ColourGradient gl (Colour (0xffffd2c4), c.x - r * 0.1f, c.y - r * 0.05f, Colour (0xff6e0203), c.x + r, c.y + r, true);
+            gl.addColour (0.18, Colour (0xffff6a4a)); gl.addColour (0.45, Colour (0xffff1a10)); gl.addColour (0.8, Colour (0xffb5060a));
+            g.setGradientFill (gl);
+        }
+        else
+        {
+            ColourGradient gl (Colour (0xff5a1418), c.x - r * 0.3f, c.y - r * 0.35f, Colour (0xff120203), c.x + r, c.y + r, true);
+            gl.addColour (0.5, Colour (0xff330709));
+            g.setGradientFill (gl);
+        }
+        g.fillEllipse (lens);
+        // the dome's reflection (the room light) and a rim at the bottom
+        g.setColour (Colours::white.withAlpha (on ? 0.55f : 0.35f));
+        g.fillEllipse (Rectangle<float> (r * 0.85f, r * 0.5f).withCentre (c.translated (-r * 0.28f, -r * 0.45f)));
+        g.setColour ((on ? Colour (0xffff8a70) : Colour (0xff6a2024)).withAlpha (0.5f));
+        g.drawEllipse (lens.reduced (0.6f), 0.6f);
+    }
+
     // a lamp (LED)
     inline void lamp (Graphics& g, Point<float> c, Colour col, bool on, float r = 4.0f)
     {

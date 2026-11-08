@@ -392,9 +392,9 @@ public:
 
         // toggles: Ratio (Auto / the chosen ratio), Knee, Make-up
         const bool autoRatio = plugin.ratioModeV.get() == 0;
-        toggle (g, ratioC, autoRatio);
-        toggle (g, kneeC, plugin.softKneeV.get());
-        toggle (g, makeupC, plugin.autoMakeupV.get());
+        toggleReal (g, ratioC, autoRatio);
+        toggleReal (g, kneeC, plugin.softKneeV.get());
+        toggleReal (g, makeupC, plugin.autoMakeupV.get());
         auto tLabels = [&] (Point<float> c, const String& up, const String& down, bool isUp, const String& name)
         {
             labelAt (g, up, c.translated (0, -33), isUp ? Colours::white : dim, 7.5f, 0.16f);
@@ -433,7 +433,7 @@ public:
         label (g, "B", bR, slotB ? Colour (0xffe8eaed) : Colour (0xff5d6168), 8.0f, 0.1f);
         label (g, "UNDO", undoR, undoR.contains (mousePos) ? ink : Colour (0xff5d6168), 7.0f, 0.2f);
         label (g, "REDO", redoR, redoR.contains (mousePos) ? ink : Colour (0xff5d6168), 7.0f, 0.2f);
-        lamp (g, powerC, Colour (0xffff1a2e), plugin.isEnabled(), 4.5f);
+        ledReal (g, powerC, plugin.isEnabled(), 4.5f);
     }
 
     void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
