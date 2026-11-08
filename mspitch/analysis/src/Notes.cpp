@@ -185,7 +185,18 @@ namespace mspitch
                 {
                     if (! fr[(size_t) q].voiced) continue;
                     if ((mb > ma) ? fr[(size_t) q].cents >= mid : fr[(size_t) q].cents <= mid)
-                    { pieces[k].second = q - 1; pieces[k + 1].first = q; break; }
+                    {
+                        // a slide: the boundary goes to the middle of the slide in time (where it leaves the first note
+                        // to where it arrives at the second, 10 % of the step from each), whatever the slide's shape -
+                        // the pitch half way can come early in a slide that eases in
+                        int cut = q;
+                        const double step = std::abs (mb - ma);
+                        int gs = q, ge = q;
+                        while (gs - 1 >= pieces[k].first && fr[(size_t) (gs - 1)].voiced && std::abs (fr[(size_t) (gs - 1)].cents - ma) > 0.1 * step) --gs;
+                        while (ge + 1 <= pieces[k + 1].second && fr[(size_t) (ge + 1)].voiced && std::abs (fr[(size_t) (ge + 1)].cents - mb) > 0.1 * step) ++ge;
+                        if ((ge - gs) * t.hopSeconds > 0.04) cut = std::clamp ((gs + ge + 1) / 2, lo + 1, hi);
+                        pieces[k].second = cut - 1; pieces[k + 1].first = cut; break;
+                    }
                 }
             }
             // a slide left on its own after that joins the note it leads into
