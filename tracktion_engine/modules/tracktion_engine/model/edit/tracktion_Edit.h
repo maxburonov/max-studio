@@ -636,6 +636,18 @@ public:
     */
     void sendTempoOrPitchSequenceChangedUpdates();
 
+    /** [Max Studio] Chords the host keeps outside the engine's chord track. When this is set, ARA plug-ins
+        (Melodyne) read the song's chords ("sheet chords" musical context content) from here.
+        root / bass are pitch classes 0..11, intervals[i] = the chord holds the note i semitones above the root. */
+    struct HostChord
+    {
+        double startBeat = 0, lengthBeats = 0;
+        int root = 0, bass = 0;
+        bool intervals[12] {};
+        juce::String name;
+    };
+    std::function<std::vector<HostChord>()> hostChords;
+
     //==============================================================================
     /** The global PitchSequence of this Edit. */
     PitchSequence pitchSequence;

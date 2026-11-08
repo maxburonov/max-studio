@@ -41,6 +41,7 @@ public:
         g.fillRect (head);
         g.setColour (Colours::black.withAlpha (0.35f)); g.fillRect (head.removeFromBottom (1));
         auto* tr = project.selectedTrack.get();
+        if (tr == nullptr && clips.empty() && ! project.masterSelected) return;   // an empty project: nothing to show
         auto hr = head.reduced (8, 0);
         {
             Path chev; auto cx = (float) hr.getX() + 4.0f, cy = (float) hr.getCentreY();

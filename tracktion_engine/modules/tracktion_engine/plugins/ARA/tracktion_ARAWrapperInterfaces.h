@@ -789,7 +789,12 @@ public:
                                                               ARAMusicalContextHostRef, ARAContentType type)
     {
         if (type == kARAContentTypeSheetChords)
-            return ! fromHostRef (editRef)->getChordTrack()->getClips().isEmpty();
+        {
+            auto edit = fromHostRef (editRef);
+            if (edit->hostChords)                       // [Max Studio] the host's own chord track
+                return ! edit->hostChords().empty();
+            return ! edit->getChordTrack()->getClips().isEmpty();
+        }
 
         return type == kARAContentTypeTempoEntries
             || type == kARAContentTypeBarSignatures
@@ -1025,6 +1030,11 @@ private:
 
         ChordReader (Edit& ed, const ARAContentTimeRange* range)
         {
+            if (ed.hostChords)
+            {
+                readHostChords (ed, range);
+                return;
+            }
             auto chordTrack = ed.getChordTrack();
             jassert (! chordTrack->getClips().isEmpty());
 
@@ -1107,6 +1117,46 @@ private:
             if (items.isEmpty())
             {
                 noChord.position = beatsToQuarters (ed, rangeStartBeat);
+                items.add (noChord);
+            }
+        }
+
+        // [Max Studio] the host's chord list: each chord until the next, a gap = "no chord"
+        void readHostChords (Edit& ed, const ARAContentTimeRange* range)
+        {
+            const auto chords = ed.hostChords();
+            auto rangeStartBeat = range ? ed.tempoSequence.toBeats (TimePosition::fromSeconds (range->start)).inBeats() : 0.0;
+            auto rangeEndBeat = range ? ed.tempoSequence.toBeats (TimePosition::fromSeconds (range->start + range->duration)).inBeats()
+                                      : std::numeric_limits<double>::max();
+            const bool sharp = ed.pitchSequence.getNumPitches() > 0 ? ed.pitchSequence.getPitch (0)->accidentalsSharp.get() : false;
+            ARAContentChord noChord {};
+            double lastEnd = -1.0;
+            for (auto& c : chords)
+            {
+                const double s = c.startBeat, e = c.startBeat + c.lengthBeats;
+                if (e <= rangeStartBeat || s >= rangeEndBeat) continue;
+                if (lastEnd >= 0.0 && s > lastEnd + 1.0e-6)
+                {
+                    ARAContentChord gap = noChord; gap.position = beatsToQuarters (ed, BeatPosition::fromBeats (lastEnd)); items.add (gap);
+                }
+                ARAContentChord item {};
+                item.root = MusicalContextFunctions::getCircleOfFifthsIndexforMIDINote (((c.root % 12) + 12) % 12, sharp);
+                item.bass = MusicalContextFunctions::getCircleOfFifthsIndexforMIDINote (((c.bass % 12) + 12) % 12, sharp);
+                for (int i = 0; i < 12; ++i) item.intervals[i] = c.intervals[i] ? kARAChordIntervalUsed : kARAChordIntervalUnused;
+                item.intervals[0] = kARAChordIntervalUsed;
+                item.name = chordNames.insert (MusicalContextFunctions::convertAccidentalsToUnicode (c.name)).first->toRawUTF8();
+                item.position = beatsToQuarters (ed, BeatPosition::fromBeats (s));
+                items.add (item);
+                lastEnd = e;
+            }
+            if (lastEnd >= 0.0)
+            {
+                ARAContentChord tail = noChord; tail.position = beatsToQuarters (ed, BeatPosition::fromBeats (lastEnd)); items.add (tail);
+            }
+            removeNonIncreasingPositions (items, [] (const ARAContentChord& i) { return i.position; });
+            if (items.isEmpty())
+            {
+                noChord.position = beatsToQuarters (ed, BeatPosition::fromBeats (rangeStartBeat));
                 items.add (noChord);
             }
         }

@@ -1524,7 +1524,31 @@ inline void fillWaveOutline (Graphics& g, Rectangle<float> area, std::vector<flo
 }
 
 // gainAt (optional): the level at an x of the caller's coordinates (fades): the waveform shows what is heard
-inline void drawWaveSmooth (Graphics& g, te::SmartThumbnail& th, AudioFormatReader* file, Rectangle<float> area,
+// The colours of an audio clip (the arrange and the audio editor draw a clip the same way):
+// Settings > Appearance > Waveforms: 0 light on the track colour, 1 dark ink on a bright clip
+namespace ClipLook
+{
+    inline bool darkWave() { return Settings::get().getIntValue ("clips.waveStyle", 0) == 1; }
+    inline Colour body (Colour col, bool muted, bool selected)
+    {
+        const auto hue = col.getHue(), sat = col.getSaturation(), bright = col.getBrightness();
+        if (darkWave())
+            return muted ? Colour::greyLevel (selected ? 0.40f : 0.32f)
+                         : Colour::fromHSV (hue, jmin (1.0f, sat * 1.02f), jlimit (0.42f, 0.97f, bright * (selected ? 1.0f : 0.88f)), 1.0f);
+        return muted ? Colour::greyLevel (selected ? 0.36f : 0.30f)
+                     : (selected ? col.withBrightness (jmin (1.0f, bright * 1.12f + 0.04f)) : col);
+    }
+    // the waveform: a very light tint of the track colour (dark style: a near-black of the clip's own hue)
+    inline Colour ink (Colour col, bool muted)
+    {
+        const auto hue = col.getHue(), sat = col.getSaturation();
+        if (darkWave()) return muted ? Colours::black.withAlpha (0.45f) : Colour::fromHSV (hue, jmin (1.0f, sat * 0.9f + 0.1f), 0.16f, 0.82f);
+        return muted ? Colour::greyLevel (0.72f) : Colour::fromHSV (hue, jmin (0.22f, sat * 0.30f), 0.98f, 1.0f);
+    }
+}
+
+template <typename Thumb>
+inline void drawWaveSmooth (Graphics& g, Thumb& th, AudioFormatReader* file, Rectangle<float> area,
                             te::TimeRange range, int channel, float zoom, const Peaks::Data* peaks = nullptr,
                             const std::function<float (float)>& gainAt = {})
 {
@@ -1667,15 +1691,10 @@ public:
         auto bright = col.getBrightness();
         // Settings > Appearance > Waveforms: 0 light on the track colour, 1 dark ink on a bright clip (name bar on top)
         const bool darkWave = Settings::get().getIntValue ("clips.waveStyle", 0) == 1;
-        auto bodyCol = muted ? Colour::greyLevel (selected ? 0.36f : 0.30f)
-                             : (selected ? col.withBrightness (jmin (1.0f, bright * 1.12f + 0.04f)) : col);
+        auto bodyCol = ClipLook::body (col, muted, selected);
         auto headCol = muted ? bodyCol : (selected ? Colour::fromHSV (hue, jmin (0.28f, sat * 0.35f), 1.0f, 1.0f) : bodyCol);
         if (darkWave)
-        {
             headCol = muted ? Colour::greyLevel (0.42f) : col.withBrightness (jmin (1.0f, bright * 1.06f + 0.04f));
-            bodyCol = muted ? Colour::greyLevel (selected ? 0.40f : 0.32f)
-                            : Colour::fromHSV (hue, jmin (1.0f, sat * 1.02f), jlimit (0.42f, 0.97f, bright * (selected ? 1.0f : 0.88f)), 1.0f);
-        }
         g.setColour (bodyCol);
         g.fillRoundedRectangle (r, rad);
 
@@ -1725,9 +1744,7 @@ public:
 
         auto body = r.reduced (2, 2);
         // the waveform / notes: a very light tint of the track colour (Logic Pro 13: body #4544d7 -> wave #c5c4fb)
-        auto ink = muted ? Colour::greyLevel (0.72f) : Colour::fromHSV (hue, jmin (0.22f, sat * 0.30f), 0.98f, 1.0f);
-        if (darkWave)   // a near-black of the clip's own hue, fully opaque, on the bright body
-            ink = muted ? Colours::black.withAlpha (0.45f) : Colour::fromHSV (hue, jmin (1.0f, sat * 0.9f + 0.1f), 0.16f, 0.82f);
+        auto ink = ClipLook::ink (col, muted);
 
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {

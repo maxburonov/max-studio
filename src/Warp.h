@@ -243,13 +243,93 @@ namespace Warp
         if (! parseKey (c.edit.state.getProperty ("maxKey", {}).toString(), pr, pm)) return false;
         if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
             c.setTimeStretchMode (StretchModes::preferredFor (c));
+        c.setAutoPitch (false);
         c.setPitchChange ((float) projectKeyShift (c.edit, info));
         c.state.setProperty ("maxSampleKey", keyName (info.root, info.minor), nullptr);
         return true;
     }
 
-    // Cuts the clip at every chord change and transposes each part so the sample's
-    // tonic sits on the chord root. Returns the number of parts.
+    // What a stretch of the sample itself plays: the root of the triad (major or minor) its notes make, the low
+    // notes counted three times (a bass line names its chord by its lowest notes). conf = how much better the best
+    // triad fits than the average one (0..1). Used when a loop has chord changes of its own (a bass playing
+    // Am - F - C - G): each part is moved from what it plays to what the song plays there.
+    struct Harmony { int root = -1; bool minor = false; float conf = 0; };
+    inline Harmony harmonyOf (const std::vector<float>& a, double rate, double t0, double t1)
+    {
+        Harmony h;
+        if (rate <= 0) return h;
+        // a long window: semitones down at 40-100 Hz are only 2-6 Hz apart
+        const int order = rate > 60000 ? 15 : 14, N = 1 << order;
+        const auto s0 = (size_t) jmax (0.0, t0 * rate), s1 = (size_t) jmin ((double) a.size(), t1 * rate);
+        if (s1 <= s0 + 256) return h;
+        dsp::FFT fft (order);
+        std::vector<float> data ((size_t) N * 2);
+        std::array<double, 12> chroma {};
+        std::array<double, 128> lowest {};   // the lowest clear note of each frame, by MIDI note
+        double lowestTotal = 0, lowEnergy = 0, allEnergy = 0;
+        const int hop = jmax (256, (int) ((s1 - s0) / 16));
+        for (size_t s = s0; s < s1; s += (size_t) jmin (hop, N / 4))
+        {
+            std::fill (data.begin(), data.end(), 0.0f);
+            for (int i = 0; i < N && s + (size_t) i < s1; ++i)
+                data[(size_t) i] = a[s + (size_t) i] * (0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * i / (N - 1)));
+            fft.performFrequencyOnlyForwardTransform (data.data());
+            const auto binOf = [&] (double f) { return (int) (f * N / rate); };
+            float peakMax = 0;
+            for (int k = binOf (35.0); k < binOf (400.0); ++k) peakMax = jmax (peakMax, data[(size_t) k]);
+            for (int k = 1; k < N / 2; ++k)
+            {
+                const auto f = k * rate / N;
+                if (f < 35.0 || f > 2000.0) continue;
+                const auto pc = ((int) std::round (69.0 + 12.0 * std::log2 (f / 440.0)) % 12 + 12) % 12;
+                const auto m = std::sqrt (data[(size_t) k]);
+                chroma[(size_t) pc] += m; allEnergy += m;
+                if (f < 160.0) lowEnergy += m;
+            }
+            // the lowest clear note of this frame (a local peak at least a quarter of the frame's strongest low one):
+            // a bass names its chord by its lowest note, not by the fifths and octaves it plays more often
+            if (peakMax > 1.0e-6f)
+                for (int k = jmax (2, binOf (35.0)); k < binOf (400.0); ++k)
+                {
+                    const auto v = data[(size_t) k];
+                    if (v >= 0.25f * peakMax && v >= data[(size_t) k - 1] && v > data[(size_t) k + 1])
+                    {
+                        // parabolic interpolation for the true frequency
+                        const double l = data[(size_t) k - 1], c0 = v, r = data[(size_t) k + 1];
+                        const double d = 0.5 * (l - r) / (l - 2 * c0 + r + 1.0e-12);
+                        const double f = (k + jlimit (-0.5, 0.5, d)) * rate / N;
+                        const auto note = jlimit (0, 127, (int) std::round (69.0 + 12.0 * std::log2 (f / 440.0)));
+                        lowest[(size_t) note] += 1.0; lowestTotal += 1.0;
+                        break;
+                    }
+                }
+        }
+        if (allEnergy <= 1.0e-9) return h;
+        // the bass note: the lowest one heard in at least a fifth of the frames (root - fifth - octave patterns
+        // play the fifth as often as the root; the root is the one underneath)
+        int bassPc = -1;
+        if (lowestTotal > 0 && lowEnergy > 0.15 * allEnergy)
+            for (int n = 0; n < 128; ++n)
+                if (lowest[(size_t) n] >= 0.2 * lowestTotal) { bassPc = n % 12; break; }
+        const bool bass = bassPc >= 0;
+        double best = -1, sum = 0;
+        for (int r = 0; r < 12; ++r)
+            for (int q = 0; q < 2; ++q)
+            {
+                // root (twice), third, fifth; with a bass register its lowest notes decide the root
+                double v = 2.0 * chroma[(size_t) r] + chroma[(size_t) ((r + (q == 1 ? 3 : 4)) % 12)] + chroma[(size_t) ((r + 7) % 12)];
+                if (bass) v = v / allEnergy + (r == bassPc ? 4.0 : 0.0);
+                sum += v;
+                if (v > best) { best = v; h.root = r; h.minor = q == 1; }
+            }
+        const double mean = sum / 24.0;
+        h.conf = (float) jlimit (0.0, 1.0, (best - mean) / (best + 1.0e-12));
+        return h;
+    }
+
+    // Cuts the clip at every chord change and transposes each part so what it plays sits on the chord the song
+    // plays there: from the part's own harmony when it has a clear one (a loop with chord changes of its own),
+    // else from the sample's key. Returns the number of parts.
     inline int followChords (te::WaveAudioClip& c, const Info& info)
     {
         auto& edit = c.edit;
@@ -283,14 +363,41 @@ namespace Warp
                 parts.insert (parts.begin(), tail);
         parts.insert (parts.begin(), current);
 
-        // the sample's tonic as a major-or-minor root
+        // what each part itself plays (in the source file: the part's place in the clip, in the source's own tempo
+        // when the clip follows the project tempo, wrapped round the loop)
+        std::vector<float> mono; double rate = 0;
+        const bool haveAudio = readMono (edit.engine, c.getOriginalFile(), mono, rate);
+        const double fileLen = haveAudio && rate > 0 ? (double) mono.size() / rate : 0.0;
+        const double clipStartBeat = ts.toBeats (c.getPosition().getStart()).inBeats();
+        auto sourceSeconds = [&] (double songSec)
+        {
+            double t;
+            if (c.getAutoTempo() && info.bpm > 0)
+                t = (ts.toBeats (te::TimePosition::fromSeconds (songSec)).inBeats() - clipStartBeat) * 60.0 / info.bpm;
+            else
+                t = songSec - s;
+            t += c.getPosition().getOffset().inSeconds();
+            return fileLen > 0 ? std::fmod (std::fmod (t, fileLen) + fileLen, fileLen) : t;
+        };
+
         for (auto& p : parts)
             if (auto w = dynamic_cast<te::WaveAudioClip*> (p.get()))
             {
                 auto mid = w->getPosition().getStart().inSeconds() + 0.01;
                 int root = -1;
                 for (auto& ch : chords) if (mid >= ch.start && mid < ch.end) root = ch.root;
-                auto shift = root < 0 ? projectKeyShift (edit, info) : wrap6 (root - info.root);
+                int from = info.root;
+                if (haveAudio)
+                {
+                    const double a0 = sourceSeconds (w->getPosition().getStart().inSeconds());
+                    const double a1 = a0 + (sourceSeconds (w->getPosition().getEnd().inSeconds() - 0.001) >= a0
+                                                ? sourceSeconds (w->getPosition().getEnd().inSeconds() - 0.001) - a0 : fileLen - a0);
+                    const auto hm = harmonyOf (mono, rate, a0, a1);
+                    if (hm.root >= 0 && hm.conf > 0.25f) from = hm.root;
+                    w->state.setProperty ("maxPartHarmony", hm.root >= 0 ? keyName (hm.root, hm.minor) + " " + String (hm.conf, 2) : String(), nullptr);
+                }
+                auto shift = root < 0 ? projectKeyShift (edit, info) : wrap6 (root - from);
+                w->setAutoPitch (false);   // an explicit shift per part (auto pitch would follow the key instead)
                 w->setPitchChange ((float) shift);
                 w->state.setProperty ("maxSampleKey", keyName (info.root, info.minor), nullptr);
                 w->state.setProperty ("maxFollowChords", true, nullptr);

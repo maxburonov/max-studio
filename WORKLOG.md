@@ -1084,3 +1084,7 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 10:57: Foydalanuvchi: TODO 178 ni to'liq tugat; keyin 183 - Studio One buni Melodyne integratsiyasi (ARA) bilan qiladi.
 - 2026-11-08 11:30: TODO 178 to'liq tugatildi (TODO.md 178). Tekshiruv: mspitch_tests 16146, mspitch_bench nota jadvali, pitchedit 9/9, selftest/feattest/filetest 0 xato, clang toza.
 - 2026-11-08 11:40: Foydalanuvchi: Max Pitch'ni kod va DAWdan to'liq kesib tashla, alohida dastur sifatida boshidan qilamiz, datasetlarni qaytadan o'qitamiz. Bajarildi (TODO 184): archive/max-pitch-v1 branch, maxdsp/ (Breath, Glow, CompModel DSP + testlar 8299 assert), mspitch/ va PitchEditor.h olib tashlandi, CLAUDE.md yangilandi.
+- 2026-11-08 12:15: Foydalanuvchi: 183 ni boshla.
+- 2026-11-08 12:19-12:23: Foydalanuvchi (skrinshotlar bilan): global yig'ilganda chip'lar ham yashirinsin; inspektor 'Master' bo'lib qolmasin (trek bo'lsa tanlansin, bo'sh loyihada bo'sh); arrange va audio editor waveform'i bir xil bo'lsin -> TODO 185-187.
+- 2026-11-08 12:30: Foydalanuvchi: Clip inspektor paneli o'rniga nima qilsak bo'ladi - g'oya ayt, tasdiqlasam qilamiz (TODO 188).
+- 2026-11-08 13:05: 183 davom (bass loop akkordlarga 4/4 to'g'ri), 185 (yig'ilgan GLOBAL'da chip yo'q), 186 (trek doim tanlangan, Master faqat master strip bosilganda), 187 (audio editor = arrange klip ko'rinishi: ClipLook + drawWaveSmooth). selftest/feattest/filetest 0 xato, clang toza.

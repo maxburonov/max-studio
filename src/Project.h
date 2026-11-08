@@ -107,7 +107,7 @@ public:
     void selectTrack (te::Track* t)
     {
         selectedTrack = t;
-        masterSelected = (t == nullptr);
+        masterSelected = false;   // the master is chosen only by clicking its strip (selectMaster)
         // MIDI follows the selection: the selected instrument track plays from the keyboard
         if (auto at = dynamic_cast<te::AudioTrack*> (t))
             if (TrackHelpers::findInstrument (at) != nullptr && midiTarget != at->itemID)

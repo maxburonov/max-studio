@@ -1555,6 +1555,11 @@ public:
                     Settings::get().setValue ("rippleMode", 0);
                 });
                 // global tracks screenshot: sections, markers, a time-signature change, tempo changes and chords
+                if (shot.contains ("gfold")) Timer::callAfterDelay (1600, [this]
+                {
+                    GlobalLanes::setOpen (false);
+                    arrange.globalChanged();
+                });
                 if (shot.contains ("globalshot")) Timer::callAfterDelay (800, [this]
                 {
                     auto& e = project.getEdit();
@@ -1757,6 +1762,77 @@ public:
                         }
                         std::cout << "GLUE status " << statusMessage << std::endl;
                         });
+                    });
+                });
+                // a played bass loop with chord changes of its own (Am F C G, a bar each, 120 BPM) dropped on a song
+                // whose chord track says Dm G C Am: every bar must come out on the song's chord root (D G C A).
+                // The loop is rendered alone and the strongest low note of each bar is read back
+                if (shot.contains ("chordfollow")) Timer::callAfterDelay (1500, [this]
+                {
+                    static bool ran = false; if (ran) return; ran = true;
+                    auto& e = project.getEdit();
+                    e.tempoSequence.getTempo (0)->setBpm (120.0);
+                    e.state.setProperty ("maxKey", "C", nullptr);
+                    Chords::clear (e);
+                    const char* song[] = { "Dm", "G", "C", "Am" };
+                    for (int i = 0; i < 4; ++i) Chords::add (e, i * 4.0, 4.0, song[i]);
+                    // the loop: a bass playing root - fifth - octave - fifth in 8ths, with a few harmonics
+                    const double sr = 44100, bar = 2.0;
+                    const int loopRoots[] = { 45, 41, 48, 43 };          // A2 F2 C3 G2
+                    AudioBuffer<float> b (1, (int) (sr * bar * 4)); b.clear();
+                    for (int k = 0; k < 4; ++k)
+                        for (int n = 0; n < 8; ++n)
+                        {
+                            const int pat[] = { 0, 7, 12, 7, 0, 7, 12, 7 };
+                            const double hz = 440.0 * std::pow (2.0, (loopRoots[k] + pat[n] - 69) / 12.0);
+                            const int s0 = (int) ((k * bar + n * bar / 8) * sr), len = (int) (bar / 8 * sr * 0.95);
+                            for (int i = 0; i < len; ++i)
+                            {
+                                const double t = i / sr, env = std::exp (-t * 4.0) * std::min (1.0, i / 200.0);
+                                double v = 0; for (int hN = 1; hN <= 4; ++hN) v += std::sin (MathConstants<double>::twoPi * hz * hN * t) / hN;
+                                b.addSample (0, s0 + i, (float) (0.35 * env * v));
+                            }
+                        }
+                    File f ("/tmp/mshome/played bass 120bpm Am.wav"); f.getParentDirectory().createDirectory(); f.deleteFile();
+                    { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 1, 24, {}, 0)); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    t->setName ("Bass loop");
+                    auto c = t->insertWaveClip ("bass", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (8.0) }, {} }, false);
+                    {
+                        std::vector<float> m0; double r0 = 0; Warp::readMono (project.engine, f, m0, r0);
+                        for (int k = 0; k < 4; ++k) { auto hm = Warp::harmonyOf (m0, r0, k * 2.0, k * 2.0 + 2.0); std::cout << "CHORDFOLLOW source bar " << (k + 1) << " plays " << (hm.root >= 0 ? Warp::names[hm.root] : "?") << (hm.minor ? "m" : "") << std::endl; }
+                    }
+                    auto msg = Warp::autoFollowOnInsert (*c);
+                    std::cout << "CHORDFOLLOW " << msg << std::endl;
+                    for (auto cl : t->getClips()) if (auto w = dynamic_cast<te::WaveAudioClip*> (cl))
+                        std::cout << "CHORDFOLLOW part " << String (w->getPosition().getStart().inSeconds(), 2) << " s (offset " << String (w->getPosition().getOffset().inSeconds(), 3) << ", autoTempo " << (int) w->getAutoTempo() << ", autoPitch " << (int) w->getAutoPitch() << "): shift " << w->getPitchChange()
+                                  << " st, the part plays " << w->state.getProperty ("maxPartHarmony").toString() << std::endl;
+                    Timer::callAfterDelay (2500, [this, t = te::AudioTrack::Ptr (t.get())]
+                    {
+                        auto& e2 = project.getEdit();
+                        te::Renderer::Parameters p (e2);
+                        p.destFile = File ("/tmp/mshome/chordfollow.wav"); p.destFile.deleteFile();
+                        p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+                        p.bitDepth = 24; p.sampleRateForAudio = 44100; p.time = { te::TimePosition(), te::TimePosition::fromSeconds (8.0) };
+                        juce::Array<te::Track*> only; only.add (t.get()); p.tracksToDo = te::toBitSet (only);
+                        p.usePlugins = false; p.useMasterPlugins = false;
+                        te::Renderer::renderToFile ("chordfollow", p);
+                        AudioFormatManager fm; fm.registerBasicFormats();
+                        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (p.destFile));
+                        if (r == nullptr) { std::cout << "CHORDFOLLOW no render" << std::endl; return; }
+                        const char* want[] = { "D", "G", "C", "A" };
+                        int right = 0;
+                        std::vector<float> mono; double rate = 0;
+                        Warp::readMono (project.engine, p.destFile, mono, rate);
+                        for (int k = 0; k < 4; ++k)
+                        {
+                            // the whole bar: what it plays (the same reading as the one that moved it), and its lowest note
+                            const auto hm = Warp::harmonyOf (mono, rate, k * 2.0 + 0.05, k * 2.0 + 1.95);
+                            const String got = hm.root >= 0 ? String (Warp::names[hm.root]) : String ("?");
+                            if (got == want[k]) ++right;
+                            std::cout << "CHORDFOLLOW bar " << (k + 1) << ": song " << want[k] << ", the loop plays " << got << (hm.minor ? "m" : "") << " (" << String (hm.conf, 2) << ")" << std::endl;
+                        }
+                        std::cout << "CHORDFOLLOW right " << right << " / 4" << std::endl;
                     });
                 });
                 if (shot.contains ("stretchtest")) Timer::callAfterDelay (800, [this]
@@ -2528,7 +2604,11 @@ public:
                         auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
                         if (auto c = t->insertWaveClip (f.getFileNameWithoutExtension(), f, { { te::TimePosition(), te::TimeDuration::fromSeconds (te::AudioFile (e.engine, f).getLength()) }, {} }, false))
                         {
-                            auto msg = Warp::autoFollowOnInsert (*c);
+                            {
+                        std::vector<float> m0; double r0 = 0; Warp::readMono (project.engine, f, m0, r0);
+                        for (int k = 0; k < 4; ++k) { auto hm = Warp::harmonyOf (m0, r0, k * 2.0, k * 2.0 + 2.0); std::cout << "CHORDFOLLOW source bar " << (k + 1) << " plays " << (hm.root >= 0 ? Warp::names[hm.root] : "?") << (hm.minor ? "m" : "") << std::endl; }
+                    }
+                    auto msg = Warp::autoFollowOnInsert (*c);
                             std::cout << "WARPTEST " << msg << " | length " << c->getPosition().getLength().inSeconds() << " pitch " << c->getPitchChange() << std::endl;
                         }
                     }
@@ -8720,9 +8800,75 @@ private:
     }
     bool shownInspectorHasTracks = true;
 
+    // The song's key and chord track, as ARA plug-ins (Melodyne) read them: the key goes into the engine's pitch
+    // sequence, the chords are handed over through Edit::hostChords. When either changes, the plug-ins are told
+    // (their scale / chord display and "snap to chords" follow the project)
+    int64 lastMusicalContext = 0;
+    te::Edit* musicalContextEdit = nullptr;
+    // A project with tracks always has one selected (the inspector never shows an empty "Track:" or the master
+    // when nobody chose it): after a delete / load the nearest track is taken; an empty project selects nothing.
+    void ensureTrackSelected()
+    {
+        if (! project.hasEdit() || project.masterSelected) return;
+        auto cur = project.selectedTrack;
+        if (cur != nullptr && cur->state.getParent().isValid()) return;
+        te::Track* pick = nullptr;
+        for (auto* t : te::getAllTracks (project.getEdit()))
+            if (t->isAudioTrack() || t->isFolderTrack()) { pick = t; break; }
+        if (pick != nullptr || cur != nullptr) project.selectTrack (pick);
+    }
+
+    void syncMusicalContext()
+    {
+        if (! project.hasEdit()) return;
+        auto& e = project.getEdit();
+        if (! e.hostChords || musicalContextEdit != &e)
+        {
+            musicalContextEdit = &e; lastMusicalContext = 0;
+            e.hostChords = [&e]
+            {
+                std::vector<te::Edit::HostChord> out;
+                auto l = Chords::list (e, false);
+                if (! l.isValid()) return out;
+                for (auto ch : l)
+                {
+                    const auto name = ch[Chords::nameID].toString();
+                    const auto notes = Chords::notesOf (name);
+                    if (notes.isEmpty()) continue;
+                    te::Edit::HostChord h;
+                    h.startBeat = (double) ch[Chords::beatID]; h.lengthBeats = (double) ch[Chords::lenID];
+                    h.root = ((notes[0] % 12) + 12) % 12;
+                    h.bass = Chords::bassOf (name) >= 0 ? Chords::bassOf (name) : h.root;
+                    for (auto n : notes) h.intervals[(((n - notes[0]) % 12) + 12) % 12] = true;
+                    h.name = name;
+                    out.push_back (h);
+                }
+                std::sort (out.begin(), out.end(), [] (auto& a, auto& b) { return a.startBeat < b.startBeat; });
+                return out;
+            };
+        }
+        const auto key = e.state.getProperty ("maxKey", "Cm").toString();
+        const int64 h = UI::treeHash (Chords::list (e, false)) * 31 + key.hashCode64();
+        if (h == lastMusicalContext) return;
+        lastMusicalContext = h;
+        int root; bool minor;
+        if (Warp::parseKey (key, root, minor) && e.pitchSequence.getNumPitches() > 0)
+            if (auto* ps = e.pitchSequence.getPitch (0))
+            {
+                ps->setPitch (60 + root);
+                ps->setScaleID (minor ? te::Scale::minor : te::Scale::major);
+                // flats for the flat keys (F, Bb, Eb ... Dm, Gm, Cm ...), as the chord lane names them
+                static const StringArray flatKeys { "F", "Bb", "Eb", "Ab", "Db", "Gb", "Dm", "Gm", "Cm", "Fm", "Bbm", "Ebm" };
+                ps->accidentalsSharp = ! flatKeys.contains (key);
+            }
+        e.sendTempoOrPitchSequenceChangedUpdates();
+    }
+
     void timerCallback() override
     {
         syncViewButtons();
+        syncMusicalContext();
+        ensureTrackSelected();
         if (hasTracksForInspector() != shownInspectorHasTracks) resized();
         if (toolbar != nullptr) toolbar->refreshLabels();          // the external editor's name on its button
         if (araPanel.hasEditor() && ! araPanel.checkStillValid()) { araVisible = false; resized(); }

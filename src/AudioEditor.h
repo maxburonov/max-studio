@@ -117,16 +117,42 @@ public:
         auto col = clip->getColour();
         if (col.isTransparent()) if (auto t = clip->getTrack()) col = TrackHelpers::colourOf (*t);
         auto clipRect = Rectangle<float> ((float) timeToX (cs), (float) view.getY() + 2.0f, (float) (timeToX (ce) - timeToX (cs)), (float) view.getHeight() - 4.0f);
-        g.setColour (col.withAlpha (0.16f)); g.fillRoundedRectangle (clipRect, 5.0f);
-        g.setColour (col.withAlpha (0.7f)); g.drawRoundedRectangle (UI::crisp (clipRect, 1.0f), 5.0f, 1.0f);
+        // the clip as it looks in the arrange: its body in the track colour, the waveform in the same ink
+        const bool muted = clip->isMuted();
+        g.setColour (ClipLook::body (col, muted, false)); g.fillRoundedRectangle (clipRect, 5.0f);
 
         // waveform, segment by segment (between warp markers each part is drawn where it plays)
         if (thumb->isFullyLoaded())
         {
             Graphics::ScopedSaveState sss (g);
             g.reduceClipRegion (clipRect.toNearestInt());
-            g.setColour (col.brighter (0.3f));
-            auto zoom = Decibels::decibelsToGain (clip->getGainDB(), -100.0f);
+            g.setColour (ClipLook::ink (col, muted));
+            auto zoom = jlimit (0.0f, 32.0f, Decibels::decibelsToGain (clip->getGainDB(), -100.0f));
+            auto file = clip->getOriginalFile();
+            if (file != waveFile)
+            {
+                waveFile = file;
+                auto& fm = project.engine.getAudioFileFormatManager().readFormatManager;
+                waveReader.reset (fm.createReaderFor (file));
+                wavePeaks = Peaks::Cache::get().find (file, fm);
+            }
+            auto drawWave = [&] (Rectangle<float> r, double a, double b)
+            {
+                // only the part on screen (zoomed far in a clip is very wide)
+                auto vis = g.getClipBounds().toFloat();
+                auto x0 = jmax (r.getX(), vis.getX()), x1 = jmin (r.getRight(), vis.getRight());
+                if (x1 <= x0) return;
+                auto ta = a + (b - a) * (x0 - r.getX()) / r.getWidth(), tb = a + (b - a) * (x1 - r.getX()) / r.getWidth();
+                r = r.withX (x0).withWidth (x1 - x0);
+                te::TimeRange range (te::TimePosition::fromSeconds (ta), te::TimePosition::fromSeconds (tb));
+                if (thumb->getNumChannels() > 1 && r.getHeight() > 30)
+                {
+                    auto top = r.removeFromTop (r.getHeight() / 2);
+                    drawWaveSmooth (g, *thumb, waveReader.get(), top, range, 0, zoom, wavePeaks.get());
+                    drawWaveSmooth (g, *thumb, waveReader.get(), r, range, 1, zoom, wavePeaks.get());
+                }
+                else drawWaveSmooth (g, *thumb, waveReader.get(), r, range, 0, zoom, wavePeaks.get());
+            };
             auto off = pos.getOffset().inSeconds();
             auto speed = jmax (0.001, clip->getSpeedRatio());
             auto drawPart = [&] (double srcA, double srcB, double tA, double tB)
@@ -139,9 +165,9 @@ public:
                     auto a = len - srcB, b = len - srcA;
                     Graphics::ScopedSaveState s2 (g);
                     g.addTransform (AffineTransform::scale (-1.0f, 1.0f, r.getCentreX(), 0.0f));
-                    thumb->drawChannels (g, r.toNearestInt(), a, b, zoom);
+                    drawWave (r, a, b);
                 }
-                else thumb->drawChannels (g, r.toNearestInt(), srcA, srcB, zoom);
+                else drawWave (r, srcA, srcB);
             };
             if (clip->getWarpTime() && clip->getWarpTimeManager().getMarkers().size() >= 2)
             {
@@ -311,6 +337,9 @@ private:
     AudioFormatManager formats;
     AudioThumbnailCache cache { 8 };
     std::unique_ptr<AudioThumbnail> thumb;
+    File waveFile;                                       // the exact samples zoomed in, the peak file further out
+    std::unique_ptr<AudioFormatReader> waveReader;
+    std::shared_ptr<const Peaks::Data> wavePeaks;
     std::vector<double> transients;
     double viewStart = 0, viewEnd = 10;
     int dragMarker = -1, hoverMarker = -1;

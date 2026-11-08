@@ -338,8 +338,9 @@ public:
         g.drawText ("GLOBAL", 32, 0, 60, getHeight(), Justification::centredLeft);
         g.setColour (Colour (0xff6c6c74)); g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
         g.drawText (String (CharPointer_UTF8 ("\xe2\x87\xa7" "G")), 82, 0, 30, getHeight(), Justification::centredLeft);
-        // chips
+        // chips: only while the lanes are open (folded = just the bar)
         chipRects.clear();
+        if (! open) return;
         float x = (float) headerW + 10.0f;
         g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
         for (int i = 0; i < GlobalLanes::numLanes; ++i)
@@ -375,7 +376,7 @@ public:
                 changed();
                 return;
             }
-        if (e.x < headerW) { GlobalLanes::setOpen (! GlobalLanes::isOpen()); changed(); }
+        if (e.x < headerW || ! GlobalLanes::isOpen()) { GlobalLanes::setOpen (! GlobalLanes::isOpen()); changed(); }
     }
 
     int headerW = 250;
