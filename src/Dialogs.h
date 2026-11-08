@@ -1,6 +1,7 @@
 #pragma once
 #include "Project.h"
 #include "ControlSurface.h"
+#include "KompleteKontrol.h"
 
 //==============================================================================
 inline void showInWindow (const String& title, Component* content, Component* parent, bool resizable = false)
@@ -486,6 +487,11 @@ public:
         fpOut.onChange = [this] { Settings::get().setValue ("fp.out", fpOut.getSelectedId() > 1 ? fpOut.getText() : String()); reconnect(); };
         reconnectB.onClick = [this] { reconnect(); };
         for (auto* c : std::initializer_list<Component*> { &fpOn, &fpIn, &fpOut, &reconnectB }) addAndMakeVisible (c);
+        kkOn.setButtonText ("Komplete Kontrol S MK2 / A / M (built-in)");
+        kkOn.setToggleState (KompleteKontrolDriver::enabledSetting(), dontSendNotification);
+        kkOn.onClick = [this] { Settings::get().setValue ("kk.on", kkOn.getToggleState()); if (auto* d = KompleteKontrolDriver::current()) d->reconnect(); repaint(); };
+        kkReconnect.onClick = [] { if (auto* d = KompleteKontrolDriver::current()) d->reconnect(); };
+        addAndMakeVisible (kkOn); addAndMakeVisible (kkReconnect);
 
         auto& ecm = p.engine.getExternalControllerManager();
         for (auto* ctl : ecm.getControllers())
@@ -505,9 +511,24 @@ public:
         startTimerHz (10);
     }
 
+    static constexpr int kkH = 118;     // the Komplete Kontrol block on top
     void paint (Graphics& g) override
     {
         g.fillAll (P().bg2);
+        {
+            auto* k = KompleteKontrolDriver::current();
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+            g.drawText ("KOMPLETE KONTROL", 16, 8, 220, 18, Justification::centredLeft);
+            g.setFont (FontOptions (UI::fs (12.0f)));
+            g.setColour (k != nullptr && k->isConnected() ? Colour (0xff00c853) : P().text2);
+            g.drawText (k != nullptr ? k->getStatus() : String ("Driver not running"), 16, 60, getWidth() - 32, 18, Justification::centredLeft, true);
+            auto msgs = k != nullptr ? k->recentMessages() : StringArray();
+            g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
+            g.drawText ("Last from the keyboard: " + (msgs.isEmpty() ? String ("nothing yet") : msgs.joinIntoString ("   ")), 16, 78, getWidth() - 32, 16, Justification::centredLeft, true);
+            g.drawFittedText ("Transport, Loop, Metro, Undo / Redo, Quantize, Auto; 4D encoder = tracks / markers / bank; Mixer view = volume and pan of 8 tracks with names and meters; "
+                              "on a track with the Komplete Kontrol plugin the knobs, Light Guide and browser go to that plugin.", 16, 94, getWidth() - 32, 22, Justification::topLeft, 2);
+        }
+        g.addTransform (AffineTransform::translation (0.0f, (float) kkH));
         g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
         g.drawText ("FADERPORT", 16, 8, 220, 18, Justification::centredLeft);
         g.drawText ("MIDI IN", 250, 8, 200, 18, Justification::centredLeft);
@@ -533,11 +554,13 @@ public:
 
     void resized() override
     {
-        fpOn.setBounds (16, 30, 224, 24);
-        fpIn.setBounds (250, 30, 210, 24);
-        fpOut.setBounds (470, 30, 210, 24);
-        reconnectB.setBounds (690, 30, 90, 24);
-        int y = 208;
+        kkOn.setBounds (16, 30, 330, 24);
+        kkReconnect.setBounds (360, 30, 90, 24);
+        fpOn.setBounds (16, kkH + 30, 224, 24);
+        fpIn.setBounds (250, kkH + 30, 210, 24);
+        fpOut.setBounds (470, kkH + 30, 210, 24);
+        reconnectB.setBounds (690, kkH + 30, 90, 24);
+        int y = kkH + 208;
         for (auto* r : rows)
         {
             r->enabled.setBounds (16, y, 224, 24);
@@ -554,8 +577,10 @@ private:
     ToggleButton fpOn;
     ComboBox fpIn, fpOut;
     UI::FlatButton reconnectB { "Reconnect" };
+    ToggleButton kkOn;
+    UI::FlatButton kkReconnect { "Reconnect" };
 
-    void timerCallback() override { repaint (0, 60, getWidth(), 70); }
+    void timerCallback() override { repaint (0, 56, getWidth(), 40); repaint (0, kkH + 60, getWidth(), 70); }
 
     void reconnect()
     {

@@ -320,6 +320,7 @@ public:
         {
             statusDevice = dev; repaint();
             if (faderPort != nullptr && ! faderPort->isConnected() && FaderPortDriver::enabledSetting()) faderPort->reconnect();   // plugged in later
+            if (kk != nullptr && ! kk->hasPort() && KompleteKontrolDriver::enabledSetting()) kk->reconnect();
         };
         project.onEditAboutToChange = [this]
         {
@@ -330,6 +331,7 @@ public:
             rack.releaseEdit();
             sideStrip.setTrack (nullptr, false);
             sideFolder.reset();
+            if (kk != nullptr) kk->releaseEdit();
             masterStrip.setTrack (nullptr, false);
             piano.setClip (nullptr);
             audioEd.setClip (nullptr);          // (it kept the old project's clip alive: crash on New Project)
@@ -491,6 +493,24 @@ public:
             if (it != map.end()) commands.invokeDirectly (it->second, false);
         };
         Timer::callAfterDelay (1200, [sp = Component::SafePointer<MainComponent> (this)] { if (sp != nullptr) sp->faderPort->reconnect(); });
+
+        // Komplete Kontrol S MK2 / A / M keyboards: transport, 4D encoder, the Mixer view, track names, meters, and the
+        // knobs on the Komplete Kontrol plugin of the selected track (KompleteKontrol.h)
+        kk = std::make_unique<KompleteKontrolDriver> (project);
+        kk->action = [this] (const char* a)
+        {
+            static const std::map<String, int> map {
+                { "playStop", Cmd::playStop }, { "record", Cmd::record }, { "goStart", Cmd::goStart }, { "toggleLoop", Cmd::toggleLoop },
+                { "toggleClick", Cmd::toggleClick }, { "tapTempo", Cmd::tapTempo }, { "undo", Cmd::undo }, { "redo", Cmd::redo },
+                { "prevMarker", Cmd::prevMarker }, { "nextMarker", Cmd::nextMarker }, { "deleteItems", Cmd::deleteItems } };
+            const String what (a);
+            if (what == "quantize") { quantizeSelection(); return; }
+            if (what == "selectTrack") { arrange.repaint(); return; }
+            auto it = map.find (what);
+            if (it != map.end()) commands.invokeDirectly (it->second, false);
+        };
+        kk->notify = [this] (const String& m) { setStatus (m); };
+        Timer::callAfterDelay (1400, [sp = Component::SafePointer<MainComponent> (this)] { if (sp != nullptr && sp->kk != nullptr) sp->kk->reconnect(); });
 
         rebindStrips();
         setupSplitters();
@@ -2139,6 +2159,99 @@ public:
                     std::cout << "FLEVEL side strip for the selected bus folder: " << (sideFolder != nullptr && sideFolder->isVisible() ? "shown" : "MISSING") << std::endl;
                     if (sideFolder == nullptr || ! sideFolder->isVisible()) ++failed;
                     std::cout << "FLEVEL done failed=" << failed << std::endl;
+                }); });
+                // (2026-11-09) Komplete Kontrol: what goes to the keyboard and what its buttons / knobs do (messages fed in)
+                if (shot.contains ("kktest")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this] {
+                    static bool ran = false; if (ran) return; ran = true;
+                    auto& e = project.getEdit();
+                    static int failed = 0;
+                    auto check = [&] (bool ok, const String& what) { std::cout << "KK " << (ok ? "ok " : "FAILED ") << what << std::endl; if (! ok) ++failed; };
+                    check (KK::meterValue (0.0f) == 106 && KK::meterValue (-12.0f) == 68 && KK::meterValue (6.0f) == 127 && KK::meterValue (-24.0f) == 38
+                           && KK::meterValue (-48.0f) == 16 && KK::meterValue (-300.0f) == 1 && KK::meterValue (-6.0f) == 87,
+                           "meter scale (0 dB " + String (KK::meterValue (0.0f)) + ", -6 dB " + String (KK::meterValue (-6.0f)) + ")");
+                    check (KK::panValue (0.0f) == 64 && KK::panValue (-1.0f) == 0 && KK::panValue (1.0f) == 127 && KK::panText (-0.2f) == "20% L", "pan value / text");
+                    check (KK::signedStep (1) == 1 && KK::signedStep (127) == -1 && KK::signedStep (64) == -64, "signed knob steps");
+                    check (KK::isDawPort ("Komplete Kontrol DAW - 1") && KK::isDawPort ("Komplete Kontrol A DAW") && ! KK::isDawPort ("Komplete Kontrol - 1"), "DAW port names");
+                    auto& d = *kk;
+                    static std::vector<MidiMessage> sent;
+                    d.sendHook = [] (const MidiMessage& m) { sent.push_back (m); };
+                    static StringArray called;
+                    auto realAction = d.action;
+                    d.action = [] (const char* a) { called.add (a); };
+                    // 12 tracks: two banks
+                    while (d.tracks().size() < 12) e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    auto list = d.tracks();
+                    list[0]->setName (CharPointer_UTF8 ("Qo\xe2\x80\x98shiq vokal"));
+                    project.selectTrack (list[0]);
+                    d.simulateConnected();
+                    auto findSx = [&] (int cmd, int slot) -> String
+                    {
+                        for (auto it = sent.rbegin(); it != sent.rend(); ++it)
+                            if (it->isSysEx() && it->getSysExDataSize() >= 12)
+                            {
+                                auto* b = it->getSysExData();
+                                if (b[0] == 0x00 && b[1] == 0x21 && b[2] == 0x09 && b[9] == cmd && b[11] == slot)
+                                    return String (b[10]) + ":" + String::createStringFromData (b + 12, it->getSysExDataSize() - 12);
+                            }
+                        return "none";
+                    };
+                    auto lastCc = [&] (int cmd) { for (auto it = sent.rbegin(); it != sent.rend(); ++it) if (it->isController() && it->getControllerNumber() == cmd) return it->getControllerValue(); return -1; };
+                    check (findSx (KK::trackName, 0) == "0:Qo'shiq vokal", "track name on the screen, ASCII (" + findSx (KK::trackName, 0) + ")");
+                    check (findSx (KK::trackSelected, 0) == "1:", "slot 1 shown as selected");
+                    check (findSx (KK::trackAvail, 0) == String (list[0]->isFolderTrack() ? 4 : TrackHelpers::isInstrumentTrack (*list[0]) ? 2 : 3) + ":", "slot 1 type (" + findSx (KK::trackAvail, 0) + ")");
+                    int a = -1, b = -1;
+                    for (int k = 0; k < 8; ++k) if (dynamic_cast<te::AudioTrack*> (list[k]) != nullptr) { if (a < 0) a = k; else if (b < 0) b = k; }
+                    check (findSx (KK::trackVolumeText, 0) == "0:0.0 dB" && lastCc (KK::knobVolume0) == 106, "volume text and knob position (" + findSx (KK::trackVolumeText, 0) + ")");
+                    check (lastCc (KK::navBanks) == 2, "bank lights: only right (" + String (lastCc (KK::navBanks)) + ")");
+                    check (lastCc (KK::stop) == 1 && lastCc (KK::play) == 0, "transport lights stopped");
+                    // buttons
+                    for (int c : { (int) KK::play, (int) KK::rec, (int) KK::loop, (int) KK::metro, (int) KK::undo, (int) KK::redo, (int) KK::tempo, (int) KK::quantize, (int) KK::clear })
+                        d.handle (MidiMessage::controllerEvent (16, c, 1));
+                    check (called.joinIntoString (",") == "playStop,record,toggleLoop,toggleClick,undo,redo,tapTempo,quantize,deleteItems", "buttons: " + called.joinIntoString (","));
+                    called.clear();
+                    d.handle (MidiMessage::controllerEvent (16, KK::stop, 1));
+                    check (called.joinIntoString (",") == "goStart", "Stop while stopped = to the start");
+                    called.clear();
+                    d.handle (MidiMessage::controllerEvent (16, KK::navClips, 1)); d.handle (MidiMessage::controllerEvent (16, KK::navClips, 127));
+                    check (called.joinIntoString (",") == "nextMarker,prevMarker", "encoder left / right = markers");
+                    // knobs (Mixer view)
+                    auto* v0 = dynamic_cast<te::AudioTrack*> (list[a])->getVolumePlugin();
+                    const float before = v0->getVolumeDb();
+                    d.handle (MidiMessage::controllerEvent (16, KK::knobVolume0 + a, 10));
+                    const float up = v0->getVolumeDb();
+                    d.handle (MidiMessage::controllerEvent (16, KK::knobVolume0 + a, 128 - 10));
+                    check (up > before + 0.5f && std::abs (v0->getVolumeDb() - before) < 0.05f, "knob " + String (a + 1) + " volume +10 steps " + String (before, 2) + " -> " + String (up, 2) + " dB, back " + String (v0->getVolumeDb(), 2));
+                    auto* v1 = dynamic_cast<te::AudioTrack*> (list[b])->getVolumePlugin();
+                    d.handle (MidiMessage::controllerEvent (16, KK::knobPan0 + b, 20));
+                    check (std::abs (v1->getPan() - 0.2f) < 0.01f, "knob " + String (b + 1) + " pan +20 = " + String (v1->getPan(), 2));
+                    v1->setPan (0.0f);
+                    // mute / solo / select from the screen buttons
+                    d.handle (MidiMessage::controllerEvent (16, KK::trackMuted, 2));
+                    check (list[2]->isMuted (false), "mute slot 3");
+                    list[2]->setMute (false);
+                    d.handle (MidiMessage::controllerEvent (16, KK::selSolo, 1));
+                    check (list[0]->isSolo (false), "Solo button = the selected track");
+                    list[0]->setSolo (false);
+                    d.handle (MidiMessage::controllerEvent (16, KK::navTracks, 1));
+                    check (project.selectedTrack.get() == list[1], "encoder right = next track");
+                    d.handle (MidiMessage::controllerEvent (16, KK::trackSelected, 5));
+                    check (project.selectedTrack.get() == list[5], "touch a track on the screen = select it");
+                    // the second bank
+                    d.handle (MidiMessage::controllerEvent (16, KK::navBanks, 1));
+                    sent.clear();
+                    d.handle (MidiMessage::controllerEvent (16, KK::trackMuted, 0));   // (also makes it send the bank)
+                    list[8]->setMute (false);
+                    check (d.bankStart() == 8, "bank right = tracks 9-16 (start " + String (d.bankStart()) + ")");
+                    // update happens on the timer: wait two ticks
+                    Timer::callAfterDelay (200, [&d, list, findSx, lastCc, check, realAction] () mutable
+                    {
+                        check (findSx (KK::trackName, 0) == "0:" + list[8]->getName(), "second bank, slot 1 = track 9 (" + findSx (KK::trackName, 0) + ")");
+                        check (findSx (KK::trackAvail, 5) == "0:", "slots after the last track are empty (" + findSx (KK::trackAvail, 5) + ")");
+                        check (lastCc (KK::navBanks) == 1, "bank lights: only left");
+                        check (KompleteKontrolDriver::instanceOf (*list[0]).isEmpty(), "no Komplete Kontrol plugin = no instance");
+                        d.sendHook = nullptr; d.action = realAction;
+                        std::cout << "KK done failed=" << failed << std::endl;
+                    });
                 }); });
                 // (21:09) a clip let go on the global lanes: tempo from that bar, a marker, the key; the lane under a point
                 if (shot.contains ("globaldrop")) Timer::callAfterDelay (1800, [this] { MessageManager::callAsync ([this]
@@ -4538,6 +4651,31 @@ public:
         auto box = std::make_unique<QuickBox> (std::move (actions), std::move (inst));
         auto& cb = CallOutBox::launchAsynchronously (std::move (box), top.getScreenBounds().removeFromRight (300).removeFromBottom (10), nullptr);
         instRaw->onClose = [&cb] { cb.dismiss(); };
+    }
+
+    // Quantize (the Komplete Kontrol button): the selected MIDI clips' notes and audio clips' hits go to the grid
+    void quantizeSelection()
+    {
+        auto& e = project.getEdit();
+        auto& um = e.getUndoManager();
+        const double gb = arrange.view.gridBeats;
+        int notes = 0, hits = 0;
+        um.beginNewTransaction ("Quantize");
+        for (auto c : project.getSelection().getItemsOfType<te::Clip>())
+        {
+            if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+            {
+                const double off = mc->getStartBeat().inBeats() - mc->getOffsetInBeats().inBeats();
+                for (auto* n : mc->getSequence().getNotes())
+                {
+                    const double start = std::round ((n->getStartBeat().inBeats() + off) / gb) * gb - off;
+                    if (std::abs (start - n->getStartBeat().inBeats()) > 1.0e-6) { n->setStartAndLength (te::BeatPosition::fromBeats (jmax (0.0, start)), n->getLengthBeats(), &um); ++notes; }
+                }
+            }
+            else if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) hits += Tools::quantizeAudio (*w, gb, 1.0f);
+        }
+        setStatus ("Quantize: " + String (notes) + " notes, " + String (hits) + " audio hits to the grid");
+        arrange.repaintClips();
     }
 
     void showSlotSearch (te::Track* t, int slot, Component* origin)
@@ -9934,6 +10072,7 @@ private:
     SmartControls smart;
     std::unique_ptr<ToolbarRow> toolbar;
     std::unique_ptr<FaderPortDriver> faderPort;
+    std::unique_ptr<KompleteKontrolDriver> kk;
     std::unique_ptr<TooltipWindow> tooltips;
     bool inspectorVisible = true, toolbarVisible = false, smartVisible = false;
     ChannelStrip sideStrip, masterStrip;

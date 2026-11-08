@@ -1,0 +1,72 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="mock_common.css">
+<style>
+.page { padding:26px 30px 36px; width:1500px; }
+.cols { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+.g { background:var(--bg1); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+.g b.h { display:flex; align-items:center; gap:8px; font-size:13px; margin:4px 0 6px; }
+.g b.h i { width:14px; height:14px; border-radius:4px; display:inline-block; }
+ul { margin:0 0 10px; padding-left:20px; color:var(--t2); font-size:11.5px; line-height:1.55; }
+.k { font-size:9.5px; font-weight:800; padding:1px 6px; border-radius:5px; margin-left:4px; vertical-align:1px; }
+.has { background:rgba(0,200,83,.18); color:#4cff9a; } .nw { background:rgba(31,107,255,.22); color:#8fb6ff; }
+</style></head><body><div class="page">
+<p class="title">Settings - o'zim qo'shgan yetishmayotgan sozlamalar</p>
+<p class="cap"><span class="k has">BOR</span> = kodda bor, lekin Settings oynasida ko'rinmaydi (yashirin yoki faqat menyuda) - shunchaki ko'rsatiladi. <span class="k nw">YANGI</span> = yangi kod kerak. Hammasi tasdiqlangan tuzilma bo'yicha joyiga qo'yiladi.</p>
+<div class="cols">
+ <div class="g">
+  <b class="h"><i style="background:#6b6f7a"></i>General</b><ul>
+   <li>Show the splash screen <span class="k nw">YANGI</span></li>
+   <li>Show the Startup window <span class="k nw">YANGI</span></li>
+   <li>Save before rendering <span class="k nw">YANGI</span></li>
+   <li>Language: English / O'zbekcha <span class="k nw">YANGI</span> (katta ish: hamma matnlar)</li></ul>
+  <b class="h"><i style="background:#ff3d2e"></i>Recording</b><ul>
+   <li>Pre-roll for new projects <span class="k nw">YANGI</span> (hozir faqat Record menyusida, loyiha bo'yicha)</li>
+   <li>Punch in / out <span class="k has">BOR</span> (menyuda)</li>
+   <li>Recording format: 24-bit / 32-bit float, WAV / AIFF <span class="k nw">YANGI</span></li>
+   <li>Recording offset (ms), with a loop-back measuring button <span class="k nw">YANGI</span></li>
+   <li>Cycle recording: new takes / merge <span class="k nw">YANGI</span></li>
+   <li>Input monitoring for new tracks: auto / on / off <span class="k nw">YANGI</span></li></ul>
+  <b class="h"><i style="background:#00c853"></i>Playback &amp; Playhead</b><ul>
+   <li>Scroll in Play <span class="k has">BOR</span> (view.scrollInPlay)</li>
+   <li>Solo: exclusive (click another = moves) / additive <span class="k nw">YANGI</span></li>
+   <li>Buses are never muted by solo <span class="k nw">YANGI</span></li></ul>
+ </div>
+ <div class="g">
+  <b class="h"><i style="background:#1f6bff"></i>Editing</b><ul>
+   <li>Short fade length (ms) <span class="k nw">YANGI</span> (hozir yoq / o'chiq)</li>
+   <li>Crossfade length on overlapping clips <span class="k nw">YANGI</span></li>
+   <li>Nudge amount (grid / 10 ms / 1 frame) <span class="k nw">YANGI</span></li>
+   <li>Double-click on an audio clip opens: Audio editor / Clip properties <span class="k nw">YANGI</span></li>
+   <li>Piano roll: ghost notes, scale lock <span class="k has">BOR</span> (prGhost, prScaleLock)</li></ul>
+  <b class="h"><i style="background:#ff2ec4"></i>Mixing</b><ul>
+   <li>Channel EQ: which EQ <span class="k has">BOR</span> (faqat menyuda)</li>
+   <li>Fader of new tracks: 0 dB / -6 dB <span class="k nw">YANGI</span></li>
+   <li>New sends: pre / post fader <span class="k nw">YANGI</span></li>
+   <li>Master DIM level (dB) <span class="k nw">YANGI</span></li></ul>
+  <b class="h"><i style="background:#e0249f"></i>Audio &amp; Performance</b><ul>
+   <li>Sample rate for new projects <span class="k nw">YANGI</span></li>
+   <li>Test tone (hear the output) <span class="k nw">YANGI</span></li>
+   <li>Stem split: best quality, instrumental <span class="k has">BOR</span> (stems.best, stems.instrumental)</li></ul>
+ </div>
+ <div class="g">
+  <b class="h"><i style="background:#7c3aed"></i>MIDI &amp; Controllers</b><ul>
+   <li>Komplete Kontrol on / off <span class="k has">BOR</span> (bugun qo'shildi)</li>
+   <li>FaderPort on / off <span class="k has">BOR</span></li>
+   <li>Keyboard plays the selected track / all armed tracks <span class="k nw">YANGI</span></li>
+   <li>Velocity curve (soft / normal / hard / fixed) <span class="k nw">YANGI</span></li>
+   <li>Send MIDI clock to a port <span class="k nw">YANGI</span></li></ul>
+  <b class="h"><i style="background:#00b8d4"></i>Plugins</b><ul>
+   <li>Open the plugin window when it is added <span class="k nw">YANGI</span> (hozir doim ochiladi)</li>
+   <li>Both AU and VST3: show VST3 / AU <span class="k nw">YANGI</span></li>
+   <li>Scan new plugins at startup <span class="k nw">YANGI</span></li></ul>
+  <b class="h"><i style="background:#00bfa5"></i>Files &amp; Render</b><ul>
+   <li>Imported audio: convert to the project's sample rate <span class="k nw">YANGI</span></li>
+   <li>Render format: WAV / MP3 (bitrate) / FLAC <span class="k nw">YANGI</span></li>
+   <li>Library: auto-preview, loop preview <span class="k has">BOR</span> (browserAuto, browserLoop)</li></ul>
+  <b class="h"><i style="background:#ff5a1f"></i>Appearance</b><ul>
+   <li>Smart Inspector / classic inspector <span class="k has">BOR</span> (inspector.smart)</li>
+   <li>Max Comp look: new / classic <span class="k has">BOR</span> (maxcomp.look)</li>
+   <li>Reset window layout <span class="k nw">YANGI</span></li></ul>
+ </div>
+</div>
+</div></body></html>

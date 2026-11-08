@@ -292,7 +292,7 @@ namespace Prefs
         add (number ("backups.keep", "Backups", "Automatic backups", "Backups kept per project", "Older ones are deleted", 50, 1, 500, 1, "copies"));
 
         //============================================================================== Controllers
-        add (embed ("controllers", "Controllers", "Control surfaces and MIDI", "FaderPort, MIDI Learn, MIDI monitor", "controllers", 540));
+        add (embed ("controllers", "Controllers", "Control surfaces and MIDI", "Komplete Kontrol, FaderPort, MIDI Learn, MIDI monitor", "controllers", 660));
         add (embed ("midi.inputs", "Controllers", "MIDI inputs", "MIDI keyboards and controllers (switch one off to ignore it)", "midiInputs", 150));
         add (embed ("shortcuts", "Controllers", "Keyboard shortcuts", "Every command and its keys (click a key to change it)", "shortcuts", 460));
 

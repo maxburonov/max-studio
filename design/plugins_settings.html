@@ -1,0 +1,123 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="mock_common.css">
+<style>
+.page { padding:26px 30px 40px; width:1420px; position:relative; }
+.win { width:1100px; height:740px; display:flex; flex-direction:column; }
+.body { flex:1; display:flex; min-height:0; }
+.side { width:236px; background:#17171a; border-right:1px solid var(--line); padding:12px 10px; }
+.search0 { background:var(--bg0); border:1px solid var(--bg4); border-radius:7px; padding:7px 10px; color:var(--t3); margin-bottom:12px; }
+.grp { font-size:9.5px; font-weight:800; letter-spacing:.7px; color:var(--t3); margin:12px 8px 5px; }
+.it { display:flex; align-items:center; gap:9px; padding:6px 8px; border-radius:7px; font-weight:600; color:var(--t2); }
+.it.on { background:var(--blue); color:#fff; }
+.it i { width:20px; height:20px; border-radius:5px; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:11px; color:#fff; font-weight:800; }
+.it .n { margin-left:auto; font-size:10px; font-weight:700; }
+.main { flex:1; display:flex; flex-direction:column; padding:16px 20px; min-width:0; }
+.ph { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+.ph i { width:36px; height:36px; border-radius:9px; background:#00b8d4; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:18px; }
+.ph b { font-size:19px; } .ph small { display:block; color:var(--t3); font-size:11.5px; margin-top:2px; }
+.stats { display:flex; gap:8px; margin-bottom:12px; }
+.st { flex:1; background:var(--bg2); border-radius:9px; padding:8px 11px; }
+.st { padding:8px 11px; } .st b { font-size:18px; display:block; } .st small { color:var(--t3); font-weight:700; font-size:10.5px; }
+.scan { flex:1.6; background:var(--bg2); border-radius:9px; padding:8px 11px; }
+.bar { height:6px; background:#0e0e11; border-radius:3px; overflow:hidden; margin:6px 0 4px; } .bar i { display:block; height:100%; width:38%; background:var(--blue); }
+.tools { white-space:nowrap; display:flex; align-items:center; gap:6px; margin-bottom:8px; }
+.search { width:170px; background:var(--bg0); border:1px solid var(--bg4); border-radius:7px; padding:6px 10px; color:var(--t3); margin-right:6px; }
+.split { flex:1; display:flex; gap:12px; min-height:0; }
+table { width:100%; border-collapse:collapse; font-size:11.5px; }
+.tbl { flex:1; background:var(--bg2); border-radius:9px; overflow:hidden; }
+th { text-align:left; white-space:nowrap; color:var(--t3); font-size:10px; letter-spacing:.5px; font-weight:800; padding:7px 8px; background:#202024; }
+td { padding:6px 6px; border-top:1px solid #1d1d21; white-space:nowrap; }
+tr.pick td { background:rgba(31,107,255,.22); }
+.fmt { font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:5px; background:var(--bg4); color:#fff; }
+.f-au { background:#7c3aed; } .f-v3 { background:#1f6bff; } .f-max { background:#e0249f; } .f-int { background:#ff5a1f; }
+.s { font-weight:700; } .ok { color:var(--green); } .bad { color:var(--red); } .warn { color:#ff5a1f; }
+.star { color:var(--pink); } .star.off { color:#4a4a52; }
+.det { width:230px; flex-shrink:0; background:var(--bg2); border-radius:9px; padding:12px; font-size:11.5px; }
+.det h4 { margin:0 0 2px; font-size:14px; } .det .k { color:var(--t3); font-size:10px; font-weight:800; letter-spacing:.5px; margin-top:10px; }
+.det .v { color:var(--t2); margin-top:2px; line-height:1.35; overflow-wrap:anywhere; }
+.det .btns { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:12px; }
+.det .btns .btn { padding:6px 6px; font-size:11px; }
+.opts { display:flex; gap:12px; margin-top:12px; }
+.opt { flex:1; background:var(--bg2); border-radius:9px; padding:8px 12px; display:flex; align-items:center; gap:10px; font-weight:600; }
+.opt small { display:block; color:var(--t3); font-weight:500; font-size:10.5px; }
+.opt .sw { margin-left:auto; flex-shrink:0; }
+.notes { position:absolute; left:1150px; top:90px; width:250px; }
+.notes .n2 { background:#fff; color:#111; border-radius:8px; padding:9px 11px; margin-bottom:12px; font-size:11.5px; line-height:1.4; font-weight:600; }
+.notes .n2 b { color:var(--pink); margin-right:4px; }
+</style></head><body><div class="page">
+<p class="title">Settings &rsaquo; Plugins - plagin menejeri (yangi)</p>
+<p class="cap">Hozirgi oddiy ro'yxat o'rniga: holat, filtrlar, skan jarayoni, plagin haqida ma'lumot va muammolarni hal qilish bir joyda.</p>
+<div class="win">
+ <div class="tb"><span class="d" style="background:#ff5f57"></span><span class="d" style="background:#febc2e"></span><span class="d" style="background:#28c840"></span><span class="tt">Settings</span></div>
+ <div class="body">
+  <div class="side">
+   <div class="search0">&#128269;&nbsp; Search all settings&hellip;</div>
+   <div class="grp">PROJECT</div>
+   <div class="it"><i style="background:#6b6f7a">&#9881;</i>General</div>
+   <div class="it"><i style="background:#ff3d2e">&#9679;</i>Recording</div>
+   <div class="it"><i style="background:#00c853">&#9654;</i>Playback &amp; Playhead</div>
+   <div class="it"><i style="background:#1f6bff">&#9986;</i>Editing</div>
+   <div class="it"><i style="background:#ff2ec4">&#9776;</i>Mixing</div>
+   <div class="grp">STUDIO</div>
+   <div class="it"><i style="background:#e0249f">&#128264;</i>Audio &amp; Performance</div>
+   <div class="it"><i style="background:#7c3aed">&#9000;</i>MIDI &amp; Controllers</div>
+   <div class="it on"><i style="background:#00b8d4">&#9883;</i>Plugins<span class="n">1 !</span></div>
+   <div class="it"><i style="background:#00bfa5">&#9835;</i>Files &amp; Render</div>
+   <div class="grp">LOOK &amp; KEYS</div>
+   <div class="it"><i style="background:#ff5a1f">&#9680;</i>Appearance</div>
+   <div class="it"><i style="background:#1f6bff">&#8984;</i>Keyboard Shortcuts</div>
+   <div class="grp">SYSTEM</div>
+   <div class="it"><i style="background:#45454c">&lt;/&gt;</i>Advanced</div>
+  </div>
+  <div class="main">
+   <div class="ph"><i>&#9883;</i><div><b>Plugins</b><small>What is installed, what works, and what to do with the ones that do not</small></div></div>
+   <div class="stats">
+    <div class="st"><b>214</b><small>INSTALLED</small></div>
+    <div class="st"><b class="ok">201</b><small>WORK</small></div>
+    <div class="st"><b class="warn">9</b><small>INTEL (MAX BRIDGE)</small></div>
+    <div class="st"><b class="bad">1</b><small>BLOCKED</small></div>
+    <div class="scan"><div style="display:flex;justify-content:space-between"><b style="font-size:12px">Scanning&hellip; 81 / 214</b><span style="color:var(--blue);font-weight:700">Stop</span></div><div class="bar"><i></i></div><small style="color:var(--t3)">FabFilter Pro-Q 4 (VST3) &middot; each plugin in its own process: a crash does not stop the scan</small></div>
+   </div>
+   <div class="tools"><span class="search">&#128269;&nbsp; Name or maker</span><span class="chip on">All</span><span class="chip">Effects</span><span class="chip">Instruments</span><span class="chip">Max</span><span class="chip">&#9733; Fav</span><span class="chip" style="color:var(--red)">Problems 1</span><span style="margin-left:auto" class="btn acc">Scan</span></div>
+   <div class="split">
+    <div class="tbl"><table>
+     <tr><th></th><th>NAME</th><th>MAKER</th><th>TYPE</th><th>FORMAT</th><th>STATUS</th></tr>
+     <tr><td class="star" style="width:14px">&#9733;</td><td><b>Max Glow</b></td><td>Max Studio</td><td>Vocal</td><td><span class="fmt f-max">MAX</span></td><td class="s ok">Built in</td></tr>
+     <tr class="pick"><td class="star">&#9733;</td><td><b>Pro-Q 4</b></td><td>FabFilter</td><td>EQ</td><td><span class="fmt f-v3">VST3</span></td><td class="s ok">Works</td></tr>
+     <tr><td class="star off">&#9733;</td><td><b>Pro-Q 4</b></td><td>FabFilter</td><td>EQ</td><td><span class="fmt f-au">AU</span></td><td class="s" style="color:var(--t3)">Hidden (VST3)</td></tr>
+     <tr><td class="star">&#9733;</td><td><b>Serum 2</b></td><td>Xfer Records</td><td>Instrument</td><td><span class="fmt f-v3">VST3</span></td><td class="s ok">Works</td></tr>
+     <tr><td class="star off">&#9733;</td><td><b>Soundtoys EchoBoy</b></td><td>Soundtoys</td><td>Delay</td><td><span class="fmt f-au">AU</span></td><td class="s ok">Works</td></tr>
+     <tr><td class="star off">&#9733;</td><td><b>Old Vintage Comp</b></td><td>&ndash;</td><td>Dynamics</td><td><span class="fmt f-int">VST2 &middot; INTEL</span></td><td class="s warn">Via Max Bridge</td></tr>
+     <tr><td class="star off">&#9733;</td><td><b>Broken Synth</b></td><td>&ndash;</td><td>Instrument</td><td><span class="fmt f-v3">VST3</span></td><td class="s bad">Blocked (crashed) &middot; <span style="color:var(--blue)">Try again</span></td></tr>
+     <tr><td class="star off">&#9733;</td><td><b>Valhalla VintageVerb</b></td><td>Valhalla DSP</td><td>Reverb</td><td><span class="fmt f-v3">VST3</span></td><td class="s ok">Works</td></tr>
+     <tr><td class="star off">&#9733;</td><td><b>Auto-Tune Pro</b></td><td>Antares</td><td>Pitch</td><td><span class="fmt f-au">AU</span></td><td class="s ok">Works</td></tr>
+     <tr><td class="star">&#9733;</td><td><b>Max Comp</b></td><td>Max Studio</td><td>Dynamics</td><td><span class="fmt f-max">MAX</span></td><td class="s ok">Built in</td></tr>
+     <tr><td class="star off">&#9733;</td><td><b>Kontakt 8</b></td><td>Native Instr.</td><td>Instrument</td><td><span class="fmt f-v3">VST3</span></td><td class="s ok">Works</td></tr>
+    </table></div>
+    <div class="det">
+     <h4>Pro-Q 4</h4><div style="color:var(--t3)">FabFilter &middot; EQ &middot; VST3 &middot; 4.03</div>
+     <div class="k">STATUS</div><div class="v"><span class="ok s">&#9679; Works</span> &middot; Apple Silicon &middot; checked 8 Nov</div>
+     <div class="k">LATENCY &middot; CPU</div><div class="v">0 ms (natural phase) &middot; 0.8 % on one track</div>
+     <div class="k">FILE</div><div class="v">/Library/Audio/Plug-Ins/VST3/FabFilter Pro-Q 4.vst3</div>
+     <div class="k">ALSO INSTALLED AS</div><div class="v">AU 4.03 (hidden: one name in the lists)</div>
+     <div class="k">USED IN</div><div class="v">131 times &middot; Channel EQ for new tracks</div>
+     <div class="btns"><span class="btn">Open to try</span><span class="btn">Rescan</span><span class="btn">Hide from lists</span><span class="btn">Show in Finder</span></div>
+    </div>
+   </div>
+   <div class="opts">
+    <div class="opt"><div>Intel-only plugins<small>Run them through Max Bridge</small></div><span class="sw on"></span></div>
+    <div class="opt"><div>Scan new plugins at startup<small>In the background</small></div><span class="sw on"></span></div>
+    <div class="opt"><div>Plugin windows on top<small>Above the main window</small></div><span class="sw on"></span></div>
+    <div class="opt"><div>Folders&hellip;<small>VST3 / VST paths</small></div><span class="btn" style="margin-left:auto;padding:5px 9px">Edit</span></div>
+   </div>
+  </div>
+ </div>
+</div>
+<div class="notes">
+ <div class="n2"><b>1</b>Yuqorida holat: nechtasi ishlaydi, Intel (Max Bridge orqali), bloklangan. Skan jarayoni ko'rinadi, to'xtatish mumkin.</div>
+ <div class="n2"><b>2</b>Filtrlar: Effects / Instruments / Max (bizniki) / Favourites / Problems. Problems - faqat muammolilar va har biriga yechim ("Try again").</div>
+ <div class="n2"><b>3</b>Bir plagin AU va VST3 bo'lib ikki marta o'rnatilgan bo'lsa, ro'yxatlarda bittasi ko'rinadi (qaysi biri - tanlash mumkin).</div>
+ <div class="n2"><b>4</b>O'ngda tanlangan plagin: fayl, versiya, latency, necha marta ishlatilgan; "Open to try" - bo'sh trekda ochib sinash.</div>
+ <div class="n2"><b>5</b>Latency va CPU - plagin ochilganda o'lchanadi; o'lchanmagan bo'lsa "&ndash;". Rasmdagi raqamlar namuna.</div>
+</div>
+</div></body></html>

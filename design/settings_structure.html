@@ -1,0 +1,91 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="mock_common.css">
+<style>
+.page { padding:26px 30px 36px; width:1500px; }
+.cols { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
+.g { background:var(--bg1); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+.g h3 { margin:0 0 10px; font-size:11px; letter-spacing:.8px; color:var(--t3); }
+.p { margin-bottom:12px; }
+.p b { display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:5px; }
+.p b i { width:16px; height:16px; border-radius:4px; display:inline-block; }
+.p ul { margin:0; padding-left:24px; color:var(--t2); font-size:11.5px; line-height:1.55; }
+.mv { color:var(--cyan); font-weight:700; }
+.nw { color:var(--green); font-weight:700; }
+.legend { margin-top:14px; color:var(--t2); font-size:12px; }
+</style></head><body><div class="page">
+<p class="title">Settings - yangi tuzilma (hamma 109 sozlama qayerda turadi)</p>
+<p class="cap"><span class="mv">&#8594; ko'k</span> = boshqa bo'limdan ko'chirildi (qavsda eskisi) &nbsp; <span class="nw">+ yashil</span> = yangi sozlama</p>
+<div class="cols">
+ <div class="g"><h3>PROJECT</h3>
+  <div class="p"><b><i style="background:#6b6f7a"></i>General</b><ul>
+   <li>Startup: when it starts <span class="nw">+ Startup window</span>, recent projects</li>
+   <li>New projects: tempo, signature, key, projects folder</li>
+   <li>Saving: collect audio, Quick Look</li>
+   <li><span class="mv">&#8594; Backups</span> (Backups page): every, kept, folder</li></ul></div>
+  <div class="p"><b><i style="background:#ff3d2e"></i>Recording</b><ul>
+   <li>Metronome: plays when, volume, accent</li><li>Count-in length</li>
+   <li><span class="mv">&#8594; Low Latency</span> plugin limit (Audio)</li></ul></div>
+  <div class="p"><b><i style="background:#00c853"></i>Playback &amp; Playhead</b><ul>
+   <li>Play starts from: marquee, cycle, region, last locate</li>
+   <li>Stop: return to start, stop at the end</li>
+   <li>Playhead: follow, follow style, click moves it, scrub, <span class="mv">&#8594; Scroll in Play</span> (only in the View menu)</li></ul></div>
+  <div class="p"><b><i style="background:#1f6bff"></i>Editing</b><ul>
+   <li>Tools: Smart Tool, Word Stretch, anchors, ripple</li>
+   <li>Grid &amp; snap: snap, grid size</li>
+   <li>Clips: short fades</li>
+   <li>Tracks: height, several files dropped</li>
+   <li><span class="mv">&#8594; Navigation</span>: mouse wheel (was in Grid)</li>
+   <li>Undo steps</li></ul></div>
+  <div class="p"><b><i style="background:#ff2ec4"></i>Mixing</b><ul>
+   <li><span class="mv">&#8594; New tracks</span>: Channel EQ on each, which EQ (Editing &gt; Tracks, menu)</li>
+   <li>Panning law, loudness target</li><li>Meters: peak hold, fall-off</li></ul></div>
+ </div>
+ <div class="g"><h3>STUDIO</h3>
+  <div class="p"><b><i style="background:#e0249f"></i>Audio &amp; Performance</b><ul>
+   <li>Device: our own page (output, input, sample rate, buffer with ms) <span class="nw">+ test tone</span></li>
+   <li>Low Latency</li>
+   <li><span class="mv">&#8594; Engine</span>: audio threads, read ahead, idle tracks sleep, bypassed use no CPU (Performance)</li>
+   <li>Latency now</li></ul></div>
+  <div class="p"><b><i style="background:#7c3aed"></i>MIDI &amp; Controllers</b><ul>
+   <li>MIDI inputs (on / off each)</li><li>Control surfaces, MIDI Learn, monitor</li></ul></div>
+  <div class="p"><b><i style="background:#00b8d4"></i>Plugins</b><ul>
+   <li>Plugin manager (new design, next picture)</li>
+   <li>Intel plugins (Max Bridge), blocked plugins</li>
+   <li>Quick FX order, windows stay on top</li>
+   <li><span class="mv">&#8594; Plugin diagnostics</span> (File menu)</li>
+   <li><span class="nw">+ Scan new plugins at startup</span></li></ul></div>
+  <div class="p"><b><i style="background:#00bfa5"></i>Files &amp; Render</b><ul>
+   <li>Dropping files: follow tempo / key / chords, AI names</li>
+   <li>Render: folder, file name, bits, rate, dither, normalise, tail, reveal</li>
+   <li>Time stretch: algorithm, voices use Soloist</li></ul></div>
+ </div>
+ <div class="g"><h3>LOOK &amp; KEYS</h3>
+  <div class="p"><b><i style="background:#ff5a1f"></i>Appearance</b><ul>
+   <li>Theme, interface size, preview</li>
+   <li>Text size</li>
+   <li><span class="mv">&#8594; Time display</span> (General)</li>
+   <li><span class="mv">&#8594; Tooltips</span>: show, delay (General)</li>
+   <li>Track header: 14 buttons / parts</li>
+   <li>Track colours: new track, palette, re-colour</li>
+   <li>Waveform look</li>
+   <li>Windows: fade in, slide panels, master channel, tempo lane under the tracks</li>
+   <li><span class="mv">&#8594; Inspector</span>: Smart or classic (hidden setting until now)</li>
+   <li><span class="mv">&#8594; Plugin look</span>: Max Comp new / classic (only in the plugin)</li></ul></div>
+  <div class="p"><b><i style="background:#1f6bff"></i>Keyboard Shortcuts</b><ul>
+   <li>Every command and its keys (was inside Controllers)</li>
+   <li><span class="nw">+ search by key</span>, conflicts shown in red</li></ul></div>
+ </div>
+ <div class="g"><h3>SYSTEM</h3>
+  <div class="p"><b><i style="background:#45454c"></i>Advanced</b><ul>
+   <li><span class="mv">&#8594; Drawing</span>: cache clip pictures (Performance)</li>
+   <li><span class="mv">&#8594; AI</span>: Neural Engine (Performance)</li>
+   <li><span class="mv">&#8594; Storage</span>: waveform cache (Audio files)</li>
+   <li>Diagnostics: logs, copy diagnostics</li>
+   <li>Settings file: export, import, defaults from this project, reset all, hidden settings</li></ul></div>
+  <div class="p" style="margin-top:18px"><b>Removed pages</b><ul>
+   <li>Backups &rarr; General</li><li>Performance &rarr; Audio &amp; Performance / Advanced</li><li>Controllers &rarr; MIDI &amp; Controllers + Keyboard Shortcuts</li><li>Audio files &rarr; Files &amp; Render</li></ul></div>
+  <div class="p" style="margin-top:18px"><b>Kept as they are</b><ul>
+   <li>Every setting key (old settings files load as before)</li><li>Search finds by old names too ("Backups", "Performance")</li></ul></div>
+ </div>
+</div>
+</div></body></html>

@@ -87,6 +87,8 @@ public:
     bool hasEdit() const                    { return edit != nullptr; }
     // the MIDI input a control surface (FaderPort) is on: it must not play notes on the instrument
     static String& surfacePort()            { static String s; return s; }
+    // more control-surface ports that never play notes (the Komplete Kontrol keyboard's DAW port)
+    static StringArray& surfacePorts()      { static StringArray s; return s; }
     te::Edit* getEditPtr()                  { return edit.get(); }
     te::SelectionManager& getSelection()    { return *selection; }
     PatternModel& getPatterns()             { return *patterns; }
@@ -787,7 +789,8 @@ public:
         {
             if (instance->getInputDevice().getDeviceType() == te::InputDevice::physicalMidiDevice)
             {
-                if (surfacePort().isNotEmpty() && instance->getInputDevice().getName() == surfacePort())
+                if ((surfacePort().isNotEmpty() && instance->getInputDevice().getName() == surfacePort())
+                    || surfacePorts().contains (instance->getInputDevice().getName()))
                 {
                     for (auto id : instance->getTargets()) [[maybe_unused]] auto r = instance->removeTarget (id, &edit->getUndoManager());
                     continue;

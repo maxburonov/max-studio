@@ -52,8 +52,8 @@
 20. [ ] Mac'da tekshirish: FaderPort v2 drayveri, Melodyne crash (crash hisoboti T9/Max Studio/Crash reports'da).
 21. [ ] Har qanday MIDI keyboard / controller avtomatik aniqlansin (dastur ishlab turganda ulansa ham): turi aniqlanib (klaviatura,
     FaderPort/Mackie/HUI, pad, knob/fader controller, Komplete Kontrol) o'zi sozlansin, sozlamasiz ishlasin, ulangani qisqa xabar bilan ko'rsatilsin.
-22. [ ] Komplete Kontrol S49 MK2 to'liq: transport, 4D encoder navigatsiya, ekranda trek nomi, 8 knob → instrument/plagin parametrlari (NKS),
-    Light Guide (skeyl, drum kit), Mute/Solo, trek tanlash, Auto/Record.
+22. [x] (kodda 2026-11-09 01:30; Mac'da klaviatura bilan sinash kerak) Komplete Kontrol S49 MK2 to'liq: transport, 4D encoder navigatsiya, ekranda trek nomi, 8 knob → instrument/plagin parametrlari (NKS),
+    Light Guide (skeyl, drum kit), Mute/Solo, trek tanlash, Auto/Record. -- src/KompleteKontrol.h: DAW porti ('Komplete Kontrol DAW - 1') avto topiladi (har 3 s, qurilma ulanganda), HELLO v2; Play/Restart/Rec/Count-in/Stop/Clear/Loop/Metro/Tempo/Undo/Redo/Quantize/Auto; 4D encoder: trek, bank (8), marker, playhead (beat), cycle siljitish; Mixer view: 8 trek nomi, turi, volume/pan matni va knob, mute/solo/arm/selected, muted-by-solo, VU metrlar; tanlangan trekdagi Komplete Kontrol plagini (NIKBxx) klaviaturaga yuboriladi - 8 knob NKS parametrlari, Light Guide, browser plagin orqali. DAW porti nota chalmaydi. Settings > Controllers: on/off, holat, oxirgi xabarlar. Test kktest 24 ok.
 23. [x] Item time stretch Reaper'dagidek: ⌥ + klip chetini sudrash = stretch (pitch o'zgarmaydi), stretch markerlar, sifat rejimi.
 24. [x] (kodda) Shift bilan klip ichida slip qilganda waveform sudrash davomida kursorga jonli ergashsin.
 25. [ ] Boshqa MIDI klaviatura/controllerlar ham to'liq: Launchkey/Launchpad, Akai MPK/MPD/APC, Arturia KeyLab/MiniLab, M-Audio, Nektar,
@@ -422,3 +422,8 @@
 210. [x] (2026-11-08 22:36; 23:00) AUTO FX va umuman bus folder'da volume ishlasin (arrange'dagi fader), mixerdagi gain ishlasin. Tuzatildi: arrange'dagi folder fader'i ulanmagan edi - endi bus folder'da uning Volume & Pan'i, oddiy folder'da VCA; folder tanlansa inspektor ostida FOLDER BUS strip (fader, pan, M/S, insertlar). Test folderlevel: -12 dB -> mix 12.00 dB pastroq (bus ham, oddiy ham).
 211. [x] (2026-11-08 22:37; 23:00) AUTO FX folder bus'iga Max Glow qo'yib bo'lmayapti. Sabab: bus'ning '+ insert' va '+ Add FX' 0-slotni (instrument slot) ochardi - qidiruv faqat instrumentlarni ko'rsatardi. Endi keyingi bo'sh FX slot; insert bus fader'idan oldin (pre-fader). Test: Max Glow bus'da, fader'dan oldin, ovoz bor.
 212. [ ] (2026-11-08 22:43) Chord test uchun nechta trek kerak -> 10 (kamida 5), WAV + akkord MIDI (o'zingizning cholg'u MIDI'si yoki tuzatilgan Chord ID). Treklar kutilmoqda.
+213. [ ] (2026-11-09 00:53; 01:04 + kirish ekrani: Max Studio nomi bilan splash, startup oynasi ham qoladi) Startup oynasi (yangi). Avval PNG. -- 01:20 maket yuborildi: design/startup_window.png, tasdiq kutilmoqda.
+214. [ ] (2026-11-09 00:53) Plugins settings mukammallashtirilsin. Avval PNG. -- 01:20 maket yuborildi: design/plugins_settings.png, tasdiq kutilmoqda.
+215. [ ] (2026-11-09 00:53) Umumiy Settings redesign, sozlamalar joylashuvi qaytadan mantiq bilan. Avval PNG. -- 01:20 maket yuborildi: design/settings_general.png + settings_structure.png, tasdiq kutilmoqda.
+216. [ ] (2026-11-09 00:53) Menyu qatorida (File... qatori) playhead va boshqa yoqiladigan funksiyalar yoqilgan/o'chirilganligi galochka bilan aniq ko'rinmayapti - hammasini ko'rib chiqish. -- 01:20 maket yuborildi: design/menu_ticks.png, tasdiq kutilmoqda.
+217. [ ] (2026-11-09 01:05) Settings kamchiliklarini o'zim to'ldiray -> design/settings_additions.png (BOR yashirin / YANGI), tasdiq kutilmoqda.

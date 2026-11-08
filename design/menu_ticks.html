@@ -1,0 +1,117 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="mock_common.css">
+<style>
+.page { padding:26px 30px 36px; width:1500px; }
+.row2 { display:flex; gap:26px; align-items:flex-start; }
+.col h3 { font-size:13px; margin:0 0 8px; } .col h3 span { color:var(--t3); font-weight:600; }
+.bar { height:26px; background:rgba(40,40,44,.92); border-radius:7px 7px 0 0; display:flex; align-items:center; gap:16px; padding:0 12px; font-weight:600; font-size:12.5px; }
+.bar .on { background:rgba(255,255,255,.16); border-radius:4px; padding:2px 8px; margin:0 -8px; }
+.menu { width:330px; background:rgba(44,44,48,.97); border:1px solid #4a4a50; border-radius:9px; padding:5px; box-shadow:0 18px 50px rgba(0,0,0,.6); font-size:13px; }
+.mi { display:flex; align-items:center; height:23px; padding:0 8px 0 4px; border-radius:5px; color:#ececee; }
+.mi .t { width:18px; text-align:center; font-weight:900; font-size:12px; }
+.mi .k { margin-left:auto; color:#9a9aa2; font-size:12px; }
+.mi .sub { margin-left:auto; color:#9a9aa2; }
+.mi .val { margin-left:auto; color:#9a9aa2; font-size:12px; margin-right:6px; }
+.mi.hl { background:#1f6bff; } .mi.hl .k, .mi.hl .val, .mi.hl .sub { color:#e6eeff; }
+.hd { font-size:11px; font-weight:700; color:#8c8c94; padding:6px 8px 2px 22px; }
+.sep { height:1px; background:#4a4a50; margin:4px 6px; }
+.bad { color:#ff7a70; }
+.fixes { width:420px; background:var(--bg1); border:1px solid var(--line); border-radius:12px; padding:14px 16px; font-size:12px; line-height:1.5; color:var(--t2); }
+.fixes h3 { color:var(--text); margin:0 0 8px; font-size:14px; }
+.fixes li { margin-bottom:6px; } .fixes b { color:var(--text); }
+.x { text-decoration:line-through; color:#8b8b92; }
+</style></head><body><div class="page">
+<p class="title">Menyu qatori: yoqilgan / o'chirilgan aniq ko'rinsin</p>
+<p class="cap">Chapda hozir (koddan, View menyusi), o'rtada taklif. macOS menyusining o'z galochkasi (&#10003;) ishlatiladi. Har bir yoqib-o'chiriladigan narsa: nomi - narsaning o'zi, yonida &#10003;; tanlovli narsada qavsda hozirgi qiymat.</p>
+<div class="row2">
+ <div class="col"><h3>Hozir <span>&middot; View</span></h3>
+  <div class="bar"><span>File</span><span>Edit</span><span>Track</span><span>Navigate</span><span>Record</span><span>Mix</span><span class="on">View</span></div>
+  <div class="menu">
+   <div class="mi"><span class="t"></span><span class="bad">Word Stretch (stretch markers on the waveform)</span><span class="k">&#8984;F</span></div>
+   <div class="sep"></div>
+   <div class="mi"><span class="t">&#10003;</span>Library<span class="k">Y</span></div>
+   <div class="mi"><span class="t">&#10003;</span>Inspector<span class="k">I</span></div>
+   <div class="mi"><span class="t">&#10003;</span><span class="bad">Show / Hide Master</span><span class="k">F4</span></div>
+   <div class="mi"><span class="t">&#10003;</span>Toolbar</div>
+   <div class="mi"><span class="t"></span>Quick Controls</div>
+   <div class="mi"><span class="t">&#10003;</span>Global Tracks<span class="k">&#8679;G</span></div>
+   <div class="mi"><span class="t"></span>Tempo Track</div>
+   <div class="mi"><span class="t"></span>Chord Track</div>
+   <div class="mi"><span class="t"></span>Arranger Track</div>
+   <div class="sep"></div>
+   <div class="mi"><span class="t"></span>Zoom to Fit</div>
+   <div class="mi"><span class="t"></span>Zoom to Selection<span class="k">Z</span></div>
+   <div class="mi"><span class="t"></span>Zoom In &middot; Out &middot; &hellip;</div>
+   <div class="mi"><span class="t">&#10003;</span><span class="bad">Follow Playhead</span><span class="k">F</span></div>
+   <div class="mi"><span class="t"></span><span class="bad">Scroll in Play</span></div>
+   <div class="sep"></div>
+   <div class="mi"><span class="t"></span><span class="bad">Switch Theme</span><span class="k">&#8997;&#8984;T</span></div>
+   <div class="sep"></div>
+   <div class="mi"><span class="t"></span><span class="bad">Grid, snap and options</span><span class="sub">&#9656;</span></div>
+  </div>
+ </div>
+ <div class="col"><h3>Taklif <span>&middot; View</span></h3>
+  <div class="bar"><span>File</span><span>Edit</span><span>Track</span><span>Navigate</span><span>Record</span><span>Mix</span><span class="on">View</span></div>
+  <div class="menu">
+   <div class="hd">Show</div>
+   <div class="mi"><span class="t">&#10003;</span>Library<span class="k">Y</span></div>
+   <div class="mi"><span class="t">&#10003;</span>Inspector<span class="k">I</span></div>
+   <div class="mi"><span class="t">&#10003;</span>Master Channel<span class="k">F4</span></div>
+   <div class="mi"><span class="t">&#10003;</span>Toolbar</div>
+   <div class="mi"><span class="t"></span>Quick Controls</div>
+   <div class="mi"><span class="t"></span>Automation<span class="k">&#8963;A</span></div>
+   <div class="hd">Global tracks</div>
+   <div class="mi"><span class="t">&#10003;</span>Global Tracks<span class="k">&#8679;G</span></div>
+   <div class="mi"><span class="t"></span>Tempo Track</div>
+   <div class="mi"><span class="t">&#10003;</span>Chord Track</div>
+   <div class="mi"><span class="t"></span>Arranger Track</div>
+   <div class="hd">Playhead</div>
+   <div class="mi hl"><span class="t">&#10003;</span>Follow the Playhead<span class="k">F</span></div>
+   <div class="mi"><span class="t"></span>Scroll in Play (playhead in the middle)</div>
+   <div class="mi"><span class="t">&#10003;</span>Clicking in the Arrange Moves It</div>
+   <div class="mi"><span class="t"></span>Return to Start on Stop</div>
+   <div class="mi"><span class="t"></span>Hear Audio While Dragging It</div>
+   <div class="hd">Editing</div>
+   <div class="mi"><span class="t">&#10003;</span>Snap to Grid</div>
+   <div class="mi"><span class="t"></span>Grid<span class="val">1/4</span><span class="sub">&#9656;</span></div>
+   <div class="mi"><span class="t">&#10003;</span>Smart Tool</div>
+   <div class="mi"><span class="t"></span>Word Stretch<span class="k">&#8984;F</span></div>
+   <div class="sep"></div>
+   <div class="mi"><span class="t"></span>Zoom<span class="sub">&#9656;</span></div>
+   <div class="mi"><span class="t"></span>Theme<span class="val">Dark</span><span class="sub">&#9656;</span></div>
+  </div>
+ </div>
+ <div class="col"><h3>Taklif <span>&middot; Record</span></h3>
+  <div class="bar"><span>File</span><span>Edit</span><span>Track</span><span>Navigate</span><span class="on">Record</span><span>Mix</span><span>View</span></div>
+  <div class="menu" style="width:300px">
+   <div class="mi"><span class="t"></span>Record<span class="k">*</span></div>
+   <div class="mi"><span class="t"></span>Play / Stop<span class="k">Space</span></div>
+   <div class="sep"></div>
+   <div class="mi"><span class="t">&#10003;</span>Cycle<span class="k">&#8997;&#8984;L</span></div>
+   <div class="mi"><span class="t">&#10003;</span>Metronome<span class="k">K</span></div>
+   <div class="mi"><span class="t"></span>Punch In / Out</div>
+   <div class="mi"><span class="t"></span>Count-in<span class="val">1 bar</span><span class="sub">&#9656;</span></div>
+   <div class="mi"><span class="t"></span>Pre-roll<span class="val">Off</span><span class="sub">&#9656;</span></div>
+   <div class="sep"></div>
+   <div class="mi"><span class="t"></span>Tap Tempo</div>
+   <div class="mi"><span class="t"></span>Capture MIDI</div>
+  </div>
+  <h3 style="margin-top:18px">Mix <span>&middot; ham</span></h3>
+  <div class="menu" style="width:300px">
+   <div class="mi"><span class="t"></span>Mixer<span class="k">F3</span></div>
+   <div class="mi"><span class="t"></span>Routing Matrix&hellip;</div>
+   <div class="mi"><span class="t">&#10003;</span>Master Mono</div>
+  </div>
+ </div>
+ <div class="fixes"><h3>Nima o'zgaradi</h3><ul>
+  <li><b>Nomi - narsaning o'zi.</b> <span class="x">Show / Hide Master</span> &rarr; Master Channel, <span class="x">Toggle Loop</span> &rarr; Cycle, <span class="x">Metronome On / Off</span> &rarr; Metronome, <span class="x">Switch Theme</span> &rarr; Theme &#9656; (Dark / Light). &#10003; bor = yoqilgan, yo'q = o'chirilgan; nomda "On / Off" bo'lsa galochka nimani bildirishi tushunarsiz.</li>
+  <li><b>Galochkasi yo'qlari qo'shiladi:</b> Word Stretch, Piano Roll, Editors.</li>
+  <li><b>Playhead bo'limi.</b> Playhead sozlamalari (bosish ko'chiradi, Stop'da boshiga qaytish, sudrashda eshitish) hozir faqat Settings'da. Endi View menyusida ham, galochka bilan.</li>
+  <li><b>Yashiringan toggle'lar chiqariladi.</b> Snap, Smart Tool, Grid hozir "Grid, snap and options" ichida; endi View &rsaquo; Editing'da.</li>
+  <li><b>Tanlovli submenu nomida qiymat:</b> Grid 1/4, Count-in 1 bar, Pre-roll Off - ochmasdan ko'rinadi.</li>
+  <li><b>Bo'lim sarlavhalari</b> (Show / Global tracks / Playhead / Editing): 20 ta qator guruhlanadi.</li>
+  <li>Galochka holati menyu har ochilganda qayta o'qiladi (tugma yoki klaviatura bilan o'zgartirilgan bo'lsa ham to'g'ri ko'rinadi).</li>
+  <li>Track / Edit / Navigate / File menyulari ham shu qoidaga keltiriladi (Ripple edit &#9656; hozirgi qiymati bilan).</li>
+ </ul></div>
+</div>
+</div></body></html>

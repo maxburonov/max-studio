@@ -1,0 +1,97 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="mock_common.css">
+<style>
+.page { padding:26px 30px 40px; width:1420px; position:relative; }
+.win { width:1100px; height:740px; display:flex; flex-direction:column; }
+.body { flex:1; display:flex; min-height:0; }
+.side { width:236px; background:#17171a; border-right:1px solid var(--line); padding:12px 10px; }
+.search { background:var(--bg0); border:1px solid var(--bg4); border-radius:7px; padding:7px 10px; color:var(--t3); margin-bottom:12px; }
+.grp { font-size:9.5px; font-weight:800; letter-spacing:.7px; color:var(--t3); margin:12px 8px 5px; }
+.it { display:flex; align-items:center; gap:9px; padding:6px 8px; border-radius:7px; font-weight:600; color:var(--t2); }
+.it.on { background:var(--blue); color:#fff; }
+.it i { width:20px; height:20px; border-radius:5px; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:11px; color:#fff; font-weight:800; }
+.it .n { margin-left:auto; font-size:10px; color:var(--t3); font-weight:700; }
+.it.on .n { color:rgba(255,255,255,.8); }
+.main { flex:1; overflow:hidden; padding:18px 26px; }
+.ph { display:flex; align-items:center; gap:12px; margin-bottom:14px; }
+.ph i { width:36px; height:36px; border-radius:9px; background:#6b6f7a; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:18px; }
+.ph b { font-size:19px; } .ph small { display:block; color:var(--t3); font-size:11.5px; margin-top:2px; }
+.ph .btn { margin-left:auto; }
+.jump { display:flex; gap:6px; margin-bottom:14px; }
+.sec { font-size:10px; font-weight:800; letter-spacing:.7px; color:var(--t3); margin:14px 2px 6px; display:flex; align-items:center; gap:8px; }
+.card { background:var(--bg2); border-radius:10px; }
+.row { display:flex; align-items:center; gap:14px; padding:10px 14px; border-top:1px solid #1c1c20; min-height:48px; position:relative; }
+.row:first-child { border-top:none; }
+.row .l { flex:1; } .row .l b { font-weight:700; font-size:12.5px; } .row .l small { display:block; color:var(--t3); font-size:11px; margin-top:2px; line-height:1.3; }
+.mod { position:absolute; left:4px; top:50%; width:6px; height:6px; margin-top:-3px; border-radius:50%; background:var(--blue); }
+.reset { color:var(--t3); font-size:13px; width:18px; text-align:center; }
+.cols { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.path { background:var(--bg0); border:1px solid var(--bg4); border-radius:7px; padding:6px 10px; font-weight:600; color:var(--t2); }
+.foot { height:40px; border-top:1px solid var(--line); display:flex; align-items:center; padding:0 16px; gap:10px; color:var(--t3); font-size:11px; font-weight:600; background:#18181b; }
+.notes { position:absolute; left:1150px; top:90px; width:250px; }
+.notes .n2 { background:#fff; color:#111; border-radius:8px; padding:9px 11px; margin-bottom:12px; font-size:11.5px; line-height:1.4; font-weight:600; position:relative; }
+.notes .n2 b { color:var(--pink); margin-right:4px; }
+</style></head><body><div class="page">
+<p class="title">Settings - yangi ko'rinish (General sahifasi)</p>
+<p class="cap">Bo'limlar mantiqiy guruhlarda: LOYIHA (ish jarayoni tartibida), STUDIYA (asbob-uskuna), KO'RINISH, TIZIM. Har sozlama bitta joyda.</p>
+<div class="win">
+ <div class="tb"><span class="d" style="background:#ff5f57"></span><span class="d" style="background:#febc2e"></span><span class="d" style="background:#28c840"></span><span class="tt">Settings</span></div>
+ <div class="body">
+  <div class="side">
+   <div class="search">&#128269;&nbsp; Search all settings&hellip;&nbsp;&nbsp;<span style="float:right">&#8984;F</span></div>
+   <div class="grp">PROJECT</div>
+   <div class="it on"><i style="background:#6b6f7a">&#9881;</i>General<span class="n">2</span></div>
+   <div class="it"><i style="background:#ff3d2e">&#9679;</i>Recording</div>
+   <div class="it"><i style="background:#00c853">&#9654;</i>Playback &amp; Playhead<span class="n">1</span></div>
+   <div class="it"><i style="background:#1f6bff">&#9986;</i>Editing</div>
+   <div class="it"><i style="background:#ff2ec4">&#9776;</i>Mixing</div>
+   <div class="grp">STUDIO</div>
+   <div class="it"><i style="background:#e0249f">&#128264;</i>Audio &amp; Performance</div>
+   <div class="it"><i style="background:#7c3aed">&#9000;</i>MIDI &amp; Controllers</div>
+   <div class="it"><i style="background:#00b8d4">&#9883;</i>Plugins<span class="n" style="color:var(--red)">1 !</span></div>
+   <div class="it"><i style="background:#00bfa5">&#9835;</i>Files &amp; Render</div>
+   <div class="grp">LOOK &amp; KEYS</div>
+   <div class="it"><i style="background:#ff5a1f">&#9680;</i>Appearance</div>
+   <div class="it"><i style="background:#1f6bff">&#8984;</i>Keyboard Shortcuts</div>
+   <div class="grp">SYSTEM</div>
+   <div class="it"><i style="background:#45454c">&lt;/&gt;</i>Advanced</div>
+  </div>
+  <div class="main">
+   <div class="ph"><i>&#9881;</i><div><b>General</b><small>How Max Studio starts, what a new project looks like, saving and backups</small></div><span class="btn ghost">Reset this page</span></div>
+   <div class="jump"><span class="chip on">Startup</span><span class="chip">New projects</span><span class="chip">Saving</span><span class="chip">Backups</span></div>
+   <div class="sec">STARTUP</div>
+   <div class="card">
+    <div class="row"><span class="mod"></span><div class="l"><b>When Max Studio starts</b><small>The Startup window lists recent projects and makes a new one</small></div><span class="sel">Show the Startup window</span><span class="reset">&#8634;</span></div>
+    <div class="row"><div class="l"><b>Recent projects to remember</b><small>File &gt; Open Recent and the Startup window</small></div><span class="num"><b>&minus;</b><span>12</span><b>+</b></span><span class="reset"></span></div>
+   </div>
+   <div class="sec">NEW PROJECTS</div>
+   <div class="card">
+    <div class="row"><div class="l"><b>Tempo, signature, key</b><small>What a new project starts with (also set in the Startup window)</small></div>
+      <span class="num"><span>120 BPM</span></span><span class="sel" style="min-width:70px">4/4</span><span class="sel" style="min-width:110px">C minor</span><span class="reset"></span></div>
+    <div class="row"><span class="mod"></span><div class="l"><b>Projects folder</b><small>Where Save puts a new project first</small></div><span class="path">~/Music/Max Studio/Projects</span><span class="btn" style="padding:6px 10px">Choose&hellip;</span><span class="reset">&#8634;</span></div>
+   </div>
+   <div class="cols">
+    <div><div class="sec">SAVING</div>
+     <div class="card">
+      <div class="row"><div class="l"><b>Collect audio into the project</b><small>Imported files are copied into its Audio folder</small></div><span class="sw on"></span></div>
+      <div class="row"><div class="l"><b>Quick Look preview</b><small>Space in Finder shows the tracks and plays 30 s</small></div><span class="sw on"></span></div>
+     </div></div>
+    <div><div class="sec">BACKUPS <span style="font-weight:600;letter-spacing:0;color:var(--t3)">(were a page of their own)</span></div>
+     <div class="card">
+      <div class="row"><div class="l"><b>Back up every</b></div><span class="num"><b>&minus;</b><span>5 min</span><b>+</b></span></div>
+      <div class="row"><div class="l"><b>Kept per project</b></div><span class="num"><b>&minus;</b><span>50</span><b>+</b></span></div>
+      <div class="row"><div class="l"><b>Backups folder</b></div><span class="btn" style="padding:6px 10px">Show in Finder</span></div>
+     </div></div>
+   </div>
+  </div>
+ </div>
+ <div class="foot">Changes apply at once &middot; <span style="color:var(--blue)">&#9679;</span> changed from the default, &#8634; puts one back<span style="margin-left:auto">Export&hellip; &nbsp; Import&hellip;</span></div>
+</div>
+<div class="notes">
+ <div class="n2"><b>1</b>13 bo'lim 4 guruhga bo'lindi. LOYIHA bo'limlari ish tartibida: boshlash, yozish, eshitish, tahrirlash, mikslash.</div>
+ <div class="n2"><b>2</b>Ko'k nuqta: standartdan o'zgartirilgan sozlama; &#8634; - bittasini qaytarish. Sidebar'dagi son - sahifadagi o'zgartirilganlar soni.</div>
+ <div class="n2"><b>3</b>Sahifa ichida tezkor o'tish chiplari (Startup / New projects / ...), uzun sahifalarda adashmaslik uchun.</div>
+ <div class="n2"><b>4</b>Kichik sozlamalar 2 ustunda (Saving + Backups), uzun matnli sozlamalar - to'liq qatorda.</div>
+ <div class="n2"><b>5</b>Plugins'dagi qizil "1 !" - muammo bor (masalan, bloklangan plagin). Qidiruv hamma sahifalardan topadi va natijada yo'lini ko'rsatadi: "Playback &rsaquo; Playhead &rsaquo; Follow".</div>
+</div>
+</div></body></html>

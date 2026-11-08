@@ -1,0 +1,98 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="mock_common.css">
+<style>
+.page { padding:26px 30px 40px; width:1240px; }
+.win { width:1100px; height:680px; display:flex; flex-direction:column; }
+.body { flex:1; display:flex; }
+.left { width:300px; background:linear-gradient(180deg,#17171b,#121215); border-right:1px solid var(--line); padding:22px 20px; display:flex; flex-direction:column; gap:10px; }
+.logo { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
+.logo i { width:40px; height:40px; border-radius:10px; background:linear-gradient(135deg,#1f6bff,#7c3aed 55%,#ff2ec4); display:block; position:relative; }
+.logo i::after { content:"M"; position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:21px; color:#fff; }
+.logo b { font-size:17px; } .logo small { display:block; color:var(--t3); font-size:11px; font-weight:600; }
+.big { display:flex; align-items:center; gap:12px; padding:12px 12px; border-radius:10px; background:var(--bg2); font-weight:700; }
+.big.acc { background:var(--blue); }
+.big .ic { width:30px; height:30px; border-radius:8px; background:rgba(255,255,255,.12); display:flex; align-items:center; justify-content:center; font-size:16px; }
+.big small { display:block; font-weight:500; font-size:11px; opacity:.8; margin-top:2px; }
+.kbd { margin-left:auto; font-size:10.5px; color:rgba(255,255,255,.75); font-weight:700; }
+.quick { background:var(--bg2); border-radius:10px; padding:10px 12px; }
+.quick .h { font-size:10px; font-weight:800; color:var(--t3); letter-spacing:.6px; margin-bottom:8px; }
+.quick .r { display:flex; gap:6px; }
+.quick .f { flex:1; background:var(--bg0); border:1px solid var(--bg4); border-radius:6px; padding:5px 7px; }
+.quick .f small { display:block; font-size:9.5px; color:var(--t3); font-weight:700; }
+.quick .f b { font-size:13px; }
+.drop { margin-top:auto; border:1.5px dashed #3d3d46; border-radius:10px; padding:14px; text-align:center; color:var(--t2); font-size:11.5px; line-height:1.4; }
+.drop b { color:var(--text); display:block; font-size:12.5px; margin-bottom:3px; }
+.right { flex:1; padding:18px 22px; display:flex; flex-direction:column; }
+.tabs { display:flex; align-items:center; gap:4px; margin-bottom:14px; }
+.tab { padding:6px 12px; border-radius:7px; font-weight:700; color:var(--t2); }
+.tab.on { background:var(--bg3); color:var(--text); }
+.search { margin-left:auto; width:240px; background:var(--bg0); border:1px solid var(--bg4); border-radius:7px; padding:6px 10px; color:var(--t3); }
+.banner { display:flex; align-items:center; gap:10px; background:rgba(255,61,46,.13); border:1px solid rgba(255,61,46,.45); border-radius:9px; padding:9px 12px; margin-bottom:14px; }
+.banner .dot { width:8px; height:8px; border-radius:50%; background:var(--red); }
+.banner .btn { padding:5px 10px; white-space:nowrap; } .banner .btn.acc { margin-left:auto; }
+.grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+.card { background:var(--bg2); border-radius:10px; overflow:hidden; border:1px solid transparent; }
+.card.sel1 { border-color:var(--blue); box-shadow:0 0 0 2px rgba(31,107,255,.35); }
+.thumb { height:96px; background:#0e0e11; position:relative; overflow:hidden; }
+.thumb i { position:absolute; height:9px; border-radius:2px; opacity:.95; }
+.meta { padding:8px 10px 10px; }
+.meta b { display:block; font-size:12.5px; }
+.meta small { color:var(--t3); font-size:10.5px; font-weight:600; }
+.meta .row { display:flex; justify-content:space-between; margin-top:4px; }
+.pin { position:absolute; right:7px; bottom:7px; z-index:2; font-size:11px; color:#fff; background:rgba(0,0,0,.5); border-radius:5px; padding:1px 5px; }
+.play { position:absolute; left:8px; bottom:7px; width:22px; height:22px; border-radius:50%; background:rgba(255,255,255,.92); color:#111; font-size:10px; display:flex; align-items:center; justify-content:center; }
+.foot { height:46px; border-top:1px solid var(--line); display:flex; align-items:center; padding:0 16px; gap:14px; color:var(--t2); font-size:11.5px; font-weight:600; background:#18181b; }
+.foot .ok { width:8px; height:8px; border-radius:50%; background:var(--green); display:inline-block; margin-right:6px; }
+.cb { display:inline-block; width:14px; height:14px; border-radius:4px; background:var(--blue); vertical-align:-2px; margin-right:6px; position:relative; }
+.cb::after { content:"\2713"; position:absolute; inset:0; font-size:11px; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:900; }
+</style></head><body><div class="page">
+<p class="title">Startup oynasi (yangi)</p>
+<p class="cap">Max Studio ochilganda chiqadi (Settings &gt; General &gt; Startup: "Startup oynasi" - standart). Esc yoki "New Project" - darrov bo'sh loyiha.</p>
+<div class="win">
+ <div class="tb"><span class="d" style="background:#ff5f57"></span><span class="d" style="background:#febc2e"></span><span class="d" style="background:#28c840"></span><span class="tt">Max Studio</span></div>
+ <div class="body">
+  <div class="left">
+   <div class="logo"><i></i><div><b>Max Studio</b><small>Version 0.1.0 &middot; Apple Silicon</small></div></div>
+   <div class="big acc"><span class="ic">+</span><div>New Project<small>Empty, with the settings below</small></div><span class="kbd">&#8984;N</span></div>
+   <div class="quick"><div class="h">NEW PROJECT</div>
+    <div class="r"><div class="f"><small>TEMPO</small><b>120</b></div><div class="f"><small>SIGNATURE</small><b>4/4</b></div><div class="f"><small>KEY</small><b>C min</b></div></div>
+    <div class="r" style="margin-top:6px"><div class="f"><small>START WITH</small><b>Empty &#9662;</b></div><div class="f"><small>SAMPLE RATE</small><b>48 kHz</b></div></div>
+   </div>
+   <div class="big"><span class="ic">&#128193;</span><div>Open&hellip;<small>A project from disk</small></div><span class="kbd">&#8984;O</span></div>
+   <div class="big"><span class="ic">&#9636;</span><div>From Template<small>Vocal recording, Beat, Mix&hellip;</small></div></div>
+   <div class="drop"><b>Drop a song or stems here</b>A new project is made with each file on its own track, the tempo and key read from the audio</div>
+  </div>
+  <div class="right">
+   <div class="tabs"><span class="tab on">Recent</span><span class="tab">Templates</span><span class="tab">Backups</span><span class="search">&#128269;&nbsp; Search projects</span></div>
+   <div class="banner"><span class="dot"></span><div><b>Max Studio closed unexpectedly last time.</b> <span style="color:var(--t2)">"GULZOR mix" has an automatic backup from 00:41 (newer than its last save).</span></div><span class="btn acc">Open the backup</span><span class="btn">Open as saved</span></div>
+   <div class="grid">
+    <div class="card sel1"><div class="thumb"><span class="pin">&#9733;</span>
+      <i style="left:10px;top:10px;width:105px;background:#e0249f"></i><i style="left:118px;top:10px;width:90px;background:#e0249f"></i>
+      <i style="left:21px;top:24px;width:172px;background:#1f6bff"></i><i style="left:10px;top:38px;width:67px;background:#00c853"></i><i style="left:88px;top:38px;width:112px;background:#00c853"></i>
+      <i style="left:36px;top:52px;width:157px;background:#7c3aed"></i><i style="left:10px;top:66px;width:195px;background:#00b8d4"></i>
+      <span class="play">&#9654;</span></div>
+     <div class="meta"><b>GULZOR mix</b><div class="row"><small>61.5 BPM &middot; F# min &middot; 3:42</small><small>Today 00:12</small></div></div></div>
+    <div class="card"><div class="thumb">
+      <i style="left:10px;top:12px;width:187px;background:#ff3d2e"></i><i style="left:10px;top:26px;width:187px;background:#ff3d2e"></i><i style="left:28px;top:40px;width:150px;background:#00bfa5"></i><i style="left:51px;top:54px;width:90px;background:#e0249f"></i><i style="left:10px;top:68px;width:135px;background:#1f6bff"></i>
+      <span class="play">&#9654;</span></div>
+     <div class="meta"><b>QURALAY</b><div class="row"><small>92 BPM &middot; A min &middot; 3:10</small><small>Yesterday</small></div></div></div>
+    <div class="card"><div class="thumb">
+      <i style="left:10px;top:14px;width:75px;background:#00c853"></i><i style="left:10px;top:28px;width:150px;background:#7c3aed"></i><i style="left:66px;top:42px;width:135px;background:#ff2ec4"></i><i style="left:10px;top:56px;width:187px;background:#00b8d4"></i>
+      <span class="play">&#9654;</span></div>
+     <div class="meta"><b>Beat 140 trap</b><div class="row"><small>140 BPM &middot; C min &middot; 2:05</small><small>7 Nov</small></div></div></div>
+    <div class="card"><div class="thumb">
+      <i style="left:10px;top:20px;width:195px;background:#e0249f"></i><i style="left:10px;top:34px;width:195px;background:#1f6bff"></i><i style="left:10px;top:48px;width:120px;background:#ff5a1f"></i>
+      <span class="play">&#9654;</span></div>
+     <div class="meta"><b>Vocal session 03</b><div class="row"><small>110 BPM &middot; E min &middot; 4:01</small><small>5 Nov</small></div></div></div>
+    <div class="card"><div class="thumb">
+      <i style="left:10px;top:16px;width:112px;background:#00bfa5"></i><i style="left:36px;top:30px;width:165px;background:#7c3aed"></i><i style="left:10px;top:44px;width:187px;background:#ff3d2e"></i><i style="left:10px;top:58px;width:67px;background:#00c853"></i>
+      <span class="play">&#9654;</span></div>
+     <div class="meta"><b>Remix idea</b><div class="row"><small>124 BPM &middot; G min &middot; 1:48</small><small>2 Nov</small></div></div></div>
+    <div class="card" style="display:flex;align-items:center;justify-content:center;color:var(--t3);font-weight:700;border:1.5px dashed #3a3a42;background:transparent">Show all 12 recent &rarr;</div>
+   </div>
+   <div style="margin-top:12px;color:var(--t3);font-size:11px">Click: open &middot; &#9654;: hear the first 30 s (Quick Look preview) &middot; right-click: Show in Finder, Pin, Remove from the list</div>
+  </div>
+ </div>
+ <div class="foot"><span><span class="ok"></span>Output: MacBook Pro Speakers &middot; 48 kHz &middot; 128 samples (2.7 ms)</span><span style="color:var(--blue)">Change&hellip;</span><span style="margin-left:auto"><span class="cb"></span>Show this window at startup</span><span class="btn ghost" style="padding:5px 10px">Settings&hellip;</span></div>
+</div>
+</div></body></html>

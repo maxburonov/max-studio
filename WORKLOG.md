@@ -1160,3 +1160,9 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 22:37: Foydalanuvchi: nega auto fx folder bus'ga Max Glow qo'ya olmayapman?
 - 2026-11-08 22:43: Foydalanuvchi: chord uchun nechta trek va MIDI kerak? -> 10 ta (kamida 5), WAV + MIDI, T9 'Chord Test'.
 - 2026-11-08 23:00: 210/211 tayyor: folder fader (bus: Volume & Pan, oddiy: VCA), inspektor ostida FOLDER BUS strip, bus insert endi FX slot (Max Glow qo'yiladi), pre-fader. folderlevel failed=0; clang syntax ok.
+- 2026-11-09 00:53: Foydalanuvchi: Startup oynasi, Plugins settings, umumiy Settings redesign (joylashuv mantiq bilan), menyuda yoqilgan/o'chirilgan galochka aniq ko'rinmayapti - avval PNG maketlar.
+- 2026-11-09 01:20: 213-216 maketlari (design/startup_window, settings_general, settings_structure, plugins_settings, menu_ticks .png/.html) yuborildi. Menyu tahlili (koddan): ko'p toggle'larda galochka bor, lekin nomlari 'Show / Hide', 'Toggle', 'On / Off'; Word Stretch, Piano Roll, Editors'da galochka yo'q; playhead sozlamalari menyuda yo'q; Snap/Smart Tool/Grid submenu ichida.
+- 2026-11-09 01:04: Foydalanuvchi: startup deganda Max Studio nomi bilan kirish (splash) ham nazarda tutilgan; startup oynasi ham qolsin.
+- 2026-11-09 01:15: Kirish ekrani (splash) maketi yuborildi: design/splash_screen.png (A markazda logo + to'lqin, B chapda nom + trek bo'laklari); variant tanlovi kutilmoqda.
+- 2026-11-09 01:05: Foydalanuvchi: sozlamalar kamchiliklarini o'zing to'ldir; Komplete Kontrol integratsiyasini oxiriga yetkaz. 01:06: kirish ekraniga yangi dizayn (splash_screen.png bilan javob berildi).
+- 2026-11-09 01:30: Komplete Kontrol drayveri (src/KompleteKontrol.h, o'z kodimiz; protokol raqamlari ochiq manbadagi ReaKontrol (GPL-2.0) dan faqat fakt sifatida o'qildi, kod ko'chirilmadi). kktest 24 ok, selftest failed=0, clang syntax ok. design/settings_additions.png.
