@@ -148,6 +148,11 @@ namespace AutoFxUI
     public:
         // the settings, the FX as shown (locked ones included) and whether the AUTO FX bus gets its live plug-ins
         std::function<void (const af::Settings&, const std::vector<af::Event>&, bool)> onCreate;
+        // Listen: the app plays the project from `from` seconds (on the vocal's time line) and adds this FX mix to it;
+        // `onStop` ends it; `playPos` says where it is (seconds on the vocal's time line, < 0: not playing)
+        std::function<void (std::shared_ptr<AudioBuffer<float>>, double sampleRate, double from)> onPlay;
+        std::function<void()> onStop;
+        std::function<double()> playPos;
 
         explicit Dialog (std::shared_ptr<Source> src) : source (std::move (src))
         {
@@ -158,6 +163,19 @@ namespace AutoFxUI
             live.setToggleState (liveBus, dontSendNotification);
             live.onClick = [this] { liveBus = live.getToggleState(); regenerate(); };
             mine.onClick = [this] { presetMenu(); };
+            addAndMakeVisible (listen);
+            listen.setClickingTogglesState (false);
+            listen.onClick = [this] { if (playing) stopListening(); else startListening(); };
+            ticker.f = [this]
+            {
+                if (playing && playPos)
+                {
+                    const double p = playPos();
+                    if (p < 0) { stopListening (false); return; }      // the transport was stopped elsewhere
+                    playAt = p;
+                }
+                repaint (previewArea);
+            };
             create.setToggleState (true, dontSendNotification);
             create.setClickingTogglesState (false);
             random.onClick = [this]
@@ -213,7 +231,60 @@ namespace AutoFxUI
             return std::any_of (locked.begin(), locked.end(), [&] (const af::Event& l) { return l.phrase == e.phrase && l.slot() == e.slot() && l.start == e.start && l.label == e.label; });
         }
         int numLocked() const { return (int) locked.size(); }
-        ~Dialog() override { *alive = false; pool.removeAllJobs (true, 10000); }
+        ~Dialog() override { if (playing && onStop) onStop(); *alive = false; pool.removeAllJobs (true, 10000); }
+
+        // the FX alone, mixed, as they will sound (with the live bus: ducked by the vocal as its compressor will -
+        // -30 dB threshold, 4:1, 5 ms / 250 ms - so what is heard here is what Create makes)
+        std::shared_ptr<AudioBuffer<float>> fxMix() const
+        {
+            if (source == nullptr) return {};
+            size_t len = source->mono.size();
+            for (auto& e : events) len = std::max (len, (size_t) std::max (0.0, e.start * source->sampleRate) + e.left.size());
+            auto b = std::make_shared<AudioBuffer<float>> (2, (int) len);
+            b->clear();
+            for (auto& e : events)
+            {
+                const long at = (long) std::lround (e.start * source->sampleRate);
+                for (size_t i = 0; i < e.left.size(); ++i)
+                {
+                    const long j = at + (long) i;
+                    if (j < 0 || j >= (long) len) continue;
+                    b->addSample (0, (int) j, e.left[i]); b->addSample (1, (int) j, e.right[i]);
+                }
+            }
+            if (liveBus)
+            {
+                const double sr = source->sampleRate, aC = std::exp (-1.0 / (0.005 * sr)), rC = std::exp (-1.0 / (0.25 * sr));
+                double env = 0;
+                for (int i = 0; i < b->getNumSamples(); ++i)
+                {
+                    const double x = (size_t) i < source->mono.size() ? std::abs (source->mono[(size_t) i]) : 0.0;
+                    env = x > env ? aC * env + (1 - aC) * x : rC * env + (1 - rC) * x;
+                    const double over = 20.0 * std::log10 (env + 1e-9) + 30.0;
+                    const float g = over > 0 ? (float) std::pow (10.0, -over * 0.75 / 20.0) : 1.0f;
+                    b->setSample (0, i, b->getSample (0, i) * g); b->setSample (1, i, b->getSample (1, i) * g);
+                }
+            }
+            return b;
+        }
+        bool isListening() const { return playing; }
+        void startListening()
+        {
+            if (! onPlay) return;
+            playing = true; playAt = listenFrom;
+            listen.setButtonText (String (CharPointer_UTF8 ("\xe2\x96\xa0  Stop")));
+            onPlay (fxMix(), source ? source->sampleRate : 44100.0, listenFrom);
+            ticker.startTimerHz (30);
+        }
+        void stopListening (bool tellApp = true)
+        {
+            if (! playing) return;
+            playing = false;
+            ticker.stopTimer();
+            listen.setButtonText (String (CharPointer_UTF8 ("\xe2\x96\xb6  Listen")));
+            if (tellApp && onStop) onStop();
+            repaint();
+        }
         // the preview made again in the background (a long vocal takes a second; the window stays live; the last
         // request wins); Create waits for it
         void regenerate()
@@ -232,6 +303,7 @@ namespace AutoFxUI
                 {
                     if (! *alive_ || safe == nullptr || id != safe->genId) return;
                     safe->events = std::move (ev); safe->computing = false; safe->create.setEnabled (true); safe->repaint();
+                    if (safe->playing && safe->onPlay) safe->onPlay (safe->fxMix(), safe->source->sampleRate, safe->playAt);
                 });
             });
         }
@@ -311,12 +383,21 @@ namespace AutoFxUI
             }
             previewArea = Rectangle<int> (listW + 12, headerH + 12, getWidth() - listW - 24, getHeight() - headerH - 24);
             live.setBounds (previewArea.getX() + 10, previewArea.getBottom() - 84, 420, 22);
+            listen.setBounds (previewArea.getRight() - 128, previewArea.getBottom() - 88, 116, 28);
         }
 
         void mouseDown (const MouseEvent& e) override
         {
             for (size_t i = 0; i < hits.size(); ++i)
                 if (hits[i].expanded (2.0f).contains (e.position)) { toggleLock (i); return; }
+            // elsewhere on the time line: Listen starts there (and jumps there while it plays)
+            if (lanesArea.contains (e.position) && e.position.x >= px0 && pw > 0 && source != nullptr)
+            {
+                listenFrom = jlimit (0.0, source->length, (double) (e.position.x - px0) / pw * source->length);
+                if (playing) { stopListening(); startListening(); }
+                repaint (previewArea);
+                return;
+            }
             for (auto& r : rows)
             {
                 if (! r.area.contains (e.getPosition())) continue;
@@ -353,7 +434,13 @@ namespace AutoFxUI
         ThreadPool pool { 1 };
         std::vector<Rectangle<float>> hits;            // where each FX of the preview was drawn (a click locks it)
         bool liveBus = true;
-        UI::FlatButton random { "Random" }, cancel { "Cancel" }, create { "Create FX Tracks" }, mine { "My Styles..." };
+        UI::FlatButton random { "Random" }, cancel { "Cancel" }, create { "Create FX Tracks" }, mine { "My Styles..." },
+                       listen { String (CharPointer_UTF8 ("\xe2\x96\xb6  Listen")) };
+        struct Ticker : Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } } ticker;
+        bool playing = false;
+        double listenFrom = 0, playAt = 0;
+        float px0 = 0, pw = 0;                         // the time line's left edge and width (seconds -> x)
+        Rectangle<float> lanesArea;
         ToggleButton live { "Live FX bus: EQ, reverb and ducking under the voice (adjustable)" };
         Slider density, level, variety, underDensity, underLevel, underVariety, startDensity, fillDensity;
         static constexpr int headerH = 56, listW = 470, rowH = 30;
@@ -510,6 +597,7 @@ namespace AutoFxUI
             const int laneH = jmin (40, inner.getHeight() / jmax (1, lanes));
             const float x0 = (float) inner.getX() + labelW, w = (float) inner.getWidth() - labelW;
             auto xOf = [&] (double t) { return x0 + (float) (t / source->length) * w; };
+            px0 = x0; pw = w;
             // bar lines (every bar, or every 4 when they would crowd)
             const double b0 = source->tempo.toBeats (0.0), b1 = source->tempo.toBeats (source->length);
             const int bpb = jmax (1, source->tempo.beatsPerBar);
@@ -556,10 +644,19 @@ namespace AutoFxUI
                     g.fillEllipse (r.getX() + 3.0f, r.getY() - 6.0f, 6.0f, 6.0f);
                 }
             }
+            // Listen: where it starts (a small flag) and, while it plays, the playhead
+            {
+                const float top = (float) ruler.getY(), bot = (float) (inner.getY() + laneH * lanes);
+                lanesArea = Rectangle<float> ((float) inner.getX(), top, (float) inner.getWidth(), bot - top);
+                const float xs = xOf (listenFrom);
+                g.setColour (Colour (0xff00c853)); g.fillRect (xs - 0.5f, top, 1.5f, bot - top);
+                Path flag; flag.addTriangle (xs, top, xs + 8.0f, top + 5.0f, xs, top + 10.0f); g.fillPath (flag);
+                if (playing) { g.setColour (Colours::white); g.fillRect (xOf (playAt) - 0.5f, top, 2.0f, bot - top); }
+            }
             // what it means
             g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
             String t;
-            t << "Click an FX to lock it (" << numLocked() << " locked) - Random rolls only the rest.  Seed " << (int) settings.seed << ".  "
+            t << "Click an FX to lock it (" << numLocked() << " locked) - Random rolls only the rest; click the time line elsewhere for where Listen starts (with the song).  Seed " << (int) settings.seed << ".  "
               << "Every FX is its own clip on an FX track in one AUTO FX bus: move, delete or copy it; right-click it for another FX there. "
               << "All times come from the project's tempo; the chorus gets more FX than a verse. Create again and the old AUTO FX tracks are replaced (Undo brings them back).";
             g.drawMultiLineText (t, legend.getX(), legend.getY() + 14, legend.getWidth());

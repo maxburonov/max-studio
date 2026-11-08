@@ -1773,8 +1773,7 @@ public:
                 });
                 // Auto FX (2026-11-08): a sung vocal at 123 BPM -> the dialog's preview, then the FX tracks; every clip where
                 // the DSP put it, the ends on the tempo, again = replaced, Undo = gone
-                if (shot.contains ("autofxtest")) Timer::callAfterDelay (1500, [this, shot]
-                {
+                if (shot.contains ("autofxtest")) Timer::callAfterDelay (1500, [this, shot] { MessageManager::callAsync ([this, shot] {
                     static bool ran = false; if (ran) return; ran = true;
                     namespace af = maxdsp::autofx;
                     auto& e = project.getEdit();
@@ -1897,6 +1896,23 @@ public:
                     e.getUndoManager().undo();
                     folders = 0; for (auto tr : te::getAllTracks (e)) if (tr->state.hasProperty ("maxAutoFx")) ++folders;
                     check (folders == 0, "Undo again: no Auto FX");
+                    // Listen: the preview's FX mix (the dialog) is what the player adds to the output, from where it starts
+                    if (SystemStats::getEnvironmentVariable ("AFX_NOLISTEN", {}).isEmpty())
+                    {
+                        AutoFxUI::Dialog d3 (job->source); d3.regenerateNow();
+                        auto mix = d3.fxMix();
+                        const auto& ev0 = d3.preview().front();
+                        const double from = jmax (0.0, ev0.start - 0.01);
+                        AutoFxPlayer pl; pl.devRate = 44100.0; pl.set (mix, 44100.0, from);
+                        AudioBuffer<float> out (2, 4410);
+                        float* o2[2] = { out.getWritePointer (0), out.getWritePointer (1) };
+                        pl.audioDeviceIOCallbackWithContext (nullptr, 0, o2, 2, out.getNumSamples(), {});
+                        double diff = 0, ref = 0;
+                        const int at0 = (int) std::lround (from * 44100.0);
+                        for (int i = 0; i < out.getNumSamples(); ++i) { const double a = out.getSample (0, i), b2 = mix->getSample (0, at0 + i); diff = jmax (diff, std::abs (a - b2)); ref = jmax (ref, std::abs (b2)); }
+                        check (mix != nullptr && mix->getNumSamples() >= (int) job->source->mono.size() && ref > 1e-4 && diff < 1e-6 && std::abs (pl.seconds() - (from + 0.1)) < 1e-6,
+                               "Listen: the FX mix plays from its start (peak " + String (Decibels::gainToDecibels ((float) ref), 1) + " dB, off by " + String (diff) + ")");
+                    }
                     // (last: the renders take a while)
                     // the ducking measured: (vocal + FX bus) rendered with the compressor on and off, the vocal alone taken away;
                     // the FX bus's level while the voice sings against in the gaps
@@ -1942,7 +1958,93 @@ public:
                                "the live ducking: the FX bus " + String (duckSing, 1) + " dB lower while the voice sings, " + String (duckGap, 1) + " dB in the gaps");
                     }
                     std::cout << "AUTOFX done, failed=" << failed << std::endl;
-                });
+                }); });
+                // (2026-11-08 19:06 "with Auto FX the main vocal lags - the plugins on the track?") a vocal with Max Breath
+                // (200 ms look-ahead) and a click track: where the vocal and the click are in the render Auto FX reads,
+                // and in the song's mix before and after the AUTO FX bus is made
+                if (shot.contains ("afxlatency")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this] {
+                    static bool ran = false; if (ran) return; ran = true;
+                    namespace af = maxdsp::autofx;
+                    auto& e = project.getEdit();
+                    for (auto tr : te::getAudioTracks (e)) tr->setMute (true);
+                    e.tempoSequence.getTempo (0)->setBpm (120.0);
+                    const double sr = 44100;
+                    AudioBuffer<float> v (1, (int) (sr * 12)), c (1, (int) (sr * 12)); v.clear(); c.clear();
+                    const double ph[3][2] = { { 1.0, 3.0 }, { 4.0, 6.5 }, { 7.5, 10.0 } };
+                    for (auto& q : ph)
+                        for (int i = (int) (q[0] * sr); i < (int) (q[1] * sr); ++i)
+                        {
+                            const double t = i / sr, w = std::fmod (t - q[0], 0.5);
+                            const double g = (w < 0.04 && t - q[0] > 0.01) ? 0.03 : 0.3;
+                            v.setSample (0, i, (float) (g * std::sin (MathConstants<double>::twoPi * 220.0 * t)));
+                        }
+                    for (int b = 0; b < 24; ++b) for (int i = 0; i < (int) (0.01 * sr); ++i) c.setSample (0, (int) (b * 0.5 * sr) + i, (float) (0.5 * std::sin (MathConstants<double>::twoPi * 5000.0 * i / sr)));
+                    auto write = [&] (const AudioBuffer<float>& b, const String& n)
+                    {
+                        File f ("/tmp/mshome/" + n + ".wav"); f.getParentDirectory().createDirectory(); f.deleteFile();
+                        WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 1, 24, {}, 0)); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                        return f;
+                    };
+                    auto vf = write (v, "lat vocal"), cf = write (c, "lat click");
+                    auto ct = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr); ct->setName ("Click");
+                    ct->insertWaveClip ("click", cf, { { te::TimePosition(), te::TimeDuration::fromSeconds (12.0) }, {} }, false);
+                    auto vt = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr); vt->setName ("Vox");
+                    auto vc = vt->insertWaveClip ("vox", vf, { { te::TimePosition(), te::TimeDuration::fromSeconds (12.0) }, {} }, false);
+                    if (auto pl = e.getPluginCache().createNewPlugin (MaxBreathPlugin::xmlTypeName, {})) vt->pluginList.insertPlugin (pl, 0, nullptr);
+                    std::cout << "AFXLAT vocal plugin latency " << String (vt->pluginList.getPlugins().getFirst()->getLatencySeconds() * 1000.0, 1) << " ms" << std::endl;
+                    // the lag of `x` against `ref` (low band: the vocal; high band: the click), -300..+300 ms
+                    auto lagOf = [&] (const float* x, int nx, const float* ref, int nr, bool high)
+                    {
+                        auto band = [&] (const float* a, int n) { std::vector<float> o ((size_t) n); float lp = 0; for (int i = 0; i < n; ++i) { lp += 0.13f * (a[i] - lp); o[(size_t) i] = high ? a[i] - lp : lp; } return o; };
+                        auto X = band (x, nx), R = band (ref, nr);
+                        int best = 0; double bc = -1e30;
+                        for (int L = -(int) (0.3 * sr); L <= (int) (0.3 * sr); L += 4)
+                        {
+                            double acc = 0; for (int i = 0; i < nr; i += 8) { const int j = i + L; if (j >= 0 && j < nx) acc += (double) R[(size_t) i] * X[(size_t) j]; }
+                            if (acc > bc) { bc = acc; best = L; }
+                        }
+                        int b2 = best; double bc2 = -1e30;
+                        for (int L = best - 4; L <= best + 4; ++L) { double acc = 0; for (int i = 0; i < nr; ++i) { const int j = i + L; if (j >= 0 && j < nx) acc += (double) R[(size_t) i] * X[(size_t) j]; } if (acc > bc2) { bc2 = acc; b2 = L; } }
+                        return 1000.0 * b2 / sr;
+                    };
+                    // 1. the render Auto FX analyses
+                    auto& sel = project.getSelection(); sel.deselectAll(); sel.selectOnly (vc.get());
+                    auto job = prepareAutoFx();
+                    if (! job) { std::cout << "AFXLAT no job" << std::endl; return; }
+                    std::cout << "AFXLAT the vocal Auto FX reads is " << String (lagOf (job->source->mono.data(), (int) job->source->mono.size(), v.getReadPointer (0), v.getNumSamples(), false), 2) << " ms off the clip" << std::endl;
+                    // 2. the song's mix (click + vocal [+ AUTO FX]): the vocal and the click against where they are
+                    auto mixLags = [&] (const String& what)
+                    {
+                        te::Renderer::Parameters p (e);
+                        p.destFile = File ("/tmp/mshome/lat mix.wav"); p.destFile.deleteFile();
+                        p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat(); p.bitDepth = 32; p.sampleRateForAudio = sr;
+                        p.time = { te::TimePosition(), te::TimePosition::fromSeconds (12.0) };
+                        p.tracksToDo = te::toBitSet (te::getAllTracks (e)); p.usePlugins = true;
+                        String err; auto f = RenderView::render (p, err);
+                        AudioFormatManager fm; fm.registerBasicFormats();
+                        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+                        AudioBuffer<float> m (2, r ? (int) r->lengthInSamples : 0); if (r) r->read (&m, 0, m.getNumSamples(), 0, true, true);
+                        std::vector<float> mono ((size_t) m.getNumSamples()); for (int i = 0; i < m.getNumSamples(); ++i) mono[(size_t) i] = 0.5f * (m.getSample (0, i) + m.getSample (1, i));
+                        std::cout << "AFXLAT mix " << what << ": vocal " << String (lagOf (mono.data(), (int) mono.size(), v.getReadPointer (0), v.getNumSamples(), false), 2)
+                                  << " ms, click " << String (lagOf (mono.data(), (int) mono.size(), c.getReadPointer (0), c.getNumSamples(), true), 2) << " ms" << std::endl;
+                    };
+                    for (auto tr : te::getAudioTracks (e)) tr->setMute (! (tr == ct.get() || tr == vt.get()));
+                    mixLags ("before Auto FX");
+                    af::Settings st; st.density = 1.0; st.underDensity = 0.0; st.startDensity = 0; st.fillDensity = 0; st.style = af::Style::manual;
+                    for (int k = 0; k < af::numKinds; ++k) st.on[k] = k == af::delayThrow;
+                    for (bool live : { false, true })
+                    {
+                        auto s2 = st; s2.duck = ! live;
+                        auto ev = af::generate (job->source->mono.data(), job->source->mono.size(), job->source->sampleRate, job->source->phrases, job->source->tempo, s2);
+                        createAutoFx (*job, s2, ev, live);
+                        mixLags (live ? "with AUTO FX (live bus)" : "with AUTO FX (no live bus)");
+                        for (auto tr : te::getAllTracks (e)) if (tr->state.hasProperty ("maxAutoFx"))
+                        { String l; for (auto pl : tr->pluginList) l << pl->getName() << " " << String (pl->getLatencySeconds() * 1000.0, 2) << " ms, "; std::cout << "AFXLAT AUTO FX bus plugins: " << l << std::endl; }
+                        // where the first DELAY landed against where the clip's syllable + 1 beat is
+                        if (! ev.empty()) std::cout << "AFXLAT first DELAY clip at " << String (ev[0].start, 3) << " s, its syllable (from the read vocal) " << String (job->source->phrases[(size_t) ev[0].phrase].lastSyllable, 3) << " s" << std::endl;
+                    }
+                    std::cout << "AFXLAT done" << std::endl;
+                }); });
                 // a mono vocal bounced in place (2026-11-08: checked after the glue came out on the left only)
                 if (shot.contains ("bouncemono")) Timer::callAfterDelay (1500, [this]
                 {
@@ -3219,6 +3321,65 @@ public:
     // The folder keeps what it was made from (the vocal's id, the range, the settings), so a clip's right-click
     // "Auto FX: another FX here" can make that one place again.
     struct AutoFxJob { std::shared_ptr<AutoFxUI::Source> source; te::Track::Ptr track; double start = 0, end = 0; };
+
+    // the dialog's Listen: the project plays as usual and this adds the FX mix of the preview to the output (its own
+    // sample counter from the same start, so it stays with the song; another rate is read through)
+    struct AutoFxPlayer : public AudioIODeviceCallback
+    {
+        SpinLock lock;
+        std::shared_ptr<AudioBuffer<float>> buf;
+        double srcRate = 44100.0, devRate = 44100.0, pos = 0.0;
+        void set (std::shared_ptr<AudioBuffer<float>> b, double rate, double fromSeconds)
+        {
+            const SpinLock::ScopedLockType sl (lock);
+            buf = std::move (b); srcRate = rate; pos = fromSeconds * rate;
+        }
+        void clear() { const SpinLock::ScopedLockType sl (lock); buf.reset(); }
+        // where it is (seconds on the vocal's time line), < 0 when idle
+        double seconds() { const SpinLock::ScopedLockType sl (lock); return buf ? pos / srcRate : -1.0; }
+        void audioDeviceIOCallbackWithContext (const float* const*, int, float* const* out, int numOut, int n, const AudioIODeviceCallbackContext&) override
+        {
+            for (int c = 0; c < numOut; ++c) if (out[c] != nullptr) FloatVectorOperations::clear (out[c], n);
+            const SpinLock::ScopedTryLockType sl (lock);
+            if (! sl.isLocked() || buf == nullptr) return;
+            const double step = srcRate / devRate;
+            const int len = buf->getNumSamples();
+            for (int i = 0; i < n; ++i, pos += step)
+            {
+                const int j = (int) pos; const float f = (float) (pos - j);
+                if (j < 0 || j + 1 >= len) continue;
+                for (int c = 0; c < jmin (2, numOut); ++c)
+                    if (out[c] != nullptr) { const float a = buf->getSample (c, j), b2 = buf->getSample (c, j + 1); out[c][i] = a + (b2 - a) * f; }
+            }
+        }
+        void audioDeviceAboutToStart (AudioIODevice* d) override { if (d != nullptr && d->getCurrentSampleRate() > 0) devRate = d->getCurrentSampleRate(); }
+        void audioDeviceStopped() override {}
+    };
+    AutoFxPlayer autoFxPlayer;
+    bool autoFxPlayerOn = false;
+    te::Track::Ptr autoFxMutedFolder;              // the old AUTO FX of the vocal, quiet while the preview plays
+
+    void autoFxListen (const AutoFxJob& job, std::shared_ptr<AudioBuffer<float>> mix, double sr, double from)
+    {
+        auto& e = project.getEdit();
+        auto& tr = e.getTransport();
+        if (! autoFxPlayerOn) { project.engine.getDeviceManager().deviceManager.addAudioCallback (&autoFxPlayer); autoFxPlayerOn = true; }
+        // the AUTO FX already made for this vocal would play twice: muted for the preview (not an Undo step)
+        if (autoFxMutedFolder == nullptr)
+            for (auto t : te::getAllTracks (e))
+                if (job.track != nullptr && t->state.getProperty ("maxAutoFx").toString() == job.track->itemID.toString() && ! t->isMuted (false))
+                { t->state.setProperty (te::IDs::mute, true, nullptr); autoFxMutedFolder = t; }
+        tr.stop (false, false);
+        tr.setPosition (te::TimePosition::fromSeconds (job.start + from));
+        autoFxPlayer.set (std::move (mix), sr, from);
+        tr.play (false);
+    }
+    void autoFxStopListening()
+    {
+        autoFxPlayer.clear();
+        project.getEdit().getTransport().stop (false, false);
+        if (autoFxMutedFolder != nullptr) { autoFxMutedFolder->state.setProperty (te::IDs::mute, false, nullptr); autoFxMutedFolder = nullptr; }
+    }
     std::map<String, AutoFxJob> autoFxJobs;      // by the vocal track's id (the analysis, while the app runs)
 
     // "Cm", "F#", "Bbm" ... -> a key (tonic -1 when there is none)
@@ -3337,6 +3498,9 @@ public:
         {
             if (safe != nullptr) safe->createAutoFx (j, st, ev, live);
         };
+        dlg->onPlay = [safe, j = *job] (std::shared_ptr<AudioBuffer<float>> mix, double sr, double from) { if (safe != nullptr) safe->autoFxListen (j, std::move (mix), sr, from); };
+        dlg->onStop = [safe] { if (safe != nullptr) safe->autoFxStopListening(); };
+        dlg->playPos = [safe] { return safe != nullptr && safe->project.getEdit().getTransport().isPlaying() ? safe->autoFxPlayer.seconds() : -1.0; };
         showInWindow ("Auto FX", dlg, this, false);
     }
 
@@ -3654,6 +3818,8 @@ public:
     ~MainComponent() override
     {
         PluginFrame::automateParam = nullptr; PluginFrame::lastTouchedParam = nullptr;
+        ClipMenuExtras::add = nullptr;
+        if (autoFxPlayerOn) project.engine.getDeviceManager().deviceManager.removeAudioCallback (&autoFxPlayer);
         QuickFXPalette::newInstrumentTrack = nullptr;
         MediaBrowser::makeInstrumentTrack = nullptr;
         TrackHeader::trackAction = nullptr;
