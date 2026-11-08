@@ -38,6 +38,6 @@ TEST_CASE ("a short run keeps its short notes", "[notes]")
     auto s = mspitch::TestScores::melisma();
     auto notes = mspitch::splitNotes (mspitch::PYin().analyse (mspitch::synthesize (s)));
     // 12 notes of 90 - 140 ms with 25 ms glides: the split must not swallow them into a few long ones
-    CHECK (notes.size() >= s.notes.size() - 2);
+    CHECK (notes.size() >= s.notes.size());          // (2026-11-08: plateau split - every note of the run is found; it was 10 of 12)
     CHECK (notes.size() <= s.notes.size() + 1);
 }

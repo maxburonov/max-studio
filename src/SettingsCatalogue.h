@@ -82,7 +82,7 @@ namespace Prefs
             add (d);
         }
         add (choice ("lcdPosMode", "General", "Display", "Time display", "What the big display in the control bar shows", { "Bars + Time", "Bars", "Time" }, 0));
-        add (toggle ("tooltips.show", "General", "Display", "Show tooltips (Quick Help)", "Short help when the pointer rests on a control (Shift+/)", false));
+        add (toggle ("tooltips.show", "General", "Display", "Show tooltips (Quick Help)", "Short help when the pointer rests on a control (Shift+/)", true));
         {
             auto d = number ("tooltips.delay", "General", "Display", "Tooltip delay", "How long the pointer rests before the help shows", 350, 100, 2000, 50, "ms");
             d.unavailable = [&s] { return s.getBool ("tooltips.show") ? String() : String ("Tooltips are off"); };

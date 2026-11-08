@@ -816,8 +816,29 @@ public:
         }
         if (shortcutKeyText.isNotEmpty())
         {
-            auto keyText = shortcutKeyText;     // JUCE writes a plain key as "shortcut: 'W'"
-            if (keyText.startsWithIgnoreCase ("shortcut:")) keyText = keyText.fromFirstOccurrenceOf (":", false, false).trim().unquoted().toUpperCase();
+            // JUCE writes "shortcut: 'K', ctrl + K" (quotes on a plain key, lower-case modifiers, several keys
+            // with commas): shown the same way everywhere - "K / Ctrl+K", the key in capitals, modifiers capitalised
+            auto keyText = shortcutKeyText;
+            if (keyText.startsWithIgnoreCase ("shortcut:")) keyText = keyText.fromFirstOccurrenceOf (":", false, false).trim();
+            {
+                StringArray parts, tidy;
+                parts.addTokens (keyText, ",", {});
+                for (auto part : parts)
+                {
+                    part = part.trim().removeCharacters ("'");
+                    if (part.isEmpty()) continue;
+                    if (part == "+" || part.endsWith ("+ +") || part.endsWith ("++")) part = part.dropLastCharacters (1).trimEnd() + "PLUSKEY";
+                    StringArray bits; bits.addTokens (part, "+", {});
+                    for (auto& b : bits)
+                    {
+                        b = b.trim();
+                        b = b.containsIgnoreCase ("PLUSKEY") ? b.replace ("PLUSKEY", "+") : b.length() == 1 ? b.toUpperCase() : b.substring (0, 1).toUpperCase() + b.substring (1).toLowerCase();
+                    }
+                    bits.removeEmptyStrings();
+                    tidy.add (bits.joinIntoString ("+"));
+                }
+                if (! tidy.isEmpty()) keyText = tidy.joinIntoString (" / ");
+            }
             g.setColour (isHighlighted && ! danger ? Colours::white.withAlpha (0.75f) : P().text3);
             g.setFont (FontOptions (UI::fs (11.5f)));
             auto kw = (float) GlyphArrangement::getStringWidthInt (FontOptions (UI::fs (11.5f)), keyText) + 4.0f;

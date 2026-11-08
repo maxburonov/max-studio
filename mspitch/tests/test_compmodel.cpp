@@ -67,3 +67,19 @@ TEST_CASE ("CompModel and Enhancer recover from a NaN sample", "[compmodel][nan]
     for (float v : R) REQUIRE (std::isfinite (v));
     CHECK (std::abs (R[4000]) > 0.01f);
 }
+
+// reset() clears the filters too: silence in after a loud low tone -> silence out
+TEST_CASE ("CompModel reset clears the filter memory", "[compmodel]")
+{
+    mspitch::CompModel cm; cm.prepare (48000);
+    mspitch::CompModel::Params p; p.scHz = 80; p.lowShelfDb = 6; p.highShelfDb = 3; cm.set (p);
+    std::vector<float> L (4800), R (4800);
+    for (int i = 0; i < 4800; ++i) L[(size_t) i] = R[(size_t) i] = (float) (0.9 * std::sin (2 * 3.14159265358979 * 60.0 * i / 48000.0));
+    float* ch[2] { L.data(), R.data() };
+    cm.process (ch, 2, 4800);
+    cm.reset();
+    std::fill (L.begin(), L.end(), 0.0f); std::fill (R.begin(), R.end(), 0.0f);
+    cm.process (ch, 2, 4800);
+    float pk = 0; for (float v : L) pk = std::max (pk, std::abs (v));
+    CHECK (pk < 1.0e-6f);
+}

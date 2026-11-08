@@ -7701,7 +7701,7 @@ public:
             case Cmd::showRack:       info.setInfo ("Step Rack", {}, "Window", 0); info.addDefaultKeypress (K::F6Key, 0); info.setTicked (rackVisible); break;
             case Cmd::toggleInspector: info.setInfo ("Inspector", {}, "View", 0); info.addDefaultKeypress ('i', 0); info.setTicked (inspectorVisible); break;
             case Cmd::toggleLibrary:   info.setInfo ("Library", {}, "View", 0); info.addDefaultKeypress ('y', 0); info.setTicked (browserVisible); break;
-            case Cmd::toggleQuickHelp: info.setInfo ("Quick Help", {}, "Help", 0); info.addDefaultKeypress ('/', sh); info.setTicked (tooltips != nullptr); break;
+            case Cmd::toggleQuickHelp: info.setInfo ("Quick Help", {}, "Help", 0); info.addDefaultKeypress ('/', sh); info.addDefaultKeypress ('?', sh); info.setTicked (tooltips != nullptr); break;
             case Cmd::toggleToolbar:   info.setInfo ("Toolbar", {}, "View", 0); info.addDefaultKeypress ('t', ctrlX); info.setTicked (toolbarVisible); break;
             case Cmd::toggleSmart:     info.setInfo ("Quick Controls", {}, "View", 0); info.addDefaultKeypress ('b', 0); info.setTicked (smartVisible); break;
             case Cmd::showEditors:     info.setInfo ("Editors", {}, "View", 0); break;
@@ -8427,7 +8427,7 @@ public:
                         auto cur = rippleMode();
                         const char* n[] = { "Off", "Per track", "All tracks" };
                         for (int i = 0; i < 3; ++i) rp.addItem (n[i], true, cur == i, [this, i] { Settings::get().setValue ("rippleMode", i); arrange.repaint(); });
-                        m.addSubMenu ("Ripple edit  (Option+P)", rp);
+                        m.addSubMenu (String ("Ripple edit  (") + (SystemStats::getOperatingSystemType() & SystemStats::MacOSX ? String (CharPointer_UTF8 ("\xe2\x8c\xa5" "P")) : String ("Alt+P")) + ")", rp);
                     }
                     break;
             case 2: add (Cmd::toggleFlex); m.addSeparator(); add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleGlobal); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomSelection); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::zoomVIn); add (Cmd::zoomVOut); add (Cmd::toggleAutoScroll); add (Cmd::scrollInPlay); m.addSeparator(); add (Cmd::toggleTheme); break;

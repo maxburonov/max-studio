@@ -24,7 +24,12 @@ namespace mspitch
         p = np;
         if (redo) design();
     }
-    void CompModel::reset() { ms = grF = grS = longGr = 0; dc[0] = dc[1] = dcIn[0] = dcIn[1] = 0; }
+    void CompModel::reset()
+    {
+        ms = grF = grS = longGr = 0; dc[0] = dc[1] = dcIn[0] = dcIn[1] = 0;
+        // the filters' memory too (after a loud low tone, reset() used to leave its ringing: -40 dBFS out of silence)
+        for (auto* f : { &hp, &lowSh, &highSh }) for (int c = 0; c < 2; ++c) { f->z1[c] = 0; f->z2[c] = 0; }
+    }
 
     void CompModel::design()
     {

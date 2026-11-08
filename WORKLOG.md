@@ -1080,3 +1080,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 08:49: Foydalanuvchi: preset norm, power tabiiy qizil, Ratio/Knee/Make-up pereklyuchatellari tabiiy bo'lsin -> MaxHW::ledReal + toggleReal, Comp'da ishlatildi. Skrinshot: design/maxcomp_real_switches*.png.
 - 2026-11-08 08:54: Foydalanuvchi: Comp ma'qul; TODO 178 ni davom ettir; keyin Logic 13 tanqidi (katta bufer, sozlanadigan tema yorug'ligi, iPad-o'yinchoq interfeys, brauzer, obunali AI, mix-injener funksiyalari) asosida Max Studio kamchiliklarini yopish (TODO 182).
 - 2026-11-08 09:40: TODO 178 davom ettirildi (TODO.md 178 ga qarang). Tekshiruv: selftest/feattest/filetest 0 xato, aisong 3/3, splitgap 6/6 jim blok yo'q, Verb/Comp skrinshot, clang toza.
+- 2026-11-08 10:54: Foydalanuvchi: Studio One funksiyasi - bass/pluck loop loyiha tempo va akkordlariga moslashsin, esingdami? Javob: asosiy qismi Warp.h da bor (tempo, tonallik, chord track bo'yicha kesish + ildizga ko'chirish), har notani akkordga moslash yo'q -> TODO 183.
+- 2026-11-08 10:57: Foydalanuvchi: TODO 178 ni to'liq tugat; keyin 183 - Studio One buni Melodyne integratsiyasi (ARA) bilan qiladi.
+- 2026-11-08 11:30: TODO 178 to'liq tugatildi (TODO.md 178). Tekshiruv: mspitch_tests 16146, mspitch_bench nota jadvali, pitchedit 9/9, selftest/feattest/filetest 0 xato, clang toza.

@@ -119,7 +119,7 @@ namespace mspitch
         for (int i = 0; i < s.frameLen; ++i)
         {
             const long k = start + i;
-            if (k >= 0 && k < (long) sig.samples.size()) frame[(size_t) i] = sig.samples[(size_t) k];
+            if (k >= 0 && k < (long) sig.samples.size() && std::isfinite (sig.samples[(size_t) k])) frame[(size_t) i] = sig.samples[(size_t) k];
         }
         std::vector<double> d, a ((size_t) s.fftLen), b ((size_t) s.fftLen);
         std::vector<std::complex<double>> A ((size_t) s.fftLen / 2 + 1), B ((size_t) s.fftLen / 2 + 1);
@@ -154,7 +154,8 @@ namespace mspitch
             for (int i = 0; i < s.frameLen; ++i)
             {
                 const long k = start + i;
-                const float v = (k >= 0 && k < (long) sig.samples.size()) ? sig.samples[(size_t) k] : 0.0f;
+                float v = (k >= 0 && k < (long) sig.samples.size()) ? sig.samples[(size_t) k] : 0.0f;
+                if (! std::isfinite (v)) v = 0.0f;      // (one inf sample made the loudest-frame level infinite: every frame unvoiced)
                 frame[(size_t) i] = v;
                 if (i < s.W) e += (double) v * v;
             }

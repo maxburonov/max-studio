@@ -1,4 +1,6 @@
 #include <catch_amalgamated.hpp>
+#include <limits>
+#include <cmath>
 #include "mspitch/analysis/Evaluate.h"
 #include "mspitch/analysis/PYin.h"
 #include <cstdio>
@@ -77,4 +79,16 @@ TEST_CASE ("pYIN timing: no half-period lag on a glide", "[pyin]")
     const double bias = sum / n;
     std::printf ("pYIN glide bias: %.2f cents over %d frames\n", bias, n);
     CHECK (std::abs (bias) < 1.0);
+}
+
+// one inf sample must not make the whole file unvoiced (tester finding 2026-11-08)
+TEST_CASE ("pYIN: an inf sample does not silence the analysis", "[pyin]")
+{
+    mspitch::Signal sig; sig.sampleRate = 48000; sig.samples.resize (48000);
+    for (size_t i = 0; i < sig.samples.size(); ++i) sig.samples[i] = (float) (0.5 * std::sin (2 * 3.14159265358979 * 220.0 * (double) i / 48000.0));
+    sig.samples[1000] = std::numeric_limits<float>::infinity();
+    auto tr = mspitch::PYin().analyse (sig);
+    int voiced = 0;
+    for (auto& f : tr.frames) if (f.hz > 0) ++voiced;
+    CHECK (voiced > (int) tr.frames.size() / 2);
 }

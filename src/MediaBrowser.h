@@ -57,7 +57,7 @@ public:
         transport.setGain ((float) volume.getValue());
 
         addAndMakeVisible (search);
-        search.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Search everything: sounds, instruments, effects, presets, MIDI\xe2\x80\xa6")), P().text3);
+        search.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Search sounds, plugins, presets\xe2\x80\xa6")), P().text3);
         search.onTextChange = [this] { startTimer (250); };   // search after typing pauses
         search.onEscapeKey = [this] { search.clear(); refresh(); };
         search.onReturnKey = [this] { refresh(); };
@@ -180,7 +180,7 @@ public:
         }
         else
         {
-            layoutPlaces (r.removeFromTop (jmin (placesHeight(), r.getHeight() / 3)), 0);
+            layoutPlaces (r.removeFromTop (jmin (placesHeight(), r.getHeight() * 2 / 5)), 0);
             r.removeFromTop (6);
             layoutPreview (r.removeFromBottom (128));
             r.removeFromBottom (6);
@@ -312,7 +312,9 @@ private:
         placesLabel = r.removeFromTop (18);
         addPlaceB.setBounds (r.removeFromBottom (24).removeFromLeft (130));
         r.removeFromBottom (4);
-        places.setBounds (r);
+        // whole rows only (a row cut in half looked broken; it scrolls for the rest)
+        const int rh = places.getRowHeight();
+        places.setBounds (r.withHeight (jmax (rh, r.getHeight() / rh * rh)));
     }
 
     void layoutFiles (Rectangle<int> r)

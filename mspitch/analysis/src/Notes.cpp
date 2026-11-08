@@ -106,6 +106,69 @@ namespace mspitch
                     merged = true; break;
                 }
             }
+            // fast notes (a melisma) are flattened by the 160 ms smoothing and end up inside one piece: a piece that holds
+            // two or more steady plateaus of the raw curve (each at least the shortest note, within +-15 cents: a vibrato's crests are never that flat for that long) at pitches
+            // further apart than the split distance is split between them
+            {
+                std::vector<std::pair<int, int>> out;
+                const int w = 2;      // a 5-frame median against single-frame jitter
+                for (auto pc : pieces)
+                {
+                    const int len = pc.second - pc.first + 1;
+                    if (len < 2 * minFrames) { out.push_back (pc); continue; }
+                    std::vector<double> m ((size_t) len, 0.0); std::vector<char> ok ((size_t) len, 0);
+                    for (int q = pc.first; q <= pc.second; ++q)
+                    {
+                        std::vector<double> c;
+                        for (int r = std::max (pc.first, q - w); r <= std::min (pc.second, q + w); ++r) if (fr[(size_t) r].voiced) c.push_back (fr[(size_t) r].cents);
+                        if (! c.empty()) { m[(size_t) (q - pc.first)] = median (c); ok[(size_t) (q - pc.first)] = 1; }
+                    }
+                    // plateaus: maximal runs that stay within +-15 cents of their median
+                    struct Pl { int a, b; double c; };
+                    std::vector<Pl> pl;
+                    for (int q = 0; q < len;)
+                    {
+                        if (! ok[(size_t) q]) { ++q; continue; }
+                        int r = q; std::vector<double> c { m[(size_t) q] };
+                        while (r + 1 < len && ok[(size_t) (r + 1)] && std::abs (m[(size_t) (r + 1)] - median (c)) <= 15.0) { ++r; c.push_back (m[(size_t) r]); }
+                        if (r - q + 1 >= minFrames) pl.push_back ({ q, r, median (c) });
+                        q = r + 1;
+                    }
+                    // a vibrato's crests also make plateaus: up, down, up, down, each back where the one before last was.
+                    // Four or more such plateaus in a row are a vibrato, not notes (a melisma turn goes back once at most)
+                    std::vector<char> osc (pl.size(), 0);
+                    for (size_t k = 0; k < pl.size();)
+                    {
+                        size_t e2 = k + 1;
+                        while (e2 + 1 < pl.size() + 1 && e2 < pl.size()
+                               && (e2 < k + 2 || (std::abs (pl[e2].c - pl[e2 - 2].c) < std::max (25.0, 0.6 * std::abs (pl[e2 - 1].c - pl[e2 - 2].c)) && (pl[e2].c - pl[e2 - 1].c) * (pl[e2 - 1].c - pl[e2 - 2].c) < 0)))
+                            ++e2;
+                        if (e2 - k >= 4) for (size_t q = k; q < e2; ++q) osc[q] = 1;
+                        k = std::max (k + 1, e2 - 1);
+                    }
+                    int start = pc.first;
+                    for (size_t k = 0; k + 1 < pl.size(); ++k)
+                        // (a microtonal step - a third of a tone - counts too when both sides are held at least 100 ms)
+                        if ((std::abs (pl[k + 1].c - pl[k].c) > p.splitCents
+                             || (std::abs (pl[k + 1].c - pl[k].c) > 0.55 * p.splitCents && pl[k].b - pl[k].a + 1 >= 2 * minFrames && pl[k + 1].b - pl[k + 1].a + 1 >= 2 * minFrames))
+                            && ! (osc[k] && osc[k + 1]))
+                        {
+                            // the cut where the curve crosses half way between them
+                            const double mid = 0.5 * (pl[k].c + pl[k + 1].c);
+                            int cut = pc.first + pl[k + 1].a;
+                            for (int q = pl[k].b; q <= pl[k + 1].a; ++q)
+                                if (ok[(size_t) q] && ((pl[k + 1].c > pl[k].c) ? m[(size_t) q] >= mid : m[(size_t) q] <= mid)) { cut = pc.first + q; break; }
+                            // a real step moves the smoothed curve too (by about the step); a vibrato's crests do not -
+                            // the 160 ms smoothing averages a whole period away
+                            const int look = std::max (2, (int) std::lround (0.08 / t.hopSeconds));
+                            const int ia = std::max (i, cut - look) - i, ib = std::min (e, cut + look) - i;
+                            const bool realStep = std::abs (sm[(size_t) ib] - sm[(size_t) ia]) > 0.5 * std::abs (pl[k + 1].c - pl[k].c);
+                            if (realStep && cut - start >= minFrames && pc.second - cut + 1 >= minFrames) { out.push_back ({ start, cut - 1 }); start = cut; }
+                        }
+                    out.push_back ({ start, pc.second });
+                }
+                pieces = out;
+            }
             // each boundary moves to where the curve crosses half way between the two notes' centres
             // (the smoothed curve lags behind the real change)
             auto pieceMedian = [&] (const std::pair<int, int>& pc)
@@ -138,7 +201,7 @@ namespace mspitch
                 {
                     const double ma = pieceMedian (pieces[k]), mb = pieceMedian (pieces[k + 1]);
                     const int la = pieces[k].second - pieces[k].first + 1, lb = pieces[k + 1].second - pieces[k + 1].first + 1;
-                    bool join = std::abs (ma - mb) < 0.6 * p.splitCents;
+                    bool join = std::abs (ma - mb) < 0.5 * p.splitCents;
                     if (! join && (la < minFrames || lb < minFrames))
                     {
                         // the sliver goes to whichever side is nearer in pitch
