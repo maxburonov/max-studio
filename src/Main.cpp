@@ -1727,6 +1727,41 @@ public:
                         return nullptr; };
                     if (auto* cv = find (arrange)) cv->debugShowMenu();
                 });
+                // a mono vocal cut in three and glued (2026-11-08: the glued clip came out on the left only, quieter)
+                if (shot.contains ("gluemono")) Timer::callAfterDelay (1500, [this]
+                {
+                    static bool ran = false; if (ran) return; ran = true;
+                    auto& e = project.getEdit();
+                    const double sr = 44100;
+                    AudioBuffer<float> b (1, (int) (sr * 6)); b.clear();
+                    for (int i = 0; i < b.getNumSamples(); ++i)
+                    {
+                        const double t = i / sr;
+                        if (std::fmod (t, 1.5) < 1.0) b.setSample (0, i, (float) (0.3 * std::sin (MathConstants<double>::twoPi * 220.0 * t)));
+                    }
+                    File f ("/tmp/mshome/mono vocal.wav"); f.getParentDirectory().createDirectory(); f.deleteFile();
+                    { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 1, 24, {}, 0)); w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    t->setName ("Mono vox");
+                    auto c = t->insertWaveClip ("vox", f, { { te::TimePosition::fromSeconds (1.0), te::TimeDuration::fromSeconds (6.0) }, {} }, false);
+                    t->splitClip (*c, te::TimePosition::fromSeconds (3.0));
+                    if (auto first = t->getClips().getFirst()) if (auto w2 = dynamic_cast<te::WaveAudioClip*> (first)) t->splitClip (*w2, te::TimePosition::fromSeconds (2.0));
+                    auto& sel = project.getSelection(); sel.deselectAll();
+                    for (auto cl : t->getClips()) sel.addToSelection (cl);
+                    std::cout << "GLUEMONO clips before " << t->getClips().size() << std::endl;
+                    glueSelected();
+                    std::cout << "GLUEMONO status " << statusMessage << std::endl;
+                    for (auto cl : t->getClips()) if (auto w = dynamic_cast<te::WaveAudioClip*> (cl))
+                    {
+                        AudioFormatManager fm; fm.registerBasicFormats();
+                        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (w->getOriginalFile()));
+                        if (r == nullptr) { std::cout << "GLUEMONO cannot read" << std::endl; continue; }
+                        AudioBuffer<float> o ((int) r->numChannels, (int) r->lengthInSamples); r->read (&o, 0, o.getNumSamples(), 0, true, true);
+                        String rms; for (int ch = 0; ch < o.getNumChannels(); ++ch) rms << " ch" << ch << " " << String (Decibels::gainToDecibels (o.getRMSLevel (ch, 0, o.getNumSamples())), 1) << " dB";
+                        std::cout << "GLUEMONO result " << (int) r->numChannels << " ch, " << String (r->lengthInSamples / r->sampleRate, 2) << " s," << rms
+                                  << " (source " << String (Decibels::gainToDecibels (b.getRMSLevel (0, 0, b.getNumSamples())), 1) << " dB)" << std::endl;
+                    }
+                });
                 if (shot.contains ("gluetest")) MessageManager::callAsync ([this]
                 {
                     static bool ran = false; if (ran) return; ran = true;
@@ -3569,6 +3604,54 @@ public:
         return true;
     }
 
+    // The render plays the clips without the track's fader and pan, which is where a mono file is spread over both
+    // sides - so a mono clip came out on the left channel only (2026-11-08, a glued vocal). All the clips mono: the
+    // result is written mono (it plays exactly as the clips did). Mono and stereo mixed: the left side of each mono
+    // clip's stretch is copied to the right.
+    void fixMonoGlue (const File& out, const Array<te::WaveAudioClip*>& clips, te::TimePosition start, double rate)
+    {
+        auto isMono = [] (te::WaveAudioClip* c) { return c->getAudioFile().getNumChannels() == 1; };
+        bool anyMono = false, allMono = true;
+        for (auto c : clips) { anyMono |= isMono (c); allMono &= isMono (c); }
+        if (! anyMono) return;
+        AudioFormatManager fm; fm.registerBasicFormats();
+        AudioBuffer<float> buf; double sr = rate;
+        {
+            std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (out));
+            if (r == nullptr || r->numChannels < 2) return;
+            sr = r->sampleRate;
+            buf.setSize ((int) r->numChannels, (int) r->lengthInSamples);
+            r->read (&buf, 0, buf.getNumSamples(), 0, true, true);
+        }
+        AudioBuffer<float> result;
+        if (allMono)
+        {
+            result.setSize (1, buf.getNumSamples());
+            result.copyFrom (0, 0, buf, 0, 0, buf.getNumSamples());
+        }
+        else
+        {
+            result.makeCopyOf (buf);
+            for (auto c : clips)
+                if (isMono (c))
+                {
+                    const int a = jlimit (0, buf.getNumSamples(), (int) std::round ((c->getPosition().getStart() - start).inSeconds() * sr));
+                    const int b = jlimit (a, buf.getNumSamples(), (int) std::round ((c->getPosition().getEnd() - start).inSeconds() * sr));
+                    bool stereoOverlaps = false;
+                    for (auto o : clips) if (! isMono (o) && o->getPosition().time.overlaps (c->getPosition().time)) stereoOverlaps = true;
+                    if (! stereoOverlaps && b > a) result.copyFrom (1, a, buf, 0, a, b - a);
+                }
+        }
+        auto tmp = out.getSiblingFile (out.getFileNameWithoutExtension() + ".tmp.wav");
+        {
+            WavAudioFormat wav;
+            std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (tmp), sr, (unsigned int) result.getNumChannels(), 32, {}, 0));
+            if (w == nullptr) { tmp.deleteFile(); return; }
+            w->writeFromAudioSampleBuffer (result, 0, result.getNumSamples());
+        }
+        if (! tmp.moveFileTo (out)) tmp.deleteFile();
+    }
+
     String glueAudio (te::ClipTrack& ct, Array<te::WaveAudioClip*> clips)
     {
         auto& edit = project.getEdit();
@@ -3600,6 +3683,7 @@ public:
         p.checkNodesForAudio = false;
         auto out = te::Renderer::renderToFile ("Glue", p);
         if (! out.existsAsFile()) return "the render failed";
+        fixMonoGlue (out, clips, start, rate);
 
         auto col = clips.getFirst()->getColour();
         edit.getUndoManager().beginNewTransaction ("Glue");

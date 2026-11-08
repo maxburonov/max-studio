@@ -1102,3 +1102,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 13:45: Foydalanuvchi (Breath maketi): o'ngdagi 'AVG CUT / BREATHS' joyi shart emas; analizatorni ham o'zgartirib ko'r.
 - 2026-11-08 13:46: Foydalanuvchi: Breath maketi (2-variant, yangi analizator) - 'zo'r'. Kodga o'tkazilmoqda.
 - 2026-11-08 13:58: Max Breath yangi oynasi kodda (192). Testlar 0 xato, maxdsp 8315 assert, clang toza.
+- 2026-11-08 13:58: Foydalanuvchi: Slate 'autobuss' va Virtual Tape Machines 14 kunlik trial oldi (TODO 193).
+- 2026-11-08 14:00: Foydalanuvchi: 'autobuss' = SSL autoBUS. request.txt dagi 'AutoBus' qatori unga mos (nom katta-kichik harfsiz qidiriladi).
+- 2026-11-08 14:11: Foydalanuvchi: glue qilsam shunday holat (skrinshot: yopishtirilgan vokal klipida pastki kanal bo'sh, waveform kichik) (TODO 194).
+- 2026-11-08 14:14: Foydalanuvchi: Max Breath'ni kuchaytirish uchun yangi ovozlar tayyorladim, plagin ba'zan adashyapti (TODO 195).
+- 2026-11-08 14:25: Glue tuzatildi (194). 'test for breath' (10 vokal) tahlili boshlandi (195): PEKI +3 va QURALAY -12 versiyalarida nafaslar allaqachon olib tashlangan (raqamli jimlik) - u yerda kam topilishi to'g'ri.
