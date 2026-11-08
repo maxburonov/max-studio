@@ -1116,3 +1116,19 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-08 15:26: Foydalanuvchi: tayyor ovozga FX, chop, reverse, reverb qilingan video bor - o'rganib, shu asosda yangi plagin (TODO 197).
 - 2026-11-08 15:45: Mustaqil test natijasi (TODO 195) - pre-roll nota dumidan himoyalandi, hujjat to'g'rilandi.
 - 2026-11-08 15:36-15:38: Foydalanuvchi: kod/dizayn yo'q, asosiy ovoz va uning ostidagi FX - tayyor ish; eshitib tahlil qilib shu ishni osonlashtiradigan plagin. 'ideas' papkani biriktirdi (22 wav).
+- 2026-11-08 15:40: Foydalanuvchi: to'xta, audio yuklabman (ideas papkasi o'zgaryapti) - kutyapman.
+- 2026-11-08 15:47: Foydalanuvchi: papkaga videolarni tashladim (24 mkv). Kadrlar ko'rildi, vokal ajratish va FX tahlili boshlandi.
+- 2026-11-08 16:34: Foydalanuvchi: hozircha B (Auto FX buyrug'i); pan va boshqa FX'larni ham o'ylab top; plagindagi FX'lar loyiha tempiga bo'ysunsin.
+- 2026-11-08 16:34: Foydalanuvchi: plagin FX'larni random yasab bersa - bu ham variant (maketga 🎲 Random qo'shildi).
+- 2026-11-08 16:36: Foydalanuvchi: pitch echo bor (videolarda). Maketda yoqildi.
+- 2026-11-08 16:37: Foydalanuvchi: ro'yxatni o'zing maksimal foydali qil, keraklisini qo'sh. Maket yangilandi.
+- 2026-11-08 16:38: Foydalanuvchi: delay effektlari ham - bir so'zni takrorlash, filtr bilan. Maketga WORD REPEAT qo'shildi.
+- 2026-11-08 16:39: Foydalanuvchi: Auto FX'ni bir boshidan yasashni boshla (tasdiq).
+- 2026-11-08 16:40: Foydalanuvchi: eshitish uchun biror bo'lak audio yasab bera olasanmi, ovozlar papkada bor. -> Auto FX yadrosi (maxdsp) bilan demo render.
+- 2026-11-08 16:46: Foydalanuvchi: FX'lar plagin ichidami, tashqi VST ishlatmaydimi? -> Javob: hammasi Max Studio'ning o'z DSP'si (maxdsp/AutoFx), tayyor kliplarga 'pishiriladi', tashqi VST kerak emas. Demo: AutoFX_demo_GULZOR_seed1/seed3.mp3 (jumladan keyingi jumla boshlanganda FX -10 dB ostiga tushadi; minGapBeats 0.5).
+- 2026-11-08 16:51: Foydalanuvchi: tempo noto'g'ri bo'lgani uchun sal xato eshitildi; asosiy ovoz tugamasdan orqada ketadigan FX'lar bo'ladimi? -> Javob: ha (jumla ichidagi FX turlari taklif qilindi), vokaldan tempo taxmini ~123 BPM (ishonchsiz), haqiqiy BPM so'raldi.
+- 2026-11-08 16:52: Foydalanuvchi: ishni boshlayver, oxirida mustaqil testerga topshiramiz. -> jumla ichidagi FX'lar + ilovaga ulash + mustaqil test.
+- 2026-11-08 17:20: Auto FX: maxdsp'da 13 tur (7 jumla oxiri + 6 ovoz ostida), WSOLA shifter; src/AutoFxDialog.h + prepareAutoFx/createAutoFx (Main.cpp), Cmd::autoFx (Item menyu, klip menyu, buyruqlar ro'yxati); autofxtest hook 14/14 ok; selftest, feattest failed=0; maxdsp_tests hammasi o'tdi; mustaqil testerga topshirildi.
+- 2026-11-08 17:21: Foydalanuvchi: sho'x va classic style'lar qo'shilsin (slow trekka sho'x FX tushmasin), style tanlab random bosiladi; yana fikr bo'lsa yoz. -> Style (Auto/Energetic/Classic/Manual) maxdsp + oynada; demo: Energetic GULZOR 123, Classic QURALAY 92.5 (BPM vokaldan taxmin).
+- 2026-11-08 17:39: Foydalanuvchi: g'oyalaring yoqdi, qo'shsang bo'ladi -> 8 g'oya: qulf, 'bu yerga boshqa FX', naqarotga ko'proq, lad bo'yicha garmoniya, reverse swell, ad-lib to'ldirish, mening style'im (preset), jonli FX bus.
+- 2026-11-08 18:25: 8 g'oya qo'shildi (198) va mustaqil tester topgan 10 ta muammo tuzatildi (197). Testlar: maxdsp 23 test, [autofx] 14 test hammasi o'tdi; autofxtest 17 tekshiruv ok; selftest/feattest failed=0; clang syntax: Main.cpp toza (Vst2Host.h dagi xato faqat Linux yo'lida, Mac'ga taalluqli emas).

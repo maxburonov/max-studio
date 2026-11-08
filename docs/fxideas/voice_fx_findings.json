@@ -1,0 +1,1006 @@
+{
+ "method_notes": {
+  "stems": "Kim_Vocal_2 MDX vocal stem, mid=(L+R)/2 resampled to 22.05 kHz, HP 150 Hz",
+  "tempo": "comb-filter on spectral flux of instrumental stem; equals the Cubase transport reading (+-0.05 BPM) in 22 of 23 readable videos",
+  "echo_detection": "GCC-PHAT (beta 0.8) of 0.5 s windows vs previous 4.2 beats, streaks of constant lag >=0.15 s, peak>=14, waveform corr>=0.15; exact lag by sample search; gain = LS regression of window on lagged window; control: same window+lag in instrumental stem gives median r=0.016 (vocal stem 0.22)",
+  "dominant_echo": "0.1 s sliding windows, rmax>0.6 means the echo is the main content of the stem at that moment"
+ },
+ "echo_throws": {
+  "videos_with_throws": "24/24 (B_hALKeJDgK only 1)",
+  "throws_per_min_median": 8.8,
+  "throws_per_min_range": [
+   1.0,
+   13.6
+  ],
+  "base_lag_beats_counts": {
+   "1": 68,
+   "2": 48,
+   "0.5": 24,
+   "4": 23,
+   "3": 14,
+   "1.5": 7,
+   "0.75": 6,
+   "0.25": 5,
+   "1/3": 3,
+   "2/3": 1
+  },
+  "lag_on_tempo_grid_fraction": "~85% of strong exact-lag events within 2% of a note value (chance ~14%)",
+  "lag_precision": "CrdnVm1MpKF 0.5451 s vs beat 0.5457 s; B-grZHoJcMd 0.2500 s = 1/8 @120; B-fIx-WpEPO 0.1389 s = 1/16 @107.95",
+  "first_echo_gain_db_re_source_window": {
+   "median": -13.9,
+   "iqr": [
+    -16.7,
+    -11.9
+   ],
+   "n": 275
+  },
+  "gain_at_dominant_moment_db": {
+   "median": -6.9,
+   "iqr": [
+    -11.2,
+    -3.1
+   ],
+   "n": 243
+  },
+  "echo_peak_below_source_peak_db": {
+   "median": 4.2,
+   "iqr": [
+    0.0,
+    8.4
+   ]
+  },
+  "taps_detected_per_throw": {
+   "1": 215,
+   "2": 42,
+   "3": 12,
+   "4": 4,
+   "5": 2
+  },
+  "decay_per_repeat_db": {
+   "median": -2.5,
+   "iqr": [
+    -4.2,
+    0.1
+   ],
+   "n": 60
+  },
+  "echo_transfer_re_1k_db_median": {
+   "250": -1.2,
+   "500": -0.8,
+   "1000": 0,
+   "2000": 0.3,
+   "4000": -2.7,
+   "8000": -6.5
+  },
+  "echo_pan_db_median_abs_le": 1.2,
+  "examples": [
+   [
+    "CrdnVm1MpKF",
+    3.29,
+    "1 beat, 4 taps 1/2/3 beats"
+   ],
+   [
+    "CrdnVm1MpKF",
+    31.95,
+    "1 beat, r 0.75, -9.6 dB"
+   ],
+   [
+    "B_go_ofplTO",
+    46.63,
+    "1 beat, taps -7.3/-9.5/-11.2/-15.8 dB"
+   ],
+   [
+    "B_LXdLtpUHX",
+    17.27,
+    "1 beat, -11.1/-12.8/-16.6/-17.1 dB"
+   ],
+   [
+    "B7o7GCIp4h0",
+    17.16,
+    "2 beats"
+   ],
+   [
+    "B-fIx-WpEPO",
+    19.86,
+    "1/16 train -7.7/-10.4/-14.9 dB"
+   ],
+   [
+    "ButVzUclEPv",
+    "many",
+    "dotted 1/8 (0.75 beat)"
+   ]
+  ],
+  "ground_truth_Crdn": "5 of 6 DELAY 1 clip positions (bars read from screen, proj=video+6.78 s) coincide with detected 1- or 2-beat echoes"
+ },
+ "placement": {
+  "dip_between_source_and_echo_db": {
+   "median": 16.2,
+   "iqr": [
+    11.0,
+    24.1
+   ],
+   "frac_gt_10dB": 0.79,
+   "n": 243
+  },
+  "source_level_re_loud_vocal_db": -2.2,
+  "rule": "source = last sung syllable before a gap; echo lands 1 (or 2) beats later inside the gap"
+ },
+ "stutter": {
+  "count_gain_ge_-3dB_r_gt_0.7": 43,
+  "videos": 18,
+  "examples": [
+   [
+    "B-grZHoJcMd",
+    4.9,
+    "1/8 (0.250 s) chop, 6 repeats, rising +1..+11 dB per repeat, into phrase at 6.3 s"
+   ],
+   [
+    "B-fIx-WpEPO",
+    20.25,
+    "1/16 (0.139 s), -1..-4 dB, 0.4 s, hard cut at 20.62"
+   ],
+   [
+    "B-fJ-SXJsYu",
+    37.69,
+    "1/3 beat"
+   ]
+  ]
+ },
+ "stereo": {
+  "frac_frames_abs_LR_gt_6dB": "0-5.4% per video",
+  "mono_videos": [
+   "BuimIvnlYUz",
+   "BulqTFSlchb",
+   "ButV4yFlEPm",
+   "ButVzUclEPv"
+  ],
+  "side_minus_mid_db_median_range": [
+   -47.7,
+   -4.7
+  ],
+  "hard_panning": "not found"
+ },
+ "reverb_tails": {
+  "n": 17,
+  "T60_s_median": 1.77,
+  "T60_iqr": [
+   1.2,
+   2.6
+  ],
+  "side_minus_mid_db_before": -19.5,
+  "side_minus_mid_db_in_tail": -6.0
+ },
+ "reverse_swells": {
+  "swell_then_cut_events": 64,
+  "control_same_detector_on_reversed_envelope": 270,
+  "note": "rare and unconfirmed; examples CrdnVm1MpKF 15.57-15.76, 55.4-55.7 (noise swell, abrupt cut)"
+ },
+ "pitch_shift": {
+  "note": "track names PITCH -24 / PITCH 12 REV / PITCH 12 DUB (Pitch Correct insert) / PICH / PICH RE seen; acoustic octave-layer detector gave only 100-160 ms frames at f0/2 (CAiOm4nJ_Nd 10.2-12.5, 26.9-27.4; f0/4 at 46.94) - inconclusive"
+ },
+ "screen_evidence": {
+  "track_names": {
+   "CrdnVm1MpKF": [
+    "DELAY 1",
+    "RE 2",
+    "DUBLER"
+   ],
+   "CiXpfwmDdA_": [
+    "FXX RE",
+    "Copy of FXX RE",
+    "DEL"
+   ],
+   "CiXkTwQDwAT": [
+    "RE",
+    "Copy of RE",
+    "DE"
+   ],
+   "B_fhXPppAi4": [
+    "REV",
+    "GT DRIVE",
+    "DELAY",
+    "PICH",
+    "PICH RE",
+    "LOPERATOR",
+    "FLANGER",
+    "MZ",
+    "FX 6",
+    "FX 7"
+   ],
+   "CAiOm4nJ_Nd": [
+    "AUTO 1 FX",
+    "REVER",
+    "RE 1",
+    "PITCH -24",
+    "PITCH 12 REV",
+    "PITCH 12 DO(?)",
+    "TRANSFOR",
+    "PITCH 12 DUB",
+    "DELAY 1",
+    "GTR 1",
+    "VIB 1",
+    "WAH WAH",
+    "DUBLER",
+    "RE 3"
+   ],
+   "others": "FX 1..FX 7 / Copy of FX n"
+  },
+  "inserts_seen": {
+   "CAiOm4nJ_Nd PITCH 12 DUB": [
+    "Pitch Correct",
+    "GTR Stomp 6 Stereo (reading uncertain)"
+   ]
+  },
+  "tempo_screen": "115,108,107,115,95,103,120,104,119,91,93,104,90,120,120(grid; audio 73.85),108,120,119,?(audio 86),105,111,122 (2/4),100,110"
+ },
+ "per_video": {
+  "B-fHG7npcJn": {
+   "bpm": 115.0,
+   "bpm_screen": 115,
+   "dur_s": 60.0,
+   "echo_throws": 12,
+   "echo_throws_per_min": 12.0,
+   "base_lag_beats": {
+    "1": 4,
+    "2": 3,
+    "1.5": 1,
+    "0.5": 3,
+    "4": 1
+   },
+   "stutter_like": 1,
+   "swell_cut": 3,
+   "swell_cut_control": 9,
+   "stereo": {
+    "frac_bal_gt6": 0.025,
+    "frac_bal_gt3": 0.186,
+    "p99_absbal": 7.7,
+    "side_mid_med": -9.9,
+    "side_mid_p95": -1.0,
+    "echo_pan_med": 1.2,
+    "echo_pan_absmax": 4.7
+   },
+   "octave": {
+    "f0_median": 380.2,
+    "voiced_frames": 2049,
+    "half_ratio_med": -27.2,
+    "frac_half_gt_m6": 0.08,
+    "frac_f0_low_octave": 0.06
+   }
+  },
+  "B-fIx-WpEPO": {
+   "bpm": 107.95,
+   "bpm_screen": 108,
+   "dur_s": 58.7,
+   "echo_throws": 5,
+   "echo_throws_per_min": 5.1,
+   "base_lag_beats": {
+    "1.5": 2,
+    "0.25": 1,
+    "1": 1,
+    "0.75": 1
+   },
+   "stutter_like": 1,
+   "swell_cut": 3,
+   "swell_cut_control": 12,
+   "stereo": {
+    "frac_bal_gt6": 0.0,
+    "frac_bal_gt3": 0.011,
+    "p99_absbal": 3.0,
+    "side_mid_med": -18.1,
+    "side_mid_p95": -3.6,
+    "echo_pan_med": -0.5,
+    "echo_pan_absmax": 1.9
+   },
+   "octave": {
+    "f0_median": 282.7,
+    "voiced_frames": 1757,
+    "half_ratio_med": -21.7,
+    "frac_half_gt_m6": 0.094,
+    "frac_f0_low_octave": 0.018
+   }
+  },
+  "B-fJ-SXJsYu": {
+   "bpm": 107.0,
+   "bpm_screen": 107,
+   "dur_s": 57.1,
+   "echo_throws": 10,
+   "echo_throws_per_min": 10.5,
+   "base_lag_beats": {
+    "3": 2,
+    "0.5": 4,
+    "4": 3,
+    "0.333": 1
+   },
+   "stutter_like": 7,
+   "swell_cut": 5,
+   "swell_cut_control": 3,
+   "stereo": {
+    "frac_bal_gt6": 0.014,
+    "frac_bal_gt3": 0.111,
+    "p99_absbal": 6.3,
+    "side_mid_med": -11.2,
+    "side_mid_p95": -2.3,
+    "echo_pan_med": 0.3,
+    "echo_pan_absmax": 2.1
+   },
+   "octave": {
+    "f0_median": 334.1,
+    "voiced_frames": 2104,
+    "half_ratio_med": -30.3,
+    "frac_half_gt_m6": 0.039,
+    "frac_f0_low_octave": 0.09
+   }
+  },
+  "B-fKqYHJ8E3": {
+   "bpm": 115.0,
+   "bpm_screen": 115,
+   "dur_s": 56.7,
+   "echo_throws": 11,
+   "echo_throws_per_min": 11.6,
+   "base_lag_beats": {
+    "2": 3,
+    "0.5": 1,
+    "1": 4,
+    "3": 1,
+    "0.667": 1,
+    "4": 1
+   },
+   "stutter_like": 1,
+   "swell_cut": 1,
+   "swell_cut_control": 13,
+   "stereo": {
+    "frac_bal_gt6": 0.009,
+    "frac_bal_gt3": 0.084,
+    "p99_absbal": 5.6,
+    "side_mid_med": -11.0,
+    "side_mid_p95": -0.7,
+    "echo_pan_med": 0.2,
+    "echo_pan_absmax": 5.2
+   },
+   "octave": {
+    "f0_median": 319.6,
+    "voiced_frames": 1513,
+    "half_ratio_med": -24.4,
+    "frac_half_gt_m6": 0.092,
+    "frac_f0_low_octave": 0.061
+   }
+  },
+  "B-fXLYXpRSo": {
+   "bpm": 95.05,
+   "bpm_screen": 95,
+   "dur_s": 55.5,
+   "echo_throws": 8,
+   "echo_throws_per_min": 8.6,
+   "base_lag_beats": {
+    "1": 3,
+    "2": 3,
+    "0.5": 2
+   },
+   "stutter_like": 0,
+   "swell_cut": 2,
+   "swell_cut_control": 10,
+   "stereo": {
+    "frac_bal_gt6": 0.006,
+    "frac_bal_gt3": 0.098,
+    "p99_absbal": 5.8,
+    "side_mid_med": -10.1,
+    "side_mid_p95": -1.4,
+    "echo_pan_med": -0.0,
+    "echo_pan_absmax": 1.8
+   },
+   "octave": {
+    "f0_median": 262.5,
+    "voiced_frames": 1602,
+    "half_ratio_med": -25.0,
+    "frac_half_gt_m6": 0.064,
+    "frac_f0_low_octave": 0.122
+   }
+  },
+  "B-ggt8dpA67": {
+   "bpm": 103.0,
+   "bpm_screen": 103,
+   "dur_s": 48.4,
+   "echo_throws": 4,
+   "echo_throws_per_min": 5.0,
+   "base_lag_beats": {
+    "1": 1,
+    "4": 2,
+    "0.5": 1
+   },
+   "stutter_like": 2,
+   "swell_cut": 1,
+   "swell_cut_control": 1,
+   "stereo": {
+    "frac_bal_gt6": 0.023,
+    "frac_bal_gt3": 0.189,
+    "p99_absbal": 7.3,
+    "side_mid_med": -7.5,
+    "side_mid_p95": -0.1,
+    "echo_pan_med": -0.0,
+    "echo_pan_absmax": 0.9
+   },
+   "octave": {
+    "f0_median": 237.1,
+    "voiced_frames": 1648,
+    "half_ratio_med": -24.0,
+    "frac_half_gt_m6": 0.054,
+    "frac_f0_low_octave": 0.09
+   }
+  },
+  "B-grZHoJcMd": {
+   "bpm": 120.0,
+   "bpm_screen": 120,
+   "dur_s": 60.1,
+   "echo_throws": 13,
+   "echo_throws_per_min": 13.0,
+   "base_lag_beats": {
+    "1": 4,
+    "0.5": 1,
+    "1.5": 1,
+    "4": 4,
+    "2": 1,
+    "0.333": 2
+   },
+   "stutter_like": 8,
+   "swell_cut": 2,
+   "swell_cut_control": 10,
+   "stereo": {
+    "frac_bal_gt6": 0.001,
+    "frac_bal_gt3": 0.091,
+    "p99_absbal": 5.0,
+    "side_mid_med": -11.8,
+    "side_mid_p95": -2.5,
+    "echo_pan_med": 1.0,
+    "echo_pan_absmax": 4.9
+   },
+   "octave": {
+    "f0_median": 347.3,
+    "voiced_frames": 2021,
+    "half_ratio_med": -28.6,
+    "frac_half_gt_m6": 0.07,
+    "frac_f0_low_octave": 0.048
+   }
+  },
+  "B7o7GCIp4h0": {
+   "bpm": 104.0,
+   "bpm_screen": 104,
+   "dur_s": 57.7,
+   "echo_throws": 12,
+   "echo_throws_per_min": 12.5,
+   "base_lag_beats": {
+    "1": 5,
+    "2": 6,
+    "4": 1
+   },
+   "stutter_like": 0,
+   "swell_cut": 2,
+   "swell_cut_control": 14,
+   "stereo": {
+    "frac_bal_gt6": 0.009,
+    "frac_bal_gt3": 0.126,
+    "p99_absbal": 5.8,
+    "side_mid_med": -7.2,
+    "side_mid_p95": -1.3,
+    "echo_pan_med": 0.5,
+    "echo_pan_absmax": 4.3
+   },
+   "octave": {
+    "f0_median": 361.5,
+    "voiced_frames": 1676,
+    "half_ratio_med": -26.0,
+    "frac_half_gt_m6": 0.056,
+    "frac_f0_low_octave": 0.032
+   }
+  },
+  "B7p7544J8K2": {
+   "bpm": 119.0,
+   "bpm_screen": 119,
+   "dur_s": 57.3,
+   "echo_throws": 8,
+   "echo_throws_per_min": 8.4,
+   "base_lag_beats": {
+    "1": 5,
+    "3": 1,
+    "2": 1,
+    "0.5": 1
+   },
+   "stutter_like": 1,
+   "swell_cut": 0,
+   "swell_cut_control": 24,
+   "stereo": {
+    "frac_bal_gt6": 0.004,
+    "frac_bal_gt3": 0.022,
+    "p99_absbal": 4.4,
+    "side_mid_med": -16.2,
+    "side_mid_p95": -1.5,
+    "echo_pan_med": 0.8,
+    "echo_pan_absmax": 3.1
+   },
+   "octave": {
+    "f0_median": 310.6,
+    "voiced_frames": 1825,
+    "half_ratio_med": -27.9,
+    "frac_half_gt_m6": 0.074,
+    "frac_f0_low_octave": 0.019
+   }
+  },
+  "B7p8GW_pUs4": {
+   "bpm": 91.05,
+   "bpm_screen": 91,
+   "dur_s": 59.7,
+   "echo_throws": 10,
+   "echo_throws_per_min": 10.1,
+   "base_lag_beats": {
+    "3": 1,
+    "1": 5,
+    "2": 2,
+    "0.5": 1,
+    "4": 1
+   },
+   "stutter_like": 1,
+   "swell_cut": 5,
+   "swell_cut_control": 6,
+   "stereo": {
+    "frac_bal_gt6": 0.008,
+    "frac_bal_gt3": 0.122,
+    "p99_absbal": 5.6,
+    "side_mid_med": -10.1,
+    "side_mid_p95": -2.0,
+    "echo_pan_med": 0.4,
+    "echo_pan_absmax": 4.4
+   },
+   "octave": {
+    "f0_median": 334.1,
+    "voiced_frames": 2205,
+    "half_ratio_med": -27.1,
+    "frac_half_gt_m6": 0.036,
+    "frac_f0_low_octave": 0.05
+   }
+  },
+  "B_LXdLtpUHX": {
+   "bpm": 93.0,
+   "bpm_screen": 93,
+   "dur_s": 60.0,
+   "echo_throws": 11,
+   "echo_throws_per_min": 11.0,
+   "base_lag_beats": {
+    "0.5": 1,
+    "3": 2,
+    "4": 3,
+    "1": 3,
+    "1.5": 1,
+    "2": 1
+   },
+   "stutter_like": 1,
+   "swell_cut": 4,
+   "swell_cut_control": 20,
+   "stereo": {
+    "frac_bal_gt6": 0.004,
+    "frac_bal_gt3": 0.031,
+    "p99_absbal": 4.4,
+    "side_mid_med": -24.7,
+    "side_mid_p95": -5.5,
+    "echo_pan_med": 0.6,
+    "echo_pan_absmax": 4.7
+   },
+   "octave": {
+    "f0_median": 294.0,
+    "voiced_frames": 2080,
+    "half_ratio_med": -29.2,
+    "frac_half_gt_m6": 0.054,
+    "frac_f0_low_octave": 0.025
+   }
+  },
+  "B_fhXPppAi4": {
+   "bpm": 104.0,
+   "bpm_screen": 104,
+   "dur_s": 44.1,
+   "echo_throws": 10,
+   "echo_throws_per_min": 13.6,
+   "base_lag_beats": {
+    "2": 2,
+    "1": 3,
+    "3": 2,
+    "0.5": 3
+   },
+   "stutter_like": 7,
+   "swell_cut": 5,
+   "swell_cut_control": 4,
+   "stereo": {
+    "frac_bal_gt6": 0.018,
+    "frac_bal_gt3": 0.077,
+    "p99_absbal": 7.0,
+    "side_mid_med": -17.2,
+    "side_mid_p95": -3.2,
+    "echo_pan_med": 0.1,
+    "echo_pan_absmax": 8.6
+   },
+   "octave": {
+    "f0_median": 310.6,
+    "voiced_frames": 1548,
+    "half_ratio_med": -28.0,
+    "frac_half_gt_m6": 0.058,
+    "frac_f0_low_octave": 0.031
+   }
+  },
+  "B_ftEOBJjIm": {
+   "bpm": 90.0,
+   "bpm_screen": 90,
+   "dur_s": 57.8,
+   "echo_throws": 7,
+   "echo_throws_per_min": 7.3,
+   "base_lag_beats": {
+    "2": 4,
+    "3": 1,
+    "1": 2
+   },
+   "stutter_like": 2,
+   "swell_cut": 2,
+   "swell_cut_control": 18,
+   "stereo": {
+    "frac_bal_gt6": 0.001,
+    "frac_bal_gt3": 0.042,
+    "p99_absbal": 4.7,
+    "side_mid_med": -19.3,
+    "side_mid_p95": -2.8,
+    "echo_pan_med": 0.8,
+    "echo_pan_absmax": 3.3
+   },
+   "octave": {
+    "f0_median": 262.5,
+    "voiced_frames": 1963,
+    "half_ratio_med": -32.3,
+    "frac_half_gt_m6": 0.034,
+    "frac_f0_low_octave": 0.003
+   }
+  },
+  "B_go_ofplTO": {
+   "bpm": 120.0,
+   "bpm_screen": 120,
+   "dur_s": 52.1,
+   "echo_throws": 7,
+   "echo_throws_per_min": 8.1,
+   "base_lag_beats": {
+    "2": 2,
+    "0.75": 2,
+    "1": 2,
+    "3": 1
+   },
+   "stutter_like": 0,
+   "swell_cut": 2,
+   "swell_cut_control": 8,
+   "stereo": {
+    "frac_bal_gt6": 0.054,
+    "frac_bal_gt3": 0.193,
+    "p99_absbal": 10.3,
+    "side_mid_med": -8.4,
+    "side_mid_p95": 2.9,
+    "echo_pan_med": 0.4,
+    "echo_pan_absmax": 1.1
+   },
+   "octave": {
+    "f0_median": 294.0,
+    "voiced_frames": 1398,
+    "half_ratio_med": -22.8,
+    "frac_half_gt_m6": 0.097,
+    "frac_f0_low_octave": 0.018
+   }
+  },
+  "B_hALKeJDgK": {
+   "bpm": 73.85,
+   "bpm_screen": 120,
+   "dur_s": 57.5,
+   "echo_throws": 1,
+   "echo_throws_per_min": 1.0,
+   "base_lag_beats": {
+    "0.25": 1
+   },
+   "stutter_like": 1,
+   "swell_cut": 1,
+   "swell_cut_control": 5,
+   "stereo": {
+    "frac_bal_gt6": 0.024,
+    "frac_bal_gt3": 0.165,
+    "p99_absbal": 6.9,
+    "side_mid_med": -4.7,
+    "side_mid_p95": 1.0,
+    "echo_pan_med": -0.1,
+    "echo_pan_absmax": 0.1
+   },
+   "octave": {
+    "f0_median": 272.2,
+    "voiced_frames": 1833,
+    "half_ratio_med": -20.1,
+    "frac_half_gt_m6": 0.075,
+    "frac_f0_low_octave": 0.125
+   }
+  },
+  "B_hMYjXpbw5": {
+   "bpm": 107.95,
+   "bpm_screen": 108,
+   "dur_s": 60.1,
+   "echo_throws": 13,
+   "echo_throws_per_min": 13.0,
+   "base_lag_beats": {
+    "1": 6,
+    "2": 5,
+    "0.5": 1,
+    "3": 1
+   },
+   "stutter_like": 1,
+   "swell_cut": 2,
+   "swell_cut_control": 15,
+   "stereo": {
+    "frac_bal_gt6": 0.004,
+    "frac_bal_gt3": 0.02,
+    "p99_absbal": 4.4,
+    "side_mid_med": -23.6,
+    "side_mid_p95": -5.9,
+    "echo_pan_med": 0.5,
+    "echo_pan_absmax": 1.8
+   },
+   "octave": {
+    "f0_median": 310.6,
+    "voiced_frames": 2337,
+    "half_ratio_med": -30.6,
+    "frac_half_gt_m6": 0.055,
+    "frac_f0_low_octave": 0.018
+   }
+  },
+  "BuimIvnlYUz": {
+   "bpm": 120.0,
+   "bpm_screen": 120,
+   "dur_s": 60.2,
+   "echo_throws": 10,
+   "echo_throws_per_min": 10.0,
+   "base_lag_beats": {
+    "0.75": 1,
+    "1": 4,
+    "4": 2,
+    "0.5": 1,
+    "1.5": 1,
+    "0.25": 1
+   },
+   "stutter_like": 2,
+   "swell_cut": 2,
+   "swell_cut_control": 24,
+   "stereo": {
+    "frac_bal_gt6": 0.0,
+    "frac_bal_gt3": 0.0,
+    "p99_absbal": 0.1,
+    "side_mid_med": -43.3,
+    "side_mid_p95": -32.0,
+    "echo_pan_med": -0.0,
+    "echo_pan_absmax": 0.0
+   },
+   "octave": {
+    "f0_median": 279.1,
+    "voiced_frames": 1845,
+    "half_ratio_med": -24.4,
+    "frac_half_gt_m6": 0.102,
+    "frac_f0_low_octave": 0.053
+   }
+  },
+  "BulqTFSlchb": {
+   "bpm": 118.95,
+   "bpm_screen": 119,
+   "dur_s": 60.2,
+   "echo_throws": 6,
+   "echo_throws_per_min": 6.0,
+   "base_lag_beats": {
+    "1": 2,
+    "2": 3,
+    "0.25": 1
+   },
+   "stutter_like": 2,
+   "swell_cut": 5,
+   "swell_cut_control": 10,
+   "stereo": {
+    "frac_bal_gt6": 0.0,
+    "frac_bal_gt3": 0.0,
+    "p99_absbal": 0.0,
+    "side_mid_med": -46.8,
+    "side_mid_p95": -37.0,
+    "echo_pan_med": -0.0,
+    "echo_pan_absmax": 0.0
+   },
+   "octave": {
+    "f0_median": 393.8,
+    "voiced_frames": 1961,
+    "half_ratio_med": -27.2,
+    "frac_half_gt_m6": 0.059,
+    "frac_f0_low_octave": 0.138
+   }
+  },
+  "ButV4yFlEPm": {
+   "bpm": 86.0,
+   "bpm_screen": null,
+   "dur_s": 52.5,
+   "echo_throws": 9,
+   "echo_throws_per_min": 10.3,
+   "base_lag_beats": {
+    "1": 2,
+    "0.5": 4,
+    "2": 2,
+    "4": 1
+   },
+   "stutter_like": 1,
+   "swell_cut": 3,
+   "swell_cut_control": 9,
+   "stereo": {
+    "frac_bal_gt6": 0.0,
+    "frac_bal_gt3": 0.0,
+    "p99_absbal": 0.1,
+    "side_mid_med": -46.0,
+    "side_mid_p95": -35.3,
+    "echo_pan_med": -0.0,
+    "echo_pan_absmax": 0.0
+   },
+   "octave": {
+    "f0_median": 234.6,
+    "voiced_frames": 1758,
+    "half_ratio_med": -23.1,
+    "frac_half_gt_m6": 0.146,
+    "frac_f0_low_octave": 0.012
+   }
+  },
+  "ButVzUclEPv": {
+   "bpm": 104.95,
+   "bpm_screen": 105,
+   "dur_s": 57.4,
+   "echo_throws": 6,
+   "echo_throws_per_min": 6.3,
+   "base_lag_beats": {
+    "0.75": 2,
+    "1.5": 1,
+    "2": 1,
+    "1": 2
+   },
+   "stutter_like": 0,
+   "swell_cut": 1,
+   "swell_cut_control": 16,
+   "stereo": {
+    "frac_bal_gt6": 0.0,
+    "frac_bal_gt3": 0.0,
+    "p99_absbal": 0.1,
+    "side_mid_med": -47.7,
+    "side_mid_p95": -40.7,
+    "echo_pan_med": 0.0,
+    "echo_pan_absmax": 0.0
+   },
+   "octave": {
+    "f0_median": 350.0,
+    "voiced_frames": 1830,
+    "half_ratio_med": -23.3,
+    "frac_half_gt_m6": 0.044,
+    "frac_f0_low_octave": 0.075
+   }
+  },
+  "CAiOm4nJ_Nd": {
+   "bpm": 111.0,
+   "bpm_screen": 111,
+   "dur_s": 57.1,
+   "echo_throws": 7,
+   "echo_throws_per_min": 7.4,
+   "base_lag_beats": {
+    "1": 4,
+    "3": 1,
+    "2": 1,
+    "4": 1
+   },
+   "stutter_like": 1,
+   "swell_cut": 6,
+   "swell_cut_control": 6,
+   "stereo": {
+    "frac_bal_gt6": 0.024,
+    "frac_bal_gt3": 0.129,
+    "p99_absbal": 6.4,
+    "side_mid_med": -7.1,
+    "side_mid_p95": 0.5,
+    "echo_pan_med": 0.4,
+    "echo_pan_absmax": 7.7
+   },
+   "octave": {
+    "f0_median": 350.0,
+    "voiced_frames": 1504,
+    "half_ratio_med": -23.5,
+    "frac_half_gt_m6": 0.107,
+    "frac_f0_low_octave": 0.048
+   }
+  },
+  "CiXkTwQDwAT": {
+   "bpm": 121.95,
+   "bpm_screen": 122,
+   "dur_s": 54.8,
+   "echo_throws": 6,
+   "echo_throws_per_min": 6.6,
+   "base_lag_beats": {
+    "4": 2,
+    "2": 3,
+    "1": 1
+   },
+   "stutter_like": 3,
+   "swell_cut": 1,
+   "swell_cut_control": 6,
+   "stereo": {
+    "frac_bal_gt6": 0.0,
+    "frac_bal_gt3": 0.011,
+    "p99_absbal": 3.1,
+    "side_mid_med": -20.9,
+    "side_mid_p95": -8.6,
+    "echo_pan_med": 0.5,
+    "echo_pan_absmax": 1.2
+   },
+   "octave": {
+    "f0_median": 329.1,
+    "voiced_frames": 1176,
+    "half_ratio_med": -23.1,
+    "frac_half_gt_m6": 0.127,
+    "frac_f0_low_octave": 0.114
+   }
+  },
+  "CiXpfwmDdA_": {
+   "bpm": 100.0,
+   "bpm_screen": 100,
+   "dur_s": 59.7,
+   "echo_throws": 9,
+   "echo_throws_per_min": 9.0,
+   "base_lag_beats": {
+    "2": 4,
+    "4": 1,
+    "3": 1,
+    "1": 2,
+    "0.25": 1
+   },
+   "stutter_like": 0,
+   "swell_cut": 0,
+   "swell_cut_control": 13,
+   "stereo": {
+    "frac_bal_gt6": 0.003,
+    "frac_bal_gt3": 0.037,
+    "p99_absbal": 4.1,
+    "side_mid_med": -14.4,
+    "side_mid_p95": -5.5,
+    "echo_pan_med": 0.2,
+    "echo_pan_absmax": 3.0
+   },
+   "octave": {
+    "f0_median": 361.5,
+    "voiced_frames": 2149,
+    "half_ratio_med": -29.8,
+    "frac_half_gt_m6": 0.034,
+    "frac_f0_low_octave": 0.015
+   }
+  },
+  "CrdnVm1MpKF": {
+   "bpm": 109.95,
+   "bpm_screen": 110,
+   "dur_s": 58.7,
+   "echo_throws": 4,
+   "echo_throws_per_min": 4.1,
+   "base_lag_beats": {
+    "1": 3,
+    "2": 1
+   },
+   "stutter_like": 0,
+   "swell_cut": 6,
+   "swell_cut_control": 14,
+   "stereo": {
+    "frac_bal_gt6": 0.002,
+    "frac_bal_gt3": 0.008,
+    "p99_absbal": 2.7,
+    "side_mid_med": -20.8,
+    "side_mid_p95": -6.6,
+    "echo_pan_med": 0.5,
+    "echo_pan_absmax": 0.8
+   },
+   "octave": {
+    "f0_median": 350.0,
+    "voiced_frames": 1935,
+    "half_ratio_med": -28.5,
+    "frac_half_gt_m6": 0.067,
+    "frac_f0_low_octave": 0.01
+   }
+  }
+ }
+}

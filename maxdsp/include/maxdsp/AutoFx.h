@@ -1,0 +1,118 @@
+#pragma once
+// Auto FX: the vocal throws of a finished song, made for a vocal take (standard C++ only, offline).
+//
+// What it does comes from 24 finished "VOICE FX" works measured on 2026-11-08 (docs/fxideas/voice_fx_findings.json):
+// the last syllable of a phrase is thrown into a tempo-synced delay so the echoes fill the gap before the next phrase
+// (1 beat most often, then 2 beats, 1/8; first echo about 7 dB under the syllable, 2.5 dB less each repeat, centred),
+// stutters of one syllable at 1/8, 1/16 or 1/8 triplets (flat or rising into the next phrase), a stereo reverb of
+// about 1.8 s; and, the user's additions, pitch echoes (an octave up / down), a whole word repeated with a filter
+// closing in, ping-pong and an auto-pan - every time taken from the song's tempo.
+//
+// findPhrases: the sung phrases of a mono vocal, and in each the start of its last syllable and of its last word.
+// generate: one event per chosen phrase end - a short stereo buffer and where it starts - that the DAW puts on an FX
+// track as an ordinary clip (so each one can be moved, deleted or copied). From the start of the next phrase on, a
+// throw goes on 10 dB lower, under the voice (a ducked FX return).
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace maxdsp::autofx
+{
+    struct Phrase
+    {
+        double start = 0, end = 0;          // seconds
+        double lastSyllable = 0;             // where its last syllable starts
+        double lastWord = 0;                 // where its last word starts
+        std::vector<double> words;           // where each word starts (the first is `start`; level dips of 6 dB)
+    };
+
+    // the vocal: mono, any rate. Phrases are louder than (voice level - 18 dB), gaps under 0.12 s are bridged.
+    std::vector<Phrase> findPhrases (const float* mono, size_t n, double sampleRate);
+
+    // the first seven go at a phrase's end, into the gap; the rest go under the voice while it sings (user, 2026-11-08:
+    // "FX that go on behind the voice before it ends")
+    // (17:39, the user's yes to the ideas) a reverse swell into a phrase's start, and a fill in a long gap (an ad-lib
+    // echo of a word, 2 bars and more of silence)
+    enum Kind { delayThrow, pingPong, pitchEcho, wordRepeat, stutter, reverbThrow, autoPan,
+                wordEcho, octaveDouble, whisperDouble, bed, gateChop, harmony,
+                reverseSwell, gapFill, numKinds };
+    constexpr int firstUnderVoice = wordEcho;
+    inline bool underVoice (int k) { return k >= firstUnderVoice && k <= harmony; }
+    // where it goes: 0 a phrase's end, 1 under the voice, 2 into a phrase's start, 3 a long gap's middle
+    inline int slotOf (int k) { return k < firstUnderVoice ? 0 : k <= harmony ? 1 : k == reverseSwell ? 2 : 3; }
+    const char* kindName (Kind k);
+
+    // the style (user, 2026-11-08 17:21: "so a slow track does not get the FX of an upbeat song"): it weights the kinds
+    // and picks each FX's tempo choice itself. energetic: stutters, gates, 1/8 and 1/16, ping-pong, pitch up;
+    // classic: 1/4 and 1/2 delays, long reverbs, beds, harmonies, no stutter or gate; autoByTempo: classic under
+    // 95 BPM, energetic from there; manual: every kind as switched on, the tempo choice as set
+    enum class Style { autoByTempo, energetic, classic, manual };
+    const char* styleName (Style s);
+
+    struct Settings
+    {
+        Style style = Style::autoByTempo;
+        bool on[numKinds] = { true, true, true, true, true, true, true,  true, true, true, true, true, true,  true, true };
+        int choice[numKinds] = { 0, 0, 0, 0, 1, 0, 1,  0, 0, 0, 0, 0, 0,  1, 0 };   // the tempo choice of each (see choices())
+        int wordFilter = 0;                 // 0 high-pass closing in, 1 band-pass narrowing, 2 telephone
+        double density = 0.7;               // the share of the phrase ends that get one
+        double levelDb = -7.0;              // the first echo / copy against the syllable
+        int variety = 3;                    // how many kinds are mixed (the enabled ones, a seeded choice of them)
+        double underDensity = 0.5;          // the share of the phrases that get one FX under the voice
+        double underLevelDb = -14.0;        // its level against the voice
+        int underVariety = 2;               // how many under-voice kinds are mixed
+        double startDensity = 0.3;          // the share of the phrases (with a beat of silence before) that get a reverse swell
+        double fillDensity = 0.7;           // the share of the long gaps (2 bars and more) that get a fill
+        bool duck = true;                   // an echo 10 dB lower from the next phrase on (off: a live ducking compressor does it)
+        int keyTonic = -1;                  // the song's key (0 = C .. 11 = B; -1: found in the vocal) - harmonies stay in it
+        bool keyMinor = false;
+        int onlyPhrase = -1;                // >= 0: only this phrase (one place made again)
+        uint32_t seed = 42;
+        double minGapBeats = 0.5;           // a phrase end needs this much silence after it
+    };
+    // the tempo choices of a kind, as shown (and their length in beats)
+    std::vector<std::pair<std::string, double>> choices (Kind k, int beatsPerBar = 4);
+
+    struct Event
+    {
+        Kind kind = delayThrow;
+        double start = 0;                   // seconds, on the vocal's time line
+        std::vector<float> left, right;     // at the vocal's rate
+        std::string label;                  // e.g. "DELAY 1/4"
+        int phrase = 0;
+        int slot() const { return slotOf (kind); }
+    };
+
+    // a key from the vocal itself: its sung pitches (autocorrelation, 20 ms frames) against the major and minor key
+    // profiles (Krumhansl-Kessler); tonic -1 when nothing is sung
+    struct Key { int tonic = -1; bool minor = false; };
+    Key estimateKey (const float* mono, size_t n, double sampleRate);
+    // the median sung pitch of a stretch (Hz, 0 when unvoiced)
+    double noteHz (const float* mono, size_t n, double sampleRate);
+    // semitones up from a note of `hz` by `steps` steps of the key's scale (2 = a third, 4 = a fifth, 7 = an octave)
+    int diatonicShift (double hz, int steps, Key key);
+    // the locked FX kept, the rest from `fresh` where no locked FX holds the same place (phrase and slot)
+    std::vector<Event> mergeLocked (const std::vector<Event>& locked, std::vector<Event> fresh);
+
+    // the song's tempo map, on the vocal's time line: seconds -> beats and back (beat 0 = a bar line); sectionEnd:
+    // true when a phrase end closes a song section (a bigger throw goes there)
+    struct TempoMap
+    {
+        std::function<double (double)> toBeats, toSeconds;
+        int beatsPerBar = 4;
+        static TempoMap constant (double bpm, double firstBeatSeconds = 0.0, int beatsPerBar = 4);
+    };
+    // autoByTempo resolved (by the tempo in the middle of the vocal, `length` seconds long)
+    Style resolveStyle (Style s, const TempoMap& tempo, double length);
+
+    // a pitch shift that keeps the length (for doubles and harmonies that stay on the words)
+    std::vector<float> shiftKeepLength (const std::vector<float>& x, double semitones, double sampleRate);
+
+    std::vector<Event> generate (const float* mono, size_t n, double sampleRate, const std::vector<Phrase>& phrases,
+                                 const TempoMap& tempo, const Settings& s, const std::function<bool (double)>& sectionEnd = {},
+                                 const std::function<double (double)>& sectionDensity = {});
+    // sectionDensity: how many FX the song's part at a time gets against the rest (the chorus more, a verse fewer -
+    // sectionWeight gives it from a section's name)
+    double sectionWeight (const std::string& sectionName);
+}

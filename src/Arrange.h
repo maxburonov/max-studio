@@ -50,6 +50,9 @@ struct ArrangeView : public ChangeBroadcaster
 #include "Routing.h"
 #include "BrowserIndex.h"
 
+// entries the app adds to a clip's right-click menu (it knows things the arrange does not)
+namespace ClipMenuExtras { inline std::function<void (PopupMenu&, te::Clip&)> add; }
+
 //==============================================================================
 // Visible track list helper (folders + children, collapsed folders hide children)
 inline Array<te::Track*> visibleTracks (te::Edit& edit, const ArrangeView& view)
@@ -3150,6 +3153,7 @@ private:
         }));
         if (clip->state.hasProperty (IDs::patternId))
             m.addItem ("Make unique", [this] { clip->state.removeProperty (IDs::patternId, nullptr); repaint(); });
+        if (ClipMenuExtras::add) ClipMenuExtras::add (m, *clip);       // the app's own entries (Auto FX: another FX here)
         {
             PopupMenu env;
             auto cur = Take::shown (*clip);

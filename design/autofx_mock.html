@@ -1,0 +1,157 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #121214; font-family: Inter, sans-serif; padding: 30px; color: #e8e8ec; }
+  .cap { font-size: 12px; color: #9a9aa2; margin: 0 0 10px 4px; font-weight: 600; }
+  .win { width: 1220px; background: #1c1c20; border-radius: 12px; overflow: hidden; box-shadow: 0 30px 60px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.06); }
+  .head { display: flex; align-items: center; gap: 14px; padding: 14px 18px; background: #232328; border-bottom: 1px solid #0d0d0f; }
+  .head h1 { font-size: 15px; font-weight: 700; letter-spacing: .3px; }
+  .head .sub { font-size: 12px; color: #8b8b94; }
+  .chip { font-size: 11.5px; padding: 5px 10px; border-radius: 7px; background: #2c2c33; color: #cfcfd6; }
+  .chip b { color: #fff; }
+  .grow { flex: 1; }
+  .btn { font-size: 12.5px; font-weight: 600; padding: 8px 14px; border-radius: 8px; background: #2c2c33; color: #e8e8ec; }
+  .btn.pri { background: #2f6bff; color: #fff; box-shadow: 0 0 18px rgba(47,107,255,.45); }
+  .body { display: grid; grid-template-columns: 430px 1fr; min-height: 560px; }
+  .left { border-right: 1px solid #0d0d0f; padding: 12px; }
+  .sect { font-size: 10px; letter-spacing: 1.6px; color: #75757e; font-weight: 700; margin: 6px 6px 8px; }
+  .fx { display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 9px; margin-bottom: 4px; background: #222227; }
+  .fx.off { opacity: .45; }
+  .tog { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; font-size: 12px; font-weight: 800; color: #fff; }
+  .fx .n { font-size: 13px; font-weight: 600; }
+  .fx .d { font-size: 11px; color: #8b8b94; margin-top: 2px; }
+  .seg { display: flex; gap: 3px; }
+  .seg span { font-size: 10.5px; font-weight: 600; padding: 4px 6px; border-radius: 5px; background: #2c2c33; color: #9a9aa2; }
+  .seg span.on { color: #fff; }
+  .knobs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 10px 6px 4px; }
+  .k { text-align: center; }
+  .k .dial { width: 46px; height: 46px; margin: 0 auto 4px; border-radius: 50%; position: relative; background: radial-gradient(circle at 40% 30%, #3a3a42, #23232a); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 3px 8px rgba(0,0,0,.5); }
+  .k .dial i { position: absolute; left: 50%; top: 5px; width: 2px; height: 12px; background: #fff; border-radius: 1px; transform-origin: 1px 18px; }
+  .k .v { font-size: 12px; font-weight: 700; }
+  .k .l { font-size: 9.5px; color: #8b8b94; letter-spacing: 1px; margin-top: 2px; }
+  .right { padding: 12px 14px; }
+  .tl { position: relative; background: #17171a; border-radius: 10px; overflow: hidden; }
+  .ruler { height: 24px; background: #202024; border-bottom: 1px solid #0d0d0f; position: relative; font-size: 10px; color: #8b8b94; }
+  .ruler span { position: absolute; top: 6px; }
+  .lane { height: 46px; border-bottom: 1px solid #101013; position: relative; }
+  .lname { position: absolute; left: 0; top: 0; bottom: 0; width: 110px; background: #1f1f24; border-right: 1px solid #0d0d0f; display: flex; align-items: center; gap: 7px; padding-left: 10px; font-size: 11.5px; font-weight: 600; }
+  .lname i { width: 8px; height: 26px; border-radius: 3px; }
+  .clip { position: absolute; top: 7px; height: 32px; border-radius: 5px; }
+  .grid { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.05); }
+  .bar { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.12); }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11.5px; color: #b0b0b8; margin: 12px 4px 0; }
+  .note { font-size: 11.5px; color: #8b8b94; margin: 10px 4px 0; line-height: 1.5; }
+  svg { position: absolute; left: 0; top: 0; }
+</style></head><body>
+<div class="cap">Auto FX — Max Studio buyrug'i (vokal klipini tanlab, Item &gt; Auto FX…)</div>
+<div class="win">
+  <div class="head">
+    <h1>Auto FX</h1><span class="sub">“GULZOR VC TOZA” · 46 jumla oxiri topildi</span>
+    <span class="chip">Tempo <b>115 BPM</b> · 4/4 (loyihadan)</span>
+    <span class="chip">Retsept: <b>Voice FX (o'lchangan)</b> ▾</span>
+    <div class="grow"></div>
+    <span class="btn" style="background:#3a2a66;color:#fff">🎲 Random</span><span class="btn">Tinglash ▶</span><span class="btn pri">FX treklarini yaratish</span>
+  </div>
+  <div class="body">
+    <div class="left" id="left"></div>
+    <div class="right">
+      <div class="tl" id="tl"></div>
+      <div class="legend" id="legend"></div>
+      <div class="note">Har bir FX — o'z trekida, oldindan sozlangan effekt bilan (masalan DELAY 1/4 · −2.5 dB/takror). Bo'lakchalar oddiy kliplar: surish, o'chirish, nusxa olish mumkin. Hamma vaqtlar loyiha tempidan: tempo o'zgarsa, FX treklari ham unga ergashadi. Echo va dumlar keyingi jumla boshlanishida o'zi to'xtaydi. <b style="color:#cbb8ff">🎲 Random</b> — har bosishda yoqilgan FX'lardan har jumla oxiriga tasodifiy, lekin tempoga mos variant tanlanadi (Variety — nechta xil, Seed — yoqqan variantga qaytish).</div>
+    </div>
+  </div>
+</div>
+<script>
+// [name, what, colour, choices (tempo), selected, on]  - grouped
+const GROUPS = [
+ ['ECHO', [
+  ['DELAY THROW', 'Oxirgi bo‘g‘in → tempo delay, bo‘sh joyni to‘ldiradi', '#2f6bff', ['1/4','1/2','3/16','1/8'], 0, true],
+  ['PING-PONG', 'Echo o‘ng-chap navbat bilan', '#00c2ff', ['1/8','1/4','1/8T'], 0, true],
+  ['PITCH ECHO', 'Echo oktava yuqori / past', '#3cd2ff', ['+12','−12','−24'], 0, true],
+  ['WORD REPEAT', 'Butun so‘z tempo bo‘yicha takrorlanadi, har takrorda filtr torayadi', '#7c5cff', ['1/4','1/2','1 bar'], 0, true],
+  ['FILTER', '└ Word repeat / echo filtri: high-pass ↑ · band-pass · telefon', '#7c5cff', ['HP ↑','BP','TEL'], 0, true],
+  ['FILTER ECHO', 'Telefon / band-pass, takt bo‘yicha suzadi', '#2fd07a', ['1 bar','2 beat','1 beat'], 0, false],
+  ['REVERSE ECHO', 'Teskari echolar (orqaga delay)', '#ff4d8d', ['1/4','1/8','1/2'], 0, false],
+  ['TAPE ECHO', 'Har takror qorayib, ozgina tebranadi', '#5b8cff', ['1/4','3/16','1/2'], 0, false]]],
+ ['RITM', [
+  ['STUTTER', 'Bo‘g‘in takrori, kuchayib keyingi jumlaga kiradi', '#ff2d74', ['1/8','1/16','1/8T'], 1, true],
+  ['GATE CHOP', 'Cho‘zilgan notani ritmik kesish', '#d23cff', ['1/16','1/8','1/16T'], 0, false],
+  ['TAPE STOP', 'Jumla oxirida lenta to‘xtashi', '#ff5a1f', ['1/4','1/2','1 beat'], 1, false],
+  ['HALF-TIME', 'Oxirgi so‘z yarim tezlikda, oktava past', '#ff7a45', ['1 beat','2 beat','1 bar'], 1, false],
+  ['GLITCH', '1/32 bo‘lakchalar aralashib takrorlanadi', '#e5294b', ['1/32','1/16','1/64'], 0, false]]],
+ ['MAKON', [
+  ['REVERB THROW', '1.8 s stereo dum, pre-delay 1/32', '#8b5cff', ['1 bar','2 beat','4 beat'], 0, true],
+  ['REVERSE SWELL', 'Keyingi jumlaga teskari reverb bilan kirish', '#b44dff', ['1 beat','2 beat','1 bar'], 1, false],
+  ['SHIMMER', 'Oktava yuqori, yorqin reverb', '#9d7bff', ['2 beat','1 bar','2 bar'], 1, false]]],
+ ['HARAKAT / STEREO', [
+  ['AUTO-PAN', 'Bo‘g‘in tempo bilan chapdan o‘ngga suzadi', '#12c98a', ['1/4','1/2','1 bar'], 1, true],
+  ['WIDE DOUBLER', 'Chap-o‘ng ikki nusxa (DUBLER), keng', '#00b8a9', ['10 ms','20 ms','30 ms'], 1, false],
+  ['FLANGER', 'Tempo bilan suzuvchi flanger / phaser', '#22d3ee', ['1 bar','2 bar','1/2'], 0, false],
+  ['AUTO-WAH', 'Tempo bilan ochilib-yopiluvchi filtr (WAH)', '#34d399', ['1/4','1/2','1 bar'], 1, false]]],
+ ['RANG', [
+  ['DRIVE', 'Gitara / lenta drive, lo-fi', '#ff3d3d', ['soft','hard','lo-fi'], 0, false],
+  ['VIBRATO', 'Tempo bilan vibrato (VIB)', '#4f8dff', ['1/16','1/8','1/8T'], 1, false]]],
+];
+const left = document.getElementById('left');
+left.innerHTML = '<div class="sect">EFFEKTLAR · HAMMASI LOYIHA TEMPIGA BOG\'LANGAN · ✓ = videolardagi retsept</div>';
+GROUPS.forEach(([g, list]) => {
+  left.innerHTML += `<div class="sect" style="margin-top:10px;color:#9a9aa2">${g}</div>`;
+  list.forEach(([n, d, c, opts, sel, on]) => {
+    left.innerHTML += `<div class="fx${on ? '' : ' off'}"><div class="tog" style="background:${on ? c : '#3a3a42'}">${on ? '✓' : ''}</div><div><div class="n">${n}</div><div class="d">${d}</div></div>` +
+      `<div class="seg">${opts.map((o, i) => `<span class="${i === sel && on ? 'on' : ''}" style="${i === sel && on ? 'background:' + c : ''}">${o}</span>`).join('')}</div></div>`;
+  });
+});
+const kn = document.createElement('div'); kn.className = 'knobs';
+[['70 %', 'DENSITY', 0.7], ['−7 dB', 'LEVEL', 0.55], ['3', 'VARIETY', 0.6], ['42', 'SEED', 0.42]].forEach(([v, l, f]) => {
+  kn.innerHTML += `<div class="k"><div class="dial"><i style="transform:translateX(-1px) rotate(${-135 + 270 * f}deg)"></i></div><div class="v">${v}</div><div class="l">${l}</div></div>`;
+});
+left.appendChild(kn);
+left.innerHTML += `<div class="sect" style="margin-top:12px">QAYERGA QO'YILADI</div>
+<div class="fx"><div class="tog" style="background:#2f6bff">✓</div><div><div class="n">Jumla oxiri</div><div class="d">bo'sh joy ≥ 1 beat bo'lsa; keyingi jumlada o'zi o'chadi</div></div><div class="seg"><span class="on" style="background:#2f6bff">≥ 1 beat</span><span>≥ 2</span></div></div>
+<div class="fx"><div class="tog" style="background:#2f6bff">✓</div><div><div class="n">Bo'lim oxiri (arranger)</div><div class="d">naqarotdan oldin kattaroq FX: swell, tape stop, uzun reverb</div></div><div class="seg"><span class="on" style="background:#2f6bff">katta</span><span>oddiy</span></div></div>
+<div class="fx"><div class="tog" style="background:#2f6bff">✓</div><div><div class="n">Cho'zilgan nota</div><div class="d">1 beat'dan uzun nota: gate, vibrato, auto-pan</div></div><div class="seg"><span class="on" style="background:#2f6bff">≥ 1 beat</span><span>≥ 2</span></div></div>
+<div class="fx off"><div class="tog" style="background:#3a3a42"></div><div><div class="n">Jumla boshi</div><div class="d">reverse swell bilan kirish</div></div><div class="seg"><span>har</span><span>bo'lim</span></div></div>
+<div class="fx"><div class="tog" style="background:#2f6bff">✓</div><div><div class="n">Bitta FX bus</div><div class="d">FX treklari bitta busga: umumiy fader, EQ, sidechain</div></div><div class="seg"><span class="on" style="background:#2f6bff">ha</span></div></div>`;
+
+// the timeline: the vocal, then one lane per enabled FX, 8 bars
+const tl = document.getElementById('tl'), W = 760, x0 = 110, bars = 8, bw = (W - x0) / bars;
+tl.style.height = (24 + 46 * 8) + 'px';
+let h = '<div class="ruler">';
+for (let b = 0; b < bars; b++) h += `<span style="left:${x0 + b * bw + 4}px">${17 + b}</span>`;
+h += '</div>';
+tl.innerHTML = h;
+for (let b = 0; b <= bars * 4; b++) { const g = document.createElement('div'); g.className = b % 4 ? 'grid' : 'bar'; g.style.left = (x0 + b * bw / 4) + 'px'; tl.appendChild(g); }
+const lanes = [['VOX', '#9aa0b8'], ['DELAY 1/4', '#2f6bff'], ['PING-PONG', '#00c2ff'], ['STUTTER', '#ff2d74'], ['REVERB', '#8b5cff'], ['AUTO-PAN', '#12c98a'], ['PITCH +12', '#3cd2ff'], ['WORD REPEAT', '#7c5cff']];
+const beat = bw / 4;
+// phrases: [startBeat, endBeat]
+const phr = [[0.5, 5.5], [8, 13.25], [16.5, 21], [24, 29.5]];
+lanes.forEach(([n, c], i) => {
+  if (!n) return;
+  const ln = document.createElement('div'); ln.className = 'lane'; ln.style.position = 'absolute'; ln.style.left = 0; ln.style.right = 0; ln.style.top = (24 + 46 * i) + 'px';
+  ln.innerHTML = `<div class="lname"><i style="background:${c}"></i>${n}</div>`;
+  tl.appendChild(ln);
+  const clip = (b0, b1, col, alpha, label) => {
+    const d = document.createElement('div'); d.className = 'clip';
+    d.style.left = (x0 + b0 * beat) + 'px'; d.style.width = Math.max(4, (b1 - b0) * beat - 2) + 'px'; d.style.top = (24 + 46 * i + 7) + 'px';
+    d.style.background = col; d.style.opacity = alpha; tl.appendChild(d);
+    if (label) { d.style.fontSize = '9.5px'; d.style.color = '#fff'; d.style.padding = '2px 4px'; d.style.fontWeight = '700'; d.textContent = label; }
+  };
+  if (i === 0) phr.forEach(([a, b]) => clip(a, b, '#3b3f55', 1, ''));
+  if (i === 1) { clip(5.0, 5.5, c, 1, ''); clip(6.0, 6.5, c, .7, ''); clip(7.0, 7.5, c, .45, ''); clip(21.0 - .5, 21, c, 1, ''); clip(21.5, 22, c, .7, ''); clip(22.5, 23, c, .45, ''); }
+  if (i === 2) { clip(13.0, 13.25, c, 1, 'L'); clip(13.75, 14, c, .75, 'R'); clip(14.5, 14.75, c, .55, 'L'); clip(15.25, 15.5, c, .4, 'R'); }
+  if (i === 3) { for (let k = 0; k < 6; k++) clip(22.0 + k * 0.5, 22.0 + k * 0.5 + 0.35, c, .35 + k * 0.12, ''); }
+  if (i === 4) { clip(29.0, 31.8, c, .55, '1.8 s'); }
+  if (i === 5) { clip(5.2, 7.8, c, .55, 'L → R'); }
+  if (i === 7) { for (let k = 0; k < 3; k++) clip(13.5 + k * 1.0, 13.5 + k * 1.0 + 0.8, c, 1 - k * 0.25, ['', '↑', '↑↑'][k]); }
+  if (i === 6) { clip(29.5, 30.0, c, .9, '+12'); clip(30.5, 31.0, c, .6, '+12'); }
+});
+// a pan curve on the auto-pan lane, the stutter rise drawn as a ramp
+const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('width', W); svg.setAttribute('height', 24 + 46 * 8);
+let d = ''; for (let t = 0; t <= 1; t += 0.02) { const x = x0 + (5.2 + 2.6 * t) * beat, y = 24 + 46 * 5 + 23 - 14 * Math.sin(2 * Math.PI * t * 1.0); d += (t ? ' L ' : 'M ') + x + ' ' + y; }
+svg.innerHTML = `<path d="${d}" stroke="#fff" stroke-width="1.5" fill="none" opacity=".8"/>`;
+tl.appendChild(svg);
+const lg = document.getElementById('legend');
+lg.innerHTML = '<span>■ Jumlalar (VOX) — kulrang</span><span style="color:#8b9dff">Echolar har takrorda −2.5 dB (shaffofroq)</span><span style="color:#ff7aa6">Stutter 1/16, kuchayib kiradi</span><span style="color:#5be2b0">Auto-pan: 1/2 nota to‘lqin</span>';
+</script>
+</body></html>

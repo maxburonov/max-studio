@@ -1,0 +1,396 @@
+// Auto FX: phrases and words found, every FX on the tempo grid, the under-voice ones under the voice, seeded.
+#include "maxdsp/AutoFx.h"
+#include <catch_amalgamated.hpp>
+#include <cmath>
+#include <set>
+#include <limits>
+#include <random>
+
+using namespace maxdsp::autofx;
+
+namespace
+{
+    constexpr double sr = 44100.0;
+    // a "sung" phrase: a 220 Hz tone with harmonics, words separated by 40 ms dips of -20 dB
+    void sing (std::vector<float>& x, double a, double b, int words, double hz = 220.0)
+    {
+        const double wl = (b - a) / words;
+        for (size_t i = (size_t) (a * sr); i < (size_t) (b * sr) && i < x.size(); ++i)
+        {
+            const double t = (double) i / sr, inWord = std::fmod (t - a, wl);
+            double g = 0.3;
+            if (inWord < 0.04 && t - a > 0.01) g *= 0.1;          // the dip between words
+            x[i] = (float) (g * (std::sin (2 * M_PI * hz * t) + 0.4 * std::sin (4 * M_PI * hz * t)));
+        }
+    }
+    double rmsDb (const std::vector<float>& v, size_t a = 0, size_t b = 0)
+    {
+        if (b == 0 || b > v.size()) b = v.size();
+        double p = 0; size_t k = 0; for (size_t i = a; i < b; ++i, ++k) p += (double) v[i] * v[i];
+        return 10 * std::log10 (p / std::max<size_t> (1, k) + 1e-20);
+    }
+    // the song: 4 phrases with 1 s gaps
+    std::vector<float> song (std::vector<std::pair<double, double>>& at)
+    {
+        std::vector<float> x ((size_t) (12 * sr), 0.0f);
+        at = { { 0.5, 2.5 }, { 3.5, 5.5 }, { 6.5, 8.5 }, { 9.5, 11.0 } };
+        for (auto [a, b] : at) sing (x, a, b, 4);
+        return x;
+    }
+}
+
+TEST_CASE ("autofx: phrases and their words are found", "[autofx]")
+{
+    std::vector<std::pair<double, double>> at; auto x = song (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    REQUIRE (ph.size() == at.size());
+    for (size_t i = 0; i < ph.size(); ++i)
+    {
+        CHECK (std::abs (ph[i].start - at[i].first) < 0.03);
+        CHECK (std::abs (ph[i].end - at[i].second) < 0.03);
+        CHECK (ph[i].lastWord >= ph[i].start);
+        CHECK (ph[i].lastSyllable >= ph[i].lastWord);
+        CHECK (ph[i].words.size() >= 3);                   // 4 words sung, the 40 ms dips found
+        CHECK (ph[i].words.front() == ph[i].start);
+    }
+}
+
+TEST_CASE ("autofx: the same seed gives the same FX, another seed others", "[autofx]")
+{
+    std::vector<std::pair<double, double>> at; auto x = song (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    auto tm = TempoMap::constant (120.0);
+    Settings s; s.density = 1.0; s.underDensity = 1.0;
+    auto a = generate (x.data(), x.size(), sr, ph, tm, s), b = generate (x.data(), x.size(), sr, ph, tm, s);
+    REQUIRE (a.size() == b.size());
+    for (size_t i = 0; i < a.size(); ++i) { CHECK (a[i].label == b[i].label); CHECK (a[i].start == b[i].start); }
+    std::set<std::string> seen;
+    for (uint32_t seed = 1; seed < 30; ++seed) { s.seed = seed; for (auto& e : generate (x.data(), x.size(), sr, ph, tm, s)) seen.insert (kindName (e.kind)); }
+    CHECK (seen.size() >= 10);                             // over many dice rolls most kinds turn up
+}
+
+TEST_CASE ("autofx: a delay throw lands on the tempo (one beat after its syllable), echoes 2.5 dB apart", "[autofx]")
+{
+    std::vector<std::pair<double, double>> at; auto x = song (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    for (double bpm : { 90.0, 123.0, 140.0 })
+    {
+        Settings s; s.density = 1.0; s.underDensity = 0.0; s.style = Style::manual;
+        for (int k = 0; k < numKinds; ++k) s.on[k] = k == delayThrow;
+        auto ev = generate (x.data(), x.size(), sr, ph, TempoMap::constant (bpm), s);
+        REQUIRE (ev.size() == ph.size());
+        for (auto& e : ev)
+        {
+            const auto& p = ph[(size_t) e.phrase];
+            CHECK (std::abs (e.start - (p.lastSyllable + 60.0 / bpm)) < 1e-6);
+            CHECK (e.label == "DELAY 1/4");
+        }
+    }
+}
+
+TEST_CASE ("autofx: an end FX starts in the phrase's gap; an under-voice FX inside its phrase, at least 6 dB under it", "[autofx]")
+{
+    std::vector<std::pair<double, double>> at; auto x = song (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    int under = 0;
+    for (uint32_t seed = 1; seed < 20; ++seed)
+    {
+        Settings s; s.density = 1.0; s.underDensity = 1.0; s.seed = seed;
+        for (auto& e : generate (x.data(), x.size(), sr, ph, TempoMap::constant (120.0), s))
+        {
+            const auto& p = ph[(size_t) e.phrase];
+            if (underVoice (e.kind))
+            {
+                ++under;
+                CHECK (e.start >= p.start - 1e-6);
+                CHECK (e.start < p.end);
+                const size_t a = (size_t) (p.start * sr), b = (size_t) (p.end * sr);
+                const size_t la = (size_t) std::max (0.0, (p.start - e.start) * sr), lb = std::min (e.left.size(), (size_t) ((p.end - e.start) * sr));
+                if (lb > la + 4410) CHECK (rmsDb (e.left, la, lb) < rmsDb (x, a, b) - 6.0);
+            }
+            else if (e.slot() == 0)
+                CHECK (e.start >= p.lastSyllable);
+            else if (e.slot() == 2)                         // a reverse swell ends as its phrase starts
+                CHECK (std::abs (e.start + (double) e.left.size() / sr - (p.start + 0.01)) < 1e-3);
+            else
+                CHECK (e.start >= p.end);
+            CHECK (e.left.size() == e.right.size());
+            for (float v : e.left) REQUIRE (std::isfinite (v));
+        }
+    }
+    CHECK (under > 20);
+}
+
+TEST_CASE ("autofx: the length-keeping shifter moves the pitch and keeps the time", "[autofx]")
+{
+    std::vector<float> x ((size_t) sr);
+    for (size_t i = 0; i < x.size(); ++i) x[i] = (float) std::sin (2 * M_PI * 220.0 * (double) i / sr);
+    for (double st : { 12.0, 7.0, -12.0 })
+    {
+        auto y = shiftKeepLength (x, st, sr);
+        REQUIRE (y.size() == x.size());
+        // the strongest frequency (a DFT scan around it), past the first window
+        double best = 0, bestHz = 0;
+        for (double hz = 80; hz < 600; hz += 1.0)
+        {
+            double re = 0, im = 0;
+            for (size_t i = 4410; i < y.size(); ++i) { const double w = 2 * M_PI * hz * (double) i / sr; re += y[i] * std::cos (w); im += y[i] * std::sin (w); }
+            if (re * re + im * im > best) { best = re * re + im * im; bestHz = hz; }
+        }
+        CHECK (std::abs (bestHz - 220.0 * std::pow (2.0, st / 12.0)) < 4.0);
+    }
+}
+
+TEST_CASE ("autofx: the styles - classic never stutters or gates, energetic does; auto follows the tempo", "[autofx]")
+{
+    std::vector<std::pair<double, double>> at; auto x = song (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    CHECK (resolveStyle (Style::autoByTempo, TempoMap::constant (80.0), 12.0) == Style::classic);
+    CHECK (resolveStyle (Style::autoByTempo, TempoMap::constant (128.0), 12.0) == Style::energetic);
+    CHECK (resolveStyle (Style::classic, TempoMap::constant (160.0), 12.0) == Style::classic);
+    std::set<std::string> classicKinds, energeticKinds, classicDelays;
+    for (uint32_t seed = 1; seed < 60; ++seed)
+    {
+        Settings s; s.density = 1.0; s.underDensity = 1.0; s.variety = 7; s.underVariety = 6; s.seed = seed;
+        s.style = Style::classic;
+        for (auto& e : generate (x.data(), x.size(), sr, ph, TempoMap::constant (120.0), s))
+        {
+            classicKinds.insert (kindName (e.kind));
+            if (e.kind == delayThrow) classicDelays.insert (e.label);
+        }
+        s.style = Style::energetic;
+        for (auto& e : generate (x.data(), x.size(), sr, ph, TempoMap::constant (120.0), s)) energeticKinds.insert (kindName (e.kind));
+    }
+    CHECK (classicKinds.count ("STUTTER") == 0);
+    CHECK (classicKinds.count ("GATE") == 0);
+    CHECK (energeticKinds.count ("STUTTER") == 1);
+    CHECK (energeticKinds.count ("GATE") == 1);
+    for (auto& d : classicDelays) CHECK ((d == "DELAY 1/4" || d == "DELAY 1/2"));
+    CHECK (classicKinds.count ("REVERB") == 1);
+    CHECK (classicKinds.count ("BED") == 1);
+}
+
+namespace
+{
+    // a melody: notes of the given MIDI numbers, 0.4 s each, with small gaps
+    std::vector<float> melody (const std::vector<int>& notes)
+    {
+        std::vector<float> x ((size_t) ((0.45 * (double) notes.size() + 0.5) * sr), 0.0f);
+        for (size_t k = 0; k < notes.size(); ++k)
+        {
+            const double hz = 440.0 * std::pow (2.0, (notes[k] - 69) / 12.0);
+            for (size_t i = (size_t) ((0.2 + 0.45 * k) * sr); i < (size_t) ((0.6 + 0.45 * k) * sr); ++i)
+            {
+                const double t = (double) i / sr;
+                x[i] = (float) (0.3 * (std::sin (2 * M_PI * hz * t) + 0.5 * std::sin (4 * M_PI * hz * t) + 0.25 * std::sin (6 * M_PI * hz * t)));
+            }
+        }
+        return x;
+    }
+}
+
+TEST_CASE ("autofx: the key of a sung melody, and harmonies in it", "[autofx]")
+{
+    // A minor: A C D E G A E C A, the tonic and fifth leaned on
+    auto am = melody ({ 57, 60, 62, 64, 67, 69, 64, 60, 57, 64, 57, 60, 57 });
+    auto k = estimateKey (am.data(), am.size(), sr);
+    CHECK (k.tonic == 9);
+    CHECK (k.minor);
+    // G major: G B D G D B G A B C D G
+    auto gm = melody ({ 55, 59, 62, 67, 62, 59, 55, 57, 59, 60, 62, 55, 67, 55 });
+    auto k2 = estimateKey (gm.data(), gm.size(), sr);
+    CHECK (k2.tonic == 7);
+    CHECK_FALSE (k2.minor);
+    // the pitch of a note
+    auto a4 = melody ({ 69 });
+    CHECK (std::abs (noteHz (a4.data(), a4.size(), sr) - 440.0) < 3.0);
+    // a third above, in the key: in C major E -> G (+3), C -> E (+4); in A minor A -> C (+3), C -> E (+4)
+    const Key cMaj { 0, false }, aMin { 9, true };
+    CHECK (diatonicShift (329.63, 2, cMaj) == 3);
+    CHECK (diatonicShift (261.63, 2, cMaj) == 4);
+    CHECK (diatonicShift (220.0, 2, aMin) == 3);
+    CHECK (diatonicShift (261.63, 2, aMin) == 4);
+    CHECK (diatonicShift (246.94, 4, cMaj) == 7);   // B -> F#: a perfect fifth, not the scale's tritone
+    CHECK (diatonicShift (261.63, 7, cMaj) == 12);
+    CHECK (diatonicShift (440.0, 4, Key {}) == 7);  // no key: plain intervals
+}
+
+TEST_CASE ("autofx: a locked FX stays when the dice roll again", "[autofx]")
+{
+    std::vector<std::pair<double, double>> at; auto x = song (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    Settings s; s.density = 1.0; s.underDensity = 1.0; s.seed = 3;
+    auto first = generate (x.data(), x.size(), sr, ph, TempoMap::constant (120.0), s);
+    REQUIRE (! first.empty());
+    std::vector<Event> locked { first.front() };
+    s.seed = 99;
+    auto again = mergeLocked (locked, generate (x.data(), x.size(), sr, ph, TempoMap::constant (120.0), s));
+    int same = 0, clash = 0;
+    for (auto& e : again)
+    {
+        if (e.label == locked[0].label && e.start == locked[0].start && e.left == locked[0].left) ++same;
+        else if (e.phrase == locked[0].phrase && e.slot() == locked[0].slot()) ++clash;
+    }
+    CHECK (same == 1);
+    CHECK (clash == 0);
+}
+
+TEST_CASE ("autofx: one place made again, the chorus gets more, the duck can be off", "[autofx]")
+{
+    std::vector<std::pair<double, double>> at; auto x = song (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    auto tm = TempoMap::constant (120.0);
+    Settings s; s.density = 1.0; s.underDensity = 1.0; s.onlyPhrase = 2;
+    for (uint32_t seed = 1; seed < 10; ++seed) { s.seed = seed; for (auto& e : generate (x.data(), x.size(), sr, ph, tm, s)) CHECK (e.phrase == 2); }
+    // the first half a chorus (x1.4), the second a verse (x0.7): more FX in the first over many rolls
+    Settings d; d.density = 0.5; d.underDensity = 0.5;
+    int inChorus = 0, inVerse = 0;
+    for (uint32_t seed = 1; seed < 80; ++seed)
+    {
+        d.seed = seed;
+        for (auto& e : generate (x.data(), x.size(), sr, ph, tm, d, {}, [] (double t) { return t < 6.0 ? sectionWeight ("Chorus 1") : sectionWeight ("Verse 2"); }))
+            (ph[(size_t) e.phrase].start < 6.0 ? inChorus : inVerse) += 1;
+    }
+    CHECK (inChorus > inVerse * 1.5);
+    CHECK (sectionWeight ("NAQAROT") > 1.0);
+    CHECK (sectionWeight ("Kuplet 1") < 1.0);
+    CHECK (sectionWeight ("Bridge") == 1.0);
+    // the duck off: the echo after the next phrase starts is as loud as the same echo with the duck... minus nothing
+    Settings a; a.style = Style::manual; a.density = 1.0; a.underDensity = 0.0; a.startDensity = 0; a.fillDensity = 0;
+    for (int k = 0; k < numKinds; ++k) a.on[k] = k == delayThrow;
+    a.choice[delayThrow] = 1;   // 1/2: the echoes reach past the gap
+    auto ducked = generate (x.data(), x.size(), sr, ph, tm, a);
+    a.duck = false;
+    auto open = generate (x.data(), x.size(), sr, ph, tm, a);
+    REQUIRE (ducked.size() == open.size());
+    REQUIRE (! ducked.empty());
+    const auto& e0 = ducked[0]; const auto& e1 = open[0];
+    const size_t from = (size_t) ((ph[1].start - e0.start + 0.05) * sr);
+    REQUIRE (from < e0.left.size());
+    CHECK (rmsDb (e1.left, from, e1.left.size()) - rmsDb (e0.left, from, e0.left.size()) > 9.0);
+}
+
+TEST_CASE ("autofx: a fill only in a long gap", "[autofx]")
+{
+    std::vector<float> x ((size_t) (20 * sr), 0.0f);
+    sing (x, 0.5, 2.5, 4); sing (x, 3.0, 5.0, 4); sing (x, 12.0, 14.0, 4);   // a 7 s gap after the second phrase
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    REQUIRE (ph.size() == 3);
+    Settings s; s.fillDensity = 1.0; s.density = 0; s.underDensity = 0; s.startDensity = 0; s.style = Style::manual;
+    auto ev = generate (x.data(), x.size(), sr, ph, TempoMap::constant (120.0), s);
+    int fills = 0;
+    for (auto& e : ev) if (e.kind == gapFill) { ++fills; CHECK (e.phrase == 1); CHECK (e.start >= 5.0 + 1.0 - 1e-9); CHECK (e.start + (double) e.left.size() / sr < 12.0); }
+    CHECK (fills == 1);
+}
+
+TEST_CASE ("autofx: from the independent test - harmonies only consonant, in every key and note", "[autofx]")
+{
+    for (int tonic = 0; tonic < 12; ++tonic)
+        for (bool minor : { false, true })
+            for (int note = 48; note < 72; ++note)
+            {
+                const double hz = 440.0 * std::pow (2.0, (note - 69) / 12.0);
+                const Key k { tonic, minor };
+                const int third = diatonicShift (hz, 2, k), fifth = diatonicShift (hz, 4, k), sixth = diatonicShift (hz, 5, k), oct = diatonicShift (hz, 7, k);
+                CHECK ((third == 3 || third == 4));
+                CHECK (fifth == 7);
+                CHECK ((sixth == 8 || sixth == 9));
+                CHECK (oct == 12);
+            }
+}
+
+TEST_CASE ("autofx: from the independent test - NaN, silence and noise", "[autofx]")
+{
+    std::vector<std::pair<double, double>> at; auto x = song (at);
+    x[1000] = std::numeric_limits<float>::quiet_NaN();
+    x[(size_t) (4.0 * sr)] = std::numeric_limits<float>::quiet_NaN();
+    auto ph = findPhrases (x.data(), x.size(), sr);          // (this hung)
+    CHECK (ph.size() == 4);
+    std::vector<float> quiet ((size_t) (10 * sr), 0.0f);
+    CHECK (findPhrases (quiet.data(), quiet.size(), sr).empty());
+    std::mt19937 g (1); std::normal_distribution<float> nd (0.0f, 1.0f);
+    for (float lvl : { 3e-5f, 1e-3f, 1e-2f })
+    {
+        for (auto& v : quiet) v = lvl * nd (g);
+        CHECK (findPhrases (quiet.data(), quiet.size(), sr).empty());
+    }
+    // a slow rate: the phrase times stay exact (the frame is not rounded to 10 ms)
+    const double lo = 22050.0;
+    std::vector<float> y ((size_t) (40 * lo), 0.0f);
+    for (size_t i = (size_t) (37.0 * lo); i < (size_t) (38.0 * lo); ++i) y[i] = (float) (0.3 * std::sin (2 * M_PI * 220.0 * (double) i / lo));
+    for (size_t i = (size_t) (1.0 * lo); i < (size_t) (2.0 * lo); ++i) y[i] = (float) (0.3 * std::sin (2 * M_PI * 220.0 * (double) i / lo));
+    auto py = findPhrases (y.data(), y.size(), lo);
+    REQUIRE (py.size() == 2);
+    CHECK (std::abs (py[1].start - 37.0) < 0.012);
+}
+
+TEST_CASE ("autofx: from the independent test - echoes on a changing tempo, and a throw never loud inside the next phrase", "[autofx]")
+{
+    std::vector<std::pair<double, double>> at; auto x = song (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    // a ramp 80 -> 160 BPM over 12 s: beats(t) = integral of bpm/60
+    TempoMap ramp;
+    const double a0 = 80.0 / 60.0, k = (160.0 - 80.0) / 60.0 / 12.0;
+    ramp.toBeats = [=] (double t) { return a0 * t + 0.5 * k * t * t; };
+    ramp.toSeconds = [=] (double b) { return (-a0 + std::sqrt (a0 * a0 + 2 * k * b)) / k; };
+    Settings s; s.style = Style::manual; s.density = 1.0; s.underDensity = 0; s.startDensity = 0; s.fillDensity = 0;
+    for (int kk = 0; kk < numKinds; ++kk) s.on[kk] = kk == delayThrow;
+    for (int c : { 0, 3 })                                   // 1/4 and 1/8
+    {
+        s.choice[delayThrow] = c;
+        const double div = c == 0 ? 1.0 : 0.5;
+        for (auto& e : generate (x.data(), x.size(), sr, ph, ramp, s))
+        {
+            const auto& p = ph[(size_t) e.phrase];
+            CHECK (std::abs (e.start - ramp.toSeconds (ramp.toBeats (p.lastSyllable) + div)) < 1e-6);
+        }
+    }
+    // a 1/2 delay at 60 BPM (2 s) never fits a 1 s gap: it becomes 1/4 (or goes under the next phrase, ducked)
+    s.choice[delayThrow] = 1;
+    for (auto& e : generate (x.data(), x.size(), sr, ph, TempoMap::constant (60.0), s))
+    {
+        const auto& p = ph[(size_t) e.phrase];
+        const double next = (size_t) e.phrase + 1 < ph.size() ? ph[(size_t) e.phrase + 1].start : 1e9;
+        if (e.start >= next)
+        {
+            float pk = 0; for (float v : e.left) pk = std::max (pk, std::abs (v));
+            CHECK (20 * std::log10 (pk) < -12.0);
+        }
+        else CHECK (e.start < next);
+        (void) p;
+    }
+}
+
+TEST_CASE ("autofx: from the independent test - stutter at most the syllable's level, variety 1 = one kind, the shifter on time", "[autofx]")
+{
+    std::vector<std::pair<double, double>> at; auto x = song (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    Settings s; s.style = Style::manual; s.density = 1.0; s.underDensity = 0; s.startDensity = 0; s.fillDensity = 0;
+    for (int kk = 0; kk < numKinds; ++kk) s.on[kk] = kk == stutter;
+    s.levelDb = 0.0;
+    for (auto& e : generate (x.data(), x.size(), sr, ph, TempoMap::constant (120.0), s))
+    {
+        float pk = 0; for (float v : e.left) pk = std::max (pk, std::abs (v));
+        float sp = 0; const auto& p = ph[(size_t) e.phrase];
+        for (size_t i = (size_t) (p.lastSyllable * sr); i < (size_t) (p.end * sr); ++i) sp = std::max (sp, std::abs (x[i]));
+        CHECK (20 * std::log10 (pk / sp) < 0.5);                // (centre pan: each side at the source level)
+    }
+    Settings v; v.variety = 1; v.density = 1.0; v.underDensity = 0; v.startDensity = 0; v.fillDensity = 0; v.style = Style::manual;
+    for (uint32_t seed = 1; seed < 20; ++seed)
+    {
+        v.seed = seed; std::set<int> kinds;
+        for (auto& e : generate (x.data(), x.size(), sr, ph, TempoMap::constant (120.0), v)) kinds.insert ((int) e.kind);
+        CHECK (kinds.size() <= 1);
+    }
+    // a tone burst an octave down: its onset where the original's is (within 5 ms)
+    std::vector<float> b ((size_t) sr, 0.0f);
+    for (size_t i = (size_t) (0.3 * sr); i < (size_t) (0.7 * sr); ++i) b[i] = (float) (0.5 * std::sin (2 * M_PI * 220.0 * (double) i / sr));
+    for (double st : { -12.0, 12.0, 7.0 })
+    {
+        auto y = shiftKeepLength (b, st, sr);
+        float pk = 0; for (float q : y) pk = std::max (pk, std::abs (q));
+        size_t on = 0; while (on < y.size() && std::abs (y[on]) < 0.5f * pk) ++on;
+        CHECK (std::abs ((double) on / sr - 0.3) < 0.012);
+        CHECK (std::abs (y.back()) < 1e-3f);
+    }
+}
