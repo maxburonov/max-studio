@@ -493,6 +493,15 @@ public:
                 if (shot.contains ("renderwin")) renderDialog();
                 if (shot.contains ("rendertest"))
                 {
+                    if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_RENDER_SEND", {}).isNotEmpty())
+                    {
+                        // (test) the Synth sends to the Reverb Bus at -6 dB, so the bus stem has something to play
+                        auto& e = project.getEdit();
+                        for (auto t : te::getAudioTracks (e))
+                            if (t->getName() == "Synth")
+                                if (auto sp = dynamic_cast<te::AuxSendPlugin*> (e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
+                                { t->pluginList.insertPlugin (*sp, -1, nullptr); sp->busNumber = 0; sp->setGainDb ((float) SystemStats::getEnvironmentVariable ("MAXSTUDIO_RENDER_SEND", {}).getDoubleValue()); std::cout << "RENDERTEST send Synth -> bus 0" << std::endl; }
+                    }
                     auto* rd = new RenderDialog (project, [] (const String& m) { std::cout << "RENDERTEST " << m << std::endl; }, {});
                     showInWindow ("Render", rd, this, true);
                     Timer::callAfterDelay (2500, [rd]
@@ -593,7 +602,7 @@ public:
                     aiSong (-1); std::cout << "AISONG " << statusMessage << std::endl;
                     arrange.zoomToFit();
                 });
-                // Flex Time by mouse, six words one after another, then Undo step by step (each step = one word back)
+                // Word Stretch by mouse, six words one after another, then Undo step by step (each step = one word back)
                 if (shot.contains ("fxundo")) Timer::callAfterDelay (2500, [this]
                 {
                     auto& e = project.getEdit();
@@ -1505,12 +1514,14 @@ public:
                     auto cut = [this, src] (const char* what)
                     {
                         auto pos = src->edit.getTransport().getPosition();
+                        if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_NOHOLD", {}).isEmpty()) SplitHold::begin (src->edit);   // (as the split command does)
                         for (auto c : Array<te::Clip*> (src->getClips()))
                             if (c->getPosition().time.contains (pos)) { src->splitClip (*c, pos); break; }
                         std::cout << "SPLITGAP " << what << " cut at " << pos.inSeconds() << " s" << std::endl;
                         Timer::callAfterDelay (300, [src]
                         {
                             String f; for (auto c : src->getClips()) if (auto w = dynamic_cast<te::WaveAudioClip*> (c)) f << String (w->getPosition().getStart().inSeconds(), 3) << ": in " << String (w->getFadeIn().inSeconds() * 1000.0, 1) << " ms out " << String (w->getFadeOut().inSeconds() * 1000.0, 1) << " ms; ";
+                            std::cout << "SPLITGAP realloc allowed " << (int) src->edit.getTransport().isAllowedToReallocate() << std::endl;
                             std::cout << "SPLITGAP fades " << f << " (autoFades " << (int) Prefs::flag ("edit.autoFades") << ")" << std::endl;
                         });
                     };
@@ -1664,8 +1675,18 @@ public:
                         String o;
                         for (auto t : te::getAudioTracks (e)) if (t->getName() == "Kick")
                             for (auto c : t->getClips()) o << c->itemID.toString() << "@" << String (c->getPosition().getStart().inSeconds(), 2) << " ";
+                        for (auto t : te::getAudioTracks (e)) if (t->getName() == "Kick")
+                            if (auto vp = t->getVolumePlugin()) { auto& cv = vp->volParam->getCurve(); o << "| auto";
+                                for (int i = 0; i < cv.getNumPoints(); ++i) o << " " << String (cv.getPointTime (i).inSeconds(), 3); }
                         std::cout << "ARR " << tag << " " << o << std::endl;
                     };
+                    // (automation moves with the material: a volume point in the Verse at beat 10 and one in the Intro at beat 2)
+                    for (auto t : te::getAudioTracks (e)) if (t->getName() == "Kick")
+                        if (auto vp = t->getVolumePlugin())
+                        {
+                            vp->volParam->getCurve().addPoint (e.tempoSequence.toTime (te::BeatPosition::fromBeats (2.0)), 0.5f, 0.0f, nullptr);
+                            vp->volParam->getCurve().addPoint (e.tempoSequence.toTime (te::BeatPosition::fromBeats (10.0)), 0.7f, 0.0f, nullptr);
+                        }
                     dump ("before");
                     if (shot.contains ("arrmove")) { Arranger::moveSection (e, Arranger::list (e, false).getChild (1), 0, false); dump ("after"); }
                     if (shot.contains ("arrdup"))  { Arranger::duplicateSection (e, Arranger::list (e, false).getChild (0)); dump ("dup"); }
@@ -3471,7 +3492,7 @@ public:
     }
 
     // Sample chop: the selected audio clip is cut at its transients, each slice becomes
-    // its own Channel Rack channel (sampler playing only that slice), ready for the steps
+    // its own Step Rack channel (sampler playing only that slice), ready for the steps
     //==============================================================================
     // Glue (Cmd+J): the selected clips that sit on one track become a single clip.
     //  audio: the span is rendered to one new file (clip gain, fades and gaps included, no track FX)
@@ -3510,31 +3531,53 @@ public:
         auto end = start;
         for (auto c : clips) end = jmax (end, c->getPosition().getEnd());
         struct N { int pitch, vel; double beat, len; };
+        struct CC { int type, value, meta; double beat; };
         std::vector<N> notes;
+        std::vector<CC> ccs;
+        std::vector<std::pair<double, MidiMessage>> sysex;
+        auto at = dynamic_cast<te::AudioTrack*> (&ct);
+        if (at == nullptr) return false;                       // (checked before anything is removed)
         for (auto c : clips)
         {
             auto from = ts.toBeats (c->getPosition().getStart()).inBeats(), to = ts.toBeats (c->getPosition().getEnd()).inBeats();
             auto content = c->getContentStartBeat().inBeats();
-            for (auto n : c->getSequence().getNotes())
+            // a looped clip: every pass of the loop as it plays (not only the first one)
+            auto& seq = c->isLooping() ? c->getSequenceLooped() : c->getSequence();
+            for (auto n : seq.getNotes())
             {
                 auto b0 = content + n->getStartBeat().inBeats();
                 auto b1 = jmin (to, b0 + n->getLengthBeats().inBeats());
                 if (b0 < from - 1.0e-6 || b0 >= to) continue;      // hidden by the clip's edges
                 notes.push_back ({ n->getNoteNumber(), n->getVelocity(), b0, b1 - b0 });
             }
+            // controllers (CC, pitch bend, aftertouch...) and sysex come along too
+            for (auto e : seq.getControllerEvents())
+            {
+                auto b = content + e->getBeatPosition().inBeats();
+                if (b < from - 1.0e-6 || b >= to) continue;
+                ccs.push_back ({ e->getType(), e->getControllerValue(), e->getMetadata(), b });
+            }
+            for (auto e : seq.getSysexEvents())
+            {
+                auto b = content + e->getBeatPosition().inBeats();
+                if (b < from - 1.0e-6 || b >= to) continue;
+                sysex.push_back ({ b, e->getMessage() });
+            }
         }
         auto name = clips.getFirst()->getName();
         auto col = clips.getFirst()->getColour();
         edit.getUndoManager().beginNewTransaction ("Glue");
         for (auto c : clips) c->removeFromParent();
-        auto at = dynamic_cast<te::AudioTrack*> (&ct);
-        if (at == nullptr) return false;
         auto mc = at->insertMIDIClip (name, { start, end }, nullptr);
         if (mc == nullptr) return false;
         mc->setColour (col);
         auto startBeat = ts.toBeats (start).inBeats();
         for (auto& n : notes)
             mc->getSequence().addNote (n.pitch, te::BeatPosition::fromBeats (n.beat - startBeat), te::BeatDuration::fromBeats (jmax (0.01, n.len)), n.vel, 0, nullptr);
+        for (auto& e : ccs)
+            mc->getSequence().addControllerEvent (te::BeatPosition::fromBeats (e.beat - startBeat), e.type, e.value, e.meta, nullptr);
+        for (auto& [b, m] : sysex)
+            mc->getSequence().addSysExEvent (m, te::BeatPosition::fromBeats (b - startBeat), nullptr);
         project.getSelection().selectOnly (mc.get());
         return true;
     }
@@ -3556,7 +3599,10 @@ public:
         p.destFile = file;
         p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
         p.bitDepth = 32;
-        p.sampleRateForAudio = jmax (44100.0, project.engine.getDeviceManager().getSampleRate());
+        // the highest rate among the clips' files and the device: gluing never lowers the audio's sample rate
+        double rate = jmax (44100.0, project.engine.getDeviceManager().getSampleRate());
+        for (auto c : clips) rate = jmax (rate, c->getAudioFile().getSampleRate());
+        p.sampleRateForAudio = rate;
         p.time = { start, end };
         juce::BigInteger tracks; tracks.setBit (ct.getIndexInEditTrackList());
         p.tracksToDo = tracks;
@@ -3736,7 +3782,7 @@ public:
             PopupMenu beats;
             for (int i = 0; i < (int) AI::Gen::styles().size(); ++i)
                 beats.addItem (String (AI::Gen::styles()[(size_t) i].name) + "  (" + String (AI::Gen::styles()[(size_t) i].bpm) + " BPM feel)", [this, i] { aiBeat (i); });
-            m.addSubMenu ("Drum beat into the Channel Rack", beats);
+            m.addSubMenu ("Drum beat into the Step Rack", beats);
         }
         m.addItem ("Chord progression in the project key", [this] { aiChords(); });
         {
@@ -4656,7 +4702,7 @@ public:
             check (c != nullptr && tr.looping.get() && std::abs (tr.getLoopRange().getStart().inSeconds() - c->getPosition().getStart().inSeconds()) < 0.01
                    && std::abs (tr.getLoopRange().getEnd().inSeconds() - c->getPosition().getEnd().inSeconds()) < 0.01, "cycle to the selected clip");
         }
-        // 4. AI: song form on the arranger, beat into the Channel Rack
+        // 4. AI: song form on the arranger, beat into the Step Rack
         {
             auto msg = AI::Song::applyForm (e, 1);
             check (Arranger::list (e, false).isValid() && Arranger::list (e, false).getNumChildren() >= 5, "AI song form: " + msg);
@@ -4813,7 +4859,7 @@ public:
         // palette edits persist; Re-colour Tracks by Type is undoable
         {
             struct F { const char* file; const char* colour; };
-            const F files[] = { { "Kick_01", "Crimson" }, { "SNARE tight", "Crimson" }, { "hihat closed", "Amber" }, { "808 long", "Violet" },
+            const F files[] = { { "Kick_01", "Crimson" }, { "SNARE tight", "Crimson" }, { "hihat closed", "Teal" }, { "808 long", "Violet" },
                                 { "Lead Vox comp", "Pink" }, { "piano chords", "Blue" }, { "acoustic gtr", "Green" }, { "take_17", "" } };
             bool ok = true; String got;
             // (the test is about "By type" with the default palette, whatever this Mac's settings say)
@@ -5142,7 +5188,7 @@ public:
             check (rs.kind == "audio" && rl.kind == "drums" && kept,
                    "AI naming: a song stays unnamed (" + rs.why + "), a drum loop is '" + rl.kind + "', the song track keeps its name: " + String (kept ? "yes" : "NO"));
         }
-        // Flex Time leaves one marker per moved word: unneeded helper anchors are removed
+        // Word Stretch leaves one marker per moved word: unneeded helper anchors are removed
         {
             auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
             auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_flex").getChildFile ("words.wav");
@@ -5165,7 +5211,7 @@ public:
                     info = "idle click leaves " + String (afterIdle) + " (ends only), a moved word: " + String (moved) + " moved marker, " + String (wtm.getMarkers().size()) + " in all";
                 }
             t->state.getParent().removeChild (t->state, nullptr);
-            check (ok, "Flex Time: one marker per word (" + info + ")");
+            check (ok, "Word Stretch: one marker per word (" + info + ")");
         }
         // Option + mouse wheel up / down (as the OS sends it, through the window): the tracks get taller, also with
         // the pointer on a track header's volume slider (it must not turn the volume); left / right zooms in time
@@ -5303,7 +5349,7 @@ public:
             st.reset ("metronome.when"); st.reset ("loud.target");
             check (mig, "settings migration: old values kept in the new settings, backup made first");
         }
-        // Flex Time: three sung "words" (0.50 s, a late one at 1.10 s, 1.75 s); a click on the late one pulls it onto the beat,
+        // Word Stretch: three sung "words" (0.50 s, a late one at 1.10 s, 1.75 s); a click on the late one pulls it onto the beat,
         // the anchors at its neighbours keep the other two exactly where they were
         {
             auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_flex"); dir.createDirectory();
@@ -5375,7 +5421,7 @@ public:
             }
             bool ok = singleOk && onsets.size() == 3 && std::abs (onsets[0] - 0.50) < 0.012 && std::abs (onsets[1] - gridAt) < 0.02 && std::abs (onsets[2] - 1.75) < 0.012;
             String got; for (auto o : onsets) got << String (o, 3) << " ";
-            check (ok, "Flex Time: a late word goes onto the beat (" + String (gridAt, 3) + " s), the words around it stay (onsets " + got + "; transients " + found + ")");
+            check (ok, "Word Stretch: a late word goes onto the beat (" + String (gridAt, 3) + " s), the words around it stay (onsets " + got + "; transients " + found + ")");
             t->state.getParent().removeChild (t->state, nullptr);
         }
         // stretch marker on a late note: a burst that starts at 1.10 s, marker there -> it now starts on the grid at 1.00 s
@@ -6153,7 +6199,7 @@ public:
         auto offset = c->getPosition().getOffset().inSeconds();
         auto speed = jmax (0.001, c->getSpeedRatio());
         auto& edit = project.getEdit();
-        edit.getUndoManager().beginNewTransaction ("Chop to Channel Rack");
+        edit.getUndoManager().beginNewTransaction ("Chop to Step Rack");
         int made = 0;
         for (size_t i = 0; i < starts.size(); ++i)
         {
@@ -6167,11 +6213,11 @@ public:
             }
         }
         rack.refresh();
-        setStatus ("Chopped " + c->getName() + " into " + String (made) + " Channel Rack channels (F6)");
+        setStatus ("Chopped " + c->getName() + " into " + String (made) + " Step Rack channels (F6)");
     }
 
     //==============================================================================
-    // Smart Tempo: a recording played without a click sets the project tempo.
+    // Tempo Detect: a recording played without a click sets the project tempo.
     //  follow = false: one tempo for the song (the clip is moved so its first beat is on a bar)
     //  follow = true : a tempo point on every bar, so the grid follows the player's drift
     void smartTempo (bool follow)
@@ -6185,7 +6231,7 @@ public:
         if (hits.size() < 4) { setStatus ("Not enough hits in " + c->getName() + " to follow"); return; }
         auto& edit = project.getEdit();
         auto& ts = edit.tempoSequence;
-        edit.getUndoManager().beginNewTransaction ("Smart Tempo");
+        edit.getUndoManager().beginNewTransaction ("Tempo Detect");
         c->setAutoTempo (false);                       // the audio stays as played, the grid moves
         auto bpb = (double) ts.getTimeSig (0)->numerator.get();
         double period = 60.0 / info.bpm;
@@ -6227,7 +6273,7 @@ public:
                 ++points;
             }
         }
-        setStatus ("Smart Tempo: " + String (info.bpm, 2) + " BPM" + (follow ? ", " + String (points) + " tempo points follow the playing" : String()));
+        setStatus ("Tempo Detect: " + String (info.bpm, 2) + " BPM" + (follow ? ", " + String (points) + " tempo points follow the playing" : String()));
         arrange.repaint();
     }
 
@@ -6755,9 +6801,20 @@ public:
         for (auto t : te::getClipTracks (project.getEdit()))
         {
             if (rippleMode() == 1 && t != only) continue;
+            // on each track the clips after the gap move left by the gap - but never into a clip that stays (one
+            // spanning or starting inside the gap on another track): then only as far as the free space allows
+            double stays = -1.0e9, firstMoving = 1.0e9;
+            for (auto c : t->getClips())
+            {
+                const double st = c->getPosition().getStart().inSeconds();
+                if (st >= from - 1.0e-6) firstMoving = jmin (firstMoving, st);
+                else stays = jmax (stays, c->getPosition().getEnd().inSeconds());
+            }
+            const double shift = jlimit (0.0, amount, firstMoving - jmax (stays, from - amount));
+            if (shift <= 1.0e-9) continue;
             for (auto c : t->getClips())
                 if (c->getPosition().getStart().inSeconds() >= from - 1.0e-6)
-                    c->setStart (c->getPosition().getStart() - te::TimeDuration::fromSeconds (amount), false, true);
+                    c->setStart (c->getPosition().getStart() - te::TimeDuration::fromSeconds (shift), false, true);
         }
     }
 
@@ -6772,18 +6829,19 @@ public:
         for (auto c : clips) gaps.push_back ({ c->getTrack(), c->getPosition().getStart().inSeconds(), c->getPosition().getLength().inSeconds() });
         for (auto c : clips) c->removeFromParent();
         if (rippleMode() == 0) return;
-        std::sort (gaps.begin(), gaps.end(), [] (auto& a, auto& b) { return a.start > b.start; });   // right to left
-        for (auto& g : gaps)
+        if (rippleMode() == 2)
         {
-            // in "all tracks" mode the same gap must only be closed once
-            if (rippleMode() == 2 && &g != &gaps.front())
-            {
-                bool dup = false;
-                for (auto& o : gaps) { if (&o == &g) break; if (std::abs (o.start - g.start) < 1.0e-6 && std::abs (o.len - g.len) < 1.0e-6) dup = true; }
-                if (dup) continue;
-            }
-            rippleAfter (g.track, g.start + g.len, g.len);
+            // all tracks: the gaps are joined where they overlap (each stretch of time is closed once), right to left
+            std::sort (gaps.begin(), gaps.end(), [] (auto& a, auto& b) { return a.start < b.start; });
+            std::vector<std::pair<double, double>> spans;
+            for (auto& g : gaps)
+                if (! spans.empty() && g.start <= spans.back().second + 1.0e-6) spans.back().second = jmax (spans.back().second, g.start + g.len);
+                else spans.push_back ({ g.start, g.start + g.len });
+            for (auto it = spans.rbegin(); it != spans.rend(); ++it) rippleAfter (nullptr, it->second, it->second - it->first);
+            return;
         }
+        std::sort (gaps.begin(), gaps.end(), [] (auto& a, auto& b) { return a.start > b.start; });   // right to left
+        for (auto& g : gaps) rippleAfter (g.track, g.start + g.len, g.len);
     }
 
     void cutSelection()
@@ -7476,7 +7534,7 @@ public:
         add ("AI: 808 Line", "Track", [this] { aiBass (0); });
         add ("AI: Bass Line", "Track", [this] { aiBass (1); });
         add ("AI: Melody", "Track", [this] { aiMelody(); });
-        add ("Chop Sample to Channel Rack", "Item", [this] { chopToRack(); });
+        add ("Chop Sample to Step Rack", "Item", [this] { chopToRack(); });
         add ("Comp Takes...", "Item", [this] { showCompEditor(); });
         add ("Convert Audio to MIDI: Melody", "Item", [this] { audioToMidi (false); });
         add ("Convert Audio to MIDI: Drums", "Item", [this] { audioToMidi (true); });
@@ -7511,8 +7569,8 @@ public:
             }
             m.showMenuAsync ({});
         });
-        add ("Smart Tempo: Set Project Tempo from Clip", "Item", [this] { smartTempo (false); });
-        add ("Smart Tempo: Follow the Playing (tempo map)", "Item", [this] { smartTempo (true); });
+        add ("Tempo Detect: Set Project Tempo from Clip", "Item", [this] { smartTempo (false); });
+        add ("Tempo Detect: Follow the Playing (tempo map)", "Item", [this] { smartTempo (true); });
         add ("MIDI Learn (on/off)", "Track", [this] { toggleMidiLearn(); });
         add ("MIDI Controller Mappings...", "Track", [this] { showInWindow ("MIDI Controller Mappings", new MappingsPanel (project.getEdit()), this); });
         add ("Capture MIDI (keep what was just played)", "Record", [this] { captureMidi(); });
@@ -7550,6 +7608,14 @@ public:
     {
         using K = KeyPress;
         auto cmdK = ModifierKeys::commandModifier, sh = ModifierKeys::shiftModifier, alt = ModifierKeys::altModifier;
+        // Control as its own key: on the Mac it differs from Command; elsewhere Command IS Control, so the
+        // Control shortcuts take Control+Shift+Alt there (Ctrl+Z was both Undo and Insert Silence, Ctrl+A both
+        // Select All and Show Automation, ...)
+       #if JUCE_MAC
+        const int ctrlX = ModifierKeys::ctrlModifier;
+       #else
+        const int ctrlX = ModifierKeys::ctrlModifier | ModifierKeys::shiftModifier | ModifierKeys::altModifier;
+       #endif
         if (id >= extraBase && id - extraBase < (int) extras.size())
         {
             auto& x = extras[(size_t) (id - extraBase)];
@@ -7576,7 +7642,7 @@ public:
             case Cmd::backupNow:      info.setInfo ("Back Up Now", {}, "File", 0); break;
             case Cmd::about:          info.setInfo ("About Max Studio", {}, "Help", 0); break;
             case Cmd::shortcutSheet:  info.setInfo ("Keyboard Shortcuts", {}, "Help", 0); info.addDefaultKeypress ('/', cmdK); break;
-            case Cmd::scrollInPlay:   info.setInfo ("Scroll in Play", "While playing, the playhead stays in the middle and the song glides under it", "View", 0); info.addDefaultKeypress ('f', ModifierKeys::ctrlModifier | ModifierKeys::shiftModifier); info.setTicked (arrange.view.scrollInPlay); break;
+            case Cmd::scrollInPlay:   info.setInfo ("Scroll in Play", "While playing, the playhead stays in the middle and the song glides under it", "View", 0); info.addDefaultKeypress ('f', ctrlX | ModifierKeys::shiftModifier); info.setTicked (arrange.view.scrollInPlay); break;
             case Cmd::chordPads:      info.setInfo (String (juce::CharPointer_UTF8 ("Chord Pads & Keyboard\xe2\x80\xa6")), {}, "Window", 0); info.addDefaultKeypress ('k', alt); break;
             case Cmd::settings:       info.setInfo (String (juce::CharPointer_UTF8 ("Settings\xe2\x80\xa6")), {}, "Options", 0); info.addDefaultKeypress (',', cmdK); break;
             case Cmd::playStop:       info.setInfo ("Play / Stop", {}, "Transport", 0); info.addDefaultKeypress (K::spaceKey, 0); break;
@@ -7588,9 +7654,9 @@ public:
             case Cmd::prevMarker:     info.setInfo ("Go to Previous Marker", {}, "Transport", 0); info.addDefaultKeypress (',', alt); break;
             case Cmd::nextMarker:     info.setInfo ("Go to Next Marker", {}, "Transport", 0); info.addDefaultKeypress ('.', alt); break;
             case Cmd::cutSection:     info.setInfo ("Cut Section Between Locators", "Removes the loop range from every track (markers and later clips move left)", "Edit", 0);
-                                      info.addDefaultKeypress ('x', cmdK | ModifierKeys::ctrlModifier); break;
+                                      info.addDefaultKeypress ('x', cmdK | ctrlX); break;
             case Cmd::insertSilence:  info.setInfo ("Insert Silence Between Locators", "Pushes everything from the loop start to the right by the loop length", "Edit", 0);
-                                      info.addDefaultKeypress ('z', cmdK | ModifierKeys::ctrlModifier); break;
+                                      info.addDefaultKeypress ('z', cmdK | ctrlX); break;
             case Cmd::toggleLoop:     info.setInfo ("Toggle Loop", {}, "Transport", 0); info.addDefaultKeypress ('l', cmdK | alt); info.setTicked (project.getEditPtr() != nullptr && project.getEdit().getTransport().looping.get()); break;
             case Cmd::toggleMaster:   info.setInfo ("Show / Hide Master", "Hides the master channel (e.g. while its analyser is shown on another device)", "View", 0); info.addDefaultKeypress (KeyPress::F4Key, 0); info.setTicked (masterVisible); break;
             case Cmd::prevClip:       info.setInfo ("Select Previous Clip", "The clip before the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::leftKey, 0); break;
@@ -7602,12 +7668,12 @@ public:
             case Cmd::tapTempo:       info.setInfo ("Tap Tempo", {}, "Transport", 0); info.addDefaultKeypress ('t', cmdK | alt | sh); break;
             case Cmd::showMixer:      info.setInfo ("Mixer", {}, "Window", 0); info.addDefaultKeypress (K::F3Key, 0); info.setTicked (mixerVisible); break;
             case Cmd::showBrowser:    info.setInfo ("Media Browser", {}, "Window", 0); info.addDefaultKeypress (K::F5Key, 0); info.setTicked (browserVisible); break;
-            case Cmd::showRack:       info.setInfo ("Channel Rack", {}, "Window", 0); info.addDefaultKeypress (K::F6Key, 0); info.setTicked (rackVisible); break;
+            case Cmd::showRack:       info.setInfo ("Step Rack", {}, "Window", 0); info.addDefaultKeypress (K::F6Key, 0); info.setTicked (rackVisible); break;
             case Cmd::toggleInspector: info.setInfo ("Inspector", {}, "View", 0); info.addDefaultKeypress ('i', 0); info.setTicked (inspectorVisible); break;
             case Cmd::toggleLibrary:   info.setInfo ("Library", {}, "View", 0); info.addDefaultKeypress ('y', 0); info.setTicked (browserVisible); break;
             case Cmd::toggleQuickHelp: info.setInfo ("Quick Help", {}, "Help", 0); info.addDefaultKeypress ('/', sh); info.setTicked (tooltips != nullptr); break;
-            case Cmd::toggleToolbar:   info.setInfo ("Toolbar", {}, "View", 0); info.addDefaultKeypress ('t', ModifierKeys::ctrlModifier); info.setTicked (toolbarVisible); break;
-            case Cmd::toggleSmart:     info.setInfo ("Smart Controls", {}, "View", 0); info.addDefaultKeypress ('b', 0); info.setTicked (smartVisible); break;
+            case Cmd::toggleToolbar:   info.setInfo ("Toolbar", {}, "View", 0); info.addDefaultKeypress ('t', ctrlX); info.setTicked (toolbarVisible); break;
+            case Cmd::toggleSmart:     info.setInfo ("Quick Controls", {}, "View", 0); info.addDefaultKeypress ('b', 0); info.setTicked (smartVisible); break;
             case Cmd::showEditors:     info.setInfo ("Editors", {}, "View", 0); break;
             case Cmd::loopToMarquee:  info.setInfo ("Set Loop to Marquee Selection", {}, "Edit", 0); info.addDefaultKeypress ('u', cmdK); break;
             case Cmd::takeVol:   info.setInfo ("Show Take Volume Envelope", {}, "Item", 0); break;
@@ -7648,14 +7714,14 @@ public:
             case Cmd::toggleMonoStereo: info.setInfo ("Mono / Stereo (two clips selected: merge to stereo)", {}, "Edit", 0); break;
             case Cmd::takeReset: info.setInfo ("Reset Take Envelopes", {}, "Item", 0); break;
             case Cmd::nextTake:         info.setInfo ("Next Take", {}, "Item", 0); info.addDefaultKeypress ('t', ModifierKeys::shiftModifier); break;
-            case Cmd::prevTake:         info.setInfo ("Previous Take", {}, "Item", 0); info.addDefaultKeypress ('t', ModifierKeys::shiftModifier | ModifierKeys::ctrlModifier); break;
+            case Cmd::prevTake:         info.setInfo ("Previous Take", {}, "Item", 0); info.addDefaultKeypress ('t', ModifierKeys::shiftModifier | ctrlX); break;
             case Cmd::explodeTakes:     info.setInfo ("Explode Takes to New Tracks", {}, "Item", 0); break;
             case Cmd::showRouting:      info.setInfo (String (juce::CharPointer_UTF8 ("Routing Matrix\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('r', ModifierKeys::altModifier); break;
             case Cmd::toggleTempoTrack: info.setInfo ("Tempo & Signature Track", {}, "View", 0); info.addDefaultKeypress ('g', ModifierKeys::altModifier); info.setTicked (arrange.showTempo); break;
-            case Cmd::toggleAutomation: info.setInfo ("Show Automation", {}, "Track", 0); info.addDefaultKeypress ('a', ModifierKeys::ctrlModifier); info.setTicked (project.selectedTrack != nullptr && Automation::isShown (*project.selectedTrack)); break;
+            case Cmd::toggleAutomation: info.setInfo ("Show Automation", {}, "Track", 0); info.addDefaultKeypress ('a', ctrlX); info.setTicked (project.selectedTrack != nullptr && Automation::isShown (*project.selectedTrack)); break;
             case Cmd::showPiano:      info.setInfo ("Piano Roll", {}, "Window", 0); info.addDefaultKeypress (K::F7Key, 0); break;
             case Cmd::showArrange:    info.setInfo ("Arrange", {}, "Window", 0); break;
-            case Cmd::quickFx:        info.setInfo (String (juce::CharPointer_UTF8 ("Quick FX\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('f', ModifierKeys::ctrlModifier); break;
+            case Cmd::quickFx:        info.setInfo (String (juce::CharPointer_UTF8 ("Quick FX\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('f', ctrlX); break;
             case Cmd::addTrack:       info.setInfo (String (juce::CharPointer_UTF8 ("New Track\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress (K::insertKey, 0); break;
             case Cmd::addAudioTrack:  info.setInfo ("New Audio Track", {}, "Track", 0); info.addDefaultKeypress ('a', cmdK | alt); break;
             case Cmd::addMidiTrack:   info.setInfo ("New Instrument Track", {}, "Track", 0); info.addDefaultKeypress ('s', cmdK | alt); break;
@@ -7670,7 +7736,7 @@ public:
             case Cmd::glue:           info.setInfo ("Glue Items", "Joins the selected clips on a track into one (audio is rendered, MIDI notes are merged)", "Item", 0); info.addDefaultKeypress ('j', ModifierKeys::commandModifier); break;
             case Cmd::duplicate:      info.setInfo ("Duplicate", {}, "Item", 0); info.addDefaultKeypress ('d', cmdK); break;
             case Cmd::itemProps:      info.setInfo (String (juce::CharPointer_UTF8 ("Item Properties\xe2\x80\xa6")), {}, "Item", 0); info.addDefaultKeypress (K::F1Key, 0); break;
-            case Cmd::tempoMatch:     info.setInfo (String (juce::CharPointer_UTF8 ("Tempo Match\xe2\x80\xa6")), {}, "Item", 0); info.addDefaultKeypress ('7', cmdK | alt | sh | ModifierKeys::ctrlModifier); break;
+            case Cmd::tempoMatch:     info.setInfo (String (juce::CharPointer_UTF8 ("Tempo Match\xe2\x80\xa6")), {}, "Item", 0); info.addDefaultKeypress ('7', cmdK | alt | sh | ctrlX); break;
             case Cmd::externalEdit:   info.setInfo (ExternalEditors::name (0).isEmpty() ? String ("Open in External Editor") : "Open in " + ExternalEditors::name (0), {}, "Item", 0); info.addDefaultKeypress ('e', cmdK | alt | sh); break;
             case Cmd::undo:           info.setInfo ("Undo", {}, "Edit", 0); info.addDefaultKeypress ('z', cmdK); break;
             case Cmd::redo:           info.setInfo ("Redo", {}, "Edit", 0); info.addDefaultKeypress ('z', cmdK | sh); break;
@@ -7678,8 +7744,8 @@ public:
             case Cmd::selectAll:      info.setInfo ("Select All", {}, "Edit", 0); info.addDefaultKeypress ('a', cmdK); break;
             case Cmd::zoomFit:        info.setInfo ("Zoom to Project", {}, "View", 0); info.addDefaultKeypress ('f', sh); break;
             case Cmd::zoomSelection:  info.setInfo ("Zoom to Selection", "The selected clips (or the marquee / loop range) fill the window; again = back", "View", 0); info.addDefaultKeypress ('z', 0); break;
-            case Cmd::unsoloAll:      info.setInfo ("Unsolo All Tracks", {}, "Track", 0); info.addDefaultKeypress ('s', cmdK | alt | ModifierKeys::ctrlModifier); break;
-            case Cmd::unmuteAll:      info.setInfo ("Unmute All Tracks", {}, "Track", 0); info.addDefaultKeypress ('m', cmdK | alt | ModifierKeys::ctrlModifier); break;
+            case Cmd::unsoloAll:      info.setInfo ("Unsolo All Tracks", {}, "Track", 0); info.addDefaultKeypress ('s', cmdK | alt | ctrlX); break;
+            case Cmd::unmuteAll:      info.setInfo ("Unmute All Tracks", {}, "Track", 0); info.addDefaultKeypress ('m', cmdK | alt | ctrlX); break;
             case Cmd::selectFollowing: info.setInfo ("Select All Following", "Every clip from the playhead on (on the selected track, or all tracks when none is selected)", "Edit", 0);
                                       info.addDefaultKeypress ('f', alt | sh); break;
             case Cmd::zoomIn:         info.setInfo ("Zoom In", {}, "View", 0); info.addDefaultKeypress ('h', 0); info.addDefaultKeypress (K::rightKey, cmdK); break;
@@ -7698,7 +7764,7 @@ public:
             case Cmd::grid1_128:      info.setInfo ("Grid 1/128", {}, "Options", 0); info.addDefaultKeypress ('7', 0); info.setTicked (std::abs (arrange.view.gridBeats - 0.03125) < 1e-6); break;
             case Cmd::toggleTheme:    info.setInfo ("Switch Theme", {}, "View", 0); info.addDefaultKeypress ('t', cmdK | alt); break;
             case Cmd::addMarker:      info.setInfo ("Insert Marker", {}, "Insert", 0); info.addDefaultKeypress ('m', cmdK | alt); break;
-            case Cmd::quickActions:   info.setInfo (String (juce::CharPointer_UTF8 ("Quick Actions\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('q', ModifierKeys::ctrlModifier); break;
+            case Cmd::quickActions:   info.setInfo (String (juce::CharPointer_UTF8 ("Quick Actions\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('q', ctrlX); break;
             case Cmd::nextGridLine:   info.setInfo ("Move Cursor to Next Grid Line", {}, "Transport", 0); info.addDefaultKeypress ('=', 0); info.addDefaultKeypress ('+', sh); info.addDefaultKeypress (K::numberPadAdd, 0); break;
             case Cmd::prevGridLine:   info.setInfo ("Move Cursor to Previous Grid Line", {}, "Transport", 0); info.addDefaultKeypress ('-', 0); info.addDefaultKeypress (K::numberPadSubtract, 0); break;
             case Cmd::editInMelodyne: info.setInfo ("Edit in Melodyne (ARA)", {}, "Item", 0); info.addDefaultKeypress ('m', cmdK); break;
@@ -7709,10 +7775,28 @@ public:
             case Cmd::saveTrackTemplate: info.setInfo (String (juce::CharPointer_UTF8 ("Save Track as Template\xe2\x80\xa6")), "The selected track with its plugins, sends and settings (no clips)", "Track", 0); break;
             case Cmd::findTrack:      info.setInfo (String (juce::CharPointer_UTF8 ("Find Track\xe2\x80\xa6")), "Type part of a name: the track is selected and shown", "Track", 0); info.addDefaultKeypress ('f', cmdK | alt); break;
             case Cmd::bounceInPlace:  info.setInfo ("Bounce in Place", "The selected clips (or track) with its plugins become audio on a new track; the original is muted", "Item", 0); info.addDefaultKeypress ('b', cmdK | alt); break;
-            case Cmd::toggleFlex:     info.setInfo ("Flex Time (stretch markers on the waveform)", "Click a word on the waveform and drag it onto the beat: only that part stretches", "Item", 0);
+            case Cmd::toggleFlex:     info.setInfo ("Word Stretch (stretch markers on the waveform)", "Click a word on the waveform and drag it onto the beat: only that part stretches", "Item", 0);
                                       info.setTicked (Settings::get().getBoolValue ("flexView", false)); info.addDefaultKeypress ('f', ModifierKeys::commandModifier); break;
             case Cmd::monoMaster:     info.setInfo ("Master Mono", {}, "Options", 0); info.addDefaultKeypress ('m', sh); info.setTicked (MonitorPlugin::mono.load()); break;
             default: break;
+        }
+        // greyed when there is nothing for them to act on (menus and the toolbar ask here each time they show)
+        if (project.hasEdit())
+        {
+            auto& um = project.getEdit().getUndoManager();
+            const bool clipsSelected = ! project.getSelection().getItemsOfType<te::Clip>().isEmpty();
+            switch (id)
+            {
+                case Cmd::undo:          info.setActive (um.canUndo()); break;
+                case Cmd::redo:          info.setActive (um.canRedo()); break;
+                case Cmd::split:         info.setActive (clipsSelected || project.selectedTrack != nullptr); break;
+                case Cmd::muteItem: case Cmd::glue: case Cmd::duplicate: case Cmd::itemProps:
+                case Cmd::tempoMatch: case Cmd::externalEdit:
+                                         info.setActive (clipsSelected); break;
+                case Cmd::editInMelodyne: case Cmd::removeMelodyne: case Cmd::detectChords:
+                                         info.setActive (! project.getSelection().getItemsOfType<te::WaveAudioClip>().isEmpty()); break;
+                default: break;
+            }
         }
     }
 
@@ -7939,6 +8023,7 @@ public:
                 if (targets.isEmpty())
                     if (auto ct = dynamic_cast<te::ClipTrack*> (project.selectedTrack.get()))
                         for (auto c : ct->getClips()) if (c->getPosition().time.contains (pos)) targets.add (c);
+                if (! targets.isEmpty()) SplitHold::begin (e);
                 for (auto c : targets)
                     if (auto ct = dynamic_cast<te::ClipTrack*> (c->getTrack()))
                         if (c->getPosition().time.contains (pos)) ct->splitClip (*c, pos);
@@ -7963,7 +8048,9 @@ public:
                     startB = jmin (startB, ts.toBeats (c->getPosition().getStart()).inBeats());
                     endB = jmax (endB, ts.toBeats (c->getPosition().getEnd()).inBeats());
                 }
-                auto bpb = (double) ts.getTimeSig (0)->numerator.get() * 4.0 / ts.getTimeSig (0)->denominator.get();
+                // the bar where the selection starts (not the song's first time signature)
+                auto& sig = ts.getTimeSigAt (ts.toTime (te::BeatPosition::fromBeats (startB)));
+                auto bpb = (double) jmax (1, sig.numerator.get()) * 4.0 / jmax (1, sig.denominator.get());
                 auto len = endB - startB;
                 // whole bars; shorter than a bar -> the next half / quarter bar that fits
                 double step = std::ceil (len / bpb - 1.0e-6) * bpb;
@@ -8060,7 +8147,7 @@ public:
             {
                 auto on = ! Settings::get().getBoolValue ("flexView", false);
                 Prefs::S().set ("flexView", on);
-                setStatus (on ? "Flex Time on: click a word in the waveform and drag it onto the beat (Shift = off the grid, double-click a marker = remove)" : "Flex Time off");
+                setStatus (on ? "Word Stretch on: click a word in the waveform and drag it onto the beat (Shift = off the grid, double-click a marker = remove)" : "Word Stretch off");
                 arrange.repaintClips();
                 arrange.syncFlexButton();
                 commands.commandStatusChanged();
@@ -8223,6 +8310,7 @@ public:
 
     PopupMenu legacyMenu (int index)
     {
+        bool anyAudio = false;
         PopupMenu m;
         auto add = [&] (int id) { m.addCommandItem (&commands, id); };
         switch (index)
@@ -8294,6 +8382,11 @@ public:
                     pd.addSubMenu ("Blocked plugins (crashed while scanning)", blm);
                     m.addSubMenu ("Plugin diagnostics", pd);
                 }
+               #if ! JUCE_MAC
+                // (the Mac has Quit in the application menu; elsewhere it belongs at the end of File)
+                m.addSeparator();
+                m.addItem ("Quit", [] { JUCEApplication::getInstance()->systemRequestedQuit(); });
+               #endif
                 break;
             }
             case 1: add (Cmd::undo); add (Cmd::redo); add (Cmd::undoHistory); m.addSeparator(); add (Cmd::cut); add (Cmd::copy); add (Cmd::paste); m.addSeparator(); add (Cmd::selectAll); add (Cmd::selectFollowing); add (Cmd::loopToMarquee); add (Cmd::cycleToSelection); add (Cmd::cutSection); add (Cmd::insertSilence); add (Cmd::split); add (Cmd::duplicate); add (Cmd::deleteItems); m.addSeparator(); add (Cmd::toggleMonoStereo);
@@ -8321,6 +8414,8 @@ public:
                     m.addSeparator(); m.addItem ("Re-colour Tracks by Type", [] { if (Prefs::ctx().recolour) Prefs::ctx().recolour(); }); break;
             case 4: add (Cmd::itemProps); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::bounceInPlace); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
                 m.addSeparator();
+                // the audio-only entries are greyed unless an audio clip is selected (a MIDI clip offered them all)
+                anyAudio = ! project.getSelection().getItemsOfType<te::WaveAudioClip>().isEmpty();
                 {
                     PopupMenu q;
                     for (auto pct : { 100, 75, 50, 25 })
@@ -8338,7 +8433,7 @@ public:
                         forSelectedAudio ([this] (te::WaveAudioClip& c) { Tools::quantizeAudio (c, arrange.view.gridBeats, 1.0f, 0.85f); }, "Audio quantize");
                         transientCache.clear();
                     });
-                    m.addSubMenu ("Audio quantize (Beat Detective)", q);
+                    m.addSubMenu ("Audio quantize (transients)", q, anyAudio);
                 }
                 add (Cmd::detectChords);
                 add (Cmd::editInMelodyne); add (Cmd::removeMelodyne);
@@ -8349,26 +8444,26 @@ public:
                         gp.addCommandItem (&commands, id);
                     m.addSubMenu ("Clip gain & pitch", gp);
                 }
-                m.addItem ("Strip silence (selected audio clips)", [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::stripSilence (c); }, "Strip silence"); });
-                m.addItem ("Normalize clip gain (peak -1 dB)", [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -1.0f, false); }, "Normalize"); });
-                m.addItem ("Chop sample to Channel Rack (one channel per hit)", [this] { chopToRack(); });
+                m.addItem ("Strip silence (selected audio clips)", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::stripSilence (c); }, "Strip silence"); });
+                m.addItem ("Normalize clip gain (peak -1 dB)", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -1.0f, false); }, "Normalize"); });
+                m.addItem ("Chop sample to Step Rack (one channel per hit)", anyAudio, false, [this] { chopToRack(); });
                 {
                     PopupMenu am;
                     am.addItem ("Melody (vocal, bass, lead line)", [this] { audioToMidi (false); });
                     am.addItem ("Drums (kick, snare, hi-hat)", [this] { audioToMidi (true); });
                     am.addItem ("Polyphonic (piano, guitar, chords)", NeuralModels::haveNotes(), false, [this] { audioToMidi (2); });
-                    m.addSubMenu ("Convert audio to MIDI", am);
+                    m.addSubMenu ("Convert audio to MIDI", am, anyAudio);
                 }
-                m.addItem (String (juce::CharPointer_UTF8 ("Stem Splitter: vocals, drums, bass, other\xe2\x80\xa6")), [this] { stemSplit(); });
-                m.addItem (String (juce::CharPointer_UTF8 ("Comp takes\xe2\x80\xa6")), [this] { showCompEditor(); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Stem Splitter: vocals, drums, bass, other\xe2\x80\xa6")), anyAudio, false, [this] { stemSplit(); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Comp takes\xe2\x80\xa6")), anyAudio, false, [this] { showCompEditor(); });
                 {
                     PopupMenu st;
                     st.addItem ("Set the project tempo from the selected clip", [this] { smartTempo (false); });
                     st.addItem ("Follow the playing (a tempo point every bar)", [this] { smartTempo (true); });
-                    m.addSubMenu ("Smart Tempo (recorded without a click)", st);
+                    m.addSubMenu ("Tempo Detect (recorded without a click)", st, anyAudio);
                 }
                 m.addItem (String (juce::CharPointer_UTF8 ("Add Clip FX\xe2\x80\xa6")), [this] { for (auto c : project.getSelection().getItemsOfType<te::AudioClipBase>()) { showClipFxSearch (*c); break; } });
-                m.addItem ("Gain staging: clip RMS to -18 dBFS", [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -18.0f, true); }, "Gain staging"); });
+                m.addItem ("Gain staging: clip RMS to -18 dBFS", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -18.0f, true); }, "Gain staging"); });
                 break;
             case 5: add (Cmd::quickFx); add (Cmd::muteTrack); add (Cmd::soloTrack); add (Cmd::unmuteAll); add (Cmd::unsoloAll); add (Cmd::prevTrack); add (Cmd::nextTrack); add (Cmd::deleteTracks); m.addSeparator(); add (Cmd::toggleAutomation); add (Cmd::automateLastTouched); add (Cmd::trackColour); add (Cmd::showRouting);
                 m.addSeparator();
@@ -8467,7 +8562,7 @@ public:
         add ("Item: Split items at edit cursor (no change selection)", Cmd::split); add ("#40757", Cmd::split);
         add ("Edit: Undo", Cmd::undo);                           add ("#40029", Cmd::undo);
         add ("Edit: Undo History", Cmd::undoHistory);
-        add ("Item: Flex Time (stretch markers on the waveform)", Cmd::toggleFlex);
+        add ("Item: Word Stretch (stretch markers on the waveform)", Cmd::toggleFlex);
         add ("Edit: Redo", Cmd::redo);                           add ("#40030", Cmd::redo);
         add ("File: Save project", Cmd::save);                   add ("#40026", Cmd::save);
         add ("File: Save project as...", Cmd::saveAs);           add ("#40022", Cmd::saveAs);
@@ -8790,13 +8885,19 @@ public:
         setMenuBar (mc);
        #endif
         setResizable (true, true);
-        setResizeLimits (1100, 700, 10000, 10000);
+        setResizeLimits (1280, 760, 10000, 10000);     // (smaller broke the top bar and the master panel)
         auto* disp = Desktop::getInstance().getDisplays().getPrimaryDisplay();
         auto ua = disp != nullptr ? disp->userArea : Rectangle<int> (0, 0, 1700, 1050);
         // the size and place it had last time (on a screen that is still there); the first time: the whole screen
         auto saved = Settings::get().getValue ("mainWindowState");
         const bool testMode = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty();
-        if (testMode) centreWithSize (jmin (1700, ua.getWidth()), jmin (1050, ua.getHeight()));
+        if (testMode)
+        {
+            // (screenshots at a given window size: MAXSTUDIO_WINSIZE=1280x760)
+            auto ws = SystemStats::getEnvironmentVariable ("MAXSTUDIO_WINSIZE", {});
+            if (ws.containsChar ('x')) centreWithSize (ws.upToFirstOccurrenceOf ("x", false, false).getIntValue(), ws.fromFirstOccurrenceOf ("x", false, false).getIntValue());
+            else centreWithSize (jmin (1700, ua.getWidth()), jmin (1050, ua.getHeight()));
+        }
         else if (saved.isEmpty() || ! restoreWindowStateFromString (saved)) setBounds (ua);
         trackState = ! testMode;
         setVisible (true);

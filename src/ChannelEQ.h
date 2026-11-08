@@ -968,29 +968,7 @@ public:
     // A / B: two settings to compare; switching keeps the other one
     void switchAB (int slot)
     {
-        const int cur = (int) state.getProperty ("abSlot", 0);
-        if (slot == cur) return;
-        auto snapshot = [this]
-        {
-            DynamicObject::Ptr o = new DynamicObject();
-            for (int i = 0; i < state.getNumProperties(); ++i)
-            {
-                auto id = state.getPropertyName (i);
-                if (id.toString().startsWith ("ab") || id.toString() == "presetName" || id.toString() == "analyzerMode") continue;
-                o->setProperty (id, state.getProperty (id));
-            }
-            return JSON::toString (var (o.get()), true);
-        };
-        state.setProperty (cur == 0 ? "abA" : "abB", snapshot(), nullptr);
-        auto other = JSON::parse (state.getProperty (slot == 0 ? "abA" : "abB").toString());
-        if (auto* obj = other.getDynamicObject())
-        {
-            edit.getUndoManager().beginNewTransaction ("Max EQ A / B");
-            for (int b = 0; b < ChannelEQ::numBands; ++b) values[(size_t) b].used = false;
-            for (auto& nv : obj->getProperties()) state.setProperty (nv.name, nv.value, getUndoManager());
-            for (auto p : getAutomatableParameters()) p->updateFromAttachedValue();
-        }
-        state.setProperty ("abSlot", slot, nullptr);
+        MaxAB::switchTo (*this, slot, { "analyzerMode" }, [this] { for (int b = 0; b < ChannelEQ::numBands; ++b) values[(size_t) b].used = false; });
     }
     AbstractFifo fifo { 1 << 15 };
     std::vector<float> fifoData = std::vector<float> ((size_t) (1 << 15));
@@ -1409,7 +1387,7 @@ public:
                 g.drawText (String (b + 1), Rectangle<float> (rad * 2, rad * 2).withCentre (pt), Justification::centred, false);
                 if (plugin.soloBand.load() == b)
                 {
-                    g.setColour (Colour (0xffffd23f)); g.drawEllipse (Rectangle<float> (rad * 2 + 18, rad * 2 + 18).withCentre (pt), 1.5f);
+                    g.setColour (Colours::white); g.drawEllipse (Rectangle<float> (rad * 2 + 18, rad * 2 + 18).withCentre (pt), 1.5f);
                 }
             }
             // the picked band's bar, over its point
@@ -1699,6 +1677,7 @@ public:
         te::AutomatableParameter* prm = knobAt (e.position);
         if (prm == nullptr && graph.contains (e.getPosition()) && selected >= 0) prm = plugin.params[(size_t) selected].q.get();
         if (prm == nullptr) return;
+        MaxWheel::step (plugin.edit.getUndoManager(), prm, "Max EQ " + prm->getParameterName());
         wheelParam = prm; wheelUntil = Time::getMillisecondCounterHiRes() + 600.0;
         const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
         prm->setNormalisedParameter (jlimit (0.0f, 1.0f, prm->getCurrentNormalisedValue() + step), sendNotification);

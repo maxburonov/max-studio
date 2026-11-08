@@ -974,8 +974,8 @@ private:
                 auto v = jlimit (0.0f, 1.0f, (snap.db[(size_t) i] + 96.0f) / 90.0f);
                 Colour c = v < 0.25f ? Colour (0xff121212).interpolatedWith (Colour (0xff23408e), v / 0.25f)
                          : v < 0.5f ? Colour (0xff23408e).interpolatedWith (Colour (0xff2db7a0), (v - 0.25f) / 0.25f)
-                         : v < 0.75f ? Colour (0xff2db7a0).interpolatedWith (Colour (0xffffd166), (v - 0.5f) / 0.25f)
-                         : Colour (0xffffd166).interpolatedWith (Colours::white, (v - 0.75f) / 0.25f);
+                         : v < 0.75f ? Colour (0xff2db7a0).interpolatedWith (Colour (0xffff7a2e), (v - 0.5f) / 0.25f)
+                         : Colour (0xffff7a2e).interpolatedWith (Colours::white, (v - 0.75f) / 0.25f);
                 spectrogram.setPixelAt (w - 1, y, c);
             }
         }

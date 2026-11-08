@@ -191,7 +191,7 @@ public:
             {
                 auto x = markerX (i);
                 bool moved = std::abs (ms[i]->warpTime.inSeconds() - ms[i]->sourceTime.inSeconds()) > 0.001;
-                auto mc = Colour (0xfff5c451).withAlpha (moved ? 1.0f : 0.6f);
+                auto mc = Colour (0xffff7a2e).withAlpha (moved ? 1.0f : 0.6f);
                 if (i == dragMarker || i == hoverMarker) mc = mc.brighter (0.3f);
                 g.setColour (mc.withAlpha (0.45f)); g.fillRect (x - 0.5f, clipRect.getY(), 1.5f, clipRect.getHeight());
                 Path p; p.addTriangle (x - 6.0f, clipRect.getY(), x + 6.0f, clipRect.getY(), x, clipRect.getY() + 9.0f);

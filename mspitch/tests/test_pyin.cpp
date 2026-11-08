@@ -57,3 +57,24 @@ TEST_CASE ("silence and noise are unvoiced", "[pyin]")
     for (auto& f : mspitch::PYin().analyse (sig).frames) { ++total; if (f.voiced) ++voiced; }
     CHECK ((double) voiced / total < 0.05);
 }
+
+// Timing: on a glide the analysed F0 must sit on the frame's own time, not half a period later (tester finding,
+// 2026-11-08). Method: a sine gliding 110 -> 440 Hz exponentially over 2 s; the mean signed cent error over the
+// voiced middle of the glide shows a lag as a positive bias (the F0 measured is the one from later in the glide).
+// Measured 2026-11-08: +2.92 cents before the fix, +0.08 after.
+TEST_CASE ("pYIN timing: no half-period lag on a glide", "[pyin]")
+{
+    const double sr = 48000, dur = 2.0, f1 = 110, f2 = 440;
+    mspitch::Signal sig; sig.sampleRate = sr; sig.samples.resize ((size_t) (sr * dur));
+    double ph = 0;
+    auto fAt = [&] (double t) { return f1 * std::pow (f2 / f1, t / dur); };
+    for (size_t i = 0; i < sig.samples.size(); ++i) { ph += 2 * 3.14159265358979 * fAt ((double) i / sr) / sr; sig.samples[i] = (float) (0.5 * std::sin (ph)); }
+    auto tr = mspitch::PYin().analyse (sig);
+    double sum = 0; int n = 0;
+    for (auto& f : tr.frames)
+        if (f.time > 0.3 && f.time < 1.7 && f.hz > 0) { sum += 1200 * std::log2 (f.hz / fAt (f.time)); ++n; }
+    REQUIRE (n > 100);
+    const double bias = sum / n;
+    std::printf ("pYIN glide bias: %.2f cents over %d frames\n", bias, n);
+    CHECK (std::abs (bias) < 1.0);
+}

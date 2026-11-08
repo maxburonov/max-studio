@@ -377,6 +377,18 @@ namespace NeuralModels
         AudioBuffer<float> buf (2, (int) sn);
         r->read (&buf, 0, (int) sn, s0, true, true);
         if (r->numChannels < 2) buf.copyFrom (1, 0, buf, 0, 0, (int) sn);
+        // going down in rate (e.g. 48 kHz to 22.05 kHz): a 4th-order low-pass under the new Nyquist first,
+        // else everything above it folds back as aliases (linear interpolation alone does not filter)
+        if (step > 1.0001)
+        {
+            const double fc = 0.45 * sr / step;
+            for (int c = 0; c < 2; ++c)
+                for (double q : { 0.5412, 1.3066 })
+                {
+                    IIRFilter flt; flt.setCoefficients (IIRCoefficients::makeLowPass (sr, fc, q));
+                    flt.processSamples (buf.getWritePointer (c), (int) sn);
+                }
+        }
         const auto n = (size_t) ((double) (sn - 1) / step);
         L.resize (n); R.resize (n);
         auto* a = buf.getReadPointer (0); auto* b = buf.getReadPointer (1);

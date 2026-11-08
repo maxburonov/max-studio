@@ -66,9 +66,9 @@ public:
         setOpaque (true);
         for (auto* b : { &scaleBox, &rootBox, &chanBox }) { addAndMakeVisible (*b); b->setColour (ComboBox::backgroundColourId, PitchLook::band()); }
         scaleBox.addItem ("12-TET", 1);
-        scaleBox.addItem (String (CharPointer_UTF8 ("Namuna: chorak tonlar (placeholder)")), 2);
+        scaleBox.addItem (String ("Example: quarter tones (placeholder)"), 2);
         scaleBox.addSeparator();
-        scaleBox.addItem (String (CharPointer_UTF8 ("Scale yuklash (JSON)\xe2\x80\xa6")), 10);
+        scaleBox.addItem (String (CharPointer_UTF8 ("Load scale (JSON)\xe2\x80\xa6")), 10);
         scaleBox.setTooltip ("Scale / maqom: the note centres drawn as violet lines (any cents). Placeholder profiles are only examples");
         scaleBox.onChange = [this] { scaleChosen(); };
         static const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
@@ -896,7 +896,7 @@ private:
             auto m = scale.nearest (edits.editedCentre (n, scale));
             if (m.degree >= 0 && std::abs (m.deviation) > 8.0 && n.confidence > 0.3)
             {
-                g.setColour (std::abs (m.deviation) > 25.0 ? Colour (0xffff7a6e) : Colour (0xfff2b33d));
+                g.setColour (std::abs (m.deviation) > 25.0 ? Colour (0xffff7a6e) : Colour (0xffff7a2e));
                 g.fillEllipse (Rectangle<float> (6.0f, 6.0f).withCentre ({ r.getRight() - rad * 0.6f, r.getY() + 3.5f }));
                 if (r.getWidth() > 24 || hot)
                 {
@@ -1031,7 +1031,7 @@ private:
         drawListen (g);
         g.setFont (FontOptions (UI::fs (11.0f)));
         String s;
-        if (scale.placeholder) { g.setColour (Colour (0xfff2b33d)); g.drawText (String (CharPointer_UTF8 ("namuna \xe2\x80\x94 tasdiqlanmagan qiymatlar")), bar.removeFromLeft (220), Justification::centredLeft, false); }
+        if (scale.placeholder) { g.setColour (Colour (0xffff7a2e)); g.drawText (String (CharPointer_UTF8 ("example \xe2\x80\x94 unconfirmed values")), bar.removeFromLeft (220), Justification::centredLeft, false); }
         if (job != nullptr && job->done && ! job->failed)
             s << (job->maxf0 ? "F0: pYIN + MaxF0  " : "F0: pYIN  ") << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String (job->track.hopSeconds * 1000.0, 0) << " ms  "
               << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String ((int) job->track.frames.size()) << " frames  "
@@ -1110,7 +1110,7 @@ private:
     String joinLabel (int i) const
     {
         const auto& j = joins[(size_t) i];
-        return String (CharPointer_UTF8 ("O\xe2\x80\x99tish ")) + String (roundToInt (j.factor * 100)) + "%  " + String (CharPointer_UTF8 ("\xc2\xb7")) + "  " + String (roundToInt (j.seconds * 1000)) + " ms";
+        return String ("Transition ") + String (roundToInt (j.factor * 100)) + "%  " + String (CharPointer_UTF8 ("\xc2\xb7")) + "  " + String (roundToInt (j.seconds * 1000)) + " ms";
     }
     void drawJoins (Graphics& g, Rectangle<int> plot)
     {
@@ -1241,8 +1241,8 @@ private:
             else
             {
                 g.setColour (line()); g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, 1.0f);
-                g.setColour (showOriginal ? Colour (0xffffb877) : dim()); g.setFont (FontOptions (UI::fs (11.0f)));
-                g.drawText (String (showOriginal ? CharPointer_UTF8 ("Asl egri \xe2\x98\x91") : CharPointer_UTF8 ("Asl egri \xe2\x98\x90")), r, Justification::centred, false);
+                g.setColour (showOriginal ? Colour (0xffb48cff) : dim()); g.setFont (FontOptions (UI::fs (11.0f)));
+                g.drawText (String (showOriginal ? CharPointer_UTF8 ("Original curve \xe2\x98\x91") : CharPointer_UTF8 ("Original curve \xe2\x98\x90")), r, Justification::centred, false);
             }
         }
     }
@@ -1341,12 +1341,12 @@ private:
         auto t = c.reduced (12, 10);
         g.setColour (dim()); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         const int n = job != nullptr && job->done && ! selection.empty() ? *selection.begin() : -1;
-        g.drawText (n < 0 ? String ("NOTA TANLANMAGAN") : selection.size() > 1 ? String ((int) selection.size()) + " NOTA TANLANGAN" : String ("TANLANGAN NOTA"),
+        g.drawText (n < 0 ? String ("NO NOTE SELECTED") : selection.size() > 1 ? String ((int) selection.size()) + " NOTES SELECTED" : String ("SELECTED NOTE"),
                     t.removeFromTop (16), Justification::centredLeft, false);
         if (n < 0)
         {
             g.setColour (text().withAlpha (0.6f)); g.setFont (FontOptions (UI::fs (11.0f)));
-            g.drawFittedText ("Notani bosing (F1 / F2), yoki bo'sh joyda sudrab bir nechtasini tanlang. Cmd+A = hammasi.", t.removeFromTop (60), Justification::topLeft, 3);
+            g.drawFittedText ("Click a note (F1 / F2), or drag on an empty spot to select several. Cmd+A = all.", t.removeFromTop (60), Justification::topLeft, 3);
             return;
         }
         const auto& note = job->notes[(size_t) n];
@@ -1359,12 +1359,12 @@ private:
             g.setColour (text().withAlpha (0.65f)); g.setFont (FontOptions (UI::fs (11.0f))); g.drawText (k, row, Justification::centredLeft, false);
             g.setColour (vc); g.setFont (FontOptions (UI::fs (11.0f), Font::bold)); g.drawText (v, row, Justification::centredRight, false);
         };
-        kv ("Asl markaz", String (mspitch::centsToName (note.centreCents)) + " c", text());
-        kv ("Endi", String (mspitch::centsToName (now)) + " c", Colours::white);
-        if (m.degree >= 0) kv ("Maqsad", String (mspitch::centsToName (m.targetCents)) + (scale.system == "12tet" ? String() : " (" + String (scale.degrees[(size_t) m.degree].name) + ")"), text());
-        kv ("Farq", (m.deviation >= 0 ? "+" : "") + String (roundToInt (m.deviation)) + " c", std::abs (m.deviation) <= 8 ? Colour (0xffa99bf3) : std::abs (m.deviation) <= 25 ? Colour (0xfff2b33d) : Colour (0xffff7a6e));
-        kv ("Boshlanish / davom.", String (note.start, 2) + " s  " + String (CharPointer_UTF8 ("\xc2\xb7")) + "  " + String (note.end - note.start, 2) + " s", text());
-        kv ("Ishonch", String (note.confidence, 2) + (note.confidence < 0.35 ? "  (noaniq)" : ""), note.confidence < 0.35 ? Colour (0xfff2b33d) : text());
+        kv ("Original centre", String (mspitch::centsToName (note.centreCents)) + " c", text());
+        kv ("Now", String (mspitch::centsToName (now)) + " c", Colours::white);
+        if (m.degree >= 0) kv ("Target", String (mspitch::centsToName (m.targetCents)) + (scale.system == "12tet" ? String() : " (" + String (scale.degrees[(size_t) m.degree].name) + ")"), text());
+        kv ("Off by", (m.deviation >= 0 ? "+" : "") + String (roundToInt (m.deviation)) + " c", std::abs (m.deviation) <= 8 ? Colour (0xffa99bf3) : std::abs (m.deviation) <= 25 ? Colour (0xffff7a2e) : Colour (0xffff7a6e));
+        kv ("Start / length", String (note.start, 2) + " s  " + String (CharPointer_UTF8 ("\xc2\xb7")) + "  " + String (note.end - note.start, 2) + " s", text());
+        kv ("Confidence", String (note.confidence, 2) + (note.confidence < 0.35 ? "  (uncertain)" : ""), note.confidence < 0.35 ? Colour (0xffff7a2e) : text());
         // the sliders
         for (int i = 0; i < (int) rows().size(); ++i)
         {
@@ -1387,7 +1387,7 @@ private:
         auto rb = resetButton (insp).toFloat();
         g.setColour (P().bg3); g.fillRoundedRectangle (rb, 6.0f);
         g.setColour (text()); g.setFont (FontOptions (UI::fs (11.0f)));
-        g.drawText ("Asliga qaytarish", rb, Justification::centred, false);
+        g.drawText ("Back to original", rb, Justification::centred, false);
     }
     void inspectorDown (Point<int> p, Rectangle<int> insp)
     {
@@ -1708,12 +1708,13 @@ public:
             r->progress = 0.85f;
             if (r->cancel) { r->done = true; return; }
             // written to a file of its own first, then moved, so a half-written file is never played and two
-            // renders never share one
+            // renders never share one. 32-bit float: peaks the rebuilt voice gains over 0 dBFS are kept (24-bit integer
+            // clipped them hard - up to 144 samples a phrase), the fader after it decides the level
             const File tmp = r->out.getSiblingFile (r->out.getFileNameWithoutExtension() + "." + String::toHexString (Random().nextInt64()) + ".part");
             {
                 WavAudioFormat wav;
                 std::unique_ptr<OutputStream> os (tmp.createOutputStream());
-                std::unique_ptr<AudioFormatWriter> w (os != nullptr ? wav.createWriterFor (os.get(), reader->sampleRate, (unsigned int) nch, 24, {}, 0) : nullptr);
+                std::unique_ptr<AudioFormatWriter> w (os != nullptr ? wav.createWriterFor (os.get(), reader->sampleRate, (unsigned int) nch, 32, {}, 0) : nullptr);
                 if (w == nullptr) { tmp.deleteFile(); fail(); return; }
                 os.release();
                 AudioBuffer<float> ob (nch, 65536);
@@ -1721,7 +1722,7 @@ public:
                 {
                     const int n = (int) std::min<int64> (65536, len - pos);
                     for (int c2 = 0; c2 < nch; ++c2)
-                        for (int i = 0; i < n; ++i) ob.setSample (c2, i, jlimit (-1.0f, 1.0f, res[(size_t) c2].samples[(size_t) (pos + i)]));
+                        for (int i = 0; i < n; ++i) { const float v = res[(size_t) c2].samples[(size_t) (pos + i)]; ob.setSample (c2, i, std::isfinite (v) ? jlimit (-8.0f, 8.0f, v) : 0.0f); }
                     w->writeFromAudioSampleBuffer (ob, 0, n);
                 }
             }
@@ -1754,7 +1755,7 @@ public:
             }
         if (renderStatus.isNotEmpty())
         {
-            g.setColour (renderStatus.startsWith ("Rendering") ? Colour (0xfff2b33d) : dim()); g.setFont (FontOptions (UI::fs (10.5f)));
+            g.setColour (renderStatus.startsWith ("Rendering") ? Colour (0xffff7a2e) : dim()); g.setFont (FontOptions (UI::fs (10.5f)));
             g.drawText (renderStatus, Rectangle<float> (r.getX() - 130.0f, r.getY(), 124.0f, r.getHeight()), Justification::centredRight, false);
         }
     }

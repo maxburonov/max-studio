@@ -815,7 +815,7 @@ public:
     {
         // (test hook) the source and the format can be chosen by environment: MAXSTUDIO_RENDER_SRC / _FMT = item index
         auto pick = [] (ComboBox& b, const char* env) { auto v = SystemStats::getEnvironmentVariable (env, {}); if (v.isNotEmpty()) b.setSelectedItemIndex (v.getIntValue(), sendNotificationSync); };
-        pick (sourceBox, "MAXSTUDIO_RENDER_SRC"); pick (formatBox, "MAXSTUDIO_RENDER_FMT"); pick (chanBox, "MAXSTUDIO_RENDER_CH");
+        pick (sourceBox, "MAXSTUDIO_RENDER_SRC"); pick (formatBox, "MAXSTUDIO_RENDER_FMT"); pick (chanBox, "MAXSTUDIO_RENDER_CH"); pick (levelBox, "MAXSTUDIO_RENDER_LEVEL");
         nameEd.setText (name, true); renderB.triggerClick();
     }
 
@@ -846,6 +846,7 @@ private:
                  qualitySeg { qualityBox, { "320", "256", "192", "128 kbps" } };
     std::unique_ptr<FileChooser> chooser;
     String lastError;
+    StringArray notes;             // what the read-back of the rendered files found (clipping, loudness not reached)
 
     enum Fmt { wav, aiff, flac, ogg, mp3, m4a };
 
@@ -929,9 +930,10 @@ private:
             case 1: out.add ({ "cycle", tr.getLoopRange() }); break;
             case 2:
             {
-                auto s = (double) edit.state.getProperty ("maxMarqueeStart", -1.0);
+                auto s = (double) edit.state.getProperty ("maxMarqueeStart", -1.0), e = (double) edit.state.getProperty ("maxMarqueeEnd", -1.0);
                 auto loop = tr.getLoopRange();
-                if (s >= 0) out.add ({ "selection", te::TimeRange (te::TimePosition::fromSeconds (s), loop.getEnd() > te::TimePosition::fromSeconds (s) ? loop.getEnd() : song.getEnd()) });
+                if (s >= 0 && e > s) out.add ({ "selection", te::TimeRange (te::TimePosition::fromSeconds (s), te::TimePosition::fromSeconds (e)) });
+                else if (s >= 0) out.add ({ "selection", te::TimeRange (te::TimePosition::fromSeconds (s), loop.getEnd() > te::TimePosition::fromSeconds (s) ? loop.getEnd() : song.getEnd()) });
                 else out.add ({ "cycle", loop });
                 break;
             }
@@ -1057,6 +1059,7 @@ private:
         auto& afm = project.engine.getAudioFileFormatManager();
         auto f = fmt();
         int done = 0;
+        notes.clear();
         lastError.clear();
         File last;
         // the settings window goes away as soon as the render window comes up (it comes back only if nothing was rendered).
@@ -1084,21 +1087,30 @@ private:
             const int mp3Bits = 16;
            #endif
             p.bitDepth = f == mp3 ? mp3Bits : convert ? 24 : (f == ogg ? 16 : bits[jlimit (0, 2, bitsBox.getSelectedItemIndex())]);
-            if (f == flac && p.bitDepth == 32) p.bitDepth = 24;
+            if ((f == flac || f == aiff) && p.bitDepth == 32) p.bitDepth = 24;   // (neither writer here takes 32-bit float)
             const double rates[] = { 0, 44100, 48000, 88200, 96000 };
             auto rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())];
             if (rate <= 0) rate = jmax (44100.0, project.engine.getDeviceManager().getSampleRate());
             p.sampleRateForAudio = rate;
-            p.time = j.range;
             const double tails[] = { 0, 1, 2, 4, 8 };
-            p.endAllowance = te::TimeDuration::fromSeconds (tails[jlimit (0, 4, tailBox.getSelectedItemIndex())]);
-            p.wrapRemainder = wrapT.getToggleState() && p.endAllowance.inSeconds() > 0;
+            const double tailSec = tails[jlimit (0, 4, tailBox.getSelectedItemIndex())];
+            p.wrapRemainder = wrapT.getToggleState() && tailSec > 0;
+            // the tail: the engine's own "end allowance" stops at the first quiet block (a delay's later echoes were cut),
+            // so the range itself is made that much longer; only the wrap-around (loops) still needs the allowance
+            p.time = p.wrapRemainder ? j.range : te::TimeRange (j.range.getStart(), j.range.getEnd() + te::TimeDuration::fromSeconds (tailSec));
+            p.endAllowance = te::TimeDuration::fromSeconds (p.wrapRemainder ? tailSec : 0.0);
             p.trimSilenceAtEnds = trimT.getToggleState();
-            p.tracksToDo = j.tracks;
+            // a bus (a track with a return) has no sound of its own: what it plays comes in through the sends of
+            // other tracks. Its stem renders those tracks too, with their own outputs silenced for the render, so the
+            // file holds the bus alone (it said "no audio" before)
+            BusFeed feed (edit, j.master ? juce::BigInteger() : j.tracks);
+            p.tracksToDo = j.tracks | feed.extra;
             p.usePlugins = true;
             p.useMasterPlugins = j.master && masterFxT.getToggleState();
-            p.mustRenderInMono = chanBox.getSelectedItemIndex() == 1;
-            p.canRenderInMono = p.mustRenderInMono;
+            // mono: rendered in stereo and summed afterwards (the engine's mono kept only the left channel)
+            const bool wantMono = chanBox.getSelectedItemIndex() == 1;
+            p.mustRenderInMono = false;
+            p.canRenderInMono = false;
             p.ditheringEnabled = (ditherT.getToggleState() || f == mp3) && p.bitDepth == 16;
             p.quality = f == ogg ? 8 : 0;
             switch (levelBox.getSelectedItemIndex())
@@ -1122,8 +1134,22 @@ private:
             if (! out.existsAsFile())
             {
                 lastError = err;
+                if (feed.isBus && feed.extra.isZero())
+                    lastError = j.trackName + ": nothing is sent to this bus, so its stem would be silent - no file written";
                 if (err == "Render cancelled") break;
                 continue;
+            }
+            if (wantMono && ! sumToMono (out, p.audioFormat, p.bitDepth, p.ditheringEnabled))
+            {
+                lastError = "Could not make " + out.getFileName() + " mono";
+                RenderView::log ("fail   " + lastError);
+            }
+            {
+                // what came out: clipped samples, and the loudness reached when a loudness was asked for
+                const int li = levelBox.getSelectedItemIndex();
+                const float lufsWanted[] = { -14, -16, -9, -23 };
+                auto note = checkRendered (out, li >= 3 && li <= 6 ? lufsWanted[li - 3] : 0.0f, p.bitDepth == 32 && f == wav);
+                if (note.isNotEmpty()) { notes.add (finalFile.getFileName() + ": " + note); RenderView::log ("note   " + finalFile.getFileName() + ": " + note); }
             }
             if (convert)
             {
@@ -1172,9 +1198,122 @@ private:
         if ((done < (int) js.size() || lastError.startsWith ("Could not encode")) && lastError.isNotEmpty() && lastError != "Render cancelled")
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, done > 0 ? "Some files were not rendered" : "Render failed",
                                               lastError + "\n\nDetails: " + Settings::appDataDir().getChildFile ("render.log").getFullPathName());
+        else if (done > 0 && ! notes.isEmpty())
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Rendered - worth a listen",
+                                              notes.joinIntoString ("\n\n").substring (0, 1500));
         if (done > 0 && revealT.getToggleState()) (done == 1 ? last : folder).revealToUser();
         if (done > 0) close();
         else if (settingsWindow != nullptr) { settingsWindow->setAlpha (1.0f); settingsWindow->setInterceptsMouseClicks (true, true); }
+    }
+
+    // the tracks that feed the buses in `tracks` through sends (not in `tracks` themselves): added to the render with
+    // their direct output switched off, put back when this goes out of scope (no undo step, the project is unchanged)
+    struct BusFeed
+    {
+        BusFeed (te::Edit& e, const juce::BigInteger& tracks)
+        {
+            auto all = te::getAllTracks (e);
+            std::set<int> buses;
+            for (int i = 0; i < all.size(); ++i)
+                if (tracks[i])
+                    for (auto* pl : all[i]->pluginList)
+                        if (auto r = dynamic_cast<te::AuxReturnPlugin*> (pl)) buses.insert (r->busNumber.get());
+            if (buses.empty()) return;
+            isBus = true;
+            for (int i = 0; i < all.size(); ++i)
+            {
+                auto* at = dynamic_cast<te::AudioTrack*> (all[i]);
+                if (at == nullptr || tracks[i]) continue;
+                bool feeds = false;
+                for (auto* pl : at->pluginList)
+                    if (auto sp = dynamic_cast<te::AuxSendPlugin*> (pl)) if (sp->isEnabled() && buses.count (sp->getBusNumber())) feeds = true;
+                if (! feeds) continue;
+                extra.setBit (i);
+                // (and the folders above it, so its sound reaches the render)
+                for (auto f = at->getParentFolderTrack(); f != nullptr; f = f->getParentFolderTrack()) if (auto k = all.indexOf (f); k >= 0) extra.setBit (k);
+                auto dev = at->state.getChildWithName (te::IDs::OUTPUTDEVICES).getChildWithName (te::IDs::DEVICE);
+                if (dev.isValid()) { saved.push_back ({ dev, dev[te::IDs::name] }); dev.setProperty (te::IDs::name, "(none)", nullptr); }
+                RenderView::log ("bus    feeds from " + at->getName() + " (output was '" + (saved.empty() ? String() : saved.back().second.toString()) + "', valid " + String ((int) dev.isValid())
+                                 + ", now device " + (at->getOutput().getOutputDevice (false) != nullptr ? at->getOutput().getOutputDevice (false)->getName() : String ("none")) + ")");
+            }
+        }
+        ~BusFeed() { for (auto& [v, name] : saved) v.setProperty (te::IDs::name, name, nullptr); }
+        juce::BigInteger extra;
+        bool isBus = false;
+        std::vector<std::pair<ValueTree, var>> saved;
+    };
+
+    // Reads a rendered file back: samples at full scale (clipped - a fixed-point file cannot hold more; a float
+    // file can, but a player will clip them), and the integrated loudness (BS.1770) when one was asked for:
+    // a loudness target is reached by turning the whole mix up or down, then the -1 dBTP ceiling may hold it lower
+    static String checkRendered (const File& f, float wantedLufs, bool isFloat)
+    {
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+        if (r == nullptr) return {};
+        int64 clipped = 0; float peak = 0;
+        const int chunk = 16384;
+        AudioBuffer<float> buf ((int) jmax (1u, r->numChannels), chunk);
+        for (int64 pos = 0; pos < r->lengthInSamples; pos += chunk)
+        {
+            const auto num = (int) jmin ((int64) chunk, r->lengthInSamples - pos);
+            r->read (&buf, 0, num, pos, true, true);
+            for (int c = 0; c < buf.getNumChannels(); ++c)
+            {
+                auto* d = buf.getReadPointer (c);
+                for (int i = 0; i < num; ++i) { const float a = std::abs (d[i]); peak = jmax (peak, a); if (a >= 0.99997f) ++clipped; }
+            }
+        }
+        StringArray out;
+        if (clipped > 0)
+            out.add (String (clipped) + (isFloat ? " samples over 0 dBFS (kept in the float file, but a player will clip them)"
+                                                 : " samples at full scale (clipped)") + " - turn the master or the loud track down, or use Peak -1 dB");
+        if (wantedLufs < 0.0f)
+        {
+            const float got = LoudnessMeter::measureFile (*r);
+            if (got > -99.0f)
+            {
+                if (wantedLufs - got > 1.0f)
+                    out.add ("reached " + String (got, 1) + " LUFS, not " + String (wantedLufs, 0) + ": the -1 dBTP ceiling held it lower (the mix's peaks are high for its loudness)");
+                else
+                    out.add ("loudness " + String (got, 1) + " LUFS (asked " + String (wantedLufs, 0) + "); the whole mix was turned up or down to reach it");
+            }
+        }
+        // a plain loudness note alone is not worth a window: only the problems are
+        if (clipped == 0 && (wantedLufs >= 0.0f || out.isEmpty() || out[0].startsWith ("loudness"))) { if (! out.isEmpty()) RenderView::log ("info   " + out[0]); return {}; }
+        return out.joinIntoString ("; ");
+    }
+
+    // (L + R) / 2 into a one-channel file of the same format, in place
+    static bool sumToMono (const File& f, AudioFormat* format, int bits, bool dither)
+    {
+        if (format == nullptr) return false;
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (f));
+        if (rd == nullptr) return false;
+        if (rd->numChannels < 2) return true;
+        const auto len = (int) rd->lengthInSamples;
+        AudioBuffer<float> b ((int) rd->numChannels, len);
+        rd->read (&b, 0, len, 0, true, true);
+        const double rate = rd->sampleRate;
+        rd.reset();
+        AudioBuffer<float> m (1, len);
+        for (int i = 0; i < len; ++i) { float v = 0; for (int c = 0; c < b.getNumChannels(); ++c) v += b.getSample (c, i); m.setSample (0, i, v / (float) b.getNumChannels()); }
+        if (dither && bits == 16)
+        {
+            Random rnd; const float q = 1.0f / 32768.0f;
+            for (int i = 0; i < len; ++i) m.addSample (0, i, (rnd.nextFloat() - rnd.nextFloat()) * q);
+        }
+        auto tmp = f.getSiblingFile (f.getFileNameWithoutExtension() + ".mono" + f.getFileExtension());
+        tmp.deleteFile();
+        {
+            auto os = tmp.createOutputStream();
+            if (os == nullptr) return false;
+            std::unique_ptr<AudioFormatWriter> w (format->createWriterFor (os.release(), rate, 1, bits, {}, 0));
+            if (w == nullptr) { tmp.deleteFile(); return false; }
+            if (! w->writeFromAudioSampleBuffer (m, 0, len)) { tmp.deleteFile(); return false; }
+        }
+        return tmp.moveFileTo (f);
     }
 
     void addToProject (const File& f, te::TimePosition at, const String& name)

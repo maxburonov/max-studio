@@ -85,7 +85,7 @@ public:
             auto y = dbToY (level[ch], bar);
             auto filled = bar.withTop (y);
             ColourGradient grad (Colour (0xffff5a5f), 0, bar.getY(), Colour (0xff2fbf71), 0, bar.getBottom(), false);
-            grad.addColour (0.12, Colour (0xffffd166));
+            grad.addColour (0.12, Colour (0xffff7a2e));
             grad.addColour (0.3, Colour (0xff3ddc84));
             g.setGradientFill (grad);
             g.fillRoundedRectangle (filled, 2.0f);
@@ -253,6 +253,9 @@ public:
             for (auto* b : { &monoB, &phaseB, &dimB, &streamB }) { addAndMakeVisible (b); }
             streamB.setTooltip ("Stream the master to phones / tablets on your network (listen, or a detailed analyzer) with a QR code");
             streamB.onClick = [] { if (onStream) onStream(); };
+            monoB.setTooltip ("Listen in mono (the master output only; the render is not changed)");
+            phaseB.setTooltip ("Listen with the right channel polarity-inverted (the side signal only)");
+            dimB.setTooltip ("Dim: listen 20 dB quieter");
             monoB.onClick = [this] { setMonitorMode (monoB, 1); };
             phaseB.onClick = [this] { setMonitorMode (phaseB, 2); };
             dimB.onClick = [this] { setMonitorMode (dimB, 3); };
@@ -262,6 +265,7 @@ public:
         muteB.onClick = [this] { if (auto t = track()) t->setMute (! t->isMuted (false)); refreshButtons(); };
         soloB.onClick = [this] { if (auto t = track()) t->setSolo (! t->isSolo (false)); refreshButtons(); };
         recB.onClick  = [this] { toggleArm(); };
+        muteB.setTooltip ("Mute"); soloB.setTooltip ("Solo"); recB.setTooltip ("Record-arm this track");
 
         // every strip (mixer, track inspector, master): one switch for all its effects
         addChildComponent (bypassAllB);
@@ -527,9 +531,9 @@ public:
                   : n.contains ("pitch") ? "Pitch" : n.contains ("satur") || n.contains ("dist") ? "Saturation" : "Utility";
         }
         static const std::map<String, uint32> col {
-            { "EQ", 0xff4fd1c5 }, { "Compressor", 0xfff2a541 }, { "Limiter", 0xfff06a4f }, { "Mastering", 0xfff06a4f },
+            { "EQ", 0xff4fd1c5 }, { "Compressor", 0xffff7329 }, { "Limiter", 0xfff06a4f }, { "Mastering", 0xfff06a4f },
             { "Reverb", 0xffa78bfa }, { "Delay", 0xff7aa7ff }, { "Saturation", 0xffff7a9a }, { "Modulation", 0xff5ee08a },
-            { "Pitch", 0xfff8d34a }, { "De-esser", 0xfff2a541 }, { "Vocal", 0xffff9ad5 }, { "Stereo", 0xff6fd0ff },
+            { "Pitch", 0xff35e0ff }, { "De-esser", 0xffff7329 }, { "Vocal", 0xffff9ad5 }, { "Stereo", 0xff6fd0ff },
             { "Metering", 0xff9aa3b2 }, { "Utility", 0xff9aa3b2 }, { "Instrument", 0xff5ee08a } };
         if (auto it = col.find (group); it != col.end()) return Colour (it->second);
         return Colour (0xff9aa3b2);
@@ -1351,6 +1355,16 @@ private:
         auto slots = TrackHelpers::fxSlots (*list);
         int lastSlot = slots.isEmpty() ? 0 : slots.getLast().first;
         int fxRows = jmax (8, lastSlot + 1);       // 8 to start; one free slot is always added after the last plugin
+        // a short window: the fader and its meters keep at least 180 px; the LUFS block gives way first (down to
+        // the numbers without the spectrum), then the FX list (to 4 rows), then the reference block hides
+        // (at the smallest window size the fader had vanished and the blocks drew over each other)
+        int lufsH = 226, refH = 82;
+        {
+            auto spare = [&] { return r.getHeight() - (fxRows * (rowH + 1) + 26) - 4 - 22 - 4 - 49 - lufsH - 5 - 36 - 5 - refH - 6 - 25 - 180; };
+            if (spare() < 0) lufsH = jmax (112, lufsH + spare());
+            if (spare() < 0) fxRows = jmax (4, fxRows + spare() / (rowH + 1));
+            if (spare() < 0) refH = 0;
+        }
         listArea = r.removeFromTop (fxRows * (rowH + 1) + 26);
         auto la = listArea.reduced (3);
         outputRow = la.removeFromBottom (17);
@@ -1390,20 +1404,22 @@ private:
         r.removeFromTop (5);
 
         // LUFS block
-        lufsBox = r.removeFromTop (226);
+        lufsBox = r.removeFromTop (lufsH);
         targetBox.setBounds (lufsBox.reduced (6).removeFromTop (16).removeFromRight (104));
         r.removeFromTop (5);
 
         // phase scope under the spectrum: full goniometer when there is room, else just the correlation bar
         {
-            auto room = r.getHeight() - 82 - 6 - 14 - 240;
+            auto room = r.getHeight() - refH - 6 - 14 - 240;
             int ph = room >= 120 ? jmin (168, room) : 36;
             phaseBox = r.removeFromTop (ph);
             r.removeFromTop (5);
         }
 
         // Reference A/B
-        refBox = r.removeFromTop (82);
+        refBox = r.removeFromTop (refH);
+        for (auto* c : std::initializer_list<Component*> { &abA, &abB, &matchB, &refB }) c->setVisible (refH > 0);
+        if (refH > 0)
         {
             auto rb = refBox.reduced (6);
             auto top = rb.removeFromTop (16);
@@ -1603,16 +1619,19 @@ private:
         cell (5, "TIME", String (secs / 60) + ":" + String (secs % 60).paddedLeft ('0', 2), c.text);
 
         // 1/3-octave spectrum analyzer (replaces the loudness history)
-        specArea = in.reduced (0, 2);
-        drawSpectrum (g, specArea, false);
+        specArea = in.getHeight() >= 40 ? in.reduced (0, 2) : Rectangle<int>();     // (no room in a short window)
+        if (! specArea.isEmpty()) drawSpectrum (g, specArea, false);
 
         drawPhase (g);
 
         // ---- reference
-        g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2);
-        g.fillRoundedRectangle (refBox.toFloat(), 5.0f);
-        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
-        g.drawText ("REFERENCE", refBox.reduced (6).removeFromTop (16), Justification::centredLeft);
+        if (! refBox.isEmpty())
+        {
+            g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2);
+            g.fillRoundedRectangle (refBox.toFloat(), 5.0f);
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+            g.drawText ("REFERENCE", refBox.reduced (6).removeFromTop (16), Justification::centredLeft);
+        }
 
         // ---- dB + peaks
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
@@ -1762,9 +1781,9 @@ private:
         const te::AutomationMode modes[] = { te::AutomationMode::read, te::AutomationMode::touch, te::AutomationMode::latch, te::AutomationMode::write };
         for (int i = 0; i < 4; ++i) if (t->automationMode.get() == modes[i]) autoBox.setSelectedItemIndex (i, dontSendNotification);
         groupBox.setSelectedId (Groups::groupOf (*t) + 1, dontSendNotification);
-        // quiet unless something is set: Read and No Group in grey; Touch yellow, Latch violet, Write red; a group in its colour
+        // quiet unless something is set: Read and No Group in grey; Touch orange, Latch violet, Write red; a group in its colour
         {
-            const Colour modeCols[] = { Colours::white.withAlpha (0.62f), Colour (0xffe6c03a), Colour (0xffb47cff), Colour (0xffff5a52) };
+            const Colour modeCols[] = { Colours::white.withAlpha (0.62f), Colour (0xffff7329), Colour (0xffb47cff), Colour (0xffff5a52) };
             autoBox.setColour (ComboBox::textColourId, modeCols[jlimit (0, 3, autoBox.getSelectedItemIndex())]);
             auto grp = Groups::groupOf (*t);
             groupBox.setColour (ComboBox::textColourId, grp > 0 ? Groups::colour (grp) : Colours::white.withAlpha (0.62f));
@@ -1994,13 +2013,13 @@ private:
         }
         // meter scale on the right
         g.setFont (FontOptions (UI::fs (7.5f)));
-        const int mticks[] = { 0, 6, 12, 18, 24, 36, 48, 60 };
+        const int mticks[] = { 0, 6, 12, 18, 24, 30, 36, 48, 60 };
         auto mb = cMeterBox.toFloat();
         for (auto d : mticks)
         {
             auto y = LevelMeter::dbToY ((float) -d, mb);
             g.setColour (Colours::white.withAlpha (d == 0 ? 0.75f : 0.4f));
-            g.drawText (String (d), Rectangle<float> ((float) cMeterScale.getX() + 3, y - 5, (float) cMeterScale.getWidth() - 3, 10), Justification::centredLeft);
+            g.drawText (d == 0 ? String ("0") : String (CharPointer_UTF8 ("\xe2\x88\x92")) + String (d), Rectangle<float> ((float) cMeterScale.getX() + 3, y - 5, (float) cMeterScale.getWidth() - 3, 10), Justification::centredLeft);
         }
 
         // name block in the track colour across the strip's foot

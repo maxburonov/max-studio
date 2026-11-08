@@ -320,7 +320,7 @@ namespace DashDraw
             auto bar = Rectangle<float> (in.getX() + ch * bw + 4, in.getY(), bw - 8, in.getHeight());
             g.setColour (Colour (0xff121212)); g.fillRoundedRectangle (bar, 3.0f);
             ColourGradient gr (Colour (0xffff5a5f), 0, toY (0), Colour (0xff3ddc84), 0, toY (-60), false);
-            gr.addColour (0.10, Colour (0xffffd166)); gr.addColour (0.25, Colour (0xff3ddc84));
+            gr.addColour (0.10, Colour (0xffff7a2e)); gr.addColour (0.25, Colour (0xff3ddc84));
             g.setGradientFill (gr);
             g.fillRect (bar.withTop (toY (s.pk[ch])).reduced (bar.getWidth() * 0.3f, 0));            // peak (thin)
             g.setOpacity (0.85f);
@@ -434,7 +434,7 @@ namespace DashDraw
         meters.removeFromTop (6.0f);
         hm (meters.removeFromTop (28.0f), "PHASE CORRELATION", s.corr, -1, 1, String (s.corr, 2), s.corr < 0 ? red : Colour (0xff3ddc84));
         hm (meters, "MONO DOWNMIX", s.downmix, -12, 3, String (s.downmix, 1) + " LU",
-            s.downmix < -6 ? red : (s.downmix < -3 ? Colour (0xffffd166) : Colour (0xff3ddc84)));
+            s.downmix < -6 ? red : (s.downmix < -3 ? Colour (0xffff7a2e) : Colour (0xff3ddc84)));
         // L / R true peak bars, -60 .. +3 dBTP
         auto scale = bars.removeFromLeft (24.0f);
         auto Y = [&] (float d) { return bars.getY() + bars.getHeight() * (3.0f - jlimit (-60.0f, 3.0f, d)) / 63.0f; };
@@ -449,7 +449,7 @@ namespace DashDraw
         {
             auto bar = Rectangle<float> (bars.getX() + (float) ch * (w + 6.0f), bars.getY(), w, bars.getHeight() - 14.0f);
             g.setColour (Colour (0xff121212)); g.fillRoundedRectangle (bar, 3.0f);
-            ColourGradient gr (Colour (0xff3ddc84), 0, bar.getBottom(), Colour (0xffffd166), 0, Y (-6), false);
+            ColourGradient gr (Colour (0xff3ddc84), 0, bar.getBottom(), Colour (0xffff7a2e), 0, Y (-6), false);
             g.setGradientFill (gr);
             auto y = jmin (bar.getBottom(), Y (s.tp[ch]));
             g.fillRoundedRectangle (Rectangle<float> (bar.getX(), y, w, bar.getBottom() - y), 3.0f);

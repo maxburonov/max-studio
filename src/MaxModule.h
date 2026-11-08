@@ -31,7 +31,10 @@ namespace MaxModule
 
     inline void caps (Graphics& g, const String& s, Rectangle<float> r, Colour c, float size = 9.0f, Justification j = Justification::centred)
     {
-        g.setColour (c); g.setFont (MaxLook::caps (size, 0.22f)); g.drawText (s.toUpperCase(), r, j, false);
+        // capitals, but units keep their own case ("-6 dB", "120 ms", "2.0 kHz", not "DB" / "KHZ")
+        auto u = s.toUpperCase().replace (" DB", " dB").replace (" MS", " ms").replace (" KHZ", " kHz").replace (" HZ", " Hz");
+        if (u.endsWith ("DB") && ! u.endsWith (" DB")) u = u.dropLastCharacters (2) + "dB";
+        g.setColour (c); g.setFont (MaxLook::caps (size, 0.22f)); g.drawText (u, r, j, false);
     }
 
     // a square-ish key (preset arrows, undo, A | B ...)
@@ -256,6 +259,7 @@ namespace MaxModule
         {
             if (auto* k = knobAt (e.position))
             {
+                MaxWheel::step (plugin.edit.getUndoManager(), k, title + " " + k->label);
                 const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
                 setFrac (*k, jlimit (0.0f, 1.0f, fracOf (*k) + step));
             }
@@ -342,29 +346,6 @@ namespace MaxModule
             repaint();
         }
 
-        void switchAB()
-        {
-            const int cur = (int) plugin.state.getProperty ("abSlot", 0);
-            auto snapshot = [this]
-            {
-                DynamicObject::Ptr o = new DynamicObject();
-                for (int i = 0; i < plugin.state.getNumProperties(); ++i)
-                {
-                    auto id = plugin.state.getPropertyName (i);
-                    if (id.toString().startsWith ("ab") || abSkip.contains (id.toString())) continue;
-                    o->setProperty (id, plugin.state.getProperty (id));
-                }
-                return JSON::toString (var (o.get()), true);
-            };
-            plugin.state.setProperty (cur == 0 ? "abA" : "abB", snapshot(), nullptr);
-            auto other = JSON::parse (plugin.state.getProperty (cur == 0 ? "abB" : "abA").toString());
-            if (auto* obj = other.getDynamicObject())
-            {
-                plugin.edit.getUndoManager().beginNewTransaction (title + " A / B");
-                for (auto& nv : obj->getProperties()) plugin.state.setProperty (nv.name, nv.value, plugin.getUndoManager());
-                for (auto p : plugin.getAutomatableParameters()) p->updateFromAttachedValue();
-            }
-            plugin.state.setProperty ("abSlot", cur == 0 ? 1 : 0, nullptr);
-        }
+        void switchAB() { MaxAB::switchTo (plugin, (int) plugin.state.getProperty ("abSlot", 0) == 0 ? 1 : 0, abSkip); }
     };
 }

@@ -130,8 +130,8 @@ namespace Prefs
         //============================================================================== Editing
         add (toggle ("edit.autoFades", "Editing", "Clips", "Short fades on new audio clips", "5 ms fades on the edges of new / cut audio clips, so they never click", true));
         add (toggle ("smartTool", "Editing", "Tools", "Smart Tool", "The place on a clip picks the job: fades, trim, select, move", true));
-        add (toggle ("flexView", "Editing", "Tools", "Flex Time (Cmd+F)", "Click a word on the waveform and drag it onto the beat", false));
-        add (toggle ("flex.anchors", "Editing", "Tools", "Flex Time: also hold the neighbouring words",
+        add (toggle ("flexView", "Editing", "Tools", "Word Stretch (Cmd+F)", "Click a word on the waveform and drag it onto the beat", false));
+        add (toggle ("flex.anchors", "Editing", "Tools", "Word Stretch: also hold the neighbouring words",
                      "Off: one marker per click. On: the words more than one grid step away (at least a beat) stay exactly in place", false));
         add (choice ("rippleMode", "Editing", "Tools", "Ripple edit", "Deleting closes the gap (Option+P cycles)", { "Off", "Per track", "All tracks" }, 0));
         add (toggle ("edit.snap", "Editing", "Grid", "Snap to grid", "New projects start with snapping on", true));
@@ -376,7 +376,7 @@ namespace Prefs
         // settings that have a place of their own in the app: not repeated on the pages (search still finds them)
         // (the track header's buttons are on the Appearance page itself now: one kind of window for settings)
         s.markInPlace ("smartTool", "the toolbar");
-        s.markInPlace ("flexView", "the Flex button above the tracks (Cmd+F)");
+        s.markInPlace ("flexView", "the Stretch button above the tracks (Cmd+F)");
         s.markInPlace ("rippleMode", "Edit > Ripple (Option+P)");
         s.markInPlace ("view.follow", "View > Follow Playhead (F)");
         s.markInPlace ("view.followMode", "View > Scroll in Play");

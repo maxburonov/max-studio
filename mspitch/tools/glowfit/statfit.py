@@ -17,6 +17,8 @@ def bands(p,f):
     # p: f1 q1 f2 q2 f3 q3 f4 q4 ; band1 LP f1, band2 HP f1 * LP f2, band3 HP f3, band4 HP f4
     f1,q1,f2,q2,f3,q3,f4,q4=p
     lp1=resp(rbj("lp",f1,q1),f); hp1=resp(rbj("hp",f1,q1),f); lp2=resp(rbj("lp",f2,q2),f); hp3=resp(rbj("hp",f3,q3),f); hp4=resp(rbj("hp",f4,q4),f)
+    import os
+    if os.environ.get('COMP','1')=='1': return [lp1, 1-lp1-hp3, hp3, hp4]
     return [lp1, hp1*lp2, hp3, hp4]
 def model(P,f,A):
     k=P[0]; fb=P[1:9]; H=bands(fb,f); out=np.ones_like(H[0])
@@ -36,7 +38,7 @@ P0=[0.91, 80,0.7, 3000,0.7, 3000,0.7, 9000,0.7]+[1.5,0.03,2,1]*4
 lo=[0.5, 20,0.3, 500,0.3, 500,0.3, 3000,0.3]+[0,1e-4,0.5,0.2]*4
 hi=[1.5, 400,3, 10000,3, 10000,3, 20000,3]+[5,1,8,2.5]*4
 best=None
-for seed in range(6):
+for seed in range(4):
     rng=np.random.default_rng(seed); x0=np.array(P0)*(1+0.2*rng.standard_normal(len(P0))) if seed else np.array(P0)
     x0=np.clip(x0,np.array(lo)+1e-6,np.array(hi)-1e-6)
     r=least_squares(res,x0,bounds=(lo,hi),max_nfev=4000)

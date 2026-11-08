@@ -3,7 +3,7 @@
 
 //==============================================================================
 // Max Studio AI, part 2: making MIDI.
-//  beat   : a drum beat in a style, written into the Channel Rack's current pattern
+//  beat   : a drum beat in a style, written into the Step Rack's current pattern
 //           (the old one is kept as "<name> (before AI)"), different every time
 //  chords : a chord progression in the project key, on the chord track + a MIDI part
 //  bass   : a bass / 808 line that follows the chords; the 808 also follows the kick
@@ -194,7 +194,7 @@ namespace AI::Gen
         return s;
     }
 
-    // which drum each Channel Rack channel is, from its name / icon
+    // which drum each Step Rack channel is, from its name / icon
     inline String drumRole (te::Track& t)
     {
         auto n = t.getName().toLowerCase();
@@ -254,7 +254,7 @@ namespace AI::Gen
             }
         }
         pm.regenerate (pat);
-        if (used == 0) return "AI beat: no Kick / Snare / Hat channels in the Channel Rack (name them, or add samples)";
+        if (used == 0) return "AI beat: no Kick / Snare / Hat channels in the Step Rack (name them, or add samples)";
         String msg = "AI beat: " + String (st.name) + " (" + String (st.bpm) + " BPM feel) into " + pat[IDs::name].toString()
                    + ", the old one is kept as \"" + pat[IDs::name].toString() + " (before AI)\"";
         if (! missing.isEmpty()) msg << ". No channel for: " << missing.joinIntoString (", ");
@@ -679,7 +679,7 @@ namespace AI::Song
 
 //==============================================================================
 // Max Studio AI, part 4: a first mix balance
-// Measures how loud each track's audio really is (clips with their gain, Channel Rack samples),
+// Measures how loud each track's audio really is (clips with their gain, Step Rack samples),
 // knows what the track is (AI part 1), and sets the faders so the parts sit like in a typical
 // modern mix: kick / 808 / vocal on top, snare a little under, hats and pads well under.
 // Also spreads hats, percussion, doubles and guitars in the stereo field. Nothing else is touched.
@@ -768,7 +768,7 @@ namespace AI::Mix
             ++done;
         }
         (void) um;
-        if (done == 0) return "AI mix: nothing to measure (audio tracks and Channel Rack samples are balanced; instrument tracks are not yet)";
+        if (done == 0) return "AI mix: nothing to measure (audio tracks and Step Rack samples are balanced; instrument tracks are not yet)";
         String msg = "AI mix: " + String (done) + " faders set (" + lines.joinIntoString (", ") + ")";
         if (leftRight > 0) msg << ", " << leftRight << " panned";
         if (skipped > 0) msg << ". " << skipped << " instrument track" << (skipped > 1 ? "s" : "") << " left as they are";

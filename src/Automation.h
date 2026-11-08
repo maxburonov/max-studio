@@ -57,7 +57,7 @@ namespace Automation
 
 //==============================================================================
 // Remembers the plugin parameter the user touched last (a knob in a plugin window,
-// Smart Controls, a fader...), for "Automate last touched parameter".
+// Quick Controls, a fader...), for "Automate last touched parameter".
 struct LastTouchedParam : private te::ParameterChangeHandler::Listener
 {
     ~LastTouchedParam() override { detach(); }
@@ -146,10 +146,10 @@ public:
         auto* param = Automation::current (*track);
         if (param == nullptr) return;
         auto& curve = param->getCurve();
-        // Logic Pro: Volume is drawn yellow, every other parameter green; a see-through fill of the same colour
+        // Volume is drawn in vivid sky blue, every other parameter green; a see-through fill of the same colour
         // under the line, and each point's value written next to it
         const bool isVolume = Automation::displayName (*param).containsIgnoreCase ("volume");
-        auto col = isVolume ? Colour (0xfff2dc4c) : Colour (0xff7fe56c);
+        auto col = isVolume ? Colour (0xff38b6ff) : Colour (0xff7fe56c);
         auto n = curve.getNumPoints();
 
         // the curve

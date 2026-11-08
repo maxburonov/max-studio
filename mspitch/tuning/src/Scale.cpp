@@ -80,7 +80,14 @@ namespace mspitch
         return j.dump (2);
     }
 
+    static std::optional<Scale> scaleFromJsonImpl (const std::string& text, std::string* error);
+    // a wrong type anywhere in the file (a string where a number belongs...) is an error message, never a crash
     std::optional<Scale> scaleFromJson (const std::string& text, std::string* error)
+    {
+        try { return scaleFromJsonImpl (text, error); }
+        catch (const std::exception& e) { if (error != nullptr) *error = std::string ("not a valid scale file: ") + e.what(); return std::nullopt; }
+    }
+    static std::optional<Scale> scaleFromJsonImpl (const std::string& text, std::string* error)
     {
         auto fail = [error] (const std::string& m) -> std::optional<Scale> { if (error != nullptr) *error = m; return std::nullopt; };
         nlohmann::json j = nlohmann::json::parse (text, nullptr, false);

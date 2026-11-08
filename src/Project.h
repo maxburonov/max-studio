@@ -42,6 +42,7 @@ public:
 
     ~Project() override
     {
+        SplitHold::end();       // (it holds the old edit's transport)
         stopTimer();
         waitForWrites();        // a save or backup still being written finishes first
         *aliveFlag = false;
@@ -129,11 +130,26 @@ public:
     // live, so editing a clip (fade, cut, tempo) never silences playback or redraws a render.
     static constexpr auto liveRole = (te::Edit::EditRole) te::Edit::proxiesDisabled;
 
+    // the project's own ID as stored in the file (the loader otherwise writes the ID it is given - a new one on
+    // every open, so anything keyed by it, such as caches, was lost). Read from the file's first lines (the EDIT tag)
+    static te::ProjectItemID storedID (const File& f)
+    {
+        FileInputStream in (f);
+        if (! in.openedOk()) return {};
+        MemoryBlock head; in.readIntoMemoryBlock (head, 8192);
+        const auto text = head.toString();
+        const int at = text.indexOf ("projectID=\"");
+        if (at < 0) return {};
+        const auto v = text.substring (at + 11).upToFirstOccurrenceOf ("\"", false, false);
+        auto id = te::ProjectItemID (v);
+        return id.isValid() ? id : te::ProjectItemID {};
+    }
+
     std::unique_ptr<te::Edit> makeEdit (const ValueTree& state, const File& f)
     {
         if (! state.isValid()) return {};
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
-        if (! id.isValid()) id = te::ProjectItemID::createNewID (te::ProjectID {});
+        if (! id.isValid()) { id = te::ProjectItemID::createNewID (te::ProjectID {}); ValueTree st (state); st.setProperty (te::IDs::projectID, id.toString(), nullptr); }
         return te::Edit::createEdit (te::Edit::Options { engine, state, id, liveRole, nullptr,
                                                           te::Edit::getDefaultNumUndoLevels(), retrieverFor (f), {} });
     }
@@ -158,7 +174,7 @@ public:
     std::unique_ptr<te::Edit> loadLive (const File& f)
     {
         waitForWrites();     // a file just saved in the background is complete before it is read
-        return makeEdit (te::loadEditFromFile (engine, f, te::ProjectItemID {}), f);
+        return makeEdit (te::loadEditFromFile (engine, f, storedID (f)), f);
     }
 
     void newProject (bool withDefaultContent = true)
@@ -216,7 +232,36 @@ public:
         StartupLog::stage ("views built");
         addRecent (f);
         markSaved();
+        warnMissingMedia();
         return true;
+    }
+
+    // audio files the project uses that are not where it expects them (moved, renamed, a drive not plugged in):
+    // said once when it opens, with the first few names - the clips stay (silent) and play again once the files are back
+    StringArray missingMedia() const
+    {
+        StringArray out;
+        if (edit == nullptr) return out;
+        for (auto t : te::getAudioTracks (*edit))
+            for (auto c : t->getClips())
+                if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
+                {
+                    auto f = w->getOriginalFile();
+                    if (! f.existsAsFile()) out.addIfNotAlreadyThere (f == File() ? w->getName() : f.getFullPathName());
+                }
+        return out;
+    }
+    void warnMissingMedia()
+    {
+        if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty()) return;     // (test runs)
+        auto miss = missingMedia();
+        if (miss.isEmpty()) return;
+        String list;
+        for (int i = 0; i < jmin (8, miss.size()); ++i) list << "\n" << miss[i];
+        if (miss.size() > 8) list << "\n... and " << (miss.size() - 8) << " more";
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Missing audio files",
+            String (miss.size()) + (miss.size() == 1 ? " audio file this project uses was" : " audio files this project uses were")
+            + " not found:" + list + "\n\nTheir clips stay in place, silent. Put the files back (or plug in the drive) and open the project again.");
     }
 
     //==============================================================================
@@ -249,11 +294,11 @@ public:
     int openProjectSafe (const File& f, const File& keepAs)
     {
         if (! f.existsAsFile()) return -1;
-        auto state = te::loadEditFromFile (engine, f, te::ProjectItemID{});
+        auto state = te::loadEditFromFile (engine, f, storedID (f));
         if (! state.isValid()) return -1;
         auto removed = stripExternalPlugins (state);
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
-        if (! id.isValid()) id = te::ProjectItemID::createNewID (te::ProjectID{});
+        if (! id.isValid()) { id = te::ProjectItemID::createNewID (te::ProjectID{}); state.setProperty (te::IDs::projectID, id.toString(), nullptr); }
         // (a recovery copy or a backup: its audio paths are relative to the project it came from)
         const bool isCopy = f == recoveryFile() || f.getParentDirectory().getFileName() == "Backups";
         const auto base = isCopy && baseFileOf (state).existsAsFile() ? baseFileOf (state) : f;
@@ -263,6 +308,7 @@ public:
         setEdit (std::move (newEdit), keepAs);
         edit->markAsChanged();
         sendChangeMessage();
+        warnMissingMedia();
         return removed;
     }
 
@@ -318,7 +364,7 @@ public:
     {
         auto original = file;
         waitForWrites();
-        auto state = te::loadEditFromFile (engine, backup, te::ProjectItemID {});
+        auto state = te::loadEditFromFile (engine, backup, storedID (backup));
         // its audio paths are relative to the project it was made from (not to the Backups folder it sits in)
         const auto base = original.existsAsFile() ? original : (baseFileOf (state).existsAsFile() ? baseFileOf (state) : backup);
         auto newEdit = makeEdit (state, base);
@@ -390,8 +436,14 @@ public:
         return writeInBackground (target, true, [this, target] (bool ok)
         {
             if (ok) { if (target == file) queueQuickLookAudio (target); }
-            else AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Save failed",
+            else
+            {
+                // the state was marked saved when it was copied; the write failed, so it is unsaved again
+                // (else quitting would not ask, and the work would be lost)
+                if (edit != nullptr && target == file) { edit->markAsChanged(); sendChangeMessage(); }
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Save failed",
                                                    "The project could not be written to\n" + target.getFullPathName() + "\n\nCheck the drive, then save again (or Save As).");
+            }
         }, preview);
     }
 
@@ -678,7 +730,7 @@ public:
         auto f = backupDirForProject().getChildFile (getTitle() + "_" + stamp + ".maxs");
         writeInBackground (f, false);
         writeInBackground (recoveryFile(), false);
-        pruneBackups (backupDirForProject(), jlimit (1, 500, Settings::get().getIntValue ("backups.keep", 50)));
+        pruneBackups (backupDirForProject(), jlimit (1, 500, Settings::get().getIntValue ("backups.keep", 50)), getTitle() + "_");
     }
 
     // Restore after a crash: the recovery copy opened against the folder it was made from, saved back to its own
@@ -694,7 +746,7 @@ public:
         const auto rf = recoveryFile();
         if (! rf.existsAsFile()) return false;
         waitForWrites();
-        auto state = te::loadEditFromFile (engine, rf, te::ProjectItemID {});
+        auto state = te::loadEditFromFile (engine, rf, storedID (rf));
         if (! state.isValid()) return false;
         const auto base = baseFileOf (state).existsAsFile() ? baseFileOf (state) : rf;
         const auto keepAs = recoveryProject();
@@ -785,7 +837,16 @@ private:
 
     void setEdit (std::unique_ptr<te::Edit> newEdit, const File& f)
     {
+        SplitHold::end();
         editRef = nextRef;
+        // older projects stored the engine's Lagrange resampling on every clip: those get the sinc one (not undoable,
+        // the edit is new here)
+        if (newEdit != nullptr)
+            for (auto t : te::getAudioTracks (*newEdit))
+                for (auto c : t->getClips())
+                    if (auto a = dynamic_cast<te::AudioClipBase*> (c))
+                        if (a->state[te::IDs::resamplingQuality].toString().isEmpty() || a->getResamplingQuality() == te::ResamplingQuality::lagrange)
+                            a->state.setProperty (te::IDs::resamplingQuality, String ("sincMedium"), nullptr);
         if (edit != nullptr)
         {
             edit->getTransport().stop (false, true);
@@ -881,7 +942,7 @@ private:
                 {
                     auto startOf  = [] (const ValueTree& v) { return (double) v.getProperty (te::IDs::start, 0.0); };
                     auto endOf    = [&] (const ValueTree& v) { return startOf (v) + (double) v.getProperty (te::IDs::length, 0.0); };
-                    auto originOf = [&] (const ValueTree& v) { return startOf (v) - (double) v.getProperty (te::IDs::offset, 0.0) / jmax (1.0e-6, (double) v.getProperty (te::IDs::speed, 1.0)); };
+                    auto originOf = [&] (const ValueTree& v) { return startOf (v) - (double) v.getProperty (te::IDs::offset, 0.0); };   // (the offset is already in edit time, whatever the speed)
                     auto parent = clip.getParent();
                     for (int i = 0; i < parent.getNumChildren(); ++i)
                     {
@@ -1096,9 +1157,12 @@ private:
         Settings::get().saveIfNeeded();
     }
 
-    static void pruneBackups (const File& dir, int keep)
+    // only this project's own backups (title_date.maxs): several projects may share one folder (and its Backups)
+    static void pruneBackups (const File& dir, int keep, const String& prefix)
     {
         auto files = dir.findChildFiles (File::findFiles, false, "*.maxs");
+        files.removeIf ([&] (const File& f) { auto n = f.getFileNameWithoutExtension();
+                                              return ! n.startsWith (prefix) || ! n.substring (prefix.length()).containsOnly ("0123456789._-"); });
         std::sort (files.begin(), files.end(), [] (const File& a, const File& b)
                    { return a.getLastModificationTime() > b.getLastModificationTime(); });
         for (int i = keep; i < files.size(); ++i)

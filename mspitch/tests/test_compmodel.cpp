@@ -1,5 +1,7 @@
 // Max Comp's measured characters: each one's static curve against its reference's Plugin Lab level steps
 // (1 kHz, 0.4 s steps of 3 dB, peak -48 .. 0 dBFS, the change in the middle half of each step).
+#include "mspitch/dsp/Enhancer.h"
+#include <limits>
 #include <catch_amalgamated.hpp>
 #include "mspitch/dsp/CompModel.h"
 #include <cmath>
@@ -42,4 +44,26 @@ TEST_CASE ("Max Comp characters follow their references' level curves", "[compmo
     check (CompModel::Reference::fet,  { -2.3, -2.3, -2.3, -2.3, -2.3, -2.3, -2.3, -2.3, -2.3, -2.3, -2.3, -2.7, -4.2, -6.3, -8.6, -11.1, -13.6 }, 0.7);
     check (CompModel::Reference::opto, { 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 4.9, 4.0, 2.2, -0.1, -2.5, -4.9 }, 0.5);
     check (CompModel::Reference::bus,  { 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.4, 2.0, 1.0, -0.3, -1.7, -3.3 }, 0.5);
+}
+
+// NaN robustness (tester finding 2026-11-08): one bad input sample must not leave the model silent or broken
+TEST_CASE ("CompModel and Enhancer recover from a NaN sample", "[compmodel][nan]")
+{
+    std::vector<float> L (4096, 0.3f), R (4096, 0.3f);
+    float* ch[2] { L.data(), R.data() };
+    mspitch::CompModel cm; cm.prepare (48000);
+    L[100] = std::numeric_limits<float>::quiet_NaN();
+    cm.process (ch, 2, 4096);
+    std::fill (L.begin(), L.end(), 0.3f); std::fill (R.begin(), R.end(), 0.3f);
+    cm.process (ch, 2, 4096);
+    for (float v : L) REQUIRE (std::isfinite (v));
+    CHECK (std::abs (L[4000]) > 0.01f);
+
+    mspitch::Enhancer en; en.prepare (48000);
+    std::fill (L.begin(), L.end(), 0.3f); R[7] = std::numeric_limits<float>::infinity();
+    en.process (ch, 2, 4096);
+    std::fill (L.begin(), L.end(), 0.3f); std::fill (R.begin(), R.end(), 0.3f);
+    en.process (ch, 2, 4096);
+    for (float v : R) REQUIRE (std::isfinite (v));
+    CHECK (std::abs (R[4000]) > 0.01f);
 }

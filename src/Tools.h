@@ -140,6 +140,9 @@ namespace Tools
         auto speed = c.getSpeedRatio();
         auto start = (int64) (pos.getOffset().inSeconds() * speed * rate);
         auto len = (int64) (pos.getLength().inSeconds() * speed * rate);
+        // a reversed clip plays the file backwards from its end: the offset counts from the end of the file
+        const bool reversed = c.getIsReversed();
+        if (reversed) start = jmax ((int64) 0, reader->lengthInSamples - start - len);
         len = jmin (len, reader->lengthInSamples - start);
         if (len <= 0) return false;
         AudioBuffer<float> buf ((int) jmax (1u, reader->numChannels), (int) len);
@@ -150,6 +153,7 @@ namespace Tools
             auto* d = buf.getReadPointer (ch);
             for (int i = 0; i < (int) len; ++i) out[(size_t) i] = jmax (out[(size_t) i], std::abs (d[i]));
         }
+        if (reversed) std::reverse (out.begin(), out.end());      // (in the order the clip plays it)
         return true;
     }
 
@@ -323,7 +327,7 @@ namespace Tools
         return entry.hits;
     }
 
-    // Beat Detective style audio quantize: cut at each transient, move each slice so its
+    // transient-based audio quantize: cut at each transient, move each slice so its
     // hit lands on the grid (by strength), then close the gaps with short crossfades.
     inline int quantizeAudio (te::WaveAudioClip& c, double gridBeats, float strength, float sensitivity = 0.5f)
     {

@@ -74,7 +74,7 @@ public:
 inline const char* MonitorPlugin::xmlTypeName = "MaxMonitor";
 
 //==============================================================================
-// Transient shaper (used by the Channel Rack per channel)
+// Transient shaper (used by the Step Rack per channel)
 class TransientPlugin : public te::Plugin
 {
 public:

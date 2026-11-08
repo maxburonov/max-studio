@@ -620,15 +620,27 @@ private:
     bool inScale (int note) const
     {
         auto key = project.getEdit().state.getProperty ("maxKey", "Cm").toString();
+        // (both spellings: "Eb" was not found before, and every flat key was read as C)
         const char* names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const char* flats[] = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
         int root = 0;
         auto minor = key.endsWith ("m");
         auto base = minor ? key.dropLastCharacters (1) : key;
-        for (int i = 0; i < 12; ++i) if (base == names[i]) root = i;
+        for (int i = 0; i < 12; ++i) if (base == names[i] || base == flats[i]) root = i;
         static const int maj[] = { 0, 2, 4, 5, 7, 9, 11 }, minr[] = { 0, 2, 3, 5, 7, 8, 10 };
         auto d = ((note - root) % 12 + 12) % 12;
         for (int i = 0; i < 7; ++i) if ((minor ? minr[i] : maj[i]) == d) return true;
         return false;
+    }
+
+    // a note's name spelled the way the project key spells it (Cm, F, Bb ...: flats; G, D, Em ...: sharps)
+    String noteLabel (int n) const
+    {
+        auto key = project.getEdit().state.getProperty ("maxKey", "Cm").toString();
+        static const StringArray flatKeys { "F", "Bb", "Eb", "Ab", "Db", "Gb", "Dm", "Gm", "Cm", "Fm", "Bbm", "Ebm", "Abm" };
+        const char* sharps[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const char* flats[]  = { "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
+        return String ((flatKeys.contains (key) ? flats : sharps)[n % 12]) + String (n / 12 - 2);
     }
 
     static bool isBlack (int n) { auto k = n % 12; return k == 1 || k == 3 || k == 6 || k == 8 || k == 10; }
@@ -786,7 +798,7 @@ private:
             {
                 g.setColour (body.getPerceivedBrightness() > 0.55f ? Colour (0xcc000000) : Colour (0xddffffff));
                 g.setFont (FontOptions ((float) jmin (11, noteH - 3)));
-                g.drawText (MidiMessage::getMidiNoteName (n->getNoteNumber(), true, true, 3), r.reduced (4.0f, 0.0f), Justification::centredLeft, false);
+                g.drawText (noteLabel (n->getNoteNumber()), r.reduced (4.0f, 0.0f), Justification::centredLeft, false);
             }
         }
     }

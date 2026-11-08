@@ -12,7 +12,7 @@ namespace Groups
     inline String letter (int g) { return g <= 0 ? String() : String::charToString ((juce_wchar) ('A' + g - 1)); }
     inline Colour colour (int g)
     {
-        const uint32 c[] = { 0xffff9f43, 0xff4f8dff, 0xff2bd9c2, 0xffa36bff, 0xffff5fa8, 0xffffd166, 0xff3ddc84, 0xffff5a5f };
+        const uint32 c[] = { 0xffff9f43, 0xff4f8dff, 0xff2bd9c2, 0xffa36bff, 0xffff5fa8, 0xff35e0ff, 0xff3ddc84, 0xffff5a5f };
         return Colour (c[(size_t) jlimit (0, 7, g - 1)]);
     }
 }
@@ -36,6 +36,15 @@ private:
         if (edit != lastEdit) { last.clear(); lastEdit = edit; }
         auto tracks = te::getAudioTracks (*edit);
 
+        // when more than one track of a group moved in the same tick, the change came from outside the linker (undo /
+        // redo, a snapshot, automation): everything is taken as it is - mirroring it again counted it twice
+        std::map<int, int> movedInGroup;
+        for (auto t : tracks)
+            if (auto vp = t->getVolumePlugin(); vp != nullptr)
+                if (auto it = last.find (t->itemID); it != last.end())
+                    if (std::abs (vp->getVolumeDb() - it->second.db) > 0.001f || t->isMuted (false) != it->second.mute || t->isSolo (false) != it->second.solo)
+                        if (auto g = Groups::groupOf (*t); g != 0) ++movedInGroup[g];
+
         for (auto t : tracks)
         {
             auto vp = t->getVolumePlugin();
@@ -47,6 +56,7 @@ private:
             it->second = now;
             auto g = Groups::groupOf (*t);
             if (g == 0) continue;
+            if (movedInGroup[g] > 1) continue;
 
             auto dDb = now.db - prev.db;
             bool volChanged = std::abs (dDb) > 0.001f && ! vp->volParam->isAutomationActive();

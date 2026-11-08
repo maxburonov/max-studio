@@ -175,8 +175,8 @@ public:
 
     static constexpr int stripH = 14;
 
-    // the cycle colour of the theme (Studio Grey: Logic's yellow)
-    static Colour cycleColour() { return P().yellow; }          // (Logic: the cycle is yellow in every appearance)
+    // the cycle colour: the theme's accent (saturated, never yellow / amber - user, 2026-11-07)
+    static Colour cycleColour() { return P().accent; }
 
     bool hasLoop() const
     {
@@ -546,6 +546,7 @@ public:
             b->setClickingTogglesState (false);
         }
         onB.setTooltip ("Track On / Off (off: it does no work at all)");
+        muteB.setTooltip ("Mute"); soloB.setTooltip ("Solo"); recB.setTooltip ("Record-arm this track");
         freezeB.setTooltip ("Freeze: render the track to audio (frees the CPU)");
         inputB.setTooltip ("Input monitoring: hear the input while not recording");
         onB.onClick = [this]
@@ -943,7 +944,9 @@ public:
             for (auto pl : at->pluginList.getPlugins())
             {
                 if (dynamic_cast<te::VolumeAndPanPlugin*> (pl) != nullptr || dynamic_cast<te::LevelMeterPlugin*> (pl) != nullptr) continue;
-                if (dynamic_cast<te::AuxReturnPlugin*> (pl) != nullptr) kind = "Bus";
+                if (dynamic_cast<te::AuxReturnPlugin*> (pl) != nullptr) { kind = "Bus"; continue; }
+                // counted as the inspector counts them: effects only (the instrument and the sends are not "plugins")
+                if (pl->isSynth() || dynamic_cast<te::AuxSendPlugin*> (pl) != nullptr || ! TrackHelpers::isFxPlugin (*pl)) continue;
                 ++plugins;
             }
         if (auto f = dynamic_cast<te::FolderTrack*> (track.get())) return kind + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (f->getAllSubTracks (false).size()) + " tracks";
@@ -1688,7 +1691,7 @@ public:
                 badgeRect = br;
                 g.setColour (Colours::black.withAlpha (0.55f));
                 g.fillRoundedRectangle (br, 3.0f);
-                g.setColour (gainDb > 0.05f ? Colour (0xffffd27a) : Colours::white);
+                g.setColour (gainDb > 0.05f ? Colour (0xffff8a3d) : Colours::white);
                 g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
                 g.drawText (badge, br, Justification::centred);
                 g.setColour (titleInk);
@@ -1898,7 +1901,7 @@ public:
                 return;
             }
 
-        // Flex Time (Logic style): click a word on the waveform = a marker there (on its transient) with anchors at the
+        // Word Stretch (Logic style): click a word on the waveform = a marker there (on its transient) with anchors at the
         // neighbouring transients, so dragging it only stretches that word; a click without dragging pulls it onto the grid
         if (! e.mods.isPopupMenu() && ! e.mods.isAltDown() && ! e.mods.isCommandDown() && inFlexBody (e.position))
             if (auto z0 = zoneAt (e.position); z0 == Zone::grab || z0 == Zone::select)
@@ -2016,7 +2019,7 @@ public:
                 view.marqueeEnd = jmax (a, b);
                 view.marqueeTracks.clear();
                 if (auto t = clip->getTrack()) view.marqueeTracks.insert (t->itemID);
-                project.getEdit().state.setProperty ("maxMarqueeStart", view.marqueeStart, nullptr);
+                project.getEdit().state.setProperty ("maxMarqueeStart", view.marqueeStart, nullptr); project.getEdit().state.setProperty ("maxMarqueeEnd", view.marqueeEnd, nullptr);
                 if (auto* lane = getParentComponent()) lane->repaint();
                 return;
             }
@@ -2137,7 +2140,7 @@ public:
         {
             project.getEdit().getUndoManager().beginNewTransaction ("Split");
             auto c = clip;
-            MessageManager::callAsync ([ct, c, t] { ct->splitClip (*c, te::TimePosition::fromSeconds (t)); });
+            MessageManager::callAsync ([ct, c, t] { SplitHold::begin (ct->edit); ct->splitClip (*c, te::TimePosition::fromSeconds (t)); });
         }
     }
 
@@ -2238,7 +2241,7 @@ public:
         if (mode == Mode::select && e.getDistanceFromDragStart() < 4 && view.hasMarquee())
         {
             view.clearMarquee();
-            project.getEdit().state.removeProperty ("maxMarqueeStart", nullptr);
+            project.getEdit().state.removeProperty ("maxMarqueeStart", nullptr); project.getEdit().state.removeProperty ("maxMarqueeEnd", nullptr);
             if (auto* lane = getParentComponent()) lane->repaint();
         }
         slipping = false; mode = Mode::none; envDrag = -1; warpDrag = -1; neighbour = nullptr; moved = false; group.clear(); trackDelta = 0; repaint();
@@ -2337,7 +2340,7 @@ private:
     {
         if (auto w = dynamic_cast<te::WaveAudioClip*> (clip.get())) { warpWasOn = w->getWarpTime(); warpBefore = warpSnapshot (*w); }
     }
-    bool flexCreated = false;            // the dragged marker was just made by a click in Flex Time
+    bool flexCreated = false;            // the dragged marker was just made by a click in Word Stretch
     float flexHoverX = -1.0f;            // where a click would put a marker (shown as a thin line)
     Rectangle<float> badgeRect, fxChip;
 
@@ -2388,7 +2391,7 @@ private:
         auto w = dynamic_cast<te::WaveAudioClip*> (clip.get());
         if (w == nullptr) return false;
         auto click = flexSnap (*w, xToContent (*w, e.position.x));
-        project.getEdit().getUndoManager().beginNewTransaction ("Flex marker");
+        project.getEdit().getUndoManager().beginNewTransaction ("Stretch marker");
         rememberWarp();
         StretchMarkers::enable (*w);
         // one grid step (at least 1/4 note) around the word: the words outside it stay put (with "hold the neighbours")
@@ -2411,7 +2414,7 @@ private:
         return true;
     }
 
-    // a click (no drag) on a word in Flex Time: that word goes onto the nearest grid line at once
+    // a click (no drag) on a word in Word Stretch: that word goes onto the nearest grid line at once
     void flexPullToGrid()
     {
         auto w = dynamic_cast<te::WaveAudioClip*> (clip.get());
@@ -2508,7 +2511,7 @@ private:
         auto th = titleHeight();
         const float bodyH = (float) getHeight() - th;
         const bool flex = flexView() && ! w->getIsReversed();
-        // Flex Time: transients as small ticks at the bottom, the hover line where a click would put a marker
+        // Word Stretch: transients as small ticks at the bottom, the hover line where a click would put a marker
         if (flex && getHeight() >= 24)
         {
             g.setColour (Colours::white.withAlpha (0.28f));
@@ -2597,7 +2600,7 @@ private:
             auto r = Rectangle<float> (x1, (float) getHeight() - 14.0f, x2 - x1, 12.0f);
             g.setColour (Colours::black.withAlpha (0.45f));
             g.fillRoundedRectangle (r.withSizeKeepingCentre (34.0f, 12.0f), 3.0f);
-            g.setColour (std::abs (ratio - 1.0) < 0.005 ? Colours::white.withAlpha (0.8f) : (ratio > 1.0 ? Colour (0xff9fd8ff) : Colour (0xffffc28a)));
+            g.setColour (std::abs (ratio - 1.0) < 0.005 ? Colours::white.withAlpha (0.8f) : (ratio > 1.0 ? Colour (0xff9fd8ff) : Colour (0xffff8a4a)));
             g.drawText (String (ratio, 2) + "x", r, Justification::centred);
         }
     }
@@ -3103,7 +3106,7 @@ private:
         m.addItem (PopupMenu::Item ("Split at playhead").setAction ([this]
         {
             auto pos = project.getEdit().getTransport().getPosition();
-            if (auto ct = dynamic_cast<te::ClipTrack*> (clip->getTrack())) ct->splitClip (*clip, pos);
+            if (auto ct = dynamic_cast<te::ClipTrack*> (clip->getTrack())) { SplitHold::begin (ct->edit); ct->splitClip (*clip, pos); }
         }));
         if (clip->state.hasProperty (IDs::patternId))
             m.addItem ("Make unique", [this] { clip->state.removeProperty (IDs::patternId, nullptr); repaint(); });
@@ -3256,7 +3259,7 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
         if (tr.looping.get() && l.getLength().inSeconds() > 0.01)
         {
             auto x1 = (float) view.secToX (l.getStart().inSeconds()), x2 = (float) view.secToX (l.getEnd().inSeconds());
-            auto col = ThemeManager::get().isLogicTheme() ? c.yellow : c.accent;
+            auto col = c.accent;
             g.setColour (col.withAlpha (0.06f)); g.fillRect (x1, 0.0f, x2 - x1, (float) height);
             g.setColour (col.withAlpha (0.30f)); g.fillRect (x1, 0.0f, 1.0f, (float) height); g.fillRect (x2 - 1.0f, 0.0f, 1.0f, (float) height);
         }
@@ -3502,7 +3505,7 @@ public:
             for (auto t : tracksBetween (e.getMouseDownScreenY(), e.getScreenY())) view.marqueeTracks.insert (t->itemID);
         else
             view.marqueeTracks.insert (track->itemID);
-        project.getEdit().state.setProperty ("maxMarqueeStart", view.marqueeStart, nullptr);
+        project.getEdit().state.setProperty ("maxMarqueeStart", view.marqueeStart, nullptr); project.getEdit().state.setProperty ("maxMarqueeEnd", view.marqueeEnd, nullptr);
         if (auto* p = getParentComponent()) p->repaint();
         for (auto* sib : getParentComponent()->getChildren()) sib->repaint();
     }
@@ -3517,7 +3520,7 @@ public:
         if (view.hasMarquee())
         {
             view.clearMarquee();
-            project.getEdit().state.removeProperty ("maxMarqueeStart", nullptr);
+            project.getEdit().state.removeProperty ("maxMarqueeStart", nullptr); project.getEdit().state.removeProperty ("maxMarqueeEnd", nullptr);
             for (auto* sib : getParentComponent()->getChildren()) sib->repaint();
         }
         // (as in Logic: the playhead moves from the ruler or by dragging it; a click here selects)
@@ -3732,12 +3735,12 @@ public:
     {
         addAndMakeVisible (ruler);
         addAndMakeVisible (zoomSliders);
-        // Flex Time on / off (⌘F): stretch markers right on the waveform
+        // Word Stretch on / off (⌘F): stretch markers right on the waveform
         addAndMakeVisible (flexB);
-        flexB.setButtonText ("Flex");
+        flexB.setButtonText ("Stretch");
         flexB.setClickingTogglesState (true);
         flexB.setToggleState (Settings::get().getBoolValue ("flexView", false), dontSendNotification);
-        flexB.setTooltip (String (juce::CharPointer_UTF8 ("Flex Time (\xe2\x8c\x98" "F): click a word on the waveform and drag it onto the beat - only that word stretches. "
+        flexB.setTooltip (String (juce::CharPointer_UTF8 ("Word Stretch (\xe2\x8c\x98" "F): click a word on the waveform and drag it onto the beat - only that word stretches. "
                                                           "A click alone pulls it onto the nearest grid line. Shift = off the grid, double-click a marker = remove.")));
         flexB.setColour (TextButton::buttonOnColourId, Colour (0xffffa53c));
         flexB.setColour (TextButton::textColourOnId, Colours::black);
@@ -3749,7 +3752,7 @@ public:
         laneArea.onClick = [this] (const MouseEvent& e)
         {
             project.getSelection().deselectAll();
-            if (view.hasMarquee()) { view.clearMarquee(); project.getEdit().state.removeProperty ("maxMarqueeStart", nullptr); }
+            if (view.hasMarquee()) { view.clearMarquee(); project.getEdit().state.removeProperty ("maxMarqueeStart", nullptr); project.getEdit().state.removeProperty ("maxMarqueeEnd", nullptr); }
             if (Prefs::flag ("edit.clickLocates"))
                 project.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e.x))));
             repaint();
@@ -3855,7 +3858,7 @@ public:
         auto top = r.removeFromTop (rulerH);
         top.removeFromLeft (headerW);
         zoomSliders.setBounds (top.removeFromRight (170).reduced (2, 4));
-        flexB.setBounds (top.removeFromRight (44).reduced (2, 5));
+        flexB.setBounds (top.removeFromRight (62).reduced (2, 5));
         scrollPlayB.setBounds (top.removeFromRight (30).reduced (2, 5));
         ruler.setBounds (top.withTrimmedRight (2));
         tempoTrack.setVisible (showTempo);

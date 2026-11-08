@@ -35,7 +35,7 @@ public:
         g.fillAll (c.bg1);
         auto r = getLocalBounds();
         auto head = r.removeFromTop (headerH);
-        // section header (Logic's inspector): a chevron, "Track:" / "Region:" in grey, the name in white,
+        // section header (Logic's inspector): a chevron, "Track:" / "Clip:" in grey, the name in white,
         // the track's colour as a small glass tile with its icon
         g.setGradientFill (ColourGradient (c.bg2.brighter (0.05f), 0, (float) head.getY(), c.bg2, 0, (float) head.getBottom(), false));
         g.fillRect (head);
@@ -53,7 +53,7 @@ public:
             TrackIcons::drawTile (g, TrackIcons::keyFor (*tr), hr.removeFromRight (16).withSizeKeepingCentre (16, 16).toFloat(), TrackHelpers::colourOf (*tr));
             hr.removeFromRight (6);
         }
-        String kind = ! clips.empty() ? "Region:" : "Track:";
+        String kind = ! clips.empty() ? "Clip:" : "Track:";
         String name = ! clips.empty() ? (clips.size() == 1 ? clips[0]->getName() : String ((int) clips.size()) + " selected")
                                       : project.masterSelected ? String ("Master") : tr != nullptr ? tr->getName() : String ("-");
         g.setFont (FontOptions (UI::fs (11.5f)));
@@ -228,7 +228,7 @@ private:
 
     void relayout() { repaint(); if (onLayoutChanged) onLayoutChanged(); }
 
-    void begin (const String& what) { project.getEdit().getUndoManager().beginNewTransaction ("Region: " + what); }
+    void begin (const String& what) { project.getEdit().getUndoManager().beginNewTransaction ("Clip: " + what); }
 
     int rowY (int row, bool more) const
     {

@@ -387,6 +387,7 @@ public:
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         if (auto* p = paramAt (e.position))
+            MaxWheel::step (plugin.edit.getUndoManager(), p, "Max Glow " + p->getParameterName()),
             p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f)), sendNotification);
     }
 
@@ -481,30 +482,7 @@ private:
         }
         return cache.emplace (roundToInt (R * 10), img).first->second;
     }
-    void switchAB()
-    {
-        const int cur = (int) plugin.state.getProperty ("abSlot", 0);
-        auto snapshot = [this]
-        {
-            DynamicObject::Ptr o = new DynamicObject();
-            for (int i = 0; i < plugin.state.getNumProperties(); ++i)
-            {
-                auto id = plugin.state.getPropertyName (i).toString();
-                if (id.startsWith ("ab") || StringArray { "enabled", "customName", "sidechainSourceID", "windowX", "windowY", "windowLocked", "frozen", "process", "id", "type" }.contains (id)) continue;
-                o->setProperty (id, plugin.state.getProperty (id));
-            }
-            return JSON::toString (var (o.get()), true);
-        };
-        plugin.state.setProperty (cur == 0 ? "abA" : "abB", snapshot(), nullptr);
-        auto other = JSON::parse (plugin.state.getProperty (cur == 0 ? "abB" : "abA").toString());
-        if (auto* obj = other.getDynamicObject())
-        {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Glow A / B");
-            for (auto& nv : obj->getProperties()) plugin.state.setProperty (nv.name, nv.value, plugin.getUndoManager());
-            for (auto p : plugin.getAutomatableParameters()) p->updateFromAttachedValue();
-        }
-        plugin.state.setProperty ("abSlot", cur == 0 ? 1 : 0, nullptr);
-    }
+    void switchAB() { MaxAB::switchTo (plugin, (int) plugin.state.getProperty ("abSlot", 0) == 0 ? 1 : 0); }
     float liftNow() const
     {
         return plugin.isEnabled() ? plugin.liftShown.load() : 0.0f;

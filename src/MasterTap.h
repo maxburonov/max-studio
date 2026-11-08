@@ -206,7 +206,8 @@ public:
         return ready;
     }
 
-    void clear() { const std::scoped_lock sl (lock); fifo.reset(); }
+    // drops what is waiting, from the reading side (a reset of the whole FIFO raced the audio thread's writes)
+    void clear() { const std::scoped_lock sl (lock); fifo.finishedRead (fifo.getNumReady()); }
 
 private:
     AudioTap() = default;
@@ -232,10 +233,11 @@ public:
         {
             float pk = 0; double sq = 0;
             for (int i = 0; i < n; ++i) { auto v = std::abs (ch[c][i]); pk = jmax (pk, v); sq += (double) v * v; }
-            if (pk > peak[c].load()) peak[c].store (pk);
-            sumSq[c].store (sumSq[c].load() + sq);
+            // (read-modify-write as one step each: take() on the message thread may run between them)
+            for (float cur = peak[c].load(); pk > cur && ! peak[c].compare_exchange_weak (cur, pk);) {}
+            sumSq[c].fetch_add (sq);
         }
-        count.store (count.load() + n);
+        count.fetch_add (n);
     }
 
     // message thread: peak since last time, mean square since last time

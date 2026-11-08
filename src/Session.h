@@ -35,7 +35,8 @@ namespace StretchModes
         if (icon == "vocal" || icon == "choir" || icon == "sax" || icon == "trumpet") return true;
         auto n = t->getName().toLowerCase();
         for (auto w : { "vox", "vocal", "voc ", "voice", "adlib", "ad-lib", "ad lib", "acapella", "acappella", "lead v", "rap", "choir" })
-            if (n.contains (w)) return true;
+            for (int at = n.indexOf (w); at >= 0; at = n.indexOf (at + 1, w))
+                if (at == 0 || ! CharacterFunctions::isLetter (n[at - 1])) return true;     // (a word start: "rap" is not in "Trap")
         return false;
     }
     // the mode a clip gets the first time it is stretched / warped
@@ -572,7 +573,7 @@ namespace TrackHelpers
 }
 
 //==============================================================================
-// The drum pattern model (step-style Channel Rack). Each rack channel is a real
+// The drum pattern model (step-style Step Rack). Each rack channel is a real
 // audio track (with a Sampler) inside the "Drums" folder. Pattern placements are
 // MIDI clips on those tracks that stay linked to the pattern.
 class PatternModel

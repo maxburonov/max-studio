@@ -126,8 +126,12 @@ namespace MagicComp
             const float outT = Decibels::decibelsToGain (s.outputDb);
             const bool sc = s.scHz > 0.0f;
             float inPk = 0, outPk = 0;
+            if (! std::isfinite (ms) || ! std::isfinite (grF) || ! std::isfinite (grS) || ! std::isfinite (avgGr)) reset();
             for (int i = 0; i < n; ++i)
             {
+                // a sample that is not a number counts as silence (it would stay in the detector for good)
+                if (! std::isfinite (L[i])) L[i] = 0.0f;
+                if (R != nullptr && ! std::isfinite (R[i])) R[i] = 0.0f;
                 const float xl = L[i], xr = R != nullptr ? R[i] : xl;
                 amountNow += (s.amount - amountNow) * smooth;
                 const float thr = thresholdDb (amountNow);
@@ -180,6 +184,11 @@ namespace MagicComp
                     pointLevel = -90.0f; pointGr = 0; pointCount = 0;
                 }
                 lastGr = gr;
+            }
+            if (! std::isfinite (lastGr) || ! std::isfinite (outPk))
+            {
+                reset(); lastGr = 0; outPk = 0;
+                for (int i = 0; i < n; ++i) { L[i] = 0.0f; if (R != nullptr) R[i] = 0.0f; }
             }
             grMeter = lastGr; thrMeter = thresholdDb (amountNow); ratioMeter = ratio; makeupMeter = makeupNow;
             inMeter = jmax (inPk, inMeter.load() * 0.92f); outMeter = jmax (outPk, outMeter.load() * 0.92f);
@@ -254,7 +263,7 @@ public:
         core.prepare (info.sampleRate);
     }
     void deinitialise() override {}
-    void reset() override {}
+    void reset() override { core.reset(); }       // (transport jumps: no detector or make-up state carried over)
 
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
@@ -522,6 +531,8 @@ public:
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
         const float step = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (e.mods.isShiftDown() ? 0.02f : 0.08f);
+        const void* target = paramAt (e.position) != nullptr ? (const void*) paramAt (e.position) : e.position.getDistanceFrom (scC) < 26 ? (const void*) &scC : (const void*) &charC;
+        MaxWheel::step (plugin.edit.getUndoManager(), target, "Max Comp");
         if (auto* p = paramAt (e.position)) p->setNormalisedParameter (jlimit (0.0f, 1.0f, p->getCurrentNormalisedValue() + step), sendNotification);
         else if (e.position.getDistanceFrom (scC) < 26) setScIndex (jlimit (0, 4, scIndex() + (step > 0 ? 1 : -1)));
         else if (e.position.getDistanceFrom (charC) < 36) plugin.characterV = jlimit (0, MagicComp::numChars - 1, plugin.characterV.get() + (step > 0 ? 1 : -1));
@@ -563,30 +574,7 @@ private:
         plugin.state.setProperty ("presetIndex", i, nullptr);
         repaint();
     }
-    void switchAB()
-    {
-        const int cur = (int) plugin.state.getProperty ("abSlot", 0);
-        auto snapshot = [this]
-        {
-            DynamicObject::Ptr o = new DynamicObject();
-            for (int i = 0; i < plugin.state.getNumProperties(); ++i)
-            {
-                auto id = plugin.state.getPropertyName (i).toString();
-                if (id.startsWith ("ab") || StringArray { "enabled", "customName", "sidechainSourceID", "windowX", "windowY", "windowLocked", "frozen", "process", "id", "type" }.contains (id)) continue;
-                o->setProperty (id, plugin.state.getProperty (id));
-            }
-            return JSON::toString (var (o.get()), true);
-        };
-        plugin.state.setProperty (cur == 0 ? "abA" : "abB", snapshot(), nullptr);
-        auto other = JSON::parse (plugin.state.getProperty (cur == 0 ? "abB" : "abA").toString());
-        if (auto* obj = other.getDynamicObject())
-        {
-            plugin.edit.getUndoManager().beginNewTransaction ("Max Compressor A / B");
-            for (auto& nv : obj->getProperties()) plugin.state.setProperty (nv.name, nv.value, plugin.getUndoManager());
-            for (auto p : plugin.getAutomatableParameters()) p->updateFromAttachedValue();
-        }
-        plugin.state.setProperty ("abSlot", cur == 0 ? 1 : 0, nullptr);
-    }
+    void switchAB() { MaxAB::switchTo (plugin, (int) plugin.state.getProperty ("abSlot", 0) == 0 ? 1 : 0); }
 
     void timerCallback() override
     {

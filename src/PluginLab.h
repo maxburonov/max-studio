@@ -87,7 +87,9 @@ namespace PluginLab
         for (auto* prm : p.getParameters())
         {
             const auto n = prm->getName (64).toLowerCase();
-            if (n.contains ("mix") || n.contains ("dry/wet") || n.contains ("wet/dry") || n == "wet" || n.contains ("blend") || n.contains ("amount"))
+            // (only a dry/wet control: an "Amount" or "Blend" is often the effect's strength, and 100 % of it
+            // measured a setting nobody uses - those stay at the plugin's default unless asked for)
+            if (n.contains ("mix") || n.contains ("dry/wet") || n.contains ("wet/dry") || n == "wet" || n.contains ("wet level"))
             {
                 if (n.contains ("mod") || n.contains ("er ") || n.contains ("early")) continue;
                 prm->setValueNotifyingHost (1.0f);

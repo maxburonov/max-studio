@@ -354,7 +354,12 @@ namespace Warp
         auto info = analyse (c.edit.engine, c.getOriginalFile());
         if (info.length > 45.0 || info.length <= 0.0) return {};
         StringArray did;
-        if (! info.oneShot && info.bpm > 0 && (info.bpmFromName || info.length > 1.5))
+        // the tempo is followed only when it is known (in the name / file) or the file is plainly a loop at it: a whole
+        // 1, 2, 4, 8 or 16 bars long (a guessed tempo stretched ordinary recordings - a steady tone came out 10 % shorter)
+        const double bars = info.bpm > 0 ? info.length * info.bpm / 240.0 : 0.0;
+        const double whole = std::round (bars);
+        const bool loopLike = whole >= 1 && (whole == 1 || whole == 2 || whole == 4 || whole == 8 || whole == 16) && std::abs (bars - whole) < 0.03 * whole;
+        if (! info.oneShot && info.bpm > 0 && (info.bpmFromName || (info.length > 1.5 && loopLike)))
             if (followTempo (c, info)) did.add ("tempo " + String (info.bpm, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."));
         bool tonal = info.root >= 0 && info.keyConfidence > 0.6f;
         if (tonal)
@@ -397,7 +402,7 @@ namespace StretchMarkers
         return wtm.insertMarker (te::WarpMarker (wtm.warpTimeToSourceTime (w), w));
     }
 
-    // Flex Time click at `click` (content time): a marker there plus anchors at the transients before and after
+    // Word Stretch click at `click` (content time): a marker there plus anchors at the transients before and after
     // (only between the markers already there), so moving it stretches just that word. Returns its index.
     // minGap: the anchors hold the words at least this far away (one grid step), so a consonant or a breath right
     // after the click is not taken as "the next word" - the whole next word stays where it is
@@ -432,7 +437,7 @@ namespace StretchMarkers
     }
 
     // a marker that does not stretch anything (its place = its sound) and has no moved neighbour is not needed:
-    // Flex Time's helper anchors go away again unless they hold a moved word in place
+    // Word Stretch's helper anchors go away again unless they hold a moved word in place
     inline bool isMoved (const te::WarpMarker& m) { return std::abs (m.warpTime.inSeconds() - m.sourceTime.inSeconds()) > 0.001; }
     inline int removeUnneeded (te::WaveAudioClip& w)
     {

@@ -143,10 +143,13 @@ namespace mspitch
         std::vector<double> d, a ((size_t) s.fftLen), b ((size_t) s.fftLen);
         std::vector<std::complex<double>> A ((size_t) s.fftLen / 2 + 1), B ((size_t) s.fftLen / 2 + 1);
         double maxRms = 1e-12;
+        double lastTau = 0.0;     // the period found in the frame before (samples; 0 = none)
         for (size_t f = 0; f < nFrames; ++f)
         {
-            // the frame is centred on its time: the integration window starts W/2 before it
-            const long start = (long) std::lround ((double) f * hop) - s.W / 2;
+            // the frame is centred on its time. The difference function compares x[j] with x[j + tau], so what it
+            // measures sits tau/2 after the window's centre: the window starts W/2 + tau/2 before the frame's time
+            // (tau taken from the frame before - a pitch moves little in one hop), else the F0 came half a period late
+            const long start = (long) std::lround ((double) f * hop - 0.5 * lastTau) - s.W / 2;
             double e = 0.0;
             for (int i = 0; i < s.frameLen; ++i)
             {
@@ -161,6 +164,11 @@ namespace mspitch
             {
                 cmndf (frame.data(), s, d, a, b, A, B);
                 cands[f] = candidates (d, s, sig.sampleRate, params.absMinWeight, &deepest[f]);
+            }
+            {
+                const F0Candidate* best = nullptr;
+                for (auto& c : cands[f]) if (best == nullptr || c.prob > best->prob) best = &c;
+                lastTau = best != nullptr && best->hz > 0 ? sig.sampleRate / best->hz : 0.0;
             }
             if (progress && (f & 255) == 0 && ! progress (0.9 * (double) f / (double) nFrames)) return {};
         }

@@ -98,7 +98,13 @@ public:
         {
             t->setBpm (jlimit (20.0, 400.0, (double) std::round (yToBpm ((float) e.y) * 10.0) / 10.0));
             if (dragIndex > 0 && ! e.mods.isShiftDown())     // the first tempo stays at bar 1; shift = BPM only
-                t->setStartBeat (te::BeatPosition::fromBeats (snapBeat (e.x)));
+            {
+                // kept between its neighbours (the list is never re-sorted, so a point dragged past one broke the order)
+                double b = snapBeat (e.x);
+                const double lo = ts.getTempo (dragIndex - 1)->getStartBeat().inBeats() + 0.25;
+                if (auto* next = ts.getTempo (dragIndex + 1)) b = jmin (b, next->getStartBeat().inBeats() - 0.25);
+                t->setStartBeat (te::BeatPosition::fromBeats (jmax (lo, b)));
+            }
         }
         repaint();
     }

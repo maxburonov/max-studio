@@ -64,13 +64,52 @@ namespace Arranger
                 { ct->splitClip (*c, t); break; }
     }
 
-    struct Piece { te::ClipTrack::Ptr track; ValueTree state; double rel; };
+    inline double toBeat (te::Edit& e, double sec) { return e.tempoSequence.toBeats (te::TimePosition::fromSeconds (sec)).inBeats(); }
 
-    // copies (and optionally removes) every clip fully inside [s, e)
+    // clips move in beats (a section is a number of bars, so a tempo change after it keeps the music on the grid);
+    // rel is the clip's start in beats from the section start
+    struct Piece { te::ClipTrack::Ptr track; ValueTree state; double rel; };
+    // automation of every parameter moves with the material
+    struct AutoPoint { te::AutomatableParameter::Ptr param; double rel; float value, curve; };
+
+    inline std::vector<te::AutomatableParameter::Ptr> automated (te::Edit& ed)
+    {
+        std::vector<te::AutomatableParameter::Ptr> out;
+        for (auto ap : ed.getAllAutomatableParams (true))
+            if (ap != nullptr && ap->getCurve().getNumPoints() > 0) out.push_back (ap);
+        return out;
+    }
+
+    // the automation points in [s, e) (seconds), as beats from s; optionally removed
+    inline std::vector<AutoPoint> takeAutomation (te::Edit& ed, double s, double e, bool remove)
+    {
+        std::vector<AutoPoint> out;
+        const double sb = toBeat (ed, s);
+        for (auto& ap : automated (ed))
+        {
+            auto& c = ap->getCurve();
+            for (int i = 0; i < c.getNumPoints(); ++i)
+            {
+                const double t = c.getPointTime (i).inSeconds();
+                if (t >= s - 1.0e-9 && t < e - 1.0e-9) out.push_back ({ ap, toBeat (ed, t) - sb, c.getPointValue (i), c.getPointCurve (i) });
+            }
+            if (remove) c.removePointsInRegion ({ te::TimePosition::fromSeconds (std::max (0.0, s - 1.0e-9)), te::TimePosition::fromSeconds (e - 1.0e-9) }, &ed.getUndoManager());
+        }
+        return out;
+    }
+
+    inline void putAutomation (te::Edit& ed, const std::vector<AutoPoint>& pts, double atBeat)
+    {
+        for (auto& p : pts)
+            p.param->getCurve().addPoint (te::TimePosition::fromSeconds (toSec (ed, atBeat + p.rel)), p.value, p.curve, &ed.getUndoManager());
+    }
+
+    // copies (and optionally removes) every clip fully inside [s, e) and its automation
     inline std::vector<Piece> take (te::Edit& ed, double s, double e, bool remove)
     {
         splitAll (ed, s); splitAll (ed, e);
         std::vector<Piece> out;
+        const double sb = toBeat (ed, s);
         for (auto ct : te::getClipTracks (ed))
         {
             Array<te::Clip*> inside;
@@ -81,35 +120,48 @@ namespace Arranger
             }
             for (auto c : inside)
             {
-                out.push_back ({ ct, TrackHelpers::copyClipState (*c), c->getPosition().getStart().inSeconds() - s });
+                out.push_back ({ ct, TrackHelpers::copyClipState (*c), toBeat (ed, c->getPosition().getStart().inSeconds()) - sb });
                 if (remove) c->removeFromParent();
             }
         }
         return out;
     }
 
-    // shift every clip starting at or after `from` by `delta` seconds (after splitting at `from`)
-    inline void shiftFrom (te::Edit& ed, double from, double delta)
+    // shift every clip and automation point at or after `from` (seconds) by `deltaBeats` (after splitting at `from`)
+    inline void shiftFrom (te::Edit& ed, double from, double deltaBeats)
     {
-        if (std::abs (delta) < 1.0e-9) return;
+        if (std::abs (deltaBeats) < 1.0e-9) return;
         splitAll (ed, from);
+        auto moved = [&] (double sec) { return toSec (ed, toBeat (ed, sec) + deltaBeats); };
         for (auto ct : te::getClipTracks (ed))
         {
             Array<te::Clip*> later;
             for (auto c : ct->getClips()) if (c->getPosition().getStart().inSeconds() >= from - 1.0e-6) later.add (c);
             // move from the far end first when opening a gap, from the near end when closing one
-            if (delta > 0) std::reverse (later.begin(), later.end());
-            for (auto c : later) c->setStart (c->getPosition().getStart() + te::TimeDuration::fromSeconds (delta), false, true);
+            if (deltaBeats > 0) std::reverse (later.begin(), later.end());
+            for (auto c : later) c->setStart (te::TimePosition::fromSeconds (moved (c->getPosition().getStart().inSeconds())), false, true);
+        }
+        // automation: take the points after `from` out and put them back moved (no reordering problems)
+        for (auto& ap : automated (ed))
+        {
+            auto& c = ap->getCurve();
+            struct P { double t; float v, k; };
+            std::vector<P> pts;
+            for (int i = 0; i < c.getNumPoints(); ++i)
+                if (c.getPointTime (i).inSeconds() >= from - 1.0e-9) pts.push_back ({ c.getPointTime (i).inSeconds(), c.getPointValue (i), c.getPointCurve (i) });
+            if (pts.empty()) continue;
+            c.removePointsInRegion ({ te::TimePosition::fromSeconds (std::max (0.0, from - 1.0e-9)), te::TimePosition::fromSeconds (pts.back().t + 1.0) }, &ed.getUndoManager());
+            for (auto& p : pts) c.addPoint (te::TimePosition::fromSeconds (std::max (0.0, moved (p.t))), p.v, p.k, &ed.getUndoManager());
         }
     }
 
-    inline void put (te::Edit& ed, const std::vector<Piece>& pieces, double at)
+    inline void put (te::Edit& ed, const std::vector<Piece>& pieces, double atBeat)
     {
         for (auto& p : pieces)
         {
             auto v = p.state.createCopy();
             te::EditItemID::remapIDs (v, nullptr, ed);
-            v.setProperty (te::IDs::start, at + p.rel, nullptr);
+            v.setProperty (te::IDs::start, toSec (ed, atBeat + p.rel), nullptr);
             p.track->insertClipWithState (v);
         }
     }
@@ -128,7 +180,8 @@ namespace Arranger
         auto sb = (double) sec[startID], lb = (double) sec[lenID];
         auto s = toSec (ed, sb), e = toSec (ed, sb + lb);
         take (ed, s, e, true);
-        shiftFrom (ed, e, -(e - s));
+        takeAutomation (ed, s, e, true);
+        shiftFrom (ed, e, -lb);
         list (ed, false).removeChild (sec, &ed.getUndoManager());
         shiftSections (ed, sb + lb, -lb);
     }
@@ -139,9 +192,11 @@ namespace Arranger
         auto sb = (double) sec[startID], lb = (double) sec[lenID];
         auto s = toSec (ed, sb), e = toSec (ed, sb + lb);
         auto pieces = take (ed, s, e, false);
-        shiftFrom (ed, e, e - s);
+        auto autos = takeAutomation (ed, s, e, false);
+        shiftFrom (ed, e, lb);
         shiftSections (ed, sb + lb, lb);
-        put (ed, pieces, e);
+        put (ed, pieces, sb + lb);
+        putAutomation (ed, autos, sb + lb);
         add (ed, sb + lb, lb, sec[nameID].toString());
     }
 
@@ -151,22 +206,24 @@ namespace Arranger
         auto sb = (double) sec[startID], lb = (double) sec[lenID];
         if (! copy && destBeat > sb - 1.0e-6 && destBeat < sb + lb + 1.0e-6) return;   // onto itself
         ed.getUndoManager().beginNewTransaction (copy ? "Copy section" : "Move section");
-        auto s = toSec (ed, sb), e = toSec (ed, sb + lb), len = e - s;
+        auto s = toSec (ed, sb), e = toSec (ed, sb + lb);
         auto pieces = take (ed, s, e, ! copy);
+        auto autos = takeAutomation (ed, s, e, ! copy);
         auto name = sec[nameID].toString();
         if (! copy)
         {
             // close the gap it leaves
-            shiftFrom (ed, e, -len);
+            shiftFrom (ed, e, -lb);
             list (ed, false).removeChild (sec, &ed.getUndoManager());
             shiftSections (ed, sb + lb, -lb);
             if (destBeat > sb) destBeat -= lb;
         }
         // open a gap at the destination and drop it in
         auto d = toSec (ed, destBeat);
-        shiftFrom (ed, d, len);
+        shiftFrom (ed, d, lb);
         shiftSections (ed, destBeat, lb);
-        put (ed, pieces, d);
+        put (ed, pieces, destBeat);
+        putAutomation (ed, autos, destBeat);
         add (ed, destBeat, lb, name);
     }
 

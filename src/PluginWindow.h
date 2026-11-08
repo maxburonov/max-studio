@@ -1178,7 +1178,10 @@ public:
         return l;
     }
     bool canScanPluginsOutOfProcess() override { return true; }
-    // Reaper-like efficiency (Settings > Performance)
+    // a clip whose file has another sample rate than the session: resampled with a real sinc filter (the engine's
+    // default, Lagrange, left the residual at -28 dB with sidebands; sinc is clean)
+    ClipDefaults getClipDefaults() override { ClipDefaults d; d.resamplingQuality = te::ResamplingQuality::sincMedium; return d; }
+    // efficiency (Settings > Performance)
     bool enableReadAheadForTimeStretchNodes() override { return maxPerfFlag ("perf.readAhead", true); }
     bool shouldBypassedPluginsBeRemovedFromPlaybackGraph() override { return maxPerfFlag ("perf.dropBypassed", false); }
     // Settings > Performance > Audio threads (0 = every core)

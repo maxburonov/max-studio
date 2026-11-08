@@ -200,14 +200,33 @@ private:
                 if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && sameTakesTree (takesOf (w)))
                     if (w->getPosition().time.contains (te::TimePosition::fromSeconds (t)) && std::abs (w->getPosition().getStart().inSeconds() - t) > 1.0e-4)
                     { track->splitClip (*w, te::TimePosition::fromSeconds (t)); break; }
+        std::vector<te::WaveAudioClip*> pieces;
         for (auto c : track->getClips())
             if (auto w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && sameTakesTree (takesOf (w)))
             {
                 auto s = w->getPosition().getStart().inSeconds(), e = w->getPosition().getEnd().inSeconds();
                 if (s >= a - 1.0e-4 && e <= b + 1.0e-4) TrackHelpers::selectTake (*w, take);
-                if (s > rangeStart + 1.0e-4) w->setFadeIn (te::TimeDuration::fromSeconds (0.005));
-                if (e < rangeEnd - 1.0e-4) w->setFadeOut (te::TimeDuration::fromSeconds (0.005));
+                pieces.push_back (w);
             }
+        std::sort (pieces.begin(), pieces.end(), [] (auto* x, auto* y) { return x->getPosition().getStart() < y->getPosition().getStart(); });
+        // the joins: the same take on both sides plays straight through (no fades - they made a dip to silence);
+        // where the take changes, the right piece starts 5 ms earlier and the two cross-fade over those 5 ms
+        const auto xf = te::TimeDuration::fromSeconds (0.005);
+        for (size_t i = 0; i + 1 < pieces.size(); ++i)
+        {
+            auto* l = pieces[i]; auto* r = pieces[i + 1];
+            if (std::abs ((l->getPosition().getEnd() - r->getPosition().getStart()).inSeconds()) > 1.0e-4) continue;
+            if (l->getCurrentTake() == r->getCurrentTake())
+            {
+                l->setFadeOut (te::TimeDuration()); r->setFadeIn (te::TimeDuration());
+            }
+            else
+            {
+                l->setFadeOut (xf);
+                if (r->getPosition().getOffset() >= xf) r->setStart (r->getPosition().getStart() - xf, true, false);
+                r->setFadeIn (xf);
+            }
+        }
         repaint();
     }
 

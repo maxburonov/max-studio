@@ -1,5 +1,6 @@
 #include "mspitch/dsp/Enhancer.h"
 #include <algorithm>
+#include <cmath>
 
 namespace mspitch
 {
@@ -72,6 +73,8 @@ namespace mspitch
     {
         if (ch == nullptr || numChannels <= 0) return;
         const int nc = std::min (2, numChannels);
+        // a sample that is not a number counts as silence (it would otherwise stay in every filter and envelope)
+        for (int c = 0; c < nc; ++c) if (ch[c] != nullptr) for (int i = 0; i < numSamples; ++i) if (! std::isfinite (ch[c][i])) ch[c][i] = 0.0f;
         const auto& st = settings;
         const double atk[] = { 0.001, 0.003, 0.010 }, rel[] = { 0.040, 0.120, 0.400 };
         const int sp = std::clamp (st.speed, 0, 2);
@@ -195,5 +198,9 @@ namespace mspitch
         autoGainDb = (float) agDb;
         inDb = (float) (10.0 * std::log10 (meterIn / std::max (1, nc) + 1e-12));
         outDb = (float) (10.0 * std::log10 (meterOut / std::max (1, nc) + 1e-12));
+        // and a state that went bad anyway (an extreme setting) is cleared: silence for one block, never stuck
+        bool bad = ! std::isfinite (inPow) || ! std::isfinite (outPow) || ! std::isfinite (busMs);
+        for (int c = 0; c < nc && ! bad; ++c) for (int i = 0; i < numSamples; ++i) if (! std::isfinite (ch[c][i])) { bad = true; break; }
+        if (bad) { reset(); for (int c = 0; c < nc; ++c) std::fill (ch[c], ch[c] + numSamples, 0.0f); inDb = outDb = -120.0f; autoGainDb = 0; }
     }
 }

@@ -220,7 +220,7 @@ private:
         switch (k)
         {
             case Kind::instrument: case Kind::midi: return Colour (0xff3fbf6a);
-            case Kind::effect: return Colour (0xffe6b13a);
+            case Kind::effect: return Colour (0xffff4fa0);
             case Kind::preset: return Colour (0xff9b7bff);
             case Kind::dir: return P().yellow;
             default: return Colour (0xff3b8eea);
@@ -434,7 +434,7 @@ private:
             {
                 const bool on = owner->category == categories()[rowIn] && owner->similarTo == File();
                 if (on) { g.setColour (c.accent.withAlpha (0.25f)); g.fillRoundedRectangle (2.0f, 1.0f, w - 4.0f, h - 2.0f, 4.0f); }
-                const Colour dots[] = { c.text3, Colour (0xff3b8eea), Colour (0xff3b8eea), Colour (0xff3fbf6a), Colour (0xffe6b13a), Colour (0xff9b7bff), Colour (0xff3fbf6a), c.yellow };
+                const Colour dots[] = { c.text3, Colour (0xff3b8eea), Colour (0xff3b8eea), Colour (0xff3fbf6a), Colour (0xffff4fa0), Colour (0xff9b7bff), Colour (0xff3fbf6a), Colour (0xffff375f) };
                 g.setColour (dots[rowIn]); g.fillEllipse (10.0f, h * 0.5f - 3.5f, 7.0f, 7.0f);
                 g.setColour (on ? c.text : c.text.withAlpha (0.85f)); g.setFont (FontOptions (UI::fs (12.0f), on ? Font::bold : Font::plain));
                 g.drawText (categories()[rowIn], 26, 0, w - 30, h, Justification::centredLeft, true);

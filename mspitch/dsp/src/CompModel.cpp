@@ -59,6 +59,9 @@ namespace mspitch
     {
         if (ch == nullptr || numChannels <= 0) return;
         const int nc = std::min (2, numChannels);
+        // a sample that is not a number counts as silence, and a state that went bad is cleared (it never stays stuck)
+        for (int c = 0; c < nc; ++c) if (ch[c] != nullptr) for (int i = 0; i < numSamples; ++i) if (! std::isfinite (ch[c][i])) ch[c][i] = 0.0f;
+        if (! std::isfinite (ms) || ! std::isfinite (grF) || ! std::isfinite (grS) || ! std::isfinite (longGr)) reset();
         auto coef = [&] (double msT) { return 1.0 - std::exp (-1.0 / (std::max (0.02, msT) * 0.001 * sr)); };
         const double aF = coef (p.attackMs), rF = coef (p.releaseMs);
         const bool slow = p.slowAttackMs > 0 && p.slowReleaseMs > 0;
@@ -96,5 +99,8 @@ namespace mspitch
             }
         }
         grDb = (float) gr;
+        bool bad = ! std::isfinite (gr);
+        for (int c = 0; c < nc && ! bad; ++c) for (int i = 0; i < numSamples; ++i) if (! std::isfinite (ch[c][i])) { bad = true; break; }
+        if (bad) { reset(); grDb = 0; for (int c = 0; c < nc; ++c) std::fill (ch[c], ch[c] + numSamples, 0.0f); }
     }
 }

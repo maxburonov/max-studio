@@ -276,7 +276,14 @@ namespace mspitch
         return j.dump();
     }
 
+    static std::optional<NoteEdits> noteEditsFromJsonImpl (const std::string& text, std::string* error);
+    // a wrong type anywhere in the document is an error message, never a crash
     std::optional<NoteEdits> NoteEdits::fromJson (const std::string& text, std::string* error)
+    {
+        try { return noteEditsFromJsonImpl (text, error); }
+        catch (const std::exception& e) { if (error != nullptr) *error = std::string ("not a valid mspitch-edits document: ") + e.what(); return std::nullopt; }
+    }
+    static std::optional<NoteEdits> noteEditsFromJsonImpl (const std::string& text, std::string* error)
     {
         auto j = nlohmann::json::parse (text, nullptr, false);
         if (j.is_discarded() || ! j.is_object() || j.value ("format", std::string()) != "mspitch-edits")
@@ -291,12 +298,17 @@ namespace mspitch
                 e.driftPreserve = x.value ("drift", 1.0); e.ornamentPreserve = x.value ("orn", 1.0);
                 e.formantCents = x.value ("formant", 0.0); e.gainDb = x.value ("gain", 0.0);
                 e.transition = std::clamp (x.value ("transition", 1.0), 0.25, 4.0);
+                // out-of-range or broken numbers (a hand-edited file): kept to what the editor itself can make
+                auto lim = [] (double v, double lo, double hi, double def) { return std::isfinite (v) ? std::clamp (v, lo, hi) : def; };
+                e.shiftCents = lim (e.shiftCents, -2400.0, 2400.0, 0.0); e.formantCents = lim (e.formantCents, -2400.0, 2400.0, 0.0);
+                e.centerCorrection = lim (e.centerCorrection, 0.0, 1.0, 0.0); e.driftPreserve = lim (e.driftPreserve, 0.0, 1.0, 1.0);
+                e.ornamentPreserve = lim (e.ornamentPreserve, 0.0, 2.0, 1.0); e.gainDb = lim (e.gainDb, -60.0, 24.0, 0.0);
                 if (e.firstFrame >= 0) out.set (e);
             }
         if (j.contains ("breaths") && j["breaths"].is_array())
             for (auto& x : j["breaths"])
             {
-                SibilantEdit e { x.value ("first", -1), std::clamp (x.value ("gain", 0.0), breathFloorDb, breathMaxDb) };
+                SibilantEdit e { x.value ("first", -1), std::clamp (x.value ("gain", 0.0), NoteEdits::breathFloorDb, NoteEdits::breathMaxDb) };
                 if (e.firstFrame >= 0 && std::abs (e.gainDb) > 1e-9) out.breaths.push_back (e);
             }
         if (j.contains ("sibilants") && j["sibilants"].is_array())

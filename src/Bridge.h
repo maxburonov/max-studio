@@ -356,7 +356,7 @@ public:
     void fillInPluginDescription (PluginDescription& d) const override { d = desc; }
     const String getName() const override { return name.isNotEmpty() ? name : desc.name; }
 
-    void prepareToPlay (double sr, int block) override { prepare (sr, block); }
+    void prepareToPlay (double sr, int block) override { owed = 0; prepare (sr, block); }
     void releaseResources() override {}
 
     void processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi) override
@@ -414,8 +414,14 @@ public:
             for (int tries = 0; tries < 200 && shm->outAvail() < n && connection.isAlive(); ++tries)
                 channel.waitDone (20);
 
-        // out
-        const auto readPos = shm->outRead.load (std::memory_order_relaxed);
+        // out. A block that came late (real time) leaves a debt: the late samples are skipped once they arrive, so the
+        // delay stays exactly `pipeline` instead of growing by every dropout (reported latency would drift otherwise)
+        auto readPos = shm->outRead.load (std::memory_order_relaxed);
+        if (owed > 0)
+        {
+            const int64_t skip = jmin (owed, (int64_t) jmax (0, shm->outAvail() - n));
+            if (skip > 0) { readPos += skip; owed -= skip; shm->outRead.store (readPos, std::memory_order_release); }
+        }
         const int avail = jmin (shm->outAvail(), n);
         float* const* dst = buffer.getArrayOfWritePointers();
         if (avail > 0) MaxBridge::SharedBlock::get (shm->audioOut, jmin (outs, buffer.getNumChannels()), readPos, dst, avail);
@@ -424,7 +430,7 @@ public:
             if (c >= outs) buffer.clear (c, 0, n);
             else if (avail < n) buffer.clear (c, avail, n - avail);
         }
-        if (avail < n) dropouts.fetch_add (1);
+        if (avail < n) { dropouts.fetch_add (1); if (! isNonRealtime()) owed += n - avail; }
         shm->outRead.store (readPos + avail, std::memory_order_release);
 
         // MIDI from the plugin (its positions are input positions: the output is `pipeline` later)
@@ -481,6 +487,7 @@ public:
     bool hasCrashed() const { return crashed.load(); }
     int getDropouts() const { return dropouts.load(); }
     int getPipelineLatency() const { return pipeline; }
+    int64_t owed = 0;          // output samples that arrived late and are still to be skipped (audio thread only)
     int getFormatKind() const { return kind; }
     int getSlavePid() const { return connection.slavePid; }
     String getSlaveArch() const { return connection.slaveArch; }

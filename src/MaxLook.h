@@ -9,7 +9,7 @@ namespace MaxLook
     const Colour bg (0xff09090a), card (0xff121213), card2 (0xff171718), line (0x12ffffff), text (0xffececee), dim (0xff8c8c92), faint (0xff5a5a60);
     inline Colour bandColour (int b)
     {
-        const uint32 c[] = { 0xffff5a6e, 0xffff9a4a, 0xffffd23f, 0xff4fe07a, 0xff2fd6b4, 0xff38b6ff, 0xff9b7bff, 0xffef62e6 };
+        const uint32 c[] = { 0xffff5a6e, 0xffff9a4a, 0xffff4fa0, 0xff4fe07a, 0xff2fd6b4, 0xff38b6ff, 0xff9b7bff, 0xffef62e6 };
         return Colour (c[(size_t) (jmax (0, b) % 8)]);
     }
     inline Font caps (float size, float spacing = 0.22f)
@@ -202,5 +202,68 @@ namespace MaxLook
         g.setColour (Colour (0xff141416).withAlpha (0.94f * alpha)); g.fillRoundedRectangle (r, 8.0f);
         g.setColour (Colours::white.withAlpha (0.10f * alpha)); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
         g.setColour (text.withAlpha (alpha)); g.drawText (t, r, Justification::centred, false);
+    }
+}
+
+//==============================================================================
+// A / B for our plug-ins (one implementation for every window): the slot's settings are the plug-in's own state
+// properties; the host's (power, name, window place, side chain, freeze...) are never swapped. A setting that is
+// missing from the stored slot was at its default there, so it is removed (back to the default), not left as it is.
+// Switching is not an undo step (undo after it would mix the two slots).
+// A run of mouse-wheel turns on one control is one undo step: a new step starts when the control changes or
+// the wheel was still for 0.6 s (without this a wheel change merged into whatever was done before it)
+namespace MaxWheel
+{
+    inline void step (UndoManager& um, const void* control, const String& name)
+    {
+        static const void* last = nullptr;
+        static double lastMs = 0;
+        const double now = Time::getMillisecondCounterHiRes();
+        if (control != last || now - lastMs > 600.0) um.beginNewTransaction (name);
+        last = control; lastMs = now;
+    }
+}
+
+namespace MaxAB
+{
+    inline const StringArray& hostProps()
+    {
+        static const StringArray s { "enabled", "customName", "sidechainSourceID", "windowX", "windowY", "windowLocked", "frozen", "process", "id", "type",
+                                     "macroParameters", "remapOnTempoChange" };
+        return s;
+    }
+    inline bool skipped (const String& id, const StringArray& extra) { return id.startsWith ("ab") || hostProps().contains (id) || extra.contains (id); }
+    inline String snapshot (const ValueTree& state, const StringArray& extra)
+    {
+        DynamicObject::Ptr o = new DynamicObject();
+        for (int i = 0; i < state.getNumProperties(); ++i)
+        {
+            const auto id = state.getPropertyName (i);
+            if (! skipped (id.toString(), extra)) o->setProperty (id, state.getProperty (id));
+        }
+        return JSON::toString (var (o.get()), true);
+    }
+    // to = 0 (A) or 1 (B); before: called just before the other slot is put in (e.g. to clear derived state)
+    inline void switchTo (te::Plugin& p, int to, const StringArray& extra = {}, std::function<void()> before = {})
+    {
+        auto& state = p.state;
+        const int cur = (int) state.getProperty ("abSlot", 0);
+        if (to == cur) return;
+        state.setProperty (cur == 0 ? "abA" : "abB", snapshot (state, extra), nullptr);
+        auto other = JSON::parse (state.getProperty (to == 0 ? "abA" : "abB").toString());
+        if (auto* obj = other.getDynamicObject())
+        {
+            if (before) before();
+            StringArray gone;
+            for (int i = 0; i < state.getNumProperties(); ++i)
+            {
+                const auto id = state.getPropertyName (i);
+                if (! skipped (id.toString(), extra) && ! obj->hasProperty (id)) gone.add (id.toString());
+            }
+            for (auto& id : gone) state.removeProperty (Identifier (id), nullptr);
+            for (auto& nv : obj->getProperties()) state.setProperty (nv.name, nv.value, nullptr);
+            for (auto prm : p.getAutomatableParameters()) prm->updateFromAttachedValue();
+        }
+        state.setProperty ("abSlot", to, nullptr);
     }
 }

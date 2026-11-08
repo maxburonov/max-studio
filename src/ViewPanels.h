@@ -2,7 +2,7 @@
 #include "ChannelStrip.h"
 
 //==============================================================================
-// Smart Controls: the selected track's main knobs in one bottom panel —
+// Quick Controls: the selected track's main knobs in one bottom panel —
 // volume, pan and the first parameters of a chosen plugin in its chain.
 class SmartControls : public Component, private ChangeListener
 {

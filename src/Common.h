@@ -62,8 +62,8 @@ namespace Themes
         p.lcd = Colour (0xff0f1110); p.lcdText = Colour (0xffeaeaea); p.lcdDim = Colour (0xff6c6c6c);
         p.lane = Colour (0xff161616); p.laneAlt = Colour (0xff141414); p.ruler = Colour (0xff161616);
         p.header = Colour (0xff262626); p.headerSel = Colour (0xff323232); p.sidePanel = Colour (0xff1d1d1d);   // LP13 headers #262626
-        p.green = Colour (0xff367745); p.red = Colour (0xffe0423b); p.yellow = Colour (0xffe6c03a);
-        p.mute = Colour (0xff2f7de1); p.solo = Colour (0xffe6c03a); p.rec = Colour (0xffe0423b);
+        p.green = Colour (0xff367745); p.red = Colour (0xffe0423b); p.yellow = Colour (0xffff7329);
+        p.mute = Colour (0xff2f7de1); p.solo = Colour (0xffff7329); p.rec = Colour (0xffe0423b);
         p.clipsFullColour = true;
         return p;
     }
@@ -83,8 +83,8 @@ namespace Themes
         p.lcd = Colour (0xff21242b); p.lcdText = Colour (0xffe9edf5); p.lcdDim = Colour (0xff7e8597);
         p.lane = Colour (0xff2c2c2c); p.laneAlt = Colour (0xff2a2a2a); p.ruler = Colour (0xff3f3f3f);
         p.header = Colour (0xff4d4d4d); p.headerSel = Colour (0xff5c5c5c); p.sidePanel = Colour (0xff4d4d4d);
-        p.green = Colour (0xff34c76f); p.red = Colour (0xffd6403a); p.yellow = Colour (0xffe6c03a);
-        p.mute = Colour (0xff2c6fb9); p.solo = Colour (0xffe6c03a); p.rec = Colour (0xffbe2a23);
+        p.green = Colour (0xff34c76f); p.red = Colour (0xffd6403a); p.yellow = Colour (0xffff7329);
+        p.mute = Colour (0xff2c6fb9); p.solo = Colour (0xffff7329); p.rec = Colour (0xffbe2a23);
         p.clipsFullColour = true;
         return p;
     }
@@ -581,7 +581,7 @@ public:
                 {
                     auto lw = (float) w * lv;
                     ColourGradient lg (Colour (0xff3ccf5d), (float) x, 0.0f, Colour (0xffef5a4a), (float) x + (float) w, 0.0f, false);
-                    lg.addColour (0.70, Colour (0xff3ccf5d)); lg.addColour (0.86, Colour (0xffe8d34a));
+                    lg.addColour (0.70, Colour (0xff3ccf5d)); lg.addColour (0.86, Colour (0xffff7a2e));
                     g.setGradientFill (lg);
                     g.fillRoundedRectangle ((float) x, cy - 2.5f, lw, 1.6f, 0.8f);
                     g.fillRoundedRectangle ((float) x, cy + 0.9f, lw * 0.96f, 1.6f, 0.8f);
@@ -674,8 +674,8 @@ public:
         const auto type = alert.getAlertType();
         if (type != MessageBoxIconType::NoIcon)
         {
-            // a round badge: ! warning (amber), ? question (accent), i info (accent)
-            const Colour col = type == MessageBoxIconType::WarningIcon ? Colour (0xfff2a541) : P().accent;
+            // a round badge: ! warning (vivid orange), ? question (accent), i info (accent)
+            const Colour col = type == MessageBoxIconType::WarningIcon ? Colour (0xffff7329) : P().accent;
             auto badge = Rectangle<float> (24.0f, 22.0f, 40.0f, 40.0f);
             g.setColour (col.withAlpha (0.16f)); g.fillEllipse (badge);
             g.setColour (col.withAlpha (0.45f)); g.drawEllipse (badge.reduced (0.5f), 1.0f);
@@ -1437,11 +1437,22 @@ namespace TrackPalette
     inline String categoryOf (const String& kindOrName, const String& icon = {})
     {
         auto s = (kindOrName + " " + icon).toLowerCase();
-        auto has = [&s] (std::initializer_list<const char*> w) { for (auto x : w) if (s.contains (x)) return true; return false; };
+        // a short word counts only at the start of a word ("rap" is not in "trap", "tom" not in "bottom", "hat" not in "what")
+        auto has = [&s] (std::initializer_list<const char*> w)
+        {
+            for (auto x : w)
+            {
+                const String word (x);
+                if (word.length() > 4) { if (s.contains (word)) return true; continue; }
+                for (int at = s.indexOf (word); at >= 0; at = s.indexOf (at + 1, word))
+                    if (at == 0 || ! CharacterFunctions::isLetter (s[at - 1])) return true;
+            }
+            return false;
+        };
         if (has ({ "backing", "bvox", "bgv", "harmony", "choir", "adlib", "ad-lib" })) return "backing";
         if (has ({ "vocal", "vox", "voice", "lead v", "rap", "sing", "acapella" })) return "vocals";
         if (has ({ "808", "bass", "sub" })) return "bass";
-        if (has ({ "hat", "perc", "shaker", "tamb", "conga", "bongo", "ride", "crash", "cymbal" })) return "perc";
+        if (has ({ "hat", "hihat", "hi-hat", "openhat", "perc", "shaker", "tamb", "conga", "bongo", "ride", "crash", "cymbal" })) return "perc";
         if (has ({ "kick", "snare", "clap", "drum", "tom", "beat" })) return "drums";
         if (has ({ "keys", "piano", "rhodes", "organ", "wurli", "epiano", "clav" })) return "keys";
         if (has ({ "pad", "atmos", "ambient", "drone" })) return "pad";
@@ -1454,7 +1465,7 @@ namespace TrackPalette
     }
     inline Colour forCategory (const String& cat)
     {
-        static const std::map<String, String> m { { "drums", "Crimson" }, { "perc", "Amber" }, { "bass", "Violet" }, { "vocals", "Pink" },
+        static const std::map<String, String> m { { "drums", "Crimson" }, { "perc", "Teal" }, { "bass", "Violet" }, { "vocals", "Pink" },
                                                   { "backing", "Magenta" }, { "keys", "Blue" }, { "synth", "Cyan" }, { "pad", "Teal" },
                                                   { "guitar", "Green" }, { "strings", "Lime" }, { "brass", "Orange" }, { "fx", "Slate" } };
         auto it = m.find (cat);
@@ -1469,8 +1480,8 @@ namespace TrackPalette
         {
             case 1:
             {
-                static const char* calm[] = { "Blue", "Teal", "Green", "Amber", "Orange", "Crimson", "Pink", "Violet", "Indigo", "Cyan", "Lime", "Magenta" };
-                return named (calm[(size_t) jmax (0, existingTracks) % 12]);
+                static const char* calm[] = { "Blue", "Teal", "Green", "Orange", "Crimson", "Pink", "Violet", "Indigo", "Cyan", "Lime", "Magenta" };
+                return named (calm[(size_t) jmax (0, existingTracks) % 11]);
             }
             case 2: return swatches()[jlimit (0, 15, Settings::get().getIntValue ("colour.single", 7))];
             case 3: return named ("Graphite");
@@ -1539,3 +1550,65 @@ namespace ExternalEditors
     }
 }
 
+
+//==============================================================================
+// Splitting while it plays: a split changes nothing that is heard, but every edit rebuilds the playback graph, and the
+// new graph's readers and time-stretchers start from cold - a click every time (a full jump in stretch mode, whole
+// silent blocks on a busy project). So the rebuild is held back while the transport runs, until the next edit that
+// is not a split (that one must be heard at once), a stop, or 30 s. The old graph keeps playing the same audio.
+namespace SplitHold
+{
+    struct Hold : private juce::Timer, private juce::ValueTree::Listener
+    {
+        Hold (te::Edit& e) : edit (e), tree (e.state), inhibitor (std::make_unique<te::TransportControl::ReallocationInhibitor> (e.getTransport()))
+        {
+            started = juce::Time::getMillisecondCounterHiRes();
+            startTimer (100);
+            juce::MessageManager::callAsync ([w = juce::WeakReference<Hold> (this)] { if (w != nullptr) { w->armed = true; w->tree.addListener (w.get()); } });
+        }
+        ~Hold() override { tree.removeListener (this); }
+        void touch() { armed = false; tree.removeListener (this);
+                       juce::MessageManager::callAsync ([w = juce::WeakReference<Hold> (this)] { if (w != nullptr) { w->armed = true; w->tree.addListener (w.get()); } }); }
+        void release() { stopTimer(); tree.removeListener (this); inhibitor.reset(); }   // (the engine rebuilds now if anything changed)
+        bool active() const { return inhibitor != nullptr; }
+
+        te::Edit& edit;
+        juce::ValueTree tree;
+        std::unique_ptr<te::TransportControl::ReallocationInhibitor> inhibitor;
+        double started = 0;
+        bool armed = false;
+
+    private:
+        void timerCallback() override
+        {
+            if (! edit.getTransport().isPlaying() || juce::Time::getMillisecondCounterHiRes() - started > 30000.0) release();
+        }
+        // only a change to what is heard counts: tracks (clips, plugins, automation), tempo, the master's plugins -
+        // not the transport, the view or the selection, which change all the time while it plays
+        bool audible (juce::ValueTree v) const
+        {
+            while (v.isValid() && v.getParent() != tree) v = v.getParent();
+            if (! v.isValid()) return false;
+            const auto t = v.getType().toString();
+            return t.endsWith ("TRACK") || t == "TEMPOSEQUENCE" || t == "MASTERPLUGINS" || t == "MASTERVOLUME" || t == "RACKS";
+        }
+        void changed (const juce::ValueTree& v) { if (armed && audible (v)) release(); }
+        void valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id) override { if (id != te::IDs::lastSignificantChange) changed (v); }
+        void valueTreeChildAdded (juce::ValueTree& p, juce::ValueTree&) override { changed (p); }
+        void valueTreeChildRemoved (juce::ValueTree& p, juce::ValueTree&, int) override { changed (p); }
+        void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override {}     // (the engine sorts the clips after a split)
+        JUCE_DECLARE_WEAK_REFERENCEABLE (Hold)
+    };
+
+    inline std::unique_ptr<Hold>& current() { static std::unique_ptr<Hold> h; return h; }
+
+    // call before splitting (does nothing when stopped)
+    inline void begin (te::Edit& e)
+    {
+        auto& h = current();
+        if (! e.getTransport().isPlaying()) { h.reset(); return; }
+        if (h != nullptr && h->active() && &h->edit == &e) { h->touch(); return; }
+        h = std::make_unique<Hold> (e);
+    }
+    inline void end() { current().reset(); }     // (an edit closing)
+}

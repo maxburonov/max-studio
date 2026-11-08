@@ -4,7 +4,7 @@
 //==============================================================================
 // Copy / paste between projects (⌘C / ⌘V), also into a fresh project.
 //  tracks selected -> whole tracks: folders with their sub-tracks (drums), clips, plugins
-//                     with their settings, sends, Channel Rack patterns, colours, icons.
+//                     with their settings, sends, Step Rack patterns, colours, icons.
 //  clips selected  -> the clips, pasted at the playhead on the selected track(s).
 // On paste of tracks Max Studio asks: everything / without third-party plugins (VST/AU) /
 // audio & MIDI only. Audio files are referenced by their full path, so they work in any project.
@@ -134,6 +134,13 @@ namespace MaxClipboard
                 copy.setProperty (te::IDs::offset, (double) copy[te::IDs::offset] + (ns - cs), nullptr);
                 copy.setProperty (offsetID, ns - rs, nullptr);
                 copy.setProperty (trackIndexID, tracks.indexOf (t) - firstTrack, nullptr);
+                // the clip's fades belong to its own ends: a piece cut from inside keeps none at the cut sides
+                // (a 2 s fade-in on a piece from the middle would fade in sound that was at full level)
+                const double len = ne - ns;
+                if (ns > cs + 1.0e-6) copy.setProperty (te::IDs::fadeIn, 0.0, nullptr);
+                else if (copy.hasProperty (te::IDs::fadeIn)) copy.setProperty (te::IDs::fadeIn, jmin ((double) copy[te::IDs::fadeIn], len), nullptr);
+                if (ne < ce - 1.0e-6) copy.setProperty (te::IDs::fadeOut, 0.0, nullptr);
+                else if (copy.hasProperty (te::IDs::fadeOut)) copy.setProperty (te::IDs::fadeOut, jmin ((double) copy[te::IDs::fadeOut], len), nullptr);
                 root.appendChild (copy, nullptr);
                 ++n;
             }
@@ -210,7 +217,7 @@ namespace MaxClipboard
             {
                 last = nt; ++n;
             }
-        // Channel Rack patterns follow their channels (new track ids)
+        // Step Rack patterns follow their channels (new track ids)
         if (patterns.isValid() && ! targetHasDrums)
         {
             auto target = project.getPatterns().getPatternsTree();

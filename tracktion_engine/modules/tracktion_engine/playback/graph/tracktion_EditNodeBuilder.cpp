@@ -2224,7 +2224,13 @@ std::unique_ptr<tracktion::graph::Node> createNodeForEdit (Edit& edit, const Cre
         }
 
         if (auto node = createNodeForTrack (*t, params))
+        {
+            // [Max Studio] a track whose output is switched off still runs (its sends feed buses) but is not heard
+            if (auto output = getTrackOutput (*t); output != nullptr && output->outputsToNone())
+                node = makeNode<SinkNode> (std::move (node));
+
             trackNodes.push_back (std::move (node));
+        }
     }
 
     auto sumNode = std::make_unique<SummingNode> (std::move (trackNodes));

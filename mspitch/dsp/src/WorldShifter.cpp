@@ -61,7 +61,8 @@ namespace mspitch
         {
             const size_t N = fft.N, K = fft.K;
             const long n = (long) x.size();
-            const int half = std::max (2, (int) std::lround (1.5 * sr / f0));
+            // the window never grows past the FFT (a very low F0 - under ~35 Hz at 48 kHz - wrote outside the buffer)
+            const int half = std::clamp ((int) std::lround (1.5 * sr / std::max (1.0, f0)), 2, (int) N / 2 - 1);
             std::vector<double> buf (N, 0.0);
             double w2 = 0.0;
             for (int i = -half; i <= half; ++i)
@@ -206,14 +207,22 @@ namespace mspitch
         Fft fft (N);
         Frame f;
         f.fftSize = N;
+        if (! std::isfinite (hz) || hz < 1.0) hz = 0;
         f.envelope = envelopeAt (input.samples, centre, hz > 0 ? hz : params.unvoicedHz, sr, fft, params.q1);
         f.aperiodicity = hz > 0 ? aperiodicityAt (input.samples, centre, hz, sr, fft.K, N) : std::vector<double> (fft.K, 1.0);
         return f;
     }
 
-    Signal WorldShifter::render (const Signal& input, const PitchEdit& e)
+    Signal WorldShifter::render (const Signal& input, const PitchEdit& edit)
     {
-        if (e.isIdentity() || input.samples.empty()) return input;
+        if (edit.isIdentity() || input.samples.empty()) return input;
+        if (! (edit.hopSeconds > 1.0e-5 && edit.hopSeconds < 1.0) || ! (input.sampleRate > 1000.0)) return input;   // nothing sane to follow
+        // a clean copy of the edit: an F0 that is not a number (or not above 0) counts as unvoiced,
+        // a shift that is not a number counts as no change, shifts stay within +-2 octaves
+        PitchEdit e = edit;
+        for (auto& h : e.sourceHz) if (! std::isfinite (h) || h < 1.0) h = 0.0;
+        for (auto* v : { &e.shiftCents, &e.formantCents })
+            for (auto& c : *v) c = std::isfinite (c) ? std::clamp (c, -2400.0, 2400.0) : 0.0;
         const double sr = input.sampleRate, hop = e.hopSeconds;
         const long n = (long) input.samples.size();
         const auto& x = input.samples;

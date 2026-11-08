@@ -1343,6 +1343,12 @@ public:
                     }
 
                     dataChunkStart = input->getPosition();
+
+                    // [Max Studio] a data chunk that says it is longer than the file (a recorder that crashed,
+                    // a broken header) is read as long as the file really is - not hours of silence
+                    if (const auto total = input->getTotalLength(); total > 0 && dataChunkStart + dataLength > total)
+                        dataLength = jmax ((int64) 0, total - dataChunkStart);
+
                     lengthInSamples = (bytesPerFrame > 0) ? (dataLength / bytesPerFrame) : 0;
                 }
                 else if (chunkType == chunkName ("bext"))

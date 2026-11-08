@@ -467,7 +467,7 @@ public:
             {
                 g.setColour (dim); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
                 g.drawText (l, rr.removeFromLeft (12), Justification::centredLeft);
-                g.setColour (on ? c.yellow : text.withAlpha (0.55f)); g.setFont (FontOptions (UI::fs (13.5f), Font::plain));
+                g.setColour (on ? c.accent : text.withAlpha (0.55f)); g.setFont (FontOptions (UI::fs (13.5f), Font::plain));
                 g.drawText (v, rr, Justification::centredLeft);
             };
             row (cr.removeFromTop (cr.getHeight() / 2), "L", fmt (lr.getStart()));
@@ -478,9 +478,9 @@ public:
         {
             auto cr = cells[5].reduced (6, 6);
             struct Light { const char* t; bool on; Colour col; };
-            Light lights[] = { { "REC", tr.isRecording(), c.red }, { "CYCLE", tr.looping.get(), c.yellow },
+            Light lights[] = { { "REC", tr.isRecording(), c.red }, { "CYCLE", tr.looping.get(), c.accent },
                                { "CLICK", e.clickTrackEnabled.get(), c.green }, { "COUNT", e.getCountInMode() != te::Edit::CountIn::none, c.accent },
-                               { "PUNCH", e.recordingPunchInOut.get(), c.red }, { "GROOVE", Groove::current (e).isNotEmpty(), c.accent2 } };
+                               { "PUNCH", e.recordingPunchInOut.get(), c.red }, { "SWING", Groove::current (e).isNotEmpty(), c.accent2 } };
             auto h = cr.getHeight() / 3, w = cr.getWidth() / 2;
             for (int i = 0; i < 6; ++i)
             {
@@ -916,7 +916,7 @@ public:
         countB.onRightClick = [this] { recB.onRightClick(); };
         punchB.onClick = [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); };
         for (auto* b : { &rew, &fwdB }) b->setRepeatSpeed (350, 120);
-        const char* tips[] = { "Library (Y)", "Inspector (I)", "Quick Help (?)", "Toolbar (Ctrl+T)", "Smart Controls (B)", "Mixer (F3)", "Editors (F7)" };
+        const char* tips[] = { "Library (Y)", "Inspector (I)", "Quick Help (?)", "Toolbar (Ctrl+T)", "Quick Controls (B)", "Mixer (F3)", "Editors (F7)" };
         int i = 0;
         for (auto* b : viewButtons())
         {
@@ -1203,7 +1203,7 @@ public:
         auto r = getLocalBounds().reduced (14, 8);
         auto vb = viewButtons();
         // only Inspector and Toolbar up here: Help (?), Mixer (F3) and Editors (F7) are keys / menu items,
-        // Library sits next to Quick FX, Smart Controls is B
+        // Library sits next to Quick FX, Quick Controls is B
         auto onBar = [this] (IconButton* b) { return b == &inspB || b == &toolB; };
         for (auto* b : vb) b->setVisible (shown ("views") && onBar (b));
         if (shown ("views"))
@@ -1216,15 +1216,6 @@ public:
                 views.removeFromLeft (4);
             }
         }
-        // right side: Quick FX, Library, CPU
-        auto rr = r;
-        quickFx.setBounds (rr.removeFromRight (136).withSizeKeepingCentre (136, 34));
-        rr.removeFromRight (6);
-        libB.setVisible (shown ("library"));
-        if (shown ("library")) { libB.setBounds (rr.removeFromRight (32).withSizeKeepingCentre (32, 32)); rr.removeFromRight (12); }
-        cpu.setVisible (shown ("cpu"));
-        if (shown ("cpu")) { cpu.setBounds (rr.removeFromRight (116)); rr.removeFromRight (8); }
-
         // display in the middle, transport on its left, modes on its right
         const bool lcdOn = shown ("lcd");
         lcd.setVisible (lcdOn);
@@ -1243,6 +1234,19 @@ public:
         if (shown ("punch"))   modes.add (&punchB);
         if (shown ("lowLat"))  modes.add (&lowLatB);
         int modesW = modes.size() * 36;
+
+        // right side: Quick FX, Library, CPU - in a narrow window the CPU read-out goes first, then the Library
+        // button, then Quick FX keeps only its icon (they drew over the display and the mode buttons before)
+        const int core = transW + 12 + lcdW + 12 + modesW + 12;
+        const bool cpuFits = r.getWidth() >= core + 142 + 44 + 124, libFits = r.getWidth() >= core + 142 + 44;
+        const int qfxW = r.getWidth() >= core + 142 ? 136 : 40;
+        auto rr = r;
+        quickFx.setBounds (rr.removeFromRight (qfxW).withSizeKeepingCentre (qfxW, 34));
+        rr.removeFromRight (6);
+        libB.setVisible (shown ("library") && libFits);
+        if (libB.isVisible()) { libB.setBounds (rr.removeFromRight (32).withSizeKeepingCentre (32, 32)); rr.removeFromRight (12); }
+        cpu.setVisible (shown ("cpu") && cpuFits);
+        if (cpu.isVisible()) { cpu.setBounds (rr.removeFromRight (116)); rr.removeFromRight (8); }
         auto lcdX = jlimit (r.getX() + transW + 12, jmax (r.getX() + transW + 12, rr.getRight() - modesW - 12 - lcdW), (getWidth() - lcdW) / 2);
         if (lcdOn) lcd.setBounds (Rectangle<int> (lcdX, 0, lcdW, getHeight()).withSizeKeepingCentre (lcdW, getHeight() - 10));
         for (auto* b : { (Component*) &startB, (Component*) &rew, (Component*) &fwdB, (Component*) &stopB, (Component*) &playB, (Component*) &recB,
@@ -1329,7 +1333,8 @@ private:
                 glyph.lineTo (cx - 1.5f * u, cy + 8.0f * u); glyph.lineTo (cx + 5.0f * u, cy - 1.2f * u); glyph.lineTo (cx + 0.5f * u, cy - 1.2f * u); glyph.closeSubPath();
             }
             g.setColour (Colour (0xff0b0c10)); g.fillPath (glyph);
-            // name + shortcut
+            // name + shortcut (only the glyph when the bar is narrow)
+            if (r.getWidth() < 80.0f) return;
             auto tr = r.withTrimmedLeft (dot.getRight() - r.getX() + 8.0f).withTrimmedRight (10.0f);
             g.setColour (light ? Colour (0xff1b1d24) : Colour (0xffe9edf3));
             g.setFont (FontOptions (UI::fs (13.0f), Font::bold));

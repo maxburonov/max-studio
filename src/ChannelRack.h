@@ -2,7 +2,7 @@
 #include "ChannelStrip.h"
 
 //==============================================================================
-// Step-sequencer Channel Rack: patterns, step grid, per-channel sample,
+// Step-sequencer Step Rack: patterns, step grid, per-channel sample,
 // volume, transient shaper, next/previous sample and live playback animation.
 class ChannelRack : public Component,
                     private Timer,
@@ -170,7 +170,7 @@ public:
         g.setColour (c.bg2);
         g.fillRect (head.withTrimmedTop (12)); g.fillRoundedRectangle (head.toFloat(), 12.0f);
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
-        g.drawText ("Channel Rack", head.reduced (14, 0), Justification::centredLeft);
+        g.drawText ("Step Rack", head.reduced (14, 0), Justification::centredLeft);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
         g.drawText ("Swing", head.withTrimmedLeft (140).withWidth (40), Justification::centredLeft);
         g.setColour (c.accent2);
@@ -360,7 +360,7 @@ public:
 
 private:
     Project& project;
-    UI::FlatButton newPattern { "+ New pattern" }, clonePattern { "Clone" }, sendToPlaylist { juce::CharPointer_UTF8 ("Send to Playlist \xe2\x86\xb5") },
+    UI::FlatButton newPattern { "+ New pattern" }, clonePattern { "Clone" }, sendToPlaylist { juce::CharPointer_UTF8 ("Send to Arrange \xe2\x86\xb5") },
                    addChannel { "+ Sample or plugin" }, prevSample { juce::CharPointer_UTF8 ("\xe2\x97\x80") }, nextSample { juce::CharPointer_UTF8 ("\xe2\x96\xb6") },
                    loadSample { String (juce::CharPointer_UTF8 ("Replace sample\xe2\x80\xa6")) };
     ComboBox stepsBox;

@@ -2,6 +2,81 @@
 #include "ChannelStrip.h"
 
 //==============================================================================
+// A folder bus in the mixer: the folder's own fader, pan, mute and solo (its tracks are summed into it)
+class FolderStrip : public Component, private Timer
+{
+public:
+    FolderStrip (Project& p, te::FolderTrack& f) : project (p), folder (&f)
+    {
+        fader.setSliderStyle (Slider::LinearVertical);
+        fader.setTextBoxStyle (Slider::TextBoxBelow, false, 60, 18);
+        fader.setRange (-60.0, 6.0, 0.1); fader.setSkewFactorFromMidPoint (-12.0);
+        fader.setDoubleClickReturnValue (true, 0.0);
+        fader.setTextValueSuffix (" dB");
+        fader.setTooltip ("The folder bus level (everything in the folder goes through it)");
+        fader.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder bus level"); };
+        fader.onValueChange = [this] { if (auto v = vol()) if (std::abs (v->getVolumeDb() - (float) fader.getValue()) > 0.05f) v->setVolumeDb ((float) fader.getValue()); };
+        pan.setSliderStyle (Slider::RotaryHorizontalVerticalDrag);
+        pan.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
+        pan.setRange (-1.0, 1.0, 0.01); pan.setDoubleClickReturnValue (true, 0.0);
+        pan.setTooltip ("The folder bus pan");
+        pan.onDragStart = [this] { project.getEdit().getUndoManager().beginNewTransaction ("Folder bus pan"); };
+        pan.onValueChange = [this] { if (auto v = vol()) if (std::abs (v->getPan() - (float) pan.getValue()) > 0.005f) v->setPan ((float) pan.getValue()); };
+        for (auto* b : { &muteB, &soloB }) { b->setClickingTogglesState (false); addAndMakeVisible (*b); }
+        muteB.setTooltip ("Mute the folder bus"); soloB.setTooltip ("Solo the folder bus");
+        muteB.onClick = [this] { if (folder != nullptr) { project.getEdit().getUndoManager().beginNewTransaction ("Mute"); folder->setMute (! folder->isMuted (false)); } };
+        soloB.onClick = [this] { if (folder != nullptr) { project.getEdit().getUndoManager().beginNewTransaction ("Solo"); folder->setSolo (! folder->isSolo (false)); } };
+        addAndMakeVisible (fader); addAndMakeVisible (pan);
+        sync(); startTimerHz (10);
+    }
+    te::Track* getTrack() const { return folder.get(); }
+
+    void paint (Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat();
+        g.setColour (P().bg1); g.fillRoundedRectangle (r, 4.0f);
+        auto col = folder != nullptr ? folder->getColour() : P().accent;
+        g.setColour (col.isTransparent() ? P().accent : col); g.fillRect (r.removeFromTop (4.0f));
+        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
+        g.drawText ("FOLDER BUS", getLocalBounds().removeFromTop (22).withTrimmedTop (4), Justification::centred);
+        g.setColour (P().text); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
+        g.drawFittedText (folder != nullptr ? folder->getName() : String(), getLocalBounds().removeFromBottom (26).reduced (4, 0), Justification::centred, 1);
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (6, 0);
+        r.removeFromTop (24);
+        pan.setBounds (r.removeFromTop (44).withSizeKeepingCentre (40, 40));
+        auto ms = r.removeFromTop (24);
+        muteB.setBounds (ms.removeFromLeft (ms.getWidth() / 2).reduced (2)); soloB.setBounds (ms.reduced (2));
+        r.removeFromBottom (26);
+        fader.setBounds (r.reduced (8, 6));
+    }
+
+private:
+    Project& project;
+    te::Track::Ptr folder;             // (the strip is rebuilt when the folder is deleted)
+    Slider fader, pan;
+    TextButton muteB { "M" }, soloB { "S" };
+
+    te::VolumeAndPanPlugin* vol() const { auto f = dynamic_cast<te::FolderTrack*> (folder.get()); return f != nullptr ? f->getVolumePlugin() : nullptr; }
+    void sync()
+    {
+        if (auto v = vol())
+        {
+            if (! fader.isMouseButtonDown()) fader.setValue (v->getVolumeDb(), dontSendNotification);
+            if (! pan.isMouseButtonDown()) pan.setValue (v->getPan(), dontSendNotification);
+        }
+        if (folder != nullptr)
+        {
+            muteB.setColour (TextButton::buttonColourId, folder->isMuted (false) ? P().mute : P().bg2);
+            soloB.setColour (TextButton::buttonColourId, folder->isSolo (false) ? P().solo : P().bg2);
+        }
+    }
+    void timerCallback() override { sync(); }
+};
+
+//==============================================================================
 // Full-screen mixer (F3)
 class MixerView : public Component, private te::ValueTreeAllEventListener, private AsyncUpdater, private ChangeListener
 {
@@ -44,7 +119,7 @@ public:
         // (no master here: the main window's master stays visible next to the mixer - one master, half the work)
         viewport.setBounds (r);
         int x = 0;
-        for (auto* s : strips) { s->setBounds (x, 0, stripW, r.getHeight() - (viewport.isHorizontalScrollBarShown() ? 10 : 0)); x += stripW + 2; }
+        for (auto* s : order) { s->setBounds (x, 0, stripW, r.getHeight() - (viewport.isHorizontalScrollBarShown() ? 10 : 0)); x += stripW + 2; }
         content.setSize (jmax (x, r.getWidth()), r.getHeight());
     }
 
@@ -54,6 +129,8 @@ private:
     Viewport viewport;
     Component content;
     OwnedArray<ChannelStrip> strips;
+    OwnedArray<FolderStrip> folders;      // folder buses (summing folders), in track order with the strips
+    Array<Component*> order;
     ValueTree watched;
 
     void attach()
@@ -62,7 +139,7 @@ private:
         if (project.getEditPtr() == nullptr) return;
         watched = project.getEdit().state;
         watched.addListener (this);
-        strips.clear();      // a new edit: nothing to keep
+        order.clear(); folders.clear(); strips.clear();      // a new edit: nothing to keep
         rebuild();
     }
 
@@ -71,7 +148,7 @@ public:
     {
         if (watched.isValid()) watched.removeListener (this);
         watched = {};
-        strips.clear();
+        order.clear(); folders.clear(); strips.clear();
     }
 private:
 
@@ -79,11 +156,22 @@ private:
     // rebuilt), only new tracks get a new strip
     void rebuild()
     {
-        auto tracks = te::getAudioTracks (project.getEdit());
+        order.clear();
+        folders.clear();
         OwnedArray<ChannelStrip> old;
         old.swapWith (strips);
-        for (auto t : tracks)
+        for (auto any : te::getAllTracks (project.getEdit()))
         {
+            if (auto f = dynamic_cast<te::FolderTrack*> (any))
+            {
+                if (! f->isSubmixFolder()) continue;
+                auto* fs = folders.add (new FolderStrip (project, *f));
+                content.addAndMakeVisible (fs);
+                order.add (fs);
+                continue;
+            }
+            auto t = dynamic_cast<te::AudioTrack*> (any);
+            if (t == nullptr) continue;
             ChannelStrip* s = nullptr;
             for (int i = 0; i < old.size(); ++i)
                 if (old[i]->getTrack() == t) { s = old.removeAndReturn (i); break; }
@@ -97,6 +185,7 @@ private:
             }
             s->setSelected (project.selectedTrack.get() == t);
             strips.add (s);
+            order.add (s);
         }
         old.clear();   // strips of deleted tracks
         resized();
