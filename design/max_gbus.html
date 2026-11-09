@@ -1,0 +1,115 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+body { margin:0; background:#0b0b0d; font-family:-apple-system,"SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif; color:#eee; }
+.page { padding:24px 28px; width:1260px; position:relative; }
+.title { font-size:18px; font-weight:800; margin:0 0 4px; } .cap { color:#888; font-size:12px; margin:0 0 14px; }
+.wrap { display:flex; gap:28px; align-items:flex-start; }
+.notes { width:420px; margin-top:4px; }
+.n2 { background:#fff; color:#111; border-radius:8px; padding:9px 11px; margin-bottom:12px; font-size:12px; line-height:1.42; font-weight:600; }
+.n2 b { color:#ff2ec4; margin-right:4px; }
+svg text { font-family: "Helvetica Neue Condensed", "Arial Narrow", "DejaVu Sans Condensed", sans-serif; }
+</style></head><body><div class="page">
+<p class="title">Max G-Bus - 1:1 with the reference, without its brand (mockup)</p>
+<p class="cap">Panel, meter, knobs, button and lettering as the reference, measured from its screenshot; the maker's name, logo and series name replaced.</p>
+<div class="wrap">
+<svg id="s" width="670" height="1030" viewBox="0 0 670 1030">
+  <defs>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="2" seed="4" result="n"/>
+      <feColorMatrix type="saturate" values="0" in="n" result="g"/>
+      <feComponentTransfer in="g" result="g2"><feFuncA type="table" tableValues="0 0.55"/></feComponentTransfer>
+      <feBlend in="SourceGraphic" in2="g2" mode="overlay"/>
+    </filter>
+    <radialGradient id="knobTop" cx="40%" cy="32%" r="70%"><stop offset="0" stop-color="#f1f1ec"/><stop offset=".45" stop-color="#c6c6c0"/><stop offset="1" stop-color="#8d8d87"/></radialGradient>
+    <radialGradient id="skirt" cx="45%" cy="40%" r="60%"><stop offset=".6" stop-color="#b4b4ae"/><stop offset=".85" stop-color="#7b7b76"/><stop offset="1" stop-color="#3f3f3c"/></radialGradient>
+    <linearGradient id="house" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#363534"/><stop offset=".5" stop-color="#2d2c2b"/><stop offset="1" stop-color="#232221"/></linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2a2a"/><stop offset=".25" stop-color="#151515"/><stop offset="1" stop-color="#0d0d0d"/></linearGradient>
+    <radialGradient id="cream" cx="50%" cy="45%" r="65%"><stop offset="0" stop-color="#fffdf6"/><stop offset=".55" stop-color="#f6ecd8"/><stop offset="1" stop-color="#d9c3a0"/></radialGradient>
+    <linearGradient id="fadeFace" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6ebf0"/><stop offset="1" stop-color="#c4ccd3"/></linearGradient>
+    <linearGradient id="btnHouse" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5a5957"/><stop offset=".5" stop-color="#3e3d3c"/><stop offset="1" stop-color="#232322"/></linearGradient>
+    <radialGradient id="screw" cx="45%" cy="40%" r="60%"><stop offset="0" stop-color="#4a4a4a"/><stop offset="1" stop-color="#151515"/></radialGradient>
+  </defs>
+  <!-- panel -->
+  <rect x="0" y="0" width="670" height="1030" fill="#575654" filter="url(#grain)"/>
+  <rect x="0" y="0" width="670" height="1030" fill="none" stroke="#2b2a29" stroke-width="10"/>
+  <!-- the frame line -->
+  <path d="M80 40 V818 Q80 834 96 834 H210 M398 834 H516 Q532 834 532 818 V40" fill="none" stroke="#c9c9c5" stroke-width="2.4"/>
+  <!-- the meter housing -->
+  <rect x="148" y="44" width="318" height="256" rx="5" fill="url(#house)" stroke="#1a1a19" stroke-width="2"/>
+  <rect x="150" y="46" width="314" height="252" rx="4" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="1.5"/>
+  <rect x="172" y="66" width="270" height="142" rx="3" fill="#232323" stroke="#0c0c0c" stroke-width="3"/>
+  <rect x="180" y="74" width="254" height="126" rx="2" fill="url(#face)"/>
+  <path d="M180 74 H434 V96 Q307 120 180 104 Z" fill="rgba(255,255,255,.06)"/>
+  <g id="scale" stroke="#e8e8e6" stroke-width="2.2" fill="#e8e8e6"></g>
+  <text x="307" y="166" font-size="16" fill="#dcdcd8" text-anchor="middle" font-weight="700">dB</text>
+  <text x="307" y="186" font-size="12.5" fill="#dcdcd8" text-anchor="middle" letter-spacing=".6">COMPRESSION</text>
+  <line x1="262" y1="198" x2="206" y2="136" stroke="#f2f2ee" stroke-width="2.6"/>
+  <circle cx="303" cy="262" r="17" fill="url(#screw)" stroke="#0e0e0e" stroke-width="2"/>
+  <line x1="296" y1="250" x2="310" y2="274" stroke="#060606" stroke-width="3.2"/>
+  <!-- name (ours) -->
+  <text x="304" y="342" font-size="35" fill="#f3f2ee" text-anchor="middle" font-weight="700" style="font-family: 'Iowan Old Style','Palatino','Book Antiqua',Georgia,serif" letter-spacing="-.2">Max Studio</text>
+  <g id="knobs"></g>
+  <!-- IN -->
+  <rect x="364" y="670" width="126" height="126" rx="4" fill="url(#btnHouse)" stroke="#191918" stroke-width="2"/>
+  <rect x="380" y="686" width="94" height="94" rx="3" fill="#2a2a29"/>
+  <rect x="384" y="690" width="86" height="86" rx="2" fill="url(#cream)"/>
+  <rect x="384" y="690" width="86" height="86" rx="2" fill="none" stroke="rgba(150,110,60,.45)" stroke-width="2"/>
+  <text x="427" y="739" font-size="15" fill="#6a3b2a" text-anchor="middle" font-weight="700">IN</text>
+  <!-- series name (ours) -->
+  <text x="306" y="832" font-size="20" fill="#e6e5e1" text-anchor="middle" font-weight="600" letter-spacing=".3">G-BUS SERIES</text>
+  <text x="306" y="855" font-size="20" fill="#e6e5e1" text-anchor="middle" font-weight="600" letter-spacing=".3">STEREO COMPRESSOR</text>
+  <rect x="258" y="866" width="90" height="25" fill="none" stroke="#dcdcd8" stroke-width="2"/>
+  <text x="303" y="884" font-size="15" fill="#e6e5e1" text-anchor="middle" font-weight="600" letter-spacing="1">CLASSIC</text>
+  <!-- auto fade -->
+  <line x1="266" y1="940" x2="366" y2="940" stroke="#c9c9c5" stroke-width="2.4"/>
+  <rect x="364" y="872" width="126" height="126" rx="4" fill="url(#btnHouse)" stroke="#191918" stroke-width="2"/>
+  <rect x="380" y="888" width="94" height="94" rx="3" fill="#2a2a29"/>
+  <rect x="384" y="892" width="86" height="86" rx="2" fill="url(#fadeFace)"/>
+  <text x="427" y="929" font-size="14.5" fill="#3d4146" text-anchor="middle" font-weight="700">AUTO</text>
+  <text x="427" y="948" font-size="14.5" fill="#3d4146" text-anchor="middle" font-weight="700">FADE</text>
+</svg>
+<div class="notes">
+ <div class="n2"><b>1</b>Measured from the reference's screenshot (2x): the same panel grey with its grain, the dark meter housing with a black face, white scale and needle and the slotted screw, the same knob places and sizes, the knurled light-grey knobs, the frame line, the IN and AUTO FADE buttons, the lettering in the same faces and places.</div>
+ <div class="n2"><b>2</b>Only the brand is different: "Max Studio" where the console maker's name is, G-BUS SERIES instead of its series name, CLASSIC instead of the edition badge, no logo next to IN.</div>
+ <div class="n2"><b>3</b>The sound: every knob measured in Plugin Lab across its range, carried over 1 to 1, checked by a null test.</div>
+</div>
+</div>
+</div>
+<script>
+const NS='http://www.w3.org/2000/svg', s=document.getElementById('s');
+const el=(n,a,p=s)=>{const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); p.appendChild(e); return e;};
+// the meter scale: numbers along the top of the face, a tick under each pointing to the needle's pivot
+const sc=document.getElementById('scale');
+const piv=[262,215];
+[[200,128,'0'],[241,104,'4'],[283,92,'8'],[328,92,'12'],[372,104,'16'],[409,128,'20']].forEach(([x,y,t])=>{
+  const ang=Math.atan2(x-piv[0], piv[1]-y)*180/Math.PI;
+  const te=el('text',{x:x,y:y,'font-size':17,'text-anchor':'middle','font-weight':500,fill:'#ececea',stroke:'none',transform:`rotate(${ang*0.3} ${x} ${y-6})`},sc); te.textContent=t;
+  const dx=x-piv[0], dy=y-piv[1], L=Math.hypot(dx,dy);
+  el('line',{x1:x-dx/L*8+ (t==='0'?6:t==='20'?-6:0),y1:y+8,x2:x-dx/L*22+(t==='0'?6:t==='20'?-6:0),y2:y+22},sc);
+});
+// knobs: light grey knurled skirt, top cap, black pointer, white dots and numbers around, label under
+function knob(x,y,angle,label,marks){
+  const g=document.getElementById('knobs');
+  marks.forEach(([a,t])=>{ const r=a*Math.PI/180;
+    el('circle',{cx:x+Math.sin(r)*44,cy:y-Math.cos(r)*44,r:2.6,fill:'#ececea'},g);
+    if(t!==''){ const rr=t.length>2?58:(Math.cos(r)<-0.5?50:54); const anc=t.length>2?'start':'middle'; const te=el('text',{x:x+Math.sin(r)*rr-(t.length>2?6:0),y:y-Math.cos(r)*rr+6,'font-size':16,'text-anchor':anc,'font-weight':600,fill:'#ececea'},g); te.textContent=t; } });
+  el('ellipse',{cx:x+5,cy:y+7,rx:36,ry:35,fill:'rgba(0,0,0,.5)'},g);
+  el('circle',{cx:x,cy:y,r:33,fill:'url(#skirt)'},g);
+  for(let i=0;i<48;i++){ const r=i/48*2*Math.PI; el('line',{x1:x+Math.cos(r)*29,y1:y+Math.sin(r)*29,x2:x+Math.cos(r)*33,y2:y+Math.sin(r)*33,stroke:'rgba(30,30,28,.55)','stroke-width':1.4},g); }
+  el('circle',{cx:x,cy:y,r:27,fill:'url(#knobTop)'},g);
+  el('circle',{cx:x,cy:y,r:27,fill:'none',stroke:'rgba(0,0,0,.25)','stroke-width':1},g);
+  el('line',{x1:x,y1:y+35,x2:x,y2:y+44,stroke:'#cfcfca','stroke-width':2.4},g);
+  const r=angle*Math.PI/180;
+  el('line',{x1:x+Math.sin(r)*6,y1:y-Math.cos(r)*6,x2:x+Math.sin(r)*30,y2:y-Math.cos(r)*30,stroke:'#141413','stroke-width':4.2,'stroke-linecap':'round'},g);
+  const te=el('text',{x:x,y:y+71,'font-size':16.5,'text-anchor':'middle','font-weight':700,fill:'#dcdcd8','letter-spacing':'.1'},g); te.textContent=label;
+}
+const arc=(n,a0=-140,a1=140)=>Array.from({length:n},(_,i)=>a0+(a1-a0)*i/(n-1));
+knob(183,413,150,'THRESHOLD',[[-140,'-15'],[-93,''],[-47,''],[0,'0'],[47,''],[93,''],[140,'+15']]);
+knob(427,413,-90,'MAKE-UP',[[-140,'0'],[-93,''],[-47,''],[0,'7.5'],[47,''],[93,''],[140,'+15']]);
+knob(183,568,-12,'ATTACK - mS',arc(6,-110,110).map((a,i)=>[a,['.1','.3','1','3','10','30'][i]]));
+knob(427,568,62,'RELEASE - S',arc(5,-100,100).map((a,i)=>[a,['.1','.3','.6','1.2','Auto'][i]]));
+knob(183,733,-30,'RATIO',[[-40,'2'],[0,'4'],[40,'10']]);
+knob(185,938,62,'RATE - S',arc(7,-130,130).map((a,i)=>[a,['1','3','5','10','20','40','60'][i]]));
+</script>
+</body></html>

@@ -1220,3 +1220,15 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-09 21:35: T9 x104 (base f7d8b2f -> 0780cd8): 9 fayl md5 tekshirildi, 10 yozildi; 'Match to Reference/vocal_v7.wav' va 'vocal_v7_timing.wav' T9 ga qo'yildi.
 - 2026-11-09 21:39: Foydalanuvchi: build va match ketguncha reference'dan o'qib tozalashni yana takomillashtir, mukammal pitch editordek.
 - 2026-11-09 22:00: Match v10: ushlab turilgan nota reference'ning sekin chizig'iga (200 ms o'rtacha) ergashadi; C dvigatelda envelope quvvatda interpolyatsiya (log-amplituda ~1 dB HF yo'qotardi). O'lchov: ushlab turilgan notalar >20 c 27.8 % -> 8.8 %, nolalar median 6.0 c, nota >20 c 22 ta. Foydalanuvchi 21:39: 'hozir ancha yaxshi rezultat' (v7).
+- 2026-11-09 22:05: T9 x105 (base 0780cd8 -> cfc2522): 5 fayl md5 tekshirildi; vocal_v10*.wav T9 'Match to Reference' ga. Plugin Lab'da UAD SSL G Bus Legacy o'lchovlari paydo bo'ldi (45 papka; eski build so'rovi bo'yicha).
+- 2026-11-09 22:20: Maketlar: design/max_gbus.png (konsol bus kompressori joylashuvi, o'z grafikamiz, Max Studio nomi, IN tugmasi oq-sovuq) va design/max_atype.png (ikki katta knob, 5 rangli tugma - 4-si magenta, amber emas; metr, SC Filter, Power; o'z nom plashkasi). SSL G Bus o'lchovi boshlandi: Thresh -15 da siqish ~-36 dBFS dan, default Make Up +3.1 dB.
+- 2026-11-09 22:35: Foydalanuvchi: dizaynda tabiiylikni oshir, ranglar farqi katta. Savol: sariq/amber qoidasi -> javob: asl rang (faqat G-Bus va A-Type uchun). CLAUDE.md ga istisno yozildi.
+- 2026-11-09 22:36: Foydalanuvchi: pluginlar garmonikasini ham mukammal o'rgan.
+- 2026-11-09 22:36: Foydalanuvchi: shu pluginlar uchun qoidalarni ishlatma, dizaynni copy paste qil. CLAUDE.md: G-Bus va A-Type uchun uy dizayn qoidalari amal qilmaydi; boshqa ishlab chiqaruvchilar nomi/logotipi olinmaydi (savdo belgisi).
+- 2026-11-09 22:38-23:00: Foydalanuvchi: imkonni oshir, birga bir qil, brenddan boshqa. Maketlar referens skrinshotlaridan o'lchab SVG bilan qayta chizildi (G-Bus: qora VU yuzi, oq shkala, vint, knob joylari/o'lchamlari, ramka, IN/AUTO FADE; A-Type: cho'tkalangan po'lat, katta knoblar, 5 shisha tugma, ikki shkalali metr, quvur nom plashkasi). Brend: Max Studio / G-BUS SERIES / CLASSIC / MAX A-TYPE.
+- 2026-11-09 22:43: Foydalanuvchi: ancha yaqinlashding, detallar ustida yana ishla.
+
+### 2026-11-09 22:55 — G-Bus / A-Type mockups, second detail pass
+- G-Bus: meter numbers follow the arc a little, index line under each knob skirt, knob labels moved down (no overlap with -15/+15), "Auto" no longer clipped by the tick dot.
+- A-Type: seeded scratches and grime on the steel (260 strokes, 14 smudges).
+- Compared side by side with the reference screenshots; brand names/logos left out on purpose.

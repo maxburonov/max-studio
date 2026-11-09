@@ -447,7 +447,9 @@
 231. [~] (2026-11-09 19:35; 20:00 nola ko'chirish kodda, foydalanuvchi tinglashi kutilmoqda) Match to Reference: melizmalar bilan mukammal; ovoz tabiiyligi yo'qolmasin; reference'ning nolalarini o'rganib kerakli joylarga qo'llash; sifatni mukammallashtirish.
 232. [x] (2026-11-09 20:38) Match to Reference: takomillashtirish - falsh joylar va qitirlashlar ko'p (v3_nola). 20:38: tuzatilgan variant T9 ga. 20:45: spektral tomondan o'rgan, ishlov 1-2 daqiqa olsa ham mayli, natija zo'r bo'lsin.
 233. [x] (2026-11-09 20:46-20:50) Melodyne, Vovious va ovoz tozalash texnikasini o'rganish (ochiq manbalar: patentlar, sharhlar, ilmiy ishlar), Match natijasini mukammal qilish.
-234. [ ] (2026-11-09 21:08) Max SSL Bus: UAD SSL G Bus Compressor (Legacy) ni Plugin Lab'da har funksiyasini o'lchab, xarakterini 1:1 olish; dizayn shu ko'rinishda (foydalanuvchi: bu ko'rinish Waves va boshqalarda ham bor). Faqat UAD SSL xarakteri.
-235. [ ] (2026-11-09 21:10) Max A-Type: UAD A-Type Multiband Dynamic Enhancer (Excite/Expand/Air/Crush/Gated, Amount, Mix, SC Filter, IN/GR meter) - o'lchab o'z versiyamiz, dizayn 1:1.
+234. [ ] (2026-11-09 21:08; 22:20 maket design/max_gbus.png yuborildi, nomi Max G-Bus - SSL savdo belgisi) Max SSL Bus: UAD SSL G Bus Compressor (Legacy) ni Plugin Lab'da har funksiyasini o'lchab, xarakterini 1:1 olish; dizayn shu ko'rinishda (foydalanuvchi: bu ko'rinish Waves va boshqalarda ham bor). Faqat UAD SSL xarakteri.
+235. [ ] (2026-11-09 21:10; 22:20 maket design/max_atype.png yuborildi) Max A-Type: UAD A-Type Multiband Dynamic Enhancer (Excite/Expand/Air/Crush/Gated, Amount, Mix, SC Filter, IN/GR meter) - o'lchab o'z versiyamiz, dizayn 1:1.
 236. [ ] (2026-11-09 21:15) SSL Bus va A-Type: pluginlarning presetlarini ham olish (Plugin Lab: har preset qiymatlari), hammasi 1:1 ishlasin.
 237. [~] (2026-11-09 21:39; 22:00 v10) Match to Reference: build va Plugin Lab ketguncha reference'dan o'qib tozalashni yana takomillashtir - mukammal pitch editordek.
+238. [ ] (2026-11-09 22:35) Maketlarda tabiiylikni oshirish, ranglar aslga yaqin (CRUSH sariq, IN iliq krem - shu ikki plagin uchun istisno).
+239. [ ] (2026-11-09 22:36) Pluginlar (SSL G Bus, A-Type) garmonikasini mukammal o'rganish: har darajada va chastotada 2-, 3-, ... garmonikalar, model 1:1.

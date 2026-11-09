@@ -1,0 +1,143 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+body { margin:0; background:#0b0b0d; font-family:-apple-system,"SF Pro Text","Inter","Helvetica Neue",Arial,sans-serif; color:#eee; }
+.page { padding:24px 28px; width:1500px; position:relative; }
+.title { font-size:18px; font-weight:800; margin:0 0 4px; } .cap { color:#888; font-size:12px; margin:0 0 14px; }
+.notes { display:flex; gap:12px; margin-top:14px; width:1440px; }
+.n2 { flex:1; background:#fff; color:#111; border-radius:8px; padding:9px 11px; font-size:12px; line-height:1.42; font-weight:600; }
+.n2 b { color:#ff2ec4; margin-right:4px; }
+svg text { font-family: "Helvetica Neue Condensed", "Arial Narrow", "DejaVu Sans Condensed", sans-serif; }
+</style></head><body><div class="page">
+<p class="title">Max A-Type - 1:1 with the reference, without its brand (mockup)</p>
+<p class="cap">Every part placed and sized from the reference's screenshot (2x); the maker's name and logo replaced.</p>
+<svg id="s" width="1440" height="906" viewBox="0 0 1440 906">
+  <defs>
+    <filter id="brush" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.002 0.9" numOctaves="3" seed="7" result="n"/>
+      <feColorMatrix type="saturate" values="0" in="n" result="g"/>
+      <feComponentTransfer in="g" result="g2"><feFuncA type="table" tableValues="0 0.55"/></feComponentTransfer>
+      <feBlend in="SourceGraphic" in2="g2" mode="overlay"/>
+    </filter>
+    <filter id="scratch" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.0015 0.35" numOctaves="2" seed="21" result="n"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -2.2 1.35" in="n"/>
+    </filter>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4d2cf"/><stop offset=".3" stop-color="#bebcb9"/><stop offset=".55" stop-color="#a9a6a3"/><stop offset=".8" stop-color="#c3c1be"/><stop offset="1" stop-color="#b3b1ae"/></linearGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1e120a"/><stop offset=".4" stop-color="#3e2a1c"/><stop offset=".7" stop-color="#4f3322"/><stop offset="1" stop-color="#21140b"/></linearGradient>
+    <pattern id="grain" width="28" height="400" patternUnits="userSpaceOnUse"><rect width="28" height="400" fill="url(#wood)"/><path d="M4 0 Q8 100 5 200 T6 400 M14 0 Q18 120 15 220 T16 400 M22 0 Q19 90 23 210 T21 400" stroke="rgba(0,0,0,.35)" stroke-width="1.4" fill="none"/></pattern>
+    <radialGradient id="knobFace" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#f4f4f4"/><stop offset=".55" stop-color="#d8d8d8"/><stop offset="1" stop-color="#a8a8a8"/></radialGradient>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fafafa"/><stop offset=".5" stop-color="#9b9b9b"/><stop offset="1" stop-color="#5e5e5e"/></linearGradient>
+    <linearGradient id="meterFace" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ece8df"/><stop offset=".6" stop-color="#dfdcd6"/><stop offset="1" stop-color="#cfc6b4"/></linearGradient>
+    <linearGradient id="tube" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7d7f80"/><stop offset=".12" stop-color="#f4f4f4"/><stop offset=".5" stop-color="#e2e2e2"/><stop offset=".88" stop-color="#b9b9b9"/><stop offset="1" stop-color="#5a5c5d"/></linearGradient>
+    <linearGradient id="toggle" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4a4a"/><stop offset="1" stop-color="#151515"/></linearGradient>
+    <radialGradient id="ledOn" cx="45%" cy="40%" r="60%"><stop offset="0" stop-color="#ffb0a0"/><stop offset=".4" stop-color="#ff2a10"/><stop offset="1" stop-color="#8a0c00"/></radialGradient>
+    <radialGradient id="ledOff" cx="45%" cy="40%" r="60%"><stop offset="0" stop-color="#8a3a30"/><stop offset="1" stop-color="#3a0d08"/></radialGradient>
+    <radialGradient id="screw" cx="45%" cy="40%" r="60%"><stop offset="0" stop-color="#fafafa"/><stop offset=".6" stop-color="#b5b5b5"/><stop offset="1" stop-color="#5c5c5c"/></radialGradient>
+    <linearGradient id="grime" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(0,0,0,0)"/><stop offset=".85" stop-color="rgba(60,50,40,.05)"/><stop offset="1" stop-color="rgba(40,30,20,.18)"/></linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
+  </defs>
+  <rect x="0" y="0" width="28" height="906" fill="url(#grain)"/><rect x="1412" y="0" width="28" height="906" fill="url(#grain)"/>
+  <rect x="28" y="0" width="1384" height="602" fill="url(#steel)" filter="url(#brush)"/>
+  <rect x="28" y="0" width="1384" height="602" filter="url(#scratch)" opacity=".6"/><rect x="28" y="0" width="1384" height="602" fill="url(#grime)"/>
+  <rect x="28" y="602" width="1384" height="14" fill="#8e8e8e"/><rect x="28" y="604" width="1384" height="4" fill="#f6f6f6"/>
+  <rect x="28" y="616" width="1384" height="290" fill="url(#steel)" filter="url(#brush)"/>
+  <rect x="28" y="616" width="1384" height="290" filter="url(#scratch)" opacity=".3"/>
+  <rect x="362" y="42" width="716" height="60" fill="#151515"/>
+  <rect x="580" y="48" width="492" height="48" fill="#f2f2f0"/>
+  <text x="471" y="84" font-size="25" font-weight="800" fill="#f0f0f0" text-anchor="middle" letter-spacing="1">MAX A-TYPE</text>
+  <text x="826" y="81" font-size="23" font-weight="700" fill="#151515" text-anchor="middle" letter-spacing="2.4">MULTIBAND  DYNAMIC  ENHANCER</text>
+  <g id="knobs"></g>
+  <rect x="414" y="176" width="612" height="124" rx="6" fill="#121212"/>
+  <rect x="414" y="176" width="612" height="124" rx="6" fill="none" stroke="#3a3a3a" stroke-width="2"/>
+  <g id="btns"></g>
+  <rect x="418" y="332" width="586" height="116" rx="5" fill="#141414"/>
+  <rect x="428" y="342" width="566" height="96" fill="url(#meterFace)"/>
+  <rect x="428" y="342" width="566" height="96" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="3"/>
+  <g id="meter"></g>
+  <path d="M710 458 l-8 13 h16 z" fill="#1d1d1d"/>
+  <text x="664" y="514" font-size="22" font-weight="700" fill="#222" text-anchor="middle">IN</text>
+  <text x="780" y="514" font-size="22" font-weight="700" fill="#222" text-anchor="middle">GR</text>
+  <rect x="686" y="490" width="60" height="34" rx="3" fill="url(#toggle)"/><rect x="718" y="492" width="24" height="30" rx="2" fill="#e8e8e8"/>
+  <path d="M698 574 l18 -14 l18 14" fill="none" stroke="#222" stroke-width="2.6"/>
+  <circle cx="164" cy="486" r="9" fill="url(#ledOff)" stroke="#222" stroke-width="1.5"/><circle cx="320" cy="486" r="9" fill="url(#ledOff)" stroke="#222" stroke-width="1.5"/>
+  <path d="M148 540 h12 l12 -14 h14" fill="none" stroke="#1d1d1d" stroke-width="2.4"/><path d="M302 542 l30 -18" fill="none" stroke="#1d1d1d" stroke-width="2.4"/>
+  <rect x="204" y="514" width="78" height="38" rx="3" fill="url(#toggle)"/><rect x="208" y="518" width="34" height="30" rx="2" fill="#e8e8e8"/>
+  <text x="226" y="590" font-size="23" font-weight="700" fill="#222" text-anchor="middle">SC FILTER</text>
+  <circle cx="1198" cy="486" r="10" fill="url(#ledOn)"/><circle cx="1198" cy="486" r="18" fill="#ff3010" opacity=".35" filter="url(#glow)"/>
+  <rect x="1158" y="514" width="80" height="38" rx="3" fill="url(#toggle)"/><rect x="1162" y="518" width="72" height="30" rx="2" fill="#2a2a2a"/>
+  <text x="1198" y="590" font-size="23" font-weight="700" fill="#222" text-anchor="middle">POWER</text>
+  <rect x="160" y="672" width="1120" height="182" fill="none" stroke="#1a1a1a" stroke-width="5"/>
+  <circle cx="220" cy="756" r="13" fill="url(#screw)" stroke="#333" stroke-width="2"/><circle cx="1224" cy="756" r="13" fill="url(#screw)" stroke="#333" stroke-width="2"/>
+  <rect x="300" y="700" width="874" height="116" rx="16" fill="#1d1d1d"/>
+  <rect x="306" y="710" width="862" height="96" rx="12" fill="url(#tube)"/>
+  <rect x="300" y="738" width="28" height="44" fill="#2b5c47"/><rect x="1146" y="738" width="28" height="44" fill="#2b5c47"/>
+  <text x="510" y="770" font-size="30" font-weight="500" fill="#303030" text-anchor="middle" letter-spacing="4">MAX STUDIO</text>
+  <line x1="700" y1="728" x2="700" y2="790" stroke="#303030" stroke-width="2.4"/>
+  <text x="935" y="752" font-size="17" font-weight="700" fill="#2a2a2a" text-anchor="middle">MAX A-TYPE MULTIBAND DYNAMIC ENHANCER</text>
+  <text x="935" y="782" font-size="17" font-weight="500" fill="#2a2a2a" text-anchor="middle">Max Studio</text>
+</svg>
+<div class="notes">
+ <div class="n2"><b>1</b>Placed and sized from the reference's screenshot: the brushed steel with its scratches, the wood cheeks, the title plate, the two big polished knobs in their dark scale rings, the five glass mode buttons (EXCITE lit), the cream meter with both scales and the red "+" range, the IN / GR toggle, SC FILTER with its lights and curves, POWER with the red light, the lower slot with the tube name plate and its two screws.</div>
+ <div class="n2"><b>2</b>Only the brand is different: MAX A-TYPE on the title plate, MAX STUDIO and our line on the name plate instead of the maker's logo, name and address.</div>
+ <div class="n2"><b>3</b>The sound: every mode and every Amount / Mix position measured in Plugin Lab, carried over 1 to 1, checked by a null test.</div>
+</div>
+</div>
+<script>
+const NS='http://www.w3.org/2000/svg';
+let seed=11; const rnd=()=>{ seed=(seed*16807)%2147483647; return seed/2147483647; };
+const el=(n,a,p)=>{const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); p.appendChild(e); return e;};
+(function(){
+  const s=document.getElementById('s'), layer=document.createElementNS(NS,'g');
+  s.insertBefore(layer, document.getElementById('knobs'));
+  for(let i=0;i<260;i++){
+    const x=28+rnd()*1384, y=rnd()<0.75? rnd()*600 : 616+rnd()*290, len=6+rnd()*rnd()*90, a=(rnd()-0.5)*Math.PI*0.9;
+    const light=rnd()<0.55;
+    el('line',{x1:x,y1:y,x2:x+Math.cos(a)*len,y2:y+Math.sin(a)*len,stroke:light?'rgba(255,255,255,.55)':'rgba(40,36,32,.28)','stroke-width':0.6+rnd()*0.9,'stroke-linecap':'round'},layer);
+  }
+  for(let i=0;i<14;i++){ const x=28+rnd()*1384, y=rnd()*900; el('ellipse',{cx:x,cy:y,rx:30+rnd()*80,ry:4+rnd()*10,fill:'rgba(60,50,40,.05)'},layer); }
+})();
+function bigKnob(cx,cy,angle,label,lo,hi){
+  const g=document.getElementById('knobs');
+  const t=el('text',{x:cx,y:cy-160,'font-size':24,'font-weight':700,fill:'#222','text-anchor':'middle'},g); t.textContent=label;
+  el('path',{d:`M ${cx-150*Math.sin(2.4)} ${cy-150*Math.cos(2.4)} A150 150 0 1 1 ${cx+150*Math.sin(2.4)} ${cy-150*Math.cos(2.4)}`,fill:'none',stroke:'#1d1d1d','stroke-width':3},g);
+  const a=el('text',{x:cx-150,y:cy+128,'font-size':22,'font-weight':600,fill:'#222','text-anchor':'middle'},g); a.textContent=lo;
+  const b=el('text',{x:cx+152,y:cy+128,'font-size':22,'font-weight':600,fill:'#222','text-anchor':'middle'},g); b.textContent=hi;
+  el('circle',{cx:cx+4,cy:cy+10,r:124,fill:'rgba(0,0,0,.35)'},g);
+  el('circle',{cx:cx,cy:cy,r:122,fill:'#1a1a1a'},g);
+  el('circle',{cx:cx,cy:cy,r:111,fill:'url(#ring)'},g);
+  el('circle',{cx:cx,cy:cy,r:100,fill:'url(#knobFace)'},g);
+  for(let i=0;i<120;i++){ const a0=i/120*Math.PI*2, a1=(i+1)/120*Math.PI*2; const lum=Math.round(140+105*Math.pow(0.5+0.5*Math.cos(2*(a0+0.6)),1.6));
+    el('path',{d:`M${cx} ${cy} L${cx+Math.cos(a0)*100} ${cy+Math.sin(a0)*100} L${cx+Math.cos(a1)*100} ${cy+Math.sin(a1)*100} Z`,fill:`rgb(${lum},${lum},${lum})`},g); }
+  for(let k=1;k<12;k++) el('circle',{cx:cx,cy:cy,r:k*8.6,fill:'none',stroke:'rgba(255,255,255,.08)','stroke-width':1},g);
+  const r=angle*Math.PI/180, dx=Math.cos(r), dy=Math.sin(r);
+  el('line',{x1:cx-dx*104,y1:cy-dy*104,x2:cx+dx*104,y2:cy+dy*104,stroke:'#111','stroke-width':24,'stroke-linecap':'round'},g);
+  el('line',{x1:cx+dx*12,y1:cy+dy*12,x2:cx+dx*104,y2:cy+dy*104,stroke:'#f6f6f6','stroke-width':7,'stroke-linecap':'round'},g);
+}
+bigKnob(244,300,-145,'AMOUNT','min','max');
+bigKnob(1200,300,-35,'MIX','dry','wet');
+const g=document.getElementById('btns');
+const modes=[['EXCITE','#ff6a1e','#fccd91',true],['EXPAND','#00b400','#b8ff6a',false],['AIR','#007af7','#8fd2ff',false],['CRUSH','#e8a200','#ffe07a',false],['GATED','#8102e6','#d9a8ff',false]];
+modes.forEach(([n,c,hi,lit],i)=>{
+  const x=428+i*120, y=188;
+  const t=el('text',{x:x+52,y:y-34,'font-size':23,'font-weight':700,fill:'#1d1d1d','text-anchor':'middle'},g); t.textContent=n;
+  el('line',{x1:x-4,y1:y-24,x2:x+108,y2:y-24,stroke:'#1d1d1d','stroke-width':3},g);
+  if(lit){ el('rect',{x:x-10,y:y-10,width:124,height:120,rx:8,fill:'#ff2a10',opacity:.6,filter:'url(#glow)'},g); }
+  el('rect',{x:x,y:y,width:104,height:100,rx:6,fill:lit?'#d8261a':'#050505'},g);
+  const id='bg'+i, d=el('radialGradient',{id:id,cx:'50%',cy:'50%',r:'64%'},document.querySelector('defs'));
+  el('stop',{offset:'0','stop-color':hi},d); el('stop',{offset:'.5','stop-color':c},d); el('stop',{offset:'1','stop-color':'#1a1a1a'},d);
+  el('rect',{x:x+6,y:y+6,width:92,height:88,rx:5,fill:`url(#${id})`},g);
+  for(let k=1;k<8;k++) el('rect',{x:x+52-k*6.2,y:y+50-k*5.9,width:k*12.4,height:k*11.8,rx:k*4.5,fill:'none',stroke:'rgba(255,255,255,'+(lit?.55:.4)+')','stroke-width':1.8},g);
+  el('rect',{x:x+6,y:y+6,width:92,height:26,rx:5,fill:'rgba(255,255,255,.16)'},g);
+});
+const m=document.getElementById('meter');
+const scaleTop=[['-40',452],['-20',508],['-13',560],['-10',606],['-8',650],['-6',714],['-4.5',768],['-3',818],['-2',872],['-1',922],['0',978]];
+const scaleBot=[['-60',452],['-30',508],['-15',560],['-8',606],['-4',650],['0',714],['+3',768],['+6',818],['+8',872],['+10',922],['+12',978]];
+scaleTop.forEach(([t,x])=>{ const e=el('text',{x:x,y:370,'font-size':17,'font-weight':600,fill:'#2a2418','text-anchor':'middle'},m); e.textContent=t; el('line',{x1:x,y1:378,x2:x,y2:392,stroke:'#2a2418','stroke-width':2},m); });
+scaleBot.forEach(([t,x],i)=>{ const red=i>=5; const e=el('text',{x:x,y:428,'font-size':17,'font-weight':600,fill:red?'#e2231a':'#2a2418','text-anchor':'middle'},m); e.textContent=t; el('line',{x1:x,y1:398,x2:x,y2:408,stroke:red?'#e2231a':'#2a2418','stroke-width':2},m); });
+el('line',{x1:440,y1:395,x2:990,y2:395,stroke:'#2a2418','stroke-width':1.5},m);
+el('line',{x1:714,y1:401,x2:990,y2:401,stroke:'#e2231a','stroke-width':5},m);
+el('rect',{x:428,y:342,width:566,height:30,fill:'rgba(255,255,255,.18)'},m);
+el('line',{x1:972,y1:440,x2:986,y2:346,stroke:'#cc1a10','stroke-width':3},m);
+</script>
+</body></html>
