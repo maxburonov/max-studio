@@ -1174,3 +1174,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-09 09:42: Foydalanuvchi: kirish oynasi 1-variant (A), 'MAX STUDIO' oq rangda; Settings tasdiqlandi.
 - 2026-11-09 09:44: Foydalanuvchi: kirish oynasi 1-variant (A), MAX STUDIO texti oq rangda. Settings tasdiqlandi.
 - 2026-11-09 09:55: Kirish ekrani (Splash.h, A, oq yozuv) kodda; satrlardagi buzilgan '...' belgisi tuzatildi; rasm design/splash_app.png. 09:45: Foydalanuvchi: gray tema kerak emasmikan?
+- 2026-11-09 10:01: Foydalanuvchi: gray qolmagani yaxshi deb o'ylayapti (dark boy ko'rinishga ega bo'ldi); yoki grayni ham to'yintirib screenshot tashlaysanmi?
+- 2026-11-09 10:08: design/theme_compare.png (Dark / Studio Grey / to'yintirilgan Grey sinovi, MAXSTUDIO_GREYVIVID) yuborildi; qaror kutilmoqda.
+- 2026-11-09 10:10: Foydalanuvchi: to'yintirilgan Grey yoqdi (doimiy qilindi). Inspektor g'oyasi: itemga bosganda eski inspektor funksiyalari hozirgi dizaynda, trekka bosganda hozirgi sozlamalar.

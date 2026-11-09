@@ -95,6 +95,14 @@ namespace Themes
         p.green = Colour (0xff34c76f); p.red = Colour (0xffd6403a); p.yellow = Colour (0xffff7329);
         p.mute = Colour (0xff2c6fb9); p.solo = Colour (0xffff7329); p.rec = Colour (0xffbe2a23);
         p.clipsFullColour = true;
+        // saturated accents (user 2026-11-09 10:10: "to'yintirilgan holat yoqdi", design/theme_compare.png)
+        {
+            p.accent = Colour (0xff1f6bff); p.accent2 = Colour (0xff5b95ff);
+            p.green = Colour (0xff00c853); p.red = Colour (0xffff3d2e); p.yellow = Colour (0xffff5a1f);
+            p.mute = Colour (0xff1f6bff); p.solo = Colour (0xffff5a1f); p.rec = Colour (0xffff2d20);
+            p.lcd = Colour (0xff171a2c); p.lcdText = Colour (0xffffffff); p.lcdDim = Colour (0xff8a93b5);
+            p.bg0 = Colour (0xff262628); p.lane = Colour (0xff262628); p.laneAlt = Colour (0xff242426);
+        }
         return p;
     }
 }
