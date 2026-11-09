@@ -2474,9 +2474,12 @@ public:
                 {
                     File dir ("/tmp/mshome/startup"); dir.createDirectory();
                     for (auto n : { "Song B", "Song A" }) { project.waitForWrites(); project.saveAs (dir.getChildFile (String (n) + ".maxs")); project.waitForWrites(); }
+                    // as at start: the main window waits hidden until a choice is made (user 2026-11-09 18:50)
+                    if (auto* top = getTopLevelComponent()) top->setVisible (false);
                     if (showStartup) showStartup();
                     Timer::callAfterDelay (1500, [this]
                     {
+                        std::cout << "STARTUPWIN main window while the Startup window is up: " << (getTopLevelComponent()->isVisible() ? "visible (FAILED)" : "hidden (ok)") << std::endl;
                         StartupWindow* sw = nullptr;
                         for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
                             if (auto* c = Desktop::getInstance().getComponent (i))
@@ -2489,8 +2492,9 @@ public:
                         FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
                         const bool ok = sw->numCards() >= 2 && sw->cardText (0).contains ("BPM");
                         sw->press ("new");
-                        Timer::callAfterDelay (500, [ok]
+                        Timer::callAfterDelay (500, [this, ok]
                         {
+                            std::cout << "STARTUPWIN main window after New: " << (getTopLevelComponent()->isVisible() ? "on screen (ok)" : "hidden (FAILED)") << std::endl;
                             bool still = false;
                             for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
                                 if (auto* dw = dynamic_cast<DocumentWindow*> (Desktop::getInstance().getComponent (i))) if (dynamic_cast<StartupWindow*> (dw->getContentComponent())) still = true;
@@ -11002,7 +11006,8 @@ class MainWindow : public DocumentWindow, private ChangeListener
     }
     void changeListenerCallback (ChangeBroadcaster*) override { applyTitleBar(); }
 public:
-    MainWindow (Project& p) : DocumentWindow ("Max Studio", Colours::black, DocumentWindow::allButtons), project (p)
+    // startHidden: the Startup window comes first (user 2026-11-09 18:50); the main window appears with the chosen project
+    MainWindow (Project& p, bool startHidden = false) : DocumentWindow ("Max Studio", Colours::black, DocumentWindow::allButtons), project (p)
     {
         setUsingNativeTitleBar (true);
         getProperties().set ("mainWindow", true);
@@ -11037,10 +11042,18 @@ public:
         }
         else if (saved.isEmpty() || ! restoreWindowStateFromString (saved)) setBounds (ua);
         trackState = ! testMode;
+        ThemeManager::get().addChangeListener (this);
+        if (! startHidden) reveal();
+    }
+
+    // on screen (after the Startup window's choice, or straight away)
+    void reveal()
+    {
+        if (isVisible()) return;
         setVisible (true);
         applyTitleBar();
-        ThemeManager::get().addChangeListener (this);
-        mc->grabKeyboardFocus();
+        toFront (true);
+        if (main != nullptr) main->grabKeyboardFocus();
     }
 
     ~MainWindow() override
@@ -11097,10 +11110,16 @@ public:
         StartupWindow::Actions a;
         // every choice: the window goes first, then the choice is carried out (a new project closes dialogs; the
         // window must not be deleted while its own click is still running)
-        auto then = [this] (std::function<void()> fn) { MessageManager::callAsync ([this, fn] { startupWin = nullptr; if (fn) fn(); }); };
+        // (at start the main window waits hidden: it comes on screen once the choice is made, with that project)
+        auto then = [this] (std::function<void()> fn) { MessageManager::callAsync ([this, fn]
+        {
+            startupWin = nullptr;
+            if (fn) fn();
+            if (window != nullptr) window->reveal();
+        }); };
         a.close = [then] { then ({}); };
         a.newProject = [this, then] { then ([this] { project->newProject (false); }); };
-        a.openDialog = [mc, then] { then ([mc] { mc->commands.invokeDirectly (Cmd::openProject, true); }); };
+        a.openDialog = [this, mc, then] { then ([this, mc] { if (window != nullptr) window->reveal(); mc->commands.invokeDirectly (Cmd::openProject, true); }); };
         a.open = [this, then] (const File& f) { crashHandled = true; then ([this, f] { project->openProject (f); }); };
         a.fromTemplate = [this, then] (const File& f) { then ([this, f] { if (f == File()) project->newProject (true); else project->newFromTemplate (f); }); };
         a.dropFiles = [this, mc, then] (const StringArray& files) { then ([this, mc, files] { project->newProject (false); mc->startFromFiles (files); }); };
@@ -11128,7 +11147,8 @@ public:
         auto w = std::make_unique<W>();
         w->onClose = [then] { then ({}); };
         w->setContentOwned (new StartupWindow (project->engine, project->getRecent(), crashed, a), true);
-        w->centreAroundComponent (window.get(), w->getWidth(), w->getHeight());
+        if (window->isVisible()) w->centreAroundComponent (window.get(), w->getWidth(), w->getHeight());
+        else w->centreWithSize (w->getWidth(), w->getHeight());
         w->setVisible (true);
         w->toFront (true);
         startupWin = std::move (w);
@@ -11217,7 +11237,7 @@ public:
         }
         if (! opened) { project->newProject (testMode); stage ("new project"); }   // empty project (demo content only for UI tests)
         if (splash != nullptr) splash->stage (String (CharPointer_UTF8 ("Building the window\xe2\x80\xa6")), 0.85f);
-        window = std::make_unique<MainWindow> (*project);
+        window = std::make_unique<MainWindow> (*project, askOnStart);
         stage ("main window");
         if (splash != nullptr) { splash->setAlwaysOnTop (false); SplashWindow::finish (splash); }
         if (window != nullptr && window->main != nullptr) window->main->showStartup = [this] { showStartupWindow(); };
@@ -11238,7 +11258,7 @@ public:
                 if (auto* c = Desktop::getInstance().getComponent (i)) c->repaint();
         };
         MessageManager::callAsync ([] { stage ("message loop running (window on screen)"); });
-        if (askOnStart) Timer::callAfterDelay (200, [this] { showStartupWindow(); });
+        if (askOnStart) MessageManager::callAsync ([this] { showStartupWindow(); });
         if (opened || askOnStart) {}
         else if (project->crashedLastTime())
         {

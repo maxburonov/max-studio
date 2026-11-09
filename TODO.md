@@ -437,3 +437,5 @@
 225. [x] (2026-11-09 14:40; 14:46 tanlandi: DAWda render buyruq, aqlli - ataylab boshqacha aytilgan joylar qoladi) Reference ovozdan avto pitch tuzatish. Avval maket. (14:54 maket yuborildi; 14:57 foydalanuvchi: 'yana optimallashtir, AI dek ishlasin' -> maket qabul, kodga o'tildi: neyron F0, DTW, o'rgatilgan nota-qaror modeli, o'lchov) -> 16:30 kodda: docs/match_reference.md. Qoldi: Timing (nota boshini surish), haqiqiy ovozlarda sinov.
 
 226. [x] (2026-11-09 17:42) Match to Reference'ni to'liq tugatish: Timing (nota boshlarini reference'ga surish), qolgan cheklovlar. Keyin foydalanuvchi reference + falsh ovoz yuboradi -> haqiqiy ovozda o'lchov va modelni moslash. 18:40 Timing tayyor (Tight: 78 -> 27 ms). Kutilmoqda: foydalanuvchining reference + falsh ovozi.
+
+227. [x] (2026-11-09 18:50) Startup oynasi turganda DAW asosiy oynasi ko'rinmasin; loyiha tanlangach DAW shu loyiha bilan ochilsin.
