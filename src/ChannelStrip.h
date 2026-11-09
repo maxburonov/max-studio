@@ -1888,52 +1888,63 @@ private:
         outB.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
         inputBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (6);
 
-        // ---- from the top: icon, inserts, sends (row counts shared by all strips)
-        auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
-        laidRows = consoleRows (project.getEdit());
-        int fxRows = laidRows.first, sendRows = laidRows.second;
+        // ---- the strip under the inspector shows no plug-ins and sends: the inspector's chain above it lists them
+        // once (user 2026-11-09 19:19 / 19:32, design/inspector_chain_A.png)
+        if (inspectorStrip)
         {
-            // fill the strip down to the input / output boxes with rows (as in Logic: a full column of slots),
-            // about two thirds inserts, one third sends; every strip is as tall, so the rows still line up
-            const int rowsFit = (r.getHeight() - 11 - 11 - 4 - (rowH + 2)) / (rowH + 2);
-            if (rowsFit > fxRows + sendRows)
+            bypassAllB.setVisible (false);
+            cLblIns = cLblSends = {};
+        }
+        else
+        {
+            // ---- from the top: icon, inserts, sends (row counts shared by all strips)
+            auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
+            laidRows = consoleRows (project.getEdit());
+            int fxRows = laidRows.first, sendRows = laidRows.second;
             {
-                const int extra = rowsFit - fxRows - sendRows;
-                const int moreSends = jmin (extra / 3, 12 - sendRows);
-                sendRows += jmax (0, moreSends);
-                fxRows = jmin (16, fxRows + extra - jmax (0, moreSends));
-            }
-        }
-        cLblIns = r.removeFromTop (11);   // small section names, as on Logic's inspector strip
-        cLblInsText = TrackHelpers::isInstrumentTrack (*currentTrack) ? "Inst / FX" : "Audio FX";
-        bypassAllB.setVisible (TrackHelpers::hasFx (currentTrack->pluginList));
-        bypassAllB.setBounds (cLblIns.withLeft (cLblIns.getRight() - 16).withSizeKeepingCentre (16, 15));
-        refreshBypassAll();
-        {
-            // the instrument row is always there (empty on audio tracks) so the inserts line up across strips
-            Slot sl; sl.area = r.removeFromTop (rowH); sl.plugin = TrackHelpers::findInstrument (currentTrack.get()); sl.isInstrument = true; sl.slot = 0;
-            if (sl.plugin != nullptr) slotRects.add (sl);
-            r.removeFromTop (2);
-        }
-        for (int i = 1; i <= fxRows; ++i)
-        {
-            Slot sl; sl.slot = i; sl.area = r.removeFromTop (rowH);
-            for (auto& x : slots) if (x.first == i) sl.plugin = x.second;
-            slotRects.add (sl); r.removeFromTop (2);
-        }
-        r.removeFromTop (4);
-        cLblSends = r.removeFromTop (11);
-        {
-            int idx = 0;
-            for (auto p : currentTrack->pluginList.getPlugins())
-                if (auto send = dynamic_cast<te::AuxSendPlugin*> (p))
+                // fill the strip down to the input / output boxes with rows (as in Logic: a full column of slots),
+                // about two thirds inserts, one third sends; every strip is as tall, so the rows still line up
+                const int rowsFit = (r.getHeight() - 11 - 11 - 4 - (rowH + 2)) / (rowH + 2);
+                if (rowsFit > fxRows + sendRows)
                 {
-                    Send sd; sd.area = r.removeFromTop (rowH + 2); sd.plugin = send; sd.index = idx++;
-                    sd.name = sendTargetName (project.getEdit(), send->getBusNumber());
-                    sd.level = UI::dbToString (send->getGainDb());
-                    sendRects.add (sd); r.removeFromTop (2);
+                    const int extra = rowsFit - fxRows - sendRows;
+                    const int moreSends = jmin (extra / 3, 12 - sendRows);
+                    sendRows += jmax (0, moreSends);
+                    fxRows = jmin (16, fxRows + extra - jmax (0, moreSends));
                 }
-            while (idx < sendRows) { Send sd; sd.area = r.removeFromTop (rowH + 2); sd.index = idx++; sendRects.add (sd); r.removeFromTop (2); }
+            }
+            cLblIns = r.removeFromTop (11);   // small section names, as on Logic's inspector strip
+            cLblInsText = TrackHelpers::isInstrumentTrack (*currentTrack) ? "Inst / FX" : "Audio FX";
+            bypassAllB.setVisible (TrackHelpers::hasFx (currentTrack->pluginList));
+            bypassAllB.setBounds (cLblIns.withLeft (cLblIns.getRight() - 16).withSizeKeepingCentre (16, 15));
+            refreshBypassAll();
+            {
+                // the instrument row is always there (empty on audio tracks) so the inserts line up across strips
+                Slot sl; sl.area = r.removeFromTop (rowH); sl.plugin = TrackHelpers::findInstrument (currentTrack.get()); sl.isInstrument = true; sl.slot = 0;
+                if (sl.plugin != nullptr) slotRects.add (sl);
+                r.removeFromTop (2);
+            }
+            for (int i = 1; i <= fxRows; ++i)
+            {
+                Slot sl; sl.slot = i; sl.area = r.removeFromTop (rowH);
+                for (auto& x : slots) if (x.first == i) sl.plugin = x.second;
+                slotRects.add (sl); r.removeFromTop (2);
+            }
+            r.removeFromTop (4);
+            cLblSends = r.removeFromTop (11);
+            {
+                int idx = 0;
+                for (auto p : currentTrack->pluginList.getPlugins())
+                    if (auto send = dynamic_cast<te::AuxSendPlugin*> (p))
+                    {
+                        Send sd; sd.area = r.removeFromTop (rowH + 2); sd.plugin = send; sd.index = idx++;
+                        sd.name = sendTargetName (project.getEdit(), send->getBusNumber());
+                        sd.level = UI::dbToString (send->getGainDb());
+                        sendRects.add (sd); r.removeFromTop (2);
+                    }
+                while (idx < sendRows) { Send sd; sd.area = r.removeFromTop (rowH + 2); sd.index = idx++; sendRects.add (sd); r.removeFromTop (2); }
+            }
+
         }
 
         // fader zone: dB scale | fader | meter | meter scale

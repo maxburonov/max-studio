@@ -37,6 +37,8 @@ namespace maxdsp::vocal
         bool tuneHarmonies = true;      // a harmony line is tuned to the key (off: kept like any other own note)
         bool tuneOwnNotes = true;       // a note sung another way on purpose keeps its note but is put in tune (the
                                         // nearest semitone in the reference's tuning): no falsh anywhere
+        double nola = 1.0;              // 0..1: in the reference's ornaments (nola, melisma, trills) its pitch shape is
+                                        // taken over, lined up on the pitch itself; the singer's fine detail stays on top
         double steady = 0.6;            // 0..1: the slow wander inside a note (sagging, drifting) taken out; the vibrato
                                         // and the note's way in (scoop) and out stay
         bool keepFormants = true;       // the voice keeps its colour (off: the formants move with the pitch)
@@ -82,6 +84,11 @@ namespace maxdsp::vocal
         // where the reference's sample 0 sits in the vocal's time (seconds; e.g. -3 when the reference was read from
         // 3 s before the clip); NaN = the two have no common timeline (a file), so Timing is not offered
         double refStartInVocal = std::numeric_limits<double>::quiet_NaN();
+        // the reference's ornaments in the vocal's time: per vocal frame the reference's pitch there (cents, NaN =
+        // not in an ornament), lined up on the pitch shape; and the stretches (first, last frame) it covers
+        std::vector<double> ornament;
+        std::vector<std::pair<int, int>> ornamentSpans;
+        int ornamentsKept = 0;                // stretches where the vocal sings something else on purpose (left alone)
         bool timingAvailable() const { return ! std::isnan (refStartInVocal); }
         std::string keyName() const;
     };

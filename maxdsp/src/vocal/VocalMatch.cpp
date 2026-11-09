@@ -417,6 +417,141 @@ namespace maxdsp::vocal
         return z;
     }
 
+    namespace
+    {
+        // a pitch curve with its short unvoiced gaps filled (linear), for the ornament alignment; 0 where too long
+        std::vector<double> filled (const std::vector<double>& c, int maxGap)
+        {
+            std::vector<double> out = c;
+            int last = -1;
+            for (int i = 0; i < (int) c.size(); ++i)
+            {
+                if (c[(size_t) i] <= 0) continue;
+                if (last >= 0 && i - last > 1 && i - last <= maxGap)
+                    for (int k = last + 1; k < i; ++k) out[(size_t) k] = c[(size_t) last] + (c[(size_t) i] - c[(size_t) last]) * (k - last) / double (i - last);
+                last = i;
+            }
+            return out;
+        }
+
+        std::vector<double> boxSmooth (const std::vector<double>& c, int half)
+        {
+            std::vector<double> out (c.size(), 0.0);
+            for (int i = 0; i < (int) c.size(); ++i)
+            {
+                if (c[(size_t) i] <= 0) continue;
+                double s = 0; int n = 0;
+                for (int k = std::max (0, i - half); k <= std::min ((int) c.size() - 1, i + half); ++k) if (c[(size_t) k] > 0) { s += c[(size_t) k]; ++n; }
+                out[(size_t) i] = s / std::max (1, n);
+            }
+            return out;
+        }
+
+        // the reference's ornaments: where its pitch moves fast (more than 60 c in 100 ms) - nola, melisma, trills.
+        // In each stretch the two pitch curves are lined up again on their shape (DTW on pitch and its slope), so a
+        // turn of the reference meets the same turn of the vocal; the reference's curve there becomes the target.
+        void findOrnaments (MatchAnalysis& a)
+        {
+            const int n = (int) a.user.frames.size();
+            a.ornament.assign ((size_t) n, std::numeric_limits<double>::quiet_NaN());
+            a.ornamentSpans.clear();
+            a.ornamentsKept = 0;
+            if (n == 0 || a.ref.frames.empty() || a.refFrameOfUser.empty()) return;
+            const double hop = a.user.hopSeconds;
+            const int w = (int) std::lround (0.05 / hop);                 // +-50 ms
+            std::vector<double> ru ((size_t) n, 0.0), uc ((size_t) n, 0.0);
+            std::vector<double> rc (a.ref.frames.size(), 0.0);
+            for (size_t k = 0; k < a.ref.frames.size(); ++k) if (a.ref.frames[k].voiced) rc[k] = a.ref.frames[k].cents + a.octaveCents;
+            for (int k = 0; k < n; ++k)
+            {
+                if (a.user.frames[(size_t) k].voiced) uc[(size_t) k] = a.user.frames[(size_t) k].cents;
+                const long rk = std::lround (refFrameAt (a, k));
+                if (rk >= 0 && rk < (long) rc.size()) ru[(size_t) k] = rc[(size_t) rk];
+            }
+            // a held reference note's vibrato is not an ornament (the singer keeps their own vibrato): only movement in
+            // short reference notes (under 250 ms: runs, turns) or within 60 ms of a note change counts
+            std::vector<char> held (a.ref.frames.size(), 0);
+            {
+                const int edge = (int) std::lround (0.06 / hop);
+                for (auto& rn : splitNotes (a.ref))
+                    if (rn.end - rn.start >= 0.25)
+                        for (int k = rn.firstFrame + edge; k <= rn.lastFrame - edge && k < (int) held.size(); ++k) held[(size_t) k] = 1;
+            }
+            std::vector<char> moving ((size_t) n, 0);
+            for (int k = w; k + w < n; ++k)
+                if (ru[(size_t) (k - w)] > 0 && ru[(size_t) (k + w)] > 0 && ru[(size_t) k] > 0 && std::abs (ru[(size_t) (k + w)] - ru[(size_t) (k - w)]) > 60.0)
+                {
+                    const long rk = std::lround (refFrameAt (a, k));
+                    if (rk >= 0 && rk < (long) held.size() && held[(size_t) rk]) continue;
+                    moving[(size_t) k] = 1;
+                }
+            // stretches: widened by 40 ms, joined across gaps under 80 ms, at least 100 ms long, the vocal singing
+            const int widen = (int) std::lround (0.04 / hop), join = (int) std::lround (0.08 / hop), minLen = (int) std::lround (0.1 / hop);
+            std::vector<std::pair<int, int>> spans;
+            for (int k = 0; k < n; ++k)
+                if (moving[(size_t) k])
+                {
+                    const int s0 = std::max (0, k - widen);
+                    int e0 = k;
+                    while (e0 + 1 < n && moving[(size_t) e0 + 1]) ++e0;
+                    e0 = std::min (n - 1, e0 + widen);
+                    if (! spans.empty() && s0 - spans.back().second <= join) spans.back().second = e0;
+                    else spans.push_back ({ s0, e0 });
+                    k = e0;
+                }
+            const auto uf = filled (uc, 10);
+            const auto rf = filled (rc, 10);
+            for (auto [s0, e0] : spans)
+            {
+                if (e0 - s0 + 1 < minLen) continue;
+                int voiced = 0;
+                for (int k = s0; k <= e0; ++k) if (uc[(size_t) k] > 0) ++voiced;
+                if (voiced < (e0 - s0 + 1) * 0.6) continue;
+                // the reference's part: where the first alignment puts it, 60 ms more on each side
+                const int r0 = std::max (0, (int) std::floor (refFrameAt (a, s0)) - 12);
+                const int r1 = std::min ((int) rf.size() - 1, (int) std::ceil (refFrameAt (a, e0)) + 12);
+                if (r1 - r0 < 4) continue;
+                const int len = e0 - s0 + 1, m = r1 - r0 + 1;
+                auto cost = [&] (int i, int j)
+                {
+                    const double u = uf[(size_t) (s0 + i)], r = rf[(size_t) (r0 + j)];
+                    if (u <= 0 || r <= 0) return 1.5;
+                    const double du = (s0 + i + 2 < n && s0 + i - 2 >= 0 && uf[(size_t) (s0 + i + 2)] > 0 && uf[(size_t) (s0 + i - 2)] > 0) ? uf[(size_t) (s0 + i + 2)] - uf[(size_t) (s0 + i - 2)] : 0.0;
+                    const double dr = (r0 + j + 2 < (int) rf.size() && r0 + j - 2 >= 0 && rf[(size_t) (r0 + j + 2)] > 0 && rf[(size_t) (r0 + j - 2)] > 0) ? rf[(size_t) (r0 + j + 2)] - rf[(size_t) (r0 + j - 2)] : 0.0;
+                    return std::min (3.0, std::abs (u - r) / 100.0) + std::min (2.0, std::abs (du - dr) / 60.0);
+                };
+                // near the first alignment only (+-60 ms): a turn meets its own turn, not the neighbour's note
+                std::vector<int> lo ((size_t) len, 0), hi ((size_t) len, m - 1);
+                for (int i = 0; i < len; ++i)
+                {
+                    const int j0 = (int) std::lround (refFrameAt (a, s0 + i)) - r0;
+                    lo[(size_t) i] = std::clamp (j0 - 12, 0, m - 1);
+                    hi[(size_t) i] = std::clamp (j0 + 12, 0, m - 1);
+                }
+                for (int i = 1; i < len; ++i)
+                {
+                    hi[(size_t) i] = std::max (hi[(size_t) i], lo[(size_t) i - 1]);
+                    lo[(size_t) i] = std::min (lo[(size_t) i], hi[(size_t) i - 1] + 1);
+                    lo[(size_t) i] = std::min (lo[(size_t) i], hi[(size_t) i]);
+                }
+                auto path = bandDtw (len, lo, hi, cost, nullptr);
+                if ((int) path.size() != len) continue;
+                std::vector<double> target ((size_t) len, 0.0);
+                std::vector<double> diff;
+                for (int i = 0; i < len; ++i)
+                {
+                    const int j = std::clamp ((int) std::lround (path[(size_t) i]), 0, m - 1);
+                    target[(size_t) i] = rf[(size_t) (r0 + j)];
+                    if (target[(size_t) i] > 0 && uc[(size_t) (s0 + i)] > 0) diff.push_back (std::abs (target[(size_t) i] - uc[(size_t) (s0 + i)]));
+                }
+                // the vocal sings something else here (another line, more than 1.5 semitones away): left alone
+                if (diff.size() < 4 || median (diff) > 150.0) { ++a.ornamentsKept; continue; }
+                for (int i = 0; i < len; ++i) if (target[(size_t) i] > 0) a.ornament[(size_t) (s0 + i)] = target[(size_t) i];
+                a.ornamentSpans.push_back ({ s0, e0 });
+            }
+        }
+    }
+
     MatchAnalysis analyseMatch (const Signal& vocal, const Signal& reference, const std::function<bool (double)>& progress)
     {
         MatchAnalysis a;
@@ -515,6 +650,7 @@ namespace maxdsp::vocal
             // a harmony is a line, not one note: a note whose phrase keeps another distance is not one
             if (m.features.v[4] > 1.5) { m.prob[1] += m.prob[2]; m.prob[2] = 0.0; }
         }
+        findOrnaments (a);
         decideMatch (a, {});
         report (1.0);
         return a;
@@ -621,6 +757,41 @@ namespace maxdsp::vocal
                 if (q >= 0 && q < (long) n) { sum += raw[(size_t) q]; ++c; }
             }
             e.shiftCents[k] = sum / std::max (1, c);
+        }
+        // Nola: in the reference's ornaments the shape is taken over. The slow part of the vocal's curve (25 ms average)
+        // goes onto the reference's (25 ms average), so the voice's own fine movement stays on top; 30 ms fades at the
+        // edges; never more than 2.5 semitones; notes kept by hand are left alone
+        if (s.nola > 0.0 && ! a.ornamentSpans.empty())
+        {
+            std::vector<double> uc (n, 0.0), tc (n, 0.0);
+            for (size_t k = 0; k < n; ++k)
+            {
+                if (a.user.frames[k].voiced) uc[k] = a.user.frames[k].cents;
+                if (! std::isnan (a.ornament[k])) tc[k] = a.ornament[k];
+            }
+            const int h5 = std::max (1, (int) std::lround (0.0125 / e.hopSeconds));
+            const auto us = boxSmooth (uc, h5), ts = boxSmooth (tc, h5);
+            // left to the note-based tuning: kept notes, and a note the ornament only touches (under half of
+            // it - a held note next to a turn stays a held note, measured on the user's song)
+            std::vector<char> byHand (n, 0);
+            for (auto& m : a.notes)
+            {
+                int inOrn = 0;
+                for (int k = m.note.firstFrame; k <= m.note.lastFrame && k < (int) n; ++k) if (! std::isnan (a.ornament[(size_t) k])) ++inOrn;
+                const bool partly = inOrn * 2 < m.note.lastFrame - m.note.firstFrame + 1;
+                // (a note sung another way on purpose keeps its own shape too)
+                if (m.decision == MatchDecision::kept || partly)
+                    for (int k = m.note.firstFrame; k <= m.note.lastFrame && k < (int) n; ++k) byHand[(size_t) k] = 1;
+            }
+            const int ramp = std::max (1, (int) std::lround (0.03 / e.hopSeconds));
+            for (auto [s0, e0] : a.ornamentSpans)
+                for (int k = s0; k <= e0 && k < (int) n; ++k)
+                {
+                    if (byHand[(size_t) k] || us[(size_t) k] <= 0 || ts[(size_t) k] <= 0) continue;
+                    const double want = std::clamp (ts[(size_t) k] - us[(size_t) k], -250.0, 250.0);
+                    const double wgt = s.nola * std::min ({ 1.0, (k - s0 + 1) / (double) ramp, (e0 - k + 1) / (double) ramp });
+                    e.shiftCents[(size_t) k] = (1.0 - wgt) * e.shiftCents[(size_t) k] + wgt * want;
+                }
         }
         e.formantCents.assign (n, 0.0);
         if (! s.keepFormants) e.formantCents = e.shiftCents;

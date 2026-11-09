@@ -442,5 +442,6 @@
 
 228. [x] (2026-11-09 19:15) Match to Reference: falshsiz toza natija - kept notalar ham notaga, nota ichidagi drift to'g'rilansin, haqiqiy ovozda o'lchab yuborish.
 
-229. [ ] (2026-11-09 19:19; 19:32 A varianti tanlandi) Inspektor: mixer paneldagi (pastki strip) pluginlarni olib tashlash, tepadagi VOCAL CHAIN uchun boshqa ko'rinish - 2 xil PNG, bittasi tanlanadi.
-230. [ ] (2026-11-09 19:32) Savol: Item tanlanganda inspektorda nima chiqadi -> javob + ko'rsatish.
+229. [x] (2026-11-09 19:19; 19:32 A varianti tanlandi; 20:30 kodda: design/inspector_chain_app.png) Inspektor: mixer paneldagi (pastki strip) pluginlarni olib tashlash, tepadagi VOCAL CHAIN uchun boshqa ko'rinish - 2 xil PNG, bittasi tanlanadi.
+230. [x] (2026-11-09 19:32) Savol: Item tanlanganda inspektorda nima chiqadi -> javob berildi. 19:38: trek pluginlari doim ko'rinsin, item tanlanganda faqat inspektorning tepa qismi (klip sozlamalari) o'zgarsin -> 229 bilan birga.
+231. [~] (2026-11-09 19:35; 20:00 nola ko'chirish kodda, foydalanuvchi tinglashi kutilmoqda) Match to Reference: melizmalar bilan mukammal; ovoz tabiiyligi yo'qolmasin; reference'ning nolalarini o'rganib kerakli joylarga qo'llash; sifatni mukammallashtirish.

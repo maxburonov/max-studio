@@ -35,6 +35,19 @@ public:
         g.saveState();
         g.setOrigin (0, -scroll);
         for (auto& it : items) paintItem (g, it);
+        if (dragPlugin != nullptr && dragMoved)
+        {
+            // where it lands: a line between the rows
+            int ly = -1, lastBottom = -1;
+            for (auto& it : items)
+                if (it.type == Item::pluginRow)
+                {
+                    if (ly < 0 && dropY < it.r.getCentreY()) ly = it.r.getY() - 1;
+                    lastBottom = it.r.getBottom() + 1;
+                }
+            if (ly < 0) ly = lastBottom;
+            g.setColour (c.accent); g.fillRoundedRectangle (8.0f, (float) ly - 1.0f, (float) getWidth() - 16.0f, 2.5f, 1.2f);
+        }
         g.restoreState();
     }
 
@@ -50,27 +63,19 @@ public:
                 {
                     te::Plugin::Ptr pl = it.plugin;
                     if (pl == nullptr) return;
-                    if (it.knob.contains (pos) && it.param != nullptr)
+                    if (e.mods.isPopupMenu())
                     {
-                        dragParam = it.param; dragStart = it.param->getCurrentNormalisedValue();
-                        project.getEdit().getUndoManager().beginNewTransaction (pl->getName() + ": " + it.param->getParameterName());
-                        it.param->parameterChangeGestureBegin();
+                        PopupMenu m;
+                        m.addItem ("Open", [pl] { pl->showWindowExplicitly(); });
+                        m.addItem (pl->isEnabled() ? "Bypass" : "Turn on", [this, pl] { toggle (*pl); });
+                        m.addItem (u8 ("Replace\xe2\x80\xa6"), [this, pl] { if (onAction) onAction ("replacefx:" + pl->itemID.toString(), nullptr, this); });
+                        m.addItem ("Remove", [this, pl] { project.getEdit().getUndoManager().beginNewTransaction ("Remove " + pl->getName()); pl->deleteFromParent(); repaint(); });
+                        m.showMenuAsync (PopupMenu::Options().withMousePosition());
                         return;
                     }
-                    if (it.toggle.contains (pos) || e.mods.isPopupMenu())
-                    {
-                        if (e.mods.isPopupMenu())
-                        {
-                            PopupMenu m;
-                            m.addItem ("Open", [pl] { pl->showWindowExplicitly(); });
-                            m.addItem (pl->isEnabled() ? "Bypass" : "Turn on", [this, pl] { toggle (*pl); });
-                            m.addItem ("Remove", [this, pl] { project.getEdit().getUndoManager().beginNewTransaction ("Remove " + pl->getName()); pl->deleteFromParent(); repaint(); });
-                            m.showMenuAsync (PopupMenu::Options().withMousePosition());
-                        }
-                        else toggle (*pl);
-                        return;
-                    }
-                    pl->showWindowExplicitly();
+                    if (it.toggle.contains (pos)) { toggle (*pl); return; }
+                    // press: open on release, or drag it up / down the chain
+                    dragPlugin = pl; dragFromY = pos.y; dragMoved = false;
                     return;
                 }
                 case Item::button:
@@ -128,11 +133,52 @@ public:
             repaint();
             return;
         }
+        if (dragPlugin != nullptr)
+        {
+            if (std::abs (e.getPosition().y + scroll - dragFromY) > 5) dragMoved = true;
+            if (dragMoved) { setMouseCursor (MouseCursor::DraggingHandCursor); dropY = e.getPosition().y + scroll; repaint(); }
+            return;
+        }
         if (dragParam == nullptr) return;
         dragParam->setNormalisedParameter (jlimit (0.0f, 1.0f, dragStart - (float) e.getDistanceFromDragStartY() / 150.0f), sendNotification);
         repaint();
     }
-    void mouseUp (const MouseEvent&) override { if (dragParam != nullptr) dragParam->parameterChangeGestureEnd(); dragParam = nullptr; dragCtl = -1; }
+    void mouseUp (const MouseEvent& e) override
+    {
+        if (dragParam != nullptr) dragParam->parameterChangeGestureEnd();
+        dragParam = nullptr; dragCtl = -1;
+        if (dragPlugin != nullptr)
+        {
+            auto pl = dragPlugin; dragPlugin = nullptr;
+            setMouseCursor (MouseCursor::NormalCursor);
+            if (! dragMoved) { pl->showWindowExplicitly(); return; }
+            movePluginTo (*pl, e.getPosition().y + scroll);
+            repaint();
+        }
+    }
+public:
+    // (tests) the centre of the i-th chain row (content y)
+    int chainRowY (int i) { layout(); for (auto& it : items) if (it.type == Item::pluginRow && i-- == 0) return it.r.getCentreY(); return -1; }
+    // a plug-in dropped at y: it goes before the row there (after the last one below the list)
+    void movePluginTo (te::Plugin& pl, int y)
+    {
+        auto* list = pl.getOwnerList();
+        if (list == nullptr) return;
+        te::Plugin* before = nullptr; te::Plugin* last = nullptr;
+        for (auto& it : items)
+            if (it.type == Item::pluginRow && it.plugin != nullptr)
+            {
+                if (y < it.r.getCentreY()) { before = it.plugin; break; }
+                last = it.plugin;
+            }
+        if (before == &pl || (before == nullptr && last == &pl)) return;
+        te::Plugin::Ptr keep (&pl);
+        project.getEdit().getUndoManager().beginNewTransaction ("Move " + pl.getName());
+        pl.removeFromParent();
+        // before the row it was dropped on, or right after the last row (where that plug-in sits in the list)
+        int index = before != nullptr ? list->indexOf (before) : (last != nullptr ? list->indexOf (last) + 1 : -1);
+        list->insertPlugin (keep, index, nullptr);
+    }
     void mouseDoubleClick (const MouseEvent& e) override
     {
         const auto pos = e.getPosition().translated (0, scroll);
@@ -161,7 +207,7 @@ public:
     }
 
     // the project is about to close: nothing of it may stay held here (the controls hold its tracks and clips)
-    void releaseEdit() { items.clear(); shownClip = nullptr; dragParam = nullptr; dragCtl = -1; model.releaseEdit(); lastKey.clear(); }
+    void releaseEdit() { items.clear(); shownClip = nullptr; dragPlugin = nullptr; dragParam = nullptr; dragCtl = -1; model.releaseEdit(); lastKey.clear(); }
 
     // how tall its content is now (the channel strip goes under it)
     int idealHeight() { layout(); return contentH; }
@@ -235,6 +281,9 @@ private:
     te::AutomatableParameter* dragParam = nullptr;
     float dragStart = 0;
     te::Clip::Ptr shownClip;
+    te::Plugin::Ptr dragPlugin;                 // a chain row being dragged (or pressed: opens on release)
+    int dragFromY = 0, dropY = 0;
+    bool dragMoved = false;
 
     void setFromSlider (Item& it, int x)
     {
@@ -353,6 +402,25 @@ private:
         project.getEdit().getUndoManager().beginNewTransaction ((pl.isEnabled() ? "Bypass " : "Turn on ") + pl.getName());
         pl.setEnabled (! pl.isEnabled());
         repaint();
+    }
+
+    // what shows in the chain: effects (not the fader / meter / instrument)
+    static bool inChain (te::Plugin& p)
+    {
+        return dynamic_cast<te::VolumeAndPanPlugin*> (&p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (&p) == nullptr && ! p.isSynth();
+    }
+    // the colour stripe: what the plug-in does, read from its name / type (cyan clean-up, violet pitch, blue EQ / tone,
+    // red dynamics, teal space, pink colour)
+    static Colour categoryColour (te::Plugin& p)
+    {
+        const auto n = (p.getName() + " " + p.getPluginType()).toLowerCase();
+        auto has = [&] (std::initializer_list<const char*> w) { for (auto* x : w) if (n.contains (x)) return true; return false; };
+        if (has ({ "ess", "sibil", "soothe", "breath", "denois", "clean", "gate", "rx " })) return Colour (0xff00b8d4);
+        if (has ({ "pitch", "tune", "melodyne", "harmon", "doubler" })) return Colour (0xff7c3aed);
+        if (has ({ "verb", "delay", "echo", "space", "room", "hall", "plate", "aux send", "send" })) return Colour (0xff00bfa5);
+        if (has ({ "comp", "la-2a", "1176", "limit", "l1", "l2", "level", "leveler", "supercharger", "dyn", "vca", "opto", "maxcomp" })) return Colour (0xffff3d2e);
+        if (has ({ "eq", "pultec", "curves", "air", "bodylift", "tone", "filter", "shelf" })) return Colour (0xff1f6bff);
+        return Colour (0xffe0249f);
     }
 
     static te::AutomatableParameter* mainParam (te::Plugin& p)
@@ -592,25 +660,30 @@ private:
             add (h, 26);
         }
 
-        // the chain (the track's or the master's)
-        te::PluginList* list = clip == nullptr ? (tr != nullptr ? &tr->pluginList : project.masterSelected ? &e.getMasterPluginList() : nullptr) : nullptr;
-        if (list != nullptr)
+        // the chain (the track's or the master's) - design/inspector_chain_A.png (user 2026-11-09 19:32): one thin row
+        // per plug-in, a colour stripe for what it does, drag to reorder, the power button; it stays when a clip of the
+        // track is selected (19:38: only the top part changes), placed after the clip's own settings
+        auto chainOf = [&] (te::Track* t) -> te::PluginList* { return t != nullptr ? &t->pluginList : project.masterSelected ? &e.getMasterPluginList() : nullptr; };
+        auto addChain = [&]
         {
-            section (tr != nullptr && isVocal (*tr) ? "VOCAL CHAIN" : tr != nullptr && tr->isFolderTrack() ? "BUS FX" : "CHAIN");
+            te::PluginList* list = chainOf (tr);
+            if (list == nullptr) return;
+            int total = 0, off = 0;
+            for (auto p : *list) if (inChain (*p)) { ++total; if (! p->isEnabled()) ++off; }
+            section ((tr != nullptr && isVocal (*tr) ? "VOCAL CHAIN" : tr != nullptr && tr->isFolderTrack() ? "BUS FX" : "CHAIN")
+                     + String (total > 0 ? "|" + String (total) + (off > 0 ? u8 (" \xc2\xb7 ") + String (off) + " off" : String()) : String()));
             for (auto p : *list)
             {
-                if (dynamic_cast<te::VolumeAndPanPlugin*> (p) != nullptr || dynamic_cast<te::LevelMeterPlugin*> (p) != nullptr) continue;
-                if (p->isSynth()) continue;
-                Item it; it.type = Item::pluginRow; it.plugin = p; it.text = p->getName(); it.param = mainParam (*p);
-                it.value = it.param != nullptr ? it.param->getParameterName() + " " + it.param->getCurrentValueAsString() : String ("click to open");
-                add (it, 40);
+                if (! inChain (*p)) continue;
+                Item it; it.type = Item::pluginRow; it.plugin = p; it.text = p->getName(); it.colour = categoryColour (*p);
+                add (it, 24);
                 auto& b = items.back();
-                b.knob = { b.r.getRight() - 30, b.r.getY() + 9, 22, 22 };
-                b.toggle = { b.knob.getX() - 40, b.r.getY() + 11, 34, 18 };
-                y += 4;
+                b.toggle = { b.r.getRight() - 24, b.r.getY() + 3, 18, 18 };
+                y += 2;
             }
-            Item a; a.type = Item::link; a.text = "+  Add FX"; a.action = "addfx"; add (a, 22);
-        }
+            Item a; a.type = Item::link; a.text = "+  Add plug-in"; a.action = "addfx"; add (a, 22);
+        };
+        if (clip == nullptr) addChain();
 
         // the track's own settings
         if (clip == nullptr && (tr != nullptr || project.masterSelected))
@@ -665,6 +738,8 @@ private:
                 row ("Tracks", String (n));
             }
         }
+
+        if (clip != nullptr) addChain();
 
         // what to do with it
         if (tr != nullptr || clip != nullptr)
@@ -729,7 +804,8 @@ private:
             }
             case Item::section:
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-                g.drawText (it.text, r, Justification::centredLeft, true);
+                g.drawText (it.text.upToFirstOccurrenceOf ("|", false, false), r, Justification::centredLeft, true);
+                if (it.text.containsChar ('|')) g.drawText (it.text.fromFirstOccurrenceOf ("|", false, false), r, Justification::centredRight, true);
                 break;
             case Item::sub:
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
@@ -812,30 +888,34 @@ private:
             }
             case Item::pluginRow:
             {
+                // design/inspector_chain_A.png: stripe | grip | name | power
                 const bool on = it.plugin != nullptr && it.plugin->isEnabled();
                 const bool hot = isMouseOver() && r.contains (getMouseXYRelative().translated (0, scroll));
-                g.setColour (hot ? c.bg2.brighter (0.06f) : c.bg2); g.fillRoundedRectangle (r.toFloat(), 6.0f);
-                g.setColour (on ? c.text : c.text3); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
-                g.drawText (it.text, r.reduced (8, 0).withHeight (22).withY (r.getY() + 2).withTrimmedRight (80), Justification::centredLeft, true);
-                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
-                g.drawText (it.value, r.reduced (8, 0).withY (r.getY() + 20).withHeight (16).withTrimmedRight (40), Justification::centredLeft, true);
-                // on / off
-                auto t = it.toggle.toFloat();
-                g.setColour (on ? Colour (0xff00c853) : c.bg3); g.fillRoundedRectangle (t, 9.0f);
-                g.setColour (on ? Colour (0xff04140a) : c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
-                g.drawText (on ? "ON" : "OFF", t, Justification::centred);
-                // the main knob (drag up / down, double-click: back to its default)
-                if (it.param != nullptr)
+                const bool dragged = dragPlugin != nullptr && it.plugin == dragPlugin.get();
+                auto rf = r.toFloat();
+                g.setColour (dragged ? c.bg3 : hot ? c.bg2.brighter (0.06f) : c.bg2); g.fillRoundedRectangle (rf, 5.0f);
                 {
-                    auto k = it.knob.toFloat();
-                    g.setGradientFill (ColourGradient (Colour (0xfff2f2f2), k.getX() + k.getWidth() * 0.4f, k.getY() + k.getHeight() * 0.35f, Colour (0xff8e8e96), k.getRight(), k.getBottom(), true));
-                    g.fillEllipse (k);
-                    g.setColour (Colour (0xff2a2a2a)); g.drawEllipse (k, 1.5f);
-                    const float a = MathConstants<float>::pi * (-0.75f + 1.5f * it.param->getCurrentNormalisedValue());
-                    const auto cc = k.getCentre();
-                    g.setColour (Colour (0xff1a1a1a));
-                    g.drawLine (cc.x + std::sin (a) * 3.0f, cc.y - std::cos (a) * 3.0f, cc.x + std::sin (a) * 9.0f, cc.y - std::cos (a) * 9.0f, 2.0f);
+                    Graphics::ScopedSaveState s (g);
+                    Path clip; clip.addRoundedRectangle (rf, 5.0f); g.reduceClipRegion (clip);
+                    g.setColour (on ? it.colour : it.colour.withAlpha (0.35f)); g.fillRect (rf.withWidth (4.0f));
                 }
+                // the grip (two dotted columns)
+                g.setColour (c.text3.withAlpha (0.6f));
+                for (int col = 0; col < 2; ++col) for (int k = 0; k < 3; ++k) g.fillEllipse ((float) r.getX() + 10.0f + col * 4.0f, (float) r.getCentreY() - 5.0f + k * 4.0f, 1.8f, 1.8f);
+                g.setColour (on ? c.text : c.text3); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
+                auto nr = r.withTrimmedLeft (24).withTrimmedRight (30);
+                g.drawText (it.text, nr, Justification::centredLeft, true);
+                if (! on)
+                {
+                    const float tw = jmin ((float) nr.getWidth(), GlyphArrangement::getStringWidth (g.getCurrentFont(), it.text));
+                    g.fillRect ((float) nr.getX(), (float) r.getCentreY(), tw, 1.0f);
+                }
+                // the power button
+                auto pb = it.toggle.toFloat().reduced (2.0f);
+                const auto pc = on ? Colour (0xff00c853) : c.text3;
+                Path arc; arc.addCentredArc (pb.getCentreX(), pb.getCentreY(), pb.getWidth() * 0.42f, pb.getHeight() * 0.42f, 0.0f, 0.65f, MathConstants<float>::twoPi - 0.65f, true);
+                g.setColour (pc); g.strokePath (arc, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+                g.drawLine (pb.getCentreX(), pb.getY() + 1.0f, pb.getCentreX(), pb.getCentreY() - 0.5f, 1.8f);
                 break;
             }
             case Item::link:

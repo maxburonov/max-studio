@@ -9,6 +9,7 @@
 //   mistake   - the reference's note, sung 10..90 cents off (or in tune)           -> should go to the reference
 //   on purpose- another note of the key held steadily, or a run of quick notes       -> should stay
 //   harmony   - a whole phrase a third / fifth away in the key (+ small mistakes)   -> should go to the key's note
+#include "maxdsp/vocal/HarmonicNet.h"
 #include "maxdsp/vocal/Notes.h"
 #include "maxdsp/vocal/PYin.h"
 #include "maxdsp/vocal/Synth.h"
@@ -222,6 +223,8 @@ int main (int argc, char** argv)
         std::fprintf (stderr, "\n");
         a.refStartInVocal = 0.0;
         MatchSettings s;
+        if (const char* x = std::getenv ("VM_NOLA")) s.nola = std::atof (x);
+        if (const char* x = std::getenv ("VM_STEADY")) s.steady = std::atof (x);
         decideMatch (a, s);
         std::printf ("key %s, tuning %+.1f c, octave %+.0f, align cost %.3f, notes %zu\n", a.keyName().c_str(), a.tuningCents, a.octaveCents, a.alignCost, a.notes.size());
         std::ofstream csv (dir + "/notes.csv");
@@ -237,13 +240,35 @@ int main (int argc, char** argv)
         }
         {
             std::ofstream fr (dir + "/frames.csv");
-            fr << "t,user,ref\n";
+            fr << "t,user,ref,orn\n";
             for (size_t k = 0; k < a.user.frames.size(); k += 2)
             {
                 const long rk = std::lround (a.refFrameOfUser[k]);
                 const bool rv = rk >= 0 && rk < (long) a.ref.frames.size() && a.ref.frames[(size_t) rk].voiced;
-                fr << k * a.user.hopSeconds << "," << (a.user.frames[k].voiced ? a.user.frames[k].cents : 0.0) << "," << (rv ? a.ref.frames[(size_t) rk].cents + a.octaveCents : 0.0) << "\n";
+                fr << k * a.user.hopSeconds << "," << (a.user.frames[k].voiced ? a.user.frames[k].cents : 0.0) << "," << (rv ? a.ref.frames[(size_t) rk].cents + a.octaveCents : 0.0) << "," << (std::isnan (a.ornament[k]) ? 0.0 : a.ornament[k]) << "\n";
             }
+        }
+        {
+            // the ornaments: how close the vocal's curve is to the reference's shape there, before and after (the mono
+            // render tracked the same way as the analysis)
+            double cover = 0;
+            for (auto& sp : a.ornamentSpans) cover += (sp.second - sp.first + 1) * a.user.hopSeconds;
+            const auto mono = renderMatch (v, a, s);
+            HarmonicNet h; h.loadBuiltIn();
+            const auto rt2 = neuralTrack (mono, PYin().analyse (mono), h, NeuralMode::hybrid, h.voicingAssist, {});
+            std::vector<double> eb, ea;
+            for (auto& sp : a.ornamentSpans)
+                for (int k = sp.first; k <= sp.second; ++k)
+                {
+                    const double want = a.ornament[(size_t) k];
+                    if (std::isnan (want) || ! a.user.frames[(size_t) k].voiced || k >= (int) rt2.frames.size() || ! rt2.frames[(size_t) k].voiced) continue;
+                    eb.push_back (std::abs (a.user.frames[(size_t) k].cents - want));
+                    ea.push_back (std::abs (rt2.frames[(size_t) k].cents - want));
+                }
+            auto med = [] (std::vector<double> x) { if (x.empty()) return 0.0; std::sort (x.begin(), x.end()); return x[x.size() / 2]; };
+            auto p90 = [] (std::vector<double> x) { if (x.empty()) return 0.0; std::sort (x.begin(), x.end()); return x[x.size() * 9 / 10]; };
+            std::printf ("ornaments: %zu stretches, %.1f s (%d left alone: another line); vocal vs the reference's shape there: median %.1f -> %.1f c, 90th percentile %.1f -> %.1f c\n",
+                         a.ornamentSpans.size(), cover, a.ornamentsKept, med (eb), med (ea), p90 (eb), p90 (ea));
         }
         for (int timing : { 0, 1 })
         {

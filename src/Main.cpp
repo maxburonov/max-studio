@@ -2606,7 +2606,7 @@ public:
                     std::cout << d;
                     // 1. an audio clip: its own controls (the old inspector's), analysis, source, actions; no chain
                     check (d.contains ("Gain") && d.contains ("Transpose") && d.contains ("Fade in curve") && d.contains ("Follow") && d.contains ("Loudness")
-                           && d.contains ("Auto FX") && d.contains ("File = smart sine.wav") && ! d.contains ("Max Breath"), "audio clip: controls, analysis, source, actions (no chain)");
+                           && d.contains ("Auto FX") && d.contains ("File = smart sine.wav") && d.contains ("Max Breath"), "audio clip: controls, analysis, source, actions, and its track's chain under them (19:38)");
                     check (smartInspector.setControl ("Gain", 3.0) && std::abs (c->getGainDB() - 3.0f) < 0.01f, "Gain in the inspector -> the clip +3 dB");
                     check (smartInspector.setControl ("Transpose", 2.0) && std::abs (c->getPitchChange() - 2.0f) < 0.01f, "Transpose +2");
                     const bool m0 = c->isMuted();
@@ -2636,6 +2636,24 @@ public:
                     check (smartInspector.clickChip ("S") && t->isSolo (false), "S chip solos the track");
                     t->setSolo (false);
                     pic ("track");
+                    // the chain: drag the first plug-in below the second (design/inspector_chain_A.png)
+                    {
+                        Array<te::Plugin*> fx;
+                        for (auto p : t->pluginList) if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr && ! p->isSynth()) fx.add (p);
+                        if (fx.size() >= 2)
+                        {
+                            auto* first = fx[0]; auto* second = fx[1];
+                            smartInspector.movePluginTo (*first, smartInspector.chainRowY (1) + 8);
+                            check (t->pluginList.indexOf (first) > t->pluginList.indexOf (second), "chain: dragging the first plug-in below the second reorders the track (" + first->getName() + " after " + second->getName() + ")");
+                            smartInspector.movePluginTo (*first, smartInspector.chainRowY (0) - 8);
+                            check (t->pluginList.indexOf (first) < t->pluginList.indexOf (second), "chain: and back to the top");
+                        }
+                        else check (false, "the test track has two plug-ins");
+                        auto col = getLocalArea (&smartInspector, smartInspector.getLocalBounds()).getUnion (getLocalArea (&sideStrip, sideStrip.getLocalBounds()));
+                        auto img = createComponentSnapshot (col, true, 2.0f);
+                        File png ("/tmp/smart_column.png"); png.deleteFile();
+                        FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
+                    }
                     // From Template: the Lead Vox chain onto another track that keeps its clip
                     {
                         File tf ("/tmp/mshome/kk_template.maxtrack"); tf.deleteFile();
@@ -4754,7 +4772,8 @@ public:
             // (user, 21:58: "the mixer panel underneath") the Smart Inspector on top, as tall as what it shows (at most
             // 60 % of the column), the selected track's channel strip under it
             auto col = r.removeFromLeft (jmax (sideW, 236));
-            smartInspector.setBounds (col.removeFromTop (jlimit (160, (int) (col.getHeight() * 0.6), smartInspector.idealHeight())));
+            // (2026-11-09 19:32: the strip has no plug-in slots any more, so it needs only ~410 px: the rest is the inspector's)
+            smartInspector.setBounds (col.removeFromTop (jlimit (160, jmax (160, col.getHeight() - 410), smartInspector.idealHeight())));
             sideStrip.setBounds (col);
             if (sideFolder != nullptr) { sideFolder->setBounds (col.reduced (3, 2)); sideFolder->setVisible (true); sideStrip.setVisible (false); }
             sideSplit.setBounds (r.removeFromLeft (5));
@@ -10747,6 +10766,34 @@ private:
         if (a == "autofx" || a == "openautofx") { autoFx(); return; }
         if (a == "stems")       { stemSplit(); return; }
         if (a == "matchref")    { matchToReference(); return; }
+        if (a.startsWith ("replacefx:"))
+        {
+            // the inspector chain's Replace...: the plug-in search, the pick goes where the old one was
+            const auto id = te::EditItemID::fromVar (a.fromFirstOccurrenceOf (":", false, false));
+            te::Plugin::Ptr old;
+            for (auto p : te::getAllPlugins (project.getEdit(), false)) if (p->itemID == id) old = p;
+            if (old == nullptr || old->getOwnerList() == nullptr) return;
+            auto pal = std::make_unique<QuickFXPalette> (project, QuickFXPalette::Mode::slot, old->getOwnerTrack(), 1);
+            pal->onChoose = [this, old] (const PluginChoice& choice)
+            {
+                auto* list = old->getOwnerList();
+                if (list == nullptr) return;
+                auto& edit = project.getEdit();
+                edit.getUndoManager().beginNewTransaction ("Replace " + old->getName());
+                if (auto p = choice.create (edit))
+                {
+                    const int index = list->indexOf (old.get());
+                    old->deleteFromParent();
+                    list->insertPlugin (p, index, nullptr);
+                    p->showWindowExplicitly();
+                    setStatus ("Replaced with " + p->getName());
+                }
+            };
+            auto* raw = pal.get();
+            auto& box = CallOutBox::launchAsynchronously (std::move (pal), Rectangle<int> (getMouseXYRelative().x + getScreenX() - 20, getMouseXYRelative().y + getScreenY() - 10, 40, 20), nullptr);
+            raw->onClose = [&box] { box.dismiss(); };
+            return;
+        }
         if (a == "chords")      { detectChords(); return; }
         if (a == "tempo")       { smartTempo (false); return; }
         if (a == "bounce")      { bounceInPlace(); return; }

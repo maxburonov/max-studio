@@ -69,6 +69,7 @@ namespace MatchRef
             slider (howFar, settings.amount);
             slider (ownWay, settings.ownWay);
             slider (steady, settings.steady);
+            slider (nola, settings.nola);
             harmonies.setButtonText ("Put them in tune");
             harmonies.setToggleState (settings.tuneHarmonies, dontSendNotification);
             harmonies.onClick = [this] { settingsChanged(); };
@@ -98,7 +99,7 @@ namespace MatchRef
             listenOrig.onClick = [this] { listen (false); };
             listenMatched.onClick = [this] { listen (true); };
             renderBtn.onClick = [this] { renderTake(); };
-            setSize (1240, 660);
+            setSize (1360, 660);
             enableButtons();
             firstChoice = preselect;
         }
@@ -149,7 +150,7 @@ namespace MatchRef
         std::thread worker;
         String stats, message;
         ComboBox refBox;
-        Slider howFar, ownWay, steady;
+        Slider howFar, ownWay, steady, nola;
         ToggleButton harmonies, formants;
         std::array<TextButton, 3> timingBtn;
         TextButton listenOrig, listenMatched, renderBtn;
@@ -276,6 +277,7 @@ namespace MatchRef
             settings.tuneHarmonies = harmonies.getToggleState();
             settings.tuneOwnNotes = harmonies.getToggleState();
             settings.steady = steady.getValue();
+            settings.nola = nola.getValue();
             settings.keepFormants = formants.getToggleState();
             for (int i = 0; i < 3; ++i) if (timingBtn[(size_t) i].getToggleState()) settings.timing = i;
             if (hasResult() && ! an.timingAvailable()) settings.timing = 0;
@@ -490,7 +492,7 @@ namespace MatchRef
                     g.setColour (p.text3); g.setFont (FontOptions (13.0f));
                     g.drawText (message.isNotEmpty() ? message : String ("Pick the reference vocal above"), laneR, Justification::centred);
                 }
-                else { paintNotes (g, lo, hi); paintTiming (g, lo, hi); }
+                else { paintOrnaments (g, lo, hi); paintNotes (g, lo, hi); paintTiming (g, lo, hi); }
                 if (playerOn)
                 {
                     const float x = xOf (transport.getCurrentPosition());
@@ -513,23 +515,27 @@ namespace MatchRef
             key (decisionColour (mv::MatchDecision::kept), "your own note: kept, put in tune");
             key (decisionColour (mv::MatchDecision::harmony), "harmony line: tuned to the key");
             key (decisionColour (mv::MatchDecision::inTune), "already in tune");
+            key (Colour (0xff00b8d4), "nola: the reference's ornament");
             g.setColour (p.text3);
             g.drawText ("Click a note to switch tuned / kept", lg, Justification::right);
 
             // the control cards
-            const char* titles[6] = { "HOW FAR", "STEADY", "YOUR OWN WAY", "TIMING", "OWN NOTES, HARMONY", "VOICE" };
-            const String values[6] = { String (roundToInt (howFar.getValue() * 100)) + " %",
+            const char* titles[7] = { "HOW FAR", "NOLA", "STEADY", "YOUR OWN WAY", "TIMING", "OWN NOTES, HARMONY", "VOICE" };
+            const String values[7] = { String (roundToInt (howFar.getValue() * 100)) + " %",
+                                       String (roundToInt (nola.getValue() * 100)) + " %"
+                                         + (hasResult() ? String (CharPointer_UTF8 (" \xc2\xb7 ")) + String ((int) an.ornamentSpans.size()) + " places" : String()),
                                        String (roundToInt (steady.getValue() * 100)) + " %",
                                        ownWay.getValue() < 0.34 ? "Strict: tune most notes" : ownWay.getValue() > 0.66 ? "Loose: keep what differs" : "Balanced",
                                        "", "", "" };
-            const String helps[6] = { "Onto the reference note's centre (100 % = onto it; the vibrato stays yours)",
+            const String helps[7] = { "Onto the reference note's centre (100 % = onto it; the vibrato stays yours)",
+                                      "The reference's ornaments (turns, runs) taken over; your fine detail stays",
                                       "The slow wander inside a note taken out (sagging, drifting); vibrato and scoops stay",
                                       "How readily a difference counts as sung on purpose (its note stays, in tune)",
                                       hasResult() && ! an.timingAvailable() ? String ("Only with a reference track of this project (a file has no common timeline)")
                                                                             : String ("Note starts toward the reference's (gentle: half way; off: only the pitch)"),
                                       "Notes sung your own way go to their nearest note; a harmony line to the key",
                                       "The voice keeps its own colour when a note moves" };
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < 7; ++i)
             {
                 auto r = cardR (i);
                 box (r);
@@ -604,6 +610,28 @@ namespace MatchRef
             }
         }
 
+        // Nola: the reference's ornament shape the vocal takes over (a band behind the curves)
+        void paintOrnaments (Graphics& g, double lo, double hi)
+        {
+            if (settings.nola <= 0.0) return;
+            for (auto [s0, e0] : an.ornamentSpans)
+            {
+                g.setColour (Colour (0xff00b8d4).withAlpha (0.08f));
+                g.fillRect (Rectangle<float>::leftTopRightBottom (xOf (s0 * an.user.hopSeconds), (float) laneR.getY() + 1, xOf (e0 * an.user.hopSeconds), (float) laneR.getBottom() - 1));
+                Path p; bool pen = false;
+                for (int k = s0; k <= e0; ++k)
+                {
+                    const double c = an.ornament[(size_t) k];
+                    if (std::isnan (c)) { pen = false; continue; }
+                    const float x = xOf (k * an.user.hopSeconds), y = yOf (c, lo, hi);
+                    if (! pen) p.startNewSubPath (x, y); else p.lineTo (x, y);
+                    pen = true;
+                }
+                g.setColour (Colour (0xff00b8d4));
+                g.strokePath (p, PathStrokeType (1.6f));
+            }
+        }
+
         // Timing: where each moved note start goes (a short arrow on the note's line)
         void paintTiming (Graphics& g, double lo, double hi)
         {
@@ -626,7 +654,7 @@ namespace MatchRef
 
         Rectangle<int> cardR (int i) const
         {
-            const int gap = 10, w = (ctrlR.getWidth() - 5 * gap) / 6;
+            const int gap = 10, w = (ctrlR.getWidth() - 6 * gap) / 7;
             return { ctrlR.getX() + i * (w + gap), ctrlR.getY(), w, ctrlR.getHeight() };
         }
 
@@ -645,22 +673,23 @@ namespace MatchRef
             r.removeFromBottom (6);
             legendR = r.removeFromBottom (30);
             laneR = r;
-            for (int i = 0; i < 6; ++i)
+            for (int i = 0; i < 7; ++i)
             {
                 auto in = cardR (i).reduced (12, 9);
                 in.removeFromTop (30);
                 auto row = in.removeFromTop (22);
                 if (i == 0) howFar.setBounds (row);
-                if (i == 1) steady.setBounds (row);
-                if (i == 2) ownWay.setBounds (row);
-                if (i == 3)
+                if (i == 1) nola.setBounds (row);
+                if (i == 2) steady.setBounds (row);
+                if (i == 3) ownWay.setBounds (row);
+                if (i == 4)
                 {
                     auto seg = row.withWidth (std::min (row.getWidth(), 186));
                     const int bw = seg.getWidth() / 3;
                     for (int k = 0; k < 3; ++k) timingBtn[(size_t) k].setBounds (seg.removeFromLeft (k < 2 ? bw : seg.getWidth()));
                 }
-                if (i == 4) harmonies.setBounds (row);
-                if (i == 5) formants.setBounds (row);
+                if (i == 5) harmonies.setBounds (row);
+                if (i == 6) formants.setBounds (row);
             }
             auto f = footR.reduced (18, 13);
             renderBtn.setBounds (f.removeFromRight (190));
