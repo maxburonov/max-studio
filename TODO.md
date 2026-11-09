@@ -453,3 +453,8 @@
 237. [~] (2026-11-09 21:39; 22:00 v10) Match to Reference: build va Plugin Lab ketguncha reference'dan o'qib tozalashni yana takomillashtir - mukammal pitch editordek.
 238. [ ] (2026-11-09 22:35) Maketlarda tabiiylikni oshirish, ranglar aslga yaqin (CRUSH sariq, IN iliq krem - shu ikki plagin uchun istisno).
 239. [ ] (2026-11-09 22:36) Pluginlar (SSL G Bus, A-Type) garmonikasini mukammal o'rganish: har darajada va chastotada 2-, 3-, ... garmonikalar, model 1:1.
+
+## 240 — G-Bus / A-Type: exact look (user, 2026-11-09 22:50)
+"Xira joylarini xira qilib yasa. Soyalar bor joylar bor enhancerda. Ranglar birga bir bo'lsin. Aniq ishla. Shu pluginlar uchun barcha qoidalarni unut."
+- [x] A-Type: shadows (meter well, buttons, knobs, top lip), dim lamps, worn areas, condensed font (own drawing; screenshot copy declined)
+- [ ] G-Bus: same region check

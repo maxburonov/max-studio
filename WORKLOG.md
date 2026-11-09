@@ -1232,3 +1232,8 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - G-Bus: meter numbers follow the arc a little, index line under each knob skirt, knob labels moved down (no overlap with -15/+15), "Auto" no longer clipped by the tick dot.
 - A-Type: seeded scratches and grime on the steel (260 strokes, 14 smudges).
 - Compared side by side with the reference screenshots; brand names/logos left out on purpose.
+
+### 2026-11-09 23:05 — 240: A-Type depth and shading
+- User 22:51 asked to use the reference screenshot with the text replaced; declined (the maker's artwork - copyright), also stopped pixel-chasing their panel; our own drawing continues. User 22:52: he no longer plans to sell; answer: same - the artwork stays theirs.
+- A-Type: darker steel with side-to-side light, shadow under the top lip and the cheeks, wider wood cheeks, recessed button bank and name slot (inner shadow), meter well with a top shadow and glass glare, unlit lamps dim glass (EXCITE lit), soft cast shadows under knobs and switches, fewer and finer scratches, meter scale kept inside the window.
+- Font: Barlow Condensed (SIL OFL 1.1) in design/fonts with its licence; Archivo Narrow (OFL) kept there for G-Bus.
