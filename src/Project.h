@@ -202,6 +202,8 @@ public:
                 edit->state.setProperty ("maxKey", String (names[(k - 1) % 12]) + (k > 12 ? "m" : ""), nullptr);
             }
             edit->clickTrackEmphasiseBars = Prefs::flag ("metronome.accent");
+            const int preRolls[] = { 0, 1, 2, 4 };
+            if (auto pr = preRolls[jlimit (0, 3, Prefs::choice ("rec.preRoll"))]; pr > 0) edit->state.setProperty ("maxPreRoll", pr, nullptr);
         }
         if (withDefaultContent)
             buildDefaultProject();
@@ -958,8 +960,8 @@ private:
                         if (std::abs (startOf (o) - endOf (clip)) < 1.0e-4) joinedAfter = true;
                     }
                 }
-                if (! joinedBefore && (double) clip.getProperty (te::IDs::fadeIn, 0.0) <= 0.0)  const_cast<ValueTree&> (clip).setProperty (te::IDs::fadeIn, 0.005, nullptr);
-                if (! joinedAfter && (double) clip.getProperty (te::IDs::fadeOut, 0.0) <= 0.0) const_cast<ValueTree&> (clip).setProperty (te::IDs::fadeOut, 0.005, nullptr);
+                if (! joinedBefore && (double) clip.getProperty (te::IDs::fadeIn, 0.0) <= 0.0)  const_cast<ValueTree&> (clip).setProperty (te::IDs::fadeIn, Prefs::number ("edit.fadeMs") / 1000.0, nullptr);
+                if (! joinedAfter && (double) clip.getProperty (te::IDs::fadeOut, 0.0) <= 0.0) const_cast<ValueTree&> (clip).setProperty (te::IDs::fadeOut, Prefs::number ("edit.fadeMs") / 1000.0, nullptr);
             });
         }
     };
@@ -976,9 +978,15 @@ private:
         te::Edit& edit;
         static inline const Identifier autoID { "maxAutoIsolate" };
 
-        void valueTreePropertyChanged (ValueTree&, const Identifier& i) override
+        void valueTreePropertyChanged (ValueTree& v, const Identifier& i) override
         {
             if (i == te::IDs::solo || i == te::IDs::busNum || i == te::IDs::enabled) triggerAsyncUpdate();
+            // Settings > Mixing > Exclusive solo: a newly soloed track un-solos the others (Cmd held = add)
+            if (i == te::IDs::solo && (bool) v.getProperty (i) && Prefs::flag ("mix.soloExclusive")
+                && ! edit.getUndoManager().isPerformingUndoRedo() && ! edit.isLoading()
+                && ! ModifierKeys::getCurrentModifiersRealtime().isCommandDown())
+                for (auto* t : te::getAllTracks (edit))
+                    if (t->state != v && t->isSolo (false)) t->setSolo (false);
         }
         void valueTreeChildAdded (ValueTree&, ValueTree&) override { triggerAsyncUpdate(); }
         void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { triggerAsyncUpdate(); }

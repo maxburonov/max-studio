@@ -480,7 +480,7 @@ public:
     {
         fpOn.setButtonText ("FaderPort v2 (built-in driver)");
         fpOn.setToggleState (FaderPortDriver::enabledSetting(), dontSendNotification);
-        fpOn.onClick = [this] { Settings::get().setValue ("fp.on", fpOn.getToggleState()); reconnect(); };
+        fpOn.onClick = [this] { Prefs::S().set ("fp.on", fpOn.getToggleState()); reconnect(); };
         fillJuce (fpIn, true, Settings::get().getValue ("fp.in"));
         fillJuce (fpOut, false, Settings::get().getValue ("fp.out"));
         fpIn.onChange = [this] { Settings::get().setValue ("fp.in", fpIn.getSelectedId() > 1 ? fpIn.getText() : String()); reconnect(); };
@@ -489,7 +489,7 @@ public:
         for (auto* c : std::initializer_list<Component*> { &fpOn, &fpIn, &fpOut, &reconnectB }) addAndMakeVisible (c);
         kkOn.setButtonText ("Komplete Kontrol S MK2 / A / M (built-in)");
         kkOn.setToggleState (KompleteKontrolDriver::enabledSetting(), dontSendNotification);
-        kkOn.onClick = [this] { Settings::get().setValue ("kk.on", kkOn.getToggleState()); if (auto* d = KompleteKontrolDriver::current()) d->reconnect(); repaint(); };
+        kkOn.onClick = [this] { Prefs::S().set ("kk.on", kkOn.getToggleState()); repaint(); };
         kkReconnect.onClick = [] { if (auto* d = KompleteKontrolDriver::current()) d->reconnect(); };
         addAndMakeVisible (kkOn); addAndMakeVisible (kkReconnect);
 

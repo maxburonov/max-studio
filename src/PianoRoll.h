@@ -12,6 +12,14 @@ using tracktion::core::BeatDuration;
 class PianoRoll : public Component, private Timer, private juce::ValueTree::Listener
 {
 public:
+    // Settings changed the ghost notes / scale lock
+    void syncOptions()
+    {
+        ghostBtn.setToggleState (Prefs::flag ("prGhost"), dontSendNotification);
+        lockBtn.setToggleState (Prefs::flag ("prScaleLock"), dontSendNotification);
+        repaint();
+    }
+
     PianoRoll (Project& p) : project (p)
     {
         setWantsKeyboardFocus (true);
@@ -21,10 +29,10 @@ public:
         arpBtn.onClick = [this] { showArpMenu(); };
         ghostBtn.setClickingTogglesState (true); ghostBtn.setToggleState (Settings::get().getBoolValue ("prGhost", true), dontSendNotification);
         ghostBtn.setTooltip ("Ghost notes: the notes of the other MIDI clips, greyed, to play along with");
-        ghostBtn.onClick = [this] { Settings::get().setValue ("prGhost", ghostBtn.getToggleState()); repaint(); };
+        ghostBtn.onClick = [this] { Prefs::S().set ("prGhost", ghostBtn.getToggleState()); repaint(); };
         lockBtn.setClickingTogglesState (true); lockBtn.setToggleState (Settings::get().getBoolValue ("prScaleLock", false), dontSendNotification);
         lockBtn.setTooltip ("Scale lock: new and moved notes always land on the project key's scale");
-        lockBtn.onClick = [this] { Settings::get().setValue ("prScaleLock", lockBtn.getToggleState()); };
+        lockBtn.onClick = [this] { Prefs::S().set ("prScaleLock", lockBtn.getToggleState()); };
 
         title.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         title.setColour (Label::textColourId, P().text);

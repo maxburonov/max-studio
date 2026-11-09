@@ -1168,3 +1168,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-09 01:30: Komplete Kontrol drayveri (src/KompleteKontrol.h, o'z kodimiz; protokol raqamlari ochiq manbadagi ReaKontrol (GPL-2.0) dan faqat fakt sifatida o'qildi, kod ko'chirilmadi). kktest 24 ok, selftest failed=0, clang syntax ok. design/settings_additions.png.
 - 2026-11-09 09:09: Foydalanuvchi: kirish ekranini yana o'zgartir - alohida M harfi kerak emas, 'max studio' texti yetarli.
 - 2026-11-09 09:15: design/splash_screen2.png (M belgisisiz, 4 variant A-D), startup_window.png'da ham M olib tashlandi; tanlov kutilmoqda.
+- 2026-11-09 09:10: Foydalanuvchi: DAW uchun kerak bo'lgan hamma sozlamalarni Settings'ga qo'sh; xohlasang Settings joylashuv dizaynini 100% qaytadan qur.
+- 2026-11-09 09:15: Foydalanuvchi: kirish ekrani 'MAX STUDIO' (katta harflar) yozsin.
+- 2026-11-09 09:40: Settings 1-bosqich (yuqoridagi 218). 09:20: splash_screen2.png MAX STUDIO katta harflarda.

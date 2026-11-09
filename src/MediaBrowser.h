@@ -23,6 +23,14 @@ class MediaBrowser : public Component,
                      private Timer
 {
 public:
+    // Settings changed auto-preview / loop
+    void syncOptions()
+    {
+        autoB.setToggleState (Prefs::flag ("browserAuto"), dontSendNotification);
+        loopB.setToggleState (Prefs::flag ("browserLoop"), dontSendNotification);
+        if (readerSource) readerSource->setLooping (loopB.getToggleState());
+    }
+
     MediaBrowser (Project& p) : project (p)
     {
         formatManager.registerBasicFormats();
@@ -41,10 +49,10 @@ public:
         playB.onClick = [this] { if (transport.isPlaying()) stopPreview(); else playPreview(); };
         loopB.setClickingTogglesState (true);
         loopB.setToggleState (Settings::get().getBoolValue ("browserLoop", false), dontSendNotification);
-        loopB.onClick = [this] { Settings::get().setValue ("browserLoop", loopB.getToggleState()); if (readerSource) readerSource->setLooping (loopB.getToggleState()); };
+        loopB.onClick = [this] { Prefs::S().set ("browserLoop", loopB.getToggleState()); if (readerSource) readerSource->setLooping (loopB.getToggleState()); };
         autoB.setClickingTogglesState (true);
         autoB.setToggleState (Settings::get().getBoolValue ("browserAuto", true), dontSendNotification);
-        autoB.onClick = [this] { Settings::get().setValue ("browserAuto", autoB.getToggleState()); };
+        autoB.onClick = [this] { Prefs::S().set ("browserAuto", autoB.getToggleState()); };
         backB.setTooltip ("Back"); upB.setTooltip ("Enclosing folder");
 
         addAndMakeVisible (volume);

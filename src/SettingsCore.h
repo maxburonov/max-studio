@@ -50,7 +50,7 @@ namespace Prefs
             return s;
         }
 
-        static constexpr int currentVersion = 2;
+        static constexpr int currentVersion = 3;
 
         void add (Def d)
         {
@@ -71,11 +71,35 @@ namespace Prefs
             return it != index.end() ? &defs[(size_t) it->second] : nullptr;
         }
 
+        // the pages in the order of the sidebar (PROJECT: as a song is made; STUDIO: the gear; LOOK & KEYS; SYSTEM)
+        static const StringArray& pageOrder()
+        {
+            static const StringArray o { "General", "Recording", "Playback & Playhead", "Editing", "Mixing",
+                                         "Audio & Performance", "MIDI & Controllers", "Plugins", "Files & Render",
+                                         "Appearance", "Keyboard Shortcuts", "Advanced" };
+            return o;
+        }
+        static String pageGroup (const String& section)
+        {
+            const int i = pageOrder().indexOf (section);
+            return i < 0 ? String() : i < 5 ? "PROJECT" : i < 9 ? "STUDIO" : i < 11 ? "LOOK & KEYS" : "SYSTEM";
+        }
         StringArray sections() const
         {
             StringArray s;
+            for (auto& o : pageOrder()) for (auto& d : defs) if (d.section == o) { s.add (o); break; }
             for (auto& d : defs) s.addIfNotAlreadyThere (d.section);
             return s;
+        }
+        // a setting moves to another page / group (its key and value stay)
+        void relocate (const String& key, const String& section, const String& group)
+        {
+            if (auto it = index.find (key); it != index.end()) { defs[(size_t) it->second].section = section; defs[(size_t) it->second].group = group; }
+            else jassertfalse;
+        }
+        void relocateSection (const String& from, const String& to)
+        {
+            for (auto& d : defs) if (d.section == from) d.section = to;
         }
 
         //==============================================================================
@@ -236,6 +260,12 @@ namespace Prefs
                 // v1 loudness target was a list id starting at 1: now an index starting at 0
                 if (pf.containsKey ("lufsTarget") && ! pf.containsKey ("loud.target"))
                     pf.setValue ("loud.target", jmax (0, pf.getIntValue ("lufsTarget", 1) - 1));
+            }
+            if (v < 3)
+            {
+                // v2 "maxcomp.look" = "classic" / "fresh" -> "maxcomp.classic" on / off
+                if (pf.containsKey ("maxcomp.look") && ! pf.containsKey ("maxcomp.classic"))
+                    pf.setValue ("maxcomp.classic", pf.getValue ("maxcomp.look") == "classic");
             }
             pf.setValue ("prefs.version", currentVersion);
             pf.saveIfNeeded();

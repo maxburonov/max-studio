@@ -80,18 +80,47 @@ namespace PrefsUI
     // Section icons in the macOS System Settings style: a white glyph on a coloured rounded square
     inline Colour sectionColour (const String& s)
     {
-        static const std::map<String, uint32> c { { "General", 0xff909090 }, { "Mixing", 0xffff375f }, { "Editing", 0xff007aff },
-                                                  { "Recording", 0xffff3b30 }, { "Playback", 0xff34c759 }, { "Audio", 0xffff2d55 },
-                                                  { "Audio files", 0xff5856d6 }, { "Plugins", 0xffaf52de }, { "Appearance", 0xff3a3a3c },
-                                                  { "Backups", 0xff30b0c7 }, { "Controllers", 0xffbf5af2 }, { "Performance", 0xff32ade6 },
-                                                  { "Advanced", 0xff646464 } };
+        // vivid (accents always saturated); the glyph's colour square
+        static const std::map<String, uint32> c { { "General", 0xff6b6f7a }, { "Recording", 0xffff3d2e }, { "Playback & Playhead", 0xff00c853 },
+                                                  { "Editing", 0xff1f6bff }, { "Mixing", 0xffff2ec4 }, { "Audio & Performance", 0xffe0249f },
+                                                  { "MIDI & Controllers", 0xff7c3aed }, { "Plugins", 0xff00b8d4 }, { "Files & Render", 0xff00bfa5 },
+                                                  { "Appearance", 0xffff5a1f }, { "Keyboard Shortcuts", 0xff1f6bff }, { "Advanced", 0xff45454c } };
         auto it = c.find (s);
-        return Colour (it != c.end() ? it->second : 0xff909090);
+        return Colour (it != c.end() ? it->second : 0xff6b6f7a);
+    }
+    // one line under a page's title
+    inline String sectionInfo (const String& s)
+    {
+        static const std::map<String, String> m {
+            { "General", "How Max Studio starts, what a new project looks like, saving and backups" },
+            { "Recording", "Metronome, count-in and what happens while you record" },
+            { "Playback & Playhead", "Where play starts, what Stop does, how the view follows the playhead" },
+            { "Editing", "Tools, the grid, clips, tracks, the piano roll and undo" },
+            { "Mixing", "New tracks, panning, loudness and the meters" },
+            { "Audio & Performance", "The audio device, latency, the engine and the Stem Splitter" },
+            { "MIDI & Controllers", "MIDI keyboards, Komplete Kontrol, FaderPort and other control surfaces" },
+            { "Plugins", "What is installed, what works, and what to do with the ones that do not" },
+            { "Files & Render", "Dropping files, rendering, time stretch and the Library" },
+            { "Appearance", "Theme, text, the track header, colours and windows" },
+            { "Keyboard Shortcuts", "Every command and its keys: click a key to change it" },
+            { "Advanced", "Drawing, AI, storage, diagnostics and the settings file" } };
+        auto it = m.find (s);
+        return it != m.end() ? it->second : String();
+    }
+    // the glyph for a page (pages that were renamed keep their old picture)
+    inline String glyphFor (const String& s)
+    {
+        if (s == "Playback & Playhead") return "Playback";
+        if (s == "Audio & Performance") return "Audio";
+        if (s == "MIDI & Controllers") return "Controllers";
+        if (s == "Files & Render") return "Audio files";
+        return s;
     }
 
-    inline void drawSectionIcon (Graphics& g, Rectangle<float> r, const String& s, bool onAccent = false)
+    inline void drawSectionIcon (Graphics& g, Rectangle<float> r, const String& page, bool onAccent = false)
     {
-        g.setColour (onAccent ? Colours::white.withAlpha (0.22f) : sectionColour (s));
+        const String s = glyphFor (page);
+        g.setColour (onAccent ? Colours::white.withAlpha (0.22f) : sectionColour (page));
         g.fillRoundedRectangle (r, r.getWidth() * 0.24f);
         auto a = r.reduced (r.getWidth() * 0.2f);
         const float w = a.getWidth(), lw = jmax (1.3f, w * 0.11f);
@@ -109,7 +138,7 @@ namespace PrefsUI
             }
             p.addEllipse (a.reduced (w * 0.14f));
             g.fillPath (p);
-            g.setColour (onAccent ? P().accent.interpolatedWith (Colours::white, 0.22f) : sectionColour (s));
+            g.setColour (onAccent ? P().accent.interpolatedWith (Colours::white, 0.22f) : sectionColour (page));
             g.fillEllipse (a.reduced (w * 0.34f));
         }
         else if (s == "Mixing")                     // three faders
@@ -201,6 +230,11 @@ namespace PrefsUI
             g.strokePath (arc, stroke);
             g.drawLine (Line<float> (c, pt (0.78f, 0.3f)), lw);
             g.fillEllipse (Rectangle<float> (w * 0.18f, w * 0.18f).withCentre (c));
+        }
+        else if (s == "Keyboard Shortcuts")         // the command key
+        {
+            g.setFont (Font (FontOptions (r.getHeight() * 0.62f, Font::bold)));
+            g.drawText (String (CharPointer_UTF8 ("\xe2\x8c\x98")), r, Justification::centred);
         }
         else                                        // Advanced: </>
         {
@@ -308,7 +342,7 @@ namespace PrefsUI
         {
             auto avail = width - 32 - controlWidth() - 70;
             const auto why = def.unavailable ? def.unavailable() : String();
-            auto tw = GlyphArrangement::getStringWidthInt (font (11.5f), why.isNotEmpty() ? why : def.help);
+            auto tw = GlyphArrangement::getStringWidthInt (font (11.5f), why.isNotEmpty() ? why : helpText());
             // as many lines as the text needs (two were not always enough: a long one was cut with "...")
             return avail > 50 ? jlimit (1, 5, (int) std::ceil ((double) tw * 1.08 / (double) avail)) : 1;
         }
@@ -352,12 +386,17 @@ namespace PrefsUI
                 g.setColour (P().text3.withAlpha (0.25f)); g.fillRoundedRectangle (tag.toFloat(), 4.0f);
                 g.setColour (P().text2); g.setFont (font (9.5f, true)); g.drawText ("RESTART", tag, Justification::centred);
             }
+            if (! Prefs::S().isDefault (def.key))          // changed from the default: a blue dot in the margin
+            {
+                g.setColour (P().accent);
+                g.fillEllipse (5.0f, 17.0f, 6.0f, 6.0f);
+            }
             if (def.type == Prefs::Type::embed) return;
             const auto why = def.unavailable ? def.unavailable() : String();
             g.setColour (P().text3);
             g.setFont (font (11.5f));
             const int lines = helpLines (getWidth());
-            g.drawFittedText (why.isNotEmpty() ? why : def.help, r.withTrimmedRight (controlWidth() + 70).withTrimmedTop (30).withHeight (15 * lines + 1),
+            g.drawFittedText (why.isNotEmpty() ? why : helpText(), r.withTrimmedRight (controlWidth() + 70).withTrimmedTop (30).withHeight (15 * lines + 1),
                               Justification::topLeft, lines, 1.0f);
             if (auto w = warningText(); w.isNotEmpty())
             {
@@ -388,6 +427,12 @@ namespace PrefsUI
         }
 
         const Prefs::Def& def;
+        // fits half the page width (a switch, a number, a button or a short choice)
+        bool isCompact() const
+        {
+            return def.type == Prefs::Type::toggle || def.type == Prefs::Type::number || def.type == Prefs::Type::action
+                   || (def.type == Prefs::Type::choice && def.choices.size() <= 3 && totalLen (def.choices) <= 24);
+        }
 
     private:
         std::unique_ptr<Component> control;
@@ -411,6 +456,8 @@ namespace PrefsUI
             }
         }
 
+        // the help line, and where else the setting is in the app ("Also: View > Follow Playhead (F)")
+        String helpText() const { return def.inPlace.isEmpty() ? def.help : def.help + (def.help.isNotEmpty() ? ".  " : "") + "Also: " + def.inPlace; }
         String warningText() const { return def.warning ? def.warning (Prefs::S().get (def.key)) : String(); }
 
         void setValue (const var& v)
@@ -438,6 +485,13 @@ namespace PrefsUI
         Card (String title) : heading (std::move (title)) {}
         OwnedArray<Row> rows;
         String heading;
+        // a small card (up to 3 short rows) can stand next to another one
+        bool isCompact() const
+        {
+            if (rows.isEmpty() || rows.size() > 3) return false;
+            for (auto* r : rows) if (! r->isCompact()) return false;
+            return true;
+        }
         int layout (int width)
         {
             int y = 34;
@@ -459,26 +513,87 @@ namespace PrefsUI
     };
 
     //==============================================================================
+    // the page's title, its one line, "Reset this page" and the chips that jump to its groups
+    class PageHeader : public Component
+    {
+    public:
+        String section;
+        StringArray groups;
+        std::function<void (const String&)> onJump;
+        std::function<void()> onResetPage;
+        PageHeader()
+        {
+            addAndMakeVisible (resetB);
+            resetB.onClick = [this] { if (onResetPage) onResetPage(); };
+        }
+        int idealHeight() const { return groups.size() > 1 ? 104 : 72; }
+        void paint (Graphics& g) override
+        {
+            drawSectionIcon (g, Rectangle<float> (18.0f, 14.0f, 38.0f, 38.0f), section);
+            g.setColour (P().text); g.setFont (font (20.0f, true));
+            g.drawText (section, 68, 12, getWidth() - 220, 26, Justification::centredLeft, true);
+            g.setColour (P().text3); g.setFont (font (12.0f));
+            g.drawText (sectionInfo (section), 68, 36, getWidth() - 220, 18, Justification::centredLeft, true);
+            chipRects.clear();
+            if (groups.size() < 2) return;
+            int x = 18;
+            g.setFont (font (11.5f, true));
+            for (auto& gr : groups)
+            {
+                const int w = GlyphArrangement::getStringWidthInt (font (11.5f, true), gr) + 22;
+                if (x + w > getWidth() - 10) break;
+                Rectangle<int> r (x, 68, w, 24);
+                chipRects.add (r);
+                const bool hot = chipRects.size() - 1 == hover;
+                g.setColour (hot ? P().accent : P().bg3); g.fillRoundedRectangle (r.toFloat(), 12.0f);
+                g.setColour (hot ? Colours::white : P().text2); g.drawText (gr, r, Justification::centred);
+                x += w + 6;
+            }
+        }
+        void resized() override { resetB.setBounds (getWidth() - 150, 18, 132, 28); }
+        void mouseMove (const MouseEvent& e) override { int h = -1; for (int i = 0; i < chipRects.size(); ++i) if (chipRects[i].contains (e.getPosition())) h = i; if (h != hover) { hover = h; repaint(); } }
+        void mouseExit (const MouseEvent&) override { hover = -1; repaint(); }
+        void mouseUp (const MouseEvent& e) override { for (int i = 0; i < chipRects.size(); ++i) if (chipRects[i].contains (e.getPosition()) && onJump) onJump (groups[i]); }
+    private:
+        TextButton resetB { "Reset this page" };
+        Array<Rectangle<int>> chipRects;
+        int hover = -1;
+    };
+
+    //==============================================================================
+    // Settings (2026-11-09 rebuild, design/settings_general.png): 12 pages in four groups on the left (PROJECT in the
+    // order a song is made, STUDIO, LOOK & KEYS, SYSTEM), each with how many of its settings are changed; a page has
+    // its title, a line about it, chips to its groups and "Reset this page"; a changed setting has a blue dot and a
+    // reset arrow; small groups stand two side by side; the search finds every setting with its page and group
     class SettingsWindow : public Component, private ChangeListener, private TextEditor::Listener
     {
     public:
         SettingsWindow()
         {
             addAndMakeVisible (search);
-            search.setTextToShowWhenEmpty ("Search settings", P().text3);
+            search.setTextToShowWhenEmpty (String (CharPointer_UTF8 ("Search all settings\xe2\x80\xa6")), P().text3);
             search.setFont (font (13.0f));
             search.addListener (this);
             search.setWantsKeyboardFocus (true);
             sections = Prefs::S().sections();
             current = Settings::get().getValue ("prefsWin.section", sections[0]);
+            // pages that were renamed or folded into others (2026-11-09)
+            static const std::map<String, String> renamed { { "Playback", "Playback & Playhead" }, { "Audio", "Audio & Performance" },
+                { "Audio files", "Files & Render" }, { "Controllers", "MIDI & Controllers" }, { "Backups", "General" }, { "Performance", "Audio & Performance" } };
+            if (auto it = renamed.find (current); it != renamed.end()) current = it->second;
             if (! sections.contains (current)) current = sections[0];
             addAndMakeVisible (viewport);
             viewport.setViewedComponent (&content, false);
             viewport.setScrollBarsShown (true, false);
+            header.onJump = [this] (const String& gr) { scrollToGroup (gr); };
+            header.onResetPage = [this] { resetPage(); };
+            for (auto* b : { &exportB, &importB }) { addAndMakeVisible (*b); }
+            exportB.onClick = [] { if (auto* d = Prefs::S().find ("adv.export"); d != nullptr && d->run) d->run(); };
+            importB.onClick = [] { if (auto* d = Prefs::S().find ("adv.import"); d != nullptr && d->run) d->run(); };
             Prefs::S().addChangeListener (this);
             setWantsKeyboardFocus (true);
             lastHidden = Prefs::S().getBool ("prefs.showHidden");
-            setSize (Settings::get().getIntValue ("prefsWin.w", 900), Settings::get().getIntValue ("prefsWin.h", 640));
+            setSize (Settings::get().getIntValue ("prefsWin.w2", 1040), Settings::get().getIntValue ("prefsWin.h2", 720));
             build();
         }
         ~SettingsWindow() override { Prefs::S().removeChangeListener (this); }
@@ -486,37 +601,61 @@ namespace PrefsUI
         void paint (Graphics& g) override
         {
             g.fillAll (P().bg2);
-            auto side = getLocalBounds().removeFromLeft (sideW);
+            auto side = getLocalBounds().removeFromLeft (sideW).withTrimmedBottom (footH);
             g.setColour (P().bg1.interpolatedWith (P().bg2, 0.4f)); g.fillRect (side);
-            g.setColour (P().line2); g.fillRect (sideW - 1, 0, 1, getHeight());
+            g.setColour (P().line2); g.fillRect (sideW - 1, 0, 1, getHeight() - footH);
+            String lastGroup;
             for (int i = 0; i < sections.size(); ++i)
             {
                 auto r = itemRect (i);
+                if (auto gname = Prefs::Store::pageGroup (sections[i]); gname != lastGroup)
+                {
+                    lastGroup = gname;
+                    g.setColour (P().text3); g.setFont (font (9.5f, true));
+                    g.drawText (gname, r.getX() + 8, r.getY() - 20, sideW - 30, 16, Justification::bottomLeft);
+                }
                 const bool sel = sections[i] == current && search.isEmpty();
                 if (sel) { g.setColour (P().accent); g.fillRoundedRectangle (r.toFloat(), 8.0f); }
                 else if (i == hover) { g.setColour (P().text.withAlpha (0.06f)); g.fillRoundedRectangle (r.toFloat(), 8.0f); }
-                auto icon = r.removeFromLeft (34).withSizeKeepingCentre (22, 22).toFloat();
+                auto icon = r.removeFromLeft (32).withSizeKeepingCentre (22, 22).toFloat();
                 drawSectionIcon (g, icon, sections[i]);
+                // the right side: a problem (red) or how many settings are changed
+                const auto problem = Prefs::ctx().problems ? Prefs::ctx().problems (sections[i]) : String();
+                const int changed = numChanged (sections[i]);
+                auto badge = r.removeFromRight (34);
+                g.setFont (font (10.5f, true));
+                if (problem.isNotEmpty()) { g.setColour (sel ? Colours::white : Colour (0xffff3d2e)); g.drawText (problem, badge, Justification::centredRight); }
+                else if (changed > 0) { g.setColour (sel ? Colours::white.withAlpha (0.8f) : P().text3); g.drawText (String (changed), badge, Justification::centredRight); }
                 g.setColour (sel ? Colours::white : P().text);
                 g.setFont (font (13.0f, sel));
-                g.drawText (sections[i], r.withTrimmedLeft (4), Justification::centredLeft);
+                g.drawText (sections[i], r.withTrimmedLeft (4), Justification::centredLeft, true);
             }
+            // footer
+            auto foot = getLocalBounds().removeFromBottom (footH);
+            g.setColour (P().bg1.interpolatedWith (P().bg2, 0.4f)); g.fillRect (foot);
+            g.setColour (P().line2); g.fillRect (foot.removeFromTop (1));
+            g.setColour (P().accent); g.fillEllipse (18.0f, (float) foot.getCentreY() - 3.0f, 6.0f, 6.0f);
+            g.setColour (P().text3); g.setFont (font (11.5f));
+            g.drawText ("changed from the default (the arrow next to it puts it back).  Changes apply at once.", 30, foot.getY(), getWidth() - 300, foot.getHeight(), Justification::centredLeft, true);
             if (! search.isEmpty() && cards.isEmpty())
             {
                 g.setColour (P().text3); g.setFont (font (13.0f));
-                g.drawText ("No setting matches \"" + search.getText() + "\"", getLocalBounds().withTrimmedLeft (sideW).withHeight (120), Justification::centred);
+                g.drawText ("No setting matches \"" + search.getText() + "\"", getLocalBounds().withTrimmedLeft (sideW).withHeight (160), Justification::centred);
             }
         }
 
         void resized() override
         {
             search.setBounds (12, 14, sideW - 24, 30);
-            viewport.setBounds (getLocalBounds().withTrimmedLeft (sideW).withTrimmedTop (8));
+            viewport.setBounds (getLocalBounds().withTrimmedLeft (sideW).withTrimmedBottom (footH));
+            auto foot = getLocalBounds().removeFromBottom (footH).reduced (12, 7);
+            importB.setBounds (foot.removeFromRight (96)); foot.removeFromRight (8);
+            exportB.setBounds (foot.removeFromRight (96));
             layoutContent();
             if (getWidth() > 300 && getHeight() > 200)
             {
-                Settings::get().setValue ("prefsWin.w", getWidth());
-                Settings::get().setValue ("prefsWin.h", getHeight());
+                Settings::get().setValue ("prefsWin.w2", getWidth());
+                Settings::get().setValue ("prefsWin.h2", getHeight());
             }
         }
 
@@ -526,7 +665,7 @@ namespace PrefsUI
 
         bool keyPressed (const KeyPress& k) override
         {
-            // up / down walk the sections, Cmd+F goes to the search field
+            // up / down walk the pages, Cmd+F goes to the search field
             auto i = sections.indexOf (current);
             if (k == KeyPress::upKey && i > 0) { showSection (sections[i - 1]); return true; }
             if (k == KeyPress::downKey && i + 1 < sections.size()) { showSection (sections[i + 1]); return true; }
@@ -543,45 +682,77 @@ namespace PrefsUI
             repaint();
         }
 
-        // a section with one of its groups scrolled to the top (e.g. Appearance > Track Header)
+        // a page with one of its groups scrolled to the top (e.g. Appearance > Track Header)
         void showGroup (const String& section, const String& group)
         {
             if (sections.contains (section)) showSection (section);
-            for (auto* c : cards)
-                if (c->heading.equalsIgnoreCase (group)) { viewport.setViewPosition (0, jmax (0, c->getY() - 8)); break; }
+            scrollToGroup (group);
         }
 
         // for tests
         int numVisibleRows() const { int n = 0; for (auto* c : cards) n += c->rows.size(); return n; }
         void setSearch (const String& t) { search.setText (t, true); build(); }
+        StringArray cardTitles() const { StringArray a; for (auto* c : cards) a.add (c->heading); return a; }
+        int numSideBySide() const { int n = 0; for (auto* c : cards) if (c->getWidth() < content.getWidth() - 60) ++n; return n; }
 
     private:
-        static constexpr int sideW = 210;
+        static constexpr int sideW = 236, footH = 40;
         TextEditor search;
         Viewport viewport;
         Component content;
+        PageHeader header;
         OwnedArray<Card> cards;
         StringArray sections;
         String current;
         int hover = -1;
+        TextButton exportB { String (CharPointer_UTF8 ("Export\xe2\x80\xa6")) }, importB { String (CharPointer_UTF8 ("Import\xe2\x80\xa6")) };
 
-        Rectangle<int> itemRect (int i) const { return { 10, 58 + i * 34, sideW - 20, 30 }; }
+        // the items, with room above the first item of each group for its name
+        Rectangle<int> itemRect (int i) const
+        {
+            int y = 56, groupsBefore = 0;
+            String last;
+            for (int k = 0; k <= i && k < sections.size(); ++k)
+                if (auto gname = Prefs::Store::pageGroup (sections[k]); gname != last) { last = gname; ++groupsBefore; }
+            y += groupsBefore * 24 + i * 32;
+            return { 10, y, sideW - 20, 30 };
+        }
         int itemAt (Point<int> p) const { for (int i = 0; i < sections.size(); ++i) if (itemRect (i).contains (p)) return i; return -1; }
 
-        Colour iconColour (int i) const
+        static int numChanged (const String& section)
         {
-            const uint32 c[] = { 0xff4a7fe0, 0xff3fa66b, 0xffe27a33, 0xffd1434f, 0xff2fa39a, 0xff6a63d9, 0xffe6a92e,
-                                 0xff9a5dd6, 0xffcc4fb0, 0xff3aa7d6, 0xff8dbb3f, 0xff6f7c93, 0xff5b6270 };
-            return Colour (c[(size_t) i % 13]);
+            int n = 0;
+            for (auto& d : Prefs::S().all())
+                if (d.section == section && d.type != Prefs::Type::action && d.type != Prefs::Type::embed && ! Prefs::S().isDefault (d.key)) ++n;
+            return n;
         }
 
         static bool matches (const Prefs::Def& d, const String& q)
         {
             for (auto& w : StringArray::fromTokens (q, " ", {}))
                 if (w.isNotEmpty() && ! (d.label.containsIgnoreCase (w) || d.help.containsIgnoreCase (w) || d.group.containsIgnoreCase (w)
-                                         || d.section.containsIgnoreCase (w) || d.keywords.joinIntoString (" ").containsIgnoreCase (w)))
+                                         || d.section.containsIgnoreCase (w) || d.keywords.joinIntoString (" ").containsIgnoreCase (w)
+                                         || d.inPlace.containsIgnoreCase (w)))
                     return false;
             return true;
+        }
+
+        void resetPage()
+        {
+            AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Reset " + current + "?",
+                                          "Every setting on this page goes back to its default.", "Reset", "Cancel", nullptr,
+                                          ModalCallbackFunction::create ([sp = SafePointer<SettingsWindow> (this)] (int r)
+                                          {
+                                              if (r == 0 || sp == nullptr) return;
+                                              Prefs::S().resetSection (sp->current);
+                                          }));
+        }
+
+        void scrollToGroup (const String& group)
+        {
+            for (auto* c : cards)
+                if (c->heading.equalsIgnoreCase (group) || c->heading.endsWithIgnoreCase (group))
+                    { viewport.setViewPosition (0, jmax (0, c->getY() - 8)); break; }
         }
 
         void build()
@@ -591,16 +762,39 @@ namespace PrefsUI
             const auto q = search.getText().trim();
             const bool showHidden = Prefs::S().getBool ("prefs.showHidden");
             std::map<String, Card*> byGroup;
+            StringArray groups;
             for (auto& d : Prefs::S().all())
             {
                 if (d.advanced && ! showHidden) continue;
-                if (d.inPlace.isNotEmpty() && q.isEmpty()) continue;          // (lives in its own place in the app)
                 if (q.isEmpty() ? d.section != current : ! matches (d, q)) continue;
-                auto title = q.isEmpty() ? d.group : d.section + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + d.group;
+                auto title = q.isEmpty() ? d.group : d.section + String (CharPointer_UTF8 ("  \xe2\x80\xba  ")) + d.group;
                 auto*& card = byGroup[title];
-                if (card == nullptr) { card = cards.add (new Card (title)); content.addAndMakeVisible (card); }
+                if (card == nullptr) { card = cards.add (new Card (title)); content.addAndMakeVisible (card); groups.add (d.group); }
                 card->addAndMakeVisible (card->rows.add (new Row (d)));
             }
+            if (q.isEmpty())
+            {
+                // the groups in the order they are needed (small ones meet, so they can stand side by side)
+                static const std::map<String, StringArray> order {
+                    { "General", { "Startup", "New projects", "Saving", "Backups" } },
+                    { "Recording", { "Metronome", "Count-in", "Low Latency" } },
+                    { "Playback & Playhead", { "Play starts from", "Stop", "Playhead" } },
+                    { "Editing", { "Tools", "Grid", "Navigation", "Clips", "Tracks", "Piano roll", "Undo" } },
+                    { "Mixing", { "New tracks", "Panning", "Loudness", "Meters" } },
+                    { "Audio & Performance", { "Device", "Latency", "Engine", "Stem Splitter" } },
+                    { "Appearance", { "Theme", "Text", "Display", "Inspector", "Plugin windows", "Track Header", "Track colours", "Waveforms", "Windows" } },
+                    { "Advanced", { "Drawing", "AI", "Storage", "Diagnostics", "Settings file" } } };
+                if (auto it = order.find (current); it != order.end())
+                {
+                    auto rank = [&it] (const String& g) { const int i = it->second.indexOf (g); return i < 0 ? 99 : i; };
+                    std::stable_sort (cards.begin(), cards.end(), [&rank] (Card* x, Card* y) { return rank (x->heading) < rank (y->heading); });
+                    groups.clear();
+                    for (auto* c : cards) groups.add (c->heading);
+                }
+            }
+            header.section = current;
+            header.groups = q.isEmpty() ? groups : StringArray();
+            if (q.isEmpty()) content.addAndMakeVisible (header);
             layoutContent();
             viewport.setViewPosition (0, 0);
             repaint();
@@ -610,7 +804,32 @@ namespace PrefsUI
         {
             const int w = jmax (300, viewport.getWidth() - viewport.getScrollBarThickness() - 8);
             int y = 6;
-            for (auto* c : cards) { c->setTopLeftPosition (18, y); y += c->layout (w - 36) + 14; }
+            if (header.isVisible() && header.getParentComponent() == &content)
+            {
+                header.setBounds (0, 4, w, header.idealHeight());
+                header.repaint();
+                y = header.getBottom() + 2;
+            }
+            const int full = w - 36;
+            const bool twoCols = full >= 640;
+            const int half = (full - 14) / 2;
+            for (int i = 0; i < cards.size(); ++i)
+            {
+                auto* c = cards[i];
+                // two small groups next to each other
+                if (twoCols && c->isCompact() && i + 1 < cards.size() && cards[i + 1]->isCompact())
+                {
+                    auto* d = cards[i + 1];
+                    const int h1 = c->layout (half), h2 = d->layout (half);
+                    c->setTopLeftPosition (18, y);
+                    d->setTopLeftPosition (18 + half + 14, y);
+                    y += jmax (h1, h2) + 14;
+                    ++i;
+                    continue;
+                }
+                c->setTopLeftPosition (18, y);
+                y += c->layout (full) + 14;
+            }
             content.setSize (w, y + 20);
         }
 
@@ -620,6 +839,7 @@ namespace PrefsUI
             if (auto h = Prefs::S().getBool ("prefs.showHidden"); h != lastHidden) { lastHidden = h; build(); return; }
             for (auto* c : cards) for (auto* r : c->rows) r->refresh();
             layoutContent();
+            repaint (0, 0, sideW, getHeight());
         }
         void textEditorTextChanged (TextEditor&) override { build(); }
     };

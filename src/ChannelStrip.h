@@ -2074,7 +2074,7 @@ private:
             if (auto vp = edit.getMasterVolumePlugin())
             {
                 static float preDim = 0.0f;
-                if (b.getToggleState()) { preDim = vp->getVolumeDb(); vp->setVolumeDb (preDim - 20.0f); }
+                if (b.getToggleState()) { preDim = vp->getVolumeDb(); vp->setVolumeDb (preDim - (float) Prefs::number ("mix.dimDb")); }
                 else vp->setVolumeDb (preDim);
             }
         }

@@ -16,6 +16,9 @@ namespace Prefs
         std::function<void()> repaintClips;                                // after a change to how regions look
         std::function<String()> diagnostics;                               // text for a bug report
         std::function<void()> trackHeaderPanel;                            // the track header's own panel (track menu)
+        std::function<String (const String&)> problems;                    // a page's problem badge ("1 !"), empty = none
+        std::function<void()> testTone;                                    // plays a short tone on the output
+        std::function<void()> resetLayout;                                 // panel sizes back to the start
     };
     inline Ctx& ctx() { static Ctx c; return c; }
 
@@ -128,7 +131,14 @@ namespace Prefs
         }
 
         //============================================================================== Editing
-        add (toggle ("edit.autoFades", "Editing", "Clips", "Short fades on new audio clips", "5 ms fades on the edges of new / cut audio clips, so they never click", true));
+        add (toggle ("edit.autoFades", "Editing", "Clips", "Short fades on new audio clips", "Fades on the edges of new / cut audio clips, so they never click", true));
+        {
+            auto d = number ("edit.fadeMs", "Editing", "Clips", "Short fade length", "The fade in / out those clips get", 5, 1, 50, 1, "ms");
+            d.unavailable = [&s] { return s.getBool ("edit.autoFades") ? String() : String ("Short fades are off"); };
+            add (d);
+        }
+        add (choice ("edit.dblClickAudio", "Editing", "Clips", "Double-click on an audio clip opens", "Melodyne clips always open Melodyne",
+                     { "Audio editor", "Clip properties" }, 0));
         add (toggle ("smartTool", "Editing", "Tools", "Smart Tool", "The place on a clip picks the job: fades, trim, select, move", true));
         add (toggle ("flexView", "Editing", "Tools", "Word Stretch (Cmd+F)", "Click a word on the waveform and drag it onto the beat", false));
         add (toggle ("flex.anchors", "Editing", "Tools", "Word Stretch: also hold the neighbouring words",
@@ -152,7 +162,9 @@ namespace Prefs
         add (toggle ("th.icons", "Appearance", "Track Header", "Track icons", "They grow with the track height", true));
         add (toggle ("th.instrument", "Appearance", "Track Header", "Instrument name", "", true));
         add (number ("track.height", "Editing", "Tracks", "Track height", "Height of a track that was not resized by hand", 62, 28, 220, 2, "px"));
-        add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it", true));
+        add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it. Which EQ: Options > Channel EQ", true));
+        add (choice ("mix.newTrackDb", "Mixing", "New tracks", "Fader of a new track", "Where the fader of a track you add starts", { "0 dB", "-6 dB", "-10 dB" }, 0));
+        add (toggle ("mix.soloExclusive", "Mixing", "Panning", "Exclusive solo", "Soloing a track un-solos the others (Cmd+click on Solo still adds)", false));
         add (choice ("dropMulti", "Editing", "Tracks", "Several files dropped at once", "Where they go on the timeline",
                      { "Separate tracks", "One after another", "Takes on one track" }, 0));
         {
@@ -178,6 +190,12 @@ namespace Prefs
         }
         add (toggle ("metronome.accent", "Recording", "Metronome", "Accent the first beat in new projects", "A higher click on every bar's downbeat", true));
         add (choice ("countIn.length", "Recording", "Count-in", "Count-in length", "When count-in is switched on (right-click Record)", { "1 bar", "2 bars", "1 beat", "2 beats" }, 0));
+        add (choice ("rec.preRoll", "Recording", "Count-in", "Pre-roll for new projects", "Play starts this much before the playhead when recording (Record > Pre-roll changes it per project)",
+                     { "Off", "1 bar", "2 bars", "4 bars" }, 0));
+        {
+            auto d = choice ("rec.bits", "Recording", "Recording files", "Bit depth of recorded audio", "24-bit is plenty; 32-bit float can not clip in the file", { "16-bit", "24-bit", "32-bit float" }, 1);
+            add (d);
+        }
 
         //============================================================================== Playback
         // Play starts from... (the same four switches as right-clicking the Play button; the first that applies wins)
@@ -188,16 +206,15 @@ namespace Prefs
         add (toggle ("returnOnStop", "Playback", "Stop", "Return to start position on stop", "Stop sends the playhead back to where play started", true));
         add (toggle ("playback.stopAtEnd", "Playback", "Stop", "Stop at the end of the project", "After the last region (not while cycling or recording)", false));
         add (toggle ("view.follow", "Playback", "Playhead", "Follow the playhead", "The view scrolls along while playing (F toggles)", true));
-        {
-            auto d = choice ("view.followMode", "Playback", "Playhead", "Follow style", "Page: jumps near the edge. Smooth: the playhead stays in the middle", { "Page", "Smooth" }, 0);
-            d.unavailable = [&s] { return s.getBool ("view.follow") ? String() : String ("Follow the playhead is off"); };
-            add (d);
-        }
+        // ("Follow style" was never read by the arrange: Scroll in Play below is the smooth way)
         add (toggle ("edit.clickLocates", "Playback", "Playhead", "Clicking in the arrange moves the playhead", "Off: a click selects; the playhead moves from the ruler or by dragging it", false));
         add (toggle ("playback.scrub", "Playback", "Playhead", "Hear the audio while dragging the playhead", "Scrubbing: drag the playhead or the ruler while stopped", false));
 
         //============================================================================== Audio
         add (embed ("audio.device", "Audio", "Device", "Audio device, sample rate and buffer", "audio", 430));
+        add (action ("audio.testTone", "Audio", "Device", "Test tone", "One second of 1 kHz at -18 dBFS on the output: is the right device playing?",
+                     "Play", [] { if (ctx().testTone) ctx().testTone(); }));
+        add (number ("mix.dimDb", "Audio", "Device", "DIM lowers the master by", "The master panel's DIM button", 20, 6, 40, 1, "dB"));
         {
             auto d = choice ("lowLatencyMs", "Audio", "Low Latency", "Low Latency bypasses plugins that delay more than",
                              "The Low Latency button in the control bar", { "1 ms", "3 ms", "5 ms", "10 ms", "20 ms" }, 1);
@@ -225,6 +242,7 @@ namespace Prefs
                      { "Off", "Peak -0.1 dB", "Peak -1 dB", "-14 LUFS", "-16 LUFS", "-9 LUFS", "-23 LUFS" }, 0));
         add (choice ("render.tail", "Audio files", "Render", "Tail", "Extra time after the end for reverb / delay tails", { "None", "1 s", "2 s", "4 s", "8 s" }, 0));
         add (toggle ("render.reveal", "Audio files", "Render", "Show in Finder when done", "Opens the folder of the rendered file", true));
+        add (toggle ("render.saveFirst", "Audio files", "Render", "Save the project before rendering", "So the render always matches a saved version", false));
         add (choice ("stretch.default", "Audio files", "Time stretch", "Stretch algorithm", "For new stretching on instruments and mixes",
                      { "Polyphonic HQ", "Polyphonic light", "Beats" }, 0));
         add (toggle ("stretch.voiceSoloist", "Audio files", "Time stretch", "Voices use Soloist", "Vocal tracks get the monophonic voice algorithm (no phasiness)", true));
@@ -237,6 +255,9 @@ namespace Prefs
                      "Allow all again", [] { File (Settings::appDataDir().getChildFile ("bridge-blacklist.txt")).deleteFile(); if (ctx().status) ctx().status ("Blocked plugins will be scanned again"); }));
         add (choice ("quickFxSort", "Plugins", "Quick FX", "Quick FX order", "How the Quick FX window lists plugins", { "By type", "A-Z", "My order" }, 0));
         add (toggle ("plugins.onTop", "Plugins", "Plugin windows", "Plugin windows stay on top", "While Max Studio is in front; off: they can go behind the main window", true));
+        add (toggle ("plugins.openOnAdd", "Plugins", "Plugin windows", "Open a plugin's window when it is added", "Off: it goes into the slot quietly (double-click the slot to open it)", true));
+        add (choice ("plugins.prefer", "Plugins", "Plugin list", "A plugin installed as both AU and VST3", "Which one the plugin lists show",
+                     { "Show both", "Only VST3", "Only AU" }, 0));
         add (embed ("plugins.list", "Plugins", "Plugin list", "Installed plugins (scan, remove, sort)", "plugins", 380));
 
         //============================================================================== Appearance
@@ -284,6 +305,8 @@ namespace Prefs
         add (toggle ("ui.slidePanels", "Appearance", "Windows", "Slide panels in", "Mixer, browser, editors slide in instead of appearing at once", false));
         add (toggle ("masterVisible", "Appearance", "Windows", "Show the master channel (F4)", "Hide it e.g. while its analyser is on another device", true));
         add (toggle ("tempoAtBottom", "Appearance", "Windows", "Tempo lane under the tracks", "Off: above the tracks", true));
+        add (action ("ui.resetLayout", "Appearance", "Windows", "Panel sizes", "The inspector, master, library and editor sizes back to where they started",
+                     "Reset", [] { if (ctx().resetLayout) ctx().resetLayout(); }));
 
         //============================================================================== Backups
         add (number ("backupMinutes", "Backups", "Automatic backups", "Back up every", "A copy of the project is kept in its Backups folder", 5, 1, 60, 1, "min"));
@@ -373,13 +396,51 @@ namespace Prefs
                      }));
         add (toggle ("prefs.showHidden", "Advanced", "Settings file", "Show hidden / experimental settings", "Settings that are still being tried out", false));
 
-        // settings that have a place of their own in the app: not repeated on the pages (search still finds them)
+        //============================================================================== settings that lived only in a window / menu
+        add (toggle ("view.scrollInPlay", "Playback & Playhead", "Playhead", "Scroll in Play",
+                     "While playing, the playhead stays in the middle and the song glides under it", false));
+        add (toggle ("prGhost", "Editing", "Piano roll", "Ghost notes", "The notes of the other MIDI clips, greyed, to play along with", true));
+        add (toggle ("prScaleLock", "Editing", "Piano roll", "Scale lock", "New and moved notes always land on the project key's scale", false));
+        add (toggle ("browserAuto", "Files & Render", "Library", "Preview files when they are clicked", "The Library plays a sound as soon as it is selected", true));
+        add (toggle ("browserLoop", "Files & Render", "Library", "Loop the preview", "The Library's preview repeats until it is stopped", false));
+        add (toggle ("stems.best", "Audio & Performance", "Stem Splitter", "Best quality", "Slower: the larger model (the Stem Splitter window can change it each time)", false));
+        add (toggle ("stems.instrumental", "Audio & Performance", "Stem Splitter", "Also make an instrumental", "Everything but the vocal, as one more stem", false));
+        add (toggle ("inspector.smart", "Appearance", "Inspector", "Smart Inspector", "Off: the classic region inspector over the channel strip", true));
+        add (toggle ("maxcomp.classic", "Appearance", "Plugin windows", "Max Comp: the classic hardware look", "Off: the new look (colour by character)", false));
+        add (toggle ("kk.on", "MIDI & Controllers", "Control surfaces", "Komplete Kontrol keyboards (S MK2, A, M)",
+                     "Transport, 4D encoder, the Mixer view with names and meters, the knobs on the Komplete Kontrol plugin. Needs NI's Komplete Kontrol software installed", true));
+        add (toggle ("fp.on", "MIDI & Controllers", "Control surfaces", "PreSonus FaderPort v2", "The built-in driver: motor fader, knob, every button", true));
+
+        //============================================================================== the pages (2026-11-09: 12 pages in 4 groups)
+        s.relocateSection ("Backups", "General");
+        s.relocate ("backupMinutes", "General", "Backups");
+        s.relocate ("backups.open", "General", "Backups");
+        s.relocate ("backups.keep", "General", "Backups");
+        s.relocateSection ("Playback", "Playback & Playhead");
+        s.relocateSection ("Audio files", "Files & Render");
+        s.relocate ("media.clearCache", "Advanced", "Storage");
+        s.relocateSection ("Audio", "Audio & Performance");
+        s.relocate ("lowLatencyMs", "Recording", "Low Latency");
+        for (auto k : { "perf.readAhead", "perf.sleepIdle", "perf.dropBypassed", "perf.cpus" }) s.relocate (k, "Audio & Performance", "Engine");
+        s.relocate ("perf.latency", "Audio & Performance", "Latency");
+        s.relocate ("perf.clipCache", "Advanced", "Drawing");
+        s.relocate ("perf.neuralEngine", "Advanced", "AI");
+        s.relocate ("controllers", "MIDI & Controllers", "Control surfaces");
+        s.relocate ("midi.inputs", "MIDI & Controllers", "MIDI inputs");
+        s.relocate ("shortcuts", "Keyboard Shortcuts", "Shortcuts");
+        s.relocate ("lcdPosMode", "Appearance", "Display");
+        s.relocate ("tooltips.show", "Appearance", "Display");
+        s.relocate ("tooltips.delay", "Appearance", "Display");
+        s.relocate ("view.wheel", "Editing", "Navigation");
+        s.relocate ("defaultEqOnNewTracks", "Mixing", "New tracks");
+
+        // settings that have a place of their own in the app too: shown on the pages, with where else they are
         // (the track header's buttons are on the Appearance page itself now: one kind of window for settings)
         s.markInPlace ("smartTool", "the toolbar");
         s.markInPlace ("flexView", "the Stretch button above the tracks (Cmd+F)");
         s.markInPlace ("rippleMode", "Edit > Ripple (Option+P)");
         s.markInPlace ("view.follow", "View > Follow Playhead (F)");
-        s.markInPlace ("view.followMode", "View > Scroll in Play");
+        s.markInPlace ("view.scrollInPlay", "View > Scroll in Play");
         s.markInPlace ("masterVisible", "View > Master (F4)");
         s.markInPlace ("tempoAtBottom", "View > Tempo Track: Top / Bottom");
         s.markInPlace ("tooltips.show", "Help > Quick Help (Shift+/)");

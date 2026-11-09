@@ -965,6 +965,10 @@ public:
                 if (shot.contains ("prefswin")) Timer::callAfterDelay (900, [this, shot]
                 {
                     if (shot.contains ("prefsMixing")) Settings::get().setValue ("prefsWin.section", "Mixing");
+                    if (shot.contains ("prefsGeneral")) Settings::get().setValue ("prefsWin.section", "General");
+                    if (shot.contains ("prefsPlayback")) Settings::get().setValue ("prefsWin.section", "Playback & Playhead");
+                    if (shot.contains ("prefsAudio")) Settings::get().setValue ("prefsWin.section", "Audio & Performance");
+                    if (shot.contains ("prefsMidi")) Settings::get().setValue ("prefsWin.section", "MIDI & Controllers");
                     if (shot.contains ("prefsLook")) Settings::get().setValue ("prefsWin.section", "Appearance");
                     commands.invokeDirectly (Cmd::settings, false);
                 });
@@ -2251,6 +2255,65 @@ public:
                         check (KompleteKontrolDriver::instanceOf (*list[0]).isEmpty(), "no Komplete Kontrol plugin = no instance");
                         d.sendHook = nullptr; d.action = realAction;
                         std::cout << "KK done failed=" << failed << std::endl;
+                    });
+                }); });
+                // (2026-11-09) Settings rebuilt: 12 pages in order, every setting on a page, the new settings do what they say
+                if (shot.contains ("settingstest")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this] {
+                    static bool ran = false; if (ran) return; ran = true;
+                    static int failed = 0;
+                    auto check = [&] (bool ok, const String& what) { std::cout << "SETT " << (ok ? "ok " : "FAILED ") << what << std::endl; if (! ok) ++failed; };
+                    auto& st = Prefs::S();
+                    const auto secs = st.sections();
+                    check (secs == Prefs::Store::pageOrder(), "pages: " + secs.joinIntoString (" | "));
+                    PrefsUI::SettingsWindow w;
+                    w.setSize (1040, 720);
+                    int rows = 0, defsShown = 0;
+                    for (auto& d : st.all()) if (! d.advanced) ++defsShown;
+                    for (auto& sec : secs) { w.showSection (sec); rows += w.numVisibleRows(); if (w.numVisibleRows() == 0) check (false, "page " + sec + " is empty"); }
+                    check (rows == defsShown, "every setting is on a page: " + String (rows) + " rows, " + String (defsShown) + " settings");
+                    w.showSection ("General");
+                    check (w.cardTitles().joinIntoString (",") == "Startup,New projects,Saving,Backups", "General groups: " + w.cardTitles().joinIntoString (","));
+                    check (w.numSideBySide() >= 2, "Saving and Backups side by side (" + String (w.numSideBySide()) + " half-width cards)");
+                    w.setSearch ("scroll");
+                    check (w.cardTitles().joinIntoString (",").contains ("Playback & Playhead"), "search 'scroll' finds Scroll in Play (" + w.cardTitles().joinIntoString (",") + ")");
+                    auto& e = project.getEdit();
+                    // new track fader
+                    st.set ("mix.newTrackDb", 1);
+                    auto nt = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    TrackHelpers::addDefaultEq (e, nt.get());
+                    check (std::abs (nt->getVolumePlugin()->getVolumeDb() + 6.0f) < 0.05f, "new track fader -6 dB (" + String (nt->getVolumePlugin()->getVolumeDb(), 2) + ")");
+                    st.reset ("mix.newTrackDb");
+                    // exclusive solo
+                    st.set ("mix.soloExclusive", true);
+                    auto t2 = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    nt->setSolo (true); t2->setSolo (true);
+                    check (t2->isSolo (false) && ! nt->isSolo (false), "exclusive solo: the second solo un-solos the first");
+                    t2->setSolo (false);
+                    st.reset ("mix.soloExclusive");
+                    nt->setSolo (true); t2->setSolo (true);
+                    check (t2->isSolo (false) && nt->isSolo (false), "normal solo adds");
+                    nt->setSolo (false); t2->setSolo (false);
+                    // short fade length
+                    st.set ("edit.fadeMs", 12.0);
+                    AudioBuffer<float> b (1, 44100); b.clear();
+                    File wf ("/tmp/mshome/sett_fade.wav"); wf.getParentDirectory().createDirectory(); wf.deleteFile();
+                    { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (wf), 44100, 1, 24, {}, 0)); wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples()); }
+                    auto clip = nt->insertWaveClip ("f", wf, { { te::TimePosition::fromSeconds (20.0), te::TimeDuration::fromSeconds (1.0) }, {} }, false);
+                    st.set ("rec.preRoll", 2);
+                    Timer::callAfterDelay (300, [this, clip, check, &st] () mutable
+                    {
+                        check (std::abs (clip->getFadeIn().inSeconds() - 0.012) < 1.0e-4, "short fade 12 ms (" + String (clip->getFadeIn().inSeconds() * 1000.0, 2) + " ms)");
+                        st.reset ("edit.fadeMs");
+                        auto list = PluginChoice::all (project.engine);
+                        st.set ("plugins.prefer", 1);
+                        auto list2 = PluginChoice::all (project.engine);
+                        check (list2.size() <= list.size() && list2.size() > 10, "plugin list with 'Only VST3' (" + String (list.size()) + " -> " + String (list2.size()) + ")");
+                        st.reset ("plugins.prefer");
+                        project.newProject (false);
+                        check ((int) project.getEdit().state.getProperty ("maxPreRoll", 0) == 2, "new project pre-roll 2 bars");
+                        st.reset ("rec.preRoll");
+                        st.set ("maxcomp.classic", true); st.reset ("maxcomp.classic");
+                        std::cout << "SETT done failed=" << failed << std::endl;
                     });
                 }); });
                 // (21:09) a clip let go on the global lanes: tempo from that bar, a marker, the key; the lane under a point
@@ -4218,6 +4281,20 @@ public:
             arrange.repaintClips();
             setStatus ("Waveform cache cleared (" + String (n) + " files); waveforms are drawn again as needed");
         };
+        c.problems = [] (const String& page) -> String
+        {
+            // blocked plugins (they crashed while being scanned): a red count on the Plugins page
+            if (page == "Plugins") if (const int n = BridgeSupport::blacklist().size(); n > 0) return String (n) + " !";
+            return {};
+        };
+        c.testTone = [this] { playTestTone(); };
+        c.resetLayout = [this]
+        {
+            for (auto k : { "sideW", "masterW", "browserH", "browserW", "pianoH", "araH" }) Settings::get().removeValue (k);
+            sideW = 104; masterW = 250; browserH = 270; browserW = 340; pianoH = 360; araH = 380;
+            resized();
+            setStatus ("Panel sizes are back to the start");
+        };
         c.diagnostics = [this]
         {
             auto& dm = project.engine.getDeviceManager().deviceManager;
@@ -4294,6 +4371,15 @@ public:
         st.listen ("masterVisible", [this] { masterVisible = Prefs::flag ("masterVisible"); resized(); commands.commandStatusChanged(); });
         st.listen ("tempoAtBottom", [this] { arrange.resized(); });
         st.listen ("flexView", [this] { arrange.syncFlexButton(); arrange.repaintClips(); });
+        st.listen ("view.scrollInPlay", [this] { if (arrange.view.scrollInPlay != Prefs::flag ("view.scrollInPlay")) arrange.setScrollInPlay (Prefs::flag ("view.scrollInPlay")); commands.commandStatusChanged(); });
+        st.listen ("inspector.smart", [this] { resized(); });
+        st.listen ("rec.bits", [this] { applyRecordingBits(); });
+        applyRecordingBits();
+        st.listen ("plugins.prefer", [this] { BrowserIndex::Index::get().rebuild(); });
+        for (auto k : { "prGhost", "prScaleLock" }) st.listen (k, [this] { piano.syncOptions(); });
+        for (auto k : { "browserAuto", "browserLoop" }) st.listen (k, [this] { browser.syncOptions(); });
+        st.listen ("kk.on", [this] { if (kk != nullptr) kk->reconnect(); });
+        st.listen ("fp.on", [this] { if (faderPort != nullptr) faderPort->reconnect(); });
         for (auto k : { "smartTool", "rippleMode", "lcdPosMode" }) st.listen (k, [this] { commands.commandStatusChanged(); top.repaint(); arrange.repaintClips(); });
         st.applyAll();
     }
@@ -4304,6 +4390,7 @@ public:
         ClipMenuExtras::add = nullptr;
         GlobalDrop::dropped = nullptr;
         if (autoFxPlayerOn) project.engine.getDeviceManager().deviceManager.removeAudioCallback (&autoFxPlayer);
+        if (testToneOn) project.engine.getDeviceManager().deviceManager.removeAudioCallback (&testTone);
         QuickFXPalette::newInstrumentTrack = nullptr;
         MediaBrowser::makeInstrumentTrack = nullptr;
         TrackHeader::trackAction = nullptr;
@@ -4651,6 +4738,63 @@ public:
         auto box = std::make_unique<QuickBox> (std::move (actions), std::move (inst));
         auto& cb = CallOutBox::launchAsynchronously (std::move (box), top.getScreenBounds().removeFromRight (300).removeFromBottom (10), nullptr);
         instRaw->onClose = [&cb] { cb.dismiss(); };
+    }
+
+    // Settings > Recording > Bit depth: every audio input records at it (when its file format has that depth)
+    void applyRecordingBits()
+    {
+        const int bits[] = { 16, 24, 32 };
+        const int want = bits[jlimit (0, 2, Prefs::choice ("rec.bits"))];
+        auto& dm = project.engine.getDeviceManager();
+        for (int i = 0; i < dm.getNumWaveInDevices(); ++i)
+            if (auto* w = dm.getWaveInDevice (i))
+                if (w->getAvailableBitDepths().contains (want)) w->setBitDepth (want);
+    }
+
+    // Settings > Audio > Test tone: one second of 1 kHz at -18 dBFS (10 ms fades) on every output channel
+    struct TestTone : public AudioIODeviceCallback
+    {
+        std::atomic<int> left { 0 };
+        double sr = 44100.0, phase = 0.0;
+        int total = 0;
+        void audioDeviceIOCallbackWithContext (const float* const*, int, float* const* out, int numOut, int n, const AudioIODeviceCallbackContext&) override
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                float v = 0.0f;
+                if (const int k = left.load(); k > 0)
+                {
+                    const int done = total - k, fade = (int) (0.01 * sr);
+                    const float g = jmin (1.0f, (float) jmin (done, k) / (float) jmax (1, fade));
+                    v = 0.125893f * g * (float) std::sin (phase);       // -18 dBFS peak
+                    phase += MathConstants<double>::twoPi * 1000.0 / sr;
+                    left.store (k - 1);
+                }
+                for (int c = 0; c < numOut; ++c) if (out[c] != nullptr) out[c][i] = v;
+            }
+        }
+        void audioDeviceAboutToStart (AudioIODevice* d) override { sr = d->getCurrentSampleRate(); }
+        void audioDeviceStopped() override {}
+    };
+    TestTone testTone;
+    bool testToneOn = false;
+    void playTestTone()
+    {
+        auto& dm = project.engine.getDeviceManager().deviceManager;
+        auto* dev = dm.getCurrentAudioDevice();
+        if (dev == nullptr) { setStatus ("No audio device: pick one in Settings > Audio & Performance"); return; }
+        testTone.sr = dev->getCurrentSampleRate();
+        testTone.total = (int) testTone.sr;
+        testTone.phase = 0.0;
+        testTone.left = testTone.total;
+        if (! testToneOn) { dm.addAudioCallback (&testTone); testToneOn = true; }
+        setStatus ("Test tone on " + dev->getName());
+        Timer::callAfterDelay (1300, [sp = Component::SafePointer<MainComponent> (this)]
+        {
+            if (sp == nullptr || ! sp->testToneOn) return;
+            sp->project.engine.getDeviceManager().deviceManager.removeAudioCallback (&sp->testTone);
+            sp->testToneOn = false;
+        });
     }
 
     // Quantize (the Komplete Kontrol button): the selected MIDI clips' notes and audio clips' hits go to the grid
@@ -8121,6 +8265,7 @@ public:
                 project.getSelection().selectOnly (wac);
                 if (! (araVisible && araPanel.isShowingClip (wac))) editInMelodyne();
             }
+            else if (Prefs::choice ("edit.dblClickAudio") == 1) showClipProps (c);
             else openAudioEditor (wac);
         }
         else
@@ -9177,7 +9322,7 @@ public:
             case Cmd::saveNewVersion:   if (project.saveNewVersion()) setStatus ("Saved " + project.getFile().getFileName()); else saveAsDialog(); break;
             case Cmd::saveTemplate:     saveTemplateDialog(); break;
             case Cmd::newFromTemplate:  confirmDiscard ([this] { newFromTemplateMenu(); }); break;
-            case Cmd::render:           renderDialog(); break;
+            case Cmd::render:           if (Prefs::flag ("render.saveFirst") && project.hasFile()) project.save(); renderDialog(); break;
             case Cmd::backupNow:        project.backupNow(); setStatus ("Backup saved"); break;
             case Cmd::about:            showInWindow ("About Max Studio", new AboutBox(), this); break;
             case Cmd::shortcutSheet:    showInWindow ("Keyboard Shortcuts", new ShortcutSheet (commands), this, true); break;

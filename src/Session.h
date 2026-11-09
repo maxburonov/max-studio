@@ -146,6 +146,18 @@ struct PluginChoice
             pc.desc = d;
             list.add (pc);
         }
+        // Settings > Plugins: a plugin installed as both AU and VST3 shows once
+        if (const int pref = Prefs::choice ("plugins.prefer"); pref > 0)
+        {
+            const String keep = pref == 1 ? "VST3" : "AudioUnit", drop = pref == 1 ? "AudioUnit" : "VST3";
+            auto same = [] (const PluginChoice& a, const PluginChoice& b)
+            { return a.name.equalsIgnoreCase (b.name) && a.maker.equalsIgnoreCase (b.maker) && a.isInstrument == b.isInstrument; };
+            for (int i = list.size(); --i >= 0;)
+            {
+                if (list[i].desc.pluginFormatName != drop) continue;
+                for (auto& o : list) if (o.desc.pluginFormatName == keep && same (o, list[i])) { list.remove (i); break; }
+            }
+        }
         return list;
     }
 
@@ -521,7 +533,7 @@ namespace TrackHelpers
         {
             insertAtSlot (edit, track, p, slot > 0 ? slot : nextSlot (edit, track));
             Settings::pushRecentFx (choice.id);
-            if (openWindow)
+            if (openWindow && Prefs::flag ("plugins.openOnAdd"))
                 openWhenReady (p, 0);
             return p;
         }
@@ -550,8 +562,13 @@ namespace TrackHelpers
         return {};
     }
 
+    // (every way of adding a track calls this: the new-track settings are applied here too)
     inline te::Plugin::Ptr addDefaultEq (te::Edit& edit, te::Track* track)
     {
+        if (auto* at = dynamic_cast<te::AudioTrack*> (track))
+            if (auto* vp = at->getVolumePlugin())
+                if (const float db[] = { 0.0f, -6.0f, -10.0f }; std::abs (vp->getVolumeDb()) < 0.01f)
+                    vp->setVolumeDb (db[jlimit (0, 2, Prefs::choice ("mix.newTrackDb"))]);
         if (track == nullptr || ! Settings::get().getBoolValue ("defaultEqOnNewTracks", true)) return {};
         auto choice = defaultEq (edit.engine);
         if (! choice) return {};

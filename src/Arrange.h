@@ -4342,7 +4342,7 @@ public:
     void setScrollInPlay (bool on)
     {
         view.scrollInPlay = on;
-        Settings::get().setValue ("view.scrollInPlay", on);
+        if (Prefs::flag ("view.scrollInPlay") != on) Prefs::S().set ("view.scrollInPlay", on);
         scrollPlayB.setToggleState (on, dontSendNotification);
     }
 private:

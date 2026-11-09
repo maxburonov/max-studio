@@ -504,7 +504,7 @@ public:
         {
             PopupMenu m;
             te::Plugin::Ptr pp (&plugin);
-            m.addItem ("Use the new look", [pp] { Settings::get().setValue ("maxcomp.look", "fresh"); MessageManager::callAsync ([pp] { pp->hideWindowForShutdown(); pp->showWindowExplicitly(); }); });
+            m.addItem ("Use the new look", [pp] { Settings::get().setValue ("maxcomp.classic", false); MessageManager::callAsync ([pp] { pp->hideWindowForShutdown(); pp->showWindowExplicitly(); }); });
             m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
             return;
         }
@@ -784,7 +784,7 @@ public:
         const auto pos = e.position;
         auto& um = plugin.edit.getUndoManager();
         drag = {};
-        if (classicR.contains (pos)) { Settings::get().setValue ("maxcomp.look", "classic"); reopen(); return; }
+        if (classicR.contains (pos)) { Settings::get().setValue ("maxcomp.classic", true); reopen(); return; }
         if (bar.click (*this, plugin, pos)) { repaint(); return; }
         for (int i = 0; i < MagicComp::numChars; ++i)
             if (charR (i).expanded (2).contains (pos)) { um.beginNewTransaction ("Max Compressor Character"); plugin.characterV = i; repaint(); return; }
@@ -1002,6 +1002,6 @@ private:
 inline std::unique_ptr<te::Plugin::EditorComponent> MaxCompPlugin::createEditor()
 {
     // the new look (design/maxcomp_fresh_characters.png) unless the classic hardware one was chosen
-    if (Settings::get().getValue ("maxcomp.look", "fresh") == "classic") return std::make_unique<MaxCompEditor> (*this);
+    if (Settings::get().getBoolValue ("maxcomp.classic", false)) return std::make_unique<MaxCompEditor> (*this);
     return std::make_unique<MaxCompFreshEditor> (*this);
 }
