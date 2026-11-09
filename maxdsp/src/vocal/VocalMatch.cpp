@@ -845,8 +845,22 @@ namespace maxdsp::vocal
                         if (a.user.frames[(size_t) q].voiced) { sum += a.user.frames[(size_t) q].cents; ++c; }
                     if (c < half) continue;
                     const double drift = sum / c - m.userCents;
+                    // a note that follows the reference follows its slow line too (how the reference itself swells and
+                    // settles inside the note; 200 ms average, so neither singer's vibrato counts); measured on the user's
+                    // song: held notes were still 20 c+ from the reference's line in 15.6 % of their middle
+                    double refDrift = 0.0;
+                    if (m.decision == MatchDecision::tuned || m.decision == MatchDecision::inTune)
+                    {
+                        double rs = 0; int rn = 0;
+                        for (int q = std::max (k0 + in, k - half); q <= std::min (k1 - out, k + half); ++q)
+                        {
+                            const long rk = std::lround (refFrameAt (a, q));
+                            if (rk >= 0 && rk < (long) a.ref.frames.size() && a.ref.frames[(size_t) rk].voiced) { rs += a.ref.frames[(size_t) rk].cents + a.octaveCents; ++rn; }
+                        }
+                        if (rn >= half) refDrift = std::clamp (rs / rn - m.refCents, -100.0, 100.0) * s.amount;
+                    }
                     const double fade = std::min ({ 1.0, (k - (k0 + in)) / (double) ramp, ((k1 - out) - k) / (double) ramp });
-                    raw[(size_t) k] -= s.steady * fade * std::clamp (drift, -150.0, 150.0);
+                    raw[(size_t) k] -= s.steady * fade * std::clamp (drift - refDrift, -150.0, 150.0);
                 }
             }
         // 35 ms ramps where the shift changes (inside a note the shift is constant: the vibrato stays)

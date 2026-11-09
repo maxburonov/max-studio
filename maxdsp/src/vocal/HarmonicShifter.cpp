@@ -73,7 +73,7 @@ namespace maxdsp::vocal
 
         double envelopeAt (const Frame& fr, double hz)
         {
-            // the measured harmonics' levels, linear in log-amplitude between them (flat beyond the ends)
+            // the measured harmonics' levels between them (flat beyond the ends)
             const int H = (int) fr.amp.size();
             if (H == 0 || fr.f0 <= 0) return 0.0;
             const double pos = hz / fr.f0;
@@ -81,8 +81,10 @@ namespace maxdsp::vocal
             if (pos >= H) return fr.amp[(size_t) H - 1];
             const int i = (int) std::floor (pos);
             const double t = pos - i;
-            const double a = std::log (fr.amp[(size_t) i - 1] + 1e-12), b = std::log (fr.amp[(size_t) i] + 1e-12);
-            return std::exp (a + (b - a) * t);
+            // linear in power: the harmonics' levels are jagged (formant peaks, noise), and an average in log-amplitude
+            // loses energy (measured: -1 dB above 1 kHz at +30 c); in power the level is kept
+            const double a = fr.amp[(size_t) i - 1], b = fr.amp[(size_t) i];
+            return std::sqrt (a * a + (b * b - a * a) * t);
         }
 
         double hopValue (const std::vector<double>& v, size_t k) { return v.empty() ? 0.0 : v[std::min (k, v.size() - 1)]; }

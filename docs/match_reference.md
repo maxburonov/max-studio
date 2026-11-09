@@ -180,6 +180,28 @@ The harmonic model leaves −21.4 dB of the voiced input as residual: breath and
 
 **Time.** About 1–2 minutes for a 3.4-minute song on the server (2 cores). The user said that is fine (20:45).
 
+## Version 10 (2026-11-09 22:00)
+
+**What changed.**
+- **Follow the reference's slow line.** A note that follows the reference now follows its slow line too: the
+  reference's 200 ms average inside the note, relative to its centre. Steady takes the vocal's slow line onto it, so
+  neither singer's vibrato counts.
+- **Level fix in engine C.** The envelope between harmonics is now interpolated in power instead of log-amplitude. The
+  log-amplitude average lost about 1 dB above 1 kHz. With a ±30 c shift every band from 100 Hz to 8 kHz now stays
+  within −0.25…+0.63 dB of the input; 8–14 kHz is −0.5 dB.
+
+**Measured on the user's song.**
+
+| Measure | Before | Version 10 |
+|---|---|---|
+| Held notes' middle, 200 ms averages vs the reference, median | 10.8 c | 4.4 c |
+| Same, 90th percentile | 33.3 c | 18.0 c |
+| Same, share over 20 c | 27.8 % | 8.8 % |
+| Ornaments, median | 17.4 c | 6.0 c |
+| Frames over 40 c | 24.6 % | 16.8 % |
+| Notes over 20 c from where they belong | 127 | 22 |
+| New impulses | – | 2.3 per minute |
+
 ## Limits
 
 - **Synthetic training data.** Real singers will make cases the model has not seen. A wrong note sung by mistake

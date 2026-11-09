@@ -450,3 +450,4 @@
 234. [ ] (2026-11-09 21:08) Max SSL Bus: UAD SSL G Bus Compressor (Legacy) ni Plugin Lab'da har funksiyasini o'lchab, xarakterini 1:1 olish; dizayn shu ko'rinishda (foydalanuvchi: bu ko'rinish Waves va boshqalarda ham bor). Faqat UAD SSL xarakteri.
 235. [ ] (2026-11-09 21:10) Max A-Type: UAD A-Type Multiband Dynamic Enhancer (Excite/Expand/Air/Crush/Gated, Amount, Mix, SC Filter, IN/GR meter) - o'lchab o'z versiyamiz, dizayn 1:1.
 236. [ ] (2026-11-09 21:15) SSL Bus va A-Type: pluginlarning presetlarini ham olish (Plugin Lab: har preset qiymatlari), hammasi 1:1 ishlasin.
+237. [~] (2026-11-09 21:39; 22:00 v10) Match to Reference: build va Plugin Lab ketguncha reference'dan o'qib tozalashni yana takomillashtir - mukammal pitch editordek.
