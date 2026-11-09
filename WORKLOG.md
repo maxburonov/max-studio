@@ -1166,3 +1166,5 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-09 01:15: Kirish ekrani (splash) maketi yuborildi: design/splash_screen.png (A markazda logo + to'lqin, B chapda nom + trek bo'laklari); variant tanlovi kutilmoqda.
 - 2026-11-09 01:05: Foydalanuvchi: sozlamalar kamchiliklarini o'zing to'ldir; Komplete Kontrol integratsiyasini oxiriga yetkaz. 01:06: kirish ekraniga yangi dizayn (splash_screen.png bilan javob berildi).
 - 2026-11-09 01:30: Komplete Kontrol drayveri (src/KompleteKontrol.h, o'z kodimiz; protokol raqamlari ochiq manbadagi ReaKontrol (GPL-2.0) dan faqat fakt sifatida o'qildi, kod ko'chirilmadi). kktest 24 ok, selftest failed=0, clang syntax ok. design/settings_additions.png.
+- 2026-11-09 09:09: Foydalanuvchi: kirish ekranini yana o'zgartir - alohida M harfi kerak emas, 'max studio' texti yetarli.
+- 2026-11-09 09:15: design/splash_screen2.png (M belgisisiz, 4 variant A-D), startup_window.png'da ham M olib tashlandi; tanlov kutilmoqda.
