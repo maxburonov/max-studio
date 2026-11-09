@@ -1,0 +1,87 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="mock_common.css">
+<style>
+.page { padding:24px 28px 30px; width:860px; position:relative; }
+.col { width:268px; background:#1d1d1d; border:1px solid #2c2c31; border-radius:10px; overflow:hidden; font-size:11.5px; }
+.sec { color:#868686; font-weight:800; font-size:9.5px; letter-spacing:.6px; padding:9px 10px 5px; display:flex; align-items:center; gap:6px; }
+.sec .r { margin-left:auto; color:var(--t3); font-weight:700; letter-spacing:0; }
+.hdr { padding:9px 10px 7px; border-bottom:1px solid #2a2a2a; }
+.hdr b { font-size:13px; } .hdr small { color:var(--t3); margin-left:6px; }
+.mrow { display:flex; gap:4px; padding:6px 10px 8px; }
+.mrow span { flex:1; text-align:center; background:#2b2b2b; border-radius:4px; padding:3px 0; font-weight:800; font-size:10px; color:#bbb; }
+.plus { color:var(--blue); font-weight:800; font-size:11px; padding:6px 10px 8px; }
+/* variant A: compact slots */
+.slot { display:flex; align-items:center; height:24px; margin:0 8px 2px; padding:0 6px 0 0; background:#262628; border-radius:5px; overflow:hidden; }
+.slot .k { width:4px; align-self:stretch; margin-right:7px; }
+.slot .n { flex:1; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.slot .p { width:15px; height:15px; border-radius:50%; border:2px solid #00c853; position:relative; }
+.slot .p::after { content:""; position:absolute; left:4px; top:-3px; width:3px; height:7px; background:#00c853; border:2px solid #262628; border-top:0; }
+.slot.off { opacity:.45; } .slot.off .p { border-color:#6b6b72; } .slot.off .p::after { background:#6b6b72; }
+.slot.off .n { text-decoration:line-through; }
+.slot.pick { box-shadow:inset 0 0 0 1.5px var(--blue); }
+.slot .g { color:#5a5a60; margin-right:6px; font-size:10px; letter-spacing:-1px; }
+/* variant B: tiles in order */
+.grid { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:0 8px 4px; }
+.tile { height:38px; border-radius:6px; background:#262628; position:relative; padding:5px 16px 0 22px; overflow:hidden; }
+.tile .i { position:absolute; left:5px; top:5px; font-size:9px; font-weight:800; color:#8a8a92; }
+.tile .n { font-weight:700; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tile .c { font-size:9.5px; color:var(--t3); font-weight:700; }
+.tile .led { position:absolute; right:6px; top:7px; width:7px; height:7px; border-radius:50%; background:#00c853; box-shadow:0 0 6px #00c853; }
+.tile .bar { position:absolute; left:0; bottom:0; right:0; height:3px; }
+.tile.off { opacity:.4; } .tile.off .led { background:#55555c; box-shadow:none; }
+.flow { display:flex; align-items:center; gap:4px; padding:2px 10px 8px; color:var(--t3); font-size:10px; font-weight:700; }
+.flow i { flex:1; height:2px; background:linear-gradient(90deg,#1f6bff,#e0249f,#00c853); border-radius:1px; }
+/* the strip without plugins */
+.strip { border-top:1px solid #2a2a2a; padding:6px 10px 10px; background:#1b1b1d; }
+.io { display:flex; flex-direction:column; gap:4px; margin-bottom:8px; }
+.io div { background:#2b2b2b; border-radius:4px; padding:3px 8px; font-size:10.5px; color:#cfcfcf; display:flex; justify-content:space-between; }
+.fad { display:flex; gap:14px; height:168px; align-items:flex-end; justify-content:center; padding-top:8px; position:relative; }
+.scale { display:flex; flex-direction:column; justify-content:space-between; height:150px; color:#777; font-size:9px; text-align:right; }
+.track { width:6px; height:150px; background:#121214; border-radius:3px; position:relative; }
+.cap2 { position:absolute; left:-11px; width:28px; height:16px; border-radius:3px; background:linear-gradient(#e8e8ec,#a8a8b0); top:40px; box-shadow:0 2px 4px rgba(0,0,0,.6); }
+.meter { width:7px; height:150px; background:#121214; border-radius:2px; position:relative; overflow:hidden; }
+.meter i { position:absolute; left:0; right:0; bottom:0; height:62%; background:linear-gradient(0deg,#00c853 70%,#ff5a1f 88%,#ff3d2e); }
+.foot { display:flex; gap:4px; margin-top:8px; } .foot span { flex:1; text-align:center; background:#2b2b2b; border-radius:4px; padding:3px 0; font-weight:800; font-size:10px; }
+.right { position:absolute; left:330px; top:84px; width:500px; }
+.n2 { background:#fff; color:#111; border-radius:8px; padding:9px 11px; margin-bottom:12px; font-size:12px; line-height:1.42; font-weight:600; }
+.n2 b { color:var(--pink); margin-right:4px; }
+</style></head><body><div class="page" id="page"></div>
+<script>
+const V = (location.hash || '#A').slice(1);
+const chain = [
+ ['RDeEsser Stereo','clean',1],['Xpitch','pitch',1],['Auto-Tune Vocal EQ','pitch',1],['Curves AQ Stereo','tone',1],
+ ['UADx LA-2A Gray','dyn',0],['Retro Sta-Level','dyn',1],['soothe2','clean',1],['Supercharger GT','dyn',0],
+ ['BodyLift','tone',1],['UADx Pultec EQP-1A','tone',1],['Fresh Air','tone',1],['Gem Dopamine','colour',1],
+ ['L2 Stereo','dyn',1],['Sibilance Stereo','clean',1],['Auto-Tune Vocal EQ 2','pitch',1]];
+const kc = { clean:'#00b8d4', pitch:'#7c3aed', tone:'#1f6bff', dyn:'#ff3d2e', colour:'#e0249f' };
+const kn = { clean:'Clean', pitch:'Pitch', tone:'EQ / tone', dyn:'Dynamics', colour:'Colour' };
+let h = '';
+h += `<p class="title">Inspector: the plug-in chain, variant ${V} ${V=='A'?'- compact rows':'- tiles in order'}</p>`;
+h += `<p class="cap">The plug-ins are listed once, in the chain at the top; the channel strip under it has no plug-in slots any more (only input, output, automation, fader).</p>`;
+h += `<div class="col"><div class="hdr"><b>Lead Vox</b><small>Audio track</small></div><div class="mrow"><span>M</span><span>S</span><span>R</span><span>&Oslash;</span><span>Auto</span></div>`;
+const on = chain.filter(c=>c[2]).length;
+h += `<div class="sec">VOCAL CHAIN<span class="r">${chain.length} &middot; ${chain.length-on} off</span></div>`;
+if (V=='A') {
+  chain.forEach((c,i)=>{ h += `<div class="slot ${c[2]?'':'off'} ${i==3?"pick":""}"><span class="k" style="background:${kc[c[1]]}"></span><span class="g">&#8942;&#8942;</span><span class="n">${c[0]}</span><span class="p"></span></div>`; });
+  h += `<div class="plus">+ Add plug-in</div>`;
+} else {
+  h += `<div class="flow">IN<i></i>OUT</div><div class="grid">`;
+  chain.forEach((c,i)=>{ h += `<div class="tile ${c[2]?'':'off'}"><span class="i">${i+1}</span><div class="n">${c[0]}</div><div class="c">${kn[c[1]]}</div><span class="led"></span><span class="bar" style="background:${kc[c[1]]}"></span></div>`; });
+  h += `<div class="tile" style="border:1px dashed #44444a;background:transparent;padding-left:9px"><div class="n" style="color:var(--blue)">+ Add</div><div class="c">plug-in</div></div></div>`;
+}
+h += `<div class="sec">SENDS</div><div class="slot" style="margin-bottom:8px"><span class="k" style="background:#00bfa5"></span><span class="n">&nbsp;Aux 2 &middot; Verb</span><span style="color:var(--t3);font-weight:700;margin-right:4px">-6.0 dB</span></div>`;
+h += `<div class="strip"><div class="io"><div><span>Input</span><span>No input</span></div><div><span>Output</span><span>Master</span></div><div><span>Automation</span><span>Read</span></div></div>`;
+h += `<div class="fad"><div class="scale"><span>+6</span><span>0</span><span>-6</span><span>-12</span><span>-24</span><span>-40</span><span>-60</span></div><div class="track"><span class="cap2"></span></div><div class="meter"><i></i></div><div class="meter"><i style="height:58%"></i></div></div>`;
+h += `<div class="foot"><span>-0.0</span><span style="color:#00c853">-8.4</span></div><div class="foot"><span>M</span><span>S</span></div></div></div>`;
+const notes = V=='A' ? [
+  'Every plug-in is one thin row (24 px instead of 44): 15 plug-ins fit without scrolling. Click = open, drag the &#8942;&#8942; handle = reorder, right-click = bypass / replace / remove.',
+  'The colour stripe says what it does (cyan clean-up, violet pitch, blue EQ, red dynamics, pink colour). The power button switches it on / off; an off plug-in is dimmed and crossed out.',
+  'The channel strip under the chain no longer repeats the plug-ins (the "Audio FX" slots are gone): only input, output, automation, fader and meters, so the fader gets the room.'
+] : [
+  'The chain as numbered tiles in two columns, in the order the sound goes through them (1 &rarr; 15): the whole chain is visible at a glance, like a pedal board.',
+  'Each tile: its number, name, what it does (and that colour on its edge), a green light when it is on. Click = open, drag a tile to reorder, right-click = bypass / replace / remove.',
+  'The channel strip under the chain no longer repeats the plug-ins (the "Audio FX" slots are gone): only input, output, automation, fader and meters.'
+];
+h += `<div class="right">` + notes.map((n,i)=>`<div class="n2"><b>${i+1}</b>${n}</div>`).join('') + `</div>`;
+document.getElementById('page').innerHTML = h;
+</script></body></html>

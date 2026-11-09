@@ -96,14 +96,22 @@ namespace
                 double vstart = std::max (vs, t * tempo + 0.05 + N (0.035));
                 const double vdur = std::max (0.12, dur * tempo * U (0.9, 1.05));
                 auto add = [&] (double start, double d, double cents, int truth, double target, double vib) {
+                    if (d > 0.18 && U (0, 1) < 0.35)
+                    {
+                        SynthNote sc; sc.start = start; sc.duration = 0.04; sc.cents = cents - U (100, 300); sc.vowel = r.vowel;
+                        p.vocal.notes.push_back (sc);
+                        p.truth.push_back (truth); p.target.push_back (target); p.refStart.push_back (r.start + (start - vstart) / tempo); p.refCentreTrue.push_back (refC);
+                        start += 0.04; d -= 0.04;
+                    }
                     SynthNote v;
                     v.start = start; v.duration = d; v.cents = cents; v.vowel = r.vowel;
                     v.vibratoDepth = vib; v.vibratoRate = U (4.8, 6.8);
                     v.glideIn = (! p.vocal.notes.empty() && start - (p.vocal.notes.back().start + p.vocal.notes.back().duration) < 0.02) ? U (0.02, 0.07) : 0.0;
+                    if (! p.vocal.notes.empty() && p.vocal.notes.back().duration == 0.04 && std::abs (p.vocal.notes.back().start + 0.04 - start) < 1e-9) v.glideIn = 0.035;
                     p.vocal.notes.push_back (v);
                     p.truth.push_back (truth); p.target.push_back (target); p.refStart.push_back (r.start + (start - vstart) / tempo); p.refCentreTrue.push_back (refC);
                 };
-                const double vib = vdur >= 0.45 ? U (0, 45) : 0.0;
+                const double vib = vdur >= 0.4 ? U (0, 70) : 0.0;
                 const double x = U (0, 1);
                 if (harmonyPhrase)
                 {
@@ -131,7 +139,14 @@ namespace
                     static const int runShape[5] = { 1, 0, -1, 0, 1 };
                     for (int q = 0; q < m; ++q)
                     {
-                        const double c = degreeCents (deg + runShape[(q + (int) seed) % 5] * (q % 2 == 0 ? 1 : 1)) + octave + N (6);
+                        const int step = runShape[(q + (int) seed) % 5];
+                        if (step == 0)
+                        {
+                            // a run's note on the reference's own note is that note: sung off, it is a mistake
+                            add (vstart + q * each, each * 0.95, refC + N (25), mistake, refC, 0.0);
+                            continue;
+                        }
+                        const double c = degreeCents (deg + step) + octave + N (6);
                         add (vstart + q * each, each * 0.95, c, onPurpose, c, 0.0);
                     }
                 }
@@ -195,6 +210,52 @@ int main (int argc, char** argv)
         for (auto& n : a.notes)
             std::printf ("%6.2f-%6.2f  %-8s  user %8.1f ref %8.1f -> %8.1f  p=(%.2f %.2f %.2f)\n", n.note.start, n.note.end,
                          decisionName (n.decision), n.userCents, n.refCents, n.targetCents, n.prob[0], n.prob[1], n.prob[2]);
+        return 0;
+    }
+    if (mode == "real")      // vocalmatch_gen real <vocal.wav> <reference.wav> <outdir>: a real pair, both from the same start
+    {
+        Signal v, r;
+        std::string err;
+        if (! readWav (argv[2], v, -1, &err) || ! readWav (argv[3], r, -1, &err)) { std::fprintf (stderr, "read: %s\n", err.c_str()); return 1; }
+        const std::string dir = argc > 4 ? argv[4] : ".";
+        auto a = analyseMatch (v, r, [] (double x) { std::fprintf (stderr, "\r%3d %%", (int) (x * 100)); return true; });
+        std::fprintf (stderr, "\n");
+        a.refStartInVocal = 0.0;
+        MatchSettings s;
+        decideMatch (a, s);
+        std::printf ("key %s, tuning %+.1f c, octave %+.0f, align cost %.3f, notes %zu\n", a.keyName().c_str(), a.tuningCents, a.octaveCents, a.alignCost, a.notes.size());
+        std::ofstream csv (dir + "/notes.csv");
+        csv << "start,end,decision,user,ref,off,target,p_mistake,p_own,p_harmony,ref_voiced,ref_notes";
+        for (int i = 0; i < NoteFeatures::count; ++i) csv << "," << NoteFeatures::name (i);
+        csv << "\n";
+        for (auto& n : a.notes)
+        {
+            csv << n.note.start << "," << n.note.end << "," << decisionName (n.decision) << "," << n.userCents << "," << n.refCents << "," << (n.userCents - n.refCents)
+                << "," << n.targetCents << "," << n.prob[0] << "," << n.prob[1] << "," << n.prob[2] << "," << n.refVoiced << "," << n.refNotes;
+            for (double x : n.features.v) csv << "," << x;
+            csv << "\n";
+        }
+        {
+            std::ofstream fr (dir + "/frames.csv");
+            fr << "t,user,ref\n";
+            for (size_t k = 0; k < a.user.frames.size(); k += 2)
+            {
+                const long rk = std::lround (a.refFrameOfUser[k]);
+                const bool rv = rk >= 0 && rk < (long) a.ref.frames.size() && a.ref.frames[(size_t) rk].voiced;
+                fr << k * a.user.hopSeconds << "," << (a.user.frames[k].voiced ? a.user.frames[k].cents : 0.0) << "," << (rv ? a.ref.frames[(size_t) rk].cents + a.octaveCents : 0.0) << "\n";
+            }
+        }
+        for (int timing : { 0, 1 })
+        {
+            s.timing = timing;
+            // every channel of the file (as the app does), the mono mix as the guide
+            std::vector<Signal> chans;
+            for (int ch = 0; ch < 2; ++ch) { Signal c; if (readWav (argv[2], c, ch, nullptr)) chans.push_back (c); }
+            if (chans.empty()) chans.push_back (v);
+            const auto out = renderMatchChannels (v, chans, a, s);
+            const std::string name = dir + (timing ? "/matched_timing_gentle" : "/matched");
+            for (size_t ch = 0; ch < out.size(); ++ch) writeWav (name + (out.size() > 1 ? (ch == 0 ? "_L" : "_R") : "") + ".wav", out[ch], 24);
+        }
         return 0;
     }
     if (mode == "path")

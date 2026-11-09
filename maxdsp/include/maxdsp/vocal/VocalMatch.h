@@ -31,10 +31,14 @@ namespace maxdsp::vocal
 
     struct MatchSettings
     {
-        double amount = 0.8;            // 0..1: how far toward the target centre (1 = onto it)
+        double amount = 1.0;            // 0..1: how far toward the target centre (1 = onto it; user 2026-11-09: clean, no falsh)
         double ownWay = 0.5;            // 0..1: how easily a difference counts as "on purpose" (higher = keeps more)
         double inTuneCents = 8.0;       // closer than this already counts as in tune
         bool tuneHarmonies = true;      // a harmony line is tuned to the key (off: kept like any other own note)
+        bool tuneOwnNotes = true;       // a note sung another way on purpose keeps its note but is put in tune (the
+                                        // nearest semitone in the reference's tuning): no falsh anywhere
+        double steady = 0.6;            // 0..1: the slow wander inside a note (sagging, drifting) taken out; the vibrato
+                                        // and the note's way in (scoop) and out stay
         bool keepFormants = true;       // the voice keeps its colour (off: the formants move with the pitch)
         int timing = 0;                 // note starts toward the reference's: 0 = off, 1 = gentle (half way), 2 = tight
     };
@@ -53,6 +57,7 @@ namespace maxdsp::vocal
         double userCents = 0.0;         // the note's centre
         double refCents = 0.0;          // the reference's centre over the same (lined up) time, in the vocal's octave
         double harmonyCents = 0.0;      // the nearest note of the key (what a harmony note is tuned to)
+        double ownCents = 0.0;          // the nearest semitone in the reference's tuning (what an own note is tuned to)
         double refVoiced = 0.0;         // share of the lined-up time where the reference sings
         int refNotes = 0;               // how many reference notes the lined-up time covers
         NoteFeatures features;

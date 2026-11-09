@@ -68,7 +68,8 @@ namespace MatchRef
             };
             slider (howFar, settings.amount);
             slider (ownWay, settings.ownWay);
-            harmonies.setButtonText ("Tune them to the key");
+            slider (steady, settings.steady);
+            harmonies.setButtonText ("Put them in tune");
             harmonies.setToggleState (settings.tuneHarmonies, dontSendNotification);
             harmonies.onClick = [this] { settingsChanged(); };
             formants.setButtonText ("Keep the formants");
@@ -97,7 +98,7 @@ namespace MatchRef
             listenOrig.onClick = [this] { listen (false); };
             listenMatched.onClick = [this] { listen (true); };
             renderBtn.onClick = [this] { renderTake(); };
-            setSize (1100, 640);
+            setSize (1240, 660);
             enableButtons();
             firstChoice = preselect;
         }
@@ -148,7 +149,7 @@ namespace MatchRef
         std::thread worker;
         String stats, message;
         ComboBox refBox;
-        Slider howFar, ownWay;
+        Slider howFar, ownWay, steady;
         ToggleButton harmonies, formants;
         std::array<TextButton, 3> timingBtn;
         TextButton listenOrig, listenMatched, renderBtn;
@@ -273,6 +274,8 @@ namespace MatchRef
             settings.amount = howFar.getValue();
             settings.ownWay = ownWay.getValue();
             settings.tuneHarmonies = harmonies.getToggleState();
+            settings.tuneOwnNotes = harmonies.getToggleState();
+            settings.steady = steady.getValue();
             settings.keepFormants = formants.getToggleState();
             for (int i = 0; i < 3; ++i) if (timingBtn[(size_t) i].getToggleState()) settings.timing = i;
             if (hasResult() && ! an.timingAvailable()) settings.timing = 0;
@@ -507,24 +510,26 @@ namespace MatchRef
             };
             key (Colour (0xff3d3d46), "reference");
             key (decisionColour (mv::MatchDecision::tuned), "tuned toward the reference");
-            key (decisionColour (mv::MatchDecision::kept), "kept: sung your own way");
+            key (decisionColour (mv::MatchDecision::kept), "your own note: kept, put in tune");
             key (decisionColour (mv::MatchDecision::harmony), "harmony line: tuned to the key");
             key (decisionColour (mv::MatchDecision::inTune), "already in tune");
             g.setColour (p.text3);
             g.drawText ("Click a note to switch tuned / kept", lg, Justification::right);
 
             // the control cards
-            const char* titles[5] = { "HOW FAR", "YOUR OWN WAY", "TIMING", "HARMONY LINES", "VOICE" };
-            const String values[5] = { String (roundToInt (howFar.getValue() * 100)) + " %",
+            const char* titles[6] = { "HOW FAR", "STEADY", "YOUR OWN WAY", "TIMING", "OWN NOTES, HARMONY", "VOICE" };
+            const String values[6] = { String (roundToInt (howFar.getValue() * 100)) + " %",
+                                       String (roundToInt (steady.getValue() * 100)) + " %",
                                        ownWay.getValue() < 0.34 ? "Strict: tune most notes" : ownWay.getValue() > 0.66 ? "Loose: keep what differs" : "Balanced",
                                        "", "", "" };
-            const String helps[5] = { "Toward the reference note's centre (100 % = onto it; the vibrato and slides stay yours)",
-                                      "How readily a difference counts as sung on purpose and is kept",
+            const String helps[6] = { "Onto the reference note's centre (100 % = onto it; the vibrato stays yours)",
+                                      "The slow wander inside a note taken out (sagging, drifting); vibrato and scoops stay",
+                                      "How readily a difference counts as sung on purpose (its note stays, in tune)",
                                       hasResult() && ! an.timingAvailable() ? String ("Only with a reference track of this project (a file has no common timeline)")
                                                                             : String ("Note starts toward the reference's (gentle: half way; off: only the pitch)"),
-                                      "A phrase sung as a harmony is tuned to the key, not pulled onto the melody",
+                                      "Notes sung your own way go to their nearest note; a harmony line to the key",
                                       "The voice keeps its own colour when a note moves" };
-            for (int i = 0; i < 5; ++i)
+            for (int i = 0; i < 6; ++i)
             {
                 auto r = cardR (i);
                 box (r);
@@ -587,7 +592,8 @@ namespace MatchRef
                 String label;
                 if (n.decision == mv::MatchDecision::tuned)
                     label = String (roundToInt (n.userCents - n.refCents)) + "c " + String (CharPointer_UTF8 ("\xe2\x86\x92 ")) + String (roundToInt (n.targetCents - n.refCents)) + "c";
-                else if (n.decision == mv::MatchDecision::kept) label = n.userChoice ? "kept (you)" : n.note.end - n.note.start < 0.2 ? "run, kept" : "own note, kept";
+                else if (n.decision == mv::MatchDecision::kept)
+                    label = n.userChoice ? "kept (you)" : std::abs (n.shiftCents()) >= 1.0 ? "own note, in tune" : n.note.end - n.note.start < 0.2 ? "run, kept" : "own note, kept";
                 else if (n.decision == mv::MatchDecision::harmony) label = "harmony";
                 if (label.isNotEmpty() && xOf (n.note.end) - xOf (n.note.start) > 26)
                 {
@@ -620,7 +626,7 @@ namespace MatchRef
 
         Rectangle<int> cardR (int i) const
         {
-            const int gap = 12, w = (ctrlR.getWidth() - 4 * gap) / 5;
+            const int gap = 10, w = (ctrlR.getWidth() - 5 * gap) / 6;
             return { ctrlR.getX() + i * (w + gap), ctrlR.getY(), w, ctrlR.getHeight() };
         }
 
@@ -639,21 +645,22 @@ namespace MatchRef
             r.removeFromBottom (6);
             legendR = r.removeFromBottom (30);
             laneR = r;
-            for (int i = 0; i < 5; ++i)
+            for (int i = 0; i < 6; ++i)
             {
                 auto in = cardR (i).reduced (12, 9);
                 in.removeFromTop (30);
                 auto row = in.removeFromTop (22);
                 if (i == 0) howFar.setBounds (row);
-                if (i == 1) ownWay.setBounds (row);
-                if (i == 2)
+                if (i == 1) steady.setBounds (row);
+                if (i == 2) ownWay.setBounds (row);
+                if (i == 3)
                 {
                     auto seg = row.withWidth (std::min (row.getWidth(), 186));
                     const int bw = seg.getWidth() / 3;
                     for (int k = 0; k < 3; ++k) timingBtn[(size_t) k].setBounds (seg.removeFromLeft (k < 2 ? bw : seg.getWidth()));
                 }
-                if (i == 3) harmonies.setBounds (row);
-                if (i == 4) formants.setBounds (row);
+                if (i == 4) harmonies.setBounds (row);
+                if (i == 5) formants.setBounds (row);
             }
             auto f = footR.reduced (18, 13);
             renderBtn.setBounds (f.removeFromRight (190));

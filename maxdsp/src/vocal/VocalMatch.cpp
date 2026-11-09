@@ -381,10 +381,13 @@ namespace maxdsp::vocal
         f.v[7] = clip (n.refNotes - 1.0, 4.0);
         f.v[8] = clip (n.note.end - n.note.start, 2.0);
         {
-            double s = 0; int c = 0;
-            for (int k = n.note.firstFrame; k <= n.note.lastFrame; ++k)
-                if (a.user.frames[(size_t) k].voiced) { const double x = a.user.frames[(size_t) k].cents - n.userCents; s += x * x; ++c; }
-            f.v[9] = clip (std::sqrt (s / std::max (1, c)) / 100.0, 3.0);
+            // how unsteady the note's middle is: the median distance from its centre (scoops, slides and a stray
+            // octave of the tracker at the edges do not count; real voices measured 2026-11-09)
+            std::vector<double> d;
+            const int len = n.note.lastFrame - n.note.firstFrame + 1;
+            for (int k = n.note.firstFrame + len / 5; k <= n.note.lastFrame - len / 5; ++k)
+                if (a.user.frames[(size_t) k].voiced) d.push_back (std::abs (a.user.frames[(size_t) k].cents - n.userCents));
+            f.v[9] = clip (median (d) / 100.0, 1.0);
         }
         f.v[10] = n.refVoiced;
         return f;
@@ -475,6 +478,15 @@ namespace maxdsp::vocal
             MatchNote m;
             m.note = n;
             m.userCents = n.centreCents;
+            {
+                // the centre of the note's sustain (its middle 60 %): the way in (a scoop) and out pull the whole-note
+                // median off by 10..20 c on a real voice (measured on the user's song, 2026-11-09)
+                std::vector<double> mid;
+                const int len = n.lastFrame - n.firstFrame + 1;
+                for (int k = n.firstFrame + len / 5; k <= n.lastFrame - len / 5; ++k)
+                    if (a.user.frames[(size_t) k].voiced) mid.push_back (a.user.frames[(size_t) k].cents);
+                if (mid.size() >= 4) m.userCents = median (mid);
+            }
             const int len = n.lastFrame - n.firstFrame + 1;
             const int k0 = n.firstFrame + len / 5, k1 = n.lastFrame - len / 5;     // the middle: leave the way in / out
             std::vector<double> rc;
@@ -492,6 +504,7 @@ namespace maxdsp::vocal
             for (auto& rn : refNotes)
                 if (rn.lastFrame >= rlo && rn.firstFrame <= rhi) ++m.refNotes;
             m.harmonyCents = nearestScaleCents (a, m.userCents) * 100.0 + a.tuningCents;
+            m.ownCents = std::round ((m.userCents - a.tuningCents) / 100.0) * 100.0 + a.tuningCents;
             a.notes.push_back (m);
         }
         for (int i = 0; i < (int) a.notes.size(); ++i)
@@ -515,6 +528,11 @@ namespace maxdsp::vocal
             {
                 case MatchDecision::tuned: m.targetCents = m.userCents + s.amount * (m.refCents - m.userCents); break;
                 case MatchDecision::harmony: m.targetCents = m.userCents + s.amount * (m.harmonyCents - m.userCents); break;
+                case MatchDecision::kept:
+                    // sung another way on purpose: that note stays, in tune (a note kept by hand stays as sung)
+                    m.targetCents = (s.tuneOwnNotes && ! m.userChoice && std::abs (m.ownCents - m.userCents) >= s.inTuneCents)
+                                  ? m.userCents + s.amount * (m.ownCents - m.userCents) : m.userCents;
+                    break;
                 default: m.targetCents = m.userCents; break;
             }
         }
@@ -531,8 +549,16 @@ namespace maxdsp::vocal
             else
             {
                 const double pm = m.prob[0], po = m.prob[1] * w, ph = m.prob[2] * w;
-                if (pm >= po && pm >= ph)
-                    m.decision = std::abs (m.refCents - m.userCents) < s.inTuneCents ? MatchDecision::inTune : MatchDecision::tuned;
+                // a slip of the voice is small: further than this from the reference's note is never "fixed" on its
+                // own (1.5 semitones at Balanced, 2.5 at Strict, 0.5 at Loose); a blip under 80 ms (a scoop, a slide,
+                // a tracker's stray frame) moves at most a semitone (both measured on the user's song, 2026-11-09)
+                const double off = std::abs (m.refCents - m.userCents);
+                const double limit = 150.0 + (0.5 - s.ownWay) * 200.0;
+                const bool blip = m.note.end - m.note.start < 0.08;
+                if (pm >= po && pm >= ph && (off > limit || (blip && off > 100.0)))
+                    m.decision = MatchDecision::kept;
+                else if (pm >= po && pm >= ph)
+                    m.decision = off < s.inTuneCents ? MatchDecision::inTune : MatchDecision::tuned;
                 else if (ph > po && s.tuneHarmonies)
                     m.decision = MatchDecision::harmony;
                 else
@@ -562,6 +588,27 @@ namespace maxdsp::vocal
         std::vector<double> raw (n, 0.0);
         for (auto& m : a.notes)
             for (int k = m.note.firstFrame; k <= m.note.lastFrame && k < (int) n; ++k) raw[(size_t) k] = m.shiftCents();
+        // Steady: the note's slow wander (a 200 ms average of its curve minus its centre - one vibrato cycle and more,
+        // so the vibrato stays) taken out, after the first 60 ms (the way in) and before the last 40 ms (the way out)
+        if (s.steady > 0.0)
+            for (auto& m : a.notes)
+            {
+                if (m.decision == MatchDecision::noReference || (m.userChoice && m.decision == MatchDecision::kept)) continue;
+                const int k0 = m.note.firstFrame, k1 = std::min (m.note.lastFrame, (int) n - 1);
+                const int in = (int) std::lround (0.06 / e.hopSeconds), out = (int) std::lround (0.04 / e.hopSeconds);
+                const int half = (int) std::lround (0.1 / e.hopSeconds), ramp = (int) std::lround (0.03 / e.hopSeconds);
+                if (k1 - k0 < in + out + 2 * ramp) continue;
+                for (int k = k0 + in; k <= k1 - out; ++k)
+                {
+                    double sum = 0; int c = 0;
+                    for (int q = std::max (k0 + in, k - half); q <= std::min (k1 - out, k + half); ++q)
+                        if (a.user.frames[(size_t) q].voiced) { sum += a.user.frames[(size_t) q].cents; ++c; }
+                    if (c < half) continue;
+                    const double drift = sum / c - m.userCents;
+                    const double fade = std::min ({ 1.0, (k - (k0 + in)) / (double) ramp, ((k1 - out) - k) / (double) ramp });
+                    raw[(size_t) k] -= s.steady * fade * std::clamp (drift, -150.0, 150.0);
+                }
+            }
         // 35 ms ramps where the shift changes (inside a note the shift is constant: the vibrato stays)
         const int half = 3;
         e.shiftCents.assign (n, 0.0);

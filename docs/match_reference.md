@@ -111,6 +111,37 @@ compared with the reference note's true start:
 With the tempo also ±10 % (the singer drifts by up to 1.5 s), Tight goes from 366 ms to 168 ms; the 300 ms cap stops
 it. The errors include the onset detection itself.
 
+## The user's song (2026-11-09, references.wav + vocal.wav, 204.6 s)
+
+**What the first run got wrong.** The first model (synthetic training only) left 133 of 284 notes "kept". On a real
+voice the scoops and slides made notes look unsteady (wobble up to 3.0). Also, notes of a run that sat on the
+reference's own note had been taught as "on purpose".
+
+**Fixes.**
+- **Wobble feature.** It is now the median distance of the note's middle 60 % from its centre.
+- **Synthetic singers.** They now get scoops and more vibrato, and a run's note on the reference's note is a mistake.
+  Model 3 is held out at 94.9 %.
+- **Note centre.** It is the sustain's centre (its middle 60 %), not the whole-note median, which scoops pulled
+  10–20 c off.
+- **Size limit for a slip.** A slip is moved only when it is within 1.5 semitones (Balanced). A blip under 80 ms
+  moves at most a semitone.
+- **Own notes.** Notes kept as sung on purpose are now put on their nearest semitone, in the reference's tuning.
+- **Steady (60 %).** It takes out the slow wander inside a note: the 200 ms average, after the first 60 ms and
+  before the last 40 ms.
+- **How far.** The default is now 100 %.
+
+**Result.** 166 notes tuned, 49 in tune, 59 kept (own note, in tune), 10 without a reference.
+
+**Measured.** Both files were tracked the same way (pYIN + MaxF0, middle 60 % of each note), 273 notes:
+
+| | before | after |
+|---|---|---|
+| median distance from where the note belongs | 19.5 c | 3.8 c |
+| notes more than 20 c off | 132 | 28 |
+| slow wander, notes over 0.4 s (spread of the 200 ms average) | 21.1 c | 14.0 c |
+
+Most of the 28 are blips under 0.1 s.
+
 ## Limits
 
 - **Synthetic training data.** Real singers will make cases the model has not seen. A wrong note sung by mistake

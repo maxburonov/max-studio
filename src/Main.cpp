@@ -2240,7 +2240,7 @@ public:
                             std::sort (c.begin(), c.end());
                             before += std::abs (n.userCents - n.refCents); after += std::abs (c[c.size() / 2] - n.refCents); ++cnt;
                         }
-                        std::cout << "MATCHREF tuned notes: " << cnt << ", before " << String (before / jmax (1, cnt), 1) << " c off, after (80 %, measured in the new file) "
+                        std::cout << "MATCHREF tuned notes: " << cnt << ", before " << String (before / jmax (1, cnt), 1) << " c off, after (100 %, measured in the new file) "
                                   << String (after / jmax (1, cnt), 1) << " c off" << std::endl;
                         check (cnt > 0 && after < before * 0.4, "the tuned notes moved toward the reference");
                     }

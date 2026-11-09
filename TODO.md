@@ -439,3 +439,8 @@
 226. [x] (2026-11-09 17:42) Match to Reference'ni to'liq tugatish: Timing (nota boshlarini reference'ga surish), qolgan cheklovlar. Keyin foydalanuvchi reference + falsh ovoz yuboradi -> haqiqiy ovozda o'lchov va modelni moslash. 18:40 Timing tayyor (Tight: 78 -> 27 ms). Kutilmoqda: foydalanuvchining reference + falsh ovozi.
 
 227. [x] (2026-11-09 18:50) Startup oynasi turganda DAW asosiy oynasi ko'rinmasin; loyiha tanlangach DAW shu loyiha bilan ochilsin.
+
+228. [x] (2026-11-09 19:15) Match to Reference: falshsiz toza natija - kept notalar ham notaga, nota ichidagi drift to'g'rilansin, haqiqiy ovozda o'lchab yuborish.
+
+229. [ ] (2026-11-09 19:19; 19:32 A varianti tanlandi) Inspektor: mixer paneldagi (pastki strip) pluginlarni olib tashlash, tepadagi VOCAL CHAIN uchun boshqa ko'rinish - 2 xil PNG, bittasi tanlanadi.
+230. [ ] (2026-11-09 19:32) Savol: Item tanlanganda inspektorda nima chiqadi -> javob + ko'rsatish.

@@ -157,7 +157,7 @@ TEST_CASE ("match: timing - late note starts move to the reference's, the length
     const auto rs = synthesize (r), vs = synthesize (v);
     auto a = analyseMatch (vs, rs);
     a.refStartInVocal = 0.0;
-    MatchSettings s; s.amount = 0.0;          // timing only
+    MatchSettings s; s.amount = 0.0; s.steady = 0.0; s.tuneOwnNotes = false;   // timing only
     s.timing = 0;
     CHECK (renderMatch (vs, a, s).samples == vs.samples);     // off: the input bit for bit
     s.timing = 2;
