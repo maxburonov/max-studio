@@ -1,0 +1,317 @@
+// Match to Reference: synthetic singer pairs with known answers, for training the note model and measuring.
+//   vocalmatch_gen train <firstSeed> <count> <out.csv>   features + the true class of every analysed note
+//   vocalmatch_gen eval  <firstSeed> <count> <out.json>  decisions, pitch before / after the render, alignment
+//   vocalmatch_gen wav   <seed> <dir>                    reference.wav, vocal.wav, matched.wav (listening)
+//
+// A pair: a reference singer sings a melody in a key (its own tuning, A4 = 440 +-20 cents, light vibrato); the vocal
+// is another voice (other formants, tilt, maybe an octave away) singing the same words, with looser timing and
+// another tempo (+-10 %), and per note one of:
+//   mistake   - the reference's note, sung 10..90 cents off (or in tune)           -> should go to the reference
+//   on purpose- another note of the key held steadily, or a run of quick notes       -> should stay
+//   harmony   - a whole phrase a third / fifth away in the key (+ small mistakes)   -> should go to the key's note
+#include "maxdsp/vocal/PYin.h"
+#include "maxdsp/vocal/Synth.h"
+#include "maxdsp/vocal/Units.h"
+#include "maxdsp/vocal/VocalMatch.h"
+#include "maxdsp/vocal/WavIO.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <random>
+#include <string>
+
+using namespace maxdsp::vocal;
+
+namespace
+{
+    enum Truth { mistake = 0, onPurpose = 1, harmony = 2 };
+
+    struct Pair
+    {
+        SynthScore ref, vocal;
+        std::vector<int> truth;            // per vocal synth note
+        std::vector<double> target;        // per vocal synth note: where its centre should end up (cents)
+        std::vector<double> refStart;      // per vocal synth note: the reference note's start (alignment check)
+        std::vector<double> refCentreTrue; // per vocal synth note: the reference note in the vocal's octave
+    };
+
+    Pair makePair (uint32_t seed)
+    {
+        std::mt19937 rng (seed * 7919u + 13u);
+        auto U = [&] (double a, double b) { return std::uniform_real_distribution<double> (a, b) (rng); };
+        auto N = [&] (double s) { return std::normal_distribution<double> (0.0, s) (rng); };
+        auto I = [&] (int a, int b) { return std::uniform_int_distribution<int> (a, b) (rng); };
+        Pair p;
+        const int root = I (0, 11);
+        const bool minor = U (0, 1) < 0.4;
+        static const int majS[7] = { 0, 2, 4, 5, 7, 9, 11 }, minS[7] = { 0, 2, 3, 5, 7, 8, 10 };
+        const int* steps = minor ? minS : majS;
+        const double tuning = U (-20, 20);
+        const bool refHigh = U (0, 1) < 0.5;
+        const int rootMidi = (refHigh ? 57 : 45) + root - (root >= 6 ? 12 : 0);   // female root A3..G#4, male an octave lower
+        auto degreeCents = [&] (int deg) {
+            const int o = (int) std::floor (deg / 7.0), d = deg - o * 7;
+            return (rootMidi + 12 * o + steps[d]) * 100.0 + tuning;
+        };
+        const double octave = U (0, 1) < 0.7 ? 0.0 : (refHigh ? -1200.0 : 1200.0);
+        const double tempo = U (0.9, 1.1);
+        p.ref.sampleRate = p.vocal.sampleRate = 44100.0;
+        p.ref.seed = seed; p.vocal.seed = seed + 99991u;
+        p.ref.noiseDb = -62; p.vocal.noiseDb = U (-62, -50);
+        p.ref.breathDb = -50; p.vocal.breathDb = -48;
+        p.ref.formantShift = refHigh ? 1.12 : 0.95;
+        p.vocal.formantShift = (refHigh ? 1.12 : 0.95) * (octave < 0 ? 0.88 : octave > 0 ? 1.12 : U (0.9, 1.1));
+        p.ref.tilt = 0.9; p.vocal.tilt = U (0.7, 1.15);
+        p.ref.name = "ref"; p.vocal.name = "vocal";
+
+        double t = 0.4, tv = 0.4 * tempo + 0.05;
+        int deg = I (2, 6);
+        const int phrases = I (3, 4);
+        static const double durs[] = { 0.2, 0.25, 0.35, 0.5, 0.5, 0.7, 1.0 };
+        for (int ph = 0; ph < phrases; ++ph)
+        {
+            const int count = I (4, 7);
+            const bool harmonyPhrase = U (0, 1) < 0.18;
+            const int hOff = std::array<int, 4> { 2, -2, 4, 2 }[(size_t) I (0, 3)];
+            for (int k = 0; k < count; ++k)
+            {
+                deg = std::clamp (deg + I (-2, 2), 0, 7);
+                const double dur = durs[I (0, 6)];
+                SynthNote r;
+                r.start = t; r.duration = dur;
+                r.cents = degreeCents (deg) + N (4);
+                r.vowel = I (0, 4);
+                r.vibratoDepth = dur >= 0.5 ? U (10, 40) : 0.0;
+                r.vibratoRate = U (5.0, 6.5);
+                r.glideIn = k > 0 ? U (0.0, 0.05) : 0.0;
+                p.ref.notes.push_back (r);
+                const double refC = r.cents + octave;
+
+                const double vs = std::max (tv, (p.vocal.notes.empty() ? 0.0 : p.vocal.notes.back().start + p.vocal.notes.back().duration)) ;
+                double vstart = std::max (vs, t * tempo + 0.05 + N (0.035));
+                const double vdur = std::max (0.12, dur * tempo * U (0.9, 1.05));
+                auto add = [&] (double start, double d, double cents, int truth, double target, double vib) {
+                    SynthNote v;
+                    v.start = start; v.duration = d; v.cents = cents; v.vowel = r.vowel;
+                    v.vibratoDepth = vib; v.vibratoRate = U (4.8, 6.8);
+                    v.glideIn = (! p.vocal.notes.empty() && start - (p.vocal.notes.back().start + p.vocal.notes.back().duration) < 0.02) ? U (0.02, 0.07) : 0.0;
+                    p.vocal.notes.push_back (v);
+                    p.truth.push_back (truth); p.target.push_back (target); p.refStart.push_back (r.start + (start - vstart) / tempo); p.refCentreTrue.push_back (refC);
+                };
+                const double vib = vdur >= 0.45 ? U (0, 45) : 0.0;
+                const double x = U (0, 1);
+                if (harmonyPhrase)
+                {
+                    const double h = degreeCents (deg + hOff) + octave;
+                    add (vstart, vdur, h + N (25), harmony, h, vib);
+                }
+                else if (x < 0.62)
+                {
+                    const double off = U (0, 1) < 0.15 ? N (4) : (U (0, 1) < 0.5 ? -1 : 1) * U (10, 90);
+                    add (vstart, vdur, refC + off, mistake, refC, vib);
+                }
+                else if (x < 0.82)
+                {
+                    int dd = 0;
+                    while (dd == 0) dd = I (-3, 3);
+                    // a note of the key, or (30 %) a chromatic one - a blue note, a passing note: also on purpose
+                    const double other = U (0, 1) < 0.3 ? degreeCents (deg) + octave + dd * 100.0 : degreeCents (deg + dd) + octave;
+                    add (vstart, vdur, other + N (7), onPurpose, other + 0.0, vib * 0.5);
+                    p.target.back() = p.vocal.notes.back().cents;    // kept as sung
+                }
+                else if (vdur >= 0.3)
+                {
+                    const int m = I (3, 5);
+                    const double each = vdur / m;
+                    static const int runShape[5] = { 1, 0, -1, 0, 1 };
+                    for (int q = 0; q < m; ++q)
+                    {
+                        const double c = degreeCents (deg + runShape[(q + (int) seed) % 5] * (q % 2 == 0 ? 1 : 1)) + octave + N (6);
+                        add (vstart + q * each, each * 0.95, c, onPurpose, c, 0.0);
+                    }
+                }
+                else
+                {
+                    const double off = (U (0, 1) < 0.5 ? -1 : 1) * U (10, 70);
+                    add (vstart, vdur, refC + off, mistake, refC, vib);
+                }
+                t += dur + (U (0, 1) < 0.6 ? 0.0 : U (0.02, 0.08));
+                tv = vstart + vdur;
+            }
+            t += U (0.4, 0.8);
+        }
+        return p;
+    }
+
+    struct Labelled { int truth = -1, synth = -1; };
+
+    // the synth note a detected note mostly covers
+    Labelled label (const MatchNote& n, const GroundTruth& gt, const Pair& p)
+    {
+        std::map<int, int> votes;
+        for (int k = n.note.firstFrame; k <= n.note.lastFrame; ++k)
+            if (k < (int) gt.noteIndex.size() && gt.noteIndex[(size_t) k] >= 0) ++votes[gt.noteIndex[(size_t) k]];
+        Labelled l;
+        int best = 0;
+        for (auto& [i, c] : votes) if (c > best) { best = c; l.synth = i; }
+        if (l.synth >= 0 && best * 2 >= (n.note.lastFrame - n.note.firstFrame + 1)) l.truth = p.truth[(size_t) l.synth];
+        else l.synth = -1;
+        return l;
+    }
+
+    double noteCentreIn (const F0Track& t, const Note& n)
+    {
+        std::vector<double> v;
+        const int len = n.lastFrame - n.firstFrame + 1;
+        for (int k = n.firstFrame + len / 5; k <= n.lastFrame - len / 5 && k < (int) t.frames.size(); ++k)
+            if (t.frames[(size_t) k].voiced) v.push_back (t.frames[(size_t) k].cents);
+        if (v.empty()) return 0.0;
+        std::nth_element (v.begin(), v.begin() + (long) v.size() / 2, v.end());
+        return v[v.size() / 2];
+    }
+}
+
+int main (int argc, char** argv)
+{
+    if (argc < 4) { std::fprintf (stderr, "usage: vocalmatch_gen train|eval <first> <count> <out> | wav <seed> <dir>\n"); return 1; }
+    const std::string mode = argv[1];
+    if (mode == "wav")
+    {
+        const auto p = makePair ((uint32_t) std::stoul (argv[2]));
+        const std::string dir = argv[3];
+        const auto r = synthesize (p.ref), v = synthesize (p.vocal);
+        auto a = analyseMatch (v, r);
+        MatchSettings s;
+        decideMatch (a, s);
+        writeWav (dir + "/reference.wav", r);
+        writeWav (dir + "/vocal.wav", v);
+        writeWav (dir + "/matched.wav", renderMatch (v, a, s));
+        std::printf ("key %s, tuning %+.1f c, octave %+.0f, align cost %.3f\n", a.keyName().c_str(), a.tuningCents, a.octaveCents, a.alignCost);
+        for (auto& n : a.notes)
+            std::printf ("%6.2f-%6.2f  %-8s  user %8.1f ref %8.1f -> %8.1f  p=(%.2f %.2f %.2f)\n", n.note.start, n.note.end,
+                         decisionName (n.decision), n.userCents, n.refCents, n.targetCents, n.prob[0], n.prob[1], n.prob[2]);
+        return 0;
+    }
+    if (mode == "path")
+    {
+        const auto p = makePair ((uint32_t) std::stoul (argv[2]));
+        const auto r = synthesize (p.ref), v = synthesize (p.vocal);
+        auto a = analyseMatch (v, r);
+        std::printf ("align cost %.3f\n", a.alignCost);
+        if (std::getenv ("VM_DUMP"))
+        {
+            for (size_t k = 0; k < a.user.frames.size(); k += 20)
+            {
+                const double rf = a.refFrameOfUser[k];
+                const auto rk = (size_t) std::clamp ((long) std::lround (rf), 0L, (long) a.ref.frames.size() - 1);
+                std::printf ("t %5.2f  u %7.1f  ->  r %5.2f  %7.1f\n", k * 0.005, a.user.frames[k].cents, rf * 0.005, a.ref.frames[rk].cents);
+            }
+            for (auto& n : p.ref.notes) std::printf ("refnote %.2f %.2f %.0f\n", n.start, n.duration, n.cents);
+            std::printf ("ref len %.2f vocal len %.2f\n", a.ref.frames.size() * 0.005, a.user.frames.size() * 0.005);
+        }
+        for (size_t i = 0; i < p.vocal.notes.size(); ++i)
+        {
+            const auto& n = p.vocal.notes[i];
+            const int k = (int) std::lround ((n.start + 0.03) / a.user.hopSeconds);
+            const double got = k < (int) a.refFrameOfUser.size() ? a.refFrameOfUser[(size_t) k] * a.ref.hopSeconds - 0.03 : -1;
+            std::printf ("vocal %6.2f  ref %6.2f  aligned %6.2f  err %+.2f  truth %d\n", n.start, p.refStart[i], got, got - p.refStart[i], p.truth[i]);
+        }
+        return 0;
+    }
+    const uint32_t first = (uint32_t) std::stoul (argv[2]), count = (uint32_t) std::stoul (argv[3]);
+    const std::string out = argv[4];
+    std::ofstream f (out);
+    if (mode == "train")
+    {
+        f << "seed,truth";
+        for (int i = 0; i < NoteFeatures::count; ++i) f << "," << NoteFeatures::name (i);
+        f << "\n";
+    }
+    // eval sums
+    double cm[3][5] = {};
+    double errBefore[3] = {}, errAfter[3] = {}, errOneToOne[3] = {}, nErr[3] = {}, alignErr = 0, nAlign = 0, alignBad = 0;
+    double vibCorr = 0, nVib = 0;
+    for (uint32_t s = first; s < first + count; ++s)
+    {
+        const auto p = makePair (s);
+        GroundTruth gt;
+        const auto r = synthesize (p.ref), v = synthesize (p.vocal, &gt);
+        auto a = analyseMatch (v, r);
+        if (mode == "train")
+        {
+            for (auto& n : a.notes)
+            {
+                if (n.refVoiced < 0.4) continue;
+                const auto l = label (n, gt, p);
+                if (l.truth < 0) continue;
+                f << s << "," << l.truth;
+                for (double x : n.features.v) f << "," << x;
+                f << "\n";
+            }
+            std::fprintf (stderr, "\rseed %u", s);
+            continue;
+        }
+        MatchSettings st;
+        st.amount = 1.0;
+        decideMatch (a, st);
+        const bool alignOnly = std::getenv ("VM_ALIGN_ONLY") != nullptr;
+        const auto rendered = alignOnly ? v : renderMatch (v, a, st);
+        const auto rt = PYin().analyse (rendered);
+        for (auto& n : a.notes)
+        {
+            const auto l = label (n, gt, p);
+            if (l.truth < 0) continue;
+            // alignment: where the vocal note's start lands in the reference against the true reference note start
+            {
+                const int k = std::min ((int) a.refFrameOfUser.size() - 1, n.note.firstFrame + 4);
+                const double got = a.refFrameOfUser[(size_t) k] * a.ref.hopSeconds - 0.02;
+                const double e = std::abs (got - p.refStart[(size_t) l.synth]);
+                alignErr += std::min (e, 1.0); nAlign += 1; if (e > 0.1) alignBad += 1;
+            }
+            if (n.refVoiced < 0.4) continue;
+            const int col = n.decision == MatchDecision::tuned || n.decision == MatchDecision::inTune ? 0
+                          : n.decision == MatchDecision::kept ? 1 : n.decision == MatchDecision::harmony ? 2 : 3;
+            cm[l.truth][col] += 1;
+            const double want = p.target[(size_t) l.synth];
+            const double after = noteCentreIn (rt, n.note);
+            if (after <= 0) continue;
+            errBefore[l.truth] += std::abs (n.userCents - want);
+            errAfter[l.truth] += std::abs (after - want);
+            errOneToOne[l.truth] += std::abs (n.refCents - want);     // what tuning every note to the reference would give
+            nErr[l.truth] += 1;
+            // the vibrato: the curve around the centre before and after (only moved notes with some movement)
+            if (std::abs (n.shiftCents()) > 5 && n.note.end - n.note.start > 0.45)
+            {
+                double sxy = 0, sxx = 0, syy = 0; int c = 0;
+                for (int k = n.note.firstFrame + 20; k <= n.note.lastFrame - 20; ++k)
+                    if (a.user.frames[(size_t) k].voiced && k < (int) rt.frames.size() && rt.frames[(size_t) k].voiced)
+                    {
+                        const double x = a.user.frames[(size_t) k].cents - n.userCents, y = rt.frames[(size_t) k].cents - after;
+                        sxy += x * y; sxx += x * x; syy += y * y; ++c;
+                    }
+                if (c > 20 && sxx > c * 25.0) { vibCorr += sxy / std::sqrt (sxx * syy + 1e-9); nVib += 1; }
+            }
+        }
+        std::fprintf (stderr, "\rseed %u", s);
+    }
+    std::fprintf (stderr, "\n");
+    if (mode == "eval")
+    {
+        static const char* tn[3] = { "mistake", "on_purpose", "harmony" };
+        f << "{\n  \"pairs\": " << count << ",\n  \"confusion\": {\n";
+        for (int i = 0; i < 3; ++i)
+        {
+            f << "    \"" << tn[i] << "\": {\"tuned\": " << cm[i][0] << ", \"kept\": " << cm[i][1] << ", \"harmony\": " << cm[i][2] << ", \"no_reference\": " << cm[i][3] << "}" << (i < 2 ? ",\n" : "\n");
+        }
+        f << "  },\n  \"cents_from_ideal\": {\n";
+        for (int i = 0; i < 3; ++i)
+            f << "    \"" << tn[i] << "\": {\"notes\": " << nErr[i] << ", \"before\": " << errBefore[i] / std::max (1.0, nErr[i])
+              << ", \"after\": " << errAfter[i] / std::max (1.0, nErr[i]) << ", \"one_to_one\": " << errOneToOne[i] / std::max (1.0, nErr[i]) << "}" << (i < 2 ? ",\n" : "\n");
+        f << "  },\n  \"align_mean_s\": " << alignErr / std::max (1.0, nAlign) << ", \"align_over_100ms\": " << alignBad / std::max (1.0, nAlign)
+          << ",\n  \"vibrato_corr\": " << vibCorr / std::max (1.0, nVib) << ", \"vibrato_notes\": " << nVib << "\n}\n";
+    }
+    return 0;
+}

@@ -1,0 +1,643 @@
+#pragma once
+// Match to Reference (user 2026-11-09 14:46 / 14:57): a vocal clip tuned toward a reference vocal - smart, not 1:1:
+// a note sung as the reference's note but out of tune moves toward it; a note sung another way on purpose (another
+// note held, a run, a harmony line, another octave) stays. Only the note centres move, so the vibrato, the slides and
+// the breaths stay the singer's own. One render command, no pitch editor (CLAUDE.md): the notes can only be switched
+// between "tuned" and "kept". The engine is maxdsp/vocal (VocalMatch.h); design: design/match_reference.png.
+#include "maxdsp/vocal/VocalMatch.h"
+#include "maxdsp/vocal/PYin.h"
+#include "maxdsp/vocal/Synth.h"       // the self-test (synthetic singers)
+#include <atomic>
+#include <thread>
+
+namespace MatchRef
+{
+    namespace mv = maxdsp::vocal;
+
+    inline Colour decisionColour (mv::MatchDecision d)
+    {
+        switch (d)
+        {
+            case mv::MatchDecision::tuned:   return Colour (0xff1f6bff);
+            case mv::MatchDecision::kept:    return Colour (0xffe0249f);
+            case mv::MatchDecision::harmony: return Colour (0xff8b3dff);
+            case mv::MatchDecision::inTune:  return Colour (0xff00c853);
+            default:                         return Colour (0xff6b6f7a);
+        }
+    }
+
+    // what the dialog works on: the clip's part of its file (all channels) and a mono copy for the analysis
+    struct Vocal
+    {
+        String clipName, trackName;
+        double rate = 44100.0;
+        double editStart = 0.0, length = 0.0;       // the clip on the timeline (seconds)
+        int64 fileStart = 0;                        // the clip's first sample in its file
+        AudioBuffer<float> channels;                // the clip's part of the file
+        mv::Signal mono;
+    };
+
+    struct ReferenceChoice { String name; te::Track* track = nullptr; File file; };
+
+    class Panel : public Component, private Timer
+    {
+    public:
+        // readTrack: a track's sound over a timeline range at a rate (mono); render: the result goes to the clip
+        std::function<std::optional<AudioBuffer<float>> (te::Track&, te::TimeRange, double)> readTrack;
+        std::function<void (const AudioBuffer<float>&)> onRender;
+
+        Panel (te::Engine& e, std::shared_ptr<Vocal> v, std::vector<ReferenceChoice> choices, int preselect)
+            : engine (e), vocal (std::move (v)), refs (std::move (choices))
+        {
+            addAndMakeVisible (refBox);
+            for (int i = 0; i < (int) refs.size(); ++i) refBox.addItem (refs[(size_t) i].name, i + 1);
+            refBox.addSeparator();
+            refBox.addItem (String (CharPointer_UTF8 ("Choose a file\xe2\x80\xa6")), 1000);
+            refBox.setTextWhenNothingSelected ("Pick the reference vocal");
+            refBox.onChange = [this] { referenceChosen(); };
+
+            auto slider = [this] (Slider& s, double v)
+            {
+                s.setSliderStyle (Slider::LinearHorizontal);
+                s.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
+                s.setRange (0.0, 1.0, 0.01);
+                s.setValue (v, dontSendNotification);
+                s.setColour (Slider::trackColourId, P().accent);
+                s.onValueChange = [this] { settingsChanged(); };
+                addAndMakeVisible (s);
+            };
+            slider (howFar, settings.amount);
+            slider (ownWay, settings.ownWay);
+            harmonies.setButtonText ("Tune them to the key");
+            harmonies.setToggleState (settings.tuneHarmonies, dontSendNotification);
+            harmonies.onClick = [this] { settingsChanged(); };
+            formants.setButtonText ("Keep the formants");
+            formants.setToggleState (settings.keepFormants, dontSendNotification);
+            formants.onClick = [this] { settingsChanged(); };
+            for (auto* b : { &harmonies, &formants }) addAndMakeVisible (*b);
+
+            for (auto* b : { &listenOrig, &listenMatched, &renderBtn }) addAndMakeVisible (*b);
+            listenOrig.setButtonText (String (CharPointer_UTF8 ("\xe2\x96\xb6 Listen: Original")));
+            listenMatched.setButtonText (String (CharPointer_UTF8 ("\xe2\x96\xb6 Matched")));
+            renderBtn.setButtonText ("Render as a new take");
+            renderBtn.setColour (TextButton::buttonColourId, P().accent);
+            listenOrig.onClick = [this] { listen (false); };
+            listenMatched.onClick = [this] { listen (true); };
+            renderBtn.onClick = [this] { renderTake(); };
+            setSize (1100, 640);
+            enableButtons();
+            firstChoice = preselect;
+        }
+
+        // after readTrack / onRender are set: the preselected reference is analysed straight away
+        void begin()
+        {
+            if (firstChoice >= 0 && firstChoice < (int) refs.size()) refBox.setSelectedId (firstChoice + 1, sendNotificationSync);
+        }
+
+        ~Panel() override
+        {
+            stopPlayer();
+            if (job) job->cancel = true;
+            if (worker.joinable()) worker.join();
+        }
+
+        // tests
+        bool analysing() const { return job != nullptr && ! job->done; }
+        bool hasResult() const { return ! an.notes.empty(); }
+        const mv::MatchAnalysis& analysis() const { return an; }
+        mv::MatchSettings& currentSettings() { return settings; }
+        String statsText() const { return stats; }
+        void chooseReference (int i) { refBox.setSelectedId (i + 1, sendNotificationSync); }
+        void toggleNote (int i) { mv::toggleMatchNote (an, i, settings); updateStats(); repaint(); }
+        void pressRender() { renderTake(); }
+        void waitForWork() { if (worker.joinable()) worker.join(); timerCallback(); }
+
+    private:
+        struct Job
+        {
+            std::atomic<double> progress { 0.0 };
+            std::atomic<bool> cancel { false }, done { false };
+            mv::MatchAnalysis result;
+            AudioBuffer<float> rendered;
+            String error;
+            int kind = 0;               // 0 = analysis, 1 = the preview render, 2 = the take render
+        };
+
+        te::Engine& engine;
+        std::shared_ptr<Vocal> vocal;
+        std::vector<ReferenceChoice> refs;
+        mv::MatchAnalysis an;
+        mv::MatchSettings settings;
+        std::shared_ptr<Job> job;
+        std::thread worker;
+        String stats, message;
+        ComboBox refBox;
+        Slider howFar, ownWay;
+        ToggleButton harmonies, formants;
+        TextButton listenOrig, listenMatched, renderBtn;
+        Rectangle<int> laneR, legendR, ctrlR, footR, vocalR, refR;
+        int lastRef = -1, firstChoice = -1;
+        // the preview player
+        AudioBuffer<float> previewBuf;
+        std::unique_ptr<MemoryAudioSource> previewSrc;
+        AudioTransportSource transport;
+        AudioSourcePlayer player;
+        bool playerOn = false;
+        int playingWhich = -1;          // 0 = original, 1 = matched
+        bool previewStale = true;
+        AudioBuffer<float> matchedPreview;
+
+        void enableButtons()
+        {
+            const bool ready = hasResult() && job == nullptr;
+            listenOrig.setEnabled (vocal->mono.samples.size() > 0);
+            listenMatched.setEnabled (ready);
+            renderBtn.setEnabled (ready);
+        }
+
+        void referenceChosen()
+        {
+            const int id = refBox.getSelectedId();
+            if (id == 1000)
+            {
+                auto chooser = std::make_shared<FileChooser> ("The reference vocal", File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a");
+                Component::SafePointer<Panel> safe (this);
+                chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe, chooser] (const FileChooser& fc)
+                {
+                    if (safe == nullptr) return;
+                    if (fc.getResult().existsAsFile())
+                    {
+                        safe->refs.push_back ({ fc.getResult().getFileName(), nullptr, fc.getResult() });
+                        const int i = (int) safe->refs.size() - 1;
+                        safe->refBox.clear (dontSendNotification);
+                        for (int k = 0; k < (int) safe->refs.size(); ++k) safe->refBox.addItem (safe->refs[(size_t) k].name, k + 1);
+                        safe->refBox.addSeparator();
+                        safe->refBox.addItem (String (CharPointer_UTF8 ("Choose a file\xe2\x80\xa6")), 1000);
+                        safe->refBox.setSelectedId (i + 1, sendNotificationSync);
+                    }
+                    else if (safe->lastRef >= 0) safe->refBox.setSelectedId (safe->lastRef + 1, dontSendNotification);
+                    else safe->refBox.setSelectedId (0, dontSendNotification);
+                });
+                return;
+            }
+            const int i = id - 1;
+            if (i < 0 || i >= (int) refs.size() || i == lastRef) return;
+            lastRef = i;
+            startAnalysis (refs[(size_t) i]);
+        }
+
+        // the reference's sound: a track over the clip's time (+-3 s: the singers need not be in time), or a file
+        std::optional<mv::Signal> referenceSignal (const ReferenceChoice& c)
+        {
+            mv::Signal s;
+            s.sampleRate = vocal->rate;
+            if (c.track != nullptr)
+            {
+                if (! readTrack) return {};
+                const double a = std::max (0.0, vocal->editStart - 3.0), b = vocal->editStart + vocal->length + 3.0;
+                auto buf = readTrack (*c.track, { te::TimePosition::fromSeconds (a), te::TimePosition::fromSeconds (b) }, vocal->rate);
+                if (! buf || buf->getNumSamples() == 0) return {};
+                s.samples.assign ((size_t) buf->getNumSamples(), 0.0f);
+                for (int ch = 0; ch < buf->getNumChannels(); ++ch)
+                    for (int i = 0; i < buf->getNumSamples(); ++i) s.samples[(size_t) i] += buf->getSample (ch, i) / (float) buf->getNumChannels();
+                return s;
+            }
+            AudioFormatManager fm; fm.registerBasicFormats();
+            std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (c.file));
+            if (r == nullptr || r->lengthInSamples <= 0) return {};
+            const int n = (int) std::min<int64> (r->lengthInSamples, (int64) (r->sampleRate * 600));
+            AudioBuffer<float> b ((int) r->numChannels, n);
+            r->read (&b, 0, n, 0, true, true);
+            // to the vocal's rate (linear: the analysis looks at pitch and sound, not at the top octave)
+            const double ratio = r->sampleRate / vocal->rate;
+            const int m = (int) (n / ratio);
+            s.samples.assign ((size_t) m, 0.0f);
+            for (int i = 0; i < m; ++i)
+            {
+                const double x = i * ratio; const int j = (int) x; const float f = (float) (x - j);
+                if (j + 1 >= n) break;
+                float v = 0;
+                for (int ch = 0; ch < b.getNumChannels(); ++ch) v += b.getSample (ch, j) + (b.getSample (ch, j + 1) - b.getSample (ch, j)) * f;
+                s.samples[(size_t) i] = v / (float) b.getNumChannels();
+            }
+            return s;
+        }
+
+        void startAnalysis (const ReferenceChoice& c)
+        {
+            stopPlayer();
+            if (job) job->cancel = true;
+            if (worker.joinable()) worker.join();
+            an = {};
+            previewStale = true;
+            auto ref = referenceSignal (c);
+            if (! ref) { message = "The reference could not be read (" + c.name + ")"; job = nullptr; enableButtons(); repaint(); return; }
+            message = {};
+            job = std::make_shared<Job>();
+            auto j = job;
+            auto v = vocal;
+            worker = std::thread ([j, v, r = std::move (*ref)]
+            {
+                j->result = mv::analyseMatch (v->mono, r, [j] (double x) { j->progress = x; return ! j->cancel.load(); });
+                j->done = true;
+            });
+            startTimerHz (15);
+            enableButtons();
+            repaint();
+        }
+
+        void settingsChanged()
+        {
+            settings.amount = howFar.getValue();
+            settings.ownWay = ownWay.getValue();
+            settings.tuneHarmonies = harmonies.getToggleState();
+            settings.keepFormants = formants.getToggleState();
+            mv::decideMatch (an, settings);
+            previewStale = true;
+            updateStats();
+            repaint();
+        }
+
+        void updateStats()
+        {
+            int c[5] = {}; double off = 0; int nOff = 0;
+            for (auto& n : an.notes)
+            {
+                ++c[(int) n.decision];
+                if (n.decision == mv::MatchDecision::tuned) { off += std::abs (n.refCents - n.userCents); ++nOff; }
+            }
+            if (an.notes.empty()) { stats = {}; return; }
+            stats = String ((int) an.notes.size()) + " notes: " + String (c[0]) + " tuned"
+                  + (nOff > 0 ? " (they were " + String (CharPointer_UTF8 ("\xc2\xb1")) + String (roundToInt (off / nOff)) + " cents off on average)" : String())
+                  + ", " + String (c[1]) + " kept as your own"
+                  + (c[2] > 0 ? ", " + String (c[2]) + " in a harmony line" : String())
+                  + ", " + String (c[3]) + " already in tune"
+                  + (c[4] > 0 ? ", " + String (c[4]) + " without a reference" : String());
+        }
+
+        void timerCallback() override
+        {
+            if (job == nullptr)
+            {
+                if (playerOn && ! transport.isPlaying()) stopPlayer();
+                if (! playerOn) stopTimer();
+                repaint();
+                return;
+            }
+            if (! job->done) { repaint(); return; }
+            if (worker.joinable()) worker.join();
+            auto j = job;
+            job = nullptr;
+            stopTimer();
+            if (j->kind == 0)
+            {
+                an = std::move (j->result);
+                mv::decideMatch (an, settings);
+                updateStats();
+                if (an.notes.empty()) message = "No sung notes were found in this clip";
+            }
+            else if (j->kind == 1)
+            {
+                matchedPreview = std::move (j->rendered);
+                previewStale = false;
+                play (matchedPreview, 1);
+            }
+            else if (j->kind == 2)
+            {
+                if (j->rendered.getNumSamples() > 0 && onRender) onRender (j->rendered);
+                message = j->rendered.getNumSamples() > 0 ? "Rendered: the clip plays the matched take (Takes in the clip menu go back)" : "The render failed";
+            }
+            enableButtons();
+            repaint();
+        }
+
+        // the render of every channel with the analysis' edit (on the worker)
+        void startRender (int kind)
+        {
+            if (job != nullptr || an.notes.empty()) return;
+            job = std::make_shared<Job>();
+            job->kind = kind;
+            auto j = job; auto v = vocal; auto edit = mv::matchEdit (an, settings);
+            const bool mono = kind == 1;
+            worker = std::thread ([j, v, edit, mono]
+            {
+                mv::PsolaShifter shifter;
+                if (mono)
+                {
+                    auto out = edit.isIdentity() ? v->mono : shifter.render (v->mono, edit);
+                    j->rendered.setSize (1, (int) out.samples.size());
+                    for (int i = 0; i < (int) out.samples.size(); ++i) j->rendered.setSample (0, i, out.samples[(size_t) i]);
+                }
+                else
+                {
+                    std::vector<mv::Signal> chans;
+                    for (int ch = 0; ch < v->channels.getNumChannels(); ++ch)
+                    {
+                        mv::Signal s; s.sampleRate = v->rate;
+                        s.samples.assign (v->channels.getReadPointer (ch), v->channels.getReadPointer (ch) + v->channels.getNumSamples());
+                        chans.push_back (std::move (s));
+                    }
+                    auto out = edit.isIdentity() ? chans : shifter.renderChannels (v->mono, chans, edit);
+                    const int n = v->channels.getNumSamples();
+                    j->rendered.setSize ((int) out.size(), n);
+                    j->rendered.clear();
+                    for (int ch = 0; ch < (int) out.size(); ++ch)
+                        for (int i = 0; i < std::min (n, (int) out[(size_t) ch].samples.size()); ++i) j->rendered.setSample (ch, i, out[(size_t) ch].samples[(size_t) i]);
+                }
+                j->done = true;
+            });
+            startTimerHz (15);
+            enableButtons();
+            repaint();
+        }
+
+        void renderTake() { stopPlayer(); startRender (2); }
+
+        void listen (bool matched)
+        {
+            const int which = matched ? 1 : 0;
+            if (playerOn && playingWhich == which) { stopPlayer(); return; }
+            if (! matched)
+            {
+                AudioBuffer<float> b (1, (int) vocal->mono.samples.size());
+                for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, vocal->mono.samples[(size_t) i]);
+                play (b, 0);
+                return;
+            }
+            if (previewStale) { stopPlayer(); startRender (1); return; }
+            play (matchedPreview, 1);
+        }
+
+        void play (const AudioBuffer<float>& b, int which)
+        {
+            stopPlayer();
+            if (b.getNumSamples() == 0) return;
+            previewBuf.makeCopyOf (b);
+            previewSrc = std::make_unique<MemoryAudioSource> (previewBuf, false);
+            transport.setSource (previewSrc.get(), 0, nullptr, vocal->rate, 2);
+            player.setSource (&transport);
+            engine.getDeviceManager().deviceManager.addAudioCallback (&player);
+            playerOn = true;
+            playingWhich = which;
+            transport.setPosition (0.0);
+            transport.start();
+            startTimerHz (15);
+        }
+
+        void stopPlayer()
+        {
+            if (playerOn) { transport.stop(); engine.getDeviceManager().deviceManager.removeAudioCallback (&player); player.setSource (nullptr); playerOn = false; }
+            transport.setSource (nullptr);
+            previewSrc.reset();
+            playingWhich = -1;
+        }
+
+        // ------------------------------------------------------------------ drawing
+        float xOf (double sec) const { return (float) laneR.getX() + 44.0f + (float) (sec / std::max (0.1, vocal->length)) * (float) (laneR.getWidth() - 52); }
+        double secOf (float x) const { return (x - laneR.getX() - 44.0f) / std::max (1.0f, (float) (laneR.getWidth() - 52)) * vocal->length; }
+        void range (double& lo, double& hi) const
+        {
+            lo = 1e9; hi = -1e9;
+            for (auto& n : an.notes) { lo = std::min ({ lo, n.userCents, n.refCents }); hi = std::max ({ hi, n.userCents, n.refCents }); }
+            if (lo > hi) { lo = 5500; hi = 7500; }
+            lo -= 250; hi += 250;
+        }
+        float yOf (double c, double lo, double hi) const
+        {
+            return (float) laneR.getBottom() - 6.0f - (float) ((c - lo) / std::max (1.0, hi - lo)) * (float) (laneR.getHeight() - 12);
+        }
+
+        void paint (Graphics& g) override
+        {
+            const auto& p = P();
+            g.fillAll (p.bg1);
+            auto box = [&] (Rectangle<int> r) { g.setColour (p.bg2); g.fillRoundedRectangle (r.toFloat(), 9.0f); };
+            box (vocalR); box (refR);
+            g.setColour (p.text3); g.setFont (FontOptions (10.0f, Font::bold));
+            g.drawText ("YOUR VOCAL", vocalR.reduced (12, 8).removeFromTop (12), Justification::left);
+            g.drawText ("REFERENCE", refR.reduced (12, 8).removeFromTop (12), Justification::left);
+            g.setColour (p.text); g.setFont (FontOptions (13.5f, Font::bold));
+            auto vr = vocalR.reduced (12, 8); vr.removeFromTop (16);
+            g.drawText (vocal->clipName, vr.removeFromLeft (vr.getWidth() / 2), Justification::left);
+            g.setColour (p.text3); g.setFont (FontOptions (11.5f));
+            g.drawText (vocal->trackName + String (CharPointer_UTF8 (" \xc2\xb7 ")) + timeText (vocal->editStart) + String (CharPointer_UTF8 (" \xe2\x80\x93 "))
+                        + timeText (vocal->editStart + vocal->length), vr, Justification::left);
+            {
+                auto rr = refR.reduced (12, 8); rr.removeFromTop (16);
+                String line = job != nullptr && job->kind == 0 ? "listening to both voices and lining them up" : hasResult()
+                    ? "lined up automatically" + String (CharPointer_UTF8 (" \xc2\xb7 ")) + an.keyName()
+                      + (std::abs (an.tuningCents) >= 3 ? String (CharPointer_UTF8 (" \xc2\xb7 tuned ")) + String (an.tuningCents >= 0 ? "+" : "") + String (roundToInt (an.tuningCents)) + " c" : String())
+                      + (an.octaveCents != 0 ? String (CharPointer_UTF8 (" \xc2\xb7 you sing ")) + String (std::abs (an.octaveCents / 1200.0), 0) + (an.octaveCents > 0 ? " octave higher" : " octave lower") : String())
+                    : String();
+                g.drawText (line, rr.withTrimmedRight (refBox.getWidth() + 10), Justification::left);
+            }
+
+            // the lane
+            g.setColour (Colour (0xff101013)); g.fillRoundedRectangle (laneR.toFloat(), 9.0f);
+            g.setColour (Colour (0xff18181c)); g.fillRect (laneR.withWidth (44).reduced (0, 1).withTrimmedLeft (1));
+            double lo, hi; range (lo, hi);
+            {
+                Graphics::ScopedSaveState s (g);
+                g.reduceClipRegion (laneR.reduced (1));
+                g.setFont (FontOptions (9.5f));
+                static const char* names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+                for (int c = (int) std::ceil (lo / 100.0); c * 100 <= hi; ++c)
+                {
+                    const int pc = ((c % 12) + 12) % 12;
+                    const float y = yOf (c * 100.0, lo, hi);
+                    const bool inKey = hasResult() && an.scale[(size_t) ((pc - (int) std::lround (an.tuningCents / 100.0) + 12) % 12)];
+                    g.setColour (Colour (inKey ? 0xff1f1f25 : 0xff17171b));
+                    g.fillRect ((float) laneR.getX() + 44, y, (float) laneR.getWidth() - 45, 1.0f);
+                    if (pc == 0 || pc == 7)
+                    {
+                        g.setColour (p.text3);
+                        g.drawText (String (names[pc]) + String (c / 12 - 1), laneR.getX() + 6, (int) y - 7, 36, 14, Justification::left);
+                    }
+                }
+                if (job != nullptr && job->kind == 0)
+                {
+                    g.setColour (p.text2); g.setFont (FontOptions (13.0f));
+                    g.drawText ("Listening " + String (roundToInt (job->progress.load() * 100)) + " %", laneR, Justification::centred);
+                    auto bar = laneR.withSizeKeepingCentre (260, 4).translated (0, 20).toFloat();
+                    g.setColour (p.bg3); g.fillRoundedRectangle (bar, 2.0f);
+                    g.setColour (p.accent); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) job->progress.load()), 2.0f);
+                }
+                else if (! hasResult())
+                {
+                    g.setColour (p.text3); g.setFont (FontOptions (13.0f));
+                    g.drawText (message.isNotEmpty() ? message : String ("Pick the reference vocal above"), laneR, Justification::centred);
+                }
+                else paintNotes (g, lo, hi);
+                if (playerOn)
+                {
+                    const float x = xOf (transport.getCurrentPosition());
+                    g.setColour (Colours::white.withAlpha (0.7f)); g.fillRect (x, (float) laneR.getY(), 1.0f, (float) laneR.getHeight());
+                }
+            }
+
+            // the legend
+            auto lg = legendR;
+            g.setFont (FontOptions (11.5f));
+            auto key = [&] (Colour c, const String& t)
+            {
+                auto r = lg.removeFromLeft (GlyphArrangement::getStringWidthInt (FontOptions (11.5f), t) + 40);
+                g.setColour (c); g.fillRoundedRectangle (r.removeFromLeft (22).withSizeKeepingCentre (22, 9).toFloat(), 3.0f);
+                r.removeFromLeft (6);
+                g.setColour (p.text2); g.drawText (t, r, Justification::left);
+            };
+            key (Colour (0xff3d3d46), "reference");
+            key (decisionColour (mv::MatchDecision::tuned), "tuned toward the reference");
+            key (decisionColour (mv::MatchDecision::kept), "kept: sung your own way");
+            key (decisionColour (mv::MatchDecision::harmony), "harmony line: tuned to the key");
+            key (decisionColour (mv::MatchDecision::inTune), "already in tune");
+            g.setColour (p.text3);
+            g.drawText ("Click a note to switch tuned / kept", lg, Justification::right);
+
+            // the control cards
+            const char* titles[4] = { "HOW FAR", "YOUR OWN WAY", "HARMONY LINES", "VOICE" };
+            const String values[4] = { String (roundToInt (howFar.getValue() * 100)) + " %",
+                                       ownWay.getValue() < 0.34 ? "Strict: tune most notes" : ownWay.getValue() > 0.66 ? "Loose: keep what differs" : "Balanced",
+                                       "", "" };
+            const String helps[4] = { "Toward the reference note's centre (100 % = onto it; the vibrato and slides stay yours)",
+                                      "How readily a difference counts as sung on purpose and is kept",
+                                      "A phrase sung as a harmony is tuned to the key, not pulled onto the melody",
+                                      "The voice keeps its own colour when a note moves" };
+            for (int i = 0; i < 4; ++i)
+            {
+                auto r = cardR (i);
+                box (r);
+                auto in = r.reduced (12, 9);
+                g.setColour (p.text3); g.setFont (FontOptions (10.0f, Font::bold));
+                g.drawText (titles[i], in.removeFromTop (12), Justification::left);
+                g.setColour (p.text); g.setFont (FontOptions (12.5f, Font::bold));
+                g.drawText (values[i], in.removeFromTop (17), Justification::left);
+                g.setColour (p.text3); g.setFont (FontOptions (10.5f));
+                g.drawFittedText (helps[i], in.removeFromBottom (30), Justification::topLeft, 3, 1.0f);
+            }
+
+            // the footer
+            g.setColour (p.line); g.fillRect (footR.getX(), footR.getY(), footR.getWidth(), 1);
+            g.setColour (p.text2); g.setFont (FontOptions (12.0f));
+            String f = stats;
+            if (job != nullptr && job->kind != 0) f = job->kind == 1 ? String (CharPointer_UTF8 ("Rendering the preview\xe2\x80\xa6")) : String (CharPointer_UTF8 ("Rendering the take\xe2\x80\xa6"));
+            else if (message.isNotEmpty() && hasResult()) f = message;
+            g.drawFittedText (f, footR.reduced (18, 0).withTrimmedRight (480), Justification::centredLeft, 2);
+        }
+
+        void paintNotes (Graphics& g, double lo, double hi)
+        {
+            const double hop = an.user.hopSeconds;
+            // the reference, in the vocal's time and octave
+            {
+                Path ref; bool pen = false;
+                for (size_t k = 0; k < an.user.frames.size(); k += 2)
+                {
+                    const long rk = std::lround (an.refFrameOfUser.empty() ? (double) k : an.refFrameOfUser[k]);
+                    const bool v = rk >= 0 && rk < (long) an.ref.frames.size() && an.ref.frames[(size_t) rk].voiced;
+                    if (! v) { pen = false; continue; }
+                    const float x = xOf (k * hop), y = yOf (an.ref.frames[(size_t) rk].cents + an.octaveCents, lo, hi);
+                    if (! pen) ref.startNewSubPath (x, y); else ref.lineTo (x, y);
+                    pen = true;
+                }
+                g.setColour (Colour (0xff3d3d46));
+                g.strokePath (ref, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
+            }
+            for (auto& n : an.notes)
+            {
+                const auto col = decisionColour (n.decision);
+                const double shift = n.shiftCents();
+                Path before, after;
+                bool pen = false;
+                for (int k = n.note.firstFrame; k <= n.note.lastFrame; ++k)
+                {
+                    const auto& fr = an.user.frames[(size_t) k];
+                    if (! fr.voiced) { pen = false; continue; }
+                    const float x = xOf (k * hop);
+                    if (! pen) { before.startNewSubPath (x, yOf (fr.cents, lo, hi)); after.startNewSubPath (x, yOf (fr.cents + shift, lo, hi)); }
+                    else { before.lineTo (x, yOf (fr.cents, lo, hi)); after.lineTo (x, yOf (fr.cents + shift, lo, hi)); }
+                    pen = true;
+                }
+                const bool moves = std::abs (shift) >= 1.0;
+                if (moves) { g.setColour (col.withAlpha (0.35f)); g.strokePath (before, PathStrokeType (2.0f)); }
+                g.setColour (col);
+                g.strokePath (moves ? after : before, PathStrokeType (2.6f));
+                // the label over the note
+                String label;
+                if (n.decision == mv::MatchDecision::tuned)
+                    label = String (roundToInt (n.userCents - n.refCents)) + "c " + String (CharPointer_UTF8 ("\xe2\x86\x92 ")) + String (roundToInt (n.targetCents - n.refCents)) + "c";
+                else if (n.decision == mv::MatchDecision::kept) label = n.userChoice ? "kept (you)" : n.note.end - n.note.start < 0.2 ? "run, kept" : "own note, kept";
+                else if (n.decision == mv::MatchDecision::harmony) label = "harmony";
+                if (label.isNotEmpty() && xOf (n.note.end) - xOf (n.note.start) > 26)
+                {
+                    g.setFont (FontOptions (10.0f, Font::bold));
+                    g.setColour (col.brighter (0.5f));
+                    g.drawText (label, (int) xOf (n.note.start), (int) yOf (n.userCents, lo, hi) - 22, 120, 12, Justification::left);
+                }
+            }
+        }
+
+        static String timeText (double s)
+        {
+            const int m = (int) (s / 60.0);
+            return String (m) + ":" + String ((int) s - m * 60).paddedLeft ('0', 2);
+        }
+
+        Rectangle<int> cardR (int i) const
+        {
+            const int gap = 12, w = (ctrlR.getWidth() - 3 * gap) / 4;
+            return { ctrlR.getX() + i * (w + gap), ctrlR.getY(), w, ctrlR.getHeight() };
+        }
+
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (18, 16);
+            footR = getLocalBounds().removeFromBottom (58);
+            r.removeFromBottom (58);
+            auto top = r.removeFromTop (58);
+            vocalR = top.removeFromLeft ((top.getWidth() - 12) / 2);
+            top.removeFromLeft (12);
+            refR = top;
+            refBox.setBounds (refR.reduced (12, 0).removeFromRight (220).withSizeKeepingCentre (220, 26));
+            r.removeFromTop (12);
+            ctrlR = r.removeFromBottom (96);
+            r.removeFromBottom (6);
+            legendR = r.removeFromBottom (30);
+            laneR = r;
+            for (int i = 0; i < 4; ++i)
+            {
+                auto in = cardR (i).reduced (12, 9);
+                in.removeFromTop (30);
+                auto row = in.removeFromTop (22);
+                if (i == 0) howFar.setBounds (row);
+                if (i == 1) ownWay.setBounds (row);
+                if (i == 2) harmonies.setBounds (row);
+                if (i == 3) formants.setBounds (row);
+            }
+            auto f = footR.reduced (18, 13);
+            renderBtn.setBounds (f.removeFromRight (190));
+            f.removeFromRight (10);
+            listenMatched.setBounds (f.removeFromRight (110));
+            f.removeFromRight (10);
+            listenOrig.setBounds (f.removeFromRight (150));
+        }
+
+        void mouseDown (const MouseEvent& e) override
+        {
+            if (! laneR.contains (e.getPosition()) || ! hasResult() || job != nullptr) return;
+            const double t = secOf ((float) e.x);
+            double lo, hi; range (lo, hi);
+            int best = -1; float bd = 18.0f;
+            for (int i = 0; i < (int) an.notes.size(); ++i)
+            {
+                const auto& n = an.notes[(size_t) i];
+                if (t < n.note.start - 0.03 || t > n.note.end + 0.03) continue;
+                const float d = std::min (std::abs (yOf (n.userCents, lo, hi) - (float) e.y), std::abs (yOf (n.targetCents, lo, hi) - (float) e.y));
+                if (d < bd) { bd = d; best = i; }
+            }
+            if (best < 0) return;
+            toggleNote (best);
+            previewStale = true;
+        }
+    };
+}

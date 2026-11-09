@@ -1,0 +1,94 @@
+#pragma once
+// Match to Reference: a sung vocal tuned toward a reference vocal (another singer, a demo, a guide) - note by note,
+// and smart: only the notes the singer meant as the reference's note but sang out of tune are moved. Notes sung
+// another way on purpose (another note held steadily, a run, a harmony line, another octave) stay as they are.
+//
+// How (all our own code):
+//   1. both voices: pitch with our F0 tracker (pYIN + the MaxF0 net), the vocal split into notes
+//   2. the two performances lined up in time: DTW over the sound (mean-normalised cepstra: the words), the level
+//      changes (onsets) and the pitch class - so another tempo or loose timing is fine
+//   3. the key, the reference's tuning (it need not be A=440) and an octave between the singers
+//   4. every note described by features (how far off, whether the distance is a whole interval, whether the phrase
+//      keeps the same distance - a harmony -, whether the reference holds one note while the vocal runs, ...) and
+//      a small trained model says how likely the difference is a mistake, on purpose, or a harmony line
+//   5. a mistake moves toward the reference's note centre, a harmony toward the nearest note of the key; only the
+//      note's centre moves, so the vibrato, the slides and the breaths stay the singer's own
+//   6. rendered with the formant-keeping PSOLA shifter (the voice keeps its own colour)
+#include "maxdsp/vocal/Notes.h"
+#include "maxdsp/vocal/PitchShifter.h"
+#include "maxdsp/vocal/Signal.h"
+#include <array>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace maxdsp::vocal
+{
+    enum class MatchDecision { tuned, kept, harmony, inTune, noReference };
+    const char* decisionName (MatchDecision d);
+
+    struct MatchSettings
+    {
+        double amount = 0.8;            // 0..1: how far toward the target centre (1 = onto it)
+        double ownWay = 0.5;            // 0..1: how easily a difference counts as "on purpose" (higher = keeps more)
+        double inTuneCents = 8.0;       // closer than this already counts as in tune
+        bool tuneHarmonies = true;      // a harmony line is tuned to the key (off: kept like any other own note)
+        bool keepFormants = true;       // the voice keeps its colour (off: the formants move with the pitch)
+    };
+
+    // what the model looks at for one note (also written by the training tool)
+    struct NoteFeatures
+    {
+        static constexpr int count = 11;
+        std::array<double, count> v {};
+        static const char* name (int i);
+    };
+
+    struct MatchNote
+    {
+        Note note;                      // the vocal's note (frames into MatchAnalysis::user)
+        double userCents = 0.0;         // the note's centre
+        double refCents = 0.0;          // the reference's centre over the same (lined up) time, in the vocal's octave
+        double harmonyCents = 0.0;      // the nearest note of the key (what a harmony note is tuned to)
+        double refVoiced = 0.0;         // share of the lined-up time where the reference sings
+        int refNotes = 0;               // how many reference notes the lined-up time covers
+        NoteFeatures features;
+        std::array<double, 3> prob {};  // the model: mistake, on purpose, harmony
+        MatchDecision decision = MatchDecision::noReference;
+        bool userChoice = false;        // the user switched it by hand (tuned <-> kept): decide() leaves it
+        double targetCents = 0.0;       // where the centre goes (with MatchSettings::amount)
+        double shiftCents() const { return targetCents - userCents; }
+    };
+
+    struct MatchAnalysis
+    {
+        F0Track user, ref;
+        std::vector<double> refFrameOfUser;   // per user frame: the lined-up reference frame (fractional)
+        std::vector<MatchNote> notes;
+        double octaveCents = 0.0;             // the vocal sits this far from the reference (a whole number of octaves)
+        double tuningCents = 0.0;             // the reference's tuning against A=440 (-50 .. +50)
+        int keyRoot = 0;                      // 0 = C
+        bool keyMinor = false;
+        std::array<bool, 12> scale {};        // pitch classes of the key
+        double alignCost = 0.0;               // mean DTW cost per step (lower = the two takes resemble each other)
+        std::string keyName() const;
+    };
+
+    // the analysis (slow part: the pitch of both voices + the alignment). progress: 0..1, return false to stop.
+    MatchAnalysis analyseMatch (const Signal& vocal, const Signal& reference, const std::function<bool (double)>& progress = {});
+
+    // the decisions and targets from the probabilities and the settings (fast: call it when a control moves)
+    void decideMatch (MatchAnalysis& a, const MatchSettings& s);
+
+    // a note switched by hand: tuned <-> kept
+    void toggleMatchNote (MatchAnalysis& a, int index, const MatchSettings& s);
+
+    // the pitch edit for the shifter (per 5 ms hop) and the render
+    PitchEdit matchEdit (const MatchAnalysis& a, const MatchSettings& s);
+    Signal renderMatch (const Signal& vocal, const MatchAnalysis& a, const MatchSettings& s);
+
+    // the pieces, for the tests and the training tool
+    NoteFeatures noteFeatures (const MatchAnalysis& a, int index);
+    std::array<double, 3> noteModel (const NoteFeatures& f);
+    std::vector<double> alignTakes (const Signal& vocal, const F0Track& vt, const Signal& reference, const F0Track& rt, double* meanCost = nullptr);
+}

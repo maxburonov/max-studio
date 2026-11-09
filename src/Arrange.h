@@ -2396,6 +2396,7 @@ public:
     std::function<void (te::Clip&)> onShowProperties;
     std::function<void (te::Clip&)> onAddClipFx;
     std::function<void (te::Clip&)> onCompTakes;
+    std::function<void (te::Clip&)> onMatchReference;
 
 private:
     Project& project;
@@ -3232,6 +3233,10 @@ private:
         if (auto wac = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {
             m.addItem ("Reverse", [wac] { wac->setIsReversed (! wac->getIsReversed()); });
+            {
+                te::Clip::Ptr keepM (wac);
+                m.addItem (String (juce::CharPointer_UTF8 ("Match to Reference\xe2\x80\xa6  (tune to a reference vocal)")), [this, keepM] { if (onMatchReference) onMatchReference (*keepM); });
+            }
             // a clip edited in the old built-in pitch editor (it left the DAW, 2026-11-08) plays its render; this puts
             // the untouched recording back (the render file stays where it is)
             if (const auto orig = wac->state.getProperty ("mspitchOriginal").toString(); orig.isNotEmpty() && File (orig).existsAsFile()
@@ -3992,6 +3997,7 @@ public:
     std::function<void (te::Clip&)> onOpenClip;
     std::function<void (te::Clip&)> onClipProperties;
     std::function<void (te::Clip&)> onCompTakes;
+    std::function<void (te::Clip&)> onMatchReference;
     std::function<void (te::Clip&)> onAddClipFx;
     std::function<void (te::Clip&)> onExternalEdit;
     std::function<void (const String&)> onStatus;
@@ -4648,6 +4654,7 @@ public:
                 cv.onShowProperties = [this] (te::Clip& c) { if (onClipProperties) onClipProperties (c); };
                 cv.onAddClipFx = [this] (te::Clip& c) { if (onAddClipFx) onAddClipFx (c); };
                 cv.onCompTakes = [this] (te::Clip& c) { if (onCompTakes) onCompTakes (c); };
+                cv.onMatchReference = [this] (te::Clip& c) { if (onMatchReference) onMatchReference (c); };
                 cv.onTrackDelta = [this] (te::Clip& c, int screenY)
                 {
                     int from = laneIndexOf (c.getTrack()), to = -1;

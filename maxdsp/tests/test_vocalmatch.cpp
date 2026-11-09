@@ -1,0 +1,139 @@
+// Match to Reference: the engine on synthetic voices with known answers
+#include <catch_amalgamated.hpp>
+#include "maxdsp/vocal/PYin.h"
+#include "maxdsp/vocal/Synth.h"
+#include "maxdsp/vocal/VocalMatch.h"
+#include <cmath>
+
+using namespace maxdsp::vocal;
+
+namespace
+{
+    // a melody in C major (A4 = 440); `offset(i)` = cents added to note i of the vocal; the vocal is another voice,
+    // 40 ms late and 5 % slower
+    struct Duo { Signal ref, vocal; std::vector<double> refCents; };
+
+    Duo duo (const std::function<double (int)>& offset, double octave = 0.0)
+    {
+        static const int melody[] = { 60, 62, 64, 65, 67, 65, 64, 62, 64, 67, 69, 67, 65, 64, 62, 60 };
+        SynthScore r, v;
+        r.formantShift = 1.0; v.formantShift = octave < 0 ? 0.88 : 1.08; v.tilt = 1.1;
+        r.seed = 3; v.seed = 4;
+        Duo d;
+        double t = 0.3;
+        for (int i = 0; i < 16; ++i)
+        {
+            const double dur = (i % 4 == 3) ? 0.7 : 0.35;
+            SynthNote n; n.start = t; n.duration = dur; n.cents = melody[i] * 100.0; n.vowel = i % 5;
+            n.vibratoDepth = dur > 0.5 ? 25 : 0;
+            r.notes.push_back (n);
+            d.refCents.push_back (n.cents);
+            SynthNote m = n;
+            m.start = 0.34 + (t - 0.3) * 1.05; m.duration = dur * 1.05;
+            m.cents = n.cents + octave + offset (i);
+            m.vibratoDepth = dur > 0.5 ? 35 : 0;
+            v.notes.push_back (m);
+            t += dur + (i % 4 == 3 ? 0.45 : 0.0);
+        }
+        d.ref = synthesize (r);
+        d.vocal = synthesize (v);
+        return d;
+    }
+
+    double movedNotes (const MatchAnalysis& a, double moreThan)
+    {
+        int c = 0;
+        for (auto& n : a.notes) if (std::abs (n.shiftCents()) > moreThan) ++c;
+        return c;
+    }
+}
+
+TEST_CASE ("match: a vocal already in tune is left alone")
+{
+    auto d = duo ([] (int) { return 0.0; });
+    auto a = analyseMatch (d.vocal, d.ref);
+    REQUIRE (a.notes.size() >= 12);
+    CHECK (movedNotes (a, 10.0) <= 1);
+    CHECK (a.keyName() == "C major");
+    CHECK (std::abs (a.tuningCents) < 5.0);
+}
+
+TEST_CASE ("match: out-of-tune notes go to the reference, the vibrato stays")
+{
+    auto d = duo ([] (int i) { return (i % 2 ? 1.0 : -1.0) * (30.0 + 5.0 * (i % 4)); });
+    auto a = analyseMatch (d.vocal, d.ref);
+    MatchSettings s; s.amount = 1.0;
+    decideMatch (a, s);
+    int tuned = 0;
+    for (auto& n : a.notes) if (n.decision == MatchDecision::tuned) ++tuned;
+    CHECK (tuned >= (int) a.notes.size() * 3 / 4);
+    // after the render the notes are within 10 cents of the reference (measured with pYIN on the result)
+    const auto out = renderMatch (d.vocal, a, s);
+    const auto t = PYin().analyse (out);
+    double err = 0; int cnt = 0;
+    for (auto& n : a.notes)
+    {
+        if (n.decision != MatchDecision::tuned) continue;
+        std::vector<double> c;
+        const int len = n.note.lastFrame - n.note.firstFrame;
+        for (int k = n.note.firstFrame + len / 4; k <= n.note.lastFrame - len / 4 && k < (int) t.frames.size(); ++k)
+            if (t.frames[(size_t) k].voiced) c.push_back (t.frames[(size_t) k].cents);
+        if (c.empty()) continue;
+        std::nth_element (c.begin(), c.begin() + (long) c.size() / 2, c.end());
+        err += std::abs (c[c.size() / 2] - n.refCents); ++cnt;
+    }
+    REQUIRE (cnt > 0);
+    CHECK (err / cnt < 10.0);
+}
+
+TEST_CASE ("match: a harmony line is not pulled onto the melody")
+{
+    // the whole take a major third (4 semitones) up, with small mistakes
+    auto d = duo ([] (int i) { return 400.0 + (i % 3 - 1) * 15.0; });
+    auto a = analyseMatch (d.vocal, d.ref);
+    int pulled = 0;
+    for (auto& n : a.notes) if (n.decision == MatchDecision::tuned && std::abs (n.shiftCents()) > 150) ++pulled;
+    CHECK (pulled <= 1);
+}
+
+TEST_CASE ("match: another note held on purpose stays")
+{
+    // notes 5 and 10 sung 3 semitones away, steady and in tune
+    auto d = duo ([] (int i) { return i == 5 || i == 10 ? 300.0 : (i % 2 ? 25.0 : -25.0); });
+    auto a = analyseMatch (d.vocal, d.ref);
+    int keptOwn = 0, own = 0;
+    for (auto& n : a.notes)
+        if (std::abs (n.userCents - n.refCents) > 200)
+        {
+            ++own;
+            if (std::abs (n.shiftCents()) < 50) ++keptOwn;
+        }
+    CHECK (own >= 2);
+    CHECK (keptOwn == own);
+}
+
+TEST_CASE ("match: a singer an octave lower is matched in their own octave")
+{
+    auto d = duo ([] (int i) { return i % 2 ? 35.0 : -35.0; }, -1200.0);
+    auto a = analyseMatch (d.vocal, d.ref);
+    CHECK (a.octaveCents == -1200.0);
+    for (auto& n : a.notes) CHECK (std::abs (n.shiftCents()) < 100.0);
+}
+
+TEST_CASE ("match: a note switched by hand")
+{
+    auto d = duo ([] (int i) { return i % 2 ? 40.0 : -40.0; });
+    auto a = analyseMatch (d.vocal, d.ref);
+    MatchSettings s;
+    REQUIRE (! a.notes.empty());
+    int i = 0;
+    while (i < (int) a.notes.size() && a.notes[(size_t) i].decision != MatchDecision::tuned) ++i;
+    REQUIRE (i < (int) a.notes.size());
+    toggleMatchNote (a, i, s);
+    CHECK (a.notes[(size_t) i].decision == MatchDecision::kept);
+    CHECK (a.notes[(size_t) i].shiftCents() == 0.0);
+    decideMatch (a, s);                       // the hand choice survives a settings change
+    CHECK (a.notes[(size_t) i].decision == MatchDecision::kept);
+    toggleMatchNote (a, i, s);
+    CHECK (a.notes[(size_t) i].decision == MatchDecision::tuned);
+}

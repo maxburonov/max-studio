@@ -111,6 +111,7 @@ target_compile_definitions(MaxStudio PRIVATE
 target_link_libraries(MaxStudio PRIVATE
     MaxStudioData
     maxdsp
+    maxvocal
     juce_ara_sdk
     tracktion::tracktion_core
     tracktion::tracktion_engine

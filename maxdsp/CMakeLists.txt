@@ -13,6 +13,20 @@ if (NOT MSVC)
     target_compile_options(maxdsp PRIVATE -Wall -Wextra)
 endif()
 
+# Match to Reference (the one pitch render left in the DAW, user 2026-11-09): our own F0 tracker (pYIN + the MaxF0
+# net), note split and PSOLA shifter, taken from the archived Max Pitch engine (branch archive/max-pitch-v1) - render
+# only, no editor. pocketfft (BSD-3) from ../src, nlohmann/json (MIT) from ../third_party.
+add_library(maxvocal STATIC src/vocal/Units.cpp src/vocal/WavIO.cpp src/vocal/Synth.cpp src/vocal/PYin.cpp src/vocal/Notes.cpp
+            src/vocal/HarmonicNet.cpp src/vocal/MaxF0Weights.cpp src/vocal/PitchShifter.cpp src/vocal/WorldShifter.cpp
+            src/vocal/VocalMatch.cpp)
+target_compile_features(maxvocal PUBLIC cxx_std_20)
+target_include_directories(maxvocal PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/../third_party)
+target_include_directories(maxvocal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+set_target_properties(maxvocal PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if (NOT MSVC)
+    target_compile_options(maxvocal PRIVATE -Wall -Wextra)
+endif()
+
 # tests (Catch2 v3, BSL-1.0, vendored as the amalgamated build): on their own always, inside Max Studio when asked
 if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     option(MAXDSP_TESTS "Build the Max Studio DSP unit tests" ON)
@@ -25,4 +39,8 @@ if (MAXDSP_TESTS)
     target_compile_features(maxdsp_catch2 PUBLIC cxx_std_20)
     add_executable(maxdsp_tests tests/test_breathcontrol.cpp tests/test_enhancer.cpp tests/test_compmodel.cpp tests/test_autofx.cpp)
     target_link_libraries(maxdsp_tests PRIVATE maxdsp maxdsp_catch2)
+    add_executable(maxvocal_tests tests/test_vocalmatch.cpp)
+    target_link_libraries(maxvocal_tests PRIVATE maxvocal maxdsp_catch2)
+    add_executable(vocalmatch_gen tools/vocalmatch/vocalmatch_gen.cpp)
+    target_link_libraries(vocalmatch_gen PRIVATE maxvocal)
 endif()

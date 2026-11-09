@@ -1,0 +1,592 @@
+#include "maxdsp/vocal/VocalMatch.h"
+#include "maxdsp/vocal/HarmonicNet.h"
+#include "maxdsp/vocal/Units.h"
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+#include <numeric>
+#include "pocketfft_hdronly.h"
+
+namespace maxdsp::vocal
+{
+    namespace
+    {
+        constexpr double pi = 3.141592653589793;
+        #include "VocalMatchWeights.inc"     // the trained note model (tools/vocalmatch/train.py writes it)
+
+        // ---------------------------------------------------------------- features for the alignment (10 ms)
+        struct AlignFrames
+        {
+            static constexpr int nCep = 12;
+            int n = 0;
+            std::vector<float> cep;          // [n x nCep], each coefficient mean 0 / std 1 over the take
+            std::vector<float> onset;        // rise of the level (dB per frame, >= 0, scaled)
+            std::vector<float> cents;        // 0 = unvoiced
+            std::vector<float> move;         // the pitch's movement over 60 ms (cents; 0 where unvoiced): a melody's shape,
+                                             // the same in a harmony line or another octave
+        };
+
+        AlignFrames alignFrames (const Signal& s, const F0Track& t)
+        {
+            constexpr int nCep = AlignFrames::nCep;
+            AlignFrames a;
+            const double sr = s.sampleRate;
+            const int hop = std::max (1, (int) std::lround (sr * 0.010));
+            int win = 512; while (win < sr * 0.025) win *= 2;
+            a.n = (int) (s.samples.size() / (size_t) hop) + 1;
+            const int bins = win / 2 + 1, nMel = 26;
+            // the mel filter bank 80 Hz .. 7.6 kHz
+            auto mel = [] (double hz) { return 2595.0 * std::log10 (1.0 + hz / 700.0); };
+            auto imel = [] (double m) { return 700.0 * (std::pow (10.0, m / 2595.0) - 1.0); };
+            const double m0 = mel (80.0), m1 = mel (std::min (7600.0, sr * 0.45));
+            std::vector<double> edges (nMel + 2);
+            for (int i = 0; i < nMel + 2; ++i) edges[(size_t) i] = imel (m0 + (m1 - m0) * i / (nMel + 1)) * win / sr;
+            std::vector<double> window ((size_t) win);
+            for (int i = 0; i < win; ++i) window[(size_t) i] = 0.5 - 0.5 * std::cos (2 * pi * i / win);
+            std::vector<double> buf ((size_t) win);
+            std::vector<std::complex<double>> spec ((size_t) bins);
+            std::vector<double> logMel ((size_t) nMel), energy ((size_t) a.n);
+            a.cep.assign ((size_t) a.n * nCep, 0.0f);
+            for (int f = 0; f < a.n; ++f)
+            {
+                const long c = (long) f * hop;
+                double e = 0;
+                for (int i = 0; i < win; ++i)
+                {
+                    const long k = c - win / 2 + i;
+                    const double x = (k >= 0 && k < (long) s.samples.size()) ? s.samples[(size_t) k] : 0.0;
+                    buf[(size_t) i] = x * window[(size_t) i];
+                    e += x * x;
+                }
+                energy[(size_t) f] = 10.0 * std::log10 (e / win + 1e-10);
+                pocketfft::r2c<double> ({ (size_t) win }, { sizeof (double) }, { sizeof (std::complex<double>) }, 0, true, buf.data(), spec.data(), 1.0);
+                for (int m = 0; m < nMel; ++m)
+                {
+                    const double lo = edges[(size_t) m], mid = edges[(size_t) m + 1], hi = edges[(size_t) m + 2];
+                    double sum = 0;
+                    for (int b = std::max (0, (int) lo); b <= std::min (bins - 1, (int) hi + 1); ++b)
+                    {
+                        const double w = b < mid ? (b - lo) / std::max (1e-9, mid - lo) : (hi - b) / std::max (1e-9, hi - mid);
+                        if (w > 0) sum += w * std::norm (spec[(size_t) b]);
+                    }
+                    logMel[(size_t) m] = std::log (sum + 1e-9);
+                }
+                for (int k = 1; k <= nCep; ++k)
+                {
+                    double v = 0;
+                    for (int m = 0; m < nMel; ++m) v += logMel[(size_t) m] * std::cos (pi * k * (m + 0.5) / nMel);
+                    a.cep[(size_t) f * nCep + (size_t) k - 1] = (float) v;
+                }
+            }
+            // mean / variance normalised per take (another singer, another microphone)
+            const double top = *std::max_element (energy.begin(), energy.end());
+            for (int k = 0; k < nCep; ++k)
+            {
+                double m = 0, v = 0; int cnt = 0;
+                for (int f = 0; f < a.n; ++f) if (energy[(size_t) f] > top - 45) { m += a.cep[(size_t) f * nCep + (size_t) k]; ++cnt; }
+                m /= std::max (1, cnt);
+                for (int f = 0; f < a.n; ++f) if (energy[(size_t) f] > top - 45) { const double d = a.cep[(size_t) f * nCep + (size_t) k] - m; v += d * d; }
+                const double sd = std::sqrt (v / std::max (1, cnt)) + 1e-6;
+                for (int f = 0; f < a.n; ++f)
+                {
+                    auto& x = a.cep[(size_t) f * nCep + (size_t) k];
+                    x = energy[(size_t) f] > top - 45 ? (float) ((x - m) / sd) : 0.0f;    // silence: all zero (alike)
+                }
+            }
+            a.onset.assign ((size_t) a.n, 0.0f);
+            for (int f = 2; f < a.n; ++f) a.onset[(size_t) f] = (float) std::clamp ((energy[(size_t) f] - energy[(size_t) f - 2]) / 12.0, 0.0, 1.5);
+            a.cents.assign ((size_t) a.n, 0.0f);
+            for (int f = 0; f < a.n; ++f)
+            {
+                const size_t k = (size_t) std::lround (f * 0.010 / t.hopSeconds);
+                if (k < t.frames.size() && t.frames[k].voiced) a.cents[(size_t) f] = (float) t.frames[k].cents;
+            }
+            a.move.assign ((size_t) a.n, 0.0f);
+            for (int f = 3; f + 3 < a.n; ++f)
+                if (a.cents[(size_t) f - 3] > 0 && a.cents[(size_t) f + 3] > 0)
+                    a.move[(size_t) f] = std::clamp (a.cents[(size_t) f + 3] - a.cents[(size_t) f - 3], -600.0f, 600.0f);
+            return a;
+        }
+
+        // the weights of the frame distance (measured on the synthetic pairs: tools/vocalmatch, docs/match_reference.md)
+        struct CostWeights { double cep = 0.5, onset = 0.5, voicing = 0.8, pitchClass = 0.15, move = 0.6; };
+        CostWeights costWeights()
+        {
+            CostWeights w;
+            if (const char* e = std::getenv ("MAXVOCAL_ALIGN_W"))        // research only
+                std::sscanf (e, "%lf,%lf,%lf,%lf,%lf", &w.cep, &w.onset, &w.voicing, &w.pitchClass, &w.move);
+            return w;
+        }
+
+        double frameCost (const AlignFrames& u, int i, const AlignFrames& r, int j)
+        {
+            static const CostWeights w = costWeights();
+            const float* a = u.cep.data() + (size_t) i * AlignFrames::nCep;
+            const float* b = r.cep.data() + (size_t) j * AlignFrames::nCep;
+            double ab = 0, aa = 0, bb = 0;
+            for (int k = 0; k < AlignFrames::nCep; ++k) { ab += a[k] * b[k]; aa += a[k] * a[k]; bb += b[k] * b[k]; }
+            const bool sa = aa < 1e-9, sb = bb < 1e-9;        // silence
+            const double cosDist = (sa || sb) ? (sa == sb ? 0.0 : 1.0) : 1.0 - ab / std::sqrt (aa * bb);
+            double c = w.cep * cosDist;
+            c += w.onset * std::abs (u.onset[(size_t) i] - r.onset[(size_t) j]);
+            const bool vu = u.cents[(size_t) i] > 0, vr = r.cents[(size_t) j] > 0;
+            if (vu != vr) c += w.voicing;
+            else if (vu)
+            {
+                c += w.pitchClass * std::abs (wrapCents (u.cents[(size_t) i] - r.cents[(size_t) j], 1200.0)) / 600.0;
+                c += w.move * std::min (1.0, std::abs (u.move[(size_t) i] - r.move[(size_t) j]) / 300.0);
+            }
+            return c;
+        }
+
+        // DTW where row i may use the columns lo[i] .. hi[i]; the start and the end on the reference side are open.
+        // The steps keep the local tempo between 1/2 and 2 (one take may be slower, but never stands still):
+        // (i-1, j-1), (i-1, j-2) and (i-2, j-1).
+        std::vector<double> bandDtw (int n, const std::vector<int>& lo, const std::vector<int>& hi,
+                                     const std::function<double (int, int)>& cost, double* meanCost)
+        {
+            constexpr double inf = std::numeric_limits<double>::infinity();
+            constexpr double bend = 0.15;                   // a non-diagonal step costs this extra
+            std::vector<std::vector<double>> D ((size_t) n), C ((size_t) n);
+            std::vector<std::vector<unsigned char>> from ((size_t) n);
+            auto at = [&] (const std::vector<std::vector<double>>& M, int i, int j) {
+                if (i < 0) return inf;
+                const int x = j - lo[(size_t) i];
+                return (x >= 0 && x < (int) M[(size_t) i].size()) ? M[(size_t) i][(size_t) x] : inf;
+            };
+            for (int i = 0; i < n; ++i)
+            {
+                const int w = std::max (0, hi[(size_t) i] - lo[(size_t) i] + 1);
+                D[(size_t) i].assign ((size_t) w, inf);
+                C[(size_t) i].assign ((size_t) w, 0.0);
+                from[(size_t) i].assign ((size_t) w, 0);
+                for (int x = 0; x < w; ++x) C[(size_t) i][(size_t) x] = cost (i, lo[(size_t) i] + x);
+                for (int x = 0; x < w; ++x)
+                {
+                    const int j = lo[(size_t) i] + x;
+                    const double c = C[(size_t) i][(size_t) x];
+                    if (i == 0) { D[0][(size_t) x] = c; from[0][(size_t) x] = 3; continue; }
+                    double best = at (D, i - 1, j - 1); unsigned char how = 0;
+                    if (const double v = at (D, i - 1, j - 2) + at (C, i, j - 1) + bend; v < best) { best = v; how = 1; }
+                    if (const double v = at (D, i - 2, j - 1) + at (C, i - 1, j) + bend; v < best) { best = v; how = 2; }
+                    if (i == 1 && best == inf) { best = 0; how = 3; }       // open start (row 1 may begin too)
+                    D[(size_t) i][(size_t) x] = best + c;
+                    from[(size_t) i][(size_t) x] = how;
+                }
+            }
+            // the end: the best column of the last row that was reached (else the row before ...)
+            int i = n - 1, x = -1;
+            for (; i >= 0 && x < 0; --i)
+            {
+                double best = inf;
+                for (int k = 0; k < (int) D[(size_t) i].size(); ++k) if (D[(size_t) i][(size_t) k] < best) { best = D[(size_t) i][(size_t) k]; x = k; }
+                if (x >= 0) break;
+            }
+            std::vector<double> path ((size_t) n, -1.0);
+            if (x < 0) return {};
+            const double total = D[(size_t) i][(size_t) x];
+            int steps = 0;
+            while (i >= 0)
+            {
+                const int j = lo[(size_t) i] + x;
+                path[(size_t) i] = j; ++steps;
+                const unsigned char how = from[(size_t) i][(size_t) x];
+                if (how == 3) break;
+                int pi = i - 1, pj = j - 1;
+                if (how == 1) { pj = j - 2; path[(size_t) i] = j - 0.5; }
+                if (how == 2) { pi = i - 2; if (i - 1 >= 0) path[(size_t) i - 1] = j - 0.5; }
+                i = pi; x = pj - lo[(size_t) i];
+                if (x < 0 || x >= (int) D[(size_t) i].size()) break;
+            }
+            int firstSet = -1;
+            for (int k = 0; k < n; ++k) if (path[(size_t) k] >= 0) { firstSet = k; break; }
+            if (firstSet < 0) return {};
+            for (int k = firstSet - 1; k >= 0; --k) path[(size_t) k] = std::max (0.0, path[(size_t) k + 1] - 1.0);
+            for (int k = firstSet + 1; k < n; ++k) if (path[(size_t) k] < 0) path[(size_t) k] = path[(size_t) k - 1] + 1.0;
+            if (meanCost) *meanCost = steps > 0 ? total / steps : 0.0;
+            return path;
+        }
+
+        AlignFrames coarse (const AlignFrames& a, int f)
+        {
+            AlignFrames c; c.n = (a.n + f - 1) / f;
+            c.cep.assign ((size_t) c.n * AlignFrames::nCep, 0.0f); c.onset.assign ((size_t) c.n, 0.0f); c.cents.assign ((size_t) c.n, 0.0f);
+            c.move.assign ((size_t) c.n, 0.0f);
+            for (int i = 0; i < c.n; ++i)
+            {
+                int cnt = 0, vc = 0; double cs = 0;
+                for (int k = i * f; k < std::min (a.n, (i + 1) * f); ++k, ++cnt)
+                {
+                    for (int q = 0; q < AlignFrames::nCep; ++q) c.cep[(size_t) i * AlignFrames::nCep + (size_t) q] += a.cep[(size_t) k * AlignFrames::nCep + (size_t) q];
+                    c.onset[(size_t) i] = std::max (c.onset[(size_t) i], a.onset[(size_t) k]);
+                    if (std::abs (a.move[(size_t) k]) > std::abs (c.move[(size_t) i])) c.move[(size_t) i] = a.move[(size_t) k];
+                    if (a.cents[(size_t) k] > 0) { cs += a.cents[(size_t) k]; ++vc; }
+                }
+                for (int q = 0; q < AlignFrames::nCep; ++q) c.cep[(size_t) i * AlignFrames::nCep + (size_t) q] /= (float) std::max (1, cnt);
+                if (vc * 2 >= cnt && vc > 0) c.cents[(size_t) i] = (float) (cs / vc);
+            }
+            return c;
+        }
+
+        double median (std::vector<double> v)
+        {
+            if (v.empty()) return 0.0;
+            const size_t m = v.size() / 2;
+            std::nth_element (v.begin(), v.begin() + (long) m, v.end());
+            return v[m];
+        }
+
+        const HarmonicNet& net()
+        {
+            static HarmonicNet n = [] { HarmonicNet h; h.loadBuiltIn(); return h; }();
+            return n;
+        }
+
+        // the reference frame lined up with user frame k (5 ms frames, fractional)
+        double refFrameAt (const MatchAnalysis& a, int k)
+        {
+            if (a.refFrameOfUser.empty()) return k;
+            return a.refFrameOfUser[(size_t) std::clamp (k, 0, (int) a.refFrameOfUser.size() - 1)];
+        }
+
+        int nearestScaleCents (const MatchAnalysis& a, double cents)
+        {
+            const double x = (cents - a.tuningCents) / 100.0;
+            const int c0 = (int) std::lround (x);
+            int best = c0; double bd = 1e9;
+            for (int k = c0 - 2; k <= c0 + 2; ++k)
+                if (a.scale[(size_t) (((k % 12) + 12) % 12)] && std::abs (k - x) < bd) { bd = std::abs (k - x); best = k; }
+            return best;
+        }
+    }
+
+    const char* decisionName (MatchDecision d)
+    {
+        switch (d)
+        {
+            case MatchDecision::tuned: return "tuned";
+            case MatchDecision::kept: return "kept";
+            case MatchDecision::harmony: return "harmony";
+            case MatchDecision::inTune: return "in tune";
+            case MatchDecision::noReference: return "no reference";
+        }
+        return "";
+    }
+
+    const char* NoteFeatures::name (int i)
+    {
+        static const char* n[count] = { "off_semitones", "off_fraction", "off_whole_steps", "phrase_offset", "phrase_disagree",
+                                        "interval_disagree", "in_key", "ref_notes", "duration", "wobble", "ref_voiced" };
+        return i >= 0 && i < count ? n[i] : "";
+    }
+
+    std::string MatchAnalysis::keyName() const
+    {
+        static const char* names[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+        return std::string (names[keyRoot]) + (keyMinor ? " minor" : " major");
+    }
+
+    std::vector<double> alignTakes (const Signal& vocal, const F0Track& vt, const Signal& reference, const F0Track& rt, double* meanCost)
+    {
+        const AlignFrames u = alignFrames (vocal, vt), r = alignFrames (reference, rt);
+        if (u.n == 0 || r.n == 0) return {};
+        // 1. coarse: the whole plane at 50 ms (or coarser when long)
+        int f = 5;
+        while ((double) (u.n / f) * (double) (r.n / f) > 6.0e6) f *= 2;
+        const AlignFrames uc = coarse (u, f), rc = coarse (r, f);
+        std::vector<int> lo ((size_t) uc.n, 0), hi ((size_t) uc.n, rc.n - 1);
+        auto cpath = bandDtw (uc.n, lo, hi, [&] (int i, int j) { return frameCost (uc, i, rc, j); }, nullptr);
+        if ((int) cpath.size() != uc.n) { cpath.resize ((size_t) uc.n); for (int i = 0; i < uc.n; ++i) cpath[(size_t) i] = (double) i * rc.n / uc.n; }
+        // 2. fine: 10 ms, in a band of +-0.3 s around the coarse path
+        const int band = 30;
+        lo.assign ((size_t) u.n, 0); hi.assign ((size_t) u.n, 0);
+        for (int i = 0; i < u.n; ++i)
+        {
+            const double ci = std::min ((double) uc.n - 1, (double) i / f);
+            const int i0 = (int) ci, i1 = std::min (uc.n - 1, i0 + 1);
+            const double j = (cpath[(size_t) i0] + (cpath[(size_t) i1] - cpath[(size_t) i0]) * (ci - i0)) * f + f / 2.0;
+            lo[(size_t) i] = std::clamp ((int) j - band, 0, r.n - 1);
+            hi[(size_t) i] = std::clamp ((int) j + band, 0, r.n - 1);
+        }
+        for (int i = 1; i < u.n; ++i)        // every row reachable from the one before
+        {
+            hi[(size_t) i] = std::max (hi[(size_t) i], lo[(size_t) i - 1]);
+            lo[(size_t) i] = std::min (lo[(size_t) i], hi[(size_t) i - 1] + 1);
+            lo[(size_t) i] = std::min (lo[(size_t) i], hi[(size_t) i]);
+        }
+        auto fpath = bandDtw (u.n, lo, hi, [&] (int i, int j) { return frameCost (u, i, r, j); }, meanCost);
+        if ((int) fpath.size() != u.n)
+        {
+            fpath.resize ((size_t) u.n);
+            for (int i = 0; i < u.n; ++i) fpath[(size_t) i] = (lo[(size_t) i] + hi[(size_t) i]) * 0.5;
+        }
+        // 3. per 5 ms pitch frame of the vocal: the reference's pitch frame
+        std::vector<double> out (vt.frames.size(), 0.0);
+        for (size_t k = 0; k < out.size(); ++k)
+        {
+            const double fi = k * vt.hopSeconds / 0.010;
+            const int i0 = std::min (u.n - 1, (int) fi), i1 = std::min (u.n - 1, i0 + 1);
+            const double j = fpath[(size_t) i0] + (fpath[(size_t) i1] - fpath[(size_t) i0]) * (fi - i0);
+            out[k] = j * 0.010 / rt.hopSeconds;
+        }
+        return out;
+    }
+
+    NoteFeatures noteFeatures (const MatchAnalysis& a, int index)
+    {
+        NoteFeatures f;
+        const auto& n = a.notes[(size_t) index];
+        const double d = n.userCents - n.refCents;
+        auto clip = [] (double x, double hi) { return std::clamp (x, 0.0, hi); };
+        f.v[0] = clip (std::abs (d) / 100.0, 8.0);
+        f.v[1] = std::abs (d / 100.0 - std::round (d / 100.0));
+        f.v[2] = clip (std::round (std::abs (d) / 100.0), 6.0);
+        // the phrase: neighbours closer than 0.35 s (up to 4 each side) that have a reference
+        std::vector<double> nd;
+        for (int dir : { -1, 1 })
+        {
+            double edge = dir < 0 ? n.note.start : n.note.end;
+            for (int k = index + dir, c = 0; k >= 0 && k < (int) a.notes.size() && c < 4; k += dir, ++c)
+            {
+                const auto& m = a.notes[(size_t) k];
+                const double gap = dir < 0 ? edge - m.note.end : m.note.start - edge;
+                if (gap > 0.35) break;
+                edge = dir < 0 ? m.note.start : m.note.end;
+                if (m.refVoiced >= 0.5) nd.push_back (m.userCents - m.refCents);
+            }
+        }
+        if (! nd.empty())
+        {
+            const double md = median (nd);
+            f.v[3] = clip (std::abs (md) / 100.0, 8.0);
+            f.v[4] = clip (std::abs (d - md) / 100.0, 8.0);
+        }
+        else { f.v[3] = 0.0; f.v[4] = f.v[0]; }
+        // the interval from the previous note against the reference's interval
+        f.v[5] = f.v[0];
+        if (index > 0)
+        {
+            const auto& p = a.notes[(size_t) index - 1];
+            if (n.note.start - p.note.end < 0.35 && p.refVoiced >= 0.5)
+                f.v[5] = clip (std::abs ((n.userCents - p.userCents) - (n.refCents - p.refCents)) / 100.0, 8.0);
+        }
+        {
+            const double x = (n.userCents - a.tuningCents) / 100.0;
+            const int pc = (((int) std::lround (x) % 12) + 12) % 12;
+            f.v[6] = (a.scale[(size_t) pc] && std::abs (x - std::round (x)) < 0.3) ? 1.0 : 0.0;
+        }
+        f.v[7] = clip (n.refNotes - 1.0, 4.0);
+        f.v[8] = clip (n.note.end - n.note.start, 2.0);
+        {
+            double s = 0; int c = 0;
+            for (int k = n.note.firstFrame; k <= n.note.lastFrame; ++k)
+                if (a.user.frames[(size_t) k].voiced) { const double x = a.user.frames[(size_t) k].cents - n.userCents; s += x * x; ++c; }
+            f.v[9] = clip (std::sqrt (s / std::max (1, c)) / 100.0, 3.0);
+        }
+        f.v[10] = n.refVoiced;
+        return f;
+    }
+
+    std::array<double, 3> noteModel (const NoteFeatures& f)
+    {
+        // a small network: inputs standardised, one tanh layer, softmax over (mistake, on purpose, harmony)
+        std::array<double, kMatchHidden> h {};
+        for (int j = 0; j < kMatchHidden; ++j)
+        {
+            double s = kMatchB1[j];
+            for (int i = 0; i < NoteFeatures::count; ++i) s += kMatchW1[j][i] * (f.v[(size_t) i] - kMatchMean[i]) / kMatchStd[i];
+            h[(size_t) j] = std::tanh (s);
+        }
+        std::array<double, 3> z {};
+        for (int c = 0; c < 3; ++c)
+        {
+            double s = kMatchB2[c];
+            for (int j = 0; j < kMatchHidden; ++j) s += kMatchW2[c][j] * h[(size_t) j];
+            z[(size_t) c] = s;
+        }
+        const double m = std::max ({ z[0], z[1], z[2] });
+        double sum = 0;
+        for (auto& x : z) { x = std::exp (x - m); sum += x; }
+        for (auto& x : z) x /= sum;
+        return z;
+    }
+
+    MatchAnalysis analyseMatch (const Signal& vocal, const Signal& reference, const std::function<bool (double)>& progress)
+    {
+        MatchAnalysis a;
+        auto report = [&] (double x) { return ! progress || progress (x); };
+        a.user = neuralTrack (vocal, PYin().analyse (vocal), net(), NeuralMode::hybrid, net().voicingAssist,
+                              [&] (double x) { return report (0.35 * x); });
+        if (! report (0.35)) return a;
+        a.ref = neuralTrack (reference, PYin().analyse (reference), net(), NeuralMode::hybrid, net().voicingAssist,
+                             [&] (double x) { return report (0.35 + 0.35 * x); });
+        if (! report (0.70)) return a;
+        a.refFrameOfUser = alignTakes (vocal, a.user, reference, a.ref, &a.alignCost);
+        if (! report (0.95)) return a;
+
+        // the octave between the singers, the reference's tuning and key
+        auto refAt = [&] (double rf) -> const F0Frame* {
+            const long k = std::lround (rf);
+            return (k >= 0 && k < (long) a.ref.frames.size() && a.ref.frames[(size_t) k].voiced) ? &a.ref.frames[(size_t) k] : nullptr;
+        };
+        {
+            std::array<double, 9> oct {};
+            for (size_t k = 0; k < a.user.frames.size(); ++k)
+                if (a.user.frames[k].voiced)
+                    if (auto* r = refAt (refFrameAt (a, (int) k)))
+                    {
+                        const int o = (int) std::lround ((a.user.frames[k].cents - r->cents) / 1200.0);
+                        if (o >= -4 && o <= 4) oct[(size_t) o + 4] += 1;
+                    }
+            a.octaveCents = 1200.0 * ((int) (std::max_element (oct.begin(), oct.end()) - oct.begin()) - 4);
+            double sx = 0, sy = 0;
+            std::array<double, 12> pcs {};
+            for (auto& fr : a.ref.frames) if (fr.voiced) { const double ph = 2 * pi * fr.cents / 100.0; sx += std::cos (ph); sy += std::sin (ph); }
+            a.tuningCents = (sx == 0 && sy == 0) ? 0.0 : std::atan2 (sy, sx) / (2 * pi) * 100.0;
+            for (auto& fr : a.ref.frames)
+                if (fr.voiced) pcs[(size_t) ((((int) std::lround ((fr.cents - a.tuningCents) / 100.0)) % 12 + 12) % 12)] += 1;
+            // Krumhansl-Kessler key profiles (published 1982 listening data)
+            static const double maj[12] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
+            static const double mnr[12] = { 6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17 };
+            auto corr = [&] (const double* p, int root) {
+                double mx = 0, my = 0;
+                for (int i = 0; i < 12; ++i) { mx += pcs[(size_t) ((i + root) % 12)]; my += p[i]; }
+                mx /= 12; my /= 12;
+                double sxy = 0, sxx = 0, syy = 0;
+                for (int i = 0; i < 12; ++i) { const double x = pcs[(size_t) ((i + root) % 12)] - mx, y = p[i] - my; sxy += x * y; sxx += x * x; syy += y * y; }
+                return sxy / std::sqrt (sxx * syy + 1e-12);
+            };
+            double best = -2;
+            for (int root = 0; root < 12; ++root)
+                for (int minor = 0; minor < 2; ++minor)
+                    if (const double c = corr (minor ? mnr : maj, root); c > best) { best = c; a.keyRoot = root; a.keyMinor = minor; }
+            static const int majSteps[7] = { 0, 2, 4, 5, 7, 9, 11 }, minSteps[7] = { 0, 2, 3, 5, 7, 8, 10 };
+            a.scale.fill (false);
+            for (int s : (a.keyMinor ? minSteps : majSteps)) a.scale[(size_t) ((a.keyRoot + s) % 12)] = true;
+        }
+
+        // the notes and what the reference sings over each one
+        const auto refNotes = splitNotes (a.ref);
+        for (const auto& n : splitNotes (a.user))
+        {
+            MatchNote m;
+            m.note = n;
+            m.userCents = n.centreCents;
+            const int len = n.lastFrame - n.firstFrame + 1;
+            const int k0 = n.firstFrame + len / 5, k1 = n.lastFrame - len / 5;     // the middle: leave the way in / out
+            std::vector<double> rc;
+            int total = 0;
+            double rlo = 1e18, rhi = -1e18;
+            for (int k = k0; k <= std::max (k0, k1); ++k)
+            {
+                ++total;
+                const double rf = refFrameAt (a, k);
+                rlo = std::min (rlo, rf); rhi = std::max (rhi, rf);
+                if (auto* r = refAt (rf)) rc.push_back (r->cents + a.octaveCents);
+            }
+            m.refVoiced = total > 0 ? (double) rc.size() / total : 0.0;
+            m.refCents = rc.empty() ? m.userCents : median (rc);
+            for (auto& rn : refNotes)
+                if (rn.lastFrame >= rlo && rn.firstFrame <= rhi) ++m.refNotes;
+            m.harmonyCents = nearestScaleCents (a, m.userCents) * 100.0 + a.tuningCents;
+            a.notes.push_back (m);
+        }
+        for (int i = 0; i < (int) a.notes.size(); ++i)
+        {
+            auto& m = a.notes[(size_t) i];
+            m.features = noteFeatures (a, i);
+            m.prob = noteModel (m.features);
+            // a harmony is a line, not one note: a note whose phrase keeps another distance is not one
+            if (m.features.v[4] > 1.5) { m.prob[1] += m.prob[2]; m.prob[2] = 0.0; }
+        }
+        decideMatch (a, {});
+        report (1.0);
+        return a;
+    }
+
+    namespace
+    {
+        void setTarget (MatchNote& m, const MatchSettings& s)
+        {
+            switch (m.decision)
+            {
+                case MatchDecision::tuned: m.targetCents = m.userCents + s.amount * (m.refCents - m.userCents); break;
+                case MatchDecision::harmony: m.targetCents = m.userCents + s.amount * (m.harmonyCents - m.userCents); break;
+                default: m.targetCents = m.userCents; break;
+            }
+        }
+    }
+
+    void decideMatch (MatchAnalysis& a, const MatchSettings& s)
+    {
+        // ownWay 0.5 = the model as trained; higher = a difference counts as on purpose sooner
+        const double w = std::exp ((s.ownWay - 0.5) * 4.0);
+        for (auto& m : a.notes)
+        {
+            if (m.userChoice) { setTarget (m, s); continue; }
+            if (m.refVoiced < 0.4) m.decision = MatchDecision::noReference;
+            else
+            {
+                const double pm = m.prob[0], po = m.prob[1] * w, ph = m.prob[2] * w;
+                if (pm >= po && pm >= ph)
+                    m.decision = std::abs (m.refCents - m.userCents) < s.inTuneCents ? MatchDecision::inTune : MatchDecision::tuned;
+                else if (ph > po && s.tuneHarmonies)
+                    m.decision = MatchDecision::harmony;
+                else
+                    m.decision = MatchDecision::kept;
+            }
+            setTarget (m, s);
+        }
+    }
+
+    void toggleMatchNote (MatchAnalysis& a, int index, const MatchSettings& s)
+    {
+        if (index < 0 || index >= (int) a.notes.size()) return;
+        auto& m = a.notes[(size_t) index];
+        const bool moving = m.decision == MatchDecision::tuned || m.decision == MatchDecision::harmony;
+        m.decision = moving ? MatchDecision::kept : MatchDecision::tuned;
+        m.userChoice = true;
+        setTarget (m, s);
+    }
+
+    PitchEdit matchEdit (const MatchAnalysis& a, const MatchSettings& s)
+    {
+        PitchEdit e;
+        const size_t n = a.user.frames.size();
+        e.hopSeconds = a.user.hopSeconds;
+        e.sourceHz.resize (n);
+        for (size_t k = 0; k < n; ++k) e.sourceHz[k] = a.user.frames[k].voiced ? a.user.frames[k].hz : 0.0;
+        std::vector<double> raw (n, 0.0);
+        for (auto& m : a.notes)
+            for (int k = m.note.firstFrame; k <= m.note.lastFrame && k < (int) n; ++k) raw[(size_t) k] = m.shiftCents();
+        // 35 ms ramps where the shift changes (inside a note the shift is constant: the vibrato stays)
+        const int half = 3;
+        e.shiftCents.assign (n, 0.0);
+        for (size_t k = 0; k < n; ++k)
+        {
+            double sum = 0; int c = 0;
+            for (int d = -half; d <= half; ++d)
+            {
+                const long q = (long) k + d;
+                if (q >= 0 && q < (long) n) { sum += raw[(size_t) q]; ++c; }
+            }
+            e.shiftCents[k] = sum / std::max (1, c);
+        }
+        e.formantCents.assign (n, 0.0);
+        if (! s.keepFormants) e.formantCents = e.shiftCents;
+        e.gainDb.assign (n, 0.0);
+        e.protect.assign (n, false);
+        return e;
+    }
+
+    Signal renderMatch (const Signal& vocal, const MatchAnalysis& a, const MatchSettings& s)
+    {
+        const auto e = matchEdit (a, s);
+        if (e.isIdentity()) return vocal;
+        PsolaShifter shifter;
+        return shifter.render (vocal, e);
+    }
+}
