@@ -18,6 +18,8 @@
 #include "maxdsp/vocal/PitchShifter.h"
 #include "maxdsp/vocal/Signal.h"
 #include <array>
+#include <cmath>
+#include <limits>
 #include <functional>
 #include <string>
 #include <vector>
@@ -34,6 +36,7 @@ namespace maxdsp::vocal
         double inTuneCents = 8.0;       // closer than this already counts as in tune
         bool tuneHarmonies = true;      // a harmony line is tuned to the key (off: kept like any other own note)
         bool keepFormants = true;       // the voice keeps its colour (off: the formants move with the pitch)
+        int timing = 0;                 // note starts toward the reference's: 0 = off, 1 = gentle (half way), 2 = tight
     };
 
     // what the model looks at for one note (also written by the training tool)
@@ -71,6 +74,10 @@ namespace maxdsp::vocal
         bool keyMinor = false;
         std::array<bool, 12> scale {};        // pitch classes of the key
         double alignCost = 0.0;               // mean DTW cost per step (lower = the two takes resemble each other)
+        // where the reference's sample 0 sits in the vocal's time (seconds; e.g. -3 when the reference was read from
+        // 3 s before the clip); NaN = the two have no common timeline (a file), so Timing is not offered
+        double refStartInVocal = std::numeric_limits<double>::quiet_NaN();
+        bool timingAvailable() const { return ! std::isnan (refStartInVocal); }
         std::string keyName() const;
     };
 
@@ -86,6 +93,15 @@ namespace maxdsp::vocal
     // the pitch edit for the shifter (per 5 ms hop) and the render
     PitchEdit matchEdit (const MatchAnalysis& a, const MatchSettings& s);
     Signal renderMatch (const Signal& vocal, const MatchAnalysis& a, const MatchSettings& s);
+    // every channel of the vocal (`guide` = their mono mix, the analysed signal): the pitch, then the timing
+    std::vector<Signal> renderMatchChannels (const Signal& guide, const std::vector<Signal>& channels, const MatchAnalysis& a, const MatchSettings& s);
+
+    // Timing: the note starts that move (input seconds -> output seconds), with the reference's start they head for
+    struct TimingAnchor { double from = 0.0, to = 0.0, refStart = 0.0; int note = -1; };
+    std::vector<TimingAnchor> matchTiming (const MatchAnalysis& a, const MatchSettings& s, double lengthSeconds);
+    // a time warp of the same length: output time -> input time through the anchors (linear between them), done with
+    // WSOLA on `guide` (25 ms windows, +-6 ms search); every channel takes the guide's grain positions, so they stay together
+    std::vector<Signal> timeWarp (const Signal& guide, const std::vector<Signal>& channels, const std::vector<TimingAnchor>& anchors);
 
     // the pieces, for the tests and the training tool
     NoteFeatures noteFeatures (const MatchAnalysis& a, int index);

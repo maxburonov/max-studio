@@ -2204,6 +2204,17 @@ public:
                         File png ("/tmp/mshome/matchref.png"); png.deleteFile();
                         FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
                     }
+                    check (matchPanel->analysis().timingAvailable(), "Timing is offered (the reference is a track of the project)");
+                    matchPanel->setTiming (2);
+                    std::cout << "MATCHREF with Timing tight: " << matchPanel->statsText() << std::endl;
+                    check (matchPanel->statsText().contains ("note starts moved"), "Timing moves the late note starts");
+                    if (auto* w = matchPanel->findParentComponentOfClass<DocumentWindow>())
+                    {
+                        auto img = w->createComponentSnapshot (w->getLocalBounds(), true, 2.0f);
+                        File png ("/tmp/mshome/matchref_timing.png"); png.deleteFile();
+                        FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
+                    }
+                    matchPanel->setTiming (0);
                     matchPanel->pressRender();
                     matchPanel->waitForWork();
                     auto* wc = dynamic_cast<te::WaveAudioClip*> (clip.get());

@@ -1,5 +1,6 @@
 // Match to Reference: the engine on synthetic voices with known answers
 #include <catch_amalgamated.hpp>
+#include "maxdsp/vocal/Notes.h"
 #include "maxdsp/vocal/PYin.h"
 #include "maxdsp/vocal/Synth.h"
 #include "maxdsp/vocal/VocalMatch.h"
@@ -136,4 +137,45 @@ TEST_CASE ("match: a note switched by hand")
     CHECK (a.notes[(size_t) i].decision == MatchDecision::kept);
     toggleMatchNote (a, i, s);
     CHECK (a.notes[(size_t) i].decision == MatchDecision::tuned);
+}
+
+TEST_CASE ("match: timing - late note starts move to the reference's, the length stays")
+{
+    static const int melody[] = { 60, 62, 64, 65, 67, 65, 64, 62, 64, 67, 69, 67 };
+    SynthScore r, v;
+    v.formantShift = 1.08; v.seed = 9;
+    double t = 0.3;
+    for (int i = 0; i < 12; ++i)
+    {
+        const double dur = i % 4 == 3 ? 0.6 : 0.3;
+        SynthNote n; n.start = t; n.duration = dur; n.cents = melody[i] * 100.0; n.vowel = i % 5;
+        r.notes.push_back (n);
+        SynthNote m = n; m.start = t + (i % 2 ? 0.07 : 0.05); m.duration = dur - 0.04;    // 50..70 ms late
+        v.notes.push_back (m);
+        t += dur + (i % 4 == 3 ? 0.4 : 0.0);
+    }
+    const auto rs = synthesize (r), vs = synthesize (v);
+    auto a = analyseMatch (vs, rs);
+    a.refStartInVocal = 0.0;
+    MatchSettings s; s.amount = 0.0;          // timing only
+    s.timing = 0;
+    CHECK (renderMatch (vs, a, s).samples == vs.samples);     // off: the input bit for bit
+    s.timing = 2;
+    const auto anchors = matchTiming (a, s, vs.durationSeconds());
+    CHECK (anchors.size() >= 8);
+    const auto out = renderMatch (vs, a, s);
+    CHECK (out.samples.size() == vs.samples.size());
+    const auto notes = splitNotes (PYin().analyse (out));
+    double before = 0, after = 0; int c = 0;
+    for (auto& an : anchors)
+    {
+        double best = 1e9, got = 0;
+        for (auto& n : notes) if (std::abs (n.start - an.to) < best) { best = std::abs (n.start - an.to); got = n.start; }
+        if (best > 0.06) continue;
+        before += std::abs (an.from - an.refStart); after += std::abs (got - an.refStart); ++c;
+    }
+    REQUIRE (c >= 6);
+    CHECK (after / c < 0.5 * before / c);
+    s.timing = 1;                              // gentle: about half way
+    for (auto& an : matchTiming (a, s, vs.durationSeconds())) CHECK (std::abs (an.to - an.from) <= std::abs (an.refStart - an.from) * 0.5 + 1e-6);
 }

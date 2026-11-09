@@ -51,6 +51,21 @@ in the app: `design/match_reference_app.png`.
    - The shift is constant inside a note, with 35 ms ramps between notes.
    - Rendered with PSOLA, which keeps the formants.
 
+## Timing (Off / Gentle / Tight)
+
+- **What moves.** Each reference note start is matched to the vocal note whose start lines up closest with it, through
+  the DTW, within 120 ms. In a run inside one reference note, only the first note is placed; the others follow.
+- **How far.**
+  - Gentle: half way, starts closer than 20 ms are left alone, at most 150 ms.
+  - Tight: all the way, starts closer than 8 ms are left alone, at most 300 ms.
+- **Rules.** The local tempo stays between ½ and 2, and the clip keeps its length.
+- **The warp.**
+  - WSOLA: 25 ms Hann grains at 50 % overlap, ±6 ms search for the grain most like the natural continuation.
+  - Every channel uses the guide's grain positions, so stereo stays together.
+  - With Timing off the output is the input bit for bit (tested).
+- **When it is offered.** Only with a reference track of the project, because the two need a common timeline. A
+  reference chosen as a file has none.
+
 ## Measurements (2026-11-09, synthetic pairs; real voices not measured yet)
 
 **Method.** `vocalmatch_gen` makes pairs:
@@ -84,9 +99,20 @@ Other measurements on the same 60 pairs:
   (283 moved notes longer than 0.45 s).
 - **Speed.** The app hook (7 s of vocal against 9 s of reference) analyses in 1.4 s on the server.
 
+**Timing.** 15 unseen pairs on one timeline (`VM_SAME_TEMPO=1 VM_TIMING=1|2 vocalmatch_gen eval 1000 15`). In these
+pairs the vocal is 50 ms late ±35 ms per note. Note starts were found with pYIN + the note split in the render and
+compared with the reference note's true start:
+
+| Timing | note starts placed | start error before | start error after | got worse by more than 10 ms |
+|---|---|---|---|---|
+| Gentle | 227 of 323 notes | 78 ms | 48 ms | 13 |
+| Tight | 225 of 323 notes | 78 ms | 27 ms | 14 |
+
+With the tempo also ±10 % (the singer drifts by up to 1.5 s), Tight goes from 366 ms to 168 ms; the 300 ms cap stops
+it. The errors include the onset detection itself.
+
 ## Limits
 
 - **Synthetic training data.** Real singers will make cases the model has not seen. A wrong note sung by mistake
   (more than a semitone) looks like one on purpose; the user switches it by hand.
-- **No Timing control yet.** The mockup's Timing (moving note starts) is not built. Only pitch moves.
 - **Clips with processing are refused.** The clip must not be stretched, warped, looped, reversed or pitched.

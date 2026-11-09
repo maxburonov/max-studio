@@ -582,11 +582,146 @@ namespace maxdsp::vocal
         return e;
     }
 
-    Signal renderMatch (const Signal& vocal, const MatchAnalysis& a, const MatchSettings& s)
+    std::vector<TimingAnchor> matchTiming (const MatchAnalysis& a, const MatchSettings& s, double length)
+    {
+        std::vector<TimingAnchor> out;
+        if (! a.timingAvailable() || s.timing <= 0 || a.notes.empty()) return out;
+        const bool tight = s.timing >= 2;
+        const double factor = tight ? 1.0 : 0.5, minMove = tight ? 0.008 : 0.02, maxMove = tight ? 0.3 : 0.15;
+        const double hop = a.user.hopSeconds;
+        const auto refNotes = splitNotes (a.ref);
+        // each reference note start goes to the vocal note whose start lines up closest with it (a run inside one
+        // reference note: only its first note is placed, the rest follow)
+        std::vector<int> owner (refNotes.size(), -1);
+        std::vector<double> ownerGap (refNotes.size(), 1e9);
+        std::vector<int> refOf (a.notes.size(), -1);
+        for (int i = 0; i < (int) a.notes.size(); ++i)
+        {
+            const auto& n = a.notes[(size_t) i];
+            if (n.refVoiced < 0.4) continue;
+            const double rt = refFrameAt (a, n.note.firstFrame) * hop;
+            int best = -1; double bd = 0.12;
+            for (int r = 0; r < (int) refNotes.size(); ++r)
+                if (const double g = std::abs (refNotes[(size_t) r].start - rt); g < bd) { bd = g; best = r; }
+            if (best >= 0 && bd < ownerGap[(size_t) best]) { ownerGap[(size_t) best] = bd; owner[(size_t) best] = i; }
+        }
+        for (int r = 0; r < (int) refNotes.size(); ++r) if (owner[(size_t) r] >= 0) refOf[(size_t) owner[(size_t) r]] = r;
+        for (int i = 0; i < (int) a.notes.size(); ++i)
+        {
+            if (refOf[(size_t) i] < 0) continue;
+            TimingAnchor an;
+            an.note = i;
+            an.from = a.notes[(size_t) i].note.start;
+            an.refStart = refNotes[(size_t) refOf[(size_t) i]].start + a.refStartInVocal;
+            const double d = an.refStart - an.from;
+            an.to = std::abs (d) < minMove ? an.from : an.from + factor * std::clamp (d, -maxMove, maxMove);
+            out.push_back (an);
+        }
+        // the local tempo stays between 1/2 and 2; the clip keeps its length
+        std::sort (out.begin(), out.end(), [] (auto& x, auto& y) { return x.from < y.from; });
+        double pf = 0, pt = 0;
+        for (auto& an : out)
+        {
+            const double dd = std::max (0.0, an.from - pf);
+            an.to = std::clamp (an.to, pt + 0.5 * dd, pt + 2.0 * dd);
+            pf = an.from; pt = an.to;
+        }
+        double nf = length, nt = length;
+        for (int i = (int) out.size() - 1; i >= 0; --i)
+        {
+            auto& an = out[(size_t) i];
+            const double dd = std::max (0.0, nf - an.from);
+            an.to = std::clamp (an.to, nt - 2.0 * dd, nt - 0.5 * dd);
+            nf = an.from; nt = an.to;
+        }
+        return out;
+    }
+
+    std::vector<Signal> timeWarp (const Signal& guide, const std::vector<Signal>& channels, const std::vector<TimingAnchor>& anchors)
+    {
+        bool moves = false;
+        for (auto& an : anchors) if (std::abs (an.to - an.from) > 1e-6) moves = true;
+        if (! moves || guide.samples.empty()) return channels;
+        const double sr = guide.sampleRate;
+        const long len = (long) guide.samples.size();
+        // output sample -> input sample, linear through (0,0), the anchors, (end,end)
+        std::vector<double> xo { 0.0 }, xi { 0.0 };
+        for (auto& an : anchors) { xo.push_back (an.to * sr); xi.push_back (an.from * sr); }
+        xo.push_back ((double) len); xi.push_back ((double) len);
+        auto map = [&] (double o)
+        {
+            if (o <= 0) return o;
+            if (o >= xo.back()) return o;
+            const auto it = std::upper_bound (xo.begin(), xo.end(), o);
+            const size_t k = (size_t) (it - xo.begin());
+            const double f = (o - xo[k - 1]) / std::max (1e-9, xo[k] - xo[k - 1]);
+            return xi[k - 1] + f * (xi[k] - xi[k - 1]);
+        };
+        int N = (int) std::lround (sr * 0.025); N += N % 2;
+        const int H = N / 2, S = (int) std::lround (sr * 0.006);
+        std::vector<double> w ((size_t) N);
+        for (int n = 0; n < N; ++n) w[(size_t) n] = 0.5 - 0.5 * std::cos (2 * pi * n / N);
+        auto g = [&] (long i) { return (i >= 0 && i < len) ? (double) guide.samples[(size_t) i] : 0.0; };
+        std::vector<Signal> out (channels.size());
+        for (size_t c = 0; c < channels.size(); ++c) { out[c].sampleRate = channels[c].sampleRate; out[c].samples.assign (channels[c].samples.size(), 0.0f); }
+        long prevIn = -1000000000L;
+        for (long os = -H; os < len; os += H)
+        {
+            long is = (long) std::lround (map (os + H) - H);
+            if (prevIn > -1000000000L)
+            {
+                const long natural = prevIn + H;
+                if (std::abs (is - natural) > 0)
+                {
+                    // the grain most like the natural continuation of the previous one, near where the map says
+                    double best = -1e300; long pick = is;
+                    for (long d = -S; d <= S; ++d)
+                    {
+                        double sum = 0;
+                        for (int n = 0; n < N; n += 2) sum += g (is + d + n) * g (natural + n);
+                        if (d == 0) sum *= 1.0 + 1e-9;
+                        if (sum > best) { best = sum; pick = is + d; }
+                    }
+                    if (std::abs (natural - is) <= S) { double sn = 0; for (int n = 0; n < N; n += 2) sn += g (natural + n) * g (natural + n); if (sn >= best) pick = natural; }
+                    is = pick;
+                }
+            }
+            for (size_t c = 0; c < channels.size(); ++c)
+            {
+                const auto& in = channels[c].samples;
+                auto& o = out[c].samples;
+                for (int n = 0; n < N; ++n)
+                {
+                    const long oi = os + n, ii = is + n;
+                    if (oi < 0 || oi >= (long) o.size() || ii < 0 || ii >= (long) in.size()) continue;
+                    o[(size_t) oi] += (float) (w[(size_t) n] * in[(size_t) ii]);
+                }
+            }
+            prevIn = is;
+        }
+        return out;
+    }
+
+    std::vector<Signal> renderMatchChannels (const Signal& guide, const std::vector<Signal>& channels, const MatchAnalysis& a, const MatchSettings& s)
     {
         const auto e = matchEdit (a, s);
-        if (e.isIdentity()) return vocal;
-        PsolaShifter shifter;
-        return shifter.render (vocal, e);
+        std::vector<Signal> pitched = channels;
+        if (! e.isIdentity())
+        {
+            PsolaShifter shifter;
+            pitched = channels.size() == 1 ? std::vector<Signal> { shifter.render (guide, e) } : shifter.renderChannels (guide, channels, e);
+        }
+        const auto anchors = matchTiming (a, s, guide.durationSeconds());
+        if (anchors.empty()) return pitched;
+        Signal g2; g2.sampleRate = guide.sampleRate;
+        g2.samples.assign (pitched.empty() ? 0 : pitched[0].samples.size(), 0.0f);
+        for (auto& c : pitched)
+            for (size_t i = 0; i < std::min (g2.samples.size(), c.samples.size()); ++i) g2.samples[i] += c.samples[i] / (float) pitched.size();
+        return timeWarp (g2, pitched, anchors);
+    }
+
+    Signal renderMatch (const Signal& vocal, const MatchAnalysis& a, const MatchSettings& s)
+    {
+        return renderMatchChannels (vocal, { vocal }, a, s)[0];
     }
 }

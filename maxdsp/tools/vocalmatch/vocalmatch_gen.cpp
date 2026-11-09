@@ -9,6 +9,7 @@
 //   mistake   - the reference's note, sung 10..90 cents off (or in tune)           -> should go to the reference
 //   on purpose- another note of the key held steadily, or a run of quick notes       -> should stay
 //   harmony   - a whole phrase a third / fifth away in the key (+ small mistakes)   -> should go to the key's note
+#include "maxdsp/vocal/Notes.h"
 #include "maxdsp/vocal/PYin.h"
 #include "maxdsp/vocal/Synth.h"
 #include "maxdsp/vocal/Units.h"
@@ -57,7 +58,8 @@ namespace
             return (rootMidi + 12 * o + steps[d]) * 100.0 + tuning;
         };
         const double octave = U (0, 1) < 0.7 ? 0.0 : (refHigh ? -1200.0 : 1200.0);
-        const double tempo = U (0.9, 1.1);
+        const double tempoDraw = U (0.9, 1.1);
+        const double tempo = std::getenv ("VM_SAME_TEMPO") ? 1.0 : tempoDraw;     // a project: both on one timeline
         p.ref.sampleRate = p.vocal.sampleRate = 44100.0;
         p.ref.seed = seed; p.vocal.seed = seed + 99991u;
         p.ref.noiseDb = -62; p.vocal.noiseDb = U (-62, -50);
@@ -234,6 +236,8 @@ int main (int argc, char** argv)
     double cm[3][5] = {};
     double errBefore[3] = {}, errAfter[3] = {}, errOneToOne[3] = {}, nErr[3] = {}, alignErr = 0, nAlign = 0, alignBad = 0;
     double vibCorr = 0, nVib = 0;
+    const int timingMode = std::getenv ("VM_TIMING") ? std::atoi (std::getenv ("VM_TIMING")) : 0;
+    double onBefore = 0, onAfter = 0, onN = 0, onMissing = 0, allNotes = 0, onWorse = 0;
     for (uint32_t s = first; s < first + count; ++s)
     {
         const auto p = makePair (s);
@@ -256,10 +260,33 @@ int main (int argc, char** argv)
         }
         MatchSettings st;
         st.amount = 1.0;
+        st.timing = timingMode;
+        a.refStartInVocal = 0.0;              // the pair shares a timeline (both start at 0)
         decideMatch (a, st);
         const bool alignOnly = std::getenv ("VM_ALIGN_ONLY") != nullptr;
         const auto rendered = alignOnly ? v : renderMatch (v, a, st);
         const auto rt = PYin().analyse (rendered);
+        if (timingMode > 0)
+        {
+            // note starts: where they were and where they are in the render, against the reference note's true start
+            const auto anchors = matchTiming (a, st, v.durationSeconds());
+            const auto outNotes = splitNotes (rt);
+            for (auto& n : a.notes) { const auto l = label (n, gt, p); if (l.truth >= 0) allNotes += 1; }
+            for (auto& an : anchors)
+            {
+                const auto l = label (a.notes[(size_t) an.note], gt, p);
+                if (l.truth < 0) continue;
+                const double R = p.refStart[(size_t) l.synth];
+                double best = 1e9, got = 0;
+                for (auto& o : outNotes) if (std::abs (o.start - an.to) < best) { best = std::abs (o.start - an.to); got = o.start; }
+                if (best > 0.06) { onMissing += 1; continue; }
+                const double b = std::abs (a.notes[(size_t) an.note].note.start - R), af = std::abs (got - R);
+                onBefore += b; onAfter += af; onN += 1;
+                if (af > b + 0.01) onWorse += 1;
+            }
+            std::fprintf (stderr, "\rseed %u", s);
+            continue;
+        }
         for (auto& n : a.notes)
         {
             const auto l = label (n, gt, p);
@@ -298,6 +325,13 @@ int main (int argc, char** argv)
         std::fprintf (stderr, "\rseed %u", s);
     }
     std::fprintf (stderr, "\n");
+    if (mode == "eval" && timingMode > 0)
+    {
+        f << "{\n  \"pairs\": " << count << ", \"timing\": " << timingMode << ",\n  \"notes\": " << allNotes << ", \"placed\": " << onN
+          << ", \"not_found_in_render\": " << onMissing << ",\n  \"start_error_before_ms\": " << 1000.0 * onBefore / std::max (1.0, onN)
+          << ", \"start_error_after_ms\": " << 1000.0 * onAfter / std::max (1.0, onN) << ", \"worse_by_10ms\": " << onWorse << "\n}\n";
+        return 0;
+    }
     if (mode == "eval")
     {
         static const char* tn[3] = { "mistake", "on_purpose", "harmony" };

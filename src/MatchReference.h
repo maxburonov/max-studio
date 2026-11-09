@@ -75,6 +75,19 @@ namespace MatchRef
             formants.setToggleState (settings.keepFormants, dontSendNotification);
             formants.onClick = [this] { settingsChanged(); };
             for (auto* b : { &harmonies, &formants }) addAndMakeVisible (*b);
+            const char* tn[3] = { "Off", "Gentle", "Tight" };
+            for (int i = 0; i < 3; ++i)
+            {
+                auto& b = timingBtn[(size_t) i];
+                b.setButtonText (tn[i]);
+                b.setClickingTogglesState (true);
+                b.setRadioGroupId (7731);
+                b.setColour (TextButton::buttonOnColourId, P().accent);
+                b.setConnectedEdges ((i > 0 ? Button::ConnectedOnLeft : 0) | (i < 2 ? Button::ConnectedOnRight : 0));
+                b.setToggleState (i == settings.timing, dontSendNotification);
+                b.onClick = [this, i] { if (timingBtn[(size_t) i].getToggleState()) settingsChanged(); };
+                addAndMakeVisible (b);
+            }
 
             for (auto* b : { &listenOrig, &listenMatched, &renderBtn }) addAndMakeVisible (*b);
             listenOrig.setButtonText (String (CharPointer_UTF8 ("\xe2\x96\xb6 Listen: Original")));
@@ -111,6 +124,7 @@ namespace MatchRef
         void chooseReference (int i) { refBox.setSelectedId (i + 1, sendNotificationSync); }
         void toggleNote (int i) { mv::toggleMatchNote (an, i, settings); updateStats(); repaint(); }
         void pressRender() { renderTake(); }
+        void setTiming (int i) { timingBtn[(size_t) std::clamp (i, 0, 2)].setToggleState (true, sendNotificationSync); }
         void waitForWork() { if (worker.joinable()) worker.join(); timerCallback(); }
 
     private:
@@ -130,11 +144,13 @@ namespace MatchRef
         mv::MatchAnalysis an;
         mv::MatchSettings settings;
         std::shared_ptr<Job> job;
+        std::vector<mv::TimingAnchor> anchors;
         std::thread worker;
         String stats, message;
         ComboBox refBox;
         Slider howFar, ownWay;
         ToggleButton harmonies, formants;
+        std::array<TextButton, 3> timingBtn;
         TextButton listenOrig, listenMatched, renderBtn;
         Rectangle<int> laneR, legendR, ctrlR, footR, vocalR, refR;
         int lastRef = -1, firstChoice = -1;
@@ -151,6 +167,7 @@ namespace MatchRef
         void enableButtons()
         {
             const bool ready = hasResult() && job == nullptr;
+            for (auto& b : timingBtn) b.setEnabled (! hasResult() || an.timingAvailable());
             listenOrig.setEnabled (vocal->mono.samples.size() > 0);
             listenMatched.setEnabled (ready);
             renderBtn.setEnabled (ready);
@@ -237,9 +254,13 @@ namespace MatchRef
             job = std::make_shared<Job>();
             auto j = job;
             auto v = vocal;
-            worker = std::thread ([j, v, r = std::move (*ref)]
+            // a reference track was read from 3 s before the clip (the same timeline): Timing can line the starts up
+            const double refStart = c.track != nullptr ? std::max (0.0, vocal->editStart - 3.0) - vocal->editStart
+                                                       : std::numeric_limits<double>::quiet_NaN();
+            worker = std::thread ([j, v, refStart, r = std::move (*ref)]
             {
                 j->result = mv::analyseMatch (v->mono, r, [j] (double x) { j->progress = x; return ! j->cancel.load(); });
+                j->result.refStartInVocal = refStart;
                 j->done = true;
             });
             startTimerHz (15);
@@ -253,6 +274,8 @@ namespace MatchRef
             settings.ownWay = ownWay.getValue();
             settings.tuneHarmonies = harmonies.getToggleState();
             settings.keepFormants = formants.getToggleState();
+            for (int i = 0; i < 3; ++i) if (timingBtn[(size_t) i].getToggleState()) settings.timing = i;
+            if (hasResult() && ! an.timingAvailable()) settings.timing = 0;
             mv::decideMatch (an, settings);
             previewStale = true;
             updateStats();
@@ -274,6 +297,10 @@ namespace MatchRef
                   + (c[2] > 0 ? ", " + String (c[2]) + " in a harmony line" : String())
                   + ", " + String (c[3]) + " already in tune"
                   + (c[4] > 0 ? ", " + String (c[4]) + " without a reference" : String());
+            anchors = mv::matchTiming (an, settings, vocal->length);
+            double ms = 0; int moved = 0;
+            for (auto& a : anchors) if (std::abs (a.to - a.from) > 0.002) { ms += std::abs (a.to - a.from) * 1000.0; ++moved; }
+            if (moved > 0) stats << "; " << moved << " note starts moved (" << roundToInt (ms / moved) << " ms on average)";
         }
 
         void timerCallback() override
@@ -318,33 +345,25 @@ namespace MatchRef
             if (job != nullptr || an.notes.empty()) return;
             job = std::make_shared<Job>();
             job->kind = kind;
-            auto j = job; auto v = vocal; auto edit = mv::matchEdit (an, settings);
+            auto j = job; auto v = vocal; auto a = an; auto s = settings;
             const bool mono = kind == 1;
-            worker = std::thread ([j, v, edit, mono]
+            worker = std::thread ([j, v, a, s, mono]
             {
-                mv::PsolaShifter shifter;
-                if (mono)
-                {
-                    auto out = edit.isIdentity() ? v->mono : shifter.render (v->mono, edit);
-                    j->rendered.setSize (1, (int) out.samples.size());
-                    for (int i = 0; i < (int) out.samples.size(); ++i) j->rendered.setSample (0, i, out.samples[(size_t) i]);
-                }
+                std::vector<mv::Signal> chans;
+                if (mono) chans.push_back (v->mono);
                 else
-                {
-                    std::vector<mv::Signal> chans;
                     for (int ch = 0; ch < v->channels.getNumChannels(); ++ch)
                     {
-                        mv::Signal s; s.sampleRate = v->rate;
-                        s.samples.assign (v->channels.getReadPointer (ch), v->channels.getReadPointer (ch) + v->channels.getNumSamples());
-                        chans.push_back (std::move (s));
+                        mv::Signal x; x.sampleRate = v->rate;
+                        x.samples.assign (v->channels.getReadPointer (ch), v->channels.getReadPointer (ch) + v->channels.getNumSamples());
+                        chans.push_back (std::move (x));
                     }
-                    auto out = edit.isIdentity() ? chans : shifter.renderChannels (v->mono, chans, edit);
-                    const int n = v->channels.getNumSamples();
-                    j->rendered.setSize ((int) out.size(), n);
-                    j->rendered.clear();
-                    for (int ch = 0; ch < (int) out.size(); ++ch)
-                        for (int i = 0; i < std::min (n, (int) out[(size_t) ch].samples.size()); ++i) j->rendered.setSample (ch, i, out[(size_t) ch].samples[(size_t) i]);
-                }
+                const auto out = mv::renderMatchChannels (v->mono, chans, a, s);
+                const int n = mono ? (int) v->mono.samples.size() : v->channels.getNumSamples();
+                j->rendered.setSize ((int) out.size(), n);
+                j->rendered.clear();
+                for (int ch = 0; ch < (int) out.size(); ++ch)
+                    for (int i = 0; i < std::min (n, (int) out[(size_t) ch].samples.size()); ++i) j->rendered.setSample (ch, i, out[(size_t) ch].samples[(size_t) i]);
                 j->done = true;
             });
             startTimerHz (15);
@@ -468,7 +487,7 @@ namespace MatchRef
                     g.setColour (p.text3); g.setFont (FontOptions (13.0f));
                     g.drawText (message.isNotEmpty() ? message : String ("Pick the reference vocal above"), laneR, Justification::centred);
                 }
-                else paintNotes (g, lo, hi);
+                else { paintNotes (g, lo, hi); paintTiming (g, lo, hi); }
                 if (playerOn)
                 {
                     const float x = xOf (transport.getCurrentPosition());
@@ -495,15 +514,17 @@ namespace MatchRef
             g.drawText ("Click a note to switch tuned / kept", lg, Justification::right);
 
             // the control cards
-            const char* titles[4] = { "HOW FAR", "YOUR OWN WAY", "HARMONY LINES", "VOICE" };
-            const String values[4] = { String (roundToInt (howFar.getValue() * 100)) + " %",
+            const char* titles[5] = { "HOW FAR", "YOUR OWN WAY", "TIMING", "HARMONY LINES", "VOICE" };
+            const String values[5] = { String (roundToInt (howFar.getValue() * 100)) + " %",
                                        ownWay.getValue() < 0.34 ? "Strict: tune most notes" : ownWay.getValue() > 0.66 ? "Loose: keep what differs" : "Balanced",
-                                       "", "" };
-            const String helps[4] = { "Toward the reference note's centre (100 % = onto it; the vibrato and slides stay yours)",
+                                       "", "", "" };
+            const String helps[5] = { "Toward the reference note's centre (100 % = onto it; the vibrato and slides stay yours)",
                                       "How readily a difference counts as sung on purpose and is kept",
+                                      hasResult() && ! an.timingAvailable() ? String ("Only with a reference track of this project (a file has no common timeline)")
+                                                                            : String ("Note starts toward the reference's (gentle: half way; off: only the pitch)"),
                                       "A phrase sung as a harmony is tuned to the key, not pulled onto the melody",
                                       "The voice keeps its own colour when a note moves" };
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < 5; ++i)
             {
                 auto r = cardR (i);
                 box (r);
@@ -577,6 +598,20 @@ namespace MatchRef
             }
         }
 
+        // Timing: where each moved note start goes (a short arrow on the note's line)
+        void paintTiming (Graphics& g, double lo, double hi)
+        {
+            for (auto& a : anchors)
+            {
+                if (std::abs (a.to - a.from) < 0.003 || a.note < 0 || a.note >= (int) an.notes.size()) continue;
+                const auto& n = an.notes[(size_t) a.note];
+                const float y = yOf (n.targetCents, lo, hi) + 9.0f, x0 = xOf (a.from), x1 = xOf (a.to);
+                g.setColour (Colours::white.withAlpha (0.85f));
+                g.drawArrow ({ x0, y, x1, y }, 1.4f, 6.0f, 5.0f);
+                g.fillRect (x1 - 0.5f, y - 7.0f, 1.0f, 14.0f);
+            }
+        }
+
         static String timeText (double s)
         {
             const int m = (int) (s / 60.0);
@@ -585,7 +620,7 @@ namespace MatchRef
 
         Rectangle<int> cardR (int i) const
         {
-            const int gap = 12, w = (ctrlR.getWidth() - 3 * gap) / 4;
+            const int gap = 12, w = (ctrlR.getWidth() - 4 * gap) / 5;
             return { ctrlR.getX() + i * (w + gap), ctrlR.getY(), w, ctrlR.getHeight() };
         }
 
@@ -600,19 +635,25 @@ namespace MatchRef
             refR = top;
             refBox.setBounds (refR.reduced (12, 0).removeFromRight (220).withSizeKeepingCentre (220, 26));
             r.removeFromTop (12);
-            ctrlR = r.removeFromBottom (96);
+            ctrlR = r.removeFromBottom (110);
             r.removeFromBottom (6);
             legendR = r.removeFromBottom (30);
             laneR = r;
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < 5; ++i)
             {
                 auto in = cardR (i).reduced (12, 9);
                 in.removeFromTop (30);
                 auto row = in.removeFromTop (22);
                 if (i == 0) howFar.setBounds (row);
                 if (i == 1) ownWay.setBounds (row);
-                if (i == 2) harmonies.setBounds (row);
-                if (i == 3) formants.setBounds (row);
+                if (i == 2)
+                {
+                    auto seg = row.withWidth (std::min (row.getWidth(), 186));
+                    const int bw = seg.getWidth() / 3;
+                    for (int k = 0; k < 3; ++k) timingBtn[(size_t) k].setBounds (seg.removeFromLeft (k < 2 ? bw : seg.getWidth()));
+                }
+                if (i == 3) harmonies.setBounds (row);
+                if (i == 4) formants.setBounds (row);
             }
             auto f = footR.reduced (18, 13);
             renderBtn.setBounds (f.removeFromRight (190));
