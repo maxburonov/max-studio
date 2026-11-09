@@ -33,6 +33,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "AudioEditor.h"
 #include "AutoFxDialog.h"
 #include "SmartInspector.h"
+#include "Splash.h"
 #include "UndoHistory.h"
 #include "SettingsWindow.h"
 
@@ -10583,10 +10584,26 @@ public:
         laf = std::make_unique<MaxLookAndFeel>();
         LookAndFeel::setDefaultLookAndFeel (laf.get());
         stage ("look and feel (fonts)");
+        auto testMode = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty();
+        // the start-up window: MAX STUDIO and the stage (Settings > General > Startup)
+        // tests: the start-up window's picture (MAXSTUDIO_SPLASH_PNG = where)
+        if (auto png = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SPLASH_PNG", {}); png.isNotEmpty())
+        {
+            SplashWindow sw;
+            sw.stage (String (CharPointer_UTF8 ("Reading the plugin list\xe2\x80\xa6 132 / 214")), 0.62f);
+            File f (png); f.deleteFile();
+            FileOutputStream os (f); PNGImageFormat fmt; fmt.writeImageToStream (sw.snapshot(), os);
+            std::cout << "SPLASHPNG " << f.getFullPathName() << std::endl;
+        }
+        if (! testMode && SplashWindow::enabled())
+        {
+            splash = std::make_unique<SplashWindow>();
+            splash->show();
+            splash->stage (String (CharPointer_UTF8 ("Starting the audio engine and reading the plugin list\xe2\x80\xa6")), 0.08f);
+        }
         StartupLog::stage ("  making the engine...");
         project = std::make_unique<Project>();
         stage ("engine + project");
-        auto testMode = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {}).isNotEmpty();
         auto arg = commandLine.unquoted().trim();
         auto recent = project->getRecent();
         // the project to open: the one double-clicked, else the last one (continue where you left off). It is
@@ -10597,6 +10614,9 @@ public:
                  && ! recent.isEmpty() && File (recent[0]).existsAsFile()) toOpen = File (recent[0]);
         const bool askOnStart = ! testMode && toOpen == File() && ! project->crashedLastTime() && Prefs::choice ("startup.mode") == 2 && ! recent.isEmpty();
         bool opened = false;
+        if (splash != nullptr)
+            splash->stage (toOpen.existsAsFile() ? "Opening \"" + toOpen.getFileNameWithoutExtension() + String (CharPointer_UTF8 ("\"\xe2\x80\xa6"))
+                                                 : String (CharPointer_UTF8 ("Making a new project\xe2\x80\xa6")), 0.6f);
         if (toOpen.existsAsFile())
         {
             stage ("opening the project...");
@@ -10604,8 +10624,10 @@ public:
             stage (opened ? "project open" : "project could not be opened");
         }
         if (! opened) { project->newProject (testMode); stage ("new project"); }   // empty project (demo content only for UI tests)
+        if (splash != nullptr) splash->stage (String (CharPointer_UTF8 ("Building the window\xe2\x80\xa6")), 0.85f);
         window = std::make_unique<MainWindow> (*project);
         stage ("main window");
+        if (splash != nullptr) { splash->setAlwaysOnTop (false); SplashWindow::finish (splash); }
         // the engine's own waveform cache (thumbnails) is cleaned once at start: files not used for 30 days go
         {
             auto thumbs = project->engine.getTemporaryFileManager().getThumbnailsFolder();
@@ -10684,6 +10706,7 @@ public:
         if (project)
             for (auto* pl : te::getAllPlugins (project->getEdit(), true))
                 if (pl->windowState != nullptr) pl->windowState->closeWindowExplicitly();
+        splash = nullptr;
         window = nullptr;
         project = nullptr;
         LookAndFeel::setDefaultLookAndFeel (nullptr);
@@ -10710,6 +10733,7 @@ private:
     std::unique_ptr<MaxLookAndFeel> laf;
     std::unique_ptr<Project> project;
     std::unique_ptr<MainWindow> window;
+    std::unique_ptr<SplashWindow> splash;
     bool isScanner = false;
     std::unique_ptr<te::Engine> labEngine;        // only in the Plugin Lab helper
 };

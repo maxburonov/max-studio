@@ -1171,3 +1171,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-09 09:10: Foydalanuvchi: DAW uchun kerak bo'lgan hamma sozlamalarni Settings'ga qo'sh; xohlasang Settings joylashuv dizaynini 100% qaytadan qur.
 - 2026-11-09 09:15: Foydalanuvchi: kirish ekrani 'MAX STUDIO' (katta harflar) yozsin.
 - 2026-11-09 09:40: Settings 1-bosqich (yuqoridagi 218). 09:20: splash_screen2.png MAX STUDIO katta harflarda.
+- 2026-11-09 09:42: Foydalanuvchi: kirish oynasi 1-variant (A), 'MAX STUDIO' oq rangda; Settings tasdiqlandi.
+- 2026-11-09 09:44: Foydalanuvchi: kirish oynasi 1-variant (A), MAX STUDIO texti oq rangda. Settings tasdiqlandi.
+- 2026-11-09 09:55: Kirish ekrani (Splash.h, A, oq yozuv) kodda; satrlardagi buzilgan '...' belgisi tuzatildi; rasm design/splash_app.png. 09:45: Foydalanuvchi: gray tema kerak emasmikan?
