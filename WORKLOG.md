@@ -1179,3 +1179,5 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-09 10:10: Foydalanuvchi: to'yintirilgan Grey yoqdi (doimiy qilindi). Inspektor g'oyasi: itemga bosganda eski inspektor funksiyalari hozirgi dizaynda, trekka bosganda hozirgi sozlamalar.
 - 2026-11-09 10:17: Foydalanuvchi: inspektor maketini tasdiqladi ('buni qilsang eski inspektorga umuman xojat qolmaydi').
 - 2026-11-09 10:45: Inspektor (220) kodda; Studio Grey to'yintirilgan (219); buzilgan UTF-8 matnlar tuzatildi: 'Auto FX: another FX here' menyusi, Plugin oynasidagi 'Favourites', 'Add a track...'.
+- 2026-11-09 10:40: Foydalanuvchi: Lead Vox 'Save as Template' oldiga 'templatedan ochish' qo'sh; keyin yuborilgan videoni tahlil qil (SaveClip...mp4).
+- 2026-11-09 10:55: 'From Template...' tugmasi (221); video tahlili (222).

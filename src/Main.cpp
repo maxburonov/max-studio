@@ -2426,6 +2426,20 @@ public:
                     check (smartInspector.clickChip ("S") && t->isSolo (false), "S chip solos the track");
                     t->setSolo (false);
                     pic ("track");
+                    // From Template: the Lead Vox chain onto another track that keeps its clip
+                    {
+                        File tf ("/tmp/mshome/kk_template.maxtrack"); tf.deleteFile();
+                        saveTrackTemplateTo (*t, tf);
+                        auto t3 = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr); t3->setName ("Vox 2");
+                        t3->insertWaveClip ("v2", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (2.0) }, {} }, false);
+                        applyTrackTemplate (*t3, tf);
+                        StringArray names; for (auto p : t3->pluginList) names.add (p->getName());
+                        check (names.joinIntoString (",").contains ("Max Breath") && names.joinIntoString (",").contains ("Max Verb") && t3->getClips().size() == 1
+                               && t3->getName() == "Vox 2" && t3->getVolumePlugin() != nullptr && std::abs (t3->getVolumePlugin()->getVolumeDb() + 6.0f) < 0.05f,
+                               "From Template: " + names.joinIntoString (", ") + ", clip kept, volume " + String (t3->getVolumePlugin() != nullptr ? t3->getVolumePlugin()->getVolumeDb() : 99.0f, 1));
+                        d = smartInspector.describe();
+                        check (d.contains (String (CharPointer_UTF8 ("From Template\xe2\x80\xa6"))), "the From Template button");
+                    }
                     std::cout << "SMARTI done, failed=" << failed << std::endl;
                 }); });
                 // the new Max Comp window (2026-11-08 21:58): a picture of it in each character, with 7 s of a vocal-like
@@ -3592,6 +3606,46 @@ public:
         project.selectTrack (t.get());
         setStatus ("Track inserted from template: " + f.getFileNameWithoutExtension());
         return t.get();
+    }
+
+    // a template onto a track that is there: its plugins, sends, volume and pan become the template's; the track keeps
+    // its name, colour and clips (Smart Inspector > From Template)
+    bool applyTrackTemplate (te::Track& t, const File& f)
+    {
+        auto xml = parseXML (f);
+        if (xml == nullptr) { setStatus ("Not a track template: " + f.getFileName()); return false; }
+        auto& e = project.getEdit();
+        auto v = ValueTree::fromXml (*xml);
+        te::EditItemID::remapIDs (v, nullptr, e);
+        e.getUndoManager().beginNewTransaction ("Load template " + f.getFileNameWithoutExtension());
+        Array<te::Plugin*> old;
+        for (auto p : t.pluginList) old.add (p);
+        for (auto* p : old) p->deleteFromParent();
+        int n = 0;
+        for (auto c : v)
+            if (c.hasType (te::IDs::PLUGIN)) { t.pluginList.insertPlugin (c.createCopy(), -1); ++n; }
+        setStatus ("Template " + f.getFileNameWithoutExtension() + " loaded onto " + t.getName() + " (" + String (n) + " plugins)");
+        return true;
+    }
+
+    void showTemplateMenu (Component* origin)
+    {
+        te::Track::Ptr t = project.selectedTrack;
+        if (t == nullptr) { setStatus ("Select a track first"); return; }
+        auto files = trackTemplatesDir().findChildFiles (File::findFiles, false, "*.maxtrack");
+        files.sort();
+        PopupMenu m, asNew;
+        m.addSectionHeader ("Load onto " + t->getName() + " (its clips stay)");
+        for (auto f : files)
+        {
+            m.addItem (f.getFileNameWithoutExtension(), [this, t, f] { applyTrackTemplate (*t, f); });
+            asNew.addItem (f.getFileNameWithoutExtension(), [this, f] { insertTrackTemplate (f); });
+        }
+        if (files.isEmpty()) m.addItem ("(no track templates yet: Save as Template makes one)", false, false, [] {});
+        m.addSeparator();
+        m.addSubMenu ("Insert as a new track", asNew, ! files.isEmpty());
+        m.addItem ("Show templates folder", [] { trackTemplatesDir().revealToUser(); });
+        m.showMenuAsync (origin != nullptr ? PopupMenu::Options().withMousePosition() : PopupMenu::Options());
     }
 
     void saveTrackTemplate()
@@ -10277,6 +10331,7 @@ private:
         if (a == "freeze")      { toggleFreeze(); return; }
         if (a == "bouncetrack") { commands.invokeDirectly (Cmd::bounceInPlace, true); return; }
         if (a == "template")    { commands.invokeDirectly (Cmd::saveTrackTemplate, true); return; }
+        if (a == "loadtemplate") { showTemplateMenu (origin); return; }
     }
     SmartControls smart;
     std::unique_ptr<ToolbarRow> toolbar;

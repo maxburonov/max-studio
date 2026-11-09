@@ -689,6 +689,7 @@ private:
             {
                 b.push_back ({ "freeze", "Freeze" });
                 b.push_back ({ "bouncetrack", "Bounce Track" });
+                b.push_back ({ "loadtemplate", u8 ("From Template\xe2\x80\xa6") });
                 b.push_back ({ "template", u8 ("Save as Template\xe2\x80\xa6") });
             }
             if (clip != nullptr) b.push_back ({ "props", u8 ("Clip Properties\xe2\x80\xa6") });
