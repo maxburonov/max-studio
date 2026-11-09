@@ -1240,3 +1240,24 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 
 ### 2026-11-09 23:12 — 240: G-Bus depth and shading (user 22:55 "Sal bus qani?")
 - Own drawing in the console style: panel lit from the top left with darker corners, raised meter housing with a drop shadow, recessed face (inner shadow) with glass glare and a needle shadow, soft knob shadows with a top highlight, IN lit warm with a glow, AUTO FADE unlit and dimmer, font Archivo Narrow (OFL). Captions no longer say "1:1 with the reference".
+
+### 2026-11-09 23:20 — 234: Max G-Bus model from Plugin Lab (user 22:56 "Bo'ladi" - mockups approved)
+- Staged all 57 SSL setting folders from T9 (3 tars in .transfer, 312 MB each; nothing deleted there).
+- Measured (levels 1 kHz -51..-3 dB rms, attrel +20 dB step, sweep, voice):
+  - Threshold knob shifts the curve 1:1; knob 0 starts compressing at about -22 dBFS rms (1 kHz sine).
+  - Make Up = exactly its dB; Ratio 4 and 10 reach their nominal slopes; Ratio 2 has a wide knee (slope ~0.67 at the top).
+  - Slower attack lowers the steady reduction on a sine (0.1 ms 11.2 dB -> 30 ms 4.6 dB at thr -15): rectifier + RC detector.
+  - Fixed release: slow start then exponential; AUTO: fast part then a slow part of seconds; GR keeps growing slowly under AUTO.
+  - Harmonics: none without compression (-145 dB); while compressing H2/H3 from the gain ripple (0.1 ms: H2 -55, H3 -57 dB; 30 ms: H2 ~-95, H3 -69..-83 dB).
+  - Auto fade: linear in dB, 0 -> -80 dB over FadeRate (3.2 dB/s at 24.8 s).
+  - Note: the "[ratio=4_attack=1 ...]" group was run at Attack 0.1 ms (settings.txt), used as such.
+- New maxdsp::GBus (src/GBus.cpp) + tools/gbusfit/gbusraw.cpp; fitting by null test in stages (static/auto, each attack, each release, joint).
+
+### 2026-11-10 — 234: Max G-Bus model fitted (maxdsp::GBus), null-tested on all 57 settings
+- Structure found from the measurements: log-domain detector (a slower attack lowers the reduction on a tone), per-ratio slope
+  tables that pivot, AUTO = fast capacitor + a slow one following it (the larger wins), 1 % rectifier asymmetry for H2,
+  fade linear in dB. Fitted attack times land near the knob labels (0.22 .. 22.8 ms).
+- Voice null (dB under the reference render): median -27.7; release steps -27..-30; fast attacks -25..-32; weakest 10:1 at
+  thr -15 (-19.8) and 30 ms attack (-21.8). Fade Out render started ~1 s into the fade (measurement offset, rate matches).
+- Harmonics: H2/H3 within ~1-4 dB of the reference; slow attacks' H4/H5 higher than the reference's (very low levels).
+- Catch2: tests/test_gbus.cpp (4 cases) pass; whole maxdsp suite passes. docs/gbus.md has the method and every number.

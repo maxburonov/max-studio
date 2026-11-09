@@ -458,3 +458,5 @@
 "Xira joylarini xira qilib yasa. Soyalar bor joylar bor enhancerda. Ranglar birga bir bo'lsin. Aniq ishla. Shu pluginlar uchun barcha qoidalarni unut."
 - [x] A-Type: shadows (meter well, buttons, knobs, top lip), dim lamps, worn areas, condensed font (own drawing; screenshot copy declined)
 - [x] G-Bus: depth, shadows, dim unlit button, condensed font (own drawing)
+- [x] 234 G-Bus model: staged fits, voice null on every setting (median -27.7 dB), harmonics, docs/gbus.md, Catch2
+- [ ] 234 G-Bus plug-in: UI from design/max_gbus + GBus DSP in the app; optional Plugin Lab rerun for 10:1 / fade-out
