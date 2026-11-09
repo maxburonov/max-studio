@@ -160,6 +160,9 @@ public:
         repaint();
     }
 
+    // the project is about to close: nothing of it may stay held here (the controls hold its tracks and clips)
+    void releaseEdit() { items.clear(); shownClip = nullptr; dragParam = nullptr; dragCtl = -1; model.releaseEdit(); lastKey.clear(); }
+
     // how tall its content is now (the channel strip goes under it)
     int idealHeight() { layout(); return contentH; }
 
@@ -383,6 +386,7 @@ private:
         auto add = [&] (Item it, int h) { it.r = { pad, y, W - 2 * pad, h }; items.push_back (it); y += h; };
         auto section = [&] (const String& t) { y += 8; Item it; it.type = Item::section; it.text = t; add (it, 18); };
         auto row = [&] (const String& t, const String& v) { Item it; it.type = Item::row; it.text = t; it.value = v; add (it, 20); };
+        if (project.getEditPtr() == nullptr) { contentH = 0; return; }
         auto& e = project.getEdit();
         auto& sel = project.getSelection();
         te::Clip* clip = nullptr;

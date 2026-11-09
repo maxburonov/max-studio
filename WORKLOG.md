@@ -1184,3 +1184,10 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-09 10:53: Foydalanuvchi: videoda qaysi model, bepul versiyasi bor dedi -> MuScriptor (Mirelo + kyutai, kod MIT, og'irliklar CC BY-NC 4.0), Transkun (MIT), Basic Pitch; javob berildi.
 - 2026-11-09 10:56: Foydalanuvchi: audio to midini o'zing optimizatsiya qil; dastur/skript nomlari oynada ko'rinishi shart emas.
 - 2026-11-09 11:25: Audio -> MIDI optimizatsiya (223), o'lchov docs/audio_to_midi.md, tools/a2m.
+- 2026-11-09 11:26: Foydalanuvchi: Suno demo + stemlar -> tez tayyor qo'shiq. Javob: mening trekimni qayta ishla; Suno stem zip beradi. Maqsad: drum, bass, pad, arp'ni qaytadan chalish tezroq; Suno soundlaridan keraklilarini qoldirish.
+- 2026-11-09 14:11: Foydalanuvchi: Suno'ni keyin ko'ramiz. Qolgan qanday ishlarimiz bor?
+- 2026-11-09 14:16: Foydalanuvchi: Startup oynasini tasdiqlayman. Menyudagi galochkalarni to'liq sozla, buyruqlar bilan bog'lansin. Yengil ishlarni ham boshla.
+- 2026-11-09 14:16: Foydalanuvchi: o'zing qiladigan barcha ishni tugat.
+- 2026-11-09 14:40: Foydalanuvchi: ovozni auto melodyne qilish funksiyasi, reference ovozdan -> javob: Max Pitch TZ Reference Singer; DAWga pitch kodi qaytarilmaydi qoidasi; 2 yo'l taklif qilindi, tanlov kutilmoqda.
+- 2026-11-09 14:46: Foydalanuvchi: 2-variant (Max Studio'da 'Match to reference' render buyrug'i), lekin 1:1 tortmasin, aqlli bo'lsin - boshqacha xarakterda aytilgan joylar qolsin (RVC clone'dan afzalligi shu).
+- 2026-11-09 14:50: Startup oynasi (213) va menyu galochkalari (216) kodda. Topilgan xato tuzatildi: yangi loyiha ochilganda Smart Inspector eski loyiha treklarini ushlab qolib crash (releaseEdit). CLAUDE.md: 'Match to reference' istisnosi.

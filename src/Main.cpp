@@ -33,6 +33,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "AudioEditor.h"
 #include "AutoFxDialog.h"
 #include "SmartInspector.h"
+#include "StartupWindow.h"
 #include "Splash.h"
 #include "UndoHistory.h"
 #include "SettingsWindow.h"
@@ -340,6 +341,7 @@ public:
             ClipProperties::ExternalEditWatcher::stopAll();
             araPanel.release();
             smart.releaseEdit();
+            smartInspector.releaseEdit();
             UndoHistoryWindow::close();
         };
 
@@ -2353,6 +2355,60 @@ public:
                         st.set ("maxcomp.classic", true); st.reset ("maxcomp.classic");
                         std::cout << "SETT done failed=" << failed << std::endl;
                     });
+                }); });
+                // (2026-11-09) the Startup window: two saved projects in Recent, their pictures and facts, New closes it
+                if (shot.contains ("startupwin")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this]
+                {
+                    File dir ("/tmp/mshome/startup"); dir.createDirectory();
+                    for (auto n : { "Song B", "Song A" }) { project.waitForWrites(); project.saveAs (dir.getChildFile (String (n) + ".maxs")); project.waitForWrites(); }
+                    if (showStartup) showStartup();
+                    Timer::callAfterDelay (1500, [this]
+                    {
+                        StartupWindow* sw = nullptr;
+                        for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
+                            if (auto* c = Desktop::getInstance().getComponent (i))
+                                if (auto* dw = dynamic_cast<DocumentWindow*> (c)) if (auto* x = dynamic_cast<StartupWindow*> (dw->getContentComponent())) sw = x;
+                        if (sw == nullptr) { std::cout << "STARTUPWIN FAILED no window" << std::endl; return; }
+                        sw->readAllNow();
+                        std::cout << "STARTUPWIN cards " << sw->numCards() << ": " << sw->cardText (0) << " / " << sw->cardText (1) << std::endl;
+                        auto img = sw->createComponentSnapshot (sw->getLocalBounds(), true, 2.0f);
+                        File png ("/tmp/startup_window.png"); png.deleteFile();
+                        FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
+                        const bool ok = sw->numCards() >= 2 && sw->cardText (0).contains ("BPM");
+                        sw->press ("new");
+                        Timer::callAfterDelay (500, [ok]
+                        {
+                            bool still = false;
+                            for (int i = Desktop::getInstance().getNumComponents(); --i >= 0;)
+                                if (auto* dw = dynamic_cast<DocumentWindow*> (Desktop::getInstance().getComponent (i))) if (dynamic_cast<StartupWindow*> (dw->getContentComponent())) still = true;
+                            std::cout << "STARTUPWIN " << (ok && ! still ? "ok" : "FAILED") << " (cards with facts, New closes it: " << (still ? "still open" : "closed") << ")" << std::endl;
+                        });
+                    });
+                }); });
+                // (2026-11-09) the menu bar as text: every item, its tick and its key (design/menu_ticks.png)
+                if (shot.contains ("menudump")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this]
+                {
+                    auto names = getMenuBarNames();
+                    std::function<void (const PopupMenu&, const String&)> dump = [&] (const PopupMenu& pm, const String& indent)
+                    {
+                        for (PopupMenu::MenuItemIterator it (pm); it.next();)
+                        {
+                            auto& i = it.getItem();
+                            if (i.isSeparator) { std::cout << "MENU " << indent << "----" << std::endl; continue; }
+                            if (i.isSectionHeader) { std::cout << "MENU " << indent << "[" << i.text << "]" << std::endl; continue; }
+                            bool ticked = i.isTicked;
+                            String text = i.text;
+                            if (i.commandManager != nullptr)
+                            {
+                                ApplicationCommandInfo info (i.itemID);
+                                if (auto* t = i.commandManager->getTargetForCommand (i.itemID, info)) { (void) t; ticked = (info.flags & ApplicationCommandInfo::isTicked) != 0; if (text.isEmpty()) text = info.shortName; }
+                            }
+                            std::cout << "MENU " << indent << (ticked ? "[x] " : "[ ] ") << text << (i.subMenu != nullptr ? "  >" : "") << std::endl;
+                            if (i.subMenu != nullptr && indent.length() < 4) dump (*i.subMenu, indent + "    ");
+                        }
+                    };
+                    for (int k = 0; k < names.size(); ++k) { std::cout << "MENU == " << names[k] << std::endl; dump (getMenuForIndex (k, names[k]), {}); }
+                    std::cout << "MENU done" << std::endl;
                 }); });
                 // (21:09) a clip let go on the global lanes: tempo from that bar, a marker, the key; the lane under a point
                 if (shot.contains ("globaldrop")) Timer::callAfterDelay (1800, [this] { MessageManager::callAsync ([this]
@@ -4915,6 +4971,43 @@ public:
             sp->project.engine.getDeviceManager().deviceManager.removeAudioCallback (&sp->testTone);
             sp->testToneOn = false;
         });
+    }
+
+    // the Startup window's drop place: a song or stems -> each file on its own track from bar 1; the project's tempo and
+    // key are read from the longest file first, so the files do not have to follow a wrong tempo
+    std::function<void()> showStartup;          // (set by the app) File > Startup Window...
+    void startFromFiles (const StringArray& files)
+    {
+        auto& e = project.getEdit();
+        File longest; double len = 0;
+        for (auto& f : files) { const auto l = te::AudioFile (project.engine, File (f)).getLength(); if (l > len) { len = l; longest = File (f); } }
+        if (longest.existsAsFile())
+        {
+            const auto info = Warp::analyse (project.engine, longest);
+            if (info.bpm >= 50 && info.bpm <= 220) if (auto* t = e.tempoSequence.getTempo (0)) t->setBpm (info.bpm);
+            if (info.root >= 0 && info.keyConfidence > 0.5f) e.state.setProperty ("maxKey", String (Warp::names[info.root]) + (info.minor ? "m" : ""), nullptr);
+        }
+        e.getUndoManager().beginNewTransaction ("Song from files");
+        // the empty first track of a new project is used for the first file
+        te::AudioTrack* first = nullptr;
+        for (auto t : te::getAudioTracks (e)) if (t->getClips().isEmpty() && first == nullptr) first = t;
+        int n = 0;
+        for (auto& path : files)
+        {
+            File f (path);
+            auto t = (n == 0 && first != nullptr) ? first : e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr).get();
+            if (t == nullptr) continue;
+            t->setName (f.getFileNameWithoutExtension());
+            if (n > 0 || first == nullptr) TrackHelpers::addDefaultEq (e, t);
+            t->setColour (TrackPalette::forNewTrack (t->getName(), n));
+            const auto l = te::AudioFile (project.engine, f).getLength();
+            if (auto c = t->insertWaveClip (f.getFileNameWithoutExtension(), f, { { te::TimePosition(), te::TimeDuration::fromSeconds (l) }, {} }, false))
+                c->setAutoTempo (false);
+            ++n;
+        }
+        arrange.repaint();
+        setStatus (String (n) + " file" + (n == 1 ? "" : "s") + " on their own tracks, tempo " + String (e.tempoSequence.getBpmAt (te::TimePosition()), 1) + " BPM"
+                   + (e.state.hasProperty ("maxKey") ? ", key " + e.state.getProperty ("maxKey").toString() : String()));
     }
 
     // a MIDI clip's chords (notes played together) onto the chord track, in place of the chords that were there
@@ -9287,7 +9380,7 @@ public:
             case Cmd::backupNow:      info.setInfo ("Back Up Now", {}, "File", 0); break;
             case Cmd::about:          info.setInfo ("About Max Studio", {}, "Help", 0); break;
             case Cmd::shortcutSheet:  info.setInfo ("Keyboard Shortcuts", {}, "Help", 0); info.addDefaultKeypress ('/', cmdK); break;
-            case Cmd::scrollInPlay:   info.setInfo ("Scroll in Play", "While playing, the playhead stays in the middle and the song glides under it", "View", 0); info.addDefaultKeypress ('f', ctrlX | ModifierKeys::shiftModifier); info.setTicked (arrange.view.scrollInPlay); break;
+            case Cmd::scrollInPlay:   info.setInfo ("Scroll in Play (playhead in the middle)", "While playing, the playhead stays in the middle and the song glides under it", "View", 0); info.addDefaultKeypress ('f', ctrlX | ModifierKeys::shiftModifier); info.setTicked (arrange.view.scrollInPlay); break;
             case Cmd::chordPads:      info.setInfo (String (juce::CharPointer_UTF8 ("Chord Pads & Keyboard\xe2\x80\xa6")), {}, "Window", 0); info.addDefaultKeypress ('k', alt); break;
             case Cmd::settings:       info.setInfo (String (juce::CharPointer_UTF8 ("Settings\xe2\x80\xa6")), {}, "Options", 0); info.addDefaultKeypress (',', cmdK); break;
             case Cmd::playStop:       info.setInfo ("Play / Stop", {}, "Transport", 0); info.addDefaultKeypress (K::spaceKey, 0); break;
@@ -9302,14 +9395,14 @@ public:
                                       info.addDefaultKeypress ('x', cmdK | ctrlX); break;
             case Cmd::insertSilence:  info.setInfo ("Insert Silence Between Locators", "Pushes everything from the loop start to the right by the loop length", "Edit", 0);
                                       info.addDefaultKeypress ('z', cmdK | ctrlX); break;
-            case Cmd::toggleLoop:     info.setInfo ("Toggle Loop", {}, "Transport", 0); info.addDefaultKeypress ('l', cmdK | alt); info.setTicked (project.getEditPtr() != nullptr && project.getEdit().getTransport().looping.get()); break;
-            case Cmd::toggleMaster:   info.setInfo ("Show / Hide Master", "Hides the master channel (e.g. while its analyser is shown on another device)", "View", 0); info.addDefaultKeypress (KeyPress::F4Key, 0); info.setTicked (masterVisible); break;
+            case Cmd::toggleLoop:     info.setInfo ("Cycle", "Play / record the cycle range over and over", "Transport", 0); info.addDefaultKeypress ('l', cmdK | alt); info.setTicked (project.getEditPtr() != nullptr && project.getEdit().getTransport().looping.get()); break;
+            case Cmd::toggleMaster:   info.setInfo ("Master Channel", "The master channel on the right; off hides it (e.g. while its analyser is shown on another device)", "View", 0); info.addDefaultKeypress (KeyPress::F4Key, 0); info.setTicked (masterVisible); break;
             case Cmd::prevClip:       info.setInfo ("Select Previous Clip", "The clip before the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::leftKey, 0); break;
             case Cmd::nextClip:       info.setInfo ("Select Next Clip", "The clip after the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::rightKey, 0); break;
             case Cmd::waveZoomIn:     info.setInfo ("Waveform Zoom In", "Bigger waveforms (the sound does not change)", "View", 0); info.addDefaultKeypress (KeyPress::upKey, cmdK | alt | ModifierKeys::shiftModifier); break;
             case Cmd::waveZoomOut:    info.setInfo ("Waveform Zoom Out", "Smaller waveforms (the sound does not change)", "View", 0); info.addDefaultKeypress (KeyPress::downKey, cmdK | alt | ModifierKeys::shiftModifier); break;
             case Cmd::cycleToSelection: info.setInfo ("Cycle the Selection", "Makes the time selection, the selected clips or the bar under the playhead the cycle, and turns the cycle on", "Transport", 0); info.addDefaultKeypress ('p', 0); break;
-            case Cmd::toggleClick:    info.setInfo ("Metronome On / Off", {}, "Transport", 0); info.addDefaultKeypress ('k', 0); info.addDefaultKeypress ('k', cmdK); info.setTicked (project.getEditPtr() && project.getEdit().clickTrackEnabled.get()); break;
+            case Cmd::toggleClick:    info.setInfo ("Metronome", {}, "Transport", 0); info.addDefaultKeypress ('k', 0); info.addDefaultKeypress ('k', cmdK); info.setTicked (project.getEditPtr() && project.getEdit().clickTrackEnabled.get()); break;
             case Cmd::tapTempo:       info.setInfo ("Tap Tempo", {}, "Transport", 0); info.addDefaultKeypress ('t', cmdK | alt | sh); break;
             case Cmd::showMixer:      info.setInfo ("Mixer", {}, "Window", 0); info.addDefaultKeypress (K::F3Key, 0); info.setTicked (mixerVisible); break;
             case Cmd::showBrowser:    info.setInfo ("Media Browser", {}, "Window", 0); info.addDefaultKeypress (K::F5Key, 0); info.setTicked (browserVisible); break;
@@ -9319,7 +9412,7 @@ public:
             case Cmd::toggleQuickHelp: info.setInfo ("Quick Help", {}, "Help", 0); info.addDefaultKeypress ('/', sh); info.addDefaultKeypress ('?', sh); info.setTicked (tooltips != nullptr); break;
             case Cmd::toggleToolbar:   info.setInfo ("Toolbar", {}, "View", 0); info.addDefaultKeypress ('t', ctrlX); info.setTicked (toolbarVisible); break;
             case Cmd::toggleSmart:     info.setInfo ("Quick Controls", {}, "View", 0); info.addDefaultKeypress ('b', 0); info.setTicked (smartVisible); break;
-            case Cmd::showEditors:     info.setInfo ("Editors", {}, "View", 0); break;
+            case Cmd::showEditors:     info.setInfo ("Editors", {}, "View", 0); info.setTicked (pianoVisible || audioEdVisible); break;
             case Cmd::loopToMarquee:  info.setInfo ("Set Loop to Marquee Selection", {}, "Edit", 0); info.addDefaultKeypress ('u', cmdK); break;
             case Cmd::takeVol:   info.setInfo ("Show Take Volume Envelope", {}, "Item", 0); break;
             case Cmd::takePan:   info.setInfo ("Show Take Pan Envelope", {}, "Item", 0); break;
@@ -9364,8 +9457,8 @@ public:
             case Cmd::explodeTakes:     info.setInfo ("Explode Takes to New Tracks", {}, "Item", 0); break;
             case Cmd::showRouting:      info.setInfo (String (juce::CharPointer_UTF8 ("Routing Matrix\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('r', ModifierKeys::altModifier); break;
             case Cmd::toggleTempoTrack: info.setInfo ("Tempo Track", {}, "View", 0); info.addDefaultKeypress ('g', ModifierKeys::altModifier); info.setTicked (arrange.showTempo && GlobalLanes::isOpen()); break;
-            case Cmd::toggleAutomation: info.setInfo ("Show Automation", {}, "Track", 0); info.addDefaultKeypress ('a', ctrlX); info.setTicked (project.selectedTrack != nullptr && Automation::isShown (*project.selectedTrack)); break;
-            case Cmd::showPiano:      info.setInfo ("Piano Roll", {}, "Window", 0); info.addDefaultKeypress (K::F7Key, 0); break;
+            case Cmd::toggleAutomation: info.setInfo ("Automation", {}, "Track", 0); info.addDefaultKeypress ('a', ctrlX); info.setTicked (project.selectedTrack != nullptr && Automation::isShown (*project.selectedTrack)); break;
+            case Cmd::showPiano:      info.setInfo ("Piano Roll", {}, "Window", 0); info.addDefaultKeypress (K::F7Key, 0); info.setTicked (pianoVisible); break;
             case Cmd::showArrange:    info.setInfo ("Arrange", {}, "Window", 0); break;
             case Cmd::quickFx:        info.setInfo (String (juce::CharPointer_UTF8 ("Quick FX\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress ('f', ctrlX); break;
             case Cmd::addTrack:       info.setInfo (String (juce::CharPointer_UTF8 ("New Track\xe2\x80\xa6")), {}, "Track", 0); info.addDefaultKeypress (K::insertKey, 0); break;
@@ -9399,7 +9492,7 @@ public:
             case Cmd::addStretchMarker: info.setInfo ("Add Stretch Marker", "At the mouse on an audio clip (or the playhead on the selected clip): the audio there jumps to the nearest grid line", "Item", 0); info.addDefaultKeypress ('w', ModifierKeys::shiftModifier); break;
             case Cmd::zoomVIn:        info.setInfo ("Zoom In Vertically", "Taller tracks (or taller notes in the piano roll)", "View", 0); info.addDefaultKeypress (K::downKey, cmdK); break;
             case Cmd::zoomVOut:       info.setInfo ("Zoom Out Vertically", "Lower tracks (or smaller notes in the piano roll)", "View", 0); info.addDefaultKeypress (K::upKey, cmdK); break;
-            case Cmd::toggleSnap:     info.setInfo ("Snap", {}, "Options", 0); info.addDefaultKeypress ('j', 0); info.setTicked (arrange.view.snap); break;
+            case Cmd::toggleSnap:     info.setInfo ("Snap to Grid", {}, "Options", 0); info.addDefaultKeypress ('j', 0); info.setTicked (arrange.view.snap); break;
             case Cmd::gridHalf:       info.setInfo ("Grid 1/2", {}, "Options", 0); info.addDefaultKeypress ('1', 0); info.setTicked (std::abs (arrange.view.gridBeats - 2.0) < 1e-6); break;
             case Cmd::grid1_4:        info.setInfo ("Grid 1/4", {}, "Options", 0); info.addDefaultKeypress ('2', 0); info.setTicked (std::abs (arrange.view.gridBeats - 1.0) < 1e-6); break;
             case Cmd::grid1_8:        info.setInfo ("Grid 1/8", {}, "Options", 0); info.addDefaultKeypress ('3', 0); info.setTicked (std::abs (arrange.view.gridBeats - 0.5) < 1e-6); break;
@@ -9415,14 +9508,14 @@ public:
             case Cmd::prevGridLine:   info.setInfo ("Move Cursor to Previous Grid Line", {}, "Transport", 0); info.addDefaultKeypress ('-', 0); info.addDefaultKeypress (K::numberPadSubtract, 0); break;
             case Cmd::editInMelodyne: info.setInfo ("Edit in Melodyne (ARA)", {}, "Item", 0); info.addDefaultKeypress ('m', cmdK); break;
             case Cmd::removeMelodyne: info.setInfo ("Remove Melodyne from Clip", {}, "Item", 0); break;
-            case Cmd::toggleAutoScroll: info.setInfo ("Follow Playhead", {}, "View", 0); info.addDefaultKeypress ('f', 0); info.setTicked (arrange.view.autoScroll); break;
+            case Cmd::toggleAutoScroll: info.setInfo ("Follow the Playhead", "The view scrolls along while playing", "View", 0); info.addDefaultKeypress ('f', 0); info.setTicked (arrange.view.autoScroll); break;
             case Cmd::collectMedia:   info.setInfo (String (juce::CharPointer_UTF8 ("Collect Media into Project Folder\xe2\x80\xa6")), "Copies every audio file the project uses from elsewhere into its Audio folder", "File", 0); break;
             case Cmd::exportMidi:     info.setInfo (String (juce::CharPointer_UTF8 ("Export MIDI\xe2\x80\xa6")), "The selected MIDI clips (or every MIDI clip) as a standard MIDI file", "File", 0); break;
             case Cmd::saveTrackTemplate: info.setInfo (String (juce::CharPointer_UTF8 ("Save Track as Template\xe2\x80\xa6")), "The selected track with its plugins, sends and settings (no clips)", "Track", 0); break;
             case Cmd::findTrack:      info.setInfo (String (juce::CharPointer_UTF8 ("Find Track\xe2\x80\xa6")), "Type part of a name: the track is selected and shown", "Track", 0); info.addDefaultKeypress ('f', cmdK | alt); break;
             case Cmd::autoFx:         info.setInfo (String (CharPointer_UTF8 ("Auto FX\xe2\x80\xa6")), "Vocal throws on the project's tempo for the selected vocal clip: delays, stutters, reverb, pan, doubles - on FX tracks", "Item", 0); break;
             case Cmd::bounceInPlace:  info.setInfo ("Bounce in Place", "The selected clips (or track) with its plugins become audio on a new track; the original is muted", "Item", 0); info.addDefaultKeypress ('b', cmdK | alt); break;
-            case Cmd::toggleFlex:     info.setInfo ("Word Stretch (stretch markers on the waveform)", "Click a word on the waveform and drag it onto the beat: only that part stretches", "Item", 0);
+            case Cmd::toggleFlex:     info.setInfo ("Word Stretch", "Stretch markers on the waveform: click a word on the waveform and drag it onto the beat: only that part stretches", "Item", 0);
                                       info.setTicked (Settings::get().getBoolValue ("flexView", false)); info.addDefaultKeypress ('f', ModifierKeys::commandModifier); break;
             case Cmd::monoMaster:     info.setInfo ("Master Mono", {}, "Options", 0); info.addDefaultKeypress ('m', sh); info.setTicked (MonitorPlugin::mono.load()); break;
             default: break;
@@ -9766,7 +9859,7 @@ public:
             case Cmd::addStretchMarker: arrange.addStretchMarkerAtMouse(); break;
             case Cmd::zoomVIn:          if (pianoHasFocus()) piano.zoomBy (1.0, 1.2); else arrange.zoomTracks (1.2); break;
             case Cmd::zoomVOut:         if (pianoHasFocus()) piano.zoomBy (1.0, 1.0 / 1.2); else arrange.zoomTracks (1.0 / 1.2); break;
-            case Cmd::toggleSnap:       arrange.view.snap = ! arrange.view.snap; setStatus (arrange.view.snap ? "Snap on" : "Snap off"); break;
+            case Cmd::toggleSnap:       Prefs::S().set ("edit.snap", ! arrange.view.snap); setStatus (arrange.view.snap ? "Snap on" : "Snap off"); break;
             case Cmd::gridHalf:         setGrid (2.0); break;
             case Cmd::grid1_4:          setGrid (1.0); break;
             case Cmd::grid1_8:          setGrid (0.5); break;
@@ -9807,7 +9900,7 @@ public:
             case Cmd::findTrack:        findTrack(); break;
             case Cmd::bounceInPlace:    bounceInPlace(); break;
             case Cmd::autoFx:           autoFx(); break;
-            case Cmd::toggleAutoScroll: arrange.view.autoScroll = ! arrange.view.autoScroll; setStatus (arrange.view.autoScroll ? "Follow playhead on" : "Follow playhead off"); break;
+            case Cmd::toggleAutoScroll: Prefs::S().set ("view.follow", ! arrange.view.autoScroll); setStatus (arrange.view.autoScroll ? "Follow playhead on" : "Follow playhead off"); break;
             case Cmd::clipGainUp:     clipGain (1.0f, false); break;
             case Cmd::clipGainDown:   clipGain (-1.0f, false); break;
             case Cmd::clipGainReset:  clipGain (0.0f, true); break;
@@ -9906,22 +9999,27 @@ public:
             case 4:                                                          // Record
             {
                 add (Cmd::record); add (Cmd::playStop); m.addSeparator();
-                add (Cmd::toggleClick); add (Cmd::tapTempo);
+                add (Cmd::toggleLoop); add (Cmd::toggleClick);
                 auto& e = project.getEdit();
                 PopupMenu ci;
                 auto cur = e.getCountInMode();
                 auto c = [&] (const String& n, te::Edit::CountIn v) { ci.addItem (n, true, cur == v, [this, v] { project.getEdit().setCountInMode (v); }); };
                 c ("None", te::Edit::CountIn::none); c ("1 beat", te::Edit::CountIn::oneBeat); c ("2 beats", te::Edit::CountIn::twoBeat);
                 c ("1 bar", te::Edit::CountIn::oneBar); c ("2 bars", te::Edit::CountIn::twoBar);
-                m.addSubMenu ("Count-in", ci);
+                m.addItem ("Punch In / Out (record only inside the cycle)", true, e.recordingPunchInOut.get(), [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); });
+                {
+                    const char* cn[] = { "None", "1 bar", "2 bars", "1 beat", "2 beats" };
+                    const int ix = cur == te::Edit::CountIn::oneBar ? 1 : cur == te::Edit::CountIn::twoBar ? 2 : cur == te::Edit::CountIn::oneBeat ? 3 : cur == te::Edit::CountIn::twoBeat ? 4 : 0;
+                    m.addSubMenu (String ("Count-in:  ") + cn[ix], ci);
+                }
                 PopupMenu pr;
                 auto preRoll = (int) e.state.getProperty ("maxPreRoll", 0);
                 for (int bars : { 0, 1, 2, 4 })
                     pr.addItem (bars == 0 ? String ("Off") : String (bars) + (bars == 1 ? " bar" : " bars"), true, preRoll == bars,
                                 [this, bars] { project.getEdit().state.setProperty ("maxPreRoll", bars, nullptr); });
-                m.addSubMenu ("Pre-roll", pr);
-                m.addItem ("Punch in/out (record only inside the cycle)", true, e.recordingPunchInOut.get(), [this] { auto& ed = project.getEdit(); ed.recordingPunchInOut = ! ed.recordingPunchInOut.get(); });
+                m.addSubMenu ("Pre-roll:  " + (preRoll == 0 ? String ("Off") : String (preRoll) + (preRoll == 1 ? " bar" : " bars")), pr);
                 m.addSeparator();
+                add (Cmd::tapTempo);
                 m.addItem ("Capture MIDI (keep what was just played)", [this] { captureMidi(); });
                 add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes);
                 m.addItem (String (juce::CharPointer_UTF8 ("Comp takes\xe2\x80\xa6")), [this] { showCompEditor(); });
@@ -9934,11 +10032,50 @@ public:
                 m.addSeparator(); add (Cmd::bounceInPlace); add (Cmd::render);
                 return m;
             }
-            case 6:                                                          // View (+ options, grid)
-                m = legacyMenu (2);
+            case 6:                                                          // View (design/menu_ticks.png, 2026-11-09)
+            {
+                // every on / off item is named after the thing itself and carries a tick; choices show their value
+                auto pref = [&] (const char* key, const String& name)
+                {
+                    const bool on = Prefs::flag (key);
+                    m.addItem (name, true, on, [key, on] { Prefs::S().set (key, ! on); });
+                };
+                m.addSectionHeader ("Show");
+                add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleAutomation);
+                m.addSectionHeader ("Global tracks");
+                add (Cmd::toggleGlobal); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger);
+                m.addSectionHeader ("Playhead");
+                add (Cmd::toggleAutoScroll); add (Cmd::scrollInPlay);
+                pref ("edit.clickLocates", "Clicking in the Arrange Moves It");
+                pref ("returnOnStop", "Return to Start on Stop");
+                pref ("playback.scrub", "Hear Audio While Dragging It");
+                m.addSectionHeader ("Editing");
+                add (Cmd::toggleSnap);
+                {
+                    PopupMenu gm;
+                    for (auto id : { (int) Cmd::gridBar, (int) Cmd::gridHalf, (int) Cmd::grid1_4, (int) Cmd::grid1_8, (int) Cmd::grid1_16, (int) Cmd::grid1_32, (int) Cmd::grid1_64, (int) Cmd::grid1_128 })
+                        gm.addCommandItem (&commands, id);
+                    m.addSubMenu ("Grid:  " + LCDDisplay::gridName (arrange.view.gridBeats), gm);
+                }
+                add (Cmd::toggleSmartTool); add (Cmd::toggleFlex);
                 m.addSeparator();
-                m.addSubMenu ("Grid, snap and options", legacyMenu (6));
+                {
+                    PopupMenu z;
+                    for (auto id : { (int) Cmd::zoomFit, (int) Cmd::zoomSelection, (int) Cmd::zoomIn, (int) Cmd::zoomOut, (int) Cmd::zoomVIn, (int) Cmd::zoomVOut })
+                        z.addCommandItem (&commands, id);
+                    m.addSubMenu ("Zoom", z);
+                }
+                {
+                    PopupMenu th;
+                    const int cur = Prefs::choice ("theme2");
+                    const char* names[] = { "Match System", "Dark", "Studio Grey" };
+                    for (int i = 0; i < 3; ++i) th.addItem (names[i], true, cur == i, [i] { Prefs::S().set ("theme2", i); });
+                    m.addSubMenu (String ("Theme:  ") + names[jlimit (0, 2, cur)], th);
+                }
+                m.addSeparator();
+                m.addSubMenu ("More options", legacyMenu (6));
                 return m;
+            }
             case 7:                                                          // Window
                 m = legacyMenu (8);
                 m.addSeparator();
@@ -9967,6 +10104,7 @@ public:
             case 0:
             {
                 add (Cmd::newProject); add (Cmd::newFromTemplate); add (Cmd::openProject);
+                m.addItem (String (juce::CharPointer_UTF8 ("Startup Window\xe2\x80\xa6")), [this] { if (showStartup) showStartup(); });
                 PopupMenu recent;
                 for (auto& f : project.getRecent())
                     recent.addItem (File (f).getFileNameWithoutExtension(), [this, f] { confirmDiscard ([this, f] { project.openProject (File (f)); }); });
@@ -10044,7 +10182,7 @@ public:
                         auto cur = rippleMode();
                         const char* n[] = { "Off", "Per track", "All tracks" };
                         for (int i = 0; i < 3; ++i) rp.addItem (n[i], true, cur == i, [this, i] { Settings::get().setValue ("rippleMode", i); arrange.repaint(); });
-                        m.addSubMenu (String ("Ripple edit  (") + (SystemStats::getOperatingSystemType() & SystemStats::MacOSX ? String (CharPointer_UTF8 ("\xe2\x8c\xa5" "P")) : String ("Alt+P")) + ")", rp);
+                        m.addSubMenu (String ("Ripple Edit:  ") + n[jlimit (0, 2, cur)], rp);
                     }
                     break;
             case 2: add (Cmd::toggleFlex); m.addSeparator(); add (Cmd::toggleLibrary); add (Cmd::toggleInspector); add (Cmd::toggleMaster); add (Cmd::toggleToolbar); add (Cmd::toggleSmart); add (Cmd::toggleGlobal); add (Cmd::toggleTempoTrack); add (Cmd::toggleChordTrack); add (Cmd::toggleArranger); m.addSeparator(); add (Cmd::zoomFit); add (Cmd::zoomSelection); add (Cmd::zoomIn); add (Cmd::zoomOut); add (Cmd::zoomVIn); add (Cmd::zoomVOut); add (Cmd::toggleAutoScroll); add (Cmd::scrollInPlay); m.addSeparator(); add (Cmd::toggleTheme); break;
@@ -10150,13 +10288,13 @@ public:
 
                 }
                 break;
-            case 6: add (Cmd::settings); add (Cmd::toggleSnap); add (Cmd::toggleSmartTool);
+            case 6:      // View > More options (Snap, Smart Tool, Grid and Settings are in the View / Window menus themselves)
                     {
                         PopupMenu fm;
                         auto tick = [&fm] (const String& key, const String& name)
                         {
-                            auto on = Settings::get().getBoolValue (key, true);
-                            fm.addItem (name, true, on, [key, on] { Settings::get().setValue (key, ! on); });
+                            auto on = Prefs::S().getBool (key);
+                            fm.addItem (name, true, on, [key, on] { Prefs::S().set (key, ! on); });
                         };
                         tick ("followOnDrop", "Dropped loops follow project tempo and key");
                         tick ("followChordsOnDrop", "...and the chord track (cut at chord changes)");
@@ -10164,22 +10302,17 @@ public:
 
                         // channel EQ that every new track starts with
                         PopupMenu eq;
-                        auto on = Settings::get().getBoolValue ("defaultEqOnNewTracks", true);
+                        auto on = Prefs::flag ("defaultEqOnNewTracks");
                         auto cur = TrackHelpers::defaultEq (project.engine);
-                        eq.addItem ("New tracks start with an EQ" + (cur ? "  (" + cur->name + ")" : String ("  (Pro-Q 4 not found)")), true, on,
-                                    [on] { Settings::get().setValue ("defaultEqOnNewTracks", ! on); });
+                        eq.addItem ("New tracks start with an EQ" + (cur ? "  (" + cur->name + ")" : String ("  (none found)")), true, on,
+                                    [on] { Prefs::S().set ("defaultEqOnNewTracks", ! on); });
                         eq.addSeparator();
                         for (auto& c : PluginChoice::all (project.engine, false))
                             if (c.category == "EQ" && c.xmlType == te::ExternalPlugin::xmlTypeName)
                                 eq.addItem (c.name + "  " + c.desc.pluginFormatName, true, cur && cur->id == c.id, [id = c.id] { Settings::get().setValue ("defaultEqId", id); });
                         m.addSubMenu ("Channel EQ", eq);
-                    } {
-                        PopupMenu gm;
-                        for (auto id : { (int) Cmd::gridBar, (int) Cmd::gridHalf, (int) Cmd::grid1_4, (int) Cmd::grid1_8, (int) Cmd::grid1_16, (int) Cmd::grid1_32, (int) Cmd::grid1_64, (int) Cmd::grid1_128 })
-                            gm.addCommandItem (&commands, id);
-                        m.addSubMenu ("Grid  (" + LCDDisplay::gridName (arrange.view.gridBeats) + ")", gm);
                     }
-                    add (Cmd::monoMaster); break;
+                    break;
             case 7: add (Cmd::playStop); add (Cmd::record); add (Cmd::goStart); add (Cmd::goEnd); add (Cmd::rewindBar); add (Cmd::forwardBar); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::toggleLoop); add (Cmd::toggleClick); add (Cmd::tapTempo);
                     m.addSeparator(); add (Cmd::actionList); m.addItem (String (juce::CharPointer_UTF8 ("Key Shortcuts\xe2\x80\xa6")), [this] { showKeyEditor(); }); break;
             case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); break;
@@ -10703,6 +10836,56 @@ public:
 
     static void stage (const char* what) { StartupLog::stage (what); }
 
+    //==============================================================================
+    // the Startup window (File > Startup Window..., and at start when Settings > General says so)
+    std::unique_ptr<DocumentWindow> startupWin;
+    void showStartupWindow()
+    {
+        if (window == nullptr || window->main == nullptr) return;
+        if (startupWin != nullptr) { startupWin->toFront (true); return; }
+        auto* mc = window->main;
+        const bool crashed = project->crashedLastTime() && ! crashHandled;
+        StartupWindow::Actions a;
+        // every choice: the window goes first, then the choice is carried out (a new project closes dialogs; the
+        // window must not be deleted while its own click is still running)
+        auto then = [this] (std::function<void()> fn) { MessageManager::callAsync ([this, fn] { startupWin = nullptr; if (fn) fn(); }); };
+        a.close = [then] { then ({}); };
+        a.newProject = [this, then] { then ([this] { project->newProject (false); }); };
+        a.openDialog = [mc, then] { then ([mc] { mc->commands.invokeDirectly (Cmd::openProject, true); }); };
+        a.open = [this, then] (const File& f) { crashHandled = true; then ([this, f] { project->openProject (f); }); };
+        a.fromTemplate = [this, then] (const File& f) { then ([this, f] { if (f == File()) project->newProject (true); else project->newFromTemplate (f); }); };
+        a.dropFiles = [this, mc, then] (const StringArray& files) { then ([this, mc, files] { project->newProject (false); mc->startFromFiles (files); }); };
+        a.crash = [this, then] (int r)
+        {
+            crashHandled = true;
+            then ([this, r]
+            {
+                auto recent = project->getRecent();
+                const File f = r == 1 && project->recoveryFile().existsAsFile() ? project->recoveryFile()
+                             : (! recent.isEmpty() && File (recent[0]).existsAsFile() ? File (recent[0]) : project->recoveryFile());
+                const bool isRecovery = f == project->recoveryFile();
+                if (r == 1 || r == 2) { if (isRecovery) project->openRecovery(); else project->openProject (f); }
+                if (r == 3) project->openProjectSafe (f, isRecovery ? project->recoveryProject() : f);
+            });
+        };
+        a.audioSettings = [mc] { Settings::get().setValue ("prefsWin.section", "Audio & Performance"); mc->commands.invokeDirectly (Cmd::settings, true); };
+        a.settings = [mc] { mc->commands.invokeDirectly (Cmd::settings, true); };
+        struct W : public DocumentWindow
+        {
+            std::function<void()> onClose;
+            W() : DocumentWindow ("Max Studio", P().bg1, DocumentWindow::closeButton) { setUsingNativeTitleBar (true); }
+            void closeButtonPressed() override { if (onClose) onClose(); }
+        };
+        auto w = std::make_unique<W>();
+        w->onClose = [then] { then ({}); };
+        w->setContentOwned (new StartupWindow (project->engine, project->getRecent(), crashed, a), true);
+        w->centreAroundComponent (window.get(), w->getWidth(), w->getHeight());
+        w->setVisible (true);
+        w->toFront (true);
+        startupWin = std::move (w);
+    }
+    bool crashHandled = false;
+
     void initialise (const String& commandLine) override
     {
         stage ("initialise");
@@ -10771,7 +10954,8 @@ public:
         if (arg.endsWithIgnoreCase (".maxs") && File (arg).existsAsFile()) toOpen = File (arg);
         else if (! testMode && ! project->crashedLastTime() && Prefs::choice ("startup.mode") == 1
                  && ! recent.isEmpty() && File (recent[0]).existsAsFile()) toOpen = File (recent[0]);
-        const bool askOnStart = ! testMode && toOpen == File() && ! project->crashedLastTime() && Prefs::choice ("startup.mode") == 2 && ! recent.isEmpty();
+        // the Startup window (design/startup_window.png): also after a crash (its red bar offers the backup)
+        const bool askOnStart = ! testMode && toOpen == File() && Prefs::choice ("startup.mode") == 2;
         bool opened = false;
         if (splash != nullptr)
             splash->stage (toOpen.existsAsFile() ? "Opening \"" + toOpen.getFileNameWithoutExtension() + String (CharPointer_UTF8 ("\"\xe2\x80\xa6"))
@@ -10787,6 +10971,7 @@ public:
         window = std::make_unique<MainWindow> (*project);
         stage ("main window");
         if (splash != nullptr) { splash->setAlwaysOnTop (false); SplashWindow::finish (splash); }
+        if (window != nullptr && window->main != nullptr) window->main->showStartup = [this] { showStartupWindow(); };
         // the engine's own waveform cache (thumbnails) is cleaned once at start: files not used for 30 days go
         {
             auto thumbs = project->engine.getTemporaryFileManager().getThumbnailsFolder();
@@ -10804,23 +10989,8 @@ public:
                 if (auto* c = Desktop::getInstance().getComponent (i)) c->repaint();
         };
         MessageManager::callAsync ([] { stage ("message loop running (window on screen)"); });
-        if (askOnStart)
-            Timer::callAfterDelay (300, [this, recent]
-            {
-                // "Ask": the recent projects, a new one or another file
-                PopupMenu m;
-                m.addSectionHeader ("Open a project");
-                for (int i = 0; i < jmin (10, recent.size()); ++i)
-                    if (File f (recent[i]); f.existsAsFile())
-                        m.addItem (f.getFileNameWithoutExtension(), [this, f] { project->openProject (f); });
-                m.addSeparator();
-                m.addItem ("New empty project", [] {});
-                m.addItem (String (juce::CharPointer_UTF8 ("Open\xe2\x80\xa6")), [this] { if (window && window->main) window->main->commands.invokeDirectly (Cmd::openProject, true); });
-                if (window != nullptr)
-                    m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (window->getScreenBounds().withSizeKeepingCentre (2, 2)).withMinimumWidth (280));
-            });
-
-        if (opened) {}
+        if (askOnStart) Timer::callAfterDelay (200, [this] { showStartupWindow(); });
+        if (opened || askOnStart) {}
         else if (project->crashedLastTime())
         {
             // a plugin may have taken the app down: offer the session with third-party plugins taken out
@@ -10866,6 +11036,7 @@ public:
             for (auto* pl : te::getAllPlugins (project->getEdit(), true))
                 if (pl->windowState != nullptr) pl->windowState->closeWindowExplicitly();
         splash = nullptr;
+        startupWin = nullptr;
         window = nullptr;
         project = nullptr;
         LookAndFeel::setDefaultLookAndFeel (nullptr);
