@@ -1,0 +1,87 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="mock_common.css">
+<style>
+.page { padding:26px 30px 36px; width:1480px; position:relative; }
+.win { width:1100px; display:flex; flex-direction:column; }
+.body { padding:16px 18px 14px; }
+.src { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:12px; }
+.box { background:var(--bg2); border-radius:10px; padding:10px 12px; }
+.box small { color:var(--t3); font-weight:800; font-size:9.5px; letter-spacing:.6px; display:block; margin-bottom:5px; }
+.box b { font-size:13px; } .box span { color:var(--t3); font-size:11px; margin-left:6px; }
+.box .sel { float:right; min-width:170px; padding:3px 8px; font-size:11px; }
+.lane { position:relative; height:330px; background:#101013; border-radius:10px; overflow:hidden; border:1px solid #26262b; }
+.keys { position:absolute; left:0; top:0; bottom:0; width:44px; background:#18181c; border-right:1px solid #26262b; }
+.keys i { position:absolute; left:6px; font-style:normal; font-size:9.5px; color:var(--t3); }
+.row { position:absolute; left:44px; right:0; height:1px; background:#1d1d22; }
+svg { position:absolute; left:44px; top:0; }
+.leg { display:flex; gap:16px; margin:10px 2px; font-size:11.5px; color:var(--t2); align-items:center; flex-wrap:wrap; }
+.leg i { display:inline-block; width:22px; height:9px; border-radius:3px; margin-right:6px; vertical-align:-1px; }
+.ctrls { display:grid; grid-template-columns:1.2fr 1.2fr 1fr 1fr; gap:12px; margin-top:6px; }
+.c { background:var(--bg2); border-radius:10px; padding:10px 12px; }
+.c small { color:var(--t3); font-weight:800; font-size:9.5px; letter-spacing:.6px; display:block; }
+.c b { font-size:12.5px; }
+.sl { height:4px; background:#303036; border-radius:2px; position:relative; margin:12px 0 6px; } .sl i { position:absolute; left:0; top:0; bottom:0; background:var(--blue); border-radius:2px; } .sl em { position:absolute; top:-5px; width:14px; height:14px; border-radius:50%; background:#e8e8ec; }
+.c p { margin:4px 0 0; color:var(--t3); font-size:10.5px; line-height:1.35; }
+.foot { display:flex; align-items:center; gap:10px; padding:12px 18px; border-top:1px solid var(--line); background:#18181b; }
+.stat { color:var(--t2); font-size:11.5px; } .stat b { color:var(--text); }
+.notes { position:absolute; left:1150px; top:84px; width:300px; }
+.n2 { background:#fff; color:#111; border-radius:8px; padding:9px 11px; margin-bottom:12px; font-size:11.5px; line-height:1.4; font-weight:600; }
+.n2 b { color:var(--pink); margin-right:4px; }
+</style></head><body><div class="page">
+<p class="title">Match to Reference - vokalni reference ovozga aqlli moslash (render buyrug'i, maket)</p>
+<p class="cap">Item &rsaquo; Match to Reference&hellip; (vokal klip tanlangan). Notalar 1:1 tortilmaydi: ataylab boshqacha aytilgan joylar o'z holicha qoladi, vibrato va sirpanishlar saqlanadi.</p>
+<div class="win">
+ <div class="tb"><span class="d" style="background:#ff5f57"></span><span class="d" style="background:#febc2e"></span><span class="d" style="background:#28c840"></span><span class="tt">Match to Reference</span></div>
+ <div class="body">
+  <div class="src">
+   <div class="box"><small>YOUR VOCAL</small><b>Lead Vox take 3</b><span>Lead Vox &middot; 0:42 &ndash; 1:18</span></div>
+   <div class="box"><small>REFERENCE</small><span class="sel">Ref vocal (demo) &middot; track 9</span><b>Ref vocal (demo)</b><span>lined up automatically</span></div>
+  </div>
+  <div class="lane" id="lane"><div class="keys" id="keys"></div><svg id="sv" width="1020" height="330"></svg></div>
+  <div class="leg">
+   <span><i style="background:#3d3d46;height:3px"></i>reference</span>
+   <span><i style="background:#1f6bff"></i>tuned toward the reference</span>
+   <span><i style="background:#e0249f"></i>kept: sung your own way (different note / run)</span>
+   <span><i style="background:#00c853"></i>already in tune</span>
+   <span><i style="background:#6b6f7a"></i>no reference there</span>
+   <span style="margin-left:auto;color:var(--t3)">Click a note to switch tuned / kept</span>
+  </div>
+  <div class="ctrls">
+   <div class="c"><small>HOW FAR</small><b>80 %</b><div class="sl"><i style="width:80%"></i><em style="left:76%"></em></div><p>Toward the reference note's centre (100 % = the same centre; the vibrato and slides stay yours)</p></div>
+   <div class="c"><small>YOUR OWN WAY</small><b>&gt; 1.5 semitones or a held shape</b><div class="sl"><i style="width:45%"></i><em style="left:41%"></em></div><p>How different a note may be before it counts as sung on purpose and is kept</p></div>
+   <div class="c"><small>TIMING</small><div class="seg" style="display:inline-flex;margin-top:8px;background:#121214;border:1px solid #3a3a42;border-radius:6px;overflow:hidden"><span style="padding:3px 9px;font-weight:700;font-size:11px;background:var(--blue);color:#fff">Off</span><span style="padding:3px 9px;font-weight:700;font-size:11px;color:var(--t2)">Gentle</span><span style="padding:3px 9px;font-weight:700;font-size:11px;color:var(--t2)">Tight</span></div><p>Note starts toward the reference's (off: only pitch)</p></div>
+   <div class="c"><small>VOICE</small><b>Keep the formants</b> <span class="sw on" style="float:right;margin-top:-2px"></span><p>The voice keeps its own colour when a note moves</p></div>
+  </div>
+ </div>
+ <div class="foot"><span class="stat"><b>41 notes:</b> 27 tuned (they were &plusmn;34 cents off on average), 7 kept as your own, 5 already in tune, 2 without a reference</span>
+  <span style="margin-left:auto" class="btn">&#9654; Listen: Original</span><span class="btn">&#9654; Matched</span><span class="btn acc">Render as a new take</span></div>
+</div>
+<div class="notes">
+ <div class="n2"><b>1</b>Reference: loyihadagi boshqa trek yoki fayl. Ikki ovoz vaqt bo'yicha avtomatik moslanadi, ular bir xil tempda bo'lishi shart emas.</div>
+ <div class="n2"><b>2</b>Aqlli qaror har nota uchun alohida. Yaqin nota (masalan ±1.5 yarim tondan kam) - shu notani niyat qilgan, lekin noto'g'ri aytilgan: reference markaziga tortiladi. Uzoq yoki boshqa shakl (run, boshqa kuy, garmoniya) - ataylab, o'zgarmaydi.</div>
+ <div class="n2"><b>3</b>Faqat notaning markazi suriladi. Vibrato, sirpanish va nafaslar sizniki bo'lib qoladi - RVC kabi ovozni "klonlamaydi".</div>
+ <div class="n2"><b>4</b>Natija yangi take bo'lib yoziladi, asl yozuv o'chmaydi. Klip menyusida "Back to the original recording".</div>
+ <div class="n2"><b>5</b>Tahrirlash oynasi emas: chizish yo'q, faqat har notani "tuned / kept" almashtirish mumkin.</div>
+</div>
+</div>
+<script>
+const sv=document.getElementById('sv'), keys=document.getElementById('keys'), lane=document.getElementById('lane');
+const lo=55, hi=74, H=330; const y=p=>H-(p-lo)/(hi-lo)*H;
+for(let p=lo;p<=hi;p++){ if([0,2,4,5,7,9,11].includes(p%12)){const r=document.createElement('div'); r.className='row'; r.style.top=y(p)+'px'; lane.appendChild(r);} if(p%12==0||p%12==7){const k=document.createElement('i'); k.textContent=['C','','D','','E','F','','G','','A','','B'][p%12]+(Math.floor(p/12)-1); k.style.top=(y(p)-6)+'px'; keys.appendChild(k);} }
+const notes=[[20,90,67,-0.35,'t'],[115,60,69,-0.42,'t'],[180,110,71,0.05,'g'],[300,70,72,0.38,'t'],[385,60,71,-0.3,'t'],[455,140,69,0,'k',2],[610,80,67,-0.45,'t'],[700,60,64,0.1,'g'],[770,110,65,-0.4,'t'],[890,40,67,0,'n'],[940,70,69,-0.3,'t']];
+let s='';
+for(const [x,w,p,off,kind,alt] of notes){
+  // reference
+  s+=`<rect x="${x}" y="${y(p)-3}" width="${w}" height="6" rx="3" fill="#3d3d46"/>`;
+  const sp = kind==='k'? p+alt : p+off;
+  const col={t:'#1f6bff',k:'#e0249f',g:'#00c853',n:'#6b6f7a'}[kind];
+  // your pitch curve (with vibrato) and a blob
+  let d=''; for(let i=0;i<=w;i+=3){const v=0.12*Math.sin(i/9)*(i>w*0.4?1:0); d+=(i?'L':'M')+(x+i)+' '+(y(sp+v)).toFixed(1);}
+  s+=`<path d="${d}" stroke="${col}" stroke-width="2.4" fill="none" opacity="${kind==='t'?0.45:1}"/>`;
+  if(kind==='t'){ let d2=''; for(let i=0;i<=w;i+=3){const v=0.12*Math.sin(i/9)*(i>w*0.4?1:0); d2+=(i?'L':'M')+(x+i)+' '+(y(p+off*0.2+v)).toFixed(1);} s+=`<path d="${d2}" stroke="${col}" stroke-width="2.6" fill="none"/>`;
+    s+=`<text x="${x+2}" y="${y(sp)-9}" fill="#8fb6ff" font-size="10" font-weight="700">${Math.round(off*100)}c &rarr; ${Math.round(off*20)}c</text>`; }
+  if(kind==='k') s+=`<text x="${x+2}" y="${y(sp)-9}" fill="#ff7ad9" font-size="10" font-weight="700">run, kept</text>`;
+}
+sv.innerHTML=s;
+</script>
+</body></html>
