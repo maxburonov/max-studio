@@ -713,7 +713,7 @@ private:
             bool any = false;
             for (auto f : user) if (fav.contains (f.getFileNameWithoutExtension()))
             {
-                if (! any) { m.addSectionHeader (String (CharPointer_UTF8 ("â Favourites"))); any = true; }
+                if (! any) { m.addSectionHeader (String (CharPointer_UTF8 ("\xe2\x98\x85 Favourites"))); any = true; }
                 m.addItem (f.getFileNameWithoutExtension(), true, f.getFileNameWithoutExtension() == presetName, [this, f] { loadPresetFile (f); });
             }
         }

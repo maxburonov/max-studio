@@ -782,7 +782,7 @@ namespace PrefsUI
                     { "Editing", { "Tools", "Grid", "Navigation", "Clips", "Tracks", "Piano roll", "Undo" } },
                     { "Mixing", { "New tracks", "Panning", "Loudness", "Meters" } },
                     { "Audio & Performance", { "Device", "Latency", "Engine", "Stem Splitter" } },
-                    { "Appearance", { "Theme", "Text", "Display", "Inspector", "Plugin windows", "Track Header", "Track colours", "Waveforms", "Windows" } },
+                    { "Appearance", { "Theme", "Text", "Display", "Plugin windows", "Track Header", "Track colours", "Waveforms", "Windows" } },
                     { "Advanced", { "Drawing", "AI", "Storage", "Diagnostics", "Settings file" } } };
                 if (auto it = order.find (current); it != order.end())
                 {

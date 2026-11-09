@@ -220,6 +220,43 @@ namespace BrowserIndex
     }
 
     //==========================================================================
+    // the chord that a set of notes played together makes (at least 3 pitch classes; empty = none)
+    inline String nameChord (const std::array<int, 12>& pc, int lowest)
+    {
+        int count = 0; for (auto v : pc) if (v > 0) ++count;
+        if (count < 3) return {};
+        int bestRoot = -1, bestQ = -1; float best = -100;
+        for (int root = 0; root < 12; ++root)
+            for (int q = 0; q < (int) ChordAI::qualities().size(); ++q)
+            {
+                std::array<bool, 12> want {};
+                for (auto iv : ChordAI::qualities()[(size_t) q].iv) want[(size_t) ((root + iv) % 12)] = true;
+                float s = ChordAI::qualities()[(size_t) q].prior;
+                for (int p = 0; p < 12; ++p) s += (pc[(size_t) p] > 0) == want[(size_t) p] ? (want[(size_t) p] ? 1.0f : 0.0f) : (want[(size_t) p] ? -1.0f : -0.6f);
+                if (lowest % 12 == root) s += 0.3f;
+                if (s > best) { best = s; bestRoot = root; bestQ = q; }
+            }
+        return String (ChordAI::chordName (bestRoot, bestQ));
+    }
+
+    // notes (beat, note number) -> the chords in order with the beat each starts on (repeats joined);
+    // notes that start within an eighth of a beat of each other are one chord
+    inline std::vector<std::pair<double, String>> chordsOfNotes (std::vector<std::pair<double, int>> ns)
+    {
+        std::vector<std::pair<double, String>> out;
+        std::sort (ns.begin(), ns.end());
+        size_t i = 0;
+        while (i < ns.size())
+        {
+            const double t0 = ns[i].first;
+            std::array<int, 12> pc {}; int lowest = 128;
+            while (i < ns.size() && ns[i].first - t0 < 0.125) { ++pc[(size_t) (ns[i].second % 12)]; lowest = jmin (lowest, ns[i].second); ++i; }
+            auto nm = nameChord (pc, lowest);
+            if (nm.isNotEmpty() && (out.empty() || out.back().second != nm)) out.push_back ({ t0, nm });
+        }
+        return out;
+    }
+
     // the chords of a MIDI file, in order (repeats joined): "Gm7, Em7, Bm, DM7"
     inline String midiChords (const File& f, int maxChords = 8)
     {
@@ -227,37 +264,12 @@ namespace BrowserIndex
         MidiFile mf;
         if (! in.openedOk() || ! mf.readFrom (in)) return {};
         const double tpq = jmax (1, (int) mf.getTimeFormat());
-        struct N { double t; int note; };
-        std::vector<N> ns;
+        std::vector<std::pair<double, int>> ns;
         for (int tr = 0; tr < mf.getNumTracks(); ++tr)
             for (auto* ev : *mf.getTrack (tr))
                 if (ev->message.isNoteOn()) ns.push_back ({ ev->message.getTimeStamp() / tpq, ev->message.getNoteNumber() });
-        if (ns.empty()) return {};
-        std::sort (ns.begin(), ns.end(), [] (const N& a, const N& b) { return a.t < b.t; });
         StringArray names;
-        size_t i = 0;
-        while (i < ns.size() && names.size() < maxChords)
-        {
-            // notes that start within an eighth of a beat of each other are one chord
-            const double t0 = ns[i].t;
-            std::array<int, 12> pc {}; int lowest = 128;
-            while (i < ns.size() && ns[i].t - t0 < 0.125) { ++pc[(size_t) (ns[i].note % 12)]; lowest = jmin (lowest, ns[i].note); ++i; }
-            int count = 0; for (auto v : pc) if (v > 0) ++count;
-            if (count < 3) continue;
-            int bestRoot = -1, bestQ = -1; float best = -100;
-            for (int root = 0; root < 12; ++root)
-                for (int q = 0; q < (int) ChordAI::qualities().size(); ++q)
-                {
-                    std::array<bool, 12> want {};
-                    for (auto iv : ChordAI::qualities()[(size_t) q].iv) want[(size_t) ((root + iv) % 12)] = true;
-                    float s = ChordAI::qualities()[(size_t) q].prior;
-                    for (int p = 0; p < 12; ++p) s += (pc[(size_t) p] > 0) == want[(size_t) p] ? (want[(size_t) p] ? 1.0f : 0.0f) : (want[(size_t) p] ? -1.0f : -0.6f);
-                    if (lowest % 12 == root) s += 0.3f;
-                    if (s > best) { best = s; bestRoot = root; bestQ = q; }
-                }
-            auto nm = String (ChordAI::chordName (bestRoot, bestQ));
-            if (names.isEmpty() || names[names.size() - 1] != nm) names.add (nm);
-        }
+        for (auto& c : chordsOfNotes (ns)) { if (names.size() >= maxChords) break; names.add (c.second); }
         return names.joinIntoString (", ");
     }
 }

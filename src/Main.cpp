@@ -206,7 +206,7 @@ public:
             auto* f = c.getTrack() != nullptr ? c.getTrack()->getParentFolderTrack() : nullptr;
             if (f == nullptr || ! f->state.hasProperty ("maxAutoFx") || ! c.state.hasProperty ("maxAfxPhrase")) return;
             te::Clip::Ptr cp (&c);
-            m.addItem (String (CharPointer_UTF8 ("Auto FX: another FX here ð²")), [this, cp] { if (cp->getTrack() != nullptr) autoFxAnotherHere (*cp); });
+            m.addItem (String (CharPointer_UTF8 ("Auto FX: another FX here")), [this, cp] { if (cp->getTrack() != nullptr) autoFxAnotherHere (*cp); });
         };
         MediaBrowser::makeInstrumentTrack = QuickFXPalette::newInstrumentTrack;
         // the track menu's actions and keys
@@ -2386,17 +2386,46 @@ public:
                     project.getSelection().selectOnly (c.get());
                     smartInspector.readTempoKey (c.get());
                     resized();
-                    const auto d = smartInspector.describe();
+                    auto pic = [this] (const String& name)
+                    {
+                        auto img = smartInspector.createComponentSnapshot (smartInspector.getLocalBounds().withHeight (jmax (smartInspector.getHeight(), smartInspector.idealHeight())), true, 2.0f);
+                        File png ("/tmp/smart_" + name + ".png"); png.deleteFile();
+                        FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
+                    };
+                    auto d = smartInspector.describe();
                     std::cout << d;
-                    check (d.contains ("Max Breath") && d.contains ("Max Verb") && d.contains ("Loudness") && d.contains ("Auto FX"), "it shows the chain, the clip and the actions");
-                    if (shot.contains ("smartpic"))
-                        Timer::callAfterDelay (1200, [this]
-                        {
-                            auto img = smartInspector.createComponentSnapshot (smartInspector.getLocalBounds(), true, 2.0f);
-                            File png ("/tmp/smart_inspector.png"); png.deleteFile();
-                            FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
-                            std::cout << "SMARTI picture" << std::endl;
-                        });
+                    // 1. an audio clip: its own controls (the old inspector's), analysis, source, actions; no chain
+                    check (d.contains ("Gain") && d.contains ("Transpose") && d.contains ("Fade in curve") && d.contains ("Follow") && d.contains ("Loudness")
+                           && d.contains ("Auto FX") && d.contains ("File = smart sine.wav") && ! d.contains ("Max Breath"), "audio clip: controls, analysis, source, actions (no chain)");
+                    check (smartInspector.setControl ("Gain", 3.0) && std::abs (c->getGainDB() - 3.0f) < 0.01f, "Gain in the inspector -> the clip +3 dB");
+                    check (smartInspector.setControl ("Transpose", 2.0) && std::abs (c->getPitchChange() - 2.0f) < 0.01f, "Transpose +2");
+                    const bool m0 = c->isMuted();
+                    check (smartInspector.clickChip ("Mute") && c->isMuted() != m0, "Mute chip");
+                    c->setMuted (m0);
+                    pic ("clip");
+                    // 2. a MIDI clip: notes and chords
+                    auto mt = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr); mt->setName ("Keys");
+                    auto mcp = mt->insertMIDIClip ("Keys 1", { te::TimePosition::fromSeconds (0.0), te::TimePosition::fromSeconds (4.0) }, nullptr);
+                    for (int n : { 48, 51, 55 }) mcp->getSequence().addNote (n, te::BeatPosition::fromBeats (0.0), te::BeatDuration::fromBeats (2.0), 100, 0, nullptr);
+                    for (int n : { 44, 48, 51 }) mcp->getSequence().addNote (n, te::BeatPosition::fromBeats (2.0), te::BeatDuration::fromBeats (2.0), 90, 0, nullptr);
+                    project.getSelection().selectOnly (mcp.get());
+                    d = smartInspector.describe();
+                    std::cout << d;
+                    check (d.contains ("Quantize") && d.contains ("Velocity") && d.contains ("Notes = 6") && d.contains ("Chords = Cm"), "MIDI clip: quantize, velocity, notes, chords");
+                    pic ("midi");
+                    if (smartInspector.onAction) smartInspector.onAction ("tochords", mcp.get(), &smartInspector);
+                    auto cl = Chords::list (e, false);
+                    check (cl.isValid() && cl.getNumChildren() >= 2 && cl.getChild (0).getProperty (Chords::nameID).toString() == "Cm", "To Chord Track: " + String (cl.isValid() ? cl.getNumChildren() : 0) + " chords");
+                    // 3. the track: chips, chain, volume
+                    project.getSelection().deselectAll();
+                    project.selectTrack (t.get());
+                    d = smartInspector.describe();
+                    std::cout << d;
+                    check (d.contains ("Max Breath") && d.contains ("Max Verb") && d.contains ("[M") && d.contains ("Volume") && d.contains ("Group") && ! d.contains ("Fade in curve"), "track: chips, chain, volume, group (no clip controls)");
+                    check (smartInspector.setControl ("Volume", -6.0) && std::abs (t->getVolumePlugin()->getVolumeDb() + 6.0f) < 0.05f, "Volume in the inspector -> -6 dB");
+                    check (smartInspector.clickChip ("S") && t->isSolo (false), "S chip solos the track");
+                    t->setSolo (false);
+                    pic ("track");
                     std::cout << "SMARTI done, failed=" << failed << std::endl;
                 }); });
                 // the new Max Comp window (2026-11-08 21:58): a picture of it in each character, with 7 s of a vocal-like
@@ -4373,7 +4402,6 @@ public:
         st.listen ("tempoAtBottom", [this] { arrange.resized(); });
         st.listen ("flexView", [this] { arrange.syncFlexButton(); arrange.repaintClips(); });
         st.listen ("view.scrollInPlay", [this] { if (arrange.view.scrollInPlay != Prefs::flag ("view.scrollInPlay")) arrange.setScrollInPlay (Prefs::flag ("view.scrollInPlay")); commands.commandStatusChanged(); });
-        st.listen ("inspector.smart", [this] { resized(); });
         st.listen ("rec.bits", [this] { applyRecordingBits(); });
         applyRecordingBits();
         st.listen ("plugins.prefer", [this] { BrowserIndex::Index::get().rebuild(); });
@@ -4451,7 +4479,7 @@ public:
         const bool showInspector = inspectorVisible && shownInspectorHasTracks;   // no tracks: nothing to inspect, no "Master" strip
         // the Smart Inspector (SmartInspector.h, 2026-11-08) has the column; "inspector.smart" off: the old region
         // inspector over the channel strip
-        const bool smartInsp = Settings::get().getBoolValue ("inspector.smart", true);
+        const bool smartInsp = true;           // (2026-11-09: the old region inspector is not shown any more)
         smartInspector.setVisible (showInspector && smartInsp);
         sideStrip.setVisible (showInspector);
         if (sideFolder != nullptr) sideFolder->setVisible (false);     // (shown below when the column is there)
@@ -4796,6 +4824,36 @@ public:
             sp->project.engine.getDeviceManager().deviceManager.removeAudioCallback (&sp->testTone);
             sp->testToneOn = false;
         });
+    }
+
+    // a MIDI clip's chords (notes played together) onto the chord track, in place of the chords that were there
+    void midiToChordTrack (te::MidiClip& mc)
+    {
+        auto& e = project.getEdit();
+        std::vector<std::pair<double, int>> ns;
+        for (auto n : mc.getSequence().getNotes()) ns.push_back ({ n->getStartBeat().inBeats(), n->getNoteNumber() });
+        auto chords = BrowserIndex::chordsOfNotes (ns);
+        if (chords.empty()) { setStatus ("No chords in " + mc.getName() + " (three or more notes played together make one)"); return; }
+        const double off = mc.getStartBeat().inBeats() - mc.getOffsetInBeats().inBeats(), endBeat = mc.getEndBeat().inBeats();
+        e.getUndoManager().beginNewTransaction ("Chords from " + mc.getName());
+        // the chords already in this range go
+        if (auto list = Chords::list (e, false); list.isValid())
+            for (int i = list.getNumChildren(); --i >= 0;)
+            {
+                const double b = list.getChild (i).getProperty (Chords::beatID);
+                if (b >= mc.getStartBeat().inBeats() - 1.0e-6 && b < endBeat) list.removeChild (i, &e.getUndoManager());
+            }
+        int added = 0;
+        for (size_t i = 0; i < chords.size(); ++i)
+        {
+            const double b = jmax (mc.getStartBeat().inBeats(), chords[i].first + off);
+            const double next = i + 1 < chords.size() ? chords[i + 1].first + off : endBeat;
+            if (b >= endBeat) break;
+            Chords::add (e, b, jmax (0.25, jmin (next, endBeat) - b), chords[i].second);
+            ++added;
+        }
+        if (! (arrange.showChords && GlobalLanes::isOpen())) arrange.setShowChords (true);
+        setStatus (String (added) + " chord" + (added == 1 ? "" : "s") + " from " + mc.getName() + " on the chord track");
     }
 
     // Quantize (the Komplete Kontrol button): the selected MIDI clips' notes and audio clips' hits go to the grid
@@ -10214,6 +10272,11 @@ private:
         if (a == "comp")        { showCompEditor (c); return; }
         if (a == "piano" && c != nullptr) { openClip (*c); return; }
         if (a == "props" && c != nullptr) { showClipProps (*c); return; }
+        if (a == "editor")      { if (auto* w = dynamic_cast<te::WaveAudioClip*> (c)) openAudioEditor (w); return; }
+        if (a == "tochords")    { if (auto* m = dynamic_cast<te::MidiClip*> (c)) midiToChordTrack (*m); return; }
+        if (a == "freeze")      { toggleFreeze(); return; }
+        if (a == "bouncetrack") { commands.invokeDirectly (Cmd::bounceInPlace, true); return; }
+        if (a == "template")    { commands.invokeDirectly (Cmd::saveTrackTemplate, true); return; }
     }
     SmartControls smart;
     std::unique_ptr<ToolbarRow> toolbar;

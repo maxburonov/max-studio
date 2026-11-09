@@ -206,7 +206,7 @@ public:
 
     void mouseMove (const MouseEvent&) override { repaint(); }
 
-private:
+public:
     enum class Kind { toggle, number, choice };
     struct Row
     {
@@ -220,6 +220,20 @@ private:
         bool enabled = true;
     };
 
+    // (the Smart Inspector shows these rows in its own design, 2026-11-09: the old inspector is not shown any more)
+    std::vector<Row> clipRowsNow (bool more) { syncSelection(); return rowsFor (more); }
+    std::vector<Row> trackRowsNow() const { return trackRows(); }
+    bool hasClips() { syncSelection(); return ! clips.empty(); }
+    void beginEdit (const String& what) { begin (what); }
+    void syncSelection()
+    {
+        std::vector<te::Clip::Ptr> now;
+        if (project.getEditPtr() != nullptr)
+            for (auto c : project.getSelection().getItemsOfType<te::Clip>()) now.push_back (c);
+        clips = now;
+    }
+
+private:
     Project& project;
     std::vector<te::Clip::Ptr> clips;
     int dragRow = -1; bool dragMore = false, dragTrack = false; double dragStartValue = 0; int lastDragY = 0;

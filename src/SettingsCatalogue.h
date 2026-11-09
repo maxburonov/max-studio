@@ -406,7 +406,6 @@ namespace Prefs
         add (toggle ("browserLoop", "Files & Render", "Library", "Loop the preview", "The Library's preview repeats until it is stopped", false));
         add (toggle ("stems.best", "Audio & Performance", "Stem Splitter", "Best quality", "Slower: the larger model (the Stem Splitter window can change it each time)", false));
         add (toggle ("stems.instrumental", "Audio & Performance", "Stem Splitter", "Also make an instrumental", "Everything but the vocal, as one more stem", false));
-        add (toggle ("inspector.smart", "Appearance", "Inspector", "Smart Inspector", "Off: the classic region inspector over the channel strip", true));
         add (toggle ("maxcomp.classic", "Appearance", "Plugin windows", "Max Comp: the classic hardware look", "Off: the new look (colour by character)", false));
         add (toggle ("kk.on", "MIDI & Controllers", "Control surfaces", "Komplete Kontrol keyboards (S MK2, A, M)",
                      "Transport, 4D encoder, the Mixer view with names and meters, the knobs on the Komplete Kontrol plugin. Needs NI's Komplete Kontrol software installed", true));

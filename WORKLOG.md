@@ -1177,3 +1177,5 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-09 10:01: Foydalanuvchi: gray qolmagani yaxshi deb o'ylayapti (dark boy ko'rinishga ega bo'ldi); yoki grayni ham to'yintirib screenshot tashlaysanmi?
 - 2026-11-09 10:08: design/theme_compare.png (Dark / Studio Grey / to'yintirilgan Grey sinovi, MAXSTUDIO_GREYVIVID) yuborildi; qaror kutilmoqda.
 - 2026-11-09 10:10: Foydalanuvchi: to'yintirilgan Grey yoqdi (doimiy qilindi). Inspektor g'oyasi: itemga bosganda eski inspektor funksiyalari hozirgi dizaynda, trekka bosganda hozirgi sozlamalar.
+- 2026-11-09 10:17: Foydalanuvchi: inspektor maketini tasdiqladi ('buni qilsang eski inspektorga umuman xojat qolmaydi').
+- 2026-11-09 10:45: Inspektor (220) kodda; Studio Grey to'yintirilgan (219); buzilgan UTF-8 matnlar tuzatildi: 'Auto FX: another FX here' menyusi, Plugin oynasidagi 'Favourites', 'Add a track...'.

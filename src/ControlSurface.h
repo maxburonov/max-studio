@@ -288,6 +288,7 @@ private:
         tr.setPosition (edit.tempoSequence.toTime (te::BeatPosition::fromBeats (target)));
     }
 
+public:
     static void toggleArm (te::Edit& edit, te::AudioTrack& at)
     {
         bool armed = false, hasInput = false;
@@ -304,6 +305,7 @@ private:
             if (te::isOnTargetTrack (*in, at, 0)) in->setRecordingEnabled (at.itemID, ! armed);
     }
 
+private:
     // the engine's Mackie driver on the same port would answer the same buttons twice
     void takeOverFromEngine()
     {

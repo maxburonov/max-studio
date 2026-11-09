@@ -8,7 +8,12 @@
 //              clip: its notes, range and velocity
 //   a bus:     its plug-ins (an AUTO FX folder: also "Open Auto FX")
 //   nothing:   the project in short
-// Included from Main.cpp (uses Warp).
+// 2026-11-09 (user 10:17, design/inspector_clip_track.png): a selected clip shows the clip itself - every function of
+// the old region inspector (Mute, Loop, Reverse, Gain, Transpose, Fine Tune, Channels, Follow, Delay, Fades + curves,
+// Quantize, Q-Strength, Velocity), changed in place - plus its analysis, source and actions; a selected track shows the
+// track (M / S / R / phase / automation, its chain, volume, pan, group, sends, input monitoring). The old inspector
+// is gone; its rows (RegionInspector) are the model behind the clip controls.
+// Included from Main.cpp (uses Warp, Inspector.h).
 
 class SmartInspector : public Component, private Timer
 {
@@ -72,20 +77,75 @@ public:
                 case Item::link:
                     if (onAction) onAction (it.action, shownClip.get(), this);
                     return;
+                case Item::chips:
+                    for (size_t k = 0; k < it.chipR.size(); ++k)
+                        if (it.chipR[k].contains (pos) && it.chipList[k].click) { model.beginEdit (it.chipList[k].label); it.chipList[k].click(); repaint(); }
+                    return;
+                case Item::ctl:
+                {
+                    if (! it.enabled || ! it.set) return;
+                    const int idx = (int) (&it - items.data());
+                    if (it.kind == RegionInspector::Kind::toggle) { model.beginEdit (it.text); it.set (it.get() > 0.5 ? 0.0 : 1.0); repaint(); return; }
+                    if (it.kind == RegionInspector::Kind::choice)
+                    {
+                        for (size_t k = 0; k < it.segR.size(); ++k)
+                            if (it.segR[k].contains (pos)) { model.beginEdit (it.text); it.set ((double) k); repaint(); return; }
+                        PopupMenu m;
+                        const int cur = (int) std::round (it.get());
+                        for (int k = 0; k < it.choices.size(); ++k) m.addItem (k + 1, it.choices[k], true, k == cur);
+                        auto set = it.set; auto label = it.text;
+                        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (it.valueR.translated (0, -scroll))),
+                                         [this, set, label] (int r) { if (r > 0) { model.beginEdit (label); set ((double) (r - 1)); repaint(); } });
+                        return;
+                    }
+                    if (it.minusR.contains (pos) || it.plusR.contains (pos))
+                    {
+                        model.beginEdit (it.text);
+                        it.set (jlimit (it.min, it.max, it.get() + (it.plusR.contains (pos) ? it.step : -it.step)));
+                        repaint(); return;
+                    }
+                    model.beginEdit (it.text);
+                    dragCtl = idx; dragCtlStart = it.get();
+                    if (it.slider) { setFromSlider (it, pos.x); repaint(); }
+                    return;
+                }
                 default: return;
             }
         }
     }
     void mouseDrag (const MouseEvent& e) override
     {
+        if (isPositiveAndBelow (dragCtl, (int) items.size()))
+        {
+            auto& it = items[(size_t) dragCtl];
+            if (it.slider) setFromSlider (it, e.x);
+            else
+            {
+                // up / right = more; Shift = fine
+                const double steps = std::round ((e.getDistanceFromDragStartX() - e.getDistanceFromDragStartY()) / (e.mods.isShiftDown() ? 12.0 : 4.0));
+                it.set (jlimit (it.min, it.max, dragCtlStart + steps * it.step));
+            }
+            repaint();
+            return;
+        }
         if (dragParam == nullptr) return;
         dragParam->setNormalisedParameter (jlimit (0.0f, 1.0f, dragStart - (float) e.getDistanceFromDragStartY() / 150.0f), sendNotification);
         repaint();
     }
-    void mouseUp (const MouseEvent&) override { if (dragParam != nullptr) dragParam->parameterChangeGestureEnd(); dragParam = nullptr; }
+    void mouseUp (const MouseEvent&) override { if (dragParam != nullptr) dragParam->parameterChangeGestureEnd(); dragParam = nullptr; dragCtl = -1; }
     void mouseDoubleClick (const MouseEvent& e) override
     {
         const auto pos = e.getPosition().translated (0, scroll);
+        // a value: back to its default
+        for (auto& it : items)
+            if (it.type == Item::ctl && it.enabled && it.set && it.kind == RegionInspector::Kind::number && it.r.contains (pos)
+                && ! it.minusR.contains (pos) && ! it.plusR.contains (pos))
+            {
+                model.beginEdit (it.text);
+                it.set (RegionInspector::defaultFor (it.text, it.min, it.max));
+                repaint();
+                return;
+            }
         for (auto& it : items)
             if (it.type == Item::pluginRow && it.knob.contains (pos) && it.param != nullptr)
             {
@@ -108,8 +168,27 @@ public:
     {
         layout();
         String s;
-        for (auto& it : items) if (it.text.isNotEmpty()) s << it.text << (it.value.isNotEmpty() ? " = " + it.value : String()) << "\n";
+        for (auto& it : items)
+        {
+            const String v = it.type == Item::ctl && it.textOf ? it.textOf() : it.type == Item::chips ? String() : it.value;
+            if (it.type == Item::chips) for (auto& c : it.chipList) s << "[" << c.label << (c.on && c.on() ? " on" : "") << "] ";
+            if (it.text.isNotEmpty()) s << it.text << (v.isNotEmpty() ? " = " + v : String()) << "\n";
+            else if (it.type == Item::chips) s << "\n";
+        }
         return s;
+    }
+    // (tests) a control's value set as if dragged / picked
+    bool setControl (const String& label, double v)
+    {
+        layout();
+        for (auto& it : items) if (it.type == Item::ctl && it.text == label && it.set) { model.beginEdit (label); it.set (v); return true; }
+        return false;
+    }
+    bool clickChip (const String& label)
+    {
+        layout();
+        for (auto& it : items) if (it.type == Item::chips) for (auto& c : it.chipList) if (c.label == label && c.click) { c.click(); return true; }
+        return false;
     }
     // (tests) the loudness of a clip as measured here (blocks until it is), LUFS and peak dBFS
     static std::pair<double, double> measureNow (te::WaveAudioClip& c)
@@ -123,7 +202,20 @@ private:
 
     struct Item
     {
-        enum Type { header, section, row, meter, pluginRow, addfx, button, link, note } type;
+        enum Type { header, section, row, meter, pluginRow, addfx, button, link, note, sub, chips, ctl } type;
+        // (ctl / chips) a control on a row of the region model: get / set / text, its range or choices
+        RegionInspector::Kind kind = RegionInspector::Kind::number;
+        double min = 0, max = 1, step = 1;
+        std::function<double()> get;
+        std::function<void (double)> set;
+        std::function<String()> textOf;
+        StringArray choices;
+        bool enabled = true, slider = false;
+        Rectangle<int> minusR, plusR, valueR;
+        std::vector<Rectangle<int>> segR;
+        struct Chip { String label; std::function<bool()> on; std::function<void()> click; Colour colour; };
+        std::vector<Chip> chipList;
+        std::vector<Rectangle<int>> chipR;
         Rectangle<int> r;
         String text, value;
         Colour colour;
@@ -135,9 +227,33 @@ private:
     };
     std::vector<Item> items;
     int contentH = 0, scroll = 0;
+    RegionInspector model { project };          // the clip / track rows (not shown itself)
+    int dragCtl = -1; double dragCtlStart = 0;  // a value being dragged (index into items)
     te::AutomatableParameter* dragParam = nullptr;
     float dragStart = 0;
     te::Clip::Ptr shownClip;
+
+    void setFromSlider (Item& it, int x)
+    {
+        const auto& b = it.valueR;
+        const double t = jlimit (0.0, 1.0, (double) (x - b.getX()) / (double) jmax (1, b.getWidth()));
+        double v = it.min + t * (it.max - it.min);
+        if (it.step > 0) v = std::round (v / it.step) * it.step;
+        it.set (jlimit (it.min, it.max, v));
+    }
+    static bool armed (te::Edit& e, te::AudioTrack& t)
+    {
+        for (auto in : e.getAllInputDevices()) if (te::isOnTargetTrack (*in, t, 0) && in->isRecordingEnabled (t.itemID)) return true;
+        return false;
+    }
+    // the audio inputs that record onto the track (their monitoring is the track's input monitoring)
+    static Array<te::InputDevice*> inputsOf (te::Edit& e, te::AudioTrack& t)
+    {
+        Array<te::InputDevice*> out;
+        for (auto in : e.getAllInputDevices())
+            if (in->getInputDevice().getDeviceType() == te::InputDevice::waveDevice && te::isOnTargetTrack (*in, t, 0)) out.addIfNotAlreadyThere (&in->getInputDevice());
+        return out;
+    }
 
     // the loudness of a clip, measured in the background (cached by its file, range and gain)
     struct Req { File file; double offset = 0, length = 0, speed = 1; float gain = 1; String key; };
@@ -270,53 +386,122 @@ private:
         auto& e = project.getEdit();
         auto& sel = project.getSelection();
         te::Clip* clip = nullptr;
-        for (auto c : sel.getItemsOfType<te::Clip>()) { clip = c; break; }
+        int numClips = 0;
+        for (auto c : sel.getItemsOfType<te::Clip>()) { if (clip == nullptr) clip = c; ++numClips; }
         te::Track* tr = clip != nullptr ? clip->getTrack() : project.selectedTrack.get();
         if (project.masterSelected && clip == nullptr) tr = nullptr;
-        if (clip == nullptr && tr != nullptr) clip = clipFor (*tr);
         shownClip = clip;
 
-        // the header: the colour, the name, what it is
+        // a control on a row of the model ("Gain", "Transpose"...): a slider, - value +, a segmented choice or a menu
+        std::map<String, RegionInspector::Row> rowsByLabel;
+        StringArray rowOrder;
+        auto takeRows = [&] (std::vector<RegionInspector::Row> v)
         {
-            Item h; h.type = Item::header;
-            if (tr != nullptr)
+            for (auto& r : v)
             {
-                h.text = tr->getName(); h.colour = TrackHelpers::colourOf (*tr);
-                h.value = tr->state.hasProperty ("maxAutoFx") ? "Auto FX bus" : tr->isFolderTrack() ? "Bus" : isVocal (*tr) ? "Vocal"
-                        : TrackHelpers::isInstrumentTrack (*tr) ? "Instrument" : "Audio";
+                auto key = r.label;
+                if (rowsByLabel.count (key)) key << " 2";          // (the second "Curve": the fade out's)
+                rowsByLabel[key] = r; rowOrder.add (key);
             }
-            else if (project.masterSelected) { h.text = "Master"; h.colour = Colour (0xff5b6b7f); h.value = "Output"; }
-            else { h.text = project.getFile().existsAsFile() ? project.getFile().getFileNameWithoutExtension() : String ("Project"); h.colour = P().accent; h.value = "Project"; }
-            add (h, 26);
-        }
-
-        // the chain
-        te::PluginList* list = tr != nullptr ? &tr->pluginList : project.masterSelected ? &e.getMasterPluginList() : nullptr;
-        if (list != nullptr)
+        };
+        StringArray used;
+        auto ctl = [&] (const String& key, const String& shownAs = {}, bool slider = false)
         {
-            section (tr != nullptr && isVocal (*tr) ? "VOCAL CHAIN" : tr != nullptr && tr->isFolderTrack() ? "BUS FX" : "CHAIN");
-            int n = 0;
-            for (auto p : *list)
+            auto it0 = rowsByLabel.find (key);
+            if (it0 == rowsByLabel.end()) return;
+            used.add (key);
+            const auto& r = it0->second;
+            Item it; it.type = Item::ctl; it.text = shownAs.isNotEmpty() ? shownAs : r.label; it.kind = r.kind;
+            it.min = r.min; it.max = r.max; it.step = r.step; it.get = r.get; it.set = r.set; it.textOf = r.text; it.choices = r.choices;
+            it.enabled = r.enabled; it.slider = slider && r.kind == RegionInspector::Kind::number;
+            add (it, 24);
+            auto& b = items.back();
+            auto right = b.r.withTrimmedLeft (jmin (110, b.r.getWidth() / 2 - 10));
+            if (b.kind == RegionInspector::Kind::number && ! b.slider && b.enabled && b.set)
             {
-                if (dynamic_cast<te::VolumeAndPanPlugin*> (p) != nullptr || dynamic_cast<te::LevelMeterPlugin*> (p) != nullptr) continue;
-                if (p->isSynth()) continue;
-                Item it; it.type = Item::pluginRow; it.plugin = p; it.text = p->getName(); it.param = mainParam (*p);
-                it.value = it.param != nullptr ? it.param->getParameterName() + " " + it.param->getCurrentValueAsString() : String ("click to open");
-                add (it, 40);
-                auto& b = items.back();
-                b.knob = { b.r.getRight() - 30, b.r.getY() + 9, 22, 22 };
-                b.toggle = { b.knob.getX() - 40, b.r.getY() + 11, 34, 18 };
-                y += 4; ++n;
+                b.minusR = right.withWidth (20).withSizeKeepingCentre (20, 18).withX (right.getRight() - 96);
+                b.plusR = b.minusR.withX (right.getRight() - 20);
+                b.valueR = Rectangle<int> (b.minusR.getRight(), b.minusR.getY(), b.plusR.getX() - b.minusR.getRight(), 18);
             }
-            Item a; a.type = Item::link; a.text = "+  Add FX"; a.action = "addfx"; add (a, 22);
-        }
+            else if (b.slider) { b.valueR = right.withTrimmedRight (62).withSizeKeepingCentre (right.getWidth() - 62, 14); }
+            else if (b.kind == RegionInspector::Kind::choice)
+            {
+                int total = 0; for (auto& c : b.choices) total += c.length();
+                if (b.choices.size() <= 4 && total <= 18)
+                {
+                    const int w = jmin (right.getWidth(), 34 * b.choices.size() + 12);
+                    auto area = right.removeFromRight (w).withSizeKeepingCentre (w, 18);
+                    for (int k = 0; k < b.choices.size(); ++k) b.segR.push_back (area.withX (area.getX() + k * w / b.choices.size()).withWidth (w / b.choices.size()));
+                    b.valueR = area;
+                }
+                else { const int cw = jmin (right.getWidth(), 120); b.valueR = right.removeFromRight (cw).withSizeKeepingCentre (cw, 18); }
+            }
+        };
+        auto chips = [&] (std::vector<Item::Chip> list)
+        {
+            if (list.empty()) return;
+            Item it; it.type = Item::chips; it.chipList = std::move (list);
+            add (it, 26);
+            auto& b = items.back();
+            const int n = (int) b.chipList.size(), gap = 5, w = (b.r.getWidth() - gap * (n - 1)) / n;
+            for (int k = 0; k < n; ++k) b.chipR.push_back ({ b.r.getX() + k * (w + gap), b.r.getY() + 2, w, 22 });
+        };
+        auto chipFor = [&] (const String& key, const String& shownAs, Colour on) -> std::optional<Item::Chip>
+        {
+            auto it0 = rowsByLabel.find (key);
+            if (it0 == rowsByLabel.end() || ! it0->second.enabled) return {};
+            used.add (key);
+            auto r = it0->second;
+            return Item::Chip { shownAs, [r] { return r.get() > 0.5; }, [r] { r.set (r.get() > 0.5 ? 0.0 : 1.0); }, on };
+        };
 
-        // the clip
+        //======================================================================== a clip
         if (clip != nullptr)
         {
-            section (u8 ("CLIP  \xc2\xb7  \"") + clip->getName() + "\"");
-            if (auto* w = dynamic_cast<te::WaveAudioClip*> (clip))
+            takeRows (model.clipRowsNow (false));
+            takeRows (model.clipRowsNow (true));
+            auto* w = dynamic_cast<te::WaveAudioClip*> (clip);
+            auto* mc = dynamic_cast<te::MidiClip*> (clip);
             {
+                Item h; h.type = Item::header;
+                h.text = numClips > 1 ? String (numClips) + " clips" : clip->getName();
+                h.colour = clip->getColour().isTransparent() && tr != nullptr ? TrackHelpers::colourOf (*tr) : clip->getColour();
+                h.value = mc != nullptr ? "MIDI clip" : "Audio clip";
+                add (h, 24);
+                auto pos = clip->getPosition();
+                auto fmt = [] (double sec) { return String ((int) (sec / 60.0)) + ":" + String (std::fmod (sec, 60.0), 1).paddedLeft ('0', 4); };
+                Item sb; sb.type = Item::sub;
+                sb.text = (tr != nullptr ? tr->getName() + u8 (" \xc2\xb7 ") : String()) + fmt (pos.getStart().inSeconds()) + u8 (" \xe2\x80\x93 ") + fmt (pos.getEnd().inSeconds())
+                          + u8 (" \xc2\xb7 ") + String (pos.getLength().inSeconds(), 1) + " s" + (numClips > 1 ? u8 ("  \xc2\xb7  changes go to all") : String());
+                add (sb, 18);
+            }
+            {
+                std::vector<Item::Chip> cl;
+                for (auto [k, nm] : { std::pair<const char*, const char*> { "Mute", "Mute" }, { "Loop", "Loop" }, { "Reverse", "Reverse" } })
+                    if (auto c = chipFor (k, nm, P().accent)) cl.push_back (*c);
+                chips (cl);
+            }
+            if (w != nullptr)
+            {
+                section ("SOUND");
+                ctl ("Gain", {}, true); ctl ("Transpose"); ctl ("Fine Tune", "Fine tune"); ctl ("Channels");
+                section ("TIME");
+                ctl ("Follow"); ctl ("Quantize"); ctl ("Q-Strength", {}, true); ctl ("Delay"); ctl ("Fade In", "Fade in"); ctl ("Curve", "Fade in curve"); ctl ("Fade Out", "Fade out"); ctl ("Curve 2", "Fade out curve");
+            }
+            else
+            {
+                section ("NOTES");
+                ctl ("Quantize"); ctl ("Q-Strength", {}, true); ctl ("Transpose"); ctl ("Velocity"); ctl ("Delay");
+            }
+            // anything the model has that is not placed above (nothing is lost)
+            bool more = false;
+            for (auto& k : rowOrder)
+                if (! used.contains (k) && k != "Source" && rowsByLabel[k].kind != RegionInspector::Kind::toggle && rowsByLabel[k].enabled)
+                { if (! more) { section ("MORE"); more = true; } ctl (k); }
+
+            if (w != nullptr)
+            {
+                section ("ANALYSIS");
                 auto q = request (*w);
                 if (auto it = loudCache().find (q.key); it != loudCache().end())
                 {
@@ -332,36 +517,149 @@ private:
                     row ("Key", it->second.root >= 0 ? Warp::keyName (it->second.root, it->second.minor) + u8 ("  \xc2\xb7  ") + String (roundToInt (it->second.keyConfidence * 100.0f)) + " %" : String ("-"));
                 }
                 else { Item l; l.type = Item::link; l.text = u8 ("Read tempo & key\xe2\x80\xa6"); l.action = "readkey"; add (l, 20); }
-                row (u8 ("Gain  \xc2\xb7  Fades"), (w->getGainDB() >= 0 ? "+" : "") + String (w->getGainDB(), 1) + u8 (" dB  \xc2\xb7  ") + String (roundToInt (w->getFadeIn().inSeconds() * 1000.0))
-                                                + " / " + String (roundToInt (w->getFadeOut().inSeconds() * 1000.0)) + " ms");
-                row ("Length", String (clip->getPosition().getLength().inSeconds(), 2) + " s");
+                section ("SOURCE");
+                const auto f = w->getOriginalFile();
+                row ("File", f.getFileName());
+                const auto info = w->getAudioFile().getInfo();
+                if (info.sampleRate > 0)
+                    row ("Format", String (info.sampleRate / 1000.0, info.sampleRate == 44100.0 ? 1 : 0) + u8 (" kHz \xc2\xb7 ") + String (info.bitsPerSample) + u8 ("-bit \xc2\xb7 ")
+                                   + (info.numChannels == 1 ? "mono" : info.numChannels == 2 ? "stereo" : String (info.numChannels) + " ch"));
             }
-            else if (auto* mc = dynamic_cast<te::MidiClip*> (clip))
+            else if (mc != nullptr)
             {
+                section ("WHAT IS IN IT");
                 auto& seq = mc->getSequence();
                 int lo = 127, hi = 0; double vel = 0; int n = 0;
-                for (auto nt : seq.getNotes()) { lo = jmin (lo, nt->getNoteNumber()); hi = jmax (hi, nt->getNoteNumber()); vel += nt->getVelocity(); ++n; }
+                std::vector<std::pair<double, int>> ns;
+                for (auto nt : seq.getNotes()) { lo = jmin (lo, nt->getNoteNumber()); hi = jmax (hi, nt->getNoteNumber()); vel += nt->getVelocity(); ++n; ns.push_back ({ nt->getStartBeat().inBeats(), nt->getNoteNumber() }); }
                 row ("Notes", String (n));
                 if (n > 0)
                 {
-                    row ("Range", MidiMessage::getMidiNoteName (lo, true, true, 4) + " - " + MidiMessage::getMidiNoteName (hi, true, true, 4));
+                    row ("Range", MidiMessage::getMidiNoteName (lo, true, true, 4) + u8 (" \xe2\x80\x93 ") + MidiMessage::getMidiNoteName (hi, true, true, 4));
                     row ("Velocity (average)", String (roundToInt (vel / n)));
+                    StringArray names;
+                    for (auto& c : BrowserIndex::chordsOfNotes (ns)) names.add (c.second);
+                    if (! names.isEmpty()) row ("Chords", names.size() > 6 ? names.joinIntoString (u8 (" \xc2\xb7 ")).upToFirstOccurrenceOf (names[5], true, false) + u8 (" \xe2\x80\xa6") : names.joinIntoString (u8 (" \xc2\xb7 ")));
                 }
-                row ("Length", String (clip->getPosition().getLength().inSeconds(), 2) + " s");
             }
         }
+        //======================================================================== a track (or the master)
+        else if (tr != nullptr || project.masterSelected)
+        {
+            takeRows (model.trackRowsNow());
+            {
+                Item h; h.type = Item::header;
+                if (tr != nullptr)
+                {
+                    h.text = tr->getName(); h.colour = TrackHelpers::colourOf (*tr);
+                    h.value = tr->state.hasProperty ("maxAutoFx") ? "Auto FX bus" : tr->isFolderTrack() ? "Bus" : isVocal (*tr) ? "Vocal track"
+                            : TrackHelpers::isInstrumentTrack (*tr) ? "Instrument track" : "Audio track";
+                }
+                else { h.text = "Master"; h.colour = Colour (0xff5b6b7f); h.value = "Output"; }
+                add (h, 24);
+                if (auto* ct = dynamic_cast<te::ClipTrack*> (tr))
+                {
+                    Item sb; sb.type = Item::sub;
+                    sb.text = String (ct->getClips().size()) + " clip" + (ct->getClips().size() == 1 ? "" : "s");
+                    if (auto* at = dynamic_cast<te::AudioTrack*> (tr)) for (auto* d : inputsOf (e, *at)) { sb.text << u8 (" \xc2\xb7 input: ") << d->getName(); break; }
+                    add (sb, 18);
+                }
+            }
+            // M / S / R / phase / automation
+            {
+                std::vector<Item::Chip> cl;
+                if (auto c = chipFor ("Mute", "M", P().mute)) cl.push_back (*c);
+                if (auto c = chipFor ("Solo", "S", P().solo)) cl.push_back (*c);
+                if (auto* at = dynamic_cast<te::AudioTrack*> (tr))
+                {
+                    te::Track::Ptr keep (at);
+                    cl.push_back ({ "R", [this, keep] { auto* a = dynamic_cast<te::AudioTrack*> (keep.get()); return a != nullptr && armed (project.getEdit(), *a); },
+                                    [this, keep] { if (auto* a = dynamic_cast<te::AudioTrack*> (keep.get())) FaderPortDriver::toggleArm (project.getEdit(), *a); }, P().rec });
+                }
+                if (auto c = chipFor ("Phase", u8 ("\xc3\x98"), P().accent)) cl.push_back (*c);
+                if (auto c = chipFor ("Automation", "Auto", P().accent)) cl.push_back (*c);
+                chips (cl);
+            }
+        }
+        else
+        {
+            Item h; h.type = Item::header;
+            h.text = project.getFile().existsAsFile() ? project.getFile().getFileNameWithoutExtension() : String ("Project"); h.colour = P().accent; h.value = "Project";
+            add (h, 26);
+        }
 
-        // the project (nothing selected or the master)
-        if (tr == nullptr)
+        // the chain (the track's or the master's)
+        te::PluginList* list = clip == nullptr ? (tr != nullptr ? &tr->pluginList : project.masterSelected ? &e.getMasterPluginList() : nullptr) : nullptr;
+        if (list != nullptr)
+        {
+            section (tr != nullptr && isVocal (*tr) ? "VOCAL CHAIN" : tr != nullptr && tr->isFolderTrack() ? "BUS FX" : "CHAIN");
+            for (auto p : *list)
+            {
+                if (dynamic_cast<te::VolumeAndPanPlugin*> (p) != nullptr || dynamic_cast<te::LevelMeterPlugin*> (p) != nullptr) continue;
+                if (p->isSynth()) continue;
+                Item it; it.type = Item::pluginRow; it.plugin = p; it.text = p->getName(); it.param = mainParam (*p);
+                it.value = it.param != nullptr ? it.param->getParameterName() + " " + it.param->getCurrentValueAsString() : String ("click to open");
+                add (it, 40);
+                auto& b = items.back();
+                b.knob = { b.r.getRight() - 30, b.r.getY() + 9, 22, 22 };
+                b.toggle = { b.knob.getX() - 40, b.r.getY() + 11, 34, 18 };
+                y += 4;
+            }
+            Item a; a.type = Item::link; a.text = "+  Add FX"; a.action = "addfx"; add (a, 22);
+        }
+
+        // the track's own settings
+        if (clip == nullptr && (tr != nullptr || project.masterSelected))
+        {
+            section (tr != nullptr ? "TRACK" : "MASTER");
+            ctl ("Volume", {}, true); ctl ("Pan", {}, true);
+            if (tr != nullptr) ctl ("Group");
+            if (tr != nullptr)
+            {
+                StringArray sends;
+                for (auto p : tr->pluginList)
+                    if (auto* sp = dynamic_cast<te::AuxSendPlugin*> (p)) sends.add (sp->getBusName() + " " + String (sp->getGainDb(), 0) + " dB");
+                row ("Sends", sends.isEmpty() ? String ("none") : sends.joinIntoString (", "));
+            }
+            if (auto* at = dynamic_cast<te::AudioTrack*> (tr))
+            {
+                auto ins = inputsOf (e, *at);
+                if (! ins.isEmpty())
+                {
+                    Item it; it.type = Item::ctl; it.text = "Input monitoring"; it.kind = RegionInspector::Kind::choice;
+                    it.choices = { "Auto", "On", "Off" };
+                    it.get = [ins] { auto m = ins.getFirst()->getMonitorMode(); return m == te::InputDevice::MonitorMode::automatic ? 0.0 : m == te::InputDevice::MonitorMode::on ? 1.0 : 2.0; };
+                    it.set = [ins] (double v) { for (auto* d : ins) d->setMonitorMode (v < 0.5 ? te::InputDevice::MonitorMode::automatic : v < 1.5 ? te::InputDevice::MonitorMode::on : te::InputDevice::MonitorMode::off); };
+                    it.textOf = [it] { return it.choices[(int) it.get()]; };
+                    add (it, 24);
+                    auto& b = items.back();
+                    auto right = b.r.withTrimmedLeft (b.r.getWidth() / 2);
+                    const int sw = jmin (right.getWidth(), 114);
+                    auto area = right.removeFromRight (sw).withSizeKeepingCentre (sw, 18);
+                    for (int k = 0; k < 3; ++k) b.segR.push_back (area.withX (area.getX() + k * sw / 3).withWidth (sw / 3));
+                    b.valueR = area;
+                }
+            }
+            for (auto& k : rowOrder)
+                if (! used.contains (k) && rowsByLabel[k].kind != RegionInspector::Kind::toggle && ! rowsByLabel[k].enabled && k != "Sends" && k != "Plugins" && k != "Clips")
+                    row (k, rowsByLabel[k].text ? rowsByLabel[k].text() : String());
+        }
+
+        // the project (nothing selected, the master, or a track)
+        if (clip == nullptr)
         {
             section ("PROJECT");
             auto& ts = e.tempoSequence;
             auto& sig = ts.getTimeSigAt (te::TimePosition());
-            row ("Tempo", String (ts.getBpmAt (te::TimePosition()), 2) + " BPM" + (ts.getNumTempos() > 1 ? "  (" + String (ts.getNumTempos()) + " changes)" : String()));
-            row (u8 ("Signature  \xc2\xb7  Key"), String (sig.numerator.get()) + "/" + String (sig.denominator.get()) + u8 ("  \xc2\xb7  ") + e.state.getProperty ("maxKey", "-").toString());
-            row ("Length", String (e.getLength().inSeconds() / 60.0, 0) + ":" + String ((int) std::fmod (e.getLength().inSeconds(), 60.0)).paddedLeft ('0', 2));
-            int n = 0; for (auto t : te::getAllTracks (e)) if (dynamic_cast<te::AudioTrack*> (t) != nullptr) ++n;
-            row ("Tracks", String (n));
+            row (u8 ("Tempo  \xc2\xb7  key"), String (ts.getBpmAt (te::TimePosition()), 1) + " BPM" + (ts.getNumTempos() > 1 ? " (" + String (ts.getNumTempos()) + ")" : String())
+                                              + u8 ("  \xc2\xb7  ") + e.state.getProperty ("maxKey", "-").toString());
+            if (tr == nullptr)
+            {
+                row ("Signature", String (sig.numerator.get()) + "/" + String (sig.denominator.get()));
+                row ("Length", String ((int) (e.getLength().inSeconds() / 60.0)) + ":" + String ((int) std::fmod (e.getLength().inSeconds(), 60.0)).paddedLeft ('0', 2));
+                int n = 0; for (auto t : te::getAllTracks (e)) if (dynamic_cast<te::AudioTrack*> (t) != nullptr) ++n;
+                row ("Tracks", String (n));
+            }
         }
 
         // what to do with it
@@ -370,8 +668,8 @@ private:
             section ("DO");
             std::vector<std::pair<String, String>> b;
             const bool audio = dynamic_cast<te::WaveAudioClip*> (clip) != nullptr;
-            if (tr != nullptr && tr->state.hasProperty ("maxAutoFx")) b.push_back ({ "openautofx", u8 ("Open Auto FX\xe2\x80\xa6") });
-            else if (audio)
+            if (clip == nullptr && tr != nullptr && tr->state.hasProperty ("maxAutoFx")) b.push_back ({ "openautofx", u8 ("Open Auto FX\xe2\x80\xa6") });
+            if (audio)
             {
                 b.push_back ({ "autofx", u8 ("Auto FX\xe2\x80\xa6") });
                 b.push_back ({ "stems", u8 ("Stem Split\xe2\x80\xa6") });
@@ -379,11 +677,19 @@ private:
                 b.push_back ({ "tempo", u8 ("Tempo \xe2\x86\x92 Project") });
                 b.push_back ({ "bounce", "Bounce" });
                 b.push_back ({ "comp", u8 ("Comp Takes\xe2\x80\xa6") });
+                b.push_back ({ "editor", "Audio Editor" });
             }
             else if (dynamic_cast<te::MidiClip*> (clip) != nullptr)
             {
                 b.push_back ({ "piano", "Piano Roll" });
                 b.push_back ({ "bounce", "Bounce" });
+                b.push_back ({ "tochords", u8 ("To Chord Track") });
+            }
+            else if (tr != nullptr && dynamic_cast<te::AudioTrack*> (tr) != nullptr)
+            {
+                b.push_back ({ "freeze", "Freeze" });
+                b.push_back ({ "bouncetrack", "Bounce Track" });
+                b.push_back ({ "template", u8 ("Save as Template\xe2\x80\xa6") });
             }
             if (clip != nullptr) b.push_back ({ "props", u8 ("Clip Properties\xe2\x80\xa6") });
             const int bw = (W - 2 * pad - 6) / 2;
@@ -420,6 +726,71 @@ private:
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
                 g.drawText (it.text, r, Justification::centredLeft, true);
                 break;
+            case Item::sub:
+                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
+                g.drawText (it.text, r.withTrimmedLeft (15), Justification::centredLeft, true);
+                break;
+            case Item::chips:
+                for (size_t k = 0; k < it.chipList.size(); ++k)
+                {
+                    const bool on = it.chipList[k].on && it.chipList[k].on();
+                    auto cr = it.chipR[k].toFloat();
+                    g.setColour (on ? it.chipList[k].colour : c.bg3); g.fillRoundedRectangle (cr, 5.0f);
+                    g.setColour (on ? Colours::white : c.text2); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+                    g.drawText (it.chipList[k].label, cr, Justification::centred);
+                }
+                break;
+            case Item::ctl:
+            {
+                g.setColour (it.enabled ? c.text2 : c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
+                g.drawText (it.text, r, Justification::centredLeft, true);
+                const String txt = it.textOf ? it.textOf() : String (it.get ? it.get() : 0.0, 1);
+                g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
+                if (! it.enabled || ! it.set) { g.setColour (c.text3); g.drawText (txt, r, Justification::centredRight, true); break; }
+                if (it.kind == RegionInspector::Kind::toggle)
+                {
+                    const bool on = it.get() > 0.5;
+                    auto t = Rectangle<float> ((float) r.getRight() - 34.0f, (float) r.getCentreY() - 9.0f, 34.0f, 18.0f);
+                    g.setColour (on ? c.accent : c.bg3); g.fillRoundedRectangle (t, 9.0f);
+                    g.setColour (on ? Colours::white : c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
+                    g.drawText (on ? "ON" : "OFF", t, Justification::centred);
+                }
+                else if (! it.segR.empty())
+                {
+                    const int cur = (int) std::round (it.get());
+                    g.setColour (Colour (0xff121214)); g.fillRoundedRectangle (it.valueR.toFloat(), 5.0f);
+                    for (size_t k = 0; k < it.segR.size(); ++k)
+                    {
+                        if ((int) k == cur) { g.setColour (c.accent); g.fillRoundedRectangle (it.segR[k].toFloat().reduced (1.0f), 4.0f); }
+                        g.setColour ((int) k == cur ? Colours::white : c.text2); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+                        g.drawText (it.choices[(int) k], it.segR[k], Justification::centred, true);
+                    }
+                }
+                else if (it.kind == RegionInspector::Kind::choice)
+                {
+                    g.setColour (Colour (0xff121214)); g.fillRoundedRectangle (it.valueR.toFloat(), 5.0f);
+                    g.setColour (c.line2); g.drawRoundedRectangle (it.valueR.toFloat().reduced (0.5f), 5.0f, 1.0f);
+                    g.setColour (c.text); g.drawText (txt + u8 ("  \xe2\x96\xbe"), it.valueR.reduced (6, 0), Justification::centredRight, true);
+                }
+                else if (it.slider)
+                {
+                    auto tr = it.valueR.toFloat().withSizeKeepingCentre ((float) it.valueR.getWidth(), 4.0f);
+                    const float t = (float) jlimit (0.0, 1.0, (it.get() - it.min) / jmax (1.0e-9, it.max - it.min));
+                    g.setColour (Colour (0xff303036)); g.fillRoundedRectangle (tr, 2.0f);
+                    g.setColour (c.accent); g.fillRoundedRectangle (tr.withWidth (tr.getWidth() * t), 2.0f);
+                    g.setColour (Colour (0xffe8e8ec)); g.fillEllipse (tr.getX() + tr.getWidth() * t - 6.0f, tr.getCentreY() - 6.0f, 12.0f, 12.0f);
+                    g.setColour (c.text); g.drawText (txt, r.withTrimmedLeft (r.getWidth() - 60), Justification::centredRight, true);
+                }
+                else
+                {
+                    g.setColour (Colour (0xff121214)); g.fillRoundedRectangle (it.minusR.getUnion (it.plusR).toFloat(), 5.0f);
+                    for (auto* b : { &it.minusR, &it.plusR }) { g.setColour (c.bg3); g.fillRoundedRectangle (b->toFloat(), 4.0f); }
+                    g.setColour (c.text2);
+                    g.drawText (u8 ("\xe2\x88\x92"), it.minusR, Justification::centred); g.drawText ("+", it.plusR, Justification::centred);
+                    g.setColour (c.text); g.drawText (txt, it.valueR, Justification::centred, true);
+                }
+                break;
+            }
             case Item::row:
                 g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.0f)));
                 g.drawText (it.text, r, Justification::centredLeft, true);
@@ -493,7 +864,7 @@ private:
         if (auto* t = project.selectedTrack.get())
             for (auto p : t->pluginList) { k << p->getName() << (int) p->isEnabled(); if (auto* m = mainParam (*p)) k << m->getCurrentValue(); }
         if (auto* t = project.selectedTrack.get()) if (auto* c = clipFor (*t)) k << c->itemID.toString() << c->getName();
-        if (k != lastKey) { lastKey = k; repaint(); }
+        if (k != lastKey || shownClip != nullptr) { lastKey = k; if (dragCtl < 0) repaint(); }
         const int h = idealHeight();
         if (h != lastH) { lastH = h; if (onHeightChanged) onHeightChanged(); }
     }

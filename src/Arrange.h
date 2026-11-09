@@ -3620,7 +3620,7 @@ public:
         const double bar = std::floor (ts.toBeats (te::TimePosition::fromSeconds (sec)).inBeats() / 4.0) * 4.0;
         const auto barT = ts.toTime (te::BeatPosition::fromBeats (bar));
         PopupMenu m;
-        m.addSectionHeader (track->getName() + String (CharPointer_UTF8 (" Â· bar ")) + String ((int) (bar / 4.0) + 1));
+        m.addSectionHeader (track->getName() + String (CharPointer_UTF8 (" \xc2\xb7 bar ")) + String ((int) (bar / 4.0) + 1));
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
         {
             const bool inst = TrackHelpers::findInstrument (at) != nullptr;
@@ -3924,7 +3924,7 @@ public:
             {
                 // right-click under the tracks: a new track, or paste
                 PopupMenu m;
-                m.addItem (String (CharPointer_UTF8 ("Add a trackâ¦")), [this] { if (onAddTrack) onAddTrack (&addTrackButton); });
+                m.addItem (String (CharPointer_UTF8 ("Add a track\xe2\x80\xa6")), [this] { if (onAddTrack) onAddTrack (&addTrackButton); });
                 m.addItem ("Paste at the playhead", TrackLane::onPaste != nullptr, false, [] { if (TrackLane::onPaste) TrackLane::onPaste(); });
                 m.showMenuAsync (PopupMenu::Options().withMousePosition());
                 return;
