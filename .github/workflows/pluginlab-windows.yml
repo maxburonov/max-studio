@@ -1,0 +1,40 @@
+name: Max Plugin Lab (Windows)
+
+# Builds the Windows program when pluginlab/ changes (or by hand: Actions > Max Plugin Lab (Windows) > Run workflow).
+# The .exe is the run's artifact "Max-Plugin-Lab-Windows".
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'pluginlab/**', '.github/workflows/pluginlab-windows.yml' ]
+  workflow_dispatch:
+
+concurrency:
+  group: pluginlab-windows
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S pluginlab -B pluginlab/build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        run: cmake --build pluginlab/build --config Release --target MaxPluginLab -- /m
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item "pluginlab/build/MaxPluginLab_artefacts/Release/Max Plugin Lab.exe" out/
+          Copy-Item pluginlab/README.md out/
+          Get-ChildItem out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Max-Plugin-Lab-Windows
+          path: out/
+          retention-days: 30

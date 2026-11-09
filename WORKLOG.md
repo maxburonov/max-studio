@@ -1302,3 +1302,24 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 02:40-03:00 A-Type presets: captured all 105 factory presets in Max Studio (front, and front + back panel), measured from the images (ATypePresets.h, tools/atypefit), two passes agree; Default matches the plug-in's own default.
 - 03:20 v12 final (with the tester's fixes) on the user's song: melisma 5.0 c (v10 11.6 on its own line), held 3.0 c, over 20 c 5.9 %, new impulses 2.1/min.
 - 242: mockup design/plugin_lab_app.png (Max Plugin Lab, Windows app in our design) - waiting for approval before code.
+- 03:15 user: "qolgan ishlarni davom ettir" (243): order 242 app code -> 235 A-Type model -> 234 G-Bus plug-in.
+- 03:30 user (244): Match to Reference - improve it on a new pair (reference.wav, vocal_1.wav, 279 s) with everything; Plugin Lab code taken to a compile check first.
+- 03:33 user (245): use RVC's techniques and open models; Match to Reference becomes an AI function.
+
+### 2026-11-10 04:15 - 242: Max Plugin Lab, a separate program (pluginlab/)
+- JUCE 8 GUI app in our design (design/plugin_lab_app.png): plugin list with search / category chips / DSP tag, 9 "what to
+  collect" cards with sub-options, RUN / MIX CONTROL / WHEN DONE, queue with progress, ETA and panel thumbnails, folder view.
+- The measuring runs in helper processes of the same program (--scan with a dead-man's pedal, --info, --measure): a plugin
+  that crashes takes only its helper down. One plugin instance alive at a time; every setting on a fresh instance.
+- Signals: levels (1 kHz, 100 Hz), sweeps (-30/-18/-12/-6 dBFS), impulses, +20/+10 dB steps, tone bursts, a synthesised
+  drum loop, steady tones, SMPTE and CCIF intermod, silence, left-only sweep; the user's material (vocal 15 s in every
+  setting, every file 30 s in the full settings). Core set for knob positions, everything for default / driven / switches.
+- Presets: values (text and 0..1), state.bin, program.bin, .vstpreset, panel picture, renders; the maker's preset files
+  copied from the standard folders. Panel pictures: screen copy of the window on Windows (PrintWindow fallback),
+  screencapture on macOS.
+- Checks: latency, the default measured again (exact: -300 dB on the test plugin), 44.1 / 96 kHz, left-only input.
+- Server test (Xvfb, a small test compressor VST3 with 3 presets): scan, info, measurement of 93 settings in 14-18 s, zip.
+  Fixed on the way: a program already current was not re-applied (preset 1 came out as the default) - another program first;
+  the host's values arrive through the message loop (values.txt showed the defaults) - pumped; 3.1 GB -> 1.2 GB per test run
+  with the core / full signal sets.
+- Windows: Build Max Plugin Lab.bat (VS 2022 + CMake), GitHub Actions workflow builds the .exe as an artifact.

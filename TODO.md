@@ -465,14 +465,33 @@
 "Undan oldin auto referenceni yana bir qaytadan mukammal qilib yig'. Tonalnostlarni o'rgan. Melizmalarni o'rgan"
 - [x] tonality studied (7 classes, 12-TET within 1.5 c); scale learned in cents
 - [x] melismas studied (116 places, 56 % of the time); trills, wider nola, ornament target from the alignment
-- [ ] rebuild what the study shows; measure against v10 on the user's song; deliver audio to T9
-- [ ] 241b (user 01:42 "Boshqa audiolarda ham yaxshi ishlashin ta'minla. Teoriya bo'yicha ham, spectr bo'yicha ham mukammal ishlasin"):
+- [x] rebuild what the study shows; measure against v10 on the user's song; deliver audio to T9 (v12)
+- [x] 241b (user 01:42 "Boshqa audiolarda ham yaxshi ishlashin ta'minla. Teoriya bo'yicha ham, spectr bo'yicha ham mukammal ishlasin"):
   degrees learned in cents (any mode, quarter tones), self-test with known answers (other keys, tunings, a quarter-tone degree,
   detuned notes, flattened melismas; both voices), spectral checks (log-spectral distance, band levels) against the original
-- [ ] 241c (user 02:00 "Keyin mistaqil testerda testla"): an independent tester (a separate agent that has not seen the work) re-runs the measures and reviews the code / numbers
+- [x] 241c (user 02:00 "Keyin mistaqil testerda testla"): an independent tester (a separate agent that has not seen the work) re-runs the measures and reviews the code / numbers
 - [x] 236 G-Bus presets: all 32 read from the user's screenshots (GBusPresets.h)
 
 ## 242 — Plugin Lab as a Windows app (user, 2026-11-10 03:00)
 "plugin lab ni windows app holatda yig'ib ber, senga kerakli hamma ma'lumotlarni to'plab papkaga yig'ib beradigan qilib. Presetlari bilan. Uni ham o'z dizaynimizda qilib yasa, nima funksiya kerak bo'lsa qo'sh."
-- [ ] design mockup (PNG) in our design first; then a standalone JUCE app (Windows VST3 host; also builds on macOS)
-- [ ] everything the models need into one folder: parameters (all, every step), level steps, sweep, attack/release, harmonics, voice renders, presets (factory programs + .vstpreset files + panel screenshots of each preset), latency, plugin.txt / report, a zip for upload
+- [x] design mockup (PNG) in our design first (design/plugin_lab_app.png); then a standalone JUCE app (Windows VST3 host; also builds on macOS)
+- [x] everything the models need into one folder: parameters (all, every step), level steps, sweep, attack/release, harmonics, voice renders, presets (factory programs + .vstpreset files + panel screenshots of each preset), latency, plugin.txt / report, a zip for upload
+
+## 243 — Continue the remaining work (user, 2026-11-10 03:15)
+"qolgan ishlarni davom ettir"
+- [x] 242 Plugin Lab app code (standalone JUCE app, Windows VST3 / macOS), from the mockup
+- [ ] 235 A-Type model from the 82 Plugin Lab settings on T9 (null test, harmonics)
+- [ ] 234 G-Bus plug-in in the DAW (UI from design/max_gbus, GBus DSP, 32 presets)
+
+## 244 — Match to Reference on a new pair (user, 2026-11-10 03:30)
+"shular asosida mat to reference ni takomillashtir, ovoz ideal holatga yaqinlashishi uchun bor biliming, bor kuchingni ko'rsat."
+(reference.wav + vocal_1.wav, 279 s, 48 kHz 24-bit stereo)
+- [ ] measure v12 on the new pair (held notes, melismas, timing, artefacts, spectrum)
+- [ ] find the weak places and fix them; compare against v12; listen-check renders
+- [ ] deliver audio + numbers
+
+## 245 — Use RVC's ideas and open models; Match becomes an AI function (user, 2026-11-10 03:33)
+"rvc ni fishkalari, bilimlarini ham qo'lla. ochiq modellarini o'rganib. ai funksiyaga aylantiramiz buni endi"
+- [ ] study RVC (licence, pitch tracker RMVPE, content features, NSF vocoder, consonant protection, f0 filtering, index)
+- [ ] take over what helps Match to Reference (licences said first), as a neural (ONNX) part of the app
+- [ ] measure against v12 on both pairs
