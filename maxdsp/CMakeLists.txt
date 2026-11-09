@@ -17,7 +17,7 @@ endif()
 # net), note split and PSOLA shifter, taken from the archived Max Pitch engine (branch archive/max-pitch-v1) - render
 # only, no editor. pocketfft (BSD-3) from ../src, nlohmann/json (MIT) from ../third_party.
 add_library(maxvocal STATIC src/vocal/Units.cpp src/vocal/WavIO.cpp src/vocal/Synth.cpp src/vocal/PYin.cpp src/vocal/Notes.cpp
-            src/vocal/HarmonicNet.cpp src/vocal/MaxF0Weights.cpp src/vocal/PitchShifter.cpp src/vocal/WorldShifter.cpp
+            src/vocal/HarmonicNet.cpp src/vocal/MaxF0Weights.cpp src/vocal/PitchShifter.cpp src/vocal/WorldShifter.cpp src/vocal/HarmonicShifter.cpp
             src/vocal/VocalMatch.cpp)
 target_compile_features(maxvocal PUBLIC cxx_std_20)
 target_include_directories(maxvocal PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/../third_party)

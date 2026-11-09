@@ -111,4 +111,35 @@ namespace maxdsp::vocal
     private:
         Params params;
     };
+
+    // Path C (2026-11-09, the user's "study the spectral side"): a harmonic + residual model - our own code from the
+    // published sinusoidal / harmonic-plus-noise literature (McAulay & Quatieri 1986: sinusoids with cubic phase
+    // between frames; Serra 1989 and Stylianou 1996: the harmonics taken out, the rest - breath, consonants, noise -
+    // left as the residual). Every 5 ms the voice's harmonics are measured at the analysed F0 (amplitude and phase,
+    // a three-period window); the output is the input plus (moved harmonics - measured harmonics): the residual is
+    // never touched, so breath and consonants cannot crackle. The moved harmonics sit at the new F0, their amplitudes
+    // read off the measured ones' envelope (the formants stay), their phases keep the voice's own pulse shape (each
+    // harmonic's phase relative to the fundamental's). Unmoved parts are the input bit for bit.
+    class HarmonicShifter : public PitchShifter
+    {
+    public:
+        struct Params
+        {
+            double periods = 3.0;           // analysis window, in periods of the F0
+            double maxHz = 16000.0;         // the highest harmonic modelled (above: the residual)
+            double refine = 0.015;          // the F0 is refined per frame within +-1.5 % (the strongest harmonics)
+        };
+        HarmonicShifter() = default;
+        explicit HarmonicShifter (Params p) : params (p) {}
+
+        std::string name() const override { return "C: harmonic + residual"; }
+        Signal render (const Signal& input, const PitchEdit& edit) override;
+        std::vector<Signal> renderChannels (const Signal& guide, const std::vector<Signal>& channels, const PitchEdit& edit) override;
+
+        // (tests) how much of a voiced signal the harmonics explain: residual energy / input energy over voiced frames, dB
+        double residualDb (const Signal& input, const PitchEdit& edit);
+
+    private:
+        Params params;
+    };
 }

@@ -445,3 +445,8 @@
 229. [x] (2026-11-09 19:19; 19:32 A varianti tanlandi; 20:30 kodda: design/inspector_chain_app.png) Inspektor: mixer paneldagi (pastki strip) pluginlarni olib tashlash, tepadagi VOCAL CHAIN uchun boshqa ko'rinish - 2 xil PNG, bittasi tanlanadi.
 230. [x] (2026-11-09 19:32) Savol: Item tanlanganda inspektorda nima chiqadi -> javob berildi. 19:38: trek pluginlari doim ko'rinsin, item tanlanganda faqat inspektorning tepa qismi (klip sozlamalari) o'zgarsin -> 229 bilan birga.
 231. [~] (2026-11-09 19:35; 20:00 nola ko'chirish kodda, foydalanuvchi tinglashi kutilmoqda) Match to Reference: melizmalar bilan mukammal; ovoz tabiiyligi yo'qolmasin; reference'ning nolalarini o'rganib kerakli joylarga qo'llash; sifatni mukammallashtirish.
+232. [x] (2026-11-09 20:38) Match to Reference: takomillashtirish - falsh joylar va qitirlashlar ko'p (v3_nola). 20:38: tuzatilgan variant T9 ga. 20:45: spektral tomondan o'rgan, ishlov 1-2 daqiqa olsa ham mayli, natija zo'r bo'lsin.
+233. [x] (2026-11-09 20:46-20:50) Melodyne, Vovious va ovoz tozalash texnikasini o'rganish (ochiq manbalar: patentlar, sharhlar, ilmiy ishlar), Match natijasini mukammal qilish.
+234. [ ] (2026-11-09 21:08) Max SSL Bus: UAD SSL G Bus Compressor (Legacy) ni Plugin Lab'da har funksiyasini o'lchab, xarakterini 1:1 olish; dizayn shu ko'rinishda (foydalanuvchi: bu ko'rinish Waves va boshqalarda ham bor). Faqat UAD SSL xarakteri.
+235. [ ] (2026-11-09 21:10) Max A-Type: UAD A-Type Multiband Dynamic Enhancer (Excite/Expand/Air/Crush/Gated, Amount, Mix, SC Filter, IN/GR meter) - o'lchab o'z versiyamiz, dizayn 1:1.
+236. [ ] (2026-11-09 21:15) SSL Bus va A-Type: pluginlarning presetlarini ham olish (Plugin Lab: har preset qiymatlari), hammasi 1:1 ishlasin.

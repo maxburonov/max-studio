@@ -1,0 +1,257 @@
+// Path C: harmonic + residual (see PitchShifter.h). Our own code from the published methods:
+//   R. McAulay, T. Quatieri, "Speech analysis/synthesis based on a sinusoidal representation", IEEE TASSP 34, 1986
+//   X. Serra, "A system for sound analysis/transformation/synthesis based on a deterministic plus stochastic
+//   decomposition", PhD thesis, Stanford 1989;  Y. Stylianou, "Harmonic plus noise models for speech", 1996
+#include "maxdsp/vocal/PitchShifter.h"
+#include <algorithm>
+#include <cmath>
+#include <complex>
+
+namespace maxdsp::vocal
+{
+    namespace
+    {
+        constexpr double pi = 3.141592653589793, twoPi = 2.0 * pi;
+
+        struct Frame
+        {
+            double f0 = 0.0;                        // refined (0 = unvoiced)
+            std::vector<double> amp, phase;         // harmonic h at index h-1 (phase at the frame centre)
+        };
+
+        // the harmonics of one frame at f0: amplitude and phase (Hann window, `periods` long, centred on `centre`)
+        void measure (const std::vector<float>& x, double sr, long centre, double f0, double periods, double maxHz,
+                      std::vector<double>& amp, std::vector<double>& phase)
+        {
+            const int half = std::max (8, (int) std::lround (0.5 * periods * sr / f0));
+            const int N = 2 * half + 1;
+            const int H = std::max (1, (int) std::floor (std::min (maxHz, 0.47 * sr) / f0));
+            amp.assign ((size_t) H, 0.0); phase.assign ((size_t) H, 0.0);
+            std::vector<double> w ((size_t) N), seg ((size_t) N);
+            double sw = 0;
+            for (int n = 0; n < N; ++n)
+            {
+                w[(size_t) n] = 0.5 + 0.5 * std::cos (pi * (n - half) / (half + 1));
+                const long i = centre + n - half;
+                seg[(size_t) n] = (i >= 0 && i < (long) x.size()) ? x[(size_t) i] * w[(size_t) n] : 0.0;
+                sw += w[(size_t) n];
+            }
+            for (int h = 1; h <= H; ++h)
+            {
+                const double om = twoPi * h * f0 / sr;
+                // sum seg[n] e^{-j om (n - half)} by a rotating phasor
+                std::complex<double> acc (0, 0), rot (std::cos (-om), std::sin (-om)), z (std::cos (om * half), std::sin (om * half));
+                for (int n = 0; n < N; ++n) { acc += seg[(size_t) n] * z; z *= rot; }
+                amp[(size_t) h - 1] = 2.0 * std::abs (acc) / sw;
+                phase[(size_t) h - 1] = std::arg (acc);
+            }
+        }
+
+        // the F0 that the first ten harmonics like best, within +-range of the given one
+        double refine (const std::vector<float>& x, double sr, long centre, double f0, double periods, double range)
+        {
+            auto energy = [&] (double f)
+            {
+                std::vector<double> a, p;
+                measure (x, sr, centre, f, periods, std::min (10.5 * f, 0.47 * sr), a, p);
+                double e = 0; for (double v : a) e += v * v; return e;
+            };
+            double best = f0, be = energy (f0);
+            const int steps = 6;
+            for (int i = -steps; i <= steps; ++i)
+            {
+                if (i == 0) continue;
+                const double f = f0 * (1.0 + range * i / steps);
+                if (const double e = energy (f); e > be) { be = e; best = f; }
+            }
+            // a parabola through the best step and its neighbours
+            const double d = f0 * range / steps;
+            const double em = energy (best - d), ep = energy (best + d), den = em - 2 * be + ep;
+            if (den < 0) best += 0.5 * d * (em - ep) / den;
+            return best;
+        }
+
+        double envelopeAt (const Frame& fr, double hz)
+        {
+            // the measured harmonics' levels, linear in log-amplitude between them (flat beyond the ends)
+            const int H = (int) fr.amp.size();
+            if (H == 0 || fr.f0 <= 0) return 0.0;
+            const double pos = hz / fr.f0;
+            if (pos <= 1.0) return fr.amp[0];
+            if (pos >= H) return fr.amp[(size_t) H - 1];
+            const int i = (int) std::floor (pos);
+            const double t = pos - i;
+            const double a = std::log (fr.amp[(size_t) i - 1] + 1e-12), b = std::log (fr.amp[(size_t) i] + 1e-12);
+            return std::exp (a + (b - a) * t);
+        }
+
+        double hopValue (const std::vector<double>& v, size_t k) { return v.empty() ? 0.0 : v[std::min (k, v.size() - 1)]; }
+
+        struct Model
+        {
+            std::vector<Frame> frames;
+            std::vector<long> centre;
+        };
+
+        Model analyse (const Signal& guide, const PitchEdit& e, const HarmonicShifter::Params& p)
+        {
+            Model m;
+            const double sr = guide.sampleRate;
+            const size_t K = e.sourceHz.size();
+            m.frames.resize (K); m.centre.resize (K);
+            for (size_t k = 0; k < K; ++k)
+            {
+                m.centre[k] = std::lround (k * e.hopSeconds * sr);
+                const double f0 = e.sourceHz[k];
+                if (f0 <= 40.0) continue;
+                m.frames[k].f0 = refine (guide.samples, sr, m.centre[k], f0, p.periods, p.refine);
+            }
+            return m;
+        }
+
+        // one channel: x + (moved harmonics - measured harmonics)
+        Signal renderOne (const Signal& x, const Model& m, const PitchEdit& e, const HarmonicShifter::Params& p)
+        {
+            Signal out = x;
+            const double sr = x.sampleRate;
+            const size_t K = m.frames.size();
+            std::vector<Frame> fr (K), moved (K);
+            for (size_t k = 0; k < K; ++k)
+                if (m.frames[k].f0 > 0) { fr[k].f0 = m.frames[k].f0; measure (x.samples, sr, m.centre[k], fr[k].f0, p.periods, p.maxHz, fr[k].amp, fr[k].phase); }
+            // the moved frames: the new F0, the envelope's amplitudes there, phases = measured + h * D (D: the phase the
+            // moved fundamental has gained over the measured one, carried along the voiced stretch, let go when unmoved)
+            double D = 0.0;
+            std::vector<char> same (K, 1);
+            for (size_t k = 0; k < K; ++k)
+            {
+                if (fr[k].f0 <= 0) { D = 0.0; continue; }
+                const double sh = hopValue (e.shiftCents, k), fm = hopValue (e.formantCents, k);
+                const double f0n = fr[k].f0 * std::exp2 (sh / 1200.0);
+                if (k > 0 && fr[k - 1].f0 > 0)
+                {
+                    const double L = (double) (m.centre[k] - m.centre[k - 1]);
+                    const double dw0 = twoPi * (moved[k - 1].f0 - fr[k - 1].f0) / sr, dw1 = twoPi * (f0n - fr[k].f0) / sr;
+                    D += 0.5 * (dw0 + dw1) * L;
+                }
+                if (std::abs (sh) < 1e-9) { D *= 0.85; if (std::abs (D) < 1e-4) D = 0.0; }
+                D = std::remainder (D, twoPi);
+                moved[k].f0 = f0n;
+                const int H = std::max (1, (int) std::floor (std::min (p.maxHz, 0.47 * sr) / f0n));
+                moved[k].amp.assign ((size_t) H, 0.0); moved[k].phase.assign ((size_t) H, 0.0);
+                const bool identity = std::abs (sh) < 1e-9 && std::abs (fm) < 1e-9 && D == 0.0;
+                for (int h = 1; h <= H; ++h)
+                {
+                    const double hz = h * f0n;
+                    moved[k].amp[(size_t) h - 1] = identity && h <= (int) fr[k].amp.size() ? fr[k].amp[(size_t) h - 1]
+                                                 : envelopeAt (fr[k], hz * std::exp2 (-fm / 1200.0));
+                    // the pulse shape: each harmonic's phase relative to h x the fundamental's, as measured
+                    const int hm = std::min (h, (int) fr[k].phase.size());
+                    const double rel = h <= (int) fr[k].phase.size() ? fr[k].phase[(size_t) h - 1] - h * fr[k].phase[0]
+                                                                     : fr[k].phase[(size_t) hm - 1] - hm * fr[k].phase[0];
+                    moved[k].phase[(size_t) h - 1] = h * (fr[k].phase[0] + D) + rel;
+                }
+                same[k] = identity ? 1 : 0;
+            }
+            // synthesis between frame centres: cubic phase (McAulay-Quatieri), linear amplitude; births and deaths fade
+            auto synth = [&] (const std::vector<Frame>& F, size_t k, std::vector<double>& buf)
+            {
+                const long c0 = m.centre[k], c1 = m.centre[k + 1];
+                const int L = (int) (c1 - c0);
+                buf.assign ((size_t) L, 0.0);
+                const Frame& a = F[k]; const Frame& b = F[k + 1];
+                const int Ha = a.f0 > 0 ? (int) a.amp.size() : 0, Hb = b.f0 > 0 ? (int) b.amp.size() : 0;
+                for (int h = 1; h <= std::max (Ha, Hb); ++h)
+                {
+                    const bool inA = h <= Ha, inB = h <= Hb;
+                    const double A0 = inA ? a.amp[(size_t) h - 1] : 0.0, A1 = inB ? b.amp[(size_t) h - 1] : 0.0;
+                    if (A0 < 1e-7 && A1 < 1e-7) continue;
+                    if (inA && inB)
+                    {
+                        const double p0 = a.phase[(size_t) h - 1], p1 = b.phase[(size_t) h - 1];
+                        const double w0 = twoPi * h * a.f0 / sr, w1 = twoPi * h * b.f0 / sr;
+                        const double M = std::round (((p0 + w0 * L - p1) + (w1 - w0) * L / 2.0) / twoPi);
+                        const double d = p1 - p0 - w0 * L + twoPi * M;
+                        const double al = 3.0 / (L * (double) L) * d - (w1 - w0) / L;
+                        const double be = -2.0 / ((double) L * L * L) * d + (w1 - w0) / ((double) L * L);
+                        for (int t = 0; t < L; ++t)
+                        {
+                            const double ph = p0 + w0 * t + al * t * t + be * (double) t * t * t;
+                            buf[(size_t) t] += (A0 + (A1 - A0) * t / L) * std::cos (ph);
+                        }
+                    }
+                    else if (inA)
+                    {
+                        const double p0 = a.phase[(size_t) h - 1], w0 = twoPi * h * a.f0 / sr;
+                        for (int t = 0; t < L; ++t) buf[(size_t) t] += A0 * (1.0 - (double) t / L) * std::cos (p0 + w0 * t);
+                    }
+                    else
+                    {
+                        const double p1 = b.phase[(size_t) h - 1], w1 = twoPi * h * b.f0 / sr;
+                        for (int t = 0; t < L; ++t) buf[(size_t) t] += A1 * ((double) t / L) * std::cos (p1 - w1 * (L - t));
+                    }
+                }
+            };
+            std::vector<double> h0, h1;
+            for (size_t k = 0; k + 1 < K; ++k)
+            {
+                if (fr[k].f0 <= 0 && fr[k + 1].f0 <= 0) continue;
+                if (same[k] && same[k + 1]) continue;                 // unmoved: the input as it is
+                synth (fr, k, h0);
+                synth (moved, k, h1);
+                const long c0 = m.centre[k];
+                for (size_t t = 0; t < h0.size(); ++t)
+                {
+                    const long i = c0 + (long) t;
+                    if (i >= 0 && i < (long) out.samples.size()) out.samples[(size_t) i] += (float) (h1[t] - h0[t]);
+                }
+            }
+            return out;
+        }
+    }
+
+    Signal HarmonicShifter::render (const Signal& input, const PitchEdit& edit)
+    {
+        if (edit.isIdentity()) return input;
+        const auto m = analyse (input, edit, params);
+        return renderOne (input, m, edit, params);
+    }
+
+    std::vector<Signal> HarmonicShifter::renderChannels (const Signal& guide, const std::vector<Signal>& channels, const PitchEdit& edit)
+    {
+        if (edit.isIdentity()) return channels;
+        const auto m = analyse (guide, edit, params);          // one F0 for all channels (they stay together)
+        std::vector<Signal> out;
+        for (size_t i = 0; i < channels.size(); ++i)
+        {
+            // a channel the same as the one before (dual mono): rendered once
+            if (i > 0 && channels[i].samples == channels[i - 1].samples) { out.push_back (out.back()); continue; }
+            out.push_back (renderOne (channels[i], m, edit, params));
+        }
+        return out;
+    }
+
+    double HarmonicShifter::residualDb (const Signal& input, const PitchEdit& edit)
+    {
+        const auto m = analyse (input, edit, params);
+        const double sr = input.sampleRate;
+        double ex = 0, er = 0;
+        std::vector<double> a, p;
+        for (size_t k = 0; k + 1 < m.frames.size(); ++k)
+        {
+            if (m.frames[k].f0 <= 0 || m.frames[k + 1].f0 <= 0) continue;
+            // the frame's harmonics, rebuilt over +-hop/2 at constant parameters, against the input
+            measure (input.samples, sr, m.centre[k], m.frames[k].f0, params.periods, params.maxHz, a, p);
+            const long half = (m.centre[k + 1] - m.centre[k]) / 2;
+            for (long t = -half; t < half; ++t)
+            {
+                const long i = m.centre[k] + t;
+                if (i < 0 || i >= (long) input.samples.size()) continue;
+                double s = 0;
+                for (size_t h = 0; h < a.size(); ++h) s += a[h] * std::cos (p[h] + twoPi * (h + 1) * m.frames[k].f0 / sr * t);
+                const double x = input.samples[(size_t) i];
+                ex += x * x; er += (x - s) * (x - s);
+            }
+        }
+        return 10.0 * std::log10 ((er + 1e-20) / (ex + 1e-20));
+    }
+}

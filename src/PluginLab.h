@@ -198,7 +198,9 @@ namespace PluginLab
     //   sweepall    : every parameter on its own (switches: every step; knobs: 0, .25, .5, .75, 1), the others at default
     //   realtime    : run in real time (a plugin that gives silence when rendered faster than real time)
     //   extra       : also run every Plugin Lab/_extra/*.wav (identification signals) -> x_<name>.wav in each setting's folder
-    struct Options { std::vector<std::pair<String, String>> sets; StringArray steps; std::vector<std::pair<String, StringArray>> sweeps; bool asIs = false, sweepAll = false, extra = false, realtime = false; };
+    //   presets     : the plugin's own factory presets: every one's parameter values to presets.txt (name, every parameter as
+    //                 shown and 0..1), and each one measured like a setting ("preset - <name>")  (build 7)
+    struct Options { std::vector<std::pair<String, String>> sets; StringArray steps; std::vector<std::pair<String, StringArray>> sweeps; bool asIs = false, sweepAll = false, extra = false, realtime = false, presets = false; };
     inline Options parseOptions (const StringArray& parts)
     {
         Options o;
@@ -210,6 +212,7 @@ namespace PluginLab
                 if (item.equalsIgnoreCase ("sweepall")) { o.sweepAll = true; continue; }
                 if (item.equalsIgnoreCase ("extra")) { o.extra = true; continue; }
                 if (item.equalsIgnoreCase ("realtime")) { o.realtime = true; continue; }
+                if (item.equalsIgnoreCase ("presets")) { o.presets = true; continue; }
                 if (item.startsWithIgnoreCase ("sweep="))
                 {
                     const auto body = item.fromFirstOccurrenceOf ("=", false, false);
@@ -344,9 +347,35 @@ namespace PluginLab
                 }
             if (! sw.empty()) { configs.resize (1); configs.insert (configs.begin() + 1, sw.begin(), sw.end()); }
         }
-        const size_t cap = opt.sweeps.empty() && ! opt.sweepAll ? 16u : 400u;
+        const bool asked = ! opt.sweeps.empty() || opt.sweepAll || opt.presets;
+        const size_t cap = asked ? 400u : 16u;
         if (configs.size() > cap) configs.resize (cap);        // a plugin with many switches: the first settings
-        if (dspCard && configs.size() > (opt.steps.isEmpty() ? 6u : 16u)) configs.resize (opt.steps.isEmpty() ? 6 : 16);   // (real time is slow)
+        // (real time is slow: a DSP-card plugin gets few automatic settings - but everything that was asked for, build 7)
+        if (dspCard && ! asked && configs.size() > (opt.steps.isEmpty() ? 6u : 16u)) configs.resize (opt.steps.isEmpty() ? 6 : 16);
+        // the factory presets: their values written down, each measured as a setting
+        if (opt.presets && inst->getNumPrograms() > 1)
+        {
+            StringArray lines;
+            lines.add (desc.name + ": " + String (inst->getNumPrograms()) + " presets (every parameter: shown value | 0..1)");
+            MemoryBlock before; inst->getStateInformation (before);
+            for (int pi = 0; pi < inst->getNumPrograms(); ++pi)
+            {
+                inst->setCurrentProgram (pi);
+                { AudioBuffer<float> one (2, block); one.clear(); MidiBuffer mb; inst->processBlock (one, mb); }
+                const auto pname = inst->getProgramName (pi).trim();
+                lines.add ("");
+                lines.add ("[" + String (pi) + "] " + pname);
+                Config c { "preset - " + (pname.isNotEmpty() ? pname : String (pi)) };
+                for (auto* prm : inst->getParameters())
+                {
+                    lines.add ("  " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " | " + String (prm->getValue(), 5));
+                    if (prm->isAutomatable()) c.set.push_back ({ prm, prm->getValue() });
+                }
+                configs.push_back (c);
+            }
+            inst->setStateInformation (before.getData(), (int) before.getSize());
+            dir.getChildFile ("presets.txt").replaceWithText (lines.joinIntoString ("\n"));
+        }
         int done = 0;
         AudioBuffer<float> firstVoice;
         // every setting on a fresh instance: some plugins keep the last setting's values through setStateInformation
@@ -585,8 +614,8 @@ namespace PluginLab
             // a request written for a newer build (it uses options an older one does not know) waits as request.after-build-N.txt
             {
                 // (-4: also names folders by the settings asked for; -5: the "extra" signals; -6: exact parameter names first,
-                // "realtime"; an older build must not take these)
-                for (auto name : { "request.after-build-4.txt", "request.after-build-5.txt", "request.after-build-6.txt" })
+                // "realtime"; -7: "presets", and DSP-card plugins measured in full when sweeps are asked; an older build must not take these)
+                for (auto name : { "request.after-build-4.txt", "request.after-build-5.txt", "request.after-build-6.txt", "request.after-build-7.txt" })
                 {
                     auto later = labFolder().getChildFile (name);
                     if (later.existsAsFile() && ! labFolder().getChildFile ("request.txt").existsAsFile()) later.moveFileTo (labFolder().getChildFile ("request.txt"));

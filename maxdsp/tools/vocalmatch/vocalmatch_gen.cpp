@@ -225,6 +225,7 @@ int main (int argc, char** argv)
         MatchSettings s;
         if (const char* x = std::getenv ("VM_NOLA")) s.nola = std::atof (x);
         if (const char* x = std::getenv ("VM_STEADY")) s.steady = std::atof (x);
+        if (const char* x = std::getenv ("VM_ENGINE")) s.engine = std::atoi (x);
         decideMatch (a, s);
         std::printf ("key %s, tuning %+.1f c, octave %+.0f, align cost %.3f, notes %zu\n", a.keyName().c_str(), a.tuningCents, a.octaveCents, a.alignCost, a.notes.size());
         std::ofstream csv (dir + "/notes.csv");
@@ -269,6 +270,12 @@ int main (int argc, char** argv)
             auto p90 = [] (std::vector<double> x) { if (x.empty()) return 0.0; std::sort (x.begin(), x.end()); return x[x.size() * 9 / 10]; };
             std::printf ("ornaments: %zu stretches, %.1f s (%d left alone: another line); vocal vs the reference's shape there: median %.1f -> %.1f c, 90th percentile %.1f -> %.1f c\n",
                          a.ornamentSpans.size(), cover, a.ornamentsKept, med (eb), med (ea), p90 (eb), p90 (ea));
+        }
+        {
+            const auto ed = matchEdit (a, s);
+            std::ofstream ef (dir + "/edit.csv");
+            ef << "t,hz,shift,conf\n";
+            for (size_t k = 0; k < ed.shiftCents.size(); ++k) ef << k * ed.hopSeconds << "," << ed.sourceHz[k] << "," << ed.shiftCents[k] << "," << a.user.frames[k].confidence << "\n";
         }
         for (int timing : { 0, 1 })
         {

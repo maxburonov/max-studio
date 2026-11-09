@@ -450,6 +450,98 @@ namespace maxdsp::vocal
         // the reference's ornaments: where its pitch moves fast (more than 60 c in 100 ms) - nola, melisma, trills.
         // In each stretch the two pitch curves are lined up again on their shape (DTW on pitch and its slope), so a
         // turn of the reference meets the same turn of the vocal; the reference's curve there becomes the target.
+        // the vocal's pitch for the render (real voices, measured on the user's song: 87 frame-to-frame jumps over 300 c -
+        // the tracker's octave slips - and voicing flicker; each one put the PSOLA grains a period off: a crackle):
+        // a frame more than 200 c from the median of its 35 ms is replaced by that median, voiced islands up to 15 ms are
+        // dropped, unvoiced gaps up to 15 ms inside the voice are bridged
+        std::vector<double> cleanCents (const F0Track& t)
+        {
+            const int n = (int) t.frames.size();
+            std::vector<double> c ((size_t) n, 0.0);
+            for (int k = 0; k < n; ++k) if (t.frames[(size_t) k].voiced) c[(size_t) k] = t.frames[(size_t) k].cents;
+            auto out = c;
+            for (int k = 0; k < n; ++k)
+            {
+                if (c[(size_t) k] <= 0) continue;
+                std::vector<double> w;
+                for (int q = std::max (0, k - 3); q <= std::min (n - 1, k + 3); ++q) if (c[(size_t) q] > 0) w.push_back (c[(size_t) q]);
+                const double m = median (w);
+                if (std::abs (c[(size_t) k] - m) > 200.0) out[(size_t) k] = m;
+            }
+            for (int pass = 0; pass < 2; ++pass)
+                for (int k = 0; k < n;)
+                {
+                    const bool v = out[(size_t) k] > 0;
+                    int e = k;
+                    while (e + 1 < n && (out[(size_t) (e + 1)] > 0) == v) ++e;
+                    const int len = e - k + 1;
+                    if (len <= 3 && k > 0 && e + 1 < n)
+                    {
+                        if (v && pass == 0) for (int q = k; q <= e; ++q) out[(size_t) q] = 0.0;
+                        if (! v && pass == 1)
+                            for (int q = k; q <= e; ++q) out[(size_t) q] = out[(size_t) (k - 1)] + (out[(size_t) (e + 1)] - out[(size_t) (k - 1)]) * (q - k + 1) / double (len + 1);
+                    }
+                    k = e + 1;
+                }
+            return out;
+        }
+
+        // the alignment made finer on the pitch itself: inside every sung stretch the vocal's pitch curve is lined up
+        // with the reference's (DTW on pitch and its slope, within +-60 ms of the first alignment), so each note and
+        // turn meets the reference's own (the first alignment, on the sound, is about 35 ms off on average)
+        void refineByPitch (MatchAnalysis& a)
+        {
+            const int n = (int) a.user.frames.size();
+            if (n == 0 || a.refFrameOfUser.empty()) return;
+            std::vector<double> uc ((size_t) n, 0.0), rc (a.ref.frames.size(), 0.0);
+            for (int k = 0; k < n; ++k) if (a.user.frames[(size_t) k].voiced) uc[(size_t) k] = a.user.frames[(size_t) k].cents;
+            for (size_t k = 0; k < rc.size(); ++k) if (a.ref.frames[k].voiced) rc[k] = a.ref.frames[k].cents + a.octaveCents;
+            const auto uf = filled (uc, 16), rf = filled (rc, 16);
+            const int band = (int) std::lround (0.06 / a.user.hopSeconds);
+            for (int s0 = 0; s0 < n;)
+            {
+                if (uf[(size_t) s0] <= 0) { ++s0; continue; }
+                int e0 = s0;
+                while (e0 + 1 < n && uf[(size_t) (e0 + 1)] > 0) ++e0;
+                const int len = e0 - s0 + 1;
+                if (len >= 8)
+                {
+                    const int r0 = std::max (0, (int) std::floor (refFrameAt (a, s0)) - band - 2);
+                    const int r1 = std::min ((int) rf.size() - 1, (int) std::ceil (refFrameAt (a, e0)) + band + 2);
+                    const int m = r1 - r0 + 1;
+                    if (m >= 4)
+                    {
+                        auto slope = [] (const std::vector<double>& c, int i) { return (i - 2 >= 0 && i + 2 < (int) c.size() && c[(size_t) (i - 2)] > 0 && c[(size_t) (i + 2)] > 0) ? c[(size_t) (i + 2)] - c[(size_t) (i - 2)] : 0.0; };
+                        auto cost = [&] (int i, int j)
+                        {
+                            const double u = uf[(size_t) (s0 + i)], r = rf[(size_t) (r0 + j)];
+                            if (r <= 0) return 2.0;
+                            // a whole-octave slip of either tracker costs little more than a semitone
+                            const double d = std::abs (std::remainder (u - r, 1200.0));
+                            const double first = std::abs ((r0 + j) - refFrameAt (a, s0 + i)) / band;   // stay near the first alignment
+                            return std::min (3.0, d / 100.0) + std::min (2.0, std::abs (slope (uf, s0 + i) - slope (rf, r0 + j)) / 60.0) + 0.3 * first;
+                        };
+                        std::vector<int> lo ((size_t) len), hi ((size_t) len);
+                        for (int i = 0; i < len; ++i)
+                        {
+                            const int j0 = (int) std::lround (refFrameAt (a, s0 + i)) - r0;
+                            lo[(size_t) i] = std::clamp (j0 - band, 0, m - 1);
+                            hi[(size_t) i] = std::clamp (j0 + band, 0, m - 1);
+                        }
+                        for (int i = 1; i < len; ++i)
+                        {
+                            hi[(size_t) i] = std::max (hi[(size_t) i], lo[(size_t) i - 1]);
+                            lo[(size_t) i] = std::min ({ lo[(size_t) i], hi[(size_t) i - 1] + 1, hi[(size_t) i] });
+                        }
+                        const auto path = bandDtw (len, lo, hi, cost, nullptr);
+                        if ((int) path.size() == len)
+                            for (int i = 0; i < len; ++i) a.refFrameOfUser[(size_t) (s0 + i)] = r0 + path[(size_t) i];
+                    }
+                }
+                s0 = e0 + 1;
+            }
+        }
+
         void findOrnaments (MatchAnalysis& a)
         {
             const int n = (int) a.user.frames.size();
@@ -606,6 +698,8 @@ namespace maxdsp::vocal
             for (int s : (a.keyMinor ? minSteps : majSteps)) a.scale[(size_t) ((a.keyRoot + s) % 12)] = true;
         }
 
+        refineByPitch (a);
+
         // the notes and what the reference sings over each one
         const auto refNotes = splitNotes (a.ref);
         for (const auto& n : splitNotes (a.user))
@@ -698,7 +792,16 @@ namespace maxdsp::vocal
                 else if (ph > po && s.tuneHarmonies)
                     m.decision = MatchDecision::harmony;
                 else
-                    m.decision = MatchDecision::kept;
+                {
+                    // "on purpose" within 1.5 semitones of the reference's note is believed only for a held, steady note
+                    // of the key; otherwise it is the reference's note sung off (the user's song: 27 such notes were
+                    // put on the semitone next to the reference's - heard as wrong notes)
+                    const double off = std::abs (m.refCents - m.userCents);
+                    const bool held = m.note.end - m.note.start >= 0.35 && m.features.v[6] > 0.5 && m.features.v[9] < 0.3;
+                    const bool slipLimitOk = off <= 150.0 + (0.5 - s.ownWay) * 200.0;
+                    m.decision = (off < 150.0 && ! held && slipLimitOk && ! (m.note.end - m.note.start < 0.08 && off > 100.0))
+                               ? (off < s.inTuneCents ? MatchDecision::inTune : MatchDecision::tuned) : MatchDecision::kept;
+                }
             }
             setTarget (m, s);
         }
@@ -720,7 +823,8 @@ namespace maxdsp::vocal
         const size_t n = a.user.frames.size();
         e.hopSeconds = a.user.hopSeconds;
         e.sourceHz.resize (n);
-        for (size_t k = 0; k < n; ++k) e.sourceHz[k] = a.user.frames[k].voiced ? a.user.frames[k].hz : 0.0;
+        const auto clean = cleanCents (a.user);
+        for (size_t k = 0; k < n; ++k) e.sourceHz[k] = clean[k] > 0 ? centsToHz (clean[k]) : 0.0;
         std::vector<double> raw (n, 0.0);
         for (auto& m : a.notes)
             for (int k = m.note.firstFrame; k <= m.note.lastFrame && k < (int) n; ++k) raw[(size_t) k] = m.shiftCents();
@@ -763,10 +867,11 @@ namespace maxdsp::vocal
         // edges; never more than 2.5 semitones; notes kept by hand are left alone
         if (s.nola > 0.0 && ! a.ornamentSpans.empty())
         {
+            static const bool heldNotesAsNotes = std::getenv ("VM_HELD") != nullptr;      // (research switch)
             std::vector<double> uc (n, 0.0), tc (n, 0.0);
             for (size_t k = 0; k < n; ++k)
             {
-                if (a.user.frames[k].voiced) uc[k] = a.user.frames[k].cents;
+                uc[k] = clean[k];
                 if (! std::isnan (a.ornament[k])) tc[k] = a.ornament[k];
             }
             const int h5 = std::max (1, (int) std::lround (0.0125 / e.hopSeconds));
@@ -778,7 +883,9 @@ namespace maxdsp::vocal
             {
                 int inOrn = 0;
                 for (int k = m.note.firstFrame; k <= m.note.lastFrame && k < (int) n; ++k) if (! std::isnan (a.ornament[(size_t) k])) ++inOrn;
-                const bool partly = inOrn * 2 < m.note.lastFrame - m.note.firstFrame + 1;
+                // (a held note - 250 ms and more - is tuned as a note: its centre to the reference's; the turns around it
+                // are the ornament's; measured on the user's song: held notes inside ornaments went the wrong way)
+                const bool partly = inOrn * 2 < m.note.lastFrame - m.note.firstFrame + 1 || (heldNotesAsNotes && m.note.end - m.note.start >= 0.25);
                 // (a note sung another way on purpose keeps its own shape too)
                 if (m.decision == MatchDecision::kept || partly)
                     for (int k = m.note.firstFrame; k <= m.note.lastFrame && k < (int) n; ++k) byHand[(size_t) k] = 1;
@@ -792,6 +899,17 @@ namespace maxdsp::vocal
                     const double wgt = s.nola * std::min ({ 1.0, (k - s0 + 1) / (double) ramp, (e0 - k + 1) / (double) ramp });
                     e.shiftCents[(size_t) k] = (1.0 - wgt) * e.shiftCents[(size_t) k] + wgt * want;
                 }
+        }
+        // the shift never changes faster than 15 c per 5 ms (300 c in 100 ms - faster than any sung turn's correction):
+        // a step in the shift is heard as a click
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            const long from = pass == 0 ? 1 : (long) n - 2, to = pass == 0 ? (long) n : -1, dir = pass == 0 ? 1 : -1;
+            for (long k = from; k != to; k += dir)
+            {
+                const double prev = e.shiftCents[(size_t) (k - dir)];
+                e.shiftCents[(size_t) k] = std::clamp (e.shiftCents[(size_t) k], prev - 15.0, prev + 15.0);
+            }
         }
         e.formantCents.assign (n, 0.0);
         if (! s.keepFormants) e.formantCents = e.shiftCents;
@@ -926,7 +1044,10 @@ namespace maxdsp::vocal
         std::vector<Signal> pitched = channels;
         if (! e.isIdentity())
         {
-            PsolaShifter shifter;
+            PsolaShifter psola;
+            WorldShifter world;
+            HarmonicShifter harmonic;
+            PitchShifter& shifter = s.engine == 1 ? (PitchShifter&) world : s.engine == 2 ? (PitchShifter&) harmonic : (PitchShifter&) psola;
             pitched = channels.size() == 1 ? std::vector<Signal> { shifter.render (guide, e) } : shifter.renderChannels (guide, channels, e);
         }
         const auto anchors = matchTiming (a, s, guide.durationSeconds());

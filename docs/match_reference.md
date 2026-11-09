@@ -142,6 +142,44 @@ reference's own note had been taught as "on purpose".
 
 Most of the 28 are blips under 0.1 s.
 
+## Version 7 (2026-11-09 21:00): clean render, finer alignment
+
+**Crackles.** The render's F0 had 87 jumps over 300 c (the tracker's octave slips) and voicing flicker. Each one put
+the PSOLA grains a period off. Fixes:
+- The F0 used for the render is cleaned: a frame more than 200 c from its 35 ms median is replaced, islands and gaps
+  up to 15 ms are removed or bridged.
+- The shift changes at most 15 c per 5 ms.
+
+**New engine C: harmonic + residual (default).** Our own code from McAulay & Quatieri 1986, Serra 1989 and Stylianou
+1996, after studying the public descriptions of the Melodyne patent EP2099024 (tonal and noisy parts kept apart, the
+residual left as it is) and the Vovious review (harmonics, formants, a vocal-tract model).
+- Every 5 ms the harmonics are measured at the F0, refined within ±1.5 %, with a three-period window.
+- The output is the input + (moved harmonics − measured harmonics), so breath and consonants are never touched.
+- The moved harmonics take their amplitudes from the measured envelope (the formants stay) and keep the voice's pulse
+  shape (the phase of each harmonic relative to the fundamental).
+- Unmoved parts are the input bit for bit; a dual-mono file is rendered once.
+
+**Finer alignment.** Inside each sung stretch the alignment is redone on the pitch curve (DTW on pitch and slope,
+±60 ms around the first alignment, an octave slip costing little).
+
+**Notes.** "On purpose" within 1.5 semitones of the reference's note is believed only for a held (≥ 0.35 s), steady,
+in-key note. Before this, 27 notes were put on the semitone next to the reference's and heard as wrong notes.
+
+**Measured on the user's song.**
+
+| Measure | Before | Version 7 | Method |
+|---|---|---|---|
+| New impulses vs the input | – | 2.1 per minute (PSOLA: 6.2) | LPC residual over 9 × RMS, events the input does not have |
+| Transparency, new impulses in 30 s, +30 c shift | – | 3 (PSOLA: 8) | 30 s of the vocal |
+| Frame distance to the pitch-aligned reference, median | 19.6 c | 12.4 c | |
+| Frames more than 40 c off | 24.6 % | 17.9 % | |
+| Notes more than 20 c from where they belong | 127 of 268 | 25 | |
+| Ornament shape, median | 17.4 c | 11.1 c | |
+
+The harmonic model leaves −21.4 dB of the voiced input as residual: breath and room, which stay unshifted.
+
+**Time.** About 1–2 minutes for a 3.4-minute song on the server (2 cores). The user said that is fine (20:45).
+
 ## Limits
 
 - **Synthetic training data.** Real singers will make cases the model has not seen. A wrong note sung by mistake

@@ -42,6 +42,8 @@ namespace maxdsp::vocal
         double steady = 0.6;            // 0..1: the slow wander inside a note (sagging, drifting) taken out; the vibrato
                                         // and the note's way in (scoop) and out stay
         bool keepFormants = true;       // the voice keeps its colour (off: the formants move with the pitch)
+        int engine = 2;                 // the voice rebuilt by: 0 = PSOLA, 1 = the WORLD-type vocoder, 2 = harmonic + residual
+                                        // (2 measured cleanest on the user's song: 7 new impulses against PSOLA's 21)
         int timing = 0;                 // note starts toward the reference's: 0 = off, 1 = gentle (half way), 2 = tight
     };
 
