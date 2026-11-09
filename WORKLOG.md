@@ -1237,3 +1237,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - User 22:51 asked to use the reference screenshot with the text replaced; declined (the maker's artwork - copyright), also stopped pixel-chasing their panel; our own drawing continues. User 22:52: he no longer plans to sell; answer: same - the artwork stays theirs.
 - A-Type: darker steel with side-to-side light, shadow under the top lip and the cheeks, wider wood cheeks, recessed button bank and name slot (inner shadow), meter well with a top shadow and glass glare, unlit lamps dim glass (EXCITE lit), soft cast shadows under knobs and switches, fewer and finer scratches, meter scale kept inside the window.
 - Font: Barlow Condensed (SIL OFL 1.1) in design/fonts with its licence; Archivo Narrow (OFL) kept there for G-Bus.
+
+### 2026-11-09 23:12 — 240: G-Bus depth and shading (user 22:55 "Sal bus qani?")
+- Own drawing in the console style: panel lit from the top left with darker corners, raised meter housing with a drop shadow, recessed face (inner shadow) with glass glare and a needle shadow, soft knob shadows with a top highlight, IN lit warm with a glow, AUTO FADE unlit and dimmer, font Archivo Narrow (OFL). Captions no longer say "1:1 with the reference".

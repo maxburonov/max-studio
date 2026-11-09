@@ -457,4 +457,4 @@
 ## 240 — G-Bus / A-Type: exact look (user, 2026-11-09 22:50)
 "Xira joylarini xira qilib yasa. Soyalar bor joylar bor enhancerda. Ranglar birga bir bo'lsin. Aniq ishla. Shu pluginlar uchun barcha qoidalarni unut."
 - [x] A-Type: shadows (meter well, buttons, knobs, top lip), dim lamps, worn areas, condensed font (own drawing; screenshot copy declined)
-- [ ] G-Bus: same region check
+- [x] G-Bus: depth, shadows, dim unlit button, condensed font (own drawing)
