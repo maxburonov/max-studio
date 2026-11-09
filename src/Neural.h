@@ -124,7 +124,7 @@ namespace Neural
 
         // x: mono at 22050 Hz
         bool notes (const std::vector<float>& x, std::vector<Note>& out, std::function<bool (float)> progress = {},
-                    float onsetThresh = 0.5f, float frameThresh = 0.3f, int minLen = 11)
+                    float onsetThresh = 0.5f, float frameThresh = 0.3f, int minLen = 11, bool dropOctaveGhosts = true)
         {
             out.clear();
             const int olapLen = overlap * hop, hopSize = nSamples - olapLen, half = overlap / 2;
@@ -223,6 +223,28 @@ namespace Neural
                 const long iStart = i + 1 + k;
                 if (iEnd - iStart <= minLen) continue;
                 evs.push_back ({ (size_t) iStart, (size_t) iEnd, p });
+            }
+            // (2026-11-09) a held note "struck again" by a new note an octave (or a twelfth, two octaves) above it is not a
+            // new note: an onset at p while p was already sounding just before, with a louder note starting at p+12 / p+19
+            // / p+24 within 3 frames, is dropped (measured: most of the extra notes in a chord + melody test were these)
+            if (dropOctaveGhosts)
+            {
+                auto ampOf = [&] (const Ev& e) { float s = 0; for (size_t t = e.s; t < std::min (e.e, e.s + 6); ++t) s += frames[t * 88 + (size_t) e.p]; return s; };
+                std::vector<bool> drop (evs.size(), false);
+                for (size_t i = 0; i < evs.size(); ++i)
+                {
+                    const auto& g = evs[i];
+                    if (g.s < 3 || frames[(g.s - 2) * 88 + (size_t) g.p] < frameThresh) continue;     // it was not sounding before
+                    for (size_t j = 0; j < evs.size() && ! drop[i]; ++j)
+                    {
+                        const auto& h = evs[j];
+                        const int d = h.p - g.p;
+                        if (j != i && (d == 12 || d == 19 || d == 24) && (h.s > g.s ? h.s - g.s : g.s - h.s) <= 3 && ampOf (h) >= ampOf (g)) drop[i] = true;
+                    }
+                }
+                std::vector<Ev> kept;
+                for (size_t i = 0; i < evs.size(); ++i) if (! drop[i]) kept.push_back (evs[i]);
+                evs.swap (kept);
             }
             // frame -> seconds (basic_pitch model_frames_to_time)
             const double offset = (double) hop / sr * (nFrames - (double) nSamples / hop) + 0.0018;

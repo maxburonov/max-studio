@@ -13,19 +13,19 @@ namespace NeuralModels
     // UVR MDX-Net vocal model (Kim_Vocal_2): vocals out, the instrumental is the mix minus them
     inline const Info vocals { "Kim_Vocal_2.onnx",
                                "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_2.onnx",
-                               66759214, 7680, 1.009f, true, "Vocal / instrumental split (MDX-Net)" };
+                               66759214, 7680, 1.009f, true, "the vocal / instrumental model" };
 
     // HT-Demucs (Meta, MIT), ONNX by hi-ogawa/demucs-onnx: the Stem Splitter's 4 stems (drums, bass, other, vocals).
     // Every model file uses the shared dft.bin next to it (its STFT weights). "Best" = the four fine-tuned
     // specialists (htdemucs_ft), each one used for its own stem: better, about 4x the time.
     #define MAXSTUDIO_DEMUCS_URL "https://github.com/hi-ogawa/demucs-onnx/releases/download/models-2026-07-11/"
-    inline const Info demucsData { "dft.bin", MAXSTUDIO_DEMUCS_URL "dft.bin", 135708672, 0, 1.0f, false, "Demucs STFT weights" };
-    inline const Info demucs     { "htdemucs.onnx", MAXSTUDIO_DEMUCS_URL "htdemucs.onnx", 168708913, 0, 1.0f, false, "4 stems (HT-Demucs)" };
+    inline const Info demucsData { "dft.bin", MAXSTUDIO_DEMUCS_URL "dft.bin", 135708672, 0, 1.0f, false, "the 4-stem model's spectrum data" };
+    inline const Info demucs     { "htdemucs.onnx", MAXSTUDIO_DEMUCS_URL "htdemucs.onnx", 168708913, 0, 1.0f, false, "the 4-stem model" };
     inline const Info demucsFt[4] {
-        { "htdemucs_ft_drums.onnx",  MAXSTUDIO_DEMUCS_URL "htdemucs_ft_drums.onnx",  168708913, 0, 1.0f, false, "Drums (HT-Demucs fine-tuned)" },
-        { "htdemucs_ft_bass.onnx",   MAXSTUDIO_DEMUCS_URL "htdemucs_ft_bass.onnx",   168708913, 0, 1.0f, false, "Bass (HT-Demucs fine-tuned)" },
-        { "htdemucs_ft_other.onnx",  MAXSTUDIO_DEMUCS_URL "htdemucs_ft_other.onnx",  168708913, 0, 1.0f, false, "Other (HT-Demucs fine-tuned)" },
-        { "htdemucs_ft_vocals.onnx", MAXSTUDIO_DEMUCS_URL "htdemucs_ft_vocals.onnx", 168708913, 0, 1.0f, false, "Vocals (HT-Demucs fine-tuned)" } };
+        { "htdemucs_ft_drums.onnx",  MAXSTUDIO_DEMUCS_URL "htdemucs_ft_drums.onnx",  168708913, 0, 1.0f, false, "the drums model" },
+        { "htdemucs_ft_bass.onnx",   MAXSTUDIO_DEMUCS_URL "htdemucs_ft_bass.onnx",   168708913, 0, 1.0f, false, "the bass model" },
+        { "htdemucs_ft_other.onnx",  MAXSTUDIO_DEMUCS_URL "htdemucs_ft_other.onnx",  168708913, 0, 1.0f, false, "the other-instruments model" },
+        { "htdemucs_ft_vocals.onnx", MAXSTUDIO_DEMUCS_URL "htdemucs_ft_vocals.onnx", 168708913, 0, 1.0f, false, "the vocals model" } };
     #undef MAXSTUDIO_DEMUCS_URL
 
     // the files a Stem Splitter run needs (best: the specialists of the wanted stems)

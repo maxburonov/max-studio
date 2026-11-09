@@ -165,7 +165,7 @@ private:
         int64 mb = 0;
         for (auto* f : NeuralModels::stemFiles (quality.getSelectedId() == 2, need))
             if (! NeuralModels::have (*f)) mb += f->bytes;
-        note = String ("HT-Demucs on this computer (no internet needed after the download).");
+        note = String ("Runs on this computer (no internet needed after the download).");
         if (mb > 0) note << "\nDownloads once from GitHub: " << String ((double) mb / 1.0e6, 0) << " MB, into "
                          << NeuralModels::dir().getFullPathName();
         repaint();
@@ -1708,6 +1708,43 @@ public:
                     auto f = g->getSourceFileReference().getFile();
                     std::cout << "EXT file=" << f.getFileName() << " size=" << f.getSize() << " offset=" << g->getPosition().getOffset().inSeconds() << " len=" << te::AudioFile (project.engine, f).getLength() << std::endl;
                 });
+                // (2026-11-09) Audio -> MIDI measured: the notes it finds in test files (MAXSTUDIO_A2M_DIR: piano / bass /
+                // voice / drums .wav) go to <dir>/<name>.found.json (seconds, pitch, velocity) - scored by a2m_eval.py
+                if (shot.contains ("atomeval")) Timer::callAfterDelay (1200, [this] { MessageManager::callAsync ([this]
+                {
+                    const File dir (SystemStats::getEnvironmentVariable ("MAXSTUDIO_A2M_DIR", "/tmp/a2m"));
+                    auto& e = project.getEdit();
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    for (auto name : { "piano", "bass", "voice", "drums" })
+                    {
+                        const auto f = dir.getChildFile (String (name) + ".wav");
+                        if (! f.existsAsFile()) continue;
+                        auto len = te::AudioFile (project.engine, f).getLength();
+                        auto c = t->insertWaveClip (name, f, { { te::TimePosition::fromSeconds (200.0), te::TimeDuration::fromSeconds (len) }, {} }, false);
+                        c->setAutoTempo (false);
+                        std::vector<float> a; double rate = 0;
+                        AudioToMidi::readUsed (*c, a, rate);
+                        std::vector<AudioToMidi::Note> notes;
+                        const auto t0 = Time::getMillisecondCounterHiRes();
+                        const String mode = String (name) == "drums" ? "drums" : String (name) == "piano" ? "poly" : "mono";
+                        const bool old = SystemStats::getEnvironmentVariable ("MAXSTUDIO_A2M_OLD", {}).isNotEmpty();
+                        if (mode == "drums") notes = old ? AudioToMidi::drums (*c, a, rate) : AudioToMidi::drumsByBands (a, rate);
+                        else
+                        {
+                            std::vector<NeuralModels::NoteOut> nn;
+                            if (NeuralModels::notes (a, rate, mode == "mono", nn)) for (auto& n : nn) notes.push_back ({ n.start, n.len, n.pitch, n.vel });
+                            if (! old) AudioToMidi::velocitiesFromAudio (notes, a, rate);
+                        }
+                        const auto ms = Time::getMillisecondCounterHiRes() - t0;
+                        String js ("[");
+                        for (size_t i = 0; i < notes.size(); ++i)
+                            js << (i ? "," : "") << "[" << String (notes[i].start, 4) << "," << String (notes[i].len, 4) << "," << notes[i].pitch << "," << notes[i].vel << "]";
+                        js << "]";
+                        dir.getChildFile (String (name) + ".found.json").replaceWithText (js);
+                        std::cout << "A2MEVAL " << name << " " << (int) notes.size() << " notes, " << String (ms, 0) << " ms for " << String (len, 1) << " s" << std::endl;
+                    }
+                    std::cout << "A2MEVAL done" << std::endl;
+                }); });
                 if (shot.contains ("a2m")) Timer::callAfterDelay (900, [this]
                 {
                     auto& e = project.getEdit();
@@ -7882,8 +7919,8 @@ public:
 
     // Audio -> MIDI (melody or drums) onto a new MIDI track under the clip
     void audioToMidi (bool drums) { audioToMidi (drums ? 1 : 0); }
-    // mode 0: melody (one note at a time), 1: drums, 2: polyphonic (piano, guitar, chords) - 0 and 2 use Basic Pitch
-    // (Neural Engine) when it is in the build, the pitch tracker otherwise
+    // mode 0: melody (one note at a time), 1: drums, 2: polyphonic (piano, guitar, chords) - 0 and 2 use the note model
+    // (Neural Engine) when it is in the build, the pitch tracker otherwise. The UI does not name the model (user 10:56).
     void audioToMidi (int mode)
     {
         const bool drums = mode == 1;
@@ -7894,7 +7931,10 @@ public:
         if (! AudioToMidi::readUsed (*c, a, rate)) { setStatus ("Could not read " + c->getName()); return; }
         if (drums)
         {
-            auto notes = AudioToMidi::drums (*c, a, rate);
+            // kick / snare / hi-hat each by its own band (2026-11-09; the hits found in the clip's own audio)
+            auto notes = AudioToMidi::drumsByBands (a, rate);
+            const auto speed = jmax (0.001, c->getSpeedRatio());
+            for (auto& n : notes) { n.start /= speed; n.len /= speed; }
             if (notes.empty()) { setStatus ("No notes found in " + c->getName()); return; }
             AudioToMidi::toTrack (project, *c, notes, drums);
             setStatus (String ((int) notes.size()) + " drum hits turned into MIDI on a new track - add an instrument with the empty slot");
@@ -7905,18 +7945,19 @@ public:
         auto audio = std::make_shared<std::vector<float>> (std::move (a));
         auto result = std::make_shared<decltype (AudioToMidi::melody (*audio, rate))>();
         const bool neural = NeuralModels::haveNotes();
-        if (mode == 2 && ! neural) { setStatus ("Polyphonic audio to MIDI needs the neural build (ONNX Runtime)"); return; }
-        runInBackground ("Audio to MIDI: " + c->getName() + (neural ? " (Basic Pitch on the " + NeuralModels::device() + ")" : String()),
+        if (mode == 2 && ! neural) { setStatus ("Chords / polyphonic audio to MIDI is not in this build"); return; }
+        runInBackground ("Audio to MIDI: " + c->getName(),
                          [audio, result, rate, neural, mode]
                          {
                              std::vector<NeuralModels::NoteOut> nn;
-                             if (neural) Jobs::updateCurrent (0.0f, "Basic Pitch is listening for notes on the " + NeuralModels::device());
+                             if (neural) Jobs::updateCurrent (0.0f, String (CharPointer_UTF8 ("Listening for notes\xe2\x80\xa6")));
                              if (neural && NeuralModels::notes (*audio, rate, mode == 0, nn, [] (float p) { Jobs::updateCurrent (p); return true; }))
                              {
                                  result->clear();
                                  for (auto& n : nn) result->push_back ({ n.start, n.len, n.pitch, n.vel });
                              }
                              else if (mode == 0) *result = AudioToMidi::melody (*audio, rate);
+                             AudioToMidi::velocitiesFromAudio (*result, *audio, rate);     // the dynamics as played
                          },
                          [this, clip, result]
                          {

@@ -122,6 +122,120 @@ namespace AudioToMidi
         return out;
     }
 
+    //==========================================================================
+    // (2026-11-09) Drums by bands: kick (30-120 Hz), snare (its body 150-400 Hz + its noise 1.5-5 kHz) and hi-hat
+    // (above 7 kHz) are found each on their own, so a kick and a hi-hat at the same moment are both kept (the old
+    // way gave one note per hit). A hit is a rise in any band; each band then says whether it is its instrument:
+    // loud enough for that band (within thrDb of its loud hits) and rising right there (not a tail from before).
+    // Velocity follows the band's level. Measured on test loops: see docs/audio_to_midi.md.
+    inline std::vector<Note> drumsByBands (const std::vector<float>& a, double rate, float thrDb = -9.0f)
+    {
+        std::vector<Note> out;
+        if (a.empty() || rate <= 0) return out;
+        const int hop = jmax (1, (int) (rate * 0.005));
+        auto envelope = [&] (std::initializer_list<juce::dsp::IIR::Coefficients<float>::Ptr> chain)
+        {
+            std::vector<juce::dsp::IIR::Filter<float>> f;
+            for (auto& c : chain) { f.emplace_back(); f.back().coefficients = c; }
+            const size_t nFrames = a.size() / (size_t) hop + 1;
+            std::vector<float> e (nFrames, 0.0f);
+            double acc = 0; int n = 0; size_t frame = 0;
+            for (size_t i = 0; i < a.size(); ++i)
+            {
+                float v = a[i];
+                for (auto& x : f) v = x.processSample (v);
+                acc += (double) v * v;
+                if (++n == hop) { e[frame++] = (float) std::sqrt (acc / n); acc = 0; n = 0; }
+            }
+            // a 10 ms window, centred
+            std::vector<float> s (nFrames, 0.0f);
+            for (size_t i = 0; i < nFrames; ++i) s[i] = std::sqrt (0.5f * (e[i] * e[i] + (i + 1 < nFrames ? e[i + 1] * e[i + 1] : 0.0f)));
+            return s;
+        };
+        using C = juce::dsp::IIR::Coefficients<float>;
+        const auto r = rate;
+        auto low   = envelope ({ C::makeHighPass (r, 30.0f), C::makeHighPass (r, 30.0f), C::makeLowPass (r, 120.0f), C::makeLowPass (r, 120.0f) });
+        auto body  = envelope ({ C::makeHighPass (r, 150.0f), C::makeHighPass (r, 150.0f), C::makeLowPass (r, 400.0f), C::makeLowPass (r, 400.0f) });
+        auto noise = envelope ({ C::makeHighPass (r, 1500.0f), C::makeHighPass (r, 1500.0f), C::makeLowPass (r, 5000.0f), C::makeLowPass (r, 5000.0f) });
+        auto high  = envelope ({ C::makeHighPass (r, 7000.0f), C::makeHighPass (r, 7000.0f) });
+        const size_t T = low.size();
+        auto dB = [] (float v) { return 20.0f * std::log10 (v + 1.0e-5f); };
+        // candidates: the summed rise of every band over 10 ms
+        std::vector<float> rise (T, 0.0f);
+        for (auto* e : { &low, &body, &noise, &high })
+            for (size_t i = 2; i < T; ++i) rise[i] += jmax (0.0f, dB ((*e)[i]) - dB ((*e)[i - 2]));
+        std::vector<float> sorted (rise); std::nth_element (sorted.begin(), sorted.begin() + (long) T / 2, sorted.end());
+        const float median = sorted[T / 2];
+        double mean = 0, sq = 0; for (auto v : rise) { mean += v; sq += (double) v * v; }
+        mean /= (double) T; const float sd = (float) std::sqrt (jmax (0.0, sq / (double) T - mean * mean));
+        const float thr = median + 2.0f * sd;
+        std::vector<size_t> cand;
+        long last = -99;
+        for (size_t i = 1; i + 1 < T; ++i)
+            if (rise[i] > thr && rise[i] >= rise[i - 1] && rise[i] >= rise[i + 1] && (long) i - last >= 8) { cand.push_back (i); last = (long) i; }
+        if (cand.empty()) return out;
+        auto peakAfter = [&] (const std::vector<float>& e, size_t i) { float m = 0; for (size_t k = i; k < std::min (T, i + 10); ++k) m = jmax (m, e[k]); return m; };
+        auto relTo95 = [&] (const std::vector<float>& e)
+        {
+            std::vector<float> pk; for (auto i : cand) pk.push_back (peakAfter (e, i));
+            auto s = pk; std::sort (s.begin(), s.end());
+            const float ref = jmax (1.0e-9f, s[(size_t) std::min ((double) s.size() - 1, std::floor (0.95 * (double) (s.size() - 1)))]);
+            std::vector<float> rel; for (auto v : pk) rel.push_back (20.0f * std::log10 (jmax (1.0e-9f, v) / ref));
+            return rel;
+        };
+        auto rLow = relTo95 (low), rBody = relTo95 (body), rNoise = relTo95 (noise), rHigh = relTo95 (high);
+        auto bandRise = [&] (const std::vector<float>& e, size_t i) { return dB (e[std::min (T - 1, i + 3)]) - dB (e[i >= 2 ? i - 2 : 0]); };
+        auto vel = [] (float rel) { return jlimit (30, 127, (int) std::lround (100.0f + 3.0f * rel)); };
+        for (size_t n = 0; n < cand.size(); ++n)
+        {
+            const size_t i = cand[n];
+            const double t = (double) i * hop / rate;
+            if (rLow[n] > thrDb && bandRise (low, i) > 6.0f) out.push_back ({ t, 0.1, 36, vel (rLow[n]) });
+            if (rNoise[n] > thrDb && rBody[n] > thrDb - 6.0f && bandRise (noise, i) > 6.0f) out.push_back ({ t, 0.1, 38, vel (rNoise[n]) });
+            if (rHigh[n] > thrDb - 3.0f && bandRise (high, i) > 5.0f) out.push_back ({ t, 0.1, 42, vel (rHigh[n]) });
+        }
+        return out;
+    }
+
+    //==========================================================================
+    // (2026-11-09) A pitched note's velocity from the audio: the level of its fundamental just after it starts (the
+    // loudest of 12 windows of ~85 ms, 5 ms apart, Hann, Goertzel), scaled over the clip's notes (5th..95th percentile
+    // -> 35..120). The model's own amplitude followed the real velocity poorly (measured: r = 0.17 piano, 0.16 bass;
+    // this: r = 0.83, 0.95 on the test files).
+    template <typename N> inline void velocitiesFromAudio (std::vector<N>& notes, const std::vector<float>& a, double rate)
+    {
+        if (notes.empty() || a.empty() || rate <= 0) return;
+        int win = 1; while (win < (int) (rate * 0.085)) win <<= 1;
+        const int step = jmax (1, (int) (rate * 0.005));
+        std::vector<float> hann ((size_t) win);
+        for (int i = 0; i < win; ++i) hann[(size_t) i] = 0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * (float) i / (float) (win - 1));
+        std::vector<float> lev (notes.size(), -200.0f);
+        for (size_t k = 0; k < notes.size(); ++k)
+        {
+            const double f0 = 440.0 * std::pow (2.0, (notes[k].pitch - 69) / 12.0);
+            if (f0 >= rate * 0.45) continue;
+            const double w = MathConstants<double>::twoPi * f0 / rate, cw = 2.0 * std::cos (w);
+            const auto s0 = (size_t) jmax (0.0, notes[k].start * rate - step);
+            float best = 0;
+            for (int j = 0; j < 12; ++j)
+            {
+                const size_t b = s0 + (size_t) (j * step);
+                if (b + (size_t) win > a.size()) break;
+                double q1 = 0, q2 = 0;
+                for (int i = 0; i < win; ++i) { const double q0 = cw * q1 - q2 + hann[(size_t) i] * a[b + (size_t) i]; q2 = q1; q1 = q0; }
+                best = jmax (best, (float) std::sqrt (jmax (0.0, q1 * q1 + q2 * q2 - cw * q1 * q2)));
+            }
+            lev[k] = 20.0f * std::log10 (best + 1.0e-9f);
+        }
+        std::vector<float> s; for (auto v : lev) if (v > -199.0f) s.push_back (v);
+        if (s.size() < 2) return;
+        std::sort (s.begin(), s.end());
+        const float lo = s[(size_t) (0.05 * (double) (s.size() - 1))], hi = s[(size_t) (0.95 * (double) (s.size() - 1))];
+        const float span = jmax (3.0f, hi - lo);
+        for (size_t k = 0; k < notes.size(); ++k)
+            if (lev[k] > -199.0f) notes[k].vel = jlimit (1, 127, (int) std::lround (35.0f + 85.0f * (lev[k] - lo) / span));
+    }
+
     // puts the notes into a MIDI clip on a new track right under the audio track
     inline te::MidiClip* toTrack (Project& project, te::WaveAudioClip& c, const std::vector<Note>& notes, bool isDrums)
     {

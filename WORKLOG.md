@@ -1181,3 +1181,6 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
 - 2026-11-09 10:45: Inspektor (220) kodda; Studio Grey to'yintirilgan (219); buzilgan UTF-8 matnlar tuzatildi: 'Auto FX: another FX here' menyusi, Plugin oynasidagi 'Favourites', 'Add a track...'.
 - 2026-11-09 10:40: Foydalanuvchi: Lead Vox 'Save as Template' oldiga 'templatedan ochish' qo'sh; keyin yuborilgan videoni tahlil qil (SaveClip...mp4).
 - 2026-11-09 10:55: 'From Template...' tugmasi (221); video tahlili (222).
+- 2026-11-09 10:53: Foydalanuvchi: videoda qaysi model, bepul versiyasi bor dedi -> MuScriptor (Mirelo + kyutai, kod MIT, og'irliklar CC BY-NC 4.0), Transkun (MIT), Basic Pitch; javob berildi.
+- 2026-11-09 10:56: Foydalanuvchi: audio to midini o'zing optimizatsiya qil; dastur/skript nomlari oynada ko'rinishi shart emas.
+- 2026-11-09 11:25: Audio -> MIDI optimizatsiya (223), o'lchov docs/audio_to_midi.md, tools/a2m.
