@@ -1261,3 +1261,44 @@ Mac'ga yuborilgan oxirgi paket: src18. Quyidagilar kodda, Linux'da yig'ilgan, Ma
   thr -15 (-19.8) and 30 ms attack (-21.8). Fade Out render started ~1 s into the fade (measurement offset, rate matches).
 - Harmonics: H2/H3 within ~1-4 dB of the reference; slow attacks' H4/H5 higher than the reference's (very low levels).
 - Catch2: tests/test_gbus.cpp (4 cases) pass; whole maxdsp suite passes. docs/gbus.md has the method and every number.
+
+### 2026-11-10 01:25 — 241: Match to Reference, tonality and melisma study (user: "yana bir qaytadan mukammal qilib yig'. Tonalnostlarni o'rgan. Melizmalarni o'rgan")
+Tonality of the user's reference (held notes >= 120 ms, 188 notes, 36 s):
+- 7 pitch classes only: C 35.5 %, Bb 19.7 %, C# 17.9 %, F 11.2 %, Ab 6.0 %, F# 5.6 %, Eb 3.8 % (99.7 % of the time); D, E, G, A, B never.
+- Intonation on 12-TET: every class's median within 1.5 c (IQR 3-5 c; Eb and F 13-15 c). Tuning from note centres +0.1 c (from all frames +1.4 c).
+- No modulation: every 25 s window uses the same set.
+- v10 snapped 5 "kept" notes to G / A / D (not in the song) -> v11 learns the song's scale from the reference's held notes
+  (classes with >= 1.5 % of the time, intonation per class) and puts own / harmony notes on it (a note within 30 c of a
+  chromatic semitone keeps it). v11: 1 left (inside 30 c).
+Melismas of the reference (pitch moving > 60 c per 100 ms, >= 150 ms):
+- 116 places, 56 % of the sung time; median 0.32 s; extent median 407 c, 75 % over 250 c; ~11 notes per second.
+- Shapes: 42 trills, 26 turns, 14 runs down, 2 up, 32 single steps. Steps: semitone 30 %, whole tone 17 %.
+- v10 covered 57 % of these frames (trills on long notes were taken for vibrato) and clamped the nola at 250 c.
+- v11: a long reference note moving > 150 c (5-95 %) is a trill (ornament); nola up to 600 c.
+Measured, same song, same tracker (render's pitch vs the lined-up reference on every melisma frame):
+| | v10 | v11 |
+|---|---|---|
+| melisma frames, median | 11.6 c | 8.9 c |
+| melisma frames over 50 c | 12.0 % | 9.9 % |
+| same, +-30 ms tolerance, median / over 50 c | 4.2 c / 4.1 % | 3.9 c / 3.6 % |
+| ornament coverage | 34.1 s | 44.9 s |
+| held notes 200 ms averages, median / over 20 c | 4.4 c / 8.8 % | 3.6 c / 7.0 % |
+| new impulses | 2.3 / min | 2.3 / min |
+- 01:42 user: works on other audio too; theory and spectrum. Plan: degrees in cents (not 12-TET classes), a self-test with known answers, spectral measures.
+- 02:00 user: test it afterwards with an independent tester (a separate agent re-measures and reviews).
+
+### 2026-11-10 02:31 — 236: Max G-Bus presets from the user's screenshots (31 of 32)
+- The user sent screenshots of every factory preset of the reference (Mastering-3 missing). Pointer angles measured on the
+  images (darkest direction on each cap), calibrated on "Default" (0 dB / 3.1 dB / 1 ms / AUTO / 2:1): continuous knobs
+  +-156 degrees linear, stepped knobs 30 degrees a step (max deviation 6 degrees). Thresh / Make Up about +-0.3 dB.
+- maxdsp/include/maxdsp/GBusPresets.h (31 presets), tools/gbusfit/presets_from_screens.py + gbus_presets.json, Catch2 test.
+- v12 (02:45): ornament target from the alignment (was pitch DTW against the vocal's own curve), alignment refinement pull 1.0;
+  self-test matrix (10 cases, two voices, other keys / tunings, quarter tones): v12 better than v10 in every case
+  (melisma 14-22 c -> 5-12 c, held 2-4 -> 1.5-2.8 c, timbre closer), engine colour within +-0.31 dB per band.
+  User's song: melisma 11.6 -> 5.0 c, held 4.4 -> 3.0 c, impulses 2.3 -> 2.1 per minute. docs/match_reference.md "Version 12".
+- 02:39 user sent Mastering-3: measured (-3.8 dB / 3.4 dB / 10 ms / AUTO / 4:1); all 32 presets in GBusPresets.h.
+- 03:00 user: Plugin Lab as a Windows app collecting everything (with presets), in our design, any functions needed (242).
+- 03:05 independent tester (separate agent): claims mostly hold; overstated: timbre metric (mostly pitch under 1 kHz), song melisma number depends on its alignment, "any mode" only tested on 12-TET + simulated quarter tones. Fixed its two risks: own notes never moved >100 c to a far degree (sparse scales); tuning from note centres only with a learned scale. Research env switches only in the research build. Catch2: 9 VocalMatch tests pass.
+- 02:40-03:00 A-Type presets: captured all 105 factory presets in Max Studio (front, and front + back panel), measured from the images (ATypePresets.h, tools/atypefit), two passes agree; Default matches the plug-in's own default.
+- 03:20 v12 final (with the tester's fixes) on the user's song: melisma 5.0 c (v10 11.6 on its own line), held 3.0 c, over 20 c 5.9 %, new impulses 2.1/min.
+- 242: mockup design/plugin_lab_app.png (Max Plugin Lab, Windows app in our design) - waiting for approval before code.

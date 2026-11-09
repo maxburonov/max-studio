@@ -460,3 +460,19 @@
 - [x] G-Bus: depth, shadows, dim unlit button, condensed font (own drawing)
 - [x] 234 G-Bus model: staged fits, voice null on every setting (median -27.7 dB), harmonics, docs/gbus.md, Catch2
 - [ ] 234 G-Bus plug-in: UI from design/max_gbus + GBus DSP in the app; optional Plugin Lab rerun for 10:1 / fade-out
+
+## 241 — Match to Reference: rebuild once more, perfectly (user, 2026-11-10 01:25)
+"Undan oldin auto referenceni yana bir qaytadan mukammal qilib yig'. Tonalnostlarni o'rgan. Melizmalarni o'rgan"
+- [x] tonality studied (7 classes, 12-TET within 1.5 c); scale learned in cents
+- [x] melismas studied (116 places, 56 % of the time); trills, wider nola, ornament target from the alignment
+- [ ] rebuild what the study shows; measure against v10 on the user's song; deliver audio to T9
+- [ ] 241b (user 01:42 "Boshqa audiolarda ham yaxshi ishlashin ta'minla. Teoriya bo'yicha ham, spectr bo'yicha ham mukammal ishlasin"):
+  degrees learned in cents (any mode, quarter tones), self-test with known answers (other keys, tunings, a quarter-tone degree,
+  detuned notes, flattened melismas; both voices), spectral checks (log-spectral distance, band levels) against the original
+- [ ] 241c (user 02:00 "Keyin mistaqil testerda testla"): an independent tester (a separate agent that has not seen the work) re-runs the measures and reviews the code / numbers
+- [x] 236 G-Bus presets: all 32 read from the user's screenshots (GBusPresets.h)
+
+## 242 — Plugin Lab as a Windows app (user, 2026-11-10 03:00)
+"plugin lab ni windows app holatda yig'ib ber, senga kerakli hamma ma'lumotlarni to'plab papkaga yig'ib beradigan qilib. Presetlari bilan. Uni ham o'z dizaynimizda qilib yasa, nima funksiya kerak bo'lsa qo'sh."
+- [ ] design mockup (PNG) in our design first; then a standalone JUCE app (Windows VST3 host; also builds on macOS)
+- [ ] everything the models need into one folder: parameters (all, every step), level steps, sweep, attack/release, harmonics, voice renders, presets (factory programs + .vstpreset files + panel screenshots of each preset), latency, plugin.txt / report, a zip for upload

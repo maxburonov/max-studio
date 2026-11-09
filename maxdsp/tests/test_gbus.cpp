@@ -1,6 +1,7 @@
 #include "maxdsp/GBus.h"
 #include <catch_amalgamated.hpp>
 #include <algorithm>
+#include <string>
 #include <cmath>
 #include <vector>
 
@@ -47,4 +48,23 @@ TEST_CASE ("G-Bus auto fade: linear in dB, -80 dB over the fade time")
 {
     GBus::Knobs k; k.thresholdDb = 15; k.makeupDb = 0; k.fadeOut = true; k.fadeSeconds = 10.0;
     CHECK (sineThrough (k, -40.0, 2.5) == Catch::Approx (-40.0 - 80.0 * 2.45 / 10.0).margin (0.6));
+}
+
+#include "maxdsp/GBusPresets.h"
+TEST_CASE ("G-Bus presets: 32 read from the reference's panel, all within the knobs' ranges, the Default as calibrated")
+{
+    const auto& ps = maxdsp::gbusPresets();
+    CHECK (ps.size() == 32);
+    for (auto& p : ps)
+    {
+        CHECK (p.thresholdDb >= -15.0); CHECK (p.thresholdDb <= 15.0);
+        CHECK (p.makeupDb >= 0.0); CHECK (p.makeupDb <= 15.0);
+        CHECK (p.attack >= 0); CHECK (p.attack < GBus::numAttack);
+        CHECK (p.release >= 0); CHECK (p.release < GBus::numRelease);
+        CHECK (p.ratio >= 0); CHECK (p.ratio < GBus::numRatio);
+    }
+    CHECK (std::string (ps[2].name) == "Default");
+    CHECK (ps[2].thresholdDb == Catch::Approx (0.0).margin (0.3));
+    CHECK (ps[2].makeupDb == Catch::Approx (3.1).margin (0.3));
+    CHECK (ps[2].attack == 2); CHECK (ps[2].release == 4); CHECK (ps[2].ratio == 0);
 }

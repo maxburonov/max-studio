@@ -81,7 +81,9 @@ namespace maxdsp::vocal
         double tuningCents = 0.0;             // the reference's tuning against A=440 (-50 .. +50)
         int keyRoot = 0;                      // 0 = C
         bool keyMinor = false;
-        std::array<bool, 12> scale {};        // pitch classes of the key
+        std::array<bool, 12> scale {};        // pitch classes of the key: the ones the reference really sings (learned), else the key's
+        std::vector<double> degrees;          // the song's degrees learned from the reference (cents within the octave, C = 0)
+        bool scaleLearned = false;            // scale taken from the reference's notes (enough sung notes), not from the key profile
         double alignCost = 0.0;               // mean DTW cost per step (lower = the two takes resemble each other)
         // where the reference's sample 0 sits in the vocal's time (seconds; e.g. -3 when the reference was read from
         // 3 s before the clip); NaN = the two have no common timeline (a file), so Timing is not offered

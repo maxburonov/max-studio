@@ -1,0 +1,577 @@
+[
+ {
+  "name": "Bongos",
+  "thresholdDb": -8.0,
+  "makeupDb": 5.0,
+  "attackMs": 1,
+  "release": "0.6",
+  "ratio": 2,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -83,
+   "mk": -53,
+   "atk": -15,
+   "rel": 2,
+   "ratio": -31,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Crunchy",
+  "thresholdDb": -9.3,
+  "makeupDb": 8.1,
+  "attackMs": 0.1,
+  "release": "0.1",
+  "ratio": 2,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -97,
+   "mk": 12,
+   "atk": -77,
+   "rel": -66,
+   "ratio": -31,
+   "rate": 68
+  },
+  "stepError": 6.0
+ },
+ {
+  "name": "Default",
+  "thresholdDb": 0.0,
+  "makeupDb": 3.0,
+  "attackMs": 1,
+  "release": "AUTO",
+  "ratio": 2,
+  "rateS": 27.0,
+  "angles": {
+   "thr": 0,
+   "mk": -93,
+   "atk": -15,
+   "rel": 67,
+   "ratio": -31,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Drum Bus",
+  "thresholdDb": 0.0,
+  "makeupDb": 3.0,
+  "attackMs": 0.3,
+  "release": "0.1",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": 0,
+   "mk": -93,
+   "atk": -47,
+   "rel": -66,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 6.0
+ },
+ {
+  "name": "Fast Snare",
+  "thresholdDb": -3.8,
+  "makeupDb": 5.0,
+  "attackMs": 0.3,
+  "release": "0.3",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -40,
+   "mk": -53,
+   "atk": -47,
+   "rel": -34,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 4.0
+ },
+ {
+  "name": "Final Mix",
+  "thresholdDb": 0.0,
+  "makeupDb": 2.7,
+  "attackMs": 0.3,
+  "release": "AUTO",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": 0,
+   "mk": -100,
+   "atk": -47,
+   "rel": 67,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Fingered Bass",
+  "thresholdDb": -2.6,
+  "makeupDb": 4.5,
+  "attackMs": 10,
+  "release": "1.2",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -27,
+   "mk": -62,
+   "atk": 47,
+   "rel": 34,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 4.0
+ },
+ {
+  "name": "Finishing Touch",
+  "thresholdDb": 0.1,
+  "makeupDb": 3.9,
+  "attackMs": 0.3,
+  "release": "AUTO",
+  "ratio": 10,
+  "rateS": 27.0,
+  "angles": {
+   "thr": 1,
+   "mk": -75,
+   "atk": -47,
+   "rel": 67,
+   "ratio": 32,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Fretless Bass",
+  "thresholdDb": 0.1,
+  "makeupDb": 3.0,
+  "attackMs": 10,
+  "release": "1.2",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": 1,
+   "mk": -93,
+   "atk": 47,
+   "rel": 34,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 4.0
+ },
+ {
+  "name": "Funk Kit",
+  "thresholdDb": -1.6,
+  "makeupDb": 3.4,
+  "attackMs": 10,
+  "release": "0.6",
+  "ratio": 2,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -17,
+   "mk": -86,
+   "atk": 47,
+   "rel": 2,
+   "ratio": -31,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "In Your Face",
+  "thresholdDb": -1.6,
+  "makeupDb": 5.0,
+  "attackMs": 0.3,
+  "release": "0.3",
+  "ratio": 10,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -17,
+   "mk": -53,
+   "atk": -47,
+   "rel": -34,
+   "ratio": 32,
+   "rate": 68
+  },
+  "stepError": 4.0
+ },
+ {
+  "name": "Kick",
+  "thresholdDb": -2.6,
+  "makeupDb": 4.5,
+  "attackMs": 0.3,
+  "release": "0.6",
+  "ratio": 10,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -27,
+   "mk": -62,
+   "atk": -47,
+   "rel": 2,
+   "ratio": 32,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Mastering-2",
+  "thresholdDb": -3.8,
+  "makeupDb": 4.8,
+  "attackMs": 1,
+  "release": "AUTO",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -40,
+   "mk": -57,
+   "atk": -15,
+   "rel": 67,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Mastering-3",
+  "thresholdDb": -3.8,
+  "makeupDb": 3.4,
+  "attackMs": 10,
+  "release": "AUTO",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -40,
+   "mk": -86,
+   "atk": 47,
+   "rel": 67,
+   "ratio": 2,
+   "rate": 68
+  }
+ },
+ {
+  "name": "Mastering-4",
+  "thresholdDb": -1.1,
+  "makeupDb": 3.9,
+  "attackMs": 3,
+  "release": "AUTO",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -11,
+   "mk": -75,
+   "atk": 16,
+   "rel": 67,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Mastering-5",
+  "thresholdDb": -1.1,
+  "makeupDb": 3.9,
+  "attackMs": 1,
+  "release": "AUTO",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -11,
+   "mk": -75,
+   "atk": -15,
+   "rel": 67,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Mastering-1",
+  "thresholdDb": 0.0,
+  "makeupDb": 3.0,
+  "attackMs": 1,
+  "release": "AUTO",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": 0,
+   "mk": -93,
+   "atk": -15,
+   "rel": 67,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "PBass",
+  "thresholdDb": 5.0,
+  "makeupDb": 4.3,
+  "attackMs": 3,
+  "release": "1.2",
+  "ratio": 2,
+  "rateS": 27.0,
+  "angles": {
+   "thr": 52,
+   "mk": -67,
+   "atk": 16,
+   "rel": 34,
+   "ratio": -31,
+   "rate": 68
+  },
+  "stepError": 4.0
+ },
+ {
+  "name": "Peak Limiter",
+  "thresholdDb": -2.6,
+  "makeupDb": 6.4,
+  "attackMs": 3,
+  "release": "0.3",
+  "ratio": 10,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -27,
+   "mk": -23,
+   "atk": 16,
+   "rel": -34,
+   "ratio": 32,
+   "rate": 68
+  },
+  "stepError": 4.0
+ },
+ {
+  "name": "Percussive Bass",
+  "thresholdDb": -1.1,
+  "makeupDb": 3.6,
+  "attackMs": 10,
+  "release": "AUTO",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -11,
+   "mk": -81,
+   "atk": 47,
+   "rel": 67,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Pumping",
+  "thresholdDb": -0.7,
+  "makeupDb": 3.6,
+  "attackMs": 0.1,
+  "release": "0.1",
+  "ratio": 10,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -7,
+   "mk": -81,
+   "atk": -77,
+   "rel": -66,
+   "ratio": 32,
+   "rate": 68
+  },
+  "stepError": 6.0
+ },
+ {
+  "name": "Room Mics",
+  "thresholdDb": -1.6,
+  "makeupDb": 4.5,
+  "attackMs": 0.1,
+  "release": "0.6",
+  "ratio": 10,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -17,
+   "mk": -62,
+   "atk": -77,
+   "rel": 2,
+   "ratio": 32,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Slow Attack",
+  "thresholdDb": -1.6,
+  "makeupDb": 3.9,
+  "attackMs": 3,
+  "release": "0.3",
+  "ratio": 10,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -17,
+   "mk": -75,
+   "atk": 16,
+   "rel": -34,
+   "ratio": 32,
+   "rate": 68
+  },
+  "stepError": 4.0
+ },
+ {
+  "name": "Slow Release",
+  "thresholdDb": -8.0,
+  "makeupDb": 6.4,
+  "attackMs": 30,
+  "release": "1.2",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -83,
+   "mk": -23,
+   "atk": 77,
+   "rel": 34,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 4.0
+ },
+ {
+  "name": "Smooth",
+  "thresholdDb": -3.8,
+  "makeupDb": 5.7,
+  "attackMs": 10,
+  "release": "AUTO",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -40,
+   "mk": -38,
+   "atk": 47,
+   "rel": 67,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Snap",
+  "thresholdDb": -5.2,
+  "makeupDb": 6.9,
+  "attackMs": 1,
+  "release": "0.6",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -54,
+   "mk": -12,
+   "atk": -15,
+   "rel": 2,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Snare Comp",
+  "thresholdDb": -3.5,
+  "makeupDb": 3.6,
+  "attackMs": 3,
+  "release": "1.2",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -36,
+   "mk": -81,
+   "atk": 16,
+   "rel": 34,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 4.0
+ },
+ {
+  "name": "Synth Bass",
+  "thresholdDb": -4.8,
+  "makeupDb": 4.1,
+  "attackMs": 3,
+  "release": "AUTO",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -50,
+   "mk": -71,
+   "atk": 16,
+   "rel": 67,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Synth Pad",
+  "thresholdDb": -8.8,
+  "makeupDb": 2.0,
+  "attackMs": 30,
+  "release": "1.2",
+  "ratio": 4,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -91,
+   "mk": -114,
+   "atk": 77,
+   "rel": 34,
+   "ratio": 2,
+   "rate": 68
+  },
+  "stepError": 4.0
+ },
+ {
+  "name": "Tablas",
+  "thresholdDb": -1.6,
+  "makeupDb": 5.7,
+  "attackMs": 3,
+  "release": "0.6",
+  "ratio": 2,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -17,
+   "mk": -38,
+   "atk": 16,
+   "rel": 2,
+   "ratio": -31,
+   "rate": 68
+  },
+  "stepError": 2.0
+ },
+ {
+  "name": "Techhouse",
+  "thresholdDb": -9.8,
+  "makeupDb": 6.4,
+  "attackMs": 30,
+  "release": "0.1",
+  "ratio": 2,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -102,
+   "mk": -23,
+   "atk": 77,
+   "rel": -66,
+   "ratio": -31,
+   "rate": 68
+  },
+  "stepError": 6.0
+ },
+ {
+  "name": "Twin Guitar",
+  "thresholdDb": -3.0,
+  "makeupDb": 4.3,
+  "attackMs": 3,
+  "release": "AUTO",
+  "ratio": 2,
+  "rateS": 27.0,
+  "angles": {
+   "thr": -31,
+   "mk": -67,
+   "atk": 16,
+   "rel": 67,
+   "ratio": -31,
+   "rate": 68
+  },
+  "stepError": 2.0
+ }
+]

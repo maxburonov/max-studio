@@ -42,5 +42,6 @@ if (MAXDSP_TESTS)
     add_executable(maxvocal_tests tests/test_vocalmatch.cpp)
     target_link_libraries(maxvocal_tests PRIVATE maxvocal maxdsp_catch2)
     add_executable(vocalmatch_gen tools/vocalmatch/vocalmatch_gen.cpp)
+    target_compile_definitions(maxvocal PRIVATE MAXVOCAL_RESEARCH=1)   # research switches (environment) in this build only
     target_link_libraries(vocalmatch_gen PRIVATE maxvocal)
 endif()

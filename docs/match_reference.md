@@ -207,3 +207,100 @@ The harmonic model leaves −21.4 dB of the voiced input as residual: breath and
 - **Synthetic training data.** Real singers will make cases the model has not seen. A wrong note sung by mistake
   (more than a semitone) looks like one on purpose; the user switches it by hand.
 - **Clips with processing are refused.** The clip must not be stretched, warped, looped, reversed or pitched.
+
+
+## Version 12 (2026-11-10)
+
+The user asked for the tonality and the melismas to be studied, for it to work on other songs too, in theory and in
+the spectrum, and for an independent test.
+
+**Tonality of the user's reference.** Held notes (≥ 120 ms, 188 notes, 36 s): only 7 pitch classes, C 35.5 %, Bb 19.7 %,
+C# 17.9 %, F 11.2 %, Ab 6.0 %, F# 5.6 %, Eb 3.8 % (99.7 % of the time). Every class is within 1.5 c of 12-TET; no
+modulation in any 25 s window. Version 10 put 5 notes sung "their own way" on G, A and D, notes the song never has.
+
+**The scale is learned in cents.** The degrees are the peaks of the reference's held-note time over the octave (5 c bins,
+12 c smoothing). A degree needs 1.5 % of the time, 0.25 s and two notes. Off the semitone grid (more than 25 c) it must also
+be tight and frequent: 4 %, three notes, and a spread under 30 c. On the grid, a loose cluster takes the grid's pitch. It
+is built for any mode, including degrees between the semitones (a maqom's neutral third; Catch2 test with a Rast-like
+scale); measured so far on 12-TET material and simulated quarter tones only. The
+tuning comes from note centres, the second pass only from notes near the grid. An own note goes to a degree within 35 c,
+else to its semitone when the singer is within 30 c of it, else to the nearest degree. If the reference has less than 8 s
+of held notes, the key profile stays.
+
+**Melismas of the user's reference** (pitch moving > 60 c per 100 ms, ≥ 150 ms): 116 places, 56 % of the sung time; median
+0.32 s, extent median 407 c (75 % over 250 c), about 11 notes a second; 42 trills, 26 turns, 14 runs down, 2 up, 32 single
+steps.
+
+**Changes for the melismas.**
+- A long reference note whose middle moves more than 150 c (5th to 95th percentile) is a trill, not vibrato, so it is now
+  an ornament. Version 10 covered 57 % of the melisma frames.
+- The nola reaches 6 semitones (it was 2.5).
+- The smoothing is 12 ms (it was 25).
+- The ornament's target now follows the time alignment. Before, a pitch DTW against the vocal's own curve was pulled toward
+  the vocal's wrong shape. Self-test diagnosis: the render followed its target to 1.6 c, but the target was 15 c off.
+- The pitch refinement of the alignment is pulled harder toward the first alignment (1.0, was 0.3), for the same reason.
+
+**Self-test with known answers.** Tool: `vocalmatch_gen selftest`. One voice makes both takes, 60 s each.
+- The reference is the voice moved to another key or tuning, in some cases with one degree raised a quarter tone.
+- The vocal is that reference with known mistakes: 55 % of the notes detuned by 15–60 c, 8 % wrong by 70–140 c, and the
+  melismas flattened by 60 %.
+- Both takes are made by the WORLD engine, not the engine that repairs them.
+- The repair is compared with the reference in pitch and in spectrum (`tools/vocalmatch/spectral.py`).
+- Cases:
+  - A: the user's reference voice; B: the user's vocal.
+  - Transposed by −470, +330 or +700 c, so the tuning is also 30 c off A440.
+  - A5, A6 and B4 have a quarter-tone degree.
+
+| Case | Vocal: held / melisma | v10 | v11 | v12 | v12 timbre distance (vocal / v10 / v12, dB) |
+|---|---|---|---|---|---|
+| A1 0 c | 34.4 / 36.9 c | 3.3 / 17.7 | 3.4 / 14.0 | 2.0 / 6.1 | 5.11 / 4.07 / 3.71 |
+| A2 −470 c | 22.9 / 32.7 | 3.3 / 16.0 | 2.9 / 13.8 | 2.7 / 9.3 | 2.27 / 2.16 / 1.90 |
+| A3 +330 c | 30.0 / 33.0 | 3.2 / 16.2 | 3.1 / 13.7 | 2.3 / 9.0 | 3.87 / 3.43 / 3.09 |
+| A4 +700 c | 30.7 / 34.2 | 3.0 / 15.1 | 2.6 / 13.0 | 2.4 / 8.2 | 3.98 / 3.77 / 3.48 |
+| A5 quarter tone | 33.2 / 33.7 | 4.2 / 14.5 | 3.7 / 12.1 | 2.5 / 5.2 | 4.60 / 4.07 / 3.62 |
+| A6 −230 c, quarter tone | 39.6 / 37.4 | 3.1 / 14.5 | 3.3 / 13.1 | 2.8 / 9.2 | 2.97 / 2.36 / 2.16 |
+| B1 0 c | 39.9 / 39.1 | 3.8 / 22.3 | 2.7 / 18.7 | 1.5 / 6.7 | 4.92 / 3.59 / 3.29 |
+| B2 +330 c | 35.8 / 38.3 | 2.9 / 20.7 | 2.6 / 16.5 | 2.1 / 11.7 | 4.01 / 3.12 / 2.89 |
+| B3 −470 c | 24.3 / 37.2 | 3.0 / 19.9 | 2.6 / 17.7 | 2.0 / 11.8 | 2.50 / 1.98 / 1.73 |
+| B4 quarter tone | 33.5 / 37.3 | 3.3 / 22.4 | 2.3 / 16.9 | 1.9 / 8.4 | 4.46 / 3.42 / 3.01 |
+
+How the table was measured:
+- Held notes: 200 ms averages in the middle 60 % of notes ≥ 0.3 s, median against the truth.
+- Melismas: every frame where the truth moves > 60 c per 100 ms, median against the truth. Tracker octave slips are not
+  counted.
+- Timbre distance: the median RMS difference of 40 mel-band levels, 100 Hz–12 kHz, on voiced frames. The independent
+  test showed the gain is in the bands under 1 kHz, which are narrower than the harmonic spacing - so it mostly measures
+  pitch, not timbre. From 2 kHz up the repair is no closer than the vocal (2.42 -> 2.29 dB; another case 1.38 -> 1.59 dB).
+- The engine's own colour (repaired minus vocal, per band 100 Hz–12 kHz) stays within ±0.31 dB in every case.
+- Learned degrees: A6 found the raised degree at 619 c (grid 570 / 670) and B-cases with the less exact singer as reference
+  still found 6–7 degrees. One extra degree appeared in B3 (651 c): a note that singer holds.
+
+**The user's song (same tracker, same alignment, the render's pitch against the lined-up reference).**
+
+| Measure | v10 | v12 |
+|---|---|---|
+| Melisma frames, median | 11.6 c | 5.0 c |
+| Melisma frames over 50 c | 12.0 % | 8.3 % |
+| Same with ±30 ms tolerance, median / over 50 c | 4.2 c / 4.1 % | 2.8 c / 3.4 % |
+| Held notes, 200 ms averages, median / over 20 c | 4.4 c / 8.8 % | 3.0 c / 5.9 % |
+| New impulses vs the input | 2.3 per minute | 2.1 per minute |
+
+The v12 alignment differs slightly from v10's, so the "input" line of the song measure moved too (melisma input median
+16.5 → 21.6 c). The self-test is the fairer comparison: its truth does not depend on the alignment.
+
+**Independent test (a separate agent that had not seen the work; 2026-11-10).**
+- All Catch2 tests passed. With its own cases (other seeds, excerpts, transpositions +150 / -800 / -620 c, a quarter tone
+  on F and on C#) v12 was better than v10 on held notes and melismas in every case, and the raised degree was learned.
+  It checked the tool's numbers with its own YIN tracker and script: they agree (melismas 11.9 -> 3.0 c, 10.5 -> 3.7 c).
+- An octave apart, a 12 s reference (falls back to the key profile), a silent or 2 s reference: no crash, sensible results.
+- The song's melisma number depends on the alignment it is measured on: on v10's line v12 is 9.2 c / 9.9 % over 50 c
+  (v10 11.5 c / 11.8 %), on v12's own line 4.9 c / 8.1 %. Held notes by its measure: 1.6 c for both.
+- Two risks it found, fixed and covered by a Catch2 test:
+  1. A note sung its own way could be moved to a far degree of a sparse scale (pentatonic: 140 c). Now never more than
+     100 c to a degree, else its own semitone.
+  2. The tuning recomputed from note centres could flip by a semitone for a short reference near +-50 c while the key
+     was found on the other tuning. Now the note-centre tuning is used only with a learned scale.
+- The research switches (environment variables) now exist only in the research build (MAXVOCAL_RESEARCH); the app uses
+  the measured defaults.
+- Open: the note model was trained when "in key" meant the 12-TET scale; with a learned 12-TET scale both mean the same,
+  for other scales the model has not been retrained.

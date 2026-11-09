@@ -5,6 +5,7 @@
 #include <catch_amalgamated.hpp>
 #include "maxdsp/CompModel.h"
 #include <cmath>
+#include <string>
 #include <vector>
 
 using maxdsp::CompModel;
@@ -82,4 +83,18 @@ TEST_CASE ("CompModel reset clears the filter memory", "[compmodel]")
     cm.process (ch, 2, 4800);
     float pk = 0; for (float v : L) pk = std::max (pk, std::abs (v));
     CHECK (pk < 1.0e-6f);
+}
+
+#include "maxdsp/ATypePresets.h"
+TEST_CASE ("A-Type presets: 105 read from the reference's panel, the Default as the plug-in's own default")
+{
+    const auto& ps = maxdsp::atypePresets();
+    CHECK (ps.size() == 105);
+    for (auto& p : ps) { CHECK (p.mode >= 0); CHECK (p.mode <= 4); CHECK (p.amountPct >= 0); CHECK (p.amountPct <= 100); CHECK (p.xoverLoHz < p.xoverMidHz); CHECK (p.xoverMidHz < p.xoverHiHz); }
+    const maxdsp::ATypePreset* d = nullptr;
+    for (auto& p : ps) if (std::string (p.name) == "Default") d = &p;
+    REQUIRE (d != nullptr);
+    CHECK (d->mode == 0); CHECK (d->amountPct == Catch::Approx (29.0).margin (1.5)); CHECK (d->mixPct == Catch::Approx (100.0).margin (1.0));
+    CHECK (d->xoverLoHz == Catch::Approx (80).margin (3)); CHECK (d->xoverMidHz == Catch::Approx (3000).margin (90)); CHECK (d->xoverHiHz == Catch::Approx (9400).margin (300));
+    CHECK (d->headroomDbu == 16); CHECK (d->scLink == 1); CHECK (d->autoCal == 1); CHECK (d->compress == 0);
 }

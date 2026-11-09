@@ -10,6 +10,20 @@
 #include <numeric>
 #include "pocketfft_hdronly.h"
 
+namespace
+{
+    // research switches (environment variables) exist only in the research build (maxdsp/CMakeLists.txt defines
+    // MAXVOCAL_RESEARCH for the tools); the app always uses the measured defaults
+    const char* researchEnv (const char* name)
+    {
+#ifdef MAXVOCAL_RESEARCH
+        return std::getenv (name);
+#else
+        (void) name; return nullptr;
+#endif
+    }
+}
+
 namespace maxdsp::vocal
 {
     namespace
@@ -116,7 +130,7 @@ namespace maxdsp::vocal
         CostWeights costWeights()
         {
             CostWeights w;
-            if (const char* e = std::getenv ("MAXVOCAL_ALIGN_W"))        // research only
+            if (const char* e = researchEnv ("MAXVOCAL_ALIGN_W"))        // research only
                 std::sscanf (e, "%lf,%lf,%lf,%lf,%lf", &w.cep, &w.onset, &w.voicing, &w.pitchClass, &w.move);
             return w;
         }
@@ -252,14 +266,37 @@ namespace maxdsp::vocal
             return a.refFrameOfUser[(size_t) std::clamp (k, 0, (int) a.refFrameOfUser.size() - 1)];
         }
 
-        int nearestScaleCents (const MatchAnalysis& a, double cents)
+        // the nearest degree of the song's scale (cents): the learned degrees, else the key's notes on the tuning
+        double nearestScaleCents (const MatchAnalysis& a, double cents)
         {
-            const double x = (cents - a.tuningCents) / 100.0;
-            const int c0 = (int) std::lround (x);
-            int best = c0; double bd = 1e9;
+            double best = cents, bd = 1e18;
+            if (a.scaleLearned && ! a.degrees.empty())
+            {
+                const double oct = std::floor (cents / 1200.0) * 1200.0;
+                for (int o = -1; o <= 1; ++o)
+                    for (double d : a.degrees)
+                        if (const double c = oct + o * 1200.0 + d; std::abs (c - cents) < bd) { bd = std::abs (c - cents); best = c; }
+                return best;
+            }
+            const int c0 = (int) std::lround ((cents - a.tuningCents) / 100.0);
             for (int k = c0 - 2; k <= c0 + 2; ++k)
-                if (a.scale[(size_t) (((k % 12) + 12) % 12)] && std::abs (k - x) < bd) { bd = std::abs (k - x); best = k; }
-            return best;
+                if (a.scale[(size_t) (((k % 12) + 12) % 12)])
+                    if (const double c = k * 100.0 + a.tuningCents; std::abs (c - cents) < bd) { bd = std::abs (c - cents); best = c; }
+            return bd < 1e17 ? best : std::lround ((cents - a.tuningCents) / 100.0) * 100.0 + a.tuningCents;
+        }
+
+        // a note sung its own way, put in tune: the song's degree when one is within 35 c; else its semitone when the
+        // singer is clearly on it (within 30 c: a chromatic note meant as one); else the nearest degree (measured on the
+        // user's song, 2026-11-10: v10 put 5 kept notes on G / A / D, notes the song never has)
+        double ownTargetCents (const MatchAnalysis& a, double cents)
+        {
+            const double deg = nearestScaleCents (a, cents);
+            if (std::abs (deg - cents) <= 35.0) return deg;
+            const double semi = std::lround ((cents - a.tuningCents) / 100.0) * 100.0 + a.tuningCents;
+            if (std::abs (semi - cents) <= 30.0) return semi;
+            // never moved further than a semitone to reach a degree (a sparse scale - pentatonic - has gaps of 300 c;
+            // found by the independent test, 2026-11-10): else its own semitone
+            return std::abs (deg - cents) <= 100.0 ? deg : semi;
         }
     }
 
@@ -376,7 +413,8 @@ namespace maxdsp::vocal
         {
             const double x = (n.userCents - a.tuningCents) / 100.0;
             const int pc = (((int) std::lround (x) % 12) + 12) % 12;
-            f.v[6] = (a.scale[(size_t) pc] && std::abs (x - std::round (x)) < 0.3) ? 1.0 : 0.0;
+            f.v[6] = a.scaleLearned ? (std::abs (nearestScaleCents (a, n.userCents) - n.userCents) < 30.0 ? 1.0 : 0.0)
+                                    : ((a.scale[(size_t) pc] && std::abs (x - std::round (x)) < 0.3) ? 1.0 : 0.0);
         }
         f.v[7] = clip (n.refNotes - 1.0, 4.0);
         f.v[8] = clip (n.note.end - n.note.start, 2.0);
@@ -519,7 +557,8 @@ namespace maxdsp::vocal
                             // a whole-octave slip of either tracker costs little more than a semitone
                             const double d = std::abs (std::remainder (u - r, 1200.0));
                             const double first = std::abs ((r0 + j) - refFrameAt (a, s0 + i)) / band;   // stay near the first alignment
-                            return std::min (3.0, d / 100.0) + std::min (2.0, std::abs (slope (uf, s0 + i) - slope (rf, r0 + j)) / 60.0) + 0.3 * first;
+                            static const double pull = researchEnv ("VM_REFINE_PULL") ? std::atof (researchEnv ("VM_REFINE_PULL")) : 1.0;   // 1.0: measured (self-test with known answers + the user's song), 0.3 before
+                            return std::min (3.0, d / 100.0) + std::min (2.0, std::abs (slope (uf, s0 + i) - slope (rf, r0 + j)) / 60.0) + pull * first;
                         };
                         std::vector<int> lo ((size_t) len), hi ((size_t) len);
                         for (int i = 0; i < len; ++i)
@@ -567,7 +606,20 @@ namespace maxdsp::vocal
                 const int edge = (int) std::lround (0.06 / hop);
                 for (auto& rn : splitNotes (a.ref))
                     if (rn.end - rn.start >= 0.25)
+                    {
+                        // a trill or a turn on a long note is an ornament, vibrato is not: the note's middle moving more
+                        // than 150 c (5th..95th percentile) is a trill (measured on the user's song: 42 of its 116
+                        // melismas are trills, many on long notes that the earlier rule left out)
+                        std::vector<double> mid;
+                        for (int k = rn.firstFrame + edge; k <= rn.lastFrame - edge && k < (int) a.ref.frames.size(); ++k)
+                            if (a.ref.frames[(size_t) k].voiced) mid.push_back (a.ref.frames[(size_t) k].cents);
+                        if (mid.size() >= 8)
+                        {
+                            std::sort (mid.begin(), mid.end());
+                            if (mid[mid.size() * 95 / 100] - mid[mid.size() * 5 / 100] > 150.0) continue;
+                        }
                         for (int k = rn.firstFrame + edge; k <= rn.lastFrame - edge && k < (int) held.size(); ++k) held[(size_t) k] = 1;
+                    }
             }
             std::vector<char> moving ((size_t) n, 0);
             for (int k = w; k + w < n; ++k)
@@ -626,7 +678,11 @@ namespace maxdsp::vocal
                     lo[(size_t) i] = std::min (lo[(size_t) i], hi[(size_t) i - 1] + 1);
                     lo[(size_t) i] = std::min (lo[(size_t) i], hi[(size_t) i]);
                 }
-                auto path = bandDtw (len, lo, hi, cost, nullptr);
+                static const int ornAlign = researchEnv ("VM_ORN_ALIGN") ? std::atoi (researchEnv ("VM_ORN_ALIGN")) : 0;   // 0: the ornament follows the alignment, not the vocal's (wrong) shape - measured; 1 = the old pitch DTW
+                std::vector<double> path;
+                if (ornAlign == 0)
+                    for (int i = 0; i < len; ++i) path.push_back (refFrameAt (a, s0 + i) - r0);
+                else path = bandDtw (len, lo, hi, cost, nullptr);
                 if ((int) path.size() != len) continue;
                 std::vector<double> target ((size_t) len, 0.0);
                 std::vector<double> diff;
@@ -696,9 +752,93 @@ namespace maxdsp::vocal
             static const int majSteps[7] = { 0, 2, 4, 5, 7, 9, 11 }, minSteps[7] = { 0, 2, 3, 5, 7, 8, 10 };
             a.scale.fill (false);
             for (int s : (a.keyMinor ? minSteps : majSteps)) a.scale[(size_t) ((a.keyRoot + s) % 12)] = true;
+
+            // the song's own scale, learned from the reference's held notes (>= 120 ms): its degrees in cents over the octave,
+            // not 12 fixed classes, so any mode works - major / minor, Phrygian or Hijaz colours, borrowed notes, and
+            // degrees between the semitones (a maqom's neutral second / third). Measured on the user's song: 7 degrees,
+            // 99.7 % of the time, each within 1.5 c of 12-TET. Needs 8 s of held notes, else the key profile above stays.
+            const auto held = splitNotes (a.ref);
+            std::vector<std::pair<double, double>> hn;          // (centre, seconds)
+            double total = 0;
+            for (auto& rn : held) if (rn.end - rn.start >= 0.12) { hn.push_back ({ rn.centreCents, rn.end - rn.start }); total += rn.end - rn.start; }
+            // tuning from note centres (not slides), twice: the second time only notes near the first grid, so a
+            // degree between the semitones does not pull it
+            auto circ = [&] (double centre0, bool near) {
+                double x = 0, y = 0;
+                for (auto [c, d] : hn)
+                {
+                    const double off = std::remainder (c - centre0, 100.0);
+                    if (near && std::abs (off) > 25.0) continue;
+                    const double ph = 2 * pi * c / 100.0; x += d * std::cos (ph); y += d * std::sin (ph);
+                }
+                return (x == 0 && y == 0) ? centre0 : std::atan2 (y, x) / (2 * pi) * 100.0;
+            };
+            const double keyTuning = a.tuningCents;      // the key above was found on this tuning
+            if (! hn.empty()) { a.tuningCents = circ (0.0, false); a.tuningCents = circ (a.tuningCents, true); }
+            a.degrees.clear();
+            a.scaleLearned = false;
+            if (total >= 8.0)
+            {
+                // held time over the octave in 5 c bins, smoothed (12 c), peaks with >= 1.5 % of the time within +-40 c,
+                // at least 60 c apart; each degree = the time-weighted circular mean of the notes within 40 c
+                const int nb = 240;
+                std::vector<double> h ((size_t) nb, 0.0), hs ((size_t) nb, 0.0);
+                for (auto [c, d] : hn) h[(size_t) (((int) std::floor (std::fmod (std::fmod (c, 1200.0) + 1200.0, 1200.0) / 5.0)) % nb)] += d;
+                for (int i = 0; i < nb; ++i)
+                    for (int j = -7; j <= 7; ++j) hs[(size_t) i] += h[(size_t) ((i + j + nb) % nb)] * std::exp (-0.5 * (j * 5.0 / 12.0) * (j * 5.0 / 12.0));
+                std::vector<std::pair<double, double>> peaks;   // (weight, cents)
+                for (int i = 0; i < nb; ++i)
+                {
+                    if (hs[(size_t) i] < hs[(size_t) ((i + 1) % nb)] || hs[(size_t) i] < hs[(size_t) ((i - 1 + nb) % nb)]) continue;
+                    const double c0 = i * 5.0 + 2.5;
+                    // the degree = the time-weighted median of the notes within 40 c (a few flat notes do not pull it);
+                    // it needs 1.5 % of the held time, at least 0.25 s and two notes (one passing note is not a degree)
+                    double w = 0; int cnt = 0;
+                    std::vector<std::pair<double, double>> near;
+                    for (auto [c, d] : hn)
+                    {
+                        const double off = std::remainder (c - c0, 1200.0);
+                        if (std::abs (off) > 40.0) continue;
+                        w += d; ++cnt; near.push_back ({ off, d });
+                    }
+                    if (w < std::max (0.015 * total, 0.25) || cnt < 2) continue;
+                    std::sort (near.begin(), near.end());
+                    auto quant = [&] (double q) { double acc = 0; for (auto [off, d] : near) { acc += d; if (acc >= q * w) return off; } return near.back().first; };
+                    const double med = quant (0.5), spread = quant (0.75) - quant (0.25);
+                    double deg = std::fmod (c0 + med + 1200.0, 1200.0);
+                    // off the semitone grid (more than 25 c): a real degree between the semitones is sung tightly and
+                    // often; a loose cluster there is a sloppy singer, not a degree. On the grid: a loose cluster is the
+                    // grid's note (an imprecise reference does not move the targets); a tight one keeps its intonation.
+                    const double offGrid = std::remainder (deg - a.tuningCents, 100.0);
+                    if (std::abs (offGrid) > 25.0)
+                    {
+                        if (w < 0.04 * total || cnt < 3 || spread > 30.0) continue;
+                    }
+                    else if (spread > 20.0) deg = std::fmod (deg - offGrid + 1200.0, 1200.0);
+                    peaks.push_back ({ w, deg });
+                }
+                std::sort (peaks.begin(), peaks.end(), [] (auto& p, auto& q) { return p.first > q.first; });
+                for (auto [w, c] : peaks)
+                {
+                    bool close = false;
+                    for (double d : a.degrees) if (std::abs (std::remainder (d - c, 1200.0)) < 60.0) close = true;
+                    if (! close) a.degrees.push_back (c);
+                }
+                std::sort (a.degrees.begin(), a.degrees.end());
+                if (a.degrees.size() >= 5)
+                {
+                    a.scaleLearned = true;
+                    a.scale.fill (false);
+                    for (double d : a.degrees) a.scale[(size_t) (((int) std::lround ((d - a.tuningCents) / 100.0) % 12 + 12) % 12)] = true;
+                }
+                else a.degrees.clear();
+            }
+            // without a learned scale the key's notes stay on the tuning the key was found on (a reference with few
+            // held notes near +-50 c could flip the tuning by a semitone - found by the independent test)
+            if (! a.scaleLearned) a.tuningCents = keyTuning;
         }
 
-        refineByPitch (a);
+        if (! researchEnv ("VM_NOREFINE")) refineByPitch (a);   // (research switch)
 
         // the notes and what the reference sings over each one
         const auto refNotes = splitNotes (a.ref);
@@ -732,8 +872,8 @@ namespace maxdsp::vocal
             m.refCents = rc.empty() ? m.userCents : median (rc);
             for (auto& rn : refNotes)
                 if (rn.lastFrame >= rlo && rn.firstFrame <= rhi) ++m.refNotes;
-            m.harmonyCents = nearestScaleCents (a, m.userCents) * 100.0 + a.tuningCents;
-            m.ownCents = std::round ((m.userCents - a.tuningCents) / 100.0) * 100.0 + a.tuningCents;
+            m.harmonyCents = nearestScaleCents (a, m.userCents);
+            m.ownCents = ownTargetCents (a, m.userCents);
             a.notes.push_back (m);
         }
         for (int i = 0; i < (int) a.notes.size(); ++i)
@@ -876,19 +1016,20 @@ namespace maxdsp::vocal
             }
             e.shiftCents[k] = sum / std::max (1, c);
         }
-        // Nola: in the reference's ornaments the shape is taken over. The slow part of the vocal's curve (25 ms average)
-        // goes onto the reference's (25 ms average), so the voice's own fine movement stays on top; 30 ms fades at the
+        // Nola: in the reference's ornaments the shape is taken over. The slow part of the vocal's curve (12 ms average)
+        // goes onto the reference's (12 ms average), so the voice's own fine movement stays on top; 30 ms fades at the
         // edges; never more than 2.5 semitones; notes kept by hand are left alone
         if (s.nola > 0.0 && ! a.ornamentSpans.empty())
         {
-            static const bool heldNotesAsNotes = std::getenv ("VM_HELD") != nullptr;      // (research switch)
+            static const bool heldNotesAsNotes = researchEnv ("VM_HELD") != nullptr;      // (research switch)
             std::vector<double> uc (n, 0.0), tc (n, 0.0);
             for (size_t k = 0; k < n; ++k)
             {
                 uc[k] = clean[k];
                 if (! std::isnan (a.ornament[k])) tc[k] = a.ornament[k];
             }
-            const int h5 = std::max (1, (int) std::lround (0.0125 / e.hopSeconds));
+            static const double boxMs = researchEnv ("VM_NOLA_BOX") ? std::atof (researchEnv ("VM_NOLA_BOX")) : 12.0;   // 12 ms: measured best on the user's song (25 ms before)
+            const int h5 = std::max (1, (int) std::lround (boxMs * 0.0005 / e.hopSeconds));
             const auto us = boxSmooth (uc, h5), ts = boxSmooth (tc, h5);
             // left to the note-based tuning: kept notes, and a note the ornament only touches (under half of
             // it - a held note next to a turn stays a held note, measured on the user's song)
@@ -909,20 +1050,22 @@ namespace maxdsp::vocal
                 for (int k = s0; k <= e0 && k < (int) n; ++k)
                 {
                     if (byHand[(size_t) k] || us[(size_t) k] <= 0 || ts[(size_t) k] <= 0) continue;
-                    const double want = std::clamp (ts[(size_t) k] - us[(size_t) k], -250.0, 250.0);
+                    const double want = std::clamp (ts[(size_t) k] - us[(size_t) k], -600.0, 600.0);
                     const double wgt = s.nola * std::min ({ 1.0, (k - s0 + 1) / (double) ramp, (e0 - k + 1) / (double) ramp });
                     e.shiftCents[(size_t) k] = (1.0 - wgt) * e.shiftCents[(size_t) k] + wgt * want;
                 }
         }
         // the shift never changes faster than 15 c per 5 ms (300 c in 100 ms - faster than any sung turn's correction):
         // a step in the shift is heard as a click
+        static const double slewOrn = researchEnv ("VM_SLEW") ? std::atof (researchEnv ("VM_SLEW")) : 15.0;   // (research switch)
         for (int pass = 0; pass < 2; ++pass)
         {
             const long from = pass == 0 ? 1 : (long) n - 2, to = pass == 0 ? (long) n : -1, dir = pass == 0 ? 1 : -1;
             for (long k = from; k != to; k += dir)
             {
                 const double prev = e.shiftCents[(size_t) (k - dir)];
-                e.shiftCents[(size_t) k] = std::clamp (e.shiftCents[(size_t) k], prev - 15.0, prev + 15.0);
+                const double lim = (k < (long) a.ornament.size() && ! std::isnan (a.ornament[(size_t) k])) ? slewOrn : 15.0;
+                e.shiftCents[(size_t) k] = std::clamp (e.shiftCents[(size_t) k], prev - lim, prev + lim);
             }
         }
         e.formantCents.assign (n, 0.0);

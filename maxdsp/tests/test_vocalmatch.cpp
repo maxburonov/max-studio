@@ -179,3 +179,57 @@ TEST_CASE ("match: timing - late note starts move to the reference's, the length
     s.timing = 1;                              // gentle: about half way
     for (auto& an : matchTiming (a, s, vs.durationSeconds())) CHECK (std::abs (an.to - an.from) <= std::abs (an.refStart - an.from) * 0.5 + 1e-6);
 }
+
+TEST_CASE ("match: the song's scale is learned in cents - a quarter-tone degree (a Rast-like mode) is kept")
+{
+    // C D E-half-flat F G A Bb: the third sits 350 c above C, between the semitones
+    static const double deg[] = { 0, 200, 350, 500, 700, 900, 1000 };
+    static const int order[] = { 0, 1, 2, 3, 4, 3, 2, 1, 0, 2, 4, 5, 6, 5, 4, 2, 3, 2, 1, 0, 4, 2, 1, 0 };
+    SynthScore r, v; r.seed = 3; v.seed = 4; v.formantShift = 1.08;
+    double t = 0.3;
+    for (int i : order)
+    {
+        SynthNote n; n.start = t; n.duration = 0.45; n.cents = 6000.0 + deg[i]; n.vowel = i % 5;
+        r.notes.push_back (n);
+        SynthNote m = n; m.cents += (i == 2 ? -25.0 : 10.0);       // the vocal sings the neutral third a little low
+        v.notes.push_back (m);
+        t += 0.55;
+    }
+    const auto a = analyseMatch (synthesize (v), synthesize (r));
+    REQUIRE (a.scaleLearned);
+    bool neutral = false, semitoneThird = false;
+    for (double d : a.degrees)
+    {
+        if (std::abs (std::remainder (d - 350.0, 1200.0)) < 12.0) neutral = true;
+        if (std::abs (std::remainder (d - 300.0, 1200.0)) < 12.0 || std::abs (std::remainder (d - 400.0, 1200.0)) < 12.0) semitoneThird = true;
+    }
+    CHECK (neutral);
+    CHECK_FALSE (semitoneThird);
+    // a note of the vocal on the neutral third goes to it, not to a semitone
+    for (auto& n : a.notes)
+        if (std::abs (std::remainder (n.userCents - 6325.0, 1200.0)) < 15.0)
+        {
+            CHECK (std::abs (n.harmonyCents - 6350.0) < 12.0);
+            CHECK (std::abs (n.ownCents - 6350.0) < 12.0);
+        }
+}
+
+TEST_CASE ("match: a note sung its own way is never moved more than a semitone to reach a degree of a sparse scale")
+{
+    // a pentatonic reference (C D E G A); the vocal holds F# + 40 c between E and G, on purpose
+    static const double deg[] = { 0, 200, 400, 700, 900 };
+    static const int order[] = { 0, 1, 2, 3, 4, 3, 2, 1, 0, 2, 4, 3, 1, 0, 2, 3, 4, 2, 1, 0 };
+    SynthScore r, v; r.seed = 3; v.seed = 4; v.formantShift = 1.08;
+    double t = 0.3;
+    for (int k = 0; k < 20; ++k)
+    {
+        const int i = order[k];
+        SynthNote n; n.start = t; n.duration = 0.45; n.cents = 6000.0 + deg[i]; n.vowel = i % 5;
+        r.notes.push_back (n);
+        SynthNote m = n; if (k == 10) m.cents = 6640.0;
+        v.notes.push_back (m);
+        t += 0.55;
+    }
+    const auto a = analyseMatch (synthesize (v), synthesize (r));
+    for (auto& n : a.notes) CHECK (std::abs (n.ownCents - n.userCents) <= 100.0);
+}

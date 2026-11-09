@@ -1,0 +1,123 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><link rel="stylesheet" href="mock_common.css">
+<style>
+.page { padding:26px 30px 36px; width:1600px; position:relative; }
+.win { width:1240px; }
+.tbw { height:34px; display:flex; align-items:center; padding:0 0 0 12px; background:#1e1e22; border-bottom:1px solid var(--line); font-weight:700; font-size:12px; color:var(--t2); }
+.tbw .logo { width:16px; height:16px; border-radius:4px; background:linear-gradient(135deg,var(--pink),var(--blue)); margin-right:8px; }
+.tbw .tt { flex:1; }
+.tbw .wc { width:46px; height:34px; display:flex; align-items:center; justify-content:center; color:var(--t2); font-size:13px; }
+.tbw .wc.x:hover { background:#e81123; }
+.top { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); background:#19191c; }
+.top .path { flex:1; background:var(--bg0); border:1px solid var(--bg4); border-radius:7px; padding:6px 10px; color:var(--t2); font-weight:600; }
+.top .path b { color:var(--text); }
+.grid { display:grid; grid-template-columns:330px 1fr 330px; height:600px; }
+.col { border-right:1px solid var(--line); padding:12px; overflow:hidden; }
+.col:last-child { border-right:none; }
+.h { color:var(--t3); font-weight:800; font-size:9.5px; letter-spacing:.7px; margin:2px 0 8px; display:flex; justify-content:space-between; }
+.search { background:var(--bg0); border:1px solid var(--bg4); border-radius:7px; padding:6px 10px; color:var(--t3); margin-bottom:8px; }
+.flt { margin-bottom:8px; }
+.pl { border-radius:8px; padding:7px 9px; display:grid; grid-template-columns:16px 1fr auto; gap:8px; align-items:center; margin-bottom:3px; }
+.pl.on { background:#1f2a44; }
+.cb { width:14px; height:14px; border-radius:4px; border:1.5px solid var(--bg4); }
+.cb.on { background:var(--blue); border-color:var(--blue); position:relative; }
+.cb.on::after { content:""; position:absolute; left:3.5px; top:0.5px; width:4px; height:8px; border:solid #fff; border-width:0 2px 2px 0; transform:rotate(45deg); }
+.pl b { font-size:12px; display:block; } .pl span { color:var(--t3); font-size:10.5px; }
+.tag { font-size:9.5px; font-weight:800; padding:2px 6px; border-radius:5px; background:var(--bg3); color:var(--t2); }
+.tag.dsp { background:rgba(255,46,196,.18); color:#ff7ad9; }
+.cards { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+.card { background:var(--bg2); border-radius:10px; padding:9px 11px; display:grid; grid-template-columns:1fr auto; gap:2px 8px; }
+.card b { font-size:12.5px; } .card p { grid-column:1/3; margin:0; color:var(--t3); font-size:10.5px; line-height:1.35; }
+.card .ic { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; vertical-align:1px; }
+.card.wide { grid-column:1/3; }
+.sub { grid-column:1/3; display:flex; gap:6px; flex-wrap:wrap; margin-top:5px; }
+.sub .chip { margin:0; font-size:10px; padding:3px 8px; }
+.opts { display:grid; grid-template-columns:1fr 1fr 1fr; gap:9px; margin-top:10px; }
+.o { background:var(--bg2); border-radius:10px; padding:8px 11px; } .o small { color:var(--t3); font-weight:800; font-size:9px; letter-spacing:.6px; display:block; margin-bottom:4px; }
+.o .sel { min-width:0; width:100%; padding:5px 9px; font-size:11.5px; }
+.q { background:var(--bg2); border-radius:10px; padding:9px 11px; margin-bottom:8px; }
+.q b { font-size:12px; } .q span { color:var(--t3); font-size:10.5px; float:right; }
+.bar { height:5px; border-radius:3px; background:var(--bg4); margin:7px 0 5px; overflow:hidden; } .bar i { display:block; height:100%; background:var(--green); border-radius:3px; }
+.q small { color:var(--t3); font-size:10.5px; display:block; line-height:1.4; }
+.q.run .bar i { background:var(--blue); }
+.thumbs { display:grid; grid-template-columns:repeat(4,1fr); gap:5px; margin-top:6px; }
+.thumbs i { display:block; height:34px; border-radius:4px; background:linear-gradient(160deg,#55565a,#2a2a2e); border:1px solid #3a3a40; }
+.foot { display:flex; align-items:center; gap:10px; padding:11px 14px; border-top:1px solid var(--line); background:#18181b; }
+.stat { color:var(--t2); font-size:11.5px; flex:1; } .stat b { color:var(--text); }
+.btn.big { padding:9px 18px; font-size:13px; }
+.btn.go { background:var(--green); color:#062; color:#fff; }
+.notes { position:absolute; left:1300px; top:84px; width:280px; }
+.n2 { background:#fff; color:#111; border-radius:8px; padding:9px 11px; margin-bottom:11px; font-size:11.5px; line-height:1.4; font-weight:600; }
+.n2 b { color:var(--pink); margin-right:4px; }
+</style></head><body><div class="page">
+<p class="title">Max Plugin Lab - Windows ilova (maket)</p>
+<p class="cap">Alohida dastur: tanlangan pluginlarni o'lchaydi va Max Studio modellari uchun kerak bo'lgan hamma narsani bitta papkaga yig'adi (presetlari bilan). Windows (VST3) va macOS (VST3 / AU).</p>
+<div class="win">
+ <div class="tbw"><span class="logo"></span><span class="tt">Max Plugin Lab</span><span class="wc">&#8212;</span><span class="wc">&#9744;</span><span class="wc x">&#10005;</span></div>
+ <div class="top">
+  <span class="btn ghost">Rescan plugins</span>
+  <span class="path">Save to &nbsp;<b>D:\Max Studio\Plugin Lab</b></span>
+  <span class="btn ghost">Change&hellip;</span>
+  <span class="sel" style="min-width:150px">Interface: ASIO &middot; 48 kHz</span>
+ </div>
+ <div class="grid">
+  <div class="col">
+   <div class="h"><span>PLUGINS &middot; 214 found</span><span>3 selected</span></div>
+   <div class="search">&#128269;&nbsp; Search name or maker</div>
+   <div class="flt"><span class="chip on">All</span><span class="chip">Dynamics</span><span class="chip">EQ</span><span class="chip">Saturation</span><span class="chip">Reverb</span></div>
+   <div class="pl on"><span class="cb on"></span><div><b>A-Type Multiband Enhancer</b><span>Universal Audio &middot; VST3 &middot; 21 params &middot; 105 presets</span></div><span class="tag dsp">DSP</span></div>
+   <div class="pl on"><span class="cb on"></span><div><b>SSL G Bus Compressor Legacy</b><span>Universal Audio &middot; VST3 &middot; 10 params &middot; 32 presets</span></div><span class="tag dsp">DSP</span></div>
+   <div class="pl on"><span class="cb on"></span><div><b>LA-2A Gray</b><span>Universal Audio &middot; VST3 &middot; 6 params &middot; 18 presets</span></div><span class="tag">native</span></div>
+   <div class="pl"><span class="cb"></span><div><b>1176 Rev A</b><span>Universal Audio &middot; VST3 &middot; 9 params &middot; 24 presets</span></div><span class="tag">native</span></div>
+   <div class="pl"><span class="cb"></span><div><b>Pro-Q 3</b><span>FabFilter &middot; VST3 &middot; 377 params &middot; 140 presets</span></div><span class="tag">native</span></div>
+   <div class="pl"><span class="cb"></span><div><b>Ampex ATR-102</b><span>Universal Audio &middot; VST3 &middot; 31 params</span></div><span class="tag dsp">DSP</span></div>
+   <div class="pl"><span class="cb"></span><div><b>Decapitator</b><span>Soundtoys &middot; VST3 &middot; 14 params &middot; 62 presets</span></div><span class="tag">native</span></div>
+   <div class="pl"><span class="cb"></span><div><b>Valhalla VintageVerb</b><span>Valhalla DSP &middot; VST3 &middot; 16 params</span></div><span class="tag">native</span></div>
+  </div>
+  <div class="col">
+   <div class="h"><span>WHAT TO COLLECT</span><span>preset: <b style="color:var(--text)">Everything (for a model)</b></span></div>
+   <div class="cards">
+    <div class="card"><b><i class="ic" style="background:var(--blue)"></i>Levels</b><span class="sw on"></span><p>1 kHz and 100 Hz, -51..0 dBFS in 3 dB steps: static curve, gain, compression.</p></div>
+    <div class="card"><b><i class="ic" style="background:var(--cyan)"></i>Sweep</b><span class="sw on"></span><p>Log sweep 20 Hz-20 kHz at -30, -18, -6 dBFS: frequency response and distortion per level.</p></div>
+    <div class="card"><b><i class="ic" style="background:var(--violet)"></i>Attack / release</b><span class="sw on"></span><p>+20 dB and +10 dB steps, short bursts and a drum loop: the timing.</p></div>
+    <div class="card"><b><i class="ic" style="background:var(--pink)"></i>Harmonics</b><span class="sw on"></span><p>H2..H9 and intermod (two tones) at every level; noise floor.</p></div>
+    <div class="card"><b><i class="ic" style="background:var(--green)"></i>Voice + mix</b><span class="sw on"></span><p>Vocal, drums, bass and a mix through it: the null tests.</p></div>
+    <div class="card"><b><i class="ic" style="background:var(--orange)"></i>Every parameter</b><span class="sw on"></span><p>Each control alone across its range: switches every step, knobs 9 positions.</p>
+      <div class="sub"><span class="chip on">Knobs: 9 steps</span><span class="chip">5</span><span class="chip">17</span><span class="chip on">+ pairs for dynamics</span></div></div>
+    <div class="card wide"><b><i class="ic" style="background:var(--magenta)"></i>Presets</b><span class="sw on"></span><p>Every factory preset: all parameter values (shown text and 0..1), the plugin's state, a picture of its panel, and a short render. Also copies the maker's preset files from disk (.vstpreset, .preset, .fxp).</p>
+      <div class="sub"><span class="chip on">Values</span><span class="chip on">State files</span><span class="chip on">Panel picture</span><span class="chip on">Render</span><span class="chip on">Preset files from disk</span></div></div>
+    <div class="card"><b><i class="ic" style="background:var(--teal)"></i>Plugin panel</b><span class="sw on"></span><p>A picture of the panel at default, and of every switch step.</p></div>
+    <div class="card"><b><i class="ic" style="background:var(--t3)"></i>Checks</b><span class="sw on"></span><p>Latency, default measured twice (must null), mono/stereo, sample rates 44.1/48/96 k.</p></div>
+   </div>
+   <div class="opts">
+    <div class="o"><small>RUN</small><span class="sel">Auto (DSP cards in real time)</span></div>
+    <div class="o"><small>MIX CONTROL</small><span class="sel">Fully wet when it has one</span></div>
+    <div class="o"><small>WHEN DONE</small><span class="sel">Make a zip for Max Studio</span></div>
+   </div>
+  </div>
+  <div class="col">
+   <div class="h"><span>QUEUE</span><span>about 1 h 40 min</span></div>
+   <div class="q"><b>A-Type Multiband Enhancer</b><span>done &middot; 38 min</span><div class="bar"><i style="width:100%"></i></div>
+     <small>186 settings &middot; 105 presets &middot; 1.9 GB</small>
+     <div class="thumbs"><i></i><i></i><i></i><i></i></div></div>
+   <div class="q run"><b>SSL G Bus Compressor Legacy</b><span>14 of 71</span><div class="bar"><i style="width:22%"></i></div>
+     <small>Now: Attack 3 ms &middot; sweep at -18 dBFS<br>Real time (DSP card): about 31 min left</small></div>
+   <div class="q"><b>LA-2A Gray</b><span>waiting</span><div class="bar"><i style="width:0%"></i></div><small>about 22 min</small></div>
+   <div class="h" style="margin-top:14px"><span>FOLDER</span></div>
+   <div class="q" style="font-family:ui-monospace,Consolas,monospace; font-size:10.5px; color:var(--t2); line-height:1.6">
+     Plugin Lab\<br>&nbsp;A-Type Multiband Enhancer\<br>&nbsp;&nbsp;plugin.json &middot; report.html<br>&nbsp;&nbsp;settings\Amount 25 %\ *.wav<br>&nbsp;&nbsp;presets\Vocal Air\ state, panel.png<br>&nbsp;&nbsp;preset files\ (from disk)<br>&nbsp;_signals\ &nbsp;&nbsp;Max Plugin Lab.zip</div>
+  </div>
+ </div>
+ <div class="foot">
+  <span class="stat"><b>3 plugins</b> &middot; 328 settings &middot; 155 presets &middot; about 1 h 40 min &middot; 5.2 GB free needed</span>
+  <span class="btn ghost">Open folder</span><span class="btn ghost">Stop</span><span class="btn go big">Start</span>
+ </div>
+</div>
+<div class="notes">
+ <div class="n2"><b>1</b>Chap tomonda kompyuterdagi barcha VST3 pluginlar. Qidiruv va turkum filtri bor. Kerakli pluginlarni belgilaysiz. DSP kartasidagi (UAD) pluginlar real vaqtda o'lchanadi.</div>
+ <div class="n2"><b>2</b>O'rtada nima yig'ilishi. Hammasi standart holatda yoqilgan: daraja egri chizig'i, sweep (3 daraja), attack/release, garmonikalar, vokal, baraban va miks, har bir parametr butun diapazoni bo'ylab.</div>
+ <div class="n2"><b>3</b>Presetlar: har bir zavod preseti uchun barcha qiymatlar, plagin holati fayli, panel rasmi va qisqa render. Ishlab chiqaruvchining diskdagi preset fayllari ham nusxalanadi.</div>
+ <div class="n2"><b>4</b>O'ng tomonda navbat va qolgan vaqt. Oxirida hammasi bitta papkada bo'ladi va siz menga yuboradigan zip tayyorlanadi.</div>
+ <div class="n2"><b>5</b>Max Studio uslubida: to'q fon, yorqin rangli belgilar, sariq rang yo'q.</div>
+</div>
+</div></body></html>

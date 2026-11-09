@@ -213,6 +213,151 @@ int main (int argc, char** argv)
                          decisionName (n.decision), n.userCents, n.refCents, n.targetCents, n.prob[0], n.prob[1], n.prob[2]);
         return 0;
     }
+    if (mode == "selftest")
+    {
+        // vocalmatch_gen selftest <voice.wav> <outdir> <transposeCents> <quarterPc|-1> <seed> [start s] [length s]
+        // A pair with a known answer, made from one voice: the reference = the voice moved to another key / tuning (and
+        // one degree raised by a quarter tone when quarterPc >= 0); the vocal = that reference with known mistakes
+        // (notes detuned 15..60 c, some wrong by 70..140 c, melismas flattened by 60 %). Both are made with the WORLD
+        // engine (not the one that repairs). Then Match to Reference repairs the vocal; the result is compared with the
+        // reference: pitch (held notes, melismas, all) and spectrum (log-spectral distance, band levels).
+        const std::string dir = argv[3];
+        const double transpose = std::atof (argv[4]);
+        const int quarterPc = std::atoi (argv[5]);
+        std::mt19937 rng ((uint32_t) std::atoi (argv[6]));
+        const double from = argc > 7 ? std::atof (argv[7]) : 20.0, len = argc > 8 ? std::atof (argv[8]) : 60.0;
+        Signal full; if (! readWav (argv[2], full, -1, nullptr)) return 1;
+        Signal base; base.sampleRate = full.sampleRate;
+        const size_t s0 = (size_t) (from * full.sampleRate), s1 = std::min (full.samples.size(), (size_t) ((from + len) * full.sampleRate));
+        base.samples.assign (full.samples.begin() + (long) std::min (s0, s1), full.samples.begin() + (long) s1);
+        HarmonicNet h; h.loadBuiltIn();
+        auto track = [&] (const Signal& x) { return neuralTrack (x, PYin().analyse (x), h, NeuralMode::hybrid, h.voicingAssist, {}); };
+        const auto bt = track (base);
+        const size_t n = bt.frames.size();
+        const double hop = bt.hopSeconds;
+        auto U = [&] (double a, double b) { return std::uniform_real_distribution<double> (a, b) (rng); };
+        auto smoothStep = [&] (std::vector<double>& v, int a, int b, double val, int ramp)
+        {
+            for (int k = std::max (0, a - ramp); k <= std::min ((int) n - 1, b + ramp); ++k)
+            {
+                const double w = k < a ? (double) (k - (a - ramp)) / ramp : k > b ? (double) ((b + ramp) - k) / ramp : 1.0;
+                v[(size_t) k] += val * std::clamp (w, 0.0, 1.0);
+            }
+        };
+        const int ramp = (int) std::lround (0.02 / hop);
+        // the reference: transposed, one degree a quarter tone up
+        std::vector<double> refShift (n, transpose);
+        const auto notes = splitNotes (bt);
+        if (quarterPc >= 0)
+            for (auto& nt : notes)
+                if ((((int) std::lround (nt.centreCents / 100.0)) % 12 + 12) % 12 == quarterPc) smoothStep (refShift, nt.firstFrame, nt.lastFrame, 50.0, ramp);
+        // the mistakes
+        std::vector<double> err (n, 0.0);
+        int detuned = 0, wrong = 0;
+        for (auto& nt : notes)
+        {
+            const double r = U (0, 1);
+            if (r < 0.55) { smoothStep (err, nt.firstFrame, nt.lastFrame, (U (0, 1) < 0.5 ? -1 : 1) * U (15, 60), ramp); ++detuned; }
+            else if (r < 0.63 && nt.end - nt.start >= 0.2) { smoothStep (err, nt.firstFrame, nt.lastFrame, (U (0, 1) < 0.5 ? -1 : 1) * U (70, 140), ramp); ++wrong; }
+        }
+        // melismas flattened: 60 % of the movement around the 150 ms average taken away where the pitch moves fast
+        std::vector<double> c (n, 0.0), avg (n, 0.0);
+        for (size_t k = 0; k < n; ++k) c[k] = bt.frames[k].voiced ? bt.frames[k].cents : 0.0;
+        const int w15 = (int) std::lround (0.075 / hop), w5 = (int) std::lround (0.05 / hop);
+        for (int k = 0; k < (int) n; ++k)
+        {
+            double s = 0; int m = 0;
+            for (int d = -w15; d <= w15; ++d) if (k + d >= 0 && k + d < (int) n && c[(size_t) (k + d)] > 0) { s += c[(size_t) (k + d)]; ++m; }
+            avg[(size_t) k] = m ? s / m : 0.0;
+        }
+        std::vector<char> moving (n, 0);
+        for (int k = w5; k + w5 < (int) n; ++k)
+            if (c[(size_t) (k - w5)] > 0 && c[(size_t) (k + w5)] > 0 && std::abs (c[(size_t) (k + w5)] - c[(size_t) (k - w5)]) > 60.0) moving[(size_t) k] = 1;
+        double flat = 0;
+        for (int k = 0; k < (int) n; ++k)
+        {
+            bool near = false;
+            for (int d = -w5; d <= w5 && ! near; ++d) if (k + d >= 0 && k + d < (int) n && moving[(size_t) (k + d)]) near = true;
+            if (near && c[(size_t) k] > 0 && avg[(size_t) k] > 0) { err[(size_t) k] += -0.6 * (c[(size_t) k] - avg[(size_t) k]); flat += hop; }
+        }
+        auto edit = [&] (const std::vector<double>& sh)
+        {
+            PitchEdit e; e.hopSeconds = hop;
+            e.sourceHz.resize (n); e.shiftCents = sh; e.formantCents.assign (n, 0.0); e.gainDb.assign (n, 0.0); e.protect.assign (n, false);
+            for (size_t k = 0; k < n; ++k) { e.sourceHz[k] = bt.frames[k].voiced ? centsToHz (bt.frames[k].cents) : 0.0; if (! bt.frames[k].voiced) e.shiftCents[k] = 0.0; }
+            return e;
+        };
+        WorldShifter world;
+        const Signal ref = world.render (base, edit (refShift));
+        std::vector<double> vs (n); for (size_t k = 0; k < n; ++k) vs[k] = refShift[k] + err[k];
+        const Signal voc = world.render (base, edit (vs));
+        writeWav (dir + "/reference.wav", ref, 24); writeWav (dir + "/vocal.wav", voc, 24);
+        // the repair
+        auto a = analyseMatch (voc, ref);
+        a.refStartInVocal = 0.0;
+        MatchSettings st;
+        decideMatch (a, st);
+        const Signal out = renderMatch (voc, a, st);
+        writeWav (dir + "/repaired.wav", out, 24);
+        {
+            std::ofstream of (dir + "/orn.csv");
+            of << "t,orn,shift\n";
+            const auto ed = matchEdit (a, st);
+            for (size_t k = 0; k < a.ornament.size(); k += 2) of << k * hop << "," << (std::isnan (a.ornament[k]) ? 0.0 : a.ornament[k]) << "," << (k < ed.shiftCents.size() ? ed.shiftCents[k] : 0.0) << "\n";
+        }
+        std::string degs; for (double d : a.degrees) { char b[16]; std::snprintf (b, sizeof b, "%.0f ", d); degs += b; }
+        std::printf ("case %s transpose %+.0f quarter %d seed %s | notes %zu: detuned %d, wrong %d, melisma flattened %.1f s\n", argv[2], transpose, quarterPc, argv[6], notes.size(), detuned, wrong, flat);
+        std::printf ("  learned: key %s, tuning %+.1f c, %s degrees: %s\n", a.keyName().c_str(), a.tuningCents, a.scaleLearned ? "learned" : "profile", degs.c_str());
+        // pitch: the truth is the reference's pitch (same timing)
+        const auto rt = track (ref), vt = track (voc), ot = track (out);
+        const size_t m = std::min ({ n, rt.frames.size(), vt.frames.size(), ot.frames.size() });
+        std::vector<double> truth (m, 0.0);
+        for (size_t k = 0; k < m; ++k) truth[k] = bt.frames[k].voiced ? bt.frames[k].cents + refShift[k] : 0.0;
+        auto stat = [&] (const F0Track& t, int what, double& medOut, double& over)
+        {
+            std::vector<double> e;
+            for (auto& nt : notes)
+            {
+                const int L = nt.lastFrame - nt.firstFrame + 1;
+                if (what == 0 && nt.end - nt.start < 0.3) continue;
+                const int k0 = what == 0 ? nt.firstFrame + L / 5 : nt.firstFrame, k1 = what == 0 ? nt.lastFrame - L / 5 : nt.lastFrame;
+                if (what == 0)
+                {
+                    // 200 ms averages
+                    const int w = (int) std::lround (0.1 / hop);
+                    for (int k = k0; k <= k1 && k < (int) m; k += 4)
+                    {
+                        double sa = 0, sb = 0; int q = 0;
+                        for (int d = -w; d <= w; ++d) if (k + d >= 0 && k + d < (int) m && t.frames[(size_t) (k + d)].voiced && truth[(size_t) (k + d)] > 0)
+                        { sa += t.frames[(size_t) (k + d)].cents; sb += truth[(size_t) (k + d)]; ++q; }
+                        if (q > w) e.push_back (std::abs (sa - sb) / q);
+                    }
+                }
+            }
+            if (what == 1 || what == 2)
+                for (size_t k = 0; k < m; ++k)
+                    if (truth[k] > 0 && t.frames[k].voiced && (what == 2 || moving[k]))
+                    {
+                        double d = std::abs (t.frames[k].cents - truth[k]);
+                        if (std::abs (d - 1200.0) < 100.0) continue;     // the tracker's octave slips are not counted
+                        e.push_back (d);
+                    }
+            if (e.empty()) { medOut = 0; over = 0; return; }
+            std::sort (e.begin(), e.end());
+            medOut = e[e.size() / 2];
+            const double lim = what == 0 ? 20.0 : 50.0;
+            over = 100.0 * (double) std::count_if (e.begin(), e.end(), [&] (double x) { return x > lim; }) / (double) e.size();
+        };
+        const char* names[3] = { "held notes (200 ms) median / over 20 c", "melismas median / over 50 c", "all frames median / over 50 c" };
+        for (int w = 0; w < 3; ++w)
+        {
+            double mb, ob, ma, oa;
+            stat (vt, w, mb, ob); stat (ot, w, ma, oa);
+            std::printf ("  %-40s vocal %5.1f c %5.1f %%  ->  repaired %5.1f c %5.1f %%\n", names[w], mb, ob, ma, oa);
+        }
+        // the spectrum is measured by tools/vocalmatch/spectral.py on reference.wav / vocal.wav / repaired.wav
+        return 0;
+    }
     if (mode == "real")      // vocalmatch_gen real <vocal.wav> <reference.wav> <outdir>: a real pair, both from the same start
     {
         Signal v, r;
