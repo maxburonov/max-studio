@@ -562,3 +562,7 @@
 
 ## 259 — How does it work after the models? (user, 2026-11-10 14:24)
 - [x] answered with the measurements
+
+## 260 — Auto FX in the same design (user, 2026-11-10 14:25)
+"Auto fx funksiyamizni ham shunday dizayn qil. Waveformlar aniq ko'orinib tursin. Play pausa ham qulay bo'lsin. Png tashla"
+- [ ] PNG mockup

@@ -1374,3 +1374,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 14:22 user (258): redesign the HOW FAR / NOLA row completely.
 - 14:50 (258): mockup design/match_reference_controls.png: one dark panel in three sections (PITCH · AI: How far / Steady / Nola ring knobs + Song's scale, Own notes in tune; FEEL: Feel knob, Timing and Your own way as pills; VOICE · AI: a Rebuild card with its places on a strip, Keep formants, Reference's key).
 - 14:24 user (259): how does it work now, after the models were studied? Answered with the measured numbers (no new work).
+- 14:25 user (260): Auto FX in the same design; waveforms clearly visible; Play / Pause handy; send a PNG.
+- 15:00 (260): mockup design/autofx_ai.png: dark AI style; real waveforms (the vocal and each FX clip's own sound), big Play / Pause, Stop, back, loop, time + bar, Dry | With FX, Zoom; Style pills (Reference = AI from 24 works); FX rows with toggles and value pills; ring knobs; AI summary.
