@@ -380,3 +380,46 @@ TEST_CASE ("rebuild: a badly sung frame takes the timbre its sound has where it 
     // a well sung segment is left alone
     CHECK (t.mix[(size_t) (1.25 / e.hopSeconds)] == 0.0f);
 }
+
+TEST_CASE ("match: a note dragged by hand goes exactly there; the stretch render splices into the whole one")
+{
+    static const int melody[] = { 60, 62, 64, 65, 67, 65, 64, 62 };
+    SynthScore r, v; v.formantShift = 1.06; v.seed = 4; v.breathDb = -60;
+    double t = 0.3;
+    for (int i = 0; i < 8; ++i)
+    {
+        SynthNote n; n.start = t; n.duration = 0.4; n.cents = melody[i] * 100.0; n.vowel = i % 5; n.vibratoDepth = 25;
+        r.notes.push_back (n);
+        SynthNote m = n; m.cents += (i % 2 ? 30.0 : -35.0); v.notes.push_back (m);
+        t += i % 4 == 3 ? 0.8 : 0.45;                       // a pause after every 4th note
+    }
+    const auto rs = synthesize (r), vs = synthesize (v);
+    auto a = analyseMatch (vs, rs);
+    MatchSettings s; s.expression = 0.0; s.expressionPitch = 0.0;
+    decideMatch (a, s);
+    REQUIRE (a.notes.size() >= 6);
+    const int i = 2;
+    const double want = a.notes[(size_t) i].userCents + 200.0;
+    setMatchNoteTarget (a, i, want, s);
+    CHECK (a.notes[(size_t) i].targetCents == Catch::Approx (want));
+    decideMatch (a, s);                                      // a control moves: the hand's note stays
+    CHECK (a.notes[(size_t) i].targetCents == Catch::Approx (want));
+    // the render: the note's middle 200 c higher than the original there
+    const auto whole = renderMatch (vs, a, s);
+    double from = -1;
+    const auto& nt = a.notes[(size_t) i].note;
+    const auto part = renderMatchRegion (vs, { vs }, a, s, nt.start, nt.end, &from);
+    REQUIRE (from >= 0.0);
+    REQUIRE (from <= nt.start);
+    const size_t f0 = (size_t) std::lround (from * vs.sampleRate);
+    double err = 0, ref = 0;
+    for (size_t k = 0; k < part[0].samples.size() && f0 + k < whole.samples.size(); ++k)
+    {
+        const double d = part[0].samples[k] - whole.samples[f0 + k];
+        err += d * d; ref += (double) whole.samples[f0 + k] * whole.samples[f0 + k];
+    }
+    CHECK (10 * std::log10 ((err + 1e-20) / (ref + 1e-20)) < -40.0);   // the same as the whole render there
+    clearMatchNoteTarget (a, i, s);
+    CHECK (std::isnan (a.notes[(size_t) i].manualCents));
+    CHECK (std::abs (a.notes[(size_t) i].targetCents - want) > 100.0);
+}

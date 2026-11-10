@@ -2244,6 +2244,63 @@ public:
                                   << String (after / jmax (1, cnt), 1) << " c off" << std::endl;
                         check (cnt > 0 && after < before * 0.4, "the tuned notes moved toward the reference");
                     }
+                    // by hand (2026-11-10): a note dragged two semitones up; Live on the track: the clip's live take
+                    // follows every edit (one take, written again)
+                    {
+                        int pick = -1;
+                        for (int i = 0; i < (int) an.notes.size(); ++i) if (an.notes[(size_t) i].decision == mv::MatchDecision::tuned && an.notes[(size_t) i].note.end - an.notes[(size_t) i].note.start > 0.25) { pick = i; break; }
+                        check (pick >= 0, "a tuned note to drag");
+                        if (pick >= 0)
+                        {
+                            const double want = an.notes[(size_t) pick].targetCents + 200.0;
+                            matchPanel->setLive (true);
+                            matchPanel->dragNoteTo (pick, want);
+                            check (std::abs (matchPanel->analysis().notes[(size_t) pick].targetCents - want) < 0.5, "the dragged note's target is where it was dropped");
+                            matchPanel->waitUntilIdle();
+                            check (matchPanel->liveRenders() == 1, "live: the track was rendered (" + String (matchPanel->liveRenders()) + ")");
+                            const int takes1 = wc->state.getChildWithName (te::IDs::TAKES).getNumChildren();
+                            check (takes1 == 3 && wc->getOriginalFile().getFileName().contains ("live"), "live: one live take (" + String (takes1) + " takes, " + wc->getOriginalFile().getFileName() + ")");
+                            // the dragged note measured in the live take
+                            auto pitchOf = [&] (const File& f, const mv::MatchNote& n)
+                            {
+                                AudioFormatManager fm; fm.registerBasicFormats();
+                                std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+                                mv::Signal s; s.sampleRate = r ? r->sampleRate : 44100.0;
+                                if (r) { AudioBuffer<float> b (1, (int) r->lengthInSamples); r->read (&b, 0, b.getNumSamples(), 0, true, true); s.samples.assign (b.getReadPointer (0), b.getReadPointer (0) + b.getNumSamples()); }
+                                const auto tr = mv::PYin().analyse (s);
+                                std::vector<double> c;
+                                const int len = n.note.lastFrame - n.note.firstFrame;
+                                for (int k = n.note.firstFrame + len / 4; k <= n.note.lastFrame - len / 4 && k < (int) tr.frames.size(); ++k)
+                                    if (tr.frames[(size_t) k].voiced) c.push_back (tr.frames[(size_t) k].cents);
+                                if (c.empty()) return 0.0;
+                                std::sort (c.begin(), c.end()); return c[c.size() / 2];
+                            };
+                            const auto& np = matchPanel->analysis().notes[(size_t) pick];
+                            const double got = pitchOf (wc->getOriginalFile(), np);
+                            std::cout << "MATCHREF dragged note: wanted " << String (want, 1) << ", measured in the live take " << String (got, 1) << std::endl;
+                            check (std::abs (got - want) < 25.0, "the dragged note sounds where it was dropped");
+                            if (auto* w = matchPanel->findParentComponentOfClass<DocumentWindow>())
+                            {
+                                auto img = w->createComponentSnapshot (w->getLocalBounds(), true, 2.0f);
+                                File png ("/tmp/mshome/matchref_drag.png"); png.deleteFile();
+                                FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
+                            }
+                            // a second edit: the same live take written again
+                            int pick2 = -1;
+                            for (int i = 0; i < (int) an.notes.size(); ++i) if (i != pick && an.notes[(size_t) i].note.end - an.notes[(size_t) i].note.start > 0.25) { pick2 = i; break; }
+                            if (pick2 >= 0)
+                            {
+                                const double want2 = matchPanel->analysis().notes[(size_t) pick2].targetCents - 100.0;
+                                matchPanel->dragNoteTo (pick2, want2);
+                                matchPanel->waitUntilIdle();
+                                check (matchPanel->liveRenders() == 2 && wc->state.getChildWithName (te::IDs::TAKES).getNumChildren() == 3, "live: the second edit rewrote the same take");
+                                const double got2 = pitchOf (wc->getOriginalFile(), matchPanel->analysis().notes[(size_t) pick2]);
+                                std::cout << "MATCHREF second note: wanted " << String (want2, 1) << ", measured " << String (got2, 1) << std::endl;
+                                check (std::abs (got2 - want2) < 25.0, "the live take has the second edit too");
+                            }
+                            matchPanel->setLive (false);
+                        }
+                    }
                     TrackHelpers::selectTake (*wc, 0);
                     check (wc->getOriginalFile() == vf, "Takes > 1 goes back to the original recording");
                     std::cout << "MATCHREF failed=" << failed << std::endl;
@@ -8308,9 +8365,9 @@ public:
             return b;
         };
         te::Clip::Ptr keep (c);
-        panel->onRender = [safe, keep, v] (const AudioBuffer<float>& region)
+        panel->onRender = [safe, keep, v] (const AudioBuffer<float>& region, bool live)
         {
-            if (safe != nullptr) safe->addMatchedTake (keep, *v, region);
+            if (safe != nullptr) safe->addMatchedTake (keep, *v, region, live);
         };
         matchPanel = panel;
         showInWindow ("Match to Reference", panel, this);
@@ -8319,11 +8376,17 @@ public:
 
     // the matched region into a copy of the whole file (the rest bit for bit), as a new take of the clip; take 1 is the
     // original recording, so the clip menu's Takes go back to it
-    void addMatchedTake (te::Clip::Ptr clip, const MatchRef::Vocal& v, const AudioBuffer<float>& region)
+    // live (Match's "Live on the track", 2026-11-10): the clip's live take is written again in place (the same file,
+    // the cache told), so the track plays every edit without a pile of takes; the first live render makes that take
+    void addMatchedTake (te::Clip::Ptr clip, const MatchRef::Vocal& v, const AudioBuffer<float>& region, bool live = false)
     {
         auto* w = dynamic_cast<te::WaveAudioClip*> (clip.get());
         if (w == nullptr || w->getTrack() == nullptr) { setStatus ("Match to Reference: the clip was removed meanwhile"); return; }
-        const File src = w->getOriginalFile();
+        // the original recording (a matched take may be the one playing now)
+        const File orig (w->state.getProperty ("matchOriginal").toString());
+        const File src = orig.existsAsFile() ? orig : w->getOriginalFile();
+        const File liveFile (w->state.getProperty ("matchLive").toString());
+        const bool reuse = live && liveFile.existsAsFile() && w->getOriginalFile() == liveFile;
         AudioFormatManager fm; fm.registerBasicFormats();
         std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (src));
         if (r == nullptr) { setStatus ("Match to Reference: the clip's file cannot be read"); return; }
@@ -8346,7 +8409,8 @@ public:
         auto dir = project.hasFile() ? project.getFile().getParentDirectory().getChildFile ("Audio Files")
                                      : Settings::appDataDir().getChildFile ("Matched");
         dir.createDirectory();
-        const auto out = dir.getNonexistentChildFile (File::createLegalFileName (src.getFileNameWithoutExtension() + " matched"), ".wav", false);
+        const auto out = reuse ? liveFile.getSiblingFile (liveFile.getFileNameWithoutExtension() + " (writing).wav")
+                               : dir.getNonexistentChildFile (File::createLegalFileName (src.getFileNameWithoutExtension() + (live ? " matched live" : " matched")), ".wav", false);
         {
             WavAudioFormat wav;
             std::unique_ptr<OutputStream> os (out.createOutputStream());
@@ -8357,8 +8421,20 @@ public:
         }
         auto& um = w->edit.getUndoManager();
         um.beginNewTransaction ("Match to Reference");
+        if (reuse)
+        {
+            // the new sound over the old file, then the engine re-reads it
+            project.engine.getAudioFileManager().releaseFile (te::AudioFile (project.engine, liveFile));
+            if (! out.moveFileTo (liveFile)) { setStatus ("Match to Reference: could not update " + liveFile.getFileName()); return; }
+            project.engine.getAudioFileManager().forceFileUpdate (te::AudioFile (project.engine, liveFile));
+            w->sourceMediaChanged();
+            w->edit.restartPlayback();
+            setStatus ("Match to Reference: live - the track plays the matched voice");
+            return;
+        }
         if (w->state.getChildWithName (te::IDs::TAKES).getNumChildren() == 0) w->addTake (src);       // take 1: the original recording
         w->addTake (out);
+        if (live) w->state.setProperty ("matchLive", out.getFullPathName(), nullptr);
         TrackHelpers::selectTake (*w, w->state.getChildWithName (te::IDs::TAKES).getNumChildren() - 1);
         w->state.setProperty ("matchOriginal", src.getFullPathName(), &um);
         w->sourceMediaChanged();

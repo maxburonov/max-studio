@@ -1069,6 +1069,7 @@ namespace maxdsp::vocal
     {
         void setTarget (MatchNote& m, const MatchSettings& s)
         {
+            if (! std::isnan (m.manualCents)) { m.targetCents = m.manualCents; return; }     // by hand: exactly there
             switch (m.decision)
             {
                 case MatchDecision::tuned: m.targetCents = m.userCents + s.amount * ((s.onScale ? m.refDegreeCents : m.refCents) - m.userCents); break;
@@ -1135,6 +1136,25 @@ namespace maxdsp::vocal
         m.decision = moving ? MatchDecision::kept : MatchDecision::tuned;
         m.userChoice = true;
         setTarget (m, s);
+    }
+
+    void setMatchNoteTarget (MatchAnalysis& a, int index, double cents, const MatchSettings& s)
+    {
+        if (index < 0 || index >= (int) a.notes.size()) return;
+        auto& m = a.notes[(size_t) index];
+        m.manualCents = cents;
+        m.userChoice = true;
+        if (m.decision == MatchDecision::noReference || m.decision == MatchDecision::inTune) m.decision = MatchDecision::tuned;
+        setTarget (m, s);
+    }
+
+    void clearMatchNoteTarget (MatchAnalysis& a, int index, const MatchSettings& s)
+    {
+        if (index < 0 || index >= (int) a.notes.size()) return;
+        auto& m = a.notes[(size_t) index];
+        m.manualCents = std::numeric_limits<double>::quiet_NaN();
+        m.userChoice = false;
+        decideMatch (a, s);
     }
 
     PitchEdit matchEdit (const MatchAnalysis& a, const MatchSettings& s)
@@ -1540,5 +1560,70 @@ namespace maxdsp::vocal
     Signal renderMatch (const Signal& vocal, const MatchAnalysis& a, const MatchSettings& s)
     {
         return renderMatchChannels (vocal, { vocal }, a, s)[0];
+    }
+
+    std::vector<Signal> renderMatchRegion (const Signal& guide, const std::vector<Signal>& channels, const MatchAnalysis& a,
+                                           const MatchSettings& s, double t0, double t1, double* from)
+    {
+        const auto e = matchEdit (a, s);
+        const size_t K = e.sourceHz.size();
+        const double hop = e.hopSeconds, sr = guide.sampleRate;
+        if (K == 0 || guide.empty()) { if (from) *from = 0.0; return channels; }
+        // widen to pauses: the first unvoiced (and unmoved) run of 30 ms before t0 / after t1, up to 2 s away
+        auto quiet = [&] (long k) { return k < 0 || k >= (long) K || (e.sourceHz[(size_t) k] <= 0.0 && std::abs (e.shiftCents[(size_t) k]) < 1e-9); };
+        const long need = (long) std::lround (0.03 / hop), reach = (long) std::lround (2.0 / hop);
+        long k0 = std::clamp ((long) std::floor (t0 / hop), 0L, (long) K - 1), k1 = std::clamp ((long) std::ceil (t1 / hop), 0L, (long) K - 1);
+        for (long d = 0; d < reach; ++d)
+        {
+            long run = 0; for (long q = k0 - d; q > k0 - d - need; --q) if (quiet (q)) ++run;
+            if (run == need) { k0 = std::max (0L, k0 - d - need / 2); break; }
+            if (d == reach - 1) k0 = std::max (0L, k0 - reach);
+        }
+        for (long d = 0; d < reach; ++d)
+        {
+            long run = 0; for (long q = k1 + d; q < k1 + d + need; ++q) if (quiet (q)) ++run;
+            if (run == need) { k1 = std::min ((long) K - 1, k1 + d + need / 2); break; }
+            if (d == reach - 1) k1 = std::min ((long) K - 1, k1 + reach);
+        }
+        const size_t s0 = (size_t) std::lround ((double) k0 * hop * sr), s1 = std::min (guide.samples.size(), (size_t) std::lround ((double) (k1 + 1) * hop * sr));
+        if (from) *from = (double) s0 / sr;
+        // the stretch: the signals and the edit cut to it (frame k0 is the stretch's frame 0: hop-aligned)
+        auto cut = [&] (const Signal& x) { Signal y; y.sampleRate = x.sampleRate; y.samples.assign (x.samples.begin() + (long) std::min (s0, x.samples.size()), x.samples.begin() + (long) std::min (s1, x.samples.size())); return y; };
+        const Signal g = cut (guide);
+        std::vector<Signal> ch; for (auto& c : channels) ch.push_back (cut (c));
+        PitchEdit sub; sub.hopSeconds = hop;
+        auto part = [&] (const auto& v, auto& out) { if (! v.empty()) out.assign (v.begin() + std::min ((size_t) k0, v.size()), v.begin() + std::min ((size_t) k1 + 1, v.size())); };
+        part (e.sourceHz, sub.sourceHz); part (e.shiftCents, sub.shiftCents); part (e.formantCents, sub.formantCents);
+        part (e.gainDb, sub.gainDb); part (e.protect, sub.protect);
+        TimbreTrack tsub;
+        if (e.timbre != nullptr)
+        {
+            tsub.gridHz = e.timbre->gridHz; part (e.timbre->mix, tsub.mix); part (e.timbre->db, tsub.db);
+            sub.timbre = &tsub;
+        }
+        std::vector<Signal> out = ch;
+        if (! sub.isIdentity())
+        {
+            PsolaShifter psola;
+            WorldShifter world;
+            HarmonicShifter::Params hp;
+            if (researchEnv ("VM_NO_RESID_SHIFT")) hp.shiftResidual = false;
+            HarmonicShifter harmonic (hp);
+            PitchShifter& shifter = s.engine == 1 ? (PitchShifter&) world : s.engine == 2 ? (PitchShifter&) harmonic : (PitchShifter&) psola;
+            out = ch.size() == 1 ? std::vector<Signal> { shifter.render (g, sub) } : shifter.renderChannels (g, ch, sub);
+        }
+        if (s.expression > 0.0)
+        {
+            const auto gd = matchDynamics (a, s);
+            for (auto& c : out)
+                for (size_t i = 0; i < c.samples.size(); ++i)
+                {
+                    const double x = (double) (i + s0) / c.sampleRate / hop;
+                    const size_t q0 = std::min (gd.size() - 1, (size_t) x), q1 = std::min (gd.size() - 1, q0 + 1);
+                    const double db = gd.empty() ? 0.0 : gd[q0] + (gd[q1] - gd[q0]) * (x - (double) q0);
+                    if (db != 0.0) c.samples[i] = (float) (c.samples[i] * std::pow (10.0, db / 20.0));
+                }
+        }
+        return out;
     }
 }

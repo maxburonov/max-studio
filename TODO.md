@@ -586,3 +586,9 @@
 
 ## 269 — Has the Match window changed to the new design? (user, 2026-11-10 15:59)
 - [x] answered: not yet - the FEEL card and Rebuild are in; the pitch view / controls redesign is a mockup; coding next
+
+## 270 — Move to the new design (user, 2026-11-10 16:02)
+"O'tkaz yangi dizaynga"
+- [x] Match: pitch view (piano rows, note blocks, pitch line, drag by hand, Play / Stop, Original | Matched, Zoom, Live on the track, AI marks)
+- [x] Match: the controls panel (PITCH · AI / FEEL / VOICE · AI)
+- [ ] Auto FX: the new design (waveforms, transport, locks)

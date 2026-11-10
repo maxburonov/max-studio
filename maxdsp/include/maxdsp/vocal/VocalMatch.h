@@ -88,6 +88,7 @@ namespace maxdsp::vocal
         std::array<double, 3> prob {};  // the model: mistake, on purpose, harmony
         MatchDecision decision = MatchDecision::noReference;
         bool userChoice = false;        // the user switched it by hand (tuned <-> kept): decide() leaves it
+        double manualCents = std::numeric_limits<double>::quiet_NaN();   // dragged by hand to this centre (NaN = not)
         double targetCents = 0.0;       // where the centre goes (with MatchSettings::amount)
         double shiftCents() const { return targetCents - userCents; }
     };
@@ -157,6 +158,11 @@ namespace maxdsp::vocal
     // a note switched by hand: tuned <-> kept
     void toggleMatchNote (MatchAnalysis& a, int index, const MatchSettings& s);
 
+    // a note dragged by hand to a centre (cents; 2026-11-10, the user: "can I bring it to the tone I want?") - it goes
+    // exactly there, whatever How far says; clearMatchNoteTarget gives it back to the match
+    void setMatchNoteTarget (MatchAnalysis& a, int index, double cents, const MatchSettings& s);
+    void clearMatchNoteTarget (MatchAnalysis& a, int index, const MatchSettings& s);
+
     // the pitch edit for the shifter (per 5 ms hop) and the render
     PitchEdit matchEdit (const MatchAnalysis& a, const MatchSettings& s);
     // the level change per vocal frame (dB) for MatchSettings::expression: the reference's dynamics
@@ -164,6 +170,12 @@ namespace maxdsp::vocal
     Signal renderMatch (const Signal& vocal, const MatchAnalysis& a, const MatchSettings& s);
     // every channel of the vocal (`guide` = their mono mix, the analysed signal): the pitch, then the timing
     std::vector<Signal> renderMatchChannels (const Signal& guide, const std::vector<Signal>& channels, const MatchAnalysis& a, const MatchSettings& s);
+    // the same for a stretch only (the live preview: a note moved is heard at once). The stretch is widened to the
+    // nearest pauses (unvoiced) up to 2 s each side, so the shifters start and end where the whole render does too -
+    // the result splices into a whole render without a seam. Returns the channels from `*from` (seconds) on.
+    // Not with Timing (it moves time): then the whole render is needed.
+    std::vector<Signal> renderMatchRegion (const Signal& guide, const std::vector<Signal>& channels, const MatchAnalysis& a,
+                                           const MatchSettings& s, double t0, double t1, double* from);
 
     // Timing: the note starts that move (input seconds -> output seconds), with the reference's start they head for
     struct TimingAnchor { double from = 0.0, to = 0.0, refStart = 0.0; int note = -1; };
