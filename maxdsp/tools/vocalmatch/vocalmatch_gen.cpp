@@ -511,9 +511,12 @@ int main (int argc, char** argv)
         RebuildSettings rs;
         if (const char* x = std::getenv ("VM_POOLCONF")) rs.poolConfidence = std::atof (x);
         RebuildReport rep;
-        const auto tt = buildVoiceTimbre (ref, rh, rcv, sing, vh, vc, vcv, 0.005, rs, &rep);
-        std::fprintf (stderr, "voice: %zu frames given the singer's timbre, pool %zu, neighbours' similarity %.3f, pitch %.2f st\n",
-                      rep.rebuiltFrames, rep.poolFrames, rep.medianSimilarity, rep.medianPitchSemitones);
+        auto tt = buildVoiceTimbre (ref, rh, rcv, sing, vh, vc, vcv, 0.005, rs, &rep);
+        // research switches (275): VM_NO_PULSE=1 the reference's own pulse shape, VM_NO_RESID=1 its own residual
+        if (std::getenv ("VM_NO_PULSE") && std::atoi (std::getenv ("VM_NO_PULSE"))) tt.pulse.clear();
+        if (std::getenv ("VM_NO_RESID") && std::atoi (std::getenv ("VM_NO_RESID"))) tt.residualToo = false;
+        std::fprintf (stderr, "voice: %zu frames given the singer's timbre, pool %zu, neighbours' similarity %.3f, pitch %.2f st, residual %+.1f dB\n",
+                      rep.rebuiltFrames, rep.poolFrames, rep.medianSimilarity, rep.medianPitchSemitones, (double) tt.residualDb);
         PitchEdit e; e.hopSeconds = 0.005; e.sourceHz = rh; e.shiftCents.assign (rh.size(), 0.0); e.timbre = &tt;
         std::vector<Signal> chans;
         for (int ch = 0; ch < 2; ++ch) { Signal c; if (readWav (argv[2], c, ch, nullptr)) chans.push_back (c); }

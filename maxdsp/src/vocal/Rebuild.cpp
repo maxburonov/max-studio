@@ -49,6 +49,25 @@ namespace maxdsp::vocal
             return 10.0 * std::log10 (s + 1e-14);
         }
 
+        // what the harmonics leave of one frame (dB under the frame, 3-period Hann) - the breath / noise in the tone
+        double residualRatioDb (const Signal& x, long c, double f0, double maxHz)
+        {
+            std::vector<double> amp, ph;
+            harmonicFrame (x.samples, x.sampleRate, c, f0, 3.0, maxHz, amp, ph);
+            const long half = (long) (1.5 * x.sampleRate / f0);
+            if (amp.empty() || c - half < 0 || c + half >= (long) x.samples.size()) return NAN;
+            double e = 0, t = 0;
+            for (long n = -half; n <= half; ++n)
+            {
+                const double w = 0.5 + 0.5 * std::cos (3.14159265358979 * (double) n / (double) (half + 1));
+                double y = 0;
+                for (size_t h = 0; h < amp.size(); ++h) y += amp[h] * std::cos (ph[h] + 2.0 * 3.14159265358979 * (double) (h + 1) * f0 / x.sampleRate * (double) n);
+                const double v = x.samples[(size_t) (c + n)];
+                e += (v - y) * (v - y) * w * w; t += v * v * w * w;
+            }
+            return t > 0 ? 10.0 * std::log10 (e / t + 1e-12) : NAN;
+        }
+
         double median (std::vector<double> v)
         {
             if (v.empty()) return 0.0;
@@ -259,12 +278,22 @@ namespace maxdsp::vocal
         const auto tu = unitOf (tc), su = unitOf (sc);
         const size_t TC = (size_t) tc.rows(), SC = (size_t) sc.rows();
         // the singer's pool: voiced, the tracker sure; one content row per pool frame
-        std::vector<size_t> pool; std::vector<std::vector<float>> poolEnv; std::vector<double> poolSt; std::vector<size_t> poolRow;
+        std::vector<size_t> pool; std::vector<std::vector<float>> poolEnv, poolRel; std::vector<double> poolSt; std::vector<size_t> poolRow;
+        std::vector<double> singerResid, targetResid;
         for (size_t k = 0; k < singerHz.size(); ++k)
         {
             if (singerHz[k] <= 40.0) continue;
             if (k < singerConf.size() && singerConf[k] < s.poolConfidence) continue;
             auto e = envAt (singer, singerHz[k], k);
+            {
+                std::vector<double> amp, ph;
+                const long c = std::lround ((double) k * hop * singer.sampleRate);
+                harmonicFrame (singer.samples, singer.sampleRate, c, singerHz[k], 3.0, s.maxHz, amp, ph);
+                std::vector<float> rel (ph.size());
+                for (size_t h = 0; h < ph.size(); ++h) rel[h] = (float) std::remainder (ph[h] - (double) (h + 1) * ph[0], 2.0 * 3.14159265358979);
+                poolRel.push_back (std::move (rel));
+                if (pool.size() % 4 == 0) { const double r = residualRatioDb (singer, c, singerHz[k], s.maxHz); if (std::isfinite (r)) singerResid.push_back (r); }
+            }
             const double l = levelDb (e, singerHz[k], s.gridHz, s.maxHz);
             for (auto& v : e) v = (float) (v - l);
             pool.push_back (k); poolEnv.push_back (std::move (e)); poolSt.push_back (12.0 * std::log2 (singerHz[k]));
@@ -274,6 +303,7 @@ namespace maxdsp::vocal
         if (pool.size() < 16) return track;
         std::vector<float> sim (SC);
         size_t simFor = (size_t) -1;
+        track.pulse.assign (K, {});
         std::vector<double> sims, dists;
         std::vector<std::pair<float, size_t>> cand;
         for (size_t k = 0; k < K; ++k)
@@ -311,6 +341,23 @@ namespace maxdsp::vocal
             std::vector<float> corr (G);
             for (size_t g = 0; g < G; ++g) corr[g] = (float) std::clamp (10.0 * std::log10 (p[g] / (double) nb + 1e-14) + lvl - own[g], -s.clipDb - 9.0, s.clipDb + 9.0);
             track.mix[k] = 1.0f; track.db[k] = std::move (corr);
+            // the pulse shape: the neighbours' relative phases, averaged as unit vectors (their agreement is the length)
+            {
+                const size_t H = (size_t) std::max (1.0, std::floor (s.maxHz / hz));
+                std::vector<float> pv (2 * H, 0.0f);
+                for (size_t h = 0; h < H; ++h)
+                {
+                    double re = 0, im = 0; int n = 0;
+                    for (size_t j = 0; j < nb; ++j)
+                    {
+                        const auto& r = poolRel[cand[j].second];
+                        if (h < r.size()) { re += std::cos (r[h]); im += std::sin (r[h]); ++n; }
+                    }
+                    if (n > 0) { pv[2 * h] = (float) (re / n); pv[2 * h + 1] = (float) (im / n); }
+                }
+                track.pulse[k] = std::move (pv);
+            }
+            if (k % 4 == 0) { const double r = residualRatioDb (target, std::lround ((double) k * hop * target.sampleRate), hz, s.maxHz); if (std::isfinite (r)) targetResid.push_back (r); }
             sims.push_back (sm / (double) nb); dists.push_back (pd / (double) nb);
         }
         // smoothed over time (15 ms), and the mix ramped in / out over 20 ms at the voiced stretches' ends
@@ -325,6 +372,27 @@ namespace maxdsp::vocal
                 sm[k] = std::move (a);
             }
             for (size_t k = 0; k < K; ++k) if (! sm[k].empty()) track.db[k] = std::move (sm[k]);
+            // the pulse over 25 ms (+-2 hops), as vectors: steady where the neighbours change from hop to hop
+            if (! track.pulse.empty())
+            {
+                std::vector<std::vector<float>> ps (K);
+                for (size_t k = 0; k < K; ++k)
+                {
+                    if (track.pulse[k].empty()) continue;
+                    std::vector<float> a (track.pulse[k].size(), 0.0f); int n = 0;
+                    for (long d = -2; d <= 2; ++d)
+                    {
+                        const long j = (long) k + d;
+                        if (j < 0 || j >= (long) K || track.pulse[(size_t) j].empty()) continue;
+                        const auto& q = track.pulse[(size_t) j];
+                        for (size_t i = 0; i < a.size() && i < q.size(); ++i) a[i] += q[i];
+                        ++n;
+                    }
+                    for (auto& v : a) v /= (float) n;
+                    ps[k] = std::move (a);
+                }
+                track.pulse = std::move (ps);
+            }
             const long ramp = std::max (1L, std::lround (0.02 / hop));
             std::vector<float> m = track.mix;
             for (size_t k = 0; k < K; ++k)
@@ -337,6 +405,9 @@ namespace maxdsp::vocal
             }
             track.mix = m;
         }
+        track.residualToo = true;
+        if (! singerResid.empty() && ! targetResid.empty())
+            track.residualDb = (float) std::clamp (median (singerResid) - median (targetResid), -12.0, 6.0);
         if (report)
         {
             for (size_t k = 0; k < K; ++k) if (track.mix[k] > 0.0f) ++report->rebuiltFrames;

@@ -483,4 +483,24 @@ Tool: `vocalmatch_gen voice`; measure: `/tmp/claude-0/voice/measure.py` method b
 | timbre: long-term average spectrum (1/3 octaves, 150 Hz - 8 kHz), RMS difference to the singer: the reference / the output | 4.56 dB / 2.12 dB |
 | new impulses (clicks2.py), 1:55-2:55 | 1 (1.0 a minute) |
 
-Not yet: the residual (consonants, breath) is the reference's own (its colour is part of the 2.12 dB left).
+### v2 (275): "too much of the reference's timbre, like two voices mixed"
+
+Two things were still the reference's: the pulse shape (each harmonic's phase against the fundamental's - the glottal
+pulse and how the voice "buzzes") and the residual inside the tone (breath, noise: what the harmonics leave). Now:
+- the pulse: the same k neighbours' relative phases, averaged as unit vectors (their agreement is the length, so where
+  the singer's frames disagree the reference's own stays), over 25 ms; the engine turns each harmonic toward it by mix;
+- the residual of voiced frames: coloured by the same correction (STFT 1024 / 75 %, -24..+18 dB per bin) and set to the
+  singer's level of breath in the tone (median of both takes, every 4th frame; here -4.8 dB). Unvoiced frames - the
+  consonants - stay bit for bit, so the letters stay the reference's.
+
+| 1:55-2:55 unless said | reference | singer | v1 | v2 | v2 without the pulse |
+|---|---|---|---|---|---|
+| breath / noise in the tone, median dB under the frame | -19.9 | -25.2 | -23.5 | -24.1 | -25.2 |
+| pulse shape: mean angle to the singer's (harmonics 2-10, relative phase, mean over the stretch) | 106 deg | 0 | 105 deg | 15 deg | 106 deg |
+| LTAS RMS difference to the singer / to the reference (whole song) | 4.56 / 0 | 0 / 4.56 | 2.12 / 3.29 | 2.12 / 3.86 | 2.10 / 3.85 |
+| letters: ContentVec L9 cosine to the reference, median (10th pct), whole song | 1 | - | 0.932 (0.820) | 0.892 (0.742) | 0.922 (0.795) |
+| new impulses (clicks2.py, against the reference excerpt) | - | - | 2 | 3 | 3 |
+
+The pulse lowers the ContentVec cosine by 0.03: ContentVec layer 9 still carries some of who sings, so part of this is
+the voice changing, not the letters; which is which needs a listening test (the consonants themselves are untouched).
+Tool switches: `VM_NO_PULSE=1`, `VM_NO_RESID=1`. Test: "voice: the singer's pulse shape and breath (275)".

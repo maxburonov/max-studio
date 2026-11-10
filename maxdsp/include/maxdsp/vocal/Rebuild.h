@@ -49,7 +49,9 @@ namespace maxdsp::vocal
     // has on the same sound (content features) at about the same pitch, from the singer's well sung frames (tracker sure,
     // `singerConf` > poolConfidence), level-matched to the reference frame - mix 1 (ramped in and out over 20 ms). The
     // harmonic engine then sings the reference with it: its pitch, timing, dynamics and consonants stay (the letters are
-    // the reference's own), the voice's colour is the singer's.
+    // the reference's own), the voice's colour is the singer's. 275 (the user: "too much of the reference, like two voices
+    // mixed"): the singer's pulse shape too (each harmonic's phase against the fundamental's, from the same neighbours),
+    // and the residual inside the voiced tone (breath, noise) coloured the same way and set to the singer's level of it.
     TimbreTrack buildVoiceTimbre (const Signal& target, const std::vector<double>& targetHz, const ContentFeatures& targetContent,
                                   const Signal& singer, const std::vector<double>& singerHz, const std::vector<double>& singerConf,
                                   const ContentFeatures& singerContent, double hopSeconds = 0.005,
@@ -59,4 +61,7 @@ namespace maxdsp::vocal
     // measurement
     std::vector<double> harmonicAmplitudes (const std::vector<float>& x, double sampleRate, long centre, double f0,
                                             double periods = 3.0, double maxHz = 16000.0);
+    // the same with the phases (at the centre)
+    void harmonicFrame (const std::vector<float>& x, double sampleRate, long centre, double f0, double periods, double maxHz,
+                        std::vector<double>& amp, std::vector<double>& phase);
 }

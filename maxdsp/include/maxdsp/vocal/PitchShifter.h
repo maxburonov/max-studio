@@ -17,6 +17,13 @@ namespace maxdsp::vocal
         std::vector<float> mix;                     // per hop
         std::vector<std::vector<float>> db;         // per hop (empty where mix is 0)
         float correctionDb (size_t k, double hz) const;     // mix x the correction at hz (0 outside the track)
+        // Max Voice (2026-11-10, 275): the other voice's pulse shape - per hop, per harmonic h (1..): re, im of where
+        // its phase sits against h x the fundamental's (a unit vector scaled by how much its neighbours agree); empty =
+        // the voice's own. And the residual (breath, the noise in the tone - what the harmonics leave) coloured by the same
+        // correction, plus residualDb at mix 1: false = the residual stays the voice's own (Max Rebuild).
+        std::vector<std::vector<float>> pulse;
+        bool residualToo = false;
+        float residualDb = 0.0f;
     };
 
     struct PitchEdit

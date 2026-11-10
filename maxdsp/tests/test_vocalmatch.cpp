@@ -452,3 +452,57 @@ TEST_CASE ("voice: the reference takes the singer's timbre on the same sound")
     CHECK (t.mix[k] == Catch::Approx (1.0f));
     CHECK (t.correctionDb (k, 4 * f0) - t.correctionDb (k, f0) == Catch::Approx (3 * 20 * std::log10 (0.9 / 0.6)).margin (2.0));
 }
+
+TEST_CASE ("voice: the singer's pulse shape and breath (275)")
+{
+    // the reference: harmonics in sine phase and much breath; the singer: every 2nd harmonic a quarter turn on, little
+    // breath. Rendered with the track, the reference's harmonics take the singer's relative phases and its breath goes down
+    const double sr = 48000.0, f0 = 200.0, pi = 3.141592653589793;
+    auto take = [&] (double turn, double breath, unsigned seed)
+    {
+        Signal x; x.sampleRate = sr; x.samples.resize ((size_t) (3 * sr));
+        std::mt19937 rng (seed); std::normal_distribution<double> nz (0.0, 1.0);
+        double lp = 0;
+        for (size_t i = 0; i < x.samples.size(); ++i)
+        {
+            double v = 0; const double t = (double) i / sr;
+            for (int h = 1; h <= 20; ++h) v += 0.1 / h * std::sin (2 * pi * f0 * h * t + (h % 2 == 0 ? turn : 0.0));
+            lp = 0.7 * lp + 0.3 * nz (rng);
+            x.samples[i] = (float) (v + breath * lp);
+        }
+        return x;
+    };
+    const auto ref = take (0.0, 0.03, 1), sing = take (pi / 2, 0.003, 2);
+    const size_t K = (size_t) (3.0 / 0.005);
+    std::vector<double> hz (K, f0), conf (K, 0.95);
+    ContentFeatures c; c.dim = 2; c.frameSeconds = 0.02;
+    for (int r = 0; r < 150; ++r) { c.data.push_back (1.0f + 0.01f * (float) (r % 7)); c.data.push_back (0.01f * (float) (r % 5)); }
+    const auto t = buildVoiceTimbre (ref, hz, c, sing, hz, conf, c, 0.005);
+    REQUIRE (t.residualToo);
+    CHECK (t.residualDb < -6.0f);
+    PitchEdit e; e.hopSeconds = 0.005; e.sourceHz = hz; e.shiftCents.assign (K, 0.0); e.timbre = &t;
+    HarmonicShifter hs; const auto out = hs.render (ref, e);
+    // the relative phase of harmonic 2 (against 2 x the fundamental's) in the middle
+    std::vector<double> a, p;
+    const long mid = (long) (1.5 * sr);
+    auto rel2 = [&] (const Signal& x) { harmonicFrame (x.samples, sr, mid, f0, 3.0, 16000.0, a, p); return std::remainder (p[1] - 2 * p[0], 2 * pi); };
+    const double want = rel2 (sing), had = rel2 (ref), got = rel2 (out);
+    CHECK (std::abs (std::remainder (got - want, 2 * pi)) < 0.3);
+    CHECK (std::abs (std::remainder (had - want, 2 * pi)) > 1.0);
+    // the breath: what the harmonics leave in the middle second, against the reference's
+    auto resid = [&] (const Signal& x)
+    {
+        double e2 = 0, s2 = 0;
+        for (long c0 = (long) sr; c0 < (long) (2 * sr); c0 += 2400)
+        {
+            harmonicFrame (x.samples, sr, c0, f0, 3.0, 16000.0, a, p);
+            for (long n = -100; n <= 100; ++n)
+            {
+                double y = 0; for (size_t h = 0; h < a.size(); ++h) y += a[h] * std::cos (p[h] + 2 * pi * (double) (h + 1) * f0 / sr * (double) n);
+                const double v = x.samples[(size_t) (c0 + n)]; e2 += (v - y) * (v - y); s2 += v * v;
+            }
+        }
+        return 10 * std::log10 (e2 / s2);
+    };
+    CHECK (resid (out) < resid (ref) - 6.0);
+}

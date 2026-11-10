@@ -3,6 +3,7 @@
 //   X. Serra, "A system for sound analysis/transformation/synthesis based on a deterministic plus stochastic
 //   decomposition", PhD thesis, Stanford 1989;  Y. Stylianou, "Harmonic plus noise models for speech", 1996
 #include "maxdsp/vocal/PitchShifter.h"
+#include "pocketfft_hdronly.h"
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -151,8 +152,17 @@ namespace maxdsp::vocal
                     if (rebuilt) moved[k].amp[(size_t) h - 1] *= std::pow (10.0, e.timbre->correctionDb (k, hz) / 20.0);
                     // the pulse shape: each harmonic's phase relative to h x the fundamental's, as measured
                     const int hm = std::min (h, (int) fr[k].phase.size());
-                    const double rel = h <= (int) fr[k].phase.size() ? fr[k].phase[(size_t) h - 1] - h * fr[k].phase[0]
-                                                                     : fr[k].phase[(size_t) hm - 1] - hm * fr[k].phase[0];
+                    double rel = h <= (int) fr[k].phase.size() ? fr[k].phase[(size_t) h - 1] - h * fr[k].phase[0]
+                                                               : fr[k].phase[(size_t) hm - 1] - hm * fr[k].phase[0];
+                    // Max Voice: toward the other voice's pulse shape, as far as its neighbours agree (and by the mix)
+                    if (rebuilt && k < e.timbre->pulse.size() && 2 * (size_t) h <= e.timbre->pulse[k].size())
+                    {
+                        const double mx = e.timbre->mix[k];
+                        const double re = e.timbre->pulse[k][2 * (size_t) h - 2], im = e.timbre->pulse[k][2 * (size_t) h - 1];
+                        const double R = std::min (1.0, std::hypot (re, im));
+                        const double vr = (1.0 - mx * R) * std::cos (rel) + mx * re, vi = (1.0 - mx * R) * std::sin (rel) + mx * im;
+                        if (vr * vr + vi * vi > 1e-12) rel = std::atan2 (vi, vr);
+                    }
                     moved[k].phase[(size_t) h - 1] = h * (fr[k].phase[0] + D) + rel;
                 }
                 same[k] = identity ? 1 : 0;
@@ -220,10 +230,59 @@ namespace maxdsp::vocal
     {
         // x - measured harmonics (the residual) moved by PSOLA, plus the moved harmonics. Where nothing moves the
         // residual is left alone, so those parts stay the input bit for bit.
+        // Max Voice: the residual coloured by the timbre track (STFT, 1024-point Hann at 48 kHz scaled to the rate, 75 %
+        // overlap; per bin the correction at that hop, x residualDb, held to -24..+18 dB). Unvoiced hops (mix 0) pass.
+        void colourResidual (Signal& r, const TimbreTrack& t, double hopSeconds)
+        {
+            const double sr = r.sampleRate;
+            size_t N = 1024; while ((double) N < 1024.0 * sr / 48000.0 * 0.75) N *= 2;
+            const size_t S = N / 4, B = N / 2 + 1, L = r.samples.size();
+            if (L == 0) return;
+            std::vector<double> win (N), buf (N), out (L + N, 0.0), norm (L + N, 0.0);
+            std::vector<char> col (L, 0);
+            for (size_t i = 0; i < N; ++i) win[i] = 0.5 - 0.5 * std::cos (twoPi * (double) i / (double) N);
+            std::vector<std::complex<double>> X (B);
+            std::vector<double> g (B);
+            const pocketfft::shape_t shape { N };
+            const pocketfft::stride_t sd { sizeof (double) }, sc { sizeof (std::complex<double>) };
+            for (long s0 = -(long) N; s0 < (long) L; s0 += (long) S)
+            {
+                const double centre = ((double) s0 + 0.5 * (double) N) / sr;
+                const size_t k = (size_t) std::max (0L, std::lround (centre / hopSeconds));
+                bool any = false;
+                for (size_t b = 0; b < B; ++b)
+                {
+                    const double hz = (double) b * sr / (double) N;
+                    const float mx = k < t.mix.size() ? t.mix[k] : 0.0f;
+                    const double db = mx > 0.0f ? (double) t.correctionDb (k, hz) + mx * t.residualDb : 0.0;
+                    g[b] = std::pow (10.0, std::clamp (db, -24.0, 18.0) / 20.0);
+                    any = any || std::abs (db) > 1e-6;
+                }
+                for (size_t i = 0; i < N; ++i)
+                {
+                    const long j = s0 + (long) i;
+                    buf[i] = j >= 0 && j < (long) L ? r.samples[(size_t) j] * win[i] : 0.0;
+                }
+                if (any)
+                {
+                    pocketfft::r2c (shape, sd, sc, 0, pocketfft::FORWARD, buf.data(), X.data(), 1.0);
+                    for (size_t b = 0; b < B; ++b) X[b] *= g[b];
+                    pocketfft::c2r (shape, sc, sd, 0, pocketfft::BACKWARD, X.data(), buf.data(), 1.0 / (double) N);
+                }
+                for (size_t i = 0; i < N; ++i)
+                {
+                    const long j = s0 + (long) i;
+                    if (j >= 0 && j < (long) L) { out[(size_t) j] += buf[i] * win[i]; norm[(size_t) j] += win[i] * win[i]; if (any) col[(size_t) j] = 1; }
+                }
+            }
+            for (size_t i = 0; i < L; ++i) if (col[i] && norm[i] > 1e-9) r.samples[i] = (float) (out[i] / norm[i]);   // the rest bit for bit
+        }
+
         Signal renderShiftedResidual (const Signal& x, const Model& m, const PitchEdit& e, const HarmonicShifter::Params& p)
         {
             Signal h1;
             Signal resid = renderOne (x, m, e, p, &h1);
+            if (e.timbre != nullptr && e.timbre->residualToo) colourResidual (resid, *e.timbre, e.hopSeconds);
             PsolaShifter psola;
             Signal moved = psola.render (resid, e);
             Signal out = x;
@@ -240,7 +299,8 @@ namespace maxdsp::vocal
     {
         if (edit.isIdentity()) return input;
         const auto m = analyse (input, edit, params);
-        return params.shiftResidual ? renderShiftedResidual (input, m, edit, params) : renderOne (input, m, edit, params);
+        const bool sep = params.shiftResidual || (edit.timbre != nullptr && edit.timbre->residualToo);
+        return sep ? renderShiftedResidual (input, m, edit, params) : renderOne (input, m, edit, params);
     }
 
     std::vector<Signal> HarmonicShifter::renderChannels (const Signal& guide, const std::vector<Signal>& channels, const PitchEdit& edit)
@@ -252,7 +312,8 @@ namespace maxdsp::vocal
         {
             // a channel the same as the one before (dual mono): rendered once
             if (i > 0 && channels[i].samples == channels[i - 1].samples) { out.push_back (out.back()); continue; }
-            out.push_back (params.shiftResidual ? renderShiftedResidual (channels[i], m, edit, params) : renderOne (channels[i], m, edit, params));
+            const bool sep = params.shiftResidual || (edit.timbre != nullptr && edit.timbre->residualToo);
+            out.push_back (sep ? renderShiftedResidual (channels[i], m, edit, params) : renderOne (channels[i], m, edit, params));
         }
         return out;
     }
@@ -291,5 +352,11 @@ namespace maxdsp::vocal
         std::vector<double> amp, phase;
         if (f0 > 0.0) measure (x, sampleRate, centre, f0, periods, maxHz, amp, phase);
         return amp;
+    }
+    void harmonicFrame (const std::vector<float>& x, double sampleRate, long centre, double f0, double periods, double maxHz,
+                        std::vector<double>& amp, std::vector<double>& phase)
+    {
+        amp.clear(); phase.clear();
+        if (f0 > 0.0) measure (x, sampleRate, centre, f0, periods, maxHz, amp, phase);
     }
 }

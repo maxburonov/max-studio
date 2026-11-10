@@ -607,3 +607,7 @@
 ## 274 — The vocal is always the same song as the reference: learn from the take given (user, 2026-11-10 17:20)
 "men tashlagan ovozni o'rganib chiqaver ... har safar aniq reference trackdagi ovozni tashlayman"
 - [ ] the prototype: vocal_1 = the timbre (same song), reference.wav = the performance
+
+## 275 — Max Voice: too much of the reference's timbre, like two voices mixed (user, 2026-11-10 17:31)
+"Reference ni tembri juda ko'p. Yoki 2 ta ovoz aralashgandek"
+- [x] the residual in the tone coloured + set to the singer's breath level; the singer's pulse shape; measured (docs/match_reference.md v2); 2 excerpts sent for listening
