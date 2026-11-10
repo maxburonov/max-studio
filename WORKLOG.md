@@ -1378,3 +1378,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 15:00 (260): mockup design/autofx_ai.png: dark AI style; real waveforms (the vocal and each FX clip's own sound), big Play / Pause, Stop, back, loop, time + bar, Dry | With FX, Zoom; Style pills (Reference = AI from 24 works); FX rows with toggles and value pills; ring knobs; AI summary.
 - 14:28 user (261): is 'lock an FX you like, Random the rest' the on/off toggle next to Delay? Answered: no - the toggle switches the kind off; a lock is per clip on the timeline.
 - 14:31 user (262): which timeline? Sent an annotated picture (the right panel of Auto FX; a clip there is clicked to lock).
+- 14:31 user (263): add the lock sign and 'Random · 2 locked' to the mockup -> autofx_ai.png updated (2 clips locked: white frame + closed lock; a hovered clip: open lock + 'click: lock').
