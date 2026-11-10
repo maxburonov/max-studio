@@ -53,8 +53,20 @@ int main (int argc, char** argv)
     // AFX_ONLY="15,16,0": only these kinds on; AFX_WASH / AFX_PUMP: their densities
     if (const char* o = getenv ("AFX_ONLY")) { for (int k = 0; k < af::numKinds; ++k) s.on[k] = false; std::string q = o; size_t a = 0; while (a < q.size()) { s.on[atoi (q.c_str() + a)] = true; a = q.find (',', a); if (a == std::string::npos) break; ++a; } }
     if (const char* v = getenv ("AFX_WASH")) s.washDensity = atof (v);
-    if (const char* v = getenv ("AFX_PUMP")) s.pumpDensity = atof (v);   // 0 auto, 1 energetic, 2 classic, 3 manual
-    auto tm = af::TempoMap::constant (bpm);
+    if (const char* v = getenv ("AFX_PUMP")) s.pumpDensity = atof (v);
+    // the song's own settings (a known key and tempo): AFX_KEY="tonic,minor" (0 = C), densities, variety, levels
+    if (const char* v = getenv ("AFX_KEY")) { s.keyTonic = atoi (v); const char* c = strchr (v, ','); s.keyMinor = c && atoi (c + 1) != 0; }
+    if (const char* v = getenv ("AFX_DENS")) s.density = atof (v);
+    if (const char* v = getenv ("AFX_UNDER")) s.underDensity = atof (v);
+    if (const char* v = getenv ("AFX_START")) s.startDensity = atof (v);
+    if (const char* v = getenv ("AFX_FILL")) s.fillDensity = atof (v);
+    if (const char* v = getenv ("AFX_VARIETY")) s.variety = atoi (v);
+    if (const char* v = getenv ("AFX_UVARIETY")) s.underVariety = atoi (v);
+    if (const char* v = getenv ("AFX_LEVEL")) s.levelDb = atof (v);
+    if (const char* v = getenv ("AFX_ULEVEL")) s.underLevelDb = atof (v);   // 0 auto, 1 energetic, 2 classic, 3 manual
+    const int bpb = getenv ("AFX_BPB") ? atoi (getenv ("AFX_BPB")) : 4;
+    const double first = getenv ("AFX_FIRST") ? atof (getenv ("AFX_FIRST")) : 0.0;   // where beat 0 (a bar line) is
+    auto tm = af::TempoMap::constant (bpm, first, bpb);
     auto ev = af::generate (mono.data(), mono.size(), w.sr, ph, tm, s);
     Wav o; o.sr = w.sr; o.l.assign (mono.begin(), mono.end()); o.r = o.l;
     // the dry vocal a little to the front: -1 dB, the throws as made

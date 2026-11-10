@@ -579,3 +579,10 @@
 ## 267 — Strengthen Reference with the ducking FX too (user, 2026-11-10 15:16)
 "Reference ham kuchaytiraver"
 - [x] Reference: Ducked Wash and Beat Pump in it (weights 0.5 / 0.35: measured 5.3 a minute on the 4-minute test song, the throws still 11.25 a minute)
+
+## 268 — Make a good voice yourself and send it with our FX; one upbeat and one classic English song (user, 2026-11-10 15:47)
+"o'zing biror yaxshi ovoz yasab o'sha ovozga yasagan effetkaring bilan tashla. Tempo tonalnosti ham aniq bo'ladi o'zingda. To'liq kuchini ko'rsatsin funksiya. bitta sho'x va bitta classic english qo'shiq"
+- [x] two public-domain songs (When the Saints, Greensleeves): own synthetic singer + backing, Auto FX full, checked
+
+## 269 — Has the Match window changed to the new design? (user, 2026-11-10 15:59)
+- [x] answered: not yet - the FEEL card and Rebuild are in; the pitch view / controls redesign is a mockup; coding next
