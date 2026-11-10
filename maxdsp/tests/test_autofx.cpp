@@ -478,14 +478,16 @@ TEST_CASE ("autofx: Reference = the 24 measured works (rate, repeats, no ping-po
     for (double a = 0.5; a + 2.2 < 239.0; a += 3.5) sing (x, a, a + 2.2, 4);
     auto ph = findPhrases (x.data(), x.size(), sr);
     REQUIRE (ph.size() > 60);
-    int throws = 0, multi = 0, delays = 0; double minutes = 0;
+    int throws = 0, multi = 0, delays = 0, ducking = 0; double minutes = 0;
     std::set<std::string> kinds;
     for (uint32_t seed = 1; seed <= 10; ++seed)
     {
         Settings s; s.style = Style::reference; s.seed = seed; s.underDensity = 0; s.startDensity = 0; s.fillDensity = 0;
         for (auto& e : generate (x.data(), x.size(), sr, ph, TempoMap::constant (110.0), s))
         {
-            kinds.insert (kindName (e.kind)); ++throws;
+            kinds.insert (kindName (e.kind));
+            if (e.slot() >= 4) { ++ducking; continue; }    // the ducking layer (added on the user's word): counted apart
+            ++throws;
             if (e.kind == delayThrow)
             {
                 ++delays;
@@ -500,6 +502,9 @@ TEST_CASE ("autofx: Reference = the 24 measured works (rate, repeats, no ping-po
     INFO ("Reference: " << perMin << " FX a minute, delays " << delays << ", with more than one echo " << multi);
     CHECK (perMin > 8.0);
     CHECK (perMin < 12.5);                         // the works: 8.8 delays + ~1.8 stutters + ~0.7 reverbs a minute
+    INFO ("ducking FX a minute: " << ducking / minutes);
+    CHECK (ducking / minutes > 1.0);                // there, but a layer, not the show: a few a minute
+    CHECK (ducking / minutes < 6.0);
     CHECK ((double) delays / throws > 0.6);
     CHECK (kinds.count ("PING-PONG") == 0);
     CHECK (kinds.count ("AUTO-PAN") == 0);

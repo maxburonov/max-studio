@@ -575,3 +575,7 @@
 ## 265 — Ducking effects in Auto FX (user, 2026-11-10 14:34)
 "Ducking effeklar qo'sh"
 - [x] Beat pumping + Ducked Swell / Wash (user's answer); made: kinds duckedWash, beatPump; section DUCKING in the dialog; tests; demo
+
+## 267 — Strengthen Reference with the ducking FX too (user, 2026-11-10 15:16)
+"Reference ham kuchaytiraver"
+- [x] Reference: Ducked Wash and Beat Pump in it (weights 0.5 / 0.35: measured 5.3 a minute on the 4-minute test song, the throws still 11.25 a minute)

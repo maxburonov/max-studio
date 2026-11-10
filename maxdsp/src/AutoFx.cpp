@@ -267,10 +267,11 @@ namespace maxdsp::autofx
             static const StyleTable reference = []
             {
                 StyleTable t {
-                    // a minute of the works: 8.8 delay throws, ~1.8 stutters (43 in 24 one-minute works), ~0.7 reverb tails (17)
-                    { 8.8, 0, 0.3, 0.3, 1.8, 0.7, 0,   0.3, 0.7, 1, 0.3, 0, 0.2,   0.1, 0.5 ,   0, 0 },
+                    // a minute of the works: 8.8 delay throws, ~1.8 stutters (43 in 24 one-minute works), ~0.7 reverb tails (17);
+                    // the ducking FX were not in the works - added on the user's word (2026-11-10 15:16: "Reference too")
+                    { 8.8, 0, 0.3, 0.3, 1.8, 0.7, 0,   0.3, 0.7, 1, 0.3, 0, 0.2,   0.1, 0.5,   0.5, 0.35 },
                     { { 68, 48, 6, 24, 23, 14, 7 }, { 1, 1, 1 }, { 1, 1, 1 }, { 2, 1, 0 }, { 1, 1, 0.5 }, { 1, 1, 0.5 }, { 1, 1, 1 },
-                      { 1, 1, 0 }, { 1, 1 }, { 1, 1 }, { 1, 0, 1 }, { 1, 1, 0 }, { 1, 1, 1, 1 },   { 1, 1, 0 }, { 1, 1, 0 } },
+                      { 1, 1, 0 }, { 1, 1 }, { 1, 1 }, { 1, 0, 1 }, { 1, 1, 0 }, { 1, 1, 1, 1 },   { 1, 1, 0 }, { 1, 1, 0 } ,   { 1, 2, 1 }, { 3, 1, 1 } },
                     { 1, 1, 0 },  1, 190, 5600, 1.8, 0.0, 12, 11.3, {}, false };   // (HP 190 / LP 5.6 kHz: -1.5 dB at 250 Hz, -1.0 at 4k, -7.1 at 8k; measured -1.2, -2.7, -6.5)
                 t.tapsShare = { 215, 42, 12, 4, 2 };
                 t.holdRate = true;
