@@ -1459,6 +1459,73 @@ public:
                         JUCEApplication::getInstance()->quit();
                     });
                 });
+                // UI thread cost (291): a session of UIPERF_TRACKS tracks (default 24), then UIPERF_SECS seconds (default 8)
+                // in each state - idle, a clip selected, the playhead moving 60 times a second, the mixer open - and
+                // the main thread's own CPU time (clock_gettime THREAD_CPUTIME) and the process CPU time in each
+                if (shot.contains ("uiperf")) Timer::callAfterDelay (1500, [this]
+                {
+                    static bool ran = false;
+                    if (ran) return;
+                    ran = true;
+                    auto& e = project.getEdit();
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_long.wav");
+                    if (! f.existsAsFile())
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 44100, 2, 16, {}, 0));
+                        AudioBuffer<float> b (2, 44100 * 180);
+                        for (int i = 0; i < b.getNumSamples(); ++i) { auto v = 0.4f * (float) std::sin (i * 0.02) * (float) std::sin (i * 0.00003); b.setSample (0, i, v); b.setSample (1, i, v); }
+                        if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    const int nTracks = jmax (1, SystemStats::getEnvironmentVariable ("UIPERF_TRACKS", "24").getIntValue());
+                    for (int k = 0; k < nTracks; ++k)
+                    {
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                        t->setName ("Track " + String (k + 1));
+                        if (k % 2 == 0)
+                            for (int c = 0; c < 6; ++c)
+                                t->insertWaveClip ("a", f, { { te::TimePosition::fromSeconds (c * 30.0), te::TimeDuration::fromSeconds (28.0) }, te::TimeDuration::fromSeconds (c * 2.0) }, false);
+                        else if (auto mc = t->insertMIDIClip ({ te::TimePosition(), te::TimePosition::fromSeconds (180.0) }, nullptr))
+                            for (int n = 0; n < 400; ++n) mc->getSequence().addNote (40 + (n * 7) % 40, te::BeatPosition::fromBeats (n * 0.25), te::BeatDuration::fromBeats (0.2), 90, 0, nullptr);
+                    }
+                    Timer::callAfterDelay (5000, [this]
+                    {
+                        static bool ran2 = false;      // (the nested message loops below fire this timer again)
+                        if (ran2) return;
+                        ran2 = true;
+                        const int secs = jmax (2, SystemStats::getEnvironmentVariable ("UIPERF_SECS", "8").getIntValue());
+                        auto threadMs = [] { timespec ts {}; clock_gettime (CLOCK_THREAD_CPUTIME_ID, &ts); return ts.tv_sec * 1000.0 + ts.tv_nsec / 1.0e6; };
+                        auto phase = [&] (const char* what)
+                        {
+                            MessageManager::getInstance()->runDispatchLoopUntil (800);      // (let the change settle)
+                            const double t0 = threadMs(), w0 = Time::getMillisecondCounterHiRes();
+                            const auto c0 = std::clock();
+                            std::cout << "UIPERF begin " << what << std::endl;
+                            MessageManager::getInstance()->runDispatchLoopUntil (1000 * secs);
+                            const double wall = Time::getMillisecondCounterHiRes() - w0;
+                            const double main = threadMs() - t0, proc = (double) (std::clock() - c0) * 1000.0 / CLOCKS_PER_SEC;
+                            std::cout << "UIPERF " << what << ": main thread " << String (100.0 * main / wall, 1) << " % of a core, process "
+                                      << String (100.0 * proc / wall, 1) << " %" << std::endl;
+                        };
+                        phase ("idle");
+                        te::Clip* first = nullptr;
+                        for (auto t : te::getAudioTracks (project.getEdit())) if (first == nullptr && ! t->getClips().isEmpty()) first = t->getClips().getFirst();
+                        if (first != nullptr) project.getSelection().selectOnly (first);
+                        phase ("a clip selected");
+                        project.getSelection().deselectAll();
+                        struct Mover : public Timer { std::function<void()> f; void timerCallback() override { f(); } };
+                        static Mover mover;
+                        mover.f = [this] { auto& tr = project.getEdit().getTransport(); tr.setPosition (tr.getPosition() + te::TimeDuration::fromSeconds (1.0 / 60.0)); };
+                        mover.startTimerHz (60);
+                        phase ("playhead moving 60 Hz");
+                        mover.stopTimer();
+                        toggleMixer();
+                        phase ("mixer open");
+                        toggleMixer();
+                        std::cout << "UIPERF DONE" << std::endl;
+                        JUCEApplication::getInstance()->quit();
+                    });
+                });
                 if (shot.contains ("cmdroute")) Timer::callAfterDelay (1500, [this]
                 {
                     te::Plugin::Ptr pl;
