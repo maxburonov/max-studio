@@ -225,7 +225,12 @@ public:
     {
         PerfLog::Activity act ("open project");
         const auto openT0 = Time::getMillisecondCounterHiRes();
-        struct OpenLog { const File& f; double t0; ~OpenLog() { PerfLog::write ("OPEN " + f.getFileName() + ": " + String (roundToInt (Time::getMillisecondCounterHiRes() - t0)) + " ms"); } } openLog { f, openT0 };
+        // (291) with the split: reading the file + loading the plug-ins (the engine) | building the views (ours)
+        setEditSplit.clear();
+        struct OpenLog { const File& f; const String& split; double t0, loaded = 0;
+                         ~OpenLog() { const auto now = Time::getMillisecondCounterHiRes();
+                                      PerfLog::write ("OPEN " + f.getFileName() + ": " + String (roundToInt (now - t0)) + " ms"
+                                                      + (loaded > 0 ? " (reading + plug-ins " + String (roundToInt (loaded - t0)) + " ms, views " + String (roundToInt (now - loaded)) + " ms" + (split.isNotEmpty() ? ": " + split : String()) + ")" : String())); } } openLog { f, setEditSplit, openT0 };
         if (beginWait) beginWait ("Opening " + f.getFileNameWithoutExtension(), "Reading the project, loading its plugins and audio");
         struct End { std::function<void()>& f; ~End() { if (f) f(); } } end { endWait };
         if (! f.existsAsFile()) return false;
@@ -233,6 +238,7 @@ public:
         StartupLog::stage ("open " + f.getFileName() + ": reading + plugins");
         auto newEdit = loadLive (f);
         if (newEdit == nullptr) return false;
+        openLog.loaded = Time::getMillisecondCounterHiRes();
         StartupLog::stage ("edit loaded (" + String (te::getAudioTracks (*newEdit).size()) + " tracks), building the views");
         setEdit (std::move (newEdit), f);
         StartupLog::stage ("views built");
@@ -712,6 +718,7 @@ private:
         Project& owner;
     } deviceListener { *this };
 
+    String setEditSplit;       // (291) where setEdit's time went, for perf.log's OPEN line
     void setEdit (std::unique_ptr<te::Edit> newEdit, const File& f)
     {
         SplitHold::end();
@@ -741,7 +748,9 @@ private:
         if (selection) selection->removeChangeListener (&selectionForward);
         selection = nullptr;
         MaxUIBehaviour::focusedEdit = nullptr;
-        edit = std::move (newEdit);
+        const auto tClose = Time::getMillisecondCounterHiRes();
+        edit = std::move (newEdit);                       // (the old project, its plug-ins, go here)
+        setEditSplit = "closing the old project " + String (roundToInt (Time::getMillisecondCounterHiRes() - tClose)) + " ms";
         ++editSerial;
         MaxUIBehaviour::focusedEdit = edit.get();
         Prefs::S().setProjectState (edit->state);         // this project's own settings (pan law, metronome...)
@@ -772,7 +781,11 @@ private:
         LoudnessMeter::get().reset();
         engine.getExternalControllerManager().setCurrentEdit (edit.get(), selection.get());   // FaderPort / MCU follow this project
         edit->playInStopEnabled = true;
-        edit->getTransport().ensureContextAllocated();
+        {
+            const auto tCtx = Time::getMillisecondCounterHiRes();
+            edit->getTransport().ensureContextAllocated();     // the playback graph: every plug-in is prepared here
+            setEditSplit << ", playback graph " << roundToInt (Time::getMillisecondCounterHiRes() - tCtx) << " ms";
+        }
         soloSends = std::make_unique<SoloSends> (*edit);
         idleTracks = std::make_unique<IdleTracks> (*edit);
         autoFades = std::make_unique<AutoFades> (*edit);
@@ -781,7 +794,9 @@ private:
         sendChangeMessage();
 
         auto tracks = te::getAudioTracks (*edit);
+        const auto tSel = Time::getMillisecondCounterHiRes();
         selectTrack (tracks.isEmpty() ? nullptr : tracks.getFirst());
+        setEditSplit << ", first track selected (the views follow) " << roundToInt (Time::getMillisecondCounterHiRes() - tSel) << " ms";
     }
 
     //==============================================================================
@@ -941,6 +956,7 @@ private:
         void handleAsyncUpdate() override
         {
             if (edit.isLoading()) return;
+            PerfLog::Activity act ("idle-track check");
             const bool on = Prefs::flag ("perf.sleepIdle");
             auto tracks = te::getAudioTracks (edit);
             std::set<te::AudioTrack*> awake;

@@ -644,6 +644,10 @@ private:
 
     void timerCallback() override
     {
+        // (291) not on screen - the main window's old one is hidden, the Smart Inspector's model is never shown - :
+        // nothing to follow (the model syncs when asked: clipRowsNow / hasClips). Hidden, it still laid the whole
+        // main window out again on every selection change (onLayoutChanged) and repainted 6 times a second.
+        if (! isShowing()) return;
         std::vector<te::Clip::Ptr> now;
         if (project.getEditPtr() != nullptr)
             for (auto c : project.getSelection().getItemsOfType<te::Clip>()) now.push_back (c);

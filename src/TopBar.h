@@ -329,6 +329,18 @@ public:
 
     std::function<void()> onKeyClicked;
 
+    // (291) the width of a "0" in a font, worked out once per font (it was shaped again 3-4 times on every
+    // drawing of the position, 30 times a second while playing)
+    static float zeroWidth (const Font& f)
+    {
+        static std::map<String, float> cache;
+        const auto key = f.getTypefaceName() + "|" + f.getTypefaceStyle() + "|" + String (f.getHeight(), 3) + "|" + String (f.getStyleFlags())
+                         + "|" + String (f.getHorizontalScale(), 3) + "|" + String (f.getExtraKerningFactor(), 3);
+        if (auto it = cache.find (key); it != cache.end()) return it->second;
+        if (cache.size() > 64) cache.clear();
+        return cache[key] = GlyphArrangement::getStringWidth (f, "0");
+    }
+
     // position display: 0 = bars + clock (both big), 1 = bars, 2 = clock
     static int posMode() { return Settings::get().getIntValue ("lcdPosMode", 0); }
 
@@ -373,7 +385,7 @@ public:
         }
 
         // position
-        if (! cells[0].isEmpty())
+        if (! cells[0].isEmpty() && g.clipRegionIntersects (cells[0]))
         {
             auto cr = cells[0].reduced (8, 5);
             auto secs = pos.inSeconds();
@@ -388,13 +400,13 @@ public:
             {
                 auto widthOf = [&t] (const Font& ff)
                 {
-                    auto cw = GlyphArrangement::getStringWidth (ff, "0") * 1.06f; float sum = 0;
+                    auto cw = zeroWidth (ff) * 1.06f; float sum = 0;
                     for (auto ch : t) sum += CharacterFunctions::isDigit (ch) ? cw : cw * 0.55f;
                     return sum;
                 };
                 if (auto need = widthOf (f); need > (float) row.getWidth() && need > 0)
                     f = f.withHeight (f.getHeight() * jmax (0.6f, (float) row.getWidth() / need));
-                auto charW = GlyphArrangement::getStringWidth (f, "0") * 1.06f;
+                auto charW = zeroWidth (f) * 1.06f;
                 auto x = (float) row.getX();
                 g.setFont (f); g.setColour (col);
                 for (auto ch : t)
@@ -411,9 +423,9 @@ public:
                 const int cw[] = { 4, 2, 2, 4 };      // characters per field
                 const int vals[] = { bb.bars + 1, bb.getWholeBeats() + 1, sixteenth, ticks };
                 auto f = mono (h, false);
-                if (auto need = GlyphArrangement::getStringWidth (f, "0") * 15.0f; need > (float) row.getWidth())
+                if (auto need = zeroWidth (f) * 15.0f; need > (float) row.getWidth())
                     f = f.withHeight (f.getHeight() * jmax (0.6f, (float) row.getWidth() / need));
-                auto charW = GlyphArrangement::getStringWidth (f, "0");
+                auto charW = zeroWidth (f);
                 auto x = (float) row.getX();
                 for (int i = 0; i < 4; ++i)
                 {
@@ -438,8 +450,8 @@ public:
                 drawFixed (mode == 1 ? clock : bars, bottom, mono (11.0f, false), dim);
             }
         }
-        // tempo
-        if (! cells[1].isEmpty())
+        // tempo  (each cell is drawn only when it is in the part being drawn: playing, only the position moves)
+        if (! cells[1].isEmpty() && g.clipRegionIntersects (cells[1]))
         {
             // whole tempos without decimals (140, not 140.00); 92.5 stays 92.5
             auto bpmText = [] (double b) { return std::abs (b - std::round (b)) < 0.005 ? String ((int) std::round (b)) : String (b, 2).trimCharactersAtEnd ("0"); };
@@ -447,7 +459,7 @@ public:
             else drawCell (g, cells[1], bpmText (tempo), tapVisible ? "" : "BPM");
         }
         // signature + groove
-        if (! cells[2].isEmpty())
+        if (! cells[2].isEmpty() && g.clipRegionIntersects (cells[2]))
         {
             auto groove = Groove::current (e);
             auto gridTxt = getGrid ? "GRID " + gridName (getGrid()) : String ("/16");
@@ -456,9 +468,9 @@ public:
         }
         // key
         keyName = project.getEdit().state.getProperty ("maxKey", keyName).toString();   // follows key detection / clip menus
-        if (! cells[3].isEmpty()) drawCell (g, cells[3], keyName, "KEY");
+        if (! cells[3].isEmpty() && g.clipRegionIntersects (cells[3])) drawCell (g, cells[3], keyName, "KEY");
         // cycle locators (click toggles the cycle)
-        if (! cells[4].isEmpty())
+        if (! cells[4].isEmpty() && g.clipRegionIntersects (cells[4]))
         {
             auto lr = tr.getLoopRange();
             auto fmt = [&] (te::TimePosition t) { auto x = ts.toBarsAndBeats (t); return String (x.bars + 1) + " " + String (x.getWholeBeats() + 1) + " 1 1"; };
@@ -475,7 +487,7 @@ public:
             row (cr, "R", fmt (lr.getEnd()));
         }
         // status lights
-        if (! cells[5].isEmpty())
+        if (! cells[5].isEmpty() && g.clipRegionIntersects (cells[5]))
         {
             auto cr = cells[5].reduced (6, 6);
             struct Light { const char* t; bool on; Colour col; };
@@ -852,13 +864,19 @@ private:
         auto& e = project.getEdit();
         auto& t = e.getTransport();
         auto pos = t.getPosition();
-        gate.add (std::round (pos.inSeconds() * 1000.0)).add (t.isPlaying()).add (t.isRecording()).add (t.looping.get())
+        // (291) the position alone moved (playing: 30 times a second): only its cell is drawn again - the whole LCD
+        // (gradients, every cell's text) was, 0.8 ms a paint measured with uiperf
+        gate.add (t.isPlaying()).add (t.isRecording()).add (t.looping.get())
             .add (t.getLoopRange().getStart().inSeconds()).add (t.getLoopRange().getEnd().inSeconds())
             .add (e.tempoSequence.getTempoAt (pos).getBpm()).add (e.clickTrackEnabled.get()).add ((int) e.getCountInMode())
             .add (e.recordingPunchInOut.get()).add (isMouseOver (true)).add (getWidth());
+        const auto posKey = std::round (pos.inSeconds() * 1000.0);
         if (gate.changed (500.0)) repaint();
+        else if (posKey != lastPosKey) repaint (getCells()[0]);
+        lastPosKey = posKey;
     }
     RedrawGate gate;
+    double lastPosKey = -1.0;
 };
 
 //==============================================================================
@@ -881,7 +899,9 @@ public:
         g.drawText (String (roundToInt (cpu * 100)) + "%", r.withTrimmedLeft (6), Justification::centredLeft);
     }
 private:
-    void timerCallback() override { repaint(); }
+    // (291) drawn again only when the shown number changes (it was 4 times a second, and the top bar under it)
+    void timerCallback() override { const int v = roundToInt (engine.getDeviceManager().getCpuUsage() * 100); if (v != shown) { shown = v; repaint(); } }
+    int shown = -1;
     te::Engine& engine;
 };
 

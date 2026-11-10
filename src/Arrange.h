@@ -1606,8 +1606,10 @@ private:
 
     void timerCallback() override
     {
+        PerfLog::Activity act ("track header timer");
         // the Track Header Configuration changed (Settings or the panel): lay out again
         if (const auto h = HeaderConfig::hash(); h != configHash) { configHash = h; resized(); repaint(); }
+        if (! UI::inView (*this)) return;      // (291) behind the mixer / scrolled away: nothing to follow until it is seen again
         if (! P().animate) { if (glow > 0) { glow = 0; repaint(); } return; }
         float target = 0.0f;
         if (measurer != nullptr)
@@ -1616,6 +1618,7 @@ private:
             target = jlimit (0.0f, 1.0f, (db + 48.0f) / 42.0f);          // -48 dB .. -6 dB -> 0 .. 1
         }
         if (debugGlow > 0.0f) target = debugGlow;
+        if (debugGlow < 0.0f) target = -debugGlow * (0.6f + 0.4f * std::sin ((float) Time::getMillisecondCounterHiRes() * 0.004f));   // (uiperf: a moving level)
         // quick to light up, slow to fade (like a lamp)
         auto next = target > glow ? glow + (target - glow) * 0.6f : glow * 0.90f;
         if (next < 0.01f) next = 0.0f;
@@ -3941,6 +3944,7 @@ public:
     // which clips are under the playhead right now (they light up)
     void timerCallback() override
     {
+        if (! UI::inView (*this)) return;      // (291) behind the mixer: nothing to follow
         auto& tr = project.getEdit().getTransport();
         // the cycle band behind the clips follows the cycle
         auto loopKey = tr.looping.get() ? tr.getLoopRange().getStart().inSeconds() * 7.0 + tr.getLoopRange().getEnd().inSeconds() : -1.0;
@@ -3959,7 +3963,7 @@ private:
     OwnedArray<ClipView> clips;
     std::unique_ptr<AutomationLane> autoLane;
 
-    void handleAsyncUpdate() override { rebuild(); }
+    void handleAsyncUpdate() override { PerfLog::Activity act ("rebuilding a track lane"); rebuild(); }
     void valueTreeChanged() override {}
     void valueTreeChildAdded (ValueTree& p, ValueTree& c) override
     {
@@ -5229,7 +5233,7 @@ public:
         repaint();
     }
 
-    void handleAsyncUpdate() override { rebuildTracks(); }
+    void handleAsyncUpdate() override { PerfLog::Activity act ("rebuilding the arrange tracks"); rebuildTracks(); }
     void valueTreeChanged() override {}
     void valueTreeChildAdded (ValueTree&, ValueTree& c) override         { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
     void valueTreeChildRemoved (ValueTree&, ValueTree& c, int) override  { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }

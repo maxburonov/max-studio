@@ -21,6 +21,7 @@ class LevelMeter : public Component, private Timer
 {
 public:
     LevelMeter() { startTimerHz (30); }
+    static inline float debugDb = -100.0f;      // (tests, uiperf) every meter shows a moving level around this
     ~LevelMeter() override { detach(); }
 
     void attach (te::LevelMeasurer* m)
@@ -123,6 +124,7 @@ private:
         {
             float db = -100.0f;
             if (measurer != nullptr) db = client->getAndClearAudioLevel (ch).dB;
+            if (debugDb > -100.0f) db = debugDb - 9.0f * (float) std::abs (std::sin (now * 0.003 + ch + (double) (pointer_sized_int) this * 1.0e-3));   // (tests: a moving level)
             // ballistics
             // (Settings > Mixing > Meters: fall-off speed and peak hold)
             const float fall[] = { 1.2f, 2.4f, 4.8f };
@@ -569,9 +571,11 @@ public:
     void paintSlotsAndSends (Graphics& g)
     {
         auto& c = P();
-        // insert slots
+        // insert slots  (291: each only when it is in the part being drawn - a meter or a read-out repaints the
+        // strip under it 24-30 times a second, and the whole strip used to be drawn each time: 0.3 ms with uiperf)
         for (auto& s : slotRects)
         {
+            if (! g.clipRegionIntersects (s.area.expanded (3))) continue;
             if (s.slot == dropHover && ! s.isInstrument)
             {
                 g.setColour (c.accent.withAlpha (0.35f));
@@ -641,6 +645,7 @@ public:
         // sends
         for (auto& sr : sendRects)
         {
+            if (! g.clipRegionIntersects (sr.area.expanded (3))) continue;
             if (sr.plugin == nullptr && (style == Style::mixer || style == Style::side) && ! isMaster)
             {
                 bool firstFree = true;
@@ -944,8 +949,24 @@ public:
 
     //==============================================================================
     // input selector / monitoring for the compact track strip
+    uint64 inputsKey = 0;
     void refreshInputs()
     {
+        // (291) asked once a second by every mixer strip: the box is filled again only when its choices changed
+        // (clearing and filling it each time repainted the box and its label on every strip)
+        {
+            RedrawGate k;
+            k.add ((int64) (pointer_sized_int) currentTrack.get());
+            if (project.getEditPtr() != nullptr && currentTrack != nullptr)
+                for (auto in : project.getEdit().getAllInputDevices())
+                {
+                    auto& dev = in->getInputDevice();
+                    k.add (dev.getName()).add ((int) dev.getDeviceType()).add (te::isOnTargetTrack (*in, *currentTrack, 0))
+                     .add ((int) dev.getMonitorMode());
+                }
+            if (k.peekKey() == inputsKey && inputBox.getNumItems() > 0) return;
+            inputsKey = k.peekKey();
+        }
         inputBox.clear (dontSendNotification);
         inputChoices.clear();
         if (project.getEditPtr() == nullptr || currentTrack == nullptr) return;
@@ -1578,6 +1599,8 @@ private:
 
         g.setColour (well); g.fillRoundedRectangle (listArea.toFloat(), 4.0f);
         paintSlotsAndSends (g);
+        // (291) each part only when it is in what is being drawn: the read-outs repaint 24 times a second
+        auto inClip = [&g] (Rectangle<int> r) { return ! r.isEmpty() && g.clipRegionIntersects (r.expanded (4)); };
         g.setColour (UI::vivid (c.accent).withAlpha (0.18f)); g.fillRoundedRectangle (outputRow.toFloat(), 3.0f);
         g.setColour (UI::vivid (c.accent)); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
         g.drawText ("1 / 2", outputRow.reduced (6, 0), Justification::centredLeft);
@@ -1599,8 +1622,10 @@ private:
             return UI::vivid (c.green);
         };
         auto lb = lufsBox.toFloat();
-        g.setColour (UI::vivid (Colour (0xff1d1d1d))); g.fillRoundedRectangle (lb, 6.0f);
+        const bool lufsShown = inClip (lufsBox);
+        if (lufsShown) { g.setColour (UI::vivid (Colour (0xff1d1d1d))); g.fillRoundedRectangle (lb, 6.0f); }
         auto in = lufsBox.reduced (8, 6);
+        if (lufsShown) {
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
         g.drawText (String (juce::CharPointer_UTF8 ("LUFS \xc2\xb7 SHORT-TERM")), in.removeFromTop (16), Justification::centredLeft);
         g.setColour (colourFor (lm.shortTerm)); g.setFont (FontOptions (UI::fs (30.0f), Font::bold));
@@ -1622,15 +1647,16 @@ private:
         cell (4, "CORREL.", String (lm.getCorrelation(), 2), lm.getCorrelation() < 0.0f ? UI::vivid (c.red) : c.text);
         auto secs = (int) lm.seconds;
         cell (5, "TIME", String (secs / 60) + ":" + String (secs % 60).paddedLeft ('0', 2), c.text);
+        } else in.removeFromTop (16 + 32 + 60);
 
         // 1/3-octave spectrum analyzer (replaces the loudness history)
         specArea = in.getHeight() >= 40 ? in.reduced (0, 2) : Rectangle<int>();     // (no room in a short window)
-        if (! specArea.isEmpty()) drawSpectrum (g, specArea, false);
+        if (! specArea.isEmpty() && inClip (specArea)) drawSpectrum (g, specArea, false);
 
-        drawPhase (g);
+        if (inClip (phaseBox)) drawPhase (g);
 
         // ---- reference
-        if (! refBox.isEmpty())
+        if (! refBox.isEmpty() && inClip (refBox))
         {
             g.setColour (light ? c.bg1.brighter (0.06f) : c.bg2);
             g.fillRoundedRectangle (refBox.toFloat(), 5.0f);
@@ -1643,7 +1669,7 @@ private:
         g.drawText ("L " + peakText (0) + "   R " + peakText (1), peakArea, Justification::centred);
 
         // measurements beside the fader (the column under M / AB): each a small card, label over value
-        if (! readoutsArea.isEmpty())
+        if (! readoutsArea.isEmpty() && inClip (readoutsArea))
         {
             auto ra = readoutsArea;
             auto txt = [] (float v, int dec = 1) { return v > -69.9f ? String (v, dec) : String ("-"); };
@@ -1673,6 +1699,7 @@ private:
         }
 
         // the loudness meter: momentary + short-term bars, a LUFS scale, the target line, values on top
+        if (inClip (lufsBarArea))
         {
             auto la = lufsBarArea.toFloat();
             auto head = la.removeFromTop (12.0f);
@@ -1978,7 +2005,8 @@ private:
             if (selected) { g.setColour (Colours::white.withAlpha (0.25f)); g.drawRect (UI::crisp (b, 1.0f), 1.0f); }
         }
         if (! inspectorStrip) { g.setColour (col); g.fillRect (cColTop.toFloat().withX (0).withWidth (b.getWidth())); }
-        if (! cIconRow.isEmpty() && currentTrack != nullptr)
+        auto inClip = [&g] (Rectangle<int> r, int mx = 4, int my = 4) { return ! r.isEmpty() && g.clipRegionIntersects (r.expanded (mx, my)); };
+        if (! cIconRow.isEmpty() && currentTrack != nullptr && inClip (cIconRow))
             TrackIcons::drawTile (g, TrackIcons::keyFor (*currentTrack), cIconRow.toFloat().withSizeKeepingCentre (26.0f, 20.0f), col);
         {
             g.setColour (P().text3.withAlpha (0.85f)); g.setFont (FontOptions (UI::fs (8.5f)));
@@ -1993,6 +2021,7 @@ private:
             g.setColour (Colours::white.withAlpha (0.06f)); g.drawLine (r.getX() + 3, r.getBottom() - 0.5f, r.getRight() - 3, r.getBottom() - 0.5f, 1.0f);
         };
         // dB boxes under the pan: fader level | peak (green, yellow near 0, red over)
+        if (inClip (cLevelLcd))
         {
             auto lr = cLevelLcd.toFloat();
             auto left = lr.removeFromLeft (lr.getWidth() * 0.5f - 1.5f); lr.removeFromLeft (3.0f);
@@ -2009,6 +2038,7 @@ private:
         g.setFont (FontOptions (UI::fs (8.0f)));
         const float marks[] = { 6, 0, -6, -12, -18, -24, -30, -40, -60 };
         float lastY = -100.0f;
+        if (inClip (cFaderScale.getUnion (fader.getBounds().withWidth (1)), 8, 8))
         for (auto db : marks)
         {
             auto y = (float) fader.getY() + (float) fader.getPositionOfValue (te::decibelsToVolumeFaderPosition (db));
@@ -2025,6 +2055,7 @@ private:
         g.setFont (FontOptions (UI::fs (7.5f)));
         const int mticks[] = { 0, 6, 12, 18, 24, 30, 36, 48, 60 };
         auto mb = cMeterBox.toFloat();
+        if (inClip (cMeterScale, 6, 8))
         for (auto d : mticks)
         {
             auto y = LevelMeter::dbToY ((float) -d, mb);
@@ -2033,6 +2064,7 @@ private:
         }
 
         // name block in the track colour across the strip's foot
+        if (inClip (cNameRow))
         {
             auto nr = cNameRow.toFloat();
             if (inspectorStrip)
@@ -2479,6 +2511,7 @@ private:
 
     void handleAsyncUpdate() override
     {
+        PerfLog::Activity act ("laying out a channel strip");
         ++layoutCount;
         String name = isMaster ? String ("MASTER") : (currentTrack ? currentTrack->getName() : String());
         setName (name);
@@ -2513,6 +2546,7 @@ private:
     {
         // a hidden strip (the mixer behind the arrange, an inspector that is closed) does no work
         if (! isShowing() && ! isMaster) return;
+        PerfLog::Activity act (isMaster ? "master strip timer (loudness, spectrum)" : "channel strip timer");
         if (volume) { auto pos = volume->getSliderPos(); if (std::abs (pos - fader.getValue()) > 1e-4) { fader.setValue (pos, dontSendNotification); updateDb(); } }
         if (style == Style::mixer && ! isMaster && currentTrack != nullptr)
         {

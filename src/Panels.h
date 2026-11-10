@@ -249,7 +249,7 @@ private:
         for (auto* s : strips) s->setSelected (s->getTrack() == project.selectedTrack.get());
     }
 
-    void handleAsyncUpdate() override { rebuild(); }
+    void handleAsyncUpdate() override { PerfLog::Activity act ("rebuilding the mixer"); rebuild(); }
     void valueTreeChanged() override {}
     void valueTreeChildAdded (ValueTree&, ValueTree& c) override         { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
     void valueTreeChildRemoved (ValueTree&, ValueTree& c, int) override  { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }

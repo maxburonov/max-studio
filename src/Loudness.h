@@ -108,8 +108,8 @@ public:
             }
             if (! paused)
             {
-                if (blocks.size() >= 4) gating.push_back (mean (4));            // 400 ms gating blocks, 75 % overlap
-                if (blocks.size() >= 30) shortHistory.push_back (shortTerm);
+                if (blocks.size() >= 4) addGating (mean (4));                   // 400 ms gating blocks, 75 % overlap
+                if (blocks.size() >= 30) addShortTerm (shortTerm);
                 maxMomentary = jmax (maxMomentary, momentary);
                 if (blocks.size() >= 30) maxShortTerm = jmax (maxShortTerm, shortTerm);
                 seconds += 0.1;
@@ -125,6 +125,7 @@ public:
     void reset()
     {
         gating.clear(); shortHistory.clear(); history.clear(); blocks.clear(); monoBlocks.clear();
+        absSum = 0; absCount = 0; lraSum = 0; lraCount = 0;
         integrated = lra = -100.0f; momentary = shortTerm = -100.0f; seconds = 0;
         maxMomentary = maxShortTerm = -100.0f;
         truePeakRun.store (0.0f);
@@ -211,28 +212,47 @@ private:
         return s / (double) n;
     }
 
+    // (291) Integrated and LRA are worked out from the whole programme since the meter was reset, ~10 times a second
+    // while playing. They went through every block with a log10 / pow each, and sorted the short-term history
+    // each time: 3.2 ms an update after 60 minutes, growing all the time (hook "loudperf"). The same gates and
+    // percentiles now come from lists kept in order as they grow and running sums: no logs, no sorting.
+    // gating: the 400 ms block energies, ascending; shortHistory: the short-term values (LUFS), ascending
+    double absSum = 0, lraSum = 0;      // the blocks / short-term values over the absolute gate (-70 LUFS)
+    int absCount = 0, lraCount = 0;
+
+    void addGating (float e)
+    {
+        gating.insert (std::upper_bound (gating.begin(), gating.end(), e), e);
+        if (toLufs (e) > -70.0f) { absSum += e; ++absCount; }
+    }
+    void addShortTerm (float l)
+    {
+        shortHistory.insert (std::upper_bound (shortHistory.begin(), shortHistory.end(), l), l);
+        if (l > -70.0f) { lraSum += std::pow (10.0, (l + 0.691) / 10.0); ++lraCount; }
+    }
+
     float computeIntegrated() const
     {
-        double sum = 0; int cnt = 0;
-        for (auto e : gating) if (toLufs (e) > -70.0f) { sum += e; ++cnt; }
-        if (cnt == 0) return -100.0f;
-        auto rel = toLufs (sum / cnt) - 10.0f;
+        if (absCount == 0) return -100.0f;
+        auto rel = toLufs (absSum / absCount) - 10.0f;
+        // toLufs rises with the energy: the blocks over both gates are the end of the ordered list
+        const float gate = jmax (-70.0f, rel);
+        auto first = std::partition_point (gating.begin(), gating.end(), [gate] (float e) { return ! (toLufs (e) > gate); });
         double s2 = 0; int c2n = 0;
-        for (auto e : gating) if (toLufs (e) > -70.0f && toLufs (e) > rel) { s2 += e; ++c2n; }
+        for (auto it = first; it != gating.end(); ++it) { s2 += *it; ++c2n; }
         return c2n == 0 ? -100.0f : toLufs (s2 / c2n);
     }
 
     float computeLRA() const
     {
-        std::vector<float> v;
-        double sum = 0; int cnt = 0;
-        for (auto l : shortHistory) if (l > -70.0f) { sum += std::pow (10.0, (l + 0.691) / 10.0); ++cnt; }
-        if (cnt < 10) return -100.0f;
-        auto rel = toLufs (sum / cnt) - 20.0f;
-        for (auto l : shortHistory) if (l > -70.0f && l > rel) v.push_back (l);
-        if (v.size() < 10) return -100.0f;
-        std::sort (v.begin(), v.end());
-        auto p = [&] (double q) { return v[(size_t) jlimit (0, (int) v.size() - 1, (int) std::round (q * (v.size() - 1)))]; };
+        if (lraCount < 10) return -100.0f;
+        auto rel = toLufs (lraSum / lraCount) - 20.0f;
+        // the values over both gates, in order: the end of the ordered list
+        const float gate = jmax (-70.0f, rel);
+        const auto k = (size_t) (std::upper_bound (shortHistory.begin(), shortHistory.end(), gate) - shortHistory.begin());
+        const size_t m = shortHistory.size() - k;
+        if (m < 10) return -100.0f;
+        auto p = [&] (double q) { return shortHistory[k + (size_t) jlimit (0, (int) m - 1, (int) std::round (q * (double) (m - 1)))]; };
         return p (0.95) - p (0.10);
     }
 

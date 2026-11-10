@@ -677,4 +677,10 @@
 - [x] Finder rules (FinderSel in Arrange.h; piano roll notes): click / Cmd+click / Shift+click range, arrows move, Shift+arrows grow and shrink; 23 checks FINDER failed=0, SELFTEST failed=0
 
 ## 291 — independent tester: everything that slows the DAW down - fix or take out (user, 2026-11-11 02:15)
-- [ ] run an independent tester agent over the code + the server build (measured), fix / remove, check
+- [x] run an independent tester agent over the code + the server build (measured), fix / remove, check
+- [x] new hooks: "uiperf" (16 tracks with our EQ / comp / verb / Glow; main-thread CPU, 20 Hz late ticks as perf.log counts them, paints and paint() time per class, project-tree changes, in 10 states incl. meters moving; open again) and "loudperf" (loudness meter after 1-60 min)
+- [x] mixer open: what it covers (arrange / rack, inspector column) hidden - playing + meters: paint() 369 -> 74 ms/s, main thread 30.5 -> 15.6 %, late ticks 19 -> 0
+- [x] channel strips draw only the part being repainted (meters / read-outs); Smart Inspector repaints on change; hidden RegionInspectors idle; LCD position cell only; CPU meter on change; input box refilled on change; loudness integrated / LRA incremental (3.2 -> 0.22 ms an update after 60 min); KK keyboard looked for on MIDI device changes
+- [x] perf.log: stops named (drawing the main window, strip / header / inspector / main / plug-in window timers, rebuilds, idle-track check); OPEN line split (reading + plug-ins | closing the old project | playback graph | views)
+- [ ] on the Mac: a new perf.log with this build (playing, mixer open and closed, a plug-in window open) - what the named stops say
+- [ ] proposals (visible / need the user): playhead at most 60 frames a second on a 120 Hz display; audio threads default = performance cores; EQ spectral-band weights made off the audio thread

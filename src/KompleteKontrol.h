@@ -216,6 +216,8 @@ private:
     String inName, status { "Not started" };
     bool connected = false, dirty = true, restoreCountIn = false, wasRecording = false;
     int helloTries = 0, helloWait = 0, scanWait = 0, bank = 0, vuTick = 0;
+    bool midiListChanged = false;
+    MidiDeviceListConnection midiListWatch = MidiDeviceListConnection::make ([this] { midiListChanged = true; });
     std::map<int, int> sentCc;                    // command -> last value sent
     std::map<std::pair<int, int>, String> sentSx; // (command, slot) -> last value + text sent
     String sentInstance { "-" };
@@ -497,7 +499,9 @@ private:
         {
             // not answered yet: say hello again (the service may still be starting), else look for the keyboard
             if (input != nullptr && ++helloWait >= 90) { if (helloTries < 6) sayHello(); else { status = "Komplete Kontrol keyboard found but it does not answer: open the Komplete Kontrol app once, or restart NI Host Integration Agent"; helloTries = 0; } }
-            if (input == nullptr && ! sendHook && ++scanWait >= 90) { scanWait = 0; reconnect(); }
+            // (291) no keyboard: looked for again when the system's MIDI devices change (and every 30 s, in case),
+            // not by listing every MIDI input and output 3 times... once every 3 seconds on the main thread
+            if (input == nullptr && ! sendHook && (midiListChanged || ++scanWait >= 900)) { scanWait = 0; midiListChanged = false; reconnect(); }
             return;
         }
         update (false);

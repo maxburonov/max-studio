@@ -15,6 +15,18 @@ using namespace std::literals;
 // little bigger there (7.5 -> 9.6, 9 -> 10.2, 10 -> 10.6); on a Retina display every size stays as designed.
 namespace UI
 {
+    // (291) visible all the way up to a window, without asking the window system whether it is minimised (what
+    // Component::isShowing adds): cheap enough for timers that run 30 times a second on every track
+    inline bool inView (const juce::Component& c)
+    {
+        for (auto* p = &c; p != nullptr; p = p->getParentComponent())
+        {
+            if (! p->isVisible()) return false;
+            if (p->getParentComponent() == nullptr) return p->isOnDesktop();
+        }
+        return false;
+    }
+
     // (user, 2026-11-08 22:03: "saturate the master panel's colours - the same colours, only saturated") a colour made
     // more saturated: the same hue and brightness; greys stay grey
     inline juce::Colour vivid (juce::Colour c)

@@ -1025,9 +1025,45 @@ private:
 
     String lastKey;
     int lastH = -1;
+    uint64 lastSig = 0;
+    int hoverItem = -1;
+
+    // everything paintItem draws from (texts, values, states, places)
+    uint64 shownSignature() const
+    {
+        RedrawGate g;
+        g.add (getWidth()).add (getHeight()).add (scroll).add ((int) items.size());
+        for (auto& it : items)
+        {
+            g.add ((int) it.type).add (it.r.getX()).add (it.r.getY()).add (it.r.getWidth()).add (it.r.getHeight())
+             .add (it.text).add (it.value).add (it.enabled).add ((double) it.amount).add ((int) it.colour.getARGB()).add (it.action);
+            if (it.get) g.add (it.get());
+            if (it.textOf) g.add (it.textOf());
+            for (auto& c : it.chipList) g.add (c.label).add (c.on && c.on());
+            if (it.plugin != nullptr)
+            {
+                g.add (it.plugin->isEnabled());
+                if (auto* m = mainParam (*it.plugin)) g.add ((double) m->getCurrentValue());
+                if (auto* sp = dynamic_cast<te::AuxSendPlugin*> (it.plugin)) g.add ((double) sp->getGainDb());
+            }
+            if (it.param != nullptr) g.add ((double) it.param->getCurrentValue());
+        }
+        return g.peekKey();
+    }
+
+    // the row under the mouse is lit: drawn again when the mouse moves to another one
+    void mouseMove (const MouseEvent& e) override
+    {
+        const auto pos = e.getPosition().translated (0, scroll);
+        int h = -1;
+        for (int i = 0; i < (int) items.size(); ++i) if (items[(size_t) i].r.contains (pos)) { h = i; break; }
+        if (h != hoverItem) { hoverItem = h; repaint(); }
+    }
+    void mouseExit (const MouseEvent&) override { hoverItem = -1; }
     void timerCallback() override
     {
         if (! isShowing()) return;
+        PerfLog::Activity act ("Smart Inspector timer");
         // repainted when what it shows may have changed (selection, plug-ins, values, the playhead's clip)
         auto& sel = project.getSelection();
         String k; k << (int) sel.getNumObjectsSelected() << (project.selectedTrack != nullptr ? project.selectedTrack->itemID.toString() : String()) << (int) project.masterSelected;
@@ -1039,7 +1075,15 @@ private:
                 if (auto* sp = dynamic_cast<te::AuxSendPlugin*> (p)) k << sp->getGainDb() << sp->getBusNumber() << (int) ChannelStrip::sendIsPreFader (*sp);
             }
         if (auto* t = project.selectedTrack.get()) if (auto* c = clipFor (*t)) k << c->itemID.toString() << c->getName();
-        if (k != lastKey || shownClip != nullptr) { lastKey = k; if (dragCtl < 0) repaint(); }
+        // (291) a clip shown: its rows (gain, fades, loudness ...) may change without a key change - laid out here and
+        // drawn again only when what would be drawn changed (it was drawn 5 times a second while a clip was shown:
+        // 15 paints a second with the window's own, 5.7 ms/s of paint() measured with uiperf)
+        if (k != lastKey) { lastKey = k; if (dragCtl < 0) repaint(); }
+        else if (shownClip != nullptr && dragCtl < 0 && dragPlugin == nullptr)
+        {
+            layout();
+            if (const auto sig = shownSignature(); sig != lastSig) { lastSig = sig; repaint(); }
+        }
         const int h = idealHeight();
         if (h != lastH) { lastH = h; if (onHeightChanged) onHeightChanged(); }
     }

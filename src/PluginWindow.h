@@ -569,6 +569,7 @@ private:
 
     void timerCallback() override
     {
+        PerfLog::Activity act ("plug-in window header timer");
         // follow changes made elsewhere (bypass from the mixer, latency, side chain, undo)
         auto lat = ext != nullptr && ext->getAudioPluginInstance() != nullptr ? ext->getAudioPluginInstance()->getLatencySamples() : 0;
         if (lat != latencySamples) { latencySamples = lat; updateLabels(); resized(); }

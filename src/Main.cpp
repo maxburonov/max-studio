@@ -1,5 +1,8 @@
 #include "TopBar.h"
 #include <thread>
+#if defined (__GNUC__)
+ #include <cxxabi.h>
+#endif
 #include "Arrange.h"
 #include "ChannelRack.h"
 #include "Panels.h"
@@ -1477,7 +1480,7 @@ public:
                         for (int i = 0; i < b.getNumSamples(); ++i) { auto v = 0.4f * (float) std::sin (i * 0.02) * (float) std::sin (i * 0.00003); b.setSample (0, i, v); b.setSample (1, i, v); }
                         if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
                     }
-                    const int nTracks = jmax (1, SystemStats::getEnvironmentVariable ("UIPERF_TRACKS", "24").getIntValue());
+                    const int nTracks = jmax (1, SystemStats::getEnvironmentVariable ("UIPERF_TRACKS", "16").getIntValue());
                     for (int k = 0; k < nTracks; ++k)
                     {
                         auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
@@ -1487,25 +1490,101 @@ public:
                                 t->insertWaveClip ("a", f, { { te::TimePosition::fromSeconds (c * 30.0), te::TimeDuration::fromSeconds (28.0) }, te::TimeDuration::fromSeconds (c * 2.0) }, false);
                         else if (auto mc = t->insertMIDIClip ({ te::TimePosition(), te::TimePosition::fromSeconds (180.0) }, nullptr))
                             for (int n = 0; n < 400; ++n) mc->getSequence().addNote (40 + (n * 7) % 40, te::BeatPosition::fromBeats (n * 0.25), te::BeatDuration::fromBeats (0.2), 90, 0, nullptr);
+                        // our own plug-ins: an EQ and a compressor on every track, a reverb / Glow on every 4th
+                        StringArray types { ChannelEQPlugin::xmlTypeName, MaxCompPlugin::xmlTypeName };
+                        if (k % 4 == 0) types.add (MaxVerbPlugin::xmlTypeName);
+                        if (k % 4 == 1) types.add (MaxGlowPlugin::xmlTypeName);
+                        for (auto& ty : types)
+                            if (auto pl = e.getPluginCache().createNewPlugin (ty, {}))
+                                t->pluginList.insertPlugin (pl, -1, nullptr);
                     }
-                    Timer::callAfterDelay (5000, [this]
+                    // (posted: a timer's lambda would be deleted under the nested message loops below)
+                    Timer::callAfterDelay (5000, [this] { MessageManager::callAsync ([this]
                     {
-                        static bool ran2 = false;      // (the nested message loops below fire this timer again)
-                        if (ran2) return;
-                        ran2 = true;
                         const int secs = jmax (2, SystemStats::getEnvironmentVariable ("UIPERF_SECS", "8").getIntValue());
                         auto threadMs = [] { timespec ts {}; clock_gettime (CLOCK_THREAD_CPUTIME_ID, &ts); return ts.tv_sec * 1000.0 + ts.tv_nsec / 1.0e6; };
+                        // late frames counted as PerfLog does: a 20 Hz tick, late = more than 60 ms after the previous one
+                        struct Ticks : public Timer
+                        {
+                            double prev = 0, longest = 0; int n = 0, late = 0;
+                            void timerCallback() override
+                            {
+                                const double now = Time::getMillisecondCounterHiRes();
+                                if (prev > 0) { const double g = now - prev; ++n; if (g > 60) ++late; longest = jmax (longest, g); }
+                                prev = now;
+                            }
+                        };
+                        // who paints: a listener on every component (JUCE's componentPainted diagnostics), per class:
+                        // how many paints and the time in its own paint() / paintOverChildren()
+                        struct PaintProf : public ComponentListener, public Timer
+                        {
+                            struct St { int n = 0; double ms = 0; int64 px = 0; };
+                            std::map<String, St> by;
+                            std::set<Component*> on;
+                            ~PaintProf() override { stopTimer(); for (auto* c : on) c->removeComponentListener (this); }
+                            void scan (Component& c) { if (on.insert (&c).second) c.addComponentListener (this); for (auto* ch : c.getChildren()) scan (*ch); }
+                            void timerCallback() override { for (int i = 0; i < Desktop::getInstance().getNumComponents(); ++i) if (auto* c = Desktop::getInstance().getComponent (i)) scan (*c); }
+                            static String nameOf (Component& c)
+                            {
+                                String n = typeid (c).name();
+                               #if defined (__GNUC__)
+                                int st = 0; if (char* d = abi::__cxa_demangle (typeid (c).name(), nullptr, nullptr, &st)) { n = d; std::free (d); }
+                               #endif
+                                return n;
+                            }
+                            void componentPainted (Component& c, const ComponentPaintDiagnostics& d) override
+                            {
+                                auto& s = by[nameOf (c)];
+                                ++s.n; s.px += (int64) c.getWidth() * c.getHeight();
+                                s.ms += d.paintDuration.get<std::chrono::duration<double, std::milli>>() + d.paintOverChildrenDuration.get<std::chrono::duration<double, std::milli>>();
+                            }
+                            void componentBeingDeleted (Component& c) override { on.erase (&c); }
+                            void report (double secs)
+                            {
+                                std::vector<std::pair<String, St>> v (by.begin(), by.end());
+                                std::sort (v.begin(), v.end(), [] (auto& a, auto& b) { return a.second.ms > b.second.ms; });
+                                double total = 0; int64 paints = 0; for (auto& x : v) { total += x.second.ms; paints += x.second.n; }
+                                std::cout << "UIPERF   paint: " << String (total / secs, 1) << " ms a second in paint(), " << String ((double) paints / secs, 0) << " paints a second" << std::endl;
+                                for (size_t i = 0; i < jmin ((size_t) 12, v.size()); ++i)
+                                    std::cout << "UIPERF     " << v[i].first.substring (0, 60) << ": " << String (v[i].second.n / secs, 1) << " /s, "
+                                              << String (v[i].second.ms / secs, 2) << " ms/s" << std::endl;
+                            }
+                        };
+                        // what changes in the project's tree (every listener of it runs on each change)
+                        struct TreeProf : public ValueTree::Listener
+                        {
+                            ValueTree root; std::map<String, int> by; int total = 0;
+                            explicit TreeProf (ValueTree r) : root (r) { root.addListener (this); }
+                            ~TreeProf() override { root.removeListener (this); }
+                            void valueTreePropertyChanged (ValueTree& v, const Identifier& id) override { ++total; ++by[v.getType().toString() + "." + id.toString()]; }
+                            void report (double secs)
+                            {
+                                std::vector<std::pair<String, int>> v (by.begin(), by.end());
+                                std::sort (v.begin(), v.end(), [] (auto& a, auto& b) { return a.second > b.second; });
+                                std::cout << "UIPERF   tree: " << String (total / secs, 1) << " property changes a second" << std::endl;
+                                for (size_t i = 0; i < jmin ((size_t) 6, v.size()); ++i) std::cout << "UIPERF     " << v[i].first << ": " << String (v[i].second / secs, 1) << " /s" << std::endl;
+                            }
+                        };
                         auto phase = [&] (const char* what)
                         {
                             MessageManager::getInstance()->runDispatchLoopUntil (800);      // (let the change settle)
                             const double t0 = threadMs(), w0 = Time::getMillisecondCounterHiRes();
                             const auto c0 = std::clock();
+                            Ticks ticks;
+                            ticks.startTimer (50);
+                            TreeProf treeProf (project.getEdit().state);
+                            PaintProf prof;
+                            prof.timerCallback(); prof.startTimer (500);
                             std::cout << "UIPERF begin " << what << std::endl;
                             MessageManager::getInstance()->runDispatchLoopUntil (1000 * secs);
+                            ticks.stopTimer();
                             const double wall = Time::getMillisecondCounterHiRes() - w0;
                             const double main = threadMs() - t0, proc = (double) (std::clock() - c0) * 1000.0 / CLOCKS_PER_SEC;
                             std::cout << "UIPERF " << what << ": main thread " << String (100.0 * main / wall, 1) << " % of a core, process "
-                                      << String (100.0 * proc / wall, 1) << " %" << std::endl;
+                                      << String (100.0 * proc / wall, 1) << " %, 20 Hz ticks " << ticks.n << " (late > 60 ms: " << ticks.late
+                                      << ", longest " << (int) ticks.longest << " ms)" << std::endl;
+                            prof.report (wall / 1000.0);
+                            treeProf.report (wall / 1000.0);
                         };
                         phase ("idle");
                         te::Clip* first = nullptr;
@@ -1522,9 +1601,81 @@ public:
                         toggleMixer();
                         phase ("mixer open");
                         toggleMixer();
+                        auto& tr = project.getEdit().getTransport();
+                        tr.setPosition (te::TimePosition());
+                        top.togglePlay();
+                        MessageManager::getInstance()->runDispatchLoopUntil (500);
+                        std::cout << "UIPERF transport playing " << (int) tr.isPlaying() << " at " << tr.getPosition().inSeconds() << " s" << std::endl;
+                        phase ("playing");
+                        if (first != nullptr) project.getSelection().selectOnly (first);
+                        phase ("playing, a clip selected");
+                        project.getSelection().deselectAll();
+                        toggleMixer();
+                        phase ("playing, mixer open");
+                        toggleMixer();
+                        // the meters moving (no audio device here: a level made up in LevelMeter / TrackHeader)
+                        LevelMeter::debugDb = -10.0f; TrackHeader::debugGlow = -0.8f;
+                        phase ("playing, meters moving");
+                        toggleMixer();
+                        phase ("playing, meters moving, mixer open");
+                        toggleMixer();
+                        LevelMeter::debugDb = -100.0f; TrackHeader::debugGlow = 0.0f;
+                        std::cout << "UIPERF transport at " << tr.getPosition().inSeconds() << " s" << std::endl;
+                        if (tr.isPlaying()) top.togglePlay();
+                        // opening it again: the time, and how it splits (written to perf.log by openProject)
+                        {
+                            auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("uiperf_open").getChildFile ("uiperf_open.maxs");
+                            f.getParentDirectory().createDirectory();
+                            project.saveAs (f);
+                            MessageManager::getInstance()->runDispatchLoopUntil (500);
+                            const auto t0 = Time::getMillisecondCounterHiRes();
+                            project.openProject (f);
+                            const auto t1 = Time::getMillisecondCounterHiRes();
+                            const int loops = SystemStats::getEnvironmentVariable ("UIPERF_OPENLOOP", "0").getIntValue();   // (for a profiler)
+                            if (loops > 0) std::cout << "UIPERF begin open loop" << std::endl;
+                            for (int i = 0; i < loops; ++i) project.openProject (f);
+                            MessageManager::getInstance()->runDispatchLoopUntil (1500);
+                            std::cout << "UIPERF open again: " << String (t1 - t0, 0) << " ms in openProject (perf.log: "
+                                      << StringArray::fromLines (PerfLog::file().loadFileAsString()).joinIntoString ("|").fromLastOccurrenceOf ("OPEN ", true, false).upToFirstOccurrenceOf ("|", false, false) << ")" << std::endl;
+                        }
                         std::cout << "UIPERF DONE" << std::endl;
                         JUCEApplication::getInstance()->quit();
-                    });
+                    }); });
+                });
+                // the master loudness meter after long playing (291): one update() with 1 ... 60 minutes of programme
+                // integrated (noise fed through LoudnessMeter::process, update() every 5 s of audio)
+                if (shot.contains ("loudperf")) Timer::callAfterDelay (1500, []
+                {
+                    static bool ran = false;
+                    if (ran) return;
+                    ran = true;
+                    auto& lm = LoudnessMeter::get();
+                    lm.prepare (48000.0);
+                    lm.reset();
+                    Random rnd (7);
+                    std::vector<float> l (4800), r (4800);
+                    int minute = 0;
+                    for (int sec5 = 1; sec5 <= 12 * 60; ++sec5)
+                    {
+                        for (int k = 0; k < 50; ++k)
+                        {
+                            const float g = 0.05f + 0.25f * (float) std::abs (std::sin (sec5 * 0.37 + k * 0.05));
+                            for (size_t i = 0; i < l.size(); ++i) { l[i] = g * (rnd.nextFloat() * 2.0f - 1.0f); r[i] = g * (rnd.nextFloat() * 2.0f - 1.0f); }
+                            lm.process (l.data(), r.data(), (int) l.size());
+                        }
+                        const auto t0 = Time::getMillisecondCounterHiRes();
+                        lm.update();
+                        const auto ms = Time::getMillisecondCounterHiRes() - t0;
+                        if (sec5 % 12 == 0)
+                        {
+                            ++minute;
+                            if (minute == 1 || minute == 10 || minute == 30 || minute == 60)
+                                std::cout << "LOUDPERF " << minute << " min: update() " << String (ms, 3) << " ms, integrated " << String (lm.integrated, 2)
+                                          << " LUFS, LRA " << String (lm.lra, 2) << " LU" << std::endl;
+                        }
+                    }
+                    std::cout << "LOUDPERF DONE" << std::endl;
+                    JUCEApplication::getInstance()->quit();
                 });
                 if (shot.contains ("cmdroute")) Timer::callAfterDelay (1500, [this]
                 {
@@ -5068,10 +5219,16 @@ public:
 
     ApplicationCommandManager commands;
 
+    const char* drawingPrev = nullptr;
+    void paintOverChildren (Graphics&) override { PerfLog::current().store (drawingPrev); }
+
     //==============================================================================
     void paint (Graphics& g) override
     {
         if (static bool first = true; first) { first = false; if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_STARTUP", {}).isNotEmpty()) std::cout << "FIRSTPAINT " << Time::currentTimeMillis() << std::endl; }
+        // (291) a stop of the screen while the main window is drawn is named so in perf.log (set here, cleared
+        // in paintOverChildren, after every child was drawn)
+        drawingPrev = PerfLog::current().exchange ("drawing the main window");
         g.fillAll (P().bg0);
         auto sb = getLocalBounds().removeFromBottom (statusH);
         g.setColour (ThemeManager::get().isLogicTheme() ? Colour (0xff3a3a3a) : P().bg1);
@@ -5104,7 +5261,13 @@ public:
         auto mixArea = r.withTrimmedRight (masterVisible ? masterW + 5 : 0);
         mixer.setBounds (mixerVisible ? mixArea : mixArea.translated (0, mixArea.getHeight()));
         shownInspectorHasTracks = hasTracksForInspector();
-        const bool showInspector = inspectorVisible && shownInspectorHasTracks;   // no tracks: nothing to inspect, no "Master" strip
+        // (291) what the open mixer covers is hidden: still shown, its meters, playhead and timers repainted the
+        // mixer above them every frame while playing (measured: 2179 strip paints a second, 129 ms/s of paint() with
+        // 16 tracks, against 141 with the mixer's area left alone)
+        const bool covered = mixerCovers();
+        arrange.setVisible (! rackVisible && ! covered);
+        rack.setVisible (rackVisible && ! covered);
+        const bool showInspector = inspectorVisible && shownInspectorHasTracks && ! covered;   // no tracks: nothing to inspect, no "Master" strip
         // the Smart Inspector (SmartInspector.h, 2026-11-08) has the column; "inspector.smart" off: the old region
         // inspector over the channel strip
         const bool smartInsp = true;           // (2026-11-09: the old region inspector is not shown any more)
@@ -5180,6 +5343,10 @@ public:
         Desktop::getInstance().getAnimator().animateComponent (&c, target, 1.0f, 110, false, 0.0, 1.0);
     }
 
+    // the mixer is open and in place (not sliding): what it covers (the arrange or the rack, the inspector column) is hidden
+    bool mixerSliding = false;
+    bool mixerCovers() const { return mixerVisible && ! mixerSliding; }
+
     void toggleMixer()
     {
         mixerVisible = ! mixerVisible;
@@ -5187,22 +5354,27 @@ public:
         if (toolbarVisible) area.removeFromTop (34);
         if (! slidePanels())
         {
+            mixerSliding = false;
             mixer.setBounds (area);
             mixer.setVisible (mixerVisible);
             if (mixerVisible) mixer.toFront (false);
-            else grabKeyboardFocus();
+            resized();                              // (shows / hides what the mixer covers)
+            if (! mixerVisible) grabKeyboardFocus();
             return;
         }
+        mixerSliding = true;
+        resized();                                  // (what it covers is seen while it slides)
         if (mixerVisible) { mixer.setBounds (area.translated (0, area.getHeight())); mixer.setVisible (true); mixer.toFront (false); }
         // slide a picture of the mixer (not dozens of live strips): smooth even with many plugins
         mixer.setBufferedToImage (true);
         Desktop::getInstance().getAnimator().animateComponent (&mixer, mixerVisible ? area : area.translated (0, area.getHeight()),
                                                                1.0f, 120, false, 0.0, 1.0);
-        Timer::callAfterDelay (140, [sp = SafePointer<MixerView> (&mixer), vis = mixerVisible]
+        Timer::callAfterDelay (140, [sp = SafePointer<MixerView> (&mixer), self = SafePointer<MainComponent> (this), vis = mixerVisible]
         {
             if (sp == nullptr) return;
             sp->setBufferedToImage (false);
             if (! vis) sp->setVisible (false);
+            if (self != nullptr && self->mixerVisible == vis) { self->mixerSliding = false; self->resized(); }
         });
     }
 
@@ -5300,8 +5472,8 @@ public:
     void toggleRack()
     {
         rackVisible = ! rackVisible;
-        rack.setVisible (rackVisible);
-        arrange.setVisible (! rackVisible);
+        rack.setVisible (rackVisible && ! mixerCovers());
+        arrange.setVisible (! rackVisible && ! mixerCovers());
         if (rackVisible) rack.refresh();
     }
 
@@ -11378,6 +11550,7 @@ private:
 
     void timerCallback() override
     {
+        PerfLog::Activity act ("main window timer");
         syncViewButtons();
         syncMusicalContext();
         ensureTrackSelected();
