@@ -106,6 +106,7 @@ namespace maxdsp::vocal
         std::vector<double> ornament;
         std::vector<std::pair<int, int>> ornamentSpans;
         int ornamentsKept = 0;                // stretches where the vocal sings something else on purpose (left alone)
+        std::vector<double> userFillHz;       // per vocal frame: a neural pitch where ours hears no voice (0 = none)
         bool timingAvailable() const { return ! std::isnan (refStartInVocal); }
         std::string keyName() const;
     };
@@ -129,6 +130,9 @@ namespace maxdsp::vocal
         // 24-29 c against our 49-80 c (tools/vocalmatch, 2026-11-10); dry takes: about the same
         const std::vector<double>* vocalNeuralHz = nullptr;
         const std::vector<double>* referenceNeuralHz = nullptr;
+        // the vocal's neural pitch used only where our tracker hears no voice: so "Move to the reference's key" moves
+        // every sung bit (the independent test found 0.8 s of short sung stretches left in the old key)
+        const std::vector<double>* vocalFillHz = nullptr;
         double neuralHopSeconds = 0.01;
     };
     // our track with the neural pitch put in (see MatchExtras); a sure octave disagreement keeps ours

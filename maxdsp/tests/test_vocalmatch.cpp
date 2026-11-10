@@ -290,3 +290,15 @@ TEST_CASE ("match: a neural pitch track replaces ours where both hear a voice, o
     CHECK (m.frames[260].cents == Catch::Approx (6900.0));                  // an octave apart and ours is sure: ours
     CHECK_FALSE (m.frames[50].voiced);                                      // the voicing stays ours
 }
+
+TEST_CASE ("match: a harmony a third above for the whole song is not taken for another key")
+{
+    // the melody's notes (C major) each moved to the scale's note two steps up: +300 or +400 c (independent test, 2026-11-10)
+    static const int melody[] = { 60, 62, 64, 65, 67, 65, 64, 62, 64, 67, 69, 67, 65, 64, 62, 60 };
+    static const int scale[] = { 60, 62, 64, 65, 67, 69, 71, 72, 74, 76 };
+    auto third = [] (int m) { for (int i = 0; i < 8; ++i) if (scale[i] == m) return (scale[i + 2] - m) * 100.0; return 400.0; };
+    auto d = duo ([&] (int i) { return third (melody[i]); });
+    auto a = analyseMatch (d.vocal, d.ref);
+    CHECK (a.keyShiftCents == 0.0);
+    CHECK (a.keyName() == "C major");
+}

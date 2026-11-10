@@ -498,4 +498,4 @@
 - [x] RMVPE in the app (src/Neural.h Rmvpe, NeuralModels::vocalPitch, rmvpe.onnx from Models or "AI models");
   content-feature alignment measured (no gain, research only)
 - [x] measured against v12 on both pairs and the self-test matrix
-- [ ] independent tester (after everything is done - user 03:41)
+- [x] independent tester (after everything is done - user 03:41): 4 problems found, all fixed and re-measured

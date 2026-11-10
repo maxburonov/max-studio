@@ -770,8 +770,10 @@ namespace maxdsp::vocal
             else v = hz[i0] > 0 ? hz[i0] : hz[i1];
             if (v <= 0) continue;
             double cents = hzToCents (v);
-            // a neural octave jump on a note ours is sure of is rare but loud: ours stays there
+            // a neural octave jump on a note ours is sure of is rare but loud: ours stays there; so does ours on any other
+            // large disagreement (a fifth, two octaves) where ours is very sure
             if (std::abs (std::abs (cents - fr.cents) - 1200.0) < 80.0 && fr.confidence > 0.8) continue;
+            if (std::abs (cents - fr.cents) > 150.0 && fr.confidence > 0.9) continue;
             if (std::abs (cents - fr.cents) > 20.0) ++changed;
             fr.cents = cents; fr.hz = v;
         }
@@ -786,6 +788,17 @@ namespace maxdsp::vocal
         a.user = neuralTrack (vocal, PYin().analyse (vocal), net(), NeuralMode::hybrid, net().voicingAssist,
                               [&] (double x) { return report (0.35 * x); });
         if (extras.vocalNeuralHz != nullptr) a.user = withNeuralPitch (a.user, *extras.vocalNeuralHz, extras.neuralHopSeconds);
+        if (extras.vocalFillHz != nullptr && ! extras.vocalFillHz->empty() && extras.neuralHopSeconds > 0)
+        {
+            const auto& hz = *extras.vocalFillHz;
+            a.userFillHz.assign (a.user.frames.size(), 0.0);
+            for (size_t k = 0; k < a.user.frames.size(); ++k)
+                if (! a.user.frames[k].voiced)
+                {
+                    const size_t i = std::min (hz.size() - 1, (size_t) std::lround (a.user.frames[k].time / extras.neuralHopSeconds));
+                    a.userFillHz[k] = hz[i] > 0 ? hz[i] : 0.0;
+                }
+        }
         if (! report (0.35)) return a;
         a.ref = neuralTrack (reference, PYin().analyse (reference), net(), NeuralMode::hybrid, net().voicingAssist,
                              [&] (double x) { return report (0.35 + 0.35 * x); });
@@ -823,13 +836,28 @@ namespace maxdsp::vocal
             const double octave = 1200.0 * std::round (peak / 1200.0);
             const double semis = 100.0 * std::round (peak / 100.0);
             a.keyShiftCents = 0.0;
-            if (semis != octave && std::abs (peak - semis) <= 30.0 && ! diffs.empty())
+            if (semis != octave && std::abs (peak - semis) <= 20.0 && diffs.size() >= 400)
             {
-                // believed only when the voices sit clearly nearer that distance than the octave: a singer who is just
-                // flat (40 c, 70 c) stays in the reference's key, and the notes are tuned up
-                auto near = [&] (double c) { return (double) std::count_if (diffs.begin(), diffs.end(), [&] (double d) { return std::abs (d - c) <= 50.0; }); };
-                const double atSemis = near (semis), atOct = near (octave);
-                if (atSemis >= 1.5 * atOct && atSemis >= 0.2 * (double) diffs.size()) a.keyShiftCents = semis - octave;
+                // believed only when (independent test, 2026-11-10):
+                // - the voices sit clearly nearer that distance than the octave: a singer who is just flat (up to about
+                //   75 c) stays in the reference's key, and the notes are tuned up;
+                // - it is one distance, not a harmony line: a third above is 300 c on some notes and 400 c on others, a
+                //   whole other key is the same distance everywhere (the user's second song: 40 % of the time at -100 c,
+                //   16-18 % at -200 c or 0 c; a harmony stem on 80 % of the notes split between +300 and +400);
+                // - it holds all song long: in at least three of its four quarters
+                auto nearIn = [] (const std::vector<double>& v, size_t a0, size_t a1, double c)
+                { return (double) std::count_if (v.begin() + (long) a0, v.begin() + (long) a1, [&] (double d) { return std::abs (d - c) <= 50.0; }); };
+                const size_t N = diffs.size();
+                const double atSemis = nearIn (diffs, 0, N, semis), atOct = nearIn (diffs, 0, N, octave);
+                const double side = std::max (nearIn (diffs, 0, N, semis - 100.0), nearIn (diffs, 0, N, semis + 100.0));
+                int quarters = 0;
+                for (int q = 0; q < 4; ++q)
+                {
+                    const size_t a0 = N * (size_t) q / 4, a1 = N * (size_t) (q + 1) / 4;
+                    if (nearIn (diffs, a0, a1, semis) >= 1.5 * nearIn (diffs, a0, a1, octave)) ++quarters;
+                }
+                if (atSemis >= 1.5 * atOct && atSemis >= 0.2 * (double) N && atSemis >= 2.0 * side && quarters >= 3)
+                    a.keyShiftCents = semis - octave;
             }
             a.octaveCents = octave + a.keyShiftCents;
             double sx = 0, sy = 0;
@@ -1007,12 +1035,15 @@ namespace maxdsp::vocal
             {
                 const double deg = nearestScaleCents (a, m.refCents);
                 static const double snap = researchEnv ("VM_SNAP") ? std::atof (researchEnv ("VM_SNAP")) : 40.0;   // (research switch)
-                // within 40 c of a degree: that degree. Further, but the nearest semitone is not a note of the song and a
-                // degree is within 70 c: the degree too (a centre smeared between a note and the slide to the next one;
-                // the user's second song: 4 notes 39-41 c off the scale)
+                // within 40 c of a degree: that degree (a wider rule - 70 c when the nearest semitone is not in the song -
+                // moved notes both voices sing to a semitone neither sings: independent test, 2026-11-10; dropped)
+                // else onto the nearest semitone of the song's tuning when within 35 c (a chromatic note the reference
+                // sings: in tune, never moved a semitone)
                 const double semi = std::round ((m.refCents - a.tuningCents) / 100.0) * 100.0 + a.tuningCents;
-                const bool semiInSong = std::abs (nearestScaleCents (a, semi) - semi) < 30.0;
-                m.refDegreeCents = (std::abs (deg - m.refCents) <= snap || (! semiInSong && std::abs (deg - m.refCents) <= 70.0)) ? deg : m.refCents;
+                // between two semitones (35-65 c from both: a centre smeared over a slide), the one the singer is nearer
+                const double lo = std::floor ((m.refCents - a.tuningCents) / 100.0) * 100.0 + a.tuningCents, hi = lo + 100.0;
+                const double between = std::abs (m.userCents - lo) <= std::abs (m.userCents - hi) ? lo : hi;
+                m.refDegreeCents = std::abs (deg - m.refCents) <= snap ? deg : std::abs (semi - m.refCents) <= 35.0 ? semi : between;
             }
             for (auto& rn : refNotes)
                 if (rn.lastFrame >= rlo && rn.firstFrame <= rhi) ++m.refNotes;
@@ -1048,10 +1079,9 @@ namespace maxdsp::vocal
                                   ? m.userCents + s.amount * (m.ownCents - m.userCents) : m.userCents;
                     break;
                 case MatchDecision::inTune:
-                    // already with the reference: onto the song's degree when the reference is on it (no falsh left)
-                    // (a move of a few cents is not made: nothing to hear, and the take stays bit for bit where nothing moves)
-                    m.targetCents = (s.onScale && m.refDegreeCents != m.refCents && std::abs (m.refDegreeCents - m.userCents) >= 3.0)
-                                  ? m.userCents + s.amount * (m.refDegreeCents - m.userCents) : m.userCents;
+                    // already with the reference: stays as sung (snapping these moved notes that match the reference by
+                    // 10-69 c when the reference itself is off its scale: independent test, 2026-11-10)
+                    m.targetCents = m.userCents;
                     break;
                 default: m.targetCents = m.userCents; break;
             }
@@ -1224,7 +1254,12 @@ namespace maxdsp::vocal
         // the whole vocal into the reference's key (when it was sung in another key and that is asked for): one constant
         // shift on top, everywhere, so nothing ramps
         if (s.toReferenceKey && a.keyShiftCents != 0.0)
+        {
             for (auto& x : e.shiftCents) x -= a.keyShiftCents;
+            // the sung bits our tracker misses go too (their pitch from the neural track)
+            for (size_t k = 0; k < n && k < a.userFillHz.size(); ++k)
+                if (e.sourceHz[k] <= 0.0 && a.userFillHz[k] > 0.0) e.sourceHz[k] = a.userFillHz[k];
+        }
         e.formantCents.assign (n, 0.0);
         if (! s.keepFormants) e.formantCents = e.shiftCents;
         e.gainDb.assign (n, 0.0);

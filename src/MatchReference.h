@@ -277,13 +277,23 @@ namespace MatchRef
                 mv::MatchExtras ex;
                 {
                     std::vector<float> rs (r.samples.begin(), r.samples.end());
-                    if (NeuralModels::vocalPitch (rs, r.sampleRate, refHz, [j] (float) { return ! j->cancel.load(); }) && ! refHz.empty())
+                    if (NeuralModels::vocalPitch (rs, r.sampleRate, refHz, [j] (float x) { j->progress = 0.05 * x; return ! j->cancel.load(); }) && ! refHz.empty())
                     {
                         ex.referenceNeuralHz = &refHz;
                         j->neural = true;
                     }
                 }
-                j->result = mv::analyseMatch (v->mono, r, [j] (double x) { j->progress = x; return ! j->cancel.load(); }, ex);
+                // the vocal's neural pitch too, used only where our tracker hears no voice ("Move to the reference's
+                // key" then moves every sung bit)
+                std::vector<double> vocHz;
+                if (j->neural)
+                {
+                    std::vector<float> vs (v->mono.samples.begin(), v->mono.samples.end());
+                    if (NeuralModels::vocalPitch (vs, v->mono.sampleRate, vocHz, [j] (float x) { j->progress = 0.05 + 0.05 * x; return ! j->cancel.load(); }) && ! vocHz.empty())
+                        ex.vocalFillHz = &vocHz;
+                }
+                const double base = j->neural ? 0.1 : 0.0;     // (the neural pitch took the first 10 %)
+                j->result = mv::analyseMatch (v->mono, r, [j, base] (double x) { j->progress = base + (1.0 - base) * x; return ! j->cancel.load(); }, ex);
                 j->result.refStartInVocal = refStart;
                 j->done = true;
             });

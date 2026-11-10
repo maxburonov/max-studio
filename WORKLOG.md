@@ -1338,3 +1338,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   Fade Rate, IN, AUTO FADE; 32 factory presets from GBusPresets.h; a mono track feeds both detector sides) and its window
   drawn from design/max_gbus.png (console panel, meter 0..20 dB with needle ballistics, knob scales, IN lit warm).
 - Registered as a built-in (Compressor). Screenshot hook "gbwin": Drum Bus at -10 dB threshold shows 10.4 dB on the meter.
+
+### 2026-11-10 06:30 - v13: the independent test and its fixes
+- Tester (separate agent): key detection, RMVPE front end (0.23 c from RVC's), doc numbers hold. Problems: a harmony stem
+  taken for another key; the scale switch moved notes that matched the reference; reference-key move missed 0.77 s; the
+  flat-singer limit. All fixed (key shift needs one distance + three quarters; in-tune notes stay; chromatic / nearer-side
+  snapping; neural fill for the key move). Re-measured: docs/match_reference.md "Independent test of v13".

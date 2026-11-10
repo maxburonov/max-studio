@@ -507,6 +507,8 @@ int main (int argc, char** argv)
         std::vector<double> hzV, hzR;
         if (const char* pv = std::getenv ("VM_PITCH_VOCAL")) if (readHz (pv, hzV)) ex.vocalNeuralHz = &hzV;
         if (const char* pr = std::getenv ("VM_PITCH_REF")) if (readHz (pr, hzR)) ex.referenceNeuralHz = &hzR;
+        std::vector<double> hzF;
+        if (const char* pf = std::getenv ("VM_FILL_VOCAL")) if (readHz (pf, hzF)) ex.vocalFillHz = &hzF;
         auto a = analyseMatch (v, r, [] (double x) { std::fprintf (stderr, "\r%3d %%", (int) (x * 100)); return true; }, ex);
         std::fprintf (stderr, "\n");
         a.refStartInVocal = 0.0;

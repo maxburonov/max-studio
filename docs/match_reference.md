@@ -387,3 +387,44 @@ The held-note difference is the scale: in this test the "reference" is a voice w
 the user's vocal, 5-15 c off the scale in places), and v13 puts the notes on the scale instead of copying that. With
 `onScale` off (panel: "Onto the song's scale", default on) B1 is 1.5 c / 7.6 % again (melismas 7.1 c). So: on = no falsh,
 the reference's own small deviations left out; off = exactly the reference's note.
+
+**Independent test of v13 (a separate agent that had not seen the work; 2026-11-10) and the fixes.**
+What held: key detection on known shifts (-100, +200, -300, -500, +600, +700, -1300, +1100, -1200 c, also with notes
+detuned 15-60 c); the RMVPE front end against the RVC project's code (mel bank identical; pitch over the whole song median
+0.23 c, 99th percentile 1.8 c apart; voicing 0.10 % apart); the reference-key render +100 c; the doc's numbers within tracker
+differences; all Catch2 tests; no indexing or thread problems found. What it found, and what was done:
+
+1. A harmony stem (a third above on 80-100 % of the notes) was taken for another key (+300 / +400 c) and its notes pulled
+   off. Now a key shift must also be one distance - at least twice as frequent as a semitone either side of it (a third
+   splits between 300 and 400 c; the user's song: 40 % at -100 c, 16-18 % at -200 / 0 c) - and hold in three of the four
+   quarters of the song, and the peak must be within 20 c of the semitone (was 30 c). Its cases now: harmony 60 / 80 /
+   100 % -> no shift; flat 45-70 c -> no shift (75 c flat counts as a semitone below); all the real shifts as before.
+   Catch2 test added (13 cases, 100 assertions pass).
+2. "Onto the song's scale" moved notes that already matched the reference (35-58 % of notes by 10 c or more when the vocal
+   was the reference itself). Now a note already with the reference stays as sung, and the 70 c rule is gone. A tuned
+   note goes to the degree within 40 c, else to the semitone within 35 c, else - a centre between two semitones - to the one
+   the singer is nearer. The same check now: 0 notes of 300 moved (four voices, 40 s each).
+3. "Move to the reference's key" left short sung bits (0.77 s in 7 stretches) in the old key where our tracker heard no
+   voice. Now the vocal's neural pitch fills those frames (`MatchExtras::vocalFillHz`; the app runs RMVPE on the vocal too).
+   Checked with RMVPE on both renders: no unmoved stretch of 50 ms or more (was 7).
+4. Smaller: the neural pitch no longer overrides ours on any disagreement over 150 c where ours is very sure (> 0.9); the
+   panel's progress moves during the neural pitch; the code comment on the flat-singer limit corrected.
+
+**v13 after the fixes** (same measures as above):
+
+| Measure | v12 | v13 |
+|---|---|---|
+| Second pair: steady stretches outside the key | 27.9 % | 0.5 % |
+| Second pair: off the scale, median / over 15 c / over 25 c | 5.5 c / 16.2 % / 8.4 % | 5.9 c / 8.7 % / 0.5 % |
+| Second pair: melismas vs the reference in the vocal's key, median / 90 % | (other key) | 27.0 / 257.2 c |
+| Second pair: held notes vs that reference, median / over 20 c | (other key) | 9.7 c / 28.8 % |
+| Second pair: new impulses | 0.6 / min | 1.5 / min |
+| First song: melismas median / 90 % / over 50 c | 5.0 / 41.1 c / 8.3 % | 5.5 / 48.8 c / 9.8 % |
+| First song: held notes vs the reference, median / over 20 c | 3.0 c / 5.9 % | 3.4 c / 10.2 % |
+| First song: off the scale, median / over 15 c / over 25 c | 4.5 c / 7.6 % / 0.8 % | 3.7 c / 0.8 % / 0.0 % |
+| First song: new impulses | 2.1 / min | 1.8 / min |
+| Self-test A1 held / melismas | 2.0 c, 14.4 % / 6.1 c, 11.9 % | 4.6 c, 18.6 % / 6.4 c, 12.7 % |
+| Self-test B1 held / melismas | 1.5 c, 4.9 % / 6.7 c, 11.7 % | 8.4 c, 17.6 % / 7.9 c, 14.8 % |
+
+The cost is where the reference itself is off its scale: with "Onto the song's scale" on, notes go to the scale, not to
+the reference's exact pitch (the self-test's "truth" and the held-note measure count that as an error). Off: as v12.
