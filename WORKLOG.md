@@ -1407,3 +1407,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 279 done: T9 sync, 16 files (277, 278, 275-276 research, docs); T9 copies were all git versions before (no own edits); md5 after copy = HEAD.
 - 20:29 user (280): bring back the mixer-style plug-in and send slots in the inspector's channel strip (reverses 2026-11-09 19:19/19:32).
 - 280 done: slots back in the inspector strip; inspector height capped at column - 640 px. Synced to T9.
+- 20:45 user: asked what happened to Max A-Type (235). Status: mockup + 105 presets done, Plugin Lab data on T9 (82 settings, 324 wav, 1.3 GB); the DSP model and the plug-in not made yet (Match / Auto FX work came first).
