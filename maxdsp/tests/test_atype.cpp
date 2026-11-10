@@ -25,17 +25,21 @@ namespace
     }
 }
 
-TEST_CASE ("A-Type: Mix 0 is the input bit for bit")
+TEST_CASE ("A-Type: Mix 0 is the input bit for bit (late by the look-ahead, which it reports)")
 {
     AType a; a.prepare (48000.0);
     AType::Knobs k; k.mix = 0.0; k.amount = 1.0; a.setKnobs (k);
+    const int la = a.latencySamples();
+    CHECK (la == (int) std::lround (AType::fitted().lookaheadMs * 48.0));
     std::vector<float> L (4800), R (4800);
     for (size_t i = 0; i < L.size(); ++i) { L[i] = (float) std::sin (0.05 * (double) i) * 0.3f; R[i] = L[i] * 0.5f; }
     const auto L0 = L, R0 = R;
     float* ch[2] = { L.data(), R.data() };
     a.process (ch, 2, (int) L.size());
-    CHECK (L == L0);
-    CHECK (R == R0);
+    bool same = true;
+    for (size_t i = 0; i + (size_t) la < L.size(); ++i) same = same && L[i + (size_t) la] == L0[i] && R[i + (size_t) la] == R0[i];
+    for (int i = 0; i < la; ++i) same = same && L[(size_t) i] == 0.0f;
+    CHECK (same);
 }
 
 TEST_CASE ("A-Type: every band at -Inf is silence; the output is only the bands")

@@ -657,7 +657,7 @@
 - [x] design/plugins_lower_half.png: 1 macro deck, 2 console strip (html plugins_lower.html?v=1|2)
 
 ## 287 — fix the sent 22 s clip (user, 2026-11-10 23:44: "buni tuzat unda, dizayn chiqmayapti hozircha")
-- [ ] analyse, fix (clipping / harshness / level), send before-after
+- [x] cause found in the plug-in: no look-ahead (the reference has 12 ms of latency); look-ahead added (fitted 4.4 ms) and reported to the host as latency; time constants refitted (voice null Amount 100 %: -12.9 -> -14.4 dB, 75 %: -15.4 -> -17.1, default -27.6 -> -26.9)
 
 ## 288 — the first project made in the DAW felt heavy (sluggish) - check it (user, 2026-11-10 23:45)
 - [ ] find the project, measure what is slow, fix

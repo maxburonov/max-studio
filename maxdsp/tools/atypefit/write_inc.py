@@ -7,6 +7,7 @@ L = ['// written by tools/atypefit/write_inc.py - do not edit by hand']
 for n, v in zip(names, ft): L.append('f.%s = %.6g;' % (n, v))
 mb = ft[len(names):len(names) + 20].reshape(5, 4) if len(ft) >= len(names) + 20 else np.zeros((5, 4))
 for m in range(5): L.append('f.modeBandDb[%d] = { %s };' % (m, ', '.join('%.3ff' % v for v in mb[m])))
+if len(ft) > len(names) + 20: L.append('f.lookaheadMs = %.4g;' % ft[len(names) + 20])
 for m in range(5):
     for a in range(T.shape[1]):
         L.append('f.gain[%d][%d] = { %s };' % (m, a, ', '.join('%.3ff' % v for v in T[m, a])))

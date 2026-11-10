@@ -7257,7 +7257,7 @@ public:
             bool decoded = false;
             if (auto back2 = parseXML (f))
                 if (auto* pe = back2->getChildByName ("MAXPREVIEW"))
-                    decoded = Base64::convertFromBase64 (jpg, pe->getStringAttribute ("image")) && PNGImageFormat().loadFrom (jpg.getData(), jpg.getDataSize()).isValid();
+                    decoded = Base64::convertFromBase64 (jpg, pe->getStringAttribute ("image")) && ImageFileFormat::loadFrom (jpg.getData(), jpg.getDataSize()).isValid();
             f.deleteFile();
             check (img.isValid() && img.getWidth() > 200 && back && at > 0 && decoded && takeMs < 400,
                    "Quick Look: arrangement picture " + String (img.getWidth()) + "x" + String (img.getHeight()) + ", view put back " + String (back ? "yes" : "NO")
@@ -11557,6 +11557,13 @@ public:
         LookAndFeel::setDefaultLookAndFeel (nullptr);
         laf = nullptr;
         Settings::get().saveIfNeeded();
+       #if ! JUCE_DEBUG
+        // (288, Crash reports/crash-2026-11-10_23-03-44: a third-party plug-in - soothe2 - threw from its own static
+        // destructors while the process exited, after everything of ours was saved and closed.) Our state is on disk
+        // here; the process ends without running other libraries' static destructors.
+        std::fflush (nullptr);
+        std::_Exit (0);
+       #endif
     }
 
     // Cmd+Q / the Dock's Quit: ask about unsaved changes first (closing the window does the same)

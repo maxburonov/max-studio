@@ -495,14 +495,19 @@ public:
             if (! Prefs::flag ("project.quicklook")) root.removeChild (root.getChildWithName (previewID), nullptr);
             return;
         }
+        // (288) the picture at most 1400 px wide and as JPEG (quality 0.9): the PNG of a full arrangement was 1.1 MB of
+        // text in every save and autosave of the project
+        auto pic = p.picture;
+        if (pic.getWidth() > 1400) pic = pic.rescaled (1400, jmax (1, pic.getHeight() * 1400 / pic.getWidth()), Graphics::highResamplingQuality);
         MemoryOutputStream jpg;
-        PNGImageFormat fmt;
-        if (! fmt.writeImageToStream (p.picture, jpg)) return;
+        JPEGImageFormat fmt;
+        fmt.setQuality (0.9f);
+        if (! fmt.writeImageToStream (pic, jpg)) return;
         root.removeChild (root.getChildWithName (previewID), nullptr);
         ValueTree v (previewID);
         for (auto& nv : p.info) v.setProperty (nv.name, nv.value, nullptr);
-        v.setProperty ("w", p.picture.getWidth(), nullptr);
-        v.setProperty ("h", p.picture.getHeight(), nullptr);
+        v.setProperty ("w", pic.getWidth(), nullptr);
+        v.setProperty ("h", pic.getHeight(), nullptr);
         v.setProperty ("image", Base64::toBase64 (jpg.getData(), jpg.getDataSize()), nullptr);
         if (p.audio.getSize() > 0) v.setProperty ("audio", Base64::toBase64 (p.audio.getData(), p.audio.getSize()), nullptr);
         root.appendChild (v, nullptr);

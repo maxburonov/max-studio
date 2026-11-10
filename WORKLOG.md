@@ -1435,3 +1435,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 23:44 user (287): sent 22.mp3 - fix it; the design is on hold.
 - 23:45 user: the clip is a voice with only Max A-Type on it -> the plug-in itself makes the clipping / harsh burst (287).
 - 23:45 user (288): made the first project in the DAW, small, but the DAW felt heavy - check it.
+- 287: A-Type look-ahead (fitted 4.4 ms, latency reported); refit; Mix 0 test checks the delay. 288 (first): crash at quit was inside soothe2's static destructors -> release builds end with _Exit after everything is saved; Quick Look picture as JPEG <= 1400 px (the PNG was 1.1 MB of base64 in every save of the 3.9 MB project).

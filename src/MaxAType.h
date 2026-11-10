@@ -70,6 +70,8 @@ public:
     BusLayout getBusses() const override                { return BusLayout::singlePassThrough(); }
     int getNumOutputChannelsGivenInputs (int numInputs) override { return jlimit (1, 2, numInputs); }
     bool needsConstantBufferSize() override             { return false; }
+    // the look-ahead's delay, reported so the host lines this track up with the others (287)
+    double getLatencySeconds() override                 { return dsp.latencySamples() / (sr > 0 ? sr : 48000.0); }
 
     void initialise (const te::PluginInitialisationInfo& info) override { sr = info.sampleRate; dsp.prepare (sr); known = false; }
     void deinitialise() override {}
