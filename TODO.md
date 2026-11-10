@@ -555,3 +555,7 @@
 ## 257 — The AI side visible in the design (user, 2026-11-10 14:20)
 "Ai funksiyaligi bilinsin dizayndan ham"
 - [ ] mockup v3: AI glow / badges / rebuilt places / AI summary
+
+## 258 — The control row (HOW FAR, NOLA ...) redesigned completely (user, 2026-11-10 14:22)
+"Pastdagi how far nola qatorini to'liq redesign qil"
+- [ ] mockup: grouped dark panel, ring knobs, AI sections
