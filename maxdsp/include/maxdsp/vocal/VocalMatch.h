@@ -50,6 +50,8 @@ namespace maxdsp::vocal
                                         // notes (vibrato, scoops, falls, the way into a note) in place of the singer's,
                                         // and its dynamics (how each note and phrase swells and falls, relative to its
                                         // phrase; at most +-6 dB). 0 = the singer's own (user, 2026-11-10: "muzikalnost")
+        double expressionPitch = -1.0;  // the pitch part of Expression on its own (-1 = the same as expression); the
+                                        // reference's vibrato in full on a held note sounded shaky (user, 2026-11-10)
         bool onScale = true;            // a tuned note goes onto the song's degree nearest the reference's note (the
                                         // reference's own small deviations and the alignment's smear left out: no falsh);
                                         // off = exactly the reference's note centre

@@ -1241,7 +1241,8 @@ namespace maxdsp::vocal
         // Expression: the reference's fine pitch movement inside the notes it is matched to. Each voice's detail is its
         // curve minus its own 150 ms average; the singer's detail is replaced by the reference's by `expression`.
         // Not in ornaments (Nola takes the whole shape there) nor in notes kept as sung; at most +-150 c.
-        if (s.expression > 0.0)
+        const double exPitch = s.expressionPitch >= 0.0 ? s.expressionPitch : s.expression;
+        if (exPitch > 0.0)
         {
             std::vector<double> uc (n, 0.0), rc (n, 0.0);
             for (size_t k = 0; k < n; ++k)
@@ -1265,7 +1266,7 @@ namespace maxdsp::vocal
                     if (k < (int) a.ornament.size() && ! std::isnan (a.ornament[(size_t) k])) continue;
                     if (uc[(size_t) k] <= 0 || rc[(size_t) k] <= 0 || us[(size_t) k] <= 0 || rs[(size_t) k] <= 0) continue;
                     const double ud = uc[(size_t) k] - us[(size_t) k], rd = rc[(size_t) k] - rs[(size_t) k];
-                    const double w = s.expression * std::min ({ 1.0, (k - k0 + 1) / (double) ramp, (k1 - k + 1) / (double) ramp });
+                    const double w = exPitch * std::min ({ 1.0, (k - k0 + 1) / (double) ramp, (k1 - k + 1) / (double) ramp });
                     e.shiftCents[(size_t) k] += std::clamp (w * (rd - ud), -150.0, 150.0);
                 }
             }
@@ -1288,7 +1289,7 @@ namespace maxdsp::vocal
                     const double t = (double) (k - k0) / (double) (k1 - k0);
                     const double want = rc[(size_t) k] + oA + (oB - oA) * t;
                     // (the shift as it is now already holds the note's own correction; the path replaces it here)
-                    const double w = s.expression * std::sin (3.141592653589793 * t) ;           // 0 at both ends
+                    const double w = exPitch * std::sin (3.141592653589793 * t);           // 0 at both ends
                     const double cur = e.shiftCents[(size_t) k];
                     const double path = std::clamp (want - uc[(size_t) k], cur - 200.0, cur + 200.0);
                     e.shiftCents[(size_t) k] = (1.0 - w) * cur + w * path;

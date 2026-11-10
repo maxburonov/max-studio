@@ -524,3 +524,7 @@
 ## 250 — Kept places a bit closer; the climax of 12 Y100 (user, 2026-11-10 11:47)
 "Boshqacha aytilgan joylarni ham ozgina yaqinlashtir yana. Aynan shuni avj qismini qilib jo'nat"
 - [x] notes sung differently: they take the reference's expression too (fine movement, dynamics), Your own way 0.3 (9 more notes tuned: kept 90 -> 81); both climaxes (1:55-2:55, 3:05-4:15) sent with the originals
+
+## 251 — Too much, very shaky (user, 2026-11-10 12:19)
+"Sal oshib ketdi. Juda qaltiragan, tabiiylik yo'q"
+- [x] expressionPitch separate; climax W (pitch 30 %, dynamics 70 %) and V (own vibrato, dynamics 70 %) sent; wobble in held notes: original 16.4 c, the shaky one 20.0 c, W 17.4 c, V 17.5 c (reference 20.6 c)

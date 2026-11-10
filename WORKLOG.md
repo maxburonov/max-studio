@@ -1357,3 +1357,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 12:10 (249): reference slides between notes added to Expression. Measured on 0:40-1:40: the pitch movement in the transitions vs the reference's, correlation input 0.46, expression 100 % without slides 0.66, with slides 0.66 - no measurable gain from the slides themselves. Impulses in the excerpt: 3 new (with expression) vs 4 (without). Excerpts 11-13 sent.
 - 11:47 user (250): bring the differently-sung places a bit closer; send the climax with the 12 Y100 settings.
 - 12:30 (250): kept notes now take the reference's expression (not the ones kept by hand); variant with Your own way 0.3 (tuned 213 -> 222, kept 90 -> 81). Climax excerpts sent (checked).
+- 12:19 user (251): a bit too much, very shaky, not natural.
+- 12:45 (251): MatchSettings::expressionPitch (the pitch part on its own). Measured pitch wobble in held notes, 3:05-4:15: original 16.4 c, Y100 'shaky' 20.0 c, W 17.4, V 17.5 (reference 20.6). Sent W and V.
