@@ -19,6 +19,33 @@ namespace AiLook
         p.lineTo (x, y + r); p.lineTo (x - r * 0.28f, y + r * 0.28f); p.lineTo (x - r, y); p.lineTo (x - r * 0.28f, y - r * 0.28f); p.closeSubPath();
         g.setColour (c); g.fillPath (p);
     }
+    // text that is never squeezed (2026-11-10, the user: "the texts perfect"): wrapped by words into at most maxLines,
+    // the last line ending in an ellipsis when it would run over; returns the height used
+    inline float wrapText (Graphics& g, const String& text, Rectangle<float> r, FontOptions font, Colour c, int maxLines = 2,
+                           Justification j = Justification::topLeft, float lineSpacing = 2.0f)
+    {
+        auto layout = [&] (const String& t, TextLayout& tl)
+        {
+            AttributedString as; as.setWordWrap (AttributedString::byWord); as.setJustification (j); as.setLineSpacing (lineSpacing);
+            as.append (t, Font (font), c);
+            tl.createLayout (as, r.getWidth());
+        };
+        TextLayout tl; layout (text, tl);
+        if (tl.getNumLines() > maxLines)
+        {
+            int lo = 0, hi = text.length();
+            while (lo < hi)
+            {
+                const int mid = (lo + hi + 1) / 2;
+                TextLayout t2; layout (text.substring (0, mid).trimEnd() + String (CharPointer_UTF8 ("\xe2\x80\xa6")), t2);
+                if (t2.getNumLines() <= maxLines) lo = mid; else hi = mid - 1;
+            }
+            layout (text.substring (0, lo).trimEnd() + String (CharPointer_UTF8 ("\xe2\x80\xa6")), tl);
+        }
+        tl.draw (g, r.withHeight (std::max (r.getHeight(), tl.getHeight())));
+        return tl.getHeight();
+    }
+
     inline void aiTag (Graphics& g, Rectangle<float> r)
     {
         g.setGradientFill (ColourGradient (C::violet, r.getX(), 0, C::cyan, r.getRight(), 0, false));

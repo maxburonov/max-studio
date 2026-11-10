@@ -989,7 +989,11 @@ namespace MatchRef
             key (decisionColour (mv::MatchDecision::inTune), "already in tune");
             key ({}, "AI rebuilt (your timbre)", true);
             g.setColour (C::text3); g.setFont (FontOptions (10.5f));
-            g.drawText (String (CharPointer_UTF8 ("Drag: by semitone (Alt: free) \xc2\xb7 double-click: back \xc2\xb7 click: tuned / kept \xc2\xb7 Space: play")), lg, Justification::right);
+            const String hint (CharPointer_UTF8 ("Drag: by semitone (Alt: free) \xc2\xb7 double-click: back \xc2\xb7 click: tuned / kept \xc2\xb7 Space: play"));
+            const String shortHint (CharPointer_UTF8 ("Drag a note \xc2\xb7 double-click: back \xc2\xb7 Space: play"));
+            const int hw = GlyphArrangement::getStringWidthInt (FontOptions (10.5f), hint), sw2 = GlyphArrangement::getStringWidthInt (FontOptions (10.5f), shortHint);
+            if (lg.getWidth() >= hw + 12) g.drawText (hint, lg, Justification::right);
+            else if (lg.getWidth() >= sw2 + 12) g.drawText (shortHint, lg, Justification::right);
         }
 
         void paintControls (Graphics& g)
@@ -1044,10 +1048,9 @@ namespace MatchRef
             spark (g, rc.getX() + 20, rc.getY() + 22, 8.0f, Colours::white);
             g.setColour (Colours::white); g.setFont (FontOptions (15.0f, Font::bold));
             g.drawText ("Rebuild", (int) rc.getX() + 34, (int) rc.getY() + 12, 100, 20, Justification::left);
-            g.setColour (Colour (0xffc8d2e6)); g.setFont (FontOptions (11.0f));
-            g.drawFittedText (NeuralModels::haveContentVec() ? "Badly sung places take your own timbre from where you sing that sound well"
-                                                             : "Needs the ContentVec model (contentvec_l9.onnx in AI models)",
-                              rc.reduced (14, 0).toNearestInt().withTrimmedTop (38).withHeight (30), Justification::topLeft, 2);
+            wrapText (g, NeuralModels::haveContentVec() ? "Badly sung places get your own timbre - from where you sing the same sound well."
+                                                    : "Needs the ContentVec model (contentvec_l9.onnx in the AI models folder).",
+                      rc.reduced (16, 0).withTrimmedTop (40).withHeight (34), FontOptions (11.5f), Colour (0xffd0d8ea), 2);
             // its places along the clip
             auto strip = Rectangle<float> (rc.getX() + 96, rc.getBottom() - 20, rc.getWidth() - 112, 6);
             g.setColour (Colour (0xff141420)); g.fillRoundedRectangle (strip, 3.0f);
@@ -1084,10 +1087,10 @@ namespace MatchRef
                 const String h = "AI listened to both voices:";
                 const int hw = GlyphArrangement::getStringWidthInt (FontOptions (13.0f, Font::bold), h);
                 g.drawText (h, f.getX() + 18, f.getY(), hw + 4, f.getHeight(), Justification::centredLeft);
-                g.setColour (C::text2); g.setFont (FontOptions (12.0f));
-                g.drawFittedText (t, f.withTrimmedLeft (hw + 28), Justification::centredLeft, 2);
+                auto tr = f.withTrimmedLeft (hw + 28).toFloat();
+                wrapText (g, t, tr.withSizeKeepingCentre (tr.getWidth(), 32), FontOptions (12.0f), C::text2, 2, Justification::centredLeft);
             }
-            else { g.setColour (C::text2); g.setFont (FontOptions (12.0f)); g.drawFittedText (t, f, Justification::centredLeft, 2); }
+            else { auto tr = f.toFloat(); wrapText (g, t, tr.withSizeKeepingCentre (tr.getWidth(), 32), FontOptions (12.0f), C::text2, 2, Justification::centredLeft); }
         }
 
         static String timeText (double s, bool fine = false)

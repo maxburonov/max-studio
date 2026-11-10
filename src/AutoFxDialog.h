@@ -28,26 +28,27 @@ namespace AutoFxUI
                                                "Reverse Swell", "Gap Fill", "Ducked Wash", "Beat Pump" };
         return k >= 0 && k < af::numKinds ? n[k] : "FX";
     }
+    // one short line each (it sits left of the value pills, never squeezed)
     inline const char* kindHelp (int k)
     {
         static const char* n[af::numKinds] = {
-            "The last syllable into a tempo delay that fills the gap",
+            "The last syllable into the gap",
             "Echoes left and right in turn",
             "Echoes an octave up or down",
-            "The whole last word repeated, a filter closing in",
-            "The last syllable repeated on the grid, rising",
-            "A 1.8 s stereo tail, pre-delay 1/32",
+            "The last word again, a filter closing",
+            "The last syllable on the grid, rising",
+            "A 1.8 s stereo tail",
             "The last word sweeps left to right",
-            "A word in the middle echoes left, then right",
-            "The last two words an octave down / up, quietly",
+            "A middle word echoes left, then right",
+            "The last two words an octave away",
             "The line breathy and thin, to one side",
-            "The whole line into a quiet delay and room",
+            "The line in a quiet delay and room",
             "The longest note gated on the grid",
-            "The longest note doubled a 5th / 3rd / 6th up, in the key",
-            "The first word's reverb backwards, swelling into it",
-            "A word echoed in a gap of 2 bars and more",
-            "The last word blooms into a big reverb in the gap, ducked by the next line",
-            "The line in a wide room and delay, pumping on the beat like a side-chain" };
+            "The longest note doubled, in the key",
+            "Reverb swelling into the first word",
+            "A word echoed in a long gap",
+            "Blooms in the gap, ducks under the voice",
+            "A wide room pumping on the beat" };
         return k >= 0 && k < af::numKinds ? n[k] : "";
     }
 
@@ -458,16 +459,20 @@ namespace AutoFxUI
             section (String (CharPointer_UTF8 ("DUCKING \xc2\xb7 BREATHES WITH THE VOICE / THE BEAT")));
             for (int k = af::duckedWash; k < af::numKinds; ++k) { rows.push_back ({ Row::fx, k, { leftArea.getX(), y, listW, rowH }, {} }); y += rowH; }
             knobArea = { leftArea.getX() + 8, y + 12, listW - 16, leftArea.getBottom() - y - 16 };
-            const int kw = 41, kh = 41, gap = 1;
+            // ten knobs in four groups, sized to the panel's width (they never reach past it - the user's Mac,
+            // 2026-11-10 16:54: the last knob sat over the right panel)
             Slider* ks[10] = { &density, &level, &variety, &underDensity, &underLevel, &underVariety, &startDensity, &fillDensity, &washDensity, &pumpDensity };
-            int x = knobArea.getX() + 8;
+            const int groupGap = 10, avail = knobArea.getWidth() - 12 - 3 * groupGap;
+            const int kw = jlimit (32, 46, avail / 10), kh = kw;
+            int x = knobArea.getX() + 6;
             const int groupEnd[4] = { 2, 5, 7, 9 };
             for (int i = 0, gi = 0; i < 10; ++i)
             {
                 ks[i]->setBounds (x, knobArea.getY() + 18, kw, kh);
-                x += kw + gap;
-                if (i == groupEnd[gi]) { x += 7; ++gi; }
+                x += kw;
+                if (i == groupEnd[gi]) { x += groupGap; ++gi; }
             }
+            jassert (x - groupGap <= leftArea.getRight());
             // the transport
             auto t = previewArea.reduced (14, 0).withHeight (60).withY (previewArea.getY() + 4);
             playBtn.setBounds (t.removeFromLeft (52).withSizeKeepingCentre (52, 52)); t.removeFromLeft (10);
@@ -746,8 +751,7 @@ namespace AutoFxUI
                 g.drawText (kindTitle (r.kind), (int) bg.getX() + 50, r.area.getY() + 3, 200, 16, Justification::centredLeft);
                 const auto ch = af::choices ((af::Kind) r.kind, 4);
                 const int textW = chipRect (r, 0, (int) ch.size()).getX() - ((int) bg.getX() + 50) - 6;
-                g.setColour (C::text3); g.setFont (FontOptions (10.5f));
-                g.drawFittedText (kindHelp (r.kind), (int) bg.getX() + 50, r.area.getY() + 18, textW, 13, Justification::centredLeft, 1, 0.85f);
+                wrapText (g, kindHelp (r.kind), Rectangle<float> (bg.getX() + 50, (float) r.area.getY() + 17, (float) textW, 13), FontOptions (10.5f), C::text3, 1);
                 for (int i = 0; i < (int) ch.size(); ++i)
                     chip (g, chipRect (r, i, (int) ch.size()), String (CharPointer_UTF8 (ch[(size_t) i].first.c_str())).replace ("-", String (CharPointer_UTF8 ("\xe2\x88\x92"))),
                           on && manual && settings.choice[r.kind] == i, col, on);

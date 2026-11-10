@@ -592,3 +592,14 @@
 - [x] Match: pitch view (piano rows, note blocks, pitch line, drag by hand, Play / Stop, Original | Matched, Zoom, Live on the track, AI marks)
 - [x] Match: the controls panel (PITCH · AI / FEEL / VOICE · AI)
 - [x] Auto FX: the new design (waveforms, transport, locks)
+
+## 271 — The Auto FX knob row ran over the right panel (user, 2026-11-10 16:54)
+- [x] knobs sized to the panel width
+
+## 272 — Make the texts perfect (user, 2026-11-10 16:56)
+"textlarni ustida mukammal ishla"
+- [x] no squeezed / cut / overlapping text in Match and Auto FX; clear wording (AiLook::wrapText: word wrap + ellipsis, never squeezed; short FX help lines; the legend hint only where it fits)
+
+## 273 — Reference performance in the singer's own timbre, better than RVC2 / kits.ai (user, 2026-11-10 17:05-17:06)
+"tozalanmagan ovoz tembrini o'rganib chiqib, referencedan to'liq olib yasaydigan qilsak ... Harflar juda xato chiqadi ... Ai dan qilinganligi sezilmasligi kerak"
+- [ ] prototype on vocal_1 (the timbre) + reference.wav (the performance): kNN timbre at the same sound and pitch, the reference's pitch / timing / consonants; measured: letters (ContentVec similarity to the reference), timbre (envelope distance to the singer)
