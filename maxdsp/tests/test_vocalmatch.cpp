@@ -233,3 +233,60 @@ TEST_CASE ("match: a note sung its own way is never moved more than a semitone t
     const auto a = analyseMatch (synthesize (v), synthesize (r));
     for (auto& n : a.notes) CHECK (std::abs (n.ownCents - n.userCents) <= 100.0);
 }
+
+TEST_CASE ("match: a vocal sung a semitone lower keeps its own key, or moves into the reference's when asked")
+{
+    // the whole vocal 100 c below the reference (another key, the user's second song), some notes 30 c off on top
+    auto d = duo ([] (int i) { return -100.0 + ((i % 3 == 0) ? 30.0 : 0.0); });
+    auto a = analyseMatch (d.vocal, d.ref);
+    REQUIRE (a.notes.size() >= 12);
+    CHECK (a.keyShiftCents == Catch::Approx (-100.0));
+    CHECK (a.keyName() == "B major");                      // C major moved a semitone down
+    MatchSettings s;
+    decideMatch (a, s);
+    // its own key: every tuned note lands on the reference's note moved down by 100 c (not on the reference's own)
+    int onKey = 0, total = 0;
+    for (auto& n : a.notes)
+    {
+        if (n.decision != MatchDecision::tuned && n.decision != MatchDecision::inTune) continue;
+        ++total;
+        const double off = std::remainder (n.targetCents - a.tuningCents, 100.0);
+        if (std::abs (off) < 12.0 && std::abs (std::remainder (n.targetCents - (n.refCents), 1200.0)) < 15.0) ++onKey;
+    }
+    REQUIRE (total >= 8);
+    CHECK (onKey >= total - 1);
+    // asked for the reference's key: the whole edit moves up by 100 c more
+    MatchSettings up = s; up.toReferenceKey = true;
+    const auto e0 = matchEdit (a, s), e1 = matchEdit (a, up);
+    REQUIRE (e0.shiftCents.size() == e1.shiftCents.size());
+    double diff = 0; int n = 0;
+    for (size_t k = 0; k < e0.shiftCents.size(); ++k) if (a.user.frames[k].voiced) { diff += e1.shiftCents[k] - e0.shiftCents[k]; ++n; }
+    REQUIRE (n > 0);
+    CHECK (diff / n == Catch::Approx (100.0).margin (0.5));
+}
+
+TEST_CASE ("match: a singer who is just flat stays in the reference's key")
+{
+    // 45 c flat everywhere: not another key - the notes are tuned up
+    auto d = duo ([] (int) { return -45.0; });
+    auto a = analyseMatch (d.vocal, d.ref);
+    CHECK (a.keyShiftCents == 0.0);
+    CHECK (a.keyName() == "C major");
+}
+
+TEST_CASE ("match: a neural pitch track replaces ours where both hear a voice, ours stays on a sure octave slip")
+{
+    F0Track t; t.hopSeconds = 0.005;
+    for (int k = 0; k < 400; ++k)
+    {
+        F0Frame f; f.time = k * 0.005; f.voiced = k >= 100 && k < 300; f.cents = f.voiced ? 6900.0 : 0.0; f.hz = f.voiced ? 440.0 : 0.0; f.confidence = 0.9;
+        t.frames.push_back (f);
+    }
+    std::vector<double> hz (200, 0.0);
+    for (int i = 0; i < 200; ++i) hz[(size_t) i] = i < 120 ? 440.0 * std::pow (2.0, 10.0 / 1200.0) : 880.0;      // +10 c, then an octave up
+    int changed = 0;
+    const auto m = withNeuralPitch (t, hz, 0.01, &changed);
+    CHECK (m.frames[150].cents == Catch::Approx (6910.0).margin (0.5));     // the neural pitch
+    CHECK (m.frames[260].cents == Catch::Approx (6900.0));                  // an octave apart and ours is sure: ours
+    CHECK_FALSE (m.frames[50].voiced);                                      // the voicing stays ours
+}

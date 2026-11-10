@@ -291,6 +291,75 @@ namespace NeuralModels
        #endif
     }
 
+    // RMVPE (the RVC project's pitch model, MIT; hosted by the RVC project on Hugging Face): the reference's pitch for
+    // Match to Reference. Looked for in Models, then in <Max Studio folder>/AI models (where the user put it, 2026-11-10)
+    inline const Info rmvpe { "rmvpe.onnx", "https://huggingface.co/lj1995/VoiceConversionWebUI/resolve/main/rmvpe.onnx",
+                              361688443, 0, 1.0f, false, "the vocal pitch model (RMVPE)" };
+    inline File rmvpeFile()
+    {
+        if (have (rmvpe)) return fileOf (rmvpe);
+        for (auto d : { File ("/Volumes/T9/Max Studio/AI models"), dir().getSiblingFile ("AI models") })
+            if (auto f = d.getChildFile (rmvpe.file); f.existsAsFile() && f.getSize() == rmvpe.bytes) return f;
+        return {};
+    }
+
+    // mono audio at any rate -> the voice's pitch, Hz per 10 ms (0 = unvoiced). false when there is no model.
+    inline bool vocalPitch (const std::vector<float>& a, double rate, std::vector<double>& hz, std::function<bool (float)> progress = {})
+    {
+       #if MAXSTUDIO_NEURAL
+        static std::mutex lock;
+        static std::shared_ptr<Neural::Rmvpe> model;
+        std::lock_guard<std::mutex> g (lock);
+        if (model == nullptr)
+        {
+            auto f = rmvpeFile();
+            if (! f.existsAsFile()) return false;
+            auto m = std::make_shared<Neural::Rmvpe>();
+            if (! m->load (f.getFullPathName().toStdString(), useNeuralEngine()) && ! m->load (f.getFullPathName().toStdString(), false)) return false;
+            model = m;
+        }
+        // -> 16 kHz: a windowed-sinc low-pass at 7.2 kHz (63 taps at the source rate), then linear steps
+        std::vector<float> lp (a.size());
+        {
+            const double fc = 7200.0 / rate;
+            const int half = (int) std::ceil (31.0 * rate / 48000.0);
+            std::vector<float> h ((size_t) (2 * half + 1));
+            double sum = 0;
+            for (int i = -half; i <= half; ++i)
+            {
+                const double sinc = i == 0 ? 2.0 * fc : std::sin (2.0 * MathConstants<double>::pi * fc * i) / (MathConstants<double>::pi * i);
+                const double w = 0.42 + 0.5 * std::cos (MathConstants<double>::pi * i / half) + 0.08 * std::cos (2.0 * MathConstants<double>::pi * i / half);
+                h[(size_t) (i + half)] = (float) (sinc * w); sum += sinc * w;
+            }
+            for (auto& x : h) x = (float) (x / sum);
+            for (size_t i = 0; i < a.size(); ++i)
+            {
+                float acc = 0;
+                for (int k = -half; k <= half; ++k)
+                {
+                    const long j = (long) i + k;
+                    if (j >= 0 && j < (long) a.size()) acc += h[(size_t) (k + half)] * a[(size_t) j];
+                }
+                lp[i] = acc;
+            }
+        }
+        const double step = rate / (double) Neural::Rmvpe::sr;
+        std::vector<float> x ((size_t) ((double) lp.size() / step));
+        for (size_t i = 0; i < x.size(); ++i)
+        {
+            auto p = (double) i * step; auto k = (size_t) p; auto fr = (float) (p - (double) k);
+            x[i] = lp[k] + fr * (lp[std::min (k + 1, lp.size() - 1)] - lp[k]);
+        }
+        std::vector<float> f0, conf;
+        if (! model->pitch (x, f0, conf, progress)) return false;
+        hz.assign (f0.begin(), f0.end());
+        return true;
+       #else
+        (void) a; (void) rate; (void) hz; (void) progress;
+        return false;
+       #endif
+    }
+
     struct NoteOut { double start, len; int pitch, vel; };
 
     // mono audio at any rate -> notes (seconds from the start of the audio). monophonic: one note at a time

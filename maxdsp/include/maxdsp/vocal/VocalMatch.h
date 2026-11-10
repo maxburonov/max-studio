@@ -39,12 +39,19 @@ namespace maxdsp::vocal
                                         // nearest semitone in the reference's tuning): no falsh anywhere
         double nola = 1.0;              // 0..1: in the reference's ornaments (nola, melisma, trills) its pitch shape is
                                         // taken over, lined up on the pitch itself; the singer's fine detail stays on top
-        double steady = 0.6;            // 0..1: the slow wander inside a note (sagging, drifting) taken out; the vibrato
-                                        // and the note's way in (scoop) and out stay
+        double steady = 0.8;            // 0..1: the slow wander inside a note (sagging, drifting) taken out; the vibrato
+                                        // and the note's way in (scoop) and out stay (0.8: the user's second song, steady
+                                        // 200 ms more than 15 c off the scale 19.9 % -> 11.3 %; was 0.6)
         bool keepFormants = true;       // the voice keeps its colour (off: the formants move with the pitch)
         int engine = 2;                 // the voice rebuilt by: 0 = PSOLA, 1 = the WORLD-type vocoder, 2 = harmonic + residual
                                         // (2 measured cleanest on the user's song: 7 new impulses against PSOLA's 21)
         int timing = 0;                 // note starts toward the reference's: 0 = off, 1 = gentle (half way), 2 = tight
+        bool onScale = true;            // a tuned note goes onto the song's degree nearest the reference's note (the
+                                        // reference's own small deviations and the alignment's smear left out: no falsh);
+                                        // off = exactly the reference's note centre
+        bool toReferenceKey = false;    // the vocal sings in another key than the reference (MatchAnalysis::keyShiftCents):
+                                        // off = it keeps its own key (the beat it was sung to) and follows the reference
+                                        // moved by that much; on = the whole vocal is moved into the reference's key
     };
 
     // what the model looks at for one note (also written by the training tool)
@@ -62,6 +69,10 @@ namespace maxdsp::vocal
         double refCents = 0.0;          // the reference's centre over the same (lined up) time, in the vocal's octave
         double harmonyCents = 0.0;      // the nearest note of the key (what a harmony note is tuned to)
         double ownCents = 0.0;          // the nearest semitone in the reference's tuning (what an own note is tuned to)
+        double refDegreeCents = 0.0;    // what a mistake is tuned to: the song's degree nearest the reference's centre when
+                                        // that is within 40 c of one (the alignment smears a centre across a slide or the
+                                        // next note: on the user's second song 23 tuned notes came out 25-45 c off the
+                                        // scale while the reference itself sings within 4 c of it), else the centre
         double refVoiced = 0.0;         // share of the lined-up time where the reference sings
         int refNotes = 0;               // how many reference notes the lined-up time covers
         NoteFeatures features;
@@ -77,8 +88,10 @@ namespace maxdsp::vocal
         F0Track user, ref;
         std::vector<double> refFrameOfUser;   // per user frame: the lined-up reference frame (fractional)
         std::vector<MatchNote> notes;
-        double octaveCents = 0.0;             // the vocal sits this far from the reference (a whole number of octaves)
-        double tuningCents = 0.0;             // the reference's tuning against A=440 (-50 .. +50)
+        double octaveCents = 0.0;             // the vocal sits this far from the reference: octaves + keyShiftCents
+        double keyShiftCents = 0.0;           // the vocal is in another key: this many cents (whole semitones, within an
+                                              // octave) from the reference's, the whole song long (0 = the same key)
+        double tuningCents = 0.0;             // the reference's tuning against A=440 (-50 .. +50), plus keyShiftCents
         int keyRoot = 0;                      // 0 = C
         bool keyMinor = false;
         std::array<bool, 12> scale {};        // pitch classes of the key: the ones the reference really sings (learned), else the key's
@@ -97,8 +110,33 @@ namespace maxdsp::vocal
         std::string keyName() const;
     };
 
+    // what the neural models of the app add (all optional): per-frame content features of each take (what is sung -
+    // the words - without the voice: a speaker-independent self-supervised speech model), which line the two takes up
+    // across two different singers, and a neural pitch track of each take
+    struct ContentFeatures
+    {
+        double frameSeconds = 0.02;          // one row per frame
+        int dim = 0;
+        std::vector<float> data;             // rows x dim
+        int rows() const { return dim > 0 ? (int) (data.size() / (size_t) dim) : 0; }
+    };
+    struct MatchExtras
+    {
+        const ContentFeatures* vocalContent = nullptr;
+        const ContentFeatures* referenceContent = nullptr;
+        // a neural pitch track (Hz per frame, 0 = unvoiced; RMVPE in the app): it replaces our tracker's pitch where both
+        // hear a voice (the voicing stays ours). Measured: a vocal under reverb and a backing, 90th percentile error
+        // 24-29 c against our 49-80 c (tools/vocalmatch, 2026-11-10); dry takes: about the same
+        const std::vector<double>* vocalNeuralHz = nullptr;
+        const std::vector<double>* referenceNeuralHz = nullptr;
+        double neuralHopSeconds = 0.01;
+    };
+    // our track with the neural pitch put in (see MatchExtras); a sure octave disagreement keeps ours
+    F0Track withNeuralPitch (const F0Track& ours, const std::vector<double>& hz, double hopSeconds, int* changedFrames = nullptr);
+
     // the analysis (slow part: the pitch of both voices + the alignment). progress: 0..1, return false to stop.
-    MatchAnalysis analyseMatch (const Signal& vocal, const Signal& reference, const std::function<bool (double)>& progress = {});
+    MatchAnalysis analyseMatch (const Signal& vocal, const Signal& reference, const std::function<bool (double)>& progress = {},
+                                const MatchExtras& extras = {});
 
     // the decisions and targets from the probabilities and the settings (fast: call it when a control moves)
     void decideMatch (MatchAnalysis& a, const MatchSettings& s);
@@ -122,5 +160,6 @@ namespace maxdsp::vocal
     // the pieces, for the tests and the training tool
     NoteFeatures noteFeatures (const MatchAnalysis& a, int index);
     std::array<double, 3> noteModel (const NoteFeatures& f);
-    std::vector<double> alignTakes (const Signal& vocal, const F0Track& vt, const Signal& reference, const F0Track& rt, double* meanCost = nullptr);
+    std::vector<double> alignTakes (const Signal& vocal, const F0Track& vt, const Signal& reference, const F0Track& rt, double* meanCost = nullptr,
+                                    const ContentFeatures* vocalContent = nullptr, const ContentFeatures* referenceContent = nullptr);
 }

@@ -1323,3 +1323,12 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   the host's values arrive through the message loop (values.txt showed the defaults) - pumped; 3.1 GB -> 1.2 GB per test run
   with the core / full signal sets.
 - Windows: Build Max Plugin Lab.bat (VS 2022 + CMake), GitHub Actions workflow builds the .exe as an artifact.
+
+### 2026-11-10 04:00-05:30 - 244 / 245: Match to Reference v13 (AI pitch, another key, the scale)
+- The user's second pair: the vocal a semitone below the reference all song; v12 tuned half the notes into the other key.
+- v13: key shift detection, targets on the song's degrees, steady 0.8, reference drift +-15 c, RMVPE pitch for the
+  reference (ONNX, the model the user downloaded: rmvpe.onnx md5 41aebadd..., hubert_base.pt md5 b76f784c...).
+- Trackers measured against a known pitch (dry and "produced"); ContentVec alignment measured on a known-warp test - no gain.
+- Numbers: docs/match_reference.md "Version 13". Catch2: 12 VocalMatch tests pass (3 new).
+- The model pieces were staged through the drive (_parts moved to _to_delete/ai_model_parts_2026-11-10, nothing deleted).
+- 03:41 user: the independent tester only after everything is perfect.

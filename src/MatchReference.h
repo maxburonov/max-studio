@@ -76,7 +76,15 @@ namespace MatchRef
             formants.setButtonText ("Keep the formants");
             formants.setToggleState (settings.keepFormants, dontSendNotification);
             formants.onClick = [this] { settingsChanged(); };
-            for (auto* b : { &harmonies, &formants }) addAndMakeVisible (*b);
+            // the vocal sung in another key than the reference: it keeps its own (the beat it was sung to) unless asked
+            onScale.setButtonText ("Onto the song's scale");
+            onScale.setToggleState (settings.onScale, dontSendNotification);
+            onScale.onClick = [this] { settingsChanged(); };
+            addAndMakeVisible (onScale);
+            refKey.setButtonText ("Move to the reference's key");
+            refKey.setToggleState (settings.toReferenceKey, dontSendNotification);
+            refKey.onClick = [this] { settingsChanged(); };
+            for (auto* b : { &harmonies, &formants, &refKey }) addAndMakeVisible (*b);
             const char* tn[3] = { "Off", "Gentle", "Tight" };
             for (int i = 0; i < 3; ++i)
             {
@@ -99,7 +107,7 @@ namespace MatchRef
             listenOrig.onClick = [this] { listen (false); };
             listenMatched.onClick = [this] { listen (true); };
             renderBtn.onClick = [this] { renderTake(); };
-            setSize (1360, 660);
+            setSize (1360, 682);
             enableButtons();
             firstChoice = preselect;
         }
@@ -138,6 +146,7 @@ namespace MatchRef
             AudioBuffer<float> rendered;
             String error;
             int kind = 0;               // 0 = analysis, 1 = the preview render, 2 = the take render
+            bool neural = false;        // the reference's pitch came from the neural model
         };
 
         te::Engine& engine;
@@ -151,7 +160,8 @@ namespace MatchRef
         String stats, message;
         ComboBox refBox;
         Slider howFar, ownWay, steady, nola;
-        ToggleButton harmonies, formants;
+        ToggleButton harmonies, formants, refKey, onScale;
+        bool neuralPitch = false;
         std::array<TextButton, 3> timingBtn;
         TextButton listenOrig, listenMatched, renderBtn;
         Rectangle<int> laneR, legendR, ctrlR, footR, vocalR, refR;
@@ -170,6 +180,7 @@ namespace MatchRef
         {
             const bool ready = hasResult() && job == nullptr;
             for (auto& b : timingBtn) b.setEnabled (! hasResult() || an.timingAvailable());
+            refKey.setVisible (hasResult() && an.keyShiftCents != 0.0);
             listenOrig.setEnabled (vocal->mono.samples.size() > 0);
             listenMatched.setEnabled (ready);
             renderBtn.setEnabled (ready);
@@ -261,7 +272,18 @@ namespace MatchRef
                                                        : std::numeric_limits<double>::quiet_NaN();
             worker = std::thread ([j, v, refStart, r = std::move (*ref)]
             {
-                j->result = mv::analyseMatch (v->mono, r, [j] (double x) { j->progress = x; return ! j->cancel.load(); });
+                // the reference's pitch by the neural model when it is there (RMVPE: steadier under reverb and a backing)
+                std::vector<double> refHz;
+                mv::MatchExtras ex;
+                {
+                    std::vector<float> rs (r.samples.begin(), r.samples.end());
+                    if (NeuralModels::vocalPitch (rs, r.sampleRate, refHz, [j] (float) { return ! j->cancel.load(); }) && ! refHz.empty())
+                    {
+                        ex.referenceNeuralHz = &refHz;
+                        j->neural = true;
+                    }
+                }
+                j->result = mv::analyseMatch (v->mono, r, [j] (double x) { j->progress = x; return ! j->cancel.load(); }, ex);
                 j->result.refStartInVocal = refStart;
                 j->done = true;
             });
@@ -279,6 +301,8 @@ namespace MatchRef
             settings.steady = steady.getValue();
             settings.nola = nola.getValue();
             settings.keepFormants = formants.getToggleState();
+            settings.toReferenceKey = refKey.getToggleState();
+            settings.onScale = onScale.getToggleState();
             for (int i = 0; i < 3; ++i) if (timingBtn[(size_t) i].getToggleState()) settings.timing = i;
             if (hasResult() && ! an.timingAvailable()) settings.timing = 0;
             mv::decideMatch (an, settings);
@@ -325,6 +349,7 @@ namespace MatchRef
             if (j->kind == 0)
             {
                 an = std::move (j->result);
+                neuralPitch = j->neural;
                 mv::decideMatch (an, settings);
                 updateStats();
                 if (an.notes.empty()) message = "No sung notes were found in this clip";
@@ -451,8 +476,13 @@ namespace MatchRef
                 auto rr = refR.reduced (12, 8); rr.removeFromTop (16);
                 String line = job != nullptr && job->kind == 0 ? "listening to both voices and lining them up" : hasResult()
                     ? "lined up automatically" + String (CharPointer_UTF8 (" \xc2\xb7 ")) + an.keyName()
-                      + (std::abs (an.tuningCents) >= 3 ? String (CharPointer_UTF8 (" \xc2\xb7 tuned ")) + String (an.tuningCents >= 0 ? "+" : "") + String (roundToInt (an.tuningCents)) + " c" : String())
-                      + (an.octaveCents != 0 ? String (CharPointer_UTF8 (" \xc2\xb7 you sing ")) + String (std::abs (an.octaveCents / 1200.0), 0) + (an.octaveCents > 0 ? " octave higher" : " octave lower") : String())
+                      + (neuralPitch ? String (CharPointer_UTF8 (" \xc2\xb7 AI pitch")) : String())
+                      + (std::abs (std::remainder (an.tuningCents, 100.0)) >= 3 ? String (CharPointer_UTF8 (" \xc2\xb7 tuned ")) + String (std::remainder (an.tuningCents, 100.0) >= 0 ? "+" : "")
+                                                                                  + String (roundToInt (std::remainder (an.tuningCents, 100.0))) + " c" : String())
+                      + (an.octaveCents - an.keyShiftCents != 0 ? String (CharPointer_UTF8 (" \xc2\xb7 you sing ")) + String (std::abs ((an.octaveCents - an.keyShiftCents) / 1200.0), 0)
+                                                                    + (an.octaveCents - an.keyShiftCents > 0 ? " octave higher" : " octave lower") : String())
+                      + (an.keyShiftCents != 0 ? String (CharPointer_UTF8 (" \xc2\xb7 in another key: ")) + String (roundToInt (std::abs (an.keyShiftCents) / 100.0))
+                                                   + (std::abs (an.keyShiftCents) > 150 ? " semitones " : " semitone ") + (an.keyShiftCents > 0 ? "higher" : "lower") : String())
                     : String();
                 g.drawText (line, rr.withTrimmedRight (refBox.getWidth() + 10), Justification::left);
             }
@@ -527,7 +557,7 @@ namespace MatchRef
                                        String (roundToInt (steady.getValue() * 100)) + " %",
                                        ownWay.getValue() < 0.34 ? "Strict: tune most notes" : ownWay.getValue() > 0.66 ? "Loose: keep what differs" : "Balanced",
                                        "", "", "" };
-            const String helps[7] = { "Onto the reference note's centre (100 % = onto it; the vibrato stays yours)",
+            const String helps[7] = { "Toward the reference's note (100 % = onto it; the vibrato stays yours)",
                                       "The reference's ornaments (turns, runs) taken over; your fine detail stays",
                                       "The slow wander inside a note taken out (sagging, drifting); vibrato and scoops stay",
                                       "How readily a difference counts as sung on purpose (its note stays, in tune)",
@@ -669,7 +699,7 @@ namespace MatchRef
             refR = top;
             refBox.setBounds (refR.reduced (12, 0).removeFromRight (220).withSizeKeepingCentre (220, 26));
             r.removeFromTop (12);
-            ctrlR = r.removeFromBottom (110);
+            ctrlR = r.removeFromBottom (132);
             r.removeFromBottom (6);
             legendR = r.removeFromBottom (30);
             laneR = r;
@@ -678,7 +708,7 @@ namespace MatchRef
                 auto in = cardR (i).reduced (12, 9);
                 in.removeFromTop (30);
                 auto row = in.removeFromTop (22);
-                if (i == 0) howFar.setBounds (row);
+                if (i == 0) { howFar.setBounds (row); onScale.setBounds (in.removeFromTop (24).withTrimmedTop (2)); }
                 if (i == 1) nola.setBounds (row);
                 if (i == 2) steady.setBounds (row);
                 if (i == 3) ownWay.setBounds (row);
@@ -689,7 +719,7 @@ namespace MatchRef
                     for (int k = 0; k < 3; ++k) timingBtn[(size_t) k].setBounds (seg.removeFromLeft (k < 2 ? bw : seg.getWidth()));
                 }
                 if (i == 5) harmonies.setBounds (row);
-                if (i == 6) formants.setBounds (row);
+                if (i == 6) { formants.setBounds (row); refKey.setBounds (in.removeFromTop (24).withTrimmedTop (2)); }
             }
             auto f = footR.reduced (18, 13);
             renderBtn.setBounds (f.removeFromRight (190));

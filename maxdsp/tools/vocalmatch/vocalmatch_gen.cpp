@@ -296,6 +296,8 @@ int main (int argc, char** argv)
         auto a = analyseMatch (voc, ref);
         a.refStartInVocal = 0.0;
         MatchSettings st;
+        if (std::getenv ("VM_NOSCALE")) st.onScale = false;
+        if (const char* x = std::getenv ("VM_STEADY")) st.steady = std::atof (x);
         decideMatch (a, st);
         const Signal out = renderMatch (voc, a, st);
         writeWav (dir + "/repaired.wav", out, 24);
@@ -313,6 +315,14 @@ int main (int argc, char** argv)
         const size_t m = std::min ({ n, rt.frames.size(), vt.frames.size(), ot.frames.size() });
         std::vector<double> truth (m, 0.0);
         for (size_t k = 0; k < m; ++k) truth[k] = bt.frames[k].voiced ? bt.frames[k].cents + refShift[k] : 0.0;
+        {
+            // the known pitch of both takes (the WORLD renders follow it exactly): for measuring trackers too
+            std::ofstream tf (dir + "/truth.csv");
+            tf << "t,reference,vocal,moving\n";
+            for (size_t k = 0; k < n; ++k)
+                tf << k * hop << "," << (bt.frames[k].voiced ? bt.frames[k].cents + refShift[k] : 0.0) << ","
+                   << (bt.frames[k].voiced ? bt.frames[k].cents + vs[k] : 0.0) << "," << (int) moving[k] << "\n";
+        }
         auto stat = [&] (const F0Track& t, int what, double& medOut, double& over)
         {
             std::vector<double> e;
@@ -358,19 +368,154 @@ int main (int argc, char** argv)
         // the spectrum is measured by tools/vocalmatch/spectral.py on reference.wav / vocal.wav / repaired.wav
         return 0;
     }
+    if (mode == "aligntest")
+    {
+        // vocalmatch_gen aligntest <voice.wav> <dir> <formantCents> <seed> [start s] [length s]
+        // A pair with a known time alignment and another voice colour: the reference = the voice (WORLD, unchanged); the
+        // vocal = the same with its formants moved (a bigger / smaller voice), small pitch errors, and its timing bent
+        // (a random walk of up to +-300 ms). Writes reference.wav, vocal.wav, warp.csv (vocal time -> reference time).
+        // Then "alignmeasure <dir>" measures the alignment against it (with content features from VM_CV_VOCAL / VM_CV_REF).
+        const std::string dir = argv[3];
+        const double formant = std::atof (argv[4]);
+        std::mt19937 rng ((uint32_t) std::atoi (argv[5]));
+        const double from = argc > 6 ? std::atof (argv[6]) : 20.0, len = argc > 7 ? std::atof (argv[7]) : 60.0;
+        Signal full; if (! readWav (argv[2], full, -1, nullptr)) return 1;
+        Signal base; base.sampleRate = full.sampleRate;
+        const size_t s0 = (size_t) (from * full.sampleRate), s1 = std::min (full.samples.size(), (size_t) ((from + len) * full.sampleRate));
+        base.samples.assign (full.samples.begin() + (long) std::min (s0, s1), full.samples.begin() + (long) s1);
+        HarmonicNet h; h.loadBuiltIn();
+        const auto bt = neuralTrack (base, PYin().analyse (base), h, NeuralMode::hybrid, h.voicingAssist, {});
+        const size_t n = bt.frames.size();
+        PitchEdit e; e.hopSeconds = bt.hopSeconds;
+        e.sourceHz.resize (n); e.shiftCents.assign (n, 0.0); e.formantCents.assign (n, 0.0); e.gainDb.assign (n, 0.0); e.protect.assign (n, false);
+        for (size_t k = 0; k < n; ++k) e.sourceHz[k] = bt.frames[k].voiced ? centsToHz (bt.frames[k].cents) : 0.0;
+        WorldShifter world;
+        const Signal ref = world.render (base, e);
+        auto U = [&] (double a, double b) { return std::uniform_real_distribution<double> (a, b) (rng); };
+        for (auto& nt : splitNotes (bt))
+        {
+            const double d = U (0, 1) < 0.5 ? U (-40, 40) : 0.0;
+            for (int k = nt.firstFrame; k <= nt.lastFrame && k < (int) n; ++k) e.shiftCents[(size_t) k] = d;
+        }
+        for (size_t k = 0; k < n; ++k) if (! bt.frames[k].voiced) e.shiftCents[k] = 0.0;
+        e.formantCents.assign (n, formant);
+        // (the formant move must reach the unvoiced parts too: the edit is not an identity anywhere)
+        const Signal coloured = world.render (base, e);
+        // the timing: anchors every 1.2..2.4 s, the offset a bounded random walk
+        std::vector<TimingAnchor> an;
+        double t = 0.0, off = 0.0;
+        const double dur = (double) coloured.samples.size() / coloured.sampleRate;
+        an.push_back ({ 0.0, 0.0, 0.0, -1 });
+        while (true)
+        {
+            t += U (1.2, 2.4);
+            if (t >= dur - 1.0) break;
+            off = std::clamp (off + U (-0.15, 0.15), -0.3, 0.3);
+            an.push_back ({ t, t + off, t, -1 });
+        }
+        an.push_back ({ dur, dur, dur, -1 });
+        const auto warped = timeWarp (coloured, { coloured }, an);
+        writeWav (dir + "/reference.wav", ref, 24);
+        writeWav (dir + "/vocal.wav", warped.empty() ? coloured : warped[0], 24);
+        std::ofstream wf (dir + "/warp.csv");
+        wf << "vocal_t,reference_t\n";
+        for (double to = 0.0; to < dur; to += 0.01)
+        {
+            // output time -> input time: invert the piecewise-linear from -> to
+            double ti = to;
+            for (size_t i = 0; i + 1 < an.size(); ++i)
+                if (to >= an[i].to && to <= an[i + 1].to)
+                {
+                    const double w = (to - an[i].to) / std::max (1e-9, an[i + 1].to - an[i].to);
+                    ti = an[i].from + w * (an[i + 1].from - an[i].from);
+                    break;
+                }
+            wf << to << "," << ti << "\n";
+        }
+        std::printf ("aligntest: %zu anchors, formant %+.0f c\n", an.size(), formant);
+        return 0;
+    }
+    if (mode == "alignmeasure")
+    {
+        const std::string dir = argv[2];
+        Signal v, r;
+        if (! readWav (dir + "/vocal.wav", v, -1, nullptr) || ! readWav (dir + "/reference.wav", r, -1, nullptr)) return 1;
+        HarmonicNet h; h.loadBuiltIn();
+        const auto vt = neuralTrack (v, PYin().analyse (v), h, NeuralMode::hybrid, h.voicingAssist, {});
+        const auto rt = neuralTrack (r, PYin().analyse (r), h, NeuralMode::hybrid, h.voicingAssist, {});
+        auto readCv = [] (const char* path, ContentFeatures& cf)
+        {
+            std::ifstream f (path, std::ios::binary);
+            int32_t rows = 0, dim = 0;
+            if (! f.read ((char*) &rows, 4) || ! f.read ((char*) &dim, 4)) return false;
+            cf.dim = dim; cf.frameSeconds = 0.02; cf.data.resize ((size_t) rows * (size_t) dim);
+            return (bool) f.read ((char*) cf.data.data(), (std::streamsize) (cf.data.size() * 4));
+        };
+        ContentFeatures cv, cr;
+        const bool withCv = std::getenv ("VM_CV_VOCAL") && std::getenv ("VM_CV_REF") && readCv (std::getenv ("VM_CV_VOCAL"), cv) && readCv (std::getenv ("VM_CV_REF"), cr);
+        double cost = 0;
+        const auto path = alignTakes (v, vt, r, rt, &cost, withCv ? &cv : nullptr, withCv ? &cr : nullptr);
+        std::ifstream wf (dir + "/warp.csv"); std::string line; std::getline (wf, line);
+        std::vector<double> truth; double a, b; char c;
+        while (wf >> a >> c >> b) truth.push_back (b);
+        std::vector<double> err, errV;
+        for (size_t k = 0; k < path.size(); ++k)
+        {
+            const double tv = k * vt.hopSeconds, tr = path[k] * rt.hopSeconds;
+            const size_t i = (size_t) std::lround (tv / 0.01);
+            if (i >= truth.size()) break;
+            const double e = std::abs (tr - truth[i]) * 1000.0;
+            err.push_back (e);
+            if (vt.frames[k].voiced) errV.push_back (e);
+        }
+        auto pct = [] (std::vector<double> x, double p) { if (x.empty()) return 0.0; std::sort (x.begin(), x.end()); return x[(size_t) (p * (x.size() - 1))]; };
+        auto over = [] (const std::vector<double>& x, double lim) { return x.empty() ? 0.0 : 100.0 * (double) std::count_if (x.begin(), x.end(), [&] (double y) { return y > lim; }) / (double) x.size(); };
+        std::printf ("alignment %s: sung frames median %.0f ms, 90%% %.0f ms, over 50 ms %.1f %%, over 100 ms %.1f %% (all frames median %.0f ms)\n",
+                     withCv ? "with content features" : "sound + pitch", pct (errV, 0.5), pct (errV, 0.9), over (errV, 50), over (errV, 100), pct (err, 0.5));
+        return 0;
+    }
     if (mode == "real")      // vocalmatch_gen real <vocal.wav> <reference.wav> <outdir>: a real pair, both from the same start
     {
         Signal v, r;
         std::string err;
         if (! readWav (argv[2], v, -1, &err) || ! readWav (argv[3], r, -1, &err)) { std::fprintf (stderr, "read: %s\n", err.c_str()); return 1; }
         const std::string dir = argc > 4 ? argv[4] : ".";
-        auto a = analyseMatch (v, r, [] (double x) { std::fprintf (stderr, "\r%3d %%", (int) (x * 100)); return true; });
+        // research: the app's neural parts from files (VM_CV_VOCAL / VM_CV_REF: content features, int32 rows, int32 dim,
+        // float32 data, 20 ms; VM_PITCH_VOCAL / VM_PITCH_REF: "t hz confidence" per 10 ms, our track's voicing kept
+        // unless VM_PITCH_VOICING=1)
+        auto readCv = [] (const char* path, ContentFeatures& cf)
+        {
+            std::ifstream f (path, std::ios::binary);
+            int32_t rows = 0, dim = 0;
+            if (! f.read ((char*) &rows, 4) || ! f.read ((char*) &dim, 4)) return false;
+            cf.dim = dim; cf.frameSeconds = 0.02; cf.data.resize ((size_t) rows * (size_t) dim);
+            return (bool) f.read ((char*) cf.data.data(), (std::streamsize) (cf.data.size() * 4));
+        };
+        ContentFeatures cvV, cvR;
+        MatchExtras ex;
+        if (const char* pv = std::getenv ("VM_CV_VOCAL"))
+            if (const char* pr = std::getenv ("VM_CV_REF"))
+                if (readCv (pv, cvV) && readCv (pr, cvR)) { ex.vocalContent = &cvV; ex.referenceContent = &cvR; std::fprintf (stderr, "content features %d / %d rows\n", cvV.rows(), cvR.rows()); }
+        // (the neural pitch as the app gives it: Hz per 10 ms, the app's RMVPE run; the merge is maxdsp's own)
+        auto readHz = [] (const char* path, std::vector<double>& hz)
+        {
+            std::ifstream f (path);
+            double tt, h, c;
+            while (f >> tt >> h >> c) hz.push_back (h);
+            return ! hz.empty();
+        };
+        std::vector<double> hzV, hzR;
+        if (const char* pv = std::getenv ("VM_PITCH_VOCAL")) if (readHz (pv, hzV)) ex.vocalNeuralHz = &hzV;
+        if (const char* pr = std::getenv ("VM_PITCH_REF")) if (readHz (pr, hzR)) ex.referenceNeuralHz = &hzR;
+        auto a = analyseMatch (v, r, [] (double x) { std::fprintf (stderr, "\r%3d %%", (int) (x * 100)); return true; }, ex);
         std::fprintf (stderr, "\n");
         a.refStartInVocal = 0.0;
         MatchSettings s;
         if (const char* x = std::getenv ("VM_NOLA")) s.nola = std::atof (x);
         if (const char* x = std::getenv ("VM_STEADY")) s.steady = std::atof (x);
         if (const char* x = std::getenv ("VM_ENGINE")) s.engine = std::atoi (x);
+        if (std::getenv ("VM_REFKEY")) s.toReferenceKey = true;
+        if (std::getenv ("VM_NOSCALE")) s.onScale = false;
         decideMatch (a, s);
         std::printf ("key %s, tuning %+.1f c, octave %+.0f, align cost %.3f, notes %zu\n", a.keyName().c_str(), a.tuningCents, a.octaveCents, a.alignCost, a.notes.size());
         std::ofstream csv (dir + "/notes.csv");

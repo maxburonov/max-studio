@@ -41,7 +41,26 @@ namespace maxdsp::vocal
             std::vector<float> cents;        // 0 = unvoiced
             std::vector<float> move;         // the pitch's movement over 60 ms (cents; 0 where unvoiced): a melody's shape,
                                              // the same in a harmony line or another octave
+            int embDim = 0;                  // content features (what is sung, not who sings it), unit length per frame
+            std::vector<float> emb;          // [n x embDim]; empty = not available
         };
+
+        // content features onto the 10 ms frames (nearest row), each frame unit length; silence frames stay zero
+        void attachContent (AlignFrames& a, const ContentFeatures* cf)
+        {
+            if (cf == nullptr || cf->dim <= 0 || cf->rows() == 0) return;
+            a.embDim = cf->dim;
+            a.emb.assign ((size_t) a.n * (size_t) cf->dim, 0.0f);
+            for (int f = 0; f < a.n; ++f)
+            {
+                const int r = std::min (cf->rows() - 1, (int) std::floor (f * 0.010 / cf->frameSeconds));
+                const float* src = cf->data.data() + (size_t) r * (size_t) cf->dim;
+                double nn = 0; for (int d = 0; d < cf->dim; ++d) nn += (double) src[d] * src[d];
+                const float g = nn > 1e-12 ? (float) (1.0 / std::sqrt (nn)) : 0.0f;
+                float* dst = a.emb.data() + (size_t) f * (size_t) cf->dim;
+                for (int d = 0; d < cf->dim; ++d) dst[d] = src[d] * g;
+            }
+        }
 
         AlignFrames alignFrames (const Signal& s, const F0Track& t)
         {
@@ -126,12 +145,14 @@ namespace maxdsp::vocal
         }
 
         // the weights of the frame distance (measured on the synthetic pairs: tools/vocalmatch, docs/match_reference.md)
-        struct CostWeights { double cep = 0.5, onset = 0.5, voicing = 0.8, pitchClass = 0.15, move = 0.6; };
+        // content: the weight of the content features' distance when both takes have them; cepWithContent: the cepstra's
+        // weight is multiplied by this then (the content features carry the words better, across two voices)
+        struct CostWeights { double cep = 0.5, onset = 0.5, voicing = 0.8, pitchClass = 0.15, move = 0.6, content = 1.0, cepWithContent = 0.3; };
         CostWeights costWeights()
         {
             CostWeights w;
             if (const char* e = researchEnv ("MAXVOCAL_ALIGN_W"))        // research only
-                std::sscanf (e, "%lf,%lf,%lf,%lf,%lf", &w.cep, &w.onset, &w.voicing, &w.pitchClass, &w.move);
+                std::sscanf (e, "%lf,%lf,%lf,%lf,%lf,%lf,%lf", &w.cep, &w.onset, &w.voicing, &w.pitchClass, &w.move, &w.content, &w.cepWithContent);
             return w;
         }
 
@@ -144,7 +165,17 @@ namespace maxdsp::vocal
             for (int k = 0; k < AlignFrames::nCep; ++k) { ab += a[k] * b[k]; aa += a[k] * a[k]; bb += b[k] * b[k]; }
             const bool sa = aa < 1e-9, sb = bb < 1e-9;        // silence
             const double cosDist = (sa || sb) ? (sa == sb ? 0.0 : 1.0) : 1.0 - ab / std::sqrt (aa * bb);
-            double c = w.cep * cosDist;
+            double c;
+            if (u.embDim > 0 && u.embDim == r.embDim)
+            {
+                const float* x = u.emb.data() + (size_t) i * (size_t) u.embDim;
+                const float* y = r.emb.data() + (size_t) j * (size_t) r.embDim;
+                float dot = 0, xx = 0, yy = 0;
+                for (int d = 0; d < u.embDim; ++d) { dot += x[d] * y[d]; xx += x[d] * x[d]; yy += y[d] * y[d]; }
+                const double ed = (xx < 1e-6f || yy < 1e-6f) ? ((xx < 1e-6f) == (yy < 1e-6f) ? 0.0 : 1.0) : 1.0 - dot / std::sqrt ((double) xx * yy);
+                c = w.cep * w.cepWithContent * cosDist + w.content * std::clamp (ed, 0.0, 1.0);
+            }
+            else c = w.cep * cosDist;
             c += w.onset * std::abs (u.onset[(size_t) i] - r.onset[(size_t) j]);
             const bool vu = u.cents[(size_t) i] > 0, vr = r.cents[(size_t) j] > 0;
             if (vu != vr) c += w.voicing;
@@ -242,6 +273,22 @@ namespace maxdsp::vocal
                 for (int q = 0; q < AlignFrames::nCep; ++q) c.cep[(size_t) i * AlignFrames::nCep + (size_t) q] /= (float) std::max (1, cnt);
                 if (vc * 2 >= cnt && vc > 0) c.cents[(size_t) i] = (float) (cs / vc);
             }
+            if (a.embDim > 0)
+            {
+                c.embDim = a.embDim;
+                c.emb.assign ((size_t) c.n * (size_t) a.embDim, 0.0f);
+                for (int i = 0; i < c.n; ++i)
+                {
+                    float* dst = c.emb.data() + (size_t) i * (size_t) a.embDim;
+                    for (int k = i * f; k < std::min (a.n, (i + 1) * f); ++k)
+                    {
+                        const float* src = a.emb.data() + (size_t) k * (size_t) a.embDim;
+                        for (int d = 0; d < a.embDim; ++d) dst[d] += src[d];
+                    }
+                    double nn = 0; for (int d = 0; d < a.embDim; ++d) nn += (double) dst[d] * dst[d];
+                    if (nn > 1e-12) { const float g = (float) (1.0 / std::sqrt (nn)); for (int d = 0; d < a.embDim; ++d) dst[d] *= g; }
+                }
+            }
             return c;
         }
 
@@ -323,12 +370,20 @@ namespace maxdsp::vocal
     std::string MatchAnalysis::keyName() const
     {
         static const char* names[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
-        return std::string (names[keyRoot]) + (keyMinor ? " minor" : " major");
+        // (the vocal's key: the reference's moved by the key shift)
+        const int root = ((keyRoot + (int) std::lround (keyShiftCents / 100.0)) % 12 + 12) % 12;
+        return std::string (names[root]) + (keyMinor ? " minor" : " major");
     }
 
-    std::vector<double> alignTakes (const Signal& vocal, const F0Track& vt, const Signal& reference, const F0Track& rt, double* meanCost)
+    std::vector<double> alignTakes (const Signal& vocal, const F0Track& vt, const Signal& reference, const F0Track& rt, double* meanCost,
+                                    const ContentFeatures* vocalContent, const ContentFeatures* referenceContent)
     {
-        const AlignFrames u = alignFrames (vocal, vt), r = alignFrames (reference, rt);
+        AlignFrames u = alignFrames (vocal, vt), r = alignFrames (reference, rt);
+        if (vocalContent != nullptr && referenceContent != nullptr && vocalContent->dim == referenceContent->dim)
+        {
+            attachContent (u, vocalContent);
+            attachContent (r, referenceContent);
+        }
         if (u.n == 0 || r.n == 0) return {};
         // 1. coarse: the whole plane at 50 ms (or coarser when long)
         int f = 5;
@@ -700,17 +755,43 @@ namespace maxdsp::vocal
         }
     }
 
-    MatchAnalysis analyseMatch (const Signal& vocal, const Signal& reference, const std::function<bool (double)>& progress)
+    F0Track withNeuralPitch (const F0Track& ours, const std::vector<double>& hz, double hop, int* changedFrames)
+    {
+        F0Track t = ours;
+        int changed = 0;
+        if (hz.empty() || hop <= 0) return t;
+        for (auto& fr : t.frames)
+        {
+            if (! fr.voiced) continue;
+            const double x = fr.time / hop;
+            const size_t i0 = std::min (hz.size() - 1, (size_t) std::max (0.0, std::floor (x))), i1 = std::min (hz.size() - 1, i0 + 1);
+            double v = 0;
+            if (hz[i0] > 0 && hz[i1] > 0) v = std::exp (std::log (hz[i0]) + (std::log (hz[i1]) - std::log (hz[i0])) * (x - (double) i0));
+            else v = hz[i0] > 0 ? hz[i0] : hz[i1];
+            if (v <= 0) continue;
+            double cents = hzToCents (v);
+            // a neural octave jump on a note ours is sure of is rare but loud: ours stays there
+            if (std::abs (std::abs (cents - fr.cents) - 1200.0) < 80.0 && fr.confidence > 0.8) continue;
+            if (std::abs (cents - fr.cents) > 20.0) ++changed;
+            fr.cents = cents; fr.hz = v;
+        }
+        if (changedFrames != nullptr) *changedFrames = changed;
+        return t;
+    }
+
+    MatchAnalysis analyseMatch (const Signal& vocal, const Signal& reference, const std::function<bool (double)>& progress, const MatchExtras& extras)
     {
         MatchAnalysis a;
         auto report = [&] (double x) { return ! progress || progress (x); };
         a.user = neuralTrack (vocal, PYin().analyse (vocal), net(), NeuralMode::hybrid, net().voicingAssist,
                               [&] (double x) { return report (0.35 * x); });
+        if (extras.vocalNeuralHz != nullptr) a.user = withNeuralPitch (a.user, *extras.vocalNeuralHz, extras.neuralHopSeconds);
         if (! report (0.35)) return a;
         a.ref = neuralTrack (reference, PYin().analyse (reference), net(), NeuralMode::hybrid, net().voicingAssist,
                              [&] (double x) { return report (0.35 + 0.35 * x); });
+        if (extras.referenceNeuralHz != nullptr) a.ref = withNeuralPitch (a.ref, *extras.referenceNeuralHz, extras.neuralHopSeconds);
         if (! report (0.70)) return a;
-        a.refFrameOfUser = alignTakes (vocal, a.user, reference, a.ref, &a.alignCost);
+        a.refFrameOfUser = alignTakes (vocal, a.user, reference, a.ref, &a.alignCost, extras.vocalContent, extras.referenceContent);
         if (! report (0.95)) return a;
 
         // the octave between the singers, the reference's tuning and key
@@ -719,15 +800,38 @@ namespace maxdsp::vocal
             return (k >= 0 && k < (long) a.ref.frames.size() && a.ref.frames[(size_t) k].voiced) ? &a.ref.frames[(size_t) k] : nullptr;
         };
         {
-            std::array<double, 9> oct {};
+            // the distance between the two voices over the lined-up time, in 10 c bins over +-4 octaves: an octave apart
+            // (a man and a woman), and also another key - the vocal sung a semitone or more below or above the reference
+            // the whole song long (2026-11-10, the user's second pair: 100 c below; version 12 knew only octaves, moved
+            // some notes a semitone up and kept the others: two keys at once)
+            const int nb = 961;                                   // -4800 .. +4800
+            std::vector<double> hist ((size_t) nb, 0.0), hs ((size_t) nb, 0.0);
+            std::vector<double> diffs;
             for (size_t k = 0; k < a.user.frames.size(); ++k)
                 if (a.user.frames[k].voiced)
                     if (auto* r = refAt (refFrameAt (a, (int) k)))
                     {
-                        const int o = (int) std::lround ((a.user.frames[k].cents - r->cents) / 1200.0);
-                        if (o >= -4 && o <= 4) oct[(size_t) o + 4] += 1;
+                        const double d = a.user.frames[k].cents - r->cents;
+                        if (std::abs (d) > 4800.0) continue;
+                        hist[(size_t) std::lround ((d + 4800.0) / 10.0)] += 1;
+                        diffs.push_back (d);
                     }
-            a.octaveCents = 1200.0 * ((int) (std::max_element (oct.begin(), oct.end()) - oct.begin()) - 4);
+            for (int i = 0; i < nb; ++i)
+                for (int j = -3; j <= 3; ++j)
+                    if (i + j >= 0 && i + j < nb) hs[(size_t) i] += hist[(size_t) (i + j)] * std::exp (-0.5 * (j / 1.5) * (j / 1.5));
+            const double peak = (double) (std::max_element (hs.begin(), hs.end()) - hs.begin()) * 10.0 - 4800.0;
+            const double octave = 1200.0 * std::round (peak / 1200.0);
+            const double semis = 100.0 * std::round (peak / 100.0);
+            a.keyShiftCents = 0.0;
+            if (semis != octave && std::abs (peak - semis) <= 30.0 && ! diffs.empty())
+            {
+                // believed only when the voices sit clearly nearer that distance than the octave: a singer who is just
+                // flat (40 c, 70 c) stays in the reference's key, and the notes are tuned up
+                auto near = [&] (double c) { return (double) std::count_if (diffs.begin(), diffs.end(), [&] (double d) { return std::abs (d - c) <= 50.0; }); };
+                const double atSemis = near (semis), atOct = near (octave);
+                if (atSemis >= 1.5 * atOct && atSemis >= 0.2 * (double) diffs.size()) a.keyShiftCents = semis - octave;
+            }
+            a.octaveCents = octave + a.keyShiftCents;
             double sx = 0, sy = 0;
             std::array<double, 12> pcs {};
             for (auto& fr : a.ref.frames) if (fr.voiced) { const double ph = 2 * pi * fr.cents / 100.0; sx += std::cos (ph); sy += std::sin (ph); }
@@ -836,6 +940,14 @@ namespace maxdsp::vocal
             // without a learned scale the key's notes stay on the tuning the key was found on (a reference with few
             // held notes near +-50 c could flip the tuning by a semitone - found by the independent test)
             if (! a.scaleLearned) a.tuningCents = keyTuning;
+            // all of it in the vocal's key: the reference's degrees and tuning moved by the key shift (the key's pitch
+            // classes stay the reference's; they are read through the moved tuning)
+            if (a.keyShiftCents != 0.0)
+            {
+                a.tuningCents += a.keyShiftCents;
+                for (auto& d : a.degrees) d = std::fmod (std::fmod (d + a.keyShiftCents, 1200.0) + 1200.0, 1200.0);
+                std::sort (a.degrees.begin(), a.degrees.end());
+            }
         }
 
         if (! researchEnv ("VM_NOREFINE")) refineByPitch (a);   // (research switch)
@@ -870,6 +982,38 @@ namespace maxdsp::vocal
             }
             m.refVoiced = total > 0 ? (double) rc.size() / total : 0.0;
             m.refCents = rc.empty() ? m.userCents : median (rc);
+            // the pitch the reference holds longest there (the peak of its pitch over the note, 5 c bins smoothed to
+            // 20 c, the mean within 25 c of it): a median falls between two notes when the lined-up time takes in a
+            // slide or a bend (the user's second song: a held note's median 40 c between two degrees)
+            // (research only: measured worse on the user's second song - melismas 27.6 -> 32.5 c, off the scale over
+            // 15 c 11.3 -> 15.1 % - so the median stays)
+            if (rc.size() >= 8 && n.end - n.start >= 0.25 && researchEnv ("VM_MODE_REF"))
+            {
+                const double lo = *std::min_element (rc.begin(), rc.end()), hi = *std::max_element (rc.begin(), rc.end());
+                const int nb = (int) ((hi - lo) / 5.0) + 1;
+                if (nb > 1 && nb < 2000)
+                {
+                    std::vector<double> h ((size_t) nb, 0.0), hs ((size_t) nb, 0.0);
+                    for (double x : rc) h[(size_t) std::min (nb - 1, (int) ((x - lo) / 5.0))] += 1.0;
+                    for (int i = 0; i < nb; ++i)
+                        for (int j = -4; j <= 4; ++j)
+                            if (i + j >= 0 && i + j < nb) hs[(size_t) i] += h[(size_t) (i + j)] * std::exp (-0.5 * (j / 2.0) * (j / 2.0));
+                    const double peak = lo + 5.0 * (double) (std::max_element (hs.begin(), hs.end()) - hs.begin()) + 2.5;
+                    double sum = 0; int cnt = 0;
+                    for (double x : rc) if (std::abs (x - peak) <= 25.0) { sum += x; ++cnt; }
+                    if (cnt >= 4) m.refCents = sum / cnt;
+                }
+            }
+            {
+                const double deg = nearestScaleCents (a, m.refCents);
+                static const double snap = researchEnv ("VM_SNAP") ? std::atof (researchEnv ("VM_SNAP")) : 40.0;   // (research switch)
+                // within 40 c of a degree: that degree. Further, but the nearest semitone is not a note of the song and a
+                // degree is within 70 c: the degree too (a centre smeared between a note and the slide to the next one;
+                // the user's second song: 4 notes 39-41 c off the scale)
+                const double semi = std::round ((m.refCents - a.tuningCents) / 100.0) * 100.0 + a.tuningCents;
+                const bool semiInSong = std::abs (nearestScaleCents (a, semi) - semi) < 30.0;
+                m.refDegreeCents = (std::abs (deg - m.refCents) <= snap || (! semiInSong && std::abs (deg - m.refCents) <= 70.0)) ? deg : m.refCents;
+            }
             for (auto& rn : refNotes)
                 if (rn.lastFrame >= rlo && rn.firstFrame <= rhi) ++m.refNotes;
             m.harmonyCents = nearestScaleCents (a, m.userCents);
@@ -896,12 +1040,18 @@ namespace maxdsp::vocal
         {
             switch (m.decision)
             {
-                case MatchDecision::tuned: m.targetCents = m.userCents + s.amount * (m.refCents - m.userCents); break;
+                case MatchDecision::tuned: m.targetCents = m.userCents + s.amount * ((s.onScale ? m.refDegreeCents : m.refCents) - m.userCents); break;
                 case MatchDecision::harmony: m.targetCents = m.userCents + s.amount * (m.harmonyCents - m.userCents); break;
                 case MatchDecision::kept:
                     // sung another way on purpose: that note stays, in tune (a note kept by hand stays as sung)
                     m.targetCents = (s.tuneOwnNotes && ! m.userChoice && std::abs (m.ownCents - m.userCents) >= s.inTuneCents)
                                   ? m.userCents + s.amount * (m.ownCents - m.userCents) : m.userCents;
+                    break;
+                case MatchDecision::inTune:
+                    // already with the reference: onto the song's degree when the reference is on it (no falsh left)
+                    // (a move of a few cents is not made: nothing to hear, and the take stays bit for bit where nothing moves)
+                    m.targetCents = (s.onScale && m.refDegreeCents != m.refCents && std::abs (m.refDegreeCents - m.userCents) >= 3.0)
+                                  ? m.userCents + s.amount * (m.refDegreeCents - m.userCents) : m.userCents;
                     break;
                 default: m.targetCents = m.userCents; break;
             }
@@ -997,7 +1147,10 @@ namespace maxdsp::vocal
                             const long rk = std::lround (refFrameAt (a, q));
                             if (rk >= 0 && rk < (long) a.ref.frames.size() && a.ref.frames[(size_t) rk].voiced) { rs += a.ref.frames[(size_t) rk].cents + a.octaveCents; ++rn; }
                         }
-                        if (rn >= half) refDrift = std::clamp (rs / rn - m.refCents, -100.0, 100.0) * s.amount;
+                        // (at most 15 c: the reference's own swell inside a note is small; more is the alignment
+                        // reaching into the next note)
+                        static const double driftMax = researchEnv ("VM_DRIFT") ? std::atof (researchEnv ("VM_DRIFT")) : 15.0;   // (research switch)
+                        if (rn >= half) refDrift = std::clamp (rs / rn - m.refCents, -driftMax, driftMax) * s.amount;
                     }
                     const double fade = std::min ({ 1.0, (k - (k0 + in)) / (double) ramp, ((k1 - out) - k) / (double) ramp });
                     raw[(size_t) k] -= s.steady * fade * std::clamp (drift - refDrift, -150.0, 150.0);
@@ -1068,6 +1221,10 @@ namespace maxdsp::vocal
                 e.shiftCents[(size_t) k] = std::clamp (e.shiftCents[(size_t) k], prev - lim, prev + lim);
             }
         }
+        // the whole vocal into the reference's key (when it was sung in another key and that is asked for): one constant
+        // shift on top, everywhere, so nothing ramps
+        if (s.toReferenceKey && a.keyShiftCents != 0.0)
+            for (auto& x : e.shiftCents) x -= a.keyShiftCents;
         e.formantCents.assign (n, 0.0);
         if (! s.keepFormants) e.formantCents = e.shiftCents;
         e.gainDb.assign (n, 0.0);

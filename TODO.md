@@ -486,12 +486,15 @@
 ## 244 — Match to Reference on a new pair (user, 2026-11-10 03:30)
 "shular asosida mat to reference ni takomillashtir, ovoz ideal holatga yaqinlashishi uchun bor biliming, bor kuchingni ko'rsat."
 (reference.wav + vocal_1.wav, 279 s, 48 kHz 24-bit stereo)
-- [ ] measure v12 on the new pair (held notes, melismas, timing, artefacts, spectrum)
-- [ ] find the weak places and fix them; compare against v12; listen-check renders
+- [x] measure v12 on the new pair: the vocal is a semitone below the reference all song; v12 mixed two keys (27.9 %)
+- [x] fixes (v13): another key detected (keyShiftCents, option "Move to the reference's key"), targets onto the song's
+  scale, steady 0.8, the reference's line within 15 c, RMVPE pitch for the reference; docs/match_reference.md "Version 13"
 - [ ] deliver audio + numbers
 
 ## 245 — Use RVC's ideas and open models; Match becomes an AI function (user, 2026-11-10 03:33)
 "rvc ni fishkalari, bilimlarini ham qo'lla. ochiq modellarini o'rganib. ai funksiyaga aylantiramiz buni endi"
-- [ ] study RVC (licence, pitch tracker RMVPE, content features, NSF vocoder, consonant protection, f0 filtering, index)
-- [ ] take over what helps Match to Reference (licences said first), as a neural (ONNX) part of the app
-- [ ] measure against v12 on both pairs
+- [x] study RVC (MIT): RMVPE, HuBERT / ContentVec content features, f0 methods (FCPE also read: MIT, weights in its repo)
+- [x] RMVPE in the app (src/Neural.h Rmvpe, NeuralModels::vocalPitch, rmvpe.onnx from Models or "AI models");
+  content-feature alignment measured (no gain, research only)
+- [x] measured against v12 on both pairs and the self-test matrix
+- [ ] independent tester (after everything is done - user 03:41)

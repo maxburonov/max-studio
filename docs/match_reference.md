@@ -304,3 +304,86 @@ The v12 alignment differs slightly from v10's, so the "input" line of the song m
   the measured defaults.
 - Open: the note model was trained when "in key" meant the 12-TET scale; with a learned 12-TET scale both mean the same,
   for other scales the model has not been retrained.
+
+## Version 13 (2026-11-10): another key, the scale, the neural pitch
+
+The user sent a second pair (reference.wav, vocal_1.wav, 279 s) and asked for Match to Reference to become an AI function
+with everything that helps, RVC's knowledge included.
+
+**What the second pair showed.** The vocal is sung a semitone below the reference the whole song: the reference's held
+notes are on D minor's E, F, D, Bb, A, C; the vocal's on Eb, C#, E, Ab, A, B (the same notes 100 c lower). The difference
+vocal - reference over the lined-up time peaks at -100..-90 c. Version 12 knew only octaves: it moved part of the notes a
+semitone up (onto the reference) and kept the rest "sung their own way" - two keys at once. Measured on its render: 27.9 %
+of the steady 200 ms stretches were on notes outside the vocal's key.
+
+**Changes.**
+- **Another key** (`MatchAnalysis::keyShiftCents`): the difference over the lined-up time in 10 c bins over +-4 octaves;
+  a peak within 30 c of a whole number of semitones (not an octave) is taken when the voices sit there at least 1.5x as
+  often as at the octave and for at least 20 % of the time - a singer who is only flat (Catch2: 45 c) stays in the
+  reference's key. The degrees, the tuning and the targets move with it; the key shown is the vocal's.
+  `MatchSettings::toReferenceKey` (the panel's "Move to the reference's key") moves the whole vocal into the reference's
+  key instead (one constant shift on top). Default: the vocal keeps its key - it was sung to a beat in that key.
+- **Onto the song's scale.** A note tuned to the reference goes to the song's degree nearest the reference's note centre
+  when that is within 40 c of it (or within 70 c when the nearest semitone is not a note of the song); a note already
+  with the reference goes onto the degree too when it is 3 c or more away. Reason: the reference itself sits within 4 c
+  of its scale (median of its steady stretches), but a centre measured over the lined-up time takes in a slide or the next
+  note - 23 tuned notes came out 25-45 c off the scale.
+- A switch, `MatchSettings::onScale` (panel: "Onto the song's scale", on by default): off = exactly the reference's
+  note centre, as in v12.
+- **Steady 0.8** (was 0.6) and the reference's own slow line inside a note followed only within +-15 c (was +-100).
+- **Neural pitch for the reference: RMVPE** (the RVC project's model, MIT; weights from the RVC project's Hugging Face
+  page, put on the drive by the user; `src/Neural.h` runs it with ONNX Runtime, its mel front end and decoding written
+  here). Its pitch replaces ours where both hear a voice; the voicing stays ours; a sure octave disagreement keeps ours.
+- Tried and not taken: the content features of a self-supervised speech model (RVC's hubert_base.pt, a ContentVec /
+  HuBERT base; inference written in numpy) for the alignment. On a test with a known alignment (the voice with its
+  formants moved +-250..300 c and its timing bent up to +-300 ms; `vocalmatch_gen aligntest / alignmeasure`) the
+  alignment was already 5 ms median / 11-13 ms 90th percentile without them, 5 / 11-12 ms with them; on the second
+  pair the share of notes lined up with the same note did not rise (52.1 -> 49.8 %). The research hooks stay
+  (`ContentFeatures`, `MatchExtras`), the app does not load the model.
+- The reference note's centre as the peak of its pitch over the note (instead of the median) was tried and measured
+  worse (melismas 27.6 -> 32.5 c): research switch only.
+
+**Trackers against a known pitch** (self-test takes made by WORLD; "produced" = the same with a 1.8 s reverb at -6 dB, a
+chord pad and hats underneath): dry, RMVPE vs ours median 2.2-2.3 / 2.4-2.7 c, 90th percentile 11.7-13.0 / 15.3-15.9 c;
+produced, 90th percentile 23.6-28.7 / 48.6-79.5 c, over 50 c 4.1-5.0 / 9.8-14.6 %.
+
+**The second pair** (render tracked by our tracker; "off the scale" = steady 200 ms stretches, spread under 15 c, against
+the nearest semitone of the song's tuning; references in the vocal's key):
+
+| Measure | input | v12 | v13 |
+|---|---|---|---|
+| Steady stretches on a note outside the key | 1.1 % | 27.9 % | 0.5 % |
+| Steady stretches off the scale, median / over 15 c / over 25 c | 18.6 c / 59.4 % / 34.2 % | 5.5 c / 16.2 % / 8.4 % | 6.1 c / 10.6 % / 4.2 % |
+| Melisma frames vs the reference (moved to the vocal's key), median / 90 % | 68.6 / 283.5 c | (other key) | 28.2 / 261.8 c |
+| Held notes vs that reference, median / over 20 c | 35.3 c / 69.8 % | (other key) | 9.7 c / 28.8 % |
+| New impulses | - | 0.6 / min | 1.5 / min |
+
+What stays different: about 30 s of the 117 s of notes are sung another way than the reference (more than 1.5 semitones
+from it at the lined-up time; about half of them have the same note in the reference within 0.6 s, the rest a different
+line). They keep their note and are put in tune.
+
+**The first song** (the same measures as for v12): melisma frames 5.0 -> 5.2 c median (90 % 41.1 -> 46.2 c); held notes
+vs the reference 3.0 -> 3.4 c, over 20 c 5.9 -> 9.2 % (the notes now go to the scale where the reference itself is off it
+by 10-20 c); off the scale median 4.5 -> 3.5 c, over 15 c 7.6 -> 3.7 %, over 25 c 0.8 -> 0.0 %; impulses 2.1 -> 2.3 / min.
+RMVPE on this song's (clean) reference changed little (melismas 5.6 c, held 11.4 % over 20 c).
+
+**Self-test matrix (known answer; the truth is the reference's own pitch, whatever its intonation).** Held notes and
+melismas, median / share over 20 c (held) or 50 c (melismas), v12 -> v13:
+
+| Case | held v12 | held v13 | melisma v12 | melisma v13 |
+|---|---|---|---|---|
+| A1 | 2.0 / 14.4 % | 5.7 / 19.2 % | 6.1 / 11.9 % | 6.3 / 13.1 % |
+| A2 | 2.7 / 8.3 % | 5.0 / 14.9 % | 9.3 / 9.1 % | 9.7 / 10.2 % |
+| A3 | 2.3 / 8.1 % | 4.2 / 14.1 % | 9.0 / 9.0 % | 9.5 / 10.9 % |
+| A4 | 2.4 / 7.0 % | 4.3 / 10.0 % | 8.2 / 9.3 % | 8.4 / 10.1 % |
+| A5 | 2.5 / 15.8 % | 5.1 / 19.3 % | 5.2 / 9.5 % | 5.6 / 10.3 % |
+| A6 | 2.8 / 9.2 % | 4.7 / 13.5 % | 9.2 / 10.0 % | 9.4 / 10.8 % |
+| B1 | 1.5 / 4.9 % | 9.4 / 20.5 % | 6.7 / 11.7 % | 8.3 / 15.2 % |
+| B2 | 2.1 / 7.6 % | 9.4 / 18.9 % | 11.7 / 13.1 % | 12.8 / 17.0 % |
+| B3 | 2.0 / 4.2 % | 10.0 / 15.1 % | 11.8 / 10.9 % | 13.1 / 12.8 % |
+| B4 | 1.9 / 5.9 % | 8.6 / 15.6 % | 8.4 / 12.4 % | 9.8 / 15.5 % |
+
+The held-note difference is the scale: in this test the "reference" is a voice with its own intonation (the B voice is
+the user's vocal, 5-15 c off the scale in places), and v13 puts the notes on the scale instead of copying that. With
+`onScale` off (panel: "Onto the song's scale", default on) B1 is 1.5 c / 7.6 % again (melismas 7.1 c). So: on = no falsh,
+the reference's own small deviations left out; off = exactly the reference's note.

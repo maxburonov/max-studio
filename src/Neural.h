@@ -35,7 +35,8 @@ namespace Neural
         std::vector<std::string> inNames, outNames;
         std::vector<std::vector<int64_t>> inShapes;
 
-        bool load (const std::string& path, bool useNeuralEngine = true)
+        // fixedDims: a symbolic input dimension fixed to this size (the others to 1: the batch)
+        bool load (const std::string& path, bool useNeuralEngine = true, const std::vector<std::pair<std::string, int64_t>>& fixedDims = {})
         {
             try
             {
@@ -59,7 +60,11 @@ namespace Neural
                         info.GetSymbolicDimensions (names.data(), names.size());
                         for (size_t d = 0; d < shape.size(); ++d)
                             if (shape[d] < 0 && names[d] != nullptr && names[d][0] != 0)
-                                if (auto* st = Ort::GetApi().AddFreeDimensionOverrideByName (so, names[d], 1)) Ort::GetApi().ReleaseStatus (st);
+                            {
+                                int64_t size = 1;
+                                for (auto& [n, v] : fixedDims) if (n == names[d]) size = v;
+                                if (auto* st = Ort::GetApi().AddFreeDimensionOverrideByName (so, names[d], size)) Ort::GetApi().ReleaseStatus (st);
+                            }
                     }
                 }
                 catch (...) {}
@@ -108,6 +113,100 @@ namespace Neural
                 return true;
             }
             catch (const std::exception& e) { error = e.what(); return false; }
+        }
+    };
+
+    //==========================================================================
+    // RMVPE (the RVC project's vocal pitch model, MIT): 16 kHz mono in, the voice's pitch per 10 ms out - robust under
+    // reverb, doubles and a backing. The model file (rmvpe.onnx) takes a 128-band log-mel spectrogram; the front end is
+    // written here from its published parameters: n_fft = window = 1024, hop 160, centred (reflected edges), Hann,
+    // mel 30..8000 Hz on the HTK scale with area-normalised (Slaney) bands, log of the magnitude with a 1e-5 floor.
+    // Decoded as published: the strongest of 360 bins (20 c apart from 1997.38 c above 10 Hz), the weighted mean of
+    // it and 4 neighbours each side, unvoiced under 0.03.
+    struct Rmvpe
+    {
+        static constexpr int sr = 16000, hop = 160, nFft = 1024, nMel = 128, bins = 360;
+        static constexpr int frames = 3264, context = 128;      // one run: 32.6 s (a multiple of 32), 1.3 s overlap each side
+        Model model;
+        std::vector<float> melW;                                 // nMel x (nFft / 2 + 1)
+
+        bool load (const std::string& path, bool useNeuralEngine = true)
+        {
+            if (! model.load (path, useNeuralEngine, { { "time", frames } })) return false;
+            const int nb = nFft / 2 + 1;
+            melW.assign ((size_t) nMel * nb, 0.0f);
+            auto toMel = [] (double hz) { return 2595.0 * std::log10 (1.0 + hz / 700.0); };
+            auto toHz = [] (double m) { return 700.0 * (std::pow (10.0, m / 2595.0) - 1.0); };
+            const double m0 = toMel (30.0), m1 = toMel (8000.0);
+            std::vector<double> pts (nMel + 2);
+            for (int i = 0; i < nMel + 2; ++i) pts[(size_t) i] = toHz (m0 + (m1 - m0) * i / (nMel + 1));
+            for (int m = 0; m < nMel; ++m)
+            {
+                const double lo = pts[(size_t) m], c = pts[(size_t) m + 1], hi = pts[(size_t) m + 2], norm = 2.0 / (hi - lo);
+                for (int b = 0; b < nb; ++b)
+                {
+                    const double f = (double) b * sr / nFft;
+                    const double w = std::max (0.0, std::min ((f - lo) / (c - lo), (hi - f) / (hi - c)));
+                    melW[(size_t) m * nb + (size_t) b] = (float) (w * norm);
+                }
+            }
+            return true;
+        }
+
+        // x: mono at 16 kHz. hz: one value per 10 ms (0 = unvoiced), confidence 0..1
+        bool pitch (const std::vector<float>& x, std::vector<float>& hz, std::vector<float>& conf, std::function<bool (float)> progress = {})
+        {
+            if (! model.ok() || x.empty()) return false;
+            const int n = (int) (x.size() / hop) + 1, nb = nFft / 2 + 1;
+            const float silence = std::log (1e-5f);
+            std::vector<float> mel ((size_t) n * nMel, silence);       // [frame][band]
+            {
+                std::vector<float> win ((size_t) nFft), buf ((size_t) nFft);
+                std::vector<std::complex<float>> spec ((size_t) nb);
+                for (int i = 0; i < nFft; ++i) win[(size_t) i] = 0.5f - 0.5f * std::cos (6.283185307179586f * (float) i / (float) nFft);
+                const long N = (long) x.size();
+                auto at = [&] (long i) { if (N == 1) return x[0]; while (i < 0 || i >= N) i = i < 0 ? -i : 2 * (N - 1) - i; return x[(size_t) i]; };
+                std::vector<float> mag ((size_t) nb);
+                for (int f = 0; f < n; ++f)
+                {
+                    const long start = (long) f * hop - nFft / 2;
+                    for (int i = 0; i < nFft; ++i) buf[(size_t) i] = at (start + i) * win[(size_t) i];
+                    pocketfft::r2c<float> ({ (size_t) nFft }, { sizeof (float) }, { sizeof (std::complex<float>) }, 0, true, buf.data(), spec.data(), 1.0f);
+                    for (int b = 0; b < nb; ++b) mag[(size_t) b] = std::abs (spec[(size_t) b]);
+                    for (int m = 0; m < nMel; ++m)
+                    {
+                        const float* w = melW.data() + (size_t) m * nb;
+                        float sum = 0; for (int b = 0; b < nb; ++b) sum += w[b] * mag[(size_t) b];
+                        mel[(size_t) f * nMel + (size_t) m] = std::log (std::max (sum, 1e-5f));
+                    }
+                }
+            }
+            hz.assign ((size_t) n, 0.0f); conf.assign ((size_t) n, 0.0f);
+            const int core = frames - 2 * context;
+            std::vector<float> in ((size_t) nMel * frames), out;
+            for (int s0 = 0; s0 < n; s0 += core)
+            {
+                const int a = s0 - context;
+                for (int m = 0; m < nMel; ++m)
+                    for (int t = 0; t < frames; ++t)
+                    {
+                        const int f = a + t;
+                        in[(size_t) m * frames + (size_t) t] = (f >= 0 && f < n) ? mel[(size_t) f * nMel + (size_t) m] : silence;
+                    }
+                if (! model.run (in, { 1, nMel, frames }, out) || out.size() < (size_t) frames * bins) return false;
+                for (int t = context; t < context + core && a + t < n; ++t)
+                {
+                    const float* sal = out.data() + (size_t) t * bins;
+                    const int c = (int) (std::max_element (sal, sal + bins) - sal);
+                    double ws = 0, cs = 0;
+                    for (int k = std::max (0, c - 4); k <= std::min (bins - 1, c + 4); ++k) { ws += sal[k]; cs += sal[k] * (20.0 * k + 1997.3794084376191); }
+                    const float top = sal[c];
+                    conf[(size_t) (a + t)] = top;
+                    if (top > 0.03f && ws > 0) hz[(size_t) (a + t)] = (float) (10.0 * std::pow (2.0, (cs / ws) / 1200.0));
+                }
+                if (progress && ! progress ((float) std::min (n, s0 + core) / (float) n)) return false;
+            }
+            return true;
         }
     };
 
