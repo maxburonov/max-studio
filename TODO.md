@@ -520,3 +520,7 @@
 "Ancha yaxshi. Yana mukammallashtira olasanmi?"
 - [x] transitions between notes from the reference (in Expression); excerpts 11-13 (70 / 100 %, + timing gentle) sent
 - [ ] the user's pick -> defaults, panel control (mockup first)
+
+## 250 — Kept places a bit closer; the climax of 12 Y100 (user, 2026-11-10 11:47)
+"Boshqacha aytilgan joylarni ham ozgina yaqinlashtir yana. Aynan shuni avj qismini qilib jo'nat"
+- [x] notes sung differently: they take the reference's expression too (fine movement, dynamics), Your own way 0.3 (9 more notes tuned: kept 90 -> 81); both climaxes (1:55-2:55, 3:05-4:15) sent with the originals

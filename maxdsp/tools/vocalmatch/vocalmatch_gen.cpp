@@ -581,10 +581,14 @@ int main (int argc, char** argv)
                 const size_t p1 = std::min (all.find (';', p0), all.size());
                 const std::string item = all.substr (p0, p1 - p0);
                 p0 = p1 + 1;
-                char nm[64] = {}; int eng = 2, onS = 1, tim = 0; double st = 0.8, nl = 1.0, ex = 0.0;
-                if (std::sscanf (item.c_str(), "%63[^,],%d,%lf,%d,%lf,%lf,%d", nm, &eng, &st, &onS, &nl, &ex, &tim) < 4) continue;
-                MatchSettings vs2 = s; vs2.engine = eng; vs2.steady = st; vs2.onScale = onS != 0; vs2.nola = nl; vs2.timing = tim; vs2.expression = ex;
+                char nm[64] = {}; int eng = 2, onS = 1, tim = 0; double st = 0.8, nl = 1.0, ex = 0.0, ow = 0.5;
+                if (std::sscanf (item.c_str(), "%63[^,],%d,%lf,%d,%lf,%lf,%d,%lf", nm, &eng, &st, &onS, &nl, &ex, &tim, &ow) < 4) continue;
+                MatchSettings vs2 = s; vs2.engine = eng; vs2.steady = st; vs2.onScale = onS != 0; vs2.nola = nl; vs2.timing = tim; vs2.expression = ex; vs2.ownWay = ow;
                 decideMatch (a, vs2);
+                {
+                    int c[5] = {}; for (auto& m : a.notes) ++c[(int) m.decision];
+                    std::fprintf (stderr, "variant %s: tuned %d, kept %d, harmony %d, in tune %d, no reference %d\n", nm, c[0], c[1], c[2], c[3], c[4]);
+                }
                 const auto out = renderMatchChannels (v, chans, a, vs2);
                 for (size_t ch = 0; ch < out.size(); ++ch) writeWav (dir + "/var_" + nm + (ch == 0 ? "_L" : "_R") + ".wav", out[ch], 32);
                 std::fprintf (stderr, "variant %s rendered\n", nm);

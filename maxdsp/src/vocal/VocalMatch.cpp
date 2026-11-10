@@ -1255,7 +1255,10 @@ namespace maxdsp::vocal
             const int ramp = std::max (1, (int) std::lround (0.03 / e.hopSeconds));
             for (auto& m : a.notes)
             {
-                if (m.decision != MatchDecision::tuned && m.decision != MatchDecision::inTune) continue;
+                // (also the notes kept as sung: they keep their note, and take the reference's way of singing it -
+                // the user, 2026-11-10: "boshqacha aytilgan joylarni ham ozgina yaqinlashtir"; not the ones kept by hand)
+                const bool keptAuto = m.decision == MatchDecision::kept && ! m.userChoice;
+                if (m.decision != MatchDecision::tuned && m.decision != MatchDecision::inTune && ! keptAuto) continue;
                 const int k0 = m.note.firstFrame, k1 = std::min (m.note.lastFrame, (int) n - 1);
                 for (int k = k0; k <= k1; ++k)
                 {
@@ -1471,7 +1474,7 @@ namespace maxdsp::vocal
         std::vector<double> raw (n, 0.0);
         std::vector<char> kept (n, 0);
         for (auto& m : a.notes)
-            if (m.decision == MatchDecision::kept || m.decision == MatchDecision::noReference)
+            if ((m.decision == MatchDecision::kept && m.userChoice) || m.decision == MatchDecision::noReference)
                 for (int k = m.note.firstFrame; k <= m.note.lastFrame && k < (int) n; ++k) kept[(size_t) k] = 1;
         for (size_t k = 0; k < n; ++k)
         {

@@ -1355,3 +1355,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 11:50 (248): Expression added (maxdsp). Measured on 0:40-1:40, tuned held notes: the render's fine pitch movement vs the reference's - correlation 0.61 (expression 0) -> 0.73 (50 %) -> 0.78 (100 %), mean difference 18.4 -> 14.6 -> 12.1 c (input 0.32 / 24.6 c). Excerpts 8-10 sent.
 - 11:32 user (249): much better; perfect it more.
 - 12:10 (249): reference slides between notes added to Expression. Measured on 0:40-1:40: the pitch movement in the transitions vs the reference's, correlation input 0.46, expression 100 % without slides 0.66, with slides 0.66 - no measurable gain from the slides themselves. Impulses in the excerpt: 3 new (with expression) vs 4 (without). Excerpts 11-13 sent.
+- 11:47 user (250): bring the differently-sung places a bit closer; send the climax with the 12 Y100 settings.
+- 12:30 (250): kept notes now take the reference's expression (not the ones kept by hand); variant with Your own way 0.3 (tuned 213 -> 222, kept 90 -> 81). Climax excerpts sent (checked).
