@@ -1460,3 +1460,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   - Komplete Kontrol: no keyboard -> looked for again when the MIDI device list changes (MidiDeviceListConnection) and every 30 s, not every 3 s
   - perf.log: stops labelled (drawing the main window, timers, rebuilds); OPEN line split; server open of the 16-track test project 312 ms = reading 52 + playback graph 227 (of which ~200 ms is Tracktion's addContext waiting for an audio callback - no device here) + rest
   - checks: SELFTEST failed=0, FINDER failed=0, smartinsp failed=0; screenshots of mixer / main window unchanged
+- 291 check (main session): tester's d3cb3c6 reviewed (mixerCovers, clip-region drawing, input-box key); server build of d3cb3c6: SELFTEST failed=0, selperf FINDER failed=0; T9 md5 of the 14 changed files = the 2632278 base (no hand edits) -> copied (s10)
