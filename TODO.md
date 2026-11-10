@@ -559,3 +559,6 @@
 ## 258 — The control row (HOW FAR, NOLA ...) redesigned completely (user, 2026-11-10 14:22)
 "Pastdagi how far nola qatorini to'liq redesign qil"
 - [ ] mockup: grouped dark panel, ring knobs, AI sections
+
+## 259 — How does it work after the models? (user, 2026-11-10 14:24)
+- [x] answered with the measurements

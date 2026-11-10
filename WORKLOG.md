@@ -1373,3 +1373,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 14:45 (257): mockup v3: glowing AI frame on the lane, 'AI match: pitch · timbre · feel' chip, AI-rebuilt notes glow cyan with a spark and a ribbon under them, legend key 'AI rebuilt (your timbre)', AI summary in the footer, gradient Render button; tuned = violet, harmony = blue.
 - 14:22 user (258): redesign the HOW FAR / NOLA row completely.
 - 14:50 (258): mockup design/match_reference_controls.png: one dark panel in three sections (PITCH · AI: How far / Steady / Nola ring knobs + Song's scale, Own notes in tune; FEEL: Feel knob, Timing and Your own way as pills; VOICE · AI: a Rebuild card with its places on a strip, Keep formants, Reference's key).
+- 14:24 user (259): how does it work now, after the models were studied? Answered with the measured numbers (no new work).
