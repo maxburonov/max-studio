@@ -464,3 +464,23 @@ Method of the leave-one-out check: `rebuild_check.py` (every 2nd well sung frame
   frames rebuilt at over 20 %: median 0.40 dB (90 %: 1.27 dB), the correction itself median 3.9 dB. Tests: 2 cases.
 - Panel: VOICE > Rebuild (AI), on when the model is there; FEEL card (Expression; its vibrato part 0.43 x).
   Design: `design/match_reference_rebuild.png`.
+
+## Max Voice (research, 2026-11-10): the reference's performance in the singer's timbre
+
+The user: the vocal given is always the same song as the reference; take the performance from the reference and keep
+the singer's own timbre - better than RVC / kits.ai, whose letters come out wrong. `buildVoiceTimbre` (Rebuild.h): every
+voiced reference frame gets the envelope the singer has on the same sound (ContentVec layer 9, each take's mean off) at
+about the same pitch (k = 4, +-2 semitones), level-matched, mix 1; the harmonic engine sings the reference with it. The
+pitch, timing, dynamics and consonants are the reference's own (nothing is generated), so the letters cannot change.
+Tool: `vocalmatch_gen voice`; measure: `/tmp/claude-0/voice/measure.py` method below.
+
+| vocal_1 (the timbre) + reference.wav (the performance), 279 s | Value |
+|---|---|
+| frames given the singer's timbre / the singer's pool | 23757 / 21135 |
+| neighbours: content similarity / pitch from the target (median) | 0.748 / 1.05 semitones |
+| letters: ContentVec L9 of the output against the reference, voiced frames, cosine median (10th percentile) | 0.932 (0.820) |
+| the same scale: the reference against itself 20 ms later | 0.921 |
+| timbre: long-term average spectrum (1/3 octaves, 150 Hz - 8 kHz), RMS difference to the singer: the reference / the output | 4.56 dB / 2.12 dB |
+| new impulses (clicks2.py), 1:55-2:55 | 1 (1.0 a minute) |
+
+Not yet: the residual (consonants, breath) is the reference's own (its colour is part of the 2.12 dB left).

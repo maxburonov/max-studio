@@ -603,3 +603,7 @@
 ## 273 — Reference performance in the singer's own timbre, better than RVC2 / kits.ai (user, 2026-11-10 17:05-17:06)
 "tozalanmagan ovoz tembrini o'rganib chiqib, referencedan to'liq olib yasaydigan qilsak ... Harflar juda xato chiqadi ... Ai dan qilinganligi sezilmasligi kerak"
 - [ ] prototype on vocal_1 (the timbre) + reference.wav (the performance): kNN timbre at the same sound and pitch, the reference's pitch / timing / consonants; measured: letters (ContentVec similarity to the reference), timbre (envelope distance to the singer)
+
+## 274 — The vocal is always the same song as the reference: learn from the take given (user, 2026-11-10 17:20)
+"men tashlagan ovozni o'rganib chiqaver ... har safar aniq reference trackdagi ovozni tashlayman"
+- [ ] the prototype: vocal_1 = the timbre (same song), reference.wav = the performance

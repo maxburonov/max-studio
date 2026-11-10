@@ -423,3 +423,32 @@ TEST_CASE ("match: a note dragged by hand goes exactly there; the stretch render
     CHECK (std::isnan (a.notes[(size_t) i].manualCents));
     CHECK (std::abs (a.notes[(size_t) i].targetCents - want) > 100.0);
 }
+
+TEST_CASE ("voice: the reference takes the singer's timbre on the same sound")
+{
+    // two takes of "the same song": sounds "a" / "u" in turn (content features say which); the singer bright, the
+    // reference dark - the track must lift the reference's highs on "a" frames by about the bright/dark difference
+    const double sr = 48000.0, f0 = 220.0;
+    auto take = [&] (double roll)
+    {
+        Signal x; x.sampleRate = sr; x.samples.resize ((size_t) (4 * sr));
+        for (size_t i = 0; i < x.samples.size(); ++i)
+        {
+            double v = 0; for (int h = 1; h <= 30; ++h) v += 0.05 * std::pow (roll, h - 1) * std::sin (2 * 3.141592653589793 * f0 * h * (double) i / sr);
+            x.samples[i] = (float) v;
+        }
+        return x;
+    };
+    const auto ref = take (0.6), sing = take (0.9);
+    const size_t K = (size_t) (4.0 / 0.005);
+    std::vector<double> hz (K, f0), conf (K, 0.95);
+    ContentFeatures c; c.dim = 4; c.frameSeconds = 0.02;
+    std::mt19937 rng (5); std::normal_distribution<float> nz (0.0f, 0.05f);
+    for (int r = 0; r < 200; ++r) { const float a = (r / 25) % 2 == 0 ? 1.0f : 0.0f; for (float v : { a, 1.0f - a, 0.0f, 0.0f }) c.data.push_back (v + nz (rng)); }
+    RebuildReport rep;
+    const auto t = buildVoiceTimbre (ref, hz, c, sing, hz, conf, c, 0.005, {}, &rep);
+    CHECK (rep.rebuiltFrames > K * 9 / 10);
+    const size_t k = (size_t) (2.25 / 0.005);
+    CHECK (t.mix[k] == Catch::Approx (1.0f));
+    CHECK (t.correctionDb (k, 4 * f0) - t.correctionDb (k, f0) == Catch::Approx (3 * 20 * std::log10 (0.9 / 0.6)).margin (2.0));
+}

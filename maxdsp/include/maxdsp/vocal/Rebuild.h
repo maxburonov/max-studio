@@ -43,6 +43,18 @@ namespace maxdsp::vocal
     TimbreTrack buildTimbre (const Signal& voice, const PitchEdit& edit, const std::vector<double>& confidence,
                              const ContentFeatures& content, const RebuildSettings& settings = {}, RebuildReport* report = nullptr);
 
+    // Max Voice (2026-11-10, the user: "the reference's performance in the singer's own timbre - better than RVC, the
+    // letters right, not heard as AI"): the timbre track that puts a take of the same song by the singer onto the
+    // reference. Every voiced frame of the reference (`target`, its F0 per hop `targetHz`) gets the envelope the singer
+    // has on the same sound (content features) at about the same pitch, from the singer's well sung frames (tracker sure,
+    // `singerConf` > poolConfidence), level-matched to the reference frame - mix 1 (ramped in and out over 20 ms). The
+    // harmonic engine then sings the reference with it: its pitch, timing, dynamics and consonants stay (the letters are
+    // the reference's own), the voice's colour is the singer's.
+    TimbreTrack buildVoiceTimbre (const Signal& target, const std::vector<double>& targetHz, const ContentFeatures& targetContent,
+                                  const Signal& singer, const std::vector<double>& singerHz, const std::vector<double>& singerConf,
+                                  const ContentFeatures& singerContent, double hopSeconds = 0.005,
+                                  const RebuildSettings& settings = {}, RebuildReport* report = nullptr);
+
     // the harmonics of one frame at f0 (amplitude per harmonic; Hann window `periods` long) - the harmonic engine's own
     // measurement
     std::vector<double> harmonicAmplitudes (const std::vector<float>& x, double sampleRate, long centre, double f0,

@@ -224,4 +224,125 @@ namespace maxdsp::vocal
         for (size_t k = 0; k < K; ++k) if (track.db[k].empty()) track.mix[k] = 0.0f;
         return track;
     }
+
+    TimbreTrack buildVoiceTimbre (const Signal& target, const std::vector<double>& targetHz, const ContentFeatures& tc,
+                                  const Signal& singer, const std::vector<double>& singerHz, const std::vector<double>& singerConf,
+                                  const ContentFeatures& sc, double hop, const RebuildSettings& s, RebuildReport* report)
+    {
+        TimbreTrack track; track.gridHz = s.gridHz;
+        const size_t K = targetHz.size(), D = (size_t) std::max (1, tc.dim);
+        track.mix.assign (K, 0.0f); track.db.assign (K, {});
+        if (K == 0 || tc.rows() == 0 || sc.rows() == 0 || tc.dim != sc.dim || target.empty() || singer.empty()) return track;
+        const size_t G = (size_t) (s.maxHz / s.gridHz) + 1;
+        auto envAt = [&] (const Signal& x, double hz, size_t k)
+        {
+            const auto amp = harmonicAmplitudes (x.samples, x.sampleRate, std::lround ((double) k * hop * x.sampleRate), hz, 3.0, s.maxHz);
+            return envelopeDb (amp, hz, G, s.gridHz);
+        };
+        // the content features: each take's own mean off (two recordings differ in level, room, mic), unit length
+        auto unitOf = [&] (const ContentFeatures& c)
+        {
+            const size_t C = (size_t) c.rows();
+            std::vector<double> mean (D, 0.0);
+            for (size_t r = 0; r < C; ++r) for (size_t d = 0; d < D; ++d) mean[d] += c.data[r * D + d];
+            for (auto& m : mean) m /= (double) std::max<size_t> (1, C);
+            std::vector<float> u (C * D);
+            for (size_t r = 0; r < C; ++r)
+            {
+                double n = 0;
+                for (size_t d = 0; d < D; ++d) { const double v = c.data[r * D + d] - mean[d]; u[r * D + d] = (float) v; n += v * v; }
+                n = 1.0 / (std::sqrt (n) + 1e-9);
+                for (size_t d = 0; d < D; ++d) u[r * D + d] = (float) (u[r * D + d] * n);
+            }
+            return u;
+        };
+        const auto tu = unitOf (tc), su = unitOf (sc);
+        const size_t TC = (size_t) tc.rows(), SC = (size_t) sc.rows();
+        // the singer's pool: voiced, the tracker sure; one content row per pool frame
+        std::vector<size_t> pool; std::vector<std::vector<float>> poolEnv; std::vector<double> poolSt; std::vector<size_t> poolRow;
+        for (size_t k = 0; k < singerHz.size(); ++k)
+        {
+            if (singerHz[k] <= 40.0) continue;
+            if (k < singerConf.size() && singerConf[k] < s.poolConfidence) continue;
+            auto e = envAt (singer, singerHz[k], k);
+            const double l = levelDb (e, singerHz[k], s.gridHz, s.maxHz);
+            for (auto& v : e) v = (float) (v - l);
+            pool.push_back (k); poolEnv.push_back (std::move (e)); poolSt.push_back (12.0 * std::log2 (singerHz[k]));
+            poolRow.push_back (std::min (SC - 1, (size_t) std::lround ((double) k * hop / sc.frameSeconds)));
+        }
+        if (report) { report->poolFrames = pool.size(); report->rebuiltFrames = 0; }
+        if (pool.size() < 16) return track;
+        std::vector<float> sim (SC);
+        size_t simFor = (size_t) -1;
+        std::vector<double> sims, dists;
+        std::vector<std::pair<float, size_t>> cand;
+        for (size_t k = 0; k < K; ++k)
+        {
+            const double hz = targetHz[k];
+            if (hz <= 40.0) continue;
+            const size_t row = std::min (TC - 1, (size_t) std::lround ((double) k * hop / tc.frameSeconds));
+            if (row != simFor)
+            {
+                const float* q = &tu[row * D];
+                for (size_t r = 0; r < SC; ++r) { const float* p = &su[r * D]; float a = 0; for (size_t d = 0; d < D; ++d) a += q[d] * p[d]; sim[r] = a; }
+                simFor = row;
+            }
+            const double st = 12.0 * std::log2 (hz);
+            double width = s.pitchWindowSemitones;
+            for (double w : { s.pitchWindowSemitones, 2.0 * s.pitchWindowSemitones, 1e9 })
+            {
+                size_t n = 0; for (double p : poolSt) if (std::abs (p - st) <= w) ++n;
+                width = w; if (n >= 8) break;
+            }
+            cand.clear();
+            for (size_t i = 0; i < pool.size(); ++i) if (std::abs (poolSt[i] - st) <= width) cand.emplace_back (sim[poolRow[i]], i);
+            if (cand.empty()) continue;
+            const size_t nb = std::min (cand.size(), (size_t) std::max (1, s.neighbours));
+            std::partial_sort (cand.begin(), cand.begin() + (long) nb, cand.end(), [] (auto& a, auto& b) { return a.first > b.first; });
+            std::vector<double> p (G, 0.0); double sm = 0, pd = 0;
+            for (size_t j = 0; j < nb; ++j)
+            {
+                const auto& e = poolEnv[cand[j].second];
+                for (size_t g = 0; g < G; ++g) p[g] += std::pow (10.0, e[g] / 10.0);
+                sm += cand[j].first; pd += std::abs (poolSt[cand[j].second] - st);
+            }
+            const auto own = envAt (target, hz, k);
+            const double lvl = levelDb (own, hz, s.gridHz, s.maxHz);
+            std::vector<float> corr (G);
+            for (size_t g = 0; g < G; ++g) corr[g] = (float) std::clamp (10.0 * std::log10 (p[g] / (double) nb + 1e-14) + lvl - own[g], -s.clipDb - 9.0, s.clipDb + 9.0);
+            track.mix[k] = 1.0f; track.db[k] = std::move (corr);
+            sims.push_back (sm / (double) nb); dists.push_back (pd / (double) nb);
+        }
+        // smoothed over time (15 ms), and the mix ramped in / out over 20 ms at the voiced stretches' ends
+        {
+            std::vector<std::vector<float>> sm (K);
+            for (size_t k = 0; k < K; ++k)
+            {
+                if (track.db[k].empty()) continue;
+                std::vector<float> a (G, 0.0f); int n = 0;
+                for (long d = -1; d <= 1; ++d) { const long j = (long) k + d; if (j < 0 || j >= (long) K || track.db[(size_t) j].empty()) continue; for (size_t g = 0; g < G; ++g) a[g] += track.db[(size_t) j][g]; ++n; }
+                for (auto& v : a) v /= (float) n;
+                sm[k] = std::move (a);
+            }
+            for (size_t k = 0; k < K; ++k) if (! sm[k].empty()) track.db[k] = std::move (sm[k]);
+            const long ramp = std::max (1L, std::lround (0.02 / hop));
+            std::vector<float> m = track.mix;
+            for (size_t k = 0; k < K; ++k)
+            {
+                if (track.mix[k] <= 0.0f) continue;
+                long dl = 0, dr = 0;
+                while (dl < ramp && (long) k - dl - 1 >= 0 && track.mix[(size_t) ((long) k - dl - 1)] > 0.0f) ++dl;
+                while (dr < ramp && k + (size_t) dr + 1 < K && track.mix[k + (size_t) dr + 1] > 0.0f) ++dr;
+                m[k] = (float) std::min (1.0, (std::min (dl, dr) + 1.0) / (double) ramp);
+            }
+            track.mix = m;
+        }
+        if (report)
+        {
+            for (size_t k = 0; k < K; ++k) if (track.mix[k] > 0.0f) ++report->rebuiltFrames;
+            report->medianSimilarity = median (sims); report->medianPitchSemitones = median (dists);
+        }
+        return track;
+    }
+
 }

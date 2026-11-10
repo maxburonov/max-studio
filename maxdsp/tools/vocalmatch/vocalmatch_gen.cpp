@@ -475,6 +475,53 @@ int main (int argc, char** argv)
                      withCv ? "with content features" : "sound + pitch", pct (errV, 0.5), pct (errV, 0.9), over (errV, 50), over (errV, 100), pct (err, 0.5));
         return 0;
     }
+    // Max Voice research: vocalmatch_gen voice <reference.wav> <singer.wav> <out.wav>; VM_REF_PITCH / VM_VOC_PITCH: RMVPE text
+    // (t, hz, confidence per 10 ms), VM_REF_CV / VM_VOC_CV: layer-9 features (int32 rows, int32 dim, float32). The reference
+    // sung in the singer's timbre (buildVoiceTimbre), every channel of the reference file.
+    if (mode == "voice")
+    {
+        auto readPitch = [] (const char* path, std::vector<double>& hz, std::vector<double>& conf)
+        {
+            std::ifstream f (path); double t, h, c; std::vector<double> H, Cc;
+            while (f >> t >> h >> c) { H.push_back (h); Cc.push_back (c); }
+            // 10 ms -> 5 ms (the edit's hop): an unvoiced neighbour keeps the frame unvoiced
+            hz.assign (H.size() * 2, 0.0); conf.assign (H.size() * 2, 0.0);
+            for (size_t k = 0; k < hz.size(); ++k)
+            {
+                const size_t i = k / 2, j = std::min (H.size() - 1, i + (k % 2));
+                hz[k] = H[i] > 0 && H[j] > 0 ? std::sqrt (H[i] * H[j]) : (k % 2 ? 0.0 : H[i]);
+                conf[k] = 0.5 * (Cc[i] + Cc[j]);
+            }
+            return ! hz.empty();
+        };
+        auto readCvF = [] (const char* path, ContentFeatures& cf)
+        {
+            std::ifstream f (path, std::ios::binary); int32_t rows = 0, dim = 0;
+            if (! f.read ((char*) &rows, 4) || ! f.read ((char*) &dim, 4)) return false;
+            cf.dim = dim; cf.frameSeconds = 0.02; cf.data.resize ((size_t) rows * (size_t) dim);
+            return (bool) f.read ((char*) cf.data.data(), (std::streamsize) (cf.data.size() * 4));
+        };
+        Signal ref, sing;
+        if (! readWav (argv[2], ref, -1, nullptr) || ! readWav (argv[3], sing, -1, nullptr)) { std::printf ("cannot read\n"); return 1; }
+        std::vector<double> rh, rc, vh, vc; ContentFeatures rcv, vcv;
+        if (! readPitch (std::getenv ("VM_REF_PITCH"), rh, rc) || ! readPitch (std::getenv ("VM_VOC_PITCH"), vh, vc)
+            || ! readCvF (std::getenv ("VM_REF_CV"), rcv) || ! readCvF (std::getenv ("VM_VOC_CV"), vcv)) { std::printf ("missing inputs\n"); return 1; }
+        // the reference's unsure frames: left as they are (a tracker unsure = breath, noise, a bleed)
+        for (size_t k = 0; k < rh.size(); ++k) if (rc[k] < 0.5) rh[k] = 0.0;
+        RebuildSettings rs;
+        if (const char* x = std::getenv ("VM_POOLCONF")) rs.poolConfidence = std::atof (x);
+        RebuildReport rep;
+        const auto tt = buildVoiceTimbre (ref, rh, rcv, sing, vh, vc, vcv, 0.005, rs, &rep);
+        std::fprintf (stderr, "voice: %zu frames given the singer's timbre, pool %zu, neighbours' similarity %.3f, pitch %.2f st\n",
+                      rep.rebuiltFrames, rep.poolFrames, rep.medianSimilarity, rep.medianPitchSemitones);
+        PitchEdit e; e.hopSeconds = 0.005; e.sourceHz = rh; e.shiftCents.assign (rh.size(), 0.0); e.timbre = &tt;
+        std::vector<Signal> chans;
+        for (int ch = 0; ch < 2; ++ch) { Signal c; if (readWav (argv[2], c, ch, nullptr)) chans.push_back (c); }
+        HarmonicShifter::Params hp; HarmonicShifter h (hp);
+        const auto out = h.renderChannels (ref, chans, e);
+        for (size_t ch = 0; ch < out.size(); ++ch) writeWav (std::string (argv[4]) + (ch == 0 ? "_L.wav" : "_R.wav"), out[ch], 32);
+        return 0;
+    }
     if (mode == "real")      // vocalmatch_gen real <vocal.wav> <reference.wav> <outdir>: a real pair, both from the same start
     {
         Signal v, r;
