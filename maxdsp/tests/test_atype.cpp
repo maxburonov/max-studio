@@ -76,3 +76,37 @@ TEST_CASE ("A-Type: a band's Gain scales its part after the dynamics")
     const double g1 = toneGainDb (k, 1000.0, -48.0);
     CHECK (g0 - g1 > 10.0);
 }
+
+TEST_CASE ("A-Type: every mode, Amount, SC filter and Ratio stays bounded on a hot signal (287: Air + Tilt blew up)")
+{
+    // a hot vocal-like test: bursts of 300 Hz + 3.5 kHz + 8 kHz up to 0 dBFS, then quiet; the output must stay finite
+    // and never rise more than the settings allow (Air: +12 dB on the highs, the bands' overlap +6, the table <= +24)
+    const int n = 48000;
+    std::vector<float> src ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = i / 48000.0, env = (i / 6000) % 2 == 0 ? 1.0 : 0.01;
+        src[(size_t) i] = (float) (env * (0.45 * std::sin (2 * 3.141592653589793 * 300 * t) + 0.35 * std::sin (2 * 3.141592653589793 * 3500 * t)
+                                          + 0.2 * std::sin (2 * 3.141592653589793 * 8000 * t)));
+    }
+    double worst = -1000;
+    for (int mode = 0; mode < AType::numModes; ++mode)
+        for (double amount : { 0.0, 0.29, 0.74, 1.0 })
+            for (int scf = 0; scf < 3; ++scf)
+                for (bool limit : { true, false })
+                    for (double hr : { 4.0, 16.0, 28.0 })
+                    {
+                        AType a; a.prepare (48000.0);
+                        AType::Knobs k; k.mode = mode; k.amount = amount; k.scFilter = scf; k.limit = limit; k.headroomDbu = hr;
+                        a.setKnobs (k); a.reset();
+                        auto L = src, R = src;
+                        float* ch[2] = { L.data(), R.data() };
+                        for (int s = 0; s < n; s += 512) { float* c2[2] = { ch[0] + s, ch[1] + s }; a.process (c2, 2, std::min (512, n - s)); }
+                        double pk = 0; bool finite = true;
+                        for (float v : L) { finite = finite && std::isfinite (v); pk = std::max (pk, (double) std::abs (v)); }
+                        REQUIRE (finite);
+                        worst = std::max (worst, 20.0 * std::log10 (pk + 1e-30));
+                    }
+    INFO ("the loudest output peak over every setting: " << worst << " dBFS (input peak 0 dBFS)");
+    CHECK (worst < 30.0);
+}

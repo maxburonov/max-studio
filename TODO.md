@@ -667,3 +667,4 @@
 - [x] no picture and no 30 s mix render after saves; the Finder extensions out of the build (and unregistered from an older install); the setting gone; a save writes the project + its facts only (tempo/key/length/tracks for the Startup window); an older project's picture/sound dropped at its next save
 - 288 answer (00:45): all three - dropouts while playing, slow screen, freeze after save; the DAW never felt light -> measure each
 - 287 answer (00:45): the preset was "Air Vocal" / "Vocal Air" -> reproduce with it
+- [x] 287 cause: the Air / Expand / Crush / Gated tables had absurd values in cells no measurement reached (+98..+391 dB in Air at loud band levels; Tilt pushed the detector there) - "Vocal Air" blew up to +265 dBFS. Tables made safe (kept where measured, filled elsewhere, -90..+24 dB), plug-in clamp + non-finite restart; nulls unchanged; all 105 presets bounded; test added

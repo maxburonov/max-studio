@@ -97,7 +97,8 @@ namespace maxdsp
         {
             double g = t[(size_t) i0][(size_t) j] * (1 - w) + t[(size_t) i0 + 1][(size_t) j] * w;
             if (! k.limit && ! ownCompress && g < 0) g *= fit.compressScale;
-            row[(size_t) j] = (float) g;
+            // (287) never more than +24 / less than -90 dB: a table cell no measurement reached made the output blow up
+            row[(size_t) j] = (float) std::clamp (g, -90.0, 24.0);
         }
     }
 
@@ -118,6 +119,7 @@ namespace maxdsp
         const double mix = std::clamp (knobs.mix, 0.0, 1.0);
         const bool gatedMode = knobs.mode == gated;
         float maxGr = 0.0f, peak = 0.0f;
+        bool broken = false;
         for (int n = 0; n < numSamples; ++n)
         {
             double bs[2][4] {}, ds[2][4] {};
@@ -180,7 +182,8 @@ namespace maxdsp
                 for (int c = 0; c < numChannels; ++c)
                 {
                     const double v = a[std::min (c, 1)];
-                    ch[c][n] = (float) (((1.0 - mix) * v + mix * lin * v) * outLin);
+                    const double o = ((1.0 - mix) * v + mix * lin * v) * outLin;
+                    if (! std::isfinite (o)) { ch[c][n] = 0.0f; broken = true; } else ch[c][n] = (float) o;
                 }
                 continue;
             }
@@ -210,9 +213,11 @@ namespace maxdsp
             for (int c = 0; c < numChannels; ++c)
             {
                 const double wet = y[std::min (c, 1)];
-                ch[c][n] = (float) (((1.0 - mix) * a[std::min (c, 1)] + mix * wet) * outLin);
+                const double o = ((1.0 - mix) * a[std::min (c, 1)] + mix * wet) * outLin;
+                if (! std::isfinite (o)) { ch[c][n] = 0.0f; broken = true; } else ch[c][n] = (float) o;
             }
         }
+        if (broken) reset();                         // a state that went non-finite starts again (silence, not noise)
         grDb.store (maxGr); inDb.store (20.0f * std::log10 (peak + 1e-9f));
     }
 }

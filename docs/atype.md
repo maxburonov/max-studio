@@ -75,6 +75,19 @@ lifts the hard settings (Amount 100 %: -12.9 -> -14.4 dB, 75 %: -15.4 -> -17.1 d
 | default (1) | -26.9 dB (-26.9) |
 | default_again (1) | -26.9 dB (-26.9) |
 
+**Safe tables (287, 2026-11-11).** The fit left the table cells no Lab signal reached free, and some came out absurd:
+Air at band levels -6..+3 dB +98..+391 dB, Gated / Crush below -45 dB down to -16468 dB. A hot vocal, or SC Filt Tilt
+(+8 dB on the detector's highs), took the detector there and the output blew up - "Vocal Air" (Air, Amount 74 %, Tilt)
+gave +265 dBFS on the Lab vocal: the clipping, harsh burst in the user's clip. Now (`tools/atypefit/safe/sanitize.py`):
+a cell is kept where the Lab signals reached it (> 40 ms, in a band the mode uses; `visited.py`) and it is not an
+outlier against its neighbours; the others are filled - linear between kept cells, the lowest kept gain held below,
+above the highest the last slope held within -1..0 dB per dB. For the modes measured at the default Amount only
+(Expand, Air, Crush, Gated) the boost from -12 dB band level up is held at the measured one at higher Amounts. Every
+cell -90..+24 dB, and the plug-in clamps the gain to that range and restarts silently if its state ever goes
+non-finite. The nulls did not change (each setting within 0.1 dB; Gated's levels null +101.8 -> -26.1 dB). All 105
+presets with the Lab vocal at +0 / +6 / +12 dB (`presets.py`): the largest rise over the input was +321 dB, now +30 dB
+("Rarified Air BGV": Amount 0, Air, Output +14 dB - its own settings); "Vocal Air" -7.8 dBFS in -> -4.4 dBFS out.
+
 The fitted detector: attack 2.0 ms x e^(0.019 x Atk Knee), release 80 ms x e^(-0.082 x Release), a dB-domain pole on
 the gain (5.4 ms down / 1.4 ms up). SC Filt Cut: a 2nd-order high-pass at 216 Hz in the detector; Tilt: 2.7 dB per
 octave around 513 Hz. Crush and Gated work on the whole signal (their sweep is flat, +0.2 dB at every frequency):
