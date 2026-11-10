@@ -1368,3 +1368,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 14:14 user (255): change the pitch view; can he then move notes to the tone he wants? Asked where (CLAUDE.md: no pitch editor in the DAW).
 - 14:16 user (256): exception - move notes by hand in Match; note blocks in the dark style of that plug-in (no video / screenshot of it found in uploads or T9 ideas: the ideas videos are DAW sessions); 14:17: a Play button, or the result swapped on the track automatically, in real time.
 - 14:35 (256): mockup design/match_reference_pitch.png (note blocks on piano rows, own design in a dark style; drag a note by semitone / Alt free; Play / Stop, Original | Matched, Zoom, Live on the track). Waiting for the user's OK before coding.
+- 14:40 (256): mockup v2 after the user's screenshot of that plug-in: filled note blocks, one continuous pitch line, a handle on each block (our own layout, no side panels, no names / logos).
