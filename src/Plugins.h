@@ -8,6 +8,7 @@
 #include "MaxBreath.h"
 #include "MaxGlow.h"
 #include "MaxGBus.h"
+#include "MaxAType.h"
 #include "MaxRemix.h"
 #include "MaxSampler.h"
 

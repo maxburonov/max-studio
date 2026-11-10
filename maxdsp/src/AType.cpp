@@ -1,0 +1,198 @@
+// Max A-Type: see AType.h. The fitted constants are in ATypeFit.inc (written by tools/atypefit/fit_dynamic.py).
+#include "maxdsp/AType.h"
+#include <algorithm>
+#include <cmath>
+
+namespace maxdsp
+{
+    namespace { constexpr double pi = 3.14159265358979323846; }
+
+    AType::Fit AType::fitted()
+    {
+        Fit f;
+#include "ATypeFit.inc"
+        return f;
+    }
+
+    AType::Biquad AType::lp2 (double sr, double f, double q)
+    {
+        Biquad b; const double w = 2 * pi * std::min (f, 0.49 * sr) / sr, c = std::cos (w), al = std::sin (w) / (2 * q), a0 = 1 + al;
+        b.b0 = (1 - c) / 2 / a0; b.b1 = (1 - c) / a0; b.b2 = b.b0; b.a1 = -2 * c / a0; b.a2 = (1 - al) / a0; return b;
+    }
+    AType::Biquad AType::hp2 (double sr, double f, double q)
+    {
+        Biquad b; const double w = 2 * pi * std::min (f, 0.49 * sr) / sr, c = std::cos (w), al = std::sin (w) / (2 * q), a0 = 1 + al;
+        b.b0 = (1 + c) / 2 / a0; b.b1 = -(1 + c) / a0; b.b2 = b.b0; b.a1 = -2 * c / a0; b.a2 = (1 - al) / a0; return b;
+    }
+    AType::Biquad AType::lp1 (double sr, double f)
+    {
+        Biquad b; const double K = std::tan (pi * std::min (f, 0.49 * sr) / sr), a0 = K + 1;
+        b.b0 = K / a0; b.b1 = K / a0; b.a1 = (K - 1) / a0; return b;
+    }
+    AType::Biquad AType::hp1 (double sr, double f)
+    {
+        Biquad b; const double K = std::tan (pi * std::min (f, 0.49 * sr) / sr), a0 = K + 1;
+        b.b0 = 1 / a0; b.b1 = -1 / a0; b.a1 = (K - 1) / a0; return b;
+    }
+    AType::Biquad AType::shelf1 (double sr, double f, double db, bool high)
+    {
+        // a first-order shelf (bilinear): gain db above (high) / below f
+        const double A = std::pow (10.0, db / 20.0), K = std::tan (pi * std::min (f, 0.49 * sr) / sr);
+        Biquad b;
+        if (high) { const double a0 = K + 1; b.b0 = (A + K) / a0; b.b1 = (K - A) / a0; b.a1 = (K - 1) / a0; }
+        else      { const double a0 = K + 1; b.b0 = (A * K + 1) / a0; b.b1 = (A * K - 1) / a0; b.a1 = (K - 1) / a0; }
+        return b;
+    }
+
+    void AType::prepare (double sampleRate, int) { sr = sampleRate > 0 ? sampleRate : 48000.0; design(); reset(); }
+    void AType::setKnobs (const Knobs& k) { knobs = k; design(); }
+    void AType::setFit (const Fit& f) { fit = f; design(); }
+    void AType::reset()
+    {
+        for (auto& b : band) b.clear();
+        for (auto& b : det) b.clear();
+        for (auto& b : scf) b.clear();
+        env.fill (0.0); gdb.fill (0.0); gateG.fill (1.0);
+    }
+
+    void AType::design()
+    {
+        const auto& k = knobs;
+        auto keep = [] (Biquad& dst, const Biquad& src) { auto z1 = dst.z1, z2 = dst.z2; double a[2] = { z1[0], z1[1] }, b2[2] = { z2[0], z2[1] }; dst = src; dst.z1[0] = a[0]; dst.z1[1] = a[1]; dst.z2[0] = b2[0]; dst.z2[1] = b2[1]; };
+        const Biquad bs[5] = { lp2 (sr, k.xoverLo, 0.70711), hp1 (sr, k.xoverLo * fit.r1), lp1 (sr, k.xoverMid * fit.r2),
+                               hp2 (sr, k.xoverMid, 0.70711), hp2 (sr, k.xoverHi * fit.r4, fit.q4) };
+        for (int i = 0; i < 5; ++i) { keep (band[(size_t) i], bs[i]); keep (det[(size_t) i], bs[i]); }
+        needDet = k.scFilter != 0;
+        if (k.scFilter == 1) { keep (scf[0], hp2 (sr, fit.cutHz, 0.70711)); scf[1] = Biquad(); }
+        else if (k.scFilter == 2)
+        {
+            // a tilt around the pivot: lows down, highs up (two first-order shelves)
+            keep (scf[0], shelf1 (sr, fit.tiltPivotHz, fit.tiltDbPerOct * 3.0, true));
+            keep (scf[1], shelf1 (sr, fit.tiltPivotHz, -fit.tiltDbPerOct * 3.0, false));
+        }
+        auto coef = [this] (double ms) { return ms <= 0 ? 1.0 : 1.0 - std::exp (-1.0 / (0.001 * ms * sr)); };
+        ca = coef (fit.atkMs * std::exp (fit.atkPerStep * k.atkKnee));
+        cr = coef (fit.relMs * std::exp (fit.relPerStep * k.release));
+        cga = coef (fit.gainAtkMs); cgr = coef (fit.gainRelMs); cgate = coef (fit.gateMs);
+        const auto& mb = fit.modeBandDb[(size_t) std::clamp (k.mode, 0, numModes - 1)];
+        for (int b = 0; b < 4; ++b)
+        {
+            const double db = k.bandGainDb[(size_t) b] + mb[(size_t) b];
+            bandLin[(size_t) b] = k.bandGainDb[(size_t) b] <= -200.0 || mb[(size_t) b] <= -200.0f ? 0.0 : std::pow (10.0, db / 20.0);
+        }
+        outLin = std::pow (10.0, k.outputDb / 20.0);
+        // the gain row for this amount (linear between the measured rows)
+        const bool ownCompress = ! k.limit && k.mode == excite;
+        const auto& t = ownCompress ? fit.compressExcite : fit.gain[(size_t) std::clamp (k.mode, 0, numModes - 1)];
+        const double a = std::clamp (k.amount, 0.0, 1.0) * (numAmount - 1);
+        const int i0 = std::min ((int) a, numAmount - 2);
+        const double w = a - i0;
+        for (int j = 0; j < numLevel; ++j)
+        {
+            double g = t[(size_t) i0][(size_t) j] * (1 - w) + t[(size_t) i0 + 1][(size_t) j] * w;
+            if (! k.limit && ! ownCompress && g < 0) g *= fit.compressScale;
+            row[(size_t) j] = (float) g;
+        }
+    }
+
+    double AType::lookup (double e) const
+    {
+        const double p = std::clamp ((e - levelFrom) / levelStep, 0.0, (double) (numLevel - 1));
+        const int i = std::min ((int) p, numLevel - 2);
+        const double w = p - i;
+        return row[(size_t) i] * (1 - w) + row[(size_t) i + 1] * w;
+    }
+    double AType::staticGainDb (double e) const { return lookup (e); }
+
+    void AType::process (float* const* ch, int numChannels, int numSamples)
+    {
+        if (! knobs.power || numChannels <= 0) return;
+        const int C = std::min (numChannels, 2);
+        const double hr = knobs.headroomDbu - 16.0 + fit.detCalDb;
+        const double mix = std::clamp (knobs.mix, 0.0, 1.0);
+        const bool gatedMode = knobs.mode == gated;
+        float maxGr = 0.0f, peak = 0.0f;
+        for (int n = 0; n < numSamples; ++n)
+        {
+            double bs[2][4] {}, ds[2][4] {};
+            double x[2] { ch[0][n], C > 1 ? ch[1][n] : ch[0][n] };
+            for (int c = 0; c < C; ++c)
+            {
+                const double v = x[c];
+                peak = std::max (peak, (float) std::abs (v));
+                bs[c][0] = band[0].run (v, c);
+                bs[c][2] = band[3].run (v, c);
+                bs[c][1] = v - bs[c][0] - bs[c][2];          // Lo-Mid: what Lo and Hi-Mid leave (phase 0.0 deg)
+                bs[c][3] = band[4].run (v, c);
+                if (needDet)
+                {
+                    double s = scf[0].run (v, c);
+                    if (knobs.scFilter == 2) s = scf[1].run (s, c);
+                    ds[c][0] = det[0].run (s, c);
+                    ds[c][2] = det[3].run (s, c);
+                    ds[c][1] = s - ds[c][0] - ds[c][2];
+                    ds[c][3] = det[4].run (s, c);
+                }
+            }
+            if (C == 1) for (int b = 0; b < 4; ++b) { bs[1][b] = bs[0][b]; ds[1][b] = ds[0][b]; }
+            double y[2] {};
+            if (fit.wide[(size_t) std::clamp (knobs.mode, 0, numModes - 1)] != 0)
+            {
+                // the whole signal: one detector (on the SC-filtered input when the filter is on), one gain
+                double s0 = x[0], s1 = x[1];
+                if (needDet) { s0 = ds[0][0] + ds[0][1] + ds[0][2]; s1 = ds[1][0] + ds[1][1] + ds[1][2]; }
+                const double r = knobs.scLink ? std::max (std::abs (s0), std::abs (s1)) : 0.5 * (std::abs (s0) + std::abs (s1));
+                auto& e = env[0];
+                e += (r > e ? ca : cr) * (r - e);
+                const double lev = 20.0 * std::log10 (e + 1e-12) + hr;
+                auto& g = gdb[0];
+                const double target = lookup (lev);
+                g += (target < g ? cga : cgr) * (target - g);
+                double lin = std::pow (10.0, g / 20.0);
+                if (gatedMode)
+                {
+                    auto& gg = gateG[0];
+                    const double want = lev < fit.gateDb ? std::pow (10.0, -fit.gateRangeDb / 20.0) : 1.0;
+                    gg += cgate * (want - gg);
+                    lin *= gg;
+                }
+                maxGr = std::max (maxGr, (float) std::abs (g));
+                for (int c = 0; c < numChannels; ++c)
+                {
+                    const double v = x[std::min (c, 1)];
+                    ch[c][n] = (float) (((1.0 - mix) * v + mix * lin * v) * outLin);
+                }
+                continue;
+            }
+            for (int b = 0; b < 4; ++b)
+            {
+                const auto& src = needDet ? ds : bs;
+                // linked: the louder channel; unlinked (approximation): the mean of the two
+                const double r = knobs.scLink ? std::max (std::abs (src[0][b]), std::abs (src[1][b])) : 0.5 * (std::abs (src[0][b]) + std::abs (src[1][b]));
+                auto& e = env[(size_t) b];
+                e += (r > e ? ca : cr) * (r - e);
+                const double lev = 20.0 * std::log10 (e + 1e-12) + hr;
+                const double target = lookup (lev);
+                auto& g = gdb[(size_t) b];
+                g += (target < g ? cga : cgr) * (target - g);
+                double lin = std::pow (10.0, g / 20.0);
+                if (gatedMode)
+                {
+                    auto& gg = gateG[(size_t) b];
+                    const double want = lev < fit.gateDb ? std::pow (10.0, -fit.gateRangeDb / 20.0) : 1.0;
+                    gg += cgate * (want - gg);
+                    lin *= gg;
+                }
+                maxGr = std::max (maxGr, (float) std::abs (g));
+                const double k = lin * bandLin[(size_t) b];
+                y[0] += k * bs[0][b]; y[1] += k * bs[1][b];
+            }
+            for (int c = 0; c < numChannels; ++c)
+            {
+                const double wet = y[std::min (c, 1)];
+                ch[c][n] = (float) (((1.0 - mix) * x[std::min (c, 1)] + mix * wet) * outLin);
+            }
+        }
+        grDb.store (maxGr); inDb.store (20.0f * std::log10 (peak + 1e-9f));
+    }
+}

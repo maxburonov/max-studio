@@ -627,3 +627,10 @@
 
 ## 280 — bring back the plug-in and send slots in the strip under the inspector, as in the mixer (user, 2026-11-10 20:29, screenshot)
 - [x] the inspector strip lays out its Audio FX and Sends slots again (as the mixer strips; click an empty slot = plug-in search, + send = the bus menu); the inspector above gets at most the column less 640 px (scrolls); design/inspector_strip_slots_app.png
+
+## 281 — Max A-Type: start (user, 2026-11-10 20:47 "type ani boshla")
+- [x] data from T9 (81 settings), structure measured (4 bands summing, filters from phase, complementary Lo-Mid)
+- [x] DSP maxdsp/AType (tables per mode / amount / band level, detector, whole-signal Crush / Gated), Catch2 tests
+- [x] fit: voice null median -27.6 dB over 81 settings (worst Amount 100 %: -12.9); docs/atype.md, docs/atype_null.csv
+- [x] plug-in Max A-Type (front from design/max_atype.png + BACK panel), 105 presets; design/max_atype_app.png
+- [ ] Amount 75 / 100 % better (waveform fit of those rows running); Plugin Lab request: every mode across Amount, harmonics

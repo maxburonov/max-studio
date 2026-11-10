@@ -3254,6 +3254,28 @@ public:
                             }
                             Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
                         }
+                // Max A-Type: the window with a vocal-like signal through it (atwin; atwinback: the back panel)
+                if (shot.contains ("atwin"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxATypePlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (auto* ap = dynamic_cast<MaxATypePlugin*> (pl.get()))
+                            {
+                                if (shot.contains ("atwinback")) ap->backV = true;
+                                if (shot.contains ("atwin100")) ap->amount->setParameter (100.0f, sendNotification);
+                                AudioBuffer<float> b (2, 44100);
+                                for (int i = 0; i < b.getNumSamples(); ++i)
+                                {
+                                    const double t = i / 44100.0;
+                                    const float v = (float) (0.05 * (std::sin (MathConstants<double>::twoPi * 220.0 * t) + 0.5 * std::sin (MathConstants<double>::twoPi * 3300.0 * t)));
+                                    b.setSample (0, i, v); b.setSample (1, i, v);
+                                }
+                                ap->preview (b, 44100.0);
+                                std::cout << "ATYPE window: band gain " << String (ap->grShown.load(), 1) << " dB" << std::endl;
+                            }
+                            Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
+                        }
                 // Max G-Bus: the window, driven by a drum-like loud signal so the meter moves (gbwin)
                 if (shot.contains ("gbwin"))
                     if (auto at = project.selectedAudioTrack())

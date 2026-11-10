@@ -28,6 +28,7 @@ public:
         engine.getPluginManager().createBuiltInType<MaxBreathPlugin>();
         engine.getPluginManager().createBuiltInType<MaxGlowPlugin>();
         engine.getPluginManager().createBuiltInType<MaxGBusPlugin>();
+        engine.getPluginManager().createBuiltInType<MaxATypePlugin>();
         engine.getPluginManager().createBuiltInType<MaxRemixPlugin>();
         engine.getPluginManager().createBuiltInType<MaxSamplerPlugin>();
         auto& dm = engine.getDeviceManager();
