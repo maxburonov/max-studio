@@ -1886,7 +1886,7 @@ public:
                     auto& st = dlg->current(); st.density = 1.0; st.underDensity = 1.0; st.seed = 7; if (shot.contains ("autofxduck")) { st.style = af::Style::pop; st.washDensity = 1.0; st.pumpDensity = 1.0; } dlg->regenerateNow();
                     if (shot.contains ("autofxshot"))
                     {
-                        dlg->setSize (1080, 840);
+                        dlg->setSize (1360, 880);
                         auto img = dlg->createComponentSnapshot (dlg->getLocalBounds(), true, 1.0f);
                         File png ("/tmp/autofx_dialog.png"); png.deleteFile();
                         FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
