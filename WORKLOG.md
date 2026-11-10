@@ -1415,3 +1415,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 23:08 user: built.
 - 23:10 user (282): both plug-ins (A-Type, G-Bus) in the new design - send PNG.
 - 282: mockup design/plugins_new_design.png (A-Type: live band view with crossover dots, mode pills, ring knobs, back panel on one page; G-Bus: GR gauge + curve, ring knobs, step pills, IN pill, IN/OUT meters). No amber.
+- 23:12 user: '22 sekundni olib eshita olasanmi?' - asked for a 22 s bounce (with and without the plug-ins) to analyse.
