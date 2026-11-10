@@ -1413,3 +1413,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 281 T9 sync: 29 files, T9 copies = the last synced versions.
 - 23:03 user: asked whether to build again -> yes (A-Type, strip slots, sends, Auto FX fix since the last builds).
 - 23:08 user: built.
+- 23:10 user (282): both plug-ins (A-Type, G-Bus) in the new design - send PNG.
+- 282: mockup design/plugins_new_design.png (A-Type: live band view with crossover dots, mode pills, ring knobs, back panel on one page; G-Bus: GR gauge + curve, ring knobs, step pills, IN pill, IN/OUT meters). No amber.

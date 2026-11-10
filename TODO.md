@@ -634,3 +634,7 @@
 - [x] fit: voice null median -27.6 dB over 81 settings (worst Amount 100 %: -12.9); docs/atype.md, docs/atype_null.csv
 - [x] plug-in Max A-Type (front from design/max_atype.png + BACK panel), 105 presets; design/max_atype_app.png
 - [ ] Amount 75 / 100 % better (waveform fit of those rows running); Plugin Lab request: every mode across Amount, harmonics
+
+## 282 — Max A-Type and Max G-Bus in the new design, PNG (user, 2026-11-10 23:10, screenshot of both windows)
+- [x] mockup design/plugins_new_design.png (html beside it) sent
+- [ ] code after approval
