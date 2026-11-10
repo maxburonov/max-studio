@@ -639,3 +639,4 @@
 - [x] mockup design/plugins_new_design.png (html beside it) sent
 - [ ] code after approval
 - [x] 23:14 'mos dizayn': mockup in the family design (Max Comp / Glow): design/plugins_family_design.png
+- [x] 23:17 'ozgina improvizatsiya': design/plugins_family_v2.png (family DNA, each its own character)

@@ -1,0 +1,174 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #2a2b30; font-family: Inter, sans-serif; padding: 40px; display: flex; flex-wrap: wrap; gap: 40px; width: 1580px; }
+  .note { width: 720px; background:#fff; color:#141418; border-radius:10px; padding:10px 12px; font-size:11.5px; line-height:1.45; font-weight:600; margin-top:12px; }
+  .note b { color:#e0249f; } .ttl { width:100%; color:#fff; font-size:18px; font-weight:800; } .ttl span { display:block; font-size:12px; color:#a9a9b3; font-weight:500; margin-top:4px; }
+  .cap { font-size: 12px; color: #ddd; margin: 0 0 10px 4px; font-weight: 600; }
+  .win { width: 720px; border-radius: 12px; overflow: hidden; box-shadow: 0 30px 60px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06); }
+  .bar { height: 34px; background: #16171b; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid #0a0a0c; color: #c9cad0; font-size: 11px; }
+  .lamp { width: 9px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ff8c95, #ff1a2e 55%, #8a0010); box-shadow: 0 0 8px #ff1a2e; }
+  .preset { background: #202127; border-radius: 4px; padding: 5px 10px; width: 210px; display: flex; justify-content: space-between; }
+  .ab { display: flex; gap: 3px; } .ab span { padding: 4px 7px; border-radius: 3px; background: #202127; font-weight: 700; }
+  .ab .on { background: #34353d; color: #fff; }
+  .dim { color: #85868e; }
+  .top { position: relative; height: 196px; overflow: hidden;
+         background: radial-gradient(120% 140% at 50% 120%, #0f2050 0%, #08102a 45%, #05050c 100%); }
+  .title { position: absolute; top: 18px; width: 100%; text-align: center; color: #f2f4ff; font-weight: 300; letter-spacing: 11px; font-size: 15px; }
+  .sub { position: absolute; top: 40px; width: 100%; text-align: center; color: #7f95c8; letter-spacing: 4px; font-size: 8.5px; font-weight: 500; }
+  svg.map { position: absolute; left: 0; top: 0; }
+  .stat { position: absolute; right: 26px; top: 66px; text-align: right; color: #fff; }
+  .stat b { display: block; font-weight: 200; font-size: 34px; letter-spacing: -1px; }
+  .stat span { font-size: 8.5px; letter-spacing: 3px; color: #8aa0cf; display: block; }
+  .stat i { font-style: normal; font-size: 8.5px; letter-spacing: 2px; color: #6a7fae; display: block; margin-top: 8px; }
+  .learn { position: absolute; left: 24px; top: 70px; display: flex; flex-direction: column; gap: 7px; }
+  .pill { width: 92px; text-align: center; padding: 5px 0; border-radius: 12px; font-size: 9px; font-weight: 700; letter-spacing: 2px; color: #7486b2; border: 1px solid #20305a; }
+  .pill.on { color: #fff; border-color: #1f6bff; background: rgba(31,107,255,.28); box-shadow: 0 0 14px rgba(31,107,255,.6); }
+  .learn label { font-size: 7.5px; letter-spacing: 3px; color: #56689a; text-align: center; margin-top: 1px; }
+  .lv { position: absolute; left: 24px; top: 150px; font-size: 8px; letter-spacing: 1.5px; color: #6a7fae; line-height: 14px; }
+  .lv b { color: #c2d2f5; font-weight: 600; }
+  .deck { position: relative; height: 230px;
+          background: radial-gradient(60% 80% at 50% 0%, rgba(255,255,255,.75), transparent 70%),
+                      repeating-linear-gradient(45deg, rgba(120,110,170,.035) 0 1px, transparent 1px 3px),
+                      linear-gradient(#ebe9f6, #dcd9ee); }
+  .knob { position: absolute; border-radius: 50%;
+          background: radial-gradient(circle at 38% 30%, #ffffff 0%, #f6f5fc 45%, #e0ddf0 100%);
+          box-shadow: 0 18px 30px rgba(70,60,120,.28), 0 4px 8px rgba(70,60,120,.18), inset 0 -6px 14px rgba(130,120,180,.18), inset 0 2px 2px #fff; }
+  .knob .val { position: absolute; inset: 0; padding-top: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #4d4870; }
+  .knob .val b { font-weight: 200; line-height: 1; }
+  .knob .val span { margin-top: 7px; font-size: 8px; letter-spacing: 2.5px; font-weight: 600; color: #8b87ad; text-align: center; }
+  .ring { position: absolute; border-radius: 50%; }
+  .scale { position: absolute; font-size: 9px; color: #918db2; letter-spacing: 1px; }
+  .small { position: absolute; text-align: center; font-size: 8px; letter-spacing: 2.5px; color: #7f7aa3; font-weight: 600; width: 90px; }
+  .rk { position: absolute; width: 40px; height: 40px; border-radius: 50%; background: radial-gradient(circle at 40% 30%, #fff, #e5e3f3);
+        box-shadow: 0 6px 12px rgba(70,60,120,.25), inset 0 -3px 6px rgba(130,120,180,.2); display: flex; align-items: center; justify-content: center; font-size: 16px; color: #a3a0c2; font-weight: 700; }
+  .rk.on { color: var(--acc); box-shadow: 0 0 0 4px rgba(var(--g),.12), 0 0 18px rgba(var(--g),.35), 0 6px 12px rgba(70,60,120,.25); }
+  .chars { position: absolute; left: 22px; top: 58px; display: flex; flex-direction: column; gap: 4px; }
+  .chars .pill { padding: 3px 0; }
+  .chars .pill { width: 86px; }
+  .chars label { font-size: 7.5px; letter-spacing: 3px; color: #56689a; text-align: center; margin-top: 2px; }
+  .opts { position: absolute; left: 0; right: 0; bottom: 18px; display: flex; justify-content: center; gap: 10px; }
+  .opt { font-size: 8px; letter-spacing: 2px; font-weight: 700; color: #7c86a8; background: rgba(255,255,255,.55); border: 1px solid rgba(120,130,180,.25); border-radius: 11px; padding: 5px 11px; }
+  .opt b { color: #1f6bff; }
+</style></head><body>
+<div class="ttl">Max A-Type and Max G-Bus - from the same family, each with its own character<span>Shared with Max Comp / Max Glow: the bar, the spaced title, the display on top, the glowing rings, the chips. Each its own: A-Type a warm pearl deck, a mode row of glass lamps and four band faders; G-Bus a dark graphite deck, an arc meter beside the history, stepped knobs.</span></div>
+<div>
+  <div class="cap">Max A-Type - Excite, Amount 100 %, Mix 24 %</div>
+  <div class="win">
+    <div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>A-Type EXCITE Stock HW Encode</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span></div>
+    <div class="top" id="t1">
+      <div class="title">M A X &nbsp; A - T Y P E</div>
+      <div class="sub" id="s1">MULTIBAND DYNAMIC ENHANCER · EXCITE</div>
+      <svg class="map" id="m1" width="720" height="196"></svg>
+      <div class="chars" id="c1"></div>
+      <div class="stat" style="top:84px"><b>+4.9</b><span>ENHANCEMENT dB</span><i>IN −14.2 · OUT −11.0</i></div>
+    </div>
+    <div class="deck" id="d1" style="background: radial-gradient(60% 80% at 45% 0%, rgba(255,255,255,.8), transparent 70%), repeating-linear-gradient(45deg, rgba(170,120,90,.035) 0 1px, transparent 1px 3px), linear-gradient(#f4ede6,#e6dbd1)"><div class="opts" id="o1"></div></div>
+  </div>
+  <div class="note"><b>1</b> Its own: a warm pearl deck (the hardware's brushed steel in the family's soft light), the modes as five small glass lamps - the lit one glows in its colour, and the whole window takes it on. <b>2</b> The display: what each band adds right now and the total curve; the crossovers are the dots to drag. <b>3</b> Four band faders on the deck, each with a lamp lit by what its band adds; the rest of the back panel as chips.</div>
+</div>
+<div>
+  <div class="cap">Max G-Bus - Drum Bus, 4:1</div>
+  <div class="win">
+    <div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>Drum Bus</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span></div>
+    <div class="top" id="t2">
+      <div class="title">M A X &nbsp; G - B U S</div>
+      <div class="sub" id="s2">STEREO BUS COMPRESSOR</div>
+      <svg class="map" id="m2" width="720" height="196"></svg>
+      <div class="chars" id="c2"></div>
+      <svg style="position:absolute;right:14px;top:58px" width="150" height="120" viewBox="0 0 150 120">
+        <defs><linearGradient id="arcg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#00c853"/><stop offset="1" stop-color="#b6ff3d"/></linearGradient></defs>
+        <path d="M18 100 A 60 60 0 0 1 132 100" fill="none" stroke="rgba(150,255,180,.10)" stroke-width="8" stroke-linecap="round"/>
+        <path d="M18 100 A 60 60 0 0 1 52 47" fill="none" stroke="url(#arcg)" stroke-width="8" stroke-linecap="round" style="filter:drop-shadow(0 0 6px #00c853)"/>
+        <g fill="#4d8a62" font-size="7.5" font-family="Inter" text-anchor="middle"><text x="12" y="114">0</text><text x="30" y="52">4</text><text x="75" y="30">10</text><text x="122" y="52">16</text><text x="140" y="114">20</text></g>
+        <text x="75" y="92" text-anchor="middle" fill="#fff" font-size="28" font-weight="200" font-family="Inter">−6.2</text>
+        <text x="75" y="108" text-anchor="middle" fill="#6aa882" font-size="7" letter-spacing="2.5" font-family="Inter">GR dB · OUT −8.6</text>
+      </svg>
+    </div>
+    <div class="deck" id="d2" style="background: radial-gradient(60% 90% at 50% 0%, rgba(80,255,150,.10), transparent 70%), repeating-linear-gradient(90deg, rgba(255,255,255,.018) 0 1px, transparent 1px 3px), linear-gradient(#24272b,#16181b)"><div class="opts" id="o2"></div></div>
+  </div>
+  <div class="note"><b>1</b> Its own: a dark graphite deck with graphite knobs - the console's mood - in the family's green glow; the dots around the side knobs show their steps. <b>2</b> The display: the bus level, what goes out, the gain reduction from the top, and an arc meter beside it in place of the plain number. <b>3</b> RATIO in the left column; ATTACK and RELEASE as chips with the measured steps; IN as the round key.</div>
+</div>
+<script>
+const NS='http://www.w3.org/2000/svg';
+function paintTop(tid, deep, mid){ document.getElementById(tid).style.background=`radial-gradient(120% 140% at 50% 120%, ${deep} 0%, ${mid} 45%, #05050c 100%)`; }
+function pills(cid, names, on, acc, glow, label){ const c=document.getElementById(cid); names.forEach((n,i)=>{ const p=document.createElement('span'); p.className='pill'+(i===on?' on':''); p.textContent=n; if(i===on){p.style.borderColor=acc;p.style.background=`rgba(${glow},.28)`;p.style.boxShadow=`0 0 14px rgba(${glow},.6)`;} c.appendChild(p);}); const l=document.createElement('label'); l.textContent=label; c.appendChild(l); }
+function svgEl(svg,n,at){ const e=document.createElementNS(NS,n); for(const k in at) e.setAttribute(k,at[k]); svg.appendChild(e); return e; }
+function chips(oid, items, acc){ const o=document.getElementById(oid); items.forEach(([a,b])=>{ const s=document.createElement('span'); s.className='opt'; s.innerHTML=`${a} <b style="color:${acc}">${b}</b>`; o.appendChild(s);}); }
+function deck(id, acc, glow, ks, keys){
+  const d=document.getElementById(id);
+  ks.forEach(k=>{ const ring=document.createElement('div'); ring.className='ring'; const R=k.r+9; ring.style.left=(k.x-R)+'px'; ring.style.top=(k.y-R)+'px'; ring.style.width=ring.style.height=2*R+'px';
+    const span=270*k.f; ring.style.background=`conic-gradient(from 225deg, ${acc} 0deg ${span}deg, rgba(120,130,180,.18) ${span}deg 270deg, transparent 270deg)`;
+    ring.style.mask=ring.style.webkitMask=`radial-gradient(circle, transparent ${R-3.5}px, #000 ${R-3}px)`; ring.style.filter=`drop-shadow(0 0 4px ${acc})`; d.appendChild(ring);
+    const kn=document.createElement('div'); kn.className='knob'; kn.style.left=(k.x-k.r)+'px'; kn.style.top=(k.y-k.r)+'px'; kn.style.width=kn.style.height=2*k.r+'px';
+    kn.innerHTML=`<div class="val"><b style="font-size:${k.fs}px">${k.t}</b><span>${k.name}<br>${k.unit}</span></div>`;
+    const a=(-135+270*k.f)*Math.PI/180; const p=document.createElement('div');
+    p.style.cssText=`position:absolute;width:3px;height:${k.r*0.15}px;border-radius:2px;background:${acc};left:${k.r-1.5+Math.sin(a)*k.r*0.8}px;top:${k.r-k.r*0.075-Math.cos(a)*k.r*0.8}px;transform:rotate(${a}rad);box-shadow:0 0 6px ${acc}`; kn.appendChild(p); d.appendChild(kn);
+    for(const [txt,dx] of [[k.lo,-k.r-6],[k.hi,k.r-10]]){ const s=document.createElement('div'); s.className='scale'; s.textContent=txt; s.style.left=(k.x+dx)+'px'; s.style.top=(k.y+k.r+4)+'px'; d.appendChild(s);} });
+  keys.forEach(([x,on,g,label])=>{ const b=document.createElement('div'); b.className='rk'+(on?' on':''); b.style.left=(x-20)+'px'; b.style.top='140px'; b.innerHTML=g; b.style.setProperty('--acc',acc); b.style.setProperty('--g',glow); d.appendChild(b);
+    const l=document.createElement('div'); l.className='small'; l.textContent=label; l.style.left=(x-45)+'px'; l.style.top='120px'; d.appendChild(l); });
+}
+// ---- A-Type
+{ const acc='#ff5a1f', glow='255,90,31';
+  paintTop('t1','#3a160a','#1c0a05');
+  { const c=document.getElementById('c1'); const M=[['EXCITE','#ff5a1f'],['EXPAND','#17c24a'],['AIR','#1f9bff'],['CRUSH','#ff2d8a'],['GATED','#9b3dff']];
+    M.forEach(([n,col],i)=>{ const p=document.createElement('div'); const on=i===0;
+      p.style.cssText=`display:flex;align-items:center;gap:8px;font-size:8.5px;font-weight:700;letter-spacing:2px;color:${on?'#fff':'#8a6a5c'}`;
+      p.innerHTML=`<span style="width:16px;height:16px;border-radius:4px;background:radial-gradient(circle at 40% 35%, ${on?'#fff':col} 0%, ${col} 45%, rgba(0,0,0,.6) 100%);opacity:${on?1:.35};box-shadow:${on?`0 0 12px ${col}, 0 0 2px #fff inset`:'none'}"></span>${n}`;
+      c.appendChild(p); });
+    const l=document.createElement('label'); l.textContent='MODE'; l.style.cssText='text-align:left;color:#8a6a5c;margin-top:4px'; c.appendChild(l); }
+  const svg=document.getElementById('m1');
+  const x0=150,x1=540,yTop=62,yBot=180, defs=svgEl(svg,'defs',{});
+  const cols=[['#ff3d6e','255,61,110'],['#ff5a1f','255,90,31'],['#7c4dff','124,77,255'],['#00c8ff','0,200,255']];
+  defs.innerHTML=cols.map((c,i)=>`<linearGradient id="b${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(${c[1]},.55)"/><stop offset="1" stop-color="rgba(${c[1]},.02)"/></linearGradient>`).join('');
+  [0,3,6].forEach(db=>{ const y=yBot-(yBot-yTop)*db/7; svgEl(svg,'line',{x1:x0,x2:x1,y1:y,y2:y,stroke:'rgba(255,190,160,.08)'}); const t=svgEl(svg,'text',{x:x0-6,y:y+3,'text-anchor':'end',fill:'#9a6a58','font-size':8,'font-family':'Inter'}); t.textContent=db?('+'+db):'0'; });
+  const X=f=>x0+(x1-x0)*f, Y=db=>yBot-(yBot-yTop)*db/7;
+  const band=(i,c,h)=>{ let d=`M ${X(c-0.2)} ${yBot}`; for(let k=0;k<=40;k++){ const f=c-0.2+0.4*k/40; const v=h*Math.exp(-Math.pow((f-c)/0.11,2)); d+=` L ${X(Math.max(0,Math.min(1,f)))} ${Y(v)}`;} d+=` L ${X(Math.min(1,c+0.2))} ${yBot} Z`; svgEl(svg,'path',{d,fill:`url(#b${i})`}); };
+  band(0,0.1,3.1); band(1,0.4,4.2); band(2,0.7,2.6); band(3,0.93,4.9);
+  let tot=`M ${X(0)} ${Y(2.6)}`; for(let k=1;k<=60;k++){ const f=k/60; const v=3.1*Math.exp(-Math.pow((f-0.1)/0.13,2))+4.2*Math.exp(-Math.pow((f-0.4)/0.15,2))+2.6*Math.exp(-Math.pow((f-0.7)/0.13,2))+4.9*Math.exp(-Math.pow((f-0.95)/0.13,2)); tot+=` L ${X(f)} ${Y(v)}`; }
+  svgEl(svg,'path',{d:tot,fill:'none',stroke:'rgba(255,240,232,.9)','stroke-width':1.4});
+  [[0.25,cols[0][0]],[0.56,cols[1][0]],[0.83,cols[2][0]]].forEach(([f,c])=>{ svgEl(svg,'line',{x1:X(f),x2:X(f),y1:yTop-4,y2:yBot,stroke:c,'stroke-dasharray':'3 4','stroke-opacity':.7}); svgEl(svg,'circle',{cx:X(f),cy:yBot,r:4.5,fill:c}); });
+  [['LO',0.1],['LO-MID',0.4],['HI-MID',0.7],['HI',0.95]].forEach(([n,f])=>{ const t=svgEl(svg,'text',{x:X(f),y:yBot+12,'text-anchor':'middle',fill:'#9a6a58','font-size':7.5,'font-family':'Inter','letter-spacing':2,'font-weight':600}); t.textContent=n; });
+  deck('d1',acc,glow,[ {x:180,y:100,r:40,name:'OUTPUT',unit:'dB',f:0.515,t:'+0.6',lo:'−20',hi:'+20',fs:22},
+                       {x:318,y:94,r:64,name:'AMOUNT',unit:'%',f:1.0,t:'100',lo:'0',hi:'100',fs:40},
+                       {x:456,y:100,r:40,name:'MIX',unit:'%',f:0.24,t:'24',lo:'dry',hi:'wet',fs:22} ],
+       [[54,true,'⏻','POWER']]);
+  // four band faders (the band gains), each in its band's colour, a lamp on top lit by what the band adds now
+  { const d=document.getElementById('d1'); const bands=[['LO','#ff3d6e',1.0,0.6],['LO-MID','#ff5a1f',1.0,0.85],['HI-MID','#7c4dff',0.82,0.5],['HI','#00c8ff',1.0,1.0]];
+    bands.forEach(([n,c,v,lit],i)=>{ const x=548+i*40;
+      const tr=document.createElement('div'); tr.style.cssText=`position:absolute;left:${x-3}px;top:42px;width:6px;height:96px;border-radius:3px;background:#d8cdc3;box-shadow:inset 0 1px 2px rgba(0,0,0,.18)`; d.appendChild(tr);
+      const fill=document.createElement('div'); fill.style.cssText=`position:absolute;left:${x-3}px;top:${42+96*(1-v)}px;width:6px;height:${96*v}px;border-radius:3px;background:${c};box-shadow:0 0 8px ${c}`; d.appendChild(fill);
+      const cap=document.createElement('div'); cap.style.cssText=`position:absolute;left:${x-11}px;top:${42+96*(1-v)-6}px;width:22px;height:12px;border-radius:4px;background:linear-gradient(#fff,#e9e2da);box-shadow:0 3px 6px rgba(90,60,40,.3)`; d.appendChild(cap);
+      const lamp=document.createElement('div'); lamp.style.cssText=`position:absolute;left:${x-4}px;top:24px;width:8px;height:8px;border-radius:50%;background:${c};opacity:${0.35+0.65*lit};box-shadow:0 0 ${10*lit}px ${c}`; d.appendChild(lamp);
+      const l=document.createElement('div'); l.className='small'; l.style.cssText+=`;left:${x-20}px;top:146px;width:40px;font-size:6.5px;letter-spacing:1px;color:#9a8270`; l.textContent=n; d.appendChild(l); });
+    const l=document.createElement('div'); l.className='small'; l.style.cssText+=';left:563px;top:6px;width:120px;color:#9a8270'; l.textContent='BANDS'; d.appendChild(l); }
+  chips('o1',[['RATIO','LIMIT'],['KNEE','0.0'],['RELEASE','0.0'],['SC','OFF'],['HEADROOM','16 dBu'],['LINK','ON']],acc);
+}
+// ---- G-Bus
+{ const acc='#00c853', glow='0,200,83';
+  paintTop('t2','#063a1d','#03190d');
+  pills('c2',['2 : 1','4 : 1','10 : 1'],1,acc,glow,'RATIO');
+  const svg=document.getElementById('m2'); const x0=150,x1=520,yTop=62,yBot=180; const dbY=db=>yTop+(yBot-yTop)*(-db/60);
+  const defs=svgEl(svg,'defs',{}); defs.innerHTML=`<linearGradient id="gin2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(216,245,226,.5)"/><stop offset="1" stop-color="rgba(216,245,226,.04)"/></linearGradient><linearGradient id="ggr2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(${glow},.95)"/><stop offset="1" stop-color="rgba(${glow},.25)"/></linearGradient>`;
+  for(const db of [0,-20,-40]){ svgEl(svg,'line',{x1:x0,x2:x1,y1:dbY(db),y2:dbY(db),stroke:'rgba(150,255,180,.08)'}); const t=svgEl(svg,'text',{x:x0-6,y:dbY(db)+3,'text-anchor':'end',fill:'#4d8a62','font-size':8,'font-family':'Inter'}); t.textContent=db===0?'0':'−'+(-db); }
+  let rnd=5; const r=()=>(rnd=(rnd*9301+49297)%233280)/233280; const N=185, lin=[], gr=[], out=[], thr=-12;
+  for(let i=0;i<=N;i++){ const f=i/N, beat=(f*16)%1; let db=-8-18*beat+3*(r()-.5); lin.push(db); }
+  let g0=0; for(let i=0;i<=N;i++){ const over=Math.max(0,lin[i]-thr)*0.75; g0=over>g0?g0+(over-g0)*0.6:g0+(over-g0)*0.12; gr.push(g0); out.push(lin[i]-g0+3.1); }
+  const X=i=>x0+i*2; let d=`M ${X(0)} ${yBot}`; lin.forEach((v,i)=>d+=` L ${X(i)} ${dbY(v)}`); d+=` L ${X(N)} ${yBot} Z`; svgEl(svg,'path',{d,fill:'url(#gin2)'});
+  let o=`M ${X(0)} ${dbY(out[0])}`; out.forEach((v,i)=>o+=` L ${X(i)} ${dbY(Math.max(-60,v))}`); svgEl(svg,'path',{d:o,fill:'none',stroke:'rgba(240,255,245,.85)','stroke-width':1});
+  let gg=`M ${X(0)} ${yTop-6}`; gr.forEach((v,i)=>gg+=` L ${X(i)} ${yTop-6+v*3.2}`); gg+=` L ${X(N)} ${yTop-6} Z`; svgEl(svg,'path',{d:gg,fill:'url(#ggr2)'});
+  svgEl(svg,'line',{x1:x0,x2:x1,y1:dbY(thr),y2:dbY(thr),stroke:acc,'stroke-dasharray':'4 4'}); const t=svgEl(svg,'text',{x:x1+10,y:dbY(thr)+3,fill:acc,'font-size':7.5,'font-family':'Inter','letter-spacing':2,'font-weight':600}); t.textContent='THR −10';
+  deck('d2',acc,glow,[ {x:205,y:100,r:42,name:'MAKE-UP',unit:'dB',f:0.5,t:'+7.5',lo:'0',hi:'+15',fs:24},
+                       {x:360,y:96,r:64,name:'THRESHOLD',unit:'dB',f:0.17,t:'−10',lo:'−15',hi:'+15',fs:40},
+                       {x:515,y:100,r:42,name:'FADE RATE',unit:'s',f:0.4,t:'24.8',lo:'1',hi:'60',fs:24} ],
+       [[54,true,'⏻','POWER'],[666,true,'<span style="font-size:10px;letter-spacing:1px">IN</span>','IN']]);
+  chips('o2',[['ATTACK','3 ms'],['RELEASE','AUTO'],['AUTO FADE','OFF']],acc);
+  document.querySelectorAll('#o2 .opt').forEach(o=>{ o.style.background='rgba(255,255,255,.05)'; o.style.borderColor='rgba(120,255,170,.18)'; o.style.color='#8fb39b'; });
+  document.querySelectorAll('#d2 .knob').forEach(k=>{ k.style.background='radial-gradient(circle at 38% 30%, #4a4e55 0%, #2c2f34 55%, #1b1d21 100%)'; k.style.boxShadow='0 18px 30px rgba(0,0,0,.55), 0 4px 8px rgba(0,0,0,.4), inset 0 2px 1px rgba(255,255,255,.12), inset 0 -6px 14px rgba(0,0,0,.4)'; });
+  document.querySelectorAll('#d2 .knob .val').forEach(v=>v.style.color='#eaf5ee');
+  document.querySelectorAll('#d2 .knob .val span').forEach(v=>v.style.color='#7fa58e');
+  document.querySelectorAll('#d2 .scale, #d2 .small').forEach(v=>v.style.color='#6f8f7b');
+  document.querySelectorAll('#d2 .rk').forEach(v=>{ v.style.background='radial-gradient(circle at 40% 30%, #3a3e44, #1f2125)'; });
+  // stepped dots around the side knobs (the measured steps)
+  { const d=document.getElementById('d2'); [[205,100,42,12],[515,100,42,8]].forEach(([cx,cy,r,n])=>{ for(let i=0;i<n;i++){ const a=(-135+270*i/(n-1))*Math.PI/180; const dot=document.createElement('div'); dot.style.cssText=`position:absolute;width:3px;height:3px;border-radius:50%;background:#5d7d69;left:${cx+Math.sin(a)*(r+17)-1.5}px;top:${cy-Math.cos(a)*(r+17)-1.5}px`; d.appendChild(dot);} }); }
+}
+</script></body></html>
