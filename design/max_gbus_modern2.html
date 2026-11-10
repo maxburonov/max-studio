@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #1b1c1f; font-family: Inter, "Helvetica Neue", Arial, sans-serif; color: #e9e9ec; padding: 36px; width: 1640px; }
+  h1 { font-size: 19px; font-weight: 800; } .sub { font-size: 12.5px; color: #9a9aa4; margin: 4px 0 22px; }
+  .row { display: flex; gap: 34px; align-items: flex-start; }
+  .cap { font-size: 12px; color: #c9c9cf; font-weight: 600; margin: 0 0 8px 4px; }
+  .note { background: #fff; color: #141418; border-radius: 10px; padding: 10px 12px; font-size: 11.5px; line-height: 1.45; font-weight: 600; margin-top: 12px; }
+  .note b { color: #e0249f; }
+  .win { border-radius: 12px; overflow: hidden; box-shadow: 0 30px 70px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.05); }
+  .bar { height: 34px; background: #121316; display: flex; align-items: center; gap: 10px; padding: 0 12px; color: #c9cad0; font-size: 11px; border-bottom: 1px solid #000; }
+  .lamp { width: 9px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ff8c95, #ff1a2e 55%, #8a0010); box-shadow: 0 0 8px #ff1a2e; }
+  .preset { background: #1d1e22; border-radius: 4px; padding: 5px 10px; width: 200px; display: flex; justify-content: space-between; }
+  .ab { display: flex; gap: 3px; } .ab span { padding: 4px 7px; border-radius: 3px; background: #1d1e22; font-weight: 700; } .ab .on { background: #34353d; color: #fff; }
+  .dim { color: #85868e; }
+</style></head>
+<body>
+<h1>Max G-Bus - more modern still (mockup C and D)</h1>
+<div class="sub">Still a console, one step further: C - black anodised, the VU backlit behind glass, a small screen with the curve and the live point, white LED rings; D - a deep graphite strip, the needle turned into a glowing arc, the knobs with coloured rings and caps, IN as a lit bar.</div>
+<div class="row">
+<div><div class="cap">C - black anodised, backlit VU, curve screen</div>
+<div class="win" style="width:1060px"><div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>Drum Bus</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span></div>
+<svg id="pc" width="1060" height="400" viewBox="0 0 1060 400"></svg></div>
+<div class="note"><b>1</b> The VU glows from behind its glass (a warm backlight), the needle stays. <b>2</b> A small screen beside it: the compressor's curve with the live point and the gain reduction history under it. <b>3</b> Black anodised panel, white LED rings and white type, the knobs dark with a bright line.</div></div>
+</div>
+<div class="row" style="margin-top:30px">
+<div><div class="cap">D - graphite, an arc meter, coloured rings</div>
+<div class="win" style="width:1060px"><div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>Drum Bus</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span></div>
+<svg id="pd" width="1060" height="400" viewBox="0 0 1060 400"></svg></div>
+<div class="note"><b>1</b> The needle becomes a glowing arc with the number in it; the history runs under it. <b>2</b> Each control its own colour ring (Threshold cyan, Make-up green, Ratio violet, Attack / Release white steps); the knob caps brushed. <b>3</b> IN a long lit bar, AUTO FADE beside it with its rate.</div></div>
+</div>
+<script>
+const NS='http://www.w3.org/2000/svg';
+function E(svg,n,a,txt){ const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); if(txt!==undefined) e.textContent=txt; svg.appendChild(e); return e; }
+function defs(svg){ const d=E(svg,'defs',{}); d.innerHTML=`
+ <linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4c51"/><stop offset="1" stop-color="#36383c"/></linearGradient>
+ <linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#141517"/><stop offset="1" stop-color="#0a0a0b"/></linearGradient>
+ <radialGradient id="knob" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="#9ea2a8"/><stop offset=".5" stop-color="#6c7076"/><stop offset="1" stop-color="#3a3d41"/></radialGradient>
+ <radialGradient id="cap" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#c4c7cc"/><stop offset="1" stop-color="#7d8187"/></radialGradient>
+ <filter id="sh" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur in="SourceAlpha" stdDeviation="5"/><feOffset dx="3" dy="7"/><feComponentTransfer><feFuncA type="linear" slope=".55"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ <filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ <filter id="noise"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .06 0"/></filter>
+ <radialGradient id="inlit" cx=".5" cy=".45" r=".6"><stop offset="0" stop-color="#fff6dc"/><stop offset=".6" stop-color="#f1dfae"/><stop offset="1" stop-color="#c9b27a"/></radialGradient>`; }
+function panel(svg,w,h){ E(svg,'rect',{width:w,height:h,fill:'url(#panel)'}); E(svg,'rect',{width:w,height:h,filter:'url(#noise)',opacity:1}); E(svg,'rect',{x:0,y:0,width:w,height:2,fill:'rgba(255,255,255,.08)'}); }
+// a knob with an LED ring: f 0..1; steps: number of steps (0 = continuous); labels
+function knob(svg,cx,cy,R,f,label,value,steps,scale){
+  const n=21, a0=-135, a1=135;
+  for(let i=0;i<n;i++){ const t=i/(n-1); const a=(a0+(a1-a0)*t)*Math.PI/180; const x=cx+Math.sin(a)*(R+14), y=cy-Math.cos(a)*(R+14);
+    let lit=t<=f+1e-6; if(steps){ const near=Math.abs(t*(steps-1)-Math.round(t*(steps-1)))<0.03; if(!near) continue; lit=Math.round(t*(steps-1))===Math.round(f*(steps-1)); }
+    E(svg,'circle',{cx:x,cy:y,r:steps?2.6:2.1,fill:lit?'#fff3d6':'#2a2b2e',filter:lit?'url(#glow)':'',opacity:lit?1:.9}); }
+  if(scale){ scale.forEach(([t,txt])=>{ const a=(a0+(a1-a0)*t)*Math.PI/180; E(svg,'text',{x:cx+Math.sin(a)*(R+27),y:cy-Math.cos(a)*(R+27)+3,'text-anchor':'middle','font-size':8.5,fill:'#c5c7cc','font-weight':600},txt); }); }
+  const g=E(svg,'g',{filter:'url(#sh)'}); E(g,'circle',{cx,cy,r:R,fill:'#1a1b1d'});
+  for(let k=0;k<48;k++){ const a=k*7.5*Math.PI/180; E(g,'line',{x1:cx+Math.cos(a)*(R-1),y1:cy+Math.sin(a)*(R-1),x2:cx+Math.cos(a)*(R-5),y2:cy+Math.sin(a)*(R-5),stroke:'#3a3c40','stroke-width':1.6}); }
+  E(g,'circle',{cx,cy,r:R-6,fill:'url(#knob)'}); E(g,'circle',{cx,cy,r:R*0.42,fill:'url(#cap)',stroke:'rgba(0,0,0,.35)'});
+  const a=(a0+(a1-a0)*f)*Math.PI/180; E(svg,'line',{x1:cx+Math.sin(a)*R*0.2,y1:cy-Math.cos(a)*R*0.2,x2:cx+Math.sin(a)*(R-8),y2:cy-Math.cos(a)*(R-8),stroke:'#fff','stroke-width':2.4,'stroke-linecap':'round'});
+  E(svg,'text',{x:cx,y:cy+R+40,'text-anchor':'middle','font-size':9.5,'letter-spacing':1.8,'font-weight':800,fill:'#e9e9ec'},label);
+  const vb=E(svg,'rect',{x:cx-30,y:cy+R+46,width:60,height:17,rx:4,fill:'#16171a',stroke:'rgba(255,255,255,.06)'});
+  E(svg,'text',{x:cx,y:cy+R+58,'text-anchor':'middle','font-size':10.5,'font-weight':700,fill:'#fff3d6','font-family':'Menlo, monospace'},value);
+}
+function vu(svg,x,y,w,h){
+  E(svg,'rect',{x:x-8,y:y-8,width:w+16,height:h+16,rx:10,fill:'#202124',filter:'url(#sh)'});
+  E(svg,'rect',{x,y,width:w,height:h,rx:6,fill:'url(#face)'});
+  const cx=x+w/2, cy=y+h*0.92, R=h*0.70;
+  const marks=[[0,'0'],[.2,'4'],[.4,'8'],[.6,'12'],[.8,'16'],[1,'20']];
+  for(let i=0;i<=20;i++){ const t=i/20, a=(-50+100*t)*Math.PI/180; const r1=R, r2=R-(i%4===0?12:6); E(svg,'line',{x1:cx+Math.sin(a)*r1,y1:cy-Math.cos(a)*r1,x2:cx+Math.sin(a)*r2,y2:cy-Math.cos(a)*r2,stroke:t>0.6?'#ff5040':'#e8e8ea','stroke-width':i%4===0?1.6:1}); }
+  marks.forEach(([t,s])=>{ const a=(-50+100*t)*Math.PI/180; E(svg,'text',{x:cx+Math.sin(a)*(R+12),y:cy-Math.cos(a)*(R+12)+3,'text-anchor':'middle','font-size':10,fill:'#e8e8ea','font-weight':600},s); });
+  E(svg,'text',{x:cx,y:y+16,'text-anchor':'middle','font-size':7.5,'letter-spacing':2.2,fill:'#8d8f95','font-weight':700},'COMPRESSION dB');
+  const t=6.2/20, a=(-50+100*t)*Math.PI/180;
+  E(svg,'line',{x1:cx,y1:cy,x2:cx+Math.sin(a)*(R-4),y2:cy-Math.cos(a)*(R-4),stroke:'#ffffff','stroke-width':1.6});
+  E(svg,'circle',{cx,cy,r:5,fill:'#3a3c40'});
+  // readout + history
+  E(svg,'rect',{x:x+10,y:y+h-30,width:62,height:20,rx:4,fill:'#000',stroke:'rgba(255,80,64,.35)'});
+  E(svg,'text',{x:x+41,y:y+h-16,'text-anchor':'middle','font-size':12,'font-weight':700,fill:'#ff6a55','font-family':'Menlo, monospace',filter:'url(#glow)'},'-6.2');
+  const hx=x+w-110, hy=y+h-30; E(svg,'rect',{x:hx,y:hy,width:100,height:20,rx:4,fill:'#000'});
+  let rnd=3; const r=()=>(rnd=(rnd*9301+49297)%233280)/233280; let d=`M ${hx} ${hy}`; for(let i=0;i<=50;i++){ const v=((i*0.32)%1)<0.4?6+3*r():1+2*r(); d+=` L ${hx+i*2} ${hy+v*1.6}`; } d+=` L ${hx+100} ${hy} Z`;
+  E(svg,'path',{d,fill:'rgba(255,90,64,.75)'});
+}
+function key(svg,x,y,s,text,lit){
+  E(svg,'rect',{x:x-6,y:y-6,width:s+12,height:s+12,rx:8,fill:'#1d1e21',filter:'url(#sh)'});
+  E(svg,'rect',{x,y,width:s,height:s,rx:5,fill:lit?'url(#inlit)':'#5d6066'});
+  if(lit) E(svg,'rect',{x:x-10,y:y-10,width:s+20,height:s+20,rx:12,fill:'none',stroke:'rgba(255,230,170,.25)','stroke-width':8,filter:'url(#glow)'});
+  text.split('\n').forEach((t,i,arr)=>E(svg,'text',{x:x+s/2,y:y+s/2+4+(i-(arr.length-1)/2)*12,'text-anchor':'middle','font-size':10,'letter-spacing':1.5,'font-weight':800,fill:lit?'#5a4a22':'#e9e9ec'},t));
+}
+function brand(svg,cx,y,w){ E(svg,'text',{x:cx,y,'text-anchor':'middle','font-size':21,'font-weight':300,'letter-spacing':7,fill:'#f2f2f4'},'MAX STUDIO'); E(svg,'text',{x:cx,y:y+16,'text-anchor':'middle','font-size':8,'letter-spacing':3,'font-weight':700,fill:'#a9abb1'},'G-BUS SERIES · STEREO COMPRESSOR'); }
+const steps={att:['.1','.3','1','3','10','30'],rel:['.1','.3','.6','1.2','A'],rat:['2','4','10']};
+const sc=(arr)=>arr.map((s,i)=>[i/(arr.length-1),s]);
+
+function knobC(svg,cx,cy,R,f,label,value,steps,scale,col){
+  const n=31,a0=-135,a1=135;
+  for(let i=0;i<n;i++){ const t=i/(n-1); let lit=t<=f+1e-6; if(steps){ const near=Math.abs(t*(steps-1)-Math.round(t*(steps-1)))<0.02; if(!near) continue; lit=Math.round(t*(steps-1))===Math.round(f*(steps-1)); }
+    const a=(a0+(a1-a0)*t)*Math.PI/180; E(svg,'line',{x1:cx+Math.sin(a)*(R+10)+0.3,y1:cy-Math.cos(a)*(R+10)+0.3,x2:cx+Math.sin(a)*(R+17),y2:cy-Math.cos(a)*(R+17),stroke:lit?col:'#26272b','stroke-width':steps?3.2:2.4,'stroke-linecap':'round',filter:lit?'url(#glow)':''}); }
+  if(scale) scale.forEach(([t,txt])=>{ const a=(a0+(a1-a0)*t)*Math.PI/180; E(svg,'text',{x:cx+Math.sin(a)*(R+30),y:cy-Math.cos(a)*(R+30)+3,'text-anchor':'middle','font-size':8.5,fill:'#8d8f95','font-weight':600},txt); });
+  const g=E(svg,'g',{filter:'url(#sh)'}); E(g,'circle',{cx,cy,r:R,fill:'#0c0c0e'}); E(g,'circle',{cx,cy,r:R-3,fill:'url(#dk)'}); E(g,'circle',{cx,cy,r:R*0.55,fill:'url(#brushed)'});
+  const a=(a0+(a1-a0)*f)*Math.PI/180; E(svg,'line',{x1:cx+Math.sin(a)*R*0.58+0.3,y1:cy-Math.cos(a)*R*0.58+0.3,x2:cx+Math.sin(a)*(R-6),y2:cy-Math.cos(a)*(R-6),stroke:col,'stroke-width':3,'stroke-linecap':'round',filter:'url(#glow)'});
+  E(svg,'text',{x:cx,y:cy+R+38,'text-anchor':'middle','font-size':9.5,'letter-spacing':2,'font-weight':800,fill:'#f2f2f4'},label);
+  E(svg,'text',{x:cx,y:cy+R+54,'text-anchor':'middle','font-size':11,'font-weight':700,fill:col,'font-family':'Menlo, monospace'},value);
+}
+function moreDefs(svg){ const d=svg.querySelector('defs'); d.innerHTML+=`
+ <radialGradient id="dk" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#55585e"/><stop offset="1" stop-color="#1c1d20"/></radialGradient>
+ <radialGradient id="brushed" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#e3e5e8"/><stop offset=".6" stop-color="#9a9da3"/><stop offset="1" stop-color="#5d6066"/></radialGradient>
+ <linearGradient id="black" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d1e21"/><stop offset="1" stop-color="#101113"/></linearGradient>
+ <linearGradient id="graph" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c2f34"/><stop offset="1" stop-color="#1a1c20"/></linearGradient>
+ <radialGradient id="back" cx=".5" cy=".9" r=".9"><stop offset="0" stop-color="#ffe9b8"/><stop offset=".55" stop-color="#e9c779"/><stop offset="1" stop-color="#7a5a22"/></radialGradient>
+ <linearGradient id="arc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#00c8ff"/><stop offset=".6" stop-color="#7c4dff"/><stop offset="1" stop-color="#ff3d6e"/></linearGradient>`; }
+// ---- C
+{ const s=document.getElementById('pc'); defs(s); moreDefs(s); E(s,'rect',{width:1060,height:400,fill:'url(#black)'}); E(s,'rect',{width:1060,height:400,filter:'url(#noise)'});
+  // backlit VU
+  E(s,'rect',{x:22,y:26,width:330,height:200,rx:12,fill:'#050506',filter:'url(#sh)'});
+  E(s,'rect',{x:32,y:36,width:310,height:180,rx:7,fill:'url(#back)'});
+  const cx=187,cy=200,R=130; for(let i=0;i<=20;i++){ const t=i/20,a=(-50+100*t)*Math.PI/180; E(s,'line',{x1:cx+Math.sin(a)*R,y1:cy-Math.cos(a)*R,x2:cx+Math.sin(a)*(R-(i%4===0?14:7)),y2:cy-Math.cos(a)*(R-(i%4===0?14:7)),stroke:t>0.6?'#b0241a':'#2a1d0a','stroke-width':i%4===0?1.8:1.1}); }
+  [[0,'0'],[.2,'4'],[.4,'8'],[.6,'12'],[.8,'16'],[1,'20']].forEach(([t,x])=>{ const a=(-50+100*t)*Math.PI/180; E(s,'text',{x:cx+Math.sin(a)*(R+12),y:cy-Math.cos(a)*(R+12)+4,'text-anchor':'middle','font-size':11,fill:'#2a1d0a','font-weight':700},x); });
+  E(s,'text',{x:cx,y:130,'text-anchor':'middle','font-size':8,'letter-spacing':2.5,fill:'#5a4318','font-weight':800},'COMPRESSION dB');
+  const t=6.2/20,a=(-50+100*t)*Math.PI/180; E(s,'line',{x1:cx,y1:cy,x2:cx+Math.sin(a)*(R-4),y2:cy-Math.cos(a)*(R-4),stroke:'#1a1206','stroke-width':1.8}); E(s,'circle',{cx,cy,r:6,fill:'#1a1206'});
+  E(s,'rect',{x:32,y:36,width:310,height:70,rx:7,fill:'rgba(255,255,255,.18)'});
+  // curve screen
+  E(s,'rect',{x:22,y:244,width:330,height:132,rx:10,fill:'#050506'});
+  E(s,'rect',{x:30,y:252,width:150,height:116,rx:5,fill:'#0b0c0e',stroke:'rgba(255,255,255,.06)'});
+  E(s,'line',{x1:30,y1:368,x2:180,y2:252,stroke:'#26272b','stroke-dasharray':'3 3'}); E(s,'path',{d:'M30 368 L 112 305 C 125 297 140 292 180 284',fill:'none',stroke:'#fff','stroke-width':2,filter:'url(#glow)'}); E(s,'circle',{cx:146,cy:291,r:4,fill:'#ff5a40',filter:'url(#glow)'});
+  E(s,'text',{x:36,y:265,'font-size':7.5,'letter-spacing':2,fill:'#8d8f95','font-weight':700},'CURVE 4:1');
+  E(s,'rect',{x:188,y:252,width:156,height:116,rx:5,fill:'#0b0c0e',stroke:'rgba(255,255,255,.06)'});
+  let rnd=7; const r=()=>(rnd=(rnd*9301+49297)%233280)/233280; let d='M188 252'; for(let i=0;i<=52;i++){ const v=((i*0.3)%1)<0.45?40+20*r():8+8*r(); d+=` L ${188+i*3} ${252+v}`; } d+=' L 344 252 Z'; E(s,'path',{d,fill:'rgba(255,90,64,.7)'});
+  E(s,'text',{x:266,y:352,'text-anchor':'middle','font-size':22,'font-weight':300,fill:'#fff','font-family':'Inter'},'−6.2 dB');
+  E(s,'text',{x:520,y:46,'text-anchor':'middle','font-size':18,'font-weight':300,'letter-spacing':8,fill:'#f2f2f4'},'MAX STUDIO');
+  E(s,'text',{x:520,y:62,'text-anchor':'middle','font-size':7.5,'letter-spacing':3,'font-weight':700,fill:'#8d8f95'},'G-BUS SERIES · STEREO COMPRESSOR');
+  const W='#ffffff';
+  knobC(s,450,140,34,0.17,'THRESHOLD','-10.0 dB',0,[[0,'-15'],[.5,'0'],[1,'+15']],W);
+  knobC(s,600,140,34,0.5,'MAKE-UP','+7.5 dB',0,[[0,'0'],[1,'+15']],W);
+  knobC(s,750,140,34,0.5,'RATIO','4 : 1',3,sc(steps.rat),W);
+  knobC(s,525,290,28,0.6,'ATTACK','3 ms',6,sc(steps.att),W);
+  knobC(s,675,290,28,1.0,'RELEASE','AUTO',5,sc(steps.rel),W);
+  key(s,880,92,92,'IN',true); key(s,895,250,62,'AUTO\nFADE',false);
+  E(s,'text',{x:926,y:340,'text-anchor':'middle','font-size':8,'letter-spacing':2,fill:'#8d8f95','font-weight':700},'RATE 24.8 s');
+}
+// ---- D
+{ const s=document.getElementById('pd'); defs(s); moreDefs(s); E(s,'rect',{width:1060,height:400,fill:'url(#graph)'}); E(s,'rect',{width:1060,height:400,filter:'url(#noise)'});
+  E(s,'rect',{x:22,y:24,width:330,height:352,rx:14,fill:'#121316',filter:'url(#sh)'});
+  const cx=187,cy=200,R=118;
+  E(s,'path',{d:`M ${cx-R} ${cy} A ${R} ${R} 0 0 1 ${cx+R} ${cy}`,fill:'none',stroke:'#24252a','stroke-width':16,'stroke-linecap':'round'});
+  const t=6.2/20, ang=Math.PI*(1-t); E(s,'path',{d:`M ${cx-R} ${cy} A ${R} ${R} 0 0 1 ${cx+R*Math.cos(ang)} ${cy-R*Math.sin(ang)}`,fill:'none',stroke:'url(#arc)','stroke-width':16,'stroke-linecap':'round',filter:'url(#glow)'});
+  [[0,'0'],[.2,'4'],[.4,'8'],[.6,'12'],[.8,'16'],[1,'20']].forEach(([q,x])=>{ const a=Math.PI*(1-q); E(s,'text',{x:cx+(R+22)*Math.cos(a),y:cy-(R+22)*Math.sin(a)+4,'text-anchor':'middle','font-size':10,fill:'#8d8f95','font-weight':700},x); });
+  E(s,'text',{x:cx,y:cy-14,'text-anchor':'middle','font-size':46,'font-weight':200,fill:'#fff'},'−6.2'); E(s,'text',{x:cx,y:cy+8,'text-anchor':'middle','font-size':8,'letter-spacing':2.5,fill:'#8d8f95','font-weight':700},'dB COMPRESSION');
+  let rnd=9; const r=()=>(rnd=(rnd*9301+49297)%233280)/233280; let d=`M 40 240`; for(let i=0;i<=73;i++){ const v=((i*0.25)%1)<0.45?34+16*r():6+6*r(); d+=` L ${40+i*4} ${240+v}`; } d+=' L 332 240 Z'; E(s,'path',{d,fill:'url(#arc)',opacity:.65});
+  E(s,'text',{x:187,y:320,'text-anchor':'middle','font-size':18,'font-weight':300,'letter-spacing':8,fill:'#f2f2f4'},'MAX STUDIO');
+  E(s,'text',{x:187,y:338,'text-anchor':'middle','font-size':7.5,'letter-spacing':3,'font-weight':700,fill:'#8d8f95'},'G-BUS SERIES · STEREO COMPRESSOR');
+  knobC(s,450,130,36,0.17,'THRESHOLD','-10.0 dB',0,[[0,'-15'],[.5,'0'],[1,'+15']],'#00c8ff');
+  knobC(s,610,130,36,0.5,'MAKE-UP','+7.5 dB',0,[[0,'0'],[1,'+15']],'#00e676');
+  knobC(s,770,130,36,0.5,'RATIO','4 : 1',3,sc(steps.rat),'#a37bff');
+  knobC(s,530,286,28,0.6,'ATTACK','3 ms',6,sc(steps.att),'#ffffff');
+  knobC(s,690,286,28,1.0,'RELEASE','AUTO',5,sc(steps.rel),'#ffffff');
+  E(s,'rect',{x:870,y:80,width:160,height:46,rx:10,fill:'url(#inlit)',filter:'url(#sh)'}); E(s,'rect',{x:864,y:74,width:172,height:58,rx:13,fill:'none',stroke:'rgba(255,230,170,.3)','stroke-width':6,filter:'url(#glow)'});
+  E(s,'text',{x:950,y:108,'text-anchor':'middle','font-size':13,'letter-spacing':3,'font-weight':800,fill:'#5a4a22'},'IN');
+  E(s,'rect',{x:870,y:160,width:160,height:46,rx:10,fill:'#3a3d42',filter:'url(#sh)'}); E(s,'text',{x:950,y:188,'text-anchor':'middle','font-size':11,'letter-spacing':2.5,'font-weight':800,fill:'#e9e9ec'},'AUTO FADE');
+  E(s,'text',{x:950,y:230,'text-anchor':'middle','font-size':8,'letter-spacing':2,fill:'#8d8f95','font-weight':700},'RATE 24.8 s');
+}
+</script></body></html>

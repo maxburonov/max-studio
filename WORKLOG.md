@@ -1424,3 +1424,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 282d: variants v3 glass, v4 light, v5 neon console - design/plugins_variants_3_5.png.
 - 23:23 user (283): 'ssl ni o'z ko'rinishida zamonaviylashtir' - G-Bus modernised in its own console look.
 - 283: design/max_gbus_modern.png - console look kept; LED rings (stepped knobs light only their steps), value boxes under knobs, VU with digital GR readout + 4 s history, IN glowing.
+- 23:26 user: 'yana ham' - more modern still (283b).
+- 283b: design/max_gbus_modern2.png - C and D, more modern G-Bus variants.

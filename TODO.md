@@ -645,3 +645,4 @@
 ## 283 — Max G-Bus: modernise it in its own look (user, 2026-11-10 23:23)
 - [ ] mockup: the console look kept, made modern
 - [x] mockup design/max_gbus_modern.png (A portrait as today, B wide strip)
+- [x] 'yana ham': design/max_gbus_modern2.png (C black anodised + backlit VU + curve screen; D graphite + glowing arc meter + coloured rings)
