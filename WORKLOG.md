@@ -1359,3 +1359,6 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 12:30 (250): kept notes now take the reference's expression (not the ones kept by hand); variant with Your own way 0.3 (tuned 213 -> 222, kept 90 -> 81). Climax excerpts sent (checked).
 - 12:19 user (251): a bit too much, very shaky, not natural.
 - 12:45 (251): MatchSettings::expressionPitch (the pitch part on its own). Measured pitch wobble in held notes, 3:05-4:15: original 16.4 c, Y100 'shaky' 20.0 c, W 17.4, V 17.5 (reference 20.6). Sent W and V.
+- 12:29 user (252): keep the naturalness; a bit better; study RMVPE / RVC2, full rights.
+- 12:32 user (253): remake the badly sung places with the models (letters and timbre are there).
+- 12:50: natural defaults from W (steady 0.4, expression 0.7, expressionPitch 0.3, ownWay 0.35, residual shift on); tests 13/100 pass.

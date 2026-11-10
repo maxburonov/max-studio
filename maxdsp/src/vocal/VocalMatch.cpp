@@ -1322,6 +1322,7 @@ namespace maxdsp::vocal
         if (! s.keepFormants) e.formantCents = e.shiftCents;
         e.gainDb.assign (n, 0.0);
         e.protect.assign (n, false);
+        e.timbre = s.timbre;
         return e;
     }
 
@@ -1507,7 +1508,7 @@ namespace maxdsp::vocal
             PsolaShifter psola;
             WorldShifter world;
             HarmonicShifter::Params hp;
-            if (researchEnv ("VM_RESID_SHIFT")) hp.shiftResidual = true;              // (research switch: on trial)
+            if (researchEnv ("VM_NO_RESID_SHIFT")) hp.shiftResidual = false;          // (research switch)
             if (const char* x = researchEnv ("VM_PERIODS")) hp.periods = std::atof (x);
             HarmonicShifter harmonic (hp);
             PitchShifter& shifter = s.engine == 1 ? (PitchShifter&) world : s.engine == 2 ? (PitchShifter&) harmonic : (PitchShifter&) psola;

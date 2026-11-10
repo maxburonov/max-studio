@@ -141,12 +141,14 @@ namespace maxdsp::vocal
                 moved[k].f0 = f0n;
                 const int H = std::max (1, (int) std::floor (std::min (p.maxHz, 0.47 * sr) / f0n));
                 moved[k].amp.assign ((size_t) H, 0.0); moved[k].phase.assign ((size_t) H, 0.0);
-                const bool identity = std::abs (sh) < 1e-9 && std::abs (fm) < 1e-9 && D == 0.0;
+                const bool rebuilt = e.timbre != nullptr && k < e.timbre->mix.size() && e.timbre->mix[k] > 0.0f;
+                const bool identity = std::abs (sh) < 1e-9 && std::abs (fm) < 1e-9 && D == 0.0 && ! rebuilt;
                 for (int h = 1; h <= H; ++h)
                 {
                     const double hz = h * f0n;
                     moved[k].amp[(size_t) h - 1] = identity && h <= (int) fr[k].amp.size() ? fr[k].amp[(size_t) h - 1]
                                                  : envelopeAt (fr[k], hz * std::exp2 (-fm / 1200.0));
+                    if (rebuilt) moved[k].amp[(size_t) h - 1] *= std::pow (10.0, e.timbre->correctionDb (k, hz) / 20.0);
                     // the pulse shape: each harmonic's phase relative to h x the fundamental's, as measured
                     const int hm = std::min (h, (int) fr[k].phase.size());
                     const double rel = h <= (int) fr[k].phase.size() ? fr[k].phase[(size_t) h - 1] - h * fr[k].phase[0]

@@ -428,3 +428,26 @@ differences; all Catch2 tests; no indexing or thread problems found. What it fou
 
 The cost is where the reference itself is off its scale: with "Onto the song's scale" on, notes go to the scale, not to
 the reference's exact pitch (the self-test's "truth" and the held-note measure count that as an error). Off: as v12.
+
+## Max Rebuild (research, 2026-11-10)
+
+The user: "remake the badly sung places with the models - the letters and the timbre are there". A badly sung frame
+(a big pitch move, 40 -> 120 c ramps the mix from 0 to 1, or the pitch tracker unsure while the frame is voiced: cracks,
+strain) gets the timbre the singer has on the same sound, at about the same pitch, where he sings it well: the k = 4
+nearest frames of the same take by the content features (ContentVec, layer 9; frames within +-2 semitones of the new
+pitch, nothing from +-200 ms around), their harmonic envelope averaged in power and level-matched to the frame. The
+engine (C) takes in the difference at the mix; the residual (consonants, breath) stays the frame's own. Technique:
+kNN-VC (Baas, van Niekerk, Kamper 2023) and RVC's retrieval index, without a trained network. Tool:
+`maxdsp/tools/vocalmatch/neural/rebuild.py`; engine: `TimbreTrack` (PitchShifter.h), `MatchSettings::timbre`.
+
+| Measure (vocal_1, natural settings) | Value |
+|---|---|
+| frames rebuilt (any mix) / over 0.5 for 150 ms or more | 124 s / 68 places, 17.6 s |
+| neighbours: content similarity (cosine, median) / pitch from the target (median) | 0.734 / 0.49 semitones |
+| leave-one-out, 1334 well sung frames, envelope error 0-5 kHz vs the real one: moved from 1-3 semitones away (the engine alone) | median 3.89 dB |
+| the same, the model (same sound at this pitch) | median 2.61 dB, better in 81 % |
+| the same, the model without the pitch condition | median 2.74 dB |
+| render difference to the natural render without it | -18.8 dB (431 of 2789 100 ms blocks change by more than -20 dB) |
+| new impulses (clicks2.py, vs the original): climax 1 / climax 2 | 4 / 7 (without: 6 / 5) |
+
+Method of the leave-one-out check: `rebuild_check.py` (every 2nd well sung frame, 1500 drawn, seed 1).

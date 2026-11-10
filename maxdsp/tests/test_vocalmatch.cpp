@@ -158,6 +158,7 @@ TEST_CASE ("match: timing - late note starts move to the reference's, the length
     auto a = analyseMatch (vs, rs);
     a.refStartInVocal = 0.0;
     MatchSettings s; s.amount = 0.0; s.steady = 0.0; s.tuneOwnNotes = false; s.nola = 0.0;   // timing only
+    s.expression = 0.0; s.expressionPitch = 0.0;
     s.timing = 0;
     CHECK (renderMatch (vs, a, s).samples == vs.samples);     // off: the input bit for bit
     s.timing = 2;
@@ -301,4 +302,30 @@ TEST_CASE ("match: a harmony a third above for the whole song is not taken for a
     auto a = analyseMatch (d.vocal, d.ref);
     CHECK (a.keyShiftCents == 0.0);
     CHECK (a.keyName() == "C major");
+}
+
+TEST_CASE ("rebuild: a timbre track changes only its frames, by its correction")
+{
+    // a steady harmonic tone at 220 Hz, 1 s; frames 80..120 (0.4-0.6 s) get +6 dB at every frequency
+    Signal x; x.sampleRate = 48000.0; x.samples.resize (48000);
+    for (size_t i = 0; i < x.samples.size(); ++i)
+    {
+        double v = 0; for (int h = 1; h <= 10; ++h) v += 0.05 / h * std::sin (2 * 3.141592653589793 * 220.0 * h * (double) i / 48000.0);
+        x.samples[i] = (float) v;
+    }
+    PitchEdit e; e.hopSeconds = 0.005;
+    const size_t K = 200; e.sourceHz.assign (K, 220.0); e.shiftCents.assign (K, 0.0);
+    TimbreTrack t; t.mix.assign (K, 0.0f); t.db.assign (K, {});
+    e.timbre = &t;
+    HarmonicShifter::Params hp; hp.shiftResidual = false;
+    HarmonicShifter c (hp);
+    CHECK (c.render (x, e).samples == x.samples);                       // mix 0 everywhere: the input bit for bit
+    for (size_t k = 80; k <= 120; ++k) { t.mix[k] = 1.0f; t.db[k].assign (321, 6.0f); }
+    CHECK (t.correctionDb (100, 1000.0) == Catch::Approx (6.0f));
+    CHECK (t.correctionDb (10, 1000.0) == 0.0f);
+    const auto y = c.render (x, e);
+    auto rms = [] (const Signal& s, double a, double b) { double q = 0; size_t n = 0;
+        for (size_t i = (size_t) (a * 48000); i < (size_t) (b * 48000); ++i) { q += s.samples[i] * s.samples[i]; ++n; } return std::sqrt (q / n); };
+    CHECK (20 * std::log10 (rms (y, 0.45, 0.55) / rms (x, 0.45, 0.55)) == Catch::Approx (6.0).margin (0.5));
+    CHECK (20 * std::log10 (rms (y, 0.1, 0.3) / rms (x, 0.1, 0.3)) == Catch::Approx (0.0).margin (0.05));
 }

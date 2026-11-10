@@ -7,6 +7,18 @@
 
 namespace maxdsp::vocal
 {
+    // Max Rebuild (2026-11-10, the user: "remake the badly sung places with the models - the letters and the timbre are
+    // there"): per hop a timbre correction from a model of the singer's own voice - dB on a grid (0, gridHz, 2 gridHz,
+    // ...), the model's envelope for this sound at this pitch minus the frame's own - taken in at `mix` (0 = the frame
+    // as sung, 1 = rebuilt). Only the harmonic engine (C) uses it.
+    struct TimbreTrack
+    {
+        double gridHz = 50.0;
+        std::vector<float> mix;                     // per hop
+        std::vector<std::vector<float>> db;         // per hop (empty where mix is 0)
+        float correctionDb (size_t k, double hz) const;     // mix x the correction at hz (0 outside the track)
+    };
+
     struct PitchEdit
     {
         double hopSeconds = 0.005;          // frame k is at k * hopSeconds
@@ -15,6 +27,7 @@ namespace maxdsp::vocal
         std::vector<double> formantCents;   // per hop: formant shift (0 = keep the voice's own)
         std::vector<double> gainDb;         // per hop: level change
         std::vector<bool> protect;          // per hop: consonants / sibilants - left as they are
+        const TimbreTrack* timbre = nullptr;   // Max Rebuild (above); null = the voice's own timbre
 
         bool isIdentity() const;
     };
@@ -131,7 +144,7 @@ namespace maxdsp::vocal
             // the residual (what the harmonics do not explain: breath, and their own modelling error, about -22 dB on a
             // real voice) moved along with PSOLA: left at the old pitch it sounds as a second, unmoved voice under the
             // moved one - hollow, "out of a pipe" (the user, 2026-11-10)
-            bool shiftResidual = false;      // (on trial: the user listens first)
+            bool shiftResidual = true;       // (the user preferred it: B2 / A2, 2026-11-10)
         };
         HarmonicShifter() = default;
         explicit HarmonicShifter (Params p) : params (p) {}

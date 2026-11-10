@@ -222,7 +222,17 @@ namespace maxdsp::vocal
         for (double v : shiftCents) if (std::abs (v) > 1e-9) return false;
         for (double v : formantCents) if (std::abs (v) > 1e-9) return false;
         for (double v : gainDb) if (std::abs (v) > 1e-9) return false;
+        if (timbre != nullptr) for (float m : timbre->mix) if (m > 0.0f) return false;
         return true;
+    }
+
+    float TimbreTrack::correctionDb (size_t k, double hz) const
+    {
+        if (k >= mix.size() || k >= db.size() || mix[k] <= 0.0f || db[k].empty()) return 0.0f;
+        const auto& d = db[k];
+        const double pos = std::clamp (hz / gridHz, 0.0, (double) d.size() - 1.0);
+        const size_t i = std::min ((size_t) pos, d.size() - 1), j = std::min (i + 1, d.size() - 1);
+        return mix[k] * (float) (d[i] + (d[j] - d[i]) * (pos - (double) i));
     }
 
     std::vector<double> PsolaShifter::pitchMarks (const Signal& guide, const PitchEdit& edit) const

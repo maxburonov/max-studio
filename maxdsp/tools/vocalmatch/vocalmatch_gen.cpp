@@ -518,6 +518,30 @@ int main (int argc, char** argv)
         if (const char* x = std::getenv ("VM_ENGINE")) s.engine = std::atoi (x);
         if (std::getenv ("VM_REFKEY")) s.toReferenceKey = true;
         if (std::getenv ("VM_NOSCALE")) s.onScale = false;
+        // Max Rebuild research: a timbre track from maxdsp/tools/vocalmatch/neural/rebuild.py (int32 frames, int32 grid
+        // points, float32 grid Hz, then records: int32 frame, float32 mix, float32 dB x grid points)
+        static TimbreTrack timbre;
+        bool haveTimbre = false;
+        if (const char* tf = std::getenv ("VM_TIMBRE"))
+            if (std::FILE* f = std::fopen (tf, "rb"))
+            {
+                int32_t K = 0, G = 0; float gh = 50.0f;
+                if (std::fread (&K, 4, 1, f) == 1 && std::fread (&G, 4, 1, f) == 1 && std::fread (&gh, 4, 1, f) == 1 && K > 0 && G > 0)
+                {
+                    timbre.gridHz = gh; timbre.mix.assign ((size_t) K, 0.0f); timbre.db.assign ((size_t) K, {});
+                    int32_t k = 0; float m = 0; int n = 0;
+                    while (std::fread (&k, 4, 1, f) == 1 && std::fread (&m, 4, 1, f) == 1)
+                    {
+                        std::vector<float> d ((size_t) G);
+                        if (std::fread (d.data(), 4, (size_t) G, f) != (size_t) G) break;
+                        if (k >= 0 && k < K) { timbre.mix[(size_t) k] = m; timbre.db[(size_t) k] = std::move (d); ++n; }
+                    }
+                    haveTimbre = n > 0;
+                    std::fprintf (stderr, "timbre track: %d frames rebuilt\n", n);
+                }
+                std::fclose (f);
+            }
+        if (haveTimbre && ! std::getenv ("VM_TIMBRE_VARIANTS_ONLY")) s.timbre = &timbre;
         decideMatch (a, s);
         std::printf ("key %s, tuning %+.1f c, octave %+.0f, align cost %.3f, notes %zu\n", a.keyName().c_str(), a.tuningCents, a.octaveCents, a.alignCost, a.notes.size());
         std::ofstream csv (dir + "/notes.csv");
@@ -581,9 +605,10 @@ int main (int argc, char** argv)
                 const size_t p1 = std::min (all.find (';', p0), all.size());
                 const std::string item = all.substr (p0, p1 - p0);
                 p0 = p1 + 1;
-                char nm[64] = {}; int eng = 2, onS = 1, tim = 0; double st = 0.8, nl = 1.0, ex = 0.0, ow = 0.5, ep = -1.0;
-                if (std::sscanf (item.c_str(), "%63[^,],%d,%lf,%d,%lf,%lf,%d,%lf,%lf", nm, &eng, &st, &onS, &nl, &ex, &tim, &ow, &ep) < 4) continue;
+                char nm[64] = {}; int eng = 2, onS = 1, tim = 0, rb = 0; double st = 0.8, nl = 1.0, ex = 0.0, ow = 0.5, ep = -1.0;
+                if (std::sscanf (item.c_str(), "%63[^,],%d,%lf,%d,%lf,%lf,%d,%lf,%lf,%d", nm, &eng, &st, &onS, &nl, &ex, &tim, &ow, &ep, &rb) < 4) continue;
                 MatchSettings vs2 = s; vs2.engine = eng; vs2.steady = st; vs2.onScale = onS != 0; vs2.nola = nl; vs2.timing = tim; vs2.expression = ex; vs2.ownWay = ow; vs2.expressionPitch = ep;
+                vs2.timbre = rb != 0 && haveTimbre ? &timbre : nullptr;
                 decideMatch (a, vs2);
                 {
                     int c[5] = {}; for (auto& m : a.notes) ++c[(int) m.decision];
@@ -595,6 +620,7 @@ int main (int argc, char** argv)
             }
             decideMatch (a, s);
         }
+        if (std::getenv ("VM_ONLY_VARIANTS")) return 0;
         for (int timing : { 0, 1 })
         {
             s.timing = timing;

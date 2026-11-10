@@ -32,26 +32,29 @@ namespace maxdsp::vocal
     struct MatchSettings
     {
         double amount = 1.0;            // 0..1: how far toward the target centre (1 = onto it; user 2026-11-09: clean, no falsh)
-        double ownWay = 0.5;            // 0..1: how easily a difference counts as "on purpose" (higher = keeps more)
+        double ownWay = 0.35;            // 0..1: how easily a difference counts as "on purpose" (higher = keeps more)
         double inTuneCents = 8.0;       // closer than this already counts as in tune
         bool tuneHarmonies = true;      // a harmony line is tuned to the key (off: kept like any other own note)
         bool tuneOwnNotes = true;       // a note sung another way on purpose keeps its note but is put in tune (the
                                         // nearest semitone in the reference's tuning): no falsh anywhere
         double nola = 1.0;              // 0..1: in the reference's ornaments (nola, melisma, trills) its pitch shape is
                                         // taken over, lined up on the pitch itself; the singer's fine detail stays on top
-        double steady = 0.8;            // 0..1: the slow wander inside a note (sagging, drifting) taken out; the vibrato
+        double steady = 0.4;            // 0..1: the slow wander inside a note (sagging, drifting) taken out; the vibrato
                                         // and the note's way in (scoop) and out stay (0.8: the user's second song, steady
-                                        // 200 ms more than 15 c off the scale 19.9 % -> 11.3 %; was 0.6)
+                                        // 200 ms more than 15 c off the scale 19.9 % -> 11.3 % at 0.8, but the user
+                                        // heard 0.4 as more natural, 2026-11-10: 0.4)
         bool keepFormants = true;       // the voice keeps its colour (off: the formants move with the pitch)
         int engine = 2;                 // the voice rebuilt by: 0 = PSOLA, 1 = the WORLD-type vocoder, 2 = harmonic + residual
                                         // (2 measured cleanest on the user's song: 7 new impulses against PSOLA's 21)
         int timing = 0;                 // note starts toward the reference's: 0 = off, 1 = gentle (half way), 2 = tight
-        double expression = 0.0;        // 0..1: the reference's musicality taken over - its fine pitch movement inside the
+        double expression = 0.7;        // 0..1: the reference's musicality taken over - its fine pitch movement inside the
                                         // notes (vibrato, scoops, falls, the way into a note) in place of the singer's,
                                         // and its dynamics (how each note and phrase swells and falls, relative to its
                                         // phrase; at most +-6 dB). 0 = the singer's own (user, 2026-11-10: "muzikalnost")
-        double expressionPitch = -1.0;  // the pitch part of Expression on its own (-1 = the same as expression); the
+        double expressionPitch = 0.3;  // the pitch part of Expression on its own (-1 = the same as expression); the
                                         // reference's vibrato in full on a held note sounded shaky (user, 2026-11-10)
+        const TimbreTrack* timbre = nullptr;     // Max Rebuild: the badly sung places rebuilt from a model of the
+                                                // singer's own voice (PitchShifter.h); null = off
         bool onScale = true;            // a tuned note goes onto the song's degree nearest the reference's note (the
                                         // reference's own small deviations and the alignment's smear left out: no falsh);
                                         // off = exactly the reference's note centre

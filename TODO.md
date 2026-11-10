@@ -528,3 +528,12 @@
 ## 251 — Too much, very shaky (user, 2026-11-10 12:19)
 "Sal oshib ketdi. Juda qaltiragan, tabiiylik yo'q"
 - [x] expressionPitch separate; climax W (pitch 30 %, dynamics 70 %) and V (own vibrato, dynamics 70 %) sent; wobble in held notes: original 16.4 c, the shaky one 20.0 c, W 17.4 c, V 17.5 c (reference 20.6 c)
+
+## 252 — Keep the naturalness; study RMVPE, RVC2, anything needed; full rights (user, 2026-11-10 12:29)
+"Tabiiylikni saqla. Ozgina yaxshiroq bo'ldi. Rvme, rvc2 nima kerak bo'lsa o'rgan. Senga to'liq huquq beraman"
+- [ ] defaults from W (natural); full-song render
+- [ ] RVC v2 path: an own-voice model of the singer (trained by the user), ONNX in the app for the resynthesis
+
+## 253 — Remake the badly sung places with the models (user, 2026-11-10 12:32)
+"Juda yomon aytilgan joylarni modellar bilan qayta yasa. ... rvc2 dan ham yaxshi loyiha bo'ladi. Harflar joyida, tembr joyida"
+- [ ] own-voice resynthesis of the worst places (content + target pitch + the singer's own timbre)
