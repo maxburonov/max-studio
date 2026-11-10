@@ -1344,3 +1344,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   taken for another key; the scale switch moved notes that matched the reference; reference-key move missed 0.77 s; the
   flat-singer limit. All fixed (key shift needs one distance + three quarters; in-tune notes stay; chromatic / nearer-side
   snapping; neural fill for the key move). Re-measured: docs/match_reference.md "Independent test of v13".
+- 09:22 user: the sent audio files are all noise (246).
+- 09:30 (246): the sent v13b WAVs were packed wrong by my conversion script (the 16-bit renders read as 24-bit -> noise, also the wrong length). Rewritten and checked against the renders; sent again. The first v13 pair was packed right (same check).

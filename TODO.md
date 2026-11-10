@@ -499,3 +499,8 @@
   content-feature alignment measured (no gain, research only)
 - [x] measured against v12 on both pairs and the self-test matrix
 - [x] independent tester (after everything is done - user 03:41): 4 problems found, all fixed and re-measured
+
+## 246 — The sent audio is all noise (user, 2026-11-10 09:22)
+"Tashlagan audiolaring to'liq noise ku"
+- [x] found: the v13b files were packed wrong (16-bit render samples read as 24-bit -> noise); rewritten, checked
+  (equal to the render to 1e-7, tonal like the input), sent again as "... - fixed file.wav"
