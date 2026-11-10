@@ -551,3 +551,7 @@
 "Match'da, istisno" + "Nota bloklari, Slimz tune ni dark varianti qilib chiz" + "Play tugmasi ham qo'sh. Yoki natija yani trackda avtomatik almashinib tursin. ... Lekin real vaqtda almashsin"
 - [ ] PNG mockup: note blocks, piano keys, drag a note to a tone, Play, Live on the track
 - [ ] code: drag (semitone, Alt = cents), live preview + incremental re-render of the changed notes, the clip swapped live
+
+## 257 — The AI side visible in the design (user, 2026-11-10 14:20)
+"Ai funksiyaligi bilinsin dizayndan ham"
+- [ ] mockup v3: AI glow / badges / rebuilt places / AI summary
