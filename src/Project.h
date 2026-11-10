@@ -20,6 +20,7 @@ public:
 
     Project()
     {
+        selectionForward.to = &selectionChanged;
         StartupLog::stage ("  engine made (audio device, plugin list, controllers)");
         engine.getPluginManager().createBuiltInType<MonitorPlugin>();
         engine.getPluginManager().createBuiltInType<TransientPlugin>();
@@ -57,7 +58,7 @@ public:
             edit->getTransport().stop (false, true);
             engine.getExternalControllerManager().detachFromEdit (edit.get());
         }
-        if (selection) engine.getExternalControllerManager().detachFromSelectionManager (selection.get());
+        if (selection) { engine.getExternalControllerManager().detachFromSelectionManager (selection.get()); selection->removeChangeListener (&selectionForward); }
         selection = nullptr;
         patterns = nullptr;
         selectedTrack = nullptr;   // must let go of the track before the edit goes (else its clips outlive the edit)
@@ -96,6 +97,13 @@ public:
     te::Track::Ptr selectedTrack;
     bool masterSelected = false;
     ChangeBroadcaster selectionChanged;
+    // Finder-style selecting (290): the anchor is the last item clicked (or Cmd-clicked) or moved to without Shift, the
+    // cursor the item Shift + click / Shift + arrows got to last; "base" is what else was selected when the anchor was
+    // set (Cmd + click keeps it, a plain click / arrow clears it): the selection is base + anchor..cursor
+    te::EditItemID clipAnchor, clipCursor, trackAnchor, trackCursor;
+    std::vector<te::EditItemID> clipBase, trackBase;
+    struct SelectionForward : ChangeListener { ChangeBroadcaster* to = nullptr; void changeListenerCallback (ChangeBroadcaster*) override { if (to) to->sendSynchronousChangeMessage(); } };
+    SelectionForward selectionForward;
 
     void selectTrack (te::Track* t)
     {
@@ -730,6 +738,7 @@ private:
         selectedTrack = nullptr;
         midiTarget = {};
         patterns = nullptr;
+        if (selection) selection->removeChangeListener (&selectionForward);
         selection = nullptr;
         MaxUIBehaviour::focusedEdit = nullptr;
         edit = std::move (newEdit);
@@ -738,6 +747,7 @@ private:
         Prefs::S().setProjectState (edit->state);         // this project's own settings (pan law, metronome...)
         file = f;
         selection = std::make_unique<te::SelectionManager> (engine);
+        selection->addChangeListener (&selectionForward);       // (290) clip / track / note selections reach selectionChanged's listeners
         selection->editViewID = 1;
         patterns = std::make_unique<PatternModel> (*edit);
         if (f.existsAsFile()) MessageManager::callAsync ([this, serial = editSerial] { if (serial == editSerial) tidyPeaks(); });

@@ -59,6 +59,7 @@ public:
 
     std::function<void()> onClose;
 
+    int numSelectedNotes() const { return selected.size(); }        // (tests)
     void setClip (te::MidiClip* c)
     {
         if (clipState.isValid()) clipState.removeListener (this);
@@ -184,13 +185,22 @@ public:
         }
         else
         {
-            if (e.mods.isShiftDown())
+            // as in the Finder (290): Shift = the anchor .. this note (in time order), Cmd = this one in / out
+            if (e.mods.isShiftDown() && noteFor (noteAnchor) != nullptr)
+            {
+                noteCursor = hit->state;
+                applyNoteRange();
+                repaint(); return;
+            }
+            if (e.mods.isCommandDown() || e.mods.isShiftDown())
             {
                 if (selected.contains (hit->state)) selected.removeFirstMatchingValue (hit->state);
                 else selected.add (hit->state);
+                setNoteAnchor (hit->state, true);
                 repaint(); return;
             }
             if (! selected.contains (hit->state)) { selected.clear(); selected.add (hit->state); }
+            setNoteAnchor (hit->state, true);
             preview (hit->getNoteNumber());
             lastLength = hit->getLengthBeats().inBeats();
             lastVelocity = hit->getVelocity();
@@ -384,6 +394,12 @@ public:
             for (auto& s : selectionOrAll()) if (auto* n = noteFor (s)) n->setNoteNumber (jlimit (0, 127, n->getNoteNumber() + d), &um);
             repaint(); return true;
         }
+        // Shift + Left / Right: the selection grows / shrinks note by note, as in the Finder (290)
+        if ((code == KeyPress::leftKey || code == KeyPress::rightKey) && mods.isShiftDown() && ! mods.isCommandDown() && ! mods.isAltDown())
+        {
+            extendNotes (code == KeyPress::rightKey ? 1 : -1);
+            repaint(); return true;
+        }
         if (code == KeyPress::leftKey || code == KeyPress::rightKey)
         {
             um.beginNewTransaction ("Nudge");
@@ -497,6 +513,55 @@ private:
         for (int i = notes.size(); --i >= 0;)
             if (noteRect (*notes[i]).contains (p)) return notes[i];
         return nullptr;
+    }
+
+    // Finder-style selecting of notes (290): the notes in time order (then pitch); the anchor (last plain / Cmd click),
+    // the cursor (where Shift + click / Shift + Left / Right got to), and what else was selected when the anchor was set
+    juce::ValueTree noteAnchor, noteCursor;
+    Array<juce::ValueTree> noteBase;
+    Array<te::MidiNote*> notesInOrder() const
+    {
+        Array<te::MidiNote*> v;
+        for (auto n : clip->getSequence().getNotes()) v.add (n);
+        std::stable_sort (v.begin(), v.end(), [] (te::MidiNote* a, te::MidiNote* b)
+                          { return a->getStartBeat() != b->getStartBeat() ? a->getStartBeat() < b->getStartBeat() : a->getNoteNumber() < b->getNoteNumber(); });
+        return v;
+    }
+    void setNoteAnchor (const juce::ValueTree& n, bool keepOthers)
+    {
+        noteAnchor = noteCursor = n;
+        noteBase.clear();
+        if (keepOthers) for (auto& s : selected) if (s != n) noteBase.add (s);
+    }
+    void applyNoteRange()
+    {
+        auto order = notesInOrder();
+        int ia = -1, ic = -1;
+        for (int i = 0; i < order.size(); ++i) { if (order[i]->state == noteAnchor) ia = i; if (order[i]->state == noteCursor) ic = i; }
+        selected.clear();
+        for (auto& b : noteBase) if (noteFor (b) != nullptr) selected.addIfNotAlreadyThere (b);
+        if (ia >= 0 && ic >= 0) for (int i = jmin (ia, ic); i <= jmax (ia, ic); ++i) selected.addIfNotAlreadyThere (order[i]->state);
+        else if (ia >= 0) selected.addIfNotAlreadyThere (noteAnchor);
+    }
+    // Shift + Left / Right: the cursor to the note before / after, the selection the anchor .. the cursor
+    void extendNotes (int dir)
+    {
+        auto order = notesInOrder();
+        if (order.isEmpty()) return;
+        int ic = -1;
+        for (int i = 0; i < order.size(); ++i) if (order[i]->state == noteCursor && selected.contains (noteCursor)) ic = i;
+        if (ic < 0)
+        {
+            // no cursor: the edge of the selection in that direction, or (nothing selected) the first / last note
+            for (int i = 0; i < order.size(); ++i) if (selected.contains (order[i]->state)) { if (ic < 0 || dir > 0) ic = i; if (dir < 0) break; }
+            if (ic < 0) { auto& n = order[dir > 0 ? 0 : order.size() - 1]->state; selected.clear(); selected.add (n); setNoteAnchor (n, false); return; }
+            if (noteFor (noteAnchor) == nullptr || ! selected.contains (noteAnchor)) setNoteAnchor (order[ic]->state, false);
+            noteCursor = order[ic]->state;
+        }
+        const int next = ic + dir;
+        if (! isPositiveAndBelow (next, order.size())) return;
+        noteCursor = order[next]->state;
+        applyNoteRange();
     }
 
     Array<juce::ValueTree> selectionOrAll() const

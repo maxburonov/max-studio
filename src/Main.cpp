@@ -54,6 +54,7 @@ namespace Cmd
         showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
         cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker, toggleFlex, exportMidi, saveTrackTemplate, findTrack, bounceInPlace, collectMedia, goEnd, rewindBar, forwardBar, prevMarker, nextMarker, cutSection, insertSilence, zoomSelection, unsoloAll, unmuteAll, selectFollowing, toggleGlobal,
         shortcutSheet, chordPads, scrollInPlay, autoFx,
+        extendLeft, extendRight, extendUp, extendDown,       // (290) Shift + arrows: the selection grows / shrinks (Finder)
         lastCmd
     };
 }
@@ -1148,6 +1149,181 @@ public:
                     Jobs::start ("Reading chords", "Splitting off the vocals, then listening to the harmony");
                 }
                 // paint cost at the deepest zoom with a 3-minute audio clip (froze before)
+                // selperf (290): 16 tracks x 8 MIDI clips with notes; clicks on clips and track headers through their own
+                // mouse handlers; the time of the click, of the messages it sends, and of the repaint it causes
+                static bool selDone = false; if (shot.contains ("selperf") && ! selDone && (selDone = true)) Timer::callAfterDelay (1500, [this]
+                {
+                    auto& e = project.getEdit();
+                    auto& ts = e.tempoSequence;
+                    for (int ti = 0; ti < 16; ++ti)
+                    {
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                        if (t == nullptr) continue;
+                        t->setName ("Lane " + String (ti + 1));
+                        for (int ci = 0; ci < 8; ++ci)
+                            if (auto mc = t->insertMIDIClip ({ ts.toTime (te::BeatPosition::fromBeats (ci * 8.0)), ts.toTime (te::BeatPosition::fromBeats (ci * 8.0 + 7.0)) }, nullptr))
+                                for (int n = 0; n < 24; ++n)
+                                    mc->getSequence().addNote (48 + (n * 7 + ti) % 24, te::BeatPosition::fromBeats (n * 0.25), te::BeatDuration::fromBeats (0.25), 100, 0, nullptr);
+                    }
+                    Timer::callAfterDelay (1500, [this]
+                    {
+                        std::vector<Component*> clipViews, headersV;
+                        std::function<void (Component&)> walk = [&] (Component& c)
+                        {
+                            for (auto* ch : c.getChildren())
+                            {
+                                if (dynamic_cast<ClipView*> (ch) != nullptr && ch->isShowing()) clipViews.push_back (ch);
+                                else if (dynamic_cast<TrackHeader*> (ch) != nullptr && ch->isShowing()) headersV.push_back (ch);
+                                walk (*ch);
+                            }
+                        };
+                        walk (*this);
+                        std::cout << "SELPERF " << clipViews.size() << " clips, " << headersV.size() << " headers on screen" << std::endl;
+                        struct St { double click = 0, msgs = 0, paint = 0; int n = 0; };
+                        auto st = std::make_shared<std::array<St, 2>>();
+                        auto click = [] (Component* c, ModifierKeys mods)
+                        {
+                            auto src = Desktop::getInstance().getMainMouseSource();
+                            // a clip: its name strip; a track header: its empty top right (not the colour tag or a control)
+                            auto pos = dynamic_cast<TrackHeader*> (c) != nullptr ? Point<float> ((float) c->getWidth() - 70.0f, 5.0f) : Point<float> (20.0f, 6.0f);
+                            auto now = Time::getCurrentTime();
+                            MouseEvent d (src, pos, mods.withFlags (ModifierKeys::leftButtonModifier), 1.0f, 0, 0, 0, 0, c, c, now, pos, now, 1, false);
+                            c->mouseDown (d);
+                            MouseEvent u (src, pos, mods, 1.0f, 0, 0, 0, 0, c, c, now, pos, now, 1, false);
+                            c->mouseUp (u);
+                        };
+                        auto step = std::make_shared<std::function<void (int)>>();
+                        auto cv = clipViews, hv = headersV;
+                        *step = [this, st, step, cv, hv, click] (int i) mutable
+                        {
+                            if (i >= 60)
+                            {
+                                for (int k = 0; k < 2; ++k)
+                                {
+                                    auto& s = (*st)[(size_t) k];
+                                    std::cout << "SELPERF " << (k == 0 ? "clip click" : "track click") << ": the click " << String (s.click / s.n, 2) << " ms, its messages "
+                                              << String (s.msgs / s.n, 2) << " ms, the repaint " << String (s.paint / s.n, 2) << " ms (mean of " << s.n << ")" << std::endl;
+                                }
+                                // the Finder rules (290), through the clip / header mouse handlers and the commands
+                                auto& ed = project.getEdit();
+                                auto trk = [&ed] (int n) -> te::Track* { for (auto t : te::getAudioTracks (ed)) if (t->getName() == "Lane " + String (n)) return t; return nullptr; };
+                                auto clipAt = [&] (int tn, int ci) -> te::Clip* { auto l = FinderSel::clipsOn (trk (tn)); return isPositiveAndBelow (ci, l.size()) ? l[ci] : nullptr; };
+                                auto viewOf = [this] (te::Clip* c) -> Component* { std::function<Component* (Component&)> f = [&] (Component& p) -> Component* { for (auto* ch : p.getChildren()) { if (auto* v = dynamic_cast<ClipView*> (ch)) if (&v->getClipRef() == c) return v; if (auto* r = f (*ch)) return r; } return nullptr; }; return f (*this); };
+                                auto headOf = [this] (te::Track* t) -> Component* { std::function<Component* (Component&)> f = [&] (Component& p) -> Component* { for (auto* ch : p.getChildren()) { if (auto* h = dynamic_cast<TrackHeader*> (ch)) if (h->getTrack() == t) return h; if (auto* r = f (*ch)) return r; } return nullptr; }; return f (*this); };
+                                auto& sel = project.getSelection();
+                                auto nClips = [&sel] { return (int) sel.getItemsOfType<te::Clip>().size(); };
+                                auto nTracks = [&sel] { return (int) sel.getItemsOfType<te::Track>().size(); };
+                                auto has = [&sel] (te::Selectable* x) { return x != nullptr && sel.isSelected (x); };
+                                int fails = 0;
+                                auto expect = [&fails] (bool ok, const String& what) { std::cout << "FINDER " << (ok ? "ok " : "FAILED ") << what << std::endl; if (! ok) ++fails; };
+                                auto press = [&] (Component* c, ModifierKeys m) { if (c != nullptr) click (c, m); };
+                                auto cmdK = ModifierKeys (ModifierKeys::commandModifier), shK = ModifierKeys (ModifierKeys::shiftModifier);
+                                press (viewOf (clipAt (3, 2)), {});
+                                expect (nClips() == 1 && has (clipAt (3, 2)), "click: only that clip (" + String (nClips()) + ")");
+                                press (viewOf (clipAt (5, 4)), shK);
+                                expect (nClips() == 9 && has (clipAt (4, 3)) && ! has (clipAt (4, 5)), "Shift + click: tracks 3-5 x clips 2-4 = 9 (" + String (nClips()) + ")");
+                                press (viewOf (clipAt (10, 0)), cmdK);
+                                expect (nClips() == 10 && has (clipAt (10, 0)), "Cmd + click: one more, the rest stays = 10 (" + String (nClips()) + ")");
+                                press (viewOf (clipAt (10, 2)), shK);
+                                expect (nClips() == 12 && has (clipAt (10, 1)) && has (clipAt (4, 3)), "Shift + click after Cmd: the kept 9 + clips 0-2 = 12 (" + String (nClips()) + ")");
+                                press (viewOf (clipAt (10, 1)), cmdK);
+                                expect (nClips() == 11 && ! has (clipAt (10, 1)), "Cmd + click on a selected clip: out = 11 (" + String (nClips()) + ")");
+                                press (viewOf (clipAt (3, 2)), {});
+                                commands.invokeDirectly (Cmd::nextClip, false);
+                                expect (nClips() == 1 && has (clipAt (3, 3)), "Right: the next clip, only it");
+                                commands.invokeDirectly (Cmd::extendRight, false); commands.invokeDirectly (Cmd::extendRight, false);
+                                expect (nClips() == 3 && has (clipAt (3, 5)), "Shift + Right twice: 3 clips (" + String (nClips()) + ")");
+                                commands.invokeDirectly (Cmd::extendLeft, false);
+                                expect (nClips() == 2 && ! has (clipAt (3, 5)), "Shift + Left: back to 2 (" + String (nClips()) + ")");
+                                commands.invokeDirectly (Cmd::extendDown, false);
+                                expect (nClips() == 4 && has (clipAt (4, 4)), "Shift + Down: the track below joins the range = 4 (" + String (nClips()) + ")");
+                                commands.invokeDirectly (Cmd::prevClip, false);
+                                expect (nClips() == 1, "Left after a range: one clip (" + String (nClips()) + ")");
+                                commands.invokeDirectly (Cmd::nextTrack, false);
+                                expect (nClips() == 1 && project.selectedTrack.get() == trk (5), "Down: the nearest clip on the track below");
+                                press (headOf (trk (2)), {});
+                                expect (nTracks() == 1 && nClips() == 0 && project.selectedTrack.get() == trk (2), "track click: only it, no clips");
+                                press (headOf (trk (6)), shK);
+                                expect (nTracks() == 5 && has (trk (4)), "Shift + click on tracks: 2-6 = 5 (" + String (nTracks()) + ")");
+                                press (headOf (trk (9)), cmdK);
+                                expect (nTracks() == 6 && has (trk (9)) && ! has (trk (8)), "Cmd + click on a track: 6 (" + String (nTracks()) + ")");
+                                press (headOf (trk (9)), cmdK);
+                                expect (nTracks() == 5 && ! has (trk (9)), "Cmd + click again: out (" + String (nTracks()) + ")");
+                                press (headOf (trk (10)), {});
+                                commands.invokeDirectly (Cmd::nextTrack, false);
+                                expect (nTracks() == 1 && project.selectedTrack.get() == trk (11), "Down on tracks: the next, only it");
+                                commands.invokeDirectly (Cmd::extendDown, false); commands.invokeDirectly (Cmd::extendDown, false);
+                                expect (nTracks() == 3 && has (trk (13)), "Shift + Down twice: 3 tracks (" + String (nTracks()) + ")");
+                                commands.invokeDirectly (Cmd::extendUp, false);
+                                expect (nTracks() == 2 && ! has (trk (13)) && project.selectedTrack.get() == trk (12), "Shift + Up: back to 2 (" + String (nTracks()) + ")");
+                                // notes in the piano roll: Shift + Right / Left grow and shrink the selection note by note
+                                if (auto* mc = dynamic_cast<te::MidiClip*> (clipAt (3, 0)))
+                                {
+                                    piano.setClip (mc);
+                                    auto key = [this] (int code) { piano.keyPressed (KeyPress (code, ModifierKeys::shiftModifier, 0)); };
+                                    key (KeyPress::rightKey);
+                                    expect (piano.numSelectedNotes() == 1, "notes: Shift + Right with none selected - the first note");
+                                    key (KeyPress::rightKey); key (KeyPress::rightKey);
+                                    expect (piano.numSelectedNotes() == 3, "notes: Shift + Right twice more = 3 (" + String (piano.numSelectedNotes()) + ")");
+                                    key (KeyPress::leftKey);
+                                    expect (piano.numSelectedNotes() == 2, "notes: Shift + Left = 2 (" + String (piano.numSelectedNotes()) + ")");
+                                    expect (mc->getSequence().getNotes().size() == 24, "notes: none moved or lost");
+                                }
+                                std::cout << "FINDER failed=" << fails << std::endl;
+                                std::cout << "SELPERF DONE" << std::endl;
+                                return;
+                            }
+                            const int k = i % 2;
+                            auto& list = k == 0 ? cv : hv;
+                            if (list.empty()) { (*step) (i + 1); return; }
+                            auto* c = list[(size_t) ((i * 7) % (int) list.size())];
+                            auto t0 = Time::getMillisecondCounterHiRes();
+                            click (c, {});
+                            auto t1 = Time::getMillisecondCounterHiRes();
+                            MessageManager::callAsync ([this, st, step, i, k, t0, t1]
+                            {
+                                auto t2 = Time::getMillisecondCounterHiRes();
+                                if (auto* peer = getPeer()) peer->performAnyPendingRepaintsNow();
+                                auto t3 = Time::getMillisecondCounterHiRes();
+                                if (i >= 4) { auto& s = (*st)[(size_t) k]; s.click += t1 - t0; s.msgs += t2 - t1; s.paint += t3 - t2; ++s.n; }
+                                // what is drawn = what is selected, on every clip and header in the window's view
+                                int wrong = 0, lit = 0;
+                                std::function<void (Component&)> chk = [&] (Component& c)
+                                {
+                                    for (auto* ch : c.getChildren())
+                                    {
+                                        const bool onScreen = ch->isShowing() && getScreenBounds().contains (ch->getScreenBounds().getCentre())
+                                                              && ch->getParentComponent() != nullptr && ch->getParentComponent()->getScreenBounds().contains (ch->getScreenBounds().getCentre());
+                                        if (auto* cvw = dynamic_cast<ClipView*> (ch)) { if (onScreen) { if (cvw->shownSel != cvw->wantSel()) { ++wrong; std::cout << "SELPERF   clip " << cvw->getClipRef().getName() << " on " << (cvw->getClipRef().getTrack() ? cvw->getClipRef().getTrack()->getName() : String()) << " shown " << (int) cvw->shownSel << " cached " << (int) (cvw->getCachedComponentImage() != nullptr) << std::endl; } if (cvw->shownSel) ++lit; } }
+                                        else if (auto* h = dynamic_cast<TrackHeader*> (ch)) { if (onScreen) { if (h->shownSel != h->wantSel()) { ++wrong; std::cout << "SELPERF   header " << h->getTrack()->getName() << " shown " << (int) h->shownSel << std::endl; } if (h->shownSel) ++lit; } }
+                                        chk (*ch);
+                                    }
+                                };
+                                chk (*this);
+                                if (wrong > 0) std::cout << "SELPERF WRONG after click " << i << ": " << wrong << " drawn differently from the selection" << std::endl;
+                                if (wrong > 0) Timer::callAfterDelay (40, [this, chk, i]
+                                {
+                                    if (auto* peer = getPeer()) peer->performAnyPendingRepaintsNow();
+                                    int w2 = 0;
+                                    std::function<void (Component&)> c2 = [&] (Component& c)
+                                    {
+                                        for (auto* ch : c.getChildren())
+                                        {
+                                            if (auto* cvw = dynamic_cast<ClipView*> (ch)) { if (ch->isShowing() && cvw->shownSel != cvw->wantSel() && getScreenBounds().contains (ch->getScreenBounds().getCentre())) ++w2; }
+                                            else if (auto* h = dynamic_cast<TrackHeader*> (ch)) { if (ch->isShowing() && h->shownSel != h->wantSel() && getScreenBounds().contains (ch->getScreenBounds().getCentre())) ++w2; }
+                                            c2 (*ch);
+                                        }
+                                    };
+                                    c2 (*this);
+                                    std::cout << "SELPERF   40 ms later: " << w2 << " still different" << std::endl;
+                                });
+                                if (i == 59) std::cout << "SELPERF last click: " << lit << " lit on screen" << std::endl;
+                                Timer::callAfterDelay (60, [step, i] { (*step) (i + 1); });
+                            });
+                        };
+                        (*step) (0);
+                    });
+                });
                 if (shot.contains ("zoomperf")) Timer::callAfterDelay (1500, [this]
                 {
                     auto& e = project.getEdit();
@@ -8023,10 +8199,17 @@ public:
         return out;
     }
 
+    // the clip moved to by an arrow: its track is the selected one and in view
+    void revealClip (te::Clip& c)
+    {
+        if (auto t = c.getTrack()) { project.selectTrack (t); arrange.scrollToTrack (t); }
+    }
+
     void selectClip (te::Clip* c)
     {
         if (c == nullptr) return;
         project.getSelection().selectOnly (c);
+        FinderSel::setClipAnchor (project, *c, false);
         if (auto t = c->getTrack()) { project.selectTrack (t); arrange.scrollToTrack (t); }
         arrange.repaintClips();
     }
@@ -9774,6 +9957,10 @@ public:
             case Cmd::toggleLoop:     info.setInfo ("Cycle", "Play / record the cycle range over and over", "Transport", 0); info.addDefaultKeypress ('l', cmdK | alt); info.setTicked (project.getEditPtr() != nullptr && project.getEdit().getTransport().looping.get()); break;
             case Cmd::toggleMaster:   info.setInfo ("Master Channel", "The master channel on the right; off hides it (e.g. while its analyser is shown on another device)", "View", 0); info.addDefaultKeypress (KeyPress::F4Key, 0); info.setTicked (masterVisible); break;
             case Cmd::prevClip:       info.setInfo ("Select Previous Clip", "The clip before the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::leftKey, 0); break;
+            case Cmd::extendLeft:     info.setInfo ("Extend Selection Left", "Shift + Left: the selection grows to the clip before (or shrinks back), as in the Finder", "Edit", 0); info.addDefaultKeypress (KeyPress::leftKey, sh); break;
+            case Cmd::extendRight:    info.setInfo ("Extend Selection Right", "Shift + Right: the selection grows to the clip after (or shrinks back), as in the Finder", "Edit", 0); info.addDefaultKeypress (KeyPress::rightKey, sh); break;
+            case Cmd::extendUp:       info.setInfo ("Extend Selection Up", "Shift + Up: clips - to the track above; tracks - the track above joins (or leaves), as in the Finder", "Edit", 0); info.addDefaultKeypress (KeyPress::upKey, sh); break;
+            case Cmd::extendDown:     info.setInfo ("Extend Selection Down", "Shift + Down: clips - to the track below; tracks - the track below joins (or leaves), as in the Finder", "Edit", 0); info.addDefaultKeypress (KeyPress::downKey, sh); break;
             case Cmd::nextClip:       info.setInfo ("Select Next Clip", "The clip after the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::rightKey, 0); break;
             case Cmd::waveZoomIn:     info.setInfo ("Waveform Zoom In", "Bigger waveforms (the sound does not change)", "View", 0); info.addDefaultKeypress (KeyPress::upKey, cmdK | alt | ModifierKeys::shiftModifier); break;
             case Cmd::waveZoomOut:    info.setInfo ("Waveform Zoom Out", "Smaller waveforms (the sound does not change)", "View", 0); info.addDefaultKeypress (KeyPress::downKey, cmdK | alt | ModifierKeys::shiftModifier); break;
@@ -10116,18 +10303,24 @@ public:
             case Cmd::toggleMaster:
                 Prefs::S().set ("masterVisible", ! masterVisible);         // (the listener shows / hides it)
                 break;
+            // (290) moving between items and growing the selection as in the Finder (FinderSel, Arrange.h)
             case Cmd::prevClip: case Cmd::nextClip:
-                stepClip (info.commandID == Cmd::nextClip ? 1 : -1);
-                break;
-            case Cmd::prevTrack:
-            case Cmd::nextTrack:
+            case Cmd::extendLeft: case Cmd::extendRight:
             {
-                // a clip is selected: go to the clip on the track above / below (the one nearest in time)
-                if (! selClips.isEmpty()) { stepClipTrack (info.commandID == Cmd::nextTrack ? 1 : -1); break; }
-                auto vis = visibleTracks (e, arrange.view);
-                auto idx = vis.indexOf (project.selectedTrack.get());
-                idx = jlimit (0, vis.size() - 1, idx + (info.commandID == Cmd::nextTrack ? 1 : -1));
-                if (isPositiveAndBelow (idx, vis.size())) { project.selectTrack (vis[idx]); arrange.scrollToTrack (vis[idx]); }
+                const int dir = info.commandID == Cmd::nextClip || info.commandID == Cmd::extendRight ? 1 : -1;
+                const bool extend = info.commandID == Cmd::extendLeft || info.commandID == Cmd::extendRight;
+                if (selClips.isEmpty()) { stepClip (dir); break; }       // nothing selected: the clip at the playhead on the selected track
+                if (auto* c = FinderSel::stepClips (project, arrange.view, dir, 0, extend)) revealClip (*c);
+                break;
+            }
+            case Cmd::prevTrack: case Cmd::nextTrack:
+            case Cmd::extendUp: case Cmd::extendDown:
+            {
+                const int dir = info.commandID == Cmd::nextTrack || info.commandID == Cmd::extendDown ? 1 : -1;
+                const bool extend = info.commandID == Cmd::extendUp || info.commandID == Cmd::extendDown;
+                // clips selected: to the clip on the track above / below (the one nearest in time); else the tracks
+                if (! selClips.isEmpty()) { if (auto* c = FinderSel::stepClips (project, arrange.view, 0, dir, extend)) revealClip (*c); break; }
+                if (auto* t = FinderSel::stepTracks (project, arrange.view, dir, extend)) arrange.scrollToTrack (t);
                 break;
             }
             case Cmd::muteTrack:        if (auto t = project.selectedTrack) t->setMute (! t->isMuted (false)); break;
@@ -10369,7 +10562,7 @@ public:
                 add (Cmd::goStart); add (Cmd::goEnd); add (Cmd::rewindBar); add (Cmd::forwardBar);
                 m.addSeparator(); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::addMarker);
                 m.addSeparator(); add (Cmd::toggleLoop); add (Cmd::loopToMarquee); add (Cmd::cycleToSelection);
-                m.addSeparator(); add (Cmd::prevTrack); add (Cmd::nextTrack); add (Cmd::prevClip); add (Cmd::nextClip);
+                m.addSeparator(); add (Cmd::prevTrack); add (Cmd::nextTrack); add (Cmd::prevClip); add (Cmd::nextClip); add (Cmd::extendLeft); add (Cmd::extendRight); add (Cmd::extendUp); add (Cmd::extendDown);
                 add (Cmd::prevTransient); add (Cmd::nextTransient);
                 return m;
             case 4:                                                          // Record
@@ -11019,9 +11212,17 @@ private:
             rack.refresh();
             if (piano.getClip() != nullptr && &piano.getClip()->edit != project.getEditPtr()) piano.setClip (nullptr);
         }
+        // (290) a selection that keeps the same track (a clip, a note, more tracks): the strips stay bound and nothing of
+        // the window is drawn again (it was the whole window, and both strips bound again, at every click)
+        if (src == &project.selectionChanged && project.getEditPtr() == boundEdit && selectedTrackID() == boundTrack) return;
+        boundEdit = project.getEditPtr();
+        boundTrack = selectedTrackID();
         rebindStrips();
-        repaint();
+        if (src != &project.selectionChanged) repaint();
     }
+    te::Edit* boundEdit = nullptr;
+    te::EditItemID boundTrack;
+    te::EditItemID selectedTrackID() const { return project.selectedTrack != nullptr ? project.selectedTrack->itemID : te::EditItemID(); }
 
     void syncViewButtons()
     {

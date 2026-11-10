@@ -81,6 +81,234 @@ inline Array<te::Track*> visibleTracks (te::Edit& edit, const ArrangeView& view)
     return out;
 }
 
+//==============================================================================
+// Selecting as in the Mac Finder (290, user 2026-11-11 02:01) - clips (items) and tracks:
+//   click            only this; it becomes the anchor
+//   Cmd + click      this in / out, the rest stays; it becomes the anchor
+//   Shift + click    the anchor .. this (tracks: in the list; clips: every clip on the tracks from the anchor's to this
+//                    one's, in the time from the earlier start to the later end), plus what Cmd + click had kept
+//   arrows           the next item (clips: Left / Right on the track, Up / Down the nearest in time on the track above /
+//                    below; tracks: Up / Down), only it
+//   Shift + arrows   the cursor moves on, the selection is the anchor .. the cursor again (so it grows, and shrinks
+//                    when going back towards the anchor)
+namespace FinderSel
+{
+    inline Array<te::Clip*> clipsOn (te::Track* t)
+    {
+        Array<te::Clip*> out;
+        if (auto* ct = dynamic_cast<te::ClipTrack*> (t)) for (auto c : ct->getClips()) out.add (c);
+        std::sort (out.begin(), out.end(), [] (te::Clip* a, te::Clip* b) { return a->getPosition().getStart() < b->getPosition().getStart(); });
+        return out;
+    }
+    inline te::Clip* clipById (te::Edit& e, te::EditItemID id) { return id.isValid() ? te::findClipForID (e, id) : nullptr; }
+    inline te::Track* trackById (te::Edit& e, te::EditItemID id) { return id.isValid() ? te::findTrackForID (e, id) : nullptr; }
+
+    // every clip in the rectangle of the two: the tracks between theirs (as shown), the time from the earlier start to the later end
+    inline Array<te::Clip*> clipRange (te::Edit& e, const ArrangeView& view, te::Clip& a, te::Clip& b)
+    {
+        Array<te::Clip*> out;
+        auto vis = visibleTracks (e, view);
+        int ia = vis.indexOf (a.getTrack()), ib = vis.indexOf (b.getTrack());
+        if (ia < 0 || ib < 0) { out.add (&a); out.addIfNotAlreadyThere (&b); return out; }
+        if (ia > ib) std::swap (ia, ib);
+        const auto t0 = jmin (a.getPosition().getStart(), b.getPosition().getStart());
+        const auto t1 = jmax (a.getPosition().getEnd(), b.getPosition().getEnd());
+        for (int i = ia; i <= ib; ++i)
+            for (auto c : clipsOn (vis[i]))
+                if (c->getPosition().getStart() < t1 && c->getPosition().getEnd() > t0) out.add (c);
+        return out;
+    }
+
+    inline void applyClips (Project& p, const ArrangeView& view)
+    {
+        auto& e = p.getEdit();
+        auto* a = clipById (e, p.clipAnchor);
+        auto* c = clipById (e, p.clipCursor);
+        Array<te::Clip*> want;
+        for (auto& id : p.clipBase) if (auto* x = clipById (e, id)) want.addIfNotAlreadyThere (x);
+        if (a != nullptr && c != nullptr) for (auto* x : clipRange (e, view, *a, *c)) want.addIfNotAlreadyThere (x);
+        else if (a != nullptr) want.addIfNotAlreadyThere (a);
+        auto& sel = p.getSelection();
+        sel.deselectAll();
+        for (auto* x : want) sel.addToSelection (x);
+    }
+
+    inline void setClipAnchor (Project& p, te::Clip& c, bool keepOthers)
+    {
+        p.clipAnchor = p.clipCursor = c.itemID;
+        p.clipBase.clear();
+        if (keepOthers)
+            for (auto x : p.getSelection().getItemsOfType<te::Clip>()) if (x != &c) p.clipBase.push_back (x->itemID);
+    }
+
+    // a click on a clip (mods of the press); returns false when the press should not change the selection here
+    // (a press on an already selected clip without modifiers keeps the group for dragging)
+    inline void clickClip (Project& p, const ArrangeView& view, te::Clip& c, const ModifierKeys& m)
+    {
+        auto& sel = p.getSelection();
+        if (m.isShiftDown() && clipById (p.getEdit(), p.clipAnchor) != nullptr)
+        {
+            p.clipCursor = c.itemID;
+            applyClips (p, view);
+        }
+        else if (m.isCommandDown())
+        {
+            // in now; one that was in goes out on the release when it was not dragged (so a Cmd + drag moves the group)
+            if (! sel.isSelected (&c)) sel.addToSelection (&c);
+            setClipAnchor (p, c, true);
+        }
+        else
+        {
+            if (! sel.isSelected (&c)) sel.selectOnly (&c);
+            setClipAnchor (p, c, false);
+            // (a press on a clip of a group keeps the group, for dragging it; the base is the rest of the group)
+            for (auto x : sel.getItemsOfType<te::Clip>()) if (x != &c) p.clipBase.push_back (x->itemID);
+        }
+    }
+
+    // the clip next to c: dx -1 / +1 along its track, dy -1 / +1 the nearest in time on the next track with clips
+    inline te::Clip* neighbour (te::Edit& e, const ArrangeView& view, te::Clip& c, int dx, int dy)
+    {
+        if (dx != 0)
+        {
+            auto list = clipsOn (c.getTrack());
+            const int i = list.indexOf (&c) + dx;
+            return isPositiveAndBelow (i, list.size()) ? list[i] : nullptr;
+        }
+        auto vis = visibleTracks (e, view);
+        const double mid = (c.getPosition().getStart().inSeconds() + c.getPosition().getEnd().inSeconds()) * 0.5;
+        for (int i = vis.indexOf (c.getTrack()) + dy; isPositiveAndBelow (i, vis.size()); i += dy)
+        {
+            te::Clip* best = nullptr; double bestD = 1e18;
+            for (auto x : clipsOn (vis[i]))
+            {
+                const double cs = x->getPosition().getStart().inSeconds(), ce = x->getPosition().getEnd().inSeconds();
+                const double d = mid < cs ? cs - mid : (mid > ce ? mid - ce : 0.0);
+                if (d < bestD) { bestD = d; best = x; }
+            }
+            if (best != nullptr) return best;
+        }
+        return nullptr;
+    }
+
+    // an arrow with clips selected; returns the clip moved to (nullptr: nothing there)
+    inline te::Clip* stepClips (Project& p, const ArrangeView& view, int dx, int dy, bool extend)
+    {
+        auto& e = p.getEdit();
+        auto& sel = p.getSelection();
+        auto selected = sel.getItemsOfType<te::Clip>();
+        auto* cur = clipById (e, p.clipCursor);
+        if (cur == nullptr || ! sel.isSelected (cur))
+        {
+            // the cursor is gone: the edge of the selection in that direction (as the Finder does)
+            cur = nullptr;
+            for (auto x : selected)
+                if (cur == nullptr || (dx > 0 || dy > 0 ? x->getPosition().getStart() > cur->getPosition().getStart()
+                                                         : x->getPosition().getStart() < cur->getPosition().getStart())) cur = x;
+            if (cur == nullptr) return nullptr;
+            if (! extend || clipById (e, p.clipAnchor) == nullptr) setClipAnchor (p, *cur, false);
+        }
+        auto* next = neighbour (e, view, *cur, dx, dy);
+        if (next == nullptr) return nullptr;
+        if (extend)
+        {
+            if (clipById (e, p.clipAnchor) == nullptr) setClipAnchor (p, *cur, false);
+            p.clipCursor = next->itemID;
+            applyClips (p, view);
+        }
+        else
+        {
+            sel.selectOnly (next);
+            setClipAnchor (p, *next, false);
+        }
+        return next;
+    }
+
+    //==========================================================================
+    inline void applyTracks (Project& p, const ArrangeView& view)
+    {
+        auto& e = p.getEdit();
+        auto vis = visibleTracks (e, view);
+        auto* a = trackById (e, p.trackAnchor);
+        auto* c = trackById (e, p.trackCursor);
+        Array<te::Track*> want;
+        for (auto& id : p.trackBase) if (auto* x = trackById (e, id)) want.addIfNotAlreadyThere (x);
+        int ia = vis.indexOf (a), ic = vis.indexOf (c);
+        if (ia >= 0 && ic >= 0) for (int i = jmin (ia, ic); i <= jmax (ia, ic); ++i) want.addIfNotAlreadyThere (vis[i]);
+        else if (a != nullptr) want.addIfNotAlreadyThere (a);
+        auto& sel = p.getSelection();
+        sel.deselectAll();
+        for (auto* x : want) sel.addToSelection (x);
+    }
+
+    inline void setTrackAnchor (Project& p, te::Track& t, bool keepOthers)
+    {
+        p.trackAnchor = p.trackCursor = t.itemID;
+        p.trackBase.clear();
+        if (keepOthers)
+            for (auto x : p.getSelection().getItemsOfType<te::Track>()) if (x != &t) p.trackBase.push_back (x->itemID);
+    }
+
+    // a click on a track header
+    inline void clickTrack (Project& p, const ArrangeView& view, te::Track& t, const ModifierKeys& m)
+    {
+        auto& sel = p.getSelection();
+        if (m.isShiftDown() && trackById (p.getEdit(), p.trackAnchor) != nullptr)
+        {
+            p.trackCursor = t.itemID;
+            applyTracks (p, view);
+        }
+        else if (m.isCommandDown())
+        {
+            // the selected track (the inspector's) counts as selected even when only it was clicked before
+            if (p.selectedTrack != nullptr && ! sel.isSelected (p.selectedTrack.get()) && p.selectedTrack.get() != &t) sel.addToSelection (p.selectedTrack.get());
+            if (sel.isSelected (&t)) sel.deselect (&t); else sel.addToSelection (&t);
+            setTrackAnchor (p, t, true);
+        }
+        else
+        {
+            sel.selectOnly (&t);
+            setTrackAnchor (p, t, false);
+        }
+        p.selectTrack (&t);
+    }
+
+    // Up / Down on the tracks; returns the track moved to
+    inline te::Track* stepTracks (Project& p, const ArrangeView& view, int dy, bool extend)
+    {
+        auto& e = p.getEdit();
+        auto vis = visibleTracks (e, view);
+        if (vis.isEmpty()) return nullptr;
+        auto& sel = p.getSelection();
+        auto* cur = trackById (e, p.trackCursor);
+        if (cur == nullptr || vis.indexOf (cur) < 0 || (! sel.isSelected (cur) && cur != p.selectedTrack.get())) cur = p.selectedTrack.get();
+        if (! extend)
+        {
+            // several selected: from the edge in that direction (the Finder)
+            int edge = -1;
+            for (auto x : sel.getItemsOfType<te::Track>()) { const int i = vis.indexOf (x); if (i >= 0) edge = edge < 0 ? i : (dy > 0 ? jmax (edge, i) : jmin (edge, i)); }
+            if (edge >= 0) cur = vis[edge];
+        }
+        int i = vis.indexOf (cur);
+        i = i < 0 ? 0 : jlimit (0, vis.size() - 1, i + dy);
+        auto* next = vis[i];
+        if (extend)
+        {
+            if (trackById (e, p.trackAnchor) == nullptr || vis.indexOf (trackById (e, p.trackAnchor)) < 0)
+                if (cur != nullptr) setTrackAnchor (p, *cur, false);
+            p.trackCursor = next->itemID;
+            applyTracks (p, view);
+        }
+        else
+        {
+            sel.selectOnly (next);
+            setTrackAnchor (p, *next, false);
+        }
+        p.selectTrack (next);
+        return next;
+    }
+}
+
 inline int depthOf (te::Track& t)
 {
     int d = 0;
@@ -727,10 +955,15 @@ public:
 
     bool isFolder() const       { return dynamic_cast<te::FolderTrack*> (track.get()) != nullptr; }
 
+    // lit: the selected track, and every track in a multi-selection (Shift / Cmd + click, Shift + Up / Down)
+    bool wantSel() const { return project.selectedTrack.get() == track.get() || (project.hasEdit() && project.getSelection().isSelected (track.get())); }
+    bool shownSel = false;                      // (290) what the last paint showed: a selection change repaints only the headers that differ
+
     void paint (Graphics& g) override
     {
         auto& c = P();
-        bool sel = project.selectedTrack.get() == track.get();
+        bool sel = wantSel();
+        shownSel = sel;
         auto col = TrackHelpers::colourOf (*track);
         volume.getProperties().set ("trackColour", (int64) col.getARGB());
         pan.getProperties().set ("trackColour", (int64) col.getARGB());
@@ -888,10 +1121,9 @@ public:
 
     void mouseDown (const MouseEvent& e) override
     {
-        project.selectTrack (track.get());
-        auto& sel = project.getSelection();
-        if (e.mods.isCommandDown()) sel.addToSelection (track.get());
-        else sel.selectOnly (track.get());
+        // as in the Finder (FinderSel): click = only this, Cmd = in / out, Shift = the anchor .. this
+        if (e.mods.isPopupMenu() && project.getSelection().isSelected (track.get())) project.selectTrack (track.get());   // (the menu works on the selection)
+        else FinderSel::clickTrack (project, view, *track, e.mods);
         if (auto at = dynamic_cast<te::AudioTrack*> (track.get()))
             if (TrackHelpers::findInstrument (at) != nullptr)
                 project.routeMidiTo (at);
@@ -1698,6 +1930,8 @@ public:
     File peaksFileNow;
     std::shared_ptr<const Peaks::Data> peaksNow;
     uint32 peaksGen = 0;
+    bool shownSel = false;                      // (290) what the last paint showed (a selection change repaints only the clips that differ)
+    bool wantSel() const { return project.getSelection().isSelected (clip.get()); }
 
     void paint (Graphics& g) override
     {
@@ -1706,6 +1940,7 @@ public:
         if (col.isTransparent() || col == Colours::black)
             if (auto t = clip->getTrack()) col = TrackHelpers::colourOf (*t);
         bool selected = project.getSelection().isSelected (clip.get());
+        shownSel = selected;
         bool muted = clip->isMuted();
         auto r = getLocalBounds().toFloat().reduced (0.5f, 0.5f);
         const float rad = 5.0f;
@@ -1938,9 +2173,9 @@ public:
             showFxChipMenu();
             return;
         }
-        // Shift / Cmd + click: add to the selection (or take it out again on release, if it was in and nothing was dragged)
+        // as in the Finder (FinderSel): click = only this, Cmd = in / out, Shift = the anchor .. this
         wasSelectedAtDown = sel.isSelected (clip.get());
-        if ((e.mods.isCommandDown() || e.mods.isShiftDown()) && ! e.mods.isPopupMenu()) sel.addToSelection (clip.get());
+        if (! e.mods.isPopupMenu()) FinderSel::clickClip (project, view, *clip, e.mods);
         else if (! wasSelectedAtDown) sel.selectOnly (clip.get());
         if (auto t = clip->getTrack()) project.selectTrack (t);
 
@@ -2293,13 +2528,14 @@ public:
             if (onTrackPreview) onTrackPreview ({}, 0);
             if (trackDelta != 0 && onMoveByTracks) { auto clips = allMoving(); auto d = trackDelta; MessageManager::callAsync ([f = onMoveByTracks, clips, d] { f (clips, d); }); }
         }
-        // Shift / Cmd click on a clip that was selected: out of the selection
-        if (mode == Mode::move && ! moved && wasSelectedAtDown && (e.mods.isCommandDown() || e.mods.isShiftDown()) && ! e.mods.isPopupMenu())
+        // Cmd + click on a clip that was selected: out of the selection (Shift makes a range: nothing more here)
+        if (mode == Mode::move && ! moved && wasSelectedAtDown && e.mods.isCommandDown() && ! e.mods.isShiftDown() && ! e.mods.isPopupMenu())
             project.getSelection().deselect (clip.get());
         if (mode == Mode::move && e.getDistanceFromDragStart() < 4 && ! e.mods.isAnyModifierKeyDown() && ! e.mods.isPopupMenu()
             && e.getNumberOfClicks() == 1)
         {
             project.getSelection().selectOnly (clip.get());
+            FinderSel::setClipAnchor (project, *clip, false);
             auto& tr = project.getEdit().getTransport();
             if (! tr.isPlaying() && Prefs::flag ("edit.clickLocates"))
             {
@@ -4977,6 +5213,15 @@ public:
             auto vis = visibleTracks (project.getEdit(), view);
             if (vis.size() != lanes.size()) rebuildTracks();
             else layoutTracks();
+            return;
+        }
+        // (290) a selection: only what changed is drawn again - the headers and clips whose lit state differs (it was
+        // every header, every lane and the whole arrange: 12-24 ms a click at 1600 x 1000)
+        if (src == &project.selectionChanged)
+        {
+            for (auto* h : headers) if (h->wantSel() != h->shownSel) h->repaint();
+            for (auto* l : lanes)
+                for (auto* cv : l->getClipViews()) if (cv->wantSel() != cv->shownSel) cv->repaint();
             return;
         }
         for (auto* h : headers) h->repaint();

@@ -671,3 +671,10 @@
 - [x] 288 (2026-11-11 01:20): backups / the recovery copy asked every plug-in for its state on the screen's thread every 30 s, during playback too, and a backup did it twice -> once per backup (both files from one copy), not while playing / recording (they wait for the stop; at most 3 min late)
 - [x] 288: Logs/perf.log (src/PerfLog.h): screen stops > 150 ms with what was running, late frames per minute, while playing: load > 70 % or dropped buffers with the 5 plug-ins taking the most time, how long each save holds the screen and (first save of a run) each plug-in's state time, project open time
 - [ ] 288: the user plays / works in the project once with the new build -> read perf.log and fix what it shows
+
+## 290 — faster selecting of clips, MIDI notes and tracks; Shift+click and Shift+arrows select (user, 2026-11-11 01:24)
+- [x] measured (hook selperf, 1600x1000, 16 tracks x 8 MIDI clips): the repaint a click caused - clip 23.7 -> 0.8 ms, track 12.3 -> 0.9 ms (only the headers / clips whose lit state changed are drawn; the window no longer redraws and rebinds both strips when the track stays the same)
+- [x] Finder rules (FinderSel in Arrange.h; piano roll notes): click / Cmd+click / Shift+click range, arrows move, Shift+arrows grow and shrink; 23 checks FINDER failed=0, SELFTEST failed=0
+
+## 291 — independent tester: everything that slows the DAW down - fix or take out (user, 2026-11-11 02:15)
+- [ ] run an independent tester agent over the code + the server build (measured), fix / remove, check
