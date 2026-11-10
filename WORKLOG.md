@@ -1428,3 +1428,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 283b: design/max_gbus_modern2.png - C and D, more modern G-Bus variants.
 - 23:28 user (284): 'yangittan yasa undan ko'ra ikkala pluginni ham dizaynini' - a fresh design for both.
 - 284: design/plugins_fresh_pair.png - new design from scratch for both.
+- 23:39 user (285): change again - redesign the first variant (plugins_new_design) again.
+- 285: design/plugins_new_design2.png - first variant redesigned (A-Type: spectrum + bands + total curve + per-band faders under each band, crossovers with Hz; G-Bus: arc + curve + 6 s history, ring knobs, segmented steps, IN bar).

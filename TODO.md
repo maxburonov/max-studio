@@ -649,3 +649,6 @@
 
 ## 284 — both plug-ins (A-Type, G-Bus): a new design from scratch (user, 2026-11-10 23:28)
 - [x] fresh mockup design/plugins_fresh_pair.png (A-Type: light columns over the spectrum, pucks with halos; G-Bus: ring of light, pucks, step rows, IN bar)
+
+## 285 — redesign the first variant again (user, 2026-11-10 23:39)
+- [x] design/plugins_new_design2.png (one big display, controls in cards, meters at the right edge)
