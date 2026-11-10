@@ -12,6 +12,7 @@
 #include "maxdsp/vocal/HarmonicNet.h"
 #include "maxdsp/vocal/Notes.h"
 #include "maxdsp/vocal/PYin.h"
+#include "maxdsp/vocal/Rebuild.h"
 #include "maxdsp/vocal/Synth.h"
 #include "maxdsp/vocal/Units.h"
 #include "maxdsp/vocal/VocalMatch.h"
@@ -541,6 +542,51 @@ int main (int argc, char** argv)
                 }
                 std::fclose (f);
             }
+        // the same built in C++ (Rebuild.h): VM_REBUILD_CV = int32 rows, int32 dim, float32 layer-9 features (20 ms),
+        // VM_REBUILD_CONF = RMVPE text (t, hz, confidence per 10 ms)
+        if (const char* cvf = std::getenv ("VM_REBUILD_CV"))
+        {
+            ContentFeatures ct;
+            {
+                std::ifstream f (cvf, std::ios::binary);
+                int32_t rows = 0, dim = 0;
+                if (f.read ((char*) &rows, 4) && f.read ((char*) &dim, 4))
+                {
+                    ct.dim = dim; ct.data.resize ((size_t) rows * (size_t) dim);
+                    if (! f.read ((char*) ct.data.data(), (std::streamsize) (ct.data.size() * 4))) ct.data.clear();
+                }
+            }
+            std::vector<double> conf;
+            if (const char* cf = std::getenv ("VM_REBUILD_CONF"))
+            {
+                std::ifstream in (cf); double t, h, c; std::vector<double> ts, cs;
+                while (in >> t >> h >> c) { ts.push_back (t); cs.push_back (c); }
+                decideMatch (a, s);
+                const auto e0 = matchEdit (a, s);
+                conf.resize (e0.sourceHz.size());
+                for (size_t k = 0; k < conf.size(); ++k)
+                {
+                    const double x = k * e0.hopSeconds / 0.01;
+                    const size_t i = std::min (cs.size() - 1, (size_t) x), j = std::min (cs.size() - 1, i + 1);
+                    conf[k] = cs.empty() ? 1.0 : cs[i] + (cs[j] - cs[i]) * (x - (double) i);
+                }
+            }
+            decideMatch (a, s);
+            const auto e0 = matchEdit (a, s);
+            RebuildReport rep;
+            timbre = buildTimbre (v, e0, conf, ct, {}, &rep);
+            haveTimbre = rep.rebuiltFrames > 0;
+            std::fprintf (stderr, "rebuild (C++): %zu frames, pool %zu, places %zu, similarity %.3f, pitch %.2f st\n", rep.rebuiltFrames,
+                          rep.poolFrames, rep.places.size(), rep.medianSimilarity, rep.medianPitchSemitones);
+            if (std::FILE* f = std::fopen ((dir + "/rebuild_cpp.timbre").c_str(), "wb"))
+            {
+                const int32_t K = (int32_t) timbre.mix.size(), G = timbre.db.empty() ? 0 : (int32_t) (16000.0 / timbre.gridHz) + 1; const float gh = (float) timbre.gridHz;
+                std::fwrite (&K, 4, 1, f); std::fwrite (&G, 4, 1, f); std::fwrite (&gh, 4, 1, f);
+                for (int32_t k = 0; k < K; ++k)
+                    if (timbre.mix[(size_t) k] > 0.0f) { std::fwrite (&k, 4, 1, f); std::fwrite (&timbre.mix[(size_t) k], 4, 1, f); std::fwrite (timbre.db[(size_t) k].data(), 4, timbre.db[(size_t) k].size(), f); }
+                std::fclose (f);
+            }
+        }
         if (haveTimbre && ! std::getenv ("VM_TIMBRE_VARIANTS_ONLY")) s.timbre = &timbre;
         decideMatch (a, s);
         std::printf ("key %s, tuning %+.1f c, octave %+.0f, align cost %.3f, notes %zu\n", a.keyName().c_str(), a.tuningCents, a.octaveCents, a.alignCost, a.notes.size());

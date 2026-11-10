@@ -9,6 +9,7 @@
  #include <coreml_provider_factory.h>
 #endif
 #include "pocketfft_hdronly.h"
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <complex>
@@ -206,6 +207,92 @@ namespace Neural
                 }
                 if (progress && ! progress ((float) std::min (n, s0 + core) / (float) n)) return false;
             }
+            return true;
+        }
+    };
+
+    //==========================================================================
+    // ContentVec (the RVC project's content model, hubert_base.pt; MIT): what is sung, per 20 ms, 768 values (layer 9).
+    // The ONNX files are written by maxdsp/tools/vocalmatch/neural/cv_onnx.py from the checkpoint (checked against the
+    // numpy reference: cosine 1.000000). Two models: `stats` (the first conv's output summed, to normalise with the
+    // whole take's statistics, as the model does over a clip) and `features` (fixed runs of 1800 frames: 1500 used,
+    // 150 of context each side; padding past the audio is masked out, so a run equals the unpadded model).
+    struct ContentVec
+    {
+        static constexpr int sr = 16000, hop = 320, dim = 768;
+        static constexpr int frames = 1800, core = 1500, context = 150;
+        static constexpr int64_t runSamples = (int64_t) (frames - 1) * hop + 400;
+        static constexpr int64_t statsSamples = 160000;           // 10 s per stats run (a multiple of 5)
+        Model feat, stats;
+
+        bool load (const std::string& featPath, const std::string& statsPath, bool useNeuralEngine = true)
+        {
+            return feat.load (featPath, useNeuralEngine, { { "N", runSamples }, { "T", frames } })
+                && stats.load (statsPath, false, { { "N", statsSamples } });
+        }
+
+        // x: mono at 16 kHz -> out: rows x 768 (row r at r * 20 ms)
+        bool features (const std::vector<float>& x, std::vector<float>& out, int& rows, std::function<bool (float)> progress = {})
+        {
+            rows = 0; out.clear();
+            if (! feat.ok() || ! stats.ok() || x.size() < 400) return false;
+            const int64_t N = (int64_t) x.size();
+            const int T = (int) ((N - 400) / hop + 1);
+            try
+            {
+                auto mem = Ort::MemoryInfo::CreateCpu (OrtArenaAllocator, OrtMemTypeDefault);
+                // 1. the first conv's statistics over the whole take (kernel 10, stride 5: runs step L - 5 samples)
+                std::vector<double> s1 (512, 0.0), s2 (512, 0.0);
+                std::vector<float> buf ((size_t) statsSamples);
+                const int64_t step = statsSamples - 5;
+                for (int64_t a = 0; a < N - 5; a += step)
+                {
+                    std::fill (buf.begin(), buf.end(), 0.0f);
+                    std::copy (x.begin() + a, x.begin() + std::min (N, a + statsSamples), buf.begin());
+                    const int64_t shp[] = { 1, 1, statsSamples };
+                    auto t = Ort::Value::CreateTensor<float> (mem, buf.data(), buf.size(), shp, 3);
+                    const char* inN[] = { stats.inNames[0].c_str() };
+                    const char* outN[] = { stats.outNames[0].c_str(), stats.outNames[1].c_str() };
+                    auto r = stats.session->Run (Ort::RunOptions { nullptr }, inN, &t, 1, outN, 2);
+                    const float* a1 = r[0].GetTensorData<float>(); const float* a2 = r[1].GetTensorData<float>();
+                    for (int c = 0; c < 512; ++c) { s1[(size_t) c] += a1[c]; s2[(size_t) c] += a2[c]; }
+                    if (progress && ! progress (0.1f * (float) std::min (N, a + step) / (float) N)) return false;
+                }
+                const double n0 = (double) ((N - 10) / 5 + 1);
+                std::vector<float> mean (512), var (512);
+                for (int c = 0; c < 512; ++c)
+                {
+                    const double m = s1[(size_t) c] / n0;
+                    mean[(size_t) c] = (float) m; var[(size_t) c] = (float) std::max (0.0, s2[(size_t) c] / n0 - m * m);
+                }
+                // 2. the features, in runs
+                out.assign ((size_t) T * dim, 0.0f);
+                std::vector<float> audio ((size_t) runSamples), mask ((size_t) frames);
+                for (int s0 = 0; s0 < T; s0 += core)
+                {
+                    int a = std::max (0, s0 - context);
+                    if (T >= frames) a = std::min (a, T - frames);              // the last run ends at the take's end
+                    std::fill (audio.begin(), audio.end(), 0.0f);
+                    const int64_t from = (int64_t) a * hop;
+                    std::copy (x.begin() + from, x.begin() + std::min (N, from + runSamples), audio.begin());
+                    for (int f = 0; f < frames; ++f) mask[(size_t) f] = a + f < T ? 1.0f : 0.0f;
+                    const int64_t sa[] = { 1, 1, runSamples }, sm[] = { 1, 512, 1 }, sk[] = { 1, frames, 1 };
+                    std::array<Ort::Value, 4> ins { Ort::Value::CreateTensor<float> (mem, audio.data(), audio.size(), sa, 3),
+                                                    Ort::Value::CreateTensor<float> (mem, mean.data(), mean.size(), sm, 3),
+                                                    Ort::Value::CreateTensor<float> (mem, var.data(), var.size(), sm, 3),
+                                                    Ort::Value::CreateTensor<float> (mem, mask.data(), mask.size(), sk, 3) };
+                    // by name: audio, norm_mean, norm_var, frame_mask
+                    std::array<const char*, 4> inN { "audio", "norm_mean", "norm_var", "frame_mask" };
+                    const char* outN[] = { feat.outNames[0].c_str() };
+                    auto r = feat.session->Run (Ort::RunOptions { nullptr }, inN.data(), ins.data(), 4, outN, 1);
+                    const float* p = r[0].GetTensorData<float>();
+                    const int use = std::min (core, T - s0);
+                    std::copy (p + (size_t) (s0 - a) * dim, p + (size_t) (s0 - a + use) * dim, out.begin() + (size_t) s0 * dim);
+                    if (progress && ! progress (0.1f + 0.9f * (float) (s0 + use) / (float) T)) return false;
+                }
+            }
+            catch (const std::exception& e) { feat.error = e.what(); out.clear(); return false; }
+            rows = T;
             return true;
         }
     };

@@ -1363,3 +1363,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 12:32 user (253): remake the badly sung places with the models (letters and timbre are there).
 - 12:50: natural defaults from W (steady 0.4, expression 0.7, expressionPitch 0.3, ownWay 0.35, residual shift on); tests 13/100 pass.
 - 13:05 (252/253): natural defaults; Max Rebuild (kNN on ContentVec, the singer's own timbre in the badly sung places, TimbreTrack in engine C); leave-one-out envelope error 3.89 -> 2.61 dB; climax excerpts 0/1/2 sent; commit 15936b1.
+- 13:37 user (254): study and do it in practice; he will switch the Mac on and write.

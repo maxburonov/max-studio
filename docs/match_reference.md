@@ -451,3 +451,16 @@ kNN-VC (Baas, van Niekerk, Kamper 2023) and RVC's retrieval index, without a tra
 | new impulses (clicks2.py, vs the original): climax 1 / climax 2 | 4 / 7 (without: 6 / 5) |
 
 Method of the leave-one-out check: `rebuild_check.py` (every 2nd well sung frame, 1500 drawn, seed 1).
+
+### Max Rebuild in the app (2026-11-10)
+
+- `src/Neural.h` `Neural::ContentVec`: the two ONNX files from `cv_onnx.py` (our own ONNX writer from the published
+  architecture; weights read by `ptread.py`, no pickle run). Checked: the ONNX model against the numpy reference, 30 s:
+  cosine 1.000000, largest difference 3.3e-5; a run padded past the audio with the frame mask: cosine 1.000000 (without
+  the mask 0.93 median - why the mask is there). The app's runs (1800 frames, 150 of context) against the numpy runs on
+  75 s: cosine median 0.99988, 1st percentile 0.938 (the runs' context differs at their edges). Note: the whole 75 s in
+  one attention gives other features (median 0.88 against both): the model is used in runs, as RVC does.
+- `maxdsp/src/vocal/Rebuild.cpp` `buildTimbre`: the C++ of `rebuild.py`; on vocal_1 the correction against Python's,
+  frames rebuilt at over 20 %: median 0.40 dB (90 %: 1.27 dB), the correction itself median 3.9 dB. Tests: 2 cases.
+- Panel: VOICE > Rebuild (AI), on when the model is there; FEEL card (Expression; its vibrato part 0.43 x).
+  Design: `design/match_reference_rebuild.png`.

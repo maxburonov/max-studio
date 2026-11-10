@@ -75,8 +75,8 @@ def main():
 
     pk = np.where(good)[0]
     P = cv[np.minimum((pk * hop / cvhop).round().astype(int), len(cv) - 1)]
-    P = P - P.mean(0); P /= np.linalg.norm(P, axis=1, keepdims=True) + 1e-9
     mu = cv.mean(0)
+    P = P - mu; P /= np.linalg.norm(P, axis=1, keepdims=True) + 1e-9
     penv = np.stack([env[k] - level(env[k], hz[k]) for k in pk])     # each pool envelope at 0 dB
     pst = 12 * np.log2(hz[pk])
 

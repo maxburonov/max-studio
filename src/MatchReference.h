@@ -5,6 +5,7 @@
 // the breaths stay the singer's own. One render command, no pitch editor (CLAUDE.md): the notes can only be switched
 // between "tuned" and "kept". The engine is maxdsp/vocal (VocalMatch.h); design: design/match_reference.png.
 #include "maxdsp/vocal/VocalMatch.h"
+#include "maxdsp/vocal/Rebuild.h"
 #include "maxdsp/vocal/PYin.h"
 #include "maxdsp/vocal/Synth.h"       // the self-test (synthetic singers)
 #include <atomic>
@@ -70,6 +71,7 @@ namespace MatchRef
             slider (ownWay, settings.ownWay);
             slider (steady, settings.steady);
             slider (nola, settings.nola);
+            slider (feel, settings.expression);
             harmonies.setButtonText ("Put them in tune");
             harmonies.setToggleState (settings.tuneHarmonies, dontSendNotification);
             harmonies.onClick = [this] { settingsChanged(); };
@@ -81,6 +83,12 @@ namespace MatchRef
             onScale.setToggleState (settings.onScale, dontSendNotification);
             onScale.onClick = [this] { settingsChanged(); };
             addAndMakeVisible (onScale);
+            // Max Rebuild (2026-11-10): the badly sung places from the singer's own voice (needs ContentVec)
+            rebuild.setButtonText ("Rebuild");
+            rebuild.setToggleState (NeuralModels::haveContentVec(), dontSendNotification);
+            rebuild.setEnabled (NeuralModels::haveContentVec());
+            rebuild.onClick = [this] { previewStale = true; repaint(); };
+            addAndMakeVisible (rebuild);
             refKey.setButtonText ("Move to the reference's key");
             refKey.setToggleState (settings.toReferenceKey, dontSendNotification);
             refKey.onClick = [this] { settingsChanged(); };
@@ -107,7 +115,7 @@ namespace MatchRef
             listenOrig.onClick = [this] { listen (false); };
             listenMatched.onClick = [this] { listen (true); };
             renderBtn.onClick = [this] { renderTake(); };
-            setSize (1360, 682);
+            setSize (1360, 700);
             enableButtons();
             firstChoice = preselect;
         }
@@ -147,6 +155,9 @@ namespace MatchRef
             String error;
             int kind = 0;               // 0 = analysis, 1 = the preview render, 2 = the take render
             bool neural = false;        // the reference's pitch came from the neural model
+            std::shared_ptr<mv::ContentFeatures> content;     // the vocal's content features (Rebuild)
+            std::vector<double> vocalConf;                     // RMVPE's confidence on the vocal, per 10 ms
+            int rebuiltPlaces = -1;                            // (a render with Rebuild)
         };
 
         te::Engine& engine;
@@ -159,8 +170,11 @@ namespace MatchRef
         std::thread worker;
         String stats, message;
         ComboBox refBox;
-        Slider howFar, ownWay, steady, nola;
-        ToggleButton harmonies, formants, refKey, onScale;
+        Slider howFar, ownWay, steady, nola, feel;
+        ToggleButton harmonies, formants, refKey, onScale, rebuild;
+        std::shared_ptr<mv::ContentFeatures> content;
+        std::vector<double> vocalConf;
+        int rebuiltPlaces = -1;
         bool neuralPitch = false;
         std::array<TextButton, 3> timingBtn;
         TextButton listenOrig, listenMatched, renderBtn;
@@ -286,13 +300,26 @@ namespace MatchRef
                 // the vocal's neural pitch too, used only where our tracker hears no voice ("Move to the reference's
                 // key" then moves every sung bit)
                 std::vector<double> vocHz;
+                std::vector<float> vs (v->mono.samples.begin(), v->mono.samples.end());
                 if (j->neural)
                 {
-                    std::vector<float> vs (v->mono.samples.begin(), v->mono.samples.end());
-                    if (NeuralModels::vocalPitch (vs, v->mono.sampleRate, vocHz, [j] (float x) { j->progress = 0.05 + 0.05 * x; return ! j->cancel.load(); }) && ! vocHz.empty())
+                    if (NeuralModels::vocalPitch (vs, v->mono.sampleRate, vocHz, [j] (float x) { j->progress = 0.05 + 0.05 * x; return ! j->cancel.load(); }, &j->vocalConf) && ! vocHz.empty())
                         ex.vocalFillHz = &vocHz;
                 }
-                const double base = j->neural ? 0.1 : 0.0;     // (the neural pitch took the first 10 %)
+                // what is sung, for Rebuild (ContentVec)
+                double base = j->neural ? 0.1 : 0.0;     // (the neural models take the first part)
+                if (NeuralModels::haveContentVec())
+                {
+                    auto cf = std::make_shared<mv::ContentFeatures>();
+                    int rows = 0;
+                    const double b0 = base;
+                    if (NeuralModels::contentFeatures (vs, v->mono.sampleRate, cf->data, rows, [j, b0] (float x) { j->progress = b0 + 0.15 * x; return ! j->cancel.load(); }) && rows > 0)
+                    {
+                        cf->dim = 768; cf->frameSeconds = 0.02;
+                        j->content = cf;
+                    }
+                    base += 0.15;
+                }
                 j->result = mv::analyseMatch (v->mono, r, [j, base] (double x) { j->progress = base + (1.0 - base) * x; return ! j->cancel.load(); }, ex);
                 j->result.refStartInVocal = refStart;
                 j->done = true;
@@ -313,6 +340,8 @@ namespace MatchRef
             settings.keepFormants = formants.getToggleState();
             settings.toReferenceKey = refKey.getToggleState();
             settings.onScale = onScale.getToggleState();
+            settings.expression = feel.getValue();
+            settings.expressionPitch = 0.43 * feel.getValue();     // the vibrato part: 30 % at 70 % (the user's W)
             for (int i = 0; i < 3; ++i) if (timingBtn[(size_t) i].getToggleState()) settings.timing = i;
             if (hasResult() && ! an.timingAvailable()) settings.timing = 0;
             mv::decideMatch (an, settings);
@@ -360,11 +389,15 @@ namespace MatchRef
             {
                 an = std::move (j->result);
                 neuralPitch = j->neural;
+                content = j->content;
+                vocalConf = std::move (j->vocalConf);
+                rebuiltPlaces = -1;
                 mv::decideMatch (an, settings);
                 updateStats();
                 if (an.notes.empty()) message = "No sung notes were found in this clip";
             }
-            else if (j->kind == 1)
+            if (j->kind != 0 && j->rebuiltPlaces >= 0) rebuiltPlaces = j->rebuiltPlaces;
+            if (j->kind == 1)
             {
                 matchedPreview = std::move (j->rendered);
                 previewStale = false;
@@ -387,8 +420,31 @@ namespace MatchRef
             job->kind = kind;
             auto j = job; auto v = vocal; auto a = an; auto s = settings;
             const bool mono = kind == 1;
-            worker = std::thread ([j, v, a, s, mono]
+            auto cf = rebuild.getToggleState() ? content : nullptr;
+            auto conf10 = vocalConf;
+            worker = std::thread ([j, v, a, s, mono, cf, conf10]() mutable
             {
+                // Rebuild: the timbre track from the singer's own well sung places (Rebuild.h)
+                mv::TimbreTrack timbre;
+                if (cf != nullptr)
+                {
+                    const auto e0 = mv::matchEdit (a, s);
+                    std::vector<double> conf;
+                    if (! conf10.empty())
+                    {
+                        conf.resize (e0.sourceHz.size());
+                        for (size_t k = 0; k < conf.size(); ++k)
+                        {
+                            const double x = (double) k * e0.hopSeconds / 0.01;
+                            const size_t i0 = std::min (conf10.size() - 1, (size_t) x), i1 = std::min (conf10.size() - 1, i0 + 1);
+                            conf[k] = conf10[i0] + (conf10[i1] - conf10[i0]) * (x - (double) i0);
+                        }
+                    }
+                    mv::RebuildReport rep;
+                    timbre = mv::buildTimbre (v->mono, e0, conf, *cf, {}, &rep);
+                    j->rebuiltPlaces = (int) rep.places.size();
+                    if (rep.rebuiltFrames > 0) s.timbre = &timbre;
+                }
                 std::vector<mv::Signal> chans;
                 if (mono) chans.push_back (v->mono);
                 else
@@ -560,22 +616,27 @@ namespace MatchRef
             g.drawText ("Click a note to switch tuned / kept", lg, Justification::right);
 
             // the control cards
-            const char* titles[7] = { "HOW FAR", "NOLA", "STEADY", "YOUR OWN WAY", "TIMING", "OWN NOTES, HARMONY", "VOICE" };
-            const String values[7] = { String (roundToInt (howFar.getValue() * 100)) + " %",
+            const char* titles[8] = { "HOW FAR", "NOLA", "STEADY", "YOUR OWN WAY", "FEEL", "TIMING", "OWN NOTES, HARMONY", "VOICE" };
+            const String values[8] = { String (roundToInt (howFar.getValue() * 100)) + " %",
                                        String (roundToInt (nola.getValue() * 100)) + " %"
                                          + (hasResult() ? String (CharPointer_UTF8 (" \xc2\xb7 ")) + String ((int) an.ornamentSpans.size()) + " places" : String()),
                                        String (roundToInt (steady.getValue() * 100)) + " %",
                                        ownWay.getValue() < 0.34 ? "Strict: tune most notes" : ownWay.getValue() > 0.66 ? "Loose: keep what differs" : "Balanced",
+                                       String (roundToInt (feel.getValue() * 100)) + " %" + String (CharPointer_UTF8 (" \xc2\xb7 vibrato ")) + String (roundToInt (43.0 * feel.getValue())) + " %",
                                        "", "", "" };
-            const String helps[7] = { "Toward the reference's note (100 % = onto it; the vibrato stays yours)",
+            const String rebuildHelp = ! NeuralModels::haveContentVec() ? String ("Rebuild needs the ContentVec model (contentvec_l9.onnx in AI models)")
+                                     : String ("Rebuild: badly sung places take your own timbre from where you sing that sound well")
+                                       + (rebuiltPlaces >= 0 && rebuild.getToggleState() ? " (" + String (rebuiltPlaces) + " places)" : String());
+            const String helps[8] = { "Toward the reference's note (100 % = onto it; the vibrato stays yours)",
                                       "The reference's ornaments (turns, runs) taken over; your fine detail stays",
                                       "The slow wander inside a note taken out (sagging, drifting); vibrato and scoops stay",
                                       "How readily a difference counts as sung on purpose (its note stays, in tune)",
+                                      "The reference's dynamics and a little of its vibrato in the matched notes",
                                       hasResult() && ! an.timingAvailable() ? String ("Only with a reference track of this project (a file has no common timeline)")
                                                                             : String ("Note starts toward the reference's (gentle: half way; off: only the pitch)"),
                                       "Notes sung your own way go to their nearest note; a harmony line to the key",
-                                      "The voice keeps its own colour when a note moves" };
-            for (int i = 0; i < 7; ++i)
+                                      rebuildHelp };
+            for (int i = 0; i < 8; ++i)
             {
                 auto r = cardR (i);
                 box (r);
@@ -585,7 +646,16 @@ namespace MatchRef
                 g.setColour (p.text); g.setFont (FontOptions (12.5f, Font::bold));
                 g.drawText (values[i], in.removeFromTop (17), Justification::left);
                 g.setColour (p.text3); g.setFont (FontOptions (10.5f));
-                g.drawFittedText (helps[i], in.removeFromBottom (30), Justification::topLeft, 3, 1.0f);
+                g.drawFittedText (helps[i], in.removeFromBottom (40), Justification::topLeft, 3, 1.0f);
+            }
+            // the "AI" tag after Rebuild
+            if (rebuild.isVisible())
+            {
+                const int tw = GlyphArrangement::getStringWidthInt (FontOptions (jmin (15.0f, (float) rebuild.getHeight() * 0.75f)), rebuild.getButtonText());
+                auto tag = Rectangle<int> (rebuild.getX() + (int) (jmin (15.0f, (float) rebuild.getHeight() * 0.75f) * 1.1f) + 14 + tw, rebuild.getY() + 3, 22, rebuild.getHeight() - 6);
+                g.setColour (Colour (0xff8b3dff).withAlpha (rebuild.isEnabled() ? 1.0f : 0.4f)); g.fillRoundedRectangle (tag.toFloat(), 4.0f);
+                g.setColour (Colours::white); g.setFont (FontOptions (9.5f, Font::bold));
+                g.drawText ("AI", tag, Justification::centred);
             }
 
             // the footer
@@ -694,7 +764,7 @@ namespace MatchRef
 
         Rectangle<int> cardR (int i) const
         {
-            const int gap = 10, w = (ctrlR.getWidth() - 6 * gap) / 7;
+            const int gap = 10, w = (ctrlR.getWidth() - 7 * gap) / 8;
             return { ctrlR.getX() + i * (w + gap), ctrlR.getY(), w, ctrlR.getHeight() };
         }
 
@@ -709,11 +779,11 @@ namespace MatchRef
             refR = top;
             refBox.setBounds (refR.reduced (12, 0).removeFromRight (220).withSizeKeepingCentre (220, 26));
             r.removeFromTop (12);
-            ctrlR = r.removeFromBottom (132);
+            ctrlR = r.removeFromBottom (150);
             r.removeFromBottom (6);
             legendR = r.removeFromBottom (30);
             laneR = r;
-            for (int i = 0; i < 7; ++i)
+            for (int i = 0; i < 8; ++i)
             {
                 auto in = cardR (i).reduced (12, 9);
                 in.removeFromTop (30);
@@ -722,14 +792,20 @@ namespace MatchRef
                 if (i == 1) nola.setBounds (row);
                 if (i == 2) steady.setBounds (row);
                 if (i == 3) ownWay.setBounds (row);
-                if (i == 4)
+                if (i == 4) feel.setBounds (row);
+                if (i == 5)
                 {
                     auto seg = row.withWidth (std::min (row.getWidth(), 186));
                     const int bw = seg.getWidth() / 3;
                     for (int k = 0; k < 3; ++k) timingBtn[(size_t) k].setBounds (seg.removeFromLeft (k < 2 ? bw : seg.getWidth()));
                 }
-                if (i == 5) harmonies.setBounds (row);
-                if (i == 6) { formants.setBounds (row); refKey.setBounds (in.removeFromTop (24).withTrimmedTop (2)); }
+                if (i == 6) harmonies.setBounds (row);
+                if (i == 7)
+                {
+                    formants.setBounds (row);
+                    rebuild.setBounds (in.removeFromTop (24).withTrimmedTop (2));
+                    refKey.setBounds (in.removeFromTop (24).withTrimmedTop (2));
+                }
             }
             auto f = footR.reduced (18, 13);
             renderBtn.setBounds (f.removeFromRight (190));

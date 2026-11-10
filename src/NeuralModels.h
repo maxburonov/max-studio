@@ -303,22 +303,9 @@ namespace NeuralModels
         return {};
     }
 
-    // mono audio at any rate -> the voice's pitch, Hz per 10 ms (0 = unvoiced). false when there is no model.
-    inline bool vocalPitch (const std::vector<float>& a, double rate, std::vector<double>& hz, std::function<bool (float)> progress = {})
+    // mono audio at any rate -> 16 kHz: a windowed-sinc low-pass at 7.2 kHz (63 taps at the source rate), then linear steps
+    inline std::vector<float> to16k (const std::vector<float>& a, double rate)
     {
-       #if MAXSTUDIO_NEURAL
-        static std::mutex lock;
-        static std::shared_ptr<Neural::Rmvpe> model;
-        std::lock_guard<std::mutex> g (lock);
-        if (model == nullptr)
-        {
-            auto f = rmvpeFile();
-            if (! f.existsAsFile()) return false;
-            auto m = std::make_shared<Neural::Rmvpe>();
-            if (! m->load (f.getFullPathName().toStdString(), useNeuralEngine()) && ! m->load (f.getFullPathName().toStdString(), false)) return false;
-            model = m;
-        }
-        // -> 16 kHz: a windowed-sinc low-pass at 7.2 kHz (63 taps at the source rate), then linear steps
         std::vector<float> lp (a.size());
         {
             const double fc = 7200.0 / rate;
@@ -343,19 +330,75 @@ namespace NeuralModels
                 lp[i] = acc;
             }
         }
-        const double step = rate / (double) Neural::Rmvpe::sr;
+        const double step = rate / (double) 16000.0;
         std::vector<float> x ((size_t) ((double) lp.size() / step));
         for (size_t i = 0; i < x.size(); ++i)
         {
             auto p = (double) i * step; auto k = (size_t) p; auto fr = (float) (p - (double) k);
             x[i] = lp[k] + fr * (lp[std::min (k + 1, lp.size() - 1)] - lp[k]);
         }
+        return x;
+    }
+
+    // mono audio at any rate -> the voice's pitch, Hz per 10 ms (0 = unvoiced), and the model's confidence (0..1) when
+    // asked for. false when there is no model.
+    inline bool vocalPitch (const std::vector<float>& a, double rate, std::vector<double>& hz, std::function<bool (float)> progress = {},
+                            std::vector<double>* confidence = nullptr)
+    {
+       #if MAXSTUDIO_NEURAL
+        static std::mutex lock;
+        static std::shared_ptr<Neural::Rmvpe> model;
+        std::lock_guard<std::mutex> g (lock);
+        if (model == nullptr)
+        {
+            auto f = rmvpeFile();
+            if (! f.existsAsFile()) return false;
+            auto m = std::make_shared<Neural::Rmvpe>();
+            if (! m->load (f.getFullPathName().toStdString(), useNeuralEngine()) && ! m->load (f.getFullPathName().toStdString(), false)) return false;
+            model = m;
+        }
+        const auto x = to16k (a, rate);
         std::vector<float> f0, conf;
         if (! model->pitch (x, f0, conf, progress)) return false;
         hz.assign (f0.begin(), f0.end());
+        if (confidence != nullptr) confidence->assign (conf.begin(), conf.end());
         return true;
        #else
-        (void) a; (void) rate; (void) hz; (void) progress;
+        (void) a; (void) rate; (void) hz; (void) progress; (void) confidence;
+        return false;
+       #endif
+    }
+
+    // ContentVec (the RVC project's content model, MIT): what is sung per 20 ms, for Max Rebuild. The two ONNX files are
+    // made from hubert_base.pt by maxdsp/tools/vocalmatch/neural/cv_onnx.py; looked for in Models, then in
+    // <Max Studio folder>/AI models.
+    inline File contentVecFile (const char* name)
+    {
+        for (auto d : { dir(), File ("/Volumes/T9/Max Studio/AI models"), dir().getSiblingFile ("AI models") })
+            if (auto f = d.getChildFile (name); f.existsAsFile() && f.getSize() > 0) return f;
+        return {};
+    }
+    inline bool haveContentVec() { return contentVecFile ("contentvec_l9.onnx").existsAsFile() && contentVecFile ("contentvec_stats.onnx").existsAsFile(); }
+
+    // mono audio at any rate -> rows x 768 features (20 ms per row). false when there is no model (or cancelled)
+    inline bool contentFeatures (const std::vector<float>& a, double rate, std::vector<float>& data, int& rows, std::function<bool (float)> progress = {})
+    {
+       #if MAXSTUDIO_NEURAL
+        static std::mutex lock;
+        static std::shared_ptr<Neural::ContentVec> model;
+        std::lock_guard<std::mutex> g (lock);
+        if (model == nullptr)
+        {
+            auto f = contentVecFile ("contentvec_l9.onnx"), st = contentVecFile ("contentvec_stats.onnx");
+            if (! f.existsAsFile() || ! st.existsAsFile()) return false;
+            auto m = std::make_shared<Neural::ContentVec>();
+            if (! m->load (f.getFullPathName().toStdString(), st.getFullPathName().toStdString(), useNeuralEngine())
+                && ! m->load (f.getFullPathName().toStdString(), st.getFullPathName().toStdString(), false)) return false;
+            model = m;
+        }
+        return model->features (to16k (a, rate), data, rows, progress);
+       #else
+        (void) a; (void) rate; (void) data; (void) rows; (void) progress;
         return false;
        #endif
     }

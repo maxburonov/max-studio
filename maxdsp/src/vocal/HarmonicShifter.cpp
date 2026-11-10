@@ -282,3 +282,14 @@ namespace maxdsp::vocal
         return 10.0 * std::log10 ((er + 1e-20) / (ex + 1e-20));
     }
 }
+
+#include "maxdsp/vocal/Rebuild.h"
+namespace maxdsp::vocal
+{
+    std::vector<double> harmonicAmplitudes (const std::vector<float>& x, double sampleRate, long centre, double f0, double periods, double maxHz)
+    {
+        std::vector<double> amp, phase;
+        if (f0 > 0.0) measure (x, sampleRate, centre, f0, periods, maxHz, amp, phase);
+        return amp;
+    }
+}

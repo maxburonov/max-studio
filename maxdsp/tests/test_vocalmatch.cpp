@@ -2,9 +2,11 @@
 #include <catch_amalgamated.hpp>
 #include "maxdsp/vocal/Notes.h"
 #include "maxdsp/vocal/PYin.h"
+#include "maxdsp/vocal/Rebuild.h"
 #include "maxdsp/vocal/Synth.h"
 #include "maxdsp/vocal/VocalMatch.h"
 #include <cmath>
+#include <random>
 
 using namespace maxdsp::vocal;
 
@@ -328,4 +330,53 @@ TEST_CASE ("rebuild: a timbre track changes only its frames, by its correction")
         for (size_t i = (size_t) (a * 48000); i < (size_t) (b * 48000); ++i) { q += s.samples[i] * s.samples[i]; ++n; } return std::sqrt (q / n); };
     CHECK (20 * std::log10 (rms (y, 0.45, 0.55) / rms (x, 0.45, 0.55)) == Catch::Approx (6.0).margin (0.5));
     CHECK (20 * std::log10 (rms (y, 0.1, 0.3) / rms (x, 0.1, 0.3)) == Catch::Approx (0.0).margin (0.05));
+}
+
+TEST_CASE ("rebuild: a badly sung frame takes the timbre its sound has where it is sung well")
+{
+    // 8 s: 0.5 s segments of two sounds - "a" (bright: harmonics fall slowly) and "u" (dark: they fall fast); content
+    // features say which sound each segment is. Segment 6 is an "a" sung dark and 1.5 semitones off (moved 150 c).
+    const double sr = 48000.0, f0 = 220.0, seg = 0.5;
+    Signal x; x.sampleRate = sr; x.samples.resize ((size_t) (8 * sr));
+    auto isA = [] (int s) { return s % 2 == 0; };
+    for (size_t i = 0; i < x.samples.size(); ++i)
+    {
+        const int s = (int) ((double) i / sr / seg);
+        const bool bright = isA (s) && s != 6;
+        const double f = s == 6 ? f0 * std::exp2 (-1.5 / 12) : f0;
+        double v = 0;
+        for (int h = 1; h <= 40; ++h) v += 0.05 * std::pow (bright ? 0.9 : 0.6, h - 1) * std::sin (2 * 3.141592653589793 * f * h * (double) i / sr);
+        x.samples[i] = (float) v;
+    }
+    PitchEdit e; e.hopSeconds = 0.005;
+    const size_t K = (size_t) (8.0 / e.hopSeconds);
+    e.sourceHz.resize (K); e.shiftCents.assign (K, 0.0);
+    for (size_t k = 0; k < K; ++k)
+    {
+        const int s = (int) ((double) k * e.hopSeconds / seg);
+        e.sourceHz[k] = s == 6 ? f0 * std::exp2 (-1.5 / 12) : f0;
+        if (s == 6) e.shiftCents[k] = 150.0;
+    }
+    ContentFeatures cf; cf.dim = 4; cf.frameSeconds = 0.02;
+    const int rows = (int) (8.0 / cf.frameSeconds);
+    std::mt19937 rng (3); std::normal_distribution<float> nz (0.0f, 0.05f);
+    for (int r = 0; r < rows; ++r)
+    {
+        const int s = (int) (r * cf.frameSeconds / seg);
+        const float a = isA (s) ? 1.0f : 0.0f;
+        for (float v : { a, 1.0f - a, 0.0f, 0.0f }) cf.data.push_back (v + nz (rng));
+    }
+    RebuildReport rep;
+    const auto t = buildTimbre (x, e, {}, cf, {}, &rep);
+    CHECK (rep.rebuiltFrames > 50);
+    // inside segment 6: full mix, and the correction lifts the highs (dark -> bright) by about what the bright sound has
+    const size_t k = (size_t) (3.25 / e.hopSeconds);
+    CHECK (t.mix[k] == Catch::Approx (1.0f));
+    // the 4th harmonic against the 1st: bright vs dark is 3 x 20 log10 (0.9 / 0.6) = 10.6 dB more; the level is kept (the
+    // bright sound's harmonics sum to 5.3 dB more, so the fundamental goes down by that)
+    CHECK (t.correctionDb (k, 4 * f0) - t.correctionDb (k, f0) == Catch::Approx (3 * 20 * std::log10 (0.9 / 0.6)).margin (2.0));
+    CHECK (t.correctionDb (k, f0) == Catch::Approx (-10 * std::log10 ((1 - 0.36) / (1 - 0.81) * 1.0)).margin (1.5));
+    CHECK (t.correctionDb (k, 20 * f0) == Catch::Approx (15.0).margin (0.1));      // clipped at 15 dB
+    // a well sung segment is left alone
+    CHECK (t.mix[(size_t) (1.25 / e.hopSeconds)] == 0.0f);
 }
