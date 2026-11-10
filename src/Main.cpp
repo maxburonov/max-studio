@@ -1883,10 +1883,10 @@ public:
                     check (job->source->tempoText.contains ("123"), "the project's tempo: " + job->source->tempoText);
                     // the dialog (a picture of it, and its preview is what Create makes)
                     auto* dlg = new AutoFxUI::Dialog (job->source);
-                    auto& st = dlg->current(); st.density = 1.0; st.underDensity = 1.0; st.seed = 7; dlg->regenerateNow();
+                    auto& st = dlg->current(); st.density = 1.0; st.underDensity = 1.0; st.seed = 7; if (shot.contains ("autofxduck")) { st.style = af::Style::pop; st.washDensity = 1.0; st.pumpDensity = 1.0; } dlg->regenerateNow();
                     if (shot.contains ("autofxshot"))
                     {
-                        dlg->setSize (1080, 758);
+                        dlg->setSize (1080, 840);
                         auto img = dlg->createComponentSnapshot (dlg->getLocalBounds(), true, 1.0f);
                         File png ("/tmp/autofx_dialog.png"); png.deleteFile();
                         FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);

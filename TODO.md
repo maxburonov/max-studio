@@ -566,3 +566,12 @@
 ## 260 — Auto FX in the same design (user, 2026-11-10 14:25)
 "Auto fx funksiyamizni ham shunday dizayn qil. Waveformlar aniq ko'orinib tursin. Play pausa ham qulay bo'lsin. Png tashla"
 - [ ] PNG mockup
+
+## 264 — Auto FX: the design approved; improve how it works (user, 2026-11-10 14:33)
+"Yoqdi. Ishlash prinsipini ham bir mukammalashtirib ko'rsh yana"
+- [ ] study the engine, find the weak points, improve, measure
+- [ ] code the approved design (Match pitch view + controls, Auto FX)
+
+## 265 — Ducking effects in Auto FX (user, 2026-11-10 14:34)
+"Ducking effeklar qo'sh"
+- [x] Beat pumping + Ducked Swell / Wash (user's answer); made: kinds duckedWash, beatPump; section DUCKING in the dialog; tests; demo

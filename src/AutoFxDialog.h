@@ -16,14 +16,14 @@ namespace AutoFxUI
     {
         static const uint32 c[af::numKinds] = { 0xff2563ff, 0xff00a8ff, 0xff00c9b7, 0xff7c3aed, 0xffff1f5a, 0xffb026ff, 0xff00c853,
                                                 0xffff2ec4, 0xffff3d2e, 0xff5b5bff, 0xff14b8a6, 0xffff4500, 0xffe11dff,
-                                                0xffa21caf, 0xff0ea5e9 };
+                                                0xffa21caf, 0xff0ea5e9,  0xff22d3ee, 0xffff2d95 };
         return Colour (k >= 0 && k < af::numKinds ? c[k] : 0xff888888);
     }
     inline const char* kindTitle (int k)
     {
         static const char* n[af::numKinds] = { "Delay Throw", "Ping-Pong", "Pitch Echo", "Word Repeat", "Stutter", "Reverb Throw", "Auto-Pan",
                                                "Word Echo", "Octave Double", "Whisper Double", "Delay Bed", "Gate Chop", "Harmony",
-                                               "Reverse Swell", "Gap Fill" };
+                                               "Reverse Swell", "Gap Fill", "Ducked Wash", "Beat Pump" };
         return k >= 0 && k < af::numKinds ? n[k] : "FX";
     }
     inline const char* kindHelp (int k)
@@ -43,7 +43,9 @@ namespace AutoFxUI
             "The longest note gated on the grid",
             "The longest note doubled a 5th / 3rd / 6th up, in the key",
             "The first word's reverb backwards, swelling into it",
-            "A word echoed in a gap of 2 bars and more" };
+            "A word echoed in a gap of 2 bars and more",
+            "The last word blooms into a big reverb in the gap, ducked by the next line",
+            "The line in a wide room and delay, pumping on the beat like a side-chain" };
         return k >= 0 && k < af::numKinds ? n[k] : "";
     }
 
@@ -70,6 +72,7 @@ namespace AutoFxUI
         o->setProperty ("wordFilter", s.wordFilter); o->setProperty ("density", s.density); o->setProperty ("level", s.levelDb);
         o->setProperty ("variety", s.variety); o->setProperty ("underDensity", s.underDensity); o->setProperty ("underLevel", s.underLevelDb);
         o->setProperty ("underVariety", s.underVariety); o->setProperty ("startDensity", s.startDensity); o->setProperty ("fillDensity", s.fillDensity);
+        o->setProperty ("washDensity", s.washDensity); o->setProperty ("pumpDensity", s.pumpDensity);
         o->setProperty ("liveBus", liveBus);
         return var (o);
     }
@@ -88,6 +91,7 @@ namespace AutoFxUI
         s.wordFilter = (int) num ("wordFilter", s.wordFilter); s.density = num ("density", s.density); s.levelDb = num ("level", s.levelDb);
         s.variety = (int) num ("variety", s.variety); s.underDensity = num ("underDensity", s.underDensity); s.underLevelDb = num ("underLevel", s.underLevelDb);
         s.underVariety = (int) num ("underVariety", s.underVariety); s.startDensity = num ("startDensity", s.startDensity); s.fillDensity = num ("fillDensity", s.fillDensity);
+        s.washDensity = num ("washDensity", s.washDensity); s.pumpDensity = num ("pumpDensity", s.pumpDensity);
         if (liveBus) *liveBus = v.hasProperty ("liveBus") ? (bool) v["liveBus"] : true;
         return s;
     }
@@ -209,7 +213,7 @@ namespace AutoFxUI
             knob (underVariety, 1, 6, 1, settings.underVariety, {}, [this] (double v) { settings.underVariety = (int) v; });
             knob (startDensity, 0, 100, 1, settings.startDensity * 100, " %", [this] (double v) { settings.startDensity = v / 100.0; });
             knob (fillDensity, 0, 100, 1, settings.fillDensity * 100, " %", [this] (double v) { settings.fillDensity = v / 100.0; });
-            setSize (1080, 758);
+            setSize (1080, 840);         // (+ the DUCKING rows, 2026-11-10)
             regenerate();
         }
 
@@ -389,7 +393,9 @@ namespace AutoFxUI
             section ("UNDER THE VOICE - WHILE IT SINGS");
             for (int k = af::firstUnderVoice; k <= af::harmony; ++k) { rows.push_back ({ Row::fx, k, { 0, y, listW, rowH }, {} }); y += rowH; }
             section ("INTO A PHRASE  /  IN A LONG GAP");
-            for (int k = af::reverseSwell; k < af::numKinds; ++k) { rows.push_back ({ Row::fx, k, { 0, y, listW, rowH }, {} }); y += rowH; }
+            for (int k = af::reverseSwell; k <= af::gapFill; ++k) { rows.push_back ({ Row::fx, k, { 0, y, listW, rowH }, {} }); y += rowH; }
+            section ("DUCKING - BREATHES WITH THE VOICE / THE BEAT");
+            for (int k = af::duckedWash; k < af::numKinds; ++k) { rows.push_back ({ Row::fx, k, { 0, y, listW, rowH }, {} }); y += rowH; }
             knobArea = { 8, y + 10, listW - 16, getHeight() - y - 16 };
             const int kw = 56, kh = 56;
             Slider* ks[8] = { &density, &level, &variety, &underDensity, &underLevel, &underVariety, &startDensity, &fillDensity };

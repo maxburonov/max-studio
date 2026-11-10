@@ -113,6 +113,8 @@ TEST_CASE ("autofx: an end FX starts in the phrase's gap; an under-voice FX insi
                 CHECK (e.start >= p.lastSyllable);
             else if (e.slot() == 2)                         // a reverse swell ends as its phrase starts
                 CHECK (std::abs (e.start + (double) e.left.size() / sr - (p.start + 0.01)) < 1e-3);
+            else if (e.slot() == 4)                         // a ducked wash starts on the last word (ducked under it)
+                CHECK (e.start == Catch::Approx (p.lastWord));
             else
                 CHECK (e.start >= p.end);
             CHECK (e.left.size() == e.right.size());
@@ -377,6 +379,7 @@ TEST_CASE ("autofx: from the independent test - stutter at most the syllable's l
         CHECK (20 * std::log10 (pk / sp) < 0.5);                // (centre pan: each side at the source level)
     }
     Settings v; v.variety = 1; v.density = 1.0; v.underDensity = 0; v.startDensity = 0; v.fillDensity = 0; v.style = Style::manual;
+    v.washDensity = 0; v.pumpDensity = 0;                    // (the ducking FX are not counted in Variety, as swells and fills)
     for (uint32_t seed = 1; seed < 20; ++seed)
     {
         v.seed = seed; std::set<int> kinds;
@@ -500,4 +503,61 @@ TEST_CASE ("autofx: Reference = the 24 measured works (rate, repeats, no ping-po
     CHECK ((double) delays / throws > 0.6);
     CHECK (kinds.count ("PING-PONG") == 0);
     CHECK (kinds.count ("AUTO-PAN") == 0);
+}
+
+TEST_CASE ("autofx: the ducked wash blooms in the gap and ducks under the next line", "[autofx]")
+{
+    std::vector<float> x ((size_t) (14 * sr), 0.0f);
+    sing (x, 0.5, 2.5, 4); sing (x, 5.0, 7.0, 4); sing (x, 9.5, 11.5, 4);   // 2.5 s gaps (more than a bar at 120)
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    REQUIRE (ph.size() == 3);
+    Settings s; s.style = Style::manual; s.density = 0; s.underDensity = 0; s.startDensity = 0; s.fillDensity = 0; s.pumpDensity = 0;
+    s.washDensity = 1.0; s.choice[duckedWash] = 1;           // -18 dB
+    auto ev = generate (x.data(), x.size(), sr, ph, TempoMap::constant (120.0), s);
+    int n = 0;
+    for (auto& e : ev)
+    {
+        if (e.kind != duckedWash) continue;
+        ++n;
+        const auto& p = ph[(size_t) e.phrase];
+        CHECK (e.start == Catch::Approx (p.lastWord));
+        auto at = [&] (double t) { return (size_t) std::max (0.0, (t - e.start) * sr); };
+        const double under = rmsDb (e.left, at (p.end - 0.25), at (p.end - 0.05));
+        const double gap = rmsDb (e.left, at (p.end + 0.15), at (p.end + 0.8));
+        CHECK (gap - under > 6.0);                           // ducked under its own word, open (blooming) in the gap
+        if (e.phrase + 1 < (int) ph.size())
+        {
+            const double before = rmsDb (e.left, at (ph[(size_t) e.phrase + 1].start - 0.35), at (ph[(size_t) e.phrase + 1].start - 0.05));
+            const double next = rmsDb (e.left, at (ph[(size_t) e.phrase + 1].start + 0.08), at (ph[(size_t) e.phrase + 1].start + 0.4));
+            CHECK (before - next > 12.0);                    // pushed down by the next line (-18 dB, the tail decaying too)
+        }
+    }
+    CHECK (n == 3);                                          // every end with room after it (the last: the song's end)
+}
+
+TEST_CASE ("autofx: the beat pump dips on the grid and recovers over the step", "[autofx]")
+{
+    std::vector<float> x ((size_t) (12 * sr), 0.0f);
+    sing (x, 1.0, 5.0, 6);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    REQUIRE (ph.size() == 1);
+    Settings s; s.style = Style::manual; s.density = 0; s.underDensity = 0; s.startDensity = 0; s.fillDensity = 0; s.washDensity = 0;
+    s.pumpDensity = 1.0; s.choice[beatPump] = 0;             // 1/4
+    const double bpm = 120.0, beat = 60.0 / bpm;
+    auto ev = generate (x.data(), x.size(), sr, ph, TempoMap::constant (bpm), s);
+    const Event* e = nullptr;
+    for (auto& v : ev) if (v.kind == beatPump) e = &v;
+    REQUIRE (e != nullptr);
+    CHECK (e->start == Catch::Approx (ph[0].start));
+    CHECK ((double) e->left.size() / sr > (ph[0].end - ph[0].start) + 1.0);   // it runs on into the gap
+    // on the beats inside the line: just after each beat (5-25 ms) lower than late in the step (60-95 %)
+    double dip = 0, late = 0; int k = 0;
+    for (double b = std::ceil (ph[0].start / beat) * beat + beat; b + beat < ph[0].end; b += beat, ++k)
+    {
+        auto idx = [&] (double t) { return (size_t) ((t - e->start) * sr); };
+        dip += rmsDb (e->left, idx (b + 0.005), idx (b + 0.025));
+        late += rmsDb (e->left, idx (b + 0.6 * beat), idx (b + 0.95 * beat));
+    }
+    REQUIRE (k >= 4);
+    CHECK ((late - dip) / k > 6.0);                          // -10 dB deep: at least 6 dB of pumping measured
 }

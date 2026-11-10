@@ -4,6 +4,7 @@
 #include <cmath>
 #include <random>
 #include <cctype>
+#include <functional>
 
 namespace maxdsp::autofx
 {
@@ -230,44 +231,44 @@ namespace maxdsp::autofx
         const StyleTable& table (Style st)
         {
             static const StyleTable energetic {
-                { 3, 2, 1.5, 2, 2, 0.6, 1.5,   2, 1, 1, 0.5, 2, 0.5,   0.7, 1.2 },
+                { 3, 2, 1.5, 2, 2, 0.6, 1.5,   2, 1, 1, 0.5, 2, 0.5,   0.7, 1.2,   0.8, 1.5 },
                 { { 2, 0, 1, 2, 0, 0, 0 }, { 2, 0, 1 }, { 2, 1, 0 }, { 2, 1, 0 }, { 1, 2, 1 }, { 0, 1, 0 }, { 2, 1, 0 },
-                  { 2, 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 1, 0 }, { 2, 0, 1 }, { 1, 0, 0, 1 },   { 2, 1, 0 }, { 1, 0, 2 } },
+                  { 2, 0, 1 }, { 1, 1 }, { 1, 0 }, { 0, 1, 0 }, { 2, 0, 1 }, { 1, 0, 0, 1 },   { 2, 1, 0 }, { 1, 0, 2 },   { 1, 2, 1 }, { 3, 1, 1 } },
                 { 2, 1, 2 },  3, 300, 8500, 1.4, 0.020, 12, 11.0, {}, false };
             static const StyleTable classic {
-                { 3, 0.8, 0.5, 1, 0, 2.5, 0.7,   1, 1, 1, 2, 0, 1.5,   1.5, 0.8 },
+                { 3, 0.8, 0.5, 1, 0, 2.5, 0.7,   1, 1, 1, 2, 0, 1.5,   1.5, 0.8,   1.5, 0 },
                 { { 2, 2, 0, 0, 1, 0.5, 0.5 }, { 0, 1, 0 }, { 0, 1, 0 }, { 0, 1, 1 }, { 0, 0, 0 }, { 2, 0, 1 }, { 0, 1, 1 },
-                  { 0, 1, 0 }, { 1, 0 }, { 1, 0 }, { 1, 0, 1 }, { 0, 0, 0 }, { 1, 1, 1, 0 },   { 0, 1, 1 }, { 1, 1, 0 } },
+                  { 0, 1, 0 }, { 1, 0 }, { 1, 0 }, { 1, 0, 1 }, { 0, 0, 0 }, { 1, 1, 1, 0 },   { 0, 1, 1 }, { 1, 1, 0 },   { 1, 2, 1 }, { 1, 1, 0 } },
                 { 1, 2, 0 },  4, 150, 7000, 2.4, 0.050, 15, 6.0, {}, false };
             // (choices: delay 1/4 1/2 1/8. 1/8 | ping 1/8 1/4 1/8T | pitch +12 -12 -24 | word 1/4 1/2 bar | stutter 1/8 1/16 1/8T
             //  | reverb bar 2b 4b | pan 1/4 1/2 bar | echo 1/8 1/4 1/8. | octave -12 +12 | whisper wide centre | bed 1/4 1/8 1/2
             //  | gate 1/16 1/8 1/8T | harmony 5th 3rd 6th 8ve | swell beat 2b bar | fill 1/4 1/2 1/8)
             static const StyleTable pop {
-                { 3, 1.5, 0.5, 1.5, 0.7, 1.5, 1,   1.5, 0.7, 1, 1, 0.5, 1.5,   1, 1 },
+                { 3, 1.5, 0.5, 1.5, 0.7, 1.5, 1,   1.5, 0.7, 1, 1, 0.5, 1.5,   1, 1,   1, 1.2 },
                 { { 2, 1, 3, 0, 0, 0, 0.3 }, { 1, 1, 0 }, { 1, 0, 0 }, { 2, 1, 0 }, { 1, 1, 0 }, { 1, 2, 0 }, { 0, 2, 1 },
-                  { 1, 1, 2 }, { 1, 1 }, { 1, 0 }, { 1, 0, 1 }, { 1, 1, 0 }, { 1, 2, 1, 0 },   { 0, 1, 1 }, { 1, 1, 0 } },
+                  { 1, 1, 2 }, { 1, 1 }, { 1, 0 }, { 1, 0, 1 }, { 1, 1, 0 }, { 1, 2, 1, 0 },   { 0, 1, 1 }, { 1, 1, 0 },   { 1, 2, 1 }, { 3, 1, 1 } },
                 { 1, 1, 0 },  2, 250, 9000, 1.8, 0.030, 12, 9.0, {}, false };
             static const StyleTable trap {
-                { 3, 2, 2, 1.5, 1.5, 0.5, 1.5,   2, 2, 1, 0.3, 1.5, 0.3,   0.3, 1.5 },
+                { 3, 2, 2, 1.5, 1.5, 0.5, 1.5,   2, 2, 1, 0.3, 1.5, 0.3,   0.3, 1.5,   0.6, 1.5 },
                 { { 2, 0, 2, 2, 0, 0, 0 }, { 2, 1, 1 }, { 0, 2, 1 }, { 2, 1, 0 }, { 1, 2, 2 }, { 0, 1, 0 }, { 2, 1, 0 },
-                  { 2, 1, 1 }, { 3, 0 }, { 1, 0 }, { 0, 1, 0 }, { 2, 1, 1 }, { 0, 1, 0, 0 },   { 1, 0, 0 }, { 1, 0, 2 } },
+                  { 2, 1, 1 }, { 3, 0 }, { 1, 0 }, { 0, 1, 0 }, { 2, 1, 1 }, { 0, 1, 0, 0 },   { 1, 0, 0 }, { 1, 0, 2 },   { 1, 2, 1 }, { 1, 2, 0 } },
                 { 1, 0, 2 },  3, 400, 8000, 1.0, 0.020, 12, 11.0, {}, false };
             static const StyleTable rnb {
-                { 3, 1, 0.3, 1, 0.3, 2, 0.7,   1, 0.7, 1.5, 1.5, 0.3, 2,   1.2, 1 },
+                { 3, 1, 0.3, 1, 0.3, 2, 0.7,   1, 0.7, 1.5, 1.5, 0.3, 2,   1.2, 1,   1.5, 0.5 },
                 { { 2, 1, 3, 0, 0, 0, 0.5 }, { 0, 1, 0 }, { 0, 1, 0 }, { 0, 1, 1 }, { 0, 0, 1 }, { 2, 0, 1 }, { 0, 1, 1 },
-                  { 0, 1, 1 }, { 1, 0 }, { 1, 1 }, { 1, 0, 1 }, { 0, 1, 1 }, { 1, 2, 1, 0 },   { 0, 1, 1 }, { 1, 1, 0 } },
+                  { 0, 1, 1 }, { 1, 0 }, { 1, 1 }, { 1, 0, 1 }, { 0, 1, 1 }, { 1, 2, 1, 0 },   { 0, 1, 1 }, { 1, 1, 0 },   { 1, 2, 1 }, { 3, 1, 1 } },
                 { 0, 2, 0 },  3, 200, 7500, 2.0, 0.040, 40, 8.0, {}, false };
             static const StyleTable dance {
-                { 3, 2, 1, 2, 2, 1.5, 1.5,   1, 1, 0.7, 1, 2, 0.5,   1.5, 1 },
+                { 3, 2, 1, 2, 2, 1.5, 1.5,   1, 1, 0.7, 1, 2, 0.5,   1.5, 1,   1.2, 2.5 },
                 { { 1, 1, 3, 1, 0.5, 0, 0 }, { 1, 1, 0 }, { 2, 0, 0 }, { 1, 1, 1 }, { 1, 2, 0 }, { 1, 1, 0 }, { 1, 1, 1 },
-                  { 1, 1, 1 }, { 1, 1 }, { 1, 0 }, { 1, 1, 0 }, { 2, 1, 0 }, { 1, 0, 0, 1 },   { 1, 1, 1 }, { 1, 1, 1 } },
+                  { 1, 1, 1 }, { 1, 1 }, { 1, 0 }, { 1, 1, 0 }, { 2, 1, 0 }, { 1, 0, 0, 1 },   { 1, 1, 1 }, { 1, 1, 1 },   { 1, 2, 1 }, { 3, 1, 1 } },
                 { 2, 1, 0 },  3, 300, 9000, 1.6, 0.025, 12, 10.0, {}, false };
             // the 24 measured works (docs/fxideas/voice_fx_findings.json)
             static const StyleTable reference = []
             {
                 StyleTable t {
                     // a minute of the works: 8.8 delay throws, ~1.8 stutters (43 in 24 one-minute works), ~0.7 reverb tails (17)
-                    { 8.8, 0, 0.3, 0.3, 1.8, 0.7, 0,   0.3, 0.7, 1, 0.3, 0, 0.2,   0.1, 0.5 },
+                    { 8.8, 0, 0.3, 0.3, 1.8, 0.7, 0,   0.3, 0.7, 1, 0.3, 0, 0.2,   0.1, 0.5 ,   0, 0 },
                     { { 68, 48, 6, 24, 23, 14, 7 }, { 1, 1, 1 }, { 1, 1, 1 }, { 2, 1, 0 }, { 1, 1, 0.5 }, { 1, 1, 0.5 }, { 1, 1, 1 },
                       { 1, 1, 0 }, { 1, 1 }, { 1, 1 }, { 1, 0, 1 }, { 1, 1, 0 }, { 1, 1, 1, 1 },   { 1, 1, 0 }, { 1, 1, 0 } },
                     { 1, 1, 0 },  1, 190, 5600, 1.8, 0.0, 12, 11.3, {}, false };   // (HP 190 / LP 5.6 kHz: -1.5 dB at 250 Hz, -1.0 at 4k, -7.1 at 8k; measured -1.2, -2.7, -6.5)
@@ -276,7 +277,7 @@ namespace maxdsp::autofx
                 return t;
             }();
             static const StyleTable manual {
-                { 3, 1.5, 1, 1.5, 1, 1, 1,   1, 1, 1, 1, 1, 1,   1, 1 }, {}, {}, 4, 0, 9000, 1.8, 0.0, 12, 8.8, {}, false };
+                { 3, 1.5, 1, 1.5, 1, 1, 1,   1, 1, 1, 1, 1, 1,   1, 1,   1, 1 }, {}, {}, 4, 0, 9000, 1.8, 0.0, 12, 8.8, {}, false };
             switch (st)
             {
                 case Style::classic: return classic; case Style::energetic: return energetic; case Style::pop: return pop;
@@ -431,7 +432,8 @@ namespace maxdsp::autofx
     const char* kindName (Kind k)
     {
         static const char* n[] = { "DELAY", "PING-PONG", "PITCH", "WORD REPEAT", "STUTTER", "REVERB", "AUTO-PAN",
-                                   "WORD ECHO", "OCTAVE", "WHISPER", "BED", "GATE", "HARMONY", "REVERSE SWELL", "FILL" };
+                                   "WORD ECHO", "OCTAVE", "WHISPER", "BED", "GATE", "HARMONY", "REVERSE SWELL", "FILL",
+                                   "DUCKED WASH", "PUMP" };
         return k >= 0 && k < numKinds ? n[k] : "FX";
     }
 
@@ -455,6 +457,8 @@ namespace maxdsp::autofx
             case harmony:     return { { "5th", 4.0 }, { "3rd", 2.0 }, { "6th", 5.0 }, { "8ve", 7.0 } };  // scale steps up, in the key
             case reverseSwell:return { { "1 beat", 1.0 }, { "2 beat", 2.0 }, { "1 bar", (double) bpb } };  // how long it swells
             case gapFill:     return { { "1/4", 1.0 }, { "1/2", 2.0 }, { "1/8", 0.5 } };
+            case duckedWash:  return { { "-12 dB", -12.0 }, { "-18 dB", -18.0 }, { "-24 dB", -24.0 } };   // how far it ducks under the next line
+            case beatPump:    return { { "1/4", 1.0 }, { "1/2", 2.0 }, { "1/8", 0.5 } };                  // the pump's step
             default: return {};
         }
     }
@@ -1020,6 +1024,111 @@ namespace maxdsp::autofx
                 if (o.size() == 0) continue;
                 Event e; e.kind = gapFill; e.phrase = (int) i; e.label = std::string (kindName (gapFill)) + " " + cv.first;
                 e.start = t0; e.left = std::move (o.l); e.right = std::move (o.r);
+                events.push_back (std::move (e));
+            }
+        // ---- the ducking FX (2026-11-10, the user: "beat pumping, a ducked swell / wash"; "work as a professional sound
+        // designer"). Both are made the way a mixer builds them on a send: the FX return keyed by the voice (the wash) or
+        // by the beat (the pump), so they breathe with the song instead of sitting on it.
+        auto hasAt = [&] (int phrase, Kind k) { return std::any_of (events.begin(), events.end(), [&] (const Event& e) { return e.phrase == phrase && e.kind == k; }); };
+        // a gain curve in dB at each sample of `o` (o.l / o.r scaled)
+        auto shape = [&] (Stereo& o, const std::function<double (double)>& dbAt)
+        {
+            for (size_t j = 0; j < o.size(); ++j) { const float g = (float) dbToGain (dbAt ((double) j / sr)); o.l[j] *= g; o.r[j] *= g; }
+        };
+        // ducked wash: the last word into a big reverb and a dotted-1/8 ping-pong, ducked while the voice sings, opening
+        // (120 ms) the moment the line ends so the gap fills with it, and pushed down (30 ms) by the next line to the
+        // depth chosen - the tail goes on under that line and dies away (1.5 s). A section's end always gets one.
+        int washBlock = -1, washPick = 0;
+        if (s.on[duckedWash] && poolWeight (duckedWash) > 0)
+            for (size_t i = 0; i < ph.size(); ++i)
+            {
+                if (s.onlyPhrase >= 0 && (int) i != s.onlyPhrase) continue;
+                const auto& p = ph[i];
+                style = styleAt (p.end);
+                if (weight (duckedWash) <= 0) continue;
+                const double beat = beatLen (p.end), gapEnd = i + 1 < ph.size() ? ph[i + 1].start : p.end + 2.0 * tm.beatsPerBar * beat;
+                const bool big = sectionEnd && sectionEnd (p.end);
+                if ((gapEnd - p.end) / beat < (big ? 1.0 : 1.5)) continue;                     // it needs a beat and a half to bloom
+                if (hasAt ((int) i, reverbThrow)) continue;                    // one reverb at a time on a phrase's end
+                if (! big && uni (rng) > std::min (1.0, s.washDensity * weight (duckedWash) * partWeight (p.end))) continue;
+                // the depth held for a block of four lines (a mix keeps its send settings through a section)
+                const auto ch = choices (duckedWash, tm.beatsPerBar);
+                if (washBlock != (int) (i / 4)) { washBlock = (int) (i / 4); washPick = (int) choiceOf (duckedWash, ch.size()); }
+                const auto& cv = ch[(size_t) washPick];
+                const double depth = cv.second;
+                auto src = filtered (slice (x, n, sr, p.lastWord, p.end + 0.03), { Biquad::make (0, 250.0, 0.707, sr), Biquad::make (2, 9000.0, 0.707, sr) });
+                const double t0 = p.lastWord, open = p.end - t0, close = gapEnd - t0, len = close + 1.6;
+                Stereo o = reverb (src, sr, 3.2, beat / 16.0, len);
+                for (auto& v : o.l) v *= (float) dbToGain (6.0);
+                for (auto& v : o.r) v *= (float) dbToGain (6.0);
+                for (int tap = 0; tap < 4; ++tap)
+                {
+                    const double t = after (p.lastWord, 0.75 * (tap + 1)) - t0;
+                    if (t >= len) break;
+                    addAt (o, filtered (src, { Biquad::make (2, 6500.0 - 900.0 * tap, 0.707, sr) }), (size_t) std::lround (t * sr), dbToGain (-5.0 - 3.5 * tap), tap % 2 == 0 ? -0.7 : 0.7);
+                }
+                const double lvl = s.levelDb + 3.0 + (big ? 2.0 : 0.0);
+                shape (o, [=] (double t)
+                {
+                    double db;
+                    if (t < open) db = -14.0;                                           // under the word itself
+                    else if (t < open + 0.12) db = -14.0 + 14.0 * (t - open) / 0.12;      // the release: it blooms
+                    else if (t < close) db = 0.0;
+                    else if (t < close + 0.03) db = depth * (t - close) / 0.03;          // the next line pushes it down
+                    else db = depth - 24.0 * std::min (1.0, (t - close - 0.03) / 1.5);   // and it dies away under it
+                    return lvl + db;
+                });
+                o.l.resize (std::min (o.l.size(), (size_t) (len * sr))); o.r.resize (o.l.size());
+                Event e; e.kind = duckedWash; e.phrase = (int) i; e.label = std::string (kindName (duckedWash)) + " " + cv.first;
+                e.start = t0; e.left = std::move (o.l); e.right = std::move (o.r);
+                if (! e.left.empty()) events.push_back (std::move (e));
+            }
+        // beat pump: the line into a wide room and a 1/4 delay, its level pumped on the grid like a return side-chained
+        // to the kick - down to the depth on each step (4 ms), back up over the step (a quick, then slow recovery) -
+        // and it runs on a bar into the gap, where the pumping is heard best. A line that has a bed already is left.
+        int pumpPick = -1;
+        if (s.on[beatPump] && poolWeight (beatPump) > 0)
+            for (size_t i = 0; i < ph.size(); ++i)
+            {
+                if (s.onlyPhrase >= 0 && (int) i != s.onlyPhrase) continue;
+                const auto& p = ph[i];
+                style = styleAt (p.start);
+                if (weight (beatPump) <= 0) continue;
+                if (hasAt ((int) i, bed)) continue;
+                if (uni (rng) > std::min (1.0, s.pumpDensity * weight (beatPump) * partWeight (p.start))) continue;
+                const double beat = beatLen (p.start);
+                // one pump rate for the song (it is the kick's rate; a pump that changes its step line to line sounds
+                // random), drawn once
+                const auto ch = choices (beatPump, tm.beatsPerBar);
+                if (pumpPick < 0) pumpPick = (int) choiceOf (beatPump, ch.size());
+                const auto& cv = ch[(size_t) pumpPick];
+                const double stepB = cv.second, nextStart = i + 1 < ph.size() ? ph[i + 1].start : 1e9;
+                const double tEnd = std::min (p.end + tm.beatsPerBar * beat, nextStart + 0.05), len = tEnd - p.start;   // (the next line's own pump takes over)
+                if (len < 2.0 * stepB * beat) continue;
+                auto dry = filtered (slice (x, n, sr, p.start, p.end + 0.03), { Biquad::make (0, 300.0, 0.707, sr), Biquad::make (2, 8000.0, 0.707, sr) });
+                Stereo o = reverb (dry, sr, 2.0, beat / 16.0, len);
+                for (auto& v : o.l) v *= (float) dbToGain (6.0);
+                for (auto& v : o.r) v *= (float) dbToGain (6.0);
+                for (int tap = 0; tap < 3; ++tap)
+                {
+                    const double t = after (p.start, (double) (tap + 1)) - p.start;
+                    if (t < len) addAt (o, dry, (size_t) std::lround (t * sr), dbToGain (-6.0 - 4.0 * tap), tap % 2 == 0 ? -0.8 : 0.8);
+                }
+                o.l.resize ((size_t) (len * sr), 0.0f); o.r.resize (o.l.size(), 0.0f);
+                const double depth = s.pumpDepthDb, lvl = s.underLevelDb + 7.0, t00 = p.start;
+                shape (o, [&, depth, lvl, stepB, t00] (double t)
+                {
+                    const double b = tm.toBeats (t00 + t), u = b / stepB - std::floor (b / stepB);     // where in the step (0 = the hit)
+                    const double stepS = stepB * beat, att = std::min (0.5, 0.004 / stepS);
+                    double db;
+                    if (u < att) db = depth * (u / att);                                        // the 4 ms dip (no click)
+                    else db = depth * (0.65 * std::exp (-(u - att) / 0.12) + 0.35 * std::exp (-(u - att) / 0.45));
+                    // the last 0.3 s fade out
+                    const double fade = std::min (1.0, (len - t) / 0.3);
+                    return lvl + db + 20.0 * std::log10 (std::max (1e-4, fade));
+                });
+                Event e; e.kind = beatPump; e.phrase = (int) i; e.label = std::string (kindName (beatPump)) + " " + cv.first;
+                e.start = p.start; e.left = std::move (o.l); e.right = std::move (o.r);
                 events.push_back (std::move (e));
             }
         std::sort (events.begin(), events.end(), [] (const Event& a, const Event& b) { return a.start < b.start; });

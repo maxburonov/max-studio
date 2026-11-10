@@ -49,7 +49,11 @@ int main (int argc, char** argv)
     namespace af = maxdsp::autofx;
     auto ph = af::findPhrases (mono.data(), mono.size(), w.sr);
     af::Settings s; if (argc > 6) s.seed = (uint32_t) atoi (argv[6]);
-    if (const char* st = getenv ("AFX_STYLE")) s.style = (af::Style) atoi (st);   // 0 auto, 1 energetic, 2 classic, 3 manual
+    if (const char* st = getenv ("AFX_STYLE")) s.style = (af::Style) atoi (st);
+    // AFX_ONLY="15,16,0": only these kinds on; AFX_WASH / AFX_PUMP: their densities
+    if (const char* o = getenv ("AFX_ONLY")) { for (int k = 0; k < af::numKinds; ++k) s.on[k] = false; std::string q = o; size_t a = 0; while (a < q.size()) { s.on[atoi (q.c_str() + a)] = true; a = q.find (',', a); if (a == std::string::npos) break; ++a; } }
+    if (const char* v = getenv ("AFX_WASH")) s.washDensity = atof (v);
+    if (const char* v = getenv ("AFX_PUMP")) s.pumpDensity = atof (v);   // 0 auto, 1 energetic, 2 classic, 3 manual
     auto tm = af::TempoMap::constant (bpm);
     auto ev = af::generate (mono.data(), mono.size(), w.sr, ph, tm, s);
     Wav o; o.sr = w.sr; o.l.assign (mono.begin(), mono.end()); o.r = o.l;

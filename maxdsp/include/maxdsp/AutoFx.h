@@ -36,11 +36,14 @@ namespace maxdsp::autofx
     // echo of a word, 2 bars and more of silence)
     enum Kind { delayThrow, pingPong, pitchEcho, wordRepeat, stutter, reverbThrow, autoPan,
                 wordEcho, octaveDouble, whisperDouble, bed, gateChop, harmony,
-                reverseSwell, gapFill, numKinds };
+                reverseSwell, gapFill,
+                // (2026-11-10, the user: "ducking effects - beat pumping, a ducked swell / wash") the ducking FX
+                duckedWash, beatPump, numKinds };
     constexpr int firstUnderVoice = wordEcho;
-    inline bool underVoice (int k) { return k >= firstUnderVoice && k <= harmony; }
-    // where it goes: 0 a phrase's end, 1 under the voice, 2 into a phrase's start, 3 a long gap's middle
-    inline int slotOf (int k) { return k < firstUnderVoice ? 0 : k <= harmony ? 1 : k == reverseSwell ? 2 : 3; }
+    inline bool underVoice (int k) { return (k >= firstUnderVoice && k <= harmony) || k == beatPump; }
+    // where it goes: 0 a phrase's end, 1 under the voice, 2 into a phrase's start, 3 a long gap's middle; the ducking
+    // FX have their own (4 the wash over a phrase's end and gap, 5 the pumping bed) so they lie on top of the others
+    inline int slotOf (int k) { return k == duckedWash ? 4 : k == beatPump ? 5 : k < firstUnderVoice ? 0 : k <= harmony ? 1 : k == reverseSwell ? 2 : 3; }
     const char* kindName (Kind k);
 
     // the style (user, 2026-11-08 17:21: "so a slow track does not get the FX of an upbeat song"): it weights the kinds
@@ -64,8 +67,8 @@ namespace maxdsp::autofx
     struct Settings
     {
         Style style = Style::autoByTempo;
-        bool on[numKinds] = { true, true, true, true, true, true, true,  true, true, true, true, true, true,  true, true };
-        int choice[numKinds] = { 0, 0, 0, 0, 1, 0, 1,  0, 0, 0, 0, 0, 0,  1, 0 };   // the tempo choice of each (see choices())
+        bool on[numKinds] = { true, true, true, true, true, true, true,  true, true, true, true, true, true,  true, true,  true, true };
+        int choice[numKinds] = { 0, 0, 0, 0, 1, 0, 1,  0, 0, 0, 0, 0, 0,  1, 0,  1, 0 };   // the tempo choice of each (see choices())
         int wordFilter = 0;                 // 0 high-pass closing in, 1 band-pass narrowing, 2 telephone
         double density = 0.7;               // the share of the phrase ends that get one
         double levelDb = -7.0;              // the first echo / copy against the syllable
@@ -75,6 +78,9 @@ namespace maxdsp::autofx
         int underVariety = 2;               // how many under-voice kinds are mixed
         double startDensity = 0.3;          // the share of the phrases (with a beat of silence before) that get a reverse swell
         double fillDensity = 0.7;           // the share of the long gaps (2 bars and more) that get a fill
+        double washDensity = 0.35;          // the share of the phrase ends (a bar of gap and more) that get a ducked wash
+        double pumpDensity = 0.35;          // the share of the phrases that get a pumping bed (the chorus more)
+        double pumpDepthDb = -10.0;         // how far the pump dips on each beat
         bool duck = true;                   // an echo 10 dB lower from the next phrase on (off: a live ducking compressor does it)
         int keyTonic = -1;                  // the song's key (0 = C .. 11 = B; -1: found in the vocal) - harmonies stay in it
         bool keyMinor = false;
