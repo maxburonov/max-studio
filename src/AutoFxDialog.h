@@ -201,7 +201,7 @@ namespace AutoFxUI
                 if (playing && playPos)
                 {
                     const double p = playPos();
-                    if (p < 0) { stopListening (false); return; }      // the transport was stopped elsewhere
+                    if (p < 0) { stopListening(); return; }            // the transport was stopped elsewhere: the app's preview off too (278)
                     playAt = p;
                     if (playAt > viewStart + viewLen() * 0.92) { viewStart = playAt - viewLen() * 0.1; clampView(); }
                 }
@@ -265,7 +265,8 @@ namespace AutoFxUI
             return std::any_of (locked.begin(), locked.end(), [&] (const af::Event& l) { return l.phrase == e.phrase && l.slot() == e.slot() && l.start == e.start && l.label == e.label; });
         }
         int numLocked() const { return (int) locked.size(); }
-        ~Dialog() override { if (playing && onStop) onStop(); *alive = false; pool.removeAllJobs (true, 10000); setLookAndFeel (nullptr); }
+        ~Dialog() override { if (onStop) onStop(); *alive = false;      // the preview always off when it closes (278)
+            pool.removeAllJobs (true, 10000); setLookAndFeel (nullptr); }
 
         // the FX alone, mixed, as they will sound (with the live bus: ducked by the vocal as its compressor will -
         // -30 dB threshold, 4:1, 5 ms / 250 ms - so what is heard here is what Create makes)

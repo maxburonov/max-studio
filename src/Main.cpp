@@ -1961,6 +1961,38 @@ public:
                             }
                         check (! live || (eqs == 1 && glue == 1 && verbs == 1 && comps == 1 && keyed), "the live bus: EQ, glue compressor, reverb and a compressor the vocal ducks");
                     }
+                    // (278) nothing plays twice: with every FX lane muted, the vocal + the AUTO FX bus render as the vocal
+                    // alone (the ducking key must not bring the vocal into the bus)
+                    if (auto* ft = dynamic_cast<te::FolderTrack*> (folder))
+                    {
+                        std::vector<te::Track*> lanes;
+                        for (auto sub : ft->getAllSubTracks (false)) { lanes.push_back (sub); sub->state.setProperty (te::IDs::mute, true, nullptr); }   // not an Undo step
+                        auto all = te::getAllTracks (e);
+                        auto renderOf = [&] (bool withBus)
+                        {
+                            te::Renderer::Parameters p (e);
+                            auto f2 = File ("/tmp/mshome/afx_twice" + String ((int) withBus) + ".wav"); f2.deleteFile();
+                            p.destFile = f2; p.audioFormat = e.engine.getAudioFileFormatManager().getWavFormat();
+                            p.bitDepth = 32; p.sampleRateForAudio = sr; p.blockSizeForAudio = 512;
+                            p.time = { te::TimePosition(), te::TimePosition::fromSeconds (at + 16.0) };
+                            BigInteger bits; bits.setBit (all.indexOf (t.get()));
+                            if (withBus) { bits.setBit (all.indexOf (folder)); for (auto* l : lanes) bits.setBit (all.indexOf (l)); }
+                            p.tracksToDo = bits; p.usePlugins = true; p.useMasterPlugins = false;
+                            te::Renderer::renderToFile ("t", p);
+                            AudioBuffer<float> out;
+                            AudioFormatManager afm; afm.registerBasicFormats();
+                            if (auto r = std::unique_ptr<AudioFormatReader> (afm.createReaderFor (f2))) { out.setSize (2, (int) r->lengthInSamples); r->read (&out, 0, out.getNumSamples(), 0, true, true); }
+                            return out;
+                        };
+                        const auto a0 = renderOf (false), a1 = renderOf (true);
+                        double ev2 = 0, ed = 0;
+                        const int n2 = jmin (a0.getNumSamples(), a1.getNumSamples());
+                        for (int ch = 0; ch < jmin (a0.getNumChannels(), a1.getNumChannels()); ++ch)
+                            for (int i = 0; i < n2; ++i) { const double v0 = a0.getSample (ch, i), d = a1.getSample (ch, i) - v0; ev2 += v0 * v0; ed += d * d; }
+                        const double dDb = 10.0 * std::log10 ((ed + 1e-20) / (ev2 + 1e-20));
+                        check (n2 > 0 && dDb < -60.0, "the vocal does not play twice through the AUTO FX bus: lanes muted, vocal + bus vs the vocal alone " + String (dDb, 1) + " dB");
+                        for (auto* l : lanes) l->state.setProperty (te::IDs::mute, false, nullptr);
+                    }
                     // another FX here: one clip made again, the rest untouched
                     {
                         te::Clip* one = nullptr; int before = 0;
@@ -2003,6 +2035,16 @@ public:
                         for (int i = 0; i < out.getNumSamples(); ++i) { const double a = out.getSample (0, i), b2 = mix->getSample (0, at0 + i); diff = jmax (diff, std::abs (a - b2)); ref = jmax (ref, std::abs (b2)); }
                         check (mix != nullptr && mix->getNumSamples() >= (int) job->source->mono.size() && ref > 1e-4 && diff < 1e-6 && std::abs (pl.seconds() - (from + 0.1)) < 1e-6,
                                "Listen: the FX mix plays from its start (peak " + String (Decibels::gainToDecibels ((float) ref), 1) + " dB, off by " + String (diff) + ")");
+                        // (278) the preview plays only while the transport does: stopped from the main window, it is gone
+                        autoFxListen (*job, mix, 44100.0, 0.0);
+                        const bool started = autoFxPlayer.seconds() >= 0.0;
+                        const bool rolling = e.getTransport().isPlaying();
+                        e.getTransport().stop (false, false);
+                        Timer::callAfterDelay (600, [this, started, rolling]
+                        {
+                            std::cout << "AUTOFX " << (started && autoFxPlayer.seconds() < 0.0 ? "ok" : "FAILED") << " (278) the preview stops with the transport (it was "
+                                      << (rolling ? "playing" : "not playing") << "; now " << (autoFxPlayer.seconds() < 0.0 ? "off" : "still on") << ")" << std::endl;
+                        });
                     }
                     // (last: the renders take a while)
                     // the ducking measured: (vocal + FX bus) rendered with the compressor on and off, the vocal alone taken away;
@@ -4171,13 +4213,26 @@ public:
         tr.setPosition (te::TimePosition::fromSeconds (job.start + from));
         autoFxPlayer.set (std::move (mix), sr, from);
         tr.play (false);
+        // (278) the preview plays only with the transport: stopped anywhere else (Space in the main window, the end
+        // of the song...), it is cleared - before, it played on by itself next to the project, twice with the FX tracks
+        autoFxWatch.idle = 0;
+        autoFxWatch.f = [this]
+        {
+            if (autoFxPlayer.seconds() < 0.0) { autoFxWatch.stopTimer(); return; }
+            if (project.getEdit().getTransport().isPlaying()) { autoFxWatch.idle = 0; return; }
+            if (++autoFxWatch.idle >= 2) autoFxStopListening (false);
+        };
+        autoFxWatch.startTimerHz (20);
     }
-    void autoFxStopListening()
+    void autoFxStopListening (bool stopTransport = true)
     {
+        const bool was = autoFxPlayer.seconds() >= 0.0;
         autoFxPlayer.clear();
-        project.getEdit().getTransport().stop (false, false);
+        autoFxWatch.stopTimer();
+        if (was && stopTransport) project.getEdit().getTransport().stop (false, false);
         if (autoFxMutedFolder != nullptr) { autoFxMutedFolder->state.setProperty (te::IDs::mute, false, nullptr); autoFxMutedFolder = nullptr; }
     }
+    struct AutoFxWatch : Timer { std::function<void()> f; int idle = 0; void timerCallback() override { if (f) f(); } } autoFxWatch;
     std::map<String, AutoFxJob> autoFxJobs;      // by the vocal track's id (the analysis, while the app runs)
 
     // "Cm", "F#", "Bbm" ... -> a key (tonic -1 when there is none)
@@ -4433,6 +4488,7 @@ public:
         Component::SafePointer<MainComponent> safe (this);
         dlg->onCreate = [safe, j = *job] (const maxdsp::autofx::Settings& st, const std::vector<maxdsp::autofx::Event>& ev, bool live)
         {
+            if (safe != nullptr) safe->autoFxStopListening();          // the preview off before the FX tracks are there
             if (safe != nullptr) safe->createAutoFx (j, st, ev, live);
         };
         dlg->onPlay = [safe, j = *job] (std::shared_ptr<AudioBuffer<float>> mix, double sr, double from) { if (safe != nullptr) safe->autoFxListen (j, std::move (mix), sr, from); };
