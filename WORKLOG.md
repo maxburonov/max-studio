@@ -1437,3 +1437,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 23:45 user (288): made the first project in the DAW, small, but the DAW felt heavy - check it.
 - 287: A-Type look-ahead (fitted 4.4 ms, latency reported); refit; Mix 0 test checks the delay. 288 (first): crash at quit was inside soothe2's static destructors -> release builds end with _Exit after everything is saved; Quick Look picture as JPEG <= 1400 px (the PNG was 1.1 MB of base64 in every save of the 3.9 MB project).
 - T9 sync (287/288 + 282-286 mockups): 30 files; T9 copies = last synced.
+- 2026-11-11: A-Type null report rerun - the earlier "report4" (median -29.3, worst -11.7) had used the build without the look-ahead with the new time constants (wrong pair, not kept). With the look-ahead build: median -26.9 dB, worst -14.4 (Amount 100 %); docs/atype.md table + docs/atype_null.csv; fit/report.py takes ATLIB from the environment.

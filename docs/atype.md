@@ -48,30 +48,32 @@ reference's render (latency 576 removed); residual energy under the reference re
 effect (reference minus the dry vocal). All values: `docs/atype_null.csv` (also levels and sweep nulls). Tools:
 `maxdsp/tools/atypefit/fit/` (feat -> bandid -> fit2 static tables -> opt_dyn time constants -> opt_modes -> report).
 
-Over all 81 settings: voice null median -27.6 dB (worst -12.9 dB); the residual is a median -17.1 dB under the reference's
-own effect. Mix 0 nulls completely (-inf).
+Over all 81 settings (look-ahead 4.405 ms, fitted; 2026-11-11): voice null median -26.9 dB (worst -14.4 dB, Amount
+100 %); the residual is a median -16.3 dB under the reference's own effect. Mix 0 nulls completely (-inf).
+Before the look-ahead: median -27.6 dB, worst -12.9 dB. The look-ahead takes the overs on loud onsets away (287) and
+lifts the hard settings (Amount 100 %: -12.9 -> -14.4 dB, 75 %: -15.4 -> -17.1 dB) for 0.7 dB at the default.
 
 | Parameter (settings) | voice null, median (worst) |
 |---|---|
-| Amount (5) | -20.8 dB (-12.9) |
-| Atk_Knee (5) | -26.7 dB (-23.9) |
-| Gain_Hi (5) | -27.6 dB (-27.6) |
-| Gain_Hi_Mid (5) | -28.0 dB (-27.6) |
-| Gain_Lo (5) | -28.5 dB (-27.6) |
-| Gain_Lo_Mid (5) | -33.9 dB (-27.6) |
-| Headroom (7) | -27.6 dB (-18.3) |
-| Mix (5) | -34.0 dB (-27.6) |
-| Mode (5) | -29.8 dB (-26.0) |
-| Output (5) | -27.6 dB (-27.6) |
-| Ratio (2) | -27.9 dB (-27.6) |
-| Release (5) | -27.6 dB (-23.5) |
-| SC_Filt (3) | -20.5 dB (-17.6) |
-| SC_Link (2) | -27.6 dB (-27.6) |
-| Xover_Hi (5) | -27.2 dB (-26.4) |
-| Xover_Lo (5) | -27.2 dB (-26.1) |
-| Xover_Mid (5) | -27.2 dB (-26.5) |
-| default (1) | -27.6 dB (-27.6) |
-| default_again (1) | -27.6 dB (-27.6) |
+| Amount (5) | -22.1 dB (-14.4) |
+| Atk_Knee (5) | -25.3 dB (-24.7) |
+| Gain_Hi (5) | -26.9 dB (-26.9) |
+| Gain_Hi_Mid (5) | -27.3 dB (-26.9) |
+| Gain_Lo (5) | -27.7 dB (-26.9) |
+| Gain_Lo_Mid (5) | -32.3 dB (-26.9) |
+| Headroom (7) | -26.9 dB (-19.7) |
+| Mix (5) | -33.2 dB (-26.9) |
+| Mode (5) | -28.9 dB (-26.3) |
+| Output (5) | -26.9 dB (-26.9) |
+| Ratio (2) | -27.1 dB (-26.9) |
+| Release (5) | -26.9 dB (-22.9) |
+| SC_Filt (3) | -21.4 dB (-18.0) |
+| SC_Link (2) | -26.9 dB (-26.9) |
+| Xover_Hi (5) | -26.5 dB (-25.8) |
+| Xover_Lo (5) | -26.4 dB (-25.7) |
+| Xover_Mid (5) | -26.4 dB (-25.6) |
+| default (1) | -26.9 dB (-26.9) |
+| default_again (1) | -26.9 dB (-26.9) |
 
 The fitted detector: attack 2.0 ms x e^(0.019 x Atk Knee), release 80 ms x e^(-0.082 x Release), a dB-domain pole on
 the gain (5.4 ms down / 1.4 ms up). SC Filt Cut: a 2nd-order high-pass at 216 Hz in the detector; Tilt: 2.7 dB per

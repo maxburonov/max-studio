@@ -661,3 +661,4 @@
 
 ## 288 — the first project made in the DAW felt heavy (sluggish) - check it (user, 2026-11-10 23:45)
 - [ ] find the project, measure what is slow, fix
+- [x] null report rerun with the look-ahead build (81 settings): median -26.9 dB, worst -14.4 (Amount 100 %), -16.3 dB under the effect; docs/atype.md + docs/atype_null.csv (2026-11-11)

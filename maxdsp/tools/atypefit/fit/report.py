@@ -1,5 +1,5 @@
 # voice null for every setting: the residual under the reference render, and under the reference's own effect (ref - dry)
-import os; os.environ['ATLIB']='/tmp/claude-0/at/libatype5.so'
+import os; os.environ.setdefault('ATLIB','libatype.so')   # atype_capi.cpp built with the look-ahead
 import sys; sys.path.insert(0,'/tmp/claude-0/at/tools'); import numpy as np
 from dyn import *
 T=np.load(sys.argv[1]); ft=np.load(sys.argv[2]); out=sys.argv[3]
