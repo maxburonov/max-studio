@@ -652,3 +652,6 @@
 
 ## 285 — redesign the first variant again (user, 2026-11-10 23:39)
 - [x] design/plugins_new_design2.png (one big display, controls in cards, meters at the right edge)
+
+## 286 — change the lower half (from the middle down) of both (user, 2026-11-10 23:41)
+- [x] design/plugins_lower_half.png: 1 macro deck, 2 console strip (html plugins_lower.html?v=1|2)
