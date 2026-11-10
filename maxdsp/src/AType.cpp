@@ -53,6 +53,8 @@ namespace maxdsp
         for (auto& b : det) b.clear();
         for (auto& b : scf) b.clear();
         env.fill (0.0); gdb.fill (0.0); gateG.fill (1.0);
+        for (auto& r : ring) r.fill (0.0);
+        ringPos = 0;
     }
 
     void AType::design()
@@ -74,6 +76,10 @@ namespace maxdsp
         ca = coef (fit.atkMs * std::exp (fit.atkPerStep * k.atkKnee));
         cr = coef (fit.relMs * std::exp (fit.relPerStep * k.release));
         cga = coef (fit.gainAtkMs); cgr = coef (fit.gainRelMs); cgate = coef (fit.gateMs);
+        {
+            const int want = std::max (0, (int) std::lround (fit.lookaheadMs * 0.001 * sr));
+            if (want != la || (int) ring.size() != want + 1) { la = want; ring.assign ((size_t) la + 1, {}); ringPos = 0; }
+        }
         const auto& mb = fit.modeBandDb[(size_t) std::clamp (k.mode, 0, numModes - 1)];
         for (int b = 0; b < 4; ++b)
         {
@@ -135,6 +141,20 @@ namespace maxdsp
                 }
             }
             if (C == 1) for (int b = 0; b < 4; ++b) { bs[1][b] = bs[0][b]; ds[1][b] = ds[0][b]; }
+            // the detector works on now (bs / ds); the gain goes on the audio la samples back (a[] / ab[])
+            double a[2] { x[0], x[1] }, ab[2][4];
+            for (int c = 0; c < 2; ++c) for (int b = 0; b < 4; ++b) ab[c][b] = bs[c][b];
+            if (la > 0)
+            {
+                auto& slot = ring[(size_t) ringPos];
+                const auto old = slot;
+                slot = { x[0], x[1], bs[0][0], bs[0][1], bs[0][2], bs[0][3], bs[1][0], bs[1][1], bs[1][2], bs[1][3] };
+                ringPos = (ringPos + 1) % (int) ring.size();
+                const auto& d = ring[(size_t) ringPos];        // the oldest: la samples ago
+                a[0] = d[0]; a[1] = d[1];
+                for (int b = 0; b < 4; ++b) { ab[0][b] = d[(size_t) (2 + b)]; ab[1][b] = d[(size_t) (6 + b)]; }
+                (void) old;
+            }
             double y[2] {};
             if (fit.wide[(size_t) std::clamp (knobs.mode, 0, numModes - 1)] != 0)
             {
@@ -159,7 +179,7 @@ namespace maxdsp
                 maxGr = std::max (maxGr, (float) std::abs (g));
                 for (int c = 0; c < numChannels; ++c)
                 {
-                    const double v = x[std::min (c, 1)];
+                    const double v = a[std::min (c, 1)];
                     ch[c][n] = (float) (((1.0 - mix) * v + mix * lin * v) * outLin);
                 }
                 continue;
@@ -185,12 +205,12 @@ namespace maxdsp
                 }
                 maxGr = std::max (maxGr, (float) std::abs (g));
                 const double k = lin * bandLin[(size_t) b];
-                y[0] += k * bs[0][b]; y[1] += k * bs[1][b];
+                y[0] += k * ab[0][b]; y[1] += k * ab[1][b];
             }
             for (int c = 0; c < numChannels; ++c)
             {
                 const double wet = y[std::min (c, 1)];
-                ch[c][n] = (float) (((1.0 - mix) * x[std::min (c, 1)] + mix * wet) * outLin);
+                ch[c][n] = (float) (((1.0 - mix) * a[std::min (c, 1)] + mix * wet) * outLin);
             }
         }
         grDb.store (maxGr); inDb.store (20.0f * std::log10 (peak + 1e-9f));

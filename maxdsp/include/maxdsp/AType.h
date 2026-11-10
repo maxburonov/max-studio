@@ -59,6 +59,10 @@ namespace maxdsp
             double tiltDbPerOct = 3.0, tiltPivotHz = 1000.0;            // SC Filt Tilt: a 1st-order shelf pair in the detector
             double gateDb = -40.0, gateRangeDb = 100.0, gateMs = 5.0;   // Gated: below this band level the band closes
             double compressScale = 0.8;                                  // Ratio Compress: the reduction x this
+            // look-ahead (287): the detector hears the audio this much before the gain is applied - the reference
+            // reports 576 samples (12 ms at 48 kHz) of latency; without it a loud onset got the quiet parts' boost for
+            // a few ms (overs, a harsh burst on a hot vocal)
+            double lookaheadMs = 0.0;
             std::array<Table, numModes> gain {};                         // dB: [mode][amount row][band level]
             Table compressExcite {};                                     // Excite with Ratio Compress (its own table, measured)
             // each mode's fixed level per band, dB (Air: the low bands off, measured -67 dB at 30 Hz); <= -200 = off
@@ -80,6 +84,7 @@ namespace maxdsp
 
         // (tools) the static gain of a band at a band level, dB, for the knobs set
         double staticGainDb (double bandLevelDb) const;
+        int latencySamples() const { return la; }
 
     private:
         struct Biquad
@@ -107,6 +112,8 @@ namespace maxdsp
         double outLin = 1.0;
         std::array<float, numLevel> row {};         // the gain row for the knobs' amount (per mode)
         bool needDet = false;
+        int la = 0, ringPos = 0;                    // look-ahead: the audio (input and bands) delayed by la samples
+        std::vector<std::array<double, 10>> ring;
         void design();
         double lookup (double e) const;
     };

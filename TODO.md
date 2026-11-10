@@ -655,3 +655,9 @@
 
 ## 286 — change the lower half (from the middle down) of both (user, 2026-11-10 23:41)
 - [x] design/plugins_lower_half.png: 1 macro deck, 2 console strip (html plugins_lower.html?v=1|2)
+
+## 287 — fix the sent 22 s clip (user, 2026-11-10 23:44: "buni tuzat unda, dizayn chiqmayapti hozircha")
+- [ ] analyse, fix (clipping / harshness / level), send before-after
+
+## 288 — the first project made in the DAW felt heavy (sluggish) - check it (user, 2026-11-10 23:45)
+- [ ] find the project, measure what is slow, fix

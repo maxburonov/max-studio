@@ -18,6 +18,7 @@ extern "C" int atype_render (const float* inL, const float* inR, float* outL, fl
         f.gainAtkMs = ft[i++]; f.gainRelMs = ft[i++]; f.cutHz = ft[i++]; f.tiltDbPerOct = ft[i++]; f.tiltPivotHz = ft[i++];
         f.gateDb = ft[i++]; f.gateRangeDb = ft[i++]; f.gateMs = ft[i++]; f.compressScale = ft[i++];
         for (int m = 0; m < AType::numModes; ++m) for (int b = 0; b < 4; ++b) f.modeBandDb[(size_t) m][(size_t) b] = (float) ft[i++];
+        f.lookaheadMs = ft[i++];
     }
     if (table != nullptr)
         for (int m = 0; m < AType::numModes; ++m) for (int a = 0; a < AType::numAmount; ++a) for (int j = 0; j < AType::numLevel; ++j)
@@ -28,7 +29,11 @@ extern "C" int atype_render (const float* inL, const float* inR, float* outL, fl
     AType at; at.setFit (f); at.prepare (sr); at.setKnobs (k); at.reset();
     std::vector<float> L (inL, inL + n), R (inR, inR + n);
     float* ch[2] = { L.data(), R.data() };
-    for (int s = 0; s < n; s += 512) { float* c2[2] = { ch[0] + s, ch[1] + s }; at.process (c2, 2, std::min (512, n - s)); }
-    std::copy (L.begin(), L.end(), outL); std::copy (R.begin(), R.end(), outR);
+    // with look-ahead the output is late by its latency: rendered past the end, the latency taken off
+    const int la = at.latencySamples();
+    L.resize ((size_t) (n + la), 0.0f); R.resize ((size_t) (n + la), 0.0f);
+    float* c3[2] = { L.data(), R.data() };
+    for (int s = 0; s < n + la; s += 512) { float* c2[2] = { c3[0] + s, c3[1] + s }; at.process (c2, 2, std::min (512, n + la - s)); }
+    std::copy (L.begin() + la, L.begin() + la + n, outL); std::copy (R.begin() + la, R.begin() + la + n, outR);
     return 0;
 }

@@ -1432,3 +1432,6 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 285: design/plugins_new_design2.png - first variant redesigned (A-Type: spectrum + bands + total curve + per-band faders under each band, crossovers with Hz; G-Bus: arc + curve + 6 s history, ring knobs, segmented steps, IN bar).
 - 23:41 user (286): 'o'rtadan pastki tarafini o'zgartir' - new lower half for both.
 - 286: design/plugins_lower_half.png - two lower halves: 1 macro deck (sliders, step sliders, round IN), 2 console strip (equal knobs + button row).
+- 23:44 user (287): sent 22.mp3 - fix it; the design is on hold.
+- 23:45 user: the clip is a voice with only Max A-Type on it -> the plug-in itself makes the clipping / harsh burst (287).
+- 23:45 user (288): made the first project in the DAW, small, but the DAW felt heavy - check it.
