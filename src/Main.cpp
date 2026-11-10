@@ -3141,6 +3141,28 @@ public:
                             }
                             Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
                         }
+                // Max G-Bus: the window, driven by a drum-like loud signal so the meter moves (gbwin)
+                if (shot.contains ("gbwin"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxGBusPlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (auto* gb = dynamic_cast<MaxGBusPlugin*> (pl.get()))
+                            {
+                                gb->loadPreset (3);          // "Drum Bus"
+                                gb->threshold->setParameter (-10.0f, sendNotification);
+                                AudioBuffer<float> b (2, 44100 * 2 + 1500);         // (it ends on a hit: the meter shows it)
+                                for (int i = 0; i < b.getNumSamples(); ++i)
+                                {
+                                    const double t = i / 44100.0, c = std::fmod (t, 0.25);
+                                    const float v = (float) (0.8 * std::exp (-c / 0.06) * std::sin (2 * MathConstants<double>::pi * 70.0 * t));
+                                    b.setSample (0, i, v); b.setSample (1, i, v);
+                                }
+                                gb->preview (b, 44100.0);
+                                std::cout << "GBUS window: gain reduction " << String (gb->grShown.load(), 1) << " dB, preset " << gb->state.getProperty ("presetName").toString() << std::endl;
+                            }
+                            Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
+                        }
                 if (shot.contains ("mbwin"))
                     if (auto at = project.selectedAudioTrack())
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxBreathPlugin::xmlTypeName, {}))

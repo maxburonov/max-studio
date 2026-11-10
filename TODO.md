@@ -459,7 +459,8 @@
 - [x] A-Type: shadows (meter well, buttons, knobs, top lip), dim lamps, worn areas, condensed font (own drawing; screenshot copy declined)
 - [x] G-Bus: depth, shadows, dim unlit button, condensed font (own drawing)
 - [x] 234 G-Bus model: staged fits, voice null on every setting (median -27.7 dB), harmonics, docs/gbus.md, Catch2
-- [ ] 234 G-Bus plug-in: UI from design/max_gbus + GBus DSP in the app; optional Plugin Lab rerun for 10:1 / fade-out
+- [x] 234 G-Bus plug-in: UI from design/max_gbus + GBus DSP in the app (src/MaxGBus.h, 32 presets; 2026-11-10)
+- [ ] 234b optional Plugin Lab rerun for 10:1 / fade-out
 
 ## 241 — Match to Reference: rebuild once more, perfectly (user, 2026-11-10 01:25)
 "Undan oldin auto referenceni yana bir qaytadan mukammal qilib yig'. Tonalnostlarni o'rgan. Melizmalarni o'rgan"
@@ -481,7 +482,7 @@
 "qolgan ishlarni davom ettir"
 - [x] 242 Plugin Lab app code (standalone JUCE app, Windows VST3 / macOS), from the mockup
 - [ ] 235 A-Type model from the 82 Plugin Lab settings on T9 (null test, harmonics)
-- [ ] 234 G-Bus plug-in in the DAW (UI from design/max_gbus, GBus DSP, 32 presets)
+- [x] 234 G-Bus plug-in in the DAW (UI from design/max_gbus, GBus DSP, 32 presets)
 
 ## 244 — Match to Reference on a new pair (user, 2026-11-10 03:30)
 "shular asosida mat to reference ni takomillashtir, ovoz ideal holatga yaqinlashishi uchun bor biliming, bor kuchingni ko'rsat."

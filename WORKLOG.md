@@ -1332,3 +1332,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - Numbers: docs/match_reference.md "Version 13". Catch2: 12 VocalMatch tests pass (3 new).
 - The model pieces were staged through the drive (_parts moved to _to_delete/ai_model_parts_2026-11-10, nothing deleted).
 - 03:41 user: the independent tester only after everything is perfect.
+
+### 2026-11-10 05:40 - 234: Max G-Bus in the DAW
+- src/MaxGBus.h: the plug-in (maxdsp::GBus; Threshold, Make-Up, Attack 6 steps, Release 5 steps with Auto, Ratio 2/4/10,
+  Fade Rate, IN, AUTO FADE; 32 factory presets from GBusPresets.h; a mono track feeds both detector sides) and its window
+  drawn from design/max_gbus.png (console panel, meter 0..20 dB with needle ballistics, knob scales, IN lit warm).
+- Registered as a built-in (Compressor). Screenshot hook "gbwin": Drum Bus at -10 dB threshold shows 10.4 dB on the meter.
