@@ -542,3 +542,12 @@
 "mayli o'rganib chiqib amalda qilsang bo'ldi. macni yoqib yozaman chatga"
 - [x] Max Rebuild in the app (ContentVec inside, the kNN timbre, a toggle in Match to reference)
 - [ ] when the Mac is linked: the RVC v2 route studied there (torch), each external step asked first
+
+## 255 — Change the pitch view; can I then bring notes to the tone I want? (user, 2026-11-10 14:14)
+"Pitch ko'rinishini o'zgartir. Kerakli tonga olib bora olamanmi keyin?"
+- [ ] asked: in Match to reference (a note moved by hand = against the no-pitch-editor rule) or in the separate Max Pitch
+
+## 256 — Pitch view in the dark style of the reference plug-in the user likes; notes moved by hand (exception); Play; the result swapped on the track live (user, 2026-11-10 14:16-14:17)
+"Match'da, istisno" + "Nota bloklari, Slimz tune ni dark varianti qilib chiz" + "Play tugmasi ham qo'sh. Yoki natija yani trackda avtomatik almashinib tursin. ... Lekin real vaqtda almashsin"
+- [ ] PNG mockup: note blocks, piano keys, drag a note to a tone, Play, Live on the track
+- [ ] code: drag (semitone, Alt = cents), live preview + incremental re-render of the changed notes, the clip swapped live
