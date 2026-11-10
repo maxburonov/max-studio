@@ -1420,3 +1420,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 282b: design/plugins_family_design.png - A-Type and G-Bus in the Max Comp family look (dark display in the mode colour, light deck, white knobs with glowing rings, chips). Clip analysed: 1.57 s, mono, -8.4 LUFS, true peak +1.4 dBTP, 122 samples over 0 dBFS (clipped), energy mostly 4-8 kHz.
 - 23:17 user: 'mos' means matching, not identical - improvise a little (282c).
 - 282c: design/plugins_family_v2.png - A-Type: warm pearl deck, glass mode lamps, 4 band faders with lamps; G-Bus: graphite deck and knobs, arc GR meter beside the history, step dots.
+- 23:21 user: 'yana variantlar' - more variants (282d).
+- 282d: variants v3 glass, v4 light, v5 neon console - design/plugins_variants_3_5.png.

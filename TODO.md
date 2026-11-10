@@ -640,3 +640,4 @@
 - [ ] code after approval
 - [x] 23:14 'mos dizayn': mockup in the family design (Max Comp / Glow): design/plugins_family_design.png
 - [x] 23:17 'ozgina improvizatsiya': design/plugins_family_v2.png (family DNA, each its own character)
+- [x] 23:21 more variants: design/plugins_variants_3_5.png (v3 glass, v4 light, v5 neon console; html: plugins_variants.html?v=3|4|5)
