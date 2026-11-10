@@ -1,5 +1,6 @@
 #pragma once
 #include "Common.h"
+#include "PerfLog.h"
 
 //==============================================================================
 // Generic editor for Tracktion built-in plugins (they have no GUI of their own)
@@ -1019,6 +1020,7 @@ public:
 
     static std::unique_ptr<Component> create (te::Plugin& plugin)
     {
+        PerfLog::Activity act ("open plug-in window");
         if (auto ext = dynamic_cast<te::ExternalPlugin*> (&plugin))
             if (ext->getAudioPluginInstance() == nullptr)
                 return nullptr;

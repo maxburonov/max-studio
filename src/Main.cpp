@@ -485,6 +485,9 @@ public:
             if (d.pluginFormatName.contains ("(Intel)")) { BridgeSupport::SparePool::get().warmUp(); break; }
 
         // FaderPort v2: our own driver (buttons, motor fader, knob, LEDs)
+        // (288) the performance log: screen stops, dropped buffers while playing, how long saves hold the screen
+        perfMonitor = std::make_unique<PerfLog::Monitor> (project.engine);
+        perfMonitor->edit = [this] { return &project.getEdit(); };
         faderPort = std::make_unique<FaderPortDriver> (project);
         faderPort->action = [this] (const char* a)
         {
@@ -10921,6 +10924,7 @@ private:
     SmartControls smart;
     std::unique_ptr<ToolbarRow> toolbar;
     std::unique_ptr<FaderPortDriver> faderPort;
+    std::unique_ptr<PerfLog::Monitor> perfMonitor;
     std::unique_ptr<KompleteKontrolDriver> kk;
     std::unique_ptr<TooltipWindow> tooltips;
     bool inspectorVisible = true, toolbarVisible = false, smartVisible = false;

@@ -668,3 +668,6 @@
 - 288 answer (00:45): all three - dropouts while playing, slow screen, freeze after save; the DAW never felt light -> measure each
 - 287 answer (00:45): the preset was "Air Vocal" / "Vocal Air" -> reproduce with it
 - [x] 287 cause: the Air / Expand / Crush / Gated tables had absurd values in cells no measurement reached (+98..+391 dB in Air at loud band levels; Tilt pushed the detector there) - "Vocal Air" blew up to +265 dBFS. Tables made safe (kept where measured, filled elsewhere, -90..+24 dB), plug-in clamp + non-finite restart; nulls unchanged; all 105 presets bounded; test added
+- [x] 288 (2026-11-11 01:20): backups / the recovery copy asked every plug-in for its state on the screen's thread every 30 s, during playback too, and a backup did it twice -> once per backup (both files from one copy), not while playing / recording (they wait for the stop; at most 3 min late)
+- [x] 288: Logs/perf.log (src/PerfLog.h): screen stops > 150 ms with what was running, late frames per minute, while playing: load > 70 % or dropped buffers with the 5 plug-ins taking the most time, how long each save holds the screen and (first save of a run) each plug-in's state time, project open time
+- [ ] 288: the user plays / works in the project once with the new build -> read perf.log and fix what it shows

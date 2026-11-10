@@ -4,6 +4,7 @@
 #endif
 #include "Session.h"
 #include "PeakFiles.h"
+#include "PerfLog.h"
 
 //==============================================================================
 // Owns the engine and the current Edit (project). Handles new/open/save,
@@ -214,6 +215,9 @@ public:
 
     bool openProject (const File& f)
     {
+        PerfLog::Activity act ("open project");
+        const auto openT0 = Time::getMillisecondCounterHiRes();
+        struct OpenLog { const File& f; double t0; ~OpenLog() { PerfLog::write ("OPEN " + f.getFileName() + ": " + String (roundToInt (Time::getMillisecondCounterHiRes() - t0)) + " ms"); } } openLog { f, openT0 };
         if (beginWait) beginWait ("Opening " + f.getFileNameWithoutExtension(), "Reading the project, loading its plugins and audio");
         struct End { std::function<void()>& f; ~End() { if (f) f(); } } end { endWait };
         if (! f.existsAsFile()) return false;
@@ -372,23 +376,28 @@ public:
     //==============================================================================
     // Background writing: the state is flushed and copied on the message thread (fast), turned into XML and
     // written on one writer thread (the slow part). Writes happen in order. Quitting and opening wait for them.
-    bool writeInBackground (const File& f, bool markAsSaved, std::function<void (bool)> done = {}, Preview preview = {})
+    bool writeInBackground (const File& f, bool markAsSaved, std::function<void (bool)> done = {}, Preview preview = {},
+                            const char* what = "save", const File& alsoTo = {})
     {
         if (edit == nullptr) return false;
+        PerfLog::Activity act (what);
         const auto t0 = Time::getMillisecondCounterHiRes();
-        edit->flushState();
+        flushTimed (what);
+        const auto t1 = Time::getMillisecondCounterHiRes();
         auto copy = edit->state.createCopy();
         if (editRef != nullptr) copy.setProperty (baseFileID, editRef->getFullPathName(), nullptr);
         if (markAsSaved) markSaved();
         lastMessageThreadSaveMs = Time::getMillisecondCounterHiRes() - t0;
+        PerfLog::write (String ("SAVE ") + what + ": the screen held " + String (roundToInt (lastMessageThreadSaveMs)) + " ms (plug-in states "
+                        + String (roundToInt (t1 - t0)) + " ms)" + (edit->getTransport().isPlaying() ? ", while playing" : ""));
         ++writesPending;
         auto alive = aliveFlag;
-        writer.addJob ([copy, f, done, alive, preview, this]
+        writer.addJob ([copy, f, alsoTo, done, alive, preview, this]
         {
             bool ok = false;
             auto tree = copy;
             putPreview (tree, preview);
-            if (auto xml = tree.createXml()) ok = xml->writeTo (f);
+            if (auto xml = tree.createXml()) { ok = xml->writeTo (f); if (alsoTo != File()) xml->writeTo (alsoTo); }
             --writesPending;
             if (done) MessageManager::callAsync ([done, ok, alive] { if (*alive) done (ok); });
         });
@@ -564,8 +573,9 @@ public:
         if (edit == nullptr) return;
         auto stamp = Time::getCurrentTime().formatted ("%d.%m.%Y_%H-%M-%S");
         auto f = backupDirForProject().getChildFile (getTitle() + "_" + stamp + ".maxs");
-        writeInBackground (f, false);
-        writeInBackground (recoveryFile(), false);
+        // one copy of the state for both files (288: it was asked for twice - every plug-in's state, on the screen's thread)
+        writeInBackground (f, false, {}, {}, "backup", recoveryFile());
+        lastRecovery = Time::getCurrentTime();
         pruneBackups (backupDirForProject(), jlimit (1, 500, Settings::get().getIntValue ("backups.keep", 50)), getTitle() + "_");
     }
 
@@ -594,7 +604,29 @@ public:
         return true;
     }
 
-    void writeRecoveryNow() { writeInBackground (recoveryFile(), false); }
+    void writeRecoveryNow() { writeInBackground (recoveryFile(), false, {}, {}, "recovery copy"); lastRecovery = Time::getCurrentTime(); }
+
+    // the plug-ins' states into the edit (what a save asks every plug-in for); the first time in a run each plug-in is
+    // timed on its own, so the log shows which one holds the screen
+    void flushTimed (const char* what)
+    {
+        if (! timedPluginsOnce)
+        {
+            timedPluginsOnce = true;
+            StringArray slow;
+            for (auto p : te::getAllPlugins (*edit, false))
+            {
+                const auto a = Time::getMillisecondCounterHiRes();
+                p->flushPluginStateToValueTree();
+                const auto ms = Time::getMillisecondCounterHiRes() - a;
+                if (ms >= 5.0) slow.add (p->getName() + " " + String (roundToInt (ms)) + " ms");
+            }
+            PerfLog::write (String ("SAVE ") + what + ": plug-in states over 5 ms: " + (slow.isEmpty() ? String ("none") : slow.joinIntoString (", ")));
+        }
+        edit->flushState();
+    }
+    bool timedPluginsOnce = false;
+    Time lastRecovery = Time::getCurrentTime();
 
     // Recovery: a lock file that survives only when the app crashed
     File recoveryFile() const           { return Settings::appDataDir().getChildFile ("recovery.maxs"); }
@@ -1007,17 +1039,21 @@ private:
     void timerCallback() override
     {
         if (edit == nullptr) return;
+        // (288) backups and the recovery copy ask every plug-in for its state on the screen's thread: not while playing
+        // or recording (they wait for the stop), unless the copy is 3 minutes old
+        auto& tr = edit->getTransport();
+        const bool busy = tr.isPlaying() || tr.isRecording();
         if (Time::getCurrentTime() - lastBackup >= RelativeTime::minutes (backupMinutes()))
         {
+            if (busy && Time::getCurrentTime() - lastRecovery < RelativeTime::minutes (3)) return;
             lastBackup = Time::getCurrentTime();
             if (edit->hasChangedSinceSaved())
                 backupNow();
         }
         else
         {
-            // keep the crash-recovery copy fresh
-            if (edit->hasChangedSinceSaved())
-                writeInBackground (recoveryFile(), false);
+            if (edit->hasChangedSinceSaved() && (! busy || Time::getCurrentTime() - lastRecovery >= RelativeTime::minutes (3)))
+                writeRecoveryNow();
         }
     }
 
