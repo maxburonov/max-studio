@@ -4921,8 +4921,9 @@ public:
             // (user, 21:58: "the mixer panel underneath") the Smart Inspector on top, as tall as what it shows (at most
             // 60 % of the column), the selected track's channel strip under it
             auto col = r.removeFromLeft (jmax (sideW, 236));
-            // (2026-11-09 19:32: the strip has no plug-in slots any more, so it needs only ~410 px: the rest is the inspector's)
-            smartInspector.setBounds (col.removeFromTop (jlimit (160, jmax (160, col.getHeight() - 410), smartInspector.idealHeight())));
+            // (2026-11-10 20:29: the strip has its plug-in and send slots again: ~410 px of controls + ~230 px of slots
+            // stay the strip's; the inspector scrolls when it shows more)
+            smartInspector.setBounds (col.removeFromTop (jlimit (160, jmax (160, col.getHeight() - 640), smartInspector.idealHeight())));
             sideStrip.setBounds (col);
             if (sideFolder != nullptr) { sideFolder->setBounds (col.reduced (3, 2)); sideFolder->setVisible (true); sideStrip.setVisible (false); }
             sideSplit.setBounds (r.removeFromLeft (5));

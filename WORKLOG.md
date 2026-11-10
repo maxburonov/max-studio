@@ -1405,3 +1405,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 278 done: Auto FX preview player cleared when the transport stops anywhere (watch timer 20 Hz), on Create and on dialog close; autofxtest 0 failed incl. two new checks.
 - 20:13 user (279): sync to T9.
 - 279 done: T9 sync, 16 files (277, 278, 275-276 research, docs); T9 copies were all git versions before (no own edits); md5 after copy = HEAD.
+- 20:29 user (280): bring back the mixer-style plug-in and send slots in the inspector's channel strip (reverses 2026-11-09 19:19/19:32).
+- 280 done: slots back in the inspector strip; inspector height capped at column - 640 px. Synced to T9.

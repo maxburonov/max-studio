@@ -624,3 +624,6 @@
 
 ## 279 — sync to T9 (user, 2026-11-10 20:13)
 - [x] 16 files (since the 16:50 sync): every one on T9 was the last synced version (WORKLOG = git 6c8c178), none of the user's own edits; copied and checked by md5
+
+## 280 — bring back the plug-in and send slots in the strip under the inspector, as in the mixer (user, 2026-11-10 20:29, screenshot)
+- [x] the inspector strip lays out its Audio FX and Sends slots again (as the mixer strips; click an empty slot = plug-in search, + send = the bus menu); the inspector above gets at most the column less 640 px (scrolls); design/inspector_strip_slots_app.png

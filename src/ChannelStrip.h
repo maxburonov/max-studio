@@ -1892,14 +1892,8 @@ private:
         outB.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
         inputBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (6);
 
-        // ---- the strip under the inspector shows no plug-ins and sends: the inspector's chain above it lists them
-        // once (user 2026-11-09 19:19 / 19:32, design/inspector_chain_A.png)
-        if (inspectorStrip)
-        {
-            bypassAllB.setVisible (false);
-            cLblIns = cLblSends = {};
-        }
-        else
+        // ---- the strip under the inspector has its plug-in and send slots again, as every mixer strip (user
+        // 2026-11-10 20:29; before: none there, design/inspector_chain_A.png of 2026-11-09)
         {
             // ---- from the top: icon, inserts, sends (row counts shared by all strips)
             auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
