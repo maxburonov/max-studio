@@ -540,5 +540,5 @@
 
 ## 254 — Study it and do it in practice; the Mac will be switched on (user, 2026-11-10 13:37)
 "mayli o'rganib chiqib amalda qilsang bo'ldi. macni yoqib yozaman chatga"
-- [ ] Max Rebuild in the app (ContentVec inside, the kNN timbre, a toggle in Match to reference)
+- [x] Max Rebuild in the app (ContentVec inside, the kNN timbre, a toggle in Match to reference)
 - [ ] when the Mac is linked: the RVC v2 route studied there (torch), each external step asked first
