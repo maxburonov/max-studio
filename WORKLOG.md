@@ -1346,3 +1346,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   snapping; neural fill for the key move). Re-measured: docs/match_reference.md "Independent test of v13".
 - 09:22 user: the sent audio files are all noise (246).
 - 09:30 (246): the sent v13b WAVs were packed wrong by my conversion script (the 16-bit renders read as 24-bit -> noise, also the wrong length). Rewritten and checked against the renders; sent again. The first v13 pair was packed right (same check).
+- 09:27 user (247): a little better, needs more work.
+- 09:40 (247): user hears all four problems. Tool: VM_VARIANTS (several renders from one analysis, 32-bit float). Sent 6 checked 60 s excerpts for an A/B choice. Note: writeWav(..., 24) writes 16-bit (only 16 / 32 float exist) - the renders so far were 16-bit.
+- 10:16 user: is '0 original' the cleaned one? no headphones / Melodyne now; that one did not sound bad.
+- 10:19 user: A and B have a slight voice change, 'like out of a pipe' (247).
+- 10:40 (247): 'pipe' colour: the harmonic engine re-synthesises 94 % of the voiced time here; its residual (-22 dB, the model's own error) stayed at the old pitch. New option HarmonicShifter::Params::shiftResidual (the residual moved by PSOLA), off until the user picks it; excerpts 6 B2 / 7 A2 sent. Ghost / envelope measures did not separate the variants - the ear decides.

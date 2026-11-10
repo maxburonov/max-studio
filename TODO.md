@@ -504,3 +504,9 @@
 "Tashlagan audiolaring to'liq noise ku"
 - [x] found: the v13b files were packed wrong (16-bit render samples read as 24-bit -> noise); rewritten, checked
   (equal to the render to 1e-7, tonal like the input), sent again as "... - fixed file.wav"
+
+## 247 — More work on Match (user, 2026-11-10 09:27)
+"Ozgina yaxshi. Yana ham ustida ishlash kerak lekin"
+- [x] asked: all four - sound quality, wrong notes, melismas, too flat / lifeless
+- [x] A/B excerpts (0:40-1:40): v13b, steady 40, WORLD, PSOLA, exact reference - sent for listening
+- [ ] the user's choice + timestamps -> v14

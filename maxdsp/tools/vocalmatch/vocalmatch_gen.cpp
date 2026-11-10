@@ -569,6 +569,28 @@ int main (int argc, char** argv)
             ef << "t,hz,shift,conf\n";
             for (size_t k = 0; k < ed.shiftCents.size(); ++k) ef << k * ed.hopSeconds << "," << ed.sourceHz[k] << "," << ed.shiftCents[k] << "," << a.user.frames[k].confidence << "\n";
         }
+        // research: several renders from one analysis (VM_VARIANTS="name,engine,steady,onScale,nola;..."), 32-bit float
+        if (const char* vv = std::getenv ("VM_VARIANTS"))
+        {
+            std::vector<Signal> chans;
+            for (int ch = 0; ch < 2; ++ch) { Signal c; if (readWav (argv[2], c, ch, nullptr)) chans.push_back (c); }
+            std::string all = vv;
+            size_t p0 = 0;
+            while (p0 < all.size())
+            {
+                const size_t p1 = std::min (all.find (';', p0), all.size());
+                const std::string item = all.substr (p0, p1 - p0);
+                p0 = p1 + 1;
+                char nm[64] = {}; int eng = 2, onS = 1; double st = 0.8, nl = 1.0;
+                if (std::sscanf (item.c_str(), "%63[^,],%d,%lf,%d,%lf", nm, &eng, &st, &onS, &nl) < 4) continue;
+                MatchSettings vs2 = s; vs2.engine = eng; vs2.steady = st; vs2.onScale = onS != 0; vs2.nola = nl; vs2.timing = 0;
+                decideMatch (a, vs2);
+                const auto out = renderMatchChannels (v, chans, a, vs2);
+                for (size_t ch = 0; ch < out.size(); ++ch) writeWav (dir + "/var_" + nm + (ch == 0 ? "_L" : "_R") + ".wav", out[ch], 32);
+                std::fprintf (stderr, "variant %s rendered\n", nm);
+            }
+            decideMatch (a, s);
+        }
         for (int timing : { 0, 1 })
         {
             s.timing = timing;

@@ -128,6 +128,10 @@ namespace maxdsp::vocal
             double periods = 3.0;           // analysis window, in periods of the F0
             double maxHz = 16000.0;         // the highest harmonic modelled (above: the residual)
             double refine = 0.015;          // the F0 is refined per frame within +-1.5 % (the strongest harmonics)
+            // the residual (what the harmonics do not explain: breath, and their own modelling error, about -22 dB on a
+            // real voice) moved along with PSOLA: left at the old pitch it sounds as a second, unmoved voice under the
+            // moved one - hollow, "out of a pipe" (the user, 2026-11-10)
+            bool shiftResidual = false;      // (on trial: the user listens first)
         };
         HarmonicShifter() = default;
         explicit HarmonicShifter (Params p) : params (p) {}

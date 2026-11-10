@@ -1395,7 +1395,10 @@ namespace maxdsp::vocal
         {
             PsolaShifter psola;
             WorldShifter world;
-            HarmonicShifter harmonic;
+            HarmonicShifter::Params hp;
+            if (researchEnv ("VM_RESID_SHIFT")) hp.shiftResidual = true;              // (research switch: on trial)
+            if (const char* x = researchEnv ("VM_PERIODS")) hp.periods = std::atof (x);
+            HarmonicShifter harmonic (hp);
             PitchShifter& shifter = s.engine == 1 ? (PitchShifter&) world : s.engine == 2 ? (PitchShifter&) harmonic : (PitchShifter&) psola;
             pitched = channels.size() == 1 ? std::vector<Signal> { shifter.render (guide, e) } : shifter.renderChannels (guide, channels, e);
         }

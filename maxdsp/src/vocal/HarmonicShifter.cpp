@@ -112,9 +112,10 @@ namespace maxdsp::vocal
         }
 
         // one channel: x + (moved harmonics - measured harmonics)
-        Signal renderOne (const Signal& x, const Model& m, const PitchEdit& e, const HarmonicShifter::Params& p)
+        Signal renderOne (const Signal& x, const Model& m, const PitchEdit& e, const HarmonicShifter::Params& p, Signal* movedOnly = nullptr)
         {
             Signal out = x;
+            if (movedOnly != nullptr) { movedOnly->sampleRate = x.sampleRate; movedOnly->samples.assign (x.samples.size(), 0.0f); }
             const double sr = x.sampleRate;
             const size_t K = m.frames.size();
             std::vector<Frame> fr (K), moved (K);
@@ -204,8 +205,30 @@ namespace maxdsp::vocal
                 for (size_t t = 0; t < h0.size(); ++t)
                 {
                     const long i = c0 + (long) t;
-                    if (i >= 0 && i < (long) out.samples.size()) out.samples[(size_t) i] += (float) (h1[t] - h0[t]);
+                    if (i < 0 || i >= (long) out.samples.size()) continue;
+                    if (movedOnly != nullptr) { out.samples[(size_t) i] -= (float) h0[t]; movedOnly->samples[(size_t) i] += (float) h1[t]; }
+                    else out.samples[(size_t) i] += (float) (h1[t] - h0[t]);
                 }
+            }
+            return out;
+        }
+    }
+
+    namespace
+    {
+        // x - measured harmonics (the residual) moved by PSOLA, plus the moved harmonics. Where nothing moves the
+        // residual is left alone, so those parts stay the input bit for bit.
+        Signal renderShiftedResidual (const Signal& x, const Model& m, const PitchEdit& e, const HarmonicShifter::Params& p)
+        {
+            Signal h1;
+            Signal resid = renderOne (x, m, e, p, &h1);
+            PsolaShifter psola;
+            Signal moved = psola.render (resid, e);
+            Signal out = x;
+            for (size_t i = 0; i < out.samples.size(); ++i)
+            {
+                const bool touched = h1.samples[i] != 0.0f || resid.samples[i] != x.samples[i];
+                if (touched) out.samples[i] = (i < moved.samples.size() ? moved.samples[i] : resid.samples[i]) + h1.samples[i];
             }
             return out;
         }
@@ -215,7 +238,7 @@ namespace maxdsp::vocal
     {
         if (edit.isIdentity()) return input;
         const auto m = analyse (input, edit, params);
-        return renderOne (input, m, edit, params);
+        return params.shiftResidual ? renderShiftedResidual (input, m, edit, params) : renderOne (input, m, edit, params);
     }
 
     std::vector<Signal> HarmonicShifter::renderChannels (const Signal& guide, const std::vector<Signal>& channels, const PitchEdit& edit)
@@ -227,7 +250,7 @@ namespace maxdsp::vocal
         {
             // a channel the same as the one before (dual mono): rendered once
             if (i > 0 && channels[i].samples == channels[i - 1].samples) { out.push_back (out.back()); continue; }
-            out.push_back (renderOne (channels[i], m, edit, params));
+            out.push_back (params.shiftResidual ? renderShiftedResidual (channels[i], m, edit, params) : renderOne (channels[i], m, edit, params));
         }
         return out;
     }
