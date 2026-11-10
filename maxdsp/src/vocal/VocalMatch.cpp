@@ -1266,6 +1266,31 @@ namespace maxdsp::vocal
                     e.shiftCents[(size_t) k] += std::clamp (w * (rd - ud), -150.0, 150.0);
                 }
             }
+            // the way from one note to the next (the last 60 ms of a note, the gap, the first 60 ms of the next): the
+            // reference's own path there - its slide, its scoop - laid between the two targets
+            const int edge = std::max (1, (int) std::lround (0.06 / e.hopSeconds));
+            for (size_t i = 0; i + 1 < a.notes.size(); ++i)
+            {
+                const auto& A = a.notes[i]; const auto& B = a.notes[i + 1];
+                auto moving = [] (const MatchNote& m) { return m.decision == MatchDecision::tuned || m.decision == MatchDecision::inTune; };
+                if (! moving (A) || ! moving (B)) continue;
+                if (B.note.start - A.note.end > 0.08) continue;                    // a rest between them: no slide
+                const int k0 = std::max (A.note.firstFrame, A.note.lastFrame - edge), k1 = std::min (B.note.lastFrame, B.note.firstFrame + edge);
+                if (k1 - k0 < 4 || k1 >= (int) n) continue;
+                const double oA = A.targetCents - A.refCents, oB = B.targetCents - B.refCents;    // reference -> our targets
+                for (int k = k0; k <= k1; ++k)
+                {
+                    if (uc[(size_t) k] <= 0 || rc[(size_t) k] <= 0) continue;
+                    if (k < (int) a.ornament.size() && ! std::isnan (a.ornament[(size_t) k])) continue;
+                    const double t = (double) (k - k0) / (double) (k1 - k0);
+                    const double want = rc[(size_t) k] + oA + (oB - oA) * t;
+                    // (the shift as it is now already holds the note's own correction; the path replaces it here)
+                    const double w = s.expression * std::sin (3.141592653589793 * t) ;           // 0 at both ends
+                    const double cur = e.shiftCents[(size_t) k];
+                    const double path = std::clamp (want - uc[(size_t) k], cur - 200.0, cur + 200.0);
+                    e.shiftCents[(size_t) k] = (1.0 - w) * cur + w * path;
+                }
+            }
         }
         // the shift never changes faster than 15 c per 5 ms (300 c in 100 ms - faster than any sung turn's correction):
         // a step in the shift is heard as a click

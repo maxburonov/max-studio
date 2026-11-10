@@ -515,3 +515,8 @@
 "Yaxshi anchagina. Bu ovoz juda yomon ijro etilgan. Ataylab tashladim buni. Eng asosiy yetishmayotgan narsa muzikalnost. Bu vocal umuman hissiz aytilgan. Reference dan ozgina tabiiylikni olish kerak. Shuni qanday amalga oshirish mumkin?"
 - [x] first step: MatchSettings::expression (the reference's fine pitch movement in matched notes + its dynamics, +-6 dB); excerpts 0 / 50 / 100 % sent
 - [ ] next: the user's choice; phrase timing / note lengths from the reference; breath and attack shape; a panel control (mockup first)
+
+## 249 — Perfect it more (user, 2026-11-10 11:32)
+"Ancha yaxshi. Yana mukammallashtira olasanmi?"
+- [x] transitions between notes from the reference (in Expression); excerpts 11-13 (70 / 100 %, + timing gentle) sent
+- [ ] the user's pick -> defaults, panel control (mockup first)
