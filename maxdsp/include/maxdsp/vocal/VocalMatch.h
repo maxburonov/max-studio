@@ -46,6 +46,10 @@ namespace maxdsp::vocal
         int engine = 2;                 // the voice rebuilt by: 0 = PSOLA, 1 = the WORLD-type vocoder, 2 = harmonic + residual
                                         // (2 measured cleanest on the user's song: 7 new impulses against PSOLA's 21)
         int timing = 0;                 // note starts toward the reference's: 0 = off, 1 = gentle (half way), 2 = tight
+        double expression = 0.0;        // 0..1: the reference's musicality taken over - its fine pitch movement inside the
+                                        // notes (vibrato, scoops, falls, the way into a note) in place of the singer's,
+                                        // and its dynamics (how each note and phrase swells and falls, relative to its
+                                        // phrase; at most +-6 dB). 0 = the singer's own (user, 2026-11-10: "muzikalnost")
         bool onScale = true;            // a tuned note goes onto the song's degree nearest the reference's note (the
                                         // reference's own small deviations and the alignment's smear left out: no falsh);
                                         // off = exactly the reference's note centre
@@ -150,6 +154,8 @@ namespace maxdsp::vocal
 
     // the pitch edit for the shifter (per 5 ms hop) and the render
     PitchEdit matchEdit (const MatchAnalysis& a, const MatchSettings& s);
+    // the level change per vocal frame (dB) for MatchSettings::expression: the reference's dynamics
+    std::vector<double> matchDynamics (const MatchAnalysis& a, const MatchSettings& s);
     Signal renderMatch (const Signal& vocal, const MatchAnalysis& a, const MatchSettings& s);
     // every channel of the vocal (`guide` = their mono mix, the analysed signal): the pitch, then the timing
     std::vector<Signal> renderMatchChannels (const Signal& guide, const std::vector<Signal>& channels, const MatchAnalysis& a, const MatchSettings& s);

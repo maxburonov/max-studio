@@ -510,3 +510,8 @@
 - [x] asked: all four - sound quality, wrong notes, melismas, too flat / lifeless
 - [x] A/B excerpts (0:40-1:40): v13b, steady 40, WORLD, PSOLA, exact reference - sent for listening
 - [ ] the user's choice + timestamps -> v14
+
+## 248 — Musicality from the reference (user, 2026-11-10 11:20)
+"Yaxshi anchagina. Bu ovoz juda yomon ijro etilgan. Ataylab tashladim buni. Eng asosiy yetishmayotgan narsa muzikalnost. Bu vocal umuman hissiz aytilgan. Reference dan ozgina tabiiylikni olish kerak. Shuni qanday amalga oshirish mumkin?"
+- [x] first step: MatchSettings::expression (the reference's fine pitch movement in matched notes + its dynamics, +-6 dB); excerpts 0 / 50 / 100 % sent
+- [ ] next: the user's choice; phrase timing / note lengths from the reference; breath and attack shape; a panel control (mockup first)

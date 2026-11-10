@@ -581,9 +581,9 @@ int main (int argc, char** argv)
                 const size_t p1 = std::min (all.find (';', p0), all.size());
                 const std::string item = all.substr (p0, p1 - p0);
                 p0 = p1 + 1;
-                char nm[64] = {}; int eng = 2, onS = 1; double st = 0.8, nl = 1.0;
-                if (std::sscanf (item.c_str(), "%63[^,],%d,%lf,%d,%lf", nm, &eng, &st, &onS, &nl) < 4) continue;
-                MatchSettings vs2 = s; vs2.engine = eng; vs2.steady = st; vs2.onScale = onS != 0; vs2.nola = nl; vs2.timing = 0;
+                char nm[64] = {}; int eng = 2, onS = 1; double st = 0.8, nl = 1.0, ex = 0.0;
+                if (std::sscanf (item.c_str(), "%63[^,],%d,%lf,%d,%lf,%lf", nm, &eng, &st, &onS, &nl, &ex) < 4) continue;
+                MatchSettings vs2 = s; vs2.engine = eng; vs2.steady = st; vs2.onScale = onS != 0; vs2.nola = nl; vs2.timing = 0; vs2.expression = ex;
                 decideMatch (a, vs2);
                 const auto out = renderMatchChannels (v, chans, a, vs2);
                 for (size_t ch = 0; ch < out.size(); ++ch) writeWav (dir + "/var_" + nm + (ch == 0 ? "_L" : "_R") + ".wav", out[ch], 32);

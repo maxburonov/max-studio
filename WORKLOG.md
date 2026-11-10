@@ -1351,3 +1351,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 10:16 user: is '0 original' the cleaned one? no headphones / Melodyne now; that one did not sound bad.
 - 10:19 user: A and B have a slight voice change, 'like out of a pipe' (247).
 - 10:40 (247): 'pipe' colour: the harmonic engine re-synthesises 94 % of the voiced time here; its residual (-22 dB, the model's own error) stayed at the old pitch. New option HarmonicShifter::Params::shiftResidual (the residual moved by PSOLA), off until the user picks it; excerpts 6 B2 / 7 A2 sent. Ghost / envelope measures did not separate the variants - the ear decides.
+- 11:20 user (248): B2/A2 quite good; the vocal is sung badly on purpose, without feeling; wants some of the reference's musicality / naturalness taken over.
+- 11:50 (248): Expression added (maxdsp). Measured on 0:40-1:40, tuned held notes: the render's fine pitch movement vs the reference's - correlation 0.61 (expression 0) -> 0.73 (50 %) -> 0.78 (100 %), mean difference 18.4 -> 14.6 -> 12.1 c (input 0.32 / 24.6 c). Excerpts 8-10 sent.

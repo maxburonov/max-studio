@@ -1238,6 +1238,35 @@ namespace maxdsp::vocal
                     e.shiftCents[(size_t) k] = (1.0 - wgt) * e.shiftCents[(size_t) k] + wgt * want;
                 }
         }
+        // Expression: the reference's fine pitch movement inside the notes it is matched to. Each voice's detail is its
+        // curve minus its own 150 ms average; the singer's detail is replaced by the reference's by `expression`.
+        // Not in ornaments (Nola takes the whole shape there) nor in notes kept as sung; at most +-150 c.
+        if (s.expression > 0.0)
+        {
+            std::vector<double> uc (n, 0.0), rc (n, 0.0);
+            for (size_t k = 0; k < n; ++k)
+            {
+                uc[k] = clean[k];
+                const long rk = std::lround (refFrameAt (a, (int) k));
+                if (rk >= 0 && rk < (long) a.ref.frames.size() && a.ref.frames[(size_t) rk].voiced) rc[k] = a.ref.frames[(size_t) rk].cents + a.octaveCents;
+            }
+            const int h = std::max (1, (int) std::lround (0.075 / e.hopSeconds));
+            const auto us = boxSmooth (uc, h), rs = boxSmooth (rc, h);
+            const int ramp = std::max (1, (int) std::lround (0.03 / e.hopSeconds));
+            for (auto& m : a.notes)
+            {
+                if (m.decision != MatchDecision::tuned && m.decision != MatchDecision::inTune) continue;
+                const int k0 = m.note.firstFrame, k1 = std::min (m.note.lastFrame, (int) n - 1);
+                for (int k = k0; k <= k1; ++k)
+                {
+                    if (k < (int) a.ornament.size() && ! std::isnan (a.ornament[(size_t) k])) continue;
+                    if (uc[(size_t) k] <= 0 || rc[(size_t) k] <= 0 || us[(size_t) k] <= 0 || rs[(size_t) k] <= 0) continue;
+                    const double ud = uc[(size_t) k] - us[(size_t) k], rd = rc[(size_t) k] - rs[(size_t) k];
+                    const double w = s.expression * std::min ({ 1.0, (k - k0 + 1) / (double) ramp, (k1 - k + 1) / (double) ramp });
+                    e.shiftCents[(size_t) k] += std::clamp (w * (rd - ud), -150.0, 150.0);
+                }
+            }
+        }
         // the shift never changes faster than 15 c per 5 ms (300 c in 100 ms - faster than any sung turn's correction):
         // a step in the shift is heard as a click
         static const double slewOrn = researchEnv ("VM_SLEW") ? std::atof (researchEnv ("VM_SLEW")) : 15.0;   // (research switch)
@@ -1387,6 +1416,59 @@ namespace maxdsp::vocal
         return out;
     }
 
+    std::vector<double> matchDynamics (const MatchAnalysis& a, const MatchSettings& s)
+    {
+        const size_t n = a.user.frames.size();
+        std::vector<double> g (n, 0.0);
+        if (s.expression <= 0.0 || n == 0) return g;
+        // each voice's level (dB, voiced frames) against its own phrase level (a 1.5 s average over its voiced frames)
+        auto rel = [] (const F0Track& t, double hop)
+        {
+            const size_t N = t.frames.size();
+            std::vector<double> lv (N, 0.0), out (N, std::numeric_limits<double>::quiet_NaN());
+            const int w = std::max (1, (int) std::lround (0.75 / hop));
+            std::vector<double> cs (N + 1, 0.0), cn (N + 1, 0.0);
+            for (size_t k = 0; k < N; ++k)
+            {
+                const bool v = t.frames[k].voiced && t.frames[k].rmsDb > -80.0;
+                cs[k + 1] = cs[k] + (v ? t.frames[k].rmsDb : 0.0); cn[k + 1] = cn[k] + (v ? 1.0 : 0.0);
+            }
+            for (size_t k = 0; k < N; ++k)
+            {
+                if (! t.frames[k].voiced || t.frames[k].rmsDb <= -80.0) continue;
+                const size_t a0 = k >= (size_t) w ? k - (size_t) w : 0, a1 = std::min (N, k + (size_t) w + 1);
+                const double cnt = cn[a1] - cn[a0];
+                if (cnt > 10) out[k] = t.frames[k].rmsDb - (cs[a1] - cs[a0]) / cnt;
+            }
+            return out;
+        };
+        const auto ur = rel (a.user, a.user.hopSeconds), rr = rel (a.ref, a.ref.hopSeconds);
+        std::vector<double> raw (n, 0.0);
+        std::vector<char> kept (n, 0);
+        for (auto& m : a.notes)
+            if (m.decision == MatchDecision::kept || m.decision == MatchDecision::noReference)
+                for (int k = m.note.firstFrame; k <= m.note.lastFrame && k < (int) n; ++k) kept[(size_t) k] = 1;
+        for (size_t k = 0; k < n; ++k)
+        {
+            if (kept[k] || std::isnan (ur[k])) continue;
+            const long rk = std::lround (refFrameAt (a, (int) k));
+            if (rk < 0 || rk >= (long) rr.size() || std::isnan (rr[(size_t) rk])) continue;
+            raw[k] = std::clamp (s.expression * (rr[(size_t) rk] - ur[k]), -6.0, 6.0);
+        }
+        // smoothed (30 ms): a level change, not a tremolo
+        const int h = std::max (1, (int) std::lround (0.03 / a.user.hopSeconds));
+        double sum = 0; int cnt = 0;
+        std::vector<double> acc (n + 1, 0.0);
+        for (size_t k = 0; k < n; ++k) acc[k + 1] = acc[k] + raw[k];
+        (void) sum; (void) cnt;
+        for (size_t k = 0; k < n; ++k)
+        {
+            const size_t a0 = k >= (size_t) h ? k - (size_t) h : 0, a1 = std::min (n, k + (size_t) h + 1);
+            g[k] = (acc[a1] - acc[a0]) / (double) (a1 - a0);
+        }
+        return g;
+    }
+
     std::vector<Signal> renderMatchChannels (const Signal& guide, const std::vector<Signal>& channels, const MatchAnalysis& a, const MatchSettings& s)
     {
         const auto e = matchEdit (a, s);
@@ -1401,6 +1483,20 @@ namespace maxdsp::vocal
             HarmonicShifter harmonic (hp);
             PitchShifter& shifter = s.engine == 1 ? (PitchShifter&) world : s.engine == 2 ? (PitchShifter&) harmonic : (PitchShifter&) psola;
             pitched = channels.size() == 1 ? std::vector<Signal> { shifter.render (guide, e) } : shifter.renderChannels (guide, channels, e);
+        }
+        // Expression: the reference's dynamics on top (per sample, the frames' level change interpolated)
+        if (s.expression > 0.0)
+        {
+            const auto gd = matchDynamics (a, s);
+            const double hop = a.user.hopSeconds;
+            for (auto& c : pitched)
+                for (size_t i = 0; i < c.samples.size(); ++i)
+                {
+                    const double x = (double) i / c.sampleRate / hop;
+                    const size_t k0 = std::min (gd.size() - 1, (size_t) x), k1 = std::min (gd.size() - 1, k0 + 1);
+                    const double db = gd.empty() ? 0.0 : gd[k0] + (gd[k1] - gd[k0]) * (x - (double) k0);
+                    if (db != 0.0) c.samples[i] = (float) (c.samples[i] * std::pow (10.0, db / 20.0));
+                }
         }
         const auto anchors = matchTiming (a, s, guide.durationSeconds());
         if (anchors.empty()) return pitched;
