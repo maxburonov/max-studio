@@ -638,3 +638,4 @@
 ## 282 — Max A-Type and Max G-Bus in the new design, PNG (user, 2026-11-10 23:10, screenshot of both windows)
 - [x] mockup design/plugins_new_design.png (html beside it) sent
 - [ ] code after approval
+- [x] 23:14 'mos dizayn': mockup in the family design (Max Comp / Glow): design/plugins_family_design.png

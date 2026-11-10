@@ -1416,3 +1416,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 23:10 user (282): both plug-ins (A-Type, G-Bus) in the new design - send PNG.
 - 282: mockup design/plugins_new_design.png (A-Type: live band view with crossover dots, mode pills, ring knobs, back panel on one page; G-Bus: GR gauge + curve, ring knobs, step pills, IN pill, IN/OUT meters). No amber.
 - 23:12 user: '22 sekundni olib eshita olasanmi?' - asked for a 22 s bounce (with and without the plug-ins) to analyse.
+- 23:14 user: (a) sent a clip (named _22, 1.57 s); (b) 'qolgan pluginlarimiz bilan mos dizayn qilchi' - the A-Type / G-Bus mockup in the same design as our other plug-ins (Glow, Comp, Breath, Verb).
+- 282b: design/plugins_family_design.png - A-Type and G-Bus in the Max Comp family look (dark display in the mode colour, light deck, white knobs with glowing rings, chips). Clip analysed: 1.57 s, mono, -8.4 LUFS, true peak +1.4 dBTP, 122 samples over 0 dBFS (clipped), energy mostly 4-8 kHz.
