@@ -20,17 +20,9 @@ for sz in 16 32 128 256 512; do
     sips -z $((sz*2)) $((sz*2)) resources/ProjectIcon.png --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/ProjectIcon.icns"
-# Quick Look extensions (Space on a project in Finder plays it; thumbnails show the arrangement)
-mkdir -p "$APP/Contents/PlugIns"
-for QL in Preview Thumbnail; do
-    SRC="build-mac/MaxQL$QL.appex"
-    [ -d "$SRC" ] || SRC="$(find build-mac -maxdepth 3 -name "MaxQL$QL.appex" -type d | head -1)"
-    if [ -d "$SRC" ]; then
-        rm -rf "$APP/Contents/PlugIns/MaxQL$QL.appex"
-        cp -R "$SRC" "$APP/Contents/PlugIns/"
-        codesign --force -s - --entitlements resources/QuickLook.entitlements "$APP/Contents/PlugIns/MaxQL$QL.appex"
-    fi
-done
+# Quick Look taken out (2026-11-11): an app built before still had the two extensions inside - removed with it
+rm -rf "$APP/Contents/PlugIns/MaxQLPreview.appex" "$APP/Contents/PlugIns/MaxQLThumbnail.appex"
+rmdir "$APP/Contents/PlugIns" 2>/dev/null || true
 # sign inside-out: the x86-64 helper, then the app (entitlements: plugins from other developers, JIT in plugins)
 HELPER="$APP/Contents/Helpers/Max Bridge.app"
 [ -d "$HELPER" ] && codesign --force -s - --entitlements resources/MaxBridge.entitlements "$HELPER"
@@ -68,12 +60,13 @@ TXT
 rm -f "Max Studio $VER.zip"
 ditto -c -k --sequesterRsrc --keepParent "$PKG" "Max Studio $VER.zip"
 echo "📦 Max Studio $VER.zip ($(du -h "Max Studio $VER.zip" | cut -f1))"
+# the Quick Look extensions of an older install: unregistered before it goes (Quick Look taken out 2026-11-11)
+for QL in Preview Thumbnail; do pluginkit -r "/Applications/Max Studio.app/Contents/PlugIns/MaxQL$QL.appex" 2>/dev/null || true; done
 rm -rf "/Applications/Max Studio.app"
 cp -R "$APP" /Applications/
 xattr -dr com.apple.quarantine "/Applications/Max Studio.app" 2>/dev/null || true
-# register the file type and the Quick Look extensions with macOS
+# register the file type with macOS; Quick Look forgets the old previews and thumbnails
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/Max Studio.app" 2>/dev/null || true
-for QL in Preview Thumbnail; do pluginkit -a "/Applications/Max Studio.app/Contents/PlugIns/MaxQL$QL.appex" 2>/dev/null || true; done
 qlmanage -r >/dev/null 2>&1 || true; qlmanage -r cache >/dev/null 2>&1 || true
 echo ""
 echo "✅ Max Studio.app is in /Applications"

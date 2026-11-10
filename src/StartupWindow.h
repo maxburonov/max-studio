@@ -2,8 +2,10 @@
 // The Startup window (design/startup_window.png, approved 2026-11-09 14:16): what opens after the start-up screen.
 //   left : MAX STUDIO, New Project with its tempo / signature / key (the new-project settings), Open, From Template,
 //          and a place to drop a song or stems (a new project, each file on its own track, tempo and key read)
-//   right: Recent / Templates / Backups as cards - the picture of the project's tracks and its tempo, key and length
-//          (what a save keeps for Quick Look), play its 30 s preview, search; a red bar when the app did not close
+//   right: Recent / Templates / Backups as cards - the project's tempo, key, length and tracks (the facts a save
+//          puts at the end of the file), search; a red bar when the app did not close
+//          (Quick Look taken out 2026-11-11: a save makes no picture and no sound any more - an older project's
+//          picture and 30 s preview still show until it is saved again)
 //          normally last time (open the backup / as saved / safe mode)
 //   below: the audio output now, "Show this window at startup", Settings
 // Included from Main.cpp.
@@ -424,6 +426,11 @@ private:
         g.reduceClipRegion (clip);
         g.setColour (Colour (0xff0e0e11)); g.fillRect (thumb);
         if (cd.info.picture.isValid()) g.drawImage (cd.info.picture, thumb.toFloat(), RectanglePlacement::fillDestination | RectanglePlacement::xLeft | RectanglePlacement::yTop);
+        else if (cd.info.read && cd.info.tracks > 0)
+        {
+            g.setColour (c.text3.withAlpha (0.7f)); g.setFont (FontOptions (UI::fs (11.0f)));
+            g.drawText (String (cd.info.tracks) + (cd.info.tracks == 1 ? " track" : " tracks"), thumb, Justification::centred);
+        }
         g.restoreState();
         if (cd.hasAudio)
         {

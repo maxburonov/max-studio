@@ -65,8 +65,6 @@ namespace Prefs
         //============================================================================== General
         add (choice ("startup.mode", "General", "Startup", "When Max Studio starts", "A new empty project, the project you had open last, or the Startup window (recent projects with their pictures, templates, backups)",
                      { "New empty project", "Last project", "Show the Startup window" }, 2));
-        add (toggle ("project.quicklook", "General", "Saving", "Quick Look preview of projects",
-                     "Space on a project in Finder shows a sharp picture of its tracks with tempo, key and length, and plays the first 30 s of the mix (made in the background after saving, while nothing plays). Kept inside the project file, about 1-2 MB", true));
         add (toggle ("project.collect", "General", "Saving", "Collect audio into the project folder",
                      "When saving, audio files used from other folders (imports, drags from Finder) are copied into the project's Audio folder and the clips use the copies - the project folder then holds everything it needs", true));
         add (toggle ("startup.splash", "General", "Startup", "Show the start-up window", "MAX STUDIO and what is loading, while Max Studio starts", true));

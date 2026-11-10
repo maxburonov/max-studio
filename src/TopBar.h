@@ -1024,10 +1024,9 @@ public:
         auto& e = project.getEdit();
         auto& t = e.getTransport();
         if (t.isPlaying()) { stopAndReturn(); return; }
-        // the Quick Look preview is being made in the background: drop it and play as soon as it has let go
-        if (project.quickLookBusy() || e.isRendering())
+        // a render (freeze, bounce) holds the edit: play as soon as it has let go
+        if (e.isRendering())
         {
-            project.cancelQuickLook();
             whenNotRendering ([this] { togglePlay(); });
             return;
         }
@@ -1356,9 +1355,8 @@ public:
         auto& e = project.getEdit();
         auto& t = e.getTransport();
         if (t.isRecording()) { t.stop (true, false); return; }
-        if (project.quickLookBusy() || e.isRendering())
+        if (e.isRendering())
         {
-            project.cancelQuickLook();
             whenNotRendering ([this] { startRecording(); });
             return;
         }

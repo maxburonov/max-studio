@@ -477,8 +477,6 @@ public:
         setWantsKeyboardFocus (true);
 
         connectSettings();
-        // Quick Look: a picture of the arrangement is saved with the project (Space in Finder)
-        project.snapshotForPreview = [this] { return arrangementPicture(); };
 
         // Intel-only plugins (VST3, AU, VST2): through Max Bridge (an x86-64 helper under Rosetta)
         BridgeSupport::registerFormats (project.engine.getPluginManager().pluginFormatManager);
@@ -1139,8 +1137,6 @@ public:
                         Timer::callAfterDelay (300, [bus, folder] { std::cout << "SOLOSEND unsoloed: bus isolate " << bus->isSoloIsolate (false) << " folder isolate " << folder->isSoloIsolate (false) << std::endl; });
                     });
                 });
-                // Quick Look in the background: save returns at once, play during the preview render still plays,
-                // the preview is made when idle, and the project stays "saved"
                 // the progress panels: a job with a length (Cancel) and one without
                 if (shot.contains ("jobs"))
                 {
@@ -1148,31 +1144,6 @@ public:
                     Jobs::update (a, 0.42f);
                     Jobs::start ("Reading chords", "Splitting off the vocals, then listening to the harmony");
                 }
-                if (shot.contains ("qlbg")) Timer::callAfterDelay (1500, [this]
-                {
-                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("qlbg/QL Test.maxs");
-                    auto t0 = Time::getMillisecondCounterHiRes();
-                    project.saveAs (f);
-                    std::cout << "QLBG save took " << String (Time::getMillisecondCounterHiRes() - t0, 0) << " ms" << std::endl;
-                    Timer::callAfterDelay (1100, [this]
-                    {
-                        std::cout << "QLBG rendering " << (project.quickLookBusy() ? 1 : 0) << std::endl;
-                        top.togglePlay();
-                        Timer::callAfterDelay (800, [this]
-                        {
-                            std::cout << "QLBG playing after cancel " << (project.getEdit().getTransport().isPlaying() ? 1 : 0) << std::endl;
-                            top.togglePlay();
-                            project.save();
-                            Timer::callAfterDelay (6000, [this]
-                            {
-                                std::cout << "QLBG preview in the file " << (project.getFile().loadFileAsString().contains ("<MAXPREVIEW") ? 1 : 0) << ", busy " << (project.quickLookBusy() ? 1 : 0)
-                                          << ", changed " << (project.hasChanged() ? 1 : 0) << ", rendering " << (project.getEdit().isRendering() ? 1 : 0) << std::endl;
-                                project.getEdit().getTransport().play (false);
-                                Timer::callAfterDelay (300, [this] { std::cout << "QLBG plays after " << (project.getEdit().getTransport().isPlaying() ? 1 : 0) << std::endl; });
-                            });
-                        });
-                    });
-                });
                 // paint cost at the deepest zoom with a 3-minute audio clip (froze before)
                 if (shot.contains ("zoomperf")) Timer::callAfterDelay (1500, [this]
                 {
@@ -1515,13 +1486,6 @@ public:
                             std::cout << "IDLETEST DONE" << std::endl;
                         });
                     });
-                });
-                // qlquit: save, let the Quick Look sound start rendering, then quit (10:58: quitting after a save crashed)
-                static bool qlqDone = false; if (shot.contains ("qlquit") && ! qlqDone && (qlqDone = true)) Timer::callAfterDelay (1500, [this]
-                {
-                    auto f = File ("/tmp/qlquit/test.maxs"); f.getParentDirectory().createDirectory(); f.deleteFile();
-                    std::cout << "QLQUIT saved " << (int) project.saveAs (f) << std::endl;
-                    Timer::callAfterDelay (2000, [] { std::cout << "QLQUIT quitting" << std::endl; JUCEApplication::getInstance()->systemRequestedQuit(); });
                 });
                 static bool dragDone = false; if (shot.contains ("dragtest") && ! dragDone && (dragDone = true)) Timer::callAfterDelay (1500, [this] { arrange.debugDragTest(); });
                 // pluginwNNN: the plugin window made NNN px wide (the compact header), at the top left
@@ -4706,41 +4670,6 @@ public:
         return made;
     }
 
-    // Quick Look picture: the whole song with every track and its waveforms (the view is fitted for the picture
-    // and put back at once, so the window doesn't change)
-    Image arrangementPicture()
-    {
-        auto& v = arrange.view;
-        const auto oldStart = v.startSec, oldPx = v.pxPerSec;
-        const auto oldScroll = v.scrollY;
-        const auto oldH = v.defaultTrackH;
-        const auto oldHeights = v.heights;
-        auto len = jmax (4.0, project.getEdit().getLength().inSeconds());
-        auto laneW = jmax (400, arrange.getWidth() - 300);
-        v.startSec = 0.0;
-        v.pxPerSec = (laneW - 10) / len;
-        v.scrollY = 0;
-        // every track on the picture: the height shrinks to fit (within reason)
-        int n = 0;
-        for (auto t : te::getAllTracks (project.getEdit()))
-            if (! t->isMasterTrack() && ! t->isTempoTrack() && ! t->isMarkerTrack() && ! t->isChordTrack() && ! t->isArrangerTrack()) ++n;
-        v.heights.clear();
-        v.defaultTrackH = jlimit (28, 90, (arrange.getHeight() - 60) / jmax (1, n));
-        v.changed();
-        arrange.resized();
-        // only the tracks: the ruler down to the last track, and up to the end of the song (no empty arrange area)
-        auto area = arrange.getLocalBounds();
-        area.setBottom (jlimit (area.getY() + 60, area.getBottom(), arrange.tracksBottom() + 2));
-        area.setRight (jlimit (area.getX() + 300, area.getRight(), arrange.lanesLeft() + (int) std::ceil (v.secToX (len)) + 12));
-        // twice the pixels (a Retina screen): Quick Look shows it about 1100 points wide, so it stays sharp
-        auto img = arrange.createComponentSnapshot (area, true, 2.0f);
-        v.startSec = oldStart; v.pxPerSec = oldPx; v.scrollY = oldScroll; v.defaultTrackH = oldH; v.heights = oldHeights;
-        v.changed();
-        arrange.resized();
-        if (img.getWidth() > 3200) img = img.rescaled (3200, img.getHeight() * 3200 / img.getWidth(), Graphics::highResamplingQuality);
-        return img;
-    }
-
     // Settings (SettingsCore.h / SettingsCatalogue.h): what they need from the app, and the live reactions
     void connectSettings()
     {
@@ -7235,34 +7164,17 @@ public:
                    + "), on the tracks " + String (beforeLane) + " -> " + String (afterLane) + " px, left/right zooms in time " + String (hZoom ? "yes" : "NO"));
             v.defaultTrackH = h0; v.heights = hs0; v.pxPerSec = p0; v.changed();
         }
-        // Quick Look picture: the whole song fitted, the view put back exactly
+        // a save writes the project and its facts only: no picture, no sound (Quick Look taken out, 2026-11-11)
         {
-            auto& v = arrange.view;
-            auto s0 = v.startSec, p0 = v.pxPerSec; auto h0 = v.defaultTrackH;
-            auto img = arrangementPicture();
-            if (auto out = SystemStats::getEnvironmentVariable ("MAXSTUDIO_QLPIC", {}); out.isNotEmpty())
-                { File (out).deleteFile(); FileOutputStream o { File (out) }; PNGImageFormat png; png.writeImageToStream (img, o); }
-            bool back = v.startSec == s0 && v.pxPerSec == p0 && v.defaultTrackH == h0;
-            // what a save writes: the picture (PNG) and the facts inside the project file, read back as Quick Look does
-            auto t00 = Time::getMillisecondCounterHiRes();
             auto pv = project.takePreview();
-            auto takeMs = Time::getMillisecondCounterHiRes() - t00;
             auto tree = project.getEdit().state.createCopy();
+            ValueTree old (Project::previewID);
+            old.setProperty ("image", "AAAA", nullptr); old.setProperty ("audio", "AAAA", nullptr);
+            tree.appendChild (old, nullptr);                       // as an older project has it
             Project::putPreview (tree, pv);
-            auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_ql.maxs");
-            if (auto xml = tree.createXml()) xml->writeTo (f);
-            auto text = f.loadFileAsString();
-            auto at = text.lastIndexOf ("<MAXPREVIEW");
-            MemoryOutputStream jpg;
-            bool decoded = false;
-            if (auto back2 = parseXML (f))
-                if (auto* pe = back2->getChildByName ("MAXPREVIEW"))
-                    decoded = Base64::convertFromBase64 (jpg, pe->getStringAttribute ("image")) && ImageFileFormat::loadFrom (jpg.getData(), jpg.getDataSize()).isValid();
-            f.deleteFile();
-            check (img.isValid() && img.getWidth() > 200 && back && at > 0 && decoded && takeMs < 400,
-                   "Quick Look: arrangement picture " + String (img.getWidth()) + "x" + String (img.getHeight()) + ", view put back " + String (back ? "yes" : "NO")
-                   + ", in the project file " + String ((int) jpg.getDataSize() / 1024) + " KB PNG at its end " + String (at > 0 && text.length() - text.indexOf (at, "/>") < 64 ? "yes" : "NO")
-                   + ", taken in " + String (takeMs, 0) + " ms");
+            int n = 0; bool clean = true;
+            for (auto c : tree) if (c.hasType (Project::previewID)) { ++n; clean = clean && ! c.hasProperty ("image") && ! c.hasProperty ("audio") && c.hasProperty ("tempo"); }
+            check (n == 1 && clean, "Save: the facts only at the end of the file (an older picture and sound dropped) " + String (n == 1 && clean ? "yes" : "NO"));
         }
         // Settings: pan law in the engine (centre level for each law), project override, reset, search, migration
         {

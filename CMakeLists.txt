@@ -250,19 +250,4 @@ if (APPLE)
 endif()
 add_dependencies(MaxStudio TestVst2Gain)
 
-# ---- Finder Quick Look for projects (Space plays the song, thumbnails show the arrangement): two app extensions,
-# native (arm64), sandboxed, copied into Max Studio.app/Contents/PlugIns by build_mac.sh
-if (APPLE)
-    foreach(QL Preview Thumbnail)
-        add_executable(MaxQL${QL} MACOSX_BUNDLE src/quicklook/${QL}.m)
-        set_target_properties(MaxQL${QL} PROPERTIES BUNDLE_EXTENSION appex
-            MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/src/quicklook/${QL}Info.plist"
-            OSX_ARCHITECTURES "arm64" XCODE_PRODUCT_TYPE "com.apple.product-type.app-extension")
-        target_compile_options(MaxQL${QL} PRIVATE -fobjc-arc -fapplication-extension)
-        target_link_options(MaxQL${QL} PRIVATE -fapplication-extension -e _NSExtensionMain)
-        target_link_libraries(MaxQL${QL} PRIVATE "-framework Foundation" "-framework AppKit" "-framework Quartz")
-        add_dependencies(MaxStudio MaxQL${QL})
-    endforeach()
-    target_link_libraries(MaxQLPreview PRIVATE "-framework QuickLookUI" "-framework AVKit" "-framework AVFoundation")
-    target_link_libraries(MaxQLThumbnail PRIVATE "-framework QuickLookThumbnailing")
-endif()
+# (Finder Quick Look extensions taken out 2026-11-11)

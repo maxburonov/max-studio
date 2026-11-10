@@ -9,13 +9,13 @@
 // Owns the engine and the current Edit (project). Handles new/open/save,
 // templates, backups and crash recovery.
 class Project : public ChangeBroadcaster,
-                private Timer,
-                private te::RenderManager::Job::Listener
+                private Timer
 {
 public:
-    // the Quick Look picture + facts a save puts into the project file (see takePreview)
+    // the project's facts a save puts at the end of the file (tempo, key, length, tracks - the Startup window's list
+    // reads them without opening the project); no picture, no sound (Quick Look taken out, user 2026-11-11)
     static inline const Identifier previewID { "MAXPREVIEW" };
-    struct Preview { Image picture; NamedValueSet info; MemoryBlock audio; };
+    struct Preview { NamedValueSet info; };
 
     Project()
     {
@@ -48,7 +48,6 @@ public:
         stopTimer();
         waitForWrites();        // a save or backup still being written finishes first
         *aliveFlag = false;
-        cancelQuickLook (false);
         soloSends = nullptr;
         idleTracks = nullptr;
         engine.getDeviceManager().deviceManager.removeChangeListener (&deviceListener);
@@ -65,18 +64,7 @@ public:
         waitForWrites();
         recoveryFile().deleteFile();
         MaxUIBehaviour::focusedEdit = nullptr;
-        // A Quick Look render job (the sound made after a save) keeps a play graph that holds the edit's tracks, and the
-        // engine deletes such jobs only in ~Engine - after the edit was gone: quitting after a save crashed (10:58,
-        // ~AudioTrack from RenderManager::cleanUp). Its deletion can't be waited for here (the message loop has ended),
-        // so when one was made the edit is let go without deleting it: the process ends anyway, the job's tracks then
-        // still have their edit, and nothing is left half-destroyed.
-        if (qlEverStarted && SystemStats::getEnvironmentVariable ("MAXSTUDIO_TEST_OLD_QUIT", {}).isEmpty())
-        {
-            edit->getTransport().freePlaybackContext();
-            [[maybe_unused]] auto* keep = edit.release();
-        }
-        else
-            edit = nullptr;     // clean exit
+        edit = nullptr;
     }
 
     std::atomic<int> writesPending { 0 };
@@ -399,7 +387,7 @@ public:
         {
             bool ok = false;
             auto tree = copy;
-            putPreview (tree, preview);             // (the picture is turned into JPEG here, off the screen's thread)
+            putPreview (tree, preview);
             if (auto xml = tree.createXml()) ok = xml->writeTo (f);
             --writesPending;
             if (done) MessageManager::callAsync ([done, ok, alive] { if (*alive) done (ok); });
@@ -419,7 +407,7 @@ public:
     bool writeNow (const File& f, bool markAsSaved) { return writeTo (f, markAsSaved); }
 
     // ⌘S: the project's state is copied right away (and marked saved), the file is written on a background
-    // thread, so a big project doesn't stop the screen or the playback. Quick Look follows once the file is there.
+    // thread, so a big project doesn't stop the screen or the playback.
     // the waveform caches of files that are gone (deleted, or no longer used by this project) are removed, in the
     // background (after every save and when a project opens)
     void tidyPeaks()
@@ -441,8 +429,7 @@ public:
         auto preview = takePreview();
         return writeInBackground (target, true, [this, target] (bool ok)
         {
-            if (ok) { if (target == file) queueQuickLookAudio (target); }
-            else
+            if (! ok)
             {
                 // the state was marked saved when it was copied; the write failed, so it is unsaved again
                 // (else quitting would not ask, and the work would be lost)
@@ -454,20 +441,13 @@ public:
     }
 
     //==============================================================================
-    // Finder Quick Look (Space on a project), as in Logic: a picture of the tracks area (the whole song fitted) is
-    // saved with every save, and Quick Look shows it with the project's tempo, key, length and tracks. The picture
-    // is kept INSIDE the project file (a MAXPREVIEW element at its end), so it survives any drive (exFAT, network),
-    // copying, AirDrop and messengers - extended attributes did not (the T9 drive kept none).
-    // No sound: making a mix at every save took the CPU and the playback for a while (Logic has none either).
-    std::function<Image()> snapshotForPreview;              // set by the main window: the arrangement, whole song
-
+    // The facts at the end of the file. Quick Look (a picture of the arrangement and 30 s of the mix rendered through
+    // every plug-in after each save) was taken out (user, 2026-11-11: the DAW felt heavy); a save now writes only
+    // the project and these few bytes. An older project's picture and sound are dropped at its next save.
     Preview takePreview()
     {
         Preview p;
-        if (edit == nullptr || ! Prefs::flag ("project.quicklook")) return p;
-        const bool wasClean = ! edit->hasChangedSinceSaved();
-        if (snapshotForPreview) p.picture = snapshotForPreview();
-        if (wasClean) edit->resetChangedStatus();              // (fitting the picture touched the view, nothing else)
+        if (edit == nullptr) return p;
         auto& ts = edit->tempoSequence;
         {
             auto bpm = ts.getTempoAt (te::TimePosition()).getBpm();
@@ -482,171 +462,17 @@ public:
         p.info.set ("tracks", tracks);
         p.info.set ("length", edit->getLength().inSeconds());
         p.info.set ("saved", String (Time::currentTimeMillis()));   // ms since 1970
-        p.audio = lastPreviewAudio;
         return p;
     }
 
-    // (any thread) the picture as PNG (no blur: the tracks' text and waveforms stay sharp) + the facts, put at the end of the project's tree; no picture: the old one
-    // stays, unless previews are switched off
+    // (any thread) the facts, put at the end of the project's tree (an older element - with its picture and sound - goes)
     static void putPreview (ValueTree& root, const Preview& p)
     {
-        if (! p.picture.isValid())
-        {
-            if (! Prefs::flag ("project.quicklook")) root.removeChild (root.getChildWithName (previewID), nullptr);
-            return;
-        }
-        // (288) the picture at most 1400 px wide and as JPEG (quality 0.9): the PNG of a full arrangement was 1.1 MB of
-        // text in every save and autosave of the project
-        auto pic = p.picture;
-        if (pic.getWidth() > 1400) pic = pic.rescaled (1400, jmax (1, pic.getHeight() * 1400 / pic.getWidth()), Graphics::highResamplingQuality);
-        MemoryOutputStream jpg;
-        JPEGImageFormat fmt;
-        fmt.setQuality (0.9f);
-        if (! fmt.writeImageToStream (pic, jpg)) return;
         root.removeChild (root.getChildWithName (previewID), nullptr);
+        if (p.info.isEmpty()) return;
         ValueTree v (previewID);
         for (auto& nv : p.info) v.setProperty (nv.name, nv.value, nullptr);
-        v.setProperty ("w", pic.getWidth(), nullptr);
-        v.setProperty ("h", pic.getHeight(), nullptr);
-        v.setProperty ("image", Base64::toBase64 (jpg.getData(), jpg.getDataSize()), nullptr);
-        if (p.audio.getSize() > 0) v.setProperty ("audio", Base64::toBase64 (p.audio.getData(), p.audio.getSize()), nullptr);
         root.appendChild (v, nullptr);
-    }
-
-    // (self-test) what a save would put in the file
-    bool makeQuickLookData (MemoryBlock& image)
-    {
-        auto p = takePreview();
-        if (! p.picture.isValid()) return false;
-        ValueTree t ("EDIT");
-        putPreview (t, p);
-        auto b64 = t.getChildWithName (previewID).getProperty ("image").toString();
-        MemoryOutputStream o (image, false);
-        return Base64::convertFromBase64 (o, b64) && image.getSize() > 0;
-    }
-
-    //==============================================================================
-    // The sound for Quick Look: 30 s of the mix (mono FLAC, 32 kHz, ~0.5 MB), made in the background a moment after
-    // a save while nothing plays, then put into the saved file's MAXPREVIEW (and into every later save). Play or
-    // record stops it; it is made again after the next save. At most once a minute; never marks the project changed.
-    MemoryBlock lastPreviewAudio;
-    // what happens to it, for finding out why a project has no sound in Quick Look: Max Studio drive / Logs /
-    // quicklook.log (or the app-data folder), the last 200 lines of a run
-    static void qlLog (const String& s)
-    {
-        static int lines = 0;
-        if (++lines > 200) return;
-        File drive ("/Volumes/T9/Max Studio/Logs");
-        auto f = drive.isDirectory() ? drive.getChildFile ("quicklook.log")
-                                     : File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("quicklook.log");
-        if (lines == 1) f.replaceWithText ("Max Studio " + String (JUCE_APPLICATION_VERSION_STRING) + "  " + Time::getCurrentTime().toString (true, true) + "\n");
-        f.appendText (Time::getCurrentTime().formatted ("%H:%M:%S ") + s + "\n");
-    }
-    struct QLTimer : Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } } qlTimer;
-    File qlTarget, qlTmp;
-    bool qlPending = false;
-    double qlQueuedAt = 0, qlLastMade = -1.0e9;
-    te::RenderManager::Job::Ptr qlJob;
-    bool qlEverStarted = false;                 // (see ~Project)
-
-    bool quickLookBusy() const { return qlJob != nullptr; }
-
-    void queueQuickLookAudio (const File& f)
-    {
-        if (! Prefs::flag ("project.quicklook")) { qlLog ("saved " + f.getFileName() + ": Quick Look is switched off"); return; }
-        if (Settings::isTestRun() && SystemStats::getEnvironmentVariable ("MAXSTUDIO_QLTEST", {}).isEmpty()) return;
-        if (Time::getMillisecondCounterHiRes() - qlLastMade < 60000.0 && lastPreviewAudio.getSize() > 0)
-        { qlLog ("saved " + f.getFileName() + ": the sound made less than a minute ago went in with the save"); return; }
-        qlLog ("saved " + f.getFileName() + ": the sound will be made when nothing plays");
-        cancelQuickLook (false);
-        qlTarget = f;
-        qlPending = true;
-        qlQueuedAt = Time::getMillisecondCounterHiRes();
-        qlTimer.f = [this] { quickLookTick(); };
-        qlTimer.startTimer (250);
-    }
-
-    void quickLookTick()
-    {
-        if (! qlPending || edit == nullptr) { qlTimer.stopTimer(); return; }
-        auto& tr = edit->getTransport();
-        // 1.5 s of quiet first (after a stop too)
-        if (tr.isPlaying() || tr.isRecording() || edit->isRendering()) { qlQueuedAt = Time::getMillisecondCounterHiRes(); return; }
-        if (Time::getMillisecondCounterHiRes() - qlQueuedAt < 1500.0) return;
-        if (Component::isMouseButtonDownAnywhere()) return;
-        qlTimer.stopTimer();
-        qlPending = false;
-        auto len = edit->getLength().inSeconds();
-        if (len < 0.5) { qlLog ("no sound: the song is empty"); return; }
-        qlTmp = engine.getTemporaryFileManager().getTempFile ("quicklook-" + String (Random::getSystemRandom().nextInt (1 << 30)) + ".flac");
-        te::Renderer::Parameters p (*edit);
-        p.destFile = qlTmp;
-        p.audioFormat = engine.getAudioFileFormatManager().getFlacFormat();
-        p.bitDepth = 16;
-        p.sampleRateForAudio = 32000.0;
-        p.blockSizeForAudio = 1024;
-        p.mustRenderInMono = true;
-        p.time = { te::TimePosition(), te::TimePosition::fromSeconds (jmin (30.0, len)) };
-        p.tracksToDo = te::toBitSet (te::getAllTracks (*edit));
-        p.usePlugins = true;
-        p.useMasterPlugins = true;
-        qlJob = te::EditRenderJob::getOrCreateRenderJob (engine, p, false, false, false);
-        if (qlJob != nullptr) qlEverStarted = true;
-        if (qlJob != nullptr) qlJob->addListener (this);
-        qlLog (qlJob != nullptr ? "making " + String (jmin (30.0, len), 1) + " s of the mix" : String ("the render could not start"));
-    }
-
-    void jobFinished (te::RenderManager::Job& j, bool ok) override
-    {
-        if (qlJob == nullptr || &j != qlJob.get()) return;
-        qlJob->removeListener (this);
-        qlJob = nullptr;
-        MemoryBlock audio;
-        if (ok && qlTmp.existsAsFile()) qlTmp.loadFileAsData (audio);
-        qlLog ("render " + String (ok ? "finished" : "FAILED") + ", " + String ((int) audio.getSize() / 1024) + " KB of sound");
-        qlTmp.deleteFile();
-        if (edit != nullptr && edit->shouldPlay()) edit->getTransport().ensureContextAllocated();   // (the render took it)
-        if (audio.getSize() == 0) return;
-        lastPreviewAudio = audio;
-        qlLastMade = Time::getMillisecondCounterHiRes();
-        // into the saved file, after any write still queued (the writer keeps the order)
-        auto target = qlTarget;
-        ++writesPending;
-        writer.addJob ([target, audio, this]
-        {
-            bool done = false;
-            if (auto xml = parseXML (target))
-                if (auto* pe = xml->getChildByName (previewID.toString()))
-                {
-                    pe->setAttribute ("audio", Base64::toBase64 (audio.getData(), audio.getSize()));
-                    done = xml->writeTo (target);
-                }
-            qlLog (done ? "the sound is in " + target.getFileName() : "the sound could NOT be put into " + target.getFileName() + " (no MAXPREVIEW, or not written)");
-            --writesPending;
-        });
-    }
-
-    // play / record / closing: stop making the sound (it is made again after the next save)
-    void cancelQuickLook (bool makeAgainLater = true)
-    {
-        if (qlJob != nullptr)
-        {
-            qlJob->removeListener (this);
-            qlJob->cancelJob();
-            qlJob = nullptr;
-            qlTmp.deleteFile();
-            // stopped by play / record: made again once that stops (a save followed by play left no sound before)
-            if (makeAgainLater && qlTarget != File())
-            {
-                qlLog ("stopped by play / record: made again when it stops");
-                qlPending = true;
-                qlQueuedAt = Time::getMillisecondCounterHiRes();
-                qlTimer.f = [this] { quickLookTick(); };
-                qlTimer.startTimer (250);
-            }
-        }
-        if (! makeAgainLater) { qlPending = false; qlTimer.stopTimer(); }
-        if (edit != nullptr && edit->shouldPlay() && ! edit->isRendering()) edit->getTransport().ensureContextAllocated();
     }
 
     bool saveAs (const File& f)
@@ -673,7 +499,6 @@ public:
         }
         file = target;
         tidyPeaks();
-        queueQuickLookAudio (file);
         addRecent (file);
         sendChangeMessage();
         return true;
@@ -862,7 +687,6 @@ private:
         if (edit != nullptr)
         {
             edit->getTransport().stop (false, true);
-            cancelQuickLook (false);
             if (onEditAboutToChange) onEditAboutToChange();
             engine.getExternalControllerManager().detachFromEdit (edit.get());
             if (selection) engine.getExternalControllerManager().detachFromSelectionManager (selection.get());
@@ -876,13 +700,6 @@ private:
         patterns = nullptr;
         selection = nullptr;
         MaxUIBehaviour::focusedEdit = nullptr;
-        // (the old edit is kept, not deleted, when a Quick Look render job was made for it - see ~Project)
-        if (edit != nullptr && qlEverStarted)
-        {
-            edit->getTransport().freePlaybackContext();
-            [[maybe_unused]] auto* keep = edit.release();
-            qlEverStarted = false;
-        }
         edit = std::move (newEdit);
         ++editSerial;
         MaxUIBehaviour::focusedEdit = edit.get();
@@ -1143,7 +960,7 @@ private:
         edit->flushState();
         if (editRef != nullptr) edit->state.setProperty (baseFileID, editRef->getFullPathName(), nullptr);
         bool ok = false;
-        if (preview.picture.isValid())
+        if (! preview.info.isEmpty())
         {
             auto tree = edit->state.createCopy();
             putPreview (tree, preview);

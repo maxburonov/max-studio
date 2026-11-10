@@ -662,3 +662,8 @@
 ## 288 — the first project made in the DAW felt heavy (sluggish) - check it (user, 2026-11-10 23:45)
 - [ ] find the project, measure what is slow, fix
 - [x] null report rerun with the look-ahead build (81 settings): median -26.9 dB, worst -14.4 (Amount 100 %), -16.3 dB under the effect; docs/atype.md + docs/atype_null.csv (2026-11-11)
+
+## 289 — take Quick Look out completely (user, 2026-11-11 00:42)
+- [x] no picture and no 30 s mix render after saves; the Finder extensions out of the build (and unregistered from an older install); the setting gone; a save writes the project + its facts only (tempo/key/length/tracks for the Startup window); an older project's picture/sound dropped at its next save
+- 288 answer (00:45): all three - dropouts while playing, slow screen, freeze after save; the DAW never felt light -> measure each
+- 287 answer (00:45): the preset was "Air Vocal" / "Vocal Air" -> reproduce with it

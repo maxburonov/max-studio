@@ -71,7 +71,6 @@ setting that differs from its default, a Global / Project badge on project setti
 | Performance | Cache clip pictures | perf.clipCache | Global | on | | ClipView |
 | Advanced | Logs / export / import / defaults / reset all / hidden settings | | | | | |
 
-| General | Quick Look preview of projects | project.quicklook | Global | on | | Project::save (xattrs) + Quick Look extensions |
 | General | Collect audio into the project folder | project.collect | Global | on | | MainComponent::collectOnSave -> collectMedia (copies into <project>/Audio) |
 | General | Key (new projects) | new.key | Global | Not set | 24 keys | Project::newProject (maxKey) |
 | Mixing | Peak hold | meter.peakHold | Global | 1.5 s | Off / 1 s / 1.5 s / 3 s / until clicked | every level meter |
