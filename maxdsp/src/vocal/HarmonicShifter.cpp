@@ -254,7 +254,7 @@ namespace maxdsp::vocal
                 {
                     const double hz = (double) b * sr / (double) N;
                     const float mx = k < t.mix.size() ? t.mix[k] : 0.0f;
-                    const double db = mx > 0.0f ? (double) t.correctionDb (k, hz) + mx * t.residualDb : 0.0;
+                    const double db = mx > 0.0f ? (double) t.correctionDb (k, hz) + mx * (t.residualDb + (k < t.residualHopDb.size() ? t.residualHopDb[k] : 0.0f)) : 0.0;
                     g[b] = std::pow (10.0, std::clamp (db, -24.0, 18.0) / 20.0);
                     any = any || std::abs (db) > 1e-6;
                 }
@@ -282,15 +282,43 @@ namespace maxdsp::vocal
         {
             Signal h1;
             Signal resid = renderOne (x, m, e, p, &h1);
-            if (e.timbre != nullptr && e.timbre->residualToo) colourResidual (resid, *e.timbre, e.hopSeconds);
+            const bool coloured = e.timbre != nullptr && e.timbre->residualToo;
+            if (coloured) colourResidual (resid, *e.timbre, e.hopSeconds);
             PsolaShifter psola;
-            Signal moved = psola.render (resid, e);
+            // a coloured residual: its pitch marks from the voice itself (276: marks found on the quieter residual left
+            // holes - zeros - in it at voicing edges, heard as clicks)
+            Signal moved = coloured ? psola.renderChannels (x, { resid }, e).front() : psola.render (resid, e);
             Signal out = x;
-            for (size_t i = 0; i < out.samples.size(); ++i)
+            const size_t L = out.samples.size();
+            std::vector<float> f (L, 0.0f);
+            for (size_t i = 0; i < L; ++i) f[i] = h1.samples[i] != 0.0f || resid.samples[i] != x.samples[i] ? 1.0f : 0.0f;
+            // the edges of a touched stretch faded over 2 ms (276: a coloured residual met the untouched input with a
+            // step there); inside and outside the stretches nothing changes - outside the input bit for bit
+            if (e.timbre != nullptr && e.timbre->residualToo)
             {
-                const bool touched = h1.samples[i] != 0.0f || resid.samples[i] != x.samples[i];
-                if (touched) out.samples[i] = (i < moved.samples.size() ? moved.samples[i] : resid.samples[i]) + h1.samples[i];
+                const long R = std::max (1L, std::lround (0.001 * x.sampleRate));
+                std::vector<float> g = f;
+                for (size_t i = 0; i + 1 < L; ++i)
+                {
+                    if (f[i] == f[i + 1]) continue;
+                    const bool rise = f[i + 1] > f[i];
+                    // rise: the ramp goes over the R samples after the edge; fall: over the R samples before it
+                    for (long d = 0; d < R; ++d)
+                    {
+                        const long j = rise ? (long) i + 1 + d : (long) i - d;
+                        if (j < 0 || j >= (long) L || f[(size_t) j] == 0.0f) break;
+                        const float w = (float) (0.5 - 0.5 * std::cos (3.14159265358979 * (double) (d + 1) / (double) (R + 1)));
+                        g[(size_t) j] = std::min (g[(size_t) j], w);
+                    }
+                }
+                f = std::move (g);
             }
+            for (size_t i = 0; i < L; ++i)
+                if (f[i] > 0.0f)
+                {
+                    const float y = (i < moved.samples.size() ? moved.samples[i] : resid.samples[i]) + h1.samples[i];
+                    out.samples[i] = f[i] >= 1.0f ? y : x.samples[i] + f[i] * (y - x.samples[i]);
+                }
             return out;
         }
     }

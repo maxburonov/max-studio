@@ -28,6 +28,16 @@ namespace maxdsp::vocal
         double notNearSeconds = 0.2;                            // not from around the frame itself
         double clipDb = 15.0;
         double gridHz = 50.0, maxHz = 16000.0;
+        // 276 (the user: "the badly sung places" are what still sounds bad): a rough frame - much more noise in its tone
+        // (strain, rasp, a crack) than the singer has on the same sound where he sings it well - is rebuilt too: from
+        // roughFromDb over the neighbours' (full at roughFullDb); looked at when roughCandidateDb over the take's median
+        bool rough = false;                                   // (276 in progress: on after the measurements pass)
+        double roughCandidateDb = 8.0, roughFromDb = 6.0, roughFullDb = 12.0;
+        // and in a rebuilt frame: the breath / noise in the tone coloured like the harmonics and brought down to the
+        // neighbours' level (never up, at most residualClipDb), the pulse shape (each harmonic's phase against the
+        // fundamental's) the neighbours'
+        bool residual = false, pulse = false;           // the pulse: measured worse on the user's take (276) - research switch
+        double residualClipDb = 18.0;
     };
 
     struct RebuildReport
@@ -36,6 +46,8 @@ namespace maxdsp::vocal
         std::vector<std::pair<double, double>> places;          // stretches over 150 ms rebuilt at more than half, s
         double medianSimilarity = 0.0;                          // the neighbours' content similarity (cosine)
         double medianPitchSemitones = 0.0;                      // the neighbours' pitch from the target
+        size_t roughFrames = 0;                                 // frames found rough (276)
+        double noiseMedianDb = 0.0;                             // the take's noise in the tone, median of the sure frames
     };
 
     // voice: the take (mono guide); edit: its pitch edit (sourceHz, shiftCents per hop); confidence: the pitch tracker's,

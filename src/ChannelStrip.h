@@ -453,6 +453,10 @@ public:
     std::function<void (te::Track*)> onSelect;
     std::function<void (te::Track*, int slot, Component*)> onEmptySlotClicked;
     std::function<void()> onAutomationToggled;
+    // (the inspector's SENDS, 277) the "+ Add send" menu and a send's own menu, for this strip's track
+    void openAddSendMenu()                       { if (currentTrack != nullptr) showAddSendMenu(); }
+    void openSendOptions (te::AuxSendPlugin* s)  { if (s != nullptr && currentTrack != nullptr) showSendMenu (s); }
+    static bool sendIsPreFader (te::AuxSendPlugin& s) { return isPreFader (s); }
 
     void paint (Graphics& g) override
     {

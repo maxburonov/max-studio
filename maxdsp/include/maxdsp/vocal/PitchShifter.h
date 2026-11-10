@@ -24,6 +24,7 @@ namespace maxdsp::vocal
         std::vector<std::vector<float>> pulse;
         bool residualToo = false;
         float residualDb = 0.0f;
+        std::vector<float> residualHopDb;           // per hop, at mix 1, on top of residualDb (Max Rebuild: the breath brought down)
     };
 
     struct PitchEdit

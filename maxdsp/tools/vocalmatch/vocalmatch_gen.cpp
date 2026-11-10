@@ -624,10 +624,21 @@ int main (int argc, char** argv)
             decideMatch (a, s);
             const auto e0 = matchEdit (a, s);
             RebuildReport rep;
-            timbre = buildTimbre (v, e0, conf, ct, {}, &rep);
+            RebuildSettings rs;
+            if (const char* x = std::getenv ("VM_RB_ROUGH")) rs.rough = std::atoi (x) != 0;
+            if (const char* x = std::getenv ("VM_RB_RESID")) rs.residual = std::atoi (x) != 0;
+            if (const char* x = std::getenv ("VM_RB_PULSE")) rs.pulse = std::atoi (x) != 0;
+            timbre = buildTimbre (v, e0, conf, ct, rs, &rep);
             haveTimbre = rep.rebuiltFrames > 0;
-            std::fprintf (stderr, "rebuild (C++): %zu frames, pool %zu, places %zu, similarity %.3f, pitch %.2f st\n", rep.rebuiltFrames,
-                          rep.poolFrames, rep.places.size(), rep.medianSimilarity, rep.medianPitchSemitones);
+            if (const char* dt = std::getenv ("VM_RB_DUMP"))       // "t0,t1": the track per hop there
+            {
+                double t0 = 0, t1 = 0; std::sscanf (dt, "%lf,%lf", &t0, &t1);
+                for (size_t k = (size_t) (t0 / 0.005); k < (size_t) (t1 / 0.005) && k < timbre.mix.size(); ++k)
+                    std::fprintf (stderr, "hop %.3f hz %.1f shift %.0f mix %.2f breath %.1f dB corr@1k %.1f\n", k * 0.005, e0.sourceHz[k], e0.shiftCents[k], timbre.mix[k],
+                                  k < timbre.residualHopDb.size() ? timbre.residualHopDb[k] : 0.0f, timbre.correctionDb (k, 1000.0));
+            }
+            std::fprintf (stderr, "rebuild (C++): %zu frames, pool %zu, places %zu, similarity %.3f, pitch %.2f st, rough %zu, noise median %.1f dB\n", rep.rebuiltFrames,
+                          rep.poolFrames, rep.places.size(), rep.medianSimilarity, rep.medianPitchSemitones, rep.roughFrames, rep.noiseMedianDb);
             if (std::FILE* f = std::fopen ((dir + "/rebuild_cpp.timbre").c_str(), "wb"))
             {
                 const int32_t K = (int32_t) timbre.mix.size(), G = timbre.db.empty() ? 0 : (int32_t) (16000.0 / timbre.gridHz) + 1; const float gh = (float) timbre.gridHz;

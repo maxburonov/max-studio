@@ -611,3 +611,13 @@
 ## 275 — Max Voice: too much of the reference's timbre, like two voices mixed (user, 2026-11-10 17:31)
 "Reference ni tembri juda ko'p. Yoki 2 ta ovoz aralashgandek"
 - [x] the residual in the tone coloured + set to the singer's breath level; the singer's pulse shape; measured (docs/match_reference.md v2); 2 excerpts sent for listening
+
+## 276 — Max Voice not needed yet; perfect the cleaning of the vocal itself (user, 2026-11-10 18:05)
+"Bu versiya hali shart emas ekan. Oldingi vocal o'zini tozalashni mukammal qilish kerak"
+- [ ] measure what is still wrong in Match + Rebuild on vocal_1 vs reference; fix; measure; send excerpts
+
+## 277 — where are the plug-in (VST) and send slots of the track? (user, 2026-11-10 19:18, screenshot of the track inspector)
+- [x] SENDS section in the inspector (design A, as approved 2026-11-09): rows with level bar, drag = level, power, right-click pre/post / remove, "+ Add send"; sends no longer in the chain; design/inspector_sends_app.png
+
+## 278 — Auto FX: after "Create FX tracks", Play seems to play a second time in the background - the FX twice? check (user, 2026-11-10 19:25)
+- [ ] reproduce; find the double playback; fix; test

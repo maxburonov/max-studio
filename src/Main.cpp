@@ -2633,6 +2633,20 @@ public:
                 }); });
                 // the Smart Inspector (21:27): a vocal with Max Breath, its clip; the loudness of a 997 Hz sine at -20 dBFS
                 // (BS.1770: one channel at 0 dBFS reads -3.01 LUFS, so -23.01)
+                // (277) the inspector's chain and sends: a vocal track with two plug-ins, a reverb bus and a send to it
+                if (shot.contains ("inspsends")) Timer::callAfterDelay (1500, [this]
+                {
+                    auto& e = project.getEdit();
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr); t->setName ("PARIYO VC MELO");
+                    if (auto pl = e.getPluginCache().createNewPlugin (MaxBreathPlugin::xmlTypeName, {})) t->pluginList.insertPlugin (pl, 0, nullptr);
+                    if (auto pl = e.getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {})) t->pluginList.insertPlugin (pl, 1, nullptr);
+                    project.selectTrack (t.get());
+                    project.makeBus ("Reverb Bus 1", 0, te::ReverbPlugin::xmlTypeName, TrackPalette::named ("Slate"));
+                    project.selectTrack (t.get());
+                    if (auto s = dynamic_cast<te::AuxSendPlugin*> (e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
+                    { s->busNumber = 0; t->pluginList.insertPlugin (*s, t->pluginList.indexOf (t->getVolumePlugin()) + 1, nullptr); s->setGainDb (-12.0f); }
+                    resized(); repaint();
+                });
                 if (shot.contains ("smartinsp")) Timer::callAfterDelay (1800, [this, shot] { MessageManager::callAsync ([this, shot]
                 {
                     auto& e = project.getEdit();
@@ -10858,9 +10872,17 @@ private:
     // the Smart Inspector's buttons: the clip it shows is selected first (the commands work on the selection)
     void smartAction (const String& a, te::Clip* c, Component* origin)
     {
-        if (c != nullptr && a != "addfx" && a != "openautofx" && a != "readkey") project.getSelection().selectOnly (c);
+        if (c != nullptr && a != "addfx" && a != "addsend" && a != "openautofx" && a != "readkey") project.getSelection().selectOnly (c);
         if (a == "addfx")       { if (auto* t = project.masterSelected ? nullptr : project.selectedTrack.get(); t != nullptr || project.masterSelected) showSlotSearch (t, TrackHelpers::nextSlot (project.getEdit(), t), origin); return; }
         if (a == "readkey")     { smartInspector.readTempoKey (c); return; }
+        if (a == "addsend")     { sideStrip.openAddSendMenu(); return; }
+        if (a.startsWith ("sendmenu:"))
+        {
+            const auto id = te::EditItemID::fromVar (a.fromFirstOccurrenceOf (":", false, false));
+            if (auto* t = project.selectedTrack.get())
+                for (auto p : t->pluginList) if (p->itemID == id) sideStrip.openSendOptions (dynamic_cast<te::AuxSendPlugin*> (p));
+            return;
+        }
         if (a == "autofx" || a == "openautofx") { autoFx(); return; }
         if (a == "stems")       { stemSplit(); return; }
         if (a == "matchref")    { matchToReference(); return; }

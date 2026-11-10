@@ -78,6 +78,16 @@ public:
                     dragPlugin = pl; dragFromY = pos.y; dragMoved = false;
                     return;
                 }
+                case Item::sendRow:
+                {
+                    auto* sp = dynamic_cast<te::AuxSendPlugin*> (it.plugin);
+                    if (sp == nullptr) return;
+                    if (e.mods.isPopupMenu()) { if (onAction) onAction ("sendmenu:" + sp->itemID.toString(), nullptr, this); return; }
+                    if (it.toggle.contains (pos)) { toggle (*sp); return; }
+                    project.getEdit().getUndoManager().beginNewTransaction ("Send level");
+                    dragSend = sp; dragSendStart = sp->getGainDb();
+                    return;
+                }
                 case Item::button:
                 case Item::link:
                     if (onAction) onAction (it.action, shownClip.get(), this);
@@ -133,6 +143,13 @@ public:
             repaint();
             return;
         }
+        if (dragSend != nullptr)
+        {
+            const float db = jlimit (-60.0f, 6.0f, dragSendStart + (float) e.getDistanceFromDragStartX() * (e.mods.isShiftDown() ? 0.05f : 0.25f));
+            dragSend->setGainDb (db);
+            repaint();
+            return;
+        }
         if (dragPlugin != nullptr)
         {
             if (std::abs (e.getPosition().y + scroll - dragFromY) > 5) dragMoved = true;
@@ -146,7 +163,7 @@ public:
     void mouseUp (const MouseEvent& e) override
     {
         if (dragParam != nullptr) dragParam->parameterChangeGestureEnd();
-        dragParam = nullptr; dragCtl = -1;
+        dragParam = nullptr; dragCtl = -1; dragSend = nullptr;
         if (dragPlugin != nullptr)
         {
             auto pl = dragPlugin; dragPlugin = nullptr;
@@ -192,6 +209,13 @@ public:
                 repaint();
                 return;
             }
+        for (auto& it : items)
+            if (it.type == Item::sendRow && it.r.contains (pos) && ! it.toggle.contains (pos))
+                if (auto* sp = dynamic_cast<te::AuxSendPlugin*> (it.plugin))
+                {
+                    project.getEdit().getUndoManager().beginNewTransaction ("Send level");
+                    sp->setGainDb (0.0f); repaint(); return;
+                }
         for (auto& it : items)
             if (it.type == Item::pluginRow && it.knob.contains (pos) && it.param != nullptr)
             {
@@ -251,7 +275,7 @@ private:
 
     struct Item
     {
-        enum Type { header, section, row, meter, pluginRow, addfx, button, link, note, sub, chips, ctl } type;
+        enum Type { header, section, row, meter, pluginRow, addfx, button, link, note, sub, chips, ctl, sendRow } type;
         // (ctl / chips) a control on a row of the region model: get / set / text, its range or choices
         RegionInspector::Kind kind = RegionInspector::Kind::number;
         double min = 0, max = 1, step = 1;
@@ -282,6 +306,8 @@ private:
     float dragStart = 0;
     te::Clip::Ptr shownClip;
     te::Plugin::Ptr dragPlugin;                 // a chain row being dragged (or pressed: opens on release)
+    te::AuxSendPlugin* dragSend = nullptr;      // a send's level being dragged
+    float dragSendStart = 0.0f;
     int dragFromY = 0, dropY = 0;
     bool dragMoved = false;
 
@@ -407,7 +433,8 @@ private:
     // what shows in the chain: effects (not the fader / meter / instrument)
     static bool inChain (te::Plugin& p)
     {
-        return dynamic_cast<te::VolumeAndPanPlugin*> (&p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (&p) == nullptr && ! p.isSynth();
+        return dynamic_cast<te::VolumeAndPanPlugin*> (&p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (&p) == nullptr && ! p.isSynth()
+            && dynamic_cast<te::AuxSendPlugin*> (&p) == nullptr;      // the sends have their own section (277)
     }
     // the colour stripe: what the plug-in does, read from its name / type (cyan clean-up, violet pitch, blue EQ / tone,
     // red dynamics, teal space, pink colour)
@@ -685,19 +712,35 @@ private:
         };
         if (clip == nullptr) addChain();
 
+        // the sends (277, the user: "where are the track's sends?" - design/inspector_chain_A.png): one row per send -
+        // stripe, bus letter and name, a level bar, the level, power; drag sideways = level (Shift: fine), double-click
+        // = 0 dB, right-click = pre / post-fader, remove; "+ Add send": a bus, another track, or a new reverb / delay bus
+        if (clip == nullptr && tr != nullptr && ! tr->isFolderTrack() && dynamic_cast<te::AudioTrack*> (tr) != nullptr)
+        {
+            int n = 0;
+            for (auto p : tr->pluginList) if (dynamic_cast<te::AuxSendPlugin*> (p) != nullptr) ++n;
+            section ("SENDS" + String (n > 0 ? "|" + String (n) : String()));
+            for (auto p : tr->pluginList)
+                if (auto* sp = dynamic_cast<te::AuxSendPlugin*> (p))
+                {
+                    Item it; it.type = Item::sendRow; it.plugin = sp;
+                    it.text = String::charToString ((juce_wchar) ('A' + jlimit (0, 25, sp->getBusNumber()))) + "  " + sendTargetName (e, sp->getBusNumber());
+                    it.value = ChannelStrip::sendIsPreFader (*sp) ? "PRE" : String();
+                    it.colour = Colour (0xff14b8a6);
+                    add (it, 24);
+                    auto& b = items.back();
+                    b.toggle = { b.r.getRight() - 24, b.r.getY() + 3, 18, 18 };
+                    y += 2;
+                }
+            Item a; a.type = Item::link; a.text = "+  Add send"; a.action = "addsend"; add (a, 22);
+        }
+
         // the track's own settings
         if (clip == nullptr && (tr != nullptr || project.masterSelected))
         {
             section (tr != nullptr ? "TRACK" : "MASTER");
             ctl ("Volume", {}, true); ctl ("Pan", {}, true);
             if (tr != nullptr) ctl ("Group");
-            if (tr != nullptr)
-            {
-                StringArray sends;
-                for (auto p : tr->pluginList)
-                    if (auto* sp = dynamic_cast<te::AuxSendPlugin*> (p)) sends.add (sp->getBusName() + " " + String (sp->getGainDb(), 0) + " dB");
-                row ("Sends", sends.isEmpty() ? String ("none") : sends.joinIntoString (", "));
-            }
             if (auto* at = dynamic_cast<te::AudioTrack*> (tr))
             {
                 auto ins = inputsOf (e, *at);
@@ -918,6 +961,49 @@ private:
                 g.drawLine (pb.getCentreX(), pb.getY() + 1.0f, pb.getCentreX(), pb.getCentreY() - 0.5f, 1.8f);
                 break;
             }
+            case Item::sendRow:
+            {
+                // stripe | letter · bus | (PRE) | level bar + dB | power
+                auto* sp = dynamic_cast<te::AuxSendPlugin*> (it.plugin);
+                const bool on = sp != nullptr && sp->isEnabled();
+                const bool hot = isMouseOver() && r.contains (getMouseXYRelative().translated (0, scroll));
+                auto rf = r.toFloat();
+                g.setColour (hot || dragSend == sp ? c.bg2.brighter (0.06f) : c.bg2); g.fillRoundedRectangle (rf, 5.0f);
+                {
+                    Graphics::ScopedSaveState ss (g);
+                    Path clip; clip.addRoundedRectangle (rf, 5.0f); g.reduceClipRegion (clip);
+                    g.setColour (on ? it.colour : it.colour.withAlpha (0.35f)); g.fillRect (rf.withWidth (4.0f));
+                }
+                const float db = sp != nullptr ? sp->getGainDb() : -60.0f;
+                auto inner = r.withTrimmedLeft (12).withTrimmedRight (30);
+                auto valR = inner.removeFromRight (48);
+                const int bw = jmin (40, inner.getWidth() / 4);
+                auto barR = inner.removeFromRight (bw).withSizeKeepingCentre (bw, 4).toFloat();
+                inner.removeFromRight (6);
+                if (it.value.isNotEmpty())
+                {
+                    auto pr = inner.removeFromRight (30).withSizeKeepingCentre (28, 14).toFloat();
+                    g.setColour (c.accent.withAlpha (0.22f)); g.fillRoundedRectangle (pr, 3.0f);
+                    g.setColour (c.accent); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
+                    g.drawText (it.value, pr, Justification::centred, false);
+                    inner.removeFromRight (4);
+                }
+                g.setColour (on ? c.text : c.text3); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
+                g.drawText (it.text, inner, Justification::centredLeft, true);
+                // the level bar: -60 .. +6 dB, the 0 dB mark
+                g.setColour (Colour (0xff111111)); g.fillRoundedRectangle (barR, 2.0f);
+                const float t = jlimit (0.0f, 1.0f, (db + 60.0f) / 66.0f);
+                g.setColour (on ? it.colour : c.text3); g.fillRoundedRectangle (barR.withWidth (barR.getWidth() * t), 2.0f);
+                g.setColour (c.text3.withAlpha (0.8f)); g.fillRect (barR.getX() + barR.getWidth() * (60.0f / 66.0f), barR.getY() - 2.0f, 1.0f, barR.getHeight() + 4.0f);
+                g.setColour (on ? c.text2 : c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
+                g.drawText (db <= -59.9f ? String (u8 ("-\xe2\x88\x9e")) : String (db, 1) + " dB", valR, Justification::centredRight, false);
+                auto pb = it.toggle.toFloat().reduced (2.0f);
+                const auto pc = on ? Colour (0xff00c853) : c.text3;
+                Path arc; arc.addCentredArc (pb.getCentreX(), pb.getCentreY(), pb.getWidth() * 0.42f, pb.getHeight() * 0.42f, 0.0f, 0.65f, MathConstants<float>::twoPi - 0.65f, true);
+                g.setColour (pc); g.strokePath (arc, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+                g.drawLine (pb.getCentreX(), pb.getY() + 1.0f, pb.getCentreX(), pb.getCentreY() - 0.5f, 1.8f);
+                break;
+            }
             case Item::link:
             {
                 const bool hot = isMouseOver() && r.contains (getMouseXYRelative().translated (0, scroll));
@@ -947,7 +1033,11 @@ private:
         String k; k << (int) sel.getNumObjectsSelected() << (project.selectedTrack != nullptr ? project.selectedTrack->itemID.toString() : String()) << (int) project.masterSelected;
         for (auto c : sel.getItemsOfType<te::Clip>()) k << c->itemID.toString();
         if (auto* t = project.selectedTrack.get())
-            for (auto p : t->pluginList) { k << p->getName() << (int) p->isEnabled(); if (auto* m = mainParam (*p)) k << m->getCurrentValue(); }
+            for (auto p : t->pluginList)
+            {
+                k << p->getName() << (int) p->isEnabled(); if (auto* m = mainParam (*p)) k << m->getCurrentValue();
+                if (auto* sp = dynamic_cast<te::AuxSendPlugin*> (p)) k << sp->getGainDb() << sp->getBusNumber() << (int) ChannelStrip::sendIsPreFader (*sp);
+            }
         if (auto* t = project.selectedTrack.get()) if (auto* c = clipFor (*t)) k << c->itemID.toString() << c->getName();
         if (k != lastKey || shownClip != nullptr) { lastKey = k; if (dragCtl < 0) repaint(); }
         const int h = idealHeight();

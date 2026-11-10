@@ -2,6 +2,7 @@
 #include "maxdsp/vocal/Rebuild.h"
 #include <algorithm>
 #include <cmath>
+#include <complex>
 #include <numeric>
 
 namespace maxdsp::vocal
@@ -68,6 +69,34 @@ namespace maxdsp::vocal
             return t > 0 ? 10.0 * std::log10 (e / t + 1e-12) : NAN;
         }
 
+        // the noise in the tone of one frame (dB under the frame): the frame less its measured harmonics, both under
+        // 3 periods of Hann (the harmonics summed by rotating phasors)
+        double noiseInToneDb (const Signal& x, long c, double f0, double maxHz)
+        {
+            std::vector<double> amp, ph;
+            harmonicFrame (x.samples, x.sampleRate, c, f0, 3.0, maxHz, amp, ph);
+            const long half = (long) (1.5 * x.sampleRate / f0);
+            if (amp.empty() || c - half < 0 || c + half >= (long) x.samples.size()) return NAN;
+            const size_t H = amp.size();
+            std::vector<std::complex<double>> z (H), r (H);
+            const double w0 = 2.0 * 3.14159265358979 * f0 / x.sampleRate;
+            for (size_t h = 0; h < H; ++h)
+            {
+                z[h] = std::polar (amp[h], ph[h] - (double) (h + 1) * w0 * (double) half);
+                r[h] = std::polar (1.0, (double) (h + 1) * w0);
+            }
+            double e = 0, t = 0;
+            for (long n = -half; n <= half; ++n)
+            {
+                double y = 0;
+                for (size_t h = 0; h < H; ++h) { y += z[h].real(); z[h] *= r[h]; }
+                const double w = 0.5 + 0.5 * std::cos (3.14159265358979 * (double) n / (double) (half + 1));
+                const double v = x.samples[(size_t) (c + n)];
+                e += (v - y) * (v - y) * w * w; t += v * v * w * w;
+            }
+            return t > 1e-14 ? 10.0 * std::log10 (e / t + 1e-12) : NAN;
+        }
+
         double median (std::vector<double> v)
         {
             if (v.empty()) return 0.0;
@@ -90,45 +119,52 @@ namespace maxdsp::vocal
         auto confAt = [&] (size_t k) { return confidence.empty() ? 1.0 : confidence[std::min (k, confidence.size() - 1)]; };
         auto voicedAt = [&] (size_t k) { return edit.sourceHz[k] > 40.0; };
         auto cvOf = [&] (size_t k) { return std::min (C - 1, (size_t) std::lround ((double) k * hop / content.frameSeconds)); };
+        auto centreOf = [&] (size_t k) { return std::lround ((double) k * hop * sr); };
 
-        // what to rebuild: a big move, or a voice that does not hold the tone; held (max over 7 frames), then softened
-        // over 9 frames (45 ms)
-        std::vector<double> bad (K, 0.0), held (K, 0.0);
+        // every voiced frame: its harmonics (the envelope) and the noise in its tone (276)
+        std::vector<std::vector<double>> amps (K);
+        std::vector<double> noise (K, NAN);
         for (size_t k = 0; k < K; ++k)
             if (voicedAt (k))
-                bad[k] = std::max (ramp (std::abs (shiftAt (k)), s.moveFromCents, s.moveFullCents), ramp (s.unsureFrom - confAt (k), 0.0, s.unsureFrom - s.unsureFull));
-        for (size_t k = 0; k < K; ++k)
-            for (long d = -3; d <= 3; ++d) held[k] = std::max (held[k], bad[(size_t) std::clamp ((long) k + d, 0L, (long) K - 1)]);
-        for (size_t k = 0; k < K; ++k)
-        {
-            double a = 0;
-            for (long d = -4; d <= 4; ++d) a += held[(size_t) std::clamp ((long) k + d, 0L, (long) K - 1)];
-            bad[k] = voicedAt (k) ? a / 9.0 : 0.0;
-        }
-        std::vector<size_t> pool, todo;
-        for (size_t k = 0; k < K; ++k)
-        {
-            if (! voicedAt (k)) continue;
-            if (bad[k] > 1e-6) todo.push_back (k);
-            if (bad[k] < 0.05 && std::abs (shiftAt (k)) < s.poolMoveCents && confAt (k) > s.poolConfidence) pool.push_back (k);
-        }
-        if (report != nullptr) { report->poolFrames = pool.size(); report->rebuiltFrames = 0; }
-        if (pool.size() < (size_t) s.neighbours * 4 || todo.empty()) return track;
+            {
+                amps[k] = harmonicAmplitudes (voice.samples, sr, centreOf (k), edit.sourceHz[k], 3.0, s.maxHz);
+                if (k % 2 == 0 || ! voicedAt (k - 1)) noise[k] = noiseInToneDb (voice, centreOf (k), edit.sourceHz[k], s.maxHz);
+                else noise[k] = noise[k - 1];                                         // every 10 ms is enough
+            }
+        std::vector<double> sure;
+        for (size_t k = 0; k < K; ++k) if (std::isfinite (noise[k]) && confAt (k) > s.poolConfidence) sure.push_back (noise[k]);
+        const double noiseMedian = sure.empty() ? -30.0 : median (sure);
+        auto roughCandidate = [&] (size_t k) { return std::isfinite (noise[k]) && noise[k] > noiseMedian + s.roughCandidateDb; };
 
-        // the frames' envelopes
-        auto env = [&] (size_t k)
-        {
-            const auto amp = harmonicAmplitudes (voice.samples, sr, std::lround ((double) k * hop * sr), edit.sourceHz[k], 3.0, s.maxHz);
-            return envelopeDb (amp, edit.sourceHz[k], G, s.gridHz);
-        };
-        std::vector<std::vector<float>> poolEnv (pool.size());
-        std::vector<double> poolSt (pool.size());
+        // the well sung frames (the pool): not moved far, the tracker sure, not rough
+        std::vector<double> bad0 (K, 0.0);
+        for (size_t k = 0; k < K; ++k)
+            if (voicedAt (k))
+                bad0[k] = std::max (ramp (std::abs (shiftAt (k)), s.moveFromCents, s.moveFullCents), ramp (s.unsureFrom - confAt (k), 0.0, s.unsureFrom - s.unsureFull));
+        std::vector<size_t> pool;
+        for (size_t k = 0; k < K; ++k)
+            if (voicedAt (k) && bad0[k] < 0.05 && std::abs (shiftAt (k)) < s.poolMoveCents && confAt (k) > s.poolConfidence && ! roughCandidate (k))
+                pool.push_back (k);
+        if (report != nullptr) { report->poolFrames = pool.size(); report->rebuiltFrames = 0; report->roughFrames = 0; }
+        if (pool.size() < (size_t) s.neighbours * 4) return track;
+
+        std::vector<std::vector<float>> poolEnv (pool.size()), poolRel (pool.size());
+        std::vector<double> poolSt (pool.size()), poolNoise (pool.size());
         for (size_t i = 0; i < pool.size(); ++i)
         {
-            poolEnv[i] = env (pool[i]);
-            const double l = levelDb (poolEnv[i], edit.sourceHz[pool[i]], s.gridHz, s.maxHz);
+            const size_t k = pool[i];
+            poolEnv[i] = envelopeDb (amps[k], edit.sourceHz[k], G, s.gridHz);
+            const double l = levelDb (poolEnv[i], edit.sourceHz[k], s.gridHz, s.maxHz);
             for (auto& v : poolEnv[i]) v = (float) (v - l);                          // each at 0 dB
-            poolSt[i] = 12.0 * std::log2 (edit.sourceHz[pool[i]]);
+            poolSt[i] = 12.0 * std::log2 (edit.sourceHz[k]);
+            poolNoise[i] = noise[k];
+            if (s.pulse)
+            {
+                std::vector<double> amp, ph;
+                harmonicFrame (voice.samples, sr, centreOf (k), edit.sourceHz[k], 3.0, s.maxHz, amp, ph);
+                poolRel[i].resize (ph.size());
+                for (size_t h = 0; h < ph.size(); ++h) poolRel[i][h] = (float) std::remainder (ph[h] - (double) (h + 1) * ph[0], 2.0 * 3.14159265358979);
+            }
         }
 
         // the content features: the take's mean taken off, unit length
@@ -143,7 +179,6 @@ namespace maxdsp::vocal
             n = 1.0 / (std::sqrt (n) + 1e-9);
             for (size_t d = 0; d < D; ++d) unit[c * D + d] = (float) (unit[c * D + d] * n);
         }
-        // the content frames the pool uses (one similarity per pair of content frames)
         std::vector<size_t> poolCv (pool.size()), usedCv;
         std::vector<long> slot (C, -1);
         for (size_t i = 0; i < pool.size(); ++i)
@@ -155,9 +190,9 @@ namespace maxdsp::vocal
         std::vector<float> sim (usedCv.size());
         size_t simFor = (size_t) -1;
         const long notNear = std::lround (s.notNearSeconds / hop);
-        std::vector<double> sims, dists;
         std::vector<std::pair<float, size_t>> cand;
-        for (size_t k : todo)
+        // the k nearest well sung frames: the same sound (content), within the pitch window of the frame's new pitch
+        auto neighbours = [&] (size_t k) -> size_t
         {
             const size_t c = cvOf (k);
             if (c != simFor)
@@ -187,29 +222,88 @@ namespace maxdsp::vocal
                 if (std::abs ((long) pool[i] - (long) k) < notNear) continue;
                 cand.emplace_back (sim[poolCv[i]], i);
             }
-            if (cand.empty()) continue;
             const size_t nb = std::min (cand.size(), (size_t) std::max (1, s.neighbours));
             std::partial_sort (cand.begin(), cand.begin() + (long) nb, cand.end(), [] (auto& a, auto& b) { return a.first > b.first; });
+            return nb;
+        };
+        auto nbNoiseOf = [&] (size_t nb) { std::vector<double> v; for (size_t j = 0; j < nb; ++j) v.push_back (poolNoise[cand[j].second]); return median (v); };
+
+        // rough (276): a frame with much more noise in its tone than the singer has on the same sound where he sings it
+        // well - strain, rasp, a crack; a voiced consonant ("z", "v") is as noisy in the neighbours and is left
+        std::vector<double> bad = bad0, nbNoise (K, NAN);
+        if (s.rough)
+            for (size_t k = 0; k < K; ++k)
+                if (roughCandidate (k))
+                {
+                    const size_t nb = neighbours (k);
+                    if (nb == 0) continue;
+                    nbNoise[k] = nbNoiseOf (nb);
+                    const double r = ramp (noise[k] - nbNoise[k], s.roughFromDb, s.roughFullDb);
+                    if (r > 0.0 && report != nullptr) ++report->roughFrames;
+                    bad[k] = std::max (bad[k], r);
+                }
+
+        // what to rebuild: held (max over 7 frames), then softened over 9 frames (45 ms)
+        std::vector<double> held (K, 0.0);
+        for (size_t k = 0; k < K; ++k)
+            for (long d = -3; d <= 3; ++d) held[k] = std::max (held[k], bad[(size_t) std::clamp ((long) k + d, 0L, (long) K - 1)]);
+        for (size_t k = 0; k < K; ++k)
+        {
+            double a = 0;
+            for (long d = -4; d <= 4; ++d) a += held[(size_t) std::clamp ((long) k + d, 0L, (long) K - 1)];
+            bad[k] = voicedAt (k) ? a / 9.0 : 0.0;
+        }
+
+        std::vector<double> sims, dists;
+        if (s.pulse) track.pulse.assign (K, {});
+        if (s.residual) { track.residualToo = true; track.residualHopDb.assign (K, 0.0f); }
+        for (size_t k = 0; k < K; ++k)
+        {
+            if (! voicedAt (k) || bad[k] <= 1e-6) continue;
+            const size_t nb = neighbours (k);
+            if (nb == 0) continue;
             std::vector<double> p (G, 0.0);
             double sm = 0, pd = 0;
+            const double st = 12.0 * std::log2 (edit.sourceHz[k]) + shiftAt (k) / 100.0;
             for (size_t j = 0; j < nb; ++j)
             {
                 const auto& e = poolEnv[cand[j].second];
                 for (size_t g = 0; g < G; ++g) p[g] += std::pow (10.0, e[g] / 10.0);
                 sm += cand[j].first; pd += std::abs (poolSt[cand[j].second] - st);
             }
-            const auto own = env (k);
+            const auto own = envelopeDb (amps[k], edit.sourceHz[k], G, s.gridHz);
             const double lvl = levelDb (own, edit.sourceHz[k], s.gridHz, s.maxHz);
             std::vector<float> corr (G);
             for (size_t g = 0; g < G; ++g)
                 corr[g] = (float) std::clamp (10.0 * std::log10 (p[g] / (double) nb + 1e-14) + lvl - own[g], -s.clipDb, s.clipDb);
             track.mix[k] = (float) bad[k];
             track.db[k] = std::move (corr);
+            // the breath: down to the neighbours' noise in the tone (never up)
+            if (s.residual && std::isfinite (noise[k]))
+                track.residualHopDb[k] = (float) std::clamp (nbNoiseOf (nb) - noise[k], -s.residualClipDb, 0.0);
+            // the pulse shape: the neighbours' relative phases as unit vectors (their agreement is the length)
+            if (s.pulse)
+            {
+                const size_t H = (size_t) std::max (1.0, std::floor (s.maxHz / (edit.sourceHz[k] * std::exp2 (shiftAt (k) / 1200.0))));
+                std::vector<float> pv (2 * H, 0.0f);
+                for (size_t h = 0; h < H; ++h)
+                {
+                    double re = 0, im = 0; int n = 0;
+                    for (size_t j = 0; j < nb; ++j)
+                    {
+                        const auto& r = poolRel[cand[j].second];
+                        if (h < r.size()) { re += std::cos (r[h]); im += std::sin (r[h]); ++n; }
+                    }
+                    if (n > 0) { pv[2 * h] = (float) (re / n); pv[2 * h + 1] = (float) (im / n); }
+                }
+                track.pulse[k] = std::move (pv);
+            }
             sims.push_back (sm / (double) nb); dists.push_back (pd / (double) nb);
         }
-        // smoothed over time (the neighbours change frame to frame): 15 ms
+        // smoothed over time (the neighbours change frame to frame): the envelope 15 ms, the pulse and the breath 25 ms
         {
-            std::vector<std::vector<float>> sm (K);
+            std::vector<std::vector<float>> sm (K), ps (K);
+            std::vector<float> rs = track.residualHopDb;
             for (size_t k = 0; k < K; ++k)
             {
                 if (track.db[k].empty()) continue;
@@ -223,14 +317,42 @@ namespace maxdsp::vocal
                 }
                 for (auto& v : a) v /= (float) n;
                 sm[k] = std::move (a);
+                if (! track.pulse.empty() && ! track.pulse[k].empty())
+                {
+                    std::vector<float> q (track.pulse[k].size(), 0.0f); int m = 0;
+                    for (long d = -2; d <= 2; ++d)
+                    {
+                        const long j = (long) k + d;
+                        if (j < 0 || j >= (long) K || track.pulse[(size_t) j].empty()) continue;
+                        const auto& o = track.pulse[(size_t) j];
+                        for (size_t i = 0; i < q.size() && i < o.size(); ++i) q[i] += o[i];
+                        ++m;
+                    }
+                    for (auto& v : q) v /= (float) m;
+                    ps[k] = std::move (q);
+                }
+                if (! rs.empty())
+                {
+                    float a2 = 0; int m = 0;
+                    for (long d = -2; d <= 2; ++d)
+                    {
+                        const long j = (long) k + d;
+                        if (j < 0 || j >= (long) K || track.db[(size_t) j].empty()) continue;
+                        a2 += track.residualHopDb[(size_t) j]; ++m;
+                    }
+                    rs[k] = a2 / (float) m;
+                }
             }
             for (size_t k = 0; k < K; ++k) if (! sm[k].empty()) track.db[k] = std::move (sm[k]);
+            if (! track.pulse.empty()) for (size_t k = 0; k < K; ++k) if (! ps[k].empty()) track.pulse[k] = std::move (ps[k]);
+            track.residualHopDb = rs;
         }
         if (report != nullptr)
         {
             for (size_t k = 0; k < K; ++k) if (track.mix[k] > 0.0f && ! track.db[k].empty()) ++report->rebuiltFrames;
             report->medianSimilarity = median (sims);
             report->medianPitchSemitones = median (dists);
+            report->noiseMedianDb = noiseMedian;
             for (size_t k = 0; k < K;)
             {
                 if (bad[k] <= 0.5) { ++k; continue; }
