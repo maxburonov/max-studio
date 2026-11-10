@@ -1403,3 +1403,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 19:25 user (278): after Auto FX -> tracks, pressing Play sounds like a second playback in the background (FX twice?) - check.
 - 277 done: inspector SENDS section (rows: bus letter + name, level bar, dB, power; drag sideways = level, Shift fine, double-click 0 dB, right-click pre/post/remove; + Add send = the strip's bus menu). The old 'Sends none' text row removed; sends left out of the chain list. 276 research switches (rough, residual) default off until measured.
 - 278 done: Auto FX preview player cleared when the transport stops anywhere (watch timer 20 Hz), on Create and on dialog close; autofxtest 0 failed incl. two new checks.
+- 20:13 user (279): sync to T9.
+- 279 done: T9 sync, 16 files (277, 278, 275-276 research, docs); T9 copies were all git versions before (no own edits); md5 after copy = HEAD.

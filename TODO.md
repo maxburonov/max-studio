@@ -621,3 +621,6 @@
 
 ## 278 — Auto FX: after "Create FX tracks", Play seems to play a second time in the background - the FX twice? check (user, 2026-11-10 19:25)
 - [x] cause: the Auto FX preview player (its own audio callback) kept playing when the transport was stopped outside the dialog (Space in the main window) and was not cleared on Create / close - it played on next to the project, the FX heard twice. Fixed: the preview follows the transport (cleared within 0.1 s of a stop), off on Create and on close; self-tests: "the preview stops with the transport", "the vocal does not play twice through the AUTO FX bus" (-246 dB)
+
+## 279 — sync to T9 (user, 2026-11-10 20:13)
+- [x] 16 files (since the 16:50 sync): every one on T9 was the last synced version (WORKLOG = git 6c8c178), none of the user's own edits; copied and checked by md5
