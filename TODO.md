@@ -531,7 +531,7 @@
 
 ## 252 — Keep the naturalness; study RMVPE, RVC2, anything needed; full rights (user, 2026-11-10 12:29)
 "Tabiiylikni saqla. Ozgina yaxshiroq bo'ldi. Rvme, rvc2 nima kerak bo'lsa o'rgan. Senga to'liq huquq beraman"
-- [ ] defaults from W (natural); full-song render
+- [x] defaults from W (natural); full-song render (nat)
 - [ ] RVC v2 path: an own-voice model of the singer (trained by the user), ONNX in the app for the resynthesis
 
 ## 253 — Remake the badly sung places with the models (user, 2026-11-10 12:32)
