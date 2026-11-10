@@ -1426,3 +1426,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 283: design/max_gbus_modern.png - console look kept; LED rings (stepped knobs light only their steps), value boxes under knobs, VU with digital GR readout + 4 s history, IN glowing.
 - 23:26 user: 'yana ham' - more modern still (283b).
 - 283b: design/max_gbus_modern2.png - C and D, more modern G-Bus variants.
+- 23:28 user (284): 'yangittan yasa undan ko'ra ikkala pluginni ham dizaynini' - a fresh design for both.
+- 284: design/plugins_fresh_pair.png - new design from scratch for both.

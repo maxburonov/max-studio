@@ -646,3 +646,6 @@
 - [ ] mockup: the console look kept, made modern
 - [x] mockup design/max_gbus_modern.png (A portrait as today, B wide strip)
 - [x] 'yana ham': design/max_gbus_modern2.png (C black anodised + backlit VU + curve screen; D graphite + glowing arc meter + coloured rings)
+
+## 284 — both plug-ins (A-Type, G-Bus): a new design from scratch (user, 2026-11-10 23:28)
+- [x] fresh mockup design/plugins_fresh_pair.png (A-Type: light columns over the spectrum, pucks with halos; G-Bus: ring of light, pucks, step rows, IN bar)
