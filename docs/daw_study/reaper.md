@@ -200,11 +200,28 @@ RAM 718 MB. The audio thread stays low because playback tracks are processed ahe
 (anticipative FX). -> Max Studio: run the same 64-track test project in our perf.log mode and compare
 (target: audio-thread load of the same order).
 
+## A14. Dual pan, per-track pan law, groups / VCA (render + project file)
+- Track line `VOLPAN vol pan law panL panR`: field 3 = **per-track pan law** (-1 = project default; 0.5 -> centre
+  0.5 and the linear -6 dB curve: mono at pan -0.5 gives 0.375 / 0.125 for DC 0.5); fields 4 / 5 = the **left /
+  right channel pans in dual-pan mode** (default -1 / +1). Measured in dual-pan mode: right channel at +0.5 ->
+  R<-R 1.230443, L<-R 0.509666 (the same mono pan curve as A3); right channel at 0 -> 1.0 / 1.0; pan law does not
+  change hard-panned channels. In stereo-pan mode fields 4 / 5 are not used (the width value is stored elsewhere;
+  not found yet).
+- Groups: Track Grouping Matrix (View) - per group and per track: media / razor edits, volume, **VCA**, pan, width,
+  mute, solo, record arm, polarity, automation mode, plus flags volume reverse, VCA follow pre-FX, pan reverse,
+  width reverse, "do not lead when following"; each cell = lead and / or follow. Stored per track as
+  `GROUP_FLAGS` (pairs of lead / follow group bit masks; VCA lead / follow are fields 21 / 22).
+- **VCA measured:** VCA lead fader 0.5 (a track with no audio) -> follower (DC 0.5, fader 1.0) outputs 0.250000;
+  follower with its own fader 0.5 -> 0.125000. VCA gain multiplies the follower's own fader; the follower's fader
+  does not move.
+- -> Max Studio: groups with per-parameter lead / follow; VCA = gain multiplier (follower fader stays), optional
+  "VCA follow pre-FX"; dual-pan mode and per-track pan law as options.
+
 ## B10. Internal structure, ini files, windows, waveforms
 See `docs/daw_study/reaper_structure.md` (resource folder, action registry, .rpp format, plug-in caches,
 screensets, extension state, render presets, waveform / peak caches and display modes).
 
 ## C. Not done yet (next steps)
-1. Width control (stereo-pan mode) and grouping (VCA / linked faders).
+1. Width control value storage (stereo-pan mode) - not found yet.
 2. Same 64-track test in Max Studio (perf.log) for a direct comparison.
 3. Then the same study for Logic.
