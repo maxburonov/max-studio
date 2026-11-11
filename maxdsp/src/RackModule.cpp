@@ -1,0 +1,286 @@
+#include "maxdsp/RackModule.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+
+namespace maxdsp
+{
+    namespace
+    {
+        struct RackDefault { const char* module; const char* control; const char* text; };
+#include "RackDefaultsData.inc"
+
+        // a Lab value as the settings' folder names write it: spaces -> _, ':' dropped ("6:1" -> "61", "Brit 4k E" -> "Brit_4k_E")
+        std::string norm (std::string s)
+        {
+            std::string o;
+            for (char c : s) { if (c == ':') continue; o += c == ' ' ? '_' : c; }
+            return o;
+        }
+        bool numeric (const std::string& s) { char* e = nullptr; std::strtod (s.c_str(), &e); return e != s.c_str(); }
+        const char* defaultText (const std::string& module, const std::string& control)
+        {
+            for (auto& d : rackDefaults) if (module == d.module && control == d.control) return d.text;
+            return nullptr;
+        }
+        bool exactControl (const std::string& c)
+        {
+            return c == "Output" || c == "Output_Gain" || c == "Mix" || c == "Trim" || c == "PhaseReverse";
+        }
+        // settings "<control>_-_<value>" of a table, as (control, value text, index)
+        template <typename T, typename F>
+        void eachSetting (const T* list, int n, F f)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                const std::string s = list[i].setting; const auto p = s.find ("_-_");
+                if (p != std::string::npos) f (s.substr (0, p), s.substr (p + 3), i);
+            }
+        }
+    }
+
+    std::string RackModule::key (std::string s) { for (auto& c : s) if (c == ' ') c = '_'; return s; }
+
+    std::vector<std::string> RackModule::names()
+    {
+        std::vector<std::string> v;
+        for (int i = 0; i < rackeq::numModules(); ++i)
+        {
+            std::string n = rackeq::module (i).name;
+            if (n == "CS-Lift_High") n = "CS-Lift"; else if (n == "CS-Lift_Low") continue;
+            v.push_back (n);
+        }
+        for (int i = 0; i < rackcurve::numModules(); ++i) if (std::string (rackcurve::module (i).name) != "Revival_Thickness") v.push_back (rackcurve::module (i).name);
+        for (int i = 0; i < rackdyn::numModules(); ++i) v.push_back (rackdyn::module (i).name);
+        v.push_back ("Trimmer");
+        return v;
+    }
+
+    RackModule::Engine RackModule::engineOf (const std::string& n)
+    {
+        if (n == "Trimmer") return Engine::trim;
+        if (n == "CS-Lift" || rackeq::find (n.c_str()) != nullptr) return Engine::eq;
+        if (rackcurve::find (n.c_str()) != nullptr) return Engine::curve;
+        if (rackdyn::find (n.c_str()) != nullptr) return Engine::dyn;
+        return Engine::none;
+    }
+
+    bool RackModule::create (const std::string& n, double sampleRate)
+    {
+        modName = n; sr = sampleRate > 0 ? sampleRate : 48000.0; eng = engineOf (n);
+        knobs.clear(); choices.clear(); bands.clear(); chains.clear(); extra.reset(); hasBase = false;
+        eqData = nullptr; cData = nullptr; dData = nullptr; outGain = mix = 1.0; flip = false;
+        // the module's defaults (numbers as knobs, words as choices)
+        for (auto& d : rackDefaults)
+            if (n == d.module)
+            {
+                const std::string t = norm (d.text);
+                if (numeric (t)) knobs[d.control] = std::atof (t.c_str()); else choices[d.control] = t;
+            }
+        switch (eng)
+        {
+            case Engine::eq:
+            {
+                std::vector<const RackEqModuleData*> parts;
+                if (n == "CS-Lift") parts = { rackeq::find ("CS-Lift_High"), rackeq::find ("CS-Lift_Low") };
+                else parts = { rackeq::find (n.c_str()) };
+                for (auto* m : parts)
+                {
+                    if (m == nullptr) continue;
+                    if (m->numPar > 0 && ! hasBase) { base.set (m->g0, std::vector<Sos> (m->par, m->par + m->numPar), sr); hasBase = true; eqData = m; }
+                    std::vector<std::string> ctl;
+                    eachSetting (m->bands, m->numBands, [&] (const std::string& c, const std::string&, int) { if (std::find (ctl.begin(), ctl.end(), c) == ctl.end()) ctl.push_back (c); });
+                    for (auto& c : ctl)
+                    {
+                        if (exactControl (c)) continue;   // FG-A's Output Gain: exact here
+                        auto b = std::make_unique<RackEqBand>();
+                        if (b->set (*m, c.c_str(), knobs.count (c) ? knobs[c] : 0.0, sr)) bands.emplace_back (c, std::move (b));
+                    }
+                }
+                if (n == "Revival") { extra = std::make_unique<RackModule>(); extra->modName = "Revival_Thickness"; extra->eng = Engine::curve; extra->sr = sr;
+                                      extra->cData = rackcurve::find ("Revival_Thickness"); extra->knobs["Thickness"] = knobs.count ("Thickness") ? knobs["Thickness"] : 0.0; }
+                break;
+            }
+            case Engine::curve: cData = rackcurve::find (n.c_str()); break;
+            case Engine::dyn: dData = rackdyn::find (n.c_str()); break;
+            default: break;
+        }
+        auto setupCurve = [&] (RackModule& r)
+        {
+            if (r.cData == nullptr) return;
+            r.chains.resize ((size_t) r.cData->numSettings);
+            for (int i = 0; i < r.cData->numSettings; ++i) { r.chains[(size_t) i].setting = i; r.chains[(size_t) i].c.prepare (r.cData->settings[i], r.sr); }
+            const int H = 4096 + 512;
+            for (auto& h : r.hist) h.assign ((size_t) H, 0.0f);
+            for (auto& d : r.dryLine) d.assign ((size_t) 4096, 0.0f);
+            r.fadeLen = (int) (0.025 * r.sr);
+        };
+        setupCurve (*this); if (extra) setupCurve (*extra);
+        if (eng == Engine::none) return false;
+        for (auto& [c, v] : knobs) setKnob (c, v);
+        reset();
+        return true;
+    }
+
+    void RackModule::setKnob (const std::string& control, double value)
+    {
+        const std::string c = key (control); knobs[c] = value;
+        if (extra && c == "Thickness") { extra->setKnob (c, value); return; }
+        if (c == "Output" || c == "Output_Gain" || c == "Trim") { if (eng != Engine::dyn) outGain = std::pow (10.0, value / 20.0); }
+        if (c == "Mix" && eng != Engine::dyn) mix = std::clamp (value / 100.0, 0.0, 1.0);
+        if (eng == Engine::eq) for (auto& [b, band] : bands) if (b == c) band->setValue (value);
+        if (eng == Engine::curve) pickCurve();
+        if (eng == Engine::dyn) updateDyn();
+    }
+
+    void RackModule::setChoice (const std::string& control, const std::string& choice)
+    {
+        const std::string c = key (control); choices[c] = norm (choice);
+        if (c == "PhaseReverse") flip = choices[c] == "On";
+        if (eng == Engine::curve) pickCurve();
+        if (eng == Engine::dyn) updateDyn();
+    }
+
+    void RackModule::pickCurve()
+    {
+        if (cData == nullptr) return;
+        // the control moved farthest from its default (numbers: share of its measured range; words: 1 when changed)
+        std::string bestC; double bestD = -1;
+        std::map<std::string, std::vector<std::pair<std::string, int>>> per;
+        eachSetting (cData->settings, cData->numSettings, [&] (const std::string& c, const std::string& v, int i) { per[c].push_back ({ v, i }); });
+        for (auto& [c, list] : per)
+        {
+            if (exactControl (c)) continue;
+            const char* dt = defaultText (modName == "Revival_Thickness" ? "Revival" : modName, c);
+            double d = 0;
+            if (choices.count (c)) d = dt != nullptr && norm (dt) != choices[c] ? 1.0 : 0.0;
+            else if (knobs.count (c) && dt != nullptr && numeric (norm (dt)))
+            {
+                double lo = 1e9, hi = -1e9; for (auto& [v, i] : list) { const double x = std::atof (v.c_str()); lo = std::min (lo, x); hi = std::max (hi, x); }
+                d = hi > lo ? std::abs (knobs[c] - std::atof (norm (dt).c_str())) / (hi - lo) : 0.0;
+            }
+            if (d > bestD || bestC.empty()) { bestD = d; bestC = c; }
+        }
+        int a = -1, b = -1; double w = 0;
+        auto& list = per[bestC];
+        if (choices.count (bestC))
+        { for (auto& [v, i] : list) if (v == choices[bestC]) a = i; }
+        else
+        {
+            std::vector<std::pair<double, int>> pts; for (auto& [v, i] : list) pts.push_back ({ std::atof (v.c_str()), i });
+            std::sort (pts.begin(), pts.end());
+            const double x = knobs.count (bestC) ? knobs[bestC] : (pts.empty() ? 0 : pts.front().first);
+            if (! pts.empty())
+            {
+                if (x <= pts.front().first) a = pts.front().second;
+                else if (x >= pts.back().first) a = pts.back().second;
+                else for (size_t k = 1; k < pts.size(); ++k) if (pts[k].first >= x) { a = pts[k - 1].second; b = pts[k].second; w = (x - pts[k - 1].first) / (pts[k].first - pts[k - 1].first); break; }
+            }
+        }
+        if (a < 0) a = 0;
+        if (a == curA && b == curB) { curW = w; return; }
+        // a new pair: the old blend fades out while the new chains (primed with the last input) fade in
+        oldA = curA; oldB = curB; oldW = curW;
+        if (a != oldA && a != oldB) prime (a);
+        if (b >= 0 && b != oldA && b != oldB) prime (b);
+        curA = a; curB = b; curW = w; fadeLeft = oldA >= 0 ? fadeLen : 0;
+    }
+
+    void RackModule::prime (int idx)
+    {
+        auto& c = chains[(size_t) idx].c; c.reset();
+        const int H = (int) hist[0].size();
+        for (int k = 0; k < H; ++k)
+            for (int ch = 0; ch < 2; ++ch) c.process (hist[ch][(size_t) ((histPos + k) % H)], ch);
+    }
+
+    void RackModule::updateDyn()
+    {
+        if (dData == nullptr) return;
+        std::vector<std::pair<std::string, double>> kv;
+        for (auto& [c, v] : knobs) kv.push_back ({ c, v });
+        auto p = rackdyn::params (*dData, kv);
+        // switches: the measured setting with that word adds its difference from the default
+        for (auto& [c, word] : choices)
+        {
+            const std::string want = c + "_-_" + word;
+            const char* dt = defaultText (modName, c); if (dt != nullptr && norm (dt) == word) continue;
+            for (int i = 0; i < dData->numSettings; ++i)
+                if (want == dData->settings[i].setting && dData->settings[i].numParams >= dData->numParams)
+                { for (int k = 0; k < dData->numParams; ++k) p[(size_t) k] += dData->settings[i].p[k] - dData->def[k]; break; }
+        }
+        if (dData->isGate) gate.set (rackdyn::gateParams (p)); else comp.set (rackdyn::compParams (p));
+    }
+
+    void RackModule::reset()
+    {
+        base.reset(); for (auto& [c, b] : bands) b->reset();
+        for (auto& c : chains) c.c.reset();
+        for (auto& h : hist) std::fill (h.begin(), h.end(), 0.0f);
+        for (auto& d : dryLine) std::fill (d.begin(), d.end(), 0.0f);
+        histPos = dryPos = 0; fadeLeft = 0; oldA = oldB = -1;
+        comp.prepare (sr); gate.prepare (sr); if (eng == Engine::dyn) updateDyn();
+        outGainS = outGain; mixS = mix;
+        if (extra) extra->reset();
+    }
+
+    int RackModule::latency() const
+    {
+        int l = 0;
+        if (eng == Engine::curve && ! chains.empty()) l = chains[0].c.latency();
+        if (extra) l += extra->latency();
+        return l;
+    }
+
+    void RackModule::process (float* const* ch, int numChannels, int numSamples)
+    {
+        if (ch == nullptr || numChannels <= 0) return;
+        const int nc = std::min (2, numChannels);
+        if (eng == Engine::dyn)
+        {
+            if (dData != nullptr && dData->isGate) gate.process (ch, nc, numSamples); else comp.process (ch, nc, numSamples);
+            return;
+        }
+        const double gStep = 1.0 - std::exp (-1.0 / (0.02 * sr));
+        for (int i = 0; i < numSamples; ++i)
+        {
+            outGainS += (outGain - outGainS) * gStep; mixS += (mix - mixS) * gStep;
+            for (int c = 0; c < nc; ++c)
+            {
+                const float x = ch[c][i];
+                double y = x;
+                if (eng == Engine::trim) y = x * (flip ? -1.0 : 1.0) * outGainS;
+                else if (eng == Engine::eq)
+                {
+                    if (hasBase) y = base.process ((float) y, c);
+                    for (auto& [n, b] : bands) y = b->process ((float) y, c);
+                    y *= outGainS;
+                    y = x + (y - x) * mixS;
+                }
+                else if (eng == Engine::curve)
+                {
+                    const int H = (int) hist[0].size(); hist[c][(size_t) histPos] = x;
+                    // each chain in use runs once per sample; the current and the fading-out blends are made from them
+                    int idx[4] = { curA, curB, fadeLeft > 0 ? oldA : -1, fadeLeft > 0 ? oldB : -1 }; double out[4] {};
+                    for (int k = 0; k < 4; ++k)
+                    {
+                        if (idx[k] < 0) continue;
+                        int same = -1; for (int j = 0; j < k; ++j) if (idx[j] == idx[k]) same = j;
+                        out[k] = same >= 0 ? out[same] : chains[(size_t) idx[k]].c.process (x, c);
+                    }
+                    auto blend = [&] (int ka, int kb, double w) { return idx[kb] >= 0 ? (1 - w) * out[ka] + w * out[kb] : out[ka]; };
+                    double wet = blend (0, 1, curW);
+                    if (fadeLeft > 0 && idx[2] >= 0) { const double t = (double) fadeLeft / fadeLen; wet = wet * (1 - t) + blend (2, 3, oldW) * t; }
+                    // the dry part waits for the wet one (the convolver's block)
+                    const int L = chains.empty() ? 0 : chains[0].c.latency(), D = (int) dryLine[0].size();
+                    dryLine[c][(size_t) dryPos] = x; const float dry = dryLine[c][(size_t) ((dryPos - L + D) % D)];
+                    y = dry + (wet * outGainS - dry) * mixS;
+                    if (c == nc - 1) { histPos = (histPos + 1) % H; dryPos = (dryPos + 1) % D; if (fadeLeft > 0) --fadeLeft; }
+                }
+                ch[c][i] = (float) y;
+            }
+        }
+        if (extra) extra->process (ch, numChannels, numSamples);
+    }
+}
