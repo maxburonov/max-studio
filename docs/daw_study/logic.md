@@ -64,6 +64,20 @@ Selected Channel Strips (Ctrl-T) and exported with the tracks:
 - -> Max Studio: send taps pre-FX / post-FX pre-fader / post-fader pre-pan / post-pan; new sends at 0 dB (not -inf)
   in post-pan mode; creating a send to a new bus creates the bus track.
 
+
+### A4. CPU - the same 64-track test (2026-11-11 21:30-21:45)
+New project: 64 audio tracks, each the 120 s mono noise file (-20 dBFS rms) + 4 Logic plug-ins (Channel EQ, Compressor,
+Tape Delay, Limiter; 256 plug-ins), Stereo Out at -60 dB, Mac mini M4, buffer 256. Built with Mix > Search and Add
+Plug-in (inserts into the selected track's next slot) and Track > Other > New Track With Duplicate Settings and Content
+(Option-Shift-Cmd-D) x 63. Read from Logic's Performance Meter (double-click the CPU / HD meter in the display): one
+bar per processing thread.
+- stopped: one thread ~5 %, the others ~0 % (nothing processed while stopped);
+- playing: 9 threads at ~5 % each, one ~0 % (bar heights read on screen, +/- 2 %).
+Logic's meter is the load of its processing threads (not process CPU), closest to Reaper's "RT CPU" and our
+"audio callback load". Side by side (same test, same Mac): Reaper audio thread 2.4 % playing / 1.1 % stopped;
+Logic ~5 % per thread playing / ~0 % stopped; **Max Studio callback 10.2 % playing / 12.7 % stopped**.
+Both reference DAWs stop processing when stopped; Logic spreads the 64 tracks evenly over its threads.
+
 ## B. Seen (settings, windows)
 - Start: Audio Units are scanned at every launch with progress (1476 here); a missing audio interface falls back to
   the built-in output "for this session" with a dialog.
@@ -95,6 +109,5 @@ Selected Channel Strips (Ctrl-T) and exported with the tracks:
 - Number format follows the system locale ("0,0").
 
 ## C. Next
-Sends (pre / post) and signal order, PDC, stereo balancer law, automation curve shapes, meter on screen, CPU with
-the same 64-track test, windows (Smart Controls, Library, Browser, Editors), project package structure (as seen in
+PDC, stereo balancer law, automation curve shapes, meter on screen, windows (Smart Controls, Library, Browser, Editors), project package structure (as seen in
 Finder), key commands.
