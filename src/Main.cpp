@@ -1491,6 +1491,10 @@ public:
                         if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
                     }
                     const int nTracks = jmax (1, SystemStats::getEnvironmentVariable ("AUDIOPERF_TRACKS", "64").getIntValue());
+                    // (0.1.3) AUDIOPERF_FOLLOW=0: the view does not scroll with the playhead (not saved) - drops came
+                    // 8-9 s into playback in every run that had them; this tells whether the arrange scrolling (64
+                    // waveforms drawn again, reading the same audio file) is behind them
+                    if (SystemStats::getEnvironmentVariable ("AUDIOPERF_FOLLOW", "1") == "0") arrange.view.autoScroll = false;
                     int nPlugins = 0;
                     for (int k = 0; k < nTracks; ++k)
                     {
@@ -1527,7 +1531,8 @@ public:
                                           + String (100.0 * cpu / wall, 1) + " % of one core = " + String (100.0 * cpu / wall / cores, 1) + " % of " + String (cores)
                                           + " cores; " + (dev != nullptr ? String ((int) dev->getCurrentSampleRate()) + " Hz, buffer " + String (dev->getCurrentBufferSizeSamples()) : String ("no device"))
                                           + ", xruns " + String (dev != nullptr ? dev->getXRunCount() : -1);
-                            line << ", audio threads " << project.engine.getEngineBehaviour().getNumberOfCPUsToUseForAudio()
+                            line << ", follow playhead " << (arrange.view.autoScroll ? "on" : "off")
+                                 << ", audio threads " << project.engine.getEngineBehaviour().getNumberOfCPUsToUseForAudio()
                                  << ", plug-in calls rested per block " << String ((double) (Project::pluginsGatedSoFar() - gated0) / jmax (1.0, wall / 1000.0 * (dev != nullptr ? dev->getCurrentSampleRate() / jmax (1, dev->getCurrentBufferSizeSamples()) : 1.0)), 1);
                             std::cout << line << std::endl;
                             PerfLog::write (line);
