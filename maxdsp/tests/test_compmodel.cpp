@@ -98,3 +98,21 @@ TEST_CASE ("A-Type presets: 105 read from the reference's panel, the Default as 
     CHECK (d->xoverLoHz == Catch::Approx (80).margin (3)); CHECK (d->xoverMidHz == Catch::Approx (3000).margin (90)); CHECK (d->xoverHiHz == Catch::Approx (9400).margin (300));
     CHECK (d->headroomDbu == 16); CHECK (d->scLink == 1); CHECK (d->autoCal == 1); CHECK (d->compress == 0);
 }
+
+TEST_CASE ("CompModel long memory: off by default; when on, a steady tone is turned down more and more over seconds", "[compmodel][memory]")
+{
+    const double sr = 48000.0, pi = 3.14159265358979323846;
+    auto run = [&] (double memAmount, double& early, double& late)
+    {
+        CompModel::Params p; p.thresholdDb = 0; p.memAmount = memAmount; p.memThresholdDb = -30; p.memAttackMs = 2000; p.memMaxDb = 6;
+        CompModel m; m.prepare (sr); m.set (p); m.reset();
+        const int n = (int) (6 * sr); std::vector<float> l ((size_t) n), r ((size_t) n);
+        for (int i = 0; i < n; ++i) l[(size_t) i] = r[(size_t) i] = (float) (0.1 * std::sin (2 * pi * 500 * i / sr));
+        for (int i = 0; i < n; i += 512) { float* ch[2] = { l.data() + i, r.data() + i }; m.process (ch, 2, std::min (512, n - i)); }
+        auto rmsDb = [&] (int a, int b) { double s = 0; for (int i = a; i < b; ++i) s += (double) l[(size_t) i] * l[(size_t) i]; return 10 * std::log10 (s / (b - a)); };
+        early = rmsDb ((int) (0.1 * sr), (int) (0.4 * sr)); late = rmsDb ((int) (5.5 * sr), n);
+    };
+    double e0, l0, e1, l1;
+    run (0.0, e0, l0); CHECK (l0 - e0 == Catch::Approx (0.0).margin (0.05));
+    run (0.3, e1, l1); CHECK (l1 < e1 - 1.0);
+}

@@ -1,61 +1,74 @@
-start 229.02
-0 228.99
-5 220.88
-10 216.42
-11 212.15
-15 174.71
-19 174.08
-21 173.62
-22 172.48
-24 172.23
-27 171.25
-30 168.92
-31 166.63
-33 165.84
-34 165.62
-35 159.31
-39 159.2
-43 156.93
-45 156.32
-49 155.69
-54 154.61
-59 153.94
-61 153.03
-63 151.55
-86 151.5
-89 149.83
-100 149.33
-104 148.89
-119 146.15
-128 143.25
-130 142.77
-131 111.42
-132 111.36
-135 111.33
-137 110.34
-139 109.22
-143 109.15
-149 109.14
-153 109.11
-155 109.07
-156 108.97
-157 108.86
-164 108.84
-167 108.81
-170 108.77
-171 108.76
-173 108.76
-182 108.73
-186 108.38
-189 108.25
-199 108.22
-best -33.6,11.93,24.03,1.799,0.1549,3.554,973.5,0.6006,29.95,9.457,50.74,-0.2645
-{'thr': np.float64(-33.599), 'ratio': np.float64(11.925), 'range': np.float64(24.033), 'knee': np.float64(1.799), 'atk': np.float64(0.155), 'hold': np.float64(3.554), 'rel': np.float64(973.464), 'releaseLin': np.float64(0.601), 'detFall': np.float64(29.954), 'scHp': np.float64(9.457), 'scLp': np.float64(50.738), 'gain': np.float64(-0.265)}
-  voice.wav: residual -0.3 dB under the reference render (no plugin of ours: 15.1)
-  level steps rms error 33.89 dB ours [-24.3 -24.3 -24.3 -24.3 -24.3 -24.3 -24.3 -24.3 -24.3 -24.3 -24.3 -24.3
- -24.3 -24.3 -24.3 -24.3 -24.3] ref [  -4.5  -20.6 -100.  -100.  -100.  -100.  -100.  -100.  -100.  -100.
+start 217.45
+1 216.66
+2 212.96
+4 211.45
+5 185.54
+6 168.87
+10 157.53
+11 150.0
+14 140.16
+23 133.5
+26 131.1
+27 129.16
+35 127.07
+38 101.77
+39 79.04
+40 41.29
+42 37.58
+43 36.96
+44 32.12
+46 28.09
+47 25.11
+50 25.09
+53 24.33
+55 18.89
+56 13.43
+60 12.77
+62 12.49
+64 7.26
+65 5.77
+67 0.36
+84 -2.65
+85 -5.06
+86 -6.04
+94 -9.27
+96 -12.39
+97 -22.38
+99 -53.03
+103 -69.15
+104 -72.26
+111 -75.91
+112 -77.07
+116 -78.41
+118 -82.91
+124 -84.35
+135 -86.9
+138 -90.83
+145 -95.74
+155 -96.33
+169 -98.97
+171 -99.28
+180 -99.33
+189 -99.37
+194 -99.46
+195 -99.72
+199 -101.53
+205 -101.64
+224 -101.85
+246 -101.97
+251 -102.07
+255 -102.17
+259 -102.32
+273 -103.11
+295 -103.35
+298 -103.7
+best -28.15,13,99.91,1.884,0.3177,0,2239,0.15,4.956,41.65,726.7,0.0303,2,0.9803,16.07,3.399,159.2
+{'thr': np.float64(-28.15), 'ratio': np.float64(13.0), 'range': np.float64(99.915), 'knee': np.float64(1.884), 'atk': np.float64(0.318), 'hold': np.float64(0.0), 'rel': np.float64(2239.079), 'releaseLin': np.float64(0.15), 'detFall': np.float64(4.956), 'scHp': np.float64(41.648), 'scLp': np.float64(726.75), 'gain': np.float64(0.03), 'scOrder': np.float64(2.0), 'transWeight': np.float64(0.98), 'transOffset': np.float64(16.07), 'transFastMs': np.float64(3.399), 'transSlowMs': np.float64(159.158)}
+  voice.wav: residual -21.4 dB under the reference render (no plugin of ours: 15.1)
+  level steps rms error 7.10 dB ours [ -4.9 -20.8 -34.5 -46.2 -56.3 -64.9 -72.3 -78.7 -84.1 -87.9 -88.6 -88.2
+ -87.6 -86.9 -86.3 -85.6 -85. ] ref [  -4.5  -20.6 -100.  -100.  -100.  -100.  -100.  -100.  -100.  -100.
  -100.  -100.  -100.  -100.  -100.  -100.  -100. ]
-  levels.wav: residual 30.1 dB under the reference render (no plugin of ours: 54.4)
-  attrel.wav: residual -0.8 dB under the reference render (no plugin of ours: 5.5)
-  bursts.wav: residual -0.7 dB under the reference render (no plugin of ours: -4.7)
-  drums.wav: residual -10.8 dB under the reference render (no plugin of ours: -10.7)
+  levels.wav: residual -18.5 dB under the reference render (no plugin of ours: 54.4)
+  attrel.wav: residual -20.4 dB under the reference render (no plugin of ours: 5.5)
+  bursts.wav: residual -21.3 dB under the reference render (no plugin of ours: -4.7)
+  drums.wav: residual -11.0 dB under the reference render (no plugin of ours: -10.7)

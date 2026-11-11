@@ -26,7 +26,7 @@ namespace maxdsp
     }
     void CompModel::reset()
     {
-        ms = grF = grS = longGr = 0; dc[0] = dc[1] = dcIn[0] = dcIn[1] = 0;
+        ms = grF = grS = longGr = memMs = memGr = 0; dc[0] = dc[1] = dcIn[0] = dcIn[1] = 0;
         // the filters' memory too (after a loud low tone, reset() used to leave its ringing: -40 dBFS out of silence)
         for (auto* f : { &hp, &lowSh, &highSh }) for (int c = 0; c < 2; ++c) { f->z1[c] = 0; f->z2[c] = 0; }
     }
@@ -66,13 +66,15 @@ namespace maxdsp
         const int nc = std::min (2, numChannels);
         // a sample that is not a number counts as silence, and a state that went bad is cleared (it never stays stuck)
         for (int c = 0; c < nc; ++c) if (ch[c] != nullptr) for (int i = 0; i < numSamples; ++i) if (! std::isfinite (ch[c][i])) ch[c][i] = 0.0f;
-        if (! std::isfinite (ms) || ! std::isfinite (grF) || ! std::isfinite (grS) || ! std::isfinite (longGr)) reset();
+        if (! std::isfinite (ms) || ! std::isfinite (grF) || ! std::isfinite (grS) || ! std::isfinite (longGr) || ! std::isfinite (memGr) || ! std::isfinite (memMs)) reset();
         auto coef = [&] (double msT) { return 1.0 - std::exp (-1.0 / (std::max (0.02, msT) * 0.001 * sr)); };
         const double aF = coef (p.attackMs), rF = coef (p.releaseMs);
         const bool slow = p.slowAttackMs > 0 && p.slowReleaseMs > 0;
         const double aS = slow ? coef (p.slowAttackMs) : 0, rS = slow ? coef (p.slowReleaseMs) : 0;
         const double rmsK = p.rmsMs > 0 ? coef (p.rmsMs) : 1.0, longK = coef (1500.0);
         const double inG = std::pow (10.0, p.inputDb / 20.0), outG = std::pow (10.0, (p.makeupDb + p.outputDb) / 20.0), mix = std::clamp (p.mix, 0.0, 1.0);
+        const bool mem = p.memAmount > 0;
+        const double memRmsK = coef (50.0), memA = coef (p.memAttackMs), memR = coef (p.memReleaseMs);
         double gr = 0;
         for (int i = 0; i < numSamples; ++i)
         {
@@ -87,6 +89,13 @@ namespace maxdsp
             grF += (g - grF) * (g > grF ? aF : rel);
             if (slow) grS += (g - grS) * (g > grS ? aS : rS);
             gr = slow ? std::max (grF, grS) : grF;
+            if (mem)
+            {   // long memory: rms over 50 ms -> a reduction that follows it over seconds, added to the fast / slow stages
+                memMs += (det * det - memMs) * memRmsK;
+                const double t = std::clamp ((10.0 * std::log10 (memMs * 2.0 + 1e-24) - p.memThresholdDb) * p.memAmount, 0.0, std::max (0.0, p.memMaxDb));
+                memGr += (t - memGr) * (t > memGr ? memA : memR);
+                gr += memGr;
+            }
             const double gain = std::pow (10.0, -gr / 20.0);
             const double drive = std::min (1.0, 0.25 + gr / std::max (0.5, p.colourGrDb));
             const double a2 = p.h2 * 0.12 * drive, a3 = p.h3 * 0.08 * drive;

@@ -34,6 +34,10 @@ p = np.array([-36, 4, 20, 2, 1, 0, 500, 0.5, 10, 0, 0, 0.0]) if len(sys.argv) < 
 lo = np.array([-90, 1, 0, 0, 0.01, 0, 0.5, 0, 0.05, 0, 0, -6]); hi = np.array([0, 100, 100, 20, 300, 500, 5000, 1, 500, 5000, 22000, 6])
 step = np.array([1, 0.3, 1, 0.5, 0.3, 5, 20, 0.1, 2, 10, 500, 0.05])
 logp = np.array([False, True, False, False, True, False, True, False, True, False, False, False])   # stepped in log
+if len(p) == 17:   # (2026-11-12) sidechain order (2 / 4) and the transient detector: scOrder transWeight transOffset transFastMs transSlowMs
+    names_p += "scOrder transWeight transOffset transFastMs transSlowMs".split()
+    lo = np.r_[lo, [2, 0, -40, 0.05, 1]]; hi = np.r_[hi, [4, 1, 40, 50, 2000]]; step = np.r_[step, [0, 0.05, 1, 0.2, 10]]
+    logp = np.r_[logp, [False, False, False, True, True]]
 rng = np.random.default_rng(int(sys.argv[2])); iters = int(sys.argv[3])
 bc = cost(p); print("start", round(bc, 2))
 for it in range(iters):

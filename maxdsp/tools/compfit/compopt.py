@@ -33,6 +33,9 @@ names_p="inputDb thr ratio knee atk rel slowA slowR progRel rmsMs scHz h2 h3 col
 p=np.array([0,-20,4,6,5,150,0,0,0,0,0,0.3,0.1,10,0,0,0.0]) if len(sys.argv)<5 else np.array([float(a) for a in sys.argv[4].split(',')])
 lo=np.array([-30,-60,1,0,0.05,5,0,0,0,0,0,0,0,1,-6,-6,-20]); hi=np.array([30,0,30,30,100,2000,400,5000,1,50,300,3,3,30,6,6,30])
 step=np.array([2,2,0.5,2,1,20,10,100,0.1,2,10,0.1,0.1,1,0.3,0.3,1])
+if len(p)==22:   # (299) with the long-memory stage: memAmount memThr memAtk memRel memMax
+    names_p+="memAmount memThr memAtk memRel memMax".split()
+    lo=np.r_[lo,[0,-60,100,100,0]]; hi=np.r_[hi,[2,0,20000,20000,12]]; step=np.r_[step,[0.05,1.5,300,300,0.3]]
 rng=np.random.default_rng(int(sys.argv[2])); iters=int(sys.argv[3])
 bc=cost(p); print("start",round(bc,2))
 for it in range(iters):

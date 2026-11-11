@@ -42,3 +42,23 @@ TEST_CASE ("GateModel silence in, silence out; bad samples do not stick")
     float* ch[2] = { l.data(), r.data() }; g.process (ch, 2, 1024);
     for (float v : l) CHECK (v == 0.0f);
 }
+
+TEST_CASE ("GateModel transient detector: a steady loud tone stays shut, a hit opens it (the drum gate)")
+{
+    GateModel::Params p; p.rangeDb = 100; p.ratio = 13; p.thresholdDb = -28; p.transWeight = 1.0; p.transOffsetDb = 16; p.transFastMs = 3.4; p.transSlowMs = 160;
+    CHECK (gainAt (p, -12) < -40.0);                     // steady 1 kHz: nothing stands out -> shut
+    GateModel g; g.prepare (48000); g.set (p); g.reset();
+    std::vector<float> l (9600, 0.0f), r (9600, 0.0f);
+    for (int i = 4800; i < 9600; ++i) l[(size_t) i] = r[(size_t) i] = (float) (0.5 * std::sin (2 * pi * 200 * i / 48000.0));
+    float* ch[2] = { l.data(), r.data() }; g.process (ch, 2, 9600);
+    double s = 0; for (int i = 4900; i < 5300; ++i) s = std::max (s, (double) std::abs (l[(size_t) i]));
+    CHECK (s > 0.25);                                     // the hit's start comes through
+}
+
+TEST_CASE ("GateModel 4th-order sidechain filter is steeper than 2nd order")
+{
+    GateModel::Params p; p.scHpHz = 2000; p.kneeDb = 0;
+    const double g2 = gainAt (p, -30);                    // 1 kHz tone, HP at 2 kHz: the detector sees less -> more reduction
+    p.scOrder = 4; const double g4 = gainAt (p, -30);
+    CHECK (g4 < g2);
+}

@@ -26,6 +26,10 @@ namespace maxdsp
             double lowShelfDb = 0.0, highShelfDb = 0.0;           // tone tilt (at 100 Hz / 8 kHz)
             double makeupDb = 0.0, outputDb = 0.0, mix = 1.0;
             double inputDb = 0.0;                                 // into the whole unit (the 1176-type "input")
+            // (299) long memory: a slow extra reduction that grows over seconds while the rms level stays above memThresholdDb
+            // (measured on the rack's FG-116 Modern / Vintage: -0.3 dB -> -1.8 dB over 6 s of a steady vocal). 0 = off
+            double memAmount = 0.0;                               // dB of reduction per dB above memThresholdDb
+            double memThresholdDb = -30.0, memAttackMs = 3000.0, memReleaseMs = 3000.0, memMaxDb = 6.0;
         };
 
         // fitted by a null test to Plugin Lab renders of each reference at its default (vocal, 1 kHz level steps,
@@ -65,7 +69,7 @@ namespace maxdsp
         Params p;
         double sr = 48000.0;
         Bq hp, lowSh, highSh;
-        double ms = 0, grF = 0, grS = 0, longGr = 0, dc[2] {}, dcIn[2] {};
+        double ms = 0, grF = 0, grS = 0, longGr = 0, dc[2] {}, dcIn[2] {}, memMs = 0, memGr = 0;
         void design();
     };
 }

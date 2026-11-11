@@ -4,6 +4,7 @@
 //   gr = min (range, (threshold - level) * (ratio - 1))   with a soft knee,
 // the gain then opens with the attack time and closes, after a hold, with the release - in dB per ms (linear in dB),
 // exponential, or a mix of the two (the release slope). Sidechain high-pass / low-pass (2nd order) shape the detector.
+// (2026-11-12) sidechain filters of order 4, and a transient detector for the drum gate.
 // Standard C++ only.
 #include <atomic>
 
@@ -20,6 +21,10 @@ namespace maxdsp
             double detFallMs = 10.0;      // the peak detector's fall time
             double scHpHz = 0.0, scLpHz = 0.0;   // 0 = off
             double gainDb = 0.0;
+            int scOrder = 2;              // 2 or 4 (Butterworth): the sidechain filters' slope
+            // transient detector (the drum gate): the level the curve sees is mixed with how far a fast envelope stands
+            // above a slow one - transWeight 1 = only transients open the gate (a steady tone stays shut, as measured)
+            double transWeight = 0.0, transOffsetDb = 0.0, transFastMs = 1.0, transSlowMs = 50.0;
         };
         void prepare (double sampleRate);
         void set (const Params& p);
@@ -33,7 +38,8 @@ namespace maxdsp
                     double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };
         Params p;
         double sr = 48000.0, det = 0, gr = 0, holdLeft = 0;
-        Bq hp, lp;
+        Bq hp, lp, hp2, lp2;
+        double envF = 0, envS = 0;
         void design();
     };
 }
