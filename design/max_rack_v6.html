@@ -1,0 +1,141 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #2a2b30; font-family: Inter, sans-serif; padding: 40px; display: flex; flex-wrap: wrap; gap: 40px; width: 1960px; }
+  h1 { width: 100%; color: #fff; font-size: 20px; font-weight: 800; }
+  .lead { width: 100%; color: #b8b9c2; font-size: 12.5px; margin-top: -30px; line-height: 1.5; }
+  .cap { font-size: 12px; color: #ddd; margin: 0 0 10px 4px; font-weight: 600; }
+  .win { width: 1200px; height: 900px; border-radius: 12px; overflow: hidden; position: relative; box-shadow: 0 30px 60px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06); }
+  .bar { height: 34px; background: #16171b; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid #0a0a0c; color: #c9cad0; font-size: 11px; }
+  .lamp { width: 9px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ff8c95, #ff1a2e 55%, #8a0010); box-shadow: 0 0 8px #ff1a2e; }
+  .preset { background: #202127; border-radius: 4px; padding: 5px 10px; width: 210px; display: flex; justify-content: space-between; }
+  .ab { display: flex; gap: 3px; } .ab span { padding: 4px 7px; border-radius: 3px; background: #202127; font-weight: 700; } .ab .on { background: #34353d; color: #fff; }
+  .dim { color: #85868e; } .sp { flex: 1; }
+  .bypass { padding: 4px 9px; border-radius: 3px; background: #202127; font-weight: 700; font-size: 10px; letter-spacing: 1px; }
+  .top { position: absolute; left: 0; right: 0; top: 34px; bottom: 0; overflow: hidden; background: radial-gradient(120% 120% at 50% 115%, #1b2350 0%, #0b0f22 45%, #05060c 100%); }
+  .halo { position: absolute; left: 50%; bottom: -260px; width: 900px; height: 420px; transform: translateX(-50%); background: radial-gradient(closest-side, rgba(70,90,255,.32), transparent 70%); filter: blur(6px); }
+  .title { position: absolute; top: 16px; width: 100%; text-align: center; color: #f2f4ff; font-weight: 300; letter-spacing: 11px; font-size: 15px; }
+  .sub { position: absolute; top: 37px; width: 100%; text-align: center; color: #7f88b4; letter-spacing: 4px; font-size: 8px; font-weight: 500; }
+  .io { position: absolute; top: 64px; width: 36px; height: 760px; display: flex; gap: 4px; justify-content: center; }
+  .io i { width: 6px; height: 100%; border-radius: 3px; background: rgba(160,175,235,.1); position: relative; overflow: hidden; }
+  .io i::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: var(--h); background: linear-gradient(to top, #00e5c3, #2f8bff 70%, #ff2a3d); box-shadow: 0 0 8px #2f8bff; }
+  .iol { position: absolute; top: 830px; width: 36px; text-align: center; font-size: 7.5px; letter-spacing: 2.5px; color: #5d6690; }
+  .hint { position: absolute; bottom: 10px; width: 100%; text-align: center; font-size: 7.5px; letter-spacing: 2.5px; color: #4a5280; }
+  .strip { position: absolute; top: 64px; width: 132px; height: 760px; border-radius: 12px; border: 1px solid #262c55; background: linear-gradient(180deg, rgba(22,28,64,.78), rgba(8,11,28,.82)); color: #c9cff0; overflow: hidden; }
+  .strip::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--c); box-shadow: 0 0 10px var(--c); }
+  .strip .l { position: absolute; left: 8px; top: 9px; font-size: 14px; font-weight: 300; color: #8b93bd; }
+  .strip .cat { position: absolute; right: 8px; top: 13px; font-size: 6.3px; letter-spacing: 1.3px; font-weight: 800; color: var(--c); }
+  .strip .nm { position: absolute; left: 8px; right: 8px; top: 31px; font-size: 11px; font-weight: 600; color: #f2f4ff; line-height: 1.15; }
+  .strip .nm em { font-style: normal; color: #5d6690; font-size: 8px; margin-left: 3px; }
+  .strip .ft { position: absolute; left: 8px; right: 8px; bottom: 9px; display: flex; gap: 5px; align-items: center; }
+  .strip .vm { position: absolute; left: 8px; right: 8px; bottom: 40px; display: flex; flex-direction: column; gap: 2px; }
+  .strip .vm i { height: 3px; border-radius: 2px; background: rgba(160,175,235,.12); position: relative; overflow: hidden; }
+  .strip .vm i::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: var(--w); background: linear-gradient(90deg, #00e5c3, #2f8bff 75%, #ff2a3d); }
+  .strip.sel { border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 0 26px color-mix(in srgb, var(--c) 50%, transparent); }
+  .strip.off { opacity: .42; }
+  .strip.empty { border-style: dashed; background: rgba(8,11,28,.35); } .strip.empty::before { display: none; }
+  .strip.empty .plus { position: absolute; left: 0; right: 0; top: 330px; text-align: center; font-size: 34px; font-weight: 200; color: #3c4470; }
+  .strip.empty .add { position: absolute; left: 0; right: 0; top: 380px; text-align: center; font-size: 7px; letter-spacing: 2px; color: #3c4470; }
+  .strip.empty.target { border-color: #2f8bff; box-shadow: 0 0 18px rgba(47,139,255,.45); } .strip.empty.target .plus, .strip.empty.target .add { color: #8fb8ff; }
+  .pw { width: 20px; height: 20px; border-radius: 50%; border: 1px solid #2a3058; display: flex; align-items: center; justify-content: center; font-size: 9.5px; color: #555d86; }
+  .pw.on { color: #fff; border-color: var(--c); box-shadow: 0 0 8px var(--c); background: color-mix(in srgb, var(--c) 35%, transparent); }
+  .so { width: 20px; height: 20px; border-radius: 5px; border: 1px solid #2a3058; font-size: 8.5px; font-weight: 800; color: #555d86; display: flex; align-items: center; justify-content: center; }
+  .so.on { color: #fff; background: #8a5cff; border-color: #8a5cff; box-shadow: 0 0 8px #8a5cff; }
+  .grab { margin-left: auto; color: #3c4470; font-size: 11px; letter-spacing: -2px; }
+  .knob { position: absolute; border-radius: 50%; background: radial-gradient(circle at 38% 30%, #ffffff 0%, #eef1f9 45%, #c9cfe2 100%); box-shadow: 0 6px 12px rgba(0,0,0,.45), inset 0 -4px 8px rgba(120,130,180,.25), inset 0 2px 2px #fff; }
+  .knob b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #4b5170; font-weight: 300; }
+  .ring { position: absolute; border-radius: 50%; }
+  .kl { position: absolute; text-align: center; font-size: 7.2px; letter-spacing: 1.5px; color: #7f88b4; font-weight: 600; white-space: nowrap; }
+  .kv2 { position: absolute; width: 60px; text-align: center; font-size: 9px; color: #dfe3ff; font-weight: 400; }
+  .gp { position: absolute; display: flex; flex-wrap: wrap; gap: 3px; justify-content: center; }
+  .gp span { min-width: 24px; text-align: center; padding: 3px 4px; border-radius: 8px; font-size: 7px; font-weight: 700; letter-spacing: .8px; color: #7c84ad; border: 1px solid #2a3058; }
+  .gp .on { color: #fff; border-color: var(--c); background: color-mix(in srgb, var(--c) 32%, transparent); box-shadow: 0 0 9px color-mix(in srgb, var(--c) 55%, transparent); }
+  .grm { position: absolute; height: 26px; border-radius: 6px; background: rgba(3,5,14,.6); border: 1px solid rgba(120,140,220,.12); }
+  .sec { position: absolute; left: 10px; right: 10px; height: 1px; background: linear-gradient(90deg, transparent, rgba(120,140,220,.22), transparent); }
+  .pick { position: absolute; left: 470px; top: 250px; width: 560px; border-radius: 12px; background: rgba(12,16,38,.97); border: 1px solid #2f3a74; box-shadow: 0 24px 50px rgba(0,0,0,.6), 0 0 30px rgba(47,139,255,.25); padding: 12px 14px 14px; z-index: 5; color: #c9cff0; }
+  .pick .hd { font-size: 8px; letter-spacing: 3px; color: #7f88b4; margin-bottom: 8px; display: flex; justify-content: space-between; }
+  .pick .srch { border: 1px solid #2a3058; border-radius: 7px; padding: 6px 9px; font-size: 10px; color: #5d6690; margin-bottom: 10px; }
+  .pick .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 14px; }
+  .pick .col h4 { font-size: 7.5px; letter-spacing: 2.5px; color: var(--c); margin-bottom: 4px; }
+  .pick .col div { font-size: 10.5px; padding: 3px 6px; border-radius: 5px; display: flex; justify-content: space-between; } .pick .col div em { font-style: normal; font-size: 8px; color: #4f5785; }
+  .pick .col div.hi { background: color-mix(in srgb, var(--c) 30%, transparent); color: #fff; } .pick .col div.hi em { color: #ffd0e0; }
+  .note { width: 1840px; background: #fff; color: #141418; border-radius: 10px; padding: 10px 12px; font-size: 11.5px; line-height: 1.45; font-weight: 600; } .note b { color: #e0249f; }
+</style></head><body>
+<h1>Max Rack - v6: wider slots, finer knobs (mockup)</h1>
+<div class="lead">No lower panel any more: the rack fills the whole window 1200 x 900. Each of the eight slots is a full-height strip with that module's own controls - swap the module and the strip's controls change with it, as in the reference rack. Family colour on top, power / solo / grip and the slot's in/out meter at the bottom. Names and looks are our own.</div>
+<div><div class="cap">The chain: Console Channel, Comp FET, EQ Desk, Colour Velvet (off), Gate Drums, Comp Opto Tube, EQ Air, empty</div><div class="win" id="w1"></div></div>
+<div><div class="cap">Swapping a module: the picker on the empty slot H</div><div class="win" id="w2"></div></div>
+<div class="note"><b>1</b> The window is the rack, 1200 x 900: eight strips 132 x 760 in signal order, IN and OUT meters at the ends. <b>2</b> A strip: slot letter, family (colour stripe and name), the module's name with its swap arrow, then all of the module's controls - pearl knobs with the value inside and the coloured ring, switches as small lit pills, a gain-reduction bar for compressors and gates - and at the bottom the slot's in/out meter, POWER, SOLO and the grip to drag it. <b>3</b> Clicking the name (▾) opens the picker: the module in that strip is swapped and the strip shows the new module's controls. An empty slot shows "+ ADD MODULE". A switched-off slot dims.</div>
+<script>
+const FAM = { CONSOLE: '#2f8bff', EQ: '#00e5c3', COMP: '#ff2d7a', GATE: '#8a5cff', COLOUR: '#ff6a2b', UTILITY: '#9aa1c0' };
+const FAM2 = { CONSOLE: '#00c8ff', EQ: '#2f8bff', COMP: '#ff6a2b', GATE: '#ff2d7a', COLOUR: '#ff2d7a', UTILITY: '#c9cff0' };
+// k: knob [name, value, fraction, big?, bipolar?]  K2: up to two small knobs  p: pills [name, options, on]  g: GR bar  s: separator
+const MOD = {
+  'Console Channel': { f: 'CONSOLE', c: [['p', 'TYPE', ['STEEL', 'IRON', 'COPPER', 'GLASS', 'TUBE', 'PURE'], 0], ['s'], ['k', 'DRIVE', '6.0', .33, 1], ['s'], ['K2', ['INPUT', '0.0', .5, 0, 1], ['OUTPUT', '0.0', .5, 0, 1]], ['p', 'I/O LINK', ['ON', 'OFF'], 0], ['p', 'NOISE', ['ON', 'OFF'], 0], ['s'], ['p', 'GROUP', ['—', '1', '2', '3', '4', '5', '6', '7', '8'], 0], ['p', 'GROUP BYP', ['OFF', 'ON'], 0], ['p', 'GROUP I/O', ['ON', 'OFF'], 0]] },
+  'Comp FET': { f: 'COMP', c: [['g', '−4.2'], ['k', 'INPUT', '24', .58, 1], ['k', 'OUTPUT', '21', .5, 1], ['s'], ['K2', ['ATTACK', '3', .3], ['RELEASE', '7', .62]], ['p', 'RATIO', ['4', '8', '12', '20', 'ALL'], 0], ['s'], ['p', 'COMP', ['IN', 'OUT'], 0], ['p', 'NOISE RED.', ['ON', 'OFF'], 1], ['k', 'MIX', '100', 1]] },
+  'EQ Desk': { f: 'EQ', c: [['K2', ['HF', '+1.5', .55, 0, 1], ['FREQ', '7.5k', .5]], ['p', '', ['BELL', 'SHELF'], 1], ['s'], ['K2', ['HMF', '+3.0', .62, 0, 1], ['FREQ', '3.0k', .52], ['Q', '1.5', .5]], ['s'], ['K2', ['LMF', '−1.5', .44, 0, 1], ['FREQ', '1.15k', .5], ['Q', '1.5', .5]], ['s'], ['K2', ['LF', '+2.0', .58, 0, 1], ['FREQ', '240', .5]], ['p', '', ['BELL', 'SHELF'], 1], ['s'], ['k', 'HPF', 'OUT', 0]] },
+  'Colour Velvet': { f: 'COLOUR', c: [['k', 'SATURATION', '4.0', .4, 1], ['s'], ['p', 'MODE', ['A', 'B'], 0], ['p', 'COLOUR', ['WARM', 'BRIGHT'], 0], ['s'], ['k', 'HPF', '30', .1], ['K2', ['OUTPUT', '0.0', .5, 0, 1], ['MIX', '100', 1]]] },
+  'Gate Drums': { f: 'GATE', c: [['g', 'OPEN'], ['k', 'THRESHOLD', '−32', .4, 1], ['K2', ['RANGE', '−40', .5], ['RELEASE', '120', .45]], ['p', 'ATTACK', ['FAST', 'MED', 'SLOW'], 0], ['p', 'REL SLOPE', ['LIN', 'LOG', 'EXP'], 1], ['s'], ['K2', ['DET HP', '80', .3], ['DET LP', '8k', .7], ['TRANS.', '50', .5]], ['s'], ['p', 'DEBLEED', ['ON', 'OFF'], 0], ['K2', ['DB REL', '60', .4], ['DYN HP', '20', 0], ['DYN LP', '20k', 1]]] },
+  'Comp Opto Tube': { f: 'COMP', c: [['g', '−3.1'], ['k', 'PEAK RED.', '42', .42, 1], ['k', 'GAIN', '48', .48, 1], ['s'], ['p', 'MODE', ['COMP', 'LIMIT'], 0], ['k', 'HF FILTER', '0', 0], ['p', 'LINK', ['ON', 'OFF'], 0], ['s'], ['k', 'MIX', '100', 1]] },
+  'EQ Air': { f: 'EQ', c: [['p', 'AIR', ['ON', 'OFF'], 0], ['k', 'AIR GAIN', '+2.5', .62, 1], ['s'], ['p', 'HI CUT', ['ON', 'OFF'], 1], ['K2', ['FREQ', '20k', 1], ['Q', '0.7', .4]], ['p', 'SLOPE', ['6', '12', '18', '24', '48'], 1]] },
+};
+const CHAIN = ['Console Channel', 'Comp FET', 'EQ Desk', 'Colour Velvet', 'Gate Drums', 'Comp Opto Tube', 'EQ Air', null];
+let KID = 0;
+function knob(d, x, y, r, f, t, c, c2, bi) {
+  const id = 'k' + (KID++), R = r + 7, S = 2 * R + 8, o = S / 2, NS = 'http://www.w3.org/2000/svg';
+  const pt = (a, rr) => [o + rr * Math.sin(a * Math.PI / 180), o - rr * Math.cos(a * Math.PI / 180)];
+  const arc = (a0, a1, rr) => { const [x0, y0] = pt(a0, rr), [x1, y1] = pt(a1, rr); return `M ${x0} ${y0} A ${rr} ${rr} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
+  const av = -135 + 270 * f, a0 = bi ? Math.min(0, av) : -135, a1 = bi ? Math.max(0, av) : av;
+  let h = `<defs><radialGradient id="pb${id}" cx=".38" cy=".3" r=".75"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef1f9"/><stop offset="1" stop-color="#cdd3e6"/></radialGradient>
+    <linearGradient id="va${id}" x1="0" x2="1" y1="1" y2="0"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c2}"/></linearGradient>
+    <filter id="gw${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="sh${id}" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="${r > 24 ? 5 : 3}" stdDeviation="${r > 24 ? 4 : 2.5}" flood-color="#000" flood-opacity=".55"/></filter></defs>`;
+  for (let i = 0; i <= 10; ++i) { const [tx, ty] = pt(-135 + 27 * i, R + 3.2); h += `<circle cx="${tx}" cy="${ty}" r="${i % 5 ? .7 : 1.1}" fill="${(-135 + 27 * i >= a0 - .1 && -135 + 27 * i <= a1 + .1) ? c2 : 'rgba(160,175,235,.35)'}"/>`; }
+  h += `<path d="${arc(-135, 135, R - 1.5)}" fill="none" stroke="rgba(160,175,235,.13)" stroke-width="2.6" stroke-linecap="round"/>`;
+  if (a1 - a0 > .5) h += `<path d="${arc(a0, a1, R - 1.5)}" fill="none" stroke="url(#va${id})" stroke-width="2.6" stroke-linecap="round" filter="url(#gw${id})"/>`;
+  h += `<circle cx="${o}" cy="${o}" r="${r}" fill="url(#pb${id})" filter="url(#sh${id})"/>`;
+  h += `<circle cx="${o}" cy="${o}" r="${r - 0.6}" fill="none" stroke="rgba(255,255,255,.9)" stroke-width="1"/>`;
+  h += `<circle cx="${o}" cy="${o}" r="${r * .78}" fill="none" stroke="rgba(120,130,180,.14)" stroke-width="1"/>`;
+  const [px, py] = pt(av, r * .62); h += `<circle cx="${px}" cy="${py}" r="${r > 24 ? 2.6 : 1.9}" fill="${c}" filter="url(#gw${id})"/>`;
+  if (r > 24) h += `<text x="${o}" y="${o + 5}" text-anchor="middle" font-family="Inter" font-weight="300" font-size="${r > 30 ? 17 : 14}" fill="#4b5170">${t}</text>`;
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('width', S); svg.setAttribute('height', S); svg.style.cssText = `position:absolute;left:${x - o}px;top:${y - o}px;overflow:visible`; svg.innerHTML = h; d.appendChild(svg);
+  if (r <= 24) d.insertAdjacentHTML('beforeend', `<div class="kv2" style="left:${x - 30}px;top:${y + R + 4}px">${t}</div>`);
+}
+function label(d, x, y, t) { d.insertAdjacentHTML('beforeend', `<div class="kl" style="left:${x - 60}px;width:120px;top:${y}px">${t}</div>`); }
+function strip(w, i, name, sel, off, solo, target) {
+  const L = 'ABCDEFGH'[i], x = 44 + i * 140, d = document.createElement('div'); d.style.left = x + 'px';
+  if (!name) { d.className = 'strip empty' + (target ? ' target' : ''); d.innerHTML = `<span class="l">${L}</span><div class="plus">+</div><div class="add">ADD MODULE</div>`; w.appendChild(d); return; }
+  const M = MOD[name], c = FAM[M.f], c2 = FAM2[M.f];
+  d.className = 'strip' + (sel ? ' sel' : '') + (off ? ' off' : ''); d.style.setProperty('--c', c);
+  d.innerHTML = `<span class="l">${L}</span><span class="cat">${M.f}</span><div class="nm">${name}<em>▾</em></div>`; w.appendChild(d);
+  let y = name.length > 12 ? 74 : 62;
+  M.c.forEach(it => {
+    if (it[0] === 's') { d.insertAdjacentHTML('beforeend', `<div class="sec" style="top:${y + 2}px"></div>`); y += 10; return; }
+    if (it[0] === 'g') { d.insertAdjacentHTML('beforeend', `<div class="kl" style="left:8px;top:${y}px">${it[1] === 'OPEN' ? 'GATE' : 'GR dB'}</div><div class="grm" style="left:8px;right:8px;top:${y + 11}px"><svg width="114" height="26">${[...Array(16)].map((_, j) => `<rect x="${5 + j * 6.7}" y="7" width="4" height="12" rx="1" fill="${(it[1] === 'OPEN' ? j < 12 : j >= 11) ? c : 'rgba(160,175,235,.14)'}"/>`).join('')}</svg></div><div class="kl" style="right:8px;top:${y}px;color:#f2f4ff">${it[1]}</div>`); y += 46; return; }
+    if (it[0] === 'k') { const r = it[4] ? 34 : 26; knob(d, 66, y + r + 10, r, it[3], it[2], c, c2, it[5]); label(d, 66, y + 2 * r + 20, it[1]); y += 2 * r + 34; return; }
+    if (it[0] === 'K2') { const ks = it.slice(1), r = ks.length > 2 ? 14 : 17; ks.forEach((k, j) => { const cx = ks.length === 1 ? 66 : (ks.length === 2 ? 34 + j * 64 : 23 + j * 43); knob(d, cx, y + r + 9, r, k[2], k[1], c, c2, k[4]); label(d, cx, y + 2 * r + 30, k[0]); }); y += 2 * r + 42; return; }
+    if (it[0] === 'p') { if (it[1]) d.insertAdjacentHTML('beforeend', `<div class="kl" style="left:6px;width:120px;top:${y}px">${it[1]}</div>`);
+      const g = document.createElement('div'); g.className = 'gp'; g.style.left = '5px'; g.style.right = '5px'; g.style.top = (y + (it[1] ? 11 : 0)) + 'px';
+      it[2].forEach((o, j) => { const s = document.createElement('span'); s.textContent = o; if (j === it[3]) s.className = 'on'; if (it[2].length > 6) { s.style.minWidth = '16px'; s.style.padding = '3px 2px'; } g.appendChild(s); }); d.appendChild(g);
+      y += (it[1] ? 11 : 0) + g.offsetHeight + 10; return; }
+  });
+  d.insertAdjacentHTML('beforeend', `<div class="vm"><i style="--w:${off ? 0 : 62}%"></i><i style="--w:${off ? 0 : 58}%"></i></div><div class="ft"><span class="pw ${off ? '' : 'on'}">⏻</span><span class="so ${solo ? 'on' : ''}">S</span><span class="grab">⋮⋮</span></div>`);
+}
+function rack(id, sel, target) {
+  const w = document.getElementById(id);
+  w.innerHTML = `<div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>Vocal Chain</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span><span class="sp"></span><span class="bypass">BYPASS</span></div>
+    <div class="top" id="${id}t"><div class="halo"></div><div class="title">M A X &nbsp; R A C K</div><div class="sub">8 SLOTS · SIGNAL FLOWS LEFT TO RIGHT</div>
+    <div class="io" style="left:6px"><i style="--h:62%"></i><i style="--h:58%"></i></div><div class="iol" style="left:6px">IN</div>
+    <div class="io" style="right:6px"><i style="--h:66%"></i><i style="--h:64%"></i></div><div class="iol" style="right:6px">OUT</div>
+    <div class="hint">DRAG A SLOT TO MOVE IT · CLICK THE NAME ▾ TO SWAP THE MODULE</div></div>`;
+  const t = document.getElementById(id + 't');
+  CHAIN.forEach((n, i) => strip(t, i, n, i === sel, i === 3, i === 6, i === target));
+}
+rack('w1', 1, -1); rack('w2', -1, 7);
+{ const M = { CONSOLE: [['Console Channel', 9], ['Console Bus', 9]], EQ: [['EQ Desk', 13], ['EQ Four', 15], ['EQ Line', 10], ['EQ Op', 13], ['EQ Lift', 7], ['EQ Air', 6], ['EQ Ground', 6]],
+              COMP: [['Comp FET', 8], ['Comp FET Modern', 9], ['Comp FET Vintage', 9], ['Comp Opto', 8], ['Comp Opto Tube', 6], ['Comp VCA', 8], ['Comp Crush', 11], ['Comp Punch', 8], ['Comp Vari', 7]],
+              GATE: [['Gate', 9], ['Gate Drums', 12]], COLOUR: [['Colour Velvet', 6], ['Colour Iron', 6], ['Colour Glass', 6], ['Drive', 4], ['Shine', 2]], UTILITY: [['Trim', 2]] };
+  document.getElementById('w2t').insertAdjacentHTML('beforeend', `<div class="pick">` + `<div class="hd"><span>SLOT H · CHOOSE A MODULE</span><span>26 MODULES · ESC TO CLOSE</span></div><div class="srch">⌕ &nbsp;search modules</div><div class="cols">` +
+    Object.entries(M).map(([f, l]) => `<div class="col" style="--c:${FAM[f]}"><h4>${f}</h4>${l.map(([n, k]) => `<div class="${n === 'Comp VCA' ? 'hi' : ''}">${n}<em>${k}</em></div>`).join('')}</div>`).join('') + '</div></div>'); }
+</script></body></html>
