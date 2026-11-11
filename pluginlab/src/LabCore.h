@@ -7,7 +7,7 @@ namespace lab
 {
 using namespace juce;
 
-inline String appVersion() { return "1.4"; }
+inline String appVersion() { return "1.4.1"; }
 
 //==============================================================================
 // what to collect (the cards and the three selectors of the window)

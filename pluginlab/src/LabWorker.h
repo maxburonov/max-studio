@@ -1021,7 +1021,7 @@ inline int measure (const File& jobFile)
                             {
                                 const auto code = (uint32) slateEntry (*pv, "Slot" + String (sl) + "Module").getLargeIntValue();
                                 const auto name = slateEntry (*pv, "Slot" + String (sl) + "ModuleName");
-                                if (code != 0 && name.isNotEmpty()) modules[fourccText (code)] = name;
+                                if (code != 0 && name.isNotEmpty()) modules[fourccText (code)] = name.replaceCharacters ("\r\n\t", "   ").trim().replace ("  ", " ");
                             }
                 }
                 else if (client.length() > 4 && fp.file.getFullPathName().contains ("Modules"))
@@ -1089,6 +1089,16 @@ inline int measure (const File& jobFile)
         }
         inst->setStateInformation (before.getData(), (int) before.getSize());
         settledValues (*inst);
+        // (1.4.1) the default chain's own control sweeps are left out: its slots' parameters have no names when the
+        // plan is made (A-01 ..), switches were stepped 9 times and the slots' unused parameters swept too - and each
+        // module is now measured alone, without the other five colouring it
+        if (std::any_of (settings.begin(), settings.end(), [] (auto& x) { return x.kind == Setting::kModule; }))
+        {
+            const auto n0 = settings.size();
+            settings.erase (std::remove_if (settings.begin(), settings.end(), [] (auto& x) { return (x.kind == Setting::kParam || x.kind == Setting::kDriven) && x.param >= 0; }),
+                            settings.end());
+            moduleReport.add ("(the default chain's own control sweeps left out: " + String ((int) (n0 - settings.size())) + " settings)");
+        }
         dir.getChildFile ("modules measured.txt").replaceWithText (desc.name + ": each module alone in slot A, at its defaults and every control across its range\n"
                                                                    + moduleReport.joinIntoString ("\n"));
     }
