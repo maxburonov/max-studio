@@ -2,10 +2,11 @@
 import numpy as np, subprocess, sys
 from scipy.io import wavfile
 from scipy.signal import fftconvolve
-P="/mnt/user-data/uploads/Max Studio/Plugin Lab/"
+import os
+P=os.environ.get("LABP","/mnt/user-data/uploads/Max Studio/Plugin Lab/")
 def rd(f): sr,x=wavfile.read(P+f); return sr,x.astype(np.float32)
 def db(a): return 10*np.log10(np.mean(np.asarray(a,dtype=np.float64)**2)+1e-20)
-ref=sys.argv[1]; names=["voice.wav","levels.wav","attrel.wav","sweep.wav"]
+ref=sys.argv[1]; names=[n for n in ["voice.wav","levels.wav","attrel.wav","sweep.wav"] if os.path.exists(P+ref+"/"+n)]
 data=[]
 for n in names:
     sr,x=rd("_signals/"+n); _,d=rd(ref+"/"+n)

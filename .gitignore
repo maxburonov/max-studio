@@ -6,3 +6,4 @@ build-*/
 *.xcuserstate
 third_party/onnxruntime/
 __pycache__/
+maxdsp/tools/compfit/compraw
