@@ -1,5 +1,6 @@
 #include "TopBar.h"
 #include <thread>
+#include <sys/resource.h>   // getrusage (audioperf hook)
 #if defined (__GNUC__)
  #include <cxxabi.h>
 #endif
@@ -1461,6 +1462,74 @@ public:
                         std::cout << "BIGPERF idle process CPU: " << String (100.0 * cpuMs / wallMs, 1) << " % of one core" << std::endl;
                         JUCEApplication::getInstance()->quit();
                     });
+                });
+                // (300, 2026-11-11) the same test as the reference DAW study (docs/daw_study/reaper.md A13): 64 tracks,
+                // each a mono noise clip (-20 dBFS rms, 120 s) and 4 plug-ins (our EQ and compressor, the built-in
+                // delay and compressor), master at -60 dB; 6 s stopped, then 12 s playing; the audio callback load
+                // (device CPU meter) and the process CPU (all threads; % of one core and of all cores) - to stdout
+                // and perf.log ("AUDIOPERF ..."), then quit. AUDIOPERF_TRACKS changes the track count.
+                if (shot.contains ("audioperf")) Timer::callAfterDelay (1500, [this]
+                {
+                    static bool ran = false;
+                    if (ran) return;
+                    ran = true;
+                    auto& e = project.getEdit();
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_noise120.wav");
+                    if (! f.existsAsFile())
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 48000, 1, 24, {}, 0));
+                        AudioBuffer<float> b (1, 48000 * 120);
+                        Random rnd (1);
+                        for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, 0.1f * 1.7320508f * (2.0f * rnd.nextFloat() - 1.0f)); // uniform, -20 dBFS rms
+                        if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    const int nTracks = jmax (1, SystemStats::getEnvironmentVariable ("AUDIOPERF_TRACKS", "64").getIntValue());
+                    int nPlugins = 0;
+                    for (int k = 0; k < nTracks; ++k)
+                    {
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                        t->setName ("h" + String (k + 1).paddedLeft ('0', 2));
+                        t->insertWaveClip ("noise", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (120.0) }, te::TimeDuration() }, false);
+                        for (auto& ty : StringArray { ChannelEQPlugin::xmlTypeName, MaxCompPlugin::xmlTypeName, te::DelayPlugin::xmlTypeName, te::CompressorPlugin::xmlTypeName })
+                            if (auto pl = e.getPluginCache().createNewPlugin (ty, {}))
+                            { t->pluginList.insertPlugin (pl, -1, nullptr); ++nPlugins; }
+                    }
+                    if (auto vp = e.getMasterVolumePlugin()) vp->setVolumeDb (-60.0f);
+                    Timer::callAfterDelay (4000, [this, nTracks, nPlugins] { MessageManager::callAsync ([this, nTracks, nPlugins]
+                    {
+                        auto& e = project.getEdit();
+                        auto& dm = project.engine.getDeviceManager();
+                        auto procMs = [] { rusage ru {}; getrusage (RUSAGE_SELF, &ru);
+                                           return (ru.ru_utime.tv_sec + ru.ru_stime.tv_sec) * 1000.0 + (ru.ru_utime.tv_usec + ru.ru_stime.tv_usec) / 1000.0; };
+                        const int cores = jmax (1, SystemStats::getNumCpus());
+                        auto measure = [&] (const char* what, double secs)
+                        {
+                            const double c0 = procMs(), w0 = Time::getMillisecondCounterHiRes();
+                            double loadSum = 0, loadMax = 0; int n = 0;
+                            const double end = w0 + secs * 1000.0;
+                            while (Time::getMillisecondCounterHiRes() < end)
+                            {
+                                MessageManager::getInstance()->runDispatchLoopUntil (100);
+                                const double l = dm.getCpuUsage(); loadSum += l; loadMax = jmax (loadMax, l); ++n;
+                            }
+                            const double cpu = procMs() - c0, wall = Time::getMillisecondCounterHiRes() - w0;
+                            auto* dev = dm.deviceManager.getCurrentAudioDevice();
+                            String line = String ("AUDIOPERF ") + what + ": " + String (nTracks) + " tracks, " + String (nPlugins) + " plug-ins; audio callback load avg "
+                                          + String (100.0 * loadSum / jmax (1, n), 1) + " %, max " + String (100.0 * loadMax, 1) + " %; process CPU "
+                                          + String (100.0 * cpu / wall, 1) + " % of one core = " + String (100.0 * cpu / wall / cores, 1) + " % of " + String (cores)
+                                          + " cores; " + (dev != nullptr ? String ((int) dev->getCurrentSampleRate()) + " Hz, buffer " + String (dev->getCurrentBufferSizeSamples()) : String ("no device"))
+                                          + ", xruns " + String (dev != nullptr ? dev->getXRunCount() : -1);
+                            std::cout << line << std::endl;
+                            PerfLog::write (line);
+                        };
+                        measure ("stopped", 6.0);
+                        e.getTransport().setPosition (te::TimePosition());
+                        e.getTransport().play (false);
+                        measure ("playing", 12.0);
+                        e.getTransport().stop (false, false);
+                        JUCEApplication::getInstance()->quit();
+                    }); });
                 });
                 // UI thread cost (291): a session of UIPERF_TRACKS tracks (default 24), then UIPERF_SECS seconds (default 8)
                 // in each state - idle, a clip selected, the playhead moving 60 times a second, the mixer open - and
