@@ -1,0 +1,204 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  :root { --acc: #2f6bff; --acc2: #6a3cff; --pink: #ff2d74; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #2a2b30; font-family: Inter, sans-serif; padding: 40px; display: flex; gap: 40px; }
+  .win { width: 720px; border-radius: 12px; overflow: hidden; box-shadow: 0 30px 60px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06); }
+  .cap { font-size: 12px; color: #ddd; margin: 0 0 10px 4px; font-weight: 600; }
+  /* the plug-in's own bar */
+  .bar { height: 34px; background: #16171b; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid #0a0a0c; color: #c9cad0; font-size: 11px; }
+  .lamp { width: 9px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ff8c95, #ff1a2e 55%, #8a0010); box-shadow: 0 0 8px #ff1a2e; }
+  .preset { background: #202127; border-radius: 4px; padding: 5px 10px; width: 210px; display: flex; justify-content: space-between; }
+  .ab { display: flex; gap: 3px; } .ab span { padding: 4px 7px; border-radius: 3px; background: #202127; font-weight: 700; }
+  .ab .on { background: #34353d; color: #fff; }
+  .dim { color: #85868e; }
+  /* the dark display: night glass */
+  .top { position: relative; height: 196px; overflow: hidden;
+         background: radial-gradient(120% 140% at 50% 120%, #1b2350 0%, #0b0f22 45%, #05060c 100%); }
+  .title { position: absolute; top: 22px; width: 100%; text-align: center; color: #f2f4ff; font-weight: 300; letter-spacing: 11px; font-size: 15px; }
+  .sub { position: absolute; top: 44px; width: 100%; text-align: center; color: #7f88b4; letter-spacing: 4px; font-size: 8.5px; font-weight: 500; }
+  .halo { position: absolute; left: 50%; bottom: -150px; width: 520px; height: 300px; transform: translateX(-50%);
+          background: radial-gradient(closest-side, var(--hc1), transparent 70%); filter: blur(6px); opacity: .9; }
+  .bars { position: absolute; left: 110px; right: 110px; bottom: 34px; height: 92px; display: flex; align-items: flex-end; gap: 7px; }
+  .bars i { flex: 1; border-radius: 3px 3px 1px 1px; background: linear-gradient(to top, var(--b1), var(--b2)); box-shadow: 0 0 12px var(--bglow); }
+  .bars i.base { background: rgba(200,210,255,.18); box-shadow: none; }
+  .axis { position: absolute; left: 110px; right: 110px; bottom: 18px; display: flex; justify-content: space-between; color: #5d6690; font-size: 8px; letter-spacing: 1px; }
+  .vu { position: absolute; left: 0; top: 0; }
+  .lift { position: absolute; right: 26px; top: 76px; text-align: right; color: #fff; }
+  .lift b { display: block; font-weight: 200; font-size: 34px; letter-spacing: -1px; }
+  .lift span { font-size: 8.5px; letter-spacing: 3px; color: #8b93bd; }
+  .model { position: absolute; left: 24px; top: 80px; display: flex; flex-direction: column; gap: 6px; }
+  .model span { width: 54px; text-align: center; padding: 5px 0; border-radius: 12px; font-size: 10px; font-weight: 700; letter-spacing: 2px; color: #7c84ad; border: 1px solid #2a3058; }
+  .model .on { color: #fff; border-color: var(--acc); background: color-mix(in srgb, var(--acc) 28%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--acc) 60%, transparent); }
+  .model label { font-size: 7.5px; letter-spacing: 3px; color: #555d86; text-align: center; margin-top: 2px; }
+  /* the notch where the display meets the deck */
+  .notch { position: absolute; bottom: -1px; left: 50%; width: 22px; height: 11px; transform: translateX(-50%); background: #e8ebf5; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+  /* the frosted deck */
+  .deck { position: relative; height: 230px;
+          background:
+            radial-gradient(60% 80% at 50% 0%, rgba(255,255,255,.75), transparent 70%),
+            repeating-linear-gradient(45deg, rgba(120,130,170,.035) 0 1px, transparent 1px 3px),
+            linear-gradient(#e8ebf5, #d9deee); }
+  .knob { position: absolute; border-radius: 50%;
+          background: radial-gradient(circle at 38% 30%, #ffffff 0%, #f4f6fc 45%, #dde2f0 100%);
+          box-shadow: 0 18px 30px rgba(60,70,120,.28), 0 4px 8px rgba(60,70,120,.18), inset 0 -6px 14px rgba(120,130,180,.18), inset 0 2px 2px #fff; }
+  .knob .val { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #4b5170; }
+  .knob .val b { font-weight: 200; font-size: 30px; line-height: 1; }
+  .knob .val span { margin-top: 8px; font-size: 8.5px; letter-spacing: 2.5px; font-weight: 600; color: #8a90ad; }
+  .ring { position: absolute; border-radius: 50%; }
+  .tick { position: absolute; width: 2px; height: 14px; background: #9aa1c0; border-radius: 1px; transform-origin: 50% 100%; }
+  .scale { position: absolute; font-size: 9px; color: #8f95b2; letter-spacing: 1px; }
+  .small { position: absolute; text-align: center; font-size: 8.5px; letter-spacing: 2.5px; color: #7d84a3; font-weight: 600; }
+  .pwr { position: absolute; left: 34px; bottom: 30px; width: 40px; height: 40px; border-radius: 50%; background: radial-gradient(circle at 40% 30%, #fff, #e3e7f3); box-shadow: 0 6px 12px rgba(60,70,120,.25), inset 0 -3px 6px rgba(120,130,180,.2);
+         display: flex; align-items: center; justify-content: center; color: var(--acc); font-size: 17px; }
+
+  body { flex-wrap: wrap; width: 2000px; }
+  .win { width: 900px; }
+  h1 { width: 100%; color: #fff; font-size: 20px; font-weight: 800; } .lead { width: 100%; color: #b8b9c2; font-size: 12.5px; margin-top: -30px; line-height: 1.5; }
+  .top { height: 290px; }
+  .pills { position: absolute; display: flex; flex-direction: column; gap: 6px; }
+  .pills span { width: 78px; text-align: center; padding: 5px 0; border-radius: 12px; font-size: 9.5px; font-weight: 700; letter-spacing: 1.6px; color: #7c84ad; border: 1px solid #2a3058; }
+  .pills .on { color: #fff; border-color: var(--acc); background: color-mix(in srgb, var(--acc) 28%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--acc) 60%, transparent); }
+  .pills label { font-size: 7.5px; letter-spacing: 3px; color: #555d86; text-align: center; margin-top: 2px; }
+  .mid { position: absolute; left: 0; right: 0; top: 104px; text-align: center; color: #fff; }
+  .mid b { display: block; font-weight: 200; font-size: 34px; letter-spacing: -1px; } .mid span { font-size: 8.5px; letter-spacing: 3px; color: #8b93bd; }
+  .deck { height: 262px; }
+  .dpills { position: absolute; display: flex; gap: 6px; }
+  .dpills span { min-width: 54px; text-align: center; padding: 6px 10px; border-radius: 13px; font-size: 9.5px; font-weight: 700; letter-spacing: 1.6px; color: #7d84a3; background: radial-gradient(circle at 40% 30%, #fff, #e8ebf5); box-shadow: 0 4px 10px rgba(60,70,120,.18), inset 0 -2px 4px rgba(120,130,180,.15); }
+  .dpills .on { color: #fff; background: var(--acc); box-shadow: 0 0 14px color-mix(in srgb, var(--acc) 70%, transparent), 0 4px 10px rgba(60,70,120,.2); }
+  .dlab { position: absolute; font-size: 8.5px; letter-spacing: 2.5px; color: #7d84a3; font-weight: 600; }
+  .note { width: 900px; background: #fff; color: #141418; border-radius: 10px; padding: 10px 12px; font-size: 11.5px; line-height: 1.45; font-weight: 600; margin-top: 12px; } .note b { color: #e0249f; }
+</style></head><body>
+<h1>Max Tape - in Max Glow's design (mockup)</h1>
+<div class="lead">Glow's language - the night-glass display with glowing ticks, now drawn as the tape machine itself (reels whose rims are the meters, the tape and the head), the frosted deck, Glow's pearl knobs with the coloured value ring and pointer, the lit pills - with Max Tape's own layout: IN and OUT arcs side by side, the saturation between them, tape and speed / machine as pills in the glass, bias and hiss on the deck, INPUT big with OUTPUT, WOW and MIX beside it. The colour follows the tape: Modern sea-green to blue, Vintage pink to red-orange.</div>
+<div>
+  <div class="cap">Modern tape</div>
+  <div class="win" style="--acc:#00d9c0; --hc1:rgba(0,190,200,.45)">
+    <div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>Warm 30 ips</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span></div>
+    <div class="top">
+      <div class="halo" style="width:760px"></div>
+      <div class="title">M A X &nbsp; T A P E</div>
+      <div class="sub">TAPE MACHINE</div>
+      <div class="pills" style="left:24px;top:90px"><span class="on">MODERN</span><span class="">VINTAGE</span><label>TAPE</label></div>
+      <div class="pills" style="left:24px;top:176px;flex-direction:row;gap:4px"><span style="width:37px">15</span><span class="on" style="width:37px">30</span></div>
+      <div class="dlab" style="left:44px;top:210px;color:#555d86;font-size:7.5px;letter-spacing:3px">SPEED · ips</div>
+      <div class="pills" style="right:24px;top:90px"><span class="on">½″ 2T</span><span>2″ 16T</span><label>MACHINE</label></div>
+      <svg class="vu" id="mv" width="900" height="290"></svg>
+      <div class="mid"><b>−0.6</b><span>SATURATION · dB</span></div>
+    </div>
+    <div class="deck" id="md"></div>
+  </div>
+</div><div>
+  <div class="cap">Vintage tape</div>
+  <div class="win" style="--acc:#ff3d7a; --hc1:rgba(255,61,122,.45)">
+    <div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>Old Reel 15</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span></div>
+    <div class="top">
+      <div class="halo" style="width:760px"></div>
+      <div class="title">M A X &nbsp; T A P E</div>
+      <div class="sub">TAPE MACHINE</div>
+      <div class="pills" style="left:24px;top:90px"><span class="">MODERN</span><span class="on">VINTAGE</span><label>TAPE</label></div>
+      <div class="pills" style="left:24px;top:176px;flex-direction:row;gap:4px"><span style="width:37px">15</span><span class="on" style="width:37px">30</span></div>
+      <div class="dlab" style="left:44px;top:210px;color:#555d86;font-size:7.5px;letter-spacing:3px">SPEED · ips</div>
+      <div class="pills" style="right:24px;top:90px"><span class="on">½″ 2T</span><span>2″ 16T</span><label>MACHINE</label></div>
+      <svg class="vu" id="vv" width="900" height="290"></svg>
+      <div class="mid"><b>−1.8</b><span>SATURATION · dB</span></div>
+    </div>
+    <div class="deck" id="vd"></div>
+  </div>
+</div><div class="note"><b>1</b> The glass is the tape machine: two reels whose rims are the IN and OUT meters (ticks all round, lit to the level), the tape running from reel to reel over the guides and the head, H2 / H3 rising above the head, the saturation in big thin numbers between the reels; TAPE, SPEED and MACHINE as Glow's lit pills. <b>2</b> The deck: Glow's pearl knobs - INPUT big in the middle (it drives the tape), OUTPUT, WOW / FLUTTER and MIX; BIAS and HISS as pearl pills. <b>3</b> New colours, two-tone like the meters: Modern sea-green to blue, Vintage pink to red-orange; near 0 dBFS the arcs turn hot red as in Glow.</div>
+<script>
+function reel(id, acc, acc2, cx, label, lv, pk, spin) {
+  const svg = document.getElementById(id), NS = 'http://www.w3.org/2000/svg', cy = 160;
+  const el = (n, at, t) => { const e = document.createElementNS(NS, n); for (const k in at) e.setAttribute(k, at[k]); if (t !== undefined) e.textContent = t; svg.appendChild(e); return e; };
+  if (!svg.querySelector('defs')) el('defs', {}).innerHTML = `<filter id="gl${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+     <radialGradient id="wound${id}" cx=".5" cy=".5" r=".5"><stop offset=".3" stop-color="rgba(255,255,255,.02)"/><stop offset="1" stop-color="rgba(255,255,255,.07)"/></radialGradient>
+     <linearGradient id="tp${id}" x1="0" x2="1"><stop offset="0" stop-color="${acc}"/><stop offset="1" stop-color="${acc2}"/></linearGradient>`;
+  // the reel: glass outline, wound tape, three windows, hub
+  el('circle', { cx, cy, r: 70, fill: 'rgba(10,14,34,.55)', stroke: 'rgba(170,185,240,.25)', 'stroke-width': 1.2 });
+  el('circle', { cx, cy, r: label === 'IN' ? 58 : 44, fill: `url(#wound${id})`, stroke: 'rgba(170,185,240,.12)' });
+  for (let i = 0; i < 3; ++i) { const a = (i * 120 + spin) * Math.PI / 180, r1 = 20, r2 = 62;
+    el('path', { d: `M ${cx + r1 * Math.sin(a - .55)} ${cy - r1 * Math.cos(a - .55)} L ${cx + r2 * Math.sin(a - .42)} ${cy - r2 * Math.cos(a - .42)} A ${r2} ${r2} 0 0 1 ${cx + r2 * Math.sin(a + .42)} ${cy - r2 * Math.cos(a + .42)} L ${cx + r1 * Math.sin(a + .55)} ${cy - r1 * Math.cos(a + .55)} Z`, fill: 'rgba(3,5,14,.75)', stroke: 'rgba(170,185,240,.18)' }); }
+  el('circle', { cx, cy, r: 13, fill: 'none', stroke: acc, 'stroke-width': 2, filter: `url(#gl${id})` }); el('circle', { cx, cy, r: 4, fill: '#fff' });
+  // the meter: ticks all round the reel (270 degrees), lit to the level
+  const marks = [-60, -36, -24, -18, -12, -6, -3, 0];
+  const pos = db => { for (let i = 0; i + 1 < marks.length; ++i) if (db <= marks[i + 1]) return (i + (db - marks[i]) / (marks[i + 1] - marks[i])) / (marks.length - 1); return 1; };
+  const N = 72, fr = pos(lv), fp = pos(pk), hot = '#ff2a3d';
+  const mix = (a, b, t) => { const h = x => parseInt(x, 16); const c = [1,3,5].map(i => Math.round(h(a.substr(i,2)) * (1 - t) + h(b.substr(i,2)) * t)); return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); };
+  for (let i = 0; i <= N; ++i) { const f = i / N, a = (-135 + 270 * f) * Math.PI / 180, r0 = 78, r1 = 86 + (i % 6 == 0 ? 3 : 0);
+    const zoneHot = f > pos(-6), lit = f <= fr, c = lit ? (zoneHot ? hot : mix(acc, acc2, f)) : (zoneHot ? 'rgba(255,42,61,.25)' : 'rgba(160,175,235,.18)');
+    el('line', { x1: cx + r0 * Math.sin(a), y1: cy - r0 * Math.cos(a), x2: cx + r1 * Math.sin(a), y2: cy - r1 * Math.cos(a), stroke: c, 'stroke-width': lit ? 2.2 : 1.5, 'stroke-linecap': 'round', filter: lit ? `url(#gl${id})` : '' }); }
+  { const a = (-135 + 270 * fp) * Math.PI / 180; el('line', { x1: cx + 74 * Math.sin(a), y1: cy - 74 * Math.cos(a), x2: cx + 92 * Math.sin(a), y2: cy - 92 * Math.cos(a), stroke: '#fff', 'stroke-width': 2.4, 'stroke-linecap': 'round', filter: `url(#gl${id})` }); }
+  [[-36, 0.18], [-12, 0.57], [0, 1]].forEach(([m]) => { const a = (-135 + 270 * pos(m)) * Math.PI / 180; el('text', { x: cx + 101 * Math.sin(a), y: cy - 101 * Math.cos(a) + 3, 'text-anchor': 'middle', fill: m >= -6 ? '#ff6b7a' : '#7f88b4', 'font-size': 8.5, 'font-family': 'Inter' }, '' + m); });
+  el('text', { x: cx, y: cy + 104, 'text-anchor': 'middle', fill: '#5d6690', 'font-size': 7.5, 'font-family': 'Inter', 'letter-spacing': '3' }, label + ' · dBFS');
+}
+function tape(id, acc, acc2) {
+  const svg = document.getElementById(id), NS = 'http://www.w3.org/2000/svg';
+  const el = (n, at, t) => { const e = document.createElementNS(NS, n); for (const k in at) e.setAttribute(k, at[k]); if (t !== undefined) e.textContent = t; svg.appendChild(e); return e; };
+  // the tape leaves the left reel's outer turn, runs over two guides and the head, onto the right reel
+  el('path', { d: 'M 214 216 C 250 242 300 246 350 244 L 550 244 C 600 246 650 242 686 214', fill: 'none', stroke: `url(#tp${id})`, 'stroke-width': 3, filter: `url(#gl${id})`, opacity: .95 });
+  [[350, 244], [550, 244]].forEach(([x, y]) => el('circle', { cx: x, cy: y, r: 5, fill: '#0b0f22', stroke: 'rgba(200,210,255,.5)' }));
+  el('rect', { x: 432, y: 232, width: 36, height: 18, rx: 4, fill: '#0b0f22', stroke: acc, 'stroke-width': 1.5, filter: `url(#gl${id})` });
+  el('text', { x: 450, y: 262, 'text-anchor': 'middle', fill: '#5d6690', 'font-size': 7, 'font-family': 'Inter', 'letter-spacing': '2.5' }, 'HEAD');
+  // what the head does: small bars of the harmonics above it
+  [['H2', -37], ['H3', -28]].forEach(([t, db], i) => { const x = 418 + i * 50, h = 30 * (1 + db / 60);
+    el('rect', { x, y: 220 - h, width: 14, height: h, rx: 3, fill: i ? acc2 : acc, filter: `url(#gl${id})`, opacity: .9 });
+    el('text', { x: x + 7, y: 230 - h - 14, 'text-anchor': 'middle', fill: '#c9cff0', 'font-size': 8, 'font-family': 'Inter' }, db);
+    el('text', { x: x + 7, y: 230, 'text-anchor': 'middle', fill: '#5d6690', 'font-size': 7, 'font-family': 'Inter', 'letter-spacing': '1' }, t); });
+}
+function knobs(id, acc, acc2, ks) {
+  const d = document.getElementById(id);
+  ks.forEach(k => {
+    const ring = document.createElement('div'); ring.className = 'ring'; const R = k.r + 9;
+    ring.style.left = (k.x - R) + 'px'; ring.style.top = (k.y - R) + 'px'; ring.style.width = ring.style.height = 2 * R + 'px';
+    const span = 270 * k.f; ring.style.background = `conic-gradient(from 225deg, ${acc} 0deg, ${acc2} ${span}deg, rgba(120,130,170,.18) ${span}deg 270deg, transparent 270deg)`;
+    ring.style.mask = ring.style.webkitMask = `radial-gradient(circle, transparent ${R - 3.5}px, #000 ${R - 3}px)`; ring.style.filter = `drop-shadow(0 0 5px ${acc2})`; d.appendChild(ring);
+    const kn = document.createElement('div'); kn.className = 'knob'; kn.style.left = (k.x - k.r) + 'px'; kn.style.top = (k.y - k.r) + 'px'; kn.style.width = kn.style.height = 2 * k.r + 'px';
+    kn.innerHTML = `<div class="val"><b style="font-size:${k.r > 60 ? 38 : (k.r > 45 ? 26 : 19)}px">${k.t}</b><span>${k.name}</span></div>`;
+    const a = (-135 + 270 * k.f) * Math.PI / 180, p = document.createElement('div');
+    p.style.cssText = `position:absolute;width:3px;height:${k.r * 0.22}px;border-radius:2px;background:${acc2};left:${k.r - 1.5 + Math.sin(a) * k.r * 0.74}px;top:${k.r - k.r * 0.11 - Math.cos(a) * k.r * 0.74}px;transform:rotate(${a}rad);box-shadow:0 0 6px ${acc2}`;
+    kn.appendChild(p); d.appendChild(kn);
+    if (k.lo) { const lo = document.createElement('div'); lo.className = 'scale'; lo.textContent = k.lo; lo.style.left = (k.x - k.r - 6) + 'px'; lo.style.top = (k.y + k.r + 4) + 'px'; d.appendChild(lo);
+      const hi = document.createElement('div'); hi.className = 'scale'; hi.textContent = k.hi; hi.style.left = (k.x + k.r - 8) + 'px'; hi.style.top = (k.y + k.r + 4) + 'px'; d.appendChild(hi); }
+  });
+}
+function pills(id, x, y, label, list, on) {
+  const d = document.getElementById(id), w = document.createElement('div'); w.className = 'dpills'; w.style.left = x + 'px'; w.style.top = y + 'px';
+  list.forEach((t, i) => { const s = document.createElement('span'); s.textContent = t; if (i === on) s.className = 'on'; w.appendChild(s); }); d.appendChild(w);
+  const l = document.createElement('div'); l.className = 'dlab'; l.textContent = label; l.style.left = (x + 4) + 'px'; l.style.top = (y - 16) + 'px'; d.appendChild(l); }
+function build(c, acc, acc2, inF, inT, outF, outT, wowF, wowT, mixF, mixT, bias, rmsIn, pkIn, rmsOut, pkOut) {
+  reel(c + 'v', acc, acc2, 250, 'IN', rmsIn, pkIn, 14); reel(c + 'v', acc, acc2, 650, 'OUT', rmsOut, pkOut, 52); tape(c + 'v', acc, acc2);
+  knobs(c + 'd', acc, acc2, [ { x: 380, y: 126, r: 76, name: 'INPUT', t: inT, f: inF, lo: '−18', hi: '+18' },
+                        { x: 570, y: 132, r: 54, name: 'OUTPUT', t: outT, f: outF, lo: '−18', hi: '+18' },
+                        { x: 712, y: 100, r: 38, name: 'WOW', t: wowT, f: wowF },
+                        { x: 826, y: 100, r: 38, name: 'MIX', t: mixT, f: mixF },
+                        ]);
+  pills(c + 'd', 34, 70, 'BIAS', ['LOW', 'NORMAL', 'HIGH'], ['LOW','NORMAL','HIGH'].indexOf(bias));
+  pills(c + 'd', 34, 150, 'HISS', ['AUTO', 'ON', 'OFF'], 0);
+  const pw = document.createElement('div'); pw.className = 'pwr'; pw.textContent = '⏻'; pw.style.left = '34px'; pw.style.bottom = '26px'; document.getElementById(c + 'd').appendChild(pw);
+  const pl = document.createElement('div'); pl.className = 'small'; pl.textContent = 'POWER'; pl.style.left = '84px'; pl.style.bottom = '40px'; document.getElementById(c + 'd').appendChild(pl);
+  const fl = document.createElement('div'); fl.className = 'small'; fl.textContent = 'FLUTTER · %'; fl.style.left = '682px'; fl.style.top = '164px'; document.getElementById(c + 'd').appendChild(fl);
+  const ml = document.createElement('div'); ml.className = 'small'; ml.textContent = 'DRY · WET'; ml.style.left = '798px'; ml.style.top = '164px'; document.getElementById(c + 'd').appendChild(ml);
+}
+build('m', '#00e5c3', '#2f8bff', 0.62, '+4.5', 0.5, '0.0', 1, '100', 1, '100', 'NORMAL', -12, -6, -11, -5);
+build('v', '#ff2d7a', '#ff6a2b', 0.75, '+9.0', 0.44, '−2.0', 1, '100', 0.8, '80', 'HIGH', -8, -3, -9, -4);
+
+// ---- animation preview: reels turn (30 ips faster than 15), meters follow a moving level with Glow's ballistics
+(function(){
+  const sets=[['m','#00e5c3','#2f8bff',30],['v','#ff2d7a','#ff6a2b',15]]; const st={};
+  sets.forEach(([c])=>st[c]={lin:-60,lout:-60,pin:-60,pout:-60,spin:0});
+  let last=performance.now();
+  function frame(now){ const dt=Math.min(0.05,(now-last)/1000); last=now; const t=now/1000;
+    sets.forEach(([c,a1,a2,ips],k)=>{ const S=st[c], svg=document.getElementById(c+'v'); const defs=svg.querySelector('defs');
+      while(svg.lastChild && svg.lastChild!==defs) svg.removeChild(svg.lastChild); if(defs && svg.firstChild!==defs) svg.insertBefore(defs, svg.firstChild);
+      const beat=Math.pow(Math.max(0,Math.sin(t*Math.PI*2*1.9+k)),6), env=-24+18*beat+3*Math.sin(t*3.1+k);
+      const tin=env, tout=env-1.2-(env>-8?(env+8)*0.35:0);
+      const fall=dt*20; S.lin=tin>S.lin?S.lin+(tin-S.lin)*Math.min(1,dt*30):S.lin-fall; S.lout=tout>S.lout?S.lout+(tout-S.lout)*Math.min(1,dt*30):S.lout-fall;
+      S.pin=Math.max(S.lin,S.pin-dt*6); S.pout=Math.max(S.lout,S.pout-dt*6);
+      S.spin+=dt*(ips===30?150:75);
+      reel(c+'v',a1,a2,250,'IN',S.lin,S.pin,S.spin); reel(c+'v',a1,a2,650,'OUT',S.lout,S.pout,S.spin*0.8+40); tape(c+'v',a1,a2);
+    });
+    if(!window.MANUAL) requestAnimationFrame(frame); }
+  window.stepTo=frame; if(!window.MANUAL) requestAnimationFrame(frame);
+})();
+</script></body></html>
