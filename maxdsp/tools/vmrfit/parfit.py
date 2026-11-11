@@ -34,8 +34,10 @@ for s in sorted(os.listdir(M)):
     def res(p):
         B = basis(fg, p); e = (B @ solve(fg, Hg, p) - Hg) / np.abs(Hg); return np.r_[e.real, e.imag]
     best = None; rng = np.random.default_rng(1)
-    for t in range(12):
-        p0 = sum(([float(np.exp(rng.uniform(np.log(2), np.log(2000)))), float(np.exp(rng.uniform(np.log(0.3), np.log(3))))] for _ in range(K)), [])
+    fpk = float(fg[np.argmax(np.abs(db(Hg) - np.median(db(Hg))))])    # where the response departs most: one pole starts there
+    for t in range(int(os.environ.get('PF_RESTARTS', 12))):
+        p0 = sum(([float(np.exp(rng.uniform(np.log(2), np.log(20000)))), float(np.exp(rng.uniform(np.log(0.3), np.log(3))))] for _ in range(K)), [])
+        if t % 2 == 0: p0[0] = fpk
         try: r = least_squares(res, p0, bounds=([0.3, 0.2] * K, [20000, 10] * K))
         except Exception: continue
         if best is None or r.cost < best.cost: best = r
