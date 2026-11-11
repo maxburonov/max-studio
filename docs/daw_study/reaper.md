@@ -222,6 +222,12 @@ Volume / pan and meters resting too (build 3355d14 + 3622629, 22:40): stopped ca
 4.7 %, 330.5 plug-in calls skipped per block - no gain: what is left when stopped is the graph itself (node scheduling
 over 10 audio threads), not the plug-ins. Playing 9.4 % / process 13.3 %, xruns 3 (previous run 0: one run each,
 not enough to tell a cause; to repeat).
+2 audio threads while stopped (build a527233, 23:06 and 23:07, two runs): stopped process CPU **2.4 % / 2.9 %** of
+all cores (Reaper 2.5 %), callback load 5.7 % / 7.4 % (higher than with 10 threads: the audio thread now does the
+blocks itself, so its share of each block grows while the total CPU falls - compare process CPU, not callback load,
+across thread counts); playing callback 10.9 % / 9.4 %, process 14.0 % / 12.9 %, xruns 3 / 0. The 3 were 9 s into
+playback (perf.log 23:06:27.8 "load 11 %, 3 buffers DROPPED"), not at Play. Since the silence gate: xruns 0, 3, 3, 0
+over four playing runs, never at the start - cause not found yet.
 Not the same plug-ins (ours are modelled, Reaper's were small text effects), so "playing" is not a clean comparison;
 "stopped" is: Reaper runs no FX when stopped, Max Studio keeps the whole graph running (12.7 % load with nothing
 playing). Also seen in perf.log at start: a 353 ms screen stop in MainComponent::legacyMenu -> TrackHelpers::defaultEq
