@@ -44,6 +44,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "MatchReference.h"
 #include "PerformanceView.h"
 #include "TrackManager.h"
+#include "BigClock.h"
 
 //==============================================================================
 namespace Cmd
@@ -63,6 +64,7 @@ namespace Cmd
         extendLeft, extendRight, extendUp, extendDown,       // (290) Shift + arrows: the selection grows / shrinks (Finder)
         performanceWin,                                      // (302) Window > Performance
         trackManager,                                        // (302) Track > Track Manager
+        bigClock,                                            // (302) Window > Big Clock
         lastCmd
     };
 }
@@ -7897,6 +7899,20 @@ public:
                     check (pre == -1 && post == 1, "track meter before / after the fader: " + String (pre) + " / " + String (post) + " (meter index - fader index)");
                 }
 
+                // track meter peak / RMS (the track's own setting reaches the engine's measurer); the Big Clock's text
+                if (t != nullptr)
+                {
+                    t->state.setProperty ("maxMeterMode", 1, nullptr); project.placeMetersNow();
+                    const bool rms = t->getLevelMeterPlugin() != nullptr && t->getLevelMeterPlugin()->measurer.getMode() == te::LevelMeasurer::RMSMode;
+                    t->state.removeProperty ("maxMeterMode", nullptr); project.placeMetersNow();
+                    const bool peak = t->getLevelMeterPlugin() != nullptr && t->getLevelMeterPlugin()->measurer.getMode() == te::LevelMeasurer::peakMode;
+                    e.getTransport().setPosition (te::TimePosition());
+                    BigClock bc (project);
+                    const auto bars = bc.barsText(), time = bc.timeText();
+                    check (rms && peak && bars == "1. 1. 1. 1" && time == "0:00.000", "track meter RMS / peak " + String (rms && peak ? "set" : "NOT set")
+                                                                                     + "; Big Clock at the start reads " + bars + " | " + time);
+                }
+
                 // Track Manager: every audio / folder track listed; hide in the arrange / mixer, mute, a column for all
                 if (t != nullptr)
                 {
@@ -10481,6 +10497,7 @@ public:
             case Cmd::scrollInPlay:   info.setInfo ("Scroll in Play (playhead in the middle)", "While playing, the playhead stays in the middle and the song glides under it", "View", 0); info.addDefaultKeypress ('f', ctrlX | ModifierKeys::shiftModifier); info.setTicked (arrange.view.scrollInPlay); break;
             case Cmd::chordPads:      info.setInfo (String (juce::CharPointer_UTF8 ("Chord Pads & Keyboard\xe2\x80\xa6")), {}, "Window", 0); info.addDefaultKeypress ('k', alt); break;
             case Cmd::trackManager:   info.setInfo (String (juce::CharPointer_UTF8 ("Track Manager\xe2\x80\xa6")), "Every track in one table: show / hide, on, mute, solo, record, freeze, output", "Track", 0); break;
+            case Cmd::bigClock:       info.setInfo (String (juce::CharPointer_UTF8 ("Big Clock\xe2\x80\xa6")), "The playhead in large type (bars, time, tempo)", "Window", 0); break;
             case Cmd::performanceWin: info.setInfo (String (juce::CharPointer_UTF8 ("Performance\xe2\x80\xa6")), "What the audio engine and each track cost now", "Window", 0); break;
             case Cmd::settings:       info.setInfo (String (juce::CharPointer_UTF8 ("Settings\xe2\x80\xa6")), {}, "Options", 0); info.addDefaultKeypress (',', cmdK); break;
             case Cmd::playStop:       info.setInfo ("Play / Stop", {}, "Transport", 0); info.addDefaultKeypress (K::spaceKey, 0); break;
@@ -10680,6 +10697,7 @@ public:
             case Cmd::scrollInPlay:     arrange.setScrollInPlay (! arrange.view.scrollInPlay); setStatus (arrange.view.scrollInPlay ? "Scroll in Play on" : "Scroll in Play off"); break;
             case Cmd::chordPads:        showInWindow ("Chord Pads", new ChordPad::Keyboard (project), this, true); break;
             case Cmd::trackManager:     showInWindow ("Track Manager", new TrackManager (project), this, true); break;
+            case Cmd::bigClock:         showInWindow ("Big Clock", new BigClock (project), this, true); break;
             case Cmd::performanceWin:   showInWindow ("Performance", new PerformanceWindowContent (project), this, true); break;
             case Cmd::settings:         showInWindow ("Settings", new PrefsUI::SettingsWindow(), this, true); break;
             case Cmd::playStop:         top.togglePlay(); break;
@@ -11428,7 +11446,7 @@ public:
                     break;
             case 7: add (Cmd::playStop); add (Cmd::record); add (Cmd::goStart); add (Cmd::goEnd); add (Cmd::rewindBar); add (Cmd::forwardBar); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::toggleLoop); add (Cmd::toggleClick); add (Cmd::tapTempo);
                     m.addSeparator(); add (Cmd::actionList); m.addItem (String (juce::CharPointer_UTF8 ("Key Shortcuts\xe2\x80\xa6")), [this] { showKeyEditor(); }); break;
-            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); m.addSeparator(); add (Cmd::trackManager); add (Cmd::performanceWin); break;
+            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); m.addSeparator(); add (Cmd::trackManager); add (Cmd::performanceWin); add (Cmd::bigClock); break;
             case 9: add (Cmd::toggleQuickHelp); add (Cmd::shortcutSheet); add (Cmd::about); break;
             default: break;
         }

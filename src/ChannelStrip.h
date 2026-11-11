@@ -50,6 +50,12 @@ public:
 
     bool showScale = false;
     bool master = false;             // falls at the master rate (Settings > Mixing > Meters)
+    String tag;                      // (302) "RMS" when the track meter reads RMS
+    std::function<void()> onRightClick;
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu() && onRightClick) onRightClick();
+    }
     float scaleW = 20.0f;
     bool fullScale = false;          // -inf … -60 ticks, compact-strip style
 
@@ -91,6 +97,11 @@ public:
             grad.addColour (0.3, UI::vivid (Colour (0xff3ddc84)));
             g.setGradientFill (grad);
             g.fillRoundedRectangle (filled, 2.0f);
+            if (ch == 1 && tag.isNotEmpty())
+            {
+                g.setColour (Colours::white.withAlpha (0.55f)); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
+                g.drawText (tag, Rectangle<float> (r.getX(), r.getBottom() - 11, r.getWidth(), 10), Justification::centred);
+            }
 
             auto py = dbToY (peak[ch], bar);
             g.setColour (peak[ch] > -0.1f ? P().red : Colours::white.withAlpha (0.85f));
@@ -477,6 +488,21 @@ public:
                 bindVolume (*vp);
             if (auto lm = meterOf (*currentTrack))
                 meter.attach (&lm->measurer);
+            // (302) right-click the meter: peak or RMS for this track (one DAW offers it per track)
+            meter.tag = (int) currentTrack->state.getProperty ("maxMeterMode", 0) == 1 ? "RMS" : "";
+            meter.onRightClick = [this]
+            {
+                if (currentTrack == nullptr) return;
+                te::Track::Ptr t (currentTrack.get());
+                const int cur = (int) t->state.getProperty ("maxMeterMode", 0);
+                PopupMenu m;
+                m.addSectionHeader ("Track meter");
+                m.addItem ("Peak", true, cur == 0, [this, t] { t->state.removeProperty ("maxMeterMode", nullptr); project.placeMetersNow(); meter.tag = {}; meter.repaint(); });
+                m.addItem ("RMS (average level)", true, cur == 1, [this, t] { t->state.setProperty ("maxMeterMode", 1, nullptr); project.placeMetersNow(); meter.tag = "RMS"; meter.repaint(); });
+                m.addSeparator();
+                m.addItem ("Reset peak", [this] { meter.resetPeak(); meter.repaint(); });
+                m.showMenuAsync (PopupMenu::Options().withTargetComponent (&meter).withMousePosition());
+            };
         }
 
         if (watched.isValid()) watched.addListener (this);

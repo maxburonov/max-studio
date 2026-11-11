@@ -1062,6 +1062,9 @@ private:
                 auto* vp = t->getVolumePlugin();
                 auto* lm = t->getLevelMeterPlugin();
                 if (vp == nullptr || lm == nullptr) continue;
+                // the meter's reading: peak (default) or RMS, per track (right-click the meter)
+                const auto want = (int) t->state.getProperty ("maxMeterMode", 0) == 1 ? te::LevelMeasurer::RMSMode : te::LevelMeasurer::peakMode;
+                if (lm->measurer.getMode() != want) lm->measurer.setMode (want);
                 const int vi = list.indexOf (vp), mi = list.indexOf (lm);
                 if (vi < 0 || mi < 0 || (pre ? mi == vi - 1 : mi == vi + 1)) continue;
                 te::Plugin::Ptr keep (lm);
