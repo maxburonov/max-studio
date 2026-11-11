@@ -1,0 +1,894 @@
+{
+ "AirEQ_Air": {
+  "Air On": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "Air Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "HiCut On": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "HiCut Frequency": {
+   "text": "1.00",
+   "norm": 0.5
+  },
+  "HiCut Q": {
+   "text": "0.71",
+   "norm": 0.49786
+  },
+  "HiCut Slope": {
+   "text": "6dB/Oct",
+   "norm": 0.0
+  }
+ },
+ "AirEQ_Earth": {
+  "Earth On": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "Earth Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "LoCut On": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "LoCut Frequency": {
+   "text": "500",
+   "norm": 0.5
+  },
+  "LoCut Q": {
+   "text": "0.71",
+   "norm": 0.49786
+  },
+  "LoCut Slope": {
+   "text": "6dB/Oct",
+   "norm": 0.0
+  }
+ },
+ "CS-EQ": {
+  "HF Frequency": {
+   "text": "12kHz",
+   "norm": 0.5
+  },
+  "HF On": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "HF Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "HMF Frequency": {
+   "text": "4kHz",
+   "norm": 0.5
+  },
+  "HMF On": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "HMF Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "LMF Frequency": {
+   "text": "600Hz",
+   "norm": 0.5
+  },
+  "LMF On": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "LMF Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "LF Frequency": {
+   "text": "100Hz",
+   "norm": 0.5
+  },
+  "LF On": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "LF Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "High Pass Filter": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Low Pass Filter": {
+   "text": "Off",
+   "norm": 1.0
+  },
+  "Output Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  }
+ },
+ "CS-Lift": {
+  "High Lift On": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "High Lift": {
+   "text": "0.00",
+   "norm": 0.0
+  },
+  "High Lift Circuit": {
+   "text": "Present",
+   "norm": 0.0
+  },
+  "Low Lift On": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "Low Lift": {
+   "text": "0.00",
+   "norm": 0.0
+  },
+  "Low Lift Circuit": {
+   "text": "Punchy",
+   "norm": 1.0
+  },
+  "Output Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  }
+ },
+ "Custom_Opto": {
+  "Peak Reduction": {
+   "text": "20.0",
+   "norm": 0.2
+  },
+  "Ratio": {
+   "text": "4.00",
+   "norm": 0.33333
+  },
+  "Speed": {
+   "text": "5.00",
+   "norm": 0.5
+  },
+  "Output Gain": {
+   "text": "30.0",
+   "norm": 0.3
+  },
+  "Tone Amount": {
+   "text": "100",
+   "norm": 0.0
+  },
+  "Tone": {
+   "text": "Flat",
+   "norm": 0.0
+  },
+  "Stereo Link": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Mix": {
+   "text": "100",
+   "norm": 1.0
+  }
+ },
+ "FG-116": {
+  "Input": {
+   "text": "-36.0",
+   "norm": 0.25
+  },
+  "Output": {
+   "text": "-12.0",
+   "norm": 0.75
+  },
+  "Ratio": {
+   "text": "4",
+   "norm": 0.0
+  },
+  "Attack": {
+   "text": "1.00",
+   "norm": 0.0
+  },
+  "Release": {
+   "text": "7.00",
+   "norm": 1.0
+  },
+  "Compression": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "Noise Reduction": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "Mix": {
+   "text": "100",
+   "norm": 1.0
+  }
+ },
+ "FG-116_Modern": {
+  "Input": {
+   "text": "-36.0",
+   "norm": 0.25
+  },
+  "Output": {
+   "text": "-12.0",
+   "norm": 0.75
+  },
+  "Ratio": {
+   "text": "4",
+   "norm": 0.0
+  },
+  "Attack": {
+   "text": "1.00",
+   "norm": 0.0
+  },
+  "Release": {
+   "text": "7.00",
+   "norm": 1.0
+  },
+  "Compression": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "Circuit": {
+   "text": "Circuit 1",
+   "norm": 0.0
+  },
+  "Sidechain HP": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Mix": {
+   "text": "100",
+   "norm": 1.0
+  }
+ },
+ "FG-116_Vintage": {
+  "Input": {
+   "text": "-36.0",
+   "norm": 0.25
+  },
+  "Output": {
+   "text": "-12.0",
+   "norm": 0.75
+  },
+  "Ratio": {
+   "text": "4",
+   "norm": 0.0
+  },
+  "Attack": {
+   "text": "1.00",
+   "norm": 0.0
+  },
+  "Release": {
+   "text": "7.00",
+   "norm": 1.0
+  },
+  "Compression": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "Circuit": {
+   "text": "Circuit 1",
+   "norm": 0.0
+  },
+  "Sidechain HP": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Mix": {
+   "text": "100",
+   "norm": 1.0
+  }
+ },
+ "FG-2A": {
+  "Peak Reduction": {
+   "text": "25.0",
+   "norm": 0.22727
+  },
+  "Gain": {
+   "text": "20.0",
+   "norm": 0.18182
+  },
+  "Mix": {
+   "text": "100",
+   "norm": 1.0
+  },
+  "Mode": {
+   "text": "Compress",
+   "norm": 0.0
+  },
+  "High Frequency Filter": {
+   "text": "100",
+   "norm": 1.0
+  },
+  "Stereo Link": {
+   "text": "Off",
+   "norm": 0.0
+  }
+ },
+ "FG-401": {
+  "Threshold": {
+   "text": "0.00",
+   "norm": 1.0
+  },
+  "Ratio": {
+   "text": "2",
+   "norm": 0.2
+  },
+  "Attack": {
+   "text": "5",
+   "norm": 0.8
+  },
+  "Release": {
+   "text": "2",
+   "norm": 0.2
+  },
+  "Make-Up Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "Mix": {
+   "text": "100",
+   "norm": 1.0
+  },
+  "Transformer": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "Circuit": {
+   "text": "Circuit 1",
+   "norm": 0.0
+  }
+ },
+ "FG-A": {
+  "HF Frequency": {
+   "text": "10.0",
+   "norm": 0.5
+  },
+  "HF Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "HF Shelf": {
+   "text": "Bell",
+   "norm": 0.0
+  },
+  "MF2 Frequency": {
+   "text": "800",
+   "norm": 0.5
+  },
+  "MF2 Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "MF1 Frequency": {
+   "text": "800",
+   "norm": 0.5
+  },
+  "MF1 Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "LF Frequency": {
+   "text": "100",
+   "norm": 0.5
+  },
+  "LF Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "LF Shelf": {
+   "text": "Bell",
+   "norm": 0.0
+  },
+  "Filter": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Opamp": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "Output Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  }
+ },
+ "FG-Bomber": {
+  "Drive": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "Intensity": {
+   "text": "0.00",
+   "norm": 0.0
+  },
+  "Tone": {
+   "text": "Fat",
+   "norm": 0.5
+  },
+  "Output Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  }
+ },
+ "FG-N": {
+  "High Shelf Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "Bell 2 Frequency": {
+   "text": "3.20",
+   "norm": 0.62398
+  },
+  "Bell 2 Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "Bell 1 Frequency": {
+   "text": "1.60",
+   "norm": 0.4
+  },
+  "Bell 1 Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "Low Shelf Frequency": {
+   "text": "80.0",
+   "norm": 0.491
+  },
+  "Low Shelf Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "High-Pass Frequency": {
+   "text": "30.0",
+   "norm": 0.0
+  },
+  "Line Gain": {
+   "text": "0.00",
+   "norm": 0.0
+  },
+  "Drive": {
+   "text": "Off",
+   "norm": 0.0
+  }
+ },
+ "FG-S": {
+  "HF Mode": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "HF Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "HF Frequency": {
+   "text": "7.50",
+   "norm": 0.50318
+  },
+  "HMF Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "HMF Frequency": {
+   "text": "3.00",
+   "norm": 0.50593
+  },
+  "HMF Q": {
+   "text": "1.50",
+   "norm": 0.5
+  },
+  "LMF Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "LMF Frequency": {
+   "text": "1.15",
+   "norm": 0.5
+  },
+  "LMF Q": {
+   "text": "1.50",
+   "norm": 0.5
+  },
+  "LF Frequency": {
+   "text": "240",
+   "norm": 0.50352
+  },
+  "LF Mode": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "LF Gain": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "HPF": {
+   "text": "Out",
+   "norm": 0.0
+  }
+ },
+ "FG-Stress": {
+  "Input": {
+   "text": "5.00",
+   "norm": 0.47619
+  },
+  "Attack": {
+   "text": "5.00",
+   "norm": 0.47619
+  },
+  "Release": {
+   "text": "5.00",
+   "norm": 0.47619
+  },
+  "Output": {
+   "text": "6.50",
+   "norm": 0.61905
+  },
+  "Ratio": {
+   "text": "6:1",
+   "norm": 0.57143
+  },
+  "Detector HP": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Detector Peak": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Detector Link": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Audio HP": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Distortion": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Mix": {
+   "text": "100",
+   "norm": 1.0
+  }
+ },
+ "Gate_Classic": {
+  "Threshold": {
+   "text": "-36.0",
+   "norm": 0.5
+  },
+  "Ratio": {
+   "text": "4.00",
+   "norm": 0.5
+  },
+  "Range": {
+   "text": "20.0",
+   "norm": 0.5
+  },
+  "Attack": {
+   "text": "1.00",
+   "norm": 0.29349
+  },
+  "Release": {
+   "text": "500ms",
+   "norm": 0.5
+  },
+  "Release Slope": {
+   "text": "50% Lin",
+   "norm": 0.5
+  },
+  "Gate Mode": {
+   "text": "Classic",
+   "norm": 0.0
+  },
+  "Sidechain Filters HP": {
+   "text": "20.0",
+   "norm": 0.0
+  },
+  "Sidechain Filters LP": {
+   "text": "20.0",
+   "norm": 1.0
+  }
+ },
+ "Gate_Drums": {
+  "Detection HP": {
+   "text": "20.0",
+   "norm": 0.0
+  },
+  "Detection LP": {
+   "text": "20.0",
+   "norm": 1.0
+  },
+  "Transient Detection": {
+   "text": "5.00",
+   "norm": 0.5
+  },
+  "Threshold": {
+   "text": "-60.0",
+   "norm": 0.0
+  },
+  "Range": {
+   "text": "100",
+   "norm": 1.0
+  },
+  "Release": {
+   "text": "500ms",
+   "norm": 0.5
+  },
+  "Auto Attack": {
+   "text": "Tight",
+   "norm": 0.5
+  },
+  "Release Slope": {
+   "text": "50% Lin",
+   "norm": 0.5
+  },
+  "Debleed": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "Debleed Release": {
+   "text": "250ms",
+   "norm": 0.5
+  },
+  "Dynamic Filters HP": {
+   "text": "20.0",
+   "norm": 0.0
+  },
+  "Dynamic Filters LP": {
+   "text": "20.0",
+   "norm": 1.0
+  }
+ },
+ "Hollywood": {
+  "Mode": {
+   "text": "Preamp",
+   "norm": 1.0
+  },
+  "Color": {
+   "text": "Normal",
+   "norm": 0.0
+  },
+  "Saturation": {
+   "text": "1.00",
+   "norm": 0.0
+  },
+  "High Pass Filter": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Output": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "Mix": {
+   "text": "100",
+   "norm": 1.0
+  }
+ },
+ "London": {
+  "Mode": {
+   "text": "Preamp",
+   "norm": 1.0
+  },
+  "Color": {
+   "text": "Normal",
+   "norm": 0.0
+  },
+  "Saturation": {
+   "text": "1.00",
+   "norm": 0.0
+  },
+  "High Pass Filter": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Output": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "Mix": {
+   "text": "100",
+   "norm": 1.0
+  }
+ },
+ "New_York": {
+  "Mode": {
+   "text": "Preamp",
+   "norm": 1.0
+  },
+  "Color": {
+   "text": "Normal",
+   "norm": 0.0
+  },
+  "Saturation": {
+   "text": "1.00",
+   "norm": 0.0
+  },
+  "High Pass Filter": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Output": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "Mix": {
+   "text": "100",
+   "norm": 1.0
+  }
+ },
+ "Revival": {
+  "Shimmer": {
+   "text": "0.00",
+   "norm": 0.0
+  },
+  "Thickness": {
+   "text": "0.00",
+   "norm": 0.0
+  }
+ },
+ "The_Monster": {
+  "Attack": {
+   "text": "1.00",
+   "norm": 0.0
+  },
+  "Release": {
+   "text": "7.00",
+   "norm": 1.0
+  },
+  "Input": {
+   "text": "-9.50",
+   "norm": 0.30208
+  },
+  "Output": {
+   "text": "9.50",
+   "norm": 0.69792
+  },
+  "HPF": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "HF Det": {
+   "text": "0.00",
+   "norm": 0.2
+  },
+  "Mix": {
+   "text": "100",
+   "norm": 1.0
+  },
+  "Punch": {
+   "text": "Off",
+   "norm": 0.0
+  }
+ },
+ "Trimmer": {
+  "Trim": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "PhaseReverse": {
+   "text": "Off",
+   "norm": 0.0
+  }
+ },
+ "U73b": {
+  "Calibration": {
+   "text": "-18.0",
+   "norm": 0.33333
+  },
+  "HPF": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Mode": {
+   "text": "Compr",
+   "norm": 0.0
+  },
+  "Release": {
+   "text": "1.2s",
+   "norm": 0.4
+  },
+  "Input": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "Output": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "Amount": {
+   "text": "100",
+   "norm": 1.0
+  }
+ },
+ "VCC_Channel": {
+  "Input": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "Output": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "IOLink": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "Console": {
+   "text": "Brit 4k E",
+   "norm": 0.0
+  },
+  "Drive": {
+   "text": "6.00",
+   "norm": 0.33333
+  },
+  "NoiseReduction": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "GroupBypass": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Group": {
+   "text": "None",
+   "norm": 0.0
+  },
+  "IOGroup": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "_note": {
+   "text": "names taken from VCC MixBuss (same order and values)",
+   "norm": 0
+  }
+ },
+ "VCC_MixBuss": {
+  "Input": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "Output": {
+   "text": "0.00",
+   "norm": 0.5
+  },
+  "IOLink": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "Console": {
+   "text": "Brit 4k E",
+   "norm": 0.0
+  },
+  "Drive": {
+   "text": "6.00",
+   "norm": 0.33333
+  },
+  "NoiseReduction": {
+   "text": "On",
+   "norm": 1.0
+  },
+  "GroupBypass": {
+   "text": "Off",
+   "norm": 0.0
+  },
+  "Group": {
+   "text": "None",
+   "norm": 0.0
+  },
+  "IOGroup": {
+   "text": "On",
+   "norm": 1.0
+  }
+ }
+}
