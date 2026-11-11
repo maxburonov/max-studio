@@ -438,46 +438,167 @@ inline String slateClient (const XmlElement& pkg)
     if (auto* m = pkg.getChildByName ("manifest")) if (auto* c = m->getFirstChildElement()) return c->getStringAttribute ("id");
     return {};
 }
-inline String rackWithOneModule (const String& rackTemplate, const String& modulePreset, const String& moduleName)
+// the plugin's component state, when it is a Slate package: a 4-byte version, then the XML
+inline std::unique_ptr<XmlElement> slateStateOf (AudioPluginInstance& p, uint32& version)
 {
-    auto rack = parseXML (rackTemplate);
-    auto mod = parseXML (modulePreset);
-    if (rack == nullptr || mod == nullptr) return {};
-    const auto client = slateClient (*mod);                       // "STRS-preset"
-    if (client.length() < 4) return {};
-    const auto code = client.substring (0, 4);
-    const uint32 fourcc = ((uint32) (uint8) code[0] << 24) | ((uint32) (uint8) code[1] << 16) | ((uint32) (uint8) code[2] << 8) | (uint32) (uint8) code[3];
-    for (auto slot : { "A", "B", "C", "D", "E", "F", "G", "H" })
+    auto* v3 = p.getVST3Client();
+    if (v3 == nullptr) return {};
+    const auto vp = v3->getPreset();
+    if (vp.getSize() < 48) return {};
+    int64 listAt = 0; std::memcpy (&listAt, (const char*) vp.getData() + 40, 8);
+    int32 count = 0; if ((size_t) listAt + 8 <= vp.getSize()) std::memcpy (&count, (const char*) vp.getData() + listAt + 4, 4);
+    for (int i = 0; i < count; ++i)
     {
-        const String S (slot);
-        const bool first = S == "A";
-        setSlateEntry (*rack, "Slot" + S, first ? modulePreset : String());
-        setSlateEntry (*rack, "Slot" + S + "Module", first ? String (fourcc) : String ("0"));
-        setSlateEntry (*rack, "Slot" + S + "ModuleName", first ? moduleName : String());
-        setSlateEntry (*rack, "Slot" + S + "ModulePresetName", "./Default");
-        setSlateEntry (*rack, "Slot" + S + "Solo", "0.0000000000000000e+00");
-        if (first) setSlateEntry (*rack, "SlotAPower", "1.0000000000000000e+00");
+        const size_t e = (size_t) listAt + 8 + (size_t) i * 20;
+        if (e + 20 > vp.getSize()) break;
+        if (std::memcmp ((const char*) vp.getData() + e, "Comp", 4) != 0) continue;
+        int64 off = 0, size = 0;
+        std::memcpy (&off, (const char*) vp.getData() + e + 4, 8); std::memcpy (&size, (const char*) vp.getData() + e + 12, 8);
+        if (size < 8 || (size_t) (off + size) > vp.getSize()) return {};
+        const char* d = (const char*) vp.getData() + off;
+        if (std::memcmp (d + 4, "<?xml", 5) != 0) return {};
+        std::memcpy (&version, d, 4);
+        return parseXML (String::fromUTF8 (d + 4, (int) size - 4));
     }
-    return rack->toString();
+    return {};
 }
-inline File rackTemplateFor (const File& modulePresetFile)
+inline XmlElement* slateArchive (XmlElement& pkg, std::function<bool (const String&)> which)
 {
-    // .../Virtual Mix Rack/Presets/Modules/<module>/<preset>.epf  ->  .../Virtual Mix Rack/Presets/Virtual Mix Rack/**.epf
-    auto presets = modulePresetFile.getParentDirectory().getParentDirectory().getParentDirectory();
-    auto racks = presets.getChildFile ("Virtual Mix Rack");
-    if (! racks.isDirectory()) return {};
-    static std::map<String, File> cache;
-    if (auto it = cache.find (racks.getFullPathName()); it != cache.end()) return it->second;
-    File found;
-    for (const auto& e : RangedDirectoryIterator (racks, true, "*.epf", File::findFiles)) { found = e.getFile(); break; }
-    cache[racks.getFullPathName()] = found;
-    return found;
+    if (auto* arcs = pkg.getChildByName ("archives"))
+        for (auto* a : arcs->getChildIterator()) if (which (a->getStringAttribute ("client_id"))) return a;
+    return nullptr;
+}
+inline XmlElement* slateSection (XmlElement& archive, const String& id)
+{
+    for (auto* s : archive.getChildIterator()) if (s->getStringAttribute ("id") == id) return s;
+    return nullptr;
+}
+inline void putEntry (XmlElement& section, const String& id, const String& type, const String& value)
+{
+    for (auto* e : section.getChildIterator()) if (e->getStringAttribute ("id") == id) { e->setAttribute ("value", value); return; }
+    auto* e = section.createNewChildElement ("entry");
+    e->setAttribute ("id", id); e->setAttribute ("type", type); e->setAttribute ("value", value);
+}
+inline bool presetMeta (const String& id) { return id == "Preset notes" || id == "Preset project" || id == "Preset author" || id == "Modification Date" || id == "Creation Date"; }
+// a module preset ("XXXX-preset", ParameterValues) as the module's state ("XXXX-state": Common = the values, Slot0 = its name)
+inline String slateModuleState (const XmlElement& preset, const String& presetName)
+{
+    auto& pr = const_cast<XmlElement&> (preset);
+    auto* arc = slateArchive (pr, [] (const String& c) { return c.endsWith ("-preset") && ! c.endsWith ("Attributes"); });
+    if (arc == nullptr) return {};
+    const auto code = arc->getStringAttribute ("client_id").upToFirstOccurrenceOf ("-", false, false);
+    auto* vals = slateSection (*arc, "ParameterValues");
+    if (vals == nullptr) return {};
+    XmlElement pkg ("package"); pkg.setAttribute ("version", "1.0");
+    pkg.createNewChildElement ("manifest")->createNewChildElement ("client")->setAttribute ("id", code + "-state");
+    auto* a = pkg.createNewChildElement ("archives")->createNewChildElement ("archive");
+    a->setAttribute ("client_id", code + "-state"); a->setAttribute ("version", arc->getStringAttribute ("version", "1"));
+    auto* common = a->createNewChildElement ("section"); common->setAttribute ("id", "Common");
+    for (auto* e : vals->getChildIterator())
+        if (! presetMeta (e->getStringAttribute ("id")))
+            putEntry (*common, e->getStringAttribute ("id"), e->getStringAttribute ("type"), e->getStringAttribute ("value"));
+    putEntry (*common, "Bypass", "float64", "0.0000000000000000e+00");
+    auto* s0 = a->createNewChildElement ("section"); s0->setAttribute ("id", "Slot0");
+    putEntry (*s0, "Preset notes", "string", ""); putEntry (*s0, "Preset project", "string", "");
+    putEntry (*s0, "Preset name", "string", "./" + presetName); putEntry (*s0, "Preset author", "string", "");
+    return pkg.toString();
+}
+// Virtual Mix Rack's state from a rack preset (each slot's module preset made a module state), or with one module
+// alone in slot A (the other slots emptied); the plugin's present state is the template
+inline String slateRackState (AudioPluginInstance& p, const XmlElement* rackPreset, const XmlElement* modulePreset,
+                              const String& moduleName, const String& presetName, uint32& version)
+{
+    auto st = slateStateOf (p, version);
+    if (st == nullptr) return {};
+    auto* mods = slateArchive (*st, [] (const String& c) { return c == "VMXR-modules-state"; });
+    auto* rack = slateArchive (*st, [] (const String& c) { return c == "VMXR-state"; });
+    if (mods == nullptr || rack == nullptr) return {};
+    const char* slots[] = { "A", "B", "C", "D", "E", "F", "G", "H" };
+    std::map<String, String> slotState;                 // slot -> module state
+    std::vector<std::pair<String, std::pair<String, String>>> rackVals;    // id -> (type, value)
+    if (rackPreset != nullptr)
+    {
+        auto& rp = const_cast<XmlElement&> (*rackPreset);
+        auto* mp = slateArchive (rp, [] (const String& c) { return c == "VMXR-modules-preset"; });
+        auto* vp = slateArchive (rp, [] (const String& c) { return c == "VMXR-preset"; });
+        if (mp == nullptr || vp == nullptr) return {};
+        auto* sp = slateSection (*mp, "SlotPresets");
+        auto* pv = slateSection (*vp, "ParameterValues");
+        if (sp == nullptr || pv == nullptr) return {};
+        for (auto* e : pv->getChildIterator())
+            if (! presetMeta (e->getStringAttribute ("id")))
+                rackVals.push_back ({ e->getStringAttribute ("id"), { e->getStringAttribute ("type"), e->getStringAttribute ("value") } });
+        for (auto* sl : slots)
+        {
+            String inner;
+            for (auto* e : sp->getChildIterator()) if (e->getStringAttribute ("id") == "Slot" + String (sl)) inner = e->getStringAttribute ("value");
+            String pname = "Default";
+            for (auto& [id, tv] : rackVals) if (id == "Slot" + String (sl) + "ModulePresetName") pname = tv.second.fromLastOccurrenceOf ("/", false, false);
+            if (inner.trim().isNotEmpty())
+            {
+                auto m = parseXML (inner);
+                if (m == nullptr) return {};
+                slotState[sl] = slateModuleState (*m, pname);
+            }
+            else slotState[sl] = {};
+        }
+    }
+    else if (modulePreset != nullptr)
+    {
+        const auto ms = slateModuleState (*modulePreset, presetName);
+        if (ms.isEmpty()) return {};
+        const auto client = slateClient (*modulePreset);
+        const auto code = client.substring (0, 4);
+        const uint32 fourcc = ((uint32) (uint8) code[0] << 24) | ((uint32) (uint8) code[1] << 16) | ((uint32) (uint8) code[2] << 8) | (uint32) (uint8) code[3];
+        for (auto* sl : slots)
+        {
+            const String S (sl);
+            const bool first = S == "A";
+            slotState[S] = first ? ms : String();
+            rackVals.push_back ({ "Slot" + S + "Module", { "uint32", first ? String (fourcc) : String ("0") } });
+            rackVals.push_back ({ "Slot" + S + "ModuleName", { "string", first ? moduleName : String() } });
+            rackVals.push_back ({ "Slot" + S + "ModulePresetName", { "string", first ? "./" + presetName : String ("./Default") } });
+            rackVals.push_back ({ "Slot" + S + "Power", { "float64", first ? String ("1.0000000000000000e+00") : String ("7.5000000000000000e-01") } });
+            rackVals.push_back ({ "Slot" + S + "Solo", { "float64", first ? String ("0.0000000000000000e+00") : String ("2.5000000000000000e-01") } });
+        }
+    }
+    else return {};
+    for (auto* sec : mods->getChildIterator())          // Slot0, Slot1 (the A / B compare): the same
+        for (auto& [sl, ms] : slotState) putEntry (*sec, "Slot" + sl, "string", ms);
+    for (auto* sec : rack->getChildIterator())
+    {
+        if (! sec->getStringAttribute ("id").startsWith ("Slot")) continue;
+        for (auto& [id, tv] : rackVals) putEntry (*sec, id, tv.first, tv.second);
+        putEntry (*sec, "Preset name", "string", presetName);
+    }
+    return st->toString();
+}
+// another Slate plugin (Fresh Air ...): its state with the preset's values in "Common"
+inline String slatePluginState (AudioPluginInstance& p, const XmlElement& preset, const String& presetName, uint32& version)
+{
+    auto st = slateStateOf (p, version);
+    if (st == nullptr) return {};
+    auto& pr = const_cast<XmlElement&> (preset);
+    auto* parc = slateArchive (pr, [] (const String& c) { return c.endsWith ("-preset"); });
+    auto* sarc = slateArchive (*st, [] (const String& c) { return c.endsWith ("-state"); });
+    if (parc == nullptr || sarc == nullptr) return {};
+    if (parc->getStringAttribute ("client_id").upToFirstOccurrenceOf ("-", false, false) != sarc->getStringAttribute ("client_id").upToFirstOccurrenceOf ("-", false, false)) return {};
+    auto* vals = slateSection (*parc, "ParameterValues");
+    auto* common = slateSection (*sarc, "Common");
+    if (vals == nullptr || common == nullptr) return {};
+    for (auto* e : vals->getChildIterator())
+        if (! presetMeta (e->getStringAttribute ("id")))
+            putEntry (*common, e->getStringAttribute ("id"), e->getStringAttribute ("type"), e->getStringAttribute ("value"));
+    for (auto* sec : sarc->getChildIterator())
+        if (sec->getStringAttribute ("id").startsWith ("Slot")) putEntry (*sec, "Preset name", "string", "./" + presetName);
+    return st->toString();
 }
 
 // (1.1) a preset file read against the plugin: a .vstpreset is the plugin's own state; a text file (XML such as
 // Slate's .epf, or name = value lines) gives parameter names and values, each matched to a parameter of the plugin by
 // its name, the value taken as the control's own text ("4.5 dB", "On") or as 0..1 - checked by reading it back.
 // A long encoded block in it is tried as the plugin's state. What was matched is written next to the render.
+// (1.3) A Slate .epf is made the plugin's own state (above) and goes in that way or not at all.
 struct ReadPreset { std::vector<std::pair<int, float>> set; MemoryBlock state; bool vst3 = false; StringArray notes; String name; };
 inline String compactName (const String& s) { return s.toLowerCase().retainCharacters ("abcdefghijklmnopqrstuvwxyz0123456789"); }
 // verify: the parameters at default (the file is loaded and kept when the values it moves are the file's; the plugin
@@ -491,23 +612,38 @@ inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p, const s
     // it changes the plugin's parameters (checked here, then the plugin is put back as it was)
     if (ext == ".epf" && p.getVST3Client() != nullptr)
     {
-        String xml = f.loadFileAsString();
-        String how = "the file as the plugin's state";
-        if (auto pkg = parseXML (xml))
+        String xml;
+        uint32 stateVersion = 0;
+        String how;
+        if (auto preset = parseXML (f.loadFileAsString()))
         {
-            const auto client = slateClient (*pkg);
-            if (p.getName().containsIgnoreCase ("Virtual Mix Rack") && client.isNotEmpty() && ! client.startsWith ("VMXR"))
+            const bool rack = p.getName().containsIgnoreCase ("Virtual Mix Rack");
+            const auto client = slateClient (*preset);
+            if (rack && client.isNotEmpty() && ! client.startsWith ("VMXR"))
             {
-                const auto tpl = rackTemplateFor (f);
                 const auto moduleName = f.getParentDirectory().getFileName();
-                xml = tpl.existsAsFile() ? rackWithOneModule (tpl.loadFileAsString(), xml, moduleName) : String();
-                how = "a module preset, put alone into slot A of a rack preset (" + moduleName + ")";
+                xml = slateRackState (p, nullptr, preset.get(), moduleName, r.name, stateVersion);
+                how = "a module preset, alone in slot A of the rack (" + moduleName + "), as the plugin's state";
                 r.name = moduleName + " - " + r.name;
             }
+            else if (rack)
+            {
+                const auto rel = f.getParentDirectory().getFileName() + "/" + f.getFileNameWithoutExtension();
+                xml = slateRackState (p, preset.get(), nullptr, {}, rel, stateVersion);
+                how = "a rack preset, as the plugin's state";
+            }
+            else
+            {
+                xml = slatePluginState (p, *preset, r.name, stateVersion);
+                how = "the preset, as the plugin's state";
+            }
         }
-        if (xml.isNotEmpty())
+        if (xml.isNotEmpty())      // (the plugin keeps its state as such a package: the file goes in as its state, or not at all)
         {
-            MemoryBlock comp (xml.toRawUTF8(), xml.getNumBytesAsUTF8());
+            MemoryOutputStream co;
+            co.writeInt ((int) stateVersion);                 // (the state starts with its version, then the XML)
+            co.write (xml.toRawUTF8(), xml.getNumBytesAsUTF8());
+            MemoryBlock comp (co.getData(), co.getDataSize());
             auto vp = vstPresetWithComponent (p, comp);
             if (vp.getSize() > 0)
             {
@@ -547,6 +683,8 @@ inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p, const s
                 }
                 if (ok) { r.state = std::move (vp); r.vst3 = true; return r; }
             }
+            r.notes.add ("  not read: the plugin did not take it as its state");
+            return r;
         }
     }
     if (ext == ".vstpreset")
