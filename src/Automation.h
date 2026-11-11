@@ -236,7 +236,12 @@ public:
         if (e.mods.isPopupMenu())
         {
             if (hit >= 0) { curve.removePoint (hit, &um); repaint(); return; }
-            showMenu (*param);
+            // on a line between two points: its shape is in the menu
+            int seg = -1;
+            const double sec = view.xToSec (e.x);
+            for (int i = 0; i + 1 < curve.getNumPoints(); ++i)
+                if (sec >= curve.getPointTime (i).inSeconds() && sec < curve.getPointTime (i + 1).inSeconds()) { seg = i; break; }
+            showMenu (*param, seg);
             return;
         }
         if (hit >= 0 && e.mods.isAltDown()) { curve.removePoint (hit, &um); repaint(); return; }
@@ -341,10 +346,62 @@ private:
         return -1;
     }
 
-    void showMenu (te::AutomatableParameter& param)
+public:
+    // (302) the shape of a segment: the bend is stored on the point the segment starts from (te::AutomationCurve
+    // curve value, -1..1: below 0 the value moves fast at the start, above 0 fast at the end). An S-curve is two
+    // bends with a point in the middle (slow - fast - slow).
+    enum class Shape { linear, fastStart, fastEnd, sCurve, step };
+
+    static void setSegmentShape (te::AutomationCurve& c, int seg, Shape s, UndoManager* um)
+    {
+        if (seg < 0 || seg + 1 >= c.getNumPoints()) return;
+        const double t1 = c.getPointTime (seg).inSeconds(), t2 = c.getPointTime (seg + 1).inSeconds();
+        const float v1 = c.getPointValue (seg), v2 = c.getPointValue (seg + 1);
+        switch (s)
+        {
+            case Shape::linear:    c.setCurveValue (seg, 0.0f, um); break;
+            case Shape::fastStart: c.setCurveValue (seg, -0.5f, um); break;
+            case Shape::fastEnd:   c.setCurveValue (seg, 0.5f, um); break;
+            case Shape::sCurve:
+            {
+                if (t2 - t1 < 0.004) { c.setCurveValue (seg, 0.0f, um); break; }
+                c.setCurveValue (seg, 0.5f, um);                                   // slow start
+                auto mid = c.addPoint (te::TimePosition::fromSeconds (0.5 * (t1 + t2)), 0.5f * (v1 + v2), -0.5f, um);   // then slow end
+                ignoreUnused (mid);
+                break;
+            }
+            case Shape::step:
+                c.setCurveValue (seg, 0.0f, um);
+                if (t2 - t1 > 0.002) c.addPoint (te::TimePosition::fromSeconds (t2 - 0.001), v1, 0.0f, um);
+                break;
+        }
+    }
+private:
+    void showMenu (te::AutomatableParameter& param, int segment = -1)
     {
         PopupMenu m;
         auto* pp = &param;
+        if (segment >= 0)
+        {
+            const float cv = param.getCurve().getPointCurve (segment);
+            auto shapeItem = [&] (const String& name, Shape s, bool ticked)
+            {
+                m.addItem (name, true, ticked, [this, pp, segment, s]
+                {
+                    auto& um = project.getEdit().getUndoManager();
+                    um.beginNewTransaction ("Automation shape");
+                    setSegmentShape (pp->getCurve(), segment, s, &um);
+                    repaint();
+                });
+            };
+            m.addSectionHeader ("This segment");
+            shapeItem ("Straight", Shape::linear, cv == 0.0f);
+            shapeItem ("Fast start", Shape::fastStart, cv < 0.0f);
+            shapeItem ("Fast end", Shape::fastEnd, cv > 0.0f);
+            shapeItem ("S-curve (slow - fast - slow)", Shape::sCurve, false);
+            shapeItem ("Step (hold, then jump)", Shape::step, false);
+            m.addSeparator();
+        }
         m.addItem ("Clear automation of " + Automation::displayName (param), param.hasAutomationPoints(), false,
                    [this, pp] { pp->getCurve().clear (&project.getEdit().getUndoManager()); repaint(); });
         m.addItem ("Steps: hold each value until the next point", param.getCurve().getNumPoints() > 1, false, [this, pp]

@@ -257,6 +257,9 @@ void getGainsFromVolumeFaderPositionAndPan (float volSliderPos, float pan, const
             case PanLaw2point5dBCenter: ratio = 2.5f / 3.0f;  break;
             case PanLaw4point5dBCenter: ratio = 1.5f;         break;
             case PanLaw6dBCenter:       ratio = 2.0f;         break;
+            case PanLaw3dBCompensated:      ratio = 1.0f;     break;
+            case PanLaw4point5dBCompensated: ratio = 1.5f;    break;
+            case PanLaw6dBCompensated:      ratio = 2.0f;     break;
 
             case PanLawDefault:
             case PanLawLinear:
@@ -268,8 +271,12 @@ void getGainsFromVolumeFaderPositionAndPan (float volSliderPos, float pan, const
                 break;
         }
 
-        leftGain  = std::pow (leftGain,  ratio) * gain;
-        rightGain = std::pow (rightGain, ratio) * gain;
+        // compensated: the centre (sin (pi/4) ^ ratio) is brought back to unity
+        const bool compensated = panLaw == PanLaw3dBCompensated || panLaw == PanLaw4point5dBCompensated || panLaw == PanLaw6dBCompensated;
+        const float lift = compensated ? std::pow (2.0f, ratio * 0.5f) : 1.0f;
+
+        leftGain  = std::pow (leftGain,  ratio) * gain * lift;
+        rightGain = std::pow (rightGain, ratio) * gain * lift;
     }
 }
 
@@ -297,6 +304,9 @@ juce::StringArray getPanLawChoices (bool includeDefault) noexcept
     s.add (TRANS("-3.0 dB Center"));
     s.add (TRANS("-4.5 dB Center"));
     s.add (TRANS("-6.0 dB Center"));
+    s.add (TRANS("-3.0 dB Compensated"));
+    s.add (TRANS("-4.5 dB Compensated"));
+    s.add (TRANS("-6.0 dB Compensated"));
 
     return s;
 }

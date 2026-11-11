@@ -24,8 +24,9 @@ namespace Prefs
 
     inline te::PanLaw panLawFor (int i)
     {
-        const te::PanLaw laws[] = { te::PanLawLinear, te::PanLaw2point5dBCenter, te::PanLaw3dBCenter, te::PanLaw4point5dBCenter, te::PanLaw6dBCenter };
-        return laws[jlimit (0, 4, i)];
+        const te::PanLaw laws[] = { te::PanLawLinear, te::PanLaw2point5dBCenter, te::PanLaw3dBCenter, te::PanLaw4point5dBCenter, te::PanLaw6dBCenter,
+                                    te::PanLaw3dBCompensated, te::PanLaw4point5dBCompensated, te::PanLaw6dBCompensated };
+        return laws[jlimit (0, 7, i)];
     }
     inline double gridBeatsFor (int i) { const double g[] = { 0.25, 0.5, 1.0, 2.0, 4.0 }; return g[jlimit (0, 4, i)]; }
     inline int undoStepsFor (int i) { const int u[] = { 30, 100, 500, 2000 }; return u[jlimit (0, 3, i)]; }
@@ -95,7 +96,7 @@ namespace Prefs
         {
             auto d = choice ("mix.panLaw", "Mixing", "Panning", "Pan law",
                              "Level of a centred sound against hard left / right",
-                             { "0 dB", "-2.5 dB", "-3 dB", "-4.5 dB", "-6 dB" }, 0);
+                             { "0 dB", "-2.5 dB", "-3 dB", "-4.5 dB", "-6 dB", "-3 dB compensated", "-4.5 dB compensated", "-6 dB compensated" }, 0);
             d.scope = Scope::project;
             d.keywords = { "pan", "law", "equal power", "balance", "centre", "center" };
             d.apply = [] (const var& v) { te::setDefaultPanLaw (panLawFor ((int) v)); };
@@ -106,6 +107,7 @@ namespace Prefs
                     case 0: return String ("Centre at full level; hard left / right are louder (+6 dB)");
                     case 2: return String ("Equal power: same loudness anywhere (the usual studio choice)");
                     case 4: return String ("Linear: mono-compatible, centre 6 dB down");
+                    case 5: case 6: case 7: return String ("Centre stays at full level; a hard pan is louder by the law's amount");
                     default: return String();
                 }
             };

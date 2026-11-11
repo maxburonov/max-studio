@@ -88,7 +88,11 @@ enum PanLaw
     PanLaw2point5dBCenter   = 1,   // NB: don't change these numbers, they're stored in the edit.
     PanLaw3dBCenter         = 2,
     PanLaw4point5dBCenter   = 3,
-    PanLaw6dBCenter         = 4
+    PanLaw6dBCenter         = 4,
+    // (Max Studio 302) the same curves raised so the centre stays at 0 dB and a hard pan goes up instead
+    PanLaw3dBCompensated    = 5,
+    PanLaw4point5dBCompensated = 6,
+    PanLaw6dBCompensated    = 7
 };
 
 PanLaw getDefaultPanLaw() noexcept;

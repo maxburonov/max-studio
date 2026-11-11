@@ -7739,6 +7739,17 @@ public:
                 got << String (db, 2) << " ";
                 ok = ok && std::abs (db - expectDb[i]) < 0.05;
             }
+            // (302) compensated laws: centre 0 dB, a hard pan up by the law's amount
+            for (int i = 5; i < 8; ++i)
+            {
+                st.set ("mix.panLaw", i);
+                float l = 0, r = 0, hl = 0, hr = 0;
+                te::getGainsFromVolumeFaderPositionAndPan (te::decibelsToVolumeFaderPosition (0.0f), 0.0f, te::getDefaultPanLaw(), l, r);
+                te::getGainsFromVolumeFaderPositionAndPan (te::decibelsToVolumeFaderPosition (0.0f), 1.0f, te::getDefaultPanLaw(), hl, hr);
+                const double want = i == 5 ? 3.0 : i == 6 ? 4.5 : 6.0;
+                got << "| " << String (Decibels::gainToDecibels (l), 2) << " / hard " << String (Decibels::gainToDecibels (hr), 2) << " ";
+                ok = ok && std::abs (Decibels::gainToDecibels (l)) < 0.05 && std::abs (Decibels::gainToDecibels (hr) - want) < 0.05 && hl < 1.0e-4f;
+            }
             // a track's volume plugin uses it too (its own law is "default")
             bool trackOk = false;
             if (auto tracks = te::getAudioTracks (e); ! tracks.isEmpty())
@@ -7810,6 +7821,23 @@ public:
                     project.wakeForPlay();
                     f.deleteFile();
                 }
+                // automation segment shapes: straight / fast start / fast end / S-curve, read back on the curve
+                if (t != nullptr)
+                    if (auto* vp = t->getVolumePlugin())
+                    {
+                        auto& cv = vp->volParam->getCurve();
+                        auto at = [&] (double s) { return cv.getValueAt (te::TimePosition::fromSeconds (s), 0.0f); };
+                        auto fresh = [&] { cv.clear (nullptr); cv.addPoint (te::TimePosition(), 0.0f, 0.0f, nullptr); cv.addPoint (te::TimePosition::fromSeconds (1.0), 1.0f, 0.0f, nullptr); };
+                        fresh(); const float lin = at (0.25);
+                        AutomationLane::setSegmentShape (cv, 0, AutomationLane::Shape::fastStart, nullptr); const float fs = at (0.25);
+                        AutomationLane::setSegmentShape (cv, 0, AutomationLane::Shape::fastEnd, nullptr);   const float fe = at (0.25);
+                        fresh(); AutomationLane::setSegmentShape (cv, 0, AutomationLane::Shape::sCurve, nullptr);
+                        const float s25 = at (0.25), s75 = at (0.75), s50 = at (0.5);
+                        const bool ok = std::abs (lin - 0.25f) < 0.01f && fs > 0.3f && fe < 0.2f && s25 < 0.2f && s75 > 0.8f && std::abs (s50 - 0.5f) < 0.01f;
+                        check (ok, "automation shapes at 1/4 of a 0 -> 1 segment: straight " + String (lin, 3) + ", fast start " + String (fs, 3) + ", fast end " + String (fe, 3)
+                                   + "; S-curve 1/4 " + String (s25, 3) + " 1/2 " + String (s50, 3) + " 3/4 " + String (s75, 3));
+                        cv.clear (nullptr);
+                    }
                 if (t != nullptr) e.deleteTrack (t.get());
             }
 
