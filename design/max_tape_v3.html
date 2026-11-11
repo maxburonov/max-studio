@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  @font-face { font-family: Barlow; src: url(fonts/BarlowCondensed-Bold.ttf); font-weight: 700; }
+  @font-face { font-family: Barlow; src: url(fonts/BarlowCondensed-SemiBold.ttf); font-weight: 600; }
+  @font-face { font-family: Barlow; src: url(fonts/BarlowCondensed-Medium.ttf); font-weight: 500; }
+  @font-face { font-family: Archivo; src: url("fonts/ArchivoNarrow[wght].ttf"); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #2a2a2e; font-family: Inter, Arial, sans-serif; color: #ececf2; padding: 34px; width: 2860px; }
+  h1 { font-size: 22px; font-weight: 800; } .sub { font-size: 13px; color: #b9b9c4; margin: 4px 0 22px; line-height: 1.5; max-width: 2400px; }
+  .row { display: flex; gap: 40px; align-items: flex-start; }
+  .cap { font-size: 13px; color: #e0e0e8; font-weight: 700; margin: 0 0 8px 4px; }
+  .note { background: #fff; color: #141418; border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.45; font-weight: 600; margin-top: 12px; width: 900px; }
+  .note b { color: #e0249f; }
+  .win { width: 900px; border-radius: 14px; overflow: hidden; box-shadow: 0 30px 70px rgba(0,0,0,.6); }
+
+  /* ---------- D: paper ---------- */
+  .D { background: #f3f1ec; color: #111; height: 600px; position: relative; font-family: Barlow, Arial; }
+  .D .top { display:flex; align-items:center; justify-content:space-between; padding: 18px 26px; border-bottom: 3px solid #111; }
+  .D .logo { font-size: 34px; font-weight: 700; letter-spacing: -.5px; } .D .logo span { color: #e8133c; }
+  .D .preset { font-size: 18px; font-weight: 600; border: 2px solid #111; padding: 4px 14px; border-radius: 30px; }
+  .D .big { position:absolute; left:26px; top:98px; font-size: 150px; font-weight: 700; line-height: .85; letter-spacing: -4px; }
+  .D .big small { display:block; font-size: 18px; letter-spacing: 1px; font-weight: 600; margin-top: 10px; color: #e8133c; }
+  .D .grid { position:absolute; left: 380px; top: 100px; width: 490px; display:grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; }
+  .D .lab { font-size: 15px; font-weight: 700; letter-spacing: 2px; margin-bottom: 6px; }
+  .D .opts { display:flex; border: 2px solid #111; border-radius: 6px; overflow:hidden; }
+  .D .opts div { flex:1; text-align:center; padding: 9px 0; font-size: 19px; font-weight: 600; border-left: 2px solid #111; }
+  .D .opts div:first-child { border-left: 0; } .D .opts .on { background:#111; color:#f3f1ec; }
+  .D .opts .on.r { background:#e8133c; color:#fff; } .D .opts .on.b { background:#1747ff; color:#fff; }
+  .D .faders { position:absolute; left: 26px; bottom: 26px; right: 26px; height: 150px; display:flex; gap: 28px; align-items:flex-end; }
+  .D .fd { flex: 1; } .D .fd .bar { height: 14px; background: #ddd8cc; border-radius: 7px; position: relative; }
+  .D .fd .fill { position:absolute; left:0; top:0; bottom:0; border-radius: 7px; } .D .fd .thumb { position:absolute; top:-9px; width: 32px; height: 32px; border-radius: 50%; background:#111; border: 4px solid #f3f1ec; box-shadow: 0 0 0 2px #111; }
+  .D .fd .v { font-size: 44px; font-weight: 700; letter-spacing: -1px; } .D .fd .l { font-size: 15px; font-weight: 700; letter-spacing: 2px; margin-bottom: 8px; }
+  .D .meter { position:absolute; right: 26px; top: 100px; width: 0; }
+
+  /* ---------- E: scope ---------- */
+  .E { background: radial-gradient(ellipse at 40% 30%, #062a1c, #020b07 70%); height: 600px; position: relative; font-family: "Courier New", monospace; color: #3dff8c; }
+  .E .glow { text-shadow: 0 0 8px rgba(61,255,140,.7); }
+  .E .hdr { padding: 16px 22px; display:flex; justify-content:space-between; font-size: 18px; letter-spacing: 3px; border-bottom: 1px solid rgba(61,255,140,.25); }
+  .E .scope { position:absolute; left: 22px; top: 70px; width: 540px; height: 380px; border: 1px solid rgba(61,255,140,.35); border-radius: 10px; background: rgba(0,20,10,.6); }
+  .E .side { position:absolute; left: 584px; top: 70px; width: 294px; font-size: 15px; line-height: 1.9; }
+  .E .row2 { display:flex; justify-content:space-between; border-bottom: 1px dashed rgba(61,255,140,.25); }
+  .E .sel { color: #021208; background: #3dff8c; padding: 0 6px; box-shadow: 0 0 12px rgba(61,255,140,.8); }
+  .E .bot { position:absolute; left: 22px; right: 22px; bottom: 22px; height: 110px; display:flex; gap: 22px; }
+  .E .k { flex:1; border: 1px solid rgba(61,255,140,.35); border-radius: 10px; padding: 12px 16px; }
+  .E .k .n { font-size: 34px; } .E .k .t { font-size: 13px; letter-spacing: 3px; opacity: .8; }
+  .E .hot { color: #ff3df0; text-shadow: 0 0 8px rgba(255,61,240,.8); }
+
+  /* ---------- F: blocks ---------- */
+  .F { background: #0d0d0f; height: 600px; display:grid; grid-template-columns: 300px 300px 300px; grid-template-rows: 64px 268px 268px; font-family: Barlow, Arial; }
+  .F .h { grid-column: 1 / 4; display:flex; align-items:center; justify-content:space-between; padding: 0 22px; font-size: 28px; font-weight: 700; letter-spacing: 1px; }
+  .F .t { padding: 18px 20px; position: relative; color: #fff; }
+  .F .t .lab { font-size: 16px; font-weight: 700; letter-spacing: 3px; opacity: .85; }
+  .F .t .val { font-size: 92px; font-weight: 700; line-height: 1; margin-top: 18px; letter-spacing: -2px; }
+  .F .t .alt { position:absolute; left: 20px; bottom: 18px; font-size: 18px; font-weight: 600; opacity: .7; }
+  .F .t .dots { position:absolute; right: 20px; bottom: 22px; display:flex; gap: 8px; } .F .t .dots i { width: 14px; height: 14px; border-radius: 50%; background: rgba(255,255,255,.35); } .F .t .dots i.on { background:#fff; }
+</style></head>
+<body>
+<h1>Max Tape - three more designs, each its own world (mockup)</h1>
+<div class="sub">D Paper: light, printed-poster look - black type on warm paper, one red, one blue, giant numbers, no glow. E Scope: a green phosphor screen showing the tape's magnetic loop (how the curve bends as you drive it) and the wave going in and out; a terminal-like list for the switches. F Blocks: six big colour tiles, each a control - tap to step, drag to turn; the value is the tile. Same controls in all (tape, speed, machine, bias, input, output; ours: wow / flutter, hiss, mix). Our own drawing and names.</div>
+<div class="row">
+
+<div><div class="cap">D - Paper</div><div class="win"><div class="D">
+  <div class="top"><div class="logo">MAX<span>/</span>TAPE</div><div class="preset">‹ Warm 30 ips ›</div><div style="font-size:18px;font-weight:700">A · B</div></div>
+  <div class="big">+1.4<small>dB · H2 −37 · H3 −28 · BUMP +3.7 @ 50 Hz</small></div>
+  <svg style="position:absolute;left:26px;top:270px" width="330" height="130"><path d="M0 70 C40 66 60 30 80 32 C100 34 105 92 120 88 C150 80 200 66 260 66 C285 66 295 84 305 82 C315 80 322 60 330 58" fill="none" stroke="#e8133c" stroke-width="4"/><line x1="0" y1="70" x2="330" y2="70" stroke="#111" stroke-width="1" stroke-dasharray="3 5"/><text x="0" y="120" font-family="Barlow" font-size="15" font-weight="700" letter-spacing="2">RESPONSE 20 Hz – 20 kHz</text></svg>
+  <div class="grid">
+    <div><div class="lab">TAPE</div><div class="opts"><div class="on">MODERN</div><div>VINTAGE</div></div></div>
+    <div><div class="lab">SPEED</div><div class="opts"><div>15 IPS</div><div class="on r">30 IPS</div></div></div>
+    <div><div class="lab">MACHINE</div><div class="opts"><div class="on">½″ 2-TRACK</div><div>2″ 16-TRACK</div></div></div>
+    <div><div class="lab">BIAS</div><div class="opts"><div>LOW</div><div class="on b">NORMAL</div><div>HIGH</div></div></div>
+    <div><div class="lab">WOW / FLUTTER</div><div class="opts"><div>0</div><div>50</div><div class="on">100</div></div></div>
+    <div><div class="lab">HISS</div><div class="opts"><div class="on">AUTO</div><div>ON</div><div>OFF</div></div></div>
+  </div>
+  <div class="faders">
+    <div class="fd"><div class="l">INPUT</div><div class="v">+4.5 dB</div><div class="bar"><div class="fill" style="width:62%;background:#e8133c"></div><div class="thumb" style="left:calc(62% - 16px)"></div></div></div>
+    <div class="fd"><div class="l">OUTPUT</div><div class="v">0.0 dB</div><div class="bar"><div class="fill" style="width:50%;background:#1747ff"></div><div class="thumb" style="left:calc(50% - 16px)"></div></div></div>
+    <div class="fd" style="flex:.5"><div class="l">MIX</div><div class="v">100 %</div><div class="bar"><div class="fill" style="width:100%;background:#111"></div><div class="thumb" style="left:calc(100% - 16px)"></div></div></div>
+  </div>
+</div></div>
+<div class="note"><b>1</b> Light paper, black type, one red (drive) and one blue (output) - nothing glows. <b>2</b> The sound's numbers are the headline, the response a single red line. <b>3</b> Every switch as a printed bar of words; INPUT / OUTPUT / MIX as wide sliders with the value in big type.</div></div>
+
+<div><div class="cap">E - Scope</div><div class="win"><div class="E">
+  <div class="hdr glow"><span>MAX TAPE // MAGNETIC</span><span>PRESET: WARM 30 IPS</span><span>A  B</span></div>
+  <div class="scope">
+    <svg width="540" height="380">
+      <g stroke="rgba(61,255,140,.12)"><line x1="0" y1="190" x2="540" y2="190"/><line x1="200" y1="0" x2="200" y2="380"/><line x1="100" y1="0" x2="100" y2="380"/><line x1="300" y1="0" x2="300" y2="380"/><line x1="0" y1="95" x2="540" y2="95"/><line x1="0" y1="285" x2="540" y2="285"/></g>
+      <path d="M40 330 C80 320 120 300 150 250 C180 190 190 140 230 110 C270 85 320 72 360 66 M360 66 C320 70 270 90 240 130 C210 175 200 220 170 262 C140 300 90 320 40 330" fill="none" stroke="#3dff8c" stroke-width="3" style="filter:drop-shadow(0 0 6px #3dff8c)"/>
+      <path d="M40 330 C90 315 130 290 160 240 C190 185 200 140 240 112 C280 90 330 76 380 70" fill="none" stroke="#ff3df0" stroke-width="2" opacity=".85" style="filter:drop-shadow(0 0 6px #ff3df0)"/>
+      <text x="16" y="28" fill="#3dff8c" font-family="Courier New" font-size="14" letter-spacing="2">TAPE LOOP  (IN → OUT)</text>
+      <text x="16" y="364" fill="#ff3df0" font-family="Courier New" font-size="13">— past the knee: −0.6 dB</text>
+      <path d="M390 190 q8 -60 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0" fill="none" stroke="#3dff8c" stroke-width="2" opacity=".7"/>
+      <path d="M390 250 q8 -48 16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0 t16 0" fill="none" stroke="#ff3df0" stroke-width="2" opacity=".8"/>
+      <text x="390" y="150" fill="#3dff8c" font-family="Courier New" font-size="12">IN</text><text x="390" y="290" fill="#ff3df0" font-family="Courier New" font-size="12">OUT</text>
+    </svg>
+  </div>
+  <div class="side glow">
+    <div class="row2"><span>TAPE</span><span><span class="sel">MODERN</span> VINTAGE</span></div>
+    <div class="row2"><span>SPEED</span><span>15 <span class="sel">30</span> IPS</span></div>
+    <div class="row2"><span>MACHINE</span><span><span class="sel">½″ 2T</span> 2″ 16T</span></div>
+    <div class="row2"><span>BIAS</span><span>LOW <span class="sel">NORM</span> HIGH</span></div>
+    <div class="row2"><span>WOW/FLUTTER</span><span>100%</span></div>
+    <div class="row2"><span>HISS</span><span><span class="sel">AUTO</span> ON OFF</span></div>
+    <div class="row2"><span>MIX</span><span>100%</span></div>
+    <div style="margin-top:14px;font-size:13px;opacity:.85">H2 -37  H3 -28  BUMP +3.7@50</div>
+  </div>
+  <div class="bot">
+    <div class="k glow"><div class="t">INPUT ▸ DRIVE</div><div class="n hot">+4.5 dB</div></div>
+    <div class="k glow"><div class="t">OUTPUT</div><div class="n">0.0 dB</div></div>
+    <div class="k glow"><div class="t">IN / OUT</div><div class="n" style="font-size:22px;margin-top:8px">▮▮▮▮▮▮▮▮▮▯▯ <br>▮▮▮▮▮▮▮▮▯▯▯</div></div>
+  </div>
+</div></div>
+<div class="note"><b>1</b> A green phosphor screen: the tape's loop (in against out) - it bends and widens as INPUT drives the tape; the part past the knee in magenta. <b>2</b> Beside it the wave going in and coming out. <b>3</b> The switches as a terminal list (arrow keys / click to step); INPUT, OUTPUT and the meters as three panels at the bottom.</div></div>
+
+<div><div class="cap">F - Blocks</div><div class="win"><div class="F">
+  <div class="h"><span>MAX TAPE</span><span style="font-size:18px;font-weight:600;opacity:.75">‹ Warm 30 ips ›   A · B</span></div>
+  <div class="t" style="background:#ff1f5a"><div class="lab">INPUT</div><div class="val">+4.5</div><div class="alt">dB · past the knee −0.6</div></div>
+  <div class="t" style="background:#6a2cff"><div class="lab">TAPE</div><div class="val" style="font-size:66px;margin-top:34px">MODERN</div><div class="dots"><i class="on"></i><i></i></div><div class="alt">H2 −37 · H3 −28</div></div>
+  <div class="t" style="background:#0094ff"><div class="lab">SPEED</div><div class="val">30</div><div class="dots"><i></i><i class="on"></i></div><div class="alt">ips · bump +3.7 @ 50 Hz</div></div>
+  <div class="t" style="background:#00b86b"><div class="lab">MACHINE</div><div class="val" style="font-size:66px;margin-top:34px">½″ 2T</div><div class="dots"><i class="on"></i><i></i></div><div class="alt">2-track</div></div>
+  <div class="t" style="background:#ff4fd8"><div class="lab">BIAS</div><div class="val" style="font-size:66px;margin-top:34px">NORMAL</div><div class="dots"><i></i><i class="on"></i><i></i></div><div class="alt">low · normal · high</div></div>
+  <div class="t" style="background:#1d1d24"><div class="lab">OUTPUT</div><div class="val">0.0</div><div class="alt">dB · wow 100 · hiss auto · mix 100</div></div>
+</div></div>
+<div class="note"><b>1</b> Six big colour tiles, one per control; the value fills the tile. <b>2</b> Tap a tile to step (TAPE, SPEED, MACHINE, BIAS: the dots show the position), drag up / down to turn (INPUT, OUTPUT). <b>3</b> What the setting does to the sound is written small at the tile's foot; ours (wow, hiss, mix) on the OUTPUT tile's menu.</div></div>
+</div>
+</body></html>
