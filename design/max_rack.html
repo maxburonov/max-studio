@@ -1,6 +1,7 @@
 <!doctype html>
 <html><head><meta charset="utf-8">
 <style>
+
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: #2a2b30; font-family: Inter, sans-serif; padding: 40px; display: flex; flex-wrap: wrap; gap: 40px; width: 2000px; }
   h1 { width: 100%; color: #fff; font-size: 20px; font-weight: 800; }
@@ -75,46 +76,58 @@
   .pick .col div { font-size: 10.5px; padding: 3px 6px; border-radius: 5px; display: flex; justify-content: space-between; } .pick .col div em { font-style: normal; font-size: 8px; color: #4f5785; }
   .pick .col div.hi { background: color-mix(in srgb, var(--c) 30%, transparent); color: #fff; box-shadow: 0 0 10px color-mix(in srgb, var(--c) 40%, transparent); } .pick .col div.hi em { color: #ffd0e0; }
   .note { width: 1840px; background: #fff; color: #141418; border-radius: 10px; padding: 10px 12px; font-size: 11.5px; line-height: 1.45; font-weight: 600; } .note b { color: #e0249f; }
+
+  /* v3: square window 900 x 900 */
+  .win { height: 900px; }
+  .top { height: 330px; }
+  .deck { height: 536px; }
+  .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 52px; border-top: 1px solid rgba(120,130,170,.22); background: linear-gradient(rgba(255,255,255,.35), rgba(255,255,255,0)); display: flex; align-items: center; gap: 14px; padding: 0 28px; }
+  .foot .mp { background: radial-gradient(circle at 40% 30%, #fff, #e8ebf5); box-shadow: 0 4px 10px rgba(60,70,120,.16); border-radius: 14px; padding: 7px 12px; font-size: 10px; font-weight: 600; color: #4b5170; display: flex; gap: 30px; }
+  .foot .mp em { font-style: normal; color: #8a90ad; }
+  .foot .lab { font-size: 8px; letter-spacing: 2.5px; color: #7d84a3; font-weight: 600; }
+  .hm { width: 130px; display: flex; flex-direction: column; gap: 3px; }
+  .hm i { height: 4px; border-radius: 2px; background: rgba(120,130,170,.2); position: relative; overflow: hidden; }
+  .hm i::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: var(--w); background: linear-gradient(90deg, var(--c), var(--c2)); box-shadow: 0 0 6px var(--c); }
+  .foot .sp { flex: 1; }
+  .foot .ic { width: 28px; height: 28px; border-radius: 50%; background: radial-gradient(circle at 40% 30%, #fff, #e8ebf5); box-shadow: 0 4px 10px rgba(60,70,120,.16); display: flex; align-items: center; justify-content: center; color: #7d84a3; font-size: 12px; }
+  .iol { top: 296px; }
+  body { width: 1960px; }
+  .note { width: 1840px; }
 </style></head><body>
-<h1>Max Rack - v2: taller, richer slots and module panels (mockup)</h1>
-<div class="lead">The glass is the rack: eight slots A-H in signal order. Each slot card is now a small module face of its own: family stripe, live picture, its own in/out meter, the two or three settings that matter, power / solo / grip. The deck below is the open module, with its own night-glass display (a gain-reduction meter for compressors, the curve for EQs, the transfer curve for gates, drive for colour, the console's meters) above its pearl knobs.</div>
-<div>
-  <div class="cap">Slot B open: Comp FET</div>
-  <div class="win" style="--hc1:rgba(255,45,122,.32)">
-    <div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>Vocal Chain</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span><span class="sp"></span><span class="bypass">BYPASS</span></div>
-    <div class="top" id="t1"><div class="halo"></div><div class="title">M A X &nbsp; R A C K</div><div class="sub">8 SLOTS · SIGNAL FLOWS LEFT TO RIGHT</div>
-      <div class="io" style="left:16px"><i style="--h:62%"></i><i style="--h:58%"></i></div><div class="iol" style="left:16px">IN</div>
-      <div class="io" style="right:16px"><i style="--h:66%"></i><i style="--h:64%"></i></div><div class="iol" style="right:16px">OUT</div>
-      <div class="chain" id="c1"></div><div class="hint">DRAG A SLOT TO MOVE IT · CLICK THE NAME TO SWAP THE MODULE · CLICK THE CARD TO OPEN IT</div></div>
-    <div class="deck" id="d1" style="--c:#ff2d7a"></div>
-  </div>
-</div><div>
-  <div class="cap">Slot C open: EQ Desk - and the module picker on the empty slot E</div>
-  <div class="win" style="--hc1:rgba(0,229,195,.3)">
-    <div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>Vocal Chain</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span><span class="sp"></span><span class="bypass">BYPASS</span></div>
-    <div class="top" id="t2"><div class="halo"></div><div class="title">M A X &nbsp; R A C K</div><div class="sub">8 SLOTS · SIGNAL FLOWS LEFT TO RIGHT</div>
-      <div class="io" style="left:16px"><i style="--h:62%"></i><i style="--h:58%"></i></div><div class="iol" style="left:16px">IN</div>
-      <div class="io" style="right:16px"><i style="--h:66%"></i><i style="--h:64%"></i></div><div class="iol" style="right:16px">OUT</div>
-      <div class="chain" id="c2"></div><div class="hint">DRAG A SLOT TO MOVE IT · CLICK THE NAME TO SWAP THE MODULE · CLICK THE CARD TO OPEN IT</div></div>
-    <div class="deck" id="d2" style="--c:#00e5c3"></div>
-    <div class="pick" id="pk"></div>
-  </div>
-</div>
-<div class="note"><b>1</b> Taller window (34 + 336 + 430 px). <b>2</b> Slot cards: family stripe on top, slot letter, family, name; a live picture in its own little glass (GR bar for compressors, the curve for EQs, the gate's open/close, drive bars for colour and console); the slot's own in/out meter; its two or three main settings as numbers; POWER, SOLO (violet), grip. A switched-off slot dims; an empty slot shows "+ ADD MODULE". <b>3</b> The open module: its own night-glass display - Comp FET: a gain-reduction arc with the needle-free tick meter of Glow, IN / OUT bars and the GR number; EQ Desk: the full curve with the band points you can drag, the input spectrum faint behind it. Then the pearl knobs grouped in sections with thin separators, and the switches as pills. <b>4</b> The picker: search, families in columns, each with how many controls the module has; the chosen one swaps in place.</div>
+<h1>Max Rack - v3: square window (900 x 900), every module family drawn (mockup)</h1>
+<div class="lead">Same proportions as the reference rack - as wide as it is tall. The glass on top is the rack (eight slots), the deck below is the open module: its own night-glass display, its controls in sections, and a footer with the module's own preset and its in/out meters. Four windows show four families: compressor, equaliser (with the picker open on the empty slot H), gate and console. Names and looks are our own.</div>
+<div id="w1"></div><div id="w2"></div><div id="w3"></div><div id="w4"></div>
+<div class="note"><b>1</b> Square window 900 x 900: bar 34, rack glass 330, module deck 536. <b>2</b> The rack: 8 slot cards (family stripe, letter, name, a live picture in its own glass, the slot's in/out meter, its main settings, POWER / SOLO / grip); empty slots "+ ADD MODULE"; IN and OUT meters at the ends. <b>3</b> The open module: a 844 x 200 night-glass display made for that family - compressor: GR tick arc, GR history, IN/OUT; EQ: the curve with draggable band points over the spectrum; gate: the waveform with the gate's open/closed areas, threshold line and the transfer curve; console: the drive's harmonics and the console's IN/OUT needles-free arcs. <b>4</b> Controls in sections with thin separators, switches as pills. <b>5</b> Footer: the module's own preset (‹ name ›), its in/out meters, copy / paste of the module's settings, and the slot's A/B.</div>
 <script>
 const FAM = { CONSOLE: '#2f8bff', EQ: '#00e5c3', COMP: '#ff2d7a', GATE: '#8a5cff', COLOUR: '#ff6a2b', UTILITY: '#9aa1c0' };
-const FAM2 = { CONSOLE: '#00c8ff', EQ: '#2f8bff', COMP: '#ff6a2b', GATE: '#2f8bff', COLOUR: '#ff2d7a', UTILITY: '#c9cff0' };
+const FAM2 = { CONSOLE: '#00c8ff', EQ: '#2f8bff', COMP: '#ff6a2b', GATE: '#ff2d7a', COLOUR: '#ff2d7a', UTILITY: '#c9cff0' };
+const SL = [ { f: 'CONSOLE', n: 'Console Channel', g: 'drive', m: [60, 57], kv: [['TYPE', 'Steel'], ['DRIVE', '6.0'], ['IN', '0.0']] },
+             { f: 'COMP', n: 'Comp FET', g: 'gr', m: [64, 60], kv: [['RATIO', '4:1'], ['ATT', '3'], ['REL', '7']] },
+             { f: 'EQ', n: 'EQ Desk', g: 'eq', m: [60, 63], kv: [['LF', '+2.0'], ['HMF', '+3.0'], ['HF', '+1.5']] },
+             { f: 'COLOUR', n: 'Colour Velvet', g: 'drive', off: true, m: [0, 0], kv: [['SAT', '4.0'], ['MIX', '100']] },
+             { f: 'GATE', n: 'Gate Drums', g: 'gate', m: [58, 55], kv: [['THR', '−32'], ['RANGE', '−40'], ['REL', '120']] },
+             { f: 'COMP', n: 'Comp Opto Tube', g: 'gr', m: [61, 58], kv: [['PEAK', '42'], ['GAIN', '48'], ['MODE', 'Comp']] },
+             { f: 'EQ', n: 'EQ Air', g: 'eq', solo: true, m: [60, 62], kv: [['AIR', '+2.5'], ['HICUT', 'Off']] }, null ];
 function glyph(kind, c, c2) {
   const W = 64, H = 54;
-  if (kind === 'gr') return `<svg width="${W}" height="${H}"><text x="6" y="16" fill="#7f88b4" font-size="6.5" font-family="Inter" letter-spacing="1">GR</text>${[...Array(10)].map((_, i) => `<rect x="${6 + i * 5.4}" y="22" width="3.6" height="14" rx="1" fill="${i >= 6 ? c : 'rgba(160,175,235,.15)'}" ${i >= 6 ? `style="filter:drop-shadow(0 0 3px ${c})"` : ''}/>`).join('')}<text x="6" y="48" fill="#f2f4ff" font-size="10" font-weight="300" font-family="Inter">−4.2</text></svg>`;
-  if (kind === 'eq') return `<svg width="${W}" height="${H}"><line x1="2" y1="28" x2="62" y2="28" stroke="rgba(160,175,235,.15)"/><path d="M2 32 C 10 32 12 22 20 22 C 28 22 28 31 34 31 C 42 31 44 20 50 18 C 56 16 58 14 62 13" fill="none" stroke="url(#g${c.slice(1)})" stroke-width="1.8"/><defs><linearGradient id="g${c.slice(1)}"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>${[[20,22],[34,31],[50,18]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="2.2" fill="#fff"/>`).join('')}</svg>`;
+  if (kind === 'gr') return `<svg width="${W}" height="${H}"><text x="6" y="16" fill="#7f88b4" font-size="6.5" font-family="Inter" letter-spacing="1">GR</text>${[...Array(10)].map((_, i) => `<rect x="${6 + i * 5.4}" y="22" width="3.6" height="14" rx="1" fill="${i >= 6 ? c : 'rgba(160,175,235,.15)'}"/>`).join('')}<text x="6" y="48" fill="#f2f4ff" font-size="10" font-weight="300" font-family="Inter">−4.2</text></svg>`;
+  if (kind === 'eq') return `<svg width="${W}" height="${H}"><line x1="2" y1="28" x2="62" y2="28" stroke="rgba(160,175,235,.15)"/><path d="M2 32 C 10 32 12 22 20 22 C 28 22 28 31 34 31 C 42 31 44 20 50 18 C 56 16 58 14 62 13" fill="none" stroke="${c}" stroke-width="1.8"/>${[[20,22],[34,31],[50,18]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="2.2" fill="#fff"/>`).join('')}</svg>`;
   if (kind === 'drive') return `<svg width="${W}" height="${H}">${[...Array(9)].map((_, i) => `<rect x="${6 + i * 6}" y="${44 - (i + 1) * 3.6}" width="4" height="${(i + 1) * 3.6}" rx="1.2" fill="${i < 6 ? c : 'rgba(160,175,235,.15)'}"/>`).join('')}<text x="6" y="52" fill="#7f88b4" font-size="6" font-family="Inter" letter-spacing="1">DRIVE</text></svg>`;
-  if (kind === 'gate') return `<svg width="${W}" height="${H}"><path d="M4 42 L16 42 L20 14 L44 14 L52 42 L60 42" fill="none" stroke="${c}" stroke-width="1.8"/></svg>`;
+  if (kind === 'gate') return `<svg width="${W}" height="${H}"><path d="M4 42 L14 42 L17 14 L30 14 L34 42 L40 42 L43 14 L54 14 L58 42 L62 42" fill="none" stroke="${c}" stroke-width="1.6"/><text x="6" y="52" fill="#7f88b4" font-size="6" font-family="Inter" letter-spacing="1">OPEN</text></svg>`;
   return '';
 }
-function chain(id, slots, sel, target) {
-  const d = document.getElementById(id);
-  slots.forEach((s, i) => { const L = 'ABCDEFGH'[i], e = document.createElement('div');
+function windowHTML(id, cap, hc, deckColor) {
+  return `<div class="cap">${cap}</div><div class="win" style="--hc1:${hc}">
+    <div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>Vocal Chain</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span><span class="sp"></span><span class="bypass">BYPASS</span></div>
+    <div class="top"><div class="halo"></div><div class="title">M A X &nbsp; R A C K</div><div class="sub">8 SLOTS · SIGNAL FLOWS LEFT TO RIGHT</div>
+      <div class="io" style="left:16px"><i style="--h:62%"></i><i style="--h:58%"></i></div><div class="iol" style="left:16px">IN</div>
+      <div class="io" style="right:16px"><i style="--h:66%"></i><i style="--h:64%"></i></div><div class="iol" style="right:16px">OUT</div>
+      <div class="chain" id="c${id}"></div><div class="hint">DRAG A SLOT TO MOVE IT · CLICK THE NAME TO SWAP THE MODULE · CLICK THE CARD TO OPEN IT</div></div>
+    <div class="deck" id="d${id}" style="--c:${deckColor}"></div></div>`;
+}
+function chain(id, sel, target) {
+  const d = document.getElementById('c' + id);
+  SL.forEach((s, i) => { const L = 'ABCDEFGH'[i], e = document.createElement('div');
     if (!s) { e.className = 'slot empty' + (i === target ? ' target' : ''); e.innerHTML = `<span class="l">${L}</span><div class="plus">+</div><div class="add">ADD MODULE</div>`; d.appendChild(e); return; }
     const c = FAM[s.f], c2 = FAM2[s.f]; e.className = 'slot' + (i === sel ? ' sel' : '') + (s.off ? ' off' : ''); e.style.setProperty('--c', c);
     e.innerHTML = `<span class="l">${L}</span><span class="cat">${s.f}</span><div class="nm">${s.n}</div><div class="gl">${glyph(s.g, c, c2)}</div>
@@ -125,7 +138,7 @@ function chain(id, slots, sel, target) {
 }
 function knob(d, k, c, c2) {
   const R = k.r + 8, ring = document.createElement('div'); ring.className = 'ring'; ring.style.left = (k.x - R) + 'px'; ring.style.top = (k.y - R) + 'px'; ring.style.width = ring.style.height = 2 * R + 'px';
-  const from = k.bi ? 135 : 0, sp = 270 * k.f;
+  const sp = 270 * k.f;
   ring.style.background = k.bi
     ? `conic-gradient(from 225deg, rgba(120,130,170,.18) 0deg ${Math.min(sp, 135)}deg, ${c} ${Math.min(sp, 135)}deg ${Math.max(sp, 135)}deg, rgba(120,130,170,.18) ${Math.max(sp, 135)}deg 270deg, transparent 270deg)`
     : `conic-gradient(from 225deg, ${c} 0deg, ${c2} ${sp}deg, rgba(120,130,170,.18) ${sp}deg 270deg, transparent 270deg)`;
@@ -135,7 +148,7 @@ function knob(d, k, c, c2) {
   const a = (-135 + 270 * k.f) * Math.PI / 180, p = document.createElement('div');
   p.style.cssText = `position:absolute;width:${k.r > 30 ? 3 : 2}px;height:${k.r * 0.22}px;border-radius:2px;background:${c2};left:${k.r - 1.5 + Math.sin(a) * k.r * 0.74}px;top:${k.r - k.r * 0.11 - Math.cos(a) * k.r * 0.74}px;transform:rotate(${a}rad);box-shadow:0 0 6px ${c2}`;
   kn.appendChild(p); d.appendChild(kn);
-  if (k.r <= 26) d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:${k.x - 30}px;width:60px;text-align:center;top:${k.y + k.r + 11}px">${k.n}</div>`);
+  if (k.r <= 26) d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:${k.x - 40}px;width:80px;text-align:center;top:${k.y + k.r + 11}px">${k.n}</div>`);
   if (k.lo) d.insertAdjacentHTML('beforeend', `<div class="scale" style="left:${k.x - k.r - 4}px;top:${k.y + k.r + 4}px">${k.lo}</div><div class="scale" style="left:${k.x + k.r - 6}px;top:${k.y + k.r + 4}px">${k.hi}</div>`);
 }
 function pills(d, x, y, label, list, on) {
@@ -143,79 +156,113 @@ function pills(d, x, y, label, list, on) {
   list.forEach((t, i) => { const s = document.createElement('span'); s.textContent = t; if (i === on) s.className = 'on'; w.appendChild(s); }); d.appendChild(w);
   if (label) d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:${x + 4}px;top:${y - 15}px">${label}</div>`);
 }
-const sec = (d, x, y, h, label) => { d.insertAdjacentHTML('beforeend', `<div class="sep" style="left:${x}px;top:${y}px;height:${h}px"></div>`); if (label) d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:${x + 14}px;top:${y}px">${label}</div>`); };
+const sep = (d, x) => d.insertAdjacentHTML('beforeend', `<div class="sep" style="left:${x}px;top:288px;height:180px"></div>`);
+const lab = (d, x, t) => d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:${x}px;top:284px">${t}</div>`);
 function head(d, name, fam, slot) { d.insertAdjacentHTML('beforeend', `<div class="mhead"><b>${name}</b><span>SLOT ${slot} · ${fam}</span></div><div class="mswap"><span>‹ PREV</span><span>SWAP MODULE ▾</span><span>NEXT ›</span><span>⟲ RESET</span><span>⏻ ON</span></div>`); }
-const SL = [ { f: 'CONSOLE', n: 'Console Channel', g: 'drive', m: [60, 57], kv: [['TYPE', 'Desk E'], ['DRIVE', '6.0'], ['IN', '0.0']] },
-             { f: 'COMP', n: 'Comp FET', g: 'gr', m: [64, 60], kv: [['RATIO', '4:1'], ['ATT', '3'], ['REL', '7']] },
-             { f: 'EQ', n: 'EQ Desk', g: 'eq', m: [60, 63], kv: [['LF', '+2.0'], ['HMF', '+3.0'], ['HF', '+1.5']] },
-             { f: 'COLOUR', n: 'Colour Velvet', g: 'drive', off: true, m: [0, 0], kv: [['SAT', '4.0'], ['MIX', '100']] },
-             null,
-             { f: 'COMP', n: 'Comp Opto Tube', g: 'gr', m: [61, 58], kv: [['PEAK', '42'], ['GAIN', '48'], ['MODE', 'Comp']] },
-             { f: 'EQ', n: 'EQ Air', g: 'eq', solo: true, m: [60, 62], kv: [['AIR', '+2.5'], ['HICUT', 'Off']] }, null ];
-chain('c1', SL, 1, -1); chain('c2', SL, 2, 4);
-function nightDefs(svg, id, c, c2) { svg.insertAdjacentHTML('beforeend', `<defs><filter id="gl${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><linearGradient id="lg${id}" x1="0" x2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c2}"/></linearGradient><linearGradient id="fg${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".35"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient></defs>`); }
-// ---------- deck 1: Comp FET
-{ const d = document.getElementById('d1'), c = '#ff2d7a', c2 = '#ff6a2b'; head(d, 'COMP FET', 'COMPRESSOR', 'B');
-  d.insertAdjacentHTML('beforeend', `<div class="inset" style="left:28px;top:58px;width:844px;height:156px"><svg id="s1" width="844" height="156"></svg></div>`);
-  const s = document.getElementById('s1'); nightDefs(s, 's1', c, c2);
-  // GR arc: 0 .. -20 dB, ticks along an arc, lit from the right (gain reduction grows to the left)
-  const cx = 422, cy = 196, R0 = 150, R1 = 164, N = 48, gr = 4.2;
-  let h = '';
-  for (let i = 0; i <= N; ++i) { const f = i / N, a = (-52 + 104 * f) * Math.PI / 180, lit = (1 - f) * 20 <= gr;
-    h += `<line x1="${cx + R0 * Math.sin(a)}" y1="${cy - R0 * Math.cos(a)}" x2="${cx + (R1 + (i % 6 ? 0 : 5)) * Math.sin(a)}" y2="${cy - (R1 + (i % 6 ? 0 : 5)) * Math.cos(a)}" stroke="${lit ? `url(#lg s1)`.replace(' ', '') : 'rgba(160,175,235,.2)'}" stroke-width="${lit ? 2.6 : 1.5}" stroke-linecap="round" ${lit ? 'filter="url(#gls1)"' : ''}/>`; }
-  [0, 2, 4, 7, 10, 15, 20].forEach(v => { const a = (-52 + 104 * (1 - v / 20)) * Math.PI / 180; h += `<text x="${cx + 178 * Math.sin(a)}" y="${cy - 178 * Math.cos(a) + 3}" text-anchor="middle" fill="#7f88b4" font-size="8.5" font-family="Inter">${v}</text>`; });
-  h += `<text x="${cx}" y="112" text-anchor="middle" fill="#fff" font-size="34" font-weight="200" font-family="Inter">−4.2</text><text x="${cx}" y="130" text-anchor="middle" fill="#8b93bd" font-size="8" letter-spacing="3" font-family="Inter">GAIN REDUCTION · dB</text>`;
-  // IN / OUT bars left and right
-  [[60, 'IN', 0.66, 0.74], [744, 'OUT', 0.62, 0.7]].forEach(([x, l, v, p]) => { for (let ch = 0; ch < 2; ++ch) { const X = x + ch * 14;
-      h += `<rect x="${X}" y="22" width="8" height="108" rx="3" fill="rgba(160,175,235,.12)"/><rect x="${X}" y="${22 + 108 * (1 - v)}" width="8" height="${108 * v}" rx="3" fill="url(#lg s1)" filter="url(#gls1)"/><rect x="${X}" y="${22 + 108 * (1 - p)}" width="8" height="2" fill="#fff"/>`.replaceAll('url(#lg s1)', 'url(#lgs1)'); }
-    h += `<text x="${x + 11}" y="146" text-anchor="middle" fill="#5d6690" font-size="7.5" letter-spacing="2.5" font-family="Inter">${l}</text>`;
-    h += `<text x="${x + 44}" y="34" fill="#c9cff0" font-size="11" font-weight="300" font-family="Inter">${l === 'IN' ? '−10.4' : '−11.1'}</text><text x="${x + 44}" y="46" fill="#5d6690" font-size="7" letter-spacing="1.5" font-family="Inter">PEAK dBFS</text>`; });
-  // the GR history, faint, under the arc
-  let path = 'M 150 140'; for (let x = 150; x <= 690; x += 6) path += ` L ${x} ${140 - 18 * Math.abs(Math.sin(x / 37)) * (0.5 + 0.5 * Math.sin(x / 91))}`;
-  h += `<path d="${path} L 690 140 Z" fill="url(#fgs1)"/><path d="${path}" fill="none" stroke="${c}" stroke-width="1.2" opacity=".7"/>`;
-  s.insertAdjacentHTML('beforeend', h.replaceAll('url(#lg s1)', 'url(#lgs1)'));
-  // controls: GAIN section | TIME section | MODE section
-  knob(d, { x: 112, y: 306, r: 58, n: 'INPUT', t: '24', f: .58, lo: '0', hi: '48' }, c, c2); knob(d, { x: 262, y: 306, r: 58, n: 'OUTPUT', t: '21', f: .5, lo: '0', hi: '48' }, c, c2);
-  sec(d, 352, 236, 172, ''); d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:40px;top:234px">GAIN</div><div class="dlab" style="left:372px;top:234px">TIME</div><div class="dlab" style="left:582px;top:234px">CHARACTER</div>`);
-  knob(d, { x: 420, y: 296, r: 38, n: 'ATTACK', t: '3', f: .3 }, c, c2); knob(d, { x: 512, y: 296, r: 38, n: 'RELEASE', t: '7', f: .62 }, c, c2);
-  pills(d, 388, 372, 'RATIO', ['4', '8', '12', '20', 'ALL'], 0);
-  sec(d, 566, 236, 172, '');
-  knob(d, { x: 818, y: 296, r: 38, n: 'MIX', t: '100', f: 1, lo: 'dry', hi: 'wet' }, c, c2);
-  pills(d, 586, 270, 'COMPRESSION', ['IN', 'OUT'], 0); pills(d, 586, 330, 'NOISE RED.', ['ON', 'OFF'], 1); pills(d, 586, 386, 'SIDECHAIN HP', ['OFF', 'ON'], 0); }
-// ---------- deck 2: EQ Desk
-{ const d = document.getElementById('d2'), c = '#00e5c3', c2 = '#2f8bff'; head(d, 'EQ DESK', 'EQ', 'C');
-  d.insertAdjacentHTML('beforeend', `<div class="inset" style="left:28px;top:58px;width:844px;height:156px"><svg id="s2" width="844" height="156"></svg></div>`);
-  const s = document.getElementById('s2'); nightDefs(s, 's2', c, c2);
-  const X = f => 20 + 804 * Math.log10(f / 20) / 3, Y = g => 78 - g * 5.2;
-  let h = '';
-  [50, 100, 200, 500, 1000, 2000, 5000, 10000].forEach(f => h += `<line x1="${X(f)}" y1="10" x2="${X(f)}" y2="146" stroke="rgba(160,175,235,.07)"/><text x="${X(f) + 3}" y="146" fill="#4f5785" font-size="7.5" font-family="Inter">${f >= 1000 ? f / 1000 + 'k' : f}</text>`);
-  [-12, -6, 0, 6, 12].forEach(g => h += `<line x1="20" y1="${Y(g)}" x2="824" y2="${Y(g)}" stroke="rgba(160,175,235,${g ? .06 : .16})"/><text x="6" y="${Y(g) + 3}" fill="#4f5785" font-size="7.5" font-family="Inter">${g > 0 ? '+' + g : g}</text>`);
-  // spectrum behind
-  let sp = 'M 20 146'; for (let i = 0; i <= 200; ++i) { const x = 20 + 804 * i / 200, f = 20 * Math.pow(1000, i / 200); sp += ` L ${x} ${146 - Math.max(0, 80 * Math.exp(-((Math.log10(f) - 2.6) ** 2) / 0.5) + 12 * Math.sin(i * 1.7) * Math.exp(-i / 140) + 14)}`; }
-  h += `<path d="${sp} L 824 146 Z" fill="rgba(120,140,220,.09)"/>`;
+function foot(d, c, c2, preset) {
+  d.insertAdjacentHTML('beforeend', `<div class="foot" style="--c:${c};--c2:${c2}"><span class="lab">MODULE PRESET</span><div class="mp"><em>‹</em>${preset}<em>›</em></div>
+    <span class="sp"></span><span class="lab">IN</span><div class="hm"><i style="--w:66%"></i><i style="--w:62%"></i></div><span class="lab">OUT</span><div class="hm"><i style="--w:63%"></i><i style="--w:60%"></i></div>
+    <span class="sp"></span><span class="ic" title="copy">⧉</span><span class="ic" title="paste">⎘</span><div class="dpills" style="position:static"><span class="on" style="background:${c}">A</span><span>B</span></div></div>`);
+}
+function display(d, id, c, c2) {
+  d.insertAdjacentHTML('beforeend', `<div class="inset" style="left:28px;top:58px;width:844px;height:204px"><svg id="s${id}" width="844" height="204"></svg></div>`);
+  const s = document.getElementById('s' + id);
+  s.insertAdjacentHTML('beforeend', `<defs><filter id="gl${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><linearGradient id="lg${id}" x1="0" x2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c2}"/></linearGradient><linearGradient id="lgv${id}" x1="0" x2="0" y1="1" y2="0"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c2}"/></linearGradient><linearGradient id="fg${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".35"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient></defs>`);
+  return s;
+}
+function ioBars(id, x, l, v, p, val) { let h = '';
+  for (let ch = 0; ch < 2; ++ch) { const X = x + ch * 14; h += `<rect x="${X}" y="26" width="8" height="140" rx="3" fill="rgba(160,175,235,.12)"/><rect x="${X}" y="${26 + 140 * (1 - v)}" width="8" height="${140 * v}" rx="3" fill="url(#lgv${id})" filter="url(#gl${id})"/><rect x="${X}" y="${26 + 140 * (1 - p)}" width="8" height="2" fill="#fff"/>`; }
+  return h + `<text x="${x + 11}" y="184" text-anchor="middle" fill="#5d6690" font-size="7.5" letter-spacing="2.5" font-family="Inter">${l}</text><text x="${x + (l === 'IN' ? 30 : -8)}" y="38" text-anchor="${l === 'IN' ? 'start' : 'end'}" fill="#c9cff0" font-size="11" font-weight="300" font-family="Inter">${val}</text><text x="${x + (l === 'IN' ? 30 : -8)}" y="50" text-anchor="${l === 'IN' ? 'start' : 'end'}" fill="#5d6690" font-size="7" letter-spacing="1.5" font-family="Inter">PEAK dBFS</text>`; }
+// ---------- windows
+document.getElementById('w1').innerHTML = windowHTML(1, 'Slot B open: Comp FET (compressor)', 'rgba(255,45,122,.3)', '#ff2d7a');
+document.getElementById('w2').innerHTML = windowHTML(2, 'Slot C open: EQ Desk - module picker open on the empty slot H', 'rgba(0,229,195,.28)', '#00e5c3');
+document.getElementById('w3').innerHTML = windowHTML(3, 'Slot E open: Gate Drums (gate)', 'rgba(138,92,255,.32)', '#8a5cff');
+document.getElementById('w4').innerHTML = windowHTML(4, 'Slot A open: Console Channel (console)', 'rgba(47,139,255,.32)', '#2f8bff');
+chain(1, 1, -1); chain(2, 2, 7); chain(3, 4, -1); chain(4, 0, -1);
+// ---------- 1 Comp FET
+{ const d = document.getElementById('d1'), c = '#ff2d7a', c2 = '#ff6a2b'; head(d, 'COMP FET', 'COMPRESSOR', 'B'); const s = display(d, 1, c, c2);
+  const cx = 422, cy = 236, R0 = 172, R1 = 188, N = 54, gr = 4.2; let h = '';
+  for (let i = 0; i <= N; ++i) { const f = i / N, a = (-50 + 100 * f) * Math.PI / 180, lit = (1 - f) * 20 <= gr, big = i % 6 == 0;
+    h += `<line x1="${cx + R0 * Math.sin(a)}" y1="${cy - R0 * Math.cos(a)}" x2="${cx + (R1 + (big ? 5 : 0)) * Math.sin(a)}" y2="${cy - (R1 + (big ? 5 : 0)) * Math.cos(a)}" stroke="${lit ? 'url(#lg1)' : 'rgba(160,175,235,.2)'}" stroke-width="${lit ? 2.6 : 1.5}" stroke-linecap="round" ${lit ? 'filter="url(#gl1)"' : ''}/>`; }
+  [0, 2, 4, 7, 10, 15, 20].forEach(v => { const a = (-50 + 100 * (1 - v / 20)) * Math.PI / 180; h += `<text x="${cx + 204 * Math.sin(a)}" y="${cy - 204 * Math.cos(a) + 3}" text-anchor="middle" fill="#7f88b4" font-size="8.5" font-family="Inter">${v}</text>`; });
+  h += `<text x="${cx}" y="128" text-anchor="middle" fill="#fff" font-size="40" font-weight="200" font-family="Inter">−4.2</text><text x="${cx}" y="148" text-anchor="middle" fill="#8b93bd" font-size="8" letter-spacing="3" font-family="Inter">GAIN REDUCTION · dB</text>`;
+  let p = 'M 150 190'; for (let x = 150; x <= 694; x += 6) p += ` L ${x} ${190 - 22 * Math.abs(Math.sin(x / 37)) * (0.5 + 0.5 * Math.sin(x / 91))}`;
+  h += `<path d="${p} L 694 190 Z" fill="url(#fg1)"/><path d="${p}" fill="none" stroke="${c}" stroke-width="1.2" opacity=".7"/>`;
+  h += ioBars(1, 40, 'IN', .66, .74, '−10.4') + ioBars(1, 782, 'OUT', .62, .7, '−11.1'); s.insertAdjacentHTML('beforeend', h);
+  lab(d, 40, 'GAIN'); lab(d, 380, 'TIME'); lab(d, 600, 'CHARACTER');
+  knob(d, { x: 116, y: 376, r: 62, n: 'INPUT', t: '24', f: .58, lo: '0', hi: '48' }, c, c2); knob(d, { x: 276, y: 376, r: 62, n: 'OUTPUT', t: '21', f: .5, lo: '0', hi: '48' }, c, c2);
+  sep(d, 362); knob(d, { x: 428, y: 352, r: 40, n: 'ATTACK', t: '3', f: .3 }, c, c2); knob(d, { x: 528, y: 352, r: 40, n: 'RELEASE', t: '7', f: .62 }, c, c2);
+  pills(d, 392, 432, 'RATIO', ['4', '8', '12', '20', 'ALL'], 0);
+  sep(d, 584); pills(d, 604, 326, 'COMPRESSION', ['IN', 'OUT'], 0); pills(d, 604, 384, 'NOISE RED.', ['ON', 'OFF'], 1); pills(d, 604, 442, 'SIDECHAIN HP', ['OFF', 'ON'], 0);
+  knob(d, { x: 806, y: 370, r: 44, n: 'MIX', t: '100', f: 1, lo: 'dry', hi: 'wet' }, c, c2);
+  foot(d, c, c2, 'Vocal Grab'); }
+// ---------- 2 EQ Desk
+{ const d = document.getElementById('d2'), c = '#00e5c3', c2 = '#2f8bff'; head(d, 'EQ DESK', 'EQ', 'C'); const s = display(d, 2, c, c2);
+  const X = f => 30 + 800 * Math.log10(f / 20) / 3, Y = g => 100 - g * 6.6; let h = '';
+  [50, 100, 200, 500, 1000, 2000, 5000, 10000].forEach(f => h += `<line x1="${X(f)}" y1="12" x2="${X(f)}" y2="190" stroke="rgba(160,175,235,.07)"/><text x="${X(f) + 3}" y="196" fill="#4f5785" font-size="7.5" font-family="Inter">${f >= 1000 ? f / 1000 + 'k' : f}</text>`);
+  [-12, -6, 0, 6, 12].forEach(g => h += `<line x1="30" y1="${Y(g)}" x2="830" y2="${Y(g)}" stroke="rgba(160,175,235,${g ? .06 : .16})"/><text x="8" y="${Y(g) + 3}" fill="#4f5785" font-size="7.5" font-family="Inter">${g > 0 ? '+' + g : g}</text>`);
+  let sp = 'M 30 190'; for (let i = 0; i <= 200; ++i) { const x = 30 + 800 * i / 200, f = 20 * Math.pow(1000, i / 200); sp += ` L ${x} ${190 - Math.max(0, 96 * Math.exp(-((Math.log10(f) - 2.6) ** 2) / 0.5) + 14 * Math.sin(i * 1.7) * Math.exp(-i / 140) + 16)}`; }
+  h += `<path d="${sp} L 830 190 Z" fill="rgba(120,140,220,.09)"/>`;
   const bands = [[240, 2, 0.9, 'LF'], [1150, -1.5, 1.5, 'LMF'], [3000, 3, 1.5, 'HMF'], [7500, 1.5, 0.8, 'HF']];
   const gain = f => bands.reduce((a, [f0, g, q]) => a + g * Math.exp(-((Math.log2(f / f0)) ** 2) * q * 1.4), 0);
   let cp = ''; for (let i = 0; i <= 300; ++i) { const f = 20 * Math.pow(1000, i / 300); cp += (i ? ' L ' : 'M ') + X(f) + ' ' + Y(gain(f)); }
-  h += `<path d="${cp} L 824 78 L 20 78 Z" fill="url(#fgs2)" opacity=".8"/><path d="${cp}" fill="none" stroke="url(#lgs2)" stroke-width="2.4" filter="url(#gls2)"/>`;
-  bands.forEach(([f, g, , n]) => h += `<circle cx="${X(f)}" cy="${Y(gain(f))}" r="6" fill="#0b0f22" stroke="#fff" stroke-width="1.6" filter="url(#gls2)"/><text x="${X(f)}" y="${Y(gain(f)) - 11}" text-anchor="middle" fill="#c9cff0" font-size="7.5" letter-spacing="1" font-family="Inter">${n}</text>`);
+  h += `<path d="${cp} L 830 100 L 30 100 Z" fill="url(#fg2)" opacity=".8"/><path d="${cp}" fill="none" stroke="url(#lg2)" stroke-width="2.4" filter="url(#gl2)"/>`;
+  bands.forEach(([f, g, , n]) => h += `<circle cx="${X(f)}" cy="${Y(gain(f))}" r="6.5" fill="#0b0f22" stroke="#fff" stroke-width="1.6" filter="url(#gl2)"/><text x="${X(f)}" y="${Y(gain(f)) - 12}" text-anchor="middle" fill="#c9cff0" font-size="7.5" letter-spacing="1" font-family="Inter">${n}</text>`);
   s.insertAdjacentHTML('beforeend', h);
   const B = [['LF', '+2.0', .58, '240', .5, null], ['LMF', '−1.5', .44, '1.15k', .5, '1.5'], ['HMF', '+3.0', .62, '3.0k', .52, '1.5'], ['HF', '+1.5', .55, '7.5k', .5, null]];
-  B.forEach(([n, g, f, fq, ff, q], i) => { const x = 100 + i * 170;
-    d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:${x - 60}px;top:234px">${n}</div>`);
-    knob(d, { x, y: 296, r: 42, n: 'GAIN dB', t: g, f, bi: true }, c, c2);
-    knob(d, { x: x - 30, y: 376, r: 22, n: 'FREQ', t: fq, f: ff }, c, c2);
-    if (q) knob(d, { x: x + 34, y: 376, r: 22, n: 'Q', t: q, f: .5 }, c, c2);
-    else pills(d, x + 12, 366, '', [n === 'LF' ? 'BELL' : 'BELL'], -1);
-    if (i) sec(d, x - 84, 236, 172, ''); });
-  sec(d, 696, 236, 172, '');
-  d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:716px;top:234px">FILTER · OUT</div>`);
-  knob(d, { x: 760, y: 288, r: 30, n: 'HPF', t: 'OUT', f: 0 }, c, c2); knob(d, { x: 836, y: 288, r: 30, n: 'OUTPUT', t: '0.0', f: .5, bi: true }, c, c2);
-  pills(d, 716, 372, 'LF · HF SHAPE', ['BELL', 'SHELF'], 1); }
-// ---------- the picker
-{ const P = document.getElementById('pk');
+  B.forEach(([n, g, f, fq, ff, q], i) => { const x = 100 + i * 165; lab(d, x - 60, n); if (i) sep(d, x - 82);
+    knob(d, { x, y: 350, r: 44, n: 'GAIN dB', t: g, f, bi: true }, c, c2); knob(d, { x: x - 32, y: 440, r: 22, n: 'FREQ', t: fq, f: ff }, c, c2);
+    if (q) knob(d, { x: x + 34, y: 440, r: 22, n: 'Q', t: q, f: .5 }, c, c2); else pills(d, x + 6, 430, '', ['SHELF'], 0); });
+  sep(d, 680); lab(d, 700, 'FILTER · OUT');
+  knob(d, { x: 744, y: 340, r: 30, n: 'HPF', t: 'OUT', f: 0 }, c, c2); knob(d, { x: 830, y: 340, r: 30, n: 'OUTPUT', t: '0.0', f: .5, bi: true }, c, c2);
+  pills(d, 704, 430, 'LF · HF SHAPE', ['BELL', 'SHELF'], 1);
+  foot(d, c, c2, 'Vocal Presence');
   const M = { CONSOLE: [['Console Channel', 9], ['Console Bus', 9]], EQ: [['EQ Desk', 13], ['EQ Four', 15], ['EQ Line', 10], ['EQ Op', 13], ['EQ Lift', 7], ['EQ Air', 6], ['EQ Ground', 6]],
               COMP: [['Comp FET', 8], ['Comp FET Modern', 9], ['Comp FET Vintage', 9], ['Comp Opto', 8], ['Comp Opto Tube', 6], ['Comp VCA', 8], ['Comp Crush', 11], ['Comp Punch', 8], ['Comp Vari', 7]],
               GATE: [['Gate', 9], ['Gate Drums', 12]], COLOUR: [['Colour Velvet', 6], ['Colour Iron', 6], ['Colour Glass', 6], ['Drive', 4], ['Shine', 2]], UTILITY: [['Trim', 2]] };
-  P.innerHTML = `<div class="hd"><span>SLOT E · CHOOSE A MODULE</span><span>26 MODULES · ESC TO CLOSE</span></div><div class="srch">⌕ &nbsp;search modules</div><div class="cols">` +
-    Object.entries(M).map(([f, l]) => `<div class="col" style="--c:${FAM[f]}"><h4>${f}</h4>${l.map(([n, k]) => `<div class="${n === 'Comp VCA' ? 'hi' : ''}">${n}<em>${k}</em></div>`).join('')}</div>`).join('') + '</div>'; }
+  d.parentElement.insertAdjacentHTML('beforeend', `<div class="pick" style="left:310px;top:250px">` + `<div class="hd"><span>SLOT H · CHOOSE A MODULE</span><span>26 MODULES · ESC TO CLOSE</span></div><div class="srch">⌕ &nbsp;search modules</div><div class="cols">` +
+    Object.entries(M).map(([f, l]) => `<div class="col" style="--c:${FAM[f]}"><h4>${f}</h4>${l.map(([n, k]) => `<div class="${n === 'Comp VCA' ? 'hi' : ''}">${n}<em>${k}</em></div>`).join('')}</div>`).join('') + '</div></div>'); }
+// ---------- 3 Gate Drums
+{ const d = document.getElementById('d3'), c = '#8a5cff', c2 = '#ff2d7a'; head(d, 'GATE DRUMS', 'GATE', 'E'); const s = display(d, 3, c, c2); let h = '';
+  // waveform with open/closed areas, threshold line
+  const thrY = 62; let wf = '';
+  for (let i = 0; i < 560; i += 2) { const x = 30 + i, hit = [20, 150, 280, 410, 500].some(t => i >= t && i < t + 60), env = hit ? Math.exp(-((i % 130) - 20 > 0 ? (i % 130) - 20 : 0) / 26) : 0;
+    const a = 10 + 70 * env * (0.6 + 0.4 * Math.abs(Math.sin(i * 1.3))) + 6 * Math.abs(Math.sin(i * 0.7));
+    wf += `<line x1="${x}" y1="${104 - a}" x2="${x}" y2="${104 + a}" stroke="${a > 104 - thrY ? 'url(#lgv3)' : 'rgba(160,175,235,.28)'}" stroke-width="1.4"/>`; }
+  [20, 150, 280, 410, 500].forEach(t => h += `<rect x="${30 + t}" y="16" width="62" height="176" fill="${c}" opacity=".09"/>`);
+  h += wf + `<line x1="30" y1="${thrY}" x2="590" y2="${thrY}" stroke="${c2}" stroke-dasharray="4 3"/><line x1="30" y1="${208 - thrY}" x2="590" y2="${208 - thrY}" stroke="${c2}" stroke-dasharray="4 3" opacity=".5"/><text x="34" y="${thrY - 6}" fill="${c2}" font-size="8" font-family="Inter" letter-spacing="1">THRESHOLD −32</text>`;
+  // transfer curve
+  const ox = 640, oy = 28, W = 150, H = 150, m = v => (v + 80) / 80;
+  h += `<rect x="${ox}" y="${oy}" width="${W}" height="${H}" fill="rgba(3,5,14,.5)" stroke="rgba(160,175,235,.15)"/>`;
+  [-60, -40, -20].forEach(v => h += `<line x1="${ox + W * m(v)}" y1="${oy}" x2="${ox + W * m(v)}" y2="${oy + H}" stroke="rgba(160,175,235,.06)"/><line x1="${ox}" y1="${oy + H * (1 - m(v))}" x2="${ox + W}" y2="${oy + H * (1 - m(v))}" stroke="rgba(160,175,235,.06)"/>`);
+  let tc = ''; for (let v = -80; v <= 0; v += 1) { const o = v < -32 ? Math.max(-80, v - 40) : v; tc += (v === -80 ? 'M ' : ' L ') + (ox + W * m(v)) + ' ' + (oy + H * (1 - m(o))); }
+  h += `<path d="${tc}" fill="none" stroke="url(#lg3)" stroke-width="2.2" filter="url(#gl3)"/><circle cx="${ox + W * m(-18)}" cy="${oy + H * (1 - m(-18))}" r="4" fill="#fff" filter="url(#gl3)"/><text x="${ox}" y="${oy + H + 14}" fill="#5d6690" font-size="7.5" letter-spacing="2" font-family="Inter">IN → OUT</text>`;
+  h += `<text x="${ox + W + 26}" y="70" fill="#fff" font-size="15" font-weight="300" font-family="Inter" text-anchor="middle">OPEN</text><circle cx="${ox + W + 26}" cy="94" r="7" fill="${c}" filter="url(#gl3)"/><text x="${ox + W + 26}" y="130" fill="#c9cff0" font-size="12" font-weight="300" font-family="Inter" text-anchor="middle">−40</text><text x="${ox + W + 26}" y="142" fill="#5d6690" font-size="6.5" letter-spacing="1.5" font-family="Inter" text-anchor="middle">RANGE</text>`;
+  s.insertAdjacentHTML('beforeend', h);
+  lab(d, 40, 'DETECTION'); lab(d, 290, 'GATE'); lab(d, 590, 'DEBLEED · FILTERS');
+  knob(d, { x: 76, y: 342, r: 26, n: 'DET HP', t: '80', f: .3 }, c, c2); knob(d, { x: 160, y: 342, r: 26, n: 'DET LP', t: '8k', f: .7 }, c, c2); knob(d, { x: 118, y: 430, r: 26, n: 'TRANSIENT', t: '50', f: .5 }, c, c2);
+  sep(d, 226); knob(d, { x: 316, y: 362, r: 54, n: 'THRESHOLD', t: '−32', f: .4 }, c, c2); knob(d, { x: 448, y: 338, r: 30, n: 'RANGE', t: '−40', f: .5 }, c, c2); knob(d, { x: 530, y: 338, r: 30, n: 'RELEASE', t: '120', f: .45 }, c, c2);
+  pills(d, 410, 400, 'ATTACK', ['FAST', 'MED', 'SLOW'], 0); pills(d, 410, 452, 'RELEASE SLOPE', ['LIN', 'LOG', 'EXP'], 1);
+  sep(d, 576); pills(d, 596, 326, 'DEBLEED', ['ON', 'OFF'], 0); knob(d, { x: 790, y: 336, r: 26, n: 'DEBLEED REL', t: '60', f: .4 }, c, c2);
+  knob(d, { x: 640, y: 432, r: 26, n: 'DYN HP', t: '20', f: 0 }, c, c2); knob(d, { x: 730, y: 432, r: 26, n: 'DYN LP', t: '20k', f: 1 }, c, c2);
+  foot(d, c, c2, 'Tight Snare'); }
+// ---------- 4 Console Channel
+{ const d = document.getElementById('d4'), c = '#2f8bff', c2 = '#00c8ff'; head(d, 'CONSOLE CHANNEL', 'CONSOLE', 'A'); const s = display(d, 4, c, c2); let h = '';
+  // two arcs IN / OUT (Glow's tick arcs) and the harmonics in the middle
+  [[200, 'IN', .62], [644, 'OUT', .66]].forEach(([cx, l, v]) => { const cy = 150, R0 = 90, R1 = 102;
+    for (let i = 0; i <= 40; ++i) { const f = i / 40, a = (-120 + 240 * f) * Math.PI / 180, lit = f <= v, hot = f > .86;
+      h += `<line x1="${cx + R0 * Math.sin(a)}" y1="${cy - R0 * Math.cos(a)}" x2="${cx + (R1 + (i % 5 ? 0 : 4)) * Math.sin(a)}" y2="${cy - (R1 + (i % 5 ? 0 : 4)) * Math.cos(a)}" stroke="${lit ? (hot ? '#ff2a3d' : 'url(#lg4)') : (hot ? 'rgba(255,42,61,.25)' : 'rgba(160,175,235,.2)')}" stroke-width="${lit ? 2.4 : 1.4}" stroke-linecap="round" ${lit ? 'filter="url(#gl4)"' : ''}/>`; }
+    h += `<text x="${cx}" y="150" text-anchor="middle" fill="#fff" font-size="26" font-weight="200" font-family="Inter">${l === 'IN' ? '−14.2' : '−13.6'}</text><text x="${cx}" y="168" text-anchor="middle" fill="#5d6690" font-size="7.5" letter-spacing="3" font-family="Inter">${l} · dBFS</text>`; });
+  const H = [['H2', -34], ['H3', -41], ['H4', -55], ['H5', -58], ['H7', -66]];
+  H.forEach(([n, db], i) => { const x = 360 + i * 30, hh = 110 * (1 + db / 80); h += `<rect x="${x}" y="${150 - hh}" width="16" height="${hh}" rx="3" fill="url(#lgv4)" filter="url(#gl4)" opacity=".9"/><text x="${x + 8}" y="166" text-anchor="middle" fill="#5d6690" font-size="7" font-family="Inter">${n}</text><text x="${x + 8}" y="${144 - hh}" text-anchor="middle" fill="#c9cff0" font-size="7.5" font-family="Inter">${db}</text>`; });
+  h += `<text x="422" y="190" text-anchor="middle" fill="#5d6690" font-size="7.5" letter-spacing="3" font-family="Inter">HARMONICS · dB re fundamental</text>`;
+  s.insertAdjacentHTML('beforeend', h);
+  lab(d, 40, 'CONSOLE'); lab(d, 470, 'LEVEL'); lab(d, 700, 'GROUP');
+  pills(d, 40, 316, 'TYPE', ['STEEL', 'IRON', 'COPPER'], 0); pills(d, 40, 366, '', ['GLASS', 'TUBE', 'PURE'], -1);
+  knob(d, { x: 330, y: 372, r: 56, n: 'DRIVE', t: '6.0', f: .33, lo: '0', hi: '18' }, c, c2);
+  pills(d, 40, 440, 'NOISE', ['ON', 'OFF'], 0);
+  sep(d, 450); knob(d, { x: 516, y: 352, r: 36, n: 'INPUT', t: '0.0', f: .5, bi: true }, c, c2); knob(d, { x: 614, y: 352, r: 36, n: 'OUTPUT', t: '0.0', f: .5, bi: true }, c, c2);
+  pills(d, 486, 440, 'IN / OUT LINK', ['ON', 'OFF'], 0);
+  sep(d, 680); pills(d, 700, 316, 'GROUP', ['NONE', '1', '2', '3'], 0); pills(d, 700, 376, 'GROUP BYPASS', ['OFF', 'ON'], 0); pills(d, 700, 436, 'GROUP IN/OUT', ['ON', 'OFF'], 0);
+  foot(d, c, c2, 'Default'); }
 </script></body></html>
