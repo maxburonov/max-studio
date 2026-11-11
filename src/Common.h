@@ -1688,3 +1688,11 @@ namespace SplitHold
     }
     inline void end() { current().reset(); }     // (an edit closing)
 }
+
+// (302) a track hidden in the arrange / the mixer (Track Manager): it keeps playing, it is only not shown there
+namespace TrackVis
+{
+    inline const Identifier hideArrange { "maxHideArrange" }, hideMixer { "maxHideMixer" };
+    inline bool inArrange (const te::Track& t) { return ! (bool) t.state.getProperty (hideArrange, false); }
+    inline bool inMixer   (const te::Track& t) { return ! (bool) t.state.getProperty (hideMixer, false); }
+}

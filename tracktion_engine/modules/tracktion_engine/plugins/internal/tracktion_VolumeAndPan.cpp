@@ -109,6 +109,8 @@ VolumeAndPanPlugin::VolumeAndPanPlugin (PluginCreationInfo info, bool isMasterVo
     ignoreVca.referTo (state, IDs::ignoreVca, um);
     polarity.referTo (state, IDs::polarity, um);
     panLaw.referTo (state, IDs::panLaw, um, (int) PanLawDefault);     // Max Studio: follow the project / app pan law unless set
+    stereoPanMode.referTo (state, "maxPanMode", um, 0);
+    stereoWidth.referTo (state, "maxWidth", um, 1.0f);
 
     if (isMasterVolumeNode)
     {
@@ -247,6 +249,30 @@ void VolumeAndPanPlugin::applyToBuffer (const PluginRenderContext& fc)
 
             setSmoothedValueTargets (fc.editTime.getStart(), numChansIn > 2);
 
+            // (Max Studio 302) width, then stereo pan, on a stereo signal (before the pan-law gains)
+            if (numChansIn == 2)
+            {
+                const float w = juce::jlimit (-1.0f, 1.0f, stereoWidth.get());
+                const int mode = stereoPanMode.get();
+                const float p = juce::jlimit (-1.0f, 1.0f, getPan());
+                auto* l = buffer->getWritePointer (0, fc.bufferStartSample);
+                auto* r = buffer->getWritePointer (1, fc.bufferStartSample);
+                if (std::abs (w - 1.0f) > 1.0e-4f)
+                    for (int i = 0; i < fc.bufferNumSamples; ++i)
+                    {
+                        const float m = 0.5f * (l[i] + r[i]), s = 0.5f * (l[i] - r[i]) * w;
+                        l[i] = m + s; r[i] = m - s;
+                    }
+                if (mode == 1 && std::abs (p) > 1.0e-4f)
+                {
+                    // the far side is folded into the near one: near = (near + |p| far) / (1 + |p|); the pan-law
+                    // gains below then turn the far side down
+                    const float a = std::abs (p), k = 1.0f / (1.0f + a);
+                    if (p > 0.0f) for (int i = 0; i < fc.bufferNumSamples; ++i) r[i] = (r[i] + a * l[i]) * k;
+                    else          for (int i = 0; i < fc.bufferNumSamples; ++i) l[i] = (l[i] + a * r[i]) * k;
+                }
+            }
+
             smoothedGainL.applyGain (buffer->getWritePointer (0, fc.bufferStartSample), fc.bufferNumSamples);
 
             if (numChansIn > 1)
@@ -341,7 +367,7 @@ void VolumeAndPanPlugin::muteOrUnmute()
 
 void VolumeAndPanPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
 {
-    copyPropertiesToCachedValues (v, volume, pan, panLaw, applyToMidi, ignoreVca, polarity);
+    copyPropertiesToCachedValues (v, volume, pan, panLaw, applyToMidi, ignoreVca, polarity, stereoPanMode, stereoWidth);
 
     for (auto p : getAutomatableParameters())
         p->updateFromAttachedValue();

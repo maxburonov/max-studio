@@ -43,6 +43,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "SettingsWindow.h"
 #include "MatchReference.h"
 #include "PerformanceView.h"
+#include "TrackManager.h"
 
 //==============================================================================
 namespace Cmd
@@ -61,6 +62,7 @@ namespace Cmd
         shortcutSheet, chordPads, scrollInPlay, autoFx,
         extendLeft, extendRight, extendUp, extendDown,       // (290) Shift + arrows: the selection grows / shrinks (Finder)
         performanceWin,                                      // (302) Window > Performance
+        trackManager,                                        // (302) Track > Track Manager
         lastCmd
     };
 }
@@ -7846,6 +7848,55 @@ public:
                            "Performance window: " + String ((int) pv.rows.size()) + " rows for " + String (n) + " tracks, load " + String (pv.load * 100.0, 1)
                            + " %, " + String (pv.running) + " running, " + String (pv.resting) + " resting");
                 }
+                // stereo track width / stereo pan (a volume plugin of its own, not in any track): L = 1, R = 0 in
+                if (auto vpl = dynamic_cast<te::VolumeAndPanPlugin*> (e.getPluginCache().createNewPlugin (te::VolumeAndPanPlugin::xmlTypeName, {}).get()))
+                {
+                    te::Plugin::Ptr keepV (vpl);
+                    vpl->setPanLaw (te::PanLawLinear);
+                    vpl->baseClassInitialise ({ te::TimePosition(), 48000.0, 512 });
+                    auto run = [&] (float w, int mode, float pan)
+                    {
+                        vpl->stereoWidth = w; vpl->stereoPanMode = mode; vpl->setPan (pan);
+                        AudioBuffer<float> b (2, 512);
+                        for (int k = 0; k < 12; ++k)         // 12 blocks (128 ms): the gains glide to the new pan
+                        {
+                            for (int i = 0; i < 512; ++i) { b.setSample (0, i, 1.0f); b.setSample (1, i, 0.0f); }
+                            vpl->applyToBuffer (te::PluginRenderContext (&b, 0, 512, nullptr, 0.0, {}, false, false, false, false));
+                        }
+                        return std::pair<float, float> { b.getSample (0, 511), b.getSample (1, 511) };
+                    };
+                    auto mono = run (0.0f, 0, 0.0f), wide = run (1.0f, 0, 0.0f), balR = run (1.0f, 0, 1.0f), stR = run (1.0f, 1, 1.0f);
+                    vpl->baseClassDeinitialise();
+                    const bool ok = std::abs (mono.first - 0.5f) < 0.01f && std::abs (mono.second - 0.5f) < 0.01f
+                                 && std::abs (wide.first - 1.0f) < 0.01f && std::abs (wide.second) < 0.01f
+                                 && std::abs (balR.first) < 0.01f && std::abs (balR.second) < 0.01f
+                                 && std::abs (stR.first) < 0.01f && std::abs (stR.second - 1.0f) < 0.01f;
+                    check (ok, "stereo track, left-only signal: width 0 -> " + String (mono.first, 2) + " / " + String (mono.second, 2)
+                               + "; hard right: balance " + String (balR.first, 2) + " / " + String (balR.second, 2)
+                               + " (the left is gone), stereo pan " + String (stR.first, 2) + " / " + String (stR.second, 2) + " (it moves right)");
+                }
+
+                // Track Manager: every audio / folder track listed; hide in the arrange / mixer, mute, a column for all
+                if (t != nullptr)
+                {
+                    TrackManager tm (project);
+                    tm.refresh();
+                    int n = 0; for (auto* x : te::getAllTracks (e)) if (dynamic_cast<te::AudioTrack*> (x) || dynamic_cast<te::FolderTrack*> (x)) ++n;
+                    const int row = tm.listed.indexOf (t.get());
+                    tm.clickCell (row, TrackManager::cArrange);
+                    const bool hidden = ! TrackVis::inArrange (*t) && ! visibleTracks (e, arrange.view).contains (t.get());
+                    tm.clickCell (row, TrackManager::cArrange);
+                    const bool back = TrackVis::inArrange (*t) && visibleTracks (e, arrange.view).contains (t.get());
+                    tm.clickCell (row, TrackManager::cMixer);
+                    const bool mixHidden = ! TrackVis::inMixer (*t);
+                    tm.clickCell (row, TrackManager::cMixer);
+                    tm.clickCell (row, TrackManager::cMute);
+                    const bool muted = t->isMuted (false);
+                    tm.clickCell (row, TrackManager::cMute);
+                    check (tm.listed.size() == n && row >= 0 && hidden && back && mixHidden && TrackVis::inMixer (*t) && muted && ! t->isMuted (false),
+                           "Track Manager: " + String (tm.listed.size()) + " of " + String (n) + " tracks listed; hide / show in the arrange " + String (hidden && back ? "works" : "FAILS")
+                           + ", in the mixer " + String (mixHidden ? "works" : "FAILS") + ", mute " + String (muted ? "works" : "FAILS"));
+                }
                 if (t != nullptr) e.deleteTrack (t.get());
             }
 
@@ -10407,6 +10458,7 @@ public:
             case Cmd::shortcutSheet:  info.setInfo ("Keyboard Shortcuts", {}, "Help", 0); info.addDefaultKeypress ('/', cmdK); break;
             case Cmd::scrollInPlay:   info.setInfo ("Scroll in Play (playhead in the middle)", "While playing, the playhead stays in the middle and the song glides under it", "View", 0); info.addDefaultKeypress ('f', ctrlX | ModifierKeys::shiftModifier); info.setTicked (arrange.view.scrollInPlay); break;
             case Cmd::chordPads:      info.setInfo (String (juce::CharPointer_UTF8 ("Chord Pads & Keyboard\xe2\x80\xa6")), {}, "Window", 0); info.addDefaultKeypress ('k', alt); break;
+            case Cmd::trackManager:   info.setInfo (String (juce::CharPointer_UTF8 ("Track Manager\xe2\x80\xa6")), "Every track in one table: show / hide, on, mute, solo, record, freeze, output", "Track", 0); break;
             case Cmd::performanceWin: info.setInfo (String (juce::CharPointer_UTF8 ("Performance\xe2\x80\xa6")), "What the audio engine and each track cost now", "Window", 0); break;
             case Cmd::settings:       info.setInfo (String (juce::CharPointer_UTF8 ("Settings\xe2\x80\xa6")), {}, "Options", 0); info.addDefaultKeypress (',', cmdK); break;
             case Cmd::playStop:       info.setInfo ("Play / Stop", {}, "Transport", 0); info.addDefaultKeypress (K::spaceKey, 0); break;
@@ -10605,6 +10657,7 @@ public:
             case Cmd::shortcutSheet:    showInWindow ("Keyboard Shortcuts", new ShortcutSheet (commands), this, true); break;
             case Cmd::scrollInPlay:     arrange.setScrollInPlay (! arrange.view.scrollInPlay); setStatus (arrange.view.scrollInPlay ? "Scroll in Play on" : "Scroll in Play off"); break;
             case Cmd::chordPads:        showInWindow ("Chord Pads", new ChordPad::Keyboard (project), this, true); break;
+            case Cmd::trackManager:     showInWindow ("Track Manager", new TrackManager (project), this, true); break;
             case Cmd::performanceWin:   showInWindow ("Performance", new PerformanceWindowContent (project), this, true); break;
             case Cmd::settings:         showInWindow ("Settings", new PrefsUI::SettingsWindow(), this, true); break;
             case Cmd::playStop:         top.togglePlay(); break;
@@ -11291,7 +11344,7 @@ public:
                 m.addItem (String (juce::CharPointer_UTF8 ("Add Clip FX\xe2\x80\xa6")), [this] { for (auto c : project.getSelection().getItemsOfType<te::AudioClipBase>()) { showClipFxSearch (*c); break; } });
                 m.addItem ("Gain staging: clip RMS to -18 dBFS", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -18.0f, true); }, "Gain staging"); });
                 break;
-            case 5: add (Cmd::quickFx); add (Cmd::muteTrack); add (Cmd::soloTrack); add (Cmd::unmuteAll); add (Cmd::unsoloAll); add (Cmd::prevTrack); add (Cmd::nextTrack); add (Cmd::deleteTracks); m.addSeparator(); add (Cmd::toggleAutomation); add (Cmd::automateLastTouched); add (Cmd::trackColour); add (Cmd::showRouting);
+            case 5: add (Cmd::trackManager); m.addSeparator(); add (Cmd::quickFx); add (Cmd::muteTrack); add (Cmd::soloTrack); add (Cmd::unmuteAll); add (Cmd::unsoloAll); add (Cmd::prevTrack); add (Cmd::nextTrack); add (Cmd::deleteTracks); m.addSeparator(); add (Cmd::toggleAutomation); add (Cmd::automateLastTouched); add (Cmd::trackColour); add (Cmd::showRouting);
                 m.addSeparator();
                 {
                     auto at = project.selectedAudioTrack();
@@ -11353,7 +11406,7 @@ public:
                     break;
             case 7: add (Cmd::playStop); add (Cmd::record); add (Cmd::goStart); add (Cmd::goEnd); add (Cmd::rewindBar); add (Cmd::forwardBar); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::toggleLoop); add (Cmd::toggleClick); add (Cmd::tapTempo);
                     m.addSeparator(); add (Cmd::actionList); m.addItem (String (juce::CharPointer_UTF8 ("Key Shortcuts\xe2\x80\xa6")), [this] { showKeyEditor(); }); break;
-            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); m.addSeparator(); add (Cmd::performanceWin); break;
+            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); m.addSeparator(); add (Cmd::trackManager); add (Cmd::performanceWin); break;
             case 9: add (Cmd::toggleQuickHelp); add (Cmd::shortcutSheet); add (Cmd::about); break;
             default: break;
         }

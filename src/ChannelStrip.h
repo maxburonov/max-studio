@@ -1119,6 +1119,35 @@ public:
         });
     }
 
+    // (302) right-click on the pan display: how a stereo track pans (balance / stereo pan) and its width
+    void showPanMenu (Rectangle<int> area)
+    {
+        auto vp = volume;
+        if (vp == nullptr) return;
+        te::Plugin::Ptr keep (vp);
+        PopupMenu m;
+        m.addSectionHeader ("Stereo track");
+        const int mode = vp->stereoPanMode.get();
+        m.addItem ("Balance (each side turned down)", true, mode == 0, [this, keep, vp] { vp->stereoPanMode = 0; repaint(); });
+        m.addItem ("Stereo pan (the whole image moves)", true, mode == 1, [this, keep, vp] { vp->stereoPanMode = 1; repaint(); });
+        m.addSeparator();
+        m.addItem ("Width: " + String (roundToInt (vp->stereoWidth.get() * 100.0f)) + String (CharPointer_UTF8 (" %\xe2\x80\xa6")), [this, keep, vp, area]
+        {
+            UI::askValue (localAreaToGlobal (area), "Width (%)", String (roundToInt (vp->stereoWidth.get() * 100.0f)), "100 = as recorded   0 = mono   -100 = sides swapped",
+                          [this, keep, vp] (const String& t)
+            {
+                if (auto v = UI::parseValueEdit (t, vp->stereoWidth.get() * 100.0, -100.0, 100.0))
+                {
+                    project.getEdit().getUndoManager().beginNewTransaction ("Width");
+                    vp->stereoWidth = (float) (*v / 100.0);
+                    repaint();
+                }
+            });
+        });
+        m.addItem ("Width back to 100 %", vp->stereoWidth.get() != 1.0f, false, [this, keep, vp] { vp->stereoWidth = 1.0f; repaint(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
+
     void askPanValue (Rectangle<int> area)
     {
         auto vp = volume;
@@ -1143,6 +1172,7 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         if (dbLabel.isVisible() && dbLabel.getBounds().contains (e.getPosition()) && ! e.mods.isPopupMenu()) { askFaderValue (dbLabel.getBounds()); return; }
+        if (style == Style::mixer && e.mods.isPopupMenu() && cPanLcd.contains (e.getPosition())) { showPanMenu (cPanLcd); return; }
         if (style == Style::mixer && e.getNumberOfClicks() == 1 && ! e.mods.isPopupMenu())
         {
             if (cLevelLcd.contains (e.getPosition()) && e.x < cLevelLcd.getCentreX()) { askFaderValue (cLevelLcd); return; }

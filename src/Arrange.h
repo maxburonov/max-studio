@@ -70,6 +70,7 @@ inline Array<te::Track*> visibleTracks (te::Edit& edit, const ArrangeView& view)
     {
         if (dynamic_cast<te::AudioTrack*> (&t) == nullptr && dynamic_cast<te::FolderTrack*> (&t) == nullptr)
             return;
+        if (! TrackVis::inArrange (t)) return;          // (302) hidden in the Track Manager (a folder with what is in it)
         out.add (&t);
         if (auto f = dynamic_cast<te::FolderTrack*> (&t))
             if (view.collapsed.count (f->itemID) == 0)
@@ -5235,6 +5236,10 @@ public:
 
     void handleAsyncUpdate() override { PerfLog::Activity act ("rebuilding the arrange tracks"); rebuildTracks(); }
     void valueTreeChanged() override {}
+    void valueTreePropertyChanged (ValueTree& v, const Identifier& i) override
+    {
+        if (i == TrackVis::hideArrange && te::TrackList::isTrack (v)) triggerAsyncUpdate();   // (302) shown / hidden
+    }
     void valueTreeChildAdded (ValueTree&, ValueTree& c) override         { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
     void valueTreeChildRemoved (ValueTree&, ValueTree& c, int) override  { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
     // (only when tracks move: clips changing order inside a track - a split - must not rebuild every lane)

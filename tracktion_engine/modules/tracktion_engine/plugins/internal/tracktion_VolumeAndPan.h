@@ -69,6 +69,11 @@ public:
     juce::CachedValue<float> volume, pan;
     juce::CachedValue<bool> applyToMidi, ignoreVca, polarity;
     juce::CachedValue<int> panLaw;
+    // (Max Studio 302) stereo tracks: pan mode (0 balance - each side turned down, as before; 1 stereo pan - the
+    // side panned away from is folded into the other, so a stereo source moves as a whole) and width
+    // (1 = as recorded, 0 = mono, -1 = sides swapped; mid / side)
+    juce::CachedValue<int> stereoPanMode;
+    juce::CachedValue<float> stereoWidth;
 
     // NB the units used here are slider position
     AutomatableParameter::Ptr volParam, panParam;

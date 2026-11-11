@@ -220,6 +220,7 @@ private:
             if (auto f = dynamic_cast<te::FolderTrack*> (any)) { if (! f->isSubmixFolder()) continue; t = f; }
             else t = dynamic_cast<te::AudioTrack*> (any);
             if (t == nullptr) continue;
+            if (! TrackVis::inMixer (*t)) continue;              // (302) hidden in the Track Manager
             ChannelStrip* s = nullptr;
             for (int i = 0; i < old.size(); ++i)
                 if (old[i]->getTrack() == t) { s = old.removeAndReturn (i); break; }
@@ -247,6 +248,10 @@ private:
 
     void handleAsyncUpdate() override { PerfLog::Activity act ("rebuilding the mixer"); rebuild(); }
     void valueTreeChanged() override {}
+    void valueTreePropertyChanged (ValueTree& v, const Identifier& i) override
+    {
+        if (i == TrackVis::hideMixer && te::TrackList::isTrack (v)) triggerAsyncUpdate();       // (302) shown / hidden
+    }
     void valueTreeChildAdded (ValueTree&, ValueTree& c) override         { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
     void valueTreeChildRemoved (ValueTree&, ValueTree& c, int) override  { if (te::TrackList::isTrack (c)) triggerAsyncUpdate(); }
     void valueTreeChildOrderChanged (ValueTree& parent, int a, int b) override
