@@ -83,7 +83,24 @@
 <div class="win" id="win"></div>
 <div class="note"><b>1</b> Toolbar: chain preset (name, favourite star, previous / next, save, copy), undo / redo, A ▸ B compare, clear, HQ, settings, power. Under it the strip presets: a whole chain in one click. <b>2</b> Left: Modules / Macro; families (Dynamics, EQ, Colour, Console, Utility, All); search; the list shows a small picture of each module's face - drag it onto a slot or between two slots. <b>3</b> Slot header: POWER, SOLO, the module preset (‹ Default ›), the slot letter, ✕ to remove. <b>4</b> Under the face: OUT GAIN slider of the slot (centre 0.0 dB) and S/C INT / EXT for compressors and gates. <b>5</b> Bottom: the eight slot tabs (the visible ones lit; click to scroll there, drag to reorder), the rack's presets, IN / OUT meters. <b>6</b> Window 1200 x 870, each slot 190 px wide - five in view.</div>
 <script>
-const FAM = { CONSOLE: ['#2f8bff', '#00c8ff'], EQ: ['#00e5c3', '#2f8bff'], COMP: ['#ff2d7a', '#ff6a2b'], GATE: ['#8a5cff', '#ff2d7a'], COLOUR: ['#ff6a2b', '#ff2d7a'], UTILITY: ['#9aa1c0', '#c9cff0'] };
+const THEMES = {
+  graphite: { name: 'Graphite + Ice', bg: 'radial-gradient(120% 120% at 60% 120%, #22262f 0%, #121419 45%, #08090c 100%)', base: '#171a21', mid: '#101217', low: '#0a0b0e', panel: 'rgba(22,25,31,.75)', line: '#2a2e38', glass: 'radial-gradient(120% 160% at 50% 120%, #1d2430 0%, #0e1117 50%, #06070a 100%)',
+    fam: { CONSOLE: ['#3d7bff', '#7a5cff'], EQ: ['#00d4ff', '#3d7bff'], COMP: ['#ff3b5c', '#ff2d9a'], GATE: ['#7a5cff', '#00d4ff'], COLOUR: ['#ff4d2e', '#ff2d6a'], UTILITY: ['#9aa1b4', '#c9cdd8'] } },
+  violet: { name: 'Deep Violet', bg: 'radial-gradient(120% 120% at 60% 120%, #2c1052 0%, #140826 45%, #07030f 100%)', base: '#1e1036', mid: '#130a24', low: '#0a0514', panel: 'rgba(20,10,38,.72)', line: '#33205a', glass: 'radial-gradient(120% 160% at 50% 120%, #2a1450 0%, #120822 50%, #06030c 100%)',
+    fam: { CONSOLE: ['#4d6bff', '#00c8ff'], EQ: ['#00f0b5', '#00c8ff'], COMP: ['#ff2d95', '#b14dff'], GATE: ['#b14dff', '#ff2d95'], COLOUR: ['#ff4f6d', '#ff2d95'], UTILITY: ['#a99cc9', '#d6cdee'] } },
+  emerald: { name: 'Emerald Night', bg: 'radial-gradient(120% 120% at 60% 120%, #0b3236 0%, #071a1e 45%, #030a0c 100%)', base: '#0e2328', mid: '#09171b', low: '#050d10', panel: 'rgba(8,22,26,.72)', line: '#173a40', glass: 'radial-gradient(120% 160% at 50% 120%, #0f3a40 0%, #07191d 50%, #030a0c 100%)',
+    fam: { CONSOLE: ['#2f8bff', '#00e5ff'], EQ: ['#00ffa3', '#00d4ff'], COMP: ['#ff2d55', '#ff5f8a'], GATE: ['#9b5cff', '#00ffa3'], COLOUR: ['#ff5a36', '#ff2d55'], UTILITY: ['#94b3b5', '#c8dcdd'] } },
+};
+const TH = THEMES[location.hash.slice(1)] || null;
+if (TH) document.head.insertAdjacentHTML('beforeend', `<style>
+  .win { background: ${TH.bg} !important; }
+  .tb { background: ${TH.panel} !important; border-color: ${TH.line} !important; }
+  .side, .og, .stabs span { background: ${TH.panel} !important; border-color: ${TH.line} !important; }
+  .pn, .mp, .search, .foot .dd, .ib, .sb, .sr span, .fams span { border-color: ${TH.line} !important; }
+  .face.dark { background: radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--c) 18%, ${TH.base}) 0%, ${TH.mid} 55%, ${TH.low} 100%) !important; border-color: color-mix(in srgb, var(--c) 35%, ${TH.line}) !important; }
+  .inset { background: ${TH.glass} !important; }
+</style>`);
+const FAM = TH ? TH.fam : { CONSOLE: ['#2f8bff', '#00c8ff'], EQ: ['#00e5c3', '#2f8bff'], COMP: ['#ff2d7a', '#ff6a2b'], GATE: ['#8a5cff', '#ff2d7a'], COLOUR: ['#ff6a2b', '#ff2d7a'], UTILITY: ['#9aa1c0', '#c9cff0'] };
 let KID = 0;
 function knob(d, x, y, r, f, t, c, c2, bi, light) {
   const id = 'k' + (KID++), R = r + 7, S = 2 * R + 10, o = S / 2, NS = 'http://www.w3.org/2000/svg';
