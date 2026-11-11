@@ -7,6 +7,7 @@
 #include "MaxComp.h"
 #include "MaxBreath.h"
 #include "MaxGlow.h"
+#include "MaxTape.h"
 #include "MaxGBus.h"
 #include "MaxAType.h"
 #include "MaxRemix.h"

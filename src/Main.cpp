@@ -3650,6 +3650,30 @@ public:
                             }
                             Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
                         }
+                // Max Tape: the window with a vocal-like signal through it (mtwin; mtvint: Vintage, 15 ips, High)
+                if (shot.contains ("mtwin"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxTapePlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (auto* tp = dynamic_cast<MaxTapePlugin*> (pl.get()))
+                            {
+                                if (shot.contains ("mtvint")) { tp->tapeV = 1; tp->speedV = 0; tp->biasV = 2; tp->input->setParameter ((9.0f + 18.0f) / 36.0f, dontSendNotification); }
+                                else tp->input->setParameter ((4.5f + 18.0f) / 36.0f, dontSendNotification);
+                                Random rnd (9); double ph = 0, lp = 0;
+                                AudioBuffer<float> b (2, 48000 * 2);
+                                for (int i = 0; i < b.getNumSamples(); ++i)
+                                {
+                                    const double t = i / 48000.0, c = std::fmod (t, 1.2);
+                                    double v = 0;
+                                    if (c < 0.9) { ph += 2 * MathConstants<double>::pi * 196.0 / 48000.0; for (int k = 1; k <= 30; ++k) v += std::sin (k * ph) / (k * k * 0.4 + 0.6); v *= 0.3; }
+                                    lp += 0.3 * (rnd.nextDouble() * 2 - 1 - lp); v += lp * 0.01;
+                                    b.setSample (0, i, (float) v); b.setSample (1, i, (float) v);
+                                }
+                                tp->preview (b, 48000.0);
+                            }
+                            Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
+                        }
                 // Max A-Type: the window with a vocal-like signal through it (atwin; atwinback: the back panel)
                 if (shot.contains ("atwin"))
                     if (auto at = project.selectedAudioTrack())

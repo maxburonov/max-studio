@@ -29,6 +29,7 @@ public:
         engine.getPluginManager().createBuiltInType<MaxCompPlugin>();
         engine.getPluginManager().createBuiltInType<MaxBreathPlugin>();
         engine.getPluginManager().createBuiltInType<MaxGlowPlugin>();
+        engine.getPluginManager().createBuiltInType<MaxTapePlugin>();
         engine.getPluginManager().createBuiltInType<MaxGBusPlugin>();
         engine.getPluginManager().createBuiltInType<MaxATypePlugin>();
         engine.getPluginManager().createBuiltInType<MaxRemixPlugin>();
