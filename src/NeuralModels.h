@@ -407,23 +407,40 @@ namespace NeuralModels
 
     // mono audio at any rate -> notes (seconds from the start of the audio). monophonic: one note at a time
     // (a voice, a bass line): where notes overlap the louder one stays. false when no model.
+    // why the last audio-to-MIDI run failed (empty when it worked) - shown by the self-test and the status line
+    inline String& notesError() { static String e; return e; }
+
     inline bool notes (const std::vector<float>& a, double rate, bool monophonic, std::vector<NoteOut>& out,
                        std::function<bool (float)> progress = {})
     {
        #if MAXSTUDIO_NEURAL
         static std::mutex lock;
         static std::shared_ptr<Neural::BasicPitch> bp;
+        static bool onCpu = false;              // (302) the Neural Engine load / run failed once: the CPU from then on
         std::lock_guard<std::mutex> g (lock);
-        if (bp == nullptr)
+        notesError() = {};
+        auto open = [&] (bool neural) -> bool
         {
             int size = 0;
             auto* data = MaxStudioData::getNamedResource ("BasicPitch_onnx", size);
-            if (data == nullptr) return false;
+            if (data == nullptr) { notesError() = "the model is not in this build"; return false; }
             auto f = dir().getChildFile ("BasicPitch.onnx");
             if (! f.existsAsFile() || f.getSize() != size) { dir().createDirectory(); f.replaceWithData (data, (size_t) size); }
             auto n = std::make_shared<Neural::BasicPitch>();
-            if (! n->load (f.getFullPathName().toStdString(), useNeuralEngine())) return false;
+            if (! n->load (f.getFullPathName().toStdString(), neural))
+            {
+                notesError() = String ("load on the ") + (neural ? "Neural Engine" : "CPU") + ": " + String (n->model.error);
+                return false;
+            }
             bp = n;
+            return true;
+        };
+        if (bp == nullptr && ! open (useNeuralEngine() && ! onCpu))
+        {
+            if (! useNeuralEngine() || onCpu) return false;
+            const auto first = notesError();
+            onCpu = true;
+            if (! open (false)) { notesError() = first + "; " + notesError(); return false; }
         }
         // -> 22050 Hz (linear; the model looks at pitch, not at the top octave)
         const double step = rate / (double) Neural::BasicPitch::sr;
@@ -434,7 +451,18 @@ namespace NeuralModels
             x[i] = a[k] + fr * (a[std::min (k + 1, a.size() - 1)] - a[k]);
         }
         std::vector<Neural::BasicPitch::Note> got;
-        if (! bp->notes (x, got, progress)) return false;
+        if (! bp->notes (x, got, progress))
+        {
+            if (bp->model.error.empty()) return false;                     // stopped by the user (progress said no)
+            String why = "run: " + String (bp->model.error);
+            if (! onCpu && useNeuralEngine())                              // once more on the CPU
+            {
+                onCpu = true; bp = nullptr;
+                if (open (false) && bp->notes (x, got, progress)) why = {};
+                else why << "; on the CPU: " << (bp != nullptr ? String (bp->model.error) : notesError());
+            }
+            if (why.isNotEmpty()) { notesError() = why; return false; }
+        }
         out.clear();
         for (auto& n : got) out.push_back ({ n.start, n.len, n.pitch, jlimit (1, 127, (int) std::round (n.amp * 127.0f)) });
         if (monophonic && ! out.empty())

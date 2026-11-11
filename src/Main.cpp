@@ -8620,7 +8620,8 @@ public:
                 const bool good = ran && pcs.count (0) && pcs.count (4) && pcs.count (7) && lowest % 12 == 0;
                 String list; for (auto pc : pcs) list << Chords::noteNames[pc] << " ";
                 check (good, "audio to MIDI (Basic Pitch on the " + NeuralModels::device() + "): " + String ((int) nn.size()) + " notes in "
-                             + String (ms, 0) + " ms, first bar " + list + "lowest " + String (lowest) + (ran ? "" : " (did not run)"));
+                             + String (ms, 0) + " ms, first bar " + list + "lowest " + String (lowest)
+                             + (ran ? "" : read ? " (did not run: " + NeuralModels::notesError() + ")" : " (the test audio could not be read)"));
             }
             // Stem Splitter (when the vocal model is downloaded): this music has no singer, so the vocals stay quiet
             // and the instrumental is the music
