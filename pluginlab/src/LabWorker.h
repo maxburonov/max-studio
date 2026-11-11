@@ -1112,6 +1112,20 @@ inline int measure (const File& jobFile)
                         const float v = valueForText (q, [] (const String& t) { return t.getFloatValue() >= 11.9f && t.getFloatValue() <= 12.6f; }, 0.8f);
                         out.push_back ({ q->getParameterIndex(), v }); note << " with " << sec << " Gain = " << q->getText (v, 64).trim();
                     }
+                // (1.6) a section's own amount knob ("High Lift" for "High Lift Circuit") up when its switches are swept
+                const bool switchLike = lw == "circuit" || lw == "mode" || lw == "type" || lw == "character" || lw == "shape";
+                if (switchLike)
+                    if (auto* q = findParam (sec); q != nullptr && q != prm)
+                    {
+                        out.push_back ({ q->getParameterIndex(), 0.75f }); note << " with " << sec << " = " << q->getText (0.75f, 64).trim();
+                    }
+                // (1.6) a module whose master amount sits at 0 by default (Intensity / Amount / Blend) is silent: the other
+                // controls are swept with it at 75 %
+                for (auto nm : { "Intensity", "Amount", "Blend" })
+                    if (auto* q = findParam (nm); q != nullptr && q != prm && q->getValue() < 0.01f)
+                    {
+                        out.push_back ({ q->getParameterIndex(), 0.75f }); note << " with " << nm << " = " << q->getText (0.75f, 64).trim();
+                    }
                 return out;
             };
             for (auto& [pi, vals] : sweeps)
