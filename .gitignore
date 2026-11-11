@@ -7,3 +7,4 @@ build-*/
 third_party/onnxruntime/
 __pycache__/
 maxdsp/tools/compfit/compraw
+maxdsp/tools/gatefit/gateraw
