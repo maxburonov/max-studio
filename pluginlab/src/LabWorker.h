@@ -455,7 +455,44 @@ inline String slateClient (const XmlElement& pkg)
     return {};
 }
 // the plugin's component state, when it is a Slate package: a 4-byte version, then the XML
+// (1.3.2) a hosted VST3's state as JUCE keeps it: XML with the component's and the controller's data in base64.
+// Loading it this way (setStateInformation) also hands the component data to the controller and reads the parameters
+// back - the .vstpreset route (setPreset) does neither, so the parameters kept showing the old values (1.3.1: 0 taken)
+inline MemoryBlock componentStateOf (AudioPluginInstance& p)
+{
+    MemoryBlock st; p.getStateInformation (st);
+    MemoryBlock comp;
+    if (auto head = AudioProcessor::getXmlFromBinary (st.getData(), (int) st.getSize()))
+        if (auto* c = head->getChildByName ("IComponent")) comp.fromBase64Encoding (c->getAllSubText());
+    return comp;
+}
+inline MemoryBlock stateWithComponent (AudioPluginInstance& p, const MemoryBlock& comp)
+{
+    MemoryBlock st; p.getStateInformation (st);
+    auto head = AudioProcessor::getXmlFromBinary (st.getData(), (int) st.getSize());
+    if (head == nullptr) return {};
+    auto* c = head->getChildByName ("IComponent");
+    if (c == nullptr) return {};
+    c->deleteAllChildElements();
+    c->addTextElement (comp.toBase64Encoding());
+    MemoryBlock out;
+    AudioProcessor::copyXmlToBinary (*head, out);
+    return out;
+}
 inline std::unique_ptr<XmlElement> slateStateOf (AudioPluginInstance& p, uint32& version)
+{
+    if (p.getVST3Client() != nullptr)
+    {
+        const auto comp = componentStateOf (p);
+        if (comp.getSize() < 8) return {};
+        const char* d = (const char*) comp.getData();
+        if (std::memcmp (d + 4, "<?xml", 5) != 0) return {};
+        std::memcpy (&version, d, 4);
+        return parseXML (String::fromUTF8 (d + 4, (int) comp.getSize() - 4));
+    }
+    return {};
+}
+inline std::unique_ptr<XmlElement> slateStateOfOld (AudioPluginInstance& p, uint32& version)
 {
     auto* v3 = p.getVST3Client();
     if (v3 == nullptr) return {};
@@ -665,16 +702,15 @@ inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p, const s
             co.writeInt ((int) stateVersion);                 // (the state starts with its version, then the XML)
             co.write (xml.toRawUTF8(), xml.getNumBytesAsUTF8());
             MemoryBlock comp (co.getData(), co.getDataSize());
-            auto vp = vstPresetWithComponent (p, comp);
+            auto vp = stateWithComponent (p, comp);
             if (vp.getSize() > 0)
             {
                 bool ok = verifyFrom == nullptr;
                 if (verifyFrom != nullptr)
                 {
                     const auto& a = *verifyFrom;
-                    const bool loaded = p.getVST3Client()->setPreset (vp);
+                    p.setStateInformation (vp.getData(), (int) vp.getSize());
                     const auto b = settledValues (p);
-                    if (! loaded) r.notes.add ("  the plugin refused the state");
                     // a parameter counts only when it moved to a value the file has (a state the plugin did not
                     // understand can still move a program or bypass parameter)
                     std::vector<double> fileVals;
@@ -702,7 +738,7 @@ inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p, const s
                     ok = changed >= jmin (2, (int) fileVals.size()) && inner >= 1 && changed * 2 >= moved;
                     r.notes.add ("  " + how + ": " + String (changed) + " parameters took the file's values when loaded");
                 }
-                if (ok) { r.state = std::move (vp); r.vst3 = true; return r; }
+                if (ok) { r.state = std::move (vp); r.vst3 = false; return r; }
             }
             r.notes.add ("  not read: the plugin did not take it as its state");
             return r;
