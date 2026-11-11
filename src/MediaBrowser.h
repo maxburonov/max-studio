@@ -1098,6 +1098,17 @@ private:
             {
                 auto wi = Warp::analyse (project.engine, f);
                 if (auto d = Warp::describe (wi); d.isNotEmpty()) info << dot << d;
+                // (302) how loud it is - peak and loudness (one DAW's file browser has both as columns)
+                if (std::unique_ptr<AudioFormatReader> r2 (formatManager.createReaderFor (f)); r2 != nullptr)
+                {
+                    Range<float> lv[2];
+                    r2->readMaxLevels (0, r2->lengthInSamples, lv, (int) jmin (2u, r2->numChannels));
+                    float pk = 0.0f;
+                    for (int c = 0; c < (int) jmin (2u, r2->numChannels); ++c) pk = jmax (pk, std::abs (lv[c].getStart()), std::abs (lv[c].getEnd()));
+                    const float lufs = LoudnessMeter::measureFile (*r2);
+                    info << dot << "peak " << (pk > 0.0f ? String (Decibels::gainToDecibels (pk), 1) + " dB" : String ("-inf"));
+                    if (lufs > -99.0f) info << dot << String (lufs, 1) << " LUFS";
+                }
                 if (wi.bpm > 0) if (const double bars = len * wi.bpm / 240.0; bars >= 0.9) info << dot << String (bars, std::abs (bars - std::round (bars)) < 0.05 ? 0 : 1) << (std::round (bars) == 1 ? " bar" : " bars");
             }
             if (autoB.getToggleState()) playPreview();
