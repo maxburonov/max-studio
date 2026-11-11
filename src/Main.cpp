@@ -1525,7 +1525,8 @@ public:
                                           + String (100.0 * cpu / wall, 1) + " % of one core = " + String (100.0 * cpu / wall / cores, 1) + " % of " + String (cores)
                                           + " cores; " + (dev != nullptr ? String ((int) dev->getCurrentSampleRate()) + " Hz, buffer " + String (dev->getCurrentBufferSizeSamples()) : String ("no device"))
                                           + ", xruns " + String (dev != nullptr ? dev->getXRunCount() : -1);
-                            line << ", plug-in calls rested per block " << String ((double) (Project::pluginsGatedSoFar() - gated0) / jmax (1.0, wall / 1000.0 * (dev != nullptr ? dev->getCurrentSampleRate() / jmax (1, dev->getCurrentBufferSizeSamples()) : 1.0)), 1);
+                            line << ", audio threads " << project.engine.getEngineBehaviour().getNumberOfCPUsToUseForAudio()
+                                 << ", plug-in calls rested per block " << String ((double) (Project::pluginsGatedSoFar() - gated0) / jmax (1.0, wall / 1000.0 * (dev != nullptr ? dev->getCurrentSampleRate() / jmax (1, dev->getCurrentBufferSizeSamples()) : 1.0)), 1);
                             std::cout << line << std::endl;
                             PerfLog::write (line);
                         };

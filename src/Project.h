@@ -950,7 +950,25 @@ private:
         }
         void valueTreeChildAdded (ValueTree&, ValueTree&) override { triggerAsyncUpdate(); }
         void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { triggerAsyncUpdate(); }
-        void timerCallback() override { handleAsyncUpdate(); }
+        void timerCallback() override
+        {
+            handleAsyncUpdate();
+            // (302) fewer audio threads while stopped and resting (Settings > Performance > Rest plug-ins while stopped)
+            const bool stopped = ! edit.getTransport().isPlaying() && ! edit.getTransport().isRecording();
+            const double now = Time::getMillisecondCounterHiRes();
+            if (! stopped || stoppedSince < 0) stoppedSince = stopped ? now : -1.0;
+            const bool light = stopped && te::PluginSilenceGate::enabled.load() && ! edit.isRendering()
+                               && now - stoppedSince >= 1000.0 * (te::PluginSilenceGate::holdSeconds.load() + 1.0);
+            setLight (edit.engine, light);
+        }
+        double stoppedSince = -1.0;
+
+        static void setLight (te::Engine& engine, bool light)
+        {
+            if (MaxEngineBehaviour::stoppedLight.load() == light) return;
+            MaxEngineBehaviour::stoppedLight = light;
+            engine.getDeviceManager().updateNumCPUs();
+        }
 
         // wake every rested track; true when one changed (the caller rebuilds the graph)
         bool wakeRested()
@@ -1043,6 +1061,8 @@ public:
     {
         if (edit == nullptr || idleTracks == nullptr) return;
         if (idleTracks->wakeRested()) edit->getTransport().ensureContextAllocated (true);
+        idleTracks->stoppedSince = -1.0;
+        IdleTracks::setLight (engine, false);            // every audio thread back before the transport starts
     }
     static int pluginsGatedSoFar() { return te::PluginSilenceGate::gatedNow.load(); }
 private:

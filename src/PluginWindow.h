@@ -1191,8 +1191,13 @@ public:
     int getNumberOfCPUsToUseForAudio() override
     {
         auto n = Settings::get().getIntValue ("perf.cpus", 0);
-        return n > 0 ? jlimit (1, SystemStats::getNumCpus(), n) : jmax (1, SystemStats::getNumCpus());
+        const int full = n > 0 ? jlimit (1, SystemStats::getNumCpus(), n) : jmax (1, SystemStats::getNumCpus());
+        return stoppedLight.load() ? jmin (full, 2) : full;
     }
+    // (302) stopped with the plug-ins resting: 2 audio threads instead of every core. Measured: with all plug-ins
+    // resting the stopped load stayed 4.7 % - the graph's 10 threads waking for every block. Play gives them back
+    // (Project::wakeForPlay, before the transport starts). Set by Project::IdleTracks, read by updateNumCPUs().
+    static inline std::atomic<bool> stoppedLight { false };
 };
 
 //==============================================================================
