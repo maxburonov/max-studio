@@ -211,6 +211,10 @@ RAM 718 MB. The audio thread stays low because playback tracks are processed ahe
 | playing, audio thread | RT 2.4 % | callback load **10.2 %** (max 14.2 %) |
 | plug-ins running | 256 | 425 (256 + ~2.6 helpers per track) |
 | xruns | - | 0 |
+After 302 stage 1 (2026-11-11 22:04, same test, build ee07919): stopped callback load **1.3 %** (max 1.6 %), process
+CPU **2.7 %** of all cores, resting tracks 64; playing callback 9.2 % (max 12.5 %), process 12.9 %, **xruns 2** - both
+in the first second after Play (perf.log 22:04:08.8 "2 buffers DROPPED"): the graph rebuilt by the wake (238 ms
+between the end of the stopped measurement and PLAY start) and the 64 files read from cold. To fix next.
 Not the same plug-ins (ours are modelled, Reaper's were small text effects), so "playing" is not a clean comparison;
 "stopped" is: Reaper runs no FX when stopped, Max Studio keeps the whole graph running (12.7 % load with nothing
 playing). Also seen in perf.log at start: a 353 ms screen stop in MainComponent::legacyMenu -> TrackHelpers::defaultEq
