@@ -1126,6 +1126,21 @@ inline int measure (const File& jobFile)
                     {
                         out.push_back ({ q->getParameterIndex(), 0.75f }); note << " with " << nm << " = " << q->getText (0.75f, 64).trim();
                     }
+                // (1.6) a compressor's time / ratio / knee controls swept at a threshold that does nothing (0 dB: FG-401) are
+                // silent: they are swept with the Threshold at about -20 dB
+                const bool dynLike = lw == "attack" || lw == "release" || lw == "ratio" || lw == "knee" || lw == "hold";
+                if (dynLike)
+                    if (auto* q = findParam ("Threshold"); q != nullptr && q != prm && q->getText (q->getValue(), 64).getFloatValue() > -3.0f)
+                    {
+                        const float v = valueForText (q, [] (const String& t) { return t.getFloatValue() <= -18.0f && t.getFloatValue() >= -22.5f; }, 0.6f);
+                        out.push_back ({ q->getParameterIndex(), v }); note << " with Threshold = " << q->getText (v, 64).trim();
+                    }
+                // (1.6) "<Section> Amount" swept with that section's own switch on (Opto "Tone Amount" with "Tone" off: silent)
+                if (lw == "amount")
+                    if (auto* q = findParam (sec); q != nullptr && q != prm && q->getValue() < 0.5f)
+                    {
+                        out.push_back ({ q->getParameterIndex(), 1.0f }); note << " with " << sec << " = " << q->getText (1.0f, 64).trim();
+                    }
                 return out;
             };
             for (auto& [pi, vals] : sweeps)
