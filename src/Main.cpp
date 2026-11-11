@@ -7762,7 +7762,7 @@ public:
             bool trackOk = false;
             if (auto tracks = te::getAudioTracks (e); ! tracks.isEmpty())
                 if (auto* vp = tracks.getFirst()->getVolumePlugin())
-                    trackOk = vp->getPanLaw() == te::PanLaw6dBCenter;
+                    trackOk = vp->getPanLaw() == te::PanLaw6dBCompensated;   // the last law set above (302: the compensated ones come last)
             // project value wins over the global one, and goes when cleared
             st.set ("mix.panLaw", 0);
             st.set ("mix.panLaw", 2, true);
