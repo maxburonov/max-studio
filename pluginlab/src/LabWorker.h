@@ -366,17 +366,186 @@ inline int copyPresetFiles (const PluginDescription& d, const File& to, StringAr
     return copied;
 }
 
+
+// (1.2) a VST3 preset made of other component data: the plugin's own .vstpreset (its class id, its controller part)
+// with the component chunk ("Comp") replaced - how a maker's preset file in the plugin's own state format is loaded
+inline MemoryBlock vstPresetWithComponent (AudioPluginInstance& p, const MemoryBlock& comp)
+{
+    auto* v3 = p.getVST3Client();
+    if (v3 == nullptr) return {};
+    const auto orig = v3->getPreset();
+    if (orig.getSize() < 48 || std::memcmp (orig.getData(), "VST3", 4) != 0) return {};
+    auto rd64 = [&] (size_t at) { int64 v = 0; if (at + 8 <= orig.getSize()) std::memcpy (&v, (const char*) orig.getData() + at, 8); return v; };
+    auto rd32 = [&] (size_t at) { int32 v = 0; if (at + 4 <= orig.getSize()) std::memcpy (&v, (const char*) orig.getData() + at, 4); return v; };
+    const auto listAt = (size_t) rd64 (40);
+    if (listAt + 8 > orig.getSize() || std::memcmp ((const char*) orig.getData() + listAt, "List", 4) != 0) return {};
+    const int count = rd32 (listAt + 4);
+    MemoryBlock cont;
+    for (int i = 0; i < count; ++i)
+    {
+        const size_t e = listAt + 8 + (size_t) i * 20;
+        if (e + 20 > orig.getSize()) break;
+        if (std::memcmp ((const char*) orig.getData() + e, "Cont", 4) == 0)
+        {
+            const auto off = (size_t) rd64 (e + 4), size = (size_t) rd64 (e + 12);
+            if (off + size <= orig.getSize()) cont.append ((const char*) orig.getData() + off, size);
+        }
+    }
+    MemoryOutputStream o;
+    o.write (orig.getData(), 40);                        // "VST3", version, class id
+    o.writeInt64 (0);                                    // (the list's place, written below)
+    const int64 compAt = o.getPosition(); o.write (comp.getData(), comp.getSize());
+    const int64 contAt = o.getPosition(); o.write (cont.getData(), cont.getSize());
+    const int64 listPos = o.getPosition();
+    o.write ("List", 4); o.writeInt (cont.getSize() > 0 ? 2 : 1);
+    o.write ("Comp", 4); o.writeInt64 (compAt); o.writeInt64 ((int64) comp.getSize());
+    if (cont.getSize() > 0) { o.write ("Cont", 4); o.writeInt64 (contAt); o.writeInt64 ((int64) cont.getSize()); }
+    MemoryBlock out (o.getData(), o.getDataSize());
+    std::memcpy ((char*) out.getData() + 40, &listPos, 8);
+    return out;
+}
+inline std::vector<float> paramValues (AudioPluginInstance& p)
+{
+    std::vector<float> v;
+    for (auto* prm : p.getParameters()) v.push_back (prm->getValue());
+    return v;
+}
+// (1.2) Slate's preset files are "package" XML; a module's preset (FG-Stress, Revival ...) is put into a one-module
+// rack preset for Virtual Mix Rack: a rack preset found on disk is the template, slot A gets the module and its values,
+// the other slots are emptied
+inline String slateEntry (const XmlElement& pkg, const String& id)
+{
+    String v;
+    std::function<void (const XmlElement&)> walk = [&] (const XmlElement& e)
+    {
+        if (e.hasTagName ("entry") && e.getStringAttribute ("id") == id) v = e.getStringAttribute ("value");
+        for (auto* c : e.getChildIterator()) walk (*c);
+    };
+    walk (pkg);
+    return v;
+}
+inline void setSlateEntry (XmlElement& pkg, const String& id, const String& value)
+{
+    std::function<void (XmlElement&)> walk = [&] (XmlElement& e)
+    {
+        if (e.hasTagName ("entry") && e.getStringAttribute ("id") == id) e.setAttribute ("value", value);
+        for (auto* c : e.getChildIterator()) walk (*c);
+    };
+    walk (pkg);
+}
+inline String slateClient (const XmlElement& pkg)
+{
+    if (auto* m = pkg.getChildByName ("manifest")) if (auto* c = m->getFirstChildElement()) return c->getStringAttribute ("id");
+    return {};
+}
+inline String rackWithOneModule (const String& rackTemplate, const String& modulePreset, const String& moduleName)
+{
+    auto rack = parseXML (rackTemplate);
+    auto mod = parseXML (modulePreset);
+    if (rack == nullptr || mod == nullptr) return {};
+    const auto client = slateClient (*mod);                       // "STRS-preset"
+    if (client.length() < 4) return {};
+    const auto code = client.substring (0, 4);
+    const uint32 fourcc = ((uint32) (uint8) code[0] << 24) | ((uint32) (uint8) code[1] << 16) | ((uint32) (uint8) code[2] << 8) | (uint32) (uint8) code[3];
+    for (auto slot : { "A", "B", "C", "D", "E", "F", "G", "H" })
+    {
+        const String S (slot);
+        const bool first = S == "A";
+        setSlateEntry (*rack, "Slot" + S, first ? modulePreset : String());
+        setSlateEntry (*rack, "Slot" + S + "Module", first ? String (fourcc) : String ("0"));
+        setSlateEntry (*rack, "Slot" + S + "ModuleName", first ? moduleName : String());
+        setSlateEntry (*rack, "Slot" + S + "ModulePresetName", "./Default");
+        setSlateEntry (*rack, "Slot" + S + "Solo", "0.0000000000000000e+00");
+        if (first) setSlateEntry (*rack, "SlotAPower", "1.0000000000000000e+00");
+    }
+    return rack->toString();
+}
+inline File rackTemplateFor (const File& modulePresetFile)
+{
+    // .../Virtual Mix Rack/Presets/Modules/<module>/<preset>.epf  ->  .../Virtual Mix Rack/Presets/Virtual Mix Rack/**.epf
+    auto presets = modulePresetFile.getParentDirectory().getParentDirectory().getParentDirectory();
+    auto racks = presets.getChildFile ("Virtual Mix Rack");
+    if (! racks.isDirectory()) return {};
+    for (const auto& e : RangedDirectoryIterator (racks, true, "*.epf", File::findFiles)) return e.getFile();
+    return {};
+}
+
 // (1.1) a preset file read against the plugin: a .vstpreset is the plugin's own state; a text file (XML such as
 // Slate's .epf, or name = value lines) gives parameter names and values, each matched to a parameter of the plugin by
 // its name, the value taken as the control's own text ("4.5 dB", "On") or as 0..1 - checked by reading it back.
 // A long encoded block in it is tried as the plugin's state. What was matched is written next to the render.
 struct ReadPreset { std::vector<std::pair<int, float>> set; MemoryBlock state; bool vst3 = false; StringArray notes; String name; };
 inline String compactName (const String& s) { return s.toLowerCase().retainCharacters ("abcdefghijklmnopqrstuvwxyz0123456789"); }
-inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p)
+inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p, bool verify = true)
 {
     ReadPreset r;
     r.name = f.getFileNameWithoutExtension();
     const auto ext = f.getFileExtension().toLowerCase();
+    // (1.2) a "package" XML (Slate): the plugin's own state format - loaded as its component state, and kept only when
+    // it changes the plugin's parameters (checked here, then the plugin is put back as it was)
+    if (ext == ".epf" && p.getVST3Client() != nullptr)
+    {
+        String xml = f.loadFileAsString();
+        String how = "the file as the plugin's state";
+        if (auto pkg = parseXML (xml))
+        {
+            const auto client = slateClient (*pkg);
+            if (p.getName().containsIgnoreCase ("Virtual Mix Rack") && client.isNotEmpty() && ! client.startsWith ("VMXR"))
+            {
+                const auto tpl = rackTemplateFor (f);
+                const auto moduleName = f.getParentDirectory().getFileName();
+                xml = tpl.existsAsFile() ? rackWithOneModule (tpl.loadFileAsString(), xml, moduleName) : String();
+                how = "a module preset, put alone into slot A of a rack preset (" + moduleName + ")";
+                r.name = moduleName + " - " + r.name;
+            }
+        }
+        if (xml.isNotEmpty())
+        {
+            MemoryBlock comp (xml.toRawUTF8(), xml.getNumBytesAsUTF8());
+            auto vp = vstPresetWithComponent (p, comp);
+            if (vp.getSize() > 0)
+            {
+                bool ok = ! verify;
+                if (verify)
+                {
+                    MemoryBlock before; p.getStateInformation (before);
+                    const auto a = paramValues (p);
+                    p.getVST3Client()->setPreset (vp);
+                    pumpMessages (20);
+                    const auto b = paramValues (p);
+                    // a parameter counts only when it moved to a value the file has (a state the plugin did not
+                    // understand can still move a program or bypass parameter)
+                    std::vector<double> fileVals;
+                    {
+                        auto t = xml.replace ("&quot;", "\"");
+                        for (int at = 0; (at = t.indexOf (at, "value=\"")) >= 0; )
+                        {
+                            at += 7;
+                            const auto v = t.substring (at, t.indexOf (at, "\""));
+                            if (v.containsOnly ("0123456789.-+eE") && v.containsAnyOf ("0123456789")) fileVals.push_back (v.getDoubleValue());
+                        }
+                    }
+                    int changed = 0, moved = 0, inner = 0;          // took a file value / moved at all / took one between 0 and 1
+                    for (size_t i = 0; i < jmin (a.size(), b.size()); ++i)
+                    {
+                        if (std::abs (a[i] - b[i]) <= 1.0e-4f) continue;
+                        ++moved;
+                        if (std::any_of (fileVals.begin(), fileVals.end(), [&] (double v) { return std::abs (v - b[i]) < 2.0e-3; }))
+                        {
+                            ++changed;
+                            if (b[i] > 0.002f && b[i] < 0.998f) ++inner;
+                        }
+                    }
+                    p.setStateInformation (before.getData(), (int) before.getSize());
+                    pumpMessages (20);
+                    // (a state the plugin rejected sends controls to their ends: 0 and 1 are in most files too)
+                    ok = changed >= jmin (2, (int) fileVals.size()) && inner >= 1 && changed * 2 >= moved;
+                    r.notes.add ("  " + how + ": " + String (changed) + " parameters took the file's values when loaded");
+                }
+                if (ok) { r.state = std::move (vp); r.vst3 = true; return r; }
+            }
+        }
+    }
     if (ext == ".vstpreset")
     {
         if (p.getVST3Client() != nullptr) { f.loadFileAsData (r.state); r.vst3 = true; r.notes.add ("the plugin's own preset file (VST3 state)"); }
@@ -534,7 +703,7 @@ inline int info (const File& descXml, const File& outXml)
         if (auto inst = host.open (d, 48000.0, 512, false, err))
         {
             i = infoOf (*inst);
-            for (auto& fp : findPresetFiles (d)) { auto rp = readPresetFile (fp.file, *inst); if (! rp.set.empty() || rp.state.getSize() > 0) ++i.filePresets; }
+            for (auto& fp : findPresetFiles (d)) { auto rp = readPresetFile (fp.file, *inst, false); if (! rp.set.empty() || rp.state.getSize() > 0) ++i.filePresets; }
             inst->releaseResources();
         }
         else i.error = err.isNotEmpty() ? err : "could not open";
@@ -643,6 +812,16 @@ inline int measure (const File& jobFile)
         for (auto* prm : inst->getParameters())
             infoLines.add ("  " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + "  (steps " + String (prm->getNumSteps()) + ", default " + String (prm->getDefaultValue(), 3) + ")");
         dir.getChildFile ("plugin.txt").replaceWithText (infoLines.joinIntoString ("\n"));
+        // (1.2) the plugin's own state at default (how its presets are stored: the next lab version can read them)
+        {
+            MemoryBlock st; inst->getStateInformation (st);
+            if (st.getSize() > 0) dir.getChildFile ("default state.bin").replaceWithData (st.getData(), st.getSize());
+            if (auto* v3 = inst->getVST3Client())
+            {
+                const auto vp = v3->getPreset();
+                if (vp.getSize() > 0) dir.getChildFile ("default state.vstpreset").replaceWithData (vp.getData(), vp.getSize());
+            }
+        }
 
         auto* o = new DynamicObject();
         o->setProperty ("name", desc.name); o->setProperty ("maker", desc.manufacturerName); o->setProperty ("format", desc.pluginFormatName);
