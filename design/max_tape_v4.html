@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #1e1e21; font-family: Inter, Arial, sans-serif; color: #ececf2; padding: 34px; width: 1960px; }
+  h1 { font-size: 22px; font-weight: 800; } .sub { font-size: 13px; color: #b9b9c4; margin: 4px 0 22px; line-height: 1.5; max-width: 1850px; }
+  .row { display: flex; gap: 40px; align-items: flex-start; }
+  .cap { font-size: 13px; color: #e0e0e8; font-weight: 700; margin: 0 0 8px 4px; }
+  .note { background: #fff; color: #141418; border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.45; font-weight: 600; margin-top: 12px; width: 920px; }
+  .note b { color: #e0249f; }
+  .win { width: 920px; border-radius: 10px; overflow: hidden; box-shadow: 0 30px 70px rgba(0,0,0,.6); }
+</style></head>
+<body>
+<h1>Max Tape - two serious directions (mockup)</h1>
+<div class="sub">H: the machine itself - a heavy front panel, real reels and tape, two backlit VU meters, engraved selectors and knobs, screws and wear (as Max G-Bus / A-Type are drawn). M: a mastering instrument - dark and quiet, hairlines, exact scales and numbers, one accent colour used only where something is active. Same controls in both: tape, speed, machine, bias, input, output; ours: wow / flutter, hiss, mix. Our own drawing and names; no maker's look copied.</div>
+<div class="row">
+<div><div class="cap">H - Hardware</div><div class="win"><svg id="H" width="920" height="640" viewBox="0 0 920 640"></svg></div>
+<div class="note"><b>1</b> The reels turn and the tape runs over the heads; tape type changes the tape's colour (modern darker, vintage browner). <b>2</b> Two VU meters with the warm lamp behind them. <b>3</b> TAPE, SPEED, MACHINE, BIAS as engraved rotary selectors; INPUT and OUTPUT as large knobs with a printed scale; ours (wow / flutter, hiss, mix) as small knobs and a toggle on the lower strip.</div></div>
+<div><div class="cap">M - Mastering</div><div class="win"><svg id="M" width="920" height="640" viewBox="0 0 920 640"></svg></div>
+<div class="note"><b>1</b> A dark, still panel: hairline frames, exact dB scales, numbers in a mono face. <b>2</b> Top: response (low level dotted, at the input's level solid) and the transfer curve with its knee, harmonics as numbers. <b>3</b> Bottom: selectors as text tabs, INPUT / OUTPUT as knobs with a tick scale and a readout, peak / RMS meters on the right; one accent (cyan) only on what is active.</div></div>
+</div>
+<script>
+const NS='http://www.w3.org/2000/svg';
+function E(p,n,a,t){ const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); if(t!==undefined) e.textContent=t; p.appendChild(e); return e; }
+// ===================== H =====================
+{ const s=document.getElementById('H'), W=920, H=640;
+  E(s,'defs',{}).innerHTML=`
+   <linearGradient id="steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5a5c60"/><stop offset=".5" stop-color="#3b3d41"/><stop offset="1" stop-color="#2a2b2e"/></linearGradient>
+   <pattern id="brush" width="4" height="640" patternUnits="userSpaceOnUse"><rect width="4" height="640" fill="none"/><line x1="1" y1="0" x2="1" y2="640" stroke="rgba(255,255,255,.035)"/><line x1="3" y1="0" x2="3" y2="640" stroke="rgba(0,0,0,.05)"/></pattern>
+   <radialGradient id="alu" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#d9dbde"/><stop offset=".6" stop-color="#9a9da2"/><stop offset="1" stop-color="#5f6267"/></radialGradient>
+   <radialGradient id="tapeWound" cx=".5" cy=".5" r=".5"><stop offset=".55" stop-color="#2b1d16"/><stop offset=".9" stop-color="#3e2a1f"/><stop offset="1" stop-color="#1c120d"/></radialGradient>
+   <radialGradient id="lamp" cx=".5" cy=".9" r="1"><stop offset="0" stop-color="#ffe0b0"/><stop offset=".5" stop-color="#e9b072"/><stop offset="1" stop-color="#6b4220"/></radialGradient>
+   <radialGradient id="knobB" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#4a4b50"/><stop offset=".7" stop-color="#1c1d20"/><stop offset="1" stop-color="#0d0d0f"/></radialGradient>
+   <radialGradient id="cap" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#e6e7ea"/><stop offset="1" stop-color="#8d9096"/></radialGradient>
+   <filter id="dsh" x="-20%" y="-20%" width="140%" height="160%"><feGaussianBlur in="SourceAlpha" stdDeviation="4"/><feOffset dy="4"/><feComponentTransfer><feFuncA type="linear" slope=".7"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+   <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .07 0"/></filter>`;
+  E(s,'rect',{x:0,y:0,width:W,height:H,fill:'url(#steel)'}); E(s,'rect',{x:0,y:0,width:W,height:H,fill:'url(#brush)'}); E(s,'rect',{x:0,y:0,width:W,height:H,filter:'url(#grain)'});
+  // screws
+  [[16,16],[W-16,16],[16,H-16],[W-16,H-16]].forEach(([x,y])=>{ E(s,'circle',{cx:x,cy:y,r:6,fill:'url(#cap)',stroke:'#222','stroke-width':.8}); E(s,'line',{x1:x-4,y1:y-1,x2:x+4,y2:y+1,stroke:'#333','stroke-width':1.4}); });
+  // name plate (engraved)
+  E(s,'text',{x:40,y:46,'font-size':20,'font-weight':800,'letter-spacing':5,fill:'#1a1b1d'},'MAX TAPE'); E(s,'text',{x:40,y:45,'font-size':20,'font-weight':800,'letter-spacing':5,fill:'rgba(255,255,255,.18)',dx:0,dy:-1},'');
+  E(s,'text',{x:236,y:45,'font-size':10,'letter-spacing':3,fill:'#1d1e20'},'MASTERING RECORDER  ·  ½″  ·  2″');
+  // preset window (dark glass)
+  E(s,'rect',{x:620,y:26,width:270,height:28,rx:3,fill:'#0b0b0c',stroke:'#1a1a1c'}); E(s,'text',{x:632,y:45,'font-size':12,fill:'#d9d9de','font-family':'Courier New'},'WARM 30 IPS          A | B');
+  // transport area (recessed)
+  E(s,'rect',{x:24,y:66,width:872,height:300,rx:6,fill:'#232427',stroke:'#17181a','stroke-width':2});
+  // reels
+  [[170,212],[750,212]].forEach(([cx,cy],k)=>{
+    E(s,'circle',{cx,cy,r:128,fill:'rgba(0,0,0,.35)',filter:'url(#dsh)'});
+    E(s,'circle',{cx,cy,r:k?84:108,fill:'url(#tapeWound)'});
+    E(s,'circle',{cx,cy,r:126,fill:'none',stroke:'url(#alu)','stroke-width':4});
+    const g=E(s,'g',{});
+    // flange with three cut-outs
+    const flange=E(g,'circle',{cx,cy,r:124,fill:'url(#alu)',opacity:.9});
+    for(let i=0;i<3;i++){ const a=(i*120+(k?40:12))*Math.PI/180; E(g,'path',{d:`M ${cx+30*Math.sin(a-0.5)} ${cy-30*Math.cos(a-0.5)} L ${cx+110*Math.sin(a-0.42)} ${cy-110*Math.cos(a-0.42)} A 110 110 0 0 1 ${cx+110*Math.sin(a+0.42)} ${cy-110*Math.cos(a+0.42)} L ${cx+30*Math.sin(a+0.5)} ${cy-30*Math.cos(a+0.5)} Z`,fill:'url(#tapeWound)'}); }
+    E(s,'circle',{cx,cy,r:30,fill:'url(#alu)',stroke:'#4a4c50'}); E(s,'circle',{cx,cy,r:12,fill:'#2a2b2e',stroke:'#88898d'});
+    for(let i=0;i<3;i++){ const a=i*120*Math.PI/180; E(s,'rect',{x:cx-3+16*Math.sin(a),y:cy-3-16*Math.cos(a),width:6,height:6,fill:'#c9cbcf'}); }
+  });
+  // tape path + guides + head block
+  E(s,'path',{d:'M 62 300 C 120 342 210 350 300 346 L 620 346 C 710 350 800 342 858 300',fill:'none',stroke:'#3a281e','stroke-width':6});
+  [[300,346],[620,346]].forEach(([x,y])=>{ E(s,'circle',{cx:x,cy:y,r:10,fill:'url(#cap)',stroke:'#2a2b2e'}); });
+  E(s,'rect',{x:356,y:318,width:208,height:40,rx:4,fill:'#17181a',stroke:'#0c0c0d'});
+  [['ERASE',392],['REC',460],['PLAY',528]].forEach(([t,x])=>{ E(s,'rect',{x:x-16,y:328,width:32,height:22,rx:3,fill:'url(#cap)'}); E(s,'line',{x1:x,y1:328,x2:x,y2:350,stroke:'#2a2b2e','stroke-width':1.5}); E(s,'text',{x,y:314,'text-anchor':'middle','font-size':8,'letter-spacing':1.5,fill:'#c9cbcf'},t); });
+  // VU meters between reels
+  [[332,'IN'],[478,'OUT']].forEach(([x,lab])=>{
+    E(s,'rect',{x,y:96,width:110,height:96,rx:5,fill:'#0e0e0f',stroke:'#4a4c50','stroke-width':2});
+    E(s,'rect',{x:x+7,y:103,width:96,height:70,rx:3,fill:'url(#lamp)'});
+    const cx=x+55, cy=184, R=62;
+    for(let i=0;i<=10;i++){ const a=(-48+i*9.6)*Math.PI/180; E(s,'line',{x1:cx+(R-4)*Math.sin(a),y1:cy-(R-4)*Math.cos(a),x2:cx+(R-(i%5?10:15))*Math.sin(a),y2:cy-(R-(i%5?10:15))*Math.cos(a),stroke:i>=7?'#b3122e':'#2a1a0c','stroke-width':1.2}); }
+    E(s,'path',{d:`M ${cx+(R-4)*Math.sin(19*Math.PI/180)} ${cy-(R-4)*Math.cos(19*Math.PI/180)} A ${R-4} ${R-4} 0 0 1 ${cx+(R-4)*Math.sin(48*Math.PI/180)} ${cy-(R-4)*Math.cos(48*Math.PI/180)}`,fill:'none',stroke:'#b3122e','stroke-width':2.5});
+    E(s,'text',{x:cx,y:150,'text-anchor':'middle','font-size':8,'font-weight':700,'letter-spacing':1.5,fill:'#3a2410'},'VU');
+    const na=(lab==='IN'?-12:-4)*Math.PI/180; E(s,'line',{x1:cx,y1:cy,x2:cx+(R-6)*Math.sin(na),y2:cy-(R-6)*Math.cos(na),stroke:'#141008','stroke-width':1.3});
+    E(s,'rect',{x:x+7,y:173,width:96,height:12,fill:'#0e0e0f'}); E(s,'text',{x:cx,y:182,'text-anchor':'middle','font-size':8,'letter-spacing':2,fill:'#c9cbcf'},lab);
+  });
+  // lamp + engraved labels
+  E(s,'circle',{cx:442,cy:220,r:5,fill:'#ff2a3a',stroke:'#3a0a0e'}); E(s,'circle',{cx:442,cy:220,r:10,fill:'rgba(255,42,58,.25)'}); E(s,'text',{x:442,y:240,'text-anchor':'middle','font-size':7.5,'letter-spacing':1.5,fill:'#c9cbcf'},'PLAY');
+  // lower control strip
+  E(s,'line',{x1:24,y1:386,x2:896,y2:386,stroke:'#1a1b1d','stroke-width':2}); E(s,'line',{x1:24,y1:388,x2:896,y2:388,stroke:'rgba(255,255,255,.07)'});
+  const selector=(cx,cy,label,opts,on)=>{ const n=opts.length, sp=n===2?70:52;
+    opts.forEach((o,i)=>{ const a=((i-(n-1)/2)*sp)*Math.PI/180; E(s,'line',{x1:cx+30*Math.sin(a),y1:cy-30*Math.cos(a),x2:cx+36*Math.sin(a),y2:cy-36*Math.cos(a),stroke:'#141516','stroke-width':1.5});
+      E(s,'text',{x:cx+50*Math.sin(a),y:cy-50*Math.cos(a)+3,'text-anchor':'middle','font-size':8.5,'letter-spacing':.8,fill:'#d4d6da','font-weight':700},o); });
+    E(s,'circle',{cx,cy,r:24,fill:'url(#knobB)',filter:'url(#dsh)'}); E(s,'circle',{cx,cy,r:24,fill:'none',stroke:'#4a4b50'});
+    const a=((on-(n-1)/2)*sp)*Math.PI/180; E(s,'path',{d:`M ${cx+6*Math.sin(a+1.57)} ${cy-6*Math.cos(a+1.57)} L ${cx+22*Math.sin(a)} ${cy-22*Math.cos(a)} L ${cx+6*Math.sin(a-1.57)} ${cy-6*Math.cos(a-1.57)} Z`,fill:'#d9dbde'});
+    E(s,'text',{x:cx,y:cy+48,'text-anchor':'middle','font-size':10,'letter-spacing':3,'font-weight':800,fill:'#e2e3e6'},label); };
+  selector(92,460,'TAPE',['MODERN','VINTAGE'],0); selector(232,460,'SPEED',['15','30'],1); selector(372,460,'MACHINE',['½″ 2T','2″ 16T'],0); selector(512,460,'BIAS',['LOW','NORM','HIGH'],1);
+  const bigKnob=(cx,cy,label,val,f)=>{ for(let i=0;i<=20;i++){ const a=(-135+i*13.5)*Math.PI/180; E(s,'line',{x1:cx+42*Math.sin(a),y1:cy-42*Math.cos(a),x2:cx+(i%5?47:51)*Math.sin(a),y2:cy-(i%5?47:51)*Math.cos(a),stroke:'#141516','stroke-width':i%5?1:1.6}); }
+    [['−18',0],['0',10],['+18',20]].forEach(([t,i])=>{ const a=(-135+i*13.5)*Math.PI/180; E(s,'text',{x:cx+62*Math.sin(a),y:cy-62*Math.cos(a)+3,'text-anchor':'middle','font-size':8.5,'font-weight':700,fill:'#d4d6da'},t); });
+    E(s,'circle',{cx,cy,r:36,fill:'url(#knobB)',filter:'url(#dsh)'}); for(let i=0;i<24;i++){ const a=i*15*Math.PI/180; E(s,'line',{x1:cx+33*Math.sin(a),y1:cy-33*Math.cos(a),x2:cx+36*Math.sin(a),y2:cy-36*Math.cos(a),stroke:'#55565b','stroke-width':1.5}); }
+    E(s,'circle',{cx,cy,r:22,fill:'url(#cap)'}); const a=(-135+f*270)*Math.PI/180; E(s,'line',{x1:cx+8*Math.sin(a),y1:cy-8*Math.cos(a),x2:cx+30*Math.sin(a),y2:cy-30*Math.cos(a),stroke:'#e01e3c','stroke-width':3,'stroke-linecap':'round'});
+    E(s,'text',{x:cx,y:cy+74,'text-anchor':'middle','font-size':11,'letter-spacing':3,'font-weight':800,fill:'#e2e3e6'},label); };
+  bigKnob(660,454,'INPUT','+4.5',0.62); bigKnob(820,454,'OUTPUT','0.0',0.5);
+  // ours: small knobs + toggle
+  E(s,'rect',{x:24,y:548,width:872,height:72,rx:5,fill:'rgba(0,0,0,.18)',stroke:'rgba(0,0,0,.35)'});
+  const small=(cx,cy,label,f)=>{ E(s,'circle',{cx,cy,r:15,fill:'url(#knobB)',filter:'url(#dsh)'}); const a=(-135+f*270)*Math.PI/180; E(s,'line',{x1:cx,y1:cy,x2:cx+12*Math.sin(a),y2:cy-12*Math.cos(a),stroke:'#d9dbde','stroke-width':2});
+    E(s,'text',{x:cx+26,y:cy+4,'font-size':9.5,'letter-spacing':2,'font-weight':800,fill:'#c9cbcf'},label); };
+  small(60,584,'WOW / FLUTTER',1); small(260,584,'MIX',1);
+  E(s,'rect',{x:420,y:572,width:14,height:26,rx:7,fill:'#141516'}); E(s,'circle',{cx:427,cy:578,r:7,fill:'url(#cap)'}); E(s,'text',{x:446,y:588,'font-size':9.5,'letter-spacing':2,'font-weight':800,fill:'#c9cbcf'},'HISS  AUTO · ON · OFF');
+  E(s,'text',{x:880,y:590,'text-anchor':'end','font-size':9,'letter-spacing':2,fill:'#141516','font-weight':700},'SER. 0298');
+}
+// ===================== M =====================
+{ const s=document.getElementById('M'), W=920, H=640;
+  const BG='#121316', LN='#24262b', TX='#d6d8de', DIM='#7d8189', AC='#00b4ff', HOT='#ff2e5b', MONO='"SF Mono", Menlo, Consolas, monospace';
+  E(s,'rect',{x:0,y:0,width:W,height:H,fill:BG});
+  E(s,'text',{x:24,y:34,'font-size':14,'font-weight':700,'letter-spacing':3,fill:TX},'MAX TAPE'); E(s,'text',{x:130,y:34,'font-size':11,'letter-spacing':2,fill:DIM},'TAPE MACHINE');
+  E(s,'rect',{x:560,y:16,width:230,height:26,fill:'none',stroke:LN}); E(s,'text',{x:572,y:33,'font-size':11.5,fill:TX,'font-family':MONO},'Warm 30 ips'); E(s,'text',{x:778,y:33,'text-anchor':'end','font-size':11,fill:DIM},'‹ ›');
+  E(s,'text',{x:812,y:33,'font-size':11.5,fill:TX,'font-family':MONO},'A'); E(s,'text',{x:832,y:33,'font-size':11.5,fill:DIM,'font-family':MONO},'B');
+  E(s,'line',{x1:0,y1:54,x2:W,y2:54,stroke:LN});
+  // response
+  const frame=(x,y,w,h,t)=>{ E(s,'rect',{x,y,width:w,height:h,fill:'none',stroke:LN}); E(s,'text',{x:x+10,y:y+16,'font-size':9.5,'letter-spacing':2,fill:DIM},t); };
+  frame(24,70,520,250,'RESPONSE   dB');
+  const lx=f=>40+490*Math.log10(f/20)/3, ly=db=>200-db*20;
+  [-4,-2,0,2,4].forEach(db=>{ E(s,'line',{x1:40,x2:530,y1:ly(db),y2:ly(db),stroke:db?'#1b1d21':'#2c2f35'}); E(s,'text',{x:36,y:ly(db)+3,'text-anchor':'end','font-size':8.5,fill:DIM,'font-family':MONO},(db>0?'+':'')+db); });
+  [20,50,100,200,500,1000,2000,5000,10000,20000].forEach(f=>{ E(s,'line',{x1:lx(f),x2:lx(f),y1:96,y2:296,stroke:'#1b1d21'}); E(s,'text',{x:lx(f),y:310,'text-anchor':'middle','font-size':8.5,fill:DIM,'font-family':MONO},f>=1000?f/1000+'k':f); });
+  const resp=(f,hf)=>{ const L=Math.log10(f); return 1.4+2.4*Math.exp(-Math.pow((L-1.7)/0.13,2))-1.6*Math.exp(-Math.pow((L-1.92)/0.1,2))+1.3*Math.exp(-Math.pow((L-1.5)/0.2,2))-1.1*Math.exp(-Math.pow((L-3.9)/0.12,2))+hf*Math.max(0,L-3.95)*3.2; };
+  let a='',b=''; for(let i=0;i<=240;i++){ const f=20*Math.pow(1000,i/240); a+=(i?' L ':'M ')+lx(f)+' '+ly(resp(f,0.9)); b+=(i?' L ':'M ')+lx(f)+' '+ly(resp(f,0.25)); }
+  E(s,'path',{d:a,fill:'none',stroke:DIM,'stroke-width':1,'stroke-dasharray':'2 3'}); E(s,'path',{d:b,fill:'none',stroke:AC,'stroke-width':1.6});
+  E(s,'text',{x:lx(50)+8,y:ly(3.7)-6,'font-size':9,fill:TX,'font-family':MONO},'+3.7 @ 50');
+  // transfer
+  frame(556,70,200,250,'TRANSFER');
+  E(s,'line',{x1:566,y1:300,x2:746,y2:120,stroke:'#2c2f35','stroke-dasharray':'2 3'});
+  let t=''; for(let i=0;i<=100;i++){ const x=i/100, y=x<0.7?x:0.7+0.3*Math.tanh((x-0.7)/0.3)*0.75; t+=(i?' L ':'M ')+(566+180*x)+' '+(300-180*y); }
+  E(s,'path',{d:t,fill:'none',stroke:AC,'stroke-width':1.6}); E(s,'circle',{cx:566+180*0.7,cy:300-180*0.7,r:3,fill:HOT}); E(s,'text',{x:566+180*0.7+8,y:300-180*0.7+12,'font-size':9,fill:HOT,'font-family':MONO},'knee −4 dBFS');
+  // harmonics numbers
+  frame(768,70,128,250,'HARMONICS');
+  [['H2','−37.4'],['H3','−27.9'],['H4','−41.0'],['H5','−43.1'],['THD','2.9 %']].forEach(([k,v],i)=>{ E(s,'text',{x:780,y:118+i*38,'font-size':10,fill:DIM,'letter-spacing':1.5},k); E(s,'text',{x:884,y:118+i*38,'text-anchor':'end','font-size':15,fill:TX,'font-family':MONO},v); });
+  E(s,'text',{x:780,y:306,'font-size':8.5,fill:DIM},'at 0 dBFS, 1 kHz');
+  // selectors as tabs
+  const tabs=(x,y,label,opts,on)=>{ E(s,'text',{x,y,'font-size':9.5,'letter-spacing':2,fill:DIM},label); let cx=x; opts.forEach((o,i)=>{ const w=o.length*7.6+22; E(s,'rect',{x:cx,y:y+8,width:w,height:24,fill:i===on?'rgba(0,180,255,.10)':'none',stroke:i===on?AC:LN}); E(s,'text',{x:cx+w/2,y:y+24,'text-anchor':'middle','font-size':11,fill:i===on?AC:TX,'font-family':MONO},o); cx+=w-1; }); };
+  tabs(24,356,'TAPE',['MODERN','VINTAGE'],0); tabs(214,356,'SPEED',['15 ips','30 ips'],1); tabs(404,356,'MACHINE',['1/2" 2T','2" 16T'],0); tabs(604,356,'BIAS',['LOW','NORMAL','HIGH'],1);
+  E(s,'line',{x1:24,y1:408,x2:896,y2:408,stroke:LN});
+  // knobs with tick scales
+  const knob=(cx,cy,label,val,f,hot)=>{ for(let i=0;i<=36;i++){ const ang=(-135+i*7.5)*Math.PI/180, long=i%6===0; E(s,'line',{x1:cx+44*Math.sin(ang),y1:cy-44*Math.cos(ang),x2:cx+(long?52:48)*Math.sin(ang),y2:cy-(long?52:48)*Math.cos(ang),stroke:i/36<=f?(hot?HOT:AC):'#3a3d44','stroke-width':long?1.4:1}); }
+    E(s,'circle',{cx,cy,r:36,fill:'#1a1b1f',stroke:'#2c2f35'}); const ang=(-135+f*270)*Math.PI/180; E(s,'line',{x1:cx+14*Math.sin(ang),y1:cy-14*Math.cos(ang),x2:cx+32*Math.sin(ang),y2:cy-32*Math.cos(ang),stroke:TX,'stroke-width':2});
+    E(s,'text',{x:cx,y:cy+74,'text-anchor':'middle','font-size':9.5,'letter-spacing':2,fill:DIM},label); E(s,'text',{x:cx,y:cy+92,'text-anchor':'middle','font-size':16,fill:TX,'font-family':MONO},val); };
+  knob(100,488,'INPUT','+4.5 dB',0.62,true); knob(260,488,'OUTPUT','0.0 dB',0.5,false);
+  // ours
+  E(s,'text',{x:380,y:438,'font-size':9.5,'letter-spacing':2,fill:DIM},'WOW / FLUTTER'); E(s,'text',{x:560,y:438,'text-anchor':'end','font-size':13,fill:TX,'font-family':MONO},'100 %');
+  E(s,'line',{x1:380,x2:560,y1:452,y2:452,stroke:'#2c2f35','stroke-width':2}); E(s,'line',{x1:380,x2:560,y1:452,y2:452,stroke:AC,'stroke-width':2});
+  E(s,'text',{x:380,y:490,'font-size':9.5,'letter-spacing':2,fill:DIM},'MIX'); E(s,'text',{x:560,y:490,'text-anchor':'end','font-size':13,fill:TX,'font-family':MONO},'100 %');
+  E(s,'line',{x1:380,x2:560,y1:504,y2:504,stroke:AC,'stroke-width':2});
+  tabs(380,532,'HISS',['AUTO','ON','OFF'],0);
+  // meters
+  const meter=(x,label,pk,rms)=>{ const y0=428,h=180; E(s,'rect',{x,y:y0,width:16,height:h,fill:'#0c0d0f',stroke:LN});
+    const yr=y0+h*(1-rms), yp=y0+h*(1-pk); E(s,'rect',{x:x+2,y:yr,width:12,height:y0+h-yr-1,fill:'#2b7cff'}); E(s,'line',{x1:x+1,x2:x+15,y1:yp,y2:yp,stroke:AC,'stroke-width':2});
+    E(s,'text',{x:x+8,y:y0+h+14,'text-anchor':'middle','font-size':9,fill:DIM},label); };
+  [0,-6,-12,-18,-24,-36,-48].forEach((db,i)=>{ const y=428+180*(-db/54); E(s,'text',{x:806,y:y+3,'text-anchor':'end','font-size':8,fill:DIM,'font-family':MONO},db); E(s,'line',{x1:810,x2:814,y1:y,y2:y,stroke:'#3a3d44'}); });
+  meter(820,'IN',0.82,0.62); meter(842,'OUT',0.8,0.66);
+  E(s,'text',{x:896,y:428,'text-anchor':'end','font-size':9,fill:DIM},'');
+  E(s,'text',{x:380,y:620,'font-size':9,fill:DIM,'font-family':MONO},'latency 0 ms · 48 kHz · oversampling 4x');
+}
+</script></body></html>
