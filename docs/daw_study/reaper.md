@@ -1,76 +1,180 @@
 # 300 - Reaper study (reference DAW #1)
 
-Method: computer use on the Mac mini (REAPER v7.48, the user's own install), background mode. Only what the app
-shows on screen (windows, settings pages, meters) and, later, renders of our own test signals measured here.
-No code, no internal files read. Each item: **what it does / how it was seen or measured / what Max Studio should do**.
-Status 2026-11-11 19:55: part 1 (settings pages, read only, nothing changed) done; parts needing keys, menus and
-renders wait for full-screen control and a shared folder.
+**Method.** REAPER v7.48 (the user's own install, Mac mini), driven by computer use. Two sources only:
+1. what the app shows: windows, settings pages, menus, meters (read, Cancel - nothing of the user's changed);
+2. **renders of our own test signals, measured to the sample** (32-bit float WAV, 48 kHz). The test projects are
+   our own text `.rpp` files (Reaper's plain-text project format, used as a documented file format); signals,
+   projects and scripts are in `docs/daw_study/reaper_tools/`, renders on the Mac in
+   `~/Music/Max Studio Test/DAW Study Reaper/`.
+No code, binaries or internal files were looked at. Each item: **what it does / how measured / what Max Studio does**.
 
-## 1. Defaults for new tracks and sends (Preferences > Project > Track/Send Defaults)
-- New track: fader 0.0 dB; main (parent) send on; no envelopes shown; envelope points linear; automation mode
-  Trim/Read; new envelopes armed; track shown in mixer. Seen: settings page.
-- Volume envelope scaling is a choice: "amplitude" or "fader scaling" (the envelope moves like the fader taper);
-  a warning when changing it, because the sound changes. -> Max Studio: volume automation drawn in the fader's
-  taper (so half way up the lane = half way up the fader), stored as dB; no second mode needed at first.
-- Track meter default: multichannel peaks.
-- Sends and hardware outputs: 0 dB, default tap point **pre-fader (post-FX)**; audio on, MIDI off.
-  -> Max Studio: new sends default post-FX pre-fader (the usual cue / reverb-send choice is post-fader; we offer
-  both, our default stays post-fader for effect sends, pre-fader for cue mixes - to be decided with the user).
+Date: 2026-11-11 19:42-20:20. Gain values below are linear amplitude ratios read from the renders
+(DC 0.5 in -> out / 0.5; stereo test = 1 kHz in L, 2 kHz in R, each channel separated by a DFT), 6 decimals.
 
-## 2. Audio engine / buffering (Preferences > Audio > Device, Buffering)
-- Device rate requested 48 kHz, block 512; a project may override the device rate.
-- Media read-ahead buffer 1200 ms (prebuffer 100%); 200 ms when a per-take FX window is open.
-- **Anticipative FX processing**: tracks are processed ahead of the play position (render-ahead 200 ms) on worker
-  threads, so the audio callback only mixes finished blocks; not used on tracks without FX, on tracks with an open
-  MIDI editor, or (optionally) on tracks being written by automation; live (armed / monitored) inputs run in the
-  callback, multiprocessed over 2 CPUs. Rendering uses the same scheme.
-  -> Max Studio (perf.log work): playback-only tracks (no live input, no record-armed monitoring) can be rendered
-  ahead into a ring buffer by a worker pool; the callback mixes; live-monitored tracks stay real time. This is the
-  biggest single CPU / dropout lever seen so far.
-- Muted tracks are not processed at all (CPU 0), unless the FX window is open.
-- Silent tracks during playback: processing reduced. Tiny fade on stop (no click); no fade on start (default).
+---
 
-## 3. Mute / solo
-- Track mute fade 5 ms (max 100 ms). Solo is "in place" by default (sends from a soloed track still reach their
-  reverb bus); alt-click = solo ignoring routing. Solo-in-front option: others dimmed by -18 dB instead of muted.
-- Pre-fader sends do NOT survive their track's mute by default (option).
-  -> Max Studio: mute = 5 ms gain ramp; solo in place by default (soloed track's send targets stay audible);
-  alt-click solo-exclusive-of-routing; "solo dim" option (-18 dB default).
+## A. Measured (renders)
 
-## 4. Faders and pan (Preferences > Appearance > Track Control Panels)
-- Volume fader range -88 .. +24 dB (as set on this install), shape "v3 (scale 2.3)" - a selectable taper.
-- Pan shown as 100%L .. 100%R. (Pan law: project setting, not yet seen - needs project settings window.)
-  -> Max Studio: fader +12 dB top is our choice already; taper to be measured from their fader by pixel position
-  vs dB read-out (part 2).
+### A1. Track fader = plain linear gain, 64-bit float mix, no clipping inside
+- Fader 0.5 -> output exactly 0.250000 (DC 0.5 in); fader 2.0 -> 1.000000. A +3 dBFS float sine passes a track
+  unchanged (peak +3.000 dBFS). Master summed 4 x 0.5 impulses to **2.000000 (+6 dBFS) unclipped** in a float render.
+- Project setting: track mixing 64-bit float.
+- **Max Studio:** same (float path end to end, fader = exact linear gain). Already our design.
 
-## 5. Track meters (Preferences > Appearance > Track Meters)
-- Update 60 Hz; decay (fall) **120 dB/s**; scale -62 .. +6 dB; plug-in gain reduction drawn x2 (1 dB GR = 2 dB on
-  the meter); clip indicators sticky; peak indicators reset on play / seek; meters post-fader (pre-fader option);
-  armed track shows its input.
-  Compare: IEC 60268-10 type I PPM return is 20 dB in 1.7 s (~11.8 dB/s), type II 24 dB in 2.8 s (~8.6 dB/s); a DAW
-  sample-peak meter is not a PPM - 120 dB/s is a fast "digital" fall. (Standards values from the standards'
-  published summaries, to be re-checked before coding.)
-  -> Max Studio: peak meter fall selectable (fast ~120 dB/s default for tracks, slower for master), peak-hold
-  number reset on play / seek, sticky clip until clicked, GR meters with a x2 scale option.
+### A2. Mono item on a stereo track
+- A mono file on a 2-channel track is copied to both channels at unity (L = R = source), *before* pan.
 
-## 6. Automation (Preferences > Editing Behavior > Automation)
-- Write-mode return speed 100 ms (after letting go, the value glides back to the envelope over 100 ms).
-- Automation recorded "at the processing position (what you hear)" - i.e. compensated for buffer / anticipative
-  latency. Latch resets when looping; after writing the track stays in write mode.
-- Plug-ins: interpolation between envelope points once per buffer block by default ("0 ms"), sample-accurate for
-  plug-ins that support it; output buffers pre-zeroed; denormal reduction option.
-  -> Max Studio: 100 ms touch return; automation written at the heard position; volume / pan automation
-  interpolated per sample in our own mixer (not per block).
+### A3. Pan law - default mode "stereo balance / mono pan", sine taper (measured, table)
+Mono source (or each channel of a stereo source in balance mode); p = pan (-1 = left). Right side is the mirror image.
 
-## 7. Recording, rendering (settings seen)
-- Record: peaks drawn while recording; files split every 1024 MB; driver-reported latency used plus manual
-  in / out offsets (ms + samples); pre-roll recorded.
-- Render: block size = device buffer unless set; anticipative FX on; tail 0 ms default; freeze renders full length
-  if FX have tails.
+| pan | gain L, law 0 dB (default) | gain R, law 0 dB | gain L, law -3 dB | gain R, law -3 dB | law -6 dB L / R |
+|---|---|---|---|---|---|
+| -1.00 | 1.000000 (+0.00) | 0 (-inf) | 1.000000 (+0.00) | 0 (-inf) | 1.000 / 0.000 |
+| -0.75 | 1.188245 (+1.50) | 0.236357 (-12.53) | 0.981380 (-0.16) | 0.195209 (-14.19) | 0.875 / 0.125 |
+| -0.50 | 1.230443 (+1.80) | 0.509666 (-5.85) | 0.924758 (-0.68) | 0.383047 (-8.33) | 0.750 / 0.250 |
+| -0.25 | 1.159586 (+1.29) | 0.774811 (-2.22) | 0.832410 (-1.59) | 0.556198 (-5.10) | 0.625 / 0.375 |
+| -0.10 | 1.073025 (+0.61) | 0.916450 (-0.76) | 0.761301 (-2.37) | 0.650213 (-3.74) | 0.550 / 0.450 |
+| 0.00 | 1.000000 (+0.00) | 1.000000 (+0.00) | 0.707946 (-3.00) | 0.707946 (-3.00) | 0.500 / 0.500 |
 
-## Still to do (needs full-screen control + a shared folder for WAVs)
-- Windows and workflow: mixer, routing matrix, FX chain, sends, folders / buses, templates, shortcuts.
-- Signal order and latency compensation, measured with test signals and renders.
-- Pan law (project setting) and fader taper, measured to the sample.
-- Meter rise / fall / hold measured with sine, impulse and bursts.
-- Speed: CPU and redraw on a heavy project.
+What the numbers show:
+- The pan law value = gain of each side at centre (0 dB -> 1.0, -3 dB -> 0.707946, -6 dB -> 0.5). Hard pan is always 1.0.
+- **-6 dB law is exactly linear** ((1-p)/2, (1+p)/2). **-3 dB law is the sine / cosine (constant-power) law**
+  within 0.01 dB (the L/R ratio equals cot((p+1)pi/4) exactly).
+- **0 dB law (the default)** keeps the sine L/R ratio but scales it up so that centre = 1.0: the near side gets
+  **+1.80 dB at 50 % pan** (non-monotonic: 0 dB at centre, +1.8 dB at 50 %, 0 dB at hard). Scale factor
+  s(p) = 1 + (c/0.7071 - 1) w(p), w(0) = 1, w(-0.1) = 0.99253, w(-0.25) = 0.95270, w(-0.5) = 0.80109,
+  w(-0.75) = 0.51066, w(-1) = 0 - the same w(p) fits the -3 dB law (checked: 0.8003 vs 0.8011 at p = -0.5).
+  Closed form not identified; (1-p^2)^0.77 is within 0.0185 of w (not exact). For an exact copy: table + cubic
+  interpolation.
+- Pan envelope uses the same law; it interpolates linearly in pan value (pan envelope stored with the opposite sign).
+
+### A4. Pan mode "stereo pan" (pan + width; the user's projects use it)
+Stereo source, law 0 dB, pan p < 0 (mirror for p > 0), output in terms of the mono gains gL(p), gR(p) of A3:
+- out L = gL(p) * (L + |p| R) / (1 + |p|)  -  the right channel is folded into the left in proportion to |p|;
+- out R = gR(p) * R.
+Measured, e.g. p = -0.5: L<-L 0.820295, L<-R 0.410148, R<-R 0.509666 (formula: 1.230443/1.5 = 0.820295,
+x0.5 = 0.410148). p = -1: out L = (L + R)/2, out R = 0. Holds for -3 and -6 dB laws too (-6: L<-L stays 0.5).
+- Mono source in stereo-pan mode: identical to A3.
+- "Dual pan" mode: the track pan value is not used (separate L / R pan knobs, default hard L / hard R = pass-through).
+- **Max Studio:** default pan = mono pan with a selectable law; recommend **-3 dB constant-power as our default**
+  (no +1.8 dB bump at half pan); offer 0 / -3 / -4.5 / -6 dB; for stereo tracks offer balance (default) and
+  stereo-pan (pan + width) with the fold-in rule above. Width control is a later item (not measured yet).
+
+### A5. Send tap points (signal order)
+Source track: fader 0.5, pan -0.5, no FX; three receives:
+| send mode | received L | received R | meaning |
+|---|---|---|---|
+| Post-Fader (Post-Pan) | 0.307611 | 0.127416 | = source output exactly (fader x pan) |
+| Pre-Fader (Post-FX) - **default** | 0.500000 | 0.500000 | before fader **and before pan** |
+| Pre-Fader (Pre-FX) | 0.500000 | 0.500000 | before FX, fader, pan |
+Signal order (confirmed): **item -> [pre-FX tap] -> FX -> [post-FX tap] -> fader -> pan -> [post-fader tap] -> main send / master**.
+- **Max Studio:** same three taps; pre-fader taps are pre-pan too; send default = post-fader for effect sends
+  (Reaper's default is pre-fader post-FX - to confirm with the user which default we want).
+
+### A6. Latency compensation (PDC)
+ReaFir (FFT EQ, reports 4096 samples). Impulse at sample 24000 on track 1 (with ReaFir) and track 2 (dry); bus 3
+fed by a post-fader send from track 1, bus 4 from track 2; render master + stems:
+**all five files have the impulse at sample 24000** (track stem, its send / bus, master). Full compensation of
+tracks, sends and buses, in render. FX chain window shows "CPU % / latency x/y spls".
+- **Max Studio:** must match: per-track latency reported, all paths (sends, buses, master) aligned to the sample;
+  show per-chain latency in the FX window and per-track PDC in the performance view (A? / B7).
+
+### A7. Volume automation curves (render, DC in)
+Envelope 1.0 -> 0.25 over 1 s, per point shape, gain at t = 0, 0.1 ... 1.0:
+- linear: 1.0 -> 0.25 **linear in amplitude** (0.925, 0.85, ...).
+- square: holds 1.0 until the next point.
+- slow start/end: smoothstep 3t^2 - 2t^3 (0.979, 0.922, 0.838, 0.736, 0.625 ...).
+- fast start: 1 - (1-t)^3; fast end: t^3; bezier with tension 0 = linear.
+- Envelope in "fader scaling" mode: interpolation is linear in **fader position**, not in amplitude or dB.
+  From the 1.0 -> 0 (-inf) envelope the fader curve is (u = position, 1 = 0 dB):
+  u 0.9 -3.40 dB, 0.8 -7.04, 0.7 -10.98, 0.6 -15.37, 0.5 -20.39, 0.4 -26.39, 0.3 -34.01, 0.2 -44.63, 0.1 -62.73.
+  Fit: gain = u^(3.0687 + 0.6391 u), max error 0.10 dB over these points.
+- Sample-accurate: in the linear 1.0 -> 0.25 render every sample differs from the last by -7.81e-6
+  (= 0.375 / 48000), no flat blocks - the gain ramps per sample, not per buffer.
+- **Max Studio:** volume automation stored in dB, drawn and interpolated in our fader taper; per-sample gain ramps;
+  point shapes: linear, hold, S-curve (smoothstep), fast start (1-(1-t)^3), fast end (t^3), bezier.
+
+### A8. Rendering to integer, clipping, dither
+- +3 dBFS sine rendered to 24-bit PCM: **hard clipped** at +/-1.0 (22 000 samples at full scale), no limiter /
+  soft clip; error vs an ideal hard clip < 1 LSB (0.55 LSB rms).
+- 16-bit with "Dither master": error 0.60 LSB rms, values within +/-1 LSB of the ideal, mean ~0 - a ~TPDF +/-1 LSB
+  dither. **Dither keeps running in digital silence** (tail -96.3 dBFS rms, 25 % of samples non-zero).
+  Separate options: dither master, noise-shape master, dither stems, noise-shape stems.
+- **Max Studio:** integer export = hard clip + optional TPDF dither (on by default for 16-bit), optional noise
+  shaping; warn when the float mix exceeds 0 dBFS before an integer export (Reaper does not warn).
+
+### A9. Loudness meter check (BS.1770)
+1 kHz sine, both channels -23 dBFS peak: master peak readouts -23.0 / -23.0, **LUFS-S readout -23.0**
+(expected -23.0 LUFS by ITU-R BS.1770: -3.01 dB sine RMS + 3.01 dB for two channels, K-weighting ~0 dB at 1 kHz).
+- **Max Studio:** our loudness meter must read -23.0 on the same file (add to tests).
+
+---
+
+## B. Seen on screen (settings and windows; not changed)
+
+### B1. Defaults (Preferences > Project > Track/Send Defaults)
+New track 0 dB, main send on, automation Trim/Read, envelopes linear, sends 0 dB pre-fader (post-FX), audio on,
+MIDI off; track meter default "multichannel peaks". Volume envelope scaling option: amplitude or fader scaling.
+
+### B2. Engine (Device, Buffering)
+48 kHz / 512 requested; media read-ahead 1200 ms; **anticipative FX processing**: playback tracks processed
+200 ms ahead on worker threads, the audio callback mixes finished blocks; live-monitored tracks run in real time
+(multi-CPU), off for tracks with open MIDI editors and (option) automation write; also used for rendering.
+Muted tracks are not processed (CPU 0). Silent tracks: CPU reduced. Tiny fade-out on stop.
+- **Max Studio (perf.log work):** render-ahead of non-live tracks into ring buffers by a worker pool is the main
+  CPU / dropout lever; mute = no processing; silence detection skips work.
+
+### B3. Mute / solo
+Mute fade 5 ms; solo in place by default (soloed track's sends stay audible), alt-click = solo ignoring routing;
+solo-dim option (-18 dB); pre-fader sends do not survive mute by default.
+
+### B4. Faders / pan display
+Fader range here -88 .. +24 dB (user setting), taper "v3 (scale 2.3)" selectable; pan shown 100%L .. 100%R.
+
+### B5. Track meters (Preferences > Track Meters, Track menu > Meters)
+60 Hz update, fall **120 dB/s**, scale -62 .. +6 dB, plug-in GR shown x2, sticky clip, peak readout reset on
+play / seek, post-fader (pre-fader option), armed track shows input. Per-track meter types: stereo peaks,
+multichannel peaks, stereo RMS, combined RMS, LUFS-M, LUFS-S (readout max or current; first two channels only),
+plug-in GR. Master here: L / R peak bars + LUFS bar with LUFS-S readout.
+Not measured yet: rise time and real fall rate on screen (needs a timed screen capture; the setting says 120 dB/s).
+For comparison (to re-check against the standard text before coding): IEC 60268-10 PPMs fall ~20 dB in 1.5-2.8 s,
+i.e. ~7-13 dB/s - a DAW sample-peak meter is not a PPM.
+- **Max Studio:** meter type per track (peak / RMS / LUFS-M / LUFS-S), fall rate setting (default 120 dB/s for
+  tracks is fast; we may use ~20 dB/s for a calmer master display - user's choice), sticky clip, peak hold reset
+  on play.
+
+### B6. Routing
+Routing matrix (sources x destinations incl. master/parent and hardware outs; click = send, cell tooltip
+"[Channels 1-2] -> 0.00 dB center - post fx"). Send window: dB, pan, mute, phase, mono, tap mode, channel map,
+MIDI channel. Mixer strip: inserts list, sends list (destination + mini level), pan + width, input, input FX,
+monitor mode, arm, volume / peak readouts, M / S, phase, automation mode.
+
+### B7. FX
+FX chain window: list with per-FX enable, embedded or floating UI, Add / Remove, status "CPU % / latency spls".
+Browser: filter, tree by format (VST/VST3/AU/CLAP/JS ...), FX chains, user folders, **Container** (nested chain).
+Every plug-in gets the same header: presets, parameter menu (show in track controls, envelope, **parameter
+modulation / MIDI link**, learn, alias), **pin connector** (track channels -> plug-in inputs / outputs matrix,
+multi-mono), generic UI, **per-plug-in wet/dry knob**, bypass.
+Performance Meter: CPU cur/avg/range graph, RT CPU, disk read/write, RAM, and a per-track table (FX CPU, #FX,
+**PDC**, media CPU).
+- **Max Studio:** add to every plug-in window header: wet/dry, bypass, preset, pin / channel map, parameter
+  menu (automate, modulate, learn). Performance window with the same per-track columns.
+
+### B8. Automation behaviour (Preferences > Automation)
+Touch return 100 ms, write at the heard position (latency-compensated), latch reset on loop, envelope smoothing
+of abrupt steps 4 ms (project setting).
+
+### B9. Recording / rendering options seen
+Record: peaks drawn while recording, new file every 1024 MB, driver latency + manual offsets (ms + samples),
+pre-roll recorded. Render sources: master mix, selected tracks (stems), master + stems, via master, regions
+matrix, items, razor areas; formats WAV 8/16/24/32-bit PCM, 32/64-bit float, ADPCM ...; tail length; offline
+full speed.
+
+---
+
+## C. Not done yet (next steps)
+1. Meter ballistics measured on screen (rise / fall / hold) with timed captures.
+2. Fader taper of the UI fader (pixel position vs dB) and the width control.
+3. Speed: CPU and redraw on a heavy project (Performance Meter vs our perf.log).
+4. Folders / buses, track templates, grouping, shortcuts (main menu is hidden in the user's setup).
+5. Then the same study for Logic.
