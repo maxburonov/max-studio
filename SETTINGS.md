@@ -67,6 +67,8 @@ setting that differs from its default, a Global / Project badge on project setti
 | Controllers | FaderPort, MIDI Learn, monitor | (panel) | | | | ControllersPanel |
 | Controllers | Keyboard shortcuts | keyMappings (panel) | Global | | | KeyMappingEditor |
 | Performance | Read stretched audio ahead | perf.readAhead | Global (restart) | on | | engine behaviour |
+| Performance | Rest tracks while stopped | perf.stopRest | Global | on | on / off | stopped, tracks without a live input / instrument leave the engine after the tail; Play wakes them (302) |
+| Performance | Rest after | perf.stopRestAfter | Global | 2 s | 0-30 s | tail time before resting |
 | Performance | Bypassed plugins use no CPU | perf.dropBypassed | Global (restart) | off | | engine behaviour |
 | Performance | Cache clip pictures | perf.clipCache | Global | on | | ClipView |
 | Advanced | Logs / export / import / defaults / reset all / hidden settings | | | | | |
@@ -74,7 +76,10 @@ setting that differs from its default, a Global / Project badge on project setti
 | General | Collect audio into the project folder | project.collect | Global | on | | MainComponent::collectOnSave -> collectMedia (copies into <project>/Audio) |
 | General | Key (new projects) | new.key | Global | Not set | 24 keys | Project::newProject (maxKey) |
 | Mixing | Peak hold | meter.peakHold | Global | 1.5 s | Off / 1 s / 1.5 s / 3 s / until clicked | every level meter |
-| Mixing | Meter fall-off | meter.falloff | Global | Normal | Slow / Normal / Fast | every level meter |
+| Mixing | Meter fall-off: tracks | meter.fallTracks | Global | 72 dB/s | 6.3 / 11.8 (IEC I) / 20 / 30 / 50 / 72 / 120 dB/s | track meters (per second, any redraw rate) |
+| Mixing | Meter fall-off: master | meter.fallMaster | Global | 11.8 dB/s | same list | the master meter |
+| Mixing | New send taps | mix.sendTap | Global | Post-fader | Post-fader / Pre-fader / Pre-FX (dry) | where a new send is put in the chain |
+| Mixing | New send level | mix.sendLevel | Global | 0 dB | 0 / -6 / -12 dB / off | a new send's level |
 | Playback | Follow style | view.followMode | Global | Page | Page / Smooth (centred) | PlayheadOverlay |
 | Editing | Mouse wheel | view.wheel | Global | Scroll | Scroll / Zoom at mouse | ArrangeComponent::mouseWheelMove |
 | Recording | Count-in length | countIn.length | Global | 1 bar | 1 bar / 2 bars / 1 beat / 2 beats | Record count-in |

@@ -49,6 +49,7 @@ public:
     te::LevelMeasurer* current() const { return measurer; }
 
     bool showScale = false;
+    bool master = false;             // falls at the master rate (Settings > Mixing > Meters)
     float scaleW = 20.0f;
     bool fullScale = false;          // -inf … -60 ticks, compact-strip style
 
@@ -116,10 +117,15 @@ private:
     float peakHoldDb[2] = { -100, -100 };
     bool wasStill = false;
     double peakTime[2] = { 0, 0 };
+    double lastTick = 0.0;
 
     void timerCallback() override
     {
         auto now = Time::getMillisecondCounterHiRes();
+        const float dt = lastTick > 0.0 ? (float) jlimit (0.0, 0.25, (now - lastTick) / 1000.0) : 1.0f / 30.0f;
+        lastTick = now;
+        const int fi = jlimit (0, 6, (master ? MeterPrefs::masterFall : MeterPrefs::trackFall).load());
+        const float fallDb = MeterPrefs::fallRates[fi] * dt;
         for (int ch = 0; ch < 2; ++ch)
         {
             float db = -100.0f;
@@ -127,11 +133,10 @@ private:
             if (debugDb > -100.0f) db = debugDb - 9.0f * (float) std::abs (std::sin (now * 0.003 + ch + (double) (pointer_sized_int) this * 1.0e-3));   // (tests: a moving level)
             // ballistics
             // (Settings > Mixing > Meters: fall-off speed and peak hold)
-            const float fall[] = { 1.2f, 2.4f, 4.8f };
             const double hold[] = { 0.0, 1000.0, 1500.0, 3000.0, 1.0e12 };
             const auto holdMs = hold[jlimit (0, 4, MeterPrefs::holdIndex.load())];
             if (db > level[ch]) level[ch] = db;
-            else                level[ch] = jmax (-100.0f, level[ch] - fall[jlimit (0, 2, MeterPrefs::fallIndex.load())]);
+            else                level[ch] = jmax (-100.0f, level[ch] - fallDb);
 
             if (db >= peak[ch]) { peak[ch] = db; peakTime[ch] = now; peakHoldDb[ch] = db; }
             else if (now - peakTime[ch] > holdMs) peak[ch] = jmax (-100.0f, peak[ch] - 3.0f);
@@ -438,6 +443,7 @@ public:
         if (! measurerAlive (meter.current())) meter.forget();
         currentTrack = t;
         isMaster = master;
+        meter.master = master;
         meter.detach();
         fader.onValueChange = nullptr;
         // drop every reference into the previous track / edit right now (not on the async relayout)
@@ -497,6 +503,8 @@ public:
     void openAddSendMenu()                       { if (currentTrack != nullptr) showAddSendMenu(); }
     void openSendOptions (te::AuxSendPlugin* s)  { if (s != nullptr && currentTrack != nullptr) showSendMenu (s); }
     static bool sendIsPreFader (te::AuxSendPlugin& s) { return isPreFader (s); }
+    static int  sendTapOf (te::AuxSendPlugin& s)       { return sendTap (s); }              // 0 post-fader, 1 pre-fader, 2 pre-FX
+    static int  sendIndexForTap (te::Track& t, int tap) { return indexForTap (t, tap); }
 
     void paint (Graphics& g) override
     {
@@ -700,7 +708,11 @@ public:
             g.setColour (sr.plugin->isEnabled() ? Colour (0xff31599f) : Colour (0xff545454));      // a Logic send slot
             g.fillRoundedRectangle (rowArea.toFloat(), 3.5f);
             auto rr = rowArea.reduced (4, 0);
-            g.setColour (isPreFader (*sr.plugin) ? c.yellow : Colour (0xffd6dbe3).withAlpha (0.75f)); g.setFont (FontOptions (UI::fs (9.5f)));
+            {   // tap: post-fader plain, pre-fader orange, pre-FX vivid cyan
+                const int tap = sendTap (*sr.plugin);
+                g.setColour (tap == tapPreFX ? UI::vivid (Colour (0xff1fc8f0)) : tap == tapPreFader ? c.yellow : Colour (0xffd6dbe3).withAlpha (0.75f));
+            }
+            g.setFont (FontOptions (UI::fs (9.5f)));
             g.drawText (String::charToString ((juce_wchar) ('A' + sr.index)), rr.removeFromLeft (11), Justification::centredLeft);
             drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), hot, hover);
             if (hot || hover)
@@ -2448,35 +2460,60 @@ private:
         g.setColour (Colours::white.withAlpha (0.95f)); g.drawLine ({ p1, p2 }, 1.6f);
     }
 
-    static bool isPreFader (te::AuxSendPlugin& send)
+    // (302) where a send taps the channel: after the fader (and pan - the fader plugin pans too), before the fader
+    // (after the inserts), or before the inserts (the dry signal, e.g. a parallel chain or a clean cue mix)
+    enum { tapPostFader = 0, tapPreFader = 1, tapPreFX = 2 };
+
+    static bool isPreFader (te::AuxSendPlugin& send) { return sendTap (send) != tapPostFader; }
+
+    static int sendTap (te::AuxSendPlugin& send)
     {
         auto* list = send.getOwnerList();
         auto* t = send.getOwnerTrack();
         auto* vp = t != nullptr ? volumeOf (*t) : nullptr;
-        if (list == nullptr || vp == nullptr) return false;
-        return list->indexOf (&send) < list->indexOf (vp);
+        if (list == nullptr || vp == nullptr) return tapPostFader;
+        const int me = list->indexOf (&send);
+        if (me > list->indexOf (vp)) return tapPostFader;
+        for (int i = 0; i < me; ++i)        // only returns / other sends before it: it sees the dry signal
+        {
+            auto* p = (*list)[i];
+            if (dynamic_cast<te::AuxReturnPlugin*> (p) == nullptr && dynamic_cast<te::AuxSendPlugin*> (p) == nullptr && p->isEnabled())
+                return tapPreFader;
+        }
+        return tapPreFX;
+    }
+
+    // the index a send goes to for a tap
+    static int indexForTap (te::Track& t, int tap)
+    {
+        auto& list = t.pluginList;
+        auto volIdx = list.indexOf (volumeOf (t));
+        if (tap == tapPostFader) return volIdx < 0 ? -1 : volIdx + 1;
+        if (tap == tapPreFader) return volIdx;
+        int i = 0;                                         // pre-FX: after the returns at the top
+        while (i < list.size() && dynamic_cast<te::AuxReturnPlugin*> (list[i]) != nullptr) ++i;
+        return i;
     }
 
     void showSendMenu (te::AuxSendPlugin* send)
     {
         te::Plugin::Ptr keep (send);
         PopupMenu m;
-        bool pre = isPreFader (*send);
-        m.addItem ("Post-fader", true, ! pre, [this, keep] { moveSend (keep, false); });
-        m.addItem ("Pre-fader", true, pre, [this, keep] { moveSend (keep, true); });
+        const int tap = sendTap (*send);
+        m.addItem ("Post-fader", true, tap == tapPostFader, [this, keep] { moveSend (keep, tapPostFader); });
+        m.addItem ("Pre-fader", true, tap == tapPreFader, [this, keep] { moveSend (keep, tapPreFader); });
+        m.addItem ("Pre-FX (dry)", true, tap == tapPreFX, [this, keep] { moveSend (keep, tapPreFX); });
         m.addSeparator();
         m.addItem ("Remove send", [keep] { keep->deleteFromParent(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
-    void moveSend (te::Plugin::Ptr send, bool pre)
+    void moveSend (te::Plugin::Ptr send, int tap)
     {
         auto t = track();
         if (t == nullptr || volumeOf (*t) == nullptr) return;
-        auto& list = t->pluginList;
         send->removeFromParent();
-        auto volIdx = list.indexOf (volumeOf (*t));
-        list.insertPlugin (send, pre ? volIdx : volIdx + 1, nullptr);
+        t->pluginList.insertPlugin (send, indexForTap (*t, tap), nullptr);
         triggerAsyncUpdate();
     }
 
@@ -2552,9 +2589,11 @@ private:
             if (auto s = dynamic_cast<te::AuxSendPlugin*> (edit.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
             {
                 s->busNumber = bus;
-                auto idx = t->pluginList.indexOf (volumeOf (*t));
-                t->pluginList.insertPlugin (*s, idx < 0 ? -1 : idx + 1, nullptr);   // post-fader by default
-                s->setGainDb (-12.0f);
+                // Settings > Mixing > Sends: where a new send taps and its level (0 dB: the bus gets the track as it is)
+                const int tap = jlimit (0, 2, Prefs::choice ("mix.sendTap"));
+                t->pluginList.insertPlugin (*s, volumeOf (*t) != nullptr ? indexForTap (*t, tap) : -1, nullptr);
+                const float levels[] = { 0.0f, -6.0f, -12.0f, -100.0f };
+                s->setGainDb (levels[jlimit (0, 3, Prefs::choice ("mix.sendLevel"))]);
             }
         }
     }

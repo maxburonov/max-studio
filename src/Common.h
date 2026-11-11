@@ -1576,7 +1576,13 @@ namespace TrackPalette
 struct MeterPrefs
 {
     static inline std::atomic<int> holdIndex { 2 };     // off / 1 s / 1.5 s / 3 s / until clicked
-    static inline std::atomic<int> fallIndex { 1 };     // slow / normal / fast
+    static inline std::atomic<int> fallIndex { 1 };     // (old 3-step setting, kept for old settings files)
+    // (302) fall-off in dB per second, the same at any redraw rate: tracks and the master separately
+    // (a slow, IEC-type master next to faster track meters)
+    static inline const float fallRates[] = { 6.3f, 11.8f, 20.0f, 30.0f, 50.0f, 72.0f, 120.0f };
+    static StringArray fallChoices() { return { "6.3 dB/s", "11.8 dB/s (IEC type I)", "20 dB/s", "30 dB/s", "50 dB/s", "72 dB/s", "120 dB/s (fast)" }; }
+    static inline std::atomic<int> trackFall { 5 };     // 72 dB/s: what the old "Normal" did (2.4 dB a frame at 30 Hz)
+    static inline std::atomic<int> masterFall { 1 };    // 11.8 dB/s
 };
 
 // the palette (old callers index it; new tracks use TrackPalette::forNewTrack)

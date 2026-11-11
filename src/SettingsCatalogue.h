@@ -112,6 +112,18 @@ namespace Prefs
             add (d);
         }
         {
+            auto d = choice ("mix.sendTap", "Mixing", "Sends", "New send taps", "Where a new send takes the signal from",
+                             { "Post-fader", "Pre-fader", "Pre-FX (dry)" }, 0);
+            d.keywords = { "send", "aux", "bus", "pre", "post", "fader", "tap" };
+            add (d);
+        }
+        {
+            auto d = choice ("mix.sendLevel", "Mixing", "Sends", "New send level", "The level a new send starts at",
+                             { "0 dB", "-6 dB", "-12 dB", "Off (-inf)" }, 0);
+            d.keywords = { "send", "aux", "bus", "level" };
+            add (d);
+        }
+        {
             auto d = choice ("loud.target", "Mixing", "Loudness", "Loudness target", "The goal shown on the master's loudness meter",
                              { "-14 LUFS Streaming", "-16 LUFS Apple Music", "-9 LUFS CD / loud", "-8 LUFS Club", "-23 LUFS Broadcast" }, 0);
             d.keywords = { "lufs", "master", "meter" };
@@ -124,8 +136,15 @@ namespace Prefs
             add (d);
         }
         {
-            auto d = choice ("meter.falloff", "Mixing", "Meters", "Meter fall-off", "How fast the level bars come down", { "Slow", "Normal", "Fast" }, 1);
-            d.apply = [] (const var& v) { MeterPrefs::fallIndex = (int) v; };
+            auto d = choice ("meter.fallTracks", "Mixing", "Meters", "Meter fall-off: tracks", "How fast the track level bars come down", MeterPrefs::fallChoices(), 5);
+            d.keywords = { "meter", "decay", "release", "return", "ballistics" };
+            d.apply = [] (const var& v) { MeterPrefs::trackFall = (int) v; };
+            add (d);
+        }
+        {
+            auto d = choice ("meter.fallMaster", "Mixing", "Meters", "Meter fall-off: master", "How fast the master level bars come down", MeterPrefs::fallChoices(), 1);
+            d.keywords = { "meter", "decay", "release", "return", "ballistics", "iec" };
+            d.apply = [] (const var& v) { MeterPrefs::masterFall = (int) v; };
             add (d);
         }
 
@@ -328,6 +347,13 @@ namespace Prefs
             add (toggle ("perf.sleepIdle", "Performance", "Audio engine", "Idle tracks sleep (save CPU)",
                          "A track with no clips, no input and no send coming in leaves the audio engine until it gets one", true));
         }
+        add (toggle ("perf.stopRest", "Performance", "Audio engine", "Rest tracks while stopped (save CPU)",
+                     "Stopped, tracks without a live input leave the audio engine after the tail time; Play brings them back", true));
+        {
+            auto d = number ("perf.stopRestAfter", "Performance", "Audio engine", "Rest after", "Time after Stop for reverb / delay tails to ring out", 2, 0, 30, 0.5, "s");
+            d.unavailable = [&s] { return s.getBool ("perf.stopRest") ? String() : String ("Resting is off"); };
+            add (d);
+        }
         {
             auto d = toggle ("perf.dropBypassed", "Performance", "Audio engine", "Bypassed plugins use no CPU", "They leave the audio graph (switching bypass can click once)", false);
             d.restart = true;
@@ -419,7 +445,7 @@ namespace Prefs
         s.relocate ("media.clearCache", "Advanced", "Storage");
         s.relocateSection ("Audio", "Audio & Performance");
         s.relocate ("lowLatencyMs", "Recording", "Low Latency");
-        for (auto k : { "perf.readAhead", "perf.sleepIdle", "perf.dropBypassed", "perf.cpus" }) s.relocate (k, "Audio & Performance", "Engine");
+        for (auto k : { "perf.readAhead", "perf.sleepIdle", "perf.stopRest", "perf.stopRestAfter", "perf.dropBypassed", "perf.cpus" }) s.relocate (k, "Audio & Performance", "Engine");
         s.relocate ("perf.latency", "Audio & Performance", "Latency");
         s.relocate ("perf.clipCache", "Advanced", "Drawing");
         s.relocate ("perf.neuralEngine", "Advanced", "AI");

@@ -102,7 +102,30 @@ struct PluginChoice
         return "Other";
     }
 
+    // (302) the list is built once and reused: building it (a category guessed from every plugin's name, ~1500
+    // plugins) stopped the menus for 353 ms each time. Rebuilt when the plugin list grows / shrinks, the AU / VST3
+    // choice changes, or a group is set by hand (invalidate()).
+    static inline std::atomic<int> generation { 0 };
+    static void invalidate() { ++generation; }
+
     static Array<PluginChoice> all (te::Engine& engine, bool includeInstruments = true)
+    {
+        struct Cached { int types = -1, prefer = -1, gen = -1; Array<PluginChoice> list; };
+        static CriticalSection lock;
+        static Cached cache[2];
+        const int types = engine.getPluginManager().knownPluginList.getNumTypes(), prefer = Prefs::choice ("plugins.prefer"), gen = generation.load();
+        {
+            const ScopedLock sl (lock);
+            auto& c = cache[includeInstruments ? 1 : 0];
+            if (c.types == types && c.prefer == prefer && c.gen == gen) return c.list;
+        }
+        auto list = build (engine, includeInstruments);
+        const ScopedLock sl (lock);
+        cache[includeInstruments ? 1 : 0] = { types, prefer, gen, list };
+        return list;
+    }
+
+    static Array<PluginChoice> build (te::Engine& engine, bool includeInstruments)
     {
         Array<PluginChoice> list;
 

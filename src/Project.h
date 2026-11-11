@@ -931,12 +931,20 @@ private:
     // alone. Marked "maxIdleSleep" (no undo step) so only our own are woken. Settings > Performance > "Idle tracks sleep".
     struct IdleTracks : private ValueTree::Listener, private AsyncUpdater, private Timer
     {
-        explicit IdleTracks (te::Edit& e) : edit (e) { edit.state.addListener (this); triggerAsyncUpdate(); startTimer (1000); }
+        explicit IdleTracks (te::Edit& e) : edit (e) { edit.state.addListener (this); triggerAsyncUpdate(); startTimer (250); }
         ~IdleTracks() override { edit.state.removeListener (this); }
 
         te::Edit& edit;
         static inline const Identifier sleepID { "maxIdleSleep" };
+        // (302) a track resting while the transport is stopped: it has clips, but stopped nothing plays them, so its
+        // plugins would only process silence (stopped load was 12.7 % of the callback, 64 tracks x 4 plugins). After
+        // a tail time (a reverb / delay rings out) it leaves the engine; Play wakes it before the transport starts.
+        // Tracks with a live input / record target, instrument tracks (keyboard / note preview) and buses fed by a
+        // live track stay. Settings > Performance > "Rest tracks while stopped" + "Rest after".
+        static inline const Identifier restID { "maxStopRest" };
         int changes = 0;                                       // (tests)
+        double stoppedSince = Time::getMillisecondCounterHiRes();
+        bool wasStopped = true;
 
         void valueTreePropertyChanged (ValueTree&, const Identifier& i) override
         {
@@ -945,7 +953,43 @@ private:
         }
         void valueTreeChildAdded (ValueTree&, ValueTree&) override { triggerAsyncUpdate(); }
         void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { triggerAsyncUpdate(); }
-        void timerCallback() override { handleAsyncUpdate(); }
+        void timerCallback() override
+        {
+            const bool stopped = ! edit.getTransport().isPlaying() && ! edit.getTransport().isRecording();
+            if (stopped && ! wasStopped) stoppedSince = Time::getMillisecondCounterHiRes();
+            wasStopped = stopped;
+            if (! stopped) { if (wakeRested()) edit.restartPlayback(); }      // started some other way (late, but it plays)
+            if (++tick % 4 == 0 || (stopped && resting() == 0 && shouldRestNow())) handleAsyncUpdate();
+        }
+        int tick = 0;
+
+        bool shouldRestNow() const
+        {
+            if (! Prefs::flag ("perf.stopRest") || edit.isRendering()) return false;
+            return Time::getMillisecondCounterHiRes() - stoppedSince >= 1000.0 * jmax (0.0, Prefs::number ("perf.stopRestAfter"));
+        }
+
+        static bool isInstrumentTrack (te::AudioTrack& t)
+        {
+            for (auto* p : t.pluginList) if (p->isSynth() || p->takesMidiInput()) return true;
+            return false;
+        }
+
+        // wake every rested track; true when one changed (the caller rebuilds the graph)
+        bool wakeRested()
+        {
+            bool changed = false;
+            for (auto* t : te::getAudioTracks (edit))
+                if ((bool) t->state.getProperty (restID, false))
+                {
+                    t->state.removeProperty (restID, nullptr);
+                    if (! (bool) t->state.getProperty ("maxTrackOff", false) && ! (bool) t->state.getProperty (sleepID, false))
+                        t->state.setProperty (te::IDs::process, true, nullptr);
+                    changed = true;
+                }
+            return changed;
+        }
+        int resting() const { int n = 0; for (auto* t : te::getAudioTracks (edit)) if ((bool) t->state.getProperty (restID, false)) ++n; return n; }
 
         static bool hasContent (te::AudioTrack& t)
         {
@@ -987,8 +1031,45 @@ private:
             }
             const bool stopped = ! edit.getTransport().isPlaying() && ! edit.getTransport().isRecording();
             bool changed = false;
+
+            // (302) rest while stopped: everything except live tracks (input / record target, instruments) and the
+            // buses they feed, once the tail time has passed
+            if (stopped && shouldRestNow())
+            {
+                std::set<te::AudioTrack*> live;
+                for (auto* in : edit.getAllInputDevices())
+                    for (auto id : in->getTargets())
+                        for (auto* t : tracks) if (t->itemID == id) live.insert (t);
+                for (auto* t : tracks) if (isInstrumentTrack (*t)) live.insert (t);
+                for (bool grew = true; grew;)
+                {
+                    grew = false;
+                    std::set<int> buses;
+                    for (auto* t : live)
+                        for (auto* p : t->pluginList)
+                            if (auto snd = dynamic_cast<te::AuxSendPlugin*> (p); snd != nullptr && snd->isEnabled()) buses.insert (snd->getBusNumber());
+                    for (auto* t : tracks)
+                    {
+                        if (live.count (t) > 0) continue;
+                        for (auto* p : t->pluginList)
+                            if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p); r != nullptr && buses.count (r->busNumber.get()) > 0) { live.insert (t); grew = true; break; }
+                    }
+                }
+                for (auto* t : tracks)
+                {
+                    if (live.count (t) > 0 || (bool) t->state.getProperty (restID, false)) continue;
+                    if ((bool) t->state.getProperty ("maxTrackOff", false) || ! t->isProcessing (false)) continue;
+                    t->state.setProperty (restID, true, nullptr);
+                    t->state.setProperty (te::IDs::process, false, nullptr);
+                    changed = true;
+                }
+            }
+            else if (! Prefs::flag ("perf.stopRest") && resting() > 0)
+                changed = wakeRested() || changed;
+
             for (auto* t : tracks)
             {
+                if ((bool) t->state.getProperty (restID, false)) continue;   // resting: woken by Play, not here
                 const bool mine = (bool) t->state.getProperty (sleepID, false);
                 const bool userOff = (bool) t->state.getProperty ("maxTrackOff", false);
                 const bool shouldSleep = on && ! userOff && awake.count (t) == 0;
@@ -1012,6 +1093,17 @@ private:
     };
 public:
     int sleepingTracks() const { return idleTracks != nullptr ? idleTracks->sleeping() : -1; }
+    int restingTracks() const  { return idleTracks != nullptr ? idleTracks->resting() : -1; }
+
+    // (302) call before starting the transport: tracks resting while stopped come back and the playback graph is
+    // rebuilt now, so playback starts with every track in it (no restart a moment after Play)
+    void wakeForPlay()
+    {
+        if (edit == nullptr || idleTracks == nullptr) return;
+        PerfLog::Activity act ("waking resting tracks for Play");
+        if (idleTracks->wakeRested()) edit->getTransport().ensureContextAllocated (true);
+        idleTracks->stoppedSince = Time::getMillisecondCounterHiRes();
+    }
 private:
     std::unique_ptr<IdleTracks> idleTracks;
 

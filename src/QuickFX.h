@@ -761,6 +761,7 @@ private:
                 gm.addItem (gname, true, ch.category == gname, [this, ch, gname]
                 {
                     Settings::get().setValue ("fxGroup:" + ch.id, gname);
+                    PluginChoice::invalidate();
                     for (auto& c : all) if (c.id == ch.id) c.category = gname;
                     filter();
                 });
@@ -768,6 +769,7 @@ private:
             gm.addItem ("Automatic", [this, ch]
             {
                 Settings::get().removeValue ("fxGroup:" + ch.id);
+                PluginChoice::invalidate();
                 for (auto& c : all) if (c.id == ch.id) c.category = PluginChoice::categoryFor (c.desc);
                 filter();
             });

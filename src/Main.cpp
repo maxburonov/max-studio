@@ -1520,11 +1520,13 @@ public:
                                           + String (100.0 * cpu / wall, 1) + " % of one core = " + String (100.0 * cpu / wall / cores, 1) + " % of " + String (cores)
                                           + " cores; " + (dev != nullptr ? String ((int) dev->getCurrentSampleRate()) + " Hz, buffer " + String (dev->getCurrentBufferSizeSamples()) : String ("no device"))
                                           + ", xruns " + String (dev != nullptr ? dev->getXRunCount() : -1);
+                            line << ", resting tracks " << project.restingTracks();
                             std::cout << line << std::endl;
                             PerfLog::write (line);
                         };
                         measure ("stopped", 6.0);
                         e.getTransport().setPosition (te::TimePosition());
+                        project.wakeForPlay();
                         e.getTransport().play (false);
                         measure ("playing", 12.0);
                         e.getTransport().stop (false, false);
@@ -4723,6 +4725,7 @@ public:
         tr.stop (false, false);
         tr.setPosition (te::TimePosition::fromSeconds (job.start + from));
         autoFxPlayer.set (std::move (mix), sr, from);
+        project.wakeForPlay();
         tr.play (false);
         // (278) the preview plays only with the transport: stopped anywhere else (Space in the main window, the end
         // of the song...), it is cleared - before, it played on by itself next to the project, twice with the FX tracks
@@ -7749,6 +7752,66 @@ public:
             projOk = projOk && st.getInt ("mix.panLaw") == 0 && st.isDefault ("mix.panLaw");
             check (ok && trackOk && projOk, "pan law in the engine, centre level per law: " + got + "dB; track uses it " + String (trackOk ? "yes" : "no")
                                             + ", project override " + String (projOk ? "works" : "FAILS"));
+
+            // (302) features taken from the DAW study: plugin list cache, send taps, meter fall rates, rest while stopped
+            {
+                auto& e = project.getEdit();
+                auto t0 = Time::getMillisecondCounterHiRes();
+                auto a = PluginChoice::all (project.engine, true);
+                auto t1 = Time::getMillisecondCounterHiRes();
+                auto b = PluginChoice::all (project.engine, true);
+                auto t2 = Time::getMillisecondCounterHiRes();
+                PluginChoice::invalidate();
+                auto c3 = PluginChoice::all (project.engine, true);
+                check (a.size() == b.size() && a.size() == c3.size() && a.size() > 0,
+                       "plugin list cache: " + String (a.size()) + " plugins, built in " + String (t1 - t0, 1) + " ms, again from the cache in " + String (t2 - t1, 2) + " ms");
+
+                auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                bool tapsOk = t != nullptr;
+                if (t != nullptr)
+                {
+                    if (auto eq = e.getPluginCache().createNewPlugin (te::EqualiserPlugin::xmlTypeName, {})) t->pluginList.insertPlugin (eq, 0, nullptr);
+                    for (int tap = 0; tap < 3; ++tap)
+                        if (auto s = dynamic_cast<te::AuxSendPlugin*> (e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
+                        {
+                            s->busNumber = 30;
+                            t->pluginList.insertPlugin (*s, ChannelStrip::sendIndexForTap (*t, tap), nullptr);
+                            tapsOk = tapsOk && ChannelStrip::sendTapOf (*s) == tap;
+                            s->deleteFromParent();
+                        }
+                }
+                check (tapsOk, "send taps: post-fader / pre-fader / pre-FX each land where they read back " + String (tapsOk ? "yes" : "NO"));
+
+                // meter: 72 dB/s for 0.5 s takes a 0 dB bar to -36 dB, whatever the redraw rate
+                const float f72 = MeterPrefs::fallRates[5] * 0.5f, f118 = MeterPrefs::fallRates[1];
+                check (std::abs (f72 - 36.0f) < 0.01f && std::abs (f118 - 11.8f) < 0.01f && MeterPrefs::fallChoices().size() == 7,
+                       "meter fall-off in dB/s: tracks 72 dB/s (old Normal), master 11.8 dB/s (IEC I), 7 choices");
+
+                // rest while stopped: a track with a clip leaves the engine after the tail, Play brings it back
+                if (t != nullptr)
+                {
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_rest_test.wav");
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 48000, 1, 24, {}, 0));
+                        AudioBuffer<float> buf (1, 4800); buf.clear();
+                        if (wr) wr->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+                    }
+                    t->insertWaveClip ("rest", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (0.1) }, te::TimeDuration() }, false);
+                    e.getTransport().stop (false, false);
+                    const auto wasOn = st.getBool ("perf.stopRest"); const auto wasAfter = st.getDouble ("perf.stopRestAfter");
+                    st.set ("perf.stopRest", true); st.set ("perf.stopRestAfter", 0.0);
+                    for (int i = 0; i < 20 && t->isProcessing (false); ++i) MessageManager::getInstance()->runDispatchLoopUntil (100);
+                    const bool rested = ! t->isProcessing (false) && project.restingTracks() > 0;
+                    project.wakeForPlay();
+                    const bool woke = t->isProcessing (false) && project.restingTracks() == 0;
+                    st.set ("perf.stopRest", wasOn); st.set ("perf.stopRestAfter", wasAfter);
+                    check (rested && woke, "stopped: a track with a clip rests after the tail " + String (rested ? "yes" : "NO") + ", Play wakes it " + String (woke ? "yes" : "NO"));
+                    project.wakeForPlay();
+                    f.deleteFile();
+                }
+                if (t != nullptr) e.deleteTrack (t.get());
+            }
 
             // settings: reset, number range, search, export / import
             st.set ("track.height", 500.0);

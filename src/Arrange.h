@@ -463,7 +463,7 @@ public:
             const double sec = downSec;
             PopupMenu m;
             m.addItem ("Move the playhead here", [&tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); });
-            m.addItem ("Play from here", [&tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); tr.play (false); });
+            m.addItem ("Play from here", [this, &tr, sec] { tr.setPosition (te::TimePosition::fromSeconds (sec)); project.wakeForPlay(); tr.play (false); });
             m.addSeparator();
             m.addItem ("Cycle starts here", [this, &tr, sec]
             {

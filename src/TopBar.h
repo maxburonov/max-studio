@@ -1062,6 +1062,7 @@ public:
         else if ((flags & fromSelectedRegion) && region)      t.setPosition (*region);
         else if ((flags & fromLastLocate) && lastLocate)      t.setPosition (*lastLocate);
         if (! lastLocate) lastLocate = t.getPosition();
+        project.wakeForPlay();
         t.play (false);
     }
 
