@@ -91,7 +91,7 @@ const THEMES = {
   emerald: { name: 'Emerald Night', bg: 'radial-gradient(120% 120% at 60% 120%, #0b3236 0%, #071a1e 45%, #030a0c 100%)', base: '#0e2328', mid: '#09171b', low: '#050d10', panel: 'rgba(8,22,26,.72)', line: '#173a40', glass: 'radial-gradient(120% 160% at 50% 120%, #0f3a40 0%, #07191d 50%, #030a0c 100%)',
     fam: { CONSOLE: ['#2f8bff', '#00e5ff'], EQ: ['#00ffa3', '#00d4ff'], COMP: ['#ff2d55', '#ff5f8a'], GATE: ['#9b5cff', '#00ffa3'], COLOUR: ['#ff5a36', '#ff2d55'], UTILITY: ['#94b3b5', '#c8dcdd'] } },
 };
-const TH = THEMES[location.hash.slice(1)] || null;
+const TH = THEMES[location.hash.slice(1)] || THEMES.graphite;
 if (TH) document.head.insertAdjacentHTML('beforeend', `<style>
   .win { background: ${TH.bg} !important; }
   .tb { background: ${TH.panel} !important; border-color: ${TH.line} !important; }
