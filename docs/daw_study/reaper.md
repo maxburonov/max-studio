@@ -218,6 +218,10 @@ between the end of the stopped measurement and PLAY start) and the 64 files read
 Silence gate instead (build cae35b2, 22:15): stopped callback **4.6 %** (max 5.9 %), process **4.5 %**, 257.9 plug-in
 calls skipped per block (all 256 effects + 4OSC's chain); playing callback 9.3 % (max 13.4 %), process 13.2 %,
 **xruns 0**. What still runs when stopped: the ~169 helper plug-ins (volume / pan, meters) and the graph itself.
+Volume / pan and meters resting too (build 3355d14 + 3622629, 22:40): stopped callback **4.7 %** (max 6.0 %), process
+4.7 %, 330.5 plug-in calls skipped per block - no gain: what is left when stopped is the graph itself (node scheduling
+over 10 audio threads), not the plug-ins. Playing 9.4 % / process 13.3 %, xruns 3 (previous run 0: one run each,
+not enough to tell a cause; to repeat).
 Not the same plug-ins (ours are modelled, Reaper's were small text effects), so "playing" is not a clean comparison;
 "stopped" is: Reaper runs no FX when stopped, Max Studio keeps the whole graph running (12.7 % load with nothing
 playing). Also seen in perf.log at start: a 353 ms screen stop in MainComponent::legacyMenu -> TrackHelpers::defaultEq

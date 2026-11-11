@@ -26,6 +26,7 @@ public:
     struct Row
     {
         String name; Colour colour; String state; int plugins = 0; double cpu = 0; double latency = 0, waits = 0; bool hasLatency = true;
+        String latencyFrom; double latencyMost = 0;          // the plug-in that adds the most of it
     };
     std::vector<Row> rows;                                   // (tests read it)
     double load = 0, loadPeak = 0, procPct = 0;
@@ -63,6 +64,7 @@ public:
                 if (! pl->isEnabled()) continue;
                 r.cpu += pl->getCpuUsage();
                 r.latency += pl->getLatencySeconds();
+                if (pl->getLatencySeconds() > r.latencyMost) { r.latencyMost = pl->getLatencySeconds(); r.latencyFrom = pl->getName(); }
                 if (const int st = pl->restState.load(); st >= 0) { ++restable; if (st == 1) ++restingNow; }
             }
             const bool off = (bool) t->state.getProperty ("maxTrackOff", false);
@@ -96,11 +98,12 @@ public:
         // tiles
         struct Tile { String name, value, sub; double frac; Colour valueCol; };
         const double sr = dev != nullptr ? dev->getCurrentSampleRate() : 0.0;
+        const int cores = jmax (1, SystemStats::getNumCpus());
         const int buf = dev != nullptr ? dev->getCurrentBufferSizeSamples() : 0;
         auto ms = [&] (int samples) { return sr > 0 ? String (1000.0 * samples / sr, 1) + " ms" : String ("-"); };
         std::vector<Tile> tiles {
             { "AUDIO LOAD", String (load * 100.0, 1) + " %", "peak " + String (loadPeak * 100.0, 1) + " %", load, txt },
-            { "MAX STUDIO CPU", String (procPct, 1) + " %", "of one core", procPct / 100.0, txt },
+            { "MAX STUDIO CPU", String (procPct / cores, 1) + " %", "of " + String (cores) + " cores  ·  " + String (procPct, 0) + " % of one", procPct / 100.0 / cores, txt },
             { "BUFFER", dev != nullptr ? String (buf) + " @ " + String (sr / 1000.0, sr == std::floor (sr / 1000.0) * 1000.0 ? 0 : 1) + " kHz" : String ("no device"),
               dev != nullptr ? ms (dev->getInputLatencyInSamples() + buf) + " in  ·  " + ms (dev->getOutputLatencyInSamples() + buf) + " out" : String(), -1.0, txt },
             { "DROPOUTS", String (dropouts), "since this window opened", -1.0, dropouts > 0 ? red : green },
@@ -158,7 +161,13 @@ public:
             }
             else { g.setColour (dim); g.drawText (String (CharPointer_UTF8 ("\xe2\x80\x94")), cols[3] + 160, (int) y + 3, 70, 16, Justification::centredLeft); }
             g.setColour (r.hasLatency && r.latency >= 0.00005 ? txt : dim);
-            g.drawText (r.hasLatency ? msOf (r.latency) : String ("-"), cols[4] + 10, (int) y + 4, 100, 16, Justification::centredLeft);
+            g.drawText (r.hasLatency ? msOf (r.latency) : String ("-"), cols[4] + 10, (int) y + 4, 70, 16, Justification::centredLeft);
+            if (r.hasLatency && r.latencyMost >= 0.0005)       // which plug-in adds it
+            {
+                g.setColour (dim); g.setFont (FontOptions (UI::fs (10.0f)));
+                g.drawText (r.latencyFrom, cols[4] + 72, (int) y + 4, cols[5] - cols[4] - 70, 16, Justification::centredLeft, true);
+                g.setFont (FontOptions (UI::fs (12.0f)));
+            }
             g.setColour (dim);
             g.drawText (r.hasLatency ? msOf (r.waits) : String ("-"), cols[5] + 10, (int) y + 4, 100, 16, Justification::centredLeft);
             y += 31.0f;
