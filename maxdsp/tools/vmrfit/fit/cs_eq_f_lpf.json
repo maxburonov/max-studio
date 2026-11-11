@@ -1,0 +1,110 @@
+{
+ "Low_Pass_Filter_-_11.0": {
+  "curve": [
+   0.0,
+   0.0,
+   0.0,
+   1000000.0,
+   2.0,
+   0.0
+  ],
+  "latency": 32,
+  "voice_null_db": null
+ },
+ "Low_Pass_Filter_-_13.0": {
+  "curve": [
+   0.0,
+   0.0,
+   0.0,
+   1000000.0,
+   2.0,
+   0.0
+  ],
+  "latency": 32,
+  "voice_null_db": null
+ },
+ "Low_Pass_Filter_-_14.9": {
+  "curve": [
+   0.0,
+   0.0,
+   0.0,
+   1000000.0,
+   2.0,
+   0.0
+  ],
+  "latency": 32,
+  "voice_null_db": null
+ },
+ "Low_Pass_Filter_-_16.7": {
+  "curve": [
+   0.0,
+   0.0,
+   0.0,
+   1000000.0,
+   2.0,
+   0.0
+  ],
+  "latency": 32,
+  "voice_null_db": null
+ },
+ "Low_Pass_Filter_-_18.4": {
+  "curve": [
+   0.0,
+   0.0,
+   0.0,
+   1000000.0,
+   2.0,
+   0.0
+  ],
+  "latency": 32,
+  "voice_null_db": null
+ },
+ "Low_Pass_Filter_-_2.00": {
+  "curve": [
+   0.0,
+   0.0,
+   0.0,
+   1000000.0,
+   2.0,
+   0.0
+  ],
+  "latency": 32,
+  "voice_null_db": null
+ },
+ "Low_Pass_Filter_-_6.11": {
+  "curve": [
+   0.0,
+   0.0,
+   0.0,
+   1000000.0,
+   2.0,
+   0.0
+  ],
+  "latency": 32,
+  "voice_null_db": null
+ },
+ "Low_Pass_Filter_-_8.72": {
+  "curve": [
+   0.0,
+   0.0,
+   0.0,
+   1000000.0,
+   2.0,
+   0.0
+  ],
+  "latency": 32,
+  "voice_null_db": null
+ },
+ "Low_Pass_Filter_-_Off": {
+  "curve": [
+   0.0,
+   0.0,
+   0.0,
+   1000000.0,
+   2.0,
+   0.0
+  ],
+  "latency": 32,
+  "voice_null_db": null
+ }
+}

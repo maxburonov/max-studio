@@ -40,6 +40,14 @@ namespace maxdsp
         }
     }
 
+    bool RackModule::controls (const std::string& c) const
+    {
+        if (cData == nullptr) return false;
+        const std::string pre = c + "_-_";
+        for (int i = 0; i < cData->numSettings; ++i) if (std::strncmp (cData->settings[i].setting, pre.c_str(), pre.size()) == 0) return true;
+        return false;
+    }
+
     std::string RackModule::key (std::string s) { for (auto& c : s) if (c == ' ') c = '_'; return s; }
 
     std::vector<std::string> RackModule::names()
@@ -51,7 +59,7 @@ namespace maxdsp
             if (n == "CS-Lift_High") n = "CS-Lift"; else if (n == "CS-Lift_Low") continue;
             v.push_back (n);
         }
-        for (int i = 0; i < rackcurve::numModules(); ++i) if (std::string (rackcurve::module (i).name) != "Revival_Thickness") v.push_back (rackcurve::module (i).name);
+        for (int i = 0; i < rackcurve::numModules(); ++i) if (std::string (rackcurve::module (i).name) != "Revival_Thickness" && std::string (rackcurve::module (i).name).find ("_F_") == std::string::npos) v.push_back (rackcurve::module (i).name);
         for (int i = 0; i < rackdyn::numModules(); ++i) v.push_back (rackdyn::module (i).name);
         v.push_back ("Trimmer");
         return v;
@@ -69,7 +77,7 @@ namespace maxdsp
     bool RackModule::create (const std::string& n, double sampleRate)
     {
         modName = n; sr = sampleRate > 0 ? sampleRate : 48000.0; eng = engineOf (n);
-        knobs.clear(); choices.clear(); bands.clear(); chains.clear(); extra.reset(); hasBase = false;
+        knobs.clear(); choices.clear(); bands.clear(); chains.clear(); subs.clear(); hasBase = false; defaultsOf.clear();
         eqData = nullptr; cData = nullptr; dData = nullptr; outGain = mix = 1.0; flip = false;
         // the module's defaults (numbers as knobs, words as choices)
         for (auto& d : rackDefaults)
@@ -98,8 +106,18 @@ namespace maxdsp
                         if (b->set (*m, c.c_str(), knobs.count (c) ? knobs[c] : 0.0, sr)) bands.emplace_back (c, std::move (b));
                     }
                 }
-                if (n == "Revival") { extra = std::make_unique<RackModule>(); extra->modName = "Revival_Thickness"; extra->eng = Engine::curve; extra->sr = sr;
-                                      extra->cData = rackcurve::find ("Revival_Thickness"); extra->knobs["Thickness"] = knobs.count ("Thickness") ? knobs["Thickness"] : 0.0; }
+                auto addSub = [&] (const std::string& sub, const std::string& defModule)
+                {
+                    auto e = std::make_unique<RackModule>(); e->modName = sub; e->defaultsOf = defModule; e->eng = Engine::curve; e->sr = sr;
+                    e->cData = rackcurve::find (sub.c_str()); if (e->cData == nullptr) return;
+                    e->knobs = knobs; e->choices = choices; subs.push_back (std::move (e));
+                };
+                if (n == "Revival") addSub ("Revival_Thickness", "Revival");
+                for (int i = 0; i < rackcurve::numModules(); ++i)
+                {
+                    const std::string cm = rackcurve::module (i).name, pre = n + "_F_";
+                    if (cm.rfind (pre, 0) == 0) addSub (cm, n);   // a measured filter (FG-S HPF, FG-N High-Pass, CS-EQ HP / LP)
+                }
                 break;
             }
             case Engine::curve: cData = rackcurve::find (n.c_str()); break;
@@ -116,17 +134,21 @@ namespace maxdsp
             for (auto& d : r.dryLine) d.assign ((size_t) 4096, 0.0f);
             r.fadeLen = (int) (0.025 * r.sr);
         };
-        setupCurve (*this); if (extra) setupCurve (*extra);
+        setupCurve (*this); for (auto& e : subs) setupCurve (*e);
         if (eng == Engine::none) return false;
-        for (auto& [c, v] : knobs) setKnob (c, v);
+        { const auto k0 = knobs; const auto c0 = choices;
+          for (auto& [c, v] : k0) setKnob (c, v);
+          for (auto& [c, v] : c0) setChoice (c, v); }
+        if (eng == Engine::curve) pickCurve();
+        for (auto& e : subs) e->pickCurve();
         reset();
         return true;
     }
 
     void RackModule::setKnob (const std::string& control, double value)
     {
-        const std::string c = key (control); knobs[c] = value;
-        if (extra && c == "Thickness") { extra->setKnob (c, value); return; }
+        const std::string c = key (control); knobs[c] = value; choices.erase (c);
+        for (auto& e : subs) if (e->controls (c)) { e->setKnob (c, value); return; }
         if (c == "Output" || c == "Output_Gain" || c == "Trim") { if (eng != Engine::dyn) outGain = std::pow (10.0, value / 20.0); }
         if (c == "Mix" && eng != Engine::dyn) mix = std::clamp (value / 100.0, 0.0, 1.0);
         if (eng == Engine::eq) for (auto& [b, band] : bands) if (b == c) band->setValue (value);
@@ -136,8 +158,9 @@ namespace maxdsp
 
     void RackModule::setChoice (const std::string& control, const std::string& choice)
     {
-        const std::string c = key (control); choices[c] = norm (choice);
+        const std::string c = key (control); choices[c] = norm (choice); knobs.erase (c);
         if (c == "PhaseReverse") flip = choices[c] == "On";
+        for (auto& e : subs) if (e->controls (c)) { e->setChoice (c, choice); return; }
         if (eng == Engine::curve) pickCurve();
         if (eng == Engine::dyn) updateDyn();
     }
@@ -152,7 +175,7 @@ namespace maxdsp
         for (auto& [c, list] : per)
         {
             if (exactControl (c)) continue;
-            const char* dt = defaultText (modName == "Revival_Thickness" ? "Revival" : modName, c);
+            const char* dt = defaultText (defaultsOf.empty() ? modName : defaultsOf, c);
             double d = 0;
             if (choices.count (c)) d = dt != nullptr && norm (dt) != choices[c] ? 1.0 : 0.0;
             else if (knobs.count (c) && dt != nullptr && numeric (norm (dt)))
@@ -222,14 +245,14 @@ namespace maxdsp
         histPos = dryPos = 0; fadeLeft = 0; oldA = oldB = -1;
         comp.prepare (sr); gate.prepare (sr); if (eng == Engine::dyn) updateDyn();
         outGainS = outGain; mixS = mix;
-        if (extra) extra->reset();
+        for (auto& e : subs) e->reset();
     }
 
     int RackModule::latency() const
     {
         int l = 0;
         if (eng == Engine::curve && ! chains.empty()) l = chains[0].c.latency();
-        if (extra) l += extra->latency();
+        for (auto& e : subs) l += e->latency();
         return l;
     }
 
@@ -281,6 +304,6 @@ namespace maxdsp
                 ch[c][i] = (float) y;
             }
         }
-        if (extra) extra->process (ch, numChannels, numSamples);
+        for (auto& e : subs) e->process (ch, numChannels, numSamples);
     }
 }

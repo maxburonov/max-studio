@@ -45,7 +45,9 @@ namespace maxdsp
         // eq
         const RackEqModuleData* eqData = nullptr; ParallelBank base; bool hasBase = false;
         std::vector<std::pair<std::string, std::unique_ptr<RackEqBand>>> bands;
-        std::unique_ptr<RackModule> extra;               // Revival: Thickness (curve) after Shimmer (eq)
+        std::vector<std::unique_ptr<RackModule>> subs;   // curve-engine parts after the EQ: Revival Thickness, measured HP / LP positions
+        std::string defaultsOf;                          // a part reads its defaults from its module
+        bool controls (const std::string& c) const;     // a part answers for this control
         // curve
         const RackCurveModule* cData = nullptr;
         struct Chain { int setting = -1; RackCurveChain c; };

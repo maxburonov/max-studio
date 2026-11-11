@@ -7,7 +7,7 @@ using namespace maxdsp;
 
 TEST_CASE ("Rack curve modules: the C++ chain gives the fitted (Python) model's output, sample by sample", "[rack][rackcurve]")
 {
-    REQUIRE (rackcurve::numModules() == 6);
+    REQUIRE (rackcurve::numModules() == 10);
     for (int m = 0; m < rackcurve::numModules(); ++m)
     {
         const auto& md = rackcurve::module (m);

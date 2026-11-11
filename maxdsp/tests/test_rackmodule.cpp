@@ -71,3 +71,18 @@ TEST_CASE ("An EQ module's gain knob gives its measured band; Output is an exact
     double e = 0; for (int i = 24000; i < 48000; ++i) e += (double) l[(size_t) i] * l[(size_t) i];
     CHECK (10 * std::log10 (e / 24000 / (0.1 * 0.1 / 2)) == Catch::Approx (base.magnitudeDb (8000) + b.magnitudeDb (8000)).margin (0.05));
 }
+
+TEST_CASE ("An EQ module's measured filter position works (FG-S HPF 113: about -19 dB at 60 Hz, flat at 1 kHz)", "[rack][rackmodule]")
+{
+    auto levelAt = [] (RackModule& m, double hz)
+    {
+        m.reset(); auto l = tone (48000, hz, 0.1), r = l; run (m, l, r);
+        double e = 0; for (int i = 24000; i < 48000; ++i) e += (double) l[(size_t) i] * l[(size_t) i];
+        return 10 * std::log10 (e / 24000 / (0.1 * 0.1 / 2));
+    };
+    RackModule off; REQUIRE (off.create ("FG-S", 48000));
+    RackModule hp; REQUIRE (hp.create ("FG-S", 48000)); hp.setKnob ("HPF", 113.0);
+    CHECK (levelAt (hp, 60) - levelAt (off, 60) == Catch::Approx (-19.3).margin (0.6));
+    CHECK (levelAt (hp, 1000) - levelAt (off, 1000) == Catch::Approx (0.0).margin (0.1));
+    CHECK (hp.latency() == off.latency());   // the filter part is always in: switching it never moves the latency
+}
