@@ -228,6 +228,10 @@ blocks itself, so its share of each block grows while the total CPU falls - comp
 across thread counts); playing callback 10.9 % / 9.4 %, process 14.0 % / 12.9 %, xruns 3 / 0. The 3 were 9 s into
 playback (perf.log 23:06:27.8 "load 11 %, 3 buffers DROPPED"), not at Play. Since the silence gate: xruns 0, 3, 3, 0
 over four playing runs, never at the start - cause not found yet.
+0.1.3 (23:39-23:41), four runs, two with the view following the playhead and two without: xruns 0 in all four
+(playing process 15.6 / 12.9 % follow on, 15.9 / 13.0 % follow off; stopped 2.3-3.8 %). With drops in 3 of the 8
+runs before (each 8-9 s into playback), four clean runs do not tell whether the scrolling is the cause; the drop
+log (time into playback, longest callback gap, main-thread work) stays on to catch the next one.
 Not the same plug-ins (ours are modelled, Reaper's were small text effects), so "playing" is not a clean comparison;
 "stopped" is: Reaper runs no FX when stopped, Max Studio keeps the whole graph running (12.7 % load with nothing
 playing). Also seen in perf.log at start: a 353 ms screen stop in MainComponent::legacyMenu -> TrackHelpers::defaultEq
