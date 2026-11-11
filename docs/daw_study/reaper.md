@@ -172,6 +172,10 @@ full speed.
 
 ---
 
+## B10. Internal structure, ini files, windows, waveforms
+See `docs/daw_study/reaper_structure.md` (resource folder, action registry, .rpp format, plug-in caches,
+screensets, extension state, render presets, waveform / peak caches and display modes).
+
 ## C. Not done yet (next steps)
 1. Meter ballistics measured on screen (rise / fall / hold) with timed captures.
 2. Fader taper of the UI fader (pixel position vs dB) and the width control.
