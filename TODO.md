@@ -688,3 +688,4 @@
 - [ ] 292: GPU drawing - not now (OpenGL crashed 2026-11-05); decide after the new perf.log
 - [ ] on the Mac: a new perf.log with this build (playing, mixer open and closed, a plug-in window open) - what the named stops say
 - [ ] proposals (visible / need the user): playhead at most 60 frames a second on a 120 Hz display; audio threads default = performance cores; EQ spectral-band weights made off the audio thread
+- [ ] 298: Max Tape (from Virtual Tape Machines, Plugin Lab 2026-11-11 14:16): analysis, maxdsp model fitted 1:1 + null test, mockup PNG, then the plug-in
