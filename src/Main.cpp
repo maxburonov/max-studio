@@ -5223,7 +5223,7 @@ public:
         c.trackHeaderPanel = [this]
         {
             auto* sw = new PrefsUI::SettingsWindow();
-            showInWindow ("Settings", sw, this, true);
+            showToolWindow ("Settings", sw, this, true, commands.getKeyMappings());
             MessageManager::callAsync ([sp = Component::SafePointer<PrefsUI::SettingsWindow> (sw)] { if (sp != nullptr) sp->showGroup ("Appearance", "Track Header"); });
         };
         c.backupsFolder = [this] { return project.backupDirForProject(); };
@@ -10425,7 +10425,7 @@ public:
         add ("Tempo Detect: Set Project Tempo from Clip", "Item", [this] { smartTempo (false); });
         add ("Tempo Detect: Follow the Playing (tempo map)", "Item", [this] { smartTempo (true); });
         add ("MIDI Learn (on/off)", "Track", [this] { toggleMidiLearn(); });
-        add ("MIDI Controller Mappings...", "Track", [this] { showInWindow ("MIDI Controller Mappings", new MappingsPanel (project.getEdit()), this); });
+        add ("MIDI Controller Mappings...", "Track", [this] { showToolWindow ("MIDI Controller Mappings", new MappingsPanel (project.getEdit()), this, true, commands.getKeyMappings()); });
         add ("Capture MIDI (keep what was just played)", "Record", [this] { captureMidi(); });
         add ("Add Clip FX...", "Item", [this] { for (auto c : project.getSelection().getItemsOfType<te::AudioClipBase>()) { showClipFxSearch (*c); break; } });
         add ("Load FX Chain...", "Track", [this] { loadChainMenu(); });
@@ -10436,7 +10436,7 @@ public:
         }
         add ("Restore Plugins Taken Out in Safe Mode", "Track", [this] { setStatus (String (project.restoreSafeModePlugins()) + " plugin(s) restored"); });
         add ("Open in Safe Mode...", "File", [this] { openSafeDialog(); });
-        add ("Render Queue...", "File", [this] { showInWindow ("Render Queue", new RenderQueue (project), this); });
+        add ("Render Queue...", "File", [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); });
         add ("Add to Render Queue", "File", [this] { project.save(); project.waitForWrites(); if (project.hasFile()) { RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); } });
         add ("Spectrum Analyzer (full screen)", "View", [] { SpectrumWindow::show(); });
         add ("Media Browser: Dock Right / Bottom", "View", [this] { Settings::get().setValue ("browserDock", browser.isBottom() ? "right" : "bottom"); resized(); });
@@ -10693,13 +10693,13 @@ public:
             case Cmd::render:           if (Prefs::flag ("render.saveFirst") && project.hasFile()) project.save(); renderDialog(); break;
             case Cmd::backupNow:        project.backupNow(); setStatus ("Backup saved"); break;
             case Cmd::about:            showInWindow ("About Max Studio", new AboutBox(), this); break;
-            case Cmd::shortcutSheet:    showInWindow ("Keyboard Shortcuts", new ShortcutSheet (commands), this, true); break;
+            case Cmd::shortcutSheet:    showToolWindow ("Keyboard Shortcuts", new ShortcutSheet (commands), this, true, commands.getKeyMappings()); break;
             case Cmd::scrollInPlay:     arrange.setScrollInPlay (! arrange.view.scrollInPlay); setStatus (arrange.view.scrollInPlay ? "Scroll in Play on" : "Scroll in Play off"); break;
-            case Cmd::chordPads:        showInWindow ("Chord Pads", new ChordPad::Keyboard (project), this, true); break;
-            case Cmd::trackManager:     showInWindow ("Track Manager", new TrackManager (project), this, true); break;
-            case Cmd::bigClock:         showInWindow ("Big Clock", new BigClock (project), this, true); break;
-            case Cmd::performanceWin:   showInWindow ("Performance", new PerformanceWindowContent (project), this, true); break;
-            case Cmd::settings:         showInWindow ("Settings", new PrefsUI::SettingsWindow(), this, true); break;
+            case Cmd::chordPads:        showToolWindow ("Chord Pads", new ChordPad::Keyboard (project), this, true, commands.getKeyMappings()); break;
+            case Cmd::trackManager:     showToolWindow ("Track Manager", new TrackManager (project), this, true, commands.getKeyMappings()); break;
+            case Cmd::bigClock:         showToolWindow ("Big Clock", new BigClock (project), this, true, commands.getKeyMappings()); break;
+            case Cmd::performanceWin:   showToolWindow ("Performance", new PerformanceWindowContent (project), this, true, commands.getKeyMappings()); break;
+            case Cmd::settings:         showToolWindow ("Settings", new PrefsUI::SettingsWindow(), this, true, commands.getKeyMappings()); break;
             case Cmd::playStop:         top.togglePlay(); break;
             case Cmd::record:           top.startRecording(); break;
             case Cmd::goStart:          tr.setPosition (te::TimePosition()); break;
@@ -10793,7 +10793,7 @@ public:
                         if (w->hasAnyTakes()) w->unpackTakes (true);
                 break;
             case Cmd::actionList:       showInWindow ("Action List", new ActionList (commands, importTable()), this, true); break;
-            case Cmd::showRouting:      showInWindow ("Routing", new RoutingMatrix (project), this); break;
+            case Cmd::showRouting:      showToolWindow ("Routing", new RoutingMatrix (project), this, true, commands.getKeyMappings()); break;
             case Cmd::toggleTempoTrack: arrange.setShowTempo (! (arrange.showTempo && GlobalLanes::isOpen())); break;
             case Cmd::trackColour:      arrange.showColourPaletteForSelected(); break;
             case Cmd::closePluginWindows: closeTopPluginWindow(); break;
@@ -11269,7 +11269,7 @@ public:
                 add (Cmd::render); add (Cmd::backupNow);
                 m.addItem ("Add to Render Queue (whole song)", project.hasFile(), false, [this] { project.save(); project.waitForWrites(); RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); });
                 m.addItem ("Add to Render Queue (cycle range)", project.hasFile(), false, [this] { project.save(); project.waitForWrites(); RenderQueue::add (project.getFile(), true); setStatus ("Added to render queue"); });
-                m.addItem (String (juce::CharPointer_UTF8 ("Render Queue\xe2\x80\xa6")), [this] { showInWindow ("Render Queue", new RenderQueue (project), this); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Render Queue\xe2\x80\xa6")), [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); });
                 {
                     // restore an earlier version from this project's Backups folder (newest first)
                     PopupMenu backups;
@@ -11394,7 +11394,7 @@ public:
                 m.addSeparator();
                 m.addSubMenu (String (juce::CharPointer_UTF8 ("\xe2\x9c\xa6 AI")), aiTrackMenu());
                 m.addItem ("MIDI Learn  (touch a knob, move a controller)", true, project.engine.getMidiLearnState().isActive(), [this] { toggleMidiLearn(); });
-                m.addItem (String (juce::CharPointer_UTF8 ("MIDI controller mappings\xe2\x80\xa6")), [this] { showInWindow ("MIDI Controller Mappings", new MappingsPanel (project.getEdit()), this); });
+                m.addItem (String (juce::CharPointer_UTF8 ("MIDI controller mappings\xe2\x80\xa6")), [this] { showToolWindow ("MIDI Controller Mappings", new MappingsPanel (project.getEdit()), this, true, commands.getKeyMappings()); });
                 m.addItem (String (juce::CharPointer_UTF8 ("Save FX chain of selected track\xe2\x80\xa6")), project.selectedTrack != nullptr, false, [this] { saveChainDialog(); });
                 m.addItem (String (juce::CharPointer_UTF8 ("Load FX chain onto selected track\xe2\x80\xa6")), project.selectedTrack != nullptr, false, [this] { loadChainMenu(); });
                 {
@@ -11567,7 +11567,12 @@ public:
                 editor.words.removeEmptyStrings();
                 editor.refilter();
             };
-            search.onEscapeKey = [this] { if (search.isEmpty()) { if (auto* w = findParentComponentOfClass<DialogWindow>()) w->exitModalState (0); } else search.clear(), search.onTextChange(); };
+            search.onEscapeKey = [this]
+            {
+                if (! search.isEmpty()) { search.clear(); search.onTextChange(); return; }
+                if (auto* w = findParentComponentOfClass<DialogWindow>()) w->exitModalState (0);
+                else if (auto* d = findParentComponentOfClass<DocumentWindow>()) d->closeButtonPressed();      // (a tool window, 0.1.6)
+            };
             addAndMakeVisible (editor);
             setSize (680, 640);
         }
@@ -11590,7 +11595,7 @@ public:
 
     void showKeyEditor()
     {
-        showInWindow ("Key Shortcuts", new SearchableKeyEditor (*commands.getKeyMappings()), this, true);
+        showToolWindow ("Key Shortcuts", new SearchableKeyEditor (*commands.getKeyMappings()), this, true);
     }
 
     void confirmDiscard (std::function<void()> then)
@@ -12226,6 +12231,7 @@ public:
             if (auto* c = Desktop::getInstance().getComponent (i))
                 if (c != window.get())
                     if (auto* dw = dynamic_cast<DialogWindow*> (c)) delete dw;
+                    else if (auto* tw = dynamic_cast<DocumentWindow*> (c); tw != nullptr && tw->getProperties().contains ("maxTool")) delete tw;   // tool windows (0.1.6)
         if (project)
             for (auto* pl : te::getAllPlugins (project->getEdit(), true))
                 if (pl->windowState != nullptr) pl->windowState->closeWindowExplicitly();

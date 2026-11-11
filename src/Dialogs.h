@@ -17,6 +17,46 @@ inline void showInWindow (const String& title, Component* content, Component* pa
     if (auto* w = o.launchAsync()) w->getProperties().set ("maxDialog", true);
 }
 
+// (0.1.6, user 23:50: "with the performance meter open I can't work in the arrange") a tool window that does not
+// block the main window: the arrange, mixer and transport keep working while it is open. One per title (asking again
+// brings it to the front); the main window's key commands still work while it has the focus (keys it does not use
+// go on to them); closed with the project like the dialogs.
+inline void showToolWindow (const String& title, Component* content, Component* parent, bool resizable = true, KeyListener* keys = nullptr)
+{
+    for (int i = TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
+        if (auto* w = TopLevelWindow::getTopLevelWindow (i); w != nullptr && w->getProperties()["maxTool"].toString() == title)
+        {
+            delete content;
+            w->setVisible (true);
+            w->toFront (true);
+            return;
+        }
+    struct ToolWindow : public DocumentWindow
+    {
+        ToolWindow (const String& t, KeyListener* k) : DocumentWindow (t, P().bg2, DocumentWindow::closeButton, true), keys (k)
+        {
+            if (keys != nullptr) addKeyListener (keys);
+        }
+        ~ToolWindow() override { if (keys != nullptr) removeKeyListener (keys); }
+        void closeButtonPressed() override { MessageManager::callAsync ([sp = SafePointer<Component> (this)] { delete sp.getComponent(); }); }
+        bool keyPressed (const KeyPress& k) override
+        {
+            if (k == KeyPress::escapeKey) { closeButtonPressed(); return true; }
+            return DocumentWindow::keyPressed (k);
+        }
+        KeyListener* keys = nullptr;
+    };
+    auto* w = new ToolWindow (title, keys);
+    w->setUsingNativeTitleBar (true);
+    w->setContentOwned (content, true);
+    w->setResizable (resizable, false);
+    w->getProperties().set ("maxDialog", true);
+    w->getProperties().set ("maxTool", title);
+    if (parent != nullptr) w->centreAroundComponent (parent, w->getWidth(), w->getHeight());
+    w->setVisible (true);
+    w->toFront (true);
+}
+
 // a project is closing / another one opens: the dialogs showing its clips and tracks close first
 // (they hold its clips; released after the project is gone, they crash)
 inline void closeAllDialogs()
