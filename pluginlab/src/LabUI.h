@@ -261,7 +261,8 @@ public:
         loadKnown();
         if (auto x = parseXML (appDir.getChildFile ("plugin_info.xml")))
             for (auto* e : x->getChildWithTagNameIterator ("plugin"))
-                if (auto* ie = e->getChildByName ("info"); ie != nullptr && ie->hasAttribute ("filePresets"))   // (an older lab's info has no preset files: read again)
+                if (auto* ie = e->getChildByName ("info"); ie != nullptr && ie->hasAttribute ("filePresets")
+                                                                                      && ie->getStringAttribute ("error").isEmpty())   // (one that failed: tried again)   // (an older lab's info has no preset files: read again)
                     infos[e->getStringAttribute ("id")] = PluginInfo::fromXml (ie);
 
         // top bar

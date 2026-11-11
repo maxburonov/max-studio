@@ -466,8 +466,12 @@ inline File rackTemplateFor (const File& modulePresetFile)
     auto presets = modulePresetFile.getParentDirectory().getParentDirectory().getParentDirectory();
     auto racks = presets.getChildFile ("Virtual Mix Rack");
     if (! racks.isDirectory()) return {};
-    for (const auto& e : RangedDirectoryIterator (racks, true, "*.epf", File::findFiles)) return e.getFile();
-    return {};
+    static std::map<String, File> cache;
+    if (auto it = cache.find (racks.getFullPathName()); it != cache.end()) return it->second;
+    File found;
+    for (const auto& e : RangedDirectoryIterator (racks, true, "*.epf", File::findFiles)) { found = e.getFile(); break; }
+    cache[racks.getFullPathName()] = found;
+    return found;
 }
 
 // (1.1) a preset file read against the plugin: a .vstpreset is the plugin's own state; a text file (XML such as
@@ -476,7 +480,9 @@ inline File rackTemplateFor (const File& modulePresetFile)
 // A long encoded block in it is tried as the plugin's state. What was matched is written next to the render.
 struct ReadPreset { std::vector<std::pair<int, float>> set; MemoryBlock state; bool vst3 = false; StringArray notes; String name; };
 inline String compactName (const String& s) { return s.toLowerCase().retainCharacters ("abcdefghijklmnopqrstuvwxyz0123456789"); }
-inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p, bool verify = true)
+// verify: the parameters at default (the file is loaded and kept when the values it moves are the file's; the plugin
+// is not put back - the caller loads the default once at the end)
+inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p, const std::vector<float>* verifyFrom = nullptr)
 {
     ReadPreset r;
     r.name = f.getFileNameWithoutExtension();
@@ -505,11 +511,10 @@ inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p, bool ve
             auto vp = vstPresetWithComponent (p, comp);
             if (vp.getSize() > 0)
             {
-                bool ok = ! verify;
-                if (verify)
+                bool ok = verifyFrom == nullptr;
+                if (verifyFrom != nullptr)
                 {
-                    MemoryBlock before; p.getStateInformation (before);
-                    const auto a = paramValues (p);
+                    const auto& a = *verifyFrom;
                     p.getVST3Client()->setPreset (vp);
                     pumpMessages (20);
                     const auto b = paramValues (p);
@@ -536,8 +541,6 @@ inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p, bool ve
                             if (b[i] > 0.002f && b[i] < 0.998f) ++inner;
                         }
                     }
-                    p.setStateInformation (before.getData(), (int) before.getSize());
-                    pumpMessages (20);
                     // (a state the plugin rejected sends controls to their ends: 0 and 1 are in most files too)
                     ok = changed >= jmin (2, (int) fileVals.size()) && inner >= 1 && changed * 2 >= moved;
                     r.notes.add ("  " + how + ": " + String (changed) + " parameters took the file's values when loaded");
@@ -703,7 +706,9 @@ inline int info (const File& descXml, const File& outXml)
         if (auto inst = host.open (d, 48000.0, 512, false, err))
         {
             i = infoOf (*inst);
-            for (auto& fp : findPresetFiles (d)) { auto rp = readPresetFile (fp.file, *inst, false); if (! rp.set.empty() || rp.state.getSize() > 0) ++i.filePresets; }
+            // (only counted here: reading them all takes the plugin too long for the list; the measuring reads them)
+            for (auto& fp : findPresetFiles (d))
+                if (! fp.file.hasFileExtension ("fxp;fxb;aupreset;nksf;uadpreset")) ++i.filePresets;
             inst->releaseResources();
         }
         else i.error = err.isNotEmpty() ? err : "could not open";
@@ -741,12 +746,18 @@ inline int measure (const File& jobFile)
     std::vector<std::pair<FoundPreset, ReadPreset>> filePresets;
     if (c.presets && c.pRender)
     {
-        prog.set (0, desc.name + ": reading the maker's preset files", 0, 0);
-        for (auto& fp : findPresetFiles (desc))
+        const auto found = findPresetFiles (desc);
+        MemoryBlock before; inst->getStateInformation (before);
+        const auto defaults = paramValues (*inst);
+        int k = 0;
+        for (auto& fp : found)
         {
-            auto rp = readPresetFile (fp.file, *inst);
+            prog.set (0, desc.name + ": reading the maker's preset files (" + String (++k) + " of " + String ((int) found.size()) + ")", 0, 0, "running", {}, true);
+            auto rp = readPresetFile (fp.file, *inst, &defaults);
             if (! rp.set.empty() || rp.state.getSize() > 0) filePresets.push_back ({ fp, std::move (rp) });
         }
+        inst->setStateInformation (before.getData(), (int) before.getSize());
+        pumpMessages (50);
         pinfo.filePresets = (int) filePresets.size();
     }
     auto settings = plan (pinfo, c, paced);
