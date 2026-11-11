@@ -1,0 +1,152 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #2a2b30; font-family: Inter, sans-serif; padding: 40px; display: flex; flex-wrap: wrap; gap: 40px; width: 2000px; }
+  h1 { width: 100%; color: #fff; font-size: 20px; font-weight: 800; }
+  .lead { width: 100%; color: #b8b9c2; font-size: 12.5px; margin-top: -30px; line-height: 1.5; }
+  .cap { font-size: 12px; color: #ddd; margin: 0 0 10px 4px; font-weight: 600; }
+  .win { width: 900px; border-radius: 12px; overflow: hidden; position: relative; box-shadow: 0 30px 60px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06); }
+  .bar { height: 34px; background: #16171b; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid #0a0a0c; color: #c9cad0; font-size: 11px; }
+  .lamp { width: 9px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ff8c95, #ff1a2e 55%, #8a0010); box-shadow: 0 0 8px #ff1a2e; }
+  .preset { background: #202127; border-radius: 4px; padding: 5px 10px; width: 210px; display: flex; justify-content: space-between; }
+  .ab { display: flex; gap: 3px; } .ab span { padding: 4px 7px; border-radius: 3px; background: #202127; font-weight: 700; } .ab .on { background: #34353d; color: #fff; }
+  .dim { color: #85868e; }
+  .top { position: relative; height: 250px; overflow: hidden; background: radial-gradient(120% 140% at 50% 120%, #1b2350 0%, #0b0f22 45%, #05060c 100%); }
+  .halo { position: absolute; left: 50%; bottom: -170px; width: 820px; height: 300px; transform: translateX(-50%); background: radial-gradient(closest-side, var(--hc1), transparent 70%); filter: blur(6px); opacity: .8; }
+  .title { position: absolute; top: 18px; width: 100%; text-align: center; color: #f2f4ff; font-weight: 300; letter-spacing: 11px; font-size: 15px; }
+  .sub { position: absolute; top: 40px; width: 100%; text-align: center; color: #7f88b4; letter-spacing: 4px; font-size: 8.5px; font-weight: 500; }
+  /* the chain of slots */
+  .chain { position: absolute; left: 70px; right: 70px; top: 72px; display: flex; gap: 8px; }
+  .slot { flex: 1; height: 136px; border-radius: 10px; border: 1px solid #2a3058; background: rgba(10,14,34,.55); position: relative; padding: 9px 8px; color: #c9cff0; }
+  .slot .l { font-size: 9px; font-weight: 800; letter-spacing: 2px; color: #555d86; }
+  .slot .cat { position: absolute; right: 8px; top: 9px; font-size: 6.8px; letter-spacing: 1.6px; font-weight: 700; color: var(--c); }
+  .slot .nm { margin-top: 10px; font-size: 11.5px; font-weight: 600; color: #f2f4ff; line-height: 1.15; height: 28px; }
+  .slot .gl { position: absolute; left: 8px; right: 8px; top: 64px; height: 34px; }
+  .slot .ft { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 5px; align-items: center; }
+  .pw { width: 18px; height: 18px; border-radius: 50%; border: 1px solid #2a3058; display: flex; align-items: center; justify-content: center; font-size: 9px; color: #555d86; }
+  .pw.on { color: #fff; border-color: var(--c); box-shadow: 0 0 8px var(--c); background: color-mix(in srgb, var(--c) 35%, transparent); }
+  .so { width: 18px; height: 18px; border-radius: 4px; border: 1px solid #2a3058; font-size: 8.5px; font-weight: 800; color: #555d86; display: flex; align-items: center; justify-content: center; }
+  .so.on { color: #fff; background: #2f8bff; border-color: #2f8bff; box-shadow: 0 0 8px #2f8bff; }
+  .slot .grab { margin-left: auto; color: #3c4470; font-size: 11px; letter-spacing: -2px; }
+  .slot.sel { border-color: var(--c); box-shadow: 0 0 0 1px var(--c), 0 0 22px color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 10%, rgba(10,14,34,.7)); }
+  .slot.off { opacity: .45; }
+  .slot.empty { border-style: dashed; display: flex; align-items: center; justify-content: center; flex-direction: column; color: #3c4470; }
+  .slot.empty b { font-size: 26px; font-weight: 200; } .slot.empty .l { position: absolute; left: 8px; top: 9px; }
+  .wire { position: absolute; left: 70px; right: 70px; top: 140px; height: 2px; background: linear-gradient(90deg, rgba(120,140,220,.0), rgba(120,140,220,.35), rgba(120,140,220,.0)); }
+  .io { position: absolute; top: 72px; width: 40px; height: 136px; display: flex; gap: 4px; justify-content: center; }
+  .io i { width: 6px; height: 100%; border-radius: 3px; background: rgba(160,175,235,.12); position: relative; overflow: hidden; }
+  .io i::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: var(--h); background: linear-gradient(to top, #00e5c3, #2f8bff 70%, #ff2a3d); box-shadow: 0 0 8px #2f8bff; }
+  .iol { position: absolute; top: 214px; width: 40px; text-align: center; font-size: 7.5px; letter-spacing: 2.5px; color: #5d6690; }
+  .hint { position: absolute; bottom: 12px; width: 100%; text-align: center; font-size: 8px; letter-spacing: 2.5px; color: #4a5280; }
+  /* the deck: the selected module's own panel */
+  .deck { position: relative; height: 270px; background: radial-gradient(60% 80% at 50% 0%, rgba(255,255,255,.75), transparent 70%), repeating-linear-gradient(45deg, rgba(120,130,170,.035) 0 1px, transparent 1px 3px), linear-gradient(#e8ebf5, #d9deee); }
+  .mhead { position: absolute; left: 28px; top: 18px; display: flex; align-items: baseline; gap: 12px; }
+  .mhead b { font-size: 17px; font-weight: 300; letter-spacing: 5px; color: #3c4260; }
+  .mhead span { font-size: 8.5px; letter-spacing: 2.5px; font-weight: 700; color: var(--c); }
+  .mswap { position: absolute; right: 28px; top: 14px; display: flex; gap: 6px; }
+  .mswap span { padding: 6px 11px; border-radius: 13px; font-size: 9px; font-weight: 700; letter-spacing: 1.5px; color: #7d84a3; background: radial-gradient(circle at 40% 30%, #fff, #e8ebf5); box-shadow: 0 4px 10px rgba(60,70,120,.18); }
+  .knob { position: absolute; border-radius: 50%; background: radial-gradient(circle at 38% 30%, #ffffff 0%, #f4f6fc 45%, #dde2f0 100%); box-shadow: 0 14px 24px rgba(60,70,120,.26), 0 4px 8px rgba(60,70,120,.16), inset 0 -6px 14px rgba(120,130,180,.18), inset 0 2px 2px #fff; }
+  .knob .val { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #4b5170; }
+  .knob .val b { font-weight: 200; line-height: 1; } .knob .val span { margin-top: 6px; font-size: 7.5px; letter-spacing: 2px; font-weight: 600; color: #8a90ad; }
+  .ring { position: absolute; border-radius: 50%; }
+  .dpills { position: absolute; display: flex; gap: 5px; }
+  .dpills span { min-width: 38px; text-align: center; padding: 6px 8px; border-radius: 13px; font-size: 9px; font-weight: 700; letter-spacing: 1.2px; color: #7d84a3; background: radial-gradient(circle at 40% 30%, #fff, #e8ebf5); box-shadow: 0 4px 10px rgba(60,70,120,.18), inset 0 -2px 4px rgba(120,130,180,.15); }
+  .dpills .on { color: #fff; background: var(--c); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 70%, transparent), 0 4px 10px rgba(60,70,120,.2); }
+  .dlab { position: absolute; font-size: 8px; letter-spacing: 2.5px; color: #7d84a3; font-weight: 600; }
+  .grm { position: absolute; height: 8px; border-radius: 4px; background: rgba(120,130,170,.18); overflow: hidden; }
+  .grm i { position: absolute; right: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #ff6a2b, #ff2d7a); box-shadow: 0 0 8px #ff2d7a; }
+  /* the module picker */
+  .pick { position: absolute; left: 330px; top: 100px; width: 540px; border-radius: 12px; background: rgba(12,16,38,.96); border: 1px solid #2f3a74; box-shadow: 0 24px 50px rgba(0,0,0,.6), 0 0 30px rgba(47,139,255,.25); padding: 12px 14px 14px; z-index: 5; color: #c9cff0; }
+  .pick .hd { font-size: 8px; letter-spacing: 3px; color: #7f88b4; margin-bottom: 10px; display: flex; justify-content: space-between; }
+  .pick .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 14px; }
+  .pick .col h4 { font-size: 7.5px; letter-spacing: 2.5px; color: var(--c); margin-bottom: 4px; }
+  .pick .col div { font-size: 10.5px; padding: 3px 6px; border-radius: 5px; }
+  .pick .col div.hi { background: color-mix(in srgb, var(--c) 30%, transparent); color: #fff; box-shadow: 0 0 10px color-mix(in srgb, var(--c) 40%, transparent); }
+  .note { width: 1840px; background: #fff; color: #141418; border-radius: 10px; padding: 10px 12px; font-size: 11.5px; line-height: 1.45; font-weight: 600; } .note b { color: #e0249f; }
+</style></head><body>
+<h1>Max Rack - in the Max Glow / Max Tape design (mockup)</h1>
+<div class="lead">The glass is the rack: eight slots A-H in signal order, each holding one module (power, solo, drag to reorder, click the name to swap it for another module, click the slot to open it). The frosted deck below is the open module's own panel - it changes with the module. Every module's sound is taken from the Plugin Lab measurements 1:1 (each module alone in slot A, every control across its range) and checked by a null test. Module names and looks are our own.</div>
+<div>
+  <div class="cap">Slot B open: a compressor</div>
+  <div class="win" style="--hc1:rgba(255,45,122,.35)">
+    <div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>Vocal Chain</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span></div>
+    <div class="top"><div class="halo"></div><div class="title">M A X &nbsp; R A C K</div><div class="sub">8 SLOTS · SIGNAL FLOWS LEFT TO RIGHT</div>
+      <div class="wire"></div><div class="io" style="left:18px"><i style="--h:62%"></i><i style="--h:58%"></i></div><div class="iol" style="left:18px">IN</div>
+      <div class="io" style="right:18px"><i style="--h:66%"></i><i style="--h:64%"></i></div><div class="iol" style="right:18px">OUT</div>
+      <div class="chain" id="c1"></div><div class="hint">DRAG A SLOT TO MOVE IT · CLICK THE NAME TO SWAP THE MODULE</div></div>
+    <div class="deck" id="d1" style="--c:#ff2d7a"></div>
+  </div>
+</div><div>
+  <div class="cap">Slot C open: an equaliser - and the module picker on the empty slot E</div>
+  <div class="win" style="--hc1:rgba(0,229,195,.32)">
+    <div class="bar"><div class="lamp"></div><span class="dim">‹</span><span class="dim">›</span><div class="preset"><span>Vocal Chain</span><span class="dim">▾</span></div><div class="ab"><span class="on">A</span><span>B</span></div><span class="dim">↶ ↷</span></div>
+    <div class="top"><div class="halo"></div><div class="title">M A X &nbsp; R A C K</div><div class="sub">8 SLOTS · SIGNAL FLOWS LEFT TO RIGHT</div>
+      <div class="wire"></div><div class="io" style="left:18px"><i style="--h:62%"></i><i style="--h:58%"></i></div><div class="iol" style="left:18px">IN</div>
+      <div class="io" style="right:18px"><i style="--h:66%"></i><i style="--h:64%"></i></div><div class="iol" style="right:18px">OUT</div>
+      <div class="chain" id="c2"></div><div class="hint">DRAG A SLOT TO MOVE IT · CLICK THE NAME TO SWAP THE MODULE</div></div>
+    <div class="deck" id="d2" style="--c:#00e5c3"></div>
+    <div class="pick" id="pk"></div>
+  </div>
+</div>
+<div class="note"><b>1</b> The glass: the chain of eight slots, IN and OUT meters at the ends. A slot card shows its letter, the module's family (colour), its name, a small live picture (gain reduction for compressors and gates, the curve for EQs, drive for colour), POWER and SOLO, and the grip to drag it to another place. An empty slot shows "+". <b>2</b> Clicking a name opens the picker: the modules by family - Console, EQ, Compressor, Gate, Colour, Utility; choosing one swaps the module in that slot (the old one's settings are remembered for undo). <b>3</b> The deck is the open module's own panel in the pearl-knob style; it changes with the module: a compressor gets INPUT, OUTPUT, ATTACK, RELEASE, ratio pills, MIX and a GR bar; an equaliser gets its bands; consoles, gates and colour modules their own controls. <b>4</b> Family colours: Console blue, EQ sea-green, Compressor pink, Gate violet, Colour red-orange, Utility steel.</div>
+<script>
+const FAM = { CONSOLE: '#2f8bff', EQ: '#00e5c3', COMP: '#ff2d7a', GATE: '#8a5cff', COLOUR: '#ff6a2b', UTILITY: '#9aa1c0' };
+function glyph(kind, c) {
+  if (kind === 'gr') return `<svg width="100%" height="34" viewBox="0 0 80 34"><rect x="0" y="12" width="80" height="8" rx="4" fill="rgba(160,175,235,.12)"/><rect x="44" y="12" width="36" height="8" rx="4" fill="${c}" style="filter:drop-shadow(0 0 4px ${c})"/><text x="0" y="32" fill="#7f88b4" font-size="7" font-family="Inter">GR −4.2</text></svg>`;
+  if (kind === 'eq') return `<svg width="100%" height="34" viewBox="0 0 80 34"><path d="M0 22 C 12 22 14 14 22 14 C 30 14 30 22 40 22 C 50 22 52 26 58 26 C 64 26 66 16 80 12" fill="none" stroke="${c}" stroke-width="1.8" style="filter:drop-shadow(0 0 3px ${c})"/><line x1="0" y1="20" x2="80" y2="20" stroke="rgba(160,175,235,.15)"/></svg>`;
+  if (kind === 'drive') return `<svg width="100%" height="34" viewBox="0 0 80 34">${[...Array(12)].map((_, i) => `<rect x="${i * 6.8}" y="${30 - (i < 8 ? i * 3 : 24)}" width="4.5" height="${i < 8 ? i * 3 + 2 : 26}" rx="1.5" fill="${i < 8 ? c : 'rgba(160,175,235,.15)'}"/>`).join('')}</svg>`;
+  if (kind === 'gate') return `<svg width="100%" height="34" viewBox="0 0 80 34"><path d="M0 28 L18 28 L22 8 L54 8 L62 28 L80 28" fill="none" stroke="${c}" stroke-width="1.8" style="filter:drop-shadow(0 0 3px ${c})"/></svg>`;
+  return `<svg width="100%" height="34" viewBox="0 0 80 34"><text x="0" y="22" fill="#c9cff0" font-size="14" font-weight="200" font-family="Inter">+0.0 dB</text></svg>`;
+}
+function chain(id, slots, sel) {
+  const d = document.getElementById(id);
+  slots.forEach((s, i) => { const L = 'ABCDEFGH'[i], e = document.createElement('div');
+    if (!s) { e.className = 'slot empty'; e.innerHTML = `<span class="l">${L}</span><b>+</b>`; d.appendChild(e); return; }
+    const c = FAM[s.f]; e.className = 'slot' + (i === sel ? ' sel' : '') + (s.off ? ' off' : ''); e.style.setProperty('--c', c);
+    e.innerHTML = `<span class="l">${L}</span><span class="cat">${s.f}</span><div class="nm">${s.n}</div><div class="gl">${glyph(s.g, c)}</div>
+      <div class="ft"><span class="pw ${s.off ? '' : 'on'}">⏻</span><span class="so ${s.solo ? 'on' : ''}">S</span><span class="grab">⋮⋮</span></div>`; d.appendChild(e); });
+}
+function knob(d, k, c, c2) {
+  const R = k.r + 8, ring = document.createElement('div'); ring.className = 'ring'; ring.style.left = (k.x - R) + 'px'; ring.style.top = (k.y - R) + 'px'; ring.style.width = ring.style.height = 2 * R + 'px';
+  const sp = 270 * k.f; ring.style.background = `conic-gradient(from 225deg, ${c} 0deg, ${c2} ${sp}deg, rgba(120,130,170,.18) ${sp}deg 270deg, transparent 270deg)`;
+  ring.style.mask = ring.style.webkitMask = `radial-gradient(circle, transparent ${R - 3.2}px, #000 ${R - 2.8}px)`; ring.style.filter = `drop-shadow(0 0 4px ${c2})`; d.appendChild(ring);
+  const kn = document.createElement('div'); kn.className = 'knob'; kn.style.left = (k.x - k.r) + 'px'; kn.style.top = (k.y - k.r) + 'px'; kn.style.width = kn.style.height = 2 * k.r + 'px';
+  kn.innerHTML = `<div class="val"><b style="font-size:${k.r > 50 ? 30 : (k.r > 36 ? 20 : 14)}px">${k.t}</b><span>${k.n}</span></div>`;
+  const a = (-135 + 270 * k.f) * Math.PI / 180, p = document.createElement('div');
+  p.style.cssText = `position:absolute;width:3px;height:${k.r * 0.22}px;border-radius:2px;background:${c2};left:${k.r - 1.5 + Math.sin(a) * k.r * 0.74}px;top:${k.r - k.r * 0.11 - Math.cos(a) * k.r * 0.74}px;transform:rotate(${a}rad);box-shadow:0 0 6px ${c2}`;
+  kn.appendChild(p); d.appendChild(kn);
+}
+function pills(d, x, y, label, list, on) {
+  const w = document.createElement('div'); w.className = 'dpills'; w.style.left = x + 'px'; w.style.top = y + 'px';
+  list.forEach((t, i) => { const s = document.createElement('span'); s.textContent = t; if (i === on) s.className = 'on'; w.appendChild(s); }); d.appendChild(w);
+  const l = document.createElement('div'); l.className = 'dlab'; l.textContent = label; l.style.left = (x + 4) + 'px'; l.style.top = (y - 15) + 'px'; d.appendChild(l);
+}
+function head(d, name, fam, slot) {
+  d.insertAdjacentHTML('beforeend', `<div class="mhead"><b>${name}</b><span>SLOT ${slot} · ${fam}</span></div><div class="mswap"><span>‹ PREV</span><span>SWAP MODULE ▾</span><span>NEXT ›</span><span>⟲ RESET</span></div>`);
+}
+const SL = [ { f: 'CONSOLE', n: 'Console Channel', g: 'drive' }, { f: 'COMP', n: 'Comp FET', g: 'gr' }, { f: 'EQ', n: 'EQ Desk', g: 'eq' },
+             { f: 'COLOUR', n: 'Colour Velvet', g: 'drive', off: true }, null, { f: 'COMP', n: 'Comp Opto Tube', g: 'gr' }, { f: 'EQ', n: 'EQ Air', g: 'eq', solo: false }, null ];
+chain('c1', SL, 1); chain('c2', SL, 2);
+// deck 1: Comp FET
+{ const d = document.getElementById('d1'), c = '#ff2d7a', c2 = '#ff6a2b'; head(d, 'COMP FET', 'COMPRESSOR', 'B');
+  knob(d, { x: 150, y: 150, r: 62, n: 'INPUT', t: '24', f: .58 }, c, c2); knob(d, { x: 320, y: 150, r: 62, n: 'OUTPUT', t: '21', f: .5 }, c, c2);
+  knob(d, { x: 470, y: 128, r: 36, n: 'ATTACK', t: '3', f: .3 }, c, c2); knob(d, { x: 570, y: 128, r: 36, n: 'RELEASE', t: '7', f: .62 }, c, c2);
+  knob(d, { x: 820, y: 128, r: 36, n: 'MIX', t: '100', f: 1 }, c, c2);
+  pills(d, 440, 200, 'RATIO', ['4', '8', '12', '20', 'ALL'], 0); pills(d, 680, 92, 'NOISE RED.', ['ON', 'OFF'], 1); pills(d, 680, 160, 'COMPRESSION', ['IN', 'OUT'], 0);
+  d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:680px;top:212px">GAIN REDUCTION</div><div class="grm" style="left:680px;top:228px;width:190px"><i style="width:38%"></i></div>`); }
+// deck 2: EQ Desk (4 bands + HPF)
+{ const d = document.getElementById('d2'), c = '#00e5c3', c2 = '#2f8bff'; head(d, 'EQ DESK', 'EQ', 'C');
+  const B = [['LF', '+2.0', '240', .58], ['LMF', '−1.5', '1.15k', .44], ['HMF', '+3.0', '3.0k', .62], ['HF', '+1.5', '7.5k', .55]];
+  B.forEach(([n, g, fq, f], i) => { const x = 140 + i * 160; knob(d, { x, y: 118, r: 44, n: n + ' dB', t: g, f }, c, c2); knob(d, { x: x - 34, y: 214, r: 22, n: 'Hz', t: fq, f: .5 }, c, c2);
+    if (n === 'HMF' || n === 'LMF') knob(d, { x: x + 34, y: 214, r: 22, n: 'Q', t: '1.5', f: .5 }, c, c2);
+    else pills(d, x + 6, 204, '', [n === 'LF' ? 'BELL' : 'BELL'], -1); });
+  knob(d, { x: 820, y: 118, r: 36, n: 'HPF', t: 'OUT', f: 0 }, c, c2); pills(d, 772, 204, 'LF / HF MODE', ['BRIGHT', 'SOFT'], 1); }
+// the picker
+{ const P = document.getElementById('pk');
+  const M = { CONSOLE: ['Console Channel', 'Console Bus'], EQ: ['EQ Desk', 'EQ Four', 'EQ Line', 'EQ Op', 'EQ Lift', 'EQ Air', 'EQ Ground'],
+              COMP: ['Comp FET', 'Comp FET Modern', 'Comp FET Vintage', 'Comp Opto', 'Comp Opto Tube', 'Comp VCA', 'Comp Crush', 'Comp Punch', 'Comp Vari'],
+              GATE: ['Gate', 'Gate Drums'], COLOUR: ['Colour Velvet', 'Colour Iron', 'Colour Glass', 'Drive', 'Shine'], UTILITY: ['Trim'] };
+  P.innerHTML = `<div class="hd"><span>SLOT E · CHOOSE A MODULE</span><span>26 MODULES</span></div><div class="cols">` +
+    Object.entries(M).map(([f, l]) => `<div class="col" style="--c:${FAM[f]}"><h4>${f}</h4>${l.map(n => `<div class="${n === 'Comp VCA' ? 'hi' : ''}">${n}</div>`).join('')}</div>`).join('') + '</div>'; }
+</script></body></html>
