@@ -42,3 +42,24 @@ TEST_CASE ("SosChain and ParallelBank run what their responses say", "[rack]")
     b.set (1.0, { lp }, 48000);
     CHECK (b.magnitudeDb (5) == Catch::Approx (20 * std::log10 (2.0)).margin (0.05));
 }
+
+#include "maxdsp/RackEq.h"
+TEST_CASE ("Rack EQ data: the C++ base and bands give the fitted (Python) responses", "[rack][rackeq]")
+{
+    REQUIRE (rackeq::numModules() >= 4);
+    for (int m = 0; m < rackeq::numModules(); ++m)
+    {
+        const auto& md = rackeq::module (m);
+        ParallelBank base; base.set (md.g0, std::vector<Sos> (md.par, md.par + md.numPar), 48000);
+        for (int k = 0; k < 6; ++k) CHECK (base.magnitudeDb (rackeq::testHz()[k]) == Catch::Approx (md.testDb[k]).margin (0.01));
+        for (int b = 0; b < md.numBands; ++b)
+        {
+            const auto& bd = md.bands[b]; SosChain ch; ch.set (std::vector<Sos> (bd.sos, bd.sos + bd.numSos), 1.0, 48000);
+            for (int k = 0; k < 6; ++k)
+            {
+                INFO (md.name << " " << bd.setting << " at " << rackeq::testHz()[k] << " Hz");
+                CHECK (base.magnitudeDb (rackeq::testHz()[k]) + ch.magnitudeDb (rackeq::testHz()[k]) == Catch::Approx (bd.testDb[k]).margin (0.01));
+            }
+        }
+    }
+}

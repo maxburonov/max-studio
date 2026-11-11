@@ -5,7 +5,7 @@ if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(MaxDsp LANGUAGES CXX)          # built on its own (the tests); in Max Studio it is a subdirectory
 endif()
 
-add_library(maxdsp STATIC src/BreathControl.cpp src/Enhancer.cpp src/CompModel.cpp src/AutoFx.cpp src/GBus.cpp src/AType.cpp src/Tape.cpp src/GateModel.cpp src/RackFilters.cpp)
+add_library(maxdsp STATIC src/BreathControl.cpp src/Enhancer.cpp src/CompModel.cpp src/AutoFx.cpp src/GBus.cpp src/AType.cpp src/Tape.cpp src/GateModel.cpp src/RackFilters.cpp src/RackEq.cpp)
 target_compile_features(maxdsp PUBLIC cxx_std_20)
 target_include_directories(maxdsp PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 set_target_properties(maxdsp PROPERTIES POSITION_INDEPENDENT_CODE ON)
