@@ -215,6 +215,9 @@ After 302 stage 1 (2026-11-11 22:04, same test, build ee07919): stopped callback
 CPU **2.7 %** of all cores, resting tracks 64; playing callback 9.2 % (max 12.5 %), process 12.9 %, **xruns 2** - both
 in the first second after Play (perf.log 22:04:08.8 "2 buffers DROPPED"): the graph rebuilt by the wake (238 ms
 between the end of the stopped measurement and PLAY start) and the 64 files read from cold. To fix next.
+Silence gate instead (build cae35b2, 22:15): stopped callback **4.6 %** (max 5.9 %), process **4.5 %**, 257.9 plug-in
+calls skipped per block (all 256 effects + 4OSC's chain); playing callback 9.3 % (max 13.4 %), process 13.2 %,
+**xruns 0**. What still runs when stopped: the ~169 helper plug-ins (volume / pan, meters) and the graph itself.
 Not the same plug-ins (ours are modelled, Reaper's were small text effects), so "playing" is not a clean comparison;
 "stopped" is: Reaper runs no FX when stopped, Max Studio keeps the whole graph running (12.7 % load with nothing
 playing). Also seen in perf.log at start: a 353 ms screen stop in MainComponent::legacyMenu -> TrackHelpers::defaultEq
