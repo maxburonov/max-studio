@@ -200,6 +200,26 @@ RAM 718 MB. The audio thread stays low because playback tracks are processed ahe
 (anticipative FX). -> Max Studio: run the same 64-track test project in our perf.log mode and compare
 (target: audio-thread load of the same order).
 
+
+### A13b. The same test in Max Studio (hook audioperf, 2026-11-11 20:58, same Mac mini M4 10 cores, 48 kHz / 512)
+64 tracks x (mono noise clip -20 dBFS) x 4 plug-ins (our EQ + compressor, built-in delay + compressor), master -60 dB:
+| | Reaper | Max Studio |
+|---|---|---|
+| stopped, process CPU (% of all cores) | 2.5 % | **9.2 %** |
+| stopped, audio thread | RT 1.1 %, FX 0 % | callback load **12.7 %** |
+| playing, process CPU | 9.6 % | **14.9 %** |
+| playing, audio thread | RT 2.4 % | callback load **10.2 %** (max 14.2 %) |
+| plug-ins running | 256 | 425 (256 + ~2.6 helpers per track) |
+| xruns | - | 0 |
+Not the same plug-ins (ours are modelled, Reaper's were small text effects), so "playing" is not a clean comparison;
+"stopped" is: Reaper runs no FX when stopped, Max Studio keeps the whole graph running (12.7 % load with nothing
+playing). Also seen in perf.log at start: a 353 ms screen stop in MainComponent::legacyMenu -> TrackHelpers::defaultEq
+-> PluginChoice::all -> categoryFor (menu rebuild tokenising the plug-in list).
+Levers, biggest first: (1) stop processing tracks without live input / monitoring when the transport is stopped
+(Reaper default; option "run FX when stopped" with a tail time); (2) render-ahead of non-live tracks on worker threads
+(Reaper's anticipative FX: audio thread 2.4 % vs our 10.2 %); (3) fewer helper plug-ins per track (volume / pan / meter
+in one node); (4) cache the plug-in category list used by the menu.
+
 ## A14. Dual pan, per-track pan law, groups / VCA (render + project file)
 - Track line `VOLPAN vol pan law panL panR`: field 3 = **per-track pan law** (-1 = project default; 0.5 -> centre
   0.5 and the linear -6 dB curve: mono at pan -0.5 gives 0.375 / 0.125 for DC 0.5); fields 4 / 5 = the **left /
