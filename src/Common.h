@@ -1696,3 +1696,27 @@ namespace TrackVis
     inline bool inArrange (const te::Track& t) { return ! (bool) t.state.getProperty (hideArrange, false); }
     inline bool inMixer   (const te::Track& t) { return ! (bool) t.state.getProperty (hideMixer, false); }
 }
+
+// (302) solo safe: Option-click a solo button - this track is never silenced by other tracks' solo (a reverb bus, a
+// click track); its own solo button shows a ring. Kept on the track (te soloIsolate), apart from the automatic one the
+// sends get (maxAutoIsolate).
+namespace SoloSafe
+{
+    inline const Identifier manual { "maxSoloSafe" };
+    inline bool is (const te::Track& t) { return (bool) t.state.getProperty (manual, false); }
+    inline void toggle (te::Track& t)
+    {
+        auto* um = &t.edit.getUndoManager();
+        um->beginNewTransaction ("Solo safe");
+        const bool on = ! is (t);
+        if (on) t.state.setProperty (manual, true, um); else t.state.removeProperty (manual, um);
+        t.state.setProperty (te::IDs::soloIsolate, on, um);
+        t.state.removeProperty ("maxAutoIsolate", um);
+    }
+    // a solo button was clicked: Option = solo safe, otherwise solo on / off
+    inline void click (te::Track& t)
+    {
+        if (ModifierKeys::getCurrentModifiers().isAltDown()) toggle (t);
+        else t.setSolo (! t.isSolo (false));
+    }
+}

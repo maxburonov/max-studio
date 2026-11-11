@@ -820,7 +820,7 @@ public:
             b->setClickingTogglesState (false);
         }
         onB.setTooltip ("Track On / Off (off: it does no work at all)");
-        muteB.setTooltip ("Mute"); soloB.setTooltip ("Solo"); recB.setTooltip ("Record-arm this track");
+        muteB.setTooltip ("Mute"); soloB.setTooltip ("Solo  (Option-click: solo safe - other solos never silence this track)"); recB.setTooltip ("Record-arm this track");
         freezeB.setTooltip ("Freeze: render the track to audio (frees the CPU)");
         inputB.setTooltip ("Input monitoring: hear the input while not recording");
         onB.onClick = [this]
@@ -850,7 +850,7 @@ public:
         };
         if ((bool) track->state.getProperty ("maxTrackOff", false)) track->setProcessing (false);
         muteB.onClick = [this] { track->setMute (! track->isMuted (false)); update(); };
-        soloB.onClick = [this] { track->setSolo (! track->isSolo (false)); update(); };
+        soloB.onClick = [this] { SoloSafe::click (*track); update(); repaint(); };
         recB.onClick  = [this] { toggleArm(); };
         addAndMakeVisible (autoB);
         autoB.setClickingTogglesState (false);
@@ -1056,6 +1056,11 @@ public:
         {
             g.setColour (P().solo);
             g.drawRoundedRectangle (soloB.getBounds().toFloat().expanded (1.0f), 5.0f, 1.5f);
+        }
+        if (soloB.isVisible() && track != nullptr && SoloSafe::is (*track))     // (302) solo safe: a dot under the S
+        {
+            auto b = soloB.getBounds().toFloat();
+            g.setColour (UI::vivid (P().solo)); g.fillEllipse (b.getCentreX() - 2.0f, b.getBottom() + 1.0f, 4.0f, 4.0f);
         }
         if (muteB.getToggleState())
         {

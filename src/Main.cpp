@@ -7913,6 +7913,28 @@ public:
                                                                                      + "; Big Clock at the start reads " + bars + " | " + time);
                 }
 
+                // solo safe: on and off, the engine's isolate follows
+                if (t != nullptr)
+                {
+                    SoloSafe::toggle (*t);
+                    const bool on = SoloSafe::is (*t) && t->isSoloIsolate (false);
+                    SoloSafe::toggle (*t);
+                    const bool off = ! SoloSafe::is (*t) && ! t->isSoloIsolate (false);
+                    check (on && off, "solo safe (Option-click): on " + String (on ? "yes" : "NO") + ", off " + String (off ? "yes" : "NO"));
+                }
+
+                // layouts: one saved, the inspector switched, recalled -> back as saved (slot 5, put back after)
+                {
+                    const auto keep = Settings::get().getValue ("layout.5");
+                    const bool insp = inspectorVisible;
+                    saveLayout (5);
+                    commands.invokeDirectly (Cmd::toggleInspector, false);
+                    const bool changed = inspectorVisible != insp;
+                    const bool back = recallLayout (5) && inspectorVisible == insp;
+                    Settings::get().setValue ("layout.5", keep);
+                    check (changed && back, "layouts: saved, changed, recalled - the inspector is back " + String (back ? "yes" : "NO"));
+                }
+
                 // Track Manager: every audio / folder track listed; hide in the arrange / mixer, mute, a column for all
                 if (t != nullptr)
                 {
@@ -10439,6 +10461,12 @@ public:
         add ("Render Queue...", "File", [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); });
         add ("Add to Render Queue", "File", [this] { project.save(); project.waitForWrites(); if (project.hasFile()) { RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); } });
         add ("Spectrum Analyzer (full screen)", "View", [] { SpectrumWindow::show(); });
+        // (302) window layouts, 5 of them (one DAW keeps 10 "screensets"): which panels are open, the zoom and track height
+        for (int i = 1; i <= 5; ++i)
+        {
+            add ("Save Layout " + String (i), "View", [this, i] { saveLayout (i); setStatus ("Layout " + String (i) + " saved"); });
+            add ("Recall Layout " + String (i), "View", [this, i] { setStatus (recallLayout (i) ? "Layout " + String (i) + " recalled" : "Layout " + String (i) + " is empty: save it first"); });
+        }
         add ("Media Browser: Dock Right / Bottom", "View", [this] { Settings::get().setValue ("browserDock", browser.isBottom() ? "right" : "bottom"); resized(); });
         add ("Dropped Loops Follow Tempo & Key (on/off)", "Options", [this] { auto on = ! Settings::get().getBoolValue ("followOnDrop", true); Settings::get().setValue ("followOnDrop", on); setStatus (on ? "Loops follow the project" : "Loops stay as they are"); });
         add ("New Tracks Start with EQ (on/off)", "Options", [this] { auto on = ! Settings::get().getBoolValue ("defaultEqOnNewTracks", true); Settings::get().setValue ("defaultEqOnNewTracks", on); setStatus (on ? "New tracks get the channel EQ" : "New tracks start empty"); });
@@ -11592,6 +11620,39 @@ public:
         TextEditor search;
         Editor editor;
     };
+
+    // (302) layouts: the panels shown (mixer, library, step rack, editors, inspector, toolbar, quick controls, master),
+    // the horizontal zoom and the track height, saved per slot in the settings
+    String layoutNow() const
+    {
+        StringArray f;
+        for (bool b : { mixerVisible, browserVisible, rackVisible, pianoVisible || audioEdVisible, inspectorVisible, toolbarVisible, smartVisible, masterVisible })
+            f.add (b ? "1" : "0");
+        return f.joinIntoString (",") + "|" + String (arrange.view.pxPerSec, 4) + "|" + String (arrange.view.defaultTrackH);
+    }
+    void saveLayout (int slot) { Settings::get().setValue ("layout." + String (slot), layoutNow()); }
+    bool recallLayout (int slot)
+    {
+        auto v = Settings::get().getValue ("layout." + String (slot));
+        auto parts = StringArray::fromTokens (v, "|", {});
+        auto f = StringArray::fromTokens (parts[0], ",", {});
+        if (parts.size() < 3 || f.size() < 8) return false;
+        auto want = [&] (int i) { return f[i] == "1"; };
+        auto set = [&] (bool now, bool w, int cmd) { if (now != w) commands.invokeDirectly (cmd, false); };
+        set (mixerVisible, want (0), Cmd::showMixer);
+        set (browserVisible, want (1), Cmd::toggleLibrary);
+        set (rackVisible, want (2), Cmd::showRack);
+        set (pianoVisible || audioEdVisible, want (3), Cmd::showEditors);
+        set (inspectorVisible, want (4), Cmd::toggleInspector);
+        set (toolbarVisible, want (5), Cmd::toggleToolbar);
+        set (smartVisible, want (6), Cmd::toggleSmart);
+        if (masterVisible != want (7)) Prefs::S().set ("masterVisible", want (7));
+        if (auto px = parts[1].getDoubleValue(); px > 0) arrange.view.pxPerSec = px;
+        if (auto th = parts[2].getIntValue(); th > 10) arrange.view.defaultTrackH = th;
+        arrange.view.changed();
+        resized();
+        return true;
+    }
 
     void showKeyEditor()
     {

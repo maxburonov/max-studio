@@ -879,7 +879,7 @@ private:
         {
             const bool mine = t.state.getProperty (autoID);
             if (on && ! t.isSoloIsolate (false)) { t.state.setProperty (te::IDs::soloIsolate, true, nullptr); t.state.setProperty (autoID, true, nullptr); }
-            else if (! on && mine) { t.state.setProperty (te::IDs::soloIsolate, false, nullptr); t.state.removeProperty (autoID, nullptr); }
+            else if (! on && mine && ! SoloSafe::is (t)) { t.state.setProperty (te::IDs::soloIsolate, false, nullptr); t.state.removeProperty (autoID, nullptr); }
         }
 
         void handleAsyncUpdate() override

@@ -282,7 +282,7 @@ public:
         muteB.onColour = P().mute; soloB.onColour = P().solo; recB.onColour = P().rec;
         soloB.blinkWhenOn = true;
         muteB.onClick = [this] { if (auto t = track()) t->setMute (! t->isMuted (false)); refreshButtons(); };
-        soloB.onClick = [this] { if (auto t = track()) t->setSolo (! t->isSolo (false)); refreshButtons(); };
+        soloB.onClick = [this] { if (auto t = track()) SoloSafe::click (*t); refreshButtons(); repaint(); };
         recB.onClick  = [this] { toggleArm(); };
         muteB.setTooltip ("Mute"); soloB.setTooltip ("Solo"); recB.setTooltip ("Record-arm this track");
 
