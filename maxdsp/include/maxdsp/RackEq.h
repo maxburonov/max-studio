@@ -7,7 +7,7 @@
 
 namespace maxdsp
 {
-    struct RackEqBandData { const char* setting; int numSos; Sos sos[2]; double testDb[6]; };
+    struct RackEqBandData { const char* setting; int numSos; Sos sos[3]; double testDb[6]; };
     struct RackEqModuleData { const char* name; double g0; int numPar; Sos par[3]; double testDb[6]; const RackEqBandData* bands; int numBands; };
     namespace rackeq
     {

@@ -11,9 +11,10 @@ python3 - "$m" <<'PY'
 import json, sys
 m = sys.argv[1]; a = json.load(open(f'/tmp/{m}_b2.json')); b = json.load(open(f'/tmp/{m}_b4.json')); out = {'base': a['base'], 'settings': {}}
 for s, x in a['settings'].items():
-    y = b['settings'].get(s); use4 = y is not None and y['voice_null_db'] is not None and y['voice_null_db'] < x['voice_null_db']
+    y = b['settings'].get(s); key = 'voice_null_db' if x['voice_null_db'] is not None else 'mag_err_db'   # no voice render: the response error
+    use4 = y is not None and y[key] is not None and y[key] < x[key] - (0.01 if key == 'mag_err_db' else 0)
     best = dict(y if use4 else x); best['order'] = 4 if use4 else 2; out['settings'][s] = best
-    print(f"{s:30s} order {best['order']} voice null {best['voice_null_db']:.1f} dB")
+    print(f"{s:30s} order {best['order']} voice null {best['voice_null_db']} dB, max response error {best['mag_err_db']:.2f} dB")
 json.dump(out, open(f'fit/{m}_bands.json', 'w'), indent=1)
 PY
 if [ -n "$FF" ]; then
