@@ -63,3 +63,17 @@ TEST_CASE ("Rack EQ data: the C++ base and bands give the fitted (Python) respon
         }
     }
 }
+
+TEST_CASE ("RackEqBand: exact at a measured gain, in between its neighbours between them, and its output matches its response", "[rack][rackeq]")
+{
+    const auto* m = rackeq::find ("FG-S"); REQUIRE (m != nullptr);
+    RackEqBand b; REQUIRE (b.set (*m, "HF_Gain", 7.5, 48000)); CHECK (b.numMeasured() == 9);
+    const double at75 = b.magnitudeDb (8000);
+    b.setValue (11.25); const double at1125 = b.magnitudeDb (8000);
+    b.setValue (9.4); const double mid = b.magnitudeDb (8000);
+    CHECK (mid > at75); CHECK (mid < at1125);
+    // run a 8 kHz sine through it at 9.4 dB: the level is the blended response
+    b.reset(); const int n = 48000; double e = 0;
+    for (int i = 0; i < n; ++i) { const float y = b.process ((float) std::sin (2 * 3.14159265358979323846 * 8000 * i / 48000.0), 0); if (i >= n / 2) e += (double) y * y; }
+    CHECK (10 * std::log10 (e / (n / 2) * 2) == Catch::Approx (mid).margin (0.05));
+}

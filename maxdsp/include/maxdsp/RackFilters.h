@@ -28,6 +28,7 @@ namespace maxdsp
         void reset();
         float process (float x, int ch);
         double magnitudeDb (double hz) const;
+        void response (double hz, double& re, double& im) const;
     private:
         std::vector<Sos> s; double g = 1.0, fs = 48000.0;
         std::vector<std::array<double, 4>> z;   // per section: z1, z2 for 2 channels

@@ -55,10 +55,14 @@ namespace maxdsp
         for (size_t i = 0; i < s.size(); ++i) y = runSos (s[i], z[i], ch & 1, y);
         return (float) y;
     }
+    void SosChain::response (double hz, double& r, double& i) const
+    {
+        r = g; i = 0;
+        for (auto& f : s) { double a, b; f.response (hz, fs, a, b); const double nr = r * a - i * b; i = r * b + i * a; r = nr; }
+    }
     double SosChain::magnitudeDb (double hz) const
     {
-        double r = g, i = 0;
-        for (auto& f : s) { double a, b; f.response (hz, fs, a, b); const double nr = r * a - i * b; i = r * b + i * a; r = nr; }
+        double r, i; response (hz, r, i);
         return 10.0 * std::log10 (r * r + i * i + 1e-300);
     }
 
