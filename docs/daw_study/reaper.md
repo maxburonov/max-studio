@@ -172,13 +172,39 @@ full speed.
 
 ---
 
+## A10. Folders = buses (render)
+Folder parent fader 0.5, child 1 DC centre, child 2 DC hard left, one track outside the folder (fader 0.25):
+child stems 0.5/0.5 and 0.5/0 (their own output), parent stem **0.500000 / 0.250000** = (sum of children) x 0.5,
+master **0.625000 / 0.375000** = parent + outside track. Children's main send goes to the parent, not the master;
+the parent is a full track (fader, pan, FX) acting as a bus. -> Max Studio: folder track = bus, same rule.
+
+## A11. UI fader scale (screen, user taper "v3 scale 2.3", fader travel ~315 px in the mixer)
+Fader cap centre measured on screen for set volumes (two runs, +/-2 px), offset from the 0 dB position
+(+ = up): +24 dB +67, +18 +54, +15 +51, +12 +46, +9 +40, +6 +37, +3 +30, +2 +24, **0 dB 0**, -3 -50, -6 -72,
+-10 -90, -12 -97, -18 -116, -24 -130, -30 -143, -40 -162, -48 -176, -60 -194 px.
+The taper is steepest around 0 dB (about 12 px/dB just above and 17 px/dB just below unity, ~2 px/dB at -40 dB,
+~1.7 px/dB above +12) - fine control near unity; the 0 dB position has a tick mark.
+-> Max Studio: our fader taper gives the most travel per dB around 0 dB as well; tick at unity.
+
+## A12. Meter ballistics (screen, timed with the clock window in the same captures)
+1 kHz -6 dBFS step: the track meter shows the full level in the first capture 15 ms after play starts (instant
+attack, display at 60 Hz). After the tone stops the bar falls ~9 dB per capture, captures ~85 ms apart
+(clock steps of 0.17 beat at 120 BPM) -> **~100 dB/s, +/-20 %** (capture timing), consistent with the 120 dB/s
+setting; the peak-hold line stays at -6 (sticky) after the bar falls.
+
+## A13. CPU (Performance Meter, Mac mini, REAPER 64-bit)
+64 tracks, each a looped mono noise item + 4 text plug-ins (3-band EQ, compressor, delay, limiter; 256 FX):
+stopped: CPU 2.5 %, RT CPU 1.1 %; playing: **CPU 9.6 %, RT (audio thread) CPU 2.4 %**, FX 6.4 %, media 2.8 %,
+~0.10 % FX CPU per track, disk read 11.7 MB/s (= 64 x 48 kHz x 4 bytes, files streamed, not kept in RAM),
+RAM 718 MB. The audio thread stays low because playback tracks are processed ahead on worker threads
+(anticipative FX). -> Max Studio: run the same 64-track test project in our perf.log mode and compare
+(target: audio-thread load of the same order).
+
 ## B10. Internal structure, ini files, windows, waveforms
 See `docs/daw_study/reaper_structure.md` (resource folder, action registry, .rpp format, plug-in caches,
 screensets, extension state, render presets, waveform / peak caches and display modes).
 
 ## C. Not done yet (next steps)
-1. Meter ballistics measured on screen (rise / fall / hold) with timed captures.
-2. Fader taper of the UI fader (pixel position vs dB) and the width control.
-3. Speed: CPU and redraw on a heavy project (Performance Meter vs our perf.log).
-4. Folders / buses, track templates, grouping, shortcuts (main menu is hidden in the user's setup).
-5. Then the same study for Logic.
+1. Width control (stereo-pan mode) and grouping (VCA / linked faders).
+2. Same 64-track test in Max Studio (perf.log) for a direct comparison.
+3. Then the same study for Logic.
