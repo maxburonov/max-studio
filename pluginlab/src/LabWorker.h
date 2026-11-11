@@ -410,6 +410,22 @@ inline std::vector<float> paramValues (AudioPluginInstance& p)
     for (auto* prm : p.getParameters()) v.push_back (prm->getValue());
     return v;
 }
+// (1.3.1) after a state is loaded: some plugins (Virtual Mix Rack loading its modules) take a while before the
+// parameters show it - wait until they have stopped changing (at least 0.3 s, at most maxMs)
+inline std::vector<float> settledValues (AudioPluginInstance& p, int maxMs = 4000)
+{
+    const auto t0 = Time::getMillisecondCounter();
+    auto prev = paramValues (p);
+    int still = 0;
+    while ((int) (Time::getMillisecondCounter() - t0) < maxMs)
+    {
+        pumpMessages (50);
+        auto now = paramValues (p);
+        if (now == prev) ++still; else { still = 0; prev = std::move (now); }
+        if (still >= 5 && Time::getMillisecondCounter() - t0 >= 300) break;
+    }
+    return prev;
+}
 // (1.2) Slate's preset files are "package" XML; a module's preset (FG-Stress, Revival ...) is put into a one-module
 // rack preset for Virtual Mix Rack: a rack preset found on disk is the template, slot A gets the module and its values,
 // the other slots are emptied
@@ -523,6 +539,8 @@ inline String slateRackState (AudioPluginInstance& p, const XmlElement* rackPres
         auto* vp = slateArchive (rp, [] (const String& c) { return c == "VMXR-preset"; });
         if (mp == nullptr || vp == nullptr) return {};
         auto* sp = slateSection (*mp, "SlotPresets");
+        auto* ss = sp == nullptr ? slateSection (*mp, "SlotStates") : nullptr;     // (older rack presets: the modules' states)
+        if (sp == nullptr) sp = ss;
         auto* pv = slateSection (*vp, "ParameterValues");
         if (sp == nullptr || pv == nullptr) return {};
         for (auto* e : pv->getChildIterator())
@@ -538,7 +556,8 @@ inline String slateRackState (AudioPluginInstance& p, const XmlElement* rackPres
             {
                 auto m = parseXML (inner);
                 if (m == nullptr) return {};
-                slotState[sl] = slateModuleState (*m, pname);
+                slotState[sl] = ss != nullptr ? inner : slateModuleState (*m, pname);
+                if (slotState[sl].isEmpty()) return {};
             }
             else slotState[sl] = {};
         }
@@ -615,6 +634,8 @@ inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p, const s
         String xml;
         uint32 stateVersion = 0;
         String how;
+        uint32 probeVer = 0;
+        const bool slatePlugin = slateStateOf (p, probeVer) != nullptr;
         if (auto preset = parseXML (f.loadFileAsString()))
         {
             const bool rack = p.getName().containsIgnoreCase ("Virtual Mix Rack");
@@ -651,9 +672,9 @@ inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p, const s
                 if (verifyFrom != nullptr)
                 {
                     const auto& a = *verifyFrom;
-                    p.getVST3Client()->setPreset (vp);
-                    pumpMessages (20);
-                    const auto b = paramValues (p);
+                    const bool loaded = p.getVST3Client()->setPreset (vp);
+                    const auto b = settledValues (p);
+                    if (! loaded) r.notes.add ("  the plugin refused the state");
                     // a parameter counts only when it moved to a value the file has (a state the plugin did not
                     // understand can still move a program or bypass parameter)
                     std::vector<double> fileVals;
@@ -686,6 +707,7 @@ inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p, const s
             r.notes.add ("  not read: the plugin did not take it as its state");
             return r;
         }
+        if (slatePlugin) { r.notes.add ("  not read: could not be made into this plugin's state"); return r; }
     }
     if (ext == ".vstpreset")
     {
@@ -800,6 +822,7 @@ inline void applyPresetFile (AudioPluginInstance& p, const Setting& s)
     {
         if (s.vst3Preset) { if (auto* v3 = p.getVST3Client()) v3->setPreset (s.state); }
         else p.setStateInformation (s.state.getData(), (int) s.state.getSize());
+        settledValues (p);
     }
     for (auto& [pi, v] : s.set) if (auto* prm = paramAt (p, pi)) prm->setValueNotifyingHost (v);
 }
@@ -882,9 +905,11 @@ inline int measure (const File& jobFile)
     PluginInfo pinfo = infoOf (*inst);
     // (1.1) the maker's preset files, read against this plugin (the ones it can't read are left out)
     std::vector<std::pair<FoundPreset, ReadPreset>> filePresets;
+    StringArray notRead;
     if (c.presets && c.pRender)
     {
         const auto found = findPresetFiles (desc);
+        notRead.clear();
         MemoryBlock before; inst->getStateInformation (before);
         const auto defaults = paramValues (*inst);
         int k = 0;
@@ -893,6 +918,7 @@ inline int measure (const File& jobFile)
             prog.set (0, desc.name + ": reading the maker's preset files (" + String (++k) + " of " + String ((int) found.size()) + ")", 0, 0, "running", {}, true);
             auto rp = readPresetFile (fp.file, *inst, &defaults);
             if (! rp.set.empty() || rp.state.getSize() > 0) filePresets.push_back ({ fp, std::move (rp) });
+            else notRead.add (fp.file.getFullPathName() + "\n" + rp.notes.joinIntoString ("\n"));
         }
         inst->setStateInformation (before.getData(), (int) before.getSize());
         pumpMessages (50);
@@ -905,12 +931,19 @@ inline int measure (const File& jobFile)
             auto& [fp, rp] = filePresets[(size_t) s.program];
             s.label = rp.name; s.source = fp.file.getFullPathName(); s.set = rp.set; s.state = rp.state; s.vst3Preset = rp.vst3;
         }
-    if (! filePresets.empty())
+    if (! filePresets.empty() || ! notRead.isEmpty())
     {
         StringArray l;
-        l.add (desc.name + ": " + String ((int) filePresets.size()) + " preset files read (each rendered in 'preset files rendered')");
+        l.add (desc.name + ": " + String ((int) filePresets.size()) + " preset files read (each rendered in 'preset files rendered'), "
+               + String (notRead.size()) + " not read (below, with why)");
         for (auto& [fp, rp] : filePresets)
+        {
             l.add (fp.file.getFullPathName() + "  ->  " + (rp.state.getSize() > 0 ? String ("state") : String ((int) rp.set.size()) + " parameters"));
+            for (auto& n : rp.notes) if (n.contains ("took the file")) l.add (n);
+        }
+        l.add ("");
+        l.add ("NOT READ:");
+        for (auto& n : notRead) l.add (n);
         dir.getChildFile ("preset files read.txt").replaceWithText (l.joinIntoString ("\n"));
     }
     const auto sig = signalsFor (c, paced);
