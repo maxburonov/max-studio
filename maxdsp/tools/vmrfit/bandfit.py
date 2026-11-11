@@ -1,6 +1,7 @@
 # Max Virtual Mix Rack (299): one EQ band of a module whose base response (the default setting) is fitted already by
 # parfit.py: H_setting / H_default is fitted as general IIR sections (Sanathanan-Koerner iterations, then a
 # Levenberg-Marquardt polish on the complex error), y = band(base(x)). Voice null per setting.
+# BF_FLOOR=<linear>: errors are relative down to this level, absolute below it (a high-pass's deep stop band is noise)
 # usage: python3 bandfit.py <module> <parfit json (has 'default')> <order 2|4> <out.json> [setting filter]
 import sys, os, json, numpy as np
 from scipy import signal
@@ -35,9 +36,10 @@ out = {}
 for s in sorted(os.listdir(M)):
     if filt not in s or not os.path.exists(f'{M}/{s}/sweep.wav'): continue
     f, H = response(lab, f'{M}/{s}/sweep.wav'); _, Hg = grid(f, H, lo=2, hi=20000, n=300); Hr = Hg / H0g
-    b, a = sk(Hr, 1 / np.maximum(np.abs(Hr), 1e-3)); a = stabilise(a)
+    FL = float(os.environ.get('BF_FLOOR', 1e-3)); W = 1 / np.maximum(np.abs(Hr), FL)
+    b, a = sk(Hr, W); a = stabilise(a)
     def res(p):
-        bb = p[:order + 1]; aa = np.r_[1, p[order + 1:]]; e = (Z @ bb) / (Z @ aa) / Hr - 1; return np.r_[e.real, e.imag]
+        bb = p[:order + 1]; aa = np.r_[1, p[order + 1:]]; e = ((Z @ bb) / (Z @ aa) - Hr) * W; return np.r_[e.real, e.imag]
     r = least_squares(res, np.r_[b, a[1:]], method='lm'); b = r.x[:order + 1]; a = stabilise(np.r_[1, r.x[order + 1:]])
     m = (Z @ b) / (Z @ a)
     ours = np.stack([signal.lfilter(b, a, bv[:, c]) for c in range(2)], 1)

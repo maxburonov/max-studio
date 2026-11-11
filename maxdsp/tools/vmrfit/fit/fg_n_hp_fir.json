@@ -1,0 +1,47 @@
+{
+ "High-Pass_Frequency_-_116": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -59.54542767297525
+ },
+ "High-Pass_Frequency_-_164": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -59.7984884967505
+ },
+ "High-Pass_Frequency_-_225": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -59.706782241989735
+ },
+ "High-Pass_Frequency_-_30.0": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -56.77980081891123
+ },
+ "High-Pass_Frequency_-_300": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -59.792711539516006
+ },
+ "High-Pass_Frequency_-_31.7": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -59.492449894258066
+ },
+ "High-Pass_Frequency_-_39.3": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -59.480580980884795
+ },
+ "High-Pass_Frequency_-_54.8": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -59.447228189413856
+ },
+ "High-Pass_Frequency_-_80.0": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -59.51417005678493
+ }
+}

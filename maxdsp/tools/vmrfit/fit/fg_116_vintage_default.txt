@@ -1,0 +1,43 @@
+latency 0
+start -30.8
+5 -32.9
+8 -38.01
+9 -45.34
+12 -57.1
+19 -59.43
+23 -66.13
+29 -71.11
+30 -75.49
+35 -88.4
+47 -88.55
+54 -93.76
+61 -98.79
+63 -101.03
+65 -101.07
+70 -101.43
+78 -103.09
+79 -103.57
+80 -103.59
+85 -105.12
+94 -105.24
+101 -105.29
+102 -105.43
+106 -105.81
+107 -107.06
+125 -107.4
+134 -107.48
+149 -108.03
+158 -108.95
+159 -108.96
+193 -109.13
+223 -109.14
+228 -109.3
+best -12.95,-18.16,22.94,6.555,3.517,93.26,59.7,468.4,0,1.756,53.78,0.3617,0.1581,16.92,-2.744,1.196,13.44
+{'inputDb': np.float64(-12.952), 'thr': np.float64(-18.158), 'ratio': np.float64(22.942), 'knee': np.float64(6.555), 'atk': np.float64(3.517), 'rel': np.float64(93.264), 'slowA': np.float64(59.705), 'slowR': np.float64(468.405), 'progRel': np.float64(0.0), 'rmsMs': np.float64(1.756), 'scHz': np.float64(53.781), 'h2': np.float64(0.362), 'h3': np.float64(0.158), 'colourGr': np.float64(16.917), 'lowSh': np.float64(-2.744), 'highSh': np.float64(1.196), 'makeup': np.float64(13.441)}
+  voice.wav: residual -16.7 dB under the reference render (no plugin of ours: -19.1)
+  level steps rms error 0.11 dB ours [ 0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5
+ -0.  -1.8 -4.6] ref [ 0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5  0.5
+  0.3 -2.  -4.8]
+  levels.wav: residual -27.1 dB under the reference render (no plugin of ours: -7.5)
+  attrel.wav: residual -33.5 dB under the reference render (no plugin of ours: -21.8)
+  sweep.wav: residual -15.5 dB under the reference render (no plugin of ours: -16.7)
