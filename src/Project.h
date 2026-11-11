@@ -227,8 +227,10 @@ public:
         const auto openT0 = Time::getMillisecondCounterHiRes();
         // (291) with the split: reading the file + loading the plug-ins (the engine) | building the views (ours)
         setEditSplit.clear();
+        PerfLog::PluginLoads::get().begin();      // (292) each plug-in's load time
         struct OpenLog { const File& f; const String& split; double t0, loaded = 0;
                          ~OpenLog() { const auto now = Time::getMillisecondCounterHiRes();
+                                      if (auto pl = PerfLog::PluginLoads::get().end(); pl.isNotEmpty()) PerfLog::write ("OPEN " + pl);
                                       PerfLog::write ("OPEN " + f.getFileName() + ": " + String (roundToInt (now - t0)) + " ms"
                                                       + (loaded > 0 ? " (reading + plug-ins " + String (roundToInt (loaded - t0)) + " ms, views " + String (roundToInt (now - loaded)) + " ms" + (split.isNotEmpty() ? ": " + split : String()) + ")" : String())); } } openLog { f, setEditSplit, openT0 };
         if (beginWait) beginWait ("Opening " + f.getFileNameWithoutExtension(), "Reading the project, loading its plugins and audio");

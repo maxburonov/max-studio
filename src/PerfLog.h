@@ -11,6 +11,18 @@
 //   - saving: how long each save / backup / recovery copy held the screen (the plug-ins' states are asked for there),
 //     and on the first save of a run the time of each plug-in's state.
 // Included from Main.cpp (after Project.h).
+// (292, 2026-11-11: the stops still came, half "drawing the main window", half unnamed) with a stop now also:
+//   - "PAINT": the components whose own paint() took the longest since the last tick (class, name, size, ms);
+//   - "STACK" (Mac): the main thread is sampled every 10 ms while it is stopped - where it was (the most common call
+//     chain, our functions and the system's), so an unnamed stop shows whether it is a plug-in window, the system or us;
+//   - on opening a project: how long each plug-in took to load (the five slowest).
+
+#include <cxxabi.h>
+#if JUCE_MAC
+ #include <mach/mach.h>
+ #include <pthread.h>
+ #include <dlfcn.h>
+#endif
 
 namespace PerfLog
 {
@@ -48,12 +60,110 @@ namespace PerfLog
         const char* prev;
     };
 
+    // (292) a plug-in's load time (any thread), and the slowest of a project's opening
+    struct PluginLoads
+    {
+        CriticalSection lock;
+        std::vector<std::pair<double, String>> v;
+        bool on = false;
+        static PluginLoads& get() { static PluginLoads p; return p; }
+        void begin() { const ScopedLock sl (lock); v.clear(); on = true; }
+        String end()
+        {
+            const ScopedLock sl (lock);
+            on = false;
+            if (v.empty()) return {};
+            double total = 0; for (auto& x : v) total += x.first;
+            std::sort (v.begin(), v.end(), [] (auto& a, auto& b) { return a.first > b.first; });
+            StringArray top;
+            for (size_t i = 0; i < jmin ((size_t) 6, v.size()); ++i) top.add (v[i].second + " " + String (roundToInt (v[i].first)) + " ms");
+            return String ((int) v.size()) + " plug-ins loaded in " + String (roundToInt (total)) + " ms, the slowest: " + top.joinIntoString (", ");
+        }
+    };
+    inline String shortName (String n)
+    {
+        for (auto* pre : { "tracktion::engine::", "tracktion::", "juce::", "(anonymous namespace)::" }) n = n.replace (pre, "");
+        int depth = 0;
+        for (int i = 0; i < n.length(); ++i)
+        {
+            const auto ch = n[i];
+            if (ch == '<') ++depth; else if (ch == '>') --depth;
+            else if (ch == '(' && depth == 0 && i > 0) { n = n.substring (0, i); break; }
+        }
+        return n.length() > 70 ? n.substring (0, 70) + "..." : n;
+    }
+    inline String demangled (const char* raw)
+    {
+        if (raw == nullptr) return {};
+        int st = 0;
+        if (char* d = abi::__cxa_demangle (raw, nullptr, nullptr, &st)) { String r (d); std::free (d); return r; }
+        return raw;
+    }
+
+    // (292) who painted what since the last 20 Hz tick: own paint() time per component (JUCE's paint diagnostics)
+    class PaintWatch : private ComponentListener
+    {
+    public:
+        ~PaintWatch() override { for (auto* c : on) c->removeComponentListener (this); }
+        void scan()
+        {
+            for (int i = 0; i < Desktop::getInstance().getNumComponents(); ++i)
+                if (auto* c = Desktop::getInstance().getComponent (i)) scan (*c);
+        }
+        void clear() { items.clear(); paints = 0; totalMs = 0; }
+        String report() const
+        {
+            auto v = items;
+            std::sort (v.begin(), v.end(), [] (auto& a, auto& b) { return a.first > b.first; });
+            StringArray s;
+            for (size_t i = 0; i < jmin ((size_t) 5, v.size()); ++i) s.add (v[i].second + " " + String (v[i].first, 1) + " ms");
+            return String (paints) + " paints, " + String (roundToInt (totalMs)) + " ms in paint()" + (s.isEmpty() ? String() : ": " + s.joinIntoString (", "));
+        }
+    private:
+        std::set<Component*> on;
+        std::vector<std::pair<double, String>> items;
+        int paints = 0;
+        double totalMs = 0;
+        void scan (Component& c)
+        {
+            if (on.insert (&c).second) c.addComponentListener (this);
+            for (auto* ch : c.getChildren()) scan (*ch);
+        }
+        void componentPainted (Component& c, const ComponentPaintDiagnostics& d) override
+        {
+            const double ms = d.paintDuration.get<std::chrono::duration<double, std::milli>>()
+                            + d.paintOverChildrenDuration.get<std::chrono::duration<double, std::milli>>();
+            ++paints; totalMs += ms;
+            if (ms < 2.0 || items.size() > 400) return;
+            items.push_back ({ ms, shortName (demangled (typeid (c).name())) + (c.getName().isNotEmpty() ? " \"" + c.getName().substring (0, 24) + "\"" : String())
+                                   + " " + String (c.getWidth()) + "x" + String (c.getHeight()) });
+        }
+        void componentBeingDeleted (Component& c) override { on.erase (&c); }
+    };
+
     class Monitor : private Timer, private Thread
     {
     public:
         explicit Monitor (te::Engine& e) : Thread ("Max perf watch"), engine (e)
         {
             last.store (Time::getMillisecondCounterHiRes());
+           #if JUCE_MAC
+            mainPort = pthread_mach_thread_np (pthread_self());
+            stackHi = (uintptr_t) pthread_get_stackaddr_np (pthread_self());
+            stackLo = stackHi - (uintptr_t) pthread_get_stacksize_np (pthread_self());
+           #endif
+            // every plug-in instance made: timed (opening a project lists the slowest)
+            auto& pm = engine.getPluginManager();
+            if (auto prev = pm.createPluginInstance)
+                pm.createPluginInstance = [prev] (const PluginDescription& d, double sr, int bs, String& err)
+                {
+                    const auto t0 = Time::getMillisecondCounterHiRes();
+                    auto r = prev (d, sr, bs, err);
+                    auto& L = PluginLoads::get();
+                    const ScopedLock sl (L.lock);
+                    if (L.on) L.v.push_back ({ Time::getMillisecondCounterHiRes() - t0, d.name });
+                    return r;
+                };
             startTimer (50);
             startThread (Thread::Priority::low);
         }
@@ -66,7 +176,8 @@ namespace PerfLog
         std::atomic<double> last { 0 };
         std::atomic<const char*> stallWhat { nullptr };
         double minuteStart = Time::getMillisecondCounterHiRes(), longest = 0, prevTick = 0, secStart = 0;
-        int late = 0, ticks = 0, lastXruns = -1;
+        int late = 0, ticks = 0, lastXruns = -1, scanTicks = 39;
+        PaintWatch paintWatch;
         bool wasPlaying = false;
 
         // the watch: notices a stop while it lasts (the main thread can't tell it about itself)
@@ -75,11 +186,98 @@ namespace PerfLog
             bool inStall = false;
             while (! threadShouldExit())
             {
-                wait (50);
+                wait (inStall ? 10 : 50);
                 const double gap = Time::getMillisecondCounterHiRes() - last.load();
-                if (gap > 150 && ! inStall) { inStall = true; stallWhat.store (current().load()); }
-                if (gap <= 150) inStall = false;
+                if (gap > 150 && ! inStall) { inStall = true; stallWhat.store (current().load()); nSamples = 0; taken = 0; }
+                if (gap > 150) sampleMain();
+                if (gap <= 150 && inStall) { inStall = false; reportSamples(); }
             }
+        }
+
+        // (292, Mac) the main thread's call chain, taken while it is stopped: suspended for a moment, its frame
+        // pointers walked inside its own stack (no memory is allocated while it is suspended), resumed
+        static constexpr int maxSamples = 60, maxDepth = 40;
+        uintptr_t samples[maxSamples][maxDepth] {};
+        int depths[maxSamples] {}, nSamples = 0, taken = 0;
+        Random rng;
+       #if JUCE_MAC
+        mach_port_t mainPort = 0;
+        uintptr_t stackLo = 0, stackHi = 0;
+       #endif
+        void sampleMain()
+        {
+           #if JUCE_MAC && defined (__aarch64__)
+            if (mainPort == 0) return;
+            // a long stop (opening a project: seconds) keeps an even spread of samples over all of it
+            ++taken;
+            int slot = nSamples;
+            if (nSamples >= maxSamples) { slot = rng.nextInt (taken); if (slot >= maxSamples) return; }
+            if (thread_suspend (mainPort) != KERN_SUCCESS) return;
+            arm_thread_state64_t st {};
+            mach_msg_type_number_t count = ARM_THREAD_STATE64_COUNT;
+            int d = 0;
+            if (thread_get_state (mainPort, ARM_THREAD_STATE64, (thread_state_t) &st, &count) == KERN_SUCCESS)
+            {
+                constexpr uintptr_t mask = 0x0000000FFFFFFFFFull;      // (return addresses of the system's arm64e code are signed)
+                auto* row = samples[slot];
+                row[d++] = (uintptr_t) arm_thread_state64_get_pc (st) & mask;
+                row[d++] = (uintptr_t) arm_thread_state64_get_lr (st) & mask;
+                uintptr_t fp = (uintptr_t) arm_thread_state64_get_fp (st);
+                while (d < maxDepth && fp >= stackLo && fp + 16 <= stackHi && (fp & 7) == 0)
+                {
+                    const uintptr_t next = ((const uintptr_t*) fp)[0], ret = ((const uintptr_t*) fp)[1] & mask;
+                    if (ret == 0) break;
+                    row[d++] = ret;
+                    if (next <= fp) break;
+                    fp = next;
+                }
+            }
+            thread_resume (mainPort);
+            if (d > 0) { depths[slot] = d; if (slot == nSamples) ++nSamples; }
+           #endif
+        }
+        void reportSamples()
+        {
+           #if JUCE_MAC
+            if (nSamples < 2) return;
+            std::map<uintptr_t, String> names;
+            auto nameOf = [&names] (uintptr_t a) -> String
+            {
+                auto it = names.find (a);
+                if (it != names.end()) return it->second;
+                Dl_info info {};
+                String n;
+                if (dladdr ((const void*) (a > 0 ? a - 1 : a), &info) != 0)
+                {
+                    String img = info.dli_fname != nullptr ? File (String (info.dli_fname)).getFileName() : String ("?");
+                    n = info.dli_sname != nullptr ? shortName (demangled (info.dli_sname))
+                                                  : img + "+0x" + String::toHexString ((int64) (a - (uintptr_t) info.dli_fbase));
+                    if (! img.startsWith ("Max Studio")) n << " [" << img << "]";
+                }
+                else n = "0x" + String::toHexString ((int64) a);
+                names[a] = n;
+                return n;
+            };
+            // the most common chain (as names, the leaf first), and how many samples share it
+            std::map<String, int> chains;
+            std::map<String, int> leaves;
+            for (int i = 0; i < nSamples; ++i)
+            {
+                StringArray c;
+                for (int k = 0; k < depths[i]; ++k) { auto n = nameOf (samples[i][k]); if (c.isEmpty() || c[c.size() - 1] != n) c.add (n); }
+                ++chains[c.joinIntoString (" < ")];
+                ++leaves[c[0]];
+            }
+            auto best = std::max_element (chains.begin(), chains.end(), [] (auto& a, auto& b) { return a.second < b.second; });
+            std::vector<std::pair<int, String>> lv;
+            for (auto& x : leaves) lv.push_back ({ x.second, x.first });
+            std::sort (lv.begin(), lv.end(), [] (auto& a, auto& b) { return a.first > b.first; });
+            StringArray top;
+            for (size_t i = 0; i < jmin ((size_t) 4, lv.size()); ++i) top.add (lv[i].second + " x" + String (lv[i].first));
+            write ("STACK " + String (nSamples) + " samples (of " + String (taken) + ", 10 ms apart) - where it stood most: " + top.joinIntoString (", "));
+            write ("STACK the commonest chain (" + String (best->second) + " of " + String (nSamples) + "): " + best->first);
+           #endif
+            nSamples = 0;
         }
 
         void timerCallback() override
@@ -92,7 +290,10 @@ namespace PerfLog
             {
                 auto* w = stallWhat.exchange (nullptr);
                 write ("SCREEN stopped " + String ((int) gap) + " ms" + (w != nullptr ? String (" during ") + w : String (" (drawing / a plug-in window / the system)")));
+                write ("PAINT in that time: " + paintWatch.report());
             }
+            paintWatch.clear();
+            if (++scanTicks >= 40) { scanTicks = 0; paintWatch.scan(); }       // (new components, every 2 s)
             ++ticks;
             if (gap > 60) ++late;
             longest = jmax (longest, gap);

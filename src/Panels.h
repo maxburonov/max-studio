@@ -213,16 +213,12 @@ private:
         old.swapWith (strips);
         for (auto any : te::getAllTracks (project.getEdit()))
         {
-            if (auto f = dynamic_cast<te::FolderTrack*> (any))
-            {
-                if (! f->isSubmixFolder()) continue;
-                auto* fs = folders.add (new FolderStrip (project, *f));
-                fs->onEmptySlot = [this] (te::Track* tr, int sl, Component* c) { if (onEmptySlot) onEmptySlot (tr, sl, c); };
-                content.addAndMakeVisible (fs);
-                order.add (fs);
-                continue;
-            }
-            auto t = dynamic_cast<te::AudioTrack*> (any);
+            // (293, user: "the folder bus in the mixer should have a volume meter like the other tracks and work fully
+            // like a track") a folder bus is a full console strip: inserts, sends, pan, fader, meter, M / S, group,
+            // automation mode, comments; its output is the folder it is in, or the master
+            te::Track* t = nullptr;
+            if (auto f = dynamic_cast<te::FolderTrack*> (any)) { if (! f->isSubmixFolder()) continue; t = f; }
+            else t = dynamic_cast<te::AudioTrack*> (any);
             if (t == nullptr) continue;
             ChannelStrip* s = nullptr;
             for (int i = 0; i < old.size(); ++i)

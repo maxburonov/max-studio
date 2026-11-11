@@ -395,10 +395,41 @@ public:
         for (auto at : te::getAudioTracks (edit))
             if (auto lm = at->getLevelMeterPlugin())
                 if (&lm->measurer == m) return true;
+        for (auto ft : te::getTracksOfType<te::FolderTrack> (edit, true))
+            for (auto p : ft->pluginList)
+                if (auto lm = dynamic_cast<te::LevelMeterPlugin*> (p))
+                    if (&lm->measurer == m) return true;
         return false;
     }
 
-    void setTrack (te::AudioTrack* t, bool master)
+    // (293) an audio track's or a folder bus's own fader / meter / output
+    static te::VolumeAndPanPlugin* volumeOf (te::Track& t)
+    {
+        if (auto at = dynamic_cast<te::AudioTrack*> (&t)) return at->getVolumePlugin();
+        if (auto ft = dynamic_cast<te::FolderTrack*> (&t)) return ft->getVolumePlugin();
+        return nullptr;
+    }
+    // a folder bus is given a level meter (at the end of its chain, like a track's) the first time it is shown:
+    // added to the project without an undo step, and only to a bus (a plain VCA folder would turn into a bus)
+    static te::LevelMeterPlugin* meterOf (te::Track& t)
+    {
+        if (auto at = dynamic_cast<te::AudioTrack*> (&t)) return at->getLevelMeterPlugin();
+        auto ft = dynamic_cast<te::FolderTrack*> (&t);
+        if (ft == nullptr) return nullptr;
+        for (auto p : ft->pluginList) if (auto lm = dynamic_cast<te::LevelMeterPlugin*> (p)) return lm;
+        if (! ft->isSubmixFolder()) return nullptr;
+        ft->pluginList.state.appendChild (te::LevelMeterPlugin::create(), nullptr);
+        for (auto p : ft->pluginList) if (auto lm = dynamic_cast<te::LevelMeterPlugin*> (p)) return lm;
+        return nullptr;
+    }
+    static te::TrackOutput* outputOf (te::Track& t)
+    {
+        if (auto at = dynamic_cast<te::AudioTrack*> (&t)) return &at->getOutput();
+        if (auto ft = dynamic_cast<te::FolderTrack*> (&t)) return ft->getOutput();
+        return nullptr;
+    }
+
+    void setTrack (te::Track* t, bool master)
     {
         if (watched.isValid()) watched.removeListener (this);
         // the meter may point into something already gone (a deleted track's level meter plugin, a playback
@@ -436,19 +467,26 @@ public:
         else if (currentTrack != nullptr)
         {
             watched = currentTrack->state;
-            if (auto vp = currentTrack->getVolumePlugin())
+            if (auto vp = volumeOf (*currentTrack))
                 bindVolume (*vp);
-            if (auto lm = currentTrack->getLevelMeterPlugin())
+            if (auto lm = meterOf (*currentTrack))
                 meter.attach (&lm->measurer);
         }
 
         if (watched.isValid()) watched.addListener (this);
         if (style == Style::side) { refreshInputs(); updateEnvButton(); trkPhaseB.setToggleState (volume && volume->polarity.get(), dontSendNotification); }
-        if (style == Style::mixer) refreshConsole();
+        if (style == Style::mixer)
+        {
+            // (293) a folder bus: no input, no record / input monitoring (its tracks have them)
+            const bool bus = isFolderBus();
+            for (auto* c : std::initializer_list<Component*> { &inputBox, &recB, &inB }) c->setVisible (! bus);
+            refreshConsole();
+        }
         triggerAsyncUpdate();
     }
 
-    te::AudioTrack* getTrack() const   { return currentTrack.get(); }
+    te::Track* getTrack() const        { return currentTrack.get(); }
+    bool isFolderBus() const           { return folderBus() != nullptr; }
     void flushUpdates()                { handleUpdateNowIfNeeded(); }
     static inline int layoutCount = 0;   // (self-test: how often strips lay out)
     bool showsMaster() const           { return isMaster; }
@@ -923,11 +961,11 @@ public:
         }
         else
         {
-            auto idx = te::getAudioTracks (project.getEdit()).indexOf (currentTrack.get()) + 1;
+            auto idx = te::getAudioTracks (project.getEdit()).indexOf (audioTrack()) + 1;     // (a folder bus: 0, no number)
             auto rr = bottomBox.reduced (4, 0);
             g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
             g.setColour (c.text2);
-            g.drawText (String (idx), rr.removeFromLeft (16), Justification::centredLeft);
+            if (idx > 0) g.drawText (String (idx), rr.removeFromLeft (16), Justification::centredLeft);
             g.setColour (c.text);
             g.drawText (currentTrack->getName(), rr, Justification::centredLeft, true);
         }
@@ -1258,7 +1296,7 @@ private:
 public:
     bool inspectorStrip = false;      // the strip under the track inspector (not the mixer): quieter, auto + group on one row
 private:
-    te::AudioTrack::Ptr currentTrack;
+    te::Track::Ptr currentTrack;      // an audio track, or a folder bus (293: the mixer's folder buses are full strips)
     bool isMaster = false, selected = false;
     ValueTree watched;
 
@@ -1746,7 +1784,9 @@ private:
     float dragStartDb = 0;
     te::VolumeAndPanPlugin::Ptr volume;
 
-    te::AudioTrack* track() const { return currentTrack.get(); }
+    te::Track* track() const { return currentTrack.get(); }
+    te::AudioTrack* audioTrack() const { return dynamic_cast<te::AudioTrack*> (currentTrack.get()); }
+    te::FolderTrack* folderBus() const { return dynamic_cast<te::FolderTrack*> (currentTrack.get()); }
 
     // classic empty slot: recessed, clearly clickable, number on the left, "+" on hover
     void paintEmptySlot (Graphics& g, Rectangle<int> area, const String& label, bool hover)
@@ -1820,15 +1860,24 @@ private:
             auto grp = Groups::groupOf (*t);
             groupBox.setColour (ComboBox::textColourId, grp > 0 ? Groups::colour (grp) : Colours::white.withAlpha (0.62f));
         }
-        auto dest = t->getOutput().getDestinationTrack();
-        outB.setButtonText (dest != nullptr ? dest->getName() : String ("Master"));
+        if (auto ft = folderBus())        // a folder bus goes to the folder it is in, or the master
+        {
+            auto* parent = ft->getParentFolderTrack();
+            outB.setButtonText (parent != nullptr ? parent->getName() : String ("Master"));
+            outB.setTooltip ("Output: a folder bus goes to the folder it is in, or the master");
+        }
+        else
+        {
+            auto dest = audioTrack()->getOutput().getDestinationTrack();
+            outB.setButtonText (dest != nullptr ? dest->getName() : String ("Master"));
+        }
         auto cm = t->state.getProperty ("maxComment").toString();
         if (cm != commentEd.getText()) commentEd.setText (cm, false);
     }
 
     void showOutputMenu()
     {
-        auto t = track(); if (t == nullptr) return;
+        auto t = audioTrack(); if (t == nullptr) return;      // (a folder bus: fixed - into its folder or the master)
         te::AudioTrack::Ptr keep (t);
         PopupMenu m;
         auto* cur = t->getOutput().getDestinationTrack();
@@ -2402,9 +2451,10 @@ private:
     static bool isPreFader (te::AuxSendPlugin& send)
     {
         auto* list = send.getOwnerList();
-        auto* t = dynamic_cast<te::AudioTrack*> (send.getOwnerTrack());
-        if (list == nullptr || t == nullptr || t->getVolumePlugin() == nullptr) return false;
-        return list->indexOf (&send) < list->indexOf (t->getVolumePlugin());
+        auto* t = send.getOwnerTrack();
+        auto* vp = t != nullptr ? volumeOf (*t) : nullptr;
+        if (list == nullptr || vp == nullptr) return false;
+        return list->indexOf (&send) < list->indexOf (vp);
     }
 
     void showSendMenu (te::AuxSendPlugin* send)
@@ -2422,10 +2472,10 @@ private:
     void moveSend (te::Plugin::Ptr send, bool pre)
     {
         auto t = track();
-        if (t == nullptr || t->getVolumePlugin() == nullptr) return;
+        if (t == nullptr || volumeOf (*t) == nullptr) return;
         auto& list = t->pluginList;
         send->removeFromParent();
-        auto volIdx = list.indexOf (t->getVolumePlugin());
+        auto volIdx = list.indexOf (volumeOf (*t));
         list.insertPlugin (send, pre ? volIdx : volIdx + 1, nullptr);
         triggerAsyncUpdate();
     }
@@ -2502,7 +2552,7 @@ private:
             if (auto s = dynamic_cast<te::AuxSendPlugin*> (edit.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
             {
                 s->busNumber = bus;
-                auto idx = t->pluginList.indexOf (t->getVolumePlugin());
+                auto idx = t->pluginList.indexOf (volumeOf (*t));
                 t->pluginList.insertPlugin (*s, idx < 0 ? -1 : idx + 1, nullptr);   // post-fader by default
                 s->setGainDb (-12.0f);
             }

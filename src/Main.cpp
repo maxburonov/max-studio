@@ -2709,6 +2709,41 @@ public:
                     std::cout << "MATCHREF failed=" << failed << std::endl;
                     if (auto* w = matchPanel->findParentComponentOfClass<DocumentWindow>()) delete w;
                 }); });
+                // (293) a folder bus in the mixer is a full strip: meter, inserts, sends, fader; the meter does not change the sound
+                if (shot.contains ("busstrip")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this] {
+                    static bool ran = false; if (ran) return; ran = true;
+                    auto& e = project.getEdit();
+                    auto failed = std::make_shared<int> (0);
+                    auto check = [failed] (bool ok, const String& what) { std::cout << "BUSSTRIP " << (ok ? "ok " : "FAILED ") << what << std::endl; if (! ok) ++*failed; };
+                    auto folder = e.insertNewFolderTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr, true);
+                    folder->setName ("DRUMS");
+                    auto* ft = dynamic_cast<te::FolderTrack*> (folder.get());
+                    for (auto* n : { "Kick", "Hats" }) { auto t = e.insertNewAudioTrack (te::TrackInsertPoint (folder.get(), nullptr), nullptr); t->setName (n); }
+                    e.getUndoManager().beginNewTransaction ("busstrip test");
+                    const int undoBefore = e.getUndoManager().getNumActionsInCurrentTransaction();
+                    if (! mixerVisible) toggleMixer();
+                    Timer::callAfterDelay (1200, [this, ft, failed, check, undoBefore]
+                    {
+                        auto& e = project.getEdit();
+                        ChannelStrip* strip = nullptr;
+                        std::function<void (Component&)> find = [&] (Component& c) { if (auto* s = dynamic_cast<ChannelStrip*> (&c); s != nullptr && s->getTrack() == ft) strip = s; for (auto* ch : c.getChildren()) find (*ch); };
+                        find (mixer);
+                        check (strip != nullptr, "the folder bus has a channel strip in the mixer");
+                        int meters = 0; for (auto p : ft->pluginList) if (dynamic_cast<te::LevelMeterPlugin*> (p) != nullptr) ++meters;
+                        check (meters == 1, "the bus has one level meter (" + String (meters) + ")");
+                        check (ft->isSubmixFolder(), "still a bus");
+                        check (ft->getVolumePlugin() != nullptr && ft->pluginList.indexOf (ft->getVolumePlugin()) < ft->pluginList.size() - 1, "the meter is after the bus fader");
+                        check (e.getUndoManager().getNumActionsInCurrentTransaction() == undoBefore, "adding the meter made no undo step (" + String (undoBefore) + " -> " + String (e.getUndoManager().getNumActionsInCurrentTransaction()) + ")");
+                        if (strip != nullptr)
+                        {
+                            check (strip->isFolderBus(), "the strip knows it is a folder bus");
+                            for (auto* c : strip->getChildren())
+                                if (auto* cb = dynamic_cast<ComboBox*> (c); cb != nullptr && cb->getTooltip() == "Input") check (! cb->isVisible(), "no input box on a bus");
+                        }
+                        LevelMeter::debugDb = -8.0f;          // (the server has no audio device: the meters are made to move for the picture)
+                        Timer::callAfterDelay (1500, [failed] { std::cout << "BUSSTRIP failed=" << *failed << std::endl; });
+                    });
+                }); });
                 if (shot.contains ("folderlevel")) Timer::callAfterDelay (1500, [this] { MessageManager::callAsync ([this] {
                     static bool ran = false; if (ran) return; ran = true;
                     auto& e = project.getEdit();

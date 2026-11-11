@@ -682,6 +682,8 @@
 - [x] mixer open: what it covers (arrange / rack, inspector column) hidden - playing + meters: paint() 369 -> 74 ms/s, main thread 30.5 -> 15.6 %, late ticks 19 -> 0
 - [x] channel strips draw only the part being repainted (meters / read-outs); Smart Inspector repaints on change; hidden RegionInspectors idle; LCD position cell only; CPU meter on change; input box refilled on change; loudness integrated / LRA incremental (3.2 -> 0.22 ms an update after 60 min); KK keyboard looked for on MIDI device changes
 - [x] perf.log: stops named (drawing the main window, strip / header / inspector / main / plug-in window timers, rebuilds, idle-track check); OPEN line split (reading + plug-ins | closing the old project | playback graph | views)
+- [x] 293: mixer folder bus = a full strip (meter, inserts, sends, pan, M/S, group, auto, comments)
+- [ ] 294: stops still there (perf.log 09:56): PAINT / STACK / plug-in load lines added - a new perf.log from the Mac, then fix what they name
 - [ ] 292: GPU drawing - not now (OpenGL crashed 2026-11-05); decide after the new perf.log
 - [ ] on the Mac: a new perf.log with this build (playing, mixer open and closed, a plug-in window open) - what the named stops say
 - [ ] proposals (visible / need the user): playhead at most 60 frames a second on a 120 Hz display; audio threads default = performance cores; EQ spectral-band weights made off the audio thread
