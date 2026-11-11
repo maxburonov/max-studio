@@ -1138,9 +1138,18 @@ inline int measure (const File& jobFile)
                 case Setting::kPreset: f = String (s.program + 1).paddedLeft ('0', 3) + " " + s.label; break;
                 case Setting::kPresetFile: f = String (s.program + 1).paddedLeft ('0', 3) + " " + s.label; break;
                 case Setting::kModule: f = s.label; break;
+                case Setting::kCombo:
+                {
+                    // the folder says every control the combination sets: "FG456, 15ips, A827, High, in +5.40"
+                    StringArray parts;
+                    for (auto& [pi, v] : s.set) if (auto* q = paramAt (*inst, pi)) parts.add (q->getText (v, 64).trim().upToFirstOccurrenceOf (" (", false, false).substring (0, 12));
+                    f = parts.joinIntoString (", ");
+                    break;
+                }
             }
             if (c.mixMode == 1 && s.kind != Setting::kPreset && s.kind != Setting::kPresetFile && s.kind != Setting::kModule) f = "asis " + f;
             if (s.kind == Setting::kModule) f = "modules/" + safeName (f.upToFirstOccurrenceOf ("/", false, false)) + "/" + safeName (f.fromFirstOccurrenceOf ("/", false, false));
+            else if (s.kind == Setting::kCombo) f = "combinations/" + safeName (f);
             else f = safeName (f);
             String unique = f; int k = 2;
             while (used.contains (unique)) unique = f + "_(" + String (k++) + ")";
@@ -1334,7 +1343,7 @@ inline int measure (const File& jobFile)
         {
             if (c.mixMode == 0) makeFullyWet (*cur, notes); else notes.add ("dry / wet as the plugin has it (asis)");
             for (auto& [pi, v] : s.set)
-                if (auto* prm = paramAt (*cur, pi)) { prm->setValueNotifyingHost (v); notes.add ("set " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " (driven)"); }
+                if (auto* prm = paramAt (*cur, pi)) { prm->setValueNotifyingHost (v); notes.add ("set " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + (s.kind == Setting::kCombo ? "" : " (driven)")); }
             if (auto* prm = paramAt (*cur, s.param))
             {
                 prm->setValueNotifyingHost (s.value);

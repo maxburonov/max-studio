@@ -323,6 +323,9 @@ public:
         auto& pairs = every.addChip ("+ pairs for dynamics");
         pairs.setToggleState (collect.dynPairs, dontSendNotification);
         pairs.onClick = [this, &pairs] { collect.dynPairs = pairs.getToggleState(); changed(); };
+        auto& combos = every.addChip ("+ switch combinations");
+        combos.setToggleState (collect.combos, dontSendNotification);
+        combos.onClick = [this, &combos] { collect.combos = combos.getToggleState(); changed(); };
         presetCard = &card (col::magenta, "Presets", "Every factory preset: all parameter values (shown text and 0..1), the plugin's state, a picture of its panel, and a render. "
                                           "Also the maker's preset files from disk (.vstpreset, .epf, .preset, .fxp, .aupreset ...): copied, and each rendered with its values.", collect.presets);
         auto sub = [this] (Card& k, const String& t, bool& flag)

@@ -7,7 +7,7 @@ namespace lab
 {
 using namespace juce;
 
-inline String appVersion() { return "1.4.1"; }
+inline String appVersion() { return "1.5"; }
 
 //==============================================================================
 // what to collect (the cards and the three selectors of the window)
@@ -17,6 +17,7 @@ struct Collect
          presets = true, panel = true, checks = true;
     int  knobSteps = 9;          // positions of a knob across its range (5, 9 or 17)
     bool dynPairs = true;        // dynamics: attack / release / ratio / knee also measured with the threshold driven
+    bool combos = true;          // (1.5) every combination of the switches, each at the default and the driven levels
     bool pValues = true, pState = true, pPanel = true, pRender = true, pFiles = true;
     int  runMode = 0;            // 0 auto (DSP-card plugins in real time), 1 always offline, 2 always real time
     int  mixMode = 0;            // 0 fully wet when the plugin has a mix control, 1 as the plugin has it
@@ -25,7 +26,7 @@ struct Collect
     String materialDir;          // vocal / drums / bass / mix WAVs (the null tests)
 
     #define MAXLAB_BOOLS X(levels) X(sweep) X(attRel) X(harmonics) X(material) X(everyParam) X(presets) X(panel) X(checks) \
-                         X(dynPairs) X(pValues) X(pState) X(pPanel) X(pRender) X(pFiles)
+                         X(dynPairs) X(combos) X(pValues) X(pState) X(pPanel) X(pRender) X(pFiles)
     std::unique_ptr<XmlElement> toXml() const
     {
         auto x = std::make_unique<XmlElement> ("collect");
@@ -133,7 +134,7 @@ inline bool isTimingControl (const String& name)
 // one setting the plugin is measured at
 struct Setting
 {
-    enum Kind { kPlain, kDriven, kParam, kPreset, kAgain, kRate, kPresetFile, kModule };
+    enum Kind { kPlain, kDriven, kParam, kPreset, kAgain, kRate, kPresetFile, kModule, kCombo };
     Kind kind = kPlain;
     String label;                                  // "default", "driven hard", the parameter's name, the preset's name
     int param = -1; float value = 0;               // param: the stepped control and its 0..1 value
@@ -187,6 +188,35 @@ inline std::vector<Setting> plan (const PluginInfo& info, const Collect& c, bool
                     out.push_back (s);
                 }
         }
+    // (1.5, user 2026-11-11 15:15) every combination of the switches (a tape machine: tape x speed x machine x bias),
+    // each at the default level and with the drive control at its driven positions - one control at a time does not
+    // show how they act together. At most 96 combinations (a plugin with more switches: left out, said in the report).
+    if (c.everyParam && c.combos)
+    {
+        std::vector<const ParamInfo*> sw;
+        for (auto& p : info.params) if (p.automatable && ! notSound (p.name) && isSwitch (p) && p.steps <= 8) sw.push_back (&p);
+        int total = 1;
+        for (auto* p : sw) total *= p->steps;
+        if (sw.size() >= 2 && total <= 96)
+        {
+            std::vector<std::vector<std::pair<int, float>>> levels { {} };
+            if (! drv.empty())
+            {
+                std::vector<std::pair<int, float>> mid, hard;
+                for (auto& d : drv) { mid.push_back ({ d.index, d.mid }); hard.push_back ({ d.index, d.hard }); }
+                levels.push_back (mid); levels.push_back (hard);
+            }
+            for (int k = 0; k < total; ++k)
+                for (auto& lv : levels)
+                {
+                    auto s = Setting::make (Setting::kCombo, "combination");
+                    int r = k;
+                    for (auto* p : sw) { const int step = r % p->steps; r /= p->steps; s.set.push_back ({ p->index, (float) step / (float) (p->steps - 1) }); }
+                    for (auto& v : lv) s.set.push_back (v);
+                    out.push_back (s);
+                }
+        }
+    }
     if (c.presets && c.pRender)
         for (int i = 0; i < info.programs; ++i)
         {
