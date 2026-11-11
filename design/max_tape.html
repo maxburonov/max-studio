@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #07070a; font-family: Inter, "Helvetica Neue", Arial, sans-serif; color: #ececf2; padding: 34px; width: 1000px; }
+  h1 { font-size: 20px; font-weight: 800; } .sub { font-size: 12.5px; color: #8b8b98; margin: 4px 0 22px; line-height: 1.5; max-width: 930px; }
+  .note { background: #fff; color: #141418; border-radius: 10px; padding: 10px 12px; font-size: 11.5px; line-height: 1.45; font-weight: 600; margin-top: 12px; width: 930px; }
+  .note b { color: #e0249f; }
+  .win { border-radius: 16px; overflow: hidden; background: linear-gradient(#101017, #0c0c12); box-shadow: 0 34px 80px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.07); width: 930px; }
+</style></head>
+<body>
+<h1>Max Tape - tape machine (mockup)</h1>
+<div class="sub">In the plug-in family's look (dark, violet-to-cyan rings, segmented bars, the sound made visible). One display: two VU meters with the warm backlight, and beside them what the tape does to the sound now - its frequency response (head bump, top end) and its harmonics. The controls are the ones measured on the reference, 1:1, plus three of ours. Our own drawing, our own names.</div>
+<div class="win"><svg id="T" width="930" height="640" viewBox="0 0 930 640"></svg></div>
+<div class="note"><b>1</b> The display: IN / OUT VU meters (warm backlight), the response curve for the chosen tape, speed, machine and bias (the bump and the top end move with them; the dotted line = at low level, the solid one = at the input's level now), and H2 / H3 bars with their dB. <b>2</b> TAPE, SPEED, MACHINE, BIAS as segmented bars - every combination measured. <b>3</b> INPUT big (it drives the tape: the ring turns orange-red past the knee), OUTPUT big; WOW / FLUTTER, HISS and MIX are ours (the reference has wow / flutter and hiss always on); IN / OUT meters at the right edge.</div>
+<script>
+const NS='http://www.w3.org/2000/svg';
+function E(p,n,a,t){ const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); if(t!==undefined) e.textContent=t; p.appendChild(e); return e; }
+function defs(s,W,H){ E(s,'defs',{}).innerHTML=`
+ <linearGradient id="${s.id}vc" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#7c4dff"/><stop offset="1" stop-color="#00c8ff"/></linearGradient>
+ <linearGradient id="${s.id}vch" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7c4dff"/><stop offset="1" stop-color="#00c8ff"/></linearGradient>
+ <radialGradient id="${s.id}knob" cx=".4" cy=".3" r=".9"><stop offset="0" stop-color="#2e2e3c"/><stop offset="1" stop-color="#15151d"/></radialGradient>
+ <filter id="${s.id}glow" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ <filter id="${s.id}soft" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><feGaussianBlur stdDeviation="3"/></filter>
+ <filter id="${s.id}sh" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><feGaussianBlur in="SourceAlpha" stdDeviation="6"/><feOffset dy="6"/><feComponentTransfer><feFuncA type="linear" slope=".55"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>`; }
+function header(s,W,name,sub,preset){
+  E(s,'rect',{x:0,y:0,width:W,height:48,fill:'#14141c'}); E(s,'line',{x1:0,y1:48,x2:W,y2:48,stroke:'#22222f'});
+  E(s,'circle',{cx:24,cy:24,r:11,fill:`url(#${s.id}vc)`,filter:`url(#${s.id}glow)`}); E(s,'text',{x:24,y:28,'text-anchor':'middle','font-size':11,fill:'#fff','font-weight':900},'⏻');
+  E(s,'text',{x:44,y:29,'font-size':14,'font-weight':900,fill:'#fff','letter-spacing':.4},name); E(s,'text',{x:44+name.length*10.6+6,y:29,'font-size':11,fill:'#8b8b98'},sub);
+  const px=W-370; E(s,'rect',{x:px,y:11,width:240,height:26,rx:8,fill:'#1b1b26',stroke:'#2a2a3a'}); E(s,'text',{x:px+12,y:28.5,'font-size':11.5,fill:'#e6e6ee'},'‹  '+preset); E(s,'text',{x:px+228,y:28.5,'text-anchor':'end','font-size':11.5,fill:'#8b8b98'},'▾  ›');
+  [['A',1],['B',0]].forEach(([t,on],i)=>{ E(s,'rect',{x:W-112+i*28,y:12,width:24,height:24,rx:7,fill:on?'#2c2c3e':'#1b1b26'}); E(s,'text',{x:W-100+i*28,y:28.5,'text-anchor':'middle','font-size':11,'font-weight':800,fill:on?'#fff':'#8b8b98'},t); });
+  E(s,'text',{x:W-38,y:29,'text-anchor':'middle','font-size':14,fill:'#8b8b98'},'↶'); E(s,'text',{x:W-18,y:29,'text-anchor':'middle','font-size':14,fill:'#8b8b98'},'↷'); }
+function card(s,x,y,w,h,title){ E(s,'rect',{x,y,width:w,height:h,rx:12,fill:'#13131b',stroke:'#1f1f2c'}); if(title) E(s,'text',{x:x+14,y:y+20,'font-size':9.5,'letter-spacing':1.8,'font-weight':800,fill:'#6f6f80'},title); }
+function ringKnob(s,cx,cy,R,f,value,label,w){ const a0=-135,a1=135, A=t=>(a0+(a1-a0)*t)*Math.PI/180; w=w||9;
+  const arc=(t0,t1)=>{ const p0=A(t0),p1=A(t1), L=(t1-t0)*270>180?1:0; return `M ${cx+R*Math.sin(p0)} ${cy-R*Math.cos(p0)} A ${R} ${R} 0 ${L} 1 ${cx+R*Math.sin(p1)} ${cy-R*Math.cos(p1)}`; };
+  E(s,'path',{d:arc(0,1),fill:'none',stroke:'#232332','stroke-width':w,'stroke-linecap':'round'});
+  if(f>0.003){ E(s,'path',{d:arc(0,f),fill:'none',stroke:`url(#${s.id}vc)`,'stroke-width':w+6,'stroke-linecap':'round',filter:`url(#${s.id}soft)`,opacity:.55}); E(s,'path',{d:arc(0,f),fill:'none',stroke:`url(#${s.id}vc)`,'stroke-width':w,'stroke-linecap':'round'}); }
+  const g=E(s,'g',{filter:`url(#${s.id}sh)`}); E(g,'circle',{cx,cy,r:R-w-5,fill:`url(#${s.id}knob)`,stroke:'#2c2c3c'});
+  const p=A(f); E(s,'circle',{cx:cx+R*Math.sin(p),cy:cy-R*Math.cos(p),r:w/2+2.5,fill:'#fff'});
+  E(s,'text',{x:cx,y:cy+R*0.16,'text-anchor':'middle','font-size':R*0.42,'font-weight':800,fill:'#fff'},value);
+  E(s,'text',{x:cx,y:cy+R+22,'text-anchor':'middle','font-size':9.5,'letter-spacing':1.8,'font-weight':800,fill:'#8b8b98'},label); }
+function miniKnob(s,cx,cy,f,value,label,col){ const R=17,a0=-135,a1=135,A=t=>(a0+(a1-a0)*t)*Math.PI/180;
+  const arc=(t0,t1)=>{ const p0=A(t0),p1=A(t1),L=(t1-t0)*270>180?1:0; return `M ${cx+R*Math.sin(p0)} ${cy-R*Math.cos(p0)} A ${R} ${R} 0 ${L} 1 ${cx+R*Math.sin(p1)} ${cy-R*Math.cos(p1)}`; };
+  E(s,'path',{d:arc(0,1),fill:'none',stroke:'#232332','stroke-width':4.5,'stroke-linecap':'round'}); if(f>0.003) E(s,'path',{d:arc(0,f),fill:'none',stroke:col,'stroke-width':4.5,'stroke-linecap':'round'});
+  E(s,'text',{x:cx,y:cy+4,'text-anchor':'middle','font-size':10,'font-weight':800,fill:'#fff'},value); E(s,'text',{x:cx,y:cy+34,'text-anchor':'middle','font-size':8.5,'letter-spacing':1.4,'font-weight':800,fill:'#8b8b98'},label); }
+function seg(s,x,y,list,on,cols,w,label){ if(label) E(s,'text',{x,y:y-8,'font-size':9,'letter-spacing':1.6,'font-weight':800,fill:'#6f6f80'},label);
+  const n=list.length, iw=w/n; E(s,'rect',{x,y,width:w,height:30,rx:9,fill:'#1b1b26',stroke:'#242434'});
+  list.forEach((t,i)=>{ const c=cols?cols[i]:'#7c4dff'; if(i===on){ E(s,'rect',{x:x+i*iw+3,y:y+3,width:iw-6,height:24,rx:7,fill:c,filter:`url(#${s.id}soft)`,opacity:.55}); E(s,'rect',{x:x+i*iw+3,y:y+3,width:iw-6,height:24,rx:7,fill:c}); }
+    E(s,'text',{x:x+i*iw+iw/2,y:y+19.5,'text-anchor':'middle','font-size':10.5,'font-weight':800,'letter-spacing':.6,fill:i===on?'#fff':(cols?c:'#9696a5'),opacity:i===on?1:.85},t); }); }
+function vmeter(s,x,y,h,lv,label){ E(s,'rect',{x,y,width:8,height:h,rx:4,fill:'#1b1b26'}); const gy=y+h*(1-lv);
+  E(s,'defs',{}).innerHTML=`<linearGradient id="${s.id}mtr${x}" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#00c853"/><stop offset=".72" stop-color="#00c8ff"/><stop offset=".9" stop-color="#e0249f"/></linearGradient>`;
+  E(s,'rect',{x,y:gy,width:8,height:y+h-gy,rx:4,fill:`url(#${s.id}mtr${x})`}); E(s,'text',{x:x+4,y:y+h+16,'text-anchor':'middle','font-size':8.5,'font-weight':800,fill:'#8b8b98'},label); }
+
+{ const s=document.getElementById('T'), W=930, H=640; defs(s,W,H); header(s,W,'MAX TAPE','tape machine','Warm 30 ips');
+  vmeter(s,878,72,540,0.66,'IN'); vmeter(s,896,72,540,0.70,'OUT');
+  // ---- display
+  card(s,24,64,840,270,'');
+  // two VU meters (warm backlit faces)
+  E(s,'defs',{}).innerHTML=`<radialGradient id="vuface" cx=".5" cy=".85" r=".95"><stop offset="0" stop-color="#ffd9a3"/><stop offset=".55" stop-color="#f2b36a"/><stop offset="1" stop-color="#7a4a1d"/></radialGradient>
+   <linearGradient id="hump" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7c4dff" stop-opacity=".45"/><stop offset="1" stop-color="#7c4dff" stop-opacity="0"/></linearGradient>`;
+  [[40,'IN',-3],[200,'OUT',-1.5]].forEach(([x,lab,vu])=>{
+    E(s,'rect',{x,y:84,width:148,height:118,rx:10,fill:'#0b0b10',stroke:'#2a2a38'});
+    E(s,'rect',{x:x+8,y:92,width:132,height:86,rx:6,fill:'url(#vuface)'});
+    const cx=x+74, cy=196, R=78;
+    for(let i=0;i<=10;i++){ const a=(-50+i*10)*Math.PI/180, r1=R-6, r2=R-(i%5===0?16:11);
+      E(s,'line',{x1:cx+r1*Math.sin(a),y1:cy-r1*Math.cos(a),x2:cx+r2*Math.sin(a),y2:cy-r2*Math.cos(a),stroke:i>=7?'#c2185b':'#2a1a0c','stroke-width':1.4}); }
+    E(s,'path',{d:`M ${cx+(R-6)*Math.sin(20*Math.PI/180)} ${cy-(R-6)*Math.cos(20*Math.PI/180)} A ${R-6} ${R-6} 0 0 1 ${cx+(R-6)*Math.sin(50*Math.PI/180)} ${cy-(R-6)*Math.cos(50*Math.PI/180)}`,fill:'none',stroke:'#c2185b','stroke-width':3});
+    [['-20',-50],['-10',-30],['-5',-10],['0',20],['+3',50]].forEach(([t,a])=>{ const r=R-25, ar=a*Math.PI/180; E(s,'text',{x:cx+r*Math.sin(ar),y:cy-r*Math.cos(ar)+3,'text-anchor':'middle','font-size':8,'font-weight':800,fill:'#3a2410'},t); });
+    E(s,'text',{x:cx,y:166,'text-anchor':'middle','font-size':9,'font-weight':900,'letter-spacing':2,fill:'#3a2410'},'VU');
+    const na=(vu*9)*Math.PI/180; E(s,'line',{x1:cx,y1:cy,x2:cx+(R-8)*Math.sin(na),y2:cy-(R-8)*Math.cos(na),stroke:'#1a1008','stroke-width':1.6});
+    E(s,'rect',{x:x+8,y:178,width:132,height:18,fill:'#0b0b10'}); E(s,'text',{x:cx,y:191,'text-anchor':'middle','font-size':9,'letter-spacing':1.8,'font-weight':800,fill:'#8b8b98'},lab);
+  });
+  // tape reels as a quiet strip under the meters
+  E(s,'text',{x:40,y:228,'font-size':9,'letter-spacing':1.6,'font-weight':800,fill:'#6f6f80'},'TAPE PATH');
+  [[90,262],[290,262]].forEach(([cx,cy])=>{ E(s,'circle',{cx,cy,r:26,fill:'none',stroke:'#2a2a3a','stroke-width':10}); E(s,'circle',{cx,cy,r:26,fill:'none',stroke:'url(#Tvc)','stroke-width':2,'stroke-dasharray':'6 7'}); E(s,'circle',{cx,cy,r:6,fill:'#2a2a3a'}); });
+  E(s,'path',{d:'M 90 288 L 150 300 L 230 300 L 290 288',fill:'none',stroke:'#3a3a4e','stroke-width':2.5}); E(s,'rect',{x:178,y:292,width:24,height:14,rx:3,fill:'#1f1f2c',stroke:'url(#Tvc)'});
+  E(s,'text',{x:190,y:322,'text-anchor':'middle','font-size':8.5,'font-weight':800,'letter-spacing':1.2,fill:'#6f6f80'},'WOW ±0.016 %');
+  // response curve
+  const X0=380,X1=700,Y0=86,Y1=300; E(s,'text',{x:X0,y:Y0+6,'font-size':9.5,'letter-spacing':1.8,'font-weight':800,fill:'#6f6f80'},'RESPONSE');
+  const lx=f=>X0+(X1-X0)*Math.log10(f/20)/3, ly=db=>Y0+110-db*16;
+  [[-4],[0],[4]].forEach(([db])=>{ E(s,'line',{x1:X0,x2:X1,y1:ly(db),y2:ly(db),stroke:db?'#1d1d2a':'#2a2a3a'}); E(s,'text',{x:X0-6,y:ly(db)+3,'text-anchor':'end','font-size':8,fill:'#5e5e70','font-weight':700},(db>0?'+':'')+db); });
+  [50,100,1000,10000].forEach(f=>{ E(s,'line',{x1:lx(f),x2:lx(f),y1:Y0+16,y2:Y1-14,stroke:'#1a1a26'}); E(s,'text',{x:lx(f),y:Y1-2,'text-anchor':'middle','font-size':8,fill:'#5e5e70','font-weight':700},f>=1000?f/1000+'k':f); });
+  const resp=(f,hf)=>{ const L=Math.log10(f); return 1.4+2.4*Math.exp(-Math.pow((L-1.7)/0.13,2))-1.6*Math.exp(-Math.pow((L-1.92)/0.1,2))+1.3*Math.exp(-Math.pow((L-1.5)/0.2,2))-1.1*Math.exp(-Math.pow((L-3.9)/0.12,2))+(hf)*Math.max(0,L-3.95)*3.2; };
+  let d1='',d2='',area=`M ${lx(20)} ${ly(0)}`;
+  for(let i=0;i<=200;i++){ const f=20*Math.pow(1000,i/200); const a=resp(f,0.9), b=resp(f,0.25)-0.05*(i/200);
+    d1+=(i?' L ':'M ')+lx(f)+' '+ly(a); d2+=(i?' L ':'M ')+lx(f)+' '+ly(b); if(f<160) area+=` L ${lx(f)} ${ly(b)}`; }
+  area+=` L ${lx(160)} ${ly(0)} Z`; E(s,'path',{d:area,fill:'url(#hump)'});
+  E(s,'path',{d:d1,fill:'none',stroke:'#6f6f80','stroke-width':1.5,'stroke-dasharray':'3 4'});
+  E(s,'path',{d:d2,fill:'none',stroke:'url(#Tvch)','stroke-width':6,opacity:.35,filter:'url(#Tsoft)'}); E(s,'path',{d:d2,fill:'none',stroke:'url(#Tvch)','stroke-width':2.4});
+  E(s,'rect',{x:lx(52)-30,y:ly(3.9)-26,width:60,height:18,rx:9,fill:'#1b1b26',stroke:'#7c4dff'}); E(s,'text',{x:lx(52),y:ly(3.9)-13,'text-anchor':'middle','font-size':9,'font-weight':800,fill:'#fff'},'bump +3.7');
+  E(s,'rect',{x:lx(14000)-48,y:ly(1.6)-30,width:96,height:18,rx:9,fill:'#1b1b26',stroke:'#00c8ff'}); E(s,'text',{x:lx(14000),y:ly(1.6)-17,'text-anchor':'middle','font-size':9,'font-weight':800,fill:'#fff'},'8k −1.2 · 16k +0.8');
+  // harmonics
+  const HX=724; E(s,'text',{x:HX,y:Y0+6,'font-size':9.5,'letter-spacing':1.8,'font-weight':800,fill:'#6f6f80'},'HARMONICS');
+  [['H2',-37,'#ff2d8a'],['H3',-28,'#ff5a1f'],['H4',-41,'#9b3dff'],['H5',-43,'#1f9bff']].forEach(([t,db,c],i)=>{ const x=HX+6+i*32, top=Y0+30, hgt=170, h=hgt*(1+db/60);
+    E(s,'rect',{x,y:top,width:18,height:hgt,rx:6,fill:'#1b1b26'}); E(s,'rect',{x,y:top+hgt-h,width:18,height:h,rx:6,fill:c,opacity:.9});
+    E(s,'text',{x:x+9,y:top+hgt+16,'text-anchor':'middle','font-size':9,'font-weight':800,fill:'#c9c9d2'},t); E(s,'text',{x:x+9,y:top+hgt-h-6,'text-anchor':'middle','font-size':8.5,'font-weight':800,fill:'#fff'},db); });
+  // ---- switches
+  card(s,24,346,840,104,'');
+  seg(s,40,376,['MODERN','VINTAGE'],0,null,180,'TAPE');
+  seg(s,240,376,['15 ips','30 ips'],1,null,160,'SPEED');
+  seg(s,420,376,['½″  2-TRACK','2″  16-TRACK'],0,null,230,'MACHINE');
+  seg(s,670,376,['LOW','NORMAL','HIGH'],1,['#1f9bff','#7c4dff','#ff2d8a'],180,'BIAS');
+  E(s,'text',{x:40,y:432,'font-size':10,fill:'#8b8b98','font-weight':600},'every combination measured on the reference, each at three input levels');
+  // ---- knobs
+  card(s,24,462,420,166,''); ringKnob(s,130,540,54,0.62,'+4.5','INPUT'); ringKnob(s,330,540,54,0.5,'0.0','OUTPUT');
+  E(s,'text',{x:230,y:484,'text-anchor':'middle','font-size':9,'font-weight':800,fill:'#ff5a1f'},'INPUT past the knee: −0.6 dB at 0 dBFS');
+  card(s,456,462,408,166,'OURS');
+  miniKnob(s,516,532,0.5,'100%','WOW / FLUTTER','#00c8ff'); miniKnob(s,610,532,1,'100%','MIX','#7c4dff');
+  seg(s,676,510,['AUTO','ON','OFF'],0,null,168,'HISS');
+  E(s,'text',{x:476,y:600,'font-size':9.5,fill:'#8b8b98','font-weight':600},'100 % = as measured;  AUTO = quiet when nothing plays');
+}
+</script></body></html>
