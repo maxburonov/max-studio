@@ -20,6 +20,6 @@ if [ -n "$FF" ]; then
   FIRLIN_LO=2 python3 firlin.py "$M" "fit/${m}_fir.json" "$FF"
   python3 -c "
 import numpy as np, glob, os, sys
-d = {os.path.basename(f)[len('fir_$M') + 1:-4]: np.load(f) for f in glob.glob('/tmp/fir_${M}_${FF}*.npy')}
+d = {os.path.basename(f)[len('fir_$M') + 1:-4]: np.load(f) for f in glob.glob('/tmp/fir_${M}_*${FF}*.npy')}
 np.savez_compressed('fit/${m}_firs.npz', **d); print(len(d), 'FIRs')"
 fi

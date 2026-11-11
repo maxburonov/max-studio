@@ -7,6 +7,7 @@ export LABP="/mnt/user-data/uploads/Plugin Lab/"
 for d in "$LABP/Virtual_Mix_Rack 2/Virtual_Mix_Rack/modules/$M"/*/; do
   s=$(basename "$d"); [ "$s" = default ] && continue
   [ -f "$d/voice.wav" ] || continue
+  grep -q "^$s |" "$OUT" 2>/dev/null && continue   # fitted already: a rerun only adds the missing settings
   r=$(python3 compopt.py "Virtual_Mix_Rack 2/Virtual_Mix_Rack/modules/$M/$s" 1 "$IT" "$START" 2>&1 | grep -E "^best|residual|rms error" | tr '\n' ' ')
   echo "$s | $r" >> "$OUT"
 done
