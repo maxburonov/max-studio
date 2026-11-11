@@ -7886,6 +7886,17 @@ public:
                                + String (dual.first, 2) + " / " + String (dual.second, 2));
                 }
 
+                // pre-fader metering: the track's meter moves before its fader and back
+                if (t != nullptr)
+                {
+                    auto order = [&] { auto& l = t->pluginList; return l.indexOf (t->getLevelMeterPlugin()) - l.indexOf (t->getVolumePlugin()); };
+                    const bool was = st.getBool ("meter.preFader");
+                    st.set ("meter.preFader", true);  project.placeMetersNow(); const int pre = order();
+                    st.set ("meter.preFader", false); project.placeMetersNow(); const int post = order();
+                    st.set ("meter.preFader", was);   project.placeMetersNow();
+                    check (pre == -1 && post == 1, "track meter before / after the fader: " + String (pre) + " / " + String (post) + " (meter index - fader index)");
+                }
+
                 // Track Manager: every audio / folder track listed; hide in the arrange / mixer, mute, a column for all
                 if (t != nullptr)
                 {

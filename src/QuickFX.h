@@ -520,6 +520,11 @@ private:
                     g.setColour (c.yellow); g.setFont (FontOptions (UI::fs (11.0f)));
                     g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x98\x85")), rects[i].reduced (8, 6), Justification::topRight);
                 }
+                else if (owner->search.getText().isEmpty())   // (302) recently used, not pinned
+                {
+                    g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
+                    g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x86\xba")), rects[i].reduced (8, 6), Justification::topRight);
+                }
             }
             if (owner->shown.isEmpty())
             {
@@ -593,6 +598,11 @@ private:
     bool sortAscending = Settings::get().getBoolValue ("slotSortAsc", true);
 
     StringArray favourites() const { return instruments ? Settings::quickInst() : Settings::quickFx(); }
+
+    // (302) the plug-ins used last (the list every insert already keeps, Settings::recentFx), shown after the pinned
+    // ones with an arrow, up to 8
+    StringArray recent() const { auto r = Settings::recentFx(); while (r.size() > 8) r.remove (r.size() - 1); return r; }
+    void remember (const PluginChoice& c) { Settings::pushRecentFx (c.id); }
     void setFavourites (const StringArray& a) const { if (instruments) Settings::setQuickInst (a); else Settings::setQuickFx (a); }
     Rectangle<int> tabFx, tabInst;
     void setTab (bool inst)
@@ -671,6 +681,7 @@ private:
             for (auto& id : favourites())
                 if (auto c = findChoice (id))
                     if (allowed (*c) && (words.isEmpty() || matches (*c, words))) shown.add (*c);
+            const int pinnedCount = shown.size();
             // the rows hold only what you pinned (Cmd+click or right-click > Pin); a search also finds every other
             // plugin / instrument (after the pinned ones)
             if (words.size() > 0)
@@ -688,6 +699,12 @@ private:
             }
             else if (sortMode == 1)
                 std::sort (shown.begin(), shown.end(), [] (auto& a, auto& b) { return a.name.compareNatural (b.name) < 0; });
+            // the recently used ones that are not pinned come after the pinned ones (with no search)
+            ignoreUnused (pinnedCount);
+            if (words.isEmpty())
+                for (auto& id : recent())
+                    if (! favourites().contains (id))
+                        if (auto c = findChoice (id)) if (allowed (*c)) shown.add (*c);
             grid.highlight = 0; navActive = false;
             grid.layoutButtons (jmax (100, viewport.getWidth() - 10));
         }
@@ -781,6 +798,7 @@ private:
     void insertChoice (const PluginChoice& choice, ModifierKeys mods)
     {
         if (mods.isCommandDown()) { togglePinned (choice); return; }
+        remember (choice);
         if (onChoose) { onChoose (choice); close(); return; }     // a custom target (e.g. Clip FX)
 
         auto& edit = project.getEdit();

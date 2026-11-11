@@ -138,6 +138,12 @@ namespace Prefs
             add (d);
         }
         {
+            auto d = toggle ("meter.preFader", "Mixing", "Meters", "Track meters before the fader",
+                             "Each track's meter shows what goes into its fader, not what comes out (the master is not changed)", false);
+            d.keywords = { "meter", "pre", "post", "fader", "metering" };
+            add (d);
+        }
+        {
             auto d = choice ("meter.fallTracks", "Mixing", "Meters", "Meter fall-off: tracks", "How fast the track level bars come down", MeterPrefs::fallChoices(), 5);
             d.keywords = { "meter", "decay", "release", "return", "ballistics" };
             d.apply = [] (const var& v) { MeterPrefs::trackFall = (int) v; };

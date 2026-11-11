@@ -77,6 +77,7 @@ setting that differs from its default, a Global / Project badge on project setti
 | General | Collect audio into the project folder | project.collect | Global | on | | MainComponent::collectOnSave -> collectMedia (copies into <project>/Audio) |
 | General | Key (new projects) | new.key | Global | Not set | 24 keys | Project::newProject (maxKey) |
 | Mixing | Peak hold | meter.peakHold | Global | 1.5 s | Off / 1 s / 1.5 s / 3 s / until clicked | every level meter |
+| Mixing | Track meters before the fader | meter.preFader | Global | off | on / off | each track's level meter just before its fader (Project IdleTracks::placeMeters) (302) |
 | Mixing | Meter fall-off: tracks | meter.fallTracks | Global | 72 dB/s | 6.3 / 11.8 (IEC I) / 20 / 30 / 50 / 72 / 120 dB/s | track meters (per second, any redraw rate) |
 | Mixing | Meter fall-off: master | meter.fallMaster | Global | 11.8 dB/s | same list | the master meter |
 | Mixing | New send taps | mix.sendTap | Global | Post-fader | Post-fader / Pre-fader / Pre-FX (dry) | where a new send is put in the chain |

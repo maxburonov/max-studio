@@ -1047,6 +1047,28 @@ private:
                 }
             }
             if (changed) { ++changes; edit.restartPlayback(); }
+            placeMeters();
+        }
+
+        // (302) Settings > Mixing > Meters > "Track meters before the fader": each track's meter sits just before its
+        // fader (shows what goes in, whatever the fader does) or just after it (what comes out, the default)
+        void placeMeters()
+        {
+            if (edit.isLoading() || edit.isRendering()) return;
+            const bool pre = Prefs::flag ("meter.preFader");
+            for (auto* t : te::getAudioTracks (edit))
+            {
+                auto& list = t->pluginList;
+                auto* vp = t->getVolumePlugin();
+                auto* lm = t->getLevelMeterPlugin();
+                if (vp == nullptr || lm == nullptr) continue;
+                const int vi = list.indexOf (vp), mi = list.indexOf (lm);
+                if (vi < 0 || mi < 0 || (pre ? mi == vi - 1 : mi == vi + 1)) continue;
+                te::Plugin::Ptr keep (lm);
+                lm->removeFromParent();
+                const int v2 = list.indexOf (vp);
+                list.insertPlugin (keep, pre ? v2 : v2 + 1, nullptr);
+            }
         }
 
         int sleeping() const { int n = 0; for (auto* t : te::getAudioTracks (edit)) if ((bool) t->state.getProperty (sleepID, false)) ++n; return n; }
@@ -1054,6 +1076,7 @@ private:
 public:
     int sleepingTracks() const { return idleTracks != nullptr ? idleTracks->sleeping() : -1; }
     int restingTracks() const  { return idleTracks != nullptr ? idleTracks->resting() : -1; }
+    void placeMetersNow()      { if (idleTracks != nullptr) idleTracks->placeMeters(); }
 
     // (302) before starting the transport. With the engine's silence gate nothing has to wake (Play is instant);
     // only tracks an older build saved while "resting" are brought back here.
