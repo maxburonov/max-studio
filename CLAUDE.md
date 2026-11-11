@@ -20,6 +20,8 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
   render, and how much of the reference's own effect is left). This applies to all our plugins (Glow, Comp, Verb, EQ ...).
 - The user builds on the Mac himself ("Build Max Studio.command"); say "build'ga tayyor" after a clang syntax check.
   The Mac build also writes "Max Studio <version>.zip" (app + install notes) for other Macs.
+- Version (user, 2026-11-11 23:21): raise the patch number by one with every change sent for a build -
+  0.1.1, 0.1.2, 0.1.3 ... (CMakeLists.txt `project(MaxStudio VERSION x.y.z)`), and say the new number.
 
 ## Max Pitch — not in the DAW any more (user, 2026-11-08 11:40)
 - Max Pitch was taken out of Max Studio completely: it will be made again from the start as a separate program, with
