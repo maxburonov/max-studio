@@ -293,6 +293,9 @@ public:
     /** Returns the proportion of the current buffer size spent processing this plugin. */
     double getCpuUsage() const noexcept     { return juce::jlimit (0.0, 1.0, timeToCpuScale * cpuUsageMs.load()); }
 
+    /** (Max Studio 302) silence gate state, written by the playback node: -1 never rests, 0 running, 1 resting. */
+    std::atomic<int> restState { -1 };
+
     //==============================================================================
     // Channel configuration & audio characteristics
 

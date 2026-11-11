@@ -57,6 +57,7 @@ PluginNode::PluginNode (std::unique_ptr<Node> inputNode,
                       || dynamic_cast<FreezePointPlugin*> (p) != nullptr || dynamic_cast<VCAPlugin*> (p) != nullptr
                       || dynamic_cast<TextPlugin*> (p) != nullptr;
     canGate = ! isRendering && ! routing && ! p->isSynth() && ! p->producesAudioWhenNoAudioInput();
+    if (! isRendering) p->restState = canGate ? 0 : -1;
 }
 
 bool PluginNode::processedOutputWasSilent (const choc::buffer::ChannelArrayView<float>& v) const
@@ -241,12 +242,14 @@ void PluginNode::process (ProcessContext& pc)
         if (! quietIn)
         {
             quietSamples = 0;
+            if (gated) plugin->restState = 0;
             gated = false;
         }
         else if (gated || noTail
                  || (quietSamples > 0       // an effect: at least one processed block came out quiet, then the hold time
                      && quietSamples >= (int64_t) (PluginSilenceGate::holdSeconds.load (std::memory_order_relaxed) * sampleRate)))
         {
+            if (! gated) plugin->restState = 1;
             gated = true;
             outputAudioView.getChannelRange ({ numInputChannelsToCopy, outputAudioView.getNumChannels() }).clear();
             outputBuffers.midi.clear();

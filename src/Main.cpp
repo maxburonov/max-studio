@@ -42,6 +42,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "UndoHistory.h"
 #include "SettingsWindow.h"
 #include "MatchReference.h"
+#include "PerformanceView.h"
 
 //==============================================================================
 namespace Cmd
@@ -59,6 +60,7 @@ namespace Cmd
         cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker, toggleFlex, exportMidi, saveTrackTemplate, findTrack, bounceInPlace, collectMedia, goEnd, rewindBar, forwardBar, prevMarker, nextMarker, cutSection, insertSilence, zoomSelection, unsoloAll, unmuteAll, selectFollowing, toggleGlobal,
         shortcutSheet, chordPads, scrollInPlay, autoFx,
         extendLeft, extendRight, extendUp, extendDown,       // (290) Shift + arrows: the selection grows / shrinks (Finder)
+        performanceWin,                                      // (302) Window > Performance
         lastCmd
     };
 }
@@ -1468,6 +1470,8 @@ public:
                 // delay and compressor), master at -60 dB; 6 s stopped, then 12 s playing; the audio callback load
                 // (device CPU meter) and the process CPU (all threads; % of one core and of all cores) - to stdout
                 // and perf.log ("AUDIOPERF ..."), then quit. AUDIOPERF_TRACKS changes the track count.
+                // (302) Window > Performance open (for a screenshot of it)
+                if (shot.contains ("perfwin")) Timer::callAfterDelay (2000, [this] { commands.invokeDirectly (Cmd::performanceWin, false); });
                 if (shot.contains ("audioperf")) Timer::callAfterDelay (1500, [this]
                 {
                     static bool ran = false;
@@ -7831,6 +7835,16 @@ public:
                                    + "; S-curve 1/4 " + String (s25, 3) + " 1/2 " + String (s50, 3) + " 3/4 " + String (s75, 3));
                         cv.clear (nullptr);
                     }
+                // Performance window: one row per audio track, the state of each, loads read
+                {
+                    PerformanceView pv (project);
+                    pv.refresh();
+                    int named = 0; for (auto& r : pv.rows) if (r.state.isNotEmpty()) ++named;
+                    const int n = te::getAudioTracks (e).size();
+                    check ((int) pv.rows.size() == n && named == n && pv.load >= 0.0,
+                           "Performance window: " + String ((int) pv.rows.size()) + " rows for " + String (n) + " tracks, load " + String (pv.load * 100.0, 1)
+                           + " %, " + String (pv.running) + " running, " + String (pv.resting) + " resting");
+                }
                 if (t != nullptr) e.deleteTrack (t.get());
             }
 
@@ -10392,6 +10406,7 @@ public:
             case Cmd::shortcutSheet:  info.setInfo ("Keyboard Shortcuts", {}, "Help", 0); info.addDefaultKeypress ('/', cmdK); break;
             case Cmd::scrollInPlay:   info.setInfo ("Scroll in Play (playhead in the middle)", "While playing, the playhead stays in the middle and the song glides under it", "View", 0); info.addDefaultKeypress ('f', ctrlX | ModifierKeys::shiftModifier); info.setTicked (arrange.view.scrollInPlay); break;
             case Cmd::chordPads:      info.setInfo (String (juce::CharPointer_UTF8 ("Chord Pads & Keyboard\xe2\x80\xa6")), {}, "Window", 0); info.addDefaultKeypress ('k', alt); break;
+            case Cmd::performanceWin: info.setInfo (String (juce::CharPointer_UTF8 ("Performance\xe2\x80\xa6")), "What the audio engine and each track cost now", "Window", 0); break;
             case Cmd::settings:       info.setInfo (String (juce::CharPointer_UTF8 ("Settings\xe2\x80\xa6")), {}, "Options", 0); info.addDefaultKeypress (',', cmdK); break;
             case Cmd::playStop:       info.setInfo ("Play / Stop", {}, "Transport", 0); info.addDefaultKeypress (K::spaceKey, 0); break;
             case Cmd::record:         info.setInfo ("Record", {}, "Transport", 0); info.addDefaultKeypress ('*', 0); break;
@@ -10589,6 +10604,7 @@ public:
             case Cmd::shortcutSheet:    showInWindow ("Keyboard Shortcuts", new ShortcutSheet (commands), this, true); break;
             case Cmd::scrollInPlay:     arrange.setScrollInPlay (! arrange.view.scrollInPlay); setStatus (arrange.view.scrollInPlay ? "Scroll in Play on" : "Scroll in Play off"); break;
             case Cmd::chordPads:        showInWindow ("Chord Pads", new ChordPad::Keyboard (project), this, true); break;
+            case Cmd::performanceWin:   showInWindow ("Performance", new PerformanceWindowContent (project), this, true); break;
             case Cmd::settings:         showInWindow ("Settings", new PrefsUI::SettingsWindow(), this, true); break;
             case Cmd::playStop:         top.togglePlay(); break;
             case Cmd::record:           top.startRecording(); break;
@@ -11336,7 +11352,7 @@ public:
                     break;
             case 7: add (Cmd::playStop); add (Cmd::record); add (Cmd::goStart); add (Cmd::goEnd); add (Cmd::rewindBar); add (Cmd::forwardBar); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::toggleLoop); add (Cmd::toggleClick); add (Cmd::tapTempo);
                     m.addSeparator(); add (Cmd::actionList); m.addItem (String (juce::CharPointer_UTF8 ("Key Shortcuts\xe2\x80\xa6")), [this] { showKeyEditor(); }); break;
-            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); break;
+            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); m.addSeparator(); add (Cmd::performanceWin); break;
             case 9: add (Cmd::toggleQuickHelp); add (Cmd::shortcutSheet); add (Cmd::about); break;
             default: break;
         }
