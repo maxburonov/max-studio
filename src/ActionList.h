@@ -185,6 +185,8 @@ public:
             }
         };
         importB.onClick = [this] { importKeyMap(); };
+        addAndMakeVisible (exportB);
+        exportB.onClick = [this] { exportKeyMap(); };
         resetB.onClick = [this]
         {
             commands.getKeyMappings()->resetToDefaultMappings();
@@ -223,7 +225,8 @@ public:
         removeB.setBounds (bottom.removeFromLeft (130)); bottom.removeFromLeft (6);
         customB.setBounds (bottom.removeFromLeft (150));
         resetB.setBounds (bottom.removeFromRight (120)); bottom.removeFromRight (6);
-        importB.setBounds (bottom.removeFromRight (150));
+        importB.setBounds (bottom.removeFromRight (150)); bottom.removeFromRight (6);
+        exportB.setBounds (bottom.removeFromRight (120));
     }
 
     bool keyPressed (const KeyPress& k) override
@@ -259,7 +262,8 @@ private:
     } arrowKeys;
     ListBox list;
     UI::FlatButton runB { "Run" }, addB { "Add shortcut" }, removeB { "Remove shortcuts" },
-                   importB { String (juce::CharPointer_UTF8 ("Import key map\xe2\x80\xa6")) }, resetB { "Reset defaults" };
+                   importB { String (juce::CharPointer_UTF8 ("Import key map\xe2\x80\xa6")) }, resetB { "Reset defaults" },
+               exportB { String (juce::CharPointer_UTF8 ("Export\xe2\x80\xa6")) };
     UI::FlatButton customB { "+ New custom action" };
 public:
     static inline std::function<void()> onNewCustomAction;   // several actions in one (set by the main window)
@@ -373,14 +377,39 @@ private:
                        + (previous != 0 && previous != id ? "  (taken from \"" + commands.getNameOfCommand (previous) + "\")" : String()));
     }
 
+    // (302) the shortcuts as a file, to keep or take to another Mac (Import reads it back)
+    void exportKeyMap()
+    {
+        chooser = std::make_unique<FileChooser> ("Export the key map", File::getSpecialLocation (File::userDocumentsDirectory).getChildFile ("Max Studio key map.xml"), "*.xml");
+        chooser->launchAsync (FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting, [this] (const FileChooser& fc)
+        {
+            auto f = fc.getResult();
+            if (f == File() || commands.getKeyMappings() == nullptr) return;
+            if (auto xml = commands.getKeyMappings()->createXml (false))
+                status = xml->writeTo (f.withFileExtension ("xml")) ? "Key map saved: " + f.getFileName() : "Could not write " + f.getFileName();
+            repaint();
+        });
+    }
+
     void importKeyMap()
     {
         chooser = std::make_unique<FileChooser> ("Import a key map", File::getSpecialLocation (File::userHomeDirectory),
-                                                 "*.ini;*.html;*.htm;*.txt;*.csv");
+                                                 "*.xml;*.ini;*.html;*.htm;*.txt;*.csv");
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc)
         {
             auto f = fc.getResult();
             if (! f.existsAsFile()) return;
+            if (f.hasFileExtension ("xml"))                    // one of ours (Export): taken over as it is
+            {
+                if (auto xml = parseXML (f); xml != nullptr && commands.getKeyMappings() != nullptr && commands.getKeyMappings()->restoreFromXml (*xml))
+                {
+                    if (auto x2 = commands.getKeyMappings()->createXml (true)) Settings::get().setValue ("keyMappings", x2.get());
+                    status = "Key map imported: " + f.getFileName();
+                }
+                else status = "Not a Max Studio key map: " + f.getFileName();
+                rebuild(); repaint();
+                return;
+            }
             auto entries = KeyImport::readFile (f);
             int done = 0, skipped = 0;
             for (auto& e : entries)

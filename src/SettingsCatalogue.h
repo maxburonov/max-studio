@@ -71,6 +71,14 @@ namespace Prefs
         add (toggle ("startup.splash", "General", "Startup", "Show the start-up window", "MAX STUDIO and what is loading, while Max Studio starts", true));
         add (number ("recent.count", "General", "Startup", "Recent projects to remember", "How many projects File > Open Recent lists", 12, 0, 30, 1, "projects"));
         {
+            // (302) a new project's pan law: -3 dB (equal power) - a sound keeps its loudness wherever it is panned.
+            // Kept in the project, so projects made before (no value of their own) go on with the app-wide law.
+            auto d = choice ("new.panLaw", "General", "New projects", "Pan law", "The pan law a new project starts with (stored in it)",
+                             { "0 dB", "-2.5 dB", "-3 dB", "-4.5 dB", "-6 dB", "-3 dB compensated", "-4.5 dB compensated", "-6 dB compensated" }, 2);
+            d.keywords = { "pan", "law", "new project", "equal power" };
+            add (d);
+        }
+        {
             auto d = number ("new.tempo", "General", "New projects", "Tempo", "The tempo a new project starts with", 120, 30, 300, 1, "BPM");
             d.keywords = { "bpm", "default" };
             add (d);

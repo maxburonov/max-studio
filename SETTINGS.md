@@ -22,6 +22,7 @@ setting that differs from its default, a Global / Project badge on project setti
 | General | Show tooltips (Quick Help) | tooltips.show | Global | off | | Main tooltip window |
 | General | Tooltip delay | tooltips.delay | Global | 350 ms | 100–2000 ms | Main tooltip window |
 | Mixing | Pan law | mix.panLaw | **Project** | 0 dB | 0 / -2.5 / -3 / -4.5 / -6 dB | te::setDefaultPanLaw (every track / bus volume & pan) |
+| General | New projects: pan law | new.panLaw | Global | -3 dB | same list | written into each new project as its own mix.panLaw; older projects keep the app-wide law (302) |
 | Mixing | Loudness target | loud.target | Global | -14 LUFS | 5 presets | master loudness meter |
 | Editing | Smart Tool | smartTool | Global | on | | ClipView |
 | Editing | Flex Time | flexView | Global | off | | ClipView, Flex button, Cmd+F |

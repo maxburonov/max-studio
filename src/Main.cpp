@@ -6339,6 +6339,12 @@ public:
         };
         auto check = [&failed, out] (bool ok, const String& what) { out ((ok ? "SELFTEST PASS  " : "SELFTEST FAIL  ") + what); if (! ok) ++failed; };
         out ("SELFTEST START");
+        // (302) the project the test runs in is new, so it carries the new-project pan law; the level checks below were
+        // written for the app-wide law (0 dB centre), so that one is used for the run - the new-project law is checked
+        // in the pan-law block
+        const bool startHadLaw = Prefs::S().hasProjectValue ("mix.panLaw");
+        const int startLaw = Prefs::S().getInt ("mix.panLaw");
+        Prefs::S().clearProjectValue ("mix.panLaw");
 
         // 1. many plugins on the master (the engine allowed only 4)
         {
@@ -7778,6 +7784,8 @@ public:
             projOk = projOk && st.getInt ("mix.panLaw") == 0 && st.isDefault ("mix.panLaw");
             check (ok && trackOk && projOk, "pan law in the engine, centre level per law: " + got + "dB; track uses it " + String (trackOk ? "yes" : "no")
                                             + ", project override " + String (projOk ? "works" : "FAILS"));
+            check (startHadLaw && startLaw == st.getInt ("new.panLaw"),
+                   "a new project starts with the new-project pan law: " + String (startHadLaw ? "law " + String (startLaw) : String ("NONE stored")));
 
             // (302) features taken from the DAW study: plugin list cache, send taps, meter fall rates, rest while stopped
             {

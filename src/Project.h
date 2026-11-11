@@ -192,6 +192,7 @@ public:
             // the defaults for new projects (Settings > General)
             auto& ts = edit->tempoSequence;
             if (auto* t = ts.getTempo (0)) t->setBpm (Prefs::number ("new.tempo"));
+            Prefs::S().set ("mix.panLaw", Prefs::choice ("new.panLaw"), true);          // (302) kept in the new project
             const int sigs[][2] = { { 4, 4 }, { 3, 4 }, { 6, 8 }, { 2, 4 }, { 5, 4 }, { 7, 8 }, { 12, 8 } };
             auto& sig = sigs[jlimit (0, 6, Prefs::choice ("new.timeSig"))];
             if (auto* ss = ts.getTimeSig (0)) { ss->numerator = sig[0]; ss->denominator = sig[1]; }
