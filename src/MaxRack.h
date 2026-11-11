@@ -1,0 +1,696 @@
+#pragma once
+// Max Virtual Mix Rack (built-in plug-in, 299): eight slots in series, each holding one of our fitted modules
+// (maxdsp::RackModule - EQs, compressors, gates, colour, consoles, trim; every one fitted per measured setting of the
+// reference rack's modules with Plugin Lab, docs/vmr_modules.md). Slot: module, power, solo, out gain, the module's
+// knobs. Solo = only the soloed slots run (the others pass dry, in time). Window: design/max_rack_v7 (Graphite + Ice).
+// Module names and faces are our own (CLAUDE.md); the reference's module names stay only inside the fit data.
+// Threads: the window changes the state; a module is built on the message thread and handed to the audio thread;
+// knob moves go through a small FIFO and are applied at the start of the next block (no lock in the audio thread
+// other than a try-lock around the hand-over).
+#include "Common.h"
+#include "MaxLook.h"
+#include "MaxHardware.h"
+#include "maxdsp/RackModule.h"
+
+namespace MaxRackInfo
+{
+    // our names, families and face style per fitted module (family: 0 dynamics, 1 EQ, 2 colour, 3 console, 4 utility)
+    struct Mod { const char* id; const char* name; int family; bool light; };
+    inline const std::vector<Mod>& mods()
+    {
+        static const std::vector<Mod> m {
+            { "The_Monster",    "Comp Punch",        0, false }, { "U73b",          "Comp Vari Tube",   0, true  },
+            { "FG-2A",          "Comp Opto Tube",    0, true  }, { "Custom_Opto",   "Comp Opto Custom", 0, true  },
+            { "FG-116",         "Comp FET",          0, false }, { "FG-116_Modern", "Comp FET Modern",  0, false },
+            { "FG-116_Vintage", "Comp FET Vintage",  0, false }, { "FG-401",        "Comp VCA",         0, false },
+            { "FG-Stress",      "Comp Stress",       0, false }, { "Gate_Classic",  "Gate",             0, false },
+            { "Gate_Drums",     "Gate Drums",        0, false },
+            { "FG-S",           "EQ Channel",        1, false }, { "FG-N",          "EQ Classic",       1, true  },
+            { "FG-A",           "EQ Op",             1, false }, { "CS-EQ",         "EQ Four",          1, false },
+            { "CS-Lift",        "Lift",              1, true  }, { "AirEQ_Air",     "Air Lift",         1, true  },
+            { "AirEQ_Earth",    "Ground Lift",       1, true  },
+            { "Hollywood",      "Colour Gold",       2, false }, { "London",        "Colour Steel",     2, false },
+            { "New_York",       "Colour Brick",      2, false }, { "Revival",       "Shine",            2, true  },
+            { "VCC_Channel",    "Console Channel",   3, false }, { "VCC_MixBuss",   "Console Bus",      3, false },
+            { "Trimmer",        "Trim",              4, false },
+        };
+        return m;
+    }
+    inline const Mod* find (const String& id) { for (auto& m : mods()) if (id == m.id) return &m; return nullptr; }
+    inline const char* familyName (int f) { static const char* n[] { "DYNAMICS", "EQ", "COLOUR", "CONSOLE", "UTILITY" }; return n[jlimit (0, 4, f)]; }
+    // Graphite + Ice family colours (design/max_rack.html THEMES.graphite)
+    inline Colour famC1 (int f) { static const uint32 c[] { 0xffff3b5c, 0xff00d4ff, 0xffff4d2e, 0xff3d7bff, 0xff9aa1b4 }; return Colour (c[jlimit (0, 4, f)]); }
+    inline Colour famC2 (int f) { static const uint32 c[] { 0xffff2d9a, 0xff3d7bff, 0xffff2d6a, 0xff7a5cff, 0xffc9cdd8 }; return Colour (c[jlimit (0, 4, f)]); }
+    // a control's name as shown: the Lab's name made readable ("High_Pass_Filter" -> "HIGH PASS")
+    inline String label (const std::string& c)
+    {
+        String s (c); s = s.replace ("_", " ").replace ("High Pass Filter", "High Pass").replace ("Low Pass Filter", "Low Pass").replace ("Frequency", "Freq")
+                            .replace ("Sidechain Filters", "SC").replace ("Dynamic Filters", "Dyn").replace ("Detection", "Det").replace ("Transient Det", "Transient")
+                            .replace ("High Freq Filter", "HF Filter").replace ("Peak Reduction", "Peak Red.");
+        return s.toUpperCase();
+    }
+}
+
+class MaxRackPlugin : public te::Plugin, private AsyncUpdater
+{
+public:
+    static constexpr int numSlots = 8;
+    static const char* getPluginName() { return "Max Virtual Mix Rack"; }
+    static const char* xmlTypeName;
+
+    MaxRackPlugin (te::PluginCreationInfo info) : Plugin (info)
+    {
+        for (int i = 0; i < numSlots; ++i) slotTree (i);   // the eight slots exist from the start
+        state.addListener (&slotListener);
+    }
+    ~MaxRackPlugin() override
+    {
+        notifyListenersOfDeletion();
+        state.removeListener (&slotListener);
+        cancelPendingUpdate();
+        for (auto& s : live) delete s.exchange (nullptr);
+        for (auto& s : incoming) delete s.exchange (nullptr);
+        for (auto& s : retired) delete s.exchange (nullptr);
+    }
+
+    String getName() const override                     { return getPluginName(); }
+    String getPluginType() override                     { return xmlTypeName; }
+    String getShortName (int) override                  { return "VMR"; }
+    String getSelectableDescription() override          { return getName(); }
+    BusLayout getBusses() const override                { return BusLayout::singlePassThrough(); }
+    int getNumOutputChannelsGivenInputs (int numInputs) override { return jlimit (1, 2, numInputs); }
+    bool needsConstantBufferSize() override             { return false; }
+    double getLatencySeconds() override                 { return (double) latencySamples.load() / jmax (1.0, sr); }
+
+    // ---- the state (one child per slot) ----
+    ValueTree slotTree (int i)
+    {
+        auto t = state.getChildWithProperty ("index", i);
+        if (! t.isValid()) { t = ValueTree ("SLOT"); t.setProperty ("index", i, nullptr); state.appendChild (t, nullptr); }
+        return t;
+    }
+    String moduleOf (int i)   { return slotTree (i).getProperty ("module", "").toString(); }
+    bool powerOf (int i)      { return (bool) slotTree (i).getProperty ("power", true); }
+    bool soloOf (int i)       { return (bool) slotTree (i).getProperty ("solo", false); }
+    float outDbOf (int i)     { return (float) slotTree (i).getProperty ("outDb", 0.0f); }
+    double knobOf (int i, const maxdsp::RackModule::Control& c)
+    { return (double) slotTree (i).getProperty ("k_" + String (c.name), c.def); }
+    String choiceOf (int i, const maxdsp::RackModule::Control& c)
+    { return slotTree (i).getProperty ("c_" + String (c.name), String (c.defWord)).toString(); }
+
+    void setModule (int i, const String& id)
+    {
+        auto t = slotTree (i); auto* um = getUndoManager();
+        edit.getUndoManager().beginNewTransaction ("Rack Module");
+        // a new module starts at its own defaults
+        for (int p = t.getNumProperties(); --p >= 0;) { const auto n = t.getPropertyName (p).toString(); if (n.startsWith ("k_") || n.startsWith ("c_")) t.removeProperty (n, um); }
+        t.setProperty ("module", id, um);
+    }
+    void setKnob (int i, const maxdsp::RackModule::Control& c, double v)
+    { slotTree (i).setProperty ("k_" + String (c.name), jlimit (c.lo, c.hi, v), getUndoManager()); }
+    void setChoice (int i, const maxdsp::RackModule::Control& c, const String& w)
+    { slotTree (i).setProperty ("c_" + String (c.name), w, getUndoManager()); }
+    void moveSlot (int from, int to)
+    {
+        if (from == to || from < 0 || to < 0 || from >= numSlots || to >= numSlots) return;
+        edit.getUndoManager().beginNewTransaction ("Rack Move Slot");
+        auto a = slotTree (from), b = slotTree (to);
+        a.setProperty ("index", to, getUndoManager()); b.setProperty ("index", from, getUndoManager());
+    }
+
+    // ---- audio ----
+    void initialise (const te::PluginInitialisationInfo& info) override
+    {
+        sr = info.sampleRate;
+        for (int i = 0; i < numSlots; ++i) rebuild (i);
+        clearDry();
+    }
+    void deinitialise() override {}
+    void reset() override { pendingReset = true; }
+
+    void applyToBuffer (const te::PluginRenderContext& rc) override
+    {
+        if (rc.destBuffer == nullptr || rc.bufferNumSamples <= 0) return;
+        ScopedNoDenormals noDenormals;
+        auto& b = *rc.destBuffer;
+        const int nch = jmin (2, b.getNumChannels()); if (nch <= 0) return;
+        processRange (b, rc.bufferStartSample, rc.bufferNumSamples, isEnabled());
+    }
+    void processRange (AudioBuffer<float>& b, int start, int n, bool on)
+    {
+        const int nch = jmin (2, b.getNumChannels());
+        // hand-over: a module built on the message thread takes its slot here
+        for (int i = 0; i < numSlots; ++i)
+            if (auto* inc = incoming[i].exchange (nullptr))
+            { auto* old = live[i].exchange (inc); if (auto* r = retired[i].exchange (old)) delete r; }   // (the message thread deletes 'old' later; a second one now)
+        // knob moves
+        Change ch;
+        while (readChange (ch)) if (auto* m = live[ch.slot].load()) { if (ch.isChoice) m->setChoice (ch.name, ch.word); else m->setKnob (ch.name, ch.value); }
+        if (pendingReset.exchange (false)) for (auto& s : live) if (auto* m = s.load()) m->reset();
+        float inPk = 0; for (int c = 0; c < nch; ++c) inPk = jmax (inPk, b.getMagnitude (c, start, n));
+        inPeak = jmax (inPeak.load(), inPk);
+        if (on)
+        {
+            bool anySolo = false; for (int i = 0; i < numSlots; ++i) anySolo |= soloFlag[i].load();
+            for (int i = 0; i < numSlots; ++i)
+            {
+                auto* m = live[i].load();
+                const bool run = m != nullptr && powerFlag[i].load() && (! anySolo || soloFlag[i].load());
+                float* p[2] = { b.getWritePointer (0, start), nch > 1 ? b.getWritePointer (1, start) : nullptr };
+                if (run) m->process (p, nch, n);
+                // a slot that does not run still delays by its latency, so the chain stays in time
+                else if (m != nullptr && m->latency() > 0) for (int c = 0; c < nch; ++c) delaySlot (i, c, p[c], n, m->latency());
+                if (m != nullptr)
+                {
+                    const float g = Decibels::decibelsToGain (outDb[i].load());
+                    if (std::abs (g - 1.0f) > 1e-6f) for (int c = 0; c < nch; ++c) b.applyGain (c, start, n, g);
+                }
+            }
+        }
+        else   // bypassed: the reported latency stays, so the dry signal waits for it
+            for (int c = 0; c < nch; ++c) delayDry (c, b.getWritePointer (c, start), n);
+        float outPk = 0; for (int c = 0; c < nch; ++c) outPk = jmax (outPk, b.getMagnitude (c, start, n));
+        outPeak = jmax (outPeak.load(), outPk);
+    }
+    // (the window preview hook: the same path without a host)
+    void preview (AudioBuffer<float>& b, double rate)
+    {
+        if (std::abs (rate - sr) > 0.5) { sr = rate; for (int i = 0; i < numSlots; ++i) rebuild (i); clearDry(); }
+        for (int i = 0; i < numSlots; ++i) if (auto* inc = incoming[i].exchange (nullptr)) { delete live[i].exchange (inc); }
+        for (int i = 0; i < b.getNumSamples(); i += 512) processRange (b, i, jmin (512, b.getNumSamples() - i), true);
+    }
+
+    void restorePluginStateFromValueTree (const ValueTree& v) override
+    {
+        state.copyPropertiesAndChildrenFrom (v, nullptr);
+        for (int i = 0; i < numSlots; ++i) slotTree (i);
+        for (int i = 0; i < numSlots; ++i) rebuild (i);
+    }
+
+    std::unique_ptr<EditorComponent> createEditor() override;
+    double getSampleRate() const { return sr; }
+    int latencyNow() const { return latencySamples.load(); }
+    std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };
+
+private:
+    double sr = 48000.0;
+    std::atomic<maxdsp::RackModule*> live[numSlots] {}, incoming[numSlots] {}, retired[numSlots] {};
+    std::atomic<bool> powerFlag[numSlots], soloFlag[numSlots];
+    std::atomic<float> outDb[numSlots];
+    std::atomic<bool> pendingReset { false };
+    std::atomic<int> latencySamples { 0 };
+    int slotLatency[numSlots] {};
+    // the knob FIFO (message -> audio)
+    struct Change { int slot = 0; bool isChoice = false; char name[40] {}; char word[40] {}; double value = 0; };
+    static constexpr int fifoSize = 256;
+    AbstractFifo fifo { fifoSize }; Change changes[fifoSize];
+    void pushChange (const Change& c)
+    {
+        int s1, n1, s2, n2; fifo.prepareToWrite (1, s1, n1, s2, n2);
+        if (n1 > 0) changes[s1] = c; else if (n2 > 0) changes[s2] = c; else return;
+        fifo.finishedWrite (1);
+    }
+    bool readChange (Change& c)
+    {
+        int s1, n1, s2, n2; fifo.prepareToRead (1, s1, n1, s2, n2);
+        if (n1 > 0) c = changes[s1]; else if (n2 > 0) c = changes[s2]; else return false;
+        fifo.finishedRead (1); return true;
+    }
+    // delays for slots that do not run and for bypass
+    std::vector<float> slotDelay[numSlots][2]; int slotDelayPos[numSlots][2] {};
+    std::vector<float> dryDelay[2]; int dryPos[2] {};
+    void delaySlot (int i, int c, float* x, int n, int L)
+    {
+        auto& d = slotDelay[i][c]; if ((int) d.size() != L) { d.assign ((size_t) L, 0.0f); slotDelayPos[i][c] = 0; }
+        int& p = slotDelayPos[i][c];
+        for (int k = 0; k < n; ++k) { const float o = d[(size_t) p]; d[(size_t) p] = x[k]; x[k] = o; p = (p + 1) % L; }
+    }
+    void clearDry() { for (auto& d : dryDelay) d.assign ((size_t) jmax (1, latencySamples.load()), 0.0f); dryPos[0] = dryPos[1] = 0; }
+    void delayDry (int c, float* x, int n)
+    {
+        auto& d = dryDelay[c]; const int L = latencySamples.load();
+        if (L <= 0) return;
+        if ((int) d.size() != L) { d.assign ((size_t) L, 0.0f); dryPos[c] = 0; }
+        int& p = dryPos[c];
+        for (int k = 0; k < n; ++k) { const float o = d[(size_t) p]; d[(size_t) p] = x[k]; x[k] = o; p = (p + 1) % L; }
+    }
+
+    // a slot's module, built here (message thread) and handed to the audio thread
+    void rebuild (int i)
+    {
+        const String id = moduleOf (i);
+        powerFlag[i] = powerOf (i); soloFlag[i] = soloOf (i); outDb[i] = outDbOf (i);
+        std::unique_ptr<maxdsp::RackModule> m;
+        if (id.isNotEmpty())
+        {
+            m = std::make_unique<maxdsp::RackModule>();
+            if (! m->create (id.toStdString(), sr)) m.reset();
+            else
+                for (auto& c : maxdsp::RackModule::controlsOf (id.toStdString()))
+                    if (c.isSwitch) m->setChoice (c.name, choiceOf (i, c).toStdString()); else m->setKnob (c.name, knobOf (i, c));
+            if (m) m->reset();
+        }
+        slotLatency[i] = m ? m->latency() : 0;
+        if (auto* r = retired[i].exchange (nullptr)) delete r;
+        if (auto* old = incoming[i].exchange (m.release())) delete old;
+        int total = 0; for (int k = 0; k < numSlots; ++k) total += slotLatency[k];
+        if (total != latencySamples.load()) { latencySamples = total; triggerAsyncUpdate(); }
+    }
+    void handleAsyncUpdate() override { edit.restartPlayback(); }   // the engine picks up the new latency
+
+    // (te::Plugin is itself a ValueTree listener: the slots' changes come through this small one)
+    struct SlotListener : ValueTree::Listener
+    {
+        MaxRackPlugin& o; explicit SlotListener (MaxRackPlugin& p) : o (p) {}
+        void valueTreePropertyChanged (ValueTree& t, const Identifier& p) override { o.slotChanged (t, p); }
+    } slotListener { *this };
+    void slotChanged (ValueTree& t, const Identifier& p)
+    {
+        if (! t.hasType ("SLOT")) return;
+        const int i = (int) t.getProperty ("index", -1); if (i < 0 || i >= numSlots) return;
+        const String n = p.toString();
+        if (n == "module" || n == "index") { for (int k = 0; k < numSlots; ++k) rebuild (k); return; }
+        if (n == "power") { powerFlag[i] = powerOf (i); return; }
+        if (n == "solo") { soloFlag[i] = soloOf (i); return; }
+        if (n == "outDb") { outDb[i] = outDbOf (i); return; }
+        if (n.startsWith ("k_") || n.startsWith ("c_"))
+        {
+            Change c; c.slot = i; c.isChoice = n.startsWith ("c_");
+            n.substring (2).copyToUTF8 (c.name, sizeof (c.name));
+            if (c.isChoice) t.getProperty (p).toString().copyToUTF8 (c.word, sizeof (c.word)); else c.value = (double) t.getProperty (p);
+            pushChange (c);
+        }
+    }
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxRackPlugin)
+};
+
+inline const char* MaxRackPlugin::xmlTypeName = "MaxVirtualMixRack";
+
+//==============================================================================
+// The window (design/max_rack.html v7, Graphite + Ice, approved 2026-11-11): toolbar (logo, chain name, undo / redo,
+// A / B, power), the module browser on the left (families, our names; click puts the module into the chosen slot,
+// drag drops it onto a slot), five 190 px slots in view of eight (the tabs at the bottom scroll and pick), each slot:
+// header (power, solo, its module, letter, remove), the module's face (its controls with a sound in this build: pearl
+// knobs in the family's two-tone rings, switches as pills; dark night glass or frosted, per module), OUT GAIN.
+// Knobs: drag up / down (shift: fine), wheel, double-click = default.
+class MaxRackEditor : public te::Plugin::EditorComponent, private Timer
+{
+public:
+    explicit MaxRackEditor (MaxRackPlugin& p) : plugin (p) { setSize (1200, 870); startTimerHz (30); }
+    bool allowWindowResizing() override                         { return false; }
+    ComponentBoundsConstrainer* getBoundsConstrainer() override { return nullptr; }
+
+    // ---- geometry ----
+    static constexpr float slotW = 190.0f, slotStep = 194.0f;
+    Rectangle<float> slotsArea() const   { return { 222, 94, 966, 690 }; }
+    Rectangle<float> slotRect (int i) const { return { slotsArea().getX() + (i - first) * slotStep, slotsArea().getY(), slotW, 690 }; }
+    bool visible (int i) const           { return i >= first && i < first + 5; }
+    Rectangle<float> headR (int i) const { return slotRect (i).withHeight (28); }
+    Rectangle<float> faceR (int i) const { return { slotRect (i).getX(), slotRect (i).getY() + 32, slotW, 570 }; }
+    Rectangle<float> ogR (int i) const   { return { slotRect (i).getX(), slotRect (i).getY() + 608, slotW, 36 }; }
+    Rectangle<float> tabR (int i) const  { const float w = (966 - 7 * 4) / 8.0f; return { 222 + i * (w + 4), 802, w, 26 }; }
+    Rectangle<float> listR (int k) const { return { 18, 160.0f + k * 50.0f, 186, 46 }; }
+    Rectangle<float> famR (int f) const  { return { 18.0f + (f % 3) * 62.0f, 102.0f + (f / 3) * 24.0f, 58, 20 }; }
+
+    void paint (Graphics& g) override
+    {
+        using namespace MaxRackInfo;
+        // window: graphite night
+        { ColourGradient bg (Colour (0xff22262f), 720, 1044, Colour (0xff08090c), 720, -300, true); bg.addColour (0.45, Colour (0xff121419)); g.setGradientFill (bg); g.fillAll(); }
+        const Colour panel (0xbf16191f), line (0xff2a2e38), dim (0xff5d6690), txt (0xffdfe3ff);
+        // toolbar
+        g.setColour (panel); g.fillRect (0, 0, getWidth(), 52); g.setColour (line); g.fillRect (0, 52, getWidth(), 1);
+        g.setColour (Colour (0xfff2f4ff)); g.setFont (MaxHW::font (10.5f, false, 0.2f)); g.drawText ("MAX", Rectangle<float> (14, 10, 196, 16), Justification::centredLeft);
+        g.setFont (MaxHW::font (10.5f, true, 0.2f)); g.drawText ("VIRTUAL MIX RACK", Rectangle<float> (14, 25, 196, 16), Justification::centredLeft);
+        box (g, chainR, line); g.setColour (dim); g.setFont (MaxHW::font (8.0f, true, 0.15f)); g.drawText ("CHAIN", chainR.reduced (10, 4).withHeight (10), Justification::topLeft);
+        g.setColour (Colour (0xfff2f4ff)); g.setFont (FontOptions (12.5f)); g.drawText (plugin.state.getProperty ("chainName", "Manual").toString(), chainR.reduced (10, 4).withTrimmedTop (10), Justification::bottomLeft);
+        icon (g, undoR, MaxHW::u8 ("\xe2\x86\xb6"), false); icon (g, redoR, MaxHW::u8 ("\xe2\x86\xb7"), false);
+        const bool slotB = (int) plugin.state.getProperty ("rackAB", 0) == 1;
+        icon (g, aR, "A", ! slotB); icon (g, bR, "B", slotB); icon (g, clearR, MaxHW::u8 ("\xe2\x8c\xab"), false);
+        { // power
+            const bool on = plugin.isEnabled();
+            if (on) { ColourGradient pg (Colour (0xff00d4ff), powerR.getX(), 0, Colour (0xff3d7bff), powerR.getRight(), 0, false); g.setGradientFill (pg); }
+            else g.setColour (Colour (0xff2a2e38));
+            g.fillRoundedRectangle (powerR, 12);
+            g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (18, 18).withCentre ({ on ? powerR.getRight() - 12 : powerR.getX() + 12, powerR.getCentreY() }));
+        }
+        g.setColour (dim); g.setFont (MaxHW::font (8.0f, true, 0.25f));
+        g.drawText ("LATENCY " + String (plugin.latencyNow()) + " SMP", Rectangle<float> (760, 14, 160, 24), Justification::centredRight);
+
+        // the browser
+        g.setColour (panel); g.fillRoundedRectangle (side, 12); g.setColour (line); g.drawRoundedRectangle (side, 12, 1);
+        g.setColour (Colour (0x55000000)); g.fillRoundedRectangle (Rectangle<float> (18, 68, 186, 26), 9);
+        g.setColour (Colour (0x403d7bff)); g.fillRoundedRectangle (Rectangle<float> (21, 71, 180, 20), 7);
+        g.setColour (Colours::white); g.setFont (MaxHW::font (10.0f, true, 0.1f)); g.drawText ("MODULES", Rectangle<float> (21, 71, 180, 20), Justification::centred);
+        static const char* famNames[] { "DYN", "EQ", "COLOUR", "CONSOLE", "UTILITY", "ALL" };
+        for (int f = 0; f < 6; ++f)
+        {
+            const auto r = famR (f); const bool on = filter == (f == 5 ? -1 : f); const Colour c = famC1 (f == 5 ? 4 : f);
+            g.setColour (on ? c.withAlpha (0.28f) : Colours::transparentBlack); g.fillRoundedRectangle (r, 7);
+            g.setColour (on ? c : line); g.drawRoundedRectangle (r, 7, 1);
+            g.setColour (on ? Colours::white : Colour (0xff7c84ad)); g.setFont (MaxHW::font (8.5f, true, 0.1f)); g.drawText (famNames[f], r, Justification::centred);
+        }
+        const auto list = shown();
+        for (int k = 0; k < (int) list.size() && k < 12; ++k)
+        {
+            const auto& m = *list[(size_t) k]; const auto r = listR (k); const Colour c = famC1 (m.family);
+            if (r.contains (mousePos)) { g.setColour (Colour (0x1a3d7bff)); g.fillRoundedRectangle (r, 9); g.setColour (Colour (0xff2f3a74)); g.drawRoundedRectangle (r, 9, 1); }
+            auto th = Rectangle<float> (r.getX() + 6, r.getY() + 5, 22, 36);
+            g.setColour (m.light ? Colour (0xffdfe3ef) : Colour (0xff10131a)); g.fillRoundedRectangle (th, 4);
+            g.setColour (c); g.fillRect (th.withHeight (2));
+            for (int d = 0; d < 3; ++d) { g.setColour (Colour (0xffeef1f9)); g.fillEllipse (Rectangle<float> (7, 7).withCentre ({ th.getCentreX(), th.getY() + 10 + d * 10.0f })); }
+            g.setColour (Colour (0xfff2f4ff)); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (m.name, r.withTrimmedLeft (36).withHeight (24).translated (0, 4), Justification::centredLeft);
+            g.setColour (c); g.setFont (MaxHW::font (8.0f, true, 0.15f)); g.drawText (familyName (m.family), r.withTrimmedLeft (36).withTrimmedTop (24).withHeight (14), Justification::centredLeft);
+        }
+        g.setColour (dim); g.setFont (FontOptions (9.5f));
+        g.drawText ("Click: into slot " + String::charToString ((juce_wchar) ('A' + selected)) + "   Drag: onto any slot", Rectangle<float> (18, 818, 186, 30), Justification::centred);
+
+        // the slots
+        { Graphics::ScopedSaveState ss (g); g.reduceClipRegion (slotsArea().toNearestInt()); for (int i = first; i < first + 5 && i < MaxRackPlugin::numSlots; ++i) paintSlot (g, i); }
+        // scroll bar and slot tabs
+        g.setColour (Colour (0x14a0afeb)); g.fillRoundedRectangle (Rectangle<float> (222, 790, 966, 6), 3);
+        g.setColour (Colour (0x4da0afeb)); g.fillRoundedRectangle (Rectangle<float> (222 + 966.0f * first / 8.0f, 790, 966 * 5.0f / 8.0f, 6), 3);
+        for (int i = 0; i < MaxRackPlugin::numSlots; ++i)
+        {
+            const auto r = tabR (i); const auto* m = find (plugin.moduleOf (i)); const Colour c = m ? famC1 (m->family) : Colour (0xff3c4470);
+            g.setColour (panel); g.fillRoundedRectangle (r, 7);
+            g.setColour (i == selected ? c : (visible (i) ? Colour (0xff2a3266) : line)); g.drawRoundedRectangle (r, 7, i == selected ? 1.5f : 1.0f);
+            g.setFont (FontOptions (9.0f, Font::bold)); g.setColour (c); g.drawText (String::charToString ((juce_wchar) ('A' + i)), r.withWidth (22).translated (6, 0), Justification::centred);
+            g.setFont (FontOptions (9.0f)); g.setColour (m ? (visible (i) ? txt : Colour (0xff7c84ad)) : Colour (0xff3c4470));
+            g.drawText (m ? m->name : "+", r.withTrimmedLeft (26), Justification::centredLeft, true);
+        }
+        // IN / OUT meters
+        g.setColour (dim); g.setFont (MaxHW::font (9.0f, true, 0.15f));
+        g.drawText ("IN", Rectangle<float> (900, 836, 20, 26), Justification::centredLeft); g.drawText ("OUT", Rectangle<float> (1040, 836, 30, 26), Justification::centredLeft);
+        meter (g, { 922, 845, 110, 8 }, inShown); meter (g, { 1070, 845, 110, 8 }, outShown);
+        // a module being dragged
+        if (dragMod != nullptr && dragging) { g.setColour (famC1 (dragMod->family).withAlpha (0.85f)); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (dragMod->name, Rectangle<float> (140, 22).withCentre (mousePos), Justification::centred); }
+    }
+
+    void paintSlot (Graphics& g, int i)
+    {
+        using namespace MaxRackInfo;
+        const auto* m = find (plugin.moduleOf (i));
+        const Colour c1 = m ? famC1 (m->family) : Colour (0xff3c4470), c2 = m ? famC2 (m->family) : Colour (0xff3c4470), line (0xff2a2e38);
+        const auto h = headR (i);
+        // header: power, solo, module, letter, remove
+        auto sq = [&] (Rectangle<float> r, const String& t, bool on)
+        {
+            g.setColour (on ? c1.withAlpha (0.35f) : Colours::transparentBlack); g.fillRoundedRectangle (r, 6);
+            g.setColour (on ? c1 : line); g.drawRoundedRectangle (r, 6, 1);
+            g.setColour (on ? Colours::white : Colour (0xff5d6690)); g.setFont (FontOptions (9.0f, Font::bold)); g.drawText (t, r, Justification::centred);
+        };
+        sq (pwrR (i), MaxHW::u8 ("\xe2\x8f\xbb"), m != nullptr && plugin.powerOf (i)); sq (soloR (i), "S", plugin.soloOf (i));
+        { const auto r = modR (i); g.setColour (Colour (0x99030510)); g.fillRoundedRectangle (r, 6); g.setColour (line); g.drawRoundedRectangle (r, 6, 1);
+          g.setColour (m ? Colour (0xffc9cff0) : Colour (0xff5d6690)); g.setFont (FontOptions (9.5f)); g.drawText (m ? m->name : "empty", r.reduced (6, 0), Justification::centredLeft, true); }
+        { const auto r = letterR (i); g.setColour (c1); g.fillRoundedRectangle (r, 6); g.setColour (Colours::white); g.setFont (FontOptions (10.0f, Font::bold)); g.drawText (String::charToString ((juce_wchar) ('A' + i)), r, Justification::centred); }
+        sq (removeR (i), MaxHW::u8 ("\xe2\x9c\x95"), false);
+        // face
+        const auto f = faceR (i);
+        if (m == nullptr)
+        {
+            g.setColour (Colour (0x66101217)); g.fillRoundedRectangle (f, 12);
+            g.setColour (i == selected ? Colour (0xff3d7bff) : line); { Path p; p.addRoundedRectangle (f.reduced (0.5f), 12); PathStrokeType st (1.0f); float dash[] { 5, 4 }; Path d; st.createDashedStroke (d, p, dash, 2); g.fillPath (d); }
+            g.setColour (Colour (0xff5d6690)); g.setFont (FontOptions (11.0f)); g.drawText ("Drop a module here", f, Justification::centred);
+            return;
+        }
+        if (m->light)
+        {
+            ColourGradient bg (Colour (0xffeceff8), f.getCentreX(), f.getY(), Colour (0xffd6dbec), f.getCentreX(), f.getBottom(), false); g.setGradientFill (bg); g.fillRoundedRectangle (f, 12);
+        }
+        else
+        {
+            ColourGradient bg (Colour (0xff171a21).interpolatedWith (c1, 0.18f), f.getCentreX(), f.getY(), Colour (0xff0a0b0e), f.getCentreX(), f.getBottom(), false);
+            bg.addColour (0.55, Colour (0xff101217)); g.setGradientFill (bg); g.fillRoundedRectangle (f, 12);
+            g.setColour (c1.withAlpha (0.35f).interpolatedWith (line, 0.5f)); g.drawRoundedRectangle (f, 12, 1);
+        }
+        { ColourGradient tg (c1, f.getX(), 0, c2, f.getRight(), 0, false); g.setGradientFill (tg); g.fillRoundedRectangle (f.withHeight (3), 1.5f); }
+        if (i == selected) { g.setColour (c1.withAlpha (0.5f)); g.drawRoundedRectangle (f.expanded (1.5f), 13, 1.2f); }
+        const Colour ink = m->light ? Colour (0xff4b5170) : Colour (0xffdfe3ff), sub = m->light ? Colour (0xff7d84a3) : Colour (0xff8b93bd);
+        for (auto& it : layout (i))
+        {
+            if (! it.c.isSwitch) paintKnob (g, it.r, it.c, plugin.knobOf (i, it.c), c1, c2, ink, sub, m->light);
+            else paintPills (g, it.r, it.c, plugin.choiceOf (i, it.c), c1, sub, m->light);
+        }
+        g.setColour (ink); g.setFont (MaxHW::font (12.5f, false, 0.35f)); g.drawText (String (m->name).toUpperCase(), Rectangle<float> (f.getX(), f.getBottom() - 34, slotW, 16), Justification::centred);
+        g.setColour (c1); g.setFont (MaxHW::font (7.5f, true, 0.35f)); g.drawText (familyName (m->family), Rectangle<float> (f.getX(), f.getBottom() - 18, slotW, 10), Justification::centred);
+        // out gain
+        const auto o = ogR (i);
+        g.setColour (Colour (0xbf16191f)); g.fillRoundedRectangle (o, 9); g.setColour (line); g.drawRoundedRectangle (o, 9, 1);
+        g.setColour (Colour (0xff5d6690)); g.setFont (MaxHW::font (7.5f, true, 0.2f)); g.drawText ("OUT GAIN", o.withWidth (54).translated (10, 0), Justification::centredLeft);
+        const auto tr = ogTrack (i); const float db = plugin.outDbOf (i), fr = (db + 24.0f) / 48.0f;
+        g.setColour (Colour (0x24a0afeb)); g.fillRoundedRectangle (tr.withSizeKeepingCentre (tr.getWidth(), 4), 2);
+        g.setColour (Colour (0x59a0afeb)); g.fillRect (Rectangle<float> (1, 10).withCentre (tr.getCentre()));
+        const Point<float> th (tr.getX() + tr.getWidth() * fr, tr.getCentreY());
+        g.setColour (c1.withAlpha (0.4f)); g.fillEllipse (Rectangle<float> (18, 18).withCentre (th));
+        g.setColour (Colour (0xffeef1f9)); g.fillEllipse (Rectangle<float> (13, 13).withCentre (th));
+        g.setColour (Colour (0xffdfe3ff)); g.setFont (FontOptions (9.5f)); g.drawText (String (db, 1) + "dB", o.withTrimmedLeft (o.getWidth() - 50).withTrimmedRight (8), Justification::centredRight);
+    }
+
+    // ---- the face's controls: knobs two per row, switches as pill rows ----
+    struct Item { maxdsp::RackModule::Control c; Rectangle<float> r; };
+    std::vector<Item> layout (int i) const
+    {
+        std::vector<Item> v; const auto f = faceR (i);
+        const auto cs = maxdsp::RackModule::controlsOf (plugin.moduleOf (i).toStdString());
+        float y = f.getY() + 20; int col = 0;
+        const int nKnobs = (int) std::count_if (cs.begin(), cs.end(), [] (auto& c) { return ! c.isSwitch; });
+        const float kh = nKnobs <= 4 ? 100.0f : (nKnobs <= 8 ? 82.0f : 70.0f);
+        for (auto& c : cs)
+        {
+            if (c.isSwitch) continue;
+            v.push_back ({ c, Rectangle<float> (f.getX() + 8 + col * 87.0f, y, 87, kh) });
+            if (++col == 2) { col = 0; y += kh; }
+        }
+        if (col != 0) y += kh;
+        for (auto& c : cs)
+        {
+            if (! c.isSwitch) continue;
+            const int rows = jmax (1, ((int) c.words.size() + 4) / 5);
+            v.push_back ({ c, Rectangle<float> (f.getX() + 8, y + 14, slotW - 16, rows * 20.0f) });
+            y += 20 + rows * 20.0f;
+        }
+        return v;
+    }
+    void paintKnob (Graphics& g, Rectangle<float> r, const maxdsp::RackModule::Control& c, double v, Colour c1, Colour c2, Colour ink, Colour sub, bool light)
+    {
+        const float R = jmin (r.getWidth() * 0.3f, (r.getHeight() - 50.0f) * 0.5f);
+        const Point<float> ctr (r.getCentreX(), r.getY() + 8 + R + 6);
+        const float fr = (float) ((v - c.lo) / jmax (1e-9, c.hi - c.lo));
+        const bool bi = c.lo < 0 && c.hi > 0;
+        const float a0 = degreesToRadians (-135.0f), a1 = degreesToRadians (135.0f), av = a0 + (a1 - a0) * fr;
+        const float az = bi ? a0 + (a1 - a0) * (float) (-c.lo / (c.hi - c.lo)) : a0;
+        const float RR = R + 6;
+        Path tr; tr.addCentredArc (ctr.x, ctr.y, RR, RR, 0, a0, a1, true);
+        g.setColour (light ? Colour (0x33787faa) : Colour (0x22a0afeb)); g.strokePath (tr, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        if (std::abs (av - az) > 0.01f)
+        {
+            Path val; val.addCentredArc (ctr.x, ctr.y, RR, RR, 0, jmin (az, av), jmax (az, av), true);
+            ColourGradient gg (c1, ctr.x - RR, ctr.y + RR, c2, ctr.x + RR, ctr.y - RR, false);
+            g.setGradientFill (gg); g.strokePath (val, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+        { ColourGradient cap (Colours::white, ctr.x - R * 0.3f, ctr.y - R * 0.45f, Colour (0xffcdd3e6), ctr.x + R * 0.5f, ctr.y + R * 0.8f, true);
+          g.setColour (Colours::black.withAlpha (light ? 0.18f : 0.45f)); g.fillEllipse (Rectangle<float> (2 * R, 2 * R).withCentre (ctr.translated (0, 3)));
+          g.setGradientFill (cap); g.fillEllipse (Rectangle<float> (2 * R, 2 * R).withCentre (ctr)); }
+        g.setColour (c1); g.fillEllipse (Rectangle<float> (4, 4).withCentre ({ ctr.x + R * 0.62f * std::sin (av), ctr.y - R * 0.62f * std::cos (av) }));
+        g.setColour (ink); g.setFont (FontOptions (9.0f)); g.drawText (valueText (c, v), Rectangle<float> (r.getWidth(), 12).withCentre ({ ctr.x, ctr.y + RR + 9 }), Justification::centred);
+        g.setColour (sub); g.setFont (MaxHW::font (7.2f, true, 0.12f)); g.drawText (MaxRackInfo::label (c.name), Rectangle<float> (r.getWidth(), 10).withCentre ({ ctr.x, ctr.y + RR + 21 }), Justification::centred, true);
+    }
+    static String valueText (const maxdsp::RackModule::Control& c, double v)
+    {
+        const double span = c.hi - c.lo;
+        return String (v, span >= 50 ? 0 : (span >= 5 ? 1 : 2));
+    }
+    // a switch position as shown: the sidechain / detection filters' small numbers are kHz ("1.50" -> "1.5K")
+    static String pillText (const maxdsp::RackModule::Control& c, const std::string& w)
+    {
+        const String n (c.name), t (w);
+        if (n.contains ("Sidechain_Filters") || n.contains ("Detection_") || n.contains ("Dynamic_Filters"))
+        {
+            const double v = t.getDoubleValue(); const bool lp = n.endsWith ("LP");
+            if (lp ? v <= 20.0 : v < 20.0) return String (v, v < 10 ? 1 : 0) + "K";
+            return String (roundToInt (v));
+        }
+        return t.replace ("_", " ").toUpperCase();
+    }
+    std::vector<Rectangle<float>> pillRects (Rectangle<float> r, int n) const
+    {
+        std::vector<Rectangle<float>> v; const int perRow = jmin (5, n); const float w = (r.getWidth() - (perRow - 1) * 3) / perRow;
+        for (int k = 0; k < n; ++k) v.push_back ({ r.getX() + (k % perRow) * (w + 3), r.getY() + (k / perRow) * 20.0f, w, 17 });
+        return v;
+    }
+    void paintPills (Graphics& g, Rectangle<float> r, const maxdsp::RackModule::Control& c, const String& cur, Colour c1, Colour sub, bool light)
+    {
+        g.setColour (sub); g.setFont (MaxHW::font (7.2f, true, 0.12f)); g.drawText (MaxRackInfo::label (c.name), r.withY (r.getY() - 11).withHeight (10), Justification::centred);
+        const auto ps = pillRects (r, (int) c.words.size());
+        for (size_t k = 0; k < ps.size(); ++k)
+        {
+            const bool on = cur == String (c.words[k]);
+            g.setColour (on ? c1.withAlpha (light ? 1.0f : 0.32f) : (light ? Colour (0xfff2f4fa) : Colours::transparentBlack)); g.fillRoundedRectangle (ps[k], 8);
+            g.setColour (on ? c1 : (light ? Colour (0x33787faa) : Colour (0xff2a3058))); g.drawRoundedRectangle (ps[k], 8, 1);
+            g.setColour (on ? Colours::white : (light ? Colour (0xff7d84a3) : Colour (0xff7c84ad))); g.setFont (MaxHW::font (7.5f, true, 0.05f));
+            g.drawText (pillText (c, c.words[k]), ps[k].reduced (2, 0), Justification::centred, true);
+        }
+    }
+
+    // ---- mouse ----
+    void mouseMove (const MouseEvent& e) override { mousePos = e.position; repaint(); }
+    void mouseExit (const MouseEvent&) override   { mousePos = { -100, -100 }; repaint(); }
+    void mouseDown (const MouseEvent& e) override
+    {
+        const auto p = e.position; mousePos = p; dragMod = nullptr; dragging = false; knobDrag = {};
+        auto& um = plugin.edit.getUndoManager();
+        if (undoR.contains (p)) { um.undo(); return; }
+        if (redoR.contains (p)) { um.redo(); return; }
+        if (powerR.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        if (aR.contains (p) || bR.contains (p)) { switchAB (bR.contains (p) ? 1 : 0); return; }
+        if (clearR.contains (p)) { um.beginNewTransaction ("Rack Clear"); for (int i = 0; i < MaxRackPlugin::numSlots; ++i) plugin.slotTree (i).setProperty ("module", "", plugin.getUndoManager()); return; }
+        for (int f = 0; f < 6; ++f) if (famR (f).contains (p)) { filter = f == 5 ? -1 : f; repaint(); return; }
+        const auto list = shown();
+        for (int k = 0; k < (int) list.size() && k < 12; ++k) if (listR (k).contains (p)) { dragMod = list[(size_t) k]; return; }
+        for (int i = 0; i < MaxRackPlugin::numSlots; ++i)
+            if (tabR (i).contains (p)) { selected = i; first = jlimit (0, MaxRackPlugin::numSlots - 5, i - 2); repaint(); return; }
+        for (int i = first; i < first + 5; ++i)
+        {
+            if (! slotRect (i).contains (p)) continue;
+            selected = i;
+            auto t = plugin.slotTree (i); auto* pum = plugin.getUndoManager();
+            if (pwrR (i).contains (p)) { um.beginNewTransaction ("Rack Slot Power"); t.setProperty ("power", ! plugin.powerOf (i), pum); repaint(); return; }
+            if (soloR (i).contains (p)) { um.beginNewTransaction ("Rack Slot Solo"); t.setProperty ("solo", ! plugin.soloOf (i), pum); repaint(); return; }
+            if (removeR (i).contains (p)) { um.beginNewTransaction ("Rack Remove"); t.setProperty ("module", "", pum); repaint(); return; }
+            if (modR (i).contains (p)) { moduleMenu (i); return; }
+            if (ogR (i).contains (p)) { um.beginNewTransaction ("Rack Out Gain"); ogDrag = i; setOg (i, p.x); return; }
+            for (auto& it : layout (i))
+            {
+                if (! it.r.contains (p)) continue;
+                if (it.c.isSwitch)
+                {
+                    const auto ps = pillRects (it.r, (int) it.c.words.size());
+                    for (size_t k = 0; k < ps.size(); ++k) if (ps[k].contains (p)) { um.beginNewTransaction ("Rack " + MaxRackInfo::label (it.c.name)); plugin.setChoice (i, it.c, it.c.words[k]); repaint(); }
+                    return;
+                }
+                um.beginNewTransaction ("Rack " + MaxRackInfo::label (it.c.name));
+                knobDrag = { i, it.c, plugin.knobOf (i, it.c), p.y, true };
+                return;
+            }
+            repaint(); return;
+        }
+    }
+    void mouseDrag (const MouseEvent& e) override
+    {
+        mousePos = e.position;
+        if (dragMod != nullptr) { dragging = e.getDistanceFromDragStart() > 4; repaint(); return; }
+        if (ogDrag >= 0) { setOg (ogDrag, e.position.x); return; }
+        if (knobDrag.on)
+        {
+            const auto& c = knobDrag.c;
+            const double per = (c.hi - c.lo) * (e.mods.isShiftDown() ? 0.001 : 0.005);
+            plugin.setKnob (knobDrag.slot, c, knobDrag.start + (knobDrag.startY - e.position.y) * per);
+            repaint();
+        }
+    }
+    void mouseUp (const MouseEvent& e) override
+    {
+        if (dragMod != nullptr)
+        {
+            int target = -1;
+            if (! dragging) target = selected;   // a click puts it into the chosen slot
+            else for (int i = first; i < first + 5; ++i) if (slotRect (i).contains (e.position)) target = i;
+            if (target >= 0) { plugin.setModule (target, dragMod->id); selected = target; }
+        }
+        dragMod = nullptr; dragging = false; ogDrag = -1; knobDrag = {}; repaint();
+    }
+    void mouseDoubleClick (const MouseEvent& e) override
+    {
+        for (int i = first; i < first + 5; ++i)
+        {
+            if (ogR (i).contains (e.position)) { plugin.slotTree (i).setProperty ("outDb", 0.0f, plugin.getUndoManager()); return; }
+            for (auto& it : layout (i)) if (! it.c.isSwitch && it.r.contains (e.position)) { plugin.edit.getUndoManager().beginNewTransaction ("Rack Default"); plugin.setKnob (i, it.c, it.c.def); return; }
+        }
+    }
+    void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
+    {
+        if (slotsArea().contains (e.position) && std::abs (w.deltaX) > std::abs (w.deltaY))
+        { first = jlimit (0, MaxRackPlugin::numSlots - 5, first + (w.deltaX < 0 ? 1 : -1)); repaint(); return; }
+        for (int i = first; i < first + 5; ++i)
+            for (auto& it : layout (i))
+                if (! it.c.isSwitch && it.r.contains (e.position))
+                {
+                    MaxWheel::step (plugin.edit.getUndoManager(), this, "Rack " + MaxRackInfo::label (it.c.name));
+                    const double d = (w.deltaY != 0 ? w.deltaY : -w.deltaX) * (it.c.hi - it.c.lo) * (e.mods.isShiftDown() ? 0.01 : 0.05);
+                    plugin.setKnob (i, it.c, plugin.knobOf (i, it.c) + d); repaint(); return;
+                }
+    }
+
+private:
+    MaxRackPlugin& plugin;
+    int first = 0, selected = 0, filter = -1, ogDrag = -1;
+    Point<float> mousePos { -100, -100 };
+    const MaxRackInfo::Mod* dragMod = nullptr; bool dragging = false;
+    struct KnobDrag { int slot = -1; maxdsp::RackModule::Control c; double start = 0; float startY = 0; bool on = false; } knobDrag;
+    float inShown = 0, outShown = 0;
+    const Rectangle<float> chainR { 222, 9, 250, 34 }, undoR { 482, 10, 32, 32 }, redoR { 518, 10, 32, 32 }, aR { 566, 10, 32, 32 }, bR { 602, 10, 32, 32 },
+                           clearR { 638, 10, 32, 32 }, powerR { 1136, 14, 50, 24 }, side { 10, 60, 202, 798 };
+    Rectangle<float> pwrR (int i) const    { return headR (i).withWidth (22).withSizeKeepingCentre (22, 22); }
+    Rectangle<float> soloR (int i) const   { return pwrR (i).translated (26, 0); }
+    Rectangle<float> modR (int i) const    { return { headR (i).getX() + 52, headR (i).getY() + 3, slotW - 52 - 52, 22 }; }
+    Rectangle<float> letterR (int i) const { return { headR (i).getRight() - 48, headR (i).getY() + 3, 22, 22 }; }
+    Rectangle<float> removeR (int i) const { return { headR (i).getRight() - 22, headR (i).getY() + 3, 22, 22 }; }
+    Rectangle<float> ogTrack (int i) const { const auto o = ogR (i); return { o.getX() + 62, o.getY(), o.getWidth() - 62 - 56, o.getHeight() }; }
+
+    std::vector<const MaxRackInfo::Mod*> shown() const
+    { std::vector<const MaxRackInfo::Mod*> v; for (auto& m : MaxRackInfo::mods()) if (filter < 0 || m.family == filter) v.push_back (&m); return v; }
+    void setOg (int i, float x)
+    {
+        const auto tr = ogTrack (i); const float db = jlimit (-24.0f, 24.0f, ((x - tr.getX()) / tr.getWidth()) * 48.0f - 24.0f);
+        plugin.slotTree (i).setProperty ("outDb", std::abs (db) < 0.4f ? 0.0f : db, plugin.getUndoManager()); repaint();
+    }
+    void moduleMenu (int i)
+    {
+        PopupMenu m;
+        for (int f = 0; f < 5; ++f)
+        {
+            PopupMenu sub;
+            for (auto& md : MaxRackInfo::mods()) if (md.family == f) sub.addItem (md.name, true, plugin.moduleOf (i) == md.id, [this, i, id = String (md.id)] { plugin.setModule (i, id); repaint(); });
+            m.addSubMenu (MaxRackInfo::familyName (f), sub);
+        }
+        m.addSeparator(); m.addItem ("Empty", [this, i] { plugin.setModule (i, ""); repaint(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition());
+    }
+    void switchAB (int to)
+    {
+        const int cur = (int) plugin.state.getProperty ("rackAB", 0); if (to == cur) return;
+        // the whole rack (all slots) is the snapshot
+        auto snap = [&] { XmlElement x ("RACK"); for (int i = 0; i < MaxRackPlugin::numSlots; ++i) x.addChildElement (plugin.slotTree (i).createXml().release()); return x.toString(); };
+        plugin.state.setProperty (cur == 0 ? "rackA" : "rackB", snap(), nullptr);
+        if (auto x = parseXML (plugin.state.getProperty (to == 0 ? "rackA" : "rackB").toString()))
+            for (auto* c : x->getChildIterator())
+            {
+                auto v = ValueTree::fromXml (*c); const int idx = (int) v.getProperty ("index", -1); if (idx < 0) continue;
+                plugin.slotTree (idx).copyPropertiesFrom (v, nullptr);
+            }
+        plugin.state.setProperty ("rackAB", to, nullptr); repaint();
+    }
+    void box (Graphics& g, Rectangle<float> r, Colour line) { g.setColour (Colour (0x99030510)); g.fillRoundedRectangle (r, 9); g.setColour (line); g.drawRoundedRectangle (r, 9, 1); }
+    void icon (Graphics& g, Rectangle<float> r, const String& t, bool on)
+    {
+        g.setColour (on ? Colour (0x473d7bff) : Colour (0x80141a3c)); g.fillRoundedRectangle (r, 9);
+        g.setColour (on ? Colour (0xff3d7bff) : Colour (0xff2a2e38)); g.drawRoundedRectangle (r, 9, 1);
+        g.setColour (on ? Colours::white : (r.contains (mousePos) ? Colour (0xffdfe3ff) : Colour (0xff8b93bd))); g.setFont (FontOptions (12.0f, Font::bold)); g.drawText (t, r, Justification::centred);
+    }
+    void meter (Graphics& g, Rectangle<float> r, float lin)
+    {
+        const float db = lin > 1e-6f ? 20.0f * std::log10 (lin) : -100.0f, fr = jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
+        g.setColour (Colour (0x24a0afeb)); g.fillRoundedRectangle (r, 3);
+        ColourGradient mg (Colour (0xff00d4ff), r.getX(), 0, Colour (0xffff2a3d), r.getRight(), 0, false); mg.addColour (0.75, Colour (0xff3d7bff));
+        g.setGradientFill (mg); g.fillRoundedRectangle (r.withWidth (r.getWidth() * fr), 3);
+    }
+    void timerCallback() override
+    {
+        const float i = plugin.inPeak.exchange (0.0f), o = plugin.outPeak.exchange (0.0f);
+        const float ni = jmax (i, inShown * 0.85f), no = jmax (o, outShown * 0.85f);
+        if (std::abs (ni - inShown) > 1e-4f || std::abs (no - outShown) > 1e-4f) { inShown = ni; outShown = no; repaint (Rectangle<int> (880, 830, 320, 40)); }
+    }
+};
+
+inline std::unique_ptr<te::Plugin::EditorComponent> MaxRackPlugin::createEditor() { return std::make_unique<MaxRackEditor> (*this); }

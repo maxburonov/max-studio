@@ -17,10 +17,22 @@ for m in sorted(d):
         if k in none or key in none: continue
         exact = k.startswith('Output') or k in ('Make-Up Gain', 'Trim', 'PhaseReverse', 'Mix')
         if not exact and (key not in ctl or (m, key) in silent): continue
+        # the EQ modules run their gain bands, their measured filter parts (and Revival its Thickness): other fitted
+        # switches of theirs (FG-A Filter / Opamp, CS-EQ band On) are not wired into RackModule yet - not shown
+        if not exact and m in eqMods and not (key.endswith('Gain') or key in ('High_Lift', 'Low_Lift', 'Shimmer', 'Thickness', 'HPF', 'High-Pass_Frequency', 'High_Pass_Filter', 'Low_Pass_Filter') or m == 'Revival'): continue
         vals = sorted(set(ctl.get(key, [])))
         nums = [num(x) for x in vals]
         if exact and k in ('PhaseReverse',): out.append(f'    {{ "{m}", "{key}", 1, 0, 0, 0, "Off|On", "{dt}" }},'); continue
-        if (vals and all(x is not None for x in nums) and num(dt) is not None) or (exact and num(dt) is not None and not vals):
+        # a knob only when every measured value is a number with the same unit after it ("1.0ms", "216ms");
+        # "50%_Lin" / "100%_Exp" are words (a switch)
+        suffix = lambda t: re.sub(r'^[-+]?[0-9]*\.?[0-9]+', '', t.replace(':', ''))
+        sameUnit = len(set(suffix(x) for x in vals)) <= 1 and len(set(nums)) == len(nums)
+        # sidechain / detection filters: the Lab wrote "1.50k" as "1.50" - small numbers are kHz (HP under 20, LP up to 20),
+        # so the positions are a switch ordered by frequency
+        if any(w in key for w in ('Sidechain_Filters', 'Detection_', 'Dynamic_Filters')):
+            lp = key.endswith('LP'); hz = lambda t: num(t) * 1000 if (num(t) <= 20 if lp else num(t) < 20) else num(t)
+            vals = sorted(vals, key=hz); out.append(f'    {{ "{m}", "{key}", 1, 0, 0, 0, "{"|".join(vals)}", "{dt}" }},'); continue
+        if (vals and all(x is not None for x in nums) and num(dt) is not None and sameUnit) or (exact and num(dt) is not None and not vals):
             lo, hi = (min(nums), max(nums)) if vals else ({'Trim': (-24.0, 24.0)}.get(k, (-24.0, 24.0)) if k != 'Mix' else (0.0, 100.0))
             if k == 'Mix': lo, hi = 0.0, 100.0
             if exact and k.startswith('Output') and not vals: lo, hi = -24.0, 24.0
