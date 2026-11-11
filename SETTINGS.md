@@ -26,6 +26,7 @@ setting that differs from its default, a Global / Project badge on project setti
 | Editing | Smart Tool | smartTool | Global | on | | ClipView |
 | Editing | Flex Time | flexView | Global | off | | ClipView, Flex button, Cmd+F |
 | Editing | Ripple edit | rippleMode | Global | Off | Off / Per track / All tracks | edit commands |
+| Editing | Touch return time | auto.touchReturn | Global | 150 ms | 0-2000 ms | te::AutomationRecordManager::setGlideSeconds (302) |
 | Playback | Clicking in the arrange moves the playhead | edit.clickLocates | Global | on | | ClipView::mouseUp |
 | Editing | Snap to grid | edit.snap | Global | on | | ArrangeView |
 | Editing | Grid size | edit.grid | Global | 1/4 | 1/16 … 1 bar | ArrangeView |

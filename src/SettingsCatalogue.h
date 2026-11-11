@@ -151,6 +151,17 @@ namespace Prefs
         }
 
         //============================================================================== Editing
+        {
+            // (302) after a Touch pass the line glides back to what was there (one DAW measured 100 ms, the other 200 ms)
+            auto d = number ("auto.touchReturn", "Editing", "Automation", "Touch return time", "How fast the line glides back after you let go in Touch", 150, 0, 2000, 10, "ms");
+            d.keywords = { "automation", "touch", "latch", "glide", "return" };
+            d.apply = [] (const var& v)
+            {
+                if (auto* e = ctx().edit ? ctx().edit() : nullptr)
+                    te::AutomationRecordManager::setGlideSeconds (e->engine, te::TimeDuration::fromSeconds (jmax (0.0, (double) v) / 1000.0));
+            };
+            add (d);
+        }
         add (toggle ("edit.autoFades", "Editing", "Clips", "Short fades on new audio clips", "Fades on the edges of new / cut audio clips, so they never click", true));
         {
             auto d = number ("edit.fadeMs", "Editing", "Clips", "Short fade length", "The fade in / out those clips get", 5, 1, 50, 1, "ms");
