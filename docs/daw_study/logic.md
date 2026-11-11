@@ -43,6 +43,27 @@ Fader typed to "-6,0" dB -> gain **0.50220 = -5.98 dB** (exact -6.00 dB would be
 quantised to Logic's own fader steps, so a shown "-6.0" is 0.02 dB off. -> Max Studio: the shown dB value and the
 applied gain must agree to < 0.005 dB (we store dB as a float).
 
+
+### A3. Sends and signal order (render)
+Three sources, each mono DC 0.5, pan -64 (hard left), fader "-6,0" (track output L 0.70935 = 0.50220 x 1.41254,
+R 0), each with one send at "0,0" to its own bus / aux; aux tracks made with Mixer > Options > Create Tracks for
+Selected Channel Strips (Ctrl-T) and exported with the tracks:
+| send mode | aux L | aux R | meaning |
+|---|---|---|---|
+| Post Pan (default) | 0.69214 | 0 | after fader and pan |
+| Post Fader | 0.48999 | 0.48999 | after fader, **before pan** (mono stays mono, centred on the stereo aux, no pan-law gain) |
+| Pre Fader | 1.00000 | 1.00000 | before fader and pan |
+- New sends start at **-inf** (silent) and in **Post Pan** mode. Send menu: Independent Pan, Post Pan, Post Fader,
+  Pre Fader, No Send, Bus (256 buses, with search), Copy Fader to Send, Copy Pan to Send, Sends on Faders.
+  Choosing a bus creates the aux channel strip automatically (Aux 1, 2, 3 ...).
+- Not explained yet: the Post Pan and Post Fader sends typed to "0,0" gave -0.21 dB (0.9757) while the Pre Fader send
+  gave exactly 1.0.
+- Signal order: region -> (pre-fader tap) -> fader -> (post-fader tap) -> pan -> (post-pan tap) -> output.
+  Compared with Reaper: Reaper's pre-fader taps are also before pan, Reaper has no "post fader, pre pan" tap;
+  Logic's default tap is post pan (Reaper: pre-fader post-FX).
+- -> Max Studio: send taps pre-FX / post-FX pre-fader / post-fader pre-pan / post-pan; new sends at 0 dB (not -inf)
+  in post-pan mode; creating a send to a new bus creates the bus track.
+
 ## B. Seen (settings, windows)
 - Start: Audio Units are scanned at every launch with progress (1476 here); a missing audio interface falls back to
   the built-in output "for this session" with a dialog.
