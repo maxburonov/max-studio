@@ -1077,15 +1077,56 @@ inline int measure (const File& jobFile)
             def.state = base; def.source = name + " alone at its defaults";
             auto beforeAgain = [&settings] { return std::find_if (settings.begin(), settings.end(), [] (auto& x) { return x.kind == Setting::kAgain; }); };
             settings.insert (beforeAgain(), def);
+            // (1.6) a control only does something when its section is in: when a band's frequency / Q / slope /
+            // shape is swept, its section's "On" / "In" switch is put on and its gain set to a clear boost (about
+            // +12 dB, or 80 % of the knob); a gain swept with its section's switch on. The companions are written in
+            // settings.txt ("with ..."). Sections are the name before its last word: "HMF Frequency" -> "HMF".
+            auto sectionOf = [] (const String& n) { return n.upToLastOccurrenceOf (" ", false, false).trim(); };
+            auto lastWord = [] (const String& n) { return n.fromLastOccurrenceOf (" ", false, false).trim().toLowerCase(); };
+            auto findParam = [&] (const String& nm) -> AudioProcessorParameter*
+            {
+                for (auto* q : inst->getParameters()) if (q->getName (64).equalsIgnoreCase ("A-" + nm)) return q;
+                return nullptr;
+            };
+            auto valueForText = [] (AudioProcessorParameter* q, std::function<bool (const String&)> ok, float fallback)
+            {
+                for (int k = 0; k <= 200; ++k) { const float v = (float) k / 200.0f; if (ok (q->getText (v, 64).trim())) return v; }
+                return fallback;
+            };
+            auto companions = [&] (int pi, String& note) -> std::vector<std::pair<int, float>>
+            {
+                std::vector<std::pair<int, float>> out;
+                auto* prm = paramAt (*inst, pi);
+                const auto full = prm->getName (64).substring (2), sec = sectionOf (full), lw = lastWord (full);
+                if (sec.isEmpty()) return out;
+                for (auto sw : { "On", "In" })
+                    if (auto* q = findParam (sec + " " + sw); q != nullptr && q != prm)
+                    {
+                        const float v = valueForText (q, [] (const String& t) { return t.equalsIgnoreCase ("On") || t.equalsIgnoreCase ("In"); }, 1.0f);
+                        out.push_back ({ q->getParameterIndex(), v }); note << " with " << sec << " " << sw << " = " << q->getText (v, 64).trim();
+                    }
+                const bool shapeLike = lw == "frequency" || lw == "freq" || lw == "q" || lw == "slope" || lw == "shelf" || lw == "mode" || lw == "bandwidth";
+                if (shapeLike)
+                    if (auto* q = findParam (sec + " Gain"); q != nullptr && q != prm)
+                    {
+                        const float v = valueForText (q, [] (const String& t) { return t.getFloatValue() >= 11.9f && t.getFloatValue() <= 12.6f; }, 0.8f);
+                        out.push_back ({ q->getParameterIndex(), v }); note << " with " << sec << " Gain = " << q->getText (v, 64).trim();
+                    }
+                return out;
+            };
             for (auto& [pi, vals] : sweeps)
+            {
+                String note; const auto comp = companions (pi, note);
                 for (auto v : vals)
                 {
                     auto* prm = paramAt (*inst, pi);
                     auto s = Setting::make (Setting::kModule, name + "/" + prm->getName (64).substring (2) + " - " + prm->getText (v, 64).trim(), pi, v);
-                    s.state = base; s.source = name + " alone, " + prm->getName (64).substring (2) + " = " + prm->getText (v, 64).trim();
-                    s.set = { { pi, v } };
+                    s.state = base; s.source = name + " alone, " + prm->getName (64).substring (2) + " = " + prm->getText (v, 64).trim() + note;
+                    s.set = comp; s.set.push_back ({ pi, v });
                     settings.insert (beforeAgain(), s);
                 }
+                if (note.isNotEmpty()) moduleReport.add ("  " + name + ": " + paramAt (*inst, pi)->getName (64).substring (2) + note);
+            }
         }
         inst->setStateInformation (before.getData(), (int) before.getSize());
         settledValues (*inst);
