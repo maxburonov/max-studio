@@ -1,0 +1,47 @@
+{
+ "HPF_-_10.7": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -90.3683487193905
+ },
+ "HPF_-_113": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -95.46832613270986
+ },
+ "HPF_-_244": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -95.16695139175897
+ },
+ "HPF_-_28.2": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -94.47492859409346
+ },
+ "HPF_-_375": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -94.13112337947497
+ },
+ "HPF_-_500": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -93.16435623722141
+ },
+ "HPF_-_54.8": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -95.22723201192753
+ },
+ "HPF_-_76.7": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -95.4062810941544
+ },
+ "HPF_-_Out": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -63.838188153975686
+ }
+}
