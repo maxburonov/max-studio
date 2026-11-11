@@ -1506,6 +1506,7 @@ public:
                         auto measure = [&] (const char* what, double secs)
                         {
                             const double c0 = procMs(), w0 = Time::getMillisecondCounterHiRes();
+                            const int gated0 = Project::pluginsGatedSoFar();
                             double loadSum = 0, loadMax = 0; int n = 0;
                             const double end = w0 + secs * 1000.0;
                             while (Time::getMillisecondCounterHiRes() < end)
@@ -1520,7 +1521,7 @@ public:
                                           + String (100.0 * cpu / wall, 1) + " % of one core = " + String (100.0 * cpu / wall / cores, 1) + " % of " + String (cores)
                                           + " cores; " + (dev != nullptr ? String ((int) dev->getCurrentSampleRate()) + " Hz, buffer " + String (dev->getCurrentBufferSizeSamples()) : String ("no device"))
                                           + ", xruns " + String (dev != nullptr ? dev->getXRunCount() : -1);
-                            line << ", resting tracks " << project.restingTracks();
+                            line << ", plug-in calls rested per block " << String ((double) (Project::pluginsGatedSoFar() - gated0) / jmax (1.0, wall / 1000.0 * (dev != nullptr ? dev->getCurrentSampleRate() / jmax (1, dev->getCurrentBufferSizeSamples()) : 1.0)), 1);
                             std::cout << line << std::endl;
                             PerfLog::write (line);
                         };
@@ -7798,28 +7799,20 @@ public:
                 check (std::abs (f72 - 36.0f) < 0.01f && std::abs (f118 - 11.8f) < 0.01f && MeterPrefs::fallChoices().size() == 7,
                        "meter fall-off in dB/s: tracks 72 dB/s (old Normal), master 11.8 dB/s (IEC I), 7 choices");
 
-                // rest while stopped: a track with a clip leaves the engine after the tail, Play brings it back
-                if (t != nullptr)
+                // rest while stopped (silence gate in the engine): the settings reach it, and with a device running an effect
+                // fed only silence stops being called after the hold time; nothing leaves the graph
                 {
-                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_rest_test.wav");
-                    {
-                        WavAudioFormat wav;
-                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 48000, 1, 24, {}, 0));
-                        AudioBuffer<float> buf (1, 4800); buf.clear();
-                        if (wr) wr->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
-                    }
-                    t->insertWaveClip ("rest", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (0.1) }, te::TimeDuration() }, false);
-                    e.getTransport().stop (false, false);
                     const auto wasOn = st.getBool ("perf.stopRest"); const auto wasAfter = st.getDouble ("perf.stopRestAfter");
-                    st.set ("perf.stopRest", true); st.set ("perf.stopRestAfter", 0.0);
-                    for (int i = 0; i < 20 && t->isProcessing (false); ++i) MessageManager::getInstance()->runDispatchLoopUntil (100);
-                    const bool rested = ! t->isProcessing (false) && project.restingTracks() > 0;
-                    project.wakeForPlay();
-                    const bool woke = t->isProcessing (false) && project.restingTracks() == 0;
+                    st.set ("perf.stopRest", true); st.set ("perf.stopRestAfter", 0.5);
+                    const bool wired = te::PluginSilenceGate::enabled.load() && std::abs (te::PluginSilenceGate::holdSeconds.load() - 0.5) < 1.0e-9;
+                    e.getTransport().stop (false, false);
+                    const int g0 = Project::pluginsGatedSoFar();
+                    MessageManager::getInstance()->runDispatchLoopUntil (1500);
+                    const int rested = Project::pluginsGatedSoFar() - g0;
+                    const bool device = project.engine.getDeviceManager().deviceManager.getCurrentAudioDevice() != nullptr;
                     st.set ("perf.stopRest", wasOn); st.set ("perf.stopRestAfter", wasAfter);
-                    check (rested && woke, "stopped: a track with a clip rests after the tail " + String (rested ? "yes" : "NO") + ", Play wakes it " + String (woke ? "yes" : "NO"));
-                    project.wakeForPlay();
-                    f.deleteFile();
+                    check (wired && (rested > 0 || ! device), "stopped: plug-ins rest in the engine (settings wired " + String (wired ? "yes" : "NO") + ", "
+                                                            + String (rested) + " plug-in calls skipped in 1.5 s" + (device ? "" : ", no audio device") + ")");
                 }
                 // automation segment shapes: straight / fast start / fast end / S-curve, read back on the curve
                 if (t != nullptr)

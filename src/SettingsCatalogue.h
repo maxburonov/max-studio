@@ -349,11 +349,16 @@ namespace Prefs
             add (toggle ("perf.sleepIdle", "Performance", "Audio engine", "Idle tracks sleep (save CPU)",
                          "A track with no clips, no input and no send coming in leaves the audio engine until it gets one", true));
         }
-        add (toggle ("perf.stopRest", "Performance", "Audio engine", "Rest tracks while stopped (save CPU)",
-                     "Stopped, tracks without a live input leave the audio engine after the tail time; Play brings them back", true));
         {
-            auto d = number ("perf.stopRestAfter", "Performance", "Audio engine", "Rest after", "Time after Stop for reverb / delay tails to ring out", 2, 0, 30, 0.5, "s");
+            auto d = toggle ("perf.stopRest", "Performance", "Audio engine", "Rest plug-ins while stopped (save CPU)",
+                             "Stopped, an effect that gets only silence and has gone quiet is not run; it runs again with the first sound or Play (nothing is rebuilt, Play is instant)", true);
+            d.apply = [] (const var& v) { te::PluginSilenceGate::enabled = (bool) v; };
+            add (d);
+        }
+        {
+            auto d = number ("perf.stopRestAfter", "Performance", "Audio engine", "Rest after", "How long an effect must be quiet (its tail rung out) before it rests", 2, 0, 30, 0.5, "s");
             d.unavailable = [&s] { return s.getBool ("perf.stopRest") ? String() : String ("Resting is off"); };
+            d.apply = [] (const var& v) { te::PluginSilenceGate::holdSeconds = jmax (0.0, (double) v); };
             add (d);
         }
         {

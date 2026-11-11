@@ -67,8 +67,8 @@ setting that differs from its default, a Global / Project badge on project setti
 | Controllers | FaderPort, MIDI Learn, monitor | (panel) | | | | ControllersPanel |
 | Controllers | Keyboard shortcuts | keyMappings (panel) | Global | | | KeyMappingEditor |
 | Performance | Read stretched audio ahead | perf.readAhead | Global (restart) | on | | engine behaviour |
-| Performance | Rest tracks while stopped | perf.stopRest | Global | on | on / off | stopped, tracks without a live input / instrument leave the engine after the tail; Play wakes them (302) |
-| Performance | Rest after | perf.stopRestAfter | Global | 2 s | 0-30 s | tail time before resting |
+| Performance | Rest plug-ins while stopped | perf.stopRest | Global | on | on / off | te::PluginSilenceGate: stopped, an effect fed only silence whose output has rung out is not called; first sound / Play runs it again, nothing rebuilt (302) |
+| Performance | Rest after | perf.stopRestAfter | Global | 2 s | 0-30 s | quiet time (input and output) before an effect rests |
 | Performance | Bypassed plugins use no CPU | perf.dropBypassed | Global (restart) | off | | engine behaviour |
 | Performance | Cache clip pictures | perf.clipCache | Global | on | | ClipView |
 | Advanced | Logs / export / import / defaults / reset all / hidden settings | | | | | |

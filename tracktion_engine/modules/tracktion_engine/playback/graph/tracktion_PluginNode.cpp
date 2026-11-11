@@ -46,6 +46,26 @@ PluginNode::PluginNode (std::unique_ptr<Node> inputNode,
     jassert (input != nullptr);
     jassert (plugin != nullptr);
     initialisePlugin (sampleRateToUse, blockSizeToUse);
+
+    // (Max Studio 302) silence gate: only real effects, never while rendering
+    auto* p = plugin.get();
+    const bool helper = dynamic_cast<VolumeAndPanPlugin*> (p) != nullptr || dynamic_cast<LevelMeterPlugin*> (p) != nullptr
+                     || dynamic_cast<AuxSendPlugin*> (p) != nullptr || dynamic_cast<AuxReturnPlugin*> (p) != nullptr
+                     || dynamic_cast<RackInstance*> (p) != nullptr || dynamic_cast<InsertPlugin*> (p) != nullptr
+                     || dynamic_cast<FreezePointPlugin*> (p) != nullptr || dynamic_cast<VCAPlugin*> (p) != nullptr
+                     || dynamic_cast<TextPlugin*> (p) != nullptr;
+    canGate = ! isRendering && ! helper && ! p->isSynth() && ! p->producesAudioWhenNoAudioInput();
+}
+
+bool PluginNode::processedOutputWasSilent (const choc::buffer::ChannelArrayView<float>& v) const
+{
+    constexpr float quiet = 1.0e-6f;    // -120 dB
+    for (choc::buffer::ChannelCount ch = 0; ch < v.getNumChannels(); ++ch)
+    {
+        for (choc::buffer::FrameCount i = 0; i < v.getNumFrames(); ++i)
+            if (std::abs (v.getSample (ch, i)) > quiet) return false;
+    }
+    return true;
 }
 
 PluginNode::~PluginNode()
@@ -209,6 +229,34 @@ void PluginNode::process (ProcessContext& pc)
         }
     }
 
+    // (Max Studio 302) silence gate: stopped, quiet in, quiet out for the hold time -> not called
+    if (shouldProcessPlugin && canGate)
+    {
+        const bool stoppedNow = ! playHeadState.playHead.isPlaying();
+        const bool quietIn = stoppedNow && PluginSilenceGate::enabled.load (std::memory_order_relaxed)
+                             && inputBuffers.midi.isEmpty() && ! isAllNotesOff
+                             && (numInputChannelsToCopy == 0 || processedOutputWasSilent (inputAudioBlock.getFirstChannels (numInputChannelsToCopy)));
+        if (! quietIn)
+        {
+            quietSamples = 0;
+            gated = false;
+        }
+        else if (gated || quietSamples >= (int64_t) (PluginSilenceGate::holdSeconds.load (std::memory_order_relaxed) * sampleRate))
+        {
+            gated = true;
+            outputAudioView.getChannelRange ({ numInputChannelsToCopy, outputAudioView.getNumChannels() }).clear();
+            outputBuffers.midi.clear();
+            PluginSilenceGate::gatedNow.fetch_add (1, std::memory_order_relaxed);
+            if (latencyProcessor)
+            {
+                latencyProcessor->clearAudio ((int) blockNumSamples);
+                latencyProcessor->clearMIDI ((int) blockNumSamples);
+            }
+            return;
+        }
+        // counting starts once the plugin's own output (its tail) is quiet too: checked after processing below
+    }
+
     // Fast path for disabled plugins: skip sub-block loop and pass MIDI straight through
     if (! shouldProcessPlugin)
     {
@@ -296,6 +344,15 @@ void PluginNode::process (ProcessContext& pc)
     // Some plugins flake and add NaNs so zero these out to avoid killing all the audio downstream
     sanitise (outputAudioView);
    #endif
+
+    // (Max Studio 302) silence gate: count quiet time only while the input is quiet and the output has rung out
+    if (canGate && shouldProcessPlugin && ! playHeadState.playHead.isPlaying() && PluginSilenceGate::enabled.load (std::memory_order_relaxed))
+    {
+        if (processedOutputWasSilent (outputAudioView) && inputBuffers.midi.isEmpty())
+            quietSamples += (int64_t) blockNumSamples;
+        else
+            quietSamples = 0;
+    }
 }
 
 //==============================================================================

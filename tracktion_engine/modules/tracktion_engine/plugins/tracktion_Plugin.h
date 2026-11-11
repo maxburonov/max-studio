@@ -140,6 +140,21 @@ struct PluginRenderContext
     allocate, lock, or perform I/O. Most other methods are message-thread only
     unless noted otherwise.
 */
+//==============================================================================
+/** (Max Studio 302) Silence gate. While the transport is stopped, an effect plugin whose input has been silent
+    (no audio above -120 dB, no MIDI) and whose own output has also gone quiet for holdSeconds is not called: it
+    would only turn silence into silence. Nothing is rebuilt - the first block with sound or the first block
+    after Play is processed as normal, so Play starts at once. Never gated: rendering, synths / generators
+    (producesAudioWhenNoAudioInput), and the engine's own helpers (volume, meter, sends, returns, racks...).
+*/
+struct PluginSilenceGate
+{
+    static inline std::atomic<bool> enabled { false };
+    static inline std::atomic<double> holdSeconds { 2.0 };
+    static inline std::atomic<int> gatedNow { 0 };     // plugin calls skipped so far (wraps; take differences)
+};
+
+
 class Plugin  : public Selectable,
                 public juce::ReferenceCountedObject,
                 public Exportable,
