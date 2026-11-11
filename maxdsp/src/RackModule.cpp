@@ -10,6 +10,8 @@ namespace maxdsp
     {
         struct RackDefault { const char* module; const char* control; const char* text; };
 #include "RackDefaultsData.inc"
+        struct RackControlSpec { const char* module; const char* control; int isSwitch; double lo, hi, def; const char* words; const char* defWord; };
+#include "RackControlsData.inc"
 
         // a Lab value as the settings' folder names write it: spaces -> _, ':' dropped ("6:1" -> "61", "Brit 4k E" -> "Brit_4k_E")
         std::string norm (std::string s)
@@ -46,6 +48,20 @@ namespace maxdsp
         const std::string pre = c + "_-_";
         for (int i = 0; i < cData->numSettings; ++i) if (std::strncmp (cData->settings[i].setting, pre.c_str(), pre.size()) == 0) return true;
         return false;
+    }
+
+    std::vector<RackModule::Control> RackModule::controlsOf (const std::string& n)
+    {
+        std::vector<Control> v;
+        for (auto& c : rackControls)
+            if (n == c.module)
+            {
+                Control x; x.name = c.control; x.isSwitch = c.isSwitch != 0; x.lo = c.lo; x.hi = c.hi; x.def = c.def; x.defWord = c.defWord;
+                std::string w = c.words; size_t p = 0;
+                while (! w.empty() && p <= w.size()) { const size_t q = w.find ('|', p); x.words.push_back (w.substr (p, q == std::string::npos ? std::string::npos : q - p)); if (q == std::string::npos) break; p = q + 1; }
+                v.push_back (x);
+            }
+        return v;
     }
 
     std::string RackModule::key (std::string s) { for (auto& c : s) if (c == ' ') c = '_'; return s; }

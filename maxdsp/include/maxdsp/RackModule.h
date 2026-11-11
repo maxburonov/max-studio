@@ -28,6 +28,9 @@ namespace maxdsp
         enum class Engine { eq, curve, dyn, trim, none };
         static std::vector<std::string> names();          // the modules this build has fits for
         static Engine engineOf (const std::string& name);
+        // the controls a module shows (with a sound in this build): knob (range, default) or switch (words, default)
+        struct Control { std::string name; bool isSwitch = false; double lo = 0, hi = 1, def = 0; std::vector<std::string> words; std::string defWord; };
+        static std::vector<Control> controlsOf (const std::string& name);
 
         bool create (const std::string& name, double sampleRate);   // false: unknown module
         const std::string& name() const { return modName; }

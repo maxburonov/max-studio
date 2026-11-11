@@ -86,3 +86,16 @@ TEST_CASE ("An EQ module's measured filter position works (FG-S HPF 113: about -
     CHECK (levelAt (hp, 1000) - levelAt (off, 1000) == Catch::Approx (0.0).margin (0.1));
     CHECK (hp.latency() == off.latency());   // the filter part is always in: switching it never moves the latency
 }
+
+TEST_CASE ("Each module lists its controls with a sound, and every listed control can be set", "[rack][rackmodule]")
+{
+    for (auto& n : RackModule::names())
+    {
+        const auto cs = RackModule::controlsOf (n); INFO (n);
+        CHECK (! cs.empty());
+        RackModule m; REQUIRE (m.create (n, 48000));
+        for (auto& c : cs) { if (c.isSwitch) { REQUIRE (! c.words.empty()); m.setChoice (c.name, c.words.back()); } else { CHECK (c.lo <= c.def); CHECK (c.def <= c.hi); m.setKnob (c.name, c.hi); } }
+        auto l = tone (9600, 220, 0.2), r = l; run (m, l, r);
+        bool fin = true; for (float v : l) fin = fin && std::isfinite (v); CHECK (fin);
+    }
+}
