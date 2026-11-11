@@ -30,6 +30,9 @@ namespace maxdsp
             // (measured on the rack's FG-116 Modern / Vintage: -0.3 dB -> -1.8 dB over 6 s of a steady vocal). 0 = off
             double memAmount = 0.0;                               // dB of reduction per dB above memThresholdDb
             double memThresholdDb = -30.0, memAttackMs = 3000.0, memReleaseMs = 3000.0, memMaxDb = 6.0;
+            // (299) input-stage saturation: x -> tanh (k x) / k after the input gain (heavy Input on the FET / Monster / U73b
+            // modules distorts far more than the reduction-driven colour). 0 = off; k = inSat (1 = clips around 0 dBFS)
+            double inSat = 0.0, inSatAsym = 0.0;
         };
 
         // fitted by a null test to Plugin Lab renders of each reference at its default (vocal, 1 kHz level steps,

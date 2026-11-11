@@ -79,7 +79,8 @@ namespace maxdsp
         for (int i = 0; i < numSamples; ++i)
         {
             double x[2], det = 0;
-            for (int c = 0; c < nc; ++c) { x[c] = ch[c][i] * inG; const double d = p.scHz > 0 ? hp.run (x[c], c) : x[c]; det = std::max (det, std::abs (d)); }
+            for (int c = 0; c < nc; ++c) { x[c] = ch[c][i] * inG;
+                if (p.inSat > 0) { const double u = x[c] + p.inSatAsym * 0.1; x[c] = std::tanh (p.inSat * u) / p.inSat - std::tanh (p.inSat * p.inSatAsym * 0.1) / p.inSat; } const double d = p.scHz > 0 ? hp.run (x[c], c) : x[c]; det = std::max (det, std::abs (d)); }
             double lvl = det;
             if (p.rmsMs > 0) { ms += (det * det - ms) * rmsK; lvl = std::sqrt (ms) * 1.41421356; }
             const double g = gainReduction (20.0 * std::log10 (lvl + 1e-12), p.thresholdDb, p.ratio, p.kneeDb);
