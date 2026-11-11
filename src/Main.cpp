@@ -7866,14 +7866,19 @@ public:
                         return std::pair<float, float> { b.getSample (0, 511), b.getSample (1, 511) };
                     };
                     auto mono = run (0.0f, 0, 0.0f), wide = run (1.0f, 0, 0.0f), balR = run (1.0f, 0, 1.0f), stR = run (1.0f, 1, 1.0f);
+                    vpl->stereoPanRight = -1.0f;
+                    auto dual = run (1.0f, 2, 1.0f);              // dual: the left channel to the right, the right channel to the left
+                    vpl->stereoPanRight = 1.0f;
                     vpl->baseClassDeinitialise();
                     const bool ok = std::abs (mono.first - 0.5f) < 0.01f && std::abs (mono.second - 0.5f) < 0.01f
                                  && std::abs (wide.first - 1.0f) < 0.01f && std::abs (wide.second) < 0.01f
                                  && std::abs (balR.first) < 0.01f && std::abs (balR.second) < 0.01f
-                                 && std::abs (stR.first) < 0.01f && std::abs (stR.second - 1.0f) < 0.01f;
+                                 && std::abs (stR.first) < 0.01f && std::abs (stR.second - 1.0f) < 0.01f
+                                 && std::abs (dual.first) < 0.01f && std::abs (dual.second - 2.0f) < 0.01f;   // (0 dB law: a hard pan is +6 dB)
                     check (ok, "stereo track, left-only signal: width 0 -> " + String (mono.first, 2) + " / " + String (mono.second, 2)
                                + "; hard right: balance " + String (balR.first, 2) + " / " + String (balR.second, 2)
-                               + " (the left is gone), stereo pan " + String (stR.first, 2) + " / " + String (stR.second, 2) + " (it moves right)");
+                               + " (the left is gone), stereo pan " + String (stR.first, 2) + " / " + String (stR.second, 2) + " (it moves right); dual pan, left channel hard right "
+                               + String (dual.first, 2) + " / " + String (dual.second, 2));
                 }
 
                 // Track Manager: every audio / folder track listed; hide in the arrange / mixer, mute, a column for all

@@ -1130,6 +1130,26 @@ public:
         const int mode = vp->stereoPanMode.get();
         m.addItem ("Balance (each side turned down)", true, mode == 0, [this, keep, vp] { vp->stereoPanMode = 0; repaint(); });
         m.addItem ("Stereo pan (the whole image moves)", true, mode == 1, [this, keep, vp] { vp->stereoPanMode = 1; repaint(); });
+        m.addItem ("Dual pan (left and right placed each by itself)", true, mode == 2, [this, keep, vp]
+        {
+            project.getEdit().getUndoManager().beginNewTransaction ("Dual pan");
+            if (vp->stereoPanMode.get() != 2 && std::abs (vp->getPan()) < 1.0e-4f) { vp->setPan (-1.0f); vp->stereoPanRight = 1.0f; }   // start wide
+            vp->stereoPanMode = 2; repaint();
+        });
+        if (mode == 2)
+            m.addItem ("Right channel pan: " + String (roundToInt (vp->stereoPanRight.get() * 100.0f)) + String (CharPointer_UTF8 ("\xe2\x80\xa6 (the pan knob places the left)")), [this, keep, vp, area]
+            {
+                UI::askValue (localAreaToGlobal (area), "Right channel pan (-100 left ... 100 right)", String (roundToInt (vp->stereoPanRight.get() * 100.0f)), "the pan knob places the left channel",
+                              [this, keep, vp] (const String& t)
+                {
+                    if (auto v = UI::parseValueEdit (t, vp->stereoPanRight.get() * 100.0, -100.0, 100.0))
+                    {
+                        project.getEdit().getUndoManager().beginNewTransaction ("Right channel pan");
+                        vp->stereoPanRight = (float) (*v / 100.0);
+                        repaint();
+                    }
+                });
+            });
         m.addSeparator();
         m.addItem ("Width: " + String (roundToInt (vp->stereoWidth.get() * 100.0f)) + String (CharPointer_UTF8 (" %\xe2\x80\xa6")), [this, keep, vp, area]
         {

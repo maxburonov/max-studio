@@ -111,6 +111,7 @@ VolumeAndPanPlugin::VolumeAndPanPlugin (PluginCreationInfo info, bool isMasterVo
     panLaw.referTo (state, IDs::panLaw, um, (int) PanLawDefault);     // Max Studio: follow the project / app pan law unless set
     stereoPanMode.referTo (state, "maxPanMode", um, 0);
     stereoWidth.referTo (state, "maxWidth", um, 1.0f);
+    stereoPanRight.referTo (state, "maxPanRight", um, 1.0f);
 
     if (isMasterVolumeNode)
     {
@@ -263,6 +264,28 @@ void VolumeAndPanPlugin::applyToBuffer (const PluginRenderContext& fc)
                         const float m = 0.5f * (l[i] + r[i]), s = 0.5f * (l[i] - r[i]) * w;
                         l[i] = m + s; r[i] = m - s;
                     }
+                if (mode == 2)
+                {
+                    // dual pan: each channel placed by itself (the pan law shapes both), then the fader (smoothed)
+                    setSmoothedValueTargets (fc.editTime.getStart(), true);
+                    float aL, aR, bL, bR;
+                    const float unity = decibelsToVolumeFaderPosition (0.0f);
+                    getGainsFromVolumeFaderPositionAndPan (unity, p, getPanLaw(), aL, aR);
+                    getGainsFromVolumeFaderPositionAndPan (unity, juce::jlimit (-1.0f, 1.0f, stereoPanRight.get()), getPanLaw(), bL, bR);
+                    for (int i = 0; i < fc.bufferNumSamples; ++i)
+                    {
+                        const float x = l[i], y = r[i];
+                        l[i] = x * aL + y * bL;
+                        r[i] = x * aR + y * bR;
+                    }
+                    auto g0 = smoothedGain;
+                    smoothedGain.applyGain (l, fc.bufferNumSamples);
+                    smoothedGain = g0;
+                    smoothedGain.applyGain (r, fc.bufferNumSamples);
+                    if (applyToMidi && fc.bufferForMidiMessages != nullptr)
+                        fc.bufferForMidiMessages->multiplyVelocities (volumeFaderPositionToGain (getSliderPos()));
+                    return;
+                }
                 if (mode == 1 && std::abs (p) > 1.0e-4f)
                 {
                     // the far side is folded into the near one: near = (near + |p| far) / (1 + |p|); the pan-law
@@ -367,7 +390,7 @@ void VolumeAndPanPlugin::muteOrUnmute()
 
 void VolumeAndPanPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
 {
-    copyPropertiesToCachedValues (v, volume, pan, panLaw, applyToMidi, ignoreVca, polarity, stereoPanMode, stereoWidth);
+    copyPropertiesToCachedValues (v, volume, pan, panLaw, applyToMidi, ignoreVca, polarity, stereoPanMode, stereoWidth, stereoPanRight);
 
     for (auto p : getAutomatableParameters())
         p->updateFromAttachedValue();

@@ -166,8 +166,9 @@ namespace PerfLog
                 };
             startTimer (50);
             startThread (Thread::Priority::low);
+            engine.getDeviceManager().deviceManager.addAudioCallback (&callbacks);
         }
-        ~Monitor() override { stopTimer(); stopThread (2000); }
+        ~Monitor() override { engine.getDeviceManager().deviceManager.removeAudioCallback (&callbacks); stopTimer(); stopThread (2000); }
 
         std::function<te::Edit*()> edit;          // the open project
 
@@ -179,6 +180,23 @@ namespace PerfLog
         int late = 0, ticks = 0, lastXruns = -1, scanTicks = 39;
         PaintWatch paintWatch;
         bool wasPlaying = false;
+        double playStart = 0;
+        StringArray seenThisSecond;               // what the main thread was busy with in the last second (for drops)
+
+        // (302) the audio thread's own rhythm: the time between two callbacks (measured after the engine's own
+        // processing, so a long gap is either a late callback or a block that took too long - logged with the drop)
+        struct CallbackWatch : public AudioIODeviceCallback
+        {
+            std::atomic<double> lastMs { 0 }, maxGapMs { 0 }, blockMs { 0 }, longestBlockMs { 0 };
+            void audioDeviceIOCallbackWithContext (const float* const*, int, float* const* out, int numOut, int n, const AudioIODeviceCallbackContext&) override
+            {
+                for (int c = 0; c < numOut; ++c) if (out[c] != nullptr) FloatVectorOperations::clear (out[c], n);   // (adds nothing to the mix)
+                const double now = Time::getMillisecondCounterHiRes(), prev = lastMs.exchange (now);
+                if (prev > 0) { const double g = now - prev; if (g > maxGapMs.load()) maxGapMs = g; }
+            }
+            void audioDeviceAboutToStart (AudioIODevice* d) override { blockMs = 1000.0 * d->getCurrentBufferSizeSamples() / jmax (1.0, d->getCurrentSampleRate()); lastMs = 0; maxGapMs = 0; }
+            void audioDeviceStopped() override { lastMs = 0; }
+        } callbacks;
 
         // the watch: notices a stop while it lasts (the main thread can't tell it about itself)
         void run() override
@@ -294,6 +312,7 @@ namespace PerfLog
             }
             paintWatch.clear();
             if (++scanTicks >= 40) { scanTicks = 0; paintWatch.scan(); }       // (new components, every 2 s)
+            if (auto* w = current().load(); w != nullptr && ! seenThisSecond.contains (w) && seenThisSecond.size() < 6) seenThisSecond.add (w);
             ++ticks;
             if (gap > 60) ++late;
             longest = jmax (longest, gap);
@@ -322,14 +341,27 @@ namespace PerfLog
                                        : String ("no device"))
                        + ", " + String (plugins) + " plug-ins on, audio threads " + String (engine.getEngineBehaviour().getNumberOfCPUsToUseForAudio()));
                 lastXruns = xr;
+                playStart = Time::getMillisecondCounterHiRes();
             }
             if (playing)
             {
                 const float cpu = (float) dm.getCpuUsage();
                 const int drops = xr >= 0 && lastXruns >= 0 ? xr - lastXruns : 0;
                 if (drops > 0 || cpu > 0.7f)
-                    write ("PLAY load " + String (roundToInt (cpu * 100)) + " %" + (drops > 0 ? ", " + String (drops) + " buffers DROPPED" : String()) + " - most time: " + topPlugins (*e));
+                {
+                    String why;
+                    if (drops > 0)
+                    {
+                        const double gap = callbacks.maxGapMs.load(), blk = callbacks.blockMs.load();
+                        why << " | " << String ((Time::getMillisecondCounterHiRes() - playStart) / 1000.0, 1) << " s into playback; longest gap between audio callbacks "
+                            << String (gap, 1) << " ms (a buffer is " << String (blk, 1) << " ms)"
+                            << "; main thread: " << (seenThisSecond.isEmpty() ? String ("idle / drawing") : seenThisSecond.joinIntoString (", "));
+                    }
+                    write ("PLAY load " + String (roundToInt (cpu * 100)) + " %" + (drops > 0 ? ", " + String (drops) + " buffers DROPPED" : String()) + " - most time: " + topPlugins (*e) + why);
+                }
             }
+            callbacks.maxGapMs = 0;
+            seenThisSecond.clear();
             if (! playing && wasPlaying) write ("PLAY stop");
             lastXruns = xr;
             wasPlaying = playing;
