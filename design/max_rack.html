@@ -94,10 +94,10 @@
   body { width: 1960px; }
   .note { width: 1840px; }
 </style></head><body>
-<h1>Max Rack - v3: square window (900 x 900), every module family drawn (mockup)</h1>
-<div class="lead">Same proportions as the reference rack - as wide as it is tall. The glass on top is the rack (eight slots), the deck below is the open module: its own night-glass display, its controls in sections, and a footer with the module's own preset and its in/out meters. Four windows show four families: compressor, equaliser (with the picker open on the empty slot H), gate and console. Names and looks are our own.</div>
+<h1>Max Rack - v4: square window, module panels without analyzers (mockup)</h1>
+<div class="lead">Same proportions as the reference rack - as wide as it is tall. The glass on top is the rack (eight slots), the deck below is the open module: its controls in sections (bigger knobs, no analyzer), and a footer with the module's own preset and its in/out meters. Four windows show four families: compressor, equaliser (with the picker open on the empty slot H), gate and console. Names and looks are our own.</div>
 <div id="w1"></div><div id="w2"></div><div id="w3"></div><div id="w4"></div>
-<div class="note"><b>1</b> Square window 900 x 900: bar 34, rack glass 330, module deck 536. <b>2</b> The rack: 8 slot cards (family stripe, letter, name, a live picture in its own glass, the slot's in/out meter, its main settings, POWER / SOLO / grip); empty slots "+ ADD MODULE"; IN and OUT meters at the ends. <b>3</b> The open module: a 844 x 200 night-glass display made for that family - compressor: GR tick arc, GR history, IN/OUT; EQ: the curve with draggable band points over the spectrum; gate: the waveform with the gate's open/closed areas, threshold line and the transfer curve; console: the drive's harmonics and the console's IN/OUT needles-free arcs. <b>4</b> Controls in sections with thin separators, switches as pills. <b>5</b> Footer: the module's own preset (‹ name ›), its in/out meters, copy / paste of the module's settings, and the slot's A/B.</div>
+<div class="note"><b>1</b> Square window 900 x 900: bar 34, rack glass 330, module deck 536. <b>2</b> The rack: 8 slot cards (family stripe, letter, name, a small live picture, the slot's in/out meter, its main settings, POWER / SOLO / grip); empty slots "+ ADD MODULE"; IN and OUT meters at the ends. <b>3</b> The open module: no analyzer any more - only its controls, larger, in sections with thin separators; switches as pills. <b>4</b> Footer: the module's own preset (‹ name ›), its in/out meters, copy / paste of the module's settings, and the slot's A/B.</div>
 <script>
 const FAM = { CONSOLE: '#2f8bff', EQ: '#00e5c3', COMP: '#ff2d7a', GATE: '#8a5cff', COLOUR: '#ff6a2b', UTILITY: '#9aa1c0' };
 const FAM2 = { CONSOLE: '#00c8ff', EQ: '#2f8bff', COMP: '#ff6a2b', GATE: '#ff2d7a', COLOUR: '#ff2d7a', UTILITY: '#c9cff0' };
@@ -136,7 +136,9 @@ function chain(id, sel, target) {
       <div class="ft"><span class="pw ${s.off ? '' : 'on'}">⏻</span><span class="so ${s.solo ? 'on' : ''}">S</span><span class="grab">⋮⋮</span></div>`; d.appendChild(e); });
   const t = d.parentElement; for (let i = 1; i < 8; ++i) t.insertAdjacentHTML('beforeend', `<div class="arrow" style="left:${66 + i * 96 - 10}px">›</div>`);
 }
+const YM = y => Math.round(84 + (y - 284) * 1.95);
 function knob(d, k, c, c2) {
+  k = Object.assign({}, k, { y: YM(k.y), r: Math.round(k.r * 1.22) });
   const R = k.r + 8, ring = document.createElement('div'); ring.className = 'ring'; ring.style.left = (k.x - R) + 'px'; ring.style.top = (k.y - R) + 'px'; ring.style.width = ring.style.height = 2 * R + 'px';
   const sp = 270 * k.f;
   ring.style.background = k.bi
@@ -144,20 +146,21 @@ function knob(d, k, c, c2) {
     : `conic-gradient(from 225deg, ${c} 0deg, ${c2} ${sp}deg, rgba(120,130,170,.18) ${sp}deg 270deg, transparent 270deg)`;
   ring.style.mask = ring.style.webkitMask = `radial-gradient(circle, transparent ${R - 3.2}px, #000 ${R - 2.8}px)`; ring.style.filter = `drop-shadow(0 0 4px ${c2})`; d.appendChild(ring);
   const kn = document.createElement('div'); kn.className = 'knob'; kn.style.left = (k.x - k.r) + 'px'; kn.style.top = (k.y - k.r) + 'px'; kn.style.width = kn.style.height = 2 * k.r + 'px';
-  kn.innerHTML = `<div class="val"><b style="font-size:${k.r > 50 ? 30 : (k.r > 36 ? 21 : (k.r > 26 ? 15 : 11))}px">${k.t}</b>${k.r > 26 ? `<span>${k.n}</span>` : ''}</div>`;
+  kn.innerHTML = `<div class="val"><b style="font-size:${k.r > 60 ? 36 : (k.r > 44 ? 25 : (k.r > 30 ? 17 : 12))}px">${k.t}</b>${k.r > 34 ? `<span>${k.n}</span>` : ''}</div>`;
   const a = (-135 + 270 * k.f) * Math.PI / 180, p = document.createElement('div');
   p.style.cssText = `position:absolute;width:${k.r > 30 ? 3 : 2}px;height:${k.r * 0.22}px;border-radius:2px;background:${c2};left:${k.r - 1.5 + Math.sin(a) * k.r * 0.74}px;top:${k.r - k.r * 0.11 - Math.cos(a) * k.r * 0.74}px;transform:rotate(${a}rad);box-shadow:0 0 6px ${c2}`;
   kn.appendChild(p); d.appendChild(kn);
-  if (k.r <= 26) d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:${k.x - 40}px;width:80px;text-align:center;top:${k.y + k.r + 11}px">${k.n}</div>`);
+  if (k.r <= 34) d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:${k.x - 40}px;width:80px;text-align:center;top:${k.y + k.r + 11}px">${k.n}</div>`);
   if (k.lo) d.insertAdjacentHTML('beforeend', `<div class="scale" style="left:${k.x - k.r - 4}px;top:${k.y + k.r + 4}px">${k.lo}</div><div class="scale" style="left:${k.x + k.r - 6}px;top:${k.y + k.r + 4}px">${k.hi}</div>`);
 }
 function pills(d, x, y, label, list, on) {
+  y = YM(y);
   const w = document.createElement('div'); w.className = 'dpills'; w.style.left = x + 'px'; w.style.top = y + 'px';
   list.forEach((t, i) => { const s = document.createElement('span'); s.textContent = t; if (i === on) s.className = 'on'; w.appendChild(s); }); d.appendChild(w);
   if (label) d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:${x + 4}px;top:${y - 15}px">${label}</div>`);
 }
-const sep = (d, x) => d.insertAdjacentHTML('beforeend', `<div class="sep" style="left:${x}px;top:288px;height:180px"></div>`);
-const lab = (d, x, t) => d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:${x}px;top:284px">${t}</div>`);
+const sep = (d, x) => d.insertAdjacentHTML('beforeend', `<div class="sep" style="left:${x}px;top:${YM(288)}px;height:${YM(468) - YM(288)}px"></div>`);
+const lab = (d, x, t) => d.insertAdjacentHTML('beforeend', `<div class="dlab" style="left:${x}px;top:${YM(284) - 6}px">${t}</div>`);
 function head(d, name, fam, slot) { d.insertAdjacentHTML('beforeend', `<div class="mhead"><b>${name}</b><span>SLOT ${slot} · ${fam}</span></div><div class="mswap"><span>‹ PREV</span><span>SWAP MODULE ▾</span><span>NEXT ›</span><span>⟲ RESET</span><span>⏻ ON</span></div>`); }
 function foot(d, c, c2, preset) {
   d.insertAdjacentHTML('beforeend', `<div class="foot" style="--c:${c};--c2:${c2}"><span class="lab">MODULE PRESET</span><div class="mp"><em>‹</em>${preset}<em>›</em></div>
@@ -165,6 +168,7 @@ function foot(d, c, c2, preset) {
     <span class="sp"></span><span class="ic" title="copy">⧉</span><span class="ic" title="paste">⎘</span><div class="dpills" style="position:static"><span class="on" style="background:${c}">A</span><span>B</span></div></div>`);
 }
 function display(d, id, c, c2) {
+  if (true) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); return s; }
   d.insertAdjacentHTML('beforeend', `<div class="inset" style="left:28px;top:58px;width:844px;height:204px"><svg id="s${id}" width="844" height="204"></svg></div>`);
   const s = document.getElementById('s' + id);
   s.insertAdjacentHTML('beforeend', `<defs><filter id="gl${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter><linearGradient id="lg${id}" x1="0" x2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c2}"/></linearGradient><linearGradient id="lgv${id}" x1="0" x2="0" y1="1" y2="0"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c2}"/></linearGradient><linearGradient id="fg${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${c}" stop-opacity=".35"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></linearGradient></defs>`);
@@ -190,7 +194,7 @@ chain(1, 1, -1); chain(2, 2, 7); chain(3, 4, -1); chain(4, 0, -1);
   h += `<path d="${p} L 694 190 Z" fill="url(#fg1)"/><path d="${p}" fill="none" stroke="${c}" stroke-width="1.2" opacity=".7"/>`;
   h += ioBars(1, 40, 'IN', .66, .74, '−10.4') + ioBars(1, 782, 'OUT', .62, .7, '−11.1'); s.insertAdjacentHTML('beforeend', h);
   lab(d, 40, 'GAIN'); lab(d, 380, 'TIME'); lab(d, 600, 'CHARACTER');
-  knob(d, { x: 116, y: 376, r: 62, n: 'INPUT', t: '24', f: .58, lo: '0', hi: '48' }, c, c2); knob(d, { x: 276, y: 376, r: 62, n: 'OUTPUT', t: '21', f: .5, lo: '0', hi: '48' }, c, c2);
+  knob(d, { x: 116, y: 376, r: 62, n: 'INPUT', t: '24', f: .58 }, c, c2); knob(d, { x: 276, y: 376, r: 62, n: 'OUTPUT', t: '21', f: .5 }, c, c2);
   sep(d, 362); knob(d, { x: 428, y: 352, r: 40, n: 'ATTACK', t: '3', f: .3 }, c, c2); knob(d, { x: 528, y: 352, r: 40, n: 'RELEASE', t: '7', f: .62 }, c, c2);
   pills(d, 392, 432, 'RATIO', ['4', '8', '12', '20', 'ALL'], 0);
   sep(d, 584); pills(d, 604, 326, 'COMPRESSION', ['IN', 'OUT'], 0); pills(d, 604, 384, 'NOISE RED.', ['ON', 'OFF'], 1); pills(d, 604, 442, 'SIDECHAIN HP', ['OFF', 'ON'], 0);
