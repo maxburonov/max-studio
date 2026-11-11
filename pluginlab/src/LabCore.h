@@ -7,7 +7,7 @@ namespace lab
 {
 using namespace juce;
 
-inline String appVersion() { return "1.0"; }
+inline String appVersion() { return "1.1"; }
 
 //==============================================================================
 // what to collect (the cards and the three selectors of the window)
@@ -60,12 +60,13 @@ struct PluginInfo
     String error;
     int latency = 0, programs = 0;
     StringArray programNames;
+    int filePresets = 0;                  // (1.1) the maker's preset files on disk that are rendered too (Slate .epf ...)
     std::vector<ParamInfo> params;
 
     std::unique_ptr<XmlElement> toXml() const
     {
         auto x = std::make_unique<XmlElement> ("info");
-        x->setAttribute ("error", error); x->setAttribute ("latency", latency); x->setAttribute ("programs", programs);
+        x->setAttribute ("error", error); x->setAttribute ("latency", latency); x->setAttribute ("programs", programs); x->setAttribute ("filePresets", filePresets);
         for (auto& n : programNames) x->createNewChildElement ("program")->setAttribute ("name", n);
         for (auto& p : params)
         {
@@ -79,7 +80,7 @@ struct PluginInfo
     {
         PluginInfo i;
         if (x == nullptr) { i.error = "no info"; return i; }
-        i.error = x->getStringAttribute ("error"); i.latency = x->getIntAttribute ("latency"); i.programs = x->getIntAttribute ("programs");
+        i.error = x->getStringAttribute ("error"); i.latency = x->getIntAttribute ("latency"); i.programs = x->getIntAttribute ("programs"); i.filePresets = x->getIntAttribute ("filePresets");
         for (auto* e : x->getChildWithTagNameIterator ("program")) i.programNames.add (e->getStringAttribute ("name"));
         for (auto* e : x->getChildWithTagNameIterator ("param"))
             i.params.push_back ({ e->getIntAttribute ("index"), e->getStringAttribute ("name"), e->getIntAttribute ("steps"),
@@ -132,12 +133,15 @@ inline bool isTimingControl (const String& name)
 // one setting the plugin is measured at
 struct Setting
 {
-    enum Kind { kPlain, kDriven, kParam, kPreset, kAgain, kRate };
+    enum Kind { kPlain, kDriven, kParam, kPreset, kAgain, kRate, kPresetFile };
     Kind kind = kPlain;
     String label;                                  // "default", "driven hard", the parameter's name, the preset's name
     int param = -1; float value = 0;               // param: the stepped control and its 0..1 value
     std::vector<std::pair<int, float>> set;        // other controls (driven)
-    int program = -1;                              // preset
+    int program = -1;                              // preset; a preset file: its number in the list
+    String source;                                 // a preset file: where it is on disk
+    MemoryBlock state;                             // a preset file: the plugin state it carries (.vstpreset, a chunk), else empty
+    bool vst3Preset = false;                       // state is a .vstpreset file
     double rate = 0;                               // rate: another sample rate (0 = the lab's)
     bool panel = false;                            // a picture of the panel in this setting
     bool full = false;                             // every signal (the default, driven, switch steps); else the core set
@@ -187,6 +191,15 @@ inline std::vector<Setting> plan (const PluginInfo& info, const Collect& c, bool
         for (int i = 0; i < info.programs; ++i)
         {
             auto s = Setting::make (Setting::kPreset, i < info.programNames.size() ? info.programNames[i] : String (i));
+            s.program = i;
+            out.push_back (s);
+        }
+    // (1.1) the maker's preset files (the plugin's own preset menu, e.g. Slate's .epf): each rendered like a preset;
+    // filled in by the helper (it reads each file against the plugin's parameters, the ones it can't read are dropped)
+    if (c.presets && c.pRender)
+        for (int i = 0; i < info.filePresets; ++i)
+        {
+            auto s = Setting::make (Setting::kPresetFile, "preset file " + String (i + 1));
             s.program = i;
             out.push_back (s);
         }

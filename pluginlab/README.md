@@ -38,6 +38,13 @@ Folder per plugin: `plugin.txt` (the format the analysis tools read), `plugin.js
 (`default`, `driven`, `<Parameter> - <value>`, ...: WAVs + `settings.txt`), `presets\NNN <name>\` (values, `state.bin`,
 `.vstpreset`, `panel.png`, renders), `preset files\` (copied from disk), and `_signals\` (the exact test signals).
 
+Presets (1.1): besides the plugin's own preset list, the maker's preset files on disk (`.vstpreset`, Slate's `.epf`,
+`.preset` ...) are read against the plugin: a `.vstpreset` is loaded as the plugin's state, a text / XML file's names
+and values are matched to the plugin's parameters by name (the value as the control shows it, or 0..1 - checked by
+reading it back). Each one readable is rendered (`preset files rendered\NNN <name>\`: WAVs + `settings.txt` with what
+was matched and every parameter after loading it); `preset files read.txt` lists them. Press "Rescan plugins" once so
+the list shows the count.
+
 Settings: every setting gets the core signals (levels, sweep, attack / release, 15 s of the vocal); the default, the
 driven settings and every switch step get all of them.
 

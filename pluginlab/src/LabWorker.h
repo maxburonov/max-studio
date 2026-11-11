@@ -289,8 +289,11 @@ struct PanelShooter
 };
 
 //==============================================================================
-// the maker's own preset files on disk (.vstpreset, .fxp, .aupreset ...), copied with their folders
-inline int copyPresetFiles (const PluginDescription& d, const File& to, StringArray& list)
+// the maker's own preset files on disk (.vstpreset, .fxp, .aupreset, Slate's .epf ...): where they are (each with the
+// folder it was found under), for this plugin by its name
+struct FoundPreset { File root, file; };
+inline const char* presetExts() { return "*.vstpreset;*.fxp;*.fxb;*.aupreset;*.preset;*.uadpreset;*.ffp;*.h2p;*.nksf;*.tfx;*.patch;*.epf"; }
+inline std::vector<FoundPreset> findPresetFiles (const PluginDescription& d)
 {
     auto compact = [] (String s) { return s.toLowerCase().retainCharacters ("abcdefghijklmnopqrstuvwxyz0123456789"); };
     String core = d.name;
@@ -333,23 +336,162 @@ inline int copyPresetFiles (const PluginDescription& d, const File& to, StringAr
                 for (auto& sub : par.findChildFiles (File::findDirectories, false))
                     if (sub.getFileName().containsIgnoreCase (makerWord)) addRoot (sub);
 
-    const String exts = "*.vstpreset;*.fxp;*.fxb;*.aupreset;*.preset;*.uadpreset;*.ffp;*.h2p;*.nksf;*.tfx;*.patch";
-    int copied = 0; int64 bytes = 0;
+    std::vector<FoundPreset> out;
+    int64 bytes = 0;
     for (auto& root : roots)
     {
         int seen = 0;
-        for (const auto& e : RangedDirectoryIterator (root, true, exts, File::findFiles))
+        for (const auto& e : RangedDirectoryIterator (root, true, presetExts(), File::findFiles))
         {
-            if (++seen > 20000 || copied >= 5000 || bytes > (int64) 500 * 1024 * 1024) break;
+            if (++seen > 20000 || out.size() >= 5000 || bytes > (int64) 500 * 1024 * 1024) break;
             const auto f = e.getFile();
-            const auto rel = f.getRelativePathFrom (root);
-            if (! matches (rel)) continue;
-            const auto dest = to.getChildFile (folderSafe (root.getFileName())).getChildFile (rel);
-            dest.getParentDirectory().createDirectory();
-            if (f.copyFileTo (dest)) { ++copied; bytes += f.getSize(); list.add (f.getFullPathName()); }
+            if (! matches (f.getRelativePathFrom (root))) continue;
+            if (f.getFullPathName().containsIgnoreCase ("Plugin Lab")) continue;      // (our own output and its copies)
+            if (std::any_of (out.begin(), out.end(), [&] (auto& x) { return x.file == f; })) continue;
+            out.push_back ({ root, f }); bytes += f.getSize();
         }
     }
+    std::sort (out.begin(), out.end(), [] (auto& a, auto& b) { return a.file.getFullPathName().compareNatural (b.file.getFullPathName()) < 0; });
+    return out;
+}
+inline int copyPresetFiles (const PluginDescription& d, const File& to, StringArray& list)
+{
+    int copied = 0;
+    for (auto& p : findPresetFiles (d))
+    {
+        const auto dest = to.getChildFile (folderSafe (p.root.getFileName())).getChildFile (p.file.getRelativePathFrom (p.root));
+        dest.getParentDirectory().createDirectory();
+        if (p.file.copyFileTo (dest)) { ++copied; list.add (p.file.getFullPathName()); }
+    }
     return copied;
+}
+
+// (1.1) a preset file read against the plugin: a .vstpreset is the plugin's own state; a text file (XML such as
+// Slate's .epf, or name = value lines) gives parameter names and values, each matched to a parameter of the plugin by
+// its name, the value taken as the control's own text ("4.5 dB", "On") or as 0..1 - checked by reading it back.
+// A long encoded block in it is tried as the plugin's state. What was matched is written next to the render.
+struct ReadPreset { std::vector<std::pair<int, float>> set; MemoryBlock state; bool vst3 = false; StringArray notes; String name; };
+inline String compactName (const String& s) { return s.toLowerCase().retainCharacters ("abcdefghijklmnopqrstuvwxyz0123456789"); }
+inline ReadPreset readPresetFile (const File& f, AudioPluginInstance& p)
+{
+    ReadPreset r;
+    r.name = f.getFileNameWithoutExtension();
+    const auto ext = f.getFileExtension().toLowerCase();
+    if (ext == ".vstpreset")
+    {
+        if (p.getVST3Client() != nullptr) { f.loadFileAsData (r.state); r.vst3 = true; r.notes.add ("the plugin's own preset file (VST3 state)"); }
+        return r;
+    }
+    if (ext == ".fxp" || ext == ".fxb" || ext == ".aupreset" || ext == ".nksf" || ext == ".uadpreset") return r;   // (binary: copied only)
+    const auto text = f.loadFileAsString();
+    if (text.isEmpty() || text.length() > 4 * 1024 * 1024) return r;
+
+    // name / value pairs out of the file
+    std::vector<std::pair<String, String>> pairs;
+    String longest;
+    if (auto x = parseXML (text))
+    {
+        std::function<void (const XmlElement&)> walk = [&] (const XmlElement& e)
+        {
+            if (e.isTextElement()) { auto t = e.getText().trim(); if (t.length() > longest.length()) longest = t; return; }
+            String nm;
+            for (auto* key : { "name", "id", "param", "parameter", "key" }) if (e.hasAttribute (key)) { nm = e.getStringAttribute (key); break; }
+            String val;
+            for (auto* key : { "value", "val", "v" }) if (e.hasAttribute (key)) { val = e.getStringAttribute (key); break; }
+            if (nm.isNotEmpty() && val.isNotEmpty()) pairs.push_back ({ nm, val });
+            for (int i = 0; i < e.getNumAttributes(); ++i)
+            {
+                const auto an = e.getAttributeName (i);
+                if (an.length() > 200) continue;
+                const auto av = e.getAttributeValue (i);
+                if (av.length() > longest.length()) longest = av;
+                pairs.push_back ({ an, av });
+            }
+            const auto inner = e.getAllSubText().trim();
+            if (e.getNumChildElements() == 1 && e.getFirstChildElement()->isTextElement() && inner.length() < 64) pairs.push_back ({ e.getTagName(), inner });
+            if (e.getTagName().equalsIgnoreCase ("name") || e.getTagName().equalsIgnoreCase ("presetname")) if (inner.isNotEmpty() && inner.length() < 80) r.name = inner;
+            for (auto* ch : e.getChildIterator()) walk (*ch);
+        };
+        walk (*x);
+    }
+    else
+        for (auto line : StringArray::fromLines (text))
+        {
+            const int eq = line.indexOfAnyOf ("=:\t");
+            if (eq > 0) pairs.push_back ({ line.substring (0, eq).trim().unquoted(), line.substring (eq + 1).trim().unquoted() });
+        }
+
+    // each pair matched to a parameter by its name (exact, then one name inside the other)
+    auto& params = p.getParameters();
+    std::vector<String> pnames;
+    for (auto* prm : params) pnames.push_back (compactName (prm->getName (64)));
+    // a file whose numbers are all 0..1, where some can only be 0..1 (outside the control's shown range), is read
+    // as 0..1 throughout (Attack 0.5 there is half-way, not 0.5 ms)
+    bool allUnit = true, someOnlyUnit = false;
+    for (auto& [n, v] : pairs)
+    {
+        const auto vt = v.trim();
+        if (! (vt.containsOnly ("0123456789.-+eE ") && vt.containsAnyOf ("0123456789"))) continue;
+        const auto cn = compactName (n);
+        int hit = -1;
+        for (int i = 0; i < (int) pnames.size() && hit < 0; ++i) if (pnames[(size_t) i] == cn) hit = i;
+        if (hit < 0) continue;
+        const double d = vt.getDoubleValue();
+        if (d < 0.0 || d > 1.0) { allUnit = false; continue; }
+        auto* prm = params[hit];
+        const auto back = prm->getText (prm->getValueForText (vt), 64).trim().getDoubleValue();
+        if (std::abs (back - d) > 0.02 * std::abs (d) + 1e-3) someOnlyUnit = true;
+    }
+    const bool unitFile = allUnit && someOnlyUnit;
+    if (unitFile) r.notes.add ("  (every number in the file is 0..1 and some are outside the controls' shown ranges: read as 0..1)");
+    std::set<int> used;
+    for (auto& [n, v] : pairs)
+    {
+        const auto cn = compactName (n);
+        if (cn.length() < 2) continue;
+        int hit = -1;
+        for (int i = 0; i < (int) pnames.size() && hit < 0; ++i) if (pnames[(size_t) i] == cn) hit = i;
+        if (hit < 0 && cn.length() >= 4)
+            for (int i = 0; i < (int) pnames.size() && hit < 0; ++i)
+                if (pnames[(size_t) i].length() >= 4 && (pnames[(size_t) i].contains (cn) || cn.contains (pnames[(size_t) i]))) hit = i;
+        if (hit < 0 || used.count (hit) > 0) continue;
+        auto* prm = params[hit];
+        const auto vt = v.trim();
+        float norm = -1.0f; String how;
+        // as the control's own text, read back
+        const float byText = prm->getValueForText (vt);
+        const auto back = prm->getText (byText, 64).trim();
+        const bool numeric = vt.containsOnly ("0123456789.-+eE ") && vt.containsAnyOf ("0123456789");
+        if (unitFile && numeric) { norm = (float) vt.getDoubleValue(); how = "as 0..1"; }
+        else if (back.equalsIgnoreCase (vt) || (numeric && back.getDoubleValue() != 0.0 && std::abs (back.getDoubleValue() - vt.getDoubleValue()) <= 0.02 * std::abs (vt.getDoubleValue()) + 1e-3)
+            || (numeric && vt.getDoubleValue() == 0.0 && back.retainCharacters ("0123456789.-").getDoubleValue() == 0.0 && back.containsAnyOf ("0")))
+        { norm = byText; how = "as shown"; }
+        else if (numeric && vt.getDoubleValue() >= 0.0 && vt.getDoubleValue() <= 1.0) { norm = (float) vt.getDoubleValue(); how = "as 0..1"; }
+        if (norm < 0.0f || norm > 1.0f) { r.notes.add ("  not used: " + n + " = " + vt + " (matches " + prm->getName (64) + ", value not understood)"); continue; }
+        used.insert (hit);
+        r.set.push_back ({ hit, norm });
+        r.notes.add ("  " + n + " = " + vt + "  ->  " + prm->getName (64) + " = " + prm->getText (norm, 64) + " | " + String (norm, 5) + " (" + how + ")");
+    }
+    // nothing matched by name: a long encoded block may be the plugin's state
+    if (r.set.empty() && longest.length() > 200)
+    {
+        MemoryBlock mb;
+        const auto clean = longest.removeCharacters (" \r\n\t");
+        bool ok = mb.fromBase64Encoding (clean) && mb.getSize() > 32;
+        if (! ok && clean.containsOnly ("0123456789abcdefABCDEF")) { mb.loadFromHexString (clean); ok = mb.getSize() > 32; }
+        if (ok) { r.state = std::move (mb); r.notes.add ("  an encoded block (" + String ((int) r.state.getSize()) + " bytes), tried as the plugin's state"); }
+    }
+    return r;
+}
+// a preset file put on the instance: its state first, then its values
+inline void applyPresetFile (AudioPluginInstance& p, const Setting& s)
+{
+    if (s.state.getSize() > 0)
+    {
+        if (s.vst3Preset) { if (auto* v3 = p.getVST3Client()) v3->setPreset (s.state); }
+        else p.setStateInformation (s.state.getData(), (int) s.state.getSize());
+    }
+    for (auto& [pi, v] : s.set) if (auto* prm = paramAt (p, pi)) prm->setValueNotifyingHost (v);
 }
 
 //==============================================================================
@@ -389,7 +531,12 @@ inline int info (const File& descXml, const File& outXml)
     else
     {
         Host host; String err;
-        if (auto inst = host.open (d, 48000.0, 512, false, err)) { i = infoOf (*inst); inst->releaseResources(); }
+        if (auto inst = host.open (d, 48000.0, 512, false, err))
+        {
+            i = infoOf (*inst);
+            for (auto& fp : findPresetFiles (d)) { auto rp = readPresetFile (fp.file, *inst); if (! rp.set.empty() || rp.state.getSize() > 0) ++i.filePresets; }
+            inst->releaseResources();
+        }
         else i.error = err.isNotEmpty() ? err : "could not open";
     }
     i.toXml()->writeTo (outXml);
@@ -420,8 +567,34 @@ inline int measure (const File& jobFile)
 
     auto dir = labDir.getChildFile (safeName (desc.name));
     dir.createDirectory();
-    const PluginInfo pinfo = infoOf (*inst);
+    PluginInfo pinfo = infoOf (*inst);
+    // (1.1) the maker's preset files, read against this plugin (the ones it can't read are left out)
+    std::vector<std::pair<FoundPreset, ReadPreset>> filePresets;
+    if (c.presets && c.pRender)
+    {
+        prog.set (0, desc.name + ": reading the maker's preset files", 0, 0);
+        for (auto& fp : findPresetFiles (desc))
+        {
+            auto rp = readPresetFile (fp.file, *inst);
+            if (! rp.set.empty() || rp.state.getSize() > 0) filePresets.push_back ({ fp, std::move (rp) });
+        }
+        pinfo.filePresets = (int) filePresets.size();
+    }
     auto settings = plan (pinfo, c, paced);
+    for (auto& s : settings)
+        if (s.kind == Setting::kPresetFile && s.program < (int) filePresets.size())
+        {
+            auto& [fp, rp] = filePresets[(size_t) s.program];
+            s.label = rp.name; s.source = fp.file.getFullPathName(); s.set = rp.set; s.state = rp.state; s.vst3Preset = rp.vst3;
+        }
+    if (! filePresets.empty())
+    {
+        StringArray l;
+        l.add (desc.name + ": " + String ((int) filePresets.size()) + " preset files read (each rendered in 'preset files rendered')");
+        for (auto& [fp, rp] : filePresets)
+            l.add (fp.file.getFullPathName() + "  ->  " + (rp.state.getSize() > 0 ? String ("state") : String ((int) rp.set.size()) + " parameters"));
+        dir.getChildFile ("preset files read.txt").replaceWithText (l.joinIntoString ("\n"));
+    }
     const auto sig = signalsFor (c, paced);
     Runner runner; runner.paced = paced; runner.block = block;
 
@@ -441,13 +614,14 @@ inline int measure (const File& jobFile)
                 case Setting::kAgain:  f = "default again"; break;
                 case Setting::kRate:   f = s.label; break;
                 case Setting::kPreset: f = String (s.program + 1).paddedLeft ('0', 3) + " " + s.label; break;
+                case Setting::kPresetFile: f = String (s.program + 1).paddedLeft ('0', 3) + " " + s.label; break;
             }
-            if (c.mixMode == 1 && s.kind != Setting::kPreset) f = "asis " + f;
+            if (c.mixMode == 1 && s.kind != Setting::kPreset && s.kind != Setting::kPresetFile) f = "asis " + f;
             f = safeName (f);
             String unique = f; int k = 2;
             while (used.contains (unique)) unique = f + "_(" + String (k++) + ")";
             used.add (unique);
-            s.folder = s.kind == Setting::kPreset ? "presets/" + unique : unique;
+            s.folder = s.kind == Setting::kPreset ? "presets/" + unique : (s.kind == Setting::kPresetFile ? "preset files rendered/" + unique : unique);
         }
     }
 
@@ -610,6 +784,15 @@ inline int measure (const File& jobFile)
         {
             selectProgram (*cur, runner, s.program, pinfo.programs);
             notes.add ("preset " + String (s.program) + ": " + cur->getProgramName (s.program) + " (as the preset has it, mix included)");
+        }
+        else if (s.kind == Setting::kPresetFile)
+        {
+            applyPresetFile (*cur, s);
+            pumpMessages (60);
+            notes.add ("preset file: " + s.source + " (as the preset has it, mix included)");
+            for (auto& n : filePresets[(size_t) s.program].second.notes) notes.add (n);
+            notes.add ("every parameter after loading it (shown value | 0..1):");
+            for (auto* prm : cur->getParameters()) notes.add ("  " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " | " + String (prm->getValue(), 5));
         }
         else
         {

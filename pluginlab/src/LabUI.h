@@ -322,7 +322,7 @@ public:
         pairs.setToggleState (collect.dynPairs, dontSendNotification);
         pairs.onClick = [this, &pairs] { collect.dynPairs = pairs.getToggleState(); changed(); };
         presetCard = &card (col::magenta, "Presets", "Every factory preset: all parameter values (shown text and 0..1), the plugin's state, a picture of its panel, and a render. "
-                                          "Also copies the maker's preset files from disk (.vstpreset, .preset, .fxp, .aupreset).", collect.presets);
+                                          "Also the maker's preset files from disk (.vstpreset, .epf, .preset, .fxp, .aupreset ...): copied, and each rendered with its values.", collect.presets);
         auto sub = [this] (Card& k, const String& t, bool& flag)
         {
             auto& c = k.addChip (t);
@@ -812,7 +812,7 @@ private:
             else
             {
                 sub << "  " << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String ((int) it->second.params.size()) << " params";
-                if (it->second.programs > 0) sub << "  " << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String (it->second.programs) << " presets";
+                if (it->second.programs + it->second.filePresets > 0) sub << "  " << String (CharPointer_UTF8 ("\xc2\xb7")) << "  " << String (it->second.programs + it->second.filePresets) << " presets";
             }
         }
         else if (infoWaiting.contains (idOf (d)) || infoId == idOf (d)) sub << "  " << String (CharPointer_UTF8 ("\xc2\xb7")) << "  reading...";
@@ -980,10 +980,10 @@ private:
         for (auto& s : st) audio += secondsFor (sig, s);
         const double rate = paced ? collect.deviceRate : 48000.0;
         e.settings = (int) st.size();
-        e.presets = collect.presets ? it->second.programs : 0;
+        e.presets = collect.presets ? it->second.programs + it->second.filePresets : 0;
         e.seconds = (paced ? audio : audio / offlineSpeed) + 3.0 * e.settings
                   + ((collect.panel ? 1.5 : 0.0) * (double) std::count_if (st.begin(), st.end(), [] (auto& s) { return s.panel; }))
-                  + (collect.presets && collect.pPanel ? 1.5 * e.presets : 0.0);
+                  + (collect.presets && collect.pPanel ? 1.5 * it->second.programs : 0.0);
         e.bytes = audio * rate * 2.0 * 4.0;
         return e;
     }
