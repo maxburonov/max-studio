@@ -7,7 +7,7 @@ namespace lab
 {
 using namespace juce;
 
-inline String appVersion() { return "1.3.2"; }
+inline String appVersion() { return "1.4"; }
 
 //==============================================================================
 // what to collect (the cards and the three selectors of the window)
@@ -133,7 +133,7 @@ inline bool isTimingControl (const String& name)
 // one setting the plugin is measured at
 struct Setting
 {
-    enum Kind { kPlain, kDriven, kParam, kPreset, kAgain, kRate, kPresetFile };
+    enum Kind { kPlain, kDriven, kParam, kPreset, kAgain, kRate, kPresetFile, kModule };
     Kind kind = kPlain;
     String label;                                  // "default", "driven hard", the parameter's name, the preset's name
     int param = -1; float value = 0;               // param: the stepped control and its 0..1 value

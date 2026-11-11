@@ -558,6 +558,41 @@ inline String slateModuleState (const XmlElement& preset, const String& presetNa
 }
 // Virtual Mix Rack's state from a rack preset (each slot's module preset made a module state), or with one module
 // alone in slot A (the other slots emptied); the plugin's present state is the template
+// (1.4) Virtual Mix Rack with one module alone in slot A at the module's own defaults (its state left empty: the
+// rack makes the module fresh), the other slots emptied
+inline String slateRackOneModule (AudioPluginInstance& p, const String& code, const String& name, uint32& version)
+{
+    auto st = slateStateOf (p, version);
+    if (st == nullptr || code.length() != 4) return {};
+    auto* mods = slateArchive (*st, [] (const String& c) { return c == "VMXR-modules-state"; });
+    auto* rack = slateArchive (*st, [] (const String& c) { return c == "VMXR-state"; });
+    if (mods == nullptr || rack == nullptr) return {};
+    const uint32 fourcc = ((uint32) (uint8) code[0] << 24) | ((uint32) (uint8) code[1] << 16) | ((uint32) (uint8) code[2] << 8) | (uint32) (uint8) code[3];
+    for (auto* sec : mods->getChildIterator())
+        for (auto sl : { "A", "B", "C", "D", "E", "F", "G", "H" }) putEntry (*sec, "Slot" + String (sl), "string", {});
+    for (auto* sec : rack->getChildIterator())
+    {
+        if (! sec->getStringAttribute ("id").startsWith ("Slot")) continue;
+        for (auto sl : { "A", "B", "C", "D", "E", "F", "G", "H" })
+        {
+            const String S (sl);
+            const bool first = S == "A";
+            putEntry (*sec, "Slot" + S + "Module", "uint32", first ? String (fourcc) : String ("0"));
+            putEntry (*sec, "Slot" + S + "ModuleName", "string", first ? name : String());
+            putEntry (*sec, "Slot" + S + "ModulePresetName", "string", "./Default");
+            putEntry (*sec, "Slot" + S + "Power", "float64", first ? String ("1.0000000000000000e+00") : String ("7.5000000000000000e-01"));
+            putEntry (*sec, "Slot" + S + "Solo", "float64", first ? String ("0.0000000000000000e+00") : String ("2.5000000000000000e-01"));
+        }
+        putEntry (*sec, "Preset name", "string", name + " alone");
+    }
+    return st->toString();
+}
+inline String fourccText (uint32 v)
+{
+    String s;
+    for (int sh : { 24, 16, 8, 0 }) s += (juce_wchar) (char) ((v >> sh) & 0xff);
+    return s;
+}
 inline String slateRackState (AudioPluginInstance& p, const XmlElement* rackPreset, const XmlElement* modulePreset,
                               const String& moduleName, const String& presetName, uint32& version)
 {
@@ -967,6 +1002,96 @@ inline int measure (const File& jobFile)
             auto& [fp, rp] = filePresets[(size_t) s.program];
             s.label = rp.name; s.source = fp.file.getFullPathName(); s.set = rp.set; s.state = rp.state; s.vst3Preset = rp.vst3;
         }
+    // (1.4, user 13:24 "tekshirishni kuchaytirish kerak") Virtual Mix Rack: every module alone in slot A - at its own
+    // defaults (every signal: the module's own null-test material), then each of its controls across its range from
+    // there; a switch at each of its positions. The modules: every one named in the preset files.
+    StringArray moduleReport;
+    if (c.everyParam && desc.name.containsIgnoreCase ("Virtual Mix Rack") && inst->getVST3Client() != nullptr)
+    {
+        std::map<String, String> modules;     // code -> name
+        for (auto& fp : findPresetFiles (desc))
+            if (auto x = parseXML (fp.file.loadFileAsString()))
+            {
+                const auto client = slateClient (*x);
+                if (client.startsWith ("VMXR"))
+                {
+                    if (auto* vp = slateArchive (*x, [] (const String& c) { return c == "VMXR-preset"; }))
+                        if (auto* pv = slateSection (*vp, "ParameterValues"))
+                            for (auto sl : { "A", "B", "C", "D", "E", "F", "G", "H" })
+                            {
+                                const auto code = (uint32) slateEntry (*pv, "Slot" + String (sl) + "Module").getLargeIntValue();
+                                const auto name = slateEntry (*pv, "Slot" + String (sl) + "ModuleName");
+                                if (code != 0 && name.isNotEmpty()) modules[fourccText (code)] = name;
+                            }
+                }
+                else if (client.length() > 4 && fp.file.getFullPathName().contains ("Modules"))
+                    modules[client.substring (0, 4)] = fp.file.getParentDirectory().getFileName();
+            }
+        MemoryBlock before; inst->getStateInformation (before);
+        auto isGeneric = [] (const String& n) { return n.length() == 4 && n[1] == '-' && n.substring (2).containsOnly ("0123456789"); };
+        int mi = 0;
+        for (auto& [code, name] : modules)
+        {
+            prog.set (0, desc.name + ": setting up " + name + " alone (" + String (++mi) + " of " + String ((int) modules.size()) + ")", 0, 0, "running", {}, true);
+            uint32 ver = 0;
+            const auto xml = slateRackOneModule (*inst, code, name, ver);
+            if (xml.isEmpty()) { moduleReport.add (name + ": could not be made"); continue; }
+            MemoryOutputStream co; co.writeInt ((int) ver); co.write (xml.toRawUTF8(), xml.getNumBytesAsUTF8());
+            auto base = stateWithComponent (*inst, MemoryBlock (co.getData(), co.getDataSize()));
+            inst->setStateInformation (base.getData(), (int) base.getSize());
+            settledValues (*inst);
+            // the module's controls: slot A's parameters that got a name
+            std::vector<std::pair<int, std::vector<float>>> sweeps;
+            StringArray names;
+            for (auto* prm : inst->getParameters())
+            {
+                const auto n = prm->getName (64);
+                if (! n.startsWith ("A-") || isGeneric (n) || n == "A-Power" || n == "A-Solo") continue;
+                // a switch (its texts are words): each position once, in the middle of its step; a knob: knobSteps
+                std::vector<std::pair<String, float>> runs;
+                bool words = false;
+                for (int k = 0; k <= 64; ++k)
+                {
+                    const float v = (float) k / 64.0f;
+                    const auto t = prm->getText (v, 64).trim();
+                    const auto letters = t.retainCharacters ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ").toLowerCase();
+                    const bool unit = letters.isEmpty() || letters == "hz" || letters == "khz" || letters == "db" || letters == "ms" || letters == "k" || letters == "s";
+                    if (! t.containsAnyOf ("0123456789") || ! unit) words = true;
+                    if (runs.empty() || runs.back().first != t) runs.push_back ({ t, v });
+                }
+                std::vector<float> vals;
+                if (words && runs.size() <= 12)
+                    for (size_t r = 0; r < runs.size(); ++r)
+                    {
+                        const float a = runs[r].second, b = r + 1 < runs.size() ? runs[r + 1].second : 1.0f + 1.0f / 64.0f;
+                        vals.push_back (jlimit (0.0f, 1.0f, (a + b - 1.0f / 64.0f) * 0.5f));
+                    }
+                else
+                    for (int k = 0; k < c.knobSteps; ++k) vals.push_back ((float) k / (float) (c.knobSteps - 1));
+                sweeps.push_back ({ prm->getParameterIndex(), vals });
+                names.add (n.substring (2) + " (" + String ((int) vals.size()) + ")");
+            }
+            if (sweeps.empty()) { moduleReport.add (name + " [" + code + "]: no named controls after loading - not measured"); continue; }
+            moduleReport.add (name + " [" + code + "]: " + String ((int) sweeps.size()) + " controls - " + names.joinIntoString (", "));
+            auto def = Setting::make (Setting::kModule, name + "/default", -1, 0.0f, true);
+            def.state = base; def.source = name + " alone at its defaults";
+            auto beforeAgain = [&settings] { return std::find_if (settings.begin(), settings.end(), [] (auto& x) { return x.kind == Setting::kAgain; }); };
+            settings.insert (beforeAgain(), def);
+            for (auto& [pi, vals] : sweeps)
+                for (auto v : vals)
+                {
+                    auto* prm = paramAt (*inst, pi);
+                    auto s = Setting::make (Setting::kModule, name + "/" + prm->getName (64).substring (2) + " - " + prm->getText (v, 64).trim(), pi, v);
+                    s.state = base; s.source = name + " alone, " + prm->getName (64).substring (2) + " = " + prm->getText (v, 64).trim();
+                    s.set = { { pi, v } };
+                    settings.insert (beforeAgain(), s);
+                }
+        }
+        inst->setStateInformation (before.getData(), (int) before.getSize());
+        settledValues (*inst);
+        dir.getChildFile ("modules measured.txt").replaceWithText (desc.name + ": each module alone in slot A, at its defaults and every control across its range\n"
+                                                                   + moduleReport.joinIntoString ("\n"));
+    }
     if (! filePresets.empty() || ! notRead.isEmpty())
     {
         StringArray l;
@@ -1002,9 +1127,11 @@ inline int measure (const File& jobFile)
                 case Setting::kRate:   f = s.label; break;
                 case Setting::kPreset: f = String (s.program + 1).paddedLeft ('0', 3) + " " + s.label; break;
                 case Setting::kPresetFile: f = String (s.program + 1).paddedLeft ('0', 3) + " " + s.label; break;
+                case Setting::kModule: f = s.label; break;
             }
-            if (c.mixMode == 1 && s.kind != Setting::kPreset && s.kind != Setting::kPresetFile) f = "asis " + f;
-            f = safeName (f);
+            if (c.mixMode == 1 && s.kind != Setting::kPreset && s.kind != Setting::kPresetFile && s.kind != Setting::kModule) f = "asis " + f;
+            if (s.kind == Setting::kModule) f = "modules/" + safeName (f.upToFirstOccurrenceOf ("/", false, false)) + "/" + safeName (f.fromFirstOccurrenceOf ("/", false, false));
+            else f = safeName (f);
             String unique = f; int k = 2;
             while (used.contains (unique)) unique = f + "_(" + String (k++) + ")";
             used.add (unique);
@@ -1182,12 +1309,14 @@ inline int measure (const File& jobFile)
             selectProgram (*cur, runner, s.program, pinfo.programs);
             notes.add ("preset " + String (s.program) + ": " + cur->getProgramName (s.program) + " (as the preset has it, mix included)");
         }
-        else if (s.kind == Setting::kPresetFile)
+        else if (s.kind == Setting::kPresetFile || s.kind == Setting::kModule)
         {
             applyPresetFile (*cur, s);
             pumpMessages (60);
-            notes.add ("preset file: " + s.source + " (as the preset has it, mix included)");
-            for (auto& n : filePresets[(size_t) s.program].second.notes) notes.add (n);
+            if (s.kind == Setting::kModule) notes.add ("module: " + s.source + " (slot A, the other slots empty)");
+            else notes.add ("preset file: " + s.source + " (as the preset has it, mix included)");
+            if (s.kind == Setting::kPresetFile && s.program >= 0 && s.program < (int) filePresets.size())
+                for (auto& n : filePresets[(size_t) s.program].second.notes) notes.add (n);
             notes.add ("every parameter after loading it (shown value | 0..1):");
             for (auto* prm : cur->getParameters()) notes.add ("  " + prm->getName (64) + " = " + prm->getCurrentValueAsText() + " | " + String (prm->getValue(), 5));
         }
