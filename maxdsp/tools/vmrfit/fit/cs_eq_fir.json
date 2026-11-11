@@ -1,0 +1,92 @@
+{
+ "High_Pass_Filter_-_130": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -112.65324154450516
+ },
+ "High_Pass_Filter_-_189": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -114.65816631921166
+ },
+ "High_Pass_Filter_-_250": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -114.97732505544235
+ },
+ "High_Pass_Filter_-_311": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -114.23539176037437
+ },
+ "High_Pass_Filter_-_374": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -113.0061784593463
+ },
+ "High_Pass_Filter_-_437": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -111.6305740745063
+ },
+ "High_Pass_Filter_-_500": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -110.25760624818004
+ },
+ "High_Pass_Filter_-_72.8": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -108.21519679600685
+ },
+ "High_Pass_Filter_-_Off": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -200.0530124414488
+ },
+ "Low_Pass_Filter_-_11.0": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -93.21590283201174
+ },
+ "Low_Pass_Filter_-_13.0": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -93.35088417851378
+ },
+ "Low_Pass_Filter_-_14.9": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -93.67787125356669
+ },
+ "Low_Pass_Filter_-_16.7": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -94.10934529943273
+ },
+ "Low_Pass_Filter_-_18.4": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -94.59819448342279
+ },
+ "Low_Pass_Filter_-_2.00": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -101.29644627175412
+ },
+ "Low_Pass_Filter_-_6.11": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -94.69041873079956
+ },
+ "Low_Pass_Filter_-_8.72": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -93.49315765829685
+ },
+ "Low_Pass_Filter_-_Off": {
+  "latency": 0,
+  "fir_start": -32,
+  "voice_null_db": -200.0530124414488
+ }
+}
