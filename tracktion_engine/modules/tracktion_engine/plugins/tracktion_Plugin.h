@@ -145,7 +145,8 @@ struct PluginRenderContext
     (no audio above -120 dB, no MIDI) and whose own output has also gone quiet for holdSeconds is not called: it
     would only turn silence into silence. Nothing is rebuilt - the first block with sound or the first block
     after Play is processed as normal, so Play starts at once. Never gated: rendering, synths / generators
-    (producesAudioWhenNoAudioInput), and the engine's own helpers (volume, meter, sends, returns, racks...).
+    (producesAudioWhenNoAudioInput), and routing helpers (sends, returns, racks, inserts, freeze, VCA, text).
+    Volume / pan and level meters have no tail: they rest from the first quiet block.
 */
 struct PluginSilenceGate
 {

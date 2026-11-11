@@ -76,7 +76,7 @@ private:
     std::shared_ptr<tracktion::graph::LatencyProcessor> latencyProcessor;
     std::optional<NodeProperties> cachedNodeProperties;
     bool isPrepared = false, canUseSourceBuffers = false;
-    bool canGate = false, gated = false;
+    bool canGate = false, gated = false, noTail = false;
     int64_t quietSamples = 0;
     bool processedOutputWasSilent (const choc::buffer::ChannelArrayView<float>&) const;
 

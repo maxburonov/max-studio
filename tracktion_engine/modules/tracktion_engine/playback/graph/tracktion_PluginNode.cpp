@@ -49,12 +49,14 @@ PluginNode::PluginNode (std::unique_ptr<Node> inputNode,
 
     // (Max Studio 302) silence gate: only real effects, never while rendering
     auto* p = plugin.get();
-    const bool helper = dynamic_cast<VolumeAndPanPlugin*> (p) != nullptr || dynamic_cast<LevelMeterPlugin*> (p) != nullptr
-                     || dynamic_cast<AuxSendPlugin*> (p) != nullptr || dynamic_cast<AuxReturnPlugin*> (p) != nullptr
-                     || dynamic_cast<RackInstance*> (p) != nullptr || dynamic_cast<InsertPlugin*> (p) != nullptr
-                     || dynamic_cast<FreezePointPlugin*> (p) != nullptr || dynamic_cast<VCAPlugin*> (p) != nullptr
-                     || dynamic_cast<TextPlugin*> (p) != nullptr;
-    canGate = ! isRendering && ! helper && ! p->isSynth() && ! p->producesAudioWhenNoAudioInput();
+    // volume / pan and meters: silence in is silence out, no tail - they rest from the first quiet block.
+    // Sends, returns, racks, inserts, freeze points, VCA, text: never (they route or hold other state).
+    noTail = dynamic_cast<VolumeAndPanPlugin*> (p) != nullptr || dynamic_cast<LevelMeterPlugin*> (p) != nullptr;
+    const bool routing = dynamic_cast<AuxSendPlugin*> (p) != nullptr || dynamic_cast<AuxReturnPlugin*> (p) != nullptr
+                      || dynamic_cast<RackInstance*> (p) != nullptr || dynamic_cast<InsertPlugin*> (p) != nullptr
+                      || dynamic_cast<FreezePointPlugin*> (p) != nullptr || dynamic_cast<VCAPlugin*> (p) != nullptr
+                      || dynamic_cast<TextPlugin*> (p) != nullptr;
+    canGate = ! isRendering && ! routing && ! p->isSynth() && ! p->producesAudioWhenNoAudioInput();
 }
 
 bool PluginNode::processedOutputWasSilent (const choc::buffer::ChannelArrayView<float>& v) const
@@ -241,7 +243,9 @@ void PluginNode::process (ProcessContext& pc)
             quietSamples = 0;
             gated = false;
         }
-        else if (gated || quietSamples >= (int64_t) (PluginSilenceGate::holdSeconds.load (std::memory_order_relaxed) * sampleRate))
+        else if (gated || noTail
+                 || (quietSamples > 0       // an effect: at least one processed block came out quiet, then the hold time
+                     && quietSamples >= (int64_t) (PluginSilenceGate::holdSeconds.load (std::memory_order_relaxed) * sampleRate)))
         {
             gated = true;
             outputAudioView.getChannelRange ({ numInputChannelsToCopy, outputAudioView.getNumChannels() }).clear();
