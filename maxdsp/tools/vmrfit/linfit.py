@@ -1,5 +1,6 @@
 # Max Virtual Mix Rack (299): fit each setting of a linear module (an EQ) with a few RBJ biquads + gain, by the complex
 # response of its -12 dBFS sweep (30 Hz - 18 kHz, 1/24 octave), then the voice null. Writes <out>.json.
+# LINFIT_LO=<Hz> fits from that frequency up (default 30; the sweep reaches lower, a bass shelf may keep rising below 30 Hz)
 # usage: python3 linfit.py <module> "<kinds, e.g. ls,pk,hs>" <out.json> [setting filter]
 import sys, os, json, numpy as np
 from scipy.optimize import least_squares
@@ -8,8 +9,8 @@ lab = '/mnt/user-data/uploads/Plugin Lab'; M = f'{lab}/Virtual_Mix_Rack 2/Virtua
 kinds = sys.argv[2].split(','); outp = sys.argv[3]; filt = sys.argv[4] if len(sys.argv) > 4 else ''
 xv = rd(f'{lab}/_signals/voice.wav')
 P0 = {'ls': [100, 0, 0.7], 'pk': [1000, 0, 0.7], 'hs': [5000, 0, 0.7], 'hp': [20, 0, 0.7], 'lp': [20000, 0, 0.7]}
-LO = {'ls': [15, -30, .1], 'pk': [15, -30, .1], 'hs': [500, -30, .1], 'hp': [5, 0, .3], 'lp': [500, 0, .3]}
-HI = {'ls': [3000, 30, 5], 'pk': [22000, 30, 10], 'hs': [22000, 30, 5], 'hp': [2000, 0, 3], 'lp': [23500, 0, 3]}
+LO = {'ls': [5, -40, .1], 'pk': [5, -40, .1], 'hs': [500, -30, .1], 'hp': [1, -.01, .3], 'lp': [500, -.01, .3]}
+HI = {'ls': [3000, 40, 5], 'pk': [22000, 40, 10], 'hs': [22000, 30, 5], 'hp': [2000, .01, 3], 'lp': [23500, .01, 3]}
 def model(p, fg):
     bq = []
     for i, k in enumerate(kinds): bq.append(rbj(k, p[3 * i], p[3 * i + 1], p[3 * i + 2]))
@@ -17,7 +18,7 @@ def model(p, fg):
 out = {}
 for s in sorted(os.listdir(M)):
     if filt not in s or not os.path.exists(f'{M}/{s}/sweep.wav'): continue
-    f, H = response(lab, f'{M}/{s}/sweep.wav'); fg, Hg = grid(f, H)
+    f, H = response(lab, f'{M}/{s}/sweep.wav'); fg, Hg = grid(f, H, lo=float(os.environ.get('LINFIT_LO', 30)))
     def res(p): m, _, _ = model(p, fg); e = (m - Hg) / np.abs(Hg); return np.r_[e.real, e.imag]
     best = None
     rng = np.random.default_rng(1)

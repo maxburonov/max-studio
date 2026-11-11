@@ -1,6 +1,7 @@
 # Max Virtual Mix Rack (299): a saturation module setting as y = h * g(x): g a static soft curve (a2, a3, a5, T, n, asym)
 # fitted to the 1 kHz level steps (gain, H2, H3, one exact period per level), h the -12 dBFS sweep's response with the
 # curve's own gain at -12 divided out (FIR, 32 taps before the peak + 4064). Voice null per setting.
+# CF_LO=<Hz>: keep the measured response down to there (default 20; the voice has energy below 20 Hz)
 # usage: python3 curvefit.py <module> <setting filter> <out.json>
 import sys, os, json, numpy as np
 from scipy.optimize import least_squares
@@ -44,7 +45,7 @@ for s in sorted(d for d in os.listdir(M) if filt in d):
     N = 1 << int(np.ceil(np.log2(len(xs) * 2))); f = np.fft.rfftfreq(N, 1 / SR); X = np.fft.rfft(xs, N)
     H = np.fft.rfft(rd(f'{d}/sweep.wav')[:, 0], N) * np.conj(X) / (np.abs(X) ** 2 + 1e-12 * np.max(np.abs(X)) ** 2) / cg
     # outside the sweep's band keep the band-edge values (no brick-wall edges: they ring through the whole FIR)
-    i0, i1 = np.searchsorted(f, 20.0), np.searchsorted(f, 20000.0)
+    i0, i1 = np.searchsorted(f, float(os.environ.get('CF_LO', 20))), np.searchsorted(f, 20000.0)
     H[:i0] = H[i0]; H[i1:] = H[i1]
     hf = np.fft.irfft(H, N); pk = int(np.argmax(np.abs(hf[:16384]))); pre = min(32, pk)
     w = np.ones(4096); w[:pre] = np.hanning(2 * pre)[:pre] if pre > 0 else 1; w[-512:] = np.hanning(1024)[512:]
