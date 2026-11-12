@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#141416;font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;color:#e6e7ea}
+.wrap{display:flex;gap:28px;padding:28px;align-items:flex-start}
+.cap{font-size:12px;color:#8a8d95;margin:0 0 8px}
+.menu{width:300px;background:#26272b;border:1px solid #3a3c42;border-radius:8px;padding:6px 0;box-shadow:0 10px 30px #0008;font-size:13px}
+.menu .h{color:#8a8d95;font-size:11px;padding:6px 14px 4px;letter-spacing:.04em}
+.menu .i{padding:5px 14px 5px 30px;position:relative}
+.menu .i.on:before{content:"✓";position:absolute;left:12px}
+.menu .i.hl{background:#1f6fff;color:#fff;border-radius:4px;margin:0 5px;padding-left:25px}
+.menu .i.hl.on:before{left:7px}
+.menu .sep{height:1px;background:#3a3c42;margin:5px 0}
+.menu small{color:#9aa0aa}.menu .hl small{color:#dbe6ff}
+.panel{width:560px;background:#1f1f21;border-radius:14px;padding:26px 30px;box-shadow:0 14px 40px #000a}
+.panel h1{font-size:24px;font-weight:600;margin:0}
+.sub{color:#9a9da5;font-size:14px;margin:4px 0 18px}
+.top{display:flex;gap:22px}
+.view{width:300px;height:300px;background:#141416;border-radius:12px;position:relative}
+.side{flex:1;display:flex;flex-direction:column;gap:14px}
+.row{display:flex;align-items:center;gap:10px;font-size:14px}
+.row .l{width:78px}
+.track{flex:1;height:5px;border-radius:3px;background:#3a3b40;position:relative}
+.fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#1f6fff}
+.th{position:absolute;top:-8px;width:20px;height:20px;border-radius:50%;background:#f2f3f5;box-shadow:0 1px 4px #0008;margin-left:-10px}
+.val{width:64px;background:#2b2c30;border-radius:7px;padding:7px 9px;font-size:13px;text-align:right}
+.hint{font-size:11.5px;color:#7d818b;margin-top:-8px}
+.btns{display:flex;gap:8px}
+.b{background:#2b2c30;border-radius:8px;padding:8px 12px;font-size:13px}
+.b.on{background:#1f6fff;color:#fff}
+.foot{display:flex;justify-content:space-between;align-items:center;margin-top:20px;font-size:12px;color:#7d818b}
+.strip{width:160px;background:#1a1b1d;border:1px solid #2a2b30;border-radius:10px;padding:14px 0 16px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.lcd{font-size:11px;background:#0d0d0f;border-radius:5px;padding:3px 8px;color:#9fd0ff}
+</style></head><body>
+<div class="wrap">
+
+<div>
+  <p class="cap">1 · right-click / Ctrl-click on the pan knob</p>
+  <div class="menu">
+    <div class="h">HOW THIS TRACK PANS</div>
+    <div class="i">Balance <small>(each side turned down)</small></div>
+    <div class="i">Stereo pan <small>(the whole image moves)</small></div>
+    <div class="i">Dual pan <small>(left and right each by itself)</small></div>
+    <div class="i hl on">Binaural pan <small>(3D on headphones)</small></div>
+    <div class="sep"></div>
+    <div class="i">Binaural pan settings…</div>
+    <div class="i">Width: 100 %…</div>
+  </div>
+  <p class="cap" style="margin-top:26px">3 · the strip in binaural mode</p>
+  <div class="strip">
+    <svg width="52" height="52" viewBox="0 0 52 52">
+      <circle cx="26" cy="26" r="23" fill="#202125" stroke="#3a3c42"/>
+      <circle cx="26" cy="26" r="15" fill="none" stroke="#2f3238" stroke-dasharray="2 3"/>
+      <ellipse cx="26" cy="26" rx="6" ry="7" fill="#4b4f58"/>
+      <path d="M26 17.5 l-2.4 3 h4.8z" fill="#4b4f58"/>
+      <circle cx="40" cy="15" r="4.2" fill="#ff2d78"/>
+      <circle cx="40" cy="15" r="7" fill="#ff2d7833"/>
+    </svg>
+    <div class="lcd">3D  R50° ↑20°</div>
+    <div style="font-size:10px;color:#7d818b;text-align:center;line-height:1.35">the knob shows the head<br>and where the sound is;<br>drag = turn around the head</div>
+  </div>
+</div>
+
+<div>
+  <p class="cap">2 · Binaural pan settings (also: double-click the knob in binaural mode)</p>
+  <div class="panel">
+    <h1>Binaural Pan</h1>
+    <div class="sub">Vocals · for headphones · our own head model (no outside data)</div>
+    <div class="top">
+      <div class="view">
+        <svg width="300" height="300" viewBox="0 0 300 300">
+          <defs><radialGradient id="g" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#1f6fff" stop-opacity=".10"/><stop offset="1" stop-color="#1f6fff" stop-opacity="0"/></radialGradient></defs>
+          <circle cx="150" cy="150" r="128" fill="url(#g)" stroke="#2c2e34"/>
+          <circle cx="150" cy="150" r="88" fill="none" stroke="#2c2e34" stroke-dasharray="3 5"/>
+          <circle cx="150" cy="150" r="48" fill="none" stroke="#2c2e34" stroke-dasharray="3 5"/>
+          <line x1="150" y1="22" x2="150" y2="278" stroke="#26282d"/><line x1="22" y1="150" x2="278" y2="150" stroke="#26282d"/>
+          <text x="150" y="16" fill="#8a8d95" font-size="11" text-anchor="middle">FRONT 0°</text>
+          <text x="150" y="294" fill="#8a8d95" font-size="11" text-anchor="middle">BEHIND 180°</text>
+          <text x="10" y="146" fill="#8a8d95" font-size="11">L 90°</text>
+          <text x="290" y="146" fill="#8a8d95" font-size="11" text-anchor="end">R 90°</text>
+          <!-- head from above -->
+          <ellipse cx="150" cy="150" rx="22" ry="26" fill="#3d4049"/>
+          <path d="M150 120 l-6 8 h12z" fill="#3d4049"/>
+          <ellipse cx="127" cy="150" rx="4" ry="8" fill="#555a65"/><ellipse cx="173" cy="150" rx="4" ry="8" fill="#555a65"/>
+          <!-- the source: azimuth 50, distance 0.7 -->
+          <line x1="150" y1="150" x2="219" y2="92" stroke="#ff2d78" stroke-width="1.5" stroke-dasharray="4 4"/>
+          <circle cx="219" cy="92" r="20" fill="#ff2d7826"/>
+          <circle cx="219" cy="92" r="10" fill="#ff2d78"/>
+          <text x="219" y="66" fill="#ff6aa2" font-size="11" text-anchor="middle">R 50°  ↑ 20°</text>
+          <text x="10" y="24" fill="#6b6f7a" font-size="10">drag the dot</text><text x="10" y="37" fill="#6b6f7a" font-size="10">rings = distance</text>
+        </svg>
+      </div>
+      <div class="side">
+        <div style="font-size:13px;color:#9a9da5">Height</div>
+        <div class="row"><div class="track"><div class="fill" style="width:61%"></div><div class="th" style="left:61%"></div></div><div class="val">+20°</div></div>
+        <div class="hint">-40° below … +90° above</div>
+        <div style="font-size:13px;color:#9a9da5">Distance</div>
+        <div class="row"><div class="track"><div class="fill" style="width:45%"></div><div class="th" style="left:45%"></div></div><div class="val">1.5 m</div></div>
+        <div style="font-size:13px;color:#9a9da5">Room (outside the head)</div>
+        <div class="row"><div class="track"><div class="fill" style="width:30%"></div><div class="th" style="left:30%"></div></div><div class="val">30 %</div></div>
+        <div style="font-size:13px;color:#9a9da5">Head size</div>
+        <div class="btns"><div class="b">Small</div><div class="b on">Medium</div><div class="b">Large</div></div>
+      </div>
+    </div>
+    <div class="row" style="margin-top:18px">
+      <div class="l">Quick</div>
+      <div class="btns"><div class="b">Front</div><div class="b">Left</div><div class="b on">Front right</div><div class="b">Right</div><div class="b">Behind</div><div class="b">Above</div></div>
+    </div>
+    <div class="foot"><span>Every control can be automated · for headphones (on speakers it sounds like a softer pan)</span></div>
+  </div>
+</div>
+
+</div>
+</body></html>
