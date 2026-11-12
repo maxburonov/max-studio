@@ -45,6 +45,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "PerformanceView.h"
 #include "TrackManager.h"
 #include "BigClock.h"
+#include "BatchFades.h"
 
 //==============================================================================
 namespace Cmd
@@ -65,6 +66,7 @@ namespace Cmd
         performanceWin,                                      // (302) Window > Performance
         trackManager,                                        // (302) Track > Track Manager
         bigClock,                                            // (302) Window > Big Clock
+        batchFades,                                          // (303) Item > Batch Fades
         lastCmd
     };
 }
@@ -7959,6 +7961,45 @@ public:
                     check (on && off, "solo safe (Option-click): on " + String (on ? "yes" : "NO") + ", off " + String (off ? "yes" : "NO"));
                 }
 
+                // record safe: an armed track is disarmed and stays so; batch fades on two touching clips + an edge
+                if (t != nullptr)
+                {
+                    RecSafe::toggle (*t);
+                    const bool safe = RecSafe::is (*t);
+                    bool armedNow = false;
+                    for (auto in : e.getAllInputDevices()) if (in->isRecordingEnabled (t->itemID)) armedNow = true;
+                    RecSafe::toggle (*t);
+                    check (safe && ! armedNow && ! RecSafe::is (*t), "record safe: on " + String (safe ? "yes" : "NO") + ", not armed " + String (armedNow ? "NO" : "yes") + ", off again");
+
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_batchfade.wav");
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 48000, 1, 24, {}, 0));
+                        AudioBuffer<float> buf (1, 48000 * 4); buf.clear();
+                        for (int i = 0; i < buf.getNumSamples(); ++i) buf.setSample (0, i, 0.2f * std::sin (i * 0.05f));
+                        if (wr) wr->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+                    }
+                    // two clips from the middle of the file, end to end at 2 s (each has audio to spare on both sides)
+                    auto c1 = t->insertWaveClip ("bf1", f, { { te::TimePosition::fromSeconds (1.0), te::TimeDuration::fromSeconds (1.0) }, te::TimeDuration::fromSeconds (1.0) }, false);
+                    auto c2 = t->insertWaveClip ("bf2", f, { { te::TimePosition::fromSeconds (2.0), te::TimeDuration::fromSeconds (1.0) }, te::TimeDuration::fromSeconds (2.0) }, false);
+                    bool ok = false; String got;
+                    if (c1 != nullptr && c2 != nullptr)
+                    {
+                        BatchFades::Settings s; s.inMs = 10; s.crossMs = 20; s.outMs = 40; s.equalPower = true; s.place = 1;
+                        const int n = BatchFades::apply (e, { c1.get(), c2.get() }, s);
+                        const double fin = c1->getFadeIn().inSeconds(), fout = c2->getFadeOut().inSeconds(), x1 = c1->getFadeOut().inSeconds(), x2 = c2->getFadeIn().inSeconds();
+                        const double overlap = c1->getPosition().getEnd().inSeconds() - c2->getPosition().getStart().inSeconds();
+                        ok = n == 3 && std::abs (fin - 0.010) < 1e-4 && std::abs (fout - 0.040) < 1e-4 && std::abs (overlap - 0.020) < 1e-4
+                             && std::abs (x1 - 0.020) < 1e-4 && std::abs (x2 - 0.020) < 1e-4 && c1->getFadeOutType() == te::AudioFadeCurve::convex;
+                        got << n << " fades, in " << String (fin * 1000.0, 1) << " ms, out " << String (fout * 1000.0, 1) << " ms, crossfade overlap "
+                            << String (overlap * 1000.0, 1) << " ms (" << String (x1 * 1000.0, 1) << " / " << String (x2 * 1000.0, 1) << "), equal power";
+                    }
+                    check (ok, "batch fades on two touching clips: " + got);
+                    if (c1) c1->removeFromParent();
+                    if (c2) c2->removeFromParent();
+                    f.deleteFile();
+                }
+
                 // layouts: one saved, the inspector switched, recalled -> back as saved (slot 5, put back after)
                 {
                     const auto keep = Settings::get().getValue ("layout.5");
@@ -10699,6 +10740,8 @@ public:
             case Cmd::saveTrackTemplate: info.setInfo (String (juce::CharPointer_UTF8 ("Save Track as Template\xe2\x80\xa6")), "The selected track with its plugins, sends and settings (no clips)", "Track", 0); break;
             case Cmd::findTrack:      info.setInfo (String (juce::CharPointer_UTF8 ("Find Track\xe2\x80\xa6")), "Type part of a name: the track is selected and shown", "Track", 0); info.addDefaultKeypress ('f', cmdK | alt); break;
             case Cmd::autoFx:         info.setInfo (String (CharPointer_UTF8 ("Auto FX\xe2\x80\xa6")), "Vocal throws on the project's tempo for the selected vocal clip: delays, stutters, reverb, pan, doubles - on FX tracks", "Item", 0); break;
+            case Cmd::batchFades:     info.setInfo (String (juce::CharPointer_UTF8 ("Batch Fades\xe2\x80\xa6")), "Fade in / crossfade / fade out for every selected clip at once", "Item", 0);
+                                      info.addDefaultKeypress ('f', ModifierKeys::commandModifier | ModifierKeys::shiftModifier); break;
             case Cmd::bounceInPlace:  info.setInfo ("Bounce in Place", "The selected clips (or track) with its plugins become audio on a new track; the original is muted", "Item", 0); info.addDefaultKeypress ('b', cmdK | alt); break;
             case Cmd::toggleFlex:     info.setInfo ("Word Stretch", "Stretch markers on the waveform: click a word on the waveform and drag it onto the beat: only that part stretches", "Item", 0);
                                       info.setTicked (Settings::get().getBoolValue ("flexView", false)); info.addDefaultKeypress ('f', ModifierKeys::commandModifier); break;
@@ -11093,6 +11136,16 @@ public:
             case Cmd::saveTrackTemplate: saveTrackTemplate(); break;
             case Cmd::findTrack:        findTrack(); break;
             case Cmd::bounceInPlace:    bounceInPlace(); break;
+            case Cmd::batchFades:
+            {
+                Array<te::AudioClipBase*> sel;
+                for (auto c : project.getSelection().getItemsOfType<te::AudioClipBase>()) sel.add (c);
+                if (sel.isEmpty()) { setStatus ("Select the clips to fade first"); break; }
+                auto* d = new BatchFades::Dialog (project, sel);
+                d->onDone = [this] (int n) { arrange.repaintClips(); setStatus ("Batch fades: " + String (n) + " fade" + (n == 1 ? "" : "s") + " (Cmd+Z undoes them)"); };
+                showInWindow ("Batch Fades", d, this, false);
+                break;
+            }
             case Cmd::autoFx:           autoFx(); break;
             case Cmd::toggleAutoScroll: Prefs::S().set ("view.follow", ! arrange.view.autoScroll); setStatus (arrange.view.autoScroll ? "Follow playhead on" : "Follow playhead off"); break;
             case Cmd::clipGainUp:     clipGain (1.0f, false); break;
@@ -11393,7 +11446,7 @@ public:
                         m.addSubMenu ("Insert Track from Template", tt);
                     }
                     m.addSeparator(); m.addItem ("Re-colour Tracks by Type", [] { if (Prefs::ctx().recolour) Prefs::ctx().recolour(); }); break;
-            case 4: add (Cmd::itemProps); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::bounceInPlace); add (Cmd::autoFx); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
+            case 4: add (Cmd::itemProps); add (Cmd::batchFades); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::bounceInPlace); add (Cmd::autoFx); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
                 m.addSeparator();
                 // the audio-only entries are greyed unless an audio clip is selected (a MIDI clip offered them all)
                 anyAudio = ! project.getSelection().getItemsOfType<te::WaveAudioClip>().isEmpty();

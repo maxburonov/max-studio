@@ -108,7 +108,7 @@ public:
                 break;
             case cMute: t.setMute (v); break;
             case cSolo: t.setSolo (v); break;
-            case cRec:  if (at != nullptr && armed (*at) != v) setArmed (*at, v); break;
+            case cRec:  if (at != nullptr && armed (*at) != v && ! (v && RecSafe::is (*at))) setArmed (*at, v); break;   // (a record-safe track stays off)
             case cFreeze:
                 if (at != nullptr && at->isFrozen (te::Track::individualFreeze) != v)
                     if (auto r = at->setFrozen (v, te::Track::individualFreeze); r.failed()) lastError = r.getErrorMessage();

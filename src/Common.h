@@ -1720,3 +1720,29 @@ namespace SoloSafe
         else t.setSolo (! t.isSolo (false));
     }
 }
+
+// (303) record safe: Cmd-click (Ctrl-click on Windows) a track's R button - the track cannot be armed until it is
+// clicked the same way again (a finished vocal is not recorded over by mistake). A dot under the R shows it.
+namespace RecSafe
+{
+    inline const Identifier id { "maxRecSafe" };
+    inline bool is (const te::Track& t) { return (bool) t.state.getProperty (id, false); }
+    inline void toggle (te::Track& t)
+    {
+        auto* um = &t.edit.getUndoManager();
+        um->beginNewTransaction ("Record safe");
+        if (is (t)) t.state.removeProperty (id, um);
+        else
+        {
+            t.state.setProperty (id, true, um);
+            for (auto in : t.edit.getAllInputDevices())              // armed now: disarmed first
+                if (in->isRecordingEnabled (t.itemID)) in->setRecordingEnabled (t.itemID, false);
+        }
+    }
+    // an R button was clicked: true when it was the record-safe click (handled here) or the track is safe (nothing done)
+    inline bool intercept (te::Track& t)
+    {
+        if (ModifierKeys::getCurrentModifiers().isCommandDown()) { toggle (t); return true; }
+        return is (t);
+    }
+}

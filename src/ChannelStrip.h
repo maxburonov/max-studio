@@ -283,7 +283,7 @@ public:
         soloB.blinkWhenOn = true;
         muteB.onClick = [this] { if (auto t = track()) t->setMute (! t->isMuted (false)); refreshButtons(); };
         soloB.onClick = [this] { if (auto t = track()) SoloSafe::click (*t); refreshButtons(); repaint(); };
-        recB.onClick  = [this] { toggleArm(); };
+        recB.onClick  = [this] { if (auto t = track(); t == nullptr || ! RecSafe::intercept (*t)) toggleArm(); refreshButtons(); repaint(); };
         muteB.setTooltip ("Mute"); soloB.setTooltip ("Solo"); recB.setTooltip ("Record-arm this track");
 
         // every strip (mixer, track inspector, master): one switch for all its effects
