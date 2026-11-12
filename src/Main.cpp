@@ -5672,7 +5672,8 @@ public:
     void showPianoForSelection()
     {
         if (pianoVisible) { togglePiano(); return; }
-        for (auto c : project.getSelection().getItemsOfType<te::MidiClip>()) { openPianoRoll (c); return; }
+        for (auto c : project.getSelection().getItemsOfType<te::MidiClip>())
+            if (c->getTrack() != nullptr) { openPianoRoll (c); return; }      // (a clip taken off its track can still be selected)
         if (auto t = project.selectedAudioTrack())
             for (auto c : t->getClips())
                 if (auto mc = dynamic_cast<te::MidiClip*> (c))

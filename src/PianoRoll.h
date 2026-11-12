@@ -63,6 +63,9 @@ public:
     int numSelectedNotes() const { return selected.size(); }        // (tests)
     void setClip (te::MidiClip* c)
     {
+        // (2026-11-13 crash report 01:41:15: Piano Roll on a selected MIDI clip that was no longer on a track -
+        // getTrack() was null) a clip without a track is not opened
+        if (c != nullptr && c->getTrack() == nullptr) c = nullptr;
         if (clipState.isValid()) clipState.removeListener (this);
         clip = c;
         selected.clear();
