@@ -27,8 +27,13 @@ namespace maxdsp
     private:
         struct Sec { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; double z1[2] {}, z2[2] {}; };
         const RackCutData* data = nullptr; double sr = 48000.0;
-        bool on = false; double fc = 1000.0, q = 0.71; int order = 1;
-        std::vector<Sec> secs; std::vector<Sec> next; bool dirty = false;
+        bool on = false; double fc = 1000.0, q = 0.71; int order = 1;      // the targets
+        double fcNow = 1000.0, qNow = 0.71; bool onNow = false; int orderNow = 1;
+        // (306, independent test: clicks on knob moves) frequency / Q glide (30 ms, the sections rebuilt every 32 samples
+        // with their states kept); a slope or on / off change crossfades from the old sections to the new ones (20 ms)
+        std::vector<Sec> secs, old; int fadeLeft = 0, fadeLen = 960, tick = 0; double fadeT = 1.0;
+        std::vector<Sec> build (double f, double qq, int n) const;
+        static double run (std::vector<Sec>& v, double x, int ch);
         void rebuild();
     };
 }

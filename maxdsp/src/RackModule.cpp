@@ -288,7 +288,9 @@ namespace maxdsp
             }
         }
         if (a < 0) a = 0;
-        drive = bestC == "Microphone" && knobs.count ("Intensity") ? micDrive (modName, knobs["Intensity"]) : 1.0;
+        // the Lab measured every other mic with Intensity at 138 (its companion; independent test 2026-11-12): that mic's curve
+        // already carries 138, so the knob drives by k(Intensity) / k(138)
+        drive = bestC == "Microphone" && knobs.count ("Intensity") ? micDrive (modName, knobs["Intensity"]) / micDrive (modName, 138.0) : 1.0;
         if (a == curA && b == curB) { curW = w; return; }
         // a new pair: the old blend fades out while the new chains (primed with the last input) fade in
         oldA = curA; oldB = curB; oldW = curW;

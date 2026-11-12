@@ -135,7 +135,7 @@ TEST_CASE ("AirEQ HiCut / LoCut: the measured analog Butterworth shape at any fr
             for (int slope : { 6, 12, 24, 36 })
             {
                 c.setKnob (std::string (pre) + "_Frequency", fc); c.setChoice (std::string (pre) + "_Slope", std::to_string (slope) + "dBOct");
-                c.process (0.0f, 0);   // the new sections take over
+                c.reset();   // jump to the new setting (in use it glides)
                 for (double f : { fc / 4, fc / 2, fc, fc * 2, fc * 4 })
                 {
                     if (f < 20 || f > 16000) continue;
@@ -145,7 +145,7 @@ TEST_CASE ("AirEQ HiCut / LoCut: the measured analog Butterworth shape at any fr
                     CHECK (std::abs (c.responseDb (f) - want) < 2.0);
                 }
             }
-        c.setChoice (std::string (pre) + "_Slope", "6dBOct"); c.setKnob (std::string (pre) + "_Frequency", 1000.0); c.setKnob (std::string (pre) + "_Q", 4.0); c.process (0.0f, 0);
+        c.setChoice (std::string (pre) + "_Slope", "6dBOct"); c.setKnob (std::string (pre) + "_Frequency", 1000.0); c.setKnob (std::string (pre) + "_Q", 4.0); c.reset();
         CHECK (c.responseDb (hp ? 1000.0 * 1.6 : 1000.0 * 0.86) > 6.0);   // the measured Q 4 bump (+12 .. +14 dB)
     }
     maxdsp::RackModule m; REQUIRE (m.create ("AirEQ_Air", 48000.0));
@@ -154,4 +154,31 @@ TEST_CASE ("AirEQ HiCut / LoCut: the measured analog Butterworth shape at any fr
     float* ch[] { l.data(), r.data() }; m.process (ch, 2, 4800);
     double e = 0; for (int i = 2400; i < 4800; ++i) e += l[(size_t) i] * l[(size_t) i];
     CHECK (10 * std::log10 (e / 1200.0 + 1e-30) < -80.0);   // 8 kHz four octaves above a 24 dB/oct cut at 500 Hz: about -96 dB
+}
+
+TEST_CASE ("AirEQ HiCut: knob moves while audio runs make no clicks (independent test 2026-11-12)", "[rack][rackcut]")
+{
+    // a 200 Hz sine through the cut; every 100 ms the frequency jumps 15 kHz <-> 400 Hz, the slope 6 <-> 24, or on / off:
+    // the largest sample-to-sample step stays near the steady sine's own
+    const auto* d = maxdsp::rackcut::find ("AirEQ_Air"); REQUIRE (d != nullptr);
+    for (int what = 0; what < 3; ++what)
+    {
+        maxdsp::RackCut c; c.prepare (*d, 48000.0); c.setChoice ("HiCut_On", "On"); c.setKnob ("HiCut_Frequency", 15000.0); c.reset();
+        double steady = 0, worst = 0, prev = 0;
+        for (int i = 0; i < 48000; ++i)
+        {
+            if (i % 4800 == 0 && i > 0)
+            {
+                const bool odd = (i / 4800) % 2;
+                if (what == 0) c.setKnob ("HiCut_Frequency", odd ? 400.0 : 15000.0);
+                if (what == 1) c.setChoice ("HiCut_Slope", odd ? "24dBOct" : "6dBOct");
+                if (what == 2) c.setChoice ("HiCut_On", odd ? "Off" : "On");
+            }
+            const double y = c.process ((float) (0.5 * std::sin (2 * 3.14159265358979 * 200.0 * i / 48000.0)), 0);
+            const double dy = std::abs (y - prev); prev = y;
+            if (i > 100 && i < 4800) steady = std::max (steady, dy); else if (i >= 4800) worst = std::max (worst, dy);
+        }
+        INFO ("what " << what << " steady " << steady << " worst " << worst);
+        CHECK (worst < steady * 2.0);
+    }
 }

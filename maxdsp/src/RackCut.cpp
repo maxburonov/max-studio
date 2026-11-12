@@ -52,7 +52,11 @@ namespace maxdsp
         return nullptr;
     }
 
-    void RackCut::prepare (const RackCutData& d, double sampleRate) { data = &d; sr = sampleRate; fc = d.fcDefault; rebuild(); secs = next; dirty = false; reset(); }
+    void RackCut::prepare (const RackCutData& d, double sampleRate)
+    {
+        data = &d; sr = sampleRate; fc = fcNow = d.fcDefault; q = qNow = 0.71; on = onNow = false; order = orderNow = 1;
+        fadeLen = std::max (1, (int) (0.02 * sr)); fadeLeft = 0; secs = build (fcNow, qNow, orderNow); old.clear(); reset();
+    }
 
     bool RackCut::setKnob (const std::string& c, double v)
     {
@@ -62,7 +66,7 @@ namespace maxdsp
         else if (what == "Q") q = std::clamp (v, 0.2, 8.0);
         else if (what == "Slope") order = std::clamp ((int) std::lround (v / 6.0), 1, 6);
         else return false;
-        rebuild(); return true;
+        return true;
     }
     bool RackCut::setChoice (const std::string& c, const std::string& w)
     {
@@ -71,48 +75,70 @@ namespace maxdsp
         if (what == "On") on = w == "On";
         else if (what == "Slope") order = std::clamp (std::atoi (w.c_str()) / 6, 1, 6);   // "12dBOct" / "12dB/Oct"
         else return false;
-        rebuild(); return true;
+        return true;
     }
 
-    void RackCut::rebuild()
+    std::vector<RackCut::Sec> RackCut::build (double fcIn, double qIn, int n) const
     {
-        if (data == nullptr) return;
-        std::vector<Sec> v; const bool hp = data->highPass; const double f = std::min (fc * data->fcScale, sr * 0.49);
+        std::vector<Sec> v; const bool hp = data->highPass; const double f = std::min (fcIn * data->fcScale, sr * 0.49);
         auto add = [&] (const S& s) { Sec x; x.b0 = s[0]; x.b1 = s[1]; x.b2 = s[2]; x.a1 = s[3]; x.a2 = s[4]; v.push_back (x); };
-        if (order % 2) add (onePole (hp, f, sr));
-        for (int k = 0; k < order / 2; ++k)
-            add (biquad (hp, f, order % 2 == 0 ? 1.0 / (2.0 * std::cos (pi * (2 * k + 1) / (2.0 * order))) : 1.0 / (2.0 * std::cos (pi * (k + 1) / order)), sr));
-        // the Q's bump: the measured peaking sections, between them by log Q (none at the default 0.71)
-        const int n = data->nq; double kk = 1, g = 0, qq = 1;
-        if (n > 0 && std::abs (q - 0.71) > 0.005)
+        if (n % 2) add (onePole (hp, f, sr));
+        for (int k = 0; k < n / 2; ++k)
+            add (biquad (hp, f, n % 2 == 0 ? 1.0 / (2.0 * std::cos (pi * (2 * k + 1) / (2.0 * n))) : 1.0 / (2.0 * std::cos (pi * (k + 1) / n)), sr));
+        // the Q's bump: the measured peaking sections, between them by log Q (0 dB at the default 0.71); always present, so a
+        // Q move keeps the same sections (no click)
+        const int nq = data->nq; double kk = 1, g = 0, qq = 1;
+        if (nq > 1)
         {
-            const double lq = std::log (q);
-            int i = 0; while (i < n - 2 && lq > std::log (data->q[i + 1])) ++i;
+            const double lq = std::log (qIn);
+            int i = 0; while (i < nq - 2 && lq > std::log (data->q[i + 1])) ++i;
             const double t = std::clamp ((lq - std::log (data->q[i])) / (std::log (data->q[i + 1]) - std::log (data->q[i])), 0.0, 1.0);
             kk = data->pk[i][0] + t * (data->pk[i + 1][0] - data->pk[i][0]); g = data->pk[i][1] + t * (data->pk[i + 1][1] - data->pk[i][1]);
             qq = data->pk[i][2] + t * (data->pk[i + 1][2] - data->pk[i][2]);
         }
-        if (std::abs (g) > 1e-3) add (peaking (std::min (f * kk, sr * 0.45), g, std::max (qq, 0.05), sr));
-        next = v; dirty = true;
+        add (peaking (std::min (f * kk, sr * 0.45), g, std::max (qq, 0.05), sr));
+        return v;
     }
 
-    void RackCut::reset() { for (auto& s : secs) for (int c = 0; c < 2; ++c) s.z1[c] = s.z2[c] = 0; }
+    void RackCut::rebuild()
+    {
+        auto v = build (fcNow, qNow, orderNow);
+        for (size_t i = 0; i < v.size() && i < secs.size(); ++i) for (int c = 0; c < 2; ++c) { v[i].z1[c] = secs[i].z1[c]; v[i].z2[c] = secs[i].z2[c]; }
+        secs.swap (v);
+    }
+
+    void RackCut::reset() { for (auto& s : secs) for (int c = 0; c < 2; ++c) s.z1[c] = s.z2[c] = 0; old.clear(); fadeLeft = 0; fcNow = fc; qNow = q; onNow = on; orderNow = order; if (data != nullptr) secs = build (fcNow, qNow, orderNow); }
+
+    double RackCut::run (std::vector<Sec>& v, double y, int ch)
+    {
+        for (auto& s : v) { const double o = s.b0 * y + s.z1[ch]; s.z1[ch] = s.b1 * y - s.a1 * o + s.z2[ch]; s.z2[ch] = s.b2 * y - s.a2 * o; y = o; }
+        return y;
+    }
 
     float RackCut::process (float x, int ch)
     {
-        if (dirty && ch == 0)   // new sections: keep the states of those that stay (no click on a knob move)
+        if (data == nullptr) return x;
+        if (ch == 0)
         {
-            for (size_t i = 0; i < next.size(); ++i) if (i < secs.size()) for (int c = 0; c < 2; ++c) { next[i].z1[c] = secs[i].z1[c]; next[i].z2[c] = secs[i].z2[c]; }
-            secs.swap (next); dirty = false;
+            if ((order != orderNow || on != onNow) && fadeLeft == 0)
+            {
+                // the old sound keeps running (an "off" one as itself) while the new sections start and fade in
+                old = onNow ? secs : std::vector<Sec>(); orderNow = order; onNow = on;
+                fcNow = fc; qNow = q; secs = build (fcNow, qNow, orderNow); fadeLeft = fadeLen;
+            }
+            if (++tick >= 32)
+            {
+                tick = 0; const double a = 1.0 - std::exp (-32.0 / (0.03 * sr));
+                const double lf = std::log (fcNow), lq = std::log (qNow), tf = std::log (fc), tq = std::log (q);
+                if (std::abs (tf - lf) > 1e-4 || std::abs (tq - lq) > 1e-4)
+                { fcNow = std::exp (lf + (tf - lf) * a); qNow = std::exp (lq + (tq - lq) * a); rebuild(); }
+            }
         }
-        if (! on) return x;
-        double y = x;
-        for (auto& s : secs)
-        {
-            const double o = s.b0 * y + s.z1[ch];
-            s.z1[ch] = s.b1 * y - s.a1 * o + s.z2[ch]; s.z2[ch] = s.b2 * y - s.a2 * o; y = o;
-        }
-        return (float) y;
+        if (ch == 0) { fadeT = fadeLeft > 0 ? 1.0 - (double) fadeLeft / fadeLen : 1.0; if (fadeLeft > 0) --fadeLeft; }
+        const double yNew = onNow ? run (secs, x, ch) : (double) x;
+        if (fadeT >= 1.0) return (float) yNew;
+        const double yOld = old.empty() ? (double) x : run (old, x, ch);
+        return (float) (yOld + (yNew - yOld) * fadeT);
     }
 
     double RackCut::responseDb (double hz) const
