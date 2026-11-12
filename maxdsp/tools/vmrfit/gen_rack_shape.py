@@ -6,10 +6,16 @@ lab = '/mnt/user-data/uploads/Plugin Lab/Virtual_Mix_Rack 3/Virtual_Mix_Rack/mod
 SHAPES = {   # module: [(knob control, band gain control, isQ)]
     'FG-S': [('HF_Frequency', 'HF_Gain', 0), ('HMF_Frequency', 'HMF_Gain', 0), ('LMF_Frequency', 'LMF_Gain', 0), ('HMF_Q', 'HMF_Gain', 1), ('LMF_Q', 'LMF_Gain', 1)],
     'FG-N': [('Bell_1_Frequency', 'Bell_1_Gain', 0), ('Bell_2_Frequency', 'Bell_2_Gain', 0), ('Low_Shelf_Frequency', 'Low_Shelf_Gain', 0)],
+    'FG-A': [('HF_Frequency', 'HF_Gain', 0), ('MF2_Frequency', 'MF2_Gain', 0), ('MF1_Frequency', 'MF1_Gain', 0), ('LF_Frequency', 'LF_Gain', 0)],
+    'CS-EQ': [('HF_Frequency', 'HF_Gain', 0), ('HMF_Frequency', 'HMF_Gain', 0), ('LMF_Frequency', 'LMF_Gain', 0), ('LF_Frequency', 'LF_Gain', 0)],
 }
 EXTRA = [('FG-N', 'High_Shelf_Gain', -16, 16, 0), ('FG-N', 'Low_Shelf_Gain', -16, 16, 0)]   # measured gain bands not shown before
 def hz(t, isQ):
-    v = float(t); return v if isQ or v >= 20 else v * 1000
+    t = re.sub(r'_\(\d+\)$', '', t); m = re.match(r'([0-9.]+)\s*(kHz|Hz)?', t); v = float(m.group(1))
+    if isQ: return v
+    if m.group(2) == 'kHz': return v * 1000
+    if m.group(2) == 'Hz': return v
+    return v if v >= 20 else v * 1000
 def defaults(m):
     d = {}
     for line in open(f'{lab}/{m}/default/settings.txt'):
@@ -27,7 +33,7 @@ for m, lst in SHAPES.items():
         for s, v in p.items():
             if not s.startswith(c + '_-_') or v.get('flat'): continue
             pts.append((hz(s[len(c) + 3:], isQ), v['q'] if isQ else v['f0']))
-        pts.sort()
+        pts = sorted(dict(pts).items())   # the same step measured again ("10kHz_(2)") once
         if len(pts) < 3: print('skip', m, c); continue
         k = ', '.join(f'{a:.6g}' for a, _ in pts); val = ', '.join(f'{b:.6g}' for _, b in pts); de = hz(dd[c], isQ)
         out.append(f'    {{ "{m}", "{c}", "{band}", {isQ}, {len(pts)}, {{ {k} }}, {{ {val} }}, {de:.6g} }},')
