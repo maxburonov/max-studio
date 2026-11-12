@@ -23,9 +23,33 @@ void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler)
                         (f & NSEventModifierFlagShift) != 0,
                         (f & NSEventModifierFlagControl) != 0,
                         (f & NSEventModifierFlagNumericPad) != 0,
-                        (bool) [e isARepeat], (double) [e timestamp] };
+                        (bool) [e isARepeat], (double) [e timestamp], (__bridge void*) e };
         return gKeyHandler (k) ? nil : e;
     }];
+}
+
+bool maxSendKeyToPluginViewUnderMouse (void* nsEvent)
+{
+    NSEvent* e = (__bridge NSEvent*) nsEvent;
+    NSWindow* w = e != nil ? [e window] : nil;
+    if (w == nil) w = [NSApp keyWindow];
+    if (w == nil || [w contentView] == nil) return false;
+    NSView* content = [w contentView];
+    const NSPoint inWindow = [w mouseLocationOutsideOfEventStream];
+    NSView* sup = [content superview];
+    NSView* hit = [content hitTest: sup != nil ? [sup convertPoint: inWindow fromView: nil] : inWindow];
+    // the deepest view that is not one of JUCE's own (JUCE's views' class names start with "JUCE")
+    for (NSView* v = hit; v != nil && v != content; v = [v superview])
+    {
+        if ([NSStringFromClass ([v class]) hasPrefix: @"JUCE"]) return false;     // our own component: not a plug-in
+        if ([v acceptsFirstResponder])
+        {
+            [w makeFirstResponder: v];
+            [v keyDown: e];
+            return true;
+        }
+    }
+    return false;
 }
 
 bool maxIsKeyDown (int keyCode)

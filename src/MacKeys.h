@@ -5,7 +5,7 @@
 // macOS: sees every key press of the app before it is delivered, even the ones that go
 // into a plugin's own window (which never reach JUCE). The handler gets the hardware key
 // code (top-row digits and numpad digits are different keys) and returns true to swallow it.
-struct MacKeyEvent { int keyCode = 0; bool alt = false, cmd = false, shift = false, ctrl = false, numpad = false; bool repeat = false; double time = 0; };   // time: seconds since boot
+struct MacKeyEvent { int keyCode = 0; bool alt = false, cmd = false, shift = false, ctrl = false, numpad = false; bool repeat = false; double time = 0; void* nsEvent = nullptr; };   // time: seconds since boot; nsEvent: the NSEvent (Mac)
 
 #if defined (__APPLE__)
 void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler);
@@ -22,7 +22,11 @@ bool maxFrontIsUs();         // Max Studio or one of its Intel plugin helpers is
 // whatever run-loop mode the plugin's loop runs, so it arrives even while that loop is going. log() gets a line
 // for every Space down / up the thread sees (diagnostics)
 void maxStartSpaceWatcher (std::function<void (double)> onPress, std::function<void (const char*)> log);
+// (2026-11-13) a key press handed straight to the plugin's own view under the mouse (a plug-in docked in our window,
+// e.g. Melodyne's ARA panel: its F1..F7 tools), not to our shortcuts; false when no plug-in view is under the mouse
+bool maxSendKeyToPluginViewUnderMouse (void* nsEvent);
 #else
+inline bool maxSendKeyToPluginViewUnderMouse (void*) { return false; }
 inline void maxStartSpaceWatcher (std::function<void (double)>, std::function<void (const char*)>) {}
 inline void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)>) {}
 inline void maxSetTitleBar (void*, unsigned int, bool) {}
@@ -31,6 +35,12 @@ inline bool maxIsMouseDown() { return false; }
 inline double maxUptime() { return std::chrono::duration<double> (std::chrono::steady_clock::now().time_since_epoch()).count(); }
 inline bool maxFrontIsUs() { return true; }
 #endif
+
+// F1..F12 (mac virtual key codes)
+inline bool macIsFunctionKey (int keyCode)
+{
+    switch (keyCode) { case 122: case 120: case 99: case 118: case 96: case 97: case 98: case 100: case 101: case 109: case 103: case 111: return true; default: return false; }
+}
 
 // top-row digit for a mac virtual key code (-1 = not a top-row digit)
 inline int macTopRowDigit (int keyCode)

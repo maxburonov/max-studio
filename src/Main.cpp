@@ -433,6 +433,17 @@ public:
                         return true;
                     }
             }
+            // (2026-11-13 crash: F7 pressed for Melodyne's tool opened our Piano Roll) Melodyne docked at the bottom, the
+            // mouse over it or the keyboard in it: F1..F12 are Melodyne's (its tools), not our shortcuts
+            if (araVisible && macIsFunctionKey (k.keyCode) && ! k.cmd)
+            {
+                auto* f = Component::getCurrentlyFocusedComponent();
+                if (araPanel.isMouseOver (true) || f == &araPanel || araPanel.isParentOf (f))
+                {
+                    maxSendKeyToPluginViewUnderMouse (k.nsEvent);
+                    return true;                      // never our F-key command while working in Melodyne
+                }
+            }
             if (dynamic_cast<PluginWindow*> (TopLevelWindow::getActiveTopLevelWindow()) == nullptr)
             {
                 // Melodyne docked at the bottom has the keyboard: Space still plays / stops
