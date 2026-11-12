@@ -47,3 +47,24 @@ New for us:
 5. Lock envelopes (automation stays when clips move) - check what we do now first.
 6. Second window (arrange on one screen, mixer on the other) - medium.
 Comping: the user comps by muting clips with W (2026-11-12), so take lanes are not a priority.
+
+## Mouse (12:55-13:05; Windows names; from the manual, one drag tried in the program)
+Tried: a plain drag on a clip moved it (Edit menu: "Undo Drop Clip(s)"), undone. A Ctrl-drag sent by our remote tool
+also only moved it - the tool may not hold the key through a drag, so copying was not confirmed by watching.
+From the reference manual (arrangement view + shortcut pages):
+- Clips move only by their title bar; dragging in the waveform / notes selects time inside the clip.
+- Shift + drag the title bar = stretch a warped clip; Ctrl+Shift + drag the waveform = slide the contents
+  (Ctrl+Alt+Shift = slide without the grid); Alt during any drag = off the grid; Ctrl+Alt + drag = pan the view.
+- Shift + click = a range (adjacent items / across tracks); Ctrl + click = add / remove one.
+- Shift with Cut / Copy / Paste / Delete Time = over all tracks; Alt with an edit command = only the selected part of an envelope.
+- Notes: Ctrl + drag = copy; Alt + drag = velocity; **hold E + click = split a note**; **Ctrl+E + drag up / down = chop
+  notes** (into 2, 3 ... parts).
+- Automation: Alt + click / drag = a curved segment; Shift + drag = finer.
+- Knobs / faders: Shift + drag = fine; double-click = default (or select + Delete).
+- **Hold F** = fade handles shown for a moment.
+- Linked tracks: one edit (move, select, split, fade, takes) acts on all linked tracks.
+
+### For our Mouse Actions table (307)
+- Held letter keys as modifiers (E = split, F = fades) - our table only has Shift / Cmd / Option / Control rows.
+- New actions worth adding: "velocity" on a note drag; "chop note" on a note drag; "curve" on an automation drag;
+  "select time inside the clip" on a clip-body drag.
