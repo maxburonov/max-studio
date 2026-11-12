@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MaxStudio VERSION 0.1.9)
+project(MaxStudio VERSION 0.1.10)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE INTERNAL "")
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE INTERNAL "")
@@ -86,7 +86,13 @@ juce_add_binary_data(MaxStudioData HEADER_NAME MaxStudioData.h NAMESPACE MaxStud
     resources/Rim.wav
     resources/Perc.wav
     resources/Bass808.wav
-    resources/BasicPitch.onnx)
+    resources/BasicPitch.onnx
+    resources/rackfaces/VCC_Channel.png
+    resources/rackfaces/FG-S.png
+    resources/rackfaces/FG-N.png
+    resources/rackfaces/FG-Stress.png
+    resources/rackfaces/Revival.png
+    resources/rackfaces/Trimmer.png)
 
 target_compile_features(MaxStudio PRIVATE cxx_std_20)
 set_target_properties(MaxStudio PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)

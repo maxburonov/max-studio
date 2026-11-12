@@ -1,0 +1,17 @@
+// Max Virtual Mix Rack (306): the app's face pictures from design/max_rack_char.html in its BG mode (everything static;
+// knob bodies, needles, lit LEDs and the toggle lever are drawn by the app) at 2x, and their places as JSON.
+// node design/export_rack_faces.js   ->  resources/rackfaces/<module>.png, design/rack_faces_spec.json
+const { chromium } = require('playwright');
+const path = require('path'), fs = require('fs');
+const ids = ['VCC_Channel', 'FG-S', 'FG-N', 'FG-Stress', 'Revival', 'Trimmer'];
+(async () => {
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1380, height: 600 }, deviceScaleFactor: 2 });
+  await p.goto('file://' + path.resolve(__dirname, 'max_rack_char.html') + '?bg'); await p.waitForTimeout(600);
+  await p.evaluate(() => { document.documentElement.style.background = 'transparent'; document.body.style.background = 'transparent'; });
+  const faces = await p.$$('.face');
+  for (let i = 0; i < faces.length && i < ids.length; ++i) await faces[i].screenshot({ path: path.resolve(__dirname, '../resources/rackfaces/' + ids[i] + '.png'), omitBackground: true });
+  const spec = await p.evaluate(() => window.SPEC);
+  fs.writeFileSync(path.resolve(__dirname, 'rack_faces_spec.json'), JSON.stringify({ ids, spec }, null, 1));
+  console.log(faces.length, 'faces', spec.length, 'items');
+  await b.close();
+})();

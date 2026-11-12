@@ -12,6 +12,7 @@
 #include "MaxLook.h"
 #include "MaxHardware.h"
 #include "maxdsp/RackModule.h"
+#include "MaxRackFaces.h"
 
 namespace MaxRackInfo
 {
@@ -166,6 +167,9 @@ public:
                 {
                     const float g = Decibels::decibelsToGain (outDb[i].load());
                     if (std::abs (g - 1.0f) > 1e-6f) for (int c = 0; c < nch; ++c) b.applyGain (c, start, n, g);
+                    // the slot's output level (rms of the block) for its face's meters
+                    float ms = 0; for (int c = 0; c < nch; ++c) { const float r = b.getRMSLevel (c, start, n); ms = jmax (ms, r); }
+                    slotLevel[i] = jmax (slotLevel[i].load(), ms);
                 }
             }
         }
@@ -194,6 +198,7 @@ public:
     int latencyNow() const { return latencySamples.load(); }
     std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };
     std::atomic<float> slotGr[numSlots] {};   // each slot's gain reduction (dynamics), for the faces' meters
+    std::atomic<float> slotLevel[numSlots] {}; // each slot's output rms (the highest since the window last read it), for the faces' VU / LEDs
 
 private:
     double sr = 48000.0;
@@ -417,6 +422,13 @@ public:
             g.setColour (Colour (0xff6b6f7a)); g.setFont (FontOptions (11.0f)); g.drawText ("Drop a module here", f, Justification::centred);
             return;
         }
+        if (const auto* fc = MaxRackFaces::find (m->id))
+        {
+            paintMeasuredFace (g, i, *fc, f);
+            if (i == selected) { g.setColour (c1.withAlpha (0.5f)); g.drawRoundedRectangle (faceFrame (i).expanded (1.5f), 7, 1.2f); }
+        }
+        else
+        {
         if (m->light)
         {
             ColourGradient bg (Colour (0xffe3e5ea), f.getCentreX(), f.getY(), Colour (0xffc9ccd4), f.getCentreX(), f.getBottom(), false); g.setGradientFill (bg); g.fillRoundedRectangle (f, 12);
@@ -430,7 +442,7 @@ public:
         { ColourGradient tg (c1, f.getX(), 0, c2, f.getRight(), 0, false); g.setGradientFill (tg); g.fillRoundedRectangle (f.withHeight (3), 1.5f); }
         if (i == selected) { g.setColour (c1.withAlpha (0.5f)); g.drawRoundedRectangle (f.expanded (1.5f), 13, 1.2f); }
         const Colour ink = m->light ? Colour (0xff4b5170) : Colour (0xffdcdee4), sub = m->light ? Colour (0xff7d84a3) : Colour (0xff8c909a);
-        if (m->family == 0) paintGrMeter (g, grMeterR (i), grShown[i], c1, c2);
+        if (m->family == 0) paintGrMeter (g, grMeterR (i), grShown[i], c1, c2);   // (generic faces only)
         for (auto& it : layout (i))
         {
             if (! it.c.isSwitch) paintKnob (g, it.r, it.c, plugin.knobOf (i, it.c), c1, c2, ink, sub, m->light);
@@ -440,6 +452,7 @@ public:
         g.setColour (ink); g.setFont (MaxHW::font (title.length() > 12 ? 10.5f : 12.5f, false, title.length() > 12 ? 0.18f : 0.35f));
         g.drawText (title, Rectangle<float> (f.getX() + 4, f.getBottom() - 34, slotW - 8, 16), Justification::centred, true);
         g.setColour (c1); g.setFont (MaxHW::font (7.5f, true, 0.35f)); g.drawText (familyName (m->family), Rectangle<float> (f.getX(), f.getBottom() - 18, slotW, 10), Justification::centred);
+        }
         // out gain
         const auto o = ogR (i);
         g.setColour (Colour (0xd9121316)); g.fillRoundedRectangle (o, 9); g.setColour (line); g.drawRoundedRectangle (o, 9, 1);
@@ -453,11 +466,200 @@ public:
         g.setColour (Colour (0xffdcdee4)); g.setFont (FontOptions (9.5f)); g.drawText (String (db, 1) + "dB", o.withTrimmedLeft (o.getWidth() - 50).withTrimmedRight (8), Justification::centredRight);
     }
 
+    // ---- the measured faces (306): the face picture scaled into the slot (214 x 570 -> 190 wide), the moving parts on it ----
+    AffineTransform faceXf (int i) const
+    {
+        const auto f = faceR (i); const float sc = slotW / 214.0f;
+        return AffineTransform::scale (sc).translated (f.getX(), f.getY() + (570.0f - 570.0f * sc) * 0.5f);
+    }
+    Rectangle<float> faceFrame (int i) const { return Rectangle<float> (0, 0, 214, 570).transformedBy (faceXf (i)); }
+    Point<float> toFace (int i, Point<float> p) const { return p.transformedBy (faceXf (i).inverted()); }
+    std::optional<maxdsp::RackModule::Control> ctlOf (int i, const char* name) const
+    {
+        if (name == nullptr || *name == 0) return {};
+        for (auto& c : maxdsp::RackModule::controlsOf (plugin.moduleOf (i).toStdString())) if (c.name == name) return c;
+        return {};
+    }
+    float knobAngle (int i, const MaxRackFaces::Item& it) const
+    {
+        const auto c = ctlOf (i, it.control);
+        if (! c) return it.kind == MaxRackFaces::Kind::selector && ! it.stops.empty() ? it.stops[0].angle : it.a0;   // no sound in this build: drawn at its picture's place
+        if (it.kind == MaxRackFaces::Kind::selector)
+        {
+            const String w = plugin.choiceOf (i, *c);
+            for (auto& st : it.stops) if (w == st.word) return st.angle;
+            return it.stops.empty() ? 0.0f : it.stops[0].angle;
+        }
+        const double v = plugin.knobOf (i, *c);
+        return it.a0 + (it.a1 - it.a0) * (float) jlimit (0.0, 1.0, (v - c->lo) / jmax (1e-9, c->hi - c->lo));
+    }
+    void paintMeasuredFace (Graphics& g, int i, const MaxRackFaces::Face& fc, Rectangle<float>)
+    {
+        using namespace MaxRackFaces;
+        Graphics::ScopedSaveState ss (g);
+        g.addTransform (faceXf (i));
+        const auto img = picture (fc);
+        if (img.isValid()) g.drawImage (img, Rectangle<float> (0, 0, 214, 570), RectanglePlacement::stretchToFit);
+        else { g.setColour (Colour (0xff1c1d1f)); g.fillRoundedRectangle (0, 0, 214, 570, 6); }
+        const float lvl = levelShown[i], vu = lvl > 1e-6f ? 20.0f * std::log10 (lvl) + 18.0f : -60.0f;   // 0 VU = -18 dBFS rms
+        int keyIdx = 0;
+        for (auto& it : fc.items)
+        {
+            switch (it.kind)
+            {
+                case Kind::knob: case Kind::selector:
+                    drawKnob (g, { it.x, it.y }, it.r, capColour (it), it.style == 0, knobAngle (i, it)); break;
+                case Kind::vu:
+                {
+                    const float a = degreesToRadians (vuAngle (it, vu));
+                    g.setColour (Colour (0xff141010)); g.drawLine (it.px, it.py, it.px + it.L * std::sin (a), it.py - it.L * std::cos (a), 1.1f);
+                    Path cap1; cap1.addCentredArc (it.px, it.y + it.h, 10, 7, 0, -MathConstants<float>::halfPi, MathConstants<float>::halfPi, true); cap1.closeSubPath();
+                    g.setColour (Colour (0xff2b2620)); g.fillPath (cap1);
+                    Path cap2; cap2.addCentredArc (it.px, it.y + it.h, 7, 4.5f, 0, -MathConstants<float>::halfPi, MathConstants<float>::halfPi, true); cap2.closeSubPath();
+                    g.setColour (Colour (0xffcfc4ad)); g.fillPath (cap2);
+                    break;
+                }
+                case Kind::grLeds:
+                {
+                    static const float marks[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 17, 20, 23, 26 };
+                    for (int k = 0; k < it.n && k < 16; ++k)
+                    {
+                        if (grShown[i] < marks[k] - 0.5f) continue;
+                        const Colour c = k < 8 ? Colour (0xff3cc76a) : (k < 12 ? Colour (0xffe3a41c) : Colour (0xffd6243c));
+                        const Point<float> pc (it.x, it.y + k * it.step);
+                        g.setColour (c.withAlpha (0.35f)); g.fillEllipse (Rectangle<float> (9, 9).withCentre (pc));
+                        g.setColour (c); g.fillEllipse (Rectangle<float> (5.2f, 5.2f).withCentre (pc));
+                    }
+                    break;
+                }
+                case Kind::ratio:
+                {
+                    const auto c = ctlOf (i, it.control); const String w = c ? plugin.choiceOf (i, *c) : String();
+                    for (auto& st : it.stops)
+                        if (w == st.word)
+                        {
+                            const Point<float> pc (it.x + st.angle * it.step, it.y);
+                            g.setColour (Colour (0x66ff3b3b)); g.fillEllipse (Rectangle<float> (10, 10).withCentre (pc));
+                            g.setColour (Colour (0xffff3b3b)); g.fillEllipse (Rectangle<float> (5.2f, 5.2f).withCentre (pc));
+                        }
+                    break;
+                }
+                case Kind::key:
+                {
+                    const auto c = ctlOf (i, it.control);
+                    const bool on = c && plugin.choiceOf (i, *c) == String (it.word);
+                    if (on)
+                    {
+                        static const uint32 lit[] { 0xff3cc76a, 0xffe3a41c, 0xffff3b3b };
+                        const Colour lc (lit[keyIdx % 3]); const Point<float> pc (it.lx, it.ly);
+                        g.setColour (lc.withAlpha (0.4f)); g.fillEllipse (Rectangle<float> (9, 9).withCentre (pc));
+                        g.setColour (lc); g.fillEllipse (Rectangle<float> (4.4f, 4.4f).withCentre (pc));
+                        g.setColour (Colours::white.withAlpha (0.12f)); g.fillRoundedRectangle (keyRect (it), 3);   // the key sits in
+                    }
+                    ++keyIdx; break;
+                }
+                case Kind::toggle:
+                {
+                    const auto c = ctlOf (i, it.control); const bool on = c && plugin.choiceOf (i, *c) == String (it.word);
+                    const float dir = on ? -1.0f : 1.0f;   // up = 180 (reversed), down = 0
+                    Path lever; lever.startNewSubPath (it.x - 3, it.y); lever.lineTo (it.x - 4, it.y + dir * 16); lever.quadraticTo (it.x, it.y + dir * 22, it.x + 4, it.y + dir * 16); lever.lineTo (it.x + 3, it.y); lever.closeSubPath();
+                    g.setColour (Colour (0xffd9dbdf)); g.fillPath (lever); g.setColour (Colour (0xff6b6e74)); g.strokePath (lever, PathStrokeType (0.7f));
+                    const auto tip = Rectangle<float> (9, 6.8f).withCentre ({ it.x, it.y + dir * 17 });
+                    g.setColour (Colour (0xffeef0f2)); g.fillEllipse (tip); g.setColour (Colour (0xff6b6e74)); g.drawEllipse (tip, 0.7f);
+                    break;
+                }
+                case Kind::strip:
+                {
+                    // SIG -45 -36 -24 -12 -3 C under the strip at x 34 + k * 24.5
+                    static const float dbAt[] { -60, -45, -36, -24, -12, -3, 0 };
+                    const float db = vu - 18.0f; float xs = 34.0f;
+                    if (db <= dbAt[0]) xs = 0;
+                    else for (int k = 0; k < 6; ++k) if (db <= dbAt[k + 1]) { xs = 34.0f + 24.5f * (k + (db - dbAt[k]) / (dbAt[k + 1] - dbAt[k])); break; } else xs = 181.0f;
+                    for (int k = 0; k < it.n; ++k)
+                    {
+                        const float x = it.x + k * it.step; if (x + it.w * 0.5f > xs) break;
+                        g.setColour (k < 15 ? Colour (0xff2fae4a) : (k < 22 ? Colour (0xffd4a01c) : Colour (0xffd6243c)));
+                        g.fillRect (Rectangle<float> (x, it.y, it.w, it.h));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    // a click on a measured face: true when a part took it
+    bool faceMouseDown (int i, Point<float> pw)
+    {
+        using namespace MaxRackFaces;
+        const auto* fc = find (plugin.moduleOf (i)); if (fc == nullptr) return false;
+        const auto p = toFace (i, pw); auto& um = plugin.edit.getUndoManager();
+        for (auto& it : fc->items)
+        {
+            if (hitKnob (it, p))
+            {
+                const auto c = ctlOf (i, it.control); if (! c) return true;
+                um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                if (it.kind == Kind::selector)
+                {
+                    int idx = 0; const String w = plugin.choiceOf (i, *c);
+                    for (size_t k = 0; k < it.stops.size(); ++k) if (w == it.stops[k].word) idx = (int) k;
+                    knobDrag = { i, *c, (double) idx, pw.y, true }; selDrag = &it;
+                }
+                else { knobDrag = { i, *c, plugin.knobOf (i, *c), pw.y, true }; selDrag = nullptr; }
+                return true;
+            }
+            const auto c = ctlOf (i, it.control);
+            if (it.kind == Kind::key && keyRect (it).contains (p) && c)
+            {
+                um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                const bool on = plugin.choiceOf (i, *c) == String (it.word);
+                String off = "Off"; for (auto& w : c->words) if (String (w) == "Off") off = "Off";
+                plugin.setChoice (i, *c, on ? off.toStdString() : std::string (it.word)); repaint(); return true;
+            }
+            if (it.kind == Kind::ratio && c)
+            {
+                for (auto& st : it.stops)
+                    if (ratioRect (it, (int) st.angle).contains (p)) { um.beginNewTransaction ("Rack Ratio"); plugin.setChoice (i, *c, st.word); repaint(); return true; }
+                if (Rectangle<float> (174, 385, 34, 18).contains (p))   // the RATIO key: the next ratio
+                {
+                    const String w = plugin.choiceOf (i, *c); int idx = 0;
+                    for (auto& st : it.stops) if (w == st.word) idx = (int) st.angle;
+                    for (auto& st : it.stops) if ((int) st.angle == (idx + 1) % it.n) { um.beginNewTransaction ("Rack Ratio"); plugin.setChoice (i, *c, st.word); }
+                    repaint(); return true;
+                }
+            }
+            if (it.kind == Kind::toggle && toggleRect (it).contains (p) && c)
+            {
+                um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                plugin.setChoice (i, *c, plugin.choiceOf (i, *c) == String (it.word) ? "Off" : it.word); repaint(); return true;
+            }
+        }
+        return false;
+    }
+    const MaxRackFaces::Item* faceKnobAt (int i, Point<float> pw) const
+    {
+        const auto* fc = MaxRackFaces::find (plugin.moduleOf (i)); if (fc == nullptr) return nullptr;
+        const auto p = toFace (i, pw);
+        for (auto& it : fc->items) if (MaxRackFaces::hitKnob (it, p) && ctlOf (i, it.control)) return &it;
+        return nullptr;
+    }
+    void stepSelector (int i, const MaxRackFaces::Item& it, int to)
+    {
+        const auto c = ctlOf (i, it.control); if (! c || it.stops.empty()) return;
+        plugin.setChoice (i, *c, it.stops[(size_t) jlimit (0, (int) it.stops.size() - 1, to)].word); repaint();
+    }
+    int selectorIndex (int i, const MaxRackFaces::Item& it) const
+    {
+        const auto c = ctlOf (i, it.control); if (! c) return 0; const String w = plugin.choiceOf (i, *c);
+        for (size_t k = 0; k < it.stops.size(); ++k) if (w == it.stops[k].word) return (int) k;
+        return 0;
+    }
+
     // ---- the face's controls: knobs two per row, switches as pill rows ----
     struct Item { maxdsp::RackModule::Control c; Rectangle<float> r; };
     std::vector<Item> layout (int i) const
     {
         std::vector<Item> v; const auto f = faceR (i);
+        if (MaxRackFaces::find (plugin.moduleOf (i)) != nullptr) return v;   // a measured face has its own parts
         const auto cs = maxdsp::RackModule::controlsOf (plugin.moduleOf (i).toStdString());
         const auto* md = MaxRackInfo::find (plugin.moduleOf (i));
         float y = f.getY() + (md != nullptr && md->family == 0 ? grMeterR (i).getHeight() + 22 : 20); int col = 0;
@@ -586,6 +788,7 @@ public:
             if (removeR (i).contains (p)) { um.beginNewTransaction ("Rack Remove"); t.setProperty ("module", "", pum); repaint(); return; }
             if (modR (i).contains (p)) { moduleMenu (i); return; }
             if (ogR (i).contains (p)) { um.beginNewTransaction ("Rack Out Gain"); ogDrag = i; setOg (i, p.x); return; }
+            if (faceMouseDown (i, p)) return;
             for (auto& it : layout (i))
             {
                 if (! it.r.contains (p)) continue;
@@ -607,6 +810,12 @@ public:
         mousePos = e.position;
         if (dragMod != nullptr) { dragging = e.getDistanceFromDragStart() > 4; repaint(); return; }
         if (ogDrag >= 0) { setOg (ogDrag, e.position.x); return; }
+        if (knobDrag.on && selDrag != nullptr)
+        {
+            const int to = (int) knobDrag.start + (int) std::floor ((knobDrag.startY - e.position.y) / 16.0f + 0.5f);
+            if (to != selectorIndex (knobDrag.slot, *selDrag)) stepSelector (knobDrag.slot, *selDrag, to);
+            return;
+        }
         if (knobDrag.on)
         {
             const auto& c = knobDrag.c;
@@ -624,13 +833,19 @@ public:
             else for (int i = first; i < first + 5; ++i) if (slotRect (i).contains (e.position)) target = i;
             if (target >= 0) { plugin.setModule (target, dragMod->id); selected = target; }
         }
-        dragMod = nullptr; dragging = false; ogDrag = -1; knobDrag = {}; repaint();
+        dragMod = nullptr; dragging = false; ogDrag = -1; knobDrag = {}; selDrag = nullptr; repaint();
     }
     void mouseDoubleClick (const MouseEvent& e) override
     {
         for (int i = first; i < first + 5; ++i)
         {
             if (ogR (i).contains (e.position)) { plugin.slotTree (i).setProperty ("outDb", 0.0f, plugin.getUndoManager()); return; }
+            if (const auto* it = faceKnobAt (i, e.position))
+            {
+                const auto c = ctlOf (i, it->control); plugin.edit.getUndoManager().beginNewTransaction ("Rack Default");
+                if (it->kind == MaxRackFaces::Kind::selector) plugin.setChoice (i, *c, c->defWord); else plugin.setKnob (i, *c, c->def);
+                repaint(); return;
+            }
             for (auto& it : layout (i)) if (! it.c.isSwitch && it.r.contains (e.position)) { plugin.edit.getUndoManager().beginNewTransaction ("Rack Default"); plugin.setKnob (i, it.c, it.c.def); return; }
         }
     }
@@ -638,6 +853,15 @@ public:
     {
         if (slotsArea().contains (e.position) && std::abs (w.deltaX) > std::abs (w.deltaY))
         { first = jlimit (0, MaxRackPlugin::numSlots - 5, first + (w.deltaX < 0 ? 1 : -1)); repaint(); return; }
+        for (int i = first; i < first + 5; ++i)
+            if (const auto* fk = faceKnobAt (i, e.position))
+            {
+                const auto c = ctlOf (i, fk->control); MaxWheel::step (plugin.edit.getUndoManager(), this, "Rack " + MaxRackInfo::label (c->name));
+                const float dy = w.deltaY != 0 ? w.deltaY : -w.deltaX;
+                if (fk->kind == MaxRackFaces::Kind::selector) { if (std::abs (dy) > 0.01f) stepSelector (i, *fk, selectorIndex (i, *fk) + (dy > 0 ? 1 : -1)); }
+                else plugin.setKnob (i, *c, plugin.knobOf (i, *c) + dy * (c->hi - c->lo) * (e.mods.isShiftDown() ? 0.01 : 0.05));
+                repaint(); return;
+            }
         for (int i = first; i < first + 5; ++i)
             for (auto& it : layout (i))
                 if (! it.c.isSwitch && it.r.contains (e.position))
@@ -654,7 +878,8 @@ private:
     Point<float> mousePos { -100, -100 };
     const MaxRackInfo::Mod* dragMod = nullptr; bool dragging = false;
     struct KnobDrag { int slot = -1; maxdsp::RackModule::Control c; double start = 0; float startY = 0; bool on = false; } knobDrag;
-    float inShown = 0, outShown = 0, grShown[MaxRackPlugin::numSlots] {};
+    float inShown = 0, outShown = 0, grShown[MaxRackPlugin::numSlots] {}, levelShown[MaxRackPlugin::numSlots] {};
+    const MaxRackFaces::Item* selDrag = nullptr;
     const Rectangle<float> chainR { 222, 9, 250, 34 }, undoR { 482, 10, 32, 32 }, redoR { 518, 10, 32, 32 }, aR { 566, 10, 32, 32 }, bR { 602, 10, 32, 32 },
                            clearR { 638, 10, 32, 32 }, powerR { 1136, 14, 50, 24 }, side { 10, 60, 202, 798 };
     Rectangle<float> pwrR (int i) const    { return headR (i).withWidth (22).withSizeKeepingCentre (22, 22); }
@@ -720,7 +945,12 @@ private:
         {
             // the meter rises at once and falls 20 dB/s
             const float t = plugin.slotGr[s].load(), nv = t >= grShown[s] ? t : jmax (t, grShown[s] - 20.0f / 30.0f);
-            if (std::abs (nv - grShown[s]) > 0.02f) { grShown[s] = nv; repaint (grMeterR (s).toNearestInt()); }
+            const bool measured = MaxRackFaces::find (plugin.moduleOf (s)) != nullptr;
+            if (std::abs (nv - grShown[s]) > 0.02f) { grShown[s] = nv; repaint ((measured ? faceFrame (s) : grMeterR (s)).toNearestInt()); }
+            // a VU's ballistics: about 300 ms to settle (30 frames a second)
+            const float lv = plugin.slotLevel[s].exchange (0.0f), nl = levelShown[s] + (lv - levelShown[s]) * 0.25f;
+            if (measured && std::abs (nl - levelShown[s]) > 1e-5f) { levelShown[s] = nl; repaint (faceFrame (s).toNearestInt()); }
+            else levelShown[s] = nl;
         }
     }
 };
