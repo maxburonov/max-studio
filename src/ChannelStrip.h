@@ -168,6 +168,17 @@ class ParamKnob : public MouseActions::TableSlider<Slider>, private te::Automata
 public:
     ParamKnob() : MouseActions::TableSlider<Slider> (RotaryHorizontalVerticalDrag, NoTextBox) {}
     ~ParamKnob() override { bind (nullptr); }
+    std::function<void()> onRightClick;   // (user 2026-11-12 20:49) the pan knob's own menu (balance / stereo pan / dual pan, width)
+    void mouseDown (const MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu() && onRightClick) { onRightClick(); return; }
+        MouseActions::TableSlider<Slider>::mouseDown (e);
+    }
+    void mouseUp (const MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu() && onRightClick) return;
+        MouseActions::TableSlider<Slider>::mouseUp (e);
+    }
 
     void bind (te::AutomatableParameter* p)
     {
@@ -256,6 +267,7 @@ public:
     {
         addAndMakeVisible (fader);
         fader.mousePlace = "fader"; pan.mousePlace = "pan";        // (307) the mouse table
+        pan.onRightClick = [this] { showPanMenu (pan.getBounds()); };   // right-click / Ctrl-click on the knob: how it pans
         addAndMakeVisible (pan);
         addAndMakeVisible (meter);
         addAndMakeVisible (dbLabel);
@@ -2041,8 +2053,9 @@ private:
         auto faderZone = r.removeFromBottom (jlimit (170, 250, r.getHeight() / 3));
         r.removeFromBottom (6);
         cLevelLcd = r.removeFromBottom (16); r.removeFromBottom (5);
-        pan.setBounds (r.removeFromBottom (34).withSizeKeepingCentre (32, 32)); r.removeFromBottom (4);
-        cIconRow = r.removeFromBottom (20); r.removeFromBottom (5);           // the icon sits over the pan (Logic)
+        // (user 2026-11-12 20:50) no track icon over the pan any more; the pan knob a little bigger (32 -> 40)
+        pan.setBounds (r.removeFromBottom (42).withSizeKeepingCentre (40, 40)); r.removeFromBottom (6);
+        cIconRow = {};
         if (inspectorStrip)
         {
             // the track inspector's strip: automation mode and group side by side on one row
