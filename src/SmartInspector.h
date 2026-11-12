@@ -235,6 +235,15 @@ public:
 
     // how tall its content is now (the channel strip goes under it)
     int idealHeight() { layout(); return contentH; }
+    // (independent UI test 2026-11-12: a row cut in half where the strip starts) the tallest height up to limit that
+    // ends between two rows (the rest scrolls)
+    int heightAtRowEnd (int limit)
+    {
+        layout(); if (contentH <= limit) return contentH;
+        int best = 0;
+        for (auto& it : items) { const int b = it.r.getBottom() + 4; if (b <= limit) best = jmax (best, b); }
+        return best > limit / 2 ? best : limit;
+    }
 
     // (tests) what it shows now
     String describe()

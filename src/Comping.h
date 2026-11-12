@@ -185,7 +185,8 @@ private:
 
     static Colour laneColour (int i)
     {
-        const Colour cols[] = { Colour (0xff5b8cff), Colour (0xff48c25a), Colour (0xffe9a23b), Colour (0xffe85d86), Colour (0xff9d6be8), Colour (0xff2db7cc), Colour (0xffe2c341), Colour (0xffff7a45) };
+        // (independent UI test 2026-11-12) vivid, no amber / yellow (the house rule): amber -> magenta, yellow -> lime
+        const Colour cols[] = { Colour (0xff5b8cff), Colour (0xff48c25a), Colour (0xffd63ad0), Colour (0xffe85d86), Colour (0xff9d6be8), Colour (0xff2db7cc), Colour (0xff8fd93a), Colour (0xffff5a3c) };
         return cols[i % 8];
     }
 

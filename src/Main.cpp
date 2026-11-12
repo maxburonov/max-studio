@@ -5479,7 +5479,7 @@ public:
             auto col = r.removeFromLeft (jmax (sideW, 236));
             // (2026-11-10 20:29: the strip has its plug-in and send slots again: ~410 px of controls + ~230 px of slots
             // stay the strip's; the inspector scrolls when it shows more)
-            smartInspector.setBounds (col.removeFromTop (jlimit (160, jmax (160, col.getHeight() - 640), smartInspector.idealHeight())));
+            smartInspector.setBounds (col.removeFromTop (smartInspector.heightAtRowEnd (jlimit (160, jmax (160, col.getHeight() - 640), smartInspector.idealHeight()))));
             sideStrip.setBounds (col);
             if (sideFolder != nullptr) { sideFolder->setBounds (col.reduced (3, 2)); sideFolder->setVisible (true); sideStrip.setVisible (false); }
             sideSplit.setBounds (r.removeFromLeft (5));

@@ -68,7 +68,7 @@ namespace Prefs
                      { "New empty project", "Last project", "Show the Startup window" }, 2));
         add (toggle ("project.collect", "General", "Saving", "Collect audio into the project folder",
                      "When saving, audio files used from other folders (imports, drags from Finder) are copied into the project's Audio folder and the clips use the copies - the project folder then holds everything it needs", true));
-        add (toggle ("startup.splash", "General", "Startup", "Show the start-up window", "MAX STUDIO and what is loading, while Max Studio starts", true));
+        add (toggle ("startup.splash", "General", "Startup", "Show the splash screen", "MAX STUDIO and what is loading, while Max Studio starts", true));
         add (number ("recent.count", "General", "Startup", "Recent projects to remember", "How many projects File > Open Recent lists", 12, 0, 30, 1, "projects"));
         {
             // (302) a new project's pan law: -3 dB (equal power) - a sound keeps its loudness wherever it is panned.
@@ -112,10 +112,10 @@ namespace Prefs
             {
                 switch ((int) v)
                 {
-                    case 0: return String ("Centre at full level; hard left / right are louder (+6 dB)");
-                    case 2: return String ("Equal power: same loudness anywhere (the usual studio choice)");
-                    case 4: return String ("Linear: mono-compatible, centre 6 dB down");
-                    case 5: case 6: case 7: return String ("Centre stays at full level; a hard pan is louder by the law's amount");
+                    case 0: return String ("i: Centre at full level; hard left / right are louder (+6 dB)");
+                    case 2: return String ("i: Equal power: same loudness anywhere (the usual studio choice)");
+                    case 4: return String ("i: Linear: mono-compatible, centre 6 dB down");
+                    case 5: case 6: case 7: return String ("i: Centre stays at full level; a hard pan is louder by the law's amount");
                     default: return String();
                 }
             };

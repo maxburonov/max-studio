@@ -572,7 +572,7 @@ public:
         g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
         g.drawText ("FADERPORT", 16, 8, 220, 18, Justification::centredLeft);
         g.drawText ("MIDI IN", 250, 8, 200, 18, Justification::centredLeft);
-        g.drawText ("MIDI OUT (LEDs, motor fader)", 470, 8, 220, 18, Justification::centredLeft);
+        g.drawText ("MIDI OUT (LEDs, motor fader)", 250 + portW() + 10, 8, 220, 18, Justification::centredLeft);
         auto* d = FaderPortDriver::current();
         g.setFont (FontOptions (UI::fs (12.0f)));
         g.setColour (d != nullptr && d->isConnected() ? Colour (0xff58c46a) : P().text2);
@@ -592,20 +592,24 @@ public:
         g.drawText ("OTHER CONTROL SURFACES (Mackie MCU and others)", 16, 186, 400, 18, Justification::centredLeft);
     }
 
+    int portW() const { return jlimit (120, 210, (getWidth() - 16 - 224 - 10 - 90 - 10 - 10 - 16) / 2); }
     void resized() override
     {
         kkOn.setBounds (16, 30, 330, 24);
         kkReconnect.setBounds (360, 30, 90, 24);
+        // (independent UI test 2026-11-12: Reconnect was cut off at the page's right edge) the two port boxes share what is
+        // left of the width
+        const int bw = portW();
         fpOn.setBounds (16, kkH + 30, 224, 24);
-        fpIn.setBounds (250, kkH + 30, 210, 24);
-        fpOut.setBounds (470, kkH + 30, 210, 24);
-        reconnectB.setBounds (690, kkH + 30, 90, 24);
+        fpIn.setBounds (250, kkH + 30, bw, 24);
+        fpOut.setBounds (250 + bw + 10, kkH + 30, bw, 24);
+        reconnectB.setBounds (250 + 2 * bw + 20, kkH + 30, 90, 24);
         int y = kkH + 208;
         for (auto* r : rows)
         {
             r->enabled.setBounds (16, y, 224, 24);
-            r->in.setBounds (250, y, 210, 24);
-            r->out.setBounds (470, y, 210, 24);
+            r->in.setBounds (250, y, bw, 24);
+            r->out.setBounds (250 + bw + 10, y, bw, 24);
             y += 30;
         }
     }

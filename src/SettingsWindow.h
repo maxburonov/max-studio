@@ -400,8 +400,12 @@ namespace PrefsUI
                               Justification::topLeft, lines, 1.0f);
             if (auto w = warningText(); w.isNotEmpty())
             {
-                g.setColour (Colour (0xffe6a92e));
-                g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x9a\xa0 ")) + w, r.withTrimmedTop (31 + 15 * helpLines (getWidth())).withHeight (16), Justification::centredLeft, true);
+                // (independent UI test 2026-11-12) a note ("i:" ...) is plain information: muted text, no sign; a warning is a
+                // vivid red-orange (no amber accents - the house rule)
+                const bool note = w.startsWith ("i:");
+                g.setColour (note ? findColour (Label::textColourId).withAlpha (0.6f) : Colour (0xffff5a3c));
+                g.drawText ((note ? String() : String (juce::CharPointer_UTF8 ("\xe2\x9a\xa0 "))) + (note ? w.substring (2).trimStart() : w),
+                            r.withTrimmedTop (31 + 15 * helpLines (getWidth())).withHeight (16), Justification::centredLeft, true);
             }
         }
 
@@ -447,7 +451,10 @@ namespace PrefsUI
             switch (def.type)
             {
                 case Prefs::Type::toggle: return 44;
-                case Prefs::Type::choice: return def.choices.size() <= 4 && totalLen (def.choices) <= 44 ? jmin (300, 64 * def.choices.size() + 20) : 230;
+                // (independent UI test 2026-11-12: in a narrow column the title was cut to "Time d...") the control takes at
+                // most 55 % of the row, so the title and its help keep room
+                case Prefs::Type::choice: return jmin (def.choices.size() <= 4 && totalLen (def.choices) <= 44 ? jmin (300, 64 * def.choices.size() + 20) : 230,
+                                                       jmax (120, (int) (getWidth() * 0.55f)));
                 case Prefs::Type::number: return 150;
                 case Prefs::Type::text:   return 240;
                 case Prefs::Type::folder: return 200;

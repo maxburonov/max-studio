@@ -97,6 +97,11 @@ public:
         tempo.setRange (30.0, 300.0, 1.0);
         tempo.setSliderStyle (Slider::LinearBarVertical);
         tempo.setTextValueSuffix (" BPM");
+        // (independent UI test 2026-11-12: a grey bar over the number, no box like its neighbours) a field like the others:
+        // drag up / down to change it, no fill bar
+        tempo.setColour (Slider::trackColourId, Colours::transparentBlack);
+        tempo.setColour (Slider::backgroundColourId, sig.findColour (ComboBox::backgroundColourId));
+        tempo.setColour (Slider::textBoxOutlineColourId, sig.findColour (ComboBox::outlineColourId));
         tempo.setValue (Prefs::number ("new.tempo"), dontSendNotification);
         tempo.onValueChange = [this] { Prefs::S().set ("new.tempo", tempo.getValue()); };
         sig.addItemList ({ "4/4", "3/4", "6/8", "2/4", "5/4", "7/8", "12/8" }, 1);

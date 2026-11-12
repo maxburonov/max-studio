@@ -245,7 +245,7 @@ face('linear-gradient(#2b2c2a, #222321)', S => {
   leds(S, 20, 429, 8, 21.8, 0, i => '#d6243c', true); if (BG) spec({ kind: 'ratio', x: 20, y: 429, step: 21.8, n: 8, ty: 421 }); else S.h += `<circle cx="${20 + 4 * 21.8}" cy="429" r="2.6" fill="#ff3b3b"/>`;
   S.h += `<rect x="174" y="385" width="34" height="18" rx="3" fill="#8d8c9d" stroke="#0e0f10"/><text x="191" y="397" text-anchor="middle" font-family="Inter" font-size="7" font-weight="700" fill="#f4f4f8">RATIO</text>`;
   const keyG = (x, y, t, led) => { if (BG) spec({ kind: 'key', x, y, w: 36, h: 18, t, lx: x + 44, ly: y + 6 }); S.h += `<rect x="${x}" y="${y}" width="36" height="18" rx="3" fill="#8d8c9d" stroke="#0e0f10"/><rect x="${x + 2}" y="${y + 2}" width="32" height="6" rx="2" fill="#fff" opacity=".18"/><text x="${x + 18}" y="${y + 12}" text-anchor="middle" font-family="Inter" font-size="7" font-weight="700" fill="#f4f4f8">${t}</text><circle cx="${x + 44}" cy="${y + 6}" r="2.2" fill="${led}"/>`; };
-  [['HP', 447, '#1d3a22'], ['~', 472, '#3a2a10'], ['Link', 497, '#3e100e']].forEach(([t, y, l]) => keyG(18, y, t, l));
+  [['HP', 447, '#1d3a22'], ['Peak', 472, '#3a2a10'], ['Link', 497, '#3e100e']].forEach(([t, y, l]) => keyG(18, y, t, l));
   [['HP', 447, '#1d3a22'], ['Dist 2', 472, '#3a2a10'], ['Dist 3', 497, '#3e100e']].forEach(([t, y, l]) => keyG(87, y, t, l));
   T(S, 38, 528, 'DETECTOR', 6.6, '#c9cbd0'); T(S, 105, 528, 'AUDIO', 6.6, '#c9cbd0');
   knob(S, 172, 484, 12.5, 1, 'grey'); T(S, 172, 511, 'MIX', 7, '#c9cbd0');

@@ -10,7 +10,7 @@ class ShortcutSheet : public Component
 public:
     explicit ShortcutSheet (ApplicationCommandManager& cm) : commands (cm)
     {
-        search.setTextToShowWhenEmpty ("Filter: a command or a key (zoom, split, cmd+d)", P().text3);
+        search.setTextToShowWhenEmpty (String ("Filter: a command or a key (zoom, split, ") + (SystemStats::getOperatingSystemType() & SystemStats::MacOSX ? "cmd+d)" : "ctrl+d)"), P().text3);
         search.setColour (TextEditor::backgroundColourId, P().bg0);
         search.setColour (TextEditor::outlineColourId, P().line);
         search.setFont (FontOptions (UI::fs (13.0f)));
@@ -121,7 +121,11 @@ public:
        #if JUCE_MAC
         return k.getTextDescriptionWithIcons();
        #else
-        return k.getTextDescription();
+        // (independent UI test 2026-11-12) written as in the menus: "Ctrl+Alt+B", not "ctrl + alt + b"
+        StringArray bits; bits.addTokens (k.getTextDescription(), "+", {});
+        for (auto& b : bits) { b = b.trim(); b = b.length() == 1 ? b.toUpperCase() : b.substring (0, 1).toUpperCase() + b.substring (1).toLowerCase(); }
+        bits.removeEmptyStrings();
+        return bits.joinIntoString ("+");
        #endif
     }
 
