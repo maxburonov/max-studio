@@ -48,7 +48,10 @@ namespace MaxRackFaces
     }
     inline Colour capColour (const Item& it)
     {
-        switch (it.style) { case 0: return Colour (0xff24262a); case 1: return Colour (0xffdad6c7); case 2: return Colour (0xff94a1a4); default: return Colour (it.colour); }
+        // (the user 13:16) livelier colours: the same saturation / contrast lift the face pictures got (saturate 1.22)
+        Colour c;
+        switch (it.style) { case 0: c = Colour (0xff24262a); break; case 1: c = Colour (0xffdad6c7); break; case 2: c = Colour (0xff94a1a4); break; default: c = Colour (it.colour); }
+        return c.withMultipliedSaturation (1.22f).withMultipliedBrightness (1.03f);
     }
 
     // ONE knob design (the user 2026-11-12 10:14 / 10:48): a thin dark knurled skirt, a big domed cap in the knob's colour,
@@ -75,7 +78,7 @@ namespace MaxRackFaces
           bv.addColour (0.5, Colours::white.withAlpha (0.0f)); g.setGradientFill (bv); g.drawEllipse (cb.reduced (0.9f), 1.4f); }
         { Graphics::ScopedSaveState ss (g); const Point<float> sp (c.x - rc * 0.3f, c.y - rc * 0.38f);
           g.addTransform (AffineTransform::rotation (degreesToRadians (-35.0f), sp.x, sp.y));
-          g.setColour (Colours::white.withAlpha (blackCap ? 0.07f : 0.2f)); g.fillEllipse (Rectangle<float> (rc * 0.84f, rc * 0.4f).withCentre (sp)); }
+          g.setColour (Colours::white.withAlpha (blackCap ? 0.13f : 0.32f)); g.fillEllipse (Rectangle<float> (rc * 0.84f, rc * 0.4f).withCentre (sp)); }
         const float a = degreesToRadians (angleDeg), p0 = rc * 0.15f, p1 = rc * 0.95f, w = jmax (1.6f, r / 9.5f);
         const Line<float> ln (c.x + p0 * std::sin (a), c.y - p0 * std::cos (a), c.x + p1 * std::sin (a), c.y - p1 * std::cos (a));
         Path pp; pp.startNewSubPath (ln.getStart()); pp.lineTo (ln.getEnd());

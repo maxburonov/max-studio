@@ -18,6 +18,7 @@ function face(bg, draw) {
   ++FACE;
   const f = document.createElement('div'); f.className = 'face'; f.style.background = bg;
   const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('width', 214); svg.setAttribute('height', 570); f.appendChild(svg);
+  svg.style.filter = 'saturate(1.22) contrast(1.06) brightness(1.03)';   // (the user 13:16) livelier colours
   const S = { svg, h: '', f };
   const gid = ++ID;
   S.h += `<defs><filter id="n${gid}" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="${gid}" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .55 0"/></filter>
@@ -25,8 +26,13 @@ function face(bg, draw) {
     <rect width="214" height="570" filter="url(#n${gid})" opacity=".35" style="mix-blend-mode:overlay"/><rect width="214" height="570" fill="url(#tl${gid})"/>`;
   draw(S);
   mMark(S, 107, 21, 22);
+  // (the user 13:16: "ozroq to'yintir ... yorug'lik tushgan effekti ... xiraroq ko'rinyapti") light falling on the panel from
+  // the upper left: a broad soft glow, a gentle diagonal sheen, and a lighter vignette than before
+  S.h += `<defs><radialGradient id="lt${gid}" cx=".22" cy="-.04" r="1.05"><stop offset="0" stop-color="#fff" stop-opacity=".30"/><stop offset=".35" stop-color="#fff" stop-opacity=".10"/><stop offset=".75" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sh${gid}" x1="0" y1="0" x2="1" y2=".55"><stop offset=".30" stop-color="#fff" stop-opacity="0"/><stop offset=".42" stop-color="#fff" stop-opacity=".07"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+    <rect width="214" height="570" fill="url(#lt${gid})" style="mix-blend-mode:soft-light"/><rect width="214" height="570" fill="url(#lt${gid})" opacity=".45"/><rect width="214" height="570" fill="url(#sh${gid})"/>`;
   // a faint vignette and a few worn spots (the panel is an object, not a flat colour)
-  S.h += `<defs><radialGradient id="vg${gid}" cx=".5" cy=".45" r=".75"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient></defs><rect width="214" height="570" fill="url(#vg${gid})"/>`;
+  S.h += `<defs><radialGradient id="vg${gid}" cx=".45" cy=".4" r=".8"><stop offset=".65" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".2"/></radialGradient></defs><rect width="214" height="570" fill="url(#vg${gid})"/>`;
   for (let k = 0; k < 7; ++k) { const wx = 20 + ((gid * 53 + k * 71) % 174), wy = 30 + ((gid * 97 + k * 131) % 510); S.h += `<ellipse cx="${wx}" cy="${wy}" rx="${6 + k % 3 * 4}" ry="${1 + k % 2}" fill="#fff" opacity=".03" transform="rotate(${(k * 41) % 180} ${wx} ${wy})"/>`; }
   // the bevel and the four corner screws (our own: plain cross-head)
   S.h += `<rect x=".5" y=".5" width="213" height="569" rx="5.5" fill="none" stroke="rgba(255,255,255,.14)"/><rect x="2" y="2" width="210" height="566" rx="4.5" fill="none" stroke="rgba(0,0,0,.45)"/>`;
@@ -74,7 +80,7 @@ function knob(S, x, y, r, f, style, col, scale) {
   const rc = r * .84;
   S.h += `<circle cx="${x}" cy="${y}" r="${rc}" fill="url(#cp${id})" stroke="#000" stroke-opacity=".7" stroke-width=".8"/>`;
   S.h += `<circle cx="${x}" cy="${y}" r="${rc - .9}" fill="none" stroke="url(#bv${id})" stroke-width="1.4"/>`;
-  S.h += `<ellipse cx="${x - rc * .3}" cy="${y - rc * .38}" rx="${rc * .42}" ry="${rc * .2}" fill="#fff" opacity="${style === 'black' ? .07 : .2}" transform="rotate(-35 ${x - rc * .3} ${y - rc * .38})"/>`;
+  S.h += `<ellipse cx="${x - rc * .3}" cy="${y - rc * .38}" rx="${rc * .42}" ry="${rc * .2}" fill="#fff" opacity="${style === 'black' ? .13 : .32}" transform="rotate(-35 ${x - rc * .3} ${y - rc * .38})"/>`;
   // the pointer: the same white line on every knob (a thin dark edge keeps it seen on a white cap)
   const p0 = rc * .15, p1 = rc * .95, w = Math.max(1.6, r / 9.5);
   S.h += `<line x1="${x + p0 * Math.sin(a)}" y1="${y - p0 * Math.cos(a)}" x2="${x + p1 * Math.sin(a)}" y2="${y - p1 * Math.cos(a)}" stroke="#000" stroke-opacity=".45" stroke-width="${w + 1.2}" stroke-linecap="round"/>`;
