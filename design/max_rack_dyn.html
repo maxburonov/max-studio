@@ -1,0 +1,183 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #1b1c1f; font-family: Inter, sans-serif; padding: 34px; width: 1320px; color: #c3c6cf; }
+  h1 { color: #fff; font-size: 19px; font-weight: 800; margin-bottom: 6px; }
+  .lead { color: #9a9ea8; font-size: 12px; line-height: 1.5; margin-bottom: 18px; width: 1250px; }
+  .row { display: flex; gap: 14px; margin-bottom: 18px; }
+  .cell { width: 196px; }
+  .face { position: relative; width: 196px; height: 600px; border-radius: 12px; overflow: hidden; }
+  .face.dark { background: radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--c) 14%, #141518) 0%, #0e0f11 55%, #08090a 100%); border: 1px solid color-mix(in srgb, var(--c) 30%, #26282d); }
+  .face.light { background: linear-gradient(#e3e5ea, #c9ccd4); border: 1px solid rgba(255,255,255,.35); }
+  .face.warm { background: radial-gradient(120% 70% at 50% 0%, #2a2320 0%, #16120f 55%, #0b0908 100%); border: 1px solid #3a2e26; }
+  .face.steel { background: linear-gradient(#2a2c31, #17181b); border: 1px solid #3a3d44; }
+  .face::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, var(--c), var(--c2)); }
+  .fn { position: absolute; left: 0; right: 0; bottom: 12px; text-align: center; }
+  .fn b { display: block; font-size: 12.5px; font-weight: 300; letter-spacing: 4px; }
+  .fn span { font-size: 7px; letter-spacing: 3px; font-weight: 700; color: var(--c); }
+  .dark .fn b, .warm .fn b, .steel .fn b { color: #f0f1f4; } .light .fn b { color: #3c3f48; }
+  .kl { position: absolute; text-align: center; font-size: 7.2px; letter-spacing: 1.5px; font-weight: 600; white-space: nowrap; }
+  .dark .kl, .steel .kl { color: #8c909a; } .warm .kl { color: #a99a8c; } .light .kl { color: #6e727c; }
+  .kv2 { position: absolute; width: 60px; text-align: center; font-size: 9px; } .dark .kv2, .steel .kv2 { color: #dcdee4; } .warm .kv2 { color: #e8ddd2; } .light .kv2 { color: #474a54; }
+  .gp { position: absolute; display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; }
+  .gp span { min-width: 30px; text-align: center; padding: 4px 6px; border-radius: 8px; font-size: 7.3px; font-weight: 700; letter-spacing: .8px; }
+  .dark .gp span, .steel .gp span, .warm .gp span { color: #7d818b; border: 1px solid #2c2e34; } .dark .gp .on, .steel .gp .on, .warm .gp .on { color: #fff; border-color: var(--c); background: color-mix(in srgb, var(--c) 30%, transparent); }
+  .light .gp span { color: #6e727c; background: #f0f1f4; border: 1px solid rgba(110,114,124,.2); } .light .gp .on { color: #fff; background: var(--c); border-color: var(--c); }
+  .inset { position: absolute; border-radius: 10px; overflow: hidden; background: radial-gradient(120% 160% at 50% 120%, #1a1c20 0%, #0c0d0f 50%, #050506 100%); box-shadow: inset 0 2px 10px rgba(0,0,0,.6), 0 0 0 1px rgba(160,165,175,.16); }
+  .inset.lamp { background: radial-gradient(90% 120% at 50% 110%, #f3d9a8 0%, #d9b27a 45%, #8a6a44 100%); box-shadow: inset 0 2px 12px rgba(0,0,0,.55), 0 0 0 1px rgba(0,0,0,.4); }
+  .cap { margin-top: 8px; font-size: 10.5px; line-height: 1.4; color: #9a9ea8; } .cap b { color: #f0f1f4; font-weight: 700; }
+  .note { margin-top: 6px; width: 1250px; background: #fff; color: #141418; border-radius: 10px; padding: 10px 12px; font-size: 11.5px; line-height: 1.45; font-weight: 600; } .note b { color: #c41f45; }
+</style></head><body>
+<h1>Max Virtual Mix Rack - dynamics faces, each with its own character (mockup, Graphite Serious)</h1>
+<div class="lead">Every face shows only the module's working controls (the ones with a sound in this build), grouped and sized by what matters most on that kind of unit, with the meter that kind of unit is read by. The character comes from what the module is - opto / vari tubes are read by a needle, FET / VCA by a fast reduction scale, gates by open / shut - drawn in our own language (graphite, pearl knobs, family colour rings). No panel, logo or artwork of the reference is copied. Names are the reference modules' own for now (the user's exception, 2026-11-12).</div>
+<div class="row" id="r1"></div>
+<div class="row" id="r2"></div>
+<div class="note"><b>1</b> FET family (FG-116, Modern, Vintage): the same layout so they read as one family - big INPUT / OUTPUT, stepped ATTACK / RELEASE (1 .. 7), the ratio as a row of buttons; Vintage on a warm dark face with a lamp-lit needle meter, Modern on brushed steel with a sharp LED scale, the plain one on graphite. <b>2</b> Opto / vari (FG-2A, Custom Opto, U73b): one big PEAK REDUCTION / AMOUNT knob, a lamp-lit needle VU (the analog-meter exception), frosted face. <b>3</b> The Monster: a punch box - big INPUT, a red reduction arc, PUNCH as a lit key. <b>4</b> FG-401 (VCA): threshold-led, a thin LED ladder. <b>5</b> FG-Stress: the ratio as an eight-position selector ring, the detector switches as a block of keys. <b>6</b> Gates: a big open / shut lamp and the reduction column; Gate Drums adds the transient sensitivity and the debleed group.</div>
+<script>
+const FAM = { COMP: ['#d6243c', '#b51e5e'], GATE: ['#5b3fd6', '#0b9fd0'] };
+let KID = 0;
+function knob(d, x, y, r, f, t, c, c2, bi, light, steps) {
+  const id = 'k' + (KID++), R = r + 7, S = 2 * R + 14, o = S / 2, NS = 'http://www.w3.org/2000/svg';
+  const pt = (a, rr) => [o + rr * Math.sin(a * Math.PI / 180), o - rr * Math.cos(a * Math.PI / 180)];
+  const arc = (a0, a1, rr) => { const [x0, y0] = pt(a0, rr), [x1, y1] = pt(a1, rr); return `M ${x0} ${y0} A ${rr} ${rr} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`; };
+  const av = -135 + 270 * f, a0 = bi ? Math.min(0, av) : -135, a1 = bi ? Math.max(0, av) : av;
+  let h = `<defs><radialGradient id="pb${id}" cx=".38" cy=".3" r=".75"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eceef2"/><stop offset="1" stop-color="#c8cbd3"/></radialGradient>
+    <linearGradient id="va${id}" x1="0" x2="1" y1="1" y2="0"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c2}"/></linearGradient>
+    <filter id="sh${id}" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="${r > 24 ? 4 : 2.5}" stdDeviation="${r > 24 ? 3.5 : 2}" flood-color="#000" flood-opacity="${light ? .25 : .5}"/></filter></defs>`;
+  const track = light ? 'rgba(110,114,124,.22)' : 'rgba(160,165,175,.14)', dot = light ? 'rgba(110,114,124,.45)' : 'rgba(160,165,175,.35)';
+  const n = steps ? steps - 1 : 10;
+  for (let i = 0; i <= n; ++i) { const a = -135 + 270 * i / n, [tx, ty] = pt(a, R + 3.6); h += `<circle cx="${tx}" cy="${ty}" r="${steps ? 1.3 : (i % 5 ? .75 : 1.1)}" fill="${(a >= a0 - .1 && a <= a1 + .1) ? c2 : dot}"/>`;
+    if (steps) { const [lx, ly] = pt(a, R + 10); h += `<text x="${lx}" y="${ly + 2.5}" text-anchor="middle" font-size="6.5" font-family="Inter" fill="${light ? '#6e727c' : '#8c909a'}">${i + 1}</text>`; } }
+  h += `<path d="${arc(-135, 135, R - 1.5)}" fill="none" stroke="${track}" stroke-width="2.4" stroke-linecap="round"/>`;
+  if (a1 - a0 > .5) h += `<path d="${arc(a0, a1, R - 1.5)}" fill="none" stroke="url(#va${id})" stroke-width="2.4" stroke-linecap="round"/>`;
+  h += `<circle cx="${o}" cy="${o}" r="${r}" fill="url(#pb${id})" filter="url(#sh${id})"/><circle cx="${o}" cy="${o}" r="${r - .6}" fill="none" stroke="rgba(255,255,255,.85)"/>`;
+  const [px, py] = pt(av, r * .62); h += `<circle cx="${px}" cy="${py}" r="${r > 24 ? 2.6 : 2}" fill="${c}"/>`;
+  if (r > 24) h += `<text x="${o}" y="${o + 5}" text-anchor="middle" font-family="Inter" font-weight="300" font-size="${r > 32 ? 17 : 13.5}" fill="#474a54">${t}</text>`;
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('width', S); svg.setAttribute('height', S); svg.style.cssText = `position:absolute;left:${x - o}px;top:${y - o}px;overflow:visible`; svg.innerHTML = h; d.appendChild(svg);
+  if (r <= 24) d.insertAdjacentHTML('beforeend', `<div class="kv2" style="left:${x - 30}px;top:${y + R + (steps ? 12 : 5)}px">${t}</div>`);
+  return y + R + (r <= 24 ? (steps ? 24 : 17) : 6);
+}
+const L = (d, x, y, t) => d.insertAdjacentHTML('beforeend', `<div class="kl" style="left:${x - 60}px;width:120px;top:${y}px">${t}</div>`);
+const K = (d, x, y, r, n, t, f, c, o = {}) => { const ly = knob(d, x, y, r, f, t, c[0], c[1], o.bi, o.light, o.steps); L(d, x, ly + 3, n); };
+const P = (d, x, y, w, n, opts, on) => { if (n) d.insertAdjacentHTML('beforeend', `<div class="kl" style="left:${x}px;width:${w}px;top:${y - 13}px">${n}</div>`); d.insertAdjacentHTML('beforeend', `<div class="gp" style="left:${x}px;width:${w}px;top:${y}px">${opts.map((o, i) => `<span class="${(Array.isArray(on) ? on.includes(i) : i === on) ? 'on' : ''}">${o}</span>`).join('')}</div>`); };
+const ins = (d, x, y, w, h, svg, cls = '') => d.insertAdjacentHTML('beforeend', `<div class="inset ${cls}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><svg width="${w}" height="${h}">${svg}</svg></div>`);
+// the meters
+function arcGR(d, x, y, w, h, val, n, c, label = 'GAIN REDUCTION · dB') {
+  const cx = w / 2, cy = h + 20, R0 = h - 6, R1 = h + 6; let s = '';
+  for (let i = 0; i <= 30; ++i) { const f = i / 30, a = (-48 + 96 * f) * Math.PI / 180, lit = f >= 1 - val, big = i % 5 == 0;
+    s += `<line x1="${cx + R0 * Math.sin(a)}" y1="${cy - R0 * Math.cos(a)}" x2="${cx + (R1 + (big ? 4 : 0)) * Math.sin(a)}" y2="${cy - (R1 + (big ? 4 : 0)) * Math.cos(a)}" stroke="${lit ? c[0] : 'rgba(160,165,175,.2)'}" stroke-width="${lit ? 2.2 : 1.2}" stroke-linecap="round"/>`; }
+  s += `<text x="${cx}" y="${h - 8}" text-anchor="middle" fill="#fff" font-size="20" font-weight="200" font-family="Inter">${n}</text><text x="${cx}" y="${h + 8}" text-anchor="middle" fill="#80848e" font-size="6.2" letter-spacing="1.8" font-family="Inter">${label}</text>`;
+  ins(d, x, y, w, h + 14, s);
+}
+function needleVU(d, x, y, w, h, val, label, red) {
+  // a lamp-lit needle meter (the analog-meter exception: warm backlight)
+  const cx = w / 2, cy = h + 14, R = h - 6; let s = '';
+  for (let i = 0; i <= 20; ++i) { const f = i / 20, a = (-50 + 100 * f) * Math.PI / 180, big = i % 5 == 0, hot = f > .75;
+    s += `<line x1="${cx + (R - (big ? 9 : 5)) * Math.sin(a)}" y1="${cy - (R - (big ? 9 : 5)) * Math.cos(a)}" x2="${cx + R * Math.sin(a)}" y2="${cy - R * Math.cos(a)}" stroke="${hot ? red : '#2b2016'}" stroke-width="${big ? 1.6 : 1}"/>`; }
+  ['-20', '-10', '-5', '0', '+3'].forEach((t, i) => { const a = (-50 + 100 * [0, .35, .55, .75, .95][i]) * Math.PI / 180; s += `<text x="${cx + (R - 17) * Math.sin(a)}" y="${cy - (R - 17) * Math.cos(a) + 2}" text-anchor="middle" font-size="6" font-family="Inter" fill="${i > 2 ? red : '#2b2016'}">${t}</text>`; });
+  const an = (-50 + 100 * val) * Math.PI / 180;
+  s += `<line x1="${cx}" y1="${cy}" x2="${cx + (R + 2) * Math.sin(an)}" y2="${cy - (R + 2) * Math.cos(an)}" stroke="#1a120b" stroke-width="1.4"/><circle cx="${cx}" cy="${cy}" r="5" fill="#1a120b"/>`;
+  s += `<text x="${cx}" y="${h - 9}" text-anchor="middle" fill="#2b2016" font-size="6" letter-spacing="2" font-family="Inter" font-weight="700">${label}</text>`;
+  ins(d, x, y, w, h, s, 'lamp');
+}
+function ledScale(d, x, y, w, h, val, c, vertical) {
+  let s = ''; const n = 16;
+  for (let i = 0; i < n; ++i) { const lit = i < val * n; const col = i > 12 ? '#d6243c' : c[0];
+    s += vertical ? `<rect x="${w / 2 - 9}" y="${h - 14 - (i + 1) * ((h - 22) / n)}" width="18" height="${(h - 22) / n - 2}" rx="1.5" fill="${lit ? col : 'rgba(160,165,175,.13)'}"/>`
+                  : `<rect x="${8 + i * ((w - 16) / n)}" y="10" width="${(w - 16) / n - 2}" height="10" rx="1.5" fill="${lit ? col : 'rgba(160,165,175,.13)'}"/>`; }
+  s += `<text x="${w / 2}" y="${h - 4}" text-anchor="middle" fill="#80848e" font-size="6" letter-spacing="1.6" font-family="Inter">GR dB</text>`;
+  ins(d, x, y, w, h, s);
+}
+function gateLamp(d, x, y, open, c) {
+  d.insertAdjacentHTML('beforeend', `<div style="position:absolute;left:${x - 20}px;top:${y - 20}px;width:40px;height:40px;border-radius:50%;background:${open ? `radial-gradient(circle at 40% 35%, #fff, ${c[0]} 55%, ${c[1]})` : 'radial-gradient(circle at 40% 35%, #3a3d44, #141518)'};box-shadow:0 0 0 2px #26282d${open ? `, 0 0 14px ${c[0]}` : ''}"></div>
+    <div class="kl" style="left:${x - 60}px;width:120px;top:${y + 24}px">${open ? 'OPEN' : 'SHUT'}</div>`);
+}
+function face(row, name, fam, kind, draw, cap) {
+  const c = FAM[fam], cell = document.createElement('div'); cell.className = 'cell';
+  const f = document.createElement('div'); f.className = 'face ' + kind; f.style.cssText = `--c:${c[0]};--c2:${c[1]}`;
+  cell.appendChild(f); draw(f, c, kind === 'light');
+  f.insertAdjacentHTML('beforeend', `<div class="fn"><b style="${name.length > 11 ? 'font-size:10.5px;letter-spacing:2.5px' : ''}">${name.toUpperCase()}</b><span>${fam === 'GATE' ? 'GATE' : 'DYNAMICS'}</span></div>`);
+  cell.insertAdjacentHTML('beforeend', `<div class="cap">${cap}</div>`);
+  document.getElementById(row).appendChild(cell);
+}
+const fet = (vint, modern) => (f, c) => {
+  if (vint) needleVU(f, 14, 16, 168, 74, .62, 'GAIN REDUCTION', '#b51e1e');
+  else if (modern) ledScale(f, 14, 16, 168, 40, .45, c);
+  else arcGR(f, 14, 16, 168, 60, .38, '−7.5', c);
+  const y0 = vint ? 140 : (modern ? 104 : 136);
+  K(f, 52, y0 + 30, 26, 'INPUT', '−36', .4, c); K(f, 144, y0 + 30, 26, 'OUTPUT', '−12', .8, c);
+  K(f, 52, y0 + 132, 17, 'ATTACK', '1', 0, c, { steps: 7 }); K(f, 144, y0 + 132, 17, 'RELEASE', '7', 1, c, { steps: 7 });
+  P(f, 10, y0 + 218, 176, 'RATIO', ['4', '8', '12', '20'], 0);
+  if (modern || vint) { P(f, 10, y0 + 258, 84, 'CIRCUIT', ['1', '2'], 0); P(f, 102, y0 + 258, 84, 'SC HP', ['OFF', 'ON'], 0); }
+  P(f, 10, y0 + (modern || vint ? 298 : 258), 84, 'COMP', ['OFF', 'ON'], 1);
+  K(f, 144, y0 + (modern || vint ? 300 : 262), 14, 'MIX', '100', 1, c);
+};
+face('r1', 'FG-116', 'COMP', 'dark', fet(false, false), '<b>FET</b> on graphite: fast arc meter; stepped attack / release 1 .. 7; ratio buttons.');
+face('r1', 'FG-116 Modern', 'COMP', 'steel', fet(false, true), '<b>Modern</b> on brushed steel: a sharp LED scale, clean and bright; circuit + side-chain HP.');
+face('r1', 'FG-116 Vintage', 'COMP', 'warm', fet(true, false), '<b>Vintage</b> on a warm dark face: a lamp-lit needle; its slow "memory" shows as the needle settling.');
+face('r1', 'FG-2A', 'COMP', 'light', (f, c) => {
+  needleVU(f, 14, 16, 168, 84, .45, 'GAIN REDUCTION', '#b51e1e');
+  K(f, 98, 178, 36, 'PEAK REDUCTION', '25', .23, c, { light: 1 }); K(f, 98, 300, 30, 'GAIN', '20', .18, c, { light: 1 });
+  K(f, 52, 402, 15, 'HF FILTER', '100', 1, c, { light: 1 }); K(f, 144, 402, 15, 'MIX', '100', 1, c, { light: 1 });
+  P(f, 10, 482, 176, 'MODE', ['COMPRESS', 'LIMIT'], 0);
+}, '<b>Opto tube</b>, frosted: two big knobs as on such units, a warm needle VU.');
+face('r1', 'Custom Opto', 'COMP', 'light', (f, c) => {
+  needleVU(f, 14, 16, 168, 84, .4, 'GAIN REDUCTION', '#b51e1e');
+  K(f, 98, 176, 34, 'PEAK REDUCTION', '20', .2, c, { light: 1 });
+  K(f, 52, 282, 17, 'RATIO', '4', .33, c, { light: 1 }); K(f, 144, 282, 17, 'SPEED', '5', .5, c, { light: 1 });
+  K(f, 52, 372, 15, 'OUTPUT', '30', .3, c, { light: 1 }); K(f, 144, 372, 15, 'MIX', '100', 1, c, { light: 1 });
+  P(f, 10, 456, 176, 'TONE', ['FLAT', 'WARM', 'SMOOTH', 'AIRY', 'AGGRO'], 0);
+}, '<b>Custom opto</b>: the opto face with ratio / speed and the five tone voicings as keys.');
+face('r1', 'U73b', 'COMP', 'warm', (f, c) => {
+  needleVU(f, 14, 16, 168, 84, .5, 'GAIN REDUCTION', '#b51e1e');
+  K(f, 98, 178, 34, 'AMOUNT', '100', 1, c);
+  K(f, 52, 284, 17, 'INPUT', '0.0', .5, c, { bi: 1 }); K(f, 144, 284, 17, 'OUTPUT', '0.0', .5, c, { bi: 1 });
+  K(f, 52, 374, 15, 'CALIBRATION', '−18', .33, c); K(f, 144, 374, 15, 'RELEASE', '1.2 s', .1, c);
+  P(f, 10, 458, 84, 'MODE', ['COMPR', 'LIMIT'], 0); P(f, 102, 458, 84, 'HPF', ['OFF', 'ON'], 0);
+}, '<b>Vari tube</b>, warm and heavy: needle VU, AMOUNT as the main knob.');
+face('r2', 'The Monster', 'COMP', 'dark', (f, c) => {
+  arcGR(f, 14, 16, 168, 66, .55, '−11.0', c);
+  K(f, 98, 172, 36, 'INPUT', '−9.5', .3, c, { bi: 1 });
+  K(f, 52, 276, 17, 'ATTACK', '1', 0, c, { steps: 7 }); K(f, 144, 276, 17, 'RELEASE', '7', 1, c, { steps: 7 });
+  K(f, 52, 372, 15, 'OUTPUT', '9.5', .7, c, { bi: 1 }); K(f, 144, 372, 15, 'HF DET', '0', .2, c);
+  P(f, 10, 440, 120, 'HPF', ['OFF', '36', '66', '97', '128', '189', '219', '250'], 0); K(f, 160, 450, 12, 'MIX', '100', 1, c);
+  f.insertAdjacentHTML('beforeend', `<div style="position:absolute;left:58px;top:500px;width:80px;height:24px;border-radius:13px;border:1px solid ${c[0]};color:#fff;font-size:8.5px;font-weight:800;letter-spacing:2px;display:flex;align-items:center;justify-content:center">PUNCH</div>`);
+}, '<b>Punch box</b>: big INPUT drives it, a red reduction arc, PUNCH as one lit key.');
+face('r2', 'FG-401', 'COMP', 'steel', (f, c) => {
+  ledScale(f, 14, 16, 40, 230, .35, c, true);
+  K(f, 124, 70, 30, 'THRESHOLD', '0.0', 1, c);
+  K(f, 124, 178, 17, 'RATIO', '2', .11, c);
+  K(f, 52, 290, 17, 'ATTACK', '5', .8, c, { steps: 6 }); K(f, 144, 290, 17, 'RELEASE', '2', .2, c, { steps: 6 });
+  K(f, 52, 386, 15, 'MAKE-UP', '0.0', .5, c, { bi: 1 }); K(f, 144, 386, 15, 'MIX', '100', 1, c);
+  P(f, 10, 468, 84, 'TRANSFORMER', ['OFF', 'ON'], 1); P(f, 102, 468, 84, 'CIRCUIT', ['1', '2'], 0);
+}, '<b>VCA</b> on steel: THRESHOLD leads, a thin LED ladder at the side.');
+face('r2', 'FG-Stress', 'COMP', 'dark', (f, c) => {
+  arcGR(f, 14, 16, 168, 56, .48, '−8.0', c);
+  // the ratio as an eight-position selector ring
+  const pos = ['NUKE', '1:1', '2:1', '3:1', '4:1', '6:1', '10:1', '20:1'];
+  let s = ''; pos.forEach((p, i) => { const a = (-150 + 300 * i / 7) * Math.PI / 180; s += `<text x="${98 + 54 * Math.sin(a)}" y="${176 - 54 * Math.cos(a) + 3}" text-anchor="middle" font-size="6.6" font-family="Inter" font-weight="700" fill="${i === 5 ? c[0] : '#7d818b'}">${p}</text>`; });
+  f.insertAdjacentHTML('beforeend', `<svg width="196" height="260" style="position:absolute;left:0;top:0">${s}</svg>`);
+  knob(f, 98, 176, 26, .71, '6:1', c[0], c[1]); L(f, 98, 238, 'RATIO');
+  K(f, 52, 282, 15, 'INPUT', '5.0', .47, c); K(f, 144, 282, 15, 'OUTPUT', '6.5', .62, c);
+  K(f, 52, 360, 15, 'ATTACK', '5.0', .47, c); K(f, 144, 360, 15, 'RELEASE', '5.0', .47, c);
+  P(f, 10, 430, 176, 'DETECTOR', ['HP', 'PEAK', 'LINK', 'AUDIO HP'], []);
+  P(f, 10, 470, 120, 'DISTORTION', ['OFF', '2', '3'], 0); K(f, 160, 480, 12, 'MIX', '100', 1, c);
+}, '<b>Character comp</b>: the ratio on a selector ring (NUKE .. 20), the detector as a key block.');
+face('r2', 'Gate Classic', 'GATE', 'dark', (f, c) => {
+  gateLamp(f, 44, 52, true, c); ledScale(f, 120, 18, 60, 120, .3, c, true);
+  K(f, 98, 196, 30, 'THRESHOLD', '−36', .5, c);
+  K(f, 52, 300, 15, 'RATIO', '4', .03, c); K(f, 144, 300, 15, 'RANGE', '20', .2, c);
+  K(f, 52, 372, 15, 'ATTACK', '1', .01, c); K(f, 144, 372, 15, 'RELEASE', '500', 1, c);
+  P(f, 10, 444, 176, 'SLOPE', ['50% LIN', '100% EXP', '100% LIN'], 0);
+  P(f, 10, 480, 84, 'MODE', ['CLASSIC', 'VOCAL'], 0); P(f, 102, 480, 84, 'SC HP · LP', ['20', '20K'], [0, 1]);
+}, '<b>Gate</b>: a big open / shut lamp, the reduction column, THRESHOLD first.');
+face('r2', 'Gate Drums', 'GATE', 'dark', (f, c) => {
+  gateLamp(f, 44, 52, false, c); ledScale(f, 120, 18, 60, 120, .8, c, true);
+  K(f, 52, 196, 22, 'TRANSIENT', '5.0', .44, c); K(f, 144, 196, 22, 'THRESHOLD', '−60', 0, c);
+  K(f, 52, 294, 15, 'RANGE', '100', 1, c); K(f, 144, 294, 15, 'RELEASE', '500', 1, c);
+  P(f, 10, 364, 176, 'ATTACK', ['OFF', 'SMOOTH', 'TIGHT'], 2);
+  P(f, 10, 404, 176, 'DETECT HP · LP', ['20', '20K'], [0, 1]);
+  P(f, 10, 448, 84, 'DEBLEED', ['OFF', 'ON'], 1); K(f, 144, 458, 12, 'DB REL', '250', .33, c);
+}, '<b>Drum gate</b>: TRANSIENT sensitivity beside THRESHOLD; the debleed group.');
+</script></body></html>
