@@ -4,7 +4,7 @@
 //==============================================================================
 // Quick Actions (next to Quick FX, Ctrl+Q): any action as a button, plus your own
 // macros = several actions run one after the other with a single click.
-// Macros are kept by action name, so they survive updates. Macro 1..12 also show up
+// Macros are kept by action name, so they survive updates. Every macro (no limit since 307) also shows up
 // in the Action List ("Quick Action 1"...) and can get a shortcut.
 namespace QuickMacros
 {

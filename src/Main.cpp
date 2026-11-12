@@ -370,6 +370,20 @@ public:
             commands.getKeyMappings()->restoreFromXml (*xml);
         commands.getKeyMappings()->addChangeListener (this);
         addKeyListener (commands.getKeyMappings());
+        // (307) place-only shortcuts: asked before the app-wide map (listeners added later are asked first)
+        ContextKeys::load();
+        contextKeys.commands = &commands;
+        ContextKeys::contextOf = [] (Component* c) -> int
+        {
+            for (auto* p = c; p != nullptr; p = p->getParentComponent())
+            {
+                if (dynamic_cast<PianoRoll*> (p) != nullptr)   return ContextKeys::piano;
+                if (dynamic_cast<AudioEditor*> (p) != nullptr) return ContextKeys::audio;
+                if (dynamic_cast<MixerView*> (p) != nullptr)   return ContextKeys::mixer;
+            }
+            return ContextKeys::arrange;
+        };
+        addKeyListener (&contextKeys);
         // keys pressed inside a plugin's own window never reach us: catch Esc and
         // Alt + top-row number there too (macOS)
         maxInstallKeyMonitor ([this] (const MacKeyEvent& k)
@@ -8012,6 +8026,28 @@ public:
                     check (changed && back, "layouts: saved, changed, recalled - the inspector is back " + String (back ? "yes" : "NO"));
                 }
 
+                // (307) place-only shortcuts: the same key, one command in the arrange and another in the piano roll;
+                // the place of each editor found; saved and read back; the user's own list put back after
+                {
+                    const auto keep = Settings::get().getValue ("contextKeys");
+                    const KeyPress q ('q', ModifierKeys::altModifier | ModifierKeys::shiftModifier, 0);
+                    ContextKeys::clearAll();
+                    ContextKeys::set (ContextKeys::arrange, q, Cmd::toggleInspector);
+                    ContextKeys::set (ContextKeys::piano, q, Cmd::bigClock);
+                    ContextKeys::load();
+                    const bool split = ContextKeys::find (ContextKeys::arrange, q) == Cmd::toggleInspector
+                                    && ContextKeys::find (ContextKeys::piano, q) == Cmd::bigClock
+                                    && ContextKeys::find (ContextKeys::mixer, q) == 0;
+                    const bool places = ContextKeys::contextOf
+                                     && ContextKeys::contextOf (&arrange) == ContextKeys::arrange
+                                     && ContextKeys::contextOf (&piano) == ContextKeys::piano
+                                     && ContextKeys::contextOf (&mixer) == ContextKeys::mixer;
+                    Settings::get().setValue ("contextKeys", keep);
+                    ContextKeys::load();
+                    check (split && places, "place-only shortcuts: one key, two commands " + String (split ? "yes" : "NO")
+                                              + ", places found " + String (places ? "yes" : "NO"));
+                }
+
                 // Track Manager: every audio / folder track listed; hide in the arrange / mixer, mute, a column for all
                 if (t != nullptr)
                 {
@@ -10456,6 +10492,9 @@ public:
     struct Extra { String name, category; std::function<void()> fn; };
     std::vector<Extra> extras;
     static constexpr int extraBase = 10000, macroBase = 20000;
+    // (307) custom actions: as many as are made (one DAW has no limit; it was 12). The ids run from macroBase; at
+    // least 12 are listed so the first empty slots still show, then one per saved action, up to 1000
+    static int macroCount() { return jlimit (12, 1000, QuickMacros::load().size() + 1); }
 
     void buildExtras()
     {
@@ -10558,7 +10597,7 @@ public:
     {
         for (int i = Cmd::newProject; i < Cmd::lastCmd; ++i) c.add (i);
         for (int i = 0; i < (int) extras.size(); ++i) c.add (extraBase + i);
-        for (int i = 0; i < 12; ++i) c.add (macroBase + i);
+        for (int i = 0, n = macroCount(); i < n; ++i) c.add (macroBase + i);
     }
 
     void getCommandInfo (CommandID id, ApplicationCommandInfo& info) override
@@ -10579,7 +10618,7 @@ public:
             info.setInfo (x.name, {}, x.category, 0);
             return;
         }
-        if (id >= macroBase && id < macroBase + 12)
+        if (id >= macroBase && id < macroBase + 1000)
         {
             auto ms = QuickMacros::load();
             auto i = id - macroBase;
@@ -10771,7 +10810,7 @@ public:
     bool perform (const InvocationInfo& info) override
     {
         CrashTrail::note ("command: " + commands.getNameOfCommand (info.commandID));
-        if (info.commandID >= macroBase && info.commandID < macroBase + 12)
+        if (info.commandID >= macroBase && info.commandID < macroBase + 1000)
         {
             auto ms = QuickMacros::load();
             auto i = info.commandID - macroBase;
@@ -11851,6 +11890,7 @@ private:
     Splitter sideSplit { true }, masterSplit { true }, browserSplit { false }, pianoSplit { false }, browserSideSplit { true }, araSplit { false };
     AraPanel araPanel;
     bool araVisible = false;
+    ContextKeys::Listener contextKeys;
     int araH = Settings::get().getIntValue ("araH", 380);
     int browserW = Settings::get().getIntValue ("browserW", 340);
     int dragStartSize = 0;

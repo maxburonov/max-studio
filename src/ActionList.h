@@ -155,6 +155,83 @@ namespace KeyImport
 }
 
 //==============================================================================
+// (307) shortcuts that work only in one place (one DAW keeps a key map per section): the same key can do one thing in
+// the arrange and another in the piano roll. Kept apart from the app-wide map; a key here wins over an app-wide key
+// while the keyboard (or, when nothing in particular has it, the mouse) is in that place.
+namespace ContextKeys
+{
+    enum { everywhere = 0, arrange = 1, piano = 2, audio = 3, mixer = 4 };
+    inline StringArray names() { return { "Everywhere", "Arrange", "Piano Roll", "Audio Editor", "Mixer" }; }
+
+    struct Entry { int ctx; KeyPress key; CommandID id; };
+    inline std::vector<Entry>& all() { static std::vector<Entry> v; return v; }
+
+    inline void save()
+    {
+        StringArray lines;
+        for (auto& e : all()) lines.add (String (e.ctx) + "\t" + e.key.getTextDescription() + "\t" + String (e.id));
+        Settings::get().setValue ("contextKeys", lines.joinIntoString ("\n"));
+    }
+    inline void load()
+    {
+        all().clear();
+        for (auto& l : StringArray::fromLines (Settings::get().getValue ("contextKeys")))
+        {
+            auto p = StringArray::fromTokens (l, "\t", {});
+            if (p.size() < 3) continue;
+            auto k = KeyPress::createFromDescription (p[1]);
+            if (k.isValid()) all().push_back ({ jlimit (1, 4, p[0].getIntValue()), k, p[2].getIntValue() });
+        }
+    }
+    inline void set (int ctx, const KeyPress& k, CommandID id)
+    {
+        auto& v = all();
+        v.erase (std::remove_if (v.begin(), v.end(), [&] (const Entry& e) { return e.ctx == ctx && e.key == k; }), v.end());
+        v.push_back ({ ctx, k, id });
+        save();
+    }
+    inline void clearCommand (CommandID id)
+    {
+        auto& v = all();
+        v.erase (std::remove_if (v.begin(), v.end(), [&] (const Entry& e) { return e.id == id; }), v.end());
+        save();
+    }
+    inline void clearAll() { all().clear(); save(); }
+    inline CommandID find (int ctx, const KeyPress& k)
+    {
+        for (auto& e : all()) if (e.ctx == ctx && e.key == k) return e.id;
+        return 0;
+    }
+    inline StringArray textFor (CommandID id)
+    {
+        StringArray s;
+        for (auto& e : all()) if (e.id == id) s.add (e.key.getTextDescriptionWithIcons() + " (" + names()[e.ctx] + ")");
+        return s;
+    }
+
+    // which place a component is in (set by the main window, which knows its editors)
+    inline std::function<int (Component*)> contextOf;
+
+    // added to the main window after the app-wide key map, so it is asked first
+    struct Listener : public KeyListener
+    {
+        ApplicationCommandManager* commands = nullptr;
+        bool keyPressed (const KeyPress& k, Component* origin) override
+        {
+            if (commands == nullptr || all().empty() || ! contextOf) return false;
+            auto* focus = Component::getCurrentlyFocusedComponent();
+            if (dynamic_cast<TextEditor*> (focus) != nullptr) return false;           // typing
+            int ctx = contextOf (focus != nullptr ? focus : origin);
+            if (ctx == arrange)                                                       // nothing in particular has the keyboard: where the mouse is
+                if (auto* under = Desktop::getInstance().getMainMouseSource().getComponentUnderMouse())
+                    ctx = contextOf (under);
+            if (auto id = find (ctx, k)) { commands->invokeDirectly (id, true); return true; }
+            return false;
+        }
+    };
+}
+
+//==============================================================================
 class ActionList : public Component, private ListBoxModel, private ChangeListener
 {
 public:
@@ -172,6 +249,10 @@ public:
         list.setModel (this);
         list.setRowHeight (24);
         for (auto* b : { &runB, &addB, &removeB, &importB, &resetB, &customB }) addAndMakeVisible (b);
+        whereBox.addItemList (ContextKeys::names(), 1);
+        whereBox.setSelectedItemIndex (0, dontSendNotification);
+        whereBox.setTooltip ("Where a new shortcut works: everywhere, or only in one place (then the same key can do something else elsewhere)");
+        addAndMakeVisible (whereBox);
         customB.setTooltip ("Make a new action out of several actions (runs them one after another)");
         customB.onClick = [] { if (onNewCustomAction) onNewCustomAction(); };
         runB.onClick = [this] { run(); };
@@ -181,6 +262,8 @@ public:
             if (auto id = selected())
             {
                 commands.getKeyMappings()->clearAllKeyPresses (id);
+                ContextKeys::clearCommand (id);
+                rebuild();
                 setStatus ("Shortcuts removed from \"" + commands.getNameOfCommand (id) + "\"");
             }
         };
@@ -190,11 +273,13 @@ public:
         resetB.onClick = [this]
         {
             commands.getKeyMappings()->resetToDefaultMappings();
+            ContextKeys::clearAll();
+            rebuild();
             setStatus ("All shortcuts reset to defaults");
         };
         commands.getKeyMappings()->addChangeListener (this);
         rebuild();
-        setSize (720, 560);
+        setSize (1040, 560);
     }
 
     ~ActionList() override { commands.getKeyMappings()->removeChangeListener (this); }
@@ -223,6 +308,7 @@ public:
         runB.setBounds (bottom.removeFromLeft (70)); bottom.removeFromLeft (6);
         addB.setBounds (bottom.removeFromLeft (120)); bottom.removeFromLeft (6);
         removeB.setBounds (bottom.removeFromLeft (130)); bottom.removeFromLeft (6);
+        whereBox.setBounds (bottom.removeFromLeft (140)); bottom.removeFromLeft (6);
         customB.setBounds (bottom.removeFromLeft (150));
         resetB.setBounds (bottom.removeFromRight (120)); bottom.removeFromRight (6);
         importB.setBounds (bottom.removeFromRight (150)); bottom.removeFromRight (6);
@@ -264,6 +350,7 @@ private:
     UI::FlatButton runB { "Run" }, addB { "Add shortcut" }, removeB { "Remove shortcuts" },
                    importB { String (juce::CharPointer_UTF8 ("Import key map\xe2\x80\xa6")) }, resetB { "Reset defaults" },
                exportB { String (juce::CharPointer_UTF8 ("Export\xe2\x80\xa6")) };
+    ComboBox whereBox;
     UI::FlatButton customB { "+ New custom action" };
 public:
     static inline std::function<void()> onNewCustomAction;   // several actions in one (set by the main window)
@@ -278,6 +365,7 @@ private:
         StringArray s;
         for (auto& k : commands.getKeyMappings()->getKeyPressesAssignedToCommand (id))
             s.add (k.getTextDescriptionWithIcons());
+        s.addArray (ContextKeys::textFor (id));
         return s.joinIntoString ("  ");
     }
 
@@ -353,7 +441,14 @@ private:
         auto id = selected();
         if (id == 0) return;
         auto* kc = new KeyCatcher();
-        kc->onKey = [this, id] (const KeyPress& k) { assign (id, k, true); };
+        const int where = jmax (0, whereBox.getSelectedItemIndex());
+        kc->onKey = [this, id, where] (const KeyPress& k)
+        {
+            if (where == ContextKeys::everywhere) { assign (id, k, true); return; }
+            ContextKeys::set (where, k, id);
+            rebuild();
+            setStatus (k.getTextDescriptionWithIcons() + "  ->  " + commands.getNameOfCommand (id) + "  (only in the " + ContextKeys::names()[where] + ")");
+        };
         DialogWindow::LaunchOptions o;
         o.dialogTitle = "Shortcut for " + commands.getNameOfCommand (id);
         o.dialogBackgroundColour = P().bg2;
@@ -386,7 +481,14 @@ private:
             auto f = fc.getResult();
             if (f == File() || commands.getKeyMappings() == nullptr) return;
             if (auto xml = commands.getKeyMappings()->createXml (false))
+            {
+                for (auto& en : ContextKeys::all())         // (307) the place-only shortcuts too
+                {
+                    auto* c = xml->createNewChildElement ("MAXCONTEXT");
+                    c->setAttribute ("where", en.ctx); c->setAttribute ("key", en.key.getTextDescription()); c->setAttribute ("command", (int) en.id);
+                }
                 status = xml->writeTo (f.withFileExtension ("xml")) ? "Key map saved: " + f.getFileName() : "Could not write " + f.getFileName();
+            }
             repaint();
         });
     }
@@ -403,6 +505,13 @@ private:
             {
                 if (auto xml = parseXML (f); xml != nullptr && commands.getKeyMappings() != nullptr && commands.getKeyMappings()->restoreFromXml (*xml))
                 {
+                    bool anyContext = false;
+                    for (auto* c : xml->getChildWithTagNameIterator ("MAXCONTEXT"))
+                    {
+                        auto k = KeyPress::createFromDescription (c->getStringAttribute ("key"));
+                        if (! anyContext) { ContextKeys::clearAll(); anyContext = true; }
+                        if (k.isValid()) ContextKeys::set (jlimit (1, 4, c->getIntAttribute ("where")), k, c->getIntAttribute ("command"));
+                    }
                     if (auto x2 = commands.getKeyMappings()->createXml (true)) Settings::get().setValue ("keyMappings", x2.get());
                     status = "Key map imported: " + f.getFileName();
                 }
