@@ -26,3 +26,21 @@ Ableton seen: on a sung vocal every transient got a marker, inside words too (do
 5. Groove from audio and onto audio (now only MIDI). Medium.
 6. Vocals: words, not every transient - a hit per word / syllable start (our Word Stretch already finds words), so a
    vocal is not chopped like Ableton did. Our own idea; needs a null / listening test.
+
+## Logic Flex - the one users call the best (user 13:03) - what to take and how to check it
+Read (Apple guide): click in the upper half of the waveform = one flex marker (on a transient if near one); lower half =
+three markers (the click + the previous and next transients), so dragging moves one note and stretches only between
+its neighbours; a marquee + click = markers at the borders (+ the outer transients); a marker can be dragged onto a
+transient of another track (align a double to the lead); double-click deletes; "delete manually created" keeps the
+quantize ones; Slice at transient / flex markers. Modes: Monophonic (vocals / bass, "percussive" keeps the attack),
+Polyphonic (phase vocoder), Rhythmic, Slicing (no stretch), Speed, Tempophone; stretch shown green / orange / red.
+Ours: Word Stretch already makes three markers on a click (word + neighbouring transients) - Logic's way.
+Missing for us: one marker on an upper-half click, marquee markers, drag a marker onto another track's transient,
+the stretch-amount colours, per-track mode (monophonic / polyphonic / slicing), delete-only-manual.
+
+Test on the Mac (Logic + Max Studio, the same vocal, 48 kHz):
+1. One word moved +30 ms and +80 ms (three-marker drag) in Logic Flex Monophonic and in our Word Stretch; renders.
+2. The whole phrase quantized to 1/16 at 100 % and 60 % in both.
+3. Measured: the untouched parts null against the original (dB); the moved word - onset smear (attack time 10-90 %),
+   spectral flux around the edit, formant shift; plus a blind A/B the user listens to.
+Then take what Logic does better into our stretch (method, not code).
