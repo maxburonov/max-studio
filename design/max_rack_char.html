@@ -1,0 +1,145 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #1b1c1f; font-family: Inter, sans-serif; padding: 0; }
+  #row { display: flex; gap: 12px; padding: 6px; }
+  .face { position: relative; width: 214px; height: 570px; border-radius: 6px; overflow: hidden; }
+  .lbl { position: absolute; text-align: center; font-family: Inter; font-weight: 600; letter-spacing: .6px; white-space: nowrap; }
+</style></head><body><div id="row"></div>
+<script>
+// The six modules of the reference's default chain, with the reference's character (knob sizes / style, layout, meters,
+// block colours: the user, 2026-11-12 09:53) drawn our own way - our gradients, our type, our knob caps, no logos.
+const NS = 'http://www.w3.org/2000/svg';
+let ID = 0;
+function face(bg, draw) {
+  const f = document.createElement('div'); f.className = 'face'; f.style.background = bg;
+  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('width', 214); svg.setAttribute('height', 570); f.appendChild(svg);
+  const S = { svg, h: '', f };
+  draw(S); svg.innerHTML = S.h; document.getElementById('row').appendChild(f);
+}
+const T = (S, x, y, t, size = 8, col = '#d8dade', w = 600, anchor = 'middle', ls = .6) => S.h += `<text x="${x}" y="${y}" text-anchor="${anchor}" font-family="Inter" font-size="${size}" font-weight="${w}" fill="${col}" letter-spacing="${ls}">${t}</text>`;
+// a knob in our rendering: style 'black' (dark cap, white pointer, skirt), 'white' (pearl skirted, numbers on the skirt),
+// 'colour' (a coloured cap with a light rim), 'grey' (a satin grey cap)
+function knob(S, x, y, r, f, style, col, scale) {
+  const id = ++ID, a = (-135 + 270 * f) * Math.PI / 180;
+  let caps = { black: ['#3d3f44', '#121315'], white: ['#ffffff', '#c9ccd3'], colour: [col || '#d6243c', '#00000000'], grey: ['#c5c8ce', '#7c8088'] }[style];
+  S.h += `<defs><radialGradient id="g${id}" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="${style === 'colour' ? '#ffffffaa' : caps[0]}"/><stop offset="${style === 'colour' ? .25 : .6}" stop-color="${style === 'colour' ? col : caps[0]}"/><stop offset="1" stop-color="${style === 'colour' ? shade(col, -.45) : caps[1]}"/></radialGradient>
+    <filter id="s${id}"><feDropShadow dx="0" dy="${r / 9}" stdDeviation="${r / 9}" flood-color="#000" flood-opacity=".6"/></filter></defs>`;
+  if (scale) { // tick scale around
+    for (let i = 0; i <= scale.n; ++i) { const b = (-135 + 270 * i / scale.n) * Math.PI / 180, R0 = r + 4, R1 = r + (i % (scale.major || 1) ? 7 : 9);
+      S.h += `<line x1="${x + R0 * Math.sin(b)}" y1="${y - R0 * Math.cos(b)}" x2="${x + R1 * Math.sin(b)}" y2="${y - R1 * Math.cos(b)}" stroke="${scale.col || '#b9bcc3'}" stroke-width="${i % (scale.major || 1) ? .8 : 1.3}"/>`; }
+    (scale.labels || []).forEach(([t, frac]) => { const b = (-135 + 270 * frac) * Math.PI / 180, R2 = r + (scale.lr || 15); S.h += `<text x="${x + R2 * Math.sin(b)}" y="${y - R2 * Math.cos(b) + 2.6}" text-anchor="middle" font-family="Inter" font-size="${scale.ls || 6.8}" font-weight="600" fill="${scale.col || '#b9bcc3'}">${t}</text>`; });
+  }
+  if (style === 'white' || style === 'black') { // the skirt
+    S.h += `<circle cx="${x}" cy="${y}" r="${r}" fill="${style === 'white' ? '#e8e9ec' : '#1a1b1e'}" stroke="${style === 'white' ? '#9da0a8' : '#2e3034'}" filter="url(#s${id})"/>`;
+    if (style === 'white') for (let i = 0; i <= 10; ++i) { const b = (-135 + 27 * i) * Math.PI / 180; S.h += `<text x="${x + (r - 5) * Math.sin(b)}" y="${y - (r - 5) * Math.cos(b) + 2.2}" text-anchor="middle" font-size="5.6" font-family="Inter" font-weight="700" fill="#33353a">${i}</text>`; }
+    else for (let k = 0; k < 24; ++k) { const b = k * Math.PI / 12; S.h += `<line x1="${x + (r - 1) * Math.sin(b)}" y1="${y - (r - 1) * Math.cos(b)}" x2="${x + (r - 3.5) * Math.sin(b)}" y2="${y - (r - 3.5) * Math.cos(b)}" stroke="#34363b" stroke-width="1"/>`; }
+  }
+  const rc = style === 'white' ? r * .66 : (style === 'black' ? r * .78 : r);
+  S.h += `<circle cx="${x}" cy="${y}" r="${rc}" fill="url(#g${id})" ${style === 'white' || style === 'black' ? '' : `filter="url(#s${id})"`} stroke="${style === 'colour' ? shade(col, .35) : (style === 'grey' ? '#e3e5e9' : '#4a4c52')}" stroke-width=".8"/>`;
+  const pc = style === 'white' ? '#1d1e21' : (style === 'grey' ? '#2a2c31' : '#ffffff');
+  S.h += `<line x1="${x + rc * .15 * Math.sin(a)}" y1="${y - rc * .15 * Math.cos(a)}" x2="${x + rc * .92 * Math.sin(a)}" y2="${y - rc * .92 * Math.cos(a)}" stroke="${pc}" stroke-width="${Math.max(1.6, r / 9)}" stroke-linecap="round"/>`;
+}
+function shade(hex, k) { const n = parseInt(hex.slice(1, 7), 16); let r = n >> 16, g = n >> 8 & 255, b = n & 255;
+  const f = v => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k); return `rgb(${f(r)},${f(g)},${f(b)})`; }
+// a lamp-lit needle VU (the analog-meter exception: warm backlight)
+function vu(S, x, y, w, h, val, mark = 'VU') {
+  const id = ++ID; S.h += `<defs><radialGradient id="v${id}" cx=".5" cy="1.1" r="1.1"><stop offset="0" stop-color="#fbe7b8"/><stop offset=".55" stop-color="#e6c487"/><stop offset="1" stop-color="#9c7746"/></radialGradient></defs>`;
+  S.h += `<rect x="${x - 4}" y="${y - 4}" width="${w + 8}" height="${h + 8}" rx="5" fill="#0c0c0d"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="url(#v${id})"/>`;
+  const cx = x + w / 2, cy = y + h + 16, R = h + 4;
+  const sc = [[20, -50], [10, -30], [7, -18], [5, -8], [3, 5], [1, 18], [0, 26], [1, 34], [2, 42], [3, 50]];
+  sc.forEach(([t, deg], i) => { const b = deg * Math.PI / 180, red = deg >= 26;
+    S.h += `<line x1="${cx + (R - 26) * Math.sin(b)}" y1="${cy - (R - 26) * Math.cos(b)}" x2="${cx + (R - 20) * Math.sin(b)}" y2="${cy - (R - 20) * Math.cos(b)}" stroke="${red ? '#b3261e' : '#2a1d12'}" stroke-width="1"/>`;
+    S.h += `<text x="${cx + (R - 30) * Math.sin(b)}" y="${cy - (R - 30) * Math.cos(b) + 2}" text-anchor="middle" font-size="6.5" font-family="Inter" font-weight="600" fill="${red ? '#b3261e' : '#2a1d12'}">${t}</text>`; });
+  S.h += `<path d="M ${cx + (R - 20) * Math.sin(26 * Math.PI / 180)} ${cy - (R - 20) * Math.cos(26 * Math.PI / 180)} A ${R - 20} ${R - 20} 0 0 1 ${cx + (R - 20) * Math.sin(50 * Math.PI / 180)} ${cy - (R - 20) * Math.cos(50 * Math.PI / 180)}" stroke="#b3261e" stroke-width="2.4" fill="none"/>`;
+  const an = (-50 + 100 * val) * Math.PI / 180;
+  S.h += `<line x1="${cx}" y1="${cy}" x2="${cx + (R - 12) * Math.sin(an)}" y2="${cy - (R - 12) * Math.cos(an)}" stroke="#141010" stroke-width="1.2"/>`;
+  T(S, x + w - 12, y + h - 6, mark, 7, '#2a1d12', 800);
+}
+const lamp = (S, x, y, w, h, on) => S.h += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2.5" fill="${on ? '#ffb347' : '#3a3c41'}" stroke="#111"/>${on ? `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h / 2.6}" rx="1.5" fill="#fff6d8" opacity=".55"/>` : ''}`;
+const keyBtn = (S, x, y, w, h, t, on, col = '#5a6f9e') => S.h += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${on ? col : '#2b2d32'}" stroke="#0e0f10"/><text x="${x + w / 2}" y="${y + h / 2 + 2.8}" text-anchor="middle" font-family="Inter" font-size="7" font-weight="700" fill="${on ? '#fff' : '#c8cad0'}">${t}</text>`;
+const leds = (S, x, y, n, step, lit, cols, horiz) => { for (let i = 0; i < n; ++i) { const c = cols(i); S.h += `<circle cx="${horiz ? x + i * step : x}" cy="${horiz ? y : y + i * step}" r="2.6" fill="${i < lit ? c : shade(c, -.75)}" stroke="#0a0a0a" stroke-width=".6"/>`; } };
+
+// 1 VCC Channel: black textured face, lamp VU, IN / OUT left and right of the group lamps, a big console selector,
+//   DRIVE and GROUP below, NOISE REDUCTION / GROUP BYPASS lamp keys
+face('linear-gradient(#26272a, #151618)', S => {
+  vu(S, 38, 52, 138, 74, .55);
+  T(S, 107, 152, 'VIRTUAL CHANNEL', 12.5, '#e3e4e7', 300, 'middle', 1.2);
+  knob(S, 52, 210, 15, .5, 'black', null, { n: 10, major: 5, labels: [['−18', 0], ['0', .5], ['+18', 1]], lr: 21 }); T(S, 52, 244, 'INPUT', 7, '#c9cbd0');
+  knob(S, 162, 210, 15, .5, 'black', null, { n: 10, major: 5, labels: [['−18', 0], ['0', .5], ['+18', 1]], lr: 21 }); T(S, 162, 244, 'OUTPUT', 7, '#c9cbd0');
+  lamp(S, 98, 196, 18, 12, true); lamp(S, 98, 218, 18, 12, true); T(S, 107, 190, 'GROUP I/O', 6, '#c9cbd0'); T(S, 107, 242, 'LINK I/O', 6, '#c9cbd0');
+  knob(S, 107, 312, 27, .0, 'black'); [['US A', -60, -42], ['Brit N', 40, -42], ['Brit 4k G', -78, 0], ['Y', 66, 0], ['Brit 4k E', -66, 40], ['RC-Tube', 60, 40]].forEach(([t, dx, dy]) => T(S, 107 + dx, 312 + dy + 3, t, 7, '#c9cbd0', 500));
+  knob(S, 55, 398, 16, .33, 'black', null, { n: 6, labels: [['0', 0], ['3', .17], ['6', .33], ['9', .5], ['12', .67], ['15', .83], ['18', 1]], lr: 22 }); T(S, 55, 434, 'DRIVE', 7, '#c9cbd0');
+  knob(S, 160, 398, 16, 0, 'black', null, { n: 8, labels: [['None', 0], ['1', .125], ['2', .25], ['3', .375], ['4', .5], ['5', .625], ['6', .75], ['7', .875], ['8', 1]], lr: 22 }); T(S, 160, 434, 'GROUP', 7, '#c9cbd0');
+  lamp(S, 38, 462, 36, 16, true); T(S, 56, 492, 'NOISE REDUCTION', 6.2, '#c9cbd0'); lamp(S, 140, 462, 36, 16, false); T(S, 158, 492, 'GROUP BYPASS', 6.2, '#c9cbd0');
+  T(S, 107, 546, 'VCC CHANNEL', 9, '#8c909a', 700, 'middle', 3);
+});
+// 2 FG-S: black face, four bands each a freq / gain pair in its own colour (red, orange, green, blue), Q in the band's
+//   colour, the band dividers as soft curves, BELL keys on HF / LF, the filter knob at the bottom
+face('linear-gradient(#1d1e21, #111214)', S => {
+  const bands = [['HF', '#d42a2a', 52], ['HMF', '#e3761c', 168], ['LMF', '#2f9a3c', 284], ['LF', '#2f5fc0', 400]];
+  bands.forEach(([n, c, y], i) => {
+    if (i) S.h += `<path d="M 6 ${y - 26} C 70 ${y - 26}, 90 ${y - 44}, 208 ${y - 44}" stroke="#4a4c52" stroke-width="1" fill="none"/>`;
+    knob(S, 64, y + 26, 14, .5, 'colour', c, { n: 8, labels: [['', 0]] }); T(S, 64, y + 52, 'kHz', 6, '#9a9da5');
+    T(S, 118, y + 30, n, 11, '#e3e4e7', 500);
+    knob(S, 170, y, 15, .5, 'colour', c, { n: 10, major: 5 }); T(S, 170, y + 26, 'dB', 6, '#9a9da5');
+    if (n === 'HMF' || n === 'LMF') { knob(S, 170, y + 54, 12, .4, 'colour', c, { n: 8 }); T(S, 170, y + 76, 'Q', 6, '#9a9da5'); }
+  });
+  keyBtn(S, 24, 22, 32, 14, 'BELL', false); keyBtn(S, 24, 464, 32, 14, 'BELL', false);
+  T(S, 58, 258, 'FG-S', 18, '#e3e4e7', 300, 'middle', 2);
+  knob(S, 107, 516, 15, 0, 'black', null, { n: 6, labels: [['OUT', 0], ['20', .2], ['60', .4], ['100', .6], ['300', .8], ['500', 1]], lr: 21 }); T(S, 40, 520, 'FILTER', 7, '#c9cbd0');
+});
+// 3 FG-N: steel-blue panel, a grey gain knob on top (high shelf), three freq / gain rows of satin grey knobs with the
+//   band-shape icons, a blue high-pass knob and a big red LINE knob at the bottom, a DRIVE key
+face('linear-gradient(#2c4a66, #1b3046)', S => {
+  T(S, 28, 64, 'FG-N', 20, '#eef2f7', 700, 'start', 1); T(S, 30, 80, 'BRIT N EQ', 6.5, '#c8d3df', 600, 'start', 2);
+  knob(S, 150, 64, 17, .5, 'grey', null, { n: 10, major: 5, col: '#e3e9f0', labels: [['−', .05], ['0', .5], ['+', .95]], lr: 22 });
+  const rows = [160, 262, 364];
+  rows.forEach((y, i) => { S.h += `<line x1="8" y1="${y - 48}" x2="206" y2="${y - 48}" stroke="#4f6c88" stroke-width="1"/>`;
+    knob(S, 62, y, 16, .45, 'grey', null, { n: 10, col: '#e3e9f0', labels: i < 2 ? [['.36', 0], ['.7', .25], ['1.6', .5], ['3.2', .75], ['7.2', 1]] : [['35', 0], ['60', .3], ['110', .7], ['220', 1]], lr: 23, ls: 6 });
+    T(S, 62, y + 34, i < 2 ? 'kHz' : 'Hz', 6, '#c8d3df');
+    knob(S, 152, y, 16, .5, 'grey', null, { n: 10, major: 5, col: '#e3e9f0', labels: [['−', .05], ['0', .5], ['+', .95]], lr: 22 }); });
+  S.h += `<line x1="8" y1="420" x2="206" y2="420" stroke="#4f6c88" stroke-width="1"/>`;
+  knob(S, 58, 470, 19, .25, 'colour', '#2257a6', { n: 6, col: '#e3e9f0', labels: [['OFF', 0], ['50', .25], ['80', .5], ['160', .75], ['300', 1]], lr: 25, ls: 6 }); T(S, 58, 512, 'Hz', 6.5, '#c8d3df');
+  knob(S, 156, 470, 21, .4, 'colour', '#c9221f', { n: 8, col: '#e3e9f0', labels: [['0', 0], ['12', .5], ['24', 1]], lr: 27, ls: 6.5 }); T(S, 156, 524, 'LINE', 9, '#eef2f7', 700, 'middle', 2);
+  keyBtn(S, 86, 528, 44, 16, 'DRIVE', false, '#c9221f');
+});
+// 4 FG-Stress: black panel, four big pearl skirted knobs stacked (INPUT, ATTACK, RELEASE, OUTPUT), the reduction LED
+//   column at the right, the ratio LED row under them, DETECTOR / AUDIO key blocks, a small MIX knob
+face('linear-gradient(#1c1d20, #0f1012)', S => {
+  [['INPUT', 70, .5], ['ATTACK', 162, .5], ['RELEASE', 254, .5], ['OUTPUT', 346, .62]].forEach(([n, y, f]) => { T(S, 26, y - 30, n, 8, '#e3e4e7', 700, 'start', 1); knob(S, 106, y, 31, f, 'white'); });
+  S.h += `<line x1="62" y1="40" x2="74" y2="40" stroke="#888" />`;
+  T(S, 186, 46, 'GR', 8, '#e3e4e7', 700);
+  leds(S, 186, 60, 17, 18.6, 6, i => i < 9 ? '#3cc76a' : (i < 13 ? '#e3a41c' : '#d6243c'), false);
+  ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '12', '14', '17', '20', '23', '26'].forEach((t, i) => T(S, 200, 63 + i * 18.6, t, 5.6, '#9a9da5', 600, 'start'));
+  const rs = ['1:1', '2:1', '3:1', '4:1', '6:1', '10:1', '20:1', 'NUKE']; rs.forEach((t, i) => { T(S, 20 + i * 23, 402, t, 5.8, '#c9cbd0'); });
+  leds(S, 20, 412, 8, 23, 0, i => '#d6243c', true); S.h += `<circle cx="${20 + 4 * 23}" cy="412" r="2.6" fill="#ff3b3b"/>`;
+  keyBtn(S, 176, 384, 30, 16, 'RATIO', false, '#5a6f9e');
+  [['HP', 432], ['~', 456], ['Link', 480]].forEach(([t, y], i) => keyBtn(S, 18, y, 36, 18, t, false, '#5a6f9e'));
+  [['HP', 432], ['Dist 2', 456], ['Dist 3', 480]].forEach(([t, y]) => keyBtn(S, 76, y, 36, 18, t, false, '#5a6f9e'));
+  T(S, 36, 512, 'DETECTOR', 6, '#c9cbd0'); T(S, 94, 512, 'AUDIO', 6, '#c9cbd0');
+  knob(S, 170, 476, 13, 1, 'grey'); T(S, 170, 502, 'MIX', 7, '#c9cbd0');
+  T(S, 107, 546, 'FG-Stress', 15, '#e3e4e7', 300, 'middle', 1);
+});
+// 5 Revival: grey-green panel, lamp VU at the top, the name in our script, two big black knobs (SHIMMER, THICKNESS)
+//   on a 0 .. 40 scale, a speaker grille at the bottom
+face('linear-gradient(#6f8478, #4f6357)', S => {
+  S.h += `<rect x="30" y="36" width="154" height="96" rx="8" fill="#1a1b1d"/>`; vu(S, 42, 46, 130, 70, .3);
+  T(S, 107, 168, 'Revival', 24, '#e9eee9', 400, 'middle', 0).replace; S.h = S.h.replace(/>Revival</, ' font-style="italic">Revival<');
+  [['SHIMMER', 262], ['THICKNESS', 410]].forEach(([n, y]) => { knob(S, 107, y, 30, .2, 'black', null, { n: 10, major: 1, col: '#eef2ee', labels: [['0', 0], ['4', .1], ['8', .2], ['12', .3], ['16', .4], ['20', .5], ['24', .6], ['28', .7], ['32', .8], ['36', .9], ['40', 1]], lr: 40, ls: 7 }); T(S, 107, y + 54, n, 9, '#eef2ee', 700, 'middle', 1.5); });
+  S.h += `<rect x="40" y="500" width="134" height="38" rx="5" fill="#2a302c"/>`; for (let i = 0; i < 6; ++i) for (let k = 0; k < 26; ++k) S.h += `<circle cx="${47 + k * 4.9}" cy="${507 + i * 5}" r="1.3" fill="#151816"/>`;
+});
+// 6 Trimmer: black panel, lamp VU, a LED level strip with its scale, the big black TRIM knob with its −24 .. +24 scale,
+//   the PHASE REVERSE toggle
+face('linear-gradient(#232427, #141517)', S => {
+  vu(S, 36, 40, 142, 76, .4);
+  for (let i = 0; i < 28; ++i) S.h += `<rect x="${32 + i * 5.4}" y="140" width="4" height="12" fill="${i < 15 ? '#2fae4a' : (i < 22 ? '#d4a01c' : '#d6243c')}" opacity="${i < 17 ? 1 : .3}"/>`;
+  ['SIG', '−45', '−36', '−24', '−12', '−3', 'C'].forEach((t, i) => T(S, 34 + i * 24.5, 164, t, 6.2, '#c9cbd0', 600));
+  T(S, 107, 194, 'TRIMMER', 16, '#eceef1', 700, 'middle', 1);
+  knob(S, 107, 278, 30, .5, 'black', null, { n: 16, major: 2, col: '#e6e8ec', labels: [['−24', 0], ['−18', .125], ['−12', .25], ['−6', .375], ['0', .5], ['+6', .625], ['+12', .75], ['+18', .875], ['+24', 1]], lr: 42, ls: 6.8 });
+  T(S, 107, 352, 'TRIM', 11, '#eceef1', 700, 'middle', 1.5);
+  S.h += `<circle cx="107" cy="436" r="34" fill="none" stroke="#e6e8ec" stroke-width="1"/><rect x="101" y="414" width="12" height="44" rx="6" fill="#c9ccd3"/><circle cx="107" cy="${424}" r="7" fill="#f4f5f7" stroke="#888"/>`;
+  T(S, 107, 396, '180', 8, '#eceef1'); T(S, 107, 482, '0', 8, '#eceef1'); T(S, 107, 504, 'PHASE', 7.5, '#eceef1', 700, 'middle', 1.4); T(S, 107, 516, 'REVERSE', 7.5, '#eceef1', 700, 'middle', 1.4);
+});
+</script></body></html>

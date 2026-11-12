@@ -14,6 +14,8 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
   Exception (user, 2026-11-12 07:25 / 07:27): for now the rack's modules carry the reference modules' own names (FG-116, CS-EQ,
   Hollywood ...; our own names to be found later) - names only, no logos / artwork; review (trademark risk) before Max Studio
   is shared outside (TODO 305).
+  Exception (user, 2026-11-12 09:53): each rack module takes the reference module's character in full - knob sizes and
+  style, layout, meters, block colours - drawn by us in our own way (no pixels, traced outlines, logos or badges taken).
 - Delivery: GitHub (maxburonov/max-studio, main) and the T9 drive ("/Volumes/T9/Max Studio") — check md5 against the
   last synced base first, never overwrite the user's own changes, never delete there (move to `_to_delete`).
 - Every plugin of ours that follows a reference plugin (Plugin Lab measurements in "/Volumes/T9/Max Studio/Plugin Lab":
