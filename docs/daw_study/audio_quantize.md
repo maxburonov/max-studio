@@ -90,3 +90,12 @@ Soloist drift penalty (a place far from the ideal one pays 0.1 x distance / sear
 timing 4.2 / 10.9 ms (Live CP 4.4 / 11.1), dtw quality 1.41 -> 1.44 (Live CP 1.24); x0.8 spec 2.16 -> 1.72, dtw 1.57 -> 1.54;
 x1.5 spec 2.20 -> 1.86, dtw 1.66 -> 1.70. Higher penalties drift back to plain overlap (dtw worse at x1.5). 1:1 still bit-exact.
 Left: pure sound quality (dtw 1.44 vs Live CP 1.24) and the polyphonic mode's attacks (onset_keep 0.73).
+
+### 14:30 where Soloist still differs (user 14:27: "our Soloist was a bit bad before")
+Per band (log-spectrum distance after local alignment, x1.25; maxdsp/tools/warp_bands.py):
+Live Complex Pro low (60-300 Hz) 2.07, low-mid 1.19, high-mid 0.85, high (5-16 kHz) 1.08;
+ours Soloist 2.59 / 1.24 / 0.85 / 1.41; Signalsmith 2.96 / 1.67 / 1.16 / 1.64.
+So in the voice band ours equals Complex Pro; the gap is the lows and the air / breath / s band.
+Tried, no change by these measures (so not kept): a 1:1 copy at attacks (no repeated attack, lag given back after,
+threshold 2 / 4 / 8x, at x1.25 and x1.5); similarity window hop / 1.5 hop / frame. Frame 20-50 ms, overlap 50 / 75 %
+also flat (earlier). Next needs ears or the user's own vocals: is the gap audible, and on which sounds.
