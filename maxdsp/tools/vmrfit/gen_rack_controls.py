@@ -51,7 +51,10 @@ EXTRA = [('AirEQ_Air', 'Air_On', 1, 0, 0, 0, 'Off|On', 'On'), ('AirEQ_Air', 'HiC
          ('AirEQ_Earth', 'LoCut_Slope', 1, 0, 0, 0, '6dBOct|12dBOct|18dBOct|24dBOct|36dBOct', '6dBOct'),
          ('CS-Lift', 'High_Lift_On', 1, 0, 0, 0, 'Off|On', 'On'), ('CS-Lift', 'High_Lift_Circuit', 1, 0, 0, 0, 'Present|Silky', 'Present'),
          ('CS-Lift', 'Low_Lift_On', 1, 0, 0, 0, 'Off|On', 'On'), ('CS-Lift', 'Low_Lift_Circuit', 1, 0, 0, 0, 'Punchy|Big', 'Punchy'),
-         ('FG-Bomber', 'Tone', 1, 0, 0, 0, 'Present|Fat|Tight', 'Fat')]
+         ('FG-Bomber', 'Tone', 1, 0, 0, 0, 'Present|Fat|Tight', 'Fat'),
+         ('FG-A', 'HF_Shelf', 1, 0, 0, 0, 'Bell|Shelf', 'Bell'), ('FG-A', 'LF_Shelf', 1, 0, 0, 0, 'Bell|Shelf', 'Bell'),
+         ('FG-A', 'Filter', 1, 0, 0, 0, 'Off|On', 'Off'), ('FG-A', 'Opamp', 1, 0, 0, 0, 'Off|On', 'On'),
+         ('FG-S', 'HF_Mode', 1, 0, 0, 0, 'Off|On', 'Off'), ('FG-S', 'LF_Mode', 1, 0, 0, 0, 'Off|On', 'Off')]
 have = set(re.findall(r'\{ "([^"]+)", "([^"]+)"', '\n'.join(out)))
 for m, c, sw, lo, hi, de, words, dw in EXTRA:
     if (m, c) in have: continue

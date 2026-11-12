@@ -190,6 +190,7 @@ face('linear-gradient(#242523, #1c1d1c)', S => {
   });
   [['#e67d0e', 222], ['#287016', 380]].forEach(([c, y]) => { knob(S, 158, y, 23, .4, 'colour', c, { n: 10, dots: 1 }); T(S, 158, y + 31, 'Q', 5.6, '#9a9da5');
     S.h += `<path d="M 128 ${y + 28} l 3 -4 l 3 4" stroke="#9a9da5" fill="none" stroke-width="1"/><path d="M 180 ${y + 28} l 3 -4 l 3 4" stroke="#9a9da5" fill="none" stroke-width="1"/>`; });
+  if (BG) { spec({ kind: 'key', x: 34, y: 39, w: 34, h: 14, t: '', control: 'HF_Mode', word: 'On', lx: -1, ly: 0 }); spec({ kind: 'key', x: 34, y: 467, w: 34, h: 14, t: '', control: 'LF_Mode', word: 'On', lx: -1, ly: 0 }); }
   keyBtn(S, 34, 39, 34, 14, 'BELL', false); keyBtn(S, 34, 467, 34, 14, 'BELL', false);
   [[82, 46], [82, 474]].forEach(([x, y]) => S.h += `<circle cx="${x}" cy="${y}" r="3.2" fill="#5a1414" stroke="#111"/><circle cx="${x - .8}" cy="${y - .8}" r="1.1" fill="#c44" opacity=".6"/>`);
   T(S, 51, 258, 'FG-S', 17, '#e3e4e7', 700, 'middle', 1); T(S, 51, 270, 'BRIT 4K EQ', 5.4, '#9a9da5', 600, 'middle', 2);
@@ -486,6 +487,7 @@ face('linear-gradient(#232524, #161717)', S => {
     knob(S, 159, y, 22, .5, 'colour', '#2e7383', { n: 10, col: wh, labels: [['12', 0], ['9', .1], ['6', .2], ['4', .3], ['2', .4], ['0', .5], ['2', .6], ['4', .7], ['6', .8], ['9', .9], ['12', 1]], lr: 13, ls: 9.4, fw: 500, noTicks: 1 });
     T(S, 130, y - 34, '−', 8, wh, 600); T(S, 190, y - 34, '+', 8, wh, 600);
   });
+  if (BG) { spec({ kind: 'key', x: 34, y: 419, w: 36, h: 17, t: '', control: 'Filter', word: 'On', lx: -1, ly: 0 }); spec({ kind: 'key', x: 140, y: 419, w: 38, h: 17, t: '', control: 'Opamp', word: 'On', lx: -1, ly: 0 }); }
   S.h += `<rect x="34" y="419" width="36" height="17" rx="2" fill="#d9d4c3" stroke="#000"/><text x="52" y="431" text-anchor="middle" font-family="Inter" font-size="7.5" font-weight="700" fill="#2a2a2a">FLTR</text>`;
   S.h += `<rect x="140" y="419" width="38" height="17" rx="2" fill="#f2c25a" stroke="#000"/><text x="159" y="431" text-anchor="middle" font-family="Inter" font-size="7.5" font-weight="700" fill="#2a2a2a">OPAMP</text>`;
   S.h += `<path d="M 44 461 L 50 461 Q 54 461 56 469 L 62 469" stroke="${wh}" fill="none"/><path d="M 151 469 L 157 469 Q 161 469 163 461 L 169 461" stroke="${wh}" fill="none"/>`; T(S, 106, 462, '− 0 +', 8, wh, 600);

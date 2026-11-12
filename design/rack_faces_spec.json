@@ -212,6 +212,32 @@
   },
   {
    "face": 1,
+   "kind": "key",
+   "x": 34,
+   "y": 39,
+   "w": 34,
+   "h": 14,
+   "t": "",
+   "control": "HF_Mode",
+   "word": "On",
+   "lx": -1,
+   "ly": 0
+  },
+  {
+   "face": 1,
+   "kind": "key",
+   "x": 34,
+   "y": 467,
+   "w": 34,
+   "h": 14,
+   "t": "",
+   "control": "LF_Mode",
+   "word": "On",
+   "lx": -1,
+   "ly": 0
+  },
+  {
+   "face": 1,
    "kind": "knob",
    "x": 104,
    "y": 524,
@@ -1762,6 +1788,32 @@
    "col": "#2e7383",
    "f": 0.5,
    "span": 270
+  },
+  {
+   "face": 18,
+   "kind": "key",
+   "x": 34,
+   "y": 419,
+   "w": 36,
+   "h": 17,
+   "t": "",
+   "control": "Filter",
+   "word": "On",
+   "lx": -1,
+   "ly": 0
+  },
+  {
+   "face": 18,
+   "kind": "key",
+   "x": 140,
+   "y": 419,
+   "w": 38,
+   "h": 17,
+   "t": "",
+   "control": "Opamp",
+   "word": "On",
+   "lx": -1,
+   "ly": 0
   },
   {
    "face": 18,
