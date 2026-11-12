@@ -8,7 +8,7 @@
 
 namespace MaxRackFaces
 {
-    enum class Kind { knob, selector, vu, grLeds, ratio, key, toggle, strip, valKey, fader, hslider, grNeedle, readout };
+    enum class Kind { knob, selector, vu, grLeds, ratio, key, toggle, strip, valKey, fader, hslider, grNeedle, readout, screwSlot };
     struct Stop { const char* word; float angle; };
     struct Item
     {
@@ -111,6 +111,7 @@ namespace MaxRackFaces
     }
 
     // the parts a click / drag reaches
+    inline Rectangle<float> screwRect (const Item& it) { return Rectangle<float> (2 * it.r + 6, 2 * it.r + 6).withCentre ({ it.x, it.y }); }
     inline bool hitKnob (const Item& it, Point<float> p) { return (it.kind == Kind::knob || it.kind == Kind::selector) && *it.control && p.getDistanceFrom ({ it.x, it.y }) <= it.r + 3; }
     inline Rectangle<float> keyRect (const Item& it) { return { it.x, it.y, it.w, it.h }; }
     inline Rectangle<float> ratioRect (const Item& it, int k) { return { it.x + k * it.step - it.step * 0.5f, it.ly - 8, it.step, 22 }; }

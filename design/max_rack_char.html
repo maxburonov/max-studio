@@ -619,4 +619,112 @@ face('linear-gradient(#55534f, #3b3a38)', S => {
   knob(S, 106, 484, 23, .5, 'black', null, { n: 8, col: ink, labels: [['-12', 0], ['-9', .125], ['-7', .25], ['-5', .375], ['-3', .44], ['0', .5], ['+3', .56], ['+5', .625], ['+7', .75], ['+9', .875], ['+12', 1]], lr: 12, ls: 6.6, fw: 500 }); T(S, 106, 448, 'dB', 6.6, ink, 500); T(S, 106, 522, 'OUTPUT', 8.4, ink, 500);
   T(S, 106, 552, 'FG-BOMBER', 13, '#eeeeee', 700, 'middle', .3);
 });
+// 27 FG-73 (measured on the Lab 1.6.2 picture: blue panel #26485a, the lamp r 14 at (105, 77), Virtual Drive r 36 at (104, 182)
+//   with a red cap, Trim r 16 at (106, 329) grey, the phase key at (106, 427), two chrome handles) - drawn our way
+face('linear-gradient(#2b5268, #213f50)', S => {
+  const ink = '#eef3f7';
+  // the two chrome handles (measured: x 3..17 / 196..210, y 94..453): a polished round bar on two feet
+  S.h += `<defs><linearGradient id="hd${ID}" x1="0" x2="1"><stop offset="0" stop-color="#4c5056"/><stop offset=".25" stop-color="#c9cdd2"/><stop offset=".42" stop-color="#ffffff"/><stop offset=".6" stop-color="#8a8f95"/><stop offset=".85" stop-color="#d6d9dd"/><stop offset="1" stop-color="#3e4247"/></linearGradient></defs>`;
+  [10, 203].forEach(x => S.h += `<rect x="${x - 7}" y="94" width="14" height="359" rx="7" fill="#000" opacity=".35" transform="translate(2 3)"/><rect x="${x - 7}" y="94" width="14" height="359" rx="7" fill="url(#hd${ID})" stroke="#2f3236"/><rect x="${x - 5}" y="112" width="10" height="323" rx="5" fill="#1d3442" opacity=".55"/><rect x="${x - 4}" y="114" width="8" height="319" rx="4" fill="url(#hd${ID})"/>`);
+  S.h += `<circle cx="105" cy="77" r="14" fill="#2a2a2a" stroke="#999" stroke-width="2"/><circle cx="105" cy="77" r="9.5" fill="#8a4a2a"/><circle cx="102" cy="74" r="3" fill="#fff" opacity=".3"/>`;
+  knob(S, 104, 182, 34, .5, 'colour', '#c42a24', { n: 12, dots: 1, col: ink, labels: [['20', 0], ['30', .17], ['40', .33], ['50', .5], ['60', .67], ['70', .83], ['80', 1]], lr: 13, ls: 7.6, fw: 600 });
+  T(S, 104, 233, 'dB', 6.6, ink); T(S, 106, 252, 'VIRTUAL DRIVE', 8.4, ink, 700);
+  knob(S, 106, 329, 17, .5, 'colour', '#b8c4c7', { n: 8, dots: 1, col: ink, labels: [['-12', 0], ['-9', .125], ['-6', .25], ['-3', .375], ['0', .5], ['+3', .625], ['+6', .75], ['+9', .875], ['+12', 1]], lr: 14, ls: 7, fw: 600 });
+  T(S, 106, 366, 'dB', 6.6, ink); T(S, 106, 384, 'TRIM', 8.4, ink, 700);
+  if (BG) spec({ kind: 'key', x: 86, y: 418, w: 40, h: 18, t: 'Ø', control: 'Phase_Reverse', word: 'On', lx: 118, ly: 427 });
+  S.h += `<rect x="86" y="418" width="40" height="18" rx="2" fill="#eceae4" stroke="#555"/><text x="102" y="431" text-anchor="middle" font-family="Inter" font-size="10" font-weight="700" fill="#222">Ø</text><circle cx="118" cy="427" r="2.4" fill="#6a1414"/>`;
+  T(S, 106, 541, 'FG-73', 17, ink, 700, 'middle', 1); T(S, 106, 554, 'BRIT N PRE', 6.6, ink, 600, 'middle', 2.5);
+});
+// 28 FG-76 (measured: worn light grey panel #a7a8a0, the dark window 112..174 x 75..104, the brushed plate 21..72 x 102..380,
+//   Virtual Drive / Trim r 30 at (143, 185) / (143, 317), the phase screw at (105, 430) and its readout at (176, 430)) - drawn our way
+face('linear-gradient(#c9cac3, #a9aaa2)', S => {
+  const ink = '#2a2b29';
+  for (let k = 0; k < 26; ++k) { const wx = 10 + (k * 37) % 200, wy = 20 + (k * 89) % 520; S.h += `<ellipse cx="${wx}" cy="${wy}" rx="${8 + k % 4 * 7}" ry="${5 + k % 3 * 6}" fill="${k % 2 ? '#7f817a' : '#e6e7e1'}" opacity="${k % 2 ? .16 : .3}" transform="rotate(${k * 23} ${wx} ${wy})"/>`; }   // worn, dirty enamel (hardware look)
+  S.h += `<rect x="112" y="75" width="62" height="29" rx="8" fill="#141414" stroke="#555" stroke-width="1.5"/>`;
+  // the brushed, scratched aluminium plate with its rounded lift at the top (measured 21..72 x 102..380)
+  S.h += `<defs><linearGradient id="pl76${ID}" x1="0" x2="1"><stop offset="0" stop-color="#8e9195"/><stop offset=".45" stop-color="#c3c6ca"/><stop offset="1" stop-color="#85888c"/></linearGradient></defs>`;
+  S.h += `<path d="M 26 102 Q 46 76 66 102 Z" fill="#d9dbd5" stroke="#8a8c86"/><path d="M 32 100 Q 46 82 60 100" fill="none" stroke="#fff" stroke-width="2" opacity=".7"/>`;
+  S.h += `<rect x="21" y="102" width="51" height="278" rx="2" fill="url(#pl76${ID})" stroke="#5f6266"/><rect x="21" y="102" width="51" height="42" fill="#e4e6e8" opacity=".55"/><line x1="21" y1="144" x2="72" y2="144" stroke="#6a6d71" stroke-width="1"/>`;
+  for (let k = 0; k < 60; ++k) { const y = 106 + (k * 53) % 270, x = 23 + (k * 17) % 44, l = 4 + (k * 7) % 14; S.h += `<line x1="${x}" y1="${y}" x2="${x + l * .35}" y2="${y + l}" stroke="${k % 3 ? '#f4f5f6' : '#55585c'}" stroke-width=".45" opacity=".55"/>`; }
+  knob(S, 143, 185, 30, .3, 'black', null, { n: 12, dots: 1, col: ink, labels: [3, 9, 18, 24, 34, 40, 46, 52, 58, 64, 70, 76].map((v, i) => [String(v), i / 11]), lr: 12, ls: 7.4, fw: 600 });
+  T(S, 143, 230, 'dB', 6.6, ink); T(S, 143, 245, 'VIRTUAL DRIVE', 8.4, ink, 700);
+  knob(S, 143, 317, 30, .5, 'black', null, { n: 8, dots: 1, col: ink, labels: [['-12', 0], ['-9', .125], ['-6', .25], ['-3', .375], ['0', .5], ['+3', .625], ['+6', .75], ['+9', .875], ['+12', 1]], lr: 12, ls: 7.4, fw: 600 });
+  T(S, 143, 362, 'dB', 6.6, ink); T(S, 143, 377, 'TRIM', 8.4, ink, 700);
+  S.h += `<circle cx="96" cy="404" r="1.4" fill="${ink}"/><circle cx="118" cy="404" r="1.4" fill="${ink}"/>`;
+  // the phase switch is a big slotted screw head (measured r 16 at (105, 430)); its slot turns in the app
+  S.h += `<defs><radialGradient id="sc${ID}" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#bfc1c0"/><stop offset=".6" stop-color="#7b7d7c"/><stop offset="1" stop-color="#3f4140"/></radialGradient></defs><circle cx="107" cy="433" r="17" fill="#000" opacity=".3"/><circle cx="105" cy="430" r="16" fill="url(#sc${ID})" stroke="#333"/>`;
+  if (!BG) S.h += `<rect x="91" y="427.5" width="28" height="5" rx="1.5" fill="#2a2a2a" transform="rotate(-40 105 430)"/>`;
+  if (BG) spec({ kind: 'screwSlot', x: 105, y: 430, r: 14, control: 'Phase_Reverse' });
+  S.h += `<circle cx="176" cy="430" r="13" fill="#e4e4e2" stroke="#8a8a88" stroke-width="2"/>`; if (BG) spec({ kind: 'readout', x: 176, y: 434, control: 'Phase_Reverse' }); else T(S, 176, 434, '0', 8, '#444', 600);
+  T(S, 106, 474, 'PHASE REVERSE', 7.6, ink, 700, 'middle', 1);
+  T(S, 106, 541, 'FG-76', 17, '#333', 300, 'middle', .5); T(S, 106, 554, 'VINTAGE PRE', 6.6, '#555', 500, 'middle', 2);
+});
+// our own microphone drawing for the mic modules (user 15:14: the mics and the metal parts as the originals - the shapes, metal and
+//   mounts measured on the Lab 1.6.2 pictures, drawn by us; the makers' badges / logos on the bodies not taken, model names only)
+function micDraw(S, kind, body, name) {
+  const cx = 106, I = ID;
+  S.h += `<defs>
+    <linearGradient id="chr${I}" x1="0" x2="1"><stop offset="0" stop-color="#6d7176"/><stop offset=".18" stop-color="#d9dcdf"/><stop offset=".38" stop-color="#f2f3f4"/><stop offset=".62" stop-color="#9da1a6"/><stop offset=".85" stop-color="#e2e4e6"/><stop offset="1" stop-color="#5d6166"/></linearGradient>
+    <linearGradient id="bod${I}" x1="0" x2="1"><stop offset="0" stop-color="#8e9195"/><stop offset=".22" stop-color="${body}"/><stop offset=".45" stop-color="#f3f2ee"/><stop offset=".75" stop-color="${body}"/><stop offset="1" stop-color="#6e7176"/></linearGradient>
+    <linearGradient id="vsh${I}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".8" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></linearGradient>
+    <pattern id="msh${I}" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3.2" height="3.2" fill="#c4c7cb"/><rect x=".5" y=".5" width="1.7" height="1.7" fill="#2b2d31"/></pattern>
+    <linearGradient id="mshs${I}" x1="0" x2="1"><stop offset="0" stop-color="#000" stop-opacity=".55"/><stop offset=".35" stop-color="#fff" stop-opacity=".25"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".6"/></linearGradient></defs>`;
+  if (kind === 'stick') {   // a dynamic stick: a slotted grille head (75..131 x 45..98), the name band, a body tapering to the bottom
+    S.h += `<path d="M 76 98 L 76 60 Q 76 45 103 44 Q 130 45 130 60 L 130 98 Z" fill="url(#chr${I})" stroke="#555"/>`;
+    for (let k = 0; k < 9; ++k) { const x = 80 + k * 5.8; S.h += `<rect x="${x}" y="${52 + Math.abs(k - 4) * 1.2}" width="3.2" height="${40 - Math.abs(k - 4) * 1.2}" rx="1.4" fill="#1d1f22"/>`; }
+    S.h += `<path d="M 76 98 L 76 60 Q 76 45 103 44 Q 130 45 130 60 L 130 98 Z" fill="url(#mshs${I})" opacity=".6"/>`;
+    S.h += `<rect x="74" y="96" width="58" height="14" rx="2" fill="#eceae4" stroke="#888"/><text x="103" y="106" text-anchor="middle" font-family="Georgia, serif" font-style="italic" font-size="7" fill="#333">${name}</text>`;
+    S.h += `<path d="M 74 110 L 132 110 L 132 160 Q 130 175 124 190 L 122 357 L 84 357 L 80 190 Q 76 175 74 160 Z" fill="url(#chr${I})" stroke="#555"/>`;
+    S.h += `<path d="M 76 160 Q 103 176 130 160" fill="none" stroke="#555" stroke-width="1"/><path d="M 76 162 Q 103 178 130 162" fill="none" stroke="#fff" stroke-width=".6" opacity=".7"/>`;
+    S.h += `<rect x="74" y="110" width="58" height="248" fill="url(#vsh${I})"/>`;
+    if (BG) spec({ kind: 'readout', x: 103, y: 106, control: 'Microphone' });
+    return;
+  }
+  // a large-diaphragm tube mic (measured: head 64..148, dome from y 52, mesh 75..142, chrome ring 142..165 with its window,
+  //   body 65..148 to y 355) in its wire shock mount (the balls at x 36 / 176 y 200, the V to the body, the clamp bands at
+  //   y 250 / 335, the big ring at y 295 x 20..190)
+  const rod = (d, w = 2.6) => S.h += `<path d="${d}" fill="none" stroke="#2e3034" stroke-width="${w + 1.6}" stroke-linecap="round"/><path d="${d}" fill="none" stroke="#8d9196" stroke-width="${w}" stroke-linecap="round"/><path d="${d}" fill="none" stroke="#e4e6e8" stroke-width="${w * .4}" stroke-linecap="round" opacity=".9"/>`;
+  rod('M 40 330 L 36 200 M 172 330 L 176 200', 3.4);                        // the mount's back rods
+  S.h += `<path d="M 64 142 L 64 78 Q 64 58 106 54 Q 148 58 148 78 L 148 142 Z" fill="url(#msh${I})" stroke="#4a4d52"/>`;
+  S.h += `<path d="M 64 142 L 64 78 Q 64 58 106 54 Q 148 58 148 78 L 148 142 Z" fill="url(#mshs${I})"/>`;
+  S.h += `<path d="M 66 74 Q 106 62 146 74" fill="none" stroke="#e8eaec" stroke-width="2.4"/>`;
+  S.h += `<rect x="62" y="141" width="88" height="25" rx="2" fill="url(#chr${I})" stroke="#555"/><rect x="92" y="149" width="28" height="9" rx="4.5" fill="#f4f4f2" stroke="#777"/><rect x="101" y="151" width="10" height="5" rx="2.5" fill="#3a3a3a"/>`;
+  S.h += `<rect x="65" y="166" width="82" height="190" fill="url(#bod${I})" stroke="#888"/><rect x="65" y="166" width="82" height="190" fill="url(#vsh${I})"/>`;
+  if (BG) spec({ kind: 'readout', x: cx, y: 228, control: 'Microphone' }); else T(S, cx, 228, name, 7.4, '#444', 600);
+  rod('M 36 200 L 106 248 L 176 200', 3.4);                                // the V that holds the body
+  S.h += `<rect x="58" y="246" width="96" height="9" rx="2" fill="url(#chr${I})" stroke="#666"/><rect x="58" y="328" width="96" height="9" rx="2" fill="url(#chr${I})" stroke="#666"/>`;
+  rod('M 106 255 L 106 328', 1.6);
+  S.h += `<ellipse cx="105" cy="296" rx="86" ry="11" fill="none" stroke="#2e3034" stroke-width="5.6"/><ellipse cx="105" cy="296" rx="86" ry="11" fill="none" stroke="#9a9ea3" stroke-width="4"/><path d="M 22 294 Q 105 281 188 294" fill="none" stroke="#fff" stroke-width="1" opacity=".8"/>`;
+  rod('M 30 340 Q 34 220 36 200 M 182 340 Q 178 220 176 200', 3.4);
+  [[36, 200], [176, 200]].forEach(([x, y]) => S.h += `<circle cx="${x}" cy="${y}" r="5.4" fill="url(#chr${I})" stroke="#555"/><circle cx="${x - 1.6}" cy="${y - 1.8}" r="1.6" fill="#fff"/>`);
+  rod('M 70 357 L 106 342 L 142 357', 1.8);
+}
+// the window frame of the mic modules: a metal frame with four screws (measured: 8..206 x 11..369, the screws 16 in from the corners)
+function micFrame(S, light) {
+  const I = ID;
+  S.h += `<defs><linearGradient id="frm${I}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${light ? '#c4c7cb' : '#5c5f64'}"/><stop offset=".5" stop-color="${light ? '#878b91' : '#34363a'}"/><stop offset="1" stop-color="${light ? '#b2b5ba' : '#4a4d52'}"/></linearGradient></defs>`;
+  S.h += `<rect x="6" y="9" width="202" height="362" rx="3" fill="url(#frm${I})" stroke="#111"/>`;
+  S.h += `<rect x="${light ? 16 : 13}" y="${light ? 19 : 16}" width="${light ? 182 : 188}" height="${light ? 342 : 348}" fill="#0a0a0b" stroke="${light ? '#6a6d72' : '#1c1d20'}" stroke-width="1.5"/>`;
+  S.h += `<defs><radialGradient id="mwl${I}" cx=".5" cy=".3" r=".7"><stop offset="0" stop-color="#3c3e43"/><stop offset=".6" stop-color="#151619"/><stop offset="1" stop-color="#060607"/></radialGradient></defs><rect x="${light ? 17 : 14}" y="${light ? 20 : 17}" width="${light ? 180 : 186}" height="${light ? 340 : 346}" fill="url(#mwl${I})"/>`;
+  [[16, 19], [198, 19], [16, 361], [198, 361]].forEach(([x, y]) => S.h += `<circle cx="${x}" cy="${y}" r="6.2" fill="#2a2b2e" stroke="#000"/><circle cx="${x}" cy="${y}" r="4.6" fill="#55585d"/><path d="M ${x - 2.6} ${y} L ${x + 2.6} ${y} M ${x} ${y - 2.6} L ${x} ${y + 2.6}" stroke="#151515" stroke-width="1.3"/>`);
+}
+// 29-31 the mic modules (measured: the black window 8..206 x 11..369, the lower panel from y 369, the INTENSITY / PROXIMITY slider
+//   24..187 at y 431, the MICS key 83..129 x 463..482; the reference's mic pictures and studio logo not taken) - drawn our way
+const micFace = (v) => face(v === 'tubes' ? 'linear-gradient(#1e1e1e 0, #181818 369px, #b9b8b5 369px, #9c9b98)' : 'linear-gradient(#202020, #121212)', S => {
+  const ink = v === 'tubes' ? '#222' : '#e8e8e8';
+  micFrame(S, v === 'instruments');
+  micDraw(S, v === 'instruments' ? 'stick' : 'ldc', v === 'tubes' ? '#c9ccd0' : '#dcdad3', v === 'blackbird' ? 'B-47' : v === 'tubes' ? 'FG-47' : 'S-57 Vintage');
+  const lab = v === 'instruments' ? 'PROXIMITY' : 'INTENSITY';
+  T(S, 106, 404, lab, 8, ink, 700, 'middle', 1); S.h += `<line x1="24" y1="401" x2="${106 - lab.length * 3.6}" y2="401" stroke="${ink}" stroke-width=".7"/><line x1="${106 + lab.length * 3.6}" y1="401" x2="187" y2="401" stroke="${ink}" stroke-width=".7"/>`;
+  S.h += `<line x1="24" y1="431" x2="187" y2="431" stroke="#050505" stroke-width="3"/>`;
+  if (BG) spec({ kind: 'hslider', x: 24, y: 431, w: 163, control: v === 'instruments' ? 'Proximity' : 'Intensity' });
+  else S.h += `<rect x="${v === 'instruments' ? 96 : 24}" y="421" width="22" height="20" rx="2" fill="#e6e6e6" stroke="#555"/>`;
+  if (v === 'instruments') { T(S, 30, 452, 'FAR', 7.6, ink, 600); T(S, 182, 452, 'NEAR', 7.6, ink, 600); } else { T(S, 32, 452, '100%', 7.6, ink, 600); T(S, 180, 452, '150%', 7.6, ink, 600); }
+  if (BG) spec({ kind: 'key', x: 83, y: 463, w: 46, h: 19, t: 'MICS', control: 'Microphone', word: '', lx: -1, ly: 0 });
+  S.h += `<rect x="83" y="463" width="46" height="19" rx="2" fill="${v === 'tubes' ? '#1d1d1d' : '#d9d9d9'}" stroke="#000"/>`; T(S, 106, 494, 'MICS', 7.6, ink, 700);
+  const name = v === 'blackbird' ? 'BLACKBIRD STUDIO' : v === 'instruments' ? 'CLASSIC INSTRUMENTS' : 'CLASSIC TUBES';
+  T(S, 106, 530, name, v === 'blackbird' ? 11 : 10, ink, v === 'blackbird' ? 400 : 700, 'middle', 1.2);
+  T(S, 106, 548, 'VIRTUAL MICROPHONE COLLECTION', 5.4, ink, 600, 'middle', .5);
+});
+micFace('blackbird'); micFace('instruments'); micFace('tubes');
 </script></body></html>

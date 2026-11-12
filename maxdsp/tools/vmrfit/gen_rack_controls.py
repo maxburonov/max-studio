@@ -10,7 +10,7 @@ for m in sorted(d):
     ctl = {}
     for s in names.get(m, []):
         r = re.match(r'(.+?)_-_(.+)', s)
-        if r: ctl.setdefault(r.group(1), []).append(re.sub(r'_\(\d+\)$', '', r.group(2)))
+        if r: ctl.setdefault(r.group(1), []).append(r.group(2) if r.group(1) == 'Microphone' else re.sub(r'_\(\d+\)$', '', r.group(2)))   # the mic modules have different mics of one name: FG-49, FG-49_(2) ...
     for k, v in d[m].items():
         if k.startswith('_'): continue
         key = k.replace(' ', '_'); dt = v['text'].replace(':', '').replace(' ', '_')

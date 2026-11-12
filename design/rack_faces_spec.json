@@ -25,7 +25,12 @@
   "AirEQ_Earth",
   "Gate_Classic",
   "Gate_Drums",
-  "FG-Bomber"
+  "FG-Bomber",
+  "FG-73",
+  "FG-76",
+  "Blackbird_Studio",
+  "Classic_Instruments",
+  "Classic_Tubes"
  ],
  "spec": [
   {
@@ -2396,6 +2401,162 @@
    "col": null,
    "f": 0.5,
    "span": 270
+  },
+  {
+   "face": 26,
+   "kind": "knob",
+   "x": 104,
+   "y": 182,
+   "r": 34,
+   "style": "colour",
+   "col": "#c42a24",
+   "f": 0.5,
+   "span": 270
+  },
+  {
+   "face": 26,
+   "kind": "knob",
+   "x": 106,
+   "y": 329,
+   "r": 17,
+   "style": "colour",
+   "col": "#b8c4c7",
+   "f": 0.5,
+   "span": 270
+  },
+  {
+   "face": 26,
+   "kind": "key",
+   "x": 86,
+   "y": 418,
+   "w": 40,
+   "h": 18,
+   "t": "Ø",
+   "control": "Phase_Reverse",
+   "word": "On",
+   "lx": 118,
+   "ly": 427
+  },
+  {
+   "face": 27,
+   "kind": "knob",
+   "x": 143,
+   "y": 185,
+   "r": 30,
+   "style": "black",
+   "col": null,
+   "f": 0.3,
+   "span": 270
+  },
+  {
+   "face": 27,
+   "kind": "knob",
+   "x": 143,
+   "y": 317,
+   "r": 30,
+   "style": "black",
+   "col": null,
+   "f": 0.5,
+   "span": 270
+  },
+  {
+   "face": 27,
+   "kind": "screwSlot",
+   "x": 105,
+   "y": 430,
+   "r": 14,
+   "control": "Phase_Reverse"
+  },
+  {
+   "face": 27,
+   "kind": "readout",
+   "x": 176,
+   "y": 434,
+   "control": "Phase_Reverse"
+  },
+  {
+   "face": 28,
+   "kind": "readout",
+   "x": 106,
+   "y": 228,
+   "control": "Microphone"
+  },
+  {
+   "face": 28,
+   "kind": "hslider",
+   "x": 24,
+   "y": 431,
+   "w": 163,
+   "control": "Intensity"
+  },
+  {
+   "face": 28,
+   "kind": "key",
+   "x": 83,
+   "y": 463,
+   "w": 46,
+   "h": 19,
+   "t": "MICS",
+   "control": "Microphone",
+   "word": "",
+   "lx": -1,
+   "ly": 0
+  },
+  {
+   "face": 29,
+   "kind": "readout",
+   "x": 103,
+   "y": 106,
+   "control": "Microphone"
+  },
+  {
+   "face": 29,
+   "kind": "hslider",
+   "x": 24,
+   "y": 431,
+   "w": 163,
+   "control": "Proximity"
+  },
+  {
+   "face": 29,
+   "kind": "key",
+   "x": 83,
+   "y": 463,
+   "w": 46,
+   "h": 19,
+   "t": "MICS",
+   "control": "Microphone",
+   "word": "",
+   "lx": -1,
+   "ly": 0
+  },
+  {
+   "face": 30,
+   "kind": "readout",
+   "x": 106,
+   "y": 228,
+   "control": "Microphone"
+  },
+  {
+   "face": 30,
+   "kind": "hslider",
+   "x": 24,
+   "y": 431,
+   "w": 163,
+   "control": "Intensity"
+  },
+  {
+   "face": 30,
+   "kind": "key",
+   "x": 83,
+   "y": 463,
+   "w": 46,
+   "h": 19,
+   "t": "MICS",
+   "control": "Microphone",
+   "word": "",
+   "lx": -1,
+   "ly": 0
   }
  ]
 }

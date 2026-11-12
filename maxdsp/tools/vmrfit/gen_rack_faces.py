@@ -81,6 +81,9 @@ KNOBS.update({
     'Gate_Classic': [lin('Ratio'), lin('Range'), lin('Attack'), lin('Release')],
     'Gate_Drums': [lin('Transient_Detection'), lin('Range'), lin('Release'), lin('Debleed_Release')],
     'FG-Bomber': [None, None, None, OUT12],
+    'FG-73': [lin('Virtual_Drive'), lin('Trim')],
+    # FG-76's drive dial is printed 3 9 18 24 34 40 46 52 58 64 70 76 at even steps (the measured positions 3 .. 76 fall between)
+    'FG-76': [vmap('Virtual_Drive', [(v, i / 11) for i, v in enumerate([3, 9, 18, 24, 34, 40, 46, 52, 58, 64, 70, 76])]), lin('Trim')],
 })
 KEYS_EXTRA = {'FG-116_Modern': [('Sidechain_HP', 'On')], 'FG-116_Vintage': [('Sidechain_HP', 'On')]}
 KEYS = {'FG-Stress': [('Detector_HP', 'On'), ('Detector_Peak', 'On'), ('Detector_Link', 'On'), ('Audio_HP', 'On'), ('Distortion', 'Dist_2'), ('Distortion', 'Dist_3')]}
@@ -131,6 +134,8 @@ for fi, mid in enumerate(ids):
             rows.append(f'{{ Kind::grNeedle, {s["x"]}f, {s["y"]}f, 0, 0, 0, "", {s["a0"]}f, {s["a1"]}f, {{}}, "", 0, 0, 0, 0, 0, 0, {s["x"]}f, {s["y"]}f, {s["L"]}f }}')
         elif k == 'readout':
             rows.append(f'{{ Kind::readout, {s["x"]}f, {s["y"]}f, 0, 0, 0, "{s["control"]}", 0, 0, {{}} }}')
+        elif k == 'screwSlot':
+            rows.append(f'{{ Kind::screwSlot, {s["x"]}f, {s["y"]}f, {s["r"]}f, 0, 0, "{s["control"]}", -40.0f, 50.0f, {{}}, "On" }}')
         elif k == 'strip':
             rows.append(f'{{ Kind::strip, {s["x"]}f, {s["y"]}f, 0, 0, 0, "", 0, 0, {{}}, "", {s["w"]}f, {s["h"]}f, 0, 0, {s["step"]}f, {s["n"]} }}')
     out.append(f'{{ "{mid}", "{mid}.png", {{')

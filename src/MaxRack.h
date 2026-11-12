@@ -33,6 +33,9 @@ namespace MaxRackInfo
             { "AirEQ_Earth",    "AirEQ Earth",       1, true  },
             { "Hollywood",      "Hollywood",       2, false }, { "London",        "London",     2, false },
             { "New_York",       "New York",      2, false }, { "Revival",       "Revival",            2, true  },
+            { "FG-73",          "FG-73",         2, false }, { "FG-76",         "FG-76",              2, true  },   // preamps (Lab 1.6.2)
+            { "Blackbird_Studio", "Blackbird Studio", 2, false }, { "Classic_Instruments", "Classic Instruments", 2, false },   // virtual mics (Lab 1.6.2)
+            { "Classic_Tubes",  "Classic Tubes", 2, false },
             { "VCC_Channel",    "VCC Channel",   3, false }, { "VCC_MixBuss",   "VCC MixBuss",      3, false },
             { "Trimmer",        "Trimmer",              4, false },
         };
@@ -594,7 +597,14 @@ public:
                 {
                     const auto c = ctlOf (i, it.control); if (! c) break;
                     g.setColour (Colour (0xff55585c)); g.setFont (FontOptions (9.0f, Font::bold));
-                    g.drawText (String (std::abs (roundToInt (plugin.knobOf (i, *c)))), Rectangle<float> (24, 12).withCentre ({ it.x, it.y - 3 }), Justification::centred);
+                    if (c->isSwitch)   // a word: the mic's name on its body / band, the phase readout's 0 / 180
+                    {
+                        String w = plugin.choiceOf (i, *c);
+                        if (String (it.control) == "Phase_Reverse") w = w == "On" ? "180" : "0";
+                        else { w = w.replace ("_", " "); g.setColour (Colour (0xff3a3c40)); g.setFont (FontOptions (w.length() > 7 ? 6.6f : 7.6f, Font::bold)); }
+                        g.drawText (w, Rectangle<float> (70, 12).withCentre ({ it.x, it.y - 3 }), Justification::centred);
+                    }
+                    else g.drawText (String (std::abs (roundToInt (plugin.knobOf (i, *c)))), Rectangle<float> (24, 12).withCentre ({ it.x, it.y - 3 }), Justification::centred);
                     break;
                 }
                 case Kind::valKey:
@@ -620,12 +630,30 @@ public:
                 }
                 case Kind::hslider:
                 {
-                    const auto c = ctlOf (i, it.control); if (! c || c->words.empty()) break;
-                    int idx = 0; const String w = plugin.choiceOf (i, *c);
-                    for (size_t k = 0; k < c->words.size(); ++k) if (w == String (c->words[k])) idx = (int) k;
-                    const float x = it.x + 16 + (it.w - 32) * (float) idx / (float) jmax (1, (int) c->words.size() - 1);
+                    const auto c = ctlOf (i, it.control); if (! c) break;
+                    const float x = it.x + 16 + (it.w - 32) * sliderFrac (i, *c);
+                    if (! c->isSwitch)   // the mic modules' chrome fader cap (measured 22 x 20 on the slot at y 431)
+                    {
+                        const auto cr = Rectangle<float> (22, 20).withCentre ({ x, it.y });
+                        { Path sh; sh.addRoundedRectangle (cr, 2); DropShadow (Colours::black.withAlpha (0.6f), 4, { 1, 2 }).drawForPath (g, sh); }
+                        ColourGradient cg (Colour (0xff6d7176), cr.getX(), 0, Colour (0xff5d6166), cr.getRight(), 0, false);
+                        cg.addColour (0.2, Colour (0xffd9dcdf)); cg.addColour (0.4, Colour (0xfff2f3f4)); cg.addColour (0.62, Colour (0xff9da1a6)); cg.addColour (0.85, Colour (0xffe2e4e6));
+                        g.setGradientFill (cg); g.fillRoundedRectangle (cr, 2); g.setColour (Colour (0xff2e3034)); g.drawRoundedRectangle (cr, 2, 1);
+                        g.setColour (Colour (0xff1d1d1d)); g.drawLine (x, cr.getY() + 2, x, cr.getBottom() - 2, 1.6f);
+                        break;
+                    }
                     g.setColour (Colour (0xff1d1d1d)); g.fillRoundedRectangle (x - 16, it.y - 9, 33, 18, 2); g.setColour (Colours::black); g.drawRoundedRectangle (x - 16, it.y - 9, 33, 18, 2, 1);
                     g.setColour (Colour (0xffdddddd)); g.drawLine (x, it.y - 8, x, it.y + 8, 1.4f);
+                    break;
+                }
+                case Kind::screwSlot:   // a slotted screw head that turns with its switch
+                {
+                    const auto c = ctlOf (i, it.control); const bool on = c && plugin.choiceOf (i, *c) == String (it.word);
+                    Graphics::ScopedSaveState s2 (g);
+                    g.addTransform (AffineTransform::rotation (degreesToRadians (on ? it.a1 : it.a0), it.x, it.y));
+                    const auto sl = Rectangle<float> (2 * it.r, 5.0f).withCentre ({ it.x, it.y });
+                    g.setColour (Colour (0xff2a2a2a)); g.fillRoundedRectangle (sl, 1.5f);
+                    g.setColour (Colours::white.withAlpha (0.35f)); g.drawLine (sl.getX() + 1, sl.getBottom(), sl.getRight() - 1, sl.getBottom(), 0.8f);
                     break;
                 }
                 case Kind::toggle:
@@ -682,6 +710,13 @@ public:
             if (it.kind == Kind::key && keyRect (it).contains (p) && c)
             {
                 um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                if (*it.word == 0)   // a key that steps through the words (the mic modules' MICS key)
+                {
+                    const String cur = plugin.choiceOf (i, *c); size_t k = 0;
+                    for (size_t n = 0; n < c->words.size(); ++n) if (cur == String (c->words[n])) k = n;
+                    if (! c->words.empty()) plugin.setChoice (i, *c, c->words[(k + 1) % c->words.size()]);
+                    repaint(); return true;
+                }
                 const bool on = plugin.choiceOf (i, *c) == String (it.word);
                 const bool hasOff = std::find (c->words.begin(), c->words.end(), std::string ("Off")) != c->words.end();
                 plugin.setChoice (i, *c, on && hasOff ? std::string ("Off") : std::string (it.word)); repaint(); return true;
@@ -698,7 +733,7 @@ public:
                     repaint(); return true;
                 }
             }
-            if (it.kind == Kind::toggle && toggleRect (it).contains (p) && c && c->words.size() >= 2)
+            if (((it.kind == Kind::toggle && toggleRect (it).contains (p)) || (it.kind == Kind::screwSlot && screwRect (it).contains (p))) && c && c->words.size() >= 2)
             {
                 um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
                 const String cur = plugin.choiceOf (i, *c); std::string to = c->words[0];
@@ -716,14 +751,27 @@ public:
                 um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
                 knobDrag = { i, *c, plugin.knobOf (i, *c), pw.y, true }; faderDrag = &it; return true;
             }
-            if (it.kind == Kind::hslider && sliderRect (it).contains (p) && c && ! c->words.empty())
+            if (it.kind == Kind::hslider && sliderRect (it).contains (p) && c && (! c->isSwitch || ! c->words.empty()))
             {
                 um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
-                const float f = jlimit (0.0f, 1.0f, (p.x - it.x - 16) / jmax (1.0f, it.w - 32));
-                plugin.setChoice (i, *c, c->words[(size_t) roundToInt (f * (float) (c->words.size() - 1))]); sliderDrag = &it; sliderSlot = i; repaint(); return true;
+                setSlider (i, it, *c, p.x); sliderDrag = &it; sliderSlot = i; repaint(); return true;
             }
         }
         return false;
+    }
+    // a horizontal slider: a switch's words at even steps, or a number over its range
+    float sliderFrac (int i, const maxdsp::RackModule::Control& c) const
+    {
+        if (! c.isSwitch) return (float) jlimit (0.0, 1.0, (plugin.knobOf (i, c) - c.lo) / jmax (1e-9, c.hi - c.lo));
+        int idx = 0; const String w = plugin.choiceOf (i, c);
+        for (size_t k = 0; k < c.words.size(); ++k) if (w == String (c.words[k])) idx = (int) k;
+        return (float) idx / (float) jmax (1, (int) c.words.size() - 1);
+    }
+    void setSlider (int i, const MaxRackFaces::Item& it, const maxdsp::RackModule::Control& c, float faceX)
+    {
+        const float f = jlimit (0.0f, 1.0f, (faceX - it.x - 16) / jmax (1.0f, it.w - 32));
+        if (c.isSwitch) plugin.setChoice (i, c, c.words[(size_t) roundToInt (f * (float) (c.words.size() - 1))]);
+        else plugin.setKnob (i, c, c.lo + (c.hi - c.lo) * f);
     }
     const MaxRackFaces::Item* faceKnobAt (int i, Point<float> pw) const
     {
@@ -914,11 +962,7 @@ public:
         if (sliderDrag != nullptr)
         {
             const auto p = toFace (sliderSlot, e.position); const auto c = ctlOf (sliderSlot, sliderDrag->control);
-            if (c && ! c->words.empty())
-            {
-                const float f = jlimit (0.0f, 1.0f, (p.x - sliderDrag->x - 16) / jmax (1.0f, sliderDrag->w - 32));
-                plugin.setChoice (sliderSlot, *c, c->words[(size_t) roundToInt (f * (float) (c->words.size() - 1))]); repaint();
-            }
+            if (c && (! c->isSwitch || ! c->words.empty())) { setSlider (sliderSlot, *sliderDrag, *c, p.x); repaint(); }
             return;
         }
         if (knobDrag.on && angDrag != nullptr)

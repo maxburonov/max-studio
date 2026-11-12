@@ -269,3 +269,29 @@
     { Kind::knob, 106.0f, 360.0f, 31.0f, 0, 0xff000000u, "", 0.00f, 0, {} },
     { Kind::knob, 106.0f, 484.0f, 23.0f, 0, 0xff000000u, "Output_Gain", 0.0f, 0.0f, { { "-12", -135.00f }, { "12", 135.00f } } },
 } },
+{ "FG-73", "FG-73.png", {
+    { Kind::knob, 104.0f, 182.0f, 34.0f, 3, 0xffc42a24u, "Virtual_Drive", -135.0f, 135.0f, {} },
+    { Kind::knob, 106.0f, 329.0f, 17.0f, 3, 0xffb8c4c7u, "Trim", -135.0f, 135.0f, {} },
+    { Kind::key, 86.0f, 418.0f, 0, 0, 0, "Phase_Reverse", 0, 0, {}, "On", 40.0f, 18.0f, 118.0f, 427.0f },
+} },
+{ "FG-76", "FG-76.png", {
+    { Kind::knob, 143.0f, 185.0f, 30.0f, 0, 0xff000000u, "Virtual_Drive", 0.0f, 0.0f, { { "3", -135.00f }, { "9", -110.45f }, { "18", -85.91f }, { "24", -61.36f }, { "34", -36.82f }, { "40", -12.27f }, { "46", 12.27f }, { "52", 36.82f }, { "58", 61.36f }, { "64", 85.91f }, { "70", 110.45f }, { "76", 135.00f } } },
+    { Kind::knob, 143.0f, 317.0f, 30.0f, 0, 0xff000000u, "Trim", -135.0f, 135.0f, {} },
+    { Kind::screwSlot, 105.0f, 430.0f, 14.0f, 0, 0, "Phase_Reverse", -40.0f, 50.0f, {}, "On" },
+    { Kind::readout, 176.0f, 434.0f, 0, 0, 0, "Phase_Reverse", 0, 0, {} },
+} },
+{ "Blackbird_Studio", "Blackbird_Studio.png", {
+    { Kind::readout, 106.0f, 228.0f, 0, 0, 0, "Microphone", 0, 0, {} },
+    { Kind::hslider, 24.0f, 431.0f, 0, 0, 0, "Intensity", 0, 0, {}, "", 163.0f, 18.0f },
+    { Kind::key, 83.0f, 463.0f, 0, 0, 0, "Microphone", 0, 0, {}, "", 46.0f, 19.0f, -1.0f, 0.0f },
+} },
+{ "Classic_Instruments", "Classic_Instruments.png", {
+    { Kind::readout, 103.0f, 106.0f, 0, 0, 0, "Microphone", 0, 0, {} },
+    { Kind::hslider, 24.0f, 431.0f, 0, 0, 0, "Proximity", 0, 0, {}, "", 163.0f, 18.0f },
+    { Kind::key, 83.0f, 463.0f, 0, 0, 0, "Microphone", 0, 0, {}, "", 46.0f, 19.0f, -1.0f, 0.0f },
+} },
+{ "Classic_Tubes", "Classic_Tubes.png", {
+    { Kind::readout, 106.0f, 228.0f, 0, 0, 0, "Microphone", 0, 0, {} },
+    { Kind::hslider, 24.0f, 431.0f, 0, 0, 0, "Intensity", 0, 0, {}, "", 163.0f, 18.0f },
+    { Kind::key, 83.0f, 463.0f, 0, 0, 0, "Microphone", 0, 0, {}, "", 46.0f, 19.0f, -1.0f, 0.0f },
+} },
