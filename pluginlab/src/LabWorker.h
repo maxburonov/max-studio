@@ -1027,6 +1027,35 @@ inline int measure (const File& jobFile)
                 else if (client.length() > 4 && fp.file.getFullPathName().contains ("Modules"))
                     modules[client.substring (0, 4)] = fp.file.getParentDirectory().getFileName();
             }
+        // (1.6.2, user 14:11: the Mics modules) every module the rack has installed, presets or not: each
+        // Modules/<name>.epl/Contents/Resources/moduleInfo.json gives its code (ModuleId) and name
+        {
+           #if JUCE_WINDOWS
+            const File modDir = File::getSpecialLocation (File::commonApplicationDataDirectory).getChildFile ("Slate Digital/Virtual Mix Rack/Modules");
+           #else
+            const File modDir ("/Library/Application Support/Slate Digital/Virtual Mix Rack/Modules");
+           #endif
+            int added = 0;
+            if (modDir.isDirectory())
+                for (auto& e : RangedDirectoryIterator (modDir, false, "*.epl", File::findDirectories))
+                {
+                    const auto info = JSON::parse (e.getFile().getChildFile ("Contents/Resources/moduleInfo.json"));
+                    const String code = info.getProperty ("ModuleId", "").toString(), name = info.getProperty ("EplDisplayName", "").toString().trim();
+                    if (code.length() == 4 && name.isNotEmpty() && modules.find (code) == modules.end()) { modules[code] = name; ++added; }
+                }
+            moduleReport.add (String (added) + " modules found only in the rack's installed modules (" + modDir.getFullPathName() + ")");
+        }
+        // (1.6.2) "modules only.txt" next to the runs (the Lab's folder): only the modules named there (one per line) are measured
+        {
+            const auto onlyFile = labDir.getChildFile ("modules only.txt");
+            if (onlyFile.existsAsFile())
+            {
+                StringArray only; only.addLines (onlyFile.loadFileAsString()); only.trim(); only.removeEmptyStrings();
+                for (auto it = modules.begin(); it != modules.end();)
+                    it = only.contains (it->second, true) ? std::next (it) : modules.erase (it);
+                moduleReport.add ("modules only.txt: " + String ((int) modules.size()) + " of the named modules found - " + only.joinIntoString (", "));
+            }
+        }
         MemoryBlock before; inst->getStateInformation (before);
         auto isGeneric = [] (const String& n) { return n.length() == 4 && n[1] == '-' && n.substring (2).containsOnly ("0123456789"); };
         // (1.6.1, user 2026-11-12 10:50: every module drawn 1:1 from its own picture) each module alone gets a panel
