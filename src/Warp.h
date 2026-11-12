@@ -410,28 +410,37 @@ namespace Warp
     //==============================================================================
     // Ableton-style "warp to grid": a warp marker on each transient, moved to the nearest
     // grid line by `strength`. The audio is stretched between markers; nothing is cut.
+    inline int warpToGrid (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity = 0.5f, Tools::QuantizeRange range = {});
     inline int warpToGrid (te::WaveAudioClip& c, double gridBeats, float strength)
     {
-        auto hits = Tools::clipTransients (c, 0.5f);
+        maxdsp::QuantizeGrid q; q.gridBeats = gridBeats; q.strength = strength;
+        return warpToGrid (c, q);
+    }
+    // (308) with the full grid settings and an optional time range (markers outside it are kept)
+    inline int warpToGrid (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity, Tools::QuantizeRange range)
+    {
+        auto hits = Tools::clipTransients (c, sensitivity);
         if (hits.empty()) return 0;
         auto& ts = c.edit.tempoSequence;
         c.setWarpTime (true);
         if (c.getTimeStretchMode() == te::TimeStretcher::disabled)
             c.setTimeStretchMode (StretchModes::preferredFor (c));
         auto& wtm = c.getWarpTimeManager();
-        // keep the two end markers, rebuild the rest
-        for (int i = wtm.getMarkers().size() - 2; i >= 1; --i) wtm.removeMarker (i);
         auto start = c.getPosition().getStart().inSeconds();
         auto offset = c.getPosition().getOffset().inSeconds();
+        // keep the two end markers (and, with a range, the markers outside it), rebuild the rest
+        for (int i = wtm.getMarkers().size() - 2; i >= 1; --i)
+            if (range.contains (start + wtm.getMarkers()[i]->warpTime.inSeconds() - offset)) wtm.removeMarker (i);
         double prev = -1.0;
         int n = 0;
         for (auto h : hits)
         {
             if (h < 0.03) continue;
             auto t = start + h;
+            if (! range.contains (t)) continue;
             auto b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
-            auto g = ts.toTime (te::BeatPosition::fromBeats (std::round (b / gridBeats) * gridBeats)).inSeconds();
-            auto target = t + (g - t) * strength;
+            if (q.leftAlone (b)) continue;
+            auto target = ts.toTime (te::BeatPosition::fromBeats (q.target (b))).inSeconds();
             if (target <= prev + 0.03) continue;
             auto src = te::TimePosition::fromSeconds (h + offset);
             auto idx = wtm.insertMarker (te::WarpMarker (src, src));

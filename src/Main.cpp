@@ -8049,6 +8049,47 @@ public:
                                               + ", places found " + String (places ? "yes" : "NO"));
                 }
 
+                // (308) audio quantize to 1/8 triplets (a straight 4/4 played in 6/8 feel): clicks on straight 16ths,
+                // warp markers onto the triplet lines; a time range leaves the second bar alone
+                if (t != nullptr)
+                {
+                    auto& ts = e.tempoSequence;
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_q68.wav");
+                    const double sr = 48000.0;
+                    const double barSec = ts.toTime (te::BeatPosition::fromBeats (4.0)).inSeconds() - ts.toTime (te::BeatPosition()).inSeconds();
+                    {
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), sr, 1, 24, {}, 0));
+                        AudioBuffer<float> buf (1, (int) (sr * barSec * 2.0) + 4800); buf.clear();
+                        for (int k = 0; k < 32; ++k)                      // 16ths over two bars: a short burst each
+                        {
+                            auto at = (int) std::round (k * barSec / 16.0 * sr);
+                            for (int i = 0; i < 240 && at + i < buf.getNumSamples(); ++i) buf.setSample (0, at + i, 0.8f * std::exp (-i / 40.0f) * (i % 2 ? 1.0f : -1.0f));
+                        }
+                        if (wr) wr->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+                    }
+                    int onTriplet = 0, markers = 0, outside = 0;
+                    if (auto c = t->insertWaveClip ("q68", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (barSec * 2.0) }, {} }, false))
+                    {
+                        maxdsp::QuantizeGrid q; q.gridBeats = 0.5; q.triplet = true;
+                        Warp::warpToGrid (*c, q, 0.5f, { 0.0, barSec - 0.01 });
+                        auto& ms = c->getWarpTimeManager().getMarkers();
+                        for (int i = 1; i + 1 < ms.size(); ++i)
+                        {
+                            const double w = ms[i]->warpTime.inSeconds();
+                            const double b = ts.toBeats (te::TimePosition::fromSeconds (w)).inBeats();
+                            if (w >= barSec) { ++outside; continue; }
+                            ++markers;
+                            if (std::abs (b * 3.0 - std::round (b * 3.0)) < 0.02) ++onTriplet;
+                        }
+                        c->removeFromParent();
+                    }
+                    f.deleteFile();
+                    check (markers >= 8 && onTriplet == markers && outside == 0,
+                           "audio quantize to 1/8 triplets (6/8 feel): " + String (onTriplet) + " of " + String (markers)
+                           + " markers on triplet lines, " + String (outside) + " outside the range");
+                }
+
                 // (307) mouse actions: the table's answers, then a real Option-drag on a clip set to "Copy and move"
                 // (the user's own table put back after)
                 if (t != nullptr)
@@ -10563,6 +10604,9 @@ public:
         add ("Audio Quantize 100%", "Item", audio ("Audio quantize", [this] (te::WaveAudioClip& c) { Tools::quantizeAudio (c, arrange.view.gridBeats, 1.0f); }));
         add ("Audio Quantize 50%", "Item", audio ("Audio quantize", [this] (te::WaveAudioClip& c) { Tools::quantizeAudio (c, arrange.view.gridBeats, 0.5f); }));
         add ("Warp Transients to Grid", "Item", audio ("Warp to grid", [this] (te::WaveAudioClip& c) { Warp::warpToGrid (c, arrange.view.gridBeats, 1.0f); }));
+        // (308) a straight 4/4 played in 6/8 / 12/8 feel: the hits onto 1/8 triplets (stretched between, or cut)
+        add ("Warp Transients to 6/8 Feel (1/8 triplets)", "Item", audio ("Warp to 6/8 feel", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5; q.triplet = true; Warp::warpToGrid (c, q); }));
+        add ("Audio Quantize to 6/8 Feel (1/8 triplets, cut)", "Item", audio ("Audio quantize 6/8", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5; q.triplet = true; Tools::quantizeAudio (c, q); }));
         add ("Follow Project Tempo", "Item", audio ("Follow tempo", [] (te::WaveAudioClip& c) { Warp::followTempo (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));
         add ("Follow Project Key", "Item", audio ("Follow key", [] (te::WaveAudioClip& c) { Warp::followKey (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));
         add ("Follow Chord Track", "Item", audio ("Follow chords", [] (te::WaveAudioClip& c) { Warp::followChords (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));

@@ -1,4 +1,5 @@
 #pragma once
+#include "maxdsp/QuantizeGrid.h"
 #include "Project.h"
 
 //==============================================================================
@@ -327,9 +328,19 @@ namespace Tools
         return entry.hits;
     }
 
+    // (308) what to quantize: the grid (triplets, swing, strength, range: maxdsp::QuantizeGrid), how many hits are
+    // found, and optionally only a time range of the song (fills left alone). Edit time in seconds; to <= from = all.
+    struct QuantizeRange { double from = 0.0, to = 0.0; bool contains (double t) const { return to <= from || (t >= from && t < to); } };
+
     // transient-based audio quantize: cut at each transient, move each slice so its
     // hit lands on the grid (by strength), then close the gaps with short crossfades.
+    inline int quantizeAudio (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity = 0.5f, QuantizeRange range = {});
     inline int quantizeAudio (te::WaveAudioClip& c, double gridBeats, float strength, float sensitivity = 0.5f)
+    {
+        maxdsp::QuantizeGrid q; q.gridBeats = gridBeats; q.strength = strength;
+        return quantizeAudio (c, q, sensitivity);
+    }
+    inline int quantizeAudio (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity, QuantizeRange range)
     {
         auto* ct = dynamic_cast<te::ClipTrack*> (c.getTrack());
         if (ct == nullptr) return 0;
@@ -339,7 +350,7 @@ namespace Tools
         const double pre = 0.005, xf = 0.006;
         std::vector<double> cuts;
         for (auto h : hits)
-            if (h > pre + 0.01 && clipStart + h < clipEnd - 0.02) cuts.push_back (clipStart + h - pre);
+            if (h > pre + 0.01 && clipStart + h < clipEnd - 0.02 && range.contains (clipStart + h)) cuts.push_back (clipStart + h - pre);
         if (cuts.empty()) return 0;
 
         auto& edit = c.edit;
@@ -353,10 +364,10 @@ namespace Tools
         slices.insert (slices.begin(), current);
 
         auto& ts = edit.tempoSequence;
-        auto nearestGrid = [&] (double sec)
+        auto targetOf = [&] (double sec)
         {
             auto b = ts.toBeats (te::TimePosition::fromSeconds (sec)).inBeats();
-            return ts.toTime (te::BeatPosition::fromBeats (std::round (b / gridBeats) * gridBeats)).inSeconds();
+            return ts.toTime (te::BeatPosition::fromBeats (q.target (b))).inSeconds();
         };
         // the first slice holds the clip head; a hit right at the clip start counts as slice 0's hit
         double prevHit = -1.0;
@@ -365,8 +376,7 @@ namespace Tools
         {
             auto& sl = slices[i];
             auto hit = sl->getPosition().getStart().inSeconds() + pre;
-            auto target = nearestGrid (hit);
-            auto newHit = hit + (target - hit) * strength;
+            auto newHit = targetOf (hit);
             if (newHit <= prevHit + 0.02) newHit = hit;                  // two hits on one grid line: leave it
             sl->setStart (te::TimePosition::fromSeconds (jmax (0.0, newHit - pre)), false, true);
             prevHit = newHit;
