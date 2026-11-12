@@ -117,8 +117,9 @@ def main():
         tx, Lx = logspec(x, sr)
         idx = np.searchsorted(tr, r0 / sr + (tx - a0 / sr) / lr)
         ok = (idx > 0) & (idx < len(tr)) & (Lr.max(axis=0)[np.clip(idx, 0, len(tr) - 1)] > Lr.max() - 50)
-        D = Lx[:, ok] - Lr[:, idx[ok]] if ok.any() else None
-        sd = float(np.mean(np.abs(D - np.median(D)))) if D is not None else np.nan   # level difference taken out
+        R = Lr[:, idx[ok]]; D = Lx[:, ok] - R
+        live = R > Lr.max() - 60                                   # cells with sound in the reference
+        sd = float(np.mean(np.abs(D[live] - np.median(D[live])))) if live.any() else np.nan   # level difference taken out
         ok_ = sharpness(*onset_env(x, sr)) / sharp_ref
         name = p.split('/')[-1]
         print(f"{name:40s} {nd:8.1f} {lr:9.3f} {pc:8.1f} {sd:8.2f} {ok_:10.2f}")
