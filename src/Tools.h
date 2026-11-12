@@ -334,13 +334,13 @@ namespace Tools
 
     // transient-based audio quantize: cut at each transient, move each slice so its
     // hit lands on the grid (by strength), then close the gaps with short crossfades.
-    inline int quantizeAudio (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity = 0.5f, QuantizeRange range = {});
+    inline int quantizeAudio (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity = 0.5f, QuantizeRange range = {}, bool newUndoStep = true);
     inline int quantizeAudio (te::WaveAudioClip& c, double gridBeats, float strength, float sensitivity = 0.5f)
     {
         maxdsp::QuantizeGrid q; q.gridBeats = gridBeats; q.strength = strength;
         return quantizeAudio (c, q, sensitivity);
     }
-    inline int quantizeAudio (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity, QuantizeRange range)
+    inline int quantizeAudio (te::WaveAudioClip& c, const maxdsp::QuantizeGrid& q, float sensitivity, QuantizeRange range, bool newUndoStep)
     {
         auto* ct = dynamic_cast<te::ClipTrack*> (c.getTrack());
         if (ct == nullptr) return 0;
@@ -354,7 +354,7 @@ namespace Tools
         if (cuts.empty()) return 0;
 
         auto& edit = c.edit;
-        edit.getUndoManager().beginNewTransaction ("Audio quantize");
+        if (newUndoStep) edit.getUndoManager().beginNewTransaction ("Audio quantize");
         // cut from the end so earlier times stay valid; slices[0] is the part before the first hit
         std::vector<te::Clip::Ptr> slices;
         te::Clip::Ptr current = &c;

@@ -46,6 +46,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "TrackManager.h"
 #include "BigClock.h"
 #include "BatchFades.h"
+#include "AudioQuantize.h"
 
 //==============================================================================
 namespace Cmd
@@ -67,6 +68,7 @@ namespace Cmd
         trackManager,                                        // (302) Track > Track Manager
         bigClock,                                            // (302) Window > Big Clock
         batchFades,                                          // (303) Item > Batch Fades
+        audioQuantize,                                       // (308) Item > Audio Quantize
         mouseActions,                                        // (307) Options > Mouse Actions
         lastCmd
     };
@@ -8068,7 +8070,7 @@ public:
                         }
                         if (wr) wr->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
                     }
-                    int onTriplet = 0, markers = 0, outside = 0;
+                    int onTriplet = 0, markers = 0, outside = 0, previewN = 0, previewOn = 0;
                     if (auto c = t->insertWaveClip ("q68", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (barSec * 2.0) }, {} }, false))
                     {
                         maxdsp::QuantizeGrid q; q.gridBeats = 0.5; q.triplet = true;
@@ -8082,12 +8084,29 @@ public:
                             ++markers;
                             if (std::abs (b * 3.0 - std::round (b * 3.0)) < 0.02) ++onTriplet;
                         }
+                        // the Audio Quantize window on the same clip: its preview shows the same targets
+                        {
+                            const auto keepQ = Settings::get().getValue ("audioQuantize.last");
+                            AudioQuantize::Settings s; s.grid = 1; s.triplet = true; s.onlyRange = false;
+                            Settings::get().setValue ("audioQuantize.last", s.toString());
+                            AudioQuantize::Dialog d (project, { c.get() }, {});
+                            d.setSize (760, 600);
+                            Image img (Image::ARGB, 760, 600, true); Graphics gi (img); d.paintEntireComponent (gi, false);
+                            for (auto& [from, to] : d.previewMoves())
+                            {
+                                const double b = ts.toBeats (te::TimePosition::fromSeconds (to)).inBeats();
+                                ++previewN;
+                                if (std::abs (b * 3.0 - std::round (b * 3.0)) < 0.02) ++previewOn;
+                            }
+                            Settings::get().setValue ("audioQuantize.last", keepQ);
+                        }
                         c->removeFromParent();
                     }
                     f.deleteFile();
-                    check (markers >= 8 && onTriplet == markers && outside == 0,
+                    check (markers >= 8 && onTriplet == markers && outside == 0 && previewN >= 16 && previewOn == previewN,
                            "audio quantize to 1/8 triplets (6/8 feel): " + String (onTriplet) + " of " + String (markers)
-                           + " markers on triplet lines, " + String (outside) + " outside the range");
+                           + " markers on triplet lines, " + String (outside) + " outside the range; the window's preview "
+                           + String (previewOn) + " of " + String (previewN) + " on triplet lines");
                 }
 
                 // (307) mouse actions: the table's answers, then a real Option-drag on a clip set to "Copy and move"
@@ -10881,6 +10900,7 @@ public:
             case Cmd::saveTrackTemplate: info.setInfo (String (juce::CharPointer_UTF8 ("Save Track as Template\xe2\x80\xa6")), "The selected track with its plugins, sends and settings (no clips)", "Track", 0); break;
             case Cmd::findTrack:      info.setInfo (String (juce::CharPointer_UTF8 ("Find Track\xe2\x80\xa6")), "Type part of a name: the track is selected and shown", "Track", 0); info.addDefaultKeypress ('f', cmdK | alt); break;
             case Cmd::autoFx:         info.setInfo (String (CharPointer_UTF8 ("Auto FX\xe2\x80\xa6")), "Vocal throws on the project's tempo for the selected vocal clip: delays, stutters, reverb, pan, doubles - on FX tracks", "Item", 0); break;
+            case Cmd::audioQuantize:  info.setInfo (String (juce::CharPointer_UTF8 ("Audio Quantize\xe2\x80\xa6")), "The selected audio clips' hits onto the grid: stretch or cut, triplets / 6/8 feel, strength, swing, range", "Item", 0); break;
             case Cmd::batchFades:     info.setInfo (String (juce::CharPointer_UTF8 ("Batch Fades\xe2\x80\xa6")), "Fade in / crossfade / fade out for every selected clip at once", "Item", 0);
                                       info.addDefaultKeypress ('f', ModifierKeys::commandModifier | ModifierKeys::shiftModifier); break;
             case Cmd::bounceInPlace:  info.setInfo ("Bounce in Place", "The selected clips (or track) with its plugins become audio on a new track; the original is muted", "Item", 0); info.addDefaultKeypress ('b', cmdK | alt); break;
@@ -10902,7 +10922,7 @@ public:
                 case Cmd::muteItem: case Cmd::glue: case Cmd::duplicate: case Cmd::itemProps:
                 case Cmd::tempoMatch: case Cmd::externalEdit:
                                          info.setActive (clipsSelected); break;
-                case Cmd::editInMelodyne: case Cmd::removeMelodyne: case Cmd::detectChords:
+                case Cmd::editInMelodyne: case Cmd::removeMelodyne: case Cmd::detectChords: case Cmd::audioQuantize:
                                          info.setActive (! project.getSelection().getItemsOfType<te::WaveAudioClip>().isEmpty()); break;
                 default: break;
             }
@@ -11278,6 +11298,18 @@ public:
             case Cmd::saveTrackTemplate: saveTrackTemplate(); break;
             case Cmd::findTrack:        findTrack(); break;
             case Cmd::bounceInPlace:    bounceInPlace(); break;
+            case Cmd::audioQuantize:
+            {
+                Array<te::WaveAudioClip*> sel;
+                for (auto c : project.getSelection().getItemsOfType<te::WaveAudioClip>()) sel.add (c);
+                if (sel.isEmpty()) { setStatus ("Select the audio clips to quantize first"); break; }
+                Tools::QuantizeRange r;
+                if (arrange.view.hasMarquee()) { r.from = arrange.view.marqueeStart; r.to = arrange.view.marqueeEnd; }
+                auto* d = new AudioQuantize::Dialog (project, sel, r);
+                d->onDone = [this] (int n) { arrange.repaintClips(); setStatus ("Audio quantize: " + String (n) + " hit" + (n == 1 ? "" : "s") + " moved (Cmd+Z undoes it)"); };
+                showInWindow ("Audio Quantize", d, this, false);
+                break;
+            }
             case Cmd::batchFades:
             {
                 Array<te::AudioClipBase*> sel;
@@ -11588,7 +11620,7 @@ public:
                         m.addSubMenu ("Insert Track from Template", tt);
                     }
                     m.addSeparator(); m.addItem ("Re-colour Tracks by Type", [] { if (Prefs::ctx().recolour) Prefs::ctx().recolour(); }); break;
-            case 4: add (Cmd::itemProps); add (Cmd::batchFades); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::bounceInPlace); add (Cmd::autoFx); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
+            case 4: add (Cmd::itemProps); add (Cmd::batchFades); add (Cmd::audioQuantize); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::bounceInPlace); add (Cmd::autoFx); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
                 m.addSeparator();
                 // the audio-only entries are greyed unless an audio clip is selected (a MIDI clip offered them all)
                 anyAudio = ! project.getSelection().getItemsOfType<te::WaveAudioClip>().isEmpty();

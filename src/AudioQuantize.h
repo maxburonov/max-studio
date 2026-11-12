@@ -1,0 +1,381 @@
+#pragma once
+// included from Main.cpp (after Arrange.h, Tools.h, Warp.h)
+//==============================================================================
+// (308) Item > Audio Quantize... (design/308_audio_quantize.png, OK'd by the user 2026-11-12 14:12 with "the waveform
+// as ours"): every selected audio clip's hits onto the grid, as the reference DAWs do it -
+//  - Stretch (warp markers, nothing cut: vocals, bass) or Cut (slices, nothing stretched: drums)
+//  - grid 1/4 .. 1/32, triplets, "6/8 feel" (1/8 triplets), strength, swing, range (only hits near / far from the
+//    grid), how many hits are found, only inside the selected time range (fills stay as played)
+//  - a preview of the first clip drawn as in the arrange (its own waveform, colour and peaks), each hit with the
+//    place it goes; three presets (click: use, Option-click: keep). One undo step.
+namespace AudioQuantize
+{
+    struct Settings
+    {
+        int method = 0;          // 0 stretch (markers), 1 cut (slices)
+        int grid = 1;            // 0 1/4, 1 1/8, 2 1/16, 3 1/32
+        bool triplet = false;
+        double strength = 1.0, swing = 0.0;
+        double rangeMs = 0.0;    // > 0 only hits closer than this; < 0 only hits farther than |this|; 0 all
+        float sensitivity = 0.5f;
+        bool onlyRange = true;
+
+        double gridBeats() const { const double g[] = { 1.0, 0.5, 0.25, 0.125 }; return g[jlimit (0, 3, grid)]; }
+        String toString() const
+        {
+            return StringArray { String (method), String (grid), triplet ? "1" : "0", String (strength), String (swing),
+                                 String (rangeMs), String (sensitivity), onlyRange ? "1" : "0" }.joinIntoString ("|");
+        }
+        static Settings fromString (const String& s)
+        {
+            Settings r;
+            auto p = StringArray::fromTokens (s, "|", {});
+            if (p.size() >= 8)
+            {
+                r.method = jlimit (0, 1, p[0].getIntValue()); r.grid = jlimit (0, 3, p[1].getIntValue()); r.triplet = p[2] == "1";
+                r.strength = jlimit (0.0, 1.0, p[3].getDoubleValue()); r.swing = jlimit (0.0, 1.0, p[4].getDoubleValue());
+                r.rangeMs = jlimit (-60.0, 60.0, p[5].getDoubleValue()); r.sensitivity = (float) jlimit (0.0, 1.0, p[6].getDoubleValue());
+                r.onlyRange = p[7] == "1";
+            }
+            return r;
+        }
+        // the grid for a clip (the range in beats at the clip's tempo)
+        maxdsp::QuantizeGrid gridFor (te::Edit& e, double atSec) const
+        {
+            maxdsp::QuantizeGrid q;
+            q.gridBeats = gridBeats(); q.triplet = triplet; q.strength = strength; q.swing = swing;
+            const double bpm = e.tempoSequence.getBpmAt (te::TimePosition::fromSeconds (atSec));
+            q.rangeBeats = rangeMs / 1000.0 * bpm / 60.0;
+            return q;
+        }
+    };
+
+    // the selection's clips quantized; returns the hits moved (an undo step is begun by the caller)
+    inline int apply (te::Edit& e, const Array<te::WaveAudioClip*>& clips, const Settings& s, Tools::QuantizeRange range)
+    {
+        int n = 0;
+        for (auto* c : clips)
+        {
+            if (c == nullptr) continue;
+            auto q = s.gridFor (e, c->getPosition().getStart().inSeconds());
+            n += s.method == 1 ? Tools::quantizeAudio (*c, q, s.sensitivity, range, false)
+                               : Warp::warpToGrid (*c, q, s.sensitivity, range);
+        }
+        return n;
+    }
+
+    struct NoThumb { void getApproximateMinMax (double, double, int, float& a, float& b) const { a = b = 0.0f; } };
+
+    class Dialog : public Component, private Timer
+    {
+    public:
+        Dialog (Project& p, Array<te::WaveAudioClip*> c, Tools::QuantizeRange selection) : project (p), sel (selection)
+        {
+            for (auto* x : c) clips.add (x);
+            auto st = Settings::fromString (::Settings::get().getValue ("audioQuantize.last"));
+            const auto acc = UI::vivid (Colour (0xff1f6bff));
+            auto toggleLook = [acc] (TextButton& b) { b.setClickingTogglesState (true); b.setColour (TextButton::buttonOnColourId, acc); };
+            for (auto* t : { "Stretch (markers)", "Cut (slices)" })
+            {
+                auto* b = methodB.add (new TextButton (t)); toggleLook (*b); b->setRadioGroupId (3081);
+                b->onClick = [this] { refresh(); };
+                addAndMakeVisible (b);
+            }
+            for (auto* t : { "1/4", "1/8", "1/16", "1/32" })
+            {
+                auto* b = gridB.add (new TextButton (t)); toggleLook (*b); b->setRadioGroupId (3082);
+                b->onClick = [this] { refresh(); };
+                addAndMakeVisible (b);
+            }
+            toggleLook (tripletB); tripletB.onClick = [this] { refresh(); }; addAndMakeVisible (tripletB);
+            toggleLook (feelB); addAndMakeVisible (feelB);
+            feelB.onClick = [this]
+            {
+                if (feelB.getToggleState()) { gridB[1]->setToggleState (true, dontSendNotification); tripletB.setToggleState (true, dontSendNotification); }
+                refresh();
+            };
+            methodHint.setText (String (CharPointer_UTF8 ("vocals, bass  /  drums")), dontSendNotification);
+            methodHint.setColour (Label::textColourId, P().text3); addAndMakeVisible (methodHint);
+            for (auto* l : { &methodL, &gridL, &strengthL, &swingL, &rangeL, &hitsL, &presetL })
+                addAndMakeVisible (l);
+            methodL.setText ("Method", dontSendNotification); gridL.setText ("Grid", dontSendNotification);
+            strengthL.setText ("Strength", dontSendNotification); swingL.setText ("Swing", dontSendNotification);
+            rangeL.setText ("Range", dontSendNotification); hitsL.setText ("Hits found", dontSendNotification);
+            presetL.setText ("Presets", dontSendNotification); presetL.setColour (Label::textColourId, P().text3);
+            setupSlider (strengthS, strengthV, 0.0, 100.0, 1.0);
+            setupSlider (swingS, swingV, 0.0, 100.0, 1.0);
+            setupSlider (rangeS, rangeV, -60.0, 60.0, 1.0);
+            setupSlider (hitsS, hitsV, 0.0, 1.0, 0.01);
+            hitsS.onValueChange = [this] { refresh(); startTimer (250); };           // the hits are found again after a pause
+            rangeHint.setText (String (CharPointer_UTF8 ("left of centre = only hits far off the grid  \xc2\xb7  centre = all  \xc2\xb7  right = only hits close to it")), dontSendNotification);
+            rangeHint.setColour (Label::textColourId, P().text3); rangeHint.setFont (FontOptions (UI::fs (11.0f)));
+            addAndMakeVisible (rangeHint);
+            onlyRangeT.setButtonText ("Only inside the selected time range (fills stay as played)");
+            onlyRangeT.onClick = [this] { refresh(); };
+            onlyRangeT.setEnabled (sel.to > sel.from);
+            addAndMakeVisible (onlyRangeT);
+            hintL.setText (String (CharPointer_UTF8 ("click: use  \xc2\xb7  Option-click: keep these")), dontSendNotification);
+            hintL.setColour (Label::textColourId, P().text3); addAndMakeVisible (hintL);
+            for (int i = 0; i < 3; ++i)
+            {
+                auto* b = presetB.add (new TextButton (String (i + 1)));
+                b->onClick = [this, i]
+                {
+                    const String key = "audioQuantize.preset." + String (i + 1);
+                    if (ModifierKeys::getCurrentModifiers().isAltDown()) { ::Settings::get().setValue (key, current().toString()); hintL.setText ("Preset " + String (i + 1) + " kept", dontSendNotification); }
+                    else if (auto v = ::Settings::get().getValue (key); v.isNotEmpty()) show (Settings::fromString (v));
+                    else hintL.setText ("Preset " + String (i + 1) + " is empty: Option-click to keep these settings in it", dontSendNotification);
+                };
+                addAndMakeVisible (b);
+            }
+            undoL.setText ("Undo takes the whole quantize back in one step", dontSendNotification);
+            undoL.setColour (Label::textColourId, P().text3); addAndMakeVisible (undoL);
+            cancelB.onClick = [this] { close(); };
+            applyB.setColour (TextButton::buttonColourId, acc);
+            applyB.onClick = [this]
+            {
+                auto s = current();
+                ::Settings::get().setValue ("audioQuantize.last", s.toString());
+                project.getEdit().getUndoManager().beginNewTransaction ("Audio quantize");
+                Array<te::WaveAudioClip*> live;
+                for (auto& c : clips) if (c != nullptr) live.add (c.get());
+                const int n = apply (project.getEdit(), live, s, s.onlyRange ? sel : Tools::QuantizeRange {});
+                if (onDone) onDone (n);
+                close();
+            };
+            addAndMakeVisible (cancelB); addAndMakeVisible (applyB);
+            show (st);
+            findHits();
+            setSize (760, 600);
+        }
+
+        std::function<void (int)> onDone;
+
+        Settings current() const
+        {
+            Settings s;
+            s.method = methodB[1]->getToggleState() ? 1 : 0;
+            for (int i = 0; i < gridB.size(); ++i) if (gridB[i]->getToggleState()) s.grid = i;
+            s.triplet = tripletB.getToggleState();
+            s.strength = strengthS.getValue() / 100.0; s.swing = swingS.getValue() / 100.0;
+            s.rangeMs = rangeS.getValue(); s.sensitivity = (float) hitsS.getValue();
+            s.onlyRange = onlyRangeT.getToggleState() && sel.to > sel.from;
+            return s;
+        }
+
+        void paint (Graphics& g) override
+        {
+            auto& c = P();
+            g.fillAll (c.bg2);
+            g.setColour (c.text); g.setFont (FontOptions (UI::fs (16.0f), Font::bold));
+            g.drawText ("Audio Quantize", 20, 12, 300, 24, Justification::centredLeft);
+            g.setColour (c.text2); g.setFont (FontOptions (UI::fs (12.0f)));
+            g.drawText (String (clips.size()) + " selected clip" + (clips.size() == 1 ? "" : "s") + String (CharPointer_UTF8 ("  \xc2\xb7  ")) + String (totalHits) + " hits found",
+                        20, 36, 400, 18, Justification::centredLeft);
+            paintPreview (g, previewArea().toFloat());
+        }
+
+        void resized() override
+        {
+            const int lx = 20, cx = 150, rowH = 30;
+            int y = 66;
+            methodL.setBounds (lx, y, 120, rowH);
+            methodB[0]->setBounds (cx, y, 170, rowH); methodB[1]->setBounds (cx + 178, y, 170, rowH);
+            methodHint.setBounds (cx + 356, y, 220, rowH);
+            y += 40;
+            gridL.setBounds (lx, y, 120, rowH);
+            for (int i = 0; i < gridB.size(); ++i) gridB[i]->setBounds (cx + i * 62, y, 56, rowH);
+            tripletB.setBounds (cx + 4 * 62 + 10, y, 84, rowH); feelB.setBounds (cx + 4 * 62 + 102, y, 100, rowH);
+            y = previewArea().getBottom() + 14;
+            auto row = [&] (Label& l, Slider& s, Label& v) { l.setBounds (lx, y, 120, rowH); s.setBounds (cx, y, 440, rowH); v.setBounds (cx + 452, y, 110, rowH); y += 38; };
+            row (strengthL, strengthS, strengthV);
+            row (swingL, swingS, swingV);
+            row (rangeL, rangeS, rangeV);
+            rangeHint.setBounds (cx, y - 12, 560, 16); y += 8;
+            row (hitsL, hitsS, hitsV);
+            onlyRangeT.setBounds (lx - 4, y, 560, 24); y += 34;
+            presetL.setBounds (lx, y, 70, 26);
+            for (int i = 0; i < presetB.size(); ++i) presetB[i]->setBounds (cx + i * 44, y, 38, 26);
+            hintL.setBounds (cx + 140, y, 300, 26);
+            undoL.setBounds (lx, getHeight() - 44, 330, 26);
+            cancelB.setBounds (getWidth() - 220, getHeight() - 48, 94, 32);
+            applyB.setBounds (getWidth() - 116, getHeight() - 48, 96, 32);
+        }
+
+        // (for the self-test) the hits the preview shows for the first clip, and where they go (seconds, edit time)
+        std::vector<std::pair<double, double>> previewMoves() const
+        {
+            std::vector<std::pair<double, double>> out;
+            if (clips.isEmpty() || clips[0] == nullptr) return out;
+            auto& e = project.getEdit(); auto& ts = e.tempoSequence;
+            auto s = current();
+            auto q = s.gridFor (e, clips[0]->getPosition().getStart().inSeconds());
+            const double cs = clips[0]->getPosition().getStart().inSeconds();
+            for (auto h : firstHits)
+            {
+                const double t = cs + h;
+                if (s.onlyRange && ! sel.contains (t)) continue;
+                const double b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
+                out.push_back ({ t, q.leftAlone (b) ? t : ts.toTime (te::BeatPosition::fromBeats (q.target (b))).inSeconds() });
+            }
+            return out;
+        }
+
+    private:
+        Project& project;
+        Tools::QuantizeRange sel;
+        Array<te::WaveAudioClip::Ptr> clips;
+        OwnedArray<TextButton> methodB, gridB, presetB;
+        TextButton tripletB { "Triplet" }, feelB { "6/8 feel" }, cancelB { "Cancel" }, applyB { "Apply" };
+        Label methodL, gridL, strengthL, swingL, rangeL, hitsL, presetL, methodHint, rangeHint, hintL, undoL;
+        Label strengthV, swingV, rangeV, hitsV;
+        Slider strengthS, swingS, rangeS, hitsS;
+        ToggleButton onlyRangeT;
+        std::vector<double> firstHits;      // the first clip's hits (seconds from its start)
+        int totalHits = 0;
+        // the first clip's waveform, as the arrange draws it
+        File waveFile;
+        std::unique_ptr<AudioFormatReader> waveReader;
+        std::shared_ptr<const Peaks::Data> wavePeaks;
+
+        Rectangle<int> previewArea() const { return { 20, 152, getWidth() - 40, 130 }; }
+
+        void setupSlider (Slider& s, Label& v, double lo, double hi, double step)
+        {
+            s.setSliderStyle (Slider::LinearHorizontal); s.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
+            s.setRange (lo, hi, step);
+            s.setColour (Slider::trackColourId, UI::vivid (Colour (0xff1f6bff)));
+            s.onValueChange = [this] { refresh(); };
+            addAndMakeVisible (s);
+            v.setJustificationType (Justification::centred);
+            v.setColour (Label::backgroundColourId, P().bg3);
+            addAndMakeVisible (v);
+        }
+
+        void show (const Settings& s)
+        {
+            for (int i = 0; i < methodB.size(); ++i) methodB[i]->setToggleState (i == s.method, dontSendNotification);
+            for (int i = 0; i < gridB.size(); ++i) gridB[i]->setToggleState (i == s.grid, dontSendNotification);
+            tripletB.setToggleState (s.triplet, dontSendNotification);
+            feelB.setToggleState (s.triplet && s.grid == 1, dontSendNotification);
+            strengthS.setValue (s.strength * 100.0, dontSendNotification); swingS.setValue (s.swing * 100.0, dontSendNotification);
+            rangeS.setValue (s.rangeMs, dontSendNotification); hitsS.setValue (s.sensitivity, dontSendNotification);
+            onlyRangeT.setToggleState (s.onlyRange && sel.to > sel.from, dontSendNotification);
+            refresh();
+        }
+
+        void refresh()
+        {
+            auto s = current();
+            feelB.setToggleState (s.triplet && s.grid == 1, dontSendNotification);
+            strengthV.setText (String (roundToInt (s.strength * 100.0)) + " %", dontSendNotification);
+            swingV.setText (String (roundToInt (s.swing * 100.0)) + " %", dontSendNotification);
+            rangeV.setText (s.rangeMs == 0.0 ? String ("all hits") : s.rangeMs > 0 ? "near < " + String (roundToInt (s.rangeMs)) + " ms"
+                                                                                   : "far > " + String (roundToInt (-s.rangeMs)) + " ms", dontSendNotification);
+            hitsV.setText (s.sensitivity < 0.35f ? "fewer" : s.sensitivity > 0.65f ? "more" : "normal", dontSendNotification);
+            repaint();
+        }
+
+        void timerCallback() override { stopTimer(); findHits(); }
+
+        void findHits()
+        {
+            const float sens = (float) hitsS.getValue();
+            totalHits = 0; firstHits.clear();
+            for (int i = 0; i < clips.size(); ++i)
+                if (auto* c = clips[i].get())
+                {
+                    auto h = Tools::clipTransients (*c, sens);
+                    totalHits += (int) h.size();
+                    if (i == 0) firstHits = std::move (h);
+                }
+            repaint();
+        }
+
+        void paintPreview (Graphics& g, Rectangle<float> r)
+        {
+            auto& c = P();
+            g.setColour (Colours::black.withAlpha (0.35f)); g.fillRoundedRectangle (r, 8.0f);
+            if (clips.isEmpty() || clips[0] == nullptr) return;
+            auto* clip = clips[0].get();
+            auto& e = project.getEdit(); auto& ts = e.tempoSequence;
+            const auto s = current();
+            const auto pos = clip->getPosition();
+            const double cs = pos.getStart().inSeconds();
+            // two bars from the first hit in range (or the clip start)
+            double from = cs;
+            for (auto h : firstHits) if (! s.onlyRange || sel.contains (cs + h)) { from = cs + h; break; }
+            const double b0 = std::floor (ts.toBeats (te::TimePosition::fromSeconds (from)).inBeats() / 4.0) * 4.0;
+            const double t0 = jmax (cs, ts.toTime (te::BeatPosition::fromBeats (b0)).inSeconds());
+            const double t1 = jmin (pos.getEnd().inSeconds(), ts.toTime (te::BeatPosition::fromBeats (b0 + 8.0)).inSeconds());
+            if (t1 <= t0) return;
+            auto inner = r.reduced (8.0f, 8.0f);
+            auto xOf = [&] (double t) { return inner.getX() + (float) ((t - t0) / (t1 - t0)) * inner.getWidth(); };
+
+            // the clip as in the arrange: body, then its waveform in the same ink
+            auto col = clip->getColour();
+            if (col.isTransparent()) if (auto* t = clip->getTrack()) col = TrackHelpers::colourOf (*t);
+            g.setColour (ClipLook::body (col, clip->isMuted(), false)); g.fillRoundedRectangle (inner, 5.0f);
+            auto file = clip->getOriginalFile();
+            if (file != waveFile)
+            {
+                waveFile = file;
+                auto& fm = project.engine.getAudioFileFormatManager().readFormatManager;
+                waveReader.reset (fm.createReaderFor (file));
+                wavePeaks = Peaks::Cache::get().find (file, fm);
+            }
+            {
+                Graphics::ScopedSaveState sss (g);
+                g.reduceClipRegion (inner.toNearestInt());
+                g.setColour (ClipLook::ink (col, clip->isMuted()));
+                const double off = pos.getOffset().inSeconds(), speed = jmax (0.001, clip->getSpeedRatio());
+                te::TimeRange src (te::TimePosition::fromSeconds (off + (t0 - cs) * speed), te::TimePosition::fromSeconds (off + (t1 - cs) * speed));
+                NoThumb nt;
+                const float zoom = jlimit (0.0f, 32.0f, Decibels::decibelsToGain (clip->getGainDB(), -100.0f));
+                drawWaveSmooth (g, nt, waveReader.get(), inner.reduced (0.0f, 4.0f), src, 0, zoom, wavePeaks.get());
+            }
+
+            // the grid lines (the swing and triplets as set)
+            auto q = s.gridFor (e, cs);
+            const double step = q.step();
+            const double bA = ts.toBeats (te::TimePosition::fromSeconds (t0)).inBeats(), bB = ts.toBeats (te::TimePosition::fromSeconds (t1)).inBeats();
+            for (double b = std::floor (bA / (2 * step)) * 2 * step; b <= bB + 2 * step; b += 2 * step)
+                for (double line : { b, q.lineFor (b + step) })
+                {
+                    if (line < bA || line > bB) continue;
+                    const float x = xOf (ts.toTime (te::BeatPosition::fromBeats (line)).inSeconds());
+                    const bool beat = std::abs (line - std::round (line)) < 1e-6;
+                    g.setColour (Colours::white.withAlpha (beat ? 0.38f : 0.16f));
+                    g.fillRect (x, inner.getY(), 1.0f, inner.getHeight());
+                }
+
+            // each hit (red) and where it goes (green arrow); hits left alone are grey
+            const auto red = UI::vivid (Colour (0xffff4a4a)), grn = UI::vivid (Colour (0xff00c878));
+            for (auto h : firstHits)
+            {
+                const double t = cs + h;
+                if (t < t0 || t > t1) continue;
+                const bool inRange = ! s.onlyRange || sel.contains (t);
+                const double b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
+                const bool moves = inRange && ! q.leftAlone (b);
+                const float x = xOf (t);
+                g.setColour (moves ? red : c.text3);
+                g.fillRect (x - 1.0f, inner.getY() + 4.0f, 2.0f, 30.0f);
+                if (! moves) continue;
+                const float tx = xOf (ts.toTime (te::BeatPosition::fromBeats (q.target (b))).inSeconds());
+                if (std::abs (tx - x) < 2.0f) continue;
+                const float y = inner.getY() + 19.0f;
+                g.setColour (grn);
+                g.drawLine (x, y, tx, y, 2.0f);
+                Path a; const float d = tx > x ? 1.0f : -1.0f;
+                a.addTriangle (tx, y, tx - 7.0f * d, y - 5.0f, tx - 7.0f * d, y + 5.0f);
+                g.fillPath (a);
+            }
+            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
+            g.drawText (String (CharPointer_UTF8 ("red = the hit now  \xc2\xb7  green = where it goes  \xc2\xb7  lines = the grid")),
+                        inner.toNearestInt().reduced (6, 2), Justification::bottomLeft);
+        }
+
+        void close() { if (auto* dw = findParentComponentOfClass<DialogWindow>()) dw->exitModalState (0); }
+    };
+}
