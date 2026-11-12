@@ -1029,7 +1029,11 @@ inline int measure (const File& jobFile)
             }
         MemoryBlock before; inst->getStateInformation (before);
         auto isGeneric = [] (const String& n) { return n.length() == 4 && n[1] == '-' && n.substring (2).containsOnly ("0123456789"); };
-        int mi = 0;
+        // (1.6.1, user 2026-11-12 10:50: every module drawn 1:1 from its own picture) each module alone gets a panel
+        // picture at its defaults: modules/<module>/default/panel.png
+        std::unique_ptr<PanelShooter> modShot = std::make_unique<PanelShooter> (*inst);
+        if (! modShot->ok()) modShot.reset();
+        int mi = 0, modPics = 0;
         for (auto& [code, name] : modules)
         {
             prog.set (0, desc.name + ": setting up " + name + " alone (" + String (++mi) + " of " + String ((int) modules.size()) + ")", 0, 0, "running", {}, true);
@@ -1077,6 +1081,12 @@ inline int measure (const File& jobFile)
             def.state = base; def.source = name + " alone at its defaults";
             auto beforeAgain = [&settings] { return std::find_if (settings.begin(), settings.end(), [] (auto& x) { return x.kind == Setting::kAgain; }); };
             settings.insert (beforeAgain(), def);
+            if (modShot != nullptr)
+            {
+                prog.set (0, desc.name + ": picture of " + name, 0, 0, "running", {}, true);
+                auto pd = dir.getChildFile ("modules/" + safeName (name) + "/default"); pd.createDirectory();
+                if (modShot->shoot (pd.getChildFile ("panel.png"), 1500)) ++modPics;
+            }
             // (1.6) a control only does something when its section is in: when a band's frequency / Q / slope /
             // shape is swept, its section's "On" / "In" switch is put on and its gain set to a clear boost (about
             // +12 dB, or 80 % of the knob); a gain swept with its section's switch on. The companions are written in
@@ -1157,6 +1167,8 @@ inline int measure (const File& jobFile)
                 if (note.isNotEmpty()) moduleReport.add ("  " + name + ": " + paramAt (*inst, pi)->getName (64).substring (2) + note);
             }
         }
+        modShot.reset();
+        moduleReport.add (String (modPics) + " module pictures (modules/<module>/default/panel.png)");
         inst->setStateInformation (before.getData(), (int) before.getSize());
         settledValues (*inst);
         // (1.4.1) the default chain's own control sweeps are left out: its slots' parameters have no names when the
