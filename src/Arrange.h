@@ -1,6 +1,7 @@
 #pragma once
 #include "Project.h"
 #include "PeakFiles.h"
+#include "MouseActions.h"
 
 //==============================================================================
 // View state for the arrange window (time <-> pixels, track heights)
@@ -2177,7 +2178,48 @@ public:
         g.drawRoundedRectangle (UI::crisp (ob), rad, selected ? 2.0f : 1.0f);
     }
 
-    void mouseDown (const MouseEvent& e) override
+    // (307) the user's mouse actions: the keys are read through the table, then the standard code runs
+    String mousePlace (Point<float> p) const { return (p.x < 10.0f || p.x > (float) getWidth() - 10.0f) ? "clipEdge" : "clip"; }
+    ModifierKeys liveMods() const { return MouseActions::resolve (maPlace.isEmpty() ? String ("clip") : maPlace, ModifierKeys::getCurrentModifiers()).mods; }
+
+    void mouseDown (const MouseEvent& e0) override
+    {
+        maPlace = mousePlace (e0.position);
+        auto r = MouseActions::resolve (maPlace, e0.mods);
+        maSpecial = r.special;
+        if (maSpecial == MouseActions::nothing) { mode = Mode::none; return; }
+        mouseDownStd (MouseActions::withMods (e0, r.mods));
+    }
+    void mouseDrag (const MouseEvent& e0) override
+    {
+        if (maSpecial == MouseActions::nothing) return;
+        mouseDragStd (MouseActions::withMods (e0, MouseActions::resolve (maPlace, e0.mods).mods));
+    }
+    void mouseUp (const MouseEvent& e0) override
+    {
+        if (maSpecial == MouseActions::nothing) { maSpecial = 0; maPlace = {}; return; }
+        // copy and move: copies are left where the clips were (made before the clips change track, which is also async)
+        if (maSpecial == MouseActions::copyMove && mode == Mode::move && moved && globalHover < 0)
+        {
+            std::vector<std::pair<te::Clip::Ptr, te::TimePosition>> orig { { clip, startPos.getStart() } };
+            for (auto& g : group) if (g.first != nullptr) orig.push_back ({ g.first, g.second.getStart() });
+            MessageManager::callAsync ([orig]
+            {
+                for (auto& [c, at] : orig)
+                {
+                    if (c == nullptr || c->getTrack() == nullptr) continue;
+                    TrackHelpers::captureARAForCopy (*c);
+                    auto copy = te::duplicateClip (*c);
+                    TrackHelpers::clearARACapture (*c);
+                    if (copy != nullptr) copy->setStart (at, false, true);
+                }
+            });
+        }
+        mouseUpStd (MouseActions::withMods (e0, MouseActions::resolve (maPlace, e0.mods).mods));
+        maSpecial = 0; maPlace = {};
+    }
+
+    void mouseDownStd (const MouseEvent& e)
     {
         auto& sel = project.getSelection();
         if (! fxChip.isEmpty() && fxChip.contains (e.position) && ! e.mods.isPopupMenu())
@@ -2290,7 +2332,7 @@ public:
         getParentComponent()->repaint();
     }
 
-    void mouseDrag (const MouseEvent& e) override
+    void mouseDragStd (const MouseEvent& e)
     {
         if (mode == Mode::none) return;
         if (mode == Mode::envelope) { envelopeDrag (e); return; }
@@ -2298,7 +2340,7 @@ public:
         auto snapped = [this] (double sec)
         {
             // Shift (or Cmd) = free, off the grid
-            if (! view.snap || ModifierKeys::getCurrentModifiers().isCommandDown() || ModifierKeys::getCurrentModifiers().isShiftDown()) return sec;
+            if (! view.snap || liveMods().isCommandDown() || liveMods().isShiftDown()) return sec;
             auto& ts = project.getEdit().tempoSequence;
             auto b = ts.toBeats (te::TimePosition::fromSeconds (jmax (0.0, sec))).inBeats();
             b = std::round (b / view.gridBeats) * view.gridBeats;
@@ -2363,12 +2405,13 @@ public:
                 auto newStart = jmax (0.0, snapped (startPos.getStart().inSeconds() + delta));
                 auto shift = newStart - startPos.getStart().inSeconds();
                 for (auto& g : group) shift = jmax (shift, -g.second.getStart().inSeconds());
+                if (maSpecial == MouseActions::verticalOnly) shift = 0;
                 clip->setStart (te::TimePosition::fromSeconds (startPos.getStart().inSeconds() + shift), false, true);
                 for (auto& g : group)
                     if (g.first != nullptr) g.first->setStart (te::TimePosition::fromSeconds (g.second.getStart().inSeconds() + shift), false, true);
                 // vertical: which track it lands on is shown while dragging; the clips change track on release
                 // (moving them during the drag took the clip view away under the mouse and the drag stopped)
-                if (onTrackDelta) trackDelta = onTrackDelta (*clip, e.getScreenY());
+                if (onTrackDelta) trackDelta = maSpecial == MouseActions::timeOnly ? 0 : onTrackDelta (*clip, e.getScreenY());
                 if (onTrackPreview) onTrackPreview (allMoving(), trackDelta);
                 // over a global lane: lit there (released: the clip goes back and the lane acts on it)
                 {
@@ -2448,7 +2491,7 @@ public:
     void altCut (int x)
     {
         auto t = clip->getPosition().getStart().inSeconds() + x / view.pxPerSec;
-        if (view.snap && ! ModifierKeys::getCurrentModifiers().isShiftDown())
+        if (view.snap && ! liveMods().isShiftDown())
         {
             auto& ts = project.getEdit().tempoSequence;
             auto b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
@@ -2518,7 +2561,7 @@ public:
         }
     }
 
-    void mouseUp (const MouseEvent& e) override
+    void mouseUpStd (const MouseEvent& e)
     {
         // a plain click on a clip (no drag): it alone is selected. While stopped the playhead also goes there
         // (the start point); while playing it doesn't jump - locating during playback is the ruler's job
@@ -2955,7 +2998,7 @@ private:
     {
         const float w = (float) getWidth(), h = (float) getHeight();
         const float edge = 7.0f;
-        auto mods = ModifierKeys::getCurrentModifiers();
+        auto mods = MouseActions::resolve (mousePlace (p), ModifierKeys::getCurrentModifiers()).mods;
         // ⌥ at the clip end: change its speed (time-stretch) by dragging
         if (mods.isAltDown() && ! mods.isCommandDown() && p.x > w - 10.0f) return Zone::stretchEnd;
         if (mods.isAltDown() && ! mods.isCommandDown() && p.x < 10.0f && dynamic_cast<te::AudioClipBase*> (clip.get()) != nullptr) return Zone::stretchStart;
@@ -3182,6 +3225,8 @@ private:
         }
     }
     bool slipping = false, altCutPending = false;
+    int maSpecial = 0;          // (307) a new mouse action for this click / drag (MouseActions::Special)
+    String maPlace;
     int envDrag = -1;
 
     //==============================================================================

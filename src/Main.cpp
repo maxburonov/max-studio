@@ -67,6 +67,7 @@ namespace Cmd
         trackManager,                                        // (302) Track > Track Manager
         bigClock,                                            // (302) Window > Big Clock
         batchFades,                                          // (303) Item > Batch Fades
+        mouseActions,                                        // (307) Options > Mouse Actions
         lastCmd
     };
 }
@@ -8048,6 +8049,62 @@ public:
                                               + ", places found " + String (places ? "yes" : "NO"));
                 }
 
+                // (307) mouse actions: the table's answers, then a real Option-drag on a clip set to "Copy and move"
+                // (the user's own table put back after)
+                if (t != nullptr)
+                {
+                    const auto keep = Settings::get().getValue ("mouseActions");
+                    MouseActions::resetAll();
+                    const ModifierKeys lb (ModifierKeys::leftButtonModifier);
+                    const ModifierKeys altL (ModifierKeys::leftButtonModifier | ModifierKeys::altModifier);
+                    const bool standard = MouseActions::resolve ("clip", altL).mods == altL && MouseActions::resolve ("clip", altL).special == 0;
+                    MouseActions::set ("clip", MouseActions::alt, "copy");
+                    MouseActions::set ("clipEdge", MouseActions::alt, "trim");
+                    MouseActions::set ("note", MouseActions::cmd, "toggle");       // = the standard: not kept as a change
+                    MouseActions::load();
+                    auto rc = MouseActions::resolve ("clip", altL), re = MouseActions::resolve ("clipEdge", altL);
+                    const bool table = rc.special == MouseActions::copyMove && ! rc.mods.isAltDown() && rc.mods.isLeftButtonDown()
+                                    && re.special == 0 && ! re.mods.isAltDown()
+                                    && MouseActions::changedCount ("clip") == 1 && MouseActions::changedCount ("note") == 0
+                                    && MouseActions::resolve ("clip", ModifierKeys (ModifierKeys::rightButtonModifier | ModifierKeys::altModifier)).mods.isAltDown()
+                                    && MouseActions::resolve ("clip", lb).mods == lb;
+                    { MouseActions::View v; v.setSize (1100, 560); v.show (0); }
+
+                    // a MIDI clip at 4 s, Option-dragged 40 px to the right: the clip moves, a copy stays at 4 s
+                    int copies = 0; bool movedOn = false, copyAt4 = false; String why;
+                    auto mc = t->insertMIDIClip ("ma307", { te::TimePosition::fromSeconds (4.0), te::TimeDuration::fromSeconds (2.0) }, nullptr);
+                    MessageManager::getInstance()->runDispatchLoopUntil (300);
+                    ClipView* cv = nullptr;
+                    std::function<void (Component&)> find = [&] (Component& c) { for (auto* ch : c.getChildren()) { if (auto* v = dynamic_cast<ClipView*> (ch); v != nullptr && &v->getClipRef() == mc.get()) cv = v; find (*ch); } };
+                    find (arrange);
+                    if (mc == nullptr) why = "no clip";
+                    else if (cv == nullptr) why = "no clip view";
+                    else
+                    {
+                        auto src = Desktop::getInstance().getMainMouseSource();
+                        const Point<float> d ((float) cv->getWidth() * 0.5f, (float) cv->getHeight() - 4.0f);
+                        auto ev = [&] (Point<float> p, bool dragged) { return MouseEvent (src, p, altL, 1.0f, 0, 0, 0, 0, cv, cv, Time::getCurrentTime(), d, Time::getCurrentTime(), 1, dragged); };
+                        cv->mouseDown (ev (d, false));
+                        for (int st = 1; st <= 8; ++st) cv->mouseDrag (ev (d.translated (5.0f * st, 0), true));
+                        cv->mouseUp (ev (d.translated (40.0f, 0), true));
+                        MessageManager::getInstance()->runDispatchLoopUntil (300);
+                        for (auto* c : t->getClips())
+                            if (c->getName() == "ma307")
+                            {
+                                ++copies;
+                                if (std::abs (c->getPosition().getStart().inSeconds() - 4.0) < 1e-6) copyAt4 = true;
+                                else movedOn = true;
+                            }
+                        why << copies << " clips, one still at 4 s " << (copyAt4 ? "yes" : "NO") << ", one moved " << (movedOn ? "yes" : "NO");
+                    }
+                    { Array<te::Clip*> gone; for (auto* c : t->getClips()) if (c->getName() == "ma307") gone.add (c); for (auto* c : gone) c->removeFromParent(); }
+                    Settings::get().setValue ("mouseActions", keep);
+                    MouseActions::load();
+                    check (standard && table && copies == 2 && copyAt4 && movedOn,
+                           "mouse actions: standard passes through " + String (standard ? "yes" : "NO") + ", table " + String (table ? "yes" : "NO")
+                           + "; Option-drag set to Copy and move: " + why);
+                }
+
                 // Track Manager: every audio / folder track listed; hide in the arrange / mixer, mute, a column for all
                 if (t != nullptr)
                 {
@@ -10715,6 +10772,7 @@ public:
                 break;
             }
             case Cmd::actionList:     info.setInfo (String (juce::CharPointer_UTF8 ("Action List\xe2\x80\xa6")), {}, "Options", 0); info.addDefaultKeypress ('a', cmdK | sh); break;
+            case Cmd::mouseActions:   info.setInfo (String (juce::CharPointer_UTF8 ("Mouse Actions\xe2\x80\xa6")), "What a click or a drag does in each place, with each modifier", "Options", 0); break;
             case Cmd::toggleMonoStereo: info.setInfo ("Mono / Stereo (two clips selected: merge to stereo)", {}, "Edit", 0); break;
             case Cmd::takeReset: info.setInfo ("Reset Take Envelopes", {}, "Item", 0); break;
             case Cmd::nextTake:         info.setInfo ("Next Take", {}, "Item", 0); info.addDefaultKeypress ('t', ModifierKeys::shiftModifier); break;
@@ -10939,6 +10997,7 @@ public:
                         if (w->hasAnyTakes()) w->unpackTakes (true);
                 break;
             case Cmd::actionList:       showInWindow ("Action List", new ActionList (commands, importTable()), this, true); break;
+            case Cmd::mouseActions:     showToolWindow ("Mouse Actions", new MouseActions::View(), this, true, commands.getKeyMappings()); break;
             case Cmd::showRouting:      showToolWindow ("Routing", new RoutingMatrix (project), this, true, commands.getKeyMappings()); break;
             case Cmd::toggleTempoTrack: arrange.setShowTempo (! (arrange.showTempo && GlobalLanes::isOpen())); break;
             case Cmd::trackColour:      arrange.showColourPaletteForSelected(); break;
@@ -11601,7 +11660,7 @@ public:
                     }
                     break;
             case 7: add (Cmd::playStop); add (Cmd::record); add (Cmd::goStart); add (Cmd::goEnd); add (Cmd::rewindBar); add (Cmd::forwardBar); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::toggleLoop); add (Cmd::toggleClick); add (Cmd::tapTempo);
-                    m.addSeparator(); add (Cmd::actionList); m.addItem (String (juce::CharPointer_UTF8 ("Key Shortcuts\xe2\x80\xa6")), [this] { showKeyEditor(); }); break;
+                    m.addSeparator(); add (Cmd::actionList); add (Cmd::mouseActions); m.addItem (String (juce::CharPointer_UTF8 ("Key Shortcuts\xe2\x80\xa6")), [this] { showKeyEditor(); }); break;
             case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); m.addSeparator(); add (Cmd::trackManager); add (Cmd::performanceWin); add (Cmd::bigClock); break;
             case 9: add (Cmd::toggleQuickHelp); add (Cmd::shortcutSheet); add (Cmd::about); break;
             default: break;

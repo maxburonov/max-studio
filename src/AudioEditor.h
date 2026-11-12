@@ -260,7 +260,20 @@ public:
         setMouseCursor (m >= 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::NormalCursor);
     }
 
-    void mouseDown (const MouseEvent& e) override
+    // (307) the user's mouse actions on a stretch marker (the keys read through the table, then the standard code)
+    void mouseDown (const MouseEvent& e0) override
+    {
+        if (clip != nullptr && markerAt (e0.position) >= 0)
+        {
+            auto r = MouseActions::resolve ("marker", e0.mods);
+            if (r.special == MouseActions::nothing) { dragMarker = -1; return; }
+            mouseDownStd (MouseActions::withMods (e0, r.mods));
+            return;
+        }
+        mouseDownStd (e0);
+    }
+
+    void mouseDownStd (const MouseEvent& e)
     {
         if (clip == nullptr) return;
         auto m = markerAt (e.position);
@@ -281,7 +294,7 @@ public:
     {
         if (clip == nullptr || dragMarker < 0) return;
         auto cs = clip->getPosition().getStart().inSeconds(), off = clip->getPosition().getOffset().inSeconds();
-        auto t = snap (xToTime (e.x), e.mods.isShiftDown());
+        auto t = snap (xToTime (e.x), MouseActions::resolve ("marker", e.mods).mods.isShiftDown());
         clip->getWarpTimeManager().moveMarker (dragMarker, te::TimePosition::fromSeconds (t - cs + off));
         repaint();
     }

@@ -1,5 +1,6 @@
 #pragma once
 #include "Project.h"
+#include "MouseActions.h"
 using tracktion::core::BeatPosition;
 using tracktion::core::BeatDuration;
 
@@ -130,7 +131,24 @@ public:
     }
 
     //==============================================================================
-    void mouseDown (const MouseEvent& e) override
+    // (307) the user's mouse actions: the keys are read through the table (note / empty grid), then the standard code
+    void mouseDown (const MouseEvent& e0) override
+    {
+        maSpecial = 0;
+        if (clip != nullptr && grid.contains (e0.getPosition()) && ! keys.contains (e0.getPosition()) && ! velArea.contains (e0.getPosition()))
+        {
+            maPlace = noteAt (e0.position) != nullptr ? "note" : "grid";
+            auto r = MouseActions::resolve (maPlace, e0.mods);
+            maSpecial = r.special;
+            if (maSpecial == MouseActions::nothing) { drag = {}; return; }
+            mouseDownStd (MouseActions::withMods (e0, r.mods));
+            return;
+        }
+        maPlace = {};
+        mouseDownStd (e0);
+    }
+
+    void mouseDownStd (const MouseEvent& e)
     {
         if (clip == nullptr) return;
         grabKeyboardFocus();
@@ -268,6 +286,8 @@ public:
                 auto newAnchorEdit = snap (fromContent (anchorOrig) + rawDelta, false);
                 auto delta = toContentDelta (newAnchorEdit) - anchorOrig;
                 auto dp = yToNote (e.y) - yToNote (dragStart.y);
+                if (maSpecial == MouseActions::timeOnly)  dp = 0;
+                if (maSpecial == MouseActions::pitchOnly) delta = 0;
                 for (auto& o : drag.orig)
                     if (auto* n = noteFor (o.state))
                     {
@@ -298,6 +318,7 @@ public:
 
     void mouseUp (const MouseEvent&) override
     {
+        maSpecial = 0; maPlace = {};
         if (heldKey >= 0) { if (auto t = audioTrack()) t->turnOffGuideNotes(); heldKey = -1; }
         lasso.reset();
         drag = {};
@@ -447,6 +468,8 @@ private:
     std::optional<Rectangle<int>> lasso;
     Point<int> dragStart;
     int heldKey = -1, lastPreviewDelta = 0;
+    int maSpecial = 0;          // (307) a new mouse action for this click / drag (MouseActions::Special)
+    String maPlace;
     double lastPlayBeat = -1;
 
     enum class DragMode { none, move, resize, erase, lasso, velocity };
