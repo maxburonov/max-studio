@@ -8112,6 +8112,35 @@ public:
                            + String (previewOn) + " of " + String (previewN) + " on triplet lines");
                 }
 
+                // (309) Find similar sounds: a low thump is nearer to another low thump than to a hiss; the cache keeps it
+                {
+                    auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_similar");
+                    dir.createDirectory();
+                    auto write = [&] (const String& name, std::function<float (double)> fn, double secs)
+                    {
+                        auto f = dir.getChildFile (name);
+                        WavAudioFormat wav;
+                        std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 44100.0, 1, 24, {}, 0));
+                        AudioBuffer<float> buf (1, (int) (44100 * secs));
+                        for (int i = 0; i < buf.getNumSamples(); ++i) buf.setSample (0, i, fn (i / 44100.0));
+                        if (wr) wr->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+                        return f;
+                    };
+                    Random rnd (5);
+                    auto k1 = write ("kick1.wav", [] (double t) { return (float) (std::sin (6.283 * 55.0 * t) * std::exp (-t * 9.0)); }, 0.5);
+                    auto k2 = write ("kick2.wav", [] (double t) { return (float) (0.4 * std::sin (6.283 * 62.0 * t) * std::exp (-t * 11.0)); }, 0.5);
+                    auto h1 = write ("hat1.wav", [&rnd] (double t) { return (float) ((rnd.nextFloat() * 2 - 1) * 0.5 * std::exp (-t * 60.0)); }, 0.5);
+                    AudioFormatManager fm; fm.registerBasicFormats();
+                    auto a = BrowserIndex::featuresOf (k1, fm), b = BrowserIndex::featuresOf (k2, fm), c = BrowserIndex::featuresOf (h1, fm);
+                    const float dKick = BrowserIndex::distance (a, b), dHat = BrowserIndex::distance (a, c);
+                    BrowserIndex::FeatureCache::get().put (k2, b);
+                    BrowserIndex::Features back;
+                    const bool cached = BrowserIndex::FeatureCache::get().find (k2, back) && std::abs (back.timbre[2] - b.timbre[2]) < 1e-4f;
+                    dir.deleteRecursively();
+                    check (a.ok && b.ok && c.ok && dKick < dHat && cached,
+                           "find similar sounds: kick-kick " + String (dKick, 2) + " < kick-hat " + String (dHat, 2) + ", cache " + String (cached ? "yes" : "NO"));
+                }
+
                 // (309) the mixer in its own window and back
                 {
                     setMixerOwnWindow (true);

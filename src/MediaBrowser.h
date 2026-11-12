@@ -693,8 +693,6 @@ private:
     // Find similar: the nearest sounds of the same kind (loop / one-shot), worked out in the background
     // (shared by the search threads; made once, never destroyed, so a thread still running at quit is safe)
     static std::atomic<int>& similarGeneration() { static auto* g = new std::atomic<int> (0); return *g; }
-    static CriticalSection& similarCacheLock() { static auto* c = new CriticalSection(); return *c; }
-    static std::map<String, BrowserIndex::Features>& similarCache() { static auto* m = new std::map<String, BrowserIndex::Features>(); return *m; }
     void findSimilar (const File& f)
     {
         similarTo = f; similarBusy = true; similarItems.clear();
@@ -705,38 +703,45 @@ private:
         Thread::launch ([sp = Component::SafePointer<MediaBrowser> (this), f, gen, entries = std::move (entries)]
         {
             AudioFormatManager fm; fm.registerBasicFormats();
-            auto& cacheLock = similarCacheLock();
-            auto& cache = similarCache();
+            auto& cache = BrowserIndex::FeatureCache::get();         // (309) kept on disk: the library is listened to once
             auto feat = [&] (const File& x)
             {
-                { const ScopedLock sl (cacheLock); if (auto it = cache.find (x.getFullPathName()); it != cache.end()) return it->second; }
-                auto ft = BrowserIndex::featuresOf (x, fm);
-                const ScopedLock sl (cacheLock); cache[x.getFullPathName()] = ft;
+                BrowserIndex::Features ft;
+                if (cache.find (x, ft)) return ft;
+                ft = BrowserIndex::featuresOf (x, fm);
+                cache.put (x, ft);
                 return ft;
             };
             const auto me = feat (f);
             const bool loop = f.getFileName().toLowerCase().contains ("loop") || me.seconds > 2.5f;
             std::vector<std::pair<float, File>> near;
-            int looked = 0;
+            // the best so far, shown while the rest is still being listened to (the first time a big library takes a while)
+            auto post = [&] (bool done)
+            {
+                auto sorted = near;
+                std::sort (sorted.begin(), sorted.end(), [] (auto& a, auto& b) { return a.first < b.first; });
+                Array<Item> out;
+                for (size_t i = 0; i < sorted.size() && i < 60; ++i) { Item it; it.file = sorted[i].second; it.kind = Kind::audio; it.title = it.file.getFileNameWithoutExtension(); out.add (it); }
+                MessageManager::callAsync ([sp, f, out, done]
+                {
+                    if (sp == nullptr || sp->similarTo != f) return;
+                    sp->similarItems = out; sp->similarBusy = ! done;
+                    sp->refresh();
+                });
+            };
+            int looked = 0, fresh = 0;
             for (auto& e : entries)
             {
                 if (e.midi || e.file == f) continue;
-                if (++looked > 2500 || similarGeneration().load() != gen) break;
-                auto ft = feat (e.file);
+                if (++looked > 40000 || similarGeneration().load() != gen) break;
+                BrowserIndex::Features ft;
+                if (! cache.find (e.file, ft)) { ft = BrowserIndex::featuresOf (e.file, fm); cache.put (e.file, ft); if (++fresh % 400 == 0) post (false); }
                 if (! ft.ok || (ft.seconds > 2.5f) != loop) continue;
                 near.push_back ({ BrowserIndex::distance (me, ft), e.file });
             }
+            cache.save();
             if (similarGeneration().load() != gen) return;
-            { const ScopedLock sl (cacheLock); if (cache.size() > 20000) cache.clear(); }
-            std::sort (near.begin(), near.end(), [] (auto& a, auto& b) { return a.first < b.first; });
-            Array<Item> out;
-            for (size_t i = 0; i < near.size() && i < 60; ++i) { Item it; it.file = near[i].second; it.kind = Kind::audio; it.title = it.file.getFileNameWithoutExtension(); out.add (it); }
-            MessageManager::callAsync ([sp, f, out]
-            {
-                if (sp == nullptr || sp->similarTo != f) return;
-                sp->similarItems = out; sp->similarBusy = false;
-                sp->refresh();
-            });
+            post (true);
         });
     }
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "maxdsp/SoundFeatures.h"
 // included from Panels.h (before MediaBrowser.h)
 #include "ChordAI.h"
 
@@ -169,55 +170,88 @@ namespace BrowserIndex
     };
 
     //==========================================================================
-    // "Find similar": the character of a sound in a few numbers (first 4 s, mono)
-    struct Features { float seconds = 0, rmsDb = -100, centroid = 0, zcr = 0, attack = 0; bool ok = false; };
+    // "Find similar" (309): the character of a sound - timbre in 24 bands, noisiness, level in time, length, loudness,
+    // attack (maxdsp/SoundFeatures.h, Catch2: on a set of 9 close kinds of drum / bass / pad sounds the 4 nearest are
+    // all the same kind; the 5 numbers used before got 91 %). First 4 s, mono.
+    using Features = maxdsp::SoundFeatures;
 
     inline Features featuresOf (const File& f, AudioFormatManager& fm)
     {
-        Features ft;
         std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (f));
-        if (rd == nullptr || rd->sampleRate <= 0 || rd->lengthInSamples <= 0) return ft;
-        ft.seconds = (float) (rd->lengthInSamples / rd->sampleRate);
+        if (rd == nullptr || rd->sampleRate <= 0 || rd->lengthInSamples <= 0) return {};
         const int n = (int) jmin ((int64) (rd->sampleRate * 4.0), rd->lengthInSamples);
         AudioBuffer<float> b ((int) jmax (1u, rd->numChannels), n);
         rd->read (&b, 0, n, 0, true, true);
         std::vector<float> m ((size_t) n);
         for (int i = 0; i < n; ++i) { float v = 0; for (int c = 0; c < b.getNumChannels(); ++c) v += b.getSample (c, i); m[(size_t) i] = v / (float) b.getNumChannels(); }
-        double sq = 0; int z = 0, peakAt = 0; float peak = 0;
-        for (int i = 0; i < n; ++i)
-        {
-            sq += (double) m[(size_t) i] * m[(size_t) i];
-            if (i > 0 && (m[(size_t) i] >= 0) != (m[(size_t) i - 1] >= 0)) ++z;
-            if (std::abs (m[(size_t) i]) > peak) { peak = std::abs (m[(size_t) i]); peakAt = i; }
-        }
-        ft.rmsDb = (float) (10.0 * std::log10 (sq / jmax (1, n) + 1e-12));
-        ft.zcr = (float) z / (float) jmax (1, n) * (float) rd->sampleRate;      // crossings a second
-        ft.attack = (float) peakAt / (float) rd->sampleRate;
-        // brightness: the spectral centroid of a few 2048 frames
-        juce::dsp::FFT fft (11);
-        std::vector<float> buf (4096);
-        double num = 0, den = 0;
-        for (int start = 0; start + 2048 <= n; start += jmax (2048, n / 8))
-        {
-            std::fill (buf.begin(), buf.end(), 0.0f);
-            for (int i = 0; i < 2048; ++i) buf[(size_t) i] = m[(size_t) (start + i)] * (0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * i / 2047.0f));
-            fft.performFrequencyOnlyForwardTransform (buf.data());
-            for (int k = 1; k < 1024; ++k) { const double hz = k * rd->sampleRate / 2048.0; num += hz * buf[(size_t) k]; den += buf[(size_t) k]; }
-        }
-        ft.centroid = den > 0 ? (float) (num / den) : 0.0f;
-        ft.ok = true;
-        return ft;
+        return maxdsp::soundFeatures (m.data(), n, rd->sampleRate, (double) rd->lengthInSamples / rd->sampleRate);
     }
 
-    inline float distance (const Features& a, const Features& b)
+    inline float distance (const Features& a, const Features& b) { return maxdsp::soundDistance (a, b); }
+
+    // the features of every file looked at, kept on disk (Max Studio/similar.cache): the library is listened to once
+    struct FeatureCache
     {
-        auto lg = [] (float v) { return std::log2 (jmax (1.0e-3f, v)); };
-        return 1.0f * std::abs (lg (a.seconds) - lg (b.seconds))
-             + 0.08f * std::abs (a.rmsDb - b.rmsDb)
-             + 1.5f * std::abs (lg (a.centroid) - lg (b.centroid))
-             + 0.8f * std::abs (lg (a.zcr) - lg (b.zcr))
-             + 0.6f * std::abs (lg (a.attack + 0.002f) - lg (b.attack + 0.002f));
-    }
+        static FeatureCache& get() { static auto* c = new FeatureCache(); return *c; }      // never destroyed (threads)
+
+        bool find (const File& f, Features& out)
+        {
+            const ScopedLock sl (lock);
+            load();
+            auto it = map.find (f.getFullPathName());
+            if (it == map.end() || it->second.first != stamp (f)) return false;
+            out = it->second.second; return true;
+        }
+        void put (const File& f, const Features& ft)
+        {
+            const ScopedLock sl (lock);
+            load();
+            map[f.getFullPathName()] = { stamp (f), ft };
+            if (++unsaved >= 200) saveLocked();
+        }
+        void save() { const ScopedLock sl (lock); saveLocked(); }
+
+    private:
+        CriticalSection lock;
+        std::map<String, std::pair<int64, Features>> map;
+        bool loaded = false; int unsaved = 0;
+
+        static int64 stamp (const File& f) { return f.getSize() * 1000003 + f.getLastModificationTime().toMilliseconds(); }
+        static File file() { auto d = File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Max Studio"); d.createDirectory(); return d.getChildFile ("similar.cache"); }
+        static constexpr int fields = 4 + Features::numBands + Features::numSlots;
+
+        void load()
+        {
+            if (loaded) return;
+            loaded = true;
+            for (auto& line : StringArray::fromLines (file().loadFileAsString()))
+            {
+                auto p = StringArray::fromTokens (line, "\t", {});
+                if (p.size() != 2 + fields) continue;
+                Features ft; int k = 2;
+                ft.seconds = p[k++].getFloatValue(); ft.rmsDb = p[k++].getFloatValue(); ft.attack = p[k++].getFloatValue(); ft.flatness = p[k++].getFloatValue();
+                for (auto& v : ft.timbre) v = p[k++].getFloatValue();
+                for (auto& v : ft.shape) v = p[k++].getFloatValue();
+                ft.ok = true;
+                map[p[0]] = { p[1].getLargeIntValue(), ft };
+            }
+        }
+        void saveLocked()
+        {
+            unsaved = 0;
+            String out;
+            for (auto& [path, e] : map)
+            {
+                auto& ft = e.second;
+                if (! ft.ok) continue;
+                out << path << "\t" << String (e.first) << "\t" << ft.seconds << "\t" << ft.rmsDb << "\t" << ft.attack << "\t" << ft.flatness;
+                for (auto v : ft.timbre) out << "\t" << String (v, 2);
+                for (auto v : ft.shape) out << "\t" << String (v, 2);
+                out << "\n";
+            }
+            file().replaceWithText (out);
+        }
+    };
 
     //==========================================================================
     // the chord that a set of notes played together makes (at least 3 pitch classes; empty = none)
