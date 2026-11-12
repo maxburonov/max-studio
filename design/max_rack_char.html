@@ -35,14 +35,14 @@ const T = (S, x, y, t, size = 8, col = '#d8dade', w = 600, anchor = 'middle', ls
 // a knob in our rendering: style 'black' (dark cap, white pointer, skirt), 'white' (pearl skirted, numbers on the skirt),
 // 'colour' (a coloured cap with a light rim), 'grey' (a satin grey cap)
 function knob(S, x, y, r, f, style, col, scale) {
-  // ONE knob design for every module (the user, 2026-11-12 10:14): a dark knurled cap on a dark skirt, the same
-  // light, shadow and pointer everywhere; a module's colour only tints the cap's top insert (FG-S bands, FG-N HP /
-  // LINE, FG-Stress white, FG-N grey) - the shape never changes
-  const id = ++ID, a = (-135 + 270 * f) * Math.PI / 180, facets = scale && scale.facets;
-  const ins = { black: '#2a2c30', white: '#d9dbe0', grey: '#a9adb4', colour: col || '#a3221e' }[style];
-  S.h += `<defs><linearGradient id="sd${id}" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#4c4f55"/><stop offset="1" stop-color="#050506"/></linearGradient>
-    <radialGradient id="tp${id}" cx=".36" cy=".3" r=".85"><stop offset="0" stop-color="#3b3e44"/><stop offset="1" stop-color="#121316"/></radialGradient>
-    <radialGradient id="in${id}" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="${shade(ins, .22)}"/><stop offset="1" stop-color="${shade(ins, -.45)}"/></radialGradient>
+  // ONE knob design (the user 10:14), and like the original the cap carries the knob's colour over almost its whole
+  // size (the user 10:48 "knoblar farqini qara"): a thin dark knurled skirt, a big domed cap in the module's colour
+  // (FG-S bands, FG-N grey, FG-Stress white, black elsewhere), a bevel, a soft sheen, the same white pointer
+  const id = ++ID, a = (-135 + 270 * f) * Math.PI / 180;
+  const cap = { black: '#24262a', white: '#e4e5e8', grey: '#b4b8bf', colour: col || '#a3221e' }[style];
+  S.h += `<defs><linearGradient id="sd${id}" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#6a6d73"/><stop offset=".5" stop-color="#2a2c30"/><stop offset="1" stop-color="#08090a"/></linearGradient>
+    <radialGradient id="cp${id}" cx=".36" cy=".3" r=".9"><stop offset="0" stop-color="${shade(cap, .3)}"/><stop offset=".55" stop-color="${cap}"/><stop offset="1" stop-color="${shade(cap, -.5)}"/></radialGradient>
+    <linearGradient id="bv${id}" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".5"/></linearGradient>
     <filter id="cs${id}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="${r / 6}"/></filter></defs>`;
   if (scale) {   // the tick scale and its numbers, close around the knob
     const R0 = r + 3, lr = scale.lr || 13;
@@ -51,22 +51,20 @@ function knob(S, x, y, r, f, style, col, scale) {
                         : `<line x1="${x + R0 * Math.sin(b)}" y1="${y - R0 * Math.cos(b)}" x2="${x + R1 * Math.sin(b)}" y2="${y - R1 * Math.cos(b)}" stroke="${scale.col || '#b9bcc3'}" stroke-width="${big ? 1.2 : .7}"/>`; }
     (scale.labels || []).forEach(([t, frac]) => { const b = (-135 + 270 * frac) * Math.PI / 180, R2 = r + lr; S.h += `<text x="${x + R2 * Math.sin(b)}" y="${y - R2 * Math.cos(b) + 2.4}" text-anchor="middle" font-family="Inter" font-size="${scale.ls || 6.6}" font-weight="600" fill="${scale.col || '#b9bcc3'}">${t}</text>`; });
   }
-  S.h += `<ellipse cx="${x + r * .16}" cy="${y + r * .22}" rx="${r * 1.02}" ry="${r * .98}" fill="#000" opacity=".55" filter="url(#cs${id})"/>`;
-  // the skirt
-  S.h += `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#sd${id})" stroke="#000" stroke-width=".8"/>`;
-  S.h += `<circle cx="${x}" cy="${y}" r="${r - 1.2}" fill="none" stroke="#5a5d63" stroke-width=".8" opacity=".7" stroke-dasharray="${r * 1.6} ${r * 6}" transform="rotate(-150 ${x} ${y})"/>`;
-  // the knurled cap
-  const rc = r * .76;
-  S.h += `<circle cx="${x}" cy="${y}" r="${rc}" fill="url(#sd${id})" stroke="#000" stroke-width=".7"/>`;
-  for (let k = 0; k < 48; ++k) { const b = k * Math.PI / 24; S.h += `<line x1="${x + rc * Math.sin(b)}" y1="${y - rc * Math.cos(b)}" x2="${x + (rc - 2.4) * Math.sin(b)}" y2="${y - (rc - 2.4) * Math.cos(b)}" stroke="${Math.sin(b - .8) < 0 ? '#5d6066' : '#0a0a0b'}" stroke-width=".8"/>`; }
-  const rt = rc * .8, cx = x - rc * .04, cy = y - rc * .05;
-  S.h += `<circle cx="${cx}" cy="${cy}" r="${rt}" fill="url(#tp${id})"/>`;
-  // the top insert in the module's colour, and its small glossy spot
-  const ri = rt * .78;
-  S.h += `<circle cx="${cx}" cy="${cy}" r="${ri}" fill="url(#in${id})" stroke="#000" stroke-opacity=".5" stroke-width=".6"/>`;
-  S.h += `<ellipse cx="${cx - ri * .36}" cy="${cy - ri * .42}" rx="${ri * .28}" ry="${ri * .15}" fill="#fff" opacity="${style === 'black' ? .08 : .22}" transform="rotate(-35 ${cx - ri * .36} ${cy - ri * .42})"/>`;
-  // the pointer: the same white line on every knob, from the insert to the cap's edge
-  S.h += `<line x1="${cx + ri * .2 * Math.sin(a)}" y1="${cy - ri * .2 * Math.cos(a)}" x2="${cx + rt * .97 * Math.sin(a)}" y2="${cy - rt * .97 * Math.cos(a)}" stroke="#f4f5f7" stroke-width="${Math.max(1.5, r / 10)}" stroke-linecap="round"/>`;
+  S.h += `<ellipse cx="${x + r * .14}" cy="${y + r * .2}" rx="${r}" ry="${r * .97}" fill="#000" opacity=".5" filter="url(#cs${id})"/>`;
+  // the thin knurled skirt
+  S.h += `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#sd${id})" stroke="#000" stroke-width=".7"/>`;
+  const n = Math.max(36, Math.round(r * 3));
+  for (let k = 0; k < n; ++k) { const b = k * 2 * Math.PI / n; S.h += `<line x1="${x + r * Math.sin(b)}" y1="${y - r * Math.cos(b)}" x2="${x + (r - Math.max(1.6, r * .1)) * Math.sin(b)}" y2="${y - (r - Math.max(1.6, r * .1)) * Math.cos(b)}" stroke="${Math.sin(b - .8) < 0 ? '#7a7d83' : '#050506'}" stroke-width=".7"/>`; }
+  // the big cap in the knob's colour, its bevel and sheen
+  const rc = r * .84;
+  S.h += `<circle cx="${x}" cy="${y}" r="${rc}" fill="url(#cp${id})" stroke="#000" stroke-opacity=".7" stroke-width=".8"/>`;
+  S.h += `<circle cx="${x}" cy="${y}" r="${rc - .9}" fill="none" stroke="url(#bv${id})" stroke-width="1.4"/>`;
+  S.h += `<ellipse cx="${x - rc * .3}" cy="${y - rc * .38}" rx="${rc * .42}" ry="${rc * .2}" fill="#fff" opacity="${style === 'black' ? .07 : .2}" transform="rotate(-35 ${x - rc * .3} ${y - rc * .38})"/>`;
+  // the pointer: the same white line on every knob (a thin dark edge keeps it seen on a white cap)
+  const p0 = rc * .15, p1 = rc * .95, w = Math.max(1.6, r / 9.5);
+  S.h += `<line x1="${x + p0 * Math.sin(a)}" y1="${y - p0 * Math.cos(a)}" x2="${x + p1 * Math.sin(a)}" y2="${y - p1 * Math.cos(a)}" stroke="#000" stroke-opacity=".45" stroke-width="${w + 1.2}" stroke-linecap="round"/>`;
+  S.h += `<line x1="${x + p0 * Math.sin(a)}" y1="${y - p0 * Math.cos(a)}" x2="${x + p1 * Math.sin(a)}" y2="${y - p1 * Math.cos(a)}" stroke="#f6f7f9" stroke-width="${w}" stroke-linecap="round"/>`;
 }
 function shade(hex, k) { const n = parseInt(hex.slice(1, 7), 16); let r = n >> 16, g = n >> 8 & 255, b = n & 255;
   const f = v => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k); return `rgb(${f(r)},${f(g)},${f(b)})`; }
@@ -125,28 +123,28 @@ face('linear-gradient(#1d1e21, #111214)', S => {
   const fl = { HF: [['1.5', 0], ['2', .14], ['5', .38], ['10', .62], ['14', .86], ['16', 1]], HMF: [['.6', 0], ['.8', .14], ['1.5', .38], ['4.5', .62], ['6', .86], ['7', 1]],
                LMF: [['.2', 0], ['.3', .14], ['.8', .38], ['1.5', .62], ['2.0', .86], ['2.5', 1]], LF: [['30', 0], ['50', .14], ['160', .38], ['300', .62], ['385', .86], ['450', 1]] };
   [['HF', '#a3221e', 100, 60, 98, 58], ['HMF', '#b9601d', 180, 140, 104, 184], ['LMF', '#2a6f35', 340, 300, 104, 344], ['LF', '#2a4a8c', 420, 458, 98, 446]].forEach(([n, c, fy, gy, nx, ny]) => {
-    knob(S, 51, fy, 19.5, .5, 'colour', c, { n: 8, labels: fl[n], lr: 13, ls: 6 }); T(S, 51, fy + 30, n === 'LF' ? 'Hz' : 'kHz', 5.6, '#9a9da5');
+    knob(S, 51, fy, 23, .5, 'colour', c, { n: 8, labels: fl[n], lr: 13, ls: 6 }); T(S, 51, fy + 30, n === 'LF' ? 'Hz' : 'kHz', 5.6, '#9a9da5');
     T(S, nx, ny, n, 10, '#e3e4e7', 500, 'start');
-    knob(S, 158, gy, 19.5, .5, 'colour', c, { n: 10, major: 5, dots: 1, labels: [['−', .04], ['+', .96]], lr: 11 }); T(S, 158, gy + 29, 'dB', 5.6, '#9a9da5');
+    knob(S, 158, gy, 23, .5, 'colour', c, { n: 10, major: 5, dots: 1, labels: [['−', .04], ['+', .96]], lr: 11 }); T(S, 158, gy + 31, 'dB', 5.6, '#9a9da5');
   });
-  [['#b9601d', 222], ['#2a6f35', 380]].forEach(([c, y]) => { knob(S, 158, y, 19.5, .4, 'colour', c, { n: 10, dots: 1 }); T(S, 158, y + 29, 'Q', 5.6, '#9a9da5');
+  [['#b9601d', 222], ['#2a6f35', 380]].forEach(([c, y]) => { knob(S, 158, y, 23, .4, 'colour', c, { n: 10, dots: 1 }); T(S, 158, y + 31, 'Q', 5.6, '#9a9da5');
     S.h += `<path d="M 128 ${y + 28} l 3 -4 l 3 4" stroke="#9a9da5" fill="none" stroke-width="1"/><path d="M 180 ${y + 28} l 3 -4 l 3 4" stroke="#9a9da5" fill="none" stroke-width="1"/>`; });
   keyBtn(S, 34, 39, 34, 14, 'BELL', false); keyBtn(S, 34, 467, 34, 14, 'BELL', false);
   [[82, 46], [82, 474]].forEach(([x, y]) => S.h += `<circle cx="${x}" cy="${y}" r="3.2" fill="#5a1414" stroke="#111"/><circle cx="${x - .8}" cy="${y - .8}" r="1.1" fill="#c44" opacity=".6"/>`);
   T(S, 51, 258, 'FG-S', 17, '#e3e4e7', 700, 'middle', 1); T(S, 51, 270, 'BRIT 4K EQ', 5.4, '#9a9da5', 600, 'middle', 2);
-  knob(S, 104, 524, 20, 0, 'black', null, { n: 6, dots: 1, labels: [['OUT', 0], ['20', .2], ['60', .4], ['100', .6], ['300', .8], ['500', 1]], lr: 14, ls: 6 }); T(S, 104, 562, 'Hz', 5.6, '#9a9da5');
+  knob(S, 104, 524, 22, 0, 'black', null, { n: 6, dots: 1, labels: [['OUT', 0], ['20', .2], ['60', .4], ['100', .6], ['300', .8], ['500', 1]], lr: 14, ls: 6 }); T(S, 104, 562, 'Hz', 5.6, '#9a9da5');
   T(S, 22, 534, 'FILTER', 7, '#c9cbd0', 600, 'start');
 });
 // 3 FG-N: steel-blue panel, a grey gain knob on top (high shelf), three freq / gain rows of satin grey knobs with the
 //   band-shape icons, a blue high-pass knob and a big red LINE knob at the bottom, a DRIVE key
 face('linear-gradient(#2a3f52, #1a2834)', S => {
   T(S, 26, 72, 'FG-N', 20, '#eef2f7', 700, 'start', 1); T(S, 28, 87, 'BRIT N EQ', 6.5, '#c8d3df', 600, 'start', 2);
-  knob(S, 138, 80, 20, .5, 'grey', null, { n: 10, major: 5, dots: 1, col: '#e3e9f0', labels: [['−', .02], ['0', .5], ['+', .98]], lr: 11 });
+  knob(S, 138, 80, 23.5, .5, 'grey', null, { n: 10, major: 5, dots: 1, col: '#e3e9f0', labels: [['−', .02], ['0', .5], ['+', .98]], lr: 11 });
   const rows = [182, 284, 386], dv = [127, 233, 335];
   rows.forEach((y, i) => { S.h += `<line x1="8" y1="${dv[i]}" x2="206" y2="${dv[i]}" stroke="#4f6c88" stroke-width="1"/>`;
-    knob(S, 53, y, 20.5, .45, 'grey', null, { n: 10, dots: 1, col: '#e3e9f0', labels: i < 2 ? [['.36', 0], ['.7', .25], ['1.6', .5], ['3.2', .75], ['7.2', 1]] : [['35', 0], ['60', .3], ['110', .7], ['220', 1]], lr: 12, ls: 6 });
-    T(S, 53, y + 32, i < 2 ? 'kHz' : 'Hz', 6, '#c8d3df');
-    knob(S, 160, y, 20, .5, 'grey', null, { n: 10, major: 5, dots: 1, col: '#e3e9f0', labels: [['−', .02], ['0', .5], ['+', .98]], lr: 11 });
+    knob(S, 53, y, 24, .45, 'grey', null, { n: 10, dots: 1, col: '#e3e9f0', labels: i < 2 ? [['.36', 0], ['.7', .25], ['1.6', .5], ['3.2', .75], ['7.2', 1]] : [['35', 0], ['60', .3], ['110', .7], ['220', 1]], lr: 12, ls: 6 });
+    T(S, 53, y + 35, i < 2 ? 'kHz' : 'Hz', 6, '#c8d3df');
+    knob(S, 160, y, 23.5, .5, 'grey', null, { n: 10, major: 5, dots: 1, col: '#e3e9f0', labels: [['−', .02], ['0', .5], ['+', .98]], lr: 11 });
     S.h += i < 2 ? `<path d="M 96 ${y - 12} h 6 q 4 -9 8 0 h 6" stroke="#e3e9f0" fill="none" stroke-width="1.2"/>` : `<path d="M 96 ${y - 14} h 7 q 4 0 6 4 h 7" stroke="#e3e9f0" fill="none" stroke-width="1.2"/>`; });
   S.h += `<path d="M 172 ${81} h 7 q 4 0 6 -5 h 6" stroke="#e3e9f0" fill="none" stroke-width="1.2"/><path d="M 22 ${546} q 6 -10 14 -10 h 10" stroke="#e3e9f0" fill="none" stroke-width="1.2"/>`;
   S.h += `<line x1="8" y1="434" x2="206" y2="434" stroke="#4f6c88" stroke-width="1"/>`;
