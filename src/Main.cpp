@@ -8074,7 +8074,7 @@ public:
                         }
                         if (wr) wr->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
                     }
-                    int onTriplet = 0, markers = 0, outside = 0, previewN = 0, previewOn = 0;
+                    int onTriplet = 0, markers = 0, outside = 0, previewN = 0, previewOn = 0, feelOn = 0, feelOff = 0, feelMoved = 0;
                     if (auto c = t->insertWaveClip ("q68", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (barSec * 2.0) }, {} }, false))
                     {
                         maxdsp::QuantizeGrid q; q.gridBeats = 0.5; q.triplet = true;
@@ -8087,6 +8087,19 @@ public:
                             if (w >= barSec) { ++outside; continue; }
                             ++markers;
                             if (std::abs (b * 3.0 - std::round (b * 3.0)) < 0.02) ++onTriplet;
+                        }
+                        // (309) by the beat: every beat's second eighth at two thirds, the beats where they were
+                        {
+                            const int moved = Warp::toSixEightFeel (*c);
+                            auto& ms2 = c->getWarpTimeManager().getMarkers();
+                            for (int i = 1; i + 1 < ms2.size(); ++i)
+                            {
+                                const double b = ts.toBeats (te::TimePosition::fromSeconds (ms2[i]->warpTime.inSeconds())).inBeats();
+                                const double fr = b - std::floor (b);
+                                if (std::abs (fr - 2.0 / 3.0) < 0.01) ++feelOn;
+                                else if (fr > 0.01 && fr < 0.99) ++feelOff;
+                            }
+                            feelMoved = moved;
                         }
                         // the Audio Quantize window on the same clip: its preview shows the same targets
                         {
@@ -8111,6 +8124,8 @@ public:
                            "audio quantize to 1/8 triplets (6/8 feel): " + String (onTriplet) + " of " + String (markers)
                            + " markers on triplet lines, " + String (outside) + " outside the range; the window's preview "
                            + String (previewOn) + " of " + String (previewN) + " on triplet lines");
+                    check (feelMoved >= 6 && feelOn == feelMoved && feelOff == 0,
+                           "6/8 feel by the beat: " + String (feelOn) + " of " + String (feelMoved) + " eighths at 2/3 of the beat, " + String (feelOff) + " markers elsewhere");
                 }
 
                 // (309) Find similar sounds: a low thump is nearer to another low thump than to a hiss; the cache keeps it
@@ -10769,7 +10784,8 @@ public:
         add ("Audio Quantize 50%", "Item", audio ("Audio quantize", [this] (te::WaveAudioClip& c) { Tools::quantizeAudio (c, arrange.view.gridBeats, 0.5f); }));
         add ("Warp Transients to Grid", "Item", audio ("Warp to grid", [this] (te::WaveAudioClip& c) { Warp::warpToGrid (c, arrange.view.gridBeats, 1.0f); }));
         // (308) a straight 4/4 played in 6/8 / 12/8 feel: the hits onto 1/8 triplets (stretched between, or cut)
-        add ("Warp Transients to 6/8 Feel (1/8 triplets)", "Item", audio ("Warp to 6/8 feel", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5; q.triplet = true; Warp::warpToGrid (c, q); }));
+        add ("Warp to 6/8 Feel (by the beat)", "Item", audio ("Warp to 6/8 feel", [] (te::WaveAudioClip& c) { Warp::toSixEightFeel (c); }));
+        add ("Warp Transients to 1/8 Triplets", "Item", audio ("Warp to triplets", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5; q.triplet = true; Warp::warpToGrid (c, q); }));
         add ("Audio Quantize to 6/8 Feel (1/8 triplets, cut)", "Item", audio ("Audio quantize 6/8", [] (te::WaveAudioClip& c) { maxdsp::QuantizeGrid q; q.gridBeats = 0.5; q.triplet = true; Tools::quantizeAudio (c, q); }));
         add ("Follow Project Tempo", "Item", audio ("Follow tempo", [] (te::WaveAudioClip& c) { Warp::followTempo (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));
         add ("Follow Project Key", "Item", audio ("Follow key", [] (te::WaveAudioClip& c) { Warp::followKey (c, Warp::analyse (c.edit.engine, c.getOriginalFile())); }));

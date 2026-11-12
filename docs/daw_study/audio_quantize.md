@@ -99,3 +99,18 @@ So in the voice band ours equals Complex Pro; the gap is the lows and the air / 
 Tried, no change by these measures (so not kept): a 1:1 copy at attacks (no repeated attack, lag given back after,
 threshold 2 / 4 / 8x, at x1.25 and x1.5); similarity window hop / 1.5 hop / frame. Frame 20-50 ms, overlap 50 / 75 %
 also flat (earlier). Next needs ears or the user's own vocals: is the gap audible, and on which sounds.
+
+### 15:50-16:2x 4/4 -> 6/8 with our own algorithm (user: "try it on a vocal or a drum fill")
+Tool: maxdsp/tools/sixeight.py (our transient finder ported 1:1, QuantizeGrid, markers, the engine's stretchers run
+offline by stretch_harness in a new warp-marker mode). Material: a 2-bar drum groove + 16th fill made here (90 BPM,
+known hit times; the Ableton loop render came out silent and the Windows windows kept getting in the way) and the
+Live vocal (its phrasing does not sit on a straight grid: onsets ~random against 86 BPM, so it only shows the sound).
+| method | stretcher | hits where meant (median / 90 %) | bar-1 eighths after |
+|---|---|---|---|
+| each hit onto 1/8 triplets (warpToGrid, the 308 "6/8 feel") | Signalsmith | 30 / 136 ms | scattered |
+| same | Soloist | 48 / 80 ms | scattered |
+| by the beat (2nd eighth -> 2/3, the rest follows) | Signalsmith | 12 / 25 ms | 0 / .67 / 0 / .67 ... |
+| same | Soloist | 10 / 35 ms | 0 / .67 / 0 / .67 ... |
+Why the first fails: 60 hits in 2 bars, many fall on one triplet line, 27 markers left with very short pieces; the
+stretchers cannot follow such fast changes. -> the app's 6/8 action is now Warp::toSixEightFeel (by the beat);
+the per-hit triplet warp stays as "Warp Transients to 1/8 Triplets" (sparse parts). Listening files sent (six_eight/*).

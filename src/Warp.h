@@ -585,3 +585,47 @@ namespace StretchMarkers
         return idx;
     }
 }
+
+// (309) after StretchMarkers (it places the markers)
+namespace Warp
+{
+    //==============================================================================
+    // (309) a straight 4/4 part into 6/8 (12/8) feel, by the beat: in every beat the second eighth moves to two
+    // thirds of the beat (long-short) and everything between follows (a 16th at .25 -> .33, .75 -> .83). The markers
+    // sit on the grid, not on the hits, so it works on any material - a dense fill or a sung line. Measured
+    // (maxdsp/tools/sixeight.py, a 2-bar drum groove + 16th fill): hits within 10-12 ms (median) of where they were
+    // meant to go, the 8ths at 0 / 0.67 of the beat; pulling each hit onto 1/8 triplets instead put them 30-48 ms
+    // off and broke the groove (too many short pieces between markers). strength 0..1 (1 = full 6/8).
+    inline int toSixEightFeel (te::WaveAudioClip& c, double strength = 1.0, Tools::QuantizeRange range = {})
+    {
+        auto& ts = c.edit.tempoSequence;
+        StretchMarkers::enable (c);
+        auto& wtm = c.getWarpTimeManager();
+        const double cs = c.getPosition().getStart().inSeconds(), ce = c.getPosition().getEnd().inSeconds();
+        const double off = c.getPosition().getOffset().inSeconds();
+        // the markers inside the range go (the two ends stay)
+        for (int i = wtm.getMarkers().size() - 2; i >= 1; --i)
+            if (range.contains (cs + wtm.getMarkers()[i]->warpTime.inSeconds() - off)) wtm.removeMarker (i);
+        auto timeOf = [&] (double beat) { return ts.toTime (te::BeatPosition::fromBeats (beat)).inSeconds(); };
+        const double b0 = std::ceil (ts.toBeats (te::TimePosition::fromSeconds (cs)).inBeats() - 1.0e-6);
+        const double b1 = ts.toBeats (te::TimePosition::fromSeconds (ce)).inBeats();
+        std::vector<std::pair<double, double>> moves;       // (warp time now, warp time wanted)
+        for (double b = b0; b < b1 - 0.01; b += 1.0)
+        {
+            const double tb = timeOf (b), th = timeOf (b + 0.5), tt = timeOf (b + 0.5 + (2.0 / 3.0 - 0.5) * jlimit (0.0, 1.0, strength));
+            if (th >= ce - 0.01 || ! range.contains (th)) continue;
+            if (tb > cs + 0.005) StretchMarkers::insertAt (c, tb - cs + off);            // the beat stays
+            moves.push_back ({ th - cs + off, tt - cs + off });
+        }
+        int n = 0;
+        for (auto& [now, want] : moves)
+        {
+            const int idx = StretchMarkers::insertAt (c, now);
+            if (! isPositiveAndBelow (idx, wtm.getMarkers().size())) continue;
+            wtm.moveMarker (idx, te::TimePosition::fromSeconds (want));
+            ++n;
+        }
+        return n;
+    }
+
+}

@@ -90,10 +90,20 @@ static void writeWav (const char* p, const std::vector<std::vector<float>>& ch, 
     std::fclose (f);
 }
 
+// (309) warp markers: "src dst" seconds per line (sorted); the output follows them (as a clip with markers plays)
+static std::vector<std::pair<double, double>> readMarkers (const char* p)
+{
+    std::vector<std::pair<double, double>> m;
+    if (FILE* f = std::fopen (p, "r")) { double a, b; while (std::fscanf (f, "%lf %lf", &a, &b) == 2) m.push_back ({ a, b }); std::fclose (f); }
+    return m;
+}
+
 int main (int argc, char** argv)
 {
-    if (argc < 5) { std::fprintf (stderr, "usage: %s soloist|signalsmith|cheaper in.wav out.wav speed\n", argv[0]); return 1; }
+    if (argc < 5) { std::fprintf (stderr, "usage: %s soloist|signalsmith|cheaper in.wav out.wav speed|markers.txt\n", argv[0]); return 1; }
     std::string mode = argv[1]; float speed = (float) std::atof (argv[4]);
+    auto markers = std::string (argv[4]).find (".txt") != std::string::npos ? readMarkers (argv[4]) : std::vector<std::pair<double, double>> {};
+    if (! markers.empty()) speed = 1.0f;
     std::vector<std::vector<float>> in; int sr = 0;
     if (! readWav (argv[2], in, sr)) { std::fprintf (stderr, "cannot read %s\n", argv[2]); return 1; }
     const int nch = (int) in.size(), block = 512;
@@ -105,8 +115,19 @@ int main (int argc, char** argv)
     std::vector<std::vector<float>> ib ((size_t) nch), ob ((size_t) nch, std::vector<float> (block));
     std::vector<const float*> ip ((size_t) nch); std::vector<float*> op ((size_t) nch);
     size_t pos = 0; const size_t total = in[0].size();
+    // the stretch of the marker segment the next block is in (output length / input length there)
+    // the output starts this late (measured at 1:1: Soloist lead-in, Signalsmith latency)
+    const long long outLat = mode == "soloist" ? s->getLatencySamples() - (long long) std::lround (sr * 0.0125) - 4 : s->getLatencySamples();
+    auto ratioAt = [&] (double outSec)
+    {
+        for (size_t i = 0; i + 1 < markers.size(); ++i)
+            if (outSec < markers[i + 1].second)
+                return (float) ((markers[i + 1].second - markers[i].second) / std::max (1.0e-6, markers[i + 1].first - markers[i].first));
+        return 1.0f;
+    };
     while (pos < total + (size_t) (2 * sr))        // all the input, plus a tail
     {
+        if (! markers.empty()) s->setSpeedAndPitch (ratioAt ((double) ((long long) out[0].size() + block / 2 - outLat) / sr), 0.0f);
         int need = s->getFramesNeeded();
         for (int c = 0; c < nch; ++c)
         {
@@ -118,6 +139,8 @@ int main (int argc, char** argv)
         int got = s->processData (ip.data(), need, op.data());
         for (int c = 0; c < nch; ++c) out[(size_t) c].insert (out[(size_t) c].end(), ob[(size_t) c].begin(), ob[(size_t) c].begin() + got);
     }
+    if (! markers.empty())               // line the output up with the markers' time (the latency taken off)
+        for (auto& ch : out) ch.erase (ch.begin(), ch.begin() + std::min<long long> ((long long) ch.size(), std::max (0LL, outLat)));
     writeWav (argv[3], out, sr);
     std::printf ("%s: %zu in -> %zu out frames, latency %d\n", mode.c_str(), total, out[0].size(), s->getLatencySamples());
     return 0;
