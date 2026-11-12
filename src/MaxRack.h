@@ -115,6 +115,15 @@ public:
     { slotTree (i).setProperty ("k_" + String (c.name), jlimit (c.lo, c.hi, v), getUndoManager()); }
     void setChoice (int i, const maxdsp::RackModule::Control& c, const String& w)
     { slotTree (i).setProperty ("c_" + String (c.name), w, getUndoManager()); }
+    // (user 2026-11-12 19:28) a slot dragged to another place: the slots between shift over by one, one undo step
+    void moveSlotTo (int from, int to)
+    {
+        if (from == to || from < 0 || to < 0 || from >= numSlots || to >= numSlots) return;
+        edit.getUndoManager().beginNewTransaction ("Rack Move Slot");
+        std::vector<ValueTree> t; for (int k = 0; k < numSlots; ++k) t.push_back (slotTree (k));
+        auto moved = t[(size_t) from]; t.erase (t.begin() + from); t.insert (t.begin() + to, moved);
+        for (int k = 0; k < numSlots; ++k) if ((int) t[(size_t) k].getProperty ("index") != k) t[(size_t) k].setProperty ("index", k, getUndoManager());
+    }
     void moveSlot (int from, int to)
     {
         if (from == to || from < 0 || to < 0 || from >= numSlots || to >= numSlots) return;
@@ -328,11 +337,20 @@ public:
     Rectangle<float> slotsArea() const   { return { 222, 94, 966, 690 }; }
     Rectangle<float> slotRect (int i) const { return { slotsArea().getX() + (i - first) * slotStep, slotsArea().getY(), slotW, 690 }; }
     bool visible (int i) const           { return i >= first && i < first + 5; }
+    int slotAt (Point<float> p) const     // the slot (or its letter tab) under p; -1: none
+    {
+        for (int i = 0; i < 8; ++i) if (tabR (i).contains (p)) return i;
+        for (int i = first; i < first + 5; ++i) if (slotRect (i).contains (p)) return i;
+        return -1;
+    }
     Rectangle<float> headR (int i) const { return slotRect (i).withHeight (28); }
     Rectangle<float> faceR (int i) const { return { slotRect (i).getX(), slotRect (i).getY() + 32, slotW, 570 }; }
     Rectangle<float> ogR (int i) const   { return { slotRect (i).getX(), slotRect (i).getY() + 608, slotW, 36 }; }
     Rectangle<float> tabR (int i) const  { const float w = (966 - 7 * 4) / 8.0f; return { 222 + i * (w + 4), 802, w, 26 }; }
-    Rectangle<float> listR (int k) const { return { 18, 160.0f + k * 50.0f, 186, 46 }; }
+    // (user 2026-11-12 19:26) each row carries the module's own face picture; the list scrolls (all modules reachable)
+    static constexpr int listRows = 8;
+    Rectangle<float> listR (int k) const { return { 18, 160.0f + k * 80.0f, 184, 76 }; }
+    int listTop() const { return jlimit (0, jmax (0, (int) shown().size() - listRows), listFirst); }
     Rectangle<float> famR (int f) const  { return { 18.0f + (f % 3) * 62.0f, 102.0f + (f / 3) * 24.0f, 58, 20 }; }
 
     void paint (Graphics& g) override
@@ -373,17 +391,33 @@ public:
             g.setColour (on ? c : line); g.drawRoundedRectangle (r, 7, 1);
             g.setColour (on ? Colours::white : Colour (0xff7d818b)); g.setFont (MaxHW::font (8.5f, true, 0.1f)); g.drawText (famNames[f], r, Justification::centred);
         }
-        const auto list = shown();
-        for (int k = 0; k < (int) list.size() && k < 12; ++k)
+        const auto list = shown(); const int top = listTop();
+        for (int k = 0; k < listRows && top + k < (int) list.size(); ++k)
         {
-            const auto& m = *list[(size_t) k]; const auto r = listR (k); const Colour c = famC1 (m.family);
+            const auto& m = *list[(size_t) (top + k)]; const auto r = listR (k); const Colour c = famC1 (m.family);
             if (r.contains (mousePos)) { g.setColour (Colour (0x142f63e0)); g.fillRoundedRectangle (r, 9); g.setColour (Colour (0xff33363d)); g.drawRoundedRectangle (r, 9, 1); }
-            auto th = Rectangle<float> (r.getX() + 6, r.getY() + 5, 22, 36);
-            g.setColour (m.light ? Colour (0xffdfe3ef) : Colour (0xff10131a)); g.fillRoundedRectangle (th, 4);
-            g.setColour (c); g.fillRect (th.withHeight (2));
-            for (int d = 0; d < 3; ++d) { g.setColour (Colour (0xffeef1f9)); g.fillEllipse (Rectangle<float> (7, 7).withCentre ({ th.getCentreX(), th.getY() + 10 + d * 10.0f })); }
-            g.setColour (Colour (0xfff0f1f4)); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (m.name, r.withTrimmedLeft (36).withHeight (24).translated (0, 4), Justification::centredLeft);
-            g.setColour (c); g.setFont (MaxHW::font (8.0f, true, 0.15f)); g.drawText (familyName (m.family), r.withTrimmedLeft (36).withTrimmedTop (24).withHeight (14), Justification::centredLeft);
+            const auto th = Rectangle<float> (r.getX() + 6, r.getY() + 3, 70.0f * 214.0f / 570.0f, 70);
+            const auto pic = moduleThumb (m.id);
+            if (pic.isValid())
+            {
+                { Path sh; sh.addRoundedRectangle (th, 2); DropShadow (Colours::black.withAlpha (0.55f), 5, { 0, 2 }).drawForPath (g, sh); }
+                g.drawImage (pic, th, RectanglePlacement::stretchToFit);
+                g.setColour (Colours::black.withAlpha (0.6f)); g.drawRoundedRectangle (th, 2, 0.8f);
+            }
+            else
+            {
+                g.setColour (m.light ? Colour (0xffdfe3ef) : Colour (0xff10131a)); g.fillRoundedRectangle (th, 3);
+                g.setColour (c); g.fillRect (th.withHeight (2));
+            }
+            const auto tx = r.withTrimmedLeft (th.getRight() - r.getX() + 10);
+            g.setColour (Colour (0xfff0f1f4)); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (m.name, tx.withHeight (24).translated (0, 16), Justification::centredLeft, true);
+            g.setColour (c); g.setFont (MaxHW::font (8.0f, true, 0.15f)); g.drawText (familyName (m.family), tx.withTrimmedTop (38).withHeight (14), Justification::centredLeft);
+        }
+        if ((int) list.size() > listRows)   // the list's scroll bar
+        {
+            const float y0 = 160, h = listRows * 80.0f - 4, frac = (float) listRows / (float) list.size();
+            g.setColour (Colour (0x14a0afeb)); g.fillRoundedRectangle (Rectangle<float> (204, y0, 4, h), 2);
+            g.setColour (Colour (0x4da0afeb)); g.fillRoundedRectangle (Rectangle<float> (204, y0 + h * (float) top / (float) list.size(), 4, h * frac), 2);
         }
         g.setColour (dim); g.setFont (FontOptions (9.5f));
         g.drawText ("Click: into slot " + String::charToString ((juce_wchar) ('A' + selected)) + "   Drag: onto any slot", Rectangle<float> (18, 818, 186, 30), Justification::centred);
@@ -406,6 +440,26 @@ public:
         g.setColour (dim); g.setFont (MaxHW::font (9.0f, true, 0.15f));
         g.drawText ("IN", Rectangle<float> (900, 836, 20, 26), Justification::centredLeft); g.drawText ("OUT", Rectangle<float> (1040, 836, 30, 26), Justification::centredLeft);
         meter (g, { 922, 845, 110, 8 }, inShown); meter (g, { 1070, 845, 110, 8 }, outShown);
+        // a slot being moved: where it lands, and its name at the mouse
+        if (slotDrag >= 0 && dragging)
+        {
+            const auto* sm = find (plugin.moduleOf (slotDrag)); const Colour sc = sm ? famC1 (sm->family) : Colour (0xff6b6f7a);
+            if (slotDragOver >= 0 && slotDragOver != slotDrag)
+            {
+                const Colour mk (0xff3d8bff);
+                if (visible (slotDragOver))
+                {
+                    const auto r = slotRect (slotDragOver); const bool left = slotDragOver < slotDrag;
+                    g.setColour (mk.withAlpha (0.10f)); g.fillRoundedRectangle (r, 12);
+                    g.setColour (mk); g.fillRoundedRectangle (Rectangle<float> (4, r.getHeight()).withCentre ({ left ? r.getX() - 6 : r.getRight() + 6, r.getCentreY() }), 2);
+                }
+                g.setColour (mk); g.drawRoundedRectangle (tabR (slotDragOver), 7, 2);
+            }
+            const String nm = String::charToString ((juce_wchar) ('A' + slotDrag)) + "  " + (sm ? String (sm->name) : String ("empty"));
+            const auto gr = Rectangle<float> (150, 24).withCentre (mousePos.translated (0, -16));
+            g.setColour (Colour (0xe6141518)); g.fillRoundedRectangle (gr, 7); g.setColour (sc); g.drawRoundedRectangle (gr, 7, 1.2f);
+            g.setColour (Colours::white); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (nm, gr, Justification::centred, true);
+        }
         // a module being dragged
         if (dragMod != nullptr && dragging) { g.setColour (famC1 (dragMod->family).withAlpha (0.85f)); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (dragMod->name, Rectangle<float> (140, 22).withCentre (mousePos), Justification::centred); }
     }
@@ -930,9 +984,15 @@ public:
         if (powerR.contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
         if (aR.contains (p) || bR.contains (p)) { switchAB (bR.contains (p) ? 1 : 0); return; }
         if (clearR.contains (p)) { um.beginNewTransaction ("Rack Clear"); for (int i = 0; i < MaxRackPlugin::numSlots; ++i) plugin.slotTree (i).setProperty ("module", "", plugin.getUndoManager()); return; }
-        for (int f = 0; f < 6; ++f) if (famR (f).contains (p)) { filter = f == 5 ? -1 : f; repaint(); return; }
+        for (int f = 0; f < 6; ++f) if (famR (f).contains (p)) { filter = f == 5 ? -1 : f; listFirst = 0; repaint(); return; }
         const auto list = shown();
-        for (int k = 0; k < (int) list.size() && k < 12; ++k) if (listR (k).contains (p)) { dragMod = list[(size_t) k]; return; }
+        for (int k = 0; k < listRows && listTop() + k < (int) list.size(); ++k) if (listR (k).contains (p)) { dragMod = list[(size_t) (listTop() + k)]; return; }
+        // a slot picked up by its letter tab or its header (not the buttons): dragged onto another slot it moves there
+        for (int i = 0; i < MaxRackPlugin::numSlots; ++i)
+            if (tabR (i).contains (p)) { slotDrag = i; slotDragOver = -1; selected = i; repaint(); return; }
+        for (int i = first; i < first + 5; ++i)
+            if (headR (i).contains (p) && ! pwrR (i).contains (p) && ! soloR (i).contains (p) && ! removeR (i).contains (p))
+            { slotDrag = i; slotDragOver = -1; selected = i; slotDragMenu = modR (i).contains (p); repaint(); return; }
         for (int i = 0; i < MaxRackPlugin::numSlots; ++i)
             if (tabR (i).contains (p)) { selected = i; first = jlimit (0, MaxRackPlugin::numSlots - 5, i - 2); repaint(); return; }
         for (int i = first; i < first + 5; ++i)
@@ -966,6 +1026,18 @@ public:
     {
         mousePos = e.position;
         if (dragMod != nullptr) { dragging = e.getDistanceFromDragStart() > 4; repaint(); return; }
+        if (slotDrag >= 0)
+        {
+            dragging = dragging || e.getDistanceFromDragStart() > 4;
+            slotDragOver = dragging ? slotAt (e.position) : -1;
+            // held at the rack's left / right edge: the rack scrolls to show the slots out of sight
+            if (dragging && slotsArea().getY() < e.position.y && e.position.y < slotsArea().getBottom())
+            {
+                if (e.position.x < slotsArea().getX() + 24 && first > 0) --first;
+                else if (e.position.x > slotsArea().getRight() - 24 && first < MaxRackPlugin::numSlots - 5) ++first;
+            }
+            repaint(); return;
+        }
         if (ogDrag >= 0) { setOg (ogDrag, e.position.x); return; }
         if (knobDrag.on && selDrag != nullptr)
         {
@@ -1007,6 +1079,15 @@ public:
             else for (int i = first; i < first + 5; ++i) if (slotRect (i).contains (e.position)) target = i;
             if (target >= 0) { plugin.setModule (target, dragMod->id); selected = target; }
         }
+        if (slotDrag >= 0)
+        {
+            const int from = slotDrag, to = slotDragOver; const bool menu = slotDragMenu && ! dragging;
+            slotDrag = -1; slotDragOver = -1; slotDragMenu = false;
+            if (dragging && to >= 0 && to != from) { plugin.moveSlotTo (from, to); selected = to; if (! visible (to)) first = jlimit (0, MaxRackPlugin::numSlots - 5, to - 2); }
+            dragging = false; repaint();
+            if (menu) moduleMenu (from);
+            return;
+        }
         dragMod = nullptr; dragging = false; ogDrag = -1; knobDrag = {}; selDrag = nullptr; angDrag = nullptr; faderDrag = nullptr; sliderDrag = nullptr; repaint();
     }
     void mouseDoubleClick (const MouseEvent& e) override
@@ -1025,6 +1106,11 @@ public:
     }
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
     {
+        if (side.contains (e.position) && e.position.y > 150)
+        {
+            const float d = w.deltaY != 0 ? w.deltaY : -w.deltaX; if (d == 0) return;
+            listFirst = jlimit (0, jmax (0, (int) shown().size() - listRows), listTop() + (d < 0 ? 1 : -1)); repaint(); return;
+        }
         if (slotsArea().contains (e.position) && std::abs (w.deltaX) > std::abs (w.deltaY))
         { first = jlimit (0, MaxRackPlugin::numSlots - 5, first + (w.deltaX < 0 ? 1 : -1)); repaint(); return; }
         for (int i = first; i < first + 5; ++i)
@@ -1050,7 +1136,7 @@ public:
 
 private:
     MaxRackPlugin& plugin;
-    int first = 0, selected = 0, filter = -1, ogDrag = -1;
+    int first = 0, selected = 0, filter = -1, ogDrag = -1, listFirst = 0, slotDrag = -1, slotDragOver = -1; bool slotDragMenu = false;
     Point<float> mousePos { -100, -100 };
     const MaxRackInfo::Mod* dragMod = nullptr; bool dragging = false;
     struct KnobDrag { int slot = -1; maxdsp::RackModule::Control c; double start = 0; float startY = 0; bool on = false; } knobDrag;
@@ -1065,6 +1151,46 @@ private:
     Rectangle<float> removeR (int i) const { return { headR (i).getRight() - 22, headR (i).getY() + 3, 22, 22 }; }
     Rectangle<float> ogTrack (int i) const { const auto o = ogR (i); return { o.getX() + 62, o.getY(), o.getWidth() - 62 - 56, o.getHeight() }; }
 
+    // a module's face as in the rack (its picture + the knobs, switches and mic at their defaults), made small once and kept
+    static Image moduleThumb (const String& id)
+    {
+        using namespace MaxRackFaces;
+        static std::map<String, Image> cache;
+        if (auto f = cache.find (id); f != cache.end()) return f->second;
+        Image out;
+        if (const auto* fc = MaxRackFaces::find (id))
+        {
+            Image big (Image::ARGB, 428, 1140, true);
+            {
+                Graphics g (big); g.addTransform (AffineTransform::scale (2.0f));
+                const auto img = picture (*fc);
+                if (img.isValid()) g.drawImage (img, Rectangle<float> (0, 0, 214, 570), RectanglePlacement::stretchToFit);
+                else { g.setColour (Colour (0xff1c1d1f)); g.fillRoundedRectangle (0, 0, 214, 570, 6); }
+                const auto ctls = maxdsp::RackModule::controlsOf (id.toStdString());
+                auto ctl = [&] (const char* n) -> const maxdsp::RackModule::Control* { if (n == nullptr || *n == 0) return nullptr; for (auto& c : ctls) if (c.name == n) return &c; return nullptr; };
+                for (auto& it : fc->items)
+                {
+                    const auto* c = ctl (it.control);
+                    if (it.kind == Kind::knob || it.kind == Kind::selector)
+                    {
+                        float a = it.kind == Kind::selector && ! it.stops.empty() ? it.stops[0].angle : it.a0;
+                        if (c != nullptr && it.kind == Kind::selector) { for (auto& st : it.stops) if (c->defWord == st.word) a = st.angle; }
+                        else if (c != nullptr && ! it.stops.empty()) a = angleOfValue (it, c->def);
+                        else if (c != nullptr) a = it.a0 + (it.a1 - it.a0) * (float) jlimit (0.0, 1.0, (c->def - c->lo) / jmax (1e-9, c->hi - c->lo));
+                        drawKnob (g, { it.x, it.y }, it.r, capColour (it), it.style == 0, a);
+                    }
+                    else if (it.kind == Kind::micPic)
+                    {
+                        const auto mic = micPicture (it.word, c != nullptr ? String (c->defWord) : String());
+                        if (mic.isValid()) g.drawImage (mic, Rectangle<float> (it.x, it.y, it.w, it.h), RectanglePlacement::stretchToFit);
+                    }
+                }
+            }
+            out = big;   // halve step by step: a clean small picture (2x for sharp screens)
+            while (out.getWidth() > 60) out = out.rescaled (out.getWidth() / 2, out.getHeight() / 2, Graphics::highResamplingQuality);
+        }
+        cache[id] = out; return out;
+    }
     std::vector<const MaxRackInfo::Mod*> shown() const
     { std::vector<const MaxRackInfo::Mod*> v; for (auto& m : MaxRackInfo::mods()) if (filter < 0 || m.family == filter) v.push_back (&m); return v; }
     void setOg (int i, float x)
