@@ -44,12 +44,13 @@ function knob(S, x, y, r, f, style, col, scale) {
     <radialGradient id="cp${id}" cx=".36" cy=".3" r=".9"><stop offset="0" stop-color="${shade(cap, .3)}"/><stop offset=".55" stop-color="${cap}"/><stop offset="1" stop-color="${shade(cap, -.5)}"/></radialGradient>
     <linearGradient id="bv${id}" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".5"/></linearGradient>
     <filter id="cs${id}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="${r / 6}"/></filter></defs>`;
-  if (scale) {   // the tick scale and its numbers, close around the knob
+  if (scale) {   // scale.span: the scale's sweep in degrees (270 unless measured otherwise)
+    const SP = scale.span || 270;   // the tick scale and its numbers, close around the knob
     const R0 = r + 3, lr = scale.lr || 13;
-    for (let i = 0; i <= scale.n; ++i) { const b = (-135 + 270 * i / scale.n) * Math.PI / 180, big = !(i % (scale.major || 1)), R1 = R0 + (big ? 4.5 : 2.6);
+    for (let i = 0; i <= (scale.noTicks ? -1 : scale.n); ++i) { const b = (-SP / 2 + SP * i / scale.n) * Math.PI / 180, big = !(i % (scale.major || 1)), R1 = R0 + (big ? 4.5 : 2.6);
       S.h += scale.dots ? `<circle cx="${x + (R0 + 2) * Math.sin(b)}" cy="${y - (R0 + 2) * Math.cos(b)}" r="${big ? 1.25 : .8}" fill="${scale.col || '#b9bcc3'}"/>`
                         : `<line x1="${x + R0 * Math.sin(b)}" y1="${y - R0 * Math.cos(b)}" x2="${x + R1 * Math.sin(b)}" y2="${y - R1 * Math.cos(b)}" stroke="${scale.col || '#b9bcc3'}" stroke-width="${big ? 1.2 : .7}"/>`; }
-    (scale.labels || []).forEach(([t, frac]) => { const b = (-135 + 270 * frac) * Math.PI / 180, R2 = r + lr; S.h += `<text x="${x + R2 * Math.sin(b)}" y="${y - R2 * Math.cos(b) + 2.4}" text-anchor="middle" font-family="Inter" font-size="${scale.ls || 6.6}" font-weight="600" fill="${scale.col || '#b9bcc3'}">${t}</text>`; });
+    (scale.labels || []).forEach(([t, frac]) => { const b = (-SP / 2 + SP * frac) * Math.PI / 180, R2 = r + lr; S.h += `<text x="${x + R2 * Math.sin(b)}" y="${y - R2 * Math.cos(b) + 2.4}" text-anchor="middle" font-family="Inter" font-size="${scale.ls || 6.6}" font-weight="600" fill="${scale.col || '#b9bcc3'}">${t}</text>`; });
   }
   S.h += `<ellipse cx="${x + r * .14}" cy="${y + r * .2}" rx="${r}" ry="${r * .97}" fill="#000" opacity=".5" filter="url(#cs${id})"/>`;
   // the thin knurled skirt
@@ -95,18 +96,18 @@ const leds = (S, x, y, n, step, lit, cols, horiz) => { for (let i = 0; i < n; ++
 face('linear-gradient(#1c1c1c, #121212)', S => {
   // knob sizes and places 1:1 from the original (the user, 2026-11-12 10:28); drawn our way
   vu(S, 38, 52, 138, 74, .55);
-  T(S, 107, 168, 'VIRTUAL CHANNEL', 12.5, '#e3e4e7', 300, 'middle', 1.2);
+  T(S, 107, 171, 'VIRTUAL CHANNEL', 14.5, '#e3e4e7', 300, 'middle', 0.3);
   const g = { n: 10, major: 5, dots: 1, labels: [['−18', 0], ['0', .5], ['+18', 1]], lr: 12, ls: 6 };
-  knob(S, 56, 233, 18.5, .5, 'black', null, g); T(S, 56, 270, 'INPUT', 7, '#c9cbd0');
-  knob(S, 158, 233, 18.5, .5, 'black', null, g); T(S, 158, 270, 'OUTPUT', 7, '#c9cbd0');
+  knob(S, 56, 233, 18.5, .5, 'black', null, g); T(S, 56, 276, 'INPUT', 8, '#c9cbd0');
+  knob(S, 158, 233, 18.5, .5, 'black', null, g); T(S, 158, 276, 'OUTPUT', 8, '#c9cbd0');
   lamp(S, 99, 216, 18, 13, true); lamp(S, 99, 240, 18, 13, true); T(S, 108, 206, 'GROUP I/O', 6, '#c9cbd0'); T(S, 108, 266, 'LINK I/O', 6, '#c9cbd0');
   knob(S, 104, 328, 30, .0, 'black');
-  [['US A', 56, 290, -1, 74, 290, 84, 300], ['Brit N', 155, 290, 1, 138, 290, 128, 300], ['Brit 4k G', 36, 331, -1, 56, 328, 66, 328], ['Ψ', 163, 331, 1, 146, 328, 156, 328],
-   ['Brit 4k E', 48, 371, -1, 72, 368, 84, 360], ['RC-Tube', 160, 371, 1, 138, 368, 128, 360]].forEach(([t, x, y, sd, x1, y1, x2, y2]) => {
+  [['US A', 61, 290, -1, 74, 290, 84, 300], ['Brit N', 155, 290, 1, 138, 290, 128, 300], ['Brit 4k G', 39, 331, -1, 56, 328, 66, 328], ['Ψ', 163, 331, 1, 146, 328, 156, 328],
+   ['Brit 4k E', 54, 371, -1, 72, 368, 84, 360], ['RC-Tube', 160, 371, 1, 138, 368, 128, 360]].forEach(([t, x, y, sd, x1, y1, x2, y2]) => {
     T(S, x, y, t, 7, '#c9cbd0', 500); S.h += `<path d="M ${x1} ${y1 - 2.5} L ${x2 - (sd < 0 ? 0 : 0)} ${y1 - 2.5} L ${x2} ${y2 - 2.5}" stroke="#9a9da5" stroke-width=".8" fill="none"/>`; });
   knob(S, 56, 430, 18.5, .33, 'black', null, { n: 6, dots: 1, labels: [['0', 0], ['3', .17], ['6', .33], ['9', .5], ['12', .67], ['15', .83], ['18', 1]], lr: 13, ls: 6 }); T(S, 56, 470, 'DRIVE', 7, '#c9cbd0');
   knob(S, 158, 430, 18.5, 0, 'black', null, { n: 8, dots: 1, labels: [['None', 0], ['1', .125], ['2', .25], ['3', .375], ['4', .5], ['5', .625], ['6', .75], ['7', .875], ['8', 1]], lr: 13, ls: 6 }); T(S, 158, 470, 'GROUP', 7, '#c9cbd0');
-  lamp(S, 39, 489, 38, 18, true); T(S, 58, 522, 'NOISE REDUCTION', 6.2, '#c9cbd0'); lamp(S, 139, 489, 38, 18, false); T(S, 158, 522, 'GROUP BYPASS', 6.2, '#c9cbd0');
+  lamp(S, 39, 489, 38, 18, true); T(S, 58, 524, 'NOISE REDUCTION', 7.4, '#c9cbd0'); lamp(S, 139, 489, 38, 18, false); T(S, 158, 524, 'GROUP BYPASS', 7.4, '#c9cbd0');
   T(S, 107, 552, 'VCC CHANNEL', 8, '#8c909a', 700, 'middle', 3);
 });
 // 2 FG-S: black face, four bands each a freq / gain pair in its own colour (red, orange, green, blue), Q in the band's
@@ -122,9 +123,9 @@ face('linear-gradient(#242523, #1c1d1c)', S => {
   div('M 6 512 C 40 512, 62 484, 104 484 C 146 484, 168 512, 208 512');   // the filter
   const fl = { HF: [['1.5', 0], ['2', .14], ['5', .38], ['10', .62], ['14', .86], ['16', 1]], HMF: [['.6', 0], ['.8', .14], ['1.5', .38], ['4.5', .62], ['6', .86], ['7', 1]],
                LMF: [['.2', 0], ['.3', .14], ['.8', .38], ['1.5', .62], ['2.0', .86], ['2.5', 1]], LF: [['30', 0], ['50', .14], ['160', .38], ['300', .62], ['385', .86], ['450', 1]] };
-  [['HF', '#dc171f', 100, 60, 98, 58], ['HMF', '#e67d0e', 180, 140, 104, 184], ['LMF', '#287016', 340, 300, 104, 344], ['LF', '#214494', 420, 458, 98, 446]].forEach(([n, c, fy, gy, nx, ny]) => {
-    knob(S, 51, fy, 23, .5, 'colour', c, { n: 8, labels: fl[n], lr: 13, ls: 6 }); T(S, 51, fy + 30, n === 'LF' ? 'Hz' : 'kHz', 5.6, '#9a9da5');
-    T(S, nx, ny, n, 10, '#e3e4e7', 500, 'start');
+  [['HF', '#dc171f', 100, 60, 106, 62], ['HMF', '#e67d0e', 180, 140, 106, 183], ['LMF', '#287016', 340, 300, 107, 343], ['LF', '#214494', 420, 458, 106, 451]].forEach(([n, c, fy, gy, nx, ny]) => {
+    knob(S, 51, fy, 23, .5, 'colour', c, { n: 8, labels: fl[n], lr: 11, ls: 6.4 }); T(S, 51, fy + 30, n === 'LF' ? 'Hz' : 'kHz', 5.6, '#9a9da5');
+    T(S, nx, ny, n, 12, '#e3e4e7', 500, 'middle');
     knob(S, 158, gy, 23, .5, 'colour', c, { n: 10, major: 5, dots: 1, labels: [['−', .04], ['+', .96]], lr: 11 }); T(S, 158, gy + 31, 'dB', 5.6, '#9a9da5');
   });
   [['#e67d0e', 222], ['#287016', 380]].forEach(([c, y]) => { knob(S, 158, y, 23, .4, 'colour', c, { n: 10, dots: 1 }); T(S, 158, y + 31, 'Q', 5.6, '#9a9da5');
@@ -132,13 +133,13 @@ face('linear-gradient(#242523, #1c1d1c)', S => {
   keyBtn(S, 34, 39, 34, 14, 'BELL', false); keyBtn(S, 34, 467, 34, 14, 'BELL', false);
   [[82, 46], [82, 474]].forEach(([x, y]) => S.h += `<circle cx="${x}" cy="${y}" r="3.2" fill="#5a1414" stroke="#111"/><circle cx="${x - .8}" cy="${y - .8}" r="1.1" fill="#c44" opacity=".6"/>`);
   T(S, 51, 258, 'FG-S', 17, '#e3e4e7', 700, 'middle', 1); T(S, 51, 270, 'BRIT 4K EQ', 5.4, '#9a9da5', 600, 'middle', 2);
-  knob(S, 104, 524, 22, 0, 'black', null, { n: 6, dots: 1, labels: [['OUT', 0], ['20', .2], ['60', .4], ['100', .6], ['300', .8], ['500', 1]], lr: 14, ls: 6 }); T(S, 104, 562, 'Hz', 5.6, '#9a9da5');
+  knob(S, 104, 524, 22, 0, 'black', null, { n: 6, dots: 1, labels: [['OUT', 0], ['20', .2], ['60', .4], ['100', .6], ['300', .8], ['500', 1]], lr: 17, ls: 6.4 }); T(S, 104, 562, 'Hz', 5.6, '#9a9da5');
   T(S, 22, 534, 'FILTER', 7, '#c9cbd0', 600, 'start');
 });
 // 3 FG-N: steel-blue panel, a grey gain knob on top (high shelf), three freq / gain rows of satin grey knobs with the
 //   band-shape icons, a blue high-pass knob and a big red LINE knob at the bottom, a DRIVE key
 face('linear-gradient(#26495b, #1f4255)', S => {
-  T(S, 26, 72, 'FG-N', 20, '#eef2f7', 700, 'start', 1); T(S, 28, 87, 'BRIT N EQ', 6.5, '#c8d3df', 600, 'start', 2);
+  T(S, 29, 72, 'FG-N', 21, '#eef2f7', 700, 'start', 1); T(S, 32, 87, 'BRIT N EQ', 6.5, '#c8d3df', 600, 'start', 2);
   knob(S, 138, 80, 23.5, .5, 'grey', null, { n: 10, major: 5, dots: 1, col: '#e3e9f0', labels: [['−', .02], ['0', .5], ['+', .98]], lr: 11 });
   const rows = [182, 284, 386], dv = [127, 233, 335];
   rows.forEach((y, i) => { S.h += `<line x1="8" y1="${dv[i]}" x2="206" y2="${dv[i]}" stroke="#4f6c88" stroke-width="1"/>`;
@@ -156,30 +157,34 @@ face('linear-gradient(#26495b, #1f4255)', S => {
 //   column at the right, the ratio LED row under them, DETECTOR / AUDIO key blocks, a small MIX knob
 face('linear-gradient(#2b2c2a, #222321)', S => {
   // knob sizes and places measured on the original (circle fit): big knobs r 37 at x 104, y 92 / 182 / 272 / 362; MIX r 12.5 at (172, 484)
-  [['INPUT', 92, .5], ['ATTACK', 182, .5], ['RELEASE', 272, .5], ['OUTPUT', 362, .62]].forEach(([n, y, f]) => { T(S, 26, y - 39, n, 8, '#e3e4e7', 700, 'start', 1); knob(S, 104, y, 37, f, 'white'); });
+  [['INPUT', 92, .5], ['ATTACK', 182, .5], ['RELEASE', 272, .5], ['OUTPUT', 362, .62]].forEach(([n, y, f]) => { T(S, 23.5, y - 36, n, 9, '#e3e4e7', 700, 'start', 1); knob(S, 104, y, 37, f, 'white'); });
   S.h += `<line x1="58" y1="50" x2="96" y2="50" stroke="#9a9da5"/>`;
   T(S, 20, 82, 'REDLINE', 5.4, '#c9cbd0', 600, 'start'); S.h += `<circle cx="56" cy="80" r="2.4" fill="#5a1414"/><path d="M 20 92 q 4 -6 8 0 t 8 0" stroke="#c9cbd0" fill="none"/>`;
   T(S, 20, 108, '1% THD', 5.4, '#c9cbd0', 600, 'start'); S.h += `<circle cx="56" cy="106" r="2.4" fill="#5a3a14"/>`;
   T(S, 26, 155, 'Opto (10)', 5.4, '#8c909a', 500, 'start'); T(S, 26, 245, 'Opto (0)', 5.4, '#8c909a', 500, 'start');
   S.h += `<path d="M 199 402 v 34 h -6" stroke="#9a9da5" fill="none"/>`; T(S, 158, 441, 'Opto', 5.2, '#8c909a', 500);
-  T(S, 186, 56, 'GR', 8, '#e3e4e7', 700);
-  leds(S, 186, 74, 16, 19.1, 6, i => i < 8 ? '#3cc76a' : (i < 12 ? '#e3a41c' : '#d6243c'), false);
-  ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '12', '14', '17', '20', '23', '26'].forEach((t, i) => T(S, 196, 77 + i * 19.1, t, 5.6, '#9a9da5', 600, 'start'));
-  const rs = ['1:1', '2:1', '3:1', '4:1', '6:1', '10:1', '20:1', 'NUKE']; rs.forEach((t, i) => { T(S, 20 + i * 23, 419, t, 5.8, '#c9cbd0'); });
-  leds(S, 20, 429, 8, 23, 0, i => '#d6243c', true); S.h += `<circle cx="${20 + 4 * 23}" cy="429" r="2.6" fill="#ff3b3b"/>`;
+  T(S, 172, 57, 'GR', 9.5, '#e3e4e7', 700);
+  leds(S, 172, 74, 16, 19.1, 6, i => i < 8 ? '#3cc76a' : (i < 12 ? '#e3a41c' : '#d6243c'), false);
+  ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '12', '14', '17', '20', '23', '26'].forEach((t, i) => T(S, 180, 77 + i * 19.1, t, 6.2, '#9a9da5', 600, 'start'));
+  const rs = ['1:1', '2:1', '3:1', '4:1', '6:1', '10:1', '20:1', 'NUKE']; rs.forEach((t, i) => { T(S, 20 + i * 21.8, 421, t, 6.4, '#c9cbd0'); });
+  leds(S, 20, 429, 8, 21.8, 0, i => '#d6243c', true); S.h += `<circle cx="${20 + 4 * 21.8}" cy="429" r="2.6" fill="#ff3b3b"/>`;
   keyBtn(S, 176, 386, 30, 16, 'RATIO', false, '#5a6f9e');
   [['HP', 447], ['~', 472], ['Link', 497]].forEach(([t, y], i) => keyBtn(S, 18, y, 36, 18, t, false, '#5a6f9e'));
-  [['HP', 447], ['Dist 2', 472], ['Dist 3', 497]].forEach(([t, y]) => keyBtn(S, 76, y, 36, 18, t, false, '#5a6f9e'));
-  T(S, 36, 527, 'DETECTOR', 6, '#c9cbd0'); T(S, 94, 527, 'AUDIO', 6, '#c9cbd0');
+  [['HP', 447], ['Dist 2', 472], ['Dist 3', 497]].forEach(([t, y]) => keyBtn(S, 87, y, 36, 18, t, false, '#5a6f9e'));
+  T(S, 38, 528, 'DETECTOR', 6.6, '#c9cbd0'); T(S, 105, 528, 'AUDIO', 6.6, '#c9cbd0');
   knob(S, 172, 484, 12.5, 1, 'grey'); T(S, 172, 511, 'MIX', 7, '#c9cbd0');
-  T(S, 107, 552, 'FG-Stress', 15, '#e3e4e7', 300, 'middle', 1);
+  T(S, 105, 553, 'FG-Stress', 20, '#e3e4e7', 500, 'middle', 1);
 });
 // 5 Revival: grey-green panel, lamp VU at the top, the name in our script, two big black knobs (SHIMMER, THICKNESS)
 //   on a 0 .. 40 scale, a speaker grille at the bottom
 face('linear-gradient(#72856f, #57695b)', S => {
   S.h += `<rect x="36" y="46" width="143" height="110" rx="8" fill="#1a1b1d"/>`; vu(S, 47, 56, 121, 70, .3); S.h += `<rect x="96" y="134" width="22" height="22" rx="2" fill="#0f1011"/><circle cx="107" cy="146" r="3" fill="#6b6e74"/>`;
   T(S, 107, 208, 'Revival', 24, '#e9eee9', 400, 'middle', 0).replace; S.h = S.h.replace(/>Revival</, ' font-style="italic">Revival<');
-  [['SHIMMER', 288], ['THICKNESS', 436]].forEach(([n, y]) => { knob(S, 108, y, 36, .2, 'black', null, { n: 20, major: 2, col: '#eef2ee', labels: [['0', 0], ['4', .1], ['8', .2], ['12', .3], ['16', .4], ['20', .5], ['24', .6], ['28', .7], ['32', .8], ['36', .9], ['40', 1]], lr: 14, ls: 7.2 }); T(S, 107, y + 60, n, 9, '#eef2ee', 700, 'middle', 1.5); });
+  [['SHIMMER', 288], ['THICKNESS', 436]].forEach(([n, y]) => { knob(S, 108, y, 36, .2, 'black', null, { n: 20, major: 2, col: '#eef2ee', labels: [['0', 0], ['4', .1], ['8', .2], ['12', .3], ['16', .4], ['20', .5], ['24', .6], ['28', .7], ['32', .8], ['36', .9], ['40', 1]], lr: 24, ls: 7.6, noTicks: 1 }); T(S, 107, y + 60, n, 9, '#eef2ee', 700, 'middle', 1.5);
+    // the original's segmented ring between the knob and its numbers (measured radii ~41 .. 49), drawn as two thin circles and 21 spokes
+    const R1 = 41, R2 = 49, arc = R => { const a0 = -135 * Math.PI / 180, a1 = 135 * Math.PI / 180; return `<path d="M ${108 + R * Math.sin(a0)} ${y - R * Math.cos(a0)} A ${R} ${R} 0 1 1 ${108 + R * Math.sin(a1)} ${y - R * Math.cos(a1)}" fill="none" stroke="#eef2ee" stroke-width=".9" opacity=".85"/>`; };
+    S.h += arc(R1) + arc(R2);
+    for (let i = 0; i <= 20; ++i) { const b = (-135 + 13.5 * i) * Math.PI / 180; S.h += `<line x1="${108 + R1 * Math.sin(b)}" y1="${y - R1 * Math.cos(b)}" x2="${108 + R2 * Math.sin(b)}" y2="${y - R2 * Math.cos(b)}" stroke="#eef2ee" stroke-width="${i % 2 ? .7 : 1.2}" opacity=".85"/>`; } });
   [[14, 289], [200, 289]].forEach(([x, y]) => S.h += `<circle cx="${x}" cy="${y}" r="4.4" fill="#8e9297" stroke="#2a2b2e"/><line x1="${x - 2.8}" y1="${y}" x2="${x + 2.8}" y2="${y}" stroke="#444" stroke-width="1"/>`);
   S.h += `<rect x="40" y="518" width="134" height="34" rx="5" fill="#2a302c" stroke="#1c201d"/>`; for (let i = 0; i < 6; ++i) for (let k = 0; k < 26; ++k) S.h += `<circle cx="${47 + k * 4.9}" cy="${524 + i * 4.4}" r="1.3" fill="#151816"/>`;
 });
@@ -189,11 +194,11 @@ face('linear-gradient(#1b1c1a, #121311)', S => {
   vu(S, 40, 50, 134, 74, .4);
   for (let i = 0; i < 28; ++i) S.h += `<rect x="${32 + i * 5.4}" y="153" width="4" height="12" fill="${i < 15 ? '#2fae4a' : (i < 22 ? '#d4a01c' : '#d6243c')}" opacity="${i < 17 ? 1 : .3}"/>`;
   ['SIG', '−45', '−36', '−24', '−12', '−3', 'C'].forEach((t, i) => T(S, 34 + i * 24.5, 179, t, 6.2, '#c9cbd0', 600));
-  T(S, 107, 209, 'TRIMMER', 16, '#eceef1', 700, 'middle', 1);
-  knob(S, 106, 286, 39, .5, 'black', null, { n: 16, major: 1, dots: 1, facets: 12, col: '#e6e8ec', labels: Array.from({ length: 17 }, (_, i) => { const v = -24 + 3 * i; return [v > 0 ? '+' + v : (v < 0 ? '−' + (-v) : '0'), i / 16]; }), lr: 15, ls: 6.6 });
-  T(S, 107, 356, 'TRIM', 11, '#eceef1', 700, 'middle', 1.5);
+  T(S, 106, 208, 'TRIMMER', 18.5, '#eceef1', 700, 'middle', 1);
+  knob(S, 106, 286, 39, .5, 'black', null, { n: 16, major: 1, dots: 1, facets: 12, span: 302, col: '#e6e8ec', labels: Array.from({ length: 17 }, (_, i) => { const v = -24 + 3 * i; return [v > 0 ? '+' + v : (v < 0 ? '−' + (-v) : '0'), i / 16]; }), lr: 19, ls: 7 });
+  T(S, 106, 353, 'TRIM', 12.5, '#eceef1', 700, 'middle', 1.5);
   S.h += `<circle cx="107" cy="430" r="34" fill="none" stroke="#e6e8ec" stroke-width="1"/><circle cx="107" cy="430" r="11" fill="#2a2b2e" stroke="#8f9297" stroke-width="2"/><circle cx="107" cy="430" r="6" fill="#b9bcc2"/>
     <path d="M 104 430 L 103 446 Q 107 452 111 446 L 110 430 Z" fill="#d9dbdf" stroke="#6b6e74" stroke-width=".7"/><ellipse cx="107" cy="447" rx="4.5" ry="3.4" fill="#eef0f2" stroke="#6b6e74" stroke-width=".7"/>`;
-  T(S, 107, 390, '180', 8, '#eceef1'); T(S, 107, 476, '0', 8, '#eceef1'); T(S, 107, 498, 'PHASE', 7.5, '#eceef1', 700, 'middle', 1.4); T(S, 107, 510, 'REVERSE', 7.5, '#eceef1', 700, 'middle', 1.4);
+  T(S, 107, 390, '180', 8, '#eceef1'); T(S, 106, 468, '0', 8, '#eceef1'); T(S, 106, 486, 'PHASE', 8.2, '#eceef1', 700, 'middle', 1.4); T(S, 106, 498, 'REVERSE', 8.2, '#eceef1', 700, 'middle', 1.4);
 });
 </script></body></html>
