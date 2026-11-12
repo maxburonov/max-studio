@@ -12,6 +12,7 @@ lab = '/mnt/user-data/uploads/Plugin Lab'; M = f'{lab}/' + os.environ.get('VMR',
 filt, outp = sys.argv[2], sys.argv[3]
 xl = rd(f'{lab}/_signals/levels.wav')[:, 0]; xs = rd(f'{lab}/_signals/sweep.wav')[:, 0]; VN = 'voice' if os.environ.get('VMR', 'Virtual_Mix_Rack 3') == 'Virtual_Mix_Rack 3' else 'drums'   # VMR 7 has no voice renders: the null on drums
 xv = rd(f'{lab}/_signals/{VN}.wav'); XA = rd(f'{lab}/_signals/attrel.wav')
+WB, WA = float(os.environ.get('CF_WIDE', 1)), min(float(os.environ.get('CF_WIDE', 1)), 1.6)   # CF_WIDE=k: wider curve bounds (heavy drive)
 ST = int(0.4 * SR); PH = np.sin(2 * np.pi * np.arange(64) / 64); SWA = 0.25118864
 def g(u, p):
     a2, a3, a5, T, n, asym = p
@@ -38,7 +39,7 @@ for s in sorted(d for d in os.listdir(M) if filt in d):
     best = None
     for T0 in (0.6, 1.2, 3.0):
         for n0 in (2.0, 8.0):
-            try: r = least_squares(res, [0, 0, 0, T0, n0, 0], bounds=([-1, -2, -2, 0.05, 1, -0.6], [1, 2, 2, 8, 40, 0.6]), max_nfev=500)
+            try: r = least_squares(res, [0, 0, 0, T0, n0, 0], bounds=([-WB, -2 * WB, -2 * WB, 0.05, 1, -0.6 * WA], [WB, 2 * WB, 2 * WB, 8, 40, 0.6 * WA]), max_nfev=500)
             except Exception: continue
             if best is None or r.cost < best.cost: best = r
     p = best.x

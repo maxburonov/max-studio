@@ -66,6 +66,7 @@ namespace maxdsp
         struct Chain { int setting = -1; RackCurveChain c; };
         std::vector<Chain> chains;                       // one per measured setting, prepared once
         int curA = -1, curB = -1; double curW = 0;       // the blend in use
+        double drive = 1.0;                              // (306) the mic modules' Intensity on a changed mic
         int oldA = -1, oldB = -1; double oldW = 0; int fadeLeft = 0, fadeLen = 1200;
         std::vector<float> hist[2]; int histPos = 0; std::vector<float> dryLine[2]; int dryPos = 0;
         void pickCurve();

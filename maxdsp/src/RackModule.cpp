@@ -231,6 +231,26 @@ namespace maxdsp
         if (eng == Engine::dyn) updateDyn();
     }
 
+    // (306) the mic modules: a changed mic with Intensity moved too - the mic's own measured curve, driven harder by the
+    // Intensity's input gain (fitted on B-47 / FG-47's Intensity steps: the default curve's harmonics at k x input,
+    // tools/vmrfit/fit/mic_intensity_drive.json; harmonics within 2 .. 5 dB, an approximation of the joint setting)
+    static double micDrive (const std::string& mod, double intensity)
+    {
+        struct T { const char* m; double x[9]; double k[9]; };
+        static const T t[] {
+            { "Blackbird_Studio", { 100, 106, 113, 119, 125, 131, 138, 144, 150 }, { 1, 0.974278, 1.11566, 1.13324, 1.1511, 1.18149, 1.22538, 1.27091, 1.30447 } },
+            { "Classic_Tubes", { 100, 106, 113, 119, 125, 131, 138, 144, 150 }, { 1, 1.11566, 1.12735, 1.14511, 1.16316, 1.1511, 1.2001, 1.21901, 1.23179 } },
+        };
+        for (auto& e : t)
+            if (mod == e.m)
+            {
+                if (intensity <= e.x[0]) return e.k[0];
+                for (int i = 1; i < 9; ++i) if (intensity <= e.x[i]) return e.k[i - 1] + (e.k[i] - e.k[i - 1]) * (intensity - e.x[i - 1]) / (e.x[i] - e.x[i - 1]);
+                return e.k[8];
+            }
+        return 1.0;
+    }
+
     void RackModule::pickCurve()
     {
         if (cData == nullptr) return;
@@ -268,6 +288,7 @@ namespace maxdsp
             }
         }
         if (a < 0) a = 0;
+        drive = bestC == "Microphone" && knobs.count ("Intensity") ? micDrive (modName, knobs["Intensity"]) : 1.0;
         if (a == curA && b == curB) { curW = w; return; }
         // a new pair: the old blend fades out while the new chains (primed with the last input) fade in
         oldA = curA; oldB = curB; oldW = curW;
@@ -371,7 +392,7 @@ namespace maxdsp
                     {
                         if (idx[k] < 0) continue;
                         int same = -1; for (int j = 0; j < k; ++j) if (idx[j] == idx[k]) same = j;
-                        out[k] = same >= 0 ? out[same] : chains[(size_t) idx[k]].c.process (x, c);
+                        out[k] = same >= 0 ? out[same] : chains[(size_t) idx[k]].c.process ((float) (x * drive), c) / drive;
                     }
                     auto blend = [&] (int ka, int kb, double w) { return idx[kb] >= 0 ? (1 - w) * out[ka] + w * out[kb] : out[ka]; };
                     double wet = blend (0, 1, curW);

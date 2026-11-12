@@ -92,11 +92,14 @@ function knob(S, x, y, r, f, style, col, scale) {
 function shade(hex, k) { const n = parseInt(hex.slice(1, 7), 16); let r = n >> 16, g = n >> 8 & 255, b = n & 255;
   const f = v => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k); return `rgb(${f(r)},${f(g)},${f(b)})`; }
 // a lamp-lit needle VU (the analog-meter exception: warm backlight)
-function vu(S, x, y, w, h, val, mark = 'VU') {
+function vu(S, x, y, w, h, val, mark = 'VU', opt = {}) {
   // the VU face measured on the original (VCC's meter: the scale's arc centre 1.53 h under the top, arc radius 0.68 w,
   // numbers at 0.785 w, the dot row 0.645 w, the % row 0.59 w; the numbers' angles read off the picture), the warm lamp
   // backlight sampled (#edd3ac top, #fccd6e middle) - drawn our way
-  const id = ++ID; S.h += `<defs><radialGradient id="v${id}" cx=".5" cy=".85" r=".95"><stop offset="0" stop-color="#ffd780"/><stop offset=".45" stop-color="#fccd6e"/><stop offset=".8" stop-color="#efd2a2"/><stop offset="1" stop-color="#a98a55"/></radialGradient></defs>`;
+  // opt.white: a white meter face, lit evenly (Hollywood's, measured: cream white #efece4 with a grey edge, no lamp tint)
+  const id = ++ID; S.h += opt.white
+    ? `<defs><radialGradient id="v${id}" cx=".5" cy=".7" r=".9"><stop offset="0" stop-color="#fbfaf6"/><stop offset=".6" stop-color="#efece4"/><stop offset="1" stop-color="#bdb8ad"/></radialGradient></defs>`
+    : `<defs><radialGradient id="v${id}" cx=".5" cy=".85" r=".95"><stop offset="0" stop-color="#ffd780"/><stop offset=".45" stop-color="#fccd6e"/><stop offset=".8" stop-color="#efd2a2"/><stop offset="1" stop-color="#a98a55"/></radialGradient></defs>`;
   S.h += `<rect x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" rx="6" fill="#0b0b0c" stroke="#3a3b3f" stroke-width="1"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="url(#v${id})"/>
     <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="none" stroke="rgba(60,30,0,.4)" stroke-width="3"/>`;
   // the scale's arc: the circle through three points measured on the original's arc line (left end, top, the red end)
@@ -121,7 +124,9 @@ function vu(S, x, y, w, h, val, mark = 'VU') {
     for (let d = a0 + 2; d < a1; d += 4.2) { const [a, b] = P(d, RD - 2); S.h += `<circle cx="${a}" cy="${b}" r=".85" fill="${ink}"/>`; }
     T(S, x + .87 * w, y + .9 * h, 'GR', .07 * w, ink, 600);
   } else {
-  const nums = [['20', .095, .53], ['10', .193, .253], ['7', .296, .173], ['5', .37, .147], ['3', .474, .12], ['1', .607, .133], ['0', .689, .173],
+  // opt.drive: Bomber's DRIVE AMOUNT scale (measured: -4 .. 0 black, 1 .. 6 red along the same arc) instead of the VU numbers
+  const nums = opt.drive ? [['-4', .095, .53], ['-3', .17, .32], ['-2', .25, .21], ['-1', .34, .15], ['0', .44, .12], ['1', .54, .12], ['2', .63, .14, 1], ['3', .72, .19, 1], ['4', .8, .25, 1], ['5', .87, .33, 1], ['6', .948, .44, 1]]
+    : [['20', .095, .53], ['10', .193, .253], ['7', .296, .173], ['5', .37, .147], ['3', .474, .12], ['1', .607, .133], ['0', .689, .173],
                 ['1', .778, .227, 1], ['2', .867, .307, 1], ['3', .948, .44, 1]];
   const angOf = (fx, fy) => Math.atan2(x + fx * w - cx, cy - (y + fy * h)) * 180 / Math.PI;
   const arc = (a0, a1, r, col, sw) => { const [x0, y0] = P(a0, r), [x1, y1] = P(a1, r); S.h += `<path d="M ${x0} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y1}" stroke="${col}" stroke-width="${sw}" fill="none"/>`; };
@@ -132,7 +137,8 @@ function vu(S, x, y, w, h, val, mark = 'VU') {
     S.h += `<text x="${x + fx * w}" y="${y + fy * h + .025 * w}" text-anchor="middle" font-size="${.072 * w}" font-family="Inter" font-weight="500" fill="${r ? red : ink}">${t}</text>`; });
   for (let d = a0 + 3; d < aZ; d += 4.7) { const [a, b] = P(d, R), [c, e] = P(d, R + .03 * w); S.h += `<line x1="${a}" y1="${b}" x2="${c}" y2="${e}" stroke="${ink}" stroke-width=".7"/>`; }
   for (let d = a0 + 6; d <= aZ; d += 5.6) { const [a, b] = P(d, RD); S.h += `<circle cx="${a}" cy="${b}" r=".9" fill="${ink}"/>`; }
-  [['20', .17, .587], ['40', .296, .493], ['60', .407, .44], ['80', .533, .427], ['100', .659, .467]].forEach(([t, fx, fy]) => T(S, x + fx * w, y + fy * h + 5, t, .048 * w, ink, 500));
+  if (opt.drive) T(S, x + .5 * w, y + .62 * h, 'DRIVE AMOUNT', .062 * w, ink, 700, 'middle', .3);
+  else [['20', .17, .587], ['40', .296, .493], ['60', .407, .44], ['80', .533, .427], ['100', .659, .467]].forEach(([t, fx, fy]) => T(S, x + fx * w, y + fy * h + 5, t, .048 * w, ink, 500));
   T(S, x + .06 * w, y + .173 * h + 3, '−', .08 * w, ink, 600); T(S, x + .94 * w, y + .173 * h + 3, '+', .08 * w, red, 600);
   }
   // the needle from its pivot at the bottom of the face, and the pivot cap
@@ -140,7 +146,7 @@ function vu(S, x, y, w, h, val, mark = 'VU') {
   if (BG) spec({ kind: 'vu', x, y, w, h, px, py, L, gr: GR ? 1 : 0 });
   else S.h += `<line x1="${px}" y1="${py}" x2="${px + L * Math.sin(an)}" y2="${py - L * Math.cos(an)}" stroke="#141010" stroke-width="1.1"/>
     <path d="M ${px - 10} ${y + h} A 10 7 0 0 1 ${px + 10} ${y + h} Z" fill="#2b2620"/><path d="M ${px - 7} ${y + h} A 7 4.5 0 0 1 ${px + 7} ${y + h} Z" fill="#cfc4ad"/>`;
-  mMark(S, x + .48 * w, y + .66 * h, .12 * w, true);
+  if (!opt.drive) mMark(S, x + .48 * w, y + .66 * h, .12 * w, !opt.white);
   // the glass glint and the zero-adjust screw under the meter
   S.h += `<path d="M ${x + 4} ${y + 4} L ${x + w * .55} ${y + 4} L ${x + w * .35} ${y + h * .55} L ${x + 4} ${y + h * .55} Z" fill="#fff" opacity=".12"/>
     <circle cx="${px}" cy="${y + h + 12}" r="3.4" fill="#8f9297" stroke="#222" stroke-width=".6"/><line x1="${px - 2.4}" y1="${y + h + 12}" x2="${px + 2.4}" y2="${y + h + 12}" stroke="#333" stroke-width="1"/>`;
@@ -454,7 +460,9 @@ const tubeFace = v => face(v === 'hollywood' ? 'linear-gradient(#e2e0da, #cbc8c2
   if (v === 'hollywood') {
     S.h += `<rect x="42" y="45" width="128" height="120" rx="14" fill="#1a1a1a" stroke="#3a3a3a"/>`;
     [[52, 55], [160, 55], [52, 155], [160, 155]].forEach(([x, y]) => S.h += `<circle cx="${x}" cy="${y}" r="5" fill="#8c8f93" stroke="#222"/><line x1="${x - 3}" y1="${y}" x2="${x + 3}" y2="${y}" stroke="#333"/><line x1="${x}" y1="${y - 3}" x2="${x}" y2="${y + 3}" stroke="#333"/>`);
-    vu(S, 54, 62, 104, 70, .02);
+    vu(S, 54, 62, 104, 70, .02, 'VU', { white: 1 });
+    // the meter's lit mechanism under the face (measured: a warm glow behind a dark half-round at the bottom of the window)
+    S.h += `<defs><radialGradient id="hl${ID}" cx=".5" cy=".9" r=".7"><stop offset="0" stop-color="#ffc56a"/><stop offset=".5" stop-color="#8a5a24"/><stop offset="1" stop-color="#1a1a1a"/></radialGradient></defs><path d="M 82 132 A 24 13 0 0 1 130 132 Z" fill="url(#hl${ID})" opacity=".9"/>`;
   } else if (v === 'london') { S.h += `<rect x="33" y="43" width="147" height="112" rx="16" fill="#1b1b1b" stroke="#444"/>`; vu(S, 46, 53, 121, 62, .02); }
   else { S.h += `<rect x="37" y="40" width="143" height="118" rx="2" fill="#141516" stroke="#5a6372"/>`; vu(S, 47, 47, 123, 70, .02); }
   T(S, 43, 175, 'PREAMP', 7.4, ink, 700); T(S, 43, 236, 'CONSOLE', 7.4, ink, 700); toggleSw(S, 43, 201, true, 'Mode', 'Preamp');
@@ -618,7 +626,10 @@ face('linear-gradient(#55534f, #3b3a38)', S => {
   for (let k = 0; k < 40; ++k) { const a = (k * 47) % 214, b = (k * 131) % 570; S.h += `<line x1="${a}" y1="${b}" x2="${a + 10 + k % 7 * 3}" y2="${b + 4 - k % 3 * 3}" stroke="#fff" stroke-width=".4" opacity=".12"/>`; }
   S.h += `<circle cx="106" cy="88" r="64" fill="#2a2a2a" stroke="#777" stroke-width="3"/><circle cx="106" cy="88" r="55" fill="#121212" stroke="#555" stroke-width="2"/>`;
   for (let k = 0; k < 8; ++k) { const b = k * Math.PI / 4; S.h += `<circle cx="${106 + 60 * Math.sin(b)}" cy="${88 - 60 * Math.cos(b)}" r="3" fill="#8a8a8a" stroke="#333"/>`; }
-  vu(S, 66, 52, 80, 58, .02); S.h += `<rect x="66" y="110" width="80" height="22" fill="#3a2a1a"/>`;
+  // the drive meter fills the porthole's round window (measured: its face clipped by the ring, a dark band at the bottom)
+  S.h += `<defs><clipPath id="bp${ID}"><circle cx="106" cy="88" r="53"/></clipPath></defs><g clip-path="url(#bp${ID})">`;
+  vu(S, 50, 42, 112, 74, .02, 'VU', { drive: 1 }); S.h += `<rect x="40" y="116" width="132" height="40" fill="#3a2a1a"/><rect x="40" y="116" width="132" height="3" fill="#000" opacity=".5"/>`;
+  S.h += `</g><circle cx="106" cy="88" r="53" fill="none" stroke="#000" stroke-width="2"/><circle cx="106" cy="88" r="51" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="2"/>`;
   knob(S, 59, 233, 25, .5, 'black', null, { n: 10, col: ink, labels: [['-15', 0], ['-12', .1], ['-9', .2], ['-6', .3], ['-3', .4], ['0', .5], ['+3', .6], ['+6', .7], ['+9', .8], ['+12', .9], ['+15', 1]], lr: 12, ls: 6.6, fw: 500 }); T(S, 59, 196, 'dB', 6.6, ink, 500); T(S, 59, 273, 'DRIVE', 8.4, ink, 500);
   knob(S, 150, 230, 20, .5, 'black', null, { n: 10, col: ink, labels: [['0%', 0], ['50%', .5], ['100%', 1]], lr: 11, ls: 6.6, fw: 500 }); T(S, 150, 273, 'INTENSITY', 8.4, ink, 500);
   knob(S, 106, 360, 31, .5, 'black', null, { n: 2, col: ink, labels: [['PRESENT', .12], ['FAT', .5], ['TIGHT', .88]], lr: 15, ls: 7.6, fw: 500 }); T(S, 106, 403, 'TONE', 8.4, ink, 500);
