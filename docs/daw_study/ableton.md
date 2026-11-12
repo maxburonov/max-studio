@@ -36,12 +36,14 @@ The same for MIDI (Ctrl+M). -> We have MIDI controller mappings; **a key on any 
 - File & Folder: analysis files; **Similarity search analysis** (browser: "Show similar files", Ctrl+Shift+F);
   decoding cache with a size limit.
 
-## For Max Studio (proposals, the user decides)
-1. Declick fades on clip edges (a setting, on by default) - small.
-2. Keys on any control (key map mode like the MIDI learn we have) - medium.
-3. Cut / Paste / Duplicate time over all tracks - check against our Cut Section / Insert Silence (partly there).
-4. Zoom to time selection (Z) - small, if missing.
-5. Similar-sample search in the media browser (needs an audio fingerprint) - larger.
-6. Audio -> MIDI (melody / drums / harmony) - we have Basic Pitch for melody; drums / chords would be new.
-7. Hear metronome only while recording; Lock envelopes - small.
+## For Max Studio (checked against our code; the user decides)
+Already there: declick fades (edit.autoFades), Zoom to selection, metronome only while recording, Cut Section /
+Insert Silence between locators, Capture MIDI, Basic Pitch melody -> MIDI.
+New for us:
+1. A key on any on-screen control (key map mode like our MIDI learn; min / max per key) - medium.
+2. Paste / Duplicate Time over all tracks (we have cut / insert) - small.
+3. Similar-sample search in the media browser (needs an audio fingerprint) - larger.
+4. Audio -> MIDI for drums and chords (melody is there) - larger.
+5. Lock envelopes (automation stays when clips move) - check what we do now first.
+6. Second window (arrange on one screen, mixer on the other) - medium.
 Comping: the user comps by muting clips with W (2026-11-12), so take lanes are not a priority.
