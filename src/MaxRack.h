@@ -147,10 +147,10 @@ public:
         // hand-over: a module built on the message thread takes its slot here
         for (int i = 0; i < numSlots; ++i)
             if (auto* inc = incoming[i].exchange (nullptr))
-            { auto* old = live[i].exchange (inc); if (auto* r = retired[i].exchange (old)) delete r; }   // (the message thread deletes 'old' later; a second one now)
-        // knob moves
+            { liveGen[i] = incomingGen[i].load(); auto* old = live[i].exchange (inc); if (auto* r = retired[i].exchange (old)) delete r; }   // (the message thread deletes 'old' later; a second one now)
+        // knob moves (a move made before its slot's module was built is already in that module: skipped - independent test 2026-11-12)
         Change ch;
-        while (readChange (ch)) if (auto* m = live[ch.slot].load()) { if (ch.isChoice) m->setChoice (ch.name, ch.word); else m->setKnob (ch.name, ch.value); }
+        while (readChange (ch)) if (auto* m = live[ch.slot].load()) if (ch.gen >= liveGen[ch.slot]) { if (ch.isChoice) m->setChoice (ch.name, ch.word); else m->setKnob (ch.name, ch.value); }
         if (pendingReset.exchange (false)) for (auto& s : live) if (auto* m = s.load()) m->reset();
         float inPk = 0; for (int c = 0; c < nch; ++c) inPk = jmax (inPk, b.getMagnitude (c, start, n));
         inPeak = jmax (inPeak.load(), inPk);
@@ -212,13 +212,17 @@ private:
     std::atomic<int> latencySamples { 0 };
     int slotLatency[numSlots] {};
     // the knob FIFO (message -> audio)
-    struct Change { int slot = 0; bool isChoice = false; char name[40] {}; char word[40] {}; double value = 0; };
+    struct Change { int slot = 0; int gen = 0; bool isChoice = false; char name[40] {}; char word[40] {}; double value = 0; };
+    int buildGen[numSlots] {};                                   // (message thread) each slot's build count
+    std::atomic<int> incomingGen[numSlots] {}; int liveGen[numSlots] {};
     static constexpr int fifoSize = 256;
     AbstractFifo fifo { fifoSize }; Change changes[fifoSize];
     void pushChange (const Change& c)
     {
         int s1, n1, s2, n2; fifo.prepareToWrite (1, s1, n1, s2, n2);
-        if (n1 > 0) changes[s1] = c; else if (n2 > 0) changes[s2] = c; else return;
+        // the FIFO full (the audio side resting while stopped, independent test 2026-11-12): the slot is built again from
+        // its current values instead of losing the move
+        if (n1 > 0) changes[s1] = c; else if (n2 > 0) changes[s2] = c; else { rebuild (c.slot); return; }
         fifo.finishedWrite (1);
     }
     bool readChange (Change& c)
@@ -230,6 +234,10 @@ private:
     // delays for slots that do not run and for bypass
     std::vector<float> slotDelay[numSlots][2]; int slotDelayPos[numSlots][2] {};
     std::vector<float> dryDelay[2]; int dryPos[2] {};
+    // (independent test 2026-11-12) room made once here, so the audio thread's resize never allocates
+    struct DelayRoom { DelayRoom (std::vector<float> (&s)[numSlots][2], std::vector<float> (&d)[2])
+        { for (auto& a : s) for (auto& v : a) v.reserve (1 << 16); for (auto& v : d) v.reserve (1 << 18); } };
+    DelayRoom delayRoom { slotDelay, dryDelay };
     void delaySlot (int i, int c, float* x, int n, int L)
     {
         auto& d = slotDelay[i][c]; if ((int) d.size() != L) { d.assign ((size_t) L, 0.0f); slotDelayPos[i][c] = 0; }
@@ -263,6 +271,7 @@ private:
         }
         slotLatency[i] = m ? m->latency() : 0;
         if (auto* r = retired[i].exchange (nullptr)) delete r;
+        incomingGen[i] = ++buildGen[i];
         if (auto* old = incoming[i].exchange (m.release())) delete old;
         int total = 0; for (int k = 0; k < numSlots; ++k) total += slotLatency[k];
         if (total != latencySamples.load()) { latencySamples = total; triggerAsyncUpdate(); }
@@ -280,13 +289,16 @@ private:
         if (! t.hasType ("SLOT")) return;
         const int i = (int) t.getProperty ("index", -1); if (i < 0 || i >= numSlots) return;
         const String n = p.toString();
-        if (n == "module" || n == "index") { for (int k = 0; k < numSlots; ++k) rebuild (k); return; }
+        // (independent test 2026-11-12) only the slot that changed is built again; the others keep their state
+        if (n == "module") { rebuild (i); return; }
+        if (n == "index") { for (int k = 0; k < numSlots; ++k) rebuild (k); return; }   // a move swaps two slots' indices one after the other
         if (n == "power") { powerFlag[i] = powerOf (i); return; }
         if (n == "solo") { soloFlag[i] = soloOf (i); return; }
         if (n == "outDb") { outDb[i] = outDbOf (i); return; }
         if (n.startsWith ("k_") || n.startsWith ("c_"))
         {
-            Change c; c.slot = i; c.isChoice = n.startsWith ("c_");
+            if (! t.hasProperty (p)) return;   // removed (a module change): the new module starts at its defaults, no 0 pushed
+            Change c; c.slot = i; c.gen = buildGen[i]; c.isChoice = n.startsWith ("c_");
             n.substring (2).copyToUTF8 (c.name, sizeof (c.name));
             if (c.isChoice) t.getProperty (p).toString().copyToUTF8 (c.word, sizeof (c.word)); else c.value = (double) t.getProperty (p);
             pushChange (c);

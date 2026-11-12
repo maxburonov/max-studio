@@ -9090,6 +9090,40 @@ public:
             Chords::clear (e);
             e.deleteTrack (t.get());
         }
+        // (306, independent test 2026-11-12: the rack had no self-test) Max Virtual Mix Rack on a track: every module runs a
+        // noise burst finite and not silent; a module change starts the new module at its defaults (no stale 0 from the
+        // old module's knobs); a knob move reaches the sound
+        {
+            auto t = e.insertNewAudioTrack (te::TrackInsertPoint (nullptr, te::getAllTracks (e).getLast()), nullptr);
+            auto pl = t != nullptr ? e.getPluginCache().createNewPlugin (MaxRackPlugin::xmlTypeName, {}) : nullptr;
+            auto* rp = dynamic_cast<MaxRackPlugin*> (pl.get());
+            check (rp != nullptr, "Rack: the plug-in is made");
+            if (rp != nullptr)
+            {
+                t->pluginList.insertPlugin (pl, 0, nullptr);
+                auto noise = [] (AudioBuffer<float>& b) { Random r (7); for (int c = 0; c < b.getNumChannels(); ++c) for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (c, i, (r.nextFloat() * 2 - 1) * 0.125f); };
+                int bad = 0; String badList;
+                for (auto& m : MaxRackInfo::mods())
+                {
+                    rp->setModule (0, m.id);
+                    AudioBuffer<float> b (2, 24000); noise (b); rp->preview (b, 48000.0);
+                    const float pk = jmax (b.getMagnitude (0, 0, 24000), b.getMagnitude (1, 0, 24000));
+                    bool finite = true; for (int c = 0; c < 2; ++c) for (int i = 0; i < 24000; ++i) finite &= std::isfinite (b.getSample (c, i));
+                    if (! finite || pk < 1e-4f || pk > 16.0f) { ++bad; badList << m.id << " (" << pk << ") "; }
+                }
+                check (bad == 0, "Rack: every module (" + String ((int) MaxRackInfo::mods().size()) + ") runs noise finite, not silent, not exploding " + badList);
+                // a module with Mix, its Mix to 0 (dry) - then another module with Mix: it must not inherit 0
+                rp->setModule (0, "Hollywood");
+                for (auto& c : maxdsp::RackModule::controlsOf ("Hollywood")) if (c.name == "Mix") rp->setKnob (0, c, 0.0);
+                rp->setModule (0, "London");
+                double mixNow = -1; for (auto& c : maxdsp::RackModule::controlsOf ("London")) if (c.name == "Mix") mixNow = rp->knobOf (0, c);
+                AudioBuffer<float> dry (2, 24000); noise (dry); AudioBuffer<float> wet (dry); rp->preview (wet, 48000.0);
+                double diff = 0; for (int i = 4800; i < 24000; ++i) diff += std::pow (wet.getSample (0, i) - dry.getSample (0, i), 2);
+                check (std::abs (mixNow - 100.0) < 1e-6 && diff > 1e-3, "Rack: a module change starts at the new module's defaults (Mix " + String (mixNow) + ", wet differs from dry)");
+                t->pluginList.getPlugins().getFirst()->deleteFromParent();
+            }
+            if (t != nullptr) e.deleteTrack (t.get());
+        }
         out ("SELFTEST DONE failed=" + String (failed));
         JUCEApplication::getInstance()->setApplicationReturnValue (failed == 0 ? 0 : 1);
         Timer::callAfterDelay (300, [] { JUCEApplication::getInstance()->quit(); });
@@ -12808,7 +12842,7 @@ public:
         // destructors while the process exited, after everything of ours was saved and closed.) Our state is on disk
         // here; the process ends without running other libraries' static destructors.
         std::fflush (nullptr);
-        std::_Exit (0);
+        std::_Exit (getApplicationReturnValue());   // (independent test 2026-11-12: a failed self-test must not exit 0)
        #endif
     }
 
