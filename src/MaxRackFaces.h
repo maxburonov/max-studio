@@ -50,7 +50,7 @@ namespace MaxRackFaces
     {
         // (the user 13:16) livelier colours: the same saturation / contrast lift the face pictures got (saturate 1.22)
         Colour c;
-        switch (it.style) { case 0: c = Colour (0xff24262a); break; case 1: c = Colour (0xffdad6c7); break; case 2: c = Colour (0xff94a1a4); break; default: c = Colour (it.colour); }
+        switch (it.style) { case 0: c = Colour (0xff141518); break; case 1: c = Colour (0xffdad6c7); break; case 2: c = Colour (0xff94a1a4); break; default: c = Colour (it.colour); }
         return c.withMultipliedSaturation (1.5f).withMultipliedBrightness (1.05f);   // as the pictures: saturate 1.5 (user 13:18)
     }
 
