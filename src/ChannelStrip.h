@@ -2050,8 +2050,7 @@ private:
         }
         r.removeFromBottom (6);
         // the fader: compact (Logic's height), the rest of the strip stays free above the controls
-        // (user 2026-11-12 23:35: the inspector strip has no slots now) - its fader takes the room they had
-        auto faderZone = r.removeFromBottom (inspectorStrip ? jlimit (170, 420, r.getHeight() - 150) : jlimit (170, 250, r.getHeight() / 3));
+        auto faderZone = r.removeFromBottom (jlimit (170, 250, r.getHeight() / 3));
         r.removeFromBottom (6);
         cLevelLcd = r.removeFromBottom (16); r.removeFromBottom (5);
         // (user 2026-11-12 20:50) no track icon over the pan any more; the pan knob a little bigger (32 -> 40)
@@ -2072,11 +2071,8 @@ private:
         outB.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
         inputBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (6);
 
-        // ---- the strip under the inspector had its plug-in and send slots again (user 2026-11-10 20:29), but the
-        // inspector's own chain card shows the same plug-ins and sends just above - shown twice (user 2026-11-12 23:35:
-        // "only the VOCAL CHAIN") -> the inspector strip has no slots; the mixer strips keep theirs
-        if (inspectorStrip) bypassAllB.setVisible (false);
-        else
+        // ---- the strip under the inspector has its plug-in and send slots, as every mixer strip (user 2026-11-10 20:29;
+        // 2026-11-12 23:54: back again - the inspector's own chain / sends cards are the ones taken out)
         {
             // ---- from the top: icon, inserts, sends (row counts shared by all strips)
             auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);

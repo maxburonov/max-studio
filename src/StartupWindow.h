@@ -4,7 +4,8 @@
 //          and a place to drop a song or stems (a new project, each file on its own track, tempo and key read)
 //   right: Recent / Templates / Backups as cards - the project's tempo, key, length and tracks (the facts a save
 //          puts at the end of the file), search; a red bar when the app did not close
-//          (Quick Look taken out 2026-11-11: a save makes no picture and no sound any more - an older project's
+//          (Quick Look taken out 2026-11-11; 2026-11-12 23:49: a save the user makes keeps a small JPEG of the tracks again,
+//          no sound, no Quick Look - an older project's
 //          picture and 30 s preview still show until it is saved again)
 //          normally last time (open the backup / as saved / safe mode)
 //   below: the audio output now, "Show this window at startup", Settings

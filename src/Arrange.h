@@ -2508,6 +2508,10 @@ public:
                 altCutPending = false;
                 auto off = jmax (0.0, startPos.getOffset().inSeconds() - delta);
                 clip->setOffset (te::TimeDuration::fromSeconds (off));
+                // (user 2026-11-12 23:49) every selected clip slips along (each stops at its own audio's start)
+                for (auto& [c, pos] : group)
+                    if (c != nullptr) c->setOffset (te::TimeDuration::fromSeconds (jmax (0.0, pos.getOffset().inSeconds() - delta)));
+                if (! group.empty() && getParentComponent() != nullptr) getParentComponent()->repaint();
                 repaint();          // the waveform follows the mouse live (no wait for the async update)
                 break;
             }
@@ -3676,10 +3680,13 @@ private:
 //==============================================================================
 // The arrange grid: bars, beats and (zoomed in) the chosen grid division. Drawn behind
 // every lane and in the empty space under the last track.
-inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& view, int width, int height)
+inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& view, int width, int height, bool overClips = false)
 {
     auto& c = P();
+    // (user 2026-11-12 23:50) over the clips too: the same lines in a dark ink, so they read on any clip colour
+    auto ink = [&] (Colour normal, float overAlpha) { return overClips ? Colours::black.withAlpha (overAlpha) : normal; };
     // the cycle, faintly, over the tracks
+    if (! overClips)
     {
         auto& tr = project.getEdit().getTransport();
         auto l = tr.getLoopRange();
@@ -3707,13 +3714,13 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
     {
         auto t = ts.toTime (te::tempo::BarsAndBeats { bar, {} }).inSeconds();
         if (t > endSec) break;
-        g.setColour (bar % (barStep * 4) == 0 ? c.line2.withAlpha (0.55f) : c.line.withAlpha (0.6f));
+        g.setColour (bar % (barStep * 4) == 0 ? ink (c.line2.withAlpha (0.55f), 0.30f) : ink (c.line.withAlpha (0.6f), 0.24f));
         g.fillRect ((int) view.secToX (t), 0, 1, height);
         if (barStep == 1 && beatPx > 14)
             for (int b = 1; b < bpb; ++b)
             {
                 auto bt = ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds();
-                g.setColour (c.line.withAlpha (0.3f));
+                g.setColour (ink (c.line.withAlpha (0.3f), 0.13f));
                 g.fillRect ((int) view.secToX (bt), 0, 1, height);
             }
         // the grid division (1/8 ... 1/128) once it is far enough apart to read
@@ -3722,7 +3729,7 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
             {
                 if (std::abs (b - std::round (b)) < 1.0e-6) continue;
                 auto bt = ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds();
-                g.setColour (c.line.withAlpha (0.14f));
+                g.setColour (ink (c.line.withAlpha (0.14f), 0.07f));
                 g.fillRect ((int) view.secToX (bt), 0, 1, height);
             }
     }
@@ -3843,6 +3850,17 @@ public:
 
     void paintOverChildren (Graphics& g) override
     {
+        // (user 2026-11-12 23:50) the bar / beat lines over the clips too (faint dark ink), so the waveforms read against the grid
+        {
+            RectangleList<int> over;
+            for (auto* ch : getChildren())
+                if (ch->isVisible() && dynamic_cast<ClipView*> (ch) != nullptr) over.add (ch->getBounds().reduced (1, 1));
+            if (! over.isEmpty())
+            {
+                Graphics::ScopedSaveState ss (g);
+                if (g.reduceClipRegion (over)) paintArrangeGrid (g, project, view, getWidth(), getHeight(), true);
+            }
+        }
         if (drawA >= 0)
         {
             auto x1 = (float) view.secToX (jmin (drawA, drawB)), x2 = (float) view.secToX (jmax (drawA, drawB));

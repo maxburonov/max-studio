@@ -16,7 +16,8 @@ public:
     // the project's facts a save puts at the end of the file (tempo, key, length, tracks - the Startup window's list
     // reads them without opening the project); no picture, no sound (Quick Look taken out, user 2026-11-11)
     static inline const Identifier previewID { "MAXPREVIEW" };
-    struct Preview { NamedValueSet info; };
+    struct Preview { NamedValueSet info; Image picture; };   // (user 2026-11-12 23:49) + a small picture of the tracks for the Startup window
+    std::function<Image()> snapshotForPreview;               // set by the main window: the tracks, the whole song (no Quick Look, no sound)
 
     Project()
     {
@@ -454,7 +455,7 @@ public:
         if (! hasFile()) return false;
         auto target = file;
         tidyPeaks();
-        auto preview = takePreview();
+        auto preview = takePreview (true);
         return writeInBackground (target, true, [this, target] (bool ok)
         {
             if (! ok)
@@ -472,10 +473,20 @@ public:
     // The facts at the end of the file. Quick Look (a picture of the arrangement and 30 s of the mix rendered through
     // every plug-in after each save) was taken out (user, 2026-11-11: the DAW felt heavy); a save now writes only
     // the project and these few bytes. An older project's picture and sound are dropped at its next save.
-    Preview takePreview()
+    Preview takePreview (bool withPicture = false)
     {
         Preview p;
         if (edit == nullptr) return p;
+        // (user 2026-11-12 23:49-23:50) the Startup window's cards: a small picture of the tracks again - made on a save
+        // the user makes (not on the backups), no Quick Look, no sound; turned into JPEG on the writer thread
+        if (withPicture && snapshotForPreview)
+        {
+            const auto t0 = Time::getMillisecondCounterHiRes();
+            const bool wasClean = ! edit->hasChangedSinceSaved();
+            p.picture = snapshotForPreview();
+            if (wasClean) edit->resetChangedStatus();
+            PerfLog::write ("SAVE picture: " + String (roundToInt (Time::getMillisecondCounterHiRes() - t0)) + " ms");
+        }
         auto& ts = edit->tempoSequence;
         {
             auto bpm = ts.getTempoAt (te::TimePosition()).getBpm();
@@ -500,6 +511,13 @@ public:
         if (p.info.isEmpty()) return;
         ValueTree v (previewID);
         for (auto& nv : p.info) v.setProperty (nv.name, nv.value, nullptr);
+        if (p.picture.isValid())                           // at most 900 px wide, JPEG: a few tens of KB
+        {
+            auto pic = p.picture;
+            if (pic.getWidth() > 900) pic = pic.rescaled (900, jmax (1, pic.getHeight() * 900 / pic.getWidth()), Graphics::highResamplingQuality);
+            MemoryOutputStream jpg; JPEGImageFormat fmt; fmt.setQuality (0.85f);
+            if (fmt.writeImageToStream (pic, jpg)) v.setProperty ("image", Base64::toBase64 (jpg.getData(), jpg.getDataSize()), nullptr);
+        }
         root.appendChild (v, nullptr);
     }
 
@@ -518,7 +536,7 @@ public:
         if (editRef != nullptr) *editRef = target;
         for (auto& [w, af] : sources)
             w->state.setProperty (te::IDs::source, te::SourceFileReference::findPathFromFile (*edit, af, af.isAChildOf (target.getParentDirectory())), nullptr);
-        if (! writeTo (target, true, takePreview()))
+        if (! writeTo (target, true, takePreview (true)))
         {
             if (editRef != nullptr) *editRef = oldBase;
             for (auto& [w, af] : sources)

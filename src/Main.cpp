@@ -60,7 +60,7 @@ namespace Cmd
         split, deleteItems, muteItem, duplicate, itemProps, tempoMatch, externalEdit,
         undo, redo, zoomFit, zoomIn, zoomOut, toggleSnap, gridHalf, grid1_4, grid1_8, grid1_16, grid1_32, gridBar,
         toggleTheme, addMarker, selectAll, backupNow, toggleAutoScroll, monoMaster,
-        showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
+        showPiano, toggleInspector, toggleLibrary, toggleQuickHelp, toggleToolbar, toggleSmart, showEditors, toggleAutomation, toggleTempoTrack, showRouting, nextTake, prevTake, explodeTakes, takeVol, takePan, takePitch, takeReset, toggleMonoStereo, loopToMarquee, actionList, toggleSmartTool, nextTransient, prevTransient, toggleChordTrack, detectChords, clipGainUp, clipGainDown, clipGainReset, slipLeft, slipRight, clipPitchUp, clipPitchDown, clipOctaveUp, clipOctaveDown, clipPitchReset, automateLastTouched, trackColour, closePluginWindows, copy, paste, importFromProject, editInMelodyne, removeMelodyne, nextGridLine, prevGridLine, quickActions, openSlot1, openSlot2, openSlot3, openSlot4, openSlot5, openSlot6, openSlot7, openSlot8, openSlot9, openSlot10,
         cut, rippleCycle, toggleArranger, grid1_64, grid1_128, glue, cycleToSelection, waveZoomIn, waveZoomOut, prevClip, nextClip, toggleMaster, undoHistory, zoomVIn, zoomVOut, addStretchMarker, toggleFlex, exportMidi, saveTrackTemplate, findTrack, bounceInPlace, collectMedia, goEnd, rewindBar, forwardBar, prevMarker, nextMarker, cutSection, insertSilence, zoomSelection, unsoloAll, unmuteAll, selectFollowing, toggleGlobal,
         shortcutSheet, chordPads, scrollInPlay, autoFx,
         extendLeft, extendRight, extendUp, extendDown,       // (290) Shift + arrows: the selection grows / shrinks (Finder)
@@ -509,6 +509,7 @@ public:
         setWantsKeyboardFocus (true);
 
         connectSettings();
+        project.snapshotForPreview = [this] { return arrangementPicture(); };   // (user 2026-11-12 23:49) the Startup cards' picture
 
         // Intel-only plugins (VST3, AU, VST2): through Max Bridge (an x86-64 helper under Rosetta)
         BridgeSupport::registerFormats (project.engine.getPluginManager().pluginFormatManager);
@@ -5263,6 +5264,38 @@ public:
         return made;
     }
 
+    // (user 2026-11-12 23:49-23:50) the small picture a save keeps for the Startup window's card (no Quick Look, no
+    // sound): every track over the whole song - the view is fitted for the picture and put back at once
+    Image arrangementPicture()
+    {
+        if (! isShowing() || arrange.getWidth() < 400) return {};
+        auto& v = arrange.view;
+        const auto oldStart = v.startSec, oldPx = v.pxPerSec;
+        const auto oldScroll = v.scrollY;
+        const auto oldH = v.defaultTrackH;
+        const auto oldHeights = v.heights;
+        auto len = jmax (4.0, project.getEdit().getLength().inSeconds());
+        auto laneW = jmax (400, arrange.getWidth() - 300);
+        v.startSec = 0.0;
+        v.pxPerSec = (laneW - 10) / len;
+        v.scrollY = 0;
+        int n = 0;
+        for (auto t : te::getAllTracks (project.getEdit()))
+            if (! t->isMasterTrack() && ! t->isTempoTrack() && ! t->isMarkerTrack() && ! t->isChordTrack() && ! t->isArrangerTrack()) ++n;
+        v.heights.clear();
+        v.defaultTrackH = jlimit (28, 90, (arrange.getHeight() - 60) / jmax (1, n));
+        v.changed();
+        arrange.resized();
+        auto area = arrange.getLocalBounds();
+        area.setBottom (jlimit (area.getY() + 60, area.getBottom(), arrange.tracksBottom() + 2));
+        area.setRight (jlimit (area.getX() + 300, area.getRight(), arrange.lanesLeft() + (int) std::ceil (v.secToX (len)) + 12));
+        auto img = arrange.createComponentSnapshot (area, true, 1.0f);   // small: the card is about 250 points wide
+        v.startSec = oldStart; v.pxPerSec = oldPx; v.scrollY = oldScroll; v.defaultTrackH = oldH; v.heights = oldHeights;
+        v.changed();
+        arrange.resized();
+        return img;
+    }
+
     // Settings (SettingsCore.h / SettingsCatalogue.h): what they need from the app, and the live reactions
     void connectSettings()
     {
@@ -7796,6 +7829,19 @@ public:
             int n = 0; bool clean = true;
             for (auto c : tree) if (c.hasType (Project::previewID)) { ++n; clean = clean && ! c.hasProperty ("image") && ! c.hasProperty ("audio") && c.hasProperty ("tempo"); }
             check (n == 1 && clean, "Save: the facts only at the end of the file (an older picture and sound dropped) " + String (n == 1 && clean ? "yes" : "NO"));
+            // (user 2026-11-12 23:49) a save the user makes keeps a small picture (JPEG, no sound), read back as the Startup card does
+            {
+                auto pv2 = project.takePreview (true);
+                auto tree2 = project.getEdit().state.createCopy();
+                Project::putPreview (tree2, pv2);
+                auto pe = tree2.getChildWithName (Project::previewID);
+                MemoryOutputStream jpg; Image back;
+                if (pe.hasProperty ("image") && Base64::convertFromBase64 (jpg, pe.getProperty ("image").toString()))
+                    back = ImageFileFormat::loadFrom (jpg.getData(), jpg.getDataSize());
+                check (back.isValid() && back.getWidth() <= 900 && ! pe.hasProperty ("audio") && jpg.getDataSize() < 400 * 1024,
+                       "Save: a small picture for the Startup card " + String (back.getWidth()) + "x" + String (back.getHeight())
+                       + ", " + String ((int) jpg.getDataSize() / 1024) + " KB, no sound");
+            }
         }
         // Settings: pan law in the engine (centre level for each law), project override, reset, search, migration
         {
@@ -10234,6 +10280,44 @@ public:
     }
 
     // Clip (item) gain, independent of the track fader
+    // (user 2026-11-12 23:49) Cmd+A then Option+Left / Right: the audio or the notes inside EVERY selected clip move one
+    // grid step (Shift: a tenth of it), the clips themselves stay. Audio slips by its offset (it stops at the file's
+    // start: nothing is there before it); MIDI moves its notes, so it goes both ways freely. One undo step per press.
+    void slipContents (int dir)
+    {
+        auto clips = project.getSelection().getItemsOfType<te::Clip>();
+        if (clips.isEmpty()) { setStatus ("Select one or more clips first (Cmd+A: all)"); return; }
+        auto& e = project.getEdit(); auto& ts = e.tempoSequence;
+        e.getUndoManager().beginNewTransaction ("Slip contents");
+        const double stepBeats = jmax (1.0 / 64.0, arrange.view.gridBeats) * (ModifierKeys::getCurrentModifiers().isShiftDown() ? 0.1 : 1.0);
+        int moved = 0, atStart = 0;
+        for (auto c : clips)
+        {
+            const auto pos = c->getPosition();
+            if (auto mc = dynamic_cast<te::MidiClip*> (c))
+            {
+                // notes in the clip's own beats: all of them shift (ones that leave the clip are just out of sight)
+                for (auto n : mc->getSequence().getNotes())
+                    n->setStartAndLength (n->getStartBeat() + te::BeatDuration::fromBeats (dir * stepBeats), n->getLengthBeats(), &e.getUndoManager());
+                ++moved;
+            }
+            else
+            {
+                // a grid step in seconds at the clip's start (the clip's own speed counted)
+                const double t0 = pos.getStart().inSeconds();
+                const double b0 = ts.toBeats (pos.getStart()).inBeats();
+                const double stepSec = ts.toTime (te::BeatPosition::fromBeats (b0 + stepBeats)).inSeconds() - t0;
+                const double off = pos.getOffset().inSeconds(), want = off - dir * stepSec;
+                if (want < 0.0 && off <= 1.0e-6) { ++atStart; continue; }
+                c->setOffset (te::TimeDuration::fromSeconds (jmax (0.0, want)));
+                ++moved;
+            }
+        }
+        arrange.repaintClips();
+        setStatus (String (dir < 0 ? "Slipped left" : "Slipped right") + ": " + String (moved) + (moved == 1 ? " clip" : " clips")
+                   + (atStart > 0 ? " (" + String (atStart) + " already at the audio's start)" : String()));
+    }
+
     void clipGain (float deltaDb, bool reset)
     {
         auto clips = project.getSelection().getItemsOfType<te::Clip>();
@@ -11053,6 +11137,8 @@ public:
             case Cmd::toggleChordTrack: info.setInfo ("Chord Track", {}, "View", 0); info.addDefaultKeypress ('c', ModifierKeys::altModifier | ModifierKeys::shiftModifier); info.setTicked (arrange.showChords); break;
             case Cmd::detectChords:   info.setInfo ("Detect Chords from Audio", {}, "Item", 0); break;
             case Cmd::clipGainUp:     info.setInfo ("Clip Gain +1 dB", {}, "Item", 0); info.addDefaultKeypress (K::numberPad8, 0); break;
+            case Cmd::slipLeft:       info.setInfo ("Slip Contents Left", "The audio / notes inside every selected clip one grid step left (the clips stay); Shift: a fine step", "Item", 0); info.addDefaultKeypress (K::leftKey, ModifierKeys::altModifier); info.addDefaultKeypress (K::leftKey, ModifierKeys::altModifier | ModifierKeys::shiftModifier); break;
+            case Cmd::slipRight:      info.setInfo ("Slip Contents Right", "The audio / notes inside every selected clip one grid step right (the clips stay); Shift: a fine step", "Item", 0); info.addDefaultKeypress (K::rightKey, ModifierKeys::altModifier); info.addDefaultKeypress (K::rightKey, ModifierKeys::altModifier | ModifierKeys::shiftModifier); break;
             case Cmd::clipGainDown:   info.setInfo ("Clip Gain -1 dB", {}, "Item", 0); info.addDefaultKeypress (K::numberPad5, 0); break;
             case Cmd::clipGainReset:  info.setInfo ("Clip Gain Reset (0 dB)", {}, "Item", 0); info.addDefaultKeypress (K::numberPad0, 0); break;
             case Cmd::clipPitchUp:    info.setInfo ("Clip Pitch +1 Semitone", {}, "Item", 0); info.addDefaultKeypress (K::numberPad8, cmdK); break;
@@ -11592,6 +11678,8 @@ public:
             case Cmd::autoFx:           autoFx(); break;
             case Cmd::toggleAutoScroll: Prefs::S().set ("view.follow", ! arrange.view.autoScroll); setStatus (arrange.view.autoScroll ? "Follow playhead on" : "Follow playhead off"); break;
             case Cmd::clipGainUp:     clipGain (1.0f, false); break;
+            case Cmd::slipLeft:       slipContents (-1); break;
+            case Cmd::slipRight:      slipContents (1); break;
             case Cmd::clipGainDown:   clipGain (-1.0f, false); break;
             case Cmd::clipGainReset:  clipGain (0.0f, true); break;
             case Cmd::clipPitchUp:    clipPitch (1, false); break;
@@ -11920,6 +12008,7 @@ public:
                                      Cmd::clipOctaveUp, Cmd::clipOctaveDown, Cmd::clipPitchReset })
                         gp.addCommandItem (&commands, id);
                     m.addSubMenu ("Clip gain & pitch", gp);
+                    m.addCommandItem (&commands, Cmd::slipLeft); m.addCommandItem (&commands, Cmd::slipRight);
                 }
                 m.addItem ("Strip silence (selected audio clips)", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::stripSilence (c); }, "Strip silence"); });
                 m.addItem ("Normalize clip gain (peak -1 dB)", anyAudio, false, [this] { forSelectedAudio ([] (te::WaveAudioClip& c) { Tools::normaliseClip (c, -1.0f, false); }, "Normalize"); });

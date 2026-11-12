@@ -719,12 +719,15 @@ private:
             }
             Item a; a.type = Item::link; a.text = "+  Add plug-in"; a.action = "addfx"; add (a, 22);
         };
-        if (clip == nullptr) addChain();
+        // (user 2026-11-12 23:54) the plug-ins and sends live in the strip's slots under the inspector (as on the mixer);
+        // the inspector's own chain / sends cards showed them a second time -> not shown here any more
+        constexpr bool chainCards = false;
+        if (chainCards && clip == nullptr) addChain();
 
         // the sends (277, the user: "where are the track's sends?" - design/inspector_chain_A.png): one row per send -
         // stripe, bus letter and name, a level bar, the level, power; drag sideways = level (Shift: fine), double-click
         // = 0 dB, right-click = pre / post-fader, remove; "+ Add send": a bus, another track, or a new reverb / delay bus
-        if (clip == nullptr && tr != nullptr && ! tr->isFolderTrack() && dynamic_cast<te::AudioTrack*> (tr) != nullptr)
+        if (chainCards && clip == nullptr && tr != nullptr && ! tr->isFolderTrack() && dynamic_cast<te::AudioTrack*> (tr) != nullptr)
         {
             int n = 0;
             for (auto p : tr->pluginList) if (dynamic_cast<te::AuxSendPlugin*> (p) != nullptr) ++n;
@@ -791,7 +794,7 @@ private:
             }
         }
 
-        if (clip != nullptr) addChain();
+        if (chainCards && clip != nullptr) addChain();
 
         // what to do with it
         if (tr != nullptr || clip != nullptr)
