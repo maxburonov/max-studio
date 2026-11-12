@@ -710,3 +710,5 @@
 - [ ] 304 (user 2026-11-12 01:08): AI plug-in ideas from the Lab / fitting work (answered in chat) - pick one later, nothing started
 - [ ] 305 (user 2026-11-12 07:25, 07:27): the rack's modules show the reference modules' own names for now (CLAUDE.md exception; "Max ..." dropped at 07:27: "Max qo'shmasdan o'z nomini yoz. Keyin biror narsa o'ylab topamiz") - find our own names together; before Max Studio is shared outside (zip / installer / 303) review for trademark risk
 - [ ] 306 (user 2026-11-12 09:41, 09:53): every rack module its own face with the reference module's full character (knob size / style, layout, meters, block colours), drawn by us; PNG mockups first, family by family, then code
+  - 306 (2026-11-12 10:27/10:28): knob sizes and places 1:1 from the original, drawn our way - done in design/max_rack_char.html; waiting for the user's OK, then the app.
+  - (2026-11-12 10:32) Plugin Lab 1.6 sent (merged into main; Windows build by CI); then re-measure VMR into a new folder.
