@@ -3792,7 +3792,8 @@ public:
                                 // vmrwin6: the six modules of the reference's default chain, for a side-by-side check
                                 const char* ids5[] { "Gate_Classic", "FG-A", "The_Monster", "FG-2A", "Revival" };
                                 const char* ids6[] { "VCC_Channel", "FG-S", "FG-N", "FG-Stress", "Revival" };
-                                for (int i = 0; i < 5; ++i) rp->setModule (i, shot.contains ("vmrwin6") ? ids6[i] : ids5[i]);
+                                const char* ids7[] { "FG-73", "FG-76", "Blackbird_Studio", "Classic_Instruments", "Classic_Tubes" };   // vmrwin7: the Lab 1.6.2 modules
+                                for (int i = 0; i < 5; ++i) rp->setModule (i, shot.contains ("vmrwin7") ? ids7[i] : shot.contains ("vmrwin6") ? ids6[i] : ids5[i]);
                                 if (shot.contains ("vmrwin6")) rp->setModule (5, "Trimmer");
                                 rp->slotTree (2).setProperty ("outDb", -1.5f, nullptr);
                                 Random rnd (9); double ph = 0, lp = 0;
