@@ -10,7 +10,10 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
   exception: the hardware-modelled plug-ins Max G-Bus and Max A-Type have their own look in the hardware style (steel, wood, lamps,
   shadows, dim and worn parts) - the house design rules (accents, colours) do not apply to them (user, 2026-11-09 22:35-22:50).
   Not taken: other makers' names, logos, badges, and their artwork (no screenshots or traced copies of their plug-in panels).
-  Exception (user, 2026-11-11 18:12): the rack plug-in is named "Max Virtual Mix Rack" (the user's choice); its modules keep our own names and looks.
+  Exception (user, 2026-11-11 18:12): the rack plug-in is named "Max Virtual Mix Rack" (the user's choice); its modules keep our own looks.
+  Exception (user, 2026-11-12 07:25 / 07:27): for now the rack's modules carry the reference modules' own names (FG-116, CS-EQ,
+  Hollywood ...; our own names to be found later) - names only, no logos / artwork; review (trademark risk) before Max Studio
+  is shared outside (TODO 305).
 - Delivery: GitHub (maxburonov/max-studio, main) and the T9 drive ("/Volumes/T9/Max Studio") — check md5 against the
   last synced base first, never overwrite the user's own changes, never delete there (move to `_to_delete`).
 - Every plugin of ours that follows a reference plugin (Plugin Lab measurements in "/Volumes/T9/Max Studio/Plugin Lab":

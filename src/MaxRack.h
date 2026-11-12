@@ -3,7 +3,8 @@
 // (maxdsp::RackModule - EQs, compressors, gates, colour, consoles, trim; every one fitted per measured setting of the
 // reference rack's modules with Plugin Lab, docs/vmr_modules.md). Slot: module, power, solo, out gain, the module's
 // knobs. Solo = only the soloed slots run (the others pass dry, in time). Window: design/max_rack_v7 (Graphite + Ice).
-// Module names and faces are our own (CLAUDE.md); the reference's module names stay only inside the fit data.
+// Module names: for now the reference rack's own module names (the user's exception, 2026-11-12 07:27, CLAUDE.md: our
+// names come later; review before Max Studio is shared outside, TODO 305); faces and artwork are our own.
 // Threads: the window changes the state; a module is built on the message thread and handed to the audio thread;
 // knob moves go through a small FIFO and are applied at the start of the next block (no lock in the audio thread
 // other than a try-lock around the hand-over).
@@ -14,25 +15,25 @@
 
 namespace MaxRackInfo
 {
-    // our names, families and face style per fitted module (family: 0 dynamics, 1 EQ, 2 colour, 3 console, 4 utility)
+    // names (for now the reference module's own name: the user's exception 2026-11-12 07:27), families and face style (family: 0 dynamics, 1 EQ, 2 colour, 3 console, 4 utility)
     struct Mod { const char* id; const char* name; int family; bool light; };
     inline const std::vector<Mod>& mods()
     {
         static const std::vector<Mod> m {
-            { "The_Monster",    "Comp Punch",        0, false }, { "U73b",          "Comp Vari Tube",   0, true  },
-            { "FG-2A",          "Comp Opto Tube",    0, true  }, { "Custom_Opto",   "Comp Opto Custom", 0, true  },
-            { "FG-116",         "Comp FET",          0, false }, { "FG-116_Modern", "Comp FET Modern",  0, false },
-            { "FG-116_Vintage", "Comp FET Vintage",  0, false }, { "FG-401",        "Comp VCA",         0, false },
-            { "FG-Stress",      "Comp Stress",       0, false }, { "Gate_Classic",  "Gate",             0, false },
+            { "The_Monster",    "The Monster",        0, false }, { "U73b",          "U73b",   0, true  },
+            { "FG-2A",          "FG-2A",    0, true  }, { "Custom_Opto",   "Custom Opto", 0, true  },
+            { "FG-116",         "FG-116",          0, false }, { "FG-116_Modern", "FG-116 Modern",  0, false },
+            { "FG-116_Vintage", "FG-116 Vintage",  0, false }, { "FG-401",        "FG-401",         0, false },
+            { "FG-Stress",      "FG-Stress",       0, false }, { "Gate_Classic",  "Gate Classic",             0, false },
             { "Gate_Drums",     "Gate Drums",        0, false },
-            { "FG-S",           "EQ Channel",        1, false }, { "FG-N",          "EQ Classic",       1, true  },
-            { "FG-A",           "EQ Op",             1, false }, { "CS-EQ",         "EQ Four",          1, false },
-            { "CS-Lift",        "Lift",              1, true  }, { "AirEQ_Air",     "Air Lift",         1, true  },
-            { "AirEQ_Earth",    "Ground Lift",       1, true  },
-            { "Hollywood",      "Colour Gold",       2, false }, { "London",        "Colour Steel",     2, false },
-            { "New_York",       "Colour Brick",      2, false }, { "Revival",       "Shine",            2, true  },
-            { "VCC_Channel",    "Console Channel",   3, false }, { "VCC_MixBuss",   "Console Bus",      3, false },
-            { "Trimmer",        "Trim",              4, false },
+            { "FG-S",           "FG-S",        1, false }, { "FG-N",          "FG-N",       1, true  },
+            { "FG-A",           "FG-A",             1, false }, { "CS-EQ",         "CS-EQ",          1, false },
+            { "CS-Lift",        "CS-Lift",              1, true  }, { "AirEQ_Air",     "AirEQ Air",         1, true  },
+            { "AirEQ_Earth",    "AirEQ Earth",       1, true  },
+            { "Hollywood",      "Hollywood",       2, false }, { "London",        "London",     2, false },
+            { "New_York",       "New York",      2, false }, { "Revival",       "Revival",            2, true  },
+            { "VCC_Channel",    "VCC Channel",   3, false }, { "VCC_MixBuss",   "VCC MixBuss",      3, false },
+            { "Trimmer",        "Trimmer",              4, false },
         };
         return m;
     }
@@ -157,7 +158,8 @@ public:
                 auto* m = live[i].load();
                 const bool run = m != nullptr && powerFlag[i].load() && (! anySolo || soloFlag[i].load());
                 float* p[2] = { b.getWritePointer (0, start), nch > 1 ? b.getWritePointer (1, start) : nullptr };
-                if (run) m->process (p, nch, n);
+                slotGr[i] = 0.0f;
+                if (run) { m->process (p, nch, n); slotGr[i] = m->grDb(); }
                 // a slot that does not run still delays by its latency, so the chain stays in time
                 else if (m != nullptr && m->latency() > 0) for (int c = 0; c < nch; ++c) delaySlot (i, c, p[c], n, m->latency());
                 if (m != nullptr)
@@ -191,6 +193,7 @@ public:
     double getSampleRate() const { return sr; }
     int latencyNow() const { return latencySamples.load(); }
     std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };
+    std::atomic<float> slotGr[numSlots] {};   // each slot's gain reduction (dynamics), for the faces' meters
 
 private:
     double sr = 48000.0;
@@ -427,12 +430,15 @@ public:
         { ColourGradient tg (c1, f.getX(), 0, c2, f.getRight(), 0, false); g.setGradientFill (tg); g.fillRoundedRectangle (f.withHeight (3), 1.5f); }
         if (i == selected) { g.setColour (c1.withAlpha (0.5f)); g.drawRoundedRectangle (f.expanded (1.5f), 13, 1.2f); }
         const Colour ink = m->light ? Colour (0xff4b5170) : Colour (0xffdfe3ff), sub = m->light ? Colour (0xff7d84a3) : Colour (0xff8b93bd);
+        if (m->family == 0) paintGrMeter (g, grMeterR (i), grShown[i], c1, c2);
         for (auto& it : layout (i))
         {
             if (! it.c.isSwitch) paintKnob (g, it.r, it.c, plugin.knobOf (i, it.c), c1, c2, ink, sub, m->light);
             else paintPills (g, it.r, it.c, plugin.choiceOf (i, it.c), c1, sub, m->light);
         }
-        g.setColour (ink); g.setFont (MaxHW::font (12.5f, false, 0.35f)); g.drawText (String (m->name).toUpperCase(), Rectangle<float> (f.getX(), f.getBottom() - 34, slotW, 16), Justification::centred);
+        const String title = String (m->name).toUpperCase();
+        g.setColour (ink); g.setFont (MaxHW::font (title.length() > 12 ? 10.5f : 12.5f, false, title.length() > 12 ? 0.18f : 0.35f));
+        g.drawText (title, Rectangle<float> (f.getX() + 4, f.getBottom() - 34, slotW - 8, 16), Justification::centred, true);
         g.setColour (c1); g.setFont (MaxHW::font (7.5f, true, 0.35f)); g.drawText (familyName (m->family), Rectangle<float> (f.getX(), f.getBottom() - 18, slotW, 10), Justification::centred);
         // out gain
         const auto o = ogR (i);
@@ -453,9 +459,10 @@ public:
     {
         std::vector<Item> v; const auto f = faceR (i);
         const auto cs = maxdsp::RackModule::controlsOf (plugin.moduleOf (i).toStdString());
-        float y = f.getY() + 20; int col = 0;
+        const auto* md = MaxRackInfo::find (plugin.moduleOf (i));
+        float y = f.getY() + (md != nullptr && md->family == 0 ? grMeterR (i).getHeight() + 22 : 20); int col = 0;
         const int nKnobs = (int) std::count_if (cs.begin(), cs.end(), [] (auto& c) { return ! c.isSwitch; });
-        const float kh = nKnobs <= 4 ? 100.0f : (nKnobs <= 8 ? 82.0f : 70.0f);
+        const float kh = nKnobs <= 4 ? 100.0f : (nKnobs <= 8 ? (md != nullptr && md->family == 0 ? 76.0f : 82.0f) : 68.0f);
         for (auto& c : cs)
         {
             if (c.isSwitch) continue;
@@ -495,6 +502,25 @@ public:
         g.setColour (c1); g.fillEllipse (Rectangle<float> (4, 4).withCentre ({ ctr.x + R * 0.62f * std::sin (av), ctr.y - R * 0.62f * std::cos (av) }));
         g.setColour (ink); g.setFont (FontOptions (9.0f)); g.drawText (valueText (c, v), Rectangle<float> (r.getWidth(), 12).withCentre ({ ctr.x, ctr.y + RR + 9 }), Justification::centred);
         g.setColour (sub); g.setFont (MaxHW::font (7.2f, true, 0.12f)); g.drawText (MaxRackInfo::label (c.name), Rectangle<float> (r.getWidth(), 10).withCentre ({ ctr.x, ctr.y + RR + 21 }), Justification::centred, true);
+    }
+    // the dynamics faces' gain-reduction meter: an arc of ticks in a night-glass inset (design v7)
+    Rectangle<float> grMeterR (int i) const { const auto f = faceR (i); return { f.getX() + 12, f.getY() + 14, slotW - 24, 66 }; }
+    void paintGrMeter (Graphics& g, Rectangle<float> r, float gr, Colour c1, Colour c2)
+    {
+        { ColourGradient bg (Colour (0xff1d2430), r.getCentreX(), r.getBottom() + 40, Colour (0xff06070a), r.getCentreX(), r.getY() - 30, true); bg.addColour (0.5, Colour (0xff0e1117)); g.setGradientFill (bg); g.fillRoundedRectangle (r, 10); }
+        g.setColour (Colour (0x2ea0afeb)); g.drawRoundedRectangle (r, 10, 1);
+        const float fr = jlimit (0.0f, 1.0f, gr / 20.0f);   // 0 .. 20 dB
+        const Point<float> cc (r.getCentreX(), r.getBottom() + 18); const float R0 = r.getHeight() - 8, R1 = r.getHeight() + 4;
+        for (int k = 0; k <= 30; ++k)
+        {
+            const float f = k / 30.0f, a = degreesToRadians (-48.0f + 96.0f * f); const bool lit = f >= 1.0f - fr, big = k % 5 == 0;
+            const float rr = R1 + (big ? 4.0f : 0.0f);
+            g.setColour (lit ? c1.interpolatedWith (c2, f) : Colour (0x33a0afeb));
+            g.drawLine (cc.x + R0 * std::sin (a), cc.y - R0 * std::cos (a), cc.x + rr * std::sin (a), cc.y - rr * std::cos (a), lit ? 2.2f : 1.2f);
+        }
+        g.setColour (Colours::white); g.setFont (FontOptions (20.0f).withStyle ("Light"));
+        g.drawText (gr > 0.05f ? String (-gr, 1) : String ("0.0"), r.withTrimmedTop (r.getHeight() * 0.38f).withHeight (24), Justification::centred);
+        g.setColour (Colour (0xff7f88b4)); g.setFont (MaxHW::font (6.5f, true, 0.25f)); g.drawText ("GAIN REDUCTION  dB", r.withTrimmedTop (r.getHeight() - 14), Justification::centred);
     }
     static String valueText (const maxdsp::RackModule::Control& c, double v)
     {
@@ -628,7 +654,7 @@ private:
     Point<float> mousePos { -100, -100 };
     const MaxRackInfo::Mod* dragMod = nullptr; bool dragging = false;
     struct KnobDrag { int slot = -1; maxdsp::RackModule::Control c; double start = 0; float startY = 0; bool on = false; } knobDrag;
-    float inShown = 0, outShown = 0;
+    float inShown = 0, outShown = 0, grShown[MaxRackPlugin::numSlots] {};
     const Rectangle<float> chainR { 222, 9, 250, 34 }, undoR { 482, 10, 32, 32 }, redoR { 518, 10, 32, 32 }, aR { 566, 10, 32, 32 }, bR { 602, 10, 32, 32 },
                            clearR { 638, 10, 32, 32 }, powerR { 1136, 14, 50, 24 }, side { 10, 60, 202, 798 };
     Rectangle<float> pwrR (int i) const    { return headR (i).withWidth (22).withSizeKeepingCentre (22, 22); }
@@ -690,6 +716,12 @@ private:
         const float i = plugin.inPeak.exchange (0.0f), o = plugin.outPeak.exchange (0.0f);
         const float ni = jmax (i, inShown * 0.85f), no = jmax (o, outShown * 0.85f);
         if (std::abs (ni - inShown) > 1e-4f || std::abs (no - outShown) > 1e-4f) { inShown = ni; outShown = no; repaint (Rectangle<int> (880, 830, 320, 40)); }
+        for (int s = first; s < first + 5 && s < MaxRackPlugin::numSlots; ++s)
+        {
+            // the meter rises at once and falls 20 dB/s
+            const float t = plugin.slotGr[s].load(), nv = t >= grShown[s] ? t : jmax (t, grShown[s] - 20.0f / 30.0f);
+            if (std::abs (nv - grShown[s]) > 0.02f) { grShown[s] = nv; repaint (grMeterR (s).toNearestInt()); }
+        }
     }
 };
 

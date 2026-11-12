@@ -40,6 +40,8 @@ namespace maxdsp
         void reset();
         void process (float* const* ch, int numChannels, int numSamples);
         int latency() const;
+        // the dynamics modules' gain reduction now (dB, >= 0; 0 for the others) - for the window's meter
+        float grDb() const { return eng == Engine::dyn ? (dData != nullptr && dData->isGate ? gate.grDb.load() : comp.grDb.load()) : 0.0f; }
 
     private:
         std::string modName; Engine eng = Engine::none; double sr = 48000.0;
