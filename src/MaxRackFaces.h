@@ -51,7 +51,7 @@ namespace MaxRackFaces
         // (the user 13:16) livelier colours: the same saturation / contrast lift the face pictures got (saturate 1.22)
         Colour c;
         switch (it.style) { case 0: c = Colour (0xff24262a); break; case 1: c = Colour (0xffdad6c7); break; case 2: c = Colour (0xff94a1a4); break; default: c = Colour (it.colour); }
-        return c.withMultipliedSaturation (1.22f).withMultipliedBrightness (1.03f);
+        return c.withMultipliedSaturation (1.5f).withMultipliedBrightness (1.05f);   // as the pictures: saturate 1.5 (user 13:18)
     }
 
     // ONE knob design (the user 2026-11-12 10:14 / 10:48): a thin dark knurled skirt, a big domed cap in the knob's colour,
@@ -79,6 +79,18 @@ namespace MaxRackFaces
         { Graphics::ScopedSaveState ss (g); const Point<float> sp (c.x - rc * 0.3f, c.y - rc * 0.38f);
           g.addTransform (AffineTransform::rotation (degreesToRadians (-35.0f), sp.x, sp.y));
           g.setColour (Colours::white.withAlpha (blackCap ? 0.13f : 0.32f)); g.fillEllipse (Rectangle<float> (rc * 0.84f, rc * 0.4f).withCentre (sp)); }
+        // (the user 13:18) light falls on the knobs from the upper left: a lit area on the cap, hot rims upper left, shade lower right
+        {
+            const float L = blackCap ? 0.55f : 0.8f;
+            ColourGradient lg (Colours::white.withAlpha (0.42f * L), cb.getX() + cb.getWidth() * 0.32f, cb.getY() + cb.getHeight() * 0.26f,
+                               Colours::white.withAlpha (0.0f), cb.getX() + cb.getWidth() * 0.32f + rc * 1.24f, cb.getY() + cb.getHeight() * 0.26f, true);
+            lg.addColour (0.45, Colours::white.withAlpha (0.12f * L)); g.setGradientFill (lg); g.fillEllipse (cb);
+            auto arc = [&] (float R, float d0, float d1, Colour col, float w)
+            { Path p; p.addCentredArc (c.x, c.y, R, R, 0, degreesToRadians (d0), degreesToRadians (d1), true); g.setColour (col); g.strokePath (p, PathStrokeType (w, PathStrokeType::curved, PathStrokeType::rounded)); };
+            arc (rc - 0.8f, -110, 10, Colours::white.withAlpha (0.55f * L + 0.2f), 1.4f);
+            arc (r - 0.6f, -100, -10, Colours::white.withAlpha (0.35f * L + 0.15f), 1.0f);
+            arc (rc - 0.8f, 80, 190, Colours::black.withAlpha (0.45f), 1.6f);
+        }
         const float a = degreesToRadians (angleDeg), p0 = rc * 0.15f, p1 = rc * 0.95f, w = jmax (1.6f, r / 9.5f);
         const Line<float> ln (c.x + p0 * std::sin (a), c.y - p0 * std::cos (a), c.x + p1 * std::sin (a), c.y - p1 * std::cos (a));
         Path pp; pp.startNewSubPath (ln.getStart()); pp.lineTo (ln.getEnd());
