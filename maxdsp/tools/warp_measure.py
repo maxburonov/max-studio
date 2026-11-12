@@ -125,15 +125,46 @@ def dtw_spec(Lr, tr, Lx, tx, a0, r0, ratio, sr, band=40):
     return float(D[m - 1, k] / (m + n) * 2)
 
 
+def onset_times(x, sr):
+    t, d = onset_env(x, sr)
+    thr = np.percentile(d, 90)
+    pk = [i for i in range(3, len(d) - 3) if d[i] == d[i - 3:i + 4].max() and d[i] > thr]
+    # sub-frame refinement (parabola)
+    out = []
+    for i in pk:
+        a, b, c = d[i - 1], d[i], d[i + 1]
+        den = a - 2 * b + c
+        out.append(t[i] + (0.5 * (a - c) / den if den != 0 else 0) * (t[1] - t[0]))
+    return np.array(out)
+
+
+def timing_ms(ref, x, sr, r0, a0, ratio):
+    """onsets of the reference mapped by the ratio vs the nearest onsets of x: median / 90th pct |error| in ms."""
+    orf = onset_times(ref, sr); ox = onset_times(x, sr)
+    exp = a0 / sr + (orf - r0 / sr) * ratio
+    errs = []
+    for e in exp:
+        j = np.searchsorted(ox, e)
+        cand = [ox[k] for k in (j - 1, j) if 0 <= k < len(ox)]
+        if cand:
+            d = min(cand, key=lambda v: abs(v - e)) - e
+            if abs(d) < 0.04: errs.append(d * 1000)
+    errs = np.array(errs)
+    if len(errs): errs = np.abs(errs - np.median(errs))
+    # remove a constant offset (latency): median signed error is ~0 for a good stretcher
+    return (float(np.median(errs)), float(np.percentile(errs, 90)), len(errs)) if len(errs) else (np.nan, np.nan, 0)
+
+
 def main():
-    ref_path, ratio, files = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    ref_path, ratio, files = args[0], float(args[1]), args[2:]
     sr, ref = load(ref_path)
     r0, r1 = sounding(ref, sr)
     f0r = f0_track(ref, sr)
     tr, Lr = logspec(ref, sr)
     sharp_ref = sharpness(*onset_env(ref, sr))
     print(f"reference {ref_path}: {len(ref)/sr:.2f} s, sounding {(r1-r0)/sr:.2f} s, onset sharpness {sharp_ref:.2f}")
-    print(f"{'file':40s} {'null_db':>8s} {'len_ratio':>9s} {'pitch_c':>8s} {'spec_db':>8s} {'onset_keep':>10s} {'dtw_db':>7s}")
+    print(f"{'file':40s} {'null_db':>8s} {'len_ratio':>9s} {'pitch_c':>8s} {'spec_db':>8s} {'onset_keep':>10s} {'dtw_db':>7s} {'t_med':>6s} {'t_p90':>6s} {'n':>4s}")
     for p in files:
         s2, x = load(p)
         assert s2 == sr, f"{p}: {s2} Hz vs {sr} Hz"
@@ -151,9 +182,10 @@ def main():
         live = R > Lr.max() - 60                                   # cells with sound in the reference
         sd = float(np.mean(np.abs(D[live] - np.median(D[live])))) if live.any() else np.nan   # level difference taken out
         ok_ = sharpness(*onset_env(x, sr)) / sharp_ref
-        dt = dtw_spec(Lr, tr, Lx, tx, a0, r0, lr, sr)
+        dt = dtw_spec(Lr, tr, Lx, tx, a0, r0, lr, sr) if '--dtw' in sys.argv else np.nan
+        tm = timing_ms(ref, x, sr, r0, a0, lr)
         name = p.split('/')[-1]
-        print(f"{name:40s} {nd:8.1f} {lr:9.3f} {pc:8.1f} {sd:8.2f} {ok_:10.2f} {dt:7.2f}")
+        print(f"{name:40s} {nd:8.1f} {lr:9.3f} {pc:8.1f} {sd:8.2f} {ok_:10.2f} {dt:7.2f} {tm[0]:6.1f} {tm[1]:6.1f} {tm[2]:4d}")
 
 
 if __name__ == '__main__':

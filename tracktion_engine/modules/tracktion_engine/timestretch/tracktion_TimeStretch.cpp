@@ -1124,6 +1124,7 @@ private:
     const double sampleRate;
     const int samplesPerOutputBuffer;
     int frameLen = 1440, hop = 720, tolerance = 600;
+    static constexpr float driftPenalty = 0.1f;      // (308) tuned with maxdsp/tools/stretch_harness + warp_measure (x0.8 / 1.25 / 1.5: on-time like Live Complex Pro, quality kept)
     std::vector<float> window, mono, accWeight;
     std::vector<std::vector<float>> in, acc, ready;
     juce::int64 inStart = 0, totalIn = 0, outProduced = 0;
@@ -1171,16 +1172,18 @@ private:
             const bool quiet = naturalEnergy / (len / 4) < 1.0e-8;          // under -80 dBFS: nothing to match, keep time
             float best = quiet ? 2.0f : similarity (ideal, natural, len, 4);
             juce::int64 bestPos = ideal;
+            // a place far from the ideal one pays a little (keeps words on time; the match still wins when clearly better)
+            auto pull = [&] (juce::int64 p) { return driftPenalty * (float) std::abs (p - ideal) / (float) tolerance; };
             for (auto p = lo; p <= hi; p += 4)                     // coarse
             {
-                auto s = similarity (p, natural, len, 4);
+                auto s = similarity (p, natural, len, 4) - pull (p);
                 if (s > best + margin) { best = s; bestPos = p; }
             }
-            best = quiet ? 2.0f : similarity (bestPos, natural, len, 1);
+            best = quiet ? 2.0f : similarity (bestPos, natural, len, 1) - pull (bestPos);
             const auto centre = bestPos;
             for (auto p = juce::jmax (lo, centre - 4); ! quiet && p <= juce::jmin (hi, centre + 4); ++p)   // fine
             {
-                auto s = similarity (p, natural, len, 1);
+                auto s = similarity (p, natural, len, 1) - pull (p);
                 if (s > best + margin || (s >= best - margin && std::abs (p - ideal) < std::abs (bestPos - ideal) && s >= best))
                     { best = s; bestPos = p; }
             }

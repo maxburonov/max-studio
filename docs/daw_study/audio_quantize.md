@@ -80,3 +80,13 @@ bit-exact; quality with timing taken out unchanged (1.39 -> 1.41).
 Still behind Live Complex Pro in timing (2.05 vs 1.58); our polyphonic mode smears attacks (0.73).
 Next: timing-error measure in ms from the DTW path; Soloist timing (smaller search near the ideal, transient lock);
 Signalsmith attack keeping (transient pass-through); listening A/B (outputs warp_ab/*.wav).
+
+### 13:45 timing in ms + Soloist tuned
+Timing error = reference onsets mapped by the ratio vs the nearest onsets of the stretch (constant offset removed),
+median / 90th percentile, x1.25: Live Complex Pro 4.4 / 11.1 ms, Complex 4.2 / 11.0, Tones 7.9 / 17.6;
+ours Soloist before 8.5 / 36.9, after the quiet fix 5.0 / 12.9, Signalsmith 8.8 / 21.1.
+Soloist drift penalty (a place far from the ideal one pays 0.1 x distance / search range) tuned at x0.8 / 1.25 / 1.5
+(penalty 0 / 0.02 / 0.05 / 0.1 / 0.2 / 0.4 / 1.0 tried): 0.1 kept - x1.25 spec_db 2.05 -> 1.56 (Live CP 1.58),
+timing 4.2 / 10.9 ms (Live CP 4.4 / 11.1), dtw quality 1.41 -> 1.44 (Live CP 1.24); x0.8 spec 2.16 -> 1.72, dtw 1.57 -> 1.54;
+x1.5 spec 2.20 -> 1.86, dtw 1.66 -> 1.70. Higher penalties drift back to plain overlap (dtw worse at x1.5). 1:1 still bit-exact.
+Left: pure sound quality (dtw 1.44 vs Live CP 1.24) and the polyphonic mode's attacks (onset_keep 0.73).
