@@ -8124,6 +8124,18 @@ public:
                     MouseActions::set ("ruler", MouseActions::alt, "play");
                     MouseActions::set ("automation", MouseActions::none, "timeOnly");
                     MouseActions::load();
+                    // a fader set to "Back to 0 dB" on a plain click
+                    bool faderReset = false;
+                    {
+                        MouseActions::set ("fader", MouseActions::none, "zero");
+                        MouseActions::TableSlider<Slider> fs (Slider::LinearVertical, Slider::NoTextBox);
+                        fs.mousePlace = "fader"; fs.setRange (0.0, 1.0); fs.setDoubleClickReturnValue (true, 0.75); fs.setValue (0.2); fs.setSize (30, 200);
+                        auto src = Desktop::getInstance().getMainMouseSource();
+                        MouseEvent me (src, { 15.0f, 180.0f }, lb, 1.0f, 0, 0, 0, 0, &fs, &fs, Time::getCurrentTime(), { 15.0f, 180.0f }, Time::getCurrentTime(), 1, false);
+                        fs.mouseDown (me); fs.mouseUp (me);
+                        faderReset = std::abs (fs.getValue() - 0.75) < 1e-9;
+                        MouseActions::set ("fader", MouseActions::none, "move");
+                    }
                     auto rc = MouseActions::resolve ("clip", altL), re = MouseActions::resolve ("clipEdge", altL);
                     const bool table = rc.special == MouseActions::copyMove && ! rc.mods.isAltDown() && rc.mods.isLeftButtonDown()
                                     && re.special == 0 && ! re.mods.isAltDown()
@@ -8133,7 +8145,7 @@ public:
                                     && MouseActions::resolve ("ruler", altL).special == MouseActions::playFromHere
                                     && MouseActions::resolve ("automation", lb).special == MouseActions::timeOnly
                                     && MouseActions::resolve ("lane", altL).mods.isAltDown()            // standard row: as before
-                                    && MouseActions::places().size() == 9;
+                                    && MouseActions::places().size() == 11 && faderReset;
                     { MouseActions::View v; v.setSize (1100, 560); v.show (0); }
 
                     // a MIDI clip at 4 s, Option-dragged 40 px to the right: the clip moves, a copy stays at 4 s

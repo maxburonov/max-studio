@@ -47,7 +47,7 @@ namespace MouseActions
         return -1;
     }
 
-    enum Special { plain = 0, nothing, copyMove, timeOnly, verticalOnly, pitchOnly, playFromHere };
+    enum Special { plain = 0, nothing, copyMove, timeOnly, verticalOnly, pitchOnly, playFromHere, resetValue, fineDrag };
 
     struct Action { const char* key; const char* name; int combo; int special; };   // combo: the modifier that does it as standard (-1: a new action)
     struct Place  { const char* key; const char* group; const char* name; std::vector<Action> actions; };
@@ -99,6 +99,18 @@ namespace MouseActions
                 { "remove",    "Remove the point",                                 alt,   plain },
                 { "menu",      "Open the line menu (shapes)",                      ctrl,  plain },
                 { "timeOnly",  "Move in time only (value stays)",                  -1,    timeOnly },
+                { "nothing",   "Nothing",                                          -1,    nothing } } },
+            { "fader", "Mixer", "Fader - click / drag",
+              { { "move",      "Move the fader",                                   none,  plain },
+                { "reset",     "Back to 0 dB",                                     alt,   plain },
+                { "fine",      "Fine: a slow drag",                                -1,    fineDrag },
+                { "zero",      "Back to 0 dB (any key)",                           -1,    resetValue },
+                { "nothing",   "Nothing",                                          -1,    nothing } } },
+            { "pan", "Mixer", "Pan knob - click / drag",
+              { { "move",      "Turn the knob",                                    none,  plain },
+                { "reset",     "Back to the centre",                               alt,   plain },
+                { "fine",      "Fine: a slow drag",                                -1,    fineDrag },
+                { "zero",      "Back to the centre (any key)",                     -1,    resetValue },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
             { "note", "Piano Roll", "Note - click / drag",
               { { "move",      "Select and move",                                  none,  plain },
@@ -206,6 +218,50 @@ namespace MouseActions
                            e.eventComponent, e.originalComponent, e.eventTime, e.mouseDownPosition, e.mouseDownTime,
                            e.getNumberOfClicks(), e.mouseWasDraggedSinceMouseDown());
     }
+
+    // a slider (mixer fader, pan knob) that reads its clicks through the table; mousePlace empty = as standard
+    template <typename Base>
+    struct TableSlider : public Base
+    {
+        using Base::Base;
+        String mousePlace;
+
+        void mouseDown (const MouseEvent& e0) override
+        {
+            auto r = resolve (mousePlace, e0.mods);
+            special = r.special;
+            if (special == nothing) return;
+            if (special == resetValue) { this->setValue (this->getDoubleClickReturnValue(), sendNotificationSync); return; }
+            if (special == fineDrag)
+            {
+                this->setVelocityBasedMode (true);
+                this->setVelocityModeParameters (0.15, 1, 0.0, false);
+                fine = true;
+            }
+            Base::mouseDown (withMods (e0, r.mods));
+        }
+        void mouseDrag (const MouseEvent& e0) override
+        {
+            if (special == nothing || special == resetValue) return;
+            Base::mouseDrag (withMods (e0, resolve (mousePlace, e0.mods).mods));
+        }
+        void mouseUp (const MouseEvent& e0) override
+        {
+            const int sp = special; special = plain;
+            if (fine)
+            {
+                fine = false;
+                this->setVelocityBasedMode (false);
+                this->setVelocityModeParameters (1.0, 1, 0.0, true, ModifierKeys::ctrlAltCommandModifiers);
+            }
+            if (sp == nothing || sp == resetValue) return;
+            Base::mouseUp (withMods (e0, resolve (mousePlace, e0.mods).mods));
+        }
+
+    private:
+        int special = plain;
+        bool fine = false;
+    };
 
     inline String exportText() { return Settings::get().getValue ("mouseActions"); }
     inline void importText (const String& s) { Settings::get().setValue ("mouseActions", s); load(); }

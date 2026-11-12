@@ -1,4 +1,5 @@
 #pragma once
+#include "MouseActions.h"
 #include "Project.h"
 #include "Reference.h"
 #include "TrackIcons.h"
@@ -162,10 +163,10 @@ private:
 
 //==============================================================================
 // A rotary knob bound to an AutomatableParameter
-class ParamKnob : public Slider, private te::AutomatableParameter::Listener
+class ParamKnob : public MouseActions::TableSlider<Slider>, private te::AutomatableParameter::Listener
 {
 public:
-    ParamKnob() : Slider (RotaryHorizontalVerticalDrag, NoTextBox) {}
+    ParamKnob() : MouseActions::TableSlider<Slider> (RotaryHorizontalVerticalDrag, NoTextBox) {}
     ~ParamKnob() override { bind (nullptr); }
 
     void bind (te::AutomatableParameter* p)
@@ -254,6 +255,7 @@ public:
     ChannelStrip (Project& p, Style s) : project (p), style (s)
     {
         addAndMakeVisible (fader);
+        fader.mousePlace = "fader"; pan.mousePlace = "pan";        // (307) the mouse table
         addAndMakeVisible (pan);
         addAndMakeVisible (meter);
         addAndMakeVisible (dbLabel);
@@ -1388,7 +1390,7 @@ private:
     bool isMaster = false, selected = false;
     ValueTree watched;
 
-    Slider fader;
+    MouseActions::TableSlider<Slider> fader;      // (307) clicks read through the mouse table
     ParamKnob pan;
     LevelMeter meter;
     Label dbLabel;

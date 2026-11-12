@@ -28,6 +28,7 @@ public:
         muteB.onClick = [this] { if (folder != nullptr) { project.getEdit().getUndoManager().beginNewTransaction ("Mute"); folder->setMute (! folder->isMuted (false)); } };
         soloB.onClick = [this] { if (folder != nullptr) { project.getEdit().getUndoManager().beginNewTransaction ("Solo"); folder->setSolo (! folder->isSolo (false)); } };
         addAndMakeVisible (fader); addAndMakeVisible (pan);
+        fader.mousePlace = "fader"; pan.mousePlace = "pan";
         sync(); startTimerHz (10);
     }
     te::Track* getTrack() const { return folder.get(); }
@@ -93,7 +94,7 @@ public:
 private:
     Project& project;
     te::Track::Ptr folder;             // (the strip is rebuilt when the folder is deleted)
-    Slider fader, pan;
+    MouseActions::TableSlider<Slider> fader, pan;          // (307) clicks read through the mouse table
     UI::FlatButton muteB { "M" }, soloB { "S" };
 
     te::FolderTrack* ft() const { return dynamic_cast<te::FolderTrack*> (folder.get()); }
