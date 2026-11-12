@@ -2050,7 +2050,8 @@ private:
         }
         r.removeFromBottom (6);
         // the fader: compact (Logic's height), the rest of the strip stays free above the controls
-        auto faderZone = r.removeFromBottom (jlimit (170, 250, r.getHeight() / 3));
+        // (user 2026-11-12 23:35: the inspector strip has no slots now) - its fader takes the room they had
+        auto faderZone = r.removeFromBottom (inspectorStrip ? jlimit (170, 420, r.getHeight() - 150) : jlimit (170, 250, r.getHeight() / 3));
         r.removeFromBottom (6);
         cLevelLcd = r.removeFromBottom (16); r.removeFromBottom (5);
         // (user 2026-11-12 20:50) no track icon over the pan any more; the pan knob a little bigger (32 -> 40)
@@ -2071,8 +2072,11 @@ private:
         outB.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (2);
         inputBox.setBounds (r.removeFromBottom (ctl)); r.removeFromBottom (6);
 
-        // ---- the strip under the inspector has its plug-in and send slots again, as every mixer strip (user
-        // 2026-11-10 20:29; before: none there, design/inspector_chain_A.png of 2026-11-09)
+        // ---- the strip under the inspector had its plug-in and send slots again (user 2026-11-10 20:29), but the
+        // inspector's own chain card shows the same plug-ins and sends just above - shown twice (user 2026-11-12 23:35:
+        // "only the VOCAL CHAIN") -> the inspector strip has no slots; the mixer strips keep theirs
+        if (inspectorStrip) bypassAllB.setVisible (false);
+        else
         {
             // ---- from the top: icon, inserts, sends (row counts shared by all strips)
             auto slots = TrackHelpers::fxSlots (currentTrack->pluginList);
@@ -2082,7 +2086,14 @@ private:
                 // fill the strip down to the input / output boxes with rows (as in Logic: a full column of slots),
                 // about two thirds inserts, one third sends; every strip is as tall, so the rows still line up
                 const int rowsFit = (r.getHeight() - 11 - 11 - 4 - (rowH + 2)) / (rowH + 2);
-                if (rowsFit > fxRows + sendRows)
+                if (inspectorStrip && rowsFit < fxRows + sendRows)
+                {
+                    // (user 2026-11-12 23:35) too few rows fit under the inspector: the slots ran over the input box -
+                    // fewer send rows first (down to one), then fewer insert rows; the rest scrolls / shows in the mixer
+                    sendRows = jlimit (1, sendRows, rowsFit - fxRows);
+                    fxRows = jmax (1, jmin (fxRows, rowsFit - sendRows));
+                }
+                else if (rowsFit > fxRows + sendRows)
                 {
                     const int extra = rowsFit - fxRows - sendRows;
                     const int moreSends = jmin (extra / 3, 12 - sendRows);
