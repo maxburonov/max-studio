@@ -7,7 +7,7 @@ import sys, os, json, numpy as np
 from scipy.optimize import least_squares
 from scipy import signal
 from lin import response, grid, rd, null, SR, db
-lab = '/mnt/user-data/uploads/Plugin Lab'; M = f'{lab}/Virtual_Mix_Rack 2/Virtual_Mix_Rack/modules/{sys.argv[1]}'
+lab = '/mnt/user-data/uploads/Plugin Lab'; M = f'{lab}/Virtual_Mix_Rack 3/Virtual_Mix_Rack/modules/{sys.argv[1]}'
 K = int(sys.argv[2]); outp = sys.argv[3]; filt = sys.argv[4] if len(sys.argv) > 4 else ''; FLO = float(os.environ.get('FLO', 1))
 xv = rd(f'{lab}/_signals/voice.wav')
 def poles(p): return [(p[2 * i], p[2 * i + 1]) for i in range(K)]

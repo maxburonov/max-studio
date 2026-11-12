@@ -5,7 +5,7 @@
 import sys, os, json, numpy as np
 from scipy.optimize import least_squares
 from lin import *
-lab = '/mnt/user-data/uploads/Plugin Lab'; M = f'{lab}/Virtual_Mix_Rack 2/Virtual_Mix_Rack/modules/{sys.argv[1]}'
+lab = '/mnt/user-data/uploads/Plugin Lab'; M = f'{lab}/Virtual_Mix_Rack 3/Virtual_Mix_Rack/modules/{sys.argv[1]}'
 kinds = sys.argv[2].split(','); outp = sys.argv[3]; filt = sys.argv[4] if len(sys.argv) > 4 else ''
 xv = rd(f'{lab}/_signals/voice.wav')
 P0 = {'ls': [100, 0, 0.7], 'pk': [1000, 0, 0.7], 'hs': [5000, 0, 0.7], 'hp': [20, 0, 0.7], 'lp': [20000, 0, 0.7]}

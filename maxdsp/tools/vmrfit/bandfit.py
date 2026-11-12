@@ -8,7 +8,7 @@ from scipy import signal
 from scipy.optimize import least_squares
 from lin import response, grid, rd, null, SR, db
 import importlib.util
-lab = '/mnt/user-data/uploads/Plugin Lab'; M = f'{lab}/Virtual_Mix_Rack 2/Virtual_Mix_Rack/modules/{sys.argv[1]}'
+lab = '/mnt/user-data/uploads/Plugin Lab'; M = f'{lab}/Virtual_Mix_Rack 3/Virtual_Mix_Rack/modules/{sys.argv[1]}'
 base = json.load(open(sys.argv[2])); order = int(sys.argv[3]); outp = sys.argv[4]; filt = sys.argv[5] if len(sys.argv) > 5 else ''
 bd = base['settings']['default']
 def den(f0, q):

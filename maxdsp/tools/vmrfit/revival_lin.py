@@ -1,7 +1,7 @@
 import sys, os, numpy as np
 from scipy.optimize import least_squares
 from lin import *
-lab = '/mnt/user-data/uploads/Plugin Lab'; M = lab + '/Virtual_Mix_Rack 2/Virtual_Mix_Rack/modules/Revival'
+lab = '/mnt/user-data/uploads/Plugin Lab'; M = lab + '/Virtual_Mix_Rack 3/Virtual_Mix_Rack/modules/Revival'
 def fitset(name, kinds, p0, lo, hi):
     f, H = response(lab, f'{M}/{name}/sweep.wav'); fg, Hg = grid(f, H)
     def model(p):

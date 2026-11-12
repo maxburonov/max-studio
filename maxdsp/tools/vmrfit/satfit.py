@@ -6,7 +6,7 @@ import os, numpy as np
 from scipy.optimize import least_squares
 from lin import *
 lab = '/mnt/user-data/uploads/Plugin Lab'; import sys
-M = lab + '/Virtual_Mix_Rack 2/Virtual_Mix_Rack/modules/' + sys.argv[1]
+M = lab + '/Virtual_Mix_Rack 3/Virtual_Mix_Rack/modules/' + sys.argv[1]
 xl = rd(f'{lab}/_signals/levels.wav')[:, 0]; xv = rd(f'{lab}/_signals/voice.wav')
 ST = int(0.4 * SR)
 def harm(seg, t, hz=1000.0):

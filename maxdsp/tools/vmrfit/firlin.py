@@ -7,7 +7,7 @@
 import sys, os, json, numpy as np
 from scipy import signal
 from lin import rd, null, SR
-lab = '/mnt/user-data/uploads/Plugin Lab'; M = f'{lab}/Virtual_Mix_Rack 2/Virtual_Mix_Rack/modules/{sys.argv[1]}'
+lab = '/mnt/user-data/uploads/Plugin Lab'; M = f'{lab}/Virtual_Mix_Rack 3/Virtual_Mix_Rack/modules/{sys.argv[1]}'
 LO = float(os.environ.get('FIRLIN_LO', 20)); outp = sys.argv[2]; filt = sys.argv[3] if len(sys.argv) > 3 else ''; taps = int(sys.argv[4]) if len(sys.argv) > 4 else 8192
 xs = rd(f'{lab}/_signals/sweep.wav')[:, 0]; xv = rd(f'{lab}/_signals/voice.wav')
 N = 1 << int(np.ceil(np.log2(len(xs) * 2))); f = np.fft.rfftfreq(N, 1 / SR); X = np.fft.rfft(xs, N)

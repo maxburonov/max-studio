@@ -5,7 +5,7 @@ import sys, numpy as np
 from scipy.optimize import least_squares
 from scipy.signal import lfilter
 from lin import *
-lab = '/mnt/user-data/uploads/Plugin Lab'; M = lab + '/Virtual_Mix_Rack 2/Virtual_Mix_Rack/modules/FG-Bomber'
+lab = '/mnt/user-data/uploads/Plugin Lab'; M = lab + '/Virtual_Mix_Rack 3/Virtual_Mix_Rack/modules/FG-Bomber'
 xa = rd(f'{lab}/_signals/attrel.wav')[:, 0]; xv = rd(f'{lab}/_signals/voice.wav')
 DS = 48   # envelope rate 1 kHz
 def env(x, atk, rel):

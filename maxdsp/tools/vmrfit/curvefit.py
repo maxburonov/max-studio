@@ -7,7 +7,7 @@ import sys, os, json, numpy as np
 from scipy.optimize import least_squares
 from scipy import signal
 from lin import *
-lab = '/mnt/user-data/uploads/Plugin Lab'; M = f'{lab}/Virtual_Mix_Rack 2/Virtual_Mix_Rack/modules/{sys.argv[1]}'
+lab = '/mnt/user-data/uploads/Plugin Lab'; M = f'{lab}/Virtual_Mix_Rack 3/Virtual_Mix_Rack/modules/{sys.argv[1]}'
 filt, outp = sys.argv[2], sys.argv[3]
 xl = rd(f'{lab}/_signals/levels.wav')[:, 0]; xs = rd(f'{lab}/_signals/sweep.wav')[:, 0]; xv = rd(f'{lab}/_signals/voice.wav')
 ST = int(0.4 * SR); PH = np.sin(2 * np.pi * np.arange(64) / 64); SWA = 0.25118864
