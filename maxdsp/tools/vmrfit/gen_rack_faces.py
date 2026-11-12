@@ -8,7 +8,7 @@ import json, os, re, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..'))
 d = json.load(open(os.path.join(ROOT, 'design/rack_faces_spec.json')))
-ids = d['ids']
+ids = d['ids']   # (kept in step with design/export_rack_faces.js)
 
 def ang(f, span=270):
     return -span / 2 + span * f
@@ -36,7 +36,53 @@ KNOBS = {
     'Revival': [('Shimmer', -135, 135, None), ('Thickness', -135, 135, None)],
     'Trimmer': [('Trim', -151, 151, None)],
 }
+def lin(c, a0=-135, a1=135): return (c, a0, a1, None)
+def vmap(c, pairs, span=270): return (c, 0, 0, [(str(v), ang(f, span)) for v, f in pairs])
+def sel(c, pairs, span=270): return (c, 0, 0, [(w, ang(f, span)) for w, f in pairs])
+def even(c, words, span=270): return sel(c, [(w, i / (len(words) - 1)) for i, w in enumerate(words)], span)
+def scaleMap(printed, value):   # a frequency switch position on a printed scale [(value, frac)]
+    v = 0.0 if value in ('Off', 'Out') else float(value) * (1000 if float(value) < 20 and printed[-1][0] > 1000 else 1)
+    if value in ('Off', 'Out'): return printed[0][1] if printed[0][0] == 0 else printed[-1][1]
+    pts = [p for p in printed if p[0] > 0]
+    if v <= pts[0][0]: return pts[0][1]
+    for (x0, f0), (x1, f1) in zip(pts, pts[1:]):
+        if v <= x1: return f0 + (f1 - f0) * (v - x0) / (x1 - x0)
+    return pts[-1][1]
+FG116IO = [(-60, 0), (-48, .14), (-36, .29), (-30, .39), (-24, .5), (-18, .61), (-12, .71), (-6, .86), (0, 1)]
+FG116 = [vmap('Input', FG116IO), vmap('Output', FG116IO), lin('Attack'), lin('Release'), lin('Mix')]
+TUBE_HP = [(0, 0), (20, .1), (34, .2), (53, .3), (75, .4), (100, .5), (127, .6), (155, .7), (185, .8), (217, .9), (250, 1)]
+TUBE = [lin('Saturation', -150, 150), sel('High_Pass_Filter', [(w, scaleMap(TUBE_HP, w)) for w in 'Off|22.7|43.7|69.9|100|133|170|209|250'.split('|')], 300),
+        lin('Output', -150, 150), lin('Mix', -150, 150)]
+OUT12 = vmap('Output_Gain', [(-12, 0), (12, 1)])
+CSHP = [(0, 0), (250, .5), (500, 1)]
+CSLP = [(2000, 0), (13000, .5), (18400, .8)]
+KNOBS.update({
+    'VCC_MixBuss': KNOBS['VCC_Channel'],
+    'FG-116': FG116, 'FG-116_Modern': FG116, 'FG-116_Vintage': FG116,
+    'FG-2A': [vmap('Peak_Reduction', [(0, 0), (100, 1)]), vmap('Gain', [(0, 0), (100, 1)]), lin('Mix'), lin('High_Frequency_Filter')],
+    'FG-401': [lin('Threshold'), vmap('Ratio', [(1, 0), (1.5, .1), (2, .2), (2.5, .3), (3, .4), (3.5, .5), (4, .6), (5, .7), (6, .8), (8, .9), (10, 1)]),
+               lin('Attack'), lin('Release'), lin('Make-Up_Gain'), lin('Mix')],
+    'Custom_Opto': [lin('Peak_Reduction'), lin('Ratio'), lin('Speed'), lin('Output_Gain'),
+                    ('Tone', 0, 0, [('Flat', 56.6), ('Smooth', 70.7), ('Warm', 88.6), ('Aggro', 106.7), ('Airy', 126.9)]), None, lin('Mix')],
+    'U73b': [lin('Calibration'), ('Mode', 0, 0, [('Compr', -23.0), ('Limit', 28.0)]),
+             ('Release', 0, 0, [('0.3', -110.0), ('0.6', -46.0), ('1.2', -12.0), ('2.5', 15.0), ('6', 44.0), ('10', 74.0)]), lin('Input'), lin('Output'), lin('Amount')],
+    'The_Monster': [lin('Attack'), lin('Release'), lin('Input'), lin('Output'), even('HPF', 'Off|35.6|66.3|96.9|128|189|219|250'.split('|')), lin('HF_Det'), lin('Mix')],
+    'Hollywood': TUBE, 'London': TUBE, 'New_York': TUBE,
+    'FG-A': [None, lin('HF_Gain'), None, lin('MF2_Gain'), None, lin('MF1_Gain'), None, lin('LF_Gain'), None, OUT12, None],
+    'CS-EQ': [None, lin('HF_Gain'), None, lin('HMF_Gain'), None, lin('LMF_Gain'), None, lin('LF_Gain'),
+              sel('High_Pass_Filter', [(w, scaleMap(CSHP, w)) for w in 'Off|72.8|130|189|250|311|374|437|500'.split('|')]),
+              sel('Low_Pass_Filter', [(w, 1.0 if w == 'Off' else scaleMap(CSLP, w)) for w in 'Off|2.00|6.11|8.72|11.0|13.0|14.9|16.7|18.4'.split('|')]), OUT12],
+    'CS-Lift': [lin('High_Lift'), lin('Low_Lift'), OUT12],
+    'AirEQ_Air': [lin('Air_Gain'), None, None, None], 'AirEQ_Earth': [lin('Earth_Gain'), None, None, None],
+    'Gate_Classic': [lin('Ratio'), lin('Range'), lin('Attack'), lin('Release')],
+    'Gate_Drums': [lin('Transient_Detection'), lin('Range'), lin('Release'), lin('Debleed_Release')],
+    'FG-Bomber': [None, None, None, OUT12],
+})
+KEYS_EXTRA = {'FG-116_Modern': [('Sidechain_HP', 'On')], 'FG-116_Vintage': [('Sidechain_HP', 'On')]}
 KEYS = {'FG-Stress': [('Detector_HP', 'On'), ('Detector_Peak', 'On'), ('Detector_Link', 'On'), ('Audio_HP', 'On'), ('Distortion', 'Dist_2'), ('Distortion', 'Dist_3')]}
+SWITCHES = {'VCC_Channel': ('Console',), 'VCC_MixBuss': ('Console',), 'FG-S': ('HPF',), 'Custom_Opto': ('Tone',), 'U73b': ('Mode',), 'The_Monster': ('HPF',),
+            'Hollywood': ('High_Pass_Filter',), 'London': ('High_Pass_Filter',), 'New_York': ('High_Pass_Filter',), 'CS-EQ': ('High_Pass_Filter', 'Low_Pass_Filter')}
+KEYS.update(KEYS_EXTRA)
 RATIO = ['11', '21', '31', '41', '61', '101_(Opto)', '201', 'Nuke']
 STYLE = {'black': 0, 'white': 1, 'grey': 2, 'colour': 3}
 
@@ -57,20 +103,30 @@ for fi, mid in enumerate(ids):
             else:
                 c, a0, a1, stops = m
                 st = '{ ' + ', '.join(f'{{ "{w}", {a:.2f}f }}' for w, a in stops) + ' }' if stops else '{}'
-                sel = stops and not all(re.match(r'^[0-9.]+$', w) for w, _ in stops) or c in ('HPF', 'Console')
+                sel = bool(stops) and (not all(re.match(r'^-?[0-9.]+$', w) for w, _ in stops) or c in SWITCHES.get(mid, ()))
                 rows.append(f'{{ {"Kind::selector" if sel else "Kind::knob"}, {s["x"]}f, {s["y"]}f, {s["r"]}f, {STYLE[s["style"]]}, 0x{col:08x}u, "{c}", {a0}f, {a1}f, {st} }}')
         elif k == 'vu':
-            rows.append(f'{{ Kind::vu, {s["x"]}f, {s["y"]}f, 0, 0, 0, "", 0, 0, {{}}, "", {s["w"]}f, {s["h"]}f, 0, 0, 0, 0, {s["px"]}f, {s["py"]}f, {s["L"]}f }}')
+            rows.append(f'{{ Kind::vu, {s["x"]}f, {s["y"]}f, 0, 0, 0, "", 0, 0, {{}}, "", {s["w"]}f, {s["h"]}f, 0, 0, 0, {s.get("gr", 0)}, {s["px"]}f, {s["py"]}f, {s["L"]}f }}')
         elif k == 'grleds':
             rows.append(f'{{ Kind::grLeds, {s["x"]}f, {s["y"]}f, 0, 0, 0, "", 0, 0, {{}}, "", 0, 0, 0, 0, {s["step"]}f, {s["n"]} }}')
         elif k == 'ratio':
             st = '{ ' + ', '.join(f'{{ "{w}", {i} }}' for i, w in enumerate(RATIO)) + ' }'
             rows.append(f'{{ Kind::ratio, {s["x"]}f, {s["y"]}f, 0, 0, 0, "Ratio", 0, 0, {st}, "", 0, 0, 0, {s["ty"]}f, {s["step"]}f, {s["n"]} }}')
         elif k == 'key':
-            c, w = next(keys)
+            c, w = (s['control'], s['word']) if s.get('control') else next(keys, ('', ''))
             rows.append(f'{{ Kind::key, {s["x"]}f, {s["y"]}f, 0, 0, 0, "{c}", 0, 0, {{}}, "{w}", {s["w"]}f, {s["h"]}f, {s["lx"]}f, {s["ly"]}f }}')
         elif k == 'toggle':
-            rows.append(f'{{ Kind::toggle, {s["x"]}f, {s["y"]}f, 0, 0, 0, "PhaseReverse", 0, 0, {{}}, "On" }}')
+            rows.append(f'{{ Kind::toggle, {s["x"]}f, {s["y"]}f, 0, 0, 0, "{s.get("control", "PhaseReverse")}", 0, 0, {{}}, "{s.get("word", "On")}" }}')
+        elif k == 'valkey':
+            rows.append(f'{{ Kind::valKey, {s["x"]}f, {s["y"]}f, 0, 0, 0, "{s["control"]}", 0, 0, {{}}, "{s["value"]}", {s["w"]}f, {s["h"]}f }}')
+        elif k == 'fader':
+            rows.append(f'{{ Kind::fader, {s["x"]}f, {s["y"]}f, 0, 0, 0, "{s["control"]}", 0, 0, {{}}, "", 20.0f, {s["h"]}f }}')
+        elif k == 'hslider':
+            rows.append(f'{{ Kind::hslider, {s["x"]}f, {s["y"]}f, 0, 0, 0, "{s["control"]}", 0, 0, {{}}, "", {s["w"]}f, 18.0f }}')
+        elif k == 'grneedle':
+            rows.append(f'{{ Kind::grNeedle, {s["x"]}f, {s["y"]}f, 0, 0, 0, "", {s["a0"]}f, {s["a1"]}f, {{}}, "", 0, 0, 0, 0, 0, 0, {s["x"]}f, {s["y"]}f, {s["L"]}f }}')
+        elif k == 'readout':
+            rows.append(f'{{ Kind::readout, {s["x"]}f, {s["y"]}f, 0, 0, 0, "{s["control"]}", 0, 0, {{}} }}')
         elif k == 'strip':
             rows.append(f'{{ Kind::strip, {s["x"]}f, {s["y"]}f, 0, 0, 0, "", 0, 0, {{}}, "", {s["w"]}f, {s["h"]}f, 0, 0, {s["step"]}f, {s["n"]} }}')
     out.append(f'{{ "{mid}", "{mid}.png", {{')

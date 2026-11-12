@@ -536,7 +536,7 @@ public:
                     drawKnob (g, { it.x, it.y }, it.r, capColour (it), it.style == 0, knobAngle (i, it)); break;
                 case Kind::vu:
                 {
-                    const float a = degreesToRadians (vuAngle (it, vu));
+                    const float a = degreesToRadians (it.n == 1 ? 46.0f - 110.0f * jlimit (0.0f, 1.0f, std::sqrt (grShown[i] / 20.0f)) : vuAngle (it, vu));
                     g.setColour (Colour (0xff141010)); g.drawLine (it.px, it.py, it.px + it.L * std::sin (a), it.py - it.L * std::cos (a), 1.1f);
                     Path cap1; cap1.addCentredArc (it.px, it.y + it.h, 10, 7, 0, -MathConstants<float>::halfPi, MathConstants<float>::halfPi, true); cap1.closeSubPath();
                     g.setColour (Colour (0xff2b2620)); g.fillPath (cap1);
@@ -573,7 +573,8 @@ public:
                 {
                     const auto c = ctlOf (i, it.control);
                     const bool on = c && plugin.choiceOf (i, *c) == String (it.word);
-                    if (on)
+                    if (on && it.lx <= 0) { g.setColour (Colours::white.withAlpha (0.28f)); g.fillRoundedRectangle (keyRect (it), 2); g.setColour (Colour (0xff3d8bff)); g.drawRoundedRectangle (keyRect (it), 2, 1.2f); }
+                    else if (on)
                     {
                         static const uint32 lit[] { 0xff3cc76a, 0xffe3a41c, 0xffff3b3b };
                         const Colour lc (lit[keyIdx % 3]); const Point<float> pc (it.lx, it.ly);
@@ -582,6 +583,50 @@ public:
                         g.setColour (Colours::white.withAlpha (0.12f)); g.fillRoundedRectangle (keyRect (it), 3);   // the key sits in
                     }
                     ++keyIdx; break;
+                }
+                case Kind::grNeedle:
+                {
+                    const float a = degreesToRadians (it.a0 + (it.a1 - it.a0) * jlimit (0.0f, 1.0f, std::sqrt (grShown[i] / 20.0f)));
+                    g.setColour (Colour (0xff141414)); g.drawLine (it.px, it.py, it.px + it.L * std::sin (a), it.py - it.L * std::cos (a), 1.4f);
+                    break;
+                }
+                case Kind::readout:
+                {
+                    const auto c = ctlOf (i, it.control); if (! c) break;
+                    g.setColour (Colour (0xff55585c)); g.setFont (FontOptions (9.0f, Font::bold));
+                    g.drawText (String (std::abs (roundToInt (plugin.knobOf (i, *c)))), Rectangle<float> (24, 12).withCentre ({ it.x, it.y - 3 }), Justification::centred);
+                    break;
+                }
+                case Kind::valKey:
+                {
+                    const auto c = ctlOf (i, it.control); if (! c) break;
+                    const bool on = c->isSwitch ? plugin.choiceOf (i, *c) == String (it.word) : std::abs (plugin.knobOf (i, *c) - std::atof (it.word)) < 1e-3;
+                    if (on)
+                    {
+                        g.setColour (Colour (0xff3d8bff)); g.setFont (FontOptions (10.0f, Font::bold));
+                        g.drawText (String (it.word).fromLastOccurrenceOf ("_", false, false), keyRect (it), Justification::centred);
+                        g.setColour (Colour (0x223d8bff)); g.fillRoundedRectangle (keyRect (it), 2);
+                    }
+                    break;
+                }
+                case Kind::fader:
+                {
+                    const auto c = ctlOf (i, it.control); if (! c) break;
+                    const float f = (float) jlimit (0.0, 1.0, (plugin.knobOf (i, *c) - c->lo) / jmax (1e-9, c->hi - c->lo)), y = it.y + it.h - f * it.h;
+                    g.setColour (Colour (0xffdcdcdc)); g.fillRoundedRectangle (it.x - 10, y - 20, 20, 40, 2); g.setColour (Colour (0xff555555)); g.drawRoundedRectangle (it.x - 10, y - 20, 20, 40, 2, 1);
+                    g.setColour (Colour (0xff888888)); for (float d : { -12.0f, -4.0f, 4.0f, 12.0f }) g.drawLine (it.x - 9, y + d, it.x + 9, y + d, 1);
+                    g.setColour (Colour (0xff222222)); g.drawLine (it.x - 10, y, it.x + 10, y, 1.4f);
+                    break;
+                }
+                case Kind::hslider:
+                {
+                    const auto c = ctlOf (i, it.control); if (! c || c->words.empty()) break;
+                    int idx = 0; const String w = plugin.choiceOf (i, *c);
+                    for (size_t k = 0; k < c->words.size(); ++k) if (w == String (c->words[k])) idx = (int) k;
+                    const float x = it.x + 16 + (it.w - 32) * (float) idx / (float) jmax (1, (int) c->words.size() - 1);
+                    g.setColour (Colour (0xff1d1d1d)); g.fillRoundedRectangle (x - 16, it.y - 9, 33, 18, 2); g.setColour (Colours::black); g.drawRoundedRectangle (x - 16, it.y - 9, 33, 18, 2, 1);
+                    g.setColour (Colour (0xffdddddd)); g.drawLine (x, it.y - 8, x, it.y + 8, 1.4f);
+                    break;
                 }
                 case Kind::toggle:
                 {
@@ -638,8 +683,8 @@ public:
             {
                 um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
                 const bool on = plugin.choiceOf (i, *c) == String (it.word);
-                String off = "Off"; for (auto& w : c->words) if (String (w) == "Off") off = "Off";
-                plugin.setChoice (i, *c, on ? off.toStdString() : std::string (it.word)); repaint(); return true;
+                const bool hasOff = std::find (c->words.begin(), c->words.end(), std::string ("Off")) != c->words.end();
+                plugin.setChoice (i, *c, on && hasOff ? std::string ("Off") : std::string (it.word)); repaint(); return true;
             }
             if (it.kind == Kind::ratio && c)
             {
@@ -653,10 +698,29 @@ public:
                     repaint(); return true;
                 }
             }
-            if (it.kind == Kind::toggle && toggleRect (it).contains (p) && c)
+            if (it.kind == Kind::toggle && toggleRect (it).contains (p) && c && c->words.size() >= 2)
             {
                 um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
-                plugin.setChoice (i, *c, plugin.choiceOf (i, *c) == String (it.word) ? "Off" : it.word); repaint(); return true;
+                const String cur = plugin.choiceOf (i, *c); std::string to = c->words[0];
+                for (auto& w : c->words) if (String (w) != cur) { to = w; break; }
+                plugin.setChoice (i, *c, to); repaint(); return true;
+            }
+            if (it.kind == Kind::valKey && keyRect (it).contains (p) && c)
+            {
+                um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                if (c->isSwitch) plugin.setChoice (i, *c, it.word); else plugin.setKnob (i, *c, std::atof (it.word));
+                repaint(); return true;
+            }
+            if (it.kind == Kind::fader && faderRect (it).contains (p) && c)
+            {
+                um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                knobDrag = { i, *c, plugin.knobOf (i, *c), pw.y, true }; faderDrag = &it; return true;
+            }
+            if (it.kind == Kind::hslider && sliderRect (it).contains (p) && c && ! c->words.empty())
+            {
+                um.beginNewTransaction ("Rack " + MaxRackInfo::label (c->name));
+                const float f = jlimit (0.0f, 1.0f, (p.x - it.x - 16) / jmax (1.0f, it.w - 32));
+                plugin.setChoice (i, *c, c->words[(size_t) roundToInt (f * (float) (c->words.size() - 1))]); sliderDrag = &it; sliderSlot = i; repaint(); return true;
             }
         }
         return false;
@@ -792,7 +856,7 @@ public:
     void mouseExit (const MouseEvent&) override   { mousePos = { -100, -100 }; repaint(); }
     void mouseDown (const MouseEvent& e) override
     {
-        const auto p = e.position; mousePos = p; dragMod = nullptr; dragging = false; knobDrag = {}; angDrag = nullptr; selDrag = nullptr;
+        const auto p = e.position; mousePos = p; dragMod = nullptr; dragging = false; knobDrag = {}; angDrag = nullptr; selDrag = nullptr; faderDrag = nullptr; sliderDrag = nullptr;
         auto& um = plugin.edit.getUndoManager();
         if (undoR.contains (p)) { um.undo(); return; }
         if (redoR.contains (p)) { um.redo(); return; }
@@ -842,6 +906,21 @@ public:
             if (to != selectorIndex (knobDrag.slot, *selDrag)) stepSelector (knobDrag.slot, *selDrag, to);
             return;
         }
+        if (knobDrag.on && faderDrag != nullptr)
+        {
+            const auto& c = knobDrag.c; const double per = (c.hi - c.lo) / jmax (1.0f, faderDrag->h * slotW / 214.0f);
+            plugin.setKnob (knobDrag.slot, c, jlimit (c.lo, c.hi, knobDrag.start + (knobDrag.startY - e.position.y) * per)); repaint(); return;
+        }
+        if (sliderDrag != nullptr)
+        {
+            const auto p = toFace (sliderSlot, e.position); const auto c = ctlOf (sliderSlot, sliderDrag->control);
+            if (c && ! c->words.empty())
+            {
+                const float f = jlimit (0.0f, 1.0f, (p.x - sliderDrag->x - 16) / jmax (1.0f, sliderDrag->w - 32));
+                plugin.setChoice (sliderSlot, *c, c->words[(size_t) roundToInt (f * (float) (c->words.size() - 1))]); repaint();
+            }
+            return;
+        }
         if (knobDrag.on && angDrag != nullptr)
         {
             const float a = jlimit (angDrag->stops.front().angle, angDrag->stops.back().angle,
@@ -865,7 +944,7 @@ public:
             else for (int i = first; i < first + 5; ++i) if (slotRect (i).contains (e.position)) target = i;
             if (target >= 0) { plugin.setModule (target, dragMod->id); selected = target; }
         }
-        dragMod = nullptr; dragging = false; ogDrag = -1; knobDrag = {}; selDrag = nullptr; angDrag = nullptr; repaint();
+        dragMod = nullptr; dragging = false; ogDrag = -1; knobDrag = {}; selDrag = nullptr; angDrag = nullptr; faderDrag = nullptr; sliderDrag = nullptr; repaint();
     }
     void mouseDoubleClick (const MouseEvent& e) override
     {
@@ -913,7 +992,7 @@ private:
     const MaxRackInfo::Mod* dragMod = nullptr; bool dragging = false;
     struct KnobDrag { int slot = -1; maxdsp::RackModule::Control c; double start = 0; float startY = 0; bool on = false; } knobDrag;
     float inShown = 0, outShown = 0, grShown[MaxRackPlugin::numSlots] {}, levelShown[MaxRackPlugin::numSlots] {};
-    const MaxRackFaces::Item* selDrag = nullptr; const MaxRackFaces::Item* angDrag = nullptr;
+    const MaxRackFaces::Item* selDrag = nullptr; const MaxRackFaces::Item* angDrag = nullptr; const MaxRackFaces::Item* faderDrag = nullptr; const MaxRackFaces::Item* sliderDrag = nullptr; int sliderSlot = 0;
     const Rectangle<float> chainR { 222, 9, 250, 34 }, undoR { 482, 10, 32, 32 }, redoR { 518, 10, 32, 32 }, aR { 566, 10, 32, 32 }, bR { 602, 10, 32, 32 },
                            clearR { 638, 10, 32, 32 }, powerR { 1136, 14, 50, 24 }, side { 10, 60, 202, 798 };
     Rectangle<float> pwrR (int i) const    { return headR (i).withWidth (22).withSizeKeepingCentre (22, 22); }

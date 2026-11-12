@@ -3,9 +3,9 @@
 // node design/export_rack_faces.js   ->  resources/rackfaces/<module>.png, design/rack_faces_spec.json
 const { chromium } = require('playwright');
 const path = require('path'), fs = require('fs');
-const ids = ['VCC_Channel', 'FG-S', 'FG-N', 'FG-Stress', 'Revival', 'Trimmer'];
+const ids = ['VCC_Channel', 'FG-S', 'FG-N', 'FG-Stress', 'Revival', 'Trimmer', 'VCC_MixBuss', 'FG-116', 'FG-116_Modern', 'FG-116_Vintage', 'FG-2A', 'FG-401', 'Custom_Opto', 'U73b', 'The_Monster', 'Hollywood', 'London', 'New_York', 'FG-A', 'CS-EQ', 'CS-Lift', 'AirEQ_Air', 'AirEQ_Earth', 'Gate_Classic', 'Gate_Drums', 'FG-Bomber'];
 (async () => {
-  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1380, height: 600 }, deviceScaleFactor: 2 });
+  const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 6000, height: 600 }, deviceScaleFactor: 2 });
   await p.goto('file://' + path.resolve(__dirname, 'max_rack_char.html') + '?bg'); await p.waitForTimeout(600);
   await p.evaluate(() => { document.documentElement.style.background = 'transparent'; document.body.style.background = 'transparent'; });
   const faces = await p.$$('.face');

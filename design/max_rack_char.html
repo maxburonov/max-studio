@@ -62,7 +62,7 @@ function knob(S, x, y, r, f, style, col, scale) {
     for (let i = 0; i <= (scale.noTicks ? -1 : scale.n); ++i) { const b = (-SP / 2 + SP * i / scale.n) * Math.PI / 180, big = !(i % (scale.major || 1)), R1 = R0 + (big ? 4.5 : 2.6);
       S.h += scale.dots ? `<circle cx="${x + (R0 + 2) * Math.sin(b)}" cy="${y - (R0 + 2) * Math.cos(b)}" r="${big ? 1.25 : .8}" fill="${scale.col || '#b9bcc3'}"/>`
                         : `<line x1="${x + R0 * Math.sin(b)}" y1="${y - R0 * Math.cos(b)}" x2="${x + R1 * Math.sin(b)}" y2="${y - R1 * Math.cos(b)}" stroke="${scale.col || '#b9bcc3'}" stroke-width="${big ? 1.2 : .7}"/>`; }
-    (scale.labels || []).forEach(([t, frac]) => { const b = (-SP / 2 + SP * frac) * Math.PI / 180, R2 = r + lr; S.h += `<text x="${x + R2 * Math.sin(b)}" y="${y - R2 * Math.cos(b) + 2.4}" text-anchor="middle" font-family="Inter" font-size="${scale.ls || 6.6}" font-weight="600" fill="${scale.col || '#b9bcc3'}">${t}</text>`; });
+    (scale.labels || []).forEach(([t, frac]) => { const b = (-SP / 2 + SP * frac) * Math.PI / 180, R2 = r + lr; const tx = x + R2 * Math.sin(b), ty = y - R2 * Math.cos(b); S.h += `<text x="${tx}" y="${ty + 2.4}" ${scale.rot ? `transform="rotate(${-SP / 2 + SP * frac} ${tx} ${ty})"` : ''} text-anchor="middle" font-family="${scale.font || 'Inter'}" font-size="${scale.ls || 6.6}" font-weight="${scale.fw || 600}" fill="${scale.col || '#b9bcc3'}">${t}</text>`; });
   }
   if (BG) { spec({ kind: 'knob', x, y, r, style, col: col || null, f, span: (scale && scale.span) || 270 }); return; }
   S.h += `<ellipse cx="${x + r * .14}" cy="${y + r * .2}" rx="${r}" ry="${r * .97}" fill="#000" opacity=".5" filter="url(#cs${id})"/>`;
@@ -304,4 +304,310 @@ const fg116Face = v => face(v === 'classic' ? 'linear-gradient(#2a2a29, #1c1c1b)
   T(S, 106, 555, v === 'classic' ? 'FET COMPRESSOR' : (v === 'modern' ? 'MODERN' : 'VINTAGE'), 6.6, v === 'classic' ? '#c9cbd0' : (v === 'modern' ? '#cfe3f1' : '#2b2b2a'), 600, 'middle', 2);
 });
 fg116Face('classic'); fg116Face('modern'); fg116Face('vintage');
+// a bat-handle toggle (FG-2A's Limit / Compress, Stereo Link): up = word; the lever is the app's (BG)
+function toggleSw(S, x, y, up, ctl, word) {
+  S.h += `<circle cx="${x}" cy="${y}" r="10" fill="#2a2b2e" stroke="#8f9297" stroke-width="2"/><circle cx="${x}" cy="${y}" r="6" fill="#b9bcc2"/><circle cx="${x}" cy="${y}" r="3" fill="#5b5e63"/>`;
+  if (BG) { if (ctl) spec({ kind: 'toggle', x, y, control: ctl, word }); return; }
+  const d = up ? -1 : 1;
+  S.h += `<path d="M ${x - 3} ${y} L ${x - 4} ${y + d * 16} Q ${x} ${y + d * 22} ${x + 4} ${y + d * 16} L ${x + 3} ${y} Z" fill="#d9dbdf" stroke="#6b6e74" stroke-width=".7"/><ellipse cx="${x}" cy="${y + d * 17}" rx="4.5" ry="3.4" fill="#eef0f2" stroke="#6b6e74" stroke-width=".7"/>`;
+}
+// 11 FG-2A (measured: light grey panel #bcc0bd, GR meter in a black housing 33..180 x 40..130, Peak Reduction r 35 at
+//   (105, 196), Gain r 32 at (106, 313), Mix r 20 at (105, 406), the toggles at (52, 485) / (159, 485), the HF screw knob at
+//   (106, 483), the red stripe and red name at the bottom) - drawn our way
+face('linear-gradient(#c6cac7, #b4b8b5)', S => {
+  const ink = '#2b2d2c';
+  S.h += `<line x1="6" y1="0" x2="6" y2="570" stroke="#8e9290" stroke-width="1"/><line x1="208" y1="0" x2="208" y2="570" stroke="#8e9290" stroke-width="1"/>`;
+  S.h += `<path d="M 33 40 L 180 40 L 176 130 L 37 130 Z" fill="#111213" stroke="#3a3b3d"/>`; vu(S, 48, 55, 117, 62, 1, 'GR');
+  S.h += `<circle cx="105" cy="147" r="2.6" fill="#141414"/>`;
+  [[17, 202], [195, 202], [17, 380], [195, 380]].forEach(([x, y]) => S.h += `<circle cx="${x}" cy="${y}" r="3.6" fill="#a7aaa8" stroke="#6f7270"/><line x1="${x - 2.4}" y1="${y}" x2="${x + 2.4}" y2="${y}" stroke="#555" stroke-width=".9"/>`);
+  const big = { n: 10, dots: 0, col: ink, rot: 1, labels: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((v, i) => [String(v), i / 10]), lr: 11, ls: 7.4, fw: 500 };
+  knob(S, 105, 196, 35, .23, 'black', null, big); T(S, 105, 253, 'PEAK REDUCTION', 8.5, ink, 600, 'middle', .6);
+  knob(S, 106, 313, 32, .18, 'black', null, Object.assign({}, big, { lr: 13 })); T(S, 105, 360, 'GAIN', 8.5, ink);
+  knob(S, 105, 406, 20, 1, 'black', null, { n: 5, col: ink, rot: 1, labels: [['0', 0], ['20', .2], ['40', .4], ['60', .6], ['80', .8], ['100', 1]], lr: 11, ls: 7, fw: 500 }); T(S, 105, 447, 'MIX', 8.5, ink);
+  T(S, 52, 466, 'LIMIT', 6.6, ink); T(S, 52, 504, 'COMPRESS', 6.6, ink); toggleSw(S, 52, 485, false, 'Mode', 'Limit');
+  knob(S, 106, 483, 9, 1, 'grey', null, null); S.h += `<path d="M 98 469 Q 106 464 114 469" stroke="${ink}" fill="none" stroke-width=".9"/><path d="M 112 466 L 115 469 L 111 470" stroke="${ink}" fill="none" stroke-width=".9"/>`;
+  T(S, 92, 504, 'HF', 6.6, ink); T(S, 118, 504, 'FLAT', 6.6, ink);
+  T(S, 159, 466, 'ON', 6.6, ink); T(S, 159, 504, 'STEREO LINK', 6.6, ink); toggleSw(S, 159, 485, false, null, null);
+  S.h += `<path d="M 4 542 L 120 542 L 140 524 L 210 524" stroke="#b52222" stroke-width="1.6" fill="none"/><path d="M 4 546 L 124 546 L 144 528 L 210 528" stroke="#b52222" stroke-width="1" fill="none"/>`;
+  S.h += `<text x="112" y="545" text-anchor="middle" font-family="Inter" font-size="15" font-weight="800" font-style="italic" fill="#b21311">FG-2A</text>`;
+});
+// 12 FG-401 (measured: worn red panel #cc2322, a square meter housing 40..173 x 37..170 with four screws, Threshold / Ratio r 25
+//   at (56, 230) / (158, 230), Attack / Release r 22 at (56, 330) / (158, 330), Makeup / Mix r 25 at (56, 422) / (158, 422),
+//   cream dot scales, the IN / 1 / 2 keys at y 491 .. 507) - drawn our way
+face('linear-gradient(#d22a28, #b81d1c)', S => {
+  const ink = '#f6e6c8', dot = '#f2d9a0';
+  for (let k = 0; k < 9; ++k) { const wx = 20 + (k * 53) % 170, wy = 30 + (k * 97) % 500; S.h += `<ellipse cx="${wx}" cy="${wy}" rx="${8 + k % 4 * 5}" ry="${2 + k % 3}" fill="#fff" opacity=".07" transform="rotate(${(k * 33) % 180} ${wx} ${wy})"/>`; }
+  S.h += `<line x1="8" y1="98" x2="206" y2="98" stroke="#e8b48c" stroke-width="1" opacity=".55"/>`;
+  S.h += `<rect x="40" y="37" width="133" height="133" rx="6" fill="#141415" stroke="#2c2d2f"/>`;
+  [[51, 48], [162, 48], [51, 159], [162, 159]].forEach(([x, y]) => S.h += `<circle cx="${x}" cy="${y}" r="4" fill="#3a3a3a" stroke="#000"/><line x1="${x - 2.6}" y1="${y}" x2="${x + 2.6}" y2="${y}" stroke="#111" stroke-width="1"/>`);
+  vu(S, 52, 52, 110, 70, 1, 'GR');
+  S.h += `<circle cx="106" cy="156" r="5" fill="#9fa2a6" stroke="#333"/><line x1="102.5" y1="156" x2="109.5" y2="156" stroke="#333" stroke-width="1.1"/>`;
+  const sc = (labels, extra) => Object.assign({ n: 10, dots: 1, col: dot, labels, lr: 13, ls: 6.8, fw: 500 }, extra || {});
+  knob(S, 56, 230, 25, .83, 'black', null, sc([['-60', 0], ['-50', .17], ['-40', .33], ['-30', .5], ['-20', .67], ['-10', .83], ['0', 1]]));
+  T(S, 56, 276, 'THRESHOLD', 8, ink, 700, 'middle', 1); T(S, 56, 287, 'dB', 6.4, ink);
+  knob(S, 158, 230, 25, .29, 'black', null, sc([['1', 0], ['1.5', .1], ['2', .2], ['2.5', .3], ['3', .4], ['3.5', .5], ['4', .6], ['5', .7], ['6', .8], ['8', .9], ['10', 1]]));
+  T(S, 158, 276, 'RATIO', 8, ink, 700, 'middle', 1); T(S, 158, 287, 'x:1', 6.4, ink);
+  knob(S, 56, 330, 22, .8, 'black', null, sc([], { n: 6 })); T(S, 25, 356, 'FAST', 6.6, ink, 700); T(S, 89, 356, 'SLOW', 6.6, ink, 700); T(S, 56, 369, 'ATTACK', 8, ink, 700, 'middle', 1);
+  knob(S, 158, 330, 22, .2, 'black', null, sc([], { n: 6 })); T(S, 127, 356, 'FAST', 6.6, ink, 700); T(S, 191, 356, 'SLOW', 6.6, ink, 700); T(S, 158, 369, 'RELEASE', 8, ink, 700, 'middle', 1);
+  knob(S, 56, 422, 25, .5, 'black', null, sc([['-24', 0], ['0', .5], ['24', 1]])); T(S, 56, 467, 'MAKEUP', 8, ink, 700, 'middle', 1); T(S, 56, 478, 'dB', 6.4, ink);
+  knob(S, 158, 422, 25, 1, 'black', null, sc([['0', 0], ['50', .5], ['100', 1]])); T(S, 158, 467, 'MIX', 8, ink, 700, 'middle', 1); T(S, 158, 478, '%', 6.4, ink);
+  const cream = (x, y, w, t, ctl, word, down) => { if (BG && ctl) spec({ kind: 'key', x, y, w, h: 16, t, control: ctl, word, lx: x === 36 ? 86 : -1, ly: 499 });
+    S.h += `<rect x="${x}" y="${y}" width="${w}" height="16" rx="1.5" fill="${down ? '#efe3cf' : '#f6eddc'}" stroke="#6b5a48"/><rect x="${x}" y="${y + 14}" width="${w}" height="3" fill="#8b7a63" opacity=".6"/><text x="${x + w / 2}" y="${y + 11.5}" text-anchor="middle" font-family="Inter" font-size="7.5" font-weight="800" fill="#2a2420">${t}</text>`; };
+  cream(36, 491, 39, 'IN', 'Transformer', 'On', true); S.h += `<circle cx="86" cy="499" r="3.2" fill="#5a1212" stroke="#3a0a0a"/>`;
+  cream(119, 491, 39, '1', 'Circuit', 'Circuit_1', false); cream(158, 491, 39, '2', 'Circuit', 'Circuit_2', true);
+  T(S, 56, 519, 'TRANSFORMER', 6.8, ink, 700); T(S, 158, 519, 'CIRCUIT', 6.8, ink, 700);
+  T(S, 106, 540, 'FG-401', 15, '#f6e6c8', 600, 'middle', 3); S.h += `<line x1="58" y1="545" x2="154" y2="545" stroke="#f6e6c8" stroke-width=".8"/>`; T(S, 106, 555, 'VCA COMPRESSOR', 6.4, ink, 600, 'middle', 1.5);
+});
+// 13 Custom Opto (measured: teal panel #2b8576 .. #075a60, GR meter housing 33..180 x 41..130, Peak Reduction / Output Gain
+//   r 29 at (106, 186) / (106, 333), Ratio / Speed r 20 at (47, 261) / (165, 261), the Tone selector r 25 at (106, 428) with its
+//   five words, the Stereo Link toggle (47, 490), Mix r 20 at (165, 492)) - drawn our way
+face('linear-gradient(#1f8380, #0b6468 60%, #075a60)', S => {
+  const ink = '#eef6f5', dot = '#e6f1f0';
+  S.h += `<path d="M 33 41 L 180 41 L 176 130 L 37 130 Z" fill="#101112" stroke="#2c3a3a"/>`; vu(S, 47, 55, 118, 62, 1, 'GR');
+  const sc = (labels, n) => ({ n: n || 2, dots: 1, col: dot, labels, lr: 12, ls: 7.6, fw: 700 });
+  knob(S, 106, 186, 29, .5, 'black', null, sc([['0', 0], ['50', .5], ['100', 1]])); T(S, 107, 232, 'PEAK REDUCTION', 8.6, ink, 700, 'middle', .6);
+  knob(S, 47, 261, 20, .33, 'black', null, sc([['1', 0], ['10', 1]], 1)); T(S, 47, 295, 'RATIO', 8.6, ink, 700);
+  knob(S, 165, 261, 19, .5, 'black', null, sc([['0', 0], ['10', 1]], 1)); T(S, 165, 295, 'SPEED', 8.6, ink, 700);
+  knob(S, 106, 333, 29, .3, 'black', null, sc([['0', 0], ['50', .5], ['100', 1]])); T(S, 107, 378, 'OUTPUT GAIN', 8.6, ink, 700, 'middle', .6);
+  [['FLAT', 147, 401], ['SMOOTH', 146, 414], ['WARM', 146, 427], ['AGGRO', 146, 440], ['AIRY', 138, 452]].forEach(([t, x, y]) => {
+    S.h += `<circle cx="${x}" cy="${y - 2.5}" r="1.5" fill="${dot}"/>`; T(S, x + 5, y, t, 8, ink, 700, 'start'); });
+  knob(S, 106, 428, 25, 0, 'black', null, null);
+  knob(S, 47, 428, 7, .5, 'grey', null, null); S.h += `<line x1="55" y1="428" x2="70" y2="428" stroke="${dot}" stroke-width="1"/>`; T(S, 40, 442, '−', 7, ink); T(S, 55, 442, '+', 7, ink);
+  T(S, 106, 472, 'TONE', 10, '#8fc9c6', 700, 'middle', 1);
+  T(S, 47, 472, 'ON', 7.6, ink, 700); toggleSw(S, 47, 490, true, null, null); T(S, 47, 526, 'STEREO LINK', 7.6, ink, 700);
+  knob(S, 165, 492, 20, 1, 'black', null, sc([['0', 0], ['100', 1]], 1)); T(S, 165, 526, 'MIX', 8.6, ink, 700);
+  S.h += `<path d="M 30 554 L 46 554 L 46 548 L 52 548" stroke="${ink}" stroke-width="1.6" fill="none"/><path d="M 162 548 L 180 548 L 180 542 L 188 542" stroke="${ink}" stroke-width="1.6" fill="none"/>`;
+  S.h += `<text x="107" y="556" text-anchor="middle" font-family="Inter" font-size="14" font-weight="900" font-style="italic" fill="${ink}" letter-spacing=".5">CUSTOM OPTO</text>`;
+});
+// 14 U73b (measured: light grey panel #b5b8bd, the round GR meter in a black housing centred (106, 80) r 62, Calib screw /
+//   18 dB window / HPF toggle at y 184, Comp. Mode / Release r 30 at (52, 274) / (159, 274), Input / Output r 30 at (53, 376) /
+//   (159, 378), Comp. Amount r 32 at (104, 474); the maker's name on top left out) - drawn our way
+face('linear-gradient(#c6c9ce, #aeb2b8)', S => {
+  const ink = '#232426', red = '#b1281e';
+  // the round meter: a black bezel, a light dial, the GR scale on its arc, our needle (BG: the app's) and M
+  S.h += `<circle cx="106" cy="82" r="62" fill="#18191a" stroke="#4a4b4d" stroke-width="1.5"/><circle cx="106" cy="82" r="55" fill="#232425"/>`;
+  S.h += `<defs><radialGradient id="u73d" cx=".5" cy=".7" r=".7"><stop offset="0" stop-color="#fbf4e3"/><stop offset="1" stop-color="#d9d0bc"/></radialGradient></defs><path d="M 56 88 A 51 51 0 0 1 156 88 Z" fill="url(#u73d)"/>`;
+  [['20', -62], ['10', -40], ['7', -26], ['5', -15], ['4', -6], ['3', 3], ['2', 13], ['1', 26], ['0', 44]].forEach(([t, d]) => {
+    const b = d * Math.PI / 180, R = 40; S.h += `<line x1="${106 + R * Math.sin(b)}" y1="${100 - R * Math.cos(b)}" x2="${106 + (R + 4) * Math.sin(b)}" y2="${100 - (R + 4) * Math.cos(b)}" stroke="${ink}" stroke-width="1"/>`;
+    S.h += `<text x="${106 + (R + 10) * Math.sin(b)}" y="${100 - (R + 10) * Math.cos(b) + 2.5}" transform="rotate(${d} ${106 + (R + 10) * Math.sin(b)} ${100 - (R + 10) * Math.cos(b)})" text-anchor="middle" font-family="Inter" font-size="7.5" font-weight="500" fill="${ink}">${t}</text>`; });
+  S.h += `<path d="M ${106 + 40 * Math.sin(-62 * Math.PI / 180)} ${100 - 40 * Math.cos(-62 * Math.PI / 180)} A 40 40 0 0 1 ${106 + 40 * Math.sin(44 * Math.PI / 180)} ${100 - 40 * Math.cos(44 * Math.PI / 180)}" stroke="${ink}" stroke-width="1" fill="none"/>`;
+  S.h += `<path d="M ${106 + 41 * Math.sin(30 * Math.PI / 180)} ${100 - 41 * Math.cos(30 * Math.PI / 180)} A 41 41 0 0 1 ${106 + 41 * Math.sin(42 * Math.PI / 180)} ${100 - 41 * Math.cos(42 * Math.PI / 180)}" stroke="${red}" stroke-width="5" fill="none"/>`;
+  T(S, 106, 81, 'GR', 7.5, ink, 700, 'middle', 0); S.h += `<circle cx="106" cy="88" r="1.3" fill="${ink}"/>`;
+  if (BG) spec({ kind: 'grneedle', x: 106, y: 100, L: 44, a0: 44, a1: -62 }); else S.h += `<line x1="106" y1="100" x2="${106 + 44 * Math.sin(44 * Math.PI / 180)}" y2="${100 - 44 * Math.cos(44 * Math.PI / 180)}" stroke="#141414" stroke-width="1.4"/>`;
+  S.h += `<path d="M 56 88 A 51 51 0 0 0 156 88 Z" fill="#141516"/><circle cx="106" cy="122" r="5" fill="#2a2b2c" stroke="#555"/><line x1="102.5" y1="122" x2="109.5" y2="122" stroke="#777" stroke-width="1"/>`;
+  mMark(S, 106, 70, 12, true);
+  // Calib / HPF
+  knob(S, 36, 183, 13, .3, 'grey', null, null);
+  S.h += `<circle cx="69" cy="184" r="13" fill="#e6e7e9" stroke="#9a9da1" stroke-width="1.5"/>`; if (BG) spec({ kind: 'readout', x: 69, y: 188, control: 'Calibration' }); else T(S, 69, 188, '18', 9, '#55585c', 600);
+  T(S, 92, 186, '-dB', 7.5, ink, 500); T(S, 52, 210, 'Calib.', 8.5, ink, 500);
+  T(S, 186, 173, 'Off', 7.5, ink, 500, 'start'); T(S, 186, 200, 'On', 7.5, ink, 500, 'start'); toggleSw(S, 166, 186, true, 'HPF', 'Off');
+  S.h += `<path d="M 152 207 L 160 207 Q 164 207 166 201 L 170 201" stroke="${ink}" fill="none" stroke-width="1"/>`;
+  // Comp. Mode / Release
+  knob(S, 52, 274, 30, 0, 'black', null, { n: 1, dots: 1, col: ink, labels: [], lr: 10 });
+  T(S, 34, 234, 'Compr', 7.8, ink, 500); T(S, 75, 234, 'Limit', 7.8, ink, 500); T(S, 52, 319, 'Comp. Mode', 9, ink, 500);
+  knob(S, 159, 274, 30, .5, 'black', null, null);
+  [['0,3', 126, 263, ink], ['0,6', 128, 245, ink], ['1,2', 150, 234, ink], ['2,5', 170, 234, red], ['6', 188, 245, red], ['10', 203, 263, red]].forEach(([t, x, y, c]) => T(S, x, y, t, 7.6, c, 500));
+  T(S, 129, 306, 'Sec', 7.4, ink, 500); T(S, 191, 306, 'Sec', 7.4, ink, 500); T(S, 159, 319, 'Release', 9, ink, 500);
+  const io = { n: 10, dots: 1, col: ink, labels: [['−18', 0], ['0', .5], ['+18', 1]], lr: 10, ls: 7.4, fw: 500 };
+  knob(S, 53, 376, 30, .5, 'black', null, io); T(S, 53, 420, 'Input', 9, ink, 500); T(S, 53, 431, 'dB', 7, ink, 500);
+  knob(S, 159, 378, 30, .5, 'black', null, io); T(S, 159, 420, 'Output', 9, ink, 500); T(S, 159, 431, 'dB', 7, ink, 500);
+  knob(S, 104, 474, 32, 1, 'black', null, { n: 10, dots: 1, col: ink, labels: [['0', 0], ['50', .5], ['100', 1]], lr: 10, ls: 7.4, fw: 500 }); T(S, 104, 521, 'Comp. Amount', 9, ink, 500);
+  T(S, 104, 548, 'U73b', 16, '#3a3c40', 400, 'middle', .5);
+});
+// 15 The Monster (measured: brushed steel panel, a black rounded meter housing 32..180 x 40..175 with its slots, Attack /
+//   Release r 25 at (56, 224) / (157, 224), Input / Output r 35 at (56, 316) / (158, 316), the PUNCH key 87..127 x 362..380,
+//   HPF / HF Det r 25 at (56, 404) / (157, 404), Mix r 26 at (106, 472)) - drawn our way
+face('linear-gradient(#b4b1ac, #9b9893 55%, #a7a49f)', S => {
+  const ink = '#1d1d1c';
+  for (let k = 0; k < 60; ++k) S.h += `<line x1="0" y1="${k * 9.5}" x2="214" y2="${k * 9.5 + 3}" stroke="#fff" stroke-width=".5" opacity=".05"/>`;
+  S.h += `<rect x="32" y="40" width="148" height="135" rx="16" fill="#141414" stroke="#3c3c3c" stroke-width="1.5"/>`;
+  [62, 70, 140, 148].forEach(x => S.h += `<rect x="${x}" y="132" width="3" height="34" rx="1.5" fill="#050505"/>`);
+  vu(S, 48, 53, 117, 66, 1, 'GR');
+  const sc = labels => ({ n: 7, dots: 1, col: ink, labels, lr: 11, ls: 7, fw: 600 });
+  knob(S, 56, 224, 25, 0, 'black', null, sc([['1', 0], ['4', .5], ['7', 1]])); T(S, 56, 264, 'ATTACK', 7.4, ink, 700);
+  knob(S, 157, 224, 25, 1, 'black', null, sc([['1', 0], ['4', .5], ['7', 1]])); T(S, 157, 264, 'RELEASE', 7.4, ink, 700);
+  knob(S, 56, 316, 35, .3, 'black', null, sc([])); T(S, 56, 364, 'INPUT', 9, ink, 700);
+  knob(S, 158, 316, 35, .7, 'black', null, sc([])); T(S, 158, 364, 'OUTPUT', 9, ink, 700);
+  S.h += `<rect x="87" y="362" width="40" height="18" rx="2" fill="#18191a" stroke="#000"/><text x="107" y="374" text-anchor="middle" font-family="Inter" font-size="7.5" font-weight="800" fill="#e8e9eb">PUNCH</text>`;
+  if (BG) spec({ kind: 'key', x: 87, y: 362, w: 40, h: 18, t: 'PUNCH', control: 'Punch', word: 'On', lx: -1, ly: 0 });
+  knob(S, 56, 404, 25, 0, 'black', null, sc([['OFF', 0], ['250', 1]])); T(S, 56, 443, 'HPF', 7.4, ink, 700);
+  knob(S, 157, 404, 25, .2, 'black', null, sc([['-3', 0], ['12', 1]])); T(S, 157, 443, 'HF DET', 7.4, ink, 700);
+  knob(S, 106, 472, 26, 1, 'black', null, sc([])); T(S, 106, 507, 'MIX', 7.4, ink, 700);
+  T(S, 106, 536, 'THE MONSTER', 15.5, '#141414', 800, 'middle', .3); T(S, 106, 549, 'EXTREME DYNAMIC PROCESSOR', 6.8, '#141414', 700, 'middle', .3);
+});
+// 16-18 Hollywood / London / New York (measured on the Lab 1.6.1 pictures: the meter housing, PREAMP / CONSOLE toggle at
+//   (43, 201), the lamp r 12 at (106, 203), PUSH / NORMAL toggle at (167, 201), Saturation at (106, 285) with 1 .. 10 over 300 deg,
+//   HP Freq / Output r 23 at (53, 380) / (160, 380), Mix r 24 at (106, 461), panel colours sampled) - drawn our way
+const tubeFace = v => face(v === 'hollywood' ? 'linear-gradient(#e2e0da, #cbc8c2)' : v === 'london' ? 'linear-gradient(#c9c4b0, #b2ad9a)' : 'linear-gradient(#22324c, #142036)', S => {
+  const ny = v === 'newyork', ink = ny ? '#eef1f6' : '#1f1e1c';
+  if (!ny) for (let k = 0; k < 14; ++k) { const wx = (k % 2) ? 208 : 6, wy = 40 + k * 37; S.h += `<path d="M ${wx} ${wy} q ${(k % 2) ? -4 : 4} 6 0 ${10 + k % 3 * 6}" stroke="#8d8a83" stroke-width="2" fill="none" opacity=".45"/>`; }
+  if (v === 'hollywood') {
+    S.h += `<rect x="42" y="45" width="128" height="120" rx="14" fill="#1a1a1a" stroke="#3a3a3a"/>`;
+    [[52, 55], [160, 55], [52, 155], [160, 155]].forEach(([x, y]) => S.h += `<circle cx="${x}" cy="${y}" r="5" fill="#8c8f93" stroke="#222"/><line x1="${x - 3}" y1="${y}" x2="${x + 3}" y2="${y}" stroke="#333"/><line x1="${x}" y1="${y - 3}" x2="${x}" y2="${y + 3}" stroke="#333"/>`);
+    vu(S, 54, 62, 104, 70, .02);
+  } else if (v === 'london') { S.h += `<rect x="33" y="43" width="147" height="112" rx="16" fill="#1b1b1b" stroke="#444"/>`; vu(S, 46, 53, 121, 62, .02); }
+  else { S.h += `<rect x="37" y="40" width="143" height="118" rx="2" fill="#141516" stroke="#5a6372"/>`; vu(S, 47, 47, 123, 70, .02); }
+  T(S, 43, 175, 'PREAMP', 7.4, ink, 700); T(S, 43, 236, 'CONSOLE', 7.4, ink, 700); toggleSw(S, 43, 201, true, 'Mode', 'Preamp');
+  T(S, 167, 175, 'PUSH', 7.4, ink, 700); T(S, 167, 236, 'NORMAL', 7.4, ink, 700); toggleSw(S, 167, 201, false, 'Color', 'Push');
+  S.h += `<circle cx="106" cy="203" r="12" fill="#2a2a2a" stroke="#777" stroke-width="1.5"/><circle cx="106" cy="203" r="8.5" fill="${ny ? '#3a1d0e' : '#8a1d14'}"/><circle cx="103" cy="200" r="3" fill="#fff" opacity=".25"/>`;
+  const span = 300, sat = ny ? 25 : (v === 'london' ? 31 : 35);
+  const sc = (labels, n, extra) => Object.assign({ n, span, dots: ny ? 0 : 1, col: ink, labels, lr: ny ? 13 : 12, ls: 7.4, fw: 500 }, extra || {});
+  knob(S, 106, 285, sat, 0, ny ? 'colour' : 'black', ny ? '#9b1b16' : null, sc([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((x, i) => [String(x), i / 9]), 9)); T(S, 106, 338, 'SATURATION', 8.4, ink, 700);
+  const hpL = ny ? [['Off', 0], ['34', .2], ['100', .5], ['185', .8], ['250', 1]] : [['Off', 0], ['20', .1], ['34', .2], ['53', .3], ['75', .4], ['100', .5], ['127', .6], ['155', .7], ['185', .8], ['217', .9], ['250', 1]];
+  knob(S, 53, 380, 23, 0, ny ? 'colour' : 'black', ny ? '#13753a' : null, sc(hpL, 10)); T(S, 53, 425, 'HP FREQ', 8.4, ink, 700);
+  const oL = ny ? [['-10', 0], ['-6', .2], ['0', .5], ['+6', .8], ['+10', 1]] : [-10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10].map((x, i) => [(x > 0 ? '+' : '') + x, i / 10]);
+  knob(S, 160, 380, 23, .5, ny ? 'colour' : 'black', ny ? '#0b6672' : null, sc(oL, 10)); T(S, 160, 425, 'OUTPUT', 8.4, ink, 700);
+  const mL = ny ? [['0', 0], ['20', .2], ['50', .5], ['80', .8], ['100', 1]] : [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((x, i) => [String(x), i / 10]);
+  knob(S, 106, 461, 24, 1, ny ? 'colour' : 'black', ny ? '#d06012' : null, sc(mL, 10)); T(S, 106, 505, 'MIX', 8.4, ink, 700);
+  if (v === 'hollywood') S.h += `<text x="108" y="544" text-anchor="middle" font-family="Inter" font-size="17" font-weight="700" fill="#262522" transform="translate(108 544) scale(.78 1) translate(-108 -544)" letter-spacing=".5">HOLLYWOOD</text>`;
+  else if (v === 'london') S.h += `<text x="107" y="544" text-anchor="middle" font-family="TeX Gyre Bonum" font-size="20" font-weight="700" fill="#1d1c1a" letter-spacing="1">LONDON</text><path d="M 56 547 L 158 547 Q 166 547 170 540" stroke="#1d1c1a" stroke-width="1.2" fill="none"/>`;
+  else S.h += `<text x="107" y="544" text-anchor="middle" font-family="Inter" font-size="17" font-weight="800" fill="#e9edf3" letter-spacing="-.5">NEWYORK</text>`;
+  T(S, 107, 556, 'VIRTUAL TUBE COLLECTION', 5.6, ny ? '#c9d2df' : '#4a4843', 600, 'middle', 1.4);
+});
+tubeFace('hollywood'); tubeFace('london'); tubeFace('newyork');
+// 19 FG-A (measured: black panel, four rows at y 90 / 182 / 273 / 364 - blue frequency knobs r 19 at x 52, teal gain knobs
+//   r 19 at x 159 with the two-sided 0 .. 12 scales, FLTR / OPAMP keys at y 428, the LF / OUT / HF small knobs at y 486 .. 492) - drawn our way
+face('linear-gradient(#232524, #161717)', S => {
+  const blue = '#5aaee8', wh = '#e9eaec';
+  const rows = [['HF', 90, [['2.5', 0], ['5', .17], ['7', .33], ['10', .5], ['12.5', .67], ['15', .83], ['20', 1]], 'kHz'], ['MF2', 182, [['0.2', 0], ['0.4', .17], ['0.6', .33], ['0.8', .5], ['1.5', .67], ['3', .83], ['5', 1]], 'kHz'],
+                ['MF1', 273, [['0.2', 0], ['0.4', .17], ['0.6', .33], ['0.8', .5], ['1.5', .67], ['3', .83], ['5', 1]], 'kHz'], ['LF', 364, [['30', 0], ['40', .17], ['50', .33], ['100', .5], ['200', .67], ['300', .83], ['400', 1]], 'Hz']];
+  rows.forEach(([n, y, fl, u]) => {
+    knob(S, 52, y, 22, .5, 'colour', '#2b55a0', { n: 6, col: blue, labels: fl, lr: 13, ls: 9.6, fw: 600, noTicks: 1 }); T(S, 83, y - 36, u, 6, blue, 700);
+    T(S, 106, y + 25, n, 9, wh, 600);
+    knob(S, 159, y, 22, .5, 'colour', '#2e7383', { n: 10, col: wh, labels: [['12', 0], ['9', .1], ['6', .2], ['4', .3], ['2', .4], ['0', .5], ['2', .6], ['4', .7], ['6', .8], ['9', .9], ['12', 1]], lr: 13, ls: 9.4, fw: 500, noTicks: 1 });
+    T(S, 130, y - 34, '−', 8, wh, 600); T(S, 190, y - 34, '+', 8, wh, 600);
+  });
+  S.h += `<rect x="34" y="419" width="36" height="17" rx="2" fill="#d9d4c3" stroke="#000"/><text x="52" y="431" text-anchor="middle" font-family="Inter" font-size="7.5" font-weight="700" fill="#2a2a2a">FLTR</text>`;
+  S.h += `<rect x="140" y="419" width="38" height="17" rx="2" fill="#f2c25a" stroke="#000"/><text x="159" y="431" text-anchor="middle" font-family="Inter" font-size="7.5" font-weight="700" fill="#2a2a2a">OPAMP</text>`;
+  S.h += `<path d="M 44 461 L 50 461 Q 54 461 56 469 L 62 469" stroke="${wh}" fill="none"/><path d="M 151 469 L 157 469 Q 161 469 163 461 L 169 461" stroke="${wh}" fill="none"/>`; T(S, 106, 462, '− 0 +', 8, wh, 600);
+  knob(S, 53, 486, 14, .5, 'colour', '#d8d2bd', null); knob(S, 106, 492, 14, .5, 'colour', '#a3221e', null); knob(S, 159, 486, 14, .5, 'colour', '#d8d2bd', null);
+  T(S, 53, 517, 'LF', 8, wh, 600); T(S, 106, 517, 'OUT', 8, wh, 600); T(S, 159, 517, 'HF', 8, wh, 600);
+  T(S, 106, 552, 'FG-A', 17, '#4aa3e0', 700, 'middle', .5);
+});
+// 20 CS-EQ (measured: off-white panel #e5e2db, four rows at y 89 / 169 / 249 / 329 - frequency knobs r 25 at x 51, the band keys
+//   at x 106, gain knobs r 25 at x 159 (-10 .. 10), HP / LP r 25 at (51, 413) / (161, 413), OUT r 23 at (106, 476)) - drawn our way
+face('linear-gradient(#ece9e3, #dedad3)', S => {
+  const ink = '#1e1d1c';
+  const rows = [['HF', 89, ['10k', '12k', '15k']], ['HMF', 169, ['2k', '4k', '7k']], ['LMF', 249, ['400', '600', '800']], ['LF', 329, ['60', '100', '200']]];
+  rows.forEach(([n, y, fl], i) => {
+    knob(S, 51, y, 25, .5, 'black', null, { n: 2, col: ink, labels: [[fl[0], .2], [fl[1], .5], [fl[2], .8]], lr: 9, ls: 8.6, fw: 700, noTicks: 1 });
+    S.h += `<rect x="89" y="${y - 9}" width="34" height="18" rx="3" fill="#f3efd8" stroke="#8c887c"/><text x="106" y="${y + 3}" text-anchor="middle" font-family="Inter" font-size="7.5" font-weight="700" fill="${ink}">${n}</text>`;
+    knob(S, 159, y, 25, .5, 'black', null, { n: 10, dots: 1, col: ink, labels: [['-10', 0], ['0', .5], ['10', 1]], lr: 9, ls: 6.8, fw: 600 });
+    const ly = y + 37; S.h += `<line x1="22" y1="${ly}" x2="190" y2="${ly}" stroke="${ink}" stroke-width=".8"/><path d="M 22 ${ly} l 5 -2 v 4 Z M 190 ${ly} l -5 -2 v 4 Z" fill="${ink}"/>`;
+  });
+  knob(S, 51, 413, 25, 0, 'black', null, { n: 8, dots: 1, col: ink, labels: [['Off', 0], ['250', .5], ['500', 1]], lr: 10, ls: 7, fw: 600 }); T(S, 51, 451, 'HP', 8, ink, 700);
+  knob(S, 161, 413, 25, 1, 'black', null, { n: 8, dots: 1, col: ink, labels: [['2k', 0], ['13k', .5], ['Off', 1]], lr: 10, ls: 7, fw: 600 }); T(S, 161, 451, 'LP', 8, ink, 700);
+  knob(S, 106, 476, 23, .5, 'black', null, { n: 8, dots: 1, col: ink, labels: [['-12', 0], ['0', .5], ['+12', 1]], lr: 9, ls: 6.8, fw: 600 }); T(S, 106, 514, 'OUT', 8, ink, 700);
+  S.h += `<line x1="22" y1="476" x2="72" y2="476" stroke="${ink}" stroke-width=".8"/><line x1="140" y1="476" x2="190" y2="476" stroke="${ink}" stroke-width=".8"/>`;
+  T(S, 107, 536, 'CUSTOM SERIES', 10.5, ink, 700, 'middle', .2); T(S, 107, 553, 'EQUALIZER', 15, ink, 800, 'middle', .2);
+});
+// 21 CS-Lift (measured: off-white panel, HIGH LIFT / LOW LIFT with their IN keys, big knobs r 40 at (106, 135) / (106, 331), the
+//   PRESENT / SILKY and BIG / PUNCHY keys, OUT r 23 at (106, 476)) - drawn our way
+face('linear-gradient(#ece9e3, #dedad3)', S => {
+  const ink = '#1e1d1c';
+  [['HIGH LIFT', 52, 135, ['PRESENT', 'SILKY']], ['LOW LIFT', 251, 331, ['BIG', 'PUNCHY']]].forEach(([n, ty, ky, sw]) => {
+    T(S, 106, ty + 3, n, 8.4, ink, 700);
+    S.h += `<rect x="88" y="${ty + 9}" width="36" height="18" rx="3" fill="#f3efd8" stroke="#8c887c"/><text x="106" y="${ty + 21}" text-anchor="middle" font-family="Inter" font-size="7.5" font-weight="700" fill="${ink}">IN</text>`;
+    knob(S, 106, ky, 40, 0, 'black', null, { n: 10, dots: 1, col: ink, labels: [['0', 0], ['+10', 1]], lr: 9, ls: 7, fw: 600 });
+    [[14, 40], [172, 198]].forEach(([a, b]) => S.h += `<line x1="${a}" y1="${ky}" x2="${b}" y2="${ky}" stroke="${ink}" stroke-width=".8"/>`);
+    S.h += `<rect x="61" y="${ky + 51}" width="40" height="18" rx="1.5" fill="#202122" stroke="#000"/><rect x="102" y="${ky + 51}" width="40" height="18" rx="1.5" fill="#2a2b2c" stroke="#000"/>`;
+    T(S, 81, ky + 63, sw[0], 6.4, '#eceded', 700); T(S, 122, ky + 63, sw[1], 6.4, '#eceded', 700);
+  });
+  S.h += `<line x1="14" y1="232" x2="198" y2="232" stroke="${ink}" stroke-width=".8"/>`;
+  knob(S, 106, 476, 23, .5, 'black', null, { n: 8, dots: 1, col: ink, labels: [['-12', 0], ['0', .5], ['+12', 1]], lr: 9, ls: 6.8, fw: 600 }); T(S, 106, 514, 'OUT', 8, ink, 700);
+  S.h += `<line x1="22" y1="476" x2="72" y2="476" stroke="${ink}" stroke-width=".8"/><line x1="140" y1="476" x2="190" y2="476" stroke="${ink}" stroke-width=".8"/>`;
+  T(S, 107, 536, 'CUSTOM SERIES', 10.5, ink, 700, 'middle', .2); T(S, 107, 553, 'LIFT', 15, ink, 800, 'middle', .2);
+});
+// 22-23 AirEQ Air / Earth (measured: brushed silver panel, the band key at y 86..103, the big gain knob r 41 at (106, 177),
+//   the HiCut / LoCut key at y 293..310, Freq r 22 at (106, 362), Q r 22 at (54, 453), Slope r 22 at (158, 457); the maker's
+//   logo on top left out) - drawn our way
+const airFace = v => face('linear-gradient(#ebe6de, #d3cdc4 60%, #ddd7ce)', S => {
+  const ink = '#2a2826';
+  for (let k = 0; k < 70; ++k) S.h += `<line x1="0" y1="${k * 8.2}" x2="214" y2="${k * 8.2 + 1}" stroke="#fff" stroke-width=".6" opacity=".18"/>`;
+  [[-40, 520, 260], [-20, 610, 330]].forEach(([dx, r, cy]) => S.h += `<circle cx="${107 + dx}" cy="${cy + r}" r="${r}" fill="none" stroke="#9b968e" stroke-width=".7" opacity=".7"/>`);
+  S.h += `<path d="M 0 250 Q 110 175 214 255" stroke="#9b968e" stroke-width=".7" fill="none" opacity=".6"/><path d="M 0 300 Q 120 230 214 380" stroke="#9b968e" stroke-width=".7" fill="none" opacity=".5"/>`;
+  const key = (y, t) => { T(S, 107, y - 6, t, 9, ink, 700); S.h += `<rect x="90" y="${y}" width="34" height="17" rx="2" fill="#f4f1ea" stroke="#5a5753" stroke-width="1.2"/><rect x="92" y="${y + 2}" width="30" height="13" rx="1.5" fill="#e3ded5"/>`; };
+  key(86, v === 'air' ? 'Air' : 'Earth');
+  knob(S, 106, 177, 41, .5, 'colour', '#cfccc6', { n: 2, dots: 1, col: ink, labels: [['-18', 0], ['0', .5], ['18', 1]], lr: 12, ls: 8, fw: 500 });
+  key(293, v === 'air' ? 'HiCut' : 'LoCut');
+  knob(S, 106, 362, 22, .5, 'colour', '#cfccc6', { n: 2, dots: 1, col: ink, labels: v === 'air' ? [['20', 0], ['1k', .5], ['30k', 1]] : [['5', 0], ['500', .5], ['10k', 1]], lr: 11, ls: 8, fw: 500 }); T(S, 106, 415, 'Freq', 9, ink, 700);
+  knob(S, 54, 453, 22, .5, 'colour', '#cfccc6', { n: 2, dots: 1, col: ink, labels: [], lr: 11 }); T(S, 54, 503, 'Q', 9, ink, 700);
+  knob(S, 158, 457, 22, .3, 'colour', '#cfccc6', { n: 4, dots: 1, col: ink, labels: [['6', 0], ['12', .25], ['18', .5], ['24', .75], ['36', 1]], lr: 11, ls: 8, fw: 500 }); T(S, 158, 503, 'Slope', 9, ink, 700); T(S, 158, 514, 'dB/Oct', 7, ink, 500);
+  S.h += `<text x="107" y="537" text-anchor="middle" font-family="TeX Gyre Bonum" font-style="italic" font-size="18" fill="#2a2826">AirEQ</text><text x="107" y="556" text-anchor="middle" font-family="TeX Gyre Bonum" font-size="15" font-weight="700" letter-spacing="1" fill="#2a2826">${v === 'air' ? 'AIR' : 'EARTH'}</text>`;
+});
+airFace('air'); airFace('earth');
+// the gates' parts: a vertical fader for a knob control (Threshold) and a two-handle horizontal slider for the side-chain filters
+function vfader(S, x, y0, y1, f, ctl) {
+  S.h += `<line x1="${x}" y1="${y0}" x2="${x}" y2="${y1}" stroke="#0c0c0c" stroke-width="3"/><line x1="${x + 1}" y1="${y0}" x2="${x + 1}" y2="${y1}" stroke="#fff" stroke-width=".5" opacity=".2"/>`;
+  if (BG) { spec({ kind: 'fader', x, y: y0, h: y1 - y0, control: ctl }); return; }
+  const y = y1 - f * (y1 - y0); S.h += `<rect x="${x - 10}" y="${y - 20}" width="20" height="40" rx="2" fill="#dcdcdc" stroke="#555"/>${[-12, -4, 4, 12].map(d => `<line x1="${x - 9}" y1="${y + d}" x2="${x + 9}" y2="${y + d}" stroke="#888" stroke-width="1"/>`).join('')}<line x1="${x - 10}" y1="${y}" x2="${x + 10}" y2="${y}" stroke="#222" stroke-width="1.4"/>`;
+}
+function hfilters(S, y, title, hp, lp, ink) {
+  T(S, 8, y, title, 8.2, ink, 700, 'start'); S.h += `<line x1="${8 + title.length * 4.4}" y1="${y - 3}" x2="180" y2="${y - 3}" stroke="${ink}" stroke-width=".6" opacity=".6"/>`; S.h += `<text x="205" y="${y}" text-anchor="end" font-family="Inter" font-style="italic" font-size="8" fill="${ink}">Listen</text>`;
+  [[y + 20, hp, 'hp'], [y + 38, lp, 'lp']].forEach(([yy, ctl, k]) => { S.h += `<line x1="10" y1="${yy}" x2="176" y2="${yy}" stroke="#141414" stroke-width="2"/>`;
+    S.h += k === 'hp' ? `<path d="M 160 ${yy - 9} L 164 ${yy - 9} Q 167 ${yy - 9} 168 ${yy - 13} L 172 ${yy - 13}" stroke="${ink}" fill="none"/>` : `<path d="M 20 ${yy - 13} L 24 ${yy - 13} Q 27 ${yy - 13} 28 ${yy - 9} L 33 ${yy - 9}" stroke="${ink}" fill="none"/>`;
+    if (BG) spec({ kind: 'hslider', x: 10, y: yy, w: 166, control: ctl }); else S.h += `<rect x="${k === 'hp' ? 10 : 142}" y="${yy - 9}" width="33" height="18" rx="2" fill="#1d1d1d" stroke="#000"/><line x1="${k === 'hp' ? 26 : 158}" y1="${yy - 8}" x2="${k === 'hp' ? 26 : 158}" y2="${yy + 8}" stroke="#ddd" stroke-width="1.4"/>`; });
+  S.h += `<rect x="186" y="${y + 10}" width="16" height="16" rx="2" fill="#151515"/><path d="M 190 ${y + 15} h 3 l 4 -3 v 12 l -4 -3 h -3 z" fill="#ddd"/>`;
+}
+const slopeKeys = (S, x, y, ctl, words) => { [0, 1, 2].forEach(k => { const xx = x + k * 17;
+  if (BG && ctl) spec({ kind: 'key', x: xx, y, w: 16, h: 15, t: '', control: ctl, word: words[k], lx: -1, ly: 0 });
+  S.h += `<rect x="${xx}" y="${y}" width="16" height="15" rx="1" fill="#e9e6ee" stroke="#4b2a42"/><path d="M ${xx + 3} ${y + 5} ${k === 0 ? `L ${xx + 6} ${y + 5} L ${xx + 6} ${y + 11} L ${xx + 13} ${y + 11}` : k === 1 ? `Q ${xx + 6} ${y + 5} ${xx + 8} ${y + 9} Q ${xx + 10} ${y + 12} ${xx + 13} ${y + 11}` : `L ${xx + 6} ${y + 5} Q ${xx + 8} ${y + 11} ${xx + 13} ${y + 11}`}" stroke="#2a2a2a" fill="none" stroke-width="1.1"/>`; }); };
+const gateKnob = (S, x, y, r, col, label, ink) => { knob(S, x, y, r, .5, 'colour', col, { n: 1, col: ink, labels: [['−', 0], ['+', 1]], lr: 4, ls: 7, noTicks: 1 }); T(S, x, y + r + 14, label, 8.2, ink, 700); };
+// 24 Gate Classic (measured: purple panel #673657, the input meter 36..52 x 57..395 with the Threshold fader at x 64, Open /
+//   Closed LEDs at x 106, Ratio / Range (pink) and Attack / Release (violet) r 20 at x 159, y 77 / 157 / 239 / 321, the release
+//   slope keys, the CLASSIC / VOCAL keys, the side-chain filter sliders at y 480 ..) - drawn our way
+face('linear-gradient(#70405f, #5f304f)', S => {
+  const ink = '#f1e9ef';
+  S.h += `<text x="20" y="64" font-family="Inter" font-style="italic" font-size="8" fill="${ink}">Input</text><text x="20" y="74" font-family="Inter" font-style="italic" font-size="8" fill="${ink}">:Peak</text>`;
+  S.h += `<text x="76" y="64" font-family="Inter" font-size="8" font-weight="700" fill="${ink}">Thres.</text><text x="80" y="74" font-family="Inter" font-size="8" font-weight="700" fill="${ink}">:dB</text>`;
+  S.h += `<rect x="36" y="57" width="16" height="338" fill="#0c0c0c" stroke="#3a1b30"/>`; vfader(S, 64, 57, 395, .5, 'Threshold');
+  S.h += `<path d="M 106 128 L 106 60 Q 106 50 116 50 L 214 50" stroke="${ink}" stroke-width=".8" fill="none" opacity=".7"/><line x1="106" y1="232" x2="106" y2="380" stroke="${ink}" stroke-width=".8" opacity=".7"/>`;
+  S.h += `<text x="106" y="177" text-anchor="middle" font-family="Inter" font-style="italic" font-size="8" fill="${ink}">Open</text><circle cx="106" cy="189" r="3" fill="#1b2a52"/><circle cx="106" cy="212" r="3.4" fill="#ff3b3b"/><text x="106" y="228" text-anchor="middle" font-family="Inter" font-style="italic" font-size="8" fill="${ink}">Closed</text>`;
+  gateKnob(S, 159, 77, 20, '#e3687d', 'Ratio:1', ink); gateKnob(S, 159, 157, 20, '#e3687d', 'Range:dB', ink); gateKnob(S, 160, 239, 19, '#7563b0', 'Attack:ms', ink); gateKnob(S, 159, 321, 19, '#7563b0', 'Release:s', ink);
+  slopeKeys(S, 135, 365, 'Release_Slope', ['100%_Lin', '50%_Lin', '100%_Exp']); T(S, 159, 393, 'Release:Slope', 8.2, ink, 700);
+  [['CLASSIC', 64, 'Classic'], ['VOCAL', 106, 'Vocal']].forEach(([t, x, w], k) => { if (BG) spec({ kind: 'key', x, y: 424, w: 42, h: 17, t, control: 'Gate_Mode', word: w, lx: -1, ly: 0 });
+    S.h += `<rect x="${x}" y="424" width="42" height="17" rx="1" fill="${k ? '#d9d4dd' : '#f4f1f6'}" stroke="#4b2a42"/><text x="${x + 21}" y="436" text-anchor="middle" font-family="Inter" font-size="6.8" font-weight="700" fill="#333">${t}</text>`; });
+  T(S, 106, 455, 'Gate:Mode', 8.2, ink, 700);
+  hfilters(S, 482, 'Sidechain Filters:Hz', 'Sidechain_Filters_HP', 'Sidechain_Filters_LP', ink);
+  T(S, 106, 556, 'GATE:CLASSIC', 13, ink, 700, 'middle', .5);
+});
+// 25 Gate Drums (measured: purple panel, the detection filter sliders at the top, Transient Detection r 28 at (74, 151), the input
+//   meter / Detect Threshold fader at x 153..180, Range / Release r 20 at (49, 300) / (161, 300), the Attack:Auto and Release:Slope
+//   keys at y 352, DEBLEED ON key, Flat / Filtered LEDs, the Debleed Release knob at (161, 431), the dynamic filter sliders) - drawn our way
+face('linear-gradient(#70405f, #5f304f)', S => {
+  const ink = '#f1e9ef';
+  hfilters(S, 56, 'Detection Filters:Hz', 'Detection_HP', 'Detection_LP', ink);
+  knob(S, 74, 151, 28, .5, 'colour', '#d3d2d6', { n: 1, col: ink, labels: [['−', 0], ['+', 1]], lr: 4, ls: 7, noTicks: 1 }); T(S, 74, 192, 'Transient', 8.2, ink, 700); T(S, 74, 201, 'Detection', 8.2, ink, 700);
+  S.h += `<circle cx="49" cy="221" r="3" fill="#1b2a52"/><line x1="53" y1="221" x2="86" y2="221" stroke="${ink}" stroke-width=".6"/><rect x="86" y="213" width="16" height="16" rx="2" fill="#151515"/><path d="M 90 218 h 3 l 4 -3 v 12 l -4 -3 h -3 z" fill="#ddd"/>`;
+  S.h += `<text x="49" y="241" text-anchor="middle" font-family="Inter" font-style="italic" font-size="8" fill="${ink}">Transient</text><text x="94" y="241" text-anchor="middle" font-family="Inter" font-style="italic" font-size="8" fill="${ink}">Listen</text>`;
+  S.h += `<text x="139" y="130" font-family="Inter" font-style="italic" font-size="8" fill="${ink}" text-anchor="end">Input</text><text x="139" y="140" font-family="Inter" font-style="italic" font-size="8" fill="${ink}" text-anchor="end">:Peak</text>`;
+  S.h += `<text x="188" y="130" font-family="Inter" font-size="7.6" font-weight="700" fill="${ink}">Detect</text><text x="188" y="140" font-family="Inter" font-size="7.6" font-weight="700" fill="${ink}">Thres.</text><text x="190" y="150" font-family="Inter" font-size="7.6" font-weight="700" fill="${ink}">:dB</text>`;
+  S.h += `<rect x="153" y="123" width="16" height="117" fill="#0c0c0c" stroke="#3a1b30"/>`; vfader(S, 180, 123, 240, 0, 'Threshold');
+  S.h += `<line x1="0" y1="258" x2="214" y2="258" stroke="${ink}" stroke-width=".8" opacity=".6"/><line x1="0" y1="388" x2="214" y2="388" stroke="${ink}" stroke-width=".8" opacity=".6"/>`;
+  T(S, 106, 299, 'GATE', 8.4, ink, 700, 'middle', 1);
+  gateKnob(S, 49, 300, 20, '#e3687d', 'Range:dB', ink); gateKnob(S, 161, 300, 20, '#7563b0', 'Release:s', ink);
+  slopeKeys(S, 24, 346, 'Auto_Attack', ['Off', 'Smooth', 'Tight']); T(S, 49, 373, 'Attack:Auto', 8.2, ink, 700);
+  slopeKeys(S, 136, 346, 'Release_Slope', ['100%_Lin', '50%_Lin', '100%_Exp']); T(S, 161, 373, 'Release:Slope', 8.2, ink, 700);
+  T(S, 49, 415, 'DEBLEED', 8.2, ink, 700);
+  if (BG) spec({ kind: 'key', x: 40, y: 424, w: 18, h: 17, t: 'ON', control: 'Debleed', word: 'On', lx: -1, ly: 0 });
+  S.h += `<rect x="40" y="424" width="18" height="17" rx="1" fill="#f4f1f6" stroke="#4b2a42"/><text x="49" y="436" text-anchor="middle" font-family="Inter" font-size="6.8" font-weight="700" fill="#333">ON</text>`;
+  S.h += `<text x="106" y="410" text-anchor="middle" font-family="Inter" font-style="italic" font-size="8" fill="${ink}">Flat</text><circle cx="106" cy="421" r="3" fill="#1b2a52"/><circle cx="106" cy="443" r="3.4" fill="#ffb347"/><text x="106" y="460" text-anchor="middle" font-family="Inter" font-style="italic" font-size="8" fill="${ink}">Filtered</text>`;
+  gateKnob(S, 161, 431, 20, '#7563b0', 'Release:s', ink);
+  hfilters(S, 482, 'Dynamic Filters:Hz', 'Dynamic_Filters_HP', 'Dynamic_Filters_LP', ink);
+  T(S, 106, 556, 'GATE:DRUMS', 13, ink, 700, 'middle', .5);
+});
+// 26 FG-Bomber (measured: scratched dark steel #444342, a round porthole meter centred (106, 85) r 62 with its bolts, Drive r 25 at
+//   (59, 233), Intensity r 20 at (150, 230), Tone r 31 at (106, 360), Output r 23 at (106, 484)) - drawn our way
+face('linear-gradient(#55534f, #3b3a38)', S => {
+  const ink = '#d9d7d3';
+  for (let k = 0; k < 40; ++k) { const a = (k * 47) % 214, b = (k * 131) % 570; S.h += `<line x1="${a}" y1="${b}" x2="${a + 10 + k % 7 * 3}" y2="${b + 4 - k % 3 * 3}" stroke="#fff" stroke-width=".4" opacity=".12"/>`; }
+  S.h += `<circle cx="106" cy="88" r="64" fill="#2a2a2a" stroke="#777" stroke-width="3"/><circle cx="106" cy="88" r="55" fill="#121212" stroke="#555" stroke-width="2"/>`;
+  for (let k = 0; k < 8; ++k) { const b = k * Math.PI / 4; S.h += `<circle cx="${106 + 60 * Math.sin(b)}" cy="${88 - 60 * Math.cos(b)}" r="3" fill="#8a8a8a" stroke="#333"/>`; }
+  vu(S, 66, 52, 80, 58, .02); S.h += `<rect x="66" y="110" width="80" height="22" fill="#3a2a1a"/>`;
+  knob(S, 59, 233, 25, .5, 'black', null, { n: 10, col: ink, labels: [['-15', 0], ['-12', .1], ['-9', .2], ['-6', .3], ['-3', .4], ['0', .5], ['+3', .6], ['+6', .7], ['+9', .8], ['+12', .9], ['+15', 1]], lr: 12, ls: 6.6, fw: 500 }); T(S, 59, 196, 'dB', 6.6, ink, 500); T(S, 59, 273, 'DRIVE', 8.4, ink, 500);
+  knob(S, 150, 230, 20, .5, 'black', null, { n: 10, col: ink, labels: [['0%', 0], ['50%', .5], ['100%', 1]], lr: 11, ls: 6.6, fw: 500 }); T(S, 150, 273, 'INTENSITY', 8.4, ink, 500);
+  knob(S, 106, 360, 31, .5, 'black', null, { n: 2, col: ink, labels: [['PRESENT', .12], ['FAT', .5], ['TIGHT', .88]], lr: 15, ls: 7.6, fw: 500 }); T(S, 106, 403, 'TONE', 8.4, ink, 500);
+  knob(S, 106, 484, 23, .5, 'black', null, { n: 8, col: ink, labels: [['-12', 0], ['-9', .125], ['-7', .25], ['-5', .375], ['-3', .44], ['0', .5], ['+3', .56], ['+5', .625], ['+7', .75], ['+9', .875], ['+12', 1]], lr: 12, ls: 6.6, fw: 500 }); T(S, 106, 448, 'dB', 6.6, ink, 500); T(S, 106, 522, 'OUTPUT', 8.4, ink, 500);
+  T(S, 106, 552, 'FG-BOMBER', 13, '#eeeeee', 700, 'middle', .3);
+});
 </script></body></html>

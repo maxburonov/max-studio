@@ -92,7 +92,27 @@ juce_add_binary_data(MaxStudioData HEADER_NAME MaxStudioData.h NAMESPACE MaxStud
     resources/rackfaces/FG-N.png
     resources/rackfaces/FG-Stress.png
     resources/rackfaces/Revival.png
-    resources/rackfaces/Trimmer.png)
+    resources/rackfaces/Trimmer.png
+    resources/rackfaces/VCC_MixBuss.png
+    resources/rackfaces/FG-116.png
+    resources/rackfaces/FG-116_Modern.png
+    resources/rackfaces/FG-116_Vintage.png
+    resources/rackfaces/FG-2A.png
+    resources/rackfaces/FG-401.png
+    resources/rackfaces/Custom_Opto.png
+    resources/rackfaces/U73b.png
+    resources/rackfaces/The_Monster.png
+    resources/rackfaces/Hollywood.png
+    resources/rackfaces/London.png
+    resources/rackfaces/New_York.png
+    resources/rackfaces/FG-A.png
+    resources/rackfaces/CS-EQ.png
+    resources/rackfaces/CS-Lift.png
+    resources/rackfaces/AirEQ_Air.png
+    resources/rackfaces/AirEQ_Earth.png
+    resources/rackfaces/Gate_Classic.png
+    resources/rackfaces/Gate_Drums.png
+    resources/rackfaces/FG-Bomber.png)
 
 target_compile_features(MaxStudio PRIVATE cxx_std_20)
 set_target_properties(MaxStudio PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)
