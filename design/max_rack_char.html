@@ -753,6 +753,16 @@ function micDraw(S, mod, word) {
     S.h += `<circle cx="${cx + 34}" cy="335" r="10" fill="#000" opacity=".5" filter="url(#soft1${I})"/><circle cx="${cx + 32}" cy="335" r="9.5" fill="url(#chr${I})" stroke="#1d1e20" stroke-width=".8"/>`;
     for (let k = 0; k < 16; ++k) { const a2 = k / 16 * 2 * Math.PI; S.h += `<line x1="${cx + 32 + 7.5 * Math.cos(a2)}" y1="${335 + 7.5 * Math.sin(a2)}" x2="${cx + 32 + 9.4 * Math.cos(a2)}" y2="${335 + 9.4 * Math.sin(a2)}" stroke="#202124" stroke-width=".9"/>`; }
     S.h += `<circle cx="${cx + 32}" cy="335" r="4" fill="url(#sat${I})" stroke="#2a2b2e" stroke-width=".6"/><circle cx="${cx + 30.5}" cy="333.5" r="1.4" fill="#fff" opacity=".8"/>`;
+    // (user 16:09: keep the spider) an elastic shock mount, made real: two thick machined rings in perspective with the
+    // body held in clamp bands, black elastic cords criss-crossing from ring to band, two side posts and a yoke to the stand
+    const RX = p.bw / 2 + 28, RY = 9, rings = [216, 292];
+    const ringArc = (y, front) => { const d = `M ${cx - RX} ${y} A ${RX} ${RY} 0 0 ${front ? 0 : 1} ${cx + RX} ${y}`;
+      S.h += `<path d="${d}" fill="none" stroke="#000" stroke-width="8" opacity="${front ? .45 : .3}" transform="translate(2 3)" filter="url(#soft1${I})"/>`;
+      S.h += `<path d="${d}" fill="none" stroke="#1c1d1f" stroke-width="7"/><path d="${d}" fill="none" stroke="${front ? '#a7aaae' : '#6c6f73'}" stroke-width="5.4"/>`;
+      S.h += `<path d="${d}" fill="none" stroke="${front ? '#f1f2f3' : '#a3a6a9'}" stroke-width="1.2" opacity=".85" transform="translate(0 -1.6)"/><path d="${d}" fill="none" stroke="#3a3c3f" stroke-width="1" transform="translate(0 2)"/>`; };
+    const cord = (x1, y1, x2, y2) => S.h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#0c0c0d" stroke-width="2.6" stroke-linecap="round"/><line x1="${x1}" y1="${y1 - .6}" x2="${x2}" y2="${y2 - .6}" stroke="#56595e" stroke-width=".7" stroke-linecap="round" opacity=".9"/>`;
+    rings.forEach(y => { ringArc(y, false);
+      [[-1, -.55], [1, -.55], [-1, -.95], [1, -.95]].forEach(([sd, k]) => cord(cx + sd * RX * .7, y + RY * k * .8, cx + sd * (p.bw / 2 - 4), y + 7)); });
     // the head
     const head = p.head === 'dome' ? `M ${x0} ${p.hBot} L ${x0} ${p.hTop + r} A ${r} ${r} 0 0 1 ${x1} ${p.hTop + r} L ${x1} ${p.hBot} Z`
                                    : `M ${x0} ${p.hBot} L ${x0} ${p.hTop + 24} Q ${x0} ${p.hTop + 2} ${cx} ${p.hTop} Q ${x1} ${p.hTop + 2} ${x1} ${p.hTop + 24} L ${x1} ${p.hBot} Z`;
@@ -784,9 +794,16 @@ function micDraw(S, mod, word) {
     S.h += `<rect x="${cx - p.bw / 2 + 4}" y="${bb}" width="${p.bw - 8}" height="15" fill="url(#${metal})"/><rect x="${cx - p.bw / 2 + 4}" y="${bb}" width="${p.bw - 8}" height="2" fill="#000" opacity=".5"/>`;
     for (let x = cx - p.bw / 2 + 6; x < cx + p.bw / 2 - 5; x += 2.2) S.h += `<line x1="${x}" y1="${bb + 4}" x2="${x}" y2="${bb + 13}" stroke="#1d1e20" stroke-width=".7" opacity=".7"/>`;
     S.h += `<rect x="${cx - p.bw / 2 + 4}" y="${bb + 13.5}" width="${p.bw - 8}" height="1.5" fill="#000" opacity=".6"/>`;
-    micBadge(S, cx, 206, 16);
-    S.h += `<text x="${cx}" y="${232.6}" text-anchor="middle" font-family="Inter" font-size="7.4" font-weight="600" letter-spacing=".9" fill="${dk ? '#000' : '#fff'}" opacity=".35">${name}</text>`;
-    T(S, cx, 232, name, 7.4, dk ? '#d9dbde' : '#3d3e40', 600, 'middle', .9);
+    // the clamp bands on the body, the front cords, the rings' front halves, the side posts and the yoke down to the swivel
+    rings.forEach(y => { [-17, 17].forEach(o => S.h += `<rect x="${cx - p.bw / 2 - 1.5}" y="${y + o - 2}" width="${p.bw + 3}" height="4" rx="1" fill="url(#chr${I})" stroke="#1d1e20" stroke-width=".5"/>`); S.h += `<rect x="${cx - p.bw / 2 - 2}" y="${y - 5}" width="${p.bw + 4}" height="10" rx="2" fill="url(#sat${I})" stroke="#1d1e20" stroke-width=".7"/><rect x="${cx - p.bw / 2 - 2}" y="${y - 5}" width="${p.bw + 4}" height="10" rx="2" fill="#fff" filter="url(#brH${I})" opacity=".3"/><rect x="${cx - p.bw / 2 - 1}" y="${y - 4.4}" width="${p.bw + 2}" height="1.2" fill="#fff" opacity=".7"/>`;
+      [-1, 1].forEach(sd => { cord(cx + sd * (RX - 3), y + 3, cx + sd * (p.bw / 2 + 1), y - 17); cord(cx + sd * (RX - 3), y - 1, cx + sd * (p.bw / 2 + 1), y + 17); cord(cx + sd * (RX - 10), y + RY * .8, cx + sd * (p.bw / 2 - 8), y - 15); cord(cx + sd * (RX - 10), y + RY * .8, cx + sd * (p.bw / 2 - 8), y + 15); });
+      ringArc(y, true); });
+    [-1, 1].forEach(sd => { const x = cx + sd * RX; S.h += `<rect x="${x - 3.2 + 2}" y="${rings[0] + 3}" width="6.4" height="${rings[1] - rings[0]}" fill="#000" opacity=".4" filter="url(#soft1${I})"/><rect x="${x - 3.2}" y="${rings[0]}" width="6.4" height="${rings[1] - rings[0]}" fill="url(#rodV${I})" stroke="#1c1d1f" stroke-width=".6"/>`;
+      [rings[0], rings[1]].forEach(y => S.h += `<circle cx="${x}" cy="${y}" r="4.6" fill="url(#chr${I})" stroke="#1c1d1f" stroke-width=".7"/><circle cx="${x - 1.2}" cy="${y - 1.3}" r="1.2" fill="#fff" opacity=".8"/>`); });
+    rodPath(S, `M ${cx - RX} ${rings[1] + 4} Q ${cx - RX + 4} 336 ${cx - 26} 336 M ${cx + RX} ${rings[1] + 4} Q ${cx + RX - 4} 336 ${cx + 26} 336`, 5.4, true);
+    micBadge(S, cx, 186, 16);
+    S.h += `<text x="${cx}" y="${208.6}\" text-anchor="middle" font-family="Inter" font-size="7.4" font-weight="600" letter-spacing=".9" fill="${dk ? '#000' : '#fff'}" opacity=".35">${name}</text>`;
+    T(S, cx, 208, name, 7.4, dk ? '#d9dbde' : '#3d3e40', 600, 'middle', .9);
     floor(48); return;
   }
   if (p.t === 'ribbon') {   // a ribbon mic: a rounded slotted box in a U yoke on a short stem
