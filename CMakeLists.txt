@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MaxStudio VERSION 0.1.13)
+project(MaxStudio VERSION 0.1.14)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE INTERNAL "")
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE INTERNAL "")
@@ -117,7 +117,30 @@ juce_add_binary_data(MaxStudioData HEADER_NAME MaxStudioData.h NAMESPACE MaxStud
     resources/rackfaces/FG-76.png
     resources/rackfaces/Blackbird_Studio.png
     resources/rackfaces/Classic_Instruments.png
-    resources/rackfaces/Classic_Tubes.png)
+    resources/rackfaces/Classic_Tubes.png
+    resources/rackmics/Blackbird_Studio__B-12.png
+    resources/rackmics/Blackbird_Studio__B-251.png
+    resources/rackmics/Blackbird_Studio__B-47.png
+    resources/rackmics/Blackbird_Studio__B-49.png
+    resources/rackmics/Blackbird_Studio__B-67.png
+    resources/rackmics/Classic_Instruments__S-12.png
+    resources/rackmics/Classic_Instruments__S-121_Dynamic.png
+    resources/rackmics/Classic_Instruments__S-414_Dynamic.png
+    resources/rackmics/Classic_Instruments__S-421.png
+    resources/rackmics/Classic_Instruments__S-57_Vintage.png
+    resources/rackmics/Classic_Instruments__S-Custom_Tom.png
+    resources/rackmics/Classic_Instruments__S-Custom_Tom__2_.png
+    resources/rackmics/Classic_Instruments__S-Custom_Tom__3_.png
+    resources/rackmics/Classic_Instruments__S-Custom_Tom__4_.png
+    resources/rackmics/Classic_Tubes__FG-251.png
+    resources/rackmics/Classic_Tubes__FG-269.png
+    resources/rackmics/Classic_Tubes__FG-44.png
+    resources/rackmics/Classic_Tubes__FG-47.png
+    resources/rackmics/Classic_Tubes__FG-49.png
+    resources/rackmics/Classic_Tubes__FG-49__2_.png
+    resources/rackmics/Classic_Tubes__FG-49__3_.png
+    resources/rackmics/Classic_Tubes__FG-49__4_.png
+    resources/rackmics/Classic_Tubes__FG-M7.png)
 
 target_compile_features(MaxStudio PRIVATE cxx_std_20)
 set_target_properties(MaxStudio PROPERTIES C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden)

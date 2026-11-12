@@ -134,6 +134,8 @@ for fi, mid in enumerate(ids):
             rows.append(f'{{ Kind::grNeedle, {s["x"]}f, {s["y"]}f, 0, 0, 0, "", {s["a0"]}f, {s["a1"]}f, {{}}, "", 0, 0, 0, 0, 0, 0, {s["x"]}f, {s["y"]}f, {s["L"]}f }}')
         elif k == 'readout':
             rows.append(f'{{ Kind::readout, {s["x"]}f, {s["y"]}f, 0, 0, 0, "{s["control"]}", 0, 0, {{}} }}')
+        elif k == 'micPic':   # the mic's own picture, chosen by the Microphone word (resources/rackmics/<module>__<word>.png)
+            rows.append(f'{{ Kind::micPic, {s["x"]}f, {s["y"]}f, 0, 0, 0, "{s["control"]}", 0, 0, {{}}, "{s["module"]}", {s["w"]}f, {s["h"]}f }}')
         elif k == 'screwSlot':
             rows.append(f'{{ Kind::screwSlot, {s["x"]}f, {s["y"]}f, {s["r"]}f, 0, 0, "{s["control"]}", -40.0f, 50.0f, {{}}, "On" }}')
         elif k == 'strip':

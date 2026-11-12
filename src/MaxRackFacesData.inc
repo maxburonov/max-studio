@@ -281,17 +281,17 @@
     { Kind::readout, 176.0f, 434.0f, 0, 0, 0, "Phase_Reverse", 0, 0, {} },
 } },
 { "Blackbird_Studio", "Blackbird_Studio.png", {
-    { Kind::readout, 106.0f, 228.0f, 0, 0, 0, "Microphone", 0, 0, {} },
+    { Kind::micPic, 0.0f, 0.0f, 0, 0, 0, "Microphone", 0, 0, {}, "Blackbird_Studio", 214.0f, 380.0f },
     { Kind::hslider, 24.0f, 431.0f, 0, 0, 0, "Intensity", 0, 0, {}, "", 163.0f, 18.0f },
     { Kind::key, 83.0f, 463.0f, 0, 0, 0, "Microphone", 0, 0, {}, "", 46.0f, 19.0f, -1.0f, 0.0f },
 } },
 { "Classic_Instruments", "Classic_Instruments.png", {
-    { Kind::readout, 103.0f, 106.0f, 0, 0, 0, "Microphone", 0, 0, {} },
+    { Kind::micPic, 0.0f, 0.0f, 0, 0, 0, "Microphone", 0, 0, {}, "Classic_Instruments", 214.0f, 380.0f },
     { Kind::hslider, 24.0f, 431.0f, 0, 0, 0, "Proximity", 0, 0, {}, "", 163.0f, 18.0f },
     { Kind::key, 83.0f, 463.0f, 0, 0, 0, "Microphone", 0, 0, {}, "", 46.0f, 19.0f, -1.0f, 0.0f },
 } },
 { "Classic_Tubes", "Classic_Tubes.png", {
-    { Kind::readout, 106.0f, 228.0f, 0, 0, 0, "Microphone", 0, 0, {} },
+    { Kind::micPic, 0.0f, 0.0f, 0, 0, 0, "Microphone", 0, 0, {}, "Classic_Tubes", 214.0f, 380.0f },
     { Kind::hslider, 24.0f, 431.0f, 0, 0, 0, "Intensity", 0, 0, {}, "", 163.0f, 18.0f },
     { Kind::key, 83.0f, 463.0f, 0, 0, 0, "Microphone", 0, 0, {}, "", 46.0f, 19.0f, -1.0f, 0.0f },
 } },

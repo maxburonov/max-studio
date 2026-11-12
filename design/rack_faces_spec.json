@@ -2476,10 +2476,13 @@
   },
   {
    "face": 28,
-   "kind": "readout",
-   "x": 106,
-   "y": 228,
-   "control": "Microphone"
+   "kind": "micPic",
+   "x": 0,
+   "y": 0,
+   "w": 214,
+   "h": 380,
+   "control": "Microphone",
+   "module": "Blackbird_Studio"
   },
   {
    "face": 28,
@@ -2504,10 +2507,13 @@
   },
   {
    "face": 29,
-   "kind": "readout",
-   "x": 103,
-   "y": 106,
-   "control": "Microphone"
+   "kind": "micPic",
+   "x": 0,
+   "y": 0,
+   "w": 214,
+   "h": 380,
+   "control": "Microphone",
+   "module": "Classic_Instruments"
   },
   {
    "face": 29,
@@ -2532,10 +2538,13 @@
   },
   {
    "face": 30,
-   "kind": "readout",
-   "x": 106,
-   "y": 228,
-   "control": "Microphone"
+   "kind": "micPic",
+   "x": 0,
+   "y": 0,
+   "w": 214,
+   "h": 380,
+   "control": "Microphone",
+   "module": "Classic_Tubes"
   },
   {
    "face": 30,

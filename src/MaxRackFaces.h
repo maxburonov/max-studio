@@ -8,7 +8,7 @@
 
 namespace MaxRackFaces
 {
-    enum class Kind { knob, selector, vu, grLeds, ratio, key, toggle, strip, valKey, fader, hslider, grNeedle, readout, screwSlot };
+    enum class Kind { knob, selector, vu, grLeds, ratio, key, toggle, strip, valKey, fader, hslider, grNeedle, readout, screwSlot, micPic };
     struct Stop { const char* word; float angle; };
     struct Item
     {
@@ -39,6 +39,27 @@ namespace MaxRackFaces
                 if (auto* d = MaxStudioData::getNamedResource (MaxStudioData::namedResourceList[i], size)) img = ImageFileFormat::loadFrom (d, (size_t) size);
             }
         cache[f.id] = img; return img;
+    }
+
+    // any picture from the app's resources by its original file name (cached; invalid when missing)
+    inline Image resourceImage (const String& file)
+    {
+        static std::map<String, Image> cache;
+        auto it = cache.find (file); if (it != cache.end()) return it->second;
+        Image img;
+        for (int i = 0; i < MaxStudioData::namedResourceListSize; ++i)
+            if (String (MaxStudioData::originalFilenames[i]) == file)
+            {
+                int size = 0;
+                if (auto* d = MaxStudioData::getNamedResource (MaxStudioData::namedResourceList[i], size)) img = ImageFileFormat::loadFrom (d, (size_t) size);
+            }
+        cache[file] = img; return img;
+    }
+    // the mic modules: the picture of the chosen mic ("Classic_Tubes__FG-49__2_.png": the word's other characters as _)
+    inline Image micPicture (const String& module, const String& word)
+    {
+        String w; for (auto ch : word) w += CharacterFunctions::isLetterOrDigit (ch) || ch == '-' ? String::charToString (ch) : String ("_");
+        return resourceImage (module + "__" + w + ".png");
     }
 
     inline Colour shade (Colour c, float k)   // the page's shade(): k > 0 towards white, k < 0 towards black

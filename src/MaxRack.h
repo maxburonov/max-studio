@@ -646,6 +646,13 @@ public:
                     g.setColour (Colour (0xffdddddd)); g.drawLine (x, it.y - 8, x, it.y + 8, 1.4f);
                     break;
                 }
+                case Kind::micPic:   // the chosen mic's own picture (natural metal, our M badge) over the face's window
+                {
+                    const auto c = ctlOf (i, it.control);
+                    const auto img = micPicture (it.word, c ? plugin.choiceOf (i, *c) : String());
+                    if (img.isValid()) g.drawImage (img, Rectangle<float> (it.x, it.y, it.w, it.h), RectanglePlacement::stretchToFit);
+                    break;
+                }
                 case Kind::screwSlot:   // a slotted screw head that turns with its switch
                 {
                     const auto c = ctlOf (i, it.control); const bool on = c && plugin.choiceOf (i, *c) == String (it.word);
