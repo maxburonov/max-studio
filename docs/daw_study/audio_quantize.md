@@ -44,3 +44,11 @@ Test on the Mac (Logic + Max Studio, the same vocal, 48 kHz):
 3. Measured: the untouched parts null against the original (dB); the moved word - onset smear (attack time 10-90 %),
    spectral flux around the edit, formant shift; plus a blind A/B the user listens to.
 Then take what Logic does better into our stretch (method, not code).
+
+## 4/4 loop -> 6/8 (user 13:03: Logic does this with good quality)
+The way: transients found, each 16th of the straight bar moved onto the triplet / 6/8 positions (quantize to 1/8
+triplets or a swing / 6/8 groove) with Flex stretching between them (Slicing for drums keeps the hits untouched).
+Ours: the built-in "6/8" groove exists but only for MIDI (src/Groove.h). Proposal: the same groove applied to audio -
+hits found, each moved to its 6/8 place, stretched between (or sliced for drums), with a strength %.
+Mac test: one 4/4 fill loop -> 6/8 in Logic and in ours; measured hit timing against the 6/8 grid (ms), attack kept
+(10-90 % rise), and a blind A/B.
