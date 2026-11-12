@@ -69,6 +69,7 @@ namespace Cmd
         bigClock,                                            // (302) Window > Big Clock
         batchFades,                                          // (303) Item > Batch Fades
         audioQuantize,                                       // (308) Item > Audio Quantize
+        copyTime, pasteTime, duplicateTime,                  // (309) Edit > Copy / Paste / Duplicate Time (every track)
         mouseActions,                                        // (307) Options > Mouse Actions
         lastCmd
     };
@@ -8109,6 +8110,32 @@ public:
                            + String (previewOn) + " of " + String (previewN) + " on triplet lines");
                 }
 
+                // (309) Duplicate Time: clips A 1-3 s and B 3.5-5 s, locators 2-4 s -> A's 2-3 part again at 4-5, B's 3.5-4
+                // part at 5.5-6, and B's own 4-5 part moved right to 6-7
+                if (t != nullptr)
+                {
+                    auto& tr = e.getTransport();
+                    const auto keepLoop = tr.getLoopRange();
+                    auto ma = t->insertMIDIClip ("dtA", { te::TimePosition::fromSeconds (1.0), te::TimePosition::fromSeconds (3.0) }, nullptr);
+                    auto mb = t->insertMIDIClip ("dtB", { te::TimePosition::fromSeconds (3.5), te::TimePosition::fromSeconds (5.0) }, nullptr);
+                    tr.setLoopRange ({ te::TimePosition::fromSeconds (2.0), te::TimePosition::fromSeconds (4.0) });
+                    const int n = pasteTimeRange (tr.getLoopRange(), tr.getLoopRange().getEnd(), "Duplicate Time");
+                    auto has = [&] (const String& name, double s0, double s1)
+                    {
+                        for (auto* c : t->getClips())
+                            if (c->getName() == name && std::abs (c->getPosition().getStart().inSeconds() - s0) < 1e-3 && std::abs (c->getPosition().getEnd().inSeconds() - s1) < 1e-3) return true;
+                        return false;
+                    };
+                    const bool ok = n >= 2 && has ("dtA", 4.0, 5.0) && has ("dtB", 5.5, 6.0) && has ("dtB", 6.0, 7.0) && has ("dtA", 1.0, 3.0);
+                    String got;
+                    for (auto* c : t->getClips()) if (c->getName().startsWith ("dt")) got << c->getName() << " " << String (c->getPosition().getStart().inSeconds(), 2) << "-" << String (c->getPosition().getEnd().inSeconds(), 2) << "  ";
+                    e.getUndoManager().undoCurrentTransactionOnly();
+                    { Array<te::Clip*> gone; for (auto* c : t->getClips()) if (c->getName().startsWith ("dt")) gone.add (c); for (auto* c : gone) c->removeFromParent(); }
+                    tr.setLoopRange (keepLoop);
+                    ignoreUnused (ma, mb);
+                    check (ok, "Duplicate Time on every track: " + String (n) + " copies; " + got.trim());
+                }
+
                 // (307) mouse actions: the table's answers, then a real Option-drag on a clip set to "Copy and move"
                 // (the user's own table put back after)
                 if (t != nullptr)
@@ -10580,6 +10607,65 @@ public:
     }
 
     // Logic's "Cut Section" / "Insert Silence" between the locators (the loop range), on every track
+    // (309) a time range copied from every track (clips, automation), pasted later at the playhead
+    te::TimeRange copiedTime;
+
+    // the range [src] of every track (clips trimmed to it, automation points in it) put in again at `at`: room is made
+    // first (everything from `at` on moves right by the length), so nothing is written over. One undo step.
+    int pasteTimeRange (te::TimeRange src, te::TimePosition at, const String& undoName)
+    {
+        auto& e = project.getEdit();
+        auto& ts = e.tempoSequence;
+        const auto len = src.getLength();
+        if (len.inSeconds() < 0.01) return 0;
+        e.getUndoManager().beginNewTransaction (undoName);
+        // the automation of the source, read before anything moves
+        struct Auto { te::AutomatableParameter* p; float startV, endV; std::vector<std::pair<double, std::pair<float, float>>> pts; };
+        std::vector<Auto> autos;
+        for (auto* t : te::getAllTracks (e))
+            for (auto* p : t->getAllAutomatableParams())
+            {
+                auto& c = p->getCurve();
+                if (c.getNumPoints() == 0) continue;
+                Auto a { p, c.getValueAt (src.getStart(), p->getCurrentValue()), c.getValueAt (src.getEnd(), p->getCurrentValue()), {} };
+                for (auto& pt : c.getPointsInRegion (src))
+                    a.pts.push_back ({ te::toTime (pt.time, ts).inSeconds() - src.getStart().inSeconds(), { pt.value, pt.curve } });
+                autos.push_back (std::move (a));
+            }
+        te::insertSpaceIntoEdit (e, { at, len });
+        if (src.getStart() >= at) src = src + len;               // the source moved right with everything after `at`
+        const auto shift = at - src.getStart();
+        int copies = 0;
+        for (auto* ct : te::getClipTracks (e))
+        {
+            Array<te::Clip*> over;
+            for (auto* c : ct->getClips())
+                if (c->getPosition().time.overlaps (src)) over.add (c);
+            for (auto* c : over)
+            {
+                TrackHelpers::captureARAForCopy (*c);
+                auto copy = te::duplicateClip (*c);
+                TrackHelpers::clearARACapture (*c);
+                if (copy == nullptr) continue;
+                // trimmed to the range (the audio stays where it plays), then moved to the new place
+                if (copy->getPosition().getStart() < src.getStart()) copy->setStart (src.getStart(), true, false);
+                if (copy->getPosition().getEnd() > src.getEnd()) copy->setEnd (src.getEnd(), true);
+                copy->setStart (copy->getPosition().getStart() + shift, false, true);
+                ++copies;
+            }
+        }
+        for (auto& a : autos)
+        {
+            auto& c = a.p->getCurve();
+            auto* um = &e.getUndoManager();
+            c.addPoint (at, a.startV, 0.0f, um);
+            for (auto& [dt, vc] : a.pts) c.addPoint (at + te::TimeDuration::fromSeconds (dt), vc.first, vc.second, um);
+            c.addPoint (at + len - te::TimeDuration::fromSeconds (0.0005), a.endV, 0.0f, um);
+        }
+        arrange.repaintClips();
+        return copies;
+    }
+
     void sectionEdit (bool cut)
     {
         auto& e = project.getEdit();
@@ -10790,6 +10876,9 @@ public:
             case Cmd::forwardBar:     info.setInfo ("Forward One Bar", {}, "Transport", 0); info.addDefaultKeypress ('.', 0); break;
             case Cmd::prevMarker:     info.setInfo ("Go to Previous Marker", {}, "Transport", 0); info.addDefaultKeypress (',', alt); break;
             case Cmd::nextMarker:     info.setInfo ("Go to Next Marker", {}, "Transport", 0); info.addDefaultKeypress ('.', alt); break;
+            case Cmd::copyTime:       info.setInfo ("Copy Time Between Locators", "Every track's clips and automation between the locators, for Paste Time", "Edit", 0); break;
+            case Cmd::pasteTime:      info.setInfo ("Paste Time at Playhead", "Puts the copied time in at the playhead on every track; what was after it moves right", "Edit", 0); break;
+            case Cmd::duplicateTime:  info.setInfo ("Duplicate Time Between Locators", "Every track's clips and automation between the locators again right after them; the rest moves right", "Edit", 0); break;
             case Cmd::cutSection:     info.setInfo ("Cut Section Between Locators", "Removes the loop range from every track (markers and later clips move left)", "Edit", 0);
                                       info.addDefaultKeypress ('x', cmdK | ctrlX); break;
             case Cmd::insertSilence:  info.setInfo ("Insert Silence Between Locators", "Pushes everything from the loop start to the right by the loop length", "Edit", 0);
@@ -10995,6 +11084,29 @@ public:
             case Cmd::prevMarker:       goToMarker (-1); break;
             case Cmd::nextMarker:       goToMarker (1); break;
             case Cmd::cutSection:       sectionEdit (true); break;
+            case Cmd::copyTime:
+            {
+                auto r = project.getEdit().getTransport().getLoopRange();
+                if (r.getLength().inSeconds() < 0.01) { setStatus ("Set the locators first (the loop range)"); break; }
+                copiedTime = r;
+                setStatus ("Copied " + String (r.getLength().inSeconds(), 2) + " s of every track (Paste Time puts it in at the playhead)");
+                break;
+            }
+            case Cmd::pasteTime:
+            {
+                if (copiedTime.getLength().inSeconds() < 0.01) { setStatus ("Copy Time first (the range between the locators)"); break; }
+                auto n = pasteTimeRange (copiedTime, project.getEdit().getTransport().getPosition(), "Paste Time");
+                setStatus ("Pasted " + String (copiedTime.getLength().inSeconds(), 2) + " s at the playhead (" + String (n) + " clips); what was after it moved right");
+                break;
+            }
+            case Cmd::duplicateTime:
+            {
+                auto r = project.getEdit().getTransport().getLoopRange();
+                if (r.getLength().inSeconds() < 0.01) { setStatus ("Set the locators first (the loop range)"); break; }
+                auto n = pasteTimeRange (r, r.getEnd(), "Duplicate Time");
+                setStatus ("Duplicated " + String (r.getLength().inSeconds(), 2) + " s of every track after itself (" + String (n) + " clips)");
+                break;
+            }
             case Cmd::insertSilence:    sectionEdit (false); break;
             case Cmd::toggleLoop:       toggleCycle(); break;
             case Cmd::waveZoomIn:       arrange.view.setWaveScale (arrange.view.waveScale * 1.41421f); arrange.repaintClips(); break;
@@ -11615,7 +11727,7 @@ public:
                #endif
                 break;
             }
-            case 1: add (Cmd::undo); add (Cmd::redo); add (Cmd::undoHistory); m.addSeparator(); add (Cmd::cut); add (Cmd::copy); add (Cmd::paste); m.addSeparator(); add (Cmd::selectAll); add (Cmd::selectFollowing); add (Cmd::loopToMarquee); add (Cmd::cycleToSelection); add (Cmd::cutSection); add (Cmd::insertSilence); add (Cmd::split); add (Cmd::duplicate); add (Cmd::deleteItems); m.addSeparator(); add (Cmd::toggleMonoStereo);
+            case 1: add (Cmd::undo); add (Cmd::redo); add (Cmd::undoHistory); m.addSeparator(); add (Cmd::cut); add (Cmd::copy); add (Cmd::paste); m.addSeparator(); add (Cmd::selectAll); add (Cmd::selectFollowing); add (Cmd::loopToMarquee); add (Cmd::cycleToSelection); add (Cmd::cutSection); add (Cmd::insertSilence); add (Cmd::copyTime); add (Cmd::pasteTime); add (Cmd::duplicateTime); add (Cmd::split); add (Cmd::duplicate); add (Cmd::deleteItems); m.addSeparator(); add (Cmd::toggleMonoStereo);
                     {
                         PopupMenu rp;
                         auto cur = rippleMode();
