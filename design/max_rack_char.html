@@ -21,6 +21,7 @@ function face(bg, draw) {
     <linearGradient id="tl${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".09"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient></defs>
     <rect width="214" height="570" filter="url(#n${gid})" opacity=".35" style="mix-blend-mode:overlay"/><rect width="214" height="570" fill="url(#tl${gid})"/>`;
   draw(S);
+  mMark(S, 107, 21, 22);
   // a faint vignette and a few worn spots (the panel is an object, not a flat colour)
   S.h += `<defs><radialGradient id="vg${gid}" cx=".5" cy=".45" r=".75"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></radialGradient></defs><rect width="214" height="570" fill="url(#vg${gid})"/>`;
   for (let k = 0; k < 7; ++k) { const wx = 20 + ((gid * 53 + k * 71) % 174), wy = 30 + ((gid * 97 + k * 131) % 510); S.h += `<ellipse cx="${wx}" cy="${wy}" rx="${6 + k % 3 * 4}" ry="${1 + k % 2}" fill="#fff" opacity=".03" transform="rotate(${(k * 41) % 180} ${wx} ${wy})"/>`; }
@@ -30,6 +31,14 @@ function face(bg, draw) {
     S.h += `<circle cx="${x}" cy="${y}" r="5" fill="#9a9da3" stroke="#2a2b2e" stroke-width=".8"/><circle cx="${x - 1}" cy="${y - 1}" r="3.4" fill="#c9ccd1"/>
       <line x1="${x - 3 * Math.cos(a)}" y1="${y - 3 * Math.sin(a)}" x2="${x + 3 * Math.cos(a)}" y2="${y + 3 * Math.sin(a)}" stroke="#4a4c50" stroke-width="1.1"/><line x1="${x + 3 * Math.sin(a)}" y1="${y - 3 * Math.cos(a)}" x2="${x - 3 * Math.sin(a)}" y2="${y + 3 * Math.cos(a)}" stroke="#4a4c50" stroke-width="1.1"/>`; });
   svg.innerHTML = S.h; document.getElementById('row').appendChild(f);
+}
+function mMark(S, cx, cy, sz, warm) {
+  const id = ++ID, hs = sz / 2;
+  S.h += `<defs><linearGradient id="mm${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${warm ? '#e6c77a' : '#d9dce1'}"/><stop offset=".5" stop-color="${warm ? '#b58f3c' : '#8e9298'}"/><stop offset="1" stop-color="${warm ? '#e0bd68' : '#c3c6cc'}"/></linearGradient></defs>
+    <rect x="${cx - hs}" y="${cy - hs}" width="${sz}" height="${sz}" rx="${sz * .22}" fill="url(#mm${id})" stroke="#141414" stroke-width=".8"/>
+    <rect x="${cx - hs + 1.5}" y="${cy - hs + 1.5}" width="${sz - 3}" height="${sz - 3}" rx="${sz * .17}" fill="none" stroke="#000" stroke-opacity=".35" stroke-width=".7"/>
+    <text x="${cx}" y="${cy + sz * .29}" text-anchor="middle" font-family="Inter Display" font-weight="900" font-size="${sz * .78}" fill="#1b1c1e" fill-opacity=".85">M</text>
+    <text x="${cx - .5}" y="${cy + sz * .29 - .6}" text-anchor="middle" font-family="Inter Display" font-weight="900" font-size="${sz * .78}" fill="#fff" fill-opacity=".18">M</text>`;
 }
 const T = (S, x, y, t, size = 8, col = '#d8dade', w = 600, anchor = 'middle', ls = .6) => S.h += `<text x="${x}" y="${y}" text-anchor="${anchor}" font-family="Inter" font-size="${size}" font-weight="${w}" fill="${col}" letter-spacing="${ls}">${t}</text>`;
 // a knob in our rendering: style 'black' (dark cap, white pointer, skirt), 'white' (pearl skirted, numbers on the skirt),
@@ -103,7 +112,7 @@ function vu(S, x, y, w, h, val, mark = 'VU') {
   const px = x + .48 * w, py = y + h - 2, an = (-64 + 110 * val) * Math.PI / 180, L = h * .8;
   S.h += `<line x1="${px}" y1="${py}" x2="${px + L * Math.sin(an)}" y2="${py - L * Math.cos(an)}" stroke="#141010" stroke-width="1.1"/>
     <path d="M ${px - 10} ${y + h} A 10 7 0 0 1 ${px + 10} ${y + h} Z" fill="#2b2620"/><path d="M ${px - 7} ${y + h} A 7 4.5 0 0 1 ${px + 7} ${y + h} Z" fill="#cfc4ad"/>`;
-  T(S, x + w - 13, y + h - 6, mark, .075 * w, ink, 800);
+  mMark(S, x + .48 * w, y + .66 * h, .12 * w, true);
   // the glass glint and the zero-adjust screw under the meter
   S.h += `<path d="M ${x + 4} ${y + 4} L ${x + w * .55} ${y + 4} L ${x + w * .35} ${y + h * .55} L ${x + 4} ${y + h * .55} Z" fill="#fff" opacity=".12"/>
     <circle cx="${px}" cy="${y + h + 12}" r="3.4" fill="#8f9297" stroke="#222" stroke-width=".6"/><line x1="${px - 2.4}" y1="${y + h + 12}" x2="${px + 2.4}" y2="${y + h + 12}" stroke="#333" stroke-width="1"/>`;
@@ -137,7 +146,7 @@ face('linear-gradient(#242523, #1c1d1c)', S => {
   S.h += `<rect x="7" y="7" width="200" height="556" rx="7" fill="none" stroke="#9a9ca1" stroke-width=".9" opacity=".7"/>`;   // the original's inner frame
   // knob sizes and places 1:1 from the original (measured on the Lab's default-chain picture, the user 2026-11-12 10:28):
   //   freq knobs r 20 at x 51, gain / Q knobs r 21 at x 157, the filter knob r 20
-  const div = d => S.h += `<path d="${d}" stroke="#4a4c52" stroke-width="1" fill="none"/>`;
+  const div = d => S.h += `<path d="${d}" stroke="#a6a8ad" stroke-width="1.2" fill="none" opacity=".8"/>`;
   div('M 6 139 C 70 139, 92 99, 150 99 L 208 99');                 // HF | HMF
   div('M 6 216 C 60 216, 96 254, 150 254 L 208 254');              // the FG-S box, top
   div('M 6 294 C 60 294, 96 254, 150 254');                        // the FG-S box, bottom
@@ -209,7 +218,10 @@ face('linear-gradient(#2b2c2a, #222321)', S => {
 //   on a 0 .. 40 scale, a speaker grille at the bottom
 face('linear-gradient(#72856f, #57695b)', S => {
   S.h += `<rect x="36" y="46" width="143" height="110" rx="8" fill="#1a1b1d"/>`; vu(S, 47, 56, 121, 70, .02); S.h += `<rect x="96" y="134" width="22" height="22" rx="2" fill="#0f1011"/><circle cx="107" cy="146" r="3" fill="#6b6e74"/>`;
-  T(S, 107, 208, 'Revival', 24, '#e9eee9', 400, 'middle', 0).replace; S.h = S.h.replace(/>Revival</, ' font-style="italic">Revival<');
+  // the name in a script like the original's (TeX Gyre Chorus, GUST Font License - free), silver with a dark edge and our own swash
+  S.h += `<text x="104" y="216" text-anchor="middle" font-family="TeX Gyre Chorus" font-size="46" fill="#232825" stroke="#232825" stroke-width="3.4" stroke-linejoin="round" opacity=".8" transform="translate(1 1.5)">Revival</text>
+    <text x="104" y="216" text-anchor="middle" font-family="TeX Gyre Chorus" font-size="46" fill="#eef1ee" stroke="#eef1ee" stroke-width="1.1" stroke-linejoin="round">Revival</text>
+    <path d="M 52 222 C 90 216, 130 216, 166 207" stroke="#232825" stroke-width="3.6" fill="none" stroke-linecap="round" opacity=".8"/><path d="M 52 222 C 90 216, 130 216, 166 207" stroke="#eef1ee" stroke-width="1.8" fill="none" stroke-linecap="round"/>`;
   [['SHIMMER', 288], ['THICKNESS', 436]].forEach(([n, y]) => { knob(S, 108, y, 36, .2, 'black', null, { n: 20, major: 2, col: '#eef2ee', labels: [['0', 0], ['4', .1], ['8', .2], ['12', .3], ['16', .4], ['20', .5], ['24', .6], ['28', .7], ['32', .8], ['36', .9], ['40', 1]], lr: 24, ls: 7.6, noTicks: 1 }); T(S, 107, y + 60, n, 9, '#eef2ee', 700, 'middle', 1.5);
     // the original's segmented ring between the knob and its numbers (measured radii ~41 .. 49), drawn as two thin circles and 21 spokes
     const R1 = 41, R2 = 49, arc = R => { const a0 = -135 * Math.PI / 180, a1 = 135 * Math.PI / 180; return `<path d="M ${108 + R * Math.sin(a0)} ${y - R * Math.cos(a0)} A ${R} ${R} 0 1 1 ${108 + R * Math.sin(a1)} ${y - R * Math.cos(a1)}" fill="none" stroke="#eef2ee" stroke-width=".9" opacity=".85"/>`; };
