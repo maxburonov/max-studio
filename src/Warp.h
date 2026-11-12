@@ -555,14 +555,36 @@ namespace StretchMarkers
     // a marker that does not stretch anything (its place = its sound) and has no moved neighbour is not needed:
     // Word Stretch's helper anchors go away again unless they hold a moved word in place
     inline bool isMoved (const te::WarpMarker& m) { return std::abs (m.warpTime.inSeconds() - m.sourceTime.inSeconds()) > 0.001; }
+
+    // (user 2026-11-13 02:14) markers the user put down on purpose (Shift + click in Word Stretch) stay even when they
+    // stretch nothing yet: their places in the file (source seconds) are kept on the clip ("maxPinnedWarp")
+    inline Array<double> pins (te::WaveAudioClip& w)
+    {
+        Array<double> v;
+        for (auto& t : StringArray::fromTokens (w.state.getProperty ("maxPinnedWarp").toString(), ";", {})) if (t.isNotEmpty()) v.add (t.getDoubleValue());
+        return v;
+    }
+    inline void setPins (te::WaveAudioClip& w, const Array<double>& v)
+    {
+        StringArray s; for (auto x : v) s.add (String (x, 6));
+        if (s.isEmpty()) w.state.removeProperty ("maxPinnedWarp", &w.edit.getUndoManager());
+        else w.state.setProperty ("maxPinnedWarp", s.joinIntoString (";"), &w.edit.getUndoManager());
+    }
+    inline bool isPinned (te::WaveAudioClip& w, double src) { for (auto x : pins (w)) if (std::abs (x - src) < 0.0005) return true; return false; }
+    inline void pin (te::WaveAudioClip& w, double src) { auto v = pins (w); if (! isPinned (w, src)) { v.add (src); setPins (w, v); } }
+    inline void unpin (te::WaveAudioClip& w, double src) { auto v = pins (w); for (int i = v.size(); --i >= 0;) if (std::abs (v[i] - src) < 0.0005) v.remove (i); setPins (w, v); }
+
     inline int removeUnneeded (te::WaveAudioClip& w)
     {
         auto& wtm = w.getWarpTimeManager();
         int removed = 0;
+        const auto pinned = pins (w);
+        auto pinnedAt = [&] (const te::WarpMarker& m) { for (auto x : pinned) if (std::abs (x - m.sourceTime.inSeconds()) < 0.0005) return true; return false; };
         for (int i = wtm.getMarkers().size() - 2; i >= 1; --i)
         {
             auto& ms = wtm.getMarkers();
             if (i >= ms.size() - 1) continue;
+            if (pinnedAt (*ms[i])) continue;
             if (! isMoved (*ms[i]) && ! isMoved (*ms[i - 1]) && ! isMoved (*ms[i + 1])) { wtm.removeMarker (i); ++removed; }
         }
         return removed;

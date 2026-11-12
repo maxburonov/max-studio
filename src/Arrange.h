@@ -2321,6 +2321,16 @@ public:
             altCutPending = true;
             slipping = true;
             project.getEdit().getUndoManager().beginNewTransaction ("Slip");
+            // (user 2026-11-13 02:14) MIDI slips by its notes (drawn and played from the clip's start), both ways;
+            // their places at the press, moved live without undo steps, the final move made undoable on release
+            slipNotes.clear();
+            auto keepNotes = [this] (te::Clip* c)
+            {
+                if (auto mc = dynamic_cast<te::MidiClip*> (c))
+                    for (auto n : mc->getSequence().getNotes()) slipNotes.push_back ({ n, n->getStartBeat().inBeats(), n->getLengthBeats().inBeats() });
+            };
+            keepNotes (clip.get());
+            for (auto& g : group) keepNotes (g.first.get());
             getParentComponent()->repaint();
             return;
         }
@@ -2506,13 +2516,16 @@ public:
             {
                 if (altCutPending && e.getDistanceFromDragStart() < 3) return;
                 altCutPending = false;
-                auto off = jmax (0.0, startPos.getOffset().inSeconds() - delta);
-                clip->setOffset (te::TimeDuration::fromSeconds (off));
-                // (user 2026-11-12 23:49) every selected clip slips along (each stops at its own audio's start)
+                // audio: the offset (stops at the file's start); MIDI: the notes (see the press)
+                if (dynamic_cast<te::MidiClip*> (clip.get()) == nullptr)
+                    clip->setOffset (te::TimeDuration::fromSeconds (jmax (0.0, startPos.getOffset().inSeconds() - delta)));
+                // (user 2026-11-12 23:49) every selected clip slips along (each audio stops at its own file's start)
                 for (auto& [c, pos] : group)
-                    if (c != nullptr) c->setOffset (te::TimeDuration::fromSeconds (jmax (0.0, pos.getOffset().inSeconds() - delta)));
-                if (! group.empty() && getParentComponent() != nullptr) getParentComponent()->repaint();
-                repaint();          // the waveform follows the mouse live (no wait for the async update)
+                    if (c != nullptr && dynamic_cast<te::MidiClip*> (c.get()) == nullptr)
+                        c->setOffset (te::TimeDuration::fromSeconds (jmax (0.0, pos.getOffset().inSeconds() - delta)));
+                slipBeats = slipDeltaBeats (delta);
+                for (auto& sn : slipNotes) sn.note->setStartAndLength (te::BeatPosition::fromBeats (sn.start + slipBeats), te::BeatDuration::fromBeats (sn.length), nullptr);
+                repaintSlipped();   // every slipped clip's waveform / notes follow the mouse at once
                 break;
             }
             case Mode::none: case Mode::envelope: break;
@@ -2647,6 +2660,13 @@ public:
                 if (same || (! warpWasOn && now.size() <= 2)) project.getEdit().getUndoManager().undoCurrentTransactionOnly();
             }
         flexCreated = false;
+        if (mode == Mode::slip && ! altCutPending && ! slipNotes.empty() && std::abs (slipBeats) > 1.0e-9)
+        {
+            auto& um = project.getEdit().getUndoManager();
+            for (auto& sn : slipNotes) sn.note->setStartAndLength (te::BeatPosition::fromBeats (sn.start), te::BeatDuration::fromBeats (sn.length), nullptr);
+            for (auto& sn : slipNotes) sn.note->setStartAndLength (te::BeatPosition::fromBeats (sn.start + slipBeats), te::BeatDuration::fromBeats (sn.length), &um);
+        }
+        slipNotes.clear(); slipBeats = 0.0;
         if (mode == Mode::slip && altCutPending) altCut (e.getMouseDownX());
         altCutPending = false;
         if (mode == Mode::select && e.getDistanceFromDragStart() < 4 && view.hasMarquee())
@@ -2742,6 +2762,27 @@ private:
     // the clip's markers before a Flex click / marker drag: a click that changes nothing leaves no Undo step
     std::vector<std::pair<double, double>> warpBefore;
     bool warpWasOn = false;
+    struct SlipNote { te::MidiNote* note; double start, length; };
+    std::vector<SlipNote> slipNotes;
+    double slipBeats = 0.0;
+    // a slip's distance in beats at the clip's start (the grid as set, Shift free - as the drag's own delta)
+    double slipDeltaBeats (double deltaSec) const
+    {
+        auto& ts = project.getEdit().tempoSequence;
+        const auto t0 = startPos.getStart();
+        return ts.toBeats (t0 + te::TimeDuration::fromSeconds (deltaSec)).inBeats() - ts.toBeats (t0).inBeats();
+    }
+    // the views of this clip and of every clip slipping with it, repainted now (not on the next async update)
+    void repaintSlipped()
+    {
+        repaint();
+        auto* lanes = getParentComponent() != nullptr ? getParentComponent()->getParentComponent() : nullptr;
+        if (lanes == nullptr || group.empty()) return;
+        for (auto* lane : lanes->getChildren())
+            for (auto* ch : lane->getChildren())
+                if (auto* cv = dynamic_cast<ClipView*> (ch); cv != nullptr && cv != this)
+                    for (auto& g : group) if (g.first.get() == &cv->getClip()) { cv->repaint(); break; }
+    }
     std::vector<std::pair<double, double>> warpSnapshot (te::WaveAudioClip& w)
     {
         std::vector<std::pair<double, double>> v;
@@ -2814,6 +2855,7 @@ private:
             const int idx = StretchMarkers::insertAt (*w, xToContent (*w, e.position.x));
             auto& wtm0 = w->getWarpTimeManager();
             if (idx <= 0 || idx >= wtm0.getMarkers().size() - 1) return false;
+            StretchMarkers::pin (*w, wtm0.getMarkers()[idx]->sourceTime.inSeconds());   // kept, though it stretches nothing yet
             warpDrag = idx; mode = Mode::warp; flexCreated = false; flexHoverX = -1.0f;
             warpDragStart = markerTimelineSec (idx);
             repaint();
@@ -2927,6 +2969,8 @@ private:
         if (auto w = dynamic_cast<te::WaveAudioClip*> (clip.get()))
         {
             project.getEdit().getUndoManager().beginNewTransaction ("Remove warp marker");
+            if (isPositiveAndBelow (idx, w->getWarpTimeManager().getMarkers().size()))
+                StretchMarkers::unpin (*w, w->getWarpTimeManager().getMarkers()[idx]->sourceTime.inSeconds());
             w->getWarpTimeManager().removeMarker (idx);
             StretchMarkers::removeUnneeded (*w);        // its helper anchors go too
             repaint();
@@ -3651,7 +3695,7 @@ private:
                     });
                 wm.addItem ("Clear warp markers", wac->getWarpTime(), false, [this, w]
                 {
-                    w->getWarpTimeManager().removeAllMarkers(); w->setWarpTime (false); repaint();
+                    w->getWarpTimeManager().removeAllMarkers(); w->setWarpTime (false); StretchMarkers::setPins (*w, {}); repaint();
                 });
                 wm.addSeparator();
                 wm.addItem ("Set project tempo from this clip", info.bpm > 0, false, [this, info]
