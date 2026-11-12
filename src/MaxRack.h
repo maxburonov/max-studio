@@ -491,7 +491,32 @@ public:
             return it.stops.empty() ? 0.0f : it.stops[0].angle;
         }
         const double v = plugin.knobOf (i, *c);
+        if (! it.stops.empty()) return angleOfValue (it, v);   // a printed scale that is not even (frequency knobs)
         return it.a0 + (it.a1 - it.a0) * (float) jlimit (0.0, 1.0, (v - c->lo) / jmax (1e-9, c->hi - c->lo));
+    }
+    // a numeric knob with a value -> angle map (its printed scale): piecewise between the printed values
+    static float angleOfValue (const MaxRackFaces::Item& it, double v)
+    {
+        const auto& st = it.stops; const double v0 = std::atof (st.front().word);
+        if (v <= v0) return st.front().angle;
+        for (size_t k = 1; k < st.size(); ++k)
+        {
+            const double a = std::atof (st[k - 1].word), b = std::atof (st[k].word);
+            if (v <= b) return st[k - 1].angle + (st[k].angle - st[k - 1].angle) * (float) ((v - a) / jmax (1e-9, b - a));
+        }
+        return st.back().angle;
+    }
+    static double valueOfAngle (const MaxRackFaces::Item& it, float ang)
+    {
+        const auto& st = it.stops;
+        if (ang <= st.front().angle) return std::atof (st.front().word);
+        for (size_t k = 1; k < st.size(); ++k)
+            if (ang <= st[k].angle)
+            {
+                const double a = std::atof (st[k - 1].word), b = std::atof (st[k].word);
+                return a + (b - a) * (ang - st[k - 1].angle) / jmax (1e-6f, st[k].angle - st[k - 1].angle);
+            }
+        return std::atof (st.back().word);
     }
     void paintMeasuredFace (Graphics& g, int i, const MaxRackFaces::Face& fc, Rectangle<float>)
     {
@@ -604,6 +629,7 @@ public:
                     for (size_t k = 0; k < it.stops.size(); ++k) if (w == it.stops[k].word) idx = (int) k;
                     knobDrag = { i, *c, (double) idx, pw.y, true }; selDrag = &it;
                 }
+                else if (! it.stops.empty()) { knobDrag = { i, *c, (double) angleOfValue (it, plugin.knobOf (i, *c)), pw.y, true }; selDrag = nullptr; angDrag = &it; }
                 else { knobDrag = { i, *c, plugin.knobOf (i, *c), pw.y, true }; selDrag = nullptr; }
                 return true;
             }
@@ -766,7 +792,7 @@ public:
     void mouseExit (const MouseEvent&) override   { mousePos = { -100, -100 }; repaint(); }
     void mouseDown (const MouseEvent& e) override
     {
-        const auto p = e.position; mousePos = p; dragMod = nullptr; dragging = false; knobDrag = {};
+        const auto p = e.position; mousePos = p; dragMod = nullptr; dragging = false; knobDrag = {}; angDrag = nullptr; selDrag = nullptr;
         auto& um = plugin.edit.getUndoManager();
         if (undoR.contains (p)) { um.undo(); return; }
         if (redoR.contains (p)) { um.redo(); return; }
@@ -816,6 +842,12 @@ public:
             if (to != selectorIndex (knobDrag.slot, *selDrag)) stepSelector (knobDrag.slot, *selDrag, to);
             return;
         }
+        if (knobDrag.on && angDrag != nullptr)
+        {
+            const float a = jlimit (angDrag->stops.front().angle, angDrag->stops.back().angle,
+                                    (float) knobDrag.start + (knobDrag.startY - e.position.y) * (e.mods.isShiftDown() ? 0.27f : 1.35f));
+            plugin.setKnob (knobDrag.slot, knobDrag.c, valueOfAngle (*angDrag, a)); repaint(); return;
+        }
         if (knobDrag.on)
         {
             const auto& c = knobDrag.c;
@@ -833,7 +865,7 @@ public:
             else for (int i = first; i < first + 5; ++i) if (slotRect (i).contains (e.position)) target = i;
             if (target >= 0) { plugin.setModule (target, dragMod->id); selected = target; }
         }
-        dragMod = nullptr; dragging = false; ogDrag = -1; knobDrag = {}; selDrag = nullptr; repaint();
+        dragMod = nullptr; dragging = false; ogDrag = -1; knobDrag = {}; selDrag = nullptr; angDrag = nullptr; repaint();
     }
     void mouseDoubleClick (const MouseEvent& e) override
     {
@@ -859,6 +891,8 @@ public:
                 const auto c = ctlOf (i, fk->control); MaxWheel::step (plugin.edit.getUndoManager(), this, "Rack " + MaxRackInfo::label (c->name));
                 const float dy = w.deltaY != 0 ? w.deltaY : -w.deltaX;
                 if (fk->kind == MaxRackFaces::Kind::selector) { if (std::abs (dy) > 0.01f) stepSelector (i, *fk, selectorIndex (i, *fk) + (dy > 0 ? 1 : -1)); }
+                else if (! fk->stops.empty())
+                    plugin.setKnob (i, *c, valueOfAngle (*fk, jlimit (fk->stops.front().angle, fk->stops.back().angle, angleOfValue (*fk, plugin.knobOf (i, *c)) + dy * (e.mods.isShiftDown() ? 3.0f : 14.0f))));
                 else plugin.setKnob (i, *c, plugin.knobOf (i, *c) + dy * (c->hi - c->lo) * (e.mods.isShiftDown() ? 0.01 : 0.05));
                 repaint(); return;
             }
@@ -879,7 +913,7 @@ private:
     const MaxRackInfo::Mod* dragMod = nullptr; bool dragging = false;
     struct KnobDrag { int slot = -1; maxdsp::RackModule::Control c; double start = 0; float startY = 0; bool on = false; } knobDrag;
     float inShown = 0, outShown = 0, grShown[MaxRackPlugin::numSlots] {}, levelShown[MaxRackPlugin::numSlots] {};
-    const MaxRackFaces::Item* selDrag = nullptr;
+    const MaxRackFaces::Item* selDrag = nullptr; const MaxRackFaces::Item* angDrag = nullptr;
     const Rectangle<float> chainR { 222, 9, 250, 34 }, undoR { 482, 10, 32, 32 }, redoR { 518, 10, 32, 32 }, aR { 566, 10, 32, 32 }, bR { 602, 10, 32, 32 },
                            clearR { 638, 10, 32, 32 }, powerR { 1136, 14, 50, 24 }, side { 10, 60, 202, 798 };
     Rectangle<float> pwrR (int i) const    { return headR (i).withWidth (22).withSizeKeepingCentre (22, 22); }

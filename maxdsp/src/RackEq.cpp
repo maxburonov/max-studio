@@ -48,6 +48,7 @@ namespace maxdsp
         lo = hi - 1; w = (v - pts[(size_t) lo].value) / (pts[(size_t) hi].value - pts[(size_t) lo].value);
     }
     void RackEqBand::reset() { for (auto& p : pts) p.chain.reset(); }
+    void RackEqBand::setShape (double fScale, double qScale) { for (auto& p : pts) p.chain.reshape (fScale, qScale); }
     float RackEqBand::process (float x, int ch)
     {
         if (pts.empty()) return x;

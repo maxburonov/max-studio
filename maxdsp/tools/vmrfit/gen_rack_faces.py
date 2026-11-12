@@ -19,9 +19,18 @@ KNOBS = {
     'VCC_Channel': [('Input', -135, 135, None), ('Output', -135, 135, None),
                     ('Console', 0, 0, [('Brit_4k_E', -130.7), ('Brit_4k_G', -92.6), ('US_A', -48.5), ('Brit_N', 53), ('Y', 93), ('RC-Tube', 127.5)]),
                     ('Drive', -135, 135, None), None],
-    'FG-S': [None, ('HF_Gain', -135, 135, None), None, ('HMF_Gain', -135, 135, None), None, ('LMF_Gain', -135, 135, None), None, ('LF_Gain', -135, 135, None),
-             None, None, ('HPF', 0, 0, [(w, ang(f)) for w, f in HPF])],
-    'FG-N': [None, None, ('Bell_1_Gain', -135, 135, None), None, ('Bell_2_Gain', -135, 135, None), None, None, None, ('Line_Gain', -135, 135, None)],
+    'FG-S': [('HF_Frequency', 0, 0, [('1500', ang(0)), ('2000', ang(.14)), ('5000', ang(.38)), ('10000', ang(.62)), ('14000', ang(.86)), ('16000', ang(1))]),
+             ('HF_Gain', -135, 135, None),
+             ('HMF_Frequency', 0, 0, [('600', ang(0)), ('800', ang(.14)), ('1500', ang(.38)), ('4500', ang(.62)), ('6000', ang(.86)), ('7000', ang(1))]),
+             ('HMF_Gain', -135, 135, None),
+             ('LMF_Frequency', 0, 0, [('200', ang(0)), ('300', ang(.14)), ('800', ang(.38)), ('1500', ang(.62)), ('2000', ang(.86)), ('2500', ang(1))]),
+             ('LMF_Gain', -135, 135, None), None, ('LF_Gain', -135, 135, None),
+             ('HMF_Q', -135, 135, None), ('LMF_Q', -135, 135, None), ('HPF', 0, 0, [(w, ang(f)) for w, f in HPF])],
+    'FG-N': [('High_Shelf_Gain', -135, 135, None),
+             ('Bell_1_Frequency', 0, 0, [('360', ang(0)), ('700', ang(.25)), ('1600', ang(.5)), ('3200', ang(.75)), ('7200', ang(1))]), ('Bell_1_Gain', -135, 135, None),
+             ('Bell_2_Frequency', 0, 0, [('360', ang(0)), ('700', ang(.25)), ('1600', ang(.5)), ('3200', ang(.75)), ('7200', ang(1))]), ('Bell_2_Gain', -135, 135, None),
+             ('Low_Shelf_Frequency', 0, 0, [('35', ang(0)), ('60', ang(.3)), ('110', ang(.7)), ('220', ang(1))]), ('Low_Shelf_Gain', -135, 135, None),
+             None, ('Line_Gain', -135, 135, None)],
     # the dial plate reads 0 .. 10 over 300 deg; the control runs 0 .. 10.5
     'FG-Stress': [('Input', -150, 165, None), ('Attack', -150, 165, None), ('Release', -150, 165, None), ('Output', -150, 165, None), ('Mix', -135, 135, None)],
     'Revival': [('Shimmer', -135, 135, None), ('Thickness', -135, 135, None)],
@@ -48,7 +57,8 @@ for fi, mid in enumerate(ids):
             else:
                 c, a0, a1, stops = m
                 st = '{ ' + ', '.join(f'{{ "{w}", {a:.2f}f }}' for w, a in stops) + ' }' if stops else '{}'
-                rows.append(f'{{ {"Kind::selector" if stops else "Kind::knob"}, {s["x"]}f, {s["y"]}f, {s["r"]}f, {STYLE[s["style"]]}, 0x{col:08x}u, "{c}", {a0}f, {a1}f, {st} }}')
+                sel = stops and not all(re.match(r'^[0-9.]+$', w) for w, _ in stops) or c in ('HPF', 'Console')
+                rows.append(f'{{ {"Kind::selector" if sel else "Kind::knob"}, {s["x"]}f, {s["y"]}f, {s["r"]}f, {STYLE[s["style"]]}, 0x{col:08x}u, "{c}", {a0}f, {a1}f, {st} }}')
         elif k == 'vu':
             rows.append(f'{{ Kind::vu, {s["x"]}f, {s["y"]}f, 0, 0, 0, "", 0, 0, {{}}, "", {s["w"]}f, {s["h"]}f, 0, 0, 0, 0, {s["px"]}f, {s["py"]}f, {s["L"]}f }}')
         elif k == 'grleds':

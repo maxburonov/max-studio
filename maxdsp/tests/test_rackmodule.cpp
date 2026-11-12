@@ -99,3 +99,26 @@ TEST_CASE ("Each module lists its controls with a sound, and every listed contro
         bool fin = true; for (float v : l) fin = fin && std::isfinite (v); CHECK (fin);
     }
 }
+
+// (306, Lab 1.6) a band's frequency knob moves the measured band: FG-S HMF at +12 dB, the boost follows the knob
+TEST_CASE ("rack module: FG-S HMF frequency moves the band", "[rackmodule][shape]")
+{
+    auto level = [] (maxdsp::RackModule& m, double hz)
+    {
+        m.reset(); const int N = 48000; std::vector<float> l (N), r (N);
+        for (int i = 0; i < N; ++i) l[i] = r[i] = 0.1f * (float) std::sin (2 * 3.141592653589793 * hz * i / 48000.0);
+        float* p[2] = { l.data(), r.data() }; m.process (p, 2, N);
+        double e = 0; for (int i = N / 2; i < N; ++i) e += (double) l[i] * l[i];
+        return 10 * std::log10 (e / (N / 2)) - 10 * std::log10 (0.005);
+    };
+    maxdsp::RackModule m; REQUIRE (m.create ("FG-S", 48000.0));
+    m.setKnob ("HMF_Gain", 12.0);
+    const double atDefault = level (m, 2300.0), lowDefault = level (m, 800.0);
+    m.setKnob ("HMF_Frequency", 600.0);
+    const double atMoved = level (m, 2300.0), lowMoved = level (m, 800.0);
+    INFO ("2.3 kHz " << atDefault << " -> " << atMoved << " dB, 800 Hz " << lowDefault << " -> " << lowMoved << " dB");
+    CHECK (lowMoved > lowDefault + 4.0);   // the boost came down to ~800 Hz
+    CHECK (atMoved < atDefault - 4.0);
+    bool found = false; for (auto& c : maxdsp::RackModule::controlsOf ("FG-S")) found |= c.name == "HMF_Frequency";
+    CHECK (found);
+}

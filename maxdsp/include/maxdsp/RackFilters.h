@@ -17,6 +17,9 @@ namespace maxdsp
         double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
         // the same analog section, bilinear-transformed at fsTo instead of fsFrom
         Sos atRate (double fsFrom, double fsTo) const;
+        // (306) the same section moved in frequency and Q: analog s -> s / freqScale, the s^1 terms / qScale (a bell's
+        // or shelf's centre moves by freqScale, its Q is multiplied by qScale), then bilinear at fsTo
+        Sos warped (double fsFrom, double fsTo, double freqScale, double qScale) const;
         // complex response at hz (for the tests and the displays)
         void response (double hz, double fs, double& re, double& im) const;
     };
@@ -25,12 +28,14 @@ namespace maxdsp
     {
     public:
         void set (const std::vector<Sos>& sections48k, double gain, double sampleRate);
+        // (306) the measured sections moved in frequency / Q (no allocation: the audio thread may call it)
+        void reshape (double freqScale, double qScale);
         void reset();
         float process (float x, int ch);
         double magnitudeDb (double hz) const;
         void response (double hz, double& re, double& im) const;
     private:
-        std::vector<Sos> s; double g = 1.0, fs = 48000.0;
+        std::vector<Sos> s, orig; double g = 1.0, fs = 48000.0;
         std::vector<std::array<double, 4>> z;   // per section: z1, z2 for 2 channels
     };
 

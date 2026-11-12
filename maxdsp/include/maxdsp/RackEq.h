@@ -9,8 +9,14 @@ namespace maxdsp
 {
     struct RackEqBandData { const char* setting; int numSos; Sos sos[3]; double testDb[6]; };
     struct RackEqModuleData { const char* name; double g0; int numPar; Sos par[3]; double testDb[6]; const RackEqBandData* bands; int numBands; };
+    // (306, Lab 1.6) a band's frequency or Q knob: the knob's measured steps (Hz / Q) and what the band's fitted biquad
+    // had there (centre Hz / Q, tools/vmrfit/paramfit.py); the band's measured gain sections are moved by the ratio to
+    // the knob's default
+    struct RackEqShapeData { const char* module; const char* control; const char* band; int isQ; int n; double knob[12]; double val[12]; double def; };
     namespace rackeq
     {
+        int numShapes();
+        const RackEqShapeData& shape (int i);
         int numModules();
         const RackEqModuleData& module (int i);
         const RackEqModuleData* find (const char* name);
@@ -25,6 +31,7 @@ namespace maxdsp
     public:
         bool set (const RackEqModuleData& m, const char* prefix, double value, double sampleRate);
         void setValue (double value);   // moves between the measured settings (no new filters)
+        void setShape (double freqScale, double qScale);   // (306) moves the band in frequency / Q (no allocation)
         void reset();
         float process (float x, int ch);
         double magnitudeDb (double hz) const;

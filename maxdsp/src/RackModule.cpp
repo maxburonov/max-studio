@@ -12,6 +12,7 @@ namespace maxdsp
 #include "RackDefaultsData.inc"
         struct RackControlSpec { const char* module; const char* control; int isSwitch; double lo, hi, def; const char* words; const char* defWord; };
 #include "RackControlsData.inc"
+#include "RackShapeData.inc"
 
         // a Lab value as the settings' folder names write it: spaces -> _, ':' dropped ("6:1" -> "61", "Brit 4k E" -> "Brit_4k_E")
         std::string norm (std::string s)
@@ -53,7 +54,9 @@ namespace maxdsp
     std::vector<RackModule::Control> RackModule::controlsOf (const std::string& n)
     {
         std::vector<Control> v;
-        for (auto& c : rackControls)
+        auto all = [] (auto&& f) { for (auto& c : rackControls) f (c); for (auto& c : rackShapeControls) f (c); };
+        all ([&] (const RackControlSpec& c)
+        {
             if (n == c.module)
             {
                 Control x; x.name = c.control; x.isSwitch = c.isSwitch != 0; x.lo = c.lo; x.hi = c.hi; x.def = c.def; x.defWord = c.defWord;
@@ -61,7 +64,23 @@ namespace maxdsp
                 while (! w.empty() && p <= w.size()) { const size_t q = w.find ('|', p); x.words.push_back (w.substr (p, q == std::string::npos ? std::string::npos : q - p)); if (q == std::string::npos) break; p = q + 1; }
                 v.push_back (x);
             }
+        });
         return v;
+    }
+
+    // (306) a band's frequency / Q knob: the band's fitted centre (or Q) at the knob, log-interpolated between the steps
+    static double shapeAt (const RackEqShapeData& d, double k)
+    {
+        if (k <= d.knob[0]) return d.val[0];
+        if (k >= d.knob[d.n - 1]) return d.val[d.n - 1];
+        int i = 1; while (d.knob[i] < k) ++i;
+        const double t = (std::log (k) - std::log (d.knob[i - 1])) / (std::log (d.knob[i]) - std::log (d.knob[i - 1]));
+        return std::exp (std::log (d.val[i - 1]) + t * (std::log (d.val[i]) - std::log (d.val[i - 1])));
+    }
+    namespace rackeq
+    {
+        int numShapes() { return (int) (sizeof (rackEqShapes) / sizeof (rackEqShapes[0])); }
+        const RackEqShapeData& shape (int i) { return rackEqShapes[i]; }
     }
 
     std::string RackModule::key (std::string s) { for (auto& c : s) if (c == ' ') c = '_'; return s; }
@@ -122,6 +141,7 @@ namespace maxdsp
                         if (b->set (*m, c.c_str(), knobs.count (c) ? knobs[c] : 0.0, sr)) bands.emplace_back (c, std::move (b));
                     }
                 }
+                for (int i = 0; i < rackeq::numShapes(); ++i) if (n == rackeq::shape (i).module) bandShape[rackeq::shape (i).band] = { 1.0, 1.0 };
                 auto addSub = [&] (const std::string& sub, const std::string& defModule)
                 {
                     auto e = std::make_unique<RackModule>(); e->modName = sub; e->defaultsOf = defModule; e->eng = Engine::curve; e->sr = sr;
@@ -168,6 +188,17 @@ namespace maxdsp
         if (c == "Output" || c == "Output_Gain" || c == "Trim") { if (eng != Engine::dyn) outGain = std::pow (10.0, value / 20.0); }
         if (c == "Mix" && eng != Engine::dyn) mix = std::clamp (value / 100.0, 0.0, 1.0);
         if (eng == Engine::eq) for (auto& [b, band] : bands) if (b == c) band->setValue (value);
+        if (eng == Engine::eq)
+            for (int i = 0; i < rackeq::numShapes(); ++i)
+            {
+                const auto& d = rackeq::shape (i);
+                if (modName != d.module || c != d.control) continue;
+                const double k = (! d.isQ && value < 20.0) ? value * 1000.0 : value;   // the Lab's "1.50" is kHz
+                const double r = shapeAt (d, k) / shapeAt (d, d.def);
+                auto it = bandShape.find (d.band); if (it == bandShape.end()) continue;
+                (d.isQ ? it->second.second : it->second.first) = r;
+                for (auto& [b, band] : bands) if (b == d.band) band->setShape (it->second.first, it->second.second);
+            }
         if (eng == Engine::curve) pickCurve();
         if (eng == Engine::dyn) updateDyn();
     }

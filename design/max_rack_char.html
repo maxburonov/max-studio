@@ -94,11 +94,24 @@ function vu(S, x, y, w, h, val, mark = 'VU') {
   const c3 = (p1, p2, p3) => { const [ax, ay] = p1, [bx, by] = p2, [qx, qy] = p3, d = 2 * (ax * (by - qy) + bx * (qy - ay) + qx * (ay - by));
     const ux = ((ax * ax + ay * ay) * (by - qy) + (bx * bx + by * by) * (qy - ay) + (qx * qx + qy * qy) * (ay - by)) / d;
     const uy = ((ax * ax + ay * ay) * (qx - bx) + (bx * bx + by * by) * (ax - qx) + (qx * qx + qy * qy) * (bx - ax)) / d; return [ux, uy, Math.hypot(ax - ux, ay - uy)]; };
-  const [cx, cy, R] = c3([x + .087 * w, y + .556 * h], [x + .481 * w, y + .302 * h], [x + .889 * w, y + .577 * h]);   // three points on the original's arc
+  const GR = mark === 'GR';   // a gain-reduction meter (FG-116 family): 20 .. 0 GR left to right, needle resting at 0 on the right (measured on FG-116)
+  const [cx, cy, R] = GR ? c3([x + .07 * w, y + .62 * h], [x + .5 * w, y + .33 * h], [x + .93 * w, y + .6 * h])
+                         : c3([x + .087 * w, y + .556 * h], [x + .481 * w, y + .302 * h], [x + .889 * w, y + .577 * h]);   // three points on the original's arc
   const RD = R - .028 * w, ink = '#2a1d12', red = '#c4361c';
   const P = (deg, r) => [cx + r * Math.sin(deg * Math.PI / 180), cy - r * Math.cos(deg * Math.PI / 180)];
   // each number at its own measured place on the face (fractions of w / h, read off the original's VCC meter); the tick
   // under it points from the arc centre to the number
+  if (GR) {
+    const nums = [['20', .095, .40], ['10', .286, .22], ['7', .413, .16], ['5', .516, .16], ['3', .659, .21], ['1', .81, .34], ['0', .913, .41]];
+    const angOf = (fx, fy) => Math.atan2(x + fx * w - cx, cy - (y + fy * h)) * 180 / Math.PI;
+    const a0 = angOf(.095, .40) - 2, a1 = angOf(.913, .41) + 2;
+    { const [x0, y0] = P(a0, R), [x1, y1] = P(a1, R); S.h += `<path d="M ${x0} ${y0} A ${R} ${R} 0 0 1 ${x1} ${y1}" stroke="${ink}" stroke-width="1" fill="none"/>`; }
+    nums.forEach(([t, fx, fy]) => { const d = angOf(fx, fy), [a, b] = P(d, R), [c, e] = P(d, R + .055 * w);
+      S.h += `<line x1="${a}" y1="${b}" x2="${c}" y2="${e}" stroke="${ink}" stroke-width="1.1"/>`;
+      S.h += `<text x="${x + fx * w}" y="${y + fy * h - .03 * w}" text-anchor="middle" font-size="${.072 * w}" font-family="Inter" font-weight="500" fill="${ink}">${t}</text>`; });
+    for (let d = a0 + 2; d < a1; d += 4.2) { const [a, b] = P(d, RD - 2); S.h += `<circle cx="${a}" cy="${b}" r=".85" fill="${ink}"/>`; }
+    T(S, x + .87 * w, y + .9 * h, 'GR', .07 * w, ink, 600);
+  } else {
   const nums = [['20', .095, .53], ['10', .193, .253], ['7', .296, .173], ['5', .37, .147], ['3', .474, .12], ['1', .607, .133], ['0', .689, .173],
                 ['1', .778, .227, 1], ['2', .867, .307, 1], ['3', .948, .44, 1]];
   const angOf = (fx, fy) => Math.atan2(x + fx * w - cx, cy - (y + fy * h)) * 180 / Math.PI;
@@ -112,9 +125,10 @@ function vu(S, x, y, w, h, val, mark = 'VU') {
   for (let d = a0 + 6; d <= aZ; d += 5.6) { const [a, b] = P(d, RD); S.h += `<circle cx="${a}" cy="${b}" r=".9" fill="${ink}"/>`; }
   [['20', .17, .587], ['40', .296, .493], ['60', .407, .44], ['80', .533, .427], ['100', .659, .467]].forEach(([t, fx, fy]) => T(S, x + fx * w, y + fy * h + 5, t, .048 * w, ink, 500));
   T(S, x + .06 * w, y + .173 * h + 3, '−', .08 * w, ink, 600); T(S, x + .94 * w, y + .173 * h + 3, '+', .08 * w, red, 600);
+  }
   // the needle from its pivot at the bottom of the face, and the pivot cap
   const px = x + .48 * w, py = y + h - 2, an = (-64 + 110 * val) * Math.PI / 180, L = h * .8;
-  if (BG) spec({ kind: 'vu', x, y, w, h, px, py, L });
+  if (BG) spec({ kind: 'vu', x, y, w, h, px, py, L, gr: GR ? 1 : 0 });
   else S.h += `<line x1="${px}" y1="${py}" x2="${px + L * Math.sin(an)}" y2="${py - L * Math.cos(an)}" stroke="#141010" stroke-width="1.1"/>
     <path d="M ${px - 10} ${y + h} A 10 7 0 0 1 ${px + 10} ${y + h} Z" fill="#2b2620"/><path d="M ${px - 7} ${y + h} A 7 4.5 0 0 1 ${px + 7} ${y + h} Z" fill="#cfc4ad"/>`;
   mMark(S, x + .48 * w, y + .66 * h, .12 * w, true);
@@ -128,23 +142,24 @@ const leds = (S, x, y, n, step, lit, cols, horiz) => { for (let i = 0; i < n; ++
 
 // 1 VCC Channel: black textured face, lamp VU, IN / OUT left and right of the group lamps, a big console selector,
 //   DRIVE and GROUP below, NOISE REDUCTION / GROUP BYPASS lamp keys
-face('linear-gradient(#1c1c1c, #121212)', S => {
+const vccFace = (bg, title, foot, kr, selR, ink) => face(bg, S => {
   // knob sizes and places 1:1 from the original (the user, 2026-11-12 10:28); drawn our way
   vu(S, 38, 52, 138, 74, .02);
-  T(S, 107, 171, 'VIRTUAL CHANNEL', 14.5, '#e3e4e7', 300, 'middle', 0.3);
+  T(S, 107, 171, title, 14.5, '#e3e4e7', 300, 'middle', 0.3);
   const g = { n: 10, major: 5, dots: 1, labels: [['−18', 0], ['0', .5], ['+18', 1]], lr: 12, ls: 6 };
-  knob(S, 56, 233, 18.5, .5, 'black', null, g); T(S, 56, 276, 'INPUT', 8, '#c9cbd0');
-  knob(S, 158, 233, 18.5, .5, 'black', null, g); T(S, 158, 276, 'OUTPUT', 8, '#c9cbd0');
-  lamp(S, 99, 216, 18, 13, true); lamp(S, 99, 240, 18, 13, true); T(S, 108, 206, 'GROUP I/O', 6, '#c9cbd0'); T(S, 108, 266, 'LINK I/O', 6, '#c9cbd0');
-  knob(S, 104, 328, 30, .0, 'black');
+  knob(S, 56, 233, kr, .5, 'black', null, g); T(S, 56, 276, 'INPUT', 8, ink);
+  knob(S, 158, 233, kr, .5, 'black', null, g); T(S, 158, 276, 'OUTPUT', 8, ink);
+  lamp(S, 99, 216, 18, 13, true); lamp(S, 99, 240, 18, 13, true); T(S, 108, 206, 'GROUP I/O', 6, ink); T(S, 108, 266, 'LINK I/O', 6, ink);
+  knob(S, 104, 328, selR, .0, 'black');
   [['US A', 61, 290, -1, 74, 290, 84, 300], ['Brit N', 155, 290, 1, 138, 290, 128, 300], ['Brit 4k G', 39, 331, -1, 56, 328, 66, 328], ['Ψ', 163, 331, 1, 146, 328, 156, 328],
    ['Brit 4k E', 54, 371, -1, 72, 368, 84, 360], ['RC-Tube', 160, 371, 1, 138, 368, 128, 360]].forEach(([t, x, y, sd, x1, y1, x2, y2]) => {
-    T(S, x, y, t, 7, '#c9cbd0', 500); S.h += `<path d="M ${x1} ${y1 - 2.5} L ${x2 - (sd < 0 ? 0 : 0)} ${y1 - 2.5} L ${x2} ${y2 - 2.5}" stroke="#9a9da5" stroke-width=".8" fill="none"/>`; });
-  knob(S, 56, 430, 18.5, .33, 'black', null, { n: 6, dots: 1, labels: [['0', 0], ['3', .17], ['6', .33], ['9', .5], ['12', .67], ['15', .83], ['18', 1]], lr: 13, ls: 6 }); T(S, 56, 470, 'DRIVE', 7, '#c9cbd0');
-  knob(S, 158, 430, 18.5, 0, 'black', null, { n: 8, dots: 1, labels: [['None', 0], ['1', .125], ['2', .25], ['3', .375], ['4', .5], ['5', .625], ['6', .75], ['7', .875], ['8', 1]], lr: 13, ls: 6 }); T(S, 158, 470, 'GROUP', 7, '#c9cbd0');
-  lamp(S, 39, 489, 38, 18, true); T(S, 58, 524, 'NOISE REDUCTION', 7.4, '#c9cbd0'); lamp(S, 139, 489, 38, 18, false); T(S, 158, 524, 'GROUP BYPASS', 7.4, '#c9cbd0');
-  T(S, 107, 552, 'VCC CHANNEL', 8, '#8c909a', 700, 'middle', 3);
+    T(S, x, y, t, 7, ink, 500); S.h += `<path d="M ${x1} ${y1 - 2.5} L ${x2 - (sd < 0 ? 0 : 0)} ${y1 - 2.5} L ${x2} ${y2 - 2.5}" stroke="#9a9da5" stroke-width=".8" fill="none"/>`; });
+  knob(S, 56, 430, kr, .33, 'black', null, { n: 6, dots: 1, labels: [['0', 0], ['3', .17], ['6', .33], ['9', .5], ['12', .67], ['15', .83], ['18', 1]], lr: 13, ls: 6 }); T(S, 56, 470, 'DRIVE', 7, ink);
+  knob(S, 158, 430, kr, 0, 'black', null, { n: 8, dots: 1, labels: [['None', 0], ['1', .125], ['2', .25], ['3', .375], ['4', .5], ['5', .625], ['6', .75], ['7', .875], ['8', 1]], lr: 13, ls: 6 }); T(S, 158, 470, 'GROUP', 7, ink);
+  lamp(S, 39, 489, 38, 18, true); T(S, 58, 524, 'NOISE REDUCTION', 7.4, ink); lamp(S, 139, 489, 38, 18, false); T(S, 158, 524, 'GROUP BYPASS', 7.4, ink);
+  T(S, 107, 552, foot, 8, '#8c909a', 700, 'middle', 3);
 });
+vccFace('linear-gradient(#1c1c1c, #121212)', 'VIRTUAL CHANNEL', 'VCC CHANNEL', 18.5, 30, '#c9cbd0');
 // 2 FG-S: black face, four bands each a freq / gain pair in its own colour (red, orange, green, blue), Q in the band's
 //   colour, the band dividers as soft curves, BELL keys on HF / LF, the filter knob at the bottom
 face('linear-gradient(#242523, #1c1d1c)', S => {
@@ -250,4 +265,43 @@ face('linear-gradient(#1b1c1a, #121311)', S => {
   if (BG) { spec({ kind: 'toggle', x: 107, y: 430 }); spec({ kind: 'strip', x: 32, y: 153, n: 28, step: 5.4, w: 4, h: 12 }); }
   T(S, 107, 390, '180', 8, '#eceef1'); T(S, 106, 468, '0', 8, '#eceef1'); T(S, 106, 486, 'PHASE', 8.2, '#eceef1', 700, 'middle', 1.4); T(S, 106, 498, 'REVERSE', 8.2, '#eceef1', 700, 'middle', 1.4);
 });
+// 7 VCC MixBuss: the same layout as VCC Channel on a grey brushed panel (#50504e measured), bigger knobs (r 25 measured), selector r 35
+vccFace('linear-gradient(#5a5a58, #474745)', 'VIRTUAL MIXBUSS', 'VCC MIXBUSS', 25, 35, '#d6d7da');
+// 8-10 FG-116 / Modern / Vintage (measured on the Lab 1.6.1 pictures: GR meter housing 34..177 x 43..160, knobs Input / Output
+//   r 22 at (58, 212) / (57, 307), Attack / Release r 17 at (58, 395) / (158, 395), Mix r 22 at (158, 483), the four ratio keys
+//   145..174 x 185 / 226 / 267 / 308, colours sampled) - drawn our way
+const valKey = (S, x, y, w, h, t, lit, dark, ctl, value) => {   // a key that sets a knob control to a value (FG-116's ratio keys)
+  if (BG) spec({ kind: 'valkey', x, y, w, h, t, control: ctl, value });
+  S.h += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${dark ? '#151617' : '#2a2c2f'}" stroke="#050505"/><rect x="${x + 1.5}" y="${y + 1.5}" width="${w - 3}" height="${h * .35}" rx="1.5" fill="#fff" opacity=".05"/>
+    <text x="${x + w / 2}" y="${y + h / 2 + 3.5}" text-anchor="middle" font-family="Inter" font-size="10" font-weight="600" fill="${lit && !BG ? '#3d8bff' : '#e6e7ea'}">${t}</text>`; };
+const fg116Face = v => face(v === 'classic' ? 'linear-gradient(#2a2a29, #1c1c1b)'
+    : v === 'modern' ? 'linear-gradient(#2f7cad 0, #2b75a4 37px, #262a2b 37px, #1f2223 163px, #2c76a6 163px, #225f88)'
+    : 'linear-gradient(#c6c3c1 0, #bdb9b7 37px, #2f6f9a 37px, #276189 163px, #bab6b4 163px, #9f9b99)', S => {
+  const ink = v === 'classic' ? '#c9cbd0' : v === 'modern' ? '#e6edf2' : '#1f1f1e', st = v === 'vintage' ? 'colour' : 'black', kc = v === 'vintage' ? '#d6d0cf' : null;
+  // the meter housing and the GR meter
+  S.h += `<rect x="34" y="43" width="143" height="117" rx="4" fill="#0d0e0f" stroke="#2b2c2e"/>`; vu(S, 44, 52, 126, 68, 1, 'GR');
+  if (v !== 'classic') { S.h += `<text transform="translate(18 138) rotate(-90)" font-family="Inter" font-size="6.6" font-weight="700" letter-spacing="1" fill="#e4ecf2">BLUE EDITION</text><text transform="translate(27 138) rotate(-90)" font-family="Inter" font-size="5" font-weight="600" letter-spacing=".8" fill="#c8d6e0">FET COMPRESSOR</text>`; }
+  const io = { n: 8, dots: 1, col: ink, labels: [['60', 0], ['48', .14], ['36', .29], ['30', .39], ['24', .5], ['18', .61], ['12', .71], ['6', .86], ['0', 1]], lr: 12, ls: 6.8 };
+  knob(S, 58, 212, 22, .29, st, kc, io); T(S, 58, 251, 'INPUT', 8, ink);
+  knob(S, 57, 307, 22, .71, st, kc, io); T(S, 57, 346, 'OUTPUT', 8, ink);
+  const ar = { n: 6, dots: 1, col: ink, labels: [['1', 0], ['3', .33], ['5', .67], ['7', 1]], lr: 12, ls: 6.8 };
+  knob(S, 58, 395, 17, 0, st, kc, ar); T(S, 58, 427, 'ATTACK', 8, ink);
+  knob(S, 158, 395, 17, 1, st, kc, ar); T(S, 158, 427, 'RELEASE', 8, ink);
+  knob(S, 158, 483, 22, 1, st, kc, { n: 10, dots: 1, col: ink, labels: [['0', 0], ['50', .5], ['100', 1]], lr: 9, ls: 6.2 }); T(S, 158, 517, 'MIX', 8, ink);
+  T(S, 160, 178, 'RATIO', 7.5, ink);
+  [['4', 185], ['8', 226], ['12', 267], ['20', 308]].forEach(([t, y], i) => valKey(S, 145, y, 29, 36, t, i === 0, true, 'Ratio', +t));
+  if (v === 'classic') {
+    S.h += `<rect x="40" y="467" width="38" height="20" rx="2" fill="#151617" stroke="#050505"/><circle cx="96" cy="477" r="3" fill="#1b2a52"/>`;
+    T(S, 59, 499, 'NOISE', 6.6, ink); T(S, 59, 507.5, 'REDUCTION', 6.6, ink);
+  } else {
+    valKey(S, 25, 448, 32, 19, '1', true, true, 'Circuit', 'Circuit_1'); valKey(S, 62, 448, 31, 19, '2', false, true, 'Circuit', 'Circuit_2');
+    T(S, 59, 476, 'CIRCUIT', 6.8, ink);
+    S.h += `<rect x="38" y="487" width="43" height="18" rx="2" fill="#151617" stroke="#050505"/><text x="59.5" y="499.5" text-anchor="middle" font-family="Inter" font-size="8.5" font-weight="700" fill="#e6e7ea">HP</text><circle cx="93" cy="496" r="2.6" fill="#1b2a52"/>`;
+    if (BG) spec({ kind: 'key', x: 38, y: 487, w: 43, h: 18, t: 'HP', lx: 93, ly: 496 });
+    T(S, 59, 516, 'SIDECHAIN', 6.8, ink);
+  }
+  T(S, 106, 541, 'FG-116', 15, v === 'classic' ? '#e3e4e7' : (v === 'modern' ? '#cfe3f1' : '#2b2b2a'), 700, 'middle', 3.5);
+  T(S, 106, 555, v === 'classic' ? 'FET COMPRESSOR' : (v === 'modern' ? 'MODERN' : 'VINTAGE'), 6.6, v === 'classic' ? '#c9cbd0' : (v === 'modern' ? '#cfe3f1' : '#2b2b2a'), 600, 'middle', 2);
+});
+fg116Face('classic'); fg116Face('modern'); fg116Face('vintage');
 </script></body></html>
