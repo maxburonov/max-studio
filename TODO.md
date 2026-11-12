@@ -712,3 +712,4 @@
 - [ ] 306 (user 2026-11-12 09:41, 09:53): every rack module its own face with the reference module's full character (knob size / style, layout, meters, block colours), drawn by us; PNG mockups first, family by family, then code
   - 306 (2026-11-12 10:27/10:28): knob sizes and places 1:1 from the original, drawn our way - done in design/max_rack_char.html; waiting for the user's OK, then the app.
   - (2026-11-12 10:32) Plugin Lab 1.6 sent (merged into main; Windows build by CI); then re-measure VMR into a new folder.
+- [ ] 303 (user 2026-11-12 11:32, Pro Tools learned from its documentation, docs/daw_study/protools.md): batch fades (in / cross / out for many clips, equal power / equal gain, presets); take ratings 1-5 + filter in comping; relative grid; post-roll + recovering a late punch; marker by number + nudge; record safe (+ Cmd-click for solo safe).
