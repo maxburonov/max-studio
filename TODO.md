@@ -709,3 +709,4 @@
 - [ ] 303 (user 2026-11-11 23:36, "hozir kerak emas, shunchaki qiziqdim" 23:37 - later only): our plug-ins also as separate VST3 / AU plug-ins with an installer (.pkg, signed + notarized) - after 299; check JUCE / VST3 licences and the Apple Developer ID first
 - [ ] 304 (user 2026-11-12 01:08): AI plug-in ideas from the Lab / fitting work (answered in chat) - pick one later, nothing started
 - [ ] 305 (user 2026-11-12 07:25, 07:27): the rack's modules show the reference modules' own names for now (CLAUDE.md exception; "Max ..." dropped at 07:27: "Max qo'shmasdan o'z nomini yoz. Keyin biror narsa o'ylab topamiz") - find our own names together; before Max Studio is shared outside (zip / installer / 303) review for trademark risk
+- [ ] 306 (user 2026-11-12 09:41): every rack module its own face, its character from what the module is (controls, grouping, meter kind), our own artwork; PNG mockups first, family by family, then code
