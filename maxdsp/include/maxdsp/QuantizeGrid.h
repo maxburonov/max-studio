@@ -39,6 +39,16 @@ struct QuantizeGrid
         return false;
     }
 
+    // (309) 6/8 feel by the beat: within each beat the second eighth goes to two thirds (long-short) and the rest
+    // follows in proportion (.25 -> .333, .75 -> .833); strength 0..1. Whole beats stay. (The user's pick on
+    // 2026-11-12 after listening: this, not every hit onto triplets.)
+    static double feelTarget (double beat, double strength = 1.0)
+    {
+        const double b0 = std::floor (beat), f = beat - b0;
+        const double half = 0.5 + (2.0 / 3.0 - 0.5) * (strength < 0 ? 0.0 : (strength > 1 ? 1.0 : strength));
+        return b0 + (f < 0.5 ? f / 0.5 * half : half + (f - 0.5) / 0.5 * (1.0 - half));
+    }
+
     // where the hit goes
     double target (double beat) const
     {

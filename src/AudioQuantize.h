@@ -19,12 +19,13 @@ namespace AudioQuantize
         double rangeMs = 0.0;    // > 0 only hits closer than this; < 0 only hits farther than |this|; 0 all
         float sensitivity = 0.5f;
         bool onlyRange = true;
+        bool feel68 = false;     // (309) 6/8 feel by the beat (stretch): every beat's 2nd eighth to 2/3, the rest follows
 
         double gridBeats() const { const double g[] = { 1.0, 0.5, 0.25, 0.125 }; return g[jlimit (0, 3, grid)]; }
         String toString() const
         {
             return StringArray { String (method), String (grid), triplet ? "1" : "0", String (strength), String (swing),
-                                 String (rangeMs), String (sensitivity), onlyRange ? "1" : "0" }.joinIntoString ("|");
+                                 String (rangeMs), String (sensitivity), onlyRange ? "1" : "0", feel68 ? "1" : "0" }.joinIntoString ("|");
         }
         static Settings fromString (const String& s)
         {
@@ -36,6 +37,7 @@ namespace AudioQuantize
                 r.strength = jlimit (0.0, 1.0, p[3].getDoubleValue()); r.swing = jlimit (0.0, 1.0, p[4].getDoubleValue());
                 r.rangeMs = jlimit (-60.0, 60.0, p[5].getDoubleValue()); r.sensitivity = (float) jlimit (0.0, 1.0, p[6].getDoubleValue());
                 r.onlyRange = p[7] == "1";
+                r.feel68 = p.size() > 8 && p[8] == "1";
             }
             return r;
         }
@@ -58,6 +60,7 @@ namespace AudioQuantize
         {
             if (c == nullptr) continue;
             auto q = s.gridFor (e, c->getPosition().getStart().inSeconds());
+            if (s.feel68) { n += Warp::toSixEightFeel (*c, s.strength, range); continue; }      // (309) by the beat
             n += s.method == 1 ? Tools::quantizeAudio (*c, q, s.sensitivity, range, false)
                                : Warp::warpToGrid (*c, q, s.sensitivity, range);
         }
@@ -91,7 +94,8 @@ namespace AudioQuantize
             toggleLook (feelB); addAndMakeVisible (feelB);
             feelB.onClick = [this]
             {
-                if (feelB.getToggleState()) { gridB[1]->setToggleState (true, dontSendNotification); tripletB.setToggleState (true, dontSendNotification); }
+                // (309) 6/8 feel = by the beat, stretched (the grid / triplet / method do not apply then)
+                if (feelB.getToggleState()) methodB[0]->setToggleState (true, dontSendNotification);
                 refresh();
             };
             methodHint.setText (String (CharPointer_UTF8 ("vocals, bass  /  drums")), dontSendNotification);
@@ -160,6 +164,7 @@ namespace AudioQuantize
             s.strength = strengthS.getValue() / 100.0; s.swing = swingS.getValue() / 100.0;
             s.rangeMs = rangeS.getValue(); s.sensitivity = (float) hitsS.getValue();
             s.onlyRange = onlyRangeT.getToggleState() && sel.to > sel.from;
+            s.feel68 = feelB.getToggleState();
             return s;
         }
 
@@ -216,7 +221,8 @@ namespace AudioQuantize
                 const double t = cs + h;
                 if (s.onlyRange && ! sel.contains (t)) continue;
                 const double b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
-                out.push_back ({ t, q.leftAlone (b) ? t : ts.toTime (te::BeatPosition::fromBeats (q.target (b))).inSeconds() });
+                const double tb = s.feel68 ? maxdsp::QuantizeGrid::feelTarget (b, s.strength) : (q.leftAlone (b) ? b : q.target (b));
+                out.push_back ({ t, ts.toTime (te::BeatPosition::fromBeats (tb)).inSeconds() });
             }
             return out;
         }
@@ -257,7 +263,7 @@ namespace AudioQuantize
             for (int i = 0; i < methodB.size(); ++i) methodB[i]->setToggleState (i == s.method, dontSendNotification);
             for (int i = 0; i < gridB.size(); ++i) gridB[i]->setToggleState (i == s.grid, dontSendNotification);
             tripletB.setToggleState (s.triplet, dontSendNotification);
-            feelB.setToggleState (s.triplet && s.grid == 1, dontSendNotification);
+            feelB.setToggleState (s.feel68, dontSendNotification);
             strengthS.setValue (s.strength * 100.0, dontSendNotification); swingS.setValue (s.swing * 100.0, dontSendNotification);
             rangeS.setValue (s.rangeMs, dontSendNotification); hitsS.setValue (s.sensitivity, dontSendNotification);
             onlyRangeT.setToggleState (s.onlyRange && sel.to > sel.from, dontSendNotification);
@@ -267,7 +273,9 @@ namespace AudioQuantize
         void refresh()
         {
             auto s = current();
-            feelB.setToggleState (s.triplet && s.grid == 1, dontSendNotification);
+            if (s.feel68 && methodB[1]->getToggleState()) { feelB.setToggleState (false, dontSendNotification); s.feel68 = false; }   // cut = no 6/8 feel
+            for (auto* b : gridB) b->setEnabled (! s.feel68);
+            tripletB.setEnabled (! s.feel68); swingS.setEnabled (! s.feel68); rangeS.setEnabled (! s.feel68); hitsS.setEnabled (! s.feel68);
             strengthV.setText (String (roundToInt (s.strength * 100.0)) + " %", dontSendNotification);
             swingV.setText (String (roundToInt (s.swing * 100.0)) + " %", dontSendNotification);
             rangeV.setText (s.rangeMs == 0.0 ? String ("all hits") : s.rangeMs > 0 ? "near < " + String (roundToInt (s.rangeMs)) + " ms"
@@ -339,6 +347,16 @@ namespace AudioQuantize
             auto q = s.gridFor (e, cs);
             const double step = q.step();
             const double bA = ts.toBeats (te::TimePosition::fromSeconds (t0)).inBeats(), bB = ts.toBeats (te::TimePosition::fromSeconds (t1)).inBeats();
+            if (s.feel68)                       // 6/8 feel: the beats and their two-thirds points
+                for (double b = std::floor (bA); b <= bB + 1.0; b += 1.0)
+                    for (double line : { b, maxdsp::QuantizeGrid::feelTarget (b + 0.5, s.strength) })
+                    {
+                        if (line < bA || line > bB) continue;
+                        const float x = xOf (ts.toTime (te::BeatPosition::fromBeats (line)).inSeconds());
+                        g.setColour (Colours::white.withAlpha (line == b ? 0.38f : 0.22f));
+                        g.fillRect (x, inner.getY(), 1.0f, inner.getHeight());
+                    }
+            else
             for (double b = std::floor (bA / (2 * step)) * 2 * step; b <= bB + 2 * step; b += 2 * step)
                 for (double line : { b, q.lineFor (b + step) })
                 {
@@ -357,12 +375,12 @@ namespace AudioQuantize
                 if (t < t0 || t > t1) continue;
                 const bool inRange = ! s.onlyRange || sel.contains (t);
                 const double b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
-                const bool moves = inRange && ! q.leftAlone (b);
+                const bool moves = inRange && (s.feel68 || ! q.leftAlone (b));
                 const float x = xOf (t);
                 g.setColour (moves ? red : c.text3);
                 g.fillRect (x - 1.0f, inner.getY() + 4.0f, 2.0f, 30.0f);
                 if (! moves) continue;
-                const float tx = xOf (ts.toTime (te::BeatPosition::fromBeats (q.target (b))).inSeconds());
+                const float tx = xOf (ts.toTime (te::BeatPosition::fromBeats (s.feel68 ? maxdsp::QuantizeGrid::feelTarget (b, s.strength) : q.target (b))).inSeconds());
                 if (std::abs (tx - x) < 2.0f) continue;
                 const float y = inner.getY() + 19.0f;
                 g.setColour (grn);

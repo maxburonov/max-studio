@@ -41,6 +41,16 @@ TEST_CASE ("QuantizeGrid: swing moves every second line later")
     CHECK (q.lineFor (0.55) == Approx (0.5));
 }
 
+TEST_CASE ("QuantizeGrid: 6/8 feel by the beat")
+{
+    CHECK (QuantizeGrid::feelTarget (2.0) == Approx (2.0));
+    CHECK (QuantizeGrid::feelTarget (2.5) == Approx (2.0 + 2.0 / 3.0));
+    CHECK (QuantizeGrid::feelTarget (2.25) == Approx (2.0 + 1.0 / 3.0));
+    CHECK (QuantizeGrid::feelTarget (2.75) == Approx (2.0 + 5.0 / 6.0));
+    CHECK (QuantizeGrid::feelTarget (2.5, 0.0) == Approx (2.5));
+    CHECK (QuantizeGrid::feelTarget (2.5, 0.5) == Approx (2.0 + (0.5 + 2.0 / 3.0) / 2.0));
+}
+
 TEST_CASE ("QuantizeGrid: range picks which hits move")
 {
     QuantizeGrid q; q.rangeBeats = 0.05;                 // only hits within 0.05 beat of the line
