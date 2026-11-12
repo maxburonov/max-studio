@@ -79,7 +79,8 @@ def main():
     src, bpm, t0, prefix = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), sys.argv[4]
     mode = sys.argv[5] if len(sys.argv) > 5 else 'soloist'
     strength = float(sys.argv[6]) if len(sys.argv) > 6 else 1.0
-    method = sys.argv[7] if len(sys.argv) > 7 else 'hits'           # hits (quantize to triplets) | feel (whole beat)
+    method = sys.argv[7] if len(sys.argv) > 7 else 'hits'           # hits (quantize to triplets) | feel (whole beat) | none (tempo only)
+    new_bpm = float(sys.argv[8]) if len(sys.argv) > 8 else bpm      # the project tempo it plays at
     sr, x = w.load(src)
     hits = clip_transients(x, sr)
     end = len(x) / sr
@@ -95,6 +96,11 @@ def main():
     marks.append((end, end))
     if method == 'feel':
         marks = feel_markers(end, bpm, t0)
+    if method == 'none':
+        marks = [(0.0, 0.0), (end, end)]
+    if new_bpm != bpm:              # the clip follows a new tempo: every output time scales by old / new
+        k = bpm / new_bpm
+        marks = [(a, t0 + (b - t0) * k if b >= t0 else b * k) for a, b in marks]
     with open(prefix + '_markers.txt', 'w') as f:
         for a, b in marks:
             f.write(f"{a:.6f} {b:.6f}\n")

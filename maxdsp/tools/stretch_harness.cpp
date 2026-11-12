@@ -21,6 +21,8 @@ namespace juce {
 #define CRASH_TRACER
 #define JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(x)
 #define TRANS(x) x
+#define jassert(x)
+#define jassertfalse
 namespace tracktion { inline namespace engine {
 struct TimeStretcher {
     enum Mode { disabled, signalsmithDefault, signalsmithCheaper, maxSoloist };
@@ -30,13 +32,22 @@ struct TimeStretcher {
         virtual bool setSpeedAndPitch (float, float) = 0;
         virtual int getFramesNeeded() const = 0; virtual int getMaxFramesNeeded() const = 0;
         virtual int processData (const float* const*, int, float* const*) = 0;
-        virtual int flush (float* const*) = 0; virtual int getLatencySamples() const = 0;
+        virtual int flush (float* const*) = 0; virtual int getLatencySamples() const { return 0; }
     };
 };
 }}
 #include "signalsmith-stretch.h"
 namespace tracktion { inline namespace engine {
 #include "/tmp/sh/stretchers.inc"
+}}
+#include "SoundTouch.h"
+namespace tracktion { inline namespace engine {
+struct AudioScratchBuffer
+{
+    struct B { std::vector<float> v; float* getWritePointer (int) { return v.data(); } } buffer;
+    AudioScratchBuffer (int, int n) { buffer.v.resize ((size_t) n); }
+};
+#include "/tmp/sh/soundtouch.inc"
 }}
 using namespace tracktion;
 
@@ -109,6 +120,7 @@ int main (int argc, char** argv)
     const int nch = (int) in.size(), block = 512;
     std::unique_ptr<TimeStretcher::Stretcher> s;
     if (mode == "soloist") s.reset (new SoloistStretcher (sr, block, nch, false));
+    else if (mode == "beats") s.reset (new SoundTouchStretcher (sr, block, nch, true));      // the app's "Beats / transients"
     else s.reset (new SignalsmithStretcher (sr, block, nch, mode == "cheaper" ? TimeStretcher::signalsmithCheaper : TimeStretcher::signalsmithDefault, false));
     s->setSpeedAndPitch (speed, 0.0f);
     std::vector<std::vector<float>> out ((size_t) nch);

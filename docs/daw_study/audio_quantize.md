@@ -114,3 +114,15 @@ Live vocal (its phrasing does not sit on a straight grid: onsets ~random against
 Why the first fails: 60 hits in 2 bars, many fall on one triplet line, 27 markers left with very short pieces; the
 stretchers cannot follow such fast changes. -> the app's 6/8 action is now Warp::toSixEightFeel (by the beat);
 the per-hit triplet warp stays as "Warp Transients to 1/8 Triplets" (sparse parts). Listening files sent (six_eight/*).
+
+### 16:30 real fills (KSHMR Short Fill 01-11, 100 BPM, given by the user) - 6/8 and tempo +-10 / +-20
+Onsets of the original, mapped where they should go, vs the onsets of the result (constant offset removed), all 11:
+| | Polyphonic (Signalsmith) | Beats (SoundTouch) |
+|---|---|---|
+| 6/8 100 BPM | 6.7 / 14.7 ms, attack kept 0.48 | 21.2 / 42.0 ms, 0.55 |
+| 6/8 80 / 90 / 110 / 120 | 2.5-9.8 / 17.9-27.5 ms, 0.49-0.56 | (80) 15.2 / 47.7, (120) 13.4 / 32.9 ms, 0.50-0.62 |
+| 4/4 80 / 90 / 110 / 120 | 0.9-1.5 / 2.5-4.4 ms, 0.52-0.55 | (80) 5.9 / 13.6 ms, 0.63 |
+Polyphonic keeps time far better; Beats keeps the attacks a little better but does not follow changing marker speeds.
+Weak point for drums: attacks come out about half as sharp (vocal at x1.25: 0.73; Live Complex Pro on the vocal 1.12).
+Next for drums: keep the attacks (transients passed through / phase reset at hits in the Polyphonic mode).
+SoundTouch (LGPL-2.1, already vendored in the engine) added to stretch_harness for this comparison.
