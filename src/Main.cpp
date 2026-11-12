@@ -70,6 +70,7 @@ namespace Cmd
         batchFades,                                          // (303) Item > Batch Fades
         audioQuantize,                                       // (308) Item > Audio Quantize
         copyTime, pasteTime, duplicateTime,                  // (309) Edit > Copy / Paste / Duplicate Time (every track)
+        mixerWindow,                                         // (309) Window > Mixer in Its Own Window
         mouseActions,                                        // (307) Options > Mouse Actions
         lastCmd
     };
@@ -5453,7 +5454,7 @@ public:
         r.removeFromBottom (statusH);
         // the mixer covers everything except the master column (the master stays the main window's one)
         auto mixArea = r.withTrimmedRight (masterVisible ? masterW + 5 : 0);
-        mixer.setBounds (mixerVisible ? mixArea : mixArea.translated (0, mixArea.getHeight()));
+        if (mixerOwnWindow == nullptr) mixer.setBounds (mixerVisible ? mixArea : mixArea.translated (0, mixArea.getHeight()));   // (309) else it lives in its own window
         shownInspectorHasTracks = hasTracksForInspector();
         // (291) what the open mixer covers is hidden: still shown, its meters, playhead and timers repainted the
         // mixer above them every frame while playing (measured: 2179 strip paints a second, 129 ms/s of paint() with
@@ -5543,6 +5544,7 @@ public:
 
     void toggleMixer()
     {
+        if (mixerOwnWindow != nullptr) { mixerOwnWindow->toFront (true); return; }      // (309) in its own window: to the front
         mixerVisible = ! mixerVisible;
         auto area = getLocalBounds().withTrimmedTop (topH).withTrimmedBottom (statusH).withTrimmedRight (masterVisible ? masterW + 5 : 0);
         if (toolbarVisible) area.removeFromTop (34);
@@ -8108,6 +8110,15 @@ public:
                            "audio quantize to 1/8 triplets (6/8 feel): " + String (onTriplet) + " of " + String (markers)
                            + " markers on triplet lines, " + String (outside) + " outside the range; the window's preview "
                            + String (previewOn) + " of " + String (previewN) + " on triplet lines");
+                }
+
+                // (309) the mixer in its own window and back
+                {
+                    setMixerOwnWindow (true);
+                    const bool out = mixerOwnWindow != nullptr && mixer.getParentComponent() != this && mixer.isShowing();
+                    setMixerOwnWindow (false);
+                    const bool back = mixerOwnWindow == nullptr && mixer.getParentComponent() == this && ! mixer.isVisible();
+                    check (out && back, "mixer in its own window: out " + String (out ? "yes" : "NO") + ", back in the main window " + String (back ? "yes" : "NO"));
                 }
 
                 // (309) Duplicate Time: clips A 1-3 s and B 3.5-5 s, locators 2-4 s -> A's 2-3 part again at 4-5, B's 3.5-4
@@ -10896,6 +10907,7 @@ public:
             case Cmd::cycleToSelection: info.setInfo ("Cycle the Selection", "Makes the time selection, the selected clips or the bar under the playhead the cycle, and turns the cycle on", "Transport", 0); info.addDefaultKeypress ('p', 0); break;
             case Cmd::toggleClick:    info.setInfo ("Metronome", {}, "Transport", 0); info.addDefaultKeypress ('k', 0); info.addDefaultKeypress ('k', cmdK); info.setTicked (project.getEditPtr() && project.getEdit().clickTrackEnabled.get()); break;
             case Cmd::tapTempo:       info.setInfo ("Tap Tempo", {}, "Transport", 0); info.addDefaultKeypress ('t', cmdK | alt | sh); break;
+            case Cmd::mixerWindow:    info.setInfo ("Mixer in Its Own Window", "The mixer in a window of its own, on the second screen when there is one", "Window", 0); info.setTicked (mixerOwnWindow != nullptr); break;
             case Cmd::showMixer:      info.setInfo ("Mixer", {}, "Window", 0); info.addDefaultKeypress (K::F3Key, 0); info.setTicked (mixerVisible); break;
             case Cmd::showBrowser:    info.setInfo ("Media Browser", {}, "Window", 0); info.addDefaultKeypress (K::F5Key, 0); info.setTicked (browserVisible); break;
             case Cmd::showRack:       info.setInfo ("Step Rack", {}, "Window", 0); info.addDefaultKeypress (K::F6Key, 0); info.setTicked (rackVisible); break;
@@ -11119,6 +11131,7 @@ public:
                 break;
             case Cmd::tapTempo:         top.lcd.tap(); break;
             case Cmd::showMixer:        toggleMixer(); break;
+            case Cmd::mixerWindow:      setMixerOwnWindow (mixerOwnWindow == nullptr); break;
             case Cmd::showBrowser:      toggleBrowser(); break;
             case Cmd::showRack:         toggleRack(); break;
             case Cmd::showPiano:        showPianoForSelection(); break;
@@ -11867,7 +11880,7 @@ public:
                     break;
             case 7: add (Cmd::playStop); add (Cmd::record); add (Cmd::goStart); add (Cmd::goEnd); add (Cmd::rewindBar); add (Cmd::forwardBar); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::toggleLoop); add (Cmd::toggleClick); add (Cmd::tapTempo);
                     m.addSeparator(); add (Cmd::actionList); add (Cmd::mouseActions); m.addItem (String (juce::CharPointer_UTF8 ("Key Shortcuts\xe2\x80\xa6")), [this] { showKeyEditor(); }); break;
-            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); m.addSeparator(); add (Cmd::trackManager); add (Cmd::performanceWin); add (Cmd::bigClock); break;
+            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::mixerWindow); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); m.addSeparator(); add (Cmd::trackManager); add (Cmd::performanceWin); add (Cmd::bigClock); break;
             case 9: add (Cmd::toggleQuickHelp); add (Cmd::shortcutSheet); add (Cmd::about); break;
             default: break;
         }
@@ -12070,6 +12083,53 @@ private:
     ArrangeComponent arrange;
     ChannelRack rack;
     MixerView mixer;
+    // (309) the mixer in a window of its own (a second screen: arrange on one, mixer on the other); the same mixer moved
+    // there, so nothing runs twice. Closed = back in the main window.
+    struct MixerWindow : public DocumentWindow
+    {
+        MixerWindow() : DocumentWindow ("Mixer", P().bg1, DocumentWindow::allButtons) {}
+        std::function<void()> onClose;
+        void closeButtonPressed() override { if (onClose) onClose(); }
+    };
+    std::unique_ptr<MixerWindow> mixerOwnWindow;
+
+    void setMixerOwnWindow (bool on)
+    {
+        if (on && mixerOwnWindow == nullptr)
+        {
+            if (mixerVisible) { mixerVisible = false; resized(); }
+            mixer.setBufferedToImage (false);
+            removeChildComponent (&mixer);
+            auto w = std::make_unique<MixerWindow>();
+            w->setUsingNativeTitleBar (true);
+            w->setResizable (true, false);
+            w->setContentNonOwned (&mixer, false);
+            mixer.setVisible (true);
+            // on another screen when there is one (the one the main window is not on), filling it
+            Rectangle<int> where;
+            const auto centre = getScreenBounds().getCentre();
+            for (auto& d : Desktop::getInstance().getDisplays().displays)
+                if (! d.totalArea.contains (centre)) { where = d.userArea; break; }
+            if (auto saved = Settings::get().getValue ("mixer.windowBounds"); where.isEmpty() && saved.isNotEmpty())
+                where = Rectangle<int>::fromString (saved);
+            if (where.isEmpty()) where = getScreenBounds().withSizeKeepingCentre (jmin (1400, getWidth()), jmin (760, getHeight()));
+            w->setBounds (where);
+            w->onClose = [this] { MessageManager::callAsync ([sp = SafePointer<Component> (this), this] { if (sp != nullptr) setMixerOwnWindow (false); }); };
+            w->addKeyListener (commands.getKeyMappings());      // the shortcuts work there too
+            w->setVisible (true);
+            mixerOwnWindow = std::move (w);
+            setStatus ("Mixer in its own window (close it to bring the mixer back here)");
+        }
+        else if (! on && mixerOwnWindow != nullptr)
+        {
+            Settings::get().setValue ("mixer.windowBounds", mixerOwnWindow->getBounds().toString());
+            mixerOwnWindow->clearContentComponent();
+            mixerOwnWindow = nullptr;
+            addChildComponent (mixer);
+            mixer.setVisible (false);
+            resized();
+        }
+    }
     MediaBrowser browser;
     PianoRoll piano;
     GroupLinker groupLinker { project };
