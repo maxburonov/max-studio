@@ -8121,13 +8121,19 @@ public:
                     MouseActions::set ("clip", MouseActions::alt, "copy");
                     MouseActions::set ("clipEdge", MouseActions::alt, "trim");
                     MouseActions::set ("note", MouseActions::cmd, "toggle");       // = the standard: not kept as a change
+                    MouseActions::set ("ruler", MouseActions::alt, "play");
+                    MouseActions::set ("automation", MouseActions::none, "timeOnly");
                     MouseActions::load();
                     auto rc = MouseActions::resolve ("clip", altL), re = MouseActions::resolve ("clipEdge", altL);
                     const bool table = rc.special == MouseActions::copyMove && ! rc.mods.isAltDown() && rc.mods.isLeftButtonDown()
                                     && re.special == 0 && ! re.mods.isAltDown()
                                     && MouseActions::changedCount ("clip") == 1 && MouseActions::changedCount ("note") == 0
                                     && MouseActions::resolve ("clip", ModifierKeys (ModifierKeys::rightButtonModifier | ModifierKeys::altModifier)).mods.isAltDown()
-                                    && MouseActions::resolve ("clip", lb).mods == lb;
+                                    && MouseActions::resolve ("clip", lb).mods == lb
+                                    && MouseActions::resolve ("ruler", altL).special == MouseActions::playFromHere
+                                    && MouseActions::resolve ("automation", lb).special == MouseActions::timeOnly
+                                    && MouseActions::resolve ("lane", altL).mods.isAltDown()            // standard row: as before
+                                    && MouseActions::places().size() == 9;
                     { MouseActions::View v; v.setSize (1100, 560); v.show (0); }
 
                     // a MIDI clip at 4 s, Option-dragged 40 px to the right: the clip moves, a copy stays at 4 s

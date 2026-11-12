@@ -1,4 +1,5 @@
 #pragma once
+#include "MouseActions.h"
 #include "Project.h"
 
 //==============================================================================
@@ -223,7 +224,17 @@ public:
         }
     }
 
-    void mouseDown (const MouseEvent& e) override
+    // (307) the user's mouse actions for the automation line
+    int autoSpecial = 0;
+    void mouseDown (const MouseEvent& e0) override
+    {
+        auto r = MouseActions::resolve ("automation", e0.mods);
+        autoSpecial = r.special;
+        if (autoSpecial == MouseActions::nothing) { dragIndex = -1; return; }
+        mouseDownStd (MouseActions::withMods (e0, r.mods));
+    }
+
+    void mouseDownStd (const MouseEvent& e)
     {
         auto* param = Automation::current (*track);
         if (param == nullptr) return;
@@ -266,8 +277,10 @@ public:
         auto& curve = param->getCurve();
         auto t = timeAt (e.x);
         auto v = yToValue (*param, e.position.y);
-        if (e.mods.isShiftDown())                         // shift = value only
+        if (MouseActions::resolve ("automation", e.mods).mods.isShiftDown())     // shift = value only
             t = curve.getPointTime (dragIndex);
+        if (autoSpecial == MouseActions::timeOnly)        // (307) time only: the value stays
+            v = curve.getPointValue (dragIndex);
         dragIndex = curve.movePoint (*param, dragIndex, t, v, false, &project.getEdit().getUndoManager());
         repaint();
     }
@@ -323,7 +336,7 @@ private:
     te::TimePosition timeAt (int x) const
     {
         auto s = jmax (0.0, view.xToSec (x));
-        if (view.snap && ! ModifierKeys::getCurrentModifiers().isCommandDown())
+        if (view.snap && ! MouseActions::resolve ("automation", ModifierKeys::getCurrentModifiers()).mods.isCommandDown())
         {
             auto& ts = project.getEdit().tempoSequence;
             auto b = ts.toBeats (te::TimePosition::fromSeconds (s)).inBeats();

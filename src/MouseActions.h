@@ -47,7 +47,7 @@ namespace MouseActions
         return -1;
     }
 
-    enum Special { plain = 0, nothing, copyMove, timeOnly, verticalOnly, pitchOnly };
+    enum Special { plain = 0, nothing, copyMove, timeOnly, verticalOnly, pitchOnly, playFromHere };
 
     struct Action { const char* key; const char* name; int combo; int special; };   // combo: the modifier that does it as standard (-1: a new action)
     struct Place  { const char* key; const char* group; const char* name; std::vector<Action> actions; };
@@ -72,6 +72,33 @@ namespace MouseActions
                 { "trimFree",  "Trim off the grid",                                shift, plain },
                 { "stretch",   "Stretch the audio to fit (speed)",                 alt,   plain },
                 { "menu",      "Open the clip menu",                               ctrl,  plain },
+                { "nothing",   "Nothing",                                          -1,    nothing } } },
+            { "lane", "Arrange", "Empty area - click / drag",
+              { { "deselect",  "Clear the selection; drag: rubber band",           none,  plain },
+                { "keep",      "Keep the selection; drag: add to it",              shift, plain },
+                { "drawMidi",  "Drag: draw a MIDI region",                         cmd,   plain },
+                { "timeRange", "Drag: a time range across the tracks",             alt,   plain },
+                { "menu",      "Open the lane menu",                               ctrl,  plain },
+                { "play",      "Play from here",                                   -1,    playFromHere },
+                { "nothing",   "Nothing",                                          -1,    nothing } } },
+            { "header", "Arrange", "Track header - click / drag",
+              { { "select",    "Select only this track (drag: move it)",           none,  plain },
+                { "range",     "Select from the last track",                       shift, plain },
+                { "toggle",    "Add / take out of the selection",                  cmd,   plain },
+                { "menu",      "Open the track menu",                              ctrl,  plain },
+                { "nothing",   "Nothing",                                          -1,    nothing } } },
+            { "ruler", "Arrange", "Ruler - click / drag",
+              { { "locate",    "Move the playhead (drag: scrub)",                  none,  plain },
+                { "menu",      "Open the ruler menu",                              ctrl,  plain },
+                { "play",      "Play from here",                                   -1,    playFromHere },
+                { "nothing",   "Nothing",                                          -1,    nothing } } },
+            { "automation", "Arrange", "Automation line - click / drag",
+              { { "point",     "Add / move a point (on the grid)",                 none,  plain },
+                { "valueOnly", "Move the value only",                              shift, plain },
+                { "free",      "Off the grid",                                     cmd,   plain },
+                { "remove",    "Remove the point",                                 alt,   plain },
+                { "menu",      "Open the line menu (shapes)",                      ctrl,  plain },
+                { "timeOnly",  "Move in time only (value stays)",                  -1,    timeOnly },
                 { "nothing",   "Nothing",                                          -1,    nothing } } },
             { "note", "Piano Roll", "Note - click / drag",
               { { "move",      "Select and move",                                  none,  plain },

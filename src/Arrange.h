@@ -455,7 +455,25 @@ public:
     }
     void mouseExit (const MouseEvent&) override { if (hoverStrip) { hoverStrip = false; repaint(); } }
 
-    void mouseDown (const MouseEvent& e) override
+    // (307) the user's mouse actions for the ruler
+    void mouseDown (const MouseEvent& e0) override
+    {
+        auto r = MouseActions::resolve ("ruler", e0.mods);
+        if (r.special == MouseActions::nothing || r.special == MouseActions::playFromHere)
+        {
+            ignoreUp = true;                     // no scrub on the drag / release
+            if (r.special == MouseActions::playFromHere)
+            {
+                auto& tr = project.getEdit().getTransport();
+                tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, snapSec (view.xToSec (e0.x)))));
+                project.wakeForPlay(); tr.play (false);
+            }
+            return;
+        }
+        mouseDownStd (MouseActions::withMods (e0, r.mods));
+    }
+
+    void mouseDownStd (const MouseEvent& e)
     {
         auto& tr = project.getEdit().getTransport();
         downSec = snapSec (view.xToSec (e.x));
@@ -1131,7 +1149,17 @@ public:
         if (volume.isVisible()) volume.setBounds (row.withTrimmedRight (pan.isVisible() ? 2 : 8).withHeight (22).translated (0, -2));
     }
 
-    void mouseDown (const MouseEvent& e) override
+    // (307) the user's mouse actions for the track header
+    bool headerNothing = false;
+    void mouseDown (const MouseEvent& e0) override
+    {
+        auto r = MouseActions::resolve ("header", e0.mods);
+        headerNothing = r.special == MouseActions::nothing;
+        if (headerNothing) return;
+        mouseDownStd (MouseActions::withMods (e0, r.mods));
+    }
+
+    void mouseDownStd (const MouseEvent& e)
     {
         // as in the Finder (FinderSel): click = only this, Cmd = in / out, Shift = the anchor .. this
         if (e.mods.isPopupMenu() && project.getSelection().isSelected (track.get())) project.selectTrack (track.get());   // (the menu works on the selection)
@@ -1159,6 +1187,7 @@ public:
 
     void mouseDrag (const MouseEvent& e) override
     {
+        if (headerNothing) return;
         // drag the bottom edge to resize the track
         if (e.getMouseDownY() > dragStartH - 8)
         {
@@ -3851,8 +3880,10 @@ public:
     std::function<void (Rectangle<int>, bool additive, bool done)> onBand;
     bool banding = false;
 
+    int laneSpecial = 0;            // (307) the mouse action of this click / drag
     void mouseUp (const MouseEvent&) override
     {
+        if (laneSpecial != 0) { laneSpecial = 0; return; }
         if (banding) { banding = false; if (onBand) onBand ({}, false, true); return; }
         if (drawA < 0) return;
         auto a = jmin (drawA, drawB), b = jmax (drawA, drawB);
@@ -3868,8 +3899,10 @@ public:
         }
     }
 
-    void mouseDrag (const MouseEvent& e) override
+    void mouseDrag (const MouseEvent& e0) override
     {
+        if (laneSpecial != 0) return;
+        const auto e = MouseActions::withMods (e0, MouseActions::resolve ("lane", e0.mods).mods);
         if (e.mods.isPopupMenu() || e.getDistanceFromDragStart() < 4) return;
         if (e.mods.isCommandDown() && canDrawMidi())
         {
@@ -3957,7 +3990,24 @@ public:
         m.showMenuAsync (PopupMenu::Options().withMousePosition());
     }
 
-    void mouseDown (const MouseEvent& e) override
+    // (307) the user's mouse actions for the empty area
+    void mouseDown (const MouseEvent& e0) override
+    {
+        auto r = MouseActions::resolve ("lane", e0.mods);
+        laneSpecial = r.special;
+        if (r.special == MouseActions::nothing) return;
+        if (r.special == MouseActions::playFromHere)
+        {
+            project.selectTrack (track.get());
+            auto& tr = project.getEdit().getTransport();
+            tr.setPosition (te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (e0.x))));
+            project.wakeForPlay(); tr.play (false);
+            return;
+        }
+        mouseDownStd (MouseActions::withMods (e0, r.mods));
+    }
+
+    void mouseDownStd (const MouseEvent& e)
     {
         drawA = drawB = -1;
         banding = false;
