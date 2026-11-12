@@ -39,9 +39,9 @@ namespace MaxRackInfo
     }
     inline const Mod* find (const String& id) { for (auto& m : mods()) if (id == m.id) return &m; return nullptr; }
     inline const char* familyName (int f) { static const char* n[] { "DYNAMICS", "EQ", "COLOUR", "CONSOLE", "UTILITY" }; return n[jlimit (0, 4, f)]; }
-    // Graphite + Ice family colours (design/max_rack.html THEMES.graphite)
-    inline Colour famC1 (int f) { static const uint32 c[] { 0xffff3b5c, 0xff00d4ff, 0xffff4d2e, 0xff3d7bff, 0xff9aa1b4 }; return Colour (c[jlimit (0, 4, f)]); }
-    inline Colour famC2 (int f) { static const uint32 c[] { 0xffff2d9a, 0xff3d7bff, 0xffff2d6a, 0xff7a5cff, 0xffc9cdd8 }; return Colour (c[jlimit (0, 4, f)]); }
+    // Graphite Serious family colours (design/max_rack.html THEMES.serious, approved 2026-11-12 09:19)
+    inline Colour famC1 (int f) { static const uint32 c[] { 0xffd6243c, 0xff0b9fd0, 0xffd8431f, 0xff2f63e0, 0xff8b8f99 }; return Colour (c[jlimit (0, 4, f)]); }
+    inline Colour famC2 (int f) { static const uint32 c[] { 0xffb51e5e, 0xff2f63e0, 0xffc41f45, 0xff4b3fd6, 0xffb5b9c2 }; return Colour (c[jlimit (0, 4, f)]); }
     // a control's name as shown: the Lab's name made readable ("High_Pass_Filter" -> "HIGH PASS")
     inline String label (const std::string& c)
     {
@@ -290,7 +290,7 @@ private:
 inline const char* MaxRackPlugin::xmlTypeName = "MaxVirtualMixRack";
 
 //==============================================================================
-// The window (design/max_rack.html v7, Graphite + Ice, approved 2026-11-11): toolbar (logo, chain name, undo / redo,
+// The window (design/max_rack.html v7, approved 2026-11-11; colours Graphite Serious, approved 2026-11-12 09:19): toolbar (logo, chain name, undo / redo,
 // A / B, power), the module browser on the left (families, our names; click puts the module into the chosen slot,
 // drag drops it onto a slot), five 190 px slots in view of eight (the tabs at the bottom scroll and pick), each slot:
 // header (power, solo, its module, letter, remove), the module's face (its controls with a sound in this build: pearl
@@ -319,21 +319,21 @@ public:
     {
         using namespace MaxRackInfo;
         // window: graphite night
-        { ColourGradient bg (Colour (0xff22262f), 720, 1044, Colour (0xff08090c), 720, -300, true); bg.addColour (0.45, Colour (0xff121419)); g.setGradientFill (bg); g.fillAll(); }
-        const Colour panel (0xbf16191f), line (0xff2a2e38), dim (0xff5d6690), txt (0xffdfe3ff);
+        { ColourGradient bg (Colour (0xff1b1c1f), 720, 1044, Colour (0xff070708), 720, -300, true); bg.addColour (0.45, Colour (0xff0f1012)); g.setGradientFill (bg); g.fillAll(); }
+        const Colour panel (0xd9121316), line (0xff26282d), dim (0xff6b6f7a), txt (0xffdcdee4);
         // toolbar
         g.setColour (panel); g.fillRect (0, 0, getWidth(), 52); g.setColour (line); g.fillRect (0, 52, getWidth(), 1);
-        g.setColour (Colour (0xfff2f4ff)); g.setFont (MaxHW::font (10.5f, false, 0.2f)); g.drawText ("MAX", Rectangle<float> (14, 10, 196, 16), Justification::centredLeft);
+        g.setColour (Colour (0xfff0f1f4)); g.setFont (MaxHW::font (10.5f, false, 0.2f)); g.drawText ("MAX", Rectangle<float> (14, 10, 196, 16), Justification::centredLeft);
         g.setFont (MaxHW::font (10.5f, true, 0.2f)); g.drawText ("VIRTUAL MIX RACK", Rectangle<float> (14, 25, 196, 16), Justification::centredLeft);
         box (g, chainR, line); g.setColour (dim); g.setFont (MaxHW::font (8.0f, true, 0.15f)); g.drawText ("CHAIN", chainR.reduced (10, 4).withHeight (10), Justification::topLeft);
-        g.setColour (Colour (0xfff2f4ff)); g.setFont (FontOptions (12.5f)); g.drawText (plugin.state.getProperty ("chainName", "Manual").toString(), chainR.reduced (10, 4).withTrimmedTop (10), Justification::bottomLeft);
+        g.setColour (Colour (0xfff0f1f4)); g.setFont (FontOptions (12.5f)); g.drawText (plugin.state.getProperty ("chainName", "Manual").toString(), chainR.reduced (10, 4).withTrimmedTop (10), Justification::bottomLeft);
         icon (g, undoR, MaxHW::u8 ("\xe2\x86\xb6"), false); icon (g, redoR, MaxHW::u8 ("\xe2\x86\xb7"), false);
         const bool slotB = (int) plugin.state.getProperty ("rackAB", 0) == 1;
         icon (g, aR, "A", ! slotB); icon (g, bR, "B", slotB); icon (g, clearR, MaxHW::u8 ("\xe2\x8c\xab"), false);
         { // power
             const bool on = plugin.isEnabled();
-            if (on) { ColourGradient pg (Colour (0xff00d4ff), powerR.getX(), 0, Colour (0xff3d7bff), powerR.getRight(), 0, false); g.setGradientFill (pg); }
-            else g.setColour (Colour (0xff2a2e38));
+            if (on) { ColourGradient pg (Colour (0xff0b9fd0), powerR.getX(), 0, Colour (0xff2f63e0), powerR.getRight(), 0, false); g.setGradientFill (pg); }
+            else g.setColour (Colour (0xff26282d));
             g.fillRoundedRectangle (powerR, 12);
             g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (18, 18).withCentre ({ on ? powerR.getRight() - 12 : powerR.getX() + 12, powerR.getCentreY() }));
         }
@@ -343,7 +343,7 @@ public:
         // the browser
         g.setColour (panel); g.fillRoundedRectangle (side, 12); g.setColour (line); g.drawRoundedRectangle (side, 12, 1);
         g.setColour (Colour (0x55000000)); g.fillRoundedRectangle (Rectangle<float> (18, 68, 186, 26), 9);
-        g.setColour (Colour (0x403d7bff)); g.fillRoundedRectangle (Rectangle<float> (21, 71, 180, 20), 7);
+        g.setColour (Colour (0x332f63e0)); g.fillRoundedRectangle (Rectangle<float> (21, 71, 180, 20), 7);
         g.setColour (Colours::white); g.setFont (MaxHW::font (10.0f, true, 0.1f)); g.drawText ("MODULES", Rectangle<float> (21, 71, 180, 20), Justification::centred);
         static const char* famNames[] { "DYN", "EQ", "COLOUR", "CONSOLE", "UTILITY", "ALL" };
         for (int f = 0; f < 6; ++f)
@@ -351,18 +351,18 @@ public:
             const auto r = famR (f); const bool on = filter == (f == 5 ? -1 : f); const Colour c = famC1 (f == 5 ? 4 : f);
             g.setColour (on ? c.withAlpha (0.28f) : Colours::transparentBlack); g.fillRoundedRectangle (r, 7);
             g.setColour (on ? c : line); g.drawRoundedRectangle (r, 7, 1);
-            g.setColour (on ? Colours::white : Colour (0xff7c84ad)); g.setFont (MaxHW::font (8.5f, true, 0.1f)); g.drawText (famNames[f], r, Justification::centred);
+            g.setColour (on ? Colours::white : Colour (0xff7d818b)); g.setFont (MaxHW::font (8.5f, true, 0.1f)); g.drawText (famNames[f], r, Justification::centred);
         }
         const auto list = shown();
         for (int k = 0; k < (int) list.size() && k < 12; ++k)
         {
             const auto& m = *list[(size_t) k]; const auto r = listR (k); const Colour c = famC1 (m.family);
-            if (r.contains (mousePos)) { g.setColour (Colour (0x1a3d7bff)); g.fillRoundedRectangle (r, 9); g.setColour (Colour (0xff2f3a74)); g.drawRoundedRectangle (r, 9, 1); }
+            if (r.contains (mousePos)) { g.setColour (Colour (0x142f63e0)); g.fillRoundedRectangle (r, 9); g.setColour (Colour (0xff33363d)); g.drawRoundedRectangle (r, 9, 1); }
             auto th = Rectangle<float> (r.getX() + 6, r.getY() + 5, 22, 36);
             g.setColour (m.light ? Colour (0xffdfe3ef) : Colour (0xff10131a)); g.fillRoundedRectangle (th, 4);
             g.setColour (c); g.fillRect (th.withHeight (2));
             for (int d = 0; d < 3; ++d) { g.setColour (Colour (0xffeef1f9)); g.fillEllipse (Rectangle<float> (7, 7).withCentre ({ th.getCentreX(), th.getY() + 10 + d * 10.0f })); }
-            g.setColour (Colour (0xfff2f4ff)); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (m.name, r.withTrimmedLeft (36).withHeight (24).translated (0, 4), Justification::centredLeft);
+            g.setColour (Colour (0xfff0f1f4)); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (m.name, r.withTrimmedLeft (36).withHeight (24).translated (0, 4), Justification::centredLeft);
             g.setColour (c); g.setFont (MaxHW::font (8.0f, true, 0.15f)); g.drawText (familyName (m.family), r.withTrimmedLeft (36).withTrimmedTop (24).withHeight (14), Justification::centredLeft);
         }
         g.setColour (dim); g.setFont (FontOptions (9.5f));
@@ -375,11 +375,11 @@ public:
         g.setColour (Colour (0x4da0afeb)); g.fillRoundedRectangle (Rectangle<float> (222 + 966.0f * first / 8.0f, 790, 966 * 5.0f / 8.0f, 6), 3);
         for (int i = 0; i < MaxRackPlugin::numSlots; ++i)
         {
-            const auto r = tabR (i); const auto* m = find (plugin.moduleOf (i)); const Colour c = m ? famC1 (m->family) : Colour (0xff3c4470);
+            const auto r = tabR (i); const auto* m = find (plugin.moduleOf (i)); const Colour c = m ? famC1 (m->family) : Colour (0xff4a4d55);
             g.setColour (panel); g.fillRoundedRectangle (r, 7);
-            g.setColour (i == selected ? c : (visible (i) ? Colour (0xff2a3266) : line)); g.drawRoundedRectangle (r, 7, i == selected ? 1.5f : 1.0f);
+            g.setColour (i == selected ? c : (visible (i) ? Colour (0xff3a3d45) : line)); g.drawRoundedRectangle (r, 7, i == selected ? 1.5f : 1.0f);
             g.setFont (FontOptions (9.0f, Font::bold)); g.setColour (c); g.drawText (String::charToString ((juce_wchar) ('A' + i)), r.withWidth (22).translated (6, 0), Justification::centred);
-            g.setFont (FontOptions (9.0f)); g.setColour (m ? (visible (i) ? txt : Colour (0xff7c84ad)) : Colour (0xff3c4470));
+            g.setFont (FontOptions (9.0f)); g.setColour (m ? (visible (i) ? txt : Colour (0xff7d818b)) : Colour (0xff4a4d55));
             g.drawText (m ? m->name : "+", r.withTrimmedLeft (26), Justification::centredLeft, true);
         }
         // IN / OUT meters
@@ -394,42 +394,42 @@ public:
     {
         using namespace MaxRackInfo;
         const auto* m = find (plugin.moduleOf (i));
-        const Colour c1 = m ? famC1 (m->family) : Colour (0xff3c4470), c2 = m ? famC2 (m->family) : Colour (0xff3c4470), line (0xff2a2e38);
+        const Colour c1 = m ? famC1 (m->family) : Colour (0xff4a4d55), c2 = m ? famC2 (m->family) : Colour (0xff4a4d55), line (0xff26282d);
         const auto h = headR (i);
         // header: power, solo, module, letter, remove
         auto sq = [&] (Rectangle<float> r, const String& t, bool on)
         {
             g.setColour (on ? c1.withAlpha (0.35f) : Colours::transparentBlack); g.fillRoundedRectangle (r, 6);
             g.setColour (on ? c1 : line); g.drawRoundedRectangle (r, 6, 1);
-            g.setColour (on ? Colours::white : Colour (0xff5d6690)); g.setFont (FontOptions (9.0f, Font::bold)); g.drawText (t, r, Justification::centred);
+            g.setColour (on ? Colours::white : Colour (0xff6b6f7a)); g.setFont (FontOptions (9.0f, Font::bold)); g.drawText (t, r, Justification::centred);
         };
         sq (pwrR (i), MaxHW::u8 ("\xe2\x8f\xbb"), m != nullptr && plugin.powerOf (i)); sq (soloR (i), "S", plugin.soloOf (i));
-        { const auto r = modR (i); g.setColour (Colour (0x99030510)); g.fillRoundedRectangle (r, 6); g.setColour (line); g.drawRoundedRectangle (r, 6, 1);
-          g.setColour (m ? Colour (0xffc9cff0) : Colour (0xff5d6690)); g.setFont (FontOptions (9.5f)); g.drawText (m ? m->name : "empty", r.reduced (6, 0), Justification::centredLeft, true); }
+        { const auto r = modR (i); g.setColour (Colour (0x99050506)); g.fillRoundedRectangle (r, 6); g.setColour (line); g.drawRoundedRectangle (r, 6, 1);
+          g.setColour (m ? Colour (0xffc3c6cf) : Colour (0xff6b6f7a)); g.setFont (FontOptions (9.5f)); g.drawText (m ? m->name : "empty", r.reduced (6, 0), Justification::centredLeft, true); }
         { const auto r = letterR (i); g.setColour (c1); g.fillRoundedRectangle (r, 6); g.setColour (Colours::white); g.setFont (FontOptions (10.0f, Font::bold)); g.drawText (String::charToString ((juce_wchar) ('A' + i)), r, Justification::centred); }
         sq (removeR (i), MaxHW::u8 ("\xe2\x9c\x95"), false);
         // face
         const auto f = faceR (i);
         if (m == nullptr)
         {
-            g.setColour (Colour (0x66101217)); g.fillRoundedRectangle (f, 12);
-            g.setColour (i == selected ? Colour (0xff3d7bff) : line); { Path p; p.addRoundedRectangle (f.reduced (0.5f), 12); PathStrokeType st (1.0f); float dash[] { 5, 4 }; Path d; st.createDashedStroke (d, p, dash, 2); g.fillPath (d); }
-            g.setColour (Colour (0xff5d6690)); g.setFont (FontOptions (11.0f)); g.drawText ("Drop a module here", f, Justification::centred);
+            g.setColour (Colour (0x660e0f11)); g.fillRoundedRectangle (f, 12);
+            g.setColour (i == selected ? Colour (0xff2f63e0) : line); { Path p; p.addRoundedRectangle (f.reduced (0.5f), 12); PathStrokeType st (1.0f); float dash[] { 5, 4 }; Path d; st.createDashedStroke (d, p, dash, 2); g.fillPath (d); }
+            g.setColour (Colour (0xff6b6f7a)); g.setFont (FontOptions (11.0f)); g.drawText ("Drop a module here", f, Justification::centred);
             return;
         }
         if (m->light)
         {
-            ColourGradient bg (Colour (0xffeceff8), f.getCentreX(), f.getY(), Colour (0xffd6dbec), f.getCentreX(), f.getBottom(), false); g.setGradientFill (bg); g.fillRoundedRectangle (f, 12);
+            ColourGradient bg (Colour (0xffe3e5ea), f.getCentreX(), f.getY(), Colour (0xffc9ccd4), f.getCentreX(), f.getBottom(), false); g.setGradientFill (bg); g.fillRoundedRectangle (f, 12);
         }
         else
         {
-            ColourGradient bg (Colour (0xff171a21).interpolatedWith (c1, 0.18f), f.getCentreX(), f.getY(), Colour (0xff0a0b0e), f.getCentreX(), f.getBottom(), false);
-            bg.addColour (0.55, Colour (0xff101217)); g.setGradientFill (bg); g.fillRoundedRectangle (f, 12);
+            ColourGradient bg (Colour (0xff141518).interpolatedWith (c1, 0.18f), f.getCentreX(), f.getY(), Colour (0xff08090a), f.getCentreX(), f.getBottom(), false);
+            bg.addColour (0.55, Colour (0xff0e0f11)); g.setGradientFill (bg); g.fillRoundedRectangle (f, 12);
             g.setColour (c1.withAlpha (0.35f).interpolatedWith (line, 0.5f)); g.drawRoundedRectangle (f, 12, 1);
         }
         { ColourGradient tg (c1, f.getX(), 0, c2, f.getRight(), 0, false); g.setGradientFill (tg); g.fillRoundedRectangle (f.withHeight (3), 1.5f); }
         if (i == selected) { g.setColour (c1.withAlpha (0.5f)); g.drawRoundedRectangle (f.expanded (1.5f), 13, 1.2f); }
-        const Colour ink = m->light ? Colour (0xff4b5170) : Colour (0xffdfe3ff), sub = m->light ? Colour (0xff7d84a3) : Colour (0xff8b93bd);
+        const Colour ink = m->light ? Colour (0xff4b5170) : Colour (0xffdcdee4), sub = m->light ? Colour (0xff7d84a3) : Colour (0xff8c909a);
         if (m->family == 0) paintGrMeter (g, grMeterR (i), grShown[i], c1, c2);
         for (auto& it : layout (i))
         {
@@ -442,15 +442,15 @@ public:
         g.setColour (c1); g.setFont (MaxHW::font (7.5f, true, 0.35f)); g.drawText (familyName (m->family), Rectangle<float> (f.getX(), f.getBottom() - 18, slotW, 10), Justification::centred);
         // out gain
         const auto o = ogR (i);
-        g.setColour (Colour (0xbf16191f)); g.fillRoundedRectangle (o, 9); g.setColour (line); g.drawRoundedRectangle (o, 9, 1);
-        g.setColour (Colour (0xff5d6690)); g.setFont (MaxHW::font (7.5f, true, 0.2f)); g.drawText ("OUT GAIN", o.withWidth (54).translated (10, 0), Justification::centredLeft);
+        g.setColour (Colour (0xd9121316)); g.fillRoundedRectangle (o, 9); g.setColour (line); g.drawRoundedRectangle (o, 9, 1);
+        g.setColour (Colour (0xff6b6f7a)); g.setFont (MaxHW::font (7.5f, true, 0.2f)); g.drawText ("OUT GAIN", o.withWidth (54).translated (10, 0), Justification::centredLeft);
         const auto tr = ogTrack (i); const float db = plugin.outDbOf (i), fr = (db + 24.0f) / 48.0f;
         g.setColour (Colour (0x24a0afeb)); g.fillRoundedRectangle (tr.withSizeKeepingCentre (tr.getWidth(), 4), 2);
         g.setColour (Colour (0x59a0afeb)); g.fillRect (Rectangle<float> (1, 10).withCentre (tr.getCentre()));
         const Point<float> th (tr.getX() + tr.getWidth() * fr, tr.getCentreY());
         g.setColour (c1.withAlpha (0.4f)); g.fillEllipse (Rectangle<float> (18, 18).withCentre (th));
         g.setColour (Colour (0xffeef1f9)); g.fillEllipse (Rectangle<float> (13, 13).withCentre (th));
-        g.setColour (Colour (0xffdfe3ff)); g.setFont (FontOptions (9.5f)); g.drawText (String (db, 1) + "dB", o.withTrimmedLeft (o.getWidth() - 50).withTrimmedRight (8), Justification::centredRight);
+        g.setColour (Colour (0xffdcdee4)); g.setFont (FontOptions (9.5f)); g.drawText (String (db, 1) + "dB", o.withTrimmedLeft (o.getWidth() - 50).withTrimmedRight (8), Justification::centredRight);
     }
 
     // ---- the face's controls: knobs two per row, switches as pill rows ----
@@ -507,7 +507,7 @@ public:
     Rectangle<float> grMeterR (int i) const { const auto f = faceR (i); return { f.getX() + 12, f.getY() + 14, slotW - 24, 66 }; }
     void paintGrMeter (Graphics& g, Rectangle<float> r, float gr, Colour c1, Colour c2)
     {
-        { ColourGradient bg (Colour (0xff1d2430), r.getCentreX(), r.getBottom() + 40, Colour (0xff06070a), r.getCentreX(), r.getY() - 30, true); bg.addColour (0.5, Colour (0xff0e1117)); g.setGradientFill (bg); g.fillRoundedRectangle (r, 10); }
+        { ColourGradient bg (Colour (0xff1a1c20), r.getCentreX(), r.getBottom() + 40, Colour (0xff050506), r.getCentreX(), r.getY() - 30, true); bg.addColour (0.5, Colour (0xff0c0d0f)); g.setGradientFill (bg); g.fillRoundedRectangle (r, 10); }
         g.setColour (Colour (0x2ea0afeb)); g.drawRoundedRectangle (r, 10, 1);
         const float fr = jlimit (0.0f, 1.0f, gr / 20.0f);   // 0 .. 20 dB
         const Point<float> cc (r.getCentreX(), r.getBottom() + 18); const float R0 = r.getHeight() - 8, R1 = r.getHeight() + 4;
@@ -520,7 +520,7 @@ public:
         }
         g.setColour (Colours::white); g.setFont (FontOptions (20.0f).withStyle ("Light"));
         g.drawText (gr > 0.05f ? String (-gr, 1) : String ("0.0"), r.withTrimmedTop (r.getHeight() * 0.38f).withHeight (24), Justification::centred);
-        g.setColour (Colour (0xff7f88b4)); g.setFont (MaxHW::font (6.5f, true, 0.25f)); g.drawText ("GAIN REDUCTION  dB", r.withTrimmedTop (r.getHeight() - 14), Justification::centred);
+        g.setColour (Colour (0xff80848e)); g.setFont (MaxHW::font (6.5f, true, 0.25f)); g.drawText ("GAIN REDUCTION  dB", r.withTrimmedTop (r.getHeight() - 14), Justification::centred);
     }
     static String valueText (const maxdsp::RackModule::Control& c, double v)
     {
@@ -553,8 +553,8 @@ public:
         {
             const bool on = cur == String (c.words[k]);
             g.setColour (on ? c1.withAlpha (light ? 1.0f : 0.32f) : (light ? Colour (0xfff2f4fa) : Colours::transparentBlack)); g.fillRoundedRectangle (ps[k], 8);
-            g.setColour (on ? c1 : (light ? Colour (0x33787faa) : Colour (0xff2a3058))); g.drawRoundedRectangle (ps[k], 8, 1);
-            g.setColour (on ? Colours::white : (light ? Colour (0xff7d84a3) : Colour (0xff7c84ad))); g.setFont (MaxHW::font (7.5f, true, 0.05f));
+            g.setColour (on ? c1 : (light ? Colour (0x33787faa) : Colour (0xff2c2e34))); g.drawRoundedRectangle (ps[k], 8, 1);
+            g.setColour (on ? Colours::white : (light ? Colour (0xff7d84a3) : Colour (0xff7d818b))); g.setFont (MaxHW::font (7.5f, true, 0.05f));
             g.drawText (pillText (c, c.words[k]), ps[k].reduced (2, 0), Justification::centred, true);
         }
     }
@@ -697,18 +697,18 @@ private:
             }
         plugin.state.setProperty ("rackAB", to, nullptr); repaint();
     }
-    void box (Graphics& g, Rectangle<float> r, Colour line) { g.setColour (Colour (0x99030510)); g.fillRoundedRectangle (r, 9); g.setColour (line); g.drawRoundedRectangle (r, 9, 1); }
+    void box (Graphics& g, Rectangle<float> r, Colour line) { g.setColour (Colour (0x99050506)); g.fillRoundedRectangle (r, 9); g.setColour (line); g.drawRoundedRectangle (r, 9, 1); }
     void icon (Graphics& g, Rectangle<float> r, const String& t, bool on)
     {
-        g.setColour (on ? Colour (0x473d7bff) : Colour (0x80141a3c)); g.fillRoundedRectangle (r, 9);
-        g.setColour (on ? Colour (0xff3d7bff) : Colour (0xff2a2e38)); g.drawRoundedRectangle (r, 9, 1);
-        g.setColour (on ? Colours::white : (r.contains (mousePos) ? Colour (0xffdfe3ff) : Colour (0xff8b93bd))); g.setFont (FontOptions (12.0f, Font::bold)); g.drawText (t, r, Justification::centred);
+        g.setColour (on ? Colour (0x382f63e0) : Colour (0x80141518)); g.fillRoundedRectangle (r, 9);
+        g.setColour (on ? Colour (0xff2f63e0) : Colour (0xff26282d)); g.drawRoundedRectangle (r, 9, 1);
+        g.setColour (on ? Colours::white : (r.contains (mousePos) ? Colour (0xffdcdee4) : Colour (0xff8c909a))); g.setFont (FontOptions (12.0f, Font::bold)); g.drawText (t, r, Justification::centred);
     }
     void meter (Graphics& g, Rectangle<float> r, float lin)
     {
         const float db = lin > 1e-6f ? 20.0f * std::log10 (lin) : -100.0f, fr = jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
         g.setColour (Colour (0x24a0afeb)); g.fillRoundedRectangle (r, 3);
-        ColourGradient mg (Colour (0xff00d4ff), r.getX(), 0, Colour (0xffff2a3d), r.getRight(), 0, false); mg.addColour (0.75, Colour (0xff3d7bff));
+        ColourGradient mg (Colour (0xff0b9fd0), r.getX(), 0, Colour (0xffff2a3d), r.getRight(), 0, false); mg.addColour (0.75, Colour (0xff2f63e0));
         g.setGradientFill (mg); g.fillRoundedRectangle (r.withWidth (r.getWidth() * fr), 3);
     }
     void timerCallback() override
