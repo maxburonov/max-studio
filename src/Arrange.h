@@ -2664,7 +2664,7 @@ public:
             float hx = -1.0f;
             if (auto w = dynamic_cast<te::WaveAudioClip*> (clip.get()); w != nullptr && inFlexBody (e.position) && warpMarkerAt (e.position) < 0
                  && ! e.mods.isAltDown() && ! e.mods.isCommandDown())
-                hx = contentToX (*w, flexSnap (*w, xToContent (*w, e.position.x)));
+                hx = e.mods.isShiftDown() ? e.position.x : contentToX (*w, flexSnap (*w, xToContent (*w, e.position.x)));
             if (std::abs (hx - flexHoverX) > 0.5f) { flexHoverX = hx; repaint(); }
         }
         auto z = zoneAt (e.position);
@@ -2803,6 +2803,22 @@ private:
     {
         auto w = dynamic_cast<te::WaveAudioClip*> (clip.get());
         if (w == nullptr) return false;
+        // (user 2026-11-13 02:06) Shift + click in Word Stretch (Cmd+F): a stretch marker exactly where clicked - no
+        // pulling to a transient, no neighbour anchors, not pulled onto the grid; drag it on from there if wanted.
+        // Without Shift: as before (the word's transient, pulled onto the grid on a click)
+        if (e.mods.isShiftDown())
+        {
+            project.getEdit().getUndoManager().beginNewTransaction ("Stretch marker");
+            rememberWarp();
+            StretchMarkers::enable (*w);
+            const int idx = StretchMarkers::insertAt (*w, xToContent (*w, e.position.x));
+            auto& wtm0 = w->getWarpTimeManager();
+            if (idx <= 0 || idx >= wtm0.getMarkers().size() - 1) return false;
+            warpDrag = idx; mode = Mode::warp; flexCreated = false; flexHoverX = -1.0f;
+            warpDragStart = markerTimelineSec (idx);
+            repaint();
+            return true;
+        }
         auto click = flexSnap (*w, xToContent (*w, e.position.x));
         project.getEdit().getUndoManager().beginNewTransaction ("Stretch marker");
         rememberWarp();

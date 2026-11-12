@@ -94,8 +94,10 @@ bool WaveAudioClip::needsRender() const
     if (! edit.shouldPlay())
         return false;
 
+    // Max Studio (2026-11-13): no proxy render for warp markers - playback (EditNodeBuilder) and the arrange's
+    // waveform read the ORIGINAL file of a warped clip, so that background render was never used, only extra load
     return ! isUsingARA()
-        && (isReversed || (warpTime && canUseProxy()) || (clipEffects != nullptr && canHaveEffects()))
+        && (isReversed || (clipEffects != nullptr && canHaveEffects()))
         && AudioFile (edit.engine, getOriginalFile()).isValid();
 }
 
