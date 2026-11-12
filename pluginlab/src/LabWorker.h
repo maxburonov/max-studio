@@ -1040,7 +1040,7 @@ inline int measure (const File& jobFile)
                 for (auto& e : RangedDirectoryIterator (modDir, false, "*.epl", File::findDirectories))
                 {
                     const auto info = JSON::parse (e.getFile().getChildFile ("Contents/Resources/moduleInfo.json"));
-                    const String code = info.getProperty ("ModuleId", "").toString(), name = info.getProperty ("EplDisplayName", "").toString().trim();
+                    const String code = info.getProperty ("ModuleId", "").toString(), name = info.getProperty ("EplDisplayName", "").toString().replaceCharacters ("\r\n\t", "   ").trim().replace ("  ", " ");   // "Classic\nTubes" -> "Classic Tubes"
                     if (code.length() == 4 && name.isNotEmpty() && modules.find (code) == modules.end()) { modules[code] = name; ++added; }
                 }
             moduleReport.add (String (added) + " modules found only in the rack's installed modules (" + modDir.getFullPathName() + ")");
