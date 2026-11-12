@@ -1,0 +1,28 @@
+# Audio quantize - four DAWs and ours (308 / user 2026-11-12 12:58)
+
+Ableton: watched in Live 12 Suite trial (Windows, 12:59-13:02) on the demo vocal: Warp on -> right-click the waveform ->
+Quantize Settings -> Apply; undone after (Edit menu showed "Undo Quantize Audio", then "Undo Change 'Warped'").
+Logic, Reaper: read (Apple / Cockos pages, Sound On Sound) - the Mac was off. Pro Tools: from its documentation earlier.
+Nothing here is measured (sound quality of each method not compared yet).
+
+## What each does
+| | how | settings | gaps | multitrack |
+|---|---|---|---|---|
+| Ableton | warp markers on every transient, moved to the grid, audio stretched between | grid 1/4 1/8 1/16 1/32, triplets, Amount %; works on a selection in the clip | none (stretch) | - |
+| Ableton groove | Extract Groove from a clip; Groove Pool applies it to warped audio too | Base, Quantize, Timing, Random, Velocity, global amount | none | - |
+| Logic | Flex Time per track; transient markers; region Quantize | Q-Strength, Q-Swing, Q-Range (only hits near / far from the grid) | Slicing: none stretched, gaps; other modes stretch | Quantize reference track, grouped drums move together (phase-locked) |
+| Reaper | Dynamic Split (D): split at transients OR write stretch markers; then Quantize item positions / Snap stretch markers to grid | transient threshold, min slice length, pads, fades; only inside a time selection | split: Fill gaps action; markers: none | split selected and grouped items |
+| Max Studio now | Tools::quantizeAudio cuts the clip at hits and moves slices to the grid; Warp to grid; Word Stretch markers by hand | grid = the current grid, strength 1.0 and sensitivity 0.5 fixed in the UI | slices: gaps / overlaps | none |
+
+Ableton seen: on a sung vocal every transient got a marker, inside words too (dozens per phrase) and all went to 1/16.
+
+## What we lack (proposals, the user decides)
+1. A quantize panel: grid (incl. triplets), Strength %, Swing, Range (only hits close to / far from the grid), transient
+   sensitivity, minimum slice length - our function already takes strength / sensitivity. Small-medium.
+2. Two methods to pick: slice (drums; no stretch) + fill gaps / short crossfades, or stretch markers (vocals, bass;
+   no gaps) built on our Word Stretch markers. Medium.
+3. Only inside the selected time range (fills left alone). Small.
+4. Drums: one reference track, all the drum tracks cut / moved at the same places (phase stays). Larger.
+5. Groove from audio and onto audio (now only MIDI). Medium.
+6. Vocals: words, not every transient - a hit per word / syllable start (our Word Stretch already finds words), so a
+   vocal is not chopped like Ableton did. Our own idea; needs a null / listening test.
