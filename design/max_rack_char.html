@@ -749,7 +749,7 @@ function micDraw(S, mod, word) {
     const metal = rb ? `gold${I}` : `chr${I}`;
     // the stand pipe and the swivel (behind the body's bottom)
     S.h += `<rect x="${cx - 6}" y="340" width="12" height="30" fill="url(#rodV${I})"/><rect x="${cx - 6}" y="340" width="12" height="30" fill="#000" opacity=".25"/>`;
-    S.h += `<rect x="${cx - 26}" y="326" width="52" height="18" rx="8" fill="url(#sat${I})" stroke="#1d1e20" stroke-width=".8"/><rect x="${cx - 26}" y="326" width="52" height="18" rx="8" fill="#fff" filter="url(#brH${I})" opacity=".25"/><rect x="${cx - 24}" y="327" width="48" height="2" rx="1" fill="#fff" opacity=".55"/>`;
+    S.h += `<defs><linearGradient id="kn${I}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4c50"/><stop offset=".35" stop-color="#1e1f22"/><stop offset="1" stop-color="#050506"/></linearGradient></defs><rect x="${cx - 26}" y="326" width="52" height="18" rx="8" fill="url(#kn${I})" stroke="#000" stroke-width=".8"/><rect x="${cx - 24}" y="327" width="48" height="1.4" rx=".7" fill="#9a9da2" opacity=".6"/>`;
     S.h += `<circle cx="${cx + 34}" cy="335" r="10" fill="#000" opacity=".5" filter="url(#soft1${I})"/><circle cx="${cx + 32}" cy="335" r="9.5" fill="url(#chr${I})" stroke="#1d1e20" stroke-width=".8"/>`;
     for (let k = 0; k < 16; ++k) { const a2 = k / 16 * 2 * Math.PI; S.h += `<line x1="${cx + 32 + 7.5 * Math.cos(a2)}" y1="${335 + 7.5 * Math.sin(a2)}" x2="${cx + 32 + 9.4 * Math.cos(a2)}" y2="${335 + 9.4 * Math.sin(a2)}" stroke="#202124" stroke-width=".9"/>`; }
     S.h += `<circle cx="${cx + 32}" cy="335" r="4" fill="url(#sat${I})" stroke="#2a2b2e" stroke-width=".6"/><circle cx="${cx + 30.5}" cy="333.5" r="1.4" fill="#fff" opacity=".8"/>`;
@@ -758,9 +758,10 @@ function micDraw(S, mod, word) {
     const RX = p.bw / 2 + 28, RY = 9, rings = [216, 292];
     const ringArc = (y, front) => { const d = `M ${cx - RX} ${y} A ${RX} ${RY} 0 0 ${front ? 0 : 1} ${cx + RX} ${y}`;
       S.h += `<path d="${d}" fill="none" stroke="#000" stroke-width="8" opacity="${front ? .45 : .3}" transform="translate(2 3)" filter="url(#soft1${I})"/>`;
-      S.h += `<path d="${d}" fill="none" stroke="#1c1d1f" stroke-width="7"/><path d="${d}" fill="none" stroke="${front ? '#a7aaae' : '#6c6f73'}" stroke-width="5.4"/>`;
-      S.h += `<path d="${d}" fill="none" stroke="${front ? '#f1f2f3' : '#a3a6a9'}" stroke-width="1.2" opacity=".85" transform="translate(0 -1.6)"/><path d="${d}" fill="none" stroke="#3a3c3f" stroke-width="1" transform="translate(0 2)"/>`; };
-    const cord = (x1, y1, x2, y2) => S.h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#0c0c0d" stroke-width="2.6" stroke-linecap="round"/><line x1="${x1}" y1="${y1 - .6}" x2="${x2}" y2="${y2 - .6}" stroke="#56595e" stroke-width=".7" stroke-linecap="round" opacity=".9"/>`;
+      // (user 16:12: modern) matte black anodised aluminium: a soft edge light on top, a chamfer line, a dark underside
+      S.h += `<path d="${d}" fill="none" stroke="#050506" stroke-width="8"/><path d="${d}" fill="none" stroke="${front ? '#2c2d30' : '#1b1c1e'}" stroke-width="6.4"/>`;
+      S.h += `<path d="${d}" fill="none" stroke="${front ? '#9a9da2' : '#55585c'}" stroke-width=".9" opacity=".9" transform="translate(0 -2.6)"/><path d="${d}" fill="none" stroke="#fff" stroke-width="1.6" opacity="${front ? .08 : .04}" transform="translate(0 -1)"/>`; };
+    const cord = (x1, y1, x2, y2) => S.h += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#070708" stroke-width="2.4" stroke-linecap="round"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#3a3c40" stroke-width="2.4" stroke-dasharray="1.2 1.2" stroke-linecap="butt" opacity=".6"/><line x1="${x1}" y1="${y1 - .7}" x2="${x2}" y2="${y2 - .7}" stroke="#8a8d92" stroke-width=".5" stroke-linecap="round" opacity=".6"/>`;
     rings.forEach(y => { ringArc(y, false);
       [[-1, -.55], [1, -.55], [-1, -.95], [1, -.95]].forEach(([sd, k]) => cord(cx + sd * RX * .7, y + RY * k * .8, cx + sd * (p.bw / 2 - 4), y + 7)); });
     // the head
@@ -795,12 +796,15 @@ function micDraw(S, mod, word) {
     for (let x = cx - p.bw / 2 + 6; x < cx + p.bw / 2 - 5; x += 2.2) S.h += `<line x1="${x}" y1="${bb + 4}" x2="${x}" y2="${bb + 13}" stroke="#1d1e20" stroke-width=".7" opacity=".7"/>`;
     S.h += `<rect x="${cx - p.bw / 2 + 4}" y="${bb + 13.5}" width="${p.bw - 8}" height="1.5" fill="#000" opacity=".6"/>`;
     // the clamp bands on the body, the front cords, the rings' front halves, the side posts and the yoke down to the swivel
-    rings.forEach(y => { [-17, 17].forEach(o => S.h += `<rect x="${cx - p.bw / 2 - 1.5}" y="${y + o - 2}" width="${p.bw + 3}" height="4" rx="1" fill="url(#chr${I})" stroke="#1d1e20" stroke-width=".5"/>`); S.h += `<rect x="${cx - p.bw / 2 - 2}" y="${y - 5}" width="${p.bw + 4}" height="10" rx="2" fill="url(#sat${I})" stroke="#1d1e20" stroke-width=".7"/><rect x="${cx - p.bw / 2 - 2}" y="${y - 5}" width="${p.bw + 4}" height="10" rx="2" fill="#fff" filter="url(#brH${I})" opacity=".3"/><rect x="${cx - p.bw / 2 - 1}" y="${y - 4.4}" width="${p.bw + 2}" height="1.2" fill="#fff" opacity=".7"/>`;
+    rings.forEach(y => { [-17, 17].forEach(o => S.h += `<rect x="${cx - p.bw / 2 - 1.5}" y="${y + o - 2}" width="${p.bw + 3}" height="4" rx="1" fill="url(#blk${I})" stroke="#000" stroke-width=".5"/>`); S.h += `<rect x="${cx - p.bw / 2 - 2}" y="${y - 5}" width="${p.bw + 4}" height="10" rx="2" fill="url(#blk${I})" stroke="#000" stroke-width=".7"/><rect x="${cx - p.bw / 2 - 1}" y="${y - 4.4}" width="${p.bw + 2}" height=".9" fill="#9a9da2" opacity=".6"/>`;
       [-1, 1].forEach(sd => { cord(cx + sd * (RX - 3), y + 3, cx + sd * (p.bw / 2 + 1), y - 17); cord(cx + sd * (RX - 3), y - 1, cx + sd * (p.bw / 2 + 1), y + 17); cord(cx + sd * (RX - 10), y + RY * .8, cx + sd * (p.bw / 2 - 8), y - 15); cord(cx + sd * (RX - 10), y + RY * .8, cx + sd * (p.bw / 2 - 8), y + 15); });
       ringArc(y, true); });
-    [-1, 1].forEach(sd => { const x = cx + sd * RX; S.h += `<rect x="${x - 3.2 + 2}" y="${rings[0] + 3}" width="6.4" height="${rings[1] - rings[0]}" fill="#000" opacity=".4" filter="url(#soft1${I})"/><rect x="${x - 3.2}" y="${rings[0]}" width="6.4" height="${rings[1] - rings[0]}" fill="url(#rodV${I})" stroke="#1c1d1f" stroke-width=".6"/>`;
-      [rings[0], rings[1]].forEach(y => S.h += `<circle cx="${x}" cy="${y}" r="4.6" fill="url(#chr${I})" stroke="#1c1d1f" stroke-width=".7"/><circle cx="${x - 1.2}" cy="${y - 1.3}" r="1.2" fill="#fff" opacity=".8"/>`); });
-    rodPath(S, `M ${cx - RX} ${rings[1] + 4} Q ${cx - RX + 4} 336 ${cx - 26} 336 M ${cx + RX} ${rings[1] + 4} Q ${cx + RX - 4} 336 ${cx + 26} 336`, 5.4, true);
+    S.h += `<defs><linearGradient id="blk${I}" x1="0" x2="1"><stop offset="0" stop-color="#060607"/><stop offset=".3" stop-color="#3a3c40"/><stop offset=".45" stop-color="#6d7075"/><stop offset=".6" stop-color="#26272a"/><stop offset="1" stop-color="#060607"/></linearGradient></defs>`;
+    [-1, 1].forEach(sd => { const x = cx + sd * RX; S.h += `<rect x="${x - 3.6 + 2}" y="${rings[0] + 3}" width="7.2" height="${rings[1] - rings[0]}" fill="#000" opacity=".45" filter="url(#soft1${I})"/><rect x="${x - 3.6}" y="${rings[0]}" width="7.2" height="${rings[1] - rings[0]}" rx="1.5" fill="url(#blk${I})"/>`;
+      [rings[0], rings[1]].forEach(y => S.h += `<rect x="${x - 5.5}" y="${y - 5.5}" width="11" height="11" rx="2.5" fill="url(#blk${I})" stroke="#000" stroke-width=".6"/><circle cx="${x}" cy="${y}" r="2.2" fill="#0a0a0b"/><circle cx="${x - .5}" cy="${y - .6}" r=".8" fill="#9a9da2" opacity=".7"/>`); });
+    // the yoke: a flat black arm from each post down to the swivel
+    const yoke = `M ${cx - RX} ${rings[1] + 4} Q ${cx - RX + 4} 336 ${cx - 26} 336 M ${cx + RX} ${rings[1] + 4} Q ${cx + RX - 4} 336 ${cx + 26} 336`;
+    S.h += `<path d="${yoke}" fill="none" stroke="#000" stroke-width="8" opacity=".45" transform="translate(2 3)" filter="url(#soft1${I})"/><path d="${yoke}" fill="none" stroke="#050506" stroke-width="7.4"/><path d="${yoke}" fill="none" stroke="#2a2b2e" stroke-width="5.6"/><path d="${yoke}" fill="none" stroke="#8a8d92" stroke-width=".8" opacity=".8" transform="translate(-1.6 -1.2)"/>`;
     micBadge(S, cx, 186, 16);
     S.h += `<text x="${cx}" y="${208.6}\" text-anchor="middle" font-family="Inter" font-size="7.4" font-weight="600" letter-spacing=".9" fill="${dk ? '#000' : '#fff'}" opacity=".35">${name}</text>`;
     T(S, cx, 208, name, 7.4, dk ? '#d9dbde' : '#3d3e40', 600, 'middle', .9);
