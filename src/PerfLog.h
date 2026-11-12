@@ -167,8 +167,9 @@ namespace PerfLog
             startTimer (50);
             startThread (Thread::Priority::low);
             engine.getDeviceManager().deviceManager.addAudioCallback (&callbacks);
+            audioWatch.startThread (Thread::Priority::highest);
         }
-        ~Monitor() override { engine.getDeviceManager().deviceManager.removeAudioCallback (&callbacks); stopTimer(); stopThread (2000); }
+        ~Monitor() override { audioWatch.stopThread (1000); engine.getDeviceManager().deviceManager.removeAudioCallback (&callbacks); stopTimer(); stopThread (2000); }
 
         std::function<te::Edit*()> edit;          // the open project
 
@@ -188,15 +189,132 @@ namespace PerfLog
         struct CallbackWatch : public AudioIODeviceCallback
         {
             std::atomic<double> lastMs { 0 }, maxGapMs { 0 }, blockMs { 0 }, longestBlockMs { 0 };
+           #if JUCE_MAC
+            // (2026-11-13) the device's audio thread, for the audio watch's samples when a callback is late
+            std::atomic<mach_port_t> port { 0 };
+            std::atomic<uintptr_t> stackLo { 0 }, stackHi { 0 };
+            pthread_t seen {};
+           #endif
             void audioDeviceIOCallbackWithContext (const float* const*, int, float* const* out, int numOut, int n, const AudioIODeviceCallbackContext&) override
             {
                 for (int c = 0; c < numOut; ++c) if (out[c] != nullptr) FloatVectorOperations::clear (out[c], n);   // (adds nothing to the mix)
+               #if JUCE_MAC
+                if (auto self = pthread_self(); ! pthread_equal (self, seen))
+                {
+                    seen = self;
+                    const auto hi = (uintptr_t) pthread_get_stackaddr_np (self);
+                    stackHi = hi; stackLo = hi - (uintptr_t) pthread_get_stacksize_np (self);
+                    port = pthread_mach_thread_np (self);
+                }
+               #endif
                 const double now = Time::getMillisecondCounterHiRes(), prev = lastMs.exchange (now);
                 if (prev > 0) { const double g = now - prev; if (g > maxGapMs.load()) maxGapMs = g; }
             }
             void audioDeviceAboutToStart (AudioIODevice* d) override { blockMs = 1000.0 * d->getCurrentBufferSizeSamples() / jmax (1.0, d->getCurrentSampleRate()); lastMs = 0; maxGapMs = 0; }
             void audioDeviceStopped() override { lastMs = 0; }
         } callbacks;
+
+        // (2026-11-13, the user's dropouts at 1-5 % load) where the AUDIO thread stands when its callback is late:
+        // a high-priority watch looks every 1 ms while playing; once the next callback is overdue (1.5 buffers since the
+        // last) the audio thread is suspended for a moment and its frame pointers walked (as for the main thread), until
+        // the callback comes; the commonest chain is written with the next drop line ("AUDIO STACK")
+        struct AudioWatch : public Thread
+        {
+            explicit AudioWatch (CallbackWatch& c) : Thread ("Max audio watch"), cb (c) {}
+            ~AudioWatch() override { stopThread (1000); }
+            CallbackWatch& cb;
+            std::atomic<bool> playing { false };
+            static constexpr int maxS = 40, maxD = 48;
+            uintptr_t s[maxS][maxD] {};
+            int d[maxS] {}, n = 0;
+            CriticalSection reportLock;
+            StringArray pending;                  // finished reports, taken by the 1 s tick
+            void run() override
+            {
+                bool late = false; double lateSince = 0;
+                while (! threadShouldExit())
+                {
+                    wait (playing.load() ? 1 : 50);
+                    if (! playing.load()) { late = false; n = 0; continue; }
+                    const double now = Time::getMillisecondCounterHiRes(), last = cb.lastMs.load(), blk = cb.blockMs.load();
+                    if (last <= 0 || blk <= 0) continue;
+                    const bool overdue = now - last > blk * 1.5;
+                    if (overdue && ! late) { late = true; lateSince = last; n = 0; }
+                    if (overdue && late) sample();
+                    if (late && ! overdue) { late = false; report (now - lateSince); }
+                }
+            }
+            void sample()
+            {
+               #if JUCE_MAC && defined (__aarch64__)
+                const mach_port_t port = cb.port.load(); const uintptr_t lo = cb.stackLo.load(), hi = cb.stackHi.load();
+                if (port == 0 || n >= maxS || hi <= lo) return;
+                if (thread_suspend (port) != KERN_SUCCESS) return;
+                arm_thread_state64_t st {}; mach_msg_type_number_t count = ARM_THREAD_STATE64_COUNT;
+                int k = 0;
+                if (thread_get_state (port, ARM_THREAD_STATE64, (thread_state_t) &st, &count) == KERN_SUCCESS)
+                {
+                    constexpr uintptr_t mask = 0x0000000FFFFFFFFFull;
+                    auto* row = s[n];
+                    row[k++] = (uintptr_t) arm_thread_state64_get_pc (st) & mask;
+                    row[k++] = (uintptr_t) arm_thread_state64_get_lr (st) & mask;
+                    uintptr_t fp = (uintptr_t) arm_thread_state64_get_fp (st);
+                    while (k < maxD && fp >= lo && fp + 16 <= hi && (fp & 7) == 0)
+                    {
+                        const uintptr_t next = ((const uintptr_t*) fp)[0], ret = ((const uintptr_t*) fp)[1] & mask;
+                        if (ret == 0) break;
+                        row[k++] = ret;
+                        if (next <= fp) break;
+                        fp = next;
+                    }
+                }
+                thread_resume (port);
+                if (k > 0) d[n++] = k;
+               #endif
+            }
+            void report (double lateMs)
+            {
+               #if JUCE_MAC
+                if (n < 1) return;
+                std::map<String, int> chains, leaves;
+                for (int i = 0; i < n; ++i)
+                {
+                    StringArray c;
+                    for (int k = 0; k < d[i]; ++k) { auto nm = nameOf (s[i][k]); if (c.isEmpty() || c[c.size() - 1] != nm) c.add (nm); }
+                    ++chains[c.joinIntoString (" < ")]; ++leaves[c[0]];
+                }
+                auto best = std::max_element (chains.begin(), chains.end(), [] (auto& a, auto& b) { return a.second < b.second; });
+                std::vector<std::pair<int, String>> lv; for (auto& x : leaves) lv.push_back ({ x.second, x.first });
+                std::sort (lv.begin(), lv.end(), [] (auto& a, auto& b) { return a.first > b.first; });
+                StringArray top; for (size_t i = 0; i < jmin ((size_t) 4, lv.size()); ++i) top.add (lv[i].second + " x" + String (lv[i].first));
+                const ScopedLock sl (reportLock);
+                if (pending.size() < 6)
+                    pending.add ("AUDIO STACK callback " + String (lateMs, 1) + " ms late, " + String (n) + " samples (1 ms apart) - where the audio thread stood: "
+                                 + top.joinIntoString (", ") + " | the commonest chain (" + String (best->second) + " of " + String (n) + "): " + best->first.substring (0, 1600));
+               #endif
+                n = 0;
+            }
+            std::map<uintptr_t, String> names;
+            String nameOf (uintptr_t a)
+            {
+               #if JUCE_MAC
+                auto it = names.find (a); if (it != names.end()) return it->second;
+                Dl_info info {}; String nm;
+                if (dladdr ((const void*) (a > 0 ? a - 1 : a), &info) != 0)
+                {
+                    String img = info.dli_fname != nullptr ? File (String (info.dli_fname)).getFileName() : String ("?");
+                    nm = info.dli_sname != nullptr ? shortName (demangled (info.dli_sname)) : img + "+0x" + String::toHexString ((int64) (a - (uintptr_t) info.dli_fbase));
+                    if (! img.startsWith ("Max Studio")) nm << " [" << img << "]";
+                }
+                else nm = "0x" + String::toHexString ((int64) a);
+                return names[a] = nm;
+               #else
+                return String::toHexString ((int64) a);
+               #endif
+            }
+        };
+        AudioWatch audioWatch { callbacks };
+        int lastJobs = -1; String lastStretch;
 
         // the watch: notices a stop while it lasts (the main thread can't tell it about itself)
         void run() override
@@ -332,6 +450,43 @@ namespace PerfLog
             auto* dev = dm.deviceManager.getCurrentAudioDevice();
             const bool playing = e->getTransport().isPlaying();
             const int xr = dev != nullptr ? dev->getXRunCount() : -1;
+            audioWatch.playing = playing;
+            {
+                // (2026-11-13) the clips the audio thread stretches in real time (warp markers / follow tempo / speed /
+                // pitch), written when it changes; and the background render jobs (stretched / reversed proxies)
+                int warp = 0, follow = 0, other = 0; StringArray names; std::map<int, int> modes;
+                for (auto t : te::getAudioTracks (*e))
+                    for (auto c : t->getClips())
+                        if (auto a = dynamic_cast<te::AudioClipBase*> (c))
+                        {
+                            const bool w = a->getWarpTime() && a->getWarpTimeManager().getMarkers().size() > 2;
+                            const bool f = a->getAutoTempo(), o = std::abs (a->getSpeedRatio() - 1.0) > 1.0e-4 || std::abs (a->getPitchChange()) > 1.0e-3;
+                            if (! (w || f || o)) continue;
+                            (w ? warp : f ? follow : other)++;
+                            ++modes[(int) a->getActualTimeStretchMode()];
+                            if (names.size() < 4) names.add (a->getName() + (w ? " (warp)" : f ? " (follows tempo)" : " (speed / pitch)"));
+                        }
+                String m; for (auto& [k, v] : modes) m << (m.isEmpty() ? "" : ", ") << te::TimeStretcher::getNameOfMode ((te::TimeStretcher::Mode) k) << " x" << v;
+                const String now = String (warp) + "/" + String (follow) + "/" + String (other) + "|" + m;
+                if (now != lastStretch)
+                {
+                    lastStretch = now;
+                    write ("STRETCH in real time: " + String (warp) + " warped, " + String (follow) + " following the tempo, " + String (other) + " other"
+                           + (m.isNotEmpty() ? " (" + m + ")" : String()) + (names.isEmpty() ? String() : " - " + names.joinIntoString (", ")));
+                }
+                const int jobs = engine.getRenderManager().getNumJobs();
+                if (jobs != lastJobs)
+                {
+                    StringArray gen;
+                    if (jobs > 0)
+                        for (auto t : te::getAudioTracks (*e))
+                            for (auto c : t->getClips())
+                                if (auto a = dynamic_cast<te::AudioClipBase*> (c); a != nullptr && gen.size() < 4 && a->isGeneratingPlaybackFile()) gen.add (a->getName());
+                    if (lastJobs >= 0 || jobs > 0)
+                        write ("RENDER background jobs " + String (jobs) + (playing ? " (while playing)" : String()) + (gen.isEmpty() ? String() : " - making the playback file of " + gen.joinIntoString (", ")));
+                    lastJobs = jobs;
+                }
+            }
             if (playing && ! wasPlaying)
             {
                 int plugins = 0;
@@ -359,6 +514,10 @@ namespace PerfLog
                     }
                     write ("PLAY load " + String (roundToInt (cpu * 100)) + " %" + (drops > 0 ? ", " + String (drops) + " buffers DROPPED" : String()) + " - most time: " + topPlugins (*e) + why);
                 }
+            }
+            {
+                StringArray ps; { const ScopedLock sl (audioWatch.reportLock); ps.swapWith (audioWatch.pending); }
+                for (auto& l : ps) write (l);
             }
             callbacks.maxGapMs = 0;
             seenThisSecond.clear();
