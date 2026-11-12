@@ -221,7 +221,8 @@ namespace AudioQuantize
                 const double t = cs + h;
                 if (s.onlyRange && ! sel.contains (t)) continue;
                 const double b = ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats();
-                const double tb = s.feel68 ? maxdsp::QuantizeGrid::feelTarget (b, s.strength) : (q.leftAlone (b) ? b : q.target (b));
+                const double qpb = 4.0 / jmax (1, (int) ts.getTimeSigAt (te::TimePosition::fromSeconds (t)).denominator.get());   // quarters per engine beat
+                const double tb = s.feel68 ? maxdsp::QuantizeGrid::feelTarget (b * qpb, s.strength) / qpb : (q.leftAlone (b) ? b : q.target (b));
                 out.push_back ({ t, ts.toTime (te::BeatPosition::fromBeats (tb)).inSeconds() });
             }
             return out;
@@ -347,9 +348,10 @@ namespace AudioQuantize
             auto q = s.gridFor (e, cs);
             const double step = q.step();
             const double bA = ts.toBeats (te::TimePosition::fromSeconds (t0)).inBeats(), bB = ts.toBeats (te::TimePosition::fromSeconds (t1)).inBeats();
-            if (s.feel68)                       // 6/8 feel: the beats and their two-thirds points
-                for (double b = std::floor (bA); b <= bB + 1.0; b += 1.0)
-                    for (double line : { b, maxdsp::QuantizeGrid::feelTarget (b + 0.5, s.strength) })
+            const double qpb = 4.0 / jmax (1, (int) ts.getTimeSigAt (te::TimePosition::fromSeconds (cs)).denominator.get());   // quarters per engine beat (6/8: a beat is an eighth)
+            if (s.feel68)                       // 6/8 feel: the quarters and their two-thirds points
+                for (double b = std::floor (bA * qpb) / qpb; b <= bB + 1.0 / qpb; b += 1.0 / qpb)
+                    for (double line : { b, maxdsp::QuantizeGrid::feelTarget (b * qpb + 0.5, s.strength) / qpb })
                     {
                         if (line < bA || line > bB) continue;
                         const float x = xOf (ts.toTime (te::BeatPosition::fromBeats (line)).inSeconds());

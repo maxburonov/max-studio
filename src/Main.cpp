@@ -8126,6 +8126,52 @@ public:
                            + String (previewOn) + " of " + String (previewN) + " on triplet lines");
                     check (feelMoved >= 6 && feelOn == feelMoved && feelOff == 0,
                            "6/8 feel by the beat: " + String (feelOn) + " of " + String (feelMoved) + " eighths at 2/3 of the beat, " + String (feelOff) + " markers elsewhere");
+
+                    // (user 2026-11-12 21:13) a 122 BPM loop that follows a 120 BPM project, in 4/4 and with the project in 6/8:
+                    // the long-short sits on the LOOP's own quarters (warp markers are in the file's time)
+                    for (int sixEight = 0; sixEight < 2; ++sixEight)
+                    {
+                        auto& ts2 = e.tempoSequence;
+                        auto* sig0 = ts2.getTimeSig (0); auto* tempo0 = ts2.getTempo (0);
+                        const String keepSig = sig0->getStringTimeSig(); const double keepBpm = tempo0->getBpm();
+                        tempo0->setBpm (120.0);
+                        if (sixEight) sig0->setStringTimeSig ("6/8");
+                        const double fq = 60.0 / 122.0;                          // the loop's quarter (s)
+                        auto f2 = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_loop122.wav");
+                        {
+                            WavAudioFormat wav; const double sr2 = 48000.0;
+                            std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f2), sr2, 1, 24, {}, 0));
+                            AudioBuffer<float> buf (1, (int) (sr2 * fq * 8)); buf.clear();
+                            for (int k = 0; k < 32; ++k)
+                            {
+                                auto at = (int) std::round (k * fq / 4.0 * sr2);
+                                for (int i = 0; i < 240 && at + i < buf.getNumSamples(); ++i) buf.setSample (0, at + i, 0.8f * std::exp (-i / 40.0f) * (i % 2 ? 1.0f : -1.0f));
+                            }
+                            if (wr) wr->writeFromAudioSampleBuffer (buf, 0, buf.getNumSamples());
+                        }
+                        int on = 0, off = 0, beatsKept = 0, moved = 0;
+                        if (auto c = t->insertWaveClip ("loop122", f2, { { te::TimePosition(), te::TimeDuration::fromSeconds (fq * 8) }, {} }, false))
+                        {
+                            c->getLoopInfo().setBpm (122.0, c->getWaveInfo());
+                            c->setAutoTempo (true);
+                            moved = Warp::toSixEightFeel (*c);
+                            auto& ms3 = c->getWarpTimeManager().getMarkers();
+                            for (int i = 1; i + 1 < ms3.size(); ++i)
+                            {
+                                const double qn = ms3[i]->warpTime.inSeconds() / fq, fr = qn - std::floor (qn);
+                                if (std::abs (fr - 2.0 / 3.0) < 0.01) ++on;
+                                else if (fr < 0.01 || fr > 0.99) ++beatsKept;
+                                else ++off;
+                            }
+                            c->removeFromParent();
+                        }
+                        f2.deleteFile();
+                        sig0->setStringTimeSig (keepSig); tempo0->setBpm (keepBpm);
+                        check (moved >= 7 && on == moved && off == 0 && beatsKept >= 6,
+                               String (sixEight ? "6/8 project" : "4/4 project") + ": a 122 BPM loop following 120 BPM - "
+                               + String (on) + " of " + String (moved) + " eighths at 2/3 of the loop's quarter, " + String (beatsKept)
+                               + " quarters kept, " + String (off) + " markers elsewhere");
+                    }
                 }
 
                 // (309) Find similar sounds: a low thump is nearer to another low thump than to a hiss; the cache keeps it

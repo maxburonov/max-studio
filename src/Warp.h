@@ -598,24 +598,57 @@ namespace Warp
     // off and broke the groove (too many short pieces between markers). strength 0..1 (1 = full 6/8).
     inline int toSixEightFeel (te::WaveAudioClip& c, double strength = 1.0, Tools::QuantizeRange range = {})
     {
+        // (user 2026-11-12 21:13 "not like the variant you sent") the beat here is the loop's own QUARTER note, worked
+        // out in the warp markers' own time (the source file's seconds - the warp reader sits on the file, under the
+        // tempo sync). Before: the project's beats were used - in a 6/8 project a beat is an EIGHTH (the engine's beat
+        // follows the time signature), so the long-short went inside every eighth; and with Follow tempo on, markers
+        // set in song seconds drifted off the hits whenever the loop's tempo is not the project's.
         auto& ts = c.edit.tempoSequence;
         StretchMarkers::enable (c);
         auto& wtm = c.getWarpTimeManager();
         const double cs = c.getPosition().getStart().inSeconds(), ce = c.getPosition().getEnd().inSeconds();
         const double off = c.getPosition().getOffset().inSeconds();
-        // the markers inside the range go (the two ends stay)
-        for (int i = wtm.getMarkers().size() - 2; i >= 1; --i)
-            if (range.contains (cs + wtm.getMarkers()[i]->warpTime.inSeconds() - off)) wtm.removeMarker (i);
-        auto timeOf = [&] (double beat) { return ts.toTime (te::BeatPosition::fromBeats (beat)).inSeconds(); };
-        const double b0 = std::ceil (ts.toBeats (te::TimePosition::fromSeconds (cs)).inBeats() - 1.0e-6);
-        const double b1 = ts.toBeats (te::TimePosition::fromSeconds (ce)).inBeats();
-        std::vector<std::pair<double, double>> moves;       // (warp time now, warp time wanted)
-        for (double b = b0; b < b1 - 0.01; b += 1.0)
+        const double songQuarter = 60.0 / jmax (1.0, ts.getTempoAt (c.getPosition().getStart()).getBpm());   // bpm counts quarters
+        const double fileBpm = c.getLoopInfo().getBpm (c.getWaveInfo());
+        const bool follows = c.getAutoTempo() && fileBpm > 0;
+        double q, fileAtStart;                                   // a quarter in file seconds; the file time at the clip's start
+        std::function<double (double)> songOf;                   // file seconds -> song seconds
+        if (follows)
         {
-            const double tb = timeOf (b), th = timeOf (b + 0.5), tt = timeOf (b + 0.5 + (2.0 / 3.0 - 0.5) * jlimit (0.0, 1.0, strength));
-            if (th >= ce - 0.01 || ! range.contains (th)) continue;
-            if (tb > cs + 0.005) StretchMarkers::insertAt (c, tb - cs + off);            // the beat stays
-            moves.push_back ({ th - cs + off, tt - cs + off });
+            q = 60.0 / fileBpm;
+            auto& sig = ts.getTimeSigAt (c.getPosition().getStart());
+            fileAtStart = c.getOffsetInBeats().inBeats() * 4.0 / jmax (1, (int) sig.denominator.get()) * q;
+            songOf = [=] (double f) { return cs + (f - fileAtStart) / q * songQuarter; };
+        }
+        else
+        {
+            const double sp = jmax (1.0e-6, c.getSpeedRatio());
+            q = songQuarter * sp; fileAtStart = off;
+            songOf = [=] (double f) { return cs + (f - fileAtStart) / sp; };
+        }
+        auto& ms = wtm.getMarkers();
+        if (ms.size() < 2) return 0;
+        const double lo = jmax (ms.getFirst()->warpTime.inSeconds(), fileAtStart - 1.0e-6);
+        const double hi = jmin (ms.getLast()->warpTime.inSeconds(), fileAtStart + (ce - cs) / songQuarter * q);
+        // the markers inside the range go (the two ends stay)
+        for (int i = ms.size() - 2; i >= 1; --i)
+            if (range.contains (songOf (ms[i]->warpTime.inSeconds()))) wtm.removeMarker (i);
+        // the quarters: on the loop's own grid (a loop starts on a beat) or, not following, on the song's quarters
+        double first;
+        if (follows) first = std::ceil (lo / q - 1.0e-6) * q;
+        else
+        {
+            auto& sig = ts.getTimeSigAt (c.getPosition().getStart());
+            const double quarterAtStart = ts.toBeats (c.getPosition().getStart()).inBeats() * 4.0 / jmax (1, (int) sig.denominator.get());
+            first = fileAtStart + (std::ceil (quarterAtStart - 1.0e-6) - quarterAtStart) * q;
+        }
+        std::vector<std::pair<double, double>> moves;       // (warp time now, warp time wanted)
+        for (double f = first; f < hi - 0.01; f += q)
+        {
+            const double fh = f + q * 0.5, ft = f + q * (0.5 + (2.0 / 3.0 - 0.5) * jlimit (0.0, 1.0, strength));
+            if (fh >= hi - 0.005 || fh <= lo || ! range.contains (songOf (fh))) continue;
+            if (f > lo + 0.005) StretchMarkers::insertAt (c, f);              // the beat stays
+            moves.push_back ({ fh, ft });
         }
         int n = 0;
         for (auto& [now, want] : moves)
