@@ -13,6 +13,8 @@
 // A setting change in a curve module primes the new chain with the last input (no click) and crossfades over 25 ms.
 // Standard C++ only; process() does not allocate.
 #include "maxdsp/RackCurve.h"
+#include "maxdsp/RackCut.h"
+#include "maxdsp/RackVariant.h"
 #include "maxdsp/RackDyn.h"
 #include "maxdsp/RackEq.h"
 #include <map>
@@ -53,6 +55,11 @@ namespace maxdsp
         std::map<std::string, std::pair<double, double>> bandShape;   // (306) band -> its frequency / Q scale
         std::vector<std::unique_ptr<RackModule>> subs;   // curve-engine parts after the EQ: Revival Thickness, measured HP / LP positions
         std::string defaultsOf;                          // a part reads its defaults from its module
+        std::unique_ptr<RackCut> cut;                    // (306) AirEQ's HiCut / LoCut
+        RackVariants variants;                           // (306) circuits / modes / tones over the default position
+        std::vector<std::string> sectionsOff;            // (306) "<section>_On" = Off: that section's bands pass flat
+        std::vector<bool> bandOn;                        // per band, from sectionsOff
+        void updateBandOn();
         bool controls (const std::string& c) const;     // a part answers for this control
         // curve
         const RackCurveModule* cData = nullptr;

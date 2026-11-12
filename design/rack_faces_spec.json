@@ -1919,6 +1919,39 @@
   },
   {
    "face": 20,
+   "kind": "key",
+   "x": 88,
+   "y": 61,
+   "w": 36,
+   "h": 18,
+   "t": "IN",
+   "control": "High_Lift_On",
+   "word": "On",
+   "lx": -1,
+   "ly": 0
+  },
+  {
+   "face": 20,
+   "kind": "valkey",
+   "x": 61,
+   "y": 186,
+   "w": 40,
+   "h": 18,
+   "control": "High_Lift_Circuit",
+   "value": "Present"
+  },
+  {
+   "face": 20,
+   "kind": "valkey",
+   "x": 102,
+   "y": 186,
+   "w": 40,
+   "h": 18,
+   "control": "High_Lift_Circuit",
+   "value": "Silky"
+  },
+  {
+   "face": 20,
    "kind": "knob",
    "x": 106,
    "y": 135,
@@ -1927,6 +1960,39 @@
    "col": null,
    "f": 0,
    "span": 270
+  },
+  {
+   "face": 20,
+   "kind": "key",
+   "x": 88,
+   "y": 260,
+   "w": 36,
+   "h": 18,
+   "t": "IN",
+   "control": "Low_Lift_On",
+   "word": "On",
+   "lx": -1,
+   "ly": 0
+  },
+  {
+   "face": 20,
+   "kind": "valkey",
+   "x": 61,
+   "y": 382,
+   "w": 40,
+   "h": 18,
+   "control": "Low_Lift_Circuit",
+   "value": "Big"
+  },
+  {
+   "face": 20,
+   "kind": "valkey",
+   "x": 102,
+   "y": 382,
+   "w": 40,
+   "h": 18,
+   "control": "Low_Lift_Circuit",
+   "value": "Punchy"
   },
   {
    "face": 20,
@@ -1952,6 +2018,19 @@
   },
   {
    "face": 21,
+   "kind": "key",
+   "x": 90,
+   "y": 86,
+   "w": 34,
+   "h": 17,
+   "t": "",
+   "control": "Air_On",
+   "word": "On",
+   "lx": 118,
+   "ly": 94.5
+  },
+  {
+   "face": 21,
    "kind": "knob",
    "x": 106,
    "y": 177,
@@ -1960,6 +2039,19 @@
    "col": "#cfccc6",
    "f": 0.5,
    "span": 270
+  },
+  {
+   "face": 21,
+   "kind": "key",
+   "x": 90,
+   "y": 293,
+   "w": 34,
+   "h": 17,
+   "t": "",
+   "control": "HiCut_On",
+   "word": "On",
+   "lx": 118,
+   "ly": 301.5
   },
   {
    "face": 21,
@@ -1996,6 +2088,19 @@
   },
   {
    "face": 22,
+   "kind": "key",
+   "x": 90,
+   "y": 86,
+   "w": 34,
+   "h": 17,
+   "t": "",
+   "control": "Earth_On",
+   "word": "On",
+   "lx": 118,
+   "ly": 94.5
+  },
+  {
+   "face": 22,
    "kind": "knob",
    "x": 106,
    "y": 177,
@@ -2004,6 +2109,19 @@
    "col": "#cfccc6",
    "f": 0.5,
    "span": 270
+  },
+  {
+   "face": 22,
+   "kind": "key",
+   "x": 90,
+   "y": 293,
+   "w": 34,
+   "h": 17,
+   "t": "",
+   "control": "LoCut_On",
+   "word": "On",
+   "lx": 118,
+   "ly": 301.5
   },
   {
    "face": 22,

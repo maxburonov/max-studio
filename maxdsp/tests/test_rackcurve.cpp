@@ -7,7 +7,7 @@ using namespace maxdsp;
 
 TEST_CASE ("Rack curve modules: the C++ chain gives the fitted (Python) model's output, sample by sample", "[rack][rackcurve]")
 {
-    REQUIRE (rackcurve::numModules() == 15);   // + FG-73, FG-76, Blackbird Studio, Classic Instruments, Classic Tubes (Lab 1.6.2)
+    REQUIRE (rackcurve::numModules() == 16);   // + FG-73, FG-76, Blackbird Studio, Classic Instruments, Classic Tubes (Lab 1.6.2), FG-Bomber (1.6)
     for (int m = 0; m < rackcurve::numModules(); ++m)
     {
         const auto& md = rackcurve::module (m);

@@ -41,4 +41,19 @@ for m in sorted(d):
             vals = sorted(vals, key=lambda x: (num(x) is not None, num(x) if num(x) is not None else 0, x))   # words first, then numbers up
             words = '|'.join(vals) if vals else dt
             out.append(f'    {{ "{m}", "{key}", 1, 0, 0, 0, "{words}", "{dt}" }},')
+# (306, Lab 1.6) controls whose sound is a model of its own: AirEQ's HiCut / LoCut (RackCut: frequency in Hz, Q, slope,
+# on) and the sections' own on / off keys (off = the section's bands flat)
+EXTRA = [('AirEQ_Air', 'Air_On', 1, 0, 0, 0, 'Off|On', 'On'), ('AirEQ_Air', 'HiCut_On', 1, 0, 0, 0, 'Off|On', 'Off'),
+         ('AirEQ_Air', 'HiCut_Frequency', 0, 20, 30000, 1000, '', ''), ('AirEQ_Air', 'HiCut_Q', 0, 0.35, 4, 0.71, '', ''),
+         ('AirEQ_Air', 'HiCut_Slope', 1, 0, 0, 0, '6dBOct|12dBOct|18dBOct|24dBOct|36dBOct', '6dBOct'),
+         ('AirEQ_Earth', 'Earth_On', 1, 0, 0, 0, 'Off|On', 'On'), ('AirEQ_Earth', 'LoCut_On', 1, 0, 0, 0, 'Off|On', 'Off'),
+         ('AirEQ_Earth', 'LoCut_Frequency', 0, 5, 10000, 500, '', ''), ('AirEQ_Earth', 'LoCut_Q', 0, 0.35, 4, 0.71, '', ''),
+         ('AirEQ_Earth', 'LoCut_Slope', 1, 0, 0, 0, '6dBOct|12dBOct|18dBOct|24dBOct|36dBOct', '6dBOct'),
+         ('CS-Lift', 'High_Lift_On', 1, 0, 0, 0, 'Off|On', 'On'), ('CS-Lift', 'High_Lift_Circuit', 1, 0, 0, 0, 'Present|Silky', 'Present'),
+         ('CS-Lift', 'Low_Lift_On', 1, 0, 0, 0, 'Off|On', 'On'), ('CS-Lift', 'Low_Lift_Circuit', 1, 0, 0, 0, 'Punchy|Big', 'Punchy'),
+         ('FG-Bomber', 'Tone', 1, 0, 0, 0, 'Present|Fat|Tight', 'Fat')]
+have = set(re.findall(r'\{ "([^"]+)", "([^"]+)"', '\n'.join(out)))
+for m, c, sw, lo, hi, de, words, dw in EXTRA:
+    if (m, c) in have: continue
+    out.append(f'    {{ "{m}", "{c}", {sw}, {lo:.6g}, {hi:.6g}, {de:.6g}, "{words}", "{dw}" }},')
 out.append('};'); open(sys.argv[1], 'w').write('\n'.join(out) + '\n'); print('wrote', sys.argv[1], len(out) - 4, 'controls')

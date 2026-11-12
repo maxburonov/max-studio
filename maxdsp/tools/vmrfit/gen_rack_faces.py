@@ -77,10 +77,17 @@ KNOBS.update({
               sel('High_Pass_Filter', [(w, scaleMap(CSHP, w)) for w in 'Off|72.8|130|189|250|311|374|437|500'.split('|')]),
               sel('Low_Pass_Filter', [(w, 1.0 if w == 'Off' else scaleMap(CSLP, w)) for w in 'Off|2.00|6.11|8.72|11.0|13.0|14.9|16.7|18.4'.split('|')]), OUT12],
     'CS-Lift': [lin('High_Lift'), lin('Low_Lift'), OUT12],
-    'AirEQ_Air': [lin('Air_Gain'), None, None, None], 'AirEQ_Earth': [lin('Earth_Gain'), None, None, None],
+    # (306, Lab 1.6) HiCut / LoCut: frequency on the dial's log scale (20 / 1k / 30k, 5 / 500 / 10k), Q on a log scale with
+    # 0.71 at the top, the slope's five stops
+    'AirEQ_Air': [lin('Air_Gain'), vmap('HiCut_Frequency', [(round(20 * (1000 / 20) ** (k / 8), 1), k / 16) for k in range(9)] + [(round(1000 * 30 ** (k / 8), 1), .5 + k / 16) for k in range(1, 9)]),
+                  vmap('HiCut_Q', [(round(.35 * (.71 / .35) ** (k / 4), 3), k / 8) for k in range(5)] + [(round(.71 * (4 / .71) ** (k / 4), 3), .5 + k / 8) for k in range(1, 5)]),
+                  even('HiCut_Slope', ['6dBOct', '12dBOct', '18dBOct', '24dBOct', '36dBOct'])],
+    'AirEQ_Earth': [lin('Earth_Gain'), vmap('LoCut_Frequency', [(round(5 * 100 ** (k / 8), 2), k / 16) for k in range(9)] + [(round(500 * 20 ** (k / 8), 1), .5 + k / 16) for k in range(1, 9)]),
+                    vmap('LoCut_Q', [(round(.35 * (.71 / .35) ** (k / 4), 3), k / 8) for k in range(5)] + [(round(.71 * (4 / .71) ** (k / 4), 3), .5 + k / 8) for k in range(1, 5)]),
+                    even('LoCut_Slope', ['6dBOct', '12dBOct', '18dBOct', '24dBOct', '36dBOct'])],
     'Gate_Classic': [lin('Ratio'), lin('Range'), lin('Attack'), lin('Release')],
     'Gate_Drums': [lin('Transient_Detection'), lin('Range'), lin('Release'), lin('Debleed_Release')],
-    'FG-Bomber': [None, None, None, OUT12],
+    'FG-Bomber': [lin('Drive'), lin('Intensity'), sel('Tone', [('Present', .12), ('Fat', .5), ('Tight', .88)]), OUT12],
     'FG-73': [lin('Virtual_Drive'), lin('Trim')],
     # FG-76's drive dial is printed 3 9 18 24 34 40 46 52 58 64 70 76 at even steps (the measured positions 3 .. 76 fall between)
     'FG-76': [vmap('Virtual_Drive', [(v, i / 11) for i, v in enumerate([3, 9, 18, 24, 34, 40, 46, 52, 58, 64, 70, 76])]), lin('Trim')],

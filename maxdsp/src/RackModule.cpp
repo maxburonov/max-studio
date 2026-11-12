@@ -113,7 +113,7 @@ namespace maxdsp
     {
         modName = n; sr = sampleRate > 0 ? sampleRate : 48000.0; eng = engineOf (n);
         knobs.clear(); choices.clear(); bands.clear(); chains.clear(); subs.clear(); hasBase = false; defaultsOf.clear();
-        eqData = nullptr; cData = nullptr; dData = nullptr; outGain = mix = 1.0; flip = false;
+        eqData = nullptr; cData = nullptr; dData = nullptr; outGain = mix = 1.0; flip = false; cut.reset(); sectionsOff.clear(); bandOn.clear();
         // the module's defaults (numbers as knobs, words as choices)
         for (auto& d : rackDefaults)
             if (n == d.module)
@@ -177,6 +177,12 @@ namespace maxdsp
           for (auto& [c, v] : c0) setChoice (c, v); }
         if (eng == Engine::curve) pickCurve();
         for (auto& e : subs) e->pickCurve();
+        if (auto* cd = rackcut::find (n)) { cut = std::make_unique<RackCut>(); cut->prepare (*cd, sr); }
+        variants.prepare (n, sr);
+        for (auto& [c, v] : knobs) variants.setKnob (c, v);
+        for (auto& [c, w] : choices) variants.setChoice (c, w);
+        for (auto& [c, w] : std::map<std::string, std::string> (choices)) if (c.size() > 3 && c.compare (c.size() - 3, 3, "_On") == 0) setChoice (c, w);
+        updateBandOn();
         reset();
         return true;
     }
@@ -184,6 +190,8 @@ namespace maxdsp
     void RackModule::setKnob (const std::string& control, double value)
     {
         const std::string c = key (control); knobs[c] = value; choices.erase (c);
+        if (cut != nullptr && cut->setKnob (c, value)) return;
+        variants.setKnob (c, value);
         for (auto& e : subs) if (e->controls (c)) { e->setKnob (c, value); return; }
         if (c == "Output" || c == "Output_Gain" || c == "Trim") { if (eng != Engine::dyn) outGain = std::pow (10.0, value / 20.0); }
         if (c == "Mix" && eng != Engine::dyn) mix = std::clamp (value / 100.0, 0.0, 1.0);
@@ -207,6 +215,17 @@ namespace maxdsp
     {
         const std::string c = key (control); choices[c] = norm (choice); knobs.erase (c);
         if (c == "PhaseReverse") flip = choices[c] == "On";
+        if (cut != nullptr && cut->setChoice (c, choices[c])) return;
+        if (variants.setChoice (c, choices[c])) return;
+        // (306) a section's own on / off key ("Air_On", "HF_On", "High_Lift_On"): off = its bands pass flat
+        if (c.size() > 3 && c.compare (c.size() - 3, 3, "_On") == 0)
+        {
+            const std::string sec = c.substr (0, c.size() - 3);
+            sectionsOff.erase (std::remove (sectionsOff.begin(), sectionsOff.end(), sec), sectionsOff.end());
+            if (choices[c] == "Off") sectionsOff.push_back (sec);
+            variants.setSectionOff (sec, choices[c] == "Off");
+            updateBandOn();
+        }
         for (auto& e : subs) if (e->controls (c)) { e->setChoice (c, choice); return; }
         if (eng == Engine::curve) pickCurve();
         if (eng == Engine::dyn) updateDyn();
@@ -293,6 +312,19 @@ namespace maxdsp
         comp.prepare (sr); gate.prepare (sr); if (eng == Engine::dyn) updateDyn();
         outGainS = outGain; mixS = mix;
         for (auto& e : subs) e->reset();
+        if (cut != nullptr) cut->reset();
+        variants.reset();
+    }
+
+    void RackModule::updateBandOn()
+    {
+        bandOn.assign (bands.size(), true);
+        for (size_t k = 0; k < bands.size(); ++k)
+            for (auto& sec : sectionsOff)
+            {
+                const auto& b = bands[k].first;
+                if (b.rfind (sec, 0) == 0 && (b.size() == sec.size() || b[sec.size()] == '_')) bandOn[k] = false;
+            }
     }
 
     int RackModule::latency() const
@@ -310,6 +342,7 @@ namespace maxdsp
         if (eng == Engine::dyn)
         {
             if (dData != nullptr && dData->isGate) gate.process (ch, nc, numSamples); else comp.process (ch, nc, numSamples);
+            if (! variants.empty()) for (int i = 0; i < numSamples; ++i) for (int c = 0; c < nc; ++c) ch[c][i] = variants.process (ch[c][i], c);
             return;
         }
         const double gStep = 1.0 - std::exp (-1.0 / (0.02 * sr));
@@ -324,7 +357,8 @@ namespace maxdsp
                 else if (eng == Engine::eq)
                 {
                     if (hasBase) y = base.process ((float) y, c);
-                    for (auto& [n, b] : bands) y = b->process ((float) y, c);
+                    for (size_t k = 0; k < bands.size(); ++k) { const float o = bands[k].second->process ((float) y, c); if (k >= bandOn.size() || bandOn[k]) y = o; }
+                    if (cut != nullptr) y = cut->process ((float) y, c);
                     y *= outGainS;
                     y = x + (y - x) * mixS;
                 }
@@ -352,5 +386,6 @@ namespace maxdsp
             }
         }
         for (auto& e : subs) e->process (ch, numChannels, numSamples);
+        if (! variants.empty()) for (int i = 0; i < numSamples; ++i) for (int c = 0; c < nc; ++c) ch[c][i] = variants.process (ch[c][i], c);
     }
 }

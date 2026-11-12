@@ -6,7 +6,7 @@ for f, m in [('fg_s_bands', 'FG-S'), ('fg_n_bands', 'FG-N'), ('fg_a_bands', 'FG-
              ('cslift_high', 'CS-Lift'), ('cslift_low3', 'CS-Lift'), ('aireq_earth', 'AirEQ_Earth'), ('fg_n_line', 'FG-N'), ('fg_n_hp_fir', 'FG-N'), ('fg_s_fir', 'FG-S'), ('cs_eq_fir', 'CS-EQ'), ('fg_a', 'FG-A')]:
     j = json.load(open(f'fit/{f}.json')); [add(m, s) for s in (j['settings'] if 'settings' in j else j)]
 for f, m in [('hollywood', 'Hollywood'), ('london', 'London'), ('new_york', 'New_York'), ('vcc_channel', 'VCC_Channel'), ('vcc_mixbuss', 'VCC_MixBuss'), ('revival_thick', 'Revival'),
-             ('fg_73_curve', 'FG-73'), ('fg_76_curve', 'FG-76'), ('blackbird_studio_curve', 'Blackbird_Studio'), ('classic_instruments_curve', 'Classic_Instruments'), ('classic_tubes_curve', 'Classic_Tubes')]:
+             ('fg_73_curve', 'FG-73'), ('fg_76_curve', 'FG-76'), ('blackbird_studio_curve', 'Blackbird_Studio'), ('classic_instruments_curve', 'Classic_Instruments'), ('classic_tubes_curve', 'Classic_Tubes'), ('fg_bomber_curve', 'FG-Bomber')]:
     [add(m, s) for s in json.load(open(f'fit/{f}.json'))]
 for f, m in [('monster_fit.txt', 'The_Monster'), ('u73b_fit.txt', 'U73b'), ('fg2a_batch.txt', 'FG-2A'), ('custom_opto_batch.txt', 'Custom_Opto'), ('fg_116_batch.txt', 'FG-116'),
              ('fg_116_modern_batch.txt', 'FG-116_Modern'), ('fg_116_vintage_batch_mem.txt', 'FG-116_Vintage'), ('fg_401_batch.txt', 'FG-401'), ('fg_stress_batch.txt', 'FG-Stress'),

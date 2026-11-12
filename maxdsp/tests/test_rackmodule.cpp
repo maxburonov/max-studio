@@ -122,3 +122,36 @@ TEST_CASE ("rack module: FG-S HMF frequency moves the band", "[rackmodule][shape
     bool found = false; for (auto& c : maxdsp::RackModule::controlsOf ("FG-S")) found |= c.name == "HMF_Frequency";
     CHECK (found);
 }
+
+TEST_CASE ("AirEQ HiCut / LoCut: the measured analog Butterworth shape at any frequency, Q and slope", "[rack][rackcut]")
+{
+    // cutfit.py: the plugin's magnitude is an analog Butterworth of order slope / 6 at fc, exact to 0.0 dB
+    auto bw = [] (double f, double fc, int n, bool hp) { const double x = hp ? fc / f : f / fc; return -10.0 * std::log10 (1.0 + std::pow (x, 2.0 * n)); };
+    for (auto [mod, pre, hp] : { std::tuple { "AirEQ_Air", "HiCut", false }, std::tuple { "AirEQ_Earth", "LoCut", true } })
+    {
+        const auto* d = maxdsp::rackcut::find (mod); REQUIRE (d != nullptr);
+        maxdsp::RackCut c; c.prepare (*d, 48000.0); c.setChoice (std::string (pre) + "_On", "On");
+        for (double fc : { 100.0, 1000.0, 5000.0 })
+            for (int slope : { 6, 12, 24, 36 })
+            {
+                c.setKnob (std::string (pre) + "_Frequency", fc); c.setChoice (std::string (pre) + "_Slope", std::to_string (slope) + "dBOct");
+                c.process (0.0f, 0);   // the new sections take over
+                for (double f : { fc / 4, fc / 2, fc, fc * 2, fc * 4 })
+                {
+                    if (f < 20 || f > 16000) continue;
+                    const double want = bw (f, fc * d->fcScale, slope / 6, hp);
+                    if (want < -50) continue;
+                    INFO (mod << " fc " << fc << " slope " << slope << " f " << f);
+                    CHECK (std::abs (c.responseDb (f) - want) < 2.0);
+                }
+            }
+        c.setChoice (std::string (pre) + "_Slope", "6dBOct"); c.setKnob (std::string (pre) + "_Frequency", 1000.0); c.setKnob (std::string (pre) + "_Q", 4.0); c.process (0.0f, 0);
+        CHECK (c.responseDb (hp ? 1000.0 * 1.6 : 1000.0 * 0.86) > 6.0);   // the measured Q 4 bump (+12 .. +14 dB)
+    }
+    maxdsp::RackModule m; REQUIRE (m.create ("AirEQ_Air", 48000.0));
+    m.setChoice ("HiCut_On", "On"); m.setKnob ("HiCut_Frequency", 500.0); m.setChoice ("HiCut_Slope", "24dBOct");
+    std::vector<float> l (4800), r (4800); for (int i = 0; i < 4800; ++i) l[(size_t) i] = r[(size_t) i] = (float) std::sin (2 * 3.14159265 * 8000.0 * i / 48000.0);
+    float* ch[] { l.data(), r.data() }; m.process (ch, 2, 4800);
+    double e = 0; for (int i = 2400; i < 4800; ++i) e += l[(size_t) i] * l[(size_t) i];
+    CHECK (10 * std::log10 (e / 1200.0 + 1e-30) < -80.0);   // 8 kHz four octaves above a 24 dB/oct cut at 500 Hz: about -96 dB
+}

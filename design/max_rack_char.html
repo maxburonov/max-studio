@@ -516,6 +516,10 @@ face('linear-gradient(#ece9e3, #dedad3)', S => {
   const ink = '#1e1d1c';
   [['HIGH LIFT', 52, 135, ['PRESENT', 'SILKY']], ['LOW LIFT', 251, 331, ['BIG', 'PUNCHY']]].forEach(([n, ty, ky, sw]) => {
     T(S, 106, ty + 3, n, 8.4, ink, 700);
+    const sec = n === 'HIGH LIFT' ? 'High_Lift' : 'Low_Lift';
+    if (BG) { spec({ kind: 'key', x: 88, y: ty + 9, w: 36, h: 18, t: 'IN', control: sec + '_On', word: 'On', lx: -1, ly: 0 });
+      spec({ kind: 'valkey', x: 61, y: ky + 51, w: 40, h: 18, control: sec + '_Circuit', value: sw[0] === 'PRESENT' ? 'Present' : 'Big' });
+      spec({ kind: 'valkey', x: 102, y: ky + 51, w: 40, h: 18, control: sec + '_Circuit', value: sw[1] === 'SILKY' ? 'Silky' : 'Punchy' }); }
     S.h += `<rect x="88" y="${ty + 9}" width="36" height="18" rx="3" fill="#f3efd8" stroke="#8c887c"/><text x="106" y="${ty + 21}" text-anchor="middle" font-family="Inter" font-size="7.5" font-weight="700" fill="${ink}">IN</text>`;
     knob(S, 106, ky, 40, 0, 'black', null, { n: 10, dots: 1, col: ink, labels: [['0', 0], ['+10', 1]], lr: 9, ls: 7, fw: 600 });
     [[14, 40], [172, 198]].forEach(([a, b]) => S.h += `<line x1="${a}" y1="${ky}" x2="${b}" y2="${ky}" stroke="${ink}" stroke-width=".8"/>`);
@@ -535,7 +539,7 @@ const airFace = v => face('linear-gradient(#ebe6de, #d3cdc4 60%, #ddd7ce)', S =>
   for (let k = 0; k < 70; ++k) S.h += `<line x1="0" y1="${k * 8.2}" x2="214" y2="${k * 8.2 + 1}" stroke="#fff" stroke-width=".6" opacity=".18"/>`;
   [[-40, 520, 260], [-20, 610, 330]].forEach(([dx, r, cy]) => S.h += `<circle cx="${107 + dx}" cy="${cy + r}" r="${r}" fill="none" stroke="#9b968e" stroke-width=".7" opacity=".7"/>`);
   S.h += `<path d="M 0 250 Q 110 175 214 255" stroke="#9b968e" stroke-width=".7" fill="none" opacity=".6"/><path d="M 0 300 Q 120 230 214 380" stroke="#9b968e" stroke-width=".7" fill="none" opacity=".5"/>`;
-  const key = (y, t) => { T(S, 107, y - 6, t, 9, ink, 700); S.h += `<rect x="90" y="${y}" width="34" height="17" rx="2" fill="#f4f1ea" stroke="#5a5753" stroke-width="1.2"/><rect x="92" y="${y + 2}" width="30" height="13" rx="1.5" fill="#e3ded5"/>`; };
+  const key = (y, t) => { if (BG) spec({ kind: 'key', x: 90, y, w: 34, h: 17, t: '', control: t === 'Air' || t === 'Earth' ? t + '_On' : t + '_On', word: 'On', lx: 118, ly: y + 8.5 }); T(S, 107, y - 6, t, 9, ink, 700); S.h += `<rect x="90" y="${y}" width="34" height="17" rx="2" fill="#f4f1ea" stroke="#5a5753" stroke-width="1.2"/><rect x="92" y="${y + 2}" width="30" height="13" rx="1.5" fill="#e3ded5"/>`; };
   key(86, v === 'air' ? 'Air' : 'Earth');
   knob(S, 106, 177, 41, .5, 'colour', '#cfccc6', { n: 2, dots: 1, col: ink, labels: [['-18', 0], ['0', .5], ['18', 1]], lr: 12, ls: 8, fw: 500 });
   key(293, v === 'air' ? 'HiCut' : 'LoCut');
