@@ -183,4 +183,10 @@ static const RackControlSpec rackControls[] = {
     { "FG-A", "Opamp", 1, 0, 0, 0, "Off|On", "On" },
     { "FG-S", "HF_Mode", 1, 0, 0, 0, "Off|On", "Off" },
     { "FG-S", "LF_Mode", 1, 0, 0, 0, "Off|On", "Off" },
+    { "CS-EQ", "HF_On", 1, 0, 0, 0, "Off|On", "On" },
+    { "CS-EQ", "HMF_On", 1, 0, 0, 0, "Off|On", "On" },
+    { "CS-EQ", "LMF_On", 1, 0, 0, 0, "Off|On", "On" },
+    { "CS-EQ", "LF_On", 1, 0, 0, 0, "Off|On", "On" },
+    { "Custom_Opto", "Tone_Amount", 0, 100, 200, 100, "", "" },
+    { "FG-N", "High-Pass_Frequency", 0, 30, 300, 30, "", "" },
 };

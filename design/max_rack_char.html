@@ -510,6 +510,7 @@ face('linear-gradient(#ece9e3, #dedad3)', S => {
   const rows = [['HF', 89, ['10k', '12k', '15k']], ['HMF', 169, ['2k', '4k', '7k']], ['LMF', 249, ['400', '600', '800']], ['LF', 329, ['60', '100', '200']]];
   rows.forEach(([n, y, fl], i) => {
     knob(S, 51, y, 25, .5, 'black', null, { n: 2, col: ink, labels: [[fl[0], .2], [fl[1], .5], [fl[2], .8]], lr: 9, ls: 8.6, fw: 700, noTicks: 1 });
+    if (BG) spec({ kind: 'key', x: 89, y: y - 9, w: 34, h: 18, t: '', control: n + '_On', word: 'On', lx: -1, ly: 0 });
     S.h += `<rect x="89" y="${y - 9}" width="34" height="18" rx="3" fill="#f3efd8" stroke="#8c887c"/><text x="106" y="${y + 3}" text-anchor="middle" font-family="Inter" font-size="7.5" font-weight="700" fill="${ink}">${n}</text>`;
     knob(S, 159, y, 25, .5, 'black', null, { n: 10, dots: 1, col: ink, labels: [['-10', 0], ['0', .5], ['10', 1]], lr: 9, ls: 6.8, fw: 600 });
     const ly = y + 37; S.h += `<line x1="22" y1="${ly}" x2="190" y2="${ly}" stroke="${ink}" stroke-width=".8"/><path d="M 22 ${ly} l 5 -2 v 4 Z M 190 ${ly} l -5 -2 v 4 Z" fill="${ink}"/>`;

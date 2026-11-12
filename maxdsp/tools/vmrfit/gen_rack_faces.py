@@ -30,7 +30,7 @@ KNOBS = {
              ('Bell_1_Frequency', 0, 0, [('360', ang(0)), ('700', ang(.25)), ('1600', ang(.5)), ('3200', ang(.75)), ('7200', ang(1))]), ('Bell_1_Gain', -135, 135, None),
              ('Bell_2_Frequency', 0, 0, [('360', ang(0)), ('700', ang(.25)), ('1600', ang(.5)), ('3200', ang(.75)), ('7200', ang(1))]), ('Bell_2_Gain', -135, 135, None),
              ('Low_Shelf_Frequency', 0, 0, [('35', ang(0)), ('60', ang(.3)), ('110', ang(.7)), ('220', ang(1))]), ('Low_Shelf_Gain', -135, 135, None),
-             None, ('Line_Gain', -135, 135, None)],
+             ('High-Pass_Frequency', 0, 0, [('30', ang(0)), ('50', ang(.25)), ('80', ang(.5)), ('160', ang(.75)), ('300', ang(1))]), ('Line_Gain', -135, 135, None)],
     # the dial plate reads 0 .. 10 over 300 deg; the control runs 0 .. 10.5
     'FG-Stress': [('Input', -150, 165, None), ('Attack', -150, 165, None), ('Release', -150, 165, None), ('Output', -150, 165, None), ('Mix', -135, 135, None)],
     'Revival': [('Shimmer', -135, 135, None), ('Thickness', -135, 135, None)],
@@ -63,7 +63,7 @@ KNOBS.update({
     'FG-401': [lin('Threshold'), vmap('Ratio', [(1, 0), (1.5, .1), (2, .2), (2.5, .3), (3, .4), (3.5, .5), (4, .6), (5, .7), (6, .8), (8, .9), (10, 1)]),
                lin('Attack'), lin('Release'), lin('Make-Up_Gain'), lin('Mix')],
     'Custom_Opto': [lin('Peak_Reduction'), lin('Ratio'), lin('Speed'), lin('Output_Gain'),
-                    ('Tone', 0, 0, [('Flat', 56.6), ('Smooth', 70.7), ('Warm', 88.6), ('Aggro', 106.7), ('Airy', 126.9)]), None, lin('Mix')],
+                    ('Tone', 0, 0, [('Flat', 56.6), ('Smooth', 70.7), ('Warm', 88.6), ('Aggro', 106.7), ('Airy', 126.9)]), lin('Tone_Amount'), lin('Mix')],
     'U73b': [lin('Calibration'), ('Mode', 0, 0, [('Compr', -23.0), ('Limit', 28.0)]),
              ('Release', 0, 0, [('0.3', -110.0), ('0.6', -46.0), ('1.2', -12.0), ('2.5', 15.0), ('6', 44.0), ('10', 74.0)]), lin('Input'), lin('Output'), lin('Amount')],
     'The_Monster': [lin('Attack'), lin('Release'), lin('Input'), lin('Output'), even('HPF', 'Off|35.6|66.3|96.9|128|189|219|250'.split('|')), lin('HF_Det'), lin('Mix')],
