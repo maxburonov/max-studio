@@ -43,7 +43,7 @@ New for us:
 1. A key on any on-screen control (key map mode like our MIDI learn; min / max per key) - medium.
 2. Paste / Duplicate Time over all tracks (we have cut / insert) - small.
 3. Similar-sample search in the media browser (needs an audio fingerprint) - larger.
-4. Audio -> MIDI for drums and chords (melody is there) - larger.
+4. (corrected 2026-11-12 15:5x) Audio -> MIDI for drums and chords is already there: Convert Audio to MIDI - Melody / Drums (kick, snare, hat by bands) / Polyphonic (chords), measured 2026-11-09 in docs/audio_to_midi.md (synthetic: drums F1 0.97 / 1.00 / 0.99, piano 0.97). Wrongly listed as missing here.
 5. Lock envelopes (automation stays when clips move) - check what we do now first.
 6. Second window (arrange on one screen, mixer on the other) - medium.
 Comping: the user comps by muting clips with W (2026-11-12), so take lanes are not a priority.
