@@ -71,21 +71,42 @@ function shade(hex, k) { const n = parseInt(hex.slice(1, 7), 16); let r = n >> 1
   const f = v => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k); return `rgb(${f(r)},${f(g)},${f(b)})`; }
 // a lamp-lit needle VU (the analog-meter exception: warm backlight)
 function vu(S, x, y, w, h, val, mark = 'VU') {
-  const id = ++ID; S.h += `<defs><radialGradient id="v${id}" cx=".5" cy="1.1" r="1.1"><stop offset="0" stop-color="#f1e6c8"/><stop offset=".55" stop-color="#d9c7a0"/><stop offset="1" stop-color="#8a7656"/></radialGradient></defs>`;
+  // the VU face measured on the original (VCC's meter: the scale's arc centre 1.53 h under the top, arc radius 0.68 w,
+  // numbers at 0.785 w, the dot row 0.645 w, the % row 0.59 w; the numbers' angles read off the picture), the warm lamp
+  // backlight sampled (#edd3ac top, #fccd6e middle) - drawn our way
+  const id = ++ID; S.h += `<defs><radialGradient id="v${id}" cx=".5" cy=".85" r=".95"><stop offset="0" stop-color="#ffd780"/><stop offset=".45" stop-color="#fccd6e"/><stop offset=".8" stop-color="#efd2a2"/><stop offset="1" stop-color="#a98a55"/></radialGradient></defs>`;
   S.h += `<rect x="${x - 6}" y="${y - 6}" width="${w + 12}" height="${h + 12}" rx="6" fill="#0b0b0c" stroke="#3a3b3f" stroke-width="1"/><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="url(#v${id})"/>
-    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="3"/>`;
-  const cx = x + w / 2, cy = y + h + 16, R = h + 4;
-  const sc = [[20, -50], [10, -30], [7, -18], [5, -8], [3, 5], [1, 18], [0, 26], [1, 34], [2, 42], [3, 50]];
-  sc.forEach(([t, deg], i) => { const b = deg * Math.PI / 180, red = deg >= 26;
-    S.h += `<line x1="${cx + (R - 26) * Math.sin(b)}" y1="${cy - (R - 26) * Math.cos(b)}" x2="${cx + (R - 20) * Math.sin(b)}" y2="${cy - (R - 20) * Math.cos(b)}" stroke="${red ? '#b3261e' : '#2a1d12'}" stroke-width="1"/>`;
-    S.h += `<text x="${cx + (R - 30) * Math.sin(b)}" y="${cy - (R - 30) * Math.cos(b) + 2}" text-anchor="middle" font-size="6.5" font-family="Inter" font-weight="600" fill="${red ? '#b3261e' : '#2a1d12'}">${t}</text>`; });
-  S.h += `<path d="M ${cx + (R - 20) * Math.sin(26 * Math.PI / 180)} ${cy - (R - 20) * Math.cos(26 * Math.PI / 180)} A ${R - 20} ${R - 20} 0 0 1 ${cx + (R - 20) * Math.sin(50 * Math.PI / 180)} ${cy - (R - 20) * Math.cos(50 * Math.PI / 180)}" stroke="#b3261e" stroke-width="2.4" fill="none"/>`;
-  const an = (-50 + 100 * val) * Math.PI / 180;
-  S.h += `<line x1="${cx}" y1="${cy}" x2="${cx + (R - 12) * Math.sin(an)}" y2="${cy - (R - 12) * Math.cos(an)}" stroke="#141010" stroke-width="1.2"/>`;
-  T(S, x + w - 12, y + h - 6, mark, 7, '#2a1d12', 800);
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="none" stroke="rgba(60,30,0,.4)" stroke-width="3"/>`;
+  // the scale's arc: the circle through three points measured on the original's arc line (left end, top, the red end)
+  const c3 = (p1, p2, p3) => { const [ax, ay] = p1, [bx, by] = p2, [qx, qy] = p3, d = 2 * (ax * (by - qy) + bx * (qy - ay) + qx * (ay - by));
+    const ux = ((ax * ax + ay * ay) * (by - qy) + (bx * bx + by * by) * (qy - ay) + (qx * qx + qy * qy) * (ay - by)) / d;
+    const uy = ((ax * ax + ay * ay) * (qx - bx) + (bx * bx + by * by) * (ax - qx) + (qx * qx + qy * qy) * (bx - ax)) / d; return [ux, uy, Math.hypot(ax - ux, ay - uy)]; };
+  const [cx, cy, R] = c3([x + .087 * w, y + .556 * h], [x + .481 * w, y + .302 * h], [x + .889 * w, y + .577 * h]);   // three points on the original's arc
+  const RD = R - .028 * w, ink = '#2a1d12', red = '#c4361c';
+  const P = (deg, r) => [cx + r * Math.sin(deg * Math.PI / 180), cy - r * Math.cos(deg * Math.PI / 180)];
+  // each number at its own measured place on the face (fractions of w / h, read off the original's VCC meter); the tick
+  // under it points from the arc centre to the number
+  const nums = [['20', .095, .53], ['10', .193, .253], ['7', .296, .173], ['5', .37, .147], ['3', .474, .12], ['1', .607, .133], ['0', .689, .173],
+                ['1', .778, .227, 1], ['2', .867, .307, 1], ['3', .948, .44, 1]];
+  const angOf = (fx, fy) => Math.atan2(x + fx * w - cx, cy - (y + fy * h)) * 180 / Math.PI;
+  const arc = (a0, a1, r, col, sw) => { const [x0, y0] = P(a0, r), [x1, y1] = P(a1, r); S.h += `<path d="M ${x0} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y1}" stroke="${col}" stroke-width="${sw}" fill="none"/>`; };
+  const a0 = angOf(.087, .556), aZ = angOf(.679, .32), a3 = angOf(.889, .577);
+  arc(a0, aZ, R, ink, 1); arc(aZ, a3 + 2, R + 1.2, red, 3.2);
+  nums.forEach(([t, fx, fy, r]) => { const d = angOf(fx, fy), [a, b] = P(d, r ? R + 2.6 : R), [c, e] = P(d, R + .055 * w);
+    S.h += `<line x1="${a}" y1="${b}" x2="${c}" y2="${e}" stroke="${r ? red : ink}" stroke-width="1.1"/>`;
+    S.h += `<text x="${x + fx * w}" y="${y + fy * h + .025 * w}" text-anchor="middle" font-size="${.072 * w}" font-family="Inter" font-weight="500" fill="${r ? red : ink}">${t}</text>`; });
+  for (let d = a0 + 3; d < aZ; d += 4.7) { const [a, b] = P(d, R), [c, e] = P(d, R + .03 * w); S.h += `<line x1="${a}" y1="${b}" x2="${c}" y2="${e}" stroke="${ink}" stroke-width=".7"/>`; }
+  for (let d = a0 + 6; d <= aZ; d += 5.6) { const [a, b] = P(d, RD); S.h += `<circle cx="${a}" cy="${b}" r=".9" fill="${ink}"/>`; }
+  [['20', .17, .587], ['40', .296, .493], ['60', .407, .44], ['80', .533, .427], ['100', .659, .467]].forEach(([t, fx, fy]) => T(S, x + fx * w, y + fy * h + 5, t, .048 * w, ink, 500));
+  T(S, x + .06 * w, y + .173 * h + 3, '−', .08 * w, ink, 600); T(S, x + .94 * w, y + .173 * h + 3, '+', .08 * w, red, 600);
+  // the needle from its pivot at the bottom of the face, and the pivot cap
+  const px = x + .48 * w, py = y + h - 2, an = (-64 + 110 * val) * Math.PI / 180, L = h * .8;
+  S.h += `<line x1="${px}" y1="${py}" x2="${px + L * Math.sin(an)}" y2="${py - L * Math.cos(an)}" stroke="#141010" stroke-width="1.1"/>
+    <path d="M ${px - 10} ${y + h} A 10 7 0 0 1 ${px + 10} ${y + h} Z" fill="#2b2620"/><path d="M ${px - 7} ${y + h} A 7 4.5 0 0 1 ${px + 7} ${y + h} Z" fill="#cfc4ad"/>`;
+  T(S, x + w - 13, y + h - 6, mark, .075 * w, ink, 800);
   // the glass glint and the zero-adjust screw under the meter
   S.h += `<path d="M ${x + 4} ${y + 4} L ${x + w * .55} ${y + 4} L ${x + w * .35} ${y + h * .55} L ${x + 4} ${y + h * .55} Z" fill="#fff" opacity=".12"/>
-    <circle cx="${cx}" cy="${y + h + 12}" r="3.4" fill="#8f9297" stroke="#222" stroke-width=".6"/><line x1="${cx - 2.4}" y1="${y + h + 12}" x2="${cx + 2.4}" y2="${y + h + 12}" stroke="#333" stroke-width="1"/>`;
+    <circle cx="${px}" cy="${y + h + 12}" r="3.4" fill="#8f9297" stroke="#222" stroke-width=".6"/><line x1="${px - 2.4}" y1="${y + h + 12}" x2="${px + 2.4}" y2="${y + h + 12}" stroke="#333" stroke-width="1"/>`;
 }
 const lamp = (S, x, y, w, h, on) => S.h += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2.5" fill="${on ? '#d98c3a' : '#33353a'}" stroke="#111"/>${on ? `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h / 2.6}" rx="1.5" fill="#fff6d8" opacity=".55"/>` : ''}`;
 const keyBtn = (S, x, y, w, h, t, on, col = '#5a6f9e') => S.h += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${on ? col : '#2b2d32'}" stroke="#0e0f10"/><text x="${x + w / 2}" y="${y + h / 2 + 2.8}" text-anchor="middle" font-family="Inter" font-size="7" font-weight="700" fill="${on ? '#fff' : '#c8cad0'}">${t}</text>`;
@@ -95,7 +116,7 @@ const leds = (S, x, y, n, step, lit, cols, horiz) => { for (let i = 0; i < n; ++
 //   DRIVE and GROUP below, NOISE REDUCTION / GROUP BYPASS lamp keys
 face('linear-gradient(#1c1c1c, #121212)', S => {
   // knob sizes and places 1:1 from the original (the user, 2026-11-12 10:28); drawn our way
-  vu(S, 38, 52, 138, 74, .55);
+  vu(S, 38, 52, 138, 74, .02);
   T(S, 107, 171, 'VIRTUAL CHANNEL', 14.5, '#e3e4e7', 300, 'middle', 0.3);
   const g = { n: 10, major: 5, dots: 1, labels: [['−18', 0], ['0', .5], ['+18', 1]], lr: 12, ls: 6 };
   knob(S, 56, 233, 18.5, .5, 'black', null, g); T(S, 56, 276, 'INPUT', 8, '#c9cbd0');
@@ -113,6 +134,7 @@ face('linear-gradient(#1c1c1c, #121212)', S => {
 // 2 FG-S: black face, four bands each a freq / gain pair in its own colour (red, orange, green, blue), Q in the band's
 //   colour, the band dividers as soft curves, BELL keys on HF / LF, the filter knob at the bottom
 face('linear-gradient(#242523, #1c1d1c)', S => {
+  S.h += `<rect x="7" y="7" width="200" height="556" rx="7" fill="none" stroke="#9a9ca1" stroke-width=".9" opacity=".7"/>`;   // the original's inner frame
   // knob sizes and places 1:1 from the original (measured on the Lab's default-chain picture, the user 2026-11-12 10:28):
   //   freq knobs r 20 at x 51, gain / Q knobs r 21 at x 157, the filter knob r 20
   const div = d => S.h += `<path d="${d}" stroke="#4a4c52" stroke-width="1" fill="none"/>`;
@@ -156,8 +178,15 @@ face('linear-gradient(#26495b, #1f4255)', S => {
 // 4 FG-Stress: black panel, four big pearl skirted knobs stacked (INPUT, ATTACK, RELEASE, OUTPUT), the reduction LED
 //   column at the right, the ratio LED row under them, DETECTOR / AUDIO key blocks, a small MIX knob
 face('linear-gradient(#2b2c2a, #222321)', S => {
+  S.h += `<rect x="7" y="7" width="200" height="556" rx="7" fill="none" stroke="#9a9ca1" stroke-width=".9" opacity=".7"/>`;   // the original's inner frame
   // knob sizes and places measured on the original (circle fit): big knobs r 37 at x 104, y 92 / 182 / 272 / 362; MIX r 12.5 at (172, 484)
-  [['INPUT', 92, .5], ['ATTACK', 182, .5], ['RELEASE', 272, .5], ['OUTPUT', 362, .62]].forEach(([n, y, f]) => { T(S, 23.5, y - 36, n, 9, '#e3e4e7', 700, 'start', 1); knob(S, 104, y, 37, f, 'white'); });
+  [['INPUT', 92, .5], ['ATTACK', 182, .5], ['RELEASE', 272, .5], ['OUTPUT', 362, .62]].forEach(([n, y, f]) => { T(S, 23.5, y - 36, n, 9, '#e3e4e7', 700, 'start', 1); // the original's big numbered ivory dial (r 37, measured) as a printed plate, its dark ring, and our knob (its cap r ~20, measured) in it
+    S.h += `<defs><radialGradient id="dl${y}" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#f1eee4"/><stop offset=".7" stop-color="#dad6c7"/><stop offset="1" stop-color="#9c978a"/></radialGradient></defs>
+      <ellipse cx="${104 + 5}" cy="${y + 7}" rx="37" ry="36" fill="#000" opacity=".45" filter="blur(3px)"/><circle cx="104" cy="${y}" r="37" fill="url(#dl${y})" stroke="#1a1a18" stroke-width=".8"/><circle cx="104" cy="${y}" r="26.5" fill="#141413"/>`;
+    for (let i = 0; i <= 40; ++i) { const b = (-150 + 300 * i / 40) * Math.PI / 180, big = !(i % 4), r0 = big ? 31 : 33.5;
+      S.h += `<line x1="${104 + r0 * Math.sin(b)}" y1="${y - r0 * Math.cos(b)}" x2="${104 + 36 * Math.sin(b)}" y2="${y - 36 * Math.cos(b)}" stroke="#1e1d1b" stroke-width="${big ? 1.1 : .6}"/>`; }
+    for (let i = 0; i <= 10; ++i) { const b = (-150 + 30 * i) * Math.PI / 180; S.h += `<text x="${104 + 29.2 * Math.sin(b)}" y="${y - 29.2 * Math.cos(b)}" transform="rotate(${-150 + 30 * i} ${104 + 29.2 * Math.sin(b)} ${y - 29.2 * Math.cos(b)})" dy="2.3" text-anchor="middle" font-family="Inter" font-size="6.8" font-weight="700" fill="#1e1d1b">${i}</text>`; }
+    knob(S, 104, y, 24, f, 'white'); });
   S.h += `<line x1="58" y1="50" x2="96" y2="50" stroke="#9a9da5"/>`;
   T(S, 20, 82, 'REDLINE', 5.4, '#c9cbd0', 600, 'start'); S.h += `<circle cx="56" cy="80" r="2.4" fill="#5a1414"/><path d="M 20 92 q 4 -6 8 0 t 8 0" stroke="#c9cbd0" fill="none"/>`;
   T(S, 20, 108, '1% THD', 5.4, '#c9cbd0', 600, 'start'); S.h += `<circle cx="56" cy="106" r="2.4" fill="#5a3a14"/>`;
@@ -168,17 +197,18 @@ face('linear-gradient(#2b2c2a, #222321)', S => {
   ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '12', '14', '17', '20', '23', '26'].forEach((t, i) => T(S, 180, 77 + i * 19.1, t, 6.2, '#9a9da5', 600, 'start'));
   const rs = ['1:1', '2:1', '3:1', '4:1', '6:1', '10:1', '20:1', 'NUKE']; rs.forEach((t, i) => { T(S, 20 + i * 21.8, 421, t, 6.4, '#c9cbd0'); });
   leds(S, 20, 429, 8, 21.8, 0, i => '#d6243c', true); S.h += `<circle cx="${20 + 4 * 21.8}" cy="429" r="2.6" fill="#ff3b3b"/>`;
-  keyBtn(S, 176, 386, 30, 16, 'RATIO', false, '#5a6f9e');
-  [['HP', 447], ['~', 472], ['Link', 497]].forEach(([t, y], i) => keyBtn(S, 18, y, 36, 18, t, false, '#5a6f9e'));
-  [['HP', 447], ['Dist 2', 472], ['Dist 3', 497]].forEach(([t, y]) => keyBtn(S, 87, y, 36, 18, t, false, '#5a6f9e'));
+  S.h += `<rect x="174" y="385" width="34" height="18" rx="3" fill="#8d8c9d" stroke="#0e0f10"/><text x="191" y="397" text-anchor="middle" font-family="Inter" font-size="7" font-weight="700" fill="#f4f4f8">RATIO</text>`;
+  const keyG = (x, y, t, led) => { S.h += `<rect x="${x}" y="${y}" width="36" height="18" rx="3" fill="#8d8c9d" stroke="#0e0f10"/><rect x="${x + 2}" y="${y + 2}" width="32" height="6" rx="2" fill="#fff" opacity=".18"/><text x="${x + 18}" y="${y + 12}" text-anchor="middle" font-family="Inter" font-size="7" font-weight="700" fill="#f4f4f8">${t}</text><circle cx="${x + 44}" cy="${y + 6}" r="2.2" fill="${led}"/>`; };
+  [['HP', 447, '#1d3a22'], ['~', 472, '#3a2a10'], ['Link', 497, '#3e100e']].forEach(([t, y, l]) => keyG(18, y, t, l));
+  [['HP', 447, '#1d3a22'], ['Dist 2', 472, '#3a2a10'], ['Dist 3', 497, '#3e100e']].forEach(([t, y, l]) => keyG(87, y, t, l));
   T(S, 38, 528, 'DETECTOR', 6.6, '#c9cbd0'); T(S, 105, 528, 'AUDIO', 6.6, '#c9cbd0');
   knob(S, 172, 484, 12.5, 1, 'grey'); T(S, 172, 511, 'MIX', 7, '#c9cbd0');
-  T(S, 105, 553, 'FG-Stress', 20, '#e3e4e7', 500, 'middle', 1);
+  T(S, 105, 553, 'FG-Stress', 20, '#e3e4e7', 700, 'middle', 1); S.h = S.h.replace(/>FG-Stress</, ' font-style="italic">FG-Stress<');
 });
 // 5 Revival: grey-green panel, lamp VU at the top, the name in our script, two big black knobs (SHIMMER, THICKNESS)
 //   on a 0 .. 40 scale, a speaker grille at the bottom
 face('linear-gradient(#72856f, #57695b)', S => {
-  S.h += `<rect x="36" y="46" width="143" height="110" rx="8" fill="#1a1b1d"/>`; vu(S, 47, 56, 121, 70, .3); S.h += `<rect x="96" y="134" width="22" height="22" rx="2" fill="#0f1011"/><circle cx="107" cy="146" r="3" fill="#6b6e74"/>`;
+  S.h += `<rect x="36" y="46" width="143" height="110" rx="8" fill="#1a1b1d"/>`; vu(S, 47, 56, 121, 70, .02); S.h += `<rect x="96" y="134" width="22" height="22" rx="2" fill="#0f1011"/><circle cx="107" cy="146" r="3" fill="#6b6e74"/>`;
   T(S, 107, 208, 'Revival', 24, '#e9eee9', 400, 'middle', 0).replace; S.h = S.h.replace(/>Revival</, ' font-style="italic">Revival<');
   [['SHIMMER', 288], ['THICKNESS', 436]].forEach(([n, y]) => { knob(S, 108, y, 36, .2, 'black', null, { n: 20, major: 2, col: '#eef2ee', labels: [['0', 0], ['4', .1], ['8', .2], ['12', .3], ['16', .4], ['20', .5], ['24', .6], ['28', .7], ['32', .8], ['36', .9], ['40', 1]], lr: 24, ls: 7.6, noTicks: 1 }); T(S, 107, y + 60, n, 9, '#eef2ee', 700, 'middle', 1.5);
     // the original's segmented ring between the knob and its numbers (measured radii ~41 .. 49), drawn as two thin circles and 21 spokes
@@ -191,7 +221,7 @@ face('linear-gradient(#72856f, #57695b)', S => {
 // 6 Trimmer: black panel, lamp VU, a LED level strip with its scale, the big black TRIM knob with its −24 .. +24 scale,
 //   the PHASE REVERSE toggle
 face('linear-gradient(#1b1c1a, #121311)', S => {
-  vu(S, 40, 50, 134, 74, .4);
+  vu(S, 40, 49, 134, 80, .02);
   for (let i = 0; i < 28; ++i) S.h += `<rect x="${32 + i * 5.4}" y="153" width="4" height="12" fill="${i < 15 ? '#2fae4a' : (i < 22 ? '#d4a01c' : '#d6243c')}" opacity="${i < 17 ? 1 : .3}"/>`;
   ['SIG', '−45', '−36', '−24', '−12', '−3', 'C'].forEach((t, i) => T(S, 34 + i * 24.5, 179, t, 6.2, '#c9cbd0', 600));
   T(S, 106, 208, 'TRIMMER', 18.5, '#eceef1', 700, 'middle', 1);
