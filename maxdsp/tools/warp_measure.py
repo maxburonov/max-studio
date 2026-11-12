@@ -41,7 +41,7 @@ def sounding(x, sr, thr_db=-50):
 def null_db(ref, x, sr):
     n = min(len(ref), len(x))
     a, b = ref[:n], x[:n]
-    maxlag = int(0.05 * sr)
+    maxlag = int(0.2 * sr)
     seg = slice(int(sr * 1), min(n, int(sr * 21)))
     # FFT cross-correlation over the segment
     A = a[seg]; B = b[seg]
@@ -95,6 +95,36 @@ def sharpness(t, d):
     return float(np.mean([d[i] / (d[i - 6:i + 7].mean() + 1e-9) for i in pk])) if pk else np.nan
 
 
+def dtw_spec(Lr, tr, Lx, tx, a0, r0, ratio, sr, band=40):
+    """mean |dB| difference after aligning frames by DTW in a band around the linear map (timing taken out)."""
+    live_r = Lr.max(axis=0) > Lr.max() - 50
+    n, m = Lr.shape[1], Lx.shape[1]
+    centre = np.clip(np.searchsorted(tr, r0 / sr + (tx - a0 / sr) / ratio), 0, n - 1)
+    INF = 1e18
+    prev = {}
+    cost_prev = None
+    # band DTW over x frames (j) and ref frames (i in centre[j] +- band)
+    D = np.full((m, 2 * band + 1), INF); B = np.zeros((m, 2 * band + 1), dtype=np.int8)
+    for j in range(m):
+        lo = centre[j] - band
+        for k in range(2 * band + 1):
+            i = lo + k
+            if i < 0 or i >= n: continue
+            c = np.mean(np.abs((Lx[:, j] - Lx[:, j].mean()) - (Lr[:, i] - Lr[:, i].mean())))
+            if j == 0: D[j, k] = c; continue
+            plo = centre[j - 1] - band
+            best = INF
+            for di in (0, -1):                       # from (j-1, i) or (j-1, i-1)
+                kk = i + di - plo
+                if 0 <= kk <= 2 * band and D[j - 1, kk] < best: best = D[j - 1, kk]
+            kk = k - 1                                 # from (j, i-1)
+            if kk >= 0 and D[j, kk] < best: best = D[j, kk]
+            D[j, k] = best + c
+    # average cost along the path ~ total / path length (approx m + n)
+    k = int(np.argmin(D[m - 1]))
+    return float(D[m - 1, k] / (m + n) * 2)
+
+
 def main():
     ref_path, ratio, files = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
     sr, ref = load(ref_path)
@@ -103,7 +133,7 @@ def main():
     tr, Lr = logspec(ref, sr)
     sharp_ref = sharpness(*onset_env(ref, sr))
     print(f"reference {ref_path}: {len(ref)/sr:.2f} s, sounding {(r1-r0)/sr:.2f} s, onset sharpness {sharp_ref:.2f}")
-    print(f"{'file':40s} {'null_db':>8s} {'len_ratio':>9s} {'pitch_c':>8s} {'spec_db':>8s} {'onset_keep':>10s}")
+    print(f"{'file':40s} {'null_db':>8s} {'len_ratio':>9s} {'pitch_c':>8s} {'spec_db':>8s} {'onset_keep':>10s} {'dtw_db':>7s}")
     for p in files:
         s2, x = load(p)
         assert s2 == sr, f"{p}: {s2} Hz vs {sr} Hz"
@@ -121,8 +151,9 @@ def main():
         live = R > Lr.max() - 60                                   # cells with sound in the reference
         sd = float(np.mean(np.abs(D[live] - np.median(D[live])))) if live.any() else np.nan   # level difference taken out
         ok_ = sharpness(*onset_env(x, sr)) / sharp_ref
+        dt = dtw_spec(Lr, tr, Lx, tx, a0, r0, lr, sr)
         name = p.split('/')[-1]
-        print(f"{name:40s} {nd:8.1f} {lr:9.3f} {pc:8.1f} {sd:8.2f} {ok_:10.2f}")
+        print(f"{name:40s} {nd:8.1f} {lr:9.3f} {pc:8.1f} {sd:8.2f} {ok_:10.2f} {dt:7.2f}")
 
 
 if __name__ == '__main__':

@@ -52,3 +52,31 @@ Ours: the built-in "6/8" groove exists but only for MIDI (src/Groove.h). Proposa
 hits found, each moved to its 6/8 place, stretched between (or sliced for drums), with a strength %.
 Mac test: one 4/4 fill loop -> 6/8 in Logic and in ours; measured hit timing against the 6/8 grid (ms), attack kept
 (10-90 % rise), and a blind A/B.
+
+## Measured 2026-11-12 13:30: stretch quality, Ableton Live 12 vs ours (vocal, x1.25 longer)
+Source: Core Library "Vocal Patience Main.wav", rendered by Live (44.1 kHz, 32-bit, warp off = reference R0, and each
+warp mode at the clip tempo and at 68.95 BPM = x1.25). Ours: the engine's own stretcher code run offline on R0
+(maxdsp/tools/stretch_harness.sh). Measure: maxdsp/tools/warp_measure.py - spec_db = log-spectrum distance at the
+linearly mapped time (timing errors count), dtw_db = the same after DTW alignment (timing taken out), onset_keep =
+attack sharpness vs the reference. Simple models; a listening A/B goes with them.
+
+| | spec_db | dtw_db | onset_keep | 1:1 null vs R0 |
+|---|---|---|---|---|
+| Live Complex Pro | 1.58 | 1.24 | 1.12 | -38.2 dB |
+| Live Complex | 1.67 | 1.30 | 1.13 | -38.2 dB |
+| Live Tones | 2.15 | 0.93 | 0.97 | -1.2 dB |
+| Live Texture | 1.94 | 1.58 | 0.88 | bit-exact |
+| Live Beats | 7.00 | 1.77 | 1.23 | -17.2 dB |
+| ours Soloist (before) | 3.76 | 1.39 | 0.98 | -4 dB |
+| ours Soloist (fixed) | 2.05 | 1.41 | 0.98 | bit-exact |
+| ours Polyphonic (Signalsmith) | 2.64 | 1.81 | 0.73 | bit-exact |
+| ours Polyphonic light | 2.88 | 1.90 | 0.77 | bit-exact |
+Pitch kept by all (median f0 0.0 cents); lengths 1.250 (Beats 1.252).
+
+Found and fixed: Soloist picked the edge of its search (-12.5 ms) wherever the audio was quiet (all similarities 0),
+so words after a pause landed up to 12.5 ms early and a 1:1 clip was not the source. Now the ideal place wins unless
+another matches clearly better, and quiet input keeps time. Timing error dropped (spec_db 3.76 -> 2.05) and 1:1 is
+bit-exact; quality with timing taken out unchanged (1.39 -> 1.41).
+Still behind Live Complex Pro in timing (2.05 vs 1.58); our polyphonic mode smears attacks (0.73).
+Next: timing-error measure in ms from the DTW path; Soloist timing (smaller search near the ideal, transient lock);
+Signalsmith attack keeping (transient pass-through); listening A/B (outputs warp_ab/*.wav).

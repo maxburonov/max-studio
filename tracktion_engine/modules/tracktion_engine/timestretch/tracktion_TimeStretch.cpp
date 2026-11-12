@@ -1161,18 +1161,28 @@ private:
             // the audio that would naturally follow the previous piece: find where the input looks most like it
             const auto natural = prevSel + hop;
             const int len = hop;
-            float best = -2.0f;
-            juce::int64 bestPos = ideal;
             const auto lo = juce::jmax (inStart, ideal - tolerance), hi = ideal + tolerance;
+            // (308) the ideal place wins unless another one matches clearly better. Before, silence (every similarity
+            // 0) picked the first place searched, ideal - 12.5 ms, so words after a pause landed up to 12.5 ms early and
+            // even a 1:1 clip was not the original (measured: null -4 dB against the source, now bit-exact)
+            constexpr float margin = 1.0e-3f;
+            double naturalEnergy = 0;
+            for (int i = 0; i < len; i += 4) { auto v = (double) monoAt (natural + i); naturalEnergy += v * v; }
+            const bool quiet = naturalEnergy / (len / 4) < 1.0e-8;          // under -80 dBFS: nothing to match, keep time
+            float best = quiet ? 2.0f : similarity (ideal, natural, len, 4);
+            juce::int64 bestPos = ideal;
             for (auto p = lo; p <= hi; p += 4)                     // coarse
             {
                 auto s = similarity (p, natural, len, 4);
-                if (s > best) { best = s; bestPos = p; }
+                if (s > best + margin) { best = s; bestPos = p; }
             }
-            for (auto p = juce::jmax (lo, bestPos - 4); p <= juce::jmin (hi, bestPos + 4); ++p)   // fine
+            best = quiet ? 2.0f : similarity (bestPos, natural, len, 1);
+            const auto centre = bestPos;
+            for (auto p = juce::jmax (lo, centre - 4); ! quiet && p <= juce::jmin (hi, centre + 4); ++p)   // fine
             {
                 auto s = similarity (p, natural, len, 1);
-                if (s > best || p == bestPos) { if (s >= best) { best = s; bestPos = p; } }
+                if (s > best + margin || (s >= best - margin && std::abs (p - ideal) < std::abs (bestPos - ideal) && s >= best))
+                    { best = s; bestPos = p; }
             }
             sel = bestPos;
         }
