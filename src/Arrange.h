@@ -49,6 +49,7 @@ struct ArrangeView : public ChangeBroadcaster
 #include "Warp.h"
 #include "TrackIcons.h"
 #include "Routing.h"
+#include "ChainClipboard.h"
 #include "BrowserIndex.h"
 
 // entries the app adds to a clip's right-click menu (it knows things the arrange does not)
@@ -1418,6 +1419,17 @@ public:
             juce::ignoreUnused (edit.copyTrack (track.get(), te::TrackInsertPoint (*track, false)));
         });
         item (String (CharPointer_UTF8 ("New track below\xe2\x80\xa6")), "plus", "newBelow", act ("newBelow"));
+        {
+            // (user 2026-11-13) the whole plug-in chain and the routing, copied onto other tracks (the selection)
+            PopupMenu c;
+            c.addItem ("Copy plug-ins", act ("copyFx"));
+            c.addItem ("Paste plug-ins (replace)", ChainClipboard::hasPlugins(), false, act ("pasteFxReplace"));
+            c.addItem ("Paste plug-ins (add after)", ChainClipboard::hasPlugins(), false, act ("pasteFxAdd"));
+            c.addSeparator();
+            c.addItem ("Copy routing (output and sends)", dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("copyRouting"));
+            c.addItem ("Paste routing", ChainClipboard::hasRouting() && dynamic_cast<te::AudioTrack*> (track.get()) != nullptr, false, act ("pasteRouting"));
+            sub ("Plug-ins and routing", "dup", c);
+        }
         {
             // Move to folder: every folder (not itself or one inside it), or out of the one it is in
             PopupMenu f;

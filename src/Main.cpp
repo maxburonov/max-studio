@@ -232,6 +232,19 @@ public:
         // the track menu's actions and keys
         TrackHeader::trackAction = [this] (const String& a, te::Track& t)
         {
+            // (user 2026-11-13) plug-in chain / routing: copy from this track, paste onto the selection (or this one)
+            if (a.startsWith ("copyFx") || a.startsWith ("pasteFx") || a == "copyRouting" || a == "pasteRouting")
+            {
+                auto& e = project.getEdit();
+                Array<te::Track*> targets;
+                if (project.getSelection().isSelected (&t)) for (auto s : project.getSelection().getItemsOfType<te::Track>()) targets.add (s);
+                if (targets.isEmpty()) targets.add (&t);
+                if (a == "copyFx") { const int n = ChainClipboard::copyPlugins (e, &t); setStatus ("Copied " + String (n) + " plug-in(s) from " + t.getName()); return; }
+                if (a.startsWith ("pasteFx")) { const int n = ChainClipboard::pastePlugins (e, targets, a == "pasteFxReplace"); setStatus ("Pasted " + String (n) + " plug-in(s) onto " + String (targets.size()) + " track(s)"); return; }
+                if (a == "copyRouting") { if (auto at = dynamic_cast<te::AudioTrack*> (&t)) ChainClipboard::copyRouting (*at); setStatus ("Copied the routing of " + t.getName()); return; }
+                Array<te::AudioTrack*> ats; for (auto* x : targets) if (auto at = dynamic_cast<te::AudioTrack*> (x)) ats.add (at);
+                const int n = ChainClipboard::pasteRouting (e, ats); setStatus ("Pasted the routing onto " + String (n) + " track(s)"); return;
+            }
             project.selectTrack (&t);
             if (a == "freeze") { toggleFreeze(); return; }
             const int id = a == "newBelow" ? (int) Cmd::addTrack : a == "bounce" ? (int) Cmd::bounceInPlace
@@ -7924,6 +7937,27 @@ public:
                 st.clearProjectValue ("mix.panLaw");
                 check (masterOk && stereoOk && monoOk, "pan law -3 dB: master centre " + String (Decibels::gainToDecibels (ml), 2) + " dB; first track centre "
                                                         + String (Decibels::gainToDecibels (sl), 2) + " dB (source " + String (stereoOk && monoOk ? "as expected" : "WRONG") + ")");
+            }
+            // (user 2026-11-13) a track's plug-in chain and routing copied onto another track
+            {
+                auto tracks = te::getAudioTracks (e);
+                if (tracks.size() >= 2)
+                {
+                    auto* a = tracks[0]; auto* b = tracks[1];
+                    std::optional<PluginChoice> eq;
+                    for (auto& c : PluginChoice::all (project.engine, false)) if (c.name == "MS EQ") eq = c;
+                    if (eq) { TrackHelpers::addPluginToTrack (e, a, *eq, 1, false); TrackHelpers::addPluginToTrack (e, a, *eq, 2, false); }
+                    const int fxA = TrackHelpers::fxSlots (a->pluginList).size();
+                    const int copied = ChainClipboard::copyPlugins (e, a);
+                    ChainClipboard::pastePlugins (e, { b }, true);
+                    const int fxB = TrackHelpers::fxSlots (b->pluginList).size();
+                    ChainClipboard::copyRouting (*a); ChainClipboard::pasteRouting (e, { b });
+                    const bool sameOut = b->getOutput().getOutputName() == a->getOutput().getOutputName();
+                    check (eq.has_value() && copied >= 2 && fxB == fxA && sameOut, "copy / paste a plug-in chain: " + String (copied) + " copied, target has " + String (fxB)
+                                                                                  + " of " + String (fxA) + "; routing " + String (sameOut ? "same output" : "DIFFERENT output"));
+                    for (auto& x : TrackHelpers::fxSlots (b->pluginList)) x.second->deleteFromParent();
+                    for (auto& x : TrackHelpers::fxSlots (a->pluginList)) x.second->deleteFromParent();
+                }
             }
             check (startHadLaw && startLaw == st.getInt ("new.panLaw"),
                    "a new project starts with the new-project pan law: " + String (startHadLaw ? "law " + String (startLaw) : String ("NONE stored")));
