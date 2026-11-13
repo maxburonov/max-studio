@@ -99,3 +99,11 @@ Output shifted by 10480 samples (measured lag). Raw numbers: `scratchpad/lab2/la
 6. **Air & Width**: shelf lift above ~12–15 kHz (+2.5 dB at default), width by side gain (S/M −31 → −15 dB over Intensity).
 7. **Intensity** macro: the measured table above, interpolated.
 Every block will be null-tested against the renders here (same signals, matching settings).
+
+## Engines (user, 2026-11-13 14:07: "DSP qurishda VMR dan o'rganganlaringni qo'llashing mumkin")
+Max Voice builds its blocks on the Max Virtual Mix Rack engines already in `maxdsp/` (our own code, fitted and null-tested):
+- Low cut / EQ / dynamic bands: `RackFilters`, `RackEq` (parallel sections + measured gain-control bands), `RackCut`.
+- Color: `RackCurve` (static curve + measured FIR per setting, blend between measured settings, 25 ms crossfade).
+- Leveller / compressor / peak stage / gate: `CompModel`, `GateModel` with `rackdyn::params`.
+- The fit tools in `maxdsp/tools` and the Catch2 null-test pattern of `test_rackmodule.cpp`.
+Each block is fitted to the Instinct measurements above, not copied from it; Max Comp / Glow / Breath / EQ stay outside.

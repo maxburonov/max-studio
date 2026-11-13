@@ -1789,3 +1789,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   - Barcha bloklar: analizator kadrlar orasida interpolatsiya + dt asosida silliqlash, Dynamics/Space waveform siljiydi, GR metr, Air izli stereo bulut, Space reverb halqalari. 60 fps video deterministik yozildi (324_src/rec.js).
 
 - 2026-11-13 14:05: "Birinchi test ham bor papkada" — Lab 1 (test signallari) tahlil qilindi: chastota javobi, statik egri, garmonikalar, vaqt konstantalari; Max Voice DSP rejasi docs/maxvoice/lab2.md ga yozildi. sweep.wav (−12) natijasi kirish bilan bir xil chiqdi — qayta o'lchash kerak.
+
+- 2026-11-13 14:07: "DSP qurishda VMR dan o'rganganlaringni qo'llashing mumkin" — Max Voice bloklari VMR dvigatellari (RackFilters/RackEq/RackCut, RackCurve, CompModel/GateModel, fit tools) asosida quriladi; docs/maxvoice/lab2.md.
