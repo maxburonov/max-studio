@@ -515,3 +515,23 @@ static const float kVoiceFir[4096] = {
   2.64615310e-10f, 6.67715568e-10f, -2.13702694e-09f, 1.76636027e-09f, -7.36786558e-10f, -2.37097520e-09f, 5.11907686e-10f, -1.01351194e-09f,
   -9.28988763e-10f, -5.67182047e-11f, 2.68528367e-11f, 2.49175482e-10f, -6.22648055e-11f, -1.99486029e-11f, 8.04522221e-12f, -0.00000000e+00f,
 };
+
+// Max Voice (324): the match target, dB re 1 kHz on a log grid 60 Hz .. 16 kHz (120 points), 1/3-octave smoothed: the mean of
+// the target the reference aims at, implied by its renders of 5 vocals (Lab run 2, Match 0 / 100 and the default). tools/maxvoice/matchan.py
+static constexpr int kTargetN = 120; static constexpr double kTargetLo = 60.0, kTargetHi = 16000.0;
+static const float kTarget[120] = {
+  -10.85f, -11.10f, -11.45f, -11.92f, -12.52f, -13.23f, -13.99f, -14.72f, -15.33f, -15.73f,
+  -15.87f, -15.69f, -15.17f, -14.29f, -13.07f, -11.56f, -9.87f, -8.14f, -6.46f, -4.83f,
+  -3.20f, -1.47f, 0.44f, 2.50f, 4.63f, 6.59f, 8.16f, 9.13f, 9.44f, 9.09f,
+  8.17f, 6.87f, 5.48f, 4.34f, 3.67f, 3.54f, 3.83f, 4.35f, 4.89f, 5.31f,
+  5.53f, 5.62f, 5.74f, 6.00f, 6.40f, 6.81f, 7.10f, 7.21f, 7.13f, 6.80f,
+  6.17f, 5.28f, 4.27f, 3.32f, 2.52f, 1.85f, 1.27f, 0.78f, 0.42f, 0.16f,
+  -0.01f, -0.14f, -0.21f, -0.26f, -0.35f, -0.56f, -0.93f, -1.44f, -2.08f, -2.80f,
+  -3.58f, -4.37f, -5.13f, -5.81f, -6.42f, -6.96f, -7.43f, -7.86f, -8.20f, -8.45f,
+  -8.66f, -8.94f, -9.40f, -10.07f, -10.83f, -11.48f, -11.94f, -12.28f, -12.73f, -13.53f,
+  -14.70f, -16.06f, -17.27f, -18.06f, -18.32f, -18.14f, -17.68f, -17.08f, -16.46f, -15.94f,
+  -15.60f, -15.51f, -15.71f, -16.19f, -16.87f, -17.68f, -18.53f, -19.40f, -20.26f, -21.14f,
+  -22.09f, -23.16f, -24.40f, -25.84f, -27.48f, -29.27f, -31.10f, -32.81f, -34.28f, -35.45f,
+};
+// band scale (target - voice) -> gain, fitted on the same 5 vocals: low shelf, bell 1, high shelf
+static const double kMatchScale[3] = { 0.584, 0.477, 1.072 };

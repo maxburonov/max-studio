@@ -114,3 +114,18 @@ Null under the reference render (default chain, Lab run 1): levels **−20.0 dB*
 level steps rms error **0.85 dB**. Vocal (the reference learns per voice; Match EQ / Color / Air / Width / FX not built yet):
 **−5.6 dB** (−7.6 dB level-matched); with nothing of ours +2.3 dB. Tests: `tests/test_maxvoice.cpp` (4 cases, 21 checks, pass).
 Not measured yet: Compress Amount steps (Intensity scales the slope above threshold for now); the −12 dBFS sweep (re-run).
+
+# Max Voice DSP, stage 2 (2026-11-13) — Match EQ (`VoiceMatchEq`)
+- What the reference does, measured: on Vocal 1, Match 0 → 100 is −2…−4 dB at 100–800 Hz and +0.6…+1.1 dB at 1.6–12 kHz.
+  Its learnt band frequencies differ per voice (low shelf 221–316 Hz, bell 1 320–1362 Hz, high shelf 7–9.7 kHz); the band
+  gains are not exposed (all read 0.0 dB), so the curve was derived from the renders: implied full match per voice =
+  (render change − Vocal 1's Match-0 change) / 0.7, target = voice + implied match (`tools/maxvoice/matchan.py`).
+- The implied targets of the 5 vocals agree only partly (spread 4.2 dB vs 4.9 dB of the voices): one fixed target explains
+  part of it. Three bands at the reference's own learnt frequencies fit each voice's implied curve to 0.75–2.7 dB rms.
+- Ours: learn the voice's long-term spectrum (frames above −50 dBFS), target = the mean implied target (1/3-octave
+  smoothed, `kTarget`), low shelf 300 Hz, bell at the strongest excess in 250–1600 Hz (Q 0.9), high shelf 9.4 kHz,
+  gain = scale × mean(target − voice) over ±½ octave (scales 0.58 / 0.48 / 1.07 fitted), ±9 dB, × Match Amount.
+- Result on the 5 vocals (in-sample): our curve vs the reference's implied curve **2.66 dB rms** (doing nothing 3.08 dB).
+  Leave-one-out with the same idea was 2.83 dB. This is a start, not a 1:1 copy: 5 voices are too few to learn the rule.
+- Needed: a Lab run with many more vocals (10–20 different voices), learns on, default settings — each voice adds one
+  implied curve. Tests: 3 new cases (learning finds and cuts a resonance; 0 % / unlearnt is exact; needs voice).

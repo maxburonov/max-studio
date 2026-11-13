@@ -10,9 +10,44 @@
 #include "maxdsp/CompModel.h"
 #include "maxdsp/FirConvolver.h"
 #include <atomic>
+#include <complex>
+#include <vector>
 
 namespace maxdsp
 {
+    // Match EQ (324): listens to the voice (learn), compares its long-term spectrum with the measured target the reference
+    // aims at, and sets three bands (low shelf, bell, high shelf) towards it; Match Amount scales the gains.
+    // Band rule (ours, fitted on the reference's renders of 5 vocals): gain = scale * mean (target - voice) over +-1/2 octave
+    // around the band; bell at the strongest excess of the voice over the target in 250 .. 1600 Hz; shelves at 300 Hz
+    // and 9.4 kHz (where the reference's learnt shelves sit). Learning may run on the audio thread (no allocation).
+    class VoiceMatchEq
+    {
+    public:
+        struct Band { double hz = 0, db = 0, q = 0.707; };
+        void prepare (double sampleRate);
+        void reset();
+        void learnStart();
+        void learnFeed (const float* mono, int n);
+        bool learnStop();                       // false: too little voice heard (nothing changes)
+        void setAmount (double pct);            // Match Amount 0..100
+        void process (float* const* ch, int nc, int n);
+        Band band (int i) const { return bands[i]; }   // learnt (at 100 %), for the display
+        bool learnt() const { return hasLearnt; }
+        // for the tools / tests: the learnt voice spectrum on the target grid (dB re 1 kHz)
+        const std::vector<float>& voiceDb() const { return ltasDb; }
+    private:
+        struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
+                    double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };
+        void design();
+        double sr = 48000.0, amount = 70.0;
+        Band bands[3]; bool hasLearnt = false;
+        Bq live[3], pending[3]; std::atomic<bool> fresh { false };
+        // learning
+        static constexpr int N = 4096;
+        std::vector<float> fifo, win; std::vector<std::complex<double>> buf; std::vector<double> pow; int fill = 0, frames = 0;
+        std::vector<float> ltasDb;
+    };
+
     class MaxVoice
     {
     public:
@@ -31,6 +66,11 @@ namespace maxdsp
         void setToneOn (bool on)     { toneOn = on; }
         void setDynamicsOn (bool on) { dynOn = on; }
         // the fit tools: dynamics with other parameters (the Intensity scaling is applied on top)
+        // Match EQ: learn while the voice plays (Listen), then the bands follow the target; Match Amount 0..100
+        void learnStart() { match.learnStart(); learning = true; }
+        bool learnStop()  { learning = false; return match.learnStop(); }
+        void setMatchAmount (double pct) { matchUser = pct; match.setAmount (pct); }
+        const VoiceMatchEq& matchEq() const { return match; }
         void setDynamics (const CompModel::Params& p) { custom = p; useCustom = true; setIntensity (intensity); }
         void process (float* const* ch, int numChannels, int numSamples);
         int latency() const;
@@ -40,6 +80,8 @@ namespace maxdsp
         FirConvolver fir, dry;           // dry: a pure delay of the same latency (tone off)
         CompModel::Params custom; bool useCustom = false;
         CompModel comp;
+        VoiceMatchEq match; bool learning = false; double matchUser = -1;   // -1: Match Amount follows Intensity
+        std::vector<float> mono;
         double sr = 48000.0, inDb = 0.0, outDb = 0.0, intensity = 50.0;
         bool toneOn = true, dynOn = true;
         int firPeak = 0;

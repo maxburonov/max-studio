@@ -7,6 +7,124 @@ namespace maxdsp
 {
 #include "MaxVoiceData.inc"
 
+
+    // ---------------------------------------------------------------- Match EQ
+    namespace
+    {
+        void fftInPlace (std::complex<double>* a, int n)
+        {
+            for (int i = 1, j = 0; i < n; ++i) { int bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) std::swap (a[i], a[j]); }
+            for (int len = 2; len <= n; len <<= 1)
+            {
+                const double ang = -2.0 * M_PI / len; const std::complex<double> wl (std::cos (ang), std::sin (ang));
+                for (int i = 0; i < n; i += len)
+                {
+                    std::complex<double> w (1.0, 0.0);
+                    for (int k = 0; k < len / 2; ++k) { const auto u = a[i + k], v = a[i + k + len / 2] * w; a[i + k] = u + v; a[i + k + len / 2] = u - v; w *= wl; }
+                }
+            }
+        }
+        double gridHz (int i) { return kTargetLo * std::pow (kTargetHi / kTargetLo, (double) i / (kTargetN - 1)); }
+    }
+
+    void VoiceMatchEq::prepare (double sampleRate)
+    {
+        sr = sampleRate;
+        fifo.assign (N, 0.0f); win.resize (N); buf.resize (N); pow.assign (N / 2 + 1, 0.0); ltasDb.assign (kTargetN, 0.0f);
+        for (int i = 0; i < N; ++i) win[(size_t) i] = (float) (0.5 - 0.5 * std::cos (2 * M_PI * i / N));
+        design(); reset();
+    }
+
+    void VoiceMatchEq::reset() { for (auto& b : live) for (int c = 0; c < 2; ++c) b.z1[c] = b.z2[c] = 0; }
+
+    void VoiceMatchEq::learnStart() { std::fill (pow.begin(), pow.end(), 0.0); fill = 0; frames = 0; }
+
+    void VoiceMatchEq::learnFeed (const float* x, int n)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            fifo[(size_t) fill++] = x[i];
+            if (fill < N) continue;
+            double e = 0; for (int k = 0; k < N; ++k) e += (double) fifo[(size_t) k] * fifo[(size_t) k];
+            if (10 * std::log10 (e / N + 1e-20) > -50.0)          // voice only: frames above -50 dBFS rms
+            {
+                for (int k = 0; k < N; ++k) buf[(size_t) k] = { (double) fifo[(size_t) k] * win[(size_t) k], 0.0 };
+                fftInPlace (buf.data(), N);
+                for (int k = 0; k <= N / 2; ++k) pow[(size_t) k] += std::norm (buf[(size_t) k]);
+                ++frames;
+            }
+            std::copy (fifo.begin() + N / 2, fifo.end(), fifo.begin()); fill = N / 2;   // hop N/2
+        }
+    }
+
+    bool VoiceMatchEq::learnStop()
+    {
+        if (frames < 20) return false;                           // under ~1 s of voice
+        // long-term spectrum on the target grid (1/6-octave bands), dB re 1 kHz
+        const double binHz = sr / N; std::vector<double> l ((size_t) kTargetN);
+        for (int i = 0; i < kTargetN; ++i)
+        {
+            const double f = gridHz (i); int a = (int) std::floor (f * std::pow (2.0, -1.0 / 12) / binHz), b = (int) std::ceil (f * std::pow (2.0, 1.0 / 12) / binHz);
+            a = std::clamp (a, 1, N / 2); b = std::clamp (b, a, N / 2); double s = 0; for (int k = a; k <= b; ++k) s += pow[(size_t) k];
+            l[(size_t) i] = 10 * std::log10 (s / (b - a + 1) + 1e-30);
+        }
+        auto at = [&] (const std::vector<double>& v, double hz)
+        {
+            const double p = std::log (hz / kTargetLo) / std::log (kTargetHi / kTargetLo) * (kTargetN - 1);
+            const int i = std::clamp ((int) p, 0, kTargetN - 2); const double t = std::clamp (p - i, 0.0, 1.0);
+            return v[(size_t) i] + (v[(size_t) i + 1] - v[(size_t) i]) * t;
+        };
+        const double ref = at (l, 1000.0);
+        std::vector<double> dif ((size_t) kTargetN);
+        for (int i = 0; i < kTargetN; ++i) { l[(size_t) i] -= ref; ltasDb[(size_t) i] = (float) l[(size_t) i]; dif[(size_t) i] = kTarget[i] - l[(size_t) i]; }
+        auto meanAround = [&] (double hz)
+        {
+            double s = 0; int c = 0;
+            for (int i = 0; i < kTargetN; ++i) { const double f = gridHz (i); if (f > hz / std::sqrt (2.0) && f < hz * std::sqrt (2.0)) { s += dif[(size_t) i]; ++c; } }
+            return c ? s / c : 0.0;
+        };
+        double bestHz = 500, best = -1e9;
+        for (int i = 0; i < kTargetN; ++i) { const double f = gridHz (i); if (f >= 250 && f <= 1600 && -dif[(size_t) i] > best) { best = -dif[(size_t) i]; bestHz = f; } }
+        bands[0] = { 300.0,  std::clamp (kMatchScale[0] * meanAround (300.0),  -9.0, 9.0), 0.707 };
+        bands[1] = { bestHz, std::clamp (kMatchScale[1] * meanAround (bestHz), -9.0, 9.0), 0.9 };
+        bands[2] = { 9400.0, std::clamp (kMatchScale[2] * meanAround (9400.0), -9.0, 9.0), 0.707 };
+        hasLearnt = true; design();
+        return true;
+    }
+
+    void VoiceMatchEq::setAmount (double pct) { amount = std::clamp (pct, 0.0, 100.0); design(); }
+
+    void VoiceMatchEq::design()
+    {
+        auto rbj = [this] (int type, const Band& b, double scale)
+        {
+            Bq q; const double A = std::pow (10.0, b.db * scale / 40.0), w0 = 2 * M_PI * std::min (b.hz, sr * 0.45) / sr, c = std::cos (w0), al = std::sin (w0) / (2 * b.q);
+            double b0, b1, b2, a0, a1, a2;
+            if (type == 1) { b0 = 1 + al * A; b1 = -2 * c; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * c; a2 = 1 - al / A; }
+            else
+            {
+                const double s = 2 * std::sqrt (A) * al;
+                if (type == 0) { b0 = A * ((A + 1) - (A - 1) * c + s); b1 = 2 * A * ((A - 1) - (A + 1) * c); b2 = A * ((A + 1) - (A - 1) * c - s); a0 = (A + 1) + (A - 1) * c + s; a1 = -2 * ((A - 1) + (A + 1) * c); a2 = (A + 1) + (A - 1) * c - s; }
+                else           { b0 = A * ((A + 1) + (A - 1) * c + s); b1 = -2 * A * ((A - 1) + (A + 1) * c); b2 = A * ((A + 1) + (A - 1) * c - s); a0 = (A + 1) - (A - 1) * c + s; a1 = 2 * ((A - 1) - (A + 1) * c); a2 = (A + 1) - (A - 1) * c - s; }
+            }
+            q.b0 = b0 / a0; q.b1 = b1 / a0; q.b2 = b2 / a0; q.a1 = a1 / a0; q.a2 = a2 / a0; return q;
+        };
+        const double k = hasLearnt ? amount / 100.0 : 0.0;
+        for (int i = 0; i < 3; ++i) pending[i] = rbj (i, bands[i], k);
+        fresh.store (true);
+    }
+
+    void VoiceMatchEq::process (float* const* ch, int nc, int n)
+    {
+        if (fresh.exchange (false))
+            for (int i = 0; i < 3; ++i)   // new coefficients, the filter state kept (no click for small changes)
+            { auto z1 = live[i].z1, z2 = live[i].z2; double s1[2] = { z1[0], z1[1] }, s2[2] = { z2[0], z2[1] }; live[i] = pending[i];
+              for (int c = 0; c < 2; ++c) { live[i].z1[c] = s1[c]; live[i].z2[c] = s2[c]; } }
+        for (int c = 0; c < std::min (nc, 2); ++c)
+            for (int i = 0; i < n; ++i)
+            { double x = ch[c][i]; for (auto& b : live) x = b.run (x, c); ch[c][i] = (float) x; }
+    }
+
     MaxVoice::Macro MaxVoice::macroAt (double pct)
     {
         // measured: Intensity 0 / 25 / 50 / 100 / 150 % (Lab run 2, the reference's own parameters after each render)
@@ -37,7 +155,7 @@ namespace maxdsp
         return p;
     }
 
-    void MaxVoice::prepare (double sampleRate, int)
+    void MaxVoice::prepare (double sampleRate, int maxBlock)
     {
         sr = sampleRate;
         std::vector<float> h (kVoiceFir, kVoiceFir + sizeof (kVoiceFir) / sizeof (float));
@@ -50,11 +168,12 @@ namespace maxdsp
         fir.prepare (h, 128);
         std::vector<float> d ((size_t) firPeak + 1, 0.0f); d[(size_t) firPeak] = 1.0f; dry.prepare (d, 128);
         comp.prepare (sr);
+        match.prepare (sr); mono.assign ((size_t) std::max (maxBlock, 1), 0.0f);
         setIntensity (intensity);
         reset();
     }
 
-    void MaxVoice::reset() { fir.reset(); dry.reset(); comp.reset(); }
+    void MaxVoice::reset() { fir.reset(); dry.reset(); comp.reset(); match.reset(); }
 
     void MaxVoice::setIntensity (double pct)
     {
@@ -66,6 +185,7 @@ namespace maxdsp
         const double slope = (1.0 - 1.0 / p.ratio) * k;
         p.ratio = 1.0 / std::max (0.02, 1.0 - std::min (slope, 0.98));
         comp.set (p);
+        if (matchUser < 0) match.setAmount (macroAt (intensity).match);
     }
 
     int MaxVoice::latency() const { return firPeak + fir.latency(); }
@@ -74,6 +194,11 @@ namespace maxdsp
     {
         const float gin = (float) std::pow (10.0, inDb / 20.0), gout = (float) std::pow (10.0, outDb / 20.0);
         nc = std::min (nc, 2);
+        if (learning && n <= (int) mono.size())                   // the voice as it comes in (after the input trim)
+        {
+            for (int i = 0; i < n; ++i) mono[(size_t) i] = gin * (nc > 1 ? 0.5f * (ch[0][i] + ch[1][i]) : ch[0][i]);
+            match.learnFeed (mono.data(), n);
+        }
         for (int c = 0; c < nc; ++c)
             for (int i = 0; i < n; ++i)
             {
@@ -81,6 +206,7 @@ namespace maxdsp
                 const float y = fir.process (x, c), d = dry.process (x, c);   // both run: same latency either way
                 ch[c][i] = toneOn ? y : d;
             }
+        match.process (ch, nc, n);
         if (dynOn) { comp.process (ch, nc, n); grDb.store (comp.grDb.load()); }
         else grDb.store (0.0f);
         for (int c = 0; c < nc; ++c)

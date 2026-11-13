@@ -758,3 +758,5 @@
 - 2026-11-13 14:07: "DSP qurishda VMR dan o'rganganlaringni qo'llashing mumkin" — Max Voice bloklari VMR dvigatellari (RackFilters/RackEq/RackCut, RackCurve, CompModel/GateModel, fit tools) asosida quriladi; docs/maxvoice/lab2.md.
 
 - 2026-11-13 14:11: "Boshla" — Max Voice DSP 1-bosqich: maxdsp/MaxVoice (o'lchangan tone FIR + CompModel null-fit + Intensity makro). Null: levels −20.0, sweep −16.1, attrel −8.1 dB; vokal −5.6 dB (keyingi bloklar kerak). Catch2 4/4 o'tdi, clang ok. Ilovaga hali ulanmagan (plagin qobig'i keyingi).
+
+- 2026-11-13 14:36: "Boshla" — Match EQ (VoiceMatchEq): ovozni o'rganadi, o'lchangan target tomon 3 band. 5 vokalda referensning egri chizig'iga 2.66 dB rms (hech narsa qilmaslik 3.08). Ko'proq vokal bilan Lab run kerak. Testlar 7/7.

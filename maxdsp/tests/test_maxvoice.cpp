@@ -65,3 +65,48 @@ TEST_CASE ("Max Voice: tone off is a pure delay of the same latency", "[maxvoice
     double e = 0; for (int i = 0; i < 4096; ++i) if (i != 10 + mv.latency()) e += (double) L[i] * L[i];
     CHECK (e < 1e-8);
 }
+
+// a noise "voice" shaped like the target, with an extra +8 dB resonance at a given frequency
+static std::vector<float> shapedNoise (double boostHz, int n)
+{
+    std::vector<float> x ((size_t) n); unsigned s = 1;
+    double z1 = 0, z2 = 0; const double w0 = 2 * M_PI * boostHz / 48000.0, al = std::sin (w0) / (2 * 2.0), A = std::pow (10.0, 8.0 / 40);
+    const double a0 = 1 + al / A, b0 = (1 + al * A) / a0, b1 = -2 * std::cos (w0) / a0, b2 = (1 - al * A) / a0, a1 = b1, a2 = (1 - al / A) / a0;
+    double p = 0;
+    for (int i = 0; i < n; ++i)
+    {
+        s = s * 1664525u + 1013904223u; const double w = ((s >> 8) / 16777216.0 - 0.5) * 0.2;
+        p = 0.97 * p + w;                                         // pink-ish tilt, like a voice falling to the top
+        const double y = b0 * p + z1; z1 = b1 * p - a1 * y + z2; z2 = b2 * p - a2 * y; x[(size_t) i] = (float) y;
+    }
+    return x;
+}
+
+TEST_CASE ("Max Voice: Match EQ cuts where the voice is over the target", "[maxvoice]")
+{
+    VoiceMatchEq m; m.prepare (48000.0); m.learnStart();
+    auto x = shapedNoise (700.0, 48000 * 6);
+    m.learnFeed (x.data(), (int) x.size());
+    REQUIRE (m.learnStop());
+    const auto b = m.band (1);
+    CHECK (b.hz > 500); CHECK (b.hz < 1000);                    // the bell finds the resonance
+    CHECK (b.db < 0);                                           // and cuts it
+}
+
+TEST_CASE ("Max Voice: Match EQ at 0 % or before learning changes nothing", "[maxvoice]")
+{
+    VoiceMatchEq m; m.prepare (48000.0);
+    std::vector<float> L (2048), R (2048); for (int i = 0; i < 2048; ++i) L[i] = R[i] = (float) std::sin (0.05 * i);
+    auto L0 = L; float* ch[2] = { L.data(), R.data() }; m.process (ch, 2, 2048);
+    for (int i = 0; i < 2048; ++i) REQUIRE (L[i] == Catch::Approx (L0[i]).margin (1e-6));
+    m.learnStart(); auto x = shapedNoise (700.0, 48000 * 3); m.learnFeed (x.data(), (int) x.size()); REQUIRE (m.learnStop());
+    m.setAmount (0.0); m.reset(); L = L0; m.process (ch, 2, 2048);
+    for (int i = 0; i < 2048; ++i) REQUIRE (L[i] == Catch::Approx (L0[i]).margin (1e-5));
+}
+
+TEST_CASE ("Max Voice: Match EQ needs to hear some voice", "[maxvoice]")
+{
+    VoiceMatchEq m; m.prepare (48000.0); m.learnStart();
+    std::vector<float> quiet (48000 * 2, 1e-5f); m.learnFeed (quiet.data(), (int) quiet.size());
+    CHECK_FALSE (m.learnStop()); CHECK_FALSE (m.learnt());
+}
