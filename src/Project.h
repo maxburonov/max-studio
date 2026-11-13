@@ -461,7 +461,12 @@ public:
         for (auto t : te::getAudioTracks (*edit))
             for (auto c : t->getClips())
                 if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
+                {
                     used.addIfNotAlreadyThere (w->getOriginalFile().getFullPathName());
+                    for (auto take : w->state.getChildWithName (te::IDs::TAKES))     // (review D5: takes are used too)
+                        if (take.hasProperty (te::IDs::source))
+                            if (auto tf = te::SourceFileReference (*edit, take, te::IDs::source).getFile(); tf != File()) used.addIfNotAlreadyThere (tf.getFullPathName());
+                }
         Peaks::Cache::get().tidy (hasFile() ? file.getParentDirectory() : File(), used);
     }
 
@@ -570,19 +575,26 @@ public:
         // the clips' audio paths: found from the old place, written again from the new one (relative inside the
         // project folder, absolute outside it); then recordings and collected audio go to the new folder too
         const auto oldBase = editRef != nullptr ? *editRef : file;
-        std::vector<std::pair<te::WaveAudioClip*, File>> sources;
+        // (2026-11-14, review D5) the takes too (comp lanes, take 1 of Match to Reference): their paths stayed relative to the
+        // old place, so after Save As into another folder they went missing
+        std::vector<std::pair<ValueTree, File>> sources;
         for (auto t : te::getAudioTracks (*edit))
             for (auto c : t->getClips())
                 if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
-                    if (auto af = w->getSourceFileReference().getFile(); af != File()) sources.push_back ({ w, af });
+                {
+                    if (auto af = w->getSourceFileReference().getFile(); af != File()) sources.push_back ({ w->state, af });
+                    for (auto take : w->state.getChildWithName (te::IDs::TAKES))
+                        if (take.hasProperty (te::IDs::source))
+                            if (auto tf = te::SourceFileReference (*edit, take, te::IDs::source).getFile(); tf != File()) sources.push_back ({ take, tf });
+                }
         if (editRef != nullptr) *editRef = target;
-        for (auto& [w, af] : sources)
-            w->state.setProperty (te::IDs::source, te::SourceFileReference::findPathFromFile (*edit, af, af.isAChildOf (target.getParentDirectory())), nullptr);
+        for (auto& [tree, af] : sources)
+            tree.setProperty (te::IDs::source, te::SourceFileReference::findPathFromFile (*edit, af, af.isAChildOf (target.getParentDirectory())), nullptr);
         if (! writeTo (target, true, takePreview (true)))
         {
             if (editRef != nullptr) *editRef = oldBase;
-            for (auto& [w, af] : sources)
-                w->state.setProperty (te::IDs::source, te::SourceFileReference::findPathFromFile (*edit, af, af.isAChildOf (oldBase.getParentDirectory())), nullptr);
+            for (auto& [tree, af] : sources)
+                tree.setProperty (te::IDs::source, te::SourceFileReference::findPathFromFile (*edit, af, af.isAChildOf (oldBase.getParentDirectory())), nullptr);
             if (madeTarget && target.getSize() == 0) target.deleteFile();     // (the empty file made above)
             return false;
         }

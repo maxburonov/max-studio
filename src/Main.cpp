@@ -4762,24 +4762,39 @@ public:
         e.getUndoManager().beginNewTransaction ("Collect media");
         std::map<String, File> copied;
         int n = 0;
+        // one file into Audio/ (once, however many clips / takes use it); File() when it could not be copied
+        auto copyIn = [&] (const File& f) -> File
+        {
+            auto& dest = copied[f.getFullPathName()];
+            if (dest == File())
+            {
+                audio.createDirectory();
+                dest = audio.getChildFile (f.getFileName());
+                // (2026-11-14, review D4 / Q4 / C7) a file of the same name there is used only if its CONTENT is the
+                // same - two different "Vocal.wav" of the same length (same size) were swapped silently before
+                if (dest.existsAsFile() && ! dest.hasIdenticalContentTo (f)) dest = audio.getNonexistentChildFile (f.getFileNameWithoutExtension(), f.getFileExtension());
+                if (! dest.existsAsFile() && ! f.copyFileTo (dest)) { dest = File(); return {}; }
+                ++n;
+            }
+            return dest;
+        };
         for (auto t : te::getAudioTracks (e))
             for (auto c : t->getClips())
                 if (auto w = dynamic_cast<te::WaveAudioClip*> (c))
                 {
                     auto f = w->getOriginalFile();
-                    if (! f.existsAsFile() || f.isAChildOf (folder)) continue;
-                    auto& dest = copied[f.getFullPathName()];
-                    if (dest == File())
-                    {
-                        audio.createDirectory();
-                        dest = audio.getChildFile (f.getFileName());
-                        // (2026-11-14, review D4 / Q4 / C7) a file of the same name there is used only if its CONTENT is the
-                        // same - two different "Vocal.wav" of the same length (same size) were swapped silently before
-                        if (dest.existsAsFile() && ! dest.hasIdenticalContentTo (f)) dest = audio.getNonexistentChildFile (f.getFileNameWithoutExtension(), f.getFileExtension());
-                        if (! dest.existsAsFile() && ! f.copyFileTo (dest)) { dest = File(); continue; }
-                        ++n;
-                    }
-                    w->getSourceFileReference().setToFile (dest, te::SourceFileReference::PathStyle::alwaysRelative, false);
+                    if (f.existsAsFile() && ! f.isAChildOf (folder))
+                        if (auto dest = copyIn (f); dest != File())
+                            w->getSourceFileReference().setToFile (dest, te::SourceFileReference::PathStyle::alwaysRelative, false);
+                    // (review D5) the takes too: comp lanes and Match's take 1 were left outside the project
+                    for (auto take : w->state.getChildWithName (te::IDs::TAKES))
+                        if (take.hasProperty (te::IDs::source))
+                        {
+                            te::SourceFileReference sfr (e, take, te::IDs::source);
+                            auto tf = sfr.getFile();
+                            if (tf.existsAsFile() && ! tf.isAChildOf (folder))
+                                if (auto dest = copyIn (tf); dest != File()) sfr.setToFile (dest, te::SourceFileReference::PathStyle::alwaysRelative, false);
+                        }
                 }
         return n;
     }
