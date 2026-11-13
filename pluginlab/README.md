@@ -26,6 +26,16 @@ cmake --build pluginlab/build --config Release
 ```
 On a Mac the panel pictures need the Screen Recording permission (System Settings > Privacy & Security).
 
+## 1.7: plugins that learn from the audio
+
+Some plugins listen first and set themselves (a vocal chain that analyses the voice, for example). With the chip
+**Learns: new instance per file** (on the *Voice + mix* card) every material file goes through its **own new instance**
+(nothing learnt from the files before), is played **once to let it listen**, and then rendered. Next to the renders, in
+`learn\`: the listening pass itself (`<file>.wav`), every parameter after listening (`<file> params.txt`, the ones the
+plugin moved by itself marked `*` and listed at the end) and the plugin's state (`<file> state.bin`). Use it with
+**Mix control: As the plugin has it**, and material that starts with the singing (no long silence at the start: only the
+first 30 s are used).
+
 ## Using it
 
 1. Tick the plugins on the left (it reads each one's parameters and presets for the estimate).

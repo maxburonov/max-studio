@@ -1271,7 +1271,7 @@ inline int measure (const File& jobFile)
 
     // what to tell the window: settings in all, and a rough share of the time for the pictures
     double totalUnits = 0;
-    for (auto& s : settings) totalUnits += secondsFor (sig, s);
+    for (auto& s : settings) totalUnits += secondsFor (sig, s) + (c.learns ? learnSecondsFor (sig, s) : 0.0);
     const int pictures = (c.presets && c.pPanel ? pinfo.programs : 0) + (int) std::count_if (settings.begin(), settings.end(), [] (auto& s) { return s.panel; });
     totalUnits += pictures * 1.0 + (c.presets ? pinfo.programs * 0.2 : 0.0);
     double units = 0;
@@ -1434,6 +1434,10 @@ inline int measure (const File& jobFile)
         auto cur = host.open (desc, rate, block, paced, err);
         if (cur == nullptr) { report.add (s.folder + ": could not open a fresh instance (" + err + ")"); units += secondsFor (sig, s); ++done; continue; }
         StringArray notes;
+        // the setting, put on an instance (the main one; with "learns" also the new one of every material file)
+        auto applySetting = [&] (AudioPluginInstance& inst, StringArray& notes)
+        {
+        auto* cur = &inst;
         if (s.kind == Setting::kPreset)
         {
             selectProgram (*cur, runner, s.program, pinfo.programs);
@@ -1462,6 +1466,8 @@ inline int measure (const File& jobFile)
             }
             if (s.rate > 0) notes.add ("sample rate " + String (rate, 0));
         }
+        };
+        applySetting (*cur, notes);
         runner.silence (*cur, 0.02);                 // the values are handed over with the audio
         auto out = dir.getChildFile (s.folder);
         out.createDirectory();
@@ -1472,9 +1478,60 @@ inline int measure (const File& jobFile)
             tell (s.folder + " - " + g.file, done);
             const auto& in = input (g, rate);
             if (in.getNumSamples() == 0) continue;
-            cur->reset();
-            runner.silence (*cur, 1.0);
-            auto res = runner.run (*cur, in, (int) (g.tail * rate));
+            AudioBuffer<float> res;
+            if (c.learns && g.source != File())
+            {
+                // (1.7) a learning plugin: this file in a new instance (nothing learnt from the files before), played once
+                // (it listens: "learn/<file>"), the parameters / state after that kept, then played again and kept
+                auto fresh = host.open (desc, rate, block, paced, err);
+                if (fresh == nullptr) { report.add (s.folder + "/" + g.file + ": could not open a new instance (" + err + ")"); continue; }
+                StringArray n2;
+                applySetting (*fresh, n2);
+                runner.silence (*fresh, 0.02);
+                auto valuesOf = [] (AudioPluginInstance& p)
+                {
+                    std::vector<std::pair<String, String>> v;
+                    for (auto* prm : p.getParameters()) v.push_back ({ prm->getName (64), prm->getCurrentValueAsText() + " | " + String (prm->getValue(), 5) });
+                    return v;
+                };
+                const auto before = valuesOf (*fresh);
+                fresh->reset();
+                runner.silence (*fresh, 1.0);
+                tell (s.folder + " - " + g.file + " (listening)", done);
+                auto learnt = runner.run (*fresh, in, (int) (g.tail * rate));
+                auto ldir = out.getChildFile ("learn"); ldir.createDirectory();
+                writeWav (ldir.getChildFile (g.file), learnt, rate);
+                pumpMessages (60);
+                const auto after = valuesOf (*fresh);
+                StringArray pv, changed;
+                pv.add ("every parameter after hearing " + g.file + " once (shown value | 0..1); * = changed by the plugin itself:");
+                for (size_t k = 0; k < after.size(); ++k)
+                {
+                    const bool moved = k < before.size() && before[k].second != after[k].second;
+                    pv.add (String (moved ? "* " : "  ") + after[k].first + " = " + after[k].second);
+                    if (moved) changed.add (after[k].first + ": " + before[k].second + " -> " + after[k].second);
+                }
+                pv.add ("");
+                pv.add (String (changed.size()) + " parameters changed while it listened" + (changed.isEmpty() ? String() : ":"));
+                pv.addArray (changed);
+                ldir.getChildFile (g.file.upToLastOccurrenceOf (".", false, false) + " params.txt").replaceWithText (pv.joinIntoString ("\n"));
+                {
+                    MemoryBlock st; fresh->getStateInformation (st);
+                    ldir.getChildFile (g.file.upToLastOccurrenceOf (".", false, false) + " state.bin").replaceWithData (st.getData(), st.getSize());
+                }
+                units += g.seconds + g.tail + 2.0;
+                // played again as it is now (no reset: what it learnt stays)
+                runner.silence (*fresh, 1.0);
+                res = runner.run (*fresh, in, (int) (g.tail * rate));
+                fresh->releaseResources();
+                fresh.reset();
+            }
+            else
+            {
+                cur->reset();
+                runner.silence (*cur, 1.0);
+                res = runner.run (*cur, in, (int) (g.tail * rate));
+            }
             writeWav (out.getChildFile (g.file), res, rate);
             units += g.seconds + g.tail + 1.0;
             if (s.kind == Setting::kPlain) firstRun[g.file] = res;
@@ -1499,6 +1556,7 @@ inline int measure (const File& jobFile)
         if (s.kind == Setting::kAgain && worst > -999)
             report.add ("repeat check " + String (worst, 1) + " dB (default measured again at the end, worst signal)");
         notes.add ("latency " + String (cur->getLatencySamples()));
+        if (c.learns) notes.add ("learns: every material file in a new instance, heard once first (learn/), then rendered");
         out.getChildFile ("settings.txt").replaceWithText (notes.joinIntoString ("\n"));
         cur->releaseResources();
         ++done;

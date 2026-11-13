@@ -7,7 +7,7 @@ namespace lab
 {
 using namespace juce;
 
-inline String appVersion() { return "1.6.2"; }
+inline String appVersion() { return "1.7.0"; }
 
 //==============================================================================
 // what to collect (the cards and the three selectors of the window)
@@ -21,12 +21,14 @@ struct Collect
     bool pValues = true, pState = true, pPanel = true, pRender = true, pFiles = true;
     int  runMode = 0;            // 0 auto (DSP-card plugins in real time), 1 always offline, 2 always real time
     int  mixMode = 0;            // 0 fully wet when the plugin has a mix control, 1 as the plugin has it
+    bool learns = false;         // (1.7, user 2026-11-13: Instinct) a plugin that learns from the audio: every material file in a
+                                 // new instance, heard once first ("learn"), the parameters and state after that kept, then rendered
     int  whenDone = 0;           // 0 a zip for Max Studio, 1 the folder only
     double deviceRate = 48000.0; // the interface's rate (DSP-card plugins run at it)
     String materialDir;          // vocal / drums / bass / mix WAVs (the null tests)
 
     #define MAXLAB_BOOLS X(levels) X(sweep) X(attRel) X(harmonics) X(material) X(everyParam) X(presets) X(panel) X(checks) \
-                         X(dynPairs) X(combos) X(pValues) X(pState) X(pPanel) X(pRender) X(pFiles)
+                         X(dynPairs) X(combos) X(pValues) X(pState) X(pPanel) X(pRender) X(pFiles) X(learns)
     std::unique_ptr<XmlElement> toXml() const
     {
         auto x = std::make_unique<XmlElement> ("collect");
@@ -520,6 +522,14 @@ inline bool wanted (const Signal& g, const Setting& s)
 }
 
 // seconds of audio one setting takes (signals + tails + 1 s settling before each)
+// (1.7) the extra listening pass of a learning plugin: the material files once more per setting
+inline double learnSecondsFor (const std::vector<Signal>& sig, const Setting& s)
+{
+    double t = 0;
+    for (auto& g : sig) if (g.source != File() && wanted (g, s)) t += g.seconds + g.tail + 2.0;
+    return t;
+}
+
 inline double secondsFor (const std::vector<Signal>& sig, const Setting& s)
 {
     double t = 0;

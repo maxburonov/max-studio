@@ -312,6 +312,14 @@ public:
         materialChip = &materialCard->addChip ("Material folder");
         materialChip->setClickingTogglesState (false);
         materialChip->onClick = [this] { chooseMaterial(); };
+        {
+            // (1.7) a plugin that learns from what it hears (e.g. a vocal chain that analyses the voice first)
+            auto& learn = materialCard->addChip ("Learns: new instance per file");
+            learn.setToggleState (collect.learns, dontSendNotification);
+            learn.setTooltip ("Each material file in its own new instance: played once first (it listens), then rendered. "
+                              "The parameters and the state after listening are saved next to it.");
+            learn.onClick = [this, &learn] { collect.learns = learn.getToggleState(); changed(); };
+        }
         auto& every = card (col::orange, "Every parameter", "Each control alone across its range: switches every step, knobs at even positions.", collect.everyParam);
         for (int n : { 9, 5, 17 })
         {
@@ -982,7 +990,7 @@ private:
         auto st = plan (it->second, collect, paced);
         const auto sig = signalsFor (collect, paced);
         double audio = 0;
-        for (auto& s : st) audio += secondsFor (sig, s);
+        for (auto& s : st) audio += secondsFor (sig, s) + (collect.learns ? learnSecondsFor (sig, s) : 0.0);
         const double rate = paced ? collect.deviceRate : 48000.0;
         e.settings = (int) st.size();
         e.presets = collect.presets ? it->second.programs + it->second.filePresets : 0;
