@@ -9,6 +9,7 @@
 #include "MaxGlow.h"
 #include "MaxTape.h"
 #include "MaxRack.h"
+#include "MaxVoicePlugin.h"
 #include "MaxGBus.h"
 #include "MaxAType.h"
 #include "MaxRemix.h"

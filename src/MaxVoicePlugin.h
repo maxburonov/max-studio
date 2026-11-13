@@ -1,0 +1,656 @@
+#pragma once
+// Max Voice (324): our vocal chain plug-in (design/324_*: deep black body, deep blue detail panel, approved 2026-11-13).
+// DSP: maxdsp::MaxVoice (tone FIR + learnt Match EQ + dynamics, fitted to the reference chain's measurements,
+// docs/maxvoice/lab2.md). Built so far: Tone (with Match) and Dynamics; Tune, Color, Tame, Air and Space are shown in the
+// chain as "next" until their DSP is measured and built.
+// State (one ValueTree): intensity, match (-1 = follows Intensity), inDb, outDb, toneOn, dynOn, voiceSpec, refSpec, refName.
+#include "Common.h"
+#include "MaxHardware.h"
+#include "maxdsp/MaxVoice.h"
+
+class MaxVoicePlugin : public te::Plugin, private AsyncUpdater
+{
+public:
+    static const char* getPluginName() { return "Max Voice"; }
+    static const char* xmlTypeName;
+
+    MaxVoicePlugin (te::PluginCreationInfo info) : Plugin (info) {}
+    ~MaxVoicePlugin() override { notifyListenersOfDeletion(); cancelPendingUpdate(); }
+
+    String getName() const override                     { return getPluginName(); }
+    String getPluginType() override                     { return xmlTypeName; }
+    String getShortName (int) override                  { return "Voice"; }
+    String getSelectableDescription() override          { return getName(); }
+    BusLayout getBusses() const override                { return BusLayout::singlePassThrough(); }
+    int getNumOutputChannelsGivenInputs (int numInputs) override { return jlimit (1, 2, numInputs); }
+    bool needsConstantBufferSize() override             { return false; }
+    double getLatencySeconds() override                 { return (double) latency.load() / jmax (1.0, sr); }
+
+    // ---- the state ----
+    double intensity() const   { return (double) state.getProperty ("intensity", 50.0); }
+    double matchAmount() const { return (double) state.getProperty ("match", -1.0); }
+    double inDb() const        { return (double) state.getProperty ("inDb", 0.0); }
+    double outDb() const       { return (double) state.getProperty ("outDb", 0.0); }
+    bool toneOn() const        { return (bool) state.getProperty ("toneOn", true); }
+    bool dynOn() const         { return (bool) state.getProperty ("dynOn", true); }
+    void set (const Identifier& id, const var& v, const String& undoName)
+    {
+        if (state.getProperty (id) == v) return;
+        if (undoName.isNotEmpty()) edit.getUndoManager().beginNewTransaction (undoName);
+        state.setProperty (id, v, getUndoManager());
+        applyState();
+    }
+    // the Match EQ's effective amount (it follows Intensity until it is set by hand)
+    double matchShown() const { return matchAmount() < 0 ? maxdsp::MaxVoice::macroAt (intensity()).match : matchAmount(); }
+
+    // ---- learning ----
+    bool isListening() const { return listening; }
+    void startListening()
+    {
+        if (listening) return;
+        mv.learnStart(); listening = true; learnFailed = false;
+    }
+    void stopListening()   // the audio thread stops feeding first; the result is made one block later (handleAsyncUpdate)
+    {
+        if (! listening) return;
+        mv.stopFeeding(); listening = false; finishAfterBlock = blocks.load() + 2; triggerAsyncUpdate();
+    }
+    // a reference vocal from a file (an isolated / acapella vocal of a finished song): its spectrum becomes the target
+    bool loadReference (const File& f, String& message)
+    {
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
+        if (r == nullptr) { message = "This file can't be read."; return false; }
+        if (listening) { message = "Stop listening first."; return false; }
+        const int maxLen = (int) std::min<int64> (r->lengthInSamples, (int64) (r->sampleRate * 120.0));
+        AudioBuffer<float> b ((int) jmin (2u, r->numChannels), maxLen); r->read (&b, 0, maxLen, 0, true, true);
+        // the learner runs at the plug-in's rate; the file is taken as it is (the spectrum shape is what counts)
+        auto& m = mv.matchEq(); m.learnStart (maxdsp::VoiceMatchEq::Learn::reference, r->sampleRate);
+        std::vector<float> mono ((size_t) maxLen);
+        for (int i = 0; i < maxLen; ++i) mono[(size_t) i] = b.getNumChannels() > 1 ? 0.5f * (b.getSample (0, i) + b.getSample (1, i)) : b.getSample (0, i);
+        m.learnFeed (mono.data(), maxLen);
+        if (! m.learnStop()) { message = "Too little voice in this file (needs singing above -50 dBFS)."; return false; }
+        edit.getUndoManager().beginNewTransaction ("Max Voice Reference");
+        state.setProperty ("refSpec", toText (m.referenceDb()), getUndoManager());
+        state.setProperty ("refName", f.getFileNameWithoutExtension(), getUndoManager());
+        message = {}; return true;
+    }
+    void clearReference()
+    {
+        mv.matchEq().clearReference();
+        edit.getUndoManager().beginNewTransaction ("Max Voice Reference");
+        state.removeProperty ("refSpec", getUndoManager()); state.removeProperty ("refName", getUndoManager());
+    }
+    String referenceName() const { return state.getProperty ("refName", "").toString(); }
+    const maxdsp::VoiceMatchEq& matchEq() { return mv.matchEq(); }
+
+    // ---- audio ----
+    void initialise (const te::PluginInitialisationInfo& info) override
+    {
+        sr = info.sampleRate;
+        mv.prepare (sr, jmax (512, info.blockSizeSamples));
+        restoreSpectra(); applyState();
+        if (mv.latency() != latency.load()) { latency = mv.latency(); triggerAsyncUpdate(); }
+        dry[0].assign ((size_t) jmax (1, latency.load()), 0.0f); dry[1] = dry[0]; dryPos[0] = dryPos[1] = 0;
+    }
+    void deinitialise() override {}
+    void reset() override { pendingReset = true; }
+
+    void applyToBuffer (const te::PluginRenderContext& rc) override
+    {
+        if (rc.destBuffer == nullptr || rc.bufferNumSamples <= 0) return;
+        ScopedNoDenormals nd;
+        auto& b = *rc.destBuffer; const int nch = jmin (2, b.getNumChannels()), n = rc.bufferNumSamples, s0 = rc.bufferStartSample;
+        if (nch <= 0) return;
+        if (pendingReset.exchange (false)) mv.reset();
+        float in = 0; for (int c = 0; c < nch; ++c) in = jmax (in, b.getMagnitude (c, s0, n)); inPeak = jmax (inPeak.load(), in);
+        float* p[2] = { b.getWritePointer (0, s0), nch > 1 ? b.getWritePointer (1, s0) : nullptr };
+        for (int i = 0; i < n; i += 1024)   // the DSP's own block limit
+        {
+            const int m = jmin (1024, n - i); float* q[2] = { p[0] + i, p[1] != nullptr ? p[1] + i : nullptr };
+            if (isEnabled()) mv.process (q, nch, m);
+            else for (int c = 0; c < nch; ++c) delayDry (c, q[c], m);   // bypassed: the same latency
+        }
+        float out = 0; for (int c = 0; c < nch; ++c) out = jmax (out, b.getMagnitude (c, s0, n)); outPeak = jmax (outPeak.load(), out);
+        gr = jmax (gr.load(), isEnabled() ? mv.grDb.load() : 0.0f);
+        // the display's analyser: the output, mono
+        const int free = scope.getFreeSpace();
+        if (free >= n)
+        {
+            int a1, n1, a2, n2; scope.prepareToWrite (n, a1, n1, a2, n2);
+            for (int i = 0; i < n1; ++i) scopeBuf[(size_t) (a1 + i)] = nch > 1 ? 0.5f * (p[0][i] + p[1][i]) : p[0][i];
+            for (int i = 0; i < n2; ++i) scopeBuf[(size_t) (a2 + i)] = nch > 1 ? 0.5f * (p[0][n1 + i] + p[1][n1 + i]) : p[0][n1 + i];
+            scope.finishedWrite (n1 + n2);
+        }
+        blocks.fetch_add (1);
+    }
+
+    void restorePluginStateFromValueTree (const ValueTree& v) override
+    {
+        state.copyPropertiesAndChildrenFrom (v, nullptr);
+        restoreSpectra(); applyState();
+    }
+    std::unique_ptr<EditorComponent> createEditor() override;
+
+    // the window's readings (the highest since it last read them)
+    std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f }, gr { 0.0f };
+    int readScope (float* dst, int max)
+    {
+        int a1, n1, a2, n2; scope.prepareToRead (jmin (max, scope.getNumReady()), a1, n1, a2, n2);
+        for (int i = 0; i < n1; ++i) dst[i] = scopeBuf[(size_t) (a1 + i)];
+        for (int i = 0; i < n2; ++i) dst[n1 + i] = scopeBuf[(size_t) (a2 + i)];
+        scope.finishedRead (n1 + n2); return n1 + n2;
+    }
+    double sampleRate() const { return sr; }
+
+private:
+    maxdsp::MaxVoice mv;
+    double sr = 48000.0;
+    std::atomic<int> latency { 0 };
+    std::atomic<bool> pendingReset { false };
+    std::atomic<int64> blocks { 0 }; int64 finishAfterBlock = -1;
+    bool listening = false;
+    AbstractFifo scope { 1 << 15 }; std::vector<float> scopeBuf = std::vector<float> (1 << 15);
+    std::vector<float> dry[2]; int dryPos[2] {};
+
+    void delayDry (int c, float* x, int n)
+    {
+        if (x == nullptr) return;
+        auto& d = dry[c]; const int L = (int) d.size(); if (L <= 1) return;
+        int& p = dryPos[c]; for (int k = 0; k < n; ++k) { const float o = d[(size_t) p]; d[(size_t) p] = x[k]; x[k] = o; p = (p + 1) % L; }
+    }
+    static String toText (const std::vector<float>& v) { String s; for (auto f : v) s << String (f, 2) << " "; return s.trim(); }
+    static std::vector<float> fromText (const String& s)
+    { std::vector<float> v; for (auto& t : StringArray::fromTokens (s, " ", "")) if (t.isNotEmpty()) v.push_back (t.getFloatValue()); return v; }
+    void restoreSpectra()
+    {
+        auto& m = mv.matchEq();
+        const auto ref = fromText (state.getProperty ("refSpec", "").toString());
+        if ((int) ref.size() == maxdsp::VoiceMatchEq::kGridN) m.setReferenceSpectrum (ref); else m.clearReference();
+        const auto voice = fromText (state.getProperty ("voiceSpec", "").toString());
+        if ((int) voice.size() == maxdsp::VoiceMatchEq::kGridN) m.setVoiceSpectrum (voice);
+    }
+    void applyState()
+    {
+        mv.setInputDb (inDb()); mv.setOutputDb (outDb()); mv.setToneOn (toneOn()); mv.setDynamicsOn (dynOn());
+        mv.setIntensity (intensity());
+        if (matchAmount() >= 0) mv.setMatchAmount (matchAmount());
+    }
+    void handleAsyncUpdate() override
+    {
+        if (finishAfterBlock >= 0)
+        {
+            if (blocks.load() < finishAfterBlock && isEnabled()) { triggerAsyncUpdate(); return; }   // wait for the audio thread
+            finishAfterBlock = -1;
+            if (mv.finishLearning())
+            {
+                edit.getUndoManager().beginNewTransaction ("Max Voice Listen");
+                state.setProperty ("voiceSpec", toText (mv.matchEq().voiceDb()), getUndoManager());
+                learnFailed = false;
+            }
+            else learnFailed = true;
+            return;
+        }
+        edit.restartPlayback();   // a new latency
+    }
+public:
+    bool learnFailed = false;   // the last listen heard too little voice (the window says so)
+private:
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxVoicePlugin)
+};
+
+inline const char* MaxVoicePlugin::xmlTypeName = "MaxVoice";
+
+//==============================================================================
+// The window (design/324_mod_*.png): the chain row (IN meter, seven module cards with live mini pictures, OUT meter),
+// the chosen module's deep-blue detail panel, and the status bar (Listen, Reference, Intensity, Input / Output / Mix).
+// Everything moves through eased values on a 60 Hz timer, so the pictures glide instead of jumping.
+class MaxVoiceEditor : public te::Plugin::EditorComponent, private Timer
+{
+public:
+    explicit MaxVoiceEditor (MaxVoicePlugin& p) : plugin (p)
+    {
+        setSize (1180, 760);
+        fftIn.assign ((size_t) fftN, 0.0f); spec.assign ((size_t) bins, -90.0f); peak = spec;
+        for (auto& v : grHist) v = 0;
+        startTimerHz (60);
+    }
+    ~MaxVoiceEditor() override { stopTimer(); }
+    bool allowWindowResizing() override                         { return false; }
+    ComponentBoundsConstrainer* getBoundsConstrainer() override { return nullptr; }
+
+    // ---- colours (the approved mockup) ----
+    const Colour body0 { 0xff0b0c11 }, body1 { 0xff050608 }, card0 { 0xff151824 }, card1 { 0xff0c0e14 }, edge { 0xff1e2130 },
+                 blue { 0xff2a5bff }, blueHi { 0xff4d78ff }, pink { 0xffff4daa }, dimTxt { 0xff7a85a8 }, lightTxt { 0xffdfe4f2 };
+
+    enum Mod { tune, tone, dyn, color, tame, air, space, numMods };
+    static const char* modName (int m) { static const char* n[] { "TUNE", "TONE", "DYNAMICS", "COLOR", "TAME", "AIR", "SPACE" }; return n[m]; }
+    static bool built (int m) { return m == tone || m == dyn; }
+
+    // ---- geometry ----
+    Rectangle<float> cardR (int m) const { const float x0 = 74, w = (getWidth() - 148 - 6 * 16) / 7.0f; return { x0 + m * (w + 16), 58, w, 132 }; }
+    Rectangle<float> inMeterR() const  { return { 26, 58, 30, 132 }; }
+    Rectangle<float> outMeterR() const { return { (float) getWidth() - 56, 58, 30, 132 }; }
+    Rectangle<float> detailR() const   { return { 26, 206, (float) getWidth() - 52, 482 }; }
+    Rectangle<float> vizR() const      { auto d = detailR(); return { d.getX() + 24, d.getY() + 54, 640, 300 }; }
+    Rectangle<float> bigR() const      { auto d = detailR(); return { d.getX() + 680, d.getY() + 54, d.getWidth() - 704, 300 }; }
+    Rectangle<float> rowR (int k, int n) const
+    { auto d = detailR(); const float w = (d.getWidth() - 48 - (n - 1) * 12) / n; return { d.getX() + 24 + k * (w + 12), d.getBottom() - 112, w, 92 }; }
+    Rectangle<float> listenR() const   { return { 118, (float) getHeight() - 52, 120, 36 }; }
+    Rectangle<float> refR() const      { return { 246, (float) getHeight() - 52, 230, 36 }; }
+    Rectangle<float> intensityR() const{ return { 490, (float) getHeight() - 52, 250, 36 }; }
+    Rectangle<float> bypassR() const   { return { (float) getWidth() - 116, 14, 90, 28 }; }
+
+    void paint (Graphics& g) override
+    {
+        { ColourGradient bg (body0, 0, 0, body1, 0, (float) getHeight(), false); g.setGradientFill (bg); g.fillAll(); }
+        // top bar
+        g.setColour (Colour (0xff9aa3bd)); g.setFont (MaxHW::font (12.0f, false, 0.42f)); g.drawText ("MAX", Rectangle<float> (26, 14, 60, 28), Justification::centredLeft);
+        g.setColour (Colours::white); g.setFont (MaxHW::font (12.0f, true, 0.42f)); g.drawText ("VOICE", Rectangle<float> (78, 14, 120, 28), Justification::centredLeft);
+        pill (g, bypassR(), plugin.isEnabled() ? "ON" : "BYPASS", plugin.isEnabled());
+        // meters and cards
+        meter (g, inMeterR(), "IN", inShow);
+        meter (g, outMeterR(), "OUT", outShow);
+        for (int m = 0; m < numMods; ++m)
+        {
+            if (m > 0) { const auto a = cardR (m - 1), b = cardR (m); wire (g, a.getRight(), b.getX(), a.getCentreY(), m); }
+            card (g, m);
+        }
+        wire (g, inMeterR().getRight(), cardR (0).getX(), cardR (0).getCentreY(), 0);
+        wire (g, cardR (numMods - 1).getRight(), outMeterR().getX(), cardR (0).getCentreY(), 7);
+        detail (g);
+        statusBar (g);
+    }
+
+    void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
+    void mouseDown (const MouseEvent& e) override
+    {
+        const auto p = e.position; dragKind = 0;
+        for (int m = 0; m < numMods; ++m) if (cardR (m).contains (p)) { selected = m; repaint(); return; }
+        if (bypassR().contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        if (listenR().contains (p)) { if (plugin.isListening()) plugin.stopListening(); else plugin.startListening(); repaint(); return; }
+        if (refR().contains (p)) { referenceMenu(); return; }
+        if (intensityR().contains (p)) { dragKind = 1; dragStart = plugin.intensity(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Intensity"); return; }
+        if (selected == tone && rowKnob (0).contains (p)) { dragKind = 2; dragStart = plugin.matchShown(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Match"); return; }
+        if (selected == tone && rowKnob (1).contains (p)) { plugin.set ("toneOn", ! plugin.toneOn(), "Max Voice Tone"); return; }
+        if (selected == dyn && rowKnob (1).contains (p)) { plugin.set ("dynOn", ! plugin.dynOn(), "Max Voice Dynamics"); return; }
+        for (int k : { 2, 3 }) if (rowKnob (k).contains (p) && (selected == tone || selected == dyn)) { dragKind = k + 1; dragStart = k == 2 ? plugin.inDb() : plugin.outDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Gain"); return; }
+    }
+    void mouseDrag (const MouseEvent& e) override
+    {
+        if (dragKind == 0) return;
+        const double d = -e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.1 : 0.5);
+        if (dragKind == 1) plugin.set ("intensity", jlimit (0.0, 150.0, std::round (dragStart + d)), {});
+        if (dragKind == 2) plugin.set ("match", jlimit (0.0, 100.0, std::round (dragStart + d)), {});
+        if (dragKind == 3) plugin.set ("inDb", jlimit (-24.0, 24.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});
+        if (dragKind == 4) plugin.set ("outDb", jlimit (-24.0, 24.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});
+    }
+    void mouseUp (const MouseEvent&) override { dragKind = 0; }
+    void mouseDoubleClick (const MouseEvent& e) override
+    {
+        const auto p = e.position;
+        if (intensityR().contains (p)) plugin.set ("intensity", 50.0, "Max Voice Intensity");
+        if (selected == tone && rowKnob (0).contains (p)) plugin.set ("match", -1.0, "Max Voice Match");   // follows Intensity again
+        if (rowKnob (2).contains (p)) plugin.set ("inDb", 0.0, "Max Voice Input");
+        if (rowKnob (3).contains (p)) plugin.set ("outDb", 0.0, "Max Voice Output");
+    }
+
+private:
+    MaxVoicePlugin& plugin;
+    int selected = tone, dragKind = 0; double dragStart = 0; Point<float> mousePos;
+    // eased readings
+    float inShow = 0, outShow = 0, grShow = 0, matchEase = 0, intensityEase = 50; double phase = 0;
+    // analyser
+    static constexpr int fftOrder = 12, fftN = 1 << fftOrder, bins = 160;
+    dsp::FFT fft { fftOrder }; std::vector<float> fftIn, spec, peak; int fftFill = 0;
+    std::vector<float> fftWork = std::vector<float> ((size_t) fftN * 2);
+    float grHist[240]; int grPos = 0;
+    std::unique_ptr<FileChooser> chooser;
+
+    static float binHz (int i) { return 30.0f * std::pow (20000.0f / 30.0f, (float) i / (bins - 1)); }
+    float fx (float hz, Rectangle<float> r) const { return r.getX() + r.getWidth() * std::log (hz / 30.0f) / std::log (20000.0f / 30.0f); }
+
+    void timerCallback() override
+    {
+        const float dt = 1.0f / 60.0f; phase += dt;
+        auto ease = [dt] (float& v, float target, float rate) { v += (target - v) * (1.0f - std::exp (-rate * dt)); };
+        const float in = plugin.inPeak.exchange (0.0f), out = plugin.outPeak.exchange (0.0f), g = plugin.gr.exchange (0.0f);
+        auto toLevel = [] (float pk) { return jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (pk, -60.0f) + 60.0f) / 60.0f); };
+        ease (inShow, toLevel (in), toLevel (in) > inShow ? 30.0f : 6.0f);
+        ease (outShow, toLevel (out), toLevel (out) > outShow ? 30.0f : 6.0f);
+        ease (grShow, g, g > grShow ? 25.0f : 5.0f);
+        grHist[grPos] = grShow; grPos = (grPos + 1) % 240;
+        ease (matchEase, (float) plugin.matchShown(), 10.0f); ease (intensityEase, (float) plugin.intensity(), 10.0f);
+        // analyser frames from the plug-in's output
+        float tmp[4096]; int got;
+        while ((got = plugin.readScope (tmp, 4096)) > 0)
+            for (int i = 0; i < got; ++i)
+            {
+                fftIn[(size_t) fftFill++] = tmp[i];
+                if (fftFill == fftN) { analyse(); std::copy (fftIn.begin() + fftN / 2, fftIn.end(), fftIn.begin()); fftFill = fftN / 2; }
+            }
+        for (int i = 0; i < bins; ++i) peak[(size_t) i] = jmax (spec[(size_t) i], peak[(size_t) i] - 9.0f * dt);
+        repaint();
+    }
+    void analyse()
+    {
+        std::fill (fftWork.begin(), fftWork.end(), 0.0f);
+        for (int i = 0; i < fftN; ++i) fftWork[(size_t) i] = fftIn[(size_t) i] * (0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * i / fftN));
+        fft.performFrequencyOnlyForwardTransform (fftWork.data());
+        const float binW = (float) plugin.sampleRate() / fftN;
+        for (int i = 0; i < bins; ++i)
+        {
+            const float f = binHz (i); const int a = jlimit (1, fftN / 2 - 1, (int) (f * 0.94f / binW)), b = jlimit (a, fftN / 2 - 1, (int) (f * 1.06f / binW));
+            float s = 0; for (int k = a; k <= b; ++k) s += fftWork[(size_t) k] * fftWork[(size_t) k];
+            const float db = Decibels::gainToDecibels (std::sqrt (s / (b - a + 1)) * 4.0f / fftN, -100.0f) + 4.5f * std::log2 (f / 1000.0f);   // a gentle +4.5 dB/oct tilt (voice reads flatter)
+            auto& v = spec[(size_t) i]; v += (db - v) * (db > v ? 0.6f : 0.15f);
+        }
+    }
+
+    // ---- painting pieces ----
+    void pill (Graphics& g, Rectangle<float> r, const String& t, bool on)
+    {
+        g.setColour (on ? blue : Colour (0xff12141b)); g.fillRoundedRectangle (r, r.getHeight() / 2);
+        g.setColour (on ? blue : Colour (0xff1f2230)); g.drawRoundedRectangle (r, r.getHeight() / 2, 1.0f);
+        g.setColour (on ? Colours::white : Colour (0xff9aa3bd)); g.setFont (MaxHW::font (10.0f, true, 0.14f)); g.drawText (t, r, Justification::centred);
+    }
+    void meter (Graphics& g, Rectangle<float> r, const String& label, float v)
+    {
+        g.setColour (Colour (0xff0d0f15)); g.fillRoundedRectangle (r, 10); g.setColour (edge); g.drawRoundedRectangle (r, 10, 1);
+        g.setColour (Colour (0xff5b6584)); g.setFont (MaxHW::font (8.0f, true, 0.16f)); g.drawText (label, r.withHeight (20), Justification::centred);
+        const int segs = 22; const float top = r.getY() + 22, h = r.getHeight() - 30, sh = h / segs;
+        for (int s = 0; s < segs; ++s)
+        {
+            const bool lit = (float) s / segs < v;
+            g.setColour (! lit ? Colour (0xff1a1d28) : s > 19 ? pink : s > 15 ? Colours::white : blue);
+            g.fillRect (Rectangle<float> (r.getX() + 9, top + h - (s + 1) * sh + 1, r.getWidth() - 18, sh - 1.6f));
+        }
+    }
+    void wire (Graphics& g, float x0, float x1, float y, int k)
+    {
+        g.setColour (Colour (0xff232738)); g.fillRect (Rectangle<float> (x0, y - 1, x1 - x0, 2));
+        for (int j = 0; j < 2; ++j)
+        {
+            const float t = (float) std::fmod (phase * 1.2 + j * 0.5 + k * 0.13, 1.0);
+            g.setColour (Colour (0xff7896ff).withAlpha (0.3f + 0.7f * outShow)); g.fillEllipse (x0 + t * (x1 - x0) - 2.2f, y - 2.2f, 4.4f, 4.4f);
+        }
+    }
+    void card (Graphics& g, int m)
+    {
+        const auto r = cardR (m); const bool on = m == selected, live = built (m);
+        if (on)
+        {
+            { Path sh; sh.addRoundedRectangle (r, 16); DropShadow (Colour (0x801636c9), 26, { 0, 10 }).drawForPath (g, sh); }
+            ColourGradient cg (Colour (0xff1c42e0), r.getX(), r.getY(), Colour (0xff0a1a6e), r.getRight(), r.getBottom(), false); cg.addColour (0.6, Colour (0xff0f2596));
+            g.setGradientFill (cg); g.fillRoundedRectangle (r, 16); g.setColour (blueHi); g.drawRoundedRectangle (r, 16, 1.0f);
+        }
+        else { ColourGradient cg (card0, 0, r.getY(), card1, 0, r.getBottom(), false); g.setGradientFill (cg); g.fillRoundedRectangle (r, 16); g.setColour (edge); g.drawRoundedRectangle (r, 16, 1.0f); }
+        g.setColour (on ? Colour (0xffb9c8ff) : Colour (0xff5b6584)); g.setFont (MaxHW::font (9.0f, false, 0.18f));
+        g.drawText (String::formatted ("%02d", m + 1), r.reduced (12, 10).withHeight (14), Justification::centredLeft);
+        g.setColour (live ? (on ? Colours::white : lightTxt) : Colour (0xff59607a)); g.setFont (MaxHW::font (10.5f, true, 0.1f));
+        g.drawText (modName (m), r.reduced (12, 10).withHeight (14).withTrimmedLeft (22), Justification::centredLeft);
+        auto viz = Rectangle<float> (r.getX() + 10, r.getY() + 32, r.getWidth() - 20, 50);
+        if (! live)
+        {
+            g.setColour (Colour (0xff59607a)); g.setFont (MaxHW::font (8.5f, true, 0.16f)); g.drawText ("NEXT", viz, Justification::centred);
+            return;
+        }
+        const Colour a = on ? Colours::white : blueHi;
+        if (m == tone)
+        {
+            Path p; bool first = true;
+            for (int i = 0; i < bins; i += 3)
+            {
+                const float x = viz.getX() + viz.getWidth() * i / (bins - 1), y = jlimit (viz.getY(), viz.getBottom(), viz.getBottom() - (spec[(size_t) i] + 80.0f) / 70.0f * viz.getHeight());
+                if (first) { p.startNewSubPath (x, y); first = false; } else p.lineTo (x, y);
+            }
+            g.setColour (a.withAlpha (0.25f)); g.strokePath (p, PathStrokeType (1.0f));
+            Path c; for (int i = 0; i <= 40; ++i) { const float hz = 30.0f * std::pow (20000.0f / 30.0f, i / 40.0f); const float x = fx (hz, viz), y = viz.getCentreY() - (float) plugin.matchEq().curveDb (hz) * (float) (matchEase / 100.0) * 2.5f; if (i == 0) c.startNewSubPath (x, y); else c.lineTo (x, y); }
+            g.setColour (a); g.strokePath (c, PathStrokeType (1.8f));
+            footer (g, r, String (roundToInt (matchEase)) + " %", "MATCH", on);
+        }
+        if (m == dyn)
+        {
+            Path p; for (int i = 0; i < 120; ++i) { const float v = grHist[(grPos + 120 + i * 1) % 240]; const float x = viz.getX() + viz.getWidth() * i / 119.0f, y = viz.getY() + 4 + v * 5.0f; if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y); }
+            g.setColour (a); g.strokePath (p, PathStrokeType (1.6f));
+            g.setColour (Colours::white.withAlpha (0.25f)); for (float x = viz.getX(); x < viz.getRight(); x += 6) g.fillRect (x, viz.getY() + 20, 3.0f, 1.0f);
+            footer (g, r, (grShow > 0.05f ? String::fromUTF8 ("\xe2\x88\x92") + String (grShow, 1) : String ("0.0")) + " dB", "GR", on);
+        }
+    }
+    void footer (Graphics& g, Rectangle<float> r, const String& value, const String& label, bool on)
+    {
+        g.setColour (on ? Colour (0xffc3d0ff) : dimTxt); g.setFont (MaxHW::font (8.0f, true, 0.16f)); g.drawText (label, Rectangle<float> (r.getX() + 12, r.getBottom() - 40, r.getWidth() - 24, 12), Justification::centredLeft);
+        g.setColour (Colours::white); g.setFont (FontOptions (16.0f)); g.drawText (value, Rectangle<float> (r.getX() + 12, r.getBottom() - 28, r.getWidth() - 24, 20), Justification::centredLeft);
+    }
+    Rectangle<float> rowKnob (int k) const { return rowR (k, 4); }
+    void knobCard (Graphics& g, int k, const String& label, const String& value, float v01, bool isSwitch = false, bool switchOn = true)
+    {
+        const auto r = rowKnob (k);
+        g.setColour (Colour (0x47000000)); g.fillRoundedRectangle (r, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (r, 18, 1);
+        const auto d = Rectangle<float> (r.getX() + 18, r.getCentreY() - 26, 52, 52);
+        if (isSwitch)
+        {
+            const auto t = Rectangle<float> (d.getX(), d.getCentreY() - 13, 48, 26);
+            g.setColour (switchOn ? Colours::white : Colour (0xff24305e)); g.fillRoundedRectangle (t, 13);
+            g.setColour (switchOn ? Colour (0xff1636c9) : Colour (0xff7f8fc4)); g.fillEllipse (Rectangle<float> (20, 20).withCentre ({ switchOn ? t.getRight() - 13 : t.getX() + 13, t.getCentreY() }));
+        }
+        else dial (g, d, v01);
+        g.setColour (Colour (0xff9fb2f0)); g.setFont (MaxHW::font (9.0f, true, 0.2f)); g.drawText (label, Rectangle<float> (d.getRight() + 14, r.getCentreY() - 22, r.getWidth() - 100, 14), Justification::centredLeft);
+        g.setColour (Colours::white); g.setFont (FontOptions (21.0f)); g.drawText (value, Rectangle<float> (d.getRight() + 14, r.getCentreY() - 6, r.getWidth() - 100, 26), Justification::centredLeft);
+    }
+    void dial (Graphics& g, Rectangle<float> d, float v)
+    {
+        const float a0 = -2.356f, a1 = 2.356f, a = a0 + (a1 - a0) * jlimit (0.0f, 1.0f, v); const float R = d.getWidth() / 2 + 7;
+        Path track; track.addCentredArc (d.getCentreX(), d.getCentreY(), R, R, 0, a0, a1, true);
+        g.setColour (Colours::white.withAlpha (0.12f)); g.strokePath (track, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        Path arc; arc.addCentredArc (d.getCentreX(), d.getCentreY(), R, R, 0, a0, a, true);
+        g.setColour (Colours::white); g.strokePath (arc, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        { Path sh; sh.addEllipse (d); DropShadow (Colour (0x8c00001e), 14, { 0, 6 }).drawForPath (g, sh); }
+        ColourGradient kg (Colours::white, d.getX() + d.getWidth() * 0.35f, d.getY() + d.getHeight() * 0.3f, Colour (0xff9fb3ff), d.getRight(), d.getBottom(), true);
+        kg.addColour (0.45, Colour (0xffe2e8ff)); g.setGradientFill (kg); g.fillEllipse (d);
+        Path ptr; ptr.addRoundedRectangle (-2.0f, -d.getHeight() / 2 + 5, 4.0f, d.getHeight() * 0.26f, 2.0f);
+        g.setColour (Colour (0xff0b1f7a)); g.fillPath (ptr, AffineTransform::rotation (a).translated (d.getCentreX(), d.getCentreY()));
+    }
+
+    void detail (Graphics& g)
+    {
+        const auto d = detailR();
+        { ColourGradient bg (Colour (0xff0f2aa8), d.getX(), d.getY(), Colour (0xff061247), d.getRight(), d.getBottom(), false); bg.addColour (0.45, Colour (0xff0a1d78)); g.setGradientFill (bg); g.fillRoundedRectangle (d, 22); }
+        { ColourGradient glow (Colour (0x4c4068ff), d.getX() + d.getWidth() * 0.25f, d.getY() + d.getHeight() * 0.6f, Colour (0x004068ff), d.getX() + d.getWidth() * 0.25f + 520, d.getY() + d.getHeight() * 0.6f, true); g.setGradientFill (glow); g.fillRoundedRectangle (d, 22); }
+        g.setColour (Colours::white.withAlpha (0.1f)); g.drawRoundedRectangle (d, 22, 1.0f);
+        g.setColour (Colours::white); g.setFont (MaxHW::font (11.0f, true, 0.28f)); g.drawText (modName (selected), Rectangle<float> (d.getX() + 24, d.getY() + 16, 200, 22), Justification::centredLeft);
+        if (! built (selected))
+        {
+            g.setColour (Colour (0xffc9d5ff)); g.setFont (FontOptions (15.0f));
+            g.drawText ("This module is next: it is being measured on the reference chain, then built and null-tested.", d.withTrimmedTop (40), Justification::centred);
+            return;
+        }
+        const auto v = vizR();
+        { ColourGradient vg (Colour (0x9e020828), 0, v.getY(), Colour (0x6b020828), 0, v.getBottom(), false); g.setGradientFill (vg); g.fillRoundedRectangle (v, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (v, 18, 1); }
+        if (selected == tone) toneDetail (g, v); else dynDetail (g, v);
+        // the big card: Intensity / Match
+        const auto b = bigR();
+        g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (b, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (b, 18, 1);
+        orb (g, b.withTrimmedBottom (70), selected == tone ? matchEase / 100.0f : intensityEase / 150.0f);
+        g.setColour (Colour (0xffc9d5ff)); g.setFont (MaxHW::font (10.0f, true, 0.22f));
+        g.drawText (selected == tone ? "MATCH" : "INTENSITY", Rectangle<float> (b.getX(), b.getBottom() - 70, b.getWidth(), 18), Justification::centred);
+        g.setColour (Colours::white); g.setFont (FontOptions (26.0f));
+        g.drawText (String (roundToInt (selected == tone ? matchEase : intensityEase)) + " %", Rectangle<float> (b.getX(), b.getBottom() - 50, b.getWidth(), 32), Justification::centred);
+        // the knob row
+        if (selected == tone)
+        {
+            knobCard (g, 0, plugin.matchAmount() < 0 ? "MATCH (AUTO)" : "MATCH", String (roundToInt (plugin.matchShown())) + " %", (float) plugin.matchShown() / 100.0f);
+            knobCard (g, 1, "TONE", plugin.toneOn() ? "on" : "off", 0, true, plugin.toneOn());
+        }
+        else
+        {
+            knobCard (g, 0, "COMPRESS", String (roundToInt (maxdsp::MaxVoice::macroAt (plugin.intensity()).compress)), (float) maxdsp::MaxVoice::macroAt (plugin.intensity()).compress / 100.0f);
+            knobCard (g, 1, "DYNAMICS", plugin.dynOn() ? "on" : "off", 0, true, plugin.dynOn());
+        }
+        knobCard (g, 2, "INPUT", String (plugin.inDb(), 1) + " dB", (float) (plugin.inDb() + 24) / 48.0f);
+        knobCard (g, 3, "OUTPUT", String (plugin.outDb(), 1) + " dB", (float) (plugin.outDb() + 24) / 48.0f);
+    }
+    void freqGrid (Graphics& g, Rectangle<float> v)
+    {
+        for (float f : { 100.0f, 1000.0f, 10000.0f }) { g.setColour (Colours::white.withAlpha (0.07f)); g.fillRect (fx (f, v), v.getY() + 10, 1.0f, v.getHeight() - 34); }
+        g.setColour (Colour (0x99a0b4f0)); g.setFont (FontOptions (10.0f));
+        for (auto [f, t] : { std::pair<float, const char*> { 50, "50" }, { 100, "100" }, { 200, "200" }, { 500, "500" }, { 1000, "1k" }, { 2000, "2k" }, { 5000, "5k" }, { 10000, "10k" } })
+            g.drawText (t, Rectangle<float> (fx (f, v) - 16, v.getBottom() - 20, 32, 14), Justification::centred);
+    }
+    void toneDetail (Graphics& g, Rectangle<float> v)
+    {
+        freqGrid (g, v);
+        const auto plot = v.reduced (0, 14).withTrimmedBottom (14);
+        auto yOf = [&] (float db) { return jlimit (plot.getY(), plot.getBottom(), plot.getY() + (6.0f - db) / 86.0f * plot.getHeight()); };
+        // the live analyser (eased) with its peak line
+        Path fill, line, pk;
+        for (int i = 0; i < bins; ++i)
+        {
+            const float x = plot.getX() + plot.getWidth() * i / (bins - 1), y = yOf (spec[(size_t) i] + 10.0f), py = yOf (peak[(size_t) i] + 10.0f);
+            if (i == 0) { fill.startNewSubPath (x, plot.getBottom()); fill.lineTo (x, y); line.startNewSubPath (x, y); pk.startNewSubPath (x, py); }
+            else { fill.lineTo (x, y); line.lineTo (x, y); pk.lineTo (x, py); }
+        }
+        fill.lineTo (plot.getRight(), plot.getBottom()); fill.closeSubPath();
+        { ColourGradient ag (Colour (0x8c8caaff), 0, plot.getY(), Colour (0x003c64ff), 0, plot.getBottom(), false); g.setGradientFill (ag); g.fillPath (fill); }
+        g.setColour (Colour (0xb3bed2ff)); g.strokePath (line, PathStrokeType (1.0f));
+        g.setColour (Colours::white.withAlpha (0.25f)); g.strokePath (pk, PathStrokeType (1.0f));
+        // the learnt voice (dashed) and the target (pink), dB re 1 kHz, around the middle of the plot
+        const auto& m = plugin.matchEq();
+        auto curve = [&] (const std::vector<float>& db, Colour c, bool dashed)
+        {
+            if ((int) db.size() != maxdsp::VoiceMatchEq::kGridN) return;
+            Path p; for (int i = 0; i < maxdsp::VoiceMatchEq::kGridN; ++i) { const float x = fx ((float) maxdsp::VoiceMatchEq::gridHz (i), plot), y = yOf (db[(size_t) i] - 30.0f); if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y); }
+            g.setColour (c);
+            if (dashed) { Path d; const float dl[] { 4, 4 }; PathStrokeType (1.4f).createDashedStroke (d, p, dl, 2); g.fillPath (d); }
+            else g.strokePath (p, PathStrokeType (1.6f));
+        };
+        if (m.learnt()) curve (m.voiceDb(), Colour (0xd9c8d7ff), true);
+        curve (m.targetDb(), pink, false);
+        // the correction (white) at the current Match Amount, with its three numbered bands
+        const float k = matchEase / 100.0f, mid = yOf (-30.0f);
+        Path c; for (int i = 0; i <= 160; ++i) { const float hz = 30.0f * std::pow (20000.0f / 30.0f, i / 160.0f); const float x = fx (hz, plot), y = mid - (float) m.curveDb (hz) * k * 5.0f; if (i == 0) c.startNewSubPath (x, y); else c.lineTo (x, y); }
+        { Path f2 = c; f2.lineTo (plot.getRight(), plot.getBottom()); f2.lineTo (plot.getX(), plot.getBottom()); f2.closeSubPath(); ColourGradient wg (Colour (0x29ffffff), 0, mid - 40, Colour (0x00ffffff), 0, plot.getBottom(), false); g.setGradientFill (wg); g.fillPath (f2); }
+        g.setColour (Colours::white); g.strokePath (c, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        const Colour nc[3] { Colour (0xff3df5ff), Colour (0xffff4daa), Colour (0xff9a6bff) };
+        if (m.learnt())
+            for (int i = 0; i < 3; ++i)
+            {
+                const auto b = m.band (i); const float x = fx ((float) b.hz, plot), y = mid - (float) m.curveDb (b.hz) * k * 5.0f;
+                g.setColour (nc[i]); g.fillEllipse (Rectangle<float> (20, 20).withCentre ({ x, y }));
+                g.setColour (Colour (0xe6020828)); g.drawEllipse (Rectangle<float> (20, 20).withCentre ({ x, y }), 2.0f);
+                g.setColour (Colour (0xff061247)); g.setFont (FontOptions (10.5f, Font::bold)); g.drawText (String (i + 1), Rectangle<float> (20, 20).withCentre ({ x, y }), Justification::centred);
+            }
+        // legend / state
+        auto lg = Rectangle<float> (v.getX() + 10, v.getY() + 10, 360, 24);
+        g.setColour (Colour (0xcc020828)); g.fillRoundedRectangle (lg, 12);
+        g.setFont (MaxHW::font (9.0f, true, 0.06f));
+        g.setColour (Colour (0xffc8d7ff)); g.drawText ("- - YOUR VOICE", lg.withTrimmedLeft (12).withWidth (110), Justification::centredLeft);
+        g.setColour (pink); g.drawText (plugin.referenceName().isNotEmpty() ? "REFERENCE" : "TARGET", lg.withTrimmedLeft (124).withWidth (100), Justification::centredLeft);
+        g.setColour (Colours::white); g.drawText ("CORRECTION", lg.withTrimmedLeft (224).withWidth (120), Justification::centredLeft);
+        if (! m.learnt())
+        {
+            g.setColour (Colour (0xffc9d5ff)); g.setFont (FontOptions (13.0f));
+            g.drawText (plugin.isListening() ? "Listening... play the vocal, then press Listen again." : "Press Listen and play the vocal: Max Voice learns it.", v.withTrimmedTop (36).withHeight (24), Justification::centred);
+        }
+        if (plugin.learnFailed) { g.setColour (pink); g.setFont (FontOptions (12.0f)); g.drawText ("Too little voice was heard - play a sung part and listen again.", v.withTrimmedTop (60).withHeight (20), Justification::centred); }
+    }
+    void dynDetail (Graphics& g, Rectangle<float> v)
+    {
+        const auto plot = v.reduced (16, 30);
+        g.setColour (Colours::white.withAlpha (0.05f)); for (int i = 1; i < 4; ++i) g.fillRect (plot.getX(), plot.getY() + plot.getHeight() * i / 4, plot.getWidth(), 1.0f);
+        // gain reduction history: a filled band from the top, the newest on the right
+        Path p; p.startNewSubPath (plot.getX(), plot.getY());
+        for (int i = 0; i < 240; ++i) { const float x = plot.getX() + plot.getWidth() * i / 239.0f, y = plot.getY() + jmin (1.0f, grHist[(grPos + i) % 240] / 12.0f) * plot.getHeight(); p.lineTo (x, y); }
+        p.lineTo (plot.getRight(), plot.getY()); p.closeSubPath();
+        { ColourGradient gg (Colour (0x00ffffff), 0, plot.getY(), Colour (0x59ffffff), 0, plot.getY() + plot.getHeight() * 0.5f, false); g.setGradientFill (gg); g.fillPath (p); }
+        g.setColour (Colours::white); g.strokePath (p, PathStrokeType (1.8f));
+        g.setColour (Colour (0x99a0b4f0)); g.setFont (FontOptions (10.0f));
+        for (int db : { 3, 6, 9 }) g.drawText (String::fromUTF8 ("\xe2\x88\x92") + String (db), Rectangle<float> (plot.getRight() - 30, plot.getY() + plot.getHeight() * db / 12.0f - 7, 28, 14), Justification::centredRight);
+        // the meter and the reading
+        const auto mr = Rectangle<float> (v.getRight() - 22, v.getY() + 30, 10, v.getHeight() - 60);
+        g.setColour (Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (mr, 5);
+        ColourGradient mg (Colours::white, 0, mr.getY(), blueHi, 0, mr.getBottom(), false); g.setGradientFill (mg);
+        g.fillRoundedRectangle (mr.withHeight (jmax (2.0f, jmin (1.0f, grShow / 12.0f) * mr.getHeight())), 5);
+        auto box = Rectangle<float> (v.getX() + 18, v.getBottom() - 56, 150, 40);
+        g.setColour (Colour (0xcc020828)); g.fillRoundedRectangle (box, 10);
+        g.setColour (Colour (0xff9fb2f0)); g.setFont (MaxHW::font (8.5f, true, 0.16f)); g.drawText ("GAIN REDUCTION", box.reduced (12, 6).withHeight (12), Justification::centredLeft);
+        g.setColour (Colours::white); g.setFont (FontOptions (17.0f));
+        g.drawText ((grShow > 0.05f ? String::fromUTF8 ("\xe2\x88\x92") + String (grShow, 1) : String ("0.0")) + " dB", box.reduced (12, 6).withTrimmedTop (12), Justification::centredLeft);
+    }
+    void orb (Graphics& g, Rectangle<float> area, float v01)
+    {
+        const auto c = area.getCentre(); const float R = jmin (area.getWidth(), area.getHeight()) * 0.33f;
+        { ColourGradient rg (Colour (0x3878a0ff), c.x - 20, c.y - 25, Colour (0x000a1450), c.x + R * 1.1f, c.y, true); g.setGradientFill (rg); g.fillEllipse (Rectangle<float> (R * 2.2f, R * 2.2f).withCentre (c)); }
+        // a turning sphere of dots (Fibonacci points), brighter in front; it breathes a little with the output
+        const int n = 700; const float ga = MathConstants<float>::pi * (3.0f - std::sqrt (5.0f)), rot = (float) phase * 0.35f, tilt = 0.35f;
+        for (int i = 0; i < n; ++i)
+        {
+            const float y = 1 - 2 * (i + 0.5f) / n, rr = std::sqrt (1 - y * y), a = i * ga;
+            float X = std::cos (a) * rr, Z = std::sin (a) * rr; const float X2 = X * std::cos (rot) + Z * std::sin (rot); Z = -X * std::sin (rot) + Z * std::cos (rot); X = X2;
+            const float Y = y * std::cos (tilt) - Z * std::sin (tilt), Z2 = y * std::sin (tilt) + Z * std::cos (tilt), depth = (Z2 + 1) / 2;
+            const float r = R * (1.0f + 0.035f * outShow), s = 0.7f + 1.5f * depth;
+            g.setColour (Colour::fromFloatRGBA (0.75f + 0.25f * depth, 0.8f + 0.2f * depth, 1.0f, 0.08f + 0.75f * depth * depth));
+            g.fillRect (c.x + X * r - s / 2, c.y + Y * r - s / 2, s, s);
+        }
+        // the value arc: blue -> cyan -> violet -> pink (no yellow)
+        const float R2 = R + 20, a0 = MathConstants<float>::pi * 0.75f, span = MathConstants<float>::pi * 1.5f;
+        Path tr; tr.addCentredArc (c.x, c.y, R2, R2, 0, a0 + MathConstants<float>::halfPi, a0 + span + MathConstants<float>::halfPi, true);
+        g.setColour (Colours::white.withAlpha (0.1f)); g.strokePath (tr, PathStrokeType (2.0f));
+        const Colour cols[4] { Colour (0xff2a5bff), Colour (0xff3df5ff), Colour (0xff9a6bff), Colour (0xffff4daa) };
+        const int N = 90; v01 = jlimit (0.0f, 1.0f, v01);
+        for (int k = 0; k < N; ++k)
+        {
+            const float f = (float) k / N; if (f > v01) break;
+            const float q = f * 3; const int j = jmin (2, (int) q); const Colour col = cols[j].interpolatedWith (cols[j + 1], q - j);
+            Path seg; seg.addCentredArc (c.x, c.y, R2, R2, 0, a0 + span * f + MathConstants<float>::halfPi, a0 + span * (f + 1.0f / N) + MathConstants<float>::halfPi + 0.004f, true);
+            g.setColour (col.withAlpha (0.35f + 0.65f * f / jmax (0.01f, v01))); g.strokePath (seg, PathStrokeType (3.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+        const float ae = a0 + span * v01; g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (10, 10).withCentre ({ c.x + std::cos (ae) * R2, c.y + std::sin (ae) * R2 }));
+    }
+    void statusBar (Graphics& g)
+    {
+        const float y = (float) getHeight() - 52;
+        auto sb = [&] (Rectangle<float> r, const String& t, bool on, Colour dot)
+        {
+            g.setColour (on ? Colour (0xff1636c9) : Colour (0xff12141b)); g.fillRoundedRectangle (r, 12);
+            g.setColour (on ? blueHi : Colour (0xff1f2230)); g.drawRoundedRectangle (r, 12, 1);
+            if (dot != Colours::transparentBlack) { g.setColour (dot); g.fillEllipse (Rectangle<float> (8, 8).withCentre ({ r.getX() + 16, r.getCentreY() })); }
+            g.setColour (on ? Colours::white : Colour (0xffc5cde6)); g.setFont (FontOptions (12.5f)); g.drawText (t, r.withTrimmedLeft (dot != Colours::transparentBlack ? 28 : 12).withTrimmedRight (8), Justification::centredLeft, true);
+        };
+        // listen (blinks while it learns)
+        const bool lis = plugin.isListening();
+        sb (listenR(), lis ? "Listening" : "Listen", lis, lis ? Colour::fromFloatRGBA (1, 0.3f, 0.67f, (float) (0.5 + 0.5 * std::sin (phase * 6))) : (plugin.matchEq().learnt() ? Colour (0xff2fe0b0) : Colour (0xff59607a)));
+        sb (refR(), plugin.referenceName().isNotEmpty() ? "Ref: " + plugin.referenceName() : String ("Reference vocal..."), false, plugin.referenceName().isNotEmpty() ? pink : Colours::transparentBlack);
+        { // intensity: a slim slider
+            const auto r = intensityR();
+            g.setColour (Colour (0xff12141b)); g.fillRoundedRectangle (r, 12); g.setColour (Colour (0xff1f2230)); g.drawRoundedRectangle (r, 12, 1);
+            g.setColour (Colour (0xff9aa3bd)); g.setFont (MaxHW::font (9.0f, true, 0.16f)); g.drawText ("INTENSITY", r.withTrimmedLeft (12).withWidth (80), Justification::centredLeft);
+            const auto t = Rectangle<float> (r.getX() + 96, r.getCentreY() - 3, r.getWidth() - 150, 6);
+            g.setColour (Colours::white.withAlpha (0.12f)); g.fillRoundedRectangle (t, 3);
+            ColourGradient ig (blueHi, t.getX(), 0, Colours::white, t.getRight(), 0, false); g.setGradientFill (ig); g.fillRoundedRectangle (t.withWidth (t.getWidth() * intensityEase / 150.0f), 3);
+            g.setColour (Colours::white); g.fillRoundedRectangle (Rectangle<float> (18, 14).withCentre ({ t.getX() + t.getWidth() * intensityEase / 150.0f, t.getCentreY() }), 5);
+            g.setFont (FontOptions (12.5f)); g.drawText (String (roundToInt (intensityEase)) + " %", r.withTrimmedRight (10), Justification::centredRight);
+        }
+        g.setColour (Colour (0xff7a85a8)); g.setFont (FontOptions (12.0f));
+        g.drawText ("Latency " + String (roundToInt (plugin.getLatencySeconds() * 1000.0)) + " ms", Rectangle<float> ((float) getWidth() - 260, y, 234, 36), Justification::centredRight);
+    }
+    void referenceMenu()
+    {
+        PopupMenu m;
+        m.addItem ("Load a reference vocal (isolated / acapella)...", [this]
+        {
+            chooser = std::make_unique<FileChooser> ("Reference vocal", File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3");
+            chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [this] (const FileChooser& fc)
+            {
+                const auto f = fc.getResult(); if (! f.existsAsFile()) return;
+                String msg; if (! plugin.loadReference (f, msg)) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Voice", msg);
+                repaint();
+            });
+        });
+        m.addItem ("Use the built-in target", plugin.referenceName().isNotEmpty(), false, [this] { plugin.clearReference(); repaint(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (refR().toNearestInt())));
+    }
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MaxVoiceEditor)
+};
+
+inline std::unique_ptr<te::Plugin::EditorComponent> MaxVoicePlugin::createEditor() { return std::make_unique<MaxVoiceEditor> (*this); }

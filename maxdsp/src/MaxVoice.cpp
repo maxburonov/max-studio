@@ -38,7 +38,7 @@ namespace maxdsp
 
     double VoiceMatchEq::gridHz (int i) { return kGridLo * std::pow (kGridHi / kGridLo, (double) i / (kGridN - 1)); }
 
-    void VoiceMatchEq::learnStart (Learn what) { mode = what; std::fill (pow.begin(), pow.end(), 0.0); fill = 0; frames = 0; }
+    void VoiceMatchEq::learnStart (Learn what, double sourceRate) { mode = what; learnRate = sourceRate > 0 ? sourceRate : sr; std::fill (pow.begin(), pow.end(), 0.0); fill = 0; frames = 0; }
 
     void VoiceMatchEq::learnFeed (const float* x, int n)
     {
@@ -61,7 +61,7 @@ namespace maxdsp
     std::vector<float> VoiceMatchEq::spectrumNow() const
     {
         // long-term spectrum of what was heard on the grid (1/6-octave bands), dB re 1 kHz
-        const double binHz = sr / N; std::vector<float> l ((size_t) kGridN);
+        const double binHz = learnRate / N; std::vector<float> l ((size_t) kGridN);
         for (int i = 0; i < kGridN; ++i)
         {
             const double f = gridHz (i); int a = (int) std::floor (f * std::pow (2.0, -1.0 / 12) / binHz), b = (int) std::ceil (f * std::pow (2.0, 1.0 / 12) / binHz);

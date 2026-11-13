@@ -3793,6 +3793,14 @@ public:
                             }
                             Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
                         }
+                // Max Voice (324): the window on the selected track (mvwin)
+                if (shot.contains ("mvwin"))
+                    if (auto at = project.selectedAudioTrack())
+                        if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxVoicePlugin::xmlTypeName, {}))
+                        {
+                            at->pluginList.insertPlugin (pl, 0, nullptr);
+                            Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
+                        }
                 // Max Virtual Mix Rack: the window with five modules in it and a vocal-like signal through it (vmrwin)
                 if (shot.contains ("vmrwin"))
                     if (auto at = project.selectedAudioTrack())

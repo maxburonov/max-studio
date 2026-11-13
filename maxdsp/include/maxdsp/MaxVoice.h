@@ -29,7 +29,7 @@ namespace maxdsp
         // what is being learnt: the voice to treat, or a reference vocal (an isolated / acapella vocal of a finished
         // song: the target becomes its spectrum instead of the measured one)
         enum class Learn { voice, reference };
-        void learnStart (Learn what = Learn::voice);
+        void learnStart (Learn what = Learn::voice, double sourceRate = 0);   // sourceRate: of what is fed (0: the prepared rate)
         void learnFeed (const float* mono, int n);
         bool learnStop();                       // false: too little voice heard (nothing changes)
         void clearReference();                  // back to the measured target
@@ -52,7 +52,7 @@ namespace maxdsp
         struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
                     double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };
         void design(); void computeBands(); std::vector<float> spectrumNow() const;
-        double sr = 48000.0, amount = 70.0;
+        double sr = 48000.0, amount = 70.0, learnRate = 48000.0;
         Band bands[3]; bool hasLearnt = false, hasRef = false; Learn mode = Learn::voice;
         Bq live[3], pending[3]; std::atomic<bool> fresh { false };
         // learning
@@ -81,7 +81,10 @@ namespace maxdsp
         // the fit tools: dynamics with other parameters (the Intensity scaling is applied on top)
         // Match EQ: learn while the voice plays (Listen), then the bands follow the target; Match Amount 0..100
         void learnStart (VoiceMatchEq::Learn what = VoiceMatchEq::Learn::voice) { match.learnStart (what); learning = true; }
-        bool learnStop()  { learning = false; return match.learnStop(); }
+        bool learnStop()  { learning = false; return match.learnStop(); }   // single-threaded use (tools / tests)
+        // in a host: stop feeding first, then (once the audio thread has left process()) finish on the message thread
+        void stopFeeding() { learning = false; }
+        bool finishLearning() { return match.learnStop(); }
         void setMatchAmount (double pct) { matchUser = pct; match.setAmount (pct); }
         VoiceMatchEq& matchEq() { return match; }
         bool isLearning() const { return learning; }
@@ -94,7 +97,7 @@ namespace maxdsp
         FirConvolver fir, dry;           // dry: a pure delay of the same latency (tone off)
         CompModel::Params custom; bool useCustom = false;
         CompModel comp;
-        VoiceMatchEq match; bool learning = false; double matchUser = -1;   // -1: Match Amount follows Intensity
+        VoiceMatchEq match; std::atomic<bool> learning { false }; double matchUser = -1;   // -1: Match Amount follows Intensity
         std::vector<float> mono;
         double sr = 48000.0, inDb = 0.0, outDb = 0.0, intensity = 50.0;
         bool toneOn = true, dynOn = true;

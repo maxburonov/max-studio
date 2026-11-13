@@ -32,6 +32,7 @@ public:
         engine.getPluginManager().createBuiltInType<MaxGlowPlugin>();
         engine.getPluginManager().createBuiltInType<MaxTapePlugin>();
         engine.getPluginManager().createBuiltInType<MaxRackPlugin>();
+        engine.getPluginManager().createBuiltInType<MaxVoicePlugin>();
         engine.getPluginManager().createBuiltInType<MaxGBusPlugin>();
         engine.getPluginManager().createBuiltInType<MaxATypePlugin>();
         engine.getPluginManager().createBuiltInType<MaxRemixPlugin>();
