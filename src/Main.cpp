@@ -1591,6 +1591,19 @@ public:
                         e.getTransport().setPosition (te::TimePosition());
                         project.wakeForPlay();
                         e.getTransport().play (false);
+                        // (2026-11-14) wait until it really plays (the graph is rebuilt after the wake) and 1 s more, then
+                        // measure; the 2026-11-13 23:51 run measured "playing" while the transport had not started
+                        // (audio threads 2, plug-ins resting, no PLAY start in perf.log)
+                        {
+                            const double until = Time::getMillisecondCounterHiRes() + 5000.0;
+                            while (! e.getTransport().isPlaying() && Time::getMillisecondCounterHiRes() < until)
+                            {
+                                if (! e.getTransport().isPlaying()) e.getTransport().play (false);
+                                MessageManager::getInstance()->runDispatchLoopUntil (100);
+                            }
+                            MessageManager::getInstance()->runDispatchLoopUntil (1000);
+                            PerfLog::write (String ("AUDIOPERF transport ") + (e.getTransport().isPlaying() ? "playing" : "NOT PLAYING - the playing figures are not valid"));
+                        }
                         measure ("playing", 12.0);
                         e.getTransport().stop (false, false);
                         JUCEApplication::getInstance()->quit();

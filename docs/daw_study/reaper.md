@@ -266,3 +266,8 @@ screensets, extension state, render presets, waveform / peak caches and display 
 1. Width control value storage (stereo-pan mode) - not found yet.
 2. Same 64-track test in Max Studio (perf.log) for a direct comparison.
 3. Then the same study for Logic.
+
+0.1.30 (2026-11-13 23:51, one run, automatic audio threads = 4 + audio workgroup since 0.1.24): stopped process CPU
+**1.9 %** of all cores (Reaper 2.5 %), callback 3.4 % (max 3.5 %), 476 plug-in calls rested per block. The "playing" line
+of that run is NOT valid: the transport had not started (audio threads 2, 275 calls rested, no PLAY start in perf.log) -
+the hook now waits for real playback and logs "AUDIOPERF transport playing" (0.1.31); the playing run is to repeat.

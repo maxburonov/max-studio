@@ -823,3 +823,5 @@
   Crash reports (T9): 19 ta, plagin aybi 2 ta (Retro 7-noy render; Auto-Tune Vocal EQ bridge ichida), qolgani o'zimizniki (oxirgisi 13-noy 01:41 PianoRoll::setClip, 0.1.21).
   Taklif: (1) Reason kabi - crash qilgan plaginni keyingi ochilishda o'chirib, loyiha ochiladi; (2) Bitwig/Reaper kabi - arm64 plaginlar ham Max Bridge'da alohida jarayonda.
   Clean unused audio: ro'yxat + tasdiq -> Savatga (Trash). 23:48 user: "Keyin davom etamiz" - kutilmoqda (qaysi yo'l: 1, 2 yoki ikkalasi).
+- 2026-11-14 00:05 user "tayyor" (audioperf, 0.1.30): to'xtagan holat 1.9 % (Reaper 2.5 %) - Reaper'dan yengil. Ijro qatori yaroqsiz: transport boshlanmagan
+  (oqimlar 2, plaginlar dam olgan, perf.log da PLAY start yo'q). 0.1.31: test ijro haqiqatan boshlanishini kutadi va logga yozadi. Ijro testini takrorlash kerak (2 marta).
