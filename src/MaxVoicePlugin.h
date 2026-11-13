@@ -322,16 +322,25 @@ private:
         grHist[grPos] = grShow; grPos = (grPos + 1) % 240;
         ease (matchEase, (float) plugin.matchShown(), 10.0f); ease (intensityEase, (float) plugin.intensity(), 10.0f);
         // analyser frames from the plug-in's output
-        float tmp[4096]; int got;
+        float tmp[4096]; int got; bool scope = false;
         while ((got = plugin.readScope (tmp, 4096)) > 0)
+        {
+            scope = true;
             for (int i = 0; i < got; ++i)
             {
                 fftIn[(size_t) fftFill++] = tmp[i];
                 if (fftFill == fftN) { analyse(); std::copy (fftIn.begin() + fftN / 2, fftIn.end(), fftIn.begin()); fftFill = fftN / 2; }
             }
+        }
         for (int i = 0; i < bins; ++i) peak[(size_t) i] = jmax (spec[(size_t) i], peak[(size_t) i] - 9.0f * dt);
-        repaint();
+        // (2026-11-14, review DS4) at rest (no signal for 3 s, the meters down, the knobs' easing done) nothing is drawn
+        // again: the editor was repainted 60 times a second while idle
+        const bool moving = scope || in > 0.0f || out > 0.0f || g > 0.0f || inShow > 0.002f || outShow > 0.002f || grShow > 0.002f
+                            || std::abs (matchEase - (float) plugin.matchShown()) > 0.001f || std::abs (intensityEase - (float) plugin.intensity()) > 0.001f;
+        idleTicks = moving ? 0 : idleTicks + 1;
+        if (idleTicks < 180) repaint();
     }
+    int idleTicks = 0;
     void analyse()
     {
         std::fill (fftWork.begin(), fftWork.end(), 0.0f);

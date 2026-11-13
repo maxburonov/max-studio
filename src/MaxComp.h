@@ -554,7 +554,7 @@ private:
     Image plate, glassImg;
     MaxHW::Needle needle;
     float shownGr = 0;
-    int64 stateHash = 0;
+    int64 stateHash = 0; int hashTick = 0;
     Point<float> mousePos { -100, -100 };
     const Point<float> amountC { 130, 166 }, outputC { 640, 140 }, mixC { 640, 262 }, scC { 520, 272 }, charC { 380, 272 },
                        ratioC { 70, 306 }, kneeC { 130, 306 }, makeupC { 190, 306 }, powerC { 700, 44 };
@@ -592,6 +592,7 @@ private:
         const float gr = plugin.isEnabled() ? jmax (0.0f, plugin.getCore().grMeter.load()) : 0.0f;
         // everything else (knobs, switches, the power LED, the preset) only when the plugin's state changed:
         // turned here, by automation, undo, a preset or A/B
+        if (++hashTick % 6 == 0)            // (review DS4: the whole state hashed 60 times a second; 10 is plenty)
         {
             int64 h = plugin.isEnabled() ? 1 : 0;
             for (auto* p : plugin.getAutomatableParameters()) h = h * 31 + (int64) std::llround (p->getCurrentValue() * 10000.0f);
@@ -984,16 +985,19 @@ private:
         MessageManager::callAsync ([p] { p->hideWindowForShutdown(); p->showWindowExplicitly(); });
     }
 
-    int lastWrite = -1; int64 stateHash = 0; float shown = 0;
+    int lastWrite = -1; int64 stateHash = 0; int hashTick = 0; float shown = 0;
     void timerCallback() override
     {
         auto& core = plugin.getCore();
         const float gr = jmax (0.0f, core.grMeter.load());
         shown += (gr - shown) * 0.25f;
-        int64 hh = plugin.isEnabled() ? 1 : 0;
-        for (auto* p : plugin.getAutomatableParameters()) hh = hh * 31 + (int64) std::llround (p->getCurrentValue() * 10000.0f);
-        hh = hh * 31 + (int64) UI::treeHash (plugin.state);
-        if (hh != stateHash) { stateHash = hh; repaint(); return; }
+        if (++hashTick % 3 == 0)            // (review DS4: 10 times a second, not 30)
+        {
+            int64 hh = plugin.isEnabled() ? 1 : 0;
+            for (auto* p : plugin.getAutomatableParameters()) hh = hh * 31 + (int64) std::llround (p->getCurrentValue() * 10000.0f);
+            hh = hh * 31 + (int64) UI::treeHash (plugin.state);
+            if (hh != stateHash) { stateHash = hh; repaint(); return; }
+        }
         const int w = core.history().write.load();
         if (w != lastWrite) { lastWrite = w; repaint (display.toNearestInt()); }
     }
