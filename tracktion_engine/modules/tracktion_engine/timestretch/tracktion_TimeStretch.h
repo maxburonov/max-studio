@@ -185,6 +185,10 @@ public:
     */
     int getLatencySamples() const;
 
+    /** Max Studio: the output frames to discard after feeding `leadIn` source frames before the play position
+        (the stretcher's latency counted at the current speed), so the next output frame is the play position. */
+    int getPrimeDiscard (int leadIn) const;
+
     /** Returns the latency for a given mode and sample rate without creating a full stretcher.
         Useful for reporting latency to the graph before the stretcher is initialised.
     */

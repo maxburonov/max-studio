@@ -11,6 +11,7 @@
 class MusicalContextWrapper;
 class RegionSequenceWrapper;
 class AudioSourceWrapper;
+class AudioModificationWrapper;
 
 ARA_MAP_HOST_REF(juce::MemoryOutputStream, ARAArchiveWriterHostRef)
 ARA_MAP_HOST_REF(juce::MemoryBlock, ARAArchiveReaderHostRef)
@@ -505,6 +506,9 @@ public:
     std::map<EditItemID, int> regionSequencePlaybackRegionCount;
     std::map<juce::String, std::shared_ptr<AudioSourceWrapper>> audioSources;
     std::map<juce::String, int> audioSourceRefCount;
+    // [Max Studio] linked Melodyne copies (user 2026-11-13): clips whose modification ID is the same share ONE audio
+    // modification, so an edit in one is heard in all of them (key: source key | persistent ID)
+    std::map<juce::String, std::weak_ptr<AudioModificationWrapper>> sharedModifications;
     std::unique_ptr<juce::MemoryBlock> lastArchiveState;
     juce::String lastArchiveDocumentArchiveID;
 
@@ -1775,9 +1779,18 @@ public:
 
         if (audioSource->audioSourceRef != nullptr)
         {
-            audioModification = std::make_unique<AudioModificationWrapper> (doc, *audioSource, itemID,
-                                                                            instanceToClone != nullptr ? instanceToClone->audioModification.get()
-                                                                                                       : nullptr);
+            const auto shareKey = audioSourceKey + "|" + itemID;
+
+            if (auto it = doc.sharedModifications.find (shareKey); it != doc.sharedModifications.end())
+                audioModification = it->second.lock();     // a linked copy: the same modification (the same edits)
+
+            if (audioModification == nullptr)
+            {
+                audioModification = std::make_shared<AudioModificationWrapper> (doc, *audioSource, itemID,
+                                                                                instanceToClone != nullptr ? instanceToClone->audioModification.get()
+                                                                                                           : nullptr);
+                doc.sharedModifications[shareKey] = audioModification;
+            }
 
             if (audioModification->audioModificationRef != nullptr)
             {
@@ -1899,7 +1912,7 @@ public:
 
     std::vector<std::unique_ptr<PlaybackRegionWrapper>> playbackRegions;
     std::shared_ptr<AudioSourceWrapper> audioSource;
-    std::unique_ptr<AudioModificationWrapper> audioModification;
+    std::shared_ptr<AudioModificationWrapper> audioModification;
     juce::String audioSourceKey;
 
 private:

@@ -87,6 +87,10 @@ struct TimeStretcher::Stretcher
     virtual int processData (const float* const* inChannels, int numSamples, float* const* outChannels) = 0;
     virtual int flush (float* const* outChannels) = 0;
     virtual int getLatencySamples() const { return 0; }
+
+    // Max Studio: how many output frames to throw away after feeding `leadIn` source frames before the
+    // play position, so the next output frame is the play position. The plain sum holds only at speed 1.
+    virtual int getPrimeDiscard (int leadIn) const { return leadIn + getLatencySamples(); }
 };
 
 //==============================================================================
@@ -924,6 +928,7 @@ struct SignalsmithStretcher  : public TimeStretcher::Stretcher
     void reset() override
     {
         stretch.reset();
+        inputCarry = 0.0;
         hasDoneFinalBlock = false;
     }
 
@@ -936,7 +941,10 @@ struct SignalsmithStretcher  : public TimeStretcher::Stretcher
 
     int getFramesNeeded() const override
     {
-        return juce::roundToInt (samplesPerOutputBuffer / speedRatio);
+        // Max Studio: the fraction rounded off each block is carried to the next one; rounding every block on
+        // its own made the content run up to 0.2 % off its speed (x0.9: 230 of 230.4 frames per 256), so a long
+        // warped segment drifted late or early by tens of ms (measured, maxdsp/tools/warp_prime_test.cpp)
+        return juce::jmax (0, (int) std::floor (samplesPerOutputBuffer / speedRatio + inputCarry + 0.5));
     }
 
     int getMaxFramesNeeded() const override
@@ -948,6 +956,7 @@ struct SignalsmithStretcher  : public TimeStretcher::Stretcher
     {
         CRASH_TRACER
         stretch.process (inChannels, numSamples, outChannels, samplesPerOutputBuffer);
+        inputCarry = juce::jlimit (-1.0, 1.0, inputCarry + samplesPerOutputBuffer / (double) speedRatio - numSamples);
         return samplesPerOutputBuffer;
     }
 
@@ -966,8 +975,18 @@ struct SignalsmithStretcher  : public TimeStretcher::Stretcher
         return stretch.inputLatency() + stretch.outputLatency();
     }
 
+    // Max Studio: the input latency is in source frames, so it plays out at the playback speed like the lead-in;
+    // only the output latency is in output frames. Summing them 1:1 put warped audio up to 43 ms late at x0.8
+    // and 36 ms early at x1.25 after every marker (measured: click train, centroid of each click; now 0 at
+    // x0.8 / x1.0 / x1.25 - maxdsp/tools/warp_prime_test.cpp)
+    int getPrimeDiscard (int leadIn) const override
+    {
+        return (int) std::llround ((leadIn + stretch.inputLatency()) * (double) speedRatio) + stretch.outputLatency();
+    }
+
 private:
     signalsmith::stretch::SignalsmithStretch<float> stretch;
+    double inputCarry = 0.0;
     int numChannels = 0;
     const int samplesPerOutputBuffer;
     float speedRatio = 1.0f;
@@ -1029,11 +1048,12 @@ struct SoloistStretcher  : public TimeStretcher::Stretcher
         if (zerosLeft < 0)
         {
             // the host feeds us from (position - latency) and throws away 2 x latency of output, assuming
-            // 1:1; this lead-in makes the next output line up with its position at any speed
+            // 1:1; this lead-in makes the next output line up with its position at any speed.
+            // (2026-11-13) measured on a 205 s vocal (envelope cross-correlation, maxdsp/tools/warp_prime_test.cpp):
+            // the old "- (tolerance + 4)" put the voice 6-22 ms EARLY (x1.25 .. x0.8, 12.7 ms at x1); the pieces'
+            // own placement needs 35.4 ms x (ratio - 1) more - now within 1.3 ms at x0.8 / 0.9 / 1 / 1.1 / 1.25
             const int lat = getLatencySamples();
-            // (minus the search range: a piece is taken from up to `tolerance` before its ideal place; measured in the
-            // Flex Time self-test, the words land within 4 ms of their markers)
-            zerosLeft = juce::jmax (0, (int) std::round (lat * (2.0 - ratio)) - (tolerance + 4));
+            zerosLeft = juce::jmax (0, (int) std::round (lat * (2.0 - ratio) + std::round (sampleRate * 0.0354) * (ratio - 1.0)));
         }
         return true;
     }
@@ -1117,6 +1137,12 @@ struct SoloistStretcher  : public TimeStretcher::Stretcher
     int getLatencySamples() const override
     {
         return usingFallback() ? pitchFallback.getLatencySamples() : lookahead() + hop;
+    }
+
+    // (the lead-in zeros above already line the output up for the plain sum; the fallback has its own)
+    int getPrimeDiscard (int leadIn) const override
+    {
+        return usingFallback() ? pitchFallback.getPrimeDiscard (leadIn) : leadIn + getLatencySamples();
     }
 
 private:
@@ -1646,6 +1672,11 @@ int TimeStretcher::flush (float* const* outChannels)
 int TimeStretcher::getLatencySamples() const
 {
     return stretcher ? stretcher->getLatencySamples() : 0;
+}
+
+int TimeStretcher::getPrimeDiscard (int leadIn) const
+{
+    return stretcher ? stretcher->getPrimeDiscard (leadIn) : leadIn;
 }
 
 int TimeStretcher::getLatencySamplesForMode (Mode mode, double sampleRate, bool realtime)

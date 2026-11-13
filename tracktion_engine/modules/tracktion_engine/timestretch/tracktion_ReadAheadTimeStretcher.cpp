@@ -162,6 +162,13 @@ int ReadAheadTimeStretcher::getLatencySamples() const
     return stretcher.getLatencySamples();
 }
 
+int ReadAheadTimeStretcher::getPrimeDiscard (int leadIn) const
+{
+    std::lock_guard sl (processMutex);
+    tryToSetNewSpeedAndPitch();
+    return stretcher.getPrimeDiscard (leadIn);
+}
+
 int ReadAheadTimeStretcher::getMaxFramesNeeded() const
 {
     // N.B. This should be thread safe as its constant in the stretcher implementations

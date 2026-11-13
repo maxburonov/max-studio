@@ -59,6 +59,9 @@ public:
     /** Returns the latency in samples introduced by the stretching algorithm. */
     int getLatencySamples() const;
 
+    /** Max Studio: @see TimeStretcher::getPrimeDiscard (at the speed set last). */
+    int getPrimeDiscard (int leadIn) const;
+
     /** Returns the maximum number of frames that will ever be returned by getFramesNeeded.
         This can be used to size FIFOs for real-time use accordingly.
     */

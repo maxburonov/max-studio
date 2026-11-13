@@ -73,6 +73,7 @@ namespace Cmd
         mixerWindow,                                         // (309) Window > Mixer in Its Own Window
         mouseActions,                                        // (307) Options > Mouse Actions
         clipTrackUp, clipTrackDown,                          // (user 2026-11-13) Ctrl+Opt+Cmd + Up / Down: clips to the track above / below
+        unlinkMelodyne,                                      // (user 2026-11-13) Item > Unlink Melodyne Copy
         lastCmd
     };
 }
@@ -11306,6 +11307,7 @@ public:
             case Cmd::prevGridLine:   info.setInfo ("Move Cursor to Previous Grid Line", {}, "Transport", 0); info.addDefaultKeypress ('-', 0); info.addDefaultKeypress (K::numberPadSubtract, 0); break;
             case Cmd::editInMelodyne: info.setInfo ("Edit in Melodyne (ARA)", {}, "Item", 0); info.addDefaultKeypress ('m', cmdK); break;
             case Cmd::removeMelodyne: info.setInfo ("Remove Melodyne from Clip", {}, "Item", 0); break;
+            case Cmd::unlinkMelodyne: info.setInfo ("Unlink Melodyne Copy", "The selected Melodyne clips get their own edits again (a copy of the shared ones)", "Item", 0); break;
             case Cmd::toggleAutoScroll: info.setInfo ("Follow the Playhead", "The view scrolls along while playing", "View", 0); info.addDefaultKeypress ('f', 0); info.setTicked (arrange.view.autoScroll); break;
             case Cmd::collectMedia:   info.setInfo (String (juce::CharPointer_UTF8 ("Collect Media into Project Folder\xe2\x80\xa6")), "Copies every audio file the project uses from elsewhere into its Audio folder", "File", 0); break;
             case Cmd::exportMidi:     info.setInfo (String (juce::CharPointer_UTF8 ("Export MIDI\xe2\x80\xa6")), "The selected MIDI clips (or every MIDI clip) as a standard MIDI file", "File", 0); break;
@@ -11334,7 +11336,7 @@ public:
                 case Cmd::muteItem: case Cmd::glue: case Cmd::duplicate: case Cmd::itemProps:
                 case Cmd::tempoMatch: case Cmd::externalEdit:
                                          info.setActive (clipsSelected); break;
-                case Cmd::editInMelodyne: case Cmd::removeMelodyne: case Cmd::detectChords: case Cmd::audioQuantize:
+                case Cmd::editInMelodyne: case Cmd::removeMelodyne: case Cmd::unlinkMelodyne: case Cmd::detectChords: case Cmd::audioQuantize:
                                          info.setActive (! project.getSelection().getItemsOfType<te::WaveAudioClip>().isEmpty()); break;
                 default: break;
             }
@@ -11508,6 +11510,13 @@ public:
             case Cmd::quickActions:     showQuickActions(); break;
             case Cmd::prevGridLine:     moveToGridLine (-1); break;
             case Cmd::removeMelodyne:   removeMelodyne(); break;
+            case Cmd::unlinkMelodyne:
+            {
+                int n = 0;
+                for (auto c : selClips) if (auto acb = dynamic_cast<te::AudioClipBase*> (c); acb != nullptr && acb->isUsingARA() && TrackHelpers::isLinkedARACopy (*c)) { TrackHelpers::unlinkARACopy (*c); ++n; }
+                setStatus (n > 0 ? "Unlinked " + String (n) + " Melodyne clip(s): their edits are their own now" : String ("No linked Melodyne clip selected"));
+                break;
+            }
             case Cmd::importFromProject:
                 showInWindow ("Import from Project", new ImportProjectPanel (project, [this] (const String& m) { setStatus (m); }), this, true);
                 break;
@@ -12103,7 +12112,7 @@ public:
                     m.addSubMenu ("Audio quantize (transients)", q, anyAudio);
                 }
                 add (Cmd::detectChords);
-                add (Cmd::editInMelodyne); add (Cmd::removeMelodyne);
+                add (Cmd::editInMelodyne); add (Cmd::removeMelodyne); add (Cmd::unlinkMelodyne);
                 {
                     PopupMenu gp;
                     for (auto id : { Cmd::clipGainUp, Cmd::clipGainDown, Cmd::clipGainReset, Cmd::clipPitchUp, Cmd::clipPitchDown,

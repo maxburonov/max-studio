@@ -305,10 +305,29 @@ namespace TrackHelpers
             v.removeProperty (id, nullptr);
     }
 
+    // (user 2026-11-13) a copy of a Melodyne clip is LINKED to it: both play one shared set of Melodyne edits, an edit
+    // in either is heard in both. The link is the original's ID (the engine names the shared modification after it).
+    // Settings > Editing > "Melodyne copies stay linked" turns it off; Item > "Unlink Melodyne Copy" separates one clip.
+    static const Identifier araLink ("maxAraLink");
+    inline bool araLinkCopies() { return Settings::get().getBoolValue ("edit.araLinkCopies", true); }
+    inline void linkARACopy (te::Clip& c)
+    {
+        auto acb = dynamic_cast<te::AudioClipBase*> (&c);
+        if (acb == nullptr || ! acb->isUsingARA() || ! araLinkCopies()) return;
+        if (! c.state.hasProperty (araLink)) c.state.setProperty (araLink, (int64) c.itemID.getRawID(), nullptr);
+    }
+    inline bool isLinkedARACopy (te::Clip& c) { return c.state.hasProperty (araLink); }
+    // its own modification again (a clone of the shared one: the edits so far are kept)
+    inline void unlinkARACopy (te::Clip& c)
+    {
+        c.state.setProperty (araLink, (int64) (Random::getSystemRandom().nextInt64() & 0x7fffffffffffffffLL), nullptr);
+    }
+
     inline ValueTree copyClipState (te::Clip& c)
     {
         auto acb = dynamic_cast<te::AudioClipBase*> (&c);
         bool ara = acb != nullptr && acb->isUsingARA() && acb->getARAProxy() != nullptr;
+        if (ara) linkARACopy (c);
         if (ara) acb->captureARAStateToValueTree();
         auto v = c.state.createCopy();
         if (ara)
@@ -325,7 +344,10 @@ namespace TrackHelpers
     inline void captureARAForCopy (te::Clip& c)
     {
         if (auto acb = dynamic_cast<te::AudioClipBase*> (&c); acb != nullptr && acb->isUsingARA() && acb->getARAProxy() != nullptr)
+        {
+            linkARACopy (c);                 // the duplicate made next carries the link
             acb->captureARAStateToValueTree();
+        }
     }
     inline void clearARACapture (te::Clip& c) { auto v = c.state; dropARAArchive (v); }
 

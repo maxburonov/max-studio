@@ -746,7 +746,7 @@ public:
         // The stretcher's output lags its input by latencySamples so to line the next
         // output frame up with readPosition, the frames between backupPos and
         // readPosition have to be discarded as well as the latency region itself
-        const auto numToDiscard = static_cast<int> (position - backupPos) + latencySamples;
+        const auto numToDiscard = timeStretcher.getPrimeDiscard (static_cast<int> (position - backupPos));   // (Max Studio: at the current speed)
         int outputDiscarded = 0;
 
         while (outputDiscarded < numToDiscard)
@@ -922,7 +922,7 @@ public:
         // The stretcher's output lags its input by latencySamples so to line the next
         // output frame up with readPosition, the frames between backupPos and
         // readPosition have to be discarded as well as the latency region itself
-        const auto numToDiscard = static_cast<int> (position - backupPos) + latencySamples;
+        const auto numToDiscard = timeStretcher.getPrimeDiscard (static_cast<int> (position - backupPos));   // (Max Studio: at the current speed)
         int outputDiscarded = 0;
 
         while (outputDiscarded < numToDiscard)

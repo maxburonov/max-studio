@@ -33,6 +33,7 @@ struct TimeStretcher {
         virtual int getFramesNeeded() const = 0; virtual int getMaxFramesNeeded() const = 0;
         virtual int processData (const float* const*, int, float* const*) = 0;
         virtual int flush (float* const*) = 0; virtual int getLatencySamples() const { return 0; }
+        virtual int getPrimeDiscard (int leadIn) const { return leadIn + getLatencySamples(); }
     };
 };
 }}

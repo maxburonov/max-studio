@@ -64,6 +64,17 @@ namespace tracktion::inline engine {
 
 using namespace ARA;
 
+namespace
+{
+    // [Max Studio] the modification of a linked Melodyne copy is named after the clip it was copied from, so every copy
+    // (and the original) build the same ID and share one modification, whichever loads first
+    inline HashCode araModificationBase (const AudioClipBase& c)
+    {
+        auto link = c.state.getProperty ("maxAraLink");
+        return link.isVoid() ? static_cast<HashCode> (c.itemID.getRawID()) : static_cast<HashCode> ((juce::int64) link);
+    }
+}
+
 struct ARAClipPlayer
 {
     #include "tracktion_ARAPluginFactory.h"
@@ -660,10 +671,17 @@ private:
 
         auto oldTrack = std::move (playbackRegionAndSource);
 
+        // [Max Studio] a clip unlinked from its Melodyne copies gets a new ID on the same audio: it starts as a clone of
+        // the modification it shared, so it keeps the edits made so far
+        PlaybackRegionAndSource* cloneFrom = clipToClone != nullptr ? clipToClone->playbackRegionAndSource.get() : nullptr;
+        if (cloneFrom == nullptr && oldTrack != nullptr && oldTrack->audioModification != nullptr
+             && oldTrack->audioSourceKey == clip.getAudioFile().getHashString())
+            cloneFrom = oldTrack.get();
+
         playbackRegionAndSource = std::make_unique<PlaybackRegionAndSource> (*getDocument(), clip, *araInstance->factory,
                                                                              *araInstance->extensionInstance,
                                                                              juce::String::toHexString (modificationID),
-                                                                             clipToClone != nullptr ? clipToClone->playbackRegionAndSource.get() : nullptr);
+                                                                             cloneFrom);
 
         // NB: the caller already holds a ScopedDocumentEditor, so the old regions are
         // destroyed without opening a nested editing cycle (plugins assert on nesting)
@@ -688,7 +706,7 @@ private:
             modelUpdater = nullptr; // Can't be editing the document in any way while restoring
 
             HashCode newModificationID = file.getHash()
-                                        ^ static_cast<HashCode> (clip.itemID.getRawID());
+                                        ^ araModificationBase (clip);
 
             T_ARA_DBG ("ARA internalUpdateContent: clip=" << clip.getName()
                  << " oldModID=" << juce::String::toHexString (modificationID)
@@ -1140,7 +1158,7 @@ struct ARADocumentHolder::Pimpl
             auto trackRawID = static_cast<HashCode> (track->itemID.getRawID());
 
             auto oldModID = juce::String::toHexString (fileHash ^ lastModTime ^ clipRawID ^ trackRawID);
-            auto newModID = juce::String::toHexString (fileHash ^ clipRawID);
+            auto newModID = juce::String::toHexString (fileHash ^ araModificationBase (*c));
 
             // Saved-ID group: the IDs persisted with the clip at save time take priority -
             // if they differ from the current ones (e.g. the source file moved, which

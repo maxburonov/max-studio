@@ -1807,3 +1807,15 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   Qilindi (Mac ulanmagan, loglarsiz): ARA qadamlari Logs/ara.log ga yoziladi; trekdan trekka ko'chirishda Melodyne arxivi saqlanadi (ehtimoliy sabab); Track menu > Plug-ins and routing (copy / paste replace / add, routing); Ctrl+Opt+Cmd ↑/↓ klipni trekka; Play: kursor bosilib darrov Space / Stop dan keyin bosish ham locate, eski marquee loyihadan o'chiriladi, "eng yangi niyat" qoidasi (marquee / tanlov / cycle). Standart tezkor tugmalarda takror yo'q (135 tugma). Kutilmoqda: Mac loglari (uzilishlar, kechikish, Melodyne), loyiha fayli.
 
 - 2026-11-13 20:41 Mac loglari (0.1.23, 18:08-20:28): 395 bufer tushib qolgan, yuklama 2-3 %; audio oqim worker oqimlarni kutgan (waitForFinalN 257 marta), 10 oqim (M4 ning E-yadrolari ham), workgroup yoqilmagan; barcha callbacklar AudioIODeviceCombiner orqali (kirish va chiqish boshqa-boshqa qurilma). Tuzatildi: worker oqimlar audio workgroup ga qo'shiladi (te::EditPlaybackContext::enableAudioWorkgroup), Audio threads "Automatic" = ko'pi bilan 4, PLAY start satriga kirish boshqa qurilmada bo'lsa yoziladi. Warp kliplar 18:29-19:04 real-time Signalsmith bilan ijro etilgan (VC OKT 22_1, VC OKT_1, VC TR_1). Vokal kechikishi: loyiha fayli kerak (/Volumes/T9 ga ruxsat avto rad etildi).
+
+### 2026-11-13 21:20 - warp timing after markers (Signalsmith + Soloist), linked Melodyne copies
+- Measured with maxdsp/tools/warp_prime_test (engine's own stretcher code; click train = energy centroid; 205 s vocal = envelope cross-correlation):
+  old priming discarded lead-in + latency 1:1. Signalsmith at x0.8 / 0.9 / 1.1 / 1.25: +45.2 / +20.0 / −16.5 / −36.4 ms (vocal).
+  Fix: Stretcher::getPrimeDiscard (leadIn) - Signalsmith: (leadIn + inputLatency) x speedRatio + outputLatency; per-block input rounding carried
+  (was up to 0.2 % speed error). New: +0.2 / −0.0 / −0.1 / −0.4 ms. Both TimeStretchReader and ReadAheadTimeStretchReader use it.
+  Soloist lead-in: was −21.8 / −17.7 / −12.7 (x1) / −8.2 / −6.3 ms (early); new lat x (2 − ratio) + 35.4 ms x (ratio − 1): −0.2 / −1.3 / 0 / +1.2 / −0.8 ms.
+- MUZEYCHA MELO (T9): 01:25 backup - chorus vocals warped with Signalsmith (29-39 markers), VC ASOSIY with Soloist (66/93), then bounced.
+  Bounce vs source through the warp map, 125 segments: mean |offset| 3.7 ms, max 24.5 ms (x0.749 segment), both directions.
+  mp3 render: backing at +57.5 ms steady (render zero); the main vocal could not be located reliably (15 plug-ins on the track).
+- Linked Melodyne copies: ARADocument::sharedModifications (key source|base id), "maxAraLink" base, unlink = new random base. Syntax: timestretch,
+  playback, plugins, model_1 units and Main.cpp clean.

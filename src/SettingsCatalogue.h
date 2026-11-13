@@ -184,6 +184,7 @@ namespace Prefs
         }
         add (choice ("edit.dblClickAudio", "Editing", "Clips", "Double-click on an audio clip opens", "Melodyne clips always open Melodyne",
                      { "Audio editor", "Clip properties" }, 0));
+        add (toggle ("edit.araLinkCopies", "Editing", "Clips", "Melodyne copies stay linked", "A copied Melodyne clip shares its edits with the original: change one, both change (Item > Unlink Melodyne Copy separates one)", true));
         add (toggle ("smartTool", "Editing", "Tools", "Smart Tool", "The place on a clip picks the job: fades, trim, select, move", true));
         add (toggle ("flexView", "Editing", "Tools", "Word Stretch (Cmd+F)", "Click a word on the waveform and drag it onto the beat", false));
         add (toggle ("flex.anchors", "Editing", "Tools", "Word Stretch: also hold the neighbouring words",
