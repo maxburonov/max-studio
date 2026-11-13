@@ -10351,6 +10351,11 @@ public:
             for (auto c : t->getClips())
                 if (c->getPosition().getStart().inSeconds() >= from - 1.0e-6)
                     c->setStart (c->getPosition().getStart() - te::TimeDuration::fromSeconds (shift), false, true);
+            // (2026-11-14, review Q5) the track's automation closes the same gap, so it stays with the clips that moved
+            const te::TimeRange gap (te::TimePosition::fromSeconds (from - shift), te::TimePosition::fromSeconds (from));
+            for (auto* ap : t->getAllAutomatableParams())
+                if (ap != nullptr && ap->getCurve().getNumPoints() > 0)
+                    ap->getCurve().removeRegionAndCloseGap (*ap, gap, &project.getEdit().getUndoManager());
         }
     }
 
