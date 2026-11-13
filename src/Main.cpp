@@ -1,6 +1,10 @@
 #include "TopBar.h"
 #include <thread>
-#include <sys/resource.h>   // getrusage (audioperf hook)
+#include <sys/resource.h>
+#include <execinfo.h>   // backtrace (crash trail)
+#include <fcntl.h>
+#include <signal.h>
+#include <unistd.h>   // getrusage (audioperf hook)
 #if defined (__GNUC__)
  #include <cxxabi.h>
 #endif
@@ -86,15 +90,59 @@ namespace CrashTrail
     inline char last[512] = {};
     inline void note (const String& s) { s.copyToUTF8 (last, sizeof (last) - 1); }
 
-    inline void write (void*)
+    // (2026-11-14, review H1) async-signal-safe: everything is prepared at start-up (paths, header); the handler only uses
+    // open / write / backtrace (preloaded) - no String, no heap, no JUCE file calls (a crash inside malloc used to hang
+    // the app in the handler). Afterwards the signal goes back to the system, so macOS writes its own report (all threads).
+    inline char dirA[1024] = {}, dirB[1024] = {}, header[256] = {};
+    inline int headerLen = 0;
+
+    inline void put (int fd, const char* s) { if (fd >= 0 && s != nullptr) { auto n = std::strlen (s); if (n > 0) { auto r = ::write (fd, s, n); (void) r; } } }
+    inline void putNumber (char* out, long v)
     {
-        auto text = "Max Studio " + String (JUCE_APPLICATION_VERSION_STRING) + " crashed " + Time::getCurrentTime().toString (true, true, true, true)
-                  + "\nLast action: " + String (CharPointer_UTF8 (last)) + "\n\n" + SystemStats::getStackBacktrace();
-        auto name = "crash-" + Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S") + ".txt";
-        Settings::appDataDir().getChildFile (name).replaceWithText (text);
+        char tmp[24]; int n = 0;
+        if (v <= 0) tmp[n++] = '0';
+        while (v > 0 && n < 23) { tmp[n++] = (char) ('0' + v % 10); v /= 10; }
+        for (int i = 0; i < n; ++i) out[i] = tmp[n - 1 - i];
+        out[n] = 0;
+    }
+    inline void writeTo (const char* dir, long when, int sig, void** frames, int numFrames)
+    {
+        if (dir[0] == 0) return;
+        char path[1200]; char num[24];
+        std::strcpy (path, dir); std::strcat (path, "/crash-"); putNumber (num, when); std::strcat (path, num); std::strcat (path, ".txt");
+        const int fd = ::open (path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd < 0) return;
+        put (fd, header); put (fd, " crashed, signal "); putNumber (num, sig); put (fd, num);
+        put (fd, " (seconds since 1970: "); putNumber (num, when); put (fd, num); put (fd, ")\nLast action: "); put (fd, last); put (fd, "\n\n");
+        backtrace_symbols_fd (frames, numFrames, fd);
+        ::close (fd);
+    }
+
+    inline void handler (int sig)
+    {
+        void* frames[96];
+        const int n = backtrace (frames, 96);
+        const long when = (long) ::time (nullptr);
+        writeTo (dirA, when, sig, frames, n);
+        writeTo (dirB, when, sig, frames, n);
+        // SA_RESETHAND put the default action back: returning re-runs the faulting instruction (or abort() re-raises),
+        // and the system ends the app with its own crash report
+    }
+
+    // the main app only (not the plug-in scanner or the Plugin Lab helper)
+    inline void install()
+    {
+        String ("Max Studio " + String (JUCE_APPLICATION_VERSION_STRING)).copyToUTF8 (header, sizeof (header) - 1);
+        Settings::appDataDir().getFullPathName().copyToUTF8 (dirA, sizeof (dirA) - 1);
         File drive ("/Volumes/T9/Max Studio");
-        if (drive.isDirectory()) { auto d = drive.getChildFile ("Crash reports"); d.createDirectory(); d.getChildFile (name).replaceWithText (text); }
-        std::_Exit (1);
+        if (drive.isDirectory()) { auto d = drive.getChildFile ("Crash reports"); d.createDirectory(); d.getFullPathName().copyToUTF8 (dirB, sizeof (dirB) - 1); }
+        { void* f[4]; backtrace (f, 4); }           // loads backtrace's library now, not inside a crash
+        struct sigaction sa {};
+        sa.sa_handler = handler;
+        sigemptyset (&sa.sa_mask);
+        sa.sa_flags = SA_RESETHAND;
+        for (int s : { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP })
+            sigaction (s, &sa, nullptr);
     }
 }
 
@@ -12971,7 +13019,6 @@ public:
     void initialise (const String& commandLine) override
     {
         stage ("initialise");
-        SystemStats::setApplicationCrashHandler (CrashTrail::write);
         if (auto lf = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SELFTEST_LOG", {}); lf.isNotEmpty())
             File (lf).appendText ("INIT [" + commandLine + "]\n");
         // child process used for crash-safe plugin scanning
@@ -13000,6 +13047,7 @@ public:
             return;
         }
 
+        CrashTrail::install();          // (after the helper-process branches above: their crashes are not the app's)
         ThemeManager::get().setMode ((ThemeManager::Mode) Settings::get().getIntValue ("theme2", (int) ThemeManager::Mode::logic));   // default: Studio Grey
         if (auto th = SystemStats::getEnvironmentVariable ("MAXSTUDIO_THEME", {}); th.isNotEmpty())
             ThemeManager::get().setMode (th == "logic" ? ThemeManager::Mode::logic : th == "aurora" ? ThemeManager::Mode::aurora : ThemeManager::Mode::dark);
