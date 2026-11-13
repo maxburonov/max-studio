@@ -827,3 +827,6 @@
   (oqimlar 2, plaginlar dam olgan, perf.log da PLAY start yo'q). 0.1.31: test ijro haqiqatan boshlanishini kutadi va logga yozadi. Ijro testini takrorlash kerak (2 marta).
 - 2026-11-14 00:15-00:18: audioperf Apollo (4 oqim): ijro 22.2 % / 19.3 % (11-noy 13 %, Reaper 9.6 %) - qurilma sabab emas. "All (10)" testga yetmadi (sozlama diskka yozilmagan bo'lishi mumkin).
   0.1.32: "Run audioperf matrix.command" - 4 yugurish (oqim 4/10 x workgroup on/off), AUDIOPERF_CPUS / AUDIOPERF_WORKGROUP faqat test uchun.
+
+- 2026-11-14 01:32-01:45 user: "mustaqil tester jamoasi (Logic/Reaper biladigan) to'liq DAW ni tekshirsin, kritika kuchli". 4 tekshiruvchi: natija docs/review/2026-11-14_independent_review.md
+  (render R1-R4, ijro P1-P5, plaginlar/crash H1-H9, ish jarayoni W1-W12). R1 va P1 kodda tasdiqlandi. User: "test tugasin, keyin build haqida o'ylaymiz" - hech narsa tuzatilmadi.
