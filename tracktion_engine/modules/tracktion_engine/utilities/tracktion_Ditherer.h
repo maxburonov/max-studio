@@ -21,7 +21,7 @@ struct Ditherer
         auto wordLen = std::pow (2.0f, (float)(numBits - 1));
         auto invWordLen = 1.0f / wordLen;
         amp = invWordLen / (float) RAND_MAX;
-        offset = invWordLen * 0.5f;
+        offset = 0.0f;      // (Max Studio 2026-11-14, review AE3: the writers round, so +0.5 LSB was a DC offset in every dithered file)
     }
 
     //==============================================================================

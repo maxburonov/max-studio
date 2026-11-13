@@ -83,6 +83,7 @@ NodeRenderContext::NodeRenderContext (Renderer::RenderTask& owner_, Renderer::Pa
         r.trimSilenceAtEnds = false;
         r.shouldNormaliseByRMS = false;
         r.shouldNormaliseByLUFS = false;
+        r.ditheringEnabled = false;      // (Max Studio 2026-11-14, review AE3: dithered once, in the second pass only)
     }
 
     ChannelConfiguration outputChannelConfig;

@@ -1143,6 +1143,10 @@ private:
             p.mustRenderInMono = false;
             p.canRenderInMono = false;
             p.ditheringEnabled = (ditherT.getToggleState() || f == mp3) && p.bitDepth == 16;
+            // (2026-11-14, review AE3) mono WAV: rendered as 32-bit float without dither, then summed and dithered ONCE at
+            // the chosen depth (it was dithered and rounded before the sum and again after it)
+            const int monoBits = p.bitDepth; const bool monoDither = p.ditheringEnabled;
+            if (wantMono && f == wav && p.bitDepth < 32) { p.bitDepth = 32; p.ditheringEnabled = false; }
             p.quality = f == ogg ? 8 : 0;
             switch (levelBox.getSelectedItemIndex())
             {
@@ -1170,7 +1174,7 @@ private:
                 if (err == "Render cancelled") break;
                 continue;
             }
-            if (wantMono && ! sumToMono (out, p.audioFormat, p.bitDepth, p.ditheringEnabled))
+            if (wantMono && ! sumToMono (out, p.audioFormat, monoBits, monoDither))
             {
                 lastError = "Could not make " + out.getFileName() + " mono";
                 RenderView::log ("fail   " + lastError);

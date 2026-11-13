@@ -143,9 +143,9 @@ void PluginNode::prepareToPlay (const tracktion::graph::PlaybackInitialisationIn
     if (shouldUseFineGrainAutomation (*plugin))
         subBlockSizeToUse = std::max (128, 128 * juce::roundToInt (info.sampleRate / 44100.0));
 
-    canProcessBypassed = balanceLatency
-                            && dynamic_cast<ExternalPlugin*> (plugin.get()) != nullptr
-                            && latencyNumSamples > 0;
+    // (Max Studio 2026-11-14, review AE2) every plug-in with latency, our own too: bypassing Max EQ in linear phase or
+    // Max A-Type moved the track 96 ms early (they keep reporting the latency but returned the dry input at once)
+    canProcessBypassed = balanceLatency && latencyNumSamples > 0;
 
     if (canProcessBypassed)
     {
