@@ -3,30 +3,30 @@
 *{box-sizing:border-box}
 body{margin:0;background:#07070c;font-family:Inter,-apple-system,Helvetica,Arial,sans-serif;color:#ecebf7}
 .win{width:1240px;height:780px;margin:20px;border-radius:18px;overflow:hidden;position:relative;
- background:radial-gradient(760px 420px at 12% -8%,rgba(112,72,255,.30),transparent 62%),radial-gradient(700px 520px at 104% 108%,rgba(64,90,255,.22),transparent 60%),linear-gradient(180deg,#151626,#0e0f19);
+ background:linear-gradient(180deg,#1a1d2b 0px,#161a2a 270px,#0d1d6e 300px,#0a1fa0 560px,#0b1880 780px);
  box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px rgba(170,160,255,.10)}
-.cap{font-size:10.5px;letter-spacing:.22em;color:#8f8fb2;text-transform:uppercase;font-weight:600}
+.cap{font-size:10.5px;letter-spacing:.22em;color:#a9b7e6;text-transform:uppercase;font-weight:600}
 .top{display:flex;align-items:center;gap:14px;padding:16px 22px;border-bottom:1px solid rgba(170,160,255,.09)}
 .logo{font-weight:800;letter-spacing:.32em;font-size:15px}
-.logo b{background:linear-gradient(90deg,#8d6bff,#4f7bff);-webkit-background-clip:text;color:transparent}
+.logo b{background:linear-gradient(90deg,#5b8cff,#00c8ff);-webkit-background-clip:text;color:transparent}
 .pill{border:1px solid rgba(170,160,255,.16);border-radius:999px;padding:7px 14px;font-size:12px;color:#c9c8e6;background:rgba(255,255,255,.03)}
-.pill.on{border-color:rgba(124,92,255,.75);color:#fff;background:rgba(124,92,255,.22);box-shadow:0 0 18px rgba(124,92,255,.35)}
+.pill.on{border-color:rgba(40,110,255,.75);color:#fff;background:rgba(40,110,255,.22);box-shadow:0 0 18px rgba(40,110,255,.35)}
 .sp{flex:1}
-.glass{background:rgba(30,31,52,.55);border:1px solid rgba(170,160,255,.10);border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 14px 40px rgba(4,4,18,.45)}
+.glass{background:rgba(14,22,70,.55);border:1px solid rgba(140,170,255,.16);border-radius:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 14px 40px rgba(4,4,18,.45)}
 .chainwrap{position:absolute;left:22px;right:22px;top:76px;height:190px}
-.node{position:absolute;top:28px;width:128px;height:118px;padding:12px 12px 10px;background:rgba(24,25,44,.94)}
+.node{position:absolute;top:28px;width:128px;height:118px;padding:10px 10px 8px;background:linear-gradient(180deg,#2a2f42,#1d2133);border:1px solid rgba(255,255,255,.09)}
 .node .n{font-size:13px;font-weight:650}
-.node .s{font-size:10.5px;color:#9b9ac0;margin-top:3px;line-height:1.35}
+.node .s{font-size:10px;color:#a4abc8;margin-top:2px;line-height:1.3}
 .node .led{position:absolute;right:12px;top:14px;width:9px;height:9px;border-radius:50%}
-.node.sel{border-color:rgba(124,92,255,.85);box-shadow:0 0 0 1px rgba(124,92,255,.5),0 0 34px rgba(124,92,255,.35)}
+.node.sel{border-color:rgba(70,130,255,.95);box-shadow:0 0 0 2px rgba(70,130,255,.55),0 0 38px rgba(40,110,255,.55)}
 .node.off{opacity:.45}
-.meter{position:absolute;left:12px;right:12px;bottom:12px;height:4px;border-radius:2px;background:rgba(255,255,255,.07)}
+.meter{position:absolute;left:10px;right:10px;bottom:8px;height:3px;border-radius:2px;background:rgba(255,255,255,.07)}
 .meter i{display:block;height:100%;border-radius:2px}
 .sec{position:absolute;left:22px;right:22px;top:282px;height:118px;padding:12px 16px}
 .detail{position:absolute;left:22px;top:414px;width:790px;height:262px;padding:16px 18px}
 .read{position:absolute;left:826px;top:414px;width:392px;height:262px;padding:16px 18px}
 .row{display:flex;justify-content:space-between;font-size:12.5px;padding:7px 0;border-bottom:1px solid rgba(170,160,255,.07)}
-.row span:first-child{color:#9b9ac0}
+.row span:first-child{color:#b3bde0}
 .bottom{position:absolute;left:22px;right:22px;bottom:16px;height:84px;display:flex;gap:14px;align-items:center}
 .knob{display:flex;align-items:center;gap:12px;padding:10px 16px;height:84px}
 .kv{font-size:15px;font-weight:650}
@@ -46,35 +46,27 @@ body{margin:0;background:#07070c;font-family:Inter,-apple-system,Helvetica,Arial
 
   <!-- the chain: glass blocks joined by a flowing line -->
   <div class="chainwrap">
-    <div class="cap" style="position:absolute;left:4px;top:2px">THE CHAIN · learnt for this voice · drag to reorder</div>
-    <svg width="1196" height="190" style="position:absolute;left:0;top:0">
-      <defs>
-        <linearGradient id="ln" x1="0" x2="1"><stop offset="0" stop-color="#8d6bff" stop-opacity="0"/><stop offset=".12" stop-color="#8d6bff"/><stop offset=".88" stop-color="#4f7bff"/><stop offset="1" stop-color="#4f7bff" stop-opacity="0"/></linearGradient>
-        <filter id="gl"><feGaussianBlur stdDeviation="4"/></filter>
-      </defs>
-      <path d="M0 88 C 60 70, 90 106, 150 88 S 250 70, 300 88 S 400 106, 450 88 S 550 70, 600 88 S 700 106, 750 88 S 850 70, 900 88 S 1000 106, 1050 88 S 1150 70, 1196 88" stroke="url(#ln)" stroke-width="6" fill="none" opacity=".55" filter="url(#gl)"/>
-      <path d="M0 88 C 60 70, 90 106, 150 88 S 250 70, 300 88 S 400 106, 450 88 S 550 70, 600 88 S 700 106, 750 88 S 850 70, 900 88 S 1000 106, 1050 88 S 1150 70, 1196 88" stroke="url(#ln)" stroke-width="1.6" fill="none"/>
-      <path d="M0 96 C 80 110, 120 76, 200 92 S 340 112, 420 94 S 560 74, 640 92 S 780 112, 860 94 S 1000 74, 1080 92 S 1160 100, 1196 96" stroke="url(#ln)" stroke-width="1" fill="none" opacity=".45"/>
-    </svg>
-    <div class="glass node" style="left:4px"><span class="led" style="background:#3ee6a8;box-shadow:0 0 10px #3ee6a8"></span><div class="n">Clean</div><div class="s">gate light<br>breaths −6 dB · 23</div><div class="meter"><i style="width:30%;background:#3ee6a8"></i></div></div>
-    <div class="glass node sel" style="left:153px"><span class="led" style="background:#8d6bff;box-shadow:0 0 10px #8d6bff"></span><div class="n">Tone</div><div class="s">match 60 %<br>−1.8 dB 570 Hz</div><div class="meter"><i style="width:60%;background:#8d6bff"></i></div></div>
-    <div class="glass node" style="left:302px"><span class="led" style="background:#4f7bff;box-shadow:0 0 10px #4f7bff"></span><div class="n">Dynamics</div><div class="s">3 stages · ~3 dB each<br>level ride ±4 dB</div><div class="meter"><i style="width:45%;background:#4f7bff"></i></div></div>
-    <div class="glass node" style="left:451px"><span class="led" style="background:#ff4f9a;box-shadow:0 0 10px #ff4f9a"></span><div class="n">Color</div><div class="s">tube · 11 %<br>after dynamics</div><div class="meter"><i style="width:18%;background:#ff4f9a"></i></div></div>
-    <div class="glass node" style="left:600px"><span class="led" style="background:#00c8ff;box-shadow:0 0 10px #00c8ff"></span><div class="n">Tame</div><div class="s">resonances 24 %<br>de-ess 6.8 kHz</div><div class="meter"><i style="width:28%;background:#00c8ff"></i></div></div>
-    <div class="glass node" style="left:749px"><span class="led" style="background:#a35cff;box-shadow:0 0 10px #a35cff"></span><div class="n">Air &amp; Width</div><div class="s">air +4.2 dB<br>double 6 % · mono &lt; 250</div><div class="meter"><i style="width:35%;background:#a35cff"></i></div></div>
-    <div class="glass node" style="left:898px"><span class="led" style="background:#2fe0d0;box-shadow:0 0 10px #2fe0d0"></span><div class="n">Echo</div><div class="s">1/4 · ducked<br>−26 dB</div><div class="meter"><i style="width:12%;background:#2fe0d0"></i></div></div>
-    <div class="glass node" style="left:1047px;width:145px"><span class="led" style="background:#ff6b4f;box-shadow:0 0 10px #ff6b4f"></span><div class="n">Space</div><div class="s">hall 3.0 s · ducked<br>−26 dB</div><div class="meter"><i style="width:12%;background:#ff6b4f"></i></div></div>
+    <div class="cap" style="position:absolute;left:4px;top:2px;color:#9fb0d8">THE CHAIN · learnt for this voice · drag to reorder</div>
+    <svg width="1196" height="190" style="position:absolute;left:0;top:0"><line x1="132" y1="87" x2="153" y2="87" stroke="#7fa6ff" stroke-width="1.6"/><circle cx="134" cy="87" r="4.5" fill="#0e1424" stroke="#4fd2ff" stroke-width="2"/><circle cx="151" cy="87" r="4.5" fill="#0e1424" stroke="#9a7bff" stroke-width="2"/><line x1="281" y1="87" x2="302" y2="87" stroke="#7fa6ff" stroke-width="1.6"/><circle cx="283" cy="87" r="4.5" fill="#0e1424" stroke="#4fd2ff" stroke-width="2"/><circle cx="300" cy="87" r="4.5" fill="#0e1424" stroke="#9a7bff" stroke-width="2"/><line x1="430" y1="87" x2="451" y2="87" stroke="#7fa6ff" stroke-width="1.6"/><circle cx="432" cy="87" r="4.5" fill="#0e1424" stroke="#4fd2ff" stroke-width="2"/><circle cx="449" cy="87" r="4.5" fill="#0e1424" stroke="#9a7bff" stroke-width="2"/><line x1="579" y1="87" x2="600" y2="87" stroke="#7fa6ff" stroke-width="1.6"/><circle cx="581" cy="87" r="4.5" fill="#0e1424" stroke="#4fd2ff" stroke-width="2"/><circle cx="598" cy="87" r="4.5" fill="#0e1424" stroke="#9a7bff" stroke-width="2"/><line x1="728" y1="87" x2="749" y2="87" stroke="#7fa6ff" stroke-width="1.6"/><circle cx="730" cy="87" r="4.5" fill="#0e1424" stroke="#4fd2ff" stroke-width="2"/><circle cx="747" cy="87" r="4.5" fill="#0e1424" stroke="#9a7bff" stroke-width="2"/><line x1="877" y1="87" x2="898" y2="87" stroke="#7fa6ff" stroke-width="1.6"/><circle cx="879" cy="87" r="4.5" fill="#0e1424" stroke="#4fd2ff" stroke-width="2"/><circle cx="896" cy="87" r="4.5" fill="#0e1424" stroke="#9a7bff" stroke-width="2"/><line x1="1026" y1="87" x2="1047" y2="87" stroke="#7fa6ff" stroke-width="1.6"/><circle cx="1028" cy="87" r="4.5" fill="#0e1424" stroke="#4fd2ff" stroke-width="2"/><circle cx="1045" cy="87" r="4.5" fill="#0e1424" stroke="#9a7bff" stroke-width="2"/></svg>
+    <div class="glass node" style="left:4px"><span class="led" style="background:#3ee6a8;box-shadow:0 0 10px #3ee6a8"></span><div class="n">Clean</div><div class="s">gate light<br>breaths −6 dB · 23</div><svg width="108" height="36" style="position:absolute;left:10px;bottom:16px;background:rgba(0,0,0,.25);border-radius:6px"><path d="M0 30 L8 28 L12 10 L16 26 L22 30 L30 29 L34 14 L38 27 L46 30 L60 30 L66 12 L70 27 L80 30 L104 30" stroke="#3ee6a8" stroke-width="1.4" fill="none"/></svg><div class="meter"><i style="width:30%;background:#3ee6a8"></i></div></div>
+    <div class="glass node sel" style="left:153px"><span class="led" style="background:#3d7bff;box-shadow:0 0 10px #3d7bff"></span><div class="n">Tone</div><div class="s">match 60 %<br>−1.8 dB 570 Hz</div><svg width="108" height="36" style="position:absolute;left:10px;bottom:16px;background:rgba(0,0,0,.25);border-radius:6px"><path d="M0 32 C8 32 10 18 20 18 S40 22 50 20 S70 8 84 8 S100 12 104 14" stroke="#5b8cff" stroke-width="1.8" fill="none"/></svg><div class="meter"><i style="width:60%;background:#3d7bff"></i></div></div>
+    <div class="glass node" style="left:302px"><span class="led" style="background:#00b4ff;box-shadow:0 0 10px #00b4ff"></span><div class="n">Dynamics</div><div class="s">3 stages · ~3 dB each<br>level ride ±4 dB</div><svg width="108" height="36" style="position:absolute;left:10px;bottom:16px;background:rgba(0,0,0,.25);border-radius:6px"><path d="M0 32 L60 10 L104 4" stroke="#00b4ff" stroke-width="1.6" fill="none"/><path d="M0 32 L104 2" stroke="rgba(255,255,255,.18)" stroke-dasharray="3 3" fill="none"/></svg><div class="meter"><i style="width:45%;background:#00b4ff"></i></div></div>
+    <div class="glass node" style="left:451px"><span class="led" style="background:#ff4f9a;box-shadow:0 0 10px #ff4f9a"></span><div class="n">Color</div><div class="s">tube · 11 %<br>after dynamics</div><svg width="108" height="36" style="position:absolute;left:10px;bottom:16px;background:rgba(0,0,0,.25);border-radius:6px"><path d="M0 20 C14 4 24 4 36 20 S58 36 72 20 S94 4 104 18" stroke="#ff4f9a" stroke-width="1.6" fill="none"/></svg><div class="meter"><i style="width:18%;background:#ff4f9a"></i></div></div>
+    <div class="glass node" style="left:600px"><span class="led" style="background:#00c8ff;box-shadow:0 0 10px #00c8ff"></span><div class="n">Tame</div><div class="s">resonances 24 %<br>de-ess 6.8 kHz</div><svg width="108" height="36" style="position:absolute;left:10px;bottom:16px;background:rgba(0,0,0,.25);border-radius:6px"><path d="M0 22 L40 22 C48 22 50 30 56 30 C62 30 64 22 72 22 L104 22" stroke="#00c8ff" stroke-width="1.6" fill="none"/></svg><div class="meter"><i style="width:28%;background:#00c8ff"></i></div></div>
+    <div class="glass node" style="left:749px"><span class="led" style="background:#a35cff;box-shadow:0 0 10px #a35cff"></span><div class="n">Air &amp; Width</div><div class="s">air +4.2 dB<br>double 6 % · mono &lt; 250</div><svg width="108" height="36" style="position:absolute;left:10px;bottom:16px;background:rgba(0,0,0,.25);border-radius:6px"><path d="M0 26 L50 26 C70 26 80 12 104 10" stroke="#a35cff" stroke-width="1.6" fill="none"/></svg><div class="meter"><i style="width:35%;background:#a35cff"></i></div></div>
+    <div class="glass node" style="left:898px"><span class="led" style="background:#2fe0d0;box-shadow:0 0 10px #2fe0d0"></span><div class="n">Echo</div><div class="s">1/4 · ducked<br>−26 dB</div><svg width="108" height="36" style="position:absolute;left:10px;bottom:16px;background:rgba(0,0,0,.25);border-radius:6px"><g fill="#2fe0d0"><rect x="6" y="8" width="3" height="26"/><rect x="34" y="16" width="3" height="18" opacity=".7"/><rect x="62" y="22" width="3" height="12" opacity=".5"/><rect x="90" y="27" width="3" height="7" opacity=".3"/></g></svg><div class="meter"><i style="width:12%;background:#2fe0d0"></i></div></div>
+    <div class="glass node" style="left:1047px;width:145px"><span class="led" style="background:#ff6b4f;box-shadow:0 0 10px #ff6b4f"></span><div class="n">Space</div><div class="s">hall 3.0 s · ducked<br>−26 dB</div><svg width="108" height="36" style="position:absolute;left:10px;bottom:16px;background:rgba(0,0,0,.25);border-radius:6px"><path d="M0 6 C30 10 50 24 120 32 L120 34 L0 34 Z" fill="rgba(255,107,79,.35)" stroke="#ff6b4f" stroke-width="1.2"/></svg><div class="meter"><i style="width:12%;background:#ff6b4f"></i></div></div>
   </div>
 
   <!-- the song: what changes where (learnt over the whole song) -->
   <div class="glass sec">
     <div style="display:flex;justify-content:space-between"><div class="cap">THE SONG · the chain follows each part</div><div class="cap" style="color:#b9a8ff">chorus: +1.5 dB air · more compression · wider</div></div>
     <svg width="1166" height="76" style="margin-top:10px">
-      <defs><linearGradient id="wf" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#8d6bff" stop-opacity=".75"/><stop offset="1" stop-color="#4f7bff" stop-opacity=".15"/></linearGradient></defs>
-      <rect x="0" y="0" width="300" height="76" rx="8" fill="rgba(79,123,255,.07)"/><text x="10" y="16" fill="#8f8fb2" font-size="10" letter-spacing="2">VERSE</text>
-      <rect x="304" y="0" width="250" height="76" rx="8" fill="rgba(141,107,255,.16)" stroke="rgba(141,107,255,.6)"/><text x="314" y="16" fill="#cbbcff" font-size="10" letter-spacing="2">CHORUS</text>
-      <rect x="558" y="0" width="300" height="76" rx="8" fill="rgba(79,123,255,.07)"/><text x="568" y="16" fill="#8f8fb2" font-size="10" letter-spacing="2">VERSE</text>
-      <rect x="862" y="0" width="304" height="76" rx="8" fill="rgba(141,107,255,.16)" stroke="rgba(141,107,255,.6)"/><text x="872" y="16" fill="#cbbcff" font-size="10" letter-spacing="2">CHORUS</text>
+      <defs><linearGradient id="wf" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#3d7bff" stop-opacity=".75"/><stop offset="1" stop-color="#00b4ff" stop-opacity=".15"/></linearGradient></defs>
+      <rect x="0" y="0" width="300" height="76" rx="8" fill="rgba(0,180,255,.07)"/><text x="10" y="16" fill="#8f8fb2" font-size="10" letter-spacing="2">VERSE</text>
+      <rect x="304" y="0" width="250" height="76" rx="8" fill="rgba(61,123,255,.16)" stroke="rgba(61,123,255,.6)"/><text x="314" y="16" fill="#cbbcff" font-size="10" letter-spacing="2">CHORUS</text>
+      <rect x="558" y="0" width="300" height="76" rx="8" fill="rgba(0,180,255,.07)"/><text x="568" y="16" fill="#8f8fb2" font-size="10" letter-spacing="2">VERSE</text>
+      <rect x="862" y="0" width="304" height="76" rx="8" fill="rgba(61,123,255,.16)" stroke="rgba(61,123,255,.6)"/><text x="872" y="16" fill="#cbbcff" font-size="10" letter-spacing="2">CHORUS</text>
       <path d="M0 50 Q 20 30 40 48 T 80 46 T 120 52 T 160 40 T 200 50 T 240 44 T 300 50 Q 330 22 360 44 T 420 30 T 480 46 T 554 34 Q 580 50 610 46 T 680 52 T 740 42 T 800 50 T 858 46 Q 890 24 920 42 T 990 30 T 1060 44 T 1166 36" stroke="url(#wf)" stroke-width="2" fill="none"/>
       <circle cx="420" cy="30" r="4" fill="#fff"/><line x1="420" y1="0" x2="420" y2="76" stroke="rgba(255,255,255,.5)"/>
     </svg>
@@ -90,10 +82,10 @@ body{margin:0;background:#07070c;font-family:Inter,-apple-system,Helvetica,Arial
       <g stroke="rgba(170,160,255,.08)"><line x1="0" y1="95" x2="754" y2="95"/><line x1="94" y1="0" x2="94" y2="190"/><line x1="232" y1="0" x2="232" y2="190"/><line x1="370" y1="0" x2="370" y2="190"/><line x1="508" y1="0" x2="508" y2="190"/><line x1="646" y1="0" x2="646" y2="190"/></g>
       <g fill="#6c6b90" font-size="10"><text x="96" y="186">100</text><text x="234" y="186">500</text><text x="372" y="186">1k</text><text x="510" y="186">5k</text><text x="648" y="186">10k</text><text x="4" y="12">+12</text><text x="4" y="182">−12</text></g>
       <path d="M0 190 L 70 190 C 90 120, 100 110, 130 108 S 220 120, 260 114 S 360 80, 420 84 S 560 70, 620 76 S 720 92, 754 100" stroke="rgba(255,255,255,.28)" stroke-width="1.4" fill="none" stroke-dasharray="4 4"/>
-      <path d="M0 190 L 60 190 C 80 118, 100 102, 140 100 S 230 110, 270 106 S 380 72, 440 70 S 580 56, 640 62 S 720 80, 754 88" stroke="#8d6bff" stroke-width="2.4" fill="none"/>
-      <path d="M0 190 L 60 190 C 80 118, 100 102, 140 100 S 230 110, 270 106 S 380 72, 440 70 S 580 56, 640 62 S 720 80, 754 88 L 754 190 Z" fill="rgba(141,107,255,.10)"/>
-      <path d="M0 190 L 66 190 C 86 112, 96 96, 130 92 S 220 96, 262 94 S 370 64, 430 60 S 570 48, 630 54 S 720 70, 754 78" stroke="#4f7bff" stroke-width="1.4" fill="none" opacity=".8"/>
-      <g font-size="10.5"><text x="560" y="40" fill="#8d6bff">result</text><text x="620" y="40" fill="#4f7bff">target</text><text x="676" y="40" fill="#9b9ac0">your voice</text></g>
+      <path d="M0 190 L 60 190 C 80 118, 100 102, 140 100 S 230 110, 270 106 S 380 72, 440 70 S 580 56, 640 62 S 720 80, 754 88" stroke="#3d7bff" stroke-width="2.4" fill="none"/>
+      <path d="M0 190 L 60 190 C 80 118, 100 102, 140 100 S 230 110, 270 106 S 380 72, 440 70 S 580 56, 640 62 S 720 80, 754 88 L 754 190 Z" fill="rgba(61,123,255,.10)"/>
+      <path d="M0 190 L 66 190 C 86 112, 96 96, 130 92 S 220 96, 262 94 S 370 64, 430 60 S 570 48, 630 54 S 720 70, 754 78" stroke="#00b4ff" stroke-width="1.4" fill="none" opacity=".8"/>
+      <g font-size="10.5"><text x="560" y="40" fill="#3d7bff">result</text><text x="620" y="40" fill="#00b4ff">target</text><text x="676" y="40" fill="#9b9ac0">your voice</text></g>
     </svg>
   </div>
 
@@ -111,7 +103,7 @@ body{margin:0;background:#07070c;font-family:Inter,-apple-system,Helvetica,Arial
 
   <div class="bottom">
     <div class="glass knob" style="flex:1.2">
-      <svg width="58" height="58"><circle cx="29" cy="29" r="23" stroke="rgba(255,255,255,.08)" stroke-width="5" fill="none"/><path d="M12.7 45.3 A 23 23 0 1 1 52 29" stroke="url(#ln)" stroke-width="5" fill="none" stroke-linecap="round"/></svg>
+      <svg width="58" height="58"><circle cx="29" cy="29" r="23" stroke="rgba(255,255,255,.08)" stroke-width="5" fill="none"/><path d="M12.7 45.3 A 23 23 0 1 1 52 29" stroke="#3d7bff" stroke-width="5" fill="none" stroke-linecap="round"/></svg>
       <div><div class="cap">INTENSITY</div><div class="kv">50 %</div></div>
     </div>
     <div class="glass knob" style="flex:1"><div><div class="cap">TUNE</div><div class="kv">Natural · C minor</div></div></div>
