@@ -110,3 +110,23 @@ TEST_CASE ("Max Voice: Match EQ needs to hear some voice", "[maxvoice]")
     std::vector<float> quiet (48000 * 2, 1e-5f); m.learnFeed (quiet.data(), (int) quiet.size());
     CHECK_FALSE (m.learnStop()); CHECK_FALSE (m.learnt());
 }
+
+TEST_CASE ("Max Voice: a reference vocal becomes the target", "[maxvoice]")
+{
+    VoiceMatchEq m; m.prepare (48000.0);
+    // the voice has a resonance at 700 Hz; the reference has none: the bell must cut more than with the measured target
+    m.learnStart(); auto v = shapedNoise (700.0, 48000 * 6); m.learnFeed (v.data(), (int) v.size()); REQUIRE (m.learnStop());
+    const double withTarget = m.band (1).db;
+    m.learnStart (VoiceMatchEq::Learn::reference); auto r = shapedNoise (8000.0, 48000 * 6); m.learnFeed (r.data(), (int) r.size());
+    REQUIRE (m.learnStop()); REQUIRE (m.hasReference());
+    CHECK (m.band (1).hz > 500); CHECK (m.band (1).hz < 1000);
+    CHECK (m.band (1).db < -2.0);
+    CHECK (m.band (1).db != Catch::Approx (withTarget));
+    // the voice learnt again on the reference itself: nothing (or nearly nothing) left to correct
+    m.learnStart(); m.learnFeed (r.data(), (int) r.size()); REQUIRE (m.learnStop());
+    for (int i = 0; i < 3; ++i) CHECK (std::abs (m.band (i).db) < 1.5);
+    // and the restore path gives the same bands
+    VoiceMatchEq m2; m2.prepare (48000.0); m2.setReferenceSpectrum (m.referenceDb()); m2.setVoiceSpectrum (m.voiceDb());
+    for (int i = 0; i < 3; ++i) CHECK (m2.band (i).db == Catch::Approx (m.band (i).db).margin (1e-6));
+    m.clearReference(); CHECK_FALSE (m.hasReference());
+}

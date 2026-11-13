@@ -26,26 +26,39 @@ namespace maxdsp
         struct Band { double hz = 0, db = 0, q = 0.707; };
         void prepare (double sampleRate);
         void reset();
-        void learnStart();
+        // what is being learnt: the voice to treat, or a reference vocal (an isolated / acapella vocal of a finished
+        // song: the target becomes its spectrum instead of the measured one)
+        enum class Learn { voice, reference };
+        void learnStart (Learn what = Learn::voice);
         void learnFeed (const float* mono, int n);
         bool learnStop();                       // false: too little voice heard (nothing changes)
+        void clearReference();                  // back to the measured target
         void setAmount (double pct);            // Match Amount 0..100
         void process (float* const* ch, int nc, int n);
         Band band (int i) const { return bands[i]; }   // learnt (at 100 %), for the display
         bool learnt() const { return hasLearnt; }
-        // for the tools / tests: the learnt voice spectrum on the target grid (dB re 1 kHz)
+        bool hasReference() const { return hasRef; }
+        // the spectra on the target grid (dB re 1 kHz, kGridN points kGridLo .. kGridHi), kept with the project
+        static constexpr int kGridN = 120; static constexpr double kGridLo = 60.0, kGridHi = 16000.0;
+        static double gridHz (int i);
         const std::vector<float>& voiceDb() const { return ltasDb; }
+        const std::vector<float>& referenceDb() const { return refDb; }
+        std::vector<float> targetDb() const;   // the measured target, or the reference's spectrum
+        void setVoiceSpectrum (const std::vector<float>& db);       // restore (message thread)
+        void setReferenceSpectrum (const std::vector<float>& db);
+        // the 100 % curve in dB at hz (display)
+        double curveDb (double hz) const;
     private:
         struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
                     double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };
-        void design();
+        void design(); void computeBands(); std::vector<float> spectrumNow() const;
         double sr = 48000.0, amount = 70.0;
-        Band bands[3]; bool hasLearnt = false;
+        Band bands[3]; bool hasLearnt = false, hasRef = false; Learn mode = Learn::voice;
         Bq live[3], pending[3]; std::atomic<bool> fresh { false };
         // learning
         static constexpr int N = 4096;
         std::vector<float> fifo, win; std::vector<std::complex<double>> buf; std::vector<double> pow; int fill = 0, frames = 0;
-        std::vector<float> ltasDb;
+        std::vector<float> ltasDb, refDb;
     };
 
     class MaxVoice
@@ -67,10 +80,11 @@ namespace maxdsp
         void setDynamicsOn (bool on) { dynOn = on; }
         // the fit tools: dynamics with other parameters (the Intensity scaling is applied on top)
         // Match EQ: learn while the voice plays (Listen), then the bands follow the target; Match Amount 0..100
-        void learnStart() { match.learnStart(); learning = true; }
+        void learnStart (VoiceMatchEq::Learn what = VoiceMatchEq::Learn::voice) { match.learnStart (what); learning = true; }
         bool learnStop()  { learning = false; return match.learnStop(); }
         void setMatchAmount (double pct) { matchUser = pct; match.setAmount (pct); }
-        const VoiceMatchEq& matchEq() const { return match; }
+        VoiceMatchEq& matchEq() { return match; }
+        bool isLearning() const { return learning; }
         void setDynamics (const CompModel::Params& p) { custom = p; useCustom = true; setIntensity (intensity); }
         void process (float* const* ch, int numChannels, int numSamples);
         int latency() const;

@@ -24,20 +24,21 @@ namespace maxdsp
                 }
             }
         }
-        double gridHz (int i) { return kTargetLo * std::pow (kTargetHi / kTargetLo, (double) i / (kTargetN - 1)); }
     }
 
     void VoiceMatchEq::prepare (double sampleRate)
     {
         sr = sampleRate;
-        fifo.assign (N, 0.0f); win.resize (N); buf.resize (N); pow.assign (N / 2 + 1, 0.0); ltasDb.assign (kTargetN, 0.0f);
+        fifo.assign (N, 0.0f); win.resize (N); buf.resize (N); pow.assign (N / 2 + 1, 0.0); ltasDb.assign (kGridN, 0.0f);
         for (int i = 0; i < N; ++i) win[(size_t) i] = (float) (0.5 - 0.5 * std::cos (2 * M_PI * i / N));
         design(); reset();
     }
 
     void VoiceMatchEq::reset() { for (auto& b : live) for (int c = 0; c < 2; ++c) b.z1[c] = b.z2[c] = 0; }
 
-    void VoiceMatchEq::learnStart() { std::fill (pow.begin(), pow.end(), 0.0); fill = 0; frames = 0; }
+    double VoiceMatchEq::gridHz (int i) { return kGridLo * std::pow (kGridHi / kGridLo, (double) i / (kGridN - 1)); }
+
+    void VoiceMatchEq::learnStart (Learn what) { mode = what; std::fill (pow.begin(), pow.end(), 0.0); fill = 0; frames = 0; }
 
     void VoiceMatchEq::learnFeed (const float* x, int n)
     {
@@ -57,39 +58,97 @@ namespace maxdsp
         }
     }
 
-    bool VoiceMatchEq::learnStop()
+    std::vector<float> VoiceMatchEq::spectrumNow() const
     {
-        if (frames < 20) return false;                           // under ~1 s of voice
-        // long-term spectrum on the target grid (1/6-octave bands), dB re 1 kHz
-        const double binHz = sr / N; std::vector<double> l ((size_t) kTargetN);
-        for (int i = 0; i < kTargetN; ++i)
+        // long-term spectrum of what was heard on the grid (1/6-octave bands), dB re 1 kHz
+        const double binHz = sr / N; std::vector<float> l ((size_t) kGridN);
+        for (int i = 0; i < kGridN; ++i)
         {
             const double f = gridHz (i); int a = (int) std::floor (f * std::pow (2.0, -1.0 / 12) / binHz), b = (int) std::ceil (f * std::pow (2.0, 1.0 / 12) / binHz);
             a = std::clamp (a, 1, N / 2); b = std::clamp (b, a, N / 2); double s = 0; for (int k = a; k <= b; ++k) s += pow[(size_t) k];
-            l[(size_t) i] = 10 * std::log10 (s / (b - a + 1) + 1e-30);
+            l[(size_t) i] = (float) (10 * std::log10 (s / (b - a + 1) + 1e-30));
         }
-        auto at = [&] (const std::vector<double>& v, double hz)
+        int k1 = 0; while (k1 < kGridN - 1 && gridHz (k1 + 1) <= 1000.0) ++k1;
+        const double t = (1000.0 - gridHz (k1)) / (gridHz (k1 + 1) - gridHz (k1)), ref = l[(size_t) k1] + (l[(size_t) k1 + 1] - l[(size_t) k1]) * t;
+        for (auto& v : l) v = (float) (v - ref);
+        return l;
+    }
+
+    bool VoiceMatchEq::learnStop()
+    {
+        if (frames < 20) return false;                           // under ~1 s of voice
+        auto l = spectrumNow();
+        if (mode == Learn::reference)
         {
-            const double p = std::log (hz / kTargetLo) / std::log (kTargetHi / kTargetLo) * (kTargetN - 1);
-            const int i = std::clamp ((int) p, 0, kTargetN - 2); const double t = std::clamp (p - i, 0.0, 1.0);
-            return v[(size_t) i] + (v[(size_t) i + 1] - v[(size_t) i]) * t;
-        };
-        const double ref = at (l, 1000.0);
-        std::vector<double> dif ((size_t) kTargetN);
-        for (int i = 0; i < kTargetN; ++i) { l[(size_t) i] -= ref; ltasDb[(size_t) i] = (float) l[(size_t) i]; dif[(size_t) i] = kTarget[i] - l[(size_t) i]; }
+            // the reference becomes the target, 1/3-octave smoothed like the measured one
+            std::vector<float> s ((size_t) kGridN);
+            for (int i = 0; i < kGridN; ++i)
+            {
+                double sw = 0, sv = 0; const double li = std::log2 (gridHz (i));
+                for (int j = 0; j < kGridN; ++j) { const double d = (std::log2 (gridHz (j)) - li) / (1.0 / 3 / 2.355), w = std::exp (-0.5 * d * d); sw += w; sv += w * l[(size_t) j]; }
+                s[(size_t) i] = (float) (sv / sw);
+            }
+            refDb = s; hasRef = true;
+        }
+        else ltasDb = l, hasLearnt = true;
+        if (hasLearnt) computeBands();
+        return true;
+    }
+
+    void VoiceMatchEq::clearReference() { hasRef = false; refDb.clear(); if (hasLearnt) computeBands(); }
+    void VoiceMatchEq::setVoiceSpectrum (const std::vector<float>& db)
+    { if ((int) db.size() != kGridN) return; ltasDb = db; hasLearnt = true; computeBands(); }
+    void VoiceMatchEq::setReferenceSpectrum (const std::vector<float>& db)
+    { if ((int) db.size() != kGridN) return; refDb = db; hasRef = true; if (hasLearnt) computeBands(); }
+
+    std::vector<float> VoiceMatchEq::targetDb() const
+    {
+        if (hasRef) return refDb;
+        return std::vector<float> (kTarget, kTarget + kTargetN);
+    }
+
+    void VoiceMatchEq::computeBands()
+    {
+        const auto T = targetDb();
+        std::vector<double> dif ((size_t) kGridN);
+        for (int i = 0; i < kGridN; ++i) dif[(size_t) i] = T[(size_t) i] - ltasDb[(size_t) i];
         auto meanAround = [&] (double hz)
         {
             double s = 0; int c = 0;
-            for (int i = 0; i < kTargetN; ++i) { const double f = gridHz (i); if (f > hz / std::sqrt (2.0) && f < hz * std::sqrt (2.0)) { s += dif[(size_t) i]; ++c; } }
+            for (int i = 0; i < kGridN; ++i) { const double f = gridHz (i); if (f > hz / std::sqrt (2.0) && f < hz * std::sqrt (2.0)) { s += dif[(size_t) i]; ++c; } }
             return c ? s / c : 0.0;
         };
         double bestHz = 500, best = -1e9;
-        for (int i = 0; i < kTargetN; ++i) { const double f = gridHz (i); if (f >= 250 && f <= 1600 && -dif[(size_t) i] > best) { best = -dif[(size_t) i]; bestHz = f; } }
-        bands[0] = { 300.0,  std::clamp (kMatchScale[0] * meanAround (300.0),  -9.0, 9.0), 0.707 };
-        bands[1] = { bestHz, std::clamp (kMatchScale[1] * meanAround (bestHz), -9.0, 9.0), 0.9 };
-        bands[2] = { 9400.0, std::clamp (kMatchScale[2] * meanAround (9400.0), -9.0, 9.0), 0.707 };
-        hasLearnt = true; design();
-        return true;
+        for (int i = 0; i < kGridN; ++i) { const double f = gridHz (i); if (f >= 250 && f <= 1600 && -dif[(size_t) i] > best) { best = -dif[(size_t) i]; bestHz = f; } }
+        // the measured target: the scales fitted on the reference's renders; a reference vocal: matched in full (ours)
+        const double sc[3] = { hasRef ? 1.0 : kMatchScale[0], hasRef ? 1.0 : kMatchScale[1], hasRef ? 1.0 : kMatchScale[2] };
+        bands[0] = { 300.0,  std::clamp (sc[0] * meanAround (300.0),  -9.0, 9.0), 0.707 };
+        bands[1] = { bestHz, std::clamp (sc[1] * meanAround (bestHz), -9.0, 9.0), 0.9 };
+        bands[2] = { 9400.0, std::clamp (sc[2] * meanAround (9400.0), -9.0, 9.0), 0.707 };
+        design();
+    }
+
+    double VoiceMatchEq::curveDb (double hz) const
+    {
+        if (! hasLearnt) return 0.0;
+        // RBJ magnitudes at hz of the three bands at 100 %
+        double tot = 0;
+        for (int t = 0; t < 3; ++t)
+        {
+            const Band& b = bands[t]; const double A = std::pow (10.0, b.db / 40.0), w0 = 2 * M_PI * std::min (b.hz, sr * 0.45) / sr, c = std::cos (w0), al = std::sin (w0) / (2 * b.q);
+            double b0, b1, b2, a0, a1, a2;
+            if (t == 1) { b0 = 1 + al * A; b1 = -2 * c; b2 = 1 - al * A; a0 = 1 + al / A; a1 = -2 * c; a2 = 1 - al / A; }
+            else
+            {
+                const double s = 2 * std::sqrt (A) * al;
+                if (t == 0) { b0 = A * ((A + 1) - (A - 1) * c + s); b1 = 2 * A * ((A - 1) - (A + 1) * c); b2 = A * ((A + 1) - (A - 1) * c - s); a0 = (A + 1) + (A - 1) * c + s; a1 = -2 * ((A - 1) + (A + 1) * c); a2 = (A + 1) + (A - 1) * c - s; }
+                else        { b0 = A * ((A + 1) + (A - 1) * c + s); b1 = -2 * A * ((A - 1) + (A + 1) * c); b2 = A * ((A + 1) + (A - 1) * c - s); a0 = (A + 1) - (A - 1) * c + s; a1 = 2 * ((A - 1) - (A + 1) * c); a2 = (A + 1) - (A - 1) * c - s; }
+            }
+            const std::complex<double> z = std::polar (1.0, -2 * M_PI * hz / sr);
+            const auto num = b0 + b1 * z + b2 * z * z, den = a0 + a1 * z + a2 * z * z;
+            tot += 20 * std::log10 (std::abs (num / den) + 1e-12);
+        }
+        return tot;
     }
 
     void VoiceMatchEq::setAmount (double pct) { amount = std::clamp (pct, 0.0, 100.0); design(); }
