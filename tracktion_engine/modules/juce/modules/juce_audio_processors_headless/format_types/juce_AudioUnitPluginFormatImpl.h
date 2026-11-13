@@ -1215,6 +1215,18 @@ public:
     //==============================================================================
     // AudioProcessor methods:
 
+    // Max Studio (2026-11-13): a render tells the plug-in it is offline (faster than real time), as for VST3
+    void setNonRealtime (bool isNonRealtimeNow) noexcept override
+    {
+        AudioProcessor::setNonRealtime (isNonRealtimeNow);
+
+        if (audioUnit != nullptr)
+        {
+            UInt32 offline = isNonRealtimeNow ? 1 : 0;
+            AudioUnitSetProperty (audioUnit, kAudioUnitProperty_OfflineRender, kAudioUnitScope_Global, 0, &offline, sizeof (offline));
+        }
+    }
+
     void prepareToPlay (double newSampleRate, int estimatedSamplesPerBlock) override
     {
         if (audioUnit != nullptr)

@@ -225,6 +225,7 @@ private:
 
     double lastSampleRate = 0.0;
     int lastBlockSizeSamples = 0;
+    bool lastNonRealtime = false;   // (Max Studio) the offline / real-time mode it was last prepared in
 
     juce::MidiBuffer midiBuffer;
     // Max Studio: a mono-only effect on a stereo channel runs as dual mono (a second instance for the right side,

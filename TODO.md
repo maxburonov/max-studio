@@ -792,3 +792,8 @@
   O'lchandi: VC bounce (22:14) manba (glued2) bilan butun qo'shiqda ±1 ms - bounce kechiktirmaydi. Klip "vc" = /Volumes/T9/RENDERZ/vc.wav (start 4.615, offset 0.056, Signalsmith rejimi) - fayl hali ulanmagan, o'lchanmadi.
   Log (0.1.24): LATENCY tekshiruvi ishlayapti (Xpitch 0 -> 5453 tuzatildi); REV avtobusda Fusion Field 4 + Pro-Q 3 (576 namuna) va -3 trekda STALE (0 ishlatilgan) - tekshirish kerak.
   ara.log 22:11:55: VC ASOSIY ning 5 bo'lagi contentHasChanged/internalUpdateContent tsiklida (cheksiz takror) - tuzatish kerak.
+
+- 2026-11-13 22:44 user: "43 sekunddan keyin xrip va kechikish - 22:22 dagi mp3. DAW da kechikish yo'q umuman". 1-chorus 41.1 s da boshlanadi = Instinct / Auto-Tune EFX+ treklari.
+  Sabab (kod): render plaginlarni offline qiladi (setNonRealtime), lekin bir xil chastota / blok (256) da ExternalPlugin ularni qayta prepare qilmasdi, JUCE VST3 ham erta qaytardi
+  -> plagin real-time rejimida, real vaqtdan tez render qilinardi (fon ishli plaginlar orqada qoladi: xrip + kechikish). AU host offline xususiyatini umuman bermasdi.
+  Tuzatildi (0.1.25): rejim o'zgarsa qayta prepare; VST3 kOffline; AU kAudioUnitProperty_OfflineRender. Mac'da render qilib tekshirish kerak.

@@ -1836,3 +1836,11 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - So render / bounce / glue add no delay (measured). The delay heard is either in the vocal content (earlier edits) or playback-only.
 - perf.log 0.1.24: all plug-in latencies at play start match the plug-ins (except Fusion Field 4, off). Instinct is reset after every
   Stop (VST3 reset -> setActive -> latencyAt); JUCE's reset() did not re-read latency -> now it does (syntax clean). Not on T9 yet.
+
+### 2026-11-13 23:05 - render: crackle + delay after 43 s (DAW fine) -> plug-ins never told they are offline (0.1.25)
+- NodeRenderContext sets setNonRealtime(true) then prepares; ExternalPlugin::initialise re-prepared only on rate / block change and the
+  render uses the device block (256) -> no prepare; JUCE VST3 prepareToPlay also returned early -> processMode stayed kRealtime while
+  rendered faster than real time. AU host never set kAudioUnitProperty_OfflineRender.
+- Fix: ExternalPlugin tracks lastNonRealtime and re-prepares on a change; VST3 early-return also checks the mode; AU setNonRealtime override.
+- Measured before: vc.wav / bounce / glue all within ±1-3 ms of the source (so the vocal file is right); mp3 crackle count per second not
+  conclusive (transients). Syntax: juce headless unit, plugins, playback, model_1, Main clean; AU .mm not checkable on Linux (Mac only).

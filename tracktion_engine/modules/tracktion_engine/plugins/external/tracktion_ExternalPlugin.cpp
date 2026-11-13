@@ -1226,13 +1226,18 @@ void ExternalPlugin::initialise (const PluginInitialisationInfo& info)
             pi->prepareToPlay (info.sampleRate, info.blockSizeSamples);
             isInstancePrepared = true;
         }
-        else if (info.sampleRate != lastSampleRate || info.blockSizeSamples != lastBlockSizeSamples)
+        else if (info.sampleRate != lastSampleRate || info.blockSizeSamples != lastBlockSizeSamples
+                  || pi->isNonRealtime() != lastNonRealtime)
         {
+            // Max Studio (2026-11-13): also when a render switched it to offline (or back): at the same rate and block
+            // size it was never prepared again, so the plug-in kept running in real-time mode while rendered faster
+            // than real time - plug-ins with background work (Instinct, Auto-Tune) crackled and came out late
             pi->prepareToPlay (info.sampleRate, info.blockSizeSamples);
         }
 
         lastSampleRate = info.sampleRate;
         lastBlockSizeSamples = info.blockSizeSamples;
+        lastNonRealtime = pi->isNonRealtime();
 
         if (dualMonoR != nullptr)
         {

@@ -2302,9 +2302,12 @@ public:
         const SpinLock::ScopedLockType processLock (processMutex);
 
         // Avoid redundantly calling things like setActive, which can be a heavy-duty call for some plugins:
+        // (Max Studio 2026-11-13: also prepared again when the offline / real-time mode changed, so a render
+        //  reaches the plug-in as kOffline)
         if (isActive
               && approximatelyEqual (getSampleRate(), newSampleRate)
-              && getBlockSize() == estimatedSamplesPerBlock)
+              && getBlockSize() == estimatedSamplesPerBlock
+              && preparedNonRealtime == isNonRealtime())
             return;
 
         using namespace Vst;
@@ -2319,6 +2322,7 @@ public:
         setup.maxSamplesPerBlock    = estimatedSamplesPerBlock;
         setup.sampleRate            = newSampleRate;
         setup.processMode           = isNonRealtime() ? kOffline : kRealtime;
+        preparedNonRealtime         = isNonRealtime();
 
         warnOnFailure (processor->setupProcessing (setup));
 
@@ -3069,6 +3073,7 @@ private:
     VSTComSmartPtr<MidiEventList> midiOutputs { new MidiEventList, IncrementRef::yes };
     Vst::ProcessContext timingInfo; //< Only use this in processBlock()!
     bool isControllerInitialised = false, isActive = false, lastProcessBlockCallWasBypass = false;
+    bool preparedNonRealtime = false;   // (Max Studio) the offline / real-time mode of the last prepareToPlay
     const bool hasMidiInput  = getNumSingleDirectionBusesFor (holder->component.get(), MediaKind::event, Direction::input) > 0,
                hasMidiOutput = getNumSingleDirectionBusesFor (holder->component.get(), MediaKind::event, Direction::output) > 0;
     VST3Parameter* bypassParam = nullptr;
