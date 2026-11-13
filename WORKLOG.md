@@ -1774,3 +1774,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-13: 324 Max Voice — "juda xunuk" dan keyin 3 ta boshqa yo'nalish (A Deep blue, B Neon minimal, C Graphite hardware): design/324_directions.html/.png. Foydalanuvchi tanlaydi.
 
 - 2026-11-13 13:04: "deep blue bilan neonni ozgina aralashtir" — design/324_blue_neon.html/.png (A ko'k shisha kartalar + B neon chiziq/katta raqam).
+
+- 2026-11-13 13:06: "neon kerak emas, deep blue + deep black; Slimz tune correctorga yaqinroq" — design/324_blue_black_tune.html/.png (qora korpus, ko'k detal paneli, 12 notali g'ildirak + klaviatura, Speed/Humanize/Amount, Mode). Ularning paneli ko'chirilmagan, o'zimizcha chizilgan.
