@@ -778,3 +778,10 @@
   Qilindi: warp vaqt xatosi (o'lchangan, maxdsp/tools/warp_prime_test): Signalsmith marker/play boshida tezlik ≠1 da +45 ms (x0.8) / −36 ms (x1.25) siljirdi -> 0.5 ms ichida; blok yaxlitlash driftli (0.2 %) -> qoldiq ko'chiriladi; Soloist ovozni 6-22 ms ERTA qo'yardi -> 1.3 ms ichida.
   Loyihada o'lchandi: xorlar (VC TR/OKT/OKT 22/BEK) 29-39 marker Signalsmith bilan bounce qilingan; 125 segmentda o'rtacha 3.7 ms, eng ko'pi ±25 ms (ikki tomonga) - butun vokal kechikishi emas.
   Ochiq: mp3 da asosiy vokal o'rni ishonchli o'lchanmadi (match 0.1-0.4); plug-in latency (soothe3, Auto-Tune, Xpitch, UADx ...) render paytida o'zgarishi tekshirilishi kerak - vokal trekni plug-insiz va plug-in bilan render qilib solishtirish.
+
+- 2026-11-13 21:39 user: "baribir chorus kechikishni boshladi" (0.1.23 da, yangi build hali yo'q).
+  Topildi (kod + log): Instinct latency'ni setActive ichida sozlamalaridan hisoblaydi (perf.log: FlouwsProcessor::latencyAt < prepareToPlay < setActive);
+  JUCE VST3 host latency'ni setActive DAN OLDIN o'qirdi -> eski qiymat, Tracktion shu bilan kompensatsiya qilardi -> Instinct li treklar (+3, +12, -12 = xor qatlamlari) kech.
+  Render xabar oqimida ketgani uchun plaginning keyingi "latency o'zgardi" xabari render paytida yetib bormaydi.
+  Qilindi: JUCE VST3 setActive dan keyin latency qayta o'qiladi; ExternalPlugin::refreshLatencyFromInstance + har soniyada tekshiruv (o'zgarsa qayta quriladi, logga "LATENCY changed");
+  PLAY start da hamma plagin latency'si logga ("LATENCY ... STALE" farq bo'lsa). Mac'da tasdiqlash kerak: yangi build + perf.log.

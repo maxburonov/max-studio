@@ -713,6 +713,31 @@ bool ExternalPlugin::isInitialisingAsync() const
 
 const char* ExternalPlugin::xmlTypeName = "vst";
 
+// Max Studio (2026-11-13): @see the header
+bool ExternalPlugin::refreshLatencyFromInstance (int* samplesBefore, int* samplesAfter)
+{
+    TRACKTION_ASSERT_MESSAGE_THREAD
+    if (! isInstancePrepared || sampleRate <= 0)
+        return false;
+
+    if (auto pi = getAudioPluginInstance())
+    {
+        const int now = juce::jmax (0, pi->getLatencySamples());
+
+        if (now == latencySamples)
+            return false;
+
+        if (samplesBefore != nullptr) *samplesBefore = latencySamples;
+        if (samplesAfter != nullptr)  *samplesAfter = now;
+        latencySamples = now;
+        latencySeconds = now / sampleRate;
+        edit.restartPlayback();
+        return true;
+    }
+
+    return false;
+}
+
 void ExternalPlugin::initialiseFully()
 {
     if (! std::exchange (fullyInitialised, true))

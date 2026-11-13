@@ -1819,3 +1819,12 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   mp3 render: backing at +57.5 ms steady (render zero); the main vocal could not be located reliably (15 plug-ins on the track).
 - Linked Melodyne copies: ARADocument::sharedModifications (key source|base id), "maxAraLink" base, unlink = new random base. Syntax: timestretch,
   playback, plugins, model_1 units and Main.cpp clean.
+
+### 2026-11-13 21:55 - chorus late: plug-in latency taken before the plug-in is active
+- perf.log (0.1.23, 20:36 / 21:35): Instinct computes its latency inside setActive (FlouwsProcessor::latencyAt, per saturator type).
+  JUCE VST3PluginInstance::prepareToPlay read processor->getLatencySamples() before component->setActive(true); ExternalPlugin::initialise
+  copies that right after prepareToPlay -> PDC used the old value for every Instinct track (+3, +12, -12: the chorus layers). A later
+  kLatencyChanged arrives on the message thread (not during a render, which runs there).
+- Fix: re-read latency after setActive / setProcessing (JUCE, VST3); ExternalPlugin::refreshLatencyFromInstance (message thread, rebuilds
+  playback); PerfLog checks it every second and logs "LATENCY changed", and lists every plug-in latency at PLAY start ("STALE" when they differ).
+- Not measured on the Mac yet (hypothesis from code + logs). Syntax: plugins, model_1, playback, juce_audio_processors_headless, Main.cpp clean.

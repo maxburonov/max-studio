@@ -111,6 +111,11 @@ public:
     bool isMissing() override;
     bool isDisabled() override;
     double getLatencySeconds() override     { return latencySeconds; }
+
+    /** Max Studio (2026-11-13): the plug-in's own latency now; when it differs from the one the delay compensation
+        uses (a plug-in that changed it without telling the host, or told it before it was active), the new value
+        is taken and playback rebuilt. Message thread. Returns true when it changed. */
+    bool refreshLatencyFromInstance (int* samplesBefore = nullptr, int* samplesAfter = nullptr);
     bool noTail() override;
     double getTailLength() const override;
     void trackPropertiesChanged() override;

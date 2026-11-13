@@ -2362,6 +2362,11 @@ public:
         warnOnFailure (holder->component->setActive (true));
         warnOnFailureIfImplemented (processor->setProcessing (true));
 
+        // Max Studio (2026-11-13): the latency is only valid once the plug-in is active (VST3: after setActive);
+        // plug-ins that work it out from their settings in setActive (Instinct: FlouwsProcessor::latencyAt) gave
+        // the old value above, the host compensated the wrong amount, and their tracks played / rendered late
+        setLatencySamples (jmax (0, (int) processor->getLatencySamples()));
+
         isActive = true;
     }
 

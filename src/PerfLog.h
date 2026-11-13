@@ -314,7 +314,7 @@ namespace PerfLog
             }
         };
         AudioWatch audioWatch { callbacks };
-        int lastJobs = -1; String lastStretch;
+        int lastJobs = -1; String lastLatency, lastStretch;
 
         // the watch: notices a stop while it lasts (the main thread can't tell it about itself)
         void run() override
@@ -451,6 +451,17 @@ namespace PerfLog
             const bool playing = e->getTransport().isPlaying();
             const int xr = dev != nullptr ? dev->getXRunCount() : -1;
             audioWatch.playing = playing;
+            // (2026-11-13) a plug-in whose latency changed without the host taking it (its track would play early / late):
+            // the new value is taken and playback rebuilt
+            for (auto t : te::getAllTracks (*e))
+                for (auto p : t->pluginList)
+                    if (auto ext = dynamic_cast<te::ExternalPlugin*> (p))
+                    {
+                        int before = 0, after = 0;
+                        if (ext->refreshLatencyFromInstance (&before, &after))
+                            write ("LATENCY changed: " + ext->getName() + " [" + t->getName() + "] " + String (before) + " -> "
+                                   + String (after) + " samples, playback rebuilt");
+                    }
             {
                 // (2026-11-13) the clips the audio thread stretches in real time (warp markers / follow tempo / speed /
                 // pitch), written when it changes; and the background render jobs (stretched / reversed proxies)
@@ -502,6 +513,30 @@ namespace PerfLog
                              return st.inputDeviceName.isNotEmpty() && st.inputDeviceName != st.outputDeviceName
                                         ? ", INPUT ON ANOTHER DEVICE: " + st.inputDeviceName + " / output " + st.outputDeviceName : String();
                          }());
+                // (2026-11-13) every plug-in with a latency: what the delay compensation uses, and what the plug-in says
+                // now (they differ = that track plays early / late: "STALE"); written when it changes
+                {
+                    StringArray lat; bool stale = false;
+                    const double sr = dev != nullptr && dev->getCurrentSampleRate() > 0 ? dev->getCurrentSampleRate() : 48000.0;
+                    for (auto t : te::getAllTracks (*e))
+                        for (auto p : t->pluginList)
+                        {
+                            const int used = roundToInt (p->getLatencySeconds() * sr);
+                            int now = used;
+                            if (auto ext = dynamic_cast<te::ExternalPlugin*> (p))
+                                if (auto pi = ext->getAudioPluginInstance()) now = pi->getLatencySamples();
+                            if (used <= 0 && now <= 0) continue;
+                            String item = p->getName() + " [" + t->getName() + "] " + String (used);
+                            if (now != used) { item << " STALE (plug-in says " << now << ")"; stale = true; }
+                            lat.add (item);
+                        }
+                    const auto line = lat.joinIntoString (", ");
+                    if (line != lastLatency)
+                    {
+                        lastLatency = line;
+                        write (String (stale ? "LATENCY STALE - " : "LATENCY ") + "samples: " + (line.isEmpty() ? String ("none") : line));
+                    }
+                }
                 lastXruns = xr;
                 playStart = Time::getMillisecondCounterHiRes();
             }
