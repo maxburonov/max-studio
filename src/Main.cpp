@@ -9745,7 +9745,10 @@ public:
             std::unique_ptr<AudioFormatWriter> wr (os != nullptr ? wav.createWriterFor (os.get(), r->sampleRate, (unsigned) all.getNumChannels(), 24, {}, 0) : nullptr);
             if (wr == nullptr) { setStatus ("Match to Reference: could not write " + out.getFullPathName()); return; }
             os.release();
-            wr->writeFromAudioSampleBuffer (all, 0, all.getNumSamples());
+            // (2026-11-14, review D6) the result is checked: a write cut short (full disk) was moved over the good file
+            const bool written = wr->writeFromAudioSampleBuffer (all, 0, all.getNumSamples()) && wr->flush();
+            wr.reset();
+            if (! written) { out.deleteFile(); setStatus ("Match to Reference: could not write " + out.getFullPathName() + " (is the disk full?) - nothing was changed"); return; }
         }
         auto& um = w->edit.getUndoManager();
         um.beginNewTransaction ("Match to Reference");
@@ -9753,6 +9756,8 @@ public:
         {
             // the new sound over the old file, then the engine re-reads it
             project.engine.getAudioFileManager().releaseFile (te::AudioFile (project.engine, liveFile));
+            // the sound it replaces is kept next to it (one step back, review D6: it was overwritten with no way back)
+            liveFile.copyFileTo (liveFile.getSiblingFile (liveFile.getFileNameWithoutExtension() + " (previous).wav"));
             if (! out.moveFileTo (liveFile)) { setStatus ("Match to Reference: could not update " + liveFile.getFileName()); return; }
             project.engine.getAudioFileManager().forceFileUpdate (te::AudioFile (project.engine, liveFile));
             w->sourceMediaChanged();

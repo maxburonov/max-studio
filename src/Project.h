@@ -1123,6 +1123,12 @@ private:
                         for (auto* p : t->pluginList)
                             if (auto r = dynamic_cast<te::AuxReturnPlugin*> (p); r != nullptr && buses.count (r->busNumber.get()) > 0) { awake.insert (t); grew = true; break; }
                     }
+                    // (2026-11-14, review W4) a track whose output goes into another audio track keeps that one awake too
+                    // (a bus fed by direct outputs went silent: it had no clips, input or return of its own)
+                    std::vector<te::AudioTrack*> outs;
+                    for (auto* t : awake)
+                        if (auto* dst = t->getOutput().getDestinationTrack(); dst != nullptr && awake.count (dst) == 0) outs.push_back (dst);
+                    for (auto* d : outs) { awake.insert (d); grew = true; }
                 }
             }
             const bool stopped = ! edit.getTransport().isPlaying() && ! edit.getTransport().isRecording();
