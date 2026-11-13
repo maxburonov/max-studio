@@ -72,6 +72,7 @@ namespace Cmd
         copyTime, pasteTime, duplicateTime,                  // (309) Edit > Copy / Paste / Duplicate Time (every track)
         mixerWindow,                                         // (309) Window > Mixer in Its Own Window
         mouseActions,                                        // (307) Options > Mouse Actions
+        clipTrackUp, clipTrackDown,                          // (user 2026-11-13) Ctrl+Opt+Cmd + Up / Down: clips to the track above / below
         lastCmd
     };
 }
@@ -11187,6 +11188,8 @@ public:
             case Cmd::prevClip:       info.setInfo ("Select Previous Clip", "The clip before the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::leftKey, 0); break;
             case Cmd::extendLeft:     info.setInfo ("Extend Selection Left", "Shift + Left: the selection grows to the clip before (or shrinks back), as in the Finder", "Edit", 0); info.addDefaultKeypress (KeyPress::leftKey, sh); break;
             case Cmd::extendRight:    info.setInfo ("Extend Selection Right", "Shift + Right: the selection grows to the clip after (or shrinks back), as in the Finder", "Edit", 0); info.addDefaultKeypress (KeyPress::rightKey, sh); break;
+            case Cmd::clipTrackUp:    info.setInfo ("Move Clips to Track Above", "The selected clips go to the track above, at the same time (Ctrl + Option + Cmd + Up)", "Item", 0); info.addDefaultKeypress (KeyPress::upKey, cmdK | alt | ModifierKeys::ctrlModifier); break;
+            case Cmd::clipTrackDown:  info.setInfo ("Move Clips to Track Below", "The selected clips go to the track below, at the same time (Ctrl + Option + Cmd + Down)", "Item", 0); info.addDefaultKeypress (KeyPress::downKey, cmdK | alt | ModifierKeys::ctrlModifier); break;
             case Cmd::extendUp:       info.setInfo ("Extend Selection Up", "Shift + Up: clips - to the track above; tracks - the track above joins (or leaves), as in the Finder", "Edit", 0); info.addDefaultKeypress (KeyPress::upKey, sh); break;
             case Cmd::extendDown:     info.setInfo ("Extend Selection Down", "Shift + Down: clips - to the track below; tracks - the track below joins (or leaves), as in the Finder", "Edit", 0); info.addDefaultKeypress (KeyPress::downKey, sh); break;
             case Cmd::nextClip:       info.setInfo ("Select Next Clip", "The clip after the selected one on its track", "Edit", 0); info.addDefaultKeypress (KeyPress::rightKey, 0); break;
@@ -11577,6 +11580,27 @@ public:
                 break;
             }
             case Cmd::prevTrack: case Cmd::nextTrack:
+            case Cmd::clipTrackUp: case Cmd::clipTrackDown:
+            {
+                const int dir = info.commandID == Cmd::clipTrackDown ? 1 : -1;
+                Array<te::Clip::Ptr> cl; for (auto c : selClips) cl.add (c);
+                if (cl.isEmpty()) { setStatus ("Select clips first"); break; }
+                // all or nothing: every clip needs an audio track in that direction
+                {
+                    auto all = te::getAllTracks (e);
+                    for (auto& c : cl)
+                    {
+                        auto* to = arrange.landingTrack (c->getTrack(), dir);
+                        const int a = all.indexOf (c->getTrack()), b = to != nullptr ? all.indexOf (to) : -1;
+                        if (to == nullptr || b < 0 || (dir < 0 ? b >= a : b <= a)) { setStatus (dir < 0 ? "No track above" : "No track below"); return true; }
+                    }
+                }
+                e.getUndoManager().beginNewTransaction (dir < 0 ? "Clips to track above" : "Clips to track below");
+                for (auto& c : cl) TrackHelpers::captureARAForCopy (*c);     // Melodyne edits travel with the clip
+                arrange.moveClipsByTracks (cl, dir);
+                if (auto first = cl.getFirst()) if (auto* t = first->getTrack()) arrange.scrollToTrack (t);
+                break;
+            }
             case Cmd::extendUp: case Cmd::extendDown:
             {
                 const int dir = info.commandID == Cmd::nextTrack || info.commandID == Cmd::extendDown ? 1 : -1;

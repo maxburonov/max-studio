@@ -5170,9 +5170,14 @@ public:
     void moveClipsByTracks (const Array<te::Clip::Ptr>& clips, int delta)
     {
         // all or nothing in one undo step with the time move (the drag already began "Move clips")
+        // (2026-11-13) a Melodyne clip's edits are archived first: if the move builds its ARA reader again, the new
+        // one restores them (a reused reader drops the archive as stale)
         for (auto& c : clips)
             if (auto* t = landingTrack (c->getTrack(), delta); t != nullptr && t != c->getTrack())
+            {
+                TrackHelpers::captureARAForCopy (*c);
                 c->moveTo (*t);
+            }
         auto& sel = project.getSelection();
         sel.deselectAll();
         for (auto& c : clips) sel.addToSelection (c.get());
