@@ -1790,6 +1790,10 @@ bool AudioClipBase::setupARA (bool dontPopupErrorMessages)
         {
             TRACKTION_LOG ("Created ARA reader!");
             araProxy = new ARAFileReader (edit, *this);
+           #ifdef T_ARA_DBG
+            T_ARA_DBG ("ARA reader created for clip '" << getName() << "' id " << itemID.toString() << " file " << getAudioFile().getFile().getFileName()
+                       << (state.hasProperty (IDs::araArchive) ? " (restoring its archive)" : " (no archive: plug-in starts it fresh)"));
+           #endif
 
             // If the clip state carries a pending ARA archive (a deleted clip brought
             // back by undo, or a clip whose ARA mode was switched off and on again),
@@ -1820,6 +1824,9 @@ bool AudioClipBase::setupARA (bool dontPopupErrorMessages)
             // of the proxy's live state - drop it so it doesn't linger in saved edits
             if (state.hasProperty (IDs::araArchive))
             {
+               #ifdef T_ARA_DBG
+                T_ARA_DBG ("ARA stale archive dropped on live clip '" << getName() << "'");
+               #endif
                 state.removeProperty (IDs::araArchive, nullptr);
                 state.removeProperty (IDs::araArchiveSourceID, nullptr);
                 state.removeProperty (IDs::araArchiveModID, nullptr);

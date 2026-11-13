@@ -311,7 +311,12 @@ namespace TrackHelpers
         bool ara = acb != nullptr && acb->isUsingARA() && acb->getARAProxy() != nullptr;
         if (ara) acb->captureARAStateToValueTree();
         auto v = c.state.createCopy();
-        if (ara) dropARAArchive (c.state);        // the original keeps playing from its live plugin state
+        if (ara)
+        {
+            T_ARA_DBG ("Max Studio copy of clip '" << c.getName() << "': archive " << v[te::IDs::araArchive].toString().length() << " chars, mod "
+                       << v[te::IDs::araArchiveModID].toString() << ", source " << v[te::IDs::araArchiveSourceID].toString().substring (0, 12));
+            dropARAArchive (c.state);        // the original keeps playing from its live plugin state
+        }
         return v;
     }
 

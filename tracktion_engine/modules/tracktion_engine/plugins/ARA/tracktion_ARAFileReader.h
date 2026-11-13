@@ -9,8 +9,24 @@
 */
 
 #ifndef T_ARA_DBG
- // #define T_ARA_DBG(x) DBG(x)
- #define T_ARA_DBG(...)
+ // [Max Studio] (user 2026-11-13: a Melodyne chorus went back to its original some time after a copy) the ARA
+ // copy / paste / restore steps are written to Logs/ara.log on the Max Studio drive (else the app-data folder),
+ // message thread only, so the next time it happens the order of events can be read
+ namespace tracktion::inline engine
+ {
+     inline void araLogLine (const juce::String& s)
+     {
+         if (! juce::MessageManager::existsAndIsCurrentThread()) return;
+         static int lines = 0;
+         if (++lines > 20000) return;
+         juce::File drive ("/Volumes/T9/Max Studio/Logs");
+         auto f = drive.isDirectory() ? drive.getChildFile ("ara.log")
+                                      : juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Max Studio").getChildFile ("ara.log");
+         if (lines == 1) f.appendText ("---- " + juce::Time::getCurrentTime().toString (true, true) + "\n");
+         f.appendText (juce::Time::getCurrentTime().toString (false, true, true, true) + "  " + s + "\n");
+     }
+ }
+ #define T_ARA_DBG(x) do { juce::String araDbgLine_; araDbgLine_ << x; tracktion::engine::araLogLine (araDbgLine_); } while (false)
 #endif
 
 namespace tracktion::inline engine {
