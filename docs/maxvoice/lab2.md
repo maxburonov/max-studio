@@ -107,3 +107,10 @@ Max Voice builds its blocks on the Max Virtual Mix Rack engines already in `maxd
 - Leveller / compressor / peak stage / gate: `CompModel`, `GateModel` with `rackdyn::params`.
 - The fit tools in `maxdsp/tools` and the Catch2 null-test pattern of `test_rackmodule.cpp`.
 Each block is fitted to the Instinct measurements above, not copied from it; Max Comp / Glow / Breath / EQ stay outside.
+
+# Max Voice DSP, stage 1 (2026-11-13) — `maxdsp/include/maxdsp/MaxVoice.h`
+input → tone FIR (measured, 4096 taps) → dynamics (`CompModel`, null-test fitted after the FIR) → output; Intensity macro table.
+Null under the reference render (default chain, Lab run 1): levels **−20.0 dB**, sweep −18 dBFS **−16.1 dB**, attrel **−8.1 dB**;
+level steps rms error **0.85 dB**. Vocal (the reference learns per voice; Match EQ / Color / Air / Width / FX not built yet):
+**−5.6 dB** (−7.6 dB level-matched); with nothing of ours +2.3 dB. Tests: `tests/test_maxvoice.cpp` (4 cases, 21 checks, pass).
+Not measured yet: Compress Amount steps (Intensity scales the slope above threshold for now); the −12 dBFS sweep (re-run).
