@@ -32,7 +32,7 @@ Some plugins listen first and set themselves (a vocal chain that analyses the vo
 **Learns: new instance per file** (on the *Voice + mix* card) every material file goes through its **own new instance**
 (nothing learnt from the files before), is played **once to let it listen**, and then rendered. Next to the renders, in
 `learn\`: the listening pass itself (`<file>.wav`), every parameter after listening (`<file> params.txt`, the ones the
-plugin moved by itself marked `*` and listed at the end) and the plugin's state (`<file> state.bin`). Use it with
+plugin moved by itself marked `*` and listed at the end) the plugin's state (`<file> state.bin`) and, with *Plugin panel* on, a picture of its panel after listening (`<file> panel.png`: the chain it set up). Use it with
 **Mix control: As the plugin has it**, and material that starts with the singing (no long silence at the start: only the
 first 30 s are used).
 

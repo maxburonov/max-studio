@@ -1519,6 +1519,12 @@ inline int measure (const File& jobFile)
                     MemoryBlock st; fresh->getStateInformation (st);
                     ldir.getChildFile (g.file.upToLastOccurrenceOf (".", false, false) + " state.bin").replaceWithData (st.getData(), st.getSize());
                 }
+                // (1.7.1) its panel after listening: the chain it set up (before, it only waits for the audio)
+                if (c.panel)
+                {
+                    PanelShooter ps (*fresh);
+                    if (ps.ok()) ps.shoot (ldir.getChildFile (g.file.upToLastOccurrenceOf (".", false, false) + " panel.png"));
+                }
                 units += g.seconds + g.tail + 2.0;
                 // played again as it is now (no reset: what it learnt stays)
                 runner.silence (*fresh, 1.0);
