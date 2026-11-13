@@ -747,3 +747,8 @@
 - 2026-11-13 13:12-13:14: "hamma blok Tune oynasidek sifatli; waveform, peak, analizatorlar tabiiy, zamonaviy" — design/324_mod_{tone,dyn,color,tame,air,space}.html/.png, 324_modules_sheet.png, 324_modules.mp4. Vizuallar haqiqiy vokaldan (vocal.wav / reference.wav: o'rtacha spektr, STFT kadrlar, min/max waveform, opto GR hisobi, Haas stereo nuqtalar, tanh garmonikalar) — 324_mod_data.js, 324_mod.js.
 
 - 2026-11-13 13:23: "Instinctdan ham chiroyli ko'rinishlarni ozgina ol" — Lab 2 panel.png lardan g'oyalar (nusxa emas): nuqtali aylanuvchi shar + gradient yoy (Match), raqamlangan rangli EQ nuqtalari + nishon halqasi, egri ostida yumshoq to'ldirish, Smooth slayder (gentle/exact), pastki holat qatori (Analysis, Listen again, Input/Output/Mix), mayda grain. 324_mod_*.png/.html, 324_modules.mp4.
+
+- 2026-11-13 13:45: "Boshla. Dizaynni mukammallashtir, Slimz tune chiroyli, qolgan bloklar ham, animatsiyalar juda silliq":
+  - Lab 2 tahlili: docs/maxvoice/lab2.md (Intensity makro jadvali o'lchandi, render darajasi/dinamika/oktava farqlari).
+  - Tune qayta: egilgan pichoqli 12 nota g'ildiragi, markazda suyuqlik (Amount), yaltiroq 3D klaviatura (kuylangan nota bosiladi), haqiqiy pitch izi (sung vs corrected).
+  - Barcha bloklar: analizator kadrlar orasida interpolatsiya + dt asosida silliqlash, Dynamics/Space waveform siljiydi, GR metr, Air izli stereo bulut, Space reverb halqalari. 60 fps video deterministik yozildi (324_src/rec.js).
