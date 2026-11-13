@@ -1193,6 +1193,8 @@ public:
         // 0 = automatic: at most 4 (2026-11-13: all 10 cores of an M4, the efficiency cores too, left the audio thread
         // waiting for workers at 2-3 % load; a few fast cores keep up and wake in time)
         auto n = Settings::get().getIntValue ("perf.cpus", 0);
+        // (the audioperf test: AUDIOPERF_CPUS=N sets it for that run only, nothing saved)
+        if (auto e = SystemStats::getEnvironmentVariable ("AUDIOPERF_CPUS", {}); e.isNotEmpty()) n = e.getIntValue();
         const int full = n > 0 ? jlimit (1, SystemStats::getNumCpus(), n) : jlimit (1, 4, SystemStats::getNumCpus());
         return stoppedLight.load() ? jmin (full, 2) : full;
     }

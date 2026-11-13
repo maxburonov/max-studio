@@ -24,7 +24,8 @@ public:
     {
         // (2026-11-13 logs: 395 dropped buffers at 2-3 % load, the audio thread waiting for the graph's worker threads)
         // the worker threads join the audio device's workgroup, so macOS schedules them like the audio thread
-        te::EditPlaybackContext::enableAudioWorkgroup (true);
+        // (AUDIOPERF_WORKGROUP=0 in the audioperf test: off, to measure what it costs or saves)
+        te::EditPlaybackContext::enableAudioWorkgroup (SystemStats::getEnvironmentVariable ("AUDIOPERF_WORKGROUP", "1") != "0");
         selectionForward.to = &selectionChanged;
         StartupLog::stage ("  engine made (audio device, plugin list, controllers)");
         engine.getPluginManager().createBuiltInType<MonitorPlugin>();

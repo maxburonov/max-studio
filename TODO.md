@@ -825,3 +825,5 @@
   Clean unused audio: ro'yxat + tasdiq -> Savatga (Trash). 23:48 user: "Keyin davom etamiz" - kutilmoqda (qaysi yo'l: 1, 2 yoki ikkalasi).
 - 2026-11-14 00:05 user "tayyor" (audioperf, 0.1.30): to'xtagan holat 1.9 % (Reaper 2.5 %) - Reaper'dan yengil. Ijro qatori yaroqsiz: transport boshlanmagan
   (oqimlar 2, plaginlar dam olgan, perf.log da PLAY start yo'q). 0.1.31: test ijro haqiqatan boshlanishini kutadi va logga yozadi. Ijro testini takrorlash kerak (2 marta).
+- 2026-11-14 00:15-00:18: audioperf Apollo (4 oqim): ijro 22.2 % / 19.3 % (11-noy 13 %, Reaper 9.6 %) - qurilma sabab emas. "All (10)" testga yetmadi (sozlama diskka yozilmagan bo'lishi mumkin).
+  0.1.32: "Run audioperf matrix.command" - 4 yugurish (oqim 4/10 x workgroup on/off), AUDIOPERF_CPUS / AUDIOPERF_WORKGROUP faqat test uchun.
