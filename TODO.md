@@ -802,3 +802,7 @@
   (plaginlar shu yerda prepare bo'ladi), offline belgisi esa keyin (NodeRenderContext) qo'yilardi. 0.1.26: offline grafik qurilishidan OLDIN qo'yiladi,
   ishlatilmaganlari darhol real-time ga qaytadi. Unlink Melodyne: "linked" endi boshqa klip bilan bir xil id bo'lsa. Ochiq: render ichida flush (reset)
   dan keyin latency o'zgarsa grafik eski qiymatda qoladi - tekshiruv/log qo'shish; warp_prime_test Soloist old/new ni ko'rsata olmaydi (o'zgarish stretcher ichida).
+
+- 2026-11-13 23:03 user: "DAW dan chiqquncha screenshot olyapti (proyekt rasmi uchun) - ish mobaynida yoki fonda qilsin"; "setkalar ham xiralashtirilmadi".
+  Qilindi (0.1.27): chiqishda (Save changes? -> Save) rasm olinmaydi, ish paytida olingani ishlatiladi (o'z saqlashlaringiz + har backup, hech narsa chalinmayotganda,
+  sichqoncha bosilmagan paytda); klip ustidagi setka 0.30/0.24/0.13/0.07 -> 0.18/0.14/0.08/0.04.

@@ -18,6 +18,7 @@ public:
     static inline const Identifier previewID { "MAXPREVIEW" };
     struct Preview { NamedValueSet info; Image picture; };   // (user 2026-11-12 23:49) + a small picture of the tracks for the Startup window
     std::function<Image()> snapshotForPreview;               // set by the main window: the tracks, the whole song (no Quick Look, no sound)
+    Image lastPicture;                                       // (2026-11-13) the last one taken during the work: a quit saves with it
 
     Project()
     {
@@ -454,12 +455,14 @@ public:
         Peaks::Cache::get().tidy (hasFile() ? file.getParentDirectory() : File(), used);
     }
 
-    bool save()
+    // quitting: the picture taken during the work is used (none is taken now - user 2026-11-13 23:03: on Quit the
+    // arrangement was zoomed to the whole song for the picture and stayed like that on the screen until the app closed)
+    bool save (bool quitting = false)
     {
         if (! hasFile()) return false;
         auto target = file;
         tidyPeaks();
-        auto preview = takePreview (true);
+        auto preview = takePreview (true, quitting);
         return writeInBackground (target, true, [this, target] (bool ok)
         {
             if (! ok)
@@ -477,10 +480,15 @@ public:
     // The facts at the end of the file. Quick Look (a picture of the arrangement and 30 s of the mix rendered through
     // every plug-in after each save) was taken out (user, 2026-11-11: the DAW felt heavy); a save now writes only
     // the project and these few bytes. An older project's picture and sound are dropped at its next save.
-    Preview takePreview (bool withPicture = false)
+    Preview takePreview (bool withPicture = false, bool usePictureTakenBefore = false)
     {
         Preview p;
         if (edit == nullptr) return p;
+        if (withPicture && usePictureTakenBefore)
+        {
+            p.picture = lastPicture;
+            withPicture = false;
+        }
         // (user 2026-11-12 23:49-23:50) the Startup window's cards: a small picture of the tracks again - made on a save
         // the user makes (not on the backups), no Quick Look, no sound; turned into JPEG on the writer thread
         if (withPicture && snapshotForPreview)
@@ -488,6 +496,7 @@ public:
             const auto t0 = Time::getMillisecondCounterHiRes();
             const bool wasClean = ! edit->hasChangedSinceSaved();
             p.picture = snapshotForPreview();
+            lastPicture = p.picture;
             if (wasClean) edit->resetChangedStatus();
             PerfLog::write ("SAVE picture: " + String (roundToInt (Time::getMillisecondCounterHiRes() - t0)) + " ms");
         }
@@ -612,6 +621,14 @@ public:
     void backupNow()
     {
         if (edit == nullptr) return;
+        // the Startup card's picture kept fresh during the work (a quit uses it), only when nothing plays (about 30 ms)
+        if (snapshotForPreview && ! edit->getTransport().isPlaying() && ! edit->getTransport().isRecording()
+             && ! ModifierKeys::currentModifiers.isAnyMouseButtonDown())          // (not in the middle of a drag)
+        {
+            const bool wasClean = ! edit->hasChangedSinceSaved();
+            if (auto img = snapshotForPreview(); img.isValid()) lastPicture = img;
+            if (wasClean) edit->resetChangedStatus();
+        }
         auto stamp = Time::getCurrentTime().formatted ("%d.%m.%Y_%H-%M-%S");
         auto f = backupDirForProject().getChildFile (getTitle() + "_" + stamp + ".maxs");
         // one copy of the state for both files (288: it was asked for twice - every plug-in's state, on the screen's thread)

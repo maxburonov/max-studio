@@ -1853,3 +1853,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - Reviewer also: the Soloist before/after numbers come from the earlier harness run on the old engine code; the committed test builds from the
   current code so its "old" rows include the new Soloist lead-in (cannot show the change). isLinkedARACopy fixed (shared id with another clip).
 - Syntax: model_2 (Renderer), Main clean.
+
+### 2026-11-13 23:20 - 0.1.27: no picture at quit; dimmer grid over clips
+- Quit with Save: Project::save(true) uses lastPicture (taken on the user's saves and at backups when stopped and no mouse button down);
+  arrangementPicture zoomed the whole song and the restore was not drawn before the app closed.
+- Grid over clips (paintArrangeGrid overClips): 4-bar / bar / beat / sub alpha 0.18 / 0.14 / 0.08 / 0.04 (was 0.30 / 0.24 / 0.13 / 0.07).
+- Syntax: Main clean.

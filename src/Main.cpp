@@ -12398,7 +12398,7 @@ public:
             "Do you want to save the changes to \"" + project.getTitle() + "\"?", "Save", "Don't Save", "Cancel", nullptr,
             ModalCallbackFunction::create ([this, then] (int r)
             {
-                if (r == 1) { if (project.hasFile()) { project.save(); then(); } else saveAsDialog (then); }
+                if (r == 1) { if (project.hasFile()) { project.save (true); then(); } else saveAsDialog (then); }   // (no picture taken now)
                 else if (r == 2) then();
             }));
     }

@@ -3756,6 +3756,7 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
 {
     auto& c = P();
     // (user 2026-11-12 23:50) over the clips too: the same lines in a dark ink, so they read on any clip colour
+    // (user 2026-11-13 22:06) over the clips a little dimmer: 0.30 / 0.24 / 0.13 / 0.07 -> 0.18 / 0.14 / 0.08 / 0.04
     auto ink = [&] (Colour normal, float overAlpha) { return overClips ? Colours::black.withAlpha (overAlpha) : normal; };
     // the cycle, faintly, over the tracks
     if (! overClips)
@@ -3786,13 +3787,13 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
     {
         auto t = ts.toTime (te::tempo::BarsAndBeats { bar, {} }).inSeconds();
         if (t > endSec) break;
-        g.setColour (bar % (barStep * 4) == 0 ? ink (c.line2.withAlpha (0.55f), 0.30f) : ink (c.line.withAlpha (0.6f), 0.24f));
+        g.setColour (bar % (barStep * 4) == 0 ? ink (c.line2.withAlpha (0.55f), 0.18f) : ink (c.line.withAlpha (0.6f), 0.14f));
         g.fillRect ((int) view.secToX (t), 0, 1, height);
         if (barStep == 1 && beatPx > 14)
             for (int b = 1; b < bpb; ++b)
             {
                 auto bt = ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds();
-                g.setColour (ink (c.line.withAlpha (0.3f), 0.13f));
+                g.setColour (ink (c.line.withAlpha (0.3f), 0.08f));
                 g.fillRect ((int) view.secToX (bt), 0, 1, height);
             }
         // the grid division (1/8 ... 1/128) once it is far enough apart to read
@@ -3801,7 +3802,7 @@ inline void paintArrangeGrid (Graphics& g, Project& project, const ArrangeView& 
             {
                 if (std::abs (b - std::round (b)) < 1.0e-6) continue;
                 auto bt = ts.toTime (te::tempo::BarsAndBeats { bar, te::BeatDuration::fromBeats (b) }).inSeconds();
-                g.setColour (ink (c.line.withAlpha (0.14f), 0.07f));
+                g.setColour (ink (c.line.withAlpha (0.14f), 0.04f));
                 g.fillRect ((int) view.secToX (bt), 0, 1, height);
             }
     }
