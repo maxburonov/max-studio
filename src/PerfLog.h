@@ -494,7 +494,14 @@ namespace PerfLog
                 write ("PLAY start: " + (dev != nullptr ? dev->getName() + ", " + String ((int) dev->getCurrentSampleRate()) + " Hz, buffer "
                                          + String (dev->getCurrentBufferSizeSamples()) + " (" + String (1000.0 * dev->getCurrentBufferSizeSamples() / jmax (1.0, dev->getCurrentSampleRate()), 1) + " ms)"
                                        : String ("no device"))
-                       + ", " + String (plugins) + " plug-ins on, audio threads " + String (engine.getEngineBehaviour().getNumberOfCPUsToUseForAudio()));
+                       + ", " + String (plugins) + " plug-ins on, audio threads " + String (engine.getEngineBehaviour().getNumberOfCPUsToUseForAudio())
+                       + [this]
+                         {
+                             // input and output on two devices: the system joins them (a "combiner"), which drifts and drops
+                             auto st = engine.getDeviceManager().deviceManager.getAudioDeviceSetup();
+                             return st.inputDeviceName.isNotEmpty() && st.inputDeviceName != st.outputDeviceName
+                                        ? ", INPUT ON ANOTHER DEVICE: " + st.inputDeviceName + " / output " + st.outputDeviceName : String();
+                         }());
                 lastXruns = xr;
                 playStart = Time::getMillisecondCounterHiRes();
             }

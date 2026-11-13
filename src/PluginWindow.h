@@ -1190,8 +1190,10 @@ public:
     // Settings > Performance > Audio threads (0 = every core)
     int getNumberOfCPUsToUseForAudio() override
     {
+        // 0 = automatic: at most 4 (2026-11-13: all 10 cores of an M4, the efficiency cores too, left the audio thread
+        // waiting for workers at 2-3 % load; a few fast cores keep up and wake in time)
         auto n = Settings::get().getIntValue ("perf.cpus", 0);
-        const int full = n > 0 ? jlimit (1, SystemStats::getNumCpus(), n) : jmax (1, SystemStats::getNumCpus());
+        const int full = n > 0 ? jlimit (1, SystemStats::getNumCpus(), n) : jlimit (1, 4, SystemStats::getNumCpus());
         return stoppedLight.load() ? jmin (full, 2) : full;
     }
     // (302) stopped with the plug-ins resting: 2 audio threads instead of every core. Measured: with all plug-ins

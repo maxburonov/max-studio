@@ -394,9 +394,9 @@ namespace Prefs
         add (toggle ("perf.clipCache", "Performance", "Drawing", "Cache clip pictures", "Clips are drawn once and reused while scrolling", true));
         add (toggle ("perf.neuralEngine", "Performance", "AI", "Use the Neural Engine", "Stem Splitter and chord detection run on the Apple Neural Engine + GPU (off: the CPU). Restart to apply", true));
         {
-            StringArray cores { "All (" + String (SystemStats::getNumCpus()) + ")" };
-            for (int i = 1; i < SystemStats::getNumCpus(); ++i) cores.add (String (i));
-            auto d = choice ("perf.cpus", "Performance", "Audio engine", "Audio threads", "Cores the audio engine may use (fewer leaves room for other apps)", cores, 0);
+            StringArray cores { "Automatic (" + String (jlimit (1, 4, SystemStats::getNumCpus())) + ")" };
+            for (int i = 1; i <= SystemStats::getNumCpus(); ++i) cores.add (i == SystemStats::getNumCpus() ? "All (" + String (i) + ")" : String (i));
+            auto d = choice ("perf.cpus", "Performance", "Audio engine", "Audio threads", "Cores the audio engine may use. Automatic uses up to 4 fast ones (more cores can mean more dropouts, not fewer)", cores, 0);
             d.restart = true;
             add (d);
         }
