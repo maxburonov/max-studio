@@ -167,7 +167,10 @@ namespace PerfLog
             startTimer (50);
             startThread (Thread::Priority::low);
             engine.getDeviceManager().deviceManager.addAudioCallback (&callbacks);
-            audioWatch.startThread (Thread::Priority::highest);
+            // (2026-11-14, review P5) the audio watch suspends the audio thread to sample it, which disturbs what it
+            // measures: off unless asked for (MAX_AUDIO_STACKS=1 in the environment, for a dropout hunt)
+            if (SystemStats::getEnvironmentVariable ("MAX_AUDIO_STACKS", {}).getIntValue() > 0)
+                audioWatch.startThread (Thread::Priority::highest);
         }
         ~Monitor() override { audioWatch.stopThread (1000); engine.getDeviceManager().deviceManager.removeAudioCallback (&callbacks); stopTimer(); stopThread (2000); }
 

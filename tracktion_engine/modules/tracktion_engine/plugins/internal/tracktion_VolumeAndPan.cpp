@@ -126,6 +126,26 @@ VolumeAndPanPlugin::VolumeAndPanPlugin (PluginCreationInfo info, bool isMasterVo
 
     volParam->attachToCurrentValue (volume);
     panParam->attachToCurrentValue (pan);
+    syncRealtimeCopies();
+}
+
+void VolumeAndPanPlugin::syncRealtimeCopies()
+{
+    // read from the tree itself: this plug-in's listener can run before the CachedValues have caught up
+    auto num = [this] (const juce::Identifier& id, double def) { return state.hasProperty (id) ? (double) state[id] : def; };
+    rtPanMode  = (int) num ("maxPanMode", 0.0);
+    rtPanLaw   = (int) num (IDs::panLaw, (double) PanLawDefault);
+    rtWidth    = (float) num ("maxWidth", 1.0);
+    rtPanRight = (float) num ("maxPanRight", 1.0);
+    rtPolarity    = num (IDs::polarity, 0.0) != 0.0;
+    rtApplyToMidi = num (IDs::applyToMidi, 0.0) != 0.0;
+}
+
+void VolumeAndPanPlugin::valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& i)
+{
+    Plugin::valueTreePropertyChanged (v, i);
+    if (v == state)
+        syncRealtimeCopies();
 }
 
 VolumeAndPanPlugin::VolumeAndPanPlugin (Edit& ed, const juce::ValueTree& v, bool isMaster)
@@ -244,7 +264,7 @@ void VolumeAndPanPlugin::gainsFor (float sliderPos, float& gainL, float& gainR) 
     // (Max Studio 2026-11-14, review AE1) "0 dB" (linear) is balance for every source: the engine's linear law gave
     // gain x (1 - pan) per side, i.e. +6 dB on the side a track is panned to (stereo sources too) - mixes clipped buses and
     // did not match other DAWs. Other laws: balance for stereo sources and the master, the law for mono sources.
-    if (stereoPanMode.get() != 2 && (law == PanLawLinear || isMasterVolume || sourceIsStereo.load()))
+    if (rtPanMode.load() != 2 && (law == PanLawLinear || isMasterVolume || sourceIsStereo.load()))
     {
         // balance - 0 dB in the centre, the far side turned down
         const float g = volumeFaderPositionToGain (sliderPos), p = juce::jlimit (-1.0f, 1.0f, getPan());
@@ -264,7 +284,7 @@ void VolumeAndPanPlugin::setSmoothedValueTargets (TimePosition time, bool update
     float gainL, gainR;
     gainsFor (sliderPos, gainL, gainR);
 
-    if (polarity)
+    if (rtPolarity.load())
     {
         gainL = -gainL;
         gainR = -gainR;
@@ -277,7 +297,7 @@ void VolumeAndPanPlugin::setSmoothedValueTargets (TimePosition time, bool update
     {
         auto gain = volumeFaderPositionToGain (sliderPos);
 
-        if (polarity)
+        if (rtPolarity.load())
             gain = -gain;
 
         smoothedGain.setTargetValue (gain);
@@ -302,8 +322,8 @@ void VolumeAndPanPlugin::applyToBuffer (const PluginRenderContext& fc)
             // (Max Studio 302) width, then stereo pan, on a stereo signal (before the pan-law gains)
             if (numChansIn == 2)
             {
-                const float w = juce::jlimit (-1.0f, 1.0f, stereoWidth.get());
-                const int mode = stereoPanMode.get();
+                const float w = juce::jlimit (-1.0f, 1.0f, rtWidth.load());
+                const int mode = rtPanMode.load();
                 const float p = juce::jlimit (-1.0f, 1.0f, getPan());
                 auto* l = buffer->getWritePointer (0, fc.bufferStartSample);
                 auto* r = buffer->getWritePointer (1, fc.bufferStartSample);
@@ -320,7 +340,7 @@ void VolumeAndPanPlugin::applyToBuffer (const PluginRenderContext& fc)
                     float aL, aR, bL, bR;
                     const float unity = decibelsToVolumeFaderPosition (0.0f);
                     getGainsFromVolumeFaderPositionAndPan (unity, p, getPanLaw(), aL, aR);
-                    getGainsFromVolumeFaderPositionAndPan (unity, juce::jlimit (-1.0f, 1.0f, stereoPanRight.get()), getPanLaw(), bL, bR);
+                    getGainsFromVolumeFaderPositionAndPan (unity, juce::jlimit (-1.0f, 1.0f, rtPanRight.load()), getPanLaw(), bL, bR);
                     for (int i = 0; i < fc.bufferNumSamples; ++i)
                     {
                         const float x = l[i], y = r[i];
@@ -331,7 +351,7 @@ void VolumeAndPanPlugin::applyToBuffer (const PluginRenderContext& fc)
                     smoothedGain.applyGain (l, fc.bufferNumSamples);
                     smoothedGain = g0;
                     smoothedGain.applyGain (r, fc.bufferNumSamples);
-                    if (applyToMidi && fc.bufferForMidiMessages != nullptr)
+                    if (rtApplyToMidi.load() && fc.bufferForMidiMessages != nullptr)
                         fc.bufferForMidiMessages->multiplyVelocities (volumeFaderPositionToGain (getSliderPos()));
                     return;
                 }
@@ -365,7 +385,7 @@ void VolumeAndPanPlugin::applyToBuffer (const PluginRenderContext& fc)
             }
         }
 
-        if (applyToMidi && fc.bufferForMidiMessages != nullptr)
+        if (rtApplyToMidi.load() && fc.bufferForMidiMessages != nullptr)
             fc.bufferForMidiMessages->multiplyVelocities (volumeFaderPositionToGain (getSliderPos()));
     }
 }
@@ -405,7 +425,7 @@ void VolumeAndPanPlugin::setPan (float p)
 
 PanLaw VolumeAndPanPlugin::getPanLaw() const noexcept
 {
-    PanLaw p = (PanLaw) panLaw.get();
+    PanLaw p = (PanLaw) rtPanLaw.load();
     return p == PanLawDefault ? getDefaultPanLaw() : p;
 }
 
@@ -440,6 +460,7 @@ void VolumeAndPanPlugin::muteOrUnmute()
 void VolumeAndPanPlugin::restorePluginStateFromValueTree (const juce::ValueTree& v)
 {
     copyPropertiesToCachedValues (v, volume, pan, panLaw, applyToMidi, ignoreVca, polarity, stereoPanMode, stereoWidth, stereoPanRight);
+    syncRealtimeCopies();
 
     for (auto p : getAutomatableParameters())
         p->updateFromAttachedValue();

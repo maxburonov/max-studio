@@ -94,7 +94,15 @@ private:
     // the master keep 0 dB in the centre and only turn the far side down (balance), as other DAWs do (user 2026-11-13)
     std::atomic<bool> sourceIsStereo { false };
 
+    // (Max Studio 2026-11-14, review P5) the audio thread reads these copies, not the CachedValues (a data race);
+    // refreshed from the state on the message thread
+    std::atomic<int> rtPanMode { 0 }, rtPanLaw { (int) PanLawDefault };
+    std::atomic<float> rtWidth { 1.0f }, rtPanRight { 1.0f };
+    std::atomic<bool> rtPolarity { false }, rtApplyToMidi { false };
+    void syncRealtimeCopies();
+
 public:
+    void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
     void refreshSourceChannels();
     bool isSourceStereo() const { return sourceIsStereo.load(); }
     // the left / right gains for a fader position at the current pan (pan law, or balance for a stereo source)
