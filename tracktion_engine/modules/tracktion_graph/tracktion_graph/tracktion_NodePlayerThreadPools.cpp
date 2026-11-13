@@ -54,9 +54,29 @@ struct ThreadPoolCV : public LockFreeMultiThreadedNodePlayer::ThreadPool
 
         for (size_t i = 0; i < numThreads; ++i)
         {
-            threads.emplace_back ([this] { runThread(); });
+            // Max Studio (review P1): the real-time upgrade must run on the worker itself,
+            // not on the thread that creates it (which left every worker non-real-time).
+            threads.emplace_back ([this, rtOpts]
+                                  {
+                                      if (tryToUpgradeCurrentThreadToRealtime (rtOpts))
+                                          ++realtimeWorkersUpgraded;
+                                      else
+                                      {
+                                          ++realtimeWorkersFailed;
+                                         #if JUCE_MAC
+                                          // fall back to the old high SCHED_RR priority
+                                          sched_param sp {};
+                                          sp.sched_priority = sched_get_priority_max (SCHED_RR);
+                                          pthread_setschedparam (pthread_self(), SCHED_RR, &sp);
+                                         #endif
+                                      }
+
+                                      runThread();
+                                  });
+           #if ! JUCE_MAC
+            // On macOS this would swap the time-constraint policy above for plain SCHED_RR.
             setThreadPriority (threads.back(), 10);
-            tryToUpgradeCurrentThreadToRealtime (rtOpts);
+           #endif
         }
     }
 
@@ -189,9 +209,29 @@ struct ThreadPoolRT : public LockFreeMultiThreadedNodePlayer::ThreadPool
 
         for (size_t i = 0; i < numThreads; ++i)
         {
-            threads.emplace_back ([this] { runThread(); });
+            // Max Studio (review P1): the real-time upgrade must run on the worker itself,
+            // not on the thread that creates it (which left every worker non-real-time).
+            threads.emplace_back ([this, rtOpts]
+                                  {
+                                      if (tryToUpgradeCurrentThreadToRealtime (rtOpts))
+                                          ++realtimeWorkersUpgraded;
+                                      else
+                                      {
+                                          ++realtimeWorkersFailed;
+                                         #if JUCE_MAC
+                                          // fall back to the old high SCHED_RR priority
+                                          sched_param sp {};
+                                          sp.sched_priority = sched_get_priority_max (SCHED_RR);
+                                          pthread_setschedparam (pthread_self(), SCHED_RR, &sp);
+                                         #endif
+                                      }
+
+                                      runThread();
+                                  });
+           #if ! JUCE_MAC
+            // On macOS this would swap the time-constraint policy above for plain SCHED_RR.
             setThreadPriority (threads.back(), 10);
-            tryToUpgradeCurrentThreadToRealtime (rtOpts);
+           #endif
         }
     }
 
@@ -299,9 +339,29 @@ struct ThreadPoolHybrid : public LockFreeMultiThreadedNodePlayer::ThreadPool
 
         for (size_t i = 0; i < numThreads; ++i)
         {
-            threads.emplace_back ([this] { runThread(); });
+            // Max Studio (review P1): the real-time upgrade must run on the worker itself,
+            // not on the thread that creates it (which left every worker non-real-time).
+            threads.emplace_back ([this, rtOpts]
+                                  {
+                                      if (tryToUpgradeCurrentThreadToRealtime (rtOpts))
+                                          ++realtimeWorkersUpgraded;
+                                      else
+                                      {
+                                          ++realtimeWorkersFailed;
+                                         #if JUCE_MAC
+                                          // fall back to the old high SCHED_RR priority
+                                          sched_param sp {};
+                                          sp.sched_priority = sched_get_priority_max (SCHED_RR);
+                                          pthread_setschedparam (pthread_self(), SCHED_RR, &sp);
+                                         #endif
+                                      }
+
+                                      runThread();
+                                  });
+           #if ! JUCE_MAC
+            // On macOS this would swap the time-constraint policy above for plain SCHED_RR.
             setThreadPriority (threads.back(), 10);
-            tryToUpgradeCurrentThreadToRealtime (rtOpts);
+           #endif
         }
     }
 
@@ -455,9 +515,29 @@ struct ThreadPoolSem : public LockFreeMultiThreadedNodePlayer::ThreadPool
 
         for (size_t i = 0; i < numThreads; ++i)
         {
-            threads.emplace_back ([this] { runThread(); });
+            // Max Studio (review P1): the real-time upgrade must run on the worker itself,
+            // not on the thread that creates it (which left every worker non-real-time).
+            threads.emplace_back ([this, rtOpts]
+                                  {
+                                      if (tryToUpgradeCurrentThreadToRealtime (rtOpts))
+                                          ++realtimeWorkersUpgraded;
+                                      else
+                                      {
+                                          ++realtimeWorkersFailed;
+                                         #if JUCE_MAC
+                                          // fall back to the old high SCHED_RR priority
+                                          sched_param sp {};
+                                          sp.sched_priority = sched_get_priority_max (SCHED_RR);
+                                          pthread_setschedparam (pthread_self(), SCHED_RR, &sp);
+                                         #endif
+                                      }
+
+                                      runThread();
+                                  });
+           #if ! JUCE_MAC
+            // On macOS this would swap the time-constraint policy above for plain SCHED_RR.
             setThreadPriority (threads.back(), 10);
-            tryToUpgradeCurrentThreadToRealtime (rtOpts);
+           #endif
         }
     }
 
@@ -562,9 +642,29 @@ struct ThreadPoolSemHybrid : public LockFreeMultiThreadedNodePlayer::ThreadPool
 
         for (size_t i = 0; i < numThreads; ++i)
         {
-            threads.emplace_back ([this] { runThread(); });
+            // Max Studio (review P1): the real-time upgrade must run on the worker itself,
+            // not on the thread that creates it (which left every worker non-real-time).
+            threads.emplace_back ([this, rtOpts]
+                                  {
+                                      if (tryToUpgradeCurrentThreadToRealtime (rtOpts))
+                                          ++realtimeWorkersUpgraded;
+                                      else
+                                      {
+                                          ++realtimeWorkersFailed;
+                                         #if JUCE_MAC
+                                          // fall back to the old high SCHED_RR priority
+                                          sched_param sp {};
+                                          sp.sched_priority = sched_get_priority_max (SCHED_RR);
+                                          pthread_setschedparam (pthread_self(), SCHED_RR, &sp);
+                                         #endif
+                                      }
+
+                                      runThread();
+                                  });
+           #if ! JUCE_MAC
+            // On macOS this would swap the time-constraint policy above for plain SCHED_RR.
             setThreadPriority (threads.back(), 10);
-            tryToUpgradeCurrentThreadToRealtime (rtOpts);
+           #endif
         }
     }
 

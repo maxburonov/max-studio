@@ -1656,7 +1656,9 @@ public:
                                 MessageManager::getInstance()->runDispatchLoopUntil (100);
                             }
                             MessageManager::getInstance()->runDispatchLoopUntil (1000);
-                            PerfLog::write (String ("AUDIOPERF transport ") + (e.getTransport().isPlaying() ? "playing" : "NOT PLAYING - the playing figures are not valid"));
+                            PerfLog::write (String ("AUDIOPERF transport ") + (e.getTransport().isPlaying() ? "playing" : "NOT PLAYING - the playing figures are not valid")
+                                            + "  rt-workers " + String (tracktion::graph::realtimeWorkersUpgraded.load())
+                                            + " ok / " + String (tracktion::graph::realtimeWorkersFailed.load()) + " failed");
                         }
                         measure ("playing", 12.0);
                         e.getTransport().stop (false, false);

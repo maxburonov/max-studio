@@ -24,4 +24,8 @@ bool setThreadPriority (std::thread&, int priority);
 /** Tries to upgrade the current thread to realtime priority. */
 bool tryToUpgradeCurrentThreadToRealtime (const juce::Thread::RealtimeOptions&);
 
+/** Max Studio: counts of node-player worker threads that did / did not become real-time
+    (read by the audioperf log). */
+inline std::atomic<int> realtimeWorkersUpgraded { 0 }, realtimeWorkersFailed { 0 };
+
 } // namespace tracktion::inline graph
