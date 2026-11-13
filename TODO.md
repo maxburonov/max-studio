@@ -785,3 +785,5 @@
   Render xabar oqimida ketgani uchun plaginning keyingi "latency o'zgardi" xabari render paytida yetib bormaydi.
   Qilindi: JUCE VST3 setActive dan keyin latency qayta o'qiladi; ExternalPlugin::refreshLatencyFromInstance + har soniyada tekshiruv (o'zgarsa qayta quriladi, logga "LATENCY changed");
   PLAY start da hamma plagin latency'si logga ("LATENCY ... STALE" farq bo'lsa). Mac'da tasdiqlash kerak: yangi build + perf.log.
+
+- 2026-11-13 22:06 user (skrinshot, "Я тебя не забыл" klipi): waveform ustidagi to'rni (grid chiziqlari) ozgina xiraroq qilish - keyingi buildda (hozircha eslab qolish).
