@@ -47,3 +47,55 @@ Band change = Welch PSD of output minus input in octave bands (dB).
 - The low cut is steep: 63 Hz band −19…−29 dB.
 - Next: per-module renders (run 1, `learnModules` / `learnSignals`) to separate EQ, compressor curve, saturation harmonics,
   de-ess and air; then our modules are fitted and null-tested against them.
+
+# Run 1 (test signals, same default chain) — `gen/py/lab1.py`
+
+Test signals are not learnt (only the vocals are), so they show the default, un-learnt chain.
+Output shifted by 10480 samples (measured lag). Raw numbers: `scratchpad/lab2/lab1.txt` (copied below in short).
+
+## Frequency response (sweep, 1/6 oct, dB re 1 kHz)
+| level | 30 | 50 | 80 | 100 | 150 | 200 | 500 | 1k | 2k | 3k | 5k | 7k | 10k | 12k | 15k | 18k | gain @1k |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| −18 dBFS | −82 | −51 | −19.3 | −6.8 | −0.2 | −0.9 | −0.1 | 0 | −1.0 | −1.4 | −1.4 | −2.9 | −4.1 | −1.6 | +1.2 | +2.3 | +11.8 |
+| −6 dBFS  | −75 | −40 | −8.6 | +1.7 | +1.5 | +0.2 | 0 | 0 | −0.4 | −0.5 | −0.7 | −2.2 | −2.3 | −0.4 | +1.8 | +2.5 | +1.1 |
+- Low cut: very steep (≈ −32 dB between 80 and 50 Hz at −18 dBFS), corner near 100 Hz.
+- 7–10 kHz dip (−2…−4 dB) that gets smaller at higher level, then a lift above 15 kHz (+2.3…+2.5 dB).
+- The response depends on level (dynamic bands + the leveller), so −30 dBFS (gated/expanded lows) and −18 differ.
+- `sweep.wav` (−12 dBFS) came back identical to the input (0.0 dB everywhere): suspect that pass ran before the
+  plug-in had settled; to be re-run before it is used.
+
+## Static curve (steady tone, fundamental)
+| in dBFS | −48 | −42 | −36 | −30 | −24 | −18 | −12 | −6 | 0 |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 kHz out | −27.8 | −20.6 | −18.3 | −12.1 | −8.1 | −5.9 | −5.2 | −4.8 | −4.3 |
+| 100 Hz out | −39.3 | −33.3 | −27.4 | −25.3 | −19.2 | −13.2 | −7.3 | −3.7 | −2.3 |
+- On a steady 1 kHz tone the chain acts as a leveller: +20 dB at −48, about 0.1 dB out per 1 dB in above −18 dBFS.
+  On vocals the crest factor barely moves (run 2), so this leveller is slow; it is not a fast peak compressor.
+- 100 Hz gets about 11 dB less make-up than 1 kHz at low level (low shelf / cut region).
+- `driven` / `driven_hard` (thresholds pulled down) move the knee down by ≈ 12 / 24 dB.
+
+## Harmonics (1 kHz tone, dB re fundamental)
+| in dBFS | −48 | −30 | −18 | −6 | 0 |
+|---|---|---|---|---|---|
+| H2 | −50.5 | −43.9 | −36.6 | −35.0 | −34.2 |
+| H3 | −76.7 | −70.2 | −59.2 | −54.6 | −53.8 |
+- The saturation is mostly 2nd harmonic (even, asymmetric curve), H3 about 20 dB under H2.
+- `driven_hard` at 100 Hz turns it odd (H3 −42.5 > H2 −48.1): a different (symmetric) stage clips when pushed.
+
+## Time constants (1 kHz, 2 ms RMS)
+- `attrel_10db`: after the +10 dB step the gain stays at +13.9 (no visible attack within the step); when the level
+  drops back, the gain recovers from +15.1 to +22.8 dB with a 63 % time of ≈ 142 ms. (`driven`: ≈ 96 ms.)
+- `attrel` (+20 dB): the gain falls within the first 2 ms window (fast peak stage) and recovers in two parts.
+
+## Max Voice DSP plan from these numbers
+1. Input trim + **slow leveller** (gain riding, release ≈ 100–150 ms, wide range, about +20 dB up at −48 dBFS) followed by a
+   gentle **compressor** (Amount macro 19–100) and a **fast peak stage**.
+2. **Low cut**: steep high-pass (8th order class) with the corner learnt from the voice (136 Hz on Vocal 1).
+3. **Match EQ**: low shelf / 2 bells / high shelf + 4 dynamic bands, corners learnt, Match Amount scales the curve
+   (0 → 100 moves −1 dB at 250–500 Hz and +2.4…+3.9 dB at 1–16 kHz on Vocal 1).
+4. **Tame**: dynamic bell around 6.8 kHz (Q 3, range −3 dB) and de-ess; this is the 7–10 kHz dip that shrinks with level.
+5. **Color**: asymmetric (H2-first) saturator, H2 −50 → −34 dB re fundamental across level; a second, symmetric clip
+   stage only when driven hard.
+6. **Air & Width**: shelf lift above ~12–15 kHz (+2.5 dB at default), width by side gain (S/M −31 → −15 dB over Intensity).
+7. **Intensity** macro: the measured table above, interpolated.
+Every block will be null-tested against the renders here (same signals, matching settings).
