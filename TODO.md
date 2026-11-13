@@ -760,3 +760,5 @@
 - 2026-11-13 14:11: "Boshla" — Max Voice DSP 1-bosqich: maxdsp/MaxVoice (o'lchangan tone FIR + CompModel null-fit + Intensity makro). Null: levels −20.0, sweep −16.1, attrel −8.1 dB; vokal −5.6 dB (keyingi bloklar kerak). Catch2 4/4 o'tdi, clang ok. Ilovaga hali ulanmagan (plagin qobig'i keyingi).
 
 - 2026-11-13 14:36: "Boshla" — Match EQ (VoiceMatchEq): ovozni o'rganadi, o'lchangan target tomon 3 band. 5 vokalda referensning egri chizig'iga 2.66 dB rms (hech narsa qilmaslik 3.08). Ko'proq vokal bilan Lab run kerak. Testlar 7/7.
+
+- 2026-11-13 15:08: "Vocals papkaga vokallar tashladim, bo'sh joylarini kesib trimmedga ol" — Vocal 6–19 (14 ta) jimlik kesildi (bosh/oxir olib tashlandi, 0.4 s dan uzun bo'shliqlar 0.15 s ga, 10 ms fade; −45 dB / −60 dBFS chegara; float fayllar 24-bit), D:\MAX\Plugin Lab\Vocals trimmed ga yozildi. Asl fayllarga tegilmadi. tools/maxvoice/trim.py
