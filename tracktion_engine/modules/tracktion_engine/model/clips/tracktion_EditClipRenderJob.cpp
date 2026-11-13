@@ -323,7 +323,7 @@ bool EditRenderJob::RenderPass::initialise()
 
         try
         {
-            callBlocking ([this, &node, &cnp] { node = createNodeForEdit (*r.edit, cnp); });
+            callBlocking ([this, &node, &cnp] { node = render_utils::createRenderGraph (*r.edit, cnp, r.realTimeRender); });   // (Max Studio: offline first)
         }
         catch (std::runtime_error&)
         {

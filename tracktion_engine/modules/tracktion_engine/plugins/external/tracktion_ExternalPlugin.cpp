@@ -22,7 +22,8 @@ juce::String createIdentifierString (const juce::PluginDescription& d)
 }
 
 class ExternalPlugin::ProcessorChangedManager   : public juce::AudioProcessorListener,
-                                                  private juce::AsyncUpdater
+                                                  private juce::AsyncUpdater,
+                                                  private juce::Timer
 {
 public:
     ProcessorChangedManager (ExternalPlugin& p, juce::AudioPluginInstance& i)
@@ -34,6 +35,7 @@ public:
     ~ProcessorChangedManager() override
     {
         cancelPendingUpdate();
+        stopTimer();
 
         instance.removeListener (this);
     }
@@ -120,8 +122,27 @@ private:
         plugin.edit.pluginChanged (plugin);
     }
 
+    // Max Studio (2026-11-14, review R3): not while a render processes this plug-in on its own thread - refreshing the
+    // parameter list / values and restarting playback then raced with process(); it waits for the render's end
+    void timerCallback() override
+    {
+        if (plugin.edit.isRendering())
+            return;
+
+        stopTimer();
+        handleAsyncUpdate();
+    }
+
     void handleAsyncUpdate() override
     {
+        if (plugin.edit.isRendering())
+        {
+            if (! isTimerRunning())
+                startTimer (250);
+
+            return;
+        }
+
         if (paramChanged)
         {
             paramChanged = false;
@@ -712,6 +733,24 @@ bool ExternalPlugin::isInitialisingAsync() const
 }
 
 const char* ExternalPlugin::xmlTypeName = "vst";
+
+// Max Studio (2026-11-14): @see the header
+void ExternalPlugin::setNonRealtimeForRender (bool nonRealtime)
+{
+    if (auto pi = getAudioPluginInstance())
+        pi->setNonRealtime (nonRealtime);
+
+    if (dualMonoR != nullptr)
+        dualMonoR->setNonRealtime (nonRealtime);
+}
+
+bool ExternalPlugin::isNonRealtimeForRender() const
+{
+    if (auto pi = const_cast<ExternalPlugin*> (this)->getAudioPluginInstance())
+        return pi->isNonRealtime();
+
+    return false;
+}
 
 // Max Studio (2026-11-13): @see the header
 bool ExternalPlugin::refreshLatencyFromInstance (int* samplesBefore, int* samplesAfter)

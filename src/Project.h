@@ -997,6 +997,7 @@ private:
         void valueTreeChildRemoved (ValueTree&, ValueTree&, int) override { triggerAsyncUpdate(); }
         void timerCallback() override
         {
+            if (edit.isRendering()) return;        // (2026-11-14, review R4: nothing changes the engine while a render runs)
             handleAsyncUpdate();
             // (302) fewer audio threads while stopped and resting (Settings > Performance > Rest plug-ins while stopped)
             const bool stopped = ! edit.getTransport().isPlaying() && ! edit.getTransport().isRecording();

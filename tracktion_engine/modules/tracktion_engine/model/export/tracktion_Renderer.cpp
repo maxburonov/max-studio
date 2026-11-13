@@ -13,6 +13,60 @@ namespace tracktion::inline engine
 
 namespace render_utils
 {
+    // Max Studio (2026-11-14): every render graph is built through here. The plug-ins are told they are offline BEFORE
+    // the graph is built - building it is where they are prepared (PluginNode constructor -> initialise) and where their
+    // latency is taken for the compensation. Set later (NodeRenderContext) it never reached a VST3, which then rendered
+    // in real-time mode faster than real time (crackle and late tracks from a varying point - independent review R1).
+    // The plug-ins this render does not use go back to real time at once; NodeRenderContext puts the rest back after.
+    std::unique_ptr<tracktion::graph::Node> createRenderGraph (Edit& edit, const CreateNodeParams& cnp, bool realTime)
+    {
+        TRACKTION_ASSERT_MESSAGE_THREAD
+        // the playback graph must be gone (ScopedRenderStatus), so the plug-ins initialised now are this render's
+        jassert (edit.isRendering());
+        juce::Array<ExternalPlugin*> external;
+
+        if (! realTime)
+            for (auto p : getAllPlugins (edit, false))
+                if (auto ep = dynamic_cast<ExternalPlugin*> (p); ep != nullptr && ep->isEnabled())
+                {
+                    ep->setNonRealtimeForRender (true);
+                    external.add (ep);
+                }
+
+        auto node = createNodeForEdit (edit, cnp);
+
+        for (auto ep : external)
+            if (ep->baseClassNeedsInitialising())
+                ep->setNonRealtimeForRender (false);
+
+        // (2026-11-14, review R2) the render later resets every plug-in (flushAllPlugins) and some work their latency out
+        // again there (Instinct); the compensation was already taken from the graph. So reset them now, and if a latency
+        // moved, build the graph once more so it compensates the latency the plug-ins really have.
+        if (node != nullptr)
+        {
+            bool latencyMoved = false;
+
+            for (auto p : getAllPlugins (edit, false))
+                if (auto ep = dynamic_cast<ExternalPlugin*> (p); ep != nullptr && ep->isEnabled() && ! ep->baseClassNeedsInitialising())
+                    if (auto pi = ep->getAudioPluginInstance())
+                    {
+                        const int used = juce::roundToInt (ep->getLatencySeconds() * cnp.sampleRate);
+                        pi->reset();
+
+                        if (pi->getLatencySamples() != used)
+                            latencyMoved = true;
+                    }
+
+            if (latencyMoved)
+            {
+                node.reset();                               // (deinitialises them: the next build reads the latency again)
+                node = createNodeForEdit (edit, cnp);
+            }
+        }
+
+        return node;
+    }
+
     std::unique_ptr<Renderer::RenderTask> createRenderTask (Renderer::Parameters r, juce::String desc,
                                                             std::atomic<float>* progressToUpdate,
                                                             juce::AudioFormatWriter::ThreadedWriter::IncomingDataReceiver* thumbnail)
@@ -42,7 +96,7 @@ namespace render_utils
                           // A ScopedRenderStatus must be held so the playback graph has been
                           // freed (deinitialising its plugins) before the render graph is built
                           jassert (r.edit->isRendering());
-                          node = createNodeForEdit (*r.edit, cnp);
+                          node = createRenderGraph (*r.edit, cnp, r.realTimeRender);
                       });
 
         if (! node)
@@ -52,6 +106,12 @@ namespace render_utils
                                                        std::move (node), std::move (playHead), std::move (playHeadState), std::move (processState),
                                                        progressToUpdate, thumbnail);
     }
+}
+
+// Max Studio (2026-11-14): @see Parameters
+int Renderer::Parameters::deviceBlockSize (Edit& ed)
+{
+    return ed.engine.getDeviceManager().getBlockSize();
 }
 
 //==============================================================================
@@ -151,32 +211,7 @@ Renderer::RenderTask::RenderTask (const juce::String& taskDescription,
                       // freed (deinitialising its plugins) before the render graph is built
                       jassert (r.edit->isRendering());
 
-                      // Max Studio (2026-11-13): the plug-ins are told they are offline BEFORE the graph is built.
-                      // Building the graph is where they are prepared (PluginNode constructor -> initialise) and where
-                      // their latency is taken for the compensation; setting it later (NodeRenderContext) never reached
-                      // a VST3, which then rendered in real-time mode, faster than real time (crackle, late tracks).
-                      // The ones the render does not use are set back right after, the rest after the render.
-                      const bool offline = ! r.realTimeRender;
-                      Plugin::Array external;
-
-                      if (offline)
-                          for (auto p : getAllPlugins (*r.edit, false))
-                              if (auto ep = dynamic_cast<ExternalPlugin*> (p); ep != nullptr && ep->isEnabled())
-                                  if (auto pi = ep->getAudioPluginInstance())
-                                  {
-                                      pi->setNonRealtime (true);
-                                      external.add (ep);
-                                  }
-
-                      graphNode = createNodeForEdit (*r.edit, cnp);
-
-                      // the playback graph was freed first (ScopedRenderStatus), so the plug-ins initialised now are the
-                      // ones this render uses; the others go back to real time
-                      if (offline)
-                          for (auto p : external)
-                              if (p->baseClassNeedsInitialising())
-                                  if (auto pi = static_cast<ExternalPlugin*> (p)->getAudioPluginInstance())
-                                      pi->setNonRealtime (false);
+                      graphNode = render_utils::createRenderGraph (*r.edit, cnp, r.realTimeRender);   // (Max Studio: offline first)
                   });
 }
 
@@ -564,8 +599,7 @@ void Renderer::RenderTask::setAllPluginsRealtime (const Plugin::Array& plugins, 
     for (auto af : plugins)
         if (auto ep = dynamic_cast<ExternalPlugin*> (af))
             if (ep->isEnabled())
-                if (auto p = ep->getAudioPluginInstance())
-                    p->setNonRealtime (! realtime);
+                ep->setNonRealtimeForRender (! realtime);      // (Max Studio: the dual-mono right instance too)
 }
 
 //==============================================================================

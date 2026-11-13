@@ -116,6 +116,11 @@ public:
         uses (a plug-in that changed it without telling the host, or told it before it was active), the new value
         is taken and playback rebuilt. Message thread. Returns true when it changed. */
     bool refreshLatencyFromInstance (int* samplesBefore = nullptr, int* samplesAfter = nullptr);
+
+    /** Max Studio (2026-11-14): offline / real-time for both instances (the dual-mono right one too). Takes effect at the
+        next initialise() (it prepares again when the mode changed). */
+    void setNonRealtimeForRender (bool nonRealtime);
+    bool isNonRealtimeForRender() const;
     bool noTail() override;
     double getTailLength() const override;
     void trackPropertiesChanged() override;

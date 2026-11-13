@@ -42,7 +42,9 @@ public:
         Parameters (Engine& e) : engine (&e) {}
 
         /// Constructs a Parameters object for an Engine
-        Parameters (Edit& ed) : engine (&ed.engine), edit (&ed) {}
+        // Max Studio (2026-11-14, review R4): the device's block size (as in playback), not a fixed 512
+        Parameters (Edit& ed) : engine (&ed.engine), edit (&ed) { if (auto bs = deviceBlockSize (ed); bs > 0) blockSizeForAudio = bs; }
+        static int deviceBlockSize (Edit&);
 
         Parameters (const Parameters&) = default;               ///< Copy constructor
         Parameters (Parameters&&) = default;                    ///< Move constructor
@@ -393,10 +395,16 @@ public:
 
 //==============================================================================
 //==============================================================================
+struct CreateNodeParams;
+
 /** @internal */
 namespace render_utils
 {
 /** @internal */
+/** Max Studio (2026-11-14): builds a render graph with the plug-ins already in offline mode (unless realTime) and the
+    latency compensation taken after their reset. Message thread, with the edit's playback graph freed. */
+std::unique_ptr<tracktion::graph::Node> createRenderGraph (Edit&, const CreateNodeParams&, bool realTime);
+
 std::unique_ptr<Renderer::RenderTask> createRenderTask (Renderer::Parameters, juce::String desc,
                                                         std::atomic<float>* progressToUpdate,
                                                         juce::AudioFormatWriter::ThreadedWriter::IncomingDataReceiver* thumbnail);
