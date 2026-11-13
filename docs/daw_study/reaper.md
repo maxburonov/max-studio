@@ -271,3 +271,9 @@ screensets, extension state, render presets, waveform / peak caches and display 
 **1.9 %** of all cores (Reaper 2.5 %), callback 3.4 % (max 3.5 %), 476 plug-in calls rested per block. The "playing" line
 of that run is NOT valid: the transport had not started (audio threads 2, 275 calls rested, no PLAY start in perf.log) -
 the hook now waits for real playback and logs "AUDIOPERF transport playing" (0.1.31); the playing run is to repeat.
+0.1.31 (2026-11-14 00:11, two valid runs; device Mac mini Speakers out + BlackHole 2ch in = two devices joined):
+stopped process **3.0 / 3.2 %**, callback 7.0 / 7.3 %; playing (4 audio threads) process **19.5 / 19.6 %**, callback
+**34.4 / 34.5 %** (max 38.1), xruns 2 / 0. Playing is HEAVIER than 2026-11-11 (13 %, callback 9-11 %, 10 threads) and
+Reaper (9.6 %). Changed since then: 4 automatic audio threads instead of 10, the audio workgroup (0.1.24), and the
+device (input on another device). Next: one run with Audio threads = All, one with the input device = the output
+device, to tell which.
