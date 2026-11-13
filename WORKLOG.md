@@ -1772,3 +1772,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 12:58 user: "not close at all" -> explained (no copy of their panel: project rule + risk when sharing); user: "be inspired, change the design, but do not make it ugly" -> 324 redrawn as our own: one light signal line with glass module tiles on it (gradient edges in each module colour, the chosen tile lifted and lit, a beam down to its detail), a big detail panel (Tone: glowing result curve over your voice / target, ring knobs), an Intensity hero ring with "what it heard", a song strip with a real-looking waveform and the parts; segmented target picker, A/B, Listen again.
 
 - 2026-11-13: 324 Max Voice — "juda xunuk" dan keyin 3 ta boshqa yo'nalish (A Deep blue, B Neon minimal, C Graphite hardware): design/324_directions.html/.png. Foydalanuvchi tanlaydi.
+
+- 2026-11-13 13:04: "deep blue bilan neonni ozgina aralashtir" — design/324_blue_neon.html/.png (A ko'k shisha kartalar + B neon chiziq/katta raqam).
