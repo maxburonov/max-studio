@@ -174,13 +174,22 @@ struct ModelUpdateFunctions
         updating the document synchronously here would reenter the plugin's document
         controller - defer to the next message loop iteration instead, re-checking
         that the edit is still open when the callback runs. */
+    // (Max Studio 2026-11-14, review H6) coalesced: one pending refresh per edit, however many notifications arrive before
+    // it runs (every notification posted its own refresh of every ARA clip before - ara.log showed them looping)
+    static std::set<Edit*>& pendingEdits() { static std::set<Edit*> s; return s; }
+
     static void deferContentChanged (Edit& edit)
     {
         auto editPtr = &edit;
         auto& engine = edit.engine;
 
+        if (! pendingEdits().insert (editPtr).second)
+            return;                                         // a refresh is already on its way
+
         juce::MessageManager::callAsync ([&engine, editPtr]
         {
+            pendingEdits().erase (editPtr);
+
             for (auto e : engine.getActiveEdits().getEdits())
                 if (e == editPtr)
                     return notifyARAContentChanged (*e);

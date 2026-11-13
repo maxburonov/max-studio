@@ -11541,6 +11541,7 @@ public:
             case Cmd::unlinkMelodyne:
             {
                 int n = 0;
+                e.getUndoManager().beginNewTransaction ("Unlink Melodyne Copy");
                 for (auto c : selClips) if (auto acb = dynamic_cast<te::AudioClipBase*> (c); acb != nullptr && acb->isUsingARA() && TrackHelpers::isLinkedARACopy (*c)) { TrackHelpers::unlinkARACopy (*c); ++n; }
                 setStatus (n > 0 ? "Unlinked " + String (n) + " Melodyne clip(s): their edits are their own now" : String ("No linked Melodyne clip selected"));
                 break;

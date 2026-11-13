@@ -1672,16 +1672,46 @@ public:
 
             updatePlaybackRegionProperties();
             auto playbackRegionProperties = getPlaybackRegionProperties();
+
+            // (Max Studio 2026-11-14, review H6) nothing changed = nothing sent: every resend drew a "content changed" back
+            // from the plug-in, which refreshed every clip again (the loop in ara.log)
+            const auto key = juce::String (playbackRegionProperties.startInModificationTime, 9) + "|" + juce::String (playbackRegionProperties.durationInModificationTime, 9)
+                           + "|" + juce::String (playbackRegionProperties.startInPlaybackTime, 9) + "|" + juce::String (playbackRegionProperties.durationInPlaybackTime, 9)
+                           + "|" + juce::String ((juce::pointer_sized_int) playbackRegionProperties.regionSequenceRef) + "|" + juce::String ((int) playbackRegionProperties.transformationFlags)
+                           + "|" + juce::String ((juce::pointer_sized_int) playbackRegionProperties.musicalContextRef);
+            if (key == lastSentProperties)
+                return;
+
+            lastSentProperties = key;
             doc.dci->updatePlaybackRegionProperties (doc.dcRef, playbackRegionRef, &playbackRegionProperties);
         }
     }
 
     ARAPlaybackRegionRef playbackRegionRef = nullptr;
+    juce::String lastSentProperties;          // (Max Studio: what updateRange() sent last)
 
     /** NB: This is where time-stretching is setup */
     SizedStruct<ARA_STRUCT_MEMBER (ARAPlaybackRegionProperties, color)> getPlaybackRegionProperties()
     {
-        auto regionSequenceRef = doc.regionSequences[trackID]->regionSequenceRef;
+        // (Max Studio 2026-11-14, review H5) find, not [] (which made an empty entry and dereferenced it - a clip moved to a
+        // track that has no region sequence yet, or an undone track delete); a missing one is made for the clip's track
+        auto valid = [&] (auto it) { return it != doc.regionSequences.end() && it->second != nullptr; };
+        auto seqIt = doc.regionSequences.find (trackID);
+
+        if (! valid (seqIt) && clip.getTrack() != nullptr)
+        {
+            const auto now = clip.getTrack()->itemID;           // the track the clip is on now
+            seqIt = doc.regionSequences.find (now);
+
+            if (! valid (seqIt))
+            {
+                doc.regionSequences.erase (now);
+                doc.regionSequences[now] = std::make_unique<RegionSequenceWrapper> (doc, clip.getTrack());
+                seqIt = doc.regionSequences.find (now);
+            }
+        }
+
+        auto regionSequenceRef = seqIt != doc.regionSequences.end() && seqIt->second != nullptr ? seqIt->second->regionSequenceRef : nullptr;
 
         // Only request the transformations the clip actually needs: plain linear
         // time-stretching when the speed ratio isn't 1. Reflecting-tempo stretch and

@@ -5178,6 +5178,7 @@ public:
             {
                 TrackHelpers::captureARAForCopy (*c);
                 c->moveTo (*t);
+                TrackHelpers::clearARACaptureLater (*c);       // (review H7: a move leaves no stale archive behind)
             }
         auto& sel = project.getSelection();
         sel.deselectAll();

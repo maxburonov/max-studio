@@ -327,10 +327,15 @@ namespace TrackHelpers
         return false;
     }
     // its own modification again (a clone of the shared one: the edits so far are kept)
+    // (2026-11-14, review H7) undoable, and the clip takes its own modification at once (it kept sharing the edits until
+    // the project was opened again)
     inline void unlinkARACopy (te::Clip& c)
     {
-        c.state.setProperty (araLink, (int64) (Random::getSystemRandom().nextInt64() & 0x7fffffffffffffffLL), nullptr);
+        c.state.setProperty (araLink, (int64) (Random::getSystemRandom().nextInt64() & 0x7fffffffffffffffLL), &c.edit.getUndoManager());
+        if (auto acb = dynamic_cast<te::AudioClipBase*> (&c))
+            if (auto proxy = acb->getARAProxy()) proxy->contentHasChanged();
     }
+
 
     inline ValueTree copyClipState (te::Clip& c)
     {
@@ -359,6 +364,18 @@ namespace TrackHelpers
         }
     }
     inline void clearARACapture (te::Clip& c) { auto v = c.state; dropARAArchive (v); }
+    // after a MOVE (not a copy) the archive taken for it is dropped once the clip plays from its new place, so a stale one
+    // can never be restored over newer edits later
+    inline void clearARACaptureLater (te::Clip& c)
+    {
+        Timer::callAfterDelay (3000, [e = &c.edit, id = c.itemID]
+        {
+            if (LiveEdit::current != e) return;
+            if (auto* cl = te::findClipForID (*e, id))
+                if (auto acb = dynamic_cast<te::AudioClipBase*> (cl); acb != nullptr && acb->getARAProxy() != nullptr)
+                    clearARACapture (*cl);
+        });
+    }
 
     // Low Latency mode (control bar): plugins that delay the sound more than a few ms are bypassed while
     // recording / playing live, and come back exactly as they were when it is switched off
