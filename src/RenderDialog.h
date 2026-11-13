@@ -1148,7 +1148,7 @@ private:
             // (2026-11-14, review AE3) mono WAV: rendered as 32-bit float without dither, then summed and dithered ONCE at
             // the chosen depth (it was dithered and rounded before the sum and again after it)
             const int monoBits = p.bitDepth; const bool monoDither = p.ditheringEnabled;
-            if (wantMono && f == wav && p.bitDepth < 32) { p.bitDepth = 32; p.ditheringEnabled = false; }
+            if (wantMono && p.audioFormat == afm.getWavFormat() && p.bitDepth < 32) { p.bitDepth = 32; p.ditheringEnabled = false; }
             p.quality = f == ogg ? 8 : 0;
             switch (levelBox.getSelectedItemIndex())
             {
@@ -1163,6 +1163,14 @@ private:
                 }
                 default: break;
             }
+            // (2026-11-14, review AE4) mono: the level is set AFTER the sum (normalising the stereo file first gave a
+            // different peak / loudness once the two sides were added)
+            int monoNorm = 0; float monoTarget = 0.0f;
+            if (wantMono && (p.shouldNormalise || p.shouldNormaliseByLUFS))
+            {
+                monoNorm = p.shouldNormaliseByLUFS ? 2 : 1; monoTarget = p.normaliseToLevelDb;
+                p.shouldNormalise = p.shouldNormaliseByLUFS = p.limitTruePeak = false;
+            }
             p.metadata.set ("bpm", String (edit.tempoSequence.getTempo (0)->getBpm()));
             if (status) status ("Rendering " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
             String err;
@@ -1176,7 +1184,7 @@ private:
                 if (err == "Render cancelled") break;
                 continue;
             }
-            if (wantMono && ! sumToMono (out, p.audioFormat, monoBits, monoDither))
+            if (wantMono && ! sumToMono (out, p.audioFormat, monoBits, monoDither, monoNorm, monoTarget))
             {
                 lastError = "Could not make " + out.getFileName() + " mono";
                 RenderView::log ("fail   " + lastError);
@@ -1322,7 +1330,7 @@ private:
     }
 
     // (L + R) / 2 into a one-channel file of the same format, in place
-    static bool sumToMono (const File& f, AudioFormat* format, int bits, bool dither)
+    static bool sumToMono (const File& f, AudioFormat* format, int bits, bool dither, int normMode = 0, float targetDb = 0.0f)
     {
         if (format == nullptr) return false;
         AudioFormatManager fm; fm.registerBasicFormats();
@@ -1336,6 +1344,24 @@ private:
         rd.reset();
         AudioBuffer<float> m (1, len);
         for (int i = 0; i < len; ++i) { float v = 0; for (int c = 0; c < b.getNumChannels(); ++c) v += b.getSample (c, i); m.setSample (0, i, v / (float) b.getNumChannels()); }
+        // the level, on the mono signal itself: 1 = sample peak to targetDb, 2 = loudness to targetDb LUFS with the
+        // true peak held under -1 dBTP (gain only, as for stereo)
+        if (normMode == 1)
+        {
+            const float pk = m.getMagnitude (0, 0, len);
+            if (pk > 1.0e-6f) m.applyGain (Decibels::decibelsToGain (targetDb) / pk);
+        }
+        else if (normMode == 2)
+        {
+            float lufs = -100.0f, tp = -100.0f;
+            LoudnessMeter::measureBuffer (m, rate, lufs, tp);
+            if (lufs > -70.0f)
+            {
+                float gainDb = targetDb - lufs;
+                if (tp > -100.0f && tp + gainDb > -1.0f) gainDb = -1.0f - tp;
+                m.applyGain (Decibels::decibelsToGain (gainDb));
+            }
+        }
         if (dither && bits == 16)
         {
             Random rnd; const float q = 1.0f / 32768.0f;

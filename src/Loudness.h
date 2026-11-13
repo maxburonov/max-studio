@@ -162,6 +162,23 @@ public:
         return m.integrated;
     }
 
+    // offline: integrated loudness and true peak (dBTP) of a buffer (one channel = played on both speakers, as the
+    // file check above reads it)
+    static void measureBuffer (const AudioBuffer<float>& b, double rate, float& lufs, float& truePeak)
+    {
+        LoudnessMeter m;
+        m.prepare (rate);
+        const int chunk = 8192, len = b.getNumSamples();
+        for (int pos = 0; pos < len; pos += chunk)
+        {
+            const int num = jmin (chunk, len - pos);
+            m.process (b.getReadPointer (0, pos), b.getNumChannels() > 1 ? b.getReadPointer (1, pos) : nullptr, num);
+            m.update();
+        }
+        m.update();
+        lufs = m.integrated; truePeak = m.truePeakDb;
+    }
+
 private:
     struct Biquad { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; };
     struct Stage
