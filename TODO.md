@@ -832,3 +832,4 @@
   (render R1-R4, ijro P1-P5, plaginlar/crash H1-H9, ish jarayoni W1-W12). R1 va P1 kodda tasdiqlandi. User: "test tugasin, keyin build haqida o'ylaymiz" - hech narsa tuzatilmadi.
 - 2026-11-14 01:45 user: "yana testerlar: audio engineer, dizaynerlar, umumiy xato topuvchilar; hamma xatolarni to'plab keyin ishni boshla". 5 tekshiruvchi tugadi.
   Birlashtirilgan ro'yxat: docs/review/2026-11-14_backlog.md (38 band, 4 daraja). Ish Tier 1 dan boshlandi.
+- 2026-11-14: backlog ishi -> 0.1.33 (WORKLOG). Qolganlar backlog'da: AE7, AE9, AE11, Q1, P4, H-design (crash sandbox - foydalanuvchi tanlovi), DS1-DS15, toza audio tozalash.

@@ -1859,3 +1859,26 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   arrangementPicture zoomed the whole song and the restore was not drawn before the app closed.
 - Grid over clips (paintArrangeGrid overClips): 4-bar / bar / beat / sub alpha 0.18 / 0.14 / 0.08 / 0.04 (was 0.30 / 0.24 / 0.13 / 0.07).
 - Syntax: Main clean.
+
+### 2026-11-14 - review backlog worked through -> 0.1.33
+- Source: docs/review/2026-11-14_independent_review.md (4 reviewers) + 5 more (audio engineer, designers, general testers),
+  merged in docs/review/2026-11-14_backlog.md (38 items). Tier 1 (crash / data loss / render) all done; Tier 2 / 3 mostly.
+- Render: plug-ins set offline before every render graph (createRenderGraph used by createRenderTask, RenderTask, clip render job),
+  latency re-read after reset and the graph rebuilt if it moved; render locks the project; render at another sample rate now renders
+  at the project rate and converts afterwards (src/Resample.h, Kaiser windowed sinc, 64 zero crossings) - measured with
+  tools/test_resample.cpp: passband 100 Hz-20 kHz within 0.0002 dB, tones from the new Nyquist up left at -99.4 dB or lower
+  (96->44.1, 48->44.1, 88.2->44.1; method: least-squares sine fit / RMS of the converted tone). Mono: summed, then the level
+  (peak / LUFS with -1 dBTP, gain only), dither once.
+- Sound: pan law "0 dB" = balance (no +6 dB at hard pan); bypassed latent internal plug-ins delay-compensated; bypass de-click (step
+  faded over 5 ms) on every plug-in switch; width ramped per block; dither once, no DC; true peak BS.1770-4 polyphase (within 0.11 dB
+  of a 32x reference, scratchpad tp_bs1770.py); new Max Verb on a return track 100 % wet.
+- Speed: worker threads upgraded to real-time on the worker itself (was the creating thread), counts in the audioperf line; the thread
+  count no longer changes at Play / Stop (pool rebuilt under the callback lock before); audio watch opt-in (MAX_AUDIO_STACKS=1);
+  VolumeAndPan audio thread reads atomic copies; Cmd+S uses the picture taken during the work; Max Voice editor idle -> no repaints.
+- Safety: async-signal-safe crash trail; Save at quit checked; Save As / Collect / takes; ARA null deref + notification loop;
+  background jobs hold IDs not pointers; many missing undo steps.
+- Editing: marquee delete splits every clip; piano roll arrows on the selection; /8 MIDI export and bar navigation; ripple moves
+  automation; glue keeps clip FX and skips muted MIDI; chain / routing paste with fresh IDs, no automation, same-project IDs, taps.
+- Not done (open in the backlog): AE7 oversampling, AE9 (pre-fader = pre-pan, as Logic; follow-pan option later), AE11 (Max Breath
+  look-ahead by design), Q1 tempo edit paths, P4 render-ahead, crash sandbox (step 0 / 1 - the user's choice), design items DS1-DS15.
+- Syntax: graph, playback, plugins, model_2, Main units clean (clang/gcc -fsyntax-only on the server). Not built or run on the Mac yet.
