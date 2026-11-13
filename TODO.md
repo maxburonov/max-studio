@@ -809,3 +809,6 @@
 
 - 2026-11-13 23:14 user: "1:45-1:46 dan keyin yana qitirlab kechikdi (0.1.27 render). Xatoni topguncha online render qo'sh, track zarur".
   Qilindi (0.1.28): Render oynasida "Online render (real time)" - har blok real tezlikda, plaginlar real-time rejimida (ijrodagidek). Sabab hali ochiq.
+  23:26 user: "Online render'da hammasi joyida" -> muammo faqat tez (offline) render'da: plaginlar real vaqtdan tez ishlaganda.
+  Keyingi qadam: offline'da qaysi plagin buzilishini aniqlash (Instinct / Auto-Tune EFX+ / UAD Legacy - har birini alohida render qilib solishtirish);
+  shunday plaginlar bor loyihada render oynasi online'ni o'zi taklif qilsin.
