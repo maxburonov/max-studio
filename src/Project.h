@@ -1207,7 +1207,11 @@ private:
         }
         else
         {
-            if (edit->hasChangedSinceSaved() && (! busy || Time::getCurrentTime() - lastRecovery >= RelativeTime::minutes (3)))
+            // (user 2026-11-13 23:39) the recovery copy every 2 minutes (it was every 30 s - every plug-in asked for its
+            // state each time); still waits for a stop while playing unless it is 3 minutes old
+            const auto sinceCopy = Time::getCurrentTime() - lastRecovery;
+            if (edit->hasChangedSinceSaved() && sinceCopy >= RelativeTime::minutes (2)
+                 && (! busy || sinceCopy >= RelativeTime::minutes (3)))
                 writeRecoveryNow();
         }
     }

@@ -816,3 +816,4 @@
 - 2026-11-13 23:33 user: "muammo Instinct da emas - Reaper da offline ham online ham joyida". -> sabab Max Studio ning tez render'ida.
   Tekshirildi: fon stretcher render'da ishlatilmaydi; fayl yozuvchi sinxron. Topildi: render paytida har 30 s recovery copy (barcha plaginlardan holat so'raydi) -
   23:21 render'ida 4 marta. Reaper render paytida saqlamaydi. 0.1.29: render paytida avto-saqlash va latency kuzatuvchisi to'xtaydi. O'lchab tasdiqlanmagan.
+- 2026-11-13 23:39 user: "30 soniyada saqlash shart emas, 2-5-10 daqiqa yetadi" -> 0.1.30: recovery copy har 2 daqiqada (backup 5 daqiqa, Settings'da o'zgarmaydi).
