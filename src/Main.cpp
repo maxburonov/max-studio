@@ -4720,7 +4720,9 @@ public:
                     {
                         audio.createDirectory();
                         dest = audio.getChildFile (f.getFileName());
-                        if (dest.existsAsFile() && dest.getSize() != f.getSize()) dest = audio.getNonexistentChildFile (f.getFileNameWithoutExtension(), f.getFileExtension());
+                        // (2026-11-14, review D4 / Q4 / C7) a file of the same name there is used only if its CONTENT is the
+                        // same - two different "Vocal.wav" of the same length (same size) were swapped silently before
+                        if (dest.existsAsFile() && ! dest.hasIdenticalContentTo (f)) dest = audio.getNonexistentChildFile (f.getFileNameWithoutExtension(), f.getFileExtension());
                         if (! dest.existsAsFile() && ! f.copyFileTo (dest)) { dest = File(); continue; }
                         ++n;
                     }
@@ -12417,7 +12419,14 @@ public:
             "Do you want to save the changes to \"" + project.getTitle() + "\"?", "Save", "Don't Save", "Cancel", nullptr,
             ModalCallbackFunction::create ([this, then] (int r)
             {
-                if (r == 1) { if (project.hasFile()) { project.save (true); then(); } else saveAsDialog (then); }   // (no picture taken now)
+                if (r == 1)
+                {
+                    if (! project.hasFile()) { saveAsDialog (then); return; }
+                    if (project.saveBlocking()) then();          // (written now and checked; no picture taken now)
+                    else AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Save failed",
+                             "The project could not be written to\n" + project.getFile().getFullPathName()
+                             + "\n\nNothing was closed. Check the drive, then save again (or Save As).");
+                }
                 else if (r == 2) then();
             }));
     }
@@ -12919,8 +12928,9 @@ public:
             then ([this, r]
             {
                 auto recent = project->getRecent();
-                const File f = r == 1 && project->recoveryFile().existsAsFile() ? project->recoveryFile()
-                             : (! recent.isEmpty() && File (recent[0]).existsAsFile() ? File (recent[0]) : project->recoveryFile());
+                // (2026-11-14) Restore = the newest state (never an older recovery copy than the saved project); 2 = the last project
+                const File f = r == 1 ? project->bestRecoverySource (recent)
+                                      : (! recent.isEmpty() && File (recent[0]).existsAsFile() ? File (recent[0]) : project->bestRecoverySource (recent));
                 const bool isRecovery = f == project->recoveryFile();
                 if (r == 1 || r == 2) { if (isRecovery) project->openRecovery(); else project->openProject (f); }
                 if (r == 3) project->openProjectSafe (f, isRecovery ? project->recoveryProject() : f);
@@ -13053,8 +13063,7 @@ public:
         else if (project->crashedLastTime())
         {
             // a plugin may have taken the app down: offer the session with third-party plugins taken out
-            auto f = project->recoveryFile().existsAsFile() ? project->recoveryFile()
-                   : (! recent.isEmpty() && File (recent[0]).existsAsFile() ? File (recent[0]) : File());
+            auto f = project->bestRecoverySource (recent);      // (2026-11-14: never an older state than the saved project)
             if (f.existsAsFile())
                 AlertWindow::showYesNoCancelBox (MessageBoxIconType::QuestionIcon, "Recover session?",
                     "Max Studio did not close normally last time.\n\nRestore the session as it was, or open it in safe mode: "

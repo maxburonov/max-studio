@@ -49,6 +49,7 @@ public:
         enableAllMidiInputs();
         StartupLog::stage ("  MIDI inputs on");
 
+        keepCrashRecovery();
         lockFile.create();
         startTimer (30 * 1000);   // backup tick (checks interval)
     }
@@ -71,9 +72,12 @@ public:
         selection = nullptr;
         patterns = nullptr;
         selectedTrack = nullptr;   // must let go of the track before the edit goes (else its clips outlive the edit)
-        lockFile.deleteFile();     // a clean quit: never offer recovery for it next time
         waitForWrites();
-        recoveryFile().deleteFile();
+        if (! lastSaveFailed.load())   // a clean quit: never offer recovery for it next time (kept when the last save failed)
+        {
+            lockFile.deleteFile();
+            recoveryFile().deleteFile();
+        }
         MaxUIBehaviour::focusedEdit = nullptr;
         edit = nullptr;
     }
@@ -420,12 +424,15 @@ public:
                         + String (roundToInt (t1 - t0)) + " ms)" + (edit->getTransport().isPlaying() ? ", while playing" : ""));
         ++writesPending;
         auto alive = aliveFlag;
-        writer.addJob ([copy, f, alsoTo, done, alive, preview, this]
+        const auto recoveryAfterSave = recoveryFile();
+        writer.addJob ([copy, f, alsoTo, done, alive, preview, markAsSaved, recoveryAfterSave, this]
         {
             bool ok = false;
             auto tree = copy;
             putPreview (tree, preview);
             if (auto xml = tree.createXml()) { ok = xml->writeTo (f); if (alsoTo != File()) xml->writeTo (alsoTo); }
+            if (markAsSaved) lastSaveFailed = ! ok;      // (2026-11-14: a quit keeps the lock + recovery copy if so)
+            if (markAsSaved && ok) recoveryAfterSave.deleteFile();   // (review D3: it is older than what was just saved)
             --writesPending;
             if (done) MessageManager::callAsync ([done, ok, alive] { if (*alive) done (ok); });
         });
@@ -457,6 +464,21 @@ public:
                     used.addIfNotAlreadyThere (w->getOriginalFile().getFullPathName());
         Peaks::Cache::get().tidy (hasFile() ? file.getParentDirectory() : File(), used);
     }
+
+    // (2026-11-14, review W3 / D2) Save from "Save changes?" when quitting or switching: written NOW and checked. A failed
+    // save returns false (the caller keeps the project open); before, the write was queued, the quit went on and the
+    // failure message was never shown - the work was gone.
+    bool saveBlocking()
+    {
+        if (! hasFile() || edit == nullptr) return false;
+        waitForWrites();                                  // an older queued write of the same file goes first
+        tidyPeaks();
+        const bool ok = writeTo (file, true, takePreview (true, true));
+        lastSaveFailed = ! ok;
+        if (! ok) { edit->markAsChanged(); sendChangeMessage(); }
+        return ok;
+    }
+    std::atomic<bool> lastSaveFailed { false };
 
     // quitting: the picture taken during the work is used (none is taken now - user 2026-11-13 23:03: on Quit the
     // arrangement was zoomed to the whole song for the picture and stayed like that on the screen until the app closed)
@@ -541,6 +563,10 @@ public:
     {
         auto target = f.withFileExtension ("maxs");
         target.getParentDirectory().createDirectory();
+        waitForWrites();          // (2026-11-14, review D10: a queued older write never lands on top of this one)
+        // (2026-11-14, review D1) the file must exist before the relative paths are made from it: JUCE treats a path that
+        // does not exist as a folder, so "Song/Audio/x.wav" was written as "../Audio/x.wav" and was missing on reopen
+        const bool madeTarget = ! target.existsAsFile() && target.create().wasOk();
         // the clips' audio paths: found from the old place, written again from the new one (relative inside the
         // project folder, absolute outside it); then recordings and collected audio go to the new folder too
         const auto oldBase = editRef != nullptr ? *editRef : file;
@@ -557,6 +583,7 @@ public:
             if (editRef != nullptr) *editRef = oldBase;
             for (auto& [w, af] : sources)
                 w->state.setProperty (te::IDs::source, te::SourceFileReference::findPathFromFile (*edit, af, af.isAChildOf (oldBase.getParentDirectory())), nullptr);
+            if (madeTarget && target.getSize() == 0) target.deleteFile();     // (the empty file made above)
             return false;
         }
         file = target;
@@ -587,6 +614,7 @@ public:
     bool saveAsTemplate (const String& name)
     {
         auto f = Settings::templatesDir().getChildFile (File::createLegalFileName (name) + ".maxs");
+        waitForWrites();
         return writeTo (f, false);
     }
 
@@ -691,6 +719,31 @@ public:
 
     // Recovery: a lock file that survives only when the app crashed
     File recoveryFile() const           { return Settings::appDataDir().getChildFile ("recovery.maxs"); }
+    // (2026-11-14, review D3 / W5) what to offer after a crash: the recovery copy only when it is newer than the project it
+    // belongs to (a project saved after the copy was made is the newer state); else the project, else the last recent one
+    File bestRecoverySource (const StringArray& recent) const
+    {
+        const auto rf = recoveryFile();
+        if (rf.existsAsFile())
+        {
+            const auto rp = recoveryProject();
+            if (rp.existsAsFile() && rp.getLastModificationTime() >= rf.getLastModificationTime()) return rp;
+            return rf;
+        }
+        return ! recent.isEmpty() && File (recent[0]).existsAsFile() ? File (recent[0]) : File();
+    }
+    // a crashed session's recovery copy is kept aside first (Recovered/), so nothing done after the start can overwrite it
+    void keepCrashRecovery() const
+    {
+        const auto rf = recoveryFile();
+        if (! previousSessionCrashed || ! rf.existsAsFile()) return;
+        auto dir = Settings::appDataDir().getChildFile ("Recovered");
+        dir.createDirectory();
+        rf.copyFileTo (dir.getChildFile ("recovery_" + rf.getLastModificationTime().formatted ("%Y-%m-%d_%H-%M-%S") + ".maxs"));
+        auto old = dir.findChildFiles (File::findFiles, false, "recovery_*.maxs");
+        std::sort (old.begin(), old.end(), [] (const File& a, const File& b) { return a.getLastModificationTime() > b.getLastModificationTime(); });
+        for (int i = 20; i < old.size(); ++i) old.getReference (i).deleteFile();
+    }
     bool crashedLastTime() const        { return previousSessionCrashed; }
 
     //==============================================================================
@@ -1184,8 +1237,21 @@ private:
     static void pruneBackups (const File& dir, int keep, const String& prefix)
     {
         auto files = dir.findChildFiles (File::findFiles, false, "*.maxs");
+        // (2026-11-14, review W6 / D8) exactly <title>_dd.mm.yyyy_HH-MM-SS: "Song_" also matched "Song_2_14.11.2026_..."
+        // so projects "Song" and "Song_2" in one folder deleted each other's backups
+        auto isStamp = [] (const String& r)
+        {
+            if (r.length() != 19) return false;
+            for (int i = 0; i < 19; ++i)
+            {
+                const auto ch = r[i];
+                const bool sep = (i == 2 || i == 5) ? ch == '.' : i == 10 ? ch == '_' : (i == 13 || i == 16) ? ch == '-' : CharacterFunctions::isDigit (ch);
+                if (! sep) return false;
+            }
+            return true;
+        };
         files.removeIf ([&] (const File& f) { auto n = f.getFileNameWithoutExtension();
-                                              return ! n.startsWith (prefix) || ! n.substring (prefix.length()).containsOnly ("0123456789._-"); });
+                                              return ! n.startsWith (prefix) || ! isStamp (n.substring (prefix.length())); });
         std::sort (files.begin(), files.end(), [] (const File& a, const File& b)
                    { return a.getLastModificationTime() > b.getLastModificationTime(); });
         for (int i = keep; i < files.size(); ++i)
