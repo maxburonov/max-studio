@@ -27,6 +27,11 @@ const css=`
 .msk small{display:block;font-size:10px;letter-spacing:.2em;color:#9fb2f0}.msk b{display:block;font-size:22px;font-weight:300;margin-top:3px;white-space:nowrap}
 .mdial{position:relative;flex:none;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#e2e8ff 45%,#9fb3ff);box-shadow:0 8px 18px rgba(0,0,30,.55),inset 0 -5px 10px rgba(30,60,180,.35)}
 .mdial i{position:absolute;left:50%;top:9%;width:4px;height:26%;margin-left:-2px;border-radius:2px;background:#0b1f7a;transform-origin:2px 160%}
+.orbk{position:relative;justify-content:flex-start;padding-top:8px;gap:0}
+#orb{width:250px;height:200px}
+.orbv{position:absolute;left:0;right:0;top:198px;text-align:center;pointer-events:none}.orbv small{display:inline-block;margin-right:10px;font-size:10.5px;letter-spacing:.22em;color:#c9d5ff}.orbv b{font-size:24px;font-weight:300;text-shadow:0 2px 12px rgba(0,0,40,.8)}
+.msl{position:absolute;left:30px;right:30px;bottom:18px}.mslt{display:flex;justify-content:space-between;font-size:10.5px;letter-spacing:.18em;color:#c9d5ff}.mslt.dim{letter-spacing:.04em;color:#7f93d6;margin-top:7px}
+.mslb{position:relative;height:6px;border-radius:3px;background:rgba(255,255,255,.12);margin-top:9px}.mslb i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:linear-gradient(90deg,#4d78ff,#fff)}.mslb u{position:absolute;top:-6px;width:26px;height:18px;margin-left:-13px;border-radius:6px;background:#fff;box-shadow:0 3px 10px rgba(0,0,40,.6)}
 .mdial svg{position:absolute;left:0;top:0;overflow:visible}`;
 function dial(sz,v){const a=-135+270*v,r=sz/2+7,c=sz/2;const arc=(v0,v1)=>{const p=t=>{const g=(-135+270*t-90)*Math.PI/180;return [c+r*Math.cos(g),c+r*Math.sin(g)]};const [x0,y0]=p(v0),[x1,y1]=p(v1);return `M${x0} ${y0} A${r} ${r} 0 ${(v1-v0)*270>180?1:0} 1 ${x1} ${y1}`};
  return `<div class="mdial" style="width:${sz}px;height:${sz}px"><svg width="${sz}" height="${sz}"><path d="${arc(0,1)}" stroke="rgba(255,255,255,.12)" stroke-width="3" fill="none" stroke-linecap="round"/><path d="${arc(0,Math.max(.001,v))}" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/></svg><i style="transform:rotate(${a}deg)"></i></div>`}
@@ -35,7 +40,8 @@ window.buildModule=function(id,el){
  const p=M[id];const st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
  el.innerHTML=`<div class="mdh">${p.t}<span>${p.s}</span></div><div class="mchips">${p.chips.map((c,i)=>`<span class="mchip ${i===p.on?'on':''}">${c}</span>`).join('')}</div>
  <canvas class="mviz" id="mv"></canvas>
- <div class="mbig">${p.big.map(([n,v,x])=>`<div class="mbk">${dial(112,x)}<small>${n}</small><b>${v}</b></div>`).join('')}</div>
+ <div class="mbig">${id==='tone'?`<div class="mbk orbk"><canvas id="orb"></canvas><div class="orbv"><small>MATCH</small><b>60 %</b></div>
+   <div class="msl"><div class="mslt"><span>SMOOTH</span><span>40 %</span></div><div class="mslb"><i style="width:40%"></i><u style="left:40%"></u></div><div class="mslt dim"><span>gentle</span><span>exact</span></div></div></div>`:p.big.map(([n,v,x])=>`<div class="mbk">${dial(112,x)}<small>${n}</small><b>${v}</b></div>`).join('')}</div>
  <div class="mrow">${p.row.map(([n,v,x])=>`<div class="msk">${dial(56,x)}<div><small>${n}</small><b>${v}</b></div></div>`).join('')}</div>`;
  const W=700,H=304,D=2,c=document.getElementById('mv');c.width=W*D;c.height=H*D;c.style.width=W+'px';c.style.height=H+'px';
  const x=c.getContext('2d');const V=window.VD,fb=V.fb,NB=fb.length;
@@ -58,14 +64,28 @@ window.buildModule=function(id,el){
   x.beginPath();for(let i=0;i<n;i++){let s=scale;if(grArr)s*=Math.pow(10,-grArr[i]/20);x.lineTo(x0+i*w/n,cy-V.wmax[i]*h/2*s)}for(let i=n-1;i>=0;i--){let s=scale;if(grArr)s*=Math.pow(10,-grArr[i]/20);x.lineTo(x0+i*w/n,cy-V.wmin[i]*h/2*s)}x.closePath();x.fillStyle=g;x.fill();
   x.beginPath();for(let i=0;i<n;i++){let s=scale;if(grArr)s*=Math.pow(10,-grArr[i]/20);x.lineTo(x0+i*w/n,cy-V.wrms[i]*h*.9*s)}for(let i=n-1;i>=0;i--){let s=scale;if(grArr)s*=Math.pow(10,-grArr[i]/20);x.lineTo(x0+i*w/n,cy+V.wrms[i]*h*.9*s)}x.closePath();x.fillStyle='rgba(255,255,255,.55)';x.fill()}
  let t0=performance.now();
+ const oc=document.getElementById('orb');let ox=null,PTS=[];if(oc){oc.width=250*D;oc.height=200*D;ox=oc.getContext('2d');const n=1100,ga=Math.PI*(3-Math.sqrt(5));for(let i=0;i<n;i++){const y=1-2*(i+.5)/n,r=Math.sqrt(1-y*y),a=i*ga;PTS.push([Math.cos(a)*r,y,Math.sin(a)*r])}}
+ function orb(t,e){const W2=250,H2=200,cx=125,cy=100,R=66;ox.setTransform(D,0,0,D,0,0);ox.clearRect(0,0,W2,H2);
+  const rg=ox.createRadialGradient(cx-20,cy-25,5,cx,cy,R*1.1);rg.addColorStop(0,'rgba(120,150,255,.22)');rg.addColorStop(1,'rgba(10,20,80,0)');ox.fillStyle=rg;ox.beginPath();ox.arc(cx,cy,R*1.1,0,7);ox.fill();
+  const a=t*.35,ca=Math.cos(a),sa=Math.sin(a),tl=.35,ct=Math.cos(tl),st=Math.sin(tl);const pulse=1+.035*e;
+  for(const [px,py,pz] of PTS){let X=px*ca+pz*sa,Z=-px*sa+pz*ca;let Y=py*ct-Z*st;Z=py*st+Z*ct;const d=(Z+1)/2;const r=R*pulse*(1+.02*Math.sin(px*9+t*3));
+   ox.fillStyle=`rgba(${190+65*d|0},${205+50*d|0},255,${.08+.75*d*d})`;const s=.6+1.5*d;ox.fillRect(cx+X*r-s/2,cy+Y*r-s/2,s,s)}
+  const R2=R+20,a0=Math.PI*.75,span=Math.PI*1.5,v=.6;ox.lineWidth=2;ox.strokeStyle='rgba(255,255,255,.10)';ox.beginPath();ox.arc(cx,cy,R2,a0,a0+span);ox.stroke();
+  const cols=[[42,91,255],[61,245,255],[154,107,255],[255,77,170]];const N=90;for(let k=0;k<N;k++){const f=k/N;if(f>v)break;const q=f*(cols.length-1),j=Math.min(cols.length-2,q|0),u=q-j;const c=cols[j].map((c0,m)=>c0+(cols[j+1][m]-c0)*u|0);
+   ox.strokeStyle=`rgba(${c},${.35+.65*f/v})`;ox.lineWidth=3;ox.lineCap='round';ox.beginPath();ox.arc(cx,cy,R2,a0+span*f,a0+span*(f+1/N)+.004);ox.stroke()}
+  const ae=a0+span*v;ox.fillStyle='#fff';ox.beginPath();ox.arc(cx+Math.cos(ae)*R2,cy+Math.sin(ae)*R2,5,0,7);ox.fill()}
  function frame(now){const t=Math.max(0,(now-t0)/1000);x.setTransform(D,0,0,D,0,0);x.clearRect(0,0,W,H);
   const fi=Math.floor(t*10)%V.frames.length,fr=sm(sm(V.frames[fi],4),3);for(let i=0;i<NB;i++)peak[i]=Math.max(fr[i],peak[i]-0.6);
-  const ph=(t%6)/6;
+  const ph=(t%6)/6;if(ox)orb(t,Math.max(0,(fr[60]+40)/30));
   if(id==='tone'){fgrid();analyzer(fr,1);path(fb.map(fx),peak.map(d=>Math.min(H-24,dbY(d))));x.strokeStyle='rgba(255,255,255,.25)';x.lineWidth=1;x.stroke();
    const lv=sm(V.lv,4).map(v=>v-14),lr=sm(V.lr,4).map(v=>v-14);line(lv,'rgba(200,215,255,.85)',1.4,[4,4]);line(lr,'#ff4daa',1.6);
    const corr=lv.map((v,i)=>{const f=fb[i];const j=fb[i]>11000?fb.findIndex(q=>q>=11000):i;let d=(lr[j]-lv[j])*.6;d=Math.max(-9,Math.min(9,d));if(f<140)d=-24*(1-Math.log(f/30)/Math.log(140/30));return d});const med=corr.filter((_,i)=>fb[i]>300&&fb[i]<8000).sort((a,b)=>a-b);const mm=med[med.length>>1];const cs=sm(corr.map((d,i)=>fb[i]<140?d:Math.max(-9,Math.min(9,d-mm))),10);
    const cy=dbY(-30);path(fb.map(fx),cs.map(d=>cy-d*5));x.strokeStyle='#fff';x.lineWidth=2.6;x.stroke();
-   [140,300,800,3000,10000].forEach(f=>{let i=fb.findIndex(q=>q>=f);x.beginPath();x.arc(fx(fb[i]),cy-cs[i]*5,6.5,0,7);x.fillStyle='#fff';x.fill();x.strokeStyle='#2a5bff';x.lineWidth=2.5;x.stroke()});
+   const NC=['#3df5ff','#2fe0b0','#4d78ff','#ff4daa','#9a6bff'];
+   path(fb.map(fx),cs.map(d=>cy-d*5));x.lineTo(W,H-24);x.lineTo(0,H-24);x.closePath();const ag=x.createLinearGradient(0,cy-60,0,H-24);ag.addColorStop(0,'rgba(255,255,255,.16)');ag.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=ag;x.fill();
+   [140,300,800,3000,10000].forEach((f,n)=>{let i=fb.findIndex(q=>q>=f);const px=fx(fb[i]),py=cy-cs[i]*5;
+    if(n===3){x.setLineDash([2,3]);x.strokeStyle=NC[n];x.lineWidth=1.2;x.beginPath();x.moveTo(px,py+11);x.lineTo(px,py+24);x.stroke();x.setLineDash([]);x.beginPath();x.arc(px,py+30,6,0,7);x.strokeStyle=NC[n];x.lineWidth=1.6;x.stroke()}
+    x.beginPath();x.arc(px,py,10,0,7);x.fillStyle=NC[n];x.fill();x.lineWidth=2;x.strokeStyle='rgba(2,8,40,.9)';x.stroke();x.fillStyle='#061247';x.font='700 10.5px Inter';x.textAlign='center';x.fillText(n+1,px,py+3.8);x.textAlign='left'});
    x.fillStyle='rgba(2,8,40,.8)';x.beginPath();x.roundRect(10,10,330,26,13);x.fill();label('┄ YOUR VOICE',22,27,'rgba(200,215,255,.9)');label('━ TARGET',128,27,'#ff4daa');label('━ CORRECTION',214,27,'#fff')}
   if(id==='dyn'){const n=V.gr.length,top=40,h=H-70;
    x.strokeStyle='rgba(255,255,255,.05)';for(let k=1;k<4;k++){x.beginPath();x.moveTo(0,top+k*h/4);x.lineTo(W,top+k*h/4);x.stroke()}
