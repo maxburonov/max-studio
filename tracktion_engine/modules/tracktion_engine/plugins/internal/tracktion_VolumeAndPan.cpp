@@ -327,12 +327,19 @@ void VolumeAndPanPlugin::applyToBuffer (const PluginRenderContext& fc)
                 const float p = juce::jlimit (-1.0f, 1.0f, getPan());
                 auto* l = buffer->getWritePointer (0, fc.bufferStartSample);
                 auto* r = buffer->getWritePointer (1, fc.bufferStartSample);
-                if (std::abs (w - 1.0f) > 1.0e-4f)
+                // (2026-11-14, review AE8) a width change is ramped over the block (no zipper steps)
+                const float w0 = lastWidth;
+                lastWidth = w;
+                if (std::abs (w - 1.0f) > 1.0e-4f || std::abs (w0 - 1.0f) > 1.0e-4f)
+                {
+                    const float step = fc.bufferNumSamples > 0 ? (w - w0) / (float) fc.bufferNumSamples : 0.0f;
                     for (int i = 0; i < fc.bufferNumSamples; ++i)
                     {
-                        const float m = 0.5f * (l[i] + r[i]), s = 0.5f * (l[i] - r[i]) * w;
+                        const float wi = w0 + step * (float) (i + 1);
+                        const float m = 0.5f * (l[i] + r[i]), s = 0.5f * (l[i] - r[i]) * wi;
                         l[i] = m + s; r[i] = m - s;
                     }
+                }
                 if (mode == 2)
                 {
                     // dual pan: each channel placed by itself (the pan law shapes both), then the fader (smoothed)

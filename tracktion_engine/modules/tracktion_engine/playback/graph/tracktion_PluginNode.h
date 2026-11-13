@@ -78,6 +78,14 @@ private:
     bool isPrepared = false, canUseSourceBuffers = false;
     bool canGate = false, gated = false, noTail = false;
     int64_t quietSamples = 0;
+
+    // (Max Studio 2026-11-14, review AE8) bypass de-click: when a plug-in is switched on / off the step between the
+    // last sample out and the first one after the switch is faded away over ~5 ms (no click; the sound itself
+    // changes at once)
+    bool lastEnabledState = true, haveLastOut = false;
+    std::vector<float> lastOut, declickOffset;
+    int declickLeft = 0, declickLen = 240;
+    void applyBypassDeclick (choc::buffer::ChannelArrayView<float>);
     bool processedOutputWasSilent (const choc::buffer::ChannelArrayView<float>&) const;
 
     //==============================================================================

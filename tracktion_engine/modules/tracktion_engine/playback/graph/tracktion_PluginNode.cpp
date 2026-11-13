@@ -159,6 +159,12 @@ void PluginNode::prepareToPlay (const tracktion::graph::PlaybackInitialisationIn
         }
     }
 
+    lastOut.assign ((size_t) std::max (1, props.numberOfChannels), 0.0f);
+    declickOffset.assign (lastOut.size(), 0.0f);
+    declickLen = std::max (16, juce::roundToInt (0.005 * info.sampleRate));
+    lastEnabledState = plugin->isEnabled();
+    haveLastOut = false; declickLeft = 0;
+
     isPrepared = true;
 
     if (info.enableNodeMemorySharing && input->numOutputNodes == 1 && input->canShareOutputBuffer())
@@ -352,6 +358,8 @@ void PluginNode::process (ProcessContext& pc)
     sanitise (outputAudioView);
    #endif
 
+    applyBypassDeclick (outputAudioView);
+
     // (Max Studio 302) silence gate: count quiet time only while the input is quiet and the output has rung out
     if (canGate && shouldProcessPlugin && ! playHeadState.playHead.isPlaying() && PluginSilenceGate::enabled.load (std::memory_order_relaxed))
     {
@@ -360,6 +368,56 @@ void PluginNode::process (ProcessContext& pc)
         else
             quietSamples = 0;
     }
+}
+
+//==============================================================================
+void PluginNode::applyBypassDeclick (choc::buffer::ChannelArrayView<float> out)
+{
+    const auto numCh = std::min ((size_t) out.getNumChannels(), lastOut.size());
+    const auto numFrames = (int) out.getNumFrames();
+
+    if (numCh == 0 || numFrames == 0)
+        return;
+
+    const bool enabledNow = plugin->isEnabled();
+
+    if (enabledNow != lastEnabledState)
+    {
+        lastEnabledState = enabledNow;
+
+        if (haveLastOut)
+        {
+            for (size_t c = 0; c < numCh; ++c)
+            {
+                const float first = out.getSample ((choc::buffer::ChannelCount) c, 0);
+                const float d = lastOut[c] - first;
+                declickOffset[c] = std::isfinite (d) ? juce::jlimit (-2.0f, 2.0f, d) : 0.0f;
+            }
+
+            declickLeft = declickLen;
+        }
+    }
+
+    if (declickLeft > 0)
+    {
+        const int n = std::min (declickLeft, numFrames);
+
+        for (size_t c = 0; c < numCh; ++c)
+        {
+            auto* d = out.getChannel ((choc::buffer::ChannelCount) c).data.data;
+            const float off = declickOffset[c];
+
+            for (int i = 0; i < n; ++i)
+                d[i] += off * (float) (declickLeft - i) / (float) declickLen;
+        }
+
+        declickLeft -= n;
+    }
+
+    for (size_t c = 0; c < numCh; ++c)
+        lastOut[c] = out.getSample ((choc::buffer::ChannelCount) c, (choc::buffer::FrameCount) (numFrames - 1));
+
+    haveLastOut = true;
 }
 
 //==============================================================================

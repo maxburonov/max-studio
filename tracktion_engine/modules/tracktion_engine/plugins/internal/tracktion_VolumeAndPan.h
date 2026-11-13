@@ -100,6 +100,7 @@ private:
     std::atomic<float> rtWidth { 1.0f }, rtPanRight { 1.0f };
     std::atomic<bool> rtPolarity { false }, rtApplyToMidi { false };
     void syncRealtimeCopies();
+    float lastWidth = 1.0f;                    // audio thread: the width used at the end of the last block
 
 public:
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
