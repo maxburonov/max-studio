@@ -6187,8 +6187,13 @@ public:
         std::vector<std::pair<double, MidiMessage>> sysex;
         auto at = dynamic_cast<te::AudioTrack*> (&ct);
         if (at == nullptr) return false;                       // (checked before anything is removed)
+        // (2026-11-14, review W8) muted clips are silent: their notes are left out (all of them muted: the notes are kept
+        // and the glued clip is muted, so nothing starts sounding)
+        bool allMuted = true;
+        for (auto c : clips) allMuted = allMuted && c->isMuted();
         for (auto c : clips)
         {
+            if (c->isMuted() && ! allMuted) continue;
             auto from = ts.toBeats (c->getPosition().getStart()).inBeats(), to = ts.toBeats (c->getPosition().getEnd()).inBeats();
             auto content = c->getContentStartBeat().inBeats();
             // a looped clip: every pass of the loop as it plays (not only the first one)
@@ -6221,6 +6226,7 @@ public:
         auto mc = at->insertMIDIClip (name, { start, end }, nullptr);
         if (mc == nullptr) return false;
         mc->setColour (col);
+        if (allMuted) mc->setMuted (true);
         auto startBeat = ts.toBeats (start).inBeats();
         for (auto& n : notes)
             mc->getSequence().addNote (n.pitch, te::BeatPosition::fromBeats (n.beat - startBeat), te::BeatDuration::fromBeats (jmax (0.01, n.len)), n.vel, 0, nullptr);
@@ -6306,6 +6312,7 @@ public:
         p.tracksToDo = tracks;
         for (auto c : clips) p.allowedClips.add (c);
         p.usePlugins = false;           // the clips as they sound, without the track's effects or fader
+        p.useClipPlugins = true;        // (2026-11-14, review W8) ...but with each clip's own effects, which the glued clip replaces
         p.useMasterPlugins = false;
         p.canRenderInMono = false;
         p.checkNodesForAudio = false;

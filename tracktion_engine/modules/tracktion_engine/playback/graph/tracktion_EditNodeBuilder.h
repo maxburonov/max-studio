@@ -28,6 +28,7 @@ struct CreateNodeParams
     juce::Array<Track*>* allowedTracks = nullptr;       /**< The tracks to include. If nullptr, all tracks will be included. */
     bool forRendering = false;                          /**< If the node is for rendering or not. In renders, freeze files won't be used, launcher clips aren't played and a track playing its launcher is silent, unless allowedClips includes arranger clips on it. */
     bool includePlugins = true;                         /**< Whether to include track plugins. */
+    bool alsoClipPlugins = false;                       /**< Max Studio: clip plugins even when includePlugins is false (glue). */
     bool includeMasterPlugins = true;                   /**< Whether to include master plugins, fades and volume. */
     bool includeBypassedPlugins = true;                 /**< If false, bypassed plugins will be completely ommited from the graph. */
     bool implicitlyIncludeSubmixChildTracks = true;     /**< If true, child track in submixes will be included regardless of the allowedTracks param. Only relevent when forRendering is also true. */

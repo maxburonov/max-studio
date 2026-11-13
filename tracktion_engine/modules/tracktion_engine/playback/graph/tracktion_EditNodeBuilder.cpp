@@ -644,7 +644,7 @@ std::unique_ptr<tracktion::graph::Node> createNodeForAudioClip (AudioClipBase& c
     }
 
     // Plugins
-    if (params.includePlugins)
+    if (params.includePlugins || params.alsoClipPlugins)
     {
         if (auto pluginList = clip.getPluginList())
         {
@@ -866,7 +866,7 @@ std::unique_ptr<tracktion::graph::Node> createNodeForContainerClip (ContainerCli
    #endif
 
     // Plugins
-    if (params.includePlugins)
+    if (params.includePlugins || params.alsoClipPlugins)
     {
         if (auto pluginList = clip.getPluginList())
         {
@@ -916,7 +916,7 @@ std::unique_ptr<tracktion::graph::Node> createNodeForClips (EditItemID trackID, 
 
     const bool clipsHaveLatency = [&]
     {
-        if (params.includePlugins)
+        if (params.includePlugins || params.alsoClipPlugins)
             for (auto clip : clips)
                 if (params.allowedClips == nullptr || params.allowedClips->contains (clip))
                     if (auto pluginList = clip->getPluginList())

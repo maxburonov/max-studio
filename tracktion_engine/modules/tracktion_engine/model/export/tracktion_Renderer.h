@@ -97,6 +97,7 @@ public:
                                                                      The mono overrides above still take priority when set. */
 
         bool usePlugins = true;                                 ///< If false, clip/tracks plugins will be ommited from the render
+        bool useClipPlugins = false;                            ///< Max Studio: clip plugins even when usePlugins is false
         bool useMasterPlugins = false;                          ///< If true, master plugins will be included
         bool realTimeRender = false;                            ///< If true, there will be a pause between each rendered block to simulate real-time
         bool ditheringEnabled = false;                          ///< If true, low-level noise will be added to the output for non-float formats

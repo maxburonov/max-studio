@@ -85,6 +85,7 @@ namespace render_utils
         cnp.allowedTracks = r.tracksToDo.isZero() ? nullptr : &tracksToDo;
         cnp.forRendering = true;
         cnp.includePlugins = r.usePlugins;
+        cnp.alsoClipPlugins = r.useClipPlugins;
         cnp.includeMasterPlugins = r.useMasterPlugins;
         cnp.includeBypassedPlugins = false;
         cnp.allowClipSlots = r.edit->engine.getEngineBehaviour().areClipSlotsEnabled();
@@ -200,6 +201,7 @@ Renderer::RenderTask::RenderTask (const juce::String& taskDescription,
     cnp.allowedTracks = r.tracksToDo.isZero() ? nullptr : &tracksToDo;
     cnp.forRendering = true;
     cnp.includePlugins = r.usePlugins;
+    cnp.alsoClipPlugins = r.useClipPlugins;
     cnp.includeMasterPlugins = r.useMasterPlugins;
     cnp.includeBypassedPlugins = false;
     cnp.allowClipSlots = r.edit->engine.getEngineBehaviour().areClipSlotsEnabled();
