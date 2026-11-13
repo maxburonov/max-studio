@@ -4525,11 +4525,14 @@ public:
         mf.setTicksPerQuarterNote (ppq);
         MidiMessageSequence meta;
         auto& ts = e.tempoSequence;
+        // (2026-11-14, review Q2 / Q3) the engine counts beats in the time signature's note (an eighth in 6/8); a MIDI file
+        // counts quarter notes - so beats x 4 / denominator (a 6/8 song came out twice as long)
+        const double qPerBeat = 4.0 / jmax (1, ts.getTimeSig (0) != nullptr ? ts.getTimeSig (0)->denominator.get() : 4);
         for (int i = 0; i < ts.getNumTempos(); ++i)
             if (auto* t = ts.getTempo (i))
             {
-                auto m = MidiMessage::tempoMetaEvent ((int) (60000000.0 / t->getBpm()));
-                m.setTimeStamp (t->getStartBeat().inBeats() * ppq);
+                auto m = MidiMessage::tempoMetaEvent ((int) (60000000.0 / (t->getBpm() * qPerBeat)));
+                m.setTimeStamp (t->getStartBeat().inBeats() * qPerBeat * ppq);
                 meta.addEvent (m);
             }
         if (auto* sig = ts.getTimeSig (0)) meta.addEvent (MidiMessage::timeSignatureMetaEvent (sig->numerator, sig->denominator));
@@ -4546,15 +4549,19 @@ public:
                     if (selectedOnly && ! selected.contains (mc)) continue;
                     if (mc->isMuted()) continue;
                     const int ch = jlimit (1, 16, mc->getMidiChannel().getChannelNumber());
+                    // where the notes really play: from the clip's content start (a clip trimmed on the left was exported a
+                    // bar late, with the hidden notes too) and only inside the clip
+                    const double clipStart = mc->getStartBeat().inBeats(), clipEnd = mc->getEndBeat().inBeats();
+                    const double offset = ts.toBeats (mc->getTimeOfContentBeat (te::BeatPosition())).inBeats();
                     for (auto n : mc->getSequence().getNotes())
                     {
-                        auto s = (mc->getStartBeat() + te::toDuration (n->getStartBeat())).inBeats();
-                        auto en = (mc->getStartBeat() + te::toDuration (n->getEndBeat())).inBeats();
+                        auto s = jmax (clipStart, n->getStartBeat().inBeats() + offset);
+                        auto en = jmin (clipEnd, n->getEndBeat().inBeats() + offset);
                         if (en <= s) continue;
                         auto on = MidiMessage::noteOn (ch, n->getNoteNumber(), (uint8) jlimit (1, 127, n->getVelocity()));
-                        on.setTimeStamp (s * ppq);
+                        on.setTimeStamp (s * qPerBeat * ppq);
                         auto off = MidiMessage::noteOff (ch, n->getNoteNumber());
-                        off.setTimeStamp (en * ppq);
+                        off.setTimeStamp (en * qPerBeat * ppq);
                         seq.addEvent (on); seq.addEvent (off);
                         ++notes;
                     }
@@ -11000,11 +11007,13 @@ public:
         auto& tr = e.getTransport();
         auto& ts = e.tempoSequence;
         auto pos = tr.getPosition();
-        auto& sig = ts.getTimeSigAt (pos);
-        auto barBeats = jmax (0.25, sig.numerator * 4.0 / jmax (1, (int) sig.denominator));
-        auto b = ts.toBeats (pos).inBeats() / barBeats;
-        auto target = dir > 0 ? std::floor (b + 1.0e-6) + 1.0 : std::ceil (b - 1.0e-6) - 1.0;
-        tr.setPosition (ts.toTime (te::BeatPosition::fromBeats (jmax (0.0, target) * barBeats)));
+        // (2026-11-14, review Q2) by the bars the tempo map really has (6/8, 7/8 and time signature changes): it counted
+        // a bar as numerator x 4 / denominator quarter notes while the engine's beat is the denominator's note
+        auto bb = ts.toBarsAndBeats (pos);
+        const bool onBar = bb.beats.inBeats() < 1.0e-6;
+        int target = dir > 0 ? bb.bars + 1 : (onBar ? bb.bars - 1 : bb.bars);
+        tracktion::tempo::BarsAndBeats to; to.bars = jmax (0, target);
+        tr.setPosition (ts.toTime (to));
     }
 
     // Option+, / Option+. : the previous / next marker (the start of the song when there is none before)
@@ -11780,7 +11789,7 @@ public:
                 }
                 // the bar where the selection starts (not the song's first time signature)
                 auto& sig = ts.getTimeSigAt (ts.toTime (te::BeatPosition::fromBeats (startB)));
-                auto bpb = (double) jmax (1, sig.numerator.get()) * 4.0 / jmax (1, sig.denominator.get());
+                auto bpb = (double) jmax (1, sig.numerator.get());   // (review Q2: engine beats are the denominator's note)
                 auto len = endB - startB;
                 // whole bars; shorter than a bar -> the next half / quarter bar that fits
                 double step = std::ceil (len / bpb - 1.0e-6) * bpb;
