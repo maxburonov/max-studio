@@ -741,3 +741,5 @@
 - 2026-11-13 13:04: "deep blue bilan neonni ozgina aralashtir" — design/324_blue_neon.html/.png (A ko'k shisha kartalar + B neon chiziq/katta raqam).
 
 - 2026-11-13 13:06: "neon kerak emas, deep blue + deep black; Slimz tune correctorga yaqinroq" — design/324_blue_black_tune.html/.png (qora korpus, ko'k detal paneli, 12 notali g'ildirak + klaviatura, Speed/Humanize/Amount, Mode). Ularning paneli ko'chirilmagan, o'zimizcha chizilgan.
+
+- 2026-11-13 13:09: "shu hamma qator ham boy bo'lishi kerak, animatsiyalar ham" — design/324_chain_rich.html/.png/.mp4: har karta jonli mini-vizual (Tune kuylangan nota, Tone spektr+egri, Dynamics GR izi, Color garmonikalar, Tame de-ess, Air stereo nuqtalar, Space dum), IN/OUT metrlar, kartalar orasida oqayotgan signal nuqtalari.
