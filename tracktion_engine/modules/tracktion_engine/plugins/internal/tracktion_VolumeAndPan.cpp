@@ -241,9 +241,12 @@ void VolumeAndPanPlugin::gainsFor (float sliderPos, float& gainL, float& gainR) 
 {
     const auto law = getPanLaw();
 
-    if (law != PanLawLinear && stereoPanMode.get() != 2 && (isMasterVolume || sourceIsStereo.load()))
+    // (Max Studio 2026-11-14, review AE1) "0 dB" (linear) is balance for every source: the engine's linear law gave
+    // gain x (1 - pan) per side, i.e. +6 dB on the side a track is panned to (stereo sources too) - mixes clipped buses and
+    // did not match other DAWs. Other laws: balance for stereo sources and the master, the law for mono sources.
+    if (stereoPanMode.get() != 2 && (law == PanLawLinear || isMasterVolume || sourceIsStereo.load()))
     {
-        // a stereo source (or the master) with a pan law chosen: balance - 0 dB in the centre, the far side turned down
+        // balance - 0 dB in the centre, the far side turned down
         const float g = volumeFaderPositionToGain (sliderPos), p = juce::jlimit (-1.0f, 1.0f, getPan());
         gainL = g * juce::jmin (1.0f, 1.0f - p);
         gainR = g * juce::jmin (1.0f, 1.0f + p);
