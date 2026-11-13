@@ -10403,10 +10403,12 @@ public:
             // under the loop, which crashed on Delete with a marquee, 12:14)
             for (auto edge : { s, e })
             {
-                auto clips = t->getClips();
-                for (auto c : clips)
-                    if (c->getPosition().time.contains (edge) && c->getPosition().getStart() != edge)
-                    { t->splitClip (*c, edge); break; }
+                // (2026-11-14, review C9) every clip across the edge (overlapping clips too - only the first one was cut
+                // and the others survived across the deleted range); the list is taken first, then cut
+                Array<te::Clip::Ptr> across;
+                for (auto c : t->getClips())
+                    if (c->getPosition().time.contains (edge) && c->getPosition().getStart() != edge) across.add (c);
+                for (auto& c : across) t->splitClip (*c, edge);
             }
             Array<te::Clip::Ptr> doomed;
             for (auto c : t->getClips())

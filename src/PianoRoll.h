@@ -291,6 +291,13 @@ public:
                 auto dp = yToNote (e.y) - yToNote (dragStart.y);
                 if (maSpecial == MouseActions::timeOnly)  dp = 0;
                 if (maSpecial == MouseActions::pitchOnly) delta = 0;
+                {
+                    // (2026-11-14, review Q9) the group moves by one amount that keeps every note in range (dragging past
+                    // beat 0 or note 127 stacked the notes on top of each other)
+                    double earliest = 1.0e12; int lo = 127, hi = 0;
+                    for (auto& o : drag.orig) { earliest = jmin (earliest, o.start); lo = jmin (lo, o.pitch); hi = jmax (hi, o.pitch); }
+                    if (! drag.orig.isEmpty()) { delta = jmax (delta, -earliest); dp = jlimit (-lo, 127 - hi, dp); }
+                }
                 for (auto& o : drag.orig)
                     if (auto* n = noteFor (o.state))
                     {
@@ -413,9 +420,15 @@ public:
         if (! mods.isAnyModifierKeyDown() && (code == 'H' || code == 'G')) { zoomBy (code == 'H' ? 1.25 : 1.0 / 1.25, 1.0); return true; }
         if (code == KeyPress::upKey || code == KeyPress::downKey)
         {
+            // (2026-11-14, review Q9) only the selection (Up after Escape transposed the whole clip), and the group moves by
+            // one amount that keeps every note in 0..127 (each note was clamped alone: a chord got squashed into one pitch)
+            if (selected.isEmpty()) return true;
             um.beginNewTransaction ("Transpose");
             int d = (code == KeyPress::upKey ? 1 : -1) * (mods.isShiftDown() ? 12 : 1);
-            for (auto& s : selectionOrAll()) if (auto* n = noteFor (s)) n->setNoteNumber (jlimit (0, 127, n->getNoteNumber() + d), &um);
+            int lo = 127, hi = 0;
+            for (auto& s : selected) if (auto* n = noteFor (s)) { lo = jmin (lo, n->getNoteNumber()); hi = jmax (hi, n->getNoteNumber()); }
+            d = jlimit (-lo, 127 - hi, d);
+            if (d != 0) for (auto& s : selected) if (auto* n = noteFor (s)) n->setNoteNumber (n->getNoteNumber() + d, &um);
             repaint(); return true;
         }
         // Shift + Left / Right: the selection grows / shrinks note by note, as in the Finder (290)
@@ -426,11 +439,16 @@ public:
         }
         if (code == KeyPress::leftKey || code == KeyPress::rightKey)
         {
+            if (selected.isEmpty()) return true;            // (review Q9: only the selection, by one amount)
             um.beginNewTransaction ("Nudge");
             double d = (code == KeyPress::rightKey ? 1 : -1) * gridBeats();
-            for (auto& s : selectionOrAll())
-                if (auto* n = noteFor (s))
-                    n->setStartAndLength (BeatPosition::fromBeats (jmax (0.0, n->getStartBeat().inBeats() + d)), n->getLengthBeats(), &um);
+            double earliest = 1.0e12;
+            for (auto& s : selected) if (auto* n = noteFor (s)) earliest = jmin (earliest, n->getStartBeat().inBeats());
+            d = jmax (d, -earliest);
+            if (d != 0.0)
+                for (auto& s : selected)
+                    if (auto* n = noteFor (s))
+                        n->setStartAndLength (BeatPosition::fromBeats (n->getStartBeat().inBeats() + d), n->getLengthBeats(), &um);
             repaint(); return true;
         }
         if (code == 'D' && mods.isCommandDown())
