@@ -492,7 +492,9 @@ public:
         if (! hasFile()) return false;
         auto target = file;
         tidyPeaks();
-        auto preview = takePreview (true, quitting);
+        // (2026-11-14, review W11) Cmd+S no longer stops to draw the picture: the one taken during the work (with each
+        // backup, while nothing plays) is used; a new one only when there is none yet
+        auto preview = takePreview (true, quitting || lastPicture.isValid());
         return writeInBackground (target, true, [this, target] (bool ok)
         {
             if (! ok)
