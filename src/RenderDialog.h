@@ -681,8 +681,8 @@ public:
         combo (bitsBox, { "16-bit", "24-bit", "32-bit float" }, "bits", 1);
         combo (rateBox, { "Project / device rate", "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz" }, "rate", 0);
         combo (chanBox, { "Stereo", "Mono" }, "channels", 0);
-        combo (levelBox, { "No normalising", "Peak -0.1 dB", "Peak -1 dB", "Loudness -14 LUFS (streaming)", "Loudness -16 LUFS (Apple)",
-                           "Loudness -9 LUFS (club)", "Loudness -23 LUFS (broadcast)" }, "level", 0);
+        combo (levelBox, { "No normalising", "Peak -0.1 dB", "Peak -1 dB", "Loudness -14 LUFS (streaming, gain only)", "Loudness -16 LUFS (Apple, gain only)",
+                           "Loudness -9 LUFS (club, gain only)", "Loudness -23 LUFS (broadcast, gain only)" }, "level", 0);
         combo (tailBox, { "No tail", "Tail 1 s", "Tail 2 s", "Tail 4 s", "Tail 8 s" }, "tail", 0);
         combo (qualityBox, { "320 kbps", "256 kbps", "192 kbps", "128 kbps" }, "quality", 0);
 
@@ -1121,6 +1121,8 @@ private:
             const double rates[] = { 0, 44100, 48000, 88200, 96000 };
             auto rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())];
             if (rate <= 0) rate = jmax (44100.0, project.engine.getDeviceManager().getSampleRate());
+            // (2026-11-14, review AE14) MP3 goes up to 48 kHz: at 88.2 / 96 kHz the encoder refused and nothing was written
+            if (f == mp3 && rate > 48000.0) rate = std::fmod (rate, 44100.0) == 0.0 ? 44100.0 : 48000.0;
             p.sampleRateForAudio = rate;
             const double tails[] = { 0, 1, 2, 4, 8 };
             const double tailSec = tails[jlimit (0, 4, tailBox.getSelectedItemIndex())];
