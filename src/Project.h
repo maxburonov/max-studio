@@ -1078,9 +1078,11 @@ private:
 
         static void setLight (te::Engine& engine, bool light)
         {
-            if (MaxEngineBehaviour::stoppedLight.load() == light) return;
+            // (2026-11-14, review P2) the audio thread count no longer changes with Play / Stop: changing it joined and
+            // spawned the worker threads under the audio callback lock right when Play was pressed (a glitch at the
+            // start). The pool is now made once; only the flag is kept (shown in the perf log).
+            ignoreUnused (engine);
             MaxEngineBehaviour::stoppedLight = light;
-            engine.getDeviceManager().updateNumCPUs();
         }
 
         // wake every rested track; true when one changed (the caller rebuilds the graph)

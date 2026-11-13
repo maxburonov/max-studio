@@ -1203,7 +1203,7 @@ public:
         // (the audioperf test: AUDIOPERF_CPUS=N sets it for that run only, nothing saved)
         if (auto e = SystemStats::getEnvironmentVariable ("AUDIOPERF_CPUS", {}); e.isNotEmpty()) n = e.getIntValue();
         const int full = n > 0 ? jlimit (1, SystemStats::getNumCpus(), n) : jlimit (1, 4, SystemStats::getNumCpus());
-        return stoppedLight.load() ? jmin (full, 2) : full;
+        return full;     // (review P2: no fewer threads while stopped - the pool is never rebuilt at Play)
     }
     // (302) stopped with the plug-ins resting: 2 audio threads instead of every core. Measured: with all plug-ins
     // resting the stopped load stayed 4.7 % - the graph's 10 threads waking for every block. Play gives them back

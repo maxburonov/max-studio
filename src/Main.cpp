@@ -1657,6 +1657,7 @@ public:
                             }
                             MessageManager::getInstance()->runDispatchLoopUntil (1000);
                             PerfLog::write (String ("AUDIOPERF transport ") + (e.getTransport().isPlaying() ? "playing" : "NOT PLAYING - the playing figures are not valid")
+                                            + "  audio threads " + String (e.engine.getEngineBehaviour().getNumberOfCPUsToUseForAudio())
                                             + "  rt-workers " + String (tracktion::graph::realtimeWorkersUpgraded.load())
                                             + " ok / " + String (tracktion::graph::realtimeWorkersFailed.load()) + " failed");
                         }
