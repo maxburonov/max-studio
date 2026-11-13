@@ -36,6 +36,11 @@ plugin moved by itself marked `*` and listed at the end) the plugin's state (`<f
 **Mix control: As the plugin has it**, and material that starts with the singing (no long silence at the start: only the
 first 30 s are used).
 
+Two more chips (1.7.2) work with *Learns*: **+ modules one at a time** - after listening, the file again with only one module
+on (every `<Module> On` switch: `EQ On`, `Compress On`, `De-ess On` ...) and with all of them off (`learn\<file> modules\`);
+**+ test signals through the learnt chain** - the chosen test signals (levels, sweep, attack / release, harmonics) through
+the chain it set up for that voice (`learn\<file> signals\`): its EQ curve, compression curve and so on per voice.
+
 With **Every parameter** the chip **Only: …** limits the sweep to the parameters named there (comma separated), e.g.
 `Intensity, Match Amount` for a plugin that sets the rest itself.
 

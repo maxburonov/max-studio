@@ -7,7 +7,7 @@ namespace lab
 {
 using namespace juce;
 
-inline String appVersion() { return "1.7.1"; }
+inline String appVersion() { return "1.7.2"; }
 
 //==============================================================================
 // what to collect (the cards and the three selectors of the window)
@@ -21,6 +21,8 @@ struct Collect
     bool pValues = true, pState = true, pPanel = true, pRender = true, pFiles = true;
     int  runMode = 0;            // 0 auto (DSP-card plugins in real time), 1 always offline, 2 always real time
     int  mixMode = 0;            // 0 fully wet when the plugin has a mix control, 1 as the plugin has it
+    bool learnModules = false;   // (1.7.2) with learns: after listening, each module alone ("<Module> On" switches: only that one on)
+    bool learnSignals = false;   // (1.7.2) with learns: the test signals (levels, sweep ... as chosen) through the learnt chain too
     bool learns = false;         // (1.7, user 2026-11-13: Instinct) a plugin that learns from the audio: every material file in a
                                  // new instance, heard once first ("learn"), the parameters and state after that kept, then rendered
     int  whenDone = 0;           // 0 a zip for Max Studio, 1 the folder only
@@ -36,7 +38,7 @@ struct Collect
     }
 
     #define MAXLAB_BOOLS X(levels) X(sweep) X(attRel) X(harmonics) X(material) X(everyParam) X(presets) X(panel) X(checks) \
-                         X(dynPairs) X(combos) X(pValues) X(pState) X(pPanel) X(pRender) X(pFiles) X(learns)
+                         X(dynPairs) X(combos) X(pValues) X(pState) X(pPanel) X(pRender) X(pFiles) X(learns) X(learnModules) X(learnSignals)
     std::unique_ptr<XmlElement> toXml() const
     {
         auto x = std::make_unique<XmlElement> ("collect");
@@ -530,12 +532,34 @@ inline bool wanted (const Signal& g, const Setting& s)
 }
 
 // seconds of audio one setting takes (signals + tails + 1 s settling before each)
+// (1.7.2) a plugin's module switches: "<Module> On" with a one-word module name ("EQ On", "Compress On", "De-ess On")
+inline bool isModuleSwitch (const ParamInfo& p)
+{
+    if (! isSwitch (p) || p.steps != 2 || ! p.name.endsWithIgnoreCase (" On")) return false;
+    const auto m = p.name.dropLastCharacters (3).trim();
+    return m.isNotEmpty() && ! m.containsChar (' ');
+}
+
 // (1.7) the extra listening pass of a learning plugin: the material files once more per setting
 inline double learnSecondsFor (const std::vector<Signal>& sig, const Setting& s)
 {
     double t = 0;
     for (auto& g : sig) if (g.source != File() && wanted (g, s)) t += g.seconds + g.tail + 2.0;
     return t;
+}
+
+// (1.7.2) everything a learning plugin adds per setting: the listening pass, each module alone, the signals through it
+inline double learnExtraFor (const std::vector<Signal>& sig, const Setting& s, const Collect& c, const PluginInfo& info)
+{
+    if (! c.learns) return 0.0;
+    int mods = 0; for (auto& p : info.params) if (isModuleSwitch (p)) ++mods;
+    double mat = 0, other = 0; int files = 0;
+    for (auto& g : sig)
+    {
+        if (! wanted (g, s)) continue;
+        if (g.source != File()) { mat += g.seconds + g.tail + 2.0; ++files; } else other += g.seconds + g.tail + 1.0;
+    }
+    return mat + (c.learnModules && mods > 0 ? mat * (mods + 1) : 0.0) + (c.learnSignals ? other * files : 0.0);
 }
 
 inline double secondsFor (const std::vector<Signal>& sig, const Setting& s)

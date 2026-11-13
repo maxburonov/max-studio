@@ -319,6 +319,15 @@ public:
             learn.setTooltip ("Each material file in its own new instance: played once first (it listens), then rendered. "
                               "The parameters and the state after listening are saved next to it.");
             learn.onClick = [this, &learn] { collect.learns = learn.getToggleState(); changed(); };
+            // (1.7.2) after listening: each module alone, and the test signals through the learnt chain
+            auto& mods = materialCard->addChip ("+ modules one at a time");
+            mods.setToggleState (collect.learnModules, dontSendNotification);
+            mods.setTooltip ("With Learns: after it listened, the file again with only one module on (each \"<Module> On\" switch), and with all off.");
+            mods.onClick = [this, &mods] { collect.learnModules = mods.getToggleState(); changed(); };
+            auto& sigs = materialCard->addChip ("+ test signals through the learnt chain");
+            sigs.setToggleState (collect.learnSignals, dontSendNotification);
+            sigs.setTooltip ("With Learns: after it listened, the chosen test signals (levels, sweep, attack / release, harmonics) through it as it is now.");
+            sigs.onClick = [this, &sigs] { collect.learnSignals = sigs.getToggleState(); changed(); };
         }
         auto& every = card (col::orange, "Every parameter", "Each control alone across its range: switches every step, knobs at even positions.", collect.everyParam);
         for (int n : { 9, 5, 17 })
@@ -1013,7 +1022,7 @@ private:
         auto st = plan (it->second, collect, paced);
         const auto sig = signalsFor (collect, paced);
         double audio = 0;
-        for (auto& s : st) audio += secondsFor (sig, s) + (collect.learns ? learnSecondsFor (sig, s) : 0.0);
+        for (auto& s : st) audio += secondsFor (sig, s) + learnExtraFor (sig, s, collect, it->second);
         const double rate = paced ? collect.deviceRate : 48000.0;
         e.settings = (int) st.size();
         e.presets = collect.presets ? it->second.programs + it->second.filePresets : 0;

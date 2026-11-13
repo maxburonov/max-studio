@@ -1271,7 +1271,7 @@ inline int measure (const File& jobFile)
 
     // what to tell the window: settings in all, and a rough share of the time for the pictures
     double totalUnits = 0;
-    for (auto& s : settings) totalUnits += secondsFor (sig, s) + (c.learns ? learnSecondsFor (sig, s) : 0.0);
+    for (auto& s : settings) totalUnits += secondsFor (sig, s) + learnExtraFor (sig, s, c, pinfo);
     const int pictures = (c.presets && c.pPanel ? pinfo.programs : 0) + (int) std::count_if (settings.begin(), settings.end(), [] (auto& s) { return s.panel; });
     totalUnits += pictures * 1.0 + (c.presets ? pinfo.programs * 0.2 : 0.0);
     double units = 0;
@@ -1529,6 +1529,50 @@ inline int measure (const File& jobFile)
                 // played again as it is now (no reset: what it learnt stays)
                 runner.silence (*fresh, 1.0);
                 res = runner.run (*fresh, in, (int) (g.tail * rate));
+                const auto stem = g.file.upToLastOccurrenceOf (".", false, false);
+                // (1.7.2) each module alone (only its "<Module> On" switch on), and all of them off - what each adds
+                if (c.learnModules)
+                {
+                    std::vector<std::pair<AudioProcessorParameter*, float>> mods;
+                    for (auto& pi : pinfo.params)
+                        if (isModuleSwitch (pi))
+                            if (auto* prm = paramAt (*fresh, pi.index)) mods.push_back ({ prm, prm->getValue() });
+                    if (! mods.empty())
+                    {
+                        auto mdir = ldir.getChildFile (stem + " modules"); mdir.createDirectory();
+                        StringArray mlist;
+                        for (int k = -1; k < (int) mods.size(); ++k)
+                        {
+                            for (int j = 0; j < (int) mods.size(); ++j) mods[(size_t) j].first->setValueNotifyingHost (j == k ? 1.0f : 0.0f);
+                            runner.silence (*fresh, 0.3);
+                            const String name = k < 0 ? String ("all off") : mods[(size_t) k].first->getName (64).dropLastCharacters (3).trim();
+                            tell (s.folder + " - " + g.file + " (" + name + " alone)", done);
+                            auto mr = runner.run (*fresh, in, (int) (g.tail * rate));
+                            writeWav (mdir.getChildFile (File::createLegalFileName (name) + ".wav"), mr, rate);
+                            mlist.add (name + (k < 0 ? "" : String (" (after listening it was ") + (mods[(size_t) k].second > 0.5f ? "on" : "off") + ")"));
+                            units += g.seconds + g.tail + 1.3;
+                        }
+                        for (auto& [prm, v] : mods) prm->setValueNotifyingHost (v);      // back as it learnt them
+                        runner.silence (*fresh, 0.3);
+                        mdir.getChildFile ("modules.txt").replaceWithText ("each file: " + g.file + " through it with only that module on (all off = every module off)\n" + mlist.joinIntoString ("\n"));
+                    }
+                }
+                // (1.7.2) the test signals through the learnt chain (its EQ curve, compression curve ... for this voice)
+                if (c.learnSignals)
+                {
+                    auto tdir = ldir.getChildFile (stem + " signals"); tdir.createDirectory();
+                    for (auto& g2 : sig)
+                    {
+                        if (g2.source != File() || ! wanted (g2, s)) continue;
+                        const auto& in2 = input (g2, rate);
+                        if (in2.getNumSamples() == 0) continue;
+                        tell (s.folder + " - " + g.file + " (learnt chain: " + g2.file + ")", done);
+                        runner.silence (*fresh, 1.0);
+                        auto r2 = runner.run (*fresh, in2, (int) (g2.tail * rate));
+                        writeWav (tdir.getChildFile (g2.file), r2, rate);
+                        units += g2.seconds + g2.tail + 1.0;
+                    }
+                }
                 fresh->releaseResources();
                 fresh.reset();
             }
@@ -1562,7 +1606,9 @@ inline int measure (const File& jobFile)
         if (s.kind == Setting::kAgain && worst > -999)
             report.add ("repeat check " + String (worst, 1) + " dB (default measured again at the end, worst signal)");
         notes.add ("latency " + String (cur->getLatencySamples()));
-        if (c.learns) notes.add ("learns: every material file in a new instance, heard once first (learn/), then rendered");
+        if (c.learns) notes.add (String ("learns: every material file in a new instance, heard once first (learn/), then rendered")
+                                 + (c.learnModules ? "; each module alone (learn/<file> modules/)" : "")
+                                 + (c.learnSignals ? "; the test signals through the learnt chain (learn/<file> signals/)" : ""));
         out.getChildFile ("settings.txt").replaceWithText (notes.joinIntoString ("\n"));
         cur->releaseResources();
         ++done;
