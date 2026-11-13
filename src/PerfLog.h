@@ -453,6 +453,7 @@ namespace PerfLog
             audioWatch.playing = playing;
             // (2026-11-13) a plug-in whose latency changed without the host taking it (its track would play early / late):
             // the new value is taken and playback rebuilt
+            if (! e->isRendering())              // (not during a render: its graph keeps the latencies it was built with)
             for (auto t : te::getAllTracks (*e))
                 for (auto p : t->pluginList)
                     if (auto ext = dynamic_cast<te::ExternalPlugin*> (p))

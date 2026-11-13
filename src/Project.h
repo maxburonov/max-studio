@@ -1191,6 +1191,9 @@ private:
     void timerCallback() override
     {
         if (edit == nullptr) return;
+        // (2026-11-13) never while a render runs: a backup / recovery copy asks every plug-in for its state while the
+        // render is processing those plug-ins (renders made at 23:21 had copies at +19, +49, +79, +109 s)
+        if (edit->isRendering()) return;
         // (288) backups and the recovery copy ask every plug-in for its state on the screen's thread: not while playing
         // or recording (they wait for the stop), unless the copy is 3 minutes old
         auto& tr = edit->getTransport();
