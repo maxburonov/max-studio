@@ -37,17 +37,18 @@ public:
                 ky[ch] = y;
                 e += y * y;
 
-                // true peak (approx. 4x oversampling with cubic interpolation)
+                // true peak: 4x oversampling with the ITU-R BS.1770-4 48-tap polyphase filter (2026-11-14, review AE6: the
+                // cubic interpolation read up to 1.13 dB low at fs/4; this one is within 0.11 dB of a 32x reference,
+                // sines 1-20 kHz x 33 phases, scratchpad tp_bs1770.py)
                 auto& h = hist[ch];
-                h[0] = h[1]; h[1] = h[2]; h[2] = h[3]; h[3] = x[ch];
+                for (int k = 0; k < 11; ++k) h[k] = h[k + 1];
+                h[11] = x[ch];
                 tp = jmax (tp, std::abs (x[ch]));
-                for (int k = 1; k < 4; ++k)
+                for (int p = 0; p < 4; ++p)
                 {
-                    auto t = k * 0.25f;
-                    auto a = -0.5f * h[0] + 1.5f * h[1] - 1.5f * h[2] + 0.5f * h[3];
-                    auto b = h[0] - 2.5f * h[1] + 2.0f * h[2] - 0.5f * h[3];
-                    auto c = -0.5f * h[0] + 0.5f * h[2];
-                    auto v = std::abs (((a * t + b) * t + c) * t + h[1]);
+                    float v = 0.0f;
+                    for (int k = 0; k < 12; ++k) v += tpCoeffs[p][k] * h[11 - k];
+                    v = std::abs (v);
                     tp = jmax (tp, v);
                     tpc[ch] = jmax (tpc[ch], v);
                 }
@@ -177,7 +178,12 @@ private:
     double sampleRate = 0;
     Biquad c1, c2;
     Stage st[2];
-    float hist[2][4] {};
+    float hist[2][12] {};
+    static constexpr float tpCoeffs[4][12] = {
+        { 0.0017089843750f, 0.0109863281250f, -0.0196533203125f, 0.0332031250000f, -0.0594482421875f, 0.1373291015625f, 0.9721679687500f, -0.1022949218750f, 0.0476074218750f, -0.0266113281250f, 0.0148925781250f, -0.0083007812500f },
+        { -0.0291748046875f, 0.0292968750000f, -0.0517578125000f, 0.0891113281250f, -0.1665039062500f, 0.4650878906250f, 0.7797851562500f, -0.2003173828125f, 0.1015625000000f, -0.0582275390625f, 0.0330810546875f, -0.0189208984375f },
+        { -0.0189208984375f, 0.0330810546875f, -0.0582275390625f, 0.1015625000000f, -0.2003173828125f, 0.7797851562500f, 0.4650878906250f, -0.1665039062500f, 0.0891113281250f, -0.0517578125000f, 0.0292968750000f, -0.0291748046875f },
+        { -0.0083007812500f, 0.0148925781250f, -0.0266113281250f, 0.0476074218750f, -0.1022949218750f, 0.9721679687500f, 0.1373291015625f, -0.0594482421875f, 0.0332031250000f, -0.0196533203125f, 0.0109863281250f, 0.0017089843750f } };
     int blockLen = 4800, blockPos = 0;
     double blockSum = 0, blockMono = 0, sumLR = 0, sumLL = 0, sumRR = 0;
     std::atomic<float> truePeakRun { 0.0f }, correlation { 0.0f };
