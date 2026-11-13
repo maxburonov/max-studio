@@ -428,7 +428,7 @@ public:
     static const char* getPluginName() { return "Max Verb"; }
     static const char* xmlTypeName;
 
-    MaxVerbPlugin (te::PluginCreationInfo info) : Plugin (info)
+    MaxVerbPlugin (te::PluginCreationInfo info) : Plugin (info), madeNew (info.isNewPlugin)
     {
         auto um = getUndoManager();
         auto logRange = [] (float a, float b)
@@ -502,11 +502,21 @@ public:
     void initialise (const te::PluginInitialisationInfo& info) override
     {
         sampleRate = info.sampleRate;
+        // (2026-11-14, review AE10) a new Max Verb on a return (send bus) is all wet: the dry signal already reaches the
+        // mix from the sending tracks, so the 25 % default there added dry a second time. Only once, only when the
+        // mix was never set (a saved project or a moved plug-in keeps its own mix).
+        if (std::exchange (madeNew, false) && MessageManager::existsAndIsCurrentThread() && ! state.hasProperty ("mix"))
+        {
+            if (auto* t = dynamic_cast<te::AudioTrack*> (getOwnerTrack()))
+                for (auto* p : t->pluginList)
+                    if (dynamic_cast<te::AuxReturnPlugin*> (p) != nullptr) { state.setProperty ("mix", 1.0f, nullptr); break; }
+        }
         core.set (settings());
         core.prepare (info.sampleRate, jmax (512, info.blockSizeSamples));
     }
     void deinitialise() override {}
     void reset() override { core.reset(); }
+    bool madeNew = false;          // made just now (not loaded from a project): the bus default may apply once
 
     void applyToBuffer (const te::PluginRenderContext& rc) override
     {
