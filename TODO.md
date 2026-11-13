@@ -743,3 +743,5 @@
 - 2026-11-13 13:06: "neon kerak emas, deep blue + deep black; Slimz tune correctorga yaqinroq" — design/324_blue_black_tune.html/.png (qora korpus, ko'k detal paneli, 12 notali g'ildirak + klaviatura, Speed/Humanize/Amount, Mode). Ularning paneli ko'chirilmagan, o'zimizcha chizilgan.
 
 - 2026-11-13 13:09: "shu hamma qator ham boy bo'lishi kerak, animatsiyalar ham" — design/324_chain_rich.html/.png/.mp4: har karta jonli mini-vizual (Tune kuylangan nota, Tone spektr+egri, Dynamics GR izi, Color garmonikalar, Tame de-ess, Air stereo nuqtalar, Space dum), IN/OUT metrlar, kartalar orasida oqayotgan signal nuqtalari.
+
+- 2026-11-13 13:12-13:14: "hamma blok Tune oynasidek sifatli; waveform, peak, analizatorlar tabiiy, zamonaviy" — design/324_mod_{tone,dyn,color,tame,air,space}.html/.png, 324_modules_sheet.png, 324_modules.mp4. Vizuallar haqiqiy vokaldan (vocal.wav / reference.wav: o'rtacha spektr, STFT kadrlar, min/max waveform, opto GR hisobi, Haas stereo nuqtalar, tanh garmonikalar) — 324_mod_data.js, 324_mod.js.
