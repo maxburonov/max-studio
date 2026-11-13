@@ -1828,3 +1828,11 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - Fix: re-read latency after setActive / setProcessing (JUCE, VST3); ExternalPlugin::refreshLatencyFromInstance (message thread, rebuilds
   playback); PerfLog checks it every second and logs "LATENCY changed", and lists every plug-in latency at PLAY start ("STALE" when they differ).
 - Not measured on the Mac yet (hypothesis from code + logs). Syntax: plugins, model_1, playback, juce_audio_processors_headless, Main.cpp clean.
+
+### 2026-11-13 22:55 - "toza ovoz 2-kupletdan keyin kechikadi" - measurements
+- vc.wav (RENDERZ, 4 ch, 166.21 s) vs its source glued2 at the clip's place: −1..−3 ms constant over the whole song (no drift).
+- VC bounce (22:14) vs glued2: ±1 ms over 13.8-165.8 s. glued2 vs the 19:54 arrangement (glued.wav pieces): ±1 ms in verse 1, verse 2,
+  chorus 2; chorus 1 +252 ms (moved between 19:54 and the 20:05 glue - no backup of that state).
+- So render / bounce / glue add no delay (measured). The delay heard is either in the vocal content (earlier edits) or playback-only.
+- perf.log 0.1.24: all plug-in latencies at play start match the plug-ins (except Fusion Field 4, off). Instinct is reset after every
+  Stop (VST3 reset -> setActive -> latencyAt); JUCE's reset() did not re-read latency -> now it does (syntax clean). Not on T9 yet.

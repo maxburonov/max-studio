@@ -2801,6 +2801,11 @@ public:
             holder->component->setActive (true);
             processor->setProcessing (true);
         }
+
+        // Max Studio (2026-11-13): a reset re-activates the plug-in, and some work their latency out again there
+        // (Instinct, after every Stop: perf.log VST3PluginInstanceHeadless::reset < setActive < latencyAt)
+        if (processor != nullptr)
+            setLatencySamples (jmax (0, (int) processor->getLatencySamples()));
     }
 
     //==============================================================================
