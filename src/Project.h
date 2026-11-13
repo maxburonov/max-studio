@@ -802,6 +802,9 @@ private:
                     ml.insertPlugin (mp, -1, nullptr);
         }
         TrackHelpers::fixReturnOrder (*edit);     // bus effects after the bus's return
+        // (user 2026-11-13: Play started somewhere else) a marquee is not kept between sessions: its start was saved in
+        // the project and "Play from marquee" kept using it with no marquee on screen
+        edit->state.removeProperty ("maxMarqueeStart", nullptr); edit->state.removeProperty ("maxMarqueeEnd", nullptr);
         LoudnessMeter::get().reset();
         engine.getExternalControllerManager().setCurrentEdit (edit.get(), selection.get());   // FaderPort / MCU follow this project
         edit->playInStopEnabled = true;

@@ -1051,6 +1051,13 @@ public:
             return;
         }
 
+        // (user 2026-11-13: the playhead put somewhere, Play started from somewhere else) a locate the 10 Hz poll has
+        // not seen yet (click, then Space at once) counts here
+        {
+            const auto now = t.getPosition();
+            const bool movedSinceStop = stoppedAt ? std::abs ((now - *stoppedAt).inSeconds()) > 0.05 : now != lastSeen;
+            if (movedSinceStop) { lastLocate = now; stoppedAt.reset(); }
+        }
         auto flags = playFromFlags();
         auto marquee = project.getEdit().state.getProperty ("maxMarqueeStart");
         std::optional<te::TimePosition> region;
@@ -1462,8 +1469,9 @@ private:
         wasPlaying = t.isPlaying();
         if (! t.isPlaying())
         {
-            if (now < ignoreLocatesUntil) stoppedAt = pos;
-            else if (pos != lastSeen && ! (stoppedAt && pos == *stoppedAt)) lastLocate = pos;
+            // just after a stop the engine settles by a few samples: followed; a real move (a click) is a locate even then
+            if (now < ignoreLocatesUntil && stoppedAt && std::abs ((pos - *stoppedAt).inSeconds()) < 0.05) stoppedAt = pos;
+            else if (pos != lastSeen && ! (stoppedAt && std::abs ((pos - *stoppedAt).inSeconds()) < 0.05)) { lastLocate = pos; stoppedAt.reset(); }
         }
         else
         {
