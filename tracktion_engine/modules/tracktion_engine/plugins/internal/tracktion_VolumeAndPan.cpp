@@ -151,9 +151,37 @@ juce::ValueTree VolumeAndPanPlugin::create()
 const char* VolumeAndPanPlugin::xmlTypeName = "volume";
 
 //==============================================================================
+void VolumeAndPanPlugin::refreshSourceChannels()
+{
+    bool stereo = true;    // the master, a folder / submix, an instrument: stereo
+
+    if (! isMasterVolume)
+        if (auto at = dynamic_cast<AudioTrack*> (getOwnerTrack()))
+        {
+            const auto& clips = at->getClips();
+            bool anyStereo = false, anyClip = false;
+
+            for (auto c : clips)
+            {
+                anyClip = true;
+
+                if (auto ac = dynamic_cast<AudioClipBase*> (c))
+                    anyStereo = anyStereo || ac->getActiveChannels().size() > 1;
+                else
+                    anyStereo = true;    // MIDI and other clips: an instrument plays them, in stereo
+            }
+
+            // no clips (a live input, an empty track): mono, the law applies
+            stereo = anyClip && anyStereo;
+        }
+
+    sourceIsStereo = stereo;
+}
+
 void VolumeAndPanPlugin::initialise (const PluginInitialisationInfo& info)
 {
     refreshVCATrack();
+    refreshSourceChannels();
 
     setSmoothedValueTargets (info.startTime, true);
 
@@ -166,6 +194,7 @@ void VolumeAndPanPlugin::initialiseWithoutStopping (const PluginInitialisationIn
 {
     TRACKTION_ASSERT_MESSAGE_THREAD
     refreshVCATrack();
+    refreshSourceChannels();
 }
 
 void VolumeAndPanPlugin::deinitialise()
@@ -208,12 +237,29 @@ float VolumeAndPanPlugin::getVCAPosDelta (TimePosition time)
     return {};
 }
 
+void VolumeAndPanPlugin::gainsFor (float sliderPos, float& gainL, float& gainR) const
+{
+    const auto law = getPanLaw();
+
+    if (law != PanLawLinear && stereoPanMode.get() != 2 && (isMasterVolume || sourceIsStereo.load()))
+    {
+        // a stereo source (or the master) with a pan law chosen: balance - 0 dB in the centre, the far side turned down
+        const float g = volumeFaderPositionToGain (sliderPos), p = juce::jlimit (-1.0f, 1.0f, getPan());
+        gainL = g * juce::jmin (1.0f, 1.0f - p);
+        gainR = g * juce::jmin (1.0f, 1.0f + p);
+    }
+    else
+    {
+        getGainsFromVolumeFaderPositionAndPan (sliderPos, getPan(), law, gainL, gainR);
+    }
+}
+
 void VolumeAndPanPlugin::setSmoothedValueTargets (TimePosition time, bool updateGain)
 {
     auto sliderPos = getSliderPos() + getVCAPosDelta (time);
 
     float gainL, gainR;
-    getGainsFromVolumeFaderPositionAndPan (sliderPos, getPan(), getPanLaw(), gainL, gainR);
+    gainsFor (sliderPos, gainL, gainR);
 
     if (polarity)
     {

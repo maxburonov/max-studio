@@ -90,6 +90,18 @@ private:
     juce::ReferenceCountedObjectPtr<AudioTrack> vcaTrack;
     const bool isMasterVolume = false;
 
+    // [Max Studio] the pan law only shapes a mono source: a stereo track (a stereo file, an instrument, a folder) and
+    // the master keep 0 dB in the centre and only turn the far side down (balance), as other DAWs do (user 2026-11-13)
+    std::atomic<bool> sourceIsStereo { false };
+
+public:
+    void refreshSourceChannels();
+    bool isSourceStereo() const { return sourceIsStereo.load(); }
+    // the left / right gains for a fader position at the current pan (pan law, or balance for a stereo source)
+    void gainsFor (float sliderPos, float& left, float& right) const;
+
+private:
+
     void setSmoothedValueTargets (TimePosition, bool);
     void refreshVCATrack();
     float getVCAPosDelta (TimePosition);

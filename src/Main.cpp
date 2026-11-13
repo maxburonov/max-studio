@@ -7901,6 +7901,30 @@ public:
             projOk = projOk && st.getInt ("mix.panLaw") == 0 && st.isDefault ("mix.panLaw");
             check (ok && trackOk && projOk, "pan law in the engine, centre level per law: " + got + "dB; track uses it " + String (trackOk ? "yes" : "no")
                                             + ", project override " + String (projOk ? "works" : "FAILS"));
+            // (user 2026-11-13) with a pan law chosen, the master and a stereo source stay 0 dB in the centre (balance);
+            // a mono source gets the law's centre drop
+            {
+                st.set ("mix.panLaw", 2);   // -3 dB centre
+                float ml = 0, mr = 0, sl = 0, sr = 0, nl = 0, nr = 0, hl = 0, hr = 0;
+                const float unity = te::decibelsToVolumeFaderPosition (0.0f);
+                bool masterOk = false, stereoOk = false, monoOk = false;
+                if (auto mv = e.getMasterVolumePlugin()) { mv->refreshSourceChannels(); mv->gainsFor (unity, ml, mr); masterOk = std::abs (Decibels::gainToDecibels (ml)) < 0.05f && std::abs (Decibels::gainToDecibels (mr)) < 0.05f; }
+                if (auto tracks = te::getAudioTracks (e); ! tracks.isEmpty())
+                    if (auto* vp = tracks.getFirst()->getVolumePlugin())
+                    {
+                        vp->refreshSourceChannels();
+                        const bool wasStereo = vp->isSourceStereo();
+                        vp->gainsFor (unity, nl, nr);
+                        const auto oldPan = vp->getPan();
+                        if (wasStereo) { stereoOk = std::abs (Decibels::gainToDecibels (nl)) < 0.05f; vp->setPan (1.0f); vp->gainsFor (unity, hl, hr); stereoOk = stereoOk && hl < 1.0e-4f && std::abs (Decibels::gainToDecibels (hr)) < 0.05f; monoOk = true; }
+                        else       { monoOk = std::abs (Decibels::gainToDecibels (nl) + 3.0f) < 0.05f; stereoOk = true; }
+                        vp->setPan (oldPan);
+                        sl = nl; sr = nr;
+                    }
+                st.clearProjectValue ("mix.panLaw");
+                check (masterOk && stereoOk && monoOk, "pan law -3 dB: master centre " + String (Decibels::gainToDecibels (ml), 2) + " dB; first track centre "
+                                                        + String (Decibels::gainToDecibels (sl), 2) + " dB (source " + String (stereoOk && monoOk ? "as expected" : "WRONG") + ")");
+            }
             check (startHadLaw && startLaw == st.getInt ("new.panLaw"),
                    "a new project starts with the new-project pan law: " + String (startHadLaw ? "law " + String (startLaw) : String ("NONE stored")));
 
