@@ -830,3 +830,5 @@
 
 - 2026-11-14 01:32-01:45 user: "mustaqil tester jamoasi (Logic/Reaper biladigan) to'liq DAW ni tekshirsin, kritika kuchli". 4 tekshiruvchi: natija docs/review/2026-11-14_independent_review.md
   (render R1-R4, ijro P1-P5, plaginlar/crash H1-H9, ish jarayoni W1-W12). R1 va P1 kodda tasdiqlandi. User: "test tugasin, keyin build haqida o'ylaymiz" - hech narsa tuzatilmadi.
+- 2026-11-14 01:45 user: "yana testerlar: audio engineer, dizaynerlar, umumiy xato topuvchilar; hamma xatolarni to'plab keyin ishni boshla". 5 tekshiruvchi tugadi.
+  Birlashtirilgan ro'yxat: docs/review/2026-11-14_backlog.md (38 band, 4 daraja). Ish Tier 1 dan boshlandi.
