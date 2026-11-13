@@ -4787,53 +4787,77 @@ public:
     //==============================================================================
     // Item > Bounce in Place (Option+Cmd+B): the selected clips (or the selected track) are rendered with the
     // track's plugins to a new audio track; the original track is muted (Undo brings it back)
+    // (2026-11-14, review W7) every track that has selected clips is bounced (only the first was before); only the
+    // clips that were rendered are muted - the rest of the source track keeps playing (the whole track was muted);
+    // the new track goes where the source went (its output routing). A track selected with no clips selected: the
+    // whole track, muted as before.
     te::Track* bounceInPlace()
     {
         auto& e = project.getEdit();
-        te::Track* src = nullptr;
-        te::TimeRange range;
-        bool any = false;
+        std::vector<std::pair<te::ClipTrack*, te::TimeRange>> jobs;
+        bool clipsChosen = false;
         for (auto c : project.getSelection().getItemsOfType<te::Clip>())
-        {
-            if (src == nullptr) src = c->getTrack();
-            if (c->getTrack() != src) continue;
-            range = any ? range.getUnionWith (c->getPosition().time) : c->getPosition().time;
-            any = true;
-        }
-        if (! any && project.selectedTrack != nullptr)
+            if (auto ct = dynamic_cast<te::ClipTrack*> (c->getTrack()))
+            {
+                clipsChosen = true;
+                auto it = std::find_if (jobs.begin(), jobs.end(), [ct] (auto& j) { return j.first == ct; });
+                if (it == jobs.end()) jobs.push_back ({ ct, c->getPosition().time });
+                else it->second = it->second.getUnionWith (c->getPosition().time);
+            }
+        if (jobs.empty() && project.selectedTrack != nullptr)
             if (auto ct = dynamic_cast<te::ClipTrack*> (project.selectedTrack.get()))
-                for (auto c : ct->getClips())
-                {
-                    src = ct;
-                    range = any ? range.getUnionWith (c->getPosition().time) : c->getPosition().time;
-                    any = true;
-                }
-        if (! any || src == nullptr) { setStatus ("Select clips (or a track with clips) to bounce"); return nullptr; }
+            {
+                te::TimeRange range; bool any = false;
+                for (auto c : ct->getClips()) { range = any ? range.getUnionWith (c->getPosition().time) : c->getPosition().time; any = true; }
+                if (any) jobs.push_back ({ ct, range });
+            }
+        if (jobs.empty()) { setStatus ("Select clips (or a track with clips) to bounce"); return nullptr; }
 
         auto dir = (project.getFile().existsAsFile() ? project.getFile().getParentDirectory() : Settings::userDir()).getChildFile ("Bounced");
         dir.createDirectory();
-        te::Renderer::Parameters p (e);
-        p.destFile = dir.getNonexistentChildFile (File::createLegalFileName (src->getName()) + " bounce", ".wav");
-        p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
-        p.bitDepth = 24;
-        p.sampleRateForAudio = project.engine.getDeviceManager().getSampleRate() > 0 ? project.engine.getDeviceManager().getSampleRate() : 44100.0;
-        p.time = range;
-        BigInteger only; only.setBit (te::getAllTracks (e).indexOf (src));
-        p.tracksToDo = only;
-        String err;
-        auto out = RenderView::render (p, err);
-        if (! out.existsAsFile()) { setStatus ("Bounce failed: " + err); return nullptr; }
+        te::Track* lastNew = nullptr;
+        int done = 0;
+        for (auto& [src, range] : jobs)
+        {
+            te::Renderer::Parameters p (e);
+            p.destFile = dir.getNonexistentChildFile (File::createLegalFileName (src->getName()) + " bounce", ".wav");
+            p.audioFormat = project.engine.getAudioFileFormatManager().getWavFormat();
+            p.bitDepth = 24;
+            p.sampleRateForAudio = project.engine.getDeviceManager().getSampleRate() > 0 ? project.engine.getDeviceManager().getSampleRate() : 44100.0;
+            p.time = range;
+            BigInteger only; only.setBit (te::getAllTracks (e).indexOf (src));
+            p.tracksToDo = only;
+            String err;
+            auto out = RenderView::render (p, err);
+            if (! out.existsAsFile()) { setStatus ("Bounce failed on " + src->getName() + ": " + err); continue; }
 
-        e.getUndoManager().beginNewTransaction ("Bounce in place");
-        auto nt = e.insertNewAudioTrack (te::TrackInsertPoint (*src, false), nullptr);
-        if (nt == nullptr) return nullptr;
-        nt->setName (src->getName() + " (bounced)");
-        nt->setColour (src->getColour());
-        nt->insertWaveClip (src->getName() + " bounce", out, { { range.getStart(), range.getLength() }, {} }, false);
-        src->state.setProperty (te::IDs::mute, true, &e.getUndoManager());     // (through Undo, unlike setMute)
-        project.selectTrack (nt.get());
-        setStatus ("Bounced to a new track; the original is muted (Cmd+Z undoes it)");
-        return nt.get();
+            auto& um = e.getUndoManager();
+            um.beginNewTransaction ("Bounce in place");
+            auto nt = e.insertNewAudioTrack (te::TrackInsertPoint (*src, false), nullptr);
+            if (nt == nullptr) continue;
+            nt->setName (src->getName() + " (bounced)");
+            nt->setColour (src->getColour());
+            nt->insertWaveClip (src->getName() + " bounce", out, { { range.getStart(), range.getLength() }, {} }, false);
+            if (auto sat = dynamic_cast<te::AudioTrack*> (src))                       // the same destination as the source
+            {
+                auto& so = sat->getOutput();
+                if (auto* dst = so.getDestinationTrack()) nt->getOutput().setOutputToTrack (dst);
+                else if (so.outputsToNone()) nt->getOutput().setOutputToNone();
+                else if (! so.usesDefaultAudioOut()) nt->getOutput().setOutputToDeviceID (so.getOutputDeviceID());
+            }
+            if (clipsChosen)
+            {
+                for (auto c : src->getClips())                                        // the clips that were rendered
+                    if (c->getPosition().time.overlaps (range)) c->state.setProperty (te::IDs::mute, true, &um);
+            }
+            else src->state.setProperty (te::IDs::mute, true, &um);                   // (through Undo, unlike setMute)
+            lastNew = nt.get();
+            ++done;
+        }
+        if (lastNew == nullptr) return nullptr;
+        project.selectTrack (lastNew);
+        setStatus (String (done) + (done == 1 ? " track" : " tracks") + " bounced to new tracks; " + (clipsChosen ? "the bounced clips are muted" : "the original is muted") + " (Cmd+Z undoes it)");
+        return lastNew;
     }
 
     //==============================================================================
@@ -7629,11 +7653,12 @@ public:
                                 r->read (&rb, 0, rb.getNumSamples(), 0, true, true);
                                 peak = rb.getMagnitude (0, 0, rb.getNumSamples());
                             }
-                            bOk = std::abs (c->getPosition().getStart().inSeconds() - 2.0) < 0.01 && peak > 0.2f && at->isMuted (false);
+                            // (2026-11-14) the bounced clip is muted, the source track itself stays on
+                            bOk = std::abs (c->getPosition().getStart().inSeconds() - 2.0) < 0.01 && peak > 0.2f && wc->isMuted() && ! at->isMuted (false);
                             info << ", bounce peak " << String (peak, 2);
                         }
                 e.getUndoManager().undo();
-                bool undone = ! at->isMuted (false);
+                bool undone = ! wc->isMuted();
                 info << (undone ? " (undo ok)" : " (UNDO FAILS)");
                 for (auto* x : { (te::Track*) t.get(), copy, (te::Track*) at.get() })
                     if (x != nullptr) x->state.getParent().removeChild (x->state, nullptr);
