@@ -797,3 +797,8 @@
   Sabab (kod): render plaginlarni offline qiladi (setNonRealtime), lekin bir xil chastota / blok (256) da ExternalPlugin ularni qayta prepare qilmasdi, JUCE VST3 ham erta qaytardi
   -> plagin real-time rejimida, real vaqtdan tez render qilinardi (fon ishli plaginlar orqada qoladi: xrip + kechikish). AU host offline xususiyatini umuman bermasdi.
   Tuzatildi (0.1.25): rejim o'zgarsa qayta prepare; VST3 kOffline; AU kAudioUnitProperty_OfflineRender. Mac'da render qilib tekshirish kerak.
+
+- 2026-11-13 23:10 mustaqil tekshiruv (user so'radi): 0.1.25 render tuzatishi VST3 ga YETMAS edi - render grafigi RenderTask konstruktorida quriladi
+  (plaginlar shu yerda prepare bo'ladi), offline belgisi esa keyin (NodeRenderContext) qo'yilardi. 0.1.26: offline grafik qurilishidan OLDIN qo'yiladi,
+  ishlatilmaganlari darhol real-time ga qaytadi. Unlink Melodyne: "linked" endi boshqa klip bilan bir xil id bo'lsa. Ochiq: render ichida flush (reset)
+  dan keyin latency o'zgarsa grafik eski qiymatda qoladi - tekshiruv/log qo'shish; warp_prime_test Soloist old/new ni ko'rsata olmaydi (o'zgarish stretcher ichida).

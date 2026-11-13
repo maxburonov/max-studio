@@ -1844,3 +1844,12 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - Fix: ExternalPlugin tracks lastNonRealtime and re-prepares on a change; VST3 early-return also checks the mode; AU setNonRealtime override.
 - Measured before: vc.wav / bounce / glue all within ±1-3 ms of the source (so the vocal file is right); mp3 crackle count per second not
   conclusive (transients). Syntax: juce headless unit, plugins, playback, model_1, Main clean; AU .mm not checkable on Linux (Mac only).
+
+### 2026-11-13 23:15 - independent review -> 0.1.26
+- Reviewer (separate agent): e119d42 never reached VST3 - PluginNode prepares the plug-in in its constructor inside RenderTask (createNodeForEdit),
+  NodeRenderContext set non-realtime only after that; prepareToPlay does not re-initialise. Verified in the code. Fix: RenderTask sets every
+  enabled ExternalPlugin non-realtime before createNodeForEdit; plug-ins the graph did not initialise go back to realtime at once; the rest are
+  set back by NodeRenderContext after the render, and the next playback graph re-prepares them (mode changed).
+- Reviewer also: the Soloist before/after numbers come from the earlier harness run on the old engine code; the committed test builds from the
+  current code so its "old" rows include the new Soloist lead-in (cannot show the change). isLinkedARACopy fixed (shared id with another clip).
+- Syntax: model_2 (Renderer), Main clean.

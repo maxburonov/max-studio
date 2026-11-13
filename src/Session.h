@@ -316,7 +316,16 @@ namespace TrackHelpers
         if (acb == nullptr || ! acb->isUsingARA() || ! araLinkCopies()) return;
         if (! c.state.hasProperty (araLink)) c.state.setProperty (araLink, (int64) c.itemID.getRawID(), nullptr);
     }
-    inline bool isLinkedARACopy (te::Clip& c) { return c.state.hasProperty (araLink); }
+    // linked = another clip of the project shares its link id (after Unlink it has an id of its own)
+    inline bool isLinkedARACopy (te::Clip& c)
+    {
+        if (! c.state.hasProperty (araLink)) return false;
+        const auto id = c.state[araLink];
+        for (auto t : te::getClipTracks (c.edit))
+            for (auto o : t->getClips())
+                if (o != &c && o->state[araLink] == id) return true;
+        return false;
+    }
     // its own modification again (a clone of the shared one: the edits so far are kept)
     inline void unlinkARACopy (te::Clip& c)
     {

@@ -150,7 +150,33 @@ Renderer::RenderTask::RenderTask (const juce::String& taskDescription,
                       // A ScopedRenderStatus must be held so the playback graph has been
                       // freed (deinitialising its plugins) before the render graph is built
                       jassert (r.edit->isRendering());
+
+                      // Max Studio (2026-11-13): the plug-ins are told they are offline BEFORE the graph is built.
+                      // Building the graph is where they are prepared (PluginNode constructor -> initialise) and where
+                      // their latency is taken for the compensation; setting it later (NodeRenderContext) never reached
+                      // a VST3, which then rendered in real-time mode, faster than real time (crackle, late tracks).
+                      // The ones the render does not use are set back right after, the rest after the render.
+                      const bool offline = ! r.realTimeRender;
+                      Plugin::Array external;
+
+                      if (offline)
+                          for (auto p : getAllPlugins (*r.edit, false))
+                              if (auto ep = dynamic_cast<ExternalPlugin*> (p); ep != nullptr && ep->isEnabled())
+                                  if (auto pi = ep->getAudioPluginInstance())
+                                  {
+                                      pi->setNonRealtime (true);
+                                      external.add (ep);
+                                  }
+
                       graphNode = createNodeForEdit (*r.edit, cnp);
+
+                      // the playback graph was freed first (ScopedRenderStatus), so the plug-ins initialised now are the
+                      // ones this render uses; the others go back to real time
+                      if (offline)
+                          for (auto p : external)
+                              if (p->baseClassNeedsInitialising())
+                                  if (auto pi = static_cast<ExternalPlugin*> (p)->getAudioPluginInstance())
+                                      pi->setNonRealtime (false);
                   });
 }
 
