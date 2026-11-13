@@ -477,7 +477,11 @@ namespace Warp
         const bool loopLike = whole >= 1 && (whole == 1 || whole == 2 || whole == 4 || whole == 8 || whole == 16) && std::abs (bars - whole) < 0.03 * whole;
         if (! info.oneShot && info.bpm > 0 && (info.bpmFromName || (info.length > 1.5 && loopLike)))
             if (followTempo (c, info)) did.add ("tempo " + String (info.bpm, 1).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."));
-        bool tonal = info.root >= 0 && info.keyConfidence > 0.6f;
+        // (2026-11-14, review Q6) key / chords only for loops and samples: a vocal take (or any recording) dropped in was
+        // silently transposed or split before. Never on a voice track.
+        const bool looksLikeLoop = info.oneShot || info.bpmFromName || loopLike;
+        const bool voice = c.getTrack() != nullptr && StretchModes::isVoiceTrack (c.getTrack());
+        bool tonal = info.root >= 0 && info.keyConfidence > 0.6f && looksLikeLoop && ! voice;
         if (tonal)
         {
             auto hasChords = Chords::list (c.edit, false).getNumChildren() > 0;
