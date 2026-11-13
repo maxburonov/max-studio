@@ -18,6 +18,28 @@
 // and every render is written to render.log in the app-data folder.
 namespace RenderView
 {
+    // (2026-11-14, review W1 / C3) a render is running: the project must not change under the render thread. The other
+    // windows are disabled for that time and commands, New / Open / Quit ask the user to wait.
+    inline std::atomic<int>& busyCount() { static std::atomic<int> n { 0 }; return n; }
+    inline bool busy() { return busyCount().load() > 0; }
+
+    struct ScopedBusy
+    {
+        Array<Component::SafePointer<Component>> disabled;
+        explicit ScopedBusy (Component* keep)
+        {
+            ++busyCount();
+            for (int i = 0; i < TopLevelWindow::getNumTopLevelWindows(); ++i)
+                if (auto* w = TopLevelWindow::getTopLevelWindow (i); w != nullptr && w != keep && w->isEnabled())
+                { w->setEnabled (false); disabled.add (w); }
+        }
+        ~ScopedBusy()
+        {
+            for (auto& w : disabled) if (w != nullptr) w->setEnabled (true);
+            --busyCount();
+        }
+    };
+
     inline void log (const String& line)
     {
         auto f = Settings::appDataDir().getChildFile ("render.log");
@@ -382,13 +404,16 @@ namespace RenderView
             else win.centreWithSize (view.getWidth(), view.getHeight());
             win.setAlwaysOnTop (true);
             win.setVisible (true);
-            startThread (Priority::high);
-           #if JUCE_MODAL_LOOPS_PERMITTED
-            while (isThreadRunning())
-                MessageManager::getInstance()->runDispatchLoopUntil (20);
-           #else
-            waitForThreadToExit (-1);
-           #endif
+            {
+                ScopedBusy busyNow (&win);
+                startThread (Priority::high);
+               #if JUCE_MODAL_LOOPS_PERMITTED
+                while (isThreadRunning())
+                    MessageManager::getInstance()->runDispatchLoopUntil (20);
+               #else
+                waitForThreadToExit (-1);
+               #endif
+            }
             if (keepOpen && ! threadShouldExit())
             {
                 // stays: the picture of what was written, Close and Show in Finder

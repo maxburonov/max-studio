@@ -189,6 +189,7 @@ public:
 
     void newProject (bool withDefaultContent = true)
     {
+        if (edit != nullptr && edit->isRendering()) return;    // (2026-11-14: never replace the project under a render)
         auto tmp = engine.getTemporaryFileManager().getTempDirectory().getChildFile ("untitled.maxs");
         if (! tmp.existsAsFile()) tmp.create();   // relative audio paths are made from an existing file, else they resolve one folder off
         {
@@ -233,6 +234,7 @@ public:
 
     bool openProject (const File& f)
     {
+        if (edit != nullptr && edit->isRendering()) return false;     // (2026-11-14: never replace the project under a render)
         PerfLog::Activity act ("open project");
         const auto openT0 = Time::getMillisecondCounterHiRes();
         // (291) with the split: reading the file + loading the plug-ins (the engine) | building the views (ours)

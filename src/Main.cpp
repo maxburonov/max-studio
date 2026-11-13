@@ -11360,6 +11360,11 @@ public:
     bool perform (const InvocationInfo& info) override
     {
         CrashTrail::note ("command: " + commands.getNameOfCommand (info.commandID));
+        if (RenderView::busy())             // (2026-11-14, review W1: the project stays as it is while a render runs)
+        {
+            setStatus ("A render is running - wait until it finishes");
+            return true;
+        }
         if (info.commandID >= macroBase && info.commandID < macroBase + 1000)
         {
             auto ms = QuickMacros::load();
@@ -13109,6 +13114,11 @@ public:
     // Cmd+Q / the Dock's Quit: ask about unsaved changes first (closing the window does the same)
     void systemRequestedQuit() override
     {
+        if (RenderView::busy())             // (2026-11-14: quitting would destroy the project under the render)
+        {
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Rendering", "A render is running. Quit when it has finished (or cancel it).");
+            return;
+        }
         if (window == nullptr || window->main == nullptr) { quit(); return; }
         if (ModalComponentManager::getInstance()->getNumModalComponents() > 0) return;   // (already asking)
         window->main->confirmDiscard ([] { JUCEApplication::getInstance()->quit(); });
@@ -13118,7 +13128,16 @@ public:
     {
         auto arg = commandLine.unquoted().trim();
         if (arg.endsWithIgnoreCase (".maxs") && File (arg).existsAsFile() && project)
-            project->openProject (File (arg));
+        {
+            // (2026-11-14, review W2 / D9) a project double-clicked in Finder: unsaved work is asked about first (it was
+            // dropped), and never while a render runs
+            if (RenderView::busy()) { AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Rendering", "A render is running. Open the project when it has finished."); return; }
+            const File f (arg);
+            if (window != nullptr && window->main != nullptr)
+                window->main->confirmDiscard ([this, f] { if (project) project->openProject (f); });
+            else
+                project->openProject (f);
+        }
     }
 
 private:
