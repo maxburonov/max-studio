@@ -1,5 +1,6 @@
 #pragma once
 // included from Main.cpp
+#include "Resample.h"
 
 //==============================================================================
 // Render window (File > Render, ⇧⌘R).
@@ -1145,10 +1146,6 @@ private:
             p.mustRenderInMono = false;
             p.canRenderInMono = false;
             p.ditheringEnabled = (ditherT.getToggleState() || f == mp3) && p.bitDepth == 16;
-            // (2026-11-14, review AE3) mono WAV: rendered as 32-bit float without dither, then summed and dithered ONCE at
-            // the chosen depth (it was dithered and rounded before the sum and again after it)
-            const int monoBits = p.bitDepth; const bool monoDither = p.ditheringEnabled;
-            if (wantMono && p.audioFormat == afm.getWavFormat() && p.bitDepth < 32) { p.bitDepth = 32; p.ditheringEnabled = false; }
             p.quality = f == ogg ? 8 : 0;
             switch (levelBox.getSelectedItemIndex())
             {
@@ -1163,13 +1160,28 @@ private:
                 }
                 default: break;
             }
-            // (2026-11-14, review AE4) mono: the level is set AFTER the sum (normalising the stereo file first gave a
-            // different peak / loudness once the two sides were added)
-            int monoNorm = 0; float monoTarget = 0.0f;
-            if (wantMono && (p.shouldNormalise || p.shouldNormaliseByLUFS))
+            // (2026-11-14, review AE3 / AE4 / AE12) mono or another sample rate: the mix renders at the project's own rate
+            // into a 32-bit float file without dither; then, in this order, it is converted to the asked rate (band-limited,
+            // src/Resample.h), summed to mono, brought to the asked level, dithered ONCE and written at the asked depth.
+            // (Rendering at another rate ran every plug-in at that rate - a different sound than the one mixed.)
+            const double projectRate = project.engine.getDeviceManager().getSampleRate();
+            const bool resample = projectRate > 0.0 && std::abs (rate - projectRate) > 0.5;
+            const bool post = wantMono || resample;
+            AudioFormat* finalFormat = p.audioFormat;
+            const int finalBits = p.bitDepth; const bool finalDither = p.ditheringEnabled; const int finalQuality = p.quality;
+            int normMode = 0; float normTarget = 0.0f;
+            if (post)
             {
-                monoNorm = p.shouldNormaliseByLUFS ? 2 : 1; monoTarget = p.normaliseToLevelDb;
-                p.shouldNormalise = p.shouldNormaliseByLUFS = p.limitTruePeak = false;
+                if (! convert) renderFile = File::createTempFile (".wav");
+                p.destFile = renderFile;
+                p.audioFormat = afm.getWavFormat();
+                p.bitDepth = 32; p.ditheringEnabled = false; p.quality = 0;
+                if (resample) p.sampleRateForAudio = projectRate;
+                if (p.shouldNormalise || p.shouldNormaliseByLUFS)
+                {
+                    normMode = p.shouldNormaliseByLUFS ? 2 : 1; normTarget = p.normaliseToLevelDb;
+                    p.shouldNormalise = p.shouldNormaliseByLUFS = p.limitTruePeak = false;
+                }
             }
             p.metadata.set ("bpm", String (edit.tempoSequence.getTempo (0)->getBpm()));
             if (status) status ("Rendering " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
@@ -1184,16 +1196,26 @@ private:
                 if (err == "Render cancelled") break;
                 continue;
             }
-            if (wantMono && ! sumToMono (out, p.audioFormat, monoBits, monoDither, monoNorm, monoTarget))
+            if (post)
             {
-                lastError = "Could not make " + out.getFileName() + " mono";
-                RenderView::log ("fail   " + lastError);
+                if (status) status ("Finishing " + finalFile.getFileName() + String (CharPointer_UTF8 ("\xe2\x80\xa6")));
+                // convert: the encoder's WAV stays the temporary file (at the asked rate); otherwise the final file is written
+                const File target = convert ? renderFile : finalFile;
+                if (! finishFile (out, target, convert ? afm.getWavFormat() : finalFormat, finalBits, finalDither, finalQuality,
+                                  resample ? rate : 0.0, wantMono, normMode, normTarget))
+                {
+                    lastError = "Could not finish " + finalFile.getFileName() + " (sample rate / mono / level step)";
+                    RenderView::log ("fail   " + lastError);
+                    if (! convert) out.deleteFile();
+                    continue;
+                }
+                if (! convert) { out.deleteFile(); out = finalFile; }
             }
             {
                 // what came out: clipped samples, and the loudness reached when a loudness was asked for
                 const int li = levelBox.getSelectedItemIndex();
                 const float lufsWanted[] = { -14, -16, -9, -23 };
-                auto note = checkRendered (out, li >= 3 && li <= 6 ? lufsWanted[li - 3] : 0.0f, p.bitDepth == 32 && f == wav);
+                auto note = checkRendered (out, li >= 3 && li <= 6 ? lufsWanted[li - 3] : 0.0f, finalBits == 32 && f == wav);
                 if (note.isNotEmpty()) { notes.add (finalFile.getFileName() + ": " + note); RenderView::log ("note   " + finalFile.getFileName() + ": " + note); }
             }
             if (convert)
@@ -1329,54 +1351,83 @@ private:
         return out.joinIntoString ("; ");
     }
 
-    // (L + R) / 2 into a one-channel file of the same format, in place
-    static bool sumToMono (const File& f, AudioFormat* format, int bits, bool dither, int normMode = 0, float targetDb = 0.0f)
+    // The steps after a render at the project rate (32-bit float in): to `outRate` (0 = keep), (L + R) / 2 when `mono`,
+    // the level (1 = sample peak to targetDb, 2 = loudness to targetDb LUFS with the true peak held under -1 dBTP,
+    // gain only), TPDF dither once when going to 16 bit, written to `dest` in `format` (dest may be `src`)
+    static bool finishFile (const File& src, const File& dest, AudioFormat* format, int bits, bool dither, int quality,
+                            double outRate, bool mono, int normMode, float targetDb)
     {
         if (format == nullptr) return false;
         AudioFormatManager fm; fm.registerBasicFormats();
-        std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (f));
+        std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (src));
         if (rd == nullptr) return false;
-        if (rd->numChannels < 2) return true;
         const auto len = (int) rd->lengthInSamples;
-        AudioBuffer<float> b ((int) rd->numChannels, len);
+        const int nch = (int) jmax (1u, rd->numChannels);
+        AudioBuffer<float> b (nch, jmax (1, len));
+        b.clear();
         rd->read (&b, 0, len, 0, true, true);
-        const double rate = rd->sampleRate;
+        double rate = rd->sampleRate;
         rd.reset();
-        AudioBuffer<float> m (1, len);
-        for (int i = 0; i < len; ++i) { float v = 0; for (int c = 0; c < b.getNumChannels(); ++c) v += b.getSample (c, i); m.setSample (0, i, v / (float) b.getNumChannels()); }
-        // the level, on the mono signal itself: 1 = sample peak to targetDb, 2 = loudness to targetDb LUFS with the
-        // true peak held under -1 dBTP (gain only, as for stereo)
+
+        if (outRate > 0.0 && std::abs (outRate - rate) > 0.5)
+        {
+            std::vector<std::vector<float>> conv ((size_t) nch);
+            {
+                std::vector<std::thread> workers;          // one channel per thread
+                for (int c = 0; c < nch; ++c)
+                    workers.emplace_back ([&, c] { conv[(size_t) c] = maxresample::convert (b.getReadPointer (c), len, rate, outRate); });
+                for (auto& w : workers) w.join();
+            }
+            const int newLen = (int) conv[0].size();
+            b.setSize (nch, jmax (1, newLen), false, true, false);
+            b.clear();
+            for (int c = 0; c < nch; ++c) b.copyFrom (c, 0, conv[(size_t) c].data(), newLen);
+            rate = outRate;
+        }
+        const int n = b.getNumSamples();
+
+        if (mono && nch > 1)
+        {
+            AudioBuffer<float> m (1, n);
+            for (int i = 0; i < n; ++i) { float v = 0; for (int c = 0; c < nch; ++c) v += b.getSample (c, i); m.setSample (0, i, v / (float) nch); }
+            b = std::move (m);
+        }
+
         if (normMode == 1)
         {
-            const float pk = m.getMagnitude (0, 0, len);
-            if (pk > 1.0e-6f) m.applyGain (Decibels::decibelsToGain (targetDb) / pk);
+            float pk = 0.0f;
+            for (int c = 0; c < b.getNumChannels(); ++c) pk = jmax (pk, b.getMagnitude (c, 0, n));
+            if (pk > 1.0e-6f) b.applyGain (Decibels::decibelsToGain (targetDb) / pk);
         }
         else if (normMode == 2)
         {
             float lufs = -100.0f, tp = -100.0f;
-            LoudnessMeter::measureBuffer (m, rate, lufs, tp);
+            LoudnessMeter::measureBuffer (b, rate, lufs, tp);
             if (lufs > -70.0f)
             {
                 float gainDb = targetDb - lufs;
                 if (tp > -100.0f && tp + gainDb > -1.0f) gainDb = -1.0f - tp;
-                m.applyGain (Decibels::decibelsToGain (gainDb));
+                b.applyGain (Decibels::decibelsToGain (gainDb));
             }
         }
+
         if (dither && bits == 16)
         {
             Random rnd; const float q = 1.0f / 32768.0f;
-            for (int i = 0; i < len; ++i) m.addSample (0, i, (rnd.nextFloat() - rnd.nextFloat()) * q);
+            for (int c = 0; c < b.getNumChannels(); ++c)
+                for (int i = 0; i < n; ++i) b.addSample (c, i, (rnd.nextFloat() - rnd.nextFloat()) * q);
         }
-        auto tmp = f.getSiblingFile (f.getFileNameWithoutExtension() + ".mono" + f.getFileExtension());
+
+        auto tmp = dest.getSiblingFile (dest.getFileNameWithoutExtension() + ".finishing" + dest.getFileExtension());
         tmp.deleteFile();
         {
             auto os = tmp.createOutputStream();
             if (os == nullptr) return false;
-            std::unique_ptr<AudioFormatWriter> w (format->createWriterFor (os.release(), rate, 1, bits, {}, 0));
+            std::unique_ptr<AudioFormatWriter> w (format->createWriterFor (os.release(), rate, (unsigned int) b.getNumChannels(), bits, {}, quality));
             if (w == nullptr) { tmp.deleteFile(); return false; }
-            if (! w->writeFromAudioSampleBuffer (m, 0, len)) { tmp.deleteFile(); return false; }
+            if (! w->writeFromAudioSampleBuffer (b, 0, n)) { w.reset(); tmp.deleteFile(); return false; }
         }
-        return tmp.moveFileTo (f);
+        return tmp.moveFileTo (dest);
     }
 
     void addToProject (const File& f, te::TimePosition at, const String& name)
