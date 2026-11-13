@@ -674,6 +674,9 @@ public:
         toggle (trimT, "Trim silence at both ends", "trim", false);
         toggle (addT, "Add the result to the project", "addToProject", false);
         toggle (revealT, "Show in Finder when done", "reveal", true);
+        // (user 2026-11-13 23:14) as it plays: every block at real speed, the plug-ins in real-time mode exactly as in
+        // playback - for plug-ins that misbehave when rendered faster than real time (Instinct crackled and came late)
+        toggle (realT, "Online render (real time, as it plays - for plug-ins that glitch)", "realTime", false);
 
         addAndMakeVisible (nameEd);
         nameEd.setText (Settings::get().getValue ("render.pattern", "$project $region"), dontSendNotification);
@@ -699,7 +702,7 @@ public:
         for (auto* b : { &rangeBox, &formatBox, &bitsBox, &chanBox, &levelBox, &qualityBox }) b->setVisible (false);
         for (auto* ch : { &rangeSeg, &formatSeg, &bitsSeg, &chanSeg, &levelChips, &qualitySeg }) addAndMakeVisible (ch);
         updateSummary();
-        setSize (780, 612);
+        setSize (780, 642);
     }
 
     void paint (Graphics& g) override
@@ -807,6 +810,8 @@ public:
             auto rr = wh.removeFromTop (24);
             revealT.setBounds (rr.removeFromLeft (rr.getWidth() / 2));
             addT.setBounds (rr);
+            wh.removeFromTop (4);
+            realT.setBounds (wh.removeFromTop (24));
         }
     }
 
@@ -824,7 +829,7 @@ private:
     std::function<void (const String&)> status;
     std::function<void (const File&, bool)> addToQueue;
     ComboBox sourceBox, rangeBox, formatBox, bitsBox, rateBox, chanBox, levelBox, tailBox, qualityBox;
-    ToggleButton masterFxT, ditherT, wrapT, trimT, addT, revealT;
+    ToggleButton masterFxT, ditherT, wrapT, trimT, addT, revealT, realT;
     TextEditor nameEd;
     UI::FlatButton folderB { "" }, renderB { "Render" }, queueB { "Add to Render Queue" }, cancelB { "Cancel" };
     File folder;
@@ -1100,6 +1105,7 @@ private:
             p.time = p.wrapRemainder ? j.range : te::TimeRange (j.range.getStart(), j.range.getEnd() + te::TimeDuration::fromSeconds (tailSec));
             p.endAllowance = te::TimeDuration::fromSeconds (p.wrapRemainder ? tailSec : 0.0);
             p.trimSilenceAtEnds = trimT.getToggleState();
+            p.realTimeRender = realT.getToggleState();
             // a bus (a track with a return) has no sound of its own: what it plays comes in through the sends of
             // other tracks. Its stem renders those tracks too, with their own outputs silenced for the render, so the
             // file holds the bus alone (it said "no audio" before)

@@ -806,3 +806,6 @@
 - 2026-11-13 23:03 user: "DAW dan chiqquncha screenshot olyapti (proyekt rasmi uchun) - ish mobaynida yoki fonda qilsin"; "setkalar ham xiralashtirilmadi".
   Qilindi (0.1.27): chiqishda (Save changes? -> Save) rasm olinmaydi, ish paytida olingani ishlatiladi (o'z saqlashlaringiz + har backup, hech narsa chalinmayotganda,
   sichqoncha bosilmagan paytda); klip ustidagi setka 0.30/0.24/0.13/0.07 -> 0.18/0.14/0.08/0.04.
+
+- 2026-11-13 23:14 user: "1:45-1:46 dan keyin yana qitirlab kechikdi (0.1.27 render). Xatoni topguncha online render qo'sh, track zarur".
+  Qilindi (0.1.28): Render oynasida "Online render (real time)" - har blok real tezlikda, plaginlar real-time rejimida (ijrodagidek). Sabab hali ochiq.
