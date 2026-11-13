@@ -923,6 +923,10 @@ private:
 
 //==============================================================================
 // Cmd+Z for a plugin's own controls: every knob move in a plugin window (a "gesture") becomes one undo step
+// (2026-11-14, review C11) the project's edit now (set by Project with MaxUIBehaviour::focusedEdit): an undo step queued
+// with callAsync must not reach a plug-in of a project that was replaced in between (its edit is gone)
+namespace LiveEdit { inline te::Edit* current = nullptr; }
+
 class PluginParamUndo : private AudioProcessorListener
 {
 public:
@@ -973,8 +977,11 @@ private:
         auto newV = prm->getValue();
         if (std::abs (newV - oldV) < 1.0e-6f) return;
         auto name = prm->getName (40);
-        MessageManager::callAsync ([pl = plugin, i, oldV, newV, name]
+        MessageManager::callAsync ([e = &plugin->edit, id = plugin->itemID, i, oldV, newV, name]
         {
+            if (LiveEdit::current != e) return;              // (the project was replaced meanwhile)
+            auto pl = e->getPluginCache().getPluginFor (id);
+            if (pl == nullptr) return;
             auto& um = pl->edit.getUndoManager();
             um.beginNewTransaction (pl->getName() + ": " + name);
             um.perform (new Change (pl, i, oldV, newV));

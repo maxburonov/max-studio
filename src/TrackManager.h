@@ -41,7 +41,14 @@ public:
     static constexpr int colX[numCols + 1] = { 16, 236, 300, 358, 396, 428, 460, 494, 552, 676, 790, 860, 964 };
     static constexpr int rowH = 31;
 
-    Array<te::Track*> listed;                 // after filter / kind (tests read it)
+    // (2026-11-14, review C6) Track::Ptr, not raw pointers: a track deleted while the window was open (Shift+Delete) was
+    // drawn / clicked from freed memory until the next refresh. Before acting, rows whose track left the project refresh.
+    Array<te::Track::Ptr> listed;             // after filter / kind (tests read it)
+    bool listedStale()
+    {
+        for (auto& t : listed) if (t == nullptr || te::findTrackForID (project.getEdit(), t->itemID) != t.get()) return true;
+        return false;
+    }
     std::set<te::EditItemID> selected;
 
     void refresh()
@@ -64,7 +71,7 @@ public:
         }
         for (auto it = selected.begin(); it != selected.end();)
         {
-            bool still = false; for (auto* t : listed) if (t->itemID == *it) still = true;
+            bool still = false; for (auto& t : listed) if (t->itemID == *it) still = true;
             it = still ? std::next (it) : selected.erase (it);
         }
         for (int i = 0; i < tabs.size(); ++i)
@@ -120,15 +127,16 @@ public:
     // a cell clicked: this row, or every selected row when it is one of them
     void clickCell (int row, int col)
     {
+        if (listedStale()) { refresh(); return; }
         if (! isPositiveAndBelow (row, listed.size())) return;
-        auto* t = listed[row];
+        auto* t = listed[row].get();
         if (col == cOutput) { if (auto* at = dynamic_cast<te::AudioTrack*> (t)) showOutputMenu (*at); return; }
         if (col < cArrange || col > cFreeze) return;
         const bool v = ! get (*t, col);
         project.getEdit().getUndoManager().beginNewTransaction ("Track Manager");
         if (selected.count (t->itemID) > 0 && selected.size() > 1)
         {
-            for (auto* o : listed) if (selected.count (o->itemID) > 0) set (*o, col, v);
+            for (auto& o : listed) if (selected.count (o->itemID) > 0) set (*o, col, v);
         }
         else set (*t, col, v);
         refresh();
@@ -137,9 +145,10 @@ public:
     // a column head clicked: the selected rows (or all listed) to the opposite of the first one's value
     void clickHead (int col)
     {
+        if (listedStale()) { refresh(); return; }
         if (col < cArrange || col > cFreeze || listed.isEmpty()) return;
         Array<te::Track*> targets;
-        for (auto* t : listed) if (selected.empty() || selected.count (t->itemID) > 0) targets.add (t);
+        for (auto& t : listed) if (selected.empty() || selected.count (t->itemID) > 0) targets.add (t.get());
         if (targets.isEmpty()) return;
         const bool v = ! get (*targets.getFirst(), col);
         project.getEdit().getUndoManager().beginNewTransaction ("Track Manager");
@@ -149,6 +158,7 @@ public:
 
     void clickName (int row, const ModifierKeys& mods)
     {
+        if (listedStale()) { refresh(); return; }
         if (! isPositiveAndBelow (row, listed.size())) return;
         auto id = listed[row]->itemID;
         if (mods.isCommandDown()) { if (selected.count (id)) selected.erase (id); else selected.insert (id); anchor = row; }
@@ -156,12 +166,13 @@ public:
         {
             for (int i = jmin (anchor, row); i <= jmax (anchor, row) && i < listed.size(); ++i) selected.insert (listed[i]->itemID);
         }
-        else { selected.clear(); selected.insert (id); anchor = row; project.selectTrack (listed[row]); }
+        else { selected.clear(); selected.insert (id); anchor = row; project.selectTrack (listed[row].get()); }
         rows.repaint(); repaint();
     }
 
     void startRename (int row)
     {
+        if (listedStale()) { refresh(); return; }
         if (! isPositiveAndBelow (row, listed.size())) return;
         renaming = listed[row];
         rename.setText (renaming->getName(), false);
@@ -296,7 +307,7 @@ private:
             const auto mute = UI::vivid (Colour (0xff508cff)), solo = UI::vivid (Colour (0xff00c878));
             for (int i = 0; i < o.listed.size(); ++i)
             {
-                auto* t = o.listed[i];
+                auto* t = o.listed[i].get();
                 const float y = (float) (i * rowH + 3);
                 const int X = -16;                                          // the rows sit 16 px in
                 const bool sel = o.selected.count (t->itemID) > 0;

@@ -78,7 +78,7 @@ public:
             lockFile.deleteFile();
             recoveryFile().deleteFile();
         }
-        MaxUIBehaviour::focusedEdit = nullptr;
+        MaxUIBehaviour::focusedEdit = nullptr; LiveEdit::current = nullptr;
         edit = nullptr;
     }
 
@@ -377,7 +377,7 @@ public:
             for (auto c : store) items.add (c.createCopy());
             std::sort (items.begin(), items.end(), [] (const ValueTree& a, const ValueTree& b)
                        { return (int) a["maxSafeIndex"] < (int) b["maxSafeIndex"]; });
-            parent.removeChild (store, nullptr);
+            parent.removeChild (store, &um);       // (2026-11-14, review C4: undoable too - Cmd+Z took the plug-ins away for good)
             for (auto item : items)
             {
                 auto index = jmin ((int) item["maxSafeIndex"], parent.getNumChildren());
@@ -847,12 +847,12 @@ private:
         patterns = nullptr;
         if (selection) selection->removeChangeListener (&selectionForward);
         selection = nullptr;
-        MaxUIBehaviour::focusedEdit = nullptr;
+        MaxUIBehaviour::focusedEdit = nullptr; LiveEdit::current = nullptr;
         const auto tClose = Time::getMillisecondCounterHiRes();
         edit = std::move (newEdit);                       // (the old project, its plug-ins, go here)
         setEditSplit = "closing the old project " + String (roundToInt (Time::getMillisecondCounterHiRes() - tClose)) + " ms";
         ++editSerial;
-        MaxUIBehaviour::focusedEdit = edit.get();
+        MaxUIBehaviour::focusedEdit = edit.get(); LiveEdit::current = edit.get();
         Prefs::S().setProjectState (edit->state);         // this project's own settings (pan law, metronome...)
         file = f;
         selection = std::make_unique<te::SelectionManager> (engine);

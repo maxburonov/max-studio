@@ -815,6 +815,7 @@ private:
         }
         if (mods.isAltDown())
         {
+            if (targetProvider) targetTrack = targetProvider();   // (2026-11-14, review C8: never the pointer from the last refresh)
             auto sel = project.getSelection().getItemsOfType<te::AudioTrack>();
             if (sel.isEmpty()) TrackHelpers::addPluginToTrack (edit, targetTrack, choice);
             for (auto t : sel) TrackHelpers::addPluginToTrack (edit, t, choice, -1, sel.size() == 1);

@@ -721,6 +721,7 @@ private:
             sigMenu.addItem (s, [this, s]
             {
                 auto parts = StringArray::fromTokens (s, "/", {});
+                project.getEdit().getUndoManager().beginNewTransaction ("Time signature");   // (review Q10)
                 auto& sig = *project.getEdit().tempoSequence.getTimeSig (0);
                 sig.numerator = parts[0].getIntValue();
                 sig.denominator = parts[1].getIntValue();

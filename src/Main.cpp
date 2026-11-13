@@ -378,6 +378,11 @@ public:
             smart.releaseEdit();
             smartInspector.releaseEdit();
             UndoHistoryWindow::close();
+            // (2026-11-14, review C1) the AUTO FX preview and its jobs held the old project's tracks (Track::Ptr): released
+            // after that project was gone = crash on New Project / Open
+            autoFxStopListening (false);
+            autoFxMutedFolder = nullptr;
+            autoFxJobs.clear();
         };
 
         buildExtras();
@@ -6265,8 +6270,10 @@ public:
         for (auto t : te::getAudioTracks (project.getEdit()))
             if (only.isEmpty() || only.contains (t))
                 if (auto c = AI::mainClipOf (*t)) files.add (c->getOriginalFile());
-        Array<te::Track::Ptr> keep;
-        for (auto t : only) keep.add (t);
+        // (2026-11-14, review C2) ids, not Track::Ptr: a job's closure released after New Project / Open freed a track of a
+        // project that was already gone (crash); the ids are looked up again when the job ends
+        Array<te::EditItemID> keep;
+        for (auto t : only) keep.add (t->itemID);
         auto& engine = project.engine;
         runInBackground ("AI: listening to " + String (files.size()) + " track(s)",
                          [files, &engine]
@@ -6280,7 +6287,7 @@ public:
                          [this, keep, renameAll]
                          {
                              Array<te::AudioTrack*> again;
-                             for (auto& t : keep) if (auto at = dynamic_cast<te::AudioTrack*> (t.get())) again.add (at);
+                             for (auto id : keep) if (auto at = dynamic_cast<te::AudioTrack*> (te::findTrackForID (project.getEdit(), id))) again.add (at);
                              setStatus (AI::nameTracks (project.getEdit(), again, renameAll));
                              arrange.repaint();
                          });
@@ -8460,7 +8467,7 @@ public:
                     TrackManager tm (project);
                     tm.refresh();
                     int n = 0; for (auto* x : te::getAllTracks (e)) if (dynamic_cast<te::AudioTrack*> (x) || dynamic_cast<te::FolderTrack*> (x)) ++n;
-                    const int row = tm.listed.indexOf (t.get());
+                    const int row = tm.listed.indexOf (te::Track::Ptr (t.get()));
                     tm.clickCell (row, TrackManager::cArrange);
                     const bool hidden = ! TrackVis::inArrange (*t) && ! visibleTracks (e, arrange.view).contains (t.get());
                     tm.clickCell (row, TrackManager::cArrange);
@@ -9570,7 +9577,7 @@ public:
             return;
         }
         // pitch tracking (the slow part) on a background thread
-        te::Clip::Ptr clip = c;
+        const auto clipID = c->itemID;          // (2026-11-14, review C2: an id, not a Clip::Ptr - see aiNameTracks)
         auto audio = std::make_shared<std::vector<float>> (std::move (a));
         auto result = std::make_shared<decltype (AudioToMidi::melody (*audio, rate))>();
         const bool neural = NeuralModels::haveNotes();
@@ -9588,9 +9595,9 @@ public:
                              else if (mode == 0) *result = AudioToMidi::melody (*audio, rate);
                              AudioToMidi::velocitiesFromAudio (*result, *audio, rate);     // the dynamics as played
                          },
-                         [this, clip, result]
+                         [this, clipID, result]
                          {
-                             auto* wc = dynamic_cast<te::WaveAudioClip*> (clip.get());
+                             auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
                              if (wc == nullptr || wc->getTrack() == nullptr) return;
                              auto notes = *result;
                              auto speed = jmax (0.001, wc->getSpeedRatio());
@@ -9771,20 +9778,20 @@ public:
         if (! NeuralModels::available()) { setStatus ("Stem Splitter is not in this build (no ONNX Runtime)"); return; }
         if (stemJobRunning) { setStatus ("Stem Splitter is already working..."); return; }
         auto* dlg = new StemSplitDialog();
-        te::Clip::Ptr clip = c;
+        const auto clipID = c->itemID;          // (2026-11-14, review C2: an id, not a Clip::Ptr held by jobs)
         Component::SafePointer<MainComponent> safe (this);
-        dlg->onSplit = [safe, clip] (std::array<bool, 4> wanted, bool instrumental, bool best)
+        dlg->onSplit = [safe, clipID] (std::array<bool, 4> wanted, bool instrumental, bool best)
         {
-            if (safe != nullptr) safe->startStemSplit (clip, wanted, instrumental, best);
+            if (safe != nullptr) safe->startStemSplit (clipID, wanted, instrumental, best);
         };
         showInWindow ("Stem Splitter", dlg, this);
     }
 
     // downloads what is missing (once), then separates in the background and puts each stem on a new track under
     // the clip's track (the original is muted)
-    void startStemSplit (te::Clip::Ptr clip, std::array<bool, 4> wanted, bool instrumental, bool best)
+    void startStemSplit (te::EditItemID clipID, std::array<bool, 4> wanted, bool instrumental, bool best)
     {
-        auto* c = dynamic_cast<te::WaveAudioClip*> (clip.get());
+        auto* c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
         if (c == nullptr || c->getTrack() == nullptr) { setStatus ("Stem Splitter: the clip was removed meanwhile"); return; }
         if (stemJobRunning) { setStatus ("Stem Splitter is already working..."); return; }
         bool need[4] = { wanted[0], wanted[1], wanted[2], wanted[3] || instrumental };
@@ -9820,11 +9827,11 @@ public:
                     }
                     *ok = true;
                 },
-                [ok, safe, clip, wanted, instrumental, best]
+                [ok, safe, clipID, wanted, instrumental, best]
                 {
                     if (safe == nullptr) return;
                     safe->stemJobRunning = false;
-                    if (*ok) safe->startStemSplit (clip, wanted, instrumental, best);
+                    if (*ok) safe->startStemSplit (clipID, wanted, instrumental, best);
                     else safe->setStatus ("Could not download the Stem Splitter models (check the internet connection)");
                 }, [safe] { if (safe != nullptr) safe->stemJobRunning = false; }, true, "Connecting to GitHub");
             return;
@@ -9886,9 +9893,9 @@ public:
                 *ok = all;
                 *secs = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
             },
-            [this, clip, outs, ok, secs, why, best]
+            [this, clipID, outs, ok, secs, why, best]
             {
-                auto* wc = dynamic_cast<te::WaveAudioClip*> (clip.get());
+                auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
                 auto* src = wc != nullptr ? dynamic_cast<te::AudioTrack*> (wc->getTrack()) : nullptr;
                 if (! *ok || src == nullptr)
                 {
@@ -11650,7 +11657,7 @@ public:
                 if (targets.isEmpty())
                     if (auto ct = dynamic_cast<te::ClipTrack*> (project.selectedTrack.get()))
                         for (auto c : ct->getClips()) if (c->getPosition().time.contains (pos)) targets.add (c);
-                if (! targets.isEmpty()) SplitHold::begin (e);
+                if (! targets.isEmpty()) { e.getUndoManager().beginNewTransaction ("Split"); SplitHold::begin (e); }   // (review C5: its own undo step)
                 for (auto c : targets)
                     if (auto ct = dynamic_cast<te::ClipTrack*> (c->getTrack()))
                         if (c->getPosition().time.contains (pos)) ct->splitClip (*c, pos);
@@ -11660,7 +11667,7 @@ public:
                 if (arrange.view.hasMarquee()) deleteMarqueeRange();
                 else deleteClipsRippling (selClips);
                 break;
-            case Cmd::muteItem:         for (auto c : selClips) c->setMuted (! c->isMuted()); break;
+            case Cmd::muteItem:         e.getUndoManager().beginNewTransaction ("Mute Item"); for (auto c : selClips) c->setMuted (! c->isMuted()); break;
             case Cmd::glue:             MessageManager::callAsync ([this] { glueSelected(); }); break;
             case Cmd::duplicate:
             {

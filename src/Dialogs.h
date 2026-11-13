@@ -451,6 +451,7 @@ private:
     void doApply()
     {
         auto& edit = project.getEdit();
+        edit.getUndoManager().beginNewTransaction ("Tempo Match");     // (2026-11-14, review Q10: its own undo step)
         auto& ts = edit.tempoSequence;
         if (setProject.getToggleState() && ! rows.isEmpty())
         {
