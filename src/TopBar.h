@@ -1056,7 +1056,7 @@ public:
         {
             const auto now = t.getPosition();
             const bool movedSinceStop = stoppedAt ? std::abs ((now - *stoppedAt).inSeconds()) > 0.05 : now != lastSeen;
-            if (movedSinceStop) { lastLocate = now; stoppedAt.reset(); }
+            if (movedSinceStop) { lastLocate = now; stoppedAt.reset(); locateMs = Time::getMillisecondCounterHiRes(); }
         }
         auto flags = playFromFlags();
         auto marquee = project.getEdit().state.getProperty ("maxMarqueeStart");
@@ -1064,10 +1064,14 @@ public:
         for (auto c : project.getSelection().getItemsOfType<te::Clip>())
             if (! region || c->getPosition().getStart() < *region) region = c->getPosition().getStart();
 
-        if ((flags & fromMarquee) && ! marquee.isVoid())     t.setPosition (te::TimePosition::fromSeconds ((double) marquee));
-        else if ((flags & fromCycle) && t.looping.get())      t.setPosition (t.getLoopRange().getStart());
-        else if ((flags & fromSelectedRegion) && region)      t.setPosition (*region);
-        else if ((flags & fromLastLocate) && lastLocate)      t.setPosition (*lastLocate);
+        // (user 2026-11-13) the newest intent wins: a marquee or a clip selection made BEFORE the playhead was put
+        // somewhere no longer pulls Play to itself; the cycle start applies only when the playhead is outside the cycle
+        const bool marqueeNewer = marqueeMs >= locateMs, selNewer = selMs >= locateMs;
+        const bool locInCycle = lastLocate && t.looping.get() && t.getLoopRange().contains (*lastLocate) && locateMs > 0;
+        if ((flags & fromMarquee) && ! marquee.isVoid() && marqueeNewer)      t.setPosition (te::TimePosition::fromSeconds ((double) marquee));
+        else if ((flags & fromCycle) && t.looping.get() && ! locInCycle)      t.setPosition (t.getLoopRange().getStart());
+        else if ((flags & fromSelectedRegion) && region && selNewer)          t.setPosition (*region);
+        else if ((flags & fromLastLocate) && lastLocate)                      t.setPosition (*lastLocate);
         if (! lastLocate) lastLocate = t.getPosition();
         project.wakeForPlay();
         t.play (false);
@@ -1306,6 +1310,7 @@ public:
 private:
     Project& project;
     std::optional<te::TimePosition> lastLocate, stoppedAt;
+    double locateMs = 0, selMs = 0, marqueeMs = 0; int64 selHash = 0; String marqueeSeen;
     bool wasPlaying = false;
     RedrawGate leftGate;
     te::TimePosition lastSeen;
@@ -1471,7 +1476,7 @@ private:
         {
             // just after a stop the engine settles by a few samples: followed; a real move (a click) is a locate even then
             if (now < ignoreLocatesUntil && stoppedAt && std::abs ((pos - *stoppedAt).inSeconds()) < 0.05) stoppedAt = pos;
-            else if (pos != lastSeen && ! (stoppedAt && std::abs ((pos - *stoppedAt).inSeconds()) < 0.05)) { lastLocate = pos; stoppedAt.reset(); }
+            else if (pos != lastSeen && ! (stoppedAt && std::abs ((pos - *stoppedAt).inSeconds()) < 0.05)) { lastLocate = pos; stoppedAt.reset(); locateMs = now; }
         }
         else
         {
@@ -1479,8 +1484,15 @@ private:
             auto expected = lastSeen.inSeconds() + (now - lastTick) / 1000.0;
             auto jump = std::abs (pos.inSeconds() - expected) > 0.35;
             auto wrap = t.looping.get() && std::abs ((pos - t.getLoopRange().getStart()).inSeconds()) < 0.35;
-            if (jump && ! wrap) lastLocate = pos;
+            if (jump && ! wrap) { lastLocate = pos; locateMs = now; }
             if (! lastLocate) lastLocate = pos;
+        }
+        {
+            // when the clip selection / the marquee last changed (the play-from rules compare it with the last locate)
+            int64 h = 0; for (auto c : project.getSelection().getItemsOfType<te::Clip>()) h = h * 31 + (int64) (pointer_sized_int) c;
+            if (h != selHash) { selHash = h; if (h != 0) selMs = now; }
+            const auto mq = project.getEdit().state.getProperty ("maxMarqueeStart").toString();
+            if (mq != marqueeSeen) { marqueeSeen = mq; if (mq.isNotEmpty()) marqueeMs = now; }
         }
         lastSeen = pos;
         lastTick = now;
