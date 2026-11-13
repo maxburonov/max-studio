@@ -787,3 +787,8 @@
   PLAY start da hamma plagin latency'si logga ("LATENCY ... STALE" farq bo'lsa). Mac'da tasdiqlash kerak: yangi build + perf.log.
 
 - 2026-11-13 22:06 user (skrinshot, "Я тебя не забыл" klipi): waveform ustidagi to'rni (grid chiziqlari) ozgina xiraroq qilish - keyingi buildda (hozircha eslab qolish).
+
+- 2026-11-13 22:31 user: "renderda xato menimcha: toza ovozni saqlab qayta tashladim, 2-kupletdan keyin yana kechikishni boshladi" (0.1.24).
+  O'lchandi: VC bounce (22:14) manba (glued2) bilan butun qo'shiqda ±1 ms - bounce kechiktirmaydi. Klip "vc" = /Volumes/T9/RENDERZ/vc.wav (start 4.615, offset 0.056, Signalsmith rejimi) - fayl hali ulanmagan, o'lchanmadi.
+  Log (0.1.24): LATENCY tekshiruvi ishlayapti (Xpitch 0 -> 5453 tuzatildi); REV avtobusda Fusion Field 4 + Pro-Q 3 (576 namuna) va -3 trekda STALE (0 ishlatilgan) - tekshirish kerak.
+  ara.log 22:11:55: VC ASOSIY ning 5 bo'lagi contentHasChanged/internalUpdateContent tsiklida (cheksiz takror) - tuzatish kerak.
