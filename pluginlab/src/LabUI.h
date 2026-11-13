@@ -331,6 +331,29 @@ public:
         auto& pairs = every.addChip ("+ pairs for dynamics");
         pairs.setToggleState (collect.dynPairs, dontSendNotification);
         pairs.onClick = [this, &pairs] { collect.dynPairs = pairs.getToggleState(); changed(); };
+        {
+            // (1.7.1) only some parameters (a plugin that sets itself: its macro controls)
+            auto& only = every.addChip (collect.onlyParams.isEmpty() ? String ("Only: all parameters") : "Only: " + collect.onlyParams);
+            only.setClickingTogglesState (false);
+            only.setToggleState (collect.onlyParams.isNotEmpty(), dontSendNotification);
+            only.setTooltip ("Sweep only the parameters named here (comma separated). Empty = every parameter.");
+            only.onClick = [this, &only]
+            {
+                auto* w = new AlertWindow ("Only these parameters", "Names as the plugin shows them, separated by commas (empty = all):", MessageBoxIconType::NoIcon);
+                w->addTextEditor ("names", collect.onlyParams);
+                w->addButton ("OK", 1, KeyPress (KeyPress::returnKey)); w->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+                w->enterModalState (true, ModalCallbackFunction::create ([this, w, &only] (int r)
+                {
+                    if (r == 1)
+                    {
+                        collect.onlyParams = w->getTextEditorContents ("names").trim();
+                        only.setButtonText (collect.onlyParams.isEmpty() ? String ("Only: all parameters") : "Only: " + collect.onlyParams);
+                        only.setToggleState (collect.onlyParams.isNotEmpty(), dontSendNotification);
+                        changed(); resized();
+                    }
+                }), true);
+            };
+        }
         auto& combos = every.addChip ("+ switch combinations");
         combos.setToggleState (collect.combos, dontSendNotification);
         combos.onClick = [this, &combos] { collect.combos = combos.getToggleState(); changed(); };

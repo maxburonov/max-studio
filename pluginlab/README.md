@@ -36,6 +36,9 @@ plugin moved by itself marked `*` and listed at the end) the plugin's state (`<f
 **Mix control: As the plugin has it**, and material that starts with the singing (no long silence at the start: only the
 first 30 s are used).
 
+With **Every parameter** the chip **Only: …** limits the sweep to the parameters named there (comma separated), e.g.
+`Intensity, Match Amount` for a plugin that sets the rest itself.
+
 ## Using it
 
 1. Tick the plugins on the left (it reads each one's parameters and presets for the estimate).

@@ -26,6 +26,14 @@ struct Collect
     int  whenDone = 0;           // 0 a zip for Max Studio, 1 the folder only
     double deviceRate = 48000.0; // the interface's rate (DSP-card plugins run at it)
     String materialDir;          // vocal / drums / bass / mix WAVs (the null tests)
+    String onlyParams;           // (1.7.1) "Every parameter" only for these names (comma separated; empty = all) - e.g. a
+                                 // plugin that sets itself: only its macro controls ("Intensity, Match Amount")
+    bool onlyHas (const String& name) const
+    {
+        if (onlyParams.trim().isEmpty()) return true;
+        for (auto& n : StringArray::fromTokens (onlyParams, ",;", "\"")) if (n.trim().equalsIgnoreCase (name.trim())) return true;
+        return false;
+    }
 
     #define MAXLAB_BOOLS X(levels) X(sweep) X(attRel) X(harmonics) X(material) X(everyParam) X(presets) X(panel) X(checks) \
                          X(dynPairs) X(combos) X(pValues) X(pState) X(pPanel) X(pRender) X(pFiles) X(learns)
@@ -36,7 +44,7 @@ struct Collect
         MAXLAB_BOOLS
         #undef X
         x->setAttribute ("knobSteps", knobSteps); x->setAttribute ("runMode", runMode); x->setAttribute ("mixMode", mixMode);
-        x->setAttribute ("whenDone", whenDone); x->setAttribute ("deviceRate", deviceRate); x->setAttribute ("materialDir", materialDir);
+        x->setAttribute ("whenDone", whenDone); x->setAttribute ("deviceRate", deviceRate); x->setAttribute ("materialDir", materialDir); x->setAttribute ("onlyParams", onlyParams);
         return x;
     }
     static Collect fromXml (const XmlElement* x)
@@ -48,7 +56,7 @@ struct Collect
         #undef X
         c.knobSteps = x->getIntAttribute ("knobSteps", c.knobSteps); c.runMode = x->getIntAttribute ("runMode", c.runMode);
         c.mixMode = x->getIntAttribute ("mixMode", c.mixMode); c.whenDone = x->getIntAttribute ("whenDone", c.whenDone);
-        c.deviceRate = x->getDoubleAttribute ("deviceRate", c.deviceRate); c.materialDir = x->getStringAttribute ("materialDir");
+        c.deviceRate = x->getDoubleAttribute ("deviceRate", c.deviceRate); c.materialDir = x->getStringAttribute ("materialDir"); c.onlyParams = x->getStringAttribute ("onlyParams");
         return c;
     }
     #undef MAXLAB_BOOLS
@@ -172,7 +180,7 @@ inline std::vector<Setting> plan (const PluginInfo& info, const Collect& c, bool
     if (c.everyParam)
         for (auto& p : info.params)
         {
-            if (! p.automatable || notSound (p.name)) continue;
+            if (! p.automatable || notSound (p.name) || ! c.onlyHas (p.name)) continue;
             const bool sw = isSwitch (p);
             const int n = sw ? p.steps : jlimit (2, 33, c.knobSteps);
             for (int k = 0; k < n; ++k)
@@ -196,7 +204,7 @@ inline std::vector<Setting> plan (const PluginInfo& info, const Collect& c, bool
     if (c.everyParam && c.combos)
     {
         std::vector<const ParamInfo*> sw;
-        for (auto& p : info.params) if (p.automatable && ! notSound (p.name) && isSwitch (p) && p.steps <= 8) sw.push_back (&p);
+        for (auto& p : info.params) if (p.automatable && ! notSound (p.name) && isSwitch (p) && p.steps <= 8 && c.onlyHas (p.name)) sw.push_back (&p);
         int total = 1;
         for (auto* p : sw) total *= p->steps;
         if (sw.size() >= 2 && total <= 96)
