@@ -112,10 +112,10 @@ namespace Prefs
             {
                 switch ((int) v)
                 {
-                    case 0: return String ("i: Centre at full level; hard left / right are louder (+6 dB)");
+                    case 0: return String ("i: Balance: centre and sides at full level; panning only turns the far side down");
                     case 2: return String ("i: Equal power: same loudness anywhere (the usual studio choice)");
                     case 4: return String ("i: Linear: mono-compatible, centre 6 dB down");
-                    case 5: case 6: case 7: return String ("i: Centre stays at full level; a hard pan is louder by the law's amount");
+                    case 5: case 6: case 7: return String ("i: Mono tracks: centre at full level, a hard pan louder by the law's amount (stereo tracks use balance)");
                     default: return String();
                 }
             };

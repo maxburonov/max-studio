@@ -83,7 +83,7 @@ namespace Themes
         p.lcd = Colour (0xff0f1110); p.lcdText = Colour (0xffeaeaea); p.lcdDim = Colour (0xff6c6c6c);
         p.lane = Colour (0xff161616); p.laneAlt = Colour (0xff141414); p.ruler = Colour (0xff161616);
         p.header = Colour (0xff262626); p.headerSel = Colour (0xff323232); p.sidePanel = Colour (0xff1d1d1d);   // LP13 headers #262626
-        p.green = Colour (0xff367745); p.red = Colour (0xffe0423b); p.yellow = Colour (0xffff7329);
+        p.green = Colour (0xff1fc25e); p.red = Colour (0xffe0423b);   // (review DS3: the green was a muddy 367745) p.yellow = Colour (0xffff7329);
         p.mute = Colour (0xff2f7de1); p.solo = Colour (0xffff7329); p.rec = Colour (0xffe0423b);
         p.clipsFullColour = true;
         return p;
@@ -625,7 +625,7 @@ public:
             {
                 g.setColour (P().bg0.darker (0.2f));
                 g.fillRoundedRectangle ((float) x, cy - 2.0f, (float) w, 4.0f, 2.0f);
-                g.setColour (Colour (0xff4f9f60));             // the level in green, as Logic's track volume slider
+                g.setColour (UI::vivid (Colour (0xff00c853)));  // the level in green (review DS3: vivid, not the dull 4f9f60)
                 g.fillRoundedRectangle ((float) x, cy - 2.0f, pos - (float) x, 4.0f, 2.0f);
             }
             auto d = s.getProperties().contains ("level") ? jlimit (12.0f, 19.0f, (float) h) : jlimit (10.0f, 16.0f, (float) h - 2.0f);

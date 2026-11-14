@@ -412,12 +412,12 @@ public:
             g.setGradientFill (ColourGradient (Colour (0xff050505), 0, presetR.getY(), Colour (0xff3a3d42), 0, presetR.getBottom(), false));
             g.fillRoundedRectangle (presetR.expanded (2), 3);
             const auto w = presetR.reduced (1);
-            ColourGradient bg (Colour (0xff3b2610), w.getCentreX(), w.getCentreY() + 4, Colour (0xff0d0905), w.getRight(), w.getCentreY(), true);
+            ColourGradient bg (Colour (0xff22242a), w.getCentreX(), w.getCentreY() + 4, Colour (0xff08090b), w.getRight(), w.getCentreY(), true);   // (review DS3: no amber)
             g.setGradientFill (bg); g.fillRoundedRectangle (w, 2);
             g.setColour (Colours::black.withAlpha (0.5f)); g.fillRect (w.withHeight (3));
             const Colour cream (0xfff6e7c8);
             g.setFont (font (9.5f, true, 0.14f));
-            g.setColour (Colour (0xffffc46b).withAlpha (0.18f));
+            g.setColour (Colours::white.withAlpha (0.14f));
             for (auto d : { Point<float> (-0.8f, 0), Point<float> (0.8f, 0), Point<float> (0, -0.8f), Point<float> (0, 0.8f) })
                 g.drawText (plugin.state.getProperty ("presetName", "Default").toString().toUpperCase(), presetR.reduced (24, 0).translated (d.x, d.y), Justification::centred, true);
             g.setColour (cream.withAlpha (0.55f));

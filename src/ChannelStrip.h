@@ -1652,8 +1652,9 @@ private:
         auto top = in.removeFromTop (14);
         g.setColour (c.text3); g.setFont (FontOptions (UI::fs (8.5f), Font::bold));
         g.drawText (String (juce::CharPointer_UTF8 ("PHASE \xc2\xb7 STEREO")), top, Justification::centredLeft);
-        g.setColour (corrColour (ps.correlation)); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
-        g.drawText ((ps.correlation >= 0 ? "+" : "") + String (ps.correlation, 2), top, Justification::centredRight);
+        // (2026-11-14, review DS5) no signal: a grey dash, not an orange "+0.00" that reads as a warning
+        g.setColour (ps.isIdle() ? c.text3 : corrColour (ps.correlation)); g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
+        g.drawText (ps.isIdle() ? String (CharPointer_UTF8 ("\xe2\x80\x94")) : (ps.correlation >= 0 ? "+" : "") + String (ps.correlation, 2), top, Justification::centredRight);
 
         if (phaseBox.getHeight() < 80)
         {
@@ -1713,7 +1714,7 @@ private:
             g.setColour (c.text3); g.setFont (FontOptions (UI::fs (7.5f), Font::bold));
             g.drawText (label, rr, Justification::topLeft);
         };
-        num ("CORRELATION", String (ps.correlation, 2), corrColour (ps.correlation));
+        num ("CORRELATION", ps.isIdle() ? String (CharPointer_UTF8 ("\xe2\x80\x94")) : String (ps.correlation, 2), ps.isIdle() ? c.text3 : corrColour (ps.correlation));
         num ("WIDTH", String (roundToInt (ps.width * 100.0f)) + "%", c.text);
         auto b = ps.balance;
         num ("BALANCE", std::abs (b) < 0.3f ? String ("C") : String (b < 0 ? "L " : "R ") + String (std::abs (b), 1) + " dB", std::abs (b) > 3.0f ? UI::vivid (c.yellow) : c.text);

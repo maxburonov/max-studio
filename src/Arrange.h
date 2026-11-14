@@ -754,14 +754,14 @@ namespace HeaderConfig
                                           p.startNewSubPath (b.getCentreX(), b.getCentreY() - 6.0f); p.lineTo (b.getCentreX(), b.getCentreY() - 0.6f);
                                           g.setColour (Colours::white); g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded)); }
             else if (key == "th.mute")       chip (Colour (0xff3a86d8), "M");
-            else if (key == "th.solo")       chip (Colour (0xffe8a82a), "S");
+            else if (key == "th.solo")       chip (UI::vivid (P().solo), "S");          // (review DS3: no amber)
             else if (key == "th.freeze")     { g.setColour (Colour (0xff3aa0e8)); g.fillRoundedRectangle (b, 5.0f);
                                                Path p; for (int k = 0; k < 3; ++k) { const float a = MathConstants<float>::pi * (float) k / 3.0f;
                                                    p.startNewSubPath (b.getCentreX() - 5.5f * std::cos (a), b.getCentreY() - 5.5f * std::sin (a)); p.lineTo (b.getCentreX() + 5.5f * std::cos (a), b.getCentreY() + 5.5f * std::sin (a)); }
                                                g.setColour (Colours::white); g.strokePath (p, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded)); }
             else if (key == "th.record")     chip (Colour (0xffd9473f), "R");
             else if (key == "th.input")      chip (Colour (0xffe8782a), "I");
-            else if (key == "th.automation") chip (Colour (0xffc9b23a), "A");
+            else if (key == "th.automation") chip (UI::vivid (Colour (0xff8f5bff)), "A");   // (review DS3: violet, no amber)
             else if (key == "th.volume")     { g.setColour (grey); g.fillRoundedRectangle (b, 5.0f);
                                                g.setColour (Colours::white.withAlpha (0.5f)); g.fillRoundedRectangle (b.getX() + 4, b.getCentreY() - 1, b.getWidth() - 8, 2, 1);
                                                g.setColour (Colours::white); g.fillEllipse (b.getX() + 13, b.getCentreY() - 3.5f, 7, 7); }
@@ -1633,7 +1633,7 @@ private:
         if (at == nullptr) return;
         auto m = at->automationMode.get();
         modeB.setButtonText (m == te::AutomationMode::read ? "Read" : m == te::AutomationMode::touch ? "Touch" : m == te::AutomationMode::latch ? "Latch" : "Write");
-        modeB.onColour = m == te::AutomationMode::read ? Colour (0xff4f9f60) : m == te::AutomationMode::write ? Colour (0xffd9473f) : Colour (0xffd9a93f);
+        modeB.onColour = m == te::AutomationMode::read ? UI::vivid (Colour (0xff00c853)) : m == te::AutomationMode::write ? UI::vivid (Colour (0xffff3d2e)) : UI::vivid (Colour (0xff8f5bff));   // (review DS3)
         modeB.setToggleState (true, dontSendNotification);
     }
     Array<te::AutomatableParameter*> boxParams;
@@ -3385,7 +3385,7 @@ private:
         if (kind == Take::Kind::none) return;
         auto m = Take::modifierFor (*clip, kind, false);
         auto a = envArea();
-        auto col = kind == Take::Kind::vol ? Colour (0xff6fe36f) : kind == Take::Kind::pan ? Colour (0xffe3c26f) : Colour (0xff6fc8e3);
+        auto col = kind == Take::Kind::vol ? Colour (0xff6fe36f) : kind == Take::Kind::pan ? UI::vivid (Colour (0xffff5ad2)) : Colour (0xff6fc8e3);
         g.setColour (Colours::black.withAlpha (0.18f));
         g.fillRect (a);
         g.setFont (FontOptions (UI::fs (9.5f), Font::bold));

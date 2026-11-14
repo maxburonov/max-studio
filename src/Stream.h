@@ -221,7 +221,7 @@ const names=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 function note(f){const m=69+12*Math.log2(f/440),n=Math.round(m),c=Math.round((m-n)*100);return names[(n%12+12)%12]+(Math.floor(n/12)-1)+(c?(c>0?' +':' ')+c+'c':'');}
 function fmtHz(f){return f>=1000?(f/1000).toFixed(f>=10000?2:3)+' kHz':f.toFixed(1)+' Hz';}
 const fmt=v=>v>-99?v.toFixed(1):'-inf';
-function lcol(v){const d=v-target;return d<-6?'#5b8cff':d<1?'#48c25a':d<3?'#e2c341':'#ff5a5f';}
+function lcol(v){const d=v-target;return d<-6?'#5b8cff':d<1?'#48c25a':d<3?'#ff7a1a':'#ff5a5f';}
 function smooth(a){const o=smooths[smoothIdx];if(!o||!a)return a;const n=a.length,w=Math.max(1,Math.round(o*(n-1)/Math.log2(info.fmax/info.fmin)/2));
  const out=new Float32Array(n);for(let i=0;i<n;i++){let s=0,c=0;for(let k=i-w;k<=i+w;k++){if(k<0||k>=n)continue;s+=Math.pow(10,a[k]/10);c++;}out[i]=10*Math.log10(s/c);}return out;}
 // ---- controls

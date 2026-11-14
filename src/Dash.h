@@ -196,7 +196,7 @@ namespace DashDraw
         auto d = v - target;
         if (d < -6) return Colour (0xff5b8cff);
         if (d < 1)  return Colour (0xff48c25a);
-        if (d < 3)  return Colour (0xffe2c341);
+        if (d < 3)  return Colour (0xffff7a1a);      // (review DS3: vivid orange, no yellow)
         return Colour (0xffff5a5f);
     }
 
