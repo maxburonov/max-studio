@@ -833,3 +833,5 @@
 - 2026-11-14 01:45 user: "yana testerlar: audio engineer, dizaynerlar, umumiy xato topuvchilar; hamma xatolarni to'plab keyin ishni boshla". 5 tekshiruvchi tugadi.
   Birlashtirilgan ro'yxat: docs/review/2026-11-14_backlog.md (38 band, 4 daraja). Ish Tier 1 dan boshlandi.
 - 2026-11-14: backlog ishi -> 0.1.33 (WORKLOG). Qolganlar backlog'da: AE7, AE9, AE11, Q1, P4, H-design (crash sandbox - foydalanuvchi tanlovi), DS1-DS15, toza audio tozalash.
+- 2026-11-14 07:34 user: "Hammasini navbat bilan tuzat" - backlog'dagi qolgan bandlar navbat bilan.
+- 2026-11-14 0.1.34: backlog navbat bilan tuzatildi (WORKLOG). Kutilmoqda: ds_fixes_2026-11-14.png tasdig'i; crash himoya - keyinroq; P4 - alohida loyiha.

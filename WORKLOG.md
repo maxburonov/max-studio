@@ -1882,3 +1882,26 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - Not done (open in the backlog): AE7 oversampling, AE9 (pre-fader = pre-pan, as Logic; follow-pan option later), AE11 (Max Breath
   look-ahead by design), Q1 tempo edit paths, P4 render-ahead, crash sandbox (step 0 / 1 - the user's choice), design items DS1-DS15.
 - Syntax: graph, playback, plugins, model_2, Main units clean (clang/gcc -fsyntax-only on the server). Not built or run on the Mac yet.
+
+### 2026-11-14 07:34 - "Hammasini navbat bilan tuzat" -> 0.1.34
+- AE7 aliasing: maxdsp/include/maxdsp/Adaa.h - first-order anti-derivative anti-aliasing on the tanh's non-linear part only (the
+  linear part stays sample-exact). Used in Max Glow warmth, CompModel input saturation, Auto FX drive. Measured (tests/test_adaa.cpp,
+  10 kHz sine at 48 kHz, Blackman-Harris single-bin DFT): Glow warmth 1: 2 kHz alias -31.2 -> -48.0 dBc, 18 kHz -24.9 -> -34.2 dBc;
+  CompModel inSat 2 +6 dB: 2 kHz -28.7 -> -46.1, 18 kHz -15.4 -> -28.9. Old vs new on a 200 Hz / 1 kHz / 3 kHz mix: Glow residual
+  -46.6 dB re output; CompModel inSat -27.9 dB (the half-sample phase of the harmonics) - no fitted rack module uses inSat (all fits
+  have 17 or 22 parameters, inSat is 23rd), so no shipped sound changes there. maxdsp_tests: 91 cases pass.
+- AE8: stereo-pan fold and dual-pan gains ramp per block; Max Verb pre-delay glides (~20 ms) instead of jumping per block.
+  AE9 kept (Logic's Pre Fader is pre-pan too). AE11: Max Breath look-ahead is its detector; a module swap restarts the graph.
+- Q1: src/TempoEdit.h - one rule for every tempo / time-signature edit (recorded audio keeps its time; MIDI, tempo-following audio,
+  markers, sections, automation, loop keep their bars): tempo lane drag / add / remove / curve, time signatures (lane, global track,
+  top bar), tempo field, Tempo Match, "project tempo from this clip", Smart Tempo (both), Import from Project, song from files.
+  Self-test hook "temporule" (not run yet).
+- Design: amber / dull greens removed from the core UI; idle correlation = grey dash; pan-law notes corrected; our editors keep only
+  their own power / undo; palette reset asks; quiet empty-state hints, mixer shortcuts in slot tooltips; failures red in the status bar
+  (12 s or click), "No audio device" red, status-only repaint; Max Module / loudness repaint load; render view contrast; hook clash.
+  Mockup for DS9 / DS8 / DS7: design/ds_fixes_2026-11-14.png (waiting for the user). DS11 kept as the approved render_v2.png.
+- Data: File > Clean Unused Audio... (src/UnusedAudio.h); previous version kept as Backups/<title>_previous.maxs on every save;
+  backups also after saves; tiered retention (newest N, hourly 24 h, daily 30 d); a Backups copy opens against its project;
+  orphaned recordings offered back after a crash.
+- Crash protection: user 2026-11-14 "Hozircha qilmaslik" (later). P4 render-ahead: a new player, its own project.
+- Syntax: Main, plugins, playback, graph units clean; server build of the Q1 snapshot running for the self-tests.
