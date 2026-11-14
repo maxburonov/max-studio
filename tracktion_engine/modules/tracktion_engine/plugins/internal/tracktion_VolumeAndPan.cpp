@@ -346,8 +346,14 @@ void VolumeAndPanPlugin::applyToBuffer (const PluginRenderContext& fc)
                     setSmoothedValueTargets (fc.editTime.getStart(), true);
                     float aL, aR, bL, bR;
                     const float unity = decibelsToVolumeFaderPosition (0.0f);
-                    getGainsFromVolumeFaderPositionAndPan (unity, p, getPanLaw(), aL, aR);
-                    getGainsFromVolumeFaderPositionAndPan (unity, juce::jlimit (-1.0f, 1.0f, rtPanRight.load()), getPanLaw(), bL, bR);
+                    // (2026-11-14, review AE1) under the "0 dB" law each channel is placed by balance too (it boosted +6 dB)
+                    auto place = [this, unity] (float pp, float& gL, float& gR)
+                    {
+                        if (getPanLaw() == PanLawLinear) { gL = juce::jmin (1.0f, 1.0f - pp); gR = juce::jmin (1.0f, 1.0f + pp); }
+                        else getGainsFromVolumeFaderPositionAndPan (unity, pp, getPanLaw(), gL, gR);
+                    };
+                    place (p, aL, aR);
+                    place (juce::jlimit (-1.0f, 1.0f, rtPanRight.load()), bL, bR);
                     // (2026-11-14, review AE8) the four gains ramp from the last block's (no zipper on pan moves)
                     const float now[4] = { aL, aR, bL, bR };
                     if (! dualGainsValid) { for (int k = 0; k < 4; ++k) dualGains[k] = now[k]; dualGainsValid = true; }

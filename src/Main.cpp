@@ -8327,8 +8327,11 @@ public:
                     const bool ok = std::abs (mono.first - 0.5f) < 0.01f && std::abs (mono.second - 0.5f) < 0.01f
                                  && std::abs (wide.first - 1.0f) < 0.01f && std::abs (wide.second) < 0.01f
                                  && std::abs (balR.first) < 0.01f && std::abs (balR.second) < 0.01f
-                                 && std::abs (stR.first) < 0.01f && std::abs (stR.second - 1.0f) < 0.01f
-                                 && std::abs (dual.first) < 0.01f && std::abs (dual.second - 2.0f) < 0.01f;   // (0 dB law: a hard pan is +6 dB)
+                                 // (2026-11-14, review AE1: "0 dB" = balance, nothing boosted) stereo pan folds the far side in at
+                                 // the average (L = R content keeps its level; a left-only signal hard right is -6 dB); dual pan places
+                                 // each channel by balance (was +6 dB)
+                                 && std::abs (stR.first) < 0.01f && std::abs (stR.second - 0.5f) < 0.01f
+                                 && std::abs (dual.first) < 0.01f && std::abs (dual.second - 1.0f) < 0.01f;
                     check (ok, "stereo track, left-only signal: width 0 -> " + String (mono.first, 2) + " / " + String (mono.second, 2)
                                + "; hard right: balance " + String (balR.first, 2) + " / " + String (balR.second, 2)
                                + " (the left is gone), stereo pan " + String (stR.first, 2) + " / " + String (stR.second, 2) + " (it moves right); dual pan, left channel hard right "

@@ -1905,3 +1905,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   orphaned recordings offered back after a crash.
 - Crash protection: user 2026-11-14 "Hozircha qilmaslik" (later). P4 render-ahead: a new player, its own project.
 - Syntax: Main, plugins, playback, graph units clean; server build of the Q1 snapshot running for the self-tests.
+- Server build of 0.1.34 (Linux, -j1): BUILD_END 0. Self-test: 113 pass, failed=0 (after the dual-pan fix below). Hook temporule: ALL
+  PASSED (16 checks: tempo change, tempo point add / remove, 6/8 - recorded audio stayed at 30 s, MIDI / automation / loop on beat 64).
+  rendertest: 1 file rendered. Found by the self-test: dual pan under the "0 dB" law still gave +6 dB - now balance per channel;
+  stereo pan of a left-only signal hard right = -6 dB (the fold averages; L = R content keeps its level) - test updated to that.
