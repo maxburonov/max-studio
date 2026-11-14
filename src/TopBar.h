@@ -1249,6 +1249,20 @@ public:
         if (shown ("punch"))   modes.add (&punchB);
         if (shown ("lowLat"))  modes.add (&lowLatB);
         int modesW = modes.size() * 36;
+        // (2026-11-14, tester: at the smallest window, 1100 px, the mode buttons and Quick FX ran off the right edge)
+        // what is left out first when it does not fit: Punch / Low latency, then <</>>, then Go to start, then Count in
+        // (each is also a key / menu item)
+        {
+            auto need = [&] { return transW + 12 + lcdW + 12 + modes.size() * 36 + 12 + 40; };
+            for (auto* drop : { (Component*) &lowLatB, (Component*) &punchB, (Component*) &rew, (Component*) &startB, (Component*) &countB })
+            {
+                if (r.getWidth() >= need()) break;
+                if (drop == &rew) { trans.removeFirstMatchingValue (&rew); trans.removeFirstMatchingValue (&fwdB); }
+                else { trans.removeFirstMatchingValue (drop); modes.removeFirstMatchingValue (drop); }
+                transW = trans.size() * 36;
+            }
+            modesW = modes.size() * 36;
+        }
 
         // right side: Quick FX, Library, CPU - in a narrow window the CPU read-out goes first, then the Library
         // button, then Quick FX keeps only its icon (they drew over the display and the mode buttons before)

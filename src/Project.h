@@ -270,6 +270,15 @@ public:
         }
 
         StartupLog::stage ("open " + f.getFileName() + ": reading + plugins");
+        // (2026-11-14, review W11) the project being left goes first when it hosts third-party plug-ins: both projects'
+        // plug-ins were loaded at once for a moment (memory and CPU peak, the open waited for both). The caller has
+        // already asked about unsaved changes; if the new one does not open, an empty project is left.
+        if (edit != nullptr && f != file)
+        {
+            bool heavy = false;
+            for (auto* pl : te::getAllPlugins (*edit, true)) if (dynamic_cast<te::ExternalPlugin*> (pl) != nullptr) { heavy = true; break; }
+            if (heavy) newProject (false);
+        }
         auto newEdit = loadLive (f);
         if (newEdit == nullptr) return false;
         openLog.loaded = Time::getMillisecondCounterHiRes();
