@@ -57,6 +57,7 @@ public:
 
     ~Project() override
     {
+        releaseProjectLock();
         SplitHold::end();       // (it holds the old edit's transport)
         stopTimer();
         waitForWrites();        // a save or backup still being written finishes first
@@ -621,6 +622,7 @@ public:
             return false;
         }
         file = target;
+        takeProjectLock();
         tidyPeaks();
         addRecent (file);
         sendChangeMessage();
@@ -845,6 +847,44 @@ public:
     // called synchronously before the current Edit is destroyed: every view must drop
     // its track / clip / plugin / parameter references, or they would dangle (crash)
     std::function<void()> onEditAboutToChange;
+
+    // (2026-11-14, review D9) a lock beside the project (.<name>.maxs.lock: host, pid, since): a second Max Studio - on
+    // this Mac or another one using the same drive - opening it is warned that saving there overwrites the other's work
+    std::function<void (const String& who)> onProjectInUse;
+    File projectLock;
+    static String lockHost() { return SystemStats::getComputerName(); }
+    void releaseProjectLock()
+    {
+        if (projectLock != File())
+        {
+            StringArray a; a.addLines (projectLock.loadFileAsString());
+            if (a[0] == lockHost() && a[1].getIntValue() == (int) ::getpid()) projectLock.deleteFile();
+            projectLock = File();
+        }
+    }
+    void takeProjectLock()
+    {
+        releaseProjectLock();
+        if (! hasFile()) return;
+        auto lock = file.getSiblingFile ("." + file.getFileName() + ".lock");
+        if (lock.existsAsFile())
+        {
+            StringArray a; a.addLines (lock.loadFileAsString());
+            const bool sameHost = a[0] == lockHost();
+            const int pid = a[1].getIntValue();
+            const bool otherAlive = sameHost ? (pid > 0 && pid != (int) ::getpid() && ::kill (pid, 0) == 0) : a[0].isNotEmpty();
+            // another host's lock older than 2 days is taken as left over from a crash
+            const auto since = Time::fromISO8601 (a[2]);
+            const bool stale = ! sameHost && Time::getCurrentTime() - since > RelativeTime::days (2.0);
+            if (otherAlive && ! stale && onProjectInUse)
+            {
+                auto who = (sameHost ? String ("another Max Studio on this Mac") : "Max Studio on \"" + a[0] + "\"") + " (since " + since.toString (true, true, false) + ")";
+                MessageManager::callAsync ([this, who, serial = editSerial] { if (serial == editSerial && onProjectInUse) onProjectInUse (who); });
+            }
+        }
+        lock.replaceWithText (lockHost() + "\n" + String ((int) ::getpid()) + "\n" + Time::getCurrentTime().toISO8601 (true) + "\n");
+        projectLock = lock;
+    }
     te::EditItemID midiTarget;
 
 private:
@@ -916,6 +956,7 @@ private:
         MaxUIBehaviour::focusedEdit = edit.get(); LiveEdit::current = edit.get();
         Prefs::S().setProjectState (edit->state);         // this project's own settings (pan law, metronome...)
         file = f;
+        takeProjectLock();
         selection = std::make_unique<te::SelectionManager> (engine);
         selection->addChangeListener (&selectionForward);       // (290) clip / track / note selections reach selectionChanged's listeners
         selection->editViewID = 1;

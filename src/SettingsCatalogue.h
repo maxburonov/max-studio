@@ -257,7 +257,7 @@ namespace Prefs
         add (toggle ("playback.scrub", "Playback", "Playhead", "Hear the audio while dragging the playhead", "Scrubbing: drag the playhead or the ruler while stopped", false));
 
         //============================================================================== Audio
-        add (embed ("audio.device", "Audio", "Device", "Audio device, sample rate and buffer", "audio", 430));
+        add (embed ("audio.device", "Audio", "Device", "Audio device, sample rate and buffer", "audio", 410));
         add (action ("audio.testTone", "Audio", "Device", "Test tone", "One second of 1 kHz at -18 dBFS on the output: is the right device playing?",
                      "Play", [] { if (ctx().testTone) ctx().testTone(); }));
         add (number ("mix.dimDb", "Audio", "Device", "DIM lowers the master by", "The master panel's DIM button", 20, 6, 40, 1, "dB"));

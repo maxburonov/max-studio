@@ -409,6 +409,12 @@ public:
             if (faderPort != nullptr && ! faderPort->isConnected() && FaderPortDriver::enabledSetting()) faderPort->reconnect();   // plugged in later
             if (kk != nullptr && ! kk->hasPort() && KompleteKontrolDriver::enabledSetting()) kk->reconnect();
         };
+        project.onProjectInUse = [this] (const String& who)
+        {
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "This project is open somewhere else",
+                "\"" + project.getTitle() + "\" is also open in " + who + ".\n\nSaving here and there writes over each other's work. "
+                "Close it there first, or use File > Save As here to keep a separate copy.");
+        };
         project.onEditAboutToChange = [this]
         {
             lastTouched.detach();

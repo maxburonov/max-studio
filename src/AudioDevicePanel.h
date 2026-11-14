@@ -12,10 +12,8 @@ public:
     explicit AudioDevicePanel (AudioDeviceManager& m) : dm (m)
     {
         for (auto* c : { &outBox, &inBox, &typeBox }) { addAndMakeVisible (*c); c->setJustificationType (Justification::centredLeft); }
-        for (auto* b : { &testB, &inChB, &outChB }) addAndMakeVisible (*b);
-        testB.setButtonText ("Test tone");
-        testB.setTooltip ("A short 440 Hz tone on the output, to check that it is heard");
-        testB.onClick = [this] { dm.playTestSound(); };
+        // (the test tone is the page's own "Test tone" row below)
+        for (auto* b : { &inChB, &outChB }) addAndMakeVisible (*b);
         outBox.onChange = [this] { choose (true); };
         inBox.onChange = [this] { choose (false); };
         typeBox.onChange = [this]
@@ -43,8 +41,6 @@ public:
             g.drawText (String (CharPointer_UTF8 ("\xe2\x9a\xa0  No output device: nothing will be heard. Choose one below.")),
                         b.reduced (12, 0), Justification::centredLeft);
         }
-        g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
-        g.drawText ("AUDIO DEVICE", sectionR(), Justification::bottomLeft);
         auto card = cardR();
         g.setColour (c.bg2); g.fillRoundedRectangle (card, 10.0f);
         const char* labels[] = { "Driver", "Output", "Input", "Sample rate", "Buffer", "Channels" };
@@ -111,7 +107,7 @@ public:
 private:
     AudioDeviceManager& dm;
     ComboBox typeBox, outBox, inBox;
-    TextButton testB, inChB, outChB;
+    TextButton inChB, outChB;
     struct Chip { Rectangle<float> r; String label; double rate = 0; int buffer = 0; bool on = false; };
     std::vector<Chip> chips;
     float inShown = 0; int tick = 0;
@@ -122,7 +118,7 @@ private:
     bool rowShown (int i) const { return i != rowType || dm.getAvailableDeviceTypes().size() > 1; }
     int firstShownRow() const { return rowShown (rowType) ? rowType : rowOut; }
     Rectangle<float> bannerR() const  { return noDevice() ? Rectangle<float> (0, 0, (float) getWidth(), 44) : Rectangle<float>(); }
-    Rectangle<float> sectionR() const { const float top = noDevice() ? 54.0f : 0.0f; return { 2, top, 300, 22 }; }
+    Rectangle<float> sectionR() const { const float top = noDevice() ? 48.0f : 0.0f; return { 2, top, 300, 0 }; }
     Rectangle<float> cardR() const
     {
         int n = 0; for (int i = 0; i < numRows; ++i) if (rowShown (i)) ++n;
@@ -134,7 +130,7 @@ private:
         auto c = cardR(); return { c.getX(), c.getY() + k * 58.0f, c.getWidth(), 58.0f };
     }
     Rectangle<float> controlArea (int i) const { auto r = rowR (i); return r.withTrimmedLeft (jmin (380.0f, r.getWidth() * 0.42f)).reduced (14, 13); }
-    Rectangle<float> stateR() const { auto a = controlArea (rowOut); return a.removeFromRight (190).withTrimmedLeft (8).withWidth (90); }
+    Rectangle<float> stateR() const { auto a = controlArea (rowOut); return a.removeFromRight (98).withTrimmedLeft (8); }
     Rectangle<float> meterR() const { auto a = controlArea (rowIn); return a.removeFromRight (180).withSizeKeepingCentre (180, 8); }
     Rectangle<float> bufTextR() const { auto a = controlArea (rowBuf); return a.removeFromRight (200); }
 
@@ -144,7 +140,6 @@ private:
         typeBox.setVisible (rowShown (rowType));
         {
             auto a = controlArea (rowOut);
-            testB.setBounds (a.removeFromRight (92).toNearestInt());
             a.removeFromRight (98);
             outBox.setBounds (a.toNearestInt());
         }
@@ -211,7 +206,7 @@ private:
         auto count = [] (const BigInteger& b) { return b.countNumberOfSetBits(); };
         inChB.setButtonText (d != nullptr ? "Inputs " + String (count (d->getActiveInputChannels())) + String (CharPointer_UTF8 (" \xe2\x96\xbe")) : String ("Inputs"));
         outChB.setButtonText (d != nullptr ? "Outputs " + String (count (d->getActiveOutputChannels())) + String (CharPointer_UTF8 (" \xe2\x96\xbe")) : String ("Outputs"));
-        for (auto* b : { &inChB, &outChB, &testB }) b->setEnabled (d != nullptr);
+        for (auto* b : { &inChB, &outChB }) b->setEnabled (d != nullptr);
         layout();
     }
 

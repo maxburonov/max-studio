@@ -1373,6 +1373,13 @@ struct Settings
             // a test run (self-test, screenshots) never touches the user's real settings: it gets its own folder
             o.folderName = isTestRun() ? "Max Studio Test" : "Max Studio";
             o.osxLibrarySubFolder = "Application Support";
+            // (2026-11-14, review D13) a settings file that does not read (cut short, damaged) is kept aside before it
+            // would be overwritten with the defaults - the user's settings can be put back from that copy
+            {
+                const auto f = o.getDefaultFile();
+                if (f.existsAsFile() && f.getSize() > 0 && parseXML (f) == nullptr)
+                    f.copyFileTo (f.getSiblingFile (f.getFileNameWithoutExtension() + " (damaged " + Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M") + ")" + f.getFileExtension()));
+            }
             return std::make_unique<PropertiesFile> (o);
         }();
         return *pf;

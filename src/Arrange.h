@@ -1007,16 +1007,14 @@ public:
         auto pill = [&] (Component& a, Component& b)
         {
             if (! a.isVisible()) return;
-            auto r = a.getBounds().getUnion (b.isVisible() ? b.getBounds() : a.getBounds()).toFloat().expanded (1.5f, 1.0f);
+            auto r = a.getBounds().getUnion (b.isVisible() ? b.getBounds() : a.getBounds()).toFloat();
             if (ThemeManager::get().isLogicTheme()) g.setColour (Colours::black.withAlpha (0.22f));
             else g.setColour (Colour (0xff404040));
-            g.fillRoundedRectangle (r, 5.0f);
+            g.fillRoundedRectangle (r, 6.0f);
         };
-        pill (onB, onB);
-        pill (muteB, soloB);
-        pill (freezeB, freezeB);
-        pill (recB, inputB.isVisible() ? inputB : autoB);
-        if (inputB.isVisible() && autoB.isVisible()) pill (autoB, autoB);
+        // (review DS8) one rounded key per button
+        for (auto* b : { (Component*) &onB, (Component*) &muteB, (Component*) &soloB, (Component*) &freezeB, (Component*) &recB, (Component*) &inputB, (Component*) &autoB })
+            pill (*b, *b);
 
         // the instrument drawn in lines in the track colour (a soft halo when the icon is big)
         if (HeaderConfig::on ("th.icons"))
@@ -1136,13 +1134,14 @@ public:
         autoB.setVisible (! isFolder() && on ("th.automation"));
         volume.setVisible (on ("th.volume"));
         r.removeFromTop (6);
-        auto row = r.removeFromTop (18);
-        // the buttons in their pill groups (power | M S | freeze | R I | A), each group 8 px apart
-        auto place = [&] (UI::FlatButton& b, int gap) { if (! b.isVisible()) return; b.setBounds (row.removeFromLeft (21)); row.removeFromLeft (gap); };
+        // (2026-11-14, review DS8, design/ds_fixes_2026-11-14.png) each button 26 x 24 px (was 21 x 18 in shared pills):
+        // 3 px apart inside a group (power | M S | freeze | R I | A), 8 px between groups
+        auto row = r.removeFromTop (24);
+        auto place = [&] (UI::FlatButton& b, int gap) { if (! b.isVisible()) return; b.setBounds (row.removeFromLeft (26)); row.removeFromLeft (gap); };
         place (onB, 8);
-        place (muteB, soloB.isVisible() ? 1 : 8); place (soloB, 8);
+        place (muteB, soloB.isVisible() ? 3 : 8); place (soloB, 8);
         place (freezeB, 8);
-        place (recB, inputB.isVisible() ? 1 : (autoB.isVisible() ? 1 : 8)); place (inputB, autoB.isVisible() ? 8 : 8);
+        place (recB, inputB.isVisible() || autoB.isVisible() ? 3 : 8); place (inputB, 8);
         place (autoB, 6);
         pan.setVisible (! isFolder() && on ("th.pan") && row.getWidth() > (volume.isVisible() ? 90 : 30));
         if (pan.isVisible()) { pan.setBounds (row.removeFromRight (26).withSizeKeepingCentre (24, 24).translated (-3, 0)); }
@@ -5152,6 +5151,7 @@ public:
     void showClipGhost (const Array<te::Clip::Ptr>& clips, int delta)
     {
         clipGhost.boxes.clear();
+        delta = groupDelta (clips, delta);
         if (delta != 0)
             for (auto& c : clips)
                 if (auto* t = landingTrack (c->getTrack(), delta))
@@ -5169,18 +5169,68 @@ public:
         clipGhost.repaint();
     }
 
-    void moveClipsByTracks (const Array<te::Clip::Ptr>& clips, int delta)
+    // (2026-11-14, review W10) the group keeps its shape: the move is limited so that the top / bottom clip stays inside
+    // the track list (each clip used to be clamped by itself, so clips piled up on the last track)
+    int groupDelta (const Array<te::Clip::Ptr>& clips, int delta) const
+    {
+        int lo = INT_MAX, hi = INT_MIN;
+        for (auto& c : clips) { const int i = laneIndexOf (c->getTrack()); if (i < 0) continue; lo = jmin (lo, i); hi = jmax (hi, i); }
+        if (lo == INT_MAX) return 0;
+        return jlimit (-lo, lanes.size() - 1 - hi, delta);
+    }
+
+    void moveClipsByTracks (const Array<te::Clip::Ptr>& clips, int deltaAsked)
     {
         // all or nothing in one undo step with the time move (the drag already began "Move clips")
+        // (2026-11-14, review W10) every clip's track is found first; if one has nowhere to land, none moves
+        const int delta = groupDelta (clips, deltaAsked);
+        if (delta == 0) return;
+        std::vector<std::pair<te::Clip::Ptr, te::AudioTrack*>> plan;
+        for (auto& c : clips)
+        {
+            auto* t = landingTrack (c->getTrack(), delta);
+            if (t == nullptr) return;
+            plan.push_back ({ c, t });
+        }
         // (2026-11-13) a Melodyne clip's edits are archived first: if the move builds its ARA reader again, the new
         // one restores them (a reused reader drops the archive as stale)
-        for (auto& c : clips)
-            if (auto* t = landingTrack (c->getTrack(), delta); t != nullptr && t != c->getTrack())
+        for (auto& [c, t] : plan)
+            if (t != c->getTrack())
             {
                 TrackHelpers::captureARAForCopy (*c);
                 c->moveTo (*t);
                 TrackHelpers::clearARACaptureLater (*c);       // (review H7: a move leaves no stale archive behind)
             }
+        // (review W10) a clip that lands over another one wins: the part of the other clip under it is cut away (the
+        // engine plays overlapping clips on one track together - both were heard)
+        for (auto& [c, t] : plan)
+        {
+            const auto range = c->getPosition().time;
+            Array<te::Clip::Ptr> others;
+            for (auto* o : t->getClips())
+            {
+                bool moved = false;
+                for (auto& m : clips) if (m.get() == o) moved = true;
+                if (! moved && o->getPosition().time.overlaps (range)) others.add (o);
+            }
+            for (auto& o : others)
+            {
+                for (auto edge : { range.getStart(), range.getEnd() })
+                    if (o->getPosition().time.contains (edge) && o->getPosition().getStart() != edge)
+                    {
+                        auto right = t->splitClip (*o, edge);
+                        if (edge == range.getStart() && right != nullptr) o = right;     // the part from the cut on
+                    }
+            }
+            Array<te::Clip::Ptr> covered;
+            for (auto* o : t->getClips())
+            {
+                bool moved = false;
+                for (auto& m : clips) if (m.get() == o) moved = true;
+                if (! moved && o->getPosition().getStart() >= range.getStart() && o->getPosition().getEnd() <= range.getEnd()) covered.add (o);
+            }
+            for (auto& o : covered) o->removeFromParent();
+        }
         auto& sel = project.getSelection();
         sel.deselectAll();
         for (auto& c : clips) sel.addToSelection (c.get());
