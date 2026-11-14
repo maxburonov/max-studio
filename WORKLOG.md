@@ -1929,3 +1929,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   Echo module and the song-part lane need DSP / measured targets that do not exist yet - not built (no invented curves).
   Self-test hook "mvsong" (A/B, key, median pitch, level).
 - Left: DS7 type / radius scale (not approved yet), DS15 hooks in their own file, NFC paths, gzip backups.
+- Server build 0.1.35: hook mvsong first crashed (VoiceMatchEq::learnFeed into empty buffers: a Max Voice not yet in a playing graph was
+  never prepared - "Reference vocal..." had the same crash). Fixed (prepared at the project rate first; the learner refuses when
+  unprepared). Then mvsong: ALL PASSED - A/B 80 / 30 kept; key C minor (the test line is in C minor); median F4 349 Hz (line middle
+  Eb4 / F4); -11.0 LUFS. Max Voice window screenshot checked (A | B, Learn whole song beside ON).

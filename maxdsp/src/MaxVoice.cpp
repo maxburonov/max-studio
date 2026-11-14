@@ -42,6 +42,7 @@ namespace maxdsp
 
     void VoiceMatchEq::learnFeed (const float* x, int n)
     {
+        if ((int) fifo.size() < N) return;       // not prepared: nothing to learn into (it read out of range)
         for (int i = 0; i < n; ++i)
         {
             fifo[(size_t) fill++] = x[i];

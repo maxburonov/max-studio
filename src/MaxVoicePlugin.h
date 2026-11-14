@@ -63,6 +63,7 @@ public:
         std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
         if (r == nullptr) { message = "This file can't be read."; return false; }
         if (listening) { message = "Stop listening first."; return false; }
+        ensurePrepared();
         const int maxLen = (int) std::min<int64> (r->lengthInSamples, (int64) (r->sampleRate * 120.0));
         AudioBuffer<float> b ((int) jmin (2u, r->numChannels), maxLen); r->read (&b, 0, maxLen, 0, true, true);
         // the learner runs at the plug-in's rate; the file is taken as it is (the spectrum shape is what counts)
@@ -109,6 +110,16 @@ public:
     // ---- Learn whole song: the track's clips are read (not played), the Match EQ learns the voice from all of them,
     // and "what it heard" is measured (MaxVoiceHeard.h). Runs in the background; `done` on the message thread ----
     std::atomic<bool> analysing { false };
+    // (2026-11-14, found by the mvsong self-test) a Max Voice not in a playing graph yet was never prepared: learning
+    // from a file wrote into empty buffers (crash). Prepared here at the project's rate in that case.
+    bool preparedOnce = false;
+    void ensurePrepared()
+    {
+        if (preparedOnce) return;
+        sr = jmax (8000.0, edit.engine.getDeviceManager().getSampleRate());
+        mv.prepare (sr, 1024); restoreSpectra(); applyState();
+        preparedOnce = true;
+    }
     std::atomic<float> analyseProgress { 0.0f };
     String heard (const String& k) const { return state.getProperty ("heard" + k, "").toString(); }
     bool learnWholeSong (std::function<void (const String&)> done)
@@ -122,6 +133,7 @@ public:
             if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && ! w->isMuted())
                 segs.push_back ({ w->getOriginalFile(), w->getPosition().getOffset().inSeconds(), w->getPosition().getLength().inSeconds() });
         if (segs.empty()) { done ("There are no audio clips on this track."); return false; }
+        ensurePrepared();
         analysing = true; analyseProgress = 0.0f;
         te::Plugin::Ptr keep (this);
         std::thread ([this, keep, segs, done]
@@ -180,6 +192,7 @@ public:
     {
         sr = info.sampleRate;
         mv.prepare (sr, jmax (512, info.blockSizeSamples));
+        preparedOnce = true;
         restoreSpectra(); applyState();
         if (mv.latency() != latency.load()) { latency = mv.latency(); triggerAsyncUpdate(); }
         dry[0].assign ((size_t) jmax (1, latency.load()), 0.0f); dry[1] = dry[0]; dryPos[0] = dryPos[1] = 0;
