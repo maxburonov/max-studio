@@ -1909,3 +1909,23 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   PASSED (16 checks: tempo change, tempo point add / remove, 6/8 - recorded audio stayed at 30 s, MIDI / automation / loop on beat 64).
   rendertest: 1 file rendered. Found by the self-test: dual pan under the "0 dB" law still gave +6 dB - now balance per channel;
   stereo pan of a left-only signal hard right = -6 dB (the fold averages; L = R content keeps its level) - test updated to that.
+
+### 2026-11-14 10:55-12:xx - "Audio dizayn ma'qul", "9 ta tekshiruvchi topgan xatolarni tuzat undan keyin [Max Voice]" -> 0.1.35
+- DS9 audio device page (src/AudioDevicePanel.h, approved ds_fixes mockup): red banner without a device, Output with its state, Input
+  with a level meter, Sample rate / Buffer chips (buffer time and in + out time), Channels menus. Screenshot checked on the server
+  (no device there: banner + "Choose an output"). The page's own Test tone row stays (no second button).
+- Bridge H2 (channel counts from our side, clamped), H3 (hung helper detected at a render block / state call -> bypassed + stopped),
+  H4 (handlers run under their lock: a destructor waits for them).
+- W10: a group moved across tracks keeps its shape and moves all or nothing; a landing clip cuts away what it covers.
+- W11: opening another project unloads one with third-party plug-ins first (no double load).
+- D9 project lock (.<name>.maxs.lock: host, pid, time) with a warning; D13 a damaged settings file is copied aside.
+- DS8 track header buttons 26 x 24 (approved sheet); top bar fits 1100 px (optional buttons give way - screenshot at 1100 x 700 had
+  Quick FX and the modes off the edge).
+- Checked by screenshots and found already fixed since the 0.1.15 report: minus signs on the mixer scale, flats in flat keys, the folder
+  bus strip in the mixer, the Startup tempo field, R / A tooltips.
+- Max Voice (approved 324 look, no new design): A / B, Learn whole song (the track's clips read, the Match EQ learns from all of them),
+  WHAT IT HEARD beside the orb: median pitch (pYIN) and range, key (pitch-class histogram vs Krumhansl-Kessler), loudness (BS.1770)
+  and peak, sibilance / mud (voice over target, dB and where), breaths (Max Breath's detector). Style chips (pop / R&B / rap), the
+  Echo module and the song-part lane need DSP / measured targets that do not exist yet - not built (no invented curves).
+  Self-test hook "mvsong" (A/B, key, median pitch, level).
+- Left: DS7 type / radius scale (not approved yet), DS15 hooks in their own file, NFC paths, gzip backups.

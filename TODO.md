@@ -836,3 +836,4 @@
 - 2026-11-14 07:34 user: "Hammasini navbat bilan tuzat" - backlog'dagi qolgan bandlar navbat bilan.
 - 2026-11-14 0.1.34: backlog navbat bilan tuzatildi (WORKLOG). Kutilmoqda: ds_fixes_2026-11-14.png tasdig'i; crash himoya - keyinroq; P4 - alohida loyiha.
 - 2026-11-14 10:55 user: "Audio dizayn ma'qul" (ds_fixes: audio qurilma sahifasi) -> kodlash; "Max voice kerak joyini qur" -> 324_max_voice.png dagi yetishmayotgan kerakli qismlar.
+- 2026-11-14 0.1.35: tekshiruvchilar xatolari + Max Voice A/B, Learn whole song, What it heard (WORKLOG).

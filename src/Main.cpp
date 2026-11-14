@@ -1127,6 +1127,58 @@ public:
                 // splitting a clip keeps the other clips' views (their waveforms do not blink)
                 // (2026-11-14, review Q1) one rule for tempo edits: recorded audio keeps its time; MIDI, automation and
                 // the loop keep their bars - by every path (tempo point drag / remove, time signature, the tempo field)
+                // (2026-11-14) Max Voice: A / B keeps two settings; Learn whole song reads the clips and measures them
+                if (shot.contains ("mvsong")) Timer::callAfterDelay (1500, [this]
+                {
+                    auto& e = project.getEdit();
+                    const double sr = 48000; const int len = (int) (sr * 24);
+                    AudioBuffer<float> b (1, len); b.clear();
+                    // a sung line in C minor: C Eb G Bb G F Eb D C (1.2 s notes, vibrato, a short breath of noise between)
+                    const int notes[] = { 60, 63, 67, 70, 67, 65, 63, 62, 60, 63, 67, 72, 70, 67, 65, 63, 62, 60 };
+                    Random rnd (7); double ph = 0;
+                    for (int k = 0; k < 18; ++k)
+                    {
+                        const int s0 = (int) (k * 1.3 * sr), n = (int) (1.2 * sr);
+                        const double f = 440.0 * std::pow (2.0, (notes[k] - 69) / 12.0);
+                        for (int i = 0; i < n && s0 + i < len; ++i)
+                        {
+                            const double t = i / sr, env = std::min (1.0, t * 20.0) * std::min (1.0, (1.2 - t) * 20.0);
+                            ph += MathConstants<double>::twoPi * f * (1.0 + 0.004 * std::sin (MathConstants<double>::twoPi * 5.5 * t)) / sr;
+                            double v = 0; for (int h = 1; h <= 8; ++h) v += std::sin (h * ph) / h;
+                            b.setSample (0, s0 + i, (float) (0.25 * env * v));
+                        }
+                        for (int i = n; i < (int) (1.3 * sr) && s0 + i < len; ++i) b.setSample (0, s0 + i, (rnd.nextFloat() - 0.5f) * 0.01f);
+                    }
+                    File f ("/tmp/mshome/mvsong.wav"); f.getParentDirectory().createDirectory(); f.deleteFile();
+                    { WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 1, 24, {}, 0)); w->writeFromAudioSampleBuffer (b, 0, len); }
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr); t->setName ("Lead Vox");
+                    t->insertWaveClip ("Lead Vox", f, { { te::TimePosition(), te::TimeDuration::fromSeconds (24.0) }, {} }, false);
+                    auto pl = e.getPluginCache().createNewPlugin (MaxVoicePlugin::xmlTypeName, {});
+                    t->pluginList.insertPlugin (pl, 0, nullptr);
+                    auto* mvp = dynamic_cast<MaxVoicePlugin*> (pl.get());
+                    if (mvp == nullptr) { std::cout << "MVSONG FAILED no plug-in" << std::endl; JUCEApplication::getInstance()->quit(); return; }
+                    int failed = 0;
+                    auto check = [&failed] (bool ok, const String& what) { std::cout << "MVSONG " << (ok ? "ok " : "FAILED ") << what << std::endl; if (! ok) ++failed; };
+                    mvp->set ("intensity", 80.0, "A");
+                    mvp->switchAB (1); mvp->set ("intensity", 30.0, "B");
+                    mvp->switchAB (0);
+                    check (std::abs (mvp->intensity() - 80.0) < 0.01, "A / B: A is back at 80 (" + String (mvp->intensity()) + ")");
+                    mvp->switchAB (1);
+                    check (std::abs (mvp->intensity() - 30.0) < 0.01, "A / B: B is back at 30 (" + String (mvp->intensity()) + ")");
+                    mvp->learnWholeSong ([mvp, pl, failedAB = failed] (const String& msg)
+                    {
+                        int failed = failedAB;
+                        auto check = [&failed] (bool ok, const String& what) { std::cout << "MVSONG " << (ok ? "ok " : "FAILED ") << what << std::endl; if (! ok) ++failed; };
+                        std::cout << "MVSONG message '" << msg << "'" << std::endl;
+                        for (auto k : { "Voice", "Level", "Sibilance", "Mud", "Breaths", "Key" }) std::cout << "MVSONG heard " << k << ": " << mvp->heard (k) << std::endl;
+                        check (msg.isEmpty() && mvp->matchEq().learnt(), "the Match EQ learnt from the clip");
+                        check (mvp->heard ("Key") == "C minor" || mvp->heard ("Key") == "Eb major", "key " + mvp->heard ("Key") + " (the line is in C minor; Eb major is its relative)");
+                        check (mvp->heard ("Voice").contains ("Eb4") || mvp->heard ("Voice").contains ("F4"), "median pitch (the line's middle: Eb4 / F4) " + mvp->heard ("Voice"));
+                        check (mvp->heard ("Level").contains ("LUFS"), "level " + mvp->heard ("Level"));
+                        std::cout << "MVSONG " << (failed == 0 ? "ALL PASSED" : String (failed) + " FAILED") << std::endl;
+                        JUCEApplication::getInstance()->quit();
+                    });
+                });
                 if (shot.contains ("temporule")) Timer::callAfterDelay (1500, [this]
                 {
                     auto& e = project.getEdit(); auto& ts = e.tempoSequence;
