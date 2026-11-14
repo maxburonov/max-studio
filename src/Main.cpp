@@ -50,6 +50,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "TrackManager.h"
 #include "BigClock.h"
 #include "UnusedAudio.h"
+#include "AudioDevicePanel.h"
 #include "BatchFades.h"
 #include "AudioQuantize.h"
 
@@ -5644,7 +5645,7 @@ public:
         c.page = [this] (const String& page) -> std::unique_ptr<Component>
         {
             if (page == "audio")
-                return std::make_unique<AudioDeviceSelectorComponent> (project.engine.getDeviceManager().deviceManager, 0, 64, 0, 64, true, true, true, false);
+                return std::make_unique<AudioDevicePanel> (project.engine.getDeviceManager().deviceManager);   // (2026-11-14, approved mockup)
             if (page == "plugins")
                 return std::make_unique<PluginListComponent> (project.engine.getPluginManager().pluginFormatManager, project.engine.getPluginManager().knownPluginList,
                                                               project.engine.getTemporaryFileManager().getTempFile ("PluginScanDeadMansPedal"),
