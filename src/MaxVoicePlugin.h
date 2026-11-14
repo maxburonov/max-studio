@@ -7,6 +7,7 @@
 #include "Common.h"
 #include "MaxHardware.h"
 #include "maxdsp/MaxVoice.h"
+#include "MaxVoiceHeard.h"
 
 class MaxVoicePlugin : public te::Plugin, private AsyncUpdater
 {
@@ -47,7 +48,7 @@ public:
     bool isListening() const { return listening; }
     void startListening()
     {
-        if (listening) return;
+        if (listening || analysing.load()) return;
         mv.learnStart(); listening = true; learnFailed = false;
     }
     void stopListening()   // the audio thread stops feeding first; the result is made one block later (handleAsyncUpdate)
@@ -82,6 +83,96 @@ public:
         state.removeProperty ("refSpec", getUndoManager()); state.removeProperty ("refName", getUndoManager());
     }
     String referenceName() const { return state.getProperty ("refName", "").toString(); }
+
+    // ---- A / B (design/324_max_voice.png): two settings to compare; the other one is kept in the state ----
+    static const StringArray& abKeys() { static const StringArray k { "intensity", "match", "inDb", "outDb", "toneOn", "dynOn" }; return k; }
+    int abSlot() const { return (int) state.getProperty ("abSlot", 0); }
+    void switchAB (int slot)
+    {
+        if (slot == abSlot()) return;
+        edit.getUndoManager().beginNewTransaction (slot == 0 ? "Max Voice A" : "Max Voice B");
+        auto other = state.getChildWithName ("AB_OTHER");
+        ValueTree now ("AB_OTHER");
+        for (auto& k : abKeys()) if (state.hasProperty (k)) now.setProperty (k, state[k], nullptr);
+        for (auto& k : abKeys())
+        {
+            if (other.isValid() && other.hasProperty (k)) state.setProperty (k, other[k], getUndoManager());
+            else if (! other.isValid()) {}                     // first switch: B starts as a copy of A
+            else state.removeProperty (k, getUndoManager());
+        }
+        if (other.isValid()) state.removeChild (other, getUndoManager());
+        state.appendChild (now, getUndoManager());
+        state.setProperty ("abSlot", slot, getUndoManager());
+        applyState();
+    }
+
+    // ---- Learn whole song: the track's clips are read (not played), the Match EQ learns the voice from all of them,
+    // and "what it heard" is measured (MaxVoiceHeard.h). Runs in the background; `done` on the message thread ----
+    std::atomic<bool> analysing { false };
+    std::atomic<float> analyseProgress { 0.0f };
+    String heard (const String& k) const { return state.getProperty ("heard" + k, "").toString(); }
+    bool learnWholeSong (std::function<void (const String&)> done)
+    {
+        if (analysing.load() || listening) return false;
+        auto* at = dynamic_cast<te::AudioTrack*> (getOwnerTrack());
+        if (at == nullptr) { done ("Max Voice is not on a track."); return false; }
+        struct Seg { File f; double start, len; };
+        std::vector<Seg> segs;
+        for (auto* c : at->getClips())
+            if (auto* w = dynamic_cast<te::WaveAudioClip*> (c); w != nullptr && ! w->isMuted())
+                segs.push_back ({ w->getOriginalFile(), w->getPosition().getOffset().inSeconds(), w->getPosition().getLength().inSeconds() });
+        if (segs.empty()) { done ("There are no audio clips on this track."); return false; }
+        analysing = true; analyseProgress = 0.0f;
+        te::Plugin::Ptr keep (this);
+        std::thread ([this, keep, segs, done]
+        {
+            AudioFormatManager fm; fm.registerBasicFormats();
+            std::vector<float> mono; double rate = 0;
+            const double maxSeconds = 6.0 * 60.0;
+            for (auto& s : segs)
+            {
+                std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (s.f));
+                if (r == nullptr) continue;
+                if (rate <= 0) rate = r->sampleRate;
+                const auto start = (int64) (jmax (0.0, s.start) * r->sampleRate);
+                const auto len = (int) jmin ((int64) (s.len * r->sampleRate), r->lengthInSamples - start, (int64) ((maxSeconds - mono.size() / rate) * r->sampleRate));
+                if (len <= 0) continue;
+                AudioBuffer<float> b ((int) jmin (2u, r->numChannels), len);
+                r->read (&b, 0, len, start, true, true);
+                for (int i = 0; i < len; ++i) mono.push_back (b.getNumChannels() > 1 ? 0.5f * (b.getSample (0, i) + b.getSample (1, i)) : b.getSample (0, i));
+                if (mono.size() / rate >= maxSeconds) break;
+            }
+            analyseProgress = 0.3f;
+            String message; bool ok = false;
+            std::vector<float> voice, target;
+            MaxVoiceHeard::Result res;
+            if (! mono.empty())
+            {
+                auto& m = mv.matchEq();
+                m.learnStart (maxdsp::VoiceMatchEq::Learn::voice, rate);
+                for (size_t i = 0; i < mono.size(); i += 8192) m.learnFeed (mono.data() + i, (int) jmin ((size_t) 8192, mono.size() - i));
+                ok = m.learnStop();
+                voice = m.voiceDb(); target = m.targetDb();
+                analyseProgress = 0.5f;
+                res = MaxVoiceHeard::analyse (mono, rate, voice, target);
+            }
+            if (! ok) message = mono.empty() ? "The clips' audio could not be read." : "Too little voice in the clips (needs singing above -50 dBFS).";
+            MessageManager::callAsync ([this, keep, ok, voice, res, message, done]
+            {
+                analysing = false; analyseProgress = 1.0f;
+                if (ok)
+                {
+                    edit.getUndoManager().beginNewTransaction ("Max Voice Learn whole song");
+                    state.setProperty ("voiceSpec", toText (voice), getUndoManager());
+                    for (auto k : { "Voice", "Level", "Sibilance", "Mud", "Breaths", "Key" }) state.removeProperty (String ("heard") + k, getUndoManager());
+                    for (auto& k : res.order) state.setProperty ("heard" + k, res.rows[k], getUndoManager());
+                    learnFailed = false;
+                }
+                if (done) done (message);
+            });
+        }).detach();
+        return true;
+    }
     const maxdsp::VoiceMatchEq& matchEq() { return mv.matchEq(); }
 
     // ---- audio ----
@@ -240,6 +331,10 @@ public:
     Rectangle<float> refR() const      { return { 246, (float) getHeight() - 52, 230, 36 }; }
     Rectangle<float> intensityR() const{ return { 490, (float) getHeight() - 52, 250, 36 }; }
     Rectangle<float> bypassR() const   { return { (float) getWidth() - 116, 14, 90, 28 }; }
+    // (design/324_max_voice.png, in the 324_mod look) A | B and Learn whole song, left of ON / BYPASS
+    Rectangle<float> songR() const     { return { (float) getWidth() - 116 - 12 - 170, 14, 170, 28 }; }
+    Rectangle<float> aR() const        { return { songR().getX() - 12 - 86, 14, 42, 28 }; }
+    Rectangle<float> bR() const        { return { songR().getX() - 12 - 42, 14, 42, 28 }; }
 
     void paint (Graphics& g) override
     {
@@ -248,6 +343,9 @@ public:
         g.setColour (Colour (0xff9aa3bd)); g.setFont (MaxHW::font (12.0f, false, 0.42f)); g.drawText ("MAX", Rectangle<float> (26, 14, 60, 28), Justification::centredLeft);
         g.setColour (Colours::white); g.setFont (MaxHW::font (12.0f, true, 0.42f)); g.drawText ("VOICE", Rectangle<float> (78, 14, 120, 28), Justification::centredLeft);
         pill (g, bypassR(), plugin.isEnabled() ? "ON" : "BYPASS", plugin.isEnabled());
+        pill (g, aR(), "A", plugin.abSlot() == 0);
+        pill (g, bR(), "B", plugin.abSlot() == 1);
+        pill (g, songR(), plugin.analysing.load() ? String ("Learning the song") + String (CharPointer_UTF8 ("\xe2\x80\xa6")) : String ("Learn whole song"), plugin.analysing.load());
         // meters and cards
         meter (g, inMeterR(), "IN", inShow);
         meter (g, outMeterR(), "OUT", outShow);
@@ -268,6 +366,18 @@ public:
         const auto p = e.position; dragKind = 0;
         for (int m = 0; m < numMods; ++m) if (cardR (m).contains (p)) { selected = m; repaint(); return; }
         if (bypassR().contains (p)) { plugin.setEnabled (! plugin.isEnabled()); repaint(); return; }
+        if (aR().contains (p)) { plugin.switchAB (0); repaint(); return; }
+        if (bR().contains (p)) { plugin.switchAB (1); repaint(); return; }
+        if (songR().contains (p))
+        {
+            Component::SafePointer<MaxVoiceEditor> safe (this);
+            plugin.learnWholeSong ([safe] (const String& msg)
+            {
+                if (msg.isNotEmpty()) AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Max Voice", msg);
+                if (safe != nullptr) safe->repaint();
+            });
+            repaint(); return;
+        }
         if (listenR().contains (p)) { if (plugin.isListening()) plugin.stopListening(); else plugin.startListening(); repaint(); return; }
         if (refR().contains (p)) { referenceMenu(); return; }
         if (intensityR().contains (p)) { dragKind = 1; dragStart = plugin.intensity(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Intensity"); return; }
@@ -335,12 +445,14 @@ private:
         for (int i = 0; i < bins; ++i) peak[(size_t) i] = jmax (spec[(size_t) i], peak[(size_t) i] - 9.0f * dt);
         // (2026-11-14, review DS4) at rest (no signal for 3 s, the meters down, the knobs' easing done) nothing is drawn
         // again: the editor was repainted 60 times a second while idle
-        const bool moving = scope || in > 0.0f || out > 0.0f || g > 0.0f || inShow > 0.002f || outShow > 0.002f || grShow > 0.002f
+        const bool moving = scope || plugin.analysing.load() || in > 0.0f || out > 0.0f || g > 0.0f || inShow > 0.002f || outShow > 0.002f || grShow > 0.002f
                             || std::abs (matchEase - (float) plugin.matchShown()) > 0.001f || std::abs (intensityEase - (float) plugin.intensity()) > 0.001f;
+        if (wasAnalysing && ! plugin.analysing.load()) idleTicks = 0;
+        wasAnalysing = plugin.analysing.load();
         idleTicks = moving ? 0 : idleTicks + 1;
         if (idleTicks < 180) repaint();
     }
-    int idleTicks = 0;
+    int idleTicks = 0; bool wasAnalysing = false;
     void analyse()
     {
         std::fill (fftWork.begin(), fftWork.end(), 0.0f);
@@ -480,11 +592,31 @@ private:
         // the big card: Intensity / Match
         const auto b = bigR();
         g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (b, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (b, 18, 1);
-        orb (g, b.withTrimmedBottom (70), selected == tone ? matchEase / 100.0f : intensityEase / 150.0f);
+        // (design/324_max_voice.png) WHAT IT HEARD beside the orb, once the song was learnt
+        StringArray keys; for (auto k : { "Voice", "Level", "Sibilance", "Mud", "Breaths", "Key" }) if (plugin.heard (k).isNotEmpty()) keys.add (k);
+        const auto ob = keys.isEmpty() ? b : b.withWidth (176.0f);
+        orb (g, ob.withTrimmedBottom (70), selected == tone ? matchEase / 100.0f : intensityEase / 150.0f);
         g.setColour (Colour (0xffc9d5ff)); g.setFont (MaxHW::font (10.0f, true, 0.22f));
-        g.drawText (selected == tone ? "MATCH" : "INTENSITY", Rectangle<float> (b.getX(), b.getBottom() - 70, b.getWidth(), 18), Justification::centred);
+        g.drawText (selected == tone ? "MATCH" : "INTENSITY", Rectangle<float> (ob.getX(), ob.getBottom() - 70, ob.getWidth(), 18), Justification::centred);
         g.setColour (Colours::white); g.setFont (FontOptions (26.0f));
-        g.drawText (String (roundToInt (selected == tone ? matchEase : intensityEase)) + " %", Rectangle<float> (b.getX(), b.getBottom() - 50, b.getWidth(), 32), Justification::centred);
+        g.drawText (String (roundToInt (selected == tone ? matchEase : intensityEase)) + " %", Rectangle<float> (ob.getX(), ob.getBottom() - 50, ob.getWidth(), 32), Justification::centred);
+        if (! keys.isEmpty())
+        {
+            auto lr = b.withTrimmedLeft (182.0f).reduced (6, 14);
+            g.setColour (Colour (0xffc9d5ff)); g.setFont (MaxHW::font (9.5f, true, 0.24f));
+            g.drawText ("WHAT IT HEARD", lr.removeFromTop (18), Justification::centredLeft);
+            lr.removeFromTop (6);
+            const float rh = jmin (40.0f, lr.getHeight() / (float) keys.size());
+            for (auto& k : keys)
+            {
+                auto row = lr.removeFromTop (rh);
+                g.setColour (Colours::white.withAlpha (0.08f)); g.fillRect (row.withHeight (1.0f));
+                g.setColour (dimTxt); g.setFont (FontOptions (11.0f));
+                g.drawText (k, row.withTrimmedTop (3).withHeight (14), Justification::centredLeft);
+                g.setColour (lightTxt); g.setFont (FontOptions (12.0f));
+                g.drawText (plugin.heard (k), row.withTrimmedTop (17).withHeight (16), Justification::centredLeft, true);
+            }
+        }
         // the knob row
         if (selected == tone)
         {
