@@ -1179,6 +1179,22 @@ public:
                         JUCEApplication::getInstance()->quit();
                     });
                 });
+                // (2026-11-14 16:10, the user's screenshot: the send knobs beside "A PARALLEL" / "B REV" drew wrong) two sends on the
+                // selected track, the side strip and the mixer shown
+                if (shot.contains ("sendshot")) Timer::callAfterDelay (1200, [this]
+                {
+                    auto& e = project.getEdit();
+                    if (auto* at = project.selectedAudioTrack())
+                        for (int bus : { 0, 1 })
+                            if (auto s = dynamic_cast<te::AuxSendPlugin*> (e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
+                            {
+                                s->busNumber = bus;
+                                auto idx = at->pluginList.indexOf (at->getVolumePlugin());
+                                at->pluginList.insertPlugin (*s, idx < 0 ? -1 : idx + 1, nullptr);
+                                s->setGainDb (bus == 0 ? -12.0f : 0.0f);
+                            }
+                    resized(); repaint();
+                });
                 if (shot.contains ("temporule")) Timer::callAfterDelay (1500, [this]
                 {
                     auto& e = project.getEdit(); auto& ts = e.tempoSequence;

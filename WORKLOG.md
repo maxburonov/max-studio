@@ -1934,3 +1934,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   unprepared). Then mvsong: ALL PASSED - A/B 80 / 30 kept; key C minor (the test line is in C minor); median F4 349 Hz (line middle
   Eb4 / F4); -11.0 LUFS. Max Voice window screenshot checked (A | B, Learn whole song beside ON).
 - 2026-11-14 15:50 T9 sync (user "t9 ga yubor"): 73 files b14e48e..909d3ae; T9 md5 = base for all 60 changed ones (no hand edits), 13 new; written, 7 re-read md5 = repo. Plugin Lab on T9 has no Instinct run (it was on Windows).
+- 2026-11-14 16:10 user screenshot (A PARALLEL / B REV send knobs drew wrong): send knob kept inside its row (row height - 2, 2 px in, the row clipped), the knob's full range ring visible (was black on black - a low level looked like half a knob). Screenshot hook sendshot checked. 0.1.36.

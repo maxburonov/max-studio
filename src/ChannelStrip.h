@@ -754,8 +754,10 @@ public:
             if (sr.plugin == nullptr) { paintEmptySlot (g, sr.area, style == Style::side ? String ("+ send") : String::charToString ((juce_wchar) ('A' + sr.index)), sr.area.contains (getMouseXYRelative()) && isMouseOver (true)); continue; }
             // the row (bus letter + name) and, apart from it, the send knob. The level shows in the row while the
             // knob is turned or under the mouse (Logic shows it the same way); a pre-fader send has a yellow letter
+            Graphics::ScopedSaveState keepClip (g);
+            g.reduceClipRegion (sr.area);                 // (nothing of a send row draws outside it)
             auto kr = sendKnobArea (sr.area);
-            auto rowArea = sr.area.withRight (kr.getX() - 3);
+            auto rowArea = kr.isEmpty() ? sr.area : sr.area.withRight (kr.getX() - 3);
             const bool hot = draggingSend == sr.plugin, hover = kr.contains (getMouseXYRelative()) && isMouseOver (true);
             g.setColour (sr.plugin->isEnabled() ? Colour (0xff31599f) : Colour (0xff545454));      // a Logic send slot
             g.fillRoundedRectangle (rowArea.toFloat(), 3.5f);
@@ -766,7 +768,7 @@ public:
             }
             g.setFont (FontOptions (UI::fs (9.5f)));
             g.drawText (String::charToString ((juce_wchar) ('A' + sr.index)), rr.removeFromLeft (11), Justification::centredLeft);
-            drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), hot, hover);
+            if (! kr.isEmpty()) drawSendKnob (g, kr.toFloat(), sr.plugin->getGainDb(), hot, hover);
             if (hot || hover)
             {
                 g.setColour (c.text); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
@@ -2535,9 +2537,13 @@ private:
     }
 
     // the send knob: its own round control right of the row (as in Logic's mixer)
+    // (2026-11-14 16:10, the user's screenshot: the knobs of A / B ran over each other and off the strip) the knob stays
+    // inside its own row: at most the row's height less 2 px, 2 px in from the right edge
     static Rectangle<int> sendKnobArea (Rectangle<int> row)
     {
-        auto d = jlimit (14, 22, row.getHeight());
+        auto d = jmin (20, row.getHeight() - 2);
+        if (d < 10) return row.removeFromRight (0);
+        row.removeFromRight (2);
         return row.removeFromRight (d).withSizeKeepingCentre (d, d);
     }
 
@@ -2553,7 +2559,8 @@ private:
         auto arcCol = active ? c.accent2.brighter (0.35f) : (hover ? c.accent2.brighter (0.15f) : c.accent2);
         // ring: the full range dim, the level bright
         Path track; track.addCentredArc (ctr.x, ctr.y, rad - 1.5f, rad - 1.5f, 0.0f, a0, a1, true);
-        g.setColour (Colours::black.withAlpha (0.45f)); g.strokePath (track, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        // (the whole range shows: the dark ring was invisible on the dark strip, so a low level read as half a knob)
+        g.setColour (Colours::white.withAlpha (0.16f)); g.strokePath (track, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
         if (norm > 0.001f)
         {
             Path val; val.addCentredArc (ctr.x, ctr.y, rad - 1.5f, rad - 1.5f, 0.0f, a0, ang, true);
