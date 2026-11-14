@@ -1,4 +1,5 @@
 #include "maxdsp/AutoFx.h"
+#include "maxdsp/Adaa.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -133,10 +134,11 @@ namespace maxdsp::autofx
         std::vector<float> filtered (std::vector<float> s, std::initializer_list<Biquad> chain, double drive = 0.0)
         {
             std::vector<Biquad> f (chain);
+            TanhResidualAdaa sat;                      // (2026-11-14, review AE7) band-limited drive
             for (auto& v : s)
             {
                 float y = v; for (auto& b : f) y = b.run (y);
-                if (drive > 0) y = (float) (std::tanh (y * (1.0 + drive)) / std::tanh (1.0 + drive));
+                if (drive > 0) y = (float) (sat (y * (1.0 + drive)) / std::tanh (1.0 + drive));
                 v = y;
             }
             return s;

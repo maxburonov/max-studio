@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include "Adaa.h"
 
 namespace maxdsp
 {
@@ -157,6 +158,7 @@ namespace maxdsp
         Biquad slideHi1, slideHi2, slideLo1, slideLo2;
         double hiCorner = 2000.0, loCorner = 400.0, hiEnv = 0, loEnv = 0, hiGain = 0, loGain = 0;
         int sinceSlide = 0;
+        TanhResidualAdaa sat[2];                 // (2026-11-14, review AE7) warmth saturation, band-limited
         double inPow = 0, outPow = 0, agDb = 0, meterIn = 0, meterOut = 0;
     };
 }

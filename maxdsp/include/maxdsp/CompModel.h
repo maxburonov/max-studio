@@ -7,6 +7,7 @@
 // output -> mix.
 #include <array>
 #include <atomic>
+#include "Adaa.h"
 
 namespace maxdsp
 {
@@ -73,6 +74,7 @@ namespace maxdsp
         double sr = 48000.0;
         Bq hp, lowSh, highSh;
         double ms = 0, grF = 0, grS = 0, longGr = 0, dc[2] {}, dcIn[2] {}, memMs = 0, memGr = 0;
+        TanhResidualAdaa inSatAdaa[2];           // (2026-11-14, review AE7) input saturation, band-limited
         void design();
     };
 }

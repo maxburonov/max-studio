@@ -67,6 +67,7 @@ namespace maxdsp
         slideHi1 = highpass (sr, hiCorner, 0.7071); slideHi2 = slideHi1; slideLo1 = lowpass (sr, loCorner, 0.7071); slideLo2 = slideLo1;
         inPow = outPow = 0; agDb = 0; meterIn = meterOut = 0; busMs = 0; busGr = 0;
         emph.clear(); detEmph.clear();
+        sat[0].reset(); sat[1].reset();
     }
 
     void Enhancer::process (float* const* ch, int numChannels, int numSamples)
@@ -159,7 +160,7 @@ namespace maxdsp
             for (int c = 0; c < nc; ++c)
             {
                 double s = side[c];
-                if (st.warmth > 0.0) s = satScale * std::tanh (s * drive / satScale) / drive;
+                if (st.warmth > 0.0) s = satScale * sat[c] (s * drive / satScale) / drive;   // tanh, its harmonics band-limited (AE7)
                 yv[c] = ch[c][i] + mix * s;
                 if (busOn)
                 {
