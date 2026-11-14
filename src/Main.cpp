@@ -1117,6 +1117,45 @@ public:
                     }
                 }
                 // splitting a clip keeps the other clips' views (their waveforms do not blink)
+                // (2026-11-14, review Q1) one rule for tempo edits: recorded audio keeps its time; MIDI, automation and
+                // the loop keep their bars - by every path (tempo point drag / remove, time signature, the tempo field)
+                if (shot.contains ("temporule")) Timer::callAfterDelay (1500, [this]
+                {
+                    auto& e = project.getEdit(); auto& ts = e.tempoSequence;
+                    int failed = 0;
+                    auto check = [&] (bool ok, const String& what) { std::cout << "TEMPORULE " << (ok ? "ok " : "FAILED ") << what << std::endl; if (! ok) ++failed; };
+                    TempoEdit::rawBpm (*ts.getTempo (0), 120.0);
+                    auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxst_tr.wav");
+                    {
+                        WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> wr (wav.createWriterFor (new FileOutputStream (f), 44100, 1, 16, {}, 0));
+                        AudioBuffer<float> b (1, 44100 * 4); b.clear(); if (wr) wr->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+                    }
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    auto vocal = t->insertWaveClip ("vocal", f, { { te::TimePosition::fromSeconds (30.0), te::TimeDuration::fromSeconds (4.0) }, {} }, false);
+                    if (auto* w = dynamic_cast<te::WaveAudioClip*> (vocal.get())) w->setAutoTempo (false);
+                    auto mc = t->insertMIDIClip ({ ts.toTime (te::BeatPosition::fromBeats (64.0)), ts.toTime (te::BeatPosition::fromBeats (68.0)) }, nullptr);
+                    auto* vp = t->getVolumePlugin();
+                    if (vp != nullptr) vp->volParam->getCurve().addPoint (ts.toTime (te::BeatPosition::fromBeats (64.0)), 0.5f, 0.0f, nullptr);
+                    e.getTransport().setLoopRange ({ ts.toTime (te::BeatPosition::fromBeats (64.0)), ts.toTime (te::BeatPosition::fromBeats (80.0)) });
+                    auto expectBeat64 = [&] (const String& step)
+                    {
+                        const double t64 = ts.toTime (te::BeatPosition::fromBeats (64.0)).inSeconds();
+                        check (std::abs (vocal->getPosition().getStart().inSeconds() - 30.0) < 1.0e-6, step + ": recorded audio still at 30 s");
+                        check (mc != nullptr && std::abs (mc->getPosition().getStart().inSeconds() - t64) < 1.0e-6, step + ": MIDI at beat 64 (" + String (t64, 3) + " s)");
+                        check (vp == nullptr || std::abs (vp->volParam->getCurve().getPointTime (0).inSeconds() - t64) < 1.0e-6, step + ": automation at beat 64");
+                        check (std::abs (e.getTransport().getLoopRange().getStart().inSeconds() - t64) < 1.0e-6, step + ": loop at beat 64");
+                    };
+                    TempoEdit::setBpm (e, *ts.getTempo (0), 100.0);
+                    expectBeat64 ("tempo 120 -> 100");
+                    TempoEdit::change (e, [&] { ts.insertTempo (te::BeatPosition::fromBeats (32.0), 140.0, 1.0f); });
+                    expectBeat64 ("tempo point at beat 32");
+                    TempoEdit::change (e, [&] { ts.removeTempo (1, false); });
+                    expectBeat64 ("tempo point removed");
+                    TempoEdit::change (e, [&] { if (auto s = ts.insertTimeSig (te::BeatPosition::fromBeats (32.0))) s->setStringTimeSig ("6/8"); });
+                    expectBeat64 ("6/8 from beat 32");
+                    std::cout << "TEMPORULE " << (failed == 0 ? "ALL PASSED" : String (failed) + " FAILED") << std::endl;
+                    JUCEApplication::getInstance()->quit();
+                });
                 if (shot.contains ("splitkeep")) Timer::callAfterDelay (1500, [this]
                 {
                     auto& e = project.getEdit();
@@ -6022,7 +6061,7 @@ public:
         if (longest.existsAsFile())
         {
             const auto info = Warp::analyse (project.engine, longest);
-            if (info.bpm >= 50 && info.bpm <= 220) if (auto* t = e.tempoSequence.getTempo (0)) t->setBpm (info.bpm);
+            if (info.bpm >= 50 && info.bpm <= 220) if (auto* t = e.tempoSequence.getTempo (0)) TempoEdit::setBpm (e, *t, info.bpm);
             if (info.root >= 0 && info.keyConfidence > 0.5f) e.state.setProperty ("maxKey", String (Warp::names[info.root]) + (info.minor ? "m" : ""), nullptr);
         }
         e.getUndoManager().beginNewTransaction ("Song from files");
@@ -9555,9 +9594,12 @@ public:
                 e.getUndoManager().beginNewTransaction ("Tempo from " + c.getName());
                 w->setAutoTempo (false);                           // the audio stays as played, the grid follows it
                 // the tempo points from that bar on give way to this one
-                ts.removeTemposBetween ({ ts.toTime (te::BeatPosition::fromBeats (barBeat - 0.01)), te::TimePosition::fromSeconds (1.0e6) }, false);
-                if (barBeat < 0.5) ts.getTempo (0)->setBpm (bpm);
-                else ts.insertTempo (te::BeatPosition::fromBeats (barBeat), bpm, 0.0f);
+                TempoEdit::change (e, [&]          // (review Q1: recorded audio keeps its time, MIDI / markers their bars)
+                {
+                    ts.removeTemposBetween ({ ts.toTime (te::BeatPosition::fromBeats (barBeat - 0.01)), te::TimePosition::fromSeconds (1.0e6) }, false);
+                    if (barBeat < 0.5) TempoEdit::rawBpm (*ts.getTempo (0), bpm);
+                    else ts.insertTempo (te::BeatPosition::fromBeats (barBeat), bpm, 0.0f);
+                });
                 const int bar = (int) std::lround (barBeat / bpb) + 1;
                 setStatus ("Tempo from \"" + c.getName() + "\": " + String (bpm, 2) + " BPM from bar " + String (bar)
                            + (bpm >= 110 ? "  (if it is half as fast: " + String (bpm / 2.0, 2) + " - set it in the tempo lane)" : bpm < 75 ? "  (if it is twice as fast: " + String (bpm * 2.0, 2) + ")" : String())
@@ -9640,20 +9682,23 @@ public:
             beats.push_back (t);
         }
         // write the tempo
-        ts.removeTemposBetween ({ te::TimePosition::fromSeconds (0.001), te::TimePosition::fromSeconds (1.0e6) }, false);
         auto startBeat = std::round (target / period);    // bars before the recording keep the average tempo
-        ts.getTempo (0)->setBpm (std::round (info.bpm * 100.0) / 100.0);
         int points = 0;
-        if (follow)
+        TempoEdit::change (project.getEdit(), [&]          // (review Q1: the one rule)
         {
-            for (size_t i = 0; i + (size_t) bpb < beats.size(); i += (size_t) bpb)
+            ts.removeTemposBetween ({ te::TimePosition::fromSeconds (0.001), te::TimePosition::fromSeconds (1.0e6) }, false);
+            TempoEdit::rawBpm (*ts.getTempo (0), std::round (info.bpm * 100.0) / 100.0);
+            if (follow)
             {
-                auto barSecs = beats[i + (size_t) bpb] - beats[i];
-                auto bpm = jlimit (40.0, 240.0, 60.0 * bpb / barSecs);
-                ts.insertTempo (te::BeatPosition::fromBeats (startBeat + (double) i), std::round (bpm * 100.0) / 100.0, 0.0f);
-                ++points;
+                for (size_t i = 0; i + (size_t) bpb < beats.size(); i += (size_t) bpb)
+                {
+                    auto barSecs = beats[i + (size_t) bpb] - beats[i];
+                    auto bpm = jlimit (40.0, 240.0, 60.0 * bpb / barSecs);
+                    ts.insertTempo (te::BeatPosition::fromBeats (startBeat + (double) i), std::round (bpm * 100.0) / 100.0, 0.0f);
+                    ++points;
+                }
             }
-        }
+        });
         setStatus ("Tempo Detect: " + String (info.bpm, 2) + " BPM" + (follow ? ", " + String (points) + " tempo points follow the playing" : String()));
         arrange.repaint();
     }

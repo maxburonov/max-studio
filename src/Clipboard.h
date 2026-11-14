@@ -190,8 +190,11 @@ namespace MaxClipboard
         for (auto t : te::getAudioTracks (edit)) if (! t->getClips().isEmpty()) empty = false;
         if (takeSettings == 1 || (takeSettings < 0 && empty))
         {
-            edit.tempoSequence.getTempo (0)->setBpm ((double) root[tempoID]);
-            if (root[sigID].toString().isNotEmpty()) edit.tempoSequence.getTimeSig (0)->setStringTimeSig (root[sigID].toString());
+            TempoEdit::change (edit, [&]      // (review Q1: the one rule)
+            {
+                TempoEdit::rawBpm (*edit.tempoSequence.getTempo (0), (double) root[tempoID]);
+                if (root[sigID].toString().isNotEmpty()) edit.tempoSequence.getTimeSig (0)->setStringTimeSig (root[sigID].toString());
+            });
             if (root[keyID].toString().isNotEmpty()) edit.state.setProperty ("maxKey", root[keyID], nullptr);
         }
 

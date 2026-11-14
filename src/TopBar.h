@@ -2,6 +2,7 @@
 #include <set>
 #include <optional>
 #include "Groove.h"
+#include "TempoEdit.h"
 
 //==============================================================================
 // Which tempo a change of the project tempo (typed, dragged, tapped) goes to.
@@ -36,25 +37,7 @@ namespace TempoEdit
     {
         auto* t = target (e);
         if (t == nullptr) return;
-        auto& ts = e.tempoSequence;
-        struct Keep { te::Clip::Ptr clip; double startBeat, endBeat, offsetBeats; };
-        std::vector<Keep> midi;
-        for (auto* tr : te::getAudioTracks (e))
-            for (auto* c : tr->getClips())
-                if (dynamic_cast<te::MidiClip*> (c) != nullptr)
-                {
-                    auto p = c->getPosition();
-                    auto sb = ts.toBeats (p.getStart()).inBeats();
-                    midi.push_back ({ c, sb, ts.toBeats (p.getEnd()).inBeats(), sb - ts.toBeats (p.getStart() - p.getOffset()).inBeats() });
-                }
-        t->set (t->getStartBeat(), jlimit (20.0, 400.0, bpm), t->getCurve(), false);      // (false: nothing is moved)
-        for (auto& k : midi)
-        {
-            auto s0 = ts.toTime (te::BeatPosition::fromBeats (k.startBeat));
-            auto s1 = ts.toTime (te::BeatPosition::fromBeats (k.endBeat));
-            auto off = s0 - ts.toTime (te::BeatPosition::fromBeats (k.startBeat - k.offsetBeats));
-            k.clip->setPosition ({ { s0, s1 }, off });
-        }
+        TempoEdit::setBpm (e, *t, bpm);      // (review Q1: the one rule - see TempoEdit.h)
     }
 }
 
@@ -723,8 +706,7 @@ private:
                 auto parts = StringArray::fromTokens (s, "/", {});
                 project.getEdit().getUndoManager().beginNewTransaction ("Time signature");   // (review Q10)
                 auto& sig = *project.getEdit().tempoSequence.getTimeSig (0);
-                sig.numerator = parts[0].getIntValue();
-                sig.denominator = parts[1].getIntValue();
+                TempoEdit::change (project.getEdit(), [&] { sig.numerator = parts[0].getIntValue(); sig.denominator = parts[1].getIntValue(); });
             });
         m.addSeparator();
         m.addSubMenu ("Time signature (" + String (project.getEdit().tempoSequence.getTimeSig (0)->numerator.get()) + "/" + String (project.getEdit().tempoSequence.getTimeSig (0)->denominator.get()) + ")", sigMenu);

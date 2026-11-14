@@ -1,4 +1,5 @@
 #pragma once
+#include "TempoEdit.h"
 // included from Arrange.h (needs ArrangeView, TempoTrack, ChordLane, ArrangerLane)
 //
 // Global tracks above the first track (design: design/global_tracks_B.png, "compact", user's choice 2026-11-08):
@@ -276,7 +277,7 @@ private:
                 te::TimeSigSetting* sig = nullptr;
                 if (sigIndex >= 0) sig = seq.getTimeSig (sigIndex);
                 else if (auto added = seq.insertTimeSig (barStart)) sig = added.get();
-                if (sig != nullptr) sig->setStringTimeSig (s);
+                if (sig != nullptr) TempoEdit::change (project.getEdit(), [&] { sig->setStringTimeSig (s); });   // (review Q1)
                 repaint();
             });
         if (sigIndex > 0)
@@ -285,7 +286,7 @@ private:
             m.addItem ("Remove this time signature", [this, sigIndex]
             {
                 project.getEdit().getUndoManager().beginNewTransaction ("Remove time signature");
-                project.getEdit().tempoSequence.removeTimeSig (sigIndex); repaint();
+                TempoEdit::change (project.getEdit(), [&] { project.getEdit().tempoSequence.removeTimeSig (sigIndex); }); repaint();
             });
         }
         m.showMenuAsync (PopupMenu::Options().withMousePosition());

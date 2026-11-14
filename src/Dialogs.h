@@ -455,7 +455,7 @@ private:
         auto& ts = edit.tempoSequence;
         if (setProject.getToggleState() && ! rows.isEmpty())
         {
-            ts.getTempo (0)->setBpm (rows[0].bpm);
+            TempoEdit::setBpm (edit, *ts.getTempo (0), rows[0].bpm);   // (review Q1)
             return;
         }
         for (auto& r : rows)

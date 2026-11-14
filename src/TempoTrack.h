@@ -1,4 +1,5 @@
 #pragma once
+#include "TempoEdit.h"
 // included from Arrange.h (needs ArrangeView)
 
 //==============================================================================
@@ -94,20 +95,23 @@ public:
             m.addItem ("Add a tempo change here (" + String (bpm, 1) + " BPM)", [this, beat, bpm]
             {
                 project.getEdit().getUndoManager().beginNewTransaction ("Tempo");
-                project.getEdit().tempoSequence.insertTempo (te::BeatPosition::fromBeats (beat), bpm, 1.0f);
+                TempoEdit::change (project.getEdit(), [&] { project.getEdit().tempoSequence.insertTempo (te::BeatPosition::fromBeats (beat), bpm, 1.0f); });
                 repaint();
             });
             m.showMenuAsync (PopupMenu::Options().withMousePosition());
             return;
         }
 
-        if (hit > 0 && e.mods.isAltDown()) { ts.removeTempo (hit, false); repaint(); return; }
+        if (hit > 0 && e.mods.isAltDown()) { TempoEdit::change (project.getEdit(), [&] { ts.removeTempo (hit, false); }); repaint(); return; }
 
+        // (review Q1) the content's bars / beats as they are now: every step of the drag puts the content back on them
+        dragSnap = std::make_unique<TempoEdit::Snapshot> (TempoEdit::take (project.getEdit()));
         if (hit < 0)
         {
             auto beat = snapBeat (e.x);
             if (auto t = ts.insertTempo (te::BeatPosition::fromBeats (beat), yToBpm ((float) e.y), 1.0f))
                 for (int i = 0; i < ts.getNumTempos(); ++i) if (ts.getTempo (i) == t.get()) hit = i;
+            TempoEdit::restore (project.getEdit(), *dragSnap);
         }
         dragIndex = hit;
         lockedRange = true;
@@ -120,7 +124,7 @@ public:
         auto& ts = project.getEdit().tempoSequence;
         if (auto* t = ts.getTempo (dragIndex))
         {
-            t->setBpm (jlimit (20.0, 400.0, (double) std::round (yToBpm ((float) e.y) * 10.0) / 10.0));
+            t->set (t->getStartBeat(), jlimit (20.0, 400.0, (double) std::round (yToBpm ((float) e.y) * 10.0) / 10.0), t->getCurve(), false);
             if (dragIndex > 0 && ! e.mods.isShiftDown())     // the first tempo stays at bar 1; shift = BPM only
             {
                 // kept between its neighbours (the list is never re-sorted, so a point dragged past one broke the order)
@@ -129,16 +133,23 @@ public:
                 if (auto* next = ts.getTempo (dragIndex + 1)) b = jmin (b, next->getStartBeat().inBeats() - 0.25);
                 t->setStartBeat (te::BeatPosition::fromBeats (jmax (lo, b)));
             }
+            if (dragSnap != nullptr) TempoEdit::restore (project.getEdit(), *dragSnap);
         }
         repaint();
     }
 
-    void mouseUp (const MouseEvent&) override { dragIndex = -1; lockedRange = false; repaint(); }
+    void mouseUp (const MouseEvent&) override { dragIndex = -1; dragSnap.reset(); lockedRange = false; repaint(); }
+    std::unique_ptr<TempoEdit::Snapshot> dragSnap;
 
     void mouseDoubleClick (const MouseEvent& e) override
     {
         auto hit = pointAt (e.position);
-        if (hit > 0) { project.getEdit().tempoSequence.removeTempo (hit, false); dragIndex = -1; repaint(); }
+        if (hit > 0)
+        {
+            project.getEdit().getUndoManager().beginNewTransaction ("Remove tempo");
+            TempoEdit::change (project.getEdit(), [&] { project.getEdit().tempoSequence.removeTempo (hit, false); });
+            dragIndex = -1; repaint();
+        }
     }
 
     void mouseMove (const MouseEvent& e) override
@@ -210,12 +221,24 @@ private:
         bool ramp = t->getCurve() > -1.0f && t->getCurve() < 1.0f;
         PopupMenu m;
         m.addSectionHeader (String (t->getBpm(), 1) + " BPM");
-        m.addItem ("Jump to next tempo", true, ! ramp, [this, index] { if (auto* x = project.getEdit().tempoSequence.getTempo (index)) x->setCurve (1.0f); repaint(); });
-        m.addItem ("Ramp to next tempo", true, ramp, [this, index] { if (auto* x = project.getEdit().tempoSequence.getTempo (index)) x->setCurve (0.0f); repaint(); });
+        auto curveTo = [this, index] (float c)
+        {
+            auto& ed = project.getEdit();
+            ed.getUndoManager().beginNewTransaction ("Tempo curve");
+            if (auto* x = ed.tempoSequence.getTempo (index)) TempoEdit::change (ed, [&] { x->set (x->getStartBeat(), x->getBpm(), c, false); });
+            repaint();
+        };
+        m.addItem ("Jump to next tempo", true, ! ramp, [curveTo] { curveTo (1.0f); });
+        m.addItem ("Ramp to next tempo", true, ramp, [curveTo] { curveTo (0.0f); });
         if (index > 0)
         {
             m.addSeparator();
-            m.addItem ("Remove", [this, index] { project.getEdit().tempoSequence.removeTempo (index, false); repaint(); });
+            m.addItem ("Remove", [this, index]
+            {
+                project.getEdit().getUndoManager().beginNewTransaction ("Remove tempo");
+                TempoEdit::change (project.getEdit(), [&] { project.getEdit().tempoSequence.removeTempo (index, false); });
+                repaint();
+            });
         }
         m.showMenuAsync (PopupMenu::Options().withMousePosition());
     }
@@ -242,17 +265,26 @@ private:
             m.addItem (s, [this, s, sigIndex, barStart]
             {
                 auto& seq = project.getEdit().tempoSequence;
-                te::TimeSigSetting* sig = nullptr;
-                if (sigIndex >= 0) sig = seq.getTimeSig (sigIndex);
-                else if (auto added = seq.insertTimeSig (barStart)) sig = added.get();
-                if (sig != nullptr) sig->setStringTimeSig (s);
+                project.getEdit().getUndoManager().beginNewTransaction ("Time signature");
+                TempoEdit::change (project.getEdit(), [&]
+                {
+                    te::TimeSigSetting* sig = nullptr;
+                    if (sigIndex >= 0) sig = seq.getTimeSig (sigIndex);
+                    else if (auto added = seq.insertTimeSig (barStart)) sig = added.get();
+                    if (sig != nullptr) sig->setStringTimeSig (s);
+                });
                 repaint();
                 if (auto* p = getParentComponent()) p->repaint();
             });
         if (sigIndex > 0)
         {
             m.addSeparator();
-            m.addItem ("Remove this time signature", [this, sigIndex] { project.getEdit().tempoSequence.removeTimeSig (sigIndex); repaint(); });
+            m.addItem ("Remove this time signature", [this, sigIndex]
+            {
+                project.getEdit().getUndoManager().beginNewTransaction ("Remove time signature");
+                TempoEdit::change (project.getEdit(), [&] { project.getEdit().tempoSequence.removeTimeSig (sigIndex); });
+                repaint();
+            });
         }
         m.showMenuAsync (PopupMenu::Options().withMousePosition());
     }

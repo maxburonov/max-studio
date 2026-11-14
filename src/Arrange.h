@@ -3712,7 +3712,8 @@ private:
                 wm.addSeparator();
                 wm.addItem ("Set project tempo from this clip", info.bpm > 0, false, [this, info]
                 {
-                    project.getEdit().tempoSequence.getTempo (0)->setBpm (info.bpm);
+                    project.getEdit().getUndoManager().beginNewTransaction ("Project tempo from clip");
+                    TempoEdit::setBpm (project.getEdit(), *project.getEdit().tempoSequence.getTempo (0), info.bpm);   // (review Q1)
                 });
                 wm.addItem ("Set project key from this clip", info.root >= 0, false, [this, info]
                 {
