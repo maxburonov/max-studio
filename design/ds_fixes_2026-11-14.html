@@ -1,0 +1,106 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="mock_common.css"><style>
+.page { padding:26px 30px 40px; width:1420px; position:relative; }
+.win { width:1100px; height:740px; display:flex; flex-direction:column; }
+.body { flex:1; display:flex; min-height:0; }
+.side { width:236px; background:#17171a; border-right:1px solid var(--line); padding:12px 10px; }
+.search { background:var(--bg0); border:1px solid var(--bg4); border-radius:7px; padding:7px 10px; color:var(--t3); margin-bottom:12px; }
+.grp { font-size:9.5px; font-weight:800; letter-spacing:.7px; color:var(--t3); margin:12px 8px 5px; }
+.it { display:flex; align-items:center; gap:9px; padding:6px 8px; border-radius:7px; font-weight:600; color:var(--t2); }
+.it.on { background:var(--blue); color:#fff; }
+.it i { width:20px; height:20px; border-radius:5px; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:11px; color:#fff; font-weight:800; }
+.it .n { margin-left:auto; font-size:10px; color:var(--t3); font-weight:700; }
+.it.on .n { color:rgba(255,255,255,.8); }
+.main { flex:1; overflow:hidden; padding:18px 26px; }
+.ph { display:flex; align-items:center; gap:12px; margin-bottom:14px; }
+.ph i { width:36px; height:36px; border-radius:9px; background:#6b6f7a; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:18px; }
+.ph b { font-size:19px; } .ph small { display:block; color:var(--t3); font-size:11.5px; margin-top:2px; }
+.ph .btn { margin-left:auto; }
+.jump { display:flex; gap:6px; margin-bottom:14px; }
+.sec { font-size:10px; font-weight:800; letter-spacing:.7px; color:var(--t3); margin:14px 2px 6px; display:flex; align-items:center; gap:8px; }
+.card { background:var(--bg2); border-radius:10px; }
+.row { display:flex; align-items:center; gap:14px; padding:10px 14px; border-top:1px solid #1c1c20; min-height:48px; position:relative; }
+.row:first-child { border-top:none; }
+.row .l { flex:1; } .row .l b { font-weight:700; font-size:12.5px; } .row .l small { display:block; color:var(--t3); font-size:11px; margin-top:2px; line-height:1.3; }
+.mod { position:absolute; left:4px; top:50%; width:6px; height:6px; margin-top:-3px; border-radius:50%; background:var(--blue); }
+.reset { color:var(--t3); font-size:13px; width:18px; text-align:center; }
+.cols { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.path { background:var(--bg0); border:1px solid var(--bg4); border-radius:7px; padding:6px 10px; font-weight:600; color:var(--t2); }
+.foot { height:40px; border-top:1px solid var(--line); display:flex; align-items:center; padding:0 16px; gap:10px; color:var(--t3); font-size:11px; font-weight:600; background:#18181b; }
+.notes { position:absolute; left:1150px; top:90px; width:250px; }
+.notes .n2 { background:#fff; color:#111; border-radius:8px; padding:9px 11px; margin-bottom:12px; font-size:11.5px; line-height:1.4; font-weight:600; position:relative; }
+.notes .n2 b { color:var(--pink); margin-right:4px; }
+</style>
+<style>
+.page2 { padding:26px 30px 40px; width:1420px; }
+.meterbar { height:8px; border-radius:4px; background:var(--bg0); overflow:hidden; width:220px; }
+.meterbar i { display:block; height:100%; width:38%; background:var(--green); }
+.devstate { display:inline-flex; align-items:center; gap:7px; font-weight:700; }
+.devstate .dot { width:9px; height:9px; border-radius:50%; background:var(--green); }
+.err { background:rgba(255,61,46,.12); border:1px solid rgba(255,61,46,.55); color:#ff6b5e; border-radius:8px; padding:9px 12px; font-weight:700; display:flex; gap:10px; align-items:center; margin-bottom:10px; }
+.hdr { display:flex; gap:30px; margin-top:24px; }
+.trk { width:520px; height:58px; background:#262626; border-radius:6px; display:flex; align-items:center; padding:0 10px; gap:8px; }
+.trk .nm { font-weight:700; width:120px; }
+.pill { display:flex; background:#1a1a1a; border-radius:6px; overflow:hidden; }
+.pill span { display:flex; align-items:center; justify-content:center; font-weight:800; font-size:11px; color:#cfcfcf; border-right:1px solid #333; }
+.small span { width:21px; height:18px; } .big span { width:26px; height:24px; font-size:12px; }
+.big { gap:3px; background:transparent; } .big span { background:#1a1a1a; border-radius:6px; border:none; }
+.ts { display:grid; grid-template-columns:120px 1fr; gap:6px 16px; align-items:baseline; }
+.rad { display:flex; gap:14px; } .rad div { width:90px; height:54px; background:var(--bg3); display:flex; align-items:center; justify-content:center; font-weight:700; color:var(--t2); }
+.box { background:var(--bg1); border:1px solid #2c2c31; border-radius:12px; padding:18px 20px; }
+</style></head><body><div class="page2">
+<p class="title">Dizayn tuzatishlari (2026-11-14 tekshiruv: DS9, DS8, DS7) - tasdiqlash uchun</p>
+<p class="cap">1) Audio qurilma sahifasi Settings uslubida (hozir JUCE'ning oddiy oynasi: "&lt;&lt; none &gt;&gt;", bo'sh joy). 2) Trek boshidagi M S R A tugmalari 21 px -&gt; 26x24 px. 3) Shrift va burchak tizimi.</p>
+<div class="win" style="width:1100px;height:640px;display:flex;flex-direction:column">
+ <div class="tb"><span class="d" style="background:#ff5f57"></span><span class="d" style="background:#febc2e"></span><span class="d" style="background:#28c840"></span><span class="tt">Settings</span></div>
+ <div class="body"><div class="side">
+   <div class="search">&#128269;&nbsp; Search all settings&hellip;&nbsp;&nbsp;<span style="float:right">&#8984;F</span></div>
+   <div class="grp">PROJECT</div>
+   <div class="it"><i style="background:#6b6f7a">&#9881;</i>General</div>
+   <div class="it"><i style="background:#ff3d2e">&#9679;</i>Recording</div>
+   <div class="it"><i style="background:#00c853">&#9654;</i>Playback &amp; Playhead<span class="n">1</span></div>
+   <div class="it"><i style="background:#1f6bff">&#9986;</i>Editing</div>
+   <div class="it"><i style="background:#ff2ec4">&#9776;</i>Mixing</div>
+   <div class="grp">STUDIO</div>
+   <div class="it on"><i style="background:#e0249f">&#128264;</i>Audio &amp; Performance</div>
+   <div class="it"><i style="background:#7c3aed">&#9000;</i>MIDI &amp; Controllers</div>
+   <div class="it"><i style="background:#00b8d4">&#9883;</i>Plugins<span class="n" style="color:var(--red)">1 !</span></div>
+   <div class="it"><i style="background:#00bfa5">&#9835;</i>Files &amp; Render</div>
+   <div class="grp">LOOK &amp; KEYS</div>
+   <div class="it"><i style="background:#ff5a1f">&#9680;</i>Appearance</div>
+   <div class="it"><i style="background:#1f6bff">&#8984;</i>Keyboard Shortcuts</div>
+   <div class="grp">SYSTEM</div>
+   <div class="it"><i style="background:#45454c">&lt;/&gt;</i>Advanced</div>
+  </div>
+  
+  <div class="main">
+   <div class="ph"><i style="background:#e0249f">&#128264;</i><div><b>Audio &amp; Performance</b><small>The interface Max Studio plays and records through, its rate and buffer, and how hard the computer works</small></div><span class="btn ghost">Reset this page</span></div>
+   <div class="jump"><span class="chip on">Device</span><span class="chip">Performance</span><span class="chip">Plug-ins</span></div>
+   <div class="err">&#9888;&nbsp; No output device: nothing will be heard. Choose one below.<span style="color:var(--t3);font-weight:600;margin-left:8px">(faqat qurilma ishlamaganda chiqadi)</span><span style="margin-left:auto" class="btn ghost">Test tone</span></div>
+   <div class="sec">AUDIO DEVICE</div>
+   <div class="card">
+    <div class="row"><div class="l"><b>Output</b><small>Where the mix plays</small></div><span class="sel" style="min-width:300px">Apollo Twin X USB</span><span class="devstate"><span class="dot"></span>running</span></div>
+    <div class="row"><div class="l"><b>Input</b><small>What recording takes from (same device, or another one)</small></div><span class="sel" style="min-width:300px">Apollo Twin X USB</span><span class="meterbar"><i></i></span></div>
+    <div class="row"><div class="l"><b>Sample rate</b><small>The project plays at this rate; renders can use another</small></div><span class="chip">44.1</span><span class="chip on">48</span><span class="chip">88.2</span><span class="chip">96 kHz</span></div>
+    <div class="row"><div class="l"><b>Buffer</b><small>Smaller = less delay when playing live; bigger = more plug-ins before dropouts</small></div><span class="chip">64</span><span class="chip">128</span><span class="chip on">256</span><span class="chip">512</span><span class="chip">1024</span><span style="color:var(--t3);font-weight:700;width:120px;text-align:right">5.3 ms in + out</span></div>
+    <div class="row"><div class="l"><b>Channels</b><small>Which inputs / outputs Max Studio uses</small></div><span class="btn ghost">Inputs 1-4 &#9662;</span><span class="btn ghost">Outputs 1-2 &#9662;</span></div>
+   </div>
+  </div>
+ </div>
+</div>
+<div class="hdr">
+ <div class="box"><div class="sec" style="margin-top:0">TREK BOSHI - HOZIR (21x18 px, bitta pill ichida)</div>
+  <div class="trk"><span class="nm">Lead Vox</span><div class="pill small"><span>M</span><span>S</span><span>R</span><span style="border:none">A</span></div><span style="flex:1"></span></div></div>
+ <div class="box"><div class="sec" style="margin-top:0">TAKLIF (26x24 px, oraliq 3 px - barmoq / sichqoncha uchun oson)</div>
+  <div class="trk"><span class="nm">Lead Vox</span><div class="pill big"><span>M</span><span style="background:#ff5a1f;color:#fff">S</span><span>R</span><span>A</span></div><span style="flex:1"></span></div></div>
+</div>
+<div class="hdr">
+ <div class="box" style="flex:1"><div class="sec" style="margin-top:0">SHRIFT SHKALASI (5 qadam; eng kichigi 11 pt - hozir 23 xil o'lcham, 7.5 pt gacha)</div>
+  <div class="ts"><span style="color:var(--t3)">Sarlavha 19</span><span style="font-size:19px;font-weight:800">Audio &amp; Performance</span>
+   <span style="color:var(--t3)">Bo'lim 15</span><span style="font-size:15px;font-weight:700">Mixer</span>
+   <span style="color:var(--t3)">Asosiy 12.5</span><span style="font-size:12.5px">Trek nomi, menyular, tugmalar</span>
+   <span style="color:var(--t3)">Izoh 11</span><span style="font-size:11px;color:var(--t3)">Tushuntirish, holat qatori, shkala raqamlari</span>
+   <span style="color:var(--t3)">Yorliq 11 BOLD</span><span style="font-size:11px;font-weight:800;letter-spacing:.7px;color:var(--t3)">OUTPUT dB &middot; AMOUNT %</span></div></div>
+ <div class="box"><div class="sec" style="margin-top:0">BURCHAKLAR (3 xil, hozir ~30 xil)</div>
+  <div class="rad"><div style="border-radius:4px">4 kichik</div><div style="border-radius:8px">8 tugma</div><div style="border-radius:12px">12 panel</div></div></div>
+</div>
+</div></body></html>

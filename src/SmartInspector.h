@@ -465,6 +465,12 @@ private:
             if (auto ap = p.getAutomatableParameterByID (id)) return ap.get();
         return nullptr;
     }
+    // the heading says "vocal" only for a track named as one (a Kick with Max Breath on it was a "VOCAL CHAIN")
+    static bool isVocalName (te::Track& t)
+    {
+        const auto n = t.getName().toLowerCase();
+        return n.contains ("vox") || n.contains ("vocal") || n.contains ("vokal") || n.contains ("voc ") || n.startsWith ("vc") || n.contains (" vc");
+    }
     static bool isVocal (te::Track& t)
     {
         const auto n = t.getName().toLowerCase();
@@ -706,7 +712,7 @@ private:
             if (list == nullptr) return;
             int total = 0, off = 0;
             for (auto p : *list) if (inChain (*p)) { ++total; if (! p->isEnabled()) ++off; }
-            section ((tr != nullptr && isVocal (*tr) ? "VOCAL CHAIN" : tr != nullptr && tr->isFolderTrack() ? "BUS FX" : "CHAIN")
+            section ((tr != nullptr && isVocalName (*tr) ? "VOCAL CHAIN" : tr != nullptr && tr->isFolderTrack() ? "BUS FX" : "CHAIN")
                      + String (total > 0 ? "|" + String (total) + (off > 0 ? u8 (" \xc2\xb7 ") + String (off) + " off" : String()) : String()));
             for (auto p : *list)
             {
