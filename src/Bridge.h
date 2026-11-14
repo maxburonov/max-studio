@@ -68,7 +68,7 @@ public:
         const ScopedLock sl (handlerLock);
         onUnasked = std::move (unasked);
         onLost = std::move (lost);
-        if (! alive && lostReported && onLost) { auto f = onLost; MessageManager::callAsync ([f] { f(); }); }
+        if (! alive && lostReported && onLost) onLost();      // (a spare that died before it was taken)
     }
 
     ~BridgeConnection() override { watchdog.reset(); killWorkerProcess(); }
@@ -173,9 +173,10 @@ private:
             }
             return;
         }
-        std::function<void (int, MemoryInputStream&)> f;
-        { const ScopedLock sl (handlerLock); f = onUnasked; }
-        if (f) f (type, in);
+        // (2026-11-14, review H4) called under the lock: setHandlers ({}, {}) in the plug-in's destructor waits for a
+        // handler that is running, and none starts after it (the lambdas hold the plug-in's raw `this`)
+        const ScopedLock sl (handlerLock);
+        if (onUnasked) onUnasked (type, in);
     }
 
     // the pipe only notices a dead helper after the ping time-out: watch the process itself (every 50 ms)
@@ -206,9 +207,8 @@ private:
             const ScopedLock sl (pendingLock);
             for (auto& [i, p] : pending) p->done.signal();
         }
-        std::function<void()> f;
-        { const ScopedLock sl (handlerLock); f = onLost; }
-        if (f) f();
+        const ScopedLock sl (handlerLock);       // (review H4: see handleMessageFromWorker)
+        if (onLost) onLost();
     }
 
     CriticalSection handlerLock;
@@ -371,7 +371,10 @@ public:
             for (int c = getTotalNumInputChannels(); c < buffer.getNumChannels(); ++c) buffer.clear (c, 0, n);
             return;
         }
-        const int ins = shm->numIn, outs = shm->numOut;
+        // (2026-11-14, review H2) the channel counts come from our side, clamped: the helper writes the shared block, and a
+        // dying one can leave anything there (an out-of-range count crashed the host's audio thread)
+        const int ins  = jlimit (0, jmin (MaxBridge::maxChannels, buffer.getNumChannels()), jmin ((int) shm->numIn, getTotalNumInputChannels()));
+        const int outs = jlimit (0, jmin (MaxBridge::maxChannels, buffer.getNumChannels()), jmin ((int) shm->numOut, getTotalNumOutputChannels()));
 
         // transport for the plugin
         if (auto* ph = getPlayHead())
@@ -411,8 +414,12 @@ public:
 
         // offline render: wait for this block (exact); real time: never wait, take what is there
         if (isNonRealtime())
+        {
             for (int tries = 0; tries < 200 && shm->outAvail() < n && connection.isAlive(); ++tries)
                 channel.waitDone (20);
+            // (2026-11-14, review H3) 4 s without one block: the helper hangs - bypassed from here on (it waited 4 s per block)
+            if (shm->outAvail() < n && connection.isAlive()) markHung ("render block");
+        }
 
         // out. A block that came late (real time) leaves a debt: the late samples are skipped once they arrive, so the
         // delay stays exactly `pipeline` instead of growing by every dropout (reported latency would drift otherwise)
@@ -462,29 +469,42 @@ public:
 
     void getStateInformation (MemoryBlock& dest) override
     {
-        if (auto r = connection.request (MaxBridge::getState, {}, 10000))
+        if (auto r = isRunning() ? connection.request (MaxBridge::getState, {}, 10000) : std::optional<MemoryBlock>())
         {
             MemoryInputStream in (*r, false);
             dest = MaxBridge::readBlob (in);
             lastState = dest;
         }
-        else dest = lastState;          // crashed: keep what we had, so the project doesn't lose the settings
+        else
+        {
+            if (isRunning()) markHung ("get state");
+            dest = lastState;          // crashed / hung: keep what we had, so the project doesn't lose the settings
+        }
     }
     void setStateInformation (const void* data, int size) override
     {
         MemoryBlock b (data, (size_t) size);
         lastState = b;
+        if (! isRunning()) return;
         if (auto r = connection.request (MaxBridge::setState, [&] (MemoryOutputStream& o) { MaxBridge::writeBlob (o, b); }, 10000))
         {
             MemoryInputStream in (*r, false);
             auto n = in.getNumBytesRemaining() >= 4 ? in.readInt() : 0;
             for (int i = 0; i < n && i < params.size() && ! in.isExhausted(); ++i) params[i]->fromBridge (in.readFloat());
         }
+        else if (isRunning()) markHung ("set state");
     }
 
     void showWindow (bool show) { connection.post (show ? MaxBridge::showEditor : MaxBridge::hideEditor); }
     bool isRunning() const { return connection.isAlive() && ! crashed.load(); }
     bool hasCrashed() const { return crashed.load(); }
+    // a helper that stopped answering is treated as crashed: bypassed, its process stopped (any thread)
+    void markHung (const char* where)
+    {
+        if (crashed.exchange (true)) return;
+        BridgeSupport::log ("HUNG " + desc.name + " (" + MaxBridge::formatName (kind) + ") at " + where + " - the bridge stopped answering; the plugin is bypassed");
+        if (connection.slavePid > 0) ::kill (connection.slavePid, SIGKILL);
+    }
     int getDropouts() const { return dropouts.load(); }
     int getPipelineLatency() const { return pipeline; }
     int64_t owed = 0;          // output samples that arrived late and are still to be skipped (audio thread only)
