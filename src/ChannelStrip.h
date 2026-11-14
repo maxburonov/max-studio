@@ -254,6 +254,7 @@ struct ConsoleFaderLook : public LookAndFeel_V4
 // Channel strip: inserts (unlimited, gaps allowed), sends, pan, fader, meter, M/S/R.
 // Used as the narrow side strip, the master strip and in the full-screen mixer.
 class ChannelStrip : public Component,
+                     public TooltipClient,
                      public DragAndDropTarget,
                      private ChangeListener,
                      private te::ValueTreeAllEventListener,
@@ -262,6 +263,17 @@ class ChannelStrip : public Component,
 {
 public:
     enum class Style { side, master, mixer };
+
+    // (2026-11-14, review DS10) what the mixer header used to print, now where it applies: the insert slots
+    String getTooltip() override
+    {
+        const auto pos = getMouseXYRelative();
+        for (auto& sl : slotRects)
+            if (sl.area.contains (pos))
+                return sl.plugin == nullptr ? String ("Click to insert a plugin")
+                                            : String (CharPointer_UTF8 ("Click: open \xc2\xb7 right-click: side-chain and more"));
+        return {};
+    }
 
     ChannelStrip (Project& p, Style s) : project (p), style (s)
     {

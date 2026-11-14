@@ -265,9 +265,10 @@ public:
         auto l = Arranger::list (ed, false);
         if (! l.isValid() || l.getNumChildren() == 0)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
-            g.drawText ("Right-click: add a section (Intro, Verse, Chorus...) from the cycle or at the playhead. Drag a section to move the song part, Option-drag copies it",
-                        getLocalBounds().reduced (8, 0), Justification::centredLeft, true);
+            // (2026-11-14, review DS10) a short, quiet empty-state hint (it goes with the first section); the rest is in
+            // the lane's tooltip
+            g.setColour (c.text3.withAlpha (0.55f)); g.setFont (FontOptions (UI::fs (10.5f)));
+            g.drawText ("Right-click to add a section", getLocalBounds().reduced (8, 0), Justification::centredLeft, true);
             return;
         }
         for (auto s : l)

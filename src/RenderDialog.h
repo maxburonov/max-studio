@@ -140,7 +140,7 @@ namespace RenderView
         {
             // a calm, neutral studio look whatever the theme: charcoal, one accent, monospaced numbers
             const Colour bg (0xff111318), panel (0xff0b0c10), line (0xff262a33), grid (0xff1a1d24), txt (0xffe9edf3),
-                         txt2 (0xff9aa0ae), txt3 (0xff5c6272), acc (0xff5aa8ff), ok (0xff34c76f), warn (0xffff7a1a), clip (0xffe5484d);
+                         txt2 (0xff9aa0ae), txt3 (0xff8a91a3), acc (0xff5aa8ff), ok (0xff34c76f), warn (0xffff7a1a), clip (0xffe5484d);
             g.fillAll (bg);
             const auto mono = Font (FontOptions (Font::getDefaultMonospacedFontName(), UI::fs (15.0f), Font::plain));
             auto r = getLocalBounds().reduced (28, 22).toFloat();

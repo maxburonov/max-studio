@@ -434,9 +434,8 @@ public:
         auto l = Chords::list (edit, false);
         if (! l.isValid() || l.getNumChildren() == 0)
         {
-            g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
-            g.drawText ("Right-click: detect chords from the selected audio, or double-click to type one",
-                        getLocalBounds().reduced (8, 0), Justification::centredLeft);
+            g.setColour (c.text3.withAlpha (0.55f)); g.setFont (FontOptions (UI::fs (10.5f)));     // (review DS10: quiet empty state)
+            g.drawText (String (CharPointer_UTF8 ("Right-click to detect chords \xc2\xb7 double-click to type one")), getLocalBounds().reduced (8, 0), Justification::centredLeft);
             return;
         }
         int i = 0;

@@ -860,7 +860,18 @@ namespace PrefsUI
         {
             addAndMakeVisible (resetB);
             resetB.setButtonText ("Reset colours");
-            resetB.onClick = [] { Settings::get().removeValue ("palette.custom"); Prefs::S().set ("palette.custom", String()); };
+            // (2026-11-14, review DS13) asked first, as "Reset this page" is: it throws away every colour changed here
+            resetB.onClick = []
+            {
+                AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Reset colours?",
+                                              "The 16 track colours go back to the preset's. The colours you changed here are lost.",
+                                              "Reset", "Cancel", nullptr,
+                                              ModalCallbackFunction::create ([] (int r)
+                                              {
+                                                  if (r != 1) return;
+                                                  Settings::get().removeValue ("palette.custom"); Prefs::S().set ("palette.custom", String());
+                                              }));
+            };
             Prefs::S().addChangeListener (this);
         }
         ~PaletteEditor() override { Prefs::S().removeChangeListener (this); }

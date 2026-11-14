@@ -226,6 +226,15 @@ public:
     // What does not fit goes, in this order, into the "..." menu: the track chip, latency, undo / redo, automate +
     // keep on top, the favourite star, A->B copy; then the side-chain chip and the mix knob get compact, then the
     // preset arrows go and the preset name gets narrower.
+    // the editors of our own plug-ins that draw a power switch (power) / an undo-redo pair (! power) of their own
+    static bool editorDrawsOwn (te::Plugin& p, bool power)
+    {
+        static const StringArray withPower { "MaxChannelEQ", "MaxAType", "MaxBreath", "MaxCompressor", "MaxGBus", "MaxGlow", "MaxVirtualMixRack",
+                                             "MaxRemixFX", "MaxSampler", "MaxTape", "MaxVoice" };
+        static const StringArray withUndo  { "MaxChannelEQ", "MaxAType", "MaxBreath", "MaxCompressor", "MaxGBus", "MaxGlow", "MaxVirtualMixRack",
+                                             "MaxRemixFX", "MaxSampler", "MaxTape" };
+        return (power ? withPower : withUndo).contains (p.getPluginType());
+    }
     struct Fit { bool track = true, lat = true, undo = true, autoPin = true, star = true, copy = true, scFull = true, mixFull = true, arrows = true; int level = 0; };
     Fit fit;
     static constexpr int fitLevels = 10;
@@ -300,7 +309,8 @@ public:
         if (scB.isVisible())  chip (scB, fit.scFull ? chipW (scB.label, "\xe2\x87\xa2 SC", 96, 180) : scCompactW);
 
         // left: power | track | presets | A B copy | undo redo
-        power.setBounds (h.removeFromLeft (34)); h.removeFromLeft (gap);
+        power.setVisible (! editorDrawsOwn (plugin, true));
+        if (power.isVisible()) { power.setBounds (h.removeFromLeft (34)); h.removeFromLeft (gap); }
         trackB.setVisible (fit.track && plugin.getOwnerTrack() != nullptr);
         if (trackB.isVisible()) { trackB.setBounds (group (h.removeFromLeft (trackChipW())).expanded (4, 4).reduced (1)); h.removeFromLeft (gap); }
         prevB.setVisible (hasPresets && fit.arrows); nextB.setVisible (hasPresets && fit.arrows);
@@ -318,8 +328,11 @@ public:
             if (fit.copy) { ab.removeFromLeft (2); copyB.setBounds (ab); }
             h.removeFromLeft (gap);
         }
-        undoB.setVisible (fit.undo); redoB.setVisible (fit.undo);
-        if (fit.undo)
+        // (2026-11-14, review DS2) our own editors draw their power / undo themselves: the header ones go (two power
+        // buttons and two undo pairs side by side read as different things)
+        const bool ownUndo = editorDrawsOwn (plugin, false);
+        undoB.setVisible (fit.undo && ! ownUndo); redoB.setVisible (fit.undo && ! ownUndo);
+        if (fit.undo && ! ownUndo)
         {
             auto gr = group (h.removeFromLeft (2 * bw + 2 + 8));
             undoB.setBounds (gr.removeFromLeft (bw)); gr.removeFromLeft (2); redoB.setBounds (gr.removeFromLeft (bw));

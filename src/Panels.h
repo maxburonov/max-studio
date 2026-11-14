@@ -159,8 +159,7 @@ public:
         g.setColour (P().bg1); g.fillRect (top);
         g.setColour (P().text); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
         g.drawText ("Mixer", top.reduced (14, 0), Justification::centredLeft);
-        g.setColour (P().text3); g.setFont (FontOptions (UI::fs (11.0f)));
-        g.drawText (String (juce::CharPointer_UTF8 ("F3 to close \xc2\xb7 click empty slot to insert \xc2\xb7 right-click plugin for side-chain")), top.reduced (14, 0), Justification::centredRight);
+        // (2026-11-14, review DS10) the shortcuts went into the tooltips (F3: View menu; slots: their own tooltips)
     }
 
     void resized() override

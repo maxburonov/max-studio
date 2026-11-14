@@ -94,7 +94,7 @@ struct MissingVst3Scan : public Component, private Timer
         String msg = "Added " + String (added) + " plugin(s).";
         if (! failed.isEmpty())
             msg << "\n\nNothing found in:\n" << failed.joinIntoString ("\n").substring (0, 1500)
-                << "\n\nIf these are Waves plugins, open Waves Central and make sure the licences are activated, then try again.";
+                << "\n\nIf these are shell plug-ins (one file that holds many, as some makers ship them), open that maker's licence manager, make sure the licences are activated, then try again.";
         AlertWindow::showMessageBoxAsync (added > 0 ? MessageBoxIconType::InfoIcon : MessageBoxIconType::WarningIcon, "VST3 scan", msg);
         if (auto* w = findParentComponentOfClass<DialogWindow>()) w->exitModalState (0);
     }
@@ -836,7 +836,7 @@ private:
         m.addItem ("Scan for new or changed plugins", [this] { showPluginScanner(); });
         m.addItem ("Clear list and rescan everything", [&pm, this] { pm.knownPluginList.clear(); pm.knownPluginList.clearBlacklistedFiles(); showPluginScanner(); });
         m.addSeparator();
-        m.addItem ("Find missing VST3 plugins (Waves shells etc.)", [this] { MissingVst3Scan::start (project.engine); close(); });
+        m.addItem ("Find missing VST3 plugins (shell plug-ins etc.)", [this] { MissingVst3Scan::start (project.engine); close(); });
         m.showMenuAsync (PopupMenu::Options().withTargetComponent (&manage));
     }
 
