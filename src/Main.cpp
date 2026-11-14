@@ -49,6 +49,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "PerformanceView.h"
 #include "TrackManager.h"
 #include "BigClock.h"
+#include "UnusedAudio.h"
 #include "BatchFades.h"
 #include "AudioQuantize.h"
 
@@ -4801,6 +4802,90 @@ public:
     //==============================================================================
     // File > Collect Media: every audio file used from outside the project folder is copied into <project>/Audio
     // and the clips point to the copy (Undo points them back; the copies stay). -1 = the project is not saved yet.
+    // File > Clean Unused Audio...: the project folder's audio that nothing refers to, listed first, then moved to the
+    // Trash (see UnusedAudio.h for what counts as used)
+    void cleanUnusedAudio()
+    {
+        if (! project.hasFile()) { setStatus ("Save the project first, then clean its unused audio"); return; }
+        const auto folder = project.getFile().getParentDirectory();
+        String refs;
+        UnusedAudio::collectStrings (project.getEdit().state, refs);
+        Array<File> also { project.recoveryFile() };
+        auto result = std::make_shared<UnusedAudio::Result>();
+        Component::SafePointer<MainComponent> safe (this);
+        runInBackground ("Looking for unused audio", [folder, refs, also, result] { *result = UnusedAudio::scan (folder, refs, also); },
+                         [this, folder, result]
+        {
+            auto& r = *result;
+            if (r.unused.isEmpty())
+            {
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Clean Unused Audio",
+                    "Every audio file in the project folder is used (" + String (r.used) + " files"
+                    + (r.keptRecent > 0 ? ", " + String (r.keptRecent) + " changed today are kept" : String()) + ").");
+                return;
+            }
+            String list;
+            for (int i = 0; i < jmin (40, r.unused.size()); ++i)
+                list << r.unused[i].getRelativePathFrom (folder) << "   " << File::descriptionOfSizeInBytes (r.unused[i].getSize()) << "\n";
+            if (r.unused.size() > 40) list << "... and " << (r.unused.size() - 40) << " more\n";
+            auto* aw = new AlertWindow ("Clean Unused Audio",
+                String (r.unused.size()) + " audio files (" + File::descriptionOfSizeInBytes (r.unusedBytes) + ") are used by no project file in this folder "
+                "(this project, its versions, its backups, the recovery copy). They go to the Trash - nothing is deleted - and a list of them "
+                "is written next to the project.\n\nKept: " + String (r.used) + " used files"
+                + (r.keptRecent > 0 ? ", " + String (r.keptRecent) + " changed in the last 24 hours" : String()) + ".\n"
+                "A sample loaded into another maker's sampler from this folder cannot be seen here: check the list.",
+                MessageBoxIconType::QuestionIcon);
+            aw->addTextBlock (list);
+            aw->addButton ("Move to Trash", 1);
+            aw->addButton ("Cancel", 0, KeyPress (KeyPress::escapeKey));
+            auto files = r.unused;
+            aw->enterModalState (true, ModalCallbackFunction::create ([this, folder, files] (int res)
+            {
+                if (res != 1) return;
+                StringArray failed;
+                const int n = UnusedAudio::moveToTrash (folder, files, failed);
+                setStatus (String (n) + " unused audio files moved to the Trash" + (failed.isEmpty() ? String() : " - could not move: " + failed.joinIntoString (", ")));
+            }), true);
+        });
+        (void) safe;
+    }
+
+    // (2026-11-14, review D11) after a crash: takes recorded after the last saved / recovery copy are on disk but not in
+    // the project - offered back on new tracks (their place in the song was not saved: they start at the beginning)
+    void offerOrphanedRecordings (Time since)
+    {
+        Component::SafePointer<MainComponent> safe (this);
+        Timer::callAfterDelay (1200, [safe, since]
+        {
+            if (safe == nullptr) return;
+            auto files = safe->project.orphanedRecordings (since);
+            if (files.isEmpty()) return;
+            String names;
+            for (int i = 0; i < jmin (12, files.size()); ++i) names << files[i].getFileName() << "\n";
+            if (files.size() > 12) names << "... and " << (files.size() - 12) << " more\n";
+            AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Recordings found",
+                String (files.size()) + " audio file" + (files.size() > 1 ? "s were" : " was") + " recorded after the last saved copy and "
+                + (files.size() > 1 ? "are" : "is") + " not in the project:\n\n" + names
+                + "\nAdd them on new tracks? (Their place in the song was not saved: they start at the beginning - move them where they belong.)",
+                "Add on new tracks", "Not now", nullptr,
+                ModalCallbackFunction::create ([safe, files] (int r)
+                {
+                    if (r != 1 || safe == nullptr) return;
+                    auto& e = safe->project.getEdit();
+                    e.getUndoManager().beginNewTransaction ("Recovered recordings");
+                    for (auto& f : files)
+                    {
+                        auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                        if (t == nullptr) continue;
+                        t->setName (f.getFileNameWithoutExtension());
+                        te::AudioFile af (e.engine, f);
+                        t->insertWaveClip (f.getFileNameWithoutExtension(), f, { { te::TimePosition(), te::TimeDuration::fromSeconds (af.getLength()) }, {} }, false);
+                    }
+                    safe->setStatus (String (files.size()) + " recovered recording(s) added on new tracks");
+                }));
+        });
+    }
+
     int collectMedia()
     {
         auto pf = project.getFile();
@@ -12225,6 +12310,7 @@ public:
                 m.addSubMenu ("Open Recent", recent);
                 m.addSeparator();
                 add (Cmd::save); add (Cmd::saveAs); add (Cmd::saveNewVersion); add (Cmd::saveTemplate); add (Cmd::exportMidi); add (Cmd::collectMedia);
+                m.addItem (String (juce::CharPointer_UTF8 ("Clean Unused Audio\xe2\x80\xa6")), project.hasFile(), false, [this] { cleanUnusedAudio(); });
                 {
                     // the versions saved with Save New Version (name-v02, -v03...), newest first
                     PopupMenu vers;
@@ -13136,8 +13222,10 @@ public:
                 const File f = r == 1 ? project->bestRecoverySource (recent)
                                       : (! recent.isEmpty() && File (recent[0]).existsAsFile() ? File (recent[0]) : project->bestRecoverySource (recent));
                 const bool isRecovery = f == project->recoveryFile();
+                const auto since = f.getLastModificationTime();
                 if (r == 1 || r == 2) { if (isRecovery) project->openRecovery(); else project->openProject (f); }
                 if (r == 3) project->openProjectSafe (f, isRecovery ? project->recoveryProject() : f);
+                if (r >= 1 && r <= 3 && window != nullptr) window->main->offerOrphanedRecordings (since);
             });
         };
         a.audioSettings = [mc] { Settings::get().setValue ("prefsWin.section", "Audio & Performance"); mc->commands.invokeDirectly (Cmd::settings, true); };
@@ -13278,8 +13366,10 @@ public:
                     {
                         // (the recovery copy is opened against its own project, and saves go back to that project)
                         const bool isRecovery = f == project->recoveryFile();
+                        const auto since = f.getLastModificationTime();
                         if (r == 1) { if (isRecovery) project->openRecovery(); else project->openProject (f); }
                         if (r == 2) project->openProjectSafe (f, isRecovery ? project->recoveryProject() : f);
+                        if ((r == 1 || r == 2) && window != nullptr) window->main->offerOrphanedRecordings (since);
                     }));
         }
 

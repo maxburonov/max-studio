@@ -1,4 +1,5 @@
 #pragma once
+#include <set>
 #if defined (__APPLE__)
  #include <sys/xattr.h>
 #endif
@@ -252,6 +253,20 @@ public:
         if (beginWait) beginWait ("Opening " + f.getFileNameWithoutExtension(), "Reading the project, loading its plugins and audio");
         struct End { std::function<void()>& f; ~End() { if (f) f(); } } end { endWait };
         if (! f.existsAsFile()) return false;
+        // (2026-11-14, review D12) a copy from a Backups folder (File > Open, Finder): opened against the project it was
+        // made from - its audio resolves from there and Cmd+S saves the project, not into Backups (where pruning would
+        // delete it later)
+        if (f.getParentDirectory().getFileName() == "Backups")
+        {
+            waitForWrites();
+            const auto base = baseFileOf (te::loadEditFromFile (engine, f, storedID (f)));
+            if (base != File() && base.getParentDirectory().isDirectory())
+            {
+                if (! restoreBackup (f, base)) return false;
+                addRecent (base);
+                return true;
+            }
+        }
 
         StartupLog::stage ("open " + f.getFileName() + ": reading + plugins");
         auto newEdit = loadLive (f);
@@ -390,9 +405,9 @@ public:
     }
 
     // opens a backup but keeps the project's own file name, so ⌘S saves over the project (not into Backups)
-    bool restoreBackup (const File& backup)
+    bool restoreBackup (const File& backup, File original = {})
     {
-        auto original = file;
+        if (original == File()) original = file;
         waitForWrites();
         auto state = te::loadEditFromFile (engine, backup, storedID (backup));
         // its audio paths are relative to the project it was made from (not to the Backups folder it sits in)
@@ -425,10 +440,15 @@ public:
         ++writesPending;
         auto alive = aliveFlag;
         const auto recoveryAfterSave = recoveryFile();
-        writer.addJob ([copy, f, alsoTo, done, alive, preview, markAsSaved, recoveryAfterSave, this]
+        // (2026-11-14, review D7) a save keeps the file it replaces as Backups/<title>_previous.maxs: a bad state that
+        // was saved can be undone by one step (only the user's saves of the project itself, not backups / copies)
+        const File previous = markAsSaved && f == file && f.existsAsFile() ? backupDirForProject().getChildFile (getTitle() + "_previous.maxs") : File();
+        if (markAsSaved) savedSinceBackup = true;
+        writer.addJob ([copy, f, alsoTo, done, alive, preview, markAsSaved, recoveryAfterSave, previous, this]
         {
             bool ok = false;
             auto tree = copy;
+            if (previous != File()) f.copyFileTo (previous);
             putPreview (tree, preview);
             if (auto xml = tree.createXml()) { ok = xml->writeTo (f); if (alsoTo != File()) xml->writeTo (alsoTo); }
             if (markAsSaved) lastSaveFailed = ! ok;      // (2026-11-14: a quit keeps the lock + recovery copy if so)
@@ -760,6 +780,32 @@ public:
     }
     bool crashedLastTime() const        { return previousSessionCrashed; }
 
+    // (2026-11-14, review D11) after a crash: audio files written in the project folder (or the unsaved project's
+    // recording folder) after `since` that the open project does not use - takes recorded after the last copy
+    Array<File> orphanedRecordings (Time since) const
+    {
+        Array<File> out;
+        if (edit == nullptr) return out;
+        String refs;
+        std::function<void (const ValueTree&)> walk = [&] (const ValueTree& v)
+        {
+            for (int i = 0; i < v.getNumProperties(); ++i) if (v[v.getPropertyName (i)].isString()) refs << v[v.getPropertyName (i)].toString().toLowerCase() << "\n";
+            for (const auto& c : v) walk (c);
+        };
+        walk (edit->state);
+        Array<File> dirs;
+        if (hasFile()) dirs.add (file.getParentDirectory());
+        dirs.add (engine.getTemporaryFileManager().getTempDirectory());
+        static const StringArray exts { ".wav", ".aif", ".aiff", ".flac", ".caf", ".w64" };
+        for (auto& d : dirs)
+            for (auto& f : d.findChildFiles (File::findFiles, true))
+                if (exts.contains (f.getFileExtension().toLowerCase()) && f.getLastModificationTime() > since - RelativeTime::seconds (5.0)
+                     && f.getSize() > 4096 && ! refs.contains (f.getFileName().toLowerCase())
+                     && ! f.getFullPathName().contains ("/Bounced") && ! f.getFullPathName().contains ("/_to_delete"))
+                    out.add (f);
+        return out;
+    }
+
     //==============================================================================
     // Audio / MIDI devices: everything plug-and-play
     void enableAllMidiInputs()
@@ -812,6 +858,7 @@ private:
     std::unique_ptr<PatternModel> patterns;
     File file;
     Time lastBackup = Time::getCurrentTime();
+    bool savedSinceBackup = false;
     File lockFile { Settings::appDataDir().getChildFile ("session.lock") };
     bool previousSessionCrashed = Settings::appDataDir().getChildFile ("session.lock").existsAsFile();
 
@@ -1276,8 +1323,20 @@ private:
                                               return ! n.startsWith (prefix) || ! isStamp (n.substring (prefix.length())); });
         std::sort (files.begin(), files.end(), [] (const File& a, const File& b)
                    { return a.getLastModificationTime() > b.getLastModificationTime(); });
-        for (int i = keep; i < files.size(); ++i)
-            files.getReference (i).deleteFile();
+        // (2026-11-14, review D7) tiered: the newest `keep`, then one an hour for the last day, one a day for 30 days
+        // (50 copies 5 minutes apart were only about 4 hours of history)
+        const auto now = Time::getCurrentTime();
+        std::set<int64> hours, days;
+        for (int i = 0; i < files.size(); ++i)
+        {
+            if (i < keep) continue;
+            const auto t = files.getReference (i).getLastModificationTime();
+            const auto age = now - t;
+            bool kept = false;
+            if (age < RelativeTime::days (1.0))       kept = hours.insert (t.toMilliseconds() / 3600000).second;
+            else if (age < RelativeTime::days (30.0)) kept = days.insert (t.toMilliseconds() / 86400000).second;
+            if (! kept) files.getReference (i).deleteFile();
+        }
     }
 
     void timerCallback() override
@@ -1294,8 +1353,12 @@ private:
         {
             if (busy && Time::getCurrentTime() - lastRecovery < RelativeTime::minutes (3)) return;
             lastBackup = Time::getCurrentTime();
-            if (edit->hasChangedSinceSaved())
+            // (review D7) also when the project was saved since the last backup: who saves often got no backups at all
+            if (edit->hasChangedSinceSaved() || savedSinceBackup)
+            {
+                savedSinceBackup = false;
                 backupNow();
+            }
         }
         else
         {
