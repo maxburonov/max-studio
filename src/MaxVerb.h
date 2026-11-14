@@ -192,6 +192,7 @@ namespace MaxVerb
             for (auto& l : loss) l.clear();
             for (auto& b : cutL) b.clear(); for (auto& b : cutR) b.clear();
             duckEnv = 0; erLp = {}; erLpR = {}; phase = 0;
+            preNow = (float) preSamples;
             for (auto* b : { &mudL, &mudR, &lowL, &lowR, &essL, &essR }) b->clear();
             envAll = envHi = 0; essGain = 1.0f;
             octave.clear(); shHp.clear(); shLp.clear(); shimmerFb = 0; gateEnv = 1.0f; gateFree = 0;
@@ -236,7 +237,16 @@ namespace MaxVerb
                 duckEnv += (lvl - duckEnv) * (lvl > duckEnv ? duckA : duckR);
                 // pre-delay
                 pre.push (0.5f * (inL + inR) * (s.freeze ? 0.0f : 1.0f));
-                float x = pre.readInt (preSamples);
+                // (2026-11-14, review AE8) a pre-delay change glides over ~20 ms (read between samples while it
+                // moves) instead of jumping whole samples once per block (a click / zipper when automated)
+                float x;
+                if (preNow != (float) preSamples)
+                {
+                    preNow += ((float) preSamples - preNow) * preGlide;
+                    if (std::abs (preNow - (float) preSamples) < 0.01f) preNow = (float) preSamples;
+                    x = pre.read (jmax (0.0f, preNow));
+                }
+                else x = pre.readInt (preSamples);
                 // echo (before the space), ping-pong when bouncing
                 float exL = 0, exR = 0;
                 if (echoOn)
@@ -352,6 +362,7 @@ namespace MaxVerb
         OctaveUp octave; Biquad shHp, shLp; float shimmerFb = 0, gateEnv = 1.0f; double gateFree = 0; int gateStepNow = 0;
         float len[numLines] {}, inGain[numLines] {}, outL[numLines] {}, outR[numLines] {}, modMul[numLines] {};
         int apLen[4] {}, tapPos[numTaps] {}, preSamples = 0;
+        float preNow = -1.0f, preGlide = 0.001f;
         float tapGain[numTaps] {};
         float duckEnv = 0, duckGainDb = 0, tailRms = 0, phase = 0;
         std::vector<float> wetL, wetR;
@@ -416,7 +427,9 @@ namespace MaxVerb
                 cutL[0].pass (cur.lowCut, sr, true); cutR[0].pass (cur.lowCut, sr, true);
                 cutL[1].pass (hc, sr, false);        cutR[1].pass (hc, sr, false);
             }
-            preSamples = jlimit (0, pre.mask - 2, (int) (cur.predelayMs * 0.001f * sr));
+            preSamples = jlimit (0, pre.mask - 4, (int) (cur.predelayMs * 0.001f * sr));
+            preGlide = 1.0f - std::exp (-1.0f / (0.02f * (float) sr));
+            if (preNow < 0.0f) preNow = (float) preSamples;        // the first block: no glide from zero
         }
     };
 }

@@ -101,6 +101,8 @@ private:
     std::atomic<bool> rtPolarity { false }, rtApplyToMidi { false };
     void syncRealtimeCopies();
     float lastWidth = 1.0f;                    // audio thread: the width used at the end of the last block
+    float lastFoldPan = 0.0f, dualGains[4] {};   // audio thread: the last block's stereo-pan fold and dual-pan gains
+    bool dualGainsValid = false;
 
 public:
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;

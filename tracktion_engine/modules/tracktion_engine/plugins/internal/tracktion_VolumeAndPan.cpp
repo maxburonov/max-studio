@@ -348,12 +348,20 @@ void VolumeAndPanPlugin::applyToBuffer (const PluginRenderContext& fc)
                     const float unity = decibelsToVolumeFaderPosition (0.0f);
                     getGainsFromVolumeFaderPositionAndPan (unity, p, getPanLaw(), aL, aR);
                     getGainsFromVolumeFaderPositionAndPan (unity, juce::jlimit (-1.0f, 1.0f, rtPanRight.load()), getPanLaw(), bL, bR);
+                    // (2026-11-14, review AE8) the four gains ramp from the last block's (no zipper on pan moves)
+                    const float now[4] = { aL, aR, bL, bR };
+                    if (! dualGainsValid) { for (int k = 0; k < 4; ++k) dualGains[k] = now[k]; dualGainsValid = true; }
+                    const float inv = fc.bufferNumSamples > 0 ? 1.0f / (float) fc.bufferNumSamples : 0.0f;
                     for (int i = 0; i < fc.bufferNumSamples; ++i)
                     {
+                        const float t = (float) (i + 1) * inv;
+                        const float gaL = dualGains[0] + (aL - dualGains[0]) * t, gaR = dualGains[1] + (aR - dualGains[1]) * t;
+                        const float gbL = dualGains[2] + (bL - dualGains[2]) * t, gbR = dualGains[3] + (bR - dualGains[3]) * t;
                         const float x = l[i], y = r[i];
-                        l[i] = x * aL + y * bL;
-                        r[i] = x * aR + y * bR;
+                        l[i] = x * gaL + y * gbL;
+                        r[i] = x * gaR + y * gbR;
                     }
+                    for (int k = 0; k < 4; ++k) dualGains[k] = now[k];
                     auto g0 = smoothedGain;
                     smoothedGain.applyGain (l, fc.bufferNumSamples);
                     smoothedGain = g0;
@@ -362,13 +370,19 @@ void VolumeAndPanPlugin::applyToBuffer (const PluginRenderContext& fc)
                         fc.bufferForMidiMessages->multiplyVelocities (volumeFaderPositionToGain (getSliderPos()));
                     return;
                 }
-                if (mode == 1 && std::abs (p) > 1.0e-4f)
+                const float p0 = lastFoldPan;
+                lastFoldPan = mode == 1 ? p : 0.0f;
+                if (mode == 1 && (std::abs (p) > 1.0e-4f || std::abs (p0) > 1.0e-4f))
                 {
                     // the far side is folded into the near one: near = (near + |p| far) / (1 + |p|); the pan-law
-                    // gains below then turn the far side down
-                    const float a = std::abs (p), k = 1.0f / (1.0f + a);
-                    if (p > 0.0f) for (int i = 0; i < fc.bufferNumSamples; ++i) r[i] = (r[i] + a * l[i]) * k;
-                    else          for (int i = 0; i < fc.bufferNumSamples; ++i) l[i] = (l[i] + a * r[i]) * k;
+                    // gains below then turn the far side down. (2026-11-14, review AE8) the amount ramps over the block
+                    const float inv = fc.bufferNumSamples > 0 ? 1.0f / (float) fc.bufferNumSamples : 0.0f;
+                    for (int i = 0; i < fc.bufferNumSamples; ++i)
+                    {
+                        const float pi = p0 + (p - p0) * (float) (i + 1) * inv, a = std::abs (pi), k = 1.0f / (1.0f + a);
+                        if (pi > 0.0f) r[i] = (r[i] + a * l[i]) * k;
+                        else           l[i] = (l[i] + a * r[i]) * k;
+                    }
                 }
             }
 
