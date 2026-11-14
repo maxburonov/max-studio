@@ -609,6 +609,6 @@ private:
         // keep the data flowing even if the master strip is hidden
         LoudnessMeter::get().update();
         SpectrumAnalyzer::get().update();
-        repaint();
+        if (isShowing()) repaint();       // (review DS4: not while minimised / behind another space)
     }
 };

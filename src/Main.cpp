@@ -4027,7 +4027,7 @@ public:
                             }
                             Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
                         }
-                if (shot.contains ("mvwin"))
+                if (shot.contains ("mverbwin"))     // (review DS15: "mvwin" opened Max Voice AND Max Verb)
                     if (auto at = project.selectedAudioTrack())
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxVerbPlugin::xmlTypeName, {}))
                         {
@@ -5663,10 +5663,20 @@ public:
                  << String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) << String (1000.0 * d->getCurrentBufferSizeSamples() / jmax (1.0, d->getCurrentSampleRate()), 1) << " ms";
         else left << "No audio device";
         left << "     Plugins " << project.engine.getPluginManager().knownPluginList.getNumTypes();
+        // (review DS1) no output device: said in red, it is not a detail
+        if (dm.getCurrentAudioDevice() == nullptr) g.setColour (UI::vivid (P().red));
         g.drawText (left, sb.reduced (14, 0), Justification::centredLeft);
-        String right;
-        right << statusMessage << "     " << (dm.getCurrentAudioDevice() ? String (juce::CharPointer_UTF8 ("CoreAudio \xc2\xb7 ")) + dm.getCurrentAudioDevice()->getName() : String());
-        g.drawText (right, sb.reduced (14, 0), Justification::centredRight);
+        g.setColour (P().text3);
+        const String device = dm.getCurrentAudioDevice() ? String (juce::CharPointer_UTF8 ("CoreAudio \xc2\xb7 ")) + dm.getCurrentAudioDevice()->getName() : String();
+        auto rr = sb.reduced (14, 0);
+        g.drawText (device, rr, Justification::centredRight);
+        rr.removeFromRight (GlyphArrangement::getStringWidthInt (g.getCurrentFont(), device) + 24);
+        if (statusMessage.isNotEmpty())
+        {
+            g.setColour (statusIsError ? UI::vivid (P().red) : P().text3);
+            if (statusIsError) g.setFont (FontOptions (UI::fs (11.0f), Font::bold));
+            g.drawText (statusMessage, rr, Justification::centredRight, true);
+        }
     }
 
     void resized() override
@@ -10825,7 +10835,29 @@ public:
         m.showMenuAsync ({});
     }
 
-    void setStatus (const String& s) { statusMessage = s; repaint(); Timer::callAfterDelay (4000, [this, s] { if (statusMessage == s) { statusMessage = {}; repaint(); } }); }
+    // (2026-11-14, review DS1) a failure is not a routine note: it is drawn in red and stays (12 s, or until the status
+    // bar is clicked) instead of fading in grey after 4 s; only the status bar is repainted (not the whole window)
+    static bool looksLikeFailure (const String& s)
+    {
+        for (auto w : { "could not", "couldn't", "can't", "cannot", "failed", "fail:", "error", "missing", "not found", "no audio device" })
+            if (s.containsIgnoreCase (w)) return true;
+        return false;
+    }
+    void setStatus (const String& s)
+    {
+        statusMessage = s; statusIsError = looksLikeFailure (s);
+        repaint (getLocalBounds().removeFromBottom (statusH));
+        Timer::callAfterDelay (statusIsError ? 12000 : 4000, [this, s]
+        {
+            if (statusMessage == s) { statusMessage = {}; statusIsError = false; repaint (getLocalBounds().removeFromBottom (statusH)); }
+        });
+    }
+    bool statusIsError = false;
+    void mouseDown (const MouseEvent& e) override
+    {
+        // a click on the status bar puts a failure message away
+        if (statusIsError && e.y >= getHeight() - statusH) { statusMessage = {}; statusIsError = false; repaint (getLocalBounds().removeFromBottom (statusH)); }
+    }
 
     //==============================================================================
     // File actions
