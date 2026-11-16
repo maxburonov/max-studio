@@ -63,3 +63,20 @@ identical to the input in every setting (as in run 1) — use `sweep_-18` and la
   Detune (≈ −28 dB), Smooth Low / High (−29 … −76 dB), De-ess (−55 … −28 dB; +0.3 dB level at 100).
 - **Saturation Tone** is a tilt: −100 → +0.8 dB at 125 Hz, −3.0 dB at 12 kHz; +100 → −1.0 / +2.7 dB; +50 → about half.
   **Saturation Type** (Tube = default): Console / Pentode / Tape −25 / −28 / −22 dB, small tone changes (≤ 0.7 dB).
+
+## Compress module — solved (2026-11-16 23:xx, `stat.py`, `cfit4.py`)
+The static curves through each voice's learnt chain (`signals/levels.wav`, 1 kHz) end on a ceiling that moves against the
+learnt Input trim: Vocal 1 (trim −3.2) −11.2 dBFS, Vocal 6 (trim +2.6) −17.0 dBFS — 5.8 dB apart, the trims 5.8 dB apart.
+So the trim drives the compressor and is taken back after it. Model: in + trim → CompModel → out − trim
+(`voicelearn::compress (trim)`), fitted on Vocal 1 / 2 / 6 together:
+
+| voice (Input trim) | ours | doing nothing |
+|---|---|---|
+| Vocal 1 (−3.2) | **−22.6 dB** | −12.6 |
+| Vocal 2 (−2.9) | **−23.1 dB** | −11.6 |
+| Vocal 6 (+2.6) | **−22.2 dB** (was −3.1 without the trim) | −5.6 |
+| Vocal 11 (−3.5), not fitted | **−17.4 dB** | −10.8 |
+EQ module on Vocal 11 (not fitted): −22.4 dB (doing nothing +1.2). Tests: 3 cases, 13 checks.
+Width: in the 4b renders the side is mostly delay / reverb; the Width-alone render (4a) shows a copy ≈ 33 ms late,
+−33 dB, high-passed at ~250 Hz, detuned (correlation 0.13) — a time-varying effect: a null test can only show its level
+and spectrum, not cancel it.

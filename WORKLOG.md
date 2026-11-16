@@ -1960,3 +1960,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   learnt that is not a visible parameter - next from the 4a signals/ renders. Run 4b map (effect.py): Delay Mix, Reverb Mix,
   Delay Time and Smooth Depth change nothing (bit-identical; mixes follow Intensity); Saturation Tone = a tilt (+-3 dB at
   12 kHz); the rest small (FX at -19 dB by default). docs/maxvoice/lab4.md.
+- 2026-11-16 22:44 user "boshla": compressor solved - the learnt Input trim drives it and is taken back after it (static
+  ceilings -11.2 / -17.0 dBFS move against trims -3.2 / +2.6). voicelearn::compress(trim): null -22.6 / -23.1 / -22.2 dB on
+  Vocal 1 / 2 / 6 (6 was -3.1), Vocal 11 not fitted -17.4 (nothing -10.8); EQ on Vocal 11 -22.4. Tests 3 cases 13 checks,
+  maxdsp 94 cases pass. Width: time-varying doubler (~33 ms, -33 dB, HP ~250 Hz) - level / spectrum only.

@@ -45,3 +45,23 @@ TEST_CASE ("voicelearn: loudness and the learnt values", "[voicelearn]")
     CHECK (voicelearn::lowCutHz (174.0) == Catch::Approx (136.6).margin (0.1));
     CHECK (voicelearn::lowCutHz (300.0) == 140.0);
 }
+
+TEST_CASE ("voicelearn: the Compress module is driven by the learnt trim and gives it back", "[voicelearn]")
+{
+    // a steady 1 kHz tone at -24 dBFS (under the threshold, makeup only) and at -6 dBFS (compressed)
+    auto out = [] (double trim, double inDb)
+    {
+        CompModel c; c.prepare (48000.0); c.set (voicelearn::compress (trim)); c.reset();
+        std::vector<float> x (48000);
+        const double a = std::pow (10.0, inDb / 20.0);
+        for (int i = 0; i < 48000; ++i) x[(size_t) i] = (float) (a * std::sin (2.0 * 3.14159265358979 * 1000.0 * i / 48000.0));
+        float* ch[1] = { x.data() };
+        c.process (ch, 1, 48000);
+        double s = 0; for (int i = 24000; i < 48000; ++i) s += x[(size_t) i] * (double) x[(size_t) i];
+        return 10.0 * std::log10 (s / 24000.0 * 2.0);
+    };
+    // quiet: the trim is taken back, the level does not move
+    CHECK (out (6.0, -40.0) == Catch::Approx (out (0.0, -40.0)).margin (0.3));
+    // loud: the same input is compressed harder when the voice was turned up (Vocal 6: +2.6 dB, a lower ceiling)
+    CHECK (out (6.0, -6.0) < out (0.0, -6.0) - 3.0);
+}

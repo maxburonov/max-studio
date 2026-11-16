@@ -46,6 +46,19 @@ namespace maxdsp
             for (double m : ms) if (lk (m) > -70.0 && lk (m) > rel) { sum += m; ++cnt; }
             return cnt > 0 ? lk (sum / cnt) : -100.0;
         }
+
+        CompModel::Params compress (double trimDb)
+        {
+            // order: inputDb thr ratio knee atk rel slowA slowR progRel rmsMs scHz h2 h3 colourGr lowSh highSh makeup
+            static const double v[17] = { 0.0001, -18.4029, 16.8377, 12.44, 1.5901, 49.7967, 0.0006, 0.0011, 0.0033, 8.6758,
+                                          0.0011, 0.0004, 0.0004, 3.8762, 0.6016, -0.0084, 5.2882 };
+            CompModel::Params p;
+            p.inputDb = v[0] + trimDb; p.thresholdDb = v[1]; p.ratio = v[2]; p.kneeDb = v[3]; p.attackMs = v[4]; p.releaseMs = v[5];
+            p.slowAttackMs = v[6]; p.slowReleaseMs = v[7]; p.programRelease = v[8]; p.rmsMs = v[9]; p.scHz = v[10];
+            p.h2 = v[11]; p.h3 = v[12]; p.colourGrDb = v[13]; p.lowShelfDb = v[14]; p.highShelfDb = v[15]; p.makeupDb = v[16];
+            p.outputDb = -trimDb;
+            return p;
+        }
     }
 
     void VoiceEq::prepare (double sampleRate) { sr = sampleRate; design(); reset(); }

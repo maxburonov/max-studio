@@ -9,9 +9,15 @@
 //   low cut     = 8th order (two 4th-order Butterworth high-passes) at 0.9515 x the low-cut value
 //   bell        = -2.8 dB, Q = 1.213 x the set Q (3.0 -> 3.64) at the learnt frequency
 //   null under the reference's EQ-alone render: -35.4 / -34.5 / -27.1 dB (do nothing +2.6 / +4.0 / +2.1 dB)
+// Compress module (run 4: Compress alone vs all off, Vocal 1 / 2 / 6 fitted together, Vocal 11 left out to test):
+//   the learnt Input trim drives the compressor and is taken back after it (in + trim -> CompModel -> out - trim), so a
+//   voice that was turned up is compressed harder at the same level - without it one model gave -22 dB on Vocal 1 and
+//   -3 dB on Vocal 6. With it: -22.6 / -23.1 / -22.2 dB, Vocal 11 (not fitted) -17.4 dB (doing nothing -12.6 / -11.6 /
+//   -5.6 / -10.8). EQ module on Vocal 11 (not fitted): -22.4 dB (doing nothing +1.2).
 // Not found yet: how the bell frequency is chosen (1/6-octave grid 2715..8621 Hz; the best spectral rule tried picks
 // 11 of 19), the low / high shelf and bell 1 frequencies; the bell is dynamic in the reference (range -3 dB) and
 // static here.
+#include "maxdsp/CompModel.h"
 #include <cmath>
 #include <vector>
 
@@ -24,6 +30,8 @@ namespace maxdsp
         double loudnessFirst (const float* mono, int n, double sampleRate, double seconds = 8.0);
         inline double inputGainDb (double loudnessLufs) { return loudnessLufs <= -70.0 ? 0.0 : -21.2 - loudnessLufs; }
         inline double lowCutHz (double pitchP10Hz)       { return pitchP10Hz > 0 ? std::fmin (140.0, 0.785 * pitchP10Hz) : 140.0; }
+        // the Compress module for a voice whose learnt Input trim is `trimDb` (CompModel, fitted: tools/maxvoice/lab4/cfit4.py)
+        CompModel::Params compress (double trimDb);
     }
 
     // the EQ module: learnt low cut (8th order) + the learnt bell. Stereo, no allocation in process().
