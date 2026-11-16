@@ -1948,3 +1948,11 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   progress_measure.txt / job.xml in the app data folder - the end status in a window can be wrong; the folders are the truth.
 - 2026-11-16 17:10 user "soat 03:00 da tekshirasan va ishingni boshlaysan": a reminder into this session at 03:00 (Tashkent) - check 4a / 4b by their folders, then start the Max Voice module fits + null tests from runs 3 and 4. The 20:37 reminder deleted.
 - 2026-11-16 17:11 user "to'xta, soat 22:00 larda ham bo'ladi": the check moved to 22:00 (03:00 reminder deleted).
+- 2026-11-16 22:00 (the 22:00 check the user asked for): run 4a (3 h 15 min) and 4b (93 settings, 4 h 9 min) both complete,
+  repeat check -300 dB each. Work started (docs/maxvoice/lab4.md, tools/maxvoice/lab4/):
+  modules alone on Vocal 1 (EQ / Compress / Smooth / Excite / Width / Delay / Reverb; Gate, De-ess, Air, Tune, FX nothing alone);
+  run 3's 19 voices: Input = -21.2 - LUFS(first 8 s) (1.0 dB rms), Low Cut = min(140, 0.785 x pitch p10) (2.5 Hz rms);
+  Bell 2 frequency rule not found (11/19). New maxdsp::VoiceEq + voicelearn (VoiceLearn.h/.cpp): EQ-alone null -35.4 /
+  -34.5 / -27.1 dB on Vocal 1 / 2 / 6 (doing nothing +2.6 / +4.0 / +2.1); tests 2 cases 11 checks, maxdsp 93 cases pass.
+  Not in Max Voice's audio path yet (its tone FIR already holds the default low cut). Compress: CompModel fit -22.9 / -21.7
+  on Vocal 1 / 2 but Vocal 6 -2.6 (compressed harder at the same level: depends on something learnt) - joint fit running.
