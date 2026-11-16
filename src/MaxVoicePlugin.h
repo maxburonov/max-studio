@@ -17,7 +17,7 @@ public:
     static const char* getPluginName() { return "Max Voice"; }
     static const char* xmlTypeName;
 
-    MaxVoicePlugin (te::PluginCreationInfo info) : Plugin (info) {}
+    MaxVoicePlugin (te::PluginCreationInfo info) : Plugin (info) { applyState(); }   // the Tame mode (and its latency) from the start
     ~MaxVoicePlugin() override { notifyListenersOfDeletion(); cancelPendingUpdate(); }
 
     String getName() const override                     { return getPluginName(); }
@@ -310,7 +310,7 @@ private:
     {
         mv.setInputDb (inDb()); mv.setOutputDb (outDb()); mv.setToneOn (toneOn()); mv.setDynamicsOn (dynOn());
         if ((int) mv.getTameMode() != tameMode()) mv.setTameMode ((maxdsp::MaxVoice::TameMode) tameMode());
-        if (preparedOnce && mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; triggerAsyncUpdate(); }
+        if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; triggerAsyncUpdate(); }
         mv.setIntensity (intensity());
         if (matchAmount() >= 0) mv.setMatchAmount (matchAmount());
     }
@@ -575,7 +575,7 @@ private:
                 if (first) { p.startNewSubPath (x, y); first = false; } else p.lineTo (x, y);
             }
             g.setColour (a.withAlpha (0.25f)); g.strokePath (p, PathStrokeType (1.0f));
-            Path c; for (int i = 0; i <= 40; ++i) { const float hz = 30.0f * std::pow (20000.0f / 30.0f, i / 40.0f); const float x = fx (hz, viz), y = viz.getCentreY() - (float) plugin.toneCurveDb (hz) * 2.5f; if (i == 0) c.startNewSubPath (x, y); else c.lineTo (x, y); }
+            Path c; for (int i = 0; i <= 40; ++i) { const float hz = 30.0f * std::pow (20000.0f / 30.0f, i / 40.0f); const float x = fx (hz, viz), y = jlimit (viz.getY(), viz.getBottom(), viz.getCentreY() - (float) plugin.toneCurveDb (hz) * 2.5f); if (i == 0) c.startNewSubPath (x, y); else c.lineTo (x, y); }
             g.setColour (a); g.strokePath (c, PathStrokeType (1.8f));
             footer (g, r, String (roundToInt (matchEase)) + " %", "MATCH", on);
         }
@@ -616,7 +616,7 @@ private:
             g.drawText (names[i], r2, Justification::centred);
         }
         g.setColour (Colours::white.withAlpha (0.6f)); g.setFont (FontOptions (12.0f));
-        g.drawText (plugin.tameMode() == 2 ? "Every frequency, every moment - 21 ms latency" : plugin.tameMode() == 1 ? "The learnt bands, only while they ring - no latency" : "The learnt bands all the time - no latency",
+        g.drawText (plugin.tameMode() == 2 ? "Every frequency, every moment. 21 ms" : plugin.tameMode() == 1 ? "Learnt bands, while they ring. 0 ms" : "Learnt bands, all the time. 0 ms",
                     Rectangle<float> (v.getX() + 22 + 3 * 132.0f, v.getBottom() - 52, v.getWidth() - 44 - 3 * 132.0f, 32), Justification::centredLeft);
         const auto& l = plugin.learnt();
         auto r = v.reduced (22, 18);
@@ -774,7 +774,7 @@ private:
         curve (m.targetDb(), pink, false);
         // the correction (white) at the current Match Amount, with its three numbered bands
         const float k = matchEase / 100.0f, mid = yOf (-30.0f);
-        Path c; for (int i = 0; i <= 160; ++i) { const float hz = 30.0f * std::pow (20000.0f / 30.0f, i / 160.0f); const float x = fx (hz, plot), y = mid - (float) plugin.toneCurveDb (hz) * 5.0f; if (i == 0) c.startNewSubPath (x, y); else c.lineTo (x, y); }
+        Path c; for (int i = 0; i <= 160; ++i) { const float hz = 30.0f * std::pow (20000.0f / 30.0f, i / 160.0f); const float x = fx (hz, plot), y = jlimit (plot.getY(), plot.getBottom(), mid - (float) plugin.toneCurveDb (hz) * 5.0f); if (i == 0) c.startNewSubPath (x, y); else c.lineTo (x, y); }
         { Path f2 = c; f2.lineTo (plot.getRight(), plot.getBottom()); f2.lineTo (plot.getX(), plot.getBottom()); f2.closeSubPath(); ColourGradient wg (Colour (0x29ffffff), 0, mid - 40, Colour (0x00ffffff), 0, plot.getBottom(), false); g.setGradientFill (wg); g.fillPath (f2); }
         g.setColour (Colours::white); g.strokePath (c, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
         const Colour nc[3] { Colour (0xff3df5ff), Colour (0xffff4daa), Colour (0xff9a6bff) };
@@ -782,7 +782,7 @@ private:
         if (m.learnt())
             for (int i = 0; i < (int) marks.size(); ++i)
             {
-                const double bhz = marks[(size_t) i]; const float x = fx ((float) bhz, plot), y = mid - (float) plugin.toneCurveDb (bhz) * 5.0f;
+                const double bhz = marks[(size_t) i]; const float x = fx ((float) bhz, plot), y = jlimit (plot.getY() + 10, plot.getBottom() - 10, mid - (float) plugin.toneCurveDb (bhz) * 5.0f);
                 g.setColour (nc[i]); g.fillEllipse (Rectangle<float> (20, 20).withCentre ({ x, y }));
                 g.setColour (Colour (0xe6020828)); g.drawEllipse (Rectangle<float> (20, 20).withCentre ({ x, y }), 2.0f);
                 g.setColour (Colour (0xff061247)); g.setFont (FontOptions (10.5f, Font::bold)); g.drawText (String (i + 1), Rectangle<float> (20, 20).withCentre ({ x, y }), Justification::centred);
