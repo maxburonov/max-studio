@@ -897,17 +897,19 @@ private:
         const float perPt = 4.0f / 240.0f, T = (float) plugin.echoMs() / 1000.0f, fbk = (float) plugin.echoFb() / 100.0f * 0.95f;
         const float eg = Decibels::decibelsToGain ((float) plugin.echoShownDb());
         auto lvl = [&] (int back) { return back < 0 || back >= 240 ? 0.0f : inHist[(grPos + 239 - back) % 240]; };
+        // thin mirrored bars, the level on a steeper scale so the phrases show; the echoes first (behind), offset in time
+        const float bw = w.getWidth() / 240.0f;
         for (int e = 4; e >= 0; --e)
         {
-            Path p; const int shift = e == 0 ? 0 : (int) std::round (e * T / perPt);
+            const int shift = e == 0 ? 0 : (int) std::round (e * T / perPt);
             const float gain = e == 0 ? 1.0f : jlimit (0.0f, 1.0f, std::pow (eg * std::pow (fbk, (float) (e - 1)), 0.25f));   // shown on a compressed scale
-            for (int i = 0; i < 240; ++i) { const float x = w.getX() + w.getWidth() * i / 239.0f, h = lvl (239 - i + shift) * half * gain;
-                                            if (i == 0) p.startNewSubPath (x, mid - h); else p.lineTo (x, mid - h); }
-            for (int i = 239; i >= 0; --i) { const float x = w.getX() + w.getWidth() * i / 239.0f, h = lvl (239 - i + shift) * half * gain; p.lineTo (x, mid + h); }
-            p.closeSubPath();
-            if (e == 0) { ColourGradient wg (Colours::white, 0, mid - half, Colour (0xffc9d5ff), 0, mid, true); g.setGradientFill (wg); }
-            else g.setColour (Colour (0xff8fa6ff).withAlpha (0.55f - 0.08f * e));
-            g.fillPath (p);
+            g.setColour (e == 0 ? Colours::white : Colour (0xff8fa6ff).withAlpha (0.75f - 0.12f * e));
+            for (int i = 0; i < 240; ++i)
+            {
+                const float l = lvl (239 - i + shift); if (l <= 0.01f) continue;
+                const float h = std::pow (l, 2.4f) * half * gain;
+                g.fillRect (w.getX() + i * bw, mid - h, jmax (1.0f, bw * 0.6f), 2 * h);
+            }
         }
         // the reverb: rings, brighter and wider with its level now
         const auto c = right.getCentre().translated (0, 12); const float R = jmin (right.getWidth(), right.getHeight() - 40) * 0.48f;
