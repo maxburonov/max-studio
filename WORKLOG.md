@@ -1964,3 +1964,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   ceilings -11.2 / -17.0 dBFS move against trims -3.2 / +2.6). voicelearn::compress(trim): null -22.6 / -23.1 / -22.2 dB on
   Vocal 1 / 2 / 6 (6 was -3.1), Vocal 11 not fitted -17.4 (nothing -10.8); EQ on Vocal 11 -22.4. Tests 3 cases 13 checks,
   maxdsp 94 cases pass. Width: time-varying doubler (~33 ms, -33 dB, HP ~250 Hz) - level / spectrum only.
+- 2026-11-16 23:08 user "o'lchovsiz qiladiganlaringni qil": reverb randomised per setting (all differ by -19 dB) -> matched
+  by RT60 from the tail (Decay 0..100: 2.3..8.3 s; Hall 3.1 / Lush 5.0 / Plate 2.3 / Room 2.3; Size / Pre-delay no change);
+  De-ess re-set by listening (23); Saturate Drive, Excite Air, Width Mix (run 3) also bit-identical -> only Intensity drives
+  them (run 5 needed); Compress / Match Amount act. Width = ~33 ms doubler -33 dB HP 250. docs/maxvoice/lab4.md.

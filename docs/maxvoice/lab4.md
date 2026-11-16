@@ -80,3 +80,35 @@ EQ module on Vocal 11 (not fitted): −22.4 dB (doing nothing +1.2). Tests: 3 ca
 Width: in the 4b renders the side is mostly delay / reverb; the Width-alone render (4a) shows a copy ≈ 33 ms late,
 −33 dB, high-passed at ~250 Hz, detuned (correlation 0.13) — a time-varying effect: a null test can only show its level
 and spectrum, not cancel it.
+
+## Without a new run (2026-11-16 23:xx) — `rev.py`, `tail.py`, `deess.py`, `sat.py`
+**Which knobs the sound follows at all.** Bit-identical to the default whatever the knob is set to (runs 3 / 4b,
+learnt `voice.wav`): Saturate Drive, Excite Air, Width Mix, Delay Mix, Reverb Mix, Smooth Depth, Delay Time — they follow
+the Intensity macro (or the tempo), the shown value is ignored. De-ess is re-set by listening (23 on Vocal 1 whatever it was
+set to; the 0…100 steps only move the whole level by −0.12…+0.33 dB, the same on sibilant and normal frames). The knobs
+that do act: Compress Amount (0: −15.4 dB diff, 100: −23.6), Match Amount (0: −13.6, 100: −20.4), the Reverb / Delay
+character knobs below, Width Delay / Detune, Saturation Tone / Type, Smooth Low / High. So Drive, Air, Width and the FX
+levels can only be measured through Intensity (run 5: Intensity 0 / 25 / 50 / 100 / 150 % with each module alone).
+Also: the first 1.2 s of every run's first signal pass through unprocessed (`sweep.wav` in every setting, the first
+3 steps of `levels.wav` in run 3) — the plug-in has not started yet; those parts are left out.
+
+**Reverb.** Every reverb setting differs from every other by the same −19 dB: the reverb is randomised per setting
+(the same setting renders the same, −300 dB). So it cannot be nulled; it is matched by its decay and level, measured on
+the 3 s tail after the voice (mid, 50 ms energy, slope 0.3…2.5 s):
+
+| setting | RT60 | | setting | RT60 |
+|---|---|---|---|---|
+| Decay 0 / 25 / 50 / 75 / 100 | 2.3 / 2.4 / 3.6 / 5.7 / 8.3 s | | Mode Hall (default) / Lush / Plate / Room | 3.1 / 5.0 / 2.3 / 2.3 s |
+| Size 0…100, Pre-delay 0…150 | 3.1–3.2 s (no change) | | Duck 0 / 50 / 100 | 2.9 / 3.2 / 3.7 s (ducked under the voice) |
+| Delay Feedback 0…45 / 68 / 90 | 3.2 / 4.6 / 7.2 s (echoes every ≈ 513 ms) | | tail level 0.3 s after the voice | −19…−21 dB re the voice |
+Side / mid of the tail −1.1 … −2.8 dB (wide). Size and Pre-delay show no change in decay: their effect (early
+reflections, onset) is under the randomisation at the default 5 % mix.
+
+**Width** (4a, Width alone): a copy of the voice ≈ 33 ms late, −33 dB, high-passed at ~250 Hz (Focus 250), detuned
+(Detune 9 cents; correlation 0.13, 0.126 even at Detune 0 because the side also holds the FX). Time-varying: matched by
+level and spectrum, not by a null.
+
+**Saturation.** Drive does not act (above); Tone is a tilt (±3 dB at 12 kHz, +0.8 / −1.0 dB at 125 Hz); Type
+Console / Pentode / Tape change the sound by −25 / −28 / −22 dB with ≤ 0.7 dB tone. The harmonics on the 1 kHz steps
+(default chain): H2 −44 dB at −30 dBFS, −36 at −21, −35 at −12, −34 at −3; H3 −69 / −61 / −56 / −53 (mostly 2nd
+harmonic, as in run 1).
