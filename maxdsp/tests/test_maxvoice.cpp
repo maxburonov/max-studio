@@ -134,7 +134,7 @@ TEST_CASE ("Max Voice AIR: the doubler goes to the side only (mono stays the sam
     auto x = shapedNoise (900.0, 48000 * 3);
     auto run = [&] (double doubler, std::vector<float>& L, std::vector<float>& R)
     {
-        MaxVoice mv; mv.prepare (48000.0, 512); mv.setDynamicsOn (false); mv.setWidth (100.0, doubler, 12.0, 160.0);
+        MaxVoice mv; mv.prepare (48000.0, 512); mv.setDynamicsOn (false); mv.setSpaceOn (false); mv.setWidth (100.0, doubler, 12.0, 160.0);
         L = x; R = x;
         for (size_t s = 0; s < L.size(); s += 512) { float* ch[2] = { L.data() + s, R.data() + s }; mv.process (ch, 2, (int) std::min<size_t> (512, L.size() - s)); }
     };

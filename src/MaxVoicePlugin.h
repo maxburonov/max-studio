@@ -3,7 +3,7 @@
 // DSP: maxdsp::MaxVoice stage 3 (2026-11-16, docs/maxvoice/better.md: better than the reference on measured criteria,
 // no latency). "Learn whole song" learns the level, the low cut, the tone match, the resonances, the de-esser and the
 // output level from the track's clips. Built: Tone (low cut + tone match), Dynamics, Tame (resonances + de-esser);
-// Tune, Color, Air and Space are shown as "next".
+// Tune is shown as "next".
 // State (one ValueTree): intensity, match (-1 = follows Intensity), inDb, outDb, toneOn, dynOn, voiceSpec, refSpec, refName,
 // learnt (MaxVoice::Learnt as text).
 #include "Common.h"
@@ -59,6 +59,26 @@ public:
     double colorEO() const     { return state.hasProperty ("colorEO") ? (double) state["colorEO"] : colorPreview.modeEvenOdd(); }
     double colorFocus() const  { return state.hasProperty ("colorFocus") ? (double) state["colorFocus"] : colorPreview.modeFocusHz(); }
     double colorWarmth() const { return state.hasProperty ("colorWarmth") ? (double) state["colorWarmth"] : colorPreview.modeWarmthDb(); }
+    // SPACE (design/324_mod_space.png): echo note 0 1/4, 1/8 dotted, 2 1/8 (sync off: at 120 BPM), feedback, echo level
+    // (absent = follows Intensity), room 0 room 1 plate 2 hall 3 lush, decay, pre-delay, reverb level (absent = auto), duck
+    int echoNote() const       { return jlimit (0, 2, (int) state.getProperty ("echoNote", 1)); }
+    bool echoSync() const      { return (bool) state.getProperty ("echoSync", true); }
+    double echoFb() const      { return (double) state.getProperty ("echoFb", 28.0); }
+    bool echoAuto() const      { return ! state.hasProperty ("echoDb"); }
+    bool reverbAuto() const    { return ! state.hasProperty ("reverbDb"); }
+    double echoShownDb() const { return mv.echoNowDb(); }
+    double reverbShownDb() const { return mv.reverbNowDb(); }
+    int room() const           { return jlimit (0, 3, (int) state.getProperty ("room", 2)); }
+    double decaySec() const    { return (double) state.getProperty ("decay", 1.8); }
+    double preDelayMs() const  { return (double) state.getProperty ("preDelay", 24.0); }
+    double duckPct() const     { return (double) state.getProperty ("duck", 80.0); }
+    double echoMs() const      { return mv.spaceStage().echoSeconds() * 1000.0; }
+    float echoLevelNow() const { return mv.spaceStage().echoLevelDb(); }
+    float reverbLevelNow() const { return mv.spaceStage().reverbLevelDb(); }
+    float duckNow() const      { return mv.spaceStage().duckDb(); }
+    void resetKey (const char* key, const String& undo) { if (! state.hasProperty (key)) return; edit.getUndoManager().beginNewTransaction (undo); state.removeProperty (key, getUndoManager()); applyState(); }
+    // the song's tempo (message thread): the echo follows it
+    void syncTempo() { const double b = edit.tempoSequence.getBpmAt (te::TimePosition()); if (std::abs (b - bpm) > 1e-6) { bpm = b; mv.setTempo (bpm); } }
     // what the stage does now, for the display: a copy with the same settings (not the one the audio thread runs)
     const std::array<double, 10>& colorHarmonics() const { return colorHarm; }
     double colorTransfer (double x) const { return colorPreview.transfer (x); }
@@ -119,7 +139,8 @@ public:
 
     // ---- A / B (design/324_max_voice.png): two settings to compare; the other one is kept in the state ----
     static const StringArray& abKeys() { static const StringArray k { "intensity", "match", "inDb", "outDb", "toneOn", "dynOn", "tameMode", "airDb", "airHz", "width", "doubler", "spread", "monoHz",
-                                                    "colorMode", "colorOn", "colorDrive", "colorMix", "colorEO", "colorTone", "colorFocus", "colorWarmth", "colorOut" }; return k; }
+                                                    "colorMode", "colorOn", "colorDrive", "colorMix", "colorEO", "colorTone", "colorFocus", "colorWarmth", "colorOut",
+                                                    "echoNote", "echoSync", "echoFb", "echoDb", "room", "decay", "preDelay", "reverbDb", "duck" }; return k; }
     int abSlot() const { return (int) state.getProperty ("abSlot", 0); }
     void switchAB (int slot)
     {
@@ -323,7 +344,7 @@ public:
 
 private:
     maxdsp::MaxVoice mv;
-    maxdsp::VoiceColor colorPreview; std::array<double, 10> colorHarm {};
+    maxdsp::VoiceColor colorPreview; std::array<double, 10> colorHarm {}; double bpm = 0;
     double sr = 48000.0;
     std::atomic<int> latency { 0 };
     std::atomic<bool> pendingReset { false };
@@ -368,6 +389,10 @@ private:
             colorPreview.setDrive (colorDriveShown()); colorPreview.setMix (colorOn() ? colorMix() : 0.0);
             colorPreview.setEvenOdd (opt ("colorEO")); colorPreview.setTone (colorTone()); colorPreview.setFocus (opt ("colorFocus")); colorPreview.setWarmth (opt ("colorWarmth"));
             colorHarm = colorPreview.harmonics (-12.0);
+            auto optS = [&] (const char* k) { return state.hasProperty (k) ? (double) state[k] : nan; };
+            mv.setSpace ((maxdsp::VoiceSpace::Note) echoNote(), echoSync(), echoFb(), optS ("echoDb"), (maxdsp::VoiceSpace::Room) room(),
+                         decaySec(), preDelayMs(), optS ("reverbDb"), duckPct());
+            syncTempo();
         }
         if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; triggerAsyncUpdate(); }
         mv.setIntensity (intensity());
@@ -424,7 +449,7 @@ public:
 
     enum Mod { tune, tone, dyn, color, tame, air, space, numMods };
     static const char* modName (int m) { static const char* n[] { "TUNE", "TONE", "DYNAMICS", "COLOR", "TAME", "AIR", "SPACE" }; return n[m]; }
-    static bool built (int m) { return m == tone || m == dyn || m == color || m == tame || m == air; }
+    static bool built (int m) { return m != tune; }
 
     // ---- geometry ----
     Rectangle<float> cardR (int m) const { const float x0 = 74, w = (getWidth() - 148 - 6 * 16) / 7.0f; return { x0 + m * (w + 16), 58, w, 132 }; }
@@ -510,6 +535,20 @@ public:
             }
             return;
         }
+        if (selected == space)
+        {
+            for (int i = 0; i < 3; ++i) if (noteR (i).contains (p)) { plugin.set ("echoNote", i, "Max Voice Echo"); repaint(); return; }
+            if (syncR().contains (p)) { plugin.set ("echoSync", ! plugin.echoSync(), "Max Voice Echo"); repaint(); return; }
+            for (int i = 0; i < 2; ++i) if (bigKnobR (i).contains (p))
+            { dragKind = 16 + i; dragStart = i == 0 ? plugin.echoShownDb() : plugin.reverbShownDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Space"); return; }
+            for (int k = 0; k < 5; ++k) if (rowKnob (k).contains (p))
+            {
+                dragKind = 18 + k;
+                dragStart = k == 0 ? plugin.echoFb() : k == 1 ? plugin.decaySec() : k == 2 ? plugin.preDelayMs() : k == 3 ? (double) plugin.room() : plugin.duckPct();
+                plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Space"); return;
+            }
+            return;
+        }
         if (selected == tame) for (int i = 0; i < 3; ++i) if (tameModeR (i).contains (p)) { plugin.set ("tameMode", i, "Max Voice Tame mode"); repaint(); return; }
         for (int k : { 2, 3 }) if (rowKnob (k).contains (p) && (selected == tone || selected == dyn)) { dragKind = k + 1; dragStart = k == 2 ? plugin.inDb() : plugin.outDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Gain"); return; }
     }
@@ -531,6 +570,13 @@ public:
         if (dragKind == 13) plugin.set ("colorTone", jlimit (-100.0, 100.0, std::round (dragStart + d)), {});
         if (dragKind == 14) plugin.set ("colorFocus", jlimit (100.0, 10000.0, std::round (dragStart * std::pow (2.0, d / 60.0) / 10.0) * 10.0), {});
         if (dragKind == 15) plugin.set ("colorOut", jlimit (-12.0, 12.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});
+        if (dragKind == 16) plugin.set ("echoDb", jlimit (-40.0, 0.0, std::round ((dragStart + d * 0.2) * 2) / 2), {});
+        if (dragKind == 17) plugin.set ("reverbDb", jlimit (-40.0, 0.0, std::round ((dragStart + d * 0.2) * 2) / 2), {});
+        if (dragKind == 18) plugin.set ("echoFb", jlimit (0.0, 95.0, std::round (dragStart + d * 0.5)), {});
+        if (dragKind == 19) plugin.set ("decay", jlimit (0.3, 8.0, std::round (dragStart * std::pow (2.0, d / 80.0) * 10) / 10), {});
+        if (dragKind == 20) plugin.set ("preDelay", jlimit (0.0, 200.0, std::round (dragStart + d)), {});
+        if (dragKind == 21) plugin.set ("room", jlimit (0, 3, (int) std::round (dragStart + d / 40.0)), {});
+        if (dragKind == 22) plugin.set ("duck", jlimit (0.0, 100.0, std::round (dragStart + d * 0.5)), {});
         if (dragKind == 8) plugin.set ("airHz", jlimit (2000.0, 16000.0, std::round (dragStart * std::pow (2.0, d / 100.0) / 100.0) * 100.0), {});
     }
     void mouseUp (const MouseEvent&) override { dragKind = 0; }
@@ -539,6 +585,17 @@ public:
         const auto p = e.position;
         if (intensityR().contains (p)) plugin.set ("intensity", 50.0, "Max Voice Intensity");
         if (selected == tone && rowKnob (0).contains (p)) plugin.set ("match", -1.0, "Max Voice Match");   // follows Intensity again
+        if (selected == space)
+        {
+            if (bigKnobR (0).contains (p)) plugin.resetKey ("echoDb", "Max Voice Space");      // follows Intensity again
+            if (bigKnobR (1).contains (p)) plugin.resetKey ("reverbDb", "Max Voice Space");
+            if (rowKnob (0).contains (p)) plugin.set ("echoFb", 28.0, "Max Voice Space");
+            if (rowKnob (1).contains (p)) plugin.set ("decay", 1.8, "Max Voice Space");
+            if (rowKnob (2).contains (p)) plugin.set ("preDelay", 24.0, "Max Voice Space");
+            if (rowKnob (3).contains (p)) plugin.set ("room", 2, "Max Voice Space");
+            if (rowKnob (4).contains (p)) plugin.set ("duck", 80.0, "Max Voice Space");
+            return;
+        }
         if (selected == color)
         {
             if (bigKnobR (0).contains (p)) plugin.resetColor ("colorDrive");        // follows Intensity again
@@ -603,6 +660,7 @@ private:
         grHist[grPos] = grShow; grPos = (grPos + 1) % 240;
         ease (matchEase, (float) plugin.matchShown(), 10.0f); ease (intensityEase, (float) plugin.intensity(), 10.0f);
         readDots();
+        if (++tempoTick % 30 == 0) plugin.syncTempo();   // the echo follows the song's tempo
         if (demo) for (int k = 0; k < 6; ++k) { auto& d = dots[(size_t) dotPos]; dotPos = (dotPos + 1) % kDots; demoRng = demoRng * 1664525u + 1013904223u; const float r1 = (demoRng >> 8) / 16777216.0f - 0.5f; demoRng = demoRng * 1664525u + 1013904223u; const float r2 = (demoRng >> 8) / 16777216.0f; d.x = 0.35f * r1 * r2; d.y = 0.25f + 0.6f * r2; d.a = 0.9f; }
         // analyser frames from the plug-in's output
         float tmp[4096]; int got; bool scope = false;
@@ -733,6 +791,21 @@ private:
             static const char* mn[] { "TUBE", "TAPE", "CONSOLE" };
             footer (g, r, String (roundToInt (plugin.colorDriveShown())) + " %", mn[plugin.colorMode()], on);
         }
+        if (m == space)
+        {
+            // an impulse response sketch: the echo taps and the reverb's decay, to the decay set
+            const float dec = (float) plugin.decaySec(), T = (float) plugin.echoMs() / 1000.0f, fbk = (float) plugin.echoFb() / 100.0f;
+            const int nb = 48; const float span = 2.0f;
+            for (int k = 0; k < nb; ++k)
+            {
+                const float t = span * (k + 0.5f) / nb;
+                float v = std::pow (10.0f, -3.0f * t / dec) * (0.55f + 0.45f * std::abs (std::sin (k * 2.9f)));
+                for (int e = 1; e < 6; ++e) if (std::abs (t - e * T) < span / nb * 0.6f) v = jmax (v, std::pow (fbk, (float) (e - 1)));
+                const float hh = jmax (1.5f, v * viz.getHeight());
+                g.setColour (a.withAlpha (0.8f)); g.fillRect (viz.getX() + viz.getWidth() * k / nb, viz.getBottom() - hh, jmax (1.5f, viz.getWidth() / nb - 1.5f), hh);
+            }
+            footer (g, r, String (plugin.decaySec(), 1) + " s", String (maxdsp::VoiceSpace::roomName ((maxdsp::VoiceSpace::Room) plugin.room())).toUpperCase(), on);
+        }
         if (m == tame)
         {
             // the learnt resonance cuts as dips on a log axis, depth to scale
@@ -805,6 +878,78 @@ private:
         }
         g.setColour (Colours::white); g.strokePath (cv, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
         g.setColour (blue); g.fillEllipse (Rectangle<float> (14, 14).withCentre (end)); g.setColour (Colours::white); g.drawEllipse (Rectangle<float> (14, 14).withCentre (end), 2.0f);
+    }
+    // SPACE (design/324_mod_space.png): the voice with its echoes (the level history, each echo a later, quieter copy)
+    // and the reverb as rings that swell with its level now
+    void spaceDetail (Graphics& g, Rectangle<float> v)
+    {
+        static const char* nn[] { "1/4", "1/8 D", "1/8" };
+        const auto left = v.withWidth (v.getWidth() * 0.62f), right = v.withTrimmedLeft (v.getWidth() * 0.62f);
+        g.setColour (Colours::white); g.setFont (FontOptions (12.0f, Font::bold));
+        g.drawText (String ("ECHO ") + String::fromUTF8 ("\xc2\xb7 ") + nn[plugin.echoNote()] + (plugin.echoSync() ? "" : " (120 BPM)") + "  " + String (roundToInt (plugin.echoMs())) + " ms",
+                    left.reduced (20, 12).removeFromTop (16), Justification::centredLeft);
+        g.drawText (String ("REVERB ") + String::fromUTF8 ("\xc2\xb7 ") + String (maxdsp::VoiceSpace::roomName ((maxdsp::VoiceSpace::Room) plugin.room())).toUpperCase()
+                    + " " + String (plugin.decaySec(), 1) + " s", right.reduced (14, 12).removeFromTop (16), Justification::centredLeft);
+        g.setColour (Colours::white.withAlpha (0.35f)); g.fillRect (right.getX(), v.getY() + 14, 1.5f, v.getHeight() - 28);
+        // the waveform: the voice (white) and its echoes behind it (blue, later and quieter), 4 s across
+        const auto w = left.reduced (16, 0).withTrimmedTop (40).withTrimmedBottom (18);
+        const float mid = w.getCentreY(), half = w.getHeight() * 0.48f;
+        const float perPt = 4.0f / 240.0f, T = (float) plugin.echoMs() / 1000.0f, fbk = (float) plugin.echoFb() / 100.0f * 0.95f;
+        const float eg = Decibels::decibelsToGain ((float) plugin.echoShownDb());
+        auto lvl = [&] (int back) { return back < 0 || back >= 240 ? 0.0f : inHist[(grPos + 239 - back) % 240]; };
+        for (int e = 4; e >= 0; --e)
+        {
+            Path p; const int shift = e == 0 ? 0 : (int) std::round (e * T / perPt);
+            const float gain = e == 0 ? 1.0f : jlimit (0.0f, 1.0f, std::pow (eg * std::pow (fbk, (float) (e - 1)), 0.25f));   // shown on a compressed scale
+            for (int i = 0; i < 240; ++i) { const float x = w.getX() + w.getWidth() * i / 239.0f, h = lvl (239 - i + shift) * half * gain;
+                                            if (i == 0) p.startNewSubPath (x, mid - h); else p.lineTo (x, mid - h); }
+            for (int i = 239; i >= 0; --i) { const float x = w.getX() + w.getWidth() * i / 239.0f, h = lvl (239 - i + shift) * half * gain; p.lineTo (x, mid + h); }
+            p.closeSubPath();
+            if (e == 0) { ColourGradient wg (Colours::white, 0, mid - half, Colour (0xffc9d5ff), 0, mid, true); g.setGradientFill (wg); }
+            else g.setColour (Colour (0xff8fa6ff).withAlpha (0.55f - 0.08f * e));
+            g.fillPath (p);
+        }
+        // the reverb: rings, brighter and wider with its level now
+        const auto c = right.getCentre().translated (0, 12); const float R = jmin (right.getWidth(), right.getHeight() - 40) * 0.48f;
+        const float rl = jlimit (0.0f, 1.0f, (plugin.reverbLevelNow() + 60.0f) / 50.0f);
+        ringPhase += 0.004f + 0.01f * rl; if (ringPhase > 1.0f) ringPhase -= 1.0f;
+        for (int k = 0; k < 7; ++k)
+        {
+            const float f = std::fmod (k / 7.0f + ringPhase, 1.0f), rr = R * (0.12f + 0.88f * f);
+            g.setColour (Colour (0xffa9bcff).withAlpha ((0.15f + 0.6f * rl) * (1.0f - f) + 0.08f));
+            g.drawEllipse (Rectangle<float> (rr * 2, rr * 2).withCentre (c), 1.3f);
+        }
+        g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (12, 12).withCentre (c));
+        if (plugin.duckNow() < -0.5f)
+        { g.setColour (Colour (0xffc9d5ff)); g.setFont (FontOptions (11.0f));
+          g.drawText ("DUCK " + String::fromUTF8 ("\xe2\x88\x92") + String (-plugin.duckNow(), 1) + " dB", right.reduced (14, 10).removeFromBottom (16), Justification::centredLeft); }
+    }
+    float ringPhase = 0; int tempoTick = 0;
+    void spaceControls (Graphics& g)
+    {
+        static const char* nn[] { "1/4", "1/8 D", "1/8" };
+        for (int i = 0; i < 3; ++i) pill (g, noteR (i), nn[i], plugin.echoNote() == i);
+        pill (g, syncR(), "SYNC", plugin.echoSync());
+        auto sgn = [] (double x, int dec) { return (x > 0 ? "+" : x < 0 ? String::fromUTF8 ("\xe2\x88\x92") : String()) + String (std::abs (x), dec); };
+        for (int i = 0; i < 2; ++i)
+        {
+            const auto r = bigKnobR (i).reduced (i == 0 ? 0 : 6, 0).withTrimmedLeft (i == 0 ? 0 : 6).withTrimmedRight (i == 0 ? 6 : 0);
+            g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (r, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (r, 18, 1);
+            const float D = jmin (r.getWidth() - 70, 150.0f);
+            const auto d = Rectangle<float> (D, D).withCentre ({ r.getCentreX(), r.getY() + 34 + D / 2 });
+            const double val = i == 0 ? plugin.echoShownDb() : plugin.reverbShownDb();
+            dial (g, d, (float) (val + 40.0) / 40.0f);
+            const bool aut = i == 0 ? plugin.echoAuto() : plugin.reverbAuto();
+            g.setColour (Colour (0xffc9d5ff)); g.setFont (MaxHW::font (10.0f, true, 0.22f));
+            g.drawText (String (i == 0 ? "ECHO" : "REVERB") + (aut ? " (AUTO)" : ""), Rectangle<float> (r.getX(), d.getBottom() + 22, r.getWidth(), 18), Justification::centred);
+            g.setColour (Colours::white); g.setFont (FontOptions (28.0f));
+            g.drawText (sgn (val, 1) + " dB", Rectangle<float> (r.getX(), d.getBottom() + 44, r.getWidth(), 34), Justification::centred);
+        }
+        knobCard (g, 0, "FEEDBACK", String (roundToInt (plugin.echoFb())) + " %", (float) plugin.echoFb() / 95.0f);
+        knobCard (g, 1, "DECAY", String (plugin.decaySec(), 1) + " s", (float) (std::log2 (plugin.decaySec() / 0.3) / std::log2 (8.0 / 0.3)));
+        knobCard (g, 2, "PRE-DELAY", String (roundToInt (plugin.preDelayMs())) + " ms", (float) plugin.preDelayMs() / 200.0f);
+        knobCard (g, 3, "SIZE", maxdsp::VoiceSpace::roomName ((maxdsp::VoiceSpace::Room) plugin.room()), plugin.room() / 3.0f);
+        knobCard (g, 4, "DUCK", plugin.duckPct() < 0.5 ? String ("off") : String (roundToInt (plugin.duckPct())) + " %", (float) plugin.duckPct() / 100.0f);
     }
     void colorControls (Graphics& g)
     {
@@ -937,8 +1082,10 @@ private:
         g.setColour (on ? Colour (0xffc3d0ff) : dimTxt); g.setFont (MaxHW::font (8.0f, true, 0.16f)); g.drawText (label, Rectangle<float> (r.getX() + 12, r.getBottom() - 40, r.getWidth() - 24, 12), Justification::centredLeft);
         g.setColour (Colours::white); g.setFont (FontOptions (16.0f)); g.drawText (value, Rectangle<float> (r.getX() + 12, r.getBottom() - 28, r.getWidth() - 24, 20), Justification::centredLeft);
     }
-    Rectangle<float> rowKnob (int k) const { return rowR (k, selected == color ? 5 : 4); }
+    Rectangle<float> rowKnob (int k) const { return rowR (k, selected == color || selected == space ? 5 : 4); }
     Rectangle<float> colorModeR (int i) const { auto d = detailR(); return { d.getRight() - 24 - (3 - i) * 116.0f + 8, d.getY() + 12, 108, 30 }; }
+    Rectangle<float> syncR() const { auto d = detailR(); return { d.getRight() - 24 - 108.0f, d.getY() + 12, 100, 30 }; }
+    Rectangle<float> noteR (int i) const { auto d = detailR(); return { d.getRight() - 24 - 108.0f - (3 - i) * 100.0f, d.getY() + 12, 92, 30 }; }
     Rectangle<float> bigKnobR (int i) const { const auto b = bigR(); const float w = b.getWidth() / 2; return Rectangle<float> (w, b.getHeight()).withPosition (b.getX() + i * w, b.getY()); }
     void knobCard (Graphics& g, int k, const String& label, const String& value, float v01, bool isSwitch = false, bool switchOn = true)
     {
@@ -984,8 +1131,9 @@ private:
         }
         const auto v = vizR();
         { ColourGradient vg (Colour (0x9e020828), 0, v.getY(), Colour (0x6b020828), 0, v.getBottom(), false); g.setGradientFill (vg); g.fillRoundedRectangle (v, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (v, 18, 1); }
-        if (selected == tone) toneDetail (g, v); else if (selected == tame) tameDetail (g, v); else if (selected == air) airDetail (g, v); else if (selected == color) colorDetail (g, v); else dynDetail (g, v);
+        if (selected == tone) toneDetail (g, v); else if (selected == tame) tameDetail (g, v); else if (selected == air) airDetail (g, v); else if (selected == color) colorDetail (g, v); else if (selected == space) spaceDetail (g, v); else dynDetail (g, v);
         if (selected == color) { colorControls (g); return; }
+        if (selected == space) { spaceControls (g); return; }
         // the big card: Intensity / Match
         const auto b = bigR();
         g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (b, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (b, 18, 1);

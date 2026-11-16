@@ -4003,6 +4003,7 @@ public:
                             if (shot.contains ("mvdyn")) pl->state.setProperty ("shotSel", 2, nullptr);    // the DYNAMICS page
                             if (shot.contains ("mvair")) pl->state.setProperty ("shotSel", 5, nullptr);    // the AIR page
                             if (shot.contains ("mvcolor")) pl->state.setProperty ("shotSel", 3, nullptr);  // the COLOR page
+                            if (shot.contains ("mvspace")) pl->state.setProperty ("shotSel", 6, nullptr);  // the SPACE page
                             if (shot.contains ("mvdemo"))   // levels / spectrum made up in the window, and learnt resonances
                             {
                                 pl->state.setProperty ("shotDemo", true, nullptr);

@@ -131,3 +131,24 @@ the peak stage's PLR above).
 At the default the voice gets 0.7 dB denser (peaks over loudness) with "s" peaks, air and resonances unchanged (<= 0.1 dB):
 the harmonics do not bring harshness back after Tame. The reference's own Saturate Drive did nothing measurable (renders at
 Drive 0 / 50 / 100 identical to 20); its harmonics at -12 dBFS (H2 -35, H3 -56) are matched by CONSOLE 20 (-35.1 / -54.8).
+
+## SPACE (2026-11-17, VoiceSpace, 0.1.44)
+The reference's reverb is randomised per setting (it cannot be nulled, lab4.md); ours is matched on what can be measured
+and made to sit better: echo and reverb high-passed (200 / 250 Hz) and damped, ducked while the voice sings.
+Tests (tests/test_voicespace.cpp): wet off = the input (< 1e-7); the echo lands at 375.0 ms (1/8 dotted, 120 BPM) on L,
+750.0 ms on R; RT60 at 1 kHz (Schroeder, -5..-25 dB) within 6 % of the Decay set in all 4 rooms at 1 / 1.8 / 3 s; stable
+at feedback 100 % / 12 s; duck 100 under a -10 dBFS voice: wet -12.0 dB.
+On the Lab's voice.wav (looped to 15 s, then silence; tools/maxvoice/lab4/evalspace.py + mvspace.cpp, ours shifted by the
+spectral Tame's 1024 samples). Tail = mid energy 0.3 s after the voice re the voice; wet under the voice = output minus
+the output with SPACE off, in the 100 ms blocks where the voice is within 20 dB of its loudest:
+
+| | tail 0.3 s | RT60 | side/mid tail | side/mid singing | wet under the voice |
+|---|---|---|---|---|---|
+| reference default | -19.8 dB | 3.1 s | -2.3 dB | -21.1 dB | (not separable) |
+| ours hall 1.8 s, duck 80 (default) | -20.6 dB | 1.9 s | +0.9 dB | -22.2 dB | -21.7 dB |
+| ours hall 1.8 s, duck 0 | -19.4 dB | 1.8 s | +0.3 dB | -13.4 dB | -12.4 dB |
+| ours hall 3.1 s, duck 60 | -19.2 dB | 3.4 s | +2.1 dB | -17.9 dB | -18.0 dB |
+
+Default levels (kEchoAutoDb -14, kReverbAutoDb -12 at Intensity 50 %) put the space in the gaps where the reference's is
+(-20.6 vs -19.8 dB), as wide; the duck keeps it 9 dB lower under the words than without it, and the decay is shorter
+(1.9 vs 3.1 s, the approved design's 1.8 s), so the words are not smeared.

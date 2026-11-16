@@ -12,6 +12,7 @@
 #include "maxdsp/VoiceLearn.h"
 #include "maxdsp/VoiceTame.h"
 #include "maxdsp/VoiceColor.h"
+#include "maxdsp/VoiceSpace.h"
 #include <string>
 #include <limits>
 #include <algorithm>
@@ -92,6 +93,7 @@ namespace maxdsp
         // learn everything from a take (mono, any rate; pitchP10Hz: the 10th percentile of its sung pitch, 0 = unknown;
         // referenceDb: a loaded reference vocal's spectrum or empty). Runs on any thread and does not touch a playing
         // instance: the voice spectrum (VoiceMatchEq grid) comes back in voiceDbOut.
+        static double kEchoAutoDb, kReverbAutoDb;   // SPACE's levels at Intensity 50 %
         static double kPeakOverLoudness;   // the peak stage's ceiling over the voice's loudness (dB; tools may change it)
         static Learnt learnTake (const float* mono, int n, double rate, double pitchP10Hz, double intensityPct,
                                  const std::vector<float>& referenceDb, std::vector<float>& voiceDbOut);
@@ -141,6 +143,17 @@ namespace maxdsp
         { colorDrive = drivePct; color.setMode (m); color.setMix (mixPct); color.setEvenOdd (evenOdd); color.setTone (tonePct);
           color.setFocus (focusHz); color.setWarmth (warmthDb); color.setOutput (outputDb); setIntensity (intensity); }
         void setColorOn (bool on) { colorOn = on; }
+        // SPACE (design/324_mod_space.png, VoiceSpace): echo / reverb levels NaN = follow Intensity (the reference's
+        // measured macro: Delay / Reverb Mix 5 at 50 % -> kEchoAutoDb / kReverbAutoDb)
+        void setSpace (VoiceSpace::Note note, bool sync, double feedbackPct, double echoDb, VoiceSpace::Room room,
+                       double decaySec, double preDelayMs, double reverbDb, double duckPct)
+        { spNote = note; spSync = sync; spFb = feedbackPct; spEcho = echoDb; spRoom = room; spDecay = decaySec; spPre = preDelayMs;
+          spRev = reverbDb; space.setDuck (duckPct); setIntensity (intensity); }
+        void setTempo (double bpm) { space.setTempo (bpm); }
+        void setSpaceOn (bool on) { spaceOn = on; }
+        double echoNowDb() const { return spEchoNow; }
+        double reverbNowDb() const { return spRevNow; }
+        const VoiceSpace& spaceStage() const { return space; }
         const VoiceColor& colorStage() const { return color; }
         double airCurveDb (double hz) const;
         // what Tame cuts now at hz (the learnt bands + the spectral cut), dB <= 0 (display)
@@ -165,6 +178,9 @@ namespace maxdsp
         CompModel::Params custom; bool useCustom = false;
         CompModel comp;
         VoiceEq eq; VoiceToneMatch tone; VoiceResonances res; VoiceSpectralTame spec; VoiceMud mud; VoiceDeEsser des; Bq air;
+        VoiceSpace space; VoiceSpace::Note spNote = VoiceSpace::Note::eighthDotted; VoiceSpace::Room spRoom = VoiceSpace::Room::hall;
+        bool spSync = true, spaceOn = true; double spFb = 28, spEcho = std::numeric_limits<double>::quiet_NaN(), spDecay = 1.8, spPre = 24,
+               spRev = std::numeric_limits<double>::quiet_NaN(), spEchoNow = -22, spRevNow = -26;
         VoiceColor color; double colorDrive = std::numeric_limits<double>::quiet_NaN(); bool colorOn = true;
         TameMode tameMode = TameMode::staticEq; double tameAmt = 100.0;
         // the peak stage (ours): stereo-linked, soft knee 3 dB, attack ~0.3 ms, release 60 ms - it takes the fast peaks

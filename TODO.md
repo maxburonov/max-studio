@@ -848,3 +848,5 @@
 - 2026-11-17 COLOR module (324_mod_color): VoiceColor - biased tanh (ADAA), only the added part de-emphasised and mixed in
   (Mix/Drive 0 = the input exactly); TUBE / TAPE / CONSOLE, DRIVE (auto = Intensity), MIX, WARMTH, EVEN/ODD, TONE, FOCUS,
   OUTPUT; harmonics bars (100 Hz sine, -12 dBFS) + transfer curve. 0.1.43. Next: SPACE, then TUNE.
+- 2026-11-17 03:34 user "Boshla" -> SPACE module (324_mod_space): VoiceSpace (ping-pong echo on the tempo 1/4 · 1/8 D · 1/8,
+  SYNC; 8-line FDN reverb room / plate / hall / lush, Decay = RT60, pre-delay; duck), page + card. 0.1.44. Next: TUNE.

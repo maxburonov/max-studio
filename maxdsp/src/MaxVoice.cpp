@@ -253,7 +253,7 @@ namespace maxdsp
     void MaxVoice::prepare (double sampleRate, int maxBlock)
     {
         sr = sampleRate;
-        comp.prepare (sr); match.prepare (sr); eq.prepare (sr); tone.prepare (sr); res.prepare (sr); spec.prepare (sr); mud.prepare (sr); des.prepare (sr); color.prepare (sr);
+        comp.prepare (sr); match.prepare (sr); eq.prepare (sr); tone.prepare (sr); res.prepare (sr); spec.prepare (sr); mud.prepare (sr); des.prepare (sr); color.prepare (sr); space.prepare (sr);
         mono.assign ((size_t) std::max (maxBlock, 1), 0.0f);
         dbuf.assign ((size_t) (0.08 * sr) + 4, 0.0f); dpos = 0; designSide();
         setLearnt (learntNow);
@@ -264,7 +264,7 @@ namespace maxdsp
 
     void MaxVoice::reset()
     {
-        comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); mud.reset(); des.reset(); color.reset(); pkEnv = pkGr = 0;
+        comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); mud.reset(); des.reset(); color.reset(); space.reset(); pkEnv = pkGr = 0;
         std::fill (dbuf.begin(), dbuf.end(), 0.0f); dpos = 0;
         for (int c = 0; c < 2; ++c) sideHp.z1[c] = sideHp.z2[c] = dblHp.z1[c] = dblHp.z2[c] = 0;
         for (int c = 0; c < 2; ++c) air.z1[c] = air.z2[c] = 0;
@@ -333,6 +333,9 @@ namespace maxdsp
         comp.set (p);
         if (matchUser < 0) { match.setAmount (mac.match); tone.setAmount (mac.match / 70.0 * 100.0); }
         airDb = std::isnan (airUser) ? (5.0 + (tameMode == TameMode::spectral ? 2.0 : 0.0)) * mac.air / 70.0 : airUser; designAir();   // the spectral mode takes ~2 dB off the top: given back
+        spEchoNow = std::isnan (spEcho) ? kEchoAutoDb + 20.0 * std::log10 (std::max (mac.delay, 0.01) / 5.0) : spEcho;
+        spRevNow = std::isnan (spRev) ? kReverbAutoDb + 20.0 * std::log10 (std::max (mac.reverb, 0.01) / 5.0) : spRev;
+        space.setEcho (spNote, spSync, spFb, spEchoNow); space.setReverb (spRoom, spDecay, spPre, spRevNow);
         color.setDrive (std::isnan (colorDrive) ? mac.drive : colorDrive);   // the macro's Saturate Drive: 20 at 50 %
         const double tame = std::clamp (intensity / 50.0 * 100.0, 0.0, 150.0);
         tameAmt = tame; res.setAmount (tame); spec.setAmount (tame); mud.setAmount (tame); des.setAmount (tame);
@@ -399,9 +402,11 @@ namespace maxdsp
                 ch[0][i] = (float) (m + s); ch[1][i] = (float) (m - s);
             }
         }
+        if (spaceOn && (toneOn || dynOn)) space.process (ch, nc, n);           // SPACE: echo and reverb, in parallel
         for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] *= gout;
     }
 
+    double MaxVoice::kEchoAutoDb = -14.0, MaxVoice::kReverbAutoDb = -12.0;   // SPACE at Intensity 50 % (tools may change them; see better.md)
     double MaxVoice::kPeakOverLoudness = 8.0;   // measured: denser than the reference (peak over loudness 10.8 vs 11.2 dB), its loudness range kept over it (2.5 vs 2.3)
 
     MaxVoice::Learnt MaxVoice::learnTake (const float* x, int n, double rate, double p10, double intensityPct,
