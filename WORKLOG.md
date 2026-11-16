@@ -2002,3 +2002,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-17 01:50 user "Eq vocaldan bubnit qiladigan chastotalarni ham olishi kerak. Uni qilguningcha build fayllarini t9
   ga o'tkaz. Mac yongan": the session is linked to the Windows PC ("max"), not the Mac - asked the user to open this chat on
   the Mac (T9 sync waits). Mud ("bubnit"): a dynamic low-mid band, measured (moment boom vs kept body).
+- 2026-11-17 01:5x T9 sync (user "build fayllarini t9 ga o'tkaz. Mac yongan"): b6c05a5..c115742 (0.1.40), 56 files: the 11
+  changed ones were equal to base on T9 (no hand edits, md5), 45 new; written with the mtime guard, 5 re-read = repo (md5).
