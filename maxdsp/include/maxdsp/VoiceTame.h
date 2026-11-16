@@ -7,6 +7,8 @@
 //     learnt amount over the voice's own normal ratio (so a bright voice is not dulled, only its "s" moments).
 // Standard C++, no allocation in process().
 #include <array>
+#include <atomic>
+#include <cmath>
 #include <vector>
 
 namespace maxdsp
@@ -28,6 +30,7 @@ namespace maxdsp
         void reset();
         void process (float* const* ch, int numChannels, int numSamples);
         const std::array<Cut, kMax>& cuts() const { return cut; }
+        double curveDb (double hz) const;      // what the bands do now (display)
         int count() const { return num; }
         void setCuts (const std::array<Cut, kMax>& c, int n) { cut = c; num = n; design(); }   // restore
     private:
@@ -62,6 +65,10 @@ namespace maxdsp
         int latency() const { return N; }
         void process (float* const* ch, int numChannels, int numSamples);
         float reductionDb() const { return lastMax; }               // the deepest cut in the last frame (display)
+        // the cut now on 64 log bands 30 Hz - 20 kHz (dB, <= 0), for the display; written by the audio thread
+        static constexpr int kDisp = 64;
+        static double dispHz (int b) { return 30.0 * std::pow (20000.0 / 30.0, (b + 0.5) / kDisp); }
+        float cutNow (int b) const { return disp[(size_t) b].load (std::memory_order_relaxed); }
     private:
         void plan();
         void frame (int c);
@@ -74,6 +81,7 @@ namespace maxdsp
         std::array<std::vector<double>, 2> gNow;                   // per channel, per bin: the cut now (dB)
         int k0 = 0, k1 = 0;                                        // the range acted on (bins)
         float lastMax = 0;
+        std::array<std::atomic<float>, kDisp> disp {};
     };
 
     // tone match (ours): 9 octave bells 63 Hz - 16 kHz that bring the voice's long-term spectrum towards the target

@@ -98,6 +98,18 @@ namespace maxdsp
         return num;
     }
 
+    double VoiceResonances::curveDb (double hz) const
+    {
+        double r = 0;
+        for (int i = 0; i < num; ++i)
+        {
+            const auto& b = bq[(size_t) i];
+            const std::complex<double> z = std::polar (1.0, -2.0 * kPi * std::min (hz, 0.49 * sr) / sr);
+            r += 20.0 * std::log10 (std::abs ((b.b0 + b.b1 * z + b.b2 * z * z) / (1.0 + b.a1 * z + b.a2 * z * z)) + 1e-12);
+        }
+        return r;
+    }
+
     void VoiceResonances::prepare (double sampleRate) { sr = sampleRate; design(); reset(); }
     void VoiceResonances::reset()
     {
@@ -460,6 +472,16 @@ namespace maxdsp
             deepest = std::max (deepest, (float) -gNow[0][(size_t) k]);
         }
         lastMax = deepest;
+        {   // the display: the deepest cut in each log band
+            const double df = sr / N;
+            for (int b = 0; b < kDisp; ++b)
+            {
+                const int a = std::clamp ((int) (30.0 * std::pow (20000.0 / 30.0, (double) b / kDisp) / df), 0, K);
+                const int e = std::clamp ((int) (30.0 * std::pow (20000.0 / 30.0, (double) (b + 1) / kDisp) / df), a, K);
+                double m = 0; for (int k = a; k <= e; ++k) m = std::min (m, gNow[0][(size_t) k]);
+                disp[(size_t) b].store ((float) m, std::memory_order_relaxed);
+            }
+        }
         // apply, back to time, overlap-add (sqrt-Hann both ways, hop N/4: the windows sum to 2)
         for (int c = 0; c < nc; ++c)
         {

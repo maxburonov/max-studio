@@ -12,6 +12,8 @@
 #include "maxdsp/VoiceLearn.h"
 #include "maxdsp/VoiceTame.h"
 #include <string>
+#include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <complex>
 #include <vector>
@@ -122,6 +124,19 @@ namespace maxdsp
         int latency() const { return tameMode == TameMode::spectral ? spec.latency() : 0; }
         std::atomic<float> grDb { 0.0f };
         float deessDb() const { return des.reductionDb(); }   // the de-esser's reduction now (display)
+        // what Tame cuts now at hz (the learnt bands + the spectral cut), dB <= 0 (display)
+        double tameCutDb (double hz) const
+        {
+            double d = toneOn ? res.curveDb (hz) : 0.0;
+            if (tameMode == TameMode::spectral)
+            {
+                const double pos = std::log (std::max (hz, 30.0) / 30.0) / std::log (20000.0 / 30.0) * VoiceSpectralTame::kDisp - 0.5;
+                const int b = std::clamp ((int) std::floor (pos), 0, VoiceSpectralTame::kDisp - 1), b2 = std::min (b + 1, VoiceSpectralTame::kDisp - 1);
+                const double f = std::clamp (pos - b, 0.0, 1.0);
+                d += spec.cutNow (b) * (1.0 - f) + spec.cutNow (b2) * f;
+            }
+            return d;
+        }
 
     private:
         struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};

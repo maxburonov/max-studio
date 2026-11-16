@@ -216,6 +216,7 @@ public:
     }
     const maxdsp::MaxVoice::Learnt& learnt() const { return mv.learnt(); }
     float deessNow() const { return mv.deessDb(); }
+    double tameCutNow (double hz) const { return isEnabled() ? mv.tameCutDb (hz) : 0.0; }
 
     // ---- audio ----
     void initialise (const te::PluginInitialisationInfo& info) override
@@ -352,6 +353,7 @@ public:
         fftIn.assign ((size_t) fftN, 0.0f); spec.assign ((size_t) bins, -90.0f); peak = spec;
         for (auto& v : grHist) v = 0;
         if (plugin.state.hasProperty ("shotSel")) selected = jlimit (0, (int) numMods - 1, (int) plugin.state["shotSel"]);   // screenshot hook (mvtame)
+        demo = (bool) plugin.state.getProperty ("shotDemo", false);
         startTimerHz (60);
     }
     ~MaxVoiceEditor() override { stopTimer(); }
@@ -464,6 +466,7 @@ private:
     dsp::FFT fft { fftOrder }; std::vector<float> fftIn, spec, peak; int fftFill = 0;
     std::vector<float> fftWork = std::vector<float> ((size_t) fftN * 2);
     float grHist[240]; int grPos = 0;
+    float inHist[240] {}, outHist[240] {};   // the levels (0..1 of -60..0 dBFS), for the dynamics waveform
     std::unique_ptr<FileChooser> chooser;
 
     static float binHz (int i) { return 30.0f * std::pow (20000.0f / 30.0f, (float) i / (bins - 1)); }
@@ -473,11 +476,27 @@ private:
     {
         const float dt = 1.0f / 60.0f; phase += dt;
         auto ease = [dt] (float& v, float target, float rate) { v += (target - v) * (1.0f - std::exp (-rate * dt)); };
-        const float in = plugin.inPeak.exchange (0.0f), out = plugin.outPeak.exchange (0.0f), g = plugin.gr.exchange (0.0f);
+        float in = plugin.inPeak.exchange (0.0f), out = plugin.outPeak.exchange (0.0f), g = plugin.gr.exchange (0.0f);
+        if (demo)   // screenshot hook (mvdemo): a sung phrase's levels and spectrum, nothing played
+        {
+            demoT += dt;
+            const float env = 0.55f + 0.35f * std::sin (demoT * 2.3f) * std::sin (demoT * 0.7f + 1.0f) + 0.1f * std::sin (demoT * 11.0f);
+            in = Decibels::decibelsToGain (-36.0f + 30.0f * jlimit (0.0f, 1.0f, env)); g = jmax (0.0f, (env - 0.45f) * 9.0f);
+            out = in * Decibels::decibelsToGain (6.0f - g);
+            for (int i = 0; i < bins; ++i)
+            {
+                const float f = binHz (i), lf = std::log2 (f / 1000.0f);
+                float db = -38.0f - 6.0f * lf * lf * (f < 1000 ? 0.6f : 1.0f) - (f < 120 ? 30.0f * (1.0f - f / 120.0f) : 0.0f);
+                for (float h : { 220.0f, 440.0f, 660.0f, 880.0f, 1320.0f, 2900.0f }) db += 9.0f * std::exp (-std::pow (std::log2 (f / h) * 9.0f, 2.0f));
+                db += 3.0f * std::sin (demoT * 3.0f + lf * 5.0f);
+                auto& v = spec[(size_t) i]; v += (db - v) * 0.3f;
+            }
+        }
         auto toLevel = [] (float pk) { return jlimit (0.0f, 1.0f, (Decibels::gainToDecibels (pk, -60.0f) + 60.0f) / 60.0f); };
         ease (inShow, toLevel (in), toLevel (in) > inShow ? 30.0f : 6.0f);
         ease (outShow, toLevel (out), toLevel (out) > outShow ? 30.0f : 6.0f);
         ease (grShow, g, g > grShow ? 25.0f : 5.0f);
+        inHist[grPos] = toLevel (in); outHist[grPos] = toLevel (in * Decibels::decibelsToGain (-g));   // white = what is left after the reduction (without the makeup)
         grHist[grPos] = grShow; grPos = (grPos + 1) % 240;
         ease (matchEase, (float) plugin.matchShown(), 10.0f); ease (intensityEase, (float) plugin.intensity(), 10.0f);
         // analyser frames from the plug-in's output
@@ -501,7 +520,7 @@ private:
         idleTicks = moving ? 0 : idleTicks + 1;
         if (idleTicks < 180) repaint();
     }
-    int idleTicks = 0; bool wasAnalysing = false;
+    int idleTicks = 0; bool wasAnalysing = false; bool demo = false; float demoT = 0;
     void analyse()
     {
         std::fill (fftWork.begin(), fftWork.end(), 0.0f);
@@ -603,10 +622,66 @@ private:
             footer (g, r, l.valid ? String (l.numCuts) + (l.numCuts == 1 ? " cut" : " cuts") : String ("learn"), "RESONANCES", on);
         }
     }
-    Rectangle<float> tameModeR (int i) const { const auto v = vizR(); return { v.getX() + 22 + i * 132.0f, v.getBottom() - 52, 124, 32 }; }
-    // TAME: the resonance mode, what was learnt (resonance cuts) and what the de-esser does now
+    Rectangle<float> tameModeR (int i) const { const auto v = vizR(); return { v.getX() + 22 + i * 132.0f, v.getBottom() - 46, 124, 32 }; }
+    static constexpr int kCutPts = 120;
+    std::array<float, kCutPts> cutEase {};
+    // TAME (design/324_mod_tame.png): the live spectrum, "CUT NOW" - what Tame takes away at each frequency this moment -
+    // the learnt resonances marked, the de-ess zone with what it does now; the mode chips under the plot
     void tameDetail (Graphics& g, Rectangle<float> v)
     {
+        const auto area = v.withTrimmedBottom (56.0f);
+        freqGrid (g, area);
+        const auto plot = area.reduced (0, 14).withTrimmedBottom (14);
+        auto yOf = [&] (float db) { return jlimit (plot.getY(), plot.getBottom(), plot.getY() + (6.0f - db) / 86.0f * plot.getHeight()); };
+        const auto& l = plugin.learnt();
+        // the de-ess zone (4.5 - 10 kHz), brighter while it acts
+        const float de = plugin.deessNow();
+        {
+            const float x0 = fx (4500.0f, plot), x1 = fx (10000.0f, plot);
+            g.setColour (pink.withAlpha (0.10f + jlimit (0.0f, 0.25f, de * 0.04f))); g.fillRect (Rectangle<float> (x0, plot.getY() + 22, x1 - x0, plot.getHeight() - 22));
+            g.setColour (pink); g.setFont (FontOptions (11.5f, Font::bold));
+            g.drawText (de > 0.05f ? "DE-ESS " + String::fromUTF8 ("\xe2\x88\x92") + String (de, 1) : String ("DE-ESS"), Rectangle<float> (x0, plot.getY() + 46, x1 - x0, 16), Justification::centred);
+        }
+        // the learnt resonances: a stripe and its frequency
+        for (int k = 0; l.valid && k < l.numCuts; ++k)
+        {
+            const float x = fx ((float) l.cuts[(size_t) k].hz, plot), w = jmax (6.0f, plot.getWidth() * 0.022f);
+            g.setColour (pink.withAlpha (0.16f)); g.fillRect (Rectangle<float> (x - w / 2, plot.getY() + 22, w, plot.getHeight() - 22));
+            const double hz = l.cuts[(size_t) k].hz;
+            g.setColour (pink); g.setFont (FontOptions (11.0f, Font::bold));
+            g.drawText (hz >= 1000 ? String (hz / 1000.0, 1) + "k" : String (roundToInt (hz)), Rectangle<float> (x - 24, plot.getBottom() - 34, 48, 14), Justification::centred);
+        }
+        // the live spectrum (eased), filled
+        Path fill, line;
+        for (int i = 0; i < bins; ++i)
+        {
+            const float x = plot.getX() + plot.getWidth() * i / (bins - 1), y = yOf (spec[(size_t) i] + 10.0f);
+            if (i == 0) { fill.startNewSubPath (x, plot.getBottom()); fill.lineTo (x, y); line.startNewSubPath (x, y); }
+            else { fill.lineTo (x, y); line.lineTo (x, y); }
+        }
+        fill.lineTo (plot.getRight(), plot.getBottom()); fill.closeSubPath();
+        { ColourGradient ag (Colour (0x8c8caaff), 0, plot.getY(), Colour (0x003c64ff), 0, plot.getBottom(), false); g.setGradientFill (ag); g.fillPath (fill); }
+        g.setColour (Colour (0xb3bed2ff)); g.strokePath (line, PathStrokeType (1.0f));
+        // CUT NOW: a line at the top that dips where Tame takes level away this moment (eased per point)
+        const float base = plot.getY() + 22.0f;
+        Path cut;
+        for (int i = 0; i < kCutPts; ++i)
+        {
+            const float hz = 30.0f * std::pow (20000.0f / 30.0f, i / (float) (kCutPts - 1));
+            const float want = (float) plugin.tameCutNow (hz);
+            auto& e = cutEase[(size_t) i]; e += (want - e) * (want < e ? 0.6f : 0.12f);
+            const float x = fx (hz, plot), y = jmin (plot.getBottom(), base - e * 4.0f);
+            if (i == 0) cut.startNewSubPath (x, y); else cut.lineTo (x, y);
+        }
+        g.setColour (Colours::white); g.strokePath (cut, PathStrokeType (2.4f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (Colours::white); g.setFont (FontOptions (12.0f, Font::bold));
+        g.drawText ("CUT NOW", Rectangle<float> (plot.getX() + 14, plot.getY() + 2, 120, 16), Justification::centredLeft);
+        if (! l.valid)
+        {
+            g.setColour (Colours::white.withAlpha (0.75f)); g.setFont (FontOptions (13.0f));
+            g.drawText ("Press Learn whole song: Tame finds this voice's resonances.", plot.withTrimmedTop (40).removeFromTop (20), Justification::centred);
+        }
+        // the mode chips
         static const char* names[] { "STATIC", "DYNAMIC", "SPECTRAL" };
         for (int i = 0; i < 3; ++i)
         {
@@ -617,31 +692,7 @@ private:
         }
         g.setColour (Colours::white.withAlpha (0.6f)); g.setFont (FontOptions (12.0f));
         g.drawText (plugin.tameMode() == 2 ? "Every frequency, every moment. 21 ms" : plugin.tameMode() == 1 ? "Learnt bands, while they ring. 0 ms" : "Learnt bands, all the time. 0 ms",
-                    Rectangle<float> (v.getX() + 22 + 3 * 132.0f, v.getBottom() - 52, v.getWidth() - 44 - 3 * 132.0f, 32), Justification::centredLeft);
-        const auto& l = plugin.learnt();
-        auto r = v.reduced (22, 18);
-        g.setColour (Colour (0xffc9d5ff)); g.setFont (MaxHW::font (9.0f, true, 0.18f));
-        g.drawText ("RESONANCES (LEARNT FROM THE WHOLE SONG)", r.removeFromTop (16), Justification::centredLeft);
-        r.removeFromTop (8);
-        g.setFont (FontOptions (15.0f));
-        if (! l.valid || l.numCuts == 0)
-        {
-            g.setColour (Colours::white.withAlpha (0.7f));
-            g.drawText (l.valid ? "None stand out in this voice." : "Press Learn whole song.", r.removeFromTop (24), Justification::centredLeft);
-        }
-        for (int k = 0; l.valid && k < l.numCuts; ++k)
-        {
-            const auto& c = l.cuts[(size_t) k];
-            const String hz = c.hz >= 1000 ? String (c.hz / 1000.0, 2) + " kHz" : String (roundToInt (c.hz)) + " Hz";
-            g.setColour (Colours::white);
-            g.drawText (hz + "    " + String::fromUTF8 ("\xe2\x88\x92") + String (std::abs (c.db), 1) + " dB    Q " + String (c.q, 1), r.removeFromTop (24), Justification::centredLeft);
-        }
-        r.removeFromTop (14);
-        g.setColour (Colour (0xffc9d5ff)); g.setFont (MaxHW::font (9.0f, true, 0.18f));
-        g.drawText ("DE-ESSER", r.removeFromTop (16), Justification::centredLeft);
-        g.setColour (Colours::white); g.setFont (FontOptions (15.0f));
-        const float de = plugin.deessNow();
-        g.drawText (de > 0.05f ? String::fromUTF8 ("\xe2\x88\x92") + String (de, 1) + " dB on the \"s\" now" : String ("Waiting for an \"s\""), r.removeFromTop (24), Justification::centredLeft);
+                    Rectangle<float> (v.getX() + 22 + 3 * 132.0f, v.getBottom() - 46, v.getWidth() - 44 - 3 * 132.0f, 32), Justification::centredLeft);
     }
     void footer (Graphics& g, Rectangle<float> r, const String& value, const String& label, bool on)
     {
@@ -801,23 +852,35 @@ private:
         }
         if (plugin.learnFailed) { g.setColour (pink); g.setFont (FontOptions (12.0f)); g.drawText ("Too little voice was heard - play a sung part and listen again.", v.withTrimmedTop (60).withHeight (20), Justification::centred); }
     }
+    // DYNAMICS (design/324_mod_dyn.png): the voice scrolling by - what comes in (light) and what is left after the gain reduction (white) as a
+    // mirrored waveform -, the gain reduction riding on top, the newest moment on the right
     void dynDetail (Graphics& g, Rectangle<float> v)
     {
-        const auto plot = v.reduced (16, 30);
+        const auto plot = v.reduced (16, 24);
+        const float mid = plot.getY() + plot.getHeight() * 0.58f, half = plot.getHeight() * 0.36f;
         g.setColour (Colours::white.withAlpha (0.05f)); for (int i = 1; i < 4; ++i) g.fillRect (plot.getX(), plot.getY() + plot.getHeight() * i / 4, plot.getWidth(), 1.0f);
-        // gain reduction history: a filled band from the top, the newest on the right
-        Path p; p.startNewSubPath (plot.getX(), plot.getY());
-        for (int i = 0; i < 240; ++i) { const float x = plot.getX() + plot.getWidth() * i / 239.0f, y = plot.getY() + jmin (1.0f, grHist[(grPos + i) % 240] / 12.0f) * plot.getHeight(); p.lineTo (x, y); }
-        p.lineTo (plot.getRight(), plot.getY()); p.closeSubPath();
-        { ColourGradient gg (Colour (0x00ffffff), 0, plot.getY(), Colour (0x59ffffff), 0, plot.getY() + plot.getHeight() * 0.5f, false); g.setGradientFill (gg); g.fillPath (p); }
-        g.setColour (Colours::white); g.strokePath (p, PathStrokeType (1.8f));
+        auto wave = [&] (const float* h, Colour c, bool grad)
+        {
+            Path p;
+            for (int i = 0; i < 240; ++i) { const float x = plot.getX() + plot.getWidth() * i / 239.0f, a = h[(grPos + i) % 240] * half; if (i == 0) p.startNewSubPath (x, mid - a); else p.lineTo (x, mid - a); }
+            for (int i = 239; i >= 0; --i) { const float x = plot.getX() + plot.getWidth() * i / 239.0f, a = h[(grPos + i) % 240] * half; p.lineTo (x, mid + a); }
+            p.closeSubPath();
+            if (grad) { ColourGradient wg (c, 0, mid - half, c.withAlpha (0.55f), 0, mid, true); g.setGradientFill (wg); } else g.setColour (c);
+            g.fillPath (p);
+        };
+        wave (inHist, Colour (0x667c96ff), false);              // in: what the compressor was given
+        wave (outHist, Colour (0xf0eef2ff), true);              // what is left of it after the reduction
+        // the gain reduction on top (0 dB at the top line, 12 dB down to a third of the plot)
+        const float top = plot.getY() + 14;
+        Path gp;
+        for (int i = 0; i < 240; ++i) { const float x = plot.getX() + plot.getWidth() * i / 239.0f, y = top + jmin (1.0f, grHist[(grPos + i) % 240] / 12.0f) * plot.getHeight() * 0.3f; if (i == 0) gp.startNewSubPath (x, y); else gp.lineTo (x, y); }
+        g.setColour (Colours::white); g.strokePath (gp, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        { Path d; Path ln; ln.startNewSubPath (plot.getX(), top); ln.lineTo (plot.getRight(), top); const float dl[] { 5, 5 }; PathStrokeType (1.0f).createDashedStroke (d, ln, dl, 2); g.setColour (Colours::white.withAlpha (0.3f)); g.fillPath (d); }
+        // now: a soft line at the right edge
+        g.setColour (Colours::white.withAlpha (0.7f)); g.fillRect (plot.getRight() - 1.0f, plot.getY(), 1.5f, plot.getHeight());
         g.setColour (Colour (0x99a0b4f0)); g.setFont (FontOptions (10.0f));
-        for (int db : { 3, 6, 9 }) g.drawText (String::fromUTF8 ("\xe2\x88\x92") + String (db), Rectangle<float> (plot.getRight() - 30, plot.getY() + plot.getHeight() * db / 12.0f - 7, 28, 14), Justification::centredRight);
-        // the meter and the reading
-        const auto mr = Rectangle<float> (v.getRight() - 22, v.getY() + 30, 10, v.getHeight() - 60);
-        g.setColour (Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (mr, 5);
-        ColourGradient mg (Colours::white, 0, mr.getY(), blueHi, 0, mr.getBottom(), false); g.setGradientFill (mg);
-        g.fillRoundedRectangle (mr.withHeight (jmax (2.0f, jmin (1.0f, grShow / 12.0f) * mr.getHeight())), 5);
+        for (int db : { 6, 12 }) g.drawText (String::fromUTF8 ("\xe2\x88\x92") + String (db), Rectangle<float> (plot.getRight() - 34, top + plot.getHeight() * 0.3f * db / 12.0f - 7, 30, 14), Justification::centredRight);
+        // the reading
         auto box = Rectangle<float> (v.getX() + 18, v.getBottom() - 56, 150, 40);
         g.setColour (Colour (0xcc020828)); g.fillRoundedRectangle (box, 10);
         g.setColour (Colour (0xff9fb2f0)); g.setFont (MaxHW::font (8.5f, true, 0.16f)); g.drawText ("GAIN REDUCTION", box.reduced (12, 6).withHeight (12), Justification::centredLeft);

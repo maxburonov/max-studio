@@ -4000,6 +4000,13 @@ public:
                         {
                             at->pluginList.insertPlugin (pl, 0, nullptr);
                             if (shot.contains ("mvtame")) pl->state.setProperty ("shotSel", 4, nullptr);   // the TAME page
+                            if (shot.contains ("mvdyn")) pl->state.setProperty ("shotSel", 2, nullptr);    // the DYNAMICS page
+                            if (shot.contains ("mvdemo"))   // levels / spectrum made up in the window, and learnt resonances
+                            {
+                                pl->state.setProperty ("shotDemo", true, nullptr);
+                                pl->state.setProperty ("learnt", "v5 -3.2 136 -20 2.0 -12 3 1300 -4.0 6 -18 2900 -5.0 6 -18 6800 -3.0 5 -18", nullptr);
+                                pl->restorePluginStateFromValueTree (pl->state.createCopy());
+                            }
                             Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
                         }
                 // Max Virtual Mix Rack: the window with five modules in it and a vocal-like signal through it (vmrwin)

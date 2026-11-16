@@ -1993,3 +1993,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   bo'lsin pluginda": measured body / density / LRA / tone change (evalf.py): fuller than Instinct but less dense (12.8 vs
   11.2 dB peak over loudness) -> peak stage (learnt ceiling +8 dB over the voice's loudness, release 15 ms): body +10.5 vs
   +7.3, density 10.8 vs 11.2, LRA 2.5 vs 2.3, tone change 3.8 vs 3.6. Learnt text v5. 0.1.39. Analyzers: PNG mockup first.
+- 2026-11-17 01:xx analyzers per the approved designs (user 00:58): TAME (324_mod_tame) - live spectrum, CUT NOW (what
+  Tame takes away this moment: the learnt bands + the spectral cut, VoiceSpectralTame::cutNow 64 log bands), learnt
+  resonance stripes with their frequencies, DE-ESS zone with its reduction, mode chips; DYNAMICS (324_mod_dyn) - mirrored
+  waveform: in (light) and what is left after the reduction (white), GR line on top. Shot hooks mvdyn / mvdemo. 0.1.40.
+  01:33 user "Buildi macga ulab beraymi?" -> yes, 0.1.39 build'ga tayyor. 01:47 "Dizaynni yakunlaysanmi hali?" -> yes:
+  the knobs of each approved module page next (TAME, DYNAMICS, TONE), each wired to real DSP parameters.
