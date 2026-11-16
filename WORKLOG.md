@@ -1956,3 +1956,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   -34.5 / -27.1 dB on Vocal 1 / 2 / 6 (doing nothing +2.6 / +4.0 / +2.1); tests 2 cases 11 checks, maxdsp 93 cases pass.
   Not in Max Voice's audio path yet (its tone FIR already holds the default low cut). Compress: CompModel fit -22.9 / -21.7
   on Vocal 1 / 2 but Vocal 6 -2.6 (compressed harder at the same level: depends on something learnt) - joint fit running.
+- 2026-11-16 23:xx Compress joint fit (Vocal 1/2/6) stops at -21.9 / -23.9 / -3.1 dB: Vocal 6 is compressed by something
+  learnt that is not a visible parameter - next from the 4a signals/ renders. Run 4b map (effect.py): Delay Mix, Reverb Mix,
+  Delay Time and Smooth Depth change nothing (bit-identical; mixes follow Intensity); Saturation Tone = a tilt (+-3 dB at
+  12 kHz); the rest small (FX at -19 dB by default). docs/maxvoice/lab4.md.

@@ -43,3 +43,22 @@ Fitted on Vocal 1 alone: −22.9 dB (doing nothing −12.6), Vocal 2 −21.7 (�
 Vocal 6 is compressed much harder at the same level (−2.5 dB at −18…−12 dBFS where Vocal 1 gets +1.7 dB), so the
 reference's compressor depends on something it learnt from the voice (not only on the level). Joint fit on 1 / 2 / 6:
 see below.
+Joint fit on Vocal 1 / 2 / 6 (`cfit3.py`, 2 rounds): −21.9 / −23.9 / **−3.1 dB** — one CompModel cannot do both. Vocal 6's
+params differ from Vocal 1's only in the EQ frequencies, Release (112 / 116), De-ess and Input (+2.6 / −3.2), so what makes
+the difference is not a visible parameter (the section also has Leveler Range 4 dB / Speed 50, Threshold 0.0, Ratio 4,
+Attack 15 ms). Next: the 4a `signals/` renders (levels, attrel, bursts through each voice's learnt chain) to see the
+static curve and timing per voice.
+
+## Run 4b: which knobs change the sound at all (`effect.py`: each setting's `voice.wav` against the default's)
+The test signals of 4b (sweep / levels / attrel) are not learnt; `sweep.wav` (the first signal, −12 dBFS) came back
+identical to the input in every setting (as in run 1) — use `sweep_-18` and later. On the learnt `voice.wav`:
+- **No effect at all (bit-identical to the default):** Delay Mix, Reverb Mix, Delay Time (all 7 steps), Smooth Depth (all 5).
+  Delay Mix = 100 is shown in the parameters after listening, but the sound does not change: the mixes follow the
+  Intensity macro (run 2: Intensity 0…150 % moved Delay / Reverb Mix 2…10). So the wet level must be measured through
+  Intensity, or from the 4a `modules/Delay.wav`, `Reverb.wav` (each alone on the learnt chain).
+- **Small effects** (Delay / Reverb are at ≈ −19 dB at the default 5 %): Delay Feedback (−36 … −29 dB difference; echoes every
+  ≈ 513 ms at Feedback 90), Delay Mode (Tape / Ping-pong −19 / −24 dB; Dub −58; Clean = default), Reverb Mode / Size /
+  Pre-delay (≈ −19 dB each; Hall = default), Reverb Decay (−46 … −28), Reverb Duck 100 (−24 dB, side −23.5), Width Delay /
+  Detune (≈ −28 dB), Smooth Low / High (−29 … −76 dB), De-ess (−55 … −28 dB; +0.3 dB level at 100).
+- **Saturation Tone** is a tilt: −100 → +0.8 dB at 125 Hz, −3.0 dB at 12 kHz; +100 → −1.0 / +2.7 dB; +50 → about half.
+  **Saturation Type** (Tube = default): Console / Pentode / Tape −25 / −28 / −22 dB, small tone changes (≤ 0.7 dB).
