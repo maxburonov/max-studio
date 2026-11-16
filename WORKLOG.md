@@ -1999,3 +1999,6 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   waveform: in (light) and what is left after the reduction (white), GR line on top. Shot hooks mvdyn / mvdemo. 0.1.40.
   01:33 user "Buildi macga ulab beraymi?" -> yes, 0.1.39 build'ga tayyor. 01:47 "Dizaynni yakunlaysanmi hali?" -> yes:
   the knobs of each approved module page next (TAME, DYNAMICS, TONE), each wired to real DSP parameters.
+- 2026-11-17 01:50 user "Eq vocaldan bubnit qiladigan chastotalarni ham olishi kerak. Uni qilguningcha build fayllarini t9
+  ga o'tkaz. Mac yongan": the session is linked to the Windows PC ("max"), not the Mac - asked the user to open this chat on
+  the Mac (T9 sync waits). Mud ("bubnit"): a dynamic low-mid band, measured (moment boom vs kept body).
