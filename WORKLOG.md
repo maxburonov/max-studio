@@ -1946,3 +1946,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   time = paced in a helper, no audio device), Save to "Instinct 4b test" (folder made with a run4b.txt note), Every parameter on,
   modules / signals off: 93 settings, est. 4 h 9 min, started 17:08. Both folders checked growing. Caveat: both windows share
   progress_measure.txt / job.xml in the app data folder - the end status in a window can be wrong; the folders are the truth.
+- 2026-11-16 17:10 user "soat 03:00 da tekshirasan va ishingni boshlaysan": a reminder into this session at 03:00 (Tashkent) - check 4a / 4b by their folders, then start the Max Voice module fits + null tests from runs 3 and 4. The 20:37 reminder deleted.
