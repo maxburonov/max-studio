@@ -8,7 +8,7 @@ namespace maxdsp
         double loudnessFirst (const float* mono, int n, double sr, double seconds)
         {
             if (mono == nullptr || n <= 0 || sr <= 0) return -100.0;
-            n = std::min (n, (int) std::lround (seconds * sr));
+            if (seconds * sr < (double) n) n = std::max (1, (int) std::lround (seconds * sr));
             // K-weighting: the BS.1770 high shelf and high-pass, designed for this rate
             const double pi = 3.14159265358979323846;
             double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;

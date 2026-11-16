@@ -22,3 +22,26 @@ What Instinct does that is kept (measured, `lab4.md`): the learnt low cut (pitch
 the EQ shapes, the reverb / delay characters (RT60 per mode / decay), the doubler width. What is ours: whole-take
 learning (not the first 8 s), loudness levelling to a target, real dynamic resonance and sibilance control, a
 deterministic space.
+
+## Prototype chain, measured (2026-11-16 23:xx) — `tools/maxvoice/lab4/mvb.cpp`, `evalb.py`
+Chain (all learnt from the whole take, minimum phase, **no latency**): level trim to −21.2 LUFS → learnt low cut
+(`VoiceEq`) → tone match (9 octave bells towards the measured target, iterated for overlap) → resonances (`VoiceResonances`,
+up to 5 cuts, learnt after the tone match, 800 Hz – 8 kHz) → compressor (`voicelearn::compress (0)`) → air shelf +5 dB at
+5 kHz → de-esser (`VoiceDeEsser`, Linkwitz-Riley split at 4.5 kHz, acts over the voice's own normal ratio) → output to −18 LUFS.
+
+| criterion (19 voices) | Instinct | ours | |
+|---|---|---|---|
+| output loudness spread | sd 6.6 LU (worst −38.5) | **sd 0.1 LU** (−18.0) | better |
+| loudness range | 2.2 LU | **3.2 LU** (min 1.5) | better (one voice under 2.5) |
+| strongest resonance (800 Hz – 8 kHz) | 3.9 dB (worst 5.4) | **3.1 dB** (worst 4.7) | lower on 17 / 19 |
+| "s" peaks re loudness | −31.7 dB (worst −28.3) | **−35.6 dB** (worst −33.3) | lower on 19 / 19 |
+| normal top (not dulled) | −25.0 dB | −24.9 dB | the same |
+| under 80 Hz | −46.5 dB (worst −32.6) | −47.2 dB (worst −37.8) | lower on 13 / 19, worst better |
+| tone spread across voices | 6.30 dB | **5.42 dB** | better |
+| latency | 218 ms | **0** | |
+
+Metric fixes on the way (applied to both, baseline re-measured): the sibilance number is now two — how loud the "s" gets
+(99th percentile of the 4.5–10 kHz band in 10 ms frames, re loudness) and the normal tone's top (median ratio) — the
+first form (p98 − median of one ratio) rewarded dulling the normal tone. Resonance is read on a 1/12-octave grid
+(the 3 Hz form counted the sung note's harmonics) and from 800 Hz (below it, the peaks are the most-sung notes).
+Left: one voice's loudness range 1.5 LU (too even); the lows of the deepest voices; Width / Space; wiring into Max Voice.

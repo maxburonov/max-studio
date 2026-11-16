@@ -20,16 +20,31 @@ def ltas(x):
     f,p=welch(x,sr,nperseg=8192); act=x
     return np.array([10*np.log10(np.mean(p[(f>c/2**(1/6))&(f<c*2**(1/6))])+1e-20) for c in cent])
 def resonance(x):
-    f,p=welch(x,sr,nperseg=16384); L=10*np.log10(p+1e-20); k=(f>200)&(f<8000)
-    lf=np.log2(np.maximum(f,1)); sm=np.array([np.mean(L[(lf>a-0.5)&(lf<a+0.5)]) for a in lf[k]])
-    return float(np.max(L[k]-sm))       # strongest narrow peak over the 1-octave average
+    # ringing bands, not the sung note's harmonics: the spectrum on a 1/12-octave grid (each point = mean power over
+    # +-1/24 oct), the strongest point over its 1-octave average, 800 Hz - 8 kHz (lower: the sung notes themselves)
+    f,p=welch(x,sr,nperseg=8192)
+    g=800*2**(np.arange(0,int(np.log2(8000/800)*12)+1)/12)
+    L=np.array([10*np.log10(np.mean(p[(f>c*2**(-1/24))&(f<c*2**(1/24))])+1e-20) for c in g])
+    G=np.array([10*np.log10(np.mean(p[(f>c*2**(-1/2))&(f<c*2**(1/2))])+1e-20) for c in g])
+    return float(np.max(L-G))
 def sibilance(x):
     f,t,X=stft(x,sr,nperseg=1024); P=np.abs(X)**2
     hb=(f>4500)&(f<10000); bb=(f>200)&(f<3000)
     tot=10*np.log10(np.sum(P,0)+1e-20); act=tot>tot.max()-35
     r=10*np.log10(np.sum(P[hb],0)+1e-20)-10*np.log10(np.sum(P[bb],0)+1e-20)
     return float(np.percentile(r[act],98)-np.median(r[act]))   # how far the 's' moments stand over the normal tone
+def sibpeak(x):
+    # how loud the "s" gets: the 99th percentile of the 4.5-10 kHz band in 10 ms frames, re the integrated loudness
+    f,t,X=stft(x,sr,nperseg=512,noverlap=0); P=np.abs(X)**2; hb=(f>4500)&(f<10000)
+    e=10*np.log10(np.sum(P[hb],0)/512+1e-20); tot=10*np.log10(np.sum(P,0)/512+1e-20); act=tot>tot.max()-40
+    return float(np.percentile(e[act],99)-lufs(x))
+def air(x):
+    # the normal tone's top: median of 4.5-10 kHz over 0.2-3 kHz on voiced (not sibilant) frames - so de-essing does not dull it
+    f,t,X=stft(x,sr,nperseg=1024); P=np.abs(X)**2; hb=(f>4500)&(f<10000); bb=(f>200)&(f<3000)
+    tot=10*np.log10(np.sum(P,0)+1e-20); act=tot>tot.max()-35
+    r=10*np.log10(np.sum(P[hb],0)+1e-20)-10*np.log10(np.sum(P[bb],0)+1e-20)
+    return float(np.median(r[act]))
 def rumble(x):
     f,p=welch(x,sr,nperseg=8192); return 10*np.log10(np.sum(p[f<80])/np.sum(p)+1e-20)
 def metrics(x):
-    return dict(lufs=lufs(x),lra=lra(x),res=resonance(x),sib=sibilance(x),rumble=rumble(x),ltas=ltas(x).tolist())
+    return dict(lufs=lufs(x),lra=lra(x),res=resonance(x),sib=sibilance(x),sibpk=sibpeak(x),air=air(x),rumble=rumble(x),ltas=ltas(x).tolist())

@@ -1972,3 +1972,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   yaxshi natija bersin" -> CLAUDE.md exception for Max Voice; docs/maxvoice/better.md: result-quality criteria and
   Instinct's baseline on 19 voices (quality.py): output loudness sd 6.6 LU (it does not level voices - the trim is taken
   back), LRA 2.2, resonance 12.1 dB, sibilance 38.3, <80 Hz -46.5, tone spread 6.30 dB, first 1.2 s dry, 218 ms latency.
+- 2026-11-16 23:2x-23:5x (better, step 1): VoiceTame.h/.cpp (resonances, de-esser; tests 2 cases), prototype chain mvb.cpp
+  measured on the 19 voices against Instinct (better.md): loudness sd 0.1 vs 6.6 LU, LRA 3.2 vs 2.2, resonance lower on
+  17/19, "s" peaks lower on 19/19 with the normal top kept (-24.9 vs -25.0), tone spread 5.42 vs 6.30 dB, latency 0 vs 218 ms.
+  Metric fixes (sibilance split in two, resonance on a 1/12-octave grid from 800 Hz) re-run on Instinct too.
