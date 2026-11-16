@@ -215,61 +215,168 @@ namespace maxdsp
         return p;
     }
 
+    // ------------------------------------------------------------------ stage 3 chain
+    std::string MaxVoice::Learnt::toText() const
+    {
+        if (! valid) return {};
+        std::string s = "v3 " + std::to_string (trimDb) + " " + std::to_string (lowCutHz) + " " + std::to_string (deessNormalDb) + " "
+                      + std::to_string (outGainDb) + " " + std::to_string (numCuts);
+        for (int i = 0; i < numCuts; ++i) s += " " + std::to_string (cuts[(size_t) i].hz) + " " + std::to_string (cuts[(size_t) i].db) + " " + std::to_string (cuts[(size_t) i].q);
+        return s;
+    }
+
+    MaxVoice::Learnt MaxVoice::Learnt::fromText (const std::string& s)
+    {
+        Learnt l;
+        std::vector<double> v; std::string tok;
+        for (size_t i = 0; i <= s.size(); ++i)
+        {
+            if (i == s.size() || s[i] == ' ') { if (! tok.empty() && tok != "v3") v.push_back (std::atof (tok.c_str())); tok.clear(); }
+            else tok += s[i];
+        }
+        if (s.rfind ("v3", 0) != 0 || v.size() < 5) return l;
+        l.trimDb = std::clamp (v[0], -40.0, 40.0); l.lowCutHz = std::clamp (v[1], 20.0, 400.0); l.deessNormalDb = v[2]; l.outGainDb = std::clamp (v[3], -40.0, 40.0);
+        l.numCuts = std::clamp ((int) v[4], 0, VoiceResonances::kMax);
+        if ((int) v.size() < 5 + 3 * l.numCuts) { l.numCuts = 0; }
+        for (int i = 0; i < l.numCuts; ++i) l.cuts[(size_t) i] = { v[5 + 3 * (size_t) i], v[6 + 3 * (size_t) i], v[7 + 3 * (size_t) i] };
+        l.valid = true;
+        return l;
+    }
+
     void MaxVoice::prepare (double sampleRate, int maxBlock)
     {
         sr = sampleRate;
-        std::vector<float> h (kVoiceFir, kVoiceFir + sizeof (kVoiceFir) / sizeof (float));
-        firPeak = kVoiceFirPeak;
-        if (std::abs (sr - 48000.0) > 1.0)
-        {
-            h = FirConvolver::resample48k (h, sr, kVoiceFirPeak);
-            firPeak = (int) std::lround (kVoiceFirPeak * sr / 48000.0);
-        }
-        fir.prepare (h, 128);
-        std::vector<float> d ((size_t) firPeak + 1, 0.0f); d[(size_t) firPeak] = 1.0f; dry.prepare (d, 128);
-        comp.prepare (sr);
-        match.prepare (sr); mono.assign ((size_t) std::max (maxBlock, 1), 0.0f);
+        comp.prepare (sr); match.prepare (sr); eq.prepare (sr); tone.prepare (sr); res.prepare (sr); des.prepare (sr);
+        mono.assign ((size_t) std::max (maxBlock, 1), 0.0f);
+        setLearnt (learntNow);
+        updateTone();
         setIntensity (intensity);
         reset();
     }
 
-    void MaxVoice::reset() { fir.reset(); dry.reset(); comp.reset(); match.reset(); }
+    void MaxVoice::reset()
+    {
+        comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); des.reset();
+        for (int c = 0; c < 2; ++c) air.z1[c] = air.z2[c] = 0;
+    }
+
+    void MaxVoice::setLearnt (const Learnt& l)
+    {
+        learntNow = l;
+        eq.set (l.valid ? l.lowCutHz : 100.0, 1000.0, 3.0, 0.0);
+        res.setCuts (l.cuts, l.valid ? l.numCuts : 0);
+        des.setNormal (l.valid ? l.deessNormalDb : -6.0);
+    }
+
+    void MaxVoice::updateTone()
+    {
+        if (match.learnt()) tone.learn (match.voiceDb(), match.targetDb(), &VoiceMatchEq::gridHz);
+        else tone.clear();
+    }
+
+    void MaxVoice::designAir()
+    {
+        // high shelf at 5 kHz (RBJ, S = 0.7)
+        const double A = std::pow (10.0, airDb / 40.0), w = 2 * M_PI * std::min (5000.0, 0.45 * sr) / sr, cs = std::cos (w);
+        const double al = std::sin (w) / 2 * std::sqrt ((A + 1 / A) * (1 / 0.7 - 1) + 2), sa = 2 * std::sqrt (A) * al, a0 = (A + 1) - (A - 1) * cs + sa;
+        air.b0 = A * ((A + 1) + (A - 1) * cs + sa) / a0; air.b1 = -2 * A * ((A - 1) + (A + 1) * cs) / a0; air.b2 = A * ((A + 1) + (A - 1) * cs - sa) / a0;
+        air.a1 = 2 * ((A - 1) - (A + 1) * cs) / a0; air.a2 = ((A + 1) - (A - 1) * cs - sa) / a0;
+    }
+
+    double MaxVoice::eqCurve (double hz) const
+    {
+        // the learnt low cut (two 4th-order Butterworths) and the air shelf, for the display
+        const double fc = 0.9515 * (learntNow.valid ? learntNow.lowCutHz : 100.0), r = std::pow (std::max (hz, 1.0) / fc, 8.0);
+        double d = 20.0 * std::log10 (r / (1.0 + r) + 1e-12);
+        const std::complex<double> z = std::polar (1.0, -2 * M_PI * std::min (hz, 0.49 * sr) / sr);
+        d += 20.0 * std::log10 (std::abs ((air.b0 + air.b1 * z + air.b2 * z * z) / (1.0 + air.a1 * z + air.a2 * z * z)) + 1e-12);
+        return d;
+    }
 
     void MaxVoice::setIntensity (double pct)
     {
         intensity = std::clamp (pct, 0.0, 150.0);
-        // the dynamics were fitted at the default (Compress Amount 50). The amount scales the slope above the
-        // threshold (not measured per amount yet: Lab run with Compress Amount steps is the next measurement)
-        auto p = useCustom ? custom : fittedDynamics();
-        const double k = std::clamp (macroAt (intensity).compress / 50.0, 0.0, 1.9);
+        const auto mac = macroAt (intensity);
+        // the compressor fitted on the reference's Compress module (Compress Amount 50); the amount scales its slope
+        auto p = useCustom ? custom : voicelearn::compress (0.0);
+        const double k = std::clamp (mac.compress / 50.0, 0.0, 1.9);
         const double slope = (1.0 - 1.0 / p.ratio) * k;
         p.ratio = 1.0 / std::max (0.02, 1.0 - std::min (slope, 0.98));
         comp.set (p);
-        if (matchUser < 0) match.setAmount (macroAt (intensity).match);
+        if (matchUser < 0) { match.setAmount (mac.match); tone.setAmount (mac.match / 70.0 * 100.0); }
+        airDb = 5.0 * mac.air / 70.0; designAir();
+        const double tame = std::clamp (intensity / 50.0 * 100.0, 0.0, 150.0);
+        res.setAmount (tame); des.setAmount (tame);
     }
-
-    int MaxVoice::latency() const { return firPeak + fir.latency(); }
 
     void MaxVoice::process (float* const* ch, int nc, int n)
     {
-        const float gin = (float) std::pow (10.0, inDb / 20.0), gout = (float) std::pow (10.0, outDb / 20.0);
+        const bool lv = learntNow.valid;
+        const float gin = (float) std::pow (10.0, (inDb + (lv ? learntNow.trimDb : 0.0)) / 20.0);
+        const float gout = (float) std::pow (10.0, (outDb + (lv ? learntNow.outGainDb : 0.0)) / 20.0);
+        const float guser = (float) std::pow (10.0, inDb / 20.0);
         nc = std::min (nc, 2);
         if (learning && n <= (int) mono.size())                   // the voice as it comes in (after the input trim)
         {
-            for (int i = 0; i < n; ++i) mono[(size_t) i] = gin * (nc > 1 ? 0.5f * (ch[0][i] + ch[1][i]) : ch[0][i]);
+            for (int i = 0; i < n; ++i) mono[(size_t) i] = guser * (nc > 1 ? 0.5f * (ch[0][i] + ch[1][i]) : ch[0][i]);
             match.learnFeed (mono.data(), n);
         }
-        for (int c = 0; c < nc; ++c)
-            for (int i = 0; i < n; ++i)
-            {
-                const float x = ch[c][i] * gin;
-                const float y = fir.process (x, c), d = dry.process (x, c);   // both run: same latency either way
-                ch[c][i] = toneOn ? y : d;
-            }
-        match.process (ch, nc, n);
+        for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] *= gin;
+        if (toneOn) { eq.process (ch, nc, n); tone.process (ch, nc, n); res.process (ch, nc, n); }
         if (dynOn) { comp.process (ch, nc, n); grDb.store (comp.grDb.load()); }
         else grDb.store (0.0f);
-        for (int c = 0; c < nc; ++c)
-            for (int i = 0; i < n; ++i) ch[c][i] *= gout;
+        if (toneOn)
+            for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] = (float) air.run (ch[c][i], c);
+        if (dynOn) des.process (ch, nc, n);
+        for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] *= gout;
+    }
+
+    MaxVoice::Learnt MaxVoice::learnTake (const float* x, int n, double rate, double p10, double intensityPct,
+                                          const std::vector<float>& refDb, std::vector<float>& voiceDbOut)
+    {
+        Learnt l;
+        if (x == nullptr || n < (int) (rate * 1.0) || rate <= 0) return l;
+        const double lufs = voicelearn::loudnessFirst (x, n, rate, 1e9);
+        if (lufs <= -70.0) return l;
+        l.valid = true; l.trimDb = voicelearn::inputGainDb (lufs); l.lowCutHz = voicelearn::lowCutHz (p10);
+        l.deessNormalDb = -6.0; l.outGainDb = 0.0;
+        const int B = 4096;
+        MaxVoice t; t.prepare (rate, B); t.setLearnt (l); t.setIntensity (intensityPct);
+        auto runPart = [&] (std::vector<float>& y, bool toneStage, bool all)
+        {
+            t.reset();
+            for (int i = 0; i < n; i += B)
+            {
+                const int k = std::min (B, n - i); float* ch[1] = { y.data() + i };
+                if (all) { t.process (ch, 1, k); continue; }
+                const float g = (float) std::pow (10.0, l.trimDb / 20.0);
+                for (int j = 0; j < k; ++j) ch[0][j] *= g;
+                t.eq.process (ch, 1, k);
+                if (toneStage) t.tone.process (ch, 1, k);
+            }
+        };
+        // 1. the voice spectrum, after the level and the low cut
+        std::vector<float> y (x, x + n);
+        runPart (y, false, false);
+        t.match.learnStart (VoiceMatchEq::Learn::voice, rate);
+        t.match.learnFeed (y.data(), n);
+        if (! t.match.learnStop()) { l.valid = false; return l; }
+        voiceDbOut = t.match.voiceDb();
+        if ((int) refDb.size() == VoiceMatchEq::kGridN) t.match.setReferenceSpectrum (refDb);
+        t.updateTone(); t.setIntensity (intensityPct);
+        // 2. the resonances, on the voice after the tone match
+        y.assign (x, x + n); runPart (y, true, false);
+        l.numCuts = t.res.learn (y.data(), n, rate); l.cuts = t.res.cuts();
+        t.setLearnt (l); t.setIntensity (intensityPct);
+        // 3. the de-esser's normal ratio, on the chain's own output with the de-esser not acting
+        t.des.setAmount (0.0);
+        y.assign (x, x + n); runPart (y, true, true);
+        t.des.learn (y.data(), n, rate); l.deessNormalDb = t.des.normal();
+        // 4. the output level: one target for every voice
+        t.setLearnt (l); t.setIntensity (intensityPct);
+        y.assign (x, x + n); runPart (y, true, true);
+        const double lo = voicelearn::loudnessFirst (y.data(), n, rate, 1e9);
+        l.outGainDb = lo > -70.0 ? std::clamp (-18.0 - lo, -24.0, 24.0) : 0.0;
+        return l;
     }
 }

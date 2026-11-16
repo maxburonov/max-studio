@@ -194,4 +194,76 @@ namespace maxdsp
         }
         lastGr = (float) gr;
     }
+
+    // ------------------------------------------------------------------ tone match
+    double VoiceToneMatch::bandHz (int i) const { return 62.5 * std::pow (2.0, i); }
+
+    void VoiceToneMatch::learn (const std::vector<float>& v, const std::vector<float>& tg, double (*gridHz) (int))
+    {
+        if (v.size() != tg.size() || v.empty()) { clear(); return; }
+        const int G = (int) v.size();
+        for (int k = 0; k < kBands; ++k)
+        {
+            const double c = bandHz (k); double s = 0; int n = 0;
+            for (int i = 0; i < G; ++i) if (std::abs (std::log2 (gridHz (i) / c)) <= 0.5) { s += tg[(size_t) i] - v[(size_t) i]; ++n; }
+            want[(size_t) k] = n > 0 ? std::clamp (s / n, -9.0, 9.0) : 0.0;
+        }
+        learnt = true;
+        design();
+    }
+
+    VoiceToneMatch::Bq VoiceToneMatch::bell (double hz, double db) const
+    {
+        Bq b; const double A = std::pow (10.0, db / 40.0), w = 2.0 * kPi * std::min (hz, 0.45 * sr) / sr, al = std::sin (w) / (2.0 * 1.41), a0 = 1.0 + al / A;
+        b.b0 = (1.0 + al * A) / a0; b.b1 = -2.0 * std::cos (w) / a0; b.b2 = (1.0 - al * A) / a0; b.a1 = -2.0 * std::cos (w) / a0; b.a2 = (1.0 - al / A) / a0;
+        return b;
+    }
+
+    void VoiceToneMatch::design()
+    {
+        const double k = learnt ? std::clamp (amount, 0.0, 140.0) / 100.0 : 0.0;
+        std::array<double, kBands> w {};
+        for (int i = 0; i < kBands; ++i) { w[(size_t) i] = want[(size_t) i] * k; gain[(size_t) i] = w[(size_t) i]; }
+        auto magAt = [this] (const Bq& b, double f)
+        {
+            const std::complex<double> z = std::polar (1.0, -2.0 * kPi * f / sr);
+            return 20.0 * std::log10 (std::abs ((b.b0 + b.b1 * z + b.b2 * z * z) / (1.0 + b.a1 * z + b.a2 * z * z)) + 1e-12);
+        };
+        for (int it = 0; it < 6; ++it)       // the bells overlap: adjust each so the sum hits the wanted gains
+        {
+            std::array<Bq, kBands> t; for (int i = 0; i < kBands; ++i) t[(size_t) i] = bell (bandHz (i), gain[(size_t) i]);
+            for (int i = 0; i < kBands; ++i)
+            {
+                double r = 0; for (auto& b : t) r += magAt (b, std::min (bandHz (i), 0.45 * sr));
+                gain[(size_t) i] = std::clamp (gain[(size_t) i] + 0.7 * (w[(size_t) i] - r), -12.0, 12.0);
+            }
+        }
+        for (int i = 0; i < kBands; ++i)
+        {
+            const auto b = bell (bandHz (i), gain[(size_t) i]);
+            auto& q = bq[(size_t) i]; q.b0 = b.b0; q.b1 = b.b1; q.b2 = b.b2; q.a1 = b.a1; q.a2 = b.a2;   // state kept
+        }
+    }
+
+    double VoiceToneMatch::curveDb (double hz) const
+    {
+        double r = 0;
+        for (int i = 0; i < kBands; ++i)
+        {
+            const auto& b = bq[(size_t) i];
+            const std::complex<double> z = std::polar (1.0, -2.0 * kPi * std::min (hz, 0.49 * sr) / sr);
+            r += 20.0 * std::log10 (std::abs ((b.b0 + b.b1 * z + b.b2 * z * z) / (1.0 + b.a1 * z + b.a2 * z * z)) + 1e-12);
+        }
+        return r;
+    }
+
+    void VoiceToneMatch::reset() { for (auto& b : bq) for (int c = 0; c < 2; ++c) b.z1[c] = b.z2[c] = 0; }
+
+    void VoiceToneMatch::process (float* const* ch, int nc, int n)
+    {
+        if (! learnt) return;
+        nc = std::min (nc, 2);
+        for (int c = 0; c < nc; ++c)
+            for (int i = 0; i < n; ++i) { double v = ch[c][i]; for (auto& b : bq) v = b.run (v, c); ch[c][i] = (float) v; }
+    }
 }

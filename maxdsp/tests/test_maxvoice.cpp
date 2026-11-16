@@ -1,26 +1,11 @@
-// Max Voice (324), first stage: the measured macro, the tone FIR against the measured response, the dynamics against
-// the measured level steps (Plugin Lab runs 1 and 2 of the reference chain, docs/maxvoice/lab2.md).
+// Max Voice (324): the measured macro, the Match EQ learner, and stage 3 (docs/maxvoice/better.md): no latency, the
+// whole-take learning brings every voice to the same loudness, the learnt values keep with the project.
 #include "maxdsp/MaxVoice.h"
 #include <catch_amalgamated.hpp>
 #include <cmath>
 #include <vector>
 
 using namespace maxdsp;
-
-static double toneDbAt (double hz)
-{
-    // a steady sine at -40 dBFS (dynamics off), gain re 1 kHz
-    auto run = [] (double f)
-    {
-        MaxVoice mv; mv.prepare (48000.0, 512); mv.setDynamicsOn (false);
-        const int n = 48000; std::vector<float> L (n), R (n);
-        for (int i = 0; i < n; ++i) L[i] = R[i] = (float) (0.01 * std::sin (2 * M_PI * f * i / 48000.0));
-        for (int s = 0; s < n; s += 512) { float* ch[2] = { L.data() + s, R.data() + s }; mv.process (ch, 2, std::min (512, n - s)); }
-        double e = 0; for (int i = n / 2; i < n; ++i) e += (double) L[i] * L[i];
-        return 10 * std::log10 (e / (n / 2) / (0.5 * 1e-4));
-    };
-    return run (hz) - run (1000.0);
-}
 
 TEST_CASE ("Max Voice: the Intensity macro is the measured table", "[maxvoice]")
 {
@@ -29,31 +14,6 @@ TEST_CASE ("Max Voice: the Intensity macro is the measured table", "[maxvoice]")
     CHECK (m50.compress == Catch::Approx (50)); CHECK (m50.air == Catch::Approx (70));
     CHECK (m150.drive == Catch::Approx (59)); CHECK (m150.width == Catch::Approx (25));
     CHECK (MaxVoice::macroAt (75).match == Catch::Approx (82));    // between 50 % (70) and 100 % (94)
-}
-
-TEST_CASE ("Max Voice: the tone follows the measured response", "[maxvoice]")
-{
-    // measured on the reference (sweep -18 dBFS, dB re 1 kHz): 80 -19.3, 100 -6.8, 150 -0.2, 3k -1.4, 7k -2.9, 10k -4.1, 15k +1.2
-    const double hz[] = { 80, 100, 150, 3000, 7000, 10000, 15000 }, ref[] = { -19.3, -6.8, -0.2, -1.4, -2.9, -4.1, 1.2 };
-    for (int i = 0; i < 7; ++i) { INFO (hz[i] << " Hz"); CHECK (toneDbAt (hz[i]) == Catch::Approx (ref[i]).margin (1.5)); }
-}
-
-TEST_CASE ("Max Voice: the level steps follow the reference", "[maxvoice]")
-{
-    // 1 kHz, -48 .. 0 dBFS in 3 dB steps of 0.4 s; measured gain of the reference at -48 / -30 / -18 / -6 / 0 dBFS
-    MaxVoice mv; mv.prepare (48000.0, 512);
-    const int step = (int) (0.4 * 48000), n = 17 * step; std::vector<float> L (n), R (n);
-    for (int i = 0; i < n; ++i) { const double a = std::pow (10.0, (-48 + 3 * (i / step)) / 20.0); L[i] = R[i] = (float) (a * std::sin (2 * M_PI * 1000.0 * i / 48000.0)); }
-    std::vector<float> in = L;
-    for (int s = 0; s < n; s += 512) { float* ch[2] = { L.data() + s, R.data() + s }; mv.process (ch, 2, std::min (512, n - s)); }
-    const int lat = mv.latency();
-    auto gain = [&] (int k)
-    {
-        double eo = 0, ei = 0; for (int i = k * step + step / 4; i < (k + 1) * step - step / 4; ++i) { eo += (double) L[i + lat] * L[i + lat]; ei += (double) in[i] * in[i]; }
-        return 10 * std::log10 (eo / ei);
-    };
-    const int k[] = { 0, 6, 10, 14, 16 }; const double ref[] = { 20.2, 17.9, 12.1, 1.2, -4.3 };
-    for (int j = 0; j < 5; ++j) { INFO ("step " << k[j]); CHECK (gain (k[j]) == Catch::Approx (ref[j]).margin (2.0)); }
 }
 
 TEST_CASE ("Max Voice: tone off is a pure delay of the same latency", "[maxvoice]")
@@ -129,4 +89,42 @@ TEST_CASE ("Max Voice: a reference vocal becomes the target", "[maxvoice]")
     VoiceMatchEq m2; m2.prepare (48000.0); m2.setReferenceSpectrum (m.referenceDb()); m2.setVoiceSpectrum (m.voiceDb());
     for (int i = 0; i < 3; ++i) CHECK (m2.band (i).db == Catch::Approx (m.band (i).db).margin (1e-6));
     m.clearReference(); CHECK_FALSE (m.hasReference());
+}
+
+TEST_CASE ("Max Voice stage 3: what a take teaches it, and every voice comes out at the same loudness", "[maxvoice]")
+{
+    // the same shaped "voice" at two very different levels (-12 and -38 dBFS rms-ish): after learning, both at -18 LUFS
+    for (double lv : { 1.0, 0.05 })
+    {
+        auto x = shapedNoise (2500.0, 48000 * 8);
+        for (auto& v : x) v = (float) (v * lv);
+        std::vector<float> voice;
+        const auto l = MaxVoice::learnTake (x.data(), (int) x.size(), 48000.0, 160.0, 50.0, {}, voice);
+        REQUIRE (l.valid);
+        CHECK ((int) voice.size() == VoiceMatchEq::kGridN);
+        CHECK (l.lowCutHz == Catch::Approx (0.785 * 160.0));
+        MaxVoice mv; mv.prepare (48000.0, 512); mv.setIntensity (50.0);
+        mv.matchEq().setVoiceSpectrum (voice); mv.updateTone(); mv.setLearnt (l);
+        std::vector<float> L (x), R (x);
+        for (size_t s = 0; s < L.size(); s += 512) { float* ch[2] = { L.data() + s, R.data() + s }; mv.process (ch, 2, (int) std::min<size_t> (512, L.size() - s)); }
+        INFO ("input scale " << lv);
+        CHECK (voicelearn::loudnessFirst (L.data(), (int) L.size(), 48000.0, 1e9) == Catch::Approx (-18.0).margin (0.6));
+        // the learnt values keep through the project text
+        const auto back = MaxVoice::Learnt::fromText (l.toText());
+        REQUIRE (back.valid);
+        CHECK (back.trimDb == Catch::Approx (l.trimDb).margin (1e-5)); CHECK (back.outGainDb == Catch::Approx (l.outGainDb).margin (1e-5));
+        CHECK (back.numCuts == l.numCuts);
+        for (int i = 0; i < l.numCuts; ++i) CHECK (back.cuts[(size_t) i].hz == Catch::Approx (l.cuts[(size_t) i].hz).margin (1e-3));
+    }
+    CHECK_FALSE (MaxVoice::Learnt::fromText ("").valid);
+    CHECK_FALSE (MaxVoice::Learnt::fromText ("v3 1 2").valid);
+}
+
+TEST_CASE ("Max Voice stage 3: tone and dynamics off, unlearnt, pass the input unchanged", "[maxvoice]")
+{
+    MaxVoice mv; mv.prepare (48000.0, 512); mv.setToneOn (false); mv.setDynamicsOn (false);
+    auto x = shapedNoise (900.0, 4096);
+    std::vector<float> L (x), R (x); float* ch[2] = { L.data(), R.data() }; mv.process (ch, 2, 4096);
+    for (int i = 0; i < 4096; ++i) REQUIRE (L[(size_t) i] == Catch::Approx (x[(size_t) i]).margin (1e-6));
+    CHECK (mv.latency() == 0);
 }

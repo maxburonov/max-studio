@@ -34,6 +34,36 @@ namespace maxdsp
         std::array<Bq, kMax> bq {};
     };
 
+    // tone match (ours): 9 octave bells 63 Hz - 16 kHz that bring the voice's long-term spectrum towards the target
+    // (both on VoiceMatchEq's grid, dB re 1 kHz). Gains = the mean difference over +-1/2 octave, +-9 dB, then iterated
+    // so the overlapping bells together hit them. Amount 0..140 % (100 = the full difference).
+    class VoiceToneMatch
+    {
+    public:
+        static constexpr int kBands = 9;
+        void prepare (double sampleRate) { sr = sampleRate; design(); reset(); }
+        void learn (const std::vector<float>& voiceDb, const std::vector<float>& targetDb, double (*gridHz) (int));
+        void setAmount (double pct) { amount = pct; design(); }
+        void clear() { for (auto& w : want) w = 0; learnt = false; design(); }
+        bool isLearnt() const { return learnt; }
+        void reset();
+        void process (float* const* ch, int numChannels, int numSamples);
+        double curveDb (double hz) const;              // what it does now (display)
+        double bandHz (int i) const;
+        double bandDb (int i) const { return gain[(size_t) i]; }
+        const std::array<double, kBands>& wanted() const { return want; }
+        void setWanted (const std::array<double, kBands>& w) { want = w; learnt = true; design(); }   // restore
+    private:
+        struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
+                    double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };
+        void design();
+        Bq bell (double hz, double db) const;
+        double sr = 48000.0, amount = 100.0;
+        std::array<double, kBands> want {}, gain {};
+        bool learnt = false;
+        std::array<Bq, kBands> bq {};
+    };
+
     class VoiceDeEsser
     {
     public:
@@ -44,6 +74,8 @@ namespace maxdsp
         void reset();
         void process (float* const* ch, int numChannels, int numSamples);
         float reductionDb() const { return lastGr; }
+        double normal() const { return normalDb; }
+        void setNormal (double db) { normalDb = db; }
     private:
         struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
                     double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };

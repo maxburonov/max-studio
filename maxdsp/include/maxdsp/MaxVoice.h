@@ -1,14 +1,17 @@
 #pragma once
-// Max Voice (324): our vocal chain plug-in. Its blocks are built on the Max Virtual Mix Rack engines (user 2026-11-13)
-// and fitted to Plugin Lab measurements of the reference vocal chain (docs/maxvoice/lab2.md). First stage (this file):
-//   input trim -> tone (measured FIR: steep low cut, 7-10 kHz dip, air lift; FirConvolver) -> dynamics (CompModel fitted
-//   by a null test to the reference's level steps and attack / release) -> output trim.
-// Intensity follows the reference's measured macro table (Intensity 0 / 25 / 50 / 100 / 150 %); in this stage it moves
-// the dynamics amount (the reference's "Compress Amount") as a blend of reduction. Later stages: learnt Match EQ, Tame,
-// Color, Air & Width, Space, Tune.
-// Latency = FIR peak + convolver block. Standard C++ only; process() does not allocate.
+// Max Voice (324): our vocal chain plug-in. Stage 3 (2026-11-16, docs/maxvoice/better.md): not a copy of the reference -
+// better than it on measured criteria (user 2026-11-16 23:16). Everything is learnt from the whole take (learnTake):
+//   input trim -> level to -21.2 LUFS (learnt) -> low cut (learnt from the sung pitch, VoiceEq) -> tone match (9 octave
+//   bells towards the target, VoiceToneMatch) -> resonances (VoiceResonances) -> compressor (fitted on the reference's
+//   Compress module, voicelearn::compress) -> air shelf -> de-esser (VoiceDeEsser) -> output to -18 LUFS (learnt)
+//   -> output trim.
+// All minimum phase: no latency (the reference: 218 ms). Intensity follows the reference's measured macro table.
+// Standard C++ only; process() does not allocate.
 #include "maxdsp/CompModel.h"
 #include "maxdsp/FirConvolver.h"
+#include "maxdsp/VoiceLearn.h"
+#include "maxdsp/VoiceTame.h"
+#include <string>
 #include <atomic>
 #include <complex>
 #include <vector>
@@ -68,8 +71,23 @@ namespace maxdsp
         struct Macro { double compress, drive, air, width, delay, reverb, match; };
         static Macro macroAt (double intensityPct);
 
-        // the dynamics stage fitted to the reference's default (Lab run 1: levels.wav + attrel.wav, tools/maxvoice)
+        // the stage-1 dynamics fit (Lab run 1, kept for the fit tools)
         static CompModel::Params fittedDynamics();
+
+        // what is learnt from a whole take (kept with the project as text)
+        struct Learnt
+        {
+            bool valid = false;
+            double trimDb = 0, lowCutHz = 120, deessNormalDb = -6, outGainDb = 0;
+            std::array<VoiceResonances::Cut, VoiceResonances::kMax> cuts {}; int numCuts = 0;
+            std::string toText() const;
+            static Learnt fromText (const std::string& s);
+        };
+        // learn everything from a take (mono, any rate; pitchP10Hz: the 10th percentile of its sung pitch, 0 = unknown;
+        // referenceDb: a loaded reference vocal's spectrum or empty). Runs on any thread and does not touch a playing
+        // instance: the voice spectrum (VoiceMatchEq grid) comes back in voiceDbOut.
+        static Learnt learnTake (const float* mono, int n, double rate, double pitchP10Hz, double intensityPct,
+                                 const std::vector<float>& referenceDb, std::vector<float>& voiceDbOut);
 
         void prepare (double sampleRate, int maxBlock);
         void reset();
@@ -78,29 +96,38 @@ namespace maxdsp
         void setOutputDb (double db) { outDb = db; }
         void setToneOn (bool on)     { toneOn = on; }
         void setDynamicsOn (bool on) { dynOn = on; }
-        // the fit tools: dynamics with other parameters (the Intensity scaling is applied on top)
-        // Match EQ: learn while the voice plays (Listen), then the bands follow the target; Match Amount 0..100
+        void setLearnt (const Learnt& l);
+        const Learnt& learnt() const { return learntNow; }
+        // the tone match follows the Match EQ's learnt voice / target spectra: call after they change
+        void updateTone();
+        double toneCurveDb (double hz) const { return toneOn ? tone.curveDb (hz) + eqCurve (hz) : 0.0; }
+        const VoiceToneMatch& toneMatch() const { return tone; }
+        // Listen (the voice as it plays): the Match EQ's spectrum only
         void learnStart (VoiceMatchEq::Learn what = VoiceMatchEq::Learn::voice) { match.learnStart (what); learning = true; }
-        bool learnStop()  { learning = false; return match.learnStop(); }   // single-threaded use (tools / tests)
-        // in a host: stop feeding first, then (once the audio thread has left process()) finish on the message thread
+        bool learnStop()  { learning = false; const bool ok = match.learnStop(); updateTone(); return ok; }   // single-threaded use
         void stopFeeding() { learning = false; }
-        bool finishLearning() { return match.learnStop(); }
-        void setMatchAmount (double pct) { matchUser = pct; match.setAmount (pct); }
+        bool finishLearning() { const bool ok = match.learnStop(); updateTone(); return ok; }
+        void setMatchAmount (double pct) { matchUser = pct; match.setAmount (pct); tone.setAmount (pct / 70.0 * 100.0); }
         VoiceMatchEq& matchEq() { return match; }
         bool isLearning() const { return learning; }
         void setDynamics (const CompModel::Params& p) { custom = p; useCustom = true; setIntensity (intensity); }
         void process (float* const* ch, int numChannels, int numSamples);
-        int latency() const;
+        int latency() const { return 0; }
         std::atomic<float> grDb { 0.0f };
+        float deessDb() const { return des.reductionDb(); }   // the de-esser's reduction now (display)
 
     private:
-        FirConvolver fir, dry;           // dry: a pure delay of the same latency (tone off)
+        struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
+                    double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };
+        double eqCurve (double hz) const;
+        void designAir();
         CompModel::Params custom; bool useCustom = false;
         CompModel comp;
+        VoiceEq eq; VoiceToneMatch tone; VoiceResonances res; VoiceDeEsser des; Bq air;
+        Learnt learntNow;
         VoiceMatchEq match; std::atomic<bool> learning { false }; double matchUser = -1;   // -1: Match Amount follows Intensity
         std::vector<float> mono;
-        double sr = 48000.0, inDb = 0.0, outDb = 0.0, intensity = 50.0;
+        double sr = 48000.0, inDb = 0.0, outDb = 0.0, intensity = 50.0, airDb = 5.0;
         bool toneOn = true, dynOn = true;
-        int firPeak = 0;
     };
 }

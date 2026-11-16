@@ -1976,3 +1976,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   measured on the 19 voices against Instinct (better.md): loudness sd 0.1 vs 6.6 LU, LRA 3.2 vs 2.2, resonance lower on
   17/19, "s" peaks lower on 19/19 with the normal top kept (-24.9 vs -25.0), tone spread 5.42 vs 6.30 dB, latency 0 vs 218 ms.
   Metric fixes (sibilance split in two, resonance on a 1/12-octave grid from 800 Hz) re-run on Instinct too.
+- 2026-11-17 00:xx Max Voice stage 3 in the plug-in (0.1.37): MaxVoice = level -> low cut -> tone match (VoiceToneMatch)
+  -> resonances -> compressor -> air -> de-esser -> output level, latency 0 (was the FIR); learnTake from the whole take
+  (Learn whole song: pYIN p10 first via MaxVoiceHeard, then learnTake on copies, state "learnt"); display curve = what the
+  tone stage does; TAME built (cuts + de-ess reading). Real class on 19 voices = prototype numbers. Tests 96 pass.

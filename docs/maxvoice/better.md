@@ -45,3 +45,12 @@ Metric fixes on the way (applied to both, baseline re-measured): the sibilance n
 first form (p98 − median of one ratio) rewarded dulling the normal tone. Resonance is read on a 1/12-octave grid
 (the 3 Hz form counted the sung note's harmonics) and from 800 Hz (below it, the peaks are the most-sung notes).
 Left: one voice's loudness range 1.5 LU (too even); the lows of the deepest voices; Width / Space; wiring into Max Voice.
+
+## In Max Voice (0.1.37)
+`maxdsp::MaxVoice` is now this chain (stage 3): `learnTake` learns it all from the whole take (level, low cut from the
+pYIN pitch, tone match, resonances, de-esser normal, output level); the plug-in's "Learn whole song" calls it on a copy
+and keeps the result in the state (`learnt`). The real class run on the 19 voices (`mvc.cpp`, `evalc.py`) gives the same
+numbers as the prototype table above. With pYIN's pitch over the whole take (as in the plug-in) the low-cut rule is
+2.5 → 4.6 Hz rms (max 15 Hz) against the reference's own choices — kept. TAME is a built module now (the learnt cuts and
+the de-esser's reduction). Tests: maxdsp 96 cases pass (the stage-1 FIR / level-step tests replaced by: every voice to
+−18 LUFS after learning, the learnt values through the project text, tone / dynamics off = the input unchanged).

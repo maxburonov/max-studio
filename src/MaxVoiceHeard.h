@@ -70,8 +70,11 @@ namespace MaxVoiceHeard
     }
 
     // mono audio (all the clips one after the other); voice / target: the Match EQ's spectra after learning
-    inline Result analyse (const std::vector<float>& mono, double rate, const std::vector<float>& voiceDb, const std::vector<float>& targetDb)
+    // pitchP10 (if given): the 10th percentile of the sung pitch in Hz (0 when too little voice) - Max Voice's low cut follows it
+    inline Result analyse (const std::vector<float>& mono, double rate, const std::vector<float>& voiceDb, const std::vector<float>& targetDb,
+                           double* pitchP10 = nullptr)
     {
+        if (pitchP10 != nullptr) *pitchP10 = 0;
         Result r;
         auto add = [&r] (const String& k, const String& v) { if (v.isNotEmpty()) { r.rows.set (k, v); r.order.add (k); } };
         if (mono.empty() || rate <= 0) return r;
@@ -94,6 +97,11 @@ namespace MaxVoiceHeard
                 }
             if (f0.size() > 200)    // at least a second of singing
             {
+                if (pitchP10 != nullptr)
+                {
+                    auto c = f0; std::nth_element (c.begin(), c.begin() + (long) c.size() / 10, c.end());
+                    *pitchP10 = c[c.size() / 10];
+                }
                 std::nth_element (f0.begin(), f0.begin() + (long) f0.size() / 2, f0.end());
                 const double med = f0[f0.size() / 2];
                 add ("Voice", "median " + noteName (med) + " (" + String (roundToInt (med)) + " Hz) " + String (CharPointer_UTF8 ("\xc2\xb7 ")) + (med < 165 ? "low" : med < 260 ? "mid" : "high") + " range");
@@ -124,5 +132,19 @@ namespace MaxVoiceHeard
             add ("Breaths", String (bc.breathsFound.load()));
         }
         return r;
+    }
+
+    // the Sibilance / Mud rows, from spectra learnt after analyse() (put before "Breaths")
+    inline void addSpectrumRows (Result& r, const std::vector<float>& voiceDb, const std::vector<float>& targetDb)
+    {
+        StringArray order;
+        for (auto& k : r.order) if (k != "Breaths") order.add (k);
+        for (auto [k, lo, hi] : { std::tuple<const char*, double, double> { "Sibilance", 4500.0, 10000.0 }, { "Mud", 180.0, 800.0 } })
+        {
+            const auto v = excess (voiceDb, targetDb, lo, hi);
+            if (v.isNotEmpty()) { r.rows.set (k, v); order.add (k); }
+        }
+        if (r.order.contains ("Breaths")) order.add ("Breaths");
+        r.order = order;
     }
 }
