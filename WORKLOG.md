@@ -1989,3 +1989,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   default); moment-resonance measure; spectral beats Instinct on 19/19 (5.33 vs 5.97 dB), long-term 2.77 vs 3.86. TAME page:
   mode chips. Learning from the first 15-20 s: output level off by up to 4.5 dB; 15-20 s spread across the song: <= 1.3 dB;
   whole song kept (read from disk, seconds). Tests: voicetame 4 cases. Server build running.
+- 2026-11-17 00:58 user "Ovoz boy, tabiiy va kuchli bo'lishini ta'minladingmi? Barcha analizatorlar tabiiy, zamonaviy
+  bo'lsin pluginda": measured body / density / LRA / tone change (evalf.py): fuller than Instinct but less dense (12.8 vs
+  11.2 dB peak over loudness) -> peak stage (learnt ceiling +8 dB over the voice's loudness, release 15 ms): body +10.5 vs
+  +7.3, density 10.8 vs 11.2, LRA 2.5 vs 2.3, tone change 3.8 vs 3.6. Learnt text v5. 0.1.39. Analyzers: PNG mockup first.

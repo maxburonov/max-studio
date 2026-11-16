@@ -219,8 +219,8 @@ namespace maxdsp
     std::string MaxVoice::Learnt::toText() const
     {
         if (! valid) return {};
-        std::string s = "v4 " + std::to_string (trimDb) + " " + std::to_string (lowCutHz) + " " + std::to_string (deessNormalDb) + " "
-                      + std::to_string (outGainDb) + " " + std::to_string (numCuts);
+        std::string s = "v5 " + std::to_string (trimDb) + " " + std::to_string (lowCutHz) + " " + std::to_string (deessNormalDb) + " "
+                      + std::to_string (outGainDb) + " " + std::to_string (peakDb) + " " + std::to_string (numCuts);
         for (int i = 0; i < numCuts; ++i) s += " " + std::to_string (cuts[(size_t) i].hz) + " " + std::to_string (cuts[(size_t) i].db) + " " + std::to_string (cuts[(size_t) i].q)
                                              + " " + std::to_string (cuts[(size_t) i].normDb);
         return s;
@@ -232,11 +232,12 @@ namespace maxdsp
         std::vector<double> v; std::string tok;
         for (size_t i = 0; i <= s.size(); ++i)
         {
-            if (i == s.size() || s[i] == ' ') { if (! tok.empty() && tok != "v3" && tok != "v4") v.push_back (std::atof (tok.c_str())); tok.clear(); }
+            if (i == s.size() || s[i] == ' ') { if (! tok.empty() && tok != "v3" && tok != "v4" && tok != "v5") v.push_back (std::atof (tok.c_str())); tok.clear(); }
             else tok += s[i];
         }
-        const bool v4 = s.rfind ("v4", 0) == 0;
+        const bool v5 = s.rfind ("v5", 0) == 0, v4 = v5 || s.rfind ("v4", 0) == 0;
         if ((! v4 && s.rfind ("v3", 0) != 0) || v.size() < 5) return l;
+        if (v5) { if (v.size() < 6) return l; l.peakDb = std::clamp (v[4], -60.0, 0.0); v.erase (v.begin() + 4); }   // then as v4
         const size_t per = v4 ? 4 : 3;
         l.trimDb = std::clamp (v[0], -40.0, 40.0); l.lowCutHz = std::clamp (v[1], 20.0, 400.0); l.deessNormalDb = v[2]; l.outGainDb = std::clamp (v[3], -40.0, 40.0);
         l.numCuts = std::clamp ((int) v[4], 0, VoiceResonances::kMax);
@@ -260,7 +261,7 @@ namespace maxdsp
 
     void MaxVoice::reset()
     {
-        comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); des.reset();
+        comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); des.reset(); pkEnv = pkGr = 0;
         for (int c = 0; c < 2; ++c) air.z1[c] = air.z2[c] = 0;
     }
 
@@ -334,8 +335,25 @@ namespace maxdsp
         if (toneOn)
             for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] = (float) air.run (ch[c][i], c);
         if (dynOn) des.process (ch, nc, n);
+        if (dynOn && lv && learntNow.peakDb < 0.0)
+        {
+            const double thr = learntNow.peakDb, knee = 3.0;
+            const double a = 1.0 - std::exp (-1.0 / (0.0003 * sr)), r = 1.0 - std::exp (-1.0 / (0.015 * sr));
+            for (int i = 0; i < n; ++i)
+            {
+                double pk = 0; for (int c = 0; c < nc; ++c) pk = std::max (pk, (double) std::abs (ch[c][i]));
+                pkEnv = std::max (pk, pkEnv * (1.0 - r));                                  // peak hold with release
+                const double lvl = 20.0 * std::log10 (pkEnv + 1e-12), over = lvl - thr;
+                const double want = over <= -knee ? 0.0 : over >= knee ? over : (over + knee) * (over + knee) / (4.0 * knee);
+                pkGr += (want - pkGr) * (want > pkGr ? a : r);
+                const float g = (float) std::pow (10.0, -pkGr / 20.0);
+                for (int c = 0; c < nc; ++c) ch[c][i] *= g;
+            }
+        }
         for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] *= gout;
     }
+
+    double MaxVoice::kPeakOverLoudness = 8.0;   // measured: denser than the reference (peak over loudness 10.8 vs 11.2 dB), its loudness range kept over it (2.5 vs 2.3)
 
     MaxVoice::Learnt MaxVoice::learnTake (const float* x, int n, double rate, double p10, double intensityPct,
                                           const std::vector<float>& refDb, std::vector<float>& voiceDbOut)
@@ -378,7 +396,14 @@ namespace maxdsp
         t.des.setAmount (0.0);
         y.assign (x, x + n); runPart (y, true, true);
         t.des.learn (y.data(), n, rate); l.deessNormalDb = t.des.normal();
-        // 4. the output level: one target for every voice
+        // 4. the peak stage's ceiling: kPeakOverLoudness dB over the chain's own loudness
+        t.setLearnt (l); t.setIntensity (intensityPct);
+        y.assign (x, x + n); runPart (y, true, true);
+        {
+            const double l0 = voicelearn::loudnessFirst (y.data(), n, rate, 1e9);
+            if (l0 > -70.0) l.peakDb = std::min (-0.1, l0 + kPeakOverLoudness);
+        }
+        // 5. the output level: one target for every voice
         t.setLearnt (l); t.setIntensity (intensityPct);
         y.assign (x, x + n); runPart (y, true, true);
         const double lo = voicelearn::loudnessFirst (y.data(), n, rate, 1e9);

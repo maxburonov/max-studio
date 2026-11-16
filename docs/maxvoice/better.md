@@ -81,3 +81,14 @@ the de-esser's reduction). Tests: maxdsp 96 cases pass (the stage-1 FIR / level-
 | 15 / 20 s spread over the song (2 s pieces) | 0.6 / 1.3 dB | 1.1 / 0.8 dB rms | 3.67 / 3.74 |
 The first 15–20 s are not enough (a song's start is quieter / different); 15–20 s taken across the whole song nearly are.
 "Learn whole song" reads the clips from disk (it does not play them), so the whole song costs seconds, not minutes - kept.
+
+## Full, natural, strong (user 2026-11-17 00:58) — `evalf.py`, 0.1.39
+| 19 voices | body (150–500 Hz re 1–4 kHz) | peak over loudness (lower = denser) | loudness range | tone changed |
+|---|---|---|---|---|
+| input | +8.2 dB (sd 6.8) | 12.6 dB | 4.3 LU | — |
+| Instinct | +7.3 dB (sd 4.3) | 11.2 dB (worst 12.0) | 2.3 LU | 3.6 dB |
+| Max Voice 0.1.38 | +9.5 dB (sd 2.7) | 12.8 dB (worst 15.9) | 3.2 LU | 3.7 dB |
+| **Max Voice 0.1.39** (+ peak stage) | **+10.5 dB** (sd 2.6) | **10.8 dB** (worst 12.3) | **2.5 LU** | 3.8 dB |
+The peak stage (ours): stereo-linked, soft knee 3 dB, attack 0.3 ms, release 15 ms, ceiling learnt 8 dB over the voice's
+own loudness (9 / 10 dB tried: less dense; 7 dB: LRA 2.4). Fuller and denser than the reference with more loudness
+range left; the moment resonances still under the reference on 19 / 19 (5.32 vs 5.97 dB), "s" peaks −34.0 vs −31.7.

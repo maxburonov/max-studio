@@ -79,6 +79,7 @@ namespace maxdsp
         {
             bool valid = false;
             double trimDb = 0, lowCutHz = 120, deessNormalDb = -6, outGainDb = 0;
+            double peakDb = 0;          // the peak stage's ceiling (dBFS, before the output gain); 0 = off
             std::array<VoiceResonances::Cut, VoiceResonances::kMax> cuts {}; int numCuts = 0;
             std::string toText() const;
             static Learnt fromText (const std::string& s);
@@ -86,6 +87,7 @@ namespace maxdsp
         // learn everything from a take (mono, any rate; pitchP10Hz: the 10th percentile of its sung pitch, 0 = unknown;
         // referenceDb: a loaded reference vocal's spectrum or empty). Runs on any thread and does not touch a playing
         // instance: the voice spectrum (VoiceMatchEq grid) comes back in voiceDbOut.
+        static double kPeakOverLoudness;   // the peak stage's ceiling over the voice's loudness (dB; tools may change it)
         static Learnt learnTake (const float* mono, int n, double rate, double pitchP10Hz, double intensityPct,
                                  const std::vector<float>& referenceDb, std::vector<float>& voiceDbOut);
 
@@ -130,6 +132,9 @@ namespace maxdsp
         CompModel comp;
         VoiceEq eq; VoiceToneMatch tone; VoiceResonances res; VoiceSpectralTame spec; VoiceDeEsser des; Bq air;
         TameMode tameMode = TameMode::staticEq; double tameAmt = 100.0;
+        // the peak stage (ours): stereo-linked, soft knee 3 dB, attack ~0.3 ms, release 60 ms - it takes the fast peaks
+        // that stand over the voice so it sounds denser, without squeezing its loudness range
+        double pkEnv = 0, pkGr = 0;
         Learnt learntNow;
         VoiceMatchEq match; std::atomic<bool> learning { false }; double matchUser = -1;   // -1: Match Amount follows Intensity
         std::vector<float> mono;
