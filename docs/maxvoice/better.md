@@ -112,3 +112,22 @@ over 1–4 kHz: body (median) / how far the boomy moments (p90) stand over the v
 | Instinct | −22.5 | −26.6 | −26.4 | −32.5 | −44.6 |
 | Max Voice 0.1.41 | −24.1 | −27.9 | −29.3 | −38.9 | −53.2 |
 Measured, the top is under the reference's; against the dry voice it adds +2.6 dB at 4.5–8 kHz.
+
+## COLOR (2026-11-17, VoiceColor, 0.1.43)
+Method: tools/maxvoice/lab4/evalcol.py + mvcol.cpp - 19 voices x 30 s through the whole chain (learnt, Tame spectral), COLOR
+off (drive 0) against each setting. "added" = what COLOR adds (output minus the level-matched off output, dB under it; it
+includes the mode's warmth shelf); peak-loud = the highest sample over the integrated loudness (whole 28.5 s, so higher than
+the peak stage's PLR above).
+
+| setting      | added  | LUFS   | peak-loud | s peaks | air    | moment res |
+|--------------|--------|--------|-----------|---------|--------|------------|
+| off          | -      | -18.46 | 14.25     | -33.28  | -25.02 | 5.32       |
+| console 20   | -31.7  | -18.36 | 13.76     | -33.31  | -24.99 | 5.34       |
+| tube 20 (default) | -25.8 | -18.21 | 13.55 | -33.37  | -25.05 | 5.35       |
+| tape 20      | -25.7  | -18.35 | 13.92     | -33.38  | -25.09 | 5.33       |
+| console 60   | -20.7  | -18.18 | 12.51     | -33.55  | -24.97 | 5.41       |
+| tube 100     | -11.5  | -19.26 | 11.71     | -32.85  | -24.12 | 5.28       |
+
+At the default the voice gets 0.7 dB denser (peaks over loudness) with "s" peaks, air and resonances unchanged (<= 0.1 dB):
+the harmonics do not bring harshness back after Tame. The reference's own Saturate Drive did nothing measurable (renders at
+Drive 0 / 50 / 100 identical to 20); its harmonics at -12 dBFS (H2 -35, H3 -56) are matched by CONSOLE 20 (-35.1 / -54.8).
