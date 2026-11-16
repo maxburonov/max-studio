@@ -114,6 +114,32 @@ namespace maxdsp
         std::array<Bq, kBands> bq {};
     };
 
+    // the mud ("bubnit") band (ours): a dynamic low-mid cut. Learnt per voice: where its boom sits (150 - 600 Hz: the
+    // strongest 1/3 octave in its boomiest moments) and its normal balance of that band against its presence (1 - 4 kHz).
+    // While the voice goes boomier than that by more than 2 dB, the band comes down 1:1 (up to 6 dB at 100 %): the body
+    // the voice normally has stays.
+    class VoiceMud
+    {
+    public:
+        void prepare (double sampleRate);
+        void learn (const float* mono, int n, double sampleRate);   // sets hz / normal (needs ~2 s of voice)
+        void set (double hz, double normalDb) { mudHz = hz; normDb = normalDb; design(); }
+        double hz() const { return mudHz; }
+        double normal() const { return normDb; }
+        void setAmount (double pct) { amount = pct; }
+        void reset();
+        void process (float* const* ch, int numChannels, int numSamples);
+        float reductionDb() const { return (float) -g; }
+        double curveDb (double hz) const;
+    private:
+        struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
+                    double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };
+        void design();
+        double sr = 48000.0, mudHz = 0, normDb = 0, amount = 100.0;
+        Bq dLow, dPres, cut;
+        double eLow = 0, ePres = 0, g = 0; int tick = 0;
+    };
+
     class VoiceDeEsser
     {
     public:

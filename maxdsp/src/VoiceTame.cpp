@@ -515,4 +515,108 @@ namespace maxdsp
             if (pos % H == 0) frame (nc);
         }
     }
+
+    // ------------------------------------------------------------------ mud
+    void VoiceMud::prepare (double sampleRate) { sr = sampleRate; design(); reset(); }
+
+    void VoiceMud::design()
+    {
+        if (mudHz <= 0) return;
+        bandPass (dLow, sr, mudHz, 1.2);
+        bandPass (dPres, sr, 2000.0, 0.7);
+    }
+
+    void VoiceMud::reset()
+    {
+        for (auto* b : { &dLow, &dPres, &cut }) for (int c = 0; c < 2; ++c) b->z1[c] = b->z2[c] = 0;
+        cut.b0 = 1; cut.b1 = cut.b2 = cut.a1 = cut.a2 = 0;
+        eLow = ePres = g = 0; tick = 0;
+    }
+
+    void VoiceMud::learn (const float* x, int n, double rate)
+    {
+        mudHz = 0;
+        // 43 ms frames: the 1/3-octave levels 150 - 600 Hz and the 1 - 4 kHz level
+        const int N = 2048;
+        if (n < N * 20) return;
+        std::vector<std::complex<double>> b ((size_t) N);
+        const double df = rate / N;
+        std::vector<double> centres; for (double c = 150.0; c <= 600.0; c *= std::pow (2.0, 1.0 / 6.0)) centres.push_back (c);
+        struct F { double tot, ratio; std::vector<double> lv; };
+        std::vector<F> fr;
+        auto bandP = [&] (double lo, double hi) { double s = 0; for (int k = std::max (1, (int) (lo / df)); k <= std::min (N / 2, (int) (hi / df)); ++k) s += std::norm (b[(size_t) k]); return s; };
+        for (int i = 0; i + N <= n; i += N / 2)
+        {
+            double tot = 0;
+            for (int k = 0; k < N; ++k) { const double w = 0.5 - 0.5 * std::cos (2 * kPi * k / N); b[(size_t) k] = { x[i + k] * w, 0.0 }; tot += (double) x[i + k] * x[i + k]; }
+            fft (b);
+            F f; f.tot = tot;
+            const double low = bandP (150.0, 600.0), pres = bandP (1000.0, 4000.0);
+            f.ratio = 10.0 * std::log10 ((low + 1e-20) / (pres + 1e-20));
+            for (double c : centres) f.lv.push_back (10.0 * std::log10 (bandP (c / std::pow (2.0, 1.0 / 6), c * std::pow (2.0, 1.0 / 6)) + 1e-20));
+            fr.push_back (std::move (f));
+        }
+        double top = 0; for (auto& f : fr) top = std::max (top, f.tot);
+        std::vector<const F*> act; for (auto& f : fr) if (f.tot > top * 3e-4) act.push_back (&f);
+        if (act.size() < 30) return;
+        std::vector<double> r; for (auto* f : act) r.push_back (f->ratio);
+        std::sort (r.begin(), r.end());
+        normDb = r[r.size() / 2];
+        const double p80 = r[(size_t) (r.size() * 0.8)];
+        // where the boom sits: the strongest 1/3 octave averaged over the boomiest fifth of the moments
+        std::vector<double> s (centres.size(), 0.0); int cnt = 0;
+        for (auto* f : act) if (f->ratio >= p80) { for (size_t j = 0; j < centres.size(); ++j) s[j] += std::pow (10.0, f->lv[j] / 10.0); ++cnt; }
+        if (cnt == 0) return;
+        mudHz = centres[(size_t) (std::max_element (s.begin(), s.end()) - s.begin())];
+        // the normal balance, read with the same detectors the band uses (10 ms frames, the voiced ones, the median)
+        {
+            Bq lo, pr; bandPass (lo, rate, mudHz, 1.2); bandPass (pr, rate, 2000.0, 0.7);
+            const int w = std::max (1, (int) (0.010 * rate));
+            std::vector<double> rr, ee; double sl = 0, sp = 0, se = 0; int c = 0;
+            for (int i = 0; i < n; ++i)
+            {
+                const double a = lo.run (x[i], 0), p = pr.run (x[i], 0); sl += a * a; sp += p * p; se += (double) x[i] * x[i];
+                if (++c == w) { rr.push_back (10.0 * std::log10 ((sl + 1e-20) / (sp + 1e-20))); ee.push_back (se); sl = sp = se = 0; c = 0; }
+            }
+            const double t2 = *std::max_element (ee.begin(), ee.end());
+            std::vector<double> a2; for (size_t i = 0; i < rr.size(); ++i) if (ee[i] > t2 * 3e-4) a2.push_back (rr[i]);
+            if (a2.size() < 20) { mudHz = 0; return; }
+            std::nth_element (a2.begin(), a2.begin() + (long) a2.size() / 2, a2.end());
+            normDb = a2[a2.size() / 2];
+        }
+        design();
+    }
+
+    double VoiceMud::curveDb (double hz) const
+    {
+        const std::complex<double> z = std::polar (1.0, -2.0 * kPi * std::min (hz, 0.49 * sr) / sr);
+        return 20.0 * std::log10 (std::abs ((cut.b0 + cut.b1 * z + cut.b2 * z * z) / (1.0 + cut.a1 * z + cut.a2 * z * z)) + 1e-12);
+    }
+
+    void VoiceMud::process (float* const* ch, int nc, int n)
+    {
+        if (mudHz <= 0) return;
+        nc = std::min (nc, 2);
+        const double att = 1.0 - std::exp (-1.0 / (0.010 * sr)), rel = 1.0 - std::exp (-1.0 / (0.100 * sr));
+        const double gA = 1.0 - std::exp (-16.0 / (0.010 * sr)), gR = 1.0 - std::exp (-16.0 / (0.150 * sr));
+        const double k = std::clamp (amount, 0.0, 150.0) / 100.0;
+        for (int i = 0; i < n; ++i)
+        {
+            double m = 0; for (int c = 0; c < nc; ++c) m += ch[c][i]; m /= nc;
+            const double a = dLow.run (m, 0), p = dPres.run (m, 0);
+            eLow += (a * a - eLow) * (a * a > eLow ? att : rel);
+            ePres += (p * p - ePres) * (p * p > ePres ? att : rel);
+            if (++tick >= 16)
+            {
+                tick = 0;
+                // over the voice's own normal balance (read with these detectors), 2 dB of slack before it acts
+                const double over = ePres > 1e-14 ? 10.0 * std::log10 ((eLow + 1e-20) / ePres) - normDb - 1.0 : 0.0;
+                const double target = -std::clamp (1.5 * over, 0.0, 8.0 * k);
+                g += (target - g) * (target < g ? gA : gR);
+                const double A = std::pow (10.0, g / 40.0), w = 2.0 * kPi * std::min (mudHz, 0.45 * sr) / sr, al = std::sin (w) / (2.0 * 1.2), a0 = 1.0 + al / A;
+                cut.b0 = (1.0 + al * A) / a0; cut.b1 = -2.0 * std::cos (w) / a0; cut.b2 = (1.0 - al * A) / a0; cut.a1 = -2.0 * std::cos (w) / a0; cut.a2 = (1.0 - al / A) / a0;
+            }
+            for (int c = 0; c < nc; ++c) ch[c][i] = (float) cut.run (ch[c][i], c);
+        }
+    }
 }

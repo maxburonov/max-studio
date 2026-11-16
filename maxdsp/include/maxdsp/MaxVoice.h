@@ -82,6 +82,7 @@ namespace maxdsp
             bool valid = false;
             double trimDb = 0, lowCutHz = 120, deessNormalDb = -6, outGainDb = 0;
             double peakDb = 0;          // the peak stage's ceiling (dBFS, before the output gain); 0 = off
+            double mudHz = 0, mudNormDb = 0;   // the mud band: where the boom sits (0 = none) and the voice's normal balance
             std::array<VoiceResonances::Cut, VoiceResonances::kMax> cuts {}; int numCuts = 0;
             std::string toText() const;
             static Learnt fromText (const std::string& s);
@@ -124,10 +125,11 @@ namespace maxdsp
         int latency() const { return tameMode == TameMode::spectral ? spec.latency() : 0; }
         std::atomic<float> grDb { 0.0f };
         float deessDb() const { return des.reductionDb(); }   // the de-esser's reduction now (display)
+        float mudDb() const { return mud.reductionDb(); }      // the mud band's cut now (display)
         // what Tame cuts now at hz (the learnt bands + the spectral cut), dB <= 0 (display)
         double tameCutDb (double hz) const
         {
-            double d = toneOn ? res.curveDb (hz) : 0.0;
+            double d = toneOn ? res.curveDb (hz) + mud.curveDb (hz) : 0.0;
             if (tameMode == TameMode::spectral)
             {
                 const double pos = std::log (std::max (hz, 30.0) / 30.0) / std::log (20000.0 / 30.0) * VoiceSpectralTame::kDisp - 0.5;
@@ -145,7 +147,7 @@ namespace maxdsp
         void designAir();
         CompModel::Params custom; bool useCustom = false;
         CompModel comp;
-        VoiceEq eq; VoiceToneMatch tone; VoiceResonances res; VoiceSpectralTame spec; VoiceDeEsser des; Bq air;
+        VoiceEq eq; VoiceToneMatch tone; VoiceResonances res; VoiceSpectralTame spec; VoiceMud mud; VoiceDeEsser des; Bq air;
         TameMode tameMode = TameMode::staticEq; double tameAmt = 100.0;
         // the peak stage (ours): stereo-linked, soft knee 3 dB, attack ~0.3 ms, release 60 ms - it takes the fast peaks
         // that stand over the voice so it sounds denser, without squeezing its loudness range

@@ -92,3 +92,23 @@ The first 15–20 s are not enough (a song's start is quieter / different); 15�
 The peak stage (ours): stereo-linked, soft knee 3 dB, attack 0.3 ms, release 15 ms, ceiling learnt 8 dB over the voice's
 own loudness (9 / 10 dB tried: less dense; 7 dB: LRA 2.4). Fuller and denser than the reference with more loudness
 range left; the moment resonances still under the reference on 19 / 19 (5.32 vs 5.97 dB), "s" peaks −34.0 vs −31.7.
+
+## Mud ("bubnit") band (user 2026-11-17 01:51, 0.1.41) — `VoiceMud`, `evalmud.py`
+Learnt per voice: where its boom sits (150–600 Hz, the strongest 1/3 octave in its boomiest fifth of moments) and its normal
+balance of that band against 1–4 kHz (read with the band's own detectors). While the voice goes boomier than its normal by more
+than 1 dB, the band (Q 1.2) comes down 1.5:1, up to 8 dB (100 % Tame). Measured, 19 voices, 43 ms voiced frames, 150–600 Hz
+over 1–4 kHz: body (median) / how far the boomy moments (p90) stand over the voice's own body:
+| | body | boom over body | worst |
+|---|---|---|---|
+| input | +12.3 dB | 11.85 dB | 18.4 |
+| Instinct | +8.8 dB | 10.65 dB | 14.9 |
+| Max Voice without the band | +12.5 dB | 11.41 dB | 16.4 |
+| **Max Voice 0.1.41** | **+11.8 dB** (fuller) | **10.42 dB** | **14.6** |
+
+## The top, by band (`evalair.py`, dB re loudness, 19 voices)
+| | 2–4.5k | 4.5–8k | 8–12k | 12–16k | 16–20k |
+|---|---|---|---|---|---|
+| input | −25.6 | −30.5 | −29.9 | −38.0 | −52.6 |
+| Instinct | −22.5 | −26.6 | −26.4 | −32.5 | −44.6 |
+| Max Voice 0.1.41 | −24.1 | −27.9 | −29.3 | −38.9 | −53.2 |
+Measured, the top is under the reference's; against the dry voice it adds +2.6 dB at 4.5–8 kHz.

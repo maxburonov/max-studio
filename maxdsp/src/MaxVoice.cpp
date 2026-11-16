@@ -219,8 +219,9 @@ namespace maxdsp
     std::string MaxVoice::Learnt::toText() const
     {
         if (! valid) return {};
-        std::string s = "v5 " + std::to_string (trimDb) + " " + std::to_string (lowCutHz) + " " + std::to_string (deessNormalDb) + " "
-                      + std::to_string (outGainDb) + " " + std::to_string (peakDb) + " " + std::to_string (numCuts);
+        std::string s = "v6 " + std::to_string (trimDb) + " " + std::to_string (lowCutHz) + " " + std::to_string (deessNormalDb) + " "
+                      + std::to_string (outGainDb) + " " + std::to_string (peakDb) + " " + std::to_string (mudHz) + " " + std::to_string (mudNormDb)
+                      + " " + std::to_string (numCuts);
         for (int i = 0; i < numCuts; ++i) s += " " + std::to_string (cuts[(size_t) i].hz) + " " + std::to_string (cuts[(size_t) i].db) + " " + std::to_string (cuts[(size_t) i].q)
                                              + " " + std::to_string (cuts[(size_t) i].normDb);
         return s;
@@ -232,11 +233,12 @@ namespace maxdsp
         std::vector<double> v; std::string tok;
         for (size_t i = 0; i <= s.size(); ++i)
         {
-            if (i == s.size() || s[i] == ' ') { if (! tok.empty() && tok != "v3" && tok != "v4" && tok != "v5") v.push_back (std::atof (tok.c_str())); tok.clear(); }
+            if (i == s.size() || s[i] == ' ') { if (! tok.empty() && tok[0] != 'v') v.push_back (std::atof (tok.c_str())); tok.clear(); }
             else tok += s[i];
         }
-        const bool v5 = s.rfind ("v5", 0) == 0, v4 = v5 || s.rfind ("v4", 0) == 0;
+        const bool v6 = s.rfind ("v6", 0) == 0, v5 = v6 || s.rfind ("v5", 0) == 0, v4 = v5 || s.rfind ("v4", 0) == 0;
         if ((! v4 && s.rfind ("v3", 0) != 0) || v.size() < 5) return l;
+        if (v6) { if (v.size() < 8) return l; l.mudHz = std::clamp (v[5], 0.0, 1000.0); l.mudNormDb = v[6]; v.erase (v.begin() + 5, v.begin() + 7); }
         if (v5) { if (v.size() < 6) return l; l.peakDb = std::clamp (v[4], -60.0, 0.0); v.erase (v.begin() + 4); }   // then as v4
         const size_t per = v4 ? 4 : 3;
         l.trimDb = std::clamp (v[0], -40.0, 40.0); l.lowCutHz = std::clamp (v[1], 20.0, 400.0); l.deessNormalDb = v[2]; l.outGainDb = std::clamp (v[3], -40.0, 40.0);
@@ -251,7 +253,7 @@ namespace maxdsp
     void MaxVoice::prepare (double sampleRate, int maxBlock)
     {
         sr = sampleRate;
-        comp.prepare (sr); match.prepare (sr); eq.prepare (sr); tone.prepare (sr); res.prepare (sr); spec.prepare (sr); des.prepare (sr);
+        comp.prepare (sr); match.prepare (sr); eq.prepare (sr); tone.prepare (sr); res.prepare (sr); spec.prepare (sr); mud.prepare (sr); des.prepare (sr);
         mono.assign ((size_t) std::max (maxBlock, 1), 0.0f);
         setLearnt (learntNow);
         updateTone();
@@ -261,7 +263,7 @@ namespace maxdsp
 
     void MaxVoice::reset()
     {
-        comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); des.reset(); pkEnv = pkGr = 0;
+        comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); mud.reset(); des.reset(); pkEnv = pkGr = 0;
         for (int c = 0; c < 2; ++c) air.z1[c] = air.z2[c] = 0;
     }
 
@@ -271,6 +273,7 @@ namespace maxdsp
         eq.set (l.valid ? l.lowCutHz : 100.0, 1000.0, 3.0, 0.0);
         res.setCuts (l.cuts, l.valid ? l.numCuts : 0);
         des.setNormal (l.valid ? l.deessNormalDb : -6.0);
+        mud.set (l.valid ? l.mudHz : 0.0, l.mudNormDb);
     }
 
     void MaxVoice::updateTone()
@@ -311,7 +314,7 @@ namespace maxdsp
         if (matchUser < 0) { match.setAmount (mac.match); tone.setAmount (mac.match / 70.0 * 100.0); }
         airDb = (5.0 + (tameMode == TameMode::spectral ? 2.0 : 0.0)) * mac.air / 70.0; designAir();   // the spectral mode takes ~2 dB off the top: given back
         const double tame = std::clamp (intensity / 50.0 * 100.0, 0.0, 150.0);
-        tameAmt = tame; res.setAmount (tame); spec.setAmount (tame); des.setAmount (tame);
+        tameAmt = tame; res.setAmount (tame); spec.setAmount (tame); mud.setAmount (tame); des.setAmount (tame);
     }
 
     void MaxVoice::process (float* const* ch, int nc, int n)
@@ -327,7 +330,7 @@ namespace maxdsp
             match.learnFeed (mono.data(), n);
         }
         for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] *= gin;
-        if (toneOn) { eq.process (ch, nc, n); tone.process (ch, nc, n); }
+        if (toneOn) { eq.process (ch, nc, n); tone.process (ch, nc, n); mud.process (ch, nc, n); }
         if (toneOn) res.process (ch, nc, n);                                  // the learnt resonances (static / dynamic)
         if (tameMode == TameMode::spectral) { spec.setAmount (toneOn ? tameAmt : 0.0); spec.process (ch, nc, n); }   // runs either way: the same latency
         if (dynOn) { comp.process (ch, nc, n); grDb.store (comp.grDb.load()); }
@@ -391,6 +394,7 @@ namespace maxdsp
         // 2. the resonances, on the voice after the tone match
         y.assign (x, x + n); runPart (y, true, false);
         l.numCuts = t.res.learn (y.data(), n, rate); t.res.learnNormals (y.data(), n, rate); l.cuts = t.res.cuts();
+        t.mud.learn (y.data(), n, rate); l.mudHz = t.mud.hz(); l.mudNormDb = t.mud.normal();
         t.setLearnt (l); t.setIntensity (intensityPct);
         // 3. the de-esser's normal ratio, on the chain's own output with the de-esser not acting
         t.des.setAmount (0.0);

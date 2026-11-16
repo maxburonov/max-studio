@@ -2004,3 +2004,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   the Mac (T9 sync waits). Mud ("bubnit"): a dynamic low-mid band, measured (moment boom vs kept body).
 - 2026-11-17 01:5x T9 sync (user "build fayllarini t9 ga o'tkaz. Mac yongan"): b6c05a5..c115742 (0.1.40), 56 files: the 11
   changed ones were equal to base on T9 (no hand edits, md5), 45 new; written with the mtime guard, 5 re-read = repo (md5).
+- 2026-11-17 02:0x mud ("bubnit") band VoiceMud in the tone stage (learnt Hz + normal balance, dynamic): boom over body 10.42
+  vs Instinct 10.65 (worst 14.6 vs 14.9), body fuller (+11.8 vs +8.8). Learnt text v6. 0.1.41. User 02:04 (screenshot from the
+  Mac): "qolgan modullar tayyor emasmi? Ovozda air ozgina ko'proq tuyuldi" - the top measured by band: under Instinct's above
+  8 kHz (-29.3 vs -26.4, 12-16k -38.9 vs -32.5), +2.6 dB over the dry voice at 4.5-8k - asked what it was compared with.

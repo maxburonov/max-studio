@@ -39,6 +39,13 @@ def tres(x):
         p=P[:,j]; L=np.array([10*np.log10(np.mean(p[k])+1e-20) for k in idx]); G=np.array([10*np.log10(np.mean(p[k])+1e-20) for k in wid])
         ex.append(np.max(L-G))
     return float(np.percentile(ex,90)) if ex else 0.0
+def mudmoments(x):
+    # "bubnit" moment by moment: 43 ms voiced frames, 150-600 Hz over 1-4 kHz (dB); returns (median, p90, p90 - median)
+    f,t,X=stft(x,sr,nperseg=2048,noverlap=1024); P=np.abs(X)**2
+    lo=(f>=150)&(f<600); pr=(f>=1000)&(f<4000)
+    tot=10*np.log10(np.sum(P,0)+1e-20); act=tot>tot.max()-35
+    r=10*np.log10(np.sum(P[lo],0)+1e-20)-10*np.log10(np.sum(P[pr],0)+1e-20); r=r[act]
+    return float(np.median(r)),float(np.percentile(r,90)),float(np.percentile(r,90)-np.median(r))
 def sibilance(x):
     f,t,X=stft(x,sr,nperseg=1024); P=np.abs(X)**2
     hb=(f>4500)&(f<10000); bb=(f>200)&(f<3000)
