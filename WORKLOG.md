@@ -1935,3 +1935,10 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   Eb4 / F4); -11.0 LUFS. Max Voice window screenshot checked (A | B, Learn whole song beside ON).
 - 2026-11-14 15:50 T9 sync (user "t9 ga yubor"): 73 files b14e48e..909d3ae; T9 md5 = base for all 60 changed ones (no hand edits), 13 new; written, 7 re-read md5 = repo. Plugin Lab on T9 has no Instinct run (it was on Windows).
 - 2026-11-14 16:10 user screenshot (A PARALLEL / B REV send knobs drew wrong): send knob kept inside its row (row height - 2, 2 px in, the row clipped), the knob's full range ring visible (was black on black - a low level looked like half a knob). Screenshot hook sendshot checked. 0.1.36.
+- 2026-11-16 17:05 user "sozlanmalarni qil o'zing, pluginlab ochiq": Instinct run 4 set up on Windows (Plugin Lab 1.7.2). Material
+  is a folder in Plugin Lab, so the 4 vocals were copied (not moved) to D:\MAX\Plugin Lab\Vocals run4 (Vocal 1, 2, 6, 11). With
+  "Every parameter" (18 names in Only:) plus modules-one-at-a-time and signals-through-learnt-chain the Lab estimated 93 settings,
+  26 h 29 min, 36.5 GB: the module / signal passes repeat in every knob step. Split in two: 4a (started 17:05, folder
+  "Instinct 4 test"): levels, sweep, attrel, voice, learns + modules alone + signals through the learnt chain, 4 settings,
+  est. 3 h 22 min, 4.6 GB. 4b (after 4a, folder "Instinct 4b test"): Every parameter with the 18 names, learns on, modules /
+  signals off - est. 93 settings, 4 h 9 min, 5.6 GB.
