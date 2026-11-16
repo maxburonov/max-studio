@@ -128,3 +128,26 @@ TEST_CASE ("Max Voice stage 3: tone and dynamics off, unlearnt, pass the input u
     for (int i = 0; i < 4096; ++i) REQUIRE (L[(size_t) i] == Catch::Approx (x[(size_t) i]).margin (1e-6));
     CHECK (mv.latency() == 0);
 }
+
+TEST_CASE ("Max Voice AIR: the doubler goes to the side only (mono stays the same), at about -33 dB at 20 %", "[maxvoice]")
+{
+    auto x = shapedNoise (900.0, 48000 * 3);
+    auto run = [&] (double doubler, std::vector<float>& L, std::vector<float>& R)
+    {
+        MaxVoice mv; mv.prepare (48000.0, 512); mv.setDynamicsOn (false); mv.setWidth (100.0, doubler, 12.0, 160.0);
+        L = x; R = x;
+        for (size_t s = 0; s < L.size(); s += 512) { float* ch[2] = { L.data() + s, R.data() + s }; mv.process (ch, 2, (int) std::min<size_t> (512, L.size() - s)); }
+    };
+    std::vector<float> L0, R0, L1, R1;
+    run (0.0, L0, R0); run (20.0, L1, R1);
+    double dm = 0, m = 0, s = 0;
+    for (size_t i = 48000; i < x.size(); ++i)
+    {
+        const double a = 0.5 * (L1[i] + R1[i]), b = 0.5 * (L0[i] + R0[i]);
+        dm += (a - b) * (a - b); m += b * b; const double sd = 0.5 * (L1[i] - R1[i]); s += sd * sd;
+    }
+    CHECK (10 * std::log10 (dm / m + 1e-30) < -100.0);          // the mono sum is untouched
+    const double sm = 10 * std::log10 (s / m);
+    CHECK (sm > -40.0); CHECK (sm < -28.0);
+    for (size_t i = 0; i < x.size(); ++i) REQUIRE (L0[i] == Catch::Approx (R0[i]).margin (1e-6));   // a mono voice, doubler 0: still mono
+}

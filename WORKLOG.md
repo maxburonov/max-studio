@@ -2009,3 +2009,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   Mac): "qolgan modullar tayyor emasmi? Ovozda air ozgina ko'proq tuyuldi" - the top measured by band: under Instinct's above
   8 kHz (-29.3 vs -26.4, 12-16k -38.9 vs -32.5), +2.6 dB over the dry voice at 4.5-8k - asked what it was compared with.
 - 2026-11-17 02:21 user: "CLAUDE.md dagi pitch editor qoidasi max voicega taaluqli emas" -> CLAUDE.md: Max Voice TUNE (real-time pitch correction in the plug-in) allowed.
+- 2026-11-17 02:4x AIR module (324_mod_air): shine shelf (AIR dB, auto = follows Intensity; FREQ), WIDTH (side %), mono-safe
+  DOUBLER (two LFO-modulated delays, side only, high-passed at 250 Hz; 20 % = -33 dB like the reference's doubler), spread,
+  mono below; the plug-in outputs stereo; stereo-field analyzer (L/R points) + shine curve over the spectrum; AIR card dots.
+  Test: the doubler leaves the mono sum untouched (< -100 dB), side -28..-40 dB at 20 %. 0.1.42. T9 waits (the Mac is not linked).

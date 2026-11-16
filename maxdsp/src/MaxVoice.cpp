@@ -255,6 +255,7 @@ namespace maxdsp
         sr = sampleRate;
         comp.prepare (sr); match.prepare (sr); eq.prepare (sr); tone.prepare (sr); res.prepare (sr); spec.prepare (sr); mud.prepare (sr); des.prepare (sr);
         mono.assign ((size_t) std::max (maxBlock, 1), 0.0f);
+        dbuf.assign ((size_t) (0.08 * sr) + 4, 0.0f); dpos = 0; designSide();
         setLearnt (learntNow);
         updateTone();
         setIntensity (intensity);
@@ -264,6 +265,8 @@ namespace maxdsp
     void MaxVoice::reset()
     {
         comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); mud.reset(); des.reset(); pkEnv = pkGr = 0;
+        std::fill (dbuf.begin(), dbuf.end(), 0.0f); dpos = 0;
+        for (int c = 0; c < 2; ++c) sideHp.z1[c] = sideHp.z2[c] = dblHp.z1[c] = dblHp.z2[c] = 0;
         for (int c = 0; c < 2; ++c) air.z1[c] = air.z2[c] = 0;
     }
 
@@ -285,10 +288,27 @@ namespace maxdsp
     void MaxVoice::designAir()
     {
         // high shelf at 5 kHz (RBJ, S = 0.7)
-        const double A = std::pow (10.0, airDb / 40.0), w = 2 * M_PI * std::min (5000.0, 0.45 * sr) / sr, cs = std::cos (w);
+        const double A = std::pow (10.0, airDb / 40.0), w = 2 * M_PI * std::clamp (airHz, 1000.0, 0.45 * sr) / sr, cs = std::cos (w);
         const double al = std::sin (w) / 2 * std::sqrt ((A + 1 / A) * (1 / 0.7 - 1) + 2), sa = 2 * std::sqrt (A) * al, a0 = (A + 1) - (A - 1) * cs + sa;
         air.b0 = A * ((A + 1) + (A - 1) * cs + sa) / a0; air.b1 = -2 * A * ((A - 1) + (A + 1) * cs) / a0; air.b2 = A * ((A + 1) + (A - 1) * cs - sa) / a0;
         air.a1 = 2 * ((A - 1) - (A + 1) * cs) / a0; air.a2 = ((A + 1) - (A - 1) * cs - sa) / a0;
+    }
+
+    void MaxVoice::designSide()
+    {
+        // 2nd-order Butterworth high-passes: the side under "mono below", the doubled voice under 250 Hz (its focus)
+        auto hp = [this] (Bq& b, double hz)
+        {
+            const double K = std::tan (M_PI * std::clamp (hz, 20.0, 0.45 * sr) / sr), q = 0.7071067811865476, a0 = 1.0 + K / q + K * K;
+            b.b0 = 1.0 / a0; b.b1 = -2.0 / a0; b.b2 = 1.0 / a0; b.a1 = 2.0 * (K * K - 1.0) / a0; b.a2 = (1.0 - K / q + K * K) / a0;
+        };
+        hp (sideHp, monoHz_); hp (dblHp, std::max (250.0, monoHz_));
+    }
+
+    double MaxVoice::airCurveDb (double hz) const
+    {
+        const std::complex<double> z = std::polar (1.0, -2 * M_PI * std::min (hz, 0.49 * sr) / sr);
+        return 20.0 * std::log10 (std::abs ((air.b0 + air.b1 * z + air.b2 * z * z) / (1.0 + air.a1 * z + air.a2 * z * z)) + 1e-12);
     }
 
     double MaxVoice::eqCurve (double hz) const
@@ -312,7 +332,7 @@ namespace maxdsp
         p.ratio = 1.0 / std::max (0.02, 1.0 - std::min (slope, 0.98));
         comp.set (p);
         if (matchUser < 0) { match.setAmount (mac.match); tone.setAmount (mac.match / 70.0 * 100.0); }
-        airDb = (5.0 + (tameMode == TameMode::spectral ? 2.0 : 0.0)) * mac.air / 70.0; designAir();   // the spectral mode takes ~2 dB off the top: given back
+        airDb = std::isnan (airUser) ? (5.0 + (tameMode == TameMode::spectral ? 2.0 : 0.0)) * mac.air / 70.0 : airUser; designAir();   // the spectral mode takes ~2 dB off the top: given back
         const double tame = std::clamp (intensity / 50.0 * 100.0, 0.0, 150.0);
         tameAmt = tame; res.setAmount (tame); spec.setAmount (tame); mud.setAmount (tame); des.setAmount (tame);
     }
@@ -351,6 +371,30 @@ namespace maxdsp
                 pkGr += (want - pkGr) * (want > pkGr ? a : r);
                 const float g = (float) std::pow (10.0, -pkGr / 20.0);
                 for (int c = 0; c < nc; ++c) ch[c][i] *= g;
+            }
+        }
+        // AIR: width and the mono-safe doubler (stereo only)
+        if (nc == 2 && ! dbuf.empty() && (toneOn || dynOn))
+        {
+            const int L = (int) dbuf.size();
+            const double w = std::clamp (widthPct_, 0.0, 200.0) / 100.0, dg = std::clamp (doublerPct_, 0.0, 100.0) / 100.0 * 0.11;
+            const double base1 = std::clamp (spreadMs_, 2.0, 40.0) * 0.001 * sr, base2 = base1 * 1.37, dep = 0.0006 * sr;
+            const double i1 = 2 * M_PI * 0.31 / sr, i2 = 2 * M_PI * 0.43 / sr;
+            auto tap = [&] (double d) { double p = dpos - d; while (p < 0) p += L; const int a = (int) p; const double f = p - a; return dbuf[(size_t) (a % L)] * (1.0 - f) + dbuf[(size_t) ((a + 1) % L)] * f; };
+            for (int i = 0; i < n; ++i)
+            {
+                const double l = ch[0][i], r = ch[1][i], m = 0.5 * (l + r);
+                double s = 0.5 * (l - r) * w;
+                dbuf[(size_t) dpos] = (float) m;
+                if (dg > 0)
+                {
+                    lfo1 += i1; lfo2 += i2; if (lfo1 > 2 * M_PI) lfo1 -= 2 * M_PI; if (lfo2 > 2 * M_PI) lfo2 -= 2 * M_PI;
+                    const double d1 = tap (base1 + dep * std::sin (lfo1)), d2 = tap (base2 + dep * std::sin (lfo2 + 1.0));
+                    s += dg * dblHp.run (0.5 * (d1 - d2), 0);
+                }
+                s = sideHp.run (s, 0);
+                dpos = (dpos + 1) % L;
+                ch[0][i] = (float) (m + s); ch[1][i] = (float) (m - s);
             }
         }
         for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] *= gout;

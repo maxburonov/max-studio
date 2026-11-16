@@ -12,6 +12,7 @@
 #include "maxdsp/VoiceLearn.h"
 #include "maxdsp/VoiceTame.h"
 #include <string>
+#include <limits>
 #include <algorithm>
 #include <cmath>
 #include <atomic>
@@ -126,6 +127,14 @@ namespace maxdsp
         std::atomic<float> grDb { 0.0f };
         float deessDb() const { return des.reductionDb(); }   // the de-esser's reduction now (display)
         float mudDb() const { return mud.reductionDb(); }      // the mud band's cut now (display)
+        // AIR (design/324_mod_air.png): the shine shelf (dB; NaN = follows Intensity) at its frequency, the width (side
+        // level, %), the doubler (%: a mono-safe doubled voice - it goes to the side only, so it cancels in mono), the
+        // doubler's spread (ms) and mono below (Hz: the side is high-passed there)
+        void setAir (double db, double hz) { airUser = db; airHz = hz; setIntensity (intensity); }
+        void setWidth (double widthPct, double doublerPct, double spreadMs, double monoBelowHz)
+        { widthPct_ = widthPct; doublerPct_ = doublerPct; spreadMs_ = spreadMs; monoHz_ = monoBelowHz; designSide(); }
+        double airNowDb() const { return airDb; }
+        double airCurveDb (double hz) const;
         // what Tame cuts now at hz (the learnt bands + the spectral cut), dB <= 0 (display)
         double tameCutDb (double hz) const
         {
@@ -152,6 +161,12 @@ namespace maxdsp
         // the peak stage (ours): stereo-linked, soft knee 3 dB, attack ~0.3 ms, release 60 ms - it takes the fast peaks
         // that stand over the voice so it sounds denser, without squeezing its loudness range
         double pkEnv = 0, pkGr = 0;
+        // AIR
+        void designSide();
+        double airUser = std::numeric_limits<double>::quiet_NaN(), airHz = 5000.0;
+        double widthPct_ = 100.0, doublerPct_ = 20.0, spreadMs_ = 12.0, monoHz_ = 160.0;
+        std::vector<float> dbuf; int dpos = 0; double lfo1 = 0, lfo2 = 0;
+        Bq sideHp, dblHp;
         Learnt learntNow;
         VoiceMatchEq match; std::atomic<bool> learning { false }; double matchUser = -1;   // -1: Match Amount follows Intensity
         std::vector<float> mono;

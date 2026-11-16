@@ -25,7 +25,7 @@ public:
     String getShortName (int) override                  { return "Voice"; }
     String getSelectableDescription() override          { return getName(); }
     BusLayout getBusses() const override                { return BusLayout::singlePassThrough(); }
-    int getNumOutputChannelsGivenInputs (int numInputs) override { return jlimit (1, 2, numInputs); }
+    int getNumOutputChannelsGivenInputs (int) override  { return 2; }   // AIR's width / doubler: stereo out, even from a mono voice
     bool needsConstantBufferSize() override             { return false; }
     double getLatencySeconds() override                 { return (double) latency.load() / jmax (1.0, sr); }
 
@@ -38,6 +38,17 @@ public:
     bool dynOn() const         { return (bool) state.getProperty ("dynOn", true); }
     // Tame's resonance mode: 0 static, 1 dynamic (both no latency), 2 spectral (the default: the best measured, 21 ms)
     int tameMode() const       { return jlimit (0, 2, (int) state.getProperty ("tameMode", 2)); }
+    // AIR: shine (dB; absent = follows Intensity) and its frequency, width, doubler, spread, mono below
+    bool airAuto() const       { return ! state.hasProperty ("airDb"); }
+    double airDb() const       { return (double) state.getProperty ("airDb", 0.0); }
+    double airHz() const       { return (double) state.getProperty ("airHz", 5000.0); }
+    double widthPct() const    { return (double) state.getProperty ("width", 100.0); }
+    double doublerPct() const  { return (double) state.getProperty ("doubler", 20.0); }
+    double spreadMs() const    { return (double) state.getProperty ("spread", 12.0); }
+    double monoHz() const      { return (double) state.getProperty ("monoHz", 160.0); }
+    double airShownDb() const  { return mv.airNowDb(); }
+    void setAirAuto() { if (airAuto()) return; edit.getUndoManager().beginNewTransaction ("Max Voice Air"); state.removeProperty ("airDb", getUndoManager()); applyState(); }
+    double airCurveDb (double hz) const { return mv.airCurveDb (hz); }
     void set (const Identifier& id, const var& v, const String& undoName)
     {
         if (state.getProperty (id) == v) return;
@@ -91,7 +102,7 @@ public:
     String referenceName() const { return state.getProperty ("refName", "").toString(); }
 
     // ---- A / B (design/324_max_voice.png): two settings to compare; the other one is kept in the state ----
-    static const StringArray& abKeys() { static const StringArray k { "intensity", "match", "inDb", "outDb", "toneOn", "dynOn", "tameMode" }; return k; }
+    static const StringArray& abKeys() { static const StringArray k { "intensity", "match", "inDb", "outDb", "toneOn", "dynOn", "tameMode", "airDb", "airHz", "width", "doubler", "spread", "monoHz" }; return k; }
     int abSlot() const { return (int) state.getProperty ("abSlot", 0); }
     void switchAB (int slot)
     {
@@ -257,7 +268,22 @@ public:
             for (int i = 0; i < n2; ++i) scopeBuf[(size_t) (a2 + i)] = nch > 1 ? 0.5f * (p[0][n1 + i] + p[1][n1 + i]) : p[0][n1 + i];
             scope.finishedWrite (n1 + n2);
         }
+        // the stereo field: L / R pairs, every 4th sample
+        if (nch > 1 && scopeLR.getFreeSpace() >= n / 4 + 1)
+        {
+            const int m = n / 4; int a1, n1, a2, n2; scopeLR.prepareToWrite (m, a1, n1, a2, n2);
+            for (int i = 0; i < n1; ++i) { lrBuf[(size_t) (a1 + i) * 2] = p[0][i * 4]; lrBuf[(size_t) (a1 + i) * 2 + 1] = p[1][i * 4]; }
+            for (int i = 0; i < n2; ++i) { lrBuf[(size_t) (a2 + i) * 2] = p[0][(n1 + i) * 4]; lrBuf[(size_t) (a2 + i) * 2 + 1] = p[1][(n1 + i) * 4]; }
+            scopeLR.finishedWrite (n1 + n2);
+        }
         blocks.fetch_add (1);
+    }
+    int readLR (float* dst, int maxPairs)
+    {
+        int a1, n1, a2, n2; scopeLR.prepareToRead (jmin (maxPairs, scopeLR.getNumReady()), a1, n1, a2, n2);
+        for (int i = 0; i < n1 * 2; ++i) dst[i] = lrBuf[(size_t) a1 * 2 + (size_t) i];
+        for (int i = 0; i < n2 * 2; ++i) dst[n1 * 2 + i] = lrBuf[(size_t) a2 * 2 + (size_t) i];
+        scopeLR.finishedRead (n1 + n2); return n1 + n2;
     }
 
     void restorePluginStateFromValueTree (const ValueTree& v) override
@@ -286,6 +312,7 @@ private:
     std::atomic<int64> blocks { 0 }; int64 finishAfterBlock = -1;
     bool listening = false;
     AbstractFifo scope { 1 << 15 }; std::vector<float> scopeBuf = std::vector<float> (1 << 15);
+    AbstractFifo scopeLR { 1 << 13 }; std::vector<float> lrBuf = std::vector<float> (2 << 13);
     std::vector<float> dry[2]; int dryPos[2] {};
 
     void delayDry (int c, float* x, int n)
@@ -311,6 +338,8 @@ private:
     {
         mv.setInputDb (inDb()); mv.setOutputDb (outDb()); mv.setToneOn (toneOn()); mv.setDynamicsOn (dynOn());
         if ((int) mv.getTameMode() != tameMode()) mv.setTameMode ((maxdsp::MaxVoice::TameMode) tameMode());
+        mv.setAir (airAuto() ? std::numeric_limits<double>::quiet_NaN() : airDb(), airHz());
+        mv.setWidth (widthPct(), doublerPct(), spreadMs(), monoHz());
         if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; triggerAsyncUpdate(); }
         mv.setIntensity (intensity());
         if (matchAmount() >= 0) mv.setMatchAmount (matchAmount());
@@ -366,7 +395,7 @@ public:
 
     enum Mod { tune, tone, dyn, color, tame, air, space, numMods };
     static const char* modName (int m) { static const char* n[] { "TUNE", "TONE", "DYNAMICS", "COLOR", "TAME", "AIR", "SPACE" }; return n[m]; }
-    static bool built (int m) { return m == tone || m == dyn || m == tame; }
+    static bool built (int m) { return m == tone || m == dyn || m == tame || m == air; }
 
     // ---- geometry ----
     Rectangle<float> cardR (int m) const { const float x0 = 74, w = (getWidth() - 148 - 6 * 16) / 7.0f; return { x0 + m * (w + 16), 58, w, 132 }; }
@@ -434,6 +463,11 @@ public:
         if (selected == tone && rowKnob (0).contains (p)) { dragKind = 2; dragStart = plugin.matchShown(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Match"); return; }
         if (selected == tone && rowKnob (1).contains (p)) { plugin.set ("toneOn", ! plugin.toneOn(), "Max Voice Tone"); return; }
         if (selected == dyn && rowKnob (1).contains (p)) { plugin.set ("dynOn", ! plugin.dynOn(), "Max Voice Dynamics"); return; }
+        if (selected == air) for (int k = 0; k < 4; ++k) if (rowKnob (k).contains (p))
+        {
+            dragKind = 5 + k; dragStart = k == 0 ? plugin.airShownDb() : k == 1 ? plugin.widthPct() : k == 2 ? plugin.doublerPct() : plugin.airHz();
+            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Air"); return;
+        }
         if (selected == tame) for (int i = 0; i < 3; ++i) if (tameModeR (i).contains (p)) { plugin.set ("tameMode", i, "Max Voice Tame mode"); repaint(); return; }
         for (int k : { 2, 3 }) if (rowKnob (k).contains (p) && (selected == tone || selected == dyn)) { dragKind = k + 1; dragStart = k == 2 ? plugin.inDb() : plugin.outDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Gain"); return; }
     }
@@ -445,6 +479,10 @@ public:
         if (dragKind == 2) plugin.set ("match", jlimit (0.0, 100.0, std::round (dragStart + d)), {});
         if (dragKind == 3) plugin.set ("inDb", jlimit (-24.0, 24.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});
         if (dragKind == 4) plugin.set ("outDb", jlimit (-24.0, 24.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});
+        if (dragKind == 5) plugin.set ("airDb", jlimit (-6.0, 12.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});
+        if (dragKind == 6) plugin.set ("width", jlimit (0.0, 200.0, std::round (dragStart + d)), {});
+        if (dragKind == 7) plugin.set ("doubler", jlimit (0.0, 100.0, std::round (dragStart + d * 0.5)), {});
+        if (dragKind == 8) plugin.set ("airHz", jlimit (2000.0, 16000.0, std::round (dragStart * std::pow (2.0, d / 100.0) / 100.0) * 100.0), {});
     }
     void mouseUp (const MouseEvent&) override { dragKind = 0; }
     void mouseDoubleClick (const MouseEvent& e) override
@@ -452,6 +490,14 @@ public:
         const auto p = e.position;
         if (intensityR().contains (p)) plugin.set ("intensity", 50.0, "Max Voice Intensity");
         if (selected == tone && rowKnob (0).contains (p)) plugin.set ("match", -1.0, "Max Voice Match");   // follows Intensity again
+        if (selected == air)
+        {
+            if (rowKnob (0).contains (p)) plugin.setAirAuto();                     // follows Intensity again
+            if (rowKnob (1).contains (p)) plugin.set ("width", 100.0, "Max Voice Width");
+            if (rowKnob (2).contains (p)) plugin.set ("doubler", 20.0, "Max Voice Doubler");
+            if (rowKnob (3).contains (p)) plugin.set ("airHz", 5000.0, "Max Voice Air");
+            return;
+        }
         if (rowKnob (2).contains (p)) plugin.set ("inDb", 0.0, "Max Voice Input");
         if (rowKnob (3).contains (p)) plugin.set ("outDb", 0.0, "Max Voice Output");
     }
@@ -499,6 +545,8 @@ private:
         inHist[grPos] = toLevel (in); outHist[grPos] = toLevel (in * Decibels::decibelsToGain (-g));   // white = what is left after the reduction (without the makeup)
         grHist[grPos] = grShow; grPos = (grPos + 1) % 240;
         ease (matchEase, (float) plugin.matchShown(), 10.0f); ease (intensityEase, (float) plugin.intensity(), 10.0f);
+        readDots();
+        if (demo) for (int k = 0; k < 6; ++k) { auto& d = dots[(size_t) dotPos]; dotPos = (dotPos + 1) % kDots; demoRng = demoRng * 1664525u + 1013904223u; const float r1 = (demoRng >> 8) / 16777216.0f - 0.5f; demoRng = demoRng * 1664525u + 1013904223u; const float r2 = (demoRng >> 8) / 16777216.0f; d.x = 0.35f * r1 * r2; d.y = 0.25f + 0.6f * r2; d.a = 0.9f; }
         // analyser frames from the plug-in's output
         float tmp[4096]; int got; bool scope = false;
         while ((got = plugin.readScope (tmp, 4096)) > 0)
@@ -520,7 +568,7 @@ private:
         idleTicks = moving ? 0 : idleTicks + 1;
         if (idleTicks < 180) repaint();
     }
-    int idleTicks = 0; bool wasAnalysing = false; bool demo = false; float demoT = 0;
+    int idleTicks = 0; bool wasAnalysing = false; bool demo = false; float demoT = 0; uint32 demoRng = 1;
     void analyse()
     {
         std::fill (fftWork.begin(), fftWork.end(), 0.0f);
@@ -605,6 +653,17 @@ private:
             g.setColour (Colours::white.withAlpha (0.25f)); for (float x = viz.getX(); x < viz.getRight(); x += 6) g.fillRect (x, viz.getY() + 20, 3.0f, 1.0f);
             footer (g, r, (grShow > 0.05f ? String::fromUTF8 ("\xe2\x88\x92") + String (grShow, 1) : String ("0.0")) + " dB", "GR", on);
         }
+        if (m == air)
+        {
+            const auto c = viz.getCentre(); const float R = jmin (viz.getWidth(), viz.getHeight()) * 0.5f;
+            g.setColour (a.withAlpha (0.2f)); g.fillRect (c.x, viz.getY(), 1.0f, viz.getHeight());
+            for (int i = 0; i < kDots; i += 3)
+            {
+                const auto& d = dots[(size_t) i]; if (d.a <= 0.02f) continue;
+                g.setColour (a.withAlpha (d.a)); g.fillEllipse (c.x + d.x * R - 1.2f, c.y - d.y * R - 1.2f, 2.4f, 2.4f);
+            }
+            footer (g, r, String (roundToInt (plugin.widthPct())) + " %", "WIDTH", on);
+        }
         if (m == tame)
         {
             // the learnt resonance cuts as dips on a log axis, depth to scale
@@ -621,6 +680,52 @@ private:
             g.setColour (a); g.strokePath (p, PathStrokeType (1.6f));
             footer (g, r, l.valid ? String (l.numCuts) + (l.numCuts == 1 ? " cut" : " cuts") : String ("learn"), "RESONANCES", on);
         }
+    }
+    // AIR (design/324_mod_air.png): the stereo field (the output's L / R as points, mid up, side across) and the shine
+    // curve over the live spectrum
+    static constexpr int kDots = 600;
+    struct Dot { float x = 0, y = 0, a = 0; };
+    std::array<Dot, kDots> dots {}; int dotPos = 0;
+    void readDots()
+    {
+        float lr[2 * 1024]; const int got = plugin.readLR (lr, 1024);
+        for (auto& d : dots) d.a *= 0.94f;
+        for (int i = 0; i < got; i += 2)
+        {
+            const float l = lr[i * 2], r = lr[i * 2 + 1], m = 0.5f * (l + r), s = 0.5f * (l - r);
+            const float mag = std::sqrt (m * m + s * s); if (mag < 1e-4f) continue;
+            const float k = jmin (1.0f, (Decibels::gainToDecibels (mag, -60.0f) + 60.0f) / 60.0f) / mag;
+            auto& d = dots[(size_t) dotPos]; dotPos = (dotPos + 1) % kDots;
+            d.x = s * k; d.y = std::abs (m) * k * (m < 0 ? -1.0f : 1.0f); d.a = 0.9f;
+        }
+    }
+    void airDetail (Graphics& g, Rectangle<float> v)
+    {
+        auto left = v.withWidth (v.getWidth() * 0.42f), right = v.withTrimmedLeft (v.getWidth() * 0.42f);
+        g.setColour (Colours::white); g.setFont (FontOptions (12.0f, Font::bold));
+        g.drawText ("STEREO FIELD", left.reduced (20, 12).removeFromTop (16), Justification::centredLeft);
+        g.drawText ("SHINE " + String::fromUTF8 ("\xc2\xb7 ") + String (plugin.airHz() / 1000.0, 1) + " kHz", right.reduced (14, 12).removeFromTop (16), Justification::centredLeft);
+        // the field: circles, axes, the points
+        const auto c = left.getCentre().translated (0, 10); const float R = jmin (left.getWidth(), left.getHeight()) * 0.38f;
+        g.setColour (Colours::white.withAlpha (0.1f)); g.drawEllipse (Rectangle<float> (R * 2, R * 2).withCentre (c), 1.0f); g.drawEllipse (Rectangle<float> (R, R).withCentre (c), 1.0f);
+        g.fillRect (c.x - R, c.y, R * 2, 1.0f); g.fillRect (c.x, c.y - R, 1.0f, R * 2);
+        g.setColour (Colours::white.withAlpha (0.55f)); g.setFont (FontOptions (11.0f));
+        g.drawText ("M", Rectangle<float> (c.x - 8, c.y - R - 18, 16, 14), Justification::centred);
+        g.drawText ("L", Rectangle<float> (c.x - R - 20, c.y - 7, 14, 14), Justification::centred);
+        g.drawText ("R", Rectangle<float> (c.x + R + 6, c.y - 7, 14, 14), Justification::centred);
+        for (auto& d : dots) if (d.a > 0.02f) { g.setColour (Colours::white.withAlpha (d.a * 0.8f)); g.fillEllipse (c.x + d.x * R - 1.3f, c.y - d.y * R - 1.3f, 2.6f, 2.6f); }
+        // the shine curve over the spectrum
+        const auto plot = right.reduced (14, 30).withTrimmedBottom (10);
+        Path fill; for (int i = 0; i < bins; ++i) { const float x = plot.getX() + plot.getWidth() * i / (bins - 1), y = jlimit (plot.getY(), plot.getBottom(), plot.getBottom() - (spec[(size_t) i] + 80.0f) / 75.0f * plot.getHeight()); if (i == 0) { fill.startNewSubPath (x, plot.getBottom()); fill.lineTo (x, y); } else fill.lineTo (x, y); }
+        fill.lineTo (plot.getRight(), plot.getBottom()); fill.closeSubPath();
+        { ColourGradient ag (Colour (0x668caaff), 0, plot.getY(), Colour (0x003c64ff), 0, plot.getBottom(), false); g.setGradientFill (ag); g.fillPath (fill); }
+        const float mid = plot.getY() + plot.getHeight() * 0.3f;
+        Path cv; for (int i = 0; i <= 80; ++i) { const float hz = 30.0f * std::pow (20000.0f / 30.0f, i / 80.0f); const float x = fx (hz, plot), y = jlimit (plot.getY(), plot.getBottom(), mid - (float) plugin.airCurveDb (hz) * 5.0f); if (i == 0) cv.startNewSubPath (x, y); else cv.lineTo (x, y); }
+        g.setColour (Colours::white); g.strokePath (cv, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
+        const float hx = fx ((float) plugin.airHz(), plot), hy = jlimit (plot.getY(), plot.getBottom(), mid - (float) plugin.airCurveDb (plugin.airHz()) * 5.0f);
+        g.setColour (blue); g.fillEllipse (Rectangle<float> (14, 14).withCentre ({ hx, hy })); g.setColour (Colours::white); g.drawEllipse (Rectangle<float> (14, 14).withCentre ({ hx, hy }), 2.0f);
+        g.setColour (Colours::white.withAlpha (0.5f)); g.setFont (FontOptions (10.5f));
+        for (float f : { 100.0f, 1000.0f, 10000.0f }) g.drawText (f >= 1000 ? String ((int) (f / 1000)) + "k" : String ((int) f), Rectangle<float> (fx (f, plot) - 16, plot.getBottom() + 4, 32, 12), Justification::centred);
     }
     Rectangle<float> tameModeR (int i) const { const auto v = vizR(); return { v.getX() + 22 + i * 132.0f, v.getBottom() - 46, 124, 32 }; }
     static constexpr int kCutPts = 120;
@@ -744,7 +849,7 @@ private:
         }
         const auto v = vizR();
         { ColourGradient vg (Colour (0x9e020828), 0, v.getY(), Colour (0x6b020828), 0, v.getBottom(), false); g.setGradientFill (vg); g.fillRoundedRectangle (v, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (v, 18, 1); }
-        if (selected == tone) toneDetail (g, v); else if (selected == tame) tameDetail (g, v); else dynDetail (g, v);
+        if (selected == tone) toneDetail (g, v); else if (selected == tame) tameDetail (g, v); else if (selected == air) airDetail (g, v); else dynDetail (g, v);
         // the big card: Intensity / Match
         const auto b = bigR();
         g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (b, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (b, 18, 1);
@@ -774,6 +879,14 @@ private:
             }
         }
         // the knob row
+        if (selected == air)
+        {
+            knobCard (g, 0, plugin.airAuto() ? "AIR (AUTO)" : "AIR", (plugin.airShownDb() >= 0 ? "+" : "") + String (plugin.airShownDb(), 1) + " dB", (float) (plugin.airShownDb() + 6.0) / 18.0f);
+            knobCard (g, 1, "WIDTH", String (roundToInt (plugin.widthPct())) + " %", (float) plugin.widthPct() / 200.0f);
+            knobCard (g, 2, "DOUBLER", String (roundToInt (plugin.doublerPct())) + " %", (float) plugin.doublerPct() / 100.0f);
+            knobCard (g, 3, "FREQ", String (plugin.airHz() / 1000.0, 1) + " kHz", (float) std::log2 (plugin.airHz() / 2000.0) / 3.32f);
+            return;
+        }
         if (selected == tone)
         {
             knobCard (g, 0, plugin.matchAmount() < 0 ? "MATCH (AUTO)" : "MATCH", String (roundToInt (plugin.matchShown())) + " %", (float) plugin.matchShown() / 100.0f);

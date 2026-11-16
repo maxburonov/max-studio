@@ -4001,6 +4001,7 @@ public:
                             at->pluginList.insertPlugin (pl, 0, nullptr);
                             if (shot.contains ("mvtame")) pl->state.setProperty ("shotSel", 4, nullptr);   // the TAME page
                             if (shot.contains ("mvdyn")) pl->state.setProperty ("shotSel", 2, nullptr);    // the DYNAMICS page
+                            if (shot.contains ("mvair")) pl->state.setProperty ("shotSel", 5, nullptr);    // the AIR page
                             if (shot.contains ("mvdemo"))   // levels / spectrum made up in the window, and learnt resonances
                             {
                                 pl->state.setProperty ("shotDemo", true, nullptr);
