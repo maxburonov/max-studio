@@ -1942,3 +1942,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   "Instinct 4 test"): levels, sweep, attrel, voice, learns + modules alone + signals through the learnt chain, 4 settings,
   est. 3 h 22 min, 4.6 GB. 4b (after 4a, folder "Instinct 4b test"): Every parameter with the 18 names, learns on, modules /
   signals off - est. 93 settings, 4 h 9 min, 5.6 GB.
+- 2026-11-16 17:08 user "Parallel 4b ni boshlayver": a second Plugin Lab window opened (the app allows several instances; real
+  time = paced in a helper, no audio device), Save to "Instinct 4b test" (folder made with a run4b.txt note), Every parameter on,
+  modules / signals off: 93 settings, est. 4 h 9 min, started 17:08. Both folders checked growing. Caveat: both windows share
+  progress_measure.txt / job.xml in the app data folder - the end status in a window can be wrong; the folders are the truth.
