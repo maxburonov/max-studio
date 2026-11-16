@@ -23,6 +23,8 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
   across its range and carried over, not only the default (user, 2026-11-07, said twice) - and is checked by a null test:
   the same vocal through both at matching settings, one phase-inverted, the residual measured (dB under the reference
   render, and how much of the reference's own effect is left). This applies to all our plugins (Glow, Comp, Verb, EQ ...).
+  Exception (user, 2026-11-16 23:16): Max Voice does not have to give back Instinct - it must be better. Instinct's
+  measurements are the baseline to beat on measured criteria (docs/maxvoice/better.md), not a 1:1 target.
 - The user builds on the Mac himself ("Build Max Studio.command"); say "build'ga tayyor" after a clang syntax check.
   The Mac build also writes "Max Studio <version>.zip" (app + install notes) for other Macs.
 - Version (user, 2026-11-11 23:21): raise the patch number by one with every change sent for a build -

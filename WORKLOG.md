@@ -1968,3 +1968,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   by RT60 from the tail (Decay 0..100: 2.3..8.3 s; Hall 3.1 / Lush 5.0 / Plate 2.3 / Room 2.3; Size / Pre-delay no change);
   De-ess re-set by listening (23); Saturate Drive, Excite Air, Width Mix (run 3) also bit-identical -> only Intensity drives
   them (run 5 needed); Compress / Match Amount act. Width = ~33 ms doubler -33 dB HP 250. docs/maxvoice/lab4.md.
+- 2026-11-16 23:16 / 23:17 user: "aynan instinct ni qaytarishi shart emas, undan ham yaxshi bo'lishi kerak" / "yana ham
+  yaxshi natija bersin" -> CLAUDE.md exception for Max Voice; docs/maxvoice/better.md: result-quality criteria and
+  Instinct's baseline on 19 voices (quality.py): output loudness sd 6.6 LU (it does not level voices - the trim is taken
+  back), LRA 2.2, resonance 12.1 dB, sibilance 38.3, <80 Hz -46.5, tone spread 6.30 dB, first 1.2 s dry, 218 ms latency.
