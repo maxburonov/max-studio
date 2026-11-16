@@ -58,7 +58,8 @@ identical to the input in every setting (as in run 1) — use `sweep_-18` and la
   Intensity, or from the 4a `modules/Delay.wav`, `Reverb.wav` (each alone on the learnt chain).
 - **Small effects** (Delay / Reverb are at ≈ −19 dB at the default 5 %): Delay Feedback (−36 … −29 dB difference; echoes every
   ≈ 513 ms at Feedback 90), Delay Mode (Tape / Ping-pong −19 / −24 dB; Dub −58; Clean = default), Reverb Mode / Size /
-  Pre-delay (≈ −19 dB each; Hall = default), Reverb Decay (−46 … −28), Reverb Duck 100 (−24 dB, side −23.5), Width Delay /
+  Pre-delay (≈ −19 dB each; Hall = default — every Size / Pre-delay step differs from the default by the same −19 dB, which
+  looks like the whole reverb changing rather than one knob: to be checked before it is used), Reverb Decay (−46 … −28), Reverb Duck 100 (−24 dB, side −23.5), Width Delay /
   Detune (≈ −28 dB), Smooth Low / High (−29 … −76 dB), De-ess (−55 … −28 dB; +0.3 dB level at 100).
 - **Saturation Tone** is a tilt: −100 → +0.8 dB at 125 Hz, −3.0 dB at 12 kHz; +100 → −1.0 / +2.7 dB; +50 → about half.
   **Saturation Type** (Tube = default): Console / Pentode / Tape −25 / −28 / −22 dB, small tone changes (≤ 0.7 dB).
