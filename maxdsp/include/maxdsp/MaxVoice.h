@@ -97,6 +97,11 @@ namespace maxdsp
         void setToneOn (bool on)     { toneOn = on; }
         void setDynamicsOn (bool on) { dynOn = on; }
         void setLearnt (const Learnt& l);
+        // Tame's resonance mode: the learnt cuts all the time, the learnt bands only while they stand out (both no
+        // latency), or the spectral mode (every frequency, every moment; latency = its frame)
+        enum class TameMode { staticEq = 0, dynamicEq = 1, spectral = 2 };
+        void setTameMode (TameMode m) { tameMode = m; res.setDynamic (m == TameMode::dynamicEq); setIntensity (intensity); }
+        TameMode getTameMode() const { return tameMode; }
         const Learnt& learnt() const { return learntNow; }
         // the tone match follows the Match EQ's learnt voice / target spectra: call after they change
         void updateTone();
@@ -112,7 +117,7 @@ namespace maxdsp
         bool isLearning() const { return learning; }
         void setDynamics (const CompModel::Params& p) { custom = p; useCustom = true; setIntensity (intensity); }
         void process (float* const* ch, int numChannels, int numSamples);
-        int latency() const { return 0; }
+        int latency() const { return tameMode == TameMode::spectral ? spec.latency() : 0; }
         std::atomic<float> grDb { 0.0f };
         float deessDb() const { return des.reductionDb(); }   // the de-esser's reduction now (display)
 
@@ -123,7 +128,8 @@ namespace maxdsp
         void designAir();
         CompModel::Params custom; bool useCustom = false;
         CompModel comp;
-        VoiceEq eq; VoiceToneMatch tone; VoiceResonances res; VoiceDeEsser des; Bq air;
+        VoiceEq eq; VoiceToneMatch tone; VoiceResonances res; VoiceSpectralTame spec; VoiceDeEsser des; Bq air;
+        TameMode tameMode = TameMode::staticEq; double tameAmt = 100.0;
         Learnt learntNow;
         VoiceMatchEq match; std::atomic<bool> learning { false }; double matchUser = -1;   // -1: Match Amount follows Intensity
         std::vector<float> mono;

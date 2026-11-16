@@ -54,3 +54,30 @@ numbers as the prototype table above. With pYIN's pitch over the whole take (as 
 2.5 → 4.6 Hz rms (max 15 Hz) against the reference's own choices — kept. TAME is a built module now (the learnt cuts and
 the de-esser's reduction). Tests: maxdsp 96 cases pass (the stage-1 FIR / level-step tests replaced by: every voice to
 −18 LUFS after learning, the learnt values through the project text, tone / dynamics off = the input unchanged).
+
+## Tame: static, dynamic and spectral modes (0.1.38, user 2026-11-16 23:51-23:53) — `evalm.py`, `spt.cpp`
+- **Static** (the learnt cuts all the time) and **dynamic** (each learnt band cuts only while it stands over its learnt
+  normal level over its octave, up to 2× the learnt depth) — no latency.
+- **Spectral** (ours): STFT 1024 / hop 256, sqrt-Hann; per frame the detection power (smoothed ~20 ms) → peak envelope
+  (max over ±1/12 octave, at least ±120 Hz: it rides the harmonics) against its own 1-octave average; over 1.5 dB → cut
+  1:1 up to 12 dB, 300 Hz – 18 kHz, attack 3 ms / release 80 ms per bin, 5-bin smoothing; the learnt static cuts stay in
+  front; the air shelf +2 dB in this mode (the spectral cut takes ~2 dB off the top). Latency 1024 samples (21 ms at 48 k).
+  At 0 % it gives the input back to −146 dB.
+- A new measure, **resonance moment by moment**: 43 ms frames, the 1/3-octave level on a 1/12-octave grid 1–8 kHz over
+  its ±0.75-octave average, each voiced frame's strongest, 90th percentile.
+
+| 19 voices | moment resonance p90 | long-term resonance | normal top | "s" peaks | moment resonance under Instinct |
+|---|---|---|---|---|---|
+| Instinct | 5.97 dB | 3.86 dB | −25.1 | −31.7 | — |
+| static | 6.01 | 3.12 | −24.9 | −35.6 | 8 / 19 |
+| dynamic | 6.01 | 3.60 | −24.8 | −35.8 | 8 / 19 |
+| **spectral** (default) | **5.33** | **2.77** | −25.8 | −35.5 | **19 / 19** |
+
+## Learning from 15–20 s instead of the whole song (`mvs.cpp`, `evals.py`; 16 full-length vocals, 97–359 s)
+| learnt from | output level error (worst) | trim vs whole | long-term resonance |
+|---|---|---|---|
+| the whole song | 0.1 dB | — | 3.32 |
+| the first 15 / 20 s sung | **4.5 / 4.5 dB** (mean +1.2 dB loud) | 3.9 / 3.7 dB rms | 3.81 / 3.88 |
+| 15 / 20 s spread over the song (2 s pieces) | 0.6 / 1.3 dB | 1.1 / 0.8 dB rms | 3.67 / 3.74 |
+The first 15–20 s are not enough (a song's start is quieter / different); 15–20 s taken across the whole song nearly are.
+"Learn whole song" reads the clips from disk (it does not play them), so the whole song costs seconds, not minutes - kept.

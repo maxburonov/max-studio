@@ -99,17 +99,63 @@ namespace maxdsp
     }
 
     void VoiceResonances::prepare (double sampleRate) { sr = sampleRate; design(); reset(); }
-    void VoiceResonances::reset() { for (auto& b : bq) for (int c = 0; c < 2; ++c) b.z1[c] = b.z2[c] = 0; }
+    void VoiceResonances::reset()
+    {
+        for (auto* arr : { &bq, &dn, &dw }) for (auto& b : *arr) for (int c = 0; c < 2; ++c) b.z1[c] = b.z2[c] = 0;
+        en.fill (0); ew.fill (0); gNow.fill (0); tick = 0;
+        if (dynamic) design();
+    }
+
+    void VoiceResonances::bellCoefs (Bq& b, double hz, double db, double q) const
+    {
+        if (std::abs (db) < 1e-3 || hz <= 0 || hz > 0.45 * sr) { b.b0 = 1; b.b1 = b.b2 = b.a1 = b.a2 = 0; return; }
+        const double A = std::pow (10.0, db / 40.0), w = 2.0 * kPi * hz / sr, al = std::sin (w) / (2.0 * q), a0 = 1.0 + al / A;
+        b.b0 = (1.0 + al * A) / a0; b.b1 = -2.0 * std::cos (w) / a0; b.b2 = (1.0 - al * A) / a0; b.a1 = -2.0 * std::cos (w) / a0; b.a2 = (1.0 - al / A) / a0;
+    }
+
+    namespace
+    {
+        // RBJ band-pass, 0 dB at the centre
+        template <typename B> void bandPass (B& b, double sr, double hz, double q)
+        {
+            const double w = 2.0 * kPi * std::min (hz, 0.45 * sr) / sr, al = std::sin (w) / (2.0 * q), a0 = 1.0 + al;
+            b.b0 = al / a0; b.b1 = 0.0; b.b2 = -al / a0; b.a1 = -2.0 * std::cos (w) / a0; b.a2 = (1.0 - al) / a0;
+        }
+    }
 
     void VoiceResonances::design()
     {
         for (int i = 0; i < kMax; ++i)
         {
-            auto& b = bq[(size_t) i];
-            const double g = i < num ? cut[(size_t) i].db * amount / 100.0 : 0.0;
-            if (i >= num || std::abs (g) < 1e-3 || cut[(size_t) i].hz <= 0 || cut[(size_t) i].hz > 0.45 * sr) { b.b0 = 1; b.b1 = b.b2 = b.a1 = b.a2 = 0; continue; }
-            const double A = std::pow (10.0, g / 40.0), w = 2.0 * kPi * cut[(size_t) i].hz / sr, al = std::sin (w) / (2.0 * cut[(size_t) i].q), a0 = 1.0 + al / A;
-            b.b0 = (1.0 + al * A) / a0; b.b1 = -2.0 * std::cos (w) / a0; b.b2 = (1.0 - al * A) / a0; b.a1 = -2.0 * std::cos (w) / a0; b.a2 = (1.0 - al / A) / a0;
+            const auto& c = cut[(size_t) i];
+            if (dynamic)
+            {
+                if (i < num) { bandPass (dn[(size_t) i], sr, c.hz, c.q); bandPass (dw[(size_t) i], sr, c.hz, 0.7); }
+                bellCoefs (bq[(size_t) i], c.hz, i < num ? gNow[(size_t) i] : 0.0, c.q);
+            }
+            else bellCoefs (bq[(size_t) i], c.hz, i < num ? c.db * amount / 100.0 : 0.0, c.q);
+        }
+    }
+
+    void VoiceResonances::learnNormals (const float* x, int n, double rate)
+    {
+        const int w = std::max (1, (int) (0.010 * rate));
+        for (int i = 0; i < num; ++i)
+        {
+            Bq a, b;
+            bandPass (a, rate, cut[(size_t) i].hz, cut[(size_t) i].q); bandPass (b, rate, cut[(size_t) i].hz, 0.7);
+            std::vector<double> r, e; double sa = 0, sb = 0; int k = 0;
+            for (int j = 0; j < n; ++j)
+            {
+                const double ya = a.run (x[j], 0), yb = b.run (x[j], 0); sa += ya * ya; sb += yb * yb;
+                if (++k == w) { r.push_back (10.0 * std::log10 ((sa + 1e-20) / (sb + 1e-20))); e.push_back (sb); sa = sb = 0; k = 0; }
+            }
+            if (e.empty()) continue;
+            const double top = *std::max_element (e.begin(), e.end());
+            std::vector<double> act; for (size_t j = 0; j < r.size(); ++j) if (e[j] > top * 1e-4) act.push_back (r[j]);
+            if (act.size() < 10) continue;
+            std::nth_element (act.begin(), act.begin() + (long) act.size() / 2, act.end());
+            cut[(size_t) i].normDb = act[act.size() / 2];
         }
     }
 
@@ -117,6 +163,36 @@ namespace maxdsp
     {
         if (num == 0) return;
         nc = std::min (nc, 2);
+        if (dynamic)
+        {
+            const double att = 1.0 - std::exp (-1.0 / (0.002 * sr)), rel = 1.0 - std::exp (-1.0 / (0.060 * sr));
+            const double gA = 1.0 - std::exp (-16.0 / (0.002 * sr)), gR = 1.0 - std::exp (-16.0 / (0.080 * sr));
+            const double k = std::clamp (amount, 0.0, 150.0) / 100.0;
+            for (int i = 0; i < n; ++i)
+            {
+                double m = 0; for (int c = 0; c < nc; ++c) m += ch[c][i]; m /= nc;
+                for (int b = 0; b < num; ++b)
+                {
+                    const double a = dn[(size_t) b].run (m, 0), w = dw[(size_t) b].run (m, 0);
+                    en[(size_t) b] += (a * a - en[(size_t) b]) * (a * a > en[(size_t) b] ? att : rel);
+                    ew[(size_t) b] += (w * w - ew[(size_t) b]) * (w * w > ew[(size_t) b] ? att : rel);
+                }
+                if (++tick >= 16)
+                {
+                    tick = 0;
+                    for (int b = 0; b < num; ++b)
+                    {
+                        const auto& c = cut[(size_t) b];
+                        const double over = ew[(size_t) b] > 1e-12 ? 10.0 * std::log10 ((en[(size_t) b] + 1e-20) / ew[(size_t) b]) - c.normDb - 1.0 : 0.0;
+                        const double target = -std::clamp (over, 0.0, 2.0 * std::abs (c.db) * k);
+                        auto& g = gNow[(size_t) b]; g += (target - g) * (target < g ? gA : gR);
+                        bellCoefs (bq[(size_t) b], c.hz, g, c.q);      // the filter state is kept
+                    }
+                }
+                for (int c = 0; c < nc; ++c) { double v = ch[c][i]; for (int b = 0; b < num; ++b) v = bq[(size_t) b].run (v, c); ch[c][i] = (float) v; }
+            }
+            return;
+        }
         for (int c = 0; c < nc; ++c)
             for (int i = 0; i < n; ++i)
             {
@@ -265,5 +341,156 @@ namespace maxdsp
         nc = std::min (nc, 2);
         for (int c = 0; c < nc; ++c)
             for (int i = 0; i < n; ++i) { double v = ch[c][i]; for (auto& b : bq) v = b.run (v, c); ch[c][i] = (float) v; }
+    }
+
+    // ------------------------------------------------------------------ spectral
+    void VoiceSpectralTame::prepare (double sampleRate)
+    {
+        sr = sampleRate;
+        N = sr > 70000.0 ? 2048 : 1024; H = N / 4;
+        win.resize ((size_t) N);
+        for (int i = 0; i < N; ++i) win[(size_t) i] = (float) std::sqrt (0.5 - 0.5 * std::cos (2.0 * kPi * i / N));
+        for (int c = 0; c < 2; ++c) { in[(size_t) c].assign ((size_t) N, 0.0f); out[(size_t) c].assign ((size_t) N, 0.0f); gNow[(size_t) c].assign ((size_t) N / 2 + 1, 0.0); }
+        re.assign ((size_t) N * 2, 0.0); im.assign ((size_t) N * 2, 0.0);
+        mag.assign ((size_t) N / 2 + 1, 0.0); pk = avg = gain = gs = psm = mag;
+        plan(); reset();
+    }
+
+    void VoiceSpectralTame::plan()
+    {
+        const int K = N / 2;
+        pkLo.assign ((size_t) K + 1, 0); pkHi = pkLo; avLo = pkLo; avHi = pkLo;
+        const double df = sr / N;
+        for (int k = 0; k <= K; ++k)
+        {
+            const double f = std::max (df, k * df);
+            const double pw = std::max (f * (std::pow (2.0, 1.0 / 12.0) - 1.0), 120.0);
+            pkLo[(size_t) k] = std::clamp ((int) std::floor ((f - pw) / df), 0, K); pkHi[(size_t) k] = std::clamp ((int) std::ceil ((f + pw) / df), 0, K);
+            avLo[(size_t) k] = std::clamp ((int) std::floor (f * std::pow (2.0, -widthOct / 2) / df), 0, K);
+            avHi[(size_t) k] = std::clamp ((int) std::ceil (f * std::pow (2.0, widthOct / 2) / df), 0, K);
+        }
+        k0 = std::clamp ((int) (300.0 / df), 1, K); k1 = std::clamp ((int) (std::min (18000.0, 0.45 * sr) / df), k0, K);
+    }
+
+    void VoiceSpectralTame::reset()
+    {
+        for (int c = 0; c < 2; ++c)
+        {
+            std::fill (in[(size_t) c].begin(), in[(size_t) c].end(), 0.0f); std::fill (out[(size_t) c].begin(), out[(size_t) c].end(), 0.0f);
+            std::fill (gNow[(size_t) c].begin(), gNow[(size_t) c].end(), 0.0);
+        }
+        std::fill (psm.begin(), psm.end(), 0.0);
+        pos = 0; lastMax = 0;
+    }
+
+    namespace
+    {
+        // in-place complex FFT on separate arrays (n a power of two); inverse = conj trick by the caller
+        void fftRI (double* re, double* im, int n)
+        {
+            for (int i = 1, j = 0; i < n; ++i) { int bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { std::swap (re[i], re[j]); std::swap (im[i], im[j]); } }
+            for (int len = 2; len <= n; len <<= 1)
+            {
+                const double ang = -2.0 * kPi / len, wr = std::cos (ang), wi = std::sin (ang);
+                for (int i = 0; i < n; i += len)
+                {
+                    double cr = 1, ci = 0;
+                    for (int k = 0; k < len / 2; ++k)
+                    {
+                        const int a = i + k, b = a + len / 2;
+                        const double tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+                        re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
+                        const double nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+                    }
+                }
+            }
+        }
+    }
+
+    void VoiceSpectralTame::frame (int nc)
+    {
+        const int K = N / 2;
+        // both channels' spectra (channel c in re/im + c*N), the detection on their summed power
+        for (int c = 0; c < nc; ++c)
+        {
+            double* r = re.data() + c * N; double* m = im.data() + c * N;
+            const auto& b = in[(size_t) c];
+            for (int i = 0; i < N; ++i) { r[i] = b[(size_t) ((pos + i) % N)] * win[(size_t) i]; m[i] = 0.0; }
+            fftRI (r, m, N);
+        }
+        double tot = 0;
+        // the detection power per bin, smoothed over ~20 ms (one frame of noise is not a resonance)
+        const double sm = 1.0 - std::exp (-(double) H / (0.020 * sr));
+        for (int k = 0; k <= K; ++k)
+        {
+            double p = 0; for (int c = 0; c < nc; ++c) { const double a = re[(size_t) (c * N + k)], b = im[(size_t) (c * N + k)]; p += a * a + b * b; }
+            tot += p; p /= nc;
+            auto& q = psm[(size_t) k]; q += (p - q) * (p > q ? std::min (1.0, 3.0 * sm) : sm);
+            mag[(size_t) k] = 10.0 * std::log10 (q + 1e-20);
+        }
+        const bool quiet = 10.0 * std::log10 (tot / nc / (N * N * 0.375) + 1e-20) < -70.0;
+        // the peak envelope (rides the harmonics) and its wide average
+        for (int k = 0; k <= K; ++k) { double m = -400; for (int j = pkLo[(size_t) k]; j <= pkHi[(size_t) k]; ++j) m = std::max (m, mag[(size_t) j]); pk[(size_t) k] = m; }
+        double run = 0;                                              // prefix sums of pk
+        for (int k = 0; k <= K; ++k) { run += pk[(size_t) k]; avg[(size_t) k] = run; }
+        const double k100 = std::clamp (amount, 0.0, 150.0) / 100.0;
+        float deepest = 0;
+        for (int k = 0; k <= K; ++k)
+        {
+            const int a = avLo[(size_t) k], b = avHi[(size_t) k];
+            const double mean = (avg[(size_t) b] - (a > 0 ? avg[(size_t) a - 1] : 0.0)) / (b - a + 1);
+            double g = 0;
+            if (! quiet && k >= k0 && k <= k1)
+            {
+                const double ex = pk[(size_t) k] - mean - selDb;
+                if (ex > 0) g = -std::min (depthDb * k100, ex);
+                // soft edges of the range
+                const double edge = std::min (1.0, std::min ((k - k0) / 4.0, (k1 - k) / 4.0));
+                g *= std::max (0.0, edge);
+            }
+            gain[(size_t) k] = g;
+        }
+        // across frequency: a 5-bin average; in time: fast attack, slow release
+        const double aA = 1.0 - std::exp (-(double) H / (0.003 * sr)), aR = 1.0 - std::exp (-(double) H / (0.080 * sr));
+        for (int k = 0; k <= K; ++k)
+        {
+            double s = 0; int c = 0; for (int j = std::max (0, k - 2); j <= std::min (K, k + 2); ++j) { s += gain[(size_t) j]; ++c; }
+            const double target = s / c;
+            for (int ch = 0; ch < nc; ++ch) { auto& g = gNow[(size_t) ch][(size_t) k]; g += (target - g) * (target < g ? aA : aR); }
+            deepest = std::max (deepest, (float) -gNow[0][(size_t) k]);
+        }
+        lastMax = deepest;
+        // apply, back to time, overlap-add (sqrt-Hann both ways, hop N/4: the windows sum to 2)
+        for (int c = 0; c < nc; ++c)
+        {
+            double* r = re.data() + c * N; double* m = im.data() + c * N;
+            for (int k = 0; k <= K; ++k)
+            {
+                const double g = std::pow (10.0, gNow[(size_t) c][(size_t) k] / 20.0);
+                r[k] *= g; m[k] *= g;
+                if (k > 0 && k < K) { r[N - k] = r[k]; m[N - k] = -m[k]; }
+            }
+            for (int i = 0; i < N; ++i) m[i] = -m[i];
+            fftRI (r, m, N);
+            auto& o = out[(size_t) c];
+            const double sc = 0.5 / N;
+            for (int i = 0; i < N; ++i) o[(size_t) ((pos + i) % N)] += (float) (r[i] * sc * win[(size_t) i]);
+        }
+    }
+
+    void VoiceSpectralTame::process (float* const* ch, int nc, int n)
+    {
+        nc = std::min (nc, 2);
+        for (int i = 0; i < n; ++i)
+        {
+            for (int c = 0; c < nc; ++c)
+            {
+                in[(size_t) c][(size_t) pos] = ch[c][i];
+                ch[c][i] = out[(size_t) c][(size_t) pos];
+                out[(size_t) c][(size_t) pos] = 0.0f;
+            }
+            pos = (pos + 1) % N;
+            if (pos % H == 0) frame (nc);
+        }
     }
 }

@@ -1985,3 +1985,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   a dynamic-EQ mode (learnt bands act only while their band stands out, latency 0) and a spectral mode (our own STFT
   resonance suppression, the level of the best dynamic resonance tools - no code / algorithm / name of theirs); a
   short-time resonance measure; learning from 15 / 20 s (first, spread) measured against the whole take.
+- 2026-11-17 00:xx Tame modes (0.1.38): static / dynamic (learnt band normals, no latency) / spectral (ours, STFT, 21 ms,
+  default); moment-resonance measure; spectral beats Instinct on 19/19 (5.33 vs 5.97 dB), long-term 2.77 vs 3.86. TAME page:
+  mode chips. Learning from the first 15-20 s: output level off by up to 4.5 dB; 15-20 s spread across the song: <= 1.3 dB;
+  whole song kept (read from disk, seconds). Tests: voicetame 4 cases. Server build running.

@@ -3999,6 +3999,7 @@ public:
                         if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxVoicePlugin::xmlTypeName, {}))
                         {
                             at->pluginList.insertPlugin (pl, 0, nullptr);
+                            if (shot.contains ("mvtame")) pl->state.setProperty ("shotSel", 4, nullptr);   // the TAME page
                             Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
                         }
                 // Max Virtual Mix Rack: the window with five modules in it and a vocal-like signal through it (vmrwin)

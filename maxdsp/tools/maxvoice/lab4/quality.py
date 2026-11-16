@@ -27,6 +27,18 @@ def resonance(x):
     L=np.array([10*np.log10(np.mean(p[(f>c*2**(-1/24))&(f<c*2**(1/24))])+1e-20) for c in g])
     G=np.array([10*np.log10(np.mean(p[(f>c*2**(-1/2))&(f<c*2**(1/2))])+1e-20) for c in g])
     return float(np.max(L-G))
+def tres(x):
+    # resonances moment by moment: 43 ms frames; per voiced frame the 1/3-octave level on a 1/12-octave grid 1-8 kHz
+    # over its own +-0.75-octave average, the frame's strongest; the 90th percentile over the frames
+    f,t,X=stft(x,sr,nperseg=2048,noverlap=1024); P=np.abs(X)**2
+    g=1000*2**(np.arange(0,37)/12)
+    idx=[(f>c*2**(-1/6))&(f<c*2**(1/6)) for c in g]; wid=[(f>c*2**(-0.75))&(f<c*2**(0.75)) for c in g]
+    tot=10*np.log10(np.sum(P,0)+1e-20); act=np.where(tot>tot.max()-35)[0]
+    ex=[]
+    for j in act:
+        p=P[:,j]; L=np.array([10*np.log10(np.mean(p[k])+1e-20) for k in idx]); G=np.array([10*np.log10(np.mean(p[k])+1e-20) for k in wid])
+        ex.append(np.max(L-G))
+    return float(np.percentile(ex,90)) if ex else 0.0
 def sibilance(x):
     f,t,X=stft(x,sr,nperseg=1024); P=np.abs(X)**2
     hb=(f>4500)&(f<10000); bb=(f>200)&(f<3000)
@@ -47,4 +59,4 @@ def air(x):
 def rumble(x):
     f,p=welch(x,sr,nperseg=8192); return 10*np.log10(np.sum(p[f<80])/np.sum(p)+1e-20)
 def metrics(x):
-    return dict(lufs=lufs(x),lra=lra(x),res=resonance(x),sib=sibilance(x),sibpk=sibpeak(x),air=air(x),rumble=rumble(x),ltas=ltas(x).tolist())
+    return dict(lufs=lufs(x),lra=lra(x),res=resonance(x),sib=sibilance(x),sibpk=sibpeak(x),air=air(x),rumble=rumble(x),tres=tres(x),ltas=ltas(x).tolist())

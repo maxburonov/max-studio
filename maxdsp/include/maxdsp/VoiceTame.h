@@ -14,12 +14,17 @@ namespace maxdsp
     class VoiceResonances
     {
     public:
-        struct Cut { double hz = 0, db = 0, q = 4; };
+        struct Cut { double hz = 0, db = 0, q = 4, normDb = 0; };   // normDb: the band's normal level over its octave (dynamic mode)
         static constexpr int kMax = 5;
         // learn from mono audio (the whole take): fills the cuts; returns how many
         int learn (const float* mono, int n, double sampleRate);
         void prepare (double sampleRate);
         void setAmount (double pct) { amount = pct; design(); }   // 0..150 %, 100 = the learnt depths
+        // dynamic: each band cuts only while it stands over its learnt normal level (up to 2x the learnt depth);
+        // static: the learnt depth all the time
+        void setDynamic (bool d) { dynamic = d; design(); }
+        // the normal level of each learnt band over its octave, from the whole take (call after learn)
+        void learnNormals (const float* mono, int n, double sampleRate);
         void reset();
         void process (float* const* ch, int numChannels, int numSamples);
         const std::array<Cut, kMax>& cuts() const { return cut; }
@@ -29,9 +34,46 @@ namespace maxdsp
         struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
                     double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };
         void design();
+        void bellCoefs (Bq& b, double hz, double db, double q) const;
         double sr = 48000.0, amount = 100.0;
         std::array<Cut, kMax> cut {}; int num = 0;
         std::array<Bq, kMax> bq {};
+        bool dynamic = false;
+        // dynamic mode: per band a narrow and a wide band-pass detector, their energies, the gain now
+        std::array<Bq, kMax> dn {}, dw {};
+        std::array<double, kMax> en {}, ew {}, gNow {};
+        int tick = 0;
+    };
+
+    // spectral resonance suppression (ours, docs/maxvoice/better.md): an STFT (1024 at 48 kHz, hop 1/4, sqrt-Hann) where
+    // in every frame the spectrum's peak envelope (max over +-1/12 octave, at least +-120 Hz - it rides the harmonics) is
+    // compared with its own wide average (+-width/2 octave); what stands out by more than the selectivity is turned down
+    // (1:1 over the selectivity, up to the depth; the detection power smoothed over ~20 ms), with fast attack and slow release per bin, smoothed across frequency.
+    // Latency: the frame (1024 samples at 48 kHz, 21 ms).
+    class VoiceSpectralTame
+    {
+    public:
+        void prepare (double sampleRate);
+        void reset();
+        void setDepth (double db)       { depthDb = db; }          // the most a bin is turned down (default 12)
+        void setSelectivity (double db) { selDb = db; }            // how far over its surroundings before it acts (default 1.5)
+        void setWidth (double oct)      { widthOct = oct; plan(); } // the surroundings (default 1 octave)
+        void setAmount (double pct)     { amount = pct; }          // 0..150 %
+        int latency() const { return N; }
+        void process (float* const* ch, int numChannels, int numSamples);
+        float reductionDb() const { return lastMax; }               // the deepest cut in the last frame (display)
+    private:
+        void plan();
+        void frame (int c);
+        double sr = 48000.0, depthDb = 12.0, selDb = 1.5, widthOct = 1.0, amount = 100.0;
+        int N = 1024, H = 256, pos = 0;
+        std::vector<float> win;
+        std::array<std::vector<float>, 2> in, out;               // ring of the last N inputs, the overlap-add output
+        std::vector<double> re, im, mag, pk, avg, gain, gs, psm;   // one frame; psm: the detection power, smoothed in time
+        std::vector<int> pkLo, pkHi, avLo, avHi;                   // per bin: the peak window and the wide window
+        std::array<std::vector<double>, 2> gNow;                   // per channel, per bin: the cut now (dB)
+        int k0 = 0, k1 = 0;                                        // the range acted on (bins)
+        float lastMax = 0;
     };
 
     // tone match (ours): 9 octave bells 63 Hz - 16 kHz that bring the voice's long-term spectrum towards the target

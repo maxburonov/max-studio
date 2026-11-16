@@ -36,6 +36,8 @@ public:
     double outDb() const       { return (double) state.getProperty ("outDb", 0.0); }
     bool toneOn() const        { return (bool) state.getProperty ("toneOn", true); }
     bool dynOn() const         { return (bool) state.getProperty ("dynOn", true); }
+    // Tame's resonance mode: 0 static, 1 dynamic (both no latency), 2 spectral (the default: the best measured, 21 ms)
+    int tameMode() const       { return jlimit (0, 2, (int) state.getProperty ("tameMode", 2)); }
     void set (const Identifier& id, const var& v, const String& undoName)
     {
         if (state.getProperty (id) == v) return;
@@ -89,7 +91,7 @@ public:
     String referenceName() const { return state.getProperty ("refName", "").toString(); }
 
     // ---- A / B (design/324_max_voice.png): two settings to compare; the other one is kept in the state ----
-    static const StringArray& abKeys() { static const StringArray k { "intensity", "match", "inDb", "outDb", "toneOn", "dynOn" }; return k; }
+    static const StringArray& abKeys() { static const StringArray k { "intensity", "match", "inDb", "outDb", "toneOn", "dynOn", "tameMode" }; return k; }
     int abSlot() const { return (int) state.getProperty ("abSlot", 0); }
     void switchAB (int slot)
     {
@@ -223,7 +225,7 @@ public:
         preparedOnce = true;
         restoreSpectra(); applyState();
         if (mv.latency() != latency.load()) { latency = mv.latency(); triggerAsyncUpdate(); }
-        dry[0].assign ((size_t) jmax (1, latency.load()), 0.0f); dry[1] = dry[0]; dryPos[0] = dryPos[1] = 0;
+        dry[0].assign (8192, 0.0f); dry[1] = dry[0]; dryPos[0] = dryPos[1] = 0;   // the bypass delay: the longest latency
     }
     void deinitialise() override {}
     void reset() override { pendingReset = true; }
@@ -288,7 +290,7 @@ private:
     void delayDry (int c, float* x, int n)
     {
         if (x == nullptr) return;
-        auto& d = dry[c]; const int L = (int) d.size(); if (L <= 1) return;
+        auto& d = dry[c]; const int L = latency.load(); if (L <= 1 || L > (int) d.size()) return;
         int& p = dryPos[c]; for (int k = 0; k < n; ++k) { const float o = d[(size_t) p]; d[(size_t) p] = x[k]; x[k] = o; p = (p + 1) % L; }
     }
     static String toText (const std::vector<float>& v) { String s; for (auto f : v) s << String (f, 2) << " "; return s.trim(); }
@@ -307,6 +309,8 @@ private:
     void applyState()
     {
         mv.setInputDb (inDb()); mv.setOutputDb (outDb()); mv.setToneOn (toneOn()); mv.setDynamicsOn (dynOn());
+        if ((int) mv.getTameMode() != tameMode()) mv.setTameMode ((maxdsp::MaxVoice::TameMode) tameMode());
+        if (preparedOnce && mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; triggerAsyncUpdate(); }
         mv.setIntensity (intensity());
         if (matchAmount() >= 0) mv.setMatchAmount (matchAmount());
     }
@@ -347,6 +351,7 @@ public:
         setSize (1180, 760);
         fftIn.assign ((size_t) fftN, 0.0f); spec.assign ((size_t) bins, -90.0f); peak = spec;
         for (auto& v : grHist) v = 0;
+        if (plugin.state.hasProperty ("shotSel")) selected = jlimit (0, (int) numMods - 1, (int) plugin.state["shotSel"]);   // screenshot hook (mvtame)
         startTimerHz (60);
     }
     ~MaxVoiceEditor() override { stopTimer(); }
@@ -427,6 +432,7 @@ public:
         if (selected == tone && rowKnob (0).contains (p)) { dragKind = 2; dragStart = plugin.matchShown(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Match"); return; }
         if (selected == tone && rowKnob (1).contains (p)) { plugin.set ("toneOn", ! plugin.toneOn(), "Max Voice Tone"); return; }
         if (selected == dyn && rowKnob (1).contains (p)) { plugin.set ("dynOn", ! plugin.dynOn(), "Max Voice Dynamics"); return; }
+        if (selected == tame) for (int i = 0; i < 3; ++i) if (tameModeR (i).contains (p)) { plugin.set ("tameMode", i, "Max Voice Tame mode"); repaint(); return; }
         for (int k : { 2, 3 }) if (rowKnob (k).contains (p) && (selected == tone || selected == dyn)) { dragKind = k + 1; dragStart = k == 2 ? plugin.inDb() : plugin.outDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Gain"); return; }
     }
     void mouseDrag (const MouseEvent& e) override
@@ -597,9 +603,21 @@ private:
             footer (g, r, l.valid ? String (l.numCuts) + (l.numCuts == 1 ? " cut" : " cuts") : String ("learn"), "RESONANCES", on);
         }
     }
-    // TAME: what was learnt (resonance cuts) and what the de-esser does now
+    Rectangle<float> tameModeR (int i) const { const auto v = vizR(); return { v.getX() + 22 + i * 132.0f, v.getBottom() - 52, 124, 32 }; }
+    // TAME: the resonance mode, what was learnt (resonance cuts) and what the de-esser does now
     void tameDetail (Graphics& g, Rectangle<float> v)
     {
+        static const char* names[] { "STATIC", "DYNAMIC", "SPECTRAL" };
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto r2 = tameModeR (i); const bool on = plugin.tameMode() == i;
+            g.setColour (on ? Colours::white : Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (r2, 16);
+            g.setColour (on ? Colour (0xff061247) : Colour (0xffc9d5ff)); g.setFont (MaxHW::font (9.5f, true, 0.16f));
+            g.drawText (names[i], r2, Justification::centred);
+        }
+        g.setColour (Colours::white.withAlpha (0.6f)); g.setFont (FontOptions (12.0f));
+        g.drawText (plugin.tameMode() == 2 ? "Every frequency, every moment - 21 ms latency" : plugin.tameMode() == 1 ? "The learnt bands, only while they ring - no latency" : "The learnt bands all the time - no latency",
+                    Rectangle<float> (v.getX() + 22 + 3 * 132.0f, v.getBottom() - 52, v.getWidth() - 44 - 3 * 132.0f, 32), Justification::centredLeft);
         const auto& l = plugin.learnt();
         auto r = v.reduced (22, 18);
         g.setColour (Colour (0xffc9d5ff)); g.setFont (MaxHW::font (9.0f, true, 0.18f));
