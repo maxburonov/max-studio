@@ -11,6 +11,7 @@
 #include "maxdsp/FirConvolver.h"
 #include "maxdsp/VoiceLearn.h"
 #include "maxdsp/VoiceTame.h"
+#include "maxdsp/VoiceColor.h"
 #include <string>
 #include <limits>
 #include <algorithm>
@@ -134,6 +135,13 @@ namespace maxdsp
         void setWidth (double widthPct, double doublerPct, double spreadMs, double monoBelowHz)
         { widthPct_ = widthPct; doublerPct_ = doublerPct; spreadMs_ = spreadMs; monoHz_ = monoBelowHz; designSide(); }
         double airNowDb() const { return airDb; }
+        // COLOR (design/324_mod_color.png, VoiceColor): drive NaN = follows Intensity (the reference's measured macro)
+        void setColor (VoiceColor::Mode m, double drivePct, double mixPct, double evenOdd, double tonePct, double focusHz,
+                       double warmthDb, double outputDb)
+        { colorDrive = drivePct; color.setMode (m); color.setMix (mixPct); color.setEvenOdd (evenOdd); color.setTone (tonePct);
+          color.setFocus (focusHz); color.setWarmth (warmthDb); color.setOutput (outputDb); setIntensity (intensity); }
+        void setColorOn (bool on) { colorOn = on; }
+        const VoiceColor& colorStage() const { return color; }
         double airCurveDb (double hz) const;
         // what Tame cuts now at hz (the learnt bands + the spectral cut), dB <= 0 (display)
         double tameCutDb (double hz) const
@@ -157,6 +165,7 @@ namespace maxdsp
         CompModel::Params custom; bool useCustom = false;
         CompModel comp;
         VoiceEq eq; VoiceToneMatch tone; VoiceResonances res; VoiceSpectralTame spec; VoiceMud mud; VoiceDeEsser des; Bq air;
+        VoiceColor color; double colorDrive = std::numeric_limits<double>::quiet_NaN(); bool colorOn = true;
         TameMode tameMode = TameMode::staticEq; double tameAmt = 100.0;
         // the peak stage (ours): stereo-linked, soft knee 3 dB, attack ~0.3 ms, release 60 ms - it takes the fast peaks
         // that stand over the voice so it sounds denser, without squeezing its loudness range

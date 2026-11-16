@@ -253,7 +253,7 @@ namespace maxdsp
     void MaxVoice::prepare (double sampleRate, int maxBlock)
     {
         sr = sampleRate;
-        comp.prepare (sr); match.prepare (sr); eq.prepare (sr); tone.prepare (sr); res.prepare (sr); spec.prepare (sr); mud.prepare (sr); des.prepare (sr);
+        comp.prepare (sr); match.prepare (sr); eq.prepare (sr); tone.prepare (sr); res.prepare (sr); spec.prepare (sr); mud.prepare (sr); des.prepare (sr); color.prepare (sr);
         mono.assign ((size_t) std::max (maxBlock, 1), 0.0f);
         dbuf.assign ((size_t) (0.08 * sr) + 4, 0.0f); dpos = 0; designSide();
         setLearnt (learntNow);
@@ -264,7 +264,7 @@ namespace maxdsp
 
     void MaxVoice::reset()
     {
-        comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); mud.reset(); des.reset(); pkEnv = pkGr = 0;
+        comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); mud.reset(); des.reset(); color.reset(); pkEnv = pkGr = 0;
         std::fill (dbuf.begin(), dbuf.end(), 0.0f); dpos = 0;
         for (int c = 0; c < 2; ++c) sideHp.z1[c] = sideHp.z2[c] = dblHp.z1[c] = dblHp.z2[c] = 0;
         for (int c = 0; c < 2; ++c) air.z1[c] = air.z2[c] = 0;
@@ -333,6 +333,7 @@ namespace maxdsp
         comp.set (p);
         if (matchUser < 0) { match.setAmount (mac.match); tone.setAmount (mac.match / 70.0 * 100.0); }
         airDb = std::isnan (airUser) ? (5.0 + (tameMode == TameMode::spectral ? 2.0 : 0.0)) * mac.air / 70.0 : airUser; designAir();   // the spectral mode takes ~2 dB off the top: given back
+        color.setDrive (std::isnan (colorDrive) ? mac.drive : colorDrive);   // the macro's Saturate Drive: 20 at 50 %
         const double tame = std::clamp (intensity / 50.0 * 100.0, 0.0, 150.0);
         tameAmt = tame; res.setAmount (tame); spec.setAmount (tame); mud.setAmount (tame); des.setAmount (tame);
     }
@@ -355,6 +356,7 @@ namespace maxdsp
         if (tameMode == TameMode::spectral) { spec.setAmount (toneOn ? tameAmt : 0.0); spec.process (ch, nc, n); }   // runs either way: the same latency
         if (dynOn) { comp.process (ch, nc, n); grDb.store (comp.grDb.load()); }
         else grDb.store (0.0f);
+        if (colorOn && (toneOn || dynOn)) color.process (ch, nc, n);                              // COLOR: harmonics, after the compressor
         if (toneOn)
             for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] = (float) air.run (ch[c][i], c);
         if (dynOn) des.process (ch, nc, n);

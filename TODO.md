@@ -845,3 +845,6 @@
 - 2026-11-14 10:55 user: "Audio dizayn ma'qul" (ds_fixes: audio qurilma sahifasi) -> kodlash; "Max voice kerak joyini qur" -> 324_max_voice.png dagi yetishmayotgan kerakli qismlar.
 - 2026-11-14 0.1.35: tekshiruvchilar xatolari + Max Voice A/B, Learn whole song, What it heard (WORKLOG).
 - 2026-11-14 16:10 user (skrinshot): mixer send qatorida (A PARALLEL / B REV) o'ngdagi daraja knobi kesilib qolgan - tuzat, keyingi build'ga.
+- 2026-11-17 COLOR module (324_mod_color): VoiceColor - biased tanh (ADAA), only the added part de-emphasised and mixed in
+  (Mix/Drive 0 = the input exactly); TUBE / TAPE / CONSOLE, DRIVE (auto = Intensity), MIX, WARMTH, EVEN/ODD, TONE, FOCUS,
+  OUTPUT; harmonics bars (100 Hz sine, -12 dBFS) + transfer curve. 0.1.43. Next: SPACE, then TUNE.

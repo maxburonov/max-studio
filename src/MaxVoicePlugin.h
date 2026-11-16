@@ -47,6 +47,22 @@ public:
     double spreadMs() const    { return (double) state.getProperty ("spread", 12.0); }
     double monoHz() const      { return (double) state.getProperty ("monoHz", 160.0); }
     double airShownDb() const  { return mv.airNowDb(); }
+    // COLOR (design/324_mod_color.png): mode 0 tube / 1 tape / 2 console; drive absent = follows Intensity; even/odd,
+    // focus, warmth absent = the mode's own
+    int colorMode() const      { return jlimit (0, 2, (int) state.getProperty ("colorMode", 0)); }
+    bool colorOn() const       { return (bool) state.getProperty ("colorOn", true); }
+    bool colorDriveAuto() const{ return ! state.hasProperty ("colorDrive"); }
+    double colorDriveShown() const { return colorDriveAuto() ? maxdsp::MaxVoice::macroAt (intensity()).drive : (double) state["colorDrive"]; }
+    double colorMix() const    { return (double) state.getProperty ("colorMix", 100.0); }
+    double colorTone() const   { return (double) state.getProperty ("colorTone", 0.0); }
+    double colorOut() const    { return (double) state.getProperty ("colorOut", 0.0); }
+    double colorEO() const     { return state.hasProperty ("colorEO") ? (double) state["colorEO"] : colorPreview.modeEvenOdd(); }
+    double colorFocus() const  { return state.hasProperty ("colorFocus") ? (double) state["colorFocus"] : colorPreview.modeFocusHz(); }
+    double colorWarmth() const { return state.hasProperty ("colorWarmth") ? (double) state["colorWarmth"] : colorPreview.modeWarmthDb(); }
+    // what the stage does now, for the display: a copy with the same settings (not the one the audio thread runs)
+    const std::array<double, 10>& colorHarmonics() const { return colorHarm; }
+    double colorTransfer (double x) const { return colorPreview.transfer (x); }
+    void resetColor (const char* key) { if (! state.hasProperty (key)) return; edit.getUndoManager().beginNewTransaction ("Max Voice Color"); state.removeProperty (key, getUndoManager()); applyState(); }
     void setAirAuto() { if (airAuto()) return; edit.getUndoManager().beginNewTransaction ("Max Voice Air"); state.removeProperty ("airDb", getUndoManager()); applyState(); }
     double airCurveDb (double hz) const { return mv.airCurveDb (hz); }
     void set (const Identifier& id, const var& v, const String& undoName)
@@ -102,7 +118,8 @@ public:
     String referenceName() const { return state.getProperty ("refName", "").toString(); }
 
     // ---- A / B (design/324_max_voice.png): two settings to compare; the other one is kept in the state ----
-    static const StringArray& abKeys() { static const StringArray k { "intensity", "match", "inDb", "outDb", "toneOn", "dynOn", "tameMode", "airDb", "airHz", "width", "doubler", "spread", "monoHz" }; return k; }
+    static const StringArray& abKeys() { static const StringArray k { "intensity", "match", "inDb", "outDb", "toneOn", "dynOn", "tameMode", "airDb", "airHz", "width", "doubler", "spread", "monoHz",
+                                                    "colorMode", "colorOn", "colorDrive", "colorMix", "colorEO", "colorTone", "colorFocus", "colorWarmth", "colorOut" }; return k; }
     int abSlot() const { return (int) state.getProperty ("abSlot", 0); }
     void switchAB (int slot)
     {
@@ -306,6 +323,7 @@ public:
 
 private:
     maxdsp::MaxVoice mv;
+    maxdsp::VoiceColor colorPreview; std::array<double, 10> colorHarm {};
     double sr = 48000.0;
     std::atomic<int> latency { 0 };
     std::atomic<bool> pendingReset { false };
@@ -340,6 +358,17 @@ private:
         if ((int) mv.getTameMode() != tameMode()) mv.setTameMode ((maxdsp::MaxVoice::TameMode) tameMode());
         mv.setAir (airAuto() ? std::numeric_limits<double>::quiet_NaN() : airDb(), airHz());
         mv.setWidth (widthPct(), doublerPct(), spreadMs(), monoHz());
+        {
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            const auto mode = (maxdsp::VoiceColor::Mode) colorMode();
+            auto opt = [&] (const char* k) { return state.hasProperty (k) ? (double) state[k] : nan; };
+            mv.setColor (mode, opt ("colorDrive"), colorMix(), opt ("colorEO"), colorTone(), opt ("colorFocus"), opt ("colorWarmth"), colorOut());
+            mv.setColorOn (colorOn());
+            colorPreview.prepare (48000.0); colorPreview.setMode (mode);
+            colorPreview.setDrive (colorDriveShown()); colorPreview.setMix (colorOn() ? colorMix() : 0.0);
+            colorPreview.setEvenOdd (opt ("colorEO")); colorPreview.setTone (colorTone()); colorPreview.setFocus (opt ("colorFocus")); colorPreview.setWarmth (opt ("colorWarmth"));
+            colorHarm = colorPreview.harmonics (-12.0);
+        }
         if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; triggerAsyncUpdate(); }
         mv.setIntensity (intensity());
         if (matchAmount() >= 0) mv.setMatchAmount (matchAmount());
@@ -395,7 +424,7 @@ public:
 
     enum Mod { tune, tone, dyn, color, tame, air, space, numMods };
     static const char* modName (int m) { static const char* n[] { "TUNE", "TONE", "DYNAMICS", "COLOR", "TAME", "AIR", "SPACE" }; return n[m]; }
-    static bool built (int m) { return m == tone || m == dyn || m == tame || m == air; }
+    static bool built (int m) { return m == tone || m == dyn || m == color || m == tame || m == air; }
 
     // ---- geometry ----
     Rectangle<float> cardR (int m) const { const float x0 = 74, w = (getWidth() - 148 - 6 * 16) / 7.0f; return { x0 + m * (w + 16), 58, w, 132 }; }
@@ -468,6 +497,19 @@ public:
             dragKind = 5 + k; dragStart = k == 0 ? plugin.airShownDb() : k == 1 ? plugin.widthPct() : k == 2 ? plugin.doublerPct() : plugin.airHz();
             plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Air"); return;
         }
+        if (selected == color)
+        {
+            for (int i = 0; i < 3; ++i) if (colorModeR (i).contains (p)) { plugin.set ("colorMode", i, "Max Voice Color mode"); repaint(); return; }
+            for (int i = 0; i < 2; ++i) if (bigKnobR (i).contains (p))
+            { dragKind = 9 + i; dragStart = i == 0 ? plugin.colorDriveShown() : plugin.colorMix(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Color"); return; }
+            for (int k = 0; k < 5; ++k) if (rowKnob (k).contains (p))
+            {
+                dragKind = 11 + k;
+                dragStart = k == 0 ? plugin.colorWarmth() : k == 1 ? plugin.colorEO() : k == 2 ? plugin.colorTone() : k == 3 ? plugin.colorFocus() : plugin.colorOut();
+                plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Color"); return;
+            }
+            return;
+        }
         if (selected == tame) for (int i = 0; i < 3; ++i) if (tameModeR (i).contains (p)) { plugin.set ("tameMode", i, "Max Voice Tame mode"); repaint(); return; }
         for (int k : { 2, 3 }) if (rowKnob (k).contains (p) && (selected == tone || selected == dyn)) { dragKind = k + 1; dragStart = k == 2 ? plugin.inDb() : plugin.outDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Gain"); return; }
     }
@@ -482,6 +524,13 @@ public:
         if (dragKind == 5) plugin.set ("airDb", jlimit (-6.0, 12.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});
         if (dragKind == 6) plugin.set ("width", jlimit (0.0, 200.0, std::round (dragStart + d)), {});
         if (dragKind == 7) plugin.set ("doubler", jlimit (0.0, 100.0, std::round (dragStart + d * 0.5)), {});
+        if (dragKind == 9)  plugin.set ("colorDrive", jlimit (0.0, 100.0, std::round (dragStart + d * 0.5)), {});
+        if (dragKind == 10) plugin.set ("colorMix", jlimit (0.0, 100.0, std::round (dragStart + d * 0.5)), {});
+        if (dragKind == 11) plugin.set ("colorWarmth", jlimit (-6.0, 6.0, std::round ((dragStart + d * 0.05) * 10) / 10), {});
+        if (dragKind == 12) plugin.set ("colorEO", jlimit (-100.0, 100.0, std::round (dragStart + d)), {});
+        if (dragKind == 13) plugin.set ("colorTone", jlimit (-100.0, 100.0, std::round (dragStart + d)), {});
+        if (dragKind == 14) plugin.set ("colorFocus", jlimit (100.0, 10000.0, std::round (dragStart * std::pow (2.0, d / 60.0) / 10.0) * 10.0), {});
+        if (dragKind == 15) plugin.set ("colorOut", jlimit (-12.0, 12.0, std::round ((dragStart + d * 0.1) * 10) / 10), {});
         if (dragKind == 8) plugin.set ("airHz", jlimit (2000.0, 16000.0, std::round (dragStart * std::pow (2.0, d / 100.0) / 100.0) * 100.0), {});
     }
     void mouseUp (const MouseEvent&) override { dragKind = 0; }
@@ -490,6 +539,14 @@ public:
         const auto p = e.position;
         if (intensityR().contains (p)) plugin.set ("intensity", 50.0, "Max Voice Intensity");
         if (selected == tone && rowKnob (0).contains (p)) plugin.set ("match", -1.0, "Max Voice Match");   // follows Intensity again
+        if (selected == color)
+        {
+            if (bigKnobR (0).contains (p)) plugin.resetColor ("colorDrive");        // follows Intensity again
+            if (bigKnobR (1).contains (p)) plugin.set ("colorMix", 100.0, "Max Voice Color");
+            static const char* keys[] { "colorWarmth", "colorEO", "colorTone", "colorFocus", "colorOut" };
+            for (int k = 0; k < 5; ++k) if (rowKnob (k).contains (p)) plugin.resetColor (keys[k]);   // back to the mode's own
+            return;
+        }
         if (selected == air)
         {
             if (rowKnob (0).contains (p)) plugin.setAirAuto();                     // follows Intensity again
@@ -664,6 +721,18 @@ private:
             }
             footer (g, r, String (roundToInt (plugin.widthPct())) + " %", "WIDTH", on);
         }
+        if (m == color)
+        {
+            // the harmonics as small bars (H1 .. H8), heights from -80 dB
+            const auto& h = plugin.colorHarmonics(); const float bw = viz.getWidth() / 8.0f;
+            for (int k = 0; k < 8; ++k)
+            {
+                const float v01 = jlimit (0.0f, 1.0f, ((float) h[(size_t) k] + 80.0f) / 80.0f), hh = jmax (2.0f, v01 * viz.getHeight());
+                g.setColour (a.withAlpha (k == 0 ? 0.9f : 0.75f)); g.fillRoundedRectangle (Rectangle<float> (viz.getX() + k * bw + bw * 0.22f, viz.getBottom() - hh, bw * 0.5f, hh), 2.0f);
+            }
+            static const char* mn[] { "TUBE", "TAPE", "CONSOLE" };
+            footer (g, r, String (roundToInt (plugin.colorDriveShown())) + " %", mn[plugin.colorMode()], on);
+        }
         if (m == tame)
         {
             // the learnt resonance cuts as dips on a log axis, depth to scale
@@ -698,6 +767,70 @@ private:
             auto& d = dots[(size_t) dotPos]; dotPos = (dotPos + 1) % kDots;
             d.x = s * k; d.y = std::abs (m) * k * (m < 0 ? -1.0f : 1.0f); d.a = 0.9f;
         }
+    }
+    // COLOR (design/324_mod_color.png): the harmonics the stage adds, measured on a 100 Hz sine at -12 dBFS through a copy
+    // of it (F, H2 .. H10, dB under the fundamental), and its transfer curve (input -1 .. 1 = 0 dBFS, the straight line dotted)
+    void colorDetail (Graphics& g, Rectangle<float> v)
+    {
+        const auto left = v.withWidth (v.getWidth() * 0.64f), right = v.withTrimmedLeft (v.getWidth() * 0.64f);
+        g.setColour (Colours::white); g.setFont (FontOptions (12.0f, Font::bold));
+        g.drawText (String ("HARMONICS ") + String::fromUTF8 ("\xc2\xb7") + " measured on a 100 Hz sine", left.reduced (20, 12).removeFromTop (16), Justification::centredLeft);
+        g.drawText ("TRANSFER", right.reduced (6, 12).removeFromTop (16), Justification::centredLeft);
+        const auto& h = plugin.colorHarmonics();
+        const auto bars = left.reduced (20, 0).withTrimmedTop (56).withTrimmedBottom (30);
+        const float bw = bars.getWidth() / 10.0f;
+        for (int k = 0; k < 10; ++k)
+        {
+            const float db = (float) h[(size_t) k], v01 = jlimit (0.0f, 1.0f, (db + 100.0f) / 100.0f), hh = jmax (6.0f, v01 * bars.getHeight());
+            const auto br = Rectangle<float> (bars.getX() + k * bw + bw * 0.14f, bars.getBottom() - hh, bw * 0.72f, hh);
+            if (k == 0) { ColourGradient fg (Colours::white, 0, br.getY(), Colour (0xff6f7fb8), 0, br.getBottom(), false); g.setGradientFill (fg); }
+            else { ColourGradient hg (Colour (0xff8fa6ff), 0, br.getY(), Colour (0xff2d4fe0), 0, br.getBottom(), false); g.setGradientFill (hg); }
+            g.fillRoundedRectangle (br, 6.0f);
+            g.setColour (Colour (0xffc9d5ff)); g.setFont (FontOptions (11.0f));
+            if (k > 0) g.drawText (db < -99.0f ? String ("-") : String (roundToInt (db)), Rectangle<float> (br.getX() - 6, br.getY() - 18, br.getWidth() + 12, 14), Justification::centred);
+            g.drawText (k == 0 ? String ("F") : "H" + String (k + 1), Rectangle<float> (br.getX() - 6, bars.getBottom() + 8, br.getWidth() + 12, 14), Justification::centred);
+        }
+        // the transfer curve
+        const float side = jmin (right.getWidth() - 30, right.getHeight() - 70);
+        const auto sq = Rectangle<float> (side, side).withCentre (right.getCentre().translated (-6, 10));
+        g.setColour (Colours::white.withAlpha (0.14f)); g.drawRect (sq, 1.0f); g.fillRect (sq.getCentreX(), sq.getY(), 1.0f, sq.getHeight()); g.fillRect (sq.getX(), sq.getCentreY(), sq.getWidth(), 1.0f);
+        { Path id; id.startNewSubPath (sq.getX(), sq.getBottom()); id.lineTo (sq.getRight(), sq.getY()); Path dd; const float dl[] { 2.0f, 4.0f };
+          PathStrokeType (1.2f).createDashedStroke (dd, id, dl, 2); g.setColour (Colours::white.withAlpha (0.4f)); g.fillPath (dd); }
+        Path cv; Point<float> end;
+        for (int i = 0; i <= 100; ++i)
+        {
+            const double x = -1.0 + 2.0 * i / 100.0; const double y = jlimit (-1.0, 1.0, plugin.colorTransfer (x));
+            end = { sq.getX() + (float) (x + 1) * 0.5f * sq.getWidth(), sq.getBottom() - (float) (y + 1) * 0.5f * sq.getHeight() };
+            if (i == 0) cv.startNewSubPath (end); else cv.lineTo (end);
+        }
+        g.setColour (Colours::white); g.strokePath (cv, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour (blue); g.fillEllipse (Rectangle<float> (14, 14).withCentre (end)); g.setColour (Colours::white); g.drawEllipse (Rectangle<float> (14, 14).withCentre (end), 2.0f);
+    }
+    void colorControls (Graphics& g)
+    {
+        static const char* mn[] { "TUBE", "TAPE", "CONSOLE" };
+        for (int i = 0; i < 3; ++i) pill (g, colorModeR (i), mn[i], plugin.colorMode() == i);
+        for (int i = 0; i < 2; ++i)
+        {
+            const auto r = bigKnobR (i).reduced (i == 0 ? 0 : 6, 0).withTrimmedLeft (i == 0 ? 0 : 6).withTrimmedRight (i == 0 ? 6 : 0);
+            g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (r, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (r, 18, 1);
+            const float D = jmin (r.getWidth() - 70, 150.0f);
+            const auto d = Rectangle<float> (D, D).withCentre ({ r.getCentreX(), r.getY() + 34 + D / 2 });
+            const double val = i == 0 ? plugin.colorDriveShown() : plugin.colorMix();
+            dial (g, d, (float) val / 100.0f);
+            g.setColour (Colour (0xffc9d5ff)); g.setFont (MaxHW::font (10.0f, true, 0.22f));
+            g.drawText (i == 0 ? (plugin.colorDriveAuto() ? "DRIVE (AUTO)" : "DRIVE") : "MIX", Rectangle<float> (r.getX(), d.getBottom() + 22, r.getWidth(), 18), Justification::centred);
+            g.setColour (Colours::white); g.setFont (FontOptions (28.0f));
+            g.drawText (String (roundToInt (val)) + " %", Rectangle<float> (r.getX(), d.getBottom() + 44, r.getWidth(), 34), Justification::centred);
+        }
+        const double eo = plugin.colorEO(), ev = (eo + 100.0) / 2.0;
+        auto sgn = [] (double x, int dec) { return (x > 0 ? "+" : x < 0 ? String::fromUTF8 ("\xe2\x88\x92") : String()) + String (std::abs (x), dec); };
+        knobCard (g, 0, "WARMTH", sgn (plugin.colorWarmth(), 1) + " dB", (float) (plugin.colorWarmth() + 6.0) / 12.0f);
+        knobCard (g, 1, "EVEN / ODD", String (roundToInt (ev)) + " / " + String (100 - roundToInt (ev)), (float) ev / 100.0f);
+        knobCard (g, 2, "TONE", sgn (plugin.colorTone() * 0.06, 1) + " dB", (float) (plugin.colorTone() + 100.0) / 200.0f);
+        knobCard (g, 3, "FOCUS", plugin.colorFocus() >= 1000 ? String (plugin.colorFocus() / 1000.0, 1) + " kHz" : String (roundToInt (plugin.colorFocus())) + " Hz",
+                  (float) (std::log2 (plugin.colorFocus() / 100.0) / std::log2 (100.0)));
+        knobCard (g, 4, "OUTPUT", sgn (plugin.colorOut(), 1) + " dB", (float) (plugin.colorOut() + 12.0) / 24.0f);
     }
     void airDetail (Graphics& g, Rectangle<float> v)
     {
@@ -804,7 +937,9 @@ private:
         g.setColour (on ? Colour (0xffc3d0ff) : dimTxt); g.setFont (MaxHW::font (8.0f, true, 0.16f)); g.drawText (label, Rectangle<float> (r.getX() + 12, r.getBottom() - 40, r.getWidth() - 24, 12), Justification::centredLeft);
         g.setColour (Colours::white); g.setFont (FontOptions (16.0f)); g.drawText (value, Rectangle<float> (r.getX() + 12, r.getBottom() - 28, r.getWidth() - 24, 20), Justification::centredLeft);
     }
-    Rectangle<float> rowKnob (int k) const { return rowR (k, 4); }
+    Rectangle<float> rowKnob (int k) const { return rowR (k, selected == color ? 5 : 4); }
+    Rectangle<float> colorModeR (int i) const { auto d = detailR(); return { d.getRight() - 24 - (3 - i) * 116.0f + 8, d.getY() + 12, 108, 30 }; }
+    Rectangle<float> bigKnobR (int i) const { const auto b = bigR(); const float w = b.getWidth() / 2; return Rectangle<float> (w, b.getHeight()).withPosition (b.getX() + i * w, b.getY()); }
     void knobCard (Graphics& g, int k, const String& label, const String& value, float v01, bool isSwitch = false, bool switchOn = true)
     {
         const auto r = rowKnob (k);
@@ -849,7 +984,8 @@ private:
         }
         const auto v = vizR();
         { ColourGradient vg (Colour (0x9e020828), 0, v.getY(), Colour (0x6b020828), 0, v.getBottom(), false); g.setGradientFill (vg); g.fillRoundedRectangle (v, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (v, 18, 1); }
-        if (selected == tone) toneDetail (g, v); else if (selected == tame) tameDetail (g, v); else if (selected == air) airDetail (g, v); else dynDetail (g, v);
+        if (selected == tone) toneDetail (g, v); else if (selected == tame) tameDetail (g, v); else if (selected == air) airDetail (g, v); else if (selected == color) colorDetail (g, v); else dynDetail (g, v);
+        if (selected == color) { colorControls (g); return; }
         // the big card: Intensity / Match
         const auto b = bigR();
         g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (b, 18); g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (b, 18, 1);
