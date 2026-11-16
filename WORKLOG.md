@@ -1980,3 +1980,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   -> resonances -> compressor -> air -> de-esser -> output level, latency 0 (was the FIR); learnTake from the whole take
   (Learn whole song: pYIN p10 first via MaxVoiceHeard, then learnTake on copies, state "learnt"); display curve = what the
   tone stage does; TAME built (cuts + de-ess reading). Real class on 19 voices = prototype numbers. Tests 96 pass.
+- 2026-11-16 23:51-23:53 user: "rezonanslarni soothe day oladimi?" / "eq dynamics mode da ham ishlaydimi?" / "butun qo'shiqni
+  eshitishi shart emasku 15-20 sekund yetarli emasmi?" / "mukammal qil, dynamics ham spectral soothe3 ham" -> Tame gets
+  a dynamic-EQ mode (learnt bands act only while their band stands out, latency 0) and a spectral mode (our own STFT
+  resonance suppression, the level of the best dynamic resonance tools - no code / algorithm / name of theirs); a
+  short-time resonance measure; learning from 15 / 20 s (first, spread) measured against the whole take.

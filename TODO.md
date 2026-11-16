@@ -740,6 +740,7 @@
 - [~] 323c (user 2026-11-16 16:59 "sozlanmalarni qil o'zing, pluginlab ochiq"): Instinct run 4 set and started by me on Windows - 4a now (Instinct 4 test: defaults + learns + modules alone + signals through the chain, ~3 h 22 min), 4b in parallel since 17:08 (user "Parallel 4b ni boshlayver"; Instinct 4b test: Every parameter, 18 names, learns, no module / signal passes, ~4 h 9 min). Vocals run4 folder = copies of Vocal 1, 2, 6, 11.
 - [~] 323d (user 2026-11-16 17:10 / 17:11 "22:00 da tekshirasan va ishingni boshlaysan"): Max Voice modules from runs 3 / 4 - EQ module + learnt Input / Low Cut done (VoiceEq, docs/maxvoice/lab4.md); next: Compress (learnt dependency), Bell 2 / shelves / Bell 1 rules, Excite (Saturation steps), Width, De-ess, Delay / Reverb (4b); then into the Max Voice audio path with null tests of the whole chain.
 - [ ] 323e (user 2026-11-16 23:16 / 23:17): Max Voice better than Instinct on the measured criteria of docs/maxvoice/better.md (levelled loudness, LRA 3-5, lower resonance / sibilance, clean lows, one tone, no dry start, low latency, every knob acts, repeatable) - build the chain, then measure the 19 voices with quality.py against baseline.json
+- [ ] 323f (user 2026-11-16 23:51-23:53): Tame dynamic-EQ mode + spectral mode (soothe-class, ours), short-time resonance measure; learn from 15-20 s if it is as good (measured)
 
 - 2026-11-13 13:04: "deep blue bilan neonni ozgina aralashtir" — design/324_blue_neon.html/.png (A ko'k shisha kartalar + B neon chiziq/katta raqam).
 
