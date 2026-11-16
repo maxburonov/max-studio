@@ -34,7 +34,8 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
 - Max Pitch was taken out of Max Studio completely: it will be made again from the start as a separate program, with
   the voice datasets trained again. The last in-DAW version is the GitHub branch `archive/max-pitch-v1`
   (engine `mspitch/`, editor `src/PitchEditor.h`); its spec `docs/pitch/TZ.md`, `docs/pitch/PROMPT.md` stays for the new one.
-- Do not add pitch-editor code back into the DAW. Exception (user, 2026-11-09 14:46): one render command, "Match to
+- Do not add pitch-editor code back into the DAW (this rule does not cover Max Voice: its TUNE module - real-time pitch
+  correction inside the plug-in - is allowed, user 2026-11-17 02:21). Exception (user, 2026-11-09 14:46): one render command, "Match to
   reference" (a vocal tuned to a reference vocal, smart - places sung differently on purpose stay), no editor window - exception (user, 2026-11-10 14:16): in that panel a note may be dragged to another tone by hand. Old projects: clips edited with it keep playing their render; the clip
   menu offers "Back to the original recording".
 - The plug-ins' DSP that lived in `mspitch/dsp` is now `maxdsp/` (namespace `maxdsp`, standard C++20, Catch2 tests):

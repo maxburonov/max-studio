@@ -2008,3 +2008,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   vs Instinct 10.65 (worst 14.6 vs 14.9), body fuller (+11.8 vs +8.8). Learnt text v6. 0.1.41. User 02:04 (screenshot from the
   Mac): "qolgan modullar tayyor emasmi? Ovozda air ozgina ko'proq tuyuldi" - the top measured by band: under Instinct's above
   8 kHz (-29.3 vs -26.4, 12-16k -38.9 vs -32.5), +2.6 dB over the dry voice at 4.5-8k - asked what it was compared with.
+- 2026-11-17 02:21 user: "CLAUDE.md dagi pitch editor qoidasi max voicega taaluqli emas" -> CLAUDE.md: Max Voice TUNE (real-time pitch correction in the plug-in) allowed.

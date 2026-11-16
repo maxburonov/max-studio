@@ -742,6 +742,7 @@
 - [ ] 323e (user 2026-11-16 23:16 / 23:17): Max Voice better than Instinct on the measured criteria of docs/maxvoice/better.md (levelled loudness, LRA 3-5, lower resonance / sibilance, clean lows, one tone, no dry start, low latency, every knob acts, repeatable) - build the chain, then measure the 19 voices with quality.py against baseline.json
 - [ ] 323f (user 2026-11-16 23:51-23:53): Tame dynamic-EQ mode + spectral mode (soothe-class, ours), short-time resonance measure; learn from 15-20 s if it is as good (measured)
 - [ ] 323g (user 2026-11-17 00:58): every analyzer in Max Voice natural and modern - PNG mockup first (design/), then code
+- [ ] 323h (user 2026-11-17 02:04 / 02:21): the rest of Max Voice - AIR (knob + width), COLOR (saturation), SPACE (reverb / delay, ours, RT60 targets), TUNE (real-time pitch correction, allowed for Max Voice)
 - [ ] 323h (user 2026-11-17 01:50): EQ takes the boomy / boxy low-mids ("bubnit") off the vocal - dynamic, body kept (measured). T9 sync of 0.1.37-0.1.40 when the Mac is linked.
 
 - 2026-11-13 13:04: "deep blue bilan neonni ozgina aralashtir" — design/324_blue_neon.html/.png (A ko'k shisha kartalar + B neon chiziq/katta raqam).
