@@ -62,6 +62,8 @@ namespace maxdsp
         void setSelectivity (double db) { selDb = db; }            // how far over its surroundings before it acts (default 1.5)
         void setWidth (double oct)      { widthOct = oct; plan(); } // the surroundings (default 1 octave)
         void setAmount (double pct)     { amount = pct; }          // 0..150 %
+        void setRelease (double ms)     { relMs = ms; }            // how fast a cut lets go (default 80 ms)
+        void setHarsh (double db)       { harshDb = db; }          // 2 - 5 kHz: acts this much earlier and deeper (default 0)
         int latency() const { return N; }
         void process (float* const* ch, int numChannels, int numSamples);
         float reductionDb() const { return lastMax; }               // the deepest cut in the last frame (display)
@@ -72,7 +74,7 @@ namespace maxdsp
     private:
         void plan();
         void frame (int c);
-        double sr = 48000.0, depthDb = 12.0, selDb = 1.5, widthOct = 1.0, amount = 100.0;
+        double sr = 48000.0, depthDb = 12.0, selDb = 1.5, widthOct = 1.0, amount = 100.0, relMs = 80.0, harshDb = 0.0;
         int N = 1024, H = 256, pos = 0;
         std::vector<float> win;
         std::array<std::vector<float>, 2> in, out;               // ring of the last N inputs, the overlap-add output
@@ -94,6 +96,8 @@ namespace maxdsp
         void prepare (double sampleRate) { sr = sampleRate; design(); reset(); }
         void learn (const std::vector<float>& voiceDb, const std::vector<float>& targetDb, double (*gridHz) (int));
         void setAmount (double pct) { amount = pct; design(); }
+        // 100 = exact (each band its own difference); lower = gentler (each band pulled towards its neighbours)
+        void setSmooth (double pct) { smooth = pct; design(); }
         void clear() { for (auto& w : want) w = 0; learnt = false; design(); }
         bool isLearnt() const { return learnt; }
         void reset();
@@ -108,7 +112,7 @@ namespace maxdsp
                     double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };
         void design();
         Bq bell (double hz, double db) const;
-        double sr = 48000.0, amount = 100.0;
+        double sr = 48000.0, amount = 100.0, smooth = 100.0;
         std::array<double, kBands> want {}, gain {};
         bool learnt = false;
         std::array<Bq, kBands> bq {};
@@ -147,6 +151,9 @@ namespace maxdsp
         // learn the voice's normal top-band ratio from the whole take (the de-esser acts above it)
         void learn (const float* mono, int n, double sampleRate);
         void setAmount (double pct) { amount = pct; }       // 0..150 %; 100: the "s" peaks brought to 6 dB over normal
+        void setSplit (double hz) { if (std::abs (hz - splitHz) > 1e-6) { splitHz = hz; design(); } }   // where "s" starts (default 4.5 kHz)
+        double split() const { return splitHz; }
+        void setWide (bool w) { wide = w; }                  // wide: the whole voice comes down in an "s"; split: only the top
         void reset();
         void process (float* const* ch, int numChannels, int numSamples);
         float reductionDb() const { return lastGr; }
@@ -156,7 +163,7 @@ namespace maxdsp
         struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1[2] {}, z2[2] {};
                     double run (double x, int c) { const double y = b0 * x + z1[c]; z1[c] = b1 * x - a1 * y + z2[c]; z2[c] = b2 * x - a2 * y; return y; } };
         void design();
-        double sr = 48000.0, amount = 100.0, normalDb = -12.0;
+        double sr = 48000.0, amount = 100.0, normalDb = -12.0, splitHz = 4500.0; bool wide = false;
         Bq hp1, hp2, lp1, lp2, det1, det2;   // the split (Linkwitz-Riley 4th order: low + high = flat) and the detector band
         double eHi = 0, eAll = 0, gr = 0;
         float lastGr = 0;

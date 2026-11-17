@@ -850,3 +850,7 @@
   OUTPUT; harmonics bars (100 Hz sine, -12 dBFS) + transfer curve. 0.1.43. Next: SPACE, then TUNE.
 - 2026-11-17 03:34 user "Boshla" -> SPACE module (324_mod_space): VoiceSpace (ping-pong echo on the tempo 1/4 · 1/8 D · 1/8,
   SYNC; 8-line FDN reverb room / plate / hall / lush, Decay = RT60, pre-delay; duck), page + card. 0.1.44. Next: TUNE.
+- 2026-11-17 21:17 user "Tugma panellarni hal qil" -> 0.1.45: TONE (LEARN / REF / LIVE chips, Match orb + Smooth slider, numbered
+  nodes 1-5 draggable, LOW CUT / MUD / BODY / PRESENCE / AIR), DYNAMICS (FET / OPTO / PARALLEL, AMOUNT / MIX, THRESHOLD / RATIO /
+  ATTACK / RELEASE / MAKEUP), TAME (WIDE / SPLIT / delta LISTEN, SMOOTH / DE-ESS, SENSITIVITY / FOCUS / RANGE / SPEED / HARSH),
+  on / off switches on the cards, bottom bar (settings menu, Analysis, Listen again, Intensity, Input / Output / Mix).

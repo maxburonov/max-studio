@@ -143,6 +143,26 @@ namespace maxdsp
         { colorDrive = drivePct; color.setMode (m); color.setMix (mixPct); color.setEvenOdd (evenOdd); color.setTone (tonePct);
           color.setFocus (focusHz); color.setWarmth (warmthDb); color.setOutput (outputDb); setIntensity (intensity); }
         void setColorOn (bool on) { colorOn = on; }
+        // ---- the module pages' knobs (design/324_mod_*.png). NaN = automatic (follows Intensity / what was learnt) ----
+        void setTameOn (bool on) { tameOn = on; }
+        void setAirOn (bool on)  { airOn = on; }
+        // TAME: smooth (resonances, %), de-ess (%), sensitivity (%: how little a resonance must stand out before it is
+        // cut; 75 % = 1.5 dB), range (the deepest cut, dB), speed (0 fast 40 ms, 1 medium 80 ms, 2 slow 200 ms release),
+        // harsh (dB: 2 - 5 kHz acted on earlier and deeper), focus (where "s" starts, Hz), wide de-ess, delta (hear what
+        // Tame takes away)
+        void setTameUser (double smoothPct, double deessPct, double sensPct, double rangeDb, int speed, double harshDb,
+                          double focusHz, bool wideDeess, bool delta);
+        // DYNAMICS: style (0 fast / FET-like, 1 opto - the fitted default, 2 parallel), amount (%), mix (%), threshold
+        // (dB), ratio (:1), attack / release (ms), makeup (dB, added)
+        void setDynUser (int style, double amountPct, double mixPct, double thrDb, double ratio, double attackMs,
+                         double releaseMs, double makeupDb);
+        // TONE: low cut (Hz), the mud band's deepest cut (dB, <= 0), body (+-dB at 220 Hz), presence (+-dB at 3.5 kHz),
+        // the match's smoothness (100 = exact)
+        void setToneUser (double lowCutHz, double mudDb, double bodyDb, double presenceDb, double smoothPct);
+        // what the knobs are now (the automatic ones resolved), for the pages
+        struct Shown { double smooth, deess, compress, mix, thr, ratio, attack, release, lowCut, mud; };
+        Shown shown() const { return now; }
+        bool deltaListen() const { return delta; }
         // SPACE (design/324_mod_space.png, VoiceSpace): echo / reverb levels NaN = follow Intensity (the reference's
         // measured macro: Delay / Reverb Mix 5 at 50 % -> kEchoAutoDb / kReverbAutoDb)
         void setSpace (VoiceSpace::Note note, bool sync, double feedbackPct, double echoDb, VoiceSpace::Room room,
@@ -181,6 +201,17 @@ namespace maxdsp
         VoiceSpace space; VoiceSpace::Note spNote = VoiceSpace::Note::eighthDotted; VoiceSpace::Room spRoom = VoiceSpace::Room::hall;
         bool spSync = true, spaceOn = true; double spFb = 28, spEcho = std::numeric_limits<double>::quiet_NaN(), spDecay = 1.8, spPre = 24,
                spRev = std::numeric_limits<double>::quiet_NaN(), spEchoNow = -22, spRevNow = -26;
+        bool tameOn = true, airOn = true, delta = false;
+        double tSmooth = std::numeric_limits<double>::quiet_NaN(), tDeess = std::numeric_limits<double>::quiet_NaN(), tSens = 75, tRange = 12,
+               tHarsh = 0, tFocus = 4500; int tSpeed = 1; bool tWide = false;
+        int dStyle = 1; double dAmount = std::numeric_limits<double>::quiet_NaN(), dMix = 100, dThr = std::numeric_limits<double>::quiet_NaN(),
+               dRatio = std::numeric_limits<double>::quiet_NaN(), dAtk = std::numeric_limits<double>::quiet_NaN(),
+               dRel = std::numeric_limits<double>::quiet_NaN(), dMakeup = 0;
+        double uLowCut = std::numeric_limits<double>::quiet_NaN(), uMud = std::numeric_limits<double>::quiet_NaN(), uBody = 0, uPres = 0, uSmooth = 100;
+        Bq bodyB, presB; void designUserEq();
+        double deessNormalAt (double splitHz) const;   // the learnt normal ratio moved to another split (from the voice spectrum)
+        Shown now {};
+        std::vector<float> dlyBuf[2]; int dlyPos = 0; std::vector<float> pre[2];   // delta listen: the voice before Tame, delayed
         VoiceColor color; double colorDrive = std::numeric_limits<double>::quiet_NaN(); bool colorOn = true;
         TameMode tameMode = TameMode::staticEq; double tameAmt = 100.0;
         // the peak stage (ours): stereo-linked, soft knee 3 dB, attack ~0.3 ms, release 60 ms - it takes the fast peaks

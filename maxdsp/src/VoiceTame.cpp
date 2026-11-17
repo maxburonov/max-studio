@@ -220,11 +220,13 @@ namespace maxdsp
     void VoiceDeEsser::design()
     {
         // split at 4.5 kHz, Linkwitz-Riley 4th order (two 2nd-order Butterworths each side): low + high sums flat
-        const double fc = std::min (4500.0, 0.4 * sr), q = 0.7071067811865476;
-        highPass (sr, fc, q, hp1.b0, hp1.b1, hp1.b2, hp1.a1, hp1.a2); hp2 = hp1;
+        const double fc = std::clamp (splitHz, 1000.0, 0.4 * sr), q = 0.7071067811865476;
+        Bq h, l;
+        highPass (sr, fc, q, h.b0, h.b1, h.b2, h.a1, h.a2);
         const double K = std::tan (kPi * fc / sr), a0 = 1.0 + K / q + K * K;
-        lp1.b0 = K * K / a0; lp1.b1 = 2.0 * K * K / a0; lp1.b2 = K * K / a0; lp1.a1 = 2.0 * (K * K - 1.0) / a0; lp1.a2 = (1.0 - K / q + K * K) / a0; lp2 = lp1;
-        det1 = hp1; det2 = hp2;
+        l.b0 = K * K / a0; l.b1 = 2.0 * K * K / a0; l.b2 = K * K / a0; l.a1 = 2.0 * (K * K - 1.0) / a0; l.a2 = (1.0 - K / q + K * K) / a0;
+        auto put = [] (Bq& d, const Bq& c) { d.b0 = c.b0; d.b1 = c.b1; d.b2 = c.b2; d.a1 = c.a1; d.a2 = c.a2; };   // the state kept
+        put (hp1, h); put (hp2, h); put (lp1, l); put (lp2, l); put (det1, h); put (det2, h);
     }
 
     void VoiceDeEsser::reset()
@@ -278,7 +280,7 @@ namespace maxdsp
             const double target = over > 0 && eAll > 1e-9 ? std::min (12.0, over * 0.75 * k) : 0.0;   // ratio 4:1 on the excess
             gr += (target - gr) * (target > gr ? gAtt : gRel);
             const double g = std::pow (10.0, -gr / 20.0);
-            for (int c = 0; c < nc; ++c) ch[c][i] = (float) (lo[c] + hi[c] * g);
+            for (int c = 0; c < nc; ++c) ch[c][i] = (float) (wide ? (lo[c] + hi[c]) * g : lo[c] + hi[c] * g);
         }
         lastGr = (float) gr;
     }
@@ -311,7 +313,19 @@ namespace maxdsp
     {
         const double k = learnt ? std::clamp (amount, 0.0, 140.0) / 100.0 : 0.0;
         std::array<double, kBands> w {};
-        for (int i = 0; i < kBands; ++i) { w[(size_t) i] = want[(size_t) i] * k; gain[(size_t) i] = w[(size_t) i]; }
+        for (int i = 0; i < kBands; ++i) w[(size_t) i] = want[(size_t) i] * k;
+        if (smooth < 100.0)   // gentler: each band pulled towards the mean of itself and its neighbours (up to 60 % at 0)
+        {
+            const double a = (100.0 - std::clamp (smooth, 0.0, 100.0)) / 100.0 * 0.6; const auto w0 = w;
+            for (int i = 0; i < kBands; ++i)
+            {
+                double s = w0[(size_t) i]; int c = 1;
+                if (i > 0) { s += w0[(size_t) i - 1]; ++c; }
+                if (i < kBands - 1) { s += w0[(size_t) i + 1]; ++c; }
+                w[(size_t) i] = (1.0 - a) * w0[(size_t) i] + a * s / c;
+            }
+        }
+        for (int i = 0; i < kBands; ++i) gain[(size_t) i] = w[(size_t) i];
         auto magAt = [this] (const Bq& b, double f)
         {
             const std::complex<double> z = std::polar (1.0, -2.0 * kPi * f / sr);
@@ -454,8 +468,9 @@ namespace maxdsp
             double g = 0;
             if (! quiet && k >= k0 && k <= k1)
             {
-                const double ex = pk[(size_t) k] - mean - selDb;
-                if (ex > 0) g = -std::min (depthDb * k100, ex);
+                const double hz = k * sr / N, hb = hz >= 2000.0 && hz <= 5000.0 ? harshDb : 0.0;   // the harsh band
+                const double ex = pk[(size_t) k] - mean - std::max (0.0, selDb - hb);
+                if (ex > 0) g = -std::min ((depthDb + hb) * k100, ex);
                 // soft edges of the range
                 const double edge = std::min (1.0, std::min ((k - k0) / 4.0, (k1 - k) / 4.0));
                 g *= std::max (0.0, edge);
@@ -463,7 +478,7 @@ namespace maxdsp
             gain[(size_t) k] = g;
         }
         // across frequency: a 5-bin average; in time: fast attack, slow release
-        const double aA = 1.0 - std::exp (-(double) H / (0.003 * sr)), aR = 1.0 - std::exp (-(double) H / (0.080 * sr));
+        const double aA = 1.0 - std::exp (-(double) H / (0.003 * sr)), aR = 1.0 - std::exp (-(double) H / (std::max (5.0, relMs) * 0.001 * sr));
         for (int k = 0; k <= K; ++k)
         {
             double s = 0; int c = 0; for (int j = std::max (0, k - 2); j <= std::min (K, k + 2); ++j) { s += gain[(size_t) j]; ++c; }

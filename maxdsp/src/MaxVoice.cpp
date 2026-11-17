@@ -256,6 +256,8 @@ namespace maxdsp
         comp.prepare (sr); match.prepare (sr); eq.prepare (sr); tone.prepare (sr); res.prepare (sr); spec.prepare (sr); mud.prepare (sr); des.prepare (sr); color.prepare (sr); space.prepare (sr);
         mono.assign ((size_t) std::max (maxBlock, 1), 0.0f);
         dbuf.assign ((size_t) (0.08 * sr) + 4, 0.0f); dpos = 0; designSide();
+        for (int c = 0; c < 2; ++c) { dlyBuf[c].assign ((size_t) (spec.latency() + std::max (maxBlock, 1) + 8), 0.0f); pre[c].assign ((size_t) std::max (maxBlock, 1), 0.0f); }
+        dlyPos = 0; designUserEq();
         setLearnt (learntNow);
         updateTone();
         setIntensity (intensity);
@@ -267,15 +269,16 @@ namespace maxdsp
         comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); mud.reset(); des.reset(); color.reset(); space.reset(); pkEnv = pkGr = 0;
         std::fill (dbuf.begin(), dbuf.end(), 0.0f); dpos = 0;
         for (int c = 0; c < 2; ++c) sideHp.z1[c] = sideHp.z2[c] = dblHp.z1[c] = dblHp.z2[c] = 0;
-        for (int c = 0; c < 2; ++c) air.z1[c] = air.z2[c] = 0;
+        for (int c = 0; c < 2; ++c) air.z1[c] = air.z2[c] = bodyB.z1[c] = bodyB.z2[c] = presB.z1[c] = presB.z2[c] = 0;
+        for (auto& d : dlyBuf) std::fill (d.begin(), d.end(), 0.0f); dlyPos = 0;
     }
 
     void MaxVoice::setLearnt (const Learnt& l)
     {
         learntNow = l;
-        eq.set (l.valid ? l.lowCutHz : 100.0, 1000.0, 3.0, 0.0);
+        eq.set (! std::isnan (uLowCut) ? uLowCut : l.valid ? l.lowCutHz : 100.0, 1000.0, 3.0, 0.0);
         res.setCuts (l.cuts, l.valid ? l.numCuts : 0);
-        des.setNormal (l.valid ? l.deessNormalDb : -6.0);
+        des.setNormal (l.valid ? deessNormalAt (tFocus) : -6.0);
         mud.set (l.valid ? l.mudHz : 0.0, l.mudNormDb);
     }
 
@@ -314,10 +317,12 @@ namespace maxdsp
     double MaxVoice::eqCurve (double hz) const
     {
         // the learnt low cut (two 4th-order Butterworths) and the air shelf, for the display
-        const double fc = 0.9515 * (learntNow.valid ? learntNow.lowCutHz : 100.0), r = std::pow (std::max (hz, 1.0) / fc, 8.0);
+        const double fc = 0.9515 * (! std::isnan (uLowCut) ? uLowCut : learntNow.valid ? learntNow.lowCutHz : 100.0), r = std::pow (std::max (hz, 1.0) / fc, 8.0);
         double d = 20.0 * std::log10 (r / (1.0 + r) + 1e-12);
         const std::complex<double> z = std::polar (1.0, -2 * M_PI * std::min (hz, 0.49 * sr) / sr);
-        d += 20.0 * std::log10 (std::abs ((air.b0 + air.b1 * z + air.b2 * z * z) / (1.0 + air.a1 * z + air.a2 * z * z)) + 1e-12);
+        auto mag = [&] (const Bq& b) { return 20.0 * std::log10 (std::abs ((b.b0 + b.b1 * z + b.b2 * z * z) / (1.0 + b.a1 * z + b.a2 * z * z)) + 1e-12); };
+        if (airOn) d += mag (air);
+        if (uBody != 0.0 || uPres != 0.0) d += mag (bodyB) + mag (presB);
         return d;
     }
 
@@ -325,20 +330,77 @@ namespace maxdsp
     {
         intensity = std::clamp (pct, 0.0, 150.0);
         const auto mac = macroAt (intensity);
-        // the compressor fitted on the reference's Compress module (Compress Amount 50); the amount scales its slope
+        // DYNAMICS: the compressor fitted on the reference's Compress module (Compress Amount 50 = "opto"); the amount
+        // scales its slope; fast: quicker, harder; parallel: steeper, mixed in at half
         auto p = useCustom ? custom : voicelearn::compress (0.0);
-        const double k = std::clamp (mac.compress / 50.0, 0.0, 1.9);
+        if (! useCustom && dStyle == 0) { p.attackMs = 0.5; p.releaseMs = 60.0; p.kneeDb = 6.0; p.programRelease = 0.0; }
+        const double amount = std::isnan (dAmount) ? mac.compress : dAmount;
+        const double k = std::clamp (amount / 50.0, 0.0, 1.9) * (dStyle == 2 ? 1.6 : 1.0);
         const double slope = (1.0 - 1.0 / p.ratio) * k;
-        p.ratio = 1.0 / std::max (0.02, 1.0 - std::min (slope, 0.98));
+        p.ratio = std::isnan (dRatio) ? 1.0 / std::max (0.02, 1.0 - std::min (slope, 0.98)) : std::max (1.0, dRatio);
+        if (! std::isnan (dThr)) p.thresholdDb = dThr;
+        if (! std::isnan (dAtk)) p.attackMs = dAtk;
+        if (! std::isnan (dRel)) p.releaseMs = dRel;
+        p.makeupDb += dMakeup;
+        const double mixNow = std::isnan (dMix) ? (dStyle == 2 ? 50.0 : 100.0) : dMix;
+        p.mix = std::clamp (mixNow, 0.0, 100.0) / 100.0;
         comp.set (p);
+        now.compress = amount; now.mix = mixNow; now.thr = p.thresholdDb; now.ratio = p.ratio; now.attack = p.attackMs; now.release = p.releaseMs;
         if (matchUser < 0) { match.setAmount (mac.match); tone.setAmount (mac.match / 70.0 * 100.0); }
         airDb = std::isnan (airUser) ? (5.0 + (tameMode == TameMode::spectral ? 2.0 : 0.0)) * mac.air / 70.0 : airUser; designAir();   // the spectral mode takes ~2 dB off the top: given back
         spEchoNow = std::isnan (spEcho) ? kEchoAutoDb + 20.0 * std::log10 (std::max (mac.delay, 0.01) / 5.0) : spEcho;
         spRevNow = std::isnan (spRev) ? kReverbAutoDb + 20.0 * std::log10 (std::max (mac.reverb, 0.01) / 5.0) : spRev;
         space.setEcho (spNote, spSync, spFb, spEchoNow); space.setReverb (spRoom, spDecay, spPre, spRevNow);
         color.setDrive (std::isnan (colorDrive) ? mac.drive : colorDrive);   // the macro's Saturate Drive: 20 at 50 %
+        // TAME
         const double tame = std::clamp (intensity / 50.0 * 100.0, 0.0, 150.0);
-        tameAmt = tame; res.setAmount (tame); spec.setAmount (tame); mud.setAmount (tame); des.setAmount (tame);
+        const double sm = std::isnan (tSmooth) ? tame : tSmooth, de = std::isnan (tDeess) ? tame : tDeess;
+        tameAmt = sm; res.setAmount (sm); spec.setAmount (sm); des.setAmount (de);
+        spec.setSelectivity (4.5 - 4.0 * std::clamp (tSens, 0.0, 100.0) / 100.0); spec.setDepth (std::clamp (tRange, 0.0, 24.0));
+        spec.setRelease (tSpeed == 0 ? 40.0 : tSpeed == 2 ? 200.0 : 80.0); spec.setHarsh (std::clamp (tHarsh, 0.0, 6.0));
+        des.setSplit (tFocus); des.setWide (tWide); des.setNormal (learntNow.valid ? deessNormalAt (tFocus) : -6.0);
+        now.smooth = sm; now.deess = de;
+        // TONE
+        const double mudAmt = std::isnan (uMud) ? tame : std::clamp (-uMud / 8.0 * 100.0, 0.0, 150.0);
+        mud.setAmount (mudAmt); now.mud = -8.0 * mudAmt / 100.0;
+        now.lowCut = ! std::isnan (uLowCut) ? uLowCut : learntNow.valid ? learntNow.lowCutHz : 100.0;
+        eq.set (now.lowCut, 1000.0, 3.0, 0.0);
+        tone.setSmooth (uSmooth); designUserEq();
+    }
+
+    void MaxVoice::setTameUser (double smoothPct, double deessPct, double sensPct, double rangeDb, int speed, double harshDb,
+                                double focusHz, bool wideDeess, bool d)
+    {
+        tSmooth = smoothPct; tDeess = deessPct; tSens = sensPct; tRange = rangeDb; tSpeed = speed; tHarsh = harshDb;
+        tFocus = std::clamp (focusHz, 2000.0, 12000.0); tWide = wideDeess; delta = d; setIntensity (intensity);
+    }
+    void MaxVoice::setDynUser (int style, double amountPct, double mixPct, double thrDb, double ratio, double attackMs,
+                               double releaseMs, double makeupDb)
+    {
+        dStyle = std::clamp (style, 0, 2); dAmount = amountPct; dMix = mixPct; dThr = thrDb; dRatio = ratio; dAtk = attackMs;
+        dRel = releaseMs; dMakeup = makeupDb; setIntensity (intensity);
+    }
+    void MaxVoice::setToneUser (double lowCutHz, double mudDb, double bodyDb, double presenceDb, double smoothPct)
+    {
+        uLowCut = lowCutHz; uMud = mudDb; uBody = bodyDb; uPres = presenceDb; uSmooth = smoothPct; setIntensity (intensity);
+    }
+    void MaxVoice::designUserEq()
+    {
+        auto bellQ = [this] (Bq& b, double hz, double db, double q)
+        {
+            const double A = std::pow (10.0, db / 40.0), w = 2 * M_PI * std::min (hz, 0.45 * sr) / sr, al = std::sin (w) / (2 * q), a0 = 1 + al / A;
+            b.b0 = (1 + al * A) / a0; b.b1 = -2 * std::cos (w) / a0; b.b2 = (1 - al * A) / a0; b.a1 = -2 * std::cos (w) / a0; b.a2 = (1 - al / A) / a0;
+        };
+        bellQ (bodyB, 220.0, std::clamp (uBody, -12.0, 12.0), 0.7); bellQ (presB, 3500.0, std::clamp (uPres, -12.0, 12.0), 0.9);
+    }
+    double MaxVoice::deessNormalAt (double split) const
+    {
+        // the learnt normal ratio (at 4.5 kHz) moved by how much of the voice's long-term energy lies above the new split
+        if (std::abs (split - 4500.0) < 1.0 || ! match.learnt()) return learntNow.deessNormalDb;
+        const auto& v = match.voiceDb(); if ((int) v.size() != VoiceMatchEq::kGridN) return learntNow.deessNormalDb;
+        auto above = [&] (double s) { double e = 0; for (int i = 0; i < VoiceMatchEq::kGridN; ++i) { const double f = VoiceMatchEq::gridHz (i); if (f >= s) e += std::pow (10.0, v[(size_t) i] / 10.0) * f; } return e; };
+        const double a = above (4500.0), b = above (split);
+        return a > 0 && b > 0 ? learntNow.deessNormalDb + 10.0 * std::log10 (b / a) : learntNow.deessNormalDb;
     }
 
     void MaxVoice::process (float* const* ch, int nc, int n)
@@ -354,15 +416,38 @@ namespace maxdsp
             match.learnFeed (mono.data(), n);
         }
         for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] *= gin;
-        if (toneOn) { eq.process (ch, nc, n); tone.process (ch, nc, n); mud.process (ch, nc, n); }
-        if (toneOn) res.process (ch, nc, n);                                  // the learnt resonances (static / dynamic)
-        if (tameMode == TameMode::spectral) { spec.setAmount (toneOn ? tameAmt : 0.0); spec.process (ch, nc, n); }   // runs either way: the same latency
+        if (toneOn)
+        {
+            eq.process (ch, nc, n); tone.process (ch, nc, n); mud.process (ch, nc, n);
+            if (uBody != 0.0 || uPres != 0.0)
+                for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] = (float) presB.run (bodyB.run (ch[c][i], c), c);
+        }
+        const bool dl = delta && tameOn && n <= (int) pre[0].size();
+        if (dl) for (int c = 0; c < nc; ++c) std::copy (ch[c], ch[c] + n, pre[c].begin());
+        if (tameOn) res.process (ch, nc, n);                                  // the learnt resonances (static / dynamic)
+        if (tameMode == TameMode::spectral) { spec.setAmount (tameOn ? tameAmt : 0.0); spec.process (ch, nc, n); }   // runs either way: the same latency
+        if (dl)   // delta listen: what Tame takes away (the voice before it, delayed by Tame's latency, minus after it)
+        {
+            const int L = (int) dlyBuf[0].size(), lat = latency();
+            for (int i = 0; i < n; ++i)
+            {
+                for (int c = 0; c < nc; ++c)
+                {
+                    dlyBuf[c][(size_t) dlyPos] = pre[c][(size_t) i];
+                    const float d = dlyBuf[c][(size_t) ((dlyPos - lat + L) % L)];
+                    ch[c][i] = d - ch[c][i];
+                }
+                dlyPos = (dlyPos + 1) % L;
+            }
+            for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] *= gout;
+            return;
+        }
         if (dynOn) { comp.process (ch, nc, n); grDb.store (comp.grDb.load()); }
         else grDb.store (0.0f);
         if (colorOn && (toneOn || dynOn)) color.process (ch, nc, n);                              // COLOR: harmonics, after the compressor
-        if (toneOn)
+        if (airOn)
             for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] = (float) air.run (ch[c][i], c);
-        if (dynOn) des.process (ch, nc, n);
+        if (tameOn) des.process (ch, nc, n);
         if (dynOn && lv && learntNow.peakDb < 0.0)
         {
             const double thr = learntNow.peakDb, knee = 3.0;
@@ -379,7 +464,7 @@ namespace maxdsp
             }
         }
         // AIR: width and the mono-safe doubler (stereo only)
-        if (nc == 2 && ! dbuf.empty() && (toneOn || dynOn))
+        if (nc == 2 && ! dbuf.empty() && airOn && (toneOn || dynOn))
         {
             const int L = (int) dbuf.size();
             const double w = std::clamp (widthPct_, 0.0, 200.0) / 100.0, dg = std::clamp (doublerPct_, 0.0, 100.0) / 100.0 * 0.11;

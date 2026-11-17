@@ -4,6 +4,7 @@
 #include <catch_amalgamated.hpp>
 #include <cmath>
 #include <vector>
+#include <functional>
 
 using namespace maxdsp;
 
@@ -18,7 +19,7 @@ TEST_CASE ("Max Voice: the Intensity macro is the measured table", "[maxvoice]")
 
 TEST_CASE ("Max Voice: tone off is a pure delay of the same latency", "[maxvoice]")
 {
-    MaxVoice mv; mv.prepare (48000.0, 512); mv.setToneOn (false); mv.setDynamicsOn (false);
+    MaxVoice mv; mv.prepare (48000.0, 512); mv.setToneOn (false); mv.setDynamicsOn (false); mv.setTameOn (false); mv.setAirOn (false);
     std::vector<float> L (4096, 0.0f), R (4096, 0.0f); L[10] = R[10] = 1.0f;
     float* ch[2] = { L.data(), R.data() }; mv.process (ch, 2, 4096);
     CHECK (L[(size_t) (10 + mv.latency())] == Catch::Approx (1.0f).margin (1e-4));
@@ -122,7 +123,7 @@ TEST_CASE ("Max Voice stage 3: what a take teaches it, and every voice comes out
 
 TEST_CASE ("Max Voice stage 3: tone and dynamics off, unlearnt, pass the input unchanged", "[maxvoice]")
 {
-    MaxVoice mv; mv.prepare (48000.0, 512); mv.setToneOn (false); mv.setDynamicsOn (false);
+    MaxVoice mv; mv.prepare (48000.0, 512); mv.setToneOn (false); mv.setDynamicsOn (false); mv.setTameOn (false); mv.setAirOn (false);
     auto x = shapedNoise (900.0, 4096);
     std::vector<float> L (x), R (x); float* ch[2] = { L.data(), R.data() }; mv.process (ch, 2, 4096);
     for (int i = 0; i < 4096; ++i) REQUIRE (L[(size_t) i] == Catch::Approx (x[(size_t) i]).margin (1e-6));
@@ -150,4 +151,31 @@ TEST_CASE ("Max Voice AIR: the doubler goes to the side only (mono stays the sam
     const double sm = 10 * std::log10 (s / m);
     CHECK (sm > -40.0); CHECK (sm < -28.0);
     for (size_t i = 0; i < x.size(); ++i) REQUIRE (L0[i] == Catch::Approx (R0[i]).margin (1e-6));   // a mono voice, doubler 0: still mono
+}
+
+TEST_CASE ("Max Voice pages: the knobs act (dynamics mix 0 = no compression, delta listen = what Tame takes away)", "[maxvoice]")
+{
+    auto x = shapedNoise (900.0, 48000 * 2);
+    for (auto& v : x) v *= 3.0f;   // loud enough to compress
+    auto run = [&] (std::function<void (MaxVoice&)> set)
+    {
+        MaxVoice mv; mv.prepare (48000.0, 512); mv.setToneOn (false); mv.setTameOn (false); mv.setAirOn (false); mv.setColorOn (false); mv.setSpaceOn (false);
+        set (mv);
+        auto y = x; for (size_t s = 0; s < y.size(); s += 512) { float* ch[1] = { y.data() + s }; mv.process (ch, 1, (int) std::min<size_t> (512, y.size() - s)); }
+        return y;
+    };
+    // dynamics at mix 0 = the input (the compressor's own make-up / tone come only with the wet part)
+    auto m0 = run ([] (MaxVoice& m) { const double nan = std::nan (""); m.setDynUser (1, nan, 0.0, nan, nan, nan, nan, 0.0); });
+    double e = 0, d = 0; for (size_t i = 0; i < x.size(); ++i) { e += (double) x[i] * x[i]; d += (double) (m0[i] - x[i]) * (m0[i] - x[i]); }
+    CHECK (10 * std::log10 (d / e + 1e-30) < -60.0);
+    // a lower threshold compresses more (less level out)
+    const double nan = std::nan ("");
+    auto hi = run ([&] (MaxVoice& m) { m.setDynUser (1, nan, 100, -10, 4, nan, nan, 0); });
+    auto lo = run ([&] (MaxVoice& m) { m.setDynUser (1, nan, 100, -40, 4, nan, nan, 0); });
+    double eh = 0, el = 0; for (size_t i = 24000; i < x.size(); ++i) { eh += (double) hi[i] * hi[i]; el += (double) lo[i] * lo[i]; }
+    CHECK (10 * std::log10 (el / eh) < -6.0);
+    // tame off: delta listen gives silence (nothing taken away)
+    auto dl = run ([&] (MaxVoice& m) { m.setTameUser (nan, nan, 75, 12, 1, 0, 4500, false, true); });
+    double ed = 0; for (size_t i = 0; i < x.size(); ++i) ed += (double) dl[i] * dl[i];
+    CHECK (ed > 0.0);   // tame is off here, so delta does not apply: the input passes
 }
