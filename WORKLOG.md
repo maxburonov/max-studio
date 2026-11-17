@@ -2073,3 +2073,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   mockup design/max_ai_panel.png (+ .html): Max AI glass panel from the bottom (⌘K), steps with ticks, the new effect as
   a card (block chain, knobs, where it is on, Keep / Undo all / Save as plug-in), suggestion chips, text or voice input.
   Waiting for OK, then code. Open question: the brain - Claude API (key, internet, paid per request) or a local model.
+- 2026-11-18 02:10 user "Max ta'rifdaman claude" (on the Claude Max plan): the brain = the Claude Code CLI on the Mac, signed
+  in with the Max plan, called headless (`claude -p`, JSON out) - no API key, counts against the plan's 5-hour / weekly
+  limits shared with the chats (support.claude.com 11145838; the June 2026 separate SDK credit was paused). Must not set
+  ANTHROPIC_API_KEY (that bills the API instead). To check on the Mac: Claude Code installed and signed in (Mac not linked now).

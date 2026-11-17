@@ -862,4 +862,4 @@
 - 2026-11-17 22:38 Quick FX layout + plug-in window pictures coded (0.1.51). Check on the Mac: pictures of Metal/OpenGL plug-ins.
 - [x] 323t (user 2026-11-18 00:5x): TUNE - clicks between notes; classic resampling + period splices (0.1.54, measured in WORKLOG)
 - [ ] 323u: TUNE Formant - real formant keeping on top of the resampler (or remove the chip)
-- [ ] 330 (user 2026-11-18 01:58 / 02:06 "Boshla"): built-in AI assistant (1 commands + 2 effects from our blocks) - mockup design/max_ai_panel.png, waiting for OK and the brain choice (API or local)
+- [ ] 330 (user 2026-11-18 01:58 / 02:06 "Boshla"): built-in AI assistant (1 commands + 2 effects from our blocks) - mockup design/max_ai_panel.png, brain: Claude Code CLI on the Mac with the Max plan (user 02:10); waiting for the design OK
