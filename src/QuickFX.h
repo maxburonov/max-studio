@@ -141,6 +141,7 @@ public:
         {
             addAndMakeVisible (viewport);
             viewport.setViewedComponent (&grid, false);
+            viewport.onMove = [this] { if (! sidebar.isEmpty()) repaint (sidebar); };
             viewport.setScrollBarsShown (true, false);
             grid.owner = this;
         }
@@ -172,11 +173,11 @@ public:
         }
         filter();
         // resizable from the bottom-right corner; the size is remembered per window type
-        constrainer.setSizeLimits (420, 280, 1400, 1100);
+        constrainer.setSizeLimits (420, 280, 1800, 1300);
         addAndMakeVisible (corner);
-        auto key = String (mode == Mode::slot ? "slotSearch" : "quickFx");
-        setSize (Settings::get().getIntValue (key + "W", mode == Mode::slot ? 620 : 600),
-                 Settings::get().getIntValue (key + "H", mode == Mode::slot ? 440 : 420));
+        auto key = String (mode == Mode::slot ? "slotSearch" : "quickFx2");
+        setSize (Settings::get().getIntValue (key + "W", mode == Mode::slot ? 620 : 1000),
+                 Settings::get().getIntValue (key + "H", mode == Mode::slot ? 440 : 680));
     }
 
     void parentHierarchyChanged() override { search.grabKeyboardFocus(); }
@@ -207,6 +208,26 @@ public:
                     g.drawText (i == 0 ? "Quick FX" : "Quick Instrument", tr, Justification::centred);
                 }
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f), Font::bold));
+            }
+            if (! sidebar.isEmpty())
+            {
+                g.setColour (c.bg1); g.fillRoundedRectangle (sidebar.toFloat(), 9.0f);
+                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f), Font::bold));
+                g.drawText ("TYPES", sidebar.reduced (12, 0).withHeight (22).withY (sidebar.getY() + 2), Justification::centredLeft);
+                const int vy = viewport.getViewPositionY();
+                int cur = 0; for (int i = 0; i < grid.secs.size(); ++i) if (grid.secs[i].y <= vy + 4) cur = i;
+                for (int i = 0; i < grid.secs.size(); ++i)
+                {
+                    const auto rr = sideRow (i); if (rr.getBottom() > sidebar.getBottom()) break;
+                    const auto& sc = grid.secs.getReference (i);
+                    if (i == cur) { g.setColour (c.accent.withAlpha (0.2f)); g.fillRoundedRectangle (rr.toFloat(), 6.0f); }
+                    g.setColour (sc.col); g.fillRoundedRectangle (Rectangle<float> ((float) rr.getX() + 8, rr.getCentreY() - 4.0f, 8, 8), 2.0f);
+                    g.setColour (i == cur ? c.text : c.text2); g.setFont (FontOptions (UI::fs (12.0f)));
+                    g.drawText (sc.title, rr.withTrimmedLeft (24).withTrimmedRight (30), Justification::centredLeft, true);
+                    g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
+                    g.drawText (String (sc.count), rr.withTrimmedRight (8), Justification::centredRight);
+                }
+                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.5f)));
             }
             const String home = instruments ? "QUICK INSTRUMENT" : "QUICK FX";
             String l = search.getText().isNotEmpty() ? String (juce::CharPointer_UTF8 ("RESULTS \xc2\xb7 ")) + String (shown.size())
@@ -251,11 +272,13 @@ public:
     {
         corner.setBounds (getWidth() - 16, getHeight() - 16, 16, 16);
         corner.toFront (false);
-        auto key = String (mode == Mode::slot ? "slotSearch" : "quickFx");
+        auto key = String (mode == Mode::slot ? "slotSearch" : "quickFx2");
         Settings::get().setValue (key + "W", getWidth());
         Settings::get().setValue (key + "H", getHeight());
         auto r = getLocalBounds().reduced (12);
         tabFx = tabInst = {};
+        sidebar = {};
+        if (mode == Mode::palette && r.getWidth() >= 680) { sidebar = r.removeFromLeft (160); r.removeFromLeft (12); }
         if (mode == Mode::palette)
         {
             auto tabs = r.removeFromTop (30).withWidth (jmin (r.getWidth(), 320));
@@ -281,7 +304,7 @@ public:
         }
         auto top = r.removeFromTop (22);
         manage.setBounds (top.removeFromRight (120).reduced (0, 1));
-        if (mode == Mode::palette) { top.removeFromRight (6); sortB.setBounds (top.removeFromRight (104).reduced (0, 1)); }
+        sortB.setVisible (false);   // (design/quickfx_layout.png) one order: pinned, recent, by type
         sectionLabel = top;
         r.removeFromTop (6);
 
@@ -301,6 +324,9 @@ public:
     void mouseDown (const MouseEvent& e) override
     {
         if (tabFx.contains (e.getPosition()))   { setTab (false); return; }
+        if (! sidebar.isEmpty() && sidebar.contains (e.getPosition()))
+            for (int i = 0; i < grid.secs.size(); ++i)
+                if (sideRow (i).contains (e.getPosition())) { viewport.setViewPosition (0, grid.secs[i].y); repaint(); return; }
         if (tabInst.contains (e.getPosition())) { setTab (true); return; }
         if (mode == Mode::slot && header.contains (e.getPosition()))
             for (int i = 0; i < 4; ++i)
@@ -344,20 +370,20 @@ public:
             list.scrollToEnsureRowIsOnscreen (list.getSelectedRow());
             return true;
         }
-        int d = k.isKeyCode (KeyPress::downKey) ? grid.columns : k.isKeyCode (KeyPress::upKey) ? -grid.columns : 0;
-        if (d == 0 && (! fromSearch || navActive))
-            d = k.isKeyCode (KeyPress::rightKey) ? 1 : k.isKeyCode (KeyPress::leftKey) ? -1 : 0;
-        if (d == 0) return false;
-        if (! navActive && d > 0) d = 0;                       // first Down just enters the results
-        if (navActive && d < 0 && grid.highlight + d < 0 && fromSearch && d == -grid.columns)
+        const int dy = k.isKeyCode (KeyPress::downKey) ? 1 : k.isKeyCode (KeyPress::upKey) ? -1 : 0;
+        int dx = 0;
+        if (dy == 0 && (! fromSearch || navActive)) dx = k.isKeyCode (KeyPress::rightKey) ? 1 : k.isKeyCode (KeyPress::leftKey) ? -1 : 0;
+        if (dy == 0 && dx == 0) return false;
+        if (! navActive && (dy > 0 || dx > 0)) { navActive = true; grid.highlight = 0; grid.repaint(); return true; }   // first Down enters the results
+        if (navActive && dy < 0 && fromSearch && grid.neighbour (grid.highlight, 0, -1) == grid.highlight)
         { navActive = false; grid.repaint(); return true; }    // Up from the top row: back to typing
         navActive = true;
-        grid.highlight = jlimit (0, last, grid.highlight + d);
+        grid.highlight = jlimit (0, last, grid.neighbour (grid.highlight, dx, dy));
         if (isPositiveAndBelow (grid.highlight, grid.rects.size()))
         {
             auto r = grid.rects[grid.highlight];
             auto vy = viewport.getViewPositionY(), vh = viewport.getViewHeight();
-            if (r.getY() < vy) viewport.setViewPosition (0, r.getY());
+            if (r.getY() - 24 < vy) viewport.setViewPosition (0, jmax (0, r.getY() - 24));
             else if (r.getBottom() > vy + vh) viewport.setViewPosition (0, r.getBottom() - vh);
         }
         grid.repaint();
@@ -475,22 +501,33 @@ public:
 
 private:
     //==============================================================================
-    // Button grid (palette mode)
+    // Button grid (palette mode, design/quickfx_layout.png): sections - pinned, recent, then every plug-in by its type
+    // (A-Z inside) - flowing side by side when they are short; each tile a picture of the plug-in's own window
     struct ButtonGrid : public Component
     {
         QuickFXPalette* owner = nullptr;
         int columns = 4, highlight = 0;
-        static constexpr int bh = 54, gap = 6;
+        static constexpr int tw = 128, th = 104, gap = 7, headH = 22, secGapX = 18, secGapY = 12, thumbH = 66;
+        struct Sec { String title; Colour col; int first = 0, count = 0, x = 0, y = 0, cols = 1; };
+        Array<Sec> secs;
         Array<Rectangle<int>> rects;
 
         void layoutButtons (int width)
         {
-            columns = jmax (2, width / 140);
-            auto bw = (width - gap * (columns - 1)) / columns;
+            columns = jmax (1, (width + gap) / (tw + gap));
             rects.clear();
-            for (int i = 0; i < owner->shown.size(); ++i)
-                rects.add ({ (i % columns) * (bw + gap), (i / columns) * (bh + gap), bw, bh });
-            setSize (width, jmax (60, ((owner->shown.size() + columns - 1) / columns) * (bh + gap)));
+            int x = 0, y = 0, rowH = 0;
+            for (auto& sc : secs)
+            {
+                const int c = jmax (1, jmin (sc.count, columns)), rowsN = (sc.count + c - 1) / c;
+                const int bw = c * tw + (c - 1) * gap, bh = headH + rowsN * (th + gap) - gap;
+                if (x > 0 && x + bw > width) { x = 0; y += rowH + secGapY; rowH = 0; }
+                sc.x = x; sc.y = y; sc.cols = c;
+                for (int i = 0; i < sc.count; ++i)
+                    rects.add ({ x + (i % c) * (tw + gap), y + headH + (i / c) * (th + gap), tw, th });
+                x += bw + secGapX; rowH = jmax (rowH, bh);
+            }
+            setSize (width, jmax (60, y + rowH + 8));
             repaint();
         }
 
@@ -498,38 +535,61 @@ private:
         {
             auto& c = P();
             auto favs = owner->favourites();
+            const auto rec = owner->recent();
+            for (auto& sc : secs)
+            {
+                auto hr = Rectangle<int> (sc.x, sc.y, sc.cols * (tw + gap), headH - 6);
+                g.setColour (sc.col); g.fillRoundedRectangle (Rectangle<float> ((float) hr.getX() + 1, hr.getCentreY() - 4.0f, 8, 8), 2.0f);
+                g.setColour (c.text2); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+                g.drawText (sc.title.toUpperCase() + "  " + String (sc.count), hr.withTrimmedLeft (15), Justification::centredLeft, true);
+            }
+            const auto vis = getLocalBounds().toFloat();   // (the viewport clips; images load only when drawn)
+            ignoreUnused (vis);
             for (int i = 0; i < rects.size() && i < owner->shown.size(); ++i)
             {
+                if (! g.clipRegionIntersects (rects[i])) continue;
                 auto& ch = owner->shown.getReference (i);
                 auto r = rects[i].toFloat();
                 bool hi = rects[i].contains (getMouseXYRelative()) && isMouseOver();
-                bool sel = i == highlight;
+                bool sel = i == highlight && owner->navActive;
                 auto base = colourFor (ch.category);
                 g.setColour (hi ? c.bg3.brighter (0.1f) : c.bg3);
                 g.fillRoundedRectangle (r, 8.0f);
-                g.setColour (base);
-                g.fillRoundedRectangle (r.withWidth (4.0f).reduced (0.0f, 8.0f), 2.0f);
-                if (sel || hi) { g.setColour (c.accent); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, sel ? 1.6f : 1.0f); }
-                auto tr = rects[i].reduced (12, 7);
-                g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
-                g.drawText (ch.name, tr.removeFromTop (20), Justification::centredLeft, true);
-                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (10.0f)));
-                g.drawText (ch.category + String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + ch.maker, tr, Justification::centredLeft, true);
-                if (favs.contains (ch.id))
+                // the picture (or the first letter in the type's colour)
+                auto tr = r.reduced (5.0f).withHeight ((float) thumbH);
+                const auto img = PluginThumbs::get (ch.id);
                 {
-                    g.setColour (c.yellow); g.setFont (FontOptions (UI::fs (11.0f)));
-                    g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x98\x85")), rects[i].reduced (8, 6), Justification::topRight);
+                    Graphics::ScopedSaveState ss (g);
+                    Path clip; clip.addRoundedRectangle (tr, 5.0f); g.reduceClipRegion (clip);
+                    if (img.isValid())
+                    {
+                        const float sx = tr.getWidth() / img.getWidth(), sy = tr.getHeight() / img.getHeight(), k = jmax (sx, sy);
+                        const float w = img.getWidth() * k, h = img.getHeight() * k;
+                        g.drawImage (img, Rectangle<float> (tr.getCentreX() - w / 2, tr.getY(), w, h), RectanglePlacement::stretchToFit);
+                    }
+                    else
+                    {
+                        ColourGradient gg (base.withAlpha (0.45f).overlaidWith (c.bg1.withAlpha (0.0f)), tr.getX(), tr.getY(), c.bg1, tr.getRight(), tr.getBottom(), false);
+                        g.setGradientFill (gg); g.fillRect (tr);
+                        g.setColour (base.interpolatedWith (Colours::white, 0.35f)); g.setFont (FontOptions (UI::fs (24.0f), Font::bold));
+                        g.drawText (ch.name.substring (0, 1), tr, Justification::centred);
+                    }
                 }
-                else if (owner->search.getText().isEmpty())   // (302) recently used, not pinned
-                {
-                    g.setColour (c.text3); g.setFont (FontOptions (UI::fs (11.0f)));
-                    g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x86\xba")), rects[i].reduced (8, 6), Justification::topRight);
-                }
+                g.setColour (base); g.fillRect (r.withTop (r.getBottom() - 2.0f).reduced (6.0f, 0.0f));
+                if (sel || hi) { g.setColour (c.accent); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, sel ? 1.8f : 1.0f); }
+                auto txt = rects[i].reduced (6, 0).withTop (rects[i].getY() + thumbH + 9);
+                g.setColour (c.text); g.setFont (FontOptions (UI::fs (11.5f), Font::bold));
+                g.drawText (ch.name, txt.removeFromTop (15), Justification::centredLeft, true);
+                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.5f)));
+                g.drawText (ch.maker, txt.removeFromTop (13), Justification::centredLeft, true);
+                auto mark = rects[i].reduced (9, 8).withHeight (14);
+                if (favs.contains (ch.id)) { g.setColour (c.yellow); g.setFont (FontOptions (UI::fs (12.0f))); g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x98\x85")), mark, Justification::topRight); }
+                else if (rec.contains (ch.id)) { g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.0f))); g.drawText (String (juce::CharPointer_UTF8 ("\xe2\x86\xba")), mark, Justification::topRight); }
             }
             if (owner->shown.isEmpty())
             {
                 g.setColour (c.text3); g.setFont (FontOptions (UI::fs (12.0f)));
-                g.drawText (owner->search.getText().isEmpty() ? String (juce::CharPointer_UTF8 ("Search above, then \xe2\x8c\x98-click a result to pin it here")) : String ("No plugins found"), getLocalBounds(), Justification::centred);
+                g.drawText (owner->search.getText().isEmpty() ? String ("No plug-ins yet - Plugin manager... scans for them") : String ("No plugins found"), getLocalBounds(), Justification::centred);
             }
         }
 
@@ -537,6 +597,22 @@ private:
         {
             auto t = trackColours();
             return t[(int) (cat.hashCode() & 0x7fffffff) % t.size()];
+        }
+
+        // the tile nearest in a direction (arrows): up / down to the nearest row, left / right along the order
+        int neighbour (int from, int dx, int dy) const
+        {
+            if (! isPositiveAndBelow (from, rects.size())) return 0;
+            if (dy == 0) return jlimit (0, rects.size() - 1, from + dx);
+            const auto c0 = rects[from].getCentre(); int best = from; double bd = 1e18;
+            for (int i = 0; i < rects.size(); ++i)
+            {
+                const auto ci = rects[i].getCentre(); const int vy = (ci.y - c0.y) * dy;
+                if (vy <= 0) continue;
+                const double d = vy * 4.0 + std::abs (ci.x - c0.x);
+                if (d < bd) { bd = d; best = i; }
+            }
+            return best;
         }
 
         void mouseMove (const MouseEvent&) override { repaint(); }
@@ -564,7 +640,8 @@ private:
     TextEditor search;
     Label hint;
     ListBox list;
-    Viewport viewport;
+    struct VP : public Viewport { std::function<void()> onMove; void visibleAreaChanged (const Rectangle<int>&) override { if (onMove) onMove(); } };
+    VP viewport;
     ButtonGrid grid;
     UI::FlatButton manage { String (juce::CharPointer_UTF8 ("Plugin manager\xe2\x80\xa6")) };
     UI::FlatButton sortB { "Sort" };
@@ -593,7 +670,8 @@ private:
         for (auto* b : chips) b->setToggleState (b->getButtonText() == group, dontSendNotification);
     }
     ResizableCornerComponent corner { this, &constrainer };
-    Rectangle<int> sectionLabel, header, footer;
+    Rectangle<int> sectionLabel, header, footer, sidebar;   // sidebar: the sections, a click jumps to one (palette, wide windows)
+    Rectangle<int> sideRow (int i) const { return { sidebar.getX() + 4, sidebar.getY() + 24 + i * 26, sidebar.getWidth() - 8, 24 }; }
     int sortColumn = Settings::get().getIntValue ("slotSortColumn", 0);
     bool sortAscending = Settings::get().getBoolValue ("slotSortAsc", true);
 
@@ -666,45 +744,43 @@ private:
         auto words = StringArray::fromTokens (q, " ", {});
         words.removeEmptyStrings();
 
-        auto inGroup = [this] (const PluginChoice& c) { return group == "Quick FX" || group == "All" || c.category == group; };
-        if (mode == Mode::palette && group != "Quick FX")
+        if (mode == Mode::palette)
         {
-            for (auto& c : all)
-                if (allowed (c) && inGroup (c) && (words.isEmpty() || matches (c, words))) shown.add (c);
-            std::sort (shown.begin(), shown.end(), [] (auto& a, auto& b) { return a.name.compareNatural (b.name) < 0; });
-            grid.highlight = 0; navActive = false;
-            grid.layoutButtons (jmax (100, viewport.getWidth() - 10));
-        }
-        else if (mode == Mode::palette)
-        {
-            // only your Quick FX (pinned plugins); the search filters them; the plugin manager / slot search has the rest
-            for (auto& id : favourites())
-                if (auto c = findChoice (id))
-                    if (allowed (*c) && (words.isEmpty() || matches (*c, words))) shown.add (*c);
-            const int pinnedCount = shown.size();
-            // the rows hold only what you pinned (Cmd+click or right-click > Pin); a search also finds every other
-            // plugin / instrument (after the pinned ones)
-            if (words.size() > 0)
-                for (auto& c : all)
-                    if (allowed (c) && matches (c, words) && ! favourites().contains (c.id)) shown.add (c);
-            auto sortMode = Settings::get().getIntValue ("quickFxSort", 0);
-            if (sortMode == 0)
+            // (design/quickfx_layout.png) pinned first (in your order), the last used, then every plug-in by its type,
+            // A-Z inside each; a search shows one list of results (the pinned matches first)
+            grid.secs.clear();
+            auto addSec = [this] (const String& title, Colour col, const Array<PluginChoice>& items)
             {
-                // by type in a studio order (EQ, dynamics, colour, space, modulation...), then by name
-                const StringArray order { "EQ", "Compressor", "Dynamics", "De-esser", "Saturation", "Distortion", "Reverb", "Delay",
-                                          "Modulation", "Pitch", "Vocal", "Stereo", "Mastering", "Metering", "Utility", "Other" };
-                auto rank = [&order] (const PluginChoice& c) { auto i = order.indexOf (c.category); return i < 0 ? 100 : i; };
-                std::stable_sort (shown.begin(), shown.end(), [&rank] (auto& a, auto& b)
-                    { return rank (a) != rank (b) ? rank (a) < rank (b) : a.name.compareNatural (b.name) < 0; });
+                if (items.isEmpty()) return;
+                ButtonGrid::Sec sc; sc.title = title; sc.col = col; sc.first = shown.size(); sc.count = items.size();
+                grid.secs.add (sc); shown.addArray (items);
+            };
+            auto byName = [] (Array<PluginChoice>& a) { std::sort (a.begin(), a.end(), [] (auto& x, auto& y) { return x.name.compareNatural (y.name) < 0; }); };
+            const auto favs = favourites();
+            if (words.size() > 0)
+            {
+                Array<PluginChoice> pinnedHits, rest;
+                for (auto& id : favs) if (auto c = findChoice (id)) if (allowed (*c) && matches (*c, words)) pinnedHits.add (*c);
+                for (auto& c : all) if (allowed (c) && matches (c, words) && ! favs.contains (c.id)) rest.add (c);
+                byName (rest); pinnedHits.addArray (rest);
+                addSec ("Results", P().accent, pinnedHits);
             }
-            else if (sortMode == 1)
-                std::sort (shown.begin(), shown.end(), [] (auto& a, auto& b) { return a.name.compareNatural (b.name) < 0; });
-            // the recently used ones that are not pinned come after the pinned ones (with no search)
-            ignoreUnused (pinnedCount);
-            if (words.isEmpty())
-                for (auto& id : recent())
-                    if (! favourites().contains (id))
-                        if (auto c = findChoice (id)) if (allowed (*c)) shown.add (*c);
+            else
+            {
+                Array<PluginChoice> pinned, rec;
+                for (auto& id : favs) if (auto c = findChoice (id)) if (allowed (*c)) pinned.add (*c);
+                addSec (String (juce::CharPointer_UTF8 ("\xe2\x98\x85 Pinned")), P().yellow, pinned);
+                for (auto& id : recent()) if (! favs.contains (id)) if (auto c = findChoice (id)) if (allowed (*c)) rec.add (*c);
+                addSec (String (juce::CharPointer_UTF8 ("\xe2\x86\xba Recent")), P().text3, rec);
+                // the types in a studio order, then any others A-Z
+                StringArray order { "EQ", "Compressor", "Dynamics", "Limiter", "De-esser", "Saturation", "Distortion", "Reverb", "Delay",
+                                    "Modulation", "Pitch", "Vocal", "Stereo", "Mastering", "Metering", "Utility" };
+                std::map<String, Array<PluginChoice>> byType;
+                for (auto& c : all) if (allowed (c)) byType[c.category.isEmpty() ? String ("Other") : c.category].add (c);
+                StringArray extra; for (auto& kv : byType) if (! order.contains (kv.first) && kv.first != "Other") extra.add (kv.first);
+                extra.sortNatural(); order.addArray (extra); order.add ("Other");
+                for (auto& t : order) if (auto it = byType.find (t); it != byType.end()) { byName (it->second); addSec (t, ButtonGrid::colourFor (t), it->second); }
+            }
             grid.highlight = 0; navActive = false;
             grid.layoutButtons (jmax (100, viewport.getWidth() - 10));
         }
@@ -771,6 +847,8 @@ private:
         m.addSeparator();
         const String where = instruments ? "Quick Instrument" : "Quick FX";
         m.addItem (favourites().contains (ch.id) ? "Unpin from " + where : "Pin to " + where, [this, ch] { togglePinned (ch); });
+        m.addItem (PluginThumbs::has (ch.id) ? "Retake the picture (the next time its window is open)" : "The picture is taken the first time its window is open",
+                   PluginThumbs::has (ch.id), false, [this, ch] { PluginThumbs::forget (ch.id); grid.repaint(); });
         if (ch.xmlType == te::ExternalPlugin::xmlTypeName)
         {
             PopupMenu gm;

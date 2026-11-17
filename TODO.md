@@ -859,3 +859,4 @@
 - 2026-11-17 22:31 user: Quick FX plug-in tiles smaller -> mockup design/quickfx_small.png (A now / B compact 36 px / C smallest 26 px), waiting for the choice.
 - 2026-11-17 22:32 user: 'pluginlar oynasi rasmini demoqchiman' - each Quick FX tile shows a small picture of the plug-in's own window -> mockup design/quickfx_thumbs.png (taken on the Mac when the window is first open; first letter until then), waiting for OK.
 - 2026-11-17 22:35 user: 'DAAA' (thumbnails OK) + 'mukammal joylashishi kerak, tezda topiladi' -> mockup design/quickfx_layout.png (Pinned, Recent, then by type A-Z, short types side by side, type list on the left jumps). Waiting for OK, then code.
+- 2026-11-17 22:38 Quick FX layout + plug-in window pictures coded (0.1.51). Check on the Mac: pictures of Metal/OpenGL plug-ins.

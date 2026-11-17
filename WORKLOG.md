@@ -2040,3 +2040,10 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   0.1.50: the WHERE folder button opens a menu - Project folder (<project>/Renders, beside the project file; disabled until
   the project is saved), the last chosen folder, Choose another folder...; the choice is remembered (render.intoProject).
   Also: TUNE trace note names only where they fit. Syntax check OK. 0.1.49 server build: MVSONG ALL PASSED.
+- 2026-11-17 22:38 user "ma'qul" (design/quickfx_layout.png) -> 0.1.51 Quick FX: pinned (your order), recent, then every
+  plug-in by its type A-Z, short types side by side; a type list on the left (wide windows) jumps to its section and shows
+  where you are; arrows move to the nearest tile up / down / along; each tile shows a picture of the plug-in's own window
+  (PluginThumbs.h: taken 2.5 s after its window first opens - on the Mac from the window server, CGWindowListCreateImage looked
+  up at run time, else the view drawing itself; 360 px PNGs in app data/PluginThumbs; a blank one is not kept; right-click:
+  Retake the picture); the first letter in the type colour until then. Window default 1000 x 680 (new size key).
+  Syntax check OK (Main.cpp; MacKeys.mm is Mac-only - checked by the Mac build).

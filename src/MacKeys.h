@@ -25,7 +25,12 @@ void maxStartSpaceWatcher (std::function<void (double)> onPress, std::function<v
 // (2026-11-13) a key press handed straight to the plugin's own view under the mouse (a plug-in docked in our window,
 // e.g. Melodyne's ARA panel: its F1..F7 tools), not to our shortcuts; false when no plug-in view is under the mouse
 bool maxSendKeyToPluginViewUnderMouse (void* nsEvent);
+// (2026-11-17, Quick FX pictures) a picture of a rectangle of one of our own windows (the one nativeView is in; x y w h in
+// screen points, top-left origin), written as PNG; false when it can't be taken. The window server's own image, so plug-in
+// views drawn with Metal / OpenGL come out too
+bool maxSnapshotWindowRect (void* nativeView, int x, int y, int w, int h, const char* pngPath);
 #else
+inline bool maxSnapshotWindowRect (void*, int, int, int, int, const char*) { return false; }
 inline bool maxSendKeyToPluginViewUnderMouse (void*) { return false; }
 inline void maxStartSpaceWatcher (std::function<void (double)>, std::function<void (const char*)>) {}
 inline void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)>) {}

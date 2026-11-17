@@ -1,6 +1,7 @@
 #pragma once
 #include "Common.h"
 #include "PerfLog.h"
+#include "PluginThumbs.h"
 
 //==============================================================================
 // Generic editor for Tracktion built-in plugins (they have no GUI of their own)
@@ -1053,6 +1054,15 @@ public:
         w->setVisible (true);
         w->toFront (true);
         w->nudgeLater();
+        // Quick FX's picture of this plug-in, the first time its window is open (after its GUI had time to draw)
+        String thumbId = "builtin:" + plugin.getPluginType();
+        if (auto ext = dynamic_cast<te::ExternalPlugin*> (&plugin)) thumbId = ext->desc.createIdentifierString();
+        if (! PluginThumbs::has (thumbId))
+            Timer::callAfterDelay (2500, [sp = SafePointer<PluginWindow> (w.get()), thumbId]
+            {
+                if (sp != nullptr && sp->isShowing())
+                    if (auto* c = sp->getContentComponent()) PluginThumbs::capture (*c, thumbId);
+            });
         return w;
     }
 

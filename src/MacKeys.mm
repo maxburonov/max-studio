@@ -4,6 +4,7 @@
 #include <thread>
 #include <memory>
 #include <string>
+#include <dlfcn.h>
 
 static std::function<bool (const MacKeyEvent&)> gKeyHandler;
 
@@ -120,4 +121,32 @@ void maxSetTitleBar (void* nativeView, unsigned int argb, bool darkAppearance)
     w.backgroundColor = [NSColor colorWithSRGBRed: ((argb >> 16) & 255) / 255.0 green: ((argb >> 8) & 255) / 255.0
                                               blue: (argb & 255) / 255.0 alpha: 1.0];
     w.appearance = [NSAppearance appearanceNamed: darkAppearance ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+}
+
+// CGWindowListCreateImage is looked up at run time: newer SDKs mark it obsolete (ScreenCaptureKit replaces it), but it
+// still pictures the app's own windows; if it is gone, the view draws itself into a bitmap instead (blank for Metal views)
+bool maxSnapshotWindowRect (void* nativeView, int x, int y, int w, int h, const char* pngPath)
+{
+    NSView* view = (NSView*) nativeView;
+    NSWindow* win = view != nil ? [view window] : nil;
+    if (win == nil || w <= 0 || h <= 0 || pngPath == nullptr) return false;
+    using Fn = CGImageRef (*) (CGRect, uint32_t, uint32_t, uint32_t);
+    static Fn fn = (Fn) dlsym (RTLD_DEFAULT, "CGWindowListCreateImage");
+    NSBitmapImageRep* rep = nil;
+    if (fn != nullptr)
+    {
+        // kCGWindowListOptionIncludingWindow = 1 << 3, kCGWindowImageBoundsIgnoreFraming = 1 << 0
+        CGImageRef img = fn (CGRectMake (x, y, w, h), 1u << 3, (uint32_t) [win windowNumber], 1u << 0);
+        if (img != nullptr) { rep = [[NSBitmapImageRep alloc] initWithCGImage: img]; CGImageRelease (img); }
+    }
+    if (rep == nil)
+    {
+        NSView* content = [win contentView];
+        if (content == nil) return false;
+        rep = [content bitmapImageRepForCachingDisplayInRect: [content bounds]];
+        if (rep == nil) return false;
+        [content cacheDisplayInRect: [content bounds] toBitmapImageRep: rep];
+    }
+    NSData* png = [rep representationUsingType: NSBitmapImageFileTypePNG properties: @{}];
+    return png != nil && [png writeToFile: [NSString stringWithUTF8String: pngPath] atomically: YES];
 }
