@@ -2013,3 +2013,6 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   DOUBLER (two LFO-modulated delays, side only, high-passed at 250 Hz; 20 % = -33 dB like the reference's doubler), spread,
   mono below; the plug-in outputs stereo; stereo-field analyzer (L/R points) + shine curve over the spectrum; AIR card dots.
   Test: the doubler leaves the mono sum untouched (< -100 dB), side -28..-40 dB at 20 %. 0.1.42. T9 waits (the Mac is not linked).
+- 2026-11-17 21:33 user "mac miniga yubor": T9 synced to 0.1.45 (26 files changed since c115742 / 0.1.40; T9 copies matched our
+  base or our own later commit 086bcfd - nothing of the user's overwritten; written with tar --overwrite, md5 check 26/26 OK;
+  the transfer tar + md5 list kept in .transfer). Main.cpp syntax check passed (c++ -fsyntax-only, server).
