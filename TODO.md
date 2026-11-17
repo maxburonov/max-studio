@@ -854,3 +854,4 @@
   nodes 1-5 draggable, LOW CUT / MUD / BODY / PRESENCE / AIR), DYNAMICS (FET / OPTO / PARALLEL, AMOUNT / MIX, THRESHOLD / RATIO /
   ATTACK / RELEASE / MAKEUP), TAME (WIDE / SPLIT / delta LISTEN, SMOOTH / DE-ESS, SENSITIVITY / FOCUS / RANGE / SPEED / HARSH),
   on / off switches on the cards, bottom bar (settings menu, Analysis, Listen again, Intensity, Input / Output / Mix).
+- 2026-11-17 22:09 user "tune qismini ham yasa" -> 0.1.49 TUNE module (WORKLOG). To check by ear on the Mac.

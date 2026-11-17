@@ -13,6 +13,7 @@
 #include "maxdsp/VoiceTame.h"
 #include "maxdsp/VoiceColor.h"
 #include "maxdsp/VoiceSpace.h"
+#include "maxdsp/VoiceTune.h"
 #include <string>
 #include <limits>
 #include <algorithm>
@@ -127,7 +128,7 @@ namespace maxdsp
         bool isLearning() const { return learning; }
         void setDynamics (const CompModel::Params& p) { custom = p; useCustom = true; setIntensity (intensity); }
         void process (float* const* ch, int numChannels, int numSamples);
-        int latency() const { return tameMode == TameMode::spectral ? spec.latency() : 0; }
+        int latency() const { return (tameMode == TameMode::spectral ? spec.latency() : 0) + (tuneOn ? tune.latency() : 0); }
         std::atomic<float> grDb { 0.0f };
         float deessDb() const { return des.reductionDb(); }   // the de-esser's reduction now (display)
         float mudDb() const { return mud.reductionDb(); }      // the mud band's cut now (display)
@@ -146,6 +147,12 @@ namespace maxdsp
         void setColorOn (bool on) { colorOn = on; }
         // ---- the module pages' knobs (design/324_mod_*.png). NaN = automatic (follows Intensity / what was learnt) ----
         void setTameOn (bool on) { tameOn = on; }
+        // TUNE (design/324_mod_tune.png, VoiceTune): first in the chain; its latency counts only while it is on
+        void setTune (bool on, unsigned scaleMask, double speedMs, double humanizePct, double amountPct, bool vibrato, bool formant)
+        { tuneOn = on; tune.setScale (scaleMask); tune.setSpeed (speedMs); tune.setHumanize (humanizePct); tune.setAmount (amountPct);
+          tune.setVibrato (vibrato); tune.setFormant (formant); }
+        bool tuneIsOn() const { return tuneOn; }
+        const VoiceTune& tuneStage() const { return tune; }
         void setAirOn (bool on)  { airOn = on; }
         // TAME: smooth (resonances, %), de-ess (%), sensitivity (%: how little a resonance must stand out before it is
         // cut; 75 % = 1.5 dB), range (the deepest cut, dB), speed (0 fast 40 ms, 1 medium 80 ms, 2 slow 200 ms release),
@@ -203,7 +210,7 @@ namespace maxdsp
         VoiceSpace space; VoiceSpace::Note spNote = VoiceSpace::Note::eighthDotted; VoiceSpace::Room spRoom = VoiceSpace::Room::hall;
         bool spSync = true, spaceOn = true; double spFb = 28, spEcho = std::numeric_limits<double>::quiet_NaN(), spDecay = 1.8, spPre = 24,
                spRev = std::numeric_limits<double>::quiet_NaN(), spEchoNow = -22, spRevNow = -26;
-        bool tameOn = true, airOn = true, delta = false;
+        bool tameOn = true, airOn = true, delta = false, tuneOn = false; VoiceTune tune;
         double tSmooth = std::numeric_limits<double>::quiet_NaN(), tDeess = std::numeric_limits<double>::quiet_NaN(), tSens = 75, tRange = 12,
                tHarsh = 0, tFocus = 4500; int tSpeed = 1; bool tWide = false;
         int dStyle = 1; double dAmount = std::numeric_limits<double>::quiet_NaN(), dMix = 100, dThr = std::numeric_limits<double>::quiet_NaN(),

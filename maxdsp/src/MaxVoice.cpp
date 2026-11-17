@@ -265,7 +265,7 @@ namespace maxdsp
     void MaxVoice::prepare (double sampleRate, int maxBlock)
     {
         sr = sampleRate;
-        comp.prepare (sr); match.prepare (sr); eq.prepare (sr); tone.prepare (sr); res.prepare (sr); spec.prepare (sr); mud.prepare (sr); des.prepare (sr); color.prepare (sr); space.prepare (sr);
+        comp.prepare (sr); match.prepare (sr); eq.prepare (sr); tone.prepare (sr); res.prepare (sr); spec.prepare (sr); mud.prepare (sr); des.prepare (sr); color.prepare (sr); space.prepare (sr); tune.prepare (sr);
         mono.assign ((size_t) std::max (maxBlock, 1), 0.0f);
         dbuf.assign ((size_t) (0.08 * sr) + 4, 0.0f); dpos = 0; designSide();
         for (int c = 0; c < 2; ++c) { dlyBuf[c].assign ((size_t) (spec.latency() + std::max (maxBlock, 1) + 8), 0.0f); pre[c].assign ((size_t) std::max (maxBlock, 1), 0.0f); }
@@ -278,7 +278,7 @@ namespace maxdsp
 
     void MaxVoice::reset()
     {
-        comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); mud.reset(); des.reset(); color.reset(); space.reset(); pkEnv = pkGr = 0;
+        comp.reset(); match.reset(); eq.reset(); tone.reset(); res.reset(); spec.reset(); mud.reset(); des.reset(); color.reset(); space.reset(); tune.reset(); pkEnv = pkGr = 0;
         std::fill (dbuf.begin(), dbuf.end(), 0.0f); dpos = 0;
         for (int c = 0; c < 2; ++c) sideHp.z1[c] = sideHp.z2[c] = dblHp.z1[c] = dblHp.z2[c] = 0;
         for (int c = 0; c < 2; ++c) air.z1[c] = air.z2[c] = bodyB.z1[c] = bodyB.z2[c] = presB.z1[c] = presB.z2[c] = 0;
@@ -427,6 +427,7 @@ namespace maxdsp
             for (int i = 0; i < n; ++i) mono[(size_t) i] = guser * (nc > 1 ? 0.5f * (ch[0][i] + ch[1][i]) : ch[0][i]);
             match.learnFeed (mono.data(), n);
         }
+        if (tuneOn) tune.process (ch, nc, n);                                 // TUNE first: the voice as sung
         for (int c = 0; c < nc; ++c) for (int i = 0; i < n; ++i) ch[c][i] *= gin;
         if (toneOn)
         {
@@ -440,7 +441,7 @@ namespace maxdsp
         if (tameMode == TameMode::spectral) { spec.setAmount (tameOn ? tameAmt : 0.0); spec.process (ch, nc, n); }   // runs either way: the same latency
         if (dl)   // delta listen: what Tame takes away (the voice before it, delayed by Tame's latency, minus after it)
         {
-            const int L = (int) dlyBuf[0].size(), lat = latency();
+            const int L = (int) dlyBuf[0].size(), lat = tameMode == TameMode::spectral ? spec.latency() : 0;
             for (int i = 0; i < n; ++i)
             {
                 for (int c = 0; c < nc; ++c)

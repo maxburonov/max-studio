@@ -82,6 +82,45 @@ public:
     void resetKey (const char* key, const String& undo) { if (! state.hasProperty (key)) return; edit.getUndoManager().beginNewTransaction (undo); state.removeProperty (key, getUndoManager()); applyState(); }
     // ---- the module pages (design/324_mod_tone / _dyn / _tame.png) and the cards' on / off ----
     void applyStateNow() { applyState(); }
+    // ---- TUNE (design/324_mod_tune.png) ----
+    // the key: chosen (tuneKey 0..11, tuneMinor) or AUTO KEY (the learnt "Key" if the song was learnt, else what the plug-in
+    // has heard so far); clicking notes makes a scale of its own (tuneMask)
+    bool tuneAuto() const { return flag ("tuneAuto", true); }
+    static bool parseKey (const String& k, int& root, bool& minor)
+    {
+        static const char* names[] { "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+        for (int i = 0; i < 12; ++i) if (k.startsWith (String (names[i]) + " ")) { root = i; minor = k.endsWith ("minor"); return true; }
+        return false;
+    }
+    void tuneKey (int& root, bool& minor, bool& known) const
+    {
+        known = true;
+        if (! tuneAuto()) { root = (int) num ("tuneKey", 9); minor = flag ("tuneMinor", true); return; }
+        if (parseKey (heard ("Key"), root, minor)) return;
+        const auto pc = mv.tuneStage().heardClasses(); std::array<double, 12> d {}; double sum = 0;
+        for (int i = 0; i < 12; ++i) { d[(size_t) i] = pc[(size_t) i]; sum += pc[(size_t) i]; }
+        if (sum > 3.0 && parseKey (MaxVoiceHeard::keyOf (d), root, minor)) return;
+        root = 0; minor = false; known = false;   // not known yet: every note (chromatic)
+    }
+    unsigned tuneMask() const
+    {
+        if (! tuneAuto() && state.hasProperty ("tuneMask")) return (unsigned) (int) state["tuneMask"] & 0xfffu;
+        int r; bool mi, known; tuneKey (r, mi, known);
+        return known ? maxdsp::VoiceTune::keyMask (r, mi) : 0xfffu;
+    }
+    String tuneKeyName() const
+    {
+        static const char* names[] { "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+        if (! tuneAuto() && state.hasProperty ("tuneMask")) return "Custom";
+        int r; bool mi, known; tuneKey (r, mi, known);
+        return known ? String (names[r]) + (mi ? " Minor" : " Major") : String ("Chromatic");
+    }
+    const maxdsp::VoiceTune& tuneNow() const { return mv.tuneStage(); }
+    void refreshTune()   // message thread: the key may follow what was heard
+    {
+        mv.setTune (flag ("tuneOn", false), tuneMask(), num ("tuneSpeed", 20), num ("tuneHum", 30), num ("tuneAmt", 100), flag ("tuneVib", true), flag ("tuneForm", true));
+        if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; triggerAsyncUpdate(); }
+    }
     double toneCurveNow (double hz) const { return mv.toneCurveDb (hz); }
     double opt (const char* k) const { return state.hasProperty (k) ? (double) state[k] : std::numeric_limits<double>::quiet_NaN(); }
     double num (const char* k, double def) const { return (double) state.getProperty (k, def); }
@@ -155,7 +194,8 @@ public:
                                                     "echoNote", "echoSync", "echoFb", "echoDb", "room", "decay", "preDelay", "reverbDb", "duck", "echoLo", "echoHi",
                                                     "tameOn", "airOn", "spaceOn", "tSmooth", "tDeess", "tSens", "tRange", "tSpeed", "tHarsh", "tFocus", "tWide",
                                                     "dStyle", "dAmount", "dMix", "dThr", "dRatio", "dAtk", "dRel", "dMakeup",
-                                                    "uLowCut", "uMud", "uBody", "uPres", "uSmooth", "mix" }; return k; }
+                                                    "uLowCut", "uMud", "uBody", "uPres", "uSmooth", "mix",
+                                                    "tuneOn", "tuneAuto", "tuneKey", "tuneMinor", "tuneMask", "tuneSpeed", "tuneHum", "tuneAmt", "tuneVib", "tuneForm" }; return k; }
     int abSlot() const { return (int) state.getProperty ("abSlot", 0); }
     void switchAB (int slot)
     {
@@ -406,6 +446,7 @@ private:
     {
         mv.setInputDb (inDb()); mv.setOutputDb (outDb()); mv.setToneOn (toneOn()); mv.setDynamicsOn (dynOn());
         mv.setTameOn (flag ("tameOn")); mv.setAirOn (flag ("airOn")); mv.setSpaceOn (flag ("spaceOn"));
+        mv.setTune (flag ("tuneOn", false), tuneMask(), num ("tuneSpeed", 20), num ("tuneHum", 30), num ("tuneAmt", 100), flag ("tuneVib", true), flag ("tuneForm", true));
         mv.setTameUser (opt ("tSmooth"), opt ("tDeess"), num ("tSens", 75), num ("tRange", 12), (int) num ("tSpeed", 1), num ("tHarsh", 0),
                         num ("tFocus", 4500), flag ("tWide", false), flag ("tDelta", false));
         mv.setDynUser ((int) num ("dStyle", 1), opt ("dAmount"), opt ("dMix"), opt ("dThr"), opt ("dRatio"), opt ("dAtk"), opt ("dRel"), num ("dMakeup", 0));
@@ -484,7 +525,7 @@ public:
 
     enum Mod { tune, tone, dyn, color, tame, air, space, numMods };
     static const char* modName (int m) { static const char* n[] { "TUNE", "TONE", "DYNAMICS", "COLOR", "TAME", "AIR", "SPACE" }; return n[m]; }
-    static bool built (int m) { return m != tune; }
+    static bool built (int) { return true; }
 
     // ---- geometry ----
     Rectangle<float> cardR (int m) const { const float x0 = 74, w = (getWidth() - 148 - 6 * 16) / 7.0f; return { x0 + m * (w + 16), 58, w, 132 }; }
@@ -506,7 +547,7 @@ public:
     // the cards' on / off switch (top right)
     Rectangle<float> toggleR (int m) const { const auto r = cardR (m); return { r.getRight() - 32, r.getY() + 10, 22, 12 }; }
     static const char* onKey (int m)
-    { switch (m) { case 1: return "toneOn"; case 2: return "dynOn"; case 3: return "colorOn"; case 4: return "tameOn"; case 5: return "airOn"; case 6: return "spaceOn"; default: return nullptr; } }
+    { switch (m) { case 0: return "tuneOn"; case 1: return "toneOn"; case 2: return "dynOn"; case 3: return "colorOn"; case 4: return "tameOn"; case 5: return "airOn"; case 6: return "spaceOn"; default: return nullptr; } }
     Rectangle<float> bypassR() const   { return { (float) getWidth() - 116, 14, 90, 28 }; }
     // (design/324_max_voice.png, in the 324_mod look) A | B and Learn whole song, left of ON / BYPASS
     Rectangle<float> songR() const     { return { (float) getWidth() - 116 - 12 - 170, 14, 170, 28 }; }
@@ -558,6 +599,10 @@ public:
     {
         const auto sh = plugin.shownNow();
         auto pct = [] (double v) { return String (roundToInt (v)) + " %"; };
+        if (selected == tune)
+            return { { "SPEED", "tuneSpeed", 0, 200, 20, 1, false, nullptr, [] (double v) { return String (roundToInt (v)) + " ms"; } },
+                     { "HUMANIZE", "tuneHum", 0, 100, 30, 1, false, nullptr, pct },
+                     { "AMOUNT", "tuneAmt", 0, 100, 100, 1, false, nullptr, pct } };
         if (selected == tone)
             return { { "LOW CUT", "uLowCut", 20, 400, 100, 1, true, [sh] { return sh.lowCut; }, hzText },
                      { "MUD", "uMud", -12, 0, -8, 0.1, false, [sh] { return sh.mud; }, [] (double v) { return sgnDb (v); } },
@@ -785,6 +830,159 @@ public:
         }
     }
     Point<float> dragPos0;
+    // ---- TUNE page (design/324_mod_tune.png) ----
+    static const char* pcName (int pc) { static const char* n[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }; return n[(pc % 12 + 12) % 12]; }
+    float wheelAngle (int pc) const { return MathConstants<float>::twoPi * (pc / 12.0f); }   // C at the top, clockwise
+    int wheelNoteAt (Point<float> p) const
+    {
+        const auto w = tuneWheelR(); const auto c = w.getCentre().translated (0, -14); const float R = jmin (w.getWidth(), w.getHeight() - 40) * 0.5f - 6;
+        const float d = p.getDistanceFrom (c); if (d < R * 0.36f || d > R) return -1;
+        float a = std::atan2 (p.x - c.x, c.y - p.y); if (a < 0) a += MathConstants<float>::twoPi;
+        return ((int) std::floor (a / MathConstants<float>::twoPi * 12.0f + 0.5f)) % 12;
+    }
+    void tunePage (Graphics& g)
+    {
+        const unsigned mask = plugin.tuneMask(); const auto& tn = plugin.tuneNow();
+        const float sung = tn.sungNow(), cor = tn.correctedNow();
+        int root = 0; bool minor = false, known = false; plugin.tuneKey (root, minor, known);
+        const bool custom = ! plugin.tuneAuto() && plugin.state.hasProperty ("tuneMask");
+        // chips
+        pill (g, tuneChipR (0), plugin.tuneKeyName().toUpperCase() + " " + String::fromUTF8 ("\xe2\x96\xbe"), true);
+        pill (g, tuneChipR (1), "AUTO KEY", plugin.tuneAuto());
+        pill (g, tuneChipR (2), "VIBRATO", plugin.flag ("tuneVib", true));
+        pill (g, tuneChipR (3), "FORMANT", plugin.flag ("tuneForm", true));
+        // the wheel: 12 notes, the scale's on (the root brightest), the note sung now marked on the ring
+        const auto w = tuneWheelR(); const auto c = w.getCentre().translated (0, -14); const float R = jmin (w.getWidth(), w.getHeight() - 40) * 0.5f - 6, r0 = R * 0.36f;
+        for (int pc = 0; pc < 12; ++pc)
+        {
+            const float a0 = wheelAngle (pc) - MathConstants<float>::pi / 12 + 0.02f, a1 = wheelAngle (pc) + MathConstants<float>::pi / 12 - 0.02f;
+            Path seg; seg.addPieSegment (Rectangle<float> (R * 2, R * 2).withCentre (c), a0, a1, r0 / R);
+            const bool on = (mask >> pc) & 1u, isRoot = known && ! custom && pc == root;
+            if (isRoot) g.setColour (Colours::white);
+            else if (on) { ColourGradient sg (Colour (0xff6f8dff), c.x, c.y, Colour (0xff2a5bff), c.x + std::sin (wheelAngle (pc)) * R, c.y - std::cos (wheelAngle (pc)) * R, false); g.setGradientFill (sg); }
+            else g.setColour (Colour (0xff12204f));
+            g.fillPath (seg);
+            const auto lp = c.translated (std::sin (wheelAngle (pc)) * R * 0.72f, -std::cos (wheelAngle (pc)) * R * 0.72f);
+            g.setColour (isRoot ? Colour (0xff0b1f7a) : on ? Colours::white : Colour (0xff5d6ea8)); g.setFont (FontOptions (18.0f, Font::bold));
+            g.drawText (pcName (pc), Rectangle<float> (40, 26).withCentre (lp), Justification::centred);
+        }
+        g.setColour (Colours::white.withAlpha (0.5f)); g.drawEllipse (Rectangle<float> (R * 2 + 18, R * 2 + 18).withCentre (c), 1.5f);
+        if (sung > 0)
+        {
+            const float a = MathConstants<float>::twoPi * (std::fmod (sung, 12.0f) / 12.0f);
+            g.setColour (pink); g.fillEllipse (Rectangle<float> (14, 14).withCentre (c.translated (std::sin (a) * (R + 9), -std::cos (a) * (R + 9))));
+            if (cor > 0) { const float b = MathConstants<float>::twoPi * (std::fmod (cor, 12.0f) / 12.0f);
+                           g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (10, 10).withCentre (c.translated (std::sin (b) * (R + 9), -std::cos (b) * (R + 9)))); }
+        }
+        { ColourGradient cg (Colour (0xff4d78ff), c.x, c.y - r0, Colour (0xff1636c9), c.x, c.y + r0, false); g.setGradientFill (cg); g.fillEllipse (Rectangle<float> (r0 * 2 - 10, r0 * 2 - 10).withCentre (c)); }
+        g.setColour (Colours::white); g.setFont (FontOptions (16.0f)); g.drawText (plugin.tuneKeyName(), Rectangle<float> (r0 * 2, 22).withCentre (c.translated (0, -14)), Justification::centred);
+        g.setFont (FontOptions (26.0f)); g.drawText (String (roundToInt (plugin.num ("tuneAmt", 100))) + " %", Rectangle<float> (r0 * 2, 32).withCentre (c.translated (0, 14)), Justification::centred);
+        g.setColour (Colour (0xffc9d5ff)); g.setFont (MaxHW::font (9.5f, true, 0.24f));
+        g.drawText (plugin.flag ("tuneOn", false) ? "CLICK A NOTE TO TURN IT ON / OFF" : "TUNE IS OFF - TURN IT ON ON ITS CARD", Rectangle<float> (w.getX(), w.getBottom() - 22, w.getWidth(), 18), Justification::centred);
+        // the keyboard: two octaves around the voice (C3 - B4 until it sings)
+        const auto kr = tuneKeysR();
+        g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (kr, 14);
+        const int base = sung > 0 ? 12 * ((int) std::floor (sung / 12.0f) - (std::fmod (sung, 12.0f) < 6 ? 1 : 0)) : 48;
+        const int corNow = cor > 0 ? (int) std::lround (cor) : -1;
+        static const int whites[7] { 0, 2, 4, 5, 7, 9, 11 }, blacks[5] { 1, 3, 6, 8, 10 }; static const float bx[5] { 1, 2, 4, 5, 6 };
+        const auto kk = kr.reduced (8); const float ww = kk.getWidth() / 14.0f;
+        for (int o = 0; o < 2; ++o) for (int i = 0; i < 7; ++i)
+        {
+            const int pc = whites[i], note = base + 12 * o + pc; const bool on = (mask >> pc) & 1u;
+            const auto kb = Rectangle<float> (kk.getX() + (o * 7 + i) * ww + 1.5f, kk.getY(), ww - 3, kk.getHeight());
+            g.setColour (note == corNow ? blueHi : on ? Colours::white : Colour (0xff3a4266)); g.fillRoundedRectangle (kb, 5);
+            if (on) { g.setColour (note == corNow ? Colours::white : blue); g.fillEllipse (Rectangle<float> (6, 6).withCentre ({ kb.getCentreX(), kb.getBottom() - 30 })); }
+            g.setColour (note == corNow ? Colours::white : on ? Colour (0xff0b1f7a) : Colour (0xff7f8fc4)); g.setFont (FontOptions (12.0f, Font::bold));
+            g.drawText (pcName (pc), kb.withTrimmedTop (kb.getHeight() - 22), Justification::centred);
+        }
+        for (int o = 0; o < 2; ++o) for (int i = 0; i < 5; ++i)
+        {
+            const int pc = blacks[i], note = base + 12 * o + pc; const bool on = (mask >> pc) & 1u;
+            const auto kb = Rectangle<float> (kk.getX() + (o * 7 + bx[i]) * ww - ww * 0.32f, kk.getY(), ww * 0.64f, kk.getHeight() * 0.6f);
+            g.setColour (note == corNow ? blueHi : on ? Colour (0xff2a5bff) : Colour (0xff0d1020)); g.fillRoundedRectangle (kb, 4);
+            g.setColour (Colours::white.withAlpha (on ? 0.95f : 0.4f)); g.setFont (FontOptions (10.0f, Font::bold));
+            g.drawText (pcName (pc), kb.withTrimmedTop (kb.getHeight() - 20), Justification::centred);
+        }
+        // the trace: what was sung (pink) and what comes out (white), the last ~2 s
+        const auto tr = tuneTraceR();
+        g.setColour (Colour (0x40000000)); g.fillRoundedRectangle (tr, 14);
+        const int hp = tn.histPos(), N = maxdsp::VoiceTune::kHist;
+        float lo = 1e9f, hi = -1e9f;
+        for (int i = 0; i < N; ++i) { const float v = tn.histSung (hp + i); if (v > 0) { lo = jmin (lo, v); hi = jmax (hi, v); } }
+        if (hi < lo) { lo = 55; hi = 67; }
+        const float mid = std::round ((lo + hi) / 2), span = jmax (7.0f, (hi - lo) / 2 + 2);
+        const auto pr = tr.reduced (14, 20);
+        auto yOf = [&] (float m) { return pr.getCentreY() - (m - mid) / span * pr.getHeight() / 2; };
+        g.setFont (FontOptions (10.0f));
+        for (int k = (int) (mid - span); k <= (int) (mid + span); ++k)
+            if ((mask >> ((k % 12 + 12) % 12)) & 1u)
+            { const float y = yOf ((float) k); if (y < pr.getY() || y > pr.getBottom()) continue;
+              g.setColour (Colours::white.withAlpha (0.07f)); g.fillRect (pr.getX(), y, pr.getWidth() - 30, 1.0f);
+              g.setColour (Colour (0x99a0b4f0)); g.drawText (String (pcName (k)) + String (k / 12 - 1), Rectangle<float> (pr.getRight() - 28, y - 7, 28, 14), Justification::centredRight); }
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            Path p; bool pen = false;
+            for (int i = 0; i < N; ++i)
+            {
+                const float v = pass == 0 ? tn.histSung (hp + i) : tn.histCorr (hp + i);
+                if (v <= 0) { pen = false; continue; }
+                const float x = pr.getX() + (pr.getWidth() - 30) * i / (N - 1), y = jlimit (pr.getY(), pr.getBottom(), yOf (v));
+                if (! pen) { p.startNewSubPath (x, y); pen = true; } else p.lineTo (x, y);
+            }
+            g.setColour (pass == 0 ? pink : Colours::white); g.strokePath (p, PathStrokeType (pass == 0 ? 1.4f : 2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+        g.setFont (MaxHW::font (9.0f, true, 0.12f)); g.setColour (pink); g.drawText ("SUNG", Rectangle<float> (tr.getX() + 14, tr.getY() + 6, 50, 14), Justification::centredLeft);
+        g.setColour (Colours::white); g.drawText ("CORRECTED", Rectangle<float> (tr.getX() + 62, tr.getY() + 6, 90, 14), Justification::centredLeft);
+        // the knobs
+        const auto row = rowSpecs();
+        for (size_t i = 0; i < row.size(); ++i) knobCard (g, (int) i, row[i].label, row[i].text (specValue (row[i])), spec01 (row[i]));
+    }
+    void tuneMouseDown (Point<float> p)
+    {
+        if (tuneChipR (0).contains (p)) { tuneKeyMenu(); return; }
+        if (tuneChipR (1).contains (p))
+        {
+            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Auto key");
+            const bool a = ! plugin.tuneAuto();
+            if (a) plugin.state.removeProperty ("tuneMask", plugin.getUndoManager());
+            plugin.set ("tuneAuto", a, {}); repaint(); return;
+        }
+        if (tuneChipR (2).contains (p)) { plugin.set ("tuneVib", ! plugin.flag ("tuneVib", true), "Max Voice Vibrato"); repaint(); return; }
+        if (tuneChipR (3).contains (p)) { plugin.set ("tuneForm", ! plugin.flag ("tuneForm", true), "Max Voice Formant"); repaint(); return; }
+        if (const int pc = wheelNoteAt (p); pc >= 0)
+        {
+            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Scale");
+            const unsigned m = plugin.tuneMask() ^ (1u << pc);
+            plugin.state.setProperty ("tuneAuto", false, plugin.getUndoManager());
+            plugin.set ("tuneMask", (int) (m == 0 ? (1u << pc) : m), {}); repaint(); return;
+        }
+        const auto row = rowSpecs();
+        for (size_t i = 0; i < row.size(); ++i) if (rowKnob ((int) i).contains (p))
+        { dragKind = 300 + (int) i; dragSpecs = row; dragStart = specValue (row[i]); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Tune"); return; }
+    }
+    void tuneKeyMenu()
+    {
+        static const char* names[] { "C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+        PopupMenu m, ma, mi;
+        auto pick = [this] (int r, bool minor)
+        {
+            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Key");
+            plugin.state.removeProperty ("tuneMask", plugin.getUndoManager());
+            plugin.state.setProperty ("tuneAuto", false, plugin.getUndoManager());
+            plugin.state.setProperty ("tuneMinor", minor, plugin.getUndoManager());
+            plugin.set ("tuneKey", r, {}); repaint();
+        };
+        for (int r = 0; r < 12; ++r) { ma.addItem (String (names[r]) + " Major", [pick, r] { pick (r, false); }); mi.addItem (String (names[r]) + " Minor", [pick, r] { pick (r, true); }); }
+        m.addSubMenu ("Major", ma); m.addSubMenu ("Minor", mi);
+        m.addItem ("Chromatic (every note)", [this]
+        {
+            plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Key");
+            plugin.state.setProperty ("tuneAuto", false, plugin.getUndoManager());
+            plugin.set ("tuneMask", 0xfff, {}); repaint();
+        });
+        m.addItem ("Auto key (from what is sung)", true, plugin.tuneAuto(), [this] { plugin.state.removeProperty ("tuneMask", nullptr); plugin.set ("tuneAuto", true, "Max Voice Auto key"); repaint(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (tuneChipR (0).toNearestInt())));
+    }
     void mouseMove (const MouseEvent& e) override { mousePos = e.position; }
     void mouseDown (const MouseEvent& e) override
     {
@@ -851,6 +1049,7 @@ public:
             return;
         }
         if (selected == tame) for (int i = 0; i < 3; ++i) if (tameModeR (i).contains (p)) { plugin.set ("tameMode", i, "Max Voice Tame mode"); repaint(); return; }
+        if (selected == tune) { tuneMouseDown (p); return; }
         if (selected == tone || selected == dyn || selected == tame) pageMouseDown (p);
     }
     void mouseDrag (const MouseEvent& e) override
@@ -892,7 +1091,7 @@ public:
         if (inputR().contains (p))  { plugin.set ("inDb", 0.0, "Max Voice Input"); return; }
         if (outputR().contains (p)) { plugin.set ("outDb", 0.0, "Max Voice Output"); return; }
         if (mixR().contains (p))    { plugin.set ("mix", 100.0, "Max Voice Mix"); return; }
-        if (selected == tone || selected == dyn || selected == tame) { pageDoubleClick (p); return; }
+        if (selected == tone || selected == dyn || selected == tame || selected == tune) { pageDoubleClick (p); return; }
         if (selected == space)
         {
             if (echoFilterR().expanded (6, 8).contains (p)) { plugin.resetKey ("echoLo", "Max Voice Echo filter"); plugin.resetKey ("echoHi", "Max Voice Echo filter"); return; }
@@ -967,7 +1166,7 @@ private:
         grHist[grPos] = grShow; grPos = (grPos + 1) % 240;
         ease (matchEase, (float) plugin.matchShown(), 10.0f); ease (intensityEase, (float) plugin.intensity(), 10.0f);
         readDots();
-        if (++tempoTick % 30 == 0) plugin.syncTempo();   // the echo follows the song's tempo
+        if (++tempoTick % 30 == 0) { plugin.syncTempo(); plugin.refreshTune(); }   // the echo follows the tempo; auto key follows what was heard
         if (demo) for (int k = 0; k < 6; ++k) { auto& d = dots[(size_t) dotPos]; dotPos = (dotPos + 1) % kDots; demoRng = demoRng * 1664525u + 1013904223u; const float r1 = (demoRng >> 8) / 16777216.0f - 0.5f; demoRng = demoRng * 1664525u + 1013904223u; const float r2 = (demoRng >> 8) / 16777216.0f; d.x = 0.35f * r1 * r2; d.y = 0.25f + 0.6f * r2; d.a = 0.9f; }
         // analyser frames from the plug-in's output
         float tmp[4096]; int got; bool scope = false;
@@ -1104,6 +1303,34 @@ private:
             }
             static const char* mn[] { "TUBE", "TAPE", "CONSOLE" };
             footer (g, r, String (roundToInt (plugin.colorDriveShown())) + " %", mn[plugin.colorMode()], on);
+        }
+        if (m == tune)
+        {
+            // one octave; the scale's notes light, the note sung now in the accent
+            const unsigned mask = plugin.tuneMask(); const float sung = plugin.tuneNow().sungNow();
+            const int now = sung > 0 ? ((int) std::lround (sung) % 12 + 12) % 12 : -1;
+            static const int whites[7] { 0, 2, 4, 5, 7, 9, 11 }, blacks[5] { 1, 3, 6, 8, 10 }; static const float bx[5] { 1, 2, 4, 5, 6 };
+            const float ww = viz.getWidth() / 7.0f;
+            for (int i = 0; i < 7; ++i)
+            {
+                const int pc = whites[i]; const bool in = (mask >> pc) & 1u;
+                g.setColour (pc == now ? blueHi : in ? a.withAlpha (0.9f) : a.withAlpha (0.25f));
+                g.fillRoundedRectangle (Rectangle<float> (viz.getX() + i * ww + 1, viz.getY(), ww - 2, viz.getHeight()), 3);
+            }
+            for (int i = 0; i < 5; ++i)
+            {
+                const int pc = blacks[i]; const bool in = (mask >> pc) & 1u;
+                g.setColour (pc == now ? blueHi : in ? Colour (0xff3a4fae) : Colour (0xff10131c));
+                g.fillRoundedRectangle (Rectangle<float> (viz.getX() + bx[i] * ww - ww * 0.32f, viz.getY(), ww * 0.64f, viz.getHeight() * 0.6f), 2);
+            }
+            String v = "-";
+            if (sung > 0)
+            {
+                static const char* nn[] { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+                const int k = (int) std::lround (sung); const int c = (int) std::lround ((sung - k) * 100);
+                v = String (nn[(k % 12 + 12) % 12]) + String (k / 12 - 1) + " " + (c >= 0 ? "+" : String::fromUTF8 ("\xe2\x88\x92")) + String (std::abs (c)) + String::fromUTF8 ("\xc2\xa2");
+            }
+            footer (g, r, v, plugin.tuneKeyName().toUpperCase(), on);
         }
         if (m == space)
         {
@@ -1409,7 +1636,17 @@ private:
         g.setColour (on ? Colour (0xffc3d0ff) : dimTxt); g.setFont (MaxHW::font (8.0f, true, 0.16f)); g.drawText (label, Rectangle<float> (r.getX() + 12, r.getBottom() - 40, r.getWidth() - 24, 12), Justification::centredLeft);
         g.setColour (Colours::white); g.setFont (FontOptions (16.0f)); g.drawText (value, Rectangle<float> (r.getX() + 12, r.getBottom() - 28, r.getWidth() - 24, 20), Justification::centredLeft);
     }
-    Rectangle<float> rowKnob (int k) const { return rowR (k, selected == air ? 4 : 5); }
+    Rectangle<float> rowKnob (int k) const
+    {
+        if (selected == tune) { const auto r = tuneRightR(); const float w = (r.getWidth() - 24) / 3; return { r.getX() + k * (w + 12), detailR().getBottom() - 112, w, 92 }; }
+        return rowR (k, selected == air ? 4 : 5);
+    }
+    // TUNE's own layout: the scale wheel on the left; the keyboard, the pitch trace and three knobs on the right
+    Rectangle<float> tuneWheelR() const { const auto d = detailR(); return { d.getX() + 24, d.getY() + 54, 400, d.getHeight() - 74 }; }
+    Rectangle<float> tuneRightR() const { const auto d = detailR(); return { d.getX() + 444, d.getY() + 54, d.getWidth() - 468, d.getHeight() - 74 }; }
+    Rectangle<float> tuneKeysR() const  { const auto r = tuneRightR(); return r.withHeight (150); }
+    Rectangle<float> tuneTraceR() const { const auto r = tuneRightR(); return { r.getX(), r.getY() + 162, r.getWidth(), detailR().getBottom() - 124 - (r.getY() + 162) }; }
+    Rectangle<float> tuneChipR (int i) const { const auto d = detailR(); const float w[4] { 128, 112, 100, 104 }; float x = d.getRight() - 24; for (int k = 3; k >= i; --k) x -= w[k] + 8; return { x + 8, d.getY() + 12, w[i], 30 }; }
     Rectangle<float> colorModeR (int i) const { auto d = detailR(); return { d.getRight() - 24 - (3 - i) * 116.0f + 8, d.getY() + 12, 108, 30 }; }
     Rectangle<float> echoFilterR() const { const auto v = vizR(); const auto l = v.withWidth (v.getWidth() * 0.62f); return { l.getX() + 24, l.getBottom() - 44, l.getWidth() - 48, 26 }; }
     float filterX (double hz) const { const auto r = echoFilterR(); return r.getX() + r.getWidth() * (float) (std::log (hz / 20.0) / std::log (1000.0)); }
@@ -1460,6 +1697,7 @@ private:
         { ColourGradient glow (Colour (0x4c4068ff), d.getX() + d.getWidth() * 0.25f, d.getY() + d.getHeight() * 0.6f, Colour (0x004068ff), d.getX() + d.getWidth() * 0.25f + 520, d.getY() + d.getHeight() * 0.6f, true); g.setGradientFill (glow); g.fillRoundedRectangle (d, 22); }
         g.setColour (Colours::white.withAlpha (0.1f)); g.drawRoundedRectangle (d, 22, 1.0f);
         g.setColour (Colours::white); g.setFont (MaxHW::font (11.0f, true, 0.28f)); g.drawText (modName (selected), Rectangle<float> (d.getX() + 24, d.getY() + 16, 200, 22), Justification::centredLeft);
+        if (selected == tune) { tunePage (g); return; }
         if (! built (selected))
         {
             g.setColour (Colour (0xffc9d5ff)); g.setFont (FontOptions (15.0f));

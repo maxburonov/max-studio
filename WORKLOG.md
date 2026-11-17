@@ -2027,3 +2027,12 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   re-measured with the vocals (they are not on this server now); (3) the echo filter: low / high cut (default 250 Hz - 6 kHz)
   on the input and every repeat, a band strip with two handles on the SPACE page. Test: 1 kHz 0.0, 80 Hz -19.8, 15 kHz -25.0 dB.
   maxdsp 108 cases pass; Main.cpp syntax OK. 0.1.47 (server build): MVSONG ALL PASSED.
+- 2026-11-17 22:09 user "tune qismini ham yasa" -> 0.1.49 TUNE (design/324_mod_tune.png): VoiceTune - YIN pitch (quarter rate,
+  30 ms window, 5.3 ms hop, 70-1000 Hz), the nearest scale note with hysteresis, the slow centre pulled to it with Speed, the
+  movement around it kept by Humanize (all of it with Vibrato), Amount; TD-PSOLA shifting on fractional pitch marks (formants
+  kept; Formant off resamples the grains), unvoiced passes; latency 36 ms only while TUNE is on (off by default, as the
+  reference after listening). Tests: +30 cents at 110 / 220 / 440 Hz -> 0.0 cents; C major, C#4+10 -> D4 -0.1 cents; vibrato
+  40 cents kept, centre 0.4 cents; energy off the harmonics after a 45-cent shift -53.4 dB (formant kept) / -53.6 (moved);
+  Amount 0 = the input delayed. Page: scale wheel (click notes), key menu (major / minor / chromatic), AUTO KEY (the learnt key,
+  else what was heard), VIBRATO, FORMANT, two-octave keyboard, SUNG / CORRECTED trace, SPEED / HUMANIZE / AMOUNT; the card shows
+  the scale on one octave and the note sung now with cents.
