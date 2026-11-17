@@ -2050,3 +2050,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-17 22:42 user: "default yangi proyektda ham master -3 bilan turibdi". Cause: the engine's Edit::Options default
   (defaultMasterVolumedB = -3) applies whenever a project has no master volume yet (a new project, an imported one).
   0.1.52: then the master is set to 0 dB (new project, makeEdit, load); saved projects keep their own master level.
+- 2026-11-17 22:50 user 'Yig'' -> built 0.1.52 on the Mac (Finder > Build Max Studio.command, Finder access granted): compiled in ~1 min (incremental), self-test failed=0, Max Studio 0.1.52.zip, installed in /Applications and opened. Server builds stopped (user: not needed).
