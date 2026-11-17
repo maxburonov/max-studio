@@ -109,7 +109,7 @@ TEST_CASE ("Max Voice stage 3: what a take teaches it, and every voice comes out
         std::vector<float> L (x), R (x);
         for (size_t s = 0; s < L.size(); s += 512) { float* ch[2] = { L.data() + s, R.data() + s }; mv.process (ch, 2, (int) std::min<size_t> (512, L.size() - s)); }
         INFO ("input scale " << lv);
-        CHECK (voicelearn::loudnessFirst (L.data(), (int) L.size(), 48000.0, 1e9) == Catch::Approx (-18.0).margin (0.6));
+        CHECK (voicelearn::loudnessFirst (L.data(), (int) L.size(), 48000.0, 1e9) == Catch::Approx (MaxVoice::kOutLufs).margin (0.6));
         // the learnt values keep through the project text
         const auto back = MaxVoice::Learnt::fromText (l.toText());
         REQUIRE (back.valid);

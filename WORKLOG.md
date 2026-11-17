@@ -2020,3 +2020,10 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   left channel of a 2-channel buffer (the right is empty); AIR's mid / side stage then kept it on the left. Fix (0.1.46): when
   the input is mono (Tracktion asks for 1 input channel) or the right channel is exactly silent while the left is not, the
   left is copied to the right before the chain. Syntax check OK; T9 synced (md5 OK).
+- 2026-11-17 21:55 user: "Instinct'da ovoz kuchliroq, yorqinroq, yuqori o'rta chastotalar toza" + "bizda de-esser yaxshi, delaylarda
+  filter yo'q, kerak". 0.1.48: (1) the voice out at -16 LUFS (was -18; the reference's loud voices end at -12 .. -15,
+  baseline.json: median -17.0, max -11.9); (2) the measured match target made brighter by what our chain left under the
+  reference on 19 voices (better.md "The top, by band": 2-4.5k +1.6, 4.5-8k +1.3, 8-12k +2.9, 12-16k +6.4 dB) - to be
+  re-measured with the vocals (they are not on this server now); (3) the echo filter: low / high cut (default 250 Hz - 6 kHz)
+  on the input and every repeat, a band strip with two handles on the SPACE page. Test: 1 kHz 0.0, 80 Hz -19.8, 15 kHz -25.0 dB.
+  maxdsp 108 cases pass; Main.cpp syntax OK. 0.1.47 (server build): MVSONG ALL PASSED.

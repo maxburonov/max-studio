@@ -5,7 +5,7 @@
 // better with the voice: the reverb and echo are high-passed (no low-mid build-up under the voice), damped on top,
 // and ducked while the voice sings (they come up in its gaps).
 //   Echo: ping-pong delay (1/4, 1/8 dotted, 1/8 of the tempo, or the same times at 120 BPM with sync off), feedback with
-//     a band-limited loop (300 Hz - 5 kHz, each repeat a little darker).
+//     a band-limited loop (the echo filter, default 250 Hz - 6 kHz: each repeat thinner and darker).
 //   Reverb: an 8-line feedback delay network (Householder mixing, per-line damping, slow modulation on three lines),
 //     pre-delay; the size picks the room: room / plate / hall / lush (line lengths, damping, modulation). Decay is RT60.
 //   Duck: the wet signals come down while the dry voice is loud (up to 12 dB at 100 %, released over 150 ms).
@@ -28,6 +28,11 @@ namespace maxdsp
         void setEcho (Note n, bool sync, double feedbackPct, double levelDb) { note = n; synced = sync; fb = feedbackPct; echoDb = levelDb; }
         void setReverb (Room r, double decaySec, double preDelayMs, double levelDb);
         void setDuck (double pct)           { duck = pct; }
+        // the echo's filter (user 2026-11-17): what goes into the echo and every repeat is band-passed between these
+        // (12 dB / oct each side), so the repeats get thinner and darker with each pass
+        void setEchoFilter (double lowHz, double highHz);
+        double echoLow() const { return echoLo; }
+        double echoHigh() const { return echoHi; }
         double echoSeconds() const;
         // process stereo (or mono) in place: out = in + echo + reverb
         void process (float* const* ch, int numChannels, int numSamples);
@@ -48,7 +53,8 @@ namespace maxdsp
         Note note = Note::eighthDotted; bool synced = true; Room room = Room::hall;
         // echo
         std::vector<float> eL, eR; int ePos = 0; double eTime = 0;   // eTime: the delay now (samples, glides)
-        Bq eHp[2], eLp[2], eInHp;
+        Bq eHp[2], eLp[2], eInHp, eInLp; double echoLo = 250.0, echoHi = 6000.0;
+        void designEchoFilter();
         // reverb
         std::vector<float> pre; int prePos = 0;
         std::array<std::vector<float>, N> line; std::array<int, N> lPos {}; std::array<double, N> len {}, gain {}, damp {}, lpz {};

@@ -86,3 +86,21 @@ TEST_CASE ("VoiceSpace: the duck lowers the wet under a loud voice", "[voicespac
     std::printf ("SPACE duck 100 under a -10 dBFS tone: wet %.1f dB\n", full - off);
     CHECK (full - off < -10.0);
 }
+
+TEST_CASE ("VoiceSpace: the echo filter band-passes the echo", "[voicespace]")
+{
+    auto echoLevel = [] (double hz, double lo, double hiF)
+    {
+        VoiceSpace s; s.prepare (48000); s.setDuck (0); s.setTempo (120); s.setEchoFilter (lo, hiF);
+        s.setEcho (VoiceSpace::Note::eighth, true, 0, 0); s.setReverb (VoiceSpace::Room::hall, 1, 0, -80);
+        const int n = 48000; std::vector<float> L (n), R; for (int i = 0; i < 6000; ++i) L[(size_t) i] = (float) std::sin (2 * M_PI * hz * i / 48000.0);
+        R = L; auto x = L; float* ch[2] = { L.data(), R.data() }; s.process (ch, 2, n);
+        double e = 0; for (int i = 12000 + 600; i < 12000 + 5400; ++i) e += (double) (L[(size_t) i] - x[(size_t) i]) * (L[(size_t) i] - x[(size_t) i]);
+        return 10 * std::log10 (e / 4800 / 0.5);
+    };
+    const double mid = echoLevel (1000, 250, 6000), low = echoLevel (80, 250, 6000), high = echoLevel (15000, 250, 6000);
+    const double low2 = echoLevel (80, 40, 6000);
+    std::printf ("SPACE echo filter 250 Hz - 6 kHz: 1 kHz %.1f, 80 Hz %.1f, 15 kHz %.1f dB; low cut 40 Hz: 80 Hz %.1f dB\n", mid, low, high, low2);
+    CHECK (std::abs (mid) < 1.0);
+    CHECK (low < mid - 15.0); CHECK (high < mid - 12.0); CHECK (low2 > low + 12.0);
+}

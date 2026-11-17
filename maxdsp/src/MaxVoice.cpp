@@ -105,7 +105,19 @@ namespace maxdsp
     std::vector<float> VoiceMatchEq::targetDb() const
     {
         if (hasRef) return refDb;
-        return std::vector<float> (kTarget, kTarget + kTargetN);
+        // the measured target, brighter on top (user 2026-11-17 21:55: the reference sounds brighter, its upper mids
+        // clearer): what our chain left under the reference's renders, by band, on 19 voices (better.md "The top, by
+        // band", 0.1.41: 2-4.5k 1.6, 4.5-8k 1.3, 8-12k 2.9, 12-16k 6.4 dB) is added to the target there
+        std::vector<float> t (kTarget, kTarget + kTargetN);
+        static const double px[] = { 1500, 3000, 6000, 10000, 14000, 16000 }, py[] = { 0, 1.6, 1.3, 2.9, 6.4, 6.4 };
+        for (int i = 0; i < kTargetN; ++i)
+        {
+            const double f = gridHz (i); if (f <= px[0]) continue;
+            int k = 0; while (k < 4 && f > px[k + 1]) ++k;
+            const double a = std::log (f / px[k]) / std::log (px[k + 1] / px[k]);
+            t[(size_t) i] += (float) (py[k] + (py[k + 1] - py[k]) * std::clamp (a, 0.0, 1.0));
+        }
+        return t;
     }
 
     void VoiceMatchEq::computeBands()
@@ -492,6 +504,7 @@ namespace maxdsp
     }
 
     double MaxVoice::kEchoAutoDb = -14.0, MaxVoice::kReverbAutoDb = -12.0;   // SPACE at Intensity 50 % (tools may change them; see better.md)
+    double MaxVoice::kOutLufs = -16.0;   // the voice out (user 2026-11-17: the reference sounds stronger; its loud voices end at -12 .. -15, ours were all at -18)
     double MaxVoice::kPeakOverLoudness = 8.0;   // measured: denser than the reference (peak over loudness 10.8 vs 11.2 dB), its loudness range kept over it (2.5 vs 2.3)
 
     MaxVoice::Learnt MaxVoice::learnTake (const float* x, int n, double rate, double p10, double intensityPct,
@@ -547,7 +560,7 @@ namespace maxdsp
         t.setLearnt (l); t.setIntensity (intensityPct);
         y.assign (x, x + n); runPart (y, true, true);
         const double lo = voicelearn::loudnessFirst (y.data(), n, rate, 1e9);
-        l.outGainDb = lo > -70.0 ? std::clamp (-18.0 - lo, -24.0, 24.0) : 0.0;
+        l.outGainDb = lo > -70.0 ? std::clamp (kOutLufs - lo, -24.0, 24.0) : 0.0;
         return l;
     }
 }

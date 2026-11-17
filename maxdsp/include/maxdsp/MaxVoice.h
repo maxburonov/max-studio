@@ -94,6 +94,7 @@ namespace maxdsp
         // referenceDb: a loaded reference vocal's spectrum or empty). Runs on any thread and does not touch a playing
         // instance: the voice spectrum (VoiceMatchEq grid) comes back in voiceDbOut.
         static double kEchoAutoDb, kReverbAutoDb;   // SPACE's levels at Intensity 50 %
+        static double kOutLufs;            // the loudness every voice is brought to
         static double kPeakOverLoudness;   // the peak stage's ceiling over the voice's loudness (dB; tools may change it)
         static Learnt learnTake (const float* mono, int n, double rate, double pitchP10Hz, double intensityPct,
                                  const std::vector<float>& referenceDb, std::vector<float>& voiceDbOut);
@@ -170,6 +171,7 @@ namespace maxdsp
         { spNote = note; spSync = sync; spFb = feedbackPct; spEcho = echoDb; spRoom = room; spDecay = decaySec; spPre = preDelayMs;
           spRev = reverbDb; space.setDuck (duckPct); setIntensity (intensity); }
         void setTempo (double bpm) { space.setTempo (bpm); }
+        void setEchoFilter (double lowHz, double highHz) { space.setEchoFilter (lowHz, highHz); }
         void setSpaceOn (bool on) { spaceOn = on; }
         double echoNowDb() const { return spEchoNow; }
         double reverbNowDb() const { return spRevNow; }

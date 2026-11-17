@@ -73,6 +73,8 @@ public:
     double decaySec() const    { return (double) state.getProperty ("decay", 1.8); }
     double preDelayMs() const  { return (double) state.getProperty ("preDelay", 24.0); }
     double duckPct() const     { return (double) state.getProperty ("duck", 80.0); }
+    double echoLo() const      { return (double) state.getProperty ("echoLo", 250.0); }    // the echo's filter (user 2026-11-17)
+    double echoHi() const      { return (double) state.getProperty ("echoHi", 6000.0); }
     double echoMs() const      { return mv.spaceStage().echoSeconds() * 1000.0; }
     float echoLevelNow() const { return mv.spaceStage().echoLevelDb(); }
     float reverbLevelNow() const { return mv.spaceStage().reverbLevelDb(); }
@@ -150,7 +152,7 @@ public:
     // ---- A / B (design/324_max_voice.png): two settings to compare; the other one is kept in the state ----
     static const StringArray& abKeys() { static const StringArray k { "intensity", "match", "inDb", "outDb", "toneOn", "dynOn", "tameMode", "airDb", "airHz", "width", "doubler", "spread", "monoHz",
                                                     "colorMode", "colorOn", "colorDrive", "colorMix", "colorEO", "colorTone", "colorFocus", "colorWarmth", "colorOut",
-                                                    "echoNote", "echoSync", "echoFb", "echoDb", "room", "decay", "preDelay", "reverbDb", "duck",
+                                                    "echoNote", "echoSync", "echoFb", "echoDb", "room", "decay", "preDelay", "reverbDb", "duck", "echoLo", "echoHi",
                                                     "tameOn", "airOn", "spaceOn", "tSmooth", "tDeess", "tSens", "tRange", "tSpeed", "tHarsh", "tFocus", "tWide",
                                                     "dStyle", "dAmount", "dMix", "dThr", "dRatio", "dAtk", "dRel", "dMakeup",
                                                     "uLowCut", "uMud", "uBody", "uPres", "uSmooth", "mix" }; return k; }
@@ -424,6 +426,7 @@ private:
             auto optS = [&] (const char* k) { return state.hasProperty (k) ? (double) state[k] : nan; };
             mv.setSpace ((maxdsp::VoiceSpace::Note) echoNote(), echoSync(), echoFb(), optS ("echoDb"), (maxdsp::VoiceSpace::Room) room(),
                          decaySec(), preDelayMs(), optS ("reverbDb"), duckPct());
+            mv.setEchoFilter (echoLo(), echoHi());
             syncTempo();
         }
         if (mv.latency() != latency.load()) { latency = mv.latency(); dryPos[0] = dryPos[1] = 0; triggerAsyncUpdate(); }
@@ -832,6 +835,11 @@ public:
         {
             for (int i = 0; i < 3; ++i) if (noteR (i).contains (p)) { plugin.set ("echoNote", i, "Max Voice Echo"); repaint(); return; }
             if (syncR().contains (p)) { plugin.set ("echoSync", ! plugin.echoSync(), "Max Voice Echo"); repaint(); return; }
+            if (echoFilterR().expanded (6, 8).contains (p))
+            {
+                dragKind = std::abs (p.x - filterX (plugin.echoLo())) < std::abs (p.x - filterX (plugin.echoHi())) ? 24 : 25;
+                plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Echo filter"); return;
+            }
             for (int i = 0; i < 2; ++i) if (bigKnobR (i).contains (p))
             { dragKind = 16 + i; dragStart = i == 0 ? plugin.echoShownDb() : plugin.reverbShownDb(); plugin.edit.getUndoManager().beginNewTransaction ("Max Voice Space"); return; }
             for (int k = 0; k < 5; ++k) if (rowKnob (k).contains (p))
@@ -870,6 +878,8 @@ public:
         if (dragKind == 20) plugin.set ("preDelay", jlimit (0.0, 200.0, std::round (dragStart + d)), {});
         if (dragKind == 21) plugin.set ("room", jlimit (0, 3, (int) std::round (dragStart + d / 40.0)), {});
         if (dragKind == 22) plugin.set ("duck", jlimit (0.0, 100.0, std::round (dragStart + d * 0.5)), {});
+        if (dragKind == 24) plugin.set ("echoLo", jlimit (20.0, plugin.echoHi() / 1.5, std::round (filterHz (e.position.x))), {});
+        if (dragKind == 25) plugin.set ("echoHi", jlimit (jmax (1000.0, plugin.echoLo() * 1.5), 20000.0, std::round (filterHz (e.position.x) / 10.0) * 10.0), {});
         if (dragKind == 23) plugin.set ("mix", jlimit (0.0, 100.0, std::round (dragStart + d * 0.5)), {});
         if (dragKind >= 300) pageDrag (e, d);
         if (dragKind == 8) plugin.set ("airHz", jlimit (2000.0, 16000.0, std::round (dragStart * std::pow (2.0, d / 100.0) / 100.0) * 100.0), {});
@@ -885,6 +895,7 @@ public:
         if (selected == tone || selected == dyn || selected == tame) { pageDoubleClick (p); return; }
         if (selected == space)
         {
+            if (echoFilterR().expanded (6, 8).contains (p)) { plugin.resetKey ("echoLo", "Max Voice Echo filter"); plugin.resetKey ("echoHi", "Max Voice Echo filter"); return; }
             if (bigKnobR (0).contains (p)) plugin.resetKey ("echoDb", "Max Voice Space");      // follows Intensity again
             if (bigKnobR (1).contains (p)) plugin.resetKey ("reverbDb", "Max Voice Space");
             if (rowKnob (0).contains (p)) plugin.set ("echoFb", 28.0, "Max Voice Space");
@@ -1195,7 +1206,7 @@ private:
                     + " " + String (plugin.decaySec(), 1) + " s", right.reduced (14, 12).removeFromTop (16), Justification::centredLeft);
         g.setColour (Colours::white.withAlpha (0.35f)); g.fillRect (right.getX(), v.getY() + 14, 1.5f, v.getHeight() - 28);
         // the waveform: the voice (white) and its echoes behind it (blue, later and quieter), 4 s across
-        const auto w = left.reduced (16, 0).withTrimmedTop (40).withTrimmedBottom (18);
+        const auto w = left.reduced (16, 0).withTrimmedTop (40).withTrimmedBottom (58);
         const float mid = w.getCentreY(), half = w.getHeight() * 0.48f;
         const float perPt = 4.0f / 240.0f, T = (float) plugin.echoMs() / 1000.0f, fbk = (float) plugin.echoFb() / 100.0f * 0.95f;
         const float eg = Decibels::decibelsToGain ((float) plugin.echoShownDb());
@@ -1213,6 +1224,17 @@ private:
                 const float h = std::pow (l, 2.4f) * half * gain;
                 g.fillRect (w.getX() + i * bw, mid - h, jmax (1.0f, bw * 0.6f), 2 * h);
             }
+        }
+        // the echo's filter: the band it lets through (drag either end)
+        {
+            const auto fr = echoFilterR(); const float x0 = filterX (plugin.echoLo()), x1 = filterX (plugin.echoHi());
+            g.setColour (Colours::white.withAlpha (0.08f)); g.fillRoundedRectangle (fr.withHeight (6).withY (fr.getCentreY() - 3), 3);
+            ColourGradient bg2 (Colour (0xff3df5ff), x0, 0, Colour (0xff9a6bff), x1, 0, false); g.setGradientFill (bg2);
+            g.fillRoundedRectangle (Rectangle<float> (x0, fr.getCentreY() - 3, jmax (2.0f, x1 - x0), 6), 3);
+            for (float x : { x0, x1 }) { g.setColour (Colours::white); g.fillEllipse (Rectangle<float> (16, 16).withCentre ({ x, fr.getCentreY() })); }
+            g.setColour (Colour (0xffc9d5ff)); g.setFont (FontOptions (11.0f));
+            auto hz = [] (double f) { return f >= 1000 ? String (f / 1000.0, 1) + "k" : String (roundToInt (f)); };
+            g.drawText ("FILTER " + hz (plugin.echoLo()) + " - " + hz (plugin.echoHi()) + " Hz", Rectangle<float> (fr.getX(), fr.getY() - 16, 200, 14), Justification::centredLeft);
         }
         // the reverb: rings, brighter and wider with its level now
         const auto c = right.getCentre().translated (0, 12); const float R = jmin (right.getWidth(), right.getHeight() - 40) * 0.48f;
@@ -1389,6 +1411,9 @@ private:
     }
     Rectangle<float> rowKnob (int k) const { return rowR (k, selected == air ? 4 : 5); }
     Rectangle<float> colorModeR (int i) const { auto d = detailR(); return { d.getRight() - 24 - (3 - i) * 116.0f + 8, d.getY() + 12, 108, 30 }; }
+    Rectangle<float> echoFilterR() const { const auto v = vizR(); const auto l = v.withWidth (v.getWidth() * 0.62f); return { l.getX() + 24, l.getBottom() - 44, l.getWidth() - 48, 26 }; }
+    float filterX (double hz) const { const auto r = echoFilterR(); return r.getX() + r.getWidth() * (float) (std::log (hz / 20.0) / std::log (1000.0)); }
+    double filterHz (float x) const { const auto r = echoFilterR(); return 20.0 * std::pow (1000.0, jlimit (0.0, 1.0, (double) ((x - r.getX()) / r.getWidth()))); }
     Rectangle<float> syncR() const { auto d = detailR(); return { d.getRight() - 24 - 108.0f, d.getY() + 12, 100, 30 }; }
     Rectangle<float> noteR (int i) const { auto d = detailR(); return { d.getRight() - 24 - 108.0f - (3 - i) * 100.0f, d.getY() + 12, 92, 30 }; }
     Rectangle<float> bigKnobR (int i) const { const auto b = bigR(); const float w = b.getWidth() / 2; return Rectangle<float> (w, b.getHeight()).withPosition (b.getX() + i * w, b.getY()); }

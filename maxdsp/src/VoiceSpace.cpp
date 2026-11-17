@@ -34,10 +34,24 @@ namespace maxdsp
         eL.assign ((size_t) (2.2 * sr) + 8, 0.0f); eR.assign (eL.size(), 0.0f);
         pre.assign ((size_t) (0.26 * sr) + 8, 0.0f);
         for (auto& l : line) l.assign ((size_t) (0.16 * sr) + 16, 0.0f);
-        for (int c = 0; c < 2; ++c) { eHp[c] = hp (sr, 300.0); eLp[c] = lp (sr, 5000.0); }
-        eInHp = hp (sr, 200.0); rInHp = hp (sr, 250.0); rInLp = lp (sr, 9000.0);
+        designEchoFilter();
+        rInHp = hp (sr, 250.0); rInLp = lp (sr, 9000.0);
         designReverb();
         reset();
+    }
+
+    void VoiceSpace::setEchoFilter (double lowHz, double highHz)
+    {
+        lowHz = std::clamp (lowHz, 20.0, 5000.0); highHz = std::clamp (highHz, std::max (lowHz * 1.5, 1000.0), 20000.0);
+        if (std::abs (lowHz - echoLo) < 1e-6 && std::abs (highHz - echoHi) < 1e-6) return;
+        echoLo = lowHz; echoHi = highHz; designEchoFilter();
+    }
+    void VoiceSpace::designEchoFilter()
+    {
+        auto put = [] (Bq& d, const Bq& c) { d.b0 = c.b0; d.b1 = c.b1; d.b2 = c.b2; d.a1 = c.a1; d.a2 = c.a2; };   // the state kept
+        const Bq h = hp (sr, echoLo), l = lp (sr, std::min (echoHi, 0.45 * sr));
+        for (int c = 0; c < 2; ++c) { put (eHp[c], h); put (eLp[c], l); }
+        put (eInHp, h); put (eInLp, l);
     }
 
     void VoiceSpace::reset()
@@ -46,7 +60,7 @@ namespace maxdsp
         std::fill (pre.begin(), pre.end(), 0.0f); prePos = 0;
         for (auto& l : line) std::fill (l.begin(), l.end(), 0.0f);
         lPos.fill (0); lpz.fill (0.0); lfo = 0; env = 0; duckG = 1.0;
-        for (Bq* b : { &eHp[0], &eHp[1], &eLp[0], &eLp[1], &eInHp, &rInHp, &rInLp }) b->clear();
+        for (Bq* b : { &eHp[0], &eHp[1], &eLp[0], &eLp[1], &eInHp, &eInLp, &rInHp, &rInLp }) b->clear();
     }
 
     void VoiceSpace::setReverb (Room r, double decaySec, double preDelayMs, double levelDb)
@@ -105,7 +119,7 @@ namespace maxdsp
             // echo (ping-pong)
             eTime += (T - eTime) * 0.0005;
             const double rl = tap (eL, ePos, eTime), rr = tap (eR, ePos, eTime);
-            eL[(size_t) ePos] = (float) (eInHp.run (m) + fbG * eLp[1].run (eHp[1].run (rr)));
+            eL[(size_t) ePos] = (float) (eInLp.run (eInHp.run (m)) + fbG * eLp[1].run (eHp[1].run (rr)));
             eR[(size_t) ePos] = (float) (fbG * eLp[0].run (eHp[0].run (rl)));
             ePos = (ePos + 1) % (int) eL.size();
             // reverb
