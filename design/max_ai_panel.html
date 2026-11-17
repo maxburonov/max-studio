@@ -1,0 +1,111 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1600px;height:1000px;background:#0b0b11;font-family:Inter,-apple-system,"Helvetica Neue",Arial,sans-serif;color:#ececf2;overflow:hidden;position:relative}
+.top{height:52px;background:#101018;border-bottom:1px solid #222232;display:flex;align-items:center;padding:0 18px;gap:14px;font-size:13px;color:#9696a5}
+.top b{color:#ececf2;font-size:15px}.tp{background:#181824;border-radius:8px;padding:6px 10px}
+.arr{position:absolute;top:52px;left:0;right:0;bottom:0;filter:blur(1.5px) brightness(.55)}
+.tr{height:74px;border-bottom:1px solid #1a1a26;display:flex}
+.th{width:220px;background:#111119;border-right:1px solid #222232;padding:14px;font-size:13px}
+.lane{flex:1;position:relative}
+.clip{position:absolute;top:10px;height:54px;border-radius:6px;opacity:.85}
+/* the AI panel */
+.dock{position:absolute;left:150px;right:150px;bottom:26px;height:610px;border-radius:22px;
+ background:linear-gradient(180deg,rgba(26,22,44,.82),rgba(14,14,22,.92));backdrop-filter:blur(30px);
+ box-shadow:0 40px 120px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.06),0 0 80px rgba(124,77,255,.25);overflow:hidden}
+.dock:before{content:"";position:absolute;inset:0;border-radius:22px;padding:1.5px;background:linear-gradient(120deg,#7c4dff,#00c8ff 40%,#e0249f 80%,#7c4dff);
+ -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.glow{position:absolute;width:520px;height:520px;border-radius:50%;filter:blur(90px);opacity:.35}
+.hd{display:flex;align-items:center;gap:14px;padding:20px 26px 10px;position:relative}
+.orb{width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0,#b8a4ff 12%,#7c4dff 40%,#2a1066 75%);
+ box-shadow:0 0 24px #7c4dff,0 0 50px rgba(0,200,255,.4);position:relative}
+.orb:after{content:"";position:absolute;inset:-6px;border-radius:50%;border:1.5px solid rgba(0,200,255,.55)}
+.ttl{font-size:20px;font-weight:700;letter-spacing:.2px}.ttl span{background:linear-gradient(90deg,#b39dff,#00c8ff);-webkit-background-clip:text;color:transparent}
+.sub{font-size:12px;color:#9696a5;margin-top:2px}
+.pill{font-size:12px;padding:6px 11px;border-radius:999px;background:rgba(255,255,255,.06);color:#c9c9d6;border:1px solid rgba(255,255,255,.08)}
+.sp{flex:1}
+.body{display:flex;gap:22px;padding:6px 26px;position:relative;height:392px}
+.chat{flex:1.05;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+.me{align-self:flex-end;max-width:85%;background:linear-gradient(135deg,#5b2fe0,#7c4dff);padding:12px 16px;border-radius:16px 16px 4px 16px;font-size:14.5px;line-height:1.45;box-shadow:0 8px 24px rgba(124,77,255,.35)}
+.ai{max-width:92%;font-size:14px;line-height:1.5;color:#dcdce6}
+.steps{margin-top:10px;display:flex;flex-direction:column;gap:7px}
+.st{display:flex;align-items:center;gap:10px;font-size:13px;color:#c9c9d6;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06);padding:8px 11px;border-radius:10px}
+.ck{width:18px;height:18px;border-radius:50%;background:#00c853;display:flex;align-items:center;justify-content:center;font-size:11px;color:#04140a;font-weight:800}
+.ck.run{background:none;border:2px solid #00c8ff;border-right-color:transparent}
+.st i{margin-left:auto;font-style:normal;color:#646472;font-size:11.5px}
+.card{flex:.95;border-radius:18px;background:rgba(8,8,14,.6);border:1px solid rgba(255,255,255,.08);padding:18px;position:relative;overflow:hidden}
+.ch{display:flex;align-items:center;gap:10px}.ch .n{font-size:17px;font-weight:700}
+.tag{font-size:10.5px;font-weight:700;letter-spacing:.8px;padding:3px 7px;border-radius:6px;background:linear-gradient(90deg,#7c4dff,#e0249f)}
+.chain{display:flex;align-items:center;gap:8px;margin:18px 0 14px}
+.blk{flex:1;height:92px;border-radius:12px;padding:10px;position:relative;background:#14141e;border:1px solid #262636}
+.blk b{font-size:12px;display:block}.blk s{text-decoration:none;font-size:11px;color:#9696a5}
+.blk svg{position:absolute;left:8px;right:8px;bottom:8px}
+.ar{color:#646472;font-size:16px}
+.ks{display:flex;gap:16px;margin-top:4px}
+.k{text-align:center;font-size:11px;color:#9696a5}
+.ring{width:54px;height:54px;border-radius:50%;margin:0 auto 6px;background:conic-gradient(var(--c) 0 var(--v),#24243a var(--v) 75%,transparent 75%);transform:rotate(-135deg);display:flex;align-items:center;justify-content:center}
+.ring:after{content:"";width:42px;height:42px;border-radius:50%;background:#0e0e16}
+.kv{margin-top:-38px;margin-bottom:22px;font-size:11.5px;color:#ececf2;position:relative}
+.where{margin-top:12px;font-size:12px;color:#9696a5;display:flex;gap:8px;align-items:center}
+.bar{height:18px;flex:1;border-radius:5px;background:#16161f;position:relative;overflow:hidden}
+.bar u{position:absolute;top:0;bottom:0;background:linear-gradient(90deg,#e0249f,#7c4dff);opacity:.85;border-radius:4px}
+.btns{display:flex;gap:10px;margin-top:16px}
+.b{padding:10px 15px;border-radius:10px;font-size:13px;font-weight:600;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.08)}
+.b.p{background:linear-gradient(90deg,#7c4dff,#1f6bff);border:none;box-shadow:0 6px 20px rgba(80,90,255,.45)}
+.inp{position:absolute;left:26px;right:26px;bottom:20px;height:62px;border-radius:16px;background:rgba(6,6,12,.75);border:1px solid rgba(124,77,255,.55);
+ box-shadow:0 0 0 4px rgba(124,77,255,.12),inset 0 0 30px rgba(124,77,255,.08);display:flex;align-items:center;padding:0 12px 0 18px;gap:12px}
+.inp .t{font-size:15px;color:#ececf2}.inp .t em{color:#646472;font-style:normal}
+.cur{width:2px;height:20px;background:#00c8ff;display:inline-block;vertical-align:middle;margin-left:2px}
+.wave{display:flex;gap:3px;align-items:center;height:26px}.wave i{width:3px;border-radius:2px;background:linear-gradient(#00c8ff,#7c4dff)}
+.mic{width:40px;height:40px;border-radius:12px;background:rgba(0,200,255,.12);border:1px solid rgba(0,200,255,.4);display:flex;align-items:center;justify-content:center}
+.send{width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#7c4dff,#e0249f);display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800}
+.chips{position:absolute;left:26px;bottom:92px;display:flex;gap:8px}
+.chips span{font-size:12px;padding:6px 11px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);color:#b4b4c4}
+.note{position:absolute;right:26px;top:18px;font-size:11px;color:#646472}
+</style></head><body>
+<div class="top"><b>✦ Max Studio</b><span class="tp">▶ 0:44.8 · bar 23</span><span class="tp">123 BPM</span><span class="tp">D minor</span><span class="sp" style="flex:1"></span><span class="tp" style="color:#c9b8ff;border:1px solid #7c4dff">✦ Max AI  ⌘K</span></div>
+<div class="arr">
+ <div class="tr"><div class="th">VOX · Lead</div><div class="lane"><div class="clip" style="left:40px;width:420px;background:#7c4dff"></div><div class="clip" style="left:520px;width:560px;background:#7c4dff"></div></div></div>
+ <div class="tr"><div class="th">Drums</div><div class="lane"><div class="clip" style="left:0;width:1380px;background:#1f6bff"></div></div></div>
+ <div class="tr"><div class="th">808</div><div class="lane"><div class="clip" style="left:0;width:1380px;background:#e0249f"></div></div></div>
+ <div class="tr"><div class="th">Keys</div><div class="lane"><div class="clip" style="left:300px;width:900px;background:#00c853"></div></div></div>
+ <div class="tr"><div class="th">Pad</div><div class="lane"><div class="clip" style="left:0;width:700px;background:#00c8ff"></div></div></div>
+ <div class="tr"><div class="th">FX</div><div class="lane"></div></div><div class="tr"><div class="th">Backing</div><div class="lane"><div class="clip" style="left:600px;width:500px;background:#7c4dff"></div></div></div>
+</div>
+<div class="dock">
+ <div class="glow" style="background:#7c4dff;left:-120px;top:-200px"></div><div class="glow" style="background:#00c8ff;right:-160px;bottom:-260px;opacity:.18"></div>
+ <div class="hd"><div class="orb"></div><div><div class="ttl"><span>Max AI</span></div><div class="sub">Says it, does it — every step on Undo</div></div>
+  <div class="sp"></div><span class="pill">Project: Muzeycha · 7 tracks</span><span class="pill">Selected: VOX · Lead</span><span class="pill">✕</span></div>
+ <div class="body">
+  <div class="chat">
+   <div class="me">Make the lead vocal sound like a phone in the chorus only, with a short echo on the beat. Keep the verse as it is.</div>
+   <div class="ai">Done — a new effect <b style="color:#c9b8ff">“Phone Chorus”</b> built from our blocks, on VOX · Lead, on only in the 3 chorus parts.
+    <div class="steps">
+     <div class="st"><span class="ck">✓</span>Found the chorus parts (Song parts) <i>bars 17–24 · 41–48 · 65–72</i></div>
+     <div class="st"><span class="ck">✓</span>Built the effect: band-pass → drive → 1/8 echo <i>4 blocks</i></div>
+     <div class="st"><span class="ck">✓</span>Placed it on VOX · Lead, bypassed in the verses <i>automation</i></div>
+     <div class="st"><span class="ck run"></span>Listening: level matched to the dry vocal <i>−0.4 dB</i></div>
+    </div></div>
+  </div>
+  <div class="card">
+   <div class="ch"><span class="tag">NEW · AI</span><span class="n">Phone Chorus</span><span class="sp"></span><span class="pill">▶ A / B</span></div>
+   <div class="chain">
+    <div class="blk"><b>Band-pass</b><s>400 Hz – 3.4 kHz</s><svg height="34" width="120"><path d="M0 32 C30 32 34 6 50 6 L74 6 C88 6 92 32 120 32" stroke="#00c8ff" stroke-width="2.5" fill="none"/></svg></div><span class="ar">›</span>
+    <div class="blk"><b>Drive</b><s>small speaker</s><svg height="34" width="120"><path d="M0 30 C40 30 50 4 120 4" stroke="#e0249f" stroke-width="2.5" fill="none"/></svg></div><span class="ar">›</span>
+    <div class="blk"><b>Echo 1/8</b><s>tempo · 2 repeats</s><svg height="34" width="120"><rect x="4" y="6" width="9" height="26" rx="2" fill="#7c4dff"/><rect x="44" y="14" width="9" height="18" rx="2" fill="#7c4dff" opacity=".7"/><rect x="84" y="22" width="9" height="10" rx="2" fill="#7c4dff" opacity=".45"/></svg></div><span class="ar">›</span>
+    <div class="blk"><b>Level</b><s>matched</s><svg height="34" width="120"><rect x="0" y="14" width="88" height="8" rx="4" fill="#00c853"/></svg></div>
+   </div>
+   <div class="ks">
+    <div class="k"><div class="ring" style="--c:#00c8ff;--v:40%"></div><div class="kv">Thin</div>Tone</div>
+    <div class="k"><div class="ring" style="--c:#e0249f;--v:30%"></div><div class="kv">35%</div>Drive</div>
+    <div class="k"><div class="ring" style="--c:#7c4dff;--v:22%"></div><div class="kv">−18 dB</div>Echo</div>
+    <div class="k"><div class="ring" style="--c:#1f6bff;--v:60%"></div><div class="kv">80%</div>Mix</div>
+   </div>
+   <div class="where">Where <div class="bar"><u style="left:22%;width:11%"></u><u style="left:55%;width:11%"></u><u style="left:86%;width:11%"></u></div></div>
+   <div class="btns"><span class="b p">Keep</span><span class="b">Undo all</span><span class="b">Save as plug-in</span><span class="b">Change…</span></div><div class="where" style="margin-top:14px;font-size:11.5px;color:#646472">Our tested blocks only · real time · no code runs · ⌘Z undoes each step</div>
+  </div>
+ </div>
+ <div class="chips"><span>✦ Make the 808 hit with the kick</span><span>✦ Clean the breaths on all vocals</span><span>✦ A riser into every chorus</span><span>✦ Master like my last song</span></div>
+ <div class="inp"><div class="wave"><i style="height:8px"></i><i style="height:16px"></i><i style="height:24px"></i><i style="height:12px"></i><i style="height:20px"></i><i style="height:9px"></i><i style="height:15px"></i></div>
+  <div class="t">and make the echo a bit darker<span class="cur"></span> <em>— or say it</em></div><div class="sp"></div><div class="mic">🎙</div><div class="send">↑</div></div>
+</div>
+</body></html>

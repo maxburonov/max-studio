@@ -2069,3 +2069,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   default (20 ms, 30 %, Vib on): 14.4 -> 11.3, centre 6.0 -> 5.8; Vib off: 14.4 -> 8.1, centre 6.0 -> 3.6.
   HNR in 10.4 / out 10.4 dB; HF excess frames 6-10 of 11387. Formant chip has no effect now (formants move with the
   shift). Test bound off-harmonic energy -40 -> -38 dB (measured -39.9). All 113 maxdsp tests pass; Main.cpp syntax OK.
+- 2026-11-18 02:06 user "Boshla" (built-in AI assistant: commands + new effects from a prompt, built from our blocks; "sexy" look):
+  mockup design/max_ai_panel.png (+ .html): Max AI glass panel from the bottom (⌘K), steps with ticks, the new effect as
+  a card (block chain, knobs, where it is on, Keep / Undo all / Save as plug-in), suggestion chips, text or voice input.
+  Waiting for OK, then code. Open question: the brain - Claude API (key, internet, paid per request) or a local model.
