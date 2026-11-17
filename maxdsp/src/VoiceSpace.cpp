@@ -35,7 +35,7 @@ namespace maxdsp
         pre.assign ((size_t) (0.26 * sr) + 8, 0.0f);
         for (auto& l : line) l.assign ((size_t) (0.16 * sr) + 16, 0.0f);
         designEchoFilter();
-        rInHp = hp (sr, 250.0); rInLp = lp (sr, 9000.0);
+        rInHp = hp (sr, revLo); rInLp = lp (sr, std::min (revHi, 0.45 * sr));
         designReverb();
         reset();
     }
@@ -45,6 +45,14 @@ namespace maxdsp
         lowHz = std::clamp (lowHz, 20.0, 5000.0); highHz = std::clamp (highHz, std::max (lowHz * 1.5, 1000.0), 20000.0);
         if (std::abs (lowHz - echoLo) < 1e-6 && std::abs (highHz - echoHi) < 1e-6) return;
         echoLo = lowHz; echoHi = highHz; designEchoFilter();
+    }
+    void VoiceSpace::setReverbFilter (double lowHz, double highHz)
+    {
+        lowHz = std::clamp (lowHz, 20.0, 5000.0); highHz = std::clamp (highHz, std::max (lowHz * 1.5, 1000.0), 20000.0);
+        if (std::abs (lowHz - revLo) < 1e-6 && std::abs (highHz - revHi) < 1e-6) return;
+        revLo = lowHz; revHi = highHz;
+        auto put = [] (Bq& d, const Bq& c) { d.b0 = c.b0; d.b1 = c.b1; d.b2 = c.b2; d.a1 = c.a1; d.a2 = c.a2; };
+        put (rInHp, hp (sr, revLo)); put (rInLp, lp (sr, std::min (revHi, 0.45 * sr)));
     }
     void VoiceSpace::designEchoFilter()
     {

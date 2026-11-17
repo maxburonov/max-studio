@@ -179,6 +179,7 @@ namespace maxdsp
           spRev = reverbDb; space.setDuck (duckPct); setIntensity (intensity); }
         void setTempo (double bpm) { space.setTempo (bpm); }
         void setEchoFilter (double lowHz, double highHz) { space.setEchoFilter (lowHz, highHz); }
+        void setReverbFilter (double lowHz, double highHz) { space.setReverbFilter (lowHz, highHz); }
         void setSpaceOn (bool on) { spaceOn = on; }
         double echoNowDb() const { return spEchoNow; }
         double reverbNowDb() const { return spRevNow; }

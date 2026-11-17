@@ -2051,3 +2051,11 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   (defaultMasterVolumedB = -3) applies whenever a project has no master volume yet (a new project, an imported one).
   0.1.52: then the master is set to 0 dB (new project, makeEdit, load); saved projects keep their own master level.
 - 2026-11-17 22:50 user 'Yig'' -> built 0.1.52 on the Mac (Finder > Build Max Studio.command, Finder access granted): compiled in ~1 min (incremental), self-test failed=0, Max Studio 0.1.52.zip, installed in /Applications and opened. Server builds stopped (user: not needed).
+- 2026-11-17 23:47 user: "tune juda xato ishlayapti, chromatic'da tursin, toza ishlasin - xrip, piqillash" + "reverbda ham eq
+  filter kerak". 0.1.53: TUNE - pitch marks by cross-correlation with the previous period (not the biggest peak: on a real
+  voice the peak jumps between formant peaks), voicing with hysteresis (2 hops on / 3 off), octave jumps held 3 hops, the
+  decisions kept on a timeline the synthesis reads at its own (delayed) time - no more shifting past a note's end, cubic
+  read of the grains. Measured on the user's vocal (VC ASOSIY_1, 96.6 s, 44.1 kHz; HNR = autocorrelation peak, 40 ms voiced
+  frames): HNR in 10.4 dB, before 9.2 (2.2 % frames >6 dB worse), now 10.2 (0.8 %); HF excess frames 8 -> 4 of 11387.
+  Default: chromatic (AUTO KEY off, no key until one is chosen). SPACE: reverb EQ (low / high cut into the reverb, default
+  250 Hz - 9 kHz), a strip under the rings. Test: 150 Hz in the reverb, low cut 100 Hz -> 1 kHz: -32.2 dB.

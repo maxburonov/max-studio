@@ -54,7 +54,10 @@ namespace maxdsp
         void detect();
         double targetFor (double midi);
         float in (long long n, int c) const { return buf[(size_t) c][(size_t) (n & (long long) (B - 1))]; }
-        float inF (double p, int c) const { const double a = std::floor (p); const float f = (float) (p - a); const long long i = (long long) a; return in (i, c) * (1.0f - f) + in (i + 1, c) * f; }
+        float inF (double p, int c) const   // 4-point cubic (Catmull-Rom): the top is kept (linear lost ~1 dB above 4 kHz)
+        { const double a = std::floor (p); const float t = (float) (p - a); const long long i = (long long) a;
+          const float y0 = in (i - 1, c), y1 = in (i, c), y2 = in (i + 1, c), y3 = in (i + 2, c);
+          return y1 + 0.5f * t * (y2 - y0 + t * (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3 + t * (3.0f * (y1 - y2) + y3 - y0))); }
         double sr = 48000.0;
         int L = 1536, B = 1 << 15, hop = 256, W = 512;   // latency, ring size, the detector's hop (input samples) and window (decimated)
         unsigned mask = 0xfffu;
@@ -65,7 +68,10 @@ namespace maxdsp
         long long n = 0;                 // input samples written
         int nc = 1;
         // pitch per hop
-        double f0 = 0, period = 256; bool voiced = false;
+        struct Ctl { long long when; bool voiced; double cents; };
+        static constexpr int kCtl = 128; std::array<Ctl, kCtl> ctl {}; int ctlHead = 0, ctlCount = 0;
+        Ctl ctlAt (double q) const;
+        double f0 = 0, period = 256; bool voiced = false; int onRun = 0, offRun = 0, jumpRun = 0;
         double centre = 0, lastTarget = -1, corr = 0, shiftCents = 0;
         // analysis marks (absolute positions, their period)
         static constexpr int kMarks = 512;

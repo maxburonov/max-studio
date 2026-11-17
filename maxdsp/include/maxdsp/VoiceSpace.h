@@ -32,6 +32,9 @@ namespace maxdsp
         // (12 dB / oct each side), so the repeats get thinner and darker with each pass
         void setEchoFilter (double lowHz, double highHz);
         double echoLow() const { return echoLo; }
+        // the reverb's EQ (user 2026-11-17 23:47): what goes into the reverb is band-passed between these (default
+        // 250 Hz - 9 kHz): less low-mid mud, a darker or brighter room
+        void setReverbFilter (double lowHz, double highHz);
         double echoHigh() const { return echoHi; }
         double echoSeconds() const;
         // process stereo (or mono) in place: out = in + echo + reverb
@@ -53,7 +56,7 @@ namespace maxdsp
         Note note = Note::eighthDotted; bool synced = true; Room room = Room::hall;
         // echo
         std::vector<float> eL, eR; int ePos = 0; double eTime = 0;   // eTime: the delay now (samples, glides)
-        Bq eHp[2], eLp[2], eInHp, eInLp; double echoLo = 250.0, echoHi = 6000.0;
+        Bq eHp[2], eLp[2], eInHp, eInLp; double echoLo = 250.0, echoHi = 6000.0, revLo = 250.0, revHi = 9000.0;
         void designEchoFilter();
         // reverb
         std::vector<float> pre; int prePos = 0;
