@@ -2077,3 +2077,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   in with the Max plan, called headless (`claude -p`, JSON out) - no API key, counts against the plan's 5-hour / weekly
   limits shared with the chats (support.claude.com 11145838; the June 2026 separate SDK credit was paused). Must not set
   ANTHROPIC_API_KEY (that bills the API instead). To check on the Mac: Claude Code installed and signed in (Mac not linked now).
+- 2026-11-18 02:12 user: does it work for other users on an ordinary plan? Checked code.claude.com/docs/en/legal-and-compliance:
+  developers' products must use API keys; Anthropic does not permit routing requests through Free/Pro/Max credentials on
+  behalf of users (subscription sign-in = ordinary personal use; offering Claude Code inside a product needs the
+  Commercial Terms + unmodified binary + each user's own sign-in). Plan: brain behind one interface - (a) the user's own
+  Claude Code sign-in for Max Studio's own owner (personal use), (b) each user's own API key (Settings), (c) a local
+  model for simple commands without internet; review with Anthropic sales before Max Studio is shared outside (TODO 305).
