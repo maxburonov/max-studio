@@ -25,7 +25,8 @@ public:
     String getShortName (int) override                  { return "Voice"; }
     String getSelectableDescription() override          { return getName(); }
     BusLayout getBusses() const override                { return BusLayout::singlePassThrough(); }
-    int getNumOutputChannelsGivenInputs (int) override  { return 2; }   // AIR's width / doubler: stereo out, even from a mono voice
+    // AIR's width / doubler and SPACE: stereo out, even from a mono voice (the mono input is copied to both sides first)
+    int getNumOutputChannelsGivenInputs (int numInputs) override { monoIn = numInputs < 2; return 2; }
     bool needsConstantBufferSize() override             { return false; }
     double getLatencySeconds() override                 { return (double) latency.load() / jmax (1.0, sr); }
 
@@ -299,6 +300,10 @@ public:
         auto& b = *rc.destBuffer; const int nch = jmin (2, b.getNumChannels()), n = rc.bufferNumSamples, s0 = rc.bufferStartSample;
         if (nch <= 0) return;
         if (pendingReset.exchange (false)) mv.reset();
+        // a mono voice arrives in the left channel only (the right one is empty): it goes to both sides, so the chain
+        // works on the centred voice (before, AIR's mid / side kept it on the left)
+        if (nch == 2 && (monoIn.load() || (b.getMagnitude (1, s0, n) == 0.0f && b.getMagnitude (0, s0, n) > 0.0f)))
+            b.copyFrom (1, s0, b, 0, s0, n);
         float in = 0; for (int c = 0; c < nch; ++c) in = jmax (in, b.getMagnitude (c, s0, n)); inPeak = jmax (inPeak.load(), in);
         float* p[2] = { b.getWritePointer (0, s0), nch > 1 ? b.getWritePointer (1, s0) : nullptr };
         for (int i = 0; i < n; i += 1024)   // the DSP's own block limit
@@ -373,6 +378,7 @@ private:
     AbstractFifo scope { 1 << 15 }; std::vector<float> scopeBuf = std::vector<float> (1 << 15);
     AbstractFifo scopeLR { 1 << 13 }; std::vector<float> lrBuf = std::vector<float> (2 << 13);
     std::vector<float> dry[2]; int dryPos[2] {};
+    std::atomic<bool> monoIn { false };
     std::array<std::vector<float>, 2> mixDry { std::vector<float> (1024), std::vector<float> (1024) };
 
     void delayDry (int c, float* x, int n)

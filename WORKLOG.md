@@ -2016,3 +2016,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-17 21:33 user "mac miniga yubor": T9 synced to 0.1.45 (26 files changed since c115742 / 0.1.40; T9 copies matched our
   base or our own later commit 086bcfd - nothing of the user's overwritten; written with tar --overwrite, md5 check 26/26 OK;
   the transfer tar + md5 list kept in .transfer). Main.cpp syntax check passed (c++ -fsyntax-only, server).
+- 2026-11-17 21:45 user: "MAX VOICE chap kanalda ishlayapti faqat, vocal mono". Cause: a mono voice reaches the plug-in in the
+  left channel of a 2-channel buffer (the right is empty); AIR's mid / side stage then kept it on the left. Fix (0.1.46): when
+  the input is mono (Tracktion asks for 1 input channel) or the right channel is exactly silent while the left is not, the
+  left is copied to the right before the chain. Syntax check OK; T9 synced (md5 OK).
