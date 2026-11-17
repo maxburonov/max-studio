@@ -501,7 +501,7 @@ public:
     Rectangle<float> outputR() const   { return { 732, (float) getHeight() - 52, 132, 36 }; }
     Rectangle<float> mixR() const      { return { 870, (float) getHeight() - 52, 112, 36 }; }
     // the cards' on / off switch (top right)
-    Rectangle<float> toggleR (int m) const { const auto r = cardR (m); return { r.getRight() - 40, r.getY() + 9, 28, 15 }; }
+    Rectangle<float> toggleR (int m) const { const auto r = cardR (m); return { r.getRight() - 32, r.getY() + 10, 22, 12 }; }
     static const char* onKey (int m)
     { switch (m) { case 1: return "toneOn"; case 2: return "dynOn"; case 3: return "colorOn"; case 4: return "tameOn"; case 5: return "airOn"; case 6: return "spaceOn"; default: return nullptr; } }
     Rectangle<float> bypassR() const   { return { (float) getWidth() - 116, 14, 90, 28 }; }
@@ -563,8 +563,8 @@ public:
                      { "AIR", "airDb", -6, 12, 0, 0.1, false, [this] { return plugin.airShownDb(); }, [] (double v) { return sgnDb (v); } } };
         if (selected == dyn)
             return { { "THRESHOLD", "dThr", -50, 0, -18, 0.5, false, [sh] { return sh.thr; }, [] (double v) { return sgnDb (v); } },
-                     { "RATIO", "dRatio", 1, 20, 3, 0.1, true, [sh] { return sh.ratio; }, [] (double v) { return String (v, v < 10 ? 1 : 0) + " : 1"; } },
-                     { "ATTACK", "dAtk", 0.1, 100, 2, 0.1, true, [sh] { return sh.attack; }, [] (double v) { return String (v, v < 10 ? 1 : 0) + " ms"; } },
+                     { "RATIO", "dRatio", 1, 20, 3, 0.1, true, [sh] { return sh.ratio; }, [] (double v) { return (v < 10 ? String (v, 1) : String (roundToInt (v))) + " : 1"; } },
+                     { "ATTACK", "dAtk", 0.1, 100, 2, 0.1, true, [sh] { return sh.attack; }, [] (double v) { return (v < 10 ? String (v, 1) : String (roundToInt (v))) + " ms"; } },
                      { "RELEASE", "dRel", 10, 1000, 50, 1, true, [sh] { return sh.release; }, [] (double v) { return String (roundToInt (v)) + " ms"; } },
                      { "MAKEUP", "dMakeup", -12, 12, 0, 0.1, false, nullptr, [] (double v) { return sgnDb (v); } } };
         // TAME
@@ -1042,7 +1042,7 @@ private:
             const auto t = toggleR (m); const bool o = plugin.flag (onKey (m));
             g.setColour (o ? (on ? Colours::white : blue) : Colour (0xff24305e)); g.fillRoundedRectangle (t, t.getHeight() / 2);
             g.setColour (o ? (on ? blue : Colours::white) : Colour (0xff7f8fc4));
-            g.fillEllipse (Rectangle<float> (11, 11).withCentre ({ o ? t.getRight() - 7.5f : t.getX() + 7.5f, t.getCentreY() }));
+            g.fillEllipse (Rectangle<float> (8, 8).withCentre ({ o ? t.getRight() - 6.0f : t.getX() + 6.0f, t.getCentreY() }));
         }
         auto viz = Rectangle<float> (r.getX() + 10, r.getY() + 32, r.getWidth() - 20, 50);
         if (! live)
@@ -1404,7 +1404,14 @@ private:
             g.setColour (switchOn ? Colour (0xff1636c9) : Colour (0xff7f8fc4)); g.fillEllipse (Rectangle<float> (20, 20).withCentre ({ switchOn ? t.getRight() - 13 : t.getX() + 13, t.getCentreY() }));
         }
         else dial (g, d, v01);
-        g.setColour (Colour (0xff9fb2f0)); g.setFont (MaxHW::font (9.0f, true, 0.2f)); g.drawText (label, Rectangle<float> (d.getRight() + 14, r.getCentreY() - 22, r.getWidth() - 100, 14), Justification::centredLeft);
+        String lab = label;
+        if (lab.endsWith (" (AUTO)"))   // automatic: a small tag in the corner, the name stays whole
+        {
+            lab = lab.dropLastCharacters (7);
+            g.setColour (Colour (0xff4d78ff).withAlpha (0.35f)); const auto tg = Rectangle<float> (r.getRight() - 46, r.getY() + 8, 38, 14);
+            g.fillRoundedRectangle (tg, 7); g.setColour (Colour (0xffc9d5ff)); g.setFont (MaxHW::font (7.5f, true, 0.12f)); g.drawText ("AUTO", tg, Justification::centred);
+        }
+        g.setColour (Colour (0xff9fb2f0)); g.setFont (MaxHW::font (9.0f, true, 0.2f)); g.drawText (lab, Rectangle<float> (d.getRight() + 14, r.getCentreY() - 22, r.getWidth() - 100, 14), Justification::centredLeft);
         g.setColour (Colours::white); g.setFont (FontOptions (21.0f)); g.drawText (value, Rectangle<float> (d.getRight() + 14, r.getCentreY() - 6, r.getWidth() - 100, 26), Justification::centredLeft);
     }
     void dial (Graphics& g, Rectangle<float> d, float v)
