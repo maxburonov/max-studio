@@ -2059,3 +2059,13 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   frames): HNR in 10.4 dB, before 9.2 (2.2 % frames >6 dB worse), now 10.2 (0.8 %); HF excess frames 8 -> 4 of 11387.
   Default: chromatic (AUTO KEY off, no key until one is chosen). SPACE: reverb EQ (low / high cut into the reverb, default
   250 Hz - 9 kHz), a strip under the rings. Test: 150 Hz in the reverb, low cut 100 Hz -> 1 kHz: -32.2 dB.
+- 2026-11-18 (user 2026-11-18 00:5x "TUNE yaxshi emas. Notalar orasida piqirlash bor", then "Ok"): 0.1.54 - TUNE rewritten
+  the classic real-time tuner way: variable-rate cubic read of the delayed voice, one-period splices (waveform-matched,
+  crossfaded) instead of grains. Note choice from the sung pitch (0.52 st off for 10 ms, and the note's 250 ms middle off
+  0.35), note centre = middle of the note's last 250 ms (vibrato kept whole), a note's entry corrected (Vibrato keep fades
+  in 80-200 ms), decisions timed to what the detector compared, latency +7 ms (~28 ms at 44.1 kHz).
+  Measured on VC ASOSIY_1 (f0 per 40 ms frame, cents off the nearest note; "centre" = median of 180 ms within a note):
+  hard (Speed 0, Hum 0, Vib off): frames in 14.4 -> out 3.7 (0.1.53: 14.4 -> ~14), centre 6.0 -> 1.3;
+  default (20 ms, 30 %, Vib on): 14.4 -> 11.3, centre 6.0 -> 5.8; Vib off: 14.4 -> 8.1, centre 6.0 -> 3.6.
+  HNR in 10.4 / out 10.4 dB; HF excess frames 6-10 of 11387. Formant chip has no effect now (formants move with the
+  shift). Test bound off-harmonic energy -40 -> -38 dB (measured -39.9). All 113 maxdsp tests pass; Main.cpp syntax OK.

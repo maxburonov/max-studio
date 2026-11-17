@@ -1,4 +1,7 @@
 #include "maxdsp/VoiceTune.h"
+#ifdef TUNE_DEBUG
+#include <cstdio>
+#endif
 #include <algorithm>
 
 namespace maxdsp
@@ -6,7 +9,6 @@ namespace maxdsp
     namespace
     {
         constexpr double kPi = 3.14159265358979323846;
-        constexpr int kHannN = 4096;
         constexpr int kDecRing = 8192;
     }
 
@@ -20,14 +22,15 @@ namespace maxdsp
     void VoiceTune::prepare (double sampleRate)
     {
         sr = sampleRate;
-        L = (int) std::lround (0.036 * sr);
+        Pmax = (int) std::ceil (sr / 75.0);
+        // room for half a period each way, a crossfade, and 7 ms more: the pitch of a moment is known only once the
+        // detector's window has passed it (without it the correction came a few ms late: 7.0 cents off -> 3.8 measured)
+        L = (int) std::ceil (0.5 * Pmax + 0.006 * sr + 0.5 * Pmax + 64 + 0.007 * sr);
+        centsA = 1.0 - std::exp (-1.0 / (0.002 * sr));
         B = 1; while (B < 4 * L + 8192) B <<= 1;
         hop = std::max (64, (int) std::lround (256.0 * sr / 48000.0));
         for (auto& b : buf) b.assign ((size_t) B, 0.0f);
-        for (auto& a : acc) a.assign ((size_t) B, 0.0f);
         dec.assign ((size_t) kDecRing, 0.0f);
-        hann.resize (kHannN + 1);
-        for (int k = 0; k <= kHannN; ++k) hann[(size_t) k] = (float) (0.5 - 0.5 * std::cos (2.0 * kPi * k / kHannN));
         // the detector's anti-alias low-pass: two 2nd-order Butterworths at 2.5 kHz, then every D-th sample
         const int D = std::max (1, (int) std::lround (sr / 12000.0));
         auto lp = [this] (Bq& b, double hz)
@@ -56,22 +59,18 @@ namespace maxdsp
     void VoiceTune::reset()
     {
         for (auto& b : buf) std::fill (b.begin(), b.end(), 0.0f);
-        for (auto& a : acc) std::fill (a.begin(), a.end(), 0.0f);
         std::fill (dec.begin(), dec.end(), 0.0f);
         lp1.z1 = lp1.z2 = lp2.z1 = lp2.z2 = 0; decPhase = 0; decN = 0; n = 0;
-        f0 = 0; period = hop; voiced = false; onRun = offRun = jumpRun = 0; ctlHead = ctlCount = 0; centre = 0; lastTarget = -1; corr = 0; shiftCents = 0;
-        mHead = 0; mCount = 0; lastMark = 0; ts = 0; wet = 0;
+        f0 = 0; period = hop; voiced = false; onRun = offRun = jumpRun = 0; ctlHead = ctlCount = 0; centre = 0; recN = recHead = 0; awayRun = slideRun = 0; lastTarget = -1; corr = 0; shiftCents = 0;
+        rp = -1; rp2 = 0; fade = -1; cents = 0; prevSung = 0;
         sungN = 0; corrN = 0;
     }
 
-    double VoiceTune::targetFor (double m)
+    double VoiceTune::targetFor (double m) const
     {
-        // hysteresis: stay on the note held while the voice is within 0.6 semitone of it
-        if (lastTarget >= 0 && std::abs (m - lastTarget) < 0.6 && (mask >> (((int) lastTarget % 12 + 12) % 12) & 1u)) return lastTarget;
         const int c = (int) std::lround (m); double best = c, bd = 1e9;
         for (int k = c - 7; k <= c + 7; ++k)
             if ((mask >> ((k % 12 + 12) % 12)) & 1u) { const double d = std::abs (k - m); if (d < bd) { bd = d; best = k; } }
-        lastTarget = best;
         return best;
     }
 
@@ -125,30 +124,73 @@ namespace maxdsp
             const double t = raw ? tNew : dsr / f0;
             f0 = dsr / t; period = std::clamp (sr / f0, 16.0, (double) L * 0.38);
             const double sung = 69.0 + 12.0 * std::log2 (f0 / 440.0);
-            if (! voiced || std::abs (sung - centre) > 3.0) { centre = sung; lastTarget = -1; }
-            centre += (sung - centre) * (1.0 - std::exp (-hopSec / 0.08));
-            const double target = targetFor (centre);
+            // the note's centre: the middle between the highest and lowest pitch of the note's last 250 ms (one vibrato
+            // cycle down to 4 Hz) - vibrato rides around it whole whatever its rate, and it does not swing with it
+            auto middle = [this, hopSec]
+            {
+                const int span = std::clamp ((int) std::lround (0.25 / hopSec), 1, recN);
+                double lo = 1e9, hi = -1e9;
+                for (int k = 0; k < span; ++k) { const double v2 = rec[(size_t) ((recHead - k + kRec) % kRec)]; lo = std::min (lo, v2); hi = std::max (hi, v2); }
+                return 0.5 * (lo + hi);
+            };
+            if (! voiced) recN = 0;
+            rec[(size_t) (recHead = (recHead + 1) % kRec)] = sung; recN = std::min (recN + 1, kRec);
+            centre = middle();
+            // the note: the scale note nearest the sung pitch - a new one once the voice is more than 0.52 semitone off
+            // the held note for 10 ms (or a semitone at once); a note picked from a smoothed pitch stayed on the old
+            // note through a glide and pulled the voice to the wrong note
+            const double nearest = targetFor (sung);
+            bool newNote = ! voiced || lastTarget < 0;
+            if (! newNote && nearest != lastTarget)
+            {
+                const double off = std::abs (sung - lastTarget);
+                awayRun = off > 0.52 ? awayRun + 1 : 0;
+                // (and the note's own middle is off too: a vibrato around a sharp note swings past 0.52 at its peaks,
+                // but its middle stays)
+                newNote = off > 1.0 || (awayRun * hopSec >= 0.01 && std::abs (centre - lastTarget) > 0.35);
+            }
+            else awayRun = 0;
+            if (newNote)
+            {
+                lastTarget = nearest; awayRun = 0; noteAge = 0;
+                recN = 0; rec[(size_t) (recHead = (recHead + 1) % kRec)] = sung; recN = 1; centre = sung;
+            }
+            const double target = lastTarget;
             const double want = target - centre;
-            corr += (want - corr) * (speedMs <= 0.5 ? 1.0 : 1.0 - std::exp (-hopSec / (speedMs * 0.001)));
-            const double keep = keepVibrato ? 1.0 : std::clamp (humanize, 0.0, 100.0) / 100.0;
+            // a fast slide between notes is the singer's own move: the correction holds still through it (no target
+            // flipping half-way), then pulls to the new note with Speed
+            // (a slide: the pitch moving > 25 semitones / s for 3 hops on end - vibrato moves ~14 and turns back)
+            slideRun = prevSung > 0 && std::abs (sung - prevSung) / hopSec > 25.0 ? slideRun + 1 : 0;
+            const bool sliding = slideRun >= 3;
+            prevSung = sung;
+            if (! sliding) corr += (want - corr) * (speedMs <= 0.5 ? 1.0 : 1.0 - std::exp (-hopSec / (speedMs * 0.001)));
+            // what stays of the movement around the centre: Humanize; with Vibrato on all of it - but only once the note
+            // has settled (80 - 200 ms in): a note's entry (the scoop up to it) is corrected like the rest, else the
+            // notes' starts came out as out of tune as sung
+            noteAge += hopSec;
+            const double hk = std::clamp (humanize, 0.0, 100.0) / 100.0;
+            const double keep = keepVibrato ? hk + (1.0 - hk) * std::clamp ((noteAge - 0.08) / 0.12, 0.0, 1.0) : hk;
             const double shift = std::clamp (amount, 0.0, 100.0) / 100.0 * (corr - (1.0 - keep) * (sung - centre));
             shiftCents = shift * 100.0;
+#ifdef TUNE_DEBUG
+            std::fprintf (stderr, "%lld %.3f %.3f %.3f %.3f %d\n", n, sung, centre, target, corr, (int) sliding);
+#endif
             sungN.store ((float) sung); corrN.store ((float) (sung + shift));
             const int pc = (((int) std::lround (sung)) % 12 + 12) % 12;
             pcs[(size_t) pc].store (pcs[(size_t) pc].load() + (float) hopSec);
         }
         else
         {
-            shiftCents *= 0.7; corr *= 0.7;
+            shiftCents *= 0.7; corr *= 0.7; prevSung = 0;
             sungN.store (0); corrN.store (0);
         }
         voiced = v;
         const int h = hpos.load();
         hs[(size_t) (h % kHist)].store (v ? sungN.load() : 0.0f); hc[(size_t) (h % kHist)].store (v ? corrN.load() : 0.0f);
         hpos.store ((h + 1) % kHist);
-        // the decision belongs to the middle of the window just analysed, not to "now": kept on a timeline that the
+        // the decision belongs to the middle of what the window compared (x[0 .. W + lag]), not to "now": kept on a timeline that the
         // synthesis (which runs L samples behind) reads at its own time - so a note's end is not shifted past its end
-        const long long when = n - (long long) std::lround (0.5 * N * D);
+        const long long when = n - (long long) std::lround (D * (tauMax + 0.5 * (W - std::max (best, 0))));
         ctl[(size_t) ctlHead] = { when, v, shiftCents }; ctlHead = (ctlHead + 1) % kCtl; ctlCount = std::min (ctlCount + 1, kCtl);
     }
 
@@ -157,7 +199,6 @@ namespace maxdsp
         nc = std::clamp (numChannels, 1, 2);
         const int D = std::max (1, (int) std::lround (sr / 12000.0));
         const long long M = B - 1;
-        const double wetA = 1.0 - std::exp (-1.0 / (0.010 * sr));
         for (int i = 0; i < numSamples; ++i)
         {
             float mono = 0;
@@ -168,74 +209,44 @@ namespace maxdsp
             ++n;
             if (n % hop == 0) detect();
 
-            // analysis marks: one period apart, each where the waveform best repeats the one before (cross-correlation
-            // over +-20 % of the period, refined to a fraction of a sample) - consistent grains, no rasp
-            auto addMark = [this] (double p, double per) { mPos[(size_t) mHead] = p; mPer[(size_t) mHead] = per; mHead = (mHead + 1) % kMarks; mCount = std::min (mCount + 1, kMarks); lastMark = p; };
-            if (voiced)
-            {
-                const double P = period;
-                if ((double) n - lastMark > 3 * P) addMark ((double) n - 2 * P, P);
-                while ((double) (n - 1) > lastMark + 1.25 * P)
-                {
-                    auto sum = [this] (double j) { float s = 0; for (int c = 0; c < nc; ++c) s += inF (j, c); return s; };
-                    const int half = std::max (8, (int) (P * 0.5)), lag0 = (int) std::floor (0.8 * P), lag1 = (int) std::ceil (1.2 * P);
-                    if ((double) (n - 1) < lastMark + lag1 + half) break;    // the window after the candidate is not in yet
-                    std::array<float, 1024> ref {}; const int Wn = std::min (2 * half, 1024);
-                    for (int k = 0; k < Wn; ++k) ref[(size_t) k] = sum (lastMark - half + k);
-                    double bc = -1e30; int bl = (int) std::lround (P); std::array<double, 3> near {};
-                    auto corrAt = [&] (int lag) { double c = 0, e = 1e-20; for (int k = 0; k < Wn; ++k) { const float v = sum (lastMark + lag - half + k); c += ref[(size_t) k] * v; e += (double) v * v; } return c / std::sqrt (e); };
-                    for (int lag = lag0; lag <= lag1; ++lag) { const double c = corrAt (lag); if (c > bc) { bc = c; bl = lag; } }
-                    near = { corrAt (bl - 1), bc, corrAt (bl + 1) };
-                    const double den = near[0] - 2 * near[1] + near[2];
-                    const double fr = std::abs (den) > 1e-12 ? std::clamp (0.5 * (near[0] - near[2]) / den, -0.5, 0.5) : 0.0;
-                    addMark (lastMark + bl + fr, P);
-                }
-            }
-            else while (lastMark + hop <= (double) (n - 1)) addMark (lastMark + hop, (double) hop);
-
-            // synthesis: grains laid at the corrected period, generated just before they are heard
-            const long long t = n - 1 - L;
+            // the output: the input read back at the corrected rate (a cubic-interpolated variable-rate read of the
+            // delay line); when the read drifts half a period from its place, it jumps one period (a cycle repeated
+            // or left out) where the waveform repeats best, crossfaded - the classic pitch corrector (Auto-Tune's own
+            // method: a rate converter driven by the detected pitch, cycles spliced at the exact period)
+            const double t = (double) (n - 1 - L);
             if (t < 0) { for (int c = 0; c < nc; ++c) ch[c][i] = 0.0f; continue; }
-            if (ts < (double) t) ts = (double) t;
-            const Ctl cNow = ctlAt (ts), cOut = ctlAt ((double) t);
-            int guard = 0;
-            while (mCount > 0 && guard++ < 8)
+            if (rp < 0) rp = t;
+            const Ctl cOut = ctlAt (t);
+            const double wantCents = cOut.voiced ? cOut.cents : 0.0;
+            cents += (wantCents - cents) * centsA;
+            const double r = std::pow (2.0, cents / 1200.0);
+            const double P = std::clamp (voiced ? period : 0.01 * sr, 32.0, (double) Pmax);
+            const double delay = (double) (n - 1) - rp;
+            if (fade < 0 && (delay < L - 0.5 * P || delay > L + 0.5 * P))
             {
-                // the mark nearest ts (marks are in time order; scan back from the newest)
-                int k = (mHead - 1 + kMarks) % kMarks, bestK = k; double bd = std::abs (mPos[(size_t) k] - ts);
-                for (int s = 1; s < mCount; ++s)
+                // the other head: one period back (repeat, the read had run ahead) or forward (leave one out); the exact
+                // length where the waveform matches best (+-25 % of the period)
+                const double dir = delay < L ? -1.0 : 1.0;
+                const int Wc = (int) std::min (P, 256.0), j0 = (int) (0.75 * P), j1 = (int) std::ceil (1.25 * P);
+                double best = -1e30; int bj = (int) std::lround (P);
+                for (int j = j0; j <= j1; ++j)
                 {
-                    const int q = (mHead - 1 - s + 2 * kMarks) % kMarks; const double d = std::abs (mPos[(size_t) q] - ts);
-                    if (d < bd) { bd = d; bestK = q; }
-                    if (mPos[(size_t) q] < ts - 4096) break;
+                    const double q = rp + dir * j;
+                    if (q + Wc + 4 > (double) (n - 1) || q < (double) (n - 1) - (B - 64)) continue;
+                    double c = 0, e = 1e-20;
+                    for (int k = 0; k < Wc; k += 2) { float u = 0, v = 0; for (int cc = 0; cc < nc; ++cc) { u += inF (rp + k, cc); v += inF (q + k, cc); } c += u * v; e += (double) v * v; }
+                    c /= std::sqrt (e); if (c > best) { best = c; bj = j; }
                 }
-                const double P = mPer[(size_t) bestK];
-                if (ts > (double) t + 1.0 + P) break;          // not yet
-                double m = mPos[(size_t) bestK];
-                const Ctl cg = ctlAt (ts);
-                const double rr = cg.voiced ? std::pow (2.0, cg.cents / 1200.0) : 1.0;
-                const double Ph = keepFormant ? P : P / rr;
-                const int h = (int) std::ceil (Ph);
-                const double sc = keepFormant ? 1.0 : rr;
-                if (m + h * sc + 2 > (double) (n - 1)) m = (double) (n - 3) - h * sc;   // the input is not there yet: the latest it can be
-                const long long o0 = (long long) std::ceil (ts - Ph), o1 = (long long) std::floor (ts + Ph);
-                for (long long o = std::max (o0, t); o <= o1; ++o)
-                {
-                    const double jf = (double) o - ts, ph = (jf + Ph) / (2.0 * Ph); if (ph < 0 || ph >= 1) continue;
-                    const float w = hann[(size_t) (ph * kHannN)];
-                    for (int c = 0; c < nc; ++c) acc[(size_t) c][(size_t) (o & M)] += w * inF (m + jf * sc, c);
-                }
-                ts += std::max (16.0, P / rr);
+                rp2 = rp + dir * bj; fade = 0; fadeLen = std::max (32, (int) std::min (P, 0.006 * sr));
             }
-            (void) cNow;
-            wet += ((cOut.voiced && amount > 0.0 ? 1.0 : 0.0) - wet) * wetA;
             for (int c = 0; c < nc; ++c)
             {
-                float& a = acc[(size_t) c][(size_t) (t & M)];
-                const float d = in (t, c);
-                ch[c][i] = (float) (d + (a - d) * wet);
-                a = 0.0f;
+                float v = inF (rp, c);
+                if (fade >= 0) { const float a2 = (float) (fade + 1) / (float) (fadeLen + 1); v = v * (1.0f - a2) + inF (rp2, c) * a2; }
+                ch[c][i] = v;
             }
+            rp += r;
+            if (fade >= 0) { rp2 += r; if (++fade >= fadeLen) { rp = rp2; fade = -1; } }
         }
     }
 }

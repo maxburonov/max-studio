@@ -860,3 +860,6 @@
 - 2026-11-17 22:32 user: 'pluginlar oynasi rasmini demoqchiman' - each Quick FX tile shows a small picture of the plug-in's own window -> mockup design/quickfx_thumbs.png (taken on the Mac when the window is first open; first letter until then), waiting for OK.
 - 2026-11-17 22:35 user: 'DAAA' (thumbnails OK) + 'mukammal joylashishi kerak, tezda topiladi' -> mockup design/quickfx_layout.png (Pinned, Recent, then by type A-Z, short types side by side, type list on the left jumps). Waiting for OK, then code.
 - 2026-11-17 22:38 Quick FX layout + plug-in window pictures coded (0.1.51). Check on the Mac: pictures of Metal/OpenGL plug-ins.
+- [x] 323t (user 2026-11-18 00:5x): TUNE - clicks between notes; classic resampling + period splices (0.1.54, measured in WORKLOG)
+- [ ] 323u: TUNE Formant - real formant keeping on top of the resampler (or remove the chip)
+- [ ] 330 (user 2026-11-18 01:58): built-in AI assistant - make a function on the spot from a prompt; and a "sexy" look. Proposals first.

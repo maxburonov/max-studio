@@ -3,14 +3,16 @@
 // correction of a monophonic voice.
 //   Pitch: YIN on the voice decimated to a quarter rate (anti-alias low-pass first), a 43 ms window every 5.3 ms,
 //     70 - 1000 Hz, parabolic refinement; voiced when the YIN dip is under 0.2 and the level over -55 dBFS.
-//   Target: the nearest note that is on in the scale (12 on / off notes; a key fills them), with hysteresis.
-//   Correction: the sung pitch is split into its slow centre (80 ms) and what moves around it (vibrato, scoops); the
+//   Target: the nearest note that is on in the scale (12 on / off notes; a key fills them); a new note once the voice
+//     is 0.6 semitone off the held one for 30 ms (or a semitone at once).
+//   Correction: the sung pitch is split into its centre (the middle of the last 250 ms) and what moves around it (vibrato); the
 //     centre is pulled to the target with the Speed time constant; the movement is kept by Humanize (all of it with
 //     Vibrato on). Amount scales the whole correction.
-//   Shifting: pitch-synchronous overlap-add (TD-PSOLA): pitch marks on the input one period apart (on its peaks),
-//     two-period Hann grains laid at the corrected period - the grain shape (the formants) is kept. With Formant off
-//     the grains are resampled too (the formants move with the pitch). Unvoiced parts pass unchanged (crossfaded).
-//   Latency: 32 ms (two periods of the lowest voice and the mark search); 0 when off (the chain asks for it only then).
+//   Shifting (0.1.54, the classic real-time tuner way): the delayed voice is read at a variable rate (2^(cents/1200),
+//     4-point cubic); when the read drifts half a period from its place, it jumps one period back or forward at the
+//     point where the waveform matches best, crossfaded over up to a period (6 ms). No grains, so no rasp and no click
+//     between notes; the formants move with the shift (a few % for the usual < 1 semitone; Formant has no effect now).
+//   Latency: ~28 ms (half a period each way of the lowest voice, the crossfade, and the detector's window); 0 when off.
 // Standard C++, no allocation in process().
 #include <array>
 #include <atomic>
@@ -52,7 +54,7 @@ namespace maxdsp
         struct Bq { double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
                     double run (double x) { const double y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; } };
         void detect();
-        double targetFor (double midi);
+        double targetFor (double midi) const;
         float in (long long n, int c) const { return buf[(size_t) c][(size_t) (n & (long long) (B - 1))]; }
         float inF (double p, int c) const   // 4-point cubic (Catmull-Rom): the top is kept (linear lost ~1 dB above 4 kHz)
         { const double a = std::floor (p); const float t = (float) (p - a); const long long i = (long long) a;
@@ -73,14 +75,8 @@ namespace maxdsp
         Ctl ctlAt (double q) const;
         double f0 = 0, period = 256; bool voiced = false; int onRun = 0, offRun = 0, jumpRun = 0;
         double centre = 0, lastTarget = -1, corr = 0, shiftCents = 0;
-        // analysis marks (absolute positions, their period)
-        static constexpr int kMarks = 512;
-        std::array<double, kMarks> mPos {}; std::array<double, kMarks> mPer {}; int mHead = 0, mCount = 0; double lastMark = 0;   // fractional positions
-        // synthesis
-        double ts = 0;                   // the next synthesis mark (absolute output time, fractional)
-        std::array<std::vector<float>, 2> acc;   // overlap-add accumulator (ring, indexed by output time)
-        double wet = 0;                  // crossfade dry <-> shifted
-        std::vector<float> hann;         // a long periodic Hann, read at any length
+        // the variable-rate read: its position (absolute input time), the other head while a splice fades over
+        int slideRun = 0, awayRun = 0; double noteAge = 0; static constexpr int kRec = 128; std::array<double, kRec> rec {}; int recN = 0, recHead = 0; double prevSung = 0, rp = -1, rp2 = 0, cents = 0, centsA = 0.01; int fade = -1, fadeLen = 64, Pmax = 640;
         std::atomic<float> sungN { 0 }, corrN { 0 };
         std::array<std::atomic<float>, kHist> hs {}, hc {}; std::atomic<int> hpos { 0 };
         std::array<std::atomic<float>, 12> pcs {};
