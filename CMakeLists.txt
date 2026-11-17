@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MaxStudio VERSION 0.1.51)
+project(MaxStudio VERSION 0.1.52)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE INTERNAL "")
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE INTERNAL "")

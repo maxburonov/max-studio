@@ -166,8 +166,11 @@ public:
         if (! state.isValid()) return {};
         auto id = te::ProjectItemID::fromProperty (state, te::IDs::projectID);
         if (! id.isValid()) { id = te::ProjectItemID::createNewID (te::ProjectID {}); ValueTree st (state); st.setProperty (te::IDs::projectID, id.toString(), nullptr); }
-        return te::Edit::createEdit (te::Edit::Options { engine, state, id, liveRole, nullptr,
-                                                          te::Edit::getDefaultNumUndoLevels(), retrieverFor (f), {} });
+        const bool hadMaster = state.getChildWithName (te::IDs::MASTERVOLUME).isValid();
+        auto e = te::Edit::createEdit (te::Edit::Options { engine, state, id, liveRole, nullptr,
+                                                           te::Edit::getDefaultNumUndoLevels(), retrieverFor (f), {} });
+        if (e != nullptr && ! hadMaster) if (auto mv = e->getMasterVolumePlugin()) mv->setVolumeDb (0.0f);   // a new master: 0 dB, not the engine's -3
+        return e;
     }
     // The file the edit's relative audio paths (and %projectdir% for recordings) are made from. It is held in a shared
     // cell that Save As moves along, so a new project saved somewhere keeps finding its audio (it used to stay the
@@ -207,6 +210,8 @@ public:
             // the defaults for new projects (Settings > General)
             auto& ts = edit->tempoSequence;
             if (auto* t = ts.getTempo (0)) t->setBpm (Prefs::number ("new.tempo"));
+            // (user 2026-11-17 22:42) the master fader starts at 0 dB (the engine's own default is -3 dB)
+            if (auto mv = edit->getMasterVolumePlugin()) mv->setVolumeDb (0.0f);
             Prefs::S().set ("mix.panLaw", Prefs::choice ("new.panLaw"), true);          // (302) kept in the new project
             const int sigs[][2] = { { 4, 4 }, { 3, 4 }, { 6, 8 }, { 2, 4 }, { 5, 4 }, { 7, 8 }, { 12, 8 } };
             auto& sig = sigs[jlimit (0, 6, Prefs::choice ("new.timeSig"))];
@@ -357,9 +362,11 @@ public:
         // (a recovery copy or a backup: its audio paths are relative to the project it came from)
         const bool isCopy = f == recoveryFile() || f.getParentDirectory().getFileName() == "Backups";
         const auto base = isCopy && baseFileOf (state).existsAsFile() ? baseFileOf (state) : f;
+        const bool hadMaster = state.getChildWithName (te::IDs::MASTERVOLUME).isValid();
         auto newEdit = te::Edit::createEdit (te::Edit::Options { engine, state, id, liveRole, nullptr,
                                                                   te::Edit::getDefaultNumUndoLevels(), retrieverFor (base), {} });
         if (newEdit == nullptr) return -1;
+        if (! hadMaster) if (auto mv = newEdit->getMasterVolumePlugin()) mv->setVolumeDb (0.0f);   // a new master: 0 dB, not the engine's -3
         setEdit (std::move (newEdit), keepAs);
         edit->markAsChanged();
         sendChangeMessage();

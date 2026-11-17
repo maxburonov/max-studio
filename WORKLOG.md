@@ -2047,3 +2047,6 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   up at run time, else the view drawing itself; 360 px PNGs in app data/PluginThumbs; a blank one is not kept; right-click:
   Retake the picture); the first letter in the type colour until then. Window default 1000 x 680 (new size key).
   Syntax check OK (Main.cpp; MacKeys.mm is Mac-only - checked by the Mac build).
+- 2026-11-17 22:42 user: "default yangi proyektda ham master -3 bilan turibdi". Cause: the engine's Edit::Options default
+  (defaultMasterVolumedB = -3) applies whenever a project has no master volume yet (a new project, an imported one).
+  0.1.52: then the master is set to 0 dB (new project, makeEdit, load); saved projects keep their own master level.
