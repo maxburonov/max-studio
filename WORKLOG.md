@@ -2083,3 +2083,13 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   Commercial Terms + unmodified binary + each user's own sign-in). Plan: brain behind one interface - (a) the user's own
   Claude Code sign-in for Max Studio's own owner (personal use), (b) each user's own API key (Settings), (c) a local
   model for simple commands without internet; review with Anthropic sales before Max Studio is shared outside (TODO 305).
+- 2026-11-18 02:14 user "Ok" -> 0.1.55: Max AI part 1 coded (src/MaxAI.h + MainComponent: toggleMaxAI / aiProject / aiRun;
+  Settings > Max AI). Window > Max AI, Cmd+Shift+K (Cmd+K is the metronome). The panel as in design/max_ai_panel.png
+  (glass, orb, steps with ticks one by one, result card with Keep / Undo all, suggestion chips, the brain as a pill
+  menu). The brain answers a JSON plan; only these steps exist: volume, volumeBy, pan, mute, solo, rename, colour (no
+  yellow / amber), addTrack, select, addPlugin, removePlugin, bypass, tempo, marker, play, stop, goto, command (menu
+  commands, minus new / open / save as / import / settings ...). All steps of a plan are one undo transaction.
+  Brains: Claude Code headless (claude -p, --system-prompt, --output-format json, --no-session-persistence,
+  --strict-mcp-config, file / shell / web tools disallowed, ANTHROPIC_API_KEY removed from its environment), the
+  Messages API with the user's key, or Simple (offline word rules). Not yet: the mic (voice), part 2 (effects built
+  from blocks). Main.cpp syntax check OK; not run yet - needs the Mac build (Claude Code installed + signed in).

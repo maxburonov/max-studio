@@ -466,6 +466,24 @@ namespace Prefs
         add (toggle ("maxcomp.classic", "Appearance", "Plugin windows", "Max Comp: the classic hardware look", "Off: the new look (colour by character)", false));
         add (toggle ("kk.on", "MIDI & Controllers", "Control surfaces", "Komplete Kontrol keyboards (S MK2, A, M)",
                      "Transport, 4D encoder, the Mixer view with names and meters, the knobs on the Komplete Kontrol plugin. Needs NI's Komplete Kontrol software installed", true));
+        //============================================================================== Max AI (MaxAI.h, user 2026-11-18)
+        add (choice ("ai.brain", "Max AI", "Brain", "What Max AI thinks with",
+                     "Claude - your plan: Claude Code on this Mac, signed in with your own Claude plan (counts against its limits). "
+                     "Claude - API key: your own key, billed to it. Simple: offline, plain commands only (\"vox -3 db\", \"mute drums\")",
+                     { "Claude - your plan (Claude Code)", "Claude - API key", "Simple - offline" }, 0));
+        add (choice ("ai.model", "Max AI", "Brain", "Model", "Fast answers, or the strongest model for harder requests",
+                     { "Fast (Sonnet)", "Strongest (Opus)" }, 0));
+        {
+            Def d; d.key = "ai.claudePath"; d.section = "Max AI"; d.group = "Claude Code"; d.label = "Claude Code at";
+            d.help = "Empty: found by itself (~/.local/bin, Homebrew ...). Or the full path of the claude program"; d.type = T::text; d.def = String();
+            add (d);
+        }
+        {
+            Def d; d.key = "ai.apiKey"; d.section = "Max AI"; d.group = "API key"; d.label = "Claude API key";
+            d.help = "Only for \"Claude - API key\": a key from platform.claude.com, kept on this computer, sent only to api.anthropic.com";
+            d.type = T::text; d.def = String();
+            add (d);
+        }
         add (toggle ("fp.on", "MIDI & Controllers", "Control surfaces", "PreSonus FaderPort v2", "The built-in driver: motor fader, knob, every button", true));
 
         //============================================================================== the pages (2026-11-09: 12 pages in 4 groups)

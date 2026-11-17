@@ -53,6 +53,8 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "AudioDevicePanel.h"
 #include "BatchFades.h"
 #include "AudioQuantize.h"
+#include "AiLook.h"
+#include "MaxAI.h"
 
 //==============================================================================
 namespace Cmd
@@ -80,6 +82,7 @@ namespace Cmd
         mouseActions,                                        // (307) Options > Mouse Actions
         clipTrackUp, clipTrackDown,                          // (user 2026-11-13) Ctrl+Opt+Cmd + Up / Down: clips to the track above / below
         unlinkMelodyne,                                      // (user 2026-11-13) Item > Unlink Melodyne Copy
+        maxAI,                                               // (user 2026-11-18) Window > Max AI (Cmd+Shift+K)
         lastCmd
     };
 }
@@ -5854,6 +5857,7 @@ public:
     void resized() override
     {
         auto r = getLocalBounds();
+        if (aiPanel != nullptr) layoutMaxAI();
         jobsOverlay.setBounds (r);
         jobsOverlay.topInset = topH + (toolbarVisible ? 34 : 0) + 14;
         top.setBounds (r.removeFromTop (topH));
@@ -11018,6 +11022,251 @@ public:
             if (s.containsIgnoreCase (w)) return true;
         return false;
     }
+    //==========================================================================
+    // Max AI (MaxAI.h): the panel, what the project looks like to it, and the steps it may run
+    std::unique_ptr<MaxAI::Panel> aiPanel;
+    te::Track::Ptr aiNewTrack;          // "new" in a plan: the track the plan just added
+
+    void layoutMaxAI()
+    {
+        const int w = jmin (getWidth() - 40, 1320), h = jmin (getHeight() - 140, 600);
+        aiPanel->setBounds ((getWidth() - w) / 2, getHeight() - statusH - h - 18, w, h);
+    }
+
+    void toggleMaxAI()
+    {
+        if (aiPanel != nullptr && aiPanel->isVisible()) { aiPanel->setVisible (false); return; }
+        if (aiPanel == nullptr)
+        {
+            aiPanel = std::make_unique<MaxAI::Panel>();
+            aiPanel->onClose = [this] { aiPanel->setVisible (false); };
+            auto& h = MaxAI::host();
+            h.project = [this] { return aiProject(); };
+            h.run = [this] (const var& st, String& done) { return aiRun (st, done); };
+            h.beginUndo = [this] (const String& name) { aiNewTrack = nullptr; project.getEdit().getUndoManager().beginNewTransaction (name); };
+            h.undo = [this] (const String&)
+            {
+                auto& um = project.getEdit().getUndoManager();
+                if (! um.canUndo()) return false;
+                um.undo(); arrange.repaintClips(); return true;
+            };
+            addChildComponent (*aiPanel);
+        }
+        layoutMaxAI();
+        aiPanel->setVisible (true);
+        aiPanel->toFront (false);
+        aiPanel->focusInput();
+    }
+
+    Array<te::Track*> aiTracks()
+    {
+        Array<te::Track*> out;
+        for (auto t : te::getAllTracks (project.getEdit()))
+            if (! t->isMasterTrack() && ! t->isTempoTrack() && ! t->isMarkerTrack() && ! t->isChordTrack() && ! t->isArrangerTrack()) out.add (t);
+        return out;
+    }
+
+    te::Track* aiTrack (const var& ref)
+    {
+        auto list = aiTracks();
+        const auto s = ref.toString().trim();
+        if (s.equalsIgnoreCase ("new")) return aiNewTrack.get();
+        if (s.equalsIgnoreCase ("selected")) return project.selectedTrack.get();
+        if (ref.isInt() || ref.isDouble() || (s.isNotEmpty() && s.containsOnly ("0123456789")))
+        {
+            const int n = s.getIntValue();
+            return isPositiveAndBelow (n - 1, list.size()) ? list[n - 1] : nullptr;
+        }
+        for (auto t : list) if (t->getName().equalsIgnoreCase (s)) return t;
+        for (auto t : list) if (t->getName().containsIgnoreCase (s) && s.length() >= 2) return t;
+        return nullptr;
+    }
+
+    var aiProject()
+    {
+        auto& e = project.getEdit();
+        auto& ts = e.tempoSequence;
+        auto bar = [&] (double sec) { return ts.toBarsAndBeats (te::TimePosition::fromSeconds (sec)).bars + 1; };
+        auto o = std::make_unique<DynamicObject>();
+        o->setProperty ("tempo", ts.getTempo (0) != nullptr ? ts.getTempo (0)->getBpm() : 120.0);
+        o->setProperty ("key", e.state.getProperty ("maxKey").toString());
+        o->setProperty ("playheadBar", bar (e.getTransport().getPosition().inSeconds()));
+        o->setProperty ("playing", e.getTransport().isPlaying());
+        o->setProperty ("selectedTrack", project.selectedTrack != nullptr ? project.selectedTrack->getName() : String());
+        Array<var> tracks;
+        int n = 0;
+        for (auto t : aiTracks())
+        {
+            auto tr = std::make_unique<DynamicObject>();
+            tr->setProperty ("n", ++n);
+            tr->setProperty ("name", t->getName());
+            String kind = t->isFolderTrack() ? "folder" : "audio";
+            if (auto at = dynamic_cast<te::AudioTrack*> (t))
+            {
+                for (auto p : at->pluginList) if (p->isSynth()) kind = "instrument";
+                if (auto vp = at->getVolumePlugin()) { tr->setProperty ("volumeDb", std::round (vp->getVolumeDb() * 10.0f) / 10.0f); tr->setProperty ("pan", roundToInt (vp->getPan() * 100.0f)); }
+                tr->setProperty ("clips", at->getClips().size());
+            }
+            tr->setProperty ("kind", kind);
+            if (t->isMuted (false)) tr->setProperty ("mute", true);
+            if (t->isSolo (false)) tr->setProperty ("solo", true);
+            Array<var> pl;
+            for (auto p : t->pluginList)
+                if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr)
+                    pl.add (p->getName() + (p->isEnabled() ? String() : String (" (bypassed)")));
+            if (! pl.isEmpty()) tr->setProperty ("plugins", pl);
+            if (auto f = t->getParentFolderTrack()) tr->setProperty ("inFolder", f->getName());
+            tracks.add (var (tr.release()));
+        }
+        o->setProperty ("tracks", tracks);
+        Array<var> parts, markers;
+        for (auto t : te::getAllTracks (e))
+            if (t->isArrangerTrack() || t->isMarkerTrack())
+                if (auto ct = dynamic_cast<te::ClipTrack*> (t))
+                    for (auto c : ct->getClips())
+                    {
+                        auto x = std::make_unique<DynamicObject>();
+                        x->setProperty ("name", c->getName());
+                        x->setProperty ("bar", bar (c->getPosition().getStart().inSeconds()));
+                        if (t->isArrangerTrack()) x->setProperty ("endBar", bar (c->getPosition().getEnd().inSeconds() - 0.001));
+                        (t->isArrangerTrack() ? parts : markers).add (var (x.release()));
+                    }
+        if (! parts.isEmpty()) o->setProperty ("songParts", parts);
+        if (! markers.isEmpty()) o->setProperty ("markers", markers);
+        // the plug-ins there are (effects and instruments), and the menu commands
+        StringArray fx, inst;
+        for (auto& c : PluginChoice::all (e.engine)) (c.isInstrument ? inst : fx).addIfNotAlreadyThere (c.name);
+        o->setProperty ("PLUGINS", var (StringArray (fx.strings.getRawDataPointer(), jmin (fx.size(), 400)).joinIntoString (" | ")));
+        o->setProperty ("INSTRUMENTS", var (StringArray (inst.strings.getRawDataPointer(), jmin (inst.size(), 150)).joinIntoString (" | ")));
+        StringArray cmds;
+        for (int id = Cmd::newProject; id < Cmd::lastCmd; ++id)
+            if (! aiCommandBlocked (id)) { auto nm = commands.getNameOfCommand (id).upToFirstOccurrenceOf (String (CharPointer_UTF8 ("\xe2\x80\xa6")), false, false).trim(); if (nm.isNotEmpty()) cmds.add (nm); }
+        o->setProperty ("COMMANDS", cmds.joinIntoString (" | "));
+        return var (o.release());
+    }
+
+    // commands Max AI may not run: they replace or leave the project, or open a file dialog
+    static bool aiCommandBlocked (int id)
+    {
+        return id == Cmd::newProject || id == Cmd::openProject || id == Cmd::saveAs || id == Cmd::saveTemplate || id == Cmd::newFromTemplate
+            || id == Cmd::importFromProject || id == Cmd::collectMedia || id == Cmd::maxAI || id == Cmd::actionList || id == Cmd::settings
+            || (id >= Cmd::openSlot1 && id <= Cmd::openSlot10);
+    }
+
+    // one step of a plan; "" = done (done = what happened, for the list), else why not
+    String aiRun (const var& st, String& done)
+    {
+        auto& e = project.getEdit();
+        const auto d = st.getProperty ("do", var()).toString();
+        auto num = [&] (const char* k, double def) { const auto v = st.getProperty (k, var()); return v.isVoid() ? def : (double) v; };
+        auto onOff = [&] { const auto v = st.getProperty ("on", var()); return v.isVoid() ? true : (bool) v; };
+        if (d == "tempo")
+        {
+            const double bpm = num ("bpm", 0);
+            if (bpm < 20 || bpm > 400) return "a tempo of 20 - 400 BPM";
+            if (auto t0 = e.tempoSequence.getTempo (0)) TempoEdit::setBpm (e, *t0, bpm);
+            done = "Tempo " + String (bpm, bpm == std::floor (bpm) ? 0 : 2) + " BPM"; return {};
+        }
+        if (d == "play") { e.getTransport().play (false); done = "Playing"; return {}; }
+        if (d == "stop") { e.getTransport().stop (false, false); done = "Stopped"; return {}; }
+        if (d == "goto" || d == "marker")
+        {
+            const int b = jmax (1, (int) num ("bar", 1));
+            const auto at = e.tempoSequence.toTime (te::tempo::BarsAndBeats { b - 1, {} });
+            if (d == "goto") { e.getTransport().setPosition (at); done = "To bar " + String (b); return {}; }
+            auto m = e.getMarkerManager().createMarker (-1, at, {}, nullptr);
+            if (m == nullptr) return "no marker track";
+            m->setName (st.getProperty ("name", var()).toString().isNotEmpty() ? st.getProperty ("name", var()).toString() : "Marker");
+            done = "Marker \"" + m->getName() + "\" at bar " + String (b); return {};
+        }
+        if (d == "addTrack")
+        {
+            const bool inst = st.getProperty ("kind", var()).toString() == "instrument";
+            auto* t = addTrack (inst, st.getProperty ("name", var()).toString(), false);
+            if (t == nullptr) return "could not add a track";
+            aiNewTrack = t;
+            done = "New " + String (inst ? "instrument" : "audio") + " track \"" + t->getName() + "\""; return {};
+        }
+        if (d == "command")
+        {
+            const auto want = st.getProperty ("name", var()).toString().trim();
+            for (int id = Cmd::newProject; id < Cmd::lastCmd; ++id)
+            {
+                auto nm = commands.getNameOfCommand (id).upToFirstOccurrenceOf (String (CharPointer_UTF8 ("\xe2\x80\xa6")), false, false).trim();
+                if (nm.equalsIgnoreCase (want))
+                {
+                    if (aiCommandBlocked (id)) return "Max AI does not run that one - do it from the menu";
+                    commands.invokeDirectly (id, false);
+                    done = nm; return {};
+                }
+            }
+            return "no command \"" + want + "\"";
+        }
+        // the rest are about a track
+        auto* t = aiTrack (st.getProperty ("track", var()));
+        if (t == nullptr) return "no track \"" + st.getProperty ("track", var()).toString() + "\"";
+        const auto name = t->getName();
+        auto* at = dynamic_cast<te::AudioTrack*> (t);
+        auto* vp = at != nullptr ? at->getVolumePlugin() : nullptr;
+        if (d == "volume" || d == "volumeBy")
+        {
+            if (vp == nullptr) return "that track has no fader";
+            const float db = (float) jlimit (-60.0, 12.0, d == "volume" ? num ("db", 0) : vp->getVolumeDb() + num ("db", 0));
+            vp->setVolumeDb (db);
+            done = name + ": fader " + String (db, 1) + " dB"; return {};
+        }
+        if (d == "pan")
+        {
+            if (vp == nullptr) return "that track has no pan";
+            const float p = (float) jlimit (-100.0, 100.0, num ("pan", 0));
+            vp->setPan (p / 100.0f);
+            done = name + ": pan " + (p == 0 ? String ("centre") : String (std::abs (roundToInt (p))) + (p < 0 ? " L" : " R")); return {};
+        }
+        if (d == "mute") { t->setMute (onOff()); done = name + (onOff() ? ": muted" : ": unmuted"); return {}; }
+        if (d == "solo") { t->setSolo (onOff()); done = name + (onOff() ? ": solo" : ": solo off"); return {}; }
+        if (d == "select") { project.selectTrack (t); done = name + " selected"; return {}; }
+        if (d == "rename")
+        {
+            const auto nn = st.getProperty ("name", var()).toString().trim();
+            if (nn.isEmpty()) return "no name";
+            t->setName (nn); done = name + " -> " + nn; return {};
+        }
+        if (d == "colour" || d == "color")
+        {
+            auto hex = st.getProperty ("colour", st.getProperty ("color", var())).toString().trim().removeCharacters ("#");
+            if (hex.length() != 6 || ! hex.containsOnly ("0123456789abcdefABCDEF")) return "a colour as #RRGGBB";
+            const auto c = Colour::fromString ("ff" + hex);
+            const float hue = c.getHue() * 360.0f;
+            if (hue > 35.0f && hue < 70.0f && c.getSaturation() > 0.3f) return "no yellow / amber colours";
+            t->setColour (c); done = name + ": new colour"; return {};
+        }
+        if (d == "addPlugin")
+        {
+            const auto want = st.getProperty ("plugin", var()).toString().trim();
+            auto all = PluginChoice::all (e.engine);
+            const PluginChoice* pick = nullptr;
+            for (auto& c : all) if (c.name.equalsIgnoreCase (want)) { pick = &c; break; }
+            if (pick == nullptr) for (auto& c : all) if (want.length() >= 3 && c.name.containsIgnoreCase (want)) { pick = &c; break; }
+            if (pick == nullptr) return "no plug-in \"" + want + "\" here";
+            if (! TrackHelpers::addPluginToTrack (e, t, *pick, -1, false)) return "it would not load";
+            done = name + ": " + pick->name + " added"; return {};
+        }
+        if (d == "removePlugin" || d == "bypass")
+        {
+            const auto want = st.getProperty ("plugin", var()).toString().trim().upToFirstOccurrenceOf (" (bypassed)", false, true);
+            for (auto p : t->pluginList)
+                if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && (p->getName().equalsIgnoreCase (want) || (want.length() >= 3 && p->getName().containsIgnoreCase (want))))
+                {
+                    const auto pn = p->getName();
+                    if (d == "bypass") { p->setEnabled (! onOff()); done = name + ": " + pn + (onOff() ? " bypassed" : " on"); }
+                    else { p->deleteFromParent(); done = name + ": " + pn + " removed"; }
+                    return {};
+                }
+            return "no \"" + want + "\" on " + name;
+        }
+        return "not a step Max AI knows (" + d + ")";
+    }
+
     void setStatus (const String& s)
     {
         statusMessage = s; statusIsError = looksLikeFailure (s);
@@ -11560,6 +11809,7 @@ public:
             case Cmd::scrollInPlay:   info.setInfo ("Scroll in Play (playhead in the middle)", "While playing, the playhead stays in the middle and the song glides under it", "View", 0); info.addDefaultKeypress ('f', ctrlX | ModifierKeys::shiftModifier); info.setTicked (arrange.view.scrollInPlay); break;
             case Cmd::chordPads:      info.setInfo (String (juce::CharPointer_UTF8 ("Chord Pads & Keyboard\xe2\x80\xa6")), {}, "Window", 0); info.addDefaultKeypress ('k', alt); break;
             case Cmd::trackManager:   info.setInfo (String (juce::CharPointer_UTF8 ("Track Manager\xe2\x80\xa6")), "Every track in one table: show / hide, on, mute, solo, record, freeze, output", "Track", 0); break;
+            case Cmd::maxAI:          info.setInfo (String (CharPointer_UTF8 ("Max AI\xe2\x80\xa6")), "Say what you want done in the project", "Window", 0); info.addDefaultKeypress ('k', cmdK | sh); break;
             case Cmd::bigClock:       info.setInfo (String (juce::CharPointer_UTF8 ("Big Clock\xe2\x80\xa6")), "The playhead in large type (bars, time, tempo)", "Window", 0); break;
             case Cmd::performanceWin: info.setInfo (String (juce::CharPointer_UTF8 ("Performance\xe2\x80\xa6")), "What the audio engine and each track cost now", "Window", 0); break;
             case Cmd::settings:       info.setInfo (String (juce::CharPointer_UTF8 ("Settings\xe2\x80\xa6")), {}, "Options", 0); info.addDefaultKeypress (',', cmdK); break;
@@ -12187,6 +12437,7 @@ public:
                 break;
             }
             case Cmd::autoFx:           autoFx(); break;
+            case Cmd::maxAI:            toggleMaxAI(); break;
             case Cmd::toggleAutoScroll: Prefs::S().set ("view.follow", ! arrange.view.autoScroll); setStatus (arrange.view.autoScroll ? "Follow playhead on" : "Follow playhead off"); break;
             case Cmd::clipGainUp:     clipGain (1.0f, false); break;
             case Cmd::slipLeft:       slipContents (-1); break;
@@ -12607,7 +12858,7 @@ public:
                     break;
             case 7: add (Cmd::playStop); add (Cmd::record); add (Cmd::goStart); add (Cmd::goEnd); add (Cmd::rewindBar); add (Cmd::forwardBar); add (Cmd::prevMarker); add (Cmd::nextMarker); add (Cmd::toggleLoop); add (Cmd::toggleClick); add (Cmd::tapTempo);
                     m.addSeparator(); add (Cmd::actionList); add (Cmd::mouseActions); m.addItem (String (juce::CharPointer_UTF8 ("Key Shortcuts\xe2\x80\xa6")), [this] { showKeyEditor(); }); break;
-            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::mixerWindow); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); m.addSeparator(); add (Cmd::trackManager); add (Cmd::performanceWin); add (Cmd::bigClock); break;
+            case 8: add (Cmd::showArrange); add (Cmd::showMixer); add (Cmd::mixerWindow); add (Cmd::showBrowser); add (Cmd::showRack); add (Cmd::showPiano); add (Cmd::chordPads); add (Cmd::maxAI); m.addSeparator(); add (Cmd::trackManager); add (Cmd::performanceWin); add (Cmd::bigClock); break;
             case 9: add (Cmd::toggleQuickHelp); add (Cmd::shortcutSheet); add (Cmd::about); break;
             default: break;
         }
