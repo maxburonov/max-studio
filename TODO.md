@@ -857,3 +857,4 @@
 - 2026-11-17 22:09 user "tune qismini ham yasa" -> 0.1.49 TUNE module (WORKLOG). To check by ear on the Mac.
 - 2026-11-17 22:24 user: render WHERE -> project folder option (0.1.50).
 - 2026-11-17 22:31 user: Quick FX plug-in tiles smaller -> mockup design/quickfx_small.png (A now / B compact 36 px / C smallest 26 px), waiting for the choice.
+- 2026-11-17 22:32 user: 'pluginlar oynasi rasmini demoqchiman' - each Quick FX tile shows a small picture of the plug-in's own window -> mockup design/quickfx_thumbs.png (taken on the Mac when the window is first open; first letter until then), waiting for OK.
