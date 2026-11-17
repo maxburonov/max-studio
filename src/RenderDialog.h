@@ -709,6 +709,7 @@ public:
         nameEd.onTextChange = [this] { Settings::get().setValue ("render.pattern", nameEd.getText()); updateSummary(); };
         folder = File (Settings::get().getValue ("render.folder"));
         if (! folder.isDirectory()) folder = Settings::userDir().getChildFile ("Renders");
+        intoProject = Settings::get().getBoolValue ("render.intoProject", false);
         addAndMakeVisible (folderB);
         folderB.onClick = [this] { chooseFolder(); };
         addAndMakeVisible (renderB); addAndMakeVisible (queueB); addAndMakeVisible (cancelB);
@@ -858,7 +859,7 @@ private:
     ToggleButton masterFxT, ditherT, wrapT, trimT, addT, revealT, realT;
     TextEditor nameEd;
     UI::FlatButton folderB { "" }, renderB { "Render" }, queueB { "Add to Render Queue" }, cancelB { "Cancel" };
-    File folder;
+    File folder; bool intoProject = false;
     String summary, summaryTitle, rangeText;
     Rectangle<int> summaryArea, footer, rangeStrip;
     std::vector<std::pair<String, Rectangle<int>>> labels;
@@ -904,12 +905,28 @@ private:
     bool formatIsLossy() const { auto f = fmt(); return f == ogg || f == mp3 || f == m4a; }
     static String extOf (Fmt f) { const char* e[] = { ".wav", ".aif", ".flac", ".ogg", ".mp3", ".m4a" }; return e[f]; }
 
+    // (user 2026-11-17 22:24) where: the project's own folder (its "Renders" folder, beside the project file), the last
+    // folder chosen, or another one
+    File projectRenders() const { const auto f = project.getFile(); return f == File() ? File() : f.getParentDirectory().getChildFile ("Renders"); }
+    File target() const { return intoProject && projectRenders() != File() ? projectRenders() : folder; }
     void chooseFolder()
+    {
+        PopupMenu m;
+        const auto pr = projectRenders();
+        m.addItem ("Project folder" + (pr != File() ? "  (" + pr.getParentDirectory().getFileName() + "/Renders)" : String ("  (save the project first)")),
+                   pr != File(), intoProject, [this] { intoProject = true; Settings::get().setValue ("render.intoProject", true); updateSummary(); });
+        m.addItem ("Folder: " + folder.getFullPathName(), true, ! intoProject, [this] { intoProject = false; Settings::get().setValue ("render.intoProject", false); updateSummary(); });
+        m.addSeparator();
+        m.addItem ("Choose another folder...", [this] { pickFolder(); });
+        m.showMenuAsync (PopupMenu::Options().withTargetComponent (&folderB));
+    }
+    void pickFolder()
     {
         chooser = std::make_unique<FileChooser> ("Render into this folder", folder);
         chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [this] (const FileChooser& fc)
         {
-            if (fc.getResult().isDirectory()) { folder = fc.getResult(); Settings::get().setValue ("render.folder", folder.getFullPathName()); updateSummary(); }
+            if (fc.getResult().isDirectory())
+            { folder = fc.getResult(); intoProject = false; Settings::get().setValue ("render.folder", folder.getFullPathName()); Settings::get().setValue ("render.intoProject", false); updateSummary(); }
         });
     }
 
@@ -1032,7 +1049,7 @@ private:
 
     void updateSummary()
     {
-        folderB.setButtonText (folder.getFullPathName());
+        folderB.setButtonText (intoProject && projectRenders() != File() ? "Project folder  " + String::fromUTF8 ("\xc2\xb7  ") + projectRenders().getFullPathName() : folder.getFullPathName());
         auto js = jobs();
         jobsCount = js.size();
         // the strip: the song, and the part(s) that will be rendered
@@ -1084,6 +1101,7 @@ private:
     void run()
     {
         auto& edit = project.getEdit();
+        const File folder = target();   // the project's Renders folder or the chosen one
         folder.createDirectory();
         auto js = jobs();
         if (js.empty()) { if (status) status ("Nothing to render"); return; }

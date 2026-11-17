@@ -2036,3 +2036,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   Amount 0 = the input delayed. Page: scale wheel (click notes), key menu (major / minor / chromatic), AUTO KEY (the learnt key,
   else what was heard), VIBRATO, FORMANT, two-octave keyboard, SUNG / CORRECTED trace, SPEED / HUMANIZE / AMOUNT; the card shows
   the scale on one octave and the note sung now with cents.
+- 2026-11-17 22:24 user (render dialog screenshot): "renderni shu joyiga proyekt papkasiga ham tanlaydigan qilib qo'yish kerak".
+  0.1.50: the WHERE folder button opens a menu - Project folder (<project>/Renders, beside the project file; disabled until
+  the project is saved), the last chosen folder, Choose another folder...; the choice is remembered (render.intoProject).
+  Also: TUNE trace note names only where they fit. Syntax check OK. 0.1.49 server build: MVSONG ALL PASSED.

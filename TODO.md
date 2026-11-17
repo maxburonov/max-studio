@@ -855,3 +855,4 @@
   ATTACK / RELEASE / MAKEUP), TAME (WIDE / SPLIT / delta LISTEN, SMOOTH / DE-ESS, SENSITIVITY / FOCUS / RANGE / SPEED / HARSH),
   on / off switches on the cards, bottom bar (settings menu, Analysis, Listen again, Intensity, Input / Output / Mix).
 - 2026-11-17 22:09 user "tune qismini ham yasa" -> 0.1.49 TUNE module (WORKLOG). To check by ear on the Mac.
+- 2026-11-17 22:24 user: render WHERE -> project folder option (0.1.50).

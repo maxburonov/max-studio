@@ -918,7 +918,8 @@ public:
             if ((mask >> ((k % 12 + 12) % 12)) & 1u)
             { const float y = yOf ((float) k); if (y < pr.getY() || y > pr.getBottom()) continue;
               g.setColour (Colours::white.withAlpha (0.07f)); g.fillRect (pr.getX(), y, pr.getWidth() - 30, 1.0f);
-              g.setColour (Colour (0x99a0b4f0)); g.drawText (String (pcName (k)) + String (k / 12 - 1), Rectangle<float> (pr.getRight() - 28, y - 7, 28, 14), Justification::centredRight); }
+              if (pr.getHeight() / (2 * span) >= 13.0f || (k % 12 + 12) % 12 == 0 || (k % 3) == 0)   // names only where they fit
+              { g.setColour (Colour (0x99a0b4f0)); g.drawText (String (pcName (k)) + String (k / 12 - 1), Rectangle<float> (pr.getRight() - 28, y - 7, 28, 14), Justification::centredRight); } }
         for (int pass = 0; pass < 2; ++pass)
         {
             Path p; bool pen = false;
