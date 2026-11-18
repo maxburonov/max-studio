@@ -1,0 +1,68 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1600px;height:1180px;background:#141414;font-family:Inter,-apple-system,"Helvetica Neue",Arial,sans-serif;color:#eaeaea;padding:30px 40px}
+h2{font-size:15px;color:#868686;font-weight:600;margin:0 0 12px 4px;letter-spacing:.3px}
+.p{position:relative;height:500px;border-radius:12px;background:#1d1d1d;border:1px solid #3a3a3a;box-shadow:0 18px 50px rgba(0,0,0,.6);overflow:hidden;margin-bottom:34px}
+.sweep{position:absolute;left:0;right:0;top:0;height:2px;background:#2a2a2a}
+.sweep i{position:absolute;top:0;height:2px;width:34%;left:var(--x);background:linear-gradient(90deg,transparent,#2f7de1,#5aa2f0,transparent);box-shadow:0 0 12px #2f7de1}
+.hd{height:56px;display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid #2a2a2a;background:#262626}
+.spark{width:22px;height:22px;position:relative}
+.spark svg{position:absolute;inset:0}
+.glow{position:absolute;inset:-8px;border-radius:50%;background:radial-gradient(circle,rgba(47,125,225,var(--g)) 0,transparent 70%)}
+.t{font-size:15px;font-weight:700}.s{font-size:12px;color:#868686;margin-left:6px}
+.shimmer{background:linear-gradient(90deg,#eaeaea 0,#eaeaea 35%,#9cc6ff 50%,#eaeaea 65%,#eaeaea 100%);-webkit-background-clip:text;color:transparent}
+.sp{flex:1}.pill{font-size:12px;color:#b6b6b6;background:#313131;border:1px solid #3a3a3a;border-radius:6px;padding:5px 10px}
+.body{display:flex;gap:16px;padding:16px 18px;height:332px}
+.chat{flex:1.1;display:flex;flex-direction:column;gap:10px}
+.me{align-self:flex-end;background:#2f7de1;padding:9px 13px;border-radius:10px 10px 3px 10px;font-size:14px;max-width:80%}
+.ai{font-size:14px;color:#d6d6d6;line-height:1.45}
+.st{display:flex;align-items:center;gap:10px;font-size:13px;color:#b6b6b6;background:#262626;border:1px solid #313131;padding:7px 10px;border-radius:7px}
+.st.new{opacity:.55;transform:translateY(4px)}
+.ck{width:16px;height:16px;border-radius:50%;background:#1fc25e;color:#0b1a10;font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.ck.run{background:none;border:2px solid #2f7de1;border-right-color:transparent}
+.st i{margin-left:auto;font-style:normal;color:#868686;font-size:11.5px}
+.dots span{display:inline-block;width:6px;height:6px;border-radius:50%;background:#5aa2f0;margin-right:4px}
+.card{flex:.9;border-radius:9px;background:#262626;border:1px solid #313131;padding:14px}
+.card .n{font-size:15px;font-weight:700;margin-left:8px}.tag{font-size:10px;font-weight:700;padding:3px 6px;border-radius:4px;background:#2f7de1}
+.row{display:flex;align-items:center;gap:9px;font-size:13px;color:#d6d6d6;margin-top:12px}.row b{width:6px;height:6px;border-radius:50%;background:#5aa2f0}
+.btns{display:flex;gap:8px;position:absolute;bottom:136px}
+.b{font-size:13px;font-weight:600;padding:8px 14px;border-radius:6px;background:#313131;border:1px solid #3a3a3a}.b.p1{background:#2f7de1;border-color:#2f7de1}
+.chips{display:flex;gap:7px;padding:0 18px}.chips span{font-size:12px;color:#b6b6b6;background:#262626;border:1px solid #313131;border-radius:6px;padding:5px 10px}
+.inp{margin:10px 18px 0;height:46px;border-radius:8px;background:#141414;border:1px solid var(--b);display:flex;align-items:center;gap:10px;padding:0 8px 0 14px;box-shadow:0 0 0 3px var(--r)}
+.inp .x{font-size:14px;color:#eaeaea}.inp em{color:#686868;font-style:normal}
+.cur{width:2px;height:18px;background:#5aa2f0;display:inline-block;vertical-align:middle}
+.go{width:32px;height:32px;border-radius:6px;background:#2f7de1;display:flex;align-items:center;justify-content:center;font-weight:800}
+.note{position:absolute;right:18px;top:64px;font-size:11px;color:#5aa2f0}
+.ann{font-size:11.5px;color:#5aa2f0;background:#14243a;border:1px solid #2f7de1;border-radius:5px;padding:3px 7px;position:absolute}
+</style></head><body>
+<h2>IDLE — the DAW's own colours; only the spark breathes slowly (once in 4 s)</h2>
+<div class="p">
+ <div class="sweep"></div>
+ <div class="hd"><div class="spark"><div class="glow" style="--g:.25"></div><svg viewBox="0 0 22 22"><path d="M11 1 L13.6 8.4 L21 11 L13.6 13.6 L11 21 L8.4 13.6 L1 11 L8.4 8.4Z" fill="#5aa2f0"/></svg></div>
+  <span class="t">Max AI</span><span class="s">says it, does it — all of it on one Undo</span><span class="sp"></span><span class="pill">2 tracks · selected: Lead Vox</span><span class="pill">Claude · your plan ▾</span><span class="pill">✕</span></div>
+ <div class="body"><div class="chat" style="justify-content:flex-end"><div class="ai" style="color:#868686">Ask for a change in the project — levels, plug-ins, tracks, tempo, any menu command.</div></div></div>
+ <div class="chips"><span>✦ Vocals 2 dB louder</span><span>✦ Mute all but drums and bass</span><span>✦ Max Voice on the lead vocal</span><span>✦ Tempo 120</span></div>
+ <div class="inp" style="--b:#3a3a3a;--r:transparent"><span class="x"><em>Say what you want done…</em></span><span class="sp"></span><div class="go">↑</div></div>
+</div>
+<h2>WORKING — a blue light runs along the top edge, the spark spins and glows, "Max AI" shimmers, three dots wave, each step slides in and ticks</h2>
+<div class="p">
+ <div class="sweep"><i style="--x:38%"></i></div>
+ <div class="hd"><div class="spark"><div class="glow" style="--g:.7"></div><svg viewBox="0 0 22 22" style="transform:rotate(22deg)"><path d="M11 1 L13.6 8.4 L21 11 L13.6 13.6 L11 21 L8.4 13.6 L1 11 L8.4 8.4Z" fill="#9cc6ff"/></svg></div>
+  <span class="t shimmer">Max AI</span><span class="s">working…</span><span class="sp"></span><span class="pill">2 tracks · selected: Lead Vox</span><span class="pill">Claude · your plan ▾</span><span class="pill">✕</span></div>
+ <div class="body">
+  <div class="chat">
+   <div class="me">Rename Audio 1 to Lead Vox, −3 dB, and put Max Voice on it</div>
+   <div class="ai">Done: Lead Vox at −3 dB with Max Voice.</div>
+   <div class="st"><span class="ck">✓</span>Audio 1 → Lead Vox</div>
+   <div class="st"><span class="ck">✓</span>Lead Vox: fader −3.0 dB</div>
+   <div class="st"><span class="ck run"></span>Lead Vox: Max Voice added<i>loading</i></div>
+  </div>
+  <div class="card"><span class="tag">AI</span><span class="n">Lead vocal</span>
+   <div class="row"><b></b>Audio 1 → Lead Vox</div><div class="row"><b></b>Lead Vox: fader −3.0 dB</div><div class="row"><b></b>Lead Vox: Max Voice added</div>
+  </div>
+ </div>
+ <div class="chips"><span>✦ Vocals 2 dB louder</span><span>✦ Mute all but drums and bass</span><span>✦ Max Voice on the lead vocal</span><span>✦ Tempo 120</span></div>
+ <div class="inp" style="--b:#2f7de1;--r:rgba(47,125,225,.18)"><span class="x"><span class="dots"><span style="opacity:1"></span><span style="opacity:.6"></span><span style="opacity:.3"></span></span></span><span class="sp"></span><div class="go" style="opacity:.45">↑</div></div>
+ <div class="btns" style="right:30px"><span class="b p1">Keep</span><span class="b">Undo all</span></div>
+</div>
+</body></html>

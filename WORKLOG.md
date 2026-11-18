@@ -2098,3 +2098,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   old Word Stretch one (known since 0.1.16, TODO 308). Max AI opens (Window > Max AI), the panel draws as the mockup;
   first request -> "Claude Code is not on this Mac" (the app found no claude program: Claude Code is not installed for
   the user). To fix in the panel: the input box shows the default blue outline (draw our own).
+- 2026-11-18 10:05 user: Max AI window in the DAW's own colours, with a few animations so it is seen to be AI -> mockup
+  design/max_ai_panel_daw.png (+ .html): theme palette (bg1 / bg2 / lines / accent blue), idle: the spark breathes;
+  working: a light runs along the top edge, the spark turns and glows, "Max AI" shimmers, three dots wave in the input,
+  steps slide in and tick. Also: our own input box (no default blue outline). Waiting for OK.

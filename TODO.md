@@ -863,3 +863,4 @@
 - [x] 323t (user 2026-11-18 00:5x): TUNE - clicks between notes; classic resampling + period splices (0.1.54, measured in WORKLOG)
 - [ ] 323u: TUNE Formant - real formant keeping on top of the resampler (or remove the chip)
 - [ ] 330 (user 2026-11-18 01:58 / 02:06 / 02:14): Max AI - part 1 (panel + commands) coded 0.1.55, to test on the Mac; part 2 effects from our blocks; voice input
+- [ ] 331 (user 2026-11-18 10:05): Max AI window in the DAW's colours + light AI animations - mockup design/max_ai_panel_daw.png, waiting for OK
