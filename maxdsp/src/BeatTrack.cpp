@@ -47,38 +47,46 @@ namespace maxdsp::beat
         std::vector<float> win (N), prev (bins, 0.0f), mag (bins);
         for (size_t i = 0; i < N; ++i) win[i] = 0.5f - 0.5f * (float) std::cos (6.283185307179586 * (double) i / (double) N);
         std::vector<std::complex<float>> buf (N);
-        std::vector<float> raw;
+        // two fluxes: the whole band (up to 8 kHz) and the low end (up to 200 Hz: kick, bass), each brought to the same
+        // spread and added - so a kick counts as much as a hat although it has far fewer bins (before: the low end x4 of
+        // the same sum; a 105 BPM test loop's beats landed on the offbeats without it, synthetic pure kicks under
+        // broadband hats still lost)
+        std::vector<float> rawAll, rawLow;
+        const size_t lowBins = (size_t) (200.0 / sr * (double) N) + 1;
         for (size_t s = 0; s + N <= n; s += hop)
         {
             for (size_t i = 0; i < N; ++i) buf[i] = { x[s + i] * win[i], 0.0f };
             fft (buf);
-            float flux = 0;
-            // the low end (kick, bass: up to ~200 Hz) counts 4 times: the beat lives there; hats and offbeat chords
-            // pulled the beats onto the offbeats before (a 105 BPM test loop: the beats landed 0.22 s after the kicks)
-            const size_t lowBins = (size_t) (200.0 / sr * (double) N) + 1;
+            float all = 0, low = 0;
             for (size_t k = 1; k < bins; ++k)
             {
                 mag[k] = std::log1p (100.0f * std::abs (buf[k]));
-                flux += std::max (0.0f, mag[k] - prev[k]) * (k <= lowBins ? 4.0f : 1.0f);
+                const float d = std::max (0.0f, mag[k] - prev[k]);
+                all += d; if (k <= lowBins) low += d;
             }
             prev = mag;
-            raw.push_back (flux);
+            rawAll.push_back (rawAll.empty() ? 0.0f : all); rawLow.push_back (rawLow.empty() ? 0.0f : low);
         }
-        if (! raw.empty()) raw[0] = 0;
         // take the slow level out (a running mean over ~0.5 s), keep what rises, unit spread
         const int half = std::max (1, (int) std::lround (0.25 * e.fps));
-        e.v.assign (raw.size(), 0.0f);
-        std::vector<double> cum (raw.size() + 1, 0.0);
-        for (size_t i = 0; i < raw.size(); ++i) cum[i + 1] = cum[i] + raw[i];
-        for (size_t i = 0; i < raw.size(); ++i)
+        auto norm = [half] (const std::vector<float>& raw)
         {
-            const size_t a = (size_t) std::max (0, (int) i - half), b = std::min (raw.size(), i + (size_t) half + 1);
-            const double mean = (cum[b] - cum[a]) / (double) (b - a);
-            e.v[i] = (float) std::max (0.0, raw[i] - mean);
-        }
-        double sq = 0; for (auto v : e.v) sq += (double) v * v;
-        const double sd = std::sqrt (sq / std::max<size_t> (1, e.v.size()));
-        if (sd > 0) for (auto& v : e.v) v = (float) (v / sd);
+            std::vector<float> v (raw.size(), 0.0f);
+            std::vector<double> cum (raw.size() + 1, 0.0);
+            for (size_t i = 0; i < raw.size(); ++i) cum[i + 1] = cum[i] + raw[i];
+            for (size_t i = 0; i < raw.size(); ++i)
+            {
+                const size_t a = (size_t) std::max (0, (int) i - half), b = std::min (raw.size(), i + (size_t) half + 1);
+                v[i] = (float) std::max (0.0, raw[i] - (cum[b] - cum[a]) / (double) (b - a));
+            }
+            double sq = 0; for (auto a : v) sq += (double) a * a;
+            const double sd = std::sqrt (sq / std::max<size_t> (1, v.size()));
+            if (sd > 0) for (auto& a : v) a = (float) (a / sd);
+            return v;
+        };
+        const auto A = norm (rawAll), L = norm (rawLow);
+        e.v.resize (A.size());
+        for (size_t i = 0; i < A.size(); ++i) e.v[i] = 0.5f * (A[i] + L[i]);
         return e;
     }
 
@@ -154,5 +162,170 @@ namespace maxdsp::beat
         int best = -1; float bv = minStrength;
         for (int i = i0; i <= i1; ++i) if (e.v[(size_t) i] > bv) { bv = e.v[(size_t) i]; best = i; }
         return best < 0 ? -1.0 : e.timeOf (best);
+    }
+}
+
+namespace maxdsp::beat
+{
+    Envelope fineEnvelope (const float* x, size_t n, double sr, double maxHz)
+    {
+        Envelope e;
+        const size_t N = sr > 60000 ? 2048 : 1024, hop = N / 8;
+        e.fps = sr / (double) hop;
+        e.offset = 0.5 * (double) N / sr;
+        if (n < N) return e;
+        const size_t bins = std::max<size_t> (2, std::min (N / 2, (size_t) (maxHz / sr * (double) N) + 1));
+        std::vector<float> win (N), prev (bins, 0.0f), mag (bins);
+        for (size_t i = 0; i < N; ++i) win[i] = 0.5f - 0.5f * (float) std::cos (6.283185307179586 * (double) i / (double) N);
+        std::vector<std::complex<float>> buf (N);
+        std::vector<float> raw;
+        for (size_t s = 0; s + N <= n; s += hop)
+        {
+            for (size_t i = 0; i < N; ++i) buf[i] = { x[s + i] * win[i], 0.0f };
+            fft (buf);
+            float flux = 0;
+            for (size_t k = 1; k < bins; ++k) { mag[k] = std::log1p (100.0f * std::abs (buf[k])); flux += std::max (0.0f, mag[k] - prev[k]); }
+            prev = mag;
+            raw.push_back (raw.empty() ? 0.0f : flux);
+        }
+        const int half = std::max (1, (int) std::lround (0.15 * e.fps));
+        std::vector<double> cum (raw.size() + 1, 0.0);
+        for (size_t i = 0; i < raw.size(); ++i) cum[i + 1] = cum[i] + raw[i];
+        e.v.assign (raw.size(), 0.0f);
+        for (size_t i = 0; i < raw.size(); ++i)
+        {
+            const size_t a = (size_t) std::max (0, (int) i - half), b = std::min (raw.size(), i + (size_t) half + 1);
+            e.v[i] = (float) std::max (0.0, raw[i] - (cum[b] - cum[a]) / (double) (b - a));
+        }
+        return e;
+    }
+
+    float percentile (const Envelope& e, double q)
+    {
+        if (e.v.empty()) return 0;
+        auto c = e.v;
+        const size_t k = std::min (c.size() - 1, (size_t) (std::clamp (q, 0.0, 1.0) * (double) (c.size() - 1)));
+        std::nth_element (c.begin(), c.begin() + (long) k, c.end());
+        return c[k];
+    }
+
+    double foldPeriod (const Envelope& e, double approx, int group, double range, double* sharpOut)
+    {
+        if (e.v.empty() || approx <= 0) return approx;
+        constexpr int nb = 192;
+        double best = approx, bestS = -1;
+        std::vector<double> h (nb);
+        // steps of 0.01 % of the period: over 1 minute at 105 BPM that is ~6 ms of drift at the end
+        const int steps = (int) std::ceil (range / 0.0001);
+        for (int s = -steps; s <= steps; ++s)
+        {
+            const double P = approx * (1.0 + 0.0001 * s), B = P * group;
+            std::fill (h.begin(), h.end(), 0.0);
+            double sum = 0;
+            for (size_t i = 0; i < e.v.size(); ++i)
+            {
+                if (e.v[i] <= 0) continue;
+                const double t = e.timeOf ((double) i);
+                const double ph = t / B - std::floor (t / B);
+                h[(size_t) std::min (nb - 1, (int) (ph * nb))] += e.v[i]; sum += e.v[i];
+            }
+            if (sum <= 0) continue;
+            const double mean = sum / nb; double sq = 0;
+            for (auto v : h) sq += (v / mean) * (v / mean);
+            const double sharp = sq / nb;
+            if (sharp > bestS) { bestS = sharp; best = P; }
+        }
+        if (sharpOut != nullptr) *sharpOut = bestS;
+        return best;
+    }
+
+    std::vector<double> snap (const Envelope& e, const std::vector<double>& times, double w, float minStrength, int* snappedOut)
+    {
+        std::vector<double> out; out.reserve (times.size());
+        int n = 0;
+        for (auto t : times)
+        {
+            const double s = strongestOnset (e, t - w, t + w, minStrength);
+            if (s >= 0) { out.push_back (s); ++n; } else out.push_back (t);
+        }
+        if (snappedOut != nullptr) *snappedOut = n;
+        return out;
+    }
+
+    Beats placeBeats (const float* x, size_t n, double sr, double prefer)
+    {
+        Beats r;
+        auto env = onsetEnvelope (x, n, sr);
+        if (env.v.size() < 32) return r;
+        const double P0 = beatPeriod (env, 60.0 / 200.0, 60.0 / 50.0, prefer);
+        auto dp = track (env, P0, 1500.0);
+        if (dp.size() < 4) { r.beats = dp; r.backbone = dp; r.periodSec = P0; return r; }
+        // the straight line through the DP beats (least squares on the beat number)
+        const double m = (double) dp.size();
+        double sk = 0, st = 0, skk = 0, skt = 0;
+        for (size_t k = 0; k < dp.size(); ++k) { sk += (double) k; st += dp[k]; skk += (double) k * (double) k; skt += (double) k * dp[k]; }
+        const double per = (m * skt - sk * st) / (m * skk - sk * sk), off = (st - per * sk) / m;
+        double worst = 0;
+        for (size_t k = 0; k < dp.size(); ++k) worst = std::max (worst, std::abs (dp[k] - (off + per * (double) k)));
+        auto fine = fineEnvelope (x, n, sr);
+        r.steady = per > 0 && worst < 0.08 * per;
+        if (r.steady)
+        {
+            const double P = foldPeriod (fine, per, 4, 0.03);
+            // the phase: the DP beats' mean phase on that period (a circular mean: the beats sit either side)
+            double cs = 0, sn = 0;
+            for (auto b : dp) { const double a = 6.283185307179586 * b / P; cs += std::cos (a); sn += std::sin (a); }
+            double ph = std::atan2 (sn, cs) / 6.283185307179586 * P; if (ph < 0) ph += P;
+            const double dur = (double) n / sr;
+            // from the first DP beat's place (no lines in the silence before the playing starts)
+            double t = ph + P * std::floor ((dp.front() - ph) / P + 0.5);
+            while (t < 0) t += P;
+            for (; t < dur; t += P) r.backbone.push_back (t);
+            r.periodSec = P;
+        }
+        else { r.backbone = dp; r.periodSec = per; }
+        const float thr = percentile (fine, 0.9);
+        const double w = std::min (0.035, 0.12 * r.periodSec);
+        r.beats = snap (fine, r.backbone, w, thr, &r.snapped);
+        std::vector<double> sh;
+        for (size_t i = 0; i < r.beats.size(); ++i) if (r.beats[i] != r.backbone[i]) sh.push_back (std::abs (r.beats[i] - r.backbone[i]) * 1000.0);
+        if (! sh.empty()) { std::nth_element (sh.begin(), sh.begin() + (long) (sh.size() / 2), sh.end()); r.medianShiftMs = sh[sh.size() / 2]; }
+        return r;
+    }
+
+    int lowEndDownbeat (const float* x, size_t n, double sr, const std::vector<double>& beats, int group, std::vector<double>* strengthOut)
+    {
+        group = std::max (1, group);
+        std::vector<double> s ((size_t) group, 0.0);
+        auto low = fineEnvelope (x, n, sr, 150.0);
+        for (size_t k = 0; k < beats.size(); ++k)
+        {
+            const int i0 = std::max (0, (int) std::floor ((beats[k] - 0.03 - low.offset) * low.fps));
+            const int i1 = std::min ((int) low.v.size() - 1, (int) std::ceil ((beats[k] + 0.03 - low.offset) * low.fps));
+            float mx = 0; for (int i = i0; i <= i1; ++i) mx = std::max (mx, low.v[(size_t) i]);
+            s[k % (size_t) group] += mx;
+        }
+        if (strengthOut != nullptr) *strengthOut = s;
+        return (int) (std::max_element (s.begin(), s.end()) - s.begin());
+    }
+
+    std::vector<double> subdivide (const Envelope& e, const std::vector<double>& beats, int parts, double w, float minStrength)
+    {
+        std::vector<double> out;
+        if (beats.empty()) return out;
+        parts = std::max (1, parts);
+        for (size_t k = 0; k + 1 < beats.size(); ++k)
+        {
+            out.push_back (beats[k]);
+            const double d = (beats[k + 1] - beats[k]) / parts;
+            const double ww = std::min (w, 0.3 * d);
+            for (int j = 1; j < parts; ++j)
+            {
+                const double t = beats[k] + d * j, s = strongestOnset (e, t - ww, t + ww, minStrength);
+                out.push_back (s >= 0 ? s : t);
+            }
+        }
+        out.push_back (beats.back());
+        return out;
     }
 }

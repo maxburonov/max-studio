@@ -1,31 +1,189 @@
 #pragma once
-// included from Main.cpp (after Tools.h, TempoEdit.h, Warp.h)
+// included from Main.cpp (after Tools.h, TempoEdit.h, Warp.h, SettingsWindow.h)
+#include "maxdsp/BeatTrack.h"
 
 //==============================================================================
-// Grid to Audio (user 2026-11-19 00:39 / 00:51, design/grid_to_audio.png): a recording played without a click keeps its
-// audio as it is; the project's grid moves onto it - every line (a bar, a 1/4, a 1/8 or a 1/16) onto its hit, a tempo
-// point at each line, so a limping (uneven) rhythm stays limping and MIDI written or quantized on the grid follows the
-// player. Lines with no hit near (a rest) sit between their neighbours. "Follow" below 100 % pulls the lines a part of the
-// way only (a smoother tempo). The fix by hand: "Grid Line to Playhead" moves the nearest line onto the playhead; the
-// lines before and after keep their places.
+// Grid to Audio (user 2026-11-19 00:39 / 00:51, design/grid_to_audio.png, the window design/grid_to_audio_window.png):
+// a recording played without a click keeps its audio as it is; the project's grid moves onto it - every line (a bar, a
+// beat, an 8th or a 16th) onto its hit, a tempo point at each line, so a limping (uneven) rhythm stays limping and MIDI
+// written or quantized on the grid follows the player.
+// The beats (user 2026-11-19 01:16 - 01:30: the first version's line-by-line search gave 45 - 202 BPM on a 105 BPM loop;
+// the second wobbled +-20 ms; the third - "zo'r"): maxdsp::beat::placeBeats - a DP beat tracker for the shape, one steady
+// tempo from the sharpest fold when the playing is steady, every line onto its hit within +-35 ms. 8ths / 16ths: the
+// beat split evenly, each inner line onto its hit (the limp stays). "Follow" below 100 % pulls the lines a part of the
+// way only (a smoother tempo).
+// By hand (user 2026-11-19 01:31 "surib qo'yish ... zoom ham ... algoritm adashsa"): in the window's picture a line can be
+// dragged, Alt+click puts the nearest line onto the nearest hit, double-click puts a line back, right-click makes a line
+// a bar's first beat; zoom with Cmd+wheel / pinch / the buttons. After Apply: "Grid Line to Playhead" (Ctrl+Shift+G).
 namespace GridToAudio
 {
+    enum Lines { beatsL = 0, barsL, eighthsL, sixteenthsL };
+    enum Downbeat { firstHit = 0, lowEnd, atPlayhead };
+
     struct Options
     {
-        double lineWhole = 0.25;      // the line: a whole-note fraction (0.25 = 1/4, 0.125 = 1/8 ...), or <= 0 = a bar
+        int lines = beatsL;
         double follow = 1.0;          // 0..1
-        bool fromPlayhead = false;    // the first downbeat at the playhead (else the clip's first hit)
-        float sensitivity = 0.5f;
+        int downbeat = firstHit;
+        int downbeatBeat = -1;        // a beat chosen by hand (right-click a line), or -1
     };
 
-    struct Result { String error; int hits = 0, lines = 0, onHits = 0; double minBpm = 0, maxBpm = 0; };
-
-    // the line's length in the tempo track's beats (the time signature's note: in 6/8 a beat is an 1/8)
-    inline double stepBeats (te::Edit& e, double lineWhole)
+    // the clip once: its audio (as it plays: the offset, the speed, reversed), the beats, the hits, a picture
+    struct Analysis
     {
-        auto* sig = e.tempoSequence.getTimeSig (0);
-        const int num = sig != nullptr ? sig->numerator.get() : 4, den = sig != nullptr ? sig->denominator.get() : 4;
-        return lineWhole <= 0 ? (double) num : lineWhole * den;
+        String error, clipName;
+        double clipStart = 0, clipLen = 0;          // the timeline (seconds)
+        int beatsPerBar = 4;
+        maxdsp::beat::Beats beats;                  // seconds from the clip's start (the timeline's)
+        maxdsp::beat::Envelope fine;                // its times in the audio's seconds (x speed = the timeline's)
+        float strong = 0;                           // a hit: the fine envelope over this
+        double speed = 1;
+        std::vector<double> hits;                   // the timeline seconds from the clip's start
+        int lowDown = 0;                            // the beat-of-bar with the most low end
+        std::vector<float> peak;                    // the picture: the largest |sample| per block
+        double peakSec = 0.005;                     // one block (timeline seconds)
+
+        double toTimeline (double audioSec) const { return audioSec / speed; }
+    };
+
+    // the clip's audio, mono (the channels averaged), as the clip plays it
+    inline bool readClipMono (te::WaveAudioClip& c, std::vector<float>& out, double& rate)
+    {
+        auto f = c.getOriginalFile();
+        AudioFormatManager fm; fm.registerBasicFormats();
+        std::unique_ptr<AudioFormatReader> reader (fm.createReaderFor (f));
+        if (reader == nullptr) return false;
+        rate = reader->sampleRate;
+        auto pos = c.getPosition();
+        auto speed = c.getSpeedRatio();
+        auto start = (int64) (pos.getOffset().inSeconds() * speed * rate);
+        auto len = (int64) (pos.getLength().inSeconds() * speed * rate);
+        const bool reversed = c.getIsReversed();
+        if (reversed) start = jmax ((int64) 0, reader->lengthInSamples - start - len);
+        len = jmin (len, reader->lengthInSamples - start);
+        if (len <= 0 || len > (int64) 1 << 31) return false;
+        AudioBuffer<float> buf ((int) jmax (1u, reader->numChannels), (int) len);
+        reader->read (&buf, 0, (int) len, start, true, true);
+        out.assign ((size_t) len, 0.0f);
+        const float g = 1.0f / (float) buf.getNumChannels();
+        for (int ch = 0; ch < buf.getNumChannels(); ++ch)
+        {
+            auto* d = buf.getReadPointer (ch);
+            for (int i = 0; i < (int) len; ++i) out[(size_t) i] += g * d[i];
+        }
+        if (reversed) std::reverse (out.begin(), out.end());
+        return true;
+    }
+
+    inline int beatsPerBar (te::Edit& e) { auto* s = e.tempoSequence.getTimeSig (0); return s != nullptr ? jmax (1, s->numerator.get()) : 4; }
+
+    inline std::shared_ptr<Analysis> analyse (te::Edit& e, te::WaveAudioClip& c)
+    {
+        auto a = std::make_shared<Analysis>();
+        a->clipName = c.getName();
+        a->clipStart = c.getPosition().getStart().inSeconds();
+        a->clipLen = c.getPosition().getLength().inSeconds();
+        a->speed = jmax (0.001, c.getSpeedRatio());
+        a->beatsPerBar = beatsPerBar (e);
+        std::vector<float> x; double rate = 0;
+        if (! readClipMono (c, x, rate) || rate <= 0) { a->error = "cannot read " + c.getName(); return a; }
+        if ((double) x.size() / rate < 3.0) { a->error = c.getName() + " is too short (3 s at least)"; return a; }
+        // the clip's own tempo, when known, is where the search starts (else ~120 BPM: a weak pull)
+        auto info = Warp::analyse (e.engine, c.getOriginalFile());
+        const double prefer = info.bpm > 0 ? 60.0 / info.bpm : 0.0;
+        a->beats = maxdsp::beat::placeBeats (x.data(), x.size(), rate, prefer);
+        if (a->beats.beats.size() < 4) { a->error = "not enough beats found in " + c.getName(); return a; }
+        a->lowDown = maxdsp::beat::lowEndDownbeat (x.data(), x.size(), rate, a->beats.beats, a->beatsPerBar);
+        a->fine = maxdsp::beat::fineEnvelope (x.data(), x.size(), rate);
+        a->strong = maxdsp::beat::percentile (a->fine, 0.9);
+        // the beats are in the audio's seconds: on the timeline / speed
+        for (auto* v : { &a->beats.beats, &a->beats.backbone }) for (auto& t : *v) t = a->toTimeline (t);
+        // the hits for the picture: peaks of the fine envelope over the strong level; of two within 40 ms the stronger
+        const auto& v = a->fine.v;
+        std::vector<float> hv;
+        for (size_t i = 1; i + 1 < v.size(); ++i)
+            if (v[i] > a->strong && v[i] >= v[i - 1] && v[i] >= v[i + 1])
+            {
+                const double t = a->toTimeline (a->fine.timeOf ((double) i));
+                if (a->hits.empty() || t - a->hits.back() > 0.04) { a->hits.push_back (t); hv.push_back (v[i]); }
+                else if (v[i] > hv.back()) { a->hits.back() = t; hv.back() = v[i]; }
+            }
+        const size_t block = (size_t) jmax (1.0, rate * a->peakSec * a->speed);
+        a->peakSec = (double) block / rate / a->speed;
+        for (size_t s = 0; s < x.size(); s += block)
+        {
+            float m = 0; for (size_t i = s; i < jmin (x.size(), s + block); ++i) m = jmax (m, std::abs (x[i]));
+            a->peak.push_back (m);
+        }
+        return a;
+    }
+
+    // the lines as they would be written (the timeline seconds from the clip's start), and which of them start bars
+    struct Layout
+    {
+        std::vector<double> t, found;      // t: with the hand moves; found: as the algorithm put them
+        std::vector<char> bar;             // 1 = a bar's first line
+        double stepBeats = 1;              // one line, in the time signature's beats
+        int firstBeat = 0;                 // the beat (in Analysis::beats) the first line sits on
+    };
+
+    // the beat the first downbeat sits on
+    inline int downbeatIndex (const Analysis& a, const Options& o, double playheadFromClip)
+    {
+        const auto& b = a.beats.beats;
+        if (o.downbeatBeat >= 0 && o.downbeatBeat < (int) b.size()) return o.downbeatBeat;
+        if (o.downbeat == lowEnd) return jlimit (0, (int) b.size() - 1, a.lowDown);
+        if (o.downbeat == atPlayhead)
+        {
+            int best = 0; for (int i = 1; i < (int) b.size(); ++i) if (std::abs (b[(size_t) i] - playheadFromClip) < std::abs (b[(size_t) best] - playheadFromClip)) best = i;
+            return best;
+        }
+        return 0;
+    }
+
+    inline Layout lay (const Analysis& a, const Options& o, double playheadFromClip)
+    {
+        Layout L;
+        const auto& B = a.beats.beats; const auto& K = a.beats.backbone;
+        if (B.size() < 2) return L;
+        const int d = downbeatIndex (a, o, playheadFromClip);
+        L.firstBeat = d;
+        const int bpb = a.beatsPerBar;
+        // the beats from the downbeat on, Follow between the steady / DP backbone and the hits
+        std::vector<double> beats;
+        for (size_t i = (size_t) d; i < B.size(); ++i) beats.push_back (K[i] + o.follow * (B[i] - K[i]));
+        if (o.lines == barsL)
+        {
+            L.stepBeats = bpb;
+            for (size_t i = 0; i < beats.size(); i += (size_t) bpb) { L.found.push_back (beats[i]); L.bar.push_back (1); }
+        }
+        else if (o.lines == eighthsL || o.lines == sixteenthsL)
+        {
+            const int parts = o.lines == eighthsL ? 2 : 4;
+            L.stepBeats = 1.0 / parts;
+            // the hits are in the audio's time: split there, then back to the timeline
+            std::vector<double> au; for (auto t : beats) au.push_back (t * a.speed);
+            auto sub = maxdsp::beat::subdivide (a.fine, au, parts, 0.035, a.strong);
+            for (size_t i = 0; i < sub.size(); ++i)
+            {
+                double t = a.toTimeline (sub[i]);
+                if (i % (size_t) parts != 0)       // Follow: an inner line between the even split and its hit
+                {
+                    const size_t k = i / (size_t) parts;
+                    const double even = beats[k] + (beats[jmin (k + 1, beats.size() - 1)] - beats[k]) * (double) (i % (size_t) parts) / parts;
+                    t = even + o.follow * (t - even);
+                }
+                L.found.push_back (t);
+                L.bar.push_back ((char) (i % (size_t) (parts * bpb) == 0));
+            }
+        }
+        else
+        {
+            L.stepBeats = 1;
+            for (size_t i = 0; i < beats.size(); ++i) { L.found.push_back (beats[i]); L.bar.push_back ((char) (i % (size_t) bpb == 0)); }
+        }
+        L.t = L.found;
+        return L;
     }
 
     // the tempo value for a beat this long (the engine's beat: the time signature's note, or always a quarter)
@@ -45,83 +203,34 @@ namespace GridToAudio
         ts.insertTempo (te::BeatPosition::fromBeats (beat), bpm, 0.0f);
     }
 
-    // the lines' times: from the first downbeat on, each predicted from the step so far and pulled onto the nearest hit
-    inline Result plan (te::Edit& e, te::WaveAudioClip& c, const Options& o, std::vector<double>* linesOut = nullptr, double* firstBeatOut = nullptr)
+    // the line's length in the time signature's beats -> as a whole-note fraction (for Grid Line to Playhead)
+    inline double lineWholeFor (te::Edit& e, double stepBeats)
     {
-        Result r;
-        auto& ts = e.tempoSequence;
-        const auto rel = Tools::clipTransients (c, o.sensitivity);
-        r.hits = (int) rel.size();
-        if (rel.size() < 4) { r.error = "not enough hits in " + c.getName() + " (" + String (r.hits) + ")"; return r; }
-        const double clipStart = c.getPosition().getStart().inSeconds(), clipEnd = c.getPosition().getEnd().inSeconds();
-        std::vector<double> hits;
-        for (auto h : rel) hits.push_back (clipStart + h);
-        const double step = stepBeats (e, o.lineWhole);
-        // the step's length to start from: the clip's own tempo when it is known, else the hits' commonest spacing
-        auto info = Warp::analyse (e.engine, c.getOriginalFile());
-        auto* sig0 = ts.getTimeSig (0);
-        const double num0 = sig0 != nullptr ? sig0->numerator.get() : 4, den0 = sig0 != nullptr ? sig0->denominator.get() : 4;
-        const double quarters = o.lineWhole <= 0 ? num0 * 4.0 / den0 : o.lineWhole * 4.0;   // the line in quarter notes
-        double p = info.bpm > 0 ? 60.0 / info.bpm * quarters : 0.0;
-        if (p <= 0)
-        {
-            std::vector<double> d; for (size_t i = 1; i < hits.size(); ++i) d.push_back (hits[i] - hits[i - 1]);
-            std::sort (d.begin(), d.end()); p = d[d.size() / 2];
-        }
-        // the first downbeat: the playhead (on a hit near it) or the first hit; it keeps the bar it is in now
-        double t0 = hits.front();
-        if (o.fromPlayhead)
-        {
-            const double ph = e.getTransport().getPosition().inSeconds();
-            double best = 1.0e9; for (auto h : hits) if (std::abs (h - ph) < best) { best = std::abs (h - ph); t0 = h; }
-            if (best > 0.15) t0 = ph;
-        }
-        const double bpb = ts.getTimeSig (0) != nullptr ? (double) ts.getTimeSig (0)->numerator.get() : 4.0;
-        double b0 = std::round (ts.toBeats (te::TimePosition::fromSeconds (t0)).inBeats() / bpb) * bpb;
-        if (b0 < bpb && t0 > 0.05) b0 = bpb;      // bar 1 cannot start after 0: the downbeat becomes bar 2's
-        // each line is predicted from the line two before (a limping, long-short rhythm repeats every two lines) and
-        // pulled onto the nearest hit within half a step. Checked in a Python model of this loop (synthetic hits):
-        // long-short 8ths 0.30 / 0.20 s - 64 of 64 lines on their hits from a start tempo 12 % off; 0.33 / 0.17 - 62 to 64;
-        // 0.36 / 0.14 - all only from a close start tempo (32 to 33 otherwise); 7/8 as 2+2+3 on the beats 36 of 36;
-        // a drifting tempo with rests - 69 of 69 hits, the rests between their neighbours
-        std::vector<double> lines { t0 }, iv;
-        double t = t0;
-        while (t + p * 0.5 < clipEnd && lines.size() < 20000)
-        {
-            const double pred = t + (iv.size() >= 2 ? iv[iv.size() - 2] : p);
-            const double win = iv.size() < 2 ? 0.6 : 0.5;
-            double best = -1, bestD = p * win;
-            for (auto h : hits) { if (h <= t + p * 0.3) continue; const double d = std::abs (h - pred); if (d < bestD) { bestD = d; best = h; } }
-            double nt = pred;
-            if (best > 0) { nt = pred + o.follow * (best - pred); ++r.onHits; }
-            if (nt - t < p * 0.3) nt = t + p * 0.3;       // never two lines on one hit
-            iv.push_back (nt - t);
-            const double recent = iv.size() >= 2 ? 0.5 * (iv[iv.size() - 1] + iv[iv.size() - 2]) : iv.back();
-            p = jlimit (p * 0.8, p * 1.25, 0.8 * p + 0.2 * recent);      // the player's pace, slowly
-            t = nt;
-            lines.push_back (t);
-        }
-        r.lines = (int) lines.size();
-        r.minBpm = 1.0e9; r.maxBpm = 0;
-        for (size_t i = 1; i < lines.size(); ++i)
-        {
-            const double bpm = bpmFor (e, (lines[i] - lines[i - 1]) / step);
-            r.minBpm = jmin (r.minBpm, bpm); r.maxBpm = jmax (r.maxBpm, bpm);
-        }
-        if (linesOut != nullptr) *linesOut = lines;
-        if (firstBeatOut != nullptr) *firstBeatOut = b0;
-        return r;
+        auto* sig = e.tempoSequence.getTimeSig (0);
+        return stepBeats / (sig != nullptr ? sig->denominator.get() : 4);
     }
 
-    // writes it (the caller begins the undo step)
-    inline Result apply (te::Edit& e, te::WaveAudioClip& c, const Options& o)
+    // the first downbeat's beat on the project's grid: the bar it is in now (bar 1 cannot start after 0)
+    inline double firstBarBeat (te::Edit& e, double absTime)
     {
-        std::vector<double> lines; double b0 = 0;
-        auto r = plan (e, c, o, &lines, &b0);
-        if (r.error.isNotEmpty() || lines.size() < 2) { if (r.error.isEmpty()) r.error = "too short"; return r; }
         auto& ts = e.tempoSequence;
-        const double step = stepBeats (e, o.lineWhole);
-        const double bpb = ts.getTimeSig (0) != nullptr ? (double) ts.getTimeSig (0)->numerator.get() : 4.0;
+        const double bpb = beatsPerBar (e);
+        double b0 = std::round (ts.toBeats (te::TimePosition::fromSeconds (absTime)).inBeats() / bpb) * bpb;
+        if (b0 < bpb && absTime > 0.05) b0 = bpb;
+        return b0;
+    }
+
+    struct Result { String error; int lines = 0; double minBpm = 0, maxBpm = 0; };
+
+    // writes the lines (the timeline seconds from the clip's start); the caller begins the undo step
+    inline Result apply (te::Edit& e, te::WaveAudioClip& c, const Analysis& a, const Layout& L)
+    {
+        Result r;
+        if (L.t.size() < 2) { r.error = "too few lines"; return r; }
+        auto& ts = e.tempoSequence;
+        std::vector<double> lines; for (auto t : L.t) lines.push_back (a.clipStart + t);
+        const double step = L.stepBeats, bpb = beatsPerBar (e);
+        const double b0 = firstBarBeat (e, lines.front());
         c.setAutoTempo (false);                       // the audio stays as it was played: the grid moves, not the clip
         TempoEdit::change (e, [&]
         {
@@ -130,14 +239,20 @@ namespace GridToAudio
             const double prevBeat = jmax (0.0, b0 - bpb);
             const double prevTime = ts.toTime (te::BeatPosition::fromBeats (prevBeat)).inSeconds();
             ts.removeTemposBetween ({ te::TimePosition::fromSeconds (prevTime + 1.0e-4), te::TimePosition::fromSeconds (1.0e7) }, false);
-            if (lines.front() > prevTime + 0.01) tempoAt (ts, prevBeat, bpmFor (e, (lines.front() - prevTime) / (b0 - prevBeat)));
+            if (b0 > prevBeat && lines.front() > prevTime + 0.01) tempoAt (ts, prevBeat, bpmFor (e, (lines.front() - prevTime) / (b0 - prevBeat)));
             for (size_t i = 0; i + 1 < lines.size(); ++i)
                 tempoAt (ts, b0 + step * (double) i, bpmFor (e, (lines[i + 1] - lines[i]) / step));
             // after the recording: the average of its last bar
-            const size_t k = (size_t) jmin ((double) lines.size() - 1, bpb / step * 1.0 + 1.0);
-            const double tail = lines.size() > k ? bpmFor (e, (lines.back() - lines[lines.size() - 1 - k]) / (step * (double) k)) : 120.0;
-            tempoAt (ts, endBeat, tail);
+            const size_t k = (size_t) jmin ((double) lines.size() - 1, jmax (1.0, bpb / step));
+            tempoAt (ts, endBeat, bpmFor (e, (lines.back() - lines[lines.size() - 1 - k]) / (step * (double) k)));
         });
+        r.lines = (int) lines.size();
+        r.minBpm = 1.0e9;
+        for (size_t i = 0; i + 1 < lines.size(); ++i)
+        {
+            const double bpm = bpmFor (e, (lines[i + 1] - lines[i]) / step);
+            r.minBpm = jmin (r.minBpm, bpm); r.maxBpm = jmax (r.maxBpm, bpm);
+        }
         return r;
     }
 
@@ -145,13 +260,13 @@ namespace GridToAudio
     inline String lineToPlayhead (te::Edit& e, double lineWhole)
     {
         auto& ts = e.tempoSequence;
-        const double step = stepBeats (e, lineWhole);
+        auto* sig = ts.getTimeSig (0);
+        const double step = lineWhole * (sig != nullptr ? sig->denominator.get() : 4);
         const double t = e.getTransport().getPosition().inSeconds();
         const double b = std::round (ts.toBeats (te::TimePosition::fromSeconds (t)).inBeats() / step) * step;
         if (b - step < 0) return "the first line cannot move";
         const double ta = ts.toTime (te::BeatPosition::fromBeats (b - step)).inSeconds(), tc = ts.toTime (te::BeatPosition::fromBeats (b + step)).inSeconds();
         if (t <= ta + 0.01 || t >= tc - 0.01) return "the playhead is too near the next line";
-        // the tempo after b + step goes on as it was
         const double after = ts.getTempoAt (te::BeatPosition::fromBeats (b + step)).getBpm();
         TempoEdit::change (e, [&]
         {
@@ -162,77 +277,382 @@ namespace GridToAudio
         return {};
     }
 
+    // hand moves are kept by the found place of the line they moved (so a change of Follow keeps the ones still there)
+    struct HandMoves
+    {
+        std::vector<std::pair<double, double>> m;     // found -> moved
+        void applyTo (Layout& L) const
+        {
+            for (size_t i = 0; i < L.found.size(); ++i)
+                for (auto& [f, to] : m) if (std::abs (f - L.found[i]) < 0.0015) L.t[i] = to;
+        }
+        void set (double found, double to)
+        {
+            for (auto& [f, t] : m) if (std::abs (f - found) < 0.0015) { t = to; return; }
+            m.push_back ({ found, to });
+        }
+        void erase (double found) { m.erase (std::remove_if (m.begin(), m.end(), [found] (auto& p) { return std::abs (p.first - found) < 0.0015; }), m.end()); }
+        int count (const Layout& L) const { int n = 0; for (size_t i = 0; i < L.t.size(); ++i) if (L.t[i] != L.found[i]) ++n; return n; }
+    };
+
     //==========================================================================
-    // the small window: lines on, the first downbeat, follow; what it found; Apply / Cancel
-    class Panel : public Component, private Timer
+    // the picture: the clip's waveform, the hits (red ticks), the lines (bars brighter, moved by hand violet)
+    class Preview : public Component, private ScrollBar::Listener
     {
     public:
-        std::function<void (const Options&)> onApply;
-        std::function<Result (const Options&)> onPreview;
-        std::function<void()> onClose;
+        std::function<void (double found, double to)> onMove;          // to < 0: back to the found place
+        std::function<void (int lineIndex)> onMakeDownbeat;
+        std::function<void()> onZoom;
+        std::function<int (int lineIndex)> barNumber;                  // the bar number a bar line will get
 
-        Panel()
+        const Analysis* a = nullptr;
+        const Layout* L = nullptr;
+
+        Preview() { addAndMakeVisible (bar); bar.setAutoHide (false); bar.addListener (this); setRepaintsOnMouseActivity (true); }
+
+        void fit() { if (a != nullptr) { viewStart = 0; viewLen = jmax (0.5, a->clipLen); } update(); }
+        void zoomBy (double f, double aroundX = -1)
         {
-            for (auto* b : { &barsB, &qB, &eB, &sB, &firstB, &phB }) { addAndMakeVisible (b); b->setClickingTogglesState (false); }
-            barsB.onClick = [this] { o.lineWhole = 0; sync(); };
-            qB.onClick = [this] { o.lineWhole = 0.25; sync(); };
-            eB.onClick = [this] { o.lineWhole = 0.125; sync(); };
-            sB.onClick = [this] { o.lineWhole = 0.0625; sync(); };
-            firstB.onClick = [this] { o.fromPlayhead = false; sync(); };
-            phB.onClick = [this] { o.fromPlayhead = true; sync(); };
-            follow.setRange (0, 100, 1); follow.setValue (100, dontSendNotification);
-            follow.setSliderStyle (Slider::LinearHorizontal); follow.setTextBoxStyle (Slider::TextBoxRight, false, 52, 22);
-            follow.setTextValueSuffix (" %");
-            follow.onValueChange = [this] { o.follow = follow.getValue() / 100.0; startTimer (250); };
-            addAndMakeVisible (follow);
-            for (auto* b : { &applyB, &cancelB }) addAndMakeVisible (b);
-            applyB.onClick = [this] { if (onApply) onApply (o); if (onClose) onClose(); };
-            cancelB.onClick = [this] { if (onClose) onClose(); };
-            applyB.setColour (TextButton::buttonColourId, P().accent);
-            setSize (640, 270);
-            sync();
+            if (a == nullptr) return;
+            const double c = aroundX >= 0 ? timeAt ((float) aroundX) : viewStart + viewLen * 0.5;
+            const double rel = (c - viewStart) / viewLen;
+            viewLen = jlimit (0.25, jmax (0.5, a->clipLen), viewLen / f);
+            viewStart = c - rel * viewLen;
+            update();
+        }
+        String zoomText() const
+        {
+            if (a == nullptr || a->beats.periodSec <= 0) return {};
+            const double bars = viewLen / (a->beats.periodSec / a->speed * a->beatsPerBar);
+            return "zoom: " + (bars >= 1.5 ? String (bars, 0) + " bars" : String (bars * a->beatsPerBar, 1) + " beats");
         }
 
         void paint (Graphics& g) override
         {
-            g.fillAll (P().bg1);
-            g.setColour (P().text); g.setFont (FontOptions (15.0f, Font::bold)); g.drawText ("Grid to Audio", 20, 14, 400, 22, Justification::centredLeft);
+            auto r = getLocalBounds().toFloat();
+            g.setColour (Colour (0xff171717)); g.fillRoundedRectangle (r, 9.0f);
+            g.setColour (P().line2); g.drawRoundedRectangle (r.reduced (0.5f), 9.0f, 1.0f);
+            g.setColour (Colour (0xff121212)); g.fillRoundedRectangle (r.withHeight (26.0f), 9.0f); g.fillRect (r.withHeight (10.0f).withY (16.0f));
+            if (a == nullptr || L == nullptr) return;
+            const auto wave = waveArea();
+            g.setColour (Colour (0xff173d24)); g.fillRoundedRectangle (wave, 4.0f);
+            // the waveform
+            g.setColour (Colour (0xff7ee09a));
+            const float cy = wave.getCentreY(), half = wave.getHeight() * 0.46f;
+            for (int x = (int) wave.getX(); x < (int) wave.getRight(); ++x)
+            {
+                const double t0 = timeAt ((float) x), t1 = timeAt ((float) x + 1.0f);
+                if (t1 < 0 || t0 > a->clipLen) continue;
+                const int i0 = jmax (0, (int) (t0 / a->peakSec)), i1 = jmin ((int) a->peak.size() - 1, jmax (i0, (int) (t1 / a->peakSec)));
+                float m = 0; for (int i = i0; i <= i1; ++i) m = jmax (m, a->peak[(size_t) i]);
+                const float h = jmax (0.5f, half * jmin (1.0f, std::sqrt (m)));      // sqrt: quiet hits still show
+                g.drawVerticalLine (x, cy - h, cy + h);
+            }
+            // the hits
+            g.setColour (Colour (0xffff3b4f));
+            const float hy = r.getBottom() - 22.0f;
+            for (auto h : a->hits) { const float x = xAt (h); if (x >= wave.getX() && x <= wave.getRight()) g.fillRect (x - 1.0f, hy, 2.0f, 10.0f); }
+            // the lines
+            for (size_t i = 0; i < L->t.size(); ++i)
+            {
+                const float x = xAt (L->t[i]);
+                if (x < wave.getX() - 1 || x > wave.getRight() + 1) continue;
+                const bool moved = L->t[i] != L->found[i], isBar = L->bar[i] != 0, hot = (int) i == hover || (int) i == dragging;
+                const Colour c = moved ? Colour (0xffa855f7) : (isBar ? Colour (0xff3d9bff) : Colour (0xff2f6fb8));
+                g.setColour (hot ? c.brighter (0.4f) : c);
+                g.fillRect (x - (moved || hot ? 1.2f : (isBar ? 0.9f : 0.55f)), 26.0f, moved || hot ? 2.4f : (isBar ? 1.8f : 1.1f), r.getBottom() - 50.0f);
+                if (isBar && barNumber)
+                {
+                    g.setColour (Colour (0xff8fc2ff)); g.setFont (FontOptions (11.0f));
+                    g.drawText (String (barNumber ((int) i)), (int) x + 4, 6, 40, 14, Justification::centredLeft);
+                }
+                if (moved)
+                {
+                    Path p; p.addTriangle (x - 6, 28, x + 6, 28, x, 35); g.setColour (Colour (0xffa855f7)); g.fillPath (p);
+                }
+            }
+            // the moved line's note
+            const int n = dragging >= 0 ? dragging : hover;
+            if (n >= 0 && n < (int) L->t.size() && L->t[(size_t) n] != L->found[(size_t) n])
+            {
+                const float x = xAt (L->t[(size_t) n]);
+                auto box = Rectangle<float> (x + 8, 40, 160, 40);
+                if (box.getRight() > wave.getRight()) box.setX (x - 168);
+                g.setColour (Colour (0xff2a1840)); g.fillRoundedRectangle (box, 6.0f);
+                g.setColour (Colour (0xffa855f7)); g.drawRoundedRectangle (box.reduced (0.5f), 6.0f, 1.0f);
+                const double ms = (L->t[(size_t) n] - L->found[(size_t) n]) * 1000.0;
+                g.setColour (Colour (0xffe9d5ff)); g.setFont (FontOptions (11.0f));
+                g.drawText ("moved by hand " + String (ms >= 0 ? "+" : "") + String (ms, 0) + " ms", box.reduced (8, 4).removeFromTop (16).toNearestInt(), Justification::centredLeft);
+                g.setColour (Colour (0xffbfa3e0));
+                g.drawText ("double-click: back", box.reduced (8, 4).removeFromBottom (16).toNearestInt(), Justification::centredLeft);
+            }
+        }
+
+        void resized() override { bar.setBounds (10, getHeight() - 9, getWidth() - 20, 6); update(); }
+
+        void mouseMove (const MouseEvent& e) override
+        {
+            const int h = lineAt (e.position.x);
+            if (h != hover) { hover = h; repaint(); }
+            setMouseCursor (h >= 0 ? MouseCursor::LeftRightResizeCursor : MouseCursor::NormalCursor);
+        }
+        void mouseExit (const MouseEvent&) override { if (hover >= 0) { hover = -1; repaint(); } }
+        void mouseDown (const MouseEvent& e) override
+        {
+            if (L == nullptr) return;
+            const int i = lineAt (e.position.x);
+            if (e.mods.isPopupMenu())
+            {
+                if (i < 0) return;
+                PopupMenu m;
+                m.addItem (1, "Make this line a bar's first beat");
+                if (L->t[(size_t) i] != L->found[(size_t) i]) m.addItem (2, "Put this line back where it was found");
+                Component::SafePointer<Preview> self (this);
+                const double found = L->found[(size_t) i];
+                m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withMousePosition(), [self, i, found] (int r)
+                {
+                    if (self == nullptr) return;
+                    if (r == 1 && self->onMakeDownbeat) self->onMakeDownbeat (i);
+                    if (r == 2 && self->onMove) self->onMove (found, -1.0);
+                });
+                return;
+            }
+            if (e.mods.isAltDown())
+            {
+                // the hit nearest the click; the line nearest that hit goes onto it
+                if (a->hits.empty() || L->t.empty()) return;
+                const double tc = timeAt (e.position.x);
+                double h = a->hits.front(); for (auto v : a->hits) if (std::abs (v - tc) < std::abs (h - tc)) h = v;
+                size_t k = 0; for (size_t j = 1; j < L->t.size(); ++j) if (std::abs (L->t[j] - h) < std::abs (L->t[k] - h)) k = j;
+                if (onMove && fits (k, h)) onMove (L->found[k], h);
+                return;
+            }
+            dragging = i;
+            if (i >= 0) dragFrom = L->t[(size_t) i];
+        }
+        void mouseDrag (const MouseEvent& e) override
+        {
+            if (dragging < 0 || L == nullptr || dragging >= (int) L->t.size()) return;
+            double t = dragFrom + (double) e.getDistanceFromDragStartX() * viewLen / jmax (1.0f, waveArea().getWidth());
+            const size_t k = (size_t) dragging;
+            const double lo = k > 0 ? L->t[k - 1] + 0.005 : 0.0, hi = k + 1 < L->t.size() ? L->t[k + 1] - 0.005 : a->clipLen;
+            t = jlimit (lo, hi, t);
+            if (onMove) onMove (L->found[k], t);
+        }
+        void mouseUp (const MouseEvent&) override { dragging = -1; repaint(); }
+        void mouseDoubleClick (const MouseEvent& e) override
+        {
+            const int i = lineAt (e.position.x);
+            if (i >= 0 && onMove) onMove (L->found[(size_t) i], -1.0);
+        }
+        void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
+        {
+            if (a == nullptr) return;
+            if (e.mods.isCommandDown()) { zoomBy (std::pow (1.6, (double) w.deltaY * 4.0), e.position.x); return; }
+            const float d = std::abs (w.deltaX) > std::abs (w.deltaY) ? w.deltaX : w.deltaY;
+            viewStart -= (double) d * viewLen * 0.5 * (w.isReversed ? -1.0 : 1.0);
+            update();
+        }
+        void mouseMagnify (const MouseEvent& e, float scale) override { zoomBy ((double) scale, e.position.x); }
+
+    private:
+        Rectangle<float> waveArea() const { return getLocalBounds().toFloat().withTrimmedTop (34).withTrimmedBottom (26).reduced (10, 0); }
+        float xAt (double t) const { const auto w = waveArea(); return w.getX() + (float) ((t - viewStart) / viewLen) * w.getWidth(); }
+        double timeAt (float x) const { const auto w = waveArea(); return viewStart + (double) ((x - w.getX()) / jmax (1.0f, w.getWidth())) * viewLen; }
+        int lineAt (float x) const
+        {
+            if (L == nullptr) return -1;
+            int best = -1; float bd = 5.0f;
+            for (size_t i = 0; i < L->t.size(); ++i) { const float d = std::abs (xAt (L->t[i]) - x); if (d < bd) { bd = d; best = (int) i; } }
+            return best;
+        }
+        bool fits (size_t k, double t) const
+        {
+            return (k == 0 || t > L->t[k - 1] + 0.005) && (k + 1 >= L->t.size() || t < L->t[k + 1] - 0.005);
+        }
+        void update()
+        {
+            if (a != nullptr)
+            {
+                const double total = jmax (0.5, a->clipLen);
+                viewLen = jlimit (0.25, total, viewLen);
+                viewStart = jlimit (0.0, jmax (0.0, total - viewLen), viewStart);
+                bar.setRangeLimits (0.0, total, dontSendNotification);
+                bar.setCurrentRange (viewStart, viewLen, dontSendNotification);
+            }
+            if (onZoom) onZoom();
+            repaint();
+        }
+        void scrollBarMoved (ScrollBar*, double s) override { viewStart = s; repaint(); }
+
+        ScrollBar bar { false };
+        double viewStart = 0, viewLen = 10;
+        int hover = -1, dragging = -1;
+        double dragFrom = 0;
+    };
+
+    //==========================================================================
+    // the window (design/grid_to_audio_window.png)
+    class Panel : public Component, private Timer
+    {
+    public:
+        std::function<void (const Layout&)> onApply;
+        std::function<void()> onClose;
+        std::function<double (double)> firstBarBeatAt;      // the project beat the first downbeat gets (for the bar numbers)
+        double playheadFromClip = 0;
+
+        explicit Panel (std::shared_ptr<Analysis> an) : a (std::move (an))
+        {
+            addAndMakeVisible (preview);
+            preview.a = a.get(); preview.L = &layout;
+            preview.onMove = [this] (double found, double to) { if (to < 0) hand.erase (found); else hand.set (found, to); relay (false); };
+            preview.onMakeDownbeat = [this] (int line)
+            {
+                // the beat under that line becomes a downbeat (the lines before it are dropped: the bar before reaches it)
+                const double t = layout.found[(size_t) line];
+                const auto& b = a->beats.beats;
+                int best = 0; for (int i = 1; i < (int) b.size(); ++i) if (std::abs (b[(size_t) i] - t) < std::abs (b[(size_t) best] - t)) best = i;
+                o.downbeatBeat = best; downbeatBox.setText ("line " + String (line + 1) + " (chosen by hand)", dontSendNotification);
+                relay (false);
+            };
+            preview.onZoom = [this] { repaint (zoomTextArea); };
+            preview.barNumber = [this] (int line)
+            {
+                int bars = 0; for (int i = 0; i < line && i < (int) layout.bar.size(); ++i) bars += layout.bar[(size_t) i];
+                const double b0 = firstBarBeatAt && ! layout.t.empty() ? firstBarBeatAt (a->clipStart + layout.t.front()) : 0.0;
+                return (int) std::round (b0 / a->beatsPerBar) + 1 + bars;
+            };
+            for (auto* b : { &minusB, &plusB, &fitB }) addAndMakeVisible (b);
+            minusB.onClick = [this] { preview.zoomBy (1.0 / 1.6); };
+            plusB.onClick = [this] { preview.zoomBy (1.6); };
+            fitB.onClick = [this] { preview.fit(); };
+            addAndMakeVisible (linesSeg);
+            linesSeg.onChange = [this] (int i) { o.lines = i; hand.m.clear(); relay (false); };
+            addAndMakeVisible (downbeatBox);
+            downbeatBox.addItem ("the first hit (or right-click a line)", 1);
+            downbeatBox.addItem ("the beat with the most kick (low end)", 2);
+            downbeatBox.addItem ("the hit at the playhead", 3);
+            downbeatBox.setSelectedId (1, dontSendNotification);
+            downbeatBox.onChange = [this]
+            {
+                const int id = downbeatBox.getSelectedId();
+                if (id < 1) return;                    // the hand-chosen text
+                o.downbeat = id - 1; o.downbeatBeat = -1; hand.m.clear(); relay (false);
+            };
+            follow.setRange (0, 100, 1); follow.setValue (100, dontSendNotification);
+            follow.setSliderStyle (Slider::LinearHorizontal); follow.setTextBoxStyle (Slider::NoTextBox, true, 0, 0);
+            follow.setColour (Slider::trackColourId, P().accent); follow.setColour (Slider::backgroundColourId, P().bg4);
+            follow.setColour (Slider::thumbColourId, Colour (0xfff2f2f2));
+            follow.onValueChange = [this] { o.follow = follow.getValue() / 100.0; repaint(); startTimer (120); };
+            addAndMakeVisible (follow);
+            for (auto* b : { &applyB, &cancelB }) addAndMakeVisible (b);
+            applyB.setColour (TextButton::buttonColourId, P().accent); applyB.setColour (TextButton::textColourOffId, Colours::white);
+            cancelB.setColour (TextButton::buttonColourId, P().bg2);
+            applyB.onClick = [this] { if (a->error.isEmpty() && onApply) onApply (layout); if (onClose) onClose(); };
+            cancelB.onClick = [this] { if (onClose) onClose(); };
+            applyB.setEnabled (a->error.isEmpty());
+            setSize (1100, 600);
+            relay (true);
+        }
+
+        void paint (Graphics& g) override
+        {
+            g.fillAll (P().bg1.brighter (0.03f));
+            g.setColour (P().text); g.setFont (FontOptions (16.0f, Font::bold)); g.drawText ("Grid to Audio", 24, 16, 400, 22, Justification::centredLeft);
             g.setColour (P().text3); g.setFont (FontOptions (12.0f));
-            g.drawText ("The selected clip stays as it was played; the bar and beat lines move onto its hits", 20, 36, 600, 18, Justification::centredLeft);
+            g.drawText (a->clipName + " - the clip stays as it was played; the bar and beat lines move onto its hits", 24, 38, 760, 18, Justification::centredLeft, true);
+            g.drawText (preview.zoomText(), zoomTextArea, Justification::centredLeft);
+            const int y = rowY;
             g.setColour (P().text2); g.setFont (FontOptions (13.0f));
-            g.drawText ("Lines on", 20, 70, 110, 26, Justification::centredLeft);
-            g.drawText ("First downbeat", 20, 110, 110, 26, Justification::centredLeft);
-            g.drawText ("Follow", 20, 150, 110, 26, Justification::centredLeft);
-            g.drawText ("Found", 20, 190, 110, 22, Justification::centredLeft);
-            g.setColour (found.error.isNotEmpty() ? P().red : P().text);
-            g.drawText (found.error.isNotEmpty() ? found.error
-                        : String (found.hits) + " hits, " + String (found.lines) + " lines (" + String (found.onHits) + " on a hit), "
-                          + String (found.minBpm, 1) + " - " + String (found.maxBpm, 1) + " BPM", 130, 190, 490, 22, Justification::centredLeft, true);
+            g.drawText ("Lines on", 24, y, 70, 26, Justification::centredLeft);
+            g.drawText ("First downbeat", 364, y, 100, 26, Justification::centredLeft);
+            g.drawText ("Follow", 682, y, 50, 26, Justification::centredLeft);
+            g.setColour (P().text.withAlpha (0.85f)); g.setFont (FontOptions (12.0f));
+            g.drawText (String (roundToInt (follow.getValue())) + " % (lower = a smoother tempo)", 866, y, 220, 26, Justification::centredLeft);
+            // Found
+            g.setColour (P().text2); g.setFont (FontOptions (13.0f));
+            g.drawText ("Found", 24, y + 42, 100, 20, Justification::centredLeft);
+            g.drawText ("Fix by hand", 24, y + 92, 100, 20, Justification::centredLeft);
+            g.setColour (a->error.isNotEmpty() ? P().red : P().text);
+            g.drawText (foundText(), 130, y + 42, 940, 20, Justification::centredLeft, true);
+            const int moved = hand.count (layout);
+            if (moved > 0)
+            {
+                g.setColour (Colour (0xffc084fc)); g.setFont (FontOptions (12.0f));
+                const String m = String (moved) + (moved == 1 ? " line" : " lines") + " moved by hand";
+                g.drawText (m, 130, y + 62, 140, 18, Justification::centredLeft);
+                g.setColour (P().accent2);
+                putBack = { 280, y + 62, 200, 18 };
+                g.drawText ("put back all moved by hand", putBack, Justification::centredLeft);
+                g.fillRect (putBack.getX(), putBack.getBottom() - 2, 158, 1);
+            }
+            else putBack = {};
+            g.setColour (P().text.withAlpha (0.8f)); g.setFont (FontOptions (12.0f));
+            g.drawText (String (CharPointer_UTF8 ("Drag a line onto its hit (the others stay) \xc2\xb7 Alt+click a hit: the nearest line jumps onto it \xc2\xb7 double-click a line: back")),
+                        130, y + 92, 950, 20, Justification::centredLeft, true);
+            g.drawText (String (CharPointer_UTF8 ("Right-click a line: make it a bar's first beat \xc2\xb7 Zoom: Cmd+wheel or pinch, \xe2\x88\x92 / + / Fit \xc2\xb7 wheel: scroll")),
+                        130, y + 112, 950, 20, Justification::centredLeft, true);
         }
 
         void resized() override
         {
-            int x = 130;
-            for (auto* b : { &barsB, &qB, &eB, &sB }) { b->setBounds (x, 70, 70, 26); x += 74; }
-            firstB.setBounds (130, 110, 150, 26); phB.setBounds (284, 110, 170, 26);
-            follow.setBounds (130, 150, 340, 26);
-            applyB.setBounds (getWidth() - 220, getHeight() - 46, 96, 32); cancelB.setBounds (getWidth() - 116, getHeight() - 46, 96, 32);
+            preview.setBounds (24, 94, getWidth() - 48, 250);
+            const int zx = getWidth() - 24 - 196;
+            minusB.setBounds (zx, 58, 26, 22); plusB.setBounds (zx + 30, 58, 26, 22); fitB.setBounds (zx + 60, 58, 40, 22);
+            zoomTextArea = { zx + 108, 58, 90, 22 };
+            linesSeg.setBounds (96, rowY, 240, 26);
+            downbeatBox.setBounds (466, rowY, 196, 26);
+            follow.setBounds (732, rowY, 128, 26);
+            applyB.setBounds (getWidth() - 256, getHeight() - 54, 110, 34); cancelB.setBounds (getWidth() - 136, getHeight() - 54, 110, 34);
+        }
+
+        void mouseUp (const MouseEvent& e) override
+        {
+            if (putBack.contains (e.getPosition())) { hand.m.clear(); relay (false); }
         }
 
     private:
-        void sync()
+        String foundText() const
         {
-            barsB.setToggleState (o.lineWhole <= 0, dontSendNotification); qB.setToggleState (std::abs (o.lineWhole - 0.25) < 1e-9, dontSendNotification);
-            eB.setToggleState (std::abs (o.lineWhole - 0.125) < 1e-9, dontSendNotification); sB.setToggleState (std::abs (o.lineWhole - 0.0625) < 1e-9, dontSendNotification);
-            firstB.setToggleState (! o.fromPlayhead, dontSendNotification); phB.setToggleState (o.fromPlayhead, dontSendNotification);
-            startTimer (100);
+            if (a->error.isNotEmpty()) return a->error;
+            if (layout.t.size() < 2) return "no lines";
+            const auto& b = a->beats;
+            const int beats = (int) b.beats.size() - layout.firstBeat, bars = (beats + a->beatsPerBar - 1) / a->beatsPerBar;
+            // the tempo the lines will write: per beat, in this project's tempo unit (quarters unless the signature says)
+            double lo = 1.0e9, hi = 0;
+            const double step = layout.stepBeats;
+            for (size_t i = 0; i + 1 < layout.t.size(); ++i)
+            {
+                const double sec = (layout.t[i + 1] - layout.t[i]) / step;
+                if (sec > 0) { lo = jmin (lo, 60.0 / sec); hi = jmax (hi, 60.0 / sec); }
+            }
+            const double mean = 60.0 / (b.periodSec / a->speed);
+            String s = String (beats) + " beats, " + String (bars) + " bars, " + String (mean, 1) + " BPM";
+            s << (b.steady ? " - steady (one tempo)" : " - the tempo moves " + String (lo, 1) + " - " + String (hi, 1) + " BPM");
+            const int nb = (int) b.beats.size();
+            s << "; " << (b.snapped >= nb ? String ("every beat on its hit") : String (b.snapped) + " of " + String (nb) + " beats on a hit")
+              << " (moved " << String (b.medianShiftMs, 0) << " ms median)";
+            return s;
         }
-        void timerCallback() override { stopTimer(); if (onPreview) found = onPreview (o); repaint(); }
+        void relay (bool first)
+        {
+            if (a->error.isEmpty()) { layout = lay (*a, o, playheadFromClip); hand.applyTo (layout); }
+            if (first) preview.fit();
+            preview.repaint(); repaint();
+        }
+        void timerCallback() override { stopTimer(); relay (false); }
 
+        std::shared_ptr<Analysis> a;
         Options o;
-        Result found;
-        UI::FlatButton barsB { "bars" }, qB { "1/4" }, eB { "1/8" }, sB { "1/16" }, firstB { "the first hit" }, phB { "the hit at the playhead" };
+        Layout layout;
+        HandMoves hand;
+        Preview preview;
+        TextButton minusB { String (CharPointer_UTF8 ("\xe2\x88\x92")) }, plusB { "+" }, fitB { "Fit" };
+        PrefsUI::Segmented linesSeg { StringArray { "beats", "bars", "8ths", "16ths" } };
+        ComboBox downbeatBox;
         Slider follow;
         TextButton applyB { "Apply" }, cancelB { "Cancel" };
+        Rectangle<int> zoomTextArea, putBack;
+        static constexpr int rowY = 372;
     };
 }

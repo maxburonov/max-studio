@@ -658,6 +658,21 @@ public:
             Timer::callAfterDelay (1500, [this, shot]
             {
                 if (shot.contains ("rack")) toggleRack();
+                if (shot.contains ("gridaudio"))
+                {
+                    // (test) Grid to Audio's window on a recording (MAXSTUDIO_GRID_FILE); "gridaudiozoom": zoomed in, a line moved by hand
+                    auto& e = project.getEdit();
+                    File f (SystemStats::getEnvironmentVariable ("MAXSTUDIO_GRID_FILE", {}));
+                    auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                    AudioFormatManager fm; fm.registerBasicFormats();
+                    std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (f));
+                    const double len = rd != nullptr ? (double) rd->lengthInSamples / rd->sampleRate : 8.0;
+                    if (auto c = t->insertWaveClip ("loop", f, { { te::TimePosition::fromSeconds (2.0), te::TimeDuration::fromSeconds (len) }, {} }, false))
+                    {
+                        project.getSelection().selectOnly (c.get());
+                        showGridToAudio();
+                    }
+                }
                 if (shot.contains ("renderwin")) renderDialog();
                 if (shot.contains ("rendertest"))
                 {
@@ -11875,21 +11890,25 @@ public:
         for (auto w : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { c = w; break; }
         if (c == nullptr) { setStatus ("Grid to Audio: select the audio clip that was played without a click"); return; }
         te::Clip::Ptr keep (c);
-        auto* panel = new GridToAudio::Panel();
-        panel->onPreview = [this, keep] (const GridToAudio::Options& o)
+        auto& e = project.getEdit();
+        std::shared_ptr<GridToAudio::Analysis> an;
         {
-            if (auto* w = dynamic_cast<te::WaveAudioClip*> (keep.get()); w != nullptr && w->getTrack() != nullptr) return GridToAudio::plan (project.getEdit(), *w, o);
-            GridToAudio::Result r; r.error = "the clip is gone"; return r;
-        };
-        panel->onApply = [this, keep] (const GridToAudio::Options& o)
+            MouseCursor::showWaitCursor();
+            an = GridToAudio::analyse (e, *c);
+            MouseCursor::hideWaitCursor();
+        }
+        auto* panel = new GridToAudio::Panel (an);
+        panel->playheadFromClip = e.getTransport().getPosition().inSeconds() - an->clipStart;
+        panel->firstBarBeatAt = [this] (double t) { return GridToAudio::firstBarBeat (project.getEdit(), t); };
+        panel->onApply = [this, keep, an] (const GridToAudio::Layout& L)
         {
             auto* w = dynamic_cast<te::WaveAudioClip*> (keep.get());
             if (w == nullptr || w->getTrack() == nullptr) return;
-            gridLineWhole = o.lineWhole > 0 ? o.lineWhole : 0.25;
+            gridLineWhole = GridToAudio::lineWholeFor (project.getEdit(), L.stepBeats);
             project.getEdit().getUndoManager().beginNewTransaction ("Grid to Audio");
-            const auto r = GridToAudio::apply (project.getEdit(), *w, o);
+            const auto r = GridToAudio::apply (project.getEdit(), *w, *an, L);
             setStatus (r.error.isNotEmpty() ? "Grid to Audio: " + r.error
-                       : "Grid to Audio: " + String (r.lines) + " lines on " + w->getName() + " (" + String (r.onHits) + " on a hit), "
+                       : "Grid to Audio: " + String (r.lines) + " lines on " + w->getName() + ", "
                          + String (r.minBpm, 1) + " - " + String (r.maxBpm, 1) + " BPM - Ctrl+Shift+G moves a line onto the playhead");
             arrange.repaint();
         };

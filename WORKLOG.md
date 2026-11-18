@@ -2235,3 +2235,24 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   at 104.90, not 105.00); the phase = the DP beats' mean phase; then each grid line goes to the strongest onset within
   +-35 ms (88 of 88 beats had one; shift median 9.7 ms, max 33). 0:07 now at 7.474. Downbeat by kick strength per
   beat-of-bar [68 58 50 66] - weak, unsure. Sent loop_test_clicks_v3.mp3.
+- 2026-11-19 01:30 user: "zo'r" (v3 clicks right) -> into the app. 01:31: in the window's picture the lines can be moved
+  by hand, and a zoom ("algoritm adashsa"). Mockup design/grid_to_audio_window.png (sent).
+  0.1.67: maxdsp BeatTrack: fineEnvelope (1024 / hop 128), percentile, foldPeriod (bar fold, 0.01 % steps, +-3 %),
+  snap, placeBeats (DP -> steady check: no DP beat > 8 % of a beat off its straight line -> the fold-tempo grid with the
+  DP's circular-mean phase; else the DP beats; then each onto its hit within min(35 ms, 12 % of a beat)),
+  lowEndDownbeat, subdivide. The DP's envelope: the whole-band flux and the low-end (< 200 Hz) flux each to unit spread,
+  added (was: the low bins x4 in one sum - synthetic pure kicks under broadband hats lost). Catch2 test_beattrack:
+  steady 105 limping loop +-15 ms by hand (steady, 105 +- 0.25 BPM, 90 % of kicks within 12 ms of a line), 100 -> 107
+  speeding up (not steady, the same 90 % / 12 ms), 8ths keep a 0.42 limp, the downbeat by the low end; the whole
+  suite 117 cases pass. On loop_test: the C++ gives the beats of v3 the user approved (87 of 88, 0.0 ms apart - it
+  starts at the first DP beat). GridToAudio.h rewritten: analyse once (mono as the clip plays), lay (beats / bars /
+  8ths / 16ths, Follow, the first downbeat: the first hit / the most kick / the playhead / a line by hand), apply.
+  Window as the mockup: picture (waveform, red hits, blue lines, bars numbered, violet = moved by hand; drag a line,
+  Alt+click a hit, double-click back, right-click: a bar's first beat; zoom - / + / Fit, Cmd+wheel, pinch; wheel
+  scrolls), Lines on segmented, First downbeat list, blue Follow + note, Found, put back all moved by hand, Apply / Cancel.
+  Test hook "gridaudio" (MAXSTUDIO_GRID_FILE).
+- 2026-11-19 01:42 user: can we make our own engine, better than the one we use (Tracktion)? Answered: measured sizes
+  (tracktion_core + engine + graph ~417k lines; ours src 82k + maxdsp 19k); licences from the repo's LICENSE files
+  (Tracktion Engine GPL3 / commercial; JUCE AGPLv3 / commercial - closed sale / sharing needs their commercial
+  licences or the code open under those terms; replacing the engine still leaves JUCE). Proposed: replace it part by
+  part, measured, rather than from zero; asked the goal (ownership / licence or quality) before a plan. TODO 341.
