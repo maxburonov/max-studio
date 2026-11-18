@@ -1,5 +1,5 @@
 #pragma once
-// included from Main.cpp (after AiLook.h, SettingsCore.h)
+// included from Main.cpp (after AiLook.h, SettingsCore.h; MaxAiGlyph.h comes with TopBar.h)
 
 //==============================================================================
 // Max AI (user 2026-11-18 01:58 / 02:14, design/max_ai_panel.png): say what you want, it is done in the project.
@@ -203,23 +203,27 @@ Rules:
         return var (plan.release());
     }
 
+
     //==========================================================================
     // what the app gives Max AI (set by MainComponent)
+    struct Done { String track, label, from, to, kind; };                     // one step done: "Fader", "0.0 dB" -> "-3.0 dB"
     struct Host
     {
         std::function<var()> project;                                         // tracks, plug-ins, parts, commands ...
-        std::function<String (const var& step, String& done)> run;            // "" = ok (done: what happened), else why not
+        std::function<String (const var& step, Done& done)> run;              // "" = done, else why not
         std::function<void (const String& name)> beginUndo;                   // one undo step for the whole plan
         std::function<bool (const String& name)> undo;                        // undo it if it is still the last one
+        std::function<void (bool open, bool working)> state;                  // the top bar's button follows the panel
     };
     inline Host& host() { static Host h; return h; }
 
     //==========================================================================
-    struct Step { String text, detail; int state = 0; };                     // 0 waiting, 1 done, 2 not done
-    struct Msg  { bool me = false; String text; std::vector<Step> steps; bool error = false; };
+    struct Step { Done d; String why; int state = 0; float age = 0; };       // 0 waiting, 1 done, 2 not done
+    struct Msg  { bool me = false; String text, sub; std::vector<Step> steps; bool error = false; float age = 0; };
 
     //==========================================================================
-    // the panel (glass, from the bottom of the window)
+    // the panel (design/max_ai_panel_v3.png): the DAW's own colours; the AI shows in a few movements - the sign's
+    // light flows, a light runs along the top edge, "Max AI" shimmers, steps slide in and tick
     class Panel : public Component, private Timer, private TextEditor::Listener
     {
     public:
@@ -227,17 +231,18 @@ Rules:
 
         Panel()
         {
-            setWantsKeyboardFocus (false);
+            input.setLookAndFeel (&inputLook);
             input.setMultiLine (false);
             input.setReturnKeyStartsNewLine (false);
-            input.setFont (FontOptions (15.5f));
-            input.setTextToShowWhenEmpty ("Say what you want done...", C::text3);
+            input.setFont (FontOptions (15.0f));
+            input.setTextToShowWhenEmpty ("Say what you want done...", P().text3);
             input.setColour (TextEditor::backgroundColourId, Colours::transparentBlack);
             input.setColour (TextEditor::outlineColourId, Colours::transparentBlack);
             input.setColour (TextEditor::focusedOutlineColourId, Colours::transparentBlack);
-            input.setColour (TextEditor::textColourId, C::text);
-            input.setColour (CaretComponent::caretColourId, C::cyan);
-            input.setIndents (2, 0);
+            input.setColour (TextEditor::textColourId, P().text);
+            input.setColour (CaretComponent::caretColourId, P().accent2);
+            input.setColour (TextEditor::highlightColourId, P().accent.withAlpha (0.35f));
+            input.setIndents (0, 0);
             input.addListener (this);
             addAndMakeVisible (input);
             chat.setViewedComponent (&list, false);
@@ -247,126 +252,219 @@ Rules:
             list.owner = this;
             startTimerHz (30);
         }
+        ~Panel() override { input.setLookAndFeel (nullptr); }
 
-        void focusInput() { input.grabKeyboardFocus(); }
+        void focusInput() { refreshContext(); input.grabKeyboardFocus(); }
+        bool isWorking() const { return busy; }
 
+        void visibilityChanged() override { if (host().state) host().state (isVisible(), busy); }
+
+        //======================================================================
         void paint (Graphics& g) override
         {
-            auto r = getLocalBounds().toFloat().reduced (1.0f);
-            // shadow and glass
+            const auto& p = P();
+            auto r = getLocalBounds().toFloat();
+            g.setColour (p.bg1); g.fillRoundedRectangle (r, 14.0f);
+            // header
             {
-                DropShadow (Colours::black.withAlpha (0.7f), 60, { 0, 24 }).drawForRectangle (g, getLocalBounds().reduced (30));
-                ColourGradient bg (Colour (0xf01a162c), r.getX(), r.getY(), Colour (0xf50e0e16), r.getX(), r.getBottom(), false);
-                g.setGradientFill (bg); g.fillRoundedRectangle (r, 22.0f);
-                // two soft lights
-                g.setGradientFill (ColourGradient (C::violet.withAlpha (0.28f), r.getX() + 120, r.getY() - 40, Colours::transparentBlack, r.getX() + 520, r.getY() + 320, true));
-                g.fillRoundedRectangle (r, 22.0f);
-                g.setGradientFill (ColourGradient (C::cyan.withAlpha (0.12f), r.getRight() - 160, r.getBottom() + 60, Colours::transparentBlack, r.getRight() - 560, r.getBottom() - 300, true));
-                g.fillRoundedRectangle (r, 22.0f);
-                // the border: violet - cyan - magenta, slowly turning while it works
-                const float sh = busy ? std::sin (phase * 0.7f) * 0.25f : 0.0f;
-                ColourGradient b (C::violet, r.getX(), r.getY(), C::magenta, r.getRight(), r.getBottom(), false);
-                b.addColour (jlimit (0.05, 0.95, 0.4 + sh), C::cyan);
-                g.setGradientFill (b); g.drawRoundedRectangle (r, 22.0f, 1.6f);
+                auto h = r.withHeight ((float) headH);
+                Path hp; hp.addRoundedRectangle (h.getX(), h.getY(), h.getWidth(), h.getHeight(), 14.0f, 14.0f, true, true, false, false);
+                g.setGradientFill (ColourGradient (p.bg2.brighter (0.03f), 0, h.getY(), p.bg2, 0, h.getBottom(), false)); g.fillPath (hp);
+                g.setColour (p.line); g.fillRect (h.getX(), h.getBottom() - 1, h.getWidth(), 1.0f);
             }
-            // header: the orb, the name, the brain, close
-            auto orb = Rectangle<float> (26, 20, 44, 44);
+            // the sign in its tile: the ring turns, the glow breathes (slowly when idle)
             {
-                const float pulse = busy ? 0.5f + 0.5f * std::sin (phase * 3.0f) : 0.0f;
-                g.setColour (C::violet.withAlpha (0.35f + 0.3f * pulse)); g.fillEllipse (orb.expanded (8 + 5 * pulse));
-                g.setColour (C::cyan.withAlpha (0.55f)); g.drawEllipse (orb.expanded (5), 1.4f);
-                ColourGradient og (Colours::white, orb.getX() + 15, orb.getY() + 13, Colour (0xff2a1066), orb.getRight(), orb.getBottom(), true);
-                og.addColour (0.12, Colour (0xffb8a4ff)); og.addColour (0.45, C::violet);
-                g.setGradientFill (og); g.fillEllipse (orb);
+                auto t = tileR;
+                const float breathe = busy ? 0.55f + 0.45f * std::sin (phase * 4.0f) : 0.25f + 0.25f * std::pow (std::sin (phase * 0.785f), 8.0f);
+                for (int k = 3; k >= 1; --k) { g.setColour (p.accent.withAlpha (0.07f * (float) (4 - k) * (0.6f + breathe))); g.fillRoundedRectangle (t.expanded ((float) k * 2.5f), 13.0f); }
+                g.setColour (p.bg0); g.fillRoundedRectangle (t, 11.0f);
+                g.setColour (p.line2); g.drawRoundedRectangle (t.reduced (0.5f), 11.0f, 1.0f);
+                if (busy)
+                {
+                    Path ring; ring.addRoundedRectangle (t.reduced (0.5f), 11.0f);
+                    const float len = ring.getLength(), a = std::fmod (phase * 0.6f, 1.0f) * len;
+                    for (int i = 0; i < 12; ++i)
+                    {
+                        const auto pt = ring.getPointAlongPath (std::fmod (a + (float) i * 3.0f, len));
+                        g.setColour (p.accent2.withAlpha (0.08f * (float) (i + 1))); g.fillEllipse (pt.x - 1.6f, pt.y - 1.6f, 3.2f, 3.2f);
+                    }
+                }
+                MaxAiGlyph::draw (g, t.reduced (7.0f), busy ? phase * 0.9f : -1.0f, p.accent, Colour (0xff9cc6ff));
             }
-            g.setGradientFill (ColourGradient (Colour (0xffb39dff), 84, 0, C::cyan, 170, 0, false));
-            g.setFont (FontOptions (20.0f, Font::bold)); g.drawText ("Max AI", 84, 20, 200, 26, Justification::left);
-            g.setColour (C::text2); g.setFont (FontOptions (12.0f));
-            g.drawText (busy ? "Thinking..." : "Says it, does it - all of it on one Undo", 84, 44, 360, 18, Justification::left);
-            auto pills = getLocalBounds().removeFromTop (84).reduced (26, 22).toFloat();
-            closeR = pills.removeFromRight (40).withSizeKeepingCentre (34, 34);
-            pill (g, closeR, String (CharPointer_UTF8 ("\xc3\x97")), true);
-            pills.removeFromRight (10);
-            brainR = pills.removeFromRight (pillW (brainName (brain())));
-            pill (g, brainR, brainName (brain()), true);
-            pills.removeFromRight (10);
-            if (contextLine.isNotEmpty()) pill (g, pills.removeFromRight (pillW (contextLine)), contextLine, false);
-
-            // the result card
-            if (! cardR.isEmpty()) paintCard (g);
+            // name (shimmers while it works) and the status line
+            {
+                auto nr = Rectangle<float> (tileR.getRight() + 14, tileR.getY() - 1, 220, 22);
+                g.setFont (FontOptions (17.0f, Font::bold));
+                if (busy)
+                {
+                    const double f = std::fmod (phase * 0.7, 1.4) - 0.2;
+                    ColourGradient cg (p.text, nr.getX(), 0, p.text, nr.getX() + 70, 0, false);
+                    cg.addColour (jlimit (0.01, 0.99, f), Colour (0xff9cc6ff));
+                    cg.addColour (jlimit (0.0, 1.0, f - 0.15), p.text); cg.addColour (jlimit (0.0, 1.0, f + 0.15), p.text);
+                    g.setGradientFill (cg);
+                }
+                else g.setColour (p.text);
+                g.drawText ("Max AI", nr, Justification::centredLeft);
+                auto sr = nr.translated (0, 22).withHeight (18);
+                g.setColour (busy ? p.accent2 : p.text3);
+                g.fillEllipse (sr.getX(), sr.getCentreY() - 3, 6, 6);
+                g.setFont (FontOptions (12.0f));
+                g.drawText (statusText(), sr.withTrimmedLeft (11).withWidth (420), Justification::centredLeft);
+            }
+            // brain switch, clear, close
+            {
+                g.setColour (p.bg0); g.fillRoundedRectangle (segR, 8.0f);
+                g.setColour (p.line2); g.drawRoundedRectangle (segR.reduced (0.5f), 8.0f, 1.0f);
+                const char* names[] = { "Claude \xc2\xb7 your plan", "API key", "Offline" };
+                for (int i = 0; i < 3; ++i)
+                {
+                    auto b = segB[(size_t) i];
+                    if ((int) brain() == i) { g.setColour (p.bg3); g.fillRoundedRectangle (b.reduced (3), 6.0f); }
+                    g.setColour ((int) brain() == i ? p.text : p.text3); g.setFont (FontOptions (12.0f));
+                    g.drawText (String (CharPointer_UTF8 (names[i])), b, Justification::centred);
+                }
+                iconButton (g, clearR, hoverIcon == 0); iconButton (g, closeR, hoverIcon == 1);
+                g.setColour (p.text2);
+                {   // clear: a circular arrow
+                    Path a; const auto c = clearR.getCentre(); a.addCentredArc (c.x, c.y, 6.5f, 6.5f, 0.0f, 0.6f, 5.4f, true);
+                    g.strokePath (a, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
+                    Path h; const auto e = a.getCurrentPosition(); h.addTriangle (e.x - 3.5f, e.y - 2.0f, e.x + 2.0f, e.y - 3.5f, e.x + 0.5f, e.y + 2.5f); g.fillPath (h);
+                }
+                {   // close: a cross
+                    const auto c = closeR.getCentre(); Path x;
+                    x.startNewSubPath (c.x - 5, c.y - 5); x.lineTo (c.x + 5, c.y + 5); x.startNewSubPath (c.x + 5, c.y - 5); x.lineTo (c.x - 5, c.y + 5);
+                    g.strokePath (x, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
+                }
+            }
+            // a light runs along the top edge while it works
+            if (busy)
+            {
+                const float w = r.getWidth() * 0.3f, x = std::fmod (phase * 0.45f, 1.3f) * (r.getWidth() + w) - w;
+                ColourGradient cg (p.accent.withAlpha (0.0f), x, 0, p.accent.withAlpha (0.0f), x + w, 0, false);
+                cg.addColour (0.5, Colour (0xff9cc6ff)); cg.addColour (0.3, p.accent); cg.addColour (0.7, p.accent);
+                g.setGradientFill (cg);
+                g.saveState(); g.reduceClipRegion (Rectangle<int> (12, 0, getWidth() - 24, 3));
+                g.fillRect (x, 0.0f, w, 2.0f);
+                g.setOpacity (0.35f); g.fillRect (x, 0.0f, w, 3.0f);
+                g.restoreState();
+            }
+            // "AI sees"
+            {
+                auto cr = r.withTrimmedTop ((float) headH).withHeight ((float) ctxH);
+                g.setColour (p.bg1.darker (0.12f)); g.fillRect (cr);
+                g.setColour (p.line); g.fillRect (cr.getX(), cr.getBottom() - 1, cr.getWidth(), 1.0f);
+                g.setColour (p.text3); g.setFont (FontOptions (12.0f));
+                g.drawText ("AI sees", cr.withTrimmedLeft (20).withWidth (60), Justification::centredLeft);
+                float x = cr.getX() + 74;
+                for (int i = 0; i < ctx.size(); ++i)
+                {
+                    const float w = GlyphArrangement::getStringWidth (Font (FontOptions (12.0f)), ctx[i]) + 20 + (i == 0 && ctxColour.getAlpha() > 0 ? 14.0f : 0.0f);
+                    if (x + w > cr.getRight() - 20) break;
+                    auto c = Rectangle<float> (x, cr.getCentreY() - 12, w, 24);
+                    g.setColour (p.bg2); g.fillRoundedRectangle (c, 6.0f);
+                    g.setColour (p.line2.withAlpha (0.6f)); g.drawRoundedRectangle (c.reduced (0.5f), 6.0f, 1.0f);
+                    auto tr = c.withTrimmedLeft (10);
+                    if (i == 0 && ctxColour.getAlpha() > 0) { g.setColour (ctxColour); g.fillRoundedRectangle (tr.getX(), c.getCentreY() - 4.5f, 9, 9, 2.0f); tr.removeFromLeft (14); }
+                    g.setColour (p.text2); g.drawText (ctx[i], tr, Justification::centredLeft);
+                    x += w + 8;
+                }
+            }
+            // the right column and the bottom
+            if (! sideR.isEmpty()) paintSide (g);
+            g.setColour (p.line); g.fillRect (0.0f, (float) bottomY, r.getWidth(), 1.0f);
+            if (! sideR.isEmpty()) g.fillRect (sideR.getX() - 1, (float) (headH + ctxH), 1.0f, (float) bottomY - (float) (headH + ctxH));
             // suggestions
-            g.setFont (FontOptions (12.0f));
-            for (int i = 0; i < (int) chipR.size(); ++i)
+            g.setColour (p.text3); g.setFont (FontOptions (11.0f, Font::bold));
+            g.drawText (chipsLabel, chipLabelR, Justification::centredLeft);
+            for (int i = 0; i < (int) chipR.size(); ++i) chip (g, chipR[(size_t) i], chips[i], hoverChip == i);
+            // the input
             {
-                auto c = chipR[(size_t) i];
-                g.setColour (Colours::white.withAlpha (hoverChip == i ? 0.10f : 0.05f)); g.fillRoundedRectangle (c, c.getHeight() / 2);
-                g.setColour (Colours::white.withAlpha (0.09f)); g.drawRoundedRectangle (c, c.getHeight() / 2, 1.0f);
-                g.setColour (C::text2); g.drawText (String (CharPointer_UTF8 ("\xe2\x9c\xa6 ")) + chips[i], c, Justification::centred);
+                const bool f = input.hasKeyboardFocus (true);
+                g.setColour (p.bg0); g.fillRoundedRectangle (inputR, 10.0f);
+                if (f) { g.setColour (p.accent.withAlpha (0.16f)); g.drawRoundedRectangle (inputR.expanded (2.0f), 12.0f, 3.0f); }
+                g.setColour (f || busy ? p.accent : p.line2); g.drawRoundedRectangle (inputR.reduced (0.5f), 10.0f, 1.0f);
+                if (busy && input.isEmpty())
+                    for (int i = 0; i < 3; ++i)
+                    {
+                        const float a = 0.35f + 0.65f * (0.5f + 0.5f * std::sin (phase * 6.0f - (float) i * 0.9f));
+                        g.setColour (p.accent2.withAlpha (a)); g.fillEllipse (inputR.getX() + 18 + (float) i * 11, inputR.getCentreY() - 3, 6, 6);
+                    }
+                g.setColour (p.text3.withAlpha (0.8f)); g.setFont (FontOptions (11.5f));
+                g.drawText (String (CharPointer_UTF8 ("\xe2\x8f\x8e send \xc2\xb7 Esc close")), hintR, Justification::centredRight);
+                // the mic (voice comes later): dim
+                iconButton (g, micR, false);
+                {
+                    const auto c = micR.getCentre(); g.setColour (p.text3);
+                    g.drawRoundedRectangle (c.x - 3, c.y - 7, 6, 10, 3.0f, 1.4f);
+                    Path m; m.addCentredArc (c.x, c.y - 1, 6, 6, 0.0f, MathConstants<float>::pi * 0.5f, MathConstants<float>::pi * 1.5f, true);
+                    g.strokePath (m, PathStrokeType (1.4f)); g.drawLine (c.x, c.y + 5, c.x, c.y + 8, 1.4f);
+                }
+                const bool can = ! input.isEmpty() && ! busy;
+                g.setColour (can ? p.accent : p.bg3); g.fillRoundedRectangle (sendR, 8.0f);
+                if (can) { g.setColour (p.accent.withAlpha (0.25f)); g.drawRoundedRectangle (sendR.expanded (2), 10.0f, 2.0f); }
+                Path ar; const auto c = sendR.getCentre();
+                ar.startNewSubPath (c.x, c.y + 7); ar.lineTo (c.x, c.y - 7); ar.startNewSubPath (c.x - 6, c.y - 1); ar.lineTo (c.x, c.y - 7); ar.lineTo (c.x + 6, c.y - 1);
+                g.setColour (can ? Colours::white : p.text3); g.strokePath (ar, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
             }
-            // the input box
-            g.setColour (Colour (0xc006060c)); g.fillRoundedRectangle (inputR, 16.0f);
-            g.setColour (C::violet.withAlpha (input.hasKeyboardFocus (true) ? 0.75f : 0.45f)); g.drawRoundedRectangle (inputR, 16.0f, 1.3f);
-            g.setColour (C::violet.withAlpha (0.10f)); g.drawRoundedRectangle (inputR.expanded (3), 18.0f, 3.0f);
-            // the little wave (moves while it thinks)
-            for (int i = 0; i < 7; ++i)
-            {
-                const float h = busy ? 6.0f + 18.0f * std::abs (std::sin (phase * 4.0f + i * 0.9f)) : (float) (6 + (i * 7 % 5) * 4);
-                auto bar = Rectangle<float> (inputR.getX() + 20 + i * 6.0f, inputR.getCentreY() - h / 2, 3.0f, h);
-                g.setGradientFill (ColourGradient (C::cyan, 0, bar.getY(), C::violet, 0, bar.getBottom(), false)); g.fillRoundedRectangle (bar, 1.5f);
-            }
-            // send
-            g.setGradientFill (ColourGradient (C::violet, sendR.getX(), sendR.getY(), C::magenta, sendR.getRight(), sendR.getBottom(), false));
-            g.setOpacity (input.isEmpty() || busy ? 0.45f : 1.0f);
-            g.fillRoundedRectangle (sendR, 12.0f);
-            g.setOpacity (1.0f);
-            Path ar; const auto c = sendR.getCentre();
-            ar.startNewSubPath (c.x, c.y + 8); ar.lineTo (c.x, c.y - 8); ar.startNewSubPath (c.x - 7, c.y - 1); ar.lineTo (c.x, c.y - 8); ar.lineTo (c.x + 7, c.y - 1);
-            g.setColour (Colours::white); g.strokePath (ar, PathStrokeType (2.4f, PathStrokeType::curved, PathStrokeType::rounded));
+            g.setColour (p.line2); g.drawRoundedRectangle (r.reduced (0.5f), 14.0f, 1.0f);
         }
 
         void resized() override
         {
-            auto r = getLocalBounds().reduced (26, 0);
-            r.removeFromTop (88);
-            auto bottom = r.removeFromBottom (20);
-            ignoreUnused (bottom);
-            inputR = r.removeFromBottom (60).toFloat();
-            sendR = inputR.withLeft (inputR.getRight() - 52).reduced (10).withSizeKeepingCentre (40, 40);
-            input.setBounds (inputR.toNearestInt().withTrimmedLeft (74).withTrimmedRight (60).withSizeKeepingCentre (inputR.toNearestInt().getWidth() - 134, 26));
-            r.removeFromBottom (12);
-            auto chipRow = r.removeFromBottom (30);
-            chipR.clear();
+            auto r = getLocalBounds();
+            tileR = Rectangle<float> (20, (float) (headH - 40) / 2, 40, 40);
             {
-                Font f (FontOptions (12.0f)); float x = (float) chipRow.getX();
+                auto hr = r.withHeight (headH).reduced (20, 0);
+                closeR = hr.removeFromRight (32).withSizeKeepingCentre (32, 32).toFloat();
+                hr.removeFromRight (8);
+                clearR = hr.removeFromRight (32).withSizeKeepingCentre (32, 32).toFloat();
+                hr.removeFromRight (12);
+                const float w0 = 128, w1 = 70, w2 = 66;
+                segR = hr.removeFromRight ((int) (w0 + w1 + w2 + 6)).withSizeKeepingCentre ((int) (w0 + w1 + w2 + 6), 34).toFloat();
+                segB = { segR.withWidth (w0).translated (3, 0), segR.withX (segR.getX() + 3 + w0).withWidth (w1), segR.withX (segR.getX() + 3 + w0 + w1).withWidth (w2) };
+            }
+            bottomY = getHeight() - bottomH;
+            {
+                auto b = Rectangle<int> (0, bottomY, getWidth(), bottomH).reduced (20, 12);
+                auto row = b.removeFromTop (30);
+                chipLabelR = row.removeFromLeft (jmin (180, (int) GlyphArrangement::getStringWidth (Font (FontOptions (11.0f, Font::bold)), chipsLabel) + 14)).toFloat();
+                chipR.clear();
+                float x = (float) row.getX();
                 for (auto& c : chips)
                 {
-                    const float w = GlyphArrangement::getStringWidth (f, String (CharPointer_UTF8 ("\xe2\x9c\xa6 ")) + c) + 26.0f;
-                    if (x + w > chipRow.getRight()) break;
-                    chipR.push_back ({ x, (float) chipRow.getY(), w, 30.0f }); x += w + 8;
+                    const float w = GlyphArrangement::getStringWidth (Font (FontOptions (12.5f)), c) + 40.0f;
+                    if (x + w > (float) row.getRight()) break;
+                    chipR.push_back ({ x, (float) row.getY(), w, 30.0f }); x += w + 8;
                 }
+                b.removeFromTop (12);
+                inputR = b.removeFromTop (52).toFloat();
+                sendR = inputR.withLeft (inputR.getRight() - 46).withSizeKeepingCentre (36, 36);
+                micR = sendR.translated (-44, 0);
+                hintR = Rectangle<float> (micR.getX() - 176, inputR.getY(), 166, inputR.getHeight());
+                input.setBounds (inputR.toNearestInt().withTrimmedLeft (16).withRight ((int) hintR.getX() - 8).withSizeKeepingCentre ((int) hintR.getX() - 8 - (int) inputR.getX() - 16, 24));
             }
-            r.removeFromBottom (12);
-            const bool withCard = cardTitle.isNotEmpty();
-            if (withCard) { cardR = r.removeFromRight (jmax (360, (int) (r.getWidth() * 0.44f))).toFloat(); r.removeFromRight (22); }
-            else cardR = {};
-            chat.setBounds (r);
+            auto main = Rectangle<int> (0, headH + ctxH, getWidth(), bottomY - headH - ctxH);
+            const bool withSide = ! sideTracks.empty();
+            if (withSide) { sideR = main.removeFromRight (jlimit (360, 560, (int) (main.getWidth() * 0.42f))).toFloat(); }
+            else sideR = {};
+            chat.setBounds (main.reduced (20, 14));
             list.relayout();
         }
 
+        //======================================================================
         void ask (const String& textIn)
         {
             const auto text = textIn.trim();
             if (text.isEmpty() || busy) return;
             input.clear();
-            msgs.push_back ({ true, text, {}, false });
-            busy = true;
+            msgs.push_back ({ true, text, {}, {}, false, 0.0f });
+            busy = true; started = Time::getMillisecondCounterHiRes();
+            if (host().state) host().state (true, true);
             list.relayout(); scrollToEnd();
             const auto project = host().project ? host().project() : var();
-            contextLine = String (project.getProperty ("tracks", var()).size()) + " tracks"
-                        + (project.getProperty ("selectedTrack", var()).toString().isNotEmpty() ? " - selected: " + project.getProperty ("selectedTrack", var()).toString() : String());
+            refreshContext (project);
             const auto b = brain();
-            // the earlier turns (short) so "and make it darker" knows what "it" is
-            String earlier;
+            String earlier;   // the earlier turns (short), so "and make it darker" knows what "it" is
             for (size_t i = msgs.size() > 7 ? msgs.size() - 7 : 0; i + 1 < msgs.size(); ++i)
                 earlier << (msgs[i].me ? "USER: " : "MAX AI: ") << msgs[i].text.substring (0, 400) << "\n";
             const String user = "PROJECT:\n" + JSON::toString (project, true) + "\n\n" + (earlier.isNotEmpty() ? "EARLIER IN THIS CHAT:\n" + earlier + "\n" : String())
@@ -395,127 +493,310 @@ Rules:
 
         void mouseMove (const MouseEvent& e) override
         {
-            int h = -1;
+            int h = -1, hb = -1, hi = -1;
             for (int i = 0; i < (int) chipR.size(); ++i) if (chipR[(size_t) i].contains (e.position)) h = i;
-            int hb = -1;
+            for (int i = 0; i < (int) tryR.size(); ++i) if (tryR[(size_t) i].contains (e.position)) h = 100 + i;
             for (int i = 0; i < (int) btnR.size(); ++i) if (btnR[(size_t) i].contains (e.position)) hb = i;
-            if (h != hoverChip || hb != hoverBtn) { hoverChip = h; hoverBtn = hb; repaint(); }
-            setMouseCursor (h >= 0 || hb >= 0 || closeR.contains (e.position) || sendR.contains (e.position) || brainR.contains (e.position)
-                                ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
+            if (clearR.contains (e.position)) hi = 0; else if (closeR.contains (e.position)) hi = 1;
+            bool seg = false; for (auto& b : segB) seg |= b.contains (e.position);
+            if (h != hoverChip || hb != hoverBtn || hi != hoverIcon) { hoverChip = h; hoverBtn = hb; hoverIcon = hi; repaint(); }
+            setMouseCursor (h >= 0 || hb >= 0 || hi >= 0 || seg || sendR.contains (e.position) ? MouseCursor::PointingHandCursor : MouseCursor::NormalCursor);
         }
+        void mouseExit (const MouseEvent&) override { hoverChip = hoverBtn = hoverIcon = -1; repaint(); }
 
         void mouseUp (const MouseEvent& e) override
         {
             if (closeR.contains (e.position)) { if (onClose) onClose(); return; }
+            if (clearR.contains (e.position) && ! busy) { msgs.clear(); sideTracks.clear(); planTitle = {}; resized(); repaint(); return; }
             if (sendR.contains (e.position)) { ask (input.getText()); return; }
-            if (brainR.contains (e.position))
-            {
-                PopupMenu m;
-                for (int i = 0; i < 3; ++i) m.addItem (brainName ((Brain) i), true, brain() == (Brain) i, [this, i] { Prefs::S().set ("ai.brain", i); repaint(); });
-                m.showMenuAsync (PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (brainR.toNearestInt())));
-                return;
-            }
+            for (int i = 0; i < 3; ++i) if (segB[(size_t) i].contains (e.position)) { Prefs::S().set ("ai.brain", i); refreshContext(); repaint(); return; }
             for (int i = 0; i < (int) chipR.size(); ++i) if (chipR[(size_t) i].contains (e.position)) { ask (chips[i]); return; }
+            for (int i = 0; i < (int) tryR.size(); ++i) if (tryR[(size_t) i].contains (e.position)) { ask (tryNext[i]); return; }
             for (int i = 0; i < (int) btnR.size(); ++i)
-                if (btnR[(size_t) i].contains (e.position))
-                {
-                    if (i == 0) { cardTitle = {}; resized(); repaint(); }                              // Keep
-                    else if (i == 1 && ! undone)                                                     // Undo all
-                    {
-                        if (host().undo && host().undo ("Max AI: " + cardTitle)) { undone = true; msgs.push_back ({ false, "Undone - the project is as it was.", {}, false }); }
-                        else msgs.push_back ({ false, "Other changes came after it, so it was not undone here: use Edit > Undo.", {}, true });
-                        list.relayout(); scrollToEnd(); repaint();
-                    }
-                    return;
-                }
+                if (btnR[(size_t) i].contains (e.position)) { if (i == 0) keep(); else undoAll(); return; }
             input.grabKeyboardFocus();
         }
 
     private:
+        static constexpr int headH = 68, ctxH = 40, bottomH = 128;
+
         //======================================================================
+        struct InputLook : public LookAndFeel_V4
+        {
+            void fillTextEditorBackground (Graphics&, int, int, TextEditor&) override {}
+            void drawTextEditorOutline (Graphics&, int, int, TextEditor&) override {}
+        } inputLook;
+
+        //======================================================================
+        // the conversation: your words right in accent, the answer with the sign, its steps on a timeline
         struct List : public Component
         {
             Panel* owner = nullptr;
+            std::vector<int> tops;
+            static constexpr int stepH = 44;
+            int textH (const String& t, float size, int w) const
+            {
+                AttributedString as; as.setWordWrap (AttributedString::byWord); as.setLineSpacing (3.0f);
+                as.append (t, FontOptions (size), Colours::white);
+                TextLayout tl; tl.createLayout (as, (float) w); return (int) std::ceil (tl.getHeight());
+            }
             int layoutFor (int w)
             {
-                int y = 4;
-                tops.clear();
+                int y = 6; tops.clear();
                 for (auto& m : owner->msgs)
                 {
                     tops.push_back (y);
-                    y += textH (m, w) + (m.me ? 24 : 6);
-                    if (! m.me) y += (int) m.steps.size() * 40 + (m.steps.empty() ? 0 : 8);
-                    y += 14;
+                    if (m.me) y += textH (m.text, 14.5f, (int) (w * 0.76f) - 28) + 22;
+                    else
+                    {
+                        y += textH (m.text, 14.5f, w - 40) + (m.sub.isNotEmpty() ? 18 : 0);
+                        if (! m.steps.empty()) y += 12 + (int) m.steps.size() * (stepH + 9);
+                    }
+                    y += 16;
                 }
                 return y;
-            }
-            static int textH (const Msg& m, int w)
-            {
-                AttributedString as; as.setWordWrap (AttributedString::byWord); as.setLineSpacing (3.0f);
-                as.append (m.text, FontOptions (m.me ? 14.5f : 14.0f), Colours::white);
-                TextLayout tl; tl.createLayout (as, (float) (m.me ? (int) (w * 0.82f) - 32 : w - 8));
-                return (int) std::ceil (tl.getHeight());
             }
             void relayout() { const int w = jmax (100, getParentWidth()); setSize (w, jmax (getParentHeight(), layoutFor (w))); repaint(); }
             void paint (Graphics& g) override
             {
+                const auto& p = P();
                 const int w = getWidth();
                 for (size_t i = 0; i < owner->msgs.size() && i < tops.size(); ++i)
                 {
                     auto& m = owner->msgs[i];
-                    int y = tops[i];
-                    const int h = textH (m, w);
+                    const float slide = (1.0f - jmin (1.0f, m.age / 0.22f)) * 8.0f, fade = jmin (1.0f, m.age / 0.22f);
+                    float y = (float) tops[i] + slide;
+                    g.setOpacity (1.0f);
                     if (m.me)
                     {
                         AttributedString as; as.setWordWrap (AttributedString::byWord); as.setLineSpacing (3.0f);
-                        as.append (m.text, FontOptions (14.5f), Colours::white);
-                        TextLayout tl; tl.createLayout (as, (float) ((int) (w * 0.82f) - 32));
-                        const float bw = jmin ((float) (int) (w * 0.82f), tl.getWidth() + 34.0f);
-                        auto b = Rectangle<float> ((float) w - bw - 4, (float) y, bw, (float) h + 22);
-                        g.setGradientFill (ColourGradient (Colour (0xff5b2fe0), b.getX(), b.getY(), C::violet, b.getRight(), b.getBottom(), false));
-                        Path p; p.addRoundedRectangle (b.getX(), b.getY(), b.getWidth(), b.getHeight(), 16.0f, 16.0f, true, true, true, false);
-                        g.fillPath (p);
-                        tl.draw (g, b.reduced (16, 11));
+                        as.append (m.text, FontOptions (14.5f), Colours::white.withAlpha (fade));
+                        TextLayout tl; tl.createLayout (as, (float) ((int) (w * 0.76f) - 28));
+                        const float bw = tl.getWidth() + 28.0f;
+                        auto b = Rectangle<float> ((float) w - bw - 2, y, bw, tl.getHeight() + 20);
+                        g.setColour (p.accent.withAlpha (0.22f * fade)); g.fillRoundedRectangle (b.translated (0, 4).expanded (2), 12.0f);
+                        Path bp; bp.addRoundedRectangle (b.getX(), b.getY(), b.getWidth(), b.getHeight(), 12.0f, 12.0f, true, true, true, false);
+                        g.setColour (p.accent.withMultipliedAlpha (fade)); g.fillPath (bp);
+                        tl.draw (g, b.reduced (14, 10));
                         continue;
                     }
+                    // the sign
+                    auto av = Rectangle<float> (0, y - 1, 26, 26);
+                    g.setColour (p.bg0); g.fillRoundedRectangle (av, 8.0f);
+                    g.setColour (p.line2); g.drawRoundedRectangle (av.reduced (0.5f), 8.0f, 1.0f);
+                    MaxAiGlyph::draw (g, av.reduced (4.0f), -1.0f, p.accent, Colour (0xff9cc6ff), false);
                     AttributedString as; as.setWordWrap (AttributedString::byWord); as.setLineSpacing (3.0f);
-                    as.append (m.text, FontOptions (14.0f), m.error ? Colour (0xffff5c7a) : Colour (0xffdcdce6));
-                    TextLayout tl; tl.createLayout (as, (float) (w - 8));
-                    tl.draw (g, Rectangle<float> (2, (float) y, (float) w - 8, (float) h + 2));
-                    y += h + 10;
+                    as.append (m.text, FontOptions (14.5f), (m.error ? Colour (0xffff5c6a) : p.text).withMultipliedAlpha (fade));
+                    TextLayout tl; tl.createLayout (as, (float) (w - 40));
+                    tl.draw (g, Rectangle<float> (38, y + 2, (float) w - 40, tl.getHeight() + 2));
+                    y += tl.getHeight() + 2;
+                    if (m.sub.isNotEmpty()) { g.setColour (p.text3); g.setFont (FontOptions (11.5f)); g.drawText (m.sub, Rectangle<float> (38, y + 2, (float) w - 40, 16), Justification::centredLeft); y += 18; }
+                    if (m.steps.empty()) continue;
+                    y += 12;
+                    // the timeline
+                    const float lineX = 13.0f;
+                    g.setColour (p.line2); g.fillRect (lineX - 1, y, 2.0f, (float) m.steps.size() * (stepH + 9) - 9);
                     for (auto& s : m.steps)
                     {
-                        auto row = Rectangle<float> (2, (float) y, (float) w - 10, 34);
-                        g.setColour (Colours::white.withAlpha (0.035f)); g.fillRoundedRectangle (row, 10.0f);
-                        g.setColour (Colours::white.withAlpha (0.06f)); g.drawRoundedRectangle (row, 10.0f, 1.0f);
-                        auto dot = Rectangle<float> (row.getX() + 11, row.getCentreY() - 9, 18, 18);
-                        if (s.state == 1)
-                        {
-                            g.setColour (C::green); g.fillEllipse (dot);
-                            Path t; t.startNewSubPath (dot.getX() + 5, dot.getCentreY()); t.lineTo (dot.getX() + 8, dot.getCentreY() + 3.5f); t.lineTo (dot.getX() + 13.5f, dot.getCentreY() - 3.5f);
-                            g.setColour (Colour (0xff04140a)); g.strokePath (t, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
-                        }
-                        else if (s.state == 2)
-                        {
-                            g.setColour (Colour (0xffff3d6a)); g.fillEllipse (dot);
-                            g.setColour (Colours::white); g.setFont (FontOptions (12.0f, Font::bold)); g.drawText ("!", dot, Justification::centred);
-                        }
+                        const float sl = (1.0f - jmin (1.0f, s.age / 0.25f)) * 6.0f, sa = s.state == 0 && s.age <= 0 ? 0.45f : jmin (1.0f, 0.45f + s.age / 0.25f);
+                        auto row = Rectangle<float> (38, y + sl, (float) w - 40, (float) stepH);
+                        const bool run = s.state == 0;
+                        g.setColour ((run ? p.bg2.interpolatedWith (p.accent, 0.10f) : p.bg2).withMultipliedAlpha (sa)); g.fillRoundedRectangle (row, 8.0f);
+                        g.setColour ((run ? p.accent : p.line2).withMultipliedAlpha (sa)); g.drawRoundedRectangle (row.reduced (0.5f), 8.0f, 1.0f);
+                        // the dot on the line
+                        auto dot = Rectangle<float> (lineX - 7, row.getCentreY() - 7, 14, 14);
+                        g.setColour (p.bg1); g.fillEllipse (dot.expanded (2));
+                        if (s.state == 1) { g.setColour (p.green); g.fillEllipse (dot.reduced (2)); g.drawEllipse (dot.expanded (0.5f), 1.0f); }
+                        else if (s.state == 2) { g.setColour (p.red); g.fillEllipse (dot.reduced (1)); }
                         else
                         {
-                            Path arc; arc.addCentredArc (dot.getCentreX(), dot.getCentreY(), 8, 8, owner->phase * 6.0f, 0.0f, 4.4f, true);
-                            g.setColour (C::cyan); g.strokePath (arc, PathStrokeType (2.0f));
+                            g.setColour (p.accent.withAlpha (0.35f + 0.3f * std::sin (owner->phase * 6.0f))); g.fillEllipse (dot.expanded (2.5f));
+                            g.setColour (p.bg1); g.fillEllipse (dot.reduced (1)); g.setColour (p.accent); g.drawEllipse (dot.reduced (1), 2.0f);
                         }
-                        g.setColour (s.state == 2 ? Colour (0xffff8aa2) : Colour (0xffc9c9d6)); g.setFont (FontOptions (13.0f));
-                        auto tr = row.withTrimmedLeft (40).withTrimmedRight (12);
-                        const float dw = s.detail.isEmpty() ? 0.0f : jmin (tr.getWidth() * 0.45f, GlyphArrangement::getStringWidth (Font (FontOptions (11.5f)), s.detail) + 8);
-                        g.drawText (s.text, tr.withTrimmedRight ((int) dw), Justification::centredLeft, true);
-                        if (dw > 0) { g.setColour (C::text3); g.setFont (FontOptions (11.5f)); g.drawText (s.detail, tr.removeFromRight (dw), Justification::centredRight, true); }
-                        y += 40;
+                        // the kind tile
+                        auto kt = Rectangle<float> (row.getX() + 10, row.getCentreY() - 13, 26, 26);
+                        g.setColour (p.bg3.withAlpha (0.6f)); g.fillRoundedRectangle (kt, 6.0f);
+                        g.setColour (Colour (0xff9cc6ff)); g.setFont (FontOptions (11.0f, Font::bold));
+                        g.drawText (kindGlyph (s.d.kind), kt, Justification::centred);
+                        auto tr = row.withTrimmedLeft (48).withTrimmedRight (14);
+                        // right: from -> to (or why not)
+                        String right = s.state == 2 ? s.why : s.state == 0 ? String ("...") : String();
+                        float rw = 0;
+                        if (s.state == 1 && s.d.to.isNotEmpty())
+                        {
+                            const Font fTo (FontOptions (12.5f, Font::bold)), fFrom (FontOptions (12.0f));
+                            const String fromT = s.d.from.isNotEmpty() ? s.d.from + String (CharPointer_UTF8 (" \xe2\x86\x92 ")) : String();
+                            const float wTo = GlyphArrangement::getStringWidth (fTo, s.d.to), wFrom = GlyphArrangement::getStringWidth (fFrom, fromT);
+                            rw = jmin (tr.getWidth() * 0.6f, wTo + wFrom + 4);
+                            auto rr = tr.removeFromRight (rw);
+                            g.setColour (p.text); g.setFont (fTo); g.drawText (s.d.to, rr.removeFromRight (wTo + 2), Justification::centredRight, true);
+                            g.setColour (p.text3); g.setFont (fFrom); g.drawText (fromT, rr, Justification::centredRight, true);
+                        }
+                        else if (right.isNotEmpty())
+                        {
+                            g.setColour (s.state == 2 ? Colour (0xffff8a94) : p.text3); g.setFont (FontOptions (12.0f));
+                            rw = jmin (tr.getWidth() * 0.55f, GlyphArrangement::getStringWidth (Font (FontOptions (12.0f)), right) + 6);
+                            g.drawText (right, tr.removeFromRight (rw), Justification::centredRight, true);
+                        }
+                        g.setColour (p.text2.withMultipliedAlpha (sa)); g.setFont (FontOptions (13.5f));
+                        g.drawText (s.d.label + (s.d.track.isNotEmpty() && s.d.kind != "name" ? String (CharPointer_UTF8 (" \xc2\xb7 ")) + s.d.track : String()), tr, Justification::centredLeft, true);
+                        y += stepH + 9;
                     }
                 }
             }
-            std::vector<int> tops;
+            static String kindGlyph (const String& k)
+            {
+                if (k == "name") return "Aa";  if (k == "fader") return "dB"; if (k == "pan") return "LR"; if (k == "mute") return "M";
+                if (k == "solo") return "S";   if (k == "plugin") return "FX"; if (k == "track") return "+";  if (k == "tempo") return "BPM";
+                if (k == "marker") return String (CharPointer_UTF8 ("\xe2\x96\xbc")); if (k == "transport") return String (CharPointer_UTF8 ("\xe2\x96\xb6"));
+                if (k == "colour") return String (CharPointer_UTF8 ("\xe2\x97\x8f"));
+                return String (CharPointer_UTF8 ("\xe2\x8c\x98"));
+            }
         };
+
+        //======================================================================
+        // the right column: what changed, track by track
+        struct TrackChange { String name, was; int count = 0; bool fader = false; float fromDb = 0, toDb = 0; StringArray plugins, added; Colour colour; };
+
+        void buildSide()
+        {
+            sideTracks.clear();
+            if (msgs.empty() || msgs.back().me) return;
+            const auto project = host().project ? host().project() : var();
+            for (auto& s : msgs.back().steps)
+            {
+                if (s.state != 1 || s.d.track.isEmpty()) continue;
+                const String now = s.d.kind == "name" ? s.d.to : s.d.track;
+                TrackChange* tc = nullptr;
+                for (auto& t : sideTracks) if (t.name == now || (s.d.kind == "name" && t.name == s.d.from)) tc = &t;
+                if (tc == nullptr) { sideTracks.push_back ({}); tc = &sideTracks.back(); tc->name = now; }
+                tc->count++;
+                if (s.d.kind == "name") { tc->was = s.d.from; tc->name = s.d.to; }
+                if (s.d.kind == "fader") { if (! tc->fader) tc->fromDb = (float) s.d.from.getDoubleValue(); tc->fader = true; tc->toDb = (float) s.d.to.getDoubleValue(); }
+                if (s.d.kind == "plugin" && s.d.label.startsWith ("Add")) tc->added.add (s.d.to);
+            }
+            if (auto* arr = project.getProperty ("tracks", var()).getArray())
+                for (auto& t : sideTracks)
+                    for (auto& v : *arr)
+                        if (v.getProperty ("name", var()).toString() == t.name)
+                        {
+                            if (auto* pl = v.getProperty ("plugins", var()).getArray()) for (auto& x : *pl) t.plugins.add (x.toString());
+                            t.colour = Colour::fromString (v.getProperty ("colour", var()).toString());
+                        }
+            // what to try next: about the first track changed
+            tryNext.clear();
+            if (! sideTracks.empty())
+            {
+                const auto n = sideTracks.front().name;
+                const bool vox = n.containsIgnoreCase ("vox") || n.containsIgnoreCase ("vocal") || n.containsIgnoreCase ("vokal");
+                if (vox) { tryNext.add ("Tame the esses on " + n); tryNext.add ("Add Max Voice to " + n); }
+                else { tryNext.add ("Bring " + n + " up 1 dB"); tryNext.add ("Pan " + n + " a little left"); }
+            }
+        }
+
+        void paintSide (Graphics& g)
+        {
+            const auto& p = P();
+            auto r = sideR;
+            g.setColour (p.bg1.darker (0.08f)); g.fillRect (r);
+            r = r.reduced (20, 16);
+            auto heading = [&] (const String& t) { g.setColour (p.text3); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (t, r.removeFromTop (16), Justification::centredLeft); r.removeFromTop (8); };
+            heading ("WHAT CHANGED");
+            for (auto& t : sideTracks)
+            {
+                const float h = 52.0f + (t.fader ? 30.0f : 0.0f) + (t.plugins.isEmpty() && t.added.isEmpty() ? 0.0f : 38.0f);
+                if (r.getHeight() < h + 120) break;
+                auto c = r.removeFromTop (h); r.removeFromTop (10);
+                g.setColour (p.bg2); g.fillRoundedRectangle (c, 10.0f);
+                g.setColour (p.line2.withAlpha (0.7f)); g.drawRoundedRectangle (c.reduced (0.5f), 10.0f, 1.0f);
+                auto in = c.reduced (14, 12);
+                auto top = in.removeFromTop (30);
+                g.setColour (t.colour.getAlpha() > 0 ? t.colour : p.accent); g.fillRoundedRectangle (top.removeFromLeft (4), 2.0f); top.removeFromLeft (10);
+                const String badge = String (t.count) + (t.count == 1 ? " CHANGE" : " CHANGES");
+                const float bw = GlyphArrangement::getStringWidth (Font (FontOptions (10.5f, Font::bold)), badge) + 14;
+                auto br = top.removeFromRight (bw).withSizeKeepingCentre (bw, 20);
+                g.setColour (p.accent.withAlpha (0.16f)); g.fillRoundedRectangle (br, 4.0f);
+                g.setColour (p.accent.withAlpha (0.55f)); g.drawRoundedRectangle (br.reduced (0.5f), 4.0f, 1.0f);
+                g.setColour (Colour (0xff9cc6ff)); g.setFont (FontOptions (10.5f, Font::bold)); g.drawText (badge, br, Justification::centred);
+                g.setColour (p.text); g.setFont (FontOptions (14.0f, Font::bold));
+                g.drawText (t.name, top.withHeight (t.was.isEmpty() ? 30.0f : 17.0f), Justification::centredLeft, true);
+                if (t.was.isNotEmpty()) { g.setColour (p.text3); g.setFont (FontOptions (11.5f)); g.drawText ("was " + t.was, top.withTrimmedTop (17), Justification::centredLeft, true); }
+                if (t.fader)
+                {
+                    in.removeFromTop (8);
+                    auto fr = in.removeFromTop (22);
+                    g.setColour (p.text3); g.setFont (FontOptions (12.0f)); g.drawText ("Fader", fr.removeFromLeft (44), Justification::centredLeft);
+                    const String val = String (t.toDb, 1) + " dB";
+                    g.setColour (p.text); g.setFont (FontOptions (12.5f, Font::bold)); g.drawText (val, fr.removeFromRight (64), Justification::centredRight);
+                    fr.removeFromRight (8);
+                    auto bar = fr.withSizeKeepingCentre (fr.getWidth(), 8);
+                    auto pos = [] (float db) { return jlimit (0.0f, 1.0f, (db + 60.0f) / 72.0f); };
+                    g.setColour (p.bg0); g.fillRoundedRectangle (bar, 4.0f);
+                    g.setColour (p.bg4.withAlpha (0.6f)); g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * pos (t.fromDb)), 4.0f);
+                    g.setGradientFill (ColourGradient (p.accent.darker (0.3f), bar.getX(), 0, p.accent, bar.getRight(), 0, false));
+                    g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * pos (t.toDb)), 4.0f);
+                    const float kx = bar.getX() + bar.getWidth() * pos (t.toDb);
+                    g.setColour (p.accent.withAlpha (0.5f)); g.fillRoundedRectangle (kx - 4, bar.getY() - 6, 8, 20, 3.0f);
+                    g.setColour (p.text); g.fillRoundedRectangle (kx - 2, bar.getY() - 4, 4, 16, 2.0f);
+                }
+                if (! t.plugins.isEmpty() || ! t.added.isEmpty())
+                {
+                    in.removeFromTop (10);
+                    auto sr = in.removeFromTop (26);
+                    float x = sr.getX();
+                    StringArray all = t.plugins; for (auto& a : t.added) all.addIfNotAlreadyThere (a);
+                    for (auto& pl : all)
+                    {
+                        const bool isNew = t.added.contains (pl);
+                        const String lbl = (isNew ? "+ " : "") + pl;
+                        const float w = GlyphArrangement::getStringWidth (Font (FontOptions (11.5f)), lbl) + 18;
+                        if (x + w > sr.getRight()) break;
+                        auto s = Rectangle<float> (x, sr.getY(), w, 26);
+                        const float glow = isNew ? jmax (0.0f, 1.0f - sideAge / 1.6f) : 0.0f;
+                        if (isNew) { g.setColour (p.accent.withAlpha (0.12f + 0.3f * glow)); g.fillRoundedRectangle (s.expanded (2 + 3 * glow), 7.0f); }
+                        g.setColour (isNew ? p.accent.withAlpha (0.22f) : p.bg3.withAlpha (0.5f)); g.fillRoundedRectangle (s, 5.0f);
+                        g.setColour (isNew ? p.accent : p.line2); g.drawRoundedRectangle (s.reduced (0.5f), 5.0f, 1.0f);
+                        g.setColour (isNew ? p.text : p.text2); g.setFont (FontOptions (11.5f)); g.drawText (lbl, s, Justification::centred);
+                        x += w + 6;
+                    }
+                }
+            }
+            // try next
+            tryR.clear();
+            if (! tryNext.isEmpty() && r.getHeight() > 140)
+            {
+                r.removeFromTop (6); heading ("TRY NEXT");
+                for (int i = 0; i < tryNext.size(); ++i)
+                {
+                    const float w = jmin (r.getWidth(), GlyphArrangement::getStringWidth (Font (FontOptions (12.5f)), tryNext[i]) + 40.0f);
+                    auto c = r.removeFromTop (30).withWidth (w); r.removeFromTop (8);
+                    tryR.push_back (c);
+                    chip (g, c, tryNext[i], hoverChip == 100 + i);
+                }
+            }
+            // Keep / Undo all
+            btnR.clear();
+            auto br = Rectangle<float> (sideR.getX() + 20, sideR.getBottom() - 20 - 38, sideR.getWidth() - 40, 38);
+            const char* names[] = { "Keep", "Undo all" };
+            const char* keys[] = { "\xe2\x8f\x8e", "" };
+            float x = br.getX();
+            for (int i = 0; i < 2; ++i)
+            {
+                const float w = i == 0 ? 92.0f : 104.0f;
+                auto b = Rectangle<float> (x, br.getY(), w, 38); x += w + 10;
+                btnR.push_back (b);
+                const bool off = i == 1 && undone;
+                if (i == 0) { g.setColour (p.accent.withAlpha (0.3f)); g.fillRoundedRectangle (b.translated (0, 3), 8.0f); g.setColour (p.accent.brighter (hoverBtn == 0 ? 0.12f : 0.0f)); }
+                else g.setColour (p.bg3.brighter (hoverBtn == 1 ? 0.08f : 0.0f));
+                g.fillRoundedRectangle (b, 8.0f);
+                g.setColour (off ? p.text3 : (i == 0 ? Colours::white : p.text)); g.setFont (FontOptions (13.0f, Font::bold));
+                auto tb = b.reduced (14, 0);
+                if (*keys[i]) { g.setColour (Colour (0xffcfe2ff)); g.setFont (FontOptions (11.0f)); g.drawText (String (CharPointer_UTF8 (keys[i])), tb.removeFromRight (14), Justification::centredRight); g.setColour (Colours::white); g.setFont (FontOptions (13.0f, Font::bold)); }
+                g.drawText (names[i], tb, i == 0 ? Justification::centredLeft : Justification::centred);
+            }
+            g.setColour (p.text3); g.setFont (FontOptions (11.5f));
+            g.drawText ("Only Max Studio's own steps ran", Rectangle<float> (x + 6, br.getY(), sideR.getRight() - 20 - x - 6, 38), Justification::centredRight, true);
+        }
 
         //======================================================================
         void gotPlan (const var& plan, const String& err)
@@ -523,7 +804,8 @@ Rules:
             if (err.isNotEmpty() || ! plan.isObject())
             {
                 busy = false;
-                msgs.push_back ({ false, err.isNotEmpty() ? err : "No answer.", {}, true });
+                if (host().state) host().state (true, false);
+                msgs.push_back ({ false, err.isNotEmpty() ? err : "No answer.", {}, {}, true, 0.0f });
                 list.relayout(); scrollToEnd(); repaint();
                 return;
             }
@@ -531,117 +813,155 @@ Rules:
             if (m.text.isEmpty()) m.text = "Done.";
             pending.clear();
             if (auto* st = plan.getProperty ("steps", var()).getArray())
-                for (auto& s : *st) { pending.push_back (s); m.steps.push_back ({ describe (s), {}, 0 }); }
+                for (auto& s : *st) { pending.push_back (s); Step x; x.d = describe (s); x.age = -0.2f; m.steps.push_back (x); }
+            if (! m.steps.empty()) m.sub = String ((int) m.steps.size()) + (m.steps.size() == 1 ? " step" : " steps") + String (CharPointer_UTF8 (" \xc2\xb7 one Undo"));
             msgs.push_back (m);
             planTitle = plan.getProperty ("title", var()).toString().trim();
             if (planTitle.isEmpty()) planTitle = "Change";
-            changes.clear();
-            next = 0;
+            next = 0; stepTick = 0; undone = false;
             if (! pending.empty() && host().beginUndo) host().beginUndo ("Max AI: " + planTitle);
-            if (pending.empty()) busy = false;
+            if (pending.empty()) { busy = false; if (host().state) host().state (true, false); }
             list.relayout(); scrollToEnd(); repaint();
         }
 
-        static String describe (const var& s)
+        // a step's line before it ran
+        static Done describe (const var& s)
         {
-            const auto d = s.getProperty ("do", var()).toString();
-            const auto t = s.getProperty ("track", var()).toString();
-            auto num = [&] (const char* k) { return String ((double) s.getProperty (k, var()), 1); };
-            if (d == "volume") return t + ": fader " + num ("db") + " dB";
-            if (d == "volumeBy") return t + ": fader by " + num ("db") + " dB";
-            if (d == "pan") return t + ": pan " + String ((int) s.getProperty ("pan", var()));
-            if (d == "mute") return t + ((bool) s.getProperty ("on", var()) ? ": mute" : ": unmute");
-            if (d == "solo") return t + ((bool) s.getProperty ("on", var()) ? ": solo" : ": solo off");
-            if (d == "addPlugin") return t + ": add " + s.getProperty ("plugin", var()).toString();
-            if (d == "removePlugin") return t + ": remove " + s.getProperty ("plugin", var()).toString();
-            if (d == "bypass") return t + ": bypass " + s.getProperty ("plugin", var()).toString();
-            if (d == "addTrack") return "New " + s.getProperty ("kind", var()).toString() + " track " + s.getProperty ("name", var()).toString();
-            if (d == "rename") return t + " -> " + s.getProperty ("name", var()).toString();
-            if (d == "tempo") return "Tempo " + num ("bpm") + " BPM";
-            if (d == "command") return s.getProperty ("name", var()).toString();
-            return d + (t.isNotEmpty() ? " " + t : String());
+            Done d;
+            const auto k = s.getProperty ("do", var()).toString();
+            d.track = s.getProperty ("track", var()).toString();
+            if (k == "volume" || k == "volumeBy") { d.kind = "fader"; d.label = "Fader"; }
+            else if (k == "pan") { d.kind = "pan"; d.label = "Pan"; }
+            else if (k == "mute") { d.kind = "mute"; d.label = "Mute"; }
+            else if (k == "solo") { d.kind = "solo"; d.label = "Solo"; }
+            else if (k == "rename") { d.kind = "name"; d.label = "Track name"; }
+            else if (k == "colour" || k == "color") { d.kind = "colour"; d.label = "Colour"; }
+            else if (k == "addPlugin") { d.kind = "plugin"; d.label = "Add plug-in"; d.to = s.getProperty ("plugin", var()).toString(); }
+            else if (k == "removePlugin") { d.kind = "plugin"; d.label = "Remove plug-in"; }
+            else if (k == "bypass") { d.kind = "plugin"; d.label = "Bypass"; }
+            else if (k == "addTrack") { d.kind = "track"; d.label = "New track"; d.track = {}; }
+            else if (k == "tempo") { d.kind = "tempo"; d.label = "Tempo"; }
+            else if (k == "marker") { d.kind = "marker"; d.label = "Marker"; }
+            else if (k == "play" || k == "stop" || k == "goto") { d.kind = "transport"; d.label = k == "play" ? "Play" : k == "stop" ? "Stop" : "Go to bar"; }
+            else if (k == "select") { d.kind = "track"; d.label = "Select"; }
+            else { d.kind = "command"; d.label = s.getProperty ("name", var()).toString(); }
+            return d;
+        }
+
+        void keep() { sideTracks.clear(); resized(); repaint(); input.grabKeyboardFocus(); }
+        void undoAll()
+        {
+            if (undone || busy) return;
+            if (host().undo && host().undo ("Max AI: " + planTitle)) { undone = true; msgs.push_back ({ false, "Undone - the project is as it was.", {}, {}, false, 0.0f }); sideTracks.clear(); resized(); }
+            else msgs.push_back ({ false, "Other changes came after it, so it was not undone here: use Edit > Undo.", {}, {}, true, 0.0f });
+            list.relayout(); scrollToEnd(); repaint();
+        }
+
+        String statusText() const
+        {
+            if (busy)
+            {
+                const double sec = (Time::getMillisecondCounterHiRes() - started) / 1000.0;
+                if (pending.empty() || msgs.empty() || msgs.back().me) return "Thinking - " + brainName (brain()) + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (sec, 1) + " s";
+                return "Working " + String (CharPointer_UTF8 ("\xc2\xb7 step ")) + String ((int) jmin (next + 1, pending.size())) + " of " + String ((int) pending.size())
+                     + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (sec, 1) + " s";
+            }
+            return "Ready " + String (CharPointer_UTF8 ("\xc2\xb7 ")) + brainName (brain());
+        }
+
+        void refreshContext() { refreshContext (host().project ? host().project() : var()); }
+        void refreshContext (const var& project)
+        {
+            ctx.clear(); ctxColour = {};
+            const auto sel = project.getProperty ("selectedTrack", var()).toString();
+            if (sel.isNotEmpty())
+            {
+                ctx.add (sel + String (CharPointer_UTF8 (" \xc2\xb7 selected")));
+                if (auto* arr = project.getProperty ("tracks", var()).getArray())
+                    for (auto& v : *arr) if (v.getProperty ("name", var()).toString() == sel) ctxColour = Colour::fromString (v.getProperty ("colour", var()).toString());
+            }
+            const int nt = project.getProperty ("tracks", var()).size();
+            ctx.add (String (nt) + (nt == 1 ? " track" : " tracks"));
+            String tk = String ((double) project.getProperty ("tempo", var()), 0) + " BPM";
+            if (project.getProperty ("key", var()).toString().isNotEmpty()) tk << String (CharPointer_UTF8 (" \xc2\xb7 ")) << project.getProperty ("key", var()).toString();
+            if (project.getProperty ("timeSig", var()).toString().isNotEmpty()) tk << String (CharPointer_UTF8 (" \xc2\xb7 ")) << project.getProperty ("timeSig", var()).toString();
+            ctx.add (tk);
+            const int bar = (int) project.getProperty ("playheadBar", var());
+            if (auto* parts = project.getProperty ("songParts", var()).getArray())
+                for (auto& pt : *parts)
+                    if ((int) pt.getProperty ("bar", var()) <= bar && bar <= (int) pt.getProperty ("endBar", var()))
+                        ctx.add (pt.getProperty ("name", var()).toString() + String (CharPointer_UTF8 (" \xc2\xb7 bars ")) + pt.getProperty ("bar", var()).toString()
+                                 + String (CharPointer_UTF8 ("\xe2\x80\x93")) + pt.getProperty ("endBar", var()).toString());
+            ctx.add ("Playhead bar " + String (bar));
+            // the suggestions follow the selection
+            chips.clear();
+            if (sel.isNotEmpty())
+            {
+                chipsLabel = "FOR " + sel.toUpperCase();
+                chips.add (sel + " 2 dB louder"); chips.add ("Add Max Voice to " + sel); chips.add ("Pan " + sel + " 20 left"); chips.add ("Mute everything but " + sel);
+            }
+            else
+            {
+                chipsLabel = "TRY";
+                chips.add ("Add an audio track called Vocals"); chips.add ("Tempo 120"); chips.add ("Mute everything but drums and bass"); chips.add ("Add a marker Chorus at bar 17");
+            }
+            resized(); repaint();
         }
 
         void timerCallback() override
         {
-            phase += 1.0f / 30.0f;
-            // the plan's steps, one every 140 ms (so the ticks are seen coming)
-            if (busy && next < pending.size() && ++stepTick >= 4)
+            const float dt = 1.0f / 30.0f;
+            phase += dt;
+            bool moving = busy;
+            for (auto& m : msgs) { if (m.age < 1.0f) { m.age += dt; moving = true; } for (auto& s : m.steps) if (s.state != 0 && s.age < 1.0f) { s.age += dt; moving = true; } }
+            if (sideAge < 2.0f && ! sideTracks.empty()) { sideAge += dt; moving = true; }
+            // the plan's steps, one every 160 ms (the ticks are seen coming)
+            if (busy && next < pending.size() && ++stepTick >= 5)
             {
                 stepTick = 0;
                 auto& m = msgs.back();
-                String done;
-                const String why = host().run ? host().run (pending[next], done) : String ("not connected");
                 auto& s = m.steps[next];
-                if (why.isEmpty()) { s.state = 1; if (done.isNotEmpty()) s.text = done; changes.add (s.text); }
-                else { s.state = 2; s.detail = why; }
+                Done d = s.d;
+                const String why = host().run ? host().run (pending[next], d) : String ("not connected");
+                if (why.isEmpty()) { s.state = 1; s.d = d; } else { s.state = 2; s.why = why; }
+                s.age = 0.0f;
                 if (++next >= pending.size())
                 {
                     busy = false;
-                    if (! changes.isEmpty()) { cardTitle = planTitle; undone = false; resized(); }
+                    if (host().state) host().state (isVisible(), false);
+                    buildSide(); sideAge = 0.0f;
+                    refreshContext();
                 }
                 list.relayout(); scrollToEnd();
             }
-            if (busy || ! cardTitle.isEmpty()) { repaint(); list.repaint(); }
+            // the idle breath of the sign is slow: a light repaint of the header is enough
+            if (moving) { repaint(); list.repaint(); }
+            else if (((int) (phase * 30.0f)) % 3 == 0) repaint (tileR.expanded (12).toNearestInt());
         }
 
-        void textEditorReturnKeyPressed (TextEditor&) override { ask (input.getText()); }
+        void textEditorReturnKeyPressed (TextEditor&) override
+        {
+            if (input.isEmpty() && ! sideTracks.empty()) { keep(); return; }
+            ask (input.getText());
+        }
         void textEditorEscapeKeyPressed (TextEditor&) override { if (onClose) onClose(); }
-        void textEditorTextChanged (TextEditor&) override { repaint (sendR.toNearestInt().expanded (2)); }
+        void textEditorTextChanged (TextEditor&) override { repaint (inputR.toNearestInt().expanded (4)); }
+        void focusGained (FocusChangeType) override { repaint(); }
 
         void scrollToEnd() { chat.setViewPosition (0, jmax (0, list.getHeight() - chat.getHeight())); }
 
-        static float pillW (const String& t) { return GlyphArrangement::getStringWidth (Font (FontOptions (12.0f)), t) + 24.0f; }
-        static void pill (Graphics& g, Rectangle<float> r, const String& t, bool button)
+        static void iconButton (Graphics& g, Rectangle<float> r, bool over)
         {
-            r = r.withSizeKeepingCentre (r.getWidth(), 32.0f);
-            g.setColour (Colours::white.withAlpha (button ? 0.07f : 0.05f)); g.fillRoundedRectangle (r, 16.0f);
-            g.setColour (Colours::white.withAlpha (0.09f)); g.drawRoundedRectangle (r, 16.0f, 1.0f);
-            g.setColour (Colour (0xffc9c9d6)); g.setFont (FontOptions (12.0f)); g.drawText (t, r, Justification::centred);
+            g.setColour (P().bg3.brighter (over ? 0.08f : 0.0f)); g.fillRoundedRectangle (r, 7.0f);
+            g.setColour (P().line2); g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, 1.0f);
         }
-
-        void paintCard (Graphics& g)
+        static void chip (Graphics& g, Rectangle<float> c, const String& t, bool over)
         {
-            auto r = cardR;
-            g.setColour (Colour (0x9908080e)); g.fillRoundedRectangle (r, 18.0f);
-            g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (r, 18.0f, 1.0f);
-            r = r.reduced (18);
-            auto top = r.removeFromTop (26);
-            auto tag = top.removeFromLeft (64).withSizeKeepingCentre (64, 20);
-            g.setGradientFill (ColourGradient (C::violet, tag.getX(), 0, C::magenta, tag.getRight(), 0, false)); g.fillRoundedRectangle (tag, 6.0f);
-            g.setColour (Colours::white); g.setFont (FontOptions (10.5f, Font::bold)); g.drawText ("DONE - AI", tag, Justification::centred);
-            top.removeFromLeft (10);
-            g.setColour (C::text); g.setFont (FontOptions (17.0f, Font::bold)); g.drawText (cardTitle, top, Justification::centredLeft, true);
-            r.removeFromTop (14);
-            g.setFont (FontOptions (13.0f));
-            for (auto& c : changes)
-            {
-                if (r.getHeight() < 90) break;
-                auto row = r.removeFromTop (30);
-                g.setColour (C::cyan); g.fillEllipse (row.getX() + 2, row.getCentreY() - 3, 6, 6);
-                g.setColour (Colour (0xffdcdce6)); g.drawText (c, row.withTrimmedLeft (18), Justification::centredLeft, true);
-            }
-            // buttons
-            auto br = Rectangle<float> (cardR.getX() + 18, cardR.getBottom() - 18 - 40 - 22, cardR.getWidth() - 36, 40);
-            btnR.clear();
-            const char* names[] = { "Keep", "Undo all" };
-            float x = br.getX();
-            for (int i = 0; i < 2; ++i)
-            {
-                const float w = i == 0 ? 78.0f : 100.0f;
-                auto b = Rectangle<float> (x, br.getY(), w, 40); x += w + 10;
-                btnR.push_back (b);
-                if (i == 0) { g.setGradientFill (ColourGradient (C::violet, b.getX(), 0, C::blue, b.getRight(), 0, false)); g.fillRoundedRectangle (b, 10.0f); }
-                else
-                {
-                    g.setColour (Colours::white.withAlpha (hoverBtn == i ? 0.12f : 0.07f)); g.fillRoundedRectangle (b, 10.0f);
-                    g.setColour (Colours::white.withAlpha (0.08f)); g.drawRoundedRectangle (b, 10.0f, 1.0f);
-                }
-                g.setColour (undone && i == 1 ? C::text3 : Colours::white); g.setFont (FontOptions (13.0f, Font::bold)); g.drawText (names[i], b, Justification::centred);
-            }
-            g.setColour (C::text3); g.setFont (FontOptions (11.5f));
-            g.drawText (String (CharPointer_UTF8 ("Only Max Studio's own steps ran \xc2\xb7 one Undo takes all of it back")),
-                        Rectangle<float> (cardR.getX() + 18, cardR.getBottom() - 32, cardR.getWidth() - 36, 18), Justification::centredLeft, true);
+            const auto& p = P();
+            g.setColour (p.bg2.brighter (over ? 0.06f : 0.0f)); g.fillRoundedRectangle (c, 7.0f);
+            g.setColour ((over ? p.accent : p.line2).withAlpha (over ? 0.8f : 0.7f)); g.drawRoundedRectangle (c.reduced (0.5f), 7.0f, 1.0f);
+            MaxAiGlyph::draw (g, Rectangle<float> (c.getX() + 9, c.getCentreY() - 8, 16, 16), -1.0f, p.accent2, p.accent2, false);
+            g.setColour (p.text2); g.setFont (FontOptions (12.5f)); g.drawText (t, c.withTrimmedLeft (31).withTrimmedRight (8), Justification::centredLeft, true);
         }
 
         TextEditor input;
@@ -649,13 +969,17 @@ Rules:
         List list;
         std::vector<Msg> msgs;
         std::vector<var> pending; size_t next = 0; int stepTick = 0;
-        StringArray changes;
-        String planTitle, cardTitle, contextLine;
+        std::vector<TrackChange> sideTracks; float sideAge = 0;
+        StringArray tryNext, ctx, chips;
+        String planTitle, chipsLabel { "TRY" };
+        Colour ctxColour;
         bool busy = false, undone = false;
+        double started = 0;
         float phase = 0;
-        Rectangle<float> inputR, sendR, closeR, brainR, cardR;
-        std::vector<Rectangle<float>> chipR, btnR;
-        int hoverChip = -1, hoverBtn = -1;
-        StringArray chips { "Balance the vocals 2 dB louder", "Mute everything but drums and bass", "Add Max Voice to the lead vocal", "Tempo 120" };
+        int bottomY = 0;
+        Rectangle<float> tileR, segR, clearR, closeR, inputR, sendR, micR, hintR, sideR, chipLabelR;
+        std::array<Rectangle<float>, 3> segB;
+        std::vector<Rectangle<float>> chipR, btnR, tryR;
+        int hoverChip = -1, hoverBtn = -1, hoverIcon = -1;
     };
 }

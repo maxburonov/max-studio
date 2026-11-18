@@ -2109,3 +2109,12 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   glowing), "Try next" and selection-aware suggestions, Keep (Enter) / Undo all (Cmd+Z), key hints in the input, and a
   "Max AI" button in the top bar next to Quick FX (lit while open, its spark spins while AI works). Waiting for OK.
 - 2026-11-18 10:26 user: a better sign than the star for Max AI -> design/max_ai_icons.png: A Smart Knob, B Wave M, C Talk Meter, D Orbit (ours, drawn in SVG; animated part each). Waiting for the choice.
+- 2026-11-18 10:28 user chose sign B (Wave M) -> 0.1.56: Max AI panel coded as design/max_ai_panel_v3.png in the
+  theme's own colours (P()): Wave M sign (src/MaxAiGlyph.h) in a tile (glow breathes once in 4 s idle; ring light turns
+  and the wave's light flows while working), "Max AI" shimmers while working, status line (Thinking / Working step n of
+  m / seconds / Ready), brain 3-way switch, clear chat, "AI sees" row (selected track with its colour, tracks, tempo /
+  key / metre, song part at the playhead, playhead bar), steps on a timeline sliding in, each with before -> after
+  (fader, pan, name, tempo, marker, plug-in ...), "What changed" per track (fader bar before / after, plug-in slots, the
+  new one glowing then settling), "Try next", selection-aware suggestions, Keep (Enter on an empty input) / Undo all,
+  our own input box (no default outline), a light running along the top edge while it works. Top bar: "Max AI" button
+  left of Quick FX (lit while open, the sign's light flows while working). Syntax check OK.

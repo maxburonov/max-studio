@@ -3,6 +3,7 @@
 #include <optional>
 #include "Groove.h"
 #include "TempoEdit.h"
+#include "MaxAiGlyph.h"
 
 //==============================================================================
 // Which tempo a change of the project tempo (typed, dragged, tapped) goes to.
@@ -931,6 +932,8 @@ public:
         }
         addAndMakeVisible (lcd);
         addAndMakeVisible (quickFx);
+        addAndMakeVisible (maxAi);
+        maxAi.setTooltip ("Max AI: say what you want done (Cmd+Shift+K)");
         addChildComponent (quickActions);     // hidden for now (Ctrl+Q still opens it)
         quickFx.setTooltip ("Quick FX (Ctrl+F)");
         quickActions.setTooltip ("Quick Actions: any action or your macros (Ctrl+Q)");
@@ -1006,7 +1009,7 @@ public:
 
     ~TopBar() override { ThemeManager::get().removeChangeListener (this); }
 
-    std::function<void()> onQuickFx, onQuickActions;
+    std::function<void()> onQuickFx, onQuickActions, onMaxAI;
 
     // left-hand view buttons
     enum View { vLibrary, vInspector, vHelp, vToolbar, vSmart, vMixer, vEditors };
@@ -1267,10 +1270,13 @@ public:
         // right side: Quick FX, Library, CPU - in a narrow window the CPU read-out goes first, then the Library
         // button, then Quick FX keeps only its icon (they drew over the display and the mode buttons before)
         const int core = transW + 12 + lcdW + 12 + modesW + 12;
-        const bool cpuFits = r.getWidth() >= core + 142 + 44 + 124, libFits = r.getWidth() >= core + 142 + 44;
-        const int qfxW = r.getWidth() >= core + 142 ? 136 : 40;
+        const int aiW = r.getWidth() >= core + 142 + 132 ? 124 : 40;   // the Max AI button sits left of Quick FX
+        const bool cpuFits = r.getWidth() >= core + 142 + aiW + 6 + 44 + 124, libFits = r.getWidth() >= core + 142 + aiW + 6 + 44;
+        const int qfxW = r.getWidth() >= core + 142 + 46 ? 136 : 40;
         auto rr = r;
         quickFx.setBounds (rr.removeFromRight (qfxW).withSizeKeepingCentre (qfxW, 34));
+        rr.removeFromRight (6);
+        maxAi.setBounds (rr.removeFromRight (aiW).withSizeKeepingCentre (aiW, 32));
         rr.removeFromRight (6);
         libB.setVisible (shown ("library") && libFits);
         if (libB.isVisible()) { libB.setBounds (rr.removeFromRight (32).withSizeKeepingCentre (32, 32)); rr.removeFromRight (12); }
@@ -1374,6 +1380,38 @@ private:
             g.drawText (shortcut, tr, Justification::centredRight, false);
         }
     } quickFx, quickActions { "Quick Actions", true, "\xe2\x8c\x83" "Q" };
+
+    // Max AI (user 2026-11-18 10:21, design/max_ai_panel_v3.png): opens / closes the panel; lit while it is open,
+    // the light flows along its sign while Max AI works
+    struct MaxAiButton : public Button, private Timer
+    {
+        MaxAiButton() : Button ("Max AI") {}
+        bool open = false, working = false; float phase = 0;
+        void set (bool o, bool w) { open = o; working = w; if (w) startTimerHz (30); else stopTimer(); repaint(); }
+        void timerCallback() override { phase += 1.0f / 30.0f; repaint(); }
+        void paintButton (Graphics& g, bool over, bool down) override
+        {
+            const auto& p = P();
+            auto r = getLocalBounds().toFloat().reduced (1.0f);
+            const bool lit = open || working;
+            if (lit) { g.setColour (p.accent.withAlpha (0.18f)); g.fillRoundedRectangle (r.expanded (1.0f), 8.0f); }
+            g.setColour (lit ? p.accent.interpolatedWith (p.bg0, 0.62f) : p.bg2.brighter (over ? 0.06f : 0.0f).darker (down ? 0.15f : 0.0f));
+            g.fillRoundedRectangle (r, 7.0f);
+            g.setColour (lit ? p.accent : p.line2.brighter (over ? 0.2f : 0.0f));
+            g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, 1.0f);
+            auto ic = r.withWidth (r.getHeight()).reduced (6.0f).translated (4.0f, 0.0f);
+            MaxAiGlyph::draw (g, ic, working ? phase * 0.9f : -1.0f, lit ? Colour (0xff9cc6ff) : p.accent2, lit ? Colours::white : Colour (0xff9cc6ff), false);
+            if (r.getWidth() < 80.0f) return;
+            auto tr = r.withTrimmedLeft (ic.getRight() - r.getX() + 6.0f).withTrimmedRight (10.0f);
+            g.setColour (p.topText); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
+            g.drawText ("Max AI", tr, Justification::centredLeft, false);
+            g.setColour (lit ? Colour (0xff9cc6ff) : p.text3); g.setFont (FontOptions (UI::fs (10.5f), Font::bold));
+            g.drawText (String (CharPointer_UTF8 ("\xe2\x8c\x98\xe2\x87\xa7K")), tr, Justification::centredRight, false);
+        }
+    } maxAi;
+public:
+    void setMaxAiState (bool open, bool working) { maxAi.set (open, working); }
+private:
 
     void changeListenerCallback (ChangeBroadcaster*) override { repaint(); }
 
@@ -1494,6 +1532,7 @@ private:
         lastSeen = pos;
         lastTick = now;
         quickFx.onClick = [this] { if (onQuickFx) onQuickFx(); };
+        maxAi.onClick = [this] { if (onMaxAI) onMaxAI(); };
         leftGate.add (t.isPlaying()).add (t.isRecording()).add (getWidth());
         if (leftGate.changed (1000.0)) repaint (getLocalBounds().removeFromLeft (220));
     }

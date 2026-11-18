@@ -344,6 +344,7 @@ public:
         addChildComponent (mixer);
 
         top.onQuickFx = [this] { showQuickFx(); };
+        top.onMaxAI = [this] { toggleMaxAI(); };
         top.onQuickActions = [this] { showQuickActions(); };
         top.onView = [this] (int v)
         {
@@ -11035,14 +11036,15 @@ public:
 
     void toggleMaxAI()
     {
-        if (aiPanel != nullptr && aiPanel->isVisible()) { aiPanel->setVisible (false); return; }
+        if (aiPanel != nullptr && aiPanel->isVisible()) { aiPanel->setVisible (false); top.setMaxAiState (false, aiPanel->isWorking()); return; }
         if (aiPanel == nullptr)
         {
             aiPanel = std::make_unique<MaxAI::Panel>();
-            aiPanel->onClose = [this] { aiPanel->setVisible (false); };
+            aiPanel->onClose = [this] { aiPanel->setVisible (false); top.setMaxAiState (false, aiPanel->isWorking()); };
             auto& h = MaxAI::host();
             h.project = [this] { return aiProject(); };
-            h.run = [this] (const var& st, String& done) { return aiRun (st, done); };
+            h.run = [this] (const var& st, MaxAI::Done& done) { return aiRun (st, done); };
+            h.state = [this] (bool open, bool working) { top.setMaxAiState (open, working); };
             h.beginUndo = [this] (const String& name) { aiNewTrack = nullptr; project.getEdit().getUndoManager().beginNewTransaction (name); };
             h.undo = [this] (const String&)
             {
@@ -11090,6 +11092,7 @@ public:
         auto o = std::make_unique<DynamicObject>();
         o->setProperty ("tempo", ts.getTempo (0) != nullptr ? ts.getTempo (0)->getBpm() : 120.0);
         o->setProperty ("key", e.state.getProperty ("maxKey").toString());
+        if (auto ts0 = ts.getTimeSig (0)) o->setProperty ("timeSig", String (ts0->numerator.get()) + "/" + String (ts0->denominator.get()));
         o->setProperty ("playheadBar", bar (e.getTransport().getPosition().inSeconds()));
         o->setProperty ("playing", e.getTransport().isPlaying());
         o->setProperty ("selectedTrack", project.selectedTrack != nullptr ? project.selectedTrack->getName() : String());
@@ -11100,6 +11103,7 @@ public:
             auto tr = std::make_unique<DynamicObject>();
             tr->setProperty ("n", ++n);
             tr->setProperty ("name", t->getName());
+            tr->setProperty ("colour", t->getColour().toDisplayString (false));
             String kind = t->isFolderTrack() ? "folder" : "audio";
             if (auto at = dynamic_cast<te::AudioTrack*> (t))
             {
@@ -11154,7 +11158,7 @@ public:
     }
 
     // one step of a plan; "" = done (done = what happened, for the list), else why not
-    String aiRun (const var& st, String& done)
+    String aiRun (const var& st, MaxAI::Done& done)
     {
         auto& e = project.getEdit();
         const auto d = st.getProperty ("do", var()).toString();
@@ -11164,20 +11168,21 @@ public:
         {
             const double bpm = num ("bpm", 0);
             if (bpm < 20 || bpm > 400) return "a tempo of 20 - 400 BPM";
-            if (auto t0 = e.tempoSequence.getTempo (0)) TempoEdit::setBpm (e, *t0, bpm);
-            done = "Tempo " + String (bpm, bpm == std::floor (bpm) ? 0 : 2) + " BPM"; return {};
+            String t0bpm;
+            if (auto t0 = e.tempoSequence.getTempo (0)) { t0bpm = String (t0->getBpm(), 0); TempoEdit::setBpm (e, *t0, bpm); }
+            done.from = t0bpm; done.to = String (bpm, bpm == std::floor (bpm) ? 0 : 2) + " BPM"; return {};
         }
-        if (d == "play") { e.getTransport().play (false); done = "Playing"; return {}; }
-        if (d == "stop") { e.getTransport().stop (false, false); done = "Stopped"; return {}; }
+        if (d == "play") { e.getTransport().play (false); return {}; }
+        if (d == "stop") { e.getTransport().stop (false, false); return {}; }
         if (d == "goto" || d == "marker")
         {
             const int b = jmax (1, (int) num ("bar", 1));
             const auto at = e.tempoSequence.toTime (te::tempo::BarsAndBeats { b - 1, {} });
-            if (d == "goto") { e.getTransport().setPosition (at); done = "To bar " + String (b); return {}; }
+            if (d == "goto") { e.getTransport().setPosition (at); done.to = "bar " + String (b); return {}; }
             auto m = e.getMarkerManager().createMarker (-1, at, {}, nullptr);
             if (m == nullptr) return "no marker track";
             m->setName (st.getProperty ("name", var()).toString().isNotEmpty() ? st.getProperty ("name", var()).toString() : "Marker");
-            done = "Marker \"" + m->getName() + "\" at bar " + String (b); return {};
+            done.from = "bar " + String (b); done.to = m->getName(); return {};
         }
         if (d == "addTrack")
         {
@@ -11185,7 +11190,7 @@ public:
             auto* t = addTrack (inst, st.getProperty ("name", var()).toString(), false);
             if (t == nullptr) return "could not add a track";
             aiNewTrack = t;
-            done = "New " + String (inst ? "instrument" : "audio") + " track \"" + t->getName() + "\""; return {};
+            done.label = String (inst ? "New instrument track" : "New audio track"); done.to = t->getName(); return {};
         }
         if (d == "command")
         {
@@ -11197,7 +11202,7 @@ public:
                 {
                     if (aiCommandBlocked (id)) return "Max AI does not run that one - do it from the menu";
                     commands.invokeDirectly (id, false);
-                    done = nm; return {};
+                    done.label = nm; return {};
                 }
             }
             return "no command \"" + want + "\"";
@@ -11206,30 +11211,34 @@ public:
         auto* t = aiTrack (st.getProperty ("track", var()));
         if (t == nullptr) return "no track \"" + st.getProperty ("track", var()).toString() + "\"";
         const auto name = t->getName();
+        done.track = name;
         auto* at = dynamic_cast<te::AudioTrack*> (t);
         auto* vp = at != nullptr ? at->getVolumePlugin() : nullptr;
         if (d == "volume" || d == "volumeBy")
         {
             if (vp == nullptr) return "that track has no fader";
             const float db = (float) jlimit (-60.0, 12.0, d == "volume" ? num ("db", 0) : vp->getVolumeDb() + num ("db", 0));
+            done.from = String (vp->getVolumeDb(), 1) + " dB";
             vp->setVolumeDb (db);
-            done = name + ": fader " + String (db, 1) + " dB"; return {};
+            done.to = String (db, 1) + " dB"; return {};
         }
         if (d == "pan")
         {
             if (vp == nullptr) return "that track has no pan";
             const float p = (float) jlimit (-100.0, 100.0, num ("pan", 0));
+            auto panText = [] (float v) { return v == 0 ? String ("centre") : String (std::abs (roundToInt (v))) + (v < 0 ? " L" : " R"); };
+            done.from = panText (vp->getPan() * 100.0f);
             vp->setPan (p / 100.0f);
-            done = name + ": pan " + (p == 0 ? String ("centre") : String (std::abs (roundToInt (p))) + (p < 0 ? " L" : " R")); return {};
+            done.to = panText (p); return {};
         }
-        if (d == "mute") { t->setMute (onOff()); done = name + (onOff() ? ": muted" : ": unmuted"); return {}; }
-        if (d == "solo") { t->setSolo (onOff()); done = name + (onOff() ? ": solo" : ": solo off"); return {}; }
-        if (d == "select") { project.selectTrack (t); done = name + " selected"; return {}; }
+        if (d == "mute") { t->setMute (onOff()); done.to = onOff() ? "on" : "off"; return {}; }
+        if (d == "solo") { t->setSolo (onOff()); done.to = onOff() ? "on" : "off"; return {}; }
+        if (d == "select") { project.selectTrack (t); done.to = name; return {}; }
         if (d == "rename")
         {
             const auto nn = st.getProperty ("name", var()).toString().trim();
             if (nn.isEmpty()) return "no name";
-            t->setName (nn); done = name + " -> " + nn; return {};
+            t->setName (nn); done.from = name; done.to = nn; return {};
         }
         if (d == "colour" || d == "color")
         {
@@ -11238,7 +11247,7 @@ public:
             const auto c = Colour::fromString ("ff" + hex);
             const float hue = c.getHue() * 360.0f;
             if (hue > 35.0f && hue < 70.0f && c.getSaturation() > 0.3f) return "no yellow / amber colours";
-            t->setColour (c); done = name + ": new colour"; return {};
+            t->setColour (c); done.to = "#" + hex.toUpperCase(); return {};
         }
         if (d == "addPlugin")
         {
@@ -11249,7 +11258,7 @@ public:
             if (pick == nullptr) for (auto& c : all) if (want.length() >= 3 && c.name.containsIgnoreCase (want)) { pick = &c; break; }
             if (pick == nullptr) return "no plug-in \"" + want + "\" here";
             if (! TrackHelpers::addPluginToTrack (e, t, *pick, -1, false)) return "it would not load";
-            done = name + ": " + pick->name + " added"; return {};
+            done.to = pick->name; return {};
         }
         if (d == "removePlugin" || d == "bypass")
         {
@@ -11258,8 +11267,8 @@ public:
                 if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && (p->getName().equalsIgnoreCase (want) || (want.length() >= 3 && p->getName().containsIgnoreCase (want))))
                 {
                     const auto pn = p->getName();
-                    if (d == "bypass") { p->setEnabled (! onOff()); done = name + ": " + pn + (onOff() ? " bypassed" : " on"); }
-                    else { p->deleteFromParent(); done = name + ": " + pn + " removed"; }
+                    if (d == "bypass") { p->setEnabled (! onOff()); done.from = pn; done.to = onOff() ? "bypassed" : "on"; }
+                    else { p->deleteFromParent(); done.to = pn; }
                     return {};
                 }
             return "no \"" + want + "\" on " + name;
