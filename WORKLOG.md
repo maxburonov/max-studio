@@ -2195,3 +2195,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   Sends), Paste Routing, Copy Plug-ins and Routing, Paste Plug-ins and Routing (Replace) - the selected track, paste onto
   every selected track, the same code as the track menu; also Re-colour Tracks by Type, AI: Name the Selected Tracks,
   Bypass All Plug-ins on the Selected Track (on/off), Reload Plug-ins That Did Not Load. Syntax check OK.
+- 2026-11-19 00:39 user (video: tempo points dragged by hand bar after bar until the bar lines sit on a live drum
+  recording's hits): make it easy -> mockup design/grid_to_audio.png (+ .html): "Grid to Audio" on the selected clip -
+  every beat (or bar / 8th) line onto its hit, a tempo point each, the audio untouched (the present "Tempo Detect:
+  Follow the playing" moves the clip and smooths the beats, its lines miss the hits); options: lines on beats / bars /
+  8ths, first downbeat (the first hit or a clicked one), Follow 0..100 % (smoother tempo); Alt+click a hit = the nearest
+  line jumps onto it, the lines after keep their places. The mockup's numbers are an example, not measured. Waiting for OK.

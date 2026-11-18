@@ -869,3 +869,4 @@
 - [ ] 334 (user 2026-11-19 00:26): older projects open with plug-ins not loaded - 0.1.64 retries + logs the errors; read perf.log after the next open
 - [x] 335 (user 2026-11-19 00:29): mixer plug-in slots: Cmd-drag copy, Shift-click bypass, Option-click delete - 0.1.64
 - [x] 336 (user 2026-11-19 00:37): copy / paste plug-ins and routing (separately and together) in the Action List - 0.1.65
+- [ ] 337 (user 2026-11-19 00:39): Grid to Audio (beat-map a live recording) - mockup design/grid_to_audio.png, waiting for OK
