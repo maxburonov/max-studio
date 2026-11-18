@@ -871,3 +871,6 @@
 - [x] 336 (user 2026-11-19 00:37): copy / paste plug-ins and routing (separately and together) in the Action List - 0.1.65
 - [ ] 337 (user 2026-11-19 00:39 / 00:51): Grid to Audio - 0.1.66 coded (Ctrl+G, Ctrl+Shift+G); to try on the Mac; next: aksak grouping, Groove from Audio
 - [ ] 338: self-test 'analyzer: 1 kHz tone' failed once in the 0.1.66 build (1002.7 Hz, -7.5 dB) - shared HQSpectrum? check
+- [ ] 339 (user 2026-11-19 01:15 - 01:24): Grid to Audio rework - tempo finding wrong (45 - 202 BPM): BeatTrack DP ->
+      steady fold tempo + snap to hits (v3 prototype sent, waiting for the user's ear); then into the app; window
+      exactly as design/grid_to_audio.png (Lines on group, First downbeat, blue Follow, Found, Fix by hand, preview)

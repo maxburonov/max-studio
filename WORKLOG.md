@@ -2228,3 +2228,10 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   the kicks). Sent loop_test_clicks.mp3 (the clicks on the found beats, high click = bar start). Next: a steady check
   (one tempo when a straight line explains the beats), smoothing by Follow, then into Grid to Audio + the window as
   the mockup (preview of the lines on the clip).
+- 2026-11-19 01:22 - 01:24 user: the clicks miss in places ("0:07", "0:09"), make it better. Measured why: at 7.43 s
+  the DP put a beat where there is no hit (the hits at 7.465 / 7.474) - 44 ms early; the DP follows a wobbling line
+  (+-20 ms around a straight one). New way (prototype, scratchpad v3.py): the tempo = the one that folds the whole clip's
+  onsets (bar-long fold, 192 bins) sharpest: 104.90 BPM (fold sharpness 3.72; at 105.00 only 2.39 - the file runs
+  at 104.90, not 105.00); the phase = the DP beats' mean phase; then each grid line goes to the strongest onset within
+  +-35 ms (88 of 88 beats had one; shift median 9.7 ms, max 33). 0:07 now at 7.474. Downbeat by kick strength per
+  beat-of-bar [68 58 50 66] - weak, unsure. Sent loop_test_clicks_v3.mp3.
