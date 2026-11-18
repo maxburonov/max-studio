@@ -2279,3 +2279,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   JUCE's String (x, 0) means full precision, not 0 places -> roundToInt; the Follow slider was green (the house
   horizontal slider ignores trackColourId) -> the look takes a "trackColour" property there too (only sliders without
   "level" use that branch; the track header's volume has "level" and stays). 0.1.68.
+- 2026-11-19 02:16 user: show in the Grid to Audio window where it is playing; polish the window; the waveform in our
+  own default look. 0.1.69: Play / Stop button (and Space; Return = Apply, Esc = Cancel), the playhead (white line +
+  head) drawn at 30 Hz from the project's transport, the view pages on while playing, a click in the ruler plays from
+  there; the clip drawn as the arrange draws it (ClipLook body + ink in the track colour, drawWaveSmooth from the peak
+  files, both channels, the clip gain); hits a thin row under the clip; beat lines lighter than bar lines.

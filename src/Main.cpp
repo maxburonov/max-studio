@@ -11897,7 +11897,16 @@ public:
             an = GridToAudio::analyse (e, *c);
             MouseCursor::hideWaitCursor();
         }
-        auto* panel = new GridToAudio::Panel (an);
+        auto* panel = new GridToAudio::Panel (an, keep);
+        panel->transportPos = [this] { return project.getEdit().getTransport().getPosition().inSeconds(); };
+        panel->transportPlaying = [this] { return project.getEdit().getTransport().isPlaying(); };
+        panel->transportPlay = [this] (bool play, double from)
+        {
+            auto& tr = project.getEdit().getTransport();
+            if (from >= 0) tr.setPosition (te::TimePosition::fromSeconds (from));
+            if (play && ! tr.isPlaying()) tr.play (false);
+            if (! play && tr.isPlaying()) tr.stop (false, false);
+        };
         panel->playheadFromClip = e.getTransport().getPosition().inSeconds() - an->clipStart;
         panel->firstBarBeatAt = [this] (double t) { return GridToAudio::firstBarBeat (project.getEdit(), t); };
         panel->onApply = [this, keep, an] (const GridToAudio::Layout& L)

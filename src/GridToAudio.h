@@ -40,8 +40,6 @@ namespace GridToAudio
         double speed = 1;
         std::vector<double> hits;                   // the timeline seconds from the clip's start
         int lowDown = 0;                            // the beat-of-bar with the most low end
-        std::vector<float> peak;                    // the picture: the largest |sample| per block
-        double peakSec = 0.005;                     // one block (timeline seconds)
 
         double toTimeline (double audioSec) const { return audioSec / speed; }
     };
@@ -108,13 +106,6 @@ namespace GridToAudio
                 if (a->hits.empty() || t - a->hits.back() > 0.04) { a->hits.push_back (t); hv.push_back (v[i]); }
                 else if (v[i] > hv.back()) { a->hits.back() = t; hv.back() = v[i]; }
             }
-        const size_t block = (size_t) jmax (1.0, rate * a->peakSec * a->speed);
-        a->peakSec = (double) block / rate / a->speed;
-        for (size_t s = 0; s < x.size(); s += block)
-        {
-            float m = 0; for (size_t i = s; i < jmin (x.size(), s + block); ++i) m = jmax (m, std::abs (x[i]));
-            a->peak.push_back (m);
-        }
         return a;
     }
 
@@ -305,8 +296,22 @@ namespace GridToAudio
         std::function<void()> onZoom;
         std::function<int (int lineIndex)> barNumber;                  // the bar number a bar line will get
 
+        std::function<void (double fromClip)> onSetPlayhead;            // a click in the ruler
+
         const Analysis* a = nullptr;
         const Layout* L = nullptr;
+        te::Clip::Ptr clip;                                            // the house waveform (as in the arrange)
+        double playhead = -1;                                          // from the clip's start; < 0 = not shown
+        bool playing = false;
+
+        // while playing: the playhead stays in view (the view pages on, as the arrange does)
+        void setPlayhead (double t, bool isPlaying)
+        {
+            const bool moved = std::abs (t - playhead) > 1.0e-4 || isPlaying != playing;
+            playhead = t; playing = isPlaying;
+            if (playing && (t < viewStart || t > viewStart + viewLen * 0.98)) { viewStart = t - viewLen * 0.05; update(); return; }
+            if (moved) repaint();
+        }
 
         Preview() { addAndMakeVisible (bar); bar.setAutoHide (false); bar.addListener (this); setRepaintsOnMouseActivity (true); }
 
@@ -335,32 +340,20 @@ namespace GridToAudio
             g.setColour (Colour (0xff121212)); g.fillRoundedRectangle (r.withHeight (26.0f), 9.0f); g.fillRect (r.withHeight (10.0f).withY (16.0f));
             if (a == nullptr || L == nullptr) return;
             const auto wave = waveArea();
-            g.setColour (Colour (0xff173d24)); g.fillRoundedRectangle (wave, 4.0f);
-            // the waveform
-            g.setColour (Colour (0xff7ee09a));
-            const float cy = wave.getCentreY(), half = wave.getHeight() * 0.46f;
-            for (int x = (int) wave.getX(); x < (int) wave.getRight(); ++x)
-            {
-                const double t0 = timeAt ((float) x), t1 = timeAt ((float) x + 1.0f);
-                if (t1 < 0 || t0 > a->clipLen) continue;
-                const int i0 = jmax (0, (int) (t0 / a->peakSec)), i1 = jmin ((int) a->peak.size() - 1, jmax (i0, (int) (t1 / a->peakSec)));
-                float m = 0; for (int i = i0; i <= i1; ++i) m = jmax (m, a->peak[(size_t) i]);
-                const float h = jmax (0.5f, half * jmin (1.0f, std::sqrt (m)));      // sqrt: quiet hits still show
-                g.drawVerticalLine (x, cy - h, cy + h);
-            }
+            drawClip (g, wave);
             // the hits
-            g.setColour (Colour (0xffff3b4f));
-            const float hy = r.getBottom() - 22.0f;
-            for (auto h : a->hits) { const float x = xAt (h); if (x >= wave.getX() && x <= wave.getRight()) g.fillRect (x - 1.0f, hy, 2.0f, 10.0f); }
+            g.setColour (Colour (0xffff3b4f).withAlpha (0.9f));
+            const float hy = wave.getBottom() + 5.0f;
+            for (auto h : a->hits) { const float x = xAt (h); if (x >= wave.getX() && x <= wave.getRight()) g.fillRect (x - 0.6f, hy, 1.2f, 8.0f); }
             // the lines
             for (size_t i = 0; i < L->t.size(); ++i)
             {
                 const float x = xAt (L->t[i]);
                 if (x < wave.getX() - 1 || x > wave.getRight() + 1) continue;
                 const bool moved = L->t[i] != L->found[i], isBar = L->bar[i] != 0, hot = (int) i == hover || (int) i == dragging;
-                const Colour c = moved ? Colour (0xffa855f7) : (isBar ? Colour (0xff3d9bff) : Colour (0xff2f6fb8));
-                g.setColour (hot ? c.brighter (0.4f) : c);
-                g.fillRect (x - (moved || hot ? 1.2f : (isBar ? 0.9f : 0.55f)), 26.0f, moved || hot ? 2.4f : (isBar ? 1.8f : 1.1f), r.getBottom() - 50.0f);
+                const Colour c = moved ? Colour (0xffa855f7) : (isBar ? Colour (0xff3d9bff) : Colour (0xff3d9bff).withAlpha (0.55f));
+                g.setColour (hot ? c.withAlpha (1.0f).brighter (0.4f) : c);
+                g.fillRect (x - (moved || hot ? 1.2f : (isBar ? 0.9f : 0.5f)), 22.0f, moved || hot ? 2.4f : (isBar ? 1.8f : 1.0f), wave.getBottom() - 22.0f);
                 if (isBar && barNumber)
                 {
                     g.setColour (Colour (0xff8fc2ff)); g.setFont (FontOptions (11.0f));
@@ -369,6 +362,16 @@ namespace GridToAudio
                 if (moved)
                 {
                     Path p; p.addTriangle (x - 6, 28, x + 6, 28, x, 35); g.setColour (Colour (0xffa855f7)); g.fillPath (p);
+                }
+            }
+            // the playhead
+            if (playhead >= 0)
+            {
+                const float x = xAt (playhead);
+                if (x >= wave.getX() && x <= wave.getRight())
+                {
+                    g.setColour (Colours::white.withAlpha (0.95f)); g.fillRect (x - 0.75f, 4.0f, 1.5f, wave.getBottom() - 4.0f);
+                    Path p; p.addTriangle (x - 5, 4, x + 5, 4, x, 11); g.fillPath (p);
                 }
             }
             // the moved line's note
@@ -400,6 +403,11 @@ namespace GridToAudio
         void mouseDown (const MouseEvent& e) override
         {
             if (L == nullptr) return;
+            if (e.position.y < 22.0f && ! e.mods.isPopupMenu())       // the ruler: the playhead there
+            {
+                if (onSetPlayhead) onSetPlayhead (jlimit (0.0, a->clipLen, timeAt (e.position.x)));
+                return;
+            }
             const int i = lineAt (e.position.x);
             if (e.mods.isPopupMenu())
             {
@@ -456,7 +464,48 @@ namespace GridToAudio
         void mouseMagnify (const MouseEvent& e, float scale) override { zoomBy ((double) scale, e.position.x); }
 
     private:
-        Rectangle<float> waveArea() const { return getLocalBounds().toFloat().withTrimmedTop (34).withTrimmedBottom (26).reduced (10, 0); }
+        Rectangle<float> waveArea() const { return getLocalBounds().toFloat().withTrimmedTop (30).withTrimmedBottom (30).reduced (10, 0); }
+
+        // the clip as the arrange draws it: its body in the track colour, the waveform in the same ink (both
+        // channels of a stereo file), the clip gain on the picture
+        void drawClip (Graphics& g, Rectangle<float> wave)
+        {
+            auto* w = dynamic_cast<te::WaveAudioClip*> (clip.get());
+            const double t0 = jmax (0.0, viewStart), t1 = jmin (a->clipLen, viewStart + viewLen);
+            if (w == nullptr || t1 <= t0) return;
+            const float x0 = xAt (t0), x1 = xAt (t1);
+            auto body = Rectangle<float> (x0, wave.getY(), x1 - x0, wave.getHeight());
+            auto col = w->getColour();
+            if (col.isTransparent()) if (auto* t = w->getTrack()) col = TrackHelpers::colourOf (*t);
+            g.setColour (ClipLook::body (col, w->isMuted(), false)); g.fillRoundedRectangle (body, 5.0f);
+            auto file = w->getOriginalFile();
+            if (file != waveFile)
+            {
+                waveFile = file;
+                auto& fm = w->edit.engine.getAudioFileFormatManager().readFormatManager;
+                waveReader.reset (fm.createReaderFor (file));
+                wavePeaks = Peaks::Cache::get().find (file, fm);
+            }
+            Graphics::ScopedSaveState sss (g);
+            g.reduceClipRegion (body.toNearestInt());
+            g.setColour (ClipLook::ink (col, w->isMuted()));
+            const double off = w->getPosition().getOffset().inSeconds(), speed = jmax (0.001, w->getSpeedRatio());
+            te::TimeRange src (te::TimePosition::fromSeconds ((off + t0) * speed), te::TimePosition::fromSeconds ((off + t1) * speed));
+            const float zoom = jlimit (0.0f, 32.0f, Decibels::decibelsToGain (w->getGainDB(), -100.0f));
+            NoThumbG nt;
+            auto area = body.reduced (0.0f, 3.0f);
+            if (waveReader != nullptr && waveReader->numChannels > 1 && area.getHeight() > 30)
+            {
+                auto top = area.removeFromTop (area.getHeight() / 2);
+                drawWaveSmooth (g, nt, waveReader.get(), top, src, 0, zoom, wavePeaks.get());
+                drawWaveSmooth (g, nt, waveReader.get(), area, src, 1, zoom, wavePeaks.get());
+            }
+            else drawWaveSmooth (g, nt, waveReader.get(), area, src, 0, zoom, wavePeaks.get());
+        }
+        struct NoThumbG { void getApproximateMinMax (double, double, int, float& a, float& b) const { a = b = 0.0f; } };
+        File waveFile;
+        std::unique_ptr<AudioFormatReader> waveReader;
+        std::shared_ptr<const Peaks::Data> wavePeaks;
         float xAt (double t) const { const auto w = waveArea(); return w.getX() + (float) ((t - viewStart) / viewLen) * w.getWidth(); }
         double timeAt (float x) const { const auto w = waveArea(); return viewStart + (double) ((x - w.getX()) / jmax (1.0f, w.getWidth())) * viewLen; }
         int lineAt (float x) const
@@ -500,11 +549,23 @@ namespace GridToAudio
         std::function<void()> onClose;
         std::function<double (double)> firstBarBeatAt;      // the project beat the first downbeat gets (for the bar numbers)
         double playheadFromClip = 0;
+        // the project's transport (user 2026-11-19 02:16: what is playing must show in this window)
+        std::function<double()> transportPos;               // the playhead, seconds on the timeline
+        std::function<bool()> transportPlaying;
+        std::function<void (bool play, double fromTimeline)> transportPlay;   // fromTimeline < 0: from where it is
 
-        explicit Panel (std::shared_ptr<Analysis> an) : a (std::move (an))
+        Panel (std::shared_ptr<Analysis> an, te::Clip::Ptr clip) : a (std::move (an))
         {
             addAndMakeVisible (preview);
-            preview.a = a.get(); preview.L = &layout;
+            preview.a = a.get(); preview.L = &layout; preview.clip = clip;
+            preview.onSetPlayhead = [this] (double t)
+            {
+                if (transportPlay) transportPlay (transportPlaying && transportPlaying(), a->clipStart + t);
+            };
+            addAndMakeVisible (playB);
+            playB.onClick = [this] { togglePlay(); };
+            playB.setTooltip ("Play / Stop (Space) - click the ruler to play from there");
+            setWantsKeyboardFocus (true);
             preview.onMove = [this] (double found, double to) { if (to < 0) hand.erase (found); else hand.set (found, to); relay (false); };
             preview.onMakeDownbeat = [this] (int line)
             {
@@ -544,7 +605,7 @@ namespace GridToAudio
             follow.setColour (Slider::trackColourId, P().accent); follow.setColour (Slider::backgroundColourId, P().bg4);
             follow.setColour (Slider::thumbColourId, Colour (0xfff2f2f2));
             follow.getProperties().set ("trackColour", (int64) P().accent.getARGB());      // the house slider is green by default
-            follow.onValueChange = [this] { o.follow = follow.getValue() / 100.0; repaint(); startTimer (120); };
+            follow.onValueChange = [this] { o.follow = follow.getValue() / 100.0; repaint(); relayDue = 4; };
             addAndMakeVisible (follow);
             for (auto* b : { &applyB, &cancelB }) addAndMakeVisible (b);
             applyB.setColour (TextButton::buttonColourId, P().accent); applyB.setColour (TextButton::textColourOffId, Colours::white);
@@ -554,7 +615,17 @@ namespace GridToAudio
             applyB.setEnabled (a->error.isEmpty());
             setSize (1100, 600);
             relay (true);
+            startTimerHz (30);
         }
+
+        bool keyPressed (const KeyPress& k) override
+        {
+            if (k == KeyPress::spaceKey) { togglePlay(); return true; }
+            if (k == KeyPress::returnKey) { applyB.triggerClick(); return true; }
+            if (k == KeyPress::escapeKey) { cancelB.triggerClick(); return true; }
+            return false;
+        }
+        void visibilityChanged() override { if (isShowing()) grabKeyboardFocus(); }
 
         void paint (Graphics& g) override
         {
@@ -599,8 +670,9 @@ namespace GridToAudio
         {
             preview.setBounds (24, 94, getWidth() - 48, 250);
             const int zx = getWidth() - 24 - 196;
+            playB.setBounds (zx - 96, 58, 84, 22);
             minusB.setBounds (zx, 58, 26, 22); plusB.setBounds (zx + 30, 58, 26, 22); fitB.setBounds (zx + 60, 58, 40, 22);
-            zoomTextArea = { zx + 108, 58, 90, 22 };
+            zoomTextArea = { zx + 108, 58, 100, 22 };
             linesSeg.setBounds (96, rowY, 240, 26);
             downbeatBox.setBounds (466, rowY, 196, 26);
             follow.setBounds (732, rowY, 128, 26);
@@ -641,7 +713,25 @@ namespace GridToAudio
             if (first) preview.fit();
             preview.repaint(); repaint();
         }
-        void timerCallback() override { stopTimer(); relay (false); }
+        void timerCallback() override
+        {
+            if (relayDue > 0 && --relayDue == 0) relay (false);
+            if (transportPos)
+            {
+                const bool on = transportPlaying && transportPlaying();
+                preview.setPlayhead (transportPos() - a->clipStart, on);
+                if (on != shownPlaying) { shownPlaying = on; playB.setButtonText (on ? String (CharPointer_UTF8 ("\xe2\x96\xa0  Stop")) : String (CharPointer_UTF8 ("\xe2\x96\xb6  Play"))); }
+            }
+        }
+        void togglePlay()
+        {
+            if (! transportPlay) return;
+            const bool on = transportPlaying && transportPlaying();
+            transportPlay (! on, -1.0);
+        }
+        int relayDue = 0;
+        bool shownPlaying = false;
+        TextButton playB { String (CharPointer_UTF8 ("\xe2\x96\xb6  Play")) };
 
         std::shared_ptr<Analysis> a;
         Options o;

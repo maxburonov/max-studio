@@ -887,3 +887,4 @@
 - [ ] 346 (user 2026-11-19 02:11): Max Studio for Windows - after the Mac version is stable; Max Engine portable from the
       start; Windows CI build (GitHub Actions); VST3 only (no AU), ASIO (its SDK licence first), WASAPI; Max AI on
       Windows (claude CLI path); a Windows PC to test on; installer + code signing
+- [ ] 347 (user 2026-11-19 02:16): Grid to Audio window - playhead + Play, the house waveform, polish: 0.1.69, to try
