@@ -2124,3 +2124,11 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   matching ignores case, spaces and dashes and accepts the maker ("FabFilter Pro-Q 4", "pro q4"), the shortest name that
   holds it wins (no "(Mono)" variants by chance). Syntax check OK. Max AI still only adds / removes / bypasses other
   makers' plug-ins - their knobs come with the MCP step.
+- 2026-11-18 19:05 user (screenshot: soothe3 added on BGV, but "side chain ... preset - I can't"): "bu amallarni qila
+  olmaydimi?" / "train qilish kerakmi?" -> no training: Max AI only lacked the steps. 0.1.58: new steps sidechain
+  (track -> a plug-in's sidechain input, the routing guessed as in the plug-in window's menu), inspect (a plug-in's
+  parameters: name = now [lowest .. highest], up to 400, and its factory presets), set (a parameter by name, the value
+  in the plug-in's own units / words - found by reading the plug-in's own text over 600 positions - or norm 0..1),
+  preset (a factory program by name). Looking first: after a plan with inspect steps Max AI sends what it read back to
+  the brain with the request (up to 3 rounds, all one Undo transaction). Note: third-party plug-ins' knob changes may not
+  come back with Undo (their state is the plug-in's own) - to check on the Mac. Syntax check OK.

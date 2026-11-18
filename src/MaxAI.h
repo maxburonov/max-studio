@@ -125,6 +125,15 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"marker","bar":17,"name":"Chorus"}
  {"do":"play"}   {"do":"stop"}   {"do":"goto","bar":9}
  {"do":"command","name":"<a name from COMMANDS>"}   any menu command, run on the current selection
+ {"do":"sidechain","track":T,"plugin":"<a plug-in on T>","from":"<another track>"|"none"}   feed a track into the plug-in's sidechain input
+ {"do":"inspect","track":T,"plugin":"<a plug-in on T>"}   read its parameters (name, value, range) and presets
+ {"do":"set","track":T,"plugin":P,"param":"<a parameter name as inspect showed it>","value":"-6 dB"}   in the parameter's own units or words ("On", "Soft") as inspect shows them; or "norm": 0..1
+ {"do":"preset","track":T,"plugin":P,"name":"<a preset name as inspect showed it>"}
+
+Looking first: to change a plug-in's settings or preset you need its parameters. Put an "inspect" step in the plan
+(after "addPlugin" when the plug-in is new); Max Studio runs the plan, then sends you what it read ("LOOKED AT") with the
+request again, and you answer with the next plan ("set" / "preset" steps). Do not inspect the same plug-in twice.
+When the settings are a matter of taste (a preset for a vocal, how hard), choose sensible ones and say what you set.
 
 Rules:
 - Only tracks, plug-ins and commands listed in PROJECT exist. Never invent them. If the request is unclear or needs
@@ -206,7 +215,7 @@ Rules:
 
     //==========================================================================
     // what the app gives Max AI (set by MainComponent)
-    struct Done { String track, label, from, to, kind; };                     // one step done: "Fader", "0.0 dB" -> "-3.0 dB"
+    struct Done { String track, label, from, to, kind, info; };   // info: what an "inspect" read (goes back to the brain)                     // one step done: "Fader", "0.0 dB" -> "-3.0 dB"
     struct Host
     {
         std::function<var()> project;                                         // tracks, plug-ins, parts, commands ...
@@ -459,20 +468,31 @@ Rules:
             input.clear();
             msgs.push_back ({ true, text, {}, {}, false, 0.0f });
             busy = true; started = Time::getMillisecondCounterHiRes();
+            round = 0; request = text; looked.clear();
             if (host().state) host().state (true, true);
             list.relayout(); scrollToEnd();
+            send();
+        }
+
+        // the request to the brain (again after "inspect" steps, with what they read: up to 3 rounds)
+        void send()
+        {
             const auto project = host().project ? host().project() : var();
             refreshContext (project);
             const auto b = brain();
             String earlier;   // the earlier turns (short), so "and make it darker" knows what "it" is
-            for (size_t i = msgs.size() > 7 ? msgs.size() - 7 : 0; i + 1 < msgs.size(); ++i)
-                earlier << (msgs[i].me ? "USER: " : "MAX AI: ") << msgs[i].text.substring (0, 400) << "\n";
-            const String user = "PROJECT:\n" + JSON::toString (project, true) + "\n\n" + (earlier.isNotEmpty() ? "EARLIER IN THIS CHAT:\n" + earlier + "\n" : String())
-                              + "REQUEST:\n" + text;
+            int lastMe = (int) msgs.size() - 1; while (lastMe > 0 && ! msgs[(size_t) lastMe].me) --lastMe;
+            for (int i = jmax (0, lastMe - 7); i < lastMe; ++i)
+                earlier << (msgs[(size_t) i].me ? "USER: " : "MAX AI: ") << msgs[(size_t) i].text.substring (0, 400) << "\n";
+            String user = "PROJECT:\n" + JSON::toString (project, true) + "\n\n" + (earlier.isNotEmpty() ? "EARLIER IN THIS CHAT:\n" + earlier + "\n" : String())
+                        + "REQUEST:\n" + request;
+            if (! looked.isEmpty())
+                user << "\n\nYOUR EARLIER PLAN FOR THIS REQUEST HAS RUN. LOOKED AT:\n" << looked.joinIntoString ("\n\n")
+                     << "\n\nNow give the next plan for the same request (the steps still to do). If nothing is left, \"steps\": [].";
             Component::SafePointer<Panel> safe (this);
             if (b == Brain::simple)
             {
-                const auto plan = simplePlan (text, project);
+                const auto plan = simplePlan (request, project);
                 MessageManager::callAsync ([safe, plan] { if (safe != nullptr) safe->gotPlan (plan, {}); });
                 return;
             }
@@ -650,6 +670,7 @@ Rules:
                 if (k == "solo") return "S";   if (k == "plugin") return "FX"; if (k == "track") return "+";  if (k == "tempo") return "BPM";
                 if (k == "marker") return String (CharPointer_UTF8 ("\xe2\x96\xbc")); if (k == "transport") return String (CharPointer_UTF8 ("\xe2\x96\xb6"));
                 if (k == "colour") return String (CharPointer_UTF8 ("\xe2\x97\x8f"));
+                if (k == "look") return String (CharPointer_UTF8 ("\xe2\x97\x89")); if (k == "param") return String (CharPointer_UTF8 ("\xe2\x97\x94"));
                 return String (CharPointer_UTF8 ("\xe2\x8c\x98"));
             }
         };
@@ -663,9 +684,12 @@ Rules:
             sideTracks.clear();
             if (msgs.empty() || msgs.back().me) return;
             const auto project = host().project ? host().project() : var();
-            for (auto& s : msgs.back().steps)
+            int from = (int) msgs.size() - 1; while (from > 0 && ! msgs[(size_t) from].me) --from;
+            std::vector<Step> all;
+            for (size_t i = (size_t) from; i < msgs.size(); ++i) for (auto& x : msgs[i].steps) all.push_back (x);
+            for (auto& s : all)
             {
-                if (s.state != 1 || s.d.track.isEmpty()) continue;
+                if (s.state != 1 || s.d.track.isEmpty() || s.d.kind == "look") continue;
                 const String now = s.d.kind == "name" ? s.d.to : s.d.track;
                 TrackChange* tc = nullptr;
                 for (auto& t : sideTracks) if (t.name == now || (s.d.kind == "name" && t.name == s.d.from)) tc = &t;
@@ -816,11 +840,16 @@ Rules:
                 for (auto& s : *st) { pending.push_back (s); Step x; x.d = describe (s); x.age = -0.2f; m.steps.push_back (x); }
             if (! m.steps.empty()) m.sub = String ((int) m.steps.size()) + (m.steps.size() == 1 ? " step" : " steps") + String (CharPointer_UTF8 (" \xc2\xb7 one Undo"));
             msgs.push_back (m);
-            planTitle = plan.getProperty ("title", var()).toString().trim();
+            if (round == 0 || planTitle.isEmpty()) planTitle = plan.getProperty ("title", var()).toString().trim();
             if (planTitle.isEmpty()) planTitle = "Change";
+            looked.clear();
             next = 0; stepTick = 0; undone = false;
-            if (! pending.empty() && host().beginUndo) host().beginUndo ("Max AI: " + planTitle);
-            if (pending.empty()) { busy = false; if (host().state) host().state (true, false); }
+            if (! pending.empty() && round == 0 && host().beginUndo) host().beginUndo ("Max AI: " + planTitle);   // later rounds: the same Undo
+            if (pending.empty())
+            {
+                busy = false; if (host().state) host().state (true, false);
+                if (round > 0) { buildSide(); sideAge = 0.0f; refreshContext(); }
+            }
             list.relayout(); scrollToEnd(); repaint();
         }
 
@@ -844,6 +873,10 @@ Rules:
             else if (k == "marker") { d.kind = "marker"; d.label = "Marker"; }
             else if (k == "play" || k == "stop" || k == "goto") { d.kind = "transport"; d.label = k == "play" ? "Play" : k == "stop" ? "Stop" : "Go to bar"; }
             else if (k == "select") { d.kind = "track"; d.label = "Select"; }
+            else if (k == "sidechain") { d.kind = "plugin"; d.label = "Sidechain"; }
+            else if (k == "inspect") { d.kind = "look"; d.label = "Look at"; d.to = s.getProperty ("plugin", var()).toString(); }
+            else if (k == "set") { d.kind = "param"; d.label = s.getProperty ("param", var()).toString(); }
+            else if (k == "preset") { d.kind = "plugin"; d.label = "Preset"; d.to = s.getProperty ("name", var()).toString(); }
             else { d.kind = "command"; d.label = s.getProperty ("name", var()).toString(); }
             return d;
         }
@@ -923,9 +956,14 @@ Rules:
                 auto& s = m.steps[next];
                 Done d = s.d;
                 const String why = host().run ? host().run (pending[next], d) : String ("not connected");
-                if (why.isEmpty()) { s.state = 1; s.d = d; } else { s.state = 2; s.why = why; }
+                if (why.isEmpty()) { s.state = 1; s.d = d; if (d.info.isNotEmpty()) looked.add (d.info); } else { s.state = 2; s.why = why; }
                 s.age = 0.0f;
-                if (++next >= pending.size())
+                if (++next >= pending.size() && ! looked.isEmpty() && round < 2)
+                {
+                    ++round; pending.clear(); next = 0;          // it looked: ask again with what it read
+                    send();
+                }
+                else if (next >= pending.size() && ! pending.empty())
                 {
                     busy = false;
                     if (host().state) host().state (isVisible(), false);
@@ -975,6 +1013,7 @@ Rules:
         Colour ctxColour;
         bool busy = false, undone = false;
         double started = 0;
+        int round = 0; String request; StringArray looked;
         float phase = 0;
         int bottomY = 0;
         Rectangle<float> tileR, segR, clearR, closeR, inputR, sendR, micR, hintR, sideR, chipLabelR;

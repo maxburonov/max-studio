@@ -11287,6 +11287,111 @@ public:
                 }
             return "no \"" + want + "\" on " + name;
         }
+        // a plug-in on this track (as inspect / the project names it: "soothe3", "Pro-Q 4 (FabFilter)")
+        auto norm = [] (String x) { String o; for (auto ch : x.toLowerCase()) if (CharacterFunctions::isLetterOrDigit (ch)) o += ch; return o; };
+        auto pluginOn = [&] () -> te::Plugin*
+        {
+            auto raw = st.getProperty ("plugin", var()).toString().trim().upToFirstOccurrenceOf (" (bypassed)", false, true);
+            if (raw.endsWithChar (')') && raw.containsChar ('(')) raw = raw.upToLastOccurrenceOf ("(", false, false).trim();
+            const auto w = norm (raw);
+            te::Plugin* hit = nullptr;
+            for (auto p : t->pluginList) if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && norm (p->getName()) == w) return p;
+            for (auto p : t->pluginList) if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && w.length() >= 3 && norm (p->getName()).contains (w)) { hit = p; break; }
+            return hit;
+        };
+        if (d == "sidechain" || d == "inspect" || d == "set" || d == "preset")
+        {
+            auto* p = pluginOn();
+            if (p == nullptr) return "no \"" + st.getProperty ("plugin", var()).toString() + "\" on " + name;
+            if (d == "sidechain")
+            {
+                if (! p->canSidechain()) return p->getName() + " has no sidechain input";
+                const auto from = st.getProperty ("from", var()).toString().trim();
+                auto oldName = String ("none");
+                for (auto x : aiTracks()) if (x->itemID == p->getSidechainSourceID()) oldName = x->getName();
+                if (from.isEmpty() || from.equalsIgnoreCase ("none")) { p->setSidechainSourceID ({}); done.from = oldName; done.to = "none"; return {}; }
+                auto* src = aiTrack (st.getProperty ("from", var()));
+                if (src == nullptr) return "no track \"" + from + "\" to feed it";
+                if (src == t) return "a track cannot feed its own plug-in";
+                p->setSidechainSourceID (src->itemID);
+                p->guessSidechainRouting();
+                done.label = "Sidechain " + p->getName(); done.from = oldName; done.to = src->getName(); return {};
+            }
+            auto params = p->getAutomatableParameters();
+            if (d == "inspect")
+            {
+                String info = "PLUG-IN \"" + p->getName() + "\" on track \"" + name + "\"" + (p->canSidechain() ? " (has a sidechain input)" : "") + "\nPARAMETERS (name = now [lowest .. highest]):\n";
+                int n = 0;
+                for (auto* ap : params)
+                {
+                    if (++n > 400) { info << "... (" << params.size() << " in all)\n"; break; }
+                    const auto r = ap->getValueRange();
+                    info << ap->getParameterName() << " = " << ap->getCurrentValueAsString().trim() << " [" << ap->valueToString (r.getStart()).trim() << " .. " << ap->valueToString (r.getEnd()).trim() << "]\n";
+                }
+                if (auto* ext = dynamic_cast<te::ExternalPlugin*> (p))
+                {
+                    const int np = ext->getNumPrograms();
+                    if (np > 1)
+                    {
+                        info << "PRESETS (factory programs): ";
+                        for (int i = 0; i < jmin (np, 200); ++i) info << (i ? " | " : "") << ext->getProgramName (i);
+                        info << "\nCURRENT PRESET: " << ext->getCurrentProgramName() << "\n";
+                    }
+                    else info << "PRESETS: none the plug-in tells the host about (its own preset browser only)\n";
+                }
+                done.info = info; done.to = p->getName() + " - " + String (params.size()) + " parameters"; return {};
+            }
+            if (d == "preset")
+            {
+                auto* ext = dynamic_cast<te::ExternalPlugin*> (p);
+                if (ext == nullptr || ext->getNumPrograms() <= 1) return p->getName() + " gives no presets to the host";
+                const auto want = norm (st.getProperty ("name", var()).toString());
+                int pick = -1;
+                for (int i = 0; i < ext->getNumPrograms() && pick < 0; ++i) if (norm (ext->getProgramName (i)) == want) pick = i;
+                for (int i = 0; i < ext->getNumPrograms() && pick < 0; ++i) if (want.length() >= 3 && norm (ext->getProgramName (i)).contains (want)) pick = i;
+                if (pick < 0) return "no preset \"" + st.getProperty ("name", var()).toString() + "\"";
+                done.from = ext->getCurrentProgramName();
+                ext->setCurrentProgram (pick, true);
+                done.label = p->getName() + " preset"; done.to = ext->getProgramName (pick); return {};
+            }
+            // set: the parameter by its name (or "#n"), the value in its own units / words, or "norm" 0..1
+            const auto pw = st.getProperty ("param", var()).toString().trim();
+            te::AutomatableParameter* ap = nullptr;
+            if (pw.startsWithChar ('#')) { const int i = pw.substring (1).getIntValue() - 1; if (isPositiveAndBelow (i, params.size())) ap = params[i]; }
+            for (auto* x : params) if (ap == nullptr && norm (x->getParameterName()) == norm (pw)) ap = x;
+            for (auto* x : params) if (ap == nullptr && norm (pw).length() >= 3 && norm (x->getParameterName()).contains (norm (pw))) ap = x;
+            if (ap == nullptr) return "no parameter \"" + pw + "\" on " + p->getName();
+            const auto r = ap->getValueRange();
+            float v = ap->getCurrentValue();
+            const auto nv = st.getProperty ("norm", var());
+            if (! nv.isVoid()) v = r.getStart() + jlimit (0.0f, 1.0f, (float) (double) nv) * r.getLength();
+            else
+            {
+                const auto want = st.getProperty ("value", var()).toString().trim();
+                if (want.isEmpty()) return "no value for " + ap->getParameterName();
+                // a word ("On", "Soft"): the position whose text is that word; a number: the position whose text
+                // reads nearest to it (the plug-in's own text, so units and curves are its own)
+                const bool isNum = want.containsAnyOf ("0123456789");
+                const double target = want.retainCharacters ("+-0123456789.,").replaceCharacter (',', '.').getDoubleValue();
+                double best = 1e30; float bestV = v;
+                for (int i = 0; i <= 600; ++i)
+                {
+                    const float x = r.getStart() + r.getLength() * (float) i / 600.0f;
+                    const auto txt = ap->valueToString (x).trim();
+                    double err;
+                    if (norm (txt) == norm (want)) err = -1.0;
+                    else if (isNum && txt.containsAnyOf ("0123456789")) err = std::abs (txt.retainCharacters ("+-0123456789.,").replaceCharacter (',', '.').getDoubleValue() - target);
+                    else continue;
+                    if (err < best) { best = err; bestV = x; }
+                    if (err < 0) break;
+                }
+                if (best >= 1e29) return "\"" + want + "\" is not a value of " + ap->getParameterName();
+                v = bestV;
+            }
+            done.from = ap->getCurrentValueAsString().trim();
+            ap->setParameter (v, sendNotification);
+            done.label = ap->getParameterName() + " (" + p->getName() + ")"; done.to = ap->valueToString (v).trim(); return {};
+        }
         return "not a step Max AI knows (" + d + ")";
     }
 
