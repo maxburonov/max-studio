@@ -11027,6 +11027,8 @@ public:
     //==========================================================================
     // Max AI (MaxAI.h): the panel, what the project looks like to it, and the steps it may run
     std::unique_ptr<MaxAI::Panel> aiPanel;
+    std::shared_ptr<te::EditRenderer::Handle> aiListen;   // a listening render on its own thread
+    int aiListens = 0;                                    // listens for this request (3 at most)
     te::Track::Ptr aiNewTrack;          // "new" in a plan: the track the plan just added
 
     void layoutMaxAI()
@@ -11046,7 +11048,9 @@ public:
             h.project = [this] { return aiProject(); };
             h.run = [this] (const var& st, MaxAI::Done& done) { return aiRun (st, done); };
             h.state = [this] (bool open, bool working) { top.setMaxAiState (open, working); };
-            h.beginUndo = [this] (const String& name) { aiNewTrack = nullptr; project.getEdit().getUndoManager().beginNewTransaction (name); };
+            h.beginUndo = [this] (const String& name) { aiNewTrack = nullptr; aiListens = 0; project.getEdit().getUndoManager().beginNewTransaction (name); };
+            h.progress = [this] { return aiListen != nullptr ? aiListen->getProgress() : -1.0f; };
+            h.cancel = [this] { if (aiListen != nullptr) aiListen->cancel(); };
             h.undo = [this] (const String&)
             {
                 auto& um = project.getEdit().getUndoManager();
@@ -11240,12 +11244,32 @@ public:
             Array<te::Track*> which; StringArray names;
             if (auto* arr = st.getProperty ("tracks", var()).getArray())
                 for (auto& x : *arr) if (auto* tt = aiTrack (x)) { which.add (tt); names.add (tt->getName()); }
-            if (e.getTransport().isPlaying()) e.getTransport().stop (false, false);
+            if (e.getTransport().isPlaying()) return "the song is playing - stop it, then ask again (Max AI listens with the transport stopped)";
+            if (aiListens >= 3) return "it listened 3 times for this request already";
+            if (aiListen != nullptr) return "it is listening already";
             const auto what = (which.isEmpty() ? String ("the whole mix") : names.joinIntoString (" + ")) + ", " + String (z - a, 1) + " s from bar "
                             + String (ts.toBarsAndBeats (te::TimePosition::fromSeconds (a)).bars + 1);
-            setStatus ("Max AI is listening to " + what + "...");
-            done.label = "Listen"; done.kind = "look"; done.to = which.isEmpty() ? String ("mix") : names.joinIntoString (" + ");
-            done.info = MaxAI::Listen::listen (e, which, a, z, what);
+            // rendered on its own thread (the window stays free; Stop in the panel cancels), measured there too
+            const auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxai_listen_" + String (Time::currentTimeMillis()) + ".wav");
+            ++aiListens;
+            const double t0 = Time::getMillisecondCounterHiRes();
+            Component::SafePointer<MainComponent> self (this);
+            aiListen = te::EditRenderer::render (MaxAI::Listen::params (e, which, a, z, f), [self, f, what, t0] (tl::expected<File, std::string> res)
+            {
+                const bool ok = res.has_value();
+                const double sec = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+                const String info = ok ? MaxAI::Listen::measureFile (f, what, sec) : String();
+                const String why = ok ? String() : String (res.error()) == "Cancelled" ? String ("stopped") : String (res.error());
+                if (! ok) f.deleteFile();
+                MessageManager::callAsync ([self, ok, info, why, sec]
+                {
+                    if (self == nullptr) return;
+                    self->aiListen.reset();
+                    if (self->aiPanel != nullptr) self->aiPanel->stepFinished (ok, info, ok ? "rendered in " + String (sec, 1) + " s" : String(), why);
+                });
+            });
+            if (aiListen == nullptr) { --aiListens; return "the render could not start"; }
+            done.label = "Listen"; done.kind = "look"; done.to = what; done.async = true;
             return {};
         }
         if (d == "beat")

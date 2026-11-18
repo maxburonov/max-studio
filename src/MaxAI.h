@@ -232,7 +232,7 @@ Rules:
 
     //==========================================================================
     // what the app gives Max AI (set by MainComponent)
-    struct Done { String track, label, from, to, kind, info; };   // info: what an "inspect" read (goes back to the brain)                     // one step done: "Fader", "0.0 dB" -> "-3.0 dB"
+    struct Done { String track, label, from, to, kind, info; bool async = false; };   // async: it finishes later (stepFinished)   // info: what an "inspect" read (goes back to the brain)                     // one step done: "Fader", "0.0 dB" -> "-3.0 dB"
     struct Host
     {
         std::function<var()> project;                                         // tracks, plug-ins, parts, commands ...
@@ -240,6 +240,8 @@ Rules:
         std::function<void (const String& name)> beginUndo;                   // one undo step for the whole plan
         std::function<bool (const String& name)> undo;                        // undo it if it is still the last one
         std::function<void (bool open, bool working)> state;                  // the top bar's button follows the panel
+        std::function<float()> progress;                                      // an async step's progress 0..1 (< 0: none)
+        std::function<void()> cancel;                                         // stop the async step
     };
     inline Host& host() { static Host h; return h; }
 
@@ -416,7 +418,7 @@ Rules:
                         g.setColour (p.accent2.withAlpha (a)); g.fillEllipse (inputR.getX() + 18 + (float) i * 11, inputR.getCentreY() - 3, 6, 6);
                     }
                 g.setColour (p.text3.withAlpha (0.8f)); g.setFont (FontOptions (11.5f));
-                g.drawText (String (CharPointer_UTF8 ("\xe2\x8f\x8e send \xc2\xb7 Esc close")), hintR, Justification::centredRight);
+                if (! waiting) g.drawText (String (CharPointer_UTF8 ("\xe2\x8f\x8e send \xc2\xb7 Esc close")), hintR, Justification::centredRight);
                 // the mic (voice comes later): dim
                 iconButton (g, micR, false);
                 {
@@ -425,12 +427,21 @@ Rules:
                     Path m; m.addCentredArc (c.x, c.y - 1, 6, 6, 0.0f, MathConstants<float>::pi * 0.5f, MathConstants<float>::pi * 1.5f, true);
                     g.strokePath (m, PathStrokeType (1.4f)); g.drawLine (c.x, c.y + 5, c.x, c.y + 8, 1.4f);
                 }
-                const bool can = ! input.isEmpty() && ! busy;
-                g.setColour (can ? p.accent : p.bg3); g.fillRoundedRectangle (sendR, 8.0f);
-                if (can) { g.setColour (p.accent.withAlpha (0.25f)); g.drawRoundedRectangle (sendR.expanded (2), 10.0f, 2.0f); }
-                Path ar; const auto c = sendR.getCentre();
-                ar.startNewSubPath (c.x, c.y + 7); ar.lineTo (c.x, c.y - 7); ar.startNewSubPath (c.x - 6, c.y - 1); ar.lineTo (c.x, c.y - 7); ar.lineTo (c.x + 6, c.y - 1);
-                g.setColour (can ? Colours::white : p.text3); g.strokePath (ar, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
+                if (waiting)
+                {   // Stop: ends the listening render
+                    g.setColour (p.red.withAlpha (0.85f)); g.fillRoundedRectangle (sendR, 8.0f);
+                    g.setColour (Colours::white); g.fillRoundedRectangle (sendR.withSizeKeepingCentre (12, 12), 2.0f);
+                    g.setColour (p.text3); g.setFont (FontOptions (11.5f));
+                }
+                else
+                {
+                    const bool can = ! input.isEmpty() && ! busy;
+                    g.setColour (can ? p.accent : p.bg3); g.fillRoundedRectangle (sendR, 8.0f);
+                    if (can) { g.setColour (p.accent.withAlpha (0.25f)); g.drawRoundedRectangle (sendR.expanded (2), 10.0f, 2.0f); }
+                    Path ar; const auto c = sendR.getCentre();
+                    ar.startNewSubPath (c.x, c.y + 7); ar.lineTo (c.x, c.y - 7); ar.startNewSubPath (c.x - 6, c.y - 1); ar.lineTo (c.x, c.y - 7); ar.lineTo (c.x + 6, c.y - 1);
+                    g.setColour (can ? Colours::white : p.text3); g.strokePath (ar, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
+                }
             }
             g.setColour (p.line2); g.drawRoundedRectangle (r.reduced (0.5f), 14.0f, 1.0f);
         }
@@ -545,7 +556,7 @@ Rules:
         {
             if (closeR.contains (e.position)) { if (onClose) onClose(); return; }
             if (clearR.contains (e.position) && ! busy) { msgs.clear(); sideTracks.clear(); planTitle = {}; resized(); repaint(); return; }
-            if (sendR.contains (e.position)) { ask (input.getText()); return; }
+            if (sendR.contains (e.position)) { if (waiting) { if (host().cancel) host().cancel(); } else ask (input.getText()); return; }
             for (int i = 0; i < 3; ++i) if (segB[(size_t) i].contains (e.position)) { Prefs::S().set ("ai.brain", i); refreshContext(); repaint(); return; }
             for (int i = 0; i < (int) chipR.size(); ++i) if (chipR[(size_t) i].contains (e.position)) { ask (chips[i]); return; }
             for (int i = 0; i < (int) tryR.size(); ++i) if (tryR[(size_t) i].contains (e.position)) { ask (tryNext[i]); return; }
@@ -965,6 +976,37 @@ Rules:
             resized(); repaint();
         }
 
+    public:
+        // an async step ended (on the message thread): ok with what it read, or why not
+        void stepFinished (bool ok, const String& info, const String& toText, const String& why)
+        {
+            if (! waiting || msgs.empty() || next >= msgs.back().steps.size()) return;
+            waiting = false;
+            auto& s = msgs.back().steps[next];
+            if (ok) { s.state = 1; s.why = {}; s.d.info = info; if (toText.isNotEmpty()) s.d.to = toText; if (info.isNotEmpty()) looked.add (info); }
+            else { s.state = 2; s.why = why; }
+            s.age = 0.0f;
+            ++next;
+            afterStep();
+        }
+    private:
+        void afterStep()
+        {
+            if (next >= pending.size() && ! looked.isEmpty() && round < 2)
+            {
+                ++round; pending.clear(); next = 0;          // it looked: ask again with what it read
+                send();
+            }
+            else if (next >= pending.size() && ! pending.empty())
+            {
+                busy = false;
+                if (host().state) host().state (isVisible(), false);
+                buildSide(); sideAge = 0.0f;
+                refreshContext();
+            }
+            list.relayout(); scrollToEnd(); repaint();
+        }
+
         void timerCallback() override
         {
             const float dt = 1.0f / 30.0f;
@@ -973,28 +1015,26 @@ Rules:
             for (auto& m : msgs) { if (m.age < 1.0f) { m.age += dt; moving = true; } for (auto& s : m.steps) if (s.state != 0 && s.age < 1.0f) { s.age += dt; moving = true; } }
             if (sideAge < 2.0f && ! sideTracks.empty()) { sideAge += dt; moving = true; }
             // the plan's steps, one every 160 ms (the ticks are seen coming)
-            if (busy && next < pending.size() && ++stepTick >= 5)
+            if (busy && waiting)
+            {
+                // an async step (listen): its progress on its row; it ends in stepFinished()
+                const float pr = host().progress ? host().progress() : -1.0f;
+                if (! msgs.empty() && next < msgs.back().steps.size())
+                    msgs.back().steps[next].why = pr >= 0 ? "rendering " + String (roundToInt (pr * 100.0f)) + " %" : String ("rendering");
+                moving = true;
+            }
+            else if (busy && next < pending.size() && ++stepTick >= 5)
             {
                 stepTick = 0;
                 auto& m = msgs.back();
                 auto& s = m.steps[next];
                 Done d = s.d;
                 const String why = host().run ? host().run (pending[next], d) : String ("not connected");
+                if (why.isEmpty() && d.async) { s.d = d; waiting = true; list.relayout(); repaint(); return; }
                 if (why.isEmpty()) { s.state = 1; s.d = d; if (d.info.isNotEmpty()) looked.add (d.info); } else { s.state = 2; s.why = why; }
                 s.age = 0.0f;
-                if (++next >= pending.size() && ! looked.isEmpty() && round < 2)
-                {
-                    ++round; pending.clear(); next = 0;          // it looked: ask again with what it read
-                    send();
-                }
-                else if (next >= pending.size() && ! pending.empty())
-                {
-                    busy = false;
-                    if (host().state) host().state (isVisible(), false);
-                    buildSide(); sideAge = 0.0f;
-                    refreshContext();
-                }
-                list.relayout(); scrollToEnd();
+                ++next;
+                afterStep();
             }
             // the idle breath of the sign is slow: a light repaint of the header is enough
             if (moving) { repaint(); list.repaint(); }
@@ -1038,6 +1078,7 @@ Rules:
         bool busy = false, undone = false;
         double started = 0;
         int round = 0; String request; StringArray looked;
+        bool waiting = false;                                     // an async step (listen) is running
         float phase = 0;
         int bottomY = 0;
         Rectangle<float> tileR, segR, clearR, closeR, inputR, sendR, micR, hintR, sideR, chipLabelR;

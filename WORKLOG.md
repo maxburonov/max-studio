@@ -2151,3 +2151,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   Verb / MS Delay), automate (points at bars on fader / pan / any plug-in parameter, values in its own units).
   Knowledge: how to use the ears (compare, never invented numbers), returns for reverb / delay, throws by automation.
   The C++ listen itself is only syntax-checked (runs on the Mac).
+- 2026-11-18 19:44 user: do the background renders weigh? (answered honestly: in 0.1.60 the listen render ran on the
+  message thread - the window froze while it rendered) / 19:51 "tuzatib keyin yig'asan" -> 0.1.61: listen renders on
+  its own thread (Tracktion's EditRenderer), measured there too; the step shows "rendering n %", the send button turns
+  into Stop (cancels the render); not while the song plays (it says so), 3 listens per request at most, and each says
+  how long its render took ("rendered in x s") - the cost gets measured on the Mac. Syntax check OK.

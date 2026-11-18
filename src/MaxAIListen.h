@@ -121,20 +121,18 @@ namespace MaxAI::Listen
         return o;
     }
 
-    // renders [from, to) of the given tracks (none = the whole mix with the master) and measures it
-    inline String listen (te::Edit& e, Array<te::Track*> tracks, double fromSec, double toSec, const String& what)
+    // what to render: [from, to) of the given tracks with their folders (none = the whole mix with the master)
+    inline te::Renderer::Parameters params (te::Edit& e, Array<te::Track*> tracks, double fromSec, double toSec, const File& f)
     {
         toSec = jmax (fromSec + 1.0, toSec);
-        auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxai_listen.wav");
-        f.deleteFile();
         te::Renderer::Parameters p (e);
         p.destFile = f; p.audioFormat = e.engine.getAudioFileFormatManager().getWavFormat();
         p.bitDepth = 32; p.sampleRateForAudio = 44100; p.blockSizeForAudio = 512;
         p.time = { te::TimePosition::fromSeconds (fromSec), te::TimePosition::fromSeconds (toSec) };
         auto all = te::getAllTracks (e);
         BigInteger bits;
-        const bool mix = tracks.isEmpty();
         auto add = [&] (te::Track* t) { const int i = all.indexOf (t); if (i >= 0) bits.setBit (i); };
+        const bool mix = tracks.isEmpty();
         if (mix) { for (int i = 0; i < all.size(); ++i) bits.setBit (i); }
         else
             for (auto* t : tracks)
@@ -144,7 +142,12 @@ namespace MaxAI::Listen
                 if (auto ft = dynamic_cast<te::FolderTrack*> (t)) for (auto sub : ft->getAllSubTracks (true)) add (sub);
             }
         p.tracksToDo = bits; p.usePlugins = true; p.useMasterPlugins = mix;
-        te::Renderer::renderToFile ("Max AI listen", p);
+        return p;
+    }
+
+    // the rendered file's numbers (any thread); the file is removed
+    inline String measureFile (const File& f, const String& what, double renderSec)
+    {
         AudioBuffer<float> buf;
         {
             AudioFormatManager afm; afm.registerBasicFormats();
@@ -153,6 +156,6 @@ namespace MaxAI::Listen
         }
         f.deleteFile();
         if (buf.getNumSamples() == 0) return "LISTENED TO " + what + ": nothing came out (render failed)\n";
-        return "LISTENED TO " + what + ":\n" + measure (buf, 44100.0);
+        return "LISTENED TO " + what + " (rendered in " + String (renderSec, 1) + " s):\n" + measure (buf, 44100.0);
     }
 }
