@@ -2201,3 +2201,14 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   Follow the playing" moves the clip and smooths the beats, its lines miss the hits); options: lines on beats / bars /
   8ths, first downbeat (the first hit or a clicked one), Follow 0..100 % (smoother tempo); Alt+click a hit = the nearest
   line jumps onto it, the lines after keep their places. The mockup's numbers are an example, not measured. Waiting for OK.
+- 2026-11-19 00:43 / 00:51 user: does the grid follow how it was played (limping Azeri rhythms)? / "grid to audioni yasa,
+  setkani 1/4 qilsa ham bo'ladimi" -> 0.1.66 Grid to Audio (src/GridToAudio.h): Item menu / Action List / Ctrl+G on the
+  selected clip; lines on bars, 1/4, 1/8, 1/16 (the line length in the time signature's beats); the first downbeat =
+  the clip's first hit or the hit at the playhead (it keeps the bar it is in); Follow 0..100 %; each line predicted from
+  the line two before (long-short rhythms repeat every two) and pulled onto the nearest hit within half a step; a tempo
+  point per line (the engine's beat length respected), the bar before reaches the downbeat on time, after the clip the
+  last bar's average; the clip itself stops following the tempo (it stays as played), MIDI and tempo-following clips
+  keep their beats (TempoEdit::change). The window shows what it found live (hits, lines on a hit, BPM range). The
+  fix by hand: Grid Line to Playhead (Ctrl+Shift+G) - the nearest line onto the playhead, the lines before / after stay
+  (instead of the mockup's Alt+click). Loop checked in a Python model (numbers in the header); the C++ only
+  syntax-checked - to try on the Mac. Grouping for aksak metres and Groove from Audio: not yet.

@@ -56,6 +56,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "AiLook.h"
 #include "MaxAI.h"
 #include "MaxAIListen.h"
+#include "GridToAudio.h"
 
 //==============================================================================
 namespace Cmd
@@ -85,6 +86,7 @@ namespace Cmd
         unlinkMelodyne,                                      // (user 2026-11-13) Item > Unlink Melodyne Copy
         maxAI,                                               // (user 2026-11-18) Window > Max AI (Cmd+Shift+K)
         soloItem,                                            // (user 2026-11-19) Item > Hear Only This Clip (Alt+W)
+        gridToAudio, gridLineToPlayhead,                     // (user 2026-11-19) Item > Grid to Audio (Ctrl+G), Grid Line to Playhead (Ctrl+Shift+G)
         lastCmd
     };
 }
@@ -11865,6 +11867,39 @@ public:
         setStatus (moved > 0 ? "Explode: " + String (moved) + " clip(s) onto new tracks" : "Explode: no overlapping clips on the selected track");
     }
 
+    // Grid to Audio (GridToAudio.h): the window on the selected audio clip
+    double gridLineWhole = 0.25;      // the last line length used (Grid Line to Playhead moves lines of it)
+    void showGridToAudio()
+    {
+        te::WaveAudioClip* c = nullptr;
+        for (auto w : project.getSelection().getItemsOfType<te::WaveAudioClip>()) { c = w; break; }
+        if (c == nullptr) { setStatus ("Grid to Audio: select the audio clip that was played without a click"); return; }
+        te::Clip::Ptr keep (c);
+        auto* panel = new GridToAudio::Panel();
+        panel->onPreview = [this, keep] (const GridToAudio::Options& o)
+        {
+            if (auto* w = dynamic_cast<te::WaveAudioClip*> (keep.get()); w != nullptr && w->getTrack() != nullptr) return GridToAudio::plan (project.getEdit(), *w, o);
+            GridToAudio::Result r; r.error = "the clip is gone"; return r;
+        };
+        panel->onApply = [this, keep] (const GridToAudio::Options& o)
+        {
+            auto* w = dynamic_cast<te::WaveAudioClip*> (keep.get());
+            if (w == nullptr || w->getTrack() == nullptr) return;
+            gridLineWhole = o.lineWhole > 0 ? o.lineWhole : 0.25;
+            project.getEdit().getUndoManager().beginNewTransaction ("Grid to Audio");
+            const auto r = GridToAudio::apply (project.getEdit(), *w, o);
+            setStatus (r.error.isNotEmpty() ? "Grid to Audio: " + r.error
+                       : "Grid to Audio: " + String (r.lines) + " lines on " + w->getName() + " (" + String (r.onHits) + " on a hit), "
+                         + String (r.minBpm, 1) + " - " + String (r.maxBpm, 1) + " BPM - Ctrl+Shift+G moves a line onto the playhead");
+            arrange.repaint();
+        };
+        DialogWindow::LaunchOptions lo;
+        lo.dialogTitle = "Grid to Audio"; lo.dialogBackgroundColour = P().bg1; lo.useNativeTitleBar = true; lo.resizable = false;
+        lo.componentToCentreAround = this; lo.content.setOwned (panel);
+        auto* dw = lo.launchAsync();
+        panel->onClose = [dw] { if (dw != nullptr) dw->exitModalState (0); };
+    }
+
     void setStatus (const String& s)
     {
         statusMessage = s; statusIsError = looksLikeFailure (s);
@@ -12563,6 +12598,8 @@ public:
             case Cmd::split:          info.setInfo ("Split at Playhead", {}, "Item", 0); info.addDefaultKeypress ('a', 0); break;
             case Cmd::deleteItems:    info.setInfo ("Delete", {}, "Item", 0); info.addDefaultKeypress (K::deleteKey, 0); info.addDefaultKeypress (K::backspaceKey, 0); break;
             case Cmd::muteItem:       info.setInfo ("Mute Item", {}, "Item", 0); info.addDefaultKeypress ('w', 0); break;
+            case Cmd::gridToAudio:    info.setInfo (String (CharPointer_UTF8 ("Grid to Audio\xe2\x80\xa6")), "The bar and beat lines onto the selected clip's hits (the audio stays as played)", "Item", 0); info.addDefaultKeypress ('g', ctrlX); break;
+            case Cmd::gridLineToPlayhead: info.setInfo ("Grid Line to Playhead", "The nearest grid line moves onto the playhead (the lines before and after stay)", "Item", 0); info.addDefaultKeypress ('g', ctrlX | sh); break;
             case Cmd::soloItem:       info.setInfo ("Hear Only This Clip", "The selected clip plays; the clips over / under it on its track are muted", "Item", 0); info.addDefaultKeypress ('w', alt); break;
             case Cmd::glue:           info.setInfo ("Glue Items", "Joins the selected clips on a track into one (audio is rendered, MIDI notes are merged)", "Item", 0); info.addDefaultKeypress ('j', ModifierKeys::commandModifier); break;
             case Cmd::duplicate:      info.setInfo ("Duplicate", {}, "Item", 0); info.addDefaultKeypress ('d', cmdK); break;
@@ -13100,6 +13137,15 @@ public:
             }
             case Cmd::autoFx:           autoFx(); break;
             case Cmd::maxAI:            toggleMaxAI(); break;
+            case Cmd::gridToAudio:      showGridToAudio(); break;
+            case Cmd::gridLineToPlayhead:
+            {
+                e.getUndoManager().beginNewTransaction ("Grid line to playhead");
+                const auto err = GridToAudio::lineToPlayhead (e, gridLineWhole);
+                setStatus (err.isEmpty() ? "Grid line moved onto the playhead" : "Grid line: " + err);
+                arrange.repaint();
+                break;
+            }
             case Cmd::toggleAutoScroll: Prefs::S().set ("view.follow", ! arrange.view.autoScroll); setStatus (arrange.view.autoScroll ? "Follow playhead on" : "Follow playhead off"); break;
             case Cmd::clipGainUp:     clipGain (1.0f, false); break;
             case Cmd::slipLeft:       slipContents (-1); break;
@@ -13402,7 +13448,7 @@ public:
                         m.addSubMenu ("Insert Track from Template", tt);
                     }
                     m.addSeparator(); m.addItem ("Re-colour Tracks by Type", [] { if (Prefs::ctx().recolour) Prefs::ctx().recolour(); }); break;
-            case 4: add (Cmd::itemProps); add (Cmd::batchFades); add (Cmd::audioQuantize); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::bounceInPlace); add (Cmd::autoFx); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
+            case 4: add (Cmd::itemProps); add (Cmd::batchFades); add (Cmd::audioQuantize); add (Cmd::muteItem); add (Cmd::glue); add (Cmd::bounceInPlace); add (Cmd::autoFx); add (Cmd::gridToAudio); add (Cmd::gridLineToPlayhead); add (Cmd::tempoMatch); add (Cmd::externalEdit); m.addSeparator(); add (Cmd::nextTake); add (Cmd::prevTake); add (Cmd::explodeTakes); m.addSeparator(); add (Cmd::takeVol); add (Cmd::takePan); add (Cmd::takePitch); add (Cmd::takeReset);
                 m.addSeparator();
                 // the audio-only entries are greyed unless an audio clip is selected (a MIDI clip offered them all)
                 anyAudio = ! project.getSelection().getItemsOfType<te::WaveAudioClip>().isEmpty();
