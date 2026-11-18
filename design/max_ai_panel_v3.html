@@ -1,0 +1,117 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1600px;height:900px;background:#141414;font-family:Inter,-apple-system,"Helvetica Neue",Arial,sans-serif;color:#eaeaea;position:relative;overflow:hidden}
+.bgl{position:absolute;inset:0;background:repeating-linear-gradient(90deg,#161616 0 119px,#1b1b1b 119px 120px);opacity:.9}
+.p{position:absolute;left:70px;right:70px;bottom:30px;height:740px;border-radius:14px;background:#1d1d1d;border:1px solid #3a3a3a;box-shadow:0 30px 80px rgba(0,0,0,.75),0 0 0 1px rgba(47,125,225,.10);overflow:hidden}
+.edge{position:absolute;left:0;right:0;top:0;height:2px;background:#2a2a2a}
+.edge i{position:absolute;top:0;height:2px;width:30%;left:36%;background:linear-gradient(90deg,transparent,#2f7de1,#9cc6ff,#2f7de1,transparent);box-shadow:0 0 14px 1px #2f7de1}
+.hd{height:68px;display:flex;align-items:center;gap:14px;padding:0 20px;background:linear-gradient(#292929,#252525);border-bottom:1px solid #2f2f2f}
+.tile{width:40px;height:40px;border-radius:11px;background:#141414;border:1px solid #3a3a3a;display:flex;align-items:center;justify-content:center;position:relative;box-shadow:inset 0 0 14px rgba(47,125,225,.35),0 0 18px rgba(47,125,225,.35)}
+.tile:before{content:"";position:absolute;inset:-1px;border-radius:11px;padding:1px;background:conic-gradient(from 200deg,#2f7de1,transparent 30%,transparent 60%,#5aa2f0);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+.ttl{font-size:17px;font-weight:700;letter-spacing:.2px}
+.ttl span{background:linear-gradient(90deg,#eaeaea 0 30%,#9cc6ff 48%,#eaeaea 66%);-webkit-background-clip:text;color:transparent}
+.st{font-size:12px;color:#5aa2f0;display:flex;align-items:center;gap:6px;margin-top:3px}
+.st b{width:6px;height:6px;border-radius:50%;background:#5aa2f0;box-shadow:0 0 8px #5aa2f0}
+.sp{flex:1}
+.seg{display:flex;background:#141414;border:1px solid #333;border-radius:8px;padding:3px}
+.seg span{font-size:12px;color:#9a9a9a;padding:6px 11px;border-radius:6px}.seg span.on{background:#313131;color:#eaeaea}
+.ic{width:32px;height:32px;border-radius:7px;background:#313131;border:1px solid #3a3a3a;display:flex;align-items:center;justify-content:center;color:#b6b6b6;font-size:14px}
+.ctx{height:40px;display:flex;align-items:center;gap:8px;padding:0 20px;border-bottom:1px solid #262626;background:#1a1a1a;font-size:12px;color:#868686}
+.ctx .c{display:flex;align-items:center;gap:6px;background:#232323;border:1px solid #2f2f2f;border-radius:6px;padding:4px 9px;color:#b6b6b6}
+.ctx .sw{width:9px;height:9px;border-radius:2px}
+.main{display:flex;height:calc(100% - 68px - 40px - 128px)}
+.chat{flex:1.15;padding:18px 22px;display:flex;flex-direction:column;gap:14px;border-right:1px solid #262626}
+.me{align-self:flex-end;max-width:76%;background:#2f7de1;padding:10px 14px;border-radius:12px 12px 3px 12px;font-size:14.5px;line-height:1.4;box-shadow:0 6px 18px rgba(47,125,225,.25)}
+.ai{display:flex;gap:11px}
+.av{width:26px;height:26px;border-radius:8px;background:#141414;border:1px solid #3a3a3a;flex:none;display:flex;align-items:center;justify-content:center;box-shadow:0 0 10px rgba(47,125,225,.3)}
+.say{font-size:14.5px;line-height:1.45;color:#dcdcdc}.say small{display:block;color:#6c6c6c;font-size:11.5px;margin-top:3px}
+.tl{margin:8px 0 0 13px;border-left:2px solid #2f2f2f;padding-left:22px;display:flex;flex-direction:column;gap:9px;position:relative}
+.s{position:relative;display:flex;align-items:center;gap:12px;background:#232323;border:1px solid #2f2f2f;border-radius:8px;padding:9px 12px;font-size:13.5px;color:#cfcfcf}
+.s:before{content:"";position:absolute;left:-30px;top:50%;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:#1fc25e;border:3px solid #1d1d1d;box-shadow:0 0 0 1px #1fc25e}
+.s.run:before{background:#1d1d1d;box-shadow:0 0 0 2px #2f7de1,0 0 10px #2f7de1}
+.s.run{border-color:#2f7de1;background:linear-gradient(90deg,rgba(47,125,225,.14),#232323 60%)}
+.kind{width:26px;height:26px;border-radius:6px;background:#2b2b2b;display:flex;align-items:center;justify-content:center;font-size:12px;color:#9cc6ff}
+.val{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:#868686;font-variant-numeric:tabular-nums}
+.val .to{color:#eaeaea;font-weight:600}
+.mini{width:70px;height:5px;border-radius:3px;background:#141414;position:relative}.mini u{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#2f7de1}
+.side{flex:.85;padding:18px 20px;display:flex;flex-direction:column;gap:12px;background:#1a1a1a}
+.h{font-size:11px;letter-spacing:1px;color:#6c6c6c;font-weight:700}
+.trk{background:#232323;border:1px solid #2f2f2f;border-radius:10px;padding:12px 14px}
+.tr1{display:flex;align-items:center;gap:10px}.tr1 .sw{width:4px;height:30px;border-radius:2px;background:#2bb250}
+.tr1 .nm{font-size:14px;font-weight:600}.tr1 .was{font-size:11.5px;color:#6c6c6c}
+.badge{margin-left:auto;font-size:10.5px;font-weight:700;color:#9cc6ff;background:#14243a;border:1px solid #234a7d;border-radius:4px;padding:2px 6px}
+.fad{display:flex;align-items:center;gap:10px;margin-top:12px;font-size:12px;color:#868686}
+.bar{flex:1;height:8px;border-radius:4px;background:#141414;position:relative}
+.bar .a{position:absolute;top:0;bottom:0;left:0;width:78%;border-radius:4px;background:#3a3a3a}
+.bar .b{position:absolute;top:0;bottom:0;left:0;width:70%;border-radius:4px;background:linear-gradient(90deg,#1f5fb8,#2f7de1)}
+.bar .k{position:absolute;top:-4px;left:70%;width:4px;height:16px;border-radius:2px;background:#eaeaea;box-shadow:0 0 6px #2f7de1}
+.slots{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.slot{font-size:11.5px;padding:5px 9px;border-radius:5px;background:#2b2b2b;border:1px solid #363636;color:#b6b6b6}
+.slot.new{border-color:#2f7de1;color:#eaeaea;background:#17304f;box-shadow:0 0 10px rgba(47,125,225,.35)}
+.act{margin-top:auto;display:flex;gap:9px;align-items:center}
+.btn{font-size:13px;font-weight:600;padding:9px 16px;border-radius:7px;background:#313131;border:1px solid #3a3a3a}
+.btn.pr{background:#2f7de1;border-color:#2f7de1;box-shadow:0 4px 14px rgba(47,125,225,.35)}
+.btn kbd{font:11px Inter;color:#9cc6ff;margin-left:7px;opacity:.85}
+.btn.sec kbd{color:#868686}
+.note{font-size:11.5px;color:#6c6c6c;margin-left:auto}
+.bot{position:absolute;left:0;right:0;bottom:0;height:128px;border-top:1px solid #262626;background:#1d1d1d;padding:12px 20px}
+.chips{display:flex;gap:8px;align-items:center}
+.chips .lb{font-size:11px;color:#6c6c6c;letter-spacing:.8px;font-weight:700;margin-right:4px}
+.chip{font-size:12.5px;color:#cfcfcf;background:#232323;border:1px solid #2f2f2f;border-radius:7px;padding:6px 11px;display:flex;align-items:center;gap:7px}
+.chip i{font-style:normal;color:#5aa2f0}
+.inp{margin-top:12px;height:54px;border-radius:10px;background:#141414;border:1px solid #2f7de1;box-shadow:0 0 0 3px rgba(47,125,225,.16);display:flex;align-items:center;gap:12px;padding:0 10px 0 16px}
+.inp .x{font-size:15px;color:#eaeaea}.cur{display:inline-block;width:2px;height:19px;background:#5aa2f0;vertical-align:middle;margin-left:1px;box-shadow:0 0 6px #5aa2f0}
+.inp .hint{font-size:12px;color:#5f5f5f}
+.mic{width:36px;height:36px;border-radius:8px;background:#232323;border:1px solid #333;display:flex;align-items:center;justify-content:center;color:#b6b6b6}
+.go{width:36px;height:36px;border-radius:8px;background:#2f7de1;display:flex;align-items:center;justify-content:center;font-weight:800;box-shadow:0 0 14px rgba(47,125,225,.5)}
+.ann{position:absolute;font-size:12px;color:#9cc6ff;background:#0f1a2a;border:1px dashed #2f7de1;border-radius:6px;padding:4px 8px;z-index:3}
+.top{position:absolute;left:0;right:0;top:0;height:50px;background:#282828;border-bottom:1px solid #1a1a1a;display:flex;align-items:center;padding:0 16px;gap:10px;z-index:2}
+.tb{font-size:12px;color:#b6b6b6;background:#313131;border:1px solid #3a3a3a;border-radius:6px;padding:6px 10px}
+.lcd{font:600 13px Inter;background:#0f1110;border-radius:6px;padding:6px 14px;color:#eaeaea;letter-spacing:1px}
+.aib{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#eaeaea;background:#17304f;border:1px solid #2f7de1;border-radius:7px;padding:6px 12px;box-shadow:0 0 14px rgba(47,125,225,.45)}
+.aib kbd{font:11px Inter;color:#9cc6ff}
+</style></head><body><div class="bgl"></div><div class="top"><span class="tb">☰</span><span class="sp" style="flex:1"></span><span class="tb">⏮</span><span class="tb">▶</span><span class="tb">●</span><span class="lcd">17. 1. 1. 1 &nbsp;&nbsp; 120 &nbsp; 4/4 &nbsp; Cm</span><span class="sp" style="flex:1"></span>
+<span class="aib"><svg width="14" height="14" viewBox="0 0 22 22"><path d="M11 1 L13.6 8.4 L21 11 L13.6 13.6 L11 21 L8.4 13.6 L1 11 L8.4 8.4Z" fill="#9cc6ff"/></svg>Max AI<kbd>⌘⇧K</kbd></span><span class="tb">⚡ Quick FX</span></div>
+<div class="p">
+ <div class="edge"><i></i></div>
+ <div class="hd">
+  <div class="tile"><svg width="20" height="20" viewBox="0 0 22 22"><path d="M11 1 L13.6 8.4 L21 11 L13.6 13.6 L11 21 L8.4 13.6 L1 11 L8.4 8.4Z" fill="#9cc6ff"/></svg></div>
+  <div><div class="ttl"><span>Max AI</span></div><div class="st"><b></b>Working · step 3 of 3 · 2.4 s</div></div>
+  <span class="sp"></span>
+  <div class="seg"><span class="on">Claude · your plan</span><span>API key</span><span>Offline</span></div>
+  <div class="ic">⟲</div><div class="ic">✕</div>
+ </div>
+ <div class="ctx">AI sees <span class="c"><span class="sw" style="background:#2bb250"></span>Lead Vox · selected</span><span class="c">7 tracks</span><span class="c">120 BPM · Cm · 4/4</span><span class="c">Chorus · bars 17–24</span><span class="c">Playhead bar 17</span></div>
+ <div class="main">
+  <div class="chat">
+   <div class="me">Rename Audio 1 to Lead Vox, bring it down 3 dB and put Max Voice on it</div>
+   <div class="ai"><div class="av"><svg width="13" height="13" viewBox="0 0 22 22"><path d="M11 1 L13.6 8.4 L21 11 L13.6 13.6 L11 21 L8.4 13.6 L1 11 L8.4 8.4Z" fill="#5aa2f0"/></svg></div>
+    <div style="flex:1"><div class="say">Done — Lead Vox sits 3 dB lower with Max Voice first in its chain.<small>3 steps · one Undo</small></div>
+     <div class="tl">
+      <div class="s"><span class="kind">Aa</span>Track name<span class="val">Audio 1 → <span class="to">Lead Vox</span></span></div>
+      <div class="s"><span class="kind">▮</span>Fader<span class="val"><span class="mini"><u style="width:70%"></u></span>0.0 → <span class="to">−3.0 dB</span></span></div>
+      <div class="s run"><span class="kind">⧉</span>Plug-in slot 1<span class="val">loading <span class="to">Max Voice</span></span></div>
+     </div></div></div>
+  </div>
+  <div class="side">
+   <div class="h">WHAT CHANGED</div>
+   <div class="trk">
+    <div class="tr1"><span class="sw"></span><div><div class="nm">Lead Vox</div><div class="was">was Audio 1</div></div><span class="badge">3 CHANGES</span></div>
+    <div class="fad">Fader<div class="bar"><span class="a"></span><span class="b"></span><span class="k"></span></div><span style="color:#eaeaea;font-weight:600">−3.0 dB</span></div>
+    <div class="slots"><span class="slot">Channel EQ</span><span class="slot new">+ Max Voice</span></div>
+   </div>
+   <div class="h" style="margin-top:6px">TRY NEXT</div>
+   <div class="chip" style="align-self:flex-start"><i>✦</i>Tame the esses on Lead Vox</div>
+   <div class="chip" style="align-self:flex-start"><i>✦</i>A short reverb throw at the end of the chorus</div>
+   <div class="act"><span class="btn pr">Keep<kbd>⏎</kbd></span><span class="btn sec">Undo all<kbd>⌘Z</kbd></span><span class="note">Only Max Studio's own steps ran</span></div>
+  </div>
+ </div>
+ <div class="bot">
+  <div class="chips"><span class="lb">FOR LEAD VOX</span><span class="chip"><i>✦</i>2 dB louder in the chorus</span><span class="chip"><i>✦</i>Double it, wide</span><span class="chip"><i>✦</i>Match the level to the beat</span><span class="chip"><i>✦</i>Mute everything else</span></div>
+  <div class="inp"><span class="x">and make the reverb a bit darker<span class="cur"></span></span><span class="sp"></span><span class="hint">⏎ send · ⇧⏎ new line · Esc close</span><div class="mic">🎙</div><div class="go">↑</div></div>
+ </div>
+</div>
+<div class="ann" style="left:640px;top:96px">light runs along the edge while it works</div>
+<div class="ann" style="left:96px;top:58px">spark tile: ring turns, glow breathes</div><div class="ann" style="left:1120px;top:58px">button in the top bar: opens / closes the panel; lit while it is open, its spark spins while AI works</div>
+<div class="ann" style="left:1020px;top:520px">new slot glows once, then settles</div>
+</body></html>

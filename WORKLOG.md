@@ -2102,3 +2102,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   design/max_ai_panel_daw.png (+ .html): theme palette (bg1 / bg2 / lines / accent blue), idle: the spark breathes;
   working: a light runs along the top edge, the spark turns and glows, "Max AI" shimmers, three dots wave in the input,
   steps slide in and tick. Also: our own input box (no default blue outline). Waiting for OK.
+- 2026-11-18 10:21 user: "ai panelni dizaynini kuchliroq qil" + "panelni chaqirish ham knobka qilamiz" -> mockup
+  design/max_ai_panel_v3.png (+ .html), DAW colours: spark tile with a turning ring, live status line (step n of m,
+  seconds), brain as a 3-way switch, "AI sees" context row (selected track, tracks, tempo / key, song part, playhead),
+  steps as a timeline with before -> after values, "What changed" per track (fader before / after, the new plug-in slot
+  glowing), "Try next" and selection-aware suggestions, Keep (Enter) / Undo all (Cmd+Z), key hints in the input, and a
+  "Max AI" button in the top bar next to Quick FX (lit while open, its spark spins while AI works). Waiting for OK.
