@@ -11169,6 +11169,89 @@ public:
             || (id >= Cmd::openSlot1 && id <= Cmd::openSlot10);
     }
 
+    //==========================================================================
+    // a plug-in's presets, from every place Max AI can see (user 2026-11-19 00:11 "presetlarini ham tanisin"):
+    //   0 the plug-in's own programs (what it gives the host), 1 Max Studio's presets of it (app data / Presets),
+    //   2 preset files in the standard folders (~/Library/Audio/Presets/<maker>/<name>: .aupreset for AU, .vstpreset for
+    //     VST3 - loaded by Max Studio), 3 names in the plug-in's own library folders (Settings > Max AI > Preset libraries,
+    //     and reFX's usual places): known by name, picked in the plug-in's window
+    struct AiPreset { String name, category; int kind = 0, program = -1; File file; };
+    std::vector<AiPreset> aiPresets (te::ExternalPlugin& ext)
+    {
+        std::vector<AiPreset> out;
+        auto normS = [] (String x) { String o; for (auto ch : x.toLowerCase()) if (CharacterFunctions::isLetterOrDigit (ch)) o += ch; return o; };
+        for (int i = 0; i < ext.getNumPrograms() && ext.getNumPrograms() > 1 && i < 2000; ++i)
+            if (ext.getProgramName (i).trim().isNotEmpty()) out.push_back ({ ext.getProgramName (i).trim(), "factory", 0, i, {} });
+        for (auto& f : PluginPresets::list (ext.desc)) out.push_back ({ f.getFileNameWithoutExtension(), "Max Studio", 1, -1, f });
+        const bool vst3 = ext.desc.pluginFormatName.containsIgnoreCase ("VST3"), au = ext.desc.pluginFormatName.containsIgnoreCase ("AudioUnit");
+        const auto home = File::getSpecialLocation (File::userHomeDirectory);
+        for (auto base : { home.getChildFile ("Library/Audio/Presets"), File ("/Library/Audio/Presets") })
+            for (auto dir : { base.getChildFile (ext.desc.manufacturerName).getChildFile (ext.desc.name), base.getChildFile (ext.desc.name) })
+                if (dir.isDirectory())
+                    for (const auto& it : RangedDirectoryIterator (dir, true, vst3 ? "*.vstpreset" : au ? "*.aupreset" : "*.vstpreset;*.aupreset", File::findFiles))
+                    {
+                        if (out.size() > 6000) break;
+                        const auto f = it.getFile();
+                        out.push_back ({ f.getFileNameWithoutExtension(), f.getParentDirectory().getFileName(), 2, -1, f });
+                    }
+        // the plug-in's own library: any folder of the user's list (or reFX's usual ones) whose path has its name
+        StringArray roots = StringArray::fromTokens (Prefs::S().getString ("ai.presetFolders"), ";\n", "");
+        for (auto d : { "/Users/Shared/reFX", "~/Documents/reFX", "~/Music/reFX", "/Library/Application Support/reFX" }) roots.add (d);
+        const auto want = normS (ext.desc.name.upToFirstOccurrenceOf (" ", false, false));
+        std::set<String> seen;
+        for (auto r : roots)
+        {
+            r = r.trim(); if (r.isEmpty()) continue;
+            File root (r.startsWith ("~") ? home.getFullPathName() + r.substring (1) : r);
+            if (! root.isDirectory()) continue;
+            int visited = 0;
+            for (const auto& it : RangedDirectoryIterator (root, true, "*", File::findFiles))
+            {
+                if (++visited > 60000 || out.size() > 6000) break;
+                const auto f = it.getFile();
+                if (f.getFileName().startsWithChar ('.') || f.hasFileExtension ("wav;aif;aiff;flac;mp3;ogg;png;jpg;jpeg;txt;pdf;html;json;db;dat;log;plist;dylib")) continue;
+                if (! normS (f.getFullPathName()).contains (want) || want.length() < 3) continue;
+                const auto nm = f.getFileNameWithoutExtension();
+                if (! seen.insert (nm + "|" + f.getParentDirectory().getFileName()).second) continue;
+                const bool loadable = (vst3 && f.hasFileExtension ("vstpreset")) || (au && f.hasFileExtension ("aupreset"));
+                out.push_back ({ nm, f.getParentDirectory().getFileName(), loadable ? 2 : 3, -1, f });
+            }
+        }
+        return out;
+    }
+
+    // a .vstpreset (Steinberg's documented preset file: 'VST3' header, class id, a chunk list with 'Comp' and 'Cont')
+    // into the state JUCE's VST3 host reads (an XML with the component and controller states, base64)
+    static bool aiLoadVstPreset (te::ExternalPlugin& ext, const File& f)
+    {
+        MemoryBlock mb;
+        if (! f.loadFileAsData (mb) || mb.getSize() < 48) return false;
+        auto* d = static_cast<const uint8*> (mb.getData());
+        if (memcmp (d, "VST3", 4) != 0) return false;
+        auto rd64 = [&] (size_t at) { int64 v = 0; for (int i = 7; i >= 0; --i) v = (v << 8) | d[at + (size_t) i]; return v; };
+        auto rd32 = [&] (size_t at) { int32 v = 0; for (int i = 3; i >= 0; --i) v = (v << 8) | d[at + (size_t) i]; return v; };
+        const auto listAt = (size_t) rd64 (40);
+        if (listAt + 8 > mb.getSize() || memcmp (d + listAt, "List", 4) != 0) return false;
+        const int n = rd32 (listAt + 4);
+        XmlElement state ("VST3PluginState");
+        bool any = false;
+        for (int i = 0; i < n && i < 16; ++i)
+        {
+            const size_t e = listAt + 8 + (size_t) i * 20;
+            if (e + 20 > mb.getSize()) break;
+            const auto off = (size_t) rd64 (e + 4), size = (size_t) rd64 (e + 12);
+            if (off + size > mb.getSize()) continue;
+            const MemoryBlock chunk (d + off, size);
+            if (memcmp (d + e, "Comp", 4) == 0) { state.createNewChildElement ("IComponent")->addTextElement (chunk.toBase64Encoding()); any = true; }
+            if (memcmp (d + e, "Cont", 4) == 0) state.createNewChildElement ("IEditController")->addTextElement (chunk.toBase64Encoding());
+        }
+        if (! any) return false;
+        MemoryBlock blob; AudioProcessor::copyXmlToBinary (state, blob);
+        if (auto* pi = ext.getAudioPluginInstance()) pi->setStateInformation (blob.getData(), (int) blob.getSize()); else return false;
+        ext.flushPluginStateToValueTree();
+        return true;
+    }
+
     // a parameter's value from the brain's words: "norm" 0..1, or the value in the parameter's own units / words -
     // the position whose own text reads that word, or reads nearest to that number (600 positions read)
     static String aiParamValue (te::AutomatableParameter& ap, const var& value, const var& normV, float& v)
@@ -11639,7 +11722,7 @@ public:
             }
             arrange.repaint(); return {};
         }
-        if (d == "sidechain" || d == "inspect" || d == "set" || d == "preset")
+        if (d == "sidechain" || d == "inspect" || d == "set" || d == "preset" || d == "findPreset" || d == "openWindow")
         {
             auto* p = pluginOn();
             if (p == nullptr) return "no \"" + st.getProperty ("plugin", var()).toString() + "\" on " + name;
@@ -11670,30 +11753,70 @@ public:
                 }
                 if (auto* ext = dynamic_cast<te::ExternalPlugin*> (p))
                 {
-                    const int np = ext->getNumPrograms();
-                    if (np > 1)
+                    const auto ps = aiPresets (*ext);
+                    int counts[4] {};
+                    for (auto& x : ps) counts[x.kind]++;
+                    info << "PRESETS: " << counts[0] << " of its own (factory, loadable), " << counts[1] << " Max Studio ones (loadable), "
+                         << counts[2] << " preset files (loadable), " << counts[3] << " in its own library (known by name - picked in its window)\n";
+                    int shown = 0;
+                    for (auto& x : ps)
                     {
-                        info << "PRESETS (factory programs): ";
-                        for (int i = 0; i < jmin (np, 200); ++i) info << (i ? " | " : "") << ext->getProgramName (i);
-                        info << "\nCURRENT PRESET: " << ext->getCurrentProgramName() << "\n";
+                        if (++shown > 250) { info << "... use \"findPreset\" with words to search them all\n"; break; }
+                        info << "  " << (x.category.isNotEmpty() ? x.category + " / " : String()) << x.name << (x.kind == 3 ? " (pick in window)" : "") << "\n";
                     }
-                    else info << "PRESETS: none the plug-in tells the host about (its own preset browser only)\n";
+                    info << "CURRENT: " << ext->getCurrentProgramName() << "\n";
                 }
                 done.info = info; done.to = p->getName() + " - " + String (params.size()) + " parameters"; return {};
             }
-            if (d == "preset")
+            if (d == "preset" || d == "findPreset")
             {
                 auto* ext = dynamic_cast<te::ExternalPlugin*> (p);
-                if (ext == nullptr || ext->getNumPrograms() <= 1) return p->getName() + " gives no presets to the host";
-                const auto want = norm (st.getProperty ("name", var()).toString());
-                int pick = -1;
-                for (int i = 0; i < ext->getNumPrograms() && pick < 0; ++i) if (norm (ext->getProgramName (i)) == want) pick = i;
-                for (int i = 0; i < ext->getNumPrograms() && pick < 0; ++i) if (want.length() >= 3 && norm (ext->getProgramName (i)).contains (want)) pick = i;
-                if (pick < 0) return "no preset \"" + st.getProperty ("name", var()).toString() + "\"";
+                if (ext == nullptr) return p->getName() + " is one of ours: set its parameters instead";
+                const auto ps = aiPresets (*ext);
+                const auto q = st.getProperty (d == "preset" ? "name" : "query", var()).toString();
+                const auto qn = norm (q);
+                if (d == "findPreset")
+                {
+                    // every word in the name or the category
+                    const auto words = StringArray::fromTokens (q.toLowerCase(), " ,/", "");
+                    String info = "PRESETS of " + p->getName() + " matching \"" + q + "\":\n";
+                    int n = 0;
+                    for (auto& x : ps)
+                    {
+                        const auto hay = (x.category + " " + x.name).toLowerCase();
+                        bool all = true; for (auto& w : words) if (w.isNotEmpty() && ! hay.contains (w)) { all = false; break; }
+                        if (! all) continue;
+                        if (++n > 60) { info << "... more - add a word\n"; break; }
+                        info << "  " << (x.category.isNotEmpty() ? x.category + " / " : String()) << x.name << (x.kind == 3 ? " (pick in window)" : "") << "\n";
+                    }
+                    if (n == 0) info << "  (none)\n";
+                    done.label = "Find preset"; done.kind = "look"; done.info = info; done.to = String (jmin (n, 60)) + " found"; return {};
+                }
+                const AiPreset* pick = nullptr;
+                const auto qName = norm (q.fromLastOccurrenceOf ("/", false, false).trim());
+                for (auto& x : ps) if (pick == nullptr && (norm (x.name) == qn || norm (x.name) == qName || norm (x.category + x.name) == qn)) pick = &x;
+                for (auto& x : ps) if (pick == nullptr && qName.length() >= 3 && norm (x.name).contains (qName)) pick = &x;
+                if (pick == nullptr) return "no preset \"" + q + "\" (findPreset lists them)";
                 done.from = ext->getCurrentProgramName();
-                ext->setCurrentProgram (pick, true);
-                done.label = p->getName() + " preset"; done.to = ext->getProgramName (pick); return {};
+                done.label = p->getName() + " preset";
+                bool ok = false;
+                if (pick->kind == 0) { ext->setCurrentProgram (pick->program, true); ok = true; }
+                else if (pick->kind == 1) ok = PluginPresets::load (*ext, pick->file);
+                else if (pick->kind == 2)
+                {
+                    if (pick->file.hasFileExtension ("vstpreset")) ok = aiLoadVstPreset (*ext, pick->file);
+                    else if (auto* pi = ext->getAudioPluginInstance()) { MemoryBlock mb; if (pick->file.loadFileAsData (mb)) { pi->setStateInformation (mb.getData(), (int) mb.getSize()); ext->flushPluginStateToValueTree(); ok = true; } }
+                }
+                if (pick->kind == 3 || ! ok)
+                {
+                    // only the plug-in can open its own library's presets: its window opens on that one to pick
+                    TrackHelpers::openWhenReady (p, 0);
+                    done.label = p->getName() + " preset - pick it in its window"; done.to = (pick->category.isNotEmpty() ? pick->category + " / " : String()) + pick->name;
+                    return {};
+                }
+                done.to = pick->name; return {};
             }
+            if (d == "openWindow") { TrackHelpers::openWhenReady (p, 0); done.label = "Open " + p->getName(); done.to = "window"; return {}; }
             // set: the parameter by its name (or "#n"), the value in its own units / words, or "norm" 0..1
             const auto pw = st.getProperty ("param", var()).toString().trim();
             te::AutomatableParameter* ap = nullptr;

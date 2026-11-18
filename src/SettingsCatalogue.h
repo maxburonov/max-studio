@@ -484,6 +484,12 @@ namespace Prefs
             d.type = T::text; d.def = String();
             add (d);
         }
+        {
+            Def d; d.key = "ai.presetFolders"; d.section = "Max AI"; d.group = "Knowledge"; d.label = "Preset libraries";
+            d.help = "Folders where plug-ins keep their own presets (separate with ;). Max AI learns the names from them - reFX's usual folders are looked in by itself";
+            d.type = T::text; d.def = String();
+            add (d);
+        }
         add (action ("ai.notes", "Max AI", "Knowledge", "My notes for Max AI",
                      "Your own rules, in plain words (\"my BGV always 6 dB under the lead\", \"I like a dark plate on vocals\"): Max AI reads them with every request",
                      "Open", []

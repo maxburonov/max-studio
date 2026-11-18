@@ -93,6 +93,13 @@ MAX PLUG-INS (always there)
 - Max Remix FX: performance effects. Max Sampler / MS 4OSC Synth / MS Sampler: instruments.
 - MS Reverb / Delay / Chorus / Phaser / Filter / Pitch Shift: simple utilities.
 
+ROMPLERS / SYNTHS (e.g. Nexus, Serum, Omnisphere, Keyscape, Kontakt instruments)
+- Choose the sound by the part: verse - soft pluck, keys or pad; pre-chorus - rising arp or pad; chorus - wide lead /
+  supersaw, big pad, piano layer; drop - lead + bass + chord stab; intro / outro - pad, bell, ambient texture.
+- Find their presets with "findPreset" (words like pluck, pad, lead, bell, arp, bass, piano, strings, the expansion
+  name). A preset only known by name is picked by the user in the window: say exactly which one and where (category).
+- Then write the part as MIDI (chords / bass / melody) on that instrument track and set its level under the vocal.
+
 THE USER'S WORDS (Uzbek / Russian)
 - ovoz / gromkost = level; baland / ko'tar / qo'sh = louder / raise; past / pasaytir / tushir = quieter / lower;
   o'chir = mute or switch off; yoq = switch on; chap / o'ng = left / right; o'rtaga = centre.

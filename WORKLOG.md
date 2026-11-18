@@ -2162,3 +2162,11 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   folder name only, no paths go out), placeSample (on a track or a new one at a bar, loops follow the tempo, repeated up
   to toBar), rackSample (a Step Rack drum plays it, a channel made if missing; "beat" writes the pattern). Knowledge:
   how to sketch an arrangement from the library. Syntax check OK. Not built yet (the user's project is open).
+- 2026-11-19 00:10 user: does it know Nexus? / 00:11 "presetlarini ham tanisin" -> 0.1.63 Max AI presets from four
+  places: the plug-in's own programs, Max Studio's presets of it, preset files in ~/Library/Audio/Presets (and
+  /Library/...)/<maker>/<name> - .aupreset for AU (the plist straight into the AU), .vstpreset for VST3 (read by the
+  documented VST3 preset layout: header, class id, chunk list 'Comp' / 'Cont' -> the XML state JUCE's VST3 host reads;
+  written by us, no SDK code copied) - and names in the plug-in's own library folders (Settings > Max AI > Preset
+  libraries, plus reFX's usual places): known by name, the window opens and Max AI says which one to pick. New steps
+  findPreset (words in name / category), openWindow. Knowledge: sounds by song part for romplers / synths. Not known
+  yet: where / how Nexus keeps its presets on this Mac - to look at on the Mac. Syntax check OK.

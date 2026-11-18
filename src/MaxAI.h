@@ -130,7 +130,11 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"sidechain","track":T,"plugin":"<a plug-in on T>","from":"<another track>"|"none"}   feed a track into the plug-in's sidechain input
  {"do":"inspect","track":T,"plugin":"<a plug-in on T>"}   read its parameters (name, value, range) and presets
  {"do":"set","track":T,"plugin":P,"param":"<a parameter name as inspect showed it>","value":"-6 dB"}   in the parameter's own units or words ("On", "Soft") as inspect shows them; or "norm": 0..1
- {"do":"preset","track":T,"plugin":P,"name":"<a preset name as inspect showed it>"}
+ {"do":"findPreset","track":T,"plugin":P,"query":"pluck bright"}   search all its presets (words in the name or the category)
+ {"do":"preset","track":T,"plugin":P,"name":"<a preset name as inspect / findPreset showed it, \"Category / Name\" works too>"}
+     loads it; one marked "(pick in window)" can only be loaded by the plug-in itself: its window opens and you tell the
+     user the exact name to pick (say it in "say")
+ {"do":"openWindow","track":T,"plugin":P}   open the plug-in's window
  {"do":"measure"}   how loud each audio track really is (the loud part of its clip) - comes back like inspect
  {"do":"balance"}   a first mix balance: every audio track's fader from its measured loudness and what it is (+ pans)
  {"do":"key","key":"Am"}   the project key (chords, bass and melody follow it)
@@ -910,6 +914,8 @@ Rules:
             else if (k == "sidechain") { d.kind = "plugin"; d.label = "Sidechain"; }
             else if (k == "measure") { d.kind = "look"; d.label = "Measure"; }
             else if (k == "listen") { d.kind = "look"; d.label = "Listen"; }
+            else if (k == "findPreset") { d.kind = "look"; d.label = "Find preset: " + s.getProperty ("query", var()).toString(); }
+            else if (k == "openWindow") { d.kind = "plugin"; d.label = "Open window"; }
             else if (k == "findSamples") { d.kind = "look"; d.label = "Find samples: " + s.getProperty ("query", var()).toString(); }
             else if (k == "placeSample" || k == "rackSample") { d.kind = "music"; d.label = k == "placeSample" ? "Place sample" : "Step Rack sample"; }
             else if (k == "send") { d.kind = "fader"; d.label = "Send to " + s.getProperty ("to", var()).toString(); }
