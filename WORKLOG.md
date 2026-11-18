@@ -2170,3 +2170,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   libraries, plus reFX's usual places): known by name, the window opens and Max AI says which one to pick. New steps
   findPreset (words in name / category), openWindow. Knowledge: sounds by song part for romplers / synths. Not known
   yet: where / how Nexus keeps its presets on this Mac - to look at on the Mac. Syntax check OK.
+- 2026-11-19 00:20 / 00:21 user: several vocals on ONE track (not takes), mute them, open one by one with W to listen,
+  keep the best - "menga qulay shu" -> mockup design/overlap_layers.png (+ .html): per track "Overlap: Layer / Cut
+  under" (track menu); Layer: overlapping clips all play, the track splits into rows only where clips overlap (a lone
+  clip keeps the full height), muted ones dim + striped + red M; W mutes / unmutes as now, Alt+W = only this one (the
+  clips under it get muted); drag up / down changes the row; Explode = rows to new tracks. Waiting for OK.
