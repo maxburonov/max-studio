@@ -2142,3 +2142,12 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   existing AI tools, inside the plan's one Undo: measure (each audio track's real loudness -> back to the brain like
   inspect), balance (first mix), key, songForm, beat, chords, bass, melody. Syntax check OK. The starting-point numbers
   are common practice, not measurements.
+- 2026-11-18 19:35 user "keyingi bosqichni boshla" -> 0.1.60 Max AI: listen (src/MaxAIListen.h: renders a part offline
+  - the whole mix with the master, or some tracks with their folders; by bars, a song part or 8 bars from the
+  playhead, at most 60 s - and measures BS.1770 loudness (K-weighting, 400 ms / 75 %, -70 / -10 gates), loudest 3 s,
+  sample peak, crest, 7 bands re the whole, correlation and side re mid; back to the brain like inspect). The
+  K-weighting and gating checked by a Python port of the same formulas: 997 Hz sine at -20 dBFS, stereo -20.00 LUFS,
+  one channel -23.01 LUFS (the BS.1770 values). send (post-fader to a return track, a missing return made with Max
+  Verb / MS Delay), automate (points at bars on fader / pan / any plug-in parameter, values in its own units).
+  Knowledge: how to use the ears (compare, never invented numbers), returns for reverb / delay, throws by automation.
+  The C++ listen itself is only syntax-checked (runs on the Mac).

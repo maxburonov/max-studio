@@ -55,6 +55,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "AudioQuantize.h"
 #include "AiLook.h"
 #include "MaxAI.h"
+#include "MaxAIListen.h"
 
 //==============================================================================
 namespace Cmd
@@ -11163,6 +11164,33 @@ public:
             || (id >= Cmd::openSlot1 && id <= Cmd::openSlot10);
     }
 
+    // a parameter's value from the brain's words: "norm" 0..1, or the value in the parameter's own units / words -
+    // the position whose own text reads that word, or reads nearest to that number (600 positions read)
+    static String aiParamValue (te::AutomatableParameter& ap, const var& value, const var& normV, float& v)
+    {
+        auto norm = [] (String x) { String o; for (auto ch : x.toLowerCase()) if (CharacterFunctions::isLetterOrDigit (ch)) o += ch; return o; };
+        const auto r = ap.getValueRange();
+        if (! normV.isVoid()) { v = r.getStart() + jlimit (0.0f, 1.0f, (float) (double) normV) * r.getLength(); return {}; }
+        const auto want = value.toString().trim();
+        if (want.isEmpty()) return "no value for " + ap.getParameterName();
+        const bool isNum = want.containsAnyOf ("0123456789");
+        const double target = want.retainCharacters ("+-0123456789.,").replaceCharacter (',', '.').getDoubleValue();
+        double best = 1e30; float bestV = ap.getCurrentValue();
+        for (int i = 0; i <= 600; ++i)
+        {
+            const float x = r.getStart() + r.getLength() * (float) i / 600.0f;
+            const auto txt = ap.valueToString (x).trim();
+            double err;
+            if (norm (txt) == norm (want)) err = -1.0;
+            else if (isNum && txt.containsAnyOf ("0123456789")) err = std::abs (txt.retainCharacters ("+-0123456789.,").replaceCharacter (',', '.').getDoubleValue() - target);
+            else continue;
+            if (err < best) { best = err; bestV = x; }
+            if (err < 0) break;
+        }
+        if (best >= 1e29) return "\"" + want + "\" is not a value of " + ap.getParameterName();
+        v = bestV; return {};
+    }
+
     // one step of a plan; "" = done (done = what happened, for the list), else why not
     String aiRun (const var& st, MaxAI::Done& done)
     {
@@ -11192,6 +11220,34 @@ public:
         }
         // the arranger's and the engineer's tools (they exist in the AI menu; here without their own undo step, so the
         // whole plan stays one Undo)
+        if (d == "listen")
+        {
+            // which part: bars (from / to), or a song part by name, else 8 bars from the playhead
+            auto& ts = e.tempoSequence;
+            auto barTime = [&] (int b) { return ts.toTime (te::tempo::BarsAndBeats { jmax (0, b - 1), {} }).inSeconds(); };
+            double a = e.getTransport().getPosition().inSeconds(), z = a + 0;
+            int b0 = (int) num ("fromBar", 0), b1 = (int) num ("toBar", 0);
+            const auto part = st.getProperty ("part", var()).toString();
+            if (part.isNotEmpty())
+                for (auto tt : te::getAllTracks (e))
+                    if (tt->isArrangerTrack())
+                        if (auto ct = dynamic_cast<te::ClipTrack*> (tt))
+                            for (auto c : ct->getClips())
+                                if (c->getName().equalsIgnoreCase (part) && b0 == 0) { a = c->getPosition().getStart().inSeconds(); z = c->getPosition().getEnd().inSeconds(); b0 = -1; }
+            if (b0 > 0) { a = barTime (b0); z = barTime (b1 > b0 ? b1 + 1 : b0 + 8); }
+            else if (b0 == 0) { const int pb = ts.toBarsAndBeats (te::TimePosition::fromSeconds (a)).bars + 1; a = barTime (pb); z = barTime (pb + 8); }
+            z = jmin (z, a + 60.0);
+            Array<te::Track*> which; StringArray names;
+            if (auto* arr = st.getProperty ("tracks", var()).getArray())
+                for (auto& x : *arr) if (auto* tt = aiTrack (x)) { which.add (tt); names.add (tt->getName()); }
+            if (e.getTransport().isPlaying()) e.getTransport().stop (false, false);
+            const auto what = (which.isEmpty() ? String ("the whole mix") : names.joinIntoString (" + ")) + ", " + String (z - a, 1) + " s from bar "
+                            + String (ts.toBarsAndBeats (te::TimePosition::fromSeconds (a)).bars + 1);
+            setStatus ("Max AI is listening to " + what + "...");
+            done.label = "Listen"; done.kind = "look"; done.to = which.isEmpty() ? String ("mix") : names.joinIntoString (" + ");
+            done.info = MaxAI::Listen::listen (e, which, a, z, what);
+            return {};
+        }
         if (d == "beat")
         {
             const auto want = st.getProperty ("style", var()).toString();
@@ -11357,6 +11413,101 @@ public:
             for (auto p : t->pluginList) if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && w.length() >= 3 && norm (p->getName()).contains (w)) { hit = p; break; }
             return hit;
         };
+        if (d == "send")
+        {
+            // to a return track: by name; a new one when there is none ("Reverb" gets Max Verb, "Delay" MS Delay)
+            auto* at = dynamic_cast<te::AudioTrack*> (t);
+            if (at == nullptr) return "only an audio / instrument track can send";
+            const auto toName = st.getProperty ("to", var()).toString().trim();
+            if (toName.isEmpty()) return "send to which return?";
+            te::AudioTrack* ret = nullptr; int bus = -1;
+            std::set<int> used;
+            for (auto x : te::getAudioTracks (e))
+                for (auto pl : x->pluginList)
+                    if (auto r = dynamic_cast<te::AuxReturnPlugin*> (pl))
+                    {
+                        used.insert (r->busNumber.get());
+                        if (x->getName().equalsIgnoreCase (toName) || (ret == nullptr && toName.length() >= 3 && x->getName().containsIgnoreCase (toName))) { ret = x; bus = r->busNumber.get(); }
+                    }
+            for (auto x : te::getAudioTracks (e)) for (auto pl : x->pluginList) if (auto s2 = dynamic_cast<te::AuxSendPlugin*> (pl)) used.insert (s2->busNumber.get());
+            String made;
+            if (ret == nullptr)
+            {
+                bus = 0; while (used.count (bus) > 0) ++bus;
+                if (bus > 31) return "no free bus for a new return";
+                ret = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr).get();
+                if (ret == nullptr) return "could not make the return track";
+                ret->setName (toName);
+                if (auto r = dynamic_cast<te::AuxReturnPlugin*> (e.getPluginCache().createNewPlugin (te::AuxReturnPlugin::xmlTypeName, {}).get()))
+                { r->busNumber = bus; ret->pluginList.insertPlugin (*r, 0, nullptr); }
+                auto fxName = st.getProperty ("plugin", var()).toString();
+                if (fxName.isEmpty()) fxName = toName.containsIgnoreCase ("delay") || toName.containsIgnoreCase ("echo") || toName.containsIgnoreCase ("eho") ? "MS Delay" : "Max Verb";
+                for (auto& c : PluginChoice::all (e.engine))
+                    if (c.name.equalsIgnoreCase (fxName)) { TrackHelpers::addPluginToTrack (e, ret, c, -1, false); made = " (new return with " + c.name + ")"; break; }
+            }
+            te::AuxSendPlugin* snd = nullptr;
+            for (auto pl : at->pluginList) if (auto s2 = dynamic_cast<te::AuxSendPlugin*> (pl); s2 != nullptr && s2->busNumber.get() == bus) snd = s2;
+            done.from = snd != nullptr ? String (snd->getGainDb(), 1) + " dB" : String ("no send");
+            if (snd == nullptr)
+            {
+                snd = dynamic_cast<te::AuxSendPlugin*> (e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get());
+                if (snd == nullptr) return "could not make the send";
+                snd->busNumber = bus;
+                const int vi = at->pluginList.indexOf (at->getVolumePlugin());
+                at->pluginList.insertPlugin (*snd, vi < 0 ? -1 : vi + 1, nullptr);      // post-fader, as the strip makes it
+            }
+            const float db = (float) jlimit (-60.0, 6.0, num ("db", -12.0));
+            snd->setGainDb (db);
+            done.label = "Send to " + ret->getName() + made; done.to = String (db, 1) + " dB"; return {};
+        }
+        if (d == "automate")
+        {
+            // points at bars on the fader, the pan, or a plug-in's parameter
+            const auto what = st.getProperty ("param", var()).toString().trim();
+            te::AutomatableParameter* ap = nullptr;
+            auto* at = dynamic_cast<te::AudioTrack*> (t);
+            auto* vp = at != nullptr ? at->getVolumePlugin() : nullptr;
+            const bool isVol = what.isEmpty() || what.equalsIgnoreCase ("volume") || what.equalsIgnoreCase ("fader");
+            const bool isPan = what.equalsIgnoreCase ("pan");
+            if (isVol || isPan) { if (vp == nullptr) return "that track has no fader"; ap = isVol ? vp->volParam.get() : vp->panParam.get(); }
+            else
+            {
+                te::Plugin* pl = nullptr;
+                auto normS = [] (String x) { String o; for (auto ch : x.toLowerCase()) if (CharacterFunctions::isLetterOrDigit (ch)) o += ch; return o; };
+                auto rawP = st.getProperty ("plugin", var()).toString().trim();
+                if (rawP.endsWithChar (')') && rawP.containsChar ('(')) rawP = rawP.upToLastOccurrenceOf ("(", false, false).trim();
+                const auto pw = normS (rawP);
+                for (auto x : t->pluginList) if (pl == nullptr && normS (x->getName()).contains (pw) && pw.length() >= 3) pl = x;
+                if (pl == nullptr) return "no plug-in \"" + st.getProperty ("plugin", var()).toString() + "\" on " + name;
+                for (auto* x : pl->getAutomatableParameters()) if (ap == nullptr && normS (x->getParameterName()) == normS (what)) ap = x;
+                for (auto* x : pl->getAutomatableParameters()) if (ap == nullptr && normS (what).length() >= 3 && normS (x->getParameterName()).contains (normS (what))) ap = x;
+                if (ap == nullptr) return "no parameter \"" + what + "\" on " + pl->getName();
+            }
+            auto* pts = st.getProperty ("points", var()).getArray();
+            if (pts == nullptr || pts->isEmpty()) return "no points";
+            auto& curve = ap->getCurve();
+            auto& ts = e.tempoSequence;
+            int n = 0; String first, last;
+            for (auto& pt : *pts)
+            {
+                const double bar = (double) pt.getProperty ("bar", var());
+                if (bar < 1) continue;
+                const int whole = (int) std::floor (bar);
+                const auto at0 = ts.toTime (te::tempo::BarsAndBeats { whole - 1, te::BeatDuration::fromBeats ((bar - whole) * AI::Song::beatsPerBar (e)) });
+                float v = 0;
+                const auto val = pt.getProperty ("value", var());
+                if (isVol) v = te::decibelsToVolumeFaderPosition ((float) val.toString().retainCharacters ("+-0123456789.,").replaceCharacter (',', '.').getDoubleValue());
+                else if (isPan) v = jlimit (-1.0f, 1.0f, (float) val.toString().retainCharacters ("+-0123456789.,").getDoubleValue() / 100.0f);
+                else if (auto err = aiParamValue (*ap, val, pt.getProperty ("norm", var()), v); err.isNotEmpty()) return err;
+                curve.addPoint (at0, v, 0.0f, &e.getUndoManager());
+                const auto txt = "bar " + String (bar, bar == std::floor (bar) ? 0 : 2) + " " + val.toString();
+                if (n == 0) first = txt; last = txt; ++n;
+            }
+            if (n == 0) return "no point at a bar >= 1";
+            done.label = "Automation: " + (isVol ? String ("fader") : isPan ? String ("pan") : ap->getParameterName());
+            if (n == 1) { done.to = first; } else { done.from = first; done.to = last + " (" + String (n) + " points)"; }
+            arrange.repaintClips(); return {};
+        }
         if (d == "bass" || d == "melody")
         {
             auto* at = dynamic_cast<te::AudioTrack*> (t);
@@ -11433,33 +11584,8 @@ public:
             for (auto* x : params) if (ap == nullptr && norm (x->getParameterName()) == norm (pw)) ap = x;
             for (auto* x : params) if (ap == nullptr && norm (pw).length() >= 3 && norm (x->getParameterName()).contains (norm (pw))) ap = x;
             if (ap == nullptr) return "no parameter \"" + pw + "\" on " + p->getName();
-            const auto r = ap->getValueRange();
-            float v = ap->getCurrentValue();
-            const auto nv = st.getProperty ("norm", var());
-            if (! nv.isVoid()) v = r.getStart() + jlimit (0.0f, 1.0f, (float) (double) nv) * r.getLength();
-            else
-            {
-                const auto want = st.getProperty ("value", var()).toString().trim();
-                if (want.isEmpty()) return "no value for " + ap->getParameterName();
-                // a word ("On", "Soft"): the position whose text is that word; a number: the position whose text
-                // reads nearest to it (the plug-in's own text, so units and curves are its own)
-                const bool isNum = want.containsAnyOf ("0123456789");
-                const double target = want.retainCharacters ("+-0123456789.,").replaceCharacter (',', '.').getDoubleValue();
-                double best = 1e30; float bestV = v;
-                for (int i = 0; i <= 600; ++i)
-                {
-                    const float x = r.getStart() + r.getLength() * (float) i / 600.0f;
-                    const auto txt = ap->valueToString (x).trim();
-                    double err;
-                    if (norm (txt) == norm (want)) err = -1.0;
-                    else if (isNum && txt.containsAnyOf ("0123456789")) err = std::abs (txt.retainCharacters ("+-0123456789.,").replaceCharacter (',', '.').getDoubleValue() - target);
-                    else continue;
-                    if (err < best) { best = err; bestV = x; }
-                    if (err < 0) break;
-                }
-                if (best >= 1e29) return "\"" + want + "\" is not a value of " + ap->getParameterName();
-                v = bestV;
-            }
+            float v = 0; const auto err = aiParamValue (*ap, st.getProperty ("value", var()), st.getProperty ("norm", var()), v);
+            if (err.isNotEmpty()) return err;
             done.from = ap->getCurrentValueAsString().trim();
             ap->setParameter (v, sendNotification);
             done.label = ap->getParameterName() + " (" + p->getName() + ")"; done.to = ap->valueToString (v).trim(); return {};

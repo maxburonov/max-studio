@@ -139,6 +139,13 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"chords","track":T}   a chord progression in the key on the chord track (and as MIDI on T if it is an instrument track)
  {"do":"bass","track":T,"style":"808"|"8ths"|"rootFifth"}   a bass line on an instrument track, following the chords
  {"do":"melody","track":T}   a melody idea on an instrument track, following the chords
+ {"do":"listen","tracks":[T,...],"fromBar":17,"toBar":24}   render that part (no tracks = the whole mix with the master; or "part":"Chorus"
+     instead of bars; default 8 bars from the playhead, at most 60 s) and measure it: LUFS, loudest 3 s, peak, crest,
+     7-band spectrum, stereo - comes back like inspect. Listen before and after a change you are unsure of.
+ {"do":"send","track":T,"to":"<a return track name, or a new one: Reverb / Delay / Vocal Plate ...>","db":-12,"plugin":"<effect for a new return>"}
+     a post-fader send; a missing return is made (Reverb -> Max Verb, Delay -> MS Delay unless "plugin" says)
+ {"do":"automate","track":T,"param":"volume"|"pan"|"<a plug-in parameter>","plugin":"<for a plug-in parameter>","points":[{"bar":17,"value":"-3 dB"},{"bar":17.5,"value":"0 dB"}]}
+     automation points at bars (17.5 = half way through bar 17); volume in dB, pan -100..100, plug-in values as inspect shows
 
 Looking first: to change a plug-in's settings or preset you need its parameters. Put an "inspect" step in the plan
 (after "addPlugin" when the plug-in is new); Max Studio runs the plan, then sends you what it read ("LOOKED AT") with the
@@ -885,6 +892,9 @@ Rules:
             else if (k == "select") { d.kind = "track"; d.label = "Select"; }
             else if (k == "sidechain") { d.kind = "plugin"; d.label = "Sidechain"; }
             else if (k == "measure") { d.kind = "look"; d.label = "Measure"; }
+            else if (k == "listen") { d.kind = "look"; d.label = "Listen"; }
+            else if (k == "send") { d.kind = "fader"; d.label = "Send to " + s.getProperty ("to", var()).toString(); }
+            else if (k == "automate") { d.kind = "param"; d.label = "Automation"; }
             else if (k == "balance") { d.kind = "fader"; d.label = "Mix balance"; }
             else if (k == "key" || k == "songForm" || k == "beat" || k == "chords" || k == "bass" || k == "melody")
             { d.kind = "music"; d.label = k == "key" ? "Key" : k == "songForm" ? "Song form" : k == "beat" ? "Drum beat" : k == "chords" ? "Chords" : k == "bass" ? "Bass line" : "Melody"; }

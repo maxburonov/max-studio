@@ -864,4 +864,4 @@
 - [ ] 323u: TUNE Formant - real formant keeping on top of the resampler (or remove the chip)
 - [ ] 330 (user 2026-11-18 01:58 / 02:06 / 02:14): Max AI - part 1 (panel + commands) coded 0.1.55, to test on the Mac; part 2 effects from our blocks; voice input
 - [x] 331 (user 2026-11-18 10:05 / 10:21 / 10:28): Max AI window in the DAW colours, v3 design, sign B, top-bar button - 0.1.56
-- [ ] 332 (user 2026-11-18 19:23 / 19:25): Max AI as mix engineer + arranger - 0.1.59 knowledge + steps; next: listen (render a part and measure spectrum / LUFS), sends to returns, automation
+- [ ] 332 (user 2026-11-18 19:23 / 19:25 / 19:35): Max AI as mix engineer + arranger - 0.1.59 knowledge + steps, 0.1.60 listen / send / automate; to test on the Mac
