@@ -2156,3 +2156,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   its own thread (Tracktion's EditRenderer), measured there too; the step shows "rendering n %", the send button turns
   into Stop (cancels the render); not while the song plays (it says so), 3 listens per request at most, and each says
   how long its render took ("rendered in x s") - the cost gets measured on the Mac. Syntax check OK.
+- 2026-11-18 20:15 user: can it arrange with my sample folders? (20:16: the project is not finished - build later) ->
+  0.1.62 Max AI: findSamples (the Browser's index of the user's sound places: score by words in names and folders, kind
+  loop / shot / midi, tempo and key words preferred; back to the brain like inspect with ids S1, S2 ... - names and the
+  folder name only, no paths go out), placeSample (on a track or a new one at a bar, loops follow the tempo, repeated up
+  to toBar), rackSample (a Step Rack drum plays it, a channel made if missing; "beat" writes the pattern). Knowledge:
+  how to sketch an arrangement from the library. Syntax check OK. Not built yet (the user's project is open).

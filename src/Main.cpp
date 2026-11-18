@@ -11029,6 +11029,7 @@ public:
     std::unique_ptr<MaxAI::Panel> aiPanel;
     std::shared_ptr<te::EditRenderer::Handle> aiListen;   // a listening render on its own thread
     int aiListens = 0;                                    // listens for this request (3 at most)
+    std::map<String, File> aiSamples; int aiSampleNext = 0;  // the samples Max AI found ("S12" -> the file: no paths go out)
     te::Track::Ptr aiNewTrack;          // "new" in a plan: the track the plan just added
 
     void layoutMaxAI()
@@ -11271,6 +11272,98 @@ public:
             if (aiListen == nullptr) { --aiListens; return "the render could not start"; }
             done.label = "Listen"; done.kind = "look"; done.to = what; done.async = true;
             return {};
+        }
+        // the user's sound library (the Browser's index: shortcuts, Max Studio Samples, Renders, this project)
+        if (d == "findSamples")
+        {
+            if (! BrowserIndex::Index::get().ready()) return "the sound library is still being indexed - ask again in a moment";
+            const auto q = st.getProperty ("query", var()).toString();
+            const auto words = BrowserIndex::queryWords (q);
+            const auto kind = st.getProperty ("kind", var()).toString().toLowerCase();
+            const int want = jlimit (1, 40, (int) num ("max", 15));
+            const double bpmWant = num ("bpm", 0);
+            const auto keyWant = st.getProperty ("key", var()).toString().trim().toLowerCase();
+            std::vector<std::pair<int, BrowserIndex::Entry>> hits;
+            for (auto& en : BrowserIndex::Index::get().snapshot())
+            {
+                if (kind == "midi" ? ! en.midi : (kind.isNotEmpty() && en.midi)) continue;
+                int sc = BrowserIndex::score (en, words);
+                if (sc <= 0) continue;
+                if (kind == "loop" && ! en.hay.contains ("loop")) sc -= 20;
+                if ((kind == "shot" || kind == "oneshot") && en.hay.contains ("loop")) sc -= 20;
+                if (bpmWant > 0 && en.hay.contains (String ((int) bpmWant))) sc += 12;
+                if (keyWant.isNotEmpty() && (" " + en.hay.replaceCharacter ('|', ' ') + " ").contains (" " + keyWant + " ")) sc += 12;
+                hits.push_back ({ sc, en });
+            }
+            std::sort (hits.begin(), hits.end(), [] (auto& x, auto& y) { return x.first > y.first; });
+            String info = "SAMPLES FOUND for \"" + q + "\"" + (kind.isNotEmpty() ? " (" + kind + ")" : String()) + " - id: name [folders]:\n";
+            int n = 0;
+            for (auto& [sc, en] : hits)
+            {
+                if (n >= want) break;
+                const auto id = "S" + String (++aiSampleNext);
+                aiSamples[id] = en.file;
+                info << id << ": " << en.file.getFileNameWithoutExtension() << " [" << en.file.getParentDirectory().getFileName() << "]" << (en.midi ? " MIDI" : "") << "\n";
+                ++n;
+            }
+            if (n == 0) info << "(nothing - try other words: kick, 808, piano, loop, the genre, the key)\n";
+            done.label = "Find samples"; done.kind = "look"; done.to = String (n) + " found"; done.info = info; return {};
+        }
+        if (d == "rackSample")
+        {
+            // a drum of the Step Rack gets this sample (a channel is made when there is none of that drum)
+            const auto id = st.getProperty ("sample", var()).toString();
+            if (aiSamples.count (id) == 0 || ! aiSamples[id].existsAsFile()) return "no sample " + id + " (find it first)";
+            const auto f = aiSamples[id];
+            const auto drum = st.getProperty ("drum", var()).toString().toLowerCase();
+            te::AudioTrack* ch = nullptr;
+            for (auto t2 : project.getPatterns().getChannelTracks()) if (ch == nullptr && AI::Gen::drumRole (*t2).toLowerCase() == drum) ch = dynamic_cast<te::AudioTrack*> (t2);
+            String was = "new channel";
+            if (ch != nullptr) { was = File (ch->state[IDs::sample].toString()).getFileNameWithoutExtension(); project.setRackSample (*ch, f); }
+            else if ((ch = project.addRackChannel (f)) == nullptr) return "could not add a Step Rack channel";
+            const String nm = drum == "kick" ? "Kick" : drum == "snare" ? "Snare" : drum == "clap" ? "Clap" : drum == "hat" ? "Hat" : drum == "openhat" ? "Open Hat" : drum == "perc" ? "Perc" : f.getFileNameWithoutExtension();
+            ch->setName (nm);
+            rack.refresh();
+            done.label = "Step Rack " + nm; done.from = was; done.to = f.getFileNameWithoutExtension(); return {};
+        }
+        if (d == "placeSample")
+        {
+            // a sample / loop on a track at a bar, following the tempo when it is a loop; repeated up to toBar
+            const auto id = st.getProperty ("sample", var()).toString();
+            if (aiSamples.count (id) == 0 || ! aiSamples[id].existsAsFile()) return "no sample " + id + " (find it first)";
+            const auto f = aiSamples[id];
+            te::AudioFile af (e.engine, f);
+            if (! af.isValid()) return f.getFileName() + " is not audio Max Studio can read";
+            te::AudioTrack* tr = nullptr;
+            const auto tref = st.getProperty ("track", var()).toString();
+            if (tref.isEmpty() || tref.equalsIgnoreCase ("new"))
+            {
+                auto nt = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
+                const auto nm = st.getProperty ("name", var()).toString().isNotEmpty() ? st.getProperty ("name", var()).toString() : f.getFileNameWithoutExtension();
+                nt->setName (nm); nt->setColour (TrackPalette::forNewTrack (nm, te::getAudioTracks (e).size() - 1));
+                TrackHelpers::addDefaultEq (e, nt.get());
+                tr = nt.get(); aiNewTrack = tr;
+            }
+            else tr = dynamic_cast<te::AudioTrack*> (aiTrack (st.getProperty ("track", var())));
+            if (tr == nullptr) return "no audio track \"" + tref + "\"";
+            auto& ts = e.tempoSequence;
+            const int b0 = jmax (1, (int) num ("bar", 1)), b1 = (int) num ("toBar", 0);
+            auto pos = ts.toTime (te::tempo::BarsAndBeats { b0 - 1, {} });
+            const auto end = b1 > b0 ? ts.toTime (te::tempo::BarsAndBeats { b1 - 1, {} }) : te::TimePosition();
+            int n = 0;
+            do
+            {
+                auto clip = tr->insertWaveClip (f.getFileNameWithoutExtension(), f, { { pos, te::TimeDuration::fromSeconds (af.getLength()) }, {} }, false);
+                if (clip == nullptr) break;
+                clip->setColour (TrackHelpers::colourOf (*tr));
+                Warp::autoFollowOnInsert (*clip);
+                auto len = clip->getPosition().getLength();
+                if (end > te::TimePosition() && clip->getPosition().getEnd() > end) clip->setLength (end - pos, true);
+                pos = pos + len; ++n;
+            } while (end > te::TimePosition() && pos < end && n < 64);
+            arrange.repaintClips();
+            done.track = tr->getName(); done.label = "Sample at bar " + String (b0);
+            done.to = f.getFileNameWithoutExtension() + (n > 1 ? " x" + String (n) : String()); return {};
         }
         if (d == "beat")
         {

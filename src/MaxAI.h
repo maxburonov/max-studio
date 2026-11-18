@@ -142,6 +142,12 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"listen","tracks":[T,...],"fromBar":17,"toBar":24}   render that part (no tracks = the whole mix with the master; or "part":"Chorus"
      instead of bars; default 8 bars from the playhead, at most 60 s) and measure it: LUFS, loudest 3 s, peak, crest,
      7-band spectrum, stereo - comes back like inspect. Listen before and after a change you are unsure of.
+ {"do":"findSamples","query":"dark piano loop","kind":"loop"|"shot"|"midi","bpm":120,"key":"am","max":15}
+     search the user's own sound library (names and folders); comes back like inspect with ids S1, S2 ... (names only)
+ {"do":"placeSample","sample":"S12","track":T|"new","name":"Piano","bar":17,"toBar":25}
+     put a found sample on a track at a bar (loops follow the tempo; repeated up to toBar)
+ {"do":"rackSample","drum":"kick"|"snare"|"clap"|"hat"|"openHat"|"perc","sample":"S3"}
+     the Step Rack's drum plays this sample (a channel is made if there is none); "beat" then writes the pattern
  {"do":"send","track":T,"to":"<a return track name, or a new one: Reverb / Delay / Vocal Plate ...>","db":-12,"plugin":"<effect for a new return>"}
      a post-fader send; a missing return is made (Reverb -> Max Verb, Delay -> MS Delay unless "plugin" says)
  {"do":"automate","track":T,"param":"volume"|"pan"|"<a plug-in parameter>","plugin":"<for a plug-in parameter>","points":[{"bar":17,"value":"-3 dB"},{"bar":17.5,"value":"0 dB"}]}
@@ -904,6 +910,8 @@ Rules:
             else if (k == "sidechain") { d.kind = "plugin"; d.label = "Sidechain"; }
             else if (k == "measure") { d.kind = "look"; d.label = "Measure"; }
             else if (k == "listen") { d.kind = "look"; d.label = "Listen"; }
+            else if (k == "findSamples") { d.kind = "look"; d.label = "Find samples: " + s.getProperty ("query", var()).toString(); }
+            else if (k == "placeSample" || k == "rackSample") { d.kind = "music"; d.label = k == "placeSample" ? "Place sample" : "Step Rack sample"; }
             else if (k == "send") { d.kind = "fader"; d.label = "Send to " + s.getProperty ("to", var()).toString(); }
             else if (k == "automate") { d.kind = "param"; d.label = "Automation"; }
             else if (k == "balance") { d.kind = "fader"; d.label = "Mix balance"; }
