@@ -2264,3 +2264,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   docs/engine/PLAN.md: 11 parts, each behind a switch, A/B + null against Tracktion's renders + the CPU test; order:
   yardstick, time / tempo, playback graph, files, automation / MIDI, render, plug-in hosting, recording, stretch,
   model + old projects, UI moved, Tracktion out.
+- 2026-11-19 02:05 user: he sent a short video of Max Studio to the best arranger-producers in Uzbekistan; they would
+  buy it if it is stable, beautiful and has the AI assistant. Answered what selling needs (licences: JUCE commercial
+  - Tracktion's licence has no JUCE in it (their 2023 announcement); Tracktion commercial until our engine replaces it;
+  SoundTouch is LGPL (closed sale: dynamic linking or our own stretch - engine part 8); the rack's reference names
+  (TODO 305); Max AI: buyers' own key; Apple Developer ID signing + notarisation, an installer, licence keys, updates;
+  crash reports). Not a lawyer - official terms to be read before selling. TODO 345.

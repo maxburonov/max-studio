@@ -880,3 +880,7 @@
 - [ ] 342 Max Engine part 0: the yardstick - test projects, Tracktion reference renders, null + CPU harness (docs/engine/PLAN.md)
 - [ ] 343 Max Engine part 1: time and tempo maths (ours), Catch2 against Tracktion's on test maps
 - [ ] 344 Max Engine part 2: the playback graph (null vs part 0, CPU under the baseline, 0 xruns), behind Settings > Engine
+- [ ] 345 (user 2026-11-19 02:05: producers want to buy it): before selling - (a) licences: JUCE commercial, Tracktion
+      commercial or our engine first, SoundTouch LGPL out / dynamic, all of THIRD_PARTY.md re-checked; (b) the rack's and
+      mics' reference names renamed (TODO 305); (c) Max AI with each buyer's own API key only; (d) Developer ID
+      signing + notarisation, installer, licence keys / activation, updates; (e) crash reports + stability pass
