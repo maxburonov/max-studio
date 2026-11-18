@@ -2118,3 +2118,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   new one glowing then settling), "Try next", selection-aware suggestions, Keep (Enter on an empty input) / Undo all,
   our own input box (no default outline), a light running along the top edge while it works. Top bar: "Max AI" button
   left of Quick FX (lit while open, the sign's light flows while working). Syntax check OK.
+- 2026-11-18 18:54 user: Max AI "does not know" plug-ins other than Max ones. Cause found in the code: the list sent to
+  the brain was cut at the first 400 effects / 150 instruments (ours come first), so most of a big library was not in
+  it, and only exact / contains name matches were tried. 0.1.57: the whole list (up to 4000 / 1500) as "Name (Maker)",
+  matching ignores case, spaces and dashes and accepts the maker ("FabFilter Pro-Q 4", "pro q4"), the shortest name that
+  holds it wins (no "(Mono)" variants by chance). Syntax check OK. Max AI still only adds / removes / bypasses other
+  makers' plug-ins - their knobs come with the MCP step.

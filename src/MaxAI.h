@@ -118,7 +118,7 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"colour","track":T,"colour":"#7c4dff"}   saturated colours only, never yellow or amber
  {"do":"addTrack","kind":"audio"|"instrument","name":"Pad"}     the new track is "new" in later steps
  {"do":"select","track":T}
- {"do":"addPlugin","track":T,"plugin":"<a name from PLUGINS>"}
+ {"do":"addPlugin","track":T,"plugin":"<a name from PLUGINS or INSTRUMENTS, without the maker>"}   effects from any maker, not only Max
  {"do":"removePlugin","track":T,"plugin":"<a plug-in on that track>"}
  {"do":"bypass","track":T,"plugin":"<a plug-in on that track>","on":true}
  {"do":"tempo","bpm":120}

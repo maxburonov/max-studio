@@ -11138,10 +11138,14 @@ public:
         if (! parts.isEmpty()) o->setProperty ("songParts", parts);
         if (! markers.isEmpty()) o->setProperty ("markers", markers);
         // the plug-ins there are (effects and instruments), and the menu commands
+        // every plug-in Max Studio knows (ours and the scanned VST3 / AU / VST ones), "Name (Maker)", the same list
+        // as Quick FX (one format per plug-in); sent whole (it was cut at 400: a big library lost most of its plug-ins), up to 4000 / 1500
         StringArray fx, inst;
-        for (auto& c : PluginChoice::all (e.engine)) (c.isInstrument ? inst : fx).addIfNotAlreadyThere (c.name);
-        o->setProperty ("PLUGINS", var (StringArray (fx.strings.getRawDataPointer(), jmin (fx.size(), 400)).joinIntoString (" | ")));
-        o->setProperty ("INSTRUMENTS", var (StringArray (inst.strings.getRawDataPointer(), jmin (inst.size(), 150)).joinIntoString (" | ")));
+        for (auto& c : PluginChoice::all (e.engine))
+            (c.isInstrument ? inst : fx).addIfNotAlreadyThere (c.maker.isNotEmpty() && ! c.id.startsWith ("builtin:") ? c.name + " (" + c.maker + ")" : c.name);
+        auto joinMax = [] (const StringArray& a, int n) { StringArray b; for (int i = 0; i < jmin (n, a.size()); ++i) b.add (a[i]); return b.joinIntoString (" | "); };
+        o->setProperty ("PLUGINS", joinMax (fx, 4000));
+        o->setProperty ("INSTRUMENTS", joinMax (inst, 1500));
         StringArray cmds;
         for (int id = Cmd::newProject; id < Cmd::lastCmd; ++id)
             if (! aiCommandBlocked (id)) { auto nm = commands.getNameOfCommand (id).upToFirstOccurrenceOf (String (CharPointer_UTF8 ("\xe2\x80\xa6")), false, false).trim(); if (nm.isNotEmpty()) cmds.add (nm); }
@@ -11251,11 +11255,21 @@ public:
         }
         if (d == "addPlugin")
         {
-            const auto want = st.getProperty ("plugin", var()).toString().trim();
+            // the name as the brain wrote it ("Pro-Q 4 (FabFilter)", "pro q4", "FabFilter Pro-Q 4"): letters and digits only,
+            // the maker in brackets or in front allowed
+            auto norm = [] (String x) { String o; for (auto ch : x.toLowerCase()) if (CharacterFunctions::isLetterOrDigit (ch)) o += ch; return o; };
+            const auto raw = st.getProperty ("plugin", var()).toString().trim();
+            const auto want = raw.endsWithChar (')') && raw.containsChar ('(') ? raw.upToLastOccurrenceOf ("(", false, false).trim() : raw;
+            const auto wN = norm (want), rawN = norm (raw);
             auto all = PluginChoice::all (e.engine);
             const PluginChoice* pick = nullptr;
-            for (auto& c : all) if (c.name.equalsIgnoreCase (want)) { pick = &c; break; }
-            if (pick == nullptr) for (auto& c : all) if (want.length() >= 3 && c.name.containsIgnoreCase (want)) { pick = &c; break; }
+            for (auto& c : all) if (norm (c.name) == wN) { pick = &c; break; }
+            if (pick == nullptr) for (auto& c : all) if (norm (c.maker + c.name) == rawN || norm (c.name + c.maker) == rawN) { pick = &c; break; }
+            if (pick == nullptr && wN.length() >= 3)
+            {
+                int best = 1 << 30;   // the shortest name that holds it ("Pro-Q 4" before "Pro-Q 4 (Mono)")
+                for (auto& c : all) { const auto n = norm (c.name); if (n.contains (wN) && n.length() < best) { best = n.length(); pick = &c; } }
+            }
             if (pick == nullptr) return "no plug-in \"" + want + "\" here";
             if (! TrackHelpers::addPluginToTrack (e, t, *pick, -1, false)) return "it would not load";
             done.to = pick->name; return {};
