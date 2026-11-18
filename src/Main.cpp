@@ -9795,25 +9795,23 @@ public:
         {
             case GlobalLanes::tempo:
             {
+                // (user 2026-11-19 02:37) an audio clip let go on the tempo lane: Grid to Audio at once, on the beats
+                // (Follow 100 %, the first hit = the first downbeat); the clip stays where it is; one undo
                 if (w == nullptr) { setStatus ("Tempo: let go an audio clip here (a MIDI clip has no tempo of its own)"); return; }
-                auto info = Warp::analyse (project.engine, w->getOriginalFile());
-                if (info.bpm <= 0) { setStatus ("Tempo: no steady beat found in " + c.getName()); return; }
-                const double bpm = std::round (info.bpm * 100.0) / 100.0;
-                const int bpb = jmax (1, (int) ts.getTimeSigAt (te::TimePosition::fromSeconds (at)).numerator.get());
-                const double barBeat = std::round (ts.toBeats (te::TimePosition::fromSeconds (at)).inBeats() / bpb) * bpb;
-                e.getUndoManager().beginNewTransaction ("Tempo from " + c.getName());
-                w->setAutoTempo (false);                           // the audio stays as played, the grid follows it
-                // the tempo points from that bar on give way to this one
-                TempoEdit::change (e, [&]          // (review Q1: recorded audio keeps its time, MIDI / markers their bars)
-                {
-                    ts.removeTemposBetween ({ ts.toTime (te::BeatPosition::fromBeats (barBeat - 0.01)), te::TimePosition::fromSeconds (1.0e6) }, false);
-                    if (barBeat < 0.5) TempoEdit::rawBpm (*ts.getTempo (0), bpm);
-                    else ts.insertTempo (te::BeatPosition::fromBeats (barBeat), bpm, 0.0f);
-                });
-                const int bar = (int) std::lround (barBeat / bpb) + 1;
-                setStatus ("Tempo from \"" + c.getName() + "\": " + String (bpm, 2) + " BPM from bar " + String (bar)
-                           + (bpm >= 110 ? "  (if it is half as fast: " + String (bpm / 2.0, 2) + " - set it in the tempo lane)" : bpm < 75 ? "  (if it is twice as fast: " + String (bpm * 2.0, 2) + ")" : String())
-                           + " - Cmd+Z undoes it");
+                MouseCursor::showWaitCursor();
+                auto an = GridToAudio::analyse (e, *w);
+                MouseCursor::hideWaitCursor();
+                if (an->error.isNotEmpty()) { setStatus ("Tempo: " + an->error); return; }
+                GridToAudio::Options o;                          // beats, Follow 100 %, the first hit
+                const auto L = GridToAudio::lay (*an, o, 0.0);
+                gridLineWhole = GridToAudio::lineWholeFor (e, L.stepBeats);
+                e.getUndoManager().beginNewTransaction ("Grid to Audio: " + c.getName());
+                const auto r = GridToAudio::apply (e, *w, *an, L);
+                setStatus (r.error.isNotEmpty() ? "Tempo: " + r.error
+                           : "Tempo from \"" + c.getName() + "\": the beat lines on its hits, " + String (r.lines) + " lines, "
+                             + (an->beats.steady ? String (60.0 / (an->beats.periodSec / an->speed), 1) + " BPM steady" : String (r.minBpm, 1) + " - " + String (r.maxBpm, 1) + " BPM")
+                             + (r.note.isNotEmpty() ? " (" + r.note + ")" : String()) + " - Ctrl+G for the settings, Cmd+Z undoes it");
+                ignoreUnused (ts, at);
                 arrange.repaint();
                 return;
             }

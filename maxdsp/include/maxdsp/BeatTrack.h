@@ -47,7 +47,10 @@ namespace maxdsp::beat
     // the beats of a whole recording (user 2026-11-19 01:24: the DP alone wobbled +-20 ms around a steady loop and put
     // one beat 44 ms before its hit). The DP gives the beats' shape; when one steady tempo explains them (no beat
     // more than 8 % of a beat off the straight line through them) the lines become that straight grid, its tempo
-    // from the sharpest fold; then every line goes onto its hit within +-35 ms.
+    // from the sharpest fold; then every line goes onto its hit within +-40 ms.
+    // a hit for placing lines: the fine envelope over this percentile of its frames
+    constexpr double hitPercentile = 0.85;
+
     struct Beats
     {
         std::vector<double> beats;       // seconds, from the start of the audio

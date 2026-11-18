@@ -2292,3 +2292,11 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   of the found tempo, else whole bars from the start at the tempo that lands on the downbeat, else a pickup bar of the
   beats that fit (n/den, then the signature again), else (under half a beat from the start) the first line at 0 with
   a note in the status line; the tempo clamp = the engine's 20 - 300.
+- 2026-11-19 02:37 user: an audio clip dropped on the global tempo lane should do the same (beats); a little more
+  sensitive - at the loop's end a very small difference was left. Measured on loop_test: all 88 beats already on hits
+  (the last 10: shifts -20.6 .. +22.3 ms); what was left: the clip's end (50.286 s) - the loop's repeat starts there
+  but no line was there (the last beat 49.784, the next on the straight grid 50.356). 0.1.71: the clip's end becomes a
+  last line when it is 0.75 - 1.25 beats after the last beat; hits: the 85th percentile (was 90th) within +-40 ms /
+  14 % of a beat (was 35 ms / 12 %) - on loop_test the same 88 beats (0 differ by > 1 ms). The tempo lane drop: Grid to
+  Audio at once (beats, Follow 100 %, the first hit), one undo, the status line says what it set (was: one tempo from
+  the file's analysis).

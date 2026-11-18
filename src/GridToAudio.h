@@ -40,6 +40,7 @@ namespace GridToAudio
         double speed = 1;
         std::vector<double> hits;                   // the timeline seconds from the clip's start
         int lowDown = 0;                            // the beat-of-bar with the most low end
+        bool endLine = false;                       // the last beat is the clip's end (a loop)
 
         double toTimeline (double audioSec) const { return audioSec / speed; }
     };
@@ -93,9 +94,16 @@ namespace GridToAudio
         if (a->beats.beats.size() < 4) { a->error = "not enough beats found in " + c.getName(); return a; }
         a->lowDown = maxdsp::beat::lowEndDownbeat (x.data(), x.size(), rate, a->beats.beats, a->beatsPerBar);
         a->fine = maxdsp::beat::fineEnvelope (x.data(), x.size(), rate);
-        a->strong = maxdsp::beat::percentile (a->fine, 0.9);
+        a->strong = maxdsp::beat::percentile (a->fine, maxdsp::beat::hitPercentile);
         // the beats are in the audio's seconds: on the timeline / speed
         for (auto* v : { &a->beats.beats, &a->beats.backbone }) for (auto& t : *v) t = a->toTimeline (t);
+        // the clip's end where the next beat is due (a loop cut on its bar - user 2026-11-19 02:37: "at the loop's end a
+        // small difference was left"): a last line there, so the repeat starts on a line
+        {
+            auto& B = a->beats.beats; auto& K = a->beats.backbone;
+            const double P = a->beats.periodSec / a->speed, gap = a->clipLen - B.back();
+            if (P > 0 && gap > 0.75 * P && gap < 1.25 * P) { B.push_back (a->clipLen); K.push_back (a->clipLen); a->endLine = true; }
+        }
         // the hits for the picture: peaks of the fine envelope over the strong level; of two within 40 ms the stronger
         const auto& v = a->fine.v;
         std::vector<float> hv;
@@ -154,7 +162,7 @@ namespace GridToAudio
             L.stepBeats = 1.0 / parts;
             // the hits are in the audio's time: split there, then back to the timeline
             std::vector<double> au; for (auto t : beats) au.push_back (t * a.speed);
-            auto sub = maxdsp::beat::subdivide (a.fine, au, parts, 0.035, a.strong);
+            auto sub = maxdsp::beat::subdivide (a.fine, au, parts, 0.040, a.strong);
             for (size_t i = 0; i < sub.size(); ++i)
             {
                 double t = a.toTimeline (sub[i]);

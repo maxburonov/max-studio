@@ -284,8 +284,10 @@ namespace maxdsp::beat
             r.periodSec = P;
         }
         else { r.backbone = dp; r.periodSec = per; }
-        const float thr = percentile (fine, 0.9);
-        const double w = std::min (0.035, 0.12 * r.periodSec);
+        // a hit: over the 85th percentile of the envelope, within +-40 ms (or 14 % of a beat) of its line
+        // (user 2026-11-19 02:37 "sezgirligini ozgina oshir": was the 90th percentile and +-35 ms / 12 %)
+        const float thr = percentile (fine, hitPercentile);
+        const double w = std::min (0.040, 0.14 * r.periodSec);
         // the DP can start a beat or two late (its first beats have no history; the user's loop: the first DP beat
         // at 0.604 s, the playing from 0.016 s): go back a beat at a time while a hit is there
         if (! r.backbone.empty())
