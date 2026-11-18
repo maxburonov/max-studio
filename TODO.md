@@ -884,3 +884,6 @@
       commercial or our engine first, SoundTouch LGPL out / dynamic, all of THIRD_PARTY.md re-checked; (b) the rack's and
       mics' reference names renamed (TODO 305); (c) Max AI with each buyer's own API key only; (d) Developer ID
       signing + notarisation, installer, licence keys / activation, updates; (e) crash reports + stability pass
+- [ ] 346 (user 2026-11-19 02:11): Max Studio for Windows - after the Mac version is stable; Max Engine portable from the
+      start; Windows CI build (GitHub Actions); VST3 only (no AU), ASIO (its SDK licence first), WASAPI; Max AI on
+      Windows (claude CLI path); a Windows PC to test on; installer + code signing

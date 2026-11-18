@@ -2270,3 +2270,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   SoundTouch is LGPL (closed sale: dynamic linking or our own stretch - engine part 8); the rack's reference names
   (TODO 305); Max AI: buyers' own key; Apple Developer ID signing + notarisation, an installer, licence keys, updates;
   crash reports). Not a lawyer - official terms to be read before selling. TODO 345.
+- 2026-11-19 02:11 user: Windows too? (many want it). Measured the Mac-only parts: 19 files touch Mac things
+  (JUCE_MAC / __APPLE__ / AU / workgroup / /Volumes paths), most a few lines; MacKeys.mm (Objective-C++), Max Bridge
+  (the Rosetta x86 helper: not needed on Windows). Proposed: yes, after the Mac version is stable; our engine written
+  portable from day one; Windows builds on a GitHub Actions Windows runner; ASIO's SDK licence checked first. TODO 346.
