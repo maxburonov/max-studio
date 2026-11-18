@@ -2108,3 +2108,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   steps as a timeline with before -> after values, "What changed" per track (fader before / after, the new plug-in slot
   glowing), "Try next" and selection-aware suggestions, Keep (Enter) / Undo all (Cmd+Z), key hints in the input, and a
   "Max AI" button in the top bar next to Quick FX (lit while open, its spark spins while AI works). Waiting for OK.
+- 2026-11-18 10:26 user: a better sign than the star for Max AI -> design/max_ai_icons.png: A Smart Knob, B Wave M, C Talk Meter, D Orbit (ours, drawn in SVG; animated part each). Waiting for the choice.
