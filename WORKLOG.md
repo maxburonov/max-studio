@@ -2216,3 +2216,15 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   "Max Studio 0.1.66.zip" (52 MB) on T9. Self-test 114 PASS, 1 FAIL: "analyzer: 1 kHz tone at 1002.7 Hz, -7.5 dB" (the
   Word Stretch test that failed since 0.1.16 passed this time). The analyzer code was not changed in these versions; its
   test feeds the shared HQSpectrum while the app's own analyzer may feed it too - to look at (TODO 338).
+- 2026-11-19 01:15 - 01:18 user: the Grid to Audio window is not like the mockup; its tempo finding is wrong (45 - 202
+  BPM on a real recording); test file loop_test.mp3 (105 BPM): put a click on what the algorithm finds, send it.
+  New: maxdsp/BeatTrack (ours, after Ellis 2007 "Beat Tracking by Dynamic Programming"): spectral-flux onset envelope
+  (2048 / hop 512, bins to 8 kHz, the low end up to 200 Hz x4, the frame's time = its window's middle), the period from
+  the autocorrelation with a log-Gaussian pull to the expected tempo (120 when none), DP beats (tightness 1500).
+  Measured on loop_test (mono 44.1 kHz): period 105.77 BPM, the tracked beats' straight fit 104.89 - 104.93 BPM (105
+  asked); the low-band (< 150 Hz) onsets: median 10.2 ms from the nearest beat; the bar's first beat = the one with the
+  most kicks (18 of 33). Per-bar tempo still wobbles 103.4 - 106.6 (beats +-20-30 ms off a straight line) - for a fixed
+  loop too much. Before the low-end weighting and the window-middle time the beats sat on the offbeats (0.22 s after
+  the kicks). Sent loop_test_clicks.mp3 (the clicks on the found beats, high click = bar start). Next: a steady check
+  (one tempo when a straight line explains the beats), smoothing by Follow, then into Grid to Audio + the window as
+  the mockup (preview of the lines on the clip).
