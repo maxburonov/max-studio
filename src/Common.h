@@ -625,7 +625,8 @@ public:
             {
                 g.setColour (P().bg0.darker (0.2f));
                 g.fillRoundedRectangle ((float) x, cy - 2.0f, (float) w, 4.0f, 2.0f);
-                g.setColour (UI::vivid (Colour (0xff00c853)));  // the level in green (review DS3: vivid, not the dull 4f9f60)
+                // the level in green (review DS3: vivid, not the dull 4f9f60); a slider may ask for its own ("trackColour")
+                g.setColour (UI::trackColourOf (s, UI::vivid (Colour (0xff00c853))));
                 g.fillRoundedRectangle ((float) x, cy - 2.0f, pos - (float) x, 4.0f, 2.0f);
             }
             auto d = s.getProperties().contains ("level") ? jlimit (12.0f, 19.0f, (float) h) : jlimit (10.0f, 16.0f, (float) h - 2.0f);

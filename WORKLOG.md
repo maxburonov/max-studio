@@ -2274,3 +2274,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   (JUCE_MAC / __APPLE__ / AU / workgroup / /Volumes paths), most a few lines; MacKeys.mm (Objective-C++), Max Bridge
   (the Rosetta x86 helper: not needed on Windows). Proposed: yes, after the Mac version is stable; our engine written
   portable from day one; Windows builds on a GitHub Actions Windows runner; ASIO's SDK licence checked first. TODO 346.
+- 2026-11-19 02:14 user (screenshot of 0.1.67 working on loop_test: 87 beats, 22 bars, 104.9 BPM steady, every beat
+  on its hit): which settings for this loop? Seen in the screenshot: "zoom: 21.9795 ..." and "moved 10.7231 ms" -
+  JUCE's String (x, 0) means full precision, not 0 places -> roundToInt; the Follow slider was green (the house
+  horizontal slider ignores trackColourId) -> the look takes a "trackColour" property there too (only sliders without
+  "level" use that branch; the track header's volume has "level" and stays). 0.1.68.

@@ -324,7 +324,7 @@ namespace GridToAudio
         {
             if (a == nullptr || a->beats.periodSec <= 0) return {};
             const double bars = viewLen / (a->beats.periodSec / a->speed * a->beatsPerBar);
-            return "zoom: " + (bars >= 1.5 ? String (bars, 0) + " bars" : String (bars * a->beatsPerBar, 1) + " beats");
+            return "zoom: " + (bars >= 1.5 ? String (roundToInt (bars)) + " bars" : String (roundToInt (bars * a->beatsPerBar)) + " beats");
         }
 
         void paint (Graphics& g) override
@@ -382,7 +382,7 @@ namespace GridToAudio
                 g.setColour (Colour (0xffa855f7)); g.drawRoundedRectangle (box.reduced (0.5f), 6.0f, 1.0f);
                 const double ms = (L->t[(size_t) n] - L->found[(size_t) n]) * 1000.0;
                 g.setColour (Colour (0xffe9d5ff)); g.setFont (FontOptions (11.0f));
-                g.drawText ("moved by hand " + String (ms >= 0 ? "+" : "") + String (ms, 0) + " ms", box.reduced (8, 4).removeFromTop (16).toNearestInt(), Justification::centredLeft);
+                g.drawText ("moved by hand " + String (ms >= 0 ? "+" : "") + String (roundToInt (ms)) + " ms", box.reduced (8, 4).removeFromTop (16).toNearestInt(), Justification::centredLeft);
                 g.setColour (Colour (0xffbfa3e0));
                 g.drawText ("double-click: back", box.reduced (8, 4).removeFromBottom (16).toNearestInt(), Justification::centredLeft);
             }
@@ -543,6 +543,7 @@ namespace GridToAudio
             follow.setSliderStyle (Slider::LinearHorizontal); follow.setTextBoxStyle (Slider::NoTextBox, true, 0, 0);
             follow.setColour (Slider::trackColourId, P().accent); follow.setColour (Slider::backgroundColourId, P().bg4);
             follow.setColour (Slider::thumbColourId, Colour (0xfff2f2f2));
+            follow.getProperties().set ("trackColour", (int64) P().accent.getARGB());      // the house slider is green by default
             follow.onValueChange = [this] { o.follow = follow.getValue() / 100.0; repaint(); startTimer (120); };
             addAndMakeVisible (follow);
             for (auto* b : { &applyB, &cancelB }) addAndMakeVisible (b);
@@ -631,7 +632,7 @@ namespace GridToAudio
             s << (b.steady ? " - steady (one tempo)" : " - the tempo moves " + String (lo, 1) + " - " + String (hi, 1) + " BPM");
             const int nb = (int) b.beats.size();
             s << "; " << (b.snapped >= nb ? String ("every beat on its hit") : String (b.snapped) + " of " + String (nb) + " beats on a hit")
-              << " (moved " << String (b.medianShiftMs, 0) << " ms median)";
+              << " (moved " << String (roundToInt (b.medianShiftMs)) << " ms median)";
             return s;
         }
         void relay (bool first)
