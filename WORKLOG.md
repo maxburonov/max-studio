@@ -2256,3 +2256,6 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   (Tracktion Engine GPL3 / commercial; JUCE AGPLv3 / commercial - closed sale / sharing needs their commercial
   licences or the code open under those terms; replacing the engine still leaves JUCE). Proposed: replace it part by
   part, measured, rather than from zero; asked the goal (ownership / licence or quality) before a plan. TODO 341.
+- 2026-11-19 02:01 user: no screenshot needed, put the files on T9, he builds himself. T9: base eaa2332 checked
+  (TODO / WORKLOG on T9 = 74bc9d7's, untouched by the user; the rest = base or missing), 11 files written, md5 OK.
+  Last synced: ff21f34 (0.1.67). Engine goal (TODO 341): quality - faster, steadier, better sound.

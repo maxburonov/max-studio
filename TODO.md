@@ -875,5 +875,5 @@
       steady fold tempo + snap to hits (v3 prototype sent, waiting for the user's ear); then into the app; window
       exactly as design/grid_to_audio.png (Lines on group, First downbeat, blue Follow, Found, Fix by hand, preview)
 - [ ] 340 (user 2026-11-19 01:31): Grid to Audio window - lines moved by hand + zoom: 0.1.67 coded; to try on the Mac
-- [ ] 341 (user 2026-11-19 01:42): our own engine instead of Tracktion - waiting: the goal (licence / ownership, or
+- [ ] 341 (user 2026-11-19 01:42 / 02:01 goal = QUALITY): our own engine parts instead of Tracktion's - next: measure (audioperf, render, plug-in load) and replace the weakest part first; (was: the goal (licence / ownership, or
       quality); then a part-by-part plan (dependency list, measurements). Licence check also in TODO 305.
