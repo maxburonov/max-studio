@@ -870,3 +870,4 @@
 - [x] 335 (user 2026-11-19 00:29): mixer plug-in slots: Cmd-drag copy, Shift-click bypass, Option-click delete - 0.1.64
 - [x] 336 (user 2026-11-19 00:37): copy / paste plug-ins and routing (separately and together) in the Action List - 0.1.65
 - [ ] 337 (user 2026-11-19 00:39 / 00:51): Grid to Audio - 0.1.66 coded (Ctrl+G, Ctrl+Shift+G); to try on the Mac; next: aksak grouping, Groove from Audio
+- [ ] 338: self-test 'analyzer: 1 kHz tone' failed once in the 0.1.66 build (1002.7 Hz, -7.5 dB) - shared HQSpectrum? check

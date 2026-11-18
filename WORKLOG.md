@@ -2212,3 +2212,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   fix by hand: Grid Line to Playhead (Ctrl+Shift+G) - the nearest line onto the playhead, the lines before / after stay
   (instead of the mockup's Alt+click). Loop checked in a Python model (numbers in the header); the C++ only
   syntax-checked - to try on the Mac. Grouping for aksak metres and Groove from Audio: not yet.
+- 2026-11-19 01:06 user "yig'ib t9 ga joyla" -> 0.1.60 - 0.1.66 built on the Mac: Max Studio.app in /Applications,
+  "Max Studio 0.1.66.zip" (52 MB) on T9. Self-test 114 PASS, 1 FAIL: "analyzer: 1 kHz tone at 1002.7 Hz, -7.5 dB" (the
+  Word Stretch test that failed since 0.1.16 passed this time). The analyzer code was not changed in these versions; its
+  test feeds the shared HQSpectrum while the app's own analyzer may feed it too - to look at (TODO 338).
