@@ -2259,3 +2259,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-19 02:01 user: no screenshot needed, put the files on T9, he builds himself. T9: base eaa2332 checked
   (TODO / WORKLOG on T9 = 74bc9d7's, untouched by the user; the rest = base or missing), 11 files written, md5 OK.
   Last synced: ff21f34 (0.1.67). Engine goal (TODO 341): quality - faster, steadier, better sound.
+- 2026-11-19 02:04 user: "Bir oy ketsa ham sekinlik bilan o'zimizni dvijokka o'tishimiz shart". Measured what we use of
+  Tracktion (134 te:: names, ~3000 uses; Main.cpp 1033 ...) and the CPU baseline (Logs/audioperf*.txt); wrote
+  docs/engine/PLAN.md: 11 parts, each behind a switch, A/B + null against Tracktion's renders + the CPU test; order:
+  yardstick, time / tempo, playback graph, files, automation / MIDI, render, plug-in hosting, recording, stretch,
+  model + old projects, UI moved, Tracktion out.
