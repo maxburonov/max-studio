@@ -286,6 +286,18 @@ namespace maxdsp::beat
         else { r.backbone = dp; r.periodSec = per; }
         const float thr = percentile (fine, 0.9);
         const double w = std::min (0.035, 0.12 * r.periodSec);
+        // the DP can start a beat or two late (its first beats have no history; the user's loop: the first DP beat
+        // at 0.604 s, the playing from 0.016 s): go back a beat at a time while a hit is there
+        if (! r.backbone.empty())
+        {
+            const double P = r.steady ? r.periodSec : (r.backbone.size() > 1 ? r.backbone[1] - r.backbone[0] : r.periodSec);
+            for (int guard = 0; guard < 64; ++guard)
+            {
+                const double t = r.backbone.front() - P;
+                if (t < -w || strongestOnset (fine, t - w, t + w, thr) < 0) break;
+                r.backbone.insert (r.backbone.begin(), std::max (0.0, t));
+            }
+        }
         r.beats = snap (fine, r.backbone, w, thr, &r.snapped);
         std::vector<double> sh;
         for (size_t i = 0; i < r.beats.size(); ++i) if (r.beats[i] != r.backbone[i]) sh.push_back (std::abs (r.beats[i] - r.backbone[i]) * 1000.0);

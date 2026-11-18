@@ -11918,7 +11918,8 @@ public:
             const auto r = GridToAudio::apply (project.getEdit(), *w, *an, L);
             setStatus (r.error.isNotEmpty() ? "Grid to Audio: " + r.error
                        : "Grid to Audio: " + String (r.lines) + " lines on " + w->getName() + ", "
-                         + String (r.minBpm, 1) + " - " + String (r.maxBpm, 1) + " BPM - Ctrl+Shift+G moves a line onto the playhead");
+                         + String (r.minBpm, 1) + " - " + String (r.maxBpm, 1) + " BPM" + (r.note.isNotEmpty() ? " (" + r.note + ")" : String())
+                         + " - Ctrl+Shift+G moves a line onto the playhead");
             arrange.repaint();
         };
         DialogWindow::LaunchOptions lo;

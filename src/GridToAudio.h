@@ -188,7 +188,7 @@ namespace GridToAudio
     // a tempo point at this beat (the one there, or a new one) gets this bpm
     inline void tempoAt (te::TempoSequence& ts, double beat, double bpm)
     {
-        bpm = jlimit (20.0, 400.0, bpm);
+        bpm = jlimit (te::TempoSetting::minBPM, te::TempoSetting::maxBPM, bpm);     // the engine's own limits (20 - 300)
         for (int i = 0; i < ts.getNumTempos(); ++i)
             if (auto* t = ts.getTempo (i); t != nullptr && std::abs (t->getStartBeat().inBeats() - beat) < 1.0e-6) { TempoEdit::rawBpm (*t, bpm); return; }
         ts.insertTempo (te::BeatPosition::fromBeats (beat), bpm, 0.0f);
@@ -211,25 +211,70 @@ namespace GridToAudio
         return b0;
     }
 
-    struct Result { String error; int lines = 0; double minBpm = 0, maxBpm = 0; };
+    struct Result { String error, note; int lines = 0; double minBpm = 0, maxBpm = 0; };
 
-    // writes the lines (the timeline seconds from the clip's start); the caller begins the undo step
+    // writes the lines (the timeline seconds from the clip's start); the caller begins the undo step.
+    // Before the first downbeat (user 2026-11-19 02:24: Apply set the tempo to 300 - the old rule squeezed a whole bar
+    // into the 0.6 s before a loop's first line):
+    //  - when the bar before keeps a sane tempo (2/3 .. 3/2 of the found one), it simply reaches the downbeat in time
+    //    (the bars before it keep their tempo);
+    //  - else, a downbeat a bar or more from the start: whole bars from the start at the tempo that lands on it;
+    //  - else (less than half a bar): a short pickup bar (n/den) of the beats that fit, then the signature again;
+    //  - a downbeat right at the start (under half a beat): the grid starts there (the first line at 0).
     inline Result apply (te::Edit& e, te::WaveAudioClip& c, const Analysis& a, const Layout& L)
     {
         Result r;
         if (L.t.size() < 2) { r.error = "too few lines"; return r; }
         auto& ts = e.tempoSequence;
         std::vector<double> lines; for (auto t : L.t) lines.push_back (a.clipStart + t);
-        const double step = L.stepBeats, bpb = beatsPerBar (e);
-        const double b0 = firstBarBeat (e, lines.front());
+        const double step = L.stepBeats;
+        const int bpb = beatsPerBar (e);
+        auto* sig0 = ts.getTimeSig (0);
+        const int den = sig0 != nullptr ? sig0->denominator.get() : 4;
+        // the found beat (seconds per time-signature beat), from the lines' median spacing
+        std::vector<double> gaps; for (size_t i = 0; i + 1 < lines.size(); ++i) gaps.push_back ((lines[i + 1] - lines[i]) / step);
+        std::nth_element (gaps.begin(), gaps.begin() + (long) (gaps.size() / 2), gaps.end());
+        const double beatSec = gaps[gaps.size() / 2], foundBpm = bpmFor (e, beatSec);
+        const double t0 = lines.front();
+        auto sane = [foundBpm] (double bpm) { return bpm > foundBpm / 1.5 && bpm < foundBpm * 1.5; };
+
+        // where the first downbeat goes, and what comes before it
+        double b0 = firstBarBeat (e, t0), prevBeat = jmax (0.0, b0 - bpb);
+        int pickup = 0;                 // beats in a short first bar (0 = none)
+        bool fromZero = false;          // the tempo before the downbeat set from the start
+        {
+            const double prevTime = ts.toTime (te::BeatPosition::fromBeats (prevBeat)).inSeconds();
+            const bool barBeforeOk = b0 > prevBeat && t0 > prevTime + 0.01 && sane (bpmFor (e, (t0 - prevTime) / (b0 - prevBeat)));
+            if (! barBeforeOk)
+            {
+                fromZero = true;
+                const double bars = std::floor (t0 / (beatSec * bpb) + 0.5);
+                if (bars >= 1) { b0 = bars * bpb; prevBeat = 0; }
+                else
+                {
+                    const int n = (int) std::floor (t0 / beatSec + 0.5);
+                    if (n >= 1 && ts.getNumTimeSigs() == 1) { pickup = n; b0 = n; prevBeat = 0; }
+                    else if (n >= 1) { b0 = bpb; prevBeat = 0; r.note = "the bar before the downbeat is short (the project has other time signatures)"; }
+                    else
+                    {
+                        b0 = 0; prevBeat = 0;
+                        lines.front() = 0.0;        // the first line at the project start
+                        r.note = "the first line is at the project start (the hit is " + String (roundToInt (t0 * 1000.0)) + " ms after it)";
+                    }
+                }
+            }
+        }
         c.setAutoTempo (false);                       // the audio stays as it was played: the grid moves, not the clip
         TempoEdit::change (e, [&]
         {
             const double endBeat = b0 + step * (double) (lines.size() - 1);
-            // the bar before the first downbeat reaches it on time (the bars before that keep their tempo)
-            const double prevBeat = jmax (0.0, b0 - bpb);
-            const double prevTime = ts.toTime (te::BeatPosition::fromBeats (prevBeat)).inSeconds();
+            const double prevTime = fromZero ? 0.0 : ts.toTime (te::BeatPosition::fromBeats (prevBeat)).inSeconds();
             ts.removeTemposBetween ({ te::TimePosition::fromSeconds (prevTime + 1.0e-4), te::TimePosition::fromSeconds (1.0e7) }, false);
+            if (pickup > 0)
+            {
+                ts.getTimeSig (0)->setStringTimeSig (String (pickup) + "/" + String (den));
+                if (auto ns = ts.insertTimeSig (te::BeatPosition::fromBeats ((double) pickup))) ns->setStringTimeSig (String (bpb) + "/" + String (den));
+            }
             if (b0 > prevBeat && lines.front() > prevTime + 0.01) tempoAt (ts, prevBeat, bpmFor (e, (lines.front() - prevTime) / (b0 - prevBeat)));
             for (size_t i = 0; i + 1 < lines.size(); ++i)
                 tempoAt (ts, b0 + step * (double) i, bpmFor (e, (lines[i + 1] - lines[i]) / step));

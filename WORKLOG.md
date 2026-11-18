@@ -2284,3 +2284,11 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   head) drawn at 30 Hz from the project's transport, the view pages on while playing, a click in the ruler plays from
   there; the clip drawn as the arrange draws it (ClipLook body + ink in the track colour, drawWaveSmooth from the peak
   files, both channels, the clip gain); hits a thin row under the clip; beat lines lighter than bar lines.
+- 2026-11-19 02:24 user: the lines are right, but Apply sends the tempo to 300 and it does not come down. Why: the clip
+  starts at the project start, its first found line at 0.607 s; the old rule put that line on bar 2 and squeezed the
+  whole bar before it into 0.607 s (4 beats -> 395 BPM, the engine's limit 300). Also the DP started a beat late: the
+  loop's playing starts at 0.0145 s (v3 had 88 beats, the app 87). 0.1.70: placeBeats goes back a beat at a time while
+  a hit is there (the loop: 88 beats from 0.0145 s, = v3 to 0.0 ms); apply: the bar before is kept only at 2/3 .. 3/2
+  of the found tempo, else whole bars from the start at the tempo that lands on the downbeat, else a pickup bar of the
+  beats that fit (n/den, then the signature again), else (under half a beat from the start) the first line at 0 with
+  a note in the status line; the tempo clamp = the engine's 20 - 300.
