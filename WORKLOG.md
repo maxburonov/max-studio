@@ -2132,3 +2132,13 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   preset (a factory program by name). Looking first: after a plan with inspect steps Max AI sends what it read back to
   the brain with the request (up to 3 rounds, all one Undo transaction). Note: third-party plug-ins' knob changes may not
   come back with Undo (their state is the plug-in's own) - to check on the Mac. Syntax check OK.
+- 2026-11-18 19:23 user "bilimli qilib tayyorlab ber" + 19:25 "mixing engineer, arranger bo'lib ham yordam bersin" ->
+  0.1.59: Max AI knowledge (src/MaxAIKnowledge.h, sent with every request; no training): how to work (fewest changes,
+  taste choices said in one sentence, inspect before set, sidechain practice, folder = bus, what is not possible yet),
+  level starting points, the lead vocal chain in order, BGV (high-pass, ducking under the lead by sidechain), drums /
+  bass / music, master targets, every Max plug-in's job, the user's Uzbek / Russian words (ovoz, naqarot, papka,
+  xalaqit bermasin ...), and the arranger's side (forms, what each part needs, common progressions, tempos). The
+  user's own rules: Settings > Max AI > My notes ("Max AI notes.md", read with every request). New steps from the
+  existing AI tools, inside the plan's one Undo: measure (each audio track's real loudness -> back to the brain like
+  inspect), balance (first mix), key, songForm, beat, chords, bass, melody. Syntax check OK. The starting-point numbers
+  are common practice, not measurements.

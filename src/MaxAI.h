@@ -12,6 +12,8 @@
 //     limits; ANTHROPIC_API_KEY is taken out of its environment so it never bills an API key by accident)
 //   - Claude with the user's own API key (billed to that key)
 //   - Simple: offline, a handful of plain commands understood without any model ("vox -3 db", "mute drums", "tempo 120")
+#include "MaxAIKnowledge.h"
+
 namespace MaxAI
 {
     namespace C = AiLook::C;
@@ -129,6 +131,14 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"inspect","track":T,"plugin":"<a plug-in on T>"}   read its parameters (name, value, range) and presets
  {"do":"set","track":T,"plugin":P,"param":"<a parameter name as inspect showed it>","value":"-6 dB"}   in the parameter's own units or words ("On", "Soft") as inspect shows them; or "norm": 0..1
  {"do":"preset","track":T,"plugin":P,"name":"<a preset name as inspect showed it>"}
+ {"do":"measure"}   how loud each audio track really is (the loud part of its clip) - comes back like inspect
+ {"do":"balance"}   a first mix balance: every audio track's fader from its measured loudness and what it is (+ pans)
+ {"do":"key","key":"Am"}   the project key (chords, bass and melody follow it)
+ {"do":"songForm","form":"<a name from SONG_FORMS>"}   song parts (Intro, Verse, Chorus ...) on the arranger track
+ {"do":"beat","style":"<a name from BEAT_STYLES>"}   a drum beat into the Step Rack (the old pattern is kept)
+ {"do":"chords","track":T}   a chord progression in the key on the chord track (and as MIDI on T if it is an instrument track)
+ {"do":"bass","track":T,"style":"808"|"8ths"|"rootFifth"}   a bass line on an instrument track, following the chords
+ {"do":"melody","track":T}   a melody idea on an instrument track, following the chords
 
 Looking first: to change a plug-in's settings or preset you need its parameters. Put an "inspect" step in the plan
 (after "addPlugin" when the plug-in is new); Max Studio runs the plan, then sends you what it read ("LOOKED AT") with the
@@ -141,7 +151,7 @@ Rules:
 - Keep plans small and exact: the fewest steps that do what was asked. Do not change anything not asked for.
 - A question about the project (no change wanted): answer in "say", "steps": [].
 - Numbers the user gives are kept exactly. Bars count from 1.
-- "say" is plain text, short, friendly, no markdown.)MAXAI");
+- "say" is plain text, short, friendly, no markdown.)MAXAI") + knowledge() + userNotes();
     }
 
     inline var parsePlan (const String& text)
@@ -670,7 +680,7 @@ Rules:
                 if (k == "solo") return "S";   if (k == "plugin") return "FX"; if (k == "track") return "+";  if (k == "tempo") return "BPM";
                 if (k == "marker") return String (CharPointer_UTF8 ("\xe2\x96\xbc")); if (k == "transport") return String (CharPointer_UTF8 ("\xe2\x96\xb6"));
                 if (k == "colour") return String (CharPointer_UTF8 ("\xe2\x97\x8f"));
-                if (k == "look") return String (CharPointer_UTF8 ("\xe2\x97\x89")); if (k == "param") return String (CharPointer_UTF8 ("\xe2\x97\x94"));
+                if (k == "look") return String (CharPointer_UTF8 ("\xe2\x97\x89")); if (k == "music") return String (CharPointer_UTF8 ("\xe2\x99\xaa")); if (k == "param") return String (CharPointer_UTF8 ("\xe2\x97\x94"));
                 return String (CharPointer_UTF8 ("\xe2\x8c\x98"));
             }
         };
@@ -874,6 +884,10 @@ Rules:
             else if (k == "play" || k == "stop" || k == "goto") { d.kind = "transport"; d.label = k == "play" ? "Play" : k == "stop" ? "Stop" : "Go to bar"; }
             else if (k == "select") { d.kind = "track"; d.label = "Select"; }
             else if (k == "sidechain") { d.kind = "plugin"; d.label = "Sidechain"; }
+            else if (k == "measure") { d.kind = "look"; d.label = "Measure"; }
+            else if (k == "balance") { d.kind = "fader"; d.label = "Mix balance"; }
+            else if (k == "key" || k == "songForm" || k == "beat" || k == "chords" || k == "bass" || k == "melody")
+            { d.kind = "music"; d.label = k == "key" ? "Key" : k == "songForm" ? "Song form" : k == "beat" ? "Drum beat" : k == "chords" ? "Chords" : k == "bass" ? "Bass line" : "Melody"; }
             else if (k == "inspect") { d.kind = "look"; d.label = "Look at"; d.to = s.getProperty ("plugin", var()).toString(); }
             else if (k == "set") { d.kind = "param"; d.label = s.getProperty ("param", var()).toString(); }
             else if (k == "preset") { d.kind = "plugin"; d.label = "Preset"; d.to = s.getProperty ("name", var()).toString(); }

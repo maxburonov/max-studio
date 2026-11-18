@@ -11150,6 +11150,8 @@ public:
         for (int id = Cmd::newProject; id < Cmd::lastCmd; ++id)
             if (! aiCommandBlocked (id)) { auto nm = commands.getNameOfCommand (id).upToFirstOccurrenceOf (String (CharPointer_UTF8 ("\xe2\x80\xa6")), false, false).trim(); if (nm.isNotEmpty()) cmds.add (nm); }
         o->setProperty ("COMMANDS", cmds.joinIntoString (" | "));
+        { StringArray b; for (auto& x : AI::Gen::styles()) b.add (x.name); o->setProperty ("BEAT_STYLES", b.joinIntoString (" | ")); }
+        { StringArray f; for (auto& x : AI::Song::forms()) f.add (x.name); o->setProperty ("SONG_FORMS", f.joinIntoString (" | ")); }
         return var (o.release());
     }
 
@@ -11187,6 +11189,62 @@ public:
             if (m == nullptr) return "no marker track";
             m->setName (st.getProperty ("name", var()).toString().isNotEmpty() ? st.getProperty ("name", var()).toString() : "Marker");
             done.from = "bar " + String (b); done.to = m->getName(); return {};
+        }
+        // the arranger's and the engineer's tools (they exist in the AI menu; here without their own undo step, so the
+        // whole plan stays one Undo)
+        if (d == "beat")
+        {
+            const auto want = st.getProperty ("style", var()).toString();
+            int idx = 0;
+            for (int i = 0; i < (int) AI::Gen::styles().size(); ++i) if (want.equalsIgnoreCase (AI::Gen::styles()[(size_t) i].name)) idx = i;
+            done.label = "Drum beat"; done.to = AI::Gen::drumBeat (project.getPatterns(), idx, aiRandom);
+            rack.refresh(); arrange.repaintClips(); return {};
+        }
+        if (d == "chords")
+        {
+            auto [a, b] = AI::Gen::targetBeats (e);
+            done.label = "Chords"; done.to = AI::Gen::chordProgression (e, a, b, aiRandom);
+            if (auto* t = aiTrack (st.getProperty ("track", var())))
+                if (auto at = dynamic_cast<te::AudioTrack*> (t); at != nullptr && TrackHelpers::findInstrument (at) != nullptr)
+                    done.to << " on " << at->getName() << " (" << AI::Gen::chordsToPart (*at, a, b, aiRandom) << " chords)";
+            if (! (arrange.showChords && GlobalLanes::isOpen())) arrange.setShowChords (true);
+            arrange.repaint(); return {};
+        }
+        if (d == "songForm")
+        {
+            const auto want = st.getProperty ("form", var()).toString();
+            int idx = 0;
+            for (int i = 0; i < (int) AI::Song::forms().size(); ++i) if (want.equalsIgnoreCase (AI::Song::forms()[(size_t) i].name)) idx = i;
+            done.label = "Song form"; done.to = AI::Song::applyForm (e, idx);
+            if (! (arrange.showArranger && GlobalLanes::isOpen())) arrange.setShowArranger (true);
+            arrange.repaint(); return {};
+        }
+        if (d == "balance") { done.label = "Mix balance"; done.to = AI::Mix::balance (e); repaint(); return {}; }
+        if (d == "key")
+        {
+            const auto k = st.getProperty ("key", var()).toString().trim();
+            if (k.isEmpty() || Chords::notesOf (k.substring (0, k.length() > 1 && (k[1] == '#' || k[1] == 'b') ? 2 : 1)).isEmpty()) return "a key like Am, C, F#m";
+            done.label = "Key"; done.from = e.state.getProperty ("maxKey").toString(); done.to = k;
+            e.state.setProperty ("maxKey", k, &e.getUndoManager()); top.repaint(); return {};
+        }
+        if (d == "measure")
+        {
+            // how loud each audio track really is: the loud part of its main clip (RMS dBFS, clip gain in), its fader
+            String info = "MEASURED (loud part of each audio track's main clip, RMS dBFS with the clip gain; then the fader):\n";
+            int n = 0;
+            for (auto t : te::getAudioTracks (e))
+                if (TrackHelpers::findInstrument (t) == nullptr)
+                    if (auto c = AI::mainClipOf (*t))
+                    {
+                        const float db = AI::Mix::loudnessDb (e.engine, c->getOriginalFile(), c->getPosition().getOffset().inSeconds() * c->getSpeedRatio(),
+                                                              c->getPosition().getLength().inSeconds() * c->getSpeedRatio()) + c->getGainDB();
+                        const float fader = t->getVolumePlugin() != nullptr ? t->getVolumePlugin()->getVolumeDb() : 0.0f;
+                        info << t->getName() << ": " << String (db, 1) << " dBFS RMS, fader " << String (fader, 1) << " dB -> about "
+                             << String (db + fader, 1) << " dBFS into the mix\n";
+                        ++n;
+                    }
+            if (n == 0) info << "(no audio clips to measure; instrument tracks are not measured)\n";
+            done.label = "Measure"; done.kind = "look"; done.info = info; done.to = String (n) + " tracks"; return {};
         }
         if (d == "addTrack")
         {
@@ -11299,6 +11357,20 @@ public:
             for (auto p : t->pluginList) if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && w.length() >= 3 && norm (p->getName()).contains (w)) { hit = p; break; }
             return hit;
         };
+        if (d == "bass" || d == "melody")
+        {
+            auto* at = dynamic_cast<te::AudioTrack*> (t);
+            if (at == nullptr || TrackHelpers::findInstrument (at) == nullptr) return name + " has no instrument (add one, e.g. Max Sampler / MS 4OSC Synth)";
+            auto [a, b] = AI::Gen::targetBeats (e);
+            if (d == "melody") { done.label = "Melody"; done.to = AI::Gen::melody (*at, a, b, aiRandom); }
+            else
+            {
+                const auto sty = st.getProperty ("style", var()).toString().toLowerCase();
+                const int idx = sty.contains ("808") ? 0 : sty.contains ("root") || sty.contains ("fifth") ? 2 : 1;
+                done.label = "Bass line"; done.to = AI::Gen::bassLine (*at, project.getPatterns(), a, b, idx, aiRandom);
+            }
+            arrange.repaint(); return {};
+        }
         if (d == "sidechain" || d == "inspect" || d == "set" || d == "preset")
         {
             auto* p = pluginOn();

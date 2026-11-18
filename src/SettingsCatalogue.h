@@ -484,6 +484,20 @@ namespace Prefs
             d.type = T::text; d.def = String();
             add (d);
         }
+        add (action ("ai.notes", "Max AI", "Knowledge", "My notes for Max AI",
+                     "Your own rules, in plain words (\"my BGV always 6 dB under the lead\", \"I like a dark plate on vocals\"): Max AI reads them with every request",
+                     "Open", []
+                     {
+                         auto f = File::getSpecialLocation (File::userApplicationDataDirectory)
+                                    #if JUCE_MAC
+                                      .getChildFile ("Application Support")
+                                    #endif
+                                      .getChildFile ("Max Studio").getChildFile ("Max AI notes.md");
+                         if (! f.existsAsFile())
+                             f.replaceWithText ("# My notes for Max AI\n\nWrite your habits here, one per line. Max AI reads them with every request.\n\n"
+                                                "- Backing vocals sit 6 dB under the lead.\n- On vocals I like a dark plate, 1.6 s.\n");
+                         f.startAsProcess();
+                     }));
         add (toggle ("fp.on", "MIDI & Controllers", "Control surfaces", "PreSonus FaderPort v2", "The built-in driver: motor fader, knob, every button", true));
 
         //============================================================================== the pages (2026-11-09: 12 pages in 4 groups)
