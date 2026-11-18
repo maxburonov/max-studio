@@ -868,3 +868,4 @@
 - [x] 333 (user 2026-11-19 00:21 / 00:24): overlapping clips layered by default, rows, Alt+W, explode, actions + toolbar state - 0.1.64 (row drag later)
 - [ ] 334 (user 2026-11-19 00:26): older projects open with plug-ins not loaded - 0.1.64 retries + logs the errors; read perf.log after the next open
 - [x] 335 (user 2026-11-19 00:29): mixer plug-in slots: Cmd-drag copy, Shift-click bypass, Option-click delete - 0.1.64
+- [x] 336 (user 2026-11-19 00:37): copy / paste plug-ins and routing (separately and together) in the Action List - 0.1.65

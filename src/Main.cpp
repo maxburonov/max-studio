@@ -12362,6 +12362,39 @@ public:
         toggle ("Overlapping Clips: Layer (on/off)", "Item", "clips.layer", "Overlapping clips: layered - they all play, in rows (W mutes one, Alt+W keeps only one)",
                 "Overlapping clips: a clip put over another cuts the part under it");
         add ("Explode Overlapping Clips to New Tracks", "Item", [this] { explodeClipRows(); });
+        // (user 2026-11-19 00:37) the track menu's copy / paste of plug-ins and routing, as actions too (selected track;
+        // paste goes onto every selected track)
+        auto onSel = [this] (const String& a) { return [this, a]
+        {
+            te::Track* t = project.selectedTrack.get();
+            if (t == nullptr) { setStatus ("Select a track first"); return; }
+            if (TrackHeader::trackAction) TrackHeader::trackAction (a, *t);
+        }; };
+        add ("Copy Plug-ins (FX Chain)", "Track", onSel ("copyFx"));
+        add ("Paste Plug-ins (Replace)", "Track", onSel ("pasteFxReplace"));
+        add ("Paste Plug-ins (Add After)", "Track", onSel ("pasteFxAdd"));
+        add ("Copy Routing (Output and Sends)", "Track", onSel ("copyRouting"));
+        add ("Paste Routing", "Track", onSel ("pasteRouting"));
+        add ("Copy Plug-ins and Routing", "Track", [this] { if (auto* t = project.selectedTrack.get()) { TrackHeader::trackAction ("copyFx", *t); TrackHeader::trackAction ("copyRouting", *t); setStatus ("Copied the plug-ins and the routing of " + t->getName()); } else setStatus ("Select a track first"); });
+        add ("Paste Plug-ins and Routing (Replace)", "Track", [this] { if (auto* t = project.selectedTrack.get()) { TrackHeader::trackAction ("pasteFxReplace", *t); TrackHeader::trackAction ("pasteRouting", *t); } else setStatus ("Select a track first"); });
+        add ("Re-colour Tracks by Type", "Track", [] { if (Prefs::ctx().recolour) Prefs::ctx().recolour(); });
+        add ("AI: Name the Selected Tracks", "Track", [this] { aiNameTracks (true, true); });
+        add ("Bypass All Plug-ins on the Selected Track (on/off)", "Track", [this]
+        {
+            if (auto* t = project.selectedTrack.get()) { TrackHelpers::toggleAllFx (t->pluginList, project.getEdit()); repaint(); }
+            else setStatus ("Select a track first");
+        });
+        // (2026-11-19, with the open fix) every plug-in of the project that is not loaded gets another try
+        add ("Reload Plug-ins That Did Not Load", "Track", [this]
+        {
+            int back = 0, still = 0;
+            for (auto* pl : te::getAllPlugins (project.getEdit(), true))
+                if (auto* ext = dynamic_cast<te::ExternalPlugin*> (pl); ext != nullptr && ext->isMissing() && ! ext->isInitialisingAsync())
+                { ext->forceFullReinitialise(); if (ext->isMissing()) ++still; else ++back; }
+            if (back > 0) project.getEdit().restartPlayback();
+            setStatus ("Reload: " + String (back) + " plug-in(s) loaded" + (still > 0 ? ", " + String (still) + " still not (see the slot's right-click)" : String()));
+            repaint();
+        });
         add (String (CharPointer_UTF8 ("Max AI: My Notes\xe2\x80\xa6")), "Max AI", [] { if (auto* d = Prefs::S().find ("ai.notes")) if (d->run) d->run(); });
         for (int b = 0; b < 3; ++b)
             extras.push_back ({ "Max AI: Think with " + MaxAI::brainName ((MaxAI::Brain) b), "Max AI", [this, b] { Prefs::S().set ("ai.brain", b); setStatus ("Max AI thinks with " + MaxAI::brainName ((MaxAI::Brain) b)); commands.commandStatusChanged(); },

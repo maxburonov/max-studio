@@ -2190,3 +2190,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   does); the result is logged ("OPEN second try: n loaded, still not: ...").
 - 2026-11-19 00:29 user: in the mixer Cmd-drag a plug-in to another track = copy, Shift-click = bypass, Option-click =
   delete -> done (Option-drop still copies too; Option-click no longer bypasses - that is Shift now). Syntax check OK.
+- 2026-11-19 00:37 user: Copy plug-ins and routing are not in the Actions ("alohida funksiyalar bo'lsa ham juda kerak") ->
+  0.1.65 actions: Copy Plug-ins (FX Chain), Paste Plug-ins (Replace), Paste Plug-ins (Add After), Copy Routing (Output and
+  Sends), Paste Routing, Copy Plug-ins and Routing, Paste Plug-ins and Routing (Replace) - the selected track, paste onto
+  every selected track, the same code as the track menu; also Re-colour Tracks by Type, AI: Name the Selected Tracks,
+  Bypass All Plug-ins on the Selected Track (on/off), Reload Plug-ins That Did Not Load. Syntax check OK.
