@@ -888,3 +888,5 @@
       start; Windows CI build (GitHub Actions); VST3 only (no AU), ASIO (its SDK licence first), WASAPI; Max AI on
       Windows (claude CLI path); a Windows PC to test on; installer + code signing
 - [ ] 347 (user 2026-11-19 02:16): Grid to Audio window - playhead + Play, the house waveform, polish: 0.1.69, to try
+- [ ] 348 (user 2026-11-19 02:47): 6/8 limping loops in Grid to Audio - 0.1.72 (compound signatures, limp kept); to try
+      on the Mac with the project in 6/8; later: aksak 7/8, 9/8 (2+2+2+3) groupings (TODO 337)

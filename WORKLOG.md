@@ -2300,3 +2300,19 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   14 % of a beat (was 35 ms / 12 %) - on loop_test the same 88 beats (0 differ by > 1 ms). The tempo lane drop: Grid to
   Audio at once (beats, Follow 100 %, the first hit), one undo, the status line says what it set (was: one tempo from
   the file's analysis).
+- 2026-11-19 02:47 user: find an Azerbaijani 6/8 limping loop. None on T9 (searched names); made one ourselves
+  (tests/audio/make_azer68.py: naghara dum / tek, def, bass; 6/8, 105 per dotted quarter, 16 bars, 18.309 s; each
+  dotted beat split 0.40 / 0.30 / 0.30; +-7 ms by hand, +-0.8 % sway; the hit times kept as the truth) and sent it with
+  clicks on the lines found. Found by testing on it and fixed (0.1.72):
+  - 6/8, 9/8, 12/8: the felt beat is a dotted quarter (3 eighths): "beats" lines = the eighths (each onto its hit),
+    "8ths" the same, "16ths" = 6 a beat, bars = every num / 3 beats; Found says "dotted beats ... (dotted quarter)";
+  - inner lines look up to 45 % of their piece away (was 30 %: a limping eighth ~40 ms off the even split), the nearer
+    hit preferred (strength x (1 - 0.5 (d / window)^2));
+  - a hit's time: measured on isolated kicks / hats / tone bursts, the flux peak is past the window's middle -> frame
+    offsets 0.84 N (fine) / 0.74 N (coarse), was 0.5 N: lines were 7.4 - 8.6 ms early (now +0.1 / +0.5 / -0.7 ms);
+  - a window of silence before the audio: a loop starting right on sample 0 lost its first hit;
+  - the hit level: at least 5 % of the 99.5th percentile (a sparse recording had a percentile of 0).
+  On the loop: 105.0 BPM steady, 95 of 96 hits within 5 ms of an eighth line (median 1.0 ms; an even split would be
+  26 ms median, 53 max); the downbeat by the low end = beat 1. loop_test: the same 88 beats, now +7.9 ms later than v3
+  (the offset fix). Catch2: + a line's time = the attack (median < 2 ms), + 6/8 0.40 / 0.30 / 0.30 eighths on the hats;
+  all 119 cases pass.

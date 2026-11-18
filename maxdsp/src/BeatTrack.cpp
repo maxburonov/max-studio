@@ -36,12 +36,15 @@ namespace maxdsp::beat
         }
     }
 
-    Envelope onsetEnvelope (const float* x, size_t n, double sr)
+    static Envelope onsetEnvelopeRaw (const float* x, size_t n, double sr)
     {
         Envelope e;
         const size_t N = sr > 60000 ? 4096 : 2048, hop = N / 4;
         e.fps = sr / (double) hop;
-        e.offset = 0.5 * (double) N / sr;
+        // the time of a frame's onset: measured on isolated kicks, hats and tone bursts (2026-11-19, scratchpad cal.cpp), the
+        // flux peaks when the attack is past the window's middle: 74 % in (2048) / 84 % (1024), not 50 % (with 50 % the lines
+        // came 7.4 - 8.6 ms early, the DP's beats ~11 ms early)
+        e.offset = 0.74 * (double) N / sr;
         if (n < N) return e;
         const size_t bins = std::min (N / 2, (size_t) (8000.0 / sr * (double) N));
         std::vector<float> win (N), prev (bins, 0.0f), mag (bins);
@@ -167,12 +170,15 @@ namespace maxdsp::beat
 
 namespace maxdsp::beat
 {
-    Envelope fineEnvelope (const float* x, size_t n, double sr, double maxHz)
+    static Envelope fineEnvelopeRaw (const float* x, size_t n, double sr, double maxHz)
     {
         Envelope e;
         const size_t N = sr > 60000 ? 2048 : 1024, hop = N / 8;
         e.fps = sr / (double) hop;
-        e.offset = 0.5 * (double) N / sr;
+        // the time of a frame's onset: measured on isolated kicks, hats and tone bursts (2026-11-19, scratchpad cal.cpp), the
+        // flux peaks when the attack is past the window's middle: 74 % in (2048) / 84 % (1024), not 50 % (with 50 % the lines
+        // came 7.4 - 8.6 ms early, the DP's beats ~11 ms early)
+        e.offset = 0.84 * (double) N / sr;
         if (n < N) return e;
         const size_t bins = std::max<size_t> (2, std::min (N / 2, (size_t) (maxHz / sr * (double) N) + 1));
         std::vector<float> win (N), prev (bins, 0.0f), mag (bins);
@@ -204,9 +210,12 @@ namespace maxdsp::beat
     {
         if (e.v.empty()) return 0;
         auto c = e.v;
-        const size_t k = std::min (c.size() - 1, (size_t) (std::clamp (q, 0.0, 1.0) * (double) (c.size() - 1)));
-        std::nth_element (c.begin(), c.begin() + (long) k, c.end());
-        return c[k];
+        auto at = [&c] (double p) { const size_t k = std::min (c.size() - 1, (size_t) (std::clamp (p, 0.0, 1.0) * (double) (c.size() - 1)));
+                                    std::nth_element (c.begin(), c.begin() + (long) k, c.end()); return c[k]; };
+        const float v = at (q);
+        // a sparse recording (hits with silence between): most frames are 0 and so would be the percentile - then a hit
+        // is anything over 5 % of the loud ones (the 99.5th percentile)
+        return std::max (v, 0.05f * at (0.995));
     }
 
     double foldPeriod (const Envelope& e, double approx, int group, double range, double* sharpOut)
@@ -259,6 +268,7 @@ namespace maxdsp::beat
         if (env.v.size() < 32) return r;
         const double P0 = beatPeriod (env, 60.0 / 200.0, 60.0 / 50.0, prefer);
         auto dp = track (env, P0, 1500.0);
+        for (auto& t : dp) t = std::max (0.0, t);
         if (dp.size() < 4) { r.beats = dp; r.backbone = dp; r.periodSec = P0; return r; }
         // the straight line through the DP beats (least squares on the beat number)
         const double m = (double) dp.size();
@@ -332,14 +342,48 @@ namespace maxdsp::beat
         {
             out.push_back (beats[k]);
             const double d = (beats[k + 1] - beats[k]) / parts;
-            const double ww = std::min (w, 0.3 * d);
+            const double ww = std::min (w, 0.45 * d);      // (a limping 6/8 eighth: ~40 ms off the even split at 105)
             for (int j = 1; j < parts; ++j)
             {
-                const double t = beats[k] + d * j, s = strongestOnset (e, t - ww, t + ww, minStrength);
-                out.push_back (s >= 0 ? s : t);
+                // the strongest hit near the even split, the nearer ones counting more (strength x (1 - 0.5 (d / window)^2)):
+                // a louder sound at the window's edge does not win over the hit right there
+                const double t = beats[k] + d * j;
+                const int i0 = std::max (0, (int) std::ceil ((t - ww - e.offset) * e.fps)), i1 = std::min ((int) e.v.size() - 1, (int) std::floor ((t + ww - e.offset) * e.fps));
+                int best = -1; double bs = 0;
+                for (int i = i0; i <= i1; ++i)
+                {
+                    if (e.v[(size_t) i] <= minStrength) continue;
+                    const double dd = (e.timeOf ((double) i) - t) / ww, sc = e.v[(size_t) i] * (1.0 - 0.5 * dd * dd);
+                    if (sc > bs) { bs = sc; best = i; }
+                }
+                out.push_back (best >= 0 ? e.timeOf ((double) best) : t);
             }
         }
         out.push_back (beats.back());
         return out;
+    }
+}
+
+namespace maxdsp::beat
+{
+    // a window's worth of silence before the audio: a loop that starts right on its first hit (sample 0) has a frame
+    // whose window rises into that hit, so the hit is found (before: no frame could see it - the first beat was lost)
+    template <typename F> static Envelope padded (const float* x, size_t n, double sr, size_t N, F&& raw)
+    {
+        std::vector<float> p (N + n, 0.0f);
+        std::copy (x, x + n, p.begin() + (long) N);
+        auto e = raw (p.data(), p.size());
+        e.offset -= (double) N / sr;
+        return e;
+    }
+    Envelope onsetEnvelope (const float* x, size_t n, double sr)
+    {
+        const size_t N = sr > 60000 ? 4096 : 2048;
+        return padded (x, n, sr, N, [sr] (const float* p, size_t m) { return onsetEnvelopeRaw (p, m, sr); });
+    }
+    Envelope fineEnvelope (const float* x, size_t n, double sr, double maxHz)
+    {
+        const size_t N = sr > 60000 ? 2048 : 1024;
+        return padded (x, n, sr, N, [sr, maxHz] (const float* p, size_t m) { return fineEnvelopeRaw (p, m, sr, maxHz); });
     }
 }

@@ -33,7 +33,9 @@ namespace GridToAudio
     {
         String error, clipName;
         double clipStart = 0, clipLen = 0;          // the timeline (seconds)
-        int beatsPerBar = 4;
+        int beatsPerBar = 4;                        // the beats the tracker finds in a bar (6/8: 2 dotted beats)
+        int num = 4, den = 4;                       // the project's time signature
+        int tsPerBeat = 1;                          // the signature's beats in one found beat (6/8, 9/8, 12/8: 3 eighths)
         maxdsp::beat::Beats beats;                  // seconds from the clip's start (the timeline's)
         maxdsp::beat::Envelope fine;                // its times in the audio's seconds (x speed = the timeline's)
         float strong = 0;                           // a hit: the fine envelope over this
@@ -83,7 +85,15 @@ namespace GridToAudio
         a->clipStart = c.getPosition().getStart().inSeconds();
         a->clipLen = c.getPosition().getLength().inSeconds();
         a->speed = jmax (0.001, c.getSpeedRatio());
-        a->beatsPerBar = beatsPerBar (e);
+        {
+            auto* sig = e.tempoSequence.getTimeSig (0);
+            a->num = sig != nullptr ? jmax (1, sig->numerator.get()) : 4; a->den = sig != nullptr ? jmax (1, sig->denominator.get()) : 4;
+            // a compound signature (6/8, 9/8, 12/8): the felt beat is a dotted quarter = 3 eighths (user 2026-11-19 02:47:
+            // an Azerbaijani 6/8 limping loop); else the signature's own beat
+            const bool compound = a->den == 8 && a->num % 3 == 0 && a->num >= 6;
+            a->tsPerBeat = compound ? 3 : 1;
+            a->beatsPerBar = jmax (1, a->num / a->tsPerBeat);
+        }
         std::vector<float> x; double rate = 0;
         if (! readClipMono (c, x, rate) || rate <= 0) { a->error = "cannot read " + c.getName(); return a; }
         if ((double) x.size() / rate < 3.0) { a->error = c.getName() + " is too short (3 s at least)"; return a; }
@@ -147,22 +157,25 @@ namespace GridToAudio
         if (B.size() < 2) return L;
         const int d = downbeatIndex (a, o, playheadFromClip);
         L.firstBeat = d;
-        const int bpb = a.beatsPerBar;
+        const int bpb = a.beatsPerBar, per = a.tsPerBeat;
         // the beats from the downbeat on, Follow between the steady / DP backbone and the hits
         std::vector<double> beats;
         for (size_t i = (size_t) d; i < B.size(); ++i) beats.push_back (K[i] + o.follow * (B[i] - K[i]));
+        // the lines in parts of a found beat: in 4/4 beats = 1, 8ths = 2, 16ths = 4; in 6/8 (a dotted beat) the
+        // eighths = 3, the 16ths = 6; a bar = every bpb beats. One line = stepBeats of the signature's beats.
+        const int parts = o.lines == barsL ? 1 : o.lines == sixteenthsL ? (per == 3 ? 6 : 4) : o.lines == eighthsL ? (per == 3 ? 3 : 2) : per;
         if (o.lines == barsL)
         {
-            L.stepBeats = bpb;
+            L.stepBeats = a.num;
             for (size_t i = 0; i < beats.size(); i += (size_t) bpb) { L.found.push_back (beats[i]); L.bar.push_back (1); }
         }
-        else if (o.lines == eighthsL || o.lines == sixteenthsL)
+        else if (parts > 1)
         {
-            const int parts = o.lines == eighthsL ? 2 : 4;
-            L.stepBeats = 1.0 / parts;
-            // the hits are in the audio's time: split there, then back to the timeline
+            L.stepBeats = (double) per / parts;
+            // the hits are in the audio's time: split there, then back to the timeline. An inner line looks for its hit
+            // up to 45 % of its piece away (a limping 6/8 eighth sits ~40 ms off the even split at 105)
             std::vector<double> au; for (auto t : beats) au.push_back (t * a.speed);
-            auto sub = maxdsp::beat::subdivide (a.fine, au, parts, 0.040, a.strong);
+            auto sub = maxdsp::beat::subdivide (a.fine, au, parts, 0.10, a.strong);
             for (size_t i = 0; i < sub.size(); ++i)
             {
                 double t = a.toTimeline (sub[i]);
@@ -634,7 +647,7 @@ namespace GridToAudio
             {
                 int bars = 0; for (int i = 0; i < line && i < (int) layout.bar.size(); ++i) bars += layout.bar[(size_t) i];
                 const double b0 = firstBarBeatAt && ! layout.t.empty() ? firstBarBeatAt (a->clipStart + layout.t.front()) : 0.0;
-                return (int) std::round (b0 / a->beatsPerBar) + 1 + bars;
+                return (int) std::round (b0 / a->num) + 1 + bars;
             };
             for (auto* b : { &minusB, &plusB, &fitB }) addAndMakeVisible (b);
             minusB.onClick = [this] { preview.zoomBy (1.0 / 1.6); };
@@ -753,7 +766,8 @@ namespace GridToAudio
                 if (sec > 0) { lo = jmin (lo, 60.0 / sec); hi = jmax (hi, 60.0 / sec); }
             }
             const double mean = 60.0 / (b.periodSec / a->speed);
-            String s = String (beats) + " beats, " + String (bars) + " bars, " + String (mean, 1) + " BPM";
+            String s = String (beats) + (a->tsPerBeat == 3 ? " dotted beats, " : " beats, ") + String (bars) + " bars, " + String (mean, 1) + " BPM"
+                       + (a->tsPerBeat == 3 ? " (dotted quarter)" : "");
             s << (b.steady ? " - steady (one tempo)" : " - the tempo moves " + String (lo, 1) + " - " + String (hi, 1) + " BPM");
             const int nb = (int) b.beats.size();
             s << "; " << (b.snapped >= nb ? String ("every beat on its hit") : String (b.snapped) + " of " + String (nb) + " beats on a hit")

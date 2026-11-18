@@ -19,7 +19,8 @@ namespace
         {
             const double u = (double) i / sr, f = 60.0 - 125.0 * u;
             ph += 6.283185307179586 * f / sr;
-            x[a + i] += (float) (0.8 * std::exp (-u / 0.05) * std::sin (ph));
+            const double taper = std::min (1.0, (0.12 - u) / 0.005);     // no click where it ends
+            x[a + i] += (float) (0.8 * std::exp (-u / 0.05) * std::sin (ph) * taper);
         }
     }
     void hat (std::vector<float>& x, double t, std::mt19937& rng, float level)
@@ -102,4 +103,39 @@ TEST_CASE ("beat track: the downbeat is the beat with the most low end")
     for (size_t k = 2; k < s.kicks.size(); k += 4) kick (s.x, s.kicks[k] + 0.0);
     std::vector<double> str;
     CHECK (lowEndDownbeat (s.x.data(), s.x.size(), sr, s.kicks, 4, &str) == 2);
+}
+
+TEST_CASE ("beat track: a line's time is the hit's attack (isolated kicks and hats, median within 2 ms)")
+{
+    // (2026-11-19) with the frame's middle as its time the lines came 7.4 - 8.6 ms early; measured offsets now in use
+    auto s = make (40, [] (int) { return 105.0; }, 0.0);
+    auto fine = fineEnvelope (s.x.data(), s.x.size(), sr);
+    const float thr = percentile (fine, hitPercentile);
+    std::vector<double> err;
+    for (auto k : s.kicks) if (auto t = strongestOnset (fine, k - 0.04, k + 0.04, thr); t >= 0) err.push_back (t - k);
+    REQUIRE (err.size() >= 36);
+    std::sort (err.begin(), err.end());
+    CHECK (std::abs (err[err.size() / 2]) < 0.002);
+}
+
+TEST_CASE ("beat track: a 6/8 limping loop (each dotted beat long-short-short 0.40 / 0.30 / 0.30) - the eighths keep the limp")
+{
+    // a kick on the dotted beat, hats on its 2nd and 3rd eighths at 0.40 and 0.70 of it (an even split: 0.333, 0.667)
+    std::mt19937 rng (68);
+    const double D = 60.0 / 105.0;
+    std::vector<float> x ((size_t) ((32 * D + 1.5) * sr), 0.0f);
+    std::vector<double> kicks, hats;
+    for (int k = 0; k < 32; ++k)
+    {
+        const double t = 0.5 + D * k;
+        kick (x, t); kicks.push_back (t);
+        for (double f : { 0.40, 0.70 }) { hat (x, t + f * D, rng, 0.35f); hats.push_back (t + f * D); }
+    }
+    auto b = placeBeats (x.data(), x.size(), sr);
+    CHECK (60.0 / b.periodSec == Catch::Approx (105.0).margin (0.25));
+    auto fine = fineEnvelope (x.data(), x.size(), sr);
+    auto lines = subdivide (fine, kicks, 3, 0.10, percentile (fine, hitPercentile));
+    int on = 0;
+    for (auto h : hats) { double best = 1; for (auto l : lines) best = std::min (best, std::abs (l - h)); if (best < 0.005) ++on; }
+    CHECK (on >= (int) hats.size() * 9 / 10);
 }
