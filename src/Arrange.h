@@ -2213,6 +2213,23 @@ public:
             g.drawText (txt, box, Justification::centred);
         }
 
+        // muted (2026-11-19): striped over the grey, a red M in the corner - which take is heard shows at once
+        if (muted)
+        {
+            auto b = getLocalBounds().toFloat().reduced (0.5f);
+            g.saveState();
+            Path clipPath; clipPath.addRoundedRectangle (b, rad); g.reduceClipRegion (clipPath);
+            g.setColour (Colours::black.withAlpha (0.18f));
+            for (float x = -b.getHeight(); x < b.getWidth(); x += 9.0f)
+            { Path st; st.startNewSubPath (x, b.getBottom()); st.lineTo (x + b.getHeight(), b.getY()); g.strokePath (st, PathStrokeType (3.0f)); }
+            g.restoreState();
+            if (b.getWidth() > 26 && b.getHeight() > 12)
+            {
+                auto m = Rectangle<float> (b.getRight() - 21, b.getY() + 2, 17, jmin (12.0f, b.getHeight() - 4));
+                g.setColour (P().red); g.fillRoundedRectangle (m, 3.0f);
+                g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (9.0f), Font::bold)); g.drawText ("M", m, Justification::centred);
+            }
+        }
         auto ob = getLocalBounds().toFloat().reduced (selected ? 1.0f : 0.5f);
         g.setColour (selected ? Colours::white : bodyCol.darker (0.5f));
         g.drawRoundedRectangle (UI::crisp (ob), rad, selected ? 2.0f : 1.0f);
@@ -3817,6 +3834,48 @@ struct ArrangeGridArea : public Component
 };
 
 //==============================================================================
+//==============================================================================
+// Overlapping clips on one track (user 2026-11-19 00:21 / 00:24, design/overlap_layers.png): with "Layer" on (the default)
+// clips may sit over each other on a track and all of them play; where they overlap the lane splits into rows (the
+// earliest-starting clip on top), a clip alone keeps the full height. Off ("Cut under"): a clip moved onto another cuts
+// the part under it away, as before.
+namespace ClipRows
+{
+    inline bool layer() { return Prefs::flag ("clips.layer"); }
+    // each clip's row and the number of rows of its overlap group
+    struct Row { int row = 0, rows = 1; };
+    inline std::map<const te::Clip*, Row> assign (const Array<te::Clip*>& in)
+    {
+        std::map<const te::Clip*, Row> out;
+        auto v = in;
+        std::sort (v.begin(), v.end(), [] (te::Clip* a, te::Clip* b)
+        {
+            const auto sa = a->getPosition().getStart(), sb = b->getPosition().getStart();
+            return sa != sb ? sa < sb : a->itemID.getRawID() < b->itemID.getRawID();
+        });
+        const double eps = 1.0e-6;
+        for (int i = 0; i < v.size();)
+        {
+            double groupEnd = v[i]->getPosition().getEnd().inSeconds();
+            int j = i + 1;
+            while (j < v.size() && v[j]->getPosition().getStart().inSeconds() < groupEnd - eps) { groupEnd = jmax (groupEnd, v[j]->getPosition().getEnd().inSeconds()); ++j; }
+            std::vector<double> rowEnd;
+            for (int k = i; k < j; ++k)
+            {
+                const double st = v[k]->getPosition().getStart().inSeconds();
+                int r = 0;
+                while (r < (int) rowEnd.size() && rowEnd[(size_t) r] > st + eps) ++r;
+                if (r == (int) rowEnd.size()) rowEnd.push_back (0);
+                rowEnd[(size_t) r] = v[k]->getPosition().getEnd().inSeconds();
+                out[v[k]].row = r;
+            }
+            for (int k = i; k < j; ++k) out[v[k]].rows = (int) rowEnd.size();
+            i = j;
+        }
+        return out;
+    }
+}
+
 class TrackLane : public Component, private te::ValueTreeAllEventListener, private AsyncUpdater, private Timer
 {
 public:
@@ -3876,12 +3935,17 @@ public:
     void layoutClips()
     {
         auto baseH = getHeight() - ArrangeView::automationHeight (*track);
+        std::map<const te::Clip*, ClipRows::Row> rows;
+        if (ClipRows::layer()) { Array<te::Clip*> cs; for (auto* cv : clips) cs.add (&cv->getClip()); rows = ClipRows::assign (cs); }
         for (auto* cv : clips)
         {
             auto pos = cv->getClip().getPosition();
             auto x1 = view.secToX (pos.getStart().inSeconds());
             auto x2 = view.secToX (pos.getEnd().inSeconds());
-            cv->setBounds ((int) x1, 3, jmax (3, (int) (x2 - x1)), baseH - 7);
+            const auto it = rows.find (&cv->getClip());
+            const int nr = it != rows.end() ? it->second.rows : 1, r = it != rows.end() ? it->second.row : 0;
+            const float rh = (float) (baseH - 7) / (float) nr;
+            cv->setBounds ((int) x1, 3 + (int) std::round (r * rh), jmax (3, (int) (x2 - x1)), jmax (6, (int) std::round (rh) - (nr > 1 ? 2 : 0)));
         }
 
         // automation lane under the clips
@@ -5205,6 +5269,7 @@ public:
         // engine plays overlapping clips on one track together - both were heard)
         for (auto& [c, t] : plan)
         {
+            if (ClipRows::layer()) break;       // Layer (2026-11-19): the clips stay over each other and all play
             const auto range = c->getPosition().time;
             Array<te::Clip::Ptr> others;
             for (auto* o : t->getClips())

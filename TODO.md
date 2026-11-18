@@ -865,4 +865,6 @@
 - [ ] 330 (user 2026-11-18 01:58 / 02:06 / 02:14): Max AI - part 1 (panel + commands) coded 0.1.55, to test on the Mac; part 2 effects from our blocks; voice input
 - [x] 331 (user 2026-11-18 10:05 / 10:21 / 10:28): Max AI window in the DAW colours, v3 design, sign B, top-bar button - 0.1.56
 - [ ] 332 (user 2026-11-18 19:23 / 19:25 / 19:35 / 20:15): Max AI as mix engineer + arranger - 0.1.59 knowledge, 0.1.60 listen / send / automate, 0.1.61 listen on a thread, 0.1.62 arranging from the user's samples; build when the user's project is closed, then test
-- [ ] 333 (user 2026-11-19 00:21): overlapping clips on one track (layer, rows, W / Alt+W) - mockup design/overlap_layers.png, waiting for OK
+- [x] 333 (user 2026-11-19 00:21 / 00:24): overlapping clips layered by default, rows, Alt+W, explode, actions + toolbar state - 0.1.64 (row drag later)
+- [ ] 334 (user 2026-11-19 00:26): older projects open with plug-ins not loaded - 0.1.64 retries + logs the errors; read perf.log after the next open
+- [x] 335 (user 2026-11-19 00:29): mixer plug-in slots: Cmd-drag copy, Shift-click bypass, Option-click delete - 0.1.64

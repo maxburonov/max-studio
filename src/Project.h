@@ -293,7 +293,39 @@ public:
         addRecent (f);
         markSaved();
         warnMissingMedia();
+        retryUnloadedPlugins();
         return true;
+    }
+
+    // (user 2026-11-19 00:26) plug-ins that did not load while the project opened (a red "!" in the strip) but load
+    // fine a moment later (switching the channel off and on brought them back): each one gets one more try half a
+    // second after the open, and what happened goes to the perf log (the load error of any that still fail)
+    void retryUnloadedPlugins()
+    {
+        auto* e = edit.get();
+        if (e == nullptr) return;
+        StringArray failed;
+        for (auto* pl : te::getAllPlugins (*e, true))
+            if (auto* ext = dynamic_cast<te::ExternalPlugin*> (pl); ext != nullptr && ext->isMissing() && ! ext->isInitialisingAsync())
+                failed.add (ext->getName() + (ext->getLoadError().isNotEmpty() ? " (" + ext->getLoadError() + ")" : String()));
+        if (failed.isEmpty()) return;
+        PerfLog::write ("OPEN not loaded at first: " + String (failed.size()) + " - " + failed.joinIntoString (", "));
+        auto* want = e;
+        Timer::callAfterDelay (500, [this, want]
+        {
+            if (edit.get() != want) return;      // another project meanwhile
+            int back = 0; StringArray still;
+            for (auto* pl : te::getAllPlugins (*want, true))
+                if (auto* ext = dynamic_cast<te::ExternalPlugin*> (pl); ext != nullptr && ext->isMissing() && ! ext->isInitialisingAsync())
+                {
+                    ext->forceFullReinitialise();
+                    if (ext->isMissing()) still.add (ext->getName() + (ext->getLoadError().isNotEmpty() ? " (" + ext->getLoadError() + ")" : String()));
+                    else ++back;
+                }
+            if (back > 0) want->restartPlayback();
+            PerfLog::write ("OPEN second try: " + String (back) + " loaded" + (still.isEmpty() ? String() : ", still not: " + still.joinIntoString (", ")));
+            sendChangeMessage();
+        });
     }
 
     // audio files the project uses that are not where it expects them (moved, renamed, a drive not plugged in):

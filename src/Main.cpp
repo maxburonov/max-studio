@@ -84,6 +84,7 @@ namespace Cmd
         clipTrackUp, clipTrackDown,                          // (user 2026-11-13) Ctrl+Opt+Cmd + Up / Down: clips to the track above / below
         unlinkMelodyne,                                      // (user 2026-11-13) Item > Unlink Melodyne Copy
         maxAI,                                               // (user 2026-11-18) Window > Max AI (Cmd+Shift+K)
+        soloItem,                                            // (user 2026-11-19) Item > Hear Only This Clip (Alt+W)
         lastCmd
     };
 }
@@ -5776,6 +5777,7 @@ public:
         for (auto k : { "tooltips.show", "tooltips.delay" }) st.listen (k, applyTips);
         st.listen ("masterVisible", [this] { masterVisible = Prefs::flag ("masterVisible"); resized(); commands.commandStatusChanged(); });
         st.listen ("tempoAtBottom", [this] { arrange.resized(); });
+        st.listen ("clips.layer", [this] { arrange.resized(); arrange.repaintClips(); commands.commandStatusChanged(); });
         st.listen ("flexView", [this] { arrange.syncFlexButton(); arrange.repaintClips(); });
         st.listen ("view.scrollInPlay", [this] { if (arrange.view.scrollInPlay != Prefs::flag ("view.scrollInPlay")) arrange.setScrollInPlay (Prefs::flag ("view.scrollInPlay")); commands.commandStatusChanged(); });
         st.listen ("rec.bits", [this] { applyRecordingBits(); });
@@ -11833,6 +11835,36 @@ public:
         return "not a step Max AI knows (" + d + ")";
     }
 
+    // the rows of overlapping clips (ClipRows) of the selected tracks onto new tracks under them: row 2 to one, row 3 to the next
+    void explodeClipRows()
+    {
+        auto& e = project.getEdit();
+        Array<te::AudioTrack*> ts;
+        for (auto t : project.getSelection().getItemsOfType<te::AudioTrack>()) ts.add (t);
+        if (ts.isEmpty()) if (auto t = project.selectedAudioTrack()) ts.add (t);
+        if (ts.isEmpty()) { setStatus ("Explode: select a track with overlapping clips"); return; }
+        e.getUndoManager().beginNewTransaction ("Explode overlapping clips");
+        int moved = 0;
+        for (auto* t : ts)
+        {
+            Array<te::Clip*> cs; for (auto* c : t->getClips()) cs.add (c);
+            const auto rows = ClipRows::assign (cs);
+            int maxRow = 0; for (auto& [c, r] : rows) maxRow = jmax (maxRow, r.row);
+            te::Track* after = t;
+            for (int r = 1; r <= maxRow; ++r)
+            {
+                auto nt = e.insertNewAudioTrack (te::TrackInsertPoint (*after, false), nullptr);
+                if (nt == nullptr) break;
+                nt->setName (t->getName() + " " + String (r + 1)); nt->setColour (t->getColour());
+                TrackHelpers::addDefaultEq (e, nt.get());
+                for (auto& [c, rr] : rows) if (rr.row == r) { const_cast<te::Clip*> (c)->moveTo (*nt); ++moved; }
+                after = nt.get();
+            }
+        }
+        arrange.repaintClips();
+        setStatus (moved > 0 ? "Explode: " + String (moved) + " clip(s) onto new tracks" : "Explode: no overlapping clips on the selected track");
+    }
+
     void setStatus (const String& s)
     {
         statusMessage = s; statusIsError = looksLikeFailure (s);
@@ -12219,7 +12251,7 @@ public:
 
     //==============================================================================
     // Actions that live in menus, also in the Action List (so they can get a shortcut)
-    struct Extra { String name, category; std::function<void()> fn; };
+    struct Extra { String name, category; std::function<void()> fn; std::function<bool()> on; };   // on: an on / off action's state
     std::vector<Extra> extras;
     static constexpr int extraBase = 10000, macroBase = 20000;
     // (307) custom actions: as many as are made (one DAW has no limit; it was 12). The ids run from macroBase; at
@@ -12320,6 +12352,22 @@ public:
         add ("Media Browser: Dock Right / Bottom", "View", [this] { Settings::get().setValue ("browserDock", browser.isBottom() ? "right" : "bottom"); resized(); });
         add ("Dropped Loops Follow Tempo & Key (on/off)", "Options", [this] { auto on = ! Settings::get().getBoolValue ("followOnDrop", true); Settings::get().setValue ("followOnDrop", on); setStatus (on ? "Loops follow the project" : "Loops stay as they are"); });
         add ("New Tracks Start with EQ (on/off)", "Options", [this] { auto on = ! Settings::get().getBoolValue ("defaultEqOnNewTracks", true); Settings::get().setValue ("defaultEqOnNewTracks", on); setStatus (on ? "New tracks get the channel EQ" : "New tracks start empty"); });
+        // (user 2026-11-19 00:24: every function also in the Action List; on / off ones show their state on a toolbar button)
+        auto toggle = [this] (const String& n, const String& c, const char* key, const String& onText, const String& offText)
+        {
+            const String k (key);
+            extras.push_back ({ n, c, [this, k, onText, offText] { const bool v = ! Prefs::S().getBool (k); Prefs::S().set (k, v); setStatus (v ? onText : offText); commands.commandStatusChanged(); },
+                                [k] { return Prefs::S().getBool (k); } });
+        };
+        toggle ("Overlapping Clips: Layer (on/off)", "Item", "clips.layer", "Overlapping clips: layered - they all play, in rows (W mutes one, Alt+W keeps only one)",
+                "Overlapping clips: a clip put over another cuts the part under it");
+        add ("Explode Overlapping Clips to New Tracks", "Item", [this] { explodeClipRows(); });
+        add (String (CharPointer_UTF8 ("Max AI: My Notes\xe2\x80\xa6")), "Max AI", [] { if (auto* d = Prefs::S().find ("ai.notes")) if (d->run) d->run(); });
+        for (int b = 0; b < 3; ++b)
+            extras.push_back ({ "Max AI: Think with " + MaxAI::brainName ((MaxAI::Brain) b), "Max AI", [this, b] { Prefs::S().set ("ai.brain", b); setStatus ("Max AI thinks with " + MaxAI::brainName ((MaxAI::Brain) b)); commands.commandStatusChanged(); },
+                                [b] { return Prefs::choice ("ai.brain") == b; } });
+        add ("Max AI: Clear the Conversation", "Max AI", [this] { aiPanel.reset(); setStatus ("Max AI: a new conversation"); });
+        toggle ("Renders into the Project Folder (on/off)", "File", "render.intoProject", "Renders go into the project's Renders folder", "Renders go to the folder chosen last");
         add ("Metronome: Only While Recording (on/off)", "Transport", [this] { Prefs::S().set ("metronome.when", project.getEdit().clickTrackRecordingOnly.get() ? 0 : 1); });
     }
 
@@ -12350,6 +12398,7 @@ public:
         {
             auto& x = extras[(size_t) (id - extraBase)];
             info.setInfo (x.name, {}, x.category, 0);
+            if (x.on) info.setTicked (x.on());
             return;
         }
         if (id >= macroBase && id < macroBase + 1000)
@@ -12481,6 +12530,7 @@ public:
             case Cmd::split:          info.setInfo ("Split at Playhead", {}, "Item", 0); info.addDefaultKeypress ('a', 0); break;
             case Cmd::deleteItems:    info.setInfo ("Delete", {}, "Item", 0); info.addDefaultKeypress (K::deleteKey, 0); info.addDefaultKeypress (K::backspaceKey, 0); break;
             case Cmd::muteItem:       info.setInfo ("Mute Item", {}, "Item", 0); info.addDefaultKeypress ('w', 0); break;
+            case Cmd::soloItem:       info.setInfo ("Hear Only This Clip", "The selected clip plays; the clips over / under it on its track are muted", "Item", 0); info.addDefaultKeypress ('w', alt); break;
             case Cmd::glue:           info.setInfo ("Glue Items", "Joins the selected clips on a track into one (audio is rendered, MIDI notes are merged)", "Item", 0); info.addDefaultKeypress ('j', ModifierKeys::commandModifier); break;
             case Cmd::duplicate:      info.setInfo ("Duplicate", {}, "Item", 0); info.addDefaultKeypress ('d', cmdK); break;
             case Cmd::itemProps:      info.setInfo (String (juce::CharPointer_UTF8 ("Item Properties\xe2\x80\xa6")), {}, "Item", 0); info.addDefaultKeypress (K::F1Key, 0); break;
@@ -12856,6 +12906,19 @@ public:
                 else deleteClipsRippling (selClips);
                 break;
             case Cmd::muteItem:         e.getUndoManager().beginNewTransaction ("Mute Item"); for (auto c : selClips) c->setMuted (! c->isMuted()); break;
+            case Cmd::soloItem:
+            {
+                e.getUndoManager().beginNewTransaction ("Hear only this clip");
+                for (auto c : selClips)
+                {
+                    c->setMuted (false);
+                    if (auto* ct = dynamic_cast<te::ClipTrack*> (c->getTrack()))
+                        for (auto* o : ct->getClips())
+                            if (o != c && ! project.getSelection().isSelected (o) && o->getPosition().time.overlaps (c->getPosition().time)) o->setMuted (true);
+                }
+                arrange.repaintClips();
+                break;
+            }
             case Cmd::glue:             MessageManager::callAsync ([this] { glueSelected(); }); break;
             case Cmd::duplicate:
             {
@@ -13948,7 +14011,7 @@ private:
         syncMusicalContext();
         ensureTrackSelected();
         if (hasTracksForInspector() != shownInspectorHasTracks) resized();
-        if (toolbar != nullptr) toolbar->refreshLabels();          // the external editor's name on its button
+        if (toolbar != nullptr) { toolbar->refreshLabels(); toolbar->refreshTicks(); }          // the external editor's name on its button
         if (araPanel.hasEditor() && ! araPanel.checkStillValid()) { araVisible = false; resized(); }
         if (auto r = sampleRateTitle(); r != shownRate) { shownRate = r; menuItemsChanged(); }
         if (auto* w = findParentComponentOfClass<DocumentWindow>())

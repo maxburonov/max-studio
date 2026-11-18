@@ -2175,3 +2175,18 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   under" (track menu); Layer: overlapping clips all play, the track splits into rows only where clips overlap (a lone
   clip keeps the full height), muted ones dim + striped + red M; W mutes / unmutes as now, Alt+W = only this one (the
   clips under it get muted); drag up / down changes the row; Explode = rows to new tracks. Waiting for OK.
+- 2026-11-19 00:24 user: overlap also by default (a clip brought over another goes on it), the switch in the Action List
+  for the toolbar; "every function into Actions too" -> 0.1.64: Settings > Editing > Tracks "Overlapping clips: layer
+  them" (on by default): a clip moved onto another track no longer cuts the clip under it; overlapping clips all play and
+  the lane splits into rows only where they overlap (ClipRows in Arrange.h); muted clips striped with a red M. Actions:
+  "Overlapping Clips: Layer (on/off)", "Hear Only This Clip" (Alt+W: the selected one plays, the clips over / under it get
+  muted), "Explode Overlapping Clips to New Tracks", "Max AI: My Notes...", "Max AI: Think with ..." (3), "Max AI: Clear
+  the Conversation", "Renders into the Project Folder (on/off)". On / off actions now show their state (lit) on toolbar
+  buttons. Not yet: dragging a clip up / down to change its row (the rows follow start times).
+- 2026-11-19 00:26 user (screenshot: an older project opens with its plug-ins red "!", switching the channel off / on
+  brings them): perf.log on T9 shows BAXTU DAVLAT opened with 57 plug-ins loaded, 84 on at Play - plug-ins that did not
+  load at the open. The cause is not in the log (their load errors were not written). 0.1.64: after an open, the
+  unloaded ones are written to perf.log with their load error and get one more try 0.5 s later (as the channel switch
+  does); the result is logged ("OPEN second try: n loaded, still not: ...").
+- 2026-11-19 00:29 user: in the mixer Cmd-drag a plug-in to another track = copy, Shift-click = bypass, Option-click =
+  delete -> done (Option-drop still copies too; Option-click no longer bypasses - that is Shift now). Syntax check OK.

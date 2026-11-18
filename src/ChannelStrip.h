@@ -1264,9 +1264,21 @@ public:
             if (! s.area.contains (e.getPosition())) continue;
             if (s.plugin != nullptr)
             {
+                // (user 2026-11-19 00:29) Shift-click = bypass on / off, Option-click = delete it, Cmd-drag = copy it
                 if (e.mods.isPopupMenu()) showPluginMenu (s.plugin, s.slot);
-                else if (e.mods.isAltDown()) s.plugin->setEnabled (! s.plugin->isEnabled());
-                else if (selectionChanges && e.getNumberOfClicks() == 1) TrackHelpers::openWhenReady (s.plugin, 0);
+                else if (e.mods.isShiftDown())
+                {
+                    project.getEdit().getUndoManager().beginNewTransaction (s.plugin->isEnabled() ? "Bypass plugin" : "Plugin on");
+                    s.plugin->setEnabled (! s.plugin->isEnabled());
+                }
+                else if (e.mods.isAltDown())
+                {
+                    project.getEdit().getUndoManager().beginNewTransaction ("Delete plugin " + s.plugin->getName());
+                    if (auto* ws = s.plugin->windowState.get()) ws->closeWindowExplicitly();
+                    s.plugin->deleteFromParent();
+                    triggerAsyncUpdate();
+                }
+                else if (selectionChanges && e.getNumberOfClicks() == 1 && ! e.mods.isCommandDown()) TrackHelpers::openWhenReady (s.plugin, 0);
                 else pressedPlugin = s.plugin;          // opens on mouse-up unless it gets dragged
             }
             else if (onEmptySlotClicked)
@@ -1360,7 +1372,7 @@ public:
     }
 
     //==============================================================================
-    // drag plugins between slots and strips (⌥ while dropping = copy)
+    // drag plugins between slots and strips (Cmd - or Option - held while dropping = copy)
     static te::Plugin::Ptr& draggedPlugin() { static te::Plugin::Ptr p; return p; }
 
     bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("maxplugin:"); }
@@ -1384,8 +1396,9 @@ public:
         auto& edit = project.getEdit();
         auto* target = isMaster ? nullptr : (te::Track*) currentTrack.get();
         if (slot < 1) slot = TrackHelpers::nextSlot (edit, target);
-        edit.getUndoManager().beginNewTransaction ("Move plugin");
-        if (ModifierKeys::getCurrentModifiers().isAltDown())
+        const bool copy = ModifierKeys::getCurrentModifiers().isCommandDown() || ModifierKeys::getCurrentModifiers().isAltDown();
+        edit.getUndoManager().beginNewTransaction (copy ? "Copy plugin" : "Move plugin");
+        if (copy)
         {
             plugin->flushPluginStateToValueTree();
             auto v = plugin->state.createCopy();

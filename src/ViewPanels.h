@@ -181,6 +181,18 @@ public:
     std::function<String (CommandID)> dynamicLabel, dynamicName;
     String labelOf (CommandID id) const { auto t = dynamicLabel ? dynamicLabel (id) : String(); return t.isNotEmpty() ? t : commands.getNameOfCommand (id); }
     String nameOf (CommandID id) const  { auto t = dynamicName ? dynamicName (id) : String(); return t.isNotEmpty() ? t : commands.getNameOfCommand (id); }
+    // an on / off action shows its state on its button (lit = on)
+    void refreshTicks()
+    {
+        for (int i = 0; i < buttons.size(); ++i)
+            if (auto* b = buttons[i])
+            {
+                ApplicationCommandInfo info (items[i]);
+                bool on = false;
+                if (auto* t = commands.getTargetForCommand (items[i], info)) { (void) t; on = (info.flags & ApplicationCommandInfo::isTicked) != 0; }
+                if (b->getToggleState() != on) b->setToggleState (on, dontSendNotification);
+            }
+    }
     void refreshLabels()
     {
         for (int i = 0; i < buttons.size(); ++i)

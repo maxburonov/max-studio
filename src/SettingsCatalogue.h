@@ -211,6 +211,9 @@ namespace Prefs
         add (toggle ("defaultEqOnNewTracks", "Editing", "Tracks", "Channel EQ on every new track", "Flat, so it costs nothing until you use it. Which EQ: Options > Channel EQ", true));
         add (choice ("mix.newTrackDb", "Mixing", "New tracks", "Fader of a new track", "Where the fader of a track you add starts", { "0 dB", "-6 dB", "-10 dB" }, 0));
         add (toggle ("mix.soloExclusive", "Mixing", "Panning", "Exclusive solo", "Soloing a track un-solos the others (Cmd+click on Solo still adds)", false));
+        add (toggle ("clips.layer", "Editing", "Tracks", "Overlapping clips: layer them",
+                     "On: a clip can sit over another on the same track and both play (the track shows them in rows, W mutes one); off: a clip put over another cuts the part under it",
+                     true));
         add (choice ("dropMulti", "Editing", "Tracks", "Several files dropped at once", "Where they go on the timeline",
                      { "Separate tracks", "One after another", "Takes on one track" }, 0));
         {
