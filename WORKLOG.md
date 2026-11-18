@@ -2093,3 +2093,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   --strict-mcp-config, file / shell / web tools disallowed, ANTHROPIC_API_KEY removed from its environment), the
   Messages API with the user's key, or Simple (offline word rules). Not yet: the mic (voice), part 2 (effects built
   from blocks). Main.cpp syntax check OK; not run yet - needs the Mac build (Claude Code installed + signed in).
+- 2026-11-18 09:40 Mac on: 0.1.53-0.1.55 synced to T9 (md5 vs the 0.1.52 base: all the user's files unchanged; extracted with
+  tar --overwrite, md5 -c all OK). Mac build 0.1.55 OK, "Max Studio 0.1.55.zip" (52 MB); self-test 114 PASS, 1 FAIL - the
+  old Word Stretch one (known since 0.1.16, TODO 308). Max AI opens (Window > Max AI), the panel draws as the mockup;
+  first request -> "Claude Code is not on this Mac" (the app found no claude program: Claude Code is not installed for
+  the user). To fix in the panel: the input box shows the default blue outline (draw our own).
