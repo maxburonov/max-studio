@@ -1,12 +1,12 @@
 #pragma once
-// Offline render of a Project (ours; standard C++20). v0: the reference path - one thread, block by block, the same
-// arithmetic the real-time graph will use (docs/engine/PLAN.md part 2 puts it on a multi-threaded graph).
+// Offline render of a Project (ours; standard C++20): the Player run block by block into memory - the same code that
+// plays in real time, so a render is what was heard.
 #include "maxengine/Project.h"
 #include "maxengine/Wav.h"
 
 namespace maxengine
 {
-    struct RenderOptions { int blockSize = 512; };
+    struct RenderOptions { int blockSize = 512; int threads = 0; };      // threads: workers beside the calling thread
     // stereo, project.sampleRate, round (length * sampleRate) frames; throws std::runtime_error (a missing source ...)
     Audio render (const Project&, const RenderOptions& = {});
 

@@ -117,3 +117,32 @@ TEST_CASE ("engine: the null test measures a known difference")
     CHECK (r.underReferenceDb == Catch::Approx (60.0).margin (0.01));
     CHECK (nullTest (a, a).residualRmsDb == -400.0);
 }
+
+TEST_CASE ("engine: several threads give the same samples to the last bit, at any block size")
+{
+    // 24 tracks of a noisy source at different places, gains, pans and fades
+    {
+        Audio a; a.sampleRate = 48000; a.ch.assign (2, std::vector<float> (48000));
+        unsigned x = 12345;
+        for (size_t i = 0; i < 48000; ++i) for (int c = 0; c < 2; ++c) { x = x * 1664525u + 1013904223u; a.ch[(size_t) c][i] = (float) ((int) (x >> 8) % 20001 - 10000) / 20000.0f; }
+        writeWavFloat (tmp ("me_noise.wav"), a);
+    }
+    Project p; p.length = 2.0; p.panLaw = PanLaw::minus3; p.masterVolumeDb = -3; p.sources["s"] = tmp ("me_noise.wav");
+    for (int i = 0; i < 24; ++i)
+    {
+        Track t; t.volumeDb = -6.0 - i * 0.5; t.pan = -1.0 + i / 11.5;
+        Clip c; c.source = "s"; c.start = 0.013 * i; c.length = 0.9; c.offset = 0.002 * i; c.gainDb = i % 3 - 1.0; c.fadeIn = 0.05; c.fadeOut = 0.1; c.fadeOutType = Fade::sCurve;
+        t.clips.push_back (c); c.start += 1.0; t.clips.push_back (c);
+        p.tracks.push_back (t);
+    }
+    const auto one = render (p);
+    for (int threads : { 1, 3, 7 })
+        for (int block : { 512, 64, 333 })
+        {
+            RenderOptions o; o.threads = threads; o.blockSize = block;
+            const auto many = render (p, o);
+            INFO ("threads " << threads << " block " << block);
+            CHECK (many.ch[0] == one.ch[0]);
+            CHECK (many.ch[1] == one.ch[1]);
+        }
+}

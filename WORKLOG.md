@@ -2318,3 +2318,13 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   all 119 cases pass.
 - 2026-11-21 01:37 user: "Dawni ishlash mexanizmini mukammallashtir" - read as: go on with our own engine
   (docs/engine/PLAN.md), part 0 first (the yardstick: test projects, Tracktion reference renders, null harness).
+  Done so far (server, nothing in the app changed, no new version):
+  - maxengine/ (standard C++20, no JUCE / Tracktion): Json, Wav, Project (tracks, clips with gain / fades, volume,
+    pan under the 8 pan laws, mute / solo, master), Tempo (part 1: steps, ramps as quarter-beat steps, Bezier curves,
+    signatures, bars, the beat as the signature's note), Player (part 2's first form: each track a task on its own
+    buffer, the master sums in track order; workers handed tasks through atomics, woken by a semaphore, no lock and
+    no allocation in process()), Render (the Player block by block), nullTest; maxengine_tool (gen / render / null /
+    tempo / tablediff / bench). Catch2: 13 cases, 125 assertions pass; 1 / 3 / 7 worker threads x blocks 512 / 64 / 333
+    give the same samples to the last bit as one thread; ThreadSanitizer run of that test: no race reported.
+  - tests/engine: 14 audio cases + 10 tempo cases (make_cases.py), run.sh; tools/yardstick (Tracktion's renders and
+    tempo tables of the same files; target MaxYardstick, -DMAX_YARDSTICK=ON, off in the app's build).

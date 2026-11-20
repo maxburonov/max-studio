@@ -1,16 +1,20 @@
 // maxengine_tool (ours): the yardstick's command line.
 //   gen <dir>                      the test sources (deterministic), 48 kHz 32-bit float
 //   render <case.json> <out.wav>   our engine's render of a case
+//   bench <tracks> [sources dir]   the graph's time per block at 0 / 1 / 3 worker threads
 //   tempo <case.json> <out.txt>    the tempo map's table of a tempo case: "beat seconds bar beatInBar" per line
 //   tablediff <a.txt> <b.txt> [maxDiff]   the largest difference between two such tables (seconds / beats); exit 1 over maxDiff
 //   null <reference.wav> <test.wav> [minUnderDb]   the residual; exit code 1 when it is not at least minUnderDb under
 #include "maxengine/Json.h"
+#include "maxengine/Player.h"
 #include "maxengine/Render.h"
 #include "maxengine/Tempo.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
+#include <chrono>
+#include <thread>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -74,6 +78,38 @@ int main (int argc, char** argv)
         {
             auto p = Project::load (argv[2]);
             writeWavFloat (argv[3], render (p));
+            return 0;
+        }
+        if (cmd == "bench" && argc >= 3)
+        {
+            // how fast the graph plays `tracks` tracks (each a stereo clip with fades) per thread count: the time per
+            // 512-frame block (median and worst of 10 s of audio) as a share of the block's own 10.67 ms at 48 kHz
+            const int tracks = std::atoi (argv[2]);
+            const std::string dir = argc > 3 ? argv[3] : ".";
+            Project p; p.length = 10.0; p.panLaw = PanLaw::minus3; p.dir = dir; p.sources["s"] = "noise.wav";
+            for (int i = 0; i < tracks; ++i)
+            {
+                Track t; t.volumeDb = -12.0 - (i % 7); t.pan = -1.0 + 2.0 * (i % 9) / 8.0;
+                for (int k = 0; k < 5; ++k) { Clip c; c.source = "s"; c.start = 2.0 * k; c.length = 2.0; c.offset = 0.01 * i; c.fadeIn = 0.02; c.fadeOut = 0.05; t.clips.push_back (c); }
+                p.tracks.push_back (t);
+            }
+            const int hw = (int) std::thread::hardware_concurrency();
+            std::printf ("%d tracks, 48 kHz, block 512 (10.67 ms); this machine has %d hardware threads\n", tracks, hw);
+            for (int threads : { 0, 1, 3 })
+            {
+                Player pl (p, 512, threads);
+                std::vector<float> l (512), r (512); std::vector<double> ms;
+                for (long long b = 0; b + 512 <= 480000; b += 512)
+                {
+                    const auto t0 = std::chrono::steady_clock::now();
+                    pl.process (l.data(), r.data(), 512);
+                    ms.push_back (std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count());
+                }
+                std::sort (ms.begin(), ms.end());
+                const double block = 512.0 / 48000.0 * 1000.0;
+                std::printf ("  %d worker thread(s): median %.3f ms (%.1f %% of a block), worst %.3f ms (%.1f %%)\n",
+                             threads, ms[ms.size() / 2], 100.0 * ms[ms.size() / 2] / block, ms.back(), 100.0 * ms.back() / block);
+            }
             return 0;
         }
         if (cmd == "tempo" && argc == 4)

@@ -9,9 +9,11 @@ else()
     option(MAXENGINE_TESTS "Build the Max Engine tools and unit tests" OFF)
 endif()
 
-add_library(maxengine STATIC src/Json.cpp src/Wav.cpp src/Project.cpp src/Render.cpp src/Tempo.cpp)
+add_library(maxengine STATIC src/Json.cpp src/Wav.cpp src/Project.cpp src/Render.cpp src/Tempo.cpp src/Player.cpp)
 target_include_directories(maxengine PUBLIC include)
 target_compile_features(maxengine PUBLIC cxx_std_20)
+find_package(Threads REQUIRED)
+target_link_libraries(maxengine PUBLIC Threads::Threads)
 
 if (MAXENGINE_TESTS)
     add_executable(maxengine_tool tools/tool.cpp)
