@@ -4,7 +4,7 @@
 //   bench <tracks> [sources dir]   the graph's time per block at 0 / 1 / 3 worker threads
 //   tempo <case.json> <out.txt>    the tempo map's table of a tempo case: "beat seconds bar beatInBar" per line
 //   tablediff <a.txt> <b.txt> [maxDiff]   the largest difference between two such tables (seconds / beats); exit 1 over maxDiff
-//   null <reference.wav> <test.wav> [minUnderDb]   the residual; exit code 1 when it is not at least minUnderDb under
+//   null <reference.wav> <test.wav> [minUnderDb] [skipFrames]   the residual; exit code 1 when it is not at least minUnderDb under
 #include "maxengine/Json.h"
 #include "maxengine/Player.h"
 #include "maxengine/Render.h"
@@ -149,10 +149,12 @@ int main (int argc, char** argv)
         }
         if (cmd == "null" && argc >= 4)
         {
-            const auto r = nullTest (readWav (argv[2]), readWav (argv[3]));
+            const long long skip = argc > 5 ? std::atoll (argv[5]) : 0;
+            const auto r = nullTest (readWav (argv[2]), readWav (argv[3]), skip);
             const double need = argc > 4 ? std::atof (argv[4]) : 0.0;
             std::printf ("residual rms %.1f dBFS, peak %.1f dBFS; reference rms %.1f dBFS; %.1f dB under the reference%s\n",
                          r.residualRmsDb, r.residualPeakDb, r.referenceRmsDb, r.underReferenceDb, r.sameLength ? "" : "; LENGTHS DIFFER");
+            if (skip > 0) std::printf ("  (from frame %lld on)\n", skip);
             return r.sameLength && r.underReferenceDb >= need ? 0 : 1;
         }
         std::fprintf (stderr, "usage: maxengine_tool gen <dir> | render <case.json> <out.wav> | null <ref.wav> <test.wav> [minUnderDb]\n");

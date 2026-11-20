@@ -72,6 +72,14 @@ case("26_auto_pan", [track("Tone", [clip("tone")], panAutomation=pans((0.5, -1.0
 case("27_auto_fast", [track("Noise", [clip("noise")], volumeAutomation=vol((1.0, 0.0), (1.02, -40.0), (2.0, -40.0), (2.005, 0.0), (4.0, 0.0), (4.3, -12.0)))])
 case("28_auto_folder_bus", [folder("Band", volumeAutomation=vol((0.0, -20.0), (4.0, 0.0), (8.0, -10.0))), track("Drums", [clip("drums")], parent=0, sends=[send(0, -6.0)]),
                             track("Rev", [], returnBus=0, volumeAutomation=vol((2.0, -30.0), (6.0, 0.0)))])
+# delay compensation: inserts that are late and say so (frames that are exact in seconds as a float: 375, 750, 1500)
+def late(frames): return dict(type="latency", frames=frames)
+case("29_latency_one", [track("Drums", [clip("drums")], inserts=[late(750)], volumeDb=-3.0), track("Tone", [clip("tone", 0.5, 6.0)], volumeDb=-6.0)])
+case("30_latency_send", [track("Drums", [clip("drums")], inserts=[late(1500)], sends=[send(0, -6.0)]),
+                         track("Noise", [clip("noise", 1.0, 3.0)], volumeDb=-12.0, sends=[send(0, -3.0, pre=True)]),
+                         track("Bus", [], returnBus=0, volumeDb=-3.0, inserts=[late(375)])])
+case("31_latency_folder", [folder("Band", volumeDb=-2.0, inserts=[late(375)]), track("Drums", [clip("drums")], parent=0, inserts=[late(750), late(375)]),
+                           track("Noise", [clip("noise", 0.25, 4.0)], parent=0, volumeDb=-15.0), track("Tone", [clip("tone")], volumeDb=-9.0, pan=0.5)], panLaw="-3")
 # tempo cases (part 1): the map as a table at many beats
 os.makedirs(os.path.join(here, "tempo"), exist_ok=True)
 def tempo(name, tempos, sigs=None, sigNote=False, beats=(0, 64, 0.37)):

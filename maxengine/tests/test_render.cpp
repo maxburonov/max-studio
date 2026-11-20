@@ -2,6 +2,7 @@
 // (The check against Tracktion's renders is tests/engine/run.sh - the yardstick.)
 #include <catch_amalgamated.hpp>
 #include "maxengine/Json.h"
+#include "maxengine/Player.h"
 #include "maxengine/Render.h"
 #include <cmath>
 #include <cstdio>
@@ -231,4 +232,70 @@ TEST_CASE ("engine: volume and pan automation - straight in the fader's scale, t
     a = render (p);
     CHECK (a.ch[0][0] == Catch::Approx (1.0).margin (1e-6)); CHECK (std::abs (a.ch[1][0]) < 1e-6);
     CHECK (a.ch[0][24000] == Catch::Approx (centre).margin (1e-5)); CHECK (a.ch[1][24000] == Catch::Approx (centre).margin (1e-5));
+}
+
+TEST_CASE ("engine: inserts - gain, polarity, a delay; an unknown type is refused")
+{
+    ones (tmp ("me_st.wav"), true);
+    Project p; p.length = 1.0; p.sources["s"] = tmp ("me_st.wav");
+    Track a; Clip c; c.source = "s"; c.start = 0.25; c.length = 0.5; a.clips.push_back (c);
+    a.inserts.push_back ({ "gain", { { "db", -6.0 } } }); a.inserts.push_back ({ "polarity", {} }); a.inserts.push_back ({ "delay", { { "frames", 480.0 } } });
+    p.tracks.push_back (a);
+    auto out = render (p);
+    const float g = -(float) std::pow (10.0, -6.0 / 20.0);
+    CHECK (out.ch[0][12000 + 479] == 0.0f);                       // the clip starts at 12000, heard 480 frames later
+    CHECK (out.ch[0][12000 + 480] == Catch::Approx (g).margin (1e-6));
+    CHECK (out.ch[1][36000 + 479] == Catch::Approx (0.5 * g).margin (1e-6));
+    CHECK (out.ch[0][36000 + 480] == 0.0f);
+    p.tracks[0].inserts.push_back ({ "no such thing", {} });
+    CHECK_THROWS (render (p));
+}
+
+TEST_CASE ("engine: delay compensation - processors that report their latency change nothing but the engine's own latency")
+{
+    // the many-track project (a folder, sends before and after the fader, two chained bus tracks, automation):
+    // rendered plain, then with latency-reporting delays on tracks, the folder and a bus - the same samples
+    {
+        Audio a; a.sampleRate = 48000; a.ch.assign (2, std::vector<float> (48000));
+        unsigned x = 777;
+        for (size_t i = 0; i < 48000; ++i) for (int c = 0; c < 2; ++c) { x = x * 1664525u + 1013904223u; a.ch[(size_t) c][i] = (float) ((int) (x >> 8) % 20001 - 10000) / 20000.0f; }
+        writeWavFloat (tmp ("me_noise2.wav"), a);
+    }
+    Project p; p.length = 2.0; p.panLaw = PanLaw::minus3; p.masterVolumeDb = -3; p.sources["s"] = tmp ("me_noise2.wav");
+    { Track f; f.folder = true; f.volumeDb = -2; f.pan = 0.2; f.sends.push_back ({ 1, -9.0, false, false }); f.volumeAutomation = { { 0.2, -6.0 }, { 1.5, 0.0 } }; p.tracks.push_back (f); }
+    for (int i = 0; i < 12; ++i)
+    {
+        Track t; t.volumeDb = -6.0 - i * 0.5; t.pan = -1.0 + i / 5.5;
+        if (i < 4) t.parent = 0; else if (i < 8) t.sends.push_back ({ 0, -3.0 - i, i % 2 == 0, false });
+        if (i == 9) t.panAutomation = { { 0.0, -1.0 }, { 2.0, 1.0 } };
+        Clip c; c.source = "s"; c.start = 0.013 * i; c.length = 0.9; c.offset = 0.002 * i; c.fadeIn = 0.05; c.fadeOut = 0.1;
+        t.clips.push_back (c); c.start += 1.0; t.clips.push_back (c);
+        p.tracks.push_back (t);
+    }
+    { Track b; b.returnBus = 0; b.volumeDb = -4; b.sends.push_back ({ 1, -6.0, true, false }); p.tracks.push_back (b); }
+    { Track b; b.returnBus = 1; b.pan = -0.5; p.tracks.push_back (b); }
+    const auto plain = render (p);
+
+    auto late = [] (double frames) { return Insert { "latency", { { "frames", frames } } }; };
+    p.tracks[0].inserts.push_back (late (300));        // the folder
+    p.tracks[1].inserts.push_back (late (1000));       // a child of it
+    p.tracks[3].inserts.push_back (late (64)); p.tracks[3].inserts.push_back (late (17));
+    p.tracks[5].inserts.push_back (late (2048));       // a track with a pre-fader send
+    p.tracks[6].inserts.push_back (late (5));          // a track with a post-fader send
+    p.tracks[10].inserts.push_back (late (777));       // the pan-automated track
+    p.tracks[11].inserts.push_back (late (1));         // (index 10 is the pan-automated track: i == 9, after the folder)
+    p.tracks[13].inserts.push_back (late (480));       // the first bus track
+    {
+        Player pl (p, 512);
+        CHECK (pl.latency() > 2048);
+    }
+    for (int threads : { 0, 3 })
+        for (int block : { 512, 100 })
+        {
+            RenderOptions o; o.threads = threads; o.blockSize = block;
+            const auto comp = render (p, o);
+            INFO ("threads " << threads << " block " << block);
+            CHECK (comp.ch[0] == plain.ch[0]);
+            CHECK (comp.ch[1] == plain.ch[1]);
+        }
 }

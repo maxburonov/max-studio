@@ -4,6 +4,7 @@
 // buses, sends to bus tracks, a master volume.
 // Read from a JSON file (tests/engine/cases/*.json) that the yardstick turns into a Tracktion edit too, so both
 // engines play the same thing.
+#include "maxengine/Processor.h"
 #include <map>
 #include <string>
 #include <vector>
@@ -44,6 +45,7 @@ namespace maxengine
         int returnBus = -1;                   // the bus whose sends come in at this track's start (a bus track), or -1
         std::vector<Send> sends;
         std::vector<AutoPoint> volumeAutomation, panAutomation;      // when not empty they replace volumeDb / pan
+        std::vector<Insert> inserts;          // in order, before the fader (and before the pre-fader sends)
     };
 
     struct Project

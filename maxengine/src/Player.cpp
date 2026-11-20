@@ -4,6 +4,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <vector>
@@ -30,8 +31,32 @@ namespace maxengine
             Fade fadeInType = Fade::linear, fadeOutType = Fade::linear;
         };
 
-        // what comes into a node from another: its signal before the fader (pre) or after (post), times a gain
-        struct Feed { int from = 0; bool pre = false; float gain = 1; };
+        // a fixed delay for one stereo signal (delay compensation): in goes a block (or silence), out comes the block
+        // from `frames` earlier. It knows when it holds only silence, so quiet paths cost nothing.
+        struct DelayLine
+        {
+            int frames = 0;
+            std::vector<float> bl, br; size_t at = 0;
+            long long quietFor = 1LL << 40;          // frames of silence pushed since the last sound
+            void setFrames (int f) { frames = f; bl.assign ((size_t) std::max (1, f), 0.0f); br = bl; at = 0; quietFor = 1LL << 40; }
+            // adds the delayed signal x gain into outL / outR; inL == nullptr: silence comes in. True when it added sound.
+            bool run (const float* inL, const float* inR, float gain, float* outL, float* outR, int n)
+            {
+                if (inL == nullptr && quietFor >= frames) return false;
+                for (int i = 0; i < n; ++i)
+                {
+                    outL[i] += bl[at] * gain; outR[i] += br[at] * gain;
+                    bl[at] = inL != nullptr ? inL[i] : 0.0f; br[at] = inL != nullptr ? inR[i] : 0.0f;
+                    if (++at == bl.size()) at = 0;
+                }
+                quietFor = inL != nullptr ? 0 : quietFor + n;
+                return true;
+            }
+        };
+
+        // what comes into a node from another: its signal before the fader (pre) or after (post), times a gain,
+        // delayed so that every input of the node is equally late
+        struct Feed { int from = 0; bool pre = false; float gain = 1; int latency = 0; DelayLine line; };
 
         // A node: one track (or folder, or bus track). In: its clips + its feeds (a folder's children, a bus's sends),
         // summed in a fixed order. Then the fader and pan. `pre` is kept only when someone taps it.
@@ -39,6 +64,11 @@ namespace maxengine
         {
             std::vector<PClip> clips;
             std::vector<Feed> feeds;        // in track order
+            std::vector<std::unique_ptr<Processor>> inserts;      // before the fader
+            // delay compensation: how late this node's signal is where its inputs meet (the latest input sets it; the
+            // clips are simply read that much later, the feeds go through delay lines), and after its inserts
+            int inLatency = 0, outLatency = 0;
+            DelayLine masterLine;           // to the master: until all its inputs are equally late
             float l = 1, r = 1;
             // automation: the gains are worked out every `controlStep` frames of the TIMELINE (frame 0, 32, 64 ... - so
             // the block size changes nothing) and run in straight lines between
@@ -68,6 +98,7 @@ namespace maxengine
         std::vector<int> levelEnd;          // nodes [levelEnd[k - 1], levelEnd[k]) do not feed each other: one parallel step
         std::vector<int> masterOrder;       // the nodes the master adds, in track order
         float ml = 1, mr = 1;
+        int latency = 0;                    // the master's: every node reaching it is made this late
 
         // the block being worked on
         long long b0 = 0; int n = 0;
@@ -84,14 +115,15 @@ namespace maxengine
         std::atomic<bool> quit { false };
         void wakeWorkers (int count) { if (count == 1) sleepCv.notify_one(); else if (count > 1) sleepCv.notify_all(); }
 
-        void runNode (PNode& t) const
+        void runNode (PNode& t)
         {
             // the input: clips, then feeds, into the output buffer
             bool any = false;
             auto begin = [&] { if (! any) { std::fill (t.ol.begin(), t.ol.begin() + n, 0.0f); std::fill (t.orr.begin(), t.orr.begin() + n, 0.0f); any = true; } };
+            const long long c0 = b0 - t.inLatency;          // the timeline frame the clips play at this block's start
             for (auto& c : t.clips)
             {
-                const long long a = std::max (b0, c.start), e = std::min (b0 + n, c.end);
+                const long long a = std::max (c0, c.start), e = std::min (c0 + n, c.end);
                 if (e <= a) continue;
                 begin();
                 const auto& L = c.src->ch[0];
@@ -105,18 +137,32 @@ namespace maxengine
                     float g = c.gain;
                     if (c.fadeInS > 0 && (double) in < c.fadeInS) g *= fadeGain (c.fadeInType, (float) ((double) in / c.fadeInS));
                     if (c.fadeOutS > 0 && (double) (c.end - i) <= c.fadeOutS) g *= fadeGain (c.fadeOutType, (float) ((double) (c.end - i) / c.fadeOutS));
-                    t.ol[(size_t) (i - b0)] += L[(size_t) s] * g;
-                    t.orr[(size_t) (i - b0)] += R[(size_t) s] * g;
+                    t.ol[(size_t) (i - c0)] += L[(size_t) s] * g;
+                    t.orr[(size_t) (i - c0)] += R[(size_t) s] * g;
                 }
             }
             for (auto& f : t.feeds)
             {
                 const auto& src = nodes[(size_t) f.from];
-                if (! (f.pre ? src.preSounded : src.sounded)) continue;
-                begin();
+                const bool has = f.pre ? src.preSounded : src.sounded;
                 const float* sl = f.pre ? src.pl.data() : src.ol.data(); const float* sr = f.pre ? src.pr.data() : src.orr.data();
+                if (f.line.frames > 0)
+                {
+                    if (! has && f.line.quietFor >= f.line.frames) continue;
+                    begin();
+                    f.line.run (has ? sl : nullptr, has ? sr : nullptr, f.gain, t.ol.data(), t.orr.data(), n);
+                    continue;
+                }
+                if (! has) continue;
+                begin();
                 if (f.gain == 1.0f) for (int i = 0; i < n; ++i) { t.ol[(size_t) i] += sl[i]; t.orr[(size_t) i] += sr[i]; }
                 else                for (int i = 0; i < n; ++i) { t.ol[(size_t) i] += sl[i] * f.gain; t.orr[(size_t) i] += sr[i] * f.gain; }
+            }
+            // the inserts always run (a reverb's tail, a delay's echoes go on after the input stops)
+            if (! t.inserts.empty())
+            {
+                begin();
+                for (auto& p : t.inserts) p->process (t.ol.data(), t.orr.data(), n);
             }
             t.preSounded = any && t.keepPre && ! t.silent;
             if (t.preSounded) { std::copy (t.ol.begin(), t.ol.begin() + n, t.pl.begin()); std::copy (t.orr.begin(), t.orr.begin() + n, t.pr.begin()); }
@@ -124,17 +170,20 @@ namespace maxengine
             if (t.sounded && ! t.automated) for (int i = 0; i < n; ++i) { t.ol[(size_t) i] *= t.l; t.orr[(size_t) i] *= t.r; }
             else if (t.sounded)
             {
-                long long f = b0;
-                while (f < b0 + n)
+                // (the signal at the fader is outLatency late: the curve is read that much earlier)
+                const long long shift = t.outLatency;
+                long long f = b0 - shift;
+                const long long end = f + n;
+                while (f < end)
                 {
-                    const long long seg = f - (f % controlStep), segEnd = std::min (seg + controlStep, b0 + n);
+                    const long long seg = f - (((f % controlStep) + controlStep) % controlStep), segEnd = std::min (seg + controlStep, end);
                     float l0, r0, l1, r1;
                     t.gainsAt (seg, l0, r0); t.gainsAt (seg + controlStep, l1, r1);
                     const float dl = (l1 - l0) / (float) controlStep, dr = (r1 - r0) / (float) controlStep;
                     for (; f < segEnd; ++f)
                     {
                         const float x = (float) (f - seg);
-                        t.ol[(size_t) (f - b0)] *= l0 + dl * x; t.orr[(size_t) (f - b0)] *= r0 + dr * x;
+                        t.ol[(size_t) (f + shift - b0)] *= l0 + dl * x; t.orr[(size_t) (f + shift - b0)] *= r0 + dr * x;
                     }
                 }
             }
@@ -168,7 +217,7 @@ namespace maxengine
         }
     };
 
-    Player::Player (const Project& p, int maxBlock, int threads) : d (std::make_unique<Impl>())
+    Player::Player (const Project& p, int maxBlock, int threads, ProcessorFactory factory) : d (std::make_unique<Impl>())
     {
         const double sr = p.sampleRate;
         for (auto& [key, file] : p.sources)
@@ -263,7 +312,26 @@ namespace maxengine
                 pc.fadeInType = c.fadeInType; pc.fadeOutType = c.fadeOutType;
                 node.clips.push_back (pc);
             }
-            for (auto f : feeds[(size_t) i]) { f.from = place[(size_t) f.from]; node.feeds.push_back (f); }
+            for (auto& in : t.inserts)
+            {
+                std::unique_ptr<Processor> proc = factory ? factory (in) : nullptr;
+                if (proc == nullptr) proc = makeBuiltIn (in);
+                if (proc == nullptr) throw std::runtime_error ("track " + t.name + ": no processor of the type " + in.type);
+                proc->prepare (sr, std::max (1, maxBlock));
+                node.inserts.push_back (std::move (proc));
+            }
+            // how late: the latest input sets the node's own time; the others wait in delay lines
+            for (auto f : feeds[(size_t) i])
+            {
+                const auto& src = d->nodes[(size_t) place[(size_t) f.from]];       // (built already: it runs before this one)
+                f.from = place[(size_t) f.from];
+                f.latency = f.pre ? src.outLatency : src.outLatency;                // (pre: after the inserts too)
+                node.inLatency = std::max (node.inLatency, f.latency);
+                node.feeds.push_back (std::move (f));
+            }
+            for (auto& f : node.feeds) f.line.setFrames (node.inLatency - f.latency);
+            node.outLatency = node.inLatency;
+            for (auto& proc : node.inserts) node.outLatency += std::max (0, proc->latencyFrames());
             node.silent = ! heard[(size_t) i];
             node.toMaster = t.parent < 0;
             node.keepPre = tapped[(size_t) i] != 0;
@@ -272,6 +340,8 @@ namespace maxengine
             if (k + 1 == count || level[(size_t) order[(size_t) k + 1]] != level[(size_t) i]) d->levelEnd.push_back (k + 1);
         }
         for (int i = 0; i < count; ++i) if (d->nodes[(size_t) place[(size_t) i]].toMaster) d->masterOrder.push_back (place[(size_t) i]);
+        for (int k : d->masterOrder) d->latency = std::max (d->latency, d->nodes[(size_t) k].outLatency);
+        for (int k : d->masterOrder) d->nodes[(size_t) k].masterLine.setFrames (d->latency - d->nodes[(size_t) k].outLatency);
         trackGains (p.masterVolumeDb, 0.0, PanLaw::linear, true, d->ml, d->mr);
         for (int i = 0; i < threads; ++i) d->workers.emplace_back ([impl = d.get()] { impl->workerLoop(); });
     }
@@ -282,6 +352,8 @@ namespace maxengine
         d->sleepCv.notify_all();
         for (auto& w : d->workers) w.join();
     }
+
+    int Player::latency() const { return d->latency; }
 
     void Player::process (float* left, float* right, int n)
     {
@@ -304,8 +376,9 @@ namespace maxengine
         std::fill (left, left + n, 0.0f); std::fill (right, right + n, 0.0f);
         for (int k : s.masterOrder)         // in track order: the same sum whatever the threads did
         {
-            const auto& t = s.nodes[(size_t) k];
-            if (t.sounded) for (int i = 0; i < n; ++i) { left[i] += t.ol[(size_t) i]; right[i] += t.orr[(size_t) i]; }
+            auto& t = s.nodes[(size_t) k];
+            if (t.masterLine.frames > 0) t.masterLine.run (t.sounded ? t.ol.data() : nullptr, t.sounded ? t.orr.data() : nullptr, 1.0f, left, right, n);
+            else if (t.sounded) for (int i = 0; i < n; ++i) { left[i] += t.ol[(size_t) i]; right[i] += t.orr[(size_t) i]; }
         }
         if (s.ml != 1.0f || s.mr != 1.0f) for (int i = 0; i < n; ++i) { left[i] *= s.ml; right[i] *= s.mr; }
         pos += n;

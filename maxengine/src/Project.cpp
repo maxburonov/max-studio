@@ -51,6 +51,12 @@ namespace maxengine
                 t.sends.push_back ({ (int) sj.num ("bus", 0), sj.num ("gainDb", 0), sj.flag ("pre", false), sj.flag ("mute", false) });
             for (auto& a : tj.arr ("volumeAutomation")) t.volumeAutomation.push_back ({ a.num ("time", 0), a.num ("db", 0) });
             for (auto& a : tj.arr ("panAutomation")) t.panAutomation.push_back ({ a.num ("time", 0), a.num ("pan", 0) });
+            for (auto& ij : tj.arr ("inserts"))
+            {
+                Insert in; in.type = ij.str ("type");
+                for (auto& [k, v] : ij.o) if (v.kind == Json::number) in.params[k] = v.n;
+                t.inserts.push_back (std::move (in));
+            }
             if (t.parent >= (int) p.tracks.size() || (t.parent >= 0 && ! p.tracks[(size_t) t.parent].folder))
                 throw std::runtime_error ("track " + t.name + ": its parent must be a folder listed before it");
             p.tracks.push_back (std::move (t));

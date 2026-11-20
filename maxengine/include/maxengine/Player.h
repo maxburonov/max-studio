@@ -19,12 +19,17 @@ namespace maxengine
     {
     public:
         // threads: the workers beside the calling thread (0 = everything on the calling thread)
-        Player (const Project&, int maxBlockSize, int threads = 0);      // loads the sources; throws std::runtime_error
+        // loads the sources; throws std::runtime_error. `factory` makes the processors of the inserts (the built-in
+        // test ones when it is empty or does not know a type; an unknown type is an error)
+        Player (const Project&, int maxBlockSize, int threads = 0, ProcessorFactory factory = {});
         ~Player();
         Player (const Player&) = delete;
         Player& operator= (const Player&) = delete;
 
-        long long position() const { return pos; }                       // frames from the project's start
+        // Delay compensation: processors that report a latency make everything else wait for them, so what comes out
+        // of process() is the project `latency()` frames late - output frame f is timeline frame f - latency().
+        int latency() const;
+        long long position() const { return pos; }                       // output frames since the start (see latency())
         void setPosition (long long frame) { pos = frame; }
         // the next n frames (n <= maxBlockSize) into left / right; real-time safe
         void process (float* left, float* right, int n);

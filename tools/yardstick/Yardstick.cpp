@@ -75,6 +75,18 @@ static bool renderCase (te::Engine& engine, const juce::File& json, const juce::
                 vp->panParam->getCurve().addPoint (te::TimePosition::fromSeconds ((double) pa[k].getProperty ("time", 0.0)),
                                                    (float) (double) pa[k].getProperty ("pan", 0.0), 0.0f, nullptr);
         }
+        // inserts before the fader. "latency": Tracktion's own latency tester (a delay that reports itself)
+        auto inserts = tj.getProperty ("inserts", {});
+        for (int k = 0; inserts.isArray() && k < inserts.size(); ++k)
+        {
+            if (inserts[k].getProperty ("type", "").toString() != "latency") { std::cout << "  no reference for the insert type " << inserts[k].getProperty ("type", "").toString() << std::endl; return false; }
+            if (auto lp = dynamic_cast<te::LatencyPlugin*> (edit->getPluginCache().createNewPlugin (te::LatencyPlugin::xmlTypeName, {}).get()))
+            {
+                lp->latencyTimeSeconds = (float) ((double) inserts[k].getProperty ("frames", 0.0) / sr);
+                created->pluginList.insertPlugin (*lp, vp != nullptr ? created->pluginList.indexOf (vp) : -1, nullptr);
+            }
+            else { std::cout << "  no latency plug-in" << std::endl; return false; }
+        }
         created->setMute ((bool) tj.getProperty ("mute", false));
         created->setSolo ((bool) tj.getProperty ("solo", false));
         // a bus track: the return first in its chain (as the app's "make this track a bus")
@@ -189,6 +201,7 @@ int main (int argc, char** argv)
     if (argc != 3) { std::cout << "usage: max_yardstick <cases dir> <out dir>" << std::endl; return 2; }
     juce::ScopedJuceInitialiser_GUI gui;
     te::Engine engine { "Max Yardstick", std::make_unique<RunUI>(), nullptr };
+    engine.getPluginManager().createBuiltInType<te::LatencyPlugin>();
     const auto cwd = juce::File::getCurrentWorkingDirectory();
     const auto cases = cwd.getChildFile (juce::String::fromUTF8 (argv[1])), outDir = cwd.getChildFile (juce::String::fromUTF8 (argv[2]));
     outDir.createDirectory();

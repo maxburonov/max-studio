@@ -1,0 +1,65 @@
+{
+ "sampleRate": 48000,
+ "length": 8.0,
+ "panLaw": "linear",
+ "sources": {
+  "drums": "../sources/drums.wav",
+  "tone": "../sources/tone.wav",
+  "noise": "../sources/noise.wav"
+ },
+ "tracks": [
+  {
+   "name": "Drums",
+   "clips": [
+    {
+     "source": "drums",
+     "start": 0.0,
+     "length": 8.0
+    }
+   ],
+   "inserts": [
+    {
+     "type": "latency",
+     "frames": 1500
+    }
+   ],
+   "sends": [
+    {
+     "bus": 0,
+     "gainDb": -6.0,
+     "pre": false
+    }
+   ]
+  },
+  {
+   "name": "Noise",
+   "clips": [
+    {
+     "source": "noise",
+     "start": 1.0,
+     "length": 3.0
+    }
+   ],
+   "volumeDb": -12.0,
+   "sends": [
+    {
+     "bus": 0,
+     "gainDb": -3.0,
+     "pre": true
+    }
+   ]
+  },
+  {
+   "name": "Bus",
+   "clips": [],
+   "returnBus": 0,
+   "volumeDb": -3.0,
+   "inserts": [
+    {
+     "type": "latency",
+     "frames": 375
+    }
+   ]
+  }
+ ]
+}
