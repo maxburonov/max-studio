@@ -17,15 +17,16 @@ namespace maxengine
 
         // Where a clip's times fall between frames (measured against the reference, cases 08 - 11): the clip plays the
         // frames [round (start), round (end)); frame i reads the source frame nearest its own time in the clip,
-        // round (i - start + offset) with start and offset NOT rounded first - no interpolation, the audio is never
-        // resampled by a fraction of a frame. The fades count from the rounded edges. (The reference bends a fade's
+        // round (i - start + offset) with start and offset NOT rounded first (kept as i + floor (offset - start + 0.5),
+        // the same for every frame) - no interpolation, the audio is never resampled by a fraction of a frame. The fades count from the rounded edges. (The reference bends a fade's
         // first block by the start's fraction - a slope 0.4 % off in case 08, and different at another block size;
         // ours does not depend on the block size, so such fades sit ~90 dB under instead of at the rounding floor.)
         struct PClip
         {
-            const Audio* src = nullptr;
+            StreamSource* src = nullptr;
+            StreamSource::Cursor* cursor = nullptr;
             double fadeInS = 0, fadeOutS = 0;         // in frames, not rounded
-            double srcAtZero = 0;                     // offset - start in frames: the source position of timeline frame 0
+            long long srcShift = 0;                   // the source frame of timeline frame 0: floor (offset - start + 0.5), in frames
             long long start = 0, end = 0;             // the frames it plays
             float gain = 1;
             Fade fadeInType = Fade::linear, fadeOutType = Fade::linear;
@@ -86,6 +87,7 @@ namespace maxengine
             bool silent = false;            // muted (or not soloed): nothing leaves it - its output and all its sends are silence (case 19)
             bool keepPre = false;
             std::vector<float> ol, orr, pl, pr;      // this block: the output, and the pre-fader signal
+            std::vector<float> sl, sr;               // a clip's source frames for this block
             bool sounded = false;           // this block's output has something
             bool preSounded = false;
         };
@@ -93,7 +95,42 @@ namespace maxengine
 
     struct Player::Impl
     {
-        std::map<std::string, Audio> files;
+        std::map<std::string, std::unique_ptr<StreamSource>> files;
+        bool realTime = false;
+        int aheadChunks = 4; long long aheadFrames = 0;
+        static constexpr long long farAway = -(1LL << 50);
+        std::atomic<long long> epoch { 0 };       // grows with every block (the sources free memory by it)
+        // the loader (real time only): reads the files' pieces ahead of the cursors
+        std::thread loader;
+        std::mutex loadMutex; std::condition_variable loadCv;
+        void loaderLoop()
+        {
+            for (;;)
+            {
+                { std::unique_lock<std::mutex> lock (loadMutex); loadCv.wait_for (lock, std::chrono::milliseconds (5)); }
+                if (quit.load (std::memory_order_acquire)) return;
+                serviceAll();
+            }
+        }
+        // one piece per source per round, until nothing is missing (so no source waits behind another's long list)
+        void serviceAll()
+        {
+            for (bool again = true; again && ! quit.load (std::memory_order_acquire);)
+            {
+                again = false;
+                for (auto& [k, src] : files) { (void) k; again = src->service (aheadChunks, epoch.load (std::memory_order_acquire)) || again; }
+            }
+        }
+        // the cursors as they stand at output frame `frame` (playing clips at their place, coming ones at their start)
+        void aimCursors (long long frame)
+        {
+            for (auto& t : nodes)
+                for (auto& c : t.clips)
+                {
+                    const long long c0 = frame - t.inLatency;
+                    c.cursor->pos.store (c0 >= c.end ? farAway : c0 >= c.start ? c0 + c.srcShift : (c.start - c0 < aheadFrames ? c.start + c.srcShift : farAway), std::memory_order_release);
+                }
+        }
         std::vector<PNode> nodes;           // in the order they run: every node after the ones that feed it
         std::vector<int> levelEnd;          // nodes [levelEnd[k - 1], levelEnd[k]) do not feed each other: one parallel step
         std::vector<int> masterOrder;       // the nodes the master adds, in track order
@@ -124,22 +161,28 @@ namespace maxengine
             for (auto& c : t.clips)
             {
                 const long long a = std::max (c0, c.start), e = std::min (c0 + n, c.end);
-                if (e <= a) continue;
-                begin();
-                const auto& L = c.src->ch[0];
-                const auto& R = c.src->ch[c.src->channels() > 1 ? 1 : 0];
-                const long long have = (long long) c.src->frames();
-                for (long long i = a; i < e; ++i)
+                if (e <= a)
                 {
-                    const long long in = i - c.start;                             // frames into the clip
-                    const long long s = std::llround ((double) i + c.srcAtZero);
-                    if (s < 0 || s >= have) continue;
-                    float g = c.gain;
-                    if (c.fadeInS > 0 && (double) in < c.fadeInS) g *= fadeGain (c.fadeInType, (float) ((double) in / c.fadeInS));
-                    if (c.fadeOutS > 0 && (double) (c.end - i) <= c.fadeOutS) g *= fadeGain (c.fadeOutType, (float) ((double) (c.end - i) / c.fadeOutS));
-                    t.ol[(size_t) (i - c0)] += L[(size_t) s] * g;
-                    t.orr[(size_t) (i - c0)] += R[(size_t) s] * g;
+                    // not playing now: about to (its first piece is asked for ahead of time), or over (its pieces can go)
+                    const long long want = c.start >= c0 + n && c.start - (c0 + n) < aheadFrames ? c.start + c.srcShift : farAway;
+                    if (c.cursor->pos.load (std::memory_order_relaxed) != want) c.cursor->pos.store (want, std::memory_order_release);
+                    continue;
                 }
+                begin();
+                const int count = (int) (e - a);
+                c.src->read (*c.cursor, a + c.srcShift, count, t.sl.data(), t.sr.data(), ! realTime);
+                float* ol = t.ol.data() + (a - c0); float* orr = t.orr.data() + (a - c0);
+                const bool fades = (c.fadeInS > 0 && (double) (a - c.start) < c.fadeInS) || (c.fadeOutS > 0 && (double) (c.end - e + 1) <= c.fadeOutS);
+                if (! fades) for (int k = 0; k < count; ++k) { ol[k] += t.sl[(size_t) k] * c.gain; orr[k] += t.sr[(size_t) k] * c.gain; }
+                else
+                    for (int k = 0; k < count; ++k)
+                    {
+                        const long long i = a + k, in = i - c.start;              // frames into the clip
+                        float g = c.gain;
+                        if (c.fadeInS > 0 && (double) in < c.fadeInS) g *= fadeGain (c.fadeInType, (float) ((double) in / c.fadeInS));
+                        if (c.fadeOutS > 0 && (double) (c.end - i) <= c.fadeOutS) g *= fadeGain (c.fadeOutType, (float) ((double) (c.end - i) / c.fadeOutS));
+                        ol[k] += t.sl[(size_t) k] * g; orr[k] += t.sr[(size_t) k] * g;
+                    }
             }
             for (auto& f : t.feeds)
             {
@@ -217,16 +260,21 @@ namespace maxengine
         }
     };
 
-    Player::Player (const Project& p, int maxBlock, int threads, ProcessorFactory factory) : d (std::make_unique<Impl>())
+    Player::Player (const Project& p, const Options& opt) : d (std::make_unique<Impl>())
     {
         const double sr = p.sampleRate;
+        const int maxBlock = opt.maxBlockSize, threads = opt.threads;
+        const auto& factory = opt.processors;
+        d->realTime = opt.realTime; d->aheadChunks = std::max (1, opt.aheadChunks);
+        d->aheadFrames = (long long) std::max (64, opt.chunkFrames);
         for (auto& [key, file] : p.sources)
         {
             (void) file;
-            auto a = readWav (p.sourcePath (key));
-            if (a.sampleRate != sr) throw std::runtime_error ("source " + key + " is at " + std::to_string ((int) a.sampleRate) + " Hz (for now sources play at the project's rate only)");
-            if (a.channels() < 1) throw std::runtime_error ("source " + key + " has no channels");
-            d->files[key] = std::move (a);
+            const auto path = p.sourcePath (key);
+            std::unique_ptr<FileReader> reader = opt.readers ? opt.readers (path) : nullptr;
+            if (reader == nullptr) reader = openWavReader (path);
+            if (reader->sampleRate() != sr) throw std::runtime_error ("source " + key + " is at " + std::to_string ((int) reader->sampleRate()) + " Hz (for now sources play at the project's rate only)");
+            d->files[key] = std::make_unique<StreamSource> (std::move (reader), opt.chunkFrames);
         }
         const int count = (int) p.tracks.size();
         auto parentOf = [&] (int i) { return p.tracks[(size_t) i].parent; };
@@ -295,7 +343,7 @@ namespace maxengine
             // the pan rule: a stereo source is balanced, a mono one takes the law. Stereo: a folder; a track with any
             // stereo clip (a muted one too). A track with no clips - a bus track - counts as mono, as in the app today.
             bool stereo = t.folder;
-            for (auto& c : t.clips) stereo = stereo || d->files.at (c.source).channels() > 1;
+            for (auto& c : t.clips) stereo = stereo || d->files.at (c.source)->channels() > 1;
             trackGains (t.volumeDb, t.pan, p.panLaw, stereo, node.l, node.r);
             node.automated = ! t.volumeAutomation.empty() || ! t.panAutomation.empty();
             node.volAuto = t.volumeAutomation; node.panAuto = t.panAutomation;
@@ -304,9 +352,10 @@ namespace maxengine
             {
                 if (c.mute || c.length <= 0) continue;
                 PClip pc;
-                pc.src = &d->files.at (c.source);
+                pc.src = d->files.at (c.source).get();
+                pc.cursor = pc.src->addCursor();
                 pc.start = std::llround (c.start * sr); pc.end = std::llround ((c.start + c.length) * sr);
-                pc.srcAtZero = c.offset * sr - c.start * sr;
+                pc.srcShift = (long long) std::floor (c.offset * sr - c.start * sr + 0.5);
                 pc.gain = (float) std::pow (10.0, c.gainDb / 20.0);
                 pc.fadeInS = c.fadeIn * sr; pc.fadeOutS = c.fadeOut * sr;
                 pc.fadeInType = c.fadeInType; pc.fadeOutType = c.fadeOutType;
@@ -337,6 +386,7 @@ namespace maxengine
             node.keepPre = tapped[(size_t) i] != 0;
             node.ol.assign ((size_t) std::max (1, maxBlock), 0.0f); node.orr = node.ol;
             if (node.keepPre) { node.pl = node.ol; node.pr = node.ol; }
+            if (! node.clips.empty()) { node.sl = node.ol; node.sr = node.ol; }
             if (k + 1 == count || level[(size_t) order[(size_t) k + 1]] != level[(size_t) i]) d->levelEnd.push_back (k + 1);
         }
         for (int i = 0; i < count; ++i) if (d->nodes[(size_t) place[(size_t) i]].toMaster) d->masterOrder.push_back (place[(size_t) i]);
@@ -344,13 +394,32 @@ namespace maxengine
         for (int k : d->masterOrder) d->nodes[(size_t) k].masterLine.setFrames (d->latency - d->nodes[(size_t) k].outLatency);
         trackGains (p.masterVolumeDb, 0.0, PanLaw::linear, true, d->ml, d->mr);
         for (int i = 0; i < threads; ++i) d->workers.emplace_back ([impl = d.get()] { impl->workerLoop(); });
+        if (d->realTime)
+        {
+            d->aimCursors (0);
+            for (auto& [k, src] : d->files) { (void) k; src->preload (d->aheadChunks, 0); }
+            d->loader = std::thread ([impl = d.get()] { impl->loaderLoop(); });
+        }
     }
+
+    void Player::setPosition (long long frame)
+    {
+        pos = frame;
+        if (! d->realTime) return;
+        d->aimCursors (frame);
+        d->serviceAll();
+    }
+
+    long long Player::underruns() const { long long n = 0; for (auto& [k, src] : d->files) { (void) k; n += src->misses(); } return n; }
 
     Player::~Player()
     {
         { std::lock_guard<std::mutex> lock (d->sleepMutex); d->quit.store (true, std::memory_order_release); }
         d->sleepCv.notify_all();
         for (auto& w : d->workers) w.join();
+        { std::lock_guard<std::mutex> lock (d->loadMutex); }
+        d->loadCv.notify_all();
+        if (d->loader.joinable()) d->loader.join();
     }
 
     int Player::latency() const { return d->latency; }
@@ -363,6 +432,7 @@ namespace maxengine
         s.next.store (0, std::memory_order_release);
         s.done.store (0, std::memory_order_release);
         s.b0 = pos; s.n = n;
+        s.epoch.fetch_add (1, std::memory_order_acq_rel);
         int begin = 0;
         for (int end : s.levelEnd)
         {
@@ -382,5 +452,8 @@ namespace maxengine
         }
         if (s.ml != 1.0f || s.mr != 1.0f) for (int i = 0; i < n; ++i) { left[i] *= s.ml; right[i] *= s.mr; }
         pos += n;
+        // the files: in real time the loader is told there is work (no lock taken); a render looks after them here
+        if (s.realTime) s.loadCv.notify_one();
+        else for (auto& [k, src] : s.files) { (void) k; src->service (1, s.epoch.load (std::memory_order_acquire)); }
     }
 }

@@ -10,7 +10,8 @@ namespace maxengine
     {
         const long long total = std::llround (p.length * p.sampleRate);
         const int block = std::max (1, opt.blockSize);
-        Player player (p, block, opt.threads, opt.factory);
+        Player::Options po; po.maxBlockSize = block; po.threads = opt.threads; po.processors = opt.factory; po.readers = opt.readers;
+        Player player (p, po);
         // the output is latency() frames late (delay compensation): that much is played first and dropped, so the
         // file starts at the project's start
         const long long late = player.latency();
