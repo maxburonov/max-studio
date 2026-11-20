@@ -34,23 +34,55 @@ static bool renderCase (te::Engine& engine, const juce::File& json, const juce::
     const auto law = (te::PanLaw) juce::jmax (0, laws.indexOf (lawName));
 
     auto edit = te::Edit::createSingleTrackEdit (engine);
+    for (auto* t : te::getAudioTracks (*edit)) edit->deleteTrack (t);
     auto tracks = j.getProperty ("tracks", {});
     const int n = tracks.isArray() ? tracks.size() : 0;
-    edit->ensureNumberOfAudioTracks (n);
-    auto ats = te::getAudioTracks (*edit);
     auto sources = j.getProperty ("sources", {});
+    // the tracks in file order; a track with a parent goes inside that folder, after its last child so far
+    juce::Array<te::Track*> made; juce::Array<te::Track*> lastChild;
+    te::Track* lastTop = nullptr;
     for (int i = 0; i < n; ++i)
     {
-        auto tj = tracks[i]; auto* t = ats[i];
-        t->setName (tj.getProperty ("name", "Track").toString());
-        if (auto vp = t->getVolumePlugin())
+        auto tj = tracks[i];
+        const int parent = (int) tj.getProperty ("parent", -1);
+        te::Track* parentTrack = parent >= 0 ? made[parent] : nullptr;
+        auto at = parent < 0 && lastTop == nullptr ? te::TrackInsertPoint::getEndOfTracks (*edit)
+                                                   : te::TrackInsertPoint (parentTrack, parent >= 0 ? lastChild[parent] : lastTop);
+        te::Track::Ptr created;
+        if ((bool) tj.getProperty ("folder", false)) created = edit->insertNewFolderTrack (at, nullptr, true);      // a submix folder, as the app makes them
+        else created = edit->insertNewAudioTrack (at, nullptr);
+        if (created == nullptr) { std::cout << "  no track " << i << std::endl; return false; }
+        made.add (created.get()); lastChild.add (nullptr);
+        if (parent >= 0) lastChild.set (parent, created.get()); else lastTop = created.get();
+        created->setName (tj.getProperty ("name", "Track").toString());
+
+        te::VolumeAndPanPlugin* vp = nullptr;
+        for (auto* pl : created->pluginList) if (auto* v = dynamic_cast<te::VolumeAndPanPlugin*> (pl)) vp = v;
+        if (vp != nullptr)
         {
             vp->setPanLaw (law);
             vp->setVolumeDb ((float) (double) tj.getProperty ("volumeDb", 0.0));
             vp->setPan ((float) (double) tj.getProperty ("pan", 0.0));
         }
-        t->setMute ((bool) tj.getProperty ("mute", false));
-        t->setSolo ((bool) tj.getProperty ("solo", false));
+        created->setMute ((bool) tj.getProperty ("mute", false));
+        created->setSolo ((bool) tj.getProperty ("solo", false));
+        // a bus track: the return first in its chain (as the app's "make this track a bus")
+        if (const int bus = (int) tj.getProperty ("returnBus", -1); bus >= 0)
+            if (auto ret = dynamic_cast<te::AuxReturnPlugin*> (edit->getPluginCache().createNewPlugin (te::AuxReturnPlugin::xmlTypeName, {}).get()))
+            { ret->busNumber = bus; created->pluginList.insertPlugin (*ret, 0, nullptr); }
+        // sends: before the fader ("pre") or right after it (the app's taps)
+        auto sends = tj.getProperty ("sends", {});
+        for (int k = 0; sends.isArray() && k < sends.size(); ++k)
+            if (auto sp = dynamic_cast<te::AuxSendPlugin*> (edit->getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
+            {
+                sp->busNumber = (int) sends[k].getProperty ("bus", 0);
+                const int vi = vp != nullptr ? created->pluginList.indexOf (vp) : -1;
+                created->pluginList.insertPlugin (*sp, vi < 0 ? -1 : ((bool) sends[k].getProperty ("pre", false) ? vi : vi + 1), nullptr);
+                sp->setGainDb ((float) (double) sends[k].getProperty ("gainDb", 0.0));
+                if ((bool) sends[k].getProperty ("mute", false)) sp->setMute (true);
+            }
+        auto* t = dynamic_cast<te::AudioTrack*> (created.get());
+        if (t == nullptr) continue;
         auto clips = tj.getProperty ("clips", {});
         for (int k = 0; clips.isArray() && k < clips.size(); ++k)
         {

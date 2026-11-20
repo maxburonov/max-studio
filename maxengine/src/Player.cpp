@@ -24,36 +24,51 @@ namespace maxengine
             float gain = 1;
             Fade fadeInType = Fade::linear, fadeOutType = Fade::linear;
         };
-        struct PTrack
+
+        // what comes into a node from another: its signal before the fader (pre) or after (post), times a gain
+        struct Feed { int from = 0; bool pre = false; float gain = 1; };
+
+        // A node: one track (or folder, or bus track). In: its clips + its feeds (a folder's children, a bus's sends),
+        // summed in a fixed order. Then the fader and pan. `pre` is kept only when someone taps it.
+        struct PNode
         {
             std::vector<PClip> clips;
+            std::vector<Feed> feeds;        // in track order
             float l = 1, r = 1;
-            std::vector<float> bl, br;      // this block's output
-            bool sounded = false;           // this block has something
+            bool toMaster = false;          // audible and not inside a folder: the master adds it
+            bool silent = false;            // muted (or not soloed): nothing leaves it - its output and all its sends are silence (case 19)
+            bool keepPre = false;
+            std::vector<float> ol, orr, pl, pr;      // this block: the output, and the pre-fader signal
+            bool sounded = false;           // this block's output has something
+            bool preSounded = false;
         };
     }
 
     struct Player::Impl
     {
         std::map<std::string, Audio> files;
-        std::vector<PTrack> tracks;         // only the tracks that can sound
+        std::vector<PNode> nodes;           // in the order they run: every node after the ones that feed it
+        std::vector<int> levelEnd;          // nodes [levelEnd[k - 1], levelEnd[k]) do not feed each other: one parallel step
+        std::vector<int> masterOrder;       // the nodes the master adds, in track order
         float ml = 1, mr = 1;
 
         // the block being worked on
         long long b0 = 0; int n = 0;
-        std::atomic<int> next { 0 }, done { 0 };
+        std::atomic<int> next { 0 }, limit { 0 }, done { 0 };
         std::vector<std::thread> workers;
         std::counting_semaphore<> wake { 0 };
         std::atomic<bool> quit { false };
 
-        void runTrack (PTrack& t) const
+        void runNode (PNode& t) const
         {
-            t.sounded = false;
+            // the input: clips, then feeds, into the output buffer
+            bool any = false;
+            auto begin = [&] { if (! any) { std::fill (t.ol.begin(), t.ol.begin() + n, 0.0f); std::fill (t.orr.begin(), t.orr.begin() + n, 0.0f); any = true; } };
             for (auto& c : t.clips)
             {
                 const long long a = std::max (b0, c.start), e = std::min (b0 + n, c.end);
                 if (e <= a) continue;
-                if (! t.sounded) { std::fill (t.bl.begin(), t.bl.begin() + n, 0.0f); std::fill (t.br.begin(), t.br.begin() + n, 0.0f); t.sounded = true; }
+                begin();
                 const auto& L = c.src->ch[0];
                 const auto& R = c.src->ch[c.src->channels() > 1 ? 1 : 0];
                 const long long have = (long long) c.src->frames();
@@ -65,21 +80,33 @@ namespace maxengine
                     float g = c.gain;
                     if (c.fadeInS > 0 && (double) in < c.fadeInS) g *= fadeGain (c.fadeInType, (float) ((double) in / c.fadeInS));
                     if (c.fadeOutS > 0 && (double) (c.end - i) <= c.fadeOutS) g *= fadeGain (c.fadeOutType, (float) ((double) (c.end - i) / c.fadeOutS));
-                    t.bl[(size_t) (i - b0)] += L[(size_t) s] * g;
-                    t.br[(size_t) (i - b0)] += R[(size_t) s] * g;
+                    t.ol[(size_t) (i - b0)] += L[(size_t) s] * g;
+                    t.orr[(size_t) (i - b0)] += R[(size_t) s] * g;
                 }
             }
-            if (t.sounded) for (int i = 0; i < n; ++i) { t.bl[(size_t) i] *= t.l; t.br[(size_t) i] *= t.r; }
+            for (auto& f : t.feeds)
+            {
+                const auto& src = nodes[(size_t) f.from];
+                if (! (f.pre ? src.preSounded : src.sounded)) continue;
+                begin();
+                const float* sl = f.pre ? src.pl.data() : src.ol.data(); const float* sr = f.pre ? src.pr.data() : src.orr.data();
+                if (f.gain == 1.0f) for (int i = 0; i < n; ++i) { t.ol[(size_t) i] += sl[i]; t.orr[(size_t) i] += sr[i]; }
+                else                for (int i = 0; i < n; ++i) { t.ol[(size_t) i] += sl[i] * f.gain; t.orr[(size_t) i] += sr[i] * f.gain; }
+            }
+            t.preSounded = any && t.keepPre && ! t.silent;
+            if (t.preSounded) { std::copy (t.ol.begin(), t.ol.begin() + n, t.pl.begin()); std::copy (t.orr.begin(), t.orr.begin() + n, t.pr.begin()); }
+            t.sounded = any && ! t.silent;
+            if (t.sounded) for (int i = 0; i < n; ++i) { t.ol[(size_t) i] *= t.l; t.orr[(size_t) i] *= t.r; }
         }
-        // takes tasks until none is left
+        // takes tasks while there are some under the limit (a task is taken by one thread only: compare-and-swap)
         void drain()
         {
-            const int count = (int) tracks.size();
             for (;;)
             {
-                const int i = next.fetch_add (1, std::memory_order_acq_rel);
-                if (i >= count) return;
-                runTrack (tracks[(size_t) i]);
+                int i = next.load (std::memory_order_acquire);
+                if (i >= limit.load (std::memory_order_acquire)) return;
+                if (! next.compare_exchange_weak (i, i + 1, std::memory_order_acq_rel)) continue;
+                runNode (nodes[(size_t) i]);
                 done.fetch_add (1, std::memory_order_acq_rel);
             }
         }
@@ -105,15 +132,75 @@ namespace maxengine
             if (a.channels() < 1) throw std::runtime_error ("source " + key + " has no channels");
             d->files[key] = std::move (a);
         }
+        const int count = (int) p.tracks.size();
+        auto parentOf = [&] (int i) { return p.tracks[(size_t) i].parent; };
+
+        // heard or not (the rules the app has today): a track is muted by itself or any folder above it; when
+        // anything is soloed, a track plays only if it is soloed, or a folder above it is, or (a folder) anything
+        // inside it is. A track that is not heard sends nothing either, before or after the fader (case 19).
         bool anySolo = false;
         for (auto& t : p.tracks) anySolo = anySolo || t.solo;
-        for (auto& t : p.tracks)
+        std::vector<char> heard ((size_t) count, 1);
+        for (int i = 0; i < count; ++i)
         {
-            if (t.mute || (anySolo && ! t.solo)) continue;
-            PTrack pt;
-            bool stereo = false;            // any clip of the track (a muted one too) with a stereo source
+            bool muted = false, solo = p.tracks[(size_t) i].solo;
+            for (int a = i; a >= 0; a = parentOf (a)) muted = muted || p.tracks[(size_t) a].mute;
+            for (int a = parentOf (i); a >= 0; a = parentOf (a)) solo = solo || p.tracks[(size_t) a].solo;
+            if (p.tracks[(size_t) i].folder)
+                for (int k = 0; k < count && ! solo; ++k)
+                    for (int a = parentOf (k); a >= 0; a = parentOf (a)) if (a == i && p.tracks[(size_t) k].solo) solo = true;
+            heard[(size_t) i] = ! muted && (! anySolo || solo);
+        }
+
+        // the feeds: a folder's children (after their faders), a bus track's sends
+        std::vector<std::vector<Feed>> feeds ((size_t) count);
+        std::vector<char> tapped ((size_t) count, 0);
+        for (int i = 0; i < count; ++i)
+        {
+            auto& t = p.tracks[(size_t) i];
+            if (t.parent >= 0) feeds[(size_t) t.parent].push_back ({ i, false, 1.0f });
+        }
+        for (int r = 0; r < count; ++r)
+        {
+            const int bus = p.tracks[(size_t) r].returnBus;
+            if (bus < 0) continue;
+            for (int i = 0; i < count; ++i)
+                for (auto& s : p.tracks[(size_t) i].sends)
+                    if (s.bus == bus && ! s.mute && i != r)
+                    {
+                        feeds[(size_t) r].push_back ({ i, s.pre, (float) std::pow (10.0, s.gainDb / 20.0) });
+                        if (s.pre) tapped[(size_t) i] = 1;
+                    }
+        }
+        // the order: a node after everything that feeds it (a loop of sends cannot be played: refused)
+        std::vector<int> level ((size_t) count, -1);
+        for (int pass = 0, left = count; left > 0; ++pass)
+        {
+            if (pass > count) throw std::runtime_error ("the sends make a loop (a bus sent back into itself)");
+            for (int i = 0; i < count; ++i)
+            {
+                if (level[(size_t) i] >= 0) continue;
+                int lv = 0; bool ready = true;
+                for (auto& f : feeds[(size_t) i]) { if (level[(size_t) f.from] < 0 || level[(size_t) f.from] > pass - 1) ready = false; else lv = std::max (lv, level[(size_t) f.from] + 1); }
+                if (ready && lv <= pass) { level[(size_t) i] = lv; --left; }
+            }
+        }
+        std::vector<int> order ((size_t) count), place ((size_t) count);
+        for (int i = 0; i < count; ++i) order[(size_t) i] = i;
+        std::stable_sort (order.begin(), order.end(), [&] (int a, int b) { return level[(size_t) a] < level[(size_t) b]; });
+        for (int k = 0; k < count; ++k) place[(size_t) order[(size_t) k]] = k;
+
+        d->nodes.resize ((size_t) count);
+        for (int k = 0; k < count; ++k)
+        {
+            const int i = order[(size_t) k];
+            auto& t = p.tracks[(size_t) i];
+            auto& node = d->nodes[(size_t) k];
+            // the pan rule: a stereo source is balanced, a mono one takes the law. Stereo: a folder; a track with any
+            // stereo clip (a muted one too). A track with no clips - a bus track - counts as mono, as in the app today.
+            bool stereo = t.folder;
             for (auto& c : t.clips) stereo = stereo || d->files.at (c.source).channels() > 1;
-            trackGains (t.volumeDb, t.pan, p.panLaw, stereo, pt.l, pt.r);
+            trackGains (t.volumeDb, t.pan, p.panLaw, stereo, node.l, node.r);
             for (auto& c : t.clips)
             {
                 if (c.mute || c.length <= 0) continue;
@@ -124,12 +211,17 @@ namespace maxengine
                 pc.gain = (float) std::pow (10.0, c.gainDb / 20.0);
                 pc.fadeInS = c.fadeIn * sr; pc.fadeOutS = c.fadeOut * sr;
                 pc.fadeInType = c.fadeInType; pc.fadeOutType = c.fadeOutType;
-                pt.clips.push_back (pc);
+                node.clips.push_back (pc);
             }
-            if (pt.clips.empty()) continue;
-            pt.bl.assign ((size_t) std::max (1, maxBlock), 0.0f); pt.br = pt.bl;
-            d->tracks.push_back (std::move (pt));
+            for (auto f : feeds[(size_t) i]) { f.from = place[(size_t) f.from]; node.feeds.push_back (f); }
+            node.silent = ! heard[(size_t) i];
+            node.toMaster = t.parent < 0;
+            node.keepPre = tapped[(size_t) i] != 0;
+            node.ol.assign ((size_t) std::max (1, maxBlock), 0.0f); node.orr = node.ol;
+            if (node.keepPre) { node.pl = node.ol; node.pr = node.ol; }
+            if (k + 1 == count || level[(size_t) order[(size_t) k + 1]] != level[(size_t) i]) d->levelEnd.push_back (k + 1);
         }
+        for (int i = 0; i < count; ++i) if (d->nodes[(size_t) place[(size_t) i]].toMaster) d->masterOrder.push_back (place[(size_t) i]);
         trackGains (p.masterVolumeDb, 0.0, PanLaw::linear, true, d->ml, d->mr);
         for (int i = 0; i < threads; ++i) d->workers.emplace_back ([impl = d.get()] { impl->workerLoop(); });
     }
@@ -144,20 +236,27 @@ namespace maxengine
     void Player::process (float* left, float* right, int n)
     {
         auto& s = *d;
-        s.b0 = pos; s.n = n;
-        const int count = (int) s.tracks.size();
-        s.done.store (0, std::memory_order_release);
+        // nothing can be taken while the block is set up: the limit first, then the counters
+        s.limit.store (0, std::memory_order_release);
         s.next.store (0, std::memory_order_release);
-        // (a worker still finishing the block before sees next >= count and takes nothing: b0 / n are only read
-        // after a task was taken, and tasks are only there once `next` is back at 0 - stored last)
-        const int helpers = std::min ((int) s.workers.size(), std::max (0, count - 1));
-        if (helpers > 0) s.wake.release (helpers);
-        s.drain();
-        while (s.done.load (std::memory_order_acquire) < count) std::this_thread::yield();
-
+        s.done.store (0, std::memory_order_release);
+        s.b0 = pos; s.n = n;
+        int begin = 0;
+        for (int end : s.levelEnd)
+        {
+            s.limit.store (end, std::memory_order_release);
+            const int helpers = std::min ((int) s.workers.size(), std::max (0, end - begin - 1));
+            if (helpers > 0) s.wake.release (helpers);
+            s.drain();
+            while (s.done.load (std::memory_order_acquire) < end) std::this_thread::yield();
+            begin = end;
+        }
         std::fill (left, left + n, 0.0f); std::fill (right, right + n, 0.0f);
-        for (auto& t : s.tracks)            // in track order: the same sum whatever the threads did
-            if (t.sounded) for (int i = 0; i < n; ++i) { left[i] += t.bl[(size_t) i]; right[i] += t.br[(size_t) i]; }
+        for (int k : s.masterOrder)         // in track order: the same sum whatever the threads did
+        {
+            const auto& t = s.nodes[(size_t) k];
+            if (t.sounded) for (int i = 0; i < n; ++i) { left[i] += t.ol[(size_t) i]; right[i] += t.orr[(size_t) i]; }
+        }
         if (s.ml != 1.0f || s.mr != 1.0f) for (int i = 0; i < n; ++i) { left[i] *= s.ml; right[i] *= s.mr; }
         pos += n;
     }

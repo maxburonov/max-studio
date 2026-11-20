@@ -1,6 +1,7 @@
 #pragma once
 // The engine's project (ours; standard C++20): what is to be played, with no UI and no host library in it.
-// v0 (docs/engine/PLAN.md part 0 - 2): audio tracks with clips (gain, fades), volume, pan, mute / solo, a master volume.
+// So far (docs/engine/PLAN.md part 0 - 2): audio tracks with clips (gain, fades), volume, pan, mute / solo, folder
+// buses, sends to bus tracks, a master volume.
 // Read from a JSON file (tests/engine/cases/*.json) that the yardstick turns into a Tracktion edit too, so both
 // engines play the same thing.
 #include <map>
@@ -24,12 +25,19 @@ namespace maxengine
         bool mute = false;
     };
 
+    // a send: a copy of the track to a bus, taken before the fader ("pre") or after the fader and pan
+    struct Send { int bus = 0; double gainDb = 0; bool pre = false; bool mute = false; };
+
     struct Track
     {
         std::string name;
         double volumeDb = 0, pan = 0;         // pan -1 .. 1
         bool mute = false, solo = false;
         std::vector<Clip> clips;
+        bool folder = false;                  // a folder bus: the tracks whose `parent` it is play through its fader
+        int parent = -1;                      // the folder this track is in (an index into Project::tracks), or -1
+        int returnBus = -1;                   // the bus whose sends come in at this track's start (a bus track), or -1
+        std::vector<Send> sends;
     };
 
     struct Project

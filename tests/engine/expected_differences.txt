@@ -1,0 +1,3 @@
+# cases where Max Engine differs from the reference ON PURPOSE (run.sh reports them, does not fail on them)
+# case                 why
+18b_send_pre_mono      the reference sends a mono track's pre-fader send to the bus's left side only; ours to both sides

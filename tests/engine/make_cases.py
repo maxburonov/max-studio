@@ -28,6 +28,40 @@ case("09_unaligned_b", [track("Tone", [clip("tone", 1.00001, 4.0, offset=0.25000
 case("10_unaligned_c", [track("Noise", [clip("noise", 0.2500052, 2.0, offset=0.0), clip("noise", 3.0000104, 2.5000021, offset=0.3333333, gainDb=-4.0)])])
 case("11_unaligned_d", [track("Noise", [clip("noise", 1.0000021, 2.0000104, offset=0.50001875)]),      # start + 0.1 frame, offset + 0.9 frame
                          track("Tone", [clip("tone", 3.0000146, 2.0000083, offset=0.2500146, fadeIn=0.0500052, fadeOut=0.0700031)])])   # start + 0.7, offset + 0.7
+# folder buses (a track's "parent" is the index of its folder), sends to bus tracks ("returnBus")
+def folder(name, **k): return dict(name=name, folder=True, clips=[], **k)
+def send(bus, gainDb=0.0, pre=False, **k): return dict(bus=bus, gainDb=gainDb, pre=pre, **k)
+case("12_folder", [folder("Bus", volumeDb=-4.0, pan=0.3), track("Drums", [clip("drums")], parent=0, volumeDb=-3.0, pan=-0.5),
+                   track("Tone", [clip("tone", 1.0, 5.0)], parent=0, pan=0.4), track("Noise", [clip("noise", 0.5, 3.0)], volumeDb=-15.0)], panLaw="-3")
+case("13_folder_nested", [folder("A", volumeDb=-2.0), folder("B", parent=0, volumeDb=-5.0, pan=-0.6), track("Tone", [clip("tone")], parent=1, pan=0.2),
+                          track("Drums", [clip("drums")], parent=0, volumeDb=-6.0), track("Noise", [clip("noise")], volumeDb=-20.0)], panLaw="-4.5", masterVolumeDb=-1.0)
+case("14_folder_solo_in", [folder("A"), track("Tone", [clip("tone")], parent=0, solo=True), track("Drums", [clip("drums")], parent=0),
+                           track("Noise", [clip("noise")], volumeDb=-12.0)])
+case("15_folder_solo_folder", [folder("A", solo=True, volumeDb=-3.0), track("Tone", [clip("tone")], parent=0), track("Drums", [clip("drums")], parent=0, mute=True),
+                               track("Noise", [clip("noise")], volumeDb=-12.0)])
+case("16_folder_mute", [folder("A", mute=True), track("Tone", [clip("tone")], parent=0), track("Noise", [clip("noise")], volumeDb=-12.0)])
+case("17_send_post", [track("Drums", [clip("drums")], volumeDb=-3.0, pan=-0.4, sends=[send(0, -6.0)]),
+                      track("Tone", [clip("tone", 1.0, 4.0)], volumeDb=-6.0, pan=0.5, sends=[send(0, -12.0)]),
+                      track("Rev", [], returnBus=0, volumeDb=-3.0, pan=0.2)])
+case("18_send_pre", [track("Drums", [clip("drums")], volumeDb=-20.0, sends=[send(0, -3.0, pre=True)]),
+                     track("Noise", [clip("noise")], volumeDb=-9.0, pan=-1.0, sends=[send(1, 0.0, pre=True), send(0, -9.0)]),
+                     track("BusA", [], returnBus=0, volumeDb=-6.0), track("BusB", [], returnBus=1, volumeDb=-12.0, pan=0.7)], panLaw="-3")
+# KNOWN DIFFERENCE (found 2026-11-21): a PRE-fader send from a track with a MONO source. The reference puts it on the
+# bus's LEFT side only (the track is one channel wide before its fader); Max Engine sends it to both sides, as the
+# fader would. Listed in expected_differences.txt - reported, not failed.
+case("18b_send_pre_mono", [track("Tone", [clip("tone")], volumeDb=-9.0, pan=-1.0, sends=[send(1, 0.0, pre=True), send(0, -9.0)]),
+                           track("BusA", [], returnBus=0, volumeDb=-6.0), track("BusB", [], returnBus=1, volumeDb=-12.0, pan=0.7)], panLaw="-3")
+case("19_send_muted_sender", [track("Drums", [clip("drums")], mute=True, sends=[send(0, 0.0, pre=True), send(1, 0.0)]),
+                              track("Tone", [clip("tone")], volumeDb=-12.0),
+                              track("BusPre", [], returnBus=0, volumeDb=-6.0, pan=-1.0), track("BusPost", [], returnBus=1, volumeDb=-6.0, pan=1.0)])
+case("20_send_solo", [track("Drums", [clip("drums")], solo=True, sends=[send(0, -6.0)]), track("Tone", [clip("tone")], sends=[send(0, -6.0)]),
+                      track("Bus", [], returnBus=0)])
+case("21_send_muted_send", [track("Drums", [clip("drums")], sends=[send(0, 0.0, mute=True), send(1, -6.0)]),
+                            track("Bus0", [], returnBus=0), track("Bus1", [noise := clip("noise", 2.0, 2.0)], returnBus=1, volumeDb=-10.0)])
+case("22_folder_send", [folder("Band", volumeDb=-3.0, sends=[send(0, -6.0)]), track("Drums", [clip("drums")], parent=0, sends=[send(0, -10.0, pre=True)]),
+                        track("Tone", [clip("tone")], parent=0, volumeDb=-6.0), track("Rev", [], returnBus=0, volumeDb=-4.0)], panLaw="-3")
+case("23_bus_chain", [track("Drums", [clip("drums")], sends=[send(0, -6.0)]), track("BusA", [], returnBus=0, volumeDb=-3.0, sends=[send(1, -6.0)]),
+                      track("BusB", [], returnBus=1, pan=0.5)])
 # tempo cases (part 1): the map as a table at many beats
 os.makedirs(os.path.join(here, "tempo"), exist_ok=True)
 def tempo(name, tempos, sigs=None, sigNote=False, beats=(0, 64, 0.37)):

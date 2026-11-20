@@ -1,0 +1,51 @@
+{
+ "sampleRate": 48000,
+ "length": 8.0,
+ "panLaw": "linear",
+ "sources": {
+  "drums": "../sources/drums.wav",
+  "tone": "../sources/tone.wav",
+  "noise": "../sources/noise.wav"
+ },
+ "tracks": [
+  {
+   "name": "A",
+   "folder": true,
+   "clips": []
+  },
+  {
+   "name": "Tone",
+   "clips": [
+    {
+     "source": "tone",
+     "start": 0.0,
+     "length": 8.0
+    }
+   ],
+   "parent": 0,
+   "solo": true
+  },
+  {
+   "name": "Drums",
+   "clips": [
+    {
+     "source": "drums",
+     "start": 0.0,
+     "length": 8.0
+    }
+   ],
+   "parent": 0
+  },
+  {
+   "name": "Noise",
+   "clips": [
+    {
+     "source": "noise",
+     "start": 0.0,
+     "length": 8.0
+    }
+   ],
+   "volumeDb": -12.0
+  }
+ ]
+}

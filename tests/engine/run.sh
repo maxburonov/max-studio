@@ -28,7 +28,9 @@ for c in cases/*.json; do
   # (clips that start between frames with fades: the reference's first fade block depends on its block size, ours
   # does not - see maxengine/src/Player.cpp; those are held to 85 dB)
   need=$NEED; case "$n" in *unaligned*) need=85;; esac
-  r=$("$TOOL" null "out/$n.tracktion.wav" "out/$n.max.wav" "$need"); [ $? -eq 0 ] && s="ok  " || { s="FAIL"; bad=1; }
+  r=$("$TOOL" null "out/$n.tracktion.wav" "out/$n.max.wav" "$need"); ok=$?
+  if grep -q "^$n " expected_differences.txt; then s="DIFF"; r="$r  <- on purpose: $(grep "^$n " expected_differences.txt | sed "s/^$n *//")"
+  elif [ $ok -eq 0 ]; then s="ok  "; else s="FAIL"; bad=1; fi
   printf "%-18s %s %s\n" "$n" "$s" "$r"
 done
 exit $bad

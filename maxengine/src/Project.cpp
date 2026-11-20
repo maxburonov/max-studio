@@ -46,6 +46,11 @@ namespace maxengine
                 if (p.sources.find (c.source) == p.sources.end()) throw std::runtime_error ("clip on " + t.name + ": no source named " + c.source);
                 t.clips.push_back (c);
             }
+            t.folder = tj.flag ("folder", false); t.parent = (int) tj.num ("parent", -1); t.returnBus = (int) tj.num ("returnBus", -1);
+            for (auto& sj : tj.arr ("sends"))
+                t.sends.push_back ({ (int) sj.num ("bus", 0), sj.num ("gainDb", 0), sj.flag ("pre", false), sj.flag ("mute", false) });
+            if (t.parent >= (int) p.tracks.size() || (t.parent >= 0 && ! p.tracks[(size_t) t.parent].folder))
+                throw std::runtime_error ("track " + t.name + ": its parent must be a folder listed before it");
             p.tracks.push_back (std::move (t));
         }
         if (p.length <= 0) throw std::runtime_error ("the project has no length");

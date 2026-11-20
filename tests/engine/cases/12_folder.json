@@ -1,0 +1,55 @@
+{
+ "sampleRate": 48000,
+ "length": 8.0,
+ "panLaw": "-3",
+ "sources": {
+  "drums": "../sources/drums.wav",
+  "tone": "../sources/tone.wav",
+  "noise": "../sources/noise.wav"
+ },
+ "tracks": [
+  {
+   "name": "Bus",
+   "folder": true,
+   "clips": [],
+   "volumeDb": -4.0,
+   "pan": 0.3
+  },
+  {
+   "name": "Drums",
+   "clips": [
+    {
+     "source": "drums",
+     "start": 0.0,
+     "length": 8.0
+    }
+   ],
+   "parent": 0,
+   "volumeDb": -3.0,
+   "pan": -0.5
+  },
+  {
+   "name": "Tone",
+   "clips": [
+    {
+     "source": "tone",
+     "start": 1.0,
+     "length": 5.0
+    }
+   ],
+   "parent": 0,
+   "pan": 0.4
+  },
+  {
+   "name": "Noise",
+   "clips": [
+    {
+     "source": "noise",
+     "start": 0.5,
+     "length": 3.0
+    }
+   ],
+   "volumeDb": -15.0
+  }
+ ]
+}

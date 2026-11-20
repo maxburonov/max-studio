@@ -136,13 +136,19 @@ TEST_CASE ("engine: several threads give the same samples to the last bit, at an
         writeWavFloat (tmp ("me_noise.wav"), a);
     }
     Project p; p.length = 2.0; p.panLaw = PanLaw::minus3; p.masterVolumeDb = -3; p.sources["s"] = tmp ("me_noise.wav");
+    // (a folder with 8 of them, 8 sending to a bus track that sends on to a second: several steps in the graph)
+    { Track f; f.folder = true; f.volumeDb = -2; f.pan = 0.2; f.sends.push_back ({ 1, -9.0, false, false }); p.tracks.push_back (f); }
     for (int i = 0; i < 24; ++i)
     {
         Track t; t.volumeDb = -6.0 - i * 0.5; t.pan = -1.0 + i / 11.5;
+        if (i < 8) t.parent = 0;
+        else if (i < 16) t.sends.push_back ({ 0, -3.0 - i, i % 2 == 0, false });
         Clip c; c.source = "s"; c.start = 0.013 * i; c.length = 0.9; c.offset = 0.002 * i; c.gainDb = i % 3 - 1.0; c.fadeIn = 0.05; c.fadeOut = 0.1; c.fadeOutType = Fade::sCurve;
         t.clips.push_back (c); c.start += 1.0; t.clips.push_back (c);
         p.tracks.push_back (t);
     }
+    { Track b; b.returnBus = 0; b.volumeDb = -4; b.sends.push_back ({ 1, -6.0, true, false }); p.tracks.push_back (b); }
+    { Track b; b.returnBus = 1; b.pan = -0.5; p.tracks.push_back (b); }
     const auto one = render (p);
     for (int threads : { 1, 3, 7 })
         for (int block : { 512, 64, 333 })
@@ -153,4 +159,44 @@ TEST_CASE ("engine: several threads give the same samples to the last bit, at an
             CHECK (many.ch[0] == one.ch[0]);
             CHECK (many.ch[1] == one.ch[1]);
         }
+}
+
+TEST_CASE ("engine: a folder bus - its children play through its fader; mute and solo follow the folders")
+{
+    ones (tmp ("me_st.wav"), true);            // 1.0 left, 0.5 right
+    Project p; p.length = 1.0; p.sources["s"] = tmp ("me_st.wav");
+    Track f; f.folder = true; f.volumeDb = -6; p.tracks.push_back (f);
+    Track a; Clip c; c.source = "s"; c.length = 1.0; a.clips.push_back (c); a.parent = 0; a.volumeDb = -6; p.tracks.push_back (a);
+    Track b = a; b.parent = -1; b.volumeDb = -20; p.tracks.push_back (b);
+    const double g6 = std::pow (10.0, -6.0 / 20.0), g20 = std::pow (10.0, -20.0 / 20.0);
+    auto out = render (p);
+    CHECK (out.ch[0][10] == Catch::Approx (g6 * g6 + g20).margin (1e-6));
+    CHECK (out.ch[1][10] == Catch::Approx (0.5 * (g6 * g6 + g20)).margin (1e-6));
+    p.tracks[1].solo = true;                   // the child soloed: its folder stays open, the track outside goes
+    out = render (p);
+    CHECK (out.ch[0][10] == Catch::Approx (g6 * g6).margin (1e-6));
+    p.tracks[1].solo = false; p.tracks[0].mute = true;      // the folder muted: its children with it
+    out = render (p);
+    CHECK (out.ch[0][10] == Catch::Approx (g20).margin (1e-6));
+}
+
+TEST_CASE ("engine: sends - after the fader and before it, into a bus track; a muted track sends nothing; a loop is refused")
+{
+    ones (tmp ("me_st.wav"), true);
+    Project p; p.length = 1.0; p.sources["s"] = tmp ("me_st.wav");
+    Track a; Clip c; c.source = "s"; c.length = 1.0; a.clips.push_back (c); a.volumeDb = -6;
+    a.sends.push_back ({ 0, -6.0, false, false }); a.sends.push_back ({ 1, 0.0, true, false });
+    p.tracks.push_back (a);
+    Track post; post.returnBus = 0; post.pan = -1; p.tracks.push_back (post);      // (the 0 dB law: balance - hard left keeps the left only)
+    Track pre; pre.returnBus = 1; pre.pan = 1; pre.volumeDb = -20; p.tracks.push_back (pre);
+    const double g6 = std::pow (10.0, -6.0 / 20.0), g20 = 0.1;
+    auto out = render (p);
+    CHECK (out.ch[0][10] == Catch::Approx (g6 + g6 * g6).margin (1e-6));            // the track + its post send (left of the bus)
+    CHECK (out.ch[1][10] == Catch::Approx (0.5 * g6 + 0.5 * g20).margin (1e-6));    // the track + its pre send (not through its fader)
+    p.tracks[0].mute = true;
+    out = render (p);
+    CHECK (out.ch[0][10] == 0.0f); CHECK (out.ch[1][10] == 0.0f);
+    p.tracks[0].mute = false;
+    p.tracks[1].sends.push_back ({ 1, 0.0, false, false }); p.tracks[2].sends.push_back ({ 0, 0.0, false, false });
+    CHECK_THROWS (render (p));
 }
