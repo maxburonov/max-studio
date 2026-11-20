@@ -1,7 +1,10 @@
 #include "maxengine/Player.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <map>
+#include <mutex>
 #include <stdexcept>
 #include <vector>
 
@@ -9,6 +12,8 @@ namespace maxengine
 {
     namespace
     {
+        constexpr long long controlStep = 32;      // frames between two automation values (0.67 ms at 48 kHz)
+
         // Where a clip's times fall between frames (measured against the reference, cases 08 - 11): the clip plays the
         // frames [round (start), round (end)); frame i reads the source frame nearest its own time in the clip,
         // round (i - start + offset) with start and offset NOT rounded first - no interpolation, the audio is never
@@ -35,6 +40,18 @@ namespace maxengine
             std::vector<PClip> clips;
             std::vector<Feed> feeds;        // in track order
             float l = 1, r = 1;
+            // automation: the gains are worked out every `controlStep` frames of the TIMELINE (frame 0, 32, 64 ... - so
+            // the block size changes nothing) and run in straight lines between
+            bool automated = false;
+            std::vector<AutoPoint> volAuto, panAuto;
+            double staticDb = 0, staticPan = 0, sampleRate = 48000;
+            PanLaw law = PanLaw::linear; bool stereoSource = false;
+            void gainsAt (long long frame, float& gl, float& gr) const
+            {
+                const double time = (double) frame / sampleRate;
+                trackGains (volAuto.empty() ? staticDb : automationValue (volAuto, time, true),
+                            panAuto.empty() ? staticPan : automationValue (panAuto, time, false), law, stereoSource, gl, gr);
+            }
             bool toMaster = false;          // audible and not inside a folder: the master adds it
             bool silent = false;            // muted (or not soloed): nothing leaves it - its output and all its sends are silence (case 19)
             bool keepPre = false;
@@ -56,8 +73,16 @@ namespace maxengine
         long long b0 = 0; int n = 0;
         std::atomic<int> next { 0 }, limit { 0 }, done { 0 };
         std::vector<std::thread> workers;
-        std::counting_semaphore<> wake { 0 };
+        // Waking the workers: a condition variable notified WITHOUT its mutex (the audio thread never takes a lock), so
+        // a worker just about to sleep can miss a notify - it then wakes by itself within 2 ms; meanwhile the audio
+        // thread simply does those tasks itself. (std::counting_semaphore was used first. On 2026-11-21 one run of the
+        // tests - of about 110 - hung for 10 minutes; not caught again, so the cause is not proven. The suspect: a
+        // worker that never woke for the destructor's join. With this form 150 runs of the whole suite passed, and a
+        // missed wake cannot hang anything by design: quit is set under the mutex, and every sleep ends in 2 ms.)
+        std::mutex sleepMutex;
+        std::condition_variable sleepCv;
         std::atomic<bool> quit { false };
+        void wakeWorkers (int count) { if (count == 1) sleepCv.notify_one(); else if (count > 1) sleepCv.notify_all(); }
 
         void runNode (PNode& t) const
         {
@@ -96,7 +121,23 @@ namespace maxengine
             t.preSounded = any && t.keepPre && ! t.silent;
             if (t.preSounded) { std::copy (t.ol.begin(), t.ol.begin() + n, t.pl.begin()); std::copy (t.orr.begin(), t.orr.begin() + n, t.pr.begin()); }
             t.sounded = any && ! t.silent;
-            if (t.sounded) for (int i = 0; i < n; ++i) { t.ol[(size_t) i] *= t.l; t.orr[(size_t) i] *= t.r; }
+            if (t.sounded && ! t.automated) for (int i = 0; i < n; ++i) { t.ol[(size_t) i] *= t.l; t.orr[(size_t) i] *= t.r; }
+            else if (t.sounded)
+            {
+                long long f = b0;
+                while (f < b0 + n)
+                {
+                    const long long seg = f - (f % controlStep), segEnd = std::min (seg + controlStep, b0 + n);
+                    float l0, r0, l1, r1;
+                    t.gainsAt (seg, l0, r0); t.gainsAt (seg + controlStep, l1, r1);
+                    const float dl = (l1 - l0) / (float) controlStep, dr = (r1 - r0) / (float) controlStep;
+                    for (; f < segEnd; ++f)
+                    {
+                        const float x = (float) (f - seg);
+                        t.ol[(size_t) (f - b0)] *= l0 + dl * x; t.orr[(size_t) (f - b0)] *= r0 + dr * x;
+                    }
+                }
+            }
         }
         // takes tasks while there are some under the limit (a task is taken by one thread only: compare-and-swap)
         void drain()
@@ -114,7 +155,13 @@ namespace maxengine
         {
             for (;;)
             {
-                wake.acquire();
+                {
+                    std::unique_lock<std::mutex> lock (sleepMutex);
+                    sleepCv.wait_for (lock, std::chrono::milliseconds (2), [this]
+                    {
+                        return quit.load (std::memory_order_acquire) || next.load (std::memory_order_acquire) < limit.load (std::memory_order_acquire);
+                    });
+                }
                 if (quit.load (std::memory_order_acquire)) return;
                 drain();
             }
@@ -201,6 +248,9 @@ namespace maxengine
             bool stereo = t.folder;
             for (auto& c : t.clips) stereo = stereo || d->files.at (c.source).channels() > 1;
             trackGains (t.volumeDb, t.pan, p.panLaw, stereo, node.l, node.r);
+            node.automated = ! t.volumeAutomation.empty() || ! t.panAutomation.empty();
+            node.volAuto = t.volumeAutomation; node.panAuto = t.panAutomation;
+            node.staticDb = t.volumeDb; node.staticPan = t.pan; node.sampleRate = sr; node.law = p.panLaw; node.stereoSource = stereo;
             for (auto& c : t.clips)
             {
                 if (c.mute || c.length <= 0) continue;
@@ -228,8 +278,8 @@ namespace maxengine
 
     Player::~Player()
     {
-        d->quit.store (true, std::memory_order_release);
-        d->wake.release ((std::ptrdiff_t) d->workers.size());
+        { std::lock_guard<std::mutex> lock (d->sleepMutex); d->quit.store (true, std::memory_order_release); }
+        d->sleepCv.notify_all();
         for (auto& w : d->workers) w.join();
     }
 
@@ -246,7 +296,7 @@ namespace maxengine
         {
             s.limit.store (end, std::memory_order_release);
             const int helpers = std::min ((int) s.workers.size(), std::max (0, end - begin - 1));
-            if (helpers > 0) s.wake.release (helpers);
+            s.wakeWorkers (helpers);
             s.drain();
             while (s.done.load (std::memory_order_acquire) < end) std::this_thread::yield();
             begin = end;

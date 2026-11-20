@@ -2336,3 +2336,12 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
     1.14 - 1.34 s, Tracktion 4.56 - 4.72 s (whole process; ours has no plug-ins / automation / meters yet - not a
     fair race). Details docs/engine/PLAN.md "Progress". 0.1.73 (CMake: add_subdirectory(maxengine), MaxYardstick off
     by default; the app's code unchanged). T9 not synced: the Mac link is not there in this session.
+- 2026-11-21 02:07 user: "Davom et". Max Engine: the Player as a graph in parallel steps (compare-and-swap task
+  hand-off, levels); folder buses, sends pre / post into bus tracks, chained buses, loops refused; mute / solo through
+  folders; volume / pan automation (32-frame control steps on the timeline). Yardstick 35 audio + 10 tempo cases: 30 +
+  10 pass, 5 differ on purpose. Found in the current engine: (1) a pre-fader send from a mono track reaches the bus on
+  the left side only (case 18b: the bus's right side has none of it); (2) automation plays ~15 ms late (case 25: the
+  exact curve delayed 721 frames fits the reference to -96 dBFS; ours -168 dBFS from the exact curve); (3) a bus
+  track is panned by the mono law; (4) solo on a track silences its send's bus. One test-run hang (1 in ~110, cause
+  not proven; the semaphore replaced by a condition variable with a 2 ms cap, 150 runs passed). Catch2 16 cases / 151
+  assertions; ThreadSanitizer clean. The app is unchanged (0.1.73 stays); T9 not synced (no Mac link).

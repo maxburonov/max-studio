@@ -1,0 +1,48 @@
+{
+ "sampleRate": 48000,
+ "length": 8.0,
+ "panLaw": "linear",
+ "sources": {
+  "drums": "../sources/drums.wav",
+  "tone": "../sources/tone.wav",
+  "noise": "../sources/noise.wav"
+ },
+ "tracks": [
+  {
+   "name": "Noise",
+   "clips": [
+    {
+     "source": "noise",
+     "start": 0.0,
+     "length": 8.0
+    }
+   ],
+   "volumeAutomation": [
+    {
+     "time": 1.0,
+     "db": 0.0
+    },
+    {
+     "time": 1.02,
+     "db": -40.0
+    },
+    {
+     "time": 2.0,
+     "db": -40.0
+    },
+    {
+     "time": 2.005,
+     "db": 0.0
+    },
+    {
+     "time": 4.0,
+     "db": 0.0
+    },
+    {
+     "time": 4.3,
+     "db": -12.0
+    }
+   ]
+  }
+ ]
+}

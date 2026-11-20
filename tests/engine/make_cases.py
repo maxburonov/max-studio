@@ -62,6 +62,16 @@ case("22_folder_send", [folder("Band", volumeDb=-3.0, sends=[send(0, -6.0)]), tr
                         track("Tone", [clip("tone")], parent=0, volumeDb=-6.0), track("Rev", [], returnBus=0, volumeDb=-4.0)], panLaw="-3")
 case("23_bus_chain", [track("Drums", [clip("drums")], sends=[send(0, -6.0)]), track("BusA", [], returnBus=0, volumeDb=-3.0, sends=[send(1, -6.0)]),
                       track("BusB", [], returnBus=1, pan=0.5)])
+# automation of the fader and the pan (points: time, dB / pan; straight lines in the fader's own scale)
+def vol(*pts): return [dict(time=t, db=d) for t, d in pts]
+def pans(*pts): return [dict(time=t, pan=v) for t, v in pts]
+case("24_auto_flat", [track("Drums", [clip("drums")], volumeAutomation=vol((0.0, -7.0), (8.0, -7.0)), panAutomation=pans((0.0, 0.3), (8.0, 0.3)))])
+case("25_auto_volume", [track("Tone", [clip("tone")], volumeAutomation=vol((1.0, 0.0), (3.0, -18.0), (5.0, -18.0), (7.0, 3.0)))], panLaw="-3")
+case("26_auto_pan", [track("Tone", [clip("tone")], panAutomation=pans((0.5, -1.0), (4.0, 1.0), (7.5, 0.0))),
+                     track("Drums", [clip("drums")], volumeDb=-6.0, panAutomation=pans((0.0, 1.0), (8.0, -1.0)))], panLaw="-3")
+case("27_auto_fast", [track("Noise", [clip("noise")], volumeAutomation=vol((1.0, 0.0), (1.02, -40.0), (2.0, -40.0), (2.005, 0.0), (4.0, 0.0), (4.3, -12.0)))])
+case("28_auto_folder_bus", [folder("Band", volumeAutomation=vol((0.0, -20.0), (4.0, 0.0), (8.0, -10.0))), track("Drums", [clip("drums")], parent=0, sends=[send(0, -6.0)]),
+                            track("Rev", [], returnBus=0, volumeAutomation=vol((2.0, -30.0), (6.0, 0.0)))])
 # tempo cases (part 1): the map as a table at many beats
 os.makedirs(os.path.join(here, "tempo"), exist_ok=True)
 def tempo(name, tempos, sigs=None, sigNote=False, beats=(0, 64, 0.37)):

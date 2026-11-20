@@ -25,6 +25,11 @@ namespace maxengine
         bool mute = false;
     };
 
+    // an automation point: a time and a value, a straight line to the next point. Volume: dB (the line runs in the
+    // fader's own scale, as the projects store it - not in dB); pan: -1 .. 1. Before the first point and after the
+    // last the value holds.
+    struct AutoPoint { double time = 0, value = 0; };
+
     // a send: a copy of the track to a bus, taken before the fader ("pre") or after the fader and pan
     struct Send { int bus = 0; double gainDb = 0; bool pre = false; bool mute = false; };
 
@@ -38,6 +43,7 @@ namespace maxengine
         int parent = -1;                      // the folder this track is in (an index into Project::tracks), or -1
         int returnBus = -1;                   // the bus whose sends come in at this track's start (a bus track), or -1
         std::vector<Send> sends;
+        std::vector<AutoPoint> volumeAutomation, panAutomation;      // when not empty they replace volumeDb / pan
     };
 
     struct Project
@@ -59,6 +65,11 @@ namespace maxengine
     // sources; a track with a stereo source, and every track under the "linear" (0 dB) law, is balanced instead -
     // 0 dB in the centre, the far side turned down, nothing raised
     void trackGains (double db, double pan, PanLaw, bool stereoSource, float& left, float& right);
+    // the fader's own scale (0 .. 1 and a little over; 0 dB at about 0.74): where automation lines are straight
+    double faderPosition (double db);
+    double faderDb (double position);
+    // a curve's value at a time
+    double automationValue (const std::vector<AutoPoint>&, double time, bool volume);      // volume: dB in, dB out, straight in the fader's scale
     // a fade's gain at alpha 0 .. 1 (0 = silent end)
     float fadeGain (Fade, float alpha);
 }

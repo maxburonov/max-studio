@@ -49,6 +49,8 @@ namespace maxengine
             t.folder = tj.flag ("folder", false); t.parent = (int) tj.num ("parent", -1); t.returnBus = (int) tj.num ("returnBus", -1);
             for (auto& sj : tj.arr ("sends"))
                 t.sends.push_back ({ (int) sj.num ("bus", 0), sj.num ("gainDb", 0), sj.flag ("pre", false), sj.flag ("mute", false) });
+            for (auto& a : tj.arr ("volumeAutomation")) t.volumeAutomation.push_back ({ a.num ("time", 0), a.num ("db", 0) });
+            for (auto& a : tj.arr ("panAutomation")) t.panAutomation.push_back ({ a.num ("time", 0), a.num ("pan", 0) });
             if (t.parent >= (int) p.tracks.size() || (t.parent >= 0 && ! p.tracks[(size_t) t.parent].folder))
                 throw std::runtime_error ("track " + t.name + ": its parent must be a folder listed before it");
             p.tracks.push_back (std::move (t));
@@ -86,6 +88,23 @@ namespace maxengine
         const float p = (float) std::fmin (1.0, std::fmax (-1.0, pan));
         l = g * std::fmin (1.0f, 1.0f - p);
         r = g * std::fmin (1.0f, 1.0f + p);
+    }
+
+    double faderPosition (double db) { return db > -100.0 ? std::exp ((db - 6.0) / 20.0) : 0.0; }
+    double faderDb (double pos) { return pos > 0.0 ? 20.0 * std::log (pos) + 6.0 : -100.0; }
+
+    double automationValue (const std::vector<AutoPoint>& pts, double time, bool volume)
+    {
+        if (pts.empty()) return 0;
+        if (time <= pts.front().time) return pts.front().value;
+        if (time >= pts.back().time) return pts.back().value;
+        size_t i = 1;
+        while (i < pts.size() && pts[i].time <= time) ++i;
+        const auto& a = pts[i - 1]; const auto& b = pts[i];
+        const double x = b.time > a.time ? (time - a.time) / (b.time - a.time) : 1.0;
+        if (! volume) return a.value + (b.value - a.value) * x;
+        const double pa = faderPosition (a.value), pb = faderPosition (b.value);
+        return faderDb (pa + (pb - pa) * x);
     }
 
     float fadeGain (Fade f, float a)

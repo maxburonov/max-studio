@@ -5,12 +5,12 @@
 // depend on each other, so they run on several threads - and because each writes only its own buffer and the sum has
 // a fixed order, the output is the same to the last bit whatever the number of threads.
 // process() takes no lock and allocates nothing: the workers are handed tasks through atomics and woken by a
-// semaphore; the calling (audio) thread works too and waits for the stragglers by spinning.
+// condition variable (notified without its mutex); the calling (audio) thread works too and waits for the
+// stragglers by spinning.
 #include "maxengine/Project.h"
 #include "maxengine/Wav.h"
 #include <atomic>
 #include <memory>
-#include <semaphore>
 #include <thread>
 
 namespace maxengine

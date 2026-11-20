@@ -81,3 +81,32 @@ After each part the user gets a build with the switch to try.
 Next: sends / returns, folder buses and delay compensation in the Player (cases first), volume / pan automation
 (part 4), reading files in pieces instead of whole (part 3), then the switch in Settings > Engine for playing a
 project's audio tracks through it.
+
+**2026-11-21, later (still 0.1.73; the app unchanged):**
+
+- The Player is a graph in parallel steps now: every track / folder / bus track is a node, a node runs after the
+  ones that feed it, nodes of one step run on the workers. Added: folder buses (nested too), sends before / after the
+  fader into bus tracks (a bus sending on to another bus; a loop of sends is refused), mute / solo through folders,
+  volume and pan automation (gains worked out every 32 timeline frames, straight between: the block size changes
+  nothing).
+- Yardstick: 35 audio cases + 10 tempo cases. 30 audio cases pass (17 bit-identical or at the rounding floor of 131 -
+  155 dB, 3 between-frame fade cases 89.6 - 95.6 dB as before), 10 tempo cases pass, 5 differ ON PURPOSE
+  (`tests/engine/expected_differences.txt`):
+  - a PRE-fader send from a track with a MONO source: the reference puts it on the bus's left side only; ours on
+    both. (To check in the app on the Mac: a mono vocal with a pre-fader send to a reverb bus - TODO 351.)
+  - automation: the reference plays it about 15 ms late (measured, case 25: the exact curve delayed by 721 frames
+    fits the reference to -96 dBFS; ours is -168 dBFS from the exact curve). Offline at block 512; in real time not
+    measured yet.
+- Also seen in the reference (kept the same in ours for now, to decide - TODO 351): a bus track (no clips) takes the
+  pan LAW as a mono source does (-3 dB in the centre under the -3 dB law), and soloing a track silences the bus track
+  its send goes to (the bus is not soloed with it).
+- Threads: the same samples at 1 / 3 / 7 workers (folder + two chained buses in the test), ThreadSanitizer clean.
+  One hang of the test run (1 in ~110, not caught again): the workers' wake-up was a std::counting_semaphore; now a
+  condition variable with a 2 ms cap, quit set under its mutex; 150 runs of the suite passed after. Cause not proven.
+- Speed (server, 64 tracks, one 512 block): median 0.14 - 0.30 ms (1.3 - 2.8 % of the block) over several runs. The
+  WORST block cannot be judged on this shared server (a single-thread run showed 10.7 ms once - the machine itself);
+  jitter is to be measured on the Mac, on the audio thread.
+
+Next: delay compensation (needs plug-in nodes first: a test "plug-in" with latency in the yardstick), reading files
+in pieces (part 3), the offline render behind the app's Render as the first way to HEAR it (part 5), then the
+Settings > Engine switch.

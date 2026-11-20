@@ -200,3 +200,35 @@ TEST_CASE ("engine: sends - after the fader and before it, into a bus track; a m
     p.tracks[1].sends.push_back ({ 1, 0.0, false, false }); p.tracks[2].sends.push_back ({ 0, 0.0, false, false });
     CHECK_THROWS (render (p));
 }
+
+TEST_CASE ("engine: volume and pan automation - straight in the fader's scale, the same at any block size")
+{
+    ones (tmp ("me_ones.wav"), false);
+    auto p = one (tmp ("me_ones.wav"));
+    p.panLaw = PanLaw::minus3;
+    p.tracks[0].volumeAutomation = { { 0.25, 0.0 }, { 0.75, -24.0 } };
+    auto a = render (p);
+    const double centre = std::sin (0.7853981633974483);                 // the -3 dB law's centre (a mono source)
+    CHECK (a.ch[0][100] == Catch::Approx (centre).margin (1e-6));         // before the first point: its value
+    CHECK (a.ch[0][47000] == Catch::Approx (centre * std::pow (10.0, -24.0 / 20.0)).margin (1e-6));
+    // half way: the middle of the two fader positions (not -12 dB)
+    const double mid = faderDb (0.5 * (faderPosition (0.0) + faderPosition (-24.0)));
+    CHECK (mid > -12.0);
+    CHECK (a.ch[0][24000] == Catch::Approx (centre * std::pow (10.0, mid / 20.0)).margin (1e-5));
+    // every frame within 0.01 dB of the curve itself (the gains run in straight pieces of 32 frames)
+    double worst = 0;
+    for (int i = 12000; i < 36000; i += 7)
+    {
+        const double want = centre * std::pow (10.0, automationValue (p.tracks[0].volumeAutomation, i / 48000.0, true) / 20.0);
+        worst = std::max (worst, std::abs (20.0 * std::log10 (a.ch[0][(size_t) i] / want)));
+    }
+    CHECK (worst < 0.01);
+    RenderOptions o; o.blockSize = 100; o.threads = 2;
+    CHECK (render (p, o).ch[0] == a.ch[0]);
+
+    p.tracks[0].volumeAutomation.clear();
+    p.tracks[0].panAutomation = { { 0.0, -1.0 }, { 1.0, 1.0 } };
+    a = render (p);
+    CHECK (a.ch[0][0] == Catch::Approx (1.0).margin (1e-6)); CHECK (std::abs (a.ch[1][0]) < 1e-6);
+    CHECK (a.ch[0][24000] == Catch::Approx (centre).margin (1e-5)); CHECK (a.ch[1][24000] == Catch::Approx (centre).margin (1e-5));
+}

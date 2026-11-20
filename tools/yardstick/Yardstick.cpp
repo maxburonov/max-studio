@@ -64,6 +64,17 @@ static bool renderCase (te::Engine& engine, const juce::File& json, const juce::
             vp->setVolumeDb ((float) (double) tj.getProperty ("volumeDb", 0.0));
             vp->setPan ((float) (double) tj.getProperty ("pan", 0.0));
         }
+        // automation: points on the fader's and the pan's curves (the volume in the fader's own scale, as the app writes it)
+        if (vp != nullptr)
+        {
+            auto va = tj.getProperty ("volumeAutomation", {}); auto pa = tj.getProperty ("panAutomation", {});
+            for (int k = 0; va.isArray() && k < va.size(); ++k)
+                vp->volParam->getCurve().addPoint (te::TimePosition::fromSeconds ((double) va[k].getProperty ("time", 0.0)),
+                                                   te::decibelsToVolumeFaderPosition ((float) (double) va[k].getProperty ("db", 0.0)), 0.0f, nullptr);
+            for (int k = 0; pa.isArray() && k < pa.size(); ++k)
+                vp->panParam->getCurve().addPoint (te::TimePosition::fromSeconds ((double) pa[k].getProperty ("time", 0.0)),
+                                                   (float) (double) pa[k].getProperty ("pan", 0.0), 0.0f, nullptr);
+        }
         created->setMute ((bool) tj.getProperty ("mute", false));
         created->setSolo ((bool) tj.getProperty ("solo", false));
         // a bus track: the return first in its chain (as the app's "make this track a bus")

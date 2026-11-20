@@ -895,3 +895,7 @@
       renders, -DMAX_YARDSTICK=ON); next: the null numbers, then part 1 (tempo map) and part 2 (the graph)
 - [ ] 350 Max Engine part 2 next: sends / returns, folder buses, delay compensation, automation (cases first);
       files read in pieces; the Settings > Engine switch; T9 sync of 0.1.73 when the Mac is linked
+- [ ] 351 found by the engine yardstick 2026-11-21, to check in the app on the Mac and decide: (a) a PRE-fader send
+      from a mono track comes out on the bus's left side only; (b) automation plays ~15 ms late (offline, block 512;
+      real time to measure); (c) a bus track is panned by the mono pan law (-3 dB centre under the -3 law); (d) solo on
+      a track silences the bus its send goes to

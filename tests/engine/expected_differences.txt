@@ -1,3 +1,7 @@
 # cases where Max Engine differs from the reference ON PURPOSE (run.sh reports them, does not fail on them)
 # case                 why
 18b_send_pre_mono      the reference sends a mono track's pre-fader send to the bus's left side only; ours to both sides
+25_auto_volume         the reference plays automation about 15 ms late (721 frames at 48 kHz, block 512: measured - the exact curve delayed by that fits it to -96 dBFS); ours follows the curve itself (-168 dBFS from it)
+26_auto_pan            the same: automation late in the reference
+27_auto_fast           the same; with moves of 5 - 20 ms the lateness is most of the difference
+28_auto_folder_bus     the same, on a folder and a bus track
