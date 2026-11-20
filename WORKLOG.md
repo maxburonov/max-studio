@@ -2345,3 +2345,10 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   track is panned by the mono law; (4) solo on a track silences its send's bus. One test-run hang (1 in ~110, cause
   not proven; the semaphore replaced by a condition variable with a 2 ms cap, 150 runs passed). Catch2 16 cases / 151
   assertions; ThreadSanitizer clean. The app is unchanged (0.1.73 stays); T9 not synced (no Mac link).
+- 2026-11-21 02:47 user: "Davom et". Max Engine: Processor interface + inserts, delay compensation (bit-identical to
+  the plain render; agrees with Tracktion's latency tester from frame 4096 on), part 3 files in pieces (StreamSource,
+  loader thread, underruns counted instead of waiting), clips copied in runs (64 tracks 0.032 ms a block, one
+  thread, server). Yardstick 38 + 10 cases: 33 + 10 pass, 5 on purpose. Catch2 21 cases / 187 assertions, 40 runs in
+  a row, ThreadSanitizer clean. In the app (0.1.74): Action List "Max Engine: Check This Project"
+  (src/MaxEngineCheck.h; MaxStudio links maxengine) - both engines render the open project, the null result, the
+  times and what Max Engine does not play yet in it; test hook "enginecheck". Main.cpp syntax-checked on the server.

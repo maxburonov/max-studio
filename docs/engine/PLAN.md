@@ -110,3 +110,31 @@ project's audio tracks through it.
 Next: delay compensation (needs plug-in nodes first: a test "plug-in" with latency in the yardstick), reading files
 in pieces (part 3), the offline render behind the app's Render as the first way to HEAR it (part 5), then the
 Settings > Engine switch.
+
+**2026-11-21, third round (0.1.74 - the first thing of the engine IN the app):**
+
+- Processors and delay compensation: `maxengine/Processor` (the interface a hosted plug-in will sit behind; test
+  ones built in: gain, polarity, delay, latency). Compensation: the latest input of a node sets its time, clips are
+  simply read that much later, feeds and the master's inputs wait in delay lines; automation is read at the
+  signal's own time. A project with latency-reporting delays on tracks, a folder and a bus renders the SAME samples
+  as without them (to the last bit, 0 / 3 threads, blocks 512 / 100). Against Tracktion's latency tester: 3 cases
+  identical or at the floor from frame 4096 on (its tester fades in over its first block: up to 274 frames differ at
+  the very start, nothing after).
+- Part 3, files in pieces: `maxengine/Source` - a file is read in chunks (16384 frames) around the places it is
+  played, ahead of them, by a loader thread; the audio thread only copies what is there; a chunk that is late plays
+  as silence and is counted (`Player::underruns()`), nothing waits for the disk; chunks nobody is near are freed two
+  blocks after they were let go. Tests: any place read = the file's samples (16 / 24 bit / float, mono); each chunk
+  read once while playing through; real time with 2 workers = the offline render to the last bit with 0 underruns; a
+  30 ms-per-read disk gives silence + a count and no block over 25 ms. Readers: WAV is ours; the app gives its own
+  for the other formats. Sources at another sample rate than the project: not yet (refused).
+- Clips are copied in runs now: 64 tracks, one 512 block, one thread: median 0.032 ms (0.3 % of the block), was
+  0.14 - 0.30. The yardstick's numbers did not change by a digit.
+- Yardstick: 38 audio + 10 tempo cases: 33 + 10 pass, 5 differ on purpose. Catch2: 21 cases, 187 assertions; 40 runs
+  of the suite in a row pass; ThreadSanitizer clean (real-time loader included).
+- IN THE APP: Action List > "Max Engine: Check This Project" (`src/MaxEngineCheck.h`). The open project is rendered by
+  today's engine and by Max Engine and null-tested; the report: the difference in dB, the seconds each took, and what
+  of this project Max Engine does not play yet (plug-ins, MIDI, stretched / pitched / reversed / looped clips, files
+  at another rate ...). It changes nothing in the project or in how it plays.
+
+Next: the app's plug-ins behind `Processor` (first Max Studio's own, then hosted ones), then MIDI into instruments,
+sample-rate conversion, the stretch; the real-time device callback and the Settings > Engine switch.

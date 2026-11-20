@@ -899,3 +899,5 @@
       from a mono track comes out on the bus's left side only; (b) automation plays ~15 ms late (offline, block 512;
       real time to measure); (c) a bus track is panned by the mono pan law (-3 dB centre under the -3 law); (d) solo on
       a track silences the bus its send goes to
+- [ ] 352 (0.1.74) "Max Engine: Check This Project" - to run on the Mac on real projects (the report also goes to
+      perf.log as ENGINECHECK); then the plug-ins behind maxengine::Processor

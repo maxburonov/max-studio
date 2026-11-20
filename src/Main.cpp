@@ -57,6 +57,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "MaxAI.h"
 #include "MaxAIListen.h"
 #include "GridToAudio.h"
+#include "MaxEngineCheck.h"
 
 //==============================================================================
 namespace Cmd
@@ -658,6 +659,27 @@ public:
             Timer::callAfterDelay (1500, [this, shot]
             {
                 if (shot.contains ("rack")) toggleRack();
+                if (shot.contains ("enginecheck"))
+                {
+                    // (test) Max Engine: Check This Project on what is open, plus a plain audio track when a file is given
+                    // (MAXSTUDIO_GRID_FILE): the report to stdout
+                    auto& e = project.getEdit();
+                    File f (SystemStats::getEnvironmentVariable ("MAXSTUDIO_GRID_FILE", {}));
+                    if (f.existsAsFile())
+                    {
+                        if (shot.contains ("enginecheckonly"))
+                            for (auto tr : te::getAllTracks (e)) if (! tr->isMasterTrack() && ! tr->isTempoTrack() && ! tr->isMarkerTrack() && ! tr->isChordTrack() && ! tr->isArrangerTrack()) e.deleteTrack (tr);
+                        for (int k = 0; k < 3; ++k)
+                            if (auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr))
+                            {
+                                if (auto c = t->insertWaveClip ("loop", f, { { te::TimePosition::fromSeconds (1.0 + k), te::TimeDuration::fromSeconds (6.0) }, te::TimeDuration::fromSeconds (0.5 * k) }, false))
+                                { c->setGainDB (-3.0f * (float) k); c->setFadeIn (te::TimeDuration::fromSeconds (0.2)); c->setFadeOut (te::TimeDuration::fromSeconds (0.5)); }
+                                if (auto vp = t->getVolumePlugin()) { vp->setVolumeDb (-6.0f - (float) k); vp->setPan (-0.5f + 0.5f * (float) k); }
+                            }
+                    }
+                    const auto r = MaxEngineCheck::run (e);
+                    std::cout << "ENGINECHECK\n" << r.text() << "\nENGINECHECK END" << std::endl;
+                }
                 if (shot.contains ("gridaudio"))
                 {
                     // (test) Grid to Audio's window on a recording (MAXSTUDIO_GRID_FILE); "gridaudiozoom": zoomed in, a line moved by hand
@@ -12445,6 +12467,14 @@ public:
         {
             if (auto* t = project.selectedTrack.get()) { TrackHelpers::toggleAllFx (t->pluginList, project.getEdit()); repaint(); }
             else setStatus ("Select a track first");
+        });
+        // (2026-11-21) our own engine beside today's: this project rendered by both and compared; nothing is changed
+        add ("Max Engine: Check This Project", "File", [this]
+        {
+            if (project.getEdit().getTransport().isPlaying()) project.getEdit().getTransport().stop (false, false);
+            const auto r = MaxEngineCheck::run (project.getEdit());
+            PerfLog::write ("ENGINECHECK " + r.text().replace ("\n", " | "));
+            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Max Engine: this project", r.text());
         });
         // (2026-11-19, with the open fix) every plug-in of the project that is not loaded gets another try
         add ("Reload Plug-ins That Did Not Load", "Track", [this]

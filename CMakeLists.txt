@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MaxStudio VERSION 0.1.73)
+project(MaxStudio VERSION 0.1.74)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE INTERNAL "")
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE INTERNAL "")
@@ -180,6 +180,7 @@ target_link_libraries(MaxStudio PRIVATE
     MaxStudioData
     maxdsp
     maxvocal
+    maxengine
     juce_ara_sdk
     tracktion::tracktion_core
     tracktion::tracktion_engine
