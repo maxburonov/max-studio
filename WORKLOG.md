@@ -2316,3 +2316,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   26 ms median, 53 max); the downbeat by the low end = beat 1. loop_test: the same 88 beats, now +7.9 ms later than v3
   (the offset fix). Catch2: + a line's time = the attack (median < 2 ms), + 6/8 0.40 / 0.30 / 0.30 eighths on the hats;
   all 119 cases pass.
+- 2026-11-21 01:37 user: "Dawni ishlash mexanizmini mukammallashtir" - read as: go on with our own engine
+  (docs/engine/PLAN.md), part 0 first (the yardstick: test projects, Tracktion reference renders, null harness).

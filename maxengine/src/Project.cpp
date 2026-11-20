@@ -1,0 +1,89 @@
+#include "maxengine/Project.h"
+#include "maxengine/Json.h"
+#include <cmath>
+#include <stdexcept>
+
+namespace maxengine
+{
+    std::string Project::sourcePath (const std::string& key) const
+    {
+        auto it = sources.find (key);
+        if (it == sources.end()) throw std::runtime_error ("no source named " + key);
+        const auto& p = it->second;
+        return (! p.empty() && p[0] == '/') || dir.empty() ? p : dir + "/" + p;
+    }
+
+    Project Project::load (const std::string& path)
+    {
+        const auto j = Json::parseFile (path);
+        Project p;
+        const auto slash = path.find_last_of ('/');
+        p.dir = slash == std::string::npos ? std::string (".") : path.substr (0, slash);
+        p.sampleRate = j.num ("sampleRate", 48000);
+        p.length = j.num ("length", 0);
+        p.masterVolumeDb = j.num ("masterVolumeDb", 0);
+        {
+            const auto law = j.str ("panLaw", "linear");
+            const char* names[] = { "linear", "-2.5", "-3", "-4.5", "-6", "-3c", "-4.5c", "-6c" };
+            bool ok = false;
+            for (int i = 0; i < 8; ++i) if (law == names[i]) { p.panLaw = (PanLaw) i; ok = true; }
+            if (! ok) throw std::runtime_error ("unknown panLaw " + law);
+        }
+        if (auto* s = j.find ("sources")) for (auto& [k, v] : s->o) p.sources[k] = v.s;
+        for (auto& tj : j.arr ("tracks"))
+        {
+            Track t;
+            t.name = tj.str ("name"); t.volumeDb = tj.num ("volumeDb", 0); t.pan = tj.num ("pan", 0);
+            t.mute = tj.flag ("mute", false); t.solo = tj.flag ("solo", false);
+            for (auto& cj : tj.arr ("clips"))
+            {
+                Clip c;
+                c.source = cj.str ("source"); c.start = cj.num ("start", 0); c.length = cj.num ("length", 0);
+                c.offset = cj.num ("offset", 0); c.gainDb = cj.num ("gainDb", 0);
+                c.fadeIn = cj.num ("fadeIn", 0); c.fadeOut = cj.num ("fadeOut", 0);
+                c.fadeInType = (Fade) (int) cj.num ("fadeInType", 1); c.fadeOutType = (Fade) (int) cj.num ("fadeOutType", 1);
+                c.mute = cj.flag ("mute", false);
+                if (p.sources.find (c.source) == p.sources.end()) throw std::runtime_error ("clip on " + t.name + ": no source named " + c.source);
+                t.clips.push_back (c);
+            }
+            p.tracks.push_back (std::move (t));
+        }
+        if (p.length <= 0) throw std::runtime_error ("the project has no length");
+        return p;
+    }
+
+    void panGains (double db, double pan, PanLaw law, float& l, float& r)
+    {
+        const float gain = db > -100.0 ? (float) std::pow (10.0, db / 20.0) : 0.0f;
+        const float p = (float) std::fmin (1.0, std::fmax (-1.0, pan));
+        if (law == PanLaw::linear) { l = gain - p * gain; r = gain + p * gain; return; }
+        // sine laws: the quarter sine raised to a power sets how deep the centre sits (-3 dB at power 1);
+        // "compensated": the same curve lifted so the centre is 0 dB and a hard pan is louder
+        const float halfPi = 1.5707963267948966f, x = (p + 1.0f) * 0.5f;
+        float ratio = 1.0f;
+        switch (law)
+        {
+            case PanLaw::minus2point5: ratio = 2.5f / 3.0f; break;
+            case PanLaw::minus4point5: case PanLaw::comp4point5: ratio = 1.5f; break;
+            case PanLaw::minus6: case PanLaw::comp6: ratio = 2.0f; break;
+            default: break;
+        }
+        const bool comp = law == PanLaw::comp3 || law == PanLaw::comp4point5 || law == PanLaw::comp6;
+        const float lift = comp ? std::pow (2.0f, ratio * 0.5f) : 1.0f;
+        l = std::pow (std::sin ((1.0f - x) * halfPi), ratio) * gain * lift;
+        r = std::pow (std::sin (x * halfPi), ratio) * gain * lift;
+    }
+
+    float fadeGain (Fade f, float a)
+    {
+        const float halfPi = 1.5707963267948966f;
+        switch (f)
+        {
+            case Fade::convex:  return std::sin (a * halfPi);
+            case Fade::concave: return 1.0f - std::cos (a * halfPi);
+            case Fade::sCurve:  return (1.0f - a) * (1.0f - std::cos (a * halfPi)) + a * std::sin (a * halfPi);
+            case Fade::linear:  break;
+        }
+        return a;
+    }
+}

@@ -1,0 +1,50 @@
+{
+ "sampleRate": 48000,
+ "length": 8.0,
+ "panLaw": "-3",
+ "sources": {
+  "drums": "../sources/drums.wav",
+  "tone": "../sources/tone.wav",
+  "noise": "../sources/noise.wav"
+ },
+ "tracks": [
+  {
+   "name": "Drums",
+   "clips": [
+    {
+     "source": "drums",
+     "start": 0.0,
+     "length": 8.0
+    }
+   ],
+   "volumeDb": -3.0,
+   "pan": -0.2
+  },
+  {
+   "name": "Tone",
+   "clips": [
+    {
+     "source": "tone",
+     "start": 0.25,
+     "length": 7.5
+    }
+   ],
+   "volumeDb": -9.0,
+   "pan": 0.5
+  },
+  {
+   "name": "Noise",
+   "clips": [
+    {
+     "source": "noise",
+     "start": 2.0,
+     "length": 4.0,
+     "fadeIn": 1.0,
+     "fadeOut": 1.0
+    }
+   ],
+   "volumeDb": -20.0
+  }
+ ],
+ "masterVolumeDb": -2.0
+}

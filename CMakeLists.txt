@@ -10,6 +10,21 @@ juce_set_ara_sdk_path ("${CMAKE_CURRENT_SOURCE_DIR}/ara_sdk")
 add_subdirectory(tracktion_engine/modules ./build_tracktion)
 # Max Studio Pitch: the pitch editor engine (standard C++20, no JUCE; the editor UI is src/PitchEditor.h)
 add_subdirectory(maxdsp)          # our plug-ins' DSP (Max Pitch left the DAW 2026-11-08: a separate program now)
+add_subdirectory(maxengine)       # our own engine (docs/engine/PLAN.md): standard C++20, growing part by part
+
+# Max Yardstick (docs/engine/PLAN.md part 0): Tracktion's reference renders of the engine test projects. Not part of
+# the app: built only when asked (-DMAX_YARDSTICK=ON, target MaxYardstick); see tests/engine/run.sh
+option(MAX_YARDSTICK "Build the engine yardstick (Tracktion reference renders)" OFF)
+if (MAX_YARDSTICK)
+    juce_add_console_app(MaxYardstick PRODUCT_NAME "max_yardstick" NEEDS_CURL FALSE NEEDS_WEB_BROWSER FALSE)
+    juce_generate_juce_header(MaxYardstick)
+    target_sources(MaxYardstick PRIVATE tools/yardstick/Yardstick.cpp)
+    target_compile_features(MaxYardstick PRIVATE cxx_std_20)
+    target_compile_definitions(MaxYardstick PRIVATE JUCE_PLUGINHOST_AU=0 JUCE_PLUGINHOST_VST3=0 JUCE_PLUGINHOST_LADSPA=0
+        JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_STRICT_REFCOUNTEDPOINTER=1 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+    target_link_libraries(MaxYardstick PRIVATE tracktion::tracktion_core tracktion::tracktion_engine tracktion::tracktion_graph
+        juce::juce_audio_devices juce::juce_audio_processors juce::juce_audio_utils juce::juce_recommended_config_flags)
+endif()
 
 # Info.plist keys an Xcode build always has. Some plugin GUIs (e.g. Waves, Metal based)
 # decide how to draw from DTSDKName etc.; without them their window can stay white.
