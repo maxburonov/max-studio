@@ -89,8 +89,8 @@ project's audio tracks through it.
   fader into bus tracks (a bus sending on to another bus; a loop of sends is refused), mute / solo through folders,
   volume and pan automation (gains worked out every 32 timeline frames, straight between: the block size changes
   nothing).
-- Yardstick: 35 audio cases + 10 tempo cases. 30 audio cases pass (17 bit-identical or at the rounding floor of 131 -
-  155 dB, 3 between-frame fade cases 89.6 - 95.6 dB as before), 10 tempo cases pass, 5 differ ON PURPOSE
+- Yardstick: 35 audio cases + 10 tempo cases. 30 audio cases pass (16 identical to the last bit, 11 at the rounding floor - 131.2 to
+  154.7 dB under the reference -, 3 between-frame fade cases 89.6 - 95.6 dB as before), 10 tempo cases pass, 5 differ ON PURPOSE
   (`tests/engine/expected_differences.txt`):
   - a PRE-fader send from a track with a MONO source: the reference puts it on the bus's left side only; ours on
     both. (To check in the app on the Mac: a mono vocal with a pre-fader send to a reverb bus - TODO 351.)
