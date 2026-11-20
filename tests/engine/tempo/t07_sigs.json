@@ -1,0 +1,47 @@
+{
+ "beatIsSignatureNote": false,
+ "tempos": [
+  {
+   "beat": 0,
+   "bpm": 120,
+   "curve": 1
+  },
+  {
+   "beat": 8,
+   "bpm": 90,
+   "curve": 1
+  }
+ ],
+ "sigs": [
+  {
+   "beat": 0,
+   "numerator": 4,
+   "denominator": 4
+  },
+  {
+   "beat": 8,
+   "numerator": 3,
+   "denominator": 4
+  },
+  {
+   "beat": 20,
+   "numerator": 6,
+   "denominator": 8
+  },
+  {
+   "beat": 32,
+   "numerator": 7,
+   "denominator": 8
+  },
+  {
+   "beat": 46,
+   "numerator": 4,
+   "denominator": 4
+  }
+ ],
+ "beats": [
+  0,
+  64,
+  0.37
+ ]
+}

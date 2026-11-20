@@ -1,12 +1,19 @@
 // maxengine_tool (ours): the yardstick's command line.
 //   gen <dir>                      the test sources (deterministic), 48 kHz 32-bit float
 //   render <case.json> <out.wav>   our engine's render of a case
+//   tempo <case.json> <out.txt>    the tempo map's table of a tempo case: "beat seconds bar beatInBar" per line
+//   tablediff <a.txt> <b.txt> [maxDiff]   the largest difference between two such tables (seconds / beats); exit 1 over maxDiff
 //   null <reference.wav> <test.wav> [minUnderDb]   the residual; exit code 1 when it is not at least minUnderDb under
+#include "maxengine/Json.h"
 #include "maxengine/Render.h"
+#include "maxengine/Tempo.h"
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <algorithm>
 #include <random>
+#include <stdexcept>
+#include <vector>
 #include <string>
 
 using namespace maxengine;
@@ -68,6 +75,41 @@ int main (int argc, char** argv)
             auto p = Project::load (argv[2]);
             writeWavFloat (argv[3], render (p));
             return 0;
+        }
+        if (cmd == "tempo" && argc == 4)
+        {
+            const auto j = Json::parseFile (argv[2]);
+            std::vector<TempoPoint> ts; std::vector<TimeSigPoint> ss;
+            for (auto& t : j.arr ("tempos")) ts.push_back ({ t.num ("beat", 0), t.num ("bpm", 120), (float) t.num ("curve", 1) });
+            for (auto& g : j.arr ("sigs")) ss.push_back ({ g.num ("beat", 0), (int) g.num ("numerator", 4), (int) g.num ("denominator", 4) });
+            TempoMap m (ts, ss, j.flag ("beatIsSignatureNote", false));
+            FILE* f = std::fopen (argv[3], "w");
+            if (f == nullptr) throw std::runtime_error (std::string ("cannot write ") + argv[3]);
+            const auto& r = j.arr ("beats");
+            for (double b = r.at (0).n; b <= r.at (1).n + 1.0e-9; b += r.at (2).n)
+            {
+                const auto bb = m.toBarBeat (b);
+                std::fprintf (f, "%.6f %.9f %d %.6f\n", b, m.toTime (b), bb.bar, bb.beat);
+            }
+            std::fclose (f);
+            return 0;
+        }
+        if (cmd == "tablediff" && argc >= 4)
+        {
+            FILE* a = std::fopen (argv[2], "r"); FILE* b = std::fopen (argv[3], "r");
+            if (a == nullptr || b == nullptr) throw std::runtime_error ("cannot open the tables");
+            double worstT = 0, worstB = 0; int rows = 0, barsOff = 0;
+            double b1, t1, x1, b2, t2, x2; int r1, r2;
+            while (std::fscanf (a, "%lf %lf %d %lf", &b1, &t1, &r1, &x1) == 4 && std::fscanf (b, "%lf %lf %d %lf", &b2, &t2, &r2, &x2) == 4)
+            {
+                ++rows; worstT = std::max (worstT, std::abs (t1 - t2));
+                // (a beat right on a bar line may be told as "bar n, beat 0" or "bar n - 1, beat numerator" by rounding)
+                if (r1 != r2 && ! (std::abs (x1 - x2) > 0.5)) ++barsOff;
+                if (r1 == r2) worstB = std::max (worstB, std::abs (x1 - x2));
+            }
+            const double lim = argc > 4 ? std::atof (argv[4]) : 1.0e-6;
+            std::printf ("%d rows; seconds differ by at most %.3g; beat-in-bar by at most %.3g; bars differ in %d rows\n", rows, worstT, worstB, barsOff);
+            return rows > 0 && worstT <= lim && worstB <= 1.0e-4 && barsOff == 0 ? 0 : 1;
         }
         if (cmd == "null" && argc >= 4)
         {

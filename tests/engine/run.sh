@@ -12,6 +12,15 @@ mkdir -p sources out
 python3 make_cases.py >/dev/null
 if [ -n "$YARD" ]; then "$YARD" cases out | grep -v "^rendered" ; fi
 bad=0
+# part 1: the tempo map's tables (seconds within 1 microsecond, the same bars)
+if [ -n "$YARD" ]; then "$YARD" tempo tempo out go; fi
+for c in tempo/*.json; do
+  n=$(basename "$c" .json)
+  if [ ! -f "out/$n.tracktion.txt" ]; then printf "%-22s no reference table\n" "$n"; bad=1; continue; fi
+  "$TOOL" tempo "$c" "out/$n.max.txt" || { bad=1; continue; }
+  r=$("$TOOL" tablediff "out/$n.tracktion.txt" "out/$n.max.txt" 1e-6); [ $? -eq 0 ] && s="ok  " || { s="FAIL"; bad=1; }
+  printf "%-22s %s %s\n" "$n" "$s" "$r"
+done
 for c in cases/*.json; do
   n=$(basename "$c" .json)
   if [ ! -f "out/$n.tracktion.wav" ]; then printf "%-18s no reference render\n" "$n"; bad=1; continue; fi

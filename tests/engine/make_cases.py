@@ -23,4 +23,20 @@ case("06_mute_solo", [track("Drums", [clip("drums")], solo=True), track("Tone", 
                       track("Noise", [clip("noise")]), track("Tone2", [clip("tone", 1.0, 2.0)], solo=True, volumeDb=-6.0)])
 case("07_clip_mute", [track("Drums", [clip("drums", 0.0, 2.0), clip("drums", 2.0, 2.0, offset=2.0, mute=True), clip("drums", 4.0, 4.0, offset=4.0, gainDb=3.0)])])
 case("08_unaligned", [track("Tone", [clip("tone", 1.00001, 4.00003, offset=0.123456, fadeIn=0.01, fadeOut=0.01)])])
+# tempo cases (part 1): the map as a table at many beats
+os.makedirs(os.path.join(here, "tempo"), exist_ok=True)
+def tempo(name, tempos, sigs=None, sigNote=False, beats=(0, 64, 0.37)):
+    d = dict(beatIsSignatureNote=sigNote, tempos=[dict(beat=b, bpm=v, curve=c) for b, v, c in tempos],
+             sigs=[dict(beat=b, numerator=n, denominator=d) for b, n, d in (sigs or [(0, 4, 4)])], beats=list(beats))
+    json.dump(d, open(os.path.join(here, "tempo", name + ".json"), "w"), indent=1)
+tempo("t01_one", [(0, 105, 1)])
+tempo("t02_steps", [(0, 120, 1), (4, 60, 1), (8, 240, 1), (20, 97.3, 1)])
+tempo("t03_ramp", [(0, 120, 0), (4, 60, 1), (16, 60, 0), (48, 180, 1)])
+tempo("t04_early", [(0, 120, -1), (4, 60, 1), (12, 90, -1), (20, 140, 1)])
+tempo("t05_bent", [(0, 100, 0.5), (8, 200, -0.5), (16, 80, 0.25), (24, 160, -0.3), (40, 120, 1)])
+tempo("t06_flat_ends", [(0, 100, 0.75), (8, 200, -0.75), (16, 80, 0.9), (30, 150, -0.6), (44, 90, 1)])
+tempo("t07_sigs", [(0, 120, 1), (8, 90, 1)], sigs=[(0, 4, 4), (8, 3, 4), (20, 6, 8), (32, 7, 8), (46, 4, 4)])
+tempo("t08_six_eight_note", [(0, 105, 1), (12, 80, 0), (24, 130, 1)], sigs=[(0, 6, 8)], sigNote=True)
+tempo("t09_sig_note_mixed", [(0, 120, 1), (16, 96, 1)], sigs=[(0, 4, 4), (8, 6, 8), (20, 3, 4), (29, 5, 8)], sigNote=True)
+tempo("t10_grid_to_audio", [(i, 105 + 3 * ((i * 7) % 5 - 2), 0) for i in range(48)])     # a point every beat, curve 0 (as Grid to Audio writes)
 print(len(os.listdir(os.path.join(here, "cases"))), "cases")

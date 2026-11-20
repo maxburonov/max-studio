@@ -2,6 +2,7 @@
 // builds each as a Tracktion edit and renders it with Tracktion Engine - what Max Studio plays today. Our engine's
 // render of the same file is null-tested against it (tests/engine/run.sh).
 //   max_yardstick <cases dir> <out dir>
+//   max_yardstick tempo <tempo cases dir> <out dir> go      Tracktion's tempo map as tables (part 1)
 #include <JuceHeader.h>
 
 namespace te = tracktion;
@@ -86,8 +87,62 @@ static bool renderCase (te::Engine& engine, const juce::File& json, const juce::
     return done.existsAsFile();
 }
 
+// the beat's length follows the time signature's note or not, as the tempo case asks (the app has it as a setting)
+static bool beatIsSignatureNote = false;
+struct Behaviour : public te::EngineBehaviour
+{
+    bool lengthOfOneBeatDependsOnTimeSignature() override { return beatIsSignatureNote; }
+};
+
+// a tempo case -> Tracktion's own table "beat seconds bar beatInBar"
+static bool tempoCase (te::Engine& engine, const juce::File& json, const juce::File& out)
+{
+    const auto j = juce::JSON::parse (json);
+    if (! j.isObject()) return false;
+    beatIsSignatureNote = (bool) j.getProperty ("beatIsSignatureNote", false);
+    auto edit = te::Edit::createSingleTrackEdit (engine);
+    auto& ts = edit->tempoSequence;
+    auto tempos = j.getProperty ("tempos", {}); auto sigs = j.getProperty ("sigs", {});
+    for (int i = 0; sigs.isArray() && i < sigs.size(); ++i)
+    {
+        const double beat = sigs[i].getProperty ("beat", 0.0);
+        auto sig = beat <= 0 ? te::TimeSigSetting::Ptr (ts.getTimeSig (0)) : ts.insertTimeSig (te::BeatPosition::fromBeats (beat));
+        if (sig != nullptr) sig->setStringTimeSig (sigs[i].getProperty ("numerator", 4).toString() + "/" + sigs[i].getProperty ("denominator", 4).toString());
+    }
+    for (int i = 0; tempos.isArray() && i < tempos.size(); ++i)
+    {
+        const double beat = tempos[i].getProperty ("beat", 0.0), bpm = tempos[i].getProperty ("bpm", 120.0);
+        const float curve = (float) (double) tempos[i].getProperty ("curve", 1.0);
+        if (beat <= 0) ts.getTempo (0)->set (te::BeatPosition(), bpm, curve, false);
+        else ts.insertTempo (te::BeatPosition::fromBeats (beat), bpm, curve);
+    }
+    auto r = j.getProperty ("beats", {});
+    juce::String text;
+    for (double b = r[0]; b <= (double) r[1] + 1.0e-9; b += (double) r[2])
+    {
+        const auto t = ts.toTime (te::BeatPosition::fromBeats (b));
+        const auto bb = ts.toBarsAndBeats (t);
+        text << juce::String (b, 6) << " " << juce::String (t.inSeconds(), 9) << " " << bb.bars << " " << juce::String (bb.beats.inBeats(), 6) << "\n";
+    }
+    return out.replaceWithText (text);
+}
+
 int main (int argc, char** argv)
 {
+    if (argc == 5 && juce::String (argv[1]) == "tempo")
+    {
+        juce::ScopedJuceInitialiser_GUI gui;
+        te::Engine engine { "Max Yardstick", std::make_unique<RunUI>(), std::make_unique<Behaviour>() };
+        const auto cwd = juce::File::getCurrentWorkingDirectory();
+        const auto outDir = cwd.getChildFile (juce::String::fromUTF8 (argv[3]));
+        outDir.createDirectory();
+        auto files = cwd.getChildFile (juce::String::fromUTF8 (argv[2])).findChildFiles (juce::File::findFiles, false, "*.json");
+        files.sort();
+        int bad = 0;
+        for (auto& f : files)
+            if (! tempoCase (engine, f, outDir.getChildFile (f.getFileNameWithoutExtension() + ".tracktion.txt"))) { std::cout << "FAILED " << f.getFileName() << std::endl; ++bad; }
+        return bad == 0 && juce::String (argv[4]).isNotEmpty() ? 0 : 1;
+    }
     if (argc != 3) { std::cout << "usage: max_yardstick <cases dir> <out dir>" << std::endl; return 2; }
     juce::ScopedJuceInitialiser_GUI gui;
     te::Engine engine { "Max Yardstick", std::make_unique<RunUI>(), nullptr };

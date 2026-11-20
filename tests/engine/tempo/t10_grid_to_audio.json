@@ -1,0 +1,257 @@
+{
+ "beatIsSignatureNote": false,
+ "tempos": [
+  {
+   "beat": 0,
+   "bpm": 99,
+   "curve": 0
+  },
+  {
+   "beat": 1,
+   "bpm": 105,
+   "curve": 0
+  },
+  {
+   "beat": 2,
+   "bpm": 111,
+   "curve": 0
+  },
+  {
+   "beat": 3,
+   "bpm": 102,
+   "curve": 0
+  },
+  {
+   "beat": 4,
+   "bpm": 108,
+   "curve": 0
+  },
+  {
+   "beat": 5,
+   "bpm": 99,
+   "curve": 0
+  },
+  {
+   "beat": 6,
+   "bpm": 105,
+   "curve": 0
+  },
+  {
+   "beat": 7,
+   "bpm": 111,
+   "curve": 0
+  },
+  {
+   "beat": 8,
+   "bpm": 102,
+   "curve": 0
+  },
+  {
+   "beat": 9,
+   "bpm": 108,
+   "curve": 0
+  },
+  {
+   "beat": 10,
+   "bpm": 99,
+   "curve": 0
+  },
+  {
+   "beat": 11,
+   "bpm": 105,
+   "curve": 0
+  },
+  {
+   "beat": 12,
+   "bpm": 111,
+   "curve": 0
+  },
+  {
+   "beat": 13,
+   "bpm": 102,
+   "curve": 0
+  },
+  {
+   "beat": 14,
+   "bpm": 108,
+   "curve": 0
+  },
+  {
+   "beat": 15,
+   "bpm": 99,
+   "curve": 0
+  },
+  {
+   "beat": 16,
+   "bpm": 105,
+   "curve": 0
+  },
+  {
+   "beat": 17,
+   "bpm": 111,
+   "curve": 0
+  },
+  {
+   "beat": 18,
+   "bpm": 102,
+   "curve": 0
+  },
+  {
+   "beat": 19,
+   "bpm": 108,
+   "curve": 0
+  },
+  {
+   "beat": 20,
+   "bpm": 99,
+   "curve": 0
+  },
+  {
+   "beat": 21,
+   "bpm": 105,
+   "curve": 0
+  },
+  {
+   "beat": 22,
+   "bpm": 111,
+   "curve": 0
+  },
+  {
+   "beat": 23,
+   "bpm": 102,
+   "curve": 0
+  },
+  {
+   "beat": 24,
+   "bpm": 108,
+   "curve": 0
+  },
+  {
+   "beat": 25,
+   "bpm": 99,
+   "curve": 0
+  },
+  {
+   "beat": 26,
+   "bpm": 105,
+   "curve": 0
+  },
+  {
+   "beat": 27,
+   "bpm": 111,
+   "curve": 0
+  },
+  {
+   "beat": 28,
+   "bpm": 102,
+   "curve": 0
+  },
+  {
+   "beat": 29,
+   "bpm": 108,
+   "curve": 0
+  },
+  {
+   "beat": 30,
+   "bpm": 99,
+   "curve": 0
+  },
+  {
+   "beat": 31,
+   "bpm": 105,
+   "curve": 0
+  },
+  {
+   "beat": 32,
+   "bpm": 111,
+   "curve": 0
+  },
+  {
+   "beat": 33,
+   "bpm": 102,
+   "curve": 0
+  },
+  {
+   "beat": 34,
+   "bpm": 108,
+   "curve": 0
+  },
+  {
+   "beat": 35,
+   "bpm": 99,
+   "curve": 0
+  },
+  {
+   "beat": 36,
+   "bpm": 105,
+   "curve": 0
+  },
+  {
+   "beat": 37,
+   "bpm": 111,
+   "curve": 0
+  },
+  {
+   "beat": 38,
+   "bpm": 102,
+   "curve": 0
+  },
+  {
+   "beat": 39,
+   "bpm": 108,
+   "curve": 0
+  },
+  {
+   "beat": 40,
+   "bpm": 99,
+   "curve": 0
+  },
+  {
+   "beat": 41,
+   "bpm": 105,
+   "curve": 0
+  },
+  {
+   "beat": 42,
+   "bpm": 111,
+   "curve": 0
+  },
+  {
+   "beat": 43,
+   "bpm": 102,
+   "curve": 0
+  },
+  {
+   "beat": 44,
+   "bpm": 108,
+   "curve": 0
+  },
+  {
+   "beat": 45,
+   "bpm": 99,
+   "curve": 0
+  },
+  {
+   "beat": 46,
+   "bpm": 105,
+   "curve": 0
+  },
+  {
+   "beat": 47,
+   "bpm": 111,
+   "curve": 0
+  }
+ ],
+ "sigs": [
+  {
+   "beat": 0,
+   "numerator": 4,
+   "denominator": 4
+  }
+ ],
+ "beats": [
+  0,
+  64,
+  0.37
+ ]
+}

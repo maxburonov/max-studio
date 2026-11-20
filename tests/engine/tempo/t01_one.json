@@ -1,0 +1,22 @@
+{
+ "beatIsSignatureNote": false,
+ "tempos": [
+  {
+   "beat": 0,
+   "bpm": 105,
+   "curve": 1
+  }
+ ],
+ "sigs": [
+  {
+   "beat": 0,
+   "numerator": 4,
+   "denominator": 4
+  }
+ ],
+ "beats": [
+  0,
+  64,
+  0.37
+ ]
+}
