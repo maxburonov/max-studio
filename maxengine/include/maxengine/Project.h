@@ -47,6 +47,10 @@ namespace maxengine
 
     // the gains of a fader at `db` panned to `pan` under a law (left, right)
     void panGains (double db, double pan, PanLaw, float& left, float& right);
+    // a track's fader + pan as Max Studio plays them (its own rule, review AE1 2026-11-14): the pan law is for MONO
+    // sources; a track with a stereo source, and every track under the "linear" (0 dB) law, is balanced instead -
+    // 0 dB in the centre, the far side turned down, nothing raised
+    void trackGains (double db, double pan, PanLaw, bool stereoSource, float& left, float& right);
     // a fade's gain at alpha 0 .. 1 (0 = silent end)
     float fadeGain (Fade, float alpha);
 }

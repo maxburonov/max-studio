@@ -2328,3 +2328,11 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
     give the same samples to the last bit as one thread; ThreadSanitizer run of that test: no race reported.
   - tests/engine: 14 audio cases + 10 tempo cases (make_cases.py), run.sh; tools/yardstick (Tracktion's renders and
     tempo tables of the same files; target MaxYardstick, -DMAX_YARDSTICK=ON, off in the app's build).
+  - Yardstick results (server): tempo 10 / 10 cases equal to Tracktion's (max 2.1e-8 s); audio 17 / 17 pass - 6
+    bit-identical, 7 at 143 - 155 dB under, clip edges identical, clips between frames with fades 89.6 - 95.6 dB
+    (the reference's fade there depends on its block size). Found on the way: the app's own pan rule (law for mono,
+    balance for stereo / 0 dB law) and where clip times between frames fall (edges rounded, the source frame nearest
+    the frame's own time). Bench: 64 tracks 0.225 ms per 512 block on one thread (2.1 %); offline 64 x 64 s: ours
+    1.14 - 1.34 s, Tracktion 4.56 - 4.72 s (whole process; ours has no plug-ins / automation / meters yet - not a
+    fair race). Details docs/engine/PLAN.md "Progress". 0.1.73 (CMake: add_subdirectory(maxengine), MaxYardstick off
+    by default; the app's code unchanged). T9 not synced: the Mac link is not there in this session.

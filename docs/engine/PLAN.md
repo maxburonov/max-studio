@@ -56,3 +56,28 @@ After each part the user gets a build with the switch to try.
 - Nothing taken from closed products. Tracktion Engine is open source (GPL3): we read it to know what must keep
   working, but write ours ourselves.
 - Every claim of "faster" or "the same sound" comes with the number and how it was measured.
+
+## Progress
+
+**2026-11-21 (0.1.73; the app itself unchanged - the engine grows beside it):**
+
+- Part 0, the yardstick - working: `tests/engine/run.sh <maxengine_tool> [<max_yardstick>]`. 17 audio cases and 10
+  tempo cases (`tests/engine/make_cases.py`), each rendered by Tracktion (`tools/yardstick`, target MaxYardstick,
+  `-DMAX_YARDSTICK=ON`) and by Max Engine, then null-tested.
+- Part 1, time and tempo - `maxengine/Tempo`: on all 10 tempo cases (steps, ramps, bent and flat-ended curves, time
+  signature changes, the beat as the signature's note, a point every beat as Grid to Audio writes) 173 beats each:
+  seconds equal Tracktion's to 0 in 9 cases and to 2.1e-8 s in one; the same bar and beat in every row.
+- Part 2, the playback graph - first form, `maxengine/Player`: clips (gain, 4 fade shapes), fader, pan (Max Studio's
+  rule: the law for mono sources, balance for stereo and under the 0 dB law), mute / solo, master.
+  Null against Tracktion (residual under the reference's RMS): 6 cases identical to the last bit; 7 cases 143 - 155 dB
+  under (float rounding); 1 clip-edge case identical; 3 cases with clips starting between frames WITH fades 89.6 -
+  95.6 dB under - there the reference's first fade block depends on its block size, ours does not (Player.cpp).
+  Threads: 1 / 3 / 7 workers x blocks 512 / 64 / 333 give the same samples to the last bit; ThreadSanitizer: no race.
+  Speed, the server (2 hardware threads), 64 tracks: 0.225 ms per 512-frame block on one thread (2.1 % of the
+  block's 10.67 ms; worst 0.708 ms), 0.152 ms with one worker. Offline, 64 tracks x 64 s, whole process: Tracktion
+  4.56 - 4.72 s (0.54 s of it start-up), ours 1.14 - 1.34 s, the two renders 139.8 dB apart. NOT yet a fair race:
+  ours has no plug-ins, automation, meters, sends or folders yet - the number to keep is the one after those are in.
+
+Next: sends / returns, folder buses and delay compensation in the Player (cases first), volume / pan automation
+(part 4), reading files in pieces instead of whole (part 3), then the switch in Settings > Engine for playing a
+project's audio tracks through it.

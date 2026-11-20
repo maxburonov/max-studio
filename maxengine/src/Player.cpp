@@ -9,10 +9,18 @@ namespace maxengine
 {
     namespace
     {
+        // Where a clip's times fall between frames (measured against the reference, cases 08 - 11): the clip plays the
+        // frames [round (start), round (end)); frame i reads the source frame nearest its own time in the clip,
+        // round (i - start + offset) with start and offset NOT rounded first - no interpolation, the audio is never
+        // resampled by a fraction of a frame. The fades count from the rounded edges. (The reference bends a fade's
+        // first block by the start's fraction - a slope 0.4 % off in case 08, and different at another block size;
+        // ours does not depend on the block size, so such fades sit ~90 dB under instead of at the rounding floor.)
         struct PClip
         {
             const Audio* src = nullptr;
-            long long start = 0, end = 0, offset = 0, fadeIn = 0, fadeOut = 0;
+            double fadeInS = 0, fadeOutS = 0;         // in frames, not rounded
+            double srcAtZero = 0;                     // offset - start in frames: the source position of timeline frame 0
+            long long start = 0, end = 0;             // the frames it plays
             float gain = 1;
             Fade fadeInType = Fade::linear, fadeOutType = Fade::linear;
         };
@@ -51,11 +59,12 @@ namespace maxengine
                 const long long have = (long long) c.src->frames();
                 for (long long i = a; i < e; ++i)
                 {
-                    const long long s = c.offset + (i - c.start);
+                    const long long in = i - c.start;                             // frames into the clip
+                    const long long s = std::llround ((double) i + c.srcAtZero);
                     if (s < 0 || s >= have) continue;
                     float g = c.gain;
-                    if (c.fadeIn > 0 && i - c.start < c.fadeIn) g *= fadeGain (c.fadeInType, (float) ((double) (i - c.start) / (double) c.fadeIn));
-                    if (c.fadeOut > 0 && c.end - i <= c.fadeOut) g *= fadeGain (c.fadeOutType, (float) ((double) (c.end - i) / (double) c.fadeOut));
+                    if (c.fadeInS > 0 && (double) in < c.fadeInS) g *= fadeGain (c.fadeInType, (float) ((double) in / c.fadeInS));
+                    if (c.fadeOutS > 0 && (double) (c.end - i) <= c.fadeOutS) g *= fadeGain (c.fadeOutType, (float) ((double) (c.end - i) / c.fadeOutS));
                     t.bl[(size_t) (i - b0)] += L[(size_t) s] * g;
                     t.br[(size_t) (i - b0)] += R[(size_t) s] * g;
                 }
@@ -102,16 +111,18 @@ namespace maxengine
         {
             if (t.mute || (anySolo && ! t.solo)) continue;
             PTrack pt;
-            panGains (t.volumeDb, t.pan, p.panLaw, pt.l, pt.r);
+            bool stereo = false;            // any clip of the track (a muted one too) with a stereo source
+            for (auto& c : t.clips) stereo = stereo || d->files.at (c.source).channels() > 1;
+            trackGains (t.volumeDb, t.pan, p.panLaw, stereo, pt.l, pt.r);
             for (auto& c : t.clips)
             {
                 if (c.mute || c.length <= 0) continue;
                 PClip pc;
                 pc.src = &d->files.at (c.source);
                 pc.start = std::llround (c.start * sr); pc.end = std::llround ((c.start + c.length) * sr);
-                pc.offset = std::llround (c.offset * sr);
+                pc.srcAtZero = c.offset * sr - c.start * sr;
                 pc.gain = (float) std::pow (10.0, c.gainDb / 20.0);
-                pc.fadeIn = std::llround (c.fadeIn * sr); pc.fadeOut = std::llround (c.fadeOut * sr);
+                pc.fadeInS = c.fadeIn * sr; pc.fadeOutS = c.fadeOut * sr;
                 pc.fadeInType = c.fadeInType; pc.fadeOutType = c.fadeOutType;
                 pt.clips.push_back (pc);
             }
@@ -119,7 +130,7 @@ namespace maxengine
             pt.bl.assign ((size_t) std::max (1, maxBlock), 0.0f); pt.br = pt.bl;
             d->tracks.push_back (std::move (pt));
         }
-        panGains (p.masterVolumeDb, 0.0, PanLaw::linear, d->ml, d->mr);
+        trackGains (p.masterVolumeDb, 0.0, PanLaw::linear, true, d->ml, d->mr);
         for (int i = 0; i < threads; ++i) d->workers.emplace_back ([impl = d.get()] { impl->workerLoop(); });
     }
 

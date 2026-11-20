@@ -1,0 +1,30 @@
+{
+ "sampleRate": 48000,
+ "length": 8.0,
+ "panLaw": "linear",
+ "sources": {
+  "drums": "../sources/drums.wav",
+  "tone": "../sources/tone.wav",
+  "noise": "../sources/noise.wav"
+ },
+ "tracks": [
+  {
+   "name": "Noise",
+   "clips": [
+    {
+     "source": "noise",
+     "start": 0.2500052,
+     "length": 2.0,
+     "offset": 0.0
+    },
+    {
+     "source": "noise",
+     "start": 3.0000104,
+     "length": 2.5000021,
+     "offset": 0.3333333,
+     "gainDb": -4.0
+    }
+   ]
+  }
+ ]
+}

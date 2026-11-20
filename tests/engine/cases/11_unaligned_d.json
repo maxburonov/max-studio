@@ -1,0 +1,36 @@
+{
+ "sampleRate": 48000,
+ "length": 8.0,
+ "panLaw": "linear",
+ "sources": {
+  "drums": "../sources/drums.wav",
+  "tone": "../sources/tone.wav",
+  "noise": "../sources/noise.wav"
+ },
+ "tracks": [
+  {
+   "name": "Noise",
+   "clips": [
+    {
+     "source": "noise",
+     "start": 1.0000021,
+     "length": 2.0000104,
+     "offset": 0.50001875
+    }
+   ]
+  },
+  {
+   "name": "Tone",
+   "clips": [
+    {
+     "source": "tone",
+     "start": 3.0000146,
+     "length": 2.0000083,
+     "offset": 0.2500146,
+     "fadeIn": 0.0500052,
+     "fadeOut": 0.0700031
+    }
+   ]
+  }
+ ]
+}

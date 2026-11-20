@@ -74,6 +74,15 @@ namespace maxengine
         r = std::pow (std::sin (x * halfPi), ratio) * gain * lift;
     }
 
+    void trackGains (double db, double pan, PanLaw law, bool stereo, float& l, float& r)
+    {
+        if (law != PanLaw::linear && ! stereo) { panGains (db, pan, law, l, r); return; }
+        const float g = db > -100.0 ? (float) std::pow (10.0, db / 20.0) : 0.0f;
+        const float p = (float) std::fmin (1.0, std::fmax (-1.0, pan));
+        l = g * std::fmin (1.0f, 1.0f - p);
+        r = g * std::fmin (1.0f, 1.0f + p);
+    }
+
     float fadeGain (Fade f, float a)
     {
         const float halfPi = 1.5707963267948966f;

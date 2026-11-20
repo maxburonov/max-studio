@@ -877,8 +877,8 @@
 - [ ] 340 (user 2026-11-19 01:31): Grid to Audio window - lines moved by hand + zoom: 0.1.67 coded; to try on the Mac
 - [ ] 341 (user 2026-11-19 01:42 / 02:01 goal = QUALITY, 02:04 must move to ours even if it takes a month; plan docs/engine/PLAN.md): our own engine parts instead of Tracktion's - next: measure (audioperf, render, plug-in load) and replace the weakest part first; (was: the goal (licence / ownership, or
       quality); then a part-by-part plan (dependency list, measurements). Licence check also in TODO 305.
-- [ ] 342 Max Engine part 0: the yardstick - test projects, Tracktion reference renders, null + CPU harness (docs/engine/PLAN.md)
-- [ ] 343 Max Engine part 1: time and tempo maths (ours), Catch2 against Tracktion's on test maps
+- [x] 342 (done 2026-11-21, tests/engine/run.sh) Max Engine part 0: the yardstick - test projects, Tracktion reference renders, null + CPU harness (docs/engine/PLAN.md)
+- [x] 343 (done 2026-11-21: 10 / 10 tempo cases equal) Max Engine part 1: time and tempo maths (ours), Catch2 against Tracktion's on test maps
 - [ ] 344 Max Engine part 2: the playback graph (null vs part 0, CPU under the baseline, 0 xruns), behind Settings > Engine
 - [ ] 345 (user 2026-11-19 02:05: producers want to buy it): before selling - (a) licences: JUCE commercial, Tracktion
       commercial or our engine first, SoundTouch LGPL out / dynamic, all of THIRD_PARTY.md re-checked; (b) the rack's and
@@ -893,3 +893,5 @@
 - [ ] 349 (user 2026-11-21 01:37 "mexanizmini mukammallashtir"): Max Engine part 0 under way - maxengine/ (Json, Wav,
       Project, Render v0, null test, tool), tests/engine (14 cases, run.sh), tools/yardstick (Tracktion reference
       renders, -DMAX_YARDSTICK=ON); next: the null numbers, then part 1 (tempo map) and part 2 (the graph)
+- [ ] 350 Max Engine part 2 next: sends / returns, folder buses, delay compensation, automation (cases first);
+      files read in pieces; the Settings > Engine switch; T9 sync of 0.1.73 when the Mac is linked

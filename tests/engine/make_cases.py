@@ -23,6 +23,11 @@ case("06_mute_solo", [track("Drums", [clip("drums")], solo=True), track("Tone", 
                       track("Noise", [clip("noise")]), track("Tone2", [clip("tone", 1.0, 2.0)], solo=True, volumeDb=-6.0)])
 case("07_clip_mute", [track("Drums", [clip("drums", 0.0, 2.0), clip("drums", 2.0, 2.0, offset=2.0, mute=True), clip("drums", 4.0, 4.0, offset=4.0, gainDb=3.0)])])
 case("08_unaligned", [track("Tone", [clip("tone", 1.00001, 4.00003, offset=0.123456, fadeIn=0.01, fadeOut=0.01)])])
+case("09_unaligned_b", [track("Tone", [clip("tone", 1.00001, 4.0, offset=0.25000375)]),           # the source position's fraction 0.70
+                         track("Drums", [clip("drums", 0.50000625, 3.0000125, offset=1.0000104, fadeIn=0.1000071, fadeOut=0.2000033, fadeInType=2, fadeOutType=3)])])
+case("10_unaligned_c", [track("Noise", [clip("noise", 0.2500052, 2.0, offset=0.0), clip("noise", 3.0000104, 2.5000021, offset=0.3333333, gainDb=-4.0)])])
+case("11_unaligned_d", [track("Noise", [clip("noise", 1.0000021, 2.0000104, offset=0.50001875)]),      # start + 0.1 frame, offset + 0.9 frame
+                         track("Tone", [clip("tone", 3.0000146, 2.0000083, offset=0.2500146, fadeIn=0.0500052, fadeOut=0.0700031)])])   # start + 0.7, offset + 0.7
 # tempo cases (part 1): the map as a table at many beats
 os.makedirs(os.path.join(here, "tempo"), exist_ok=True)
 def tempo(name, tempos, sigs=None, sigNote=False, beats=(0, 64, 0.37)):

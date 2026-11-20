@@ -82,6 +82,14 @@ TEST_CASE ("engine: track volume, pan, mute, solo and the master volume")
     auto a = render (p);
     CHECK (a.ch[0][100] == Catch::Approx (std::pow (10.0, -6.0 / 20.0)).margin (1e-6));      // 1.0 x -12 dB x +6 dB, hard left
     CHECK (std::abs (a.ch[1][100]) < 1.0e-6f);
+    {
+        // a stereo source is balanced (centre 0 dB, the far side down); a mono source takes the law (centre -3 dB)
+        float l, r;
+        trackGains (0, 0, PanLaw::minus3, true, l, r);     CHECK (l == 1.0f); CHECK (r == 1.0f);
+        trackGains (0, 0.5, PanLaw::minus3, true, l, r);   CHECK (l == 0.5f); CHECK (r == 1.0f);
+        trackGains (0, 0, PanLaw::minus3, false, l, r);    CHECK (20 * std::log10 (l) == Catch::Approx (-3.01).margin (0.01));
+        trackGains (0, 1, PanLaw::linear, false, l, r);    CHECK (l == 0.0f); CHECK (r == 1.0f);       // "0 dB" law: balance for all
+    }
     p.tracks.push_back (p.tracks[0]); p.tracks[1].pan = 1; p.tracks[1].solo = true;            // the second soloed: only the right plays
     a = render (p);
     CHECK (std::abs (a.ch[0][100]) < 1.0e-6f);

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MaxStudio VERSION 0.1.72)
+project(MaxStudio VERSION 0.1.73)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE INTERNAL "")
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE INTERNAL "")
@@ -24,6 +24,11 @@ if (MAX_YARDSTICK)
         JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_STRICT_REFCOUNTEDPOINTER=1 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
     target_link_libraries(MaxYardstick PRIVATE tracktion::tracktion_core tracktion::tracktion_engine tracktion::tracktion_graph
         juce::juce_audio_devices juce::juce_audio_processors juce::juce_audio_utils juce::juce_recommended_config_flags)
+    if (NOT APPLE)      # (the server: no ALSA / JACK headers; renders need no audio device)
+        set_property(SOURCE tracktion_engine/modules/juce/modules/juce_audio_devices/juce_audio_devices.cpp
+                     APPEND PROPERTY COMPILE_DEFINITIONS JUCE_ALSA=0 JUCE_JACK=0)
+        target_link_libraries(MaxYardstick PRIVATE "-latomic")
+    endif()
 endif()
 
 # Info.plist keys an Xcode build always has. Some plugin GUIs (e.g. Waves, Metal based)
