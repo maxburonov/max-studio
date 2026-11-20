@@ -2352,3 +2352,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   a row, ThreadSanitizer clean. In the app (0.1.74): Action List "Max Engine: Check This Project"
   (src/MaxEngineCheck.h; MaxStudio links maxengine) - both engines render the open project, the null result, the
   times and what Max Engine does not play yet in it; test hook "enginecheck". Main.cpp syntax-checked on the server.
+  Server run of the app with the hook (the 105 loop on 3 tracks with gains, pans, fades, offsets; 9 s at 44.1 kHz):
+  "enginecheckonly" - difference 94.8 dB under the render's level (residual -121.7 dBFS), the report naming 1 master
+  plug-in as not played; today's engine 0.94 s, Max Engine 0.01 s. With the demo project too (16 tracks): 0.1 dB under -
+  as it must be, 13 MIDI clips, 11 own plug-ins and the master plug-in listed as not played yet. The app built on the
+  server with -j1 (Main.cpp is killed for memory at -j2). T9 not synced: no Mac link in this session.
