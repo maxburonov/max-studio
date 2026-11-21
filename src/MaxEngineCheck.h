@@ -8,7 +8,8 @@
 // The open project is turned into a Max Engine project - what our own engine can play so far - rendered by both
 // engines, and the two renders are null-tested. Nothing in the project or in how it plays is changed. The report
 // says how far apart the renders are, how long each engine took, and what in THIS project our engine does not play
-// yet (plug-ins, MIDI, stretched clips ...) - so the difference can be told from the missing parts.
+// yet (MIDI and instruments, stretched clips ...) - so the difference can be told from the missing parts. The
+// project's plug-ins (Max Studio's own and hosted ones) are played by Max Engine through TeProcessor.
 namespace MaxEngineCheck
 {
     // a file through the app's own readers (any format it opens)
@@ -28,11 +29,43 @@ namespace MaxEngineCheck
         }
     };
 
+    // One of the app's plug-ins (Max Studio's own or a hosted one) behind the engine's Processor: the bridge for the
+    // time both engines live side by side. The plug-in instance is the project's own, so this may only run while
+    // today's engine is not playing the project (run() holds its render status).
+    struct TeProcessor : maxengine::Processor
+    {
+        te::Plugin::Ptr plugin;
+        double rate = 48000; bool ready = false;
+        AudioBuffer<float> buf; te::MidiMessageArray midi;
+        explicit TeProcessor (te::Plugin::Ptr p) : plugin (std::move (p)) {}
+        ~TeProcessor() override { if (ready && plugin != nullptr) plugin->baseClassDeinitialise(); }
+        void prepare (double sampleRate, int maxBlock) override
+        {
+            rate = sampleRate;
+            plugin->baseClassInitialise ({ te::TimePosition(), sampleRate, maxBlock });
+            plugin->reset();
+            ready = true;
+        }
+        int latencyFrames() const override { return jmax (0, roundToInt (plugin->getLatencySeconds() * rate)); }
+        void process (float* l, float* r, int n, const maxengine::ProcessContext& c) override
+        {
+            float* chans[2] = { l, r };
+            buf.setDataToReferTo (chans, 2, n);
+            midi.clear();
+            const auto t0 = te::TimePosition::fromSeconds ((double) c.timelineFrame / rate);
+            te::PluginRenderContext rc (&buf, 0, n, &midi, 0.0, { t0, t0 + te::TimeDuration::fromSeconds ((double) n / rate) },
+                                        c.playing, false, c.rendering, false);
+            plugin->applyToBufferWithAutomation (rc);
+        }
+    };
+
     struct Built
     {
+        std::vector<te::Plugin::Ptr> plugins;      // the inserts of the type "te": their "index" is the place here
         maxengine::Project project;
         StringArray notPlayed;        // what our engine leaves out of this project, grouped lines for the report
-        int tracks = 0, clips = 0;
+        int tracks = 0, clips = 0, inserts = 0;
+        int otherRate = 0;            // clips whose file is at another sample rate than the render (both engines convert, each its own way)
     };
 
     // the open edit as a Max Engine project at `sampleRate`; everything it cannot carry yet is listed
@@ -86,20 +119,36 @@ namespace MaxEngineCheck
                 };
                 curve (vp->volParam, mt.volumeAutomation, true); curve (vp->panParam, mt.panAutomation, false);
             }
-            index = 0;
+            // the chain as the track has it: plug-ins, sends and the fader in their own order
+            bool sawFader = false; index = 0;
             for (auto* pl : t->pluginList)
             {
                 const int at2 = index++;
-                if (pl == vp || dynamic_cast<te::LevelMeterPlugin*> (pl) != nullptr) continue;
+                if (pl == vp) { mt.chain.push_back ({ maxengine::Track::Step::fader, 0 }); sawFader = true; continue; }
+                if (dynamic_cast<te::LevelMeterPlugin*> (pl) != nullptr) continue;
                 if (auto* s = dynamic_cast<te::AuxSendPlugin*> (pl))
                 {
-                    mt.sends.push_back ({ s->getBusNumber(), (double) s->getGainDb(), vpIndex >= 0 && at2 < vpIndex, s->isMute() });
+                    mt.chain.push_back ({ maxengine::Track::Step::send, (int) mt.sends.size() });
+                    mt.sends.push_back ({ s->getBusNumber(), (double) s->getGainDb(), ! sawFader, s->isMute() });
                     continue;
                 }
-                if (auto* r = dynamic_cast<te::AuxReturnPlugin*> (pl)) { if (mt.returnBus < 0) mt.returnBus = r->busNumber; else miss ("second returns on one track"); continue; }
+                if (auto* r = dynamic_cast<te::AuxReturnPlugin*> (pl))
+                {
+                    if (mt.returnBus < 0) mt.returnBus = r->busNumber; else miss ("second returns on one track");
+                    if (at2 != 0) miss ("returns that are not first in the track's chain (played as first)");
+                    continue;
+                }
                 if (! pl->isEnabled()) continue;                     // (bypassed: nothing to play)
-                miss (dynamic_cast<te::ExternalPlugin*> (pl) != nullptr ? "plug-ins (hosted)" : "plug-ins (Max Studio's own)");
+                if (pl->isMissing()) { miss ("plug-ins that are not loaded"); continue; }
+                if (pl->isSynth()) { miss ("instruments (they need MIDI)"); continue; }
+                if (dynamic_cast<te::RackInstance*> (pl) != nullptr) { miss ("rack instances"); continue; }
+                if (pl->getSidechainSourceID().isValid()) miss ("side-chain inputs (the plug-in plays without its side-chain)");
+                mt.chain.push_back ({ maxengine::Track::Step::insert, (int) mt.inserts.size() });
+                mt.inserts.push_back ({ "te", { { "index", (double) b.plugins.size() } } });
+                b.plugins.push_back (pl);
+                ++b.inserts;
             }
+            if (! sawFader) mt.chain.clear();                        // (no fader plug-in: the usual order, the fader at 0 dB)
             if (at != nullptr)
                 for (auto* c : at->getClips())
                 {
@@ -113,13 +162,13 @@ namespace MaxEngineCheck
                         rateOf[key] = r != nullptr ? r->sampleRate : 0.0;
                     }
                     if (rateOf[key] <= 0) { miss ("clips whose file cannot be read"); continue; }
-                    if (std::abs (rateOf[key] - sampleRate) > 0.5) { miss ("clips whose file is at another sample rate"); continue; }
                     if (w->getAutoTempo() || w->getWarpTime() || std::abs (w->getSpeedRatio() - 1.0) > 1.0e-9) { miss ("stretched / tempo-following clips"); continue; }
                     if (std::abs (w->getPitchChange()) > 1.0e-4f || w->getAutoPitch()) { miss ("pitch-shifted clips"); continue; }
                     if (w->getIsReversed()) { miss ("reversed clips"); continue; }
                     if (w->isLooping()) { miss ("looped clips"); continue; }
                     if (auto* fx = w->getClipEffects(); fx != nullptr && fx->size() > 0) miss ("clip effects");
                     if (std::abs (w->getPan()) > 1.0e-4f) miss ("clip pan");
+                    if (std::abs (rateOf[key] - sampleRate) > 0.5) ++b.otherRate;
                     maxengine::Clip mc;
                     mc.source = key.toStdString();
                     p.sources[mc.source] = mc.source;
@@ -142,7 +191,14 @@ namespace MaxEngineCheck
             if (std::abs (mv->getPan()) > 1.0e-4f) miss ("master pan");
             if (mv->volParam != nullptr && mv->volParam->getCurve().getNumPoints() > 0) miss ("master volume automation");
         }
-        for (auto* pl : e.getMasterPluginList()) if (pl->isEnabled()) miss ("master plug-ins");
+        for (auto* pl : e.getMasterPluginList())
+        {
+            if (! pl->isEnabled() || dynamic_cast<te::LevelMeterPlugin*> (pl) != nullptr) continue;
+            if (pl->isMissing() || pl->isSynth() || dynamic_cast<te::RackInstance*> (pl) != nullptr) { miss ("master plug-ins that cannot be played yet"); continue; }
+            p.masterInserts.push_back ({ "te", { { "index", (double) b.plugins.size() } } });
+            b.plugins.push_back (pl);
+            ++b.inserts;
+        }
         for (auto& [why, n] : missing) b.notPlayed.add (String (n) + " x " + why);
         return b;
     }
@@ -152,26 +208,29 @@ namespace MaxEngineCheck
         String error;
         double tracktionSec = 0, maxSec = 0, length = 0, sampleRate = 0;
         maxengine::NullResult null;
-        int tracks = 0, clips = 0;
+        int tracks = 0, clips = 0, inserts = 0, latency = 0, otherRate = 0;
         StringArray notPlayed;
 
         String text() const
         {
             if (error.isNotEmpty()) return error;
             String s;
-            s << "Rendered " << String (length, 1) << " s at " << String (sampleRate / 1000.0, 1) << " kHz: " << tracks << " tracks, " << clips << " audio clips.\n\n";
+            s << "Rendered " << String (length, 1) << " s at " << String (sampleRate / 1000.0, 1) << " kHz: " << tracks << " tracks, " << clips << " audio clips, "
+              << inserts << " plug-ins" << (latency > 0 ? " (delay compensation " + String (latency) + " frames)" : String()) << ".\n\n";
             s << "Today's engine: " << String (tracktionSec, 2) << " s.   Max Engine: " << String (maxSec, 2) << " s.\n";
             if (null.referenceRmsDb < -120.0) s << "Both renders are silent.\n";
             else if (null.residualRmsDb <= -399.0) s << "The two renders are the same to the last bit.\n";
             else s << "Difference: " << String (null.underReferenceDb, 1) << " dB under the render's level (residual " << String (null.residualRmsDb, 1)
                    << " dBFS, peak " << String (null.residualPeakDb, 1) << " dBFS).\n";
             if (! null.sameLength) s << "(The renders differ in length.)\n";
+            if (otherRate > 0) s << otherRate << " clips play files at another sample rate: each engine converts them in its own way, so they do not null"
+                                 << " (measured on test sines, tests/engine/rate_check.py: Max Engine's conversion error is 118 - 135 dB under the signal).\n";
             if (notPlayed.isEmpty()) s << "\nMax Engine plays everything in this project.";
             else
             {
                 s << "\nNot played by Max Engine yet in this project (so the renders differ by these):\n";
                 for (auto& n : notPlayed) s << "  - " << n << "\n";
-                s << "\nMax Engine's time is without them - not yet a fair race.";
+                s << "\nMax Engine's time is without them.";
             }
             return s;
         }
@@ -186,7 +245,7 @@ namespace MaxEngineCheck
         r.sampleRate = e.engine.getDeviceManager().getSampleRate();
         if (r.sampleRate < 8000.0) r.sampleRate = 48000.0;
         auto built = build (e, r.sampleRate, r.length);
-        r.tracks = built.tracks; r.clips = built.clips; r.notPlayed = built.notPlayed;
+        r.tracks = built.tracks; r.clips = built.clips; r.inserts = built.inserts; r.otherRate = built.otherRate; r.notPlayed = built.notPlayed;
 
         const auto ref = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxengine_check_reference.wav");
         ref.deleteFile();
@@ -209,7 +268,29 @@ namespace MaxEngineCheck
         }
         try
         {
+            // the plug-ins are the project's own instances: today's engine must not be playing them meanwhile (its
+            // playback is taken down for our render, as for its own, and put back after)
+            const te::Edit::ScopedRenderStatus renderStatus (e, true);
+            te::TransportControl::stopAllTransports (e.engine, false, true);
             maxengine::RenderOptions o;
+            o.factory = [&built] (const maxengine::Insert& in) -> std::unique_ptr<maxengine::Processor>
+            {
+                if (in.type != "te") return nullptr;
+                const int k = (int) in.get ("index", -1);
+                if (k < 0 || k >= (int) built.plugins.size()) return nullptr;
+                return std::make_unique<TeProcessor> (built.plugins[(size_t) k]);
+            };
+            {
+                maxengine::Player::Options po; po.processors = o.factory;        // (only for its latency figure in the report)
+                po.readers = [&e] (const std::string& path) -> std::unique_ptr<maxengine::FileReader>
+                {
+                    auto jr = std::make_unique<JuceReader>();
+                    jr->r.reset (e.engine.getAudioFileFormatManager().readFormatManager.createReaderFor (File (String (path))));
+                    if (jr->r == nullptr) throw std::runtime_error ("cannot open " + path);
+                    return jr;
+                };
+                r.latency = maxengine::Player (built.project, po).latency();
+            }
             o.threads = jmax (0, SystemStats::getNumCpus() - 1);
             AudioFormatManager& fm = e.engine.getAudioFileFormatManager().readFormatManager;
             o.readers = [&fm] (const std::string& path) -> std::unique_ptr<maxengine::FileReader>

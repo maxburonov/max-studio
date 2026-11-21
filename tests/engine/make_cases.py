@@ -80,6 +80,11 @@ case("30_latency_send", [track("Drums", [clip("drums")], inserts=[late(1500)], s
                          track("Bus", [], returnBus=0, volumeDb=-3.0, inserts=[late(375)])])
 case("31_latency_folder", [folder("Band", volumeDb=-2.0, inserts=[late(375)]), track("Drums", [clip("drums")], parent=0, inserts=[late(750), late(375)]),
                            track("Noise", [clip("noise", 0.25, 4.0)], parent=0, volumeDb=-15.0), track("Tone", [clip("tone")], volumeDb=-9.0, pan=0.5)], panLaw="-3")
+# files at another rate than the project (44.1 kHz sines in a 48 kHz project): each engine converts in its own way, so
+# they cannot null; tests/engine/rate_check.py measures each against the exact sine instead
+src.update({"sine1000": "../sources/sine1000_441.wav", "sine10000": "../sources/sine10000_441.wav", "sine18000": "../sources/sine18000_441.wav"})
+for hz in (1000, 10000, 18000):
+    case("32_rate_%d" % hz, [track("Sine", [clip("sine%d" % hz, 0.0, 4.0)])], length=4.0)
 # tempo cases (part 1): the map as a table at many beats
 os.makedirs(os.path.join(here, "tempo"), exist_ok=True)
 def tempo(name, tempos, sigs=None, sigNote=False, beats=(0, 64, 0.37)):

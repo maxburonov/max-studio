@@ -1,4 +1,5 @@
 #include "maxengine/Player.h"
+#include "maxengine/Resample.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -290,7 +291,7 @@ namespace maxengine
             const auto path = p.sourcePath (key);
             std::unique_ptr<FileReader> reader = opt.readers ? opt.readers (path) : nullptr;
             if (reader == nullptr) reader = openWavReader (path);
-            if (reader->sampleRate() != sr) throw std::runtime_error ("source " + key + " is at " + std::to_string ((int) reader->sampleRate()) + " Hz (for now sources play at the project's rate only)");
+            reader = resampled (std::move (reader), sr);       // a file at another rate: converted where it is read
             d->files[key] = std::make_unique<StreamSource> (std::move (reader), opt.chunkFrames);
         }
         const int count = (int) p.tracks.size();

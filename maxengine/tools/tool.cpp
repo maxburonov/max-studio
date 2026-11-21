@@ -65,7 +65,14 @@ static void gen (const std::string& dir)
         for (size_t i = 0; i < n; ++i) { a.ch[0][i] = 0.25f * u (rng); a.ch[1][i] = 0.25f * u (rng); }
         writeWavFloat (dir + "/noise.wav", a);
     }
-    std::printf ("sources in %s: drums.wav tone.wav noise.wav (8 s, 48 kHz, float)\n", dir.c_str());
+    // sines at 44.1 kHz (for projects at 48 kHz): 1 kHz, 10 kHz and 18 kHz, 4 s, at -6 dBFS
+    for (int hz : { 1000, 10000, 18000 })
+    {
+        Audio a; a.sampleRate = 44100; a.ch.assign (1, std::vector<float> ((size_t) (4 * 44100)));
+        for (size_t i = 0; i < a.ch[0].size(); ++i) a.ch[0][i] = 0.5f * (float) std::sin (6.283185307179586 * hz * (double) i / 44100.0);
+        writeWavFloat (dir + "/sine" + std::to_string (hz) + "_441.wav", a);
+    }
+    std::printf ("sources in %s: drums.wav tone.wav noise.wav (8 s, 48 kHz, float), sine1000 / 10000 / 18000_441.wav (4 s, 44.1 kHz)\n", dir.c_str());
 }
 
 int main (int argc, char** argv)

@@ -677,6 +677,40 @@ public:
                                 if (auto vp = t->getVolumePlugin()) { vp->setVolumeDb (-6.0f - (float) k); vp->setPan (-0.5f + 0.5f * (float) k); }
                             }
                     }
+                    if (shot.contains ("enginecheckfx"))
+                    {
+                        // our own plug-ins on those tracks: a compressor and a tape before the faders, an EQ after one,
+                        // a reverb on a bus track fed by a send, a bus compressor on the master
+                        auto ats = te::getAudioTracks (e);
+                        auto addFx = [&e] (te::Track& t, const char* type, int index)
+                        {
+                            if (auto pl = e.getPluginCache().createNewPlugin (type, {})) t.pluginList.insertPlugin (pl, index, nullptr);
+                            else std::cout << "ENGINECHECK no plug-in " << type << std::endl;
+                        };
+                        const int first = ats.size() - 3;
+                        if (first >= 0)
+                        {
+                            addFx (*ats[first], MaxCompPlugin::xmlTypeName, 0);
+                            addFx (*ats[first + 1], MaxTapePlugin::xmlTypeName, 0);
+                            addFx (*ats[first + 2], ChannelEQPlugin::xmlTypeName, -1);
+                            if (auto bus = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr))
+                            {
+                                bus->setName ("Verb");
+                                if (auto ret = dynamic_cast<te::AuxReturnPlugin*> (e.getPluginCache().createNewPlugin (te::AuxReturnPlugin::xmlTypeName, {}).get()))
+                                { ret->busNumber = 0; bus->pluginList.insertPlugin (*ret, 0, nullptr); }
+                                addFx (*bus, MaxVerbPlugin::xmlTypeName, 1);
+                                if (auto sp = dynamic_cast<te::AuxSendPlugin*> (e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
+                                {
+                                    sp->busNumber = 0;
+                                    auto& pls = ats[first]->pluginList;
+                                    pls.insertPlugin (*sp, pls.indexOf (ats[first]->getVolumePlugin()) + 1, nullptr);
+                                    sp->setGainDb (-9.0f);
+                                }
+                            }
+                            if (shot.contains ("enginecheckfxmaster"))
+                                if (auto pl = e.getPluginCache().createNewPlugin (MaxGBusPlugin::xmlTypeName, {})) e.getMasterPluginList().insertPlugin (pl, 0, nullptr);
+                        }
+                    }
                     const auto r = MaxEngineCheck::run (e);
                     std::cout << "ENGINECHECK\n" << r.text() << "\nENGINECHECK END" << std::endl;
                 }
