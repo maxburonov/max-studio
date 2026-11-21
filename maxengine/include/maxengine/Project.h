@@ -45,7 +45,13 @@ namespace maxengine
         int returnBus = -1;                   // the bus whose sends come in at this track's start (a bus track), or -1
         std::vector<Send> sends;
         std::vector<AutoPoint> volumeAutomation, panAutomation;      // when not empty they replace volumeDb / pan
-        std::vector<Insert> inserts;          // in order, before the fader (and before the pre-fader sends)
+        std::vector<Insert> inserts;          // in order, before the fader (and before the pre-fader sends) unless `chain` says
+        // the track's chain when it is not the usual one: every insert, send and the fader once, in the order the
+        // signal meets them ("a plug-in after the fader", "a send between two plug-ins"). Empty: the inserts, the
+        // pre-fader sends, the fader, the other sends.
+        struct Step { enum Kind { insert, send, fader } kind = fader; int index = 0; };
+        std::vector<Step> chain;
+        std::vector<Step> resolvedChain() const;      // throws std::runtime_error when `chain` names something twice or not at all
     };
 
     struct Project
@@ -55,6 +61,7 @@ namespace maxengine
         double masterVolumeDb = 0;
         std::map<std::string, std::string> sources; // key -> file (absolute, or next to the project file)
         std::vector<Track> tracks;
+        std::vector<Insert> masterInserts;          // on the sum of the tracks, before the master volume
         std::string dir;                            // where the project file is
 
         std::string sourcePath (const std::string& key) const;

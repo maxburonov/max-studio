@@ -299,3 +299,31 @@ TEST_CASE ("engine: delay compensation - processors that report their latency ch
             CHECK (comp.ch[1] == plain.ch[1]);
         }
 }
+
+TEST_CASE ("engine: a track's chain in its own order - an insert after the fader, a send between two inserts; master inserts")
+{
+    ones (tmp ("me_st.wav"), true);                       // 1.0 left, 0.5 right
+    Project p; p.length = 1.0; p.sources["s"] = tmp ("me_st.wav");
+    Track a; Clip c; c.source = "s"; c.length = 1.0; a.clips.push_back (c); a.volumeDb = -6;
+    a.inserts.push_back ({ "gain", { { "db", -6.0 } } });       // 0
+    a.inserts.push_back ({ "polarity", {} });                    // 1: after the send
+    a.inserts.push_back ({ "gain", { { "db", -20.0 } } });      // 2: after the fader
+    a.sends.push_back ({ 0, 0.0, false, false });
+    using S = Track::Step;
+    a.chain = { { S::insert, 0 }, { S::send, 0 }, { S::insert, 1 }, { S::fader, 0 }, { S::insert, 2 } };
+    p.tracks.push_back (a);
+    Track bus; bus.returnBus = 0; bus.pan = 1; p.tracks.push_back (bus);       // (0 dB law: hard right keeps the right side only)
+    const double g6 = std::pow (10.0, -6.0 / 20.0);
+    auto out = render (p);
+    CHECK (out.ch[0][10] == Catch::Approx (-g6 * g6 * 0.1).margin (1e-6));                 // gain, flipped, fader, -20 dB
+    CHECK (out.ch[1][10] == Catch::Approx (-0.5 * g6 * g6 * 0.1 + 0.5 * g6).margin (1e-6)); // + the send: after the first gain only, not flipped
+    p.tracks[0].chain.pop_back();                          // an insert left out of the chain: refused
+    CHECK_THROWS (render (p));
+    p.tracks[0].chain.clear();
+    p.masterInserts.push_back ({ "polarity", {} }); p.masterInserts.push_back ({ "latency", { { "frames", 100.0 } } });
+    p.masterVolumeDb = -6;
+    out = render (p);                                      // default chain: all three inserts before the fader, the send after it
+    const double track = -g6 * 0.1 * g6;
+    CHECK (out.ch[0][10] == Catch::Approx (-track * g6).margin (1e-6));                    // the master flips it back, -6 dB; the latency is taken off
+    CHECK (out.ch[1][10] == Catch::Approx (-(0.5 * track + 0.5 * track) * g6).margin (1e-6));
+}

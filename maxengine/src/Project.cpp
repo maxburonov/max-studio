@@ -1,10 +1,37 @@
 #include "maxengine/Project.h"
 #include "maxengine/Json.h"
 #include <cmath>
+#include <cstdlib>
 #include <stdexcept>
 
 namespace maxengine
 {
+    std::vector<Track::Step> Track::resolvedChain() const
+    {
+        std::vector<Step> out;
+        if (chain.empty())
+        {
+            for (int i = 0; i < (int) inserts.size(); ++i) out.push_back ({ Step::insert, i });
+            for (int i = 0; i < (int) sends.size(); ++i) if (sends[(size_t) i].pre) out.push_back ({ Step::send, i });
+            out.push_back ({ Step::fader, 0 });
+            for (int i = 0; i < (int) sends.size(); ++i) if (! sends[(size_t) i].pre) out.push_back ({ Step::send, i });
+            return out;
+        }
+        std::vector<int> ins (inserts.size(), 0), snd (sends.size(), 0); int faders = 0;
+        for (auto& st : chain)
+        {
+            if (st.kind == Step::fader) ++faders;
+            else if (st.kind == Step::insert && st.index >= 0 && st.index < (int) ins.size()) ++ins[(size_t) st.index];
+            else if (st.kind == Step::send && st.index >= 0 && st.index < (int) snd.size()) ++snd[(size_t) st.index];
+            else throw std::runtime_error ("track " + name + ": its chain names an insert or send that is not there");
+        }
+        bool ok = faders == 1;
+        for (int c : ins) ok = ok && c == 1;
+        for (int c : snd) ok = ok && c == 1;
+        if (! ok) throw std::runtime_error ("track " + name + ": its chain must hold every insert, every send and the fader once");
+        return chain;
+    }
+
     std::string Project::sourcePath (const std::string& key) const
     {
         auto it = sources.find (key);
@@ -57,9 +84,27 @@ namespace maxengine
                 for (auto& [k, v] : ij.o) if (v.kind == Json::number) in.params[k] = v.n;
                 t.inserts.push_back (std::move (in));
             }
+            // "chain": ["insert:0", "send:1", "fader", ...]
+            for (auto& cj : tj.arr ("chain"))
+            {
+                Track::Step st;
+                const auto colon = cj.s.find (':');
+                const auto kind = cj.s.substr (0, colon);
+                st.kind = kind == "insert" ? Track::Step::insert : kind == "send" ? Track::Step::send : Track::Step::fader;
+                if (kind != "insert" && kind != "send" && kind != "fader") throw std::runtime_error ("track " + t.name + ": a chain step must be insert:N, send:N or fader");
+                st.index = colon == std::string::npos ? 0 : std::atoi (cj.s.c_str() + colon + 1);
+                t.chain.push_back (st);
+            }
+            t.resolvedChain();
             if (t.parent >= (int) p.tracks.size() || (t.parent >= 0 && ! p.tracks[(size_t) t.parent].folder))
                 throw std::runtime_error ("track " + t.name + ": its parent must be a folder listed before it");
             p.tracks.push_back (std::move (t));
+        }
+        for (auto& ij : j.arr ("masterInserts"))
+        {
+            Insert in; in.type = ij.str ("type");
+            for (auto& [k, v] : ij.o) if (v.kind == Json::number) in.params[k] = v.n;
+            p.masterInserts.push_back (std::move (in));
         }
         if (p.length <= 0) throw std::runtime_error ("the project has no length");
         return p;

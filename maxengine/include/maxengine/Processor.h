@@ -9,6 +9,10 @@
 
 namespace maxengine
 {
+    // where a block is: the timeline frame of its first frame AS THIS PROCESSOR HEARS IT (delay compensation already
+    // taken off), for what follows the song - a hosted plug-in's own automation, tempo-synced effects
+    struct ProcessContext { long long timelineFrame = 0; double sampleRate = 48000; bool playing = true; bool rendering = false; };
+
     class Processor
     {
     public:
@@ -18,7 +22,7 @@ namespace maxengine
         // else up with it. Asked after prepare().
         virtual int latencyFrames() const { return 0; }
         // n <= maxBlockSize frames, stereo, in place; real-time safe
-        virtual void process (float* left, float* right, int n) = 0;
+        virtual void process (float* left, float* right, int n, const ProcessContext&) = 0;
         virtual void reset() {}
     };
 

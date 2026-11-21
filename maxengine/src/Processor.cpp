@@ -11,7 +11,7 @@ namespace maxengine
         {
             float g = 1;
             void prepare (double, int) override {}
-            void process (float* l, float* r, int n) override { for (int i = 0; i < n; ++i) { l[i] *= g; r[i] *= g; } }
+            void process (float* l, float* r, int n, const ProcessContext&) override { for (int i = 0; i < n; ++i) { l[i] *= g; r[i] *= g; } }
         };
         struct Delay : Processor
         {
@@ -20,7 +20,7 @@ namespace maxengine
             void prepare (double, int) override { bl.assign ((size_t) std::max (1, frames), 0.0f); br = bl; at = 0; }
             int latencyFrames() const override { return reported ? frames : 0; }
             void reset() override { std::fill (bl.begin(), bl.end(), 0.0f); std::fill (br.begin(), br.end(), 0.0f); at = 0; }
-            void process (float* l, float* r, int n) override
+            void process (float* l, float* r, int n, const ProcessContext&) override
             {
                 if (frames <= 0) return;
                 for (int i = 0; i < n; ++i)
