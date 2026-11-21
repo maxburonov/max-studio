@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-# How well each engine plays a 44.1 kHz file in a 48 kHz project: the 32_rate_* renders against the exact sine
+# How well a 44.1 kHz file is played in a 48 kHz project: the 32_rate_* renders against the exact sine.
+# The 'tracktion' lines are the yardstick's plain-clip path (the engine's simplest converter), NOT what the app plays
+# such clips through (measured in the app: 127 - 139 dB under the sine) - read them as that path only.
 # (0.5 x sin (2 pi f t), mono source through a 0 dB fader). The error in dB under the sine, over the middle 2 s; a
 # constant delay or gain difference is fitted out first (it is not a conversion error).
 import numpy as np, struct, sys, os

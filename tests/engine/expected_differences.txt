@@ -5,6 +5,6 @@
 26_auto_pan            the same: automation late in the reference
 27_auto_fast           the same; with moves of 5 - 20 ms the lateness is most of the difference
 28_auto_folder_bus     the same, on a folder and a bus track
-32_rate_1000           a 44.1 kHz file in a 48 kHz project: each engine converts the rate in its own way (see rate_check.py for each one's error against the exact sine)
+32_rate_1000           a 44.1 kHz file in a 48 kHz project: each engine converts the rate in its own way. NOTE: this reference path (the yardstick's plain clip) is not the one the app plays such clips through - in the app today's engine measured 127 - 139 dB (Max Engine: Check This Project on sines, 2026-11-21); rate_check.py is for OUR error against the exact sine
 32_rate_10000          the same
 32_rate_18000          the same

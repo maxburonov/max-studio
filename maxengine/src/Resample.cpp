@@ -7,7 +7,7 @@ namespace maxengine
     namespace
     {
         constexpr int zeros = 32;          // zero-crossings each side
-        constexpr int perZero = 512;       // table steps per zero-crossing (straight lines between)
+        constexpr int perZero = 4096;      // table steps per zero-crossing (straight lines between; 512 left the error at -120 dB)
         constexpr double beta = 12.0, cutoff = 0.94;
 
         double bessel0 (double x) { double s = 1, t = 1; for (int k = 1; k < 60; ++k) { t *= (x / (2.0 * k)) * (x / (2.0 * k)); s += t; if (t < 1e-18 * s) break; } return s; }

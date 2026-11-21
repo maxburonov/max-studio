@@ -661,6 +661,8 @@ public:
                 if (shot.contains ("rack")) toggleRack();
                 if (shot.contains ("enginecheck"))
                 {
+                    // (once: the render's progress window runs a message loop and the hooks come round again inside it)
+                    static bool ran = false; if (ran) return; ran = true;
                     // (test) Max Engine: Check This Project on what is open, plus a plain audio track when a file is given
                     // (MAXSTUDIO_GRID_FILE): the report to stdout
                     auto& e = project.getEdit();
@@ -688,17 +690,22 @@ public:
                             else std::cout << "ENGINECHECK no plug-in " << type << std::endl;
                         };
                         const int first = ats.size() - 3;
+                        // (MAXSTUDIO_EC_FX: which of them, e.g. "comp,verb"; empty = all)
+                        const auto which = SystemStats::getEnvironmentVariable ("MAXSTUDIO_EC_FX", "comp,tape,eq,verb");
                         if (first >= 0)
                         {
-                            addFx (*ats[first], MaxCompPlugin::xmlTypeName, 0);
-                            addFx (*ats[first + 1], MaxTapePlugin::xmlTypeName, 0);
-                            addFx (*ats[first + 2], ChannelEQPlugin::xmlTypeName, -1);
+                            if (which.contains ("comp")) addFx (*ats[first], MaxCompPlugin::xmlTypeName, 0);
+                            if (which.contains ("tape")) addFx (*ats[first + 1], MaxTapePlugin::xmlTypeName, 0);
+                            if (which.contains ("eq")) addFx (*ats[first + 2], ChannelEQPlugin::xmlTypeName, -1);
+                            if (which.contains ("glow")) addFx (*ats[first + 1], MaxGlowPlugin::xmlTypeName, 0);
+                            if (which.contains ("gbus")) addFx (*ats[first + 2], MaxGBusPlugin::xmlTypeName, 0);
+                            if (which.contains ("verb") || which.contains ("send"))
                             if (auto bus = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr))
                             {
                                 bus->setName ("Verb");
                                 if (auto ret = dynamic_cast<te::AuxReturnPlugin*> (e.getPluginCache().createNewPlugin (te::AuxReturnPlugin::xmlTypeName, {}).get()))
                                 { ret->busNumber = 0; bus->pluginList.insertPlugin (*ret, 0, nullptr); }
-                                addFx (*bus, MaxVerbPlugin::xmlTypeName, 1);
+                                if (which.contains ("verb")) addFx (*bus, MaxVerbPlugin::xmlTypeName, 1);
                                 if (auto sp = dynamic_cast<te::AuxSendPlugin*> (e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
                                 {
                                     sp->busNumber = 0;
@@ -711,6 +718,9 @@ public:
                                 if (auto pl = e.getPluginCache().createNewPlugin (MaxGBusPlugin::xmlTypeName, {})) e.getMasterPluginList().insertPlugin (pl, 0, nullptr);
                         }
                     }
+                    // ("enginechecktwice": the check run once before - a plug-in that sets itself up the first time it is
+                    // prepared, as a new Max Verb on a bus does, is then the same for both engines)
+                    if (shot.contains ("enginechecktwice")) MaxEngineCheck::run (e);
                     const auto r = MaxEngineCheck::run (e);
                     std::cout << "ENGINECHECK\n" << r.text() << "\nENGINECHECK END" << std::endl;
                 }

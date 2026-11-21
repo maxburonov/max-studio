@@ -59,6 +59,10 @@ namespace MaxEngineCheck
         }
     };
 
+    // a fader's dB from its position, in double (the plug-ins' own getVolumeDb() goes through float: 4e-5 dB off, which
+    // left the two engines 95 dB apart on a plain project instead of at the rounding floor)
+    inline double dbOfFader (float position) { return position > 0.0f ? 20.0 * std::log ((double) position) + 6.0 : -100.0; }
+
     struct Built
     {
         std::vector<te::Plugin::Ptr> plugins;      // the inserts of the type "te": their "index" is the place here
@@ -102,7 +106,7 @@ namespace MaxEngineCheck
             for (auto* pl : t->pluginList) { if (auto* v = dynamic_cast<te::VolumeAndPanPlugin*> (pl)) { vp = v; vpIndex = index; } ++index; }
             if (vp != nullptr)
             {
-                mt.volumeDb = vp->getVolumeDb(); mt.pan = vp->getPan();
+                mt.volumeDb = dbOfFader (vp->getSliderPos()); mt.pan = vp->getPan();
                 if (vp->getPanLaw() != law) miss ("tracks with their own pan law");
                 if ((int) vp->state.getProperty ("maxPanMode", 0) != 0 || std::abs ((double) vp->state.getProperty ("maxWidth", 1.0) - 1.0) > 1.0e-6) miss ("stereo pan / width settings");
                 if ((bool) vp->state.getProperty (te::IDs::polarity, false)) miss ("polarity switches");
@@ -114,7 +118,7 @@ namespace MaxEngineCheck
                     {
                         if (std::abs (c.getPointCurve (i)) > 1.0e-4f) miss ("curved automation segments (played straight)");
                         const float v = c.getPointValue (i);
-                        out.push_back ({ c.getPointTime (i).inSeconds(), volume ? (double) te::volumeFaderPositionToDB (v) : (double) v });
+                        out.push_back ({ c.getPointTime (i).inSeconds(), volume ? dbOfFader (v) : (double) v });
                     }
                 };
                 curve (vp->volParam, mt.volumeAutomation, true); curve (vp->panParam, mt.panAutomation, false);
@@ -128,8 +132,9 @@ namespace MaxEngineCheck
                 if (dynamic_cast<te::LevelMeterPlugin*> (pl) != nullptr) continue;
                 if (auto* s = dynamic_cast<te::AuxSendPlugin*> (pl))
                 {
+                    if (s->invertPhase.get()) miss ("sends with the polarity flipped (played as they are)");
                     mt.chain.push_back ({ maxengine::Track::Step::send, (int) mt.sends.size() });
-                    mt.sends.push_back ({ s->getBusNumber(), (double) s->getGainDb(), ! sawFader, s->isMute() });
+                    mt.sends.push_back ({ s->getBusNumber(), dbOfFader (s->gain->getCurrentValue()), ! sawFader, s->isMute() });
                     continue;
                 }
                 if (auto* r = dynamic_cast<te::AuxReturnPlugin*> (pl))
@@ -187,7 +192,7 @@ namespace MaxEngineCheck
         }
         if (auto mv = e.getMasterVolumePlugin())
         {
-            p.masterVolumeDb = mv->getVolumeDb();
+            p.masterVolumeDb = dbOfFader (mv->getSliderPos());
             if (std::abs (mv->getPan()) > 1.0e-4f) miss ("master pan");
             if (mv->volParam != nullptr && mv->volParam->getCurve().getNumPoints() > 0) miss ("master volume automation");
         }
@@ -224,7 +229,7 @@ namespace MaxEngineCheck
                    << " dBFS, peak " << String (null.residualPeakDb, 1) << " dBFS).\n";
             if (! null.sameLength) s << "(The renders differ in length.)\n";
             if (otherRate > 0) s << otherRate << " clips play files at another sample rate: each engine converts them in its own way, so they do not null"
-                                 << " (measured on test sines, tests/engine/rate_check.py: Max Engine's conversion error is 118 - 135 dB under the signal).\n";
+                                 << " (Max Engine's own conversion error, measured on test sines: 117 - 138 dB under the signal).\n";
             if (notPlayed.isEmpty()) s << "\nMax Engine plays everything in this project.";
             else
             {
@@ -314,6 +319,12 @@ namespace MaxEngineCheck
                 for (int c = 0; c < 2; ++c) std::memcpy (reference.ch[(size_t) c].data(), buf.getReadPointer (c), (size_t) rr->lengthInSamples * sizeof (float));
             }
             r.null = maxengine::nullTest (reference, ours);
+            // (for looking into a difference: MAXSTUDIO_EC_KEEP=<folder> keeps both renders there)
+            if (const auto keep = SystemStats::getEnvironmentVariable ("MAXSTUDIO_EC_KEEP", {}); keep.isNotEmpty())
+            {
+                maxengine::writeWavFloat (File (keep).getChildFile ("check_today.wav").getFullPathName().toStdString(), reference);
+                maxengine::writeWavFloat (File (keep).getChildFile ("check_max.wav").getFullPathName().toStdString(), ours);
+            }
         }
         catch (const std::exception& ex) { r.error = String ("Max Engine: ") + ex.what(); }
         ref.deleteFile();
