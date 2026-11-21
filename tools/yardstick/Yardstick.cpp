@@ -116,6 +116,9 @@ static bool renderCase (te::Engine& engine, const juce::File& json, const juce::
                                         { { te::TimePosition::fromSeconds (start), te::TimePosition::fromSeconds (start + len) }, te::TimeDuration::fromSeconds (off) }, false);
             if (c == nullptr) { std::cout << "  no clip for " << file.getFullPathName() << std::endl; return false; }
             c->setAutoTempo (false); c->setAutoPitch (false);
+            // as the app sets every clip (its ClipDefaults, and old projects moved over on opening): a file at another
+            // sample rate is converted with the engine's medium sinc, not its default Lagrange
+            c->setResamplingQuality (te::ResamplingQuality::sincMedium);
             c->setGainDB ((float) (double) cj.getProperty ("gainDb", 0.0));
             c->setFadeInType ((te::AudioFadeCurve::Type) (int) cj.getProperty ("fadeInType", 1));
             c->setFadeOutType ((te::AudioFadeCurve::Type) (int) cj.getProperty ("fadeOutType", 1));
