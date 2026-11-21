@@ -18,11 +18,14 @@ namespace maxengine
         Audio out; out.sampleRate = p.sampleRate;
         out.ch.assign (2, std::vector<float> ((size_t) total, 0.0f));
         std::vector<float> l ((size_t) block), r ((size_t) block);
-        for (long long f = 0; f < total + late; f += block)
+        const long long pre = std::max (0LL, opt.preRollFrames);
+        if (pre > 0) player.setPosition (-pre);
+        for (long long f = -pre, n = 0; f < total + late; f += n)
         {
-            const int n = (int) std::min<long long> (block, total + late - f);
-            player.process (l.data(), r.data(), n);
-            for (int i = 0; i < n; ++i)
+            n = std::min<long long> (block, (f < 0 ? 0 : total + late) - f);
+            player.setPlaying (f >= 0);
+            player.process (l.data(), r.data(), (int) n);
+            for (int i = 0; i < (int) n; ++i)
             {
                 const long long at = f + i - late;
                 if (at >= 0) { out.ch[0][(size_t) at] = l[(size_t) i]; out.ch[1][(size_t) at] = r[(size_t) i]; }

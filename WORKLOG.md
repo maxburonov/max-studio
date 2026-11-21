@@ -2357,3 +2357,18 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   plug-in as not played; today's engine 0.94 s, Max Engine 0.01 s. With the demo project too (16 tracks): 0.1 dB under -
   as it must be, 13 MIDI clips, 11 own plug-ins and the master plug-in listed as not played yet. The app built on the
   server with -j1 (Main.cpp is killed for memory at -j2). T9 not synced: no Mac link in this session.
+- 2026-11-21 20:01 user: "boshla" (20:02: the Mac is not linked - T9 waits; sync_0174.tar was made, superseded).
+  0.1.75. Max Engine: Track::chain (any order of inserts / sends / fader), master inserts, ProcessContext, Resample
+  (windowed sinc in the reader; 117 - 138 dB under exact sines, aliasing -125 dB), render pre-roll, setPlaying.
+  App: MaxEngineCheck plays the project's plug-ins (TeProcessor), reads faders in double, counts other-rate clips,
+  MAXSTUDIO_EC_KEEP / MAXSTUDIO_EC_FX / MAXSTUDIO_EC_SUB test options, hook guard against re-entry.
+  Server runs of the check in the app: no plug-ins 94.8 dB (today's engine's own -119 dBFS on the file's samples);
+  comp / EQ / Glow / G-Bus / send 90 - 95 dB; Max Verb 14.5 dB at first -> found with a capture inside the verb (server
+  copy only, removed): the inputs equal (-132.7 dBFS), today's engine pre-rolls 22528 frames before the start -> with our
+  pre-roll 76.6 dB (= today's own repeatability); all six plug-ins 78.2 dB; Max Tape 40.8 dB (random wow / flutter).
+  Rate conversion in the app (48 kHz sine in a 44.1 kHz project): today 138.7 / 126.9 dB, ours 138.1 / 137.3 dB (1 /
+  10 kHz); my first reading from the yardstick ("31 / 11 dB") was of a path the app does not use - corrected in
+  PLAN.md, expected_differences.txt, rate_check.py before it was claimed anywhere else.
+  Fixed in the app: a new Max Verb on a bus - state "mix" 100 % but the played parameter stayed 25 % (MaxVerb.h).
+  Catch2 26 cases / 253 assertions; yardstick 43 pass, 8 on purpose. Main.cpp syntax-checked; the app built and run
+  on the server (-j1). T9 not synced (no Mac link).

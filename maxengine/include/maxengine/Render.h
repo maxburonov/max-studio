@@ -7,7 +7,11 @@
 
 namespace maxengine
 {
-    struct RenderOptions { int blockSize = 512; int threads = 0; ProcessorFactory factory; ReaderFactory readers; };      // threads: workers beside the calling thread
+    struct RenderOptions { int blockSize = 512; int threads = 0; ProcessorFactory factory; ReaderFactory readers;
+        // frames played before the project's start and thrown away (the song not running yet): processors with a
+        // life of their own - a reverb's modulation, a look-ahead - are then where today's engine has them at the
+        // start of its renders (it runs 0.5 s, rounded up to whole blocks, first)
+        long long preRollFrames = 0; };      // threads: workers beside the calling thread
     // stereo, project.sampleRate, round (length * sampleRate) frames; throws std::runtime_error (a missing source ...)
     Audio render (const Project&, const RenderOptions& = {});
 

@@ -45,6 +45,8 @@ namespace maxengine
         // jumps there; in real time the files' pieces for that place are loaded before it returns (not for the audio
         // thread: stop, set the position, start)
         void setPosition (long long frame);
+        // whether the song is running (processors are told: a tempo-synced effect follows the song only then)
+        void setPlaying (bool);
         long long underruns() const;         // frames played as silence because the disk was late (real time only)
         // the next n frames (n <= maxBlockSize) into left / right; real-time safe
         void process (float* left, float* right, int n);

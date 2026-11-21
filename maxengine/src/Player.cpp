@@ -105,6 +105,7 @@ namespace maxengine
         bool realTime = false;
         int aheadChunks = 4; long long aheadFrames = 0;
         static constexpr long long farAway = -(1LL << 50);
+        std::atomic<bool> playing { true };
         std::atomic<long long> epoch { 0 };       // grows with every block (the sources free memory by it)
         // the loader (real time only): reads the files' pieces ahead of the cursors
         std::thread loader;
@@ -216,7 +217,7 @@ namespace maxengine
                 if (st.kind == Track::Step::insert)
                 {
                     begin();
-                    ProcessContext pc; pc.timelineFrame = b0 - st.latency; pc.sampleRate = t.sampleRate; pc.rendering = ! realTime;
+                    ProcessContext pc; pc.timelineFrame = b0 - st.latency; pc.sampleRate = t.sampleRate; pc.rendering = ! realTime; pc.playing = playing.load (std::memory_order_relaxed);
                     t.inserts[(size_t) st.index]->process (t.ol.data(), t.orr.data(), n, pc);
                 }
                 else if (st.kind == Track::Step::send)
@@ -454,6 +455,8 @@ namespace maxengine
         d->serviceAll();
     }
 
+    void Player::setPlaying (bool on) { d->playing.store (on, std::memory_order_relaxed); }
+
     long long Player::underruns() const { long long n = 0; for (auto& [k, src] : d->files) { (void) k; n += src->misses(); } return n; }
 
     Player::~Player()
@@ -496,7 +499,7 @@ namespace maxengine
         }
         for (size_t k = 0; k < s.masterInserts.size(); ++k)
         {
-            ProcessContext pc; pc.timelineFrame = pos - s.masterInsertLatency[k]; pc.sampleRate = s.sampleRate; pc.rendering = ! s.realTime;
+            ProcessContext pc; pc.timelineFrame = pos - s.masterInsertLatency[k]; pc.sampleRate = s.sampleRate; pc.rendering = ! s.realTime; pc.playing = s.playing.load (std::memory_order_relaxed);
             s.masterInserts[k]->process (left, right, n, pc);
         }
         if (s.ml != 1.0f || s.mr != 1.0f) for (int i = 0; i < n; ++i) { left[i] *= s.ml; right[i] *= s.mr; }

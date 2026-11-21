@@ -522,7 +522,14 @@ public:
         {
             if (auto* t = dynamic_cast<te::AudioTrack*> (getOwnerTrack()))
                 for (auto* p : t->pluginList)
-                    if (dynamic_cast<te::AuxReturnPlugin*> (p) != nullptr) { state.setProperty ("mix", 1.0f, nullptr); break; }
+                    if (dynamic_cast<te::AuxReturnPlugin*> (p) != nullptr)
+                    {
+                        // (2026-11-21, seen in the engine check: the state said 100 % while the parameter - what is
+                        // played - stayed at 25 % until the project was opened again; both are set now)
+                        state.setProperty ("mix", 1.0f, nullptr);
+                        mix->setParameter (1.0f, dontSendNotification);
+                        break;
+                    }
         }
         core.set (settings());
         core.prepare (info.sampleRate, jmax (512, info.blockSizeSamples));

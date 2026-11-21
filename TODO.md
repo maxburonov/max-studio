@@ -901,3 +901,7 @@
       a track silences the bus its send goes to
 - [ ] 352 (0.1.74) "Max Engine: Check This Project" - to run on the Mac on real projects (the report also goes to
       perf.log as ENGINECHECK); then the plug-ins behind maxengine::Processor
+- [ ] 353 (0.1.75) to try on the Mac: Action List "Max Engine: Check This Project" on a real project (plug-ins are
+      played now; MIDI / instruments / racks / side-chains listed as not yet); a new Max Verb on a bus starts all wet
+- [ ] 354 Max Engine next: instruments + MIDI, rack instances, side-chain inputs; the device callback + Settings >
+      Engine switch; T9 sync of 0.1.75 when the Mac is linked

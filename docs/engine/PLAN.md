@@ -138,3 +138,40 @@ Settings > Engine switch.
 
 Next: the app's plug-ins behind `Processor` (first Max Studio's own, then hosted ones), then MIDI into instruments,
 sample-rate conversion, the stretch; the real-time device callback and the Settings > Engine switch.
+
+**2026-11-21, fourth round (0.1.75):**
+
+- A track's chain in its own order (`Track::chain`): inserts, sends (each a tap where it sits) and the fader in any
+  order - a plug-in after the fader, a send between two plug-ins; master inserts; `ProcessContext` gives a processor
+  the timeline time of its block (its own latency taken off) and whether the song runs.
+- The app's plug-ins in Max Engine (`src/MaxEngineCheck.h`, `TeProcessor`): Max Studio's own and hosted ones are run
+  through the engine's `Processor` (automated ones in the same 128-frame pieces today's engine cuts). Not yet:
+  instruments (MIDI), rack instances, side-chain inputs.
+- Files at another sample rate (`maxengine/Resample`): windowed sinc (Kaiser, 32 zero-crossings, table of 4096 steps)
+  worked out from the file's own frame positions, in the reader - not on the audio thread. Measured against exact
+  sines: 44.1 -> 48 kHz error 130.6 / 134.4 / 127.8 / 117.3 dB under the sine at 100 Hz / 1 / 10 / 18 kHz; 48 ->
+  44.1: 138.3; 96 -> 48 at 15 kHz: 136.6; a 30 kHz tone going 96 -> 48 kHz: 125.1 dB down (no aliasing).
+- "Max Engine: Check This Project" run in the app on the server (the 105 loop on 3 tracks, 9 s, 44.1 kHz):
+
+  | project | today vs Max Engine |
+  |---|---|
+  | no plug-ins | 94.8 dB under the render (all of it today's engine: it leaves -119 dBFS on the file's own samples; ours plays them exactly, -176 dBFS) |
+  | + Max Compressor / Channel EQ / Glow (32 frames latency) / G-Bus / a send to a bus | 90.2 - 94.7 dB |
+  | + Max Verb on a bus | 76.6 dB (today's own run-to-run difference with the verb: 76.7 dB) |
+  | comp + EQ + Glow + G-Bus + Verb + G-Bus on the master | 78.2 dB |
+  | + Max Tape | 40.8 dB - its wow / flutter is random by design |
+  | a 48 kHz sine file in the 44.1 kHz project, each against the exact sine | 1 kHz: today 138.7 dB, ours 138.1; 10 kHz: today 126.9, ours 137.3 |
+
+- Learned on the way (each cost a wrong first reading - recorded so it is not met again):
+  - today's engine runs the plug-ins 0.5 s (rounded up to blocks: 22528 frames at 44.1 kHz) BEFORE a render's start,
+    the song not running; a plug-in with a free-running part (Max Verb's modulation) is that far on at bar 1. Our
+    render has a pre-roll for it now (`RenderOptions::preRollFrames`); without it the verb case was 14.5 dB.
+  - the yardstick's plain clips go through the engine's simplest rate converter, which the app does NOT use for
+    such clips - its rate numbers (31 / 11 / 3 dB) say nothing about the app; the in-app numbers are the ones above.
+  - `getVolumeDb()` of a fader goes through float; the check reads positions in double.
+- An app bug found by it and fixed (0.1.75): a NEW Max Verb put on a bus track is meant to start all wet (review
+  AE10) - the project's state said 100 %, but the parameter that is played stayed at 25 % until the project was
+  opened again (then it jumped to 100 %). Both are set now.
+
+Next: instruments and MIDI (so real projects can be checked whole), rack instances, side-chains; then real time:
+the device callback on the Player and the Settings > Engine switch.

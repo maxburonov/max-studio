@@ -327,3 +327,18 @@ TEST_CASE ("engine: a track's chain in its own order - an insert after the fader
     CHECK (out.ch[0][10] == Catch::Approx (-track * g6).margin (1e-6));                    // the master flips it back, -6 dB; the latency is taken off
     CHECK (out.ch[1][10] == Catch::Approx (-(0.5 * track + 0.5 * track) * g6).margin (1e-6));
 }
+
+TEST_CASE ("engine: a render's pre-roll changes nothing in a project without processors of their own mind")
+{
+    ones (tmp ("me_st.wav"), true);
+    Project p; p.length = 1.0; p.sources["s"] = tmp ("me_st.wav");
+    Track a; Clip c; c.source = "s"; c.start = 0.0; c.length = 0.7; c.fadeIn = 0.1; a.clips.push_back (c);
+    a.inserts.push_back ({ "latency", { { "frames", 300.0 } } }); a.volumeAutomation = { { 0.0, -12.0 }, { 0.5, 0.0 } };
+    p.tracks.push_back (a);
+    const auto plain = render (p);
+    RenderOptions o; o.preRollFrames = 22528;
+    const auto rolled = render (p, o);
+    CHECK (rolled.ch[0] == plain.ch[0]); CHECK (rolled.ch[1] == plain.ch[1]);
+    o.preRollFrames = 1000; o.blockSize = 300;         // (a pre-roll that is not whole blocks)
+    CHECK (render (p, o).ch[0] == plain.ch[0]);
+}

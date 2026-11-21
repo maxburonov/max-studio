@@ -45,18 +45,32 @@ namespace MaxEngineCheck
             plugin->baseClassInitialise ({ te::TimePosition(), sampleRate, maxBlock });
             plugin->reset();
             ready = true;
+            auto& pm = plugin->engine.getPluginManager();
+            const bool fine = plugin->isAutomationNeeded() && (! pm.canUseFineGrainAutomation || pm.canUseFineGrainAutomation (*plugin));
+            piece = fine ? jmax (128, 128 * roundToInt (sampleRate / 44100.0)) : (1 << 30);
+            if (const int forced = SystemStats::getEnvironmentVariable ("MAXSTUDIO_EC_SUB", "0").getIntValue(); forced > 0) piece = forced;      // (a test: every plug-in in pieces of this size)
+            if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_EC_KEEP", {}).isNotEmpty())
+                std::cout << "ENGINECHECK plug-in " << plugin->getName() << ": pieces " << (piece > 100000 ? String ("whole blocks") : String (piece)) << ", latency " << latencyFrames() << std::endl;
         }
         int latencyFrames() const override { return jmax (0, roundToInt (plugin->getLatencySeconds() * rate)); }
         void process (float* l, float* r, int n, const maxengine::ProcessContext& c) override
         {
-            float* chans[2] = { l, r };
-            buf.setDataToReferTo (chans, 2, n);
-            midi.clear();
-            const auto t0 = te::TimePosition::fromSeconds ((double) c.timelineFrame / rate);
-            te::PluginRenderContext rc (&buf, 0, n, &midi, 0.0, { t0, t0 + te::TimeDuration::fromSeconds ((double) n / rate) },
-                                        c.playing, false, c.rendering, false);
-            plugin->applyToBufferWithAutomation (rc);
+            // an automated plug-in is run in pieces of 128 frames (x the rate / 44.1 kHz), its parameters moved before
+            // each - the same pieces today's engine cuts, so plug-ins whose sound depends on the block they are given
+            // come out the same
+            for (int at = 0; at < n; at += piece)
+            {
+                const int k = jmin (piece, n - at);
+                float* chans[2] = { l + at, r + at };
+                buf.setDataToReferTo (chans, 2, k);
+                midi.clear();
+                const auto t0 = te::TimePosition::fromSeconds ((double) (c.timelineFrame + at) / rate);
+                te::PluginRenderContext rc (&buf, 0, k, &midi, 0.0, { t0, t0 + te::TimeDuration::fromSeconds ((double) k / rate) },
+                                            c.playing, false, c.rendering, false);
+                plugin->applyToBufferWithAutomation (rc);
+            }
         }
+        int piece = 1 << 30;
     };
 
     // a fader's dB from its position, in double (the plug-ins' own getVolumeDb() goes through float: 4e-5 dB off, which
@@ -305,6 +319,9 @@ namespace MaxEngineCheck
                 if (jr->r == nullptr) throw std::runtime_error ("cannot open " + path);
                 return jr;
             };
+            // (today's engine runs the plug-ins for 0.5 s, rounded up to whole blocks, before a render's start - seen
+            // on Max Verb, 2026-11-21: 22528 frames at 44.1 kHz; its free-running modulation is that far on at bar 1)
+            o.preRollFrames = (long long) std::ceil (0.5 * r.sampleRate / 512.0) * 512;
             const auto t0 = Time::getMillisecondCounterHiRes();
             const auto ours = maxengine::render (built.project, o);
             r.maxSec = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
