@@ -647,7 +647,8 @@ sung is not forced on it.
 | New impulses | 6 -> 3 (over 15 x: 1 -> 0) | 12 -> 6 (over 15 x: 5 -> 1) |
 | Steady stretches over 15 c off the scale | 10.7 -> 5.9 % | 11.5 -> 7.5 % |
 | Inside the listeners' window (-10 .. +15 c) | 84.8 -> 88.1 % | 78.7 -> 82.1 % |
-| Ornament frames over 50 c (without kept notes) | 8.0 -> 5.0 % | 23.9 -> 16.1 % |
+| Ornament frames over 50 c (without kept notes) | 7.1 -> 5.0 % | 23.8 -> 16.1 % |
+| Same, median | 3.5 -> 2.7 c | 10.2 -> 5.8 c |
 | Held notes moved away from the reference note the singer was on | 1 -> 0 | 10 (6.7 s) -> 0 |
 | Residual crest at shifts over 80 c (pulse sharpness) | -1.57 -> -1.21 dB | -2.01 -> -1.32 dB |
 
