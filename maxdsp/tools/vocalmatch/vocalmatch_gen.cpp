@@ -597,6 +597,7 @@ int main (int argc, char** argv)
         if (std::getenv ("VM_NOSCALE")) s.onScale = false;
         if (const char* x = std::getenv ("VM_SCALETOL")) s.scaleToleranceCents = std::atof (x);
         if (const char* x = std::getenv ("VM_DRIFTCAP")) s.driftCapCents = std::atof (x);
+        if (std::getenv ("VM_NO_PARTORN")) s.partOrnaments = false;
         // Max Rebuild research: a timbre track from maxdsp/tools/vocalmatch/neural/rebuild.py (int32 frames, int32 grid
         // points, float32 grid Hz, then records: int32 frame, float32 mix, float32 dB x grid points)
         static TimbreTrack timbre;

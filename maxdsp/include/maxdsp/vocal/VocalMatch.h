@@ -61,6 +61,7 @@ namespace maxdsp::vocal
         double scaleToleranceCents = 12.0;  // a held note that matches the reference but sits further than this from the
                                         // song's degree is put on the degree (0 = left as sung, as in v13); listeners let
                                         // about 10 c pass (docs/match_reference_study.md)
+        bool partOrnaments = true;      // an ornament covering part of a note is taken over where the singer sings it too
         double driftCapCents = 10.0;    // the slow wander left inside a note after Steady is held to about this (0 = off)
         bool toReferenceKey = false;    // the vocal sings in another key than the reference (MatchAnalysis::keyShiftCents):
                                         // off = it keeps its own key (the beat it was sung to) and follows the reference

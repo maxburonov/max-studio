@@ -544,3 +544,41 @@ TEST_CASE ("engine C: where the tracker's voicing ends before the voice does, th
     INFO ("energy above the tone at the edge: before " << before << ", now " << now);
     CHECK (now < 0.1 * before);
 }
+
+TEST_CASE ("match: one sung note over two of the reference's takes the one the singer is on (v14)")
+{
+    // the reference sings E for 0.6 s then F for 0.3 s; the singer holds one long F, 20 c flat, over both. The median
+    // of the reference over the note is E: without the rule the note is tuned a semitone down, away from its F
+    static const int melody[] = { 60, 62, 64, 65, 67, 65, 64, 62, 64, 67, 69, 67, 65, 64, 62, 60 };
+    SynthScore r, v;
+    r.formantShift = 1.0; v.formantShift = 1.08; v.tilt = 1.1; r.seed = 3; v.seed = 4;
+    double t = 0.3, longStart = 0, longEnd = 0;
+    for (int i = 0; i < 16; ++i)
+    {
+        const bool pair = i == 4 || i == 5;
+        const double dur = i == 4 ? 0.6 : i == 5 ? 0.3 : (i % 4 == 3) ? 0.7 : 0.35;
+        SynthNote n; n.start = t; n.duration = dur; n.cents = (i == 4 ? 64 : i == 5 ? 65 : melody[i]) * 100.0; n.vowel = pair ? 1 : i % 5;
+        r.notes.push_back (n);
+        if (i == 4) { SynthNote m = n; m.duration = 0.9; m.cents = 6500.0 - 20.0; v.notes.push_back (m); longStart = t; longEnd = t + 0.9; }
+        else if (i != 5) v.notes.push_back (n);
+        t += dur + (i % 4 == 3 ? 0.45 : 0.0);
+    }
+    const Signal ref = synthesize (r), vocal = synthesize (v);
+    auto target = [&]
+    {
+        auto a = analyseMatch (vocal, ref);
+        MatchSettings s;
+        decideMatch (a, s);
+        double best = std::nan (""), len = 0;
+        for (auto& n : a.notes)
+        {
+            const double ov = std::min (n.note.end, longEnd) - std::max (n.note.start, longStart);
+            if (ov > len) { len = ov; best = n.targetCents; }
+        }
+        REQUIRE (len > 0.5);
+        return best;
+    };
+    const double now = target();
+    INFO ("the long note's target " << now);
+    CHECK (std::abs (now - 6500.0) < 15.0);
+}

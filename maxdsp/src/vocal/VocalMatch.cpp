@@ -1337,6 +1337,39 @@ namespace maxdsp::vocal
                 // (a note sung another way on purpose keeps its own shape too)
                 if (m.decision == MatchDecision::kept || partly)
                     for (int k = m.note.firstFrame; k <= m.note.lastFrame && k < (int) n; ++k) byHand[(size_t) k] = 1;
+                // ... but where the singer sings the turn too, its shape is taken over also in a note the ornament only
+                // partly covers (v14 part 4; the user's second song: 31 such pieces, 5.7 s, 45 c from the reference's
+                // shape). A piece counts when it is 60 ms or longer, the singer's own curve moves 60 c or more over it
+                // and moves the way the reference's does (the two slopes correlate over 0.3). A piece where the singer
+                // holds the note stays a held note - a turn that was not sung is not forced onto it.
+                if (partly && m.decision != MatchDecision::kept && s.partOrnaments)
+                {
+                    const int minLen = std::max (2, (int) std::lround (0.06 / e.hopSeconds));
+                    int k = m.note.firstFrame;
+                    const int last = std::min (m.note.lastFrame, (int) n - 1);
+                    while (k <= last)
+                    {
+                        auto in = [&] (int q) { return ! std::isnan (a.ornament[(size_t) q]) && us[(size_t) q] > 0 && ts[(size_t) q] > 0; };
+                        if (! in (k)) { ++k; continue; }
+                        int k2 = k;
+                        while (k2 + 1 <= last && in (k2 + 1)) ++k2;
+                        if (k2 - k + 1 >= minLen)
+                        {
+                            double lo = 1e18, hi = -1e18, su = 0, st = 0, suu = 0, stt = 0, sut = 0;
+                            const int c = k2 - k;
+                            for (int q = k; q <= k2; ++q) { lo = std::min (lo, us[(size_t) q]); hi = std::max (hi, us[(size_t) q]); }
+                            for (int q = k + 1; q <= k2; ++q)
+                            {
+                                const double du = us[(size_t) q] - us[(size_t) q - 1], dt = ts[(size_t) q] - ts[(size_t) q - 1];
+                                su += du; st += dt; suu += du * du; stt += dt * dt; sut += du * dt;
+                            }
+                            const double vu = suu - su * su / c, vt = stt - st * st / c, cov = sut - su * st / c;
+                            if (hi - lo >= 60.0 && vu > 0 && vt > 0 && cov / std::sqrt (vu * vt) > 0.3)
+                                for (int q = k; q <= k2; ++q) byHand[(size_t) q] = 0;
+                        }
+                        k = k2 + 1;
+                    }
+                }
             }
             const int ramp = std::max (1, (int) std::lround (0.03 / e.hopSeconds));
             for (auto [s0, e0] : a.ornamentSpans)
@@ -1344,7 +1377,11 @@ namespace maxdsp::vocal
                 {
                     if (byHand[(size_t) k] || us[(size_t) k] <= 0 || ts[(size_t) k] <= 0) continue;
                     const double want = std::clamp (ts[(size_t) k] - us[(size_t) k], -600.0, 600.0);
-                    const double wgt = s.nola * std::min ({ 1.0, (k - s0 + 1) / (double) ramp, (e0 - k + 1) / (double) ramp });
+                    // (30 ms fades also where a piece meets frames left to the note's tuning inside the span)
+                    int near = ramp;
+                    for (int q = 1; q < ramp && near == ramp; ++q)
+                        if ((k - q >= s0 && byHand[(size_t) (k - q)]) || (k + q <= e0 && k + q < (int) n && byHand[(size_t) (k + q)])) near = q;
+                    const double wgt = s.nola * std::min ({ 1.0, (k - s0 + 1) / (double) ramp, (e0 - k + 1) / (double) ramp, near / (double) ramp });
                     e.shiftCents[(size_t) k] = (1.0 - wgt) * e.shiftCents[(size_t) k] + wgt * want;
                 }
         }
