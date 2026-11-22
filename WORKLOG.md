@@ -2467,3 +2467,12 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-23 03:14 user: "the last manual fixes will be in Melodyne anyway - if I give you access to the Mac mini, can
   you do all of it?" Answered: most of it, by measurement not by ear; what it takes (the Mac linked and awake,
   folders added, computer use on, his explicit yes for Melodyne's panel inside Max Studio); what stays his.
+- 2026-11-23 03:19 user: "boshla" (start). Started: build 0.1.83 on the server (-j1), then run Max Guide on a
+  synthetic backing track and compare its window with design/max_guide_plugin.png.
+- 2026-11-23 03:26 user: "now I give access to Finder, Max Studio and Melodyne, then I sleep". Mac linked, Finder and
+  Max Studio granted (Melodyne is a panel inside Max Studio; its yes taken from this message). Max Studio on the Mac is
+  0.1.72 (no Match to Reference v14, no Max Guide) so the chain test cannot run there until he builds. Done instead:
+  T9 sync 0.1.75-0.1.83: the 17 changed files matched the base (75f3bb3) md5 exactly (the user had not touched them),
+  none of the 93 new files existed; wrote all 111 (tar in `_sync/sync_0.1.83.tar`, unpacked in `_sync/x0183`, existing
+  files overwritten with cp because deletes are off), every file cmp-checked, T9 CMakeLists = 0.1.83. Nothing deleted.
+  The server build of 0.1.83 (Max Guide) is still running.
