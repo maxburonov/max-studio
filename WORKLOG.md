@@ -2375,3 +2375,10 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-22 17:12 user: "Auto melodyne ni mukammallashtiramizmi?" (= Match to Reference, his name for it since
   2026-11-09). Answered: yes; where v13 stands by its own numbers (docs/match_reference.md) and what to attack first;
   asked what he hears as the worst now, and whether it goes before the engine work. TODO 355.
+- 2026-11-22 17:14 user: all of them bother (falsh left, crackles, melismas, artificial sound); study how Melodyne
+  cleans a voice and how Revoice Pro brings a vocal to a reference. 17:16: "study the algorithms - from the scientific
+  side, may one not?" Answered: yes - patents and papers are open to read; only the closed program itself is not
+  taken apart. Read: Celemony manual pages + SOS review (behaviour: centre / modulation / drift, weighted centre,
+  noise parts untouched), US 7,825,321 and US 12,334,104 (time path, correction where both voiced, filtered;
+  matchability levels, 50 c), arXiv 2511.20006 / 2110.09121 / 2601.10345. Written up with the v14 plan and new
+  measures: docs/match_reference_study.md. No code or version change. TODO 356.

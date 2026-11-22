@@ -909,3 +909,9 @@
       worst (falsh left / crackles / melismas / unnatural) and the order against the engine work; candidates by the
       numbers: melismas on the second pair (median 27 c, 90 % 257 c), held notes over 20 c (28.8 %), new impulses
       1.5 / min, 244's audio + numbers never delivered
+- [ ] 356 (user 2026-11-22 17:14 / 17:16: all four bother; study Melodyne / Revoice Pro, the algorithms too) - study
+      done from manuals, two Synchro Arts patents and three papers: docs/match_reference_study.md. v14 in this order,
+      each measured on both songs: (1) crackles: every new impulse located and classed, harmonic fades, mixed frames;
+      (2) falsh: weighted note centre, centre / drift / modulation apart, frame matchability; (3) melismas: step
+      anchors, no forced run on a flat note; (4) natural: own glides scaled, warp only in steady voiced sound;
+      new measures (-10 / +15 c share, modulation kept, consonants equal). Patent check added to 345's list.
