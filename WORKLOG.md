@@ -2459,3 +2459,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   four recordings - ground truth for our note split, no code needed; (3) touch-up after our clean, the key and tempo
   handed over by ARA; (4) its key / tempo reading of the minus as a cross-check of Max Guide. Not possible: commands
   to its pitch engine (ARA). Asked for the exports as attachments. TODO 364.
+- 2026-11-23 03:09 user: "think it through more completely". Checked instead of assumed: ARA's limits in the SDK, what
+  our host code already reads from Melodyne (its notes, also after its edits; tempo / bars analysis), Celemony's help
+  (Quantize Time with another track as the groove reference; Analyze Key / Analyze Chords). Written up as section 8 of
+  docs/match_reference_study.md: the hybrid (Melodyne times and tunes the plain part, our Match to Reference then
+  moves only what still differs from the reference), the no-click parts, the yardstick. Scala import not confirmed.

@@ -110,7 +110,42 @@ singing voices"; it also cites Sundberg 1996 and Vurma & Ross 2006).
 - For us: a held note's weighted centre within about 10 c is the goal; a fixed "20 c" line for every frame counts
   errors the ear does not hear (inside vibrato, in fast notes). The -10 / +15 c window of section 3 fits this.
 
+## 8. Melodyne as a tool the user owns (2026-11-23): what it can do for us, checked
+
+Checked in our own tree and in Celemony's help pages, not assumed:
+- ARA (ara_sdk/ARA_API/ARAInterface.h): a host can ask a hosted plug-in for one transformation only - time-stretch
+  (plus content-based fades). There is no pitch request. Content a host can READ from the plug-in: notes (frequency,
+  pitch number, start, duration, volume), tempo entries, bar signatures, tuning, key signatures, chords.
+- Our host code already reads Melodyne's notes (tracktion_ARAFileReader: playback-region, audio-modification - that
+  is, AFTER its edits - and audio-source notes; `getAnalysedMIDISequence`) and already asks it to analyse tempo and
+  bars; it already hands the project's tempo, key signature and chords to it.
+- Melodyne's Quantize Time macro has a groove reference "Track": another track's (or plug-in instance's) notes set
+  the targets - a vocal timed to a reference vocal, by its own engine.
+- Its Key Track has "Analyze Key", its Chord Track "Analyze Chords" (on command, over the open tracks).
+- Not confirmed: that its Scale Editor opens Scala (.scl) files (remembered, no page found) - to try on the Mac.
+
+**The hybrid this allows (reference-based, most of the sound moved by Melodyne's engine):**
+1. Timing in Melodyne: Quantize Time, reference = the reference vocal's track.
+2. Pitch, the plain part, in Melodyne: Correct Pitch with the song's key (from Max Guide through the project's key).
+   Every note that is simply off lands on its degree - for most notes the same degree the reference has.
+3. Our Match to Reference on that result: it leaves a note already on its target bit for bit, so it only moves what
+   is still different from the reference - a wrong degree, a melisma's shape - and what Melodyne did stays as it is.
+To measure before any code: the user does 1 and 2 on one song and exports; we run 3 and compare the three results
+(ours alone, Melodyne alone, the hybrid) with the measures of this document.
+
+**Without clicks (code):** its notes as a second opinion for our note split, and as a check of what its pass did;
+its tempo reading of the backing track beside Max Guide's; our timing warp rendered by its time-stretch through
+ARA (many short playback regions - quality at the joins unknown: an experiment).
+
+**As a yardstick:** controlled exports (the whole vocal +100 / -100 c; its macro at 100 %) against our engine on the
+same edits; its detected notes (MIDI export) against our note split.
+
+**To settle before selling (TODO 345):** what its licence says about measuring its output for a product of ours -
+not legal advice.
+
 ## Sources
+- https://helpcenter.celemony.com/M5/doc/melodyneStudio5/en/M5tour_MacroTiming?env=logic
+- https://helpcenter.celemony.com/M5/doc/melodyneStudio5/en/M5tour_ChordTrackAndDetection
 - https://arxiv.org/pdf/2001.00473
 - https://orbi.uliege.be/bitstream/2268/160709/1/MP_Manuscript_operatic_voices.pdf
 
