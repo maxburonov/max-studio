@@ -525,6 +525,30 @@ int main (int argc, char** argv)
         for (size_t ch = 0; ch < out.size(); ++ch) writeWav (std::string (argv[4]) + (ch == 0 ? "_L.wav" : "_R.wav"), out[ch], 32);
         return 0;
     }
+    if (mode == "shift")     // vocalmatch_gen shift <vocal.wav> <edit.csv> <out.wav>: the engine alone on a saved edit (left
+    {                        // channel; engine C; VM_EDGE_HOPS / VM_NO_EDGE_FADE / VM_SPLIT / VM_NO_RESID_SHIFT)
+        Signal v; std::string err;
+        if (! readWav (argv[2], v, 0, &err)) { std::fprintf (stderr, "read: %s\n", err.c_str()); return 1; }
+        PitchEdit e;
+        std::ifstream f (argv[3]); std::string line; std::getline (f, line);
+        double t0 = 0, t1 = 0; size_t n = 0;
+        while (std::getline (f, line))
+        {
+            double t, hz, sh, cf;
+            if (std::sscanf (line.c_str(), "%lf,%lf,%lf,%lf", &t, &hz, &sh, &cf) != 4) continue;
+            if (n == 0) t0 = t; if (n == 1) t1 = t;
+            e.sourceHz.push_back (hz); e.shiftCents.push_back (sh); ++n;
+        }
+        e.hopSeconds = t1 - t0;
+        HarmonicShifter::Params hp;
+        if (const char* x = std::getenv ("VM_EDGE_HOPS")) hp.edgeHops = std::atoi (x);
+        if (std::getenv ("VM_NO_EDGE_FADE")) hp.fadeEdges = false;
+        if (std::getenv ("VM_SPLIT")) hp.splitSteps = true;
+        if (std::getenv ("VM_NO_RESID_SHIFT")) hp.shiftResidual = false;
+        HarmonicShifter h (hp);
+        writeWav (argv[4], h.render (v, e), 32);
+        return 0;
+    }
     if (mode == "real")      // vocalmatch_gen real <vocal.wav> <reference.wav> <outdir>: a real pair, both from the same start
     {
         Signal v, r;

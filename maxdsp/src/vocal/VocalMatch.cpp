@@ -1529,6 +1529,9 @@ namespace maxdsp::vocal
             WorldShifter world;
             HarmonicShifter::Params hp;
             if (researchEnv ("VM_NO_RESID_SHIFT")) hp.shiftResidual = false;          // (research switch)
+            if (const char* x = researchEnv ("VM_EDGE_HOPS")) hp.edgeHops = std::atoi (x);
+            if (researchEnv ("VM_NO_EDGE_FADE")) hp.fadeEdges = false;
+            if (researchEnv ("VM_SPLIT")) hp.splitSteps = true;
             if (const char* x = researchEnv ("VM_PERIODS")) hp.periods = std::atof (x);
             HarmonicShifter harmonic (hp);
             PitchShifter& shifter = s.engine == 1 ? (PitchShifter&) world : s.engine == 2 ? (PitchShifter&) harmonic : (PitchShifter&) psola;
@@ -1608,6 +1611,9 @@ namespace maxdsp::vocal
             WorldShifter world;
             HarmonicShifter::Params hp;
             if (researchEnv ("VM_NO_RESID_SHIFT")) hp.shiftResidual = false;
+            if (const char* x = researchEnv ("VM_EDGE_HOPS")) hp.edgeHops = std::atoi (x);
+            if (researchEnv ("VM_NO_EDGE_FADE")) hp.fadeEdges = false;
+            if (researchEnv ("VM_SPLIT")) hp.splitSteps = true;
             HarmonicShifter harmonic (hp);
             PitchShifter& shifter = s.engine == 1 ? (PitchShifter&) world : s.engine == 2 ? (PitchShifter&) harmonic : (PitchShifter&) psola;
             out = ch.size() == 1 ? std::vector<Signal> { shifter.render (g, sub) } : shifter.renderChannels (g, ch, sub);

@@ -915,3 +915,8 @@
       (2) falsh: weighted note centre, centre / drift / modulation apart, frame matchability; (3) melismas: step
       anchors, no forced run on a flat note; (4) natural: own glides scaled, warp only in steady voiced sound;
       new measures (-10 / +15 c share, modulation kept, consonants equal). Patent check added to 345's list.
+- [ ] 357 (user 2026-11-22 17:23 "start whatever you want") v14 part 1 done, 0.1.76: crackles at voicing edges (engine C:
+      fade past the edge, edge fade, safe refinement; impulses.py) - new impulses 6 -> 4 and 12 -> 8, strong ones
+      1 -> 0 and 5 -> 3; to hear on the Mac. Next: the low voice's note starts (song 2: 39.9 / 52.3 / 219.9 s), why
+      the render has half the input's own impulses (artificial?), then part 2 (weighted note centre). T9 sync of
+      0.1.75 + 0.1.76 when the Mac is linked.

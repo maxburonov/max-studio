@@ -153,6 +153,11 @@ namespace maxdsp::vocal
             // real voice) moved along with PSOLA: left at the old pitch it sounds as a second, unmoved voice under the
             // moved one - hollow, "out of a pipe" (the user, 2026-11-10)
             bool shiftResidual = true;       // (the user preferred it: B2 / A2, 2026-11-10)
+            // v14, against crackles (each measured on the user's two songs, docs/match_reference.md):
+            int edgeHops = 3;               // the change fades out over this many frames past a voicing edge (0 = v13)
+            bool fadeEdges = true;          // a touched stretch meets the untouched input through a short fade
+            bool splitSteps = false;        // tracker slips inside a voiced stretch not moved (sanitised()): measured
+                                            // worse (new edges in the middle of the voice), research switch only
         };
         HarmonicShifter() = default;
         explicit HarmonicShifter (Params p) : params (p) {}

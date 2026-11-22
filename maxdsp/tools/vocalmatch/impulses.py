@@ -6,7 +6,8 @@
 Method. Each file: mono (left channel), 20 ms frames, LPC (autocorrelation, order 2 + sr/1000) on a Hann-windowed
 40 ms block, the block's middle 20 ms inverse-filtered -> the residual. An impulse is a residual sample over 9 x the
 RMS of the residual in the 40 ms around it (the sample's own +-1 ms left out); impulses within 5 ms are one event.
-A render event is NEW when the input has no event within 3 ms of it.
+A render event is NEW when the input has no sample over its own line within 3 ms of it and the render differs
+from the input there (more than -80 dBFS within 2 ms).
 Classes, from edit.csv (t, hz, shift, conf per hop; hz = 0 unvoiced), looked up +-15 ms around the event:
     edge    a voiced / unvoiced border
     slip    the tracked pitch steps more than 150 c between neighbouring voiced hops
@@ -72,7 +73,7 @@ def events(res, sr, ratio=9.0):
             ev[-1][1] = i
         else:
             ev.append([i, i])
-    return np.array([e[0] for e in ev], dtype=np.int64), rms
+    return np.array([e[0] for e in ev], dtype=np.int64), rms, hit
 
 
 def main():
@@ -83,9 +84,16 @@ def main():
     ed = np.genfromtxt(sys.argv[3], delimiter=',', names=True)
     hop = ed['t'][1] - ed['t'][0]
     rx = residual(x, sr); ry = residual(y, sr)
-    ex, _ = events(rx, sr); ey, rms = events(ry, sr)
-    new = [i for i in ey if len(ex) == 0 or np.min(np.abs(ex - i)) > int(0.003 * sr)]
+    ex, _, hx = events(rx, sr); ey, rms, _ = events(ry, sr)
+    # (against every input sample over the line, not only each event's peak: a long input event's peak can sit
+    # more than 3 ms from the render's peak of the same event)
+    new = [i for i in ey if len(hx) == 0 or np.min(np.abs(hx - i)) > int(0.003 * sr)]
     rows = []; counts = {}
+    d = y - x
+    g2 = int(0.002 * sr)
+    # (where the render is the input to within -80 dBFS over the 4 ms around it, nothing was changed: not new - the
+    # LPC of a 40 ms block moves a little when anything in the block does, and a sample can cross the line by that)
+    new = [i for i in new if np.max(np.abs(d[max(0, i - g2): i + g2])) > 1e-4]
     for i in new:
         t = i / sr
         k0 = max(0, int((t - 0.015) / hop)); k1 = min(len(ed) - 1, int((t + 0.015) / hop) + 1)
@@ -103,8 +111,7 @@ def main():
         elif abs(ed['shift'][kc]) > 5:   cls = 'moved'
         else:                            cls = 'still'
         counts[cls] = counts.get(cls, 0) + 1
-        d = y - x
-        a = max(0, i - int(0.002 * sr)); b = min(n, i + int(0.002 * sr))
+        a = max(0, i - g2); b = min(n, i + g2)
         rows.append((t, cls, abs(ry[i]) / max(rms[i], 1e-9), 20 * np.log10(max(np.max(np.abs(d[a:b])), 1e-9)),
                      ed['hz'][kc], ed['shift'][kc], step, dshift))
     mins = n / sr / 60.0

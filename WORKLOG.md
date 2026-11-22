@@ -2385,3 +2385,12 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-22 17:22 user: "what else can you study?" Answered with a list of open-literature topics for Match to
   Reference (voicing / glottal pulses, vibrato models, note segmentation, alignment, formants, neural vocoders, maqom
   intonation, perception thresholds) and for the rest of the DAW; asked which to take first. No code change.
+- 2026-11-22 17:23 user: "start whatever you want". Done: study round two (pulse instants - SEDREAMS and the others,
+  arXiv 2001.00473; what listeners accept - about 10 c, vibrato and tempo matter) into docs/match_reference_study.md;
+  the singing-voice GCI paper and one PMC page refused the reader - not worked around. v14 part 1: impulses.py (new
+  impulses located and classed), both songs rendered on the server, 11 of 18 new impulses at voicing edges; engine C
+  changed (fade past the edge with the residual kept clean, 1 ms edge fade, refinement safe on silence - a hang found
+  and fixed; slip splitting tried, worse, off). Measured: 6 -> 4 and 12 -> 8 new impulses, strong 1 -> 0 and 5 -> 3;
+  unit test added (19 cases, 23168 assertions pass). Mistakes caught before they were claimed: the tool's 16-bit files
+  inflated the count (13 vs 6), a first "edge" design made the synthetic case 9 x worse. 0.1.76, Main.cpp and the
+  two changed sources syntax-checked. T9 not synced (no Mac link). docs/match_reference.md "Version 14, part 1".

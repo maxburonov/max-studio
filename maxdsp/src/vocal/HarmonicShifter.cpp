@@ -68,7 +68,8 @@ namespace maxdsp::vocal
             // a parabola through the best step and its neighbours
             const double d = f0 * range / steps;
             const double em = energy (best - d), ep = energy (best + d), den = em - 2 * be + ep;
-            if (den < 0) best += 0.5 * d * (em - ep) / den;
+            // (never further than one step: on silence the curve is flat and the parabola's top is anywhere)
+            if (den < 0) best += std::clamp (0.5 * d * (em - ep) / den, -d, d);
             return best;
         }
 
@@ -94,21 +95,102 @@ namespace maxdsp::vocal
         {
             std::vector<Frame> frames;
             std::vector<long> centre;
+            std::vector<double> weight;             // how much of the change is applied at each frame: 1 inside the voice,
+                                                    // falling over the frames added past its edges, 0 elsewhere
         };
+
+        // how much of the sound around `centre` its harmonics at f0 explain (0..1; up to 5 kHz)
+        double harmonicShare (const std::vector<float>& x, double sr, long centre, double f0, double periods)
+        {
+            std::vector<double> a, p;
+            measure (x, sr, centre, f0, periods, 5000.0, a, p);
+            const int half = std::max (8, (int) std::lround (0.5 * periods * sr / f0));
+            double sw2 = 0, sx2 = 0;
+            for (int n = -half; n <= half; ++n)
+            {
+                const double w = 0.5 + 0.5 * std::cos (pi * n / (half + 1));
+                const long i = centre + n;
+                const double v = (i >= 0 && i < (long) x.size()) ? x[(size_t) i] * w : 0.0;
+                sw2 += w * w; sx2 += v * v;
+            }
+            double eh = 0; for (double v : a) eh += 0.5 * v * v;
+            const double px = sx2 / std::max (sw2, 1e-12);
+            return px > 1e-12 ? std::min (1.0, eh / px) : 0.0;
+        }
+
+        // the tracked pitch made safe for the engine (v14 research: on the user's two songs 1 of 20 new impulses sat on
+        // a tracker slip; measured WORSE with this on - 10 and 15 new impulses against 4 and 6 - so it is off): inside a voiced stretch a step of more than 150 c between
+        // neighbouring hops splits it; a piece shorter than 40 ms is not moved at all (unvoiced for the engine), and at
+        // a step between two long pieces one hop is left out, so no partial is drawn across the step
+        PitchEdit sanitised (const PitchEdit& in)
+        {
+            PitchEdit e = in;
+            const size_t K = e.sourceHz.size();
+            const size_t minRun = (size_t) std::max (1L, std::lround (0.04 / e.hopSeconds));
+            auto step = [&] (size_t k) { return std::abs (1200.0 * std::log2 (in.sourceHz[k] / in.sourceHz[k - 1])) > 150.0; };
+            size_t k = 0;
+            while (k < K)
+            {
+                if (in.sourceHz[k] <= 0.0) { ++k; continue; }
+                size_t end = k + 1;                                   // the stretch [k, end)
+                while (end < K && in.sourceHz[end] > 0.0) ++end;
+                bool anyStep = false;
+                for (size_t i = k + 1; i < end; ++i) anyStep = anyStep || step (i);
+                if (anyStep)
+                {
+                    size_t a = k;
+                    for (size_t i = k + 1; i <= end; ++i)
+                        if (i == end || step (i))
+                        {
+                            if (i - a < minRun) for (size_t j = a; j < i; ++j) e.sourceHz[j] = 0.0;
+                            else if (i < end) e.sourceHz[i - 1] = 0.0;
+                            a = i;
+                        }
+                }
+                k = end;
+            }
+            return e;
+        }
 
         Model analyse (const Signal& guide, const PitchEdit& e, const HarmonicShifter::Params& p)
         {
             Model m;
             const double sr = guide.sampleRate;
             const size_t K = e.sourceHz.size();
-            m.frames.resize (K); m.centre.resize (K);
+            m.frames.resize (K); m.centre.resize (K); m.weight.assign (K, 0.0);
             for (size_t k = 0; k < K; ++k)
             {
                 m.centre[k] = std::lround (k * e.hopSeconds * sr);
                 const double f0 = e.sourceHz[k];
                 if (f0 <= 40.0) continue;
                 m.frames[k].f0 = refine (guide.samples, sr, m.centre[k], f0, p.periods, p.refine);
+                m.weight[k] = 1.0;
             }
+            // past each edge of the voice (v14). The tracker's voicing ends a little before or after the voice's own
+            // harmonics do; ending the change there in one hop left a step (12 of 20 new impulses on the user's two songs
+            // sat on such an edge; with this and the edge fade 4 are left). Up to `edgeHops` more frames follow the edge's F0 while the harmonics still explain
+            // half of the sound, and the change fades out over them.
+            const int E = std::max (0, p.edgeHops);
+            std::vector<double> core (K);
+            for (size_t k = 0; k < K; ++k) core[k] = m.frames[k].f0;
+            for (int dir : { +1, -1 })
+                for (long k = 0; k < (long) K; ++k)
+                {
+                    if (core[(size_t) k] <= 0.0) continue;
+                    const long nb = k + dir;
+                    if (nb < 0 || nb >= (long) K || core[(size_t) nb] > 0.0) continue;     // k is an edge frame on this side
+                    double f0 = core[(size_t) k];
+                    for (int d = 1; d <= E; ++d)
+                    {
+                        const long j = k + dir * d;
+                        if (j < 0 || j >= (long) K || core[(size_t) j] > 0.0) break;
+                        const double f = refine (guide.samples, sr, m.centre[(size_t) j], f0, p.periods, 2.0 * p.refine);
+                        if (harmonicShare (guide.samples, sr, m.centre[(size_t) j], f, p.periods) < 0.5) break;
+                        const double w = 1.0 - (double) d / (double) (E + 1);
+                        if (w > m.weight[(size_t) j]) { m.frames[(size_t) j].f0 = f; m.weight[(size_t) j] = w; }
+                        f0 = f;
+                    }
+                }
             return m;
         }
 
@@ -211,6 +293,8 @@ namespace maxdsp::vocal
             {
                 if (fr[k].f0 <= 0 && fr[k + 1].f0 <= 0) continue;
                 if (same[k] && same[k + 1]) continue;                 // unmoved: the input as it is
+                const double w0 = m.weight[k], w1 = m.weight[k + 1];
+                if (w0 <= 0.0 && w1 <= 0.0) continue;
                 synth (fr, k, h0);
                 synth (moved, k, h1);
                 const long c0 = m.centre[k];
@@ -218,8 +302,12 @@ namespace maxdsp::vocal
                 {
                     const long i = c0 + (long) t;
                     if (i < 0 || i >= (long) out.samples.size()) continue;
-                    if (movedOnly != nullptr) { out.samples[(size_t) i] -= (float) h0[t]; movedOnly->samples[(size_t) i] += (float) h1[t]; }
-                    else out.samples[(size_t) i] += (float) (h1[t] - h0[t]);
+                    const double w = p.edgeHops <= 0 ? 1.0 : w0 + (w1 - w0) * (double) t / (double) h0.size();   // (0: as v13)
+                    // (the residual is the input less ALL of the measured harmonics, also where the change fades: a
+                    // residual with part of the voice left in it is not something the PSOLA can move cleanly - measured
+                    // in the unit test; the harmonics put back are the moved ones fading into the measured ones)
+                    if (movedOnly != nullptr) { out.samples[(size_t) i] -= (float) h0[t]; movedOnly->samples[(size_t) i] += (float) (w * h1[t] + (1.0 - w) * h0[t]); }
+                    else out.samples[(size_t) i] += (float) (w * (h1[t] - h0[t]));
                 }
             }
             return out;
@@ -293,8 +381,9 @@ namespace maxdsp::vocal
             std::vector<float> f (L, 0.0f);
             for (size_t i = 0; i < L; ++i) f[i] = h1.samples[i] != 0.0f || resid.samples[i] != x.samples[i] ? 1.0f : 0.0f;
             // the edges of a touched stretch faded over 2 ms (276: a coloured residual met the untouched input with a
-            // step there); inside and outside the stretches nothing changes - outside the input bit for bit
-            if (e.timbre != nullptr && e.timbre->residualToo)
+            // step there; v14: so did the moved residual at every voicing edge); inside and outside the stretches nothing
+            // changes - outside the input bit for bit
+            if (p.fadeEdges || (e.timbre != nullptr && e.timbre->residualToo))
             {
                 const long R = std::max (1L, std::lround (0.001 * x.sampleRate));
                 std::vector<float> g = f;
@@ -323,17 +412,21 @@ namespace maxdsp::vocal
         }
     }
 
-    Signal HarmonicShifter::render (const Signal& input, const PitchEdit& edit)
+    Signal HarmonicShifter::render (const Signal& input, const PitchEdit& editIn)
     {
-        if (edit.isIdentity()) return input;
+        if (editIn.isIdentity()) return input;
+        const PitchEdit safe = params.splitSteps ? sanitised (editIn) : PitchEdit();
+        const PitchEdit& edit = params.splitSteps ? safe : editIn;
         const auto m = analyse (input, edit, params);
         const bool sep = params.shiftResidual || (edit.timbre != nullptr && edit.timbre->residualToo);
         return sep ? renderShiftedResidual (input, m, edit, params) : renderOne (input, m, edit, params);
     }
 
-    std::vector<Signal> HarmonicShifter::renderChannels (const Signal& guide, const std::vector<Signal>& channels, const PitchEdit& edit)
+    std::vector<Signal> HarmonicShifter::renderChannels (const Signal& guide, const std::vector<Signal>& channels, const PitchEdit& editIn)
     {
-        if (edit.isIdentity()) return channels;
+        if (editIn.isIdentity()) return channels;
+        const PitchEdit safe = params.splitSteps ? sanitised (editIn) : PitchEdit();
+        const PitchEdit& edit = params.splitSteps ? safe : editIn;
         const auto m = analyse (guide, edit, params);          // one F0 for all channels (they stay together)
         std::vector<Signal> out;
         for (size_t i = 0; i < channels.size(); ++i)

@@ -429,6 +429,66 @@ differences; all Catch2 tests; no indexing or thread problems found. What it fou
 The cost is where the reference itself is off its scale: with "Onto the song's scale" on, notes go to the scale, not to
 the reference's exact pitch (the self-test's "truth" and the held-note measure count that as an error). Off: as v12.
 
+## Version 14, part 1 (2026-11-22): crackles at the edges of the voice
+
+The user (2026-11-22): left-over falsh, crackles, melismas and the artificial sound all bother. The study of the
+published work and the plan are in docs/match_reference_study.md; this is its first step.
+
+**The measure** (`maxdsp/tools/vocalmatch/impulses.py`, its method in the file's head): LPC residual, a sample over
+9 x the residual's RMS around it is an impulse; new = the input has none within 3 ms and the render differs from the
+input there. Each new one is classed from the edit (voicing edge / tracker slip / fast shift change / unsure pitch /
+moved / still). Checked with three planted clicks (3 of 3 found, none without them). The renders are measured as
+32-bit float: the research tool's 16-bit files added impulses of their own (song 1: 13 "new" in 16-bit, 6 in float),
+so the numbers of the earlier versions (2.1 / 1.5 per minute, another script, 16-bit files) do not compare with these.
+
+**What v13 had** (engine alone on v13's own edit, both songs, 484 s): 18 new impulses, 11 of them at a voicing edge,
+1 on a tracker slip, 3 where the shift changes fast, 2 moved, 1 other. The strong ones (over 15 x) were all edges but
+one.
+
+**Why.** The tracker's voicing ends a few hops before or after the voice's own harmonics do. The harmonic change
+ended there within one hop (5 ms), and the residual moved by PSOLA met the untouched input with no fade at all.
+
+**Changes (engine C, `HarmonicShifter`).**
+- Past each voicing edge up to 3 more frames follow the edge's F0 while the harmonics still explain half of the sound
+  there (up to 5 kHz); the change fades out over them (0.75, 0.5, 0.25).
+- Through that fade the residual is still the input less all of the measured harmonics; what is put back is the moved
+  harmonics fading into the measured ones. (Leaving part of the voice in the residual was tried first and was worse:
+  the unit test's click energy 0.044 against 0.0049 before.)
+- A touched stretch meets the untouched input through a 1 ms fade (before: only with Max Rebuild).
+- The F0 refinement cannot run away on silence (the parabola's step is held to one search step; found as a hang).
+- Tried and not taken: tracker slips inside a voiced stretch left unmoved (`splitSteps`, research switch
+  `VM_SPLIT`): it makes new edges in the middle of the voice - 10 and 15 new impulses against 4 and 6.
+- A 6-frame fade instead of 3: no difference (4 and 6 both ways); 3 kept.
+
+**Measured** (the same edit through the old and the new engine; `vocalmatch_gen shift`, left channel, float):
+
+| | song 1 (204.6 s) v13 -> v14 | song 2 (279.0 s) v13 -> v14 |
+|---|---|---|
+| New impulses | 6 -> 4 (1.76 -> 1.17 per minute) | 12 -> 8 (2.58 -> 1.72 per minute) |
+| Of them over 15 x the residual | 1 -> 0 | 5 -> 3 |
+| At a voicing edge | 3 -> 1 | 8 -> 5 |
+| More than 30 ms from any voiced or moved hop | the input bit for bit, both | the input bit for bit, both |
+| Change in the tracker's unvoiced hops, re the input there | -31.3 -> -21.3 dB | -33.9 -> -20.3 dB |
+
+The last line is the cost and the point: the voice's tails that the tracker calls unvoiced are now moved with the
+note (only while they are harmonic), instead of being left at the old pitch.
+
+Unit test (Catch2, "engine C: where the tracker's voicing ends before the voice does..."): a 12-harmonic tone called
+voiced for its first half only, moved +60 c - the energy above the tone at the edge 0.0049 -> 0.000034; far past the
+edge the input bit for bit. All 19 vocal cases pass (23168 assertions).
+
+The pitch result is unchanged (full render of both songs with the part-way engine of this step; the last change only
+re-splits harmonics and residual inside the fade): ornaments 25.1 -> 3.5 c and 59.0 -> 18.0 c median, as v13.
+
+**Left.**
+- Song 2's three strong ones: two note starts at 92-101 Hz with the shift already rising (39.9 s, 52.3 s) and one end
+  (219.9 s). At 100 Hz three frames are one and a half periods - the low voice needs its own look.
+- The weak ones (9-11 x, 9 of the 12 left) sit where the shift changes at its limit (15 c per 5 ms) or in moved
+  notes; whether they are heard at all is for the user's ears.
+- Seen on the way, not explained yet: the render has fewer impulses than the input everywhere (song 1: 119 -> 62,
+  song 2: 169 -> 67). The engine softens the voice's own sharp moments - a candidate for the "artificial" complaint
+  (step 4 of the plan).
+
 ## Max Rebuild (research, 2026-11-10)
 
 The user: "remake the badly sung places with the models - the letters and the timbre are there". A badly sung frame

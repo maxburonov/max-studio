@@ -506,3 +506,41 @@ TEST_CASE ("voice: the singer's pulse shape and breath (275)")
     };
     CHECK (resid (out) < resid (ref) - 6.0);
 }
+
+TEST_CASE ("engine C: where the tracker's voicing ends before the voice does, the change fades out (v14)")
+{
+    // a steady voice-like tone for 0.6 s; the edit calls it voiced only up to 0.3 s and moves it +60 c there
+    const double sr = 48000.0, f0 = 180.0, pi = 3.141592653589793;
+    Signal x; x.sampleRate = sr; x.samples.resize ((size_t) (0.6 * sr));
+    for (size_t i = 0; i < x.samples.size(); ++i)
+    {
+        double s = 0;
+        for (int h = 1; h <= 12; ++h) s += std::sin (2 * pi * h * f0 * (double) i / sr + 0.3 * h) / h;
+        x.samples[i] = (float) (0.2 * s);
+    }
+    PitchEdit e; e.hopSeconds = 0.005;
+    const size_t K = (size_t) (0.6 / e.hopSeconds);
+    e.sourceHz.assign (K, 0.0); e.shiftCents.assign (K, 0.0);
+    for (size_t k = 0; k < K / 2; ++k) { e.sourceHz[k] = f0; e.shiftCents[k] = 60.0; }
+    auto step = [&] (const HarmonicShifter::Params& p)
+    {
+        const Signal y = HarmonicShifter (p).render (x, e);
+        // the energy far above the tone's top harmonic (2.3 kHz) within 30 ms of the edge: the tone has none there, a
+        // click has. Taken with a fourth difference (x 0.007 at 2.2 kHz, x 1 and more from 8 kHz up).
+        const long c = (long) (0.3 * sr), w = (long) (0.03 * sr);
+        double worst = 0;
+        for (long i = c - w; i < c + w; ++i)
+        {
+            auto v = [&] (long j) { return (double) y.samples[(size_t) j]; };
+            const double d4 = v (i + 2) - 4 * v (i + 1) + 6 * v (i) - 4 * v (i - 1) + v (i - 2);
+            worst += d4 * d4;
+        }
+        // far past the edge: the input bit for bit
+        for (long i = c + (long) (0.06 * sr); i < (long) x.samples.size(); ++i) REQUIRE (y.samples[(size_t) i] == x.samples[(size_t) i]);
+        return worst;
+    };
+    HarmonicShifter::Params old; old.edgeHops = 0; old.fadeEdges = false;
+    const double before = step (old), now = step (HarmonicShifter::Params());
+    INFO ("energy above the tone at the edge: before " << before << ", now " << now);
+    CHECK (now < 0.1 * before);
+}
