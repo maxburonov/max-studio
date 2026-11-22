@@ -656,6 +656,47 @@ sung is not forced on it.
 measured, waiting for the user's ears), 609 in notes kept on purpose; the impulse at 52.3 s; irregular pulses still
 flattened (the residual is not moved in step with the harmonics).
 
+## Version 14, part 5 (2026-11-23): cleaning by the song's key; the key from the backing track (begun)
+
+The user (2026-11-23 00:54 - 01:00): find the song's tonality and clean by it too; read it from the backing track
+("minus"); make a plug-in for the backing track that finds the key and helps the cleaning - and the tempo as well.
+
+**What there was.** The key (Krumhansl-Kessler on the pitch track), the tuning and the scale's degrees in cents came
+from the reference only; tuned / kept / harmony notes go onto them (targets 1-3 c off the scale). Not used: notes
+where the reference is silent - 15 notes (1.1 s) and 30 notes (3.4 s) on the two songs, 34 / 28 c off the semitone,
+left as sung - and no key at all without a reference.
+
+**Changes (0.1.82).**
+- `MatchSettings::tuneByKey` (on): a note where the reference is silent goes onto the song's degree, or its own
+  semitone, by the rule for notes sung their own way - never more than 50 c. Its slow wander is taken out too.
+- `MatchAnalysis::keyFromVocal`: a reference with under 5 s of voice (silent, or none) - the tuning, the key and the
+  learned scale are read from the vocal itself, and every note is cleaned by them.
+- Unit test (21 vocal cases): notes past the reference's end land on the scale and stay as sung with the switch off;
+  with a silent reference the key of the test melody is found on the vocal (C major) and its held notes land on it.
+
+**Measured on the two songs, with no reference at all** (a silent file as the reference; steady stretches against
+the tuning found on the vocal): the key found is the same as with the reference - Bb minor, C# minor (tuning +4.4 /
++3.4 c). Steady stretches over 15 c off the scale: 38.7 -> 16.2 % and 59.4 -> 16.3 % (with the reference: 5.9 and
+7.5 %). With the reference the numbers are as in part 4 (the notes without a reference are few).
+
+**The key from a backing track: `maxdsp/KeyFinder.h`** (ours, after Fujishima 1999, Gomez 2006, Krumhansl-Kessler
+1982): spectral peaks 65 Hz - 2.1 kHz in 0.19 s frames, a histogram of the octave in cents, the tuning read from it,
+twelve pitch classes, the best major or minor key and how far it is ahead of the next. It can be fed block by block
+(a plug-in) or a whole file. Half of a peak that may be a lower peak's third or sixth harmonic counts as that lower
+note, all of one that may be its fifth harmonic (within 8 c).
+- Unit tests (3 cases, 56 assertions): chord progressions with a bass and hats, major and minor in four keys at
+  44.1 and 48 kHz - all named right; tuned +35 / -40 / +12 c - the tuning within 4 c; block by block the same.
+- Real backing tracks: **not measured - none at hand.** On the four solo voices of the two songs (keys known) it
+  named one right and three a fifth high with the right key second: a voice's third harmonic reads as a fifth. Two
+  remedies were tried (harmonic-spread key profiles; a "one voice alone" frame rule): each fixed the voices and broke
+  the chords, so neither is in. For a voice alone the pitch-track key above stays the one in use.
+- Tool: `maxdsp/tools/keyfinder/keyfind.cpp` (a raw mono float file in, the key whole and per window out).
+
+**Next.** The plug-in for the backing track - mockup `design/max_guide_plugin.png` ("Max Guide": the key, the notes
+the song uses, the tuning; the tempo and beats from `maxdsp::beat`; switches that hand both to Match to Reference),
+to be coded once the look is approved; the finder checked on the two songs' real backing tracks; the beat used for
+the vocal's timing where there is no reference to time against.
+
 ## Max Rebuild (research, 2026-11-10)
 
 The user: "remake the badly sung places with the models - the letters and the timbre are there". A badly sung frame

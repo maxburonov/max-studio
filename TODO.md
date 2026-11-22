@@ -942,3 +942,9 @@
       FOUND: today's engine turns every clip's top band down (-1 dB at 19-20 kHz, -7.5 at 20-21, -29 at 21-22, at
       44.1 kHz; Max Engine plays the file as it is) - to read in today's code why, and to check on the Mac. Next:
       instruments + MIDI, rack instances, the device callback + Settings > Engine switch.
+- [ ] 363 (user 2026-11-23 00:54-01:00: clean by the song's key too; the key from the minus; a plug-in for the minus
+      track that finds the key and the tempo and helps the cleaning) 0.1.82: tuneByKey + keyFromVocal in Match to
+      Reference (measured, with no reference: over 15 c 38.7 -> 16.2 % and 59.4 -> 16.3 %); maxdsp KeyFinder (chords
+      in tests right; real minus NOT measured; solo voices 1 of 4). WAITING: the user's yes on the mockup
+      design/max_guide_plugin.png and the two songs' minus files. Then: the Max Guide plug-in (te::Plugin, key +
+      beats, offline over the track's clips), its key / beat handed to Match to Reference, Action List entry.

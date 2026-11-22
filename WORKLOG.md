@@ -2436,3 +2436,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   all without a reference. In work: tuneByKey (those notes onto the song's degree, at most 50 c), keyFromVocal (a
   reference under 5 s of voice: the key and scale from the vocal itself); unit test (21 cases pass); the two songs
   running, also with no reference at all.
+- 2026-11-23 00:59 user: "then find it from the minus" / "make some VST for the minus track"; 01:00: "let it find the
+  tonality and help the cleaning - not only the tonality, the tempo too". Done: the no-reference runs measured (the
+  vocal's own key = the reference's on both songs); maxdsp/KeyFinder (+ tests, + keyfind tool) - chords right, solo
+  voices a fifth high in 3 of 4, two remedies tried and dropped because they broke the chords; mockup of the plug-in
+  "Max Guide" (design/max_guide_plugin.html / .png) shown for approval before any plug-in code; the minus files asked
+  for. 0.1.82, syntax-checked. docs/match_reference.md "Version 14, part 5". T9 not synced.
