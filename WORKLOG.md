@@ -2541,3 +2541,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   Melodyne. Agreed (we cannot drive its pitch: ARA gives the host only time-stretch). Design changed: the button is
   "Open in Melodyne - to fix by hand"; the panel "Then, by hand" says Max Studio only opens the matched take there and
   marks the 70 places (crackles, falsh, robot-like steps) as markers on the timeline. design/match_reference_v2*.
+- 2026-11-23 04:52 user: the design does not need its own editor. Removed the note lane (piano roll, hand dragging) from
+  design/match_reference_v2: now a thin overview strip (the pitch curves of vocal / reference / matched, a scanning beam
+  while working, the 70 places as ticks when done) labelled "not an editor". Window is shorter (772 px). Listening
+  (Original / Matched) stays. The earlier exception "a note may be dragged by hand in that panel" (user 2026-11-10 14:16)
+  therefore ends once this window is coded.

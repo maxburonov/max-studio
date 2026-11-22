@@ -6,7 +6,7 @@
   --violet:#7c4dff; --blue:#2f8cff; --cyan:#22d3ee; --pink:#ff3d9a; --green:#1fd16a;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);font-family:Inter,-apple-system,"Helvetica Neue",Arial,sans-serif;color:var(--text);width:1500px;height:940px;overflow:hidden}
+body{margin:0;background:var(--bg);font-family:Inter,-apple-system,"Helvetica Neue",Arial,sans-serif;color:var(--text);width:1500px;height:772px;overflow:hidden}
 .win{position:absolute;inset:0;display:flex;flex-direction:column;padding:20px 24px 0 24px;gap:14px}
 .row{display:flex;gap:14px}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px}
@@ -29,7 +29,7 @@ body{margin:0;background:var(--bg);font-family:Inter,-apple-system,"Helvetica Ne
 .spacer{flex:1}
 .lock{font-size:12px;color:var(--dim)}
 /* lane */
-.lane{position:relative;height:318px;overflow:hidden;border-radius:12px;border:1px solid var(--line);background:#101014}
+.lane{position:relative;height:150px;overflow:hidden;border-radius:12px;border:1px solid var(--line);background:#101014}
 .lane svg{position:absolute;inset:0}
 .frame{position:absolute;inset:-1px;border-radius:12px;pointer-events:none;box-shadow:0 0 0 1px rgba(124,77,255,.35),0 0 38px rgba(124,77,255,.28) inset}
 .work .frame{animation:glow 2.4s ease-in-out infinite}
@@ -38,7 +38,7 @@ body{margin:0;background:var(--bg);font-family:Inter,-apple-system,"Helvetica Ne
 @keyframes scan{from{transform:translateX(70px)}to{transform:translateX(1400px)}}
 .done .beam{display:none}
 .hint{position:absolute;left:84px;top:12px;font-size:12px;color:var(--dim2)}
-.nowlab{position:absolute;right:16px;top:12px;font-size:12px;color:#9ee9f7;background:rgba(10,40,48,.75);border:1px solid rgba(34,211,238,.5);padding:4px 10px;border-radius:8px}
+.nowlab{position:absolute;right:16px;top:44px;font-size:12px;color:#9ee9f7;background:rgba(10,40,48,.75);border:1px solid rgba(34,211,238,.5);padding:4px 10px;border-radius:8px}
 /* bottom */
 .bottom{display:flex;gap:14px;flex:1;min-height:0}
 .stages{width:660px;padding:16px 18px}
@@ -109,9 +109,9 @@ body{margin:0;background:var(--bg);font-family:Inter,-apple-system,"Helvetica Ne
   </div>
 
   <div class="lane" id="lane">
-    <svg id="roll" width="1452" height="318" viewBox="0 0 1452 318"></svg>
+    <svg id="roll" width="1452" height="150" viewBox="0 0 1452 150"></svg>
     <div class="beam"></div>
-    <div class="hint">reference in grey - your notes in violet</div>
+    <div class="hint" style="left:16px">overview of the whole song - not an editor</div>
     <div class="nowlab" id="nowlab">now: 1:12 of 5:18</div>
     <div class="frame"></div>
   </div>
@@ -129,27 +129,27 @@ const mode = (location.hash||'#work').slice(1);          // work | done
 const win=document.getElementById('win'); win.classList.add(mode);
 const SP='<svg class="spark" viewBox="0 0 24 24"><path d="M12 0l3 9 9 3-9 3-3 9-3-9-9-3 9-3z" fill="currentColor"/></svg>';
 
-/* ---------- note lane ---------- */
+/* ---------- overview strip (not an editor) ---------- */
 const roll=document.getElementById('roll'); let h='';
-const rows=['B4','A4','G4','F4','E4','D4','C4','Bb3','A3','G3'];
-for(let i=0;i<10;i++){const y=22+i*30; h+=`<rect x="0" y="${y}" width="1452" height="30" fill="${i%2?'#111116':'#13131a'}"/><line x1="0" x2="1452" y1="${y}" y2="${y}" stroke="#1f1f27"/><rect x="0" y="${y}" width="64" height="30" fill="${[1,3,5,6,8].includes(i)?'#2b2b33':'#dcdce4'}" stroke="#101014"/><text x="10" y="${y+20}" font-size="12" fill="${[1,3,5,6,8].includes(i)?'#aaa':'#333'}">${rows[i]}</text>`;}
-const S=mode==='work'?700:1452;         // how far the AI has got (px)
-let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
-let x=84; const notes=[];
-while(x<1420){const w=34+Math.floor(rnd()*70); const row=Math.floor(rnd()*8)+1; notes.push({x,w,row,mel:rnd()<.26}); x+=w+8+Math.floor(rnd()*18);}
-for(const n of notes){
-  const y=22+n.row*30+6, done=n.x+n.w<S, active=!done&&n.x<S+90;
-  const ref=`<rect x="${n.x-2}" y="${y+2}" width="${n.w+4}" height="14" rx="5" fill="none" stroke="#5b5a68" stroke-width="2" ${done||mode==='done'?'':'opacity=".0"'}/>`;
-  const col = mode==='done'||done ? (n.mel?'#ff3d9a':'#7c4dff'):'#3b3550';
-  const op = (mode==='done'||done)?1:(active?.75:.5);
-  h+=ref+`<rect x="${n.x}" y="${y}" width="${n.w}" height="16" rx="5" fill="${col}" opacity="${op}" ${active?'class="pulse-note"':''}/>`;
-  if(n.w>70&&(mode==='done'||done)){let d=`M${n.x+4} ${y+8}`;for(let k=0;k<=n.w-8;k+=6)d+=` L${n.x+4+k} ${y+8+Math.sin(k/7)*4}`;h+=`<path d="${d}" stroke="#fff" fill="none" stroke-width="1.6" opacity=".9"/>`;}
+let seed=11; const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+const W=1452, S=mode==='work'?700:1452;
+const base=[];let y0=70; for(let x=0;x<=W;x+=4){ if(rnd()<.045) y0=40+rnd()*70; base.push(y0+Math.sin(x/9)*(x%240<120?2.6:.8)+(rnd()-.5)*1.2); }
+const refc=base.map((v,i)=>v+ (i%37<6? -3:0) + Math.sin(i/11)*1.4 );
+const vocal=base.map((v,i)=>v+ ((i%53<9)?11:0) + Math.sin(i/5)*2.2 + (rnd()-.5)*2 );
+const path=(arr,upto)=>{let d='';arr.forEach((v,i)=>{const x=i*4; if(x>upto)return; d+=(d?' L':'M')+x+' '+v.toFixed(1)});return d};
+for(let i=1;i<5;i++) h+=`<line x1="0" x2="${W}" y1="${i*30}" y2="${i*30}" stroke="#1b1b22"/>`;
+h+=`<path d="${path(refc,W)}" stroke="#5b5a68" stroke-width="2" fill="none"/>`;
+h+=`<path d="${path(vocal,W)}" stroke="${mode==='work'?'#4a3f7a':'#7c4dff'}" stroke-width="2" fill="none" opacity=".9"/>`;
+if(mode==='work') h+=`<path d="${path(base,S)}" stroke="#22d3ee" stroke-width="2.4" fill="none"/>`; else h+=`<path d="${path(base,W)}" stroke="#ffffff" stroke-width="2" fill="none" opacity=".92"/>`;
+if(mode==='done'){ // the 70 places to look at: ticks along the bottom
+  let sd=3; const r2=()=>{sd=(sd*16807)%2147483647;return sd/2147483647};
+  const kinds=[['#ff3d9a',33],['#2f8cff',21],['#7c4dff',16]];
+  for(const [c,n] of kinds) for(let k=0;k<n;k++){const x=80+r2()*(W-110); h+=`<rect x="${x.toFixed(0)}" y="126" width="3" height="16" rx="1.5" fill="${c}"/>`;}
+  h+=`<g font-size="11" fill="#9a98ab"><rect x="1062" y="12" width="9" height="9" rx="2" fill="#ff3d9a"/><text x="1076" y="21">robot-like 33</text><rect x="1166" y="12" width="9" height="9" rx="2" fill="#2f8cff"/><text x="1180" y="21">crackle 21</text><rect x="1252" y="12" width="9" height="9" rx="2" fill="#7c4dff"/><text x="1266" y="21">falsh 16</text></g>`;
 }
-/* melisma markers on the finished side */
-h+=`<text x="${mode==='done'?1010:300}" y="42" font-size="11" fill="#ff7cbb">own note, kept</text>`;
 roll.innerHTML=h;
 document.getElementById('lockmsg').textContent = mode==='work'?'Stop at any time - nothing on the timeline changes until you press Render':'Matched take is a preview - the timeline changes only on Render';
-document.getElementById('nowlab').textContent = mode==='work'?'now: 2:41 of 5:18':'whole song - 526 notes';
+document.getElementById('nowlab').textContent = mode==='work'?'now: 2:41 of 5:18':'whole song - 70 places to look at';
 if(mode==='done'){}
 
 /* ---------- stages ---------- */
