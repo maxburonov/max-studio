@@ -2453,3 +2453,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   0.1.83, Main.cpp syntax-checked; not built or run yet.
 - 2026-11-23 03:01 user: "are ways 1-2 by the reference?" Answered: 1 no (Melodyne's macro knows only the scale),
   2 yes (it feeds our reference-based cleaning).
+- 2026-11-23 03:06 user: "I have a full Melodyne licence - how can we use it to the most as things are?" Answered with
+  an order of use: (1) the yardstick for our shifter - controlled exports (whole vocal +100 / -100 / +30 c, the
+  Correct Pitch macro) measured against our engine on the same edits; (2) its detected notes as MIDI exports for the
+  four recordings - ground truth for our note split, no code needed; (3) touch-up after our clean, the key and tempo
+  handed over by ARA; (4) its key / tempo reading of the minus as a cross-check of Max Guide. Not possible: commands
+  to its pitch engine (ARA). Asked for the exports as attachments. TODO 364.
