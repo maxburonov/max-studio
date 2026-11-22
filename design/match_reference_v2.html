@@ -192,9 +192,9 @@ if(mode==='work'){
    <div class="tile"><div class="lab">Voice</div><div class="n">yours</div><div class="d">timbre kept</div></div>
   </div></div>
   <div class="sep"></div>
-  <div class="grp" style="width:270px"><div class="lab">Finish</div>
-   <div style="font-size:12.5px;color:var(--dim);line-height:1.5">Review in Melodyne puts the matched take on a new track with Melodyne open, for the last hand touches. The original stays on its own track.</div>
-   <div class="chip g" style="align-self:flex-start;margin-top:4px">Melodyne found</div>
+  <div class="grp" style="width:270px"><div class="lab">Then, by hand</div>
+   <div style="font-size:12.5px;color:var(--dim);line-height:1.5">You clean the last mistakes by hand in Melodyne. Max Studio only opens the matched take there and marks the <b style=\"color:#fff\">70 places</b> to look at: 21 crackles, 16 falsh, 33 robot-like steps.</div>
+   <div class="chip v" style="align-self:flex-start;margin-top:4px">Markers on the timeline</div><div class="chip g" style="align-self:flex-start">Melodyne found</div>
   </div>`;
 }
 
@@ -203,7 +203,7 @@ const ft=document.getElementById('foot');
 if(mode==='work'){
  ft.innerHTML=`<span style="color:#22d3ee">${SP}</span><div class="msg"><b>AI is matching your vocal</b> &nbsp; deciding note 312 of 526 - about 40 s left. You can keep working; the result opens here.</div><div class="btn stop">Stop</div><div class="btn primary off">Render as a new take</div>`;
 }else{
- ft.innerHTML=`<span style="color:#22d3ee">${SP}</span><div class="msg"><b>AI listened to both voices:</b> 488 notes tuned (up to 45 c), 38 kept as your own, the reference's feel at 70 %. Nothing is on the timeline yet.</div><div class="btn mel"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#2f8cff" stroke-width="2.4"/><path d="M6 14c2-6 4 4 6-2s4 4 6-2" stroke="#7bb4ff" stroke-width="2" fill="none"/></svg><div>Review in Melodyne</div></div><div class="btn primary">${SP} Render as a new take</div>`;
+ ft.innerHTML=`<span style="color:#22d3ee">${SP}</span><div class="msg"><b>AI listened to both voices:</b> 488 notes tuned (up to 45 c), 38 kept as your own, the reference's feel at 70 %. Nothing is on the timeline yet.</div><div class="btn mel"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#2f8cff" stroke-width="2.4"/><path d="M6 14c2-6 4 4 6-2s4 4 6-2" stroke="#7bb4ff" stroke-width="2" fill="none"/></svg><div>Open in Melodyne <span style="font-weight:500;color:#8fb6ec;font-size:12.5px">to fix by hand</span></div></div><div class="btn primary">${SP} Render as a new take</div>`;
 }
 </script>
 </body></html>

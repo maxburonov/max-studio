@@ -2537,3 +2537,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   render's step 0-15 ms where the singer's own was 50-220 ms; times from the file start). Finding: the robot sound at
   melisma steps is the render making the reference's quick steps where the singer glided slowly (e.g. 200 ms -> 10 ms);
   the planned "Glide" knob would address it in the code. Both the list and the render are in his Desktop/vocals/natija/.
+- 2026-11-23 04:52 user: showing it as if Melodyne cleans by itself is wrong - the mistakes are cleaned by hand in
+  Melodyne. Agreed (we cannot drive its pitch: ARA gives the host only time-stretch). Design changed: the button is
+  "Open in Melodyne - to fix by hand"; the panel "Then, by hand" says Max Studio only opens the matched take there and
+  marks the 70 places (crackles, falsh, robot-like steps) as markers on the timeline. design/match_reference_v2*.
