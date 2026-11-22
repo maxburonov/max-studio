@@ -1068,6 +1068,38 @@ namespace maxdsp::vocal
                     if (cnt >= 4) m.refCents = sum / cnt;
                 }
             }
+            // one sung note over two or more of the reference's (v14 part 3). The median over the lined-up time then falls
+            // between them or on the other one, and a note the singer had right was moved a semitone away (the user's
+            // second song: 12 held notes, 8.8 s). When the reference holds two or more pitches there (each steady for
+            // 80 ms within 25 c, at least 80 c apart) and the singer is within 45 c of one of them, that one is the
+            // reference's note for this note.
+            if (! researchEnv ("VM_NO_PLATEAU") && n.end - n.start >= 0.2)
+            {
+                struct Plateau { double cents; int frames; };
+                std::vector<Plateau> pl;
+                std::vector<double> run;
+                auto close = [&] { if ((int) run.size() >= (int) std::lround (0.08 / a.user.hopSeconds)) pl.push_back ({ median (run), (int) run.size() }); run.clear(); };
+                for (int k = n.firstFrame; k <= n.lastFrame; ++k)
+                {
+                    const auto* r = refAt (refFrameAt (a, k));
+                    if (r == nullptr) { close(); continue; }
+                    const double c = r->cents + a.octaveCents;
+                    if (! run.empty() && std::abs (c - median (run)) > 25.0) close();
+                    run.push_back (c);
+                }
+                close();
+                if (pl.size() >= 2)
+                {
+                    double lo = 1e18, hi = -1e18;
+                    const Plateau* near = nullptr;
+                    for (auto& q : pl)
+                    {
+                        lo = std::min (lo, q.cents); hi = std::max (hi, q.cents);
+                        if (near == nullptr || std::abs (q.cents - m.userCents) < std::abs (near->cents - m.userCents)) near = &q;
+                    }
+                    if (hi - lo >= 80.0 && std::abs (near->cents - m.userCents) <= 45.0) m.refCents = near->cents;
+                }
+            }
             {
                 const double deg = nearestScaleCents (a, m.refCents);
                 static const double snap = researchEnv ("VM_SNAP") ? std::atof (researchEnv ("VM_SNAP")) : 40.0;   // (research switch)
@@ -1372,7 +1404,10 @@ namespace maxdsp::vocal
         }
         // the shift never changes faster than 15 c per 5 ms (300 c in 100 ms - faster than any sung turn's correction):
         // a step in the shift is heard as a click
-        static const double slewOrn = researchEnv ("VM_SLEW") ? std::atof (researchEnv ("VM_SLEW")) : 15.0;   // (research switch)
+        // (inside an ornament twice as fast, v14 part 3: with the v14 engine it adds no impulse - 7 -> 6 on the user's
+        // second song - and the frames still over 50 c from the reference's shape fall from 23.9 to 19.6 %; at 60 c:
+        // 18.2 %, 6 impulses - 30 taken as the smaller step until it has been heard)
+        static const double slewOrn = researchEnv ("VM_SLEW") ? std::atof (researchEnv ("VM_SLEW")) : 30.0;   // (research switch)
         for (int pass = 0; pass < 2; ++pass)
         {
             const long from = pass == 0 ? 1 : (long) n - 2, to = pass == 0 ? (long) n : -1, dir = pass == 0 ? 1 : -1;
