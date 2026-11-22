@@ -2485,3 +2485,11 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   expected for this progression), tuning +0.6 c, tempo 100.025 BPM steady, project tempo 140 shown as "in force".
   Window (design check: scratchpad guide1.png) follows design/max_guide_plugin.png; not yet in the window: the beat
   tick strip and the "Beat to its timing" switch. Not measured: real backing tracks. Hook is test-only (no version bump).
+- 2026-11-23 03:51 user: connected /Users/max/Desktop/vocals ("all needed files are here, confirm you checked them").
+  Checked (staged, converted to mono 44.1 kHz float, measured): minus mp3 5:18.30 (Max Guide's finder: Bb major, next
+  G minor, conf 0.04, tuning +0.4 c; mp3 decodes with 67506 samples over full scale), KITS vocal wav 5:18.22 (stereo
+  16 bit 44.1k), "VC QIZIM TOZALANMAGAN" 4:42.03 (mono 24 bit 48k; ends earlier, its tail has a stray byte), "VC
+  TOZALANGAN MELO" 5:18.27 (mono float 48k). All three vocals start at 20.4-20.5 s; envelope lags between them within
+  0.06 s. A 60 s piece (100-160 s) of raw vs KITS through vocalmatch_gen real: key G minor (= Bb major relative), 66
+  notes, align cost 0.251, 29 ornament stretches. Roles are taken from the names (not told by him): minus = instrumental,
+  reference = KITS vocal, input = TOZALANMAGAN, Melodyne result = TOZALANGAN MELO - to confirm with him.
