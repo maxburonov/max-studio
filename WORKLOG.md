@@ -2515,3 +2515,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   File QIZIM_3_yarmi_melo_dan.wav in chat and Desktop/vocals/natija/. Not listened to.
 - 2026-11-23 04:15 user (ears): "taking 100 % from the reference sounded good" - variant 1 (raw + KITS reference, amount 1,
   v14 defaults) is the one he likes. Defaults stay (amount 1.0). Nothing changed in code.
+- 2026-11-23 04:18 user (ears): "a little falsh is still there" (on the render that follows the reference 100 %).
+  Cause: in-tune notes both voices sing 36-45 c off the scale were capped at 35 c; plus tolerance 12 / drift cap 10.
+  New defaults scaleCapCents 45, scaleToleranceCents 6, driftCapCents 5 (VocalMatch.h/.cpp), research switch
+  VM_SCALECAP; version 0.1.84. Measured on the whole song: steady over 15 c 7.8 -> 4.8 %, over 25 c 1.7 -> 0.3 %,
+  inside -10..+15 c 86.8 -> 89.4 %, new impulses unchanged (21). Tests pass (22 cases). docs/match_reference.md part 6.

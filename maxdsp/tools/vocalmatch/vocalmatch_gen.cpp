@@ -592,6 +592,7 @@ int main (int argc, char** argv)
         MatchSettings s;
         if (const char* x = std::getenv ("VM_NOLA")) s.nola = std::atof (x);
         if (const char* x = std::getenv ("VM_AMOUNT")) s.amount = std::atof (x);
+        if (const char* x = std::getenv ("VM_SCALECAP")) s.scaleCapCents = std::atof (x);
         if (const char* x = std::getenv ("VM_EXPR")) s.expression = std::atof (x);
         if (const char* x = std::getenv ("VM_OWNWAY")) s.ownWay = std::atof (x);
         if (const char* x = std::getenv ("VM_STEADY")) s.steady = std::atof (x);

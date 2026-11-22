@@ -772,3 +772,23 @@ pulse and how the voice "buzzes") and the residual inside the tone (breath, nois
 The pulse lowers the ContentVec cosine by 0.03: ContentVec layer 9 still carries some of who sings, so part of this is
 the voice changing, not the letters; which is which needs a listening test (the consonants themselves are untouched).
 Tool switches: `VM_NO_PULSE=1`, `VM_NO_RESID=1`. Test: "voice: the singer's pulse shape and breath (275)".
+
+## Version 14, part 6 (2026-11-23 04:18): left-over falsh on "Qizim" (user: "a little falsh is still there")
+
+Song: the user's own (vocal 4:42 against a KITS reference vocal, minus mp3; files in his Desktop/vocals). Whole-song
+run, 44.1 kHz float, steady.py against the song's tuning (+1.7 c), impulses.py on the render.
+
+Cause found, by listing the worst steady stretches: notes both voices sing 36-45 c off the scale (the singer and
+the reference agree, so "in tune") were left, because the in-tune move was capped at 35 c. Others: a long way into a
+note (0.7 s) counted as steady; the 12 c tolerance and 10 c drift cap let 6-12 c stay.
+
+| Settings | steady over 15 c | over 25 c | inside -10..+15 c | new impulses |
+|---|---|---|---|---|
+| v14 (cap 35, tolerance 12, drift 10) | 7.8 % | 1.7 % | 86.8 % | 21 (4.5/min) |
+| cap 45 | 6.4 % | 0.3 % | 87.5 % | 21 |
+| cap 45, tolerance 6, drift cap 5 | 4.8 % | 0.3 % | 89.4 % | 21 |
+| cap 45, tolerance 4, drift 4, steady 0.6 | 5.1 % | 0.3 % | 89.4 % | 19 |
+
+New defaults: `scaleCapCents` 45 (new), `scaleToleranceCents` 6, `driftCapCents` 5. Steady stretches over 10 c stay near
+19 % in every row: not moved by these knobs (they are mostly 10-15 c; not looked at further). Unit tests: 22 cases
+pass. Not listened to by the author; the user's ears decide.

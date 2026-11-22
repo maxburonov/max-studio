@@ -1190,11 +1190,11 @@ namespace maxdsp::vocal
                     // ... unless it is a held note that sits off the song's scale by more than a listener lets pass
                     // (v14 part 2: on the user's first song 10 of the 12 steady stretches still over 15 c off the scale
                     // were in notes counted "in tune" - with the reference's measured centre, which takes in its slides).
-                    // Only up to 35 c: further away the degree found may be the wrong one.
+                    // Only up to scaleCapCents (35 in v14, 45 now): further away the degree found may be the wrong one.
                     if (s.onScale && s.scaleToleranceCents > 0.0 && m.note.end - m.note.start >= 0.2)
                     {
                         const double d = m.refDegreeCents - m.userCents;
-                        if (std::abs (d) > s.scaleToleranceCents && std::abs (d) <= 35.0) m.targetCents = m.userCents + s.amount * d;
+                        if (std::abs (d) > s.scaleToleranceCents && std::abs (d) <= s.scaleCapCents) m.targetCents = m.userCents + s.amount * d;
                     }
                     break;
                 case MatchDecision::noReference:

@@ -58,12 +58,14 @@ namespace maxdsp::vocal
         bool onScale = true;            // a tuned note goes onto the song's degree nearest the reference's note (the
                                         // reference's own small deviations and the alignment's smear left out: no falsh);
                                         // off = exactly the reference's note centre
-        double scaleToleranceCents = 12.0;  // a held note that matches the reference but sits further than this from the
+        double scaleToleranceCents = 6.0;   // a held note that matches the reference but sits further than this from the
                                         // song's degree is put on the degree (0 = left as sung, as in v13); listeners let
                                         // about 10 c pass (docs/match_reference_study.md)
+        double scaleCapCents = 45.0;     // ... up to this far (v14 part 6: 35 left notes both voices sing 36-45 c off the scale as
+                                        // they were - the user heard falsh left, 2026-11-23 04:18)
         bool tuneByKey = true;          // a note where the reference is silent is cleaned by the song's key (off: left as sung)
         bool partOrnaments = true;      // an ornament covering part of a note is taken over where the singer sings it too
-        double driftCapCents = 10.0;    // the slow wander left inside a note after Steady is held to about this (0 = off)
+        double driftCapCents = 5.0;     // the slow wander left inside a note after Steady is held to about this (0 = off)
         bool toReferenceKey = false;    // the vocal sings in another key than the reference (MatchAnalysis::keyShiftCents):
                                         // off = it keeps its own key (the beat it was sung to) and follows the reference
                                         // moved by that much; on = the whole vocal is moved into the reference's key
