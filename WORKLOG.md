@@ -2372,3 +2372,6 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   Fixed in the app: a new Max Verb on a bus - state "mix" 100 % but the played parameter stayed 25 % (MaxVerb.h).
   Catch2 26 cases / 253 assertions; yardstick 43 pass, 8 on purpose. Main.cpp syntax-checked; the app built and run
   on the server (-j1). T9 not synced (no Mac link).
+- 2026-11-22 17:12 user: "Auto melodyne ni mukammallashtiramizmi?" (= Match to Reference, his name for it since
+  2026-11-09). Answered: yes; where v13 stands by its own numbers (docs/match_reference.md) and what to attack first;
+  asked what he hears as the worst now, and whether it goes before the engine work. TODO 355.

@@ -905,3 +905,7 @@
       played now; MIDI / instruments / racks / side-chains listed as not yet); a new Max Verb on a bus starts all wet
 - [ ] 354 Max Engine next: instruments + MIDI, rack instances, side-chain inputs; the device callback + Settings >
       Engine switch; T9 sync of 0.1.75 when the Mac is linked
+- [ ] 355 (user 2026-11-22 17:12): perfect "auto Melodyne" (Match to Reference, v13) - waiting: what he hears as the
+      worst (falsh left / crackles / melismas / unnatural) and the order against the engine work; candidates by the
+      numbers: melismas on the second pair (median 27 c, 90 % 257 c), held notes over 20 c (28.8 %), new impulses
+      1.5 / min, 244's audio + numbers never delivered
