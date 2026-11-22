@@ -2505,3 +2505,11 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   9.5k voiced frames in the tracker against 16k for the raw (cause not looked at). Delivered to chat (SendUserFile) the
   two renders; writing into his folder: SendUserFile uuid + device_commit_files to Desktop/vocals/natija/.
   Not measured: listening. Open: ours 4.5 impulses/min on this song (where?), why his file has fewer voiced frames.
+- 2026-11-23 04:09 user: "50/50? so as not to take the original reference 1:1; the Melo-derived variant is natural even
+  if small". Done: his hand-cleaned file through our pass with every strength halved (VM_AMOUNT=0.5 VM_NOLA=0.5
+  VM_EXPR=0.35 VM_STEADY=0.2; new research switches VM_AMOUNT/VM_EXPR/VM_OWNWAY in vocalmatch_gen). Measured: steady
+  stretches over 15 c 1.2 % (his 3.0, full hybrid 0.4), within 25 c of his own file 71.0 % (full hybrid 62.8), over 100 c
+  from it 5.5 %, new impulses 6 in 318 s (1.1/min; full hybrid 10); against the reference nearly unchanged (36.0 % vs
+  35.6 % his). Amount 0.5 alone: 14 impulses, 66.3 %. Reading: on his file our pass mostly keeps his notes (own way) so the
+  amount hardly moves them towards the reference; the real reference-following version is the raw-based render (1).
+  File QIZIM_3_yarmi_melo_dan.wav in chat and Desktop/vocals/natija/. Not listened to.
