@@ -2493,3 +2493,15 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   0.06 s. A 60 s piece (100-160 s) of raw vs KITS through vocalmatch_gen real: key G minor (= Bb major relative), 66
   notes, align cost 0.251, 29 ornament stretches. Roles are taken from the names (not told by him): minus = instrumental,
   reference = KITS vocal, input = TOZALANMAGAN, Melodyne result = TOZALANGAN MELO - to confirm with him.
+- 2026-11-23 03:54-04:05 user: roles confirmed (minus = Instrumental, reference = KITS vocal, input = TOZALANMAGAN,
+  TOZALANGAN MELO = HIS OWN hand cleaning in Melodyne); "sleep if no permission needed" - none needed. Full-song
+  measurements (vocalmatch_gen real, v14, 44.1 kHz float; scratchpad qizim/): key G minor, tuning +1.7 c.
+  Steady stretches over 15 c off the semitone grid (steady.py): raw 61.0 % | ours (raw + KITS) 7.8 % | his hand-cleaned
+  3.0 % | hybrid (his + our pass) 0.4 %. Inside -10..+15 c: 37.2 | 86.8 | 91.8 | 95.6 %. New impulses (impulses.py):
+  ours 21 in 282 s (4.5/min: more than the earlier songs' 1.9-3/min), hybrid 10 in 318 s (1.9/min).
+  Pitch against the KITS reference (frame by frame, both voiced, within 25 c): raw 29.7 % | ours 69.7 % | his 35.6 %
+  | hybrid 37.9 %. So his hand cleaning went to the scale, not to the reference's tune (31 % of his frames are over
+  100 c from it), and our pass on top of his moved little (hybrid vs his: 62.8 % within 25 c). Caveat: his file has
+  9.5k voiced frames in the tracker against 16k for the raw (cause not looked at). Delivered to chat (SendUserFile) the
+  two renders; writing into his folder: SendUserFile uuid + device_commit_files to Desktop/vocals/natija/.
+  Not measured: listening. Open: ours 4.5 impulses/min on this song (where?), why his file has fewer voiced frames.
