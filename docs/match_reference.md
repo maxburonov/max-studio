@@ -442,8 +442,7 @@ moved / still). Checked with three planted clicks (3 of 3 found, none without th
 so the numbers of the earlier versions (2.1 / 1.5 per minute, another script, 16-bit files) do not compare with these.
 
 **What v13 had** (engine alone on v13's own edit, both songs, 484 s): 18 new impulses, 11 of them at a voicing edge,
-1 on a tracker slip, 3 where the shift changes fast, 2 moved, 1 other. The strong ones (over 15 x) were all edges but
-one.
+1 on a tracker slip, 3 where the shift changes fast, 2 moved, 1 other. The strong ones (over 15 x, six of them) were all at edges.
 
 **Why.** The tracker's voicing ends a few hops before or after the voice's own harmonics do. The harmonic change
 ended there within one hop (5 ms), and the residual moved by PSOLA met the untouched input with no fade at all.
