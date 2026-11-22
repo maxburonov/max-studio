@@ -22,6 +22,33 @@ namespace
         (void) name; return nullptr;
 #endif
     }
+
+    // the pitch a stretch of a note is heard at (v14 part 2, after the published finding that a note's heard pitch is
+    // set by its steady part, not by its average or median - docs/match_reference_study.md): the slow curve (the mean
+    // over +-80 ms, one vibrato period) weighted by how steady it is - half weight where it moves 100 c a second.
+    // NaN for stretches under 160 ms (the caller keeps its median).
+    double steadyCentre (const std::vector<double>& cents, double hopSeconds)
+    {
+        const int L = (int) cents.size();
+        const int h = std::max (1, (int) std::lround (0.08 / hopSeconds));
+        if (L < 2 * h) return std::nan ("");
+        std::vector<double> slow ((size_t) L);
+        for (int i = 0; i < L; ++i)
+        {
+            double sum = 0; int c = 0;
+            for (int j = std::max (0, i - h); j <= std::min (L - 1, i + h); ++j) { sum += cents[(size_t) j]; ++c; }
+            slow[(size_t) i] = sum / c;
+        }
+        double sw = 0, sc = 0;
+        for (int i = 0; i < L; ++i)
+        {
+            const int i0 = std::max (0, i - 1), i1 = std::min (L - 1, i + 1);
+            const double slope = (slow[(size_t) i1] - slow[(size_t) i0]) / ((i1 - i0) * hopSeconds) / 100.0;
+            const double w = 1.0 / (1.0 + slope * slope);
+            sw += w; sc += w * slow[(size_t) i];
+        }
+        return sc / sw;
+    }
 }
 
 namespace maxdsp::vocal
@@ -996,6 +1023,13 @@ namespace maxdsp::vocal
                     if (a.user.frames[(size_t) k].voiced) mid.push_back (a.user.frames[(size_t) k].cents);
                 if (mid.size() >= 4) m.userCents = median (mid);
             }
+            static const bool weighted = researchEnv ("VM_WCENTRE") != nullptr;      // (research switch, v14 part 2)
+            if (weighted)
+            {
+                std::vector<double> all;
+                for (int k = n.firstFrame; k <= n.lastFrame; ++k) if (a.user.frames[(size_t) k].voiced) all.push_back (a.user.frames[(size_t) k].cents);
+                if (const double c = steadyCentre (all, a.user.hopSeconds); ! std::isnan (c)) m.userCents = c;
+            }
             const int len = n.lastFrame - n.firstFrame + 1;
             const int k0 = n.firstFrame + len / 5, k1 = n.lastFrame - len / 5;     // the middle: leave the way in / out
             std::vector<double> rc;
@@ -1010,6 +1044,8 @@ namespace maxdsp::vocal
             }
             m.refVoiced = total > 0 ? (double) rc.size() / total : 0.0;
             m.refCents = rc.empty() ? m.userCents : median (rc);
+            if (weighted && ! rc.empty())
+                if (const double c = steadyCentre (rc, a.user.hopSeconds); ! std::isnan (c)) m.refCents = c;
             // the pitch the reference holds longest there (the peak of its pitch over the note, 5 c bins smoothed to
             // 20 c, the mean within 25 c of it): a median falls between two notes when the lined-up time takes in a
             // slide or a bend (the user's second song: a held note's median 40 c between two degrees)
@@ -1083,6 +1119,15 @@ namespace maxdsp::vocal
                     // already with the reference: stays as sung (snapping these moved notes that match the reference by
                     // 10-69 c when the reference itself is off its scale: independent test, 2026-11-10)
                     m.targetCents = m.userCents;
+                    // ... unless it is a held note that sits off the song's scale by more than a listener lets pass
+                    // (v14 part 2: on the user's first song 10 of the 12 steady stretches still over 15 c off the scale
+                    // were in notes counted "in tune" - with the reference's measured centre, which takes in its slides).
+                    // Only up to 35 c: further away the degree found may be the wrong one.
+                    if (s.onScale && s.scaleToleranceCents > 0.0 && m.note.end - m.note.start >= 0.2)
+                    {
+                        const double d = m.refDegreeCents - m.userCents;
+                        if (std::abs (d) > s.scaleToleranceCents && std::abs (d) <= 35.0) m.targetCents = m.userCents + s.amount * d;
+                    }
                     break;
                 default: m.targetCents = m.userCents; break;
             }
@@ -1204,6 +1249,15 @@ namespace maxdsp::vocal
                     }
                     const double fade = std::min ({ 1.0, (k - (k0 + in)) / (double) ramp, ((k1 - out) - k) / (double) ramp });
                     raw[(size_t) k] -= s.steady * fade * std::clamp (drift - refDrift, -150.0, 150.0);
+                    // what is left of the wander is held to about +-driftCap (v14 part 2: on the user's second song the
+                    // steady stretches still over 15 c off the scale were mostly inside tuned notes whose centre was on its
+                    // target - a long note sagging 20-30 c for part of its length). Small wander keeps its share: the
+                    // curve is soft (tanh), 5 c stays 4.6 c, 10 c becomes 7.6 c, 30 c becomes 10 c.
+                    if (s.driftCapCents > 0.0)
+                    {
+                        const double left = (1.0 - s.steady) * std::clamp (drift - refDrift, -150.0, 150.0);
+                        raw[(size_t) k] -= fade * (left - s.driftCapCents * std::tanh (left / s.driftCapCents));
+                    }
                 }
             }
         // 35 ms ramps where the shift changes (inside a note the shift is constant: the vibrato stays)

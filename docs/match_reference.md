@@ -523,6 +523,51 @@ still flattened to under half: the harmonics are measured over a three-period wi
 pulses. Next: a shorter or pulse-synchronous window there (the pulse instants of the study's second round), then part
 2 (the weighted note centre).
 
+## Version 14, part 2 (2026-11-22 18:28, "go on"): the falsh that was left
+
+**The measure** (`maxdsp/tools/vocalmatch/steady.py`): every 200 ms stretch of the render's own pitch that is voiced
+throughout and steady (standard deviation under 15 c), against the nearest semitone of the song's tuning - the same
+idea as v13's "off the scale", now a script in the repository. (`vocalmatch_gen real` writes the render's pitch as
+after.csv.) On the server the reference's pitch is our tracker's (no RMVPE weights here), so these v13 numbers are
+close to but not the same as the earlier ones.
+
+**Tried first, not taken: a steadiness-weighted note centre** (the study's suggestion; `steadyCentre`, research switch
+`VM_WCENTRE`). It differs from the centre used now by more than 10 c on 41 % / 48 % of the held notes of the two
+vocals - but the result is the same within the noise (stretches over 15 c: 10.7 -> 8.1 % and 11.5 -> 12.1 %; over
+10 c: 23.2 -> 26.1 % and 26.4 -> 30.8 %). The centre is not what leaves the falsh.
+
+**Where it is** (the stretches still over 15 c in v13's render, each looked up in its note):
+- Song 1: 10 of 12 in notes counted "in tune" (within 8 c of the reference's centre, so left as sung), which sit
+  14-20 c off the scale: the reference's centre over the lined-up time takes in its slides.
+- Song 2: 12 of 20 in tuned notes whose centre is on its target (median 2 c) while the stretch is 16-29 c off: long
+  notes sagging for part of their length. Steady 0.4 (the user's choice for naturalness) leaves 60 % of that.
+
+**Changes.**
+- `MatchSettings::scaleToleranceCents` (12): a held note (200 ms and more) that matches the reference but is more
+  than 12 c from the song's degree goes onto the degree - up to 35 c only (further off, the degree found may be the
+  wrong one). With "Onto the song's scale" on. Moved by it: 10 of 56 "in tune" notes (median 18 c) and 8 of 28
+  (median 22 c).
+- `MatchSettings::driftCapCents` (10): the slow wander left after Steady is held to about +-10 c by a soft curve
+  (5 c stays 4.6 c, 10 c becomes 7.6 c, 30 c becomes 10 c). Small wander keeps the share the user chose.
+
+**Measured** (v13's decisions -> now; engine as in part 1b):
+
+| Steady stretches | song 1 | song 2 |
+|---|---|---|
+| The vocal before | median 13.5 c, over 15 c 45.3 % | median 18.6 c, over 15 c 59.4 % |
+| Off the scale, median | 4.6 -> 4.1 c | 5.8 -> 5.0 c |
+| Over 10 c | 23.2 -> 21.7 % | 26.4 -> 22.2 % |
+| Over 15 c | 10.7 -> 7.0 % | 11.5 -> 7.8 % |
+| Over 25 c | 0.9 -> 0.9 % | 1.7 -> 0.6 % |
+| Inside the listeners' window (-10 .. +15 c) | 84.8 -> 87.0 % | 78.7 -> 82.2 % |
+| Ornaments vs the reference's shape, median / 90 % | 3.5 / 41.9 -> 3.5 / 45.6 c | 18.3 / 194.9 -> 19.2 / 195.4 c |
+| New impulses (float render of the new edit) | 5 (all under 11 x) | 7 (two over 15 x: 16.7, 18.5) |
+
+All 19 vocal cases pass. What the measure cannot say: whether the capped wander still sounds natural - the user's
+ears (Steady 0.8 was heard as less natural on 2026-11-10; the cap acts only on wander over about 13 c).
+
+**Left for part 3.** Song 2's melismas (median 19 c, 90 % 195 c) and the 32 ornaments left alone as "another line".
+
 ## Max Rebuild (research, 2026-11-10)
 
 The user: "remake the badly sung places with the models - the letters and the timbre are there". A badly sung frame

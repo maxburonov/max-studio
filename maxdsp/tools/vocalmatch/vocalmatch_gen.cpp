@@ -544,6 +544,7 @@ int main (int argc, char** argv)
         if (const char* x = std::getenv ("VM_EDGE_HOPS")) hp.edgeHops = std::atoi (x);
         if (std::getenv ("VM_NO_EDGE_FADE")) hp.fadeEdges = false;
         if (std::getenv ("VM_NO_TRACT")) hp.tractPhase = false;
+        if (const char* x = std::getenv ("VM_PERIODS")) hp.periods = std::atof (x);
         if (std::getenv ("VM_SPLIT")) hp.splitSteps = true;
         if (std::getenv ("VM_NO_RESID_SHIFT")) hp.shiftResidual = false;
         HarmonicShifter h (hp);
@@ -594,6 +595,8 @@ int main (int argc, char** argv)
         if (const char* x = std::getenv ("VM_ENGINE")) s.engine = std::atoi (x);
         if (std::getenv ("VM_REFKEY")) s.toReferenceKey = true;
         if (std::getenv ("VM_NOSCALE")) s.onScale = false;
+        if (const char* x = std::getenv ("VM_SCALETOL")) s.scaleToleranceCents = std::atof (x);
+        if (const char* x = std::getenv ("VM_DRIFTCAP")) s.driftCapCents = std::atof (x);
         // Max Rebuild research: a timbre track from maxdsp/tools/vocalmatch/neural/rebuild.py (int32 frames, int32 grid
         // points, float32 grid Hz, then records: int32 frame, float32 mix, float32 dB x grid points)
         static TimbreTrack timbre;
@@ -705,6 +708,11 @@ int main (int argc, char** argv)
             const auto mono = renderMatch (v, a, s);
             HarmonicNet h; h.loadBuiltIn();
             const auto rt2 = neuralTrack (mono, PYin().analyse (mono), h, NeuralMode::hybrid, h.voicingAssist, {});
+            {
+                std::ofstream af (dir + "/after.csv");      // the render's own pitch, per frame
+                af << "t,cents\n";
+                for (size_t k = 0; k < rt2.frames.size(); ++k) af << k * rt2.hopSeconds << "," << (rt2.frames[k].voiced ? rt2.frames[k].cents : 0.0) << "\n";
+            }
             std::vector<double> eb, ea;
             for (auto& sp : a.ornamentSpans)
                 for (int k = sp.first; k <= sp.second; ++k)

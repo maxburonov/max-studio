@@ -924,3 +924,7 @@
       residual's move fades at voicing edges, moved harmonics take the tract's phase - new impulses 6 -> 3 and
       12 -> 7 (strong 1 -> 0, 5 -> 1), pulse sharpness at big shifts -2.0 -> -1.3 dB; audio sent. Next: irregular
       pulses still flattened (window of three periods) -> pulse-synchronous analysis; then part 2 (weighted centre).
+- [ ] 359 (user 2026-11-22 18:28 "go on") v14 part 2, 0.1.78: falsh left - held "in tune" notes off the scale go onto
+      the degree (scaleToleranceCents 12), wander inside a note capped (driftCapCents 10); steady stretches over 15 c
+      10.7 -> 7.0 % and 11.5 -> 7.8 %; weighted note centre tried, no gain (research switch). Audio sent; to hear.
+      Next: part 3 melismas (song 2), residual moved in step with the harmonics (irregular pulses), T9 sync when linked.

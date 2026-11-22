@@ -2403,3 +2403,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   their new place (Quatieri & McAulay 1992). Measured on both songs (docs/match_reference.md "part 1b"): impulses
   6 -> 3 and 12 -> 7, strong 1 -> 0 and 5 -> 1; crest at shifts over 80 c -1.57 -> -1.21 and -2.01 -> -1.32 dB; band
   levels unchanged. 19 cases pass. 0.1.77, syntax-checked. New renders sent. T9 not synced (no Mac link).
+- 2026-11-22 18:28 user: "go on". Window of the harmonic analysis: 2 and 2.5 periods tried - crest +0.3 dB but new
+  impulses 7 -> 12 / 9 on song 2: three periods stay. Part 2 (falsh): steady.py (the measure in the repository);
+  the weighted note centre tried on both songs - no gain, research switch only; the left-over traced to "in tune"
+  notes off the scale (song 1) and sagging inside tuned notes (song 2) -> scaleToleranceCents and driftCapCents.
+  Measured: steady stretches over 15 c 10.7 -> 7.0 % and 11.5 -> 7.8 %. 19 cases pass. 0.1.78, syntax-checked.
+  Renders sent. T9 not synced (no Mac link). docs/match_reference.md "Version 14, part 2".
