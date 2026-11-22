@@ -633,3 +633,36 @@ TEST_CASE ("match: where the reference is silent the note is cleaned by the song
         CHECK (std::abs (a.tuningCents) < 15.0);       // (a third of the notes are 30 c sharp: the tuning leans a little)
     }
 }
+
+TEST_CASE ("match: with no reference the backing track's tuning is the grid - a vocal 25 c sharp all through is brought down (v14)")
+{
+    auto d = duo ([] (int) { return 25.0; });
+    Signal none = d.ref;
+    std::fill (none.samples.begin(), none.samples.end(), 0.0f);
+    auto offGrid = [] (MatchAnalysis& a)
+    {
+        MatchSettings s;
+        decideMatch (a, s);
+        double sum = 0; int n = 0;
+        for (auto& m : a.notes) if (m.note.end - m.note.start >= 0.15) { sum += std::remainder (m.targetCents, 100.0); ++n; }      // against A = 440
+        REQUIRE (n >= 10);
+        return sum / n;
+    };
+    // by itself the vocal is its own measure: it stays where it is, 25 c sharp
+    auto alone = analyseMatch (d.vocal, none);
+    CHECK (alone.keyFromVocal);
+    CHECK (offGrid (alone) == Catch::Approx (25.0).margin (6.0));
+    // told the track's tuning (A = 440) and key: the notes go onto the track's pitch
+    MatchExtras ex;
+    ex.song.valid = true; ex.song.root = 0; ex.song.minor = false; ex.song.tuningCents = 0.0; ex.song.confidence = 0.4;
+    auto withSong = analyseMatch (d.vocal, none, {}, ex);
+    CHECK (withSong.keyFromSong);
+    CHECK (withSong.keyName() == "C major");
+    CHECK (std::abs (withSong.tuningCents) < 1e-9);
+    CHECK (offGrid (withSong) == Catch::Approx (0.0).margin (4.0));
+    // a finder that is not sure gives its tuning only: the key stays the vocal's own
+    ex.song.root = 7; ex.song.confidence = 0.05;
+    auto unsure = analyseMatch (d.vocal, none, {}, ex);
+    CHECK_FALSE (unsure.keyFromSong);
+    CHECK (unsure.keyName() == "C major");
+}

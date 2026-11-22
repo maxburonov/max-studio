@@ -71,7 +71,7 @@ namespace maxdsp::key
         reset();
     }
 
-    void Finder::reset() { fill = 0; hist.fill (0.0); frames = 0.0; std::fill (ring.begin(), ring.end(), 0.0f); }
+    void Finder::reset() { fill = 0; hist.fill (0.0); heard = 0.0; std::fill (ring.begin(), ring.end(), 0.0f); }
 
     void Finder::push (const float* mono, size_t n)
     {
@@ -146,13 +146,19 @@ namespace maxdsp::key
             if (moved > 0.0) add (to, moved * peaks[i].w);
             add (peaks[i].cents, (1.0 - moved) * peaks[i].w);
         }
-        frames += 1.0;
+        heard += 0.5 * (double) N / sr;
+    }
+
+    void Finder::add (const Finder& o)
+    {
+        for (size_t i = 0; i < hist.size(); ++i) hist[i] += o.hist[i];
+        heard += o.heard;
     }
 
     Result Finder::result() const
     {
         Result r;
-        r.seconds = frames * 0.5 * (double) N / sr;
+        r.seconds = heard;
         double total = 0; for (double h : hist) total += h;
         if (total <= 0) return r;
         // the tuning: where the peaks sit against the semitone grid (a circular mean over the 100 c), twice - the

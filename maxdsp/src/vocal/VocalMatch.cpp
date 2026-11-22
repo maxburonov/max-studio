@@ -1004,6 +1004,29 @@ namespace maxdsp::vocal
             // without a learned scale the key's notes stay on the tuning the key was found on (a reference with few
             // held notes near +-50 c could flip the tuning by a semitone - found by the independent test)
             if (! a.scaleLearned) a.tuningCents = keyTuning;
+            // no reference, and the backing track's key is known (Max Guide): the track's tuning is the grid - the
+            // degrees learned on the vocal that sit within 25 c of it move onto it (one further off is a degree
+            // between the semitones and stays); the track's key replaces the vocal's own when the finder is sure
+            a.keyFromSong = false;
+            if (a.keyFromVocal && extras.song.valid)
+            {
+                const double grid = std::remainder (extras.song.tuningCents, 100.0);
+                for (double& d : a.degrees)
+                {
+                    const double off = std::remainder (d - grid, 100.0);
+                    if (std::abs (off) <= 25.0) d = std::fmod (d - off + 1200.0, 1200.0);
+                }
+                a.tuningCents = grid;
+                if (extras.song.confidence >= 0.15)
+                {
+                    a.keyRoot = ((extras.song.root % 12) + 12) % 12; a.keyMinor = extras.song.minor; a.keyFromSong = true;
+                    if (! a.scaleLearned)
+                    {
+                        a.scale.fill (false);
+                        for (int s : (a.keyMinor ? minSteps : majSteps)) a.scale[(size_t) ((a.keyRoot + s) % 12)] = true;
+                    }
+                }
+            }
             // all of it in the vocal's key: the reference's degrees and tuning moved by the key shift (the key's pitch
             // classes stay the reference's; they are read through the moved tuning)
             if (a.keyShiftCents != 0.0)

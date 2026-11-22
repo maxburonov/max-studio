@@ -113,6 +113,7 @@ namespace maxdsp::vocal
         std::array<bool, 12> scale {};        // pitch classes of the key: the ones the reference really sings (learned), else the key's
         std::vector<double> degrees;          // the song's degrees learned from the reference (cents within the octave, C = 0)
         bool scaleLearned = false;            // scale taken from the reference's notes (enough sung notes), not from the key profile
+        bool keyFromSong = false;             // ... and the key's name is the backing track's (MatchExtras::song)
         bool keyFromVocal = false;            // the reference has under 5 s of voice: the key and scale are the vocal's own
         double alignCost = 0.0;               // mean DTW cost per step (lower = the two takes resemble each other)
         // where the reference's sample 0 sits in the vocal's time (seconds; e.g. -3 when the reference was read from
@@ -151,6 +152,11 @@ namespace maxdsp::vocal
         // every sung bit (the independent test found 0.8 s of short sung stretches left in the old key)
         const std::vector<double>* vocalFillHz = nullptr;
         double neuralHopSeconds = 0.01;
+        // the song's key and tuning read from its backing track (Max Guide, maxdsp/KeyFinder.h). Used when there is no
+        // reference to read them from (MatchAnalysis::keyFromVocal): the tuning always - a vocal is cleaned onto the
+        // track's pitch, not onto its own average - and the key when the finder is sure enough (confidence 0.15)
+        struct Song { bool valid = false; int root = 0; bool minor = false; double tuningCents = 0.0; double confidence = 0.0; };
+        Song song;
     };
     // our track with the neural pitch put in (see MatchExtras); a sure octave disagreement keeps ours
     F0Track withNeuralPitch (const F0Track& ours, const std::vector<double>& hz, double hopSeconds, int* changedFrames = nullptr);

@@ -47,6 +47,8 @@ namespace maxdsp::key
         void reset();
         void push (const float* mono, size_t numSamples);       // any block size; not real-time safe on the first call only (it allocates in the constructor)
         Result result() const;
+        // what another finder heard is added (clips of one track read one by one, at whatever rate each file has)
+        void add (const Finder& other);
         double sampleRate() const { return sr; }
 
     private:
@@ -57,7 +59,7 @@ namespace maxdsp::key
         std::vector<std::complex<float>> buf;
         std::vector<float> mag;
         std::array<double, 1200> hist {};
-        double frames = 0.0;
+        double heard = 0.0;                 // seconds of sound in the histogram
     };
 
     Result find (const float* mono, size_t numSamples, double sampleRate);
