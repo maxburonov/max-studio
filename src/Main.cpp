@@ -741,6 +741,31 @@ public:
                     const auto r = MaxEngineCheck::run (e);
                     std::cout << "ENGINECHECK\n" << r.text() << "\nENGINECHECK END" << std::endl;
                 }
+                if (shot.contains ("guide"))
+                {
+                    // (test) Max Guide on a track with the file MAXSTUDIO_GRID_FILE: the finding to stdout, its window open
+                    static bool ran = false; if (ran) return; ran = true;
+                    auto& e = project.getEdit();
+                    File f (SystemStats::getEnvironmentVariable ("MAXSTUDIO_GRID_FILE", {}));
+                    if (f.existsAsFile())
+                        if (auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr))
+                        {
+                            t->insertWaveClip ("minus", f, { { te::TimePosition::fromSeconds (0.0), te::TimeDuration::fromSeconds (19.0) }, te::TimeDuration::fromSeconds (0.0) }, false);
+                            if (auto pl = e.getPluginCache().createNewPlugin (MaxGuidePlugin::xmlTypeName, {}))
+                            {
+                                t->pluginList.insertPlugin (pl, 0, nullptr);
+                                if (auto* g = dynamic_cast<MaxGuidePlugin*> (pl.get()))
+                                {
+                                    g->analyseTrackNow();
+                                    const auto r = g->found();
+                                    std::cout << "GUIDE key " << (r.keyValid ? "valid " : "none ") << (r.keyValid ? maxdsp::key::keyName (r.root, r.minor) : std::string()) << " conf " << r.confidence
+                                              << " tune " << r.tuningCents << " | tempo " << (r.tempoValid ? "valid " : "none ") << r.bpm << " steady " << r.steady
+                                              << " | project bpm " << g->projectBpm() << std::endl;
+                                }
+                                Timer::callAfterDelay (600, [pl] { pl->showWindowExplicitly(); });
+                            }
+                        }
+                }
                 if (shot.contains ("gridaudio"))
                 {
                     // (test) Grid to Audio's window on a recording (MAXSTUDIO_GRID_FILE); "gridaudiozoom": zoomed in, a line moved by hand

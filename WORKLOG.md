@@ -2476,3 +2476,12 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   none of the 93 new files existed; wrote all 111 (tar in `_sync/sync_0.1.83.tar`, unpacked in `_sync/x0183`, existing
   files overwritten with cp because deletes are off), every file cmp-checked, T9 CMakeLists = 0.1.83. Nothing deleted.
   The server build of 0.1.83 (Max Guide) is still running.
+- 2026-11-23 03:42 user: "the project is not open, check" - checked: Max Studio on the Mac is not running (no windows),
+  so nothing is open; the project "MUZEYCHA MELO" opened earlier was not changed (the Save As copy was blocked in the
+  background mode, cancelled). Melodyne chain on the Mac waits for: which project/tracks are song 2, a copy saved by
+  the user (or full control approved by him).
+- Max Guide checked on the server (0.1.83 + test hook MAXSTUDIO_SHOT="guide" with MAXSTUDIO_GRID_FILE): synthetic
+  minus C-Am-F-G, 100 BPM, 19 s -> key C major (confidence 0.06, "likely"; next nearest A minor - the relative, as
+  expected for this progression), tuning +0.6 c, tempo 100.025 BPM steady, project tempo 140 shown as "in force".
+  Window (design check: scratchpad guide1.png) follows design/max_guide_plugin.png; not yet in the window: the beat
+  tick strip and the "Beat to its timing" switch. Not measured: real backing tracks. Hook is test-only (no version bump).
