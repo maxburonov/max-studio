@@ -932,3 +932,8 @@
       the singer is on (song 2: 10 notes, 6.7 s, no longer moved a semitone away); the shift twice as fast inside
       ornaments (over 50 c 23.9 -> 20.9 %); melisma.py. Audio sent; to hear. Next: a Catch2 test for the plateau
       rule; ornaments covering part of a note (step anchors); speed limit 60 after listening; T9 sync when linked.
+- [ ] 361 (user 2026-11-22 19:15 "good, go on") v14 part 4, 0.1.80: Catch2 test for the plateau rule; an ornament on
+      part of a note taken over where the singer sings the turn (partOrnaments) - song 2 ornaments over 50 c
+      20.9 -> 16.1 %, median 7.8 -> 5.8 c; impulses 4 -> 3 and 8 -> 6. Audio sent; to hear. Next: the user's ears on
+      v14 (speed limit 60? drift cap natural?), the impulse at 52.3 s of song 2, residual in step with the harmonics,
+      an independent check of v14 by a separate agent before it is called done, T9 sync when the Mac is linked.

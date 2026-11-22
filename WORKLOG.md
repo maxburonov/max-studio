@@ -2415,3 +2415,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   narrowed to "clearly better than the median"). Speed limit in ornaments 15 -> 30 c per 5 ms (no new impulses).
   Measured: song 2 ornaments 10.3 -> 7.8 c median, over 50 c 23.9 -> 20.9 %; 10 notes (6.7 s) back on their note.
   19 cases pass. 0.1.79, syntax-checked. Renders sent. T9 not synced. docs/match_reference.md "Version 14, part 3".
+- 2026-11-22 19:15 user: "good, go on". Part 4: unit test for the plateau rule (fails without the rule, checked);
+  ornament pieces in partly covered notes sorted by whether the singer sings the turn; those taken over
+  (partOrnaments). Measured: song 2 ornaments 7.8 -> 5.8 c median, over 50 c 20.9 -> 16.1 %; song 1 6.5 -> 5.0 %;
+  impulses 4 -> 3 and 8 -> 6. 20 cases pass. A removal of old scratch renders was refused by the safety check - not
+  worked around, new folders used. 0.1.80, syntax-checked. Renders sent. T9 not synced.

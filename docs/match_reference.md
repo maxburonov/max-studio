@@ -614,6 +614,47 @@ All 19 vocal cases pass.
 - 606 frames in notes kept on purpose, 32 ornaments left alone as another line: by design; "Your own way" decides.
 - No unit test yet for the plateau rule (the two songs are its evidence so far).
 
+## Version 14, part 4 (2026-11-22 19:15, "good, go on"): ornaments on part of a note
+
+**Unit test for part 3's rule** ("match: one sung note over two of the reference's takes the one the singer is on"):
+the reference sings E for 0.6 s then F for 0.3 s, the singer one long F 20 c flat over both - target 6500 with the
+rule, 6400 without it (`VM_NO_PLATEAU`), so the test fails without the rule. 20 cases now.
+
+**The ornament pieces inside notes they only partly cover** (left to the note's tuning since v10), sorted by what the
+singer does there: song 2 has 63 pieces (11.6 s) - in 31 (5.7 s) the singer's own curve moves 60 c or more and the
+way the reference's does (slopes correlate over 0.3), 45 c from the reference's shape; in 6 (1.2 s) the singer holds
+flat while the reference moves 100 c or more; 26 other. Song 1: 53 pieces (6.0 s), 41 sung along, none held flat.
+
+**Change** (`MatchSettings::partOrnaments`, on): a piece of 60 ms or more where the singer sings the turn too (the two
+conditions above, on the 12 ms curves) takes the reference's shape like any ornament, with 30 ms fades where it meets
+the frames left to the note's tuning. A piece where the singer holds the note stays a held note: a turn that was not
+sung is not forced on it.
+
+**Measured** (part 3 -> part 4):
+
+| | song 1 | song 2 |
+|---|---|---|
+| Ornament frames (without kept notes), median | 3.3 -> 2.7 c | 7.8 -> 5.8 c |
+| Same, 90th percentile | 34 -> 24 c | 118 -> 99 c |
+| Same, over 50 c | 6.5 -> 5.0 % | 20.9 -> 16.1 % |
+| Steady stretches over 15 c off the scale | 6.8 -> 5.9 % | 7.9 -> 7.5 % |
+| New impulses (float) | 4 -> 3 (all under 10 x) | 8 -> 6 (one over 15 x: 52.3 s, 18.5 x) |
+
+**v13 -> v14 so far, both songs** (server runs, the reference's pitch by our tracker; v13 = the first run of this day):
+
+| | song 1 | song 2 |
+|---|---|---|
+| New impulses | 6 -> 3 (over 15 x: 1 -> 0) | 12 -> 6 (over 15 x: 5 -> 1) |
+| Steady stretches over 15 c off the scale | 10.7 -> 5.9 % | 11.5 -> 7.5 % |
+| Inside the listeners' window (-10 .. +15 c) | 84.8 -> 88.1 % | 78.7 -> 82.1 % |
+| Ornament frames over 50 c (without kept notes) | 8.0 -> 5.0 % | 23.9 -> 16.1 % |
+| Held notes moved away from the reference note the singer was on | 1 -> 0 | 10 (6.7 s) -> 0 |
+| Residual crest at shifts over 80 c (pulse sharpness) | -1.57 -> -1.21 dB | -2.01 -> -1.32 dB |
+
+**Left.** Song 2: 371 frames in pieces that do not pass the two conditions, 253 at the speed limit (60 c per 5 ms
+measured, waiting for the user's ears), 609 in notes kept on purpose; the impulse at 52.3 s; irregular pulses still
+flattened (the residual is not moved in step with the harmonics).
+
 ## Max Rebuild (research, 2026-11-10)
 
 The user: "remake the badly sung places with the models - the letters and the timbre are there". A badly sung frame
