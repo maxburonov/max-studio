@@ -2551,3 +2551,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   (tuned / kept as yours / slide kept / melisma followed), a live "AI notes" feed with a blinking cursor in the locked
   controls panel, shimmer + striped progress on the active stage, spinning sparkle and counting timer / notes in the footer.
   Mockup only; the lines in the feed are examples, in the app they come from the real decisions.
+- 2026-11-23 04:56 user: "make it more dramatic - we are doing a big job". Work state of design/match_reference_v2: a
+  neural-network layer with signals flowing across the strip, a banner "AI IS REBUILDING YOUR VOICE" with a glitch glow,
+  a HUD (progress ring with turning rings, frames/s, notes/s, confidence), shock waves from the scanning beam, a rim that
+  cycles cyan / violet / pink, glowing active stage. Strip is taller (200 px, window 822 px). Mockup only; the HUD
+  numbers are for the picture - in the app they would be real counters. No yellow used.
