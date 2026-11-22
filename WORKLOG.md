@@ -2532,3 +2532,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - Melisma robot (04:41): transitions in the render are faster than the singer's (10-90 % rise median 40 ms vs 60 ms, 34.7 %
   under 20 ms vs 21 %); a lower speed limit (VM_SLEW 10/15/20) moves it little (45/45/40 ms) - the cause is not the
   limit alone; open.
+- 2026-11-23 04:50 user: "now we clean the mistakes in Melodyne". Made the review list for the final hand pass:
+  natija/QIZIM_4_tekshirish_royxati.txt (70 places by time: 21 crackles, 16 falsh stretches over 12 c, 33 "robot?" steps -
+  render's step 0-15 ms where the singer's own was 50-220 ms; times from the file start). Finding: the robot sound at
+  melisma steps is the render making the reference's quick steps where the singer glided slowly (e.g. 200 ms -> 10 ms);
+  the planned "Glide" knob would address it in the code. Both the list and the render are in his Desktop/vocals/natija/.
