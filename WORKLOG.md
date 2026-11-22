@@ -2396,3 +2396,10 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   two changed sources syntax-checked. T9 not synced (no Mac link). docs/match_reference.md "Version 14, part 1".
 - 2026-11-22 18:06 user: "send me the cleaned audio". Sent both songs' v14 renders (engine alone on v13's edit, left
   channel, 48 kHz float; pitch only, timing off; the reference's pitch by our tracker - no RMVPE weights on the server).
+- 2026-11-22 18:12 user: "make it stronger" (after hearing the v14 renders). Taken as: go on improving. Found: the
+  three strong impulses left came from the residual's PSOLA at voicing edges (gone when the residual is not moved) ->
+  the moved residual fades into the plain one over three hops at each edge. Found: the render halves the voice's own
+  impulses, in the moved voice, more the bigger the shift -> moved harmonics now take the tract's minimum phase at
+  their new place (Quatieri & McAulay 1992). Measured on both songs (docs/match_reference.md "part 1b"): impulses
+  6 -> 3 and 12 -> 7, strong 1 -> 0 and 5 -> 1; crest at shifts over 80 c -1.57 -> -1.21 and -2.01 -> -1.32 dB; band
+  levels unchanged. 19 cases pass. 0.1.77, syntax-checked. New renders sent. T9 not synced (no Mac link).

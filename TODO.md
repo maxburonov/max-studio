@@ -920,3 +920,7 @@
       1 -> 0 and 5 -> 3; to hear on the Mac. Next: the low voice's note starts (song 2: 39.9 / 52.3 / 219.9 s), why
       the render has half the input's own impulses (artificial?), then part 2 (weighted note centre). T9 sync of
       0.1.75 + 0.1.76 when the Mac is linked.
+- [ ] 358 (user 2026-11-22 18:06 "send me the cleaned audio", 18:12 "make it stronger") v14 part 1b, 0.1.77: the
+      residual's move fades at voicing edges, moved harmonics take the tract's phase - new impulses 6 -> 3 and
+      12 -> 7 (strong 1 -> 0, 5 -> 1), pulse sharpness at big shifts -2.0 -> -1.3 dB; audio sent. Next: irregular
+      pulses still flattened (window of three periods) -> pulse-synchronous analysis; then part 2 (weighted centre).

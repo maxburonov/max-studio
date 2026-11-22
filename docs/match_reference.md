@@ -488,6 +488,41 @@ re-splits harmonics and residual inside the fade): ornaments 25.1 -> 3.5 c and 5
   song 2: 169 -> 67). The engine softens the voice's own sharp moments - a candidate for the "artificial" complaint
   (step 4 of the plan).
 
+## Version 14, part 1b (2026-11-22 18:12, "make it stronger"): the residual at the edges, the pulses' sharpness
+
+**The three strong impulses left on song 2** (39.9 s, 52.3 s, 219.9 s). Rendered without the residual's move none of
+them is there (no impulse at any voicing edge at all), so they came from the PSOLA of the residual: its first and last
+grains of a voiced stretch. Change: over the first and last three voiced hops the moved residual gives way to the
+residual as it is (0 at the edge, full after 15 ms).
+
+**The voice's own sharp moments.** The render had about half the input's impulses (119 -> 62, 169 -> 67). Where:
+almost all in the moved voice (song 1: 47 of 60 lost; song 2: 101 of 112; consonants 3 and 1), and there the pulse's
+peak in the LPC residual is 0.42-0.46 of the input's with the floor around it unchanged. Over all voiced frames
+(20 ms, louder than -40 dBFS) the residual's crest falls with the size of the shift - the pulses are blurred more the
+further the note is moved. One cause found and fixed: a moved harmonic kept the phase of the harmonic *number* it had,
+but it now sits at another place of the vocal tract's response. Change: each moved harmonic also takes the tract's
+phase at the place it comes to, less the place it was measured at - the minimum phase of the frame's envelope (folded
+cepstrum, 2048 points, quefrencies under 0.6 of a period), after Quatieri & McAulay 1992 (our own code).
+
+**Measured** (v13's engine -> now; the same edit, float, left channel):
+
+| | song 1 | song 2 |
+|---|---|---|
+| New impulses | 6 -> 3 | 12 -> 7 |
+| Of them over 15 x | 1 -> 0 | 5 -> 1 (52.3 s: 52 x -> 18.5 x) |
+| Residual crest, render - input, shift 30-80 c (median) | -1.04 -> -0.90 dB | -1.42 -> -1.14 dB |
+| Same, shift over 80 c | -1.57 -> -1.21 dB | -2.01 -> -1.32 dB |
+| Same, shift under 30 c | -0.61 / -0.74 -> -0.60 / -0.73 dB | -0.69 / -0.87 -> -0.68 / -0.86 dB |
+| Band levels in the moved voice, 100 Hz - 14 kHz (six bands) | within 0.04 dB of v13's | within 0.01 dB of v13's |
+
+(With the tract phase the weak count on song 2 went 4 -> 7: three more at 9.2-9.8 x, pulses that are sharper again and
+now cross the 9 x line where the input's own sat just under it.)
+
+**Left.** About 0.6-0.9 dB of crest is lost even at small shifts, and single strong pulses (creak, hard starts) are
+still flattened to under half: the harmonics are measured over a three-period window, which averages neighbouring
+pulses. Next: a shorter or pulse-synchronous window there (the pulse instants of the study's second round), then part
+2 (the weighted note centre).
+
 ## Max Rebuild (research, 2026-11-10)
 
 The user: "remake the badly sung places with the models - the letters and the timbre are there". A badly sung frame

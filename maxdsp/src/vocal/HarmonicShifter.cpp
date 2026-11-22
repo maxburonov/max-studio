@@ -89,6 +89,36 @@ namespace maxdsp::vocal
             return std::sqrt (a * a + (b * b - a * a) * t);
         }
 
+        // the phase a minimum-phase filter with the frame's envelope has, on a grid of `bins` + 1 points up to sr / 2
+        // (the folded cepstrum; quefrencies from 0.6 of a period up are left out, so the ripple between the harmonics
+        // does not count). The vocal tract is close to minimum phase; a harmonic moved along the envelope takes the
+        // phase of the place it comes to (Quatieri & McAulay, "Shape invariant time-scale and pitch modification of
+        // speech", IEEE TSP 40, 1992).
+        constexpr size_t tractBins = 1024;
+        void tractPhase (const Frame& fr, double sr, std::vector<double>& phi)
+        {
+            const size_t B = tractBins, N = 2 * B;
+            static thread_local std::vector<double> la, c;
+            static thread_local std::vector<std::complex<double>> X;
+            la.resize (N); c.resize (N); X.resize (B + 1); phi.assign (B + 1, 0.0);
+            double top = 0; for (double a : fr.amp) top = std::max (top, a);
+            if (top <= 0) return;
+            const pocketfft::shape_t shape { N };
+            const pocketfft::stride_t sd { sizeof (double) }, sc { sizeof (std::complex<double>) };
+            for (size_t b = 0; b <= B; ++b) X[b] = std::log (std::max (envelopeAt (fr, (double) b * 0.5 * sr / (double) B), 1e-5 * top));
+            pocketfft::c2r (shape, sc, sd, 0, pocketfft::BACKWARD, X.data(), c.data(), 1.0 / (double) N);
+            const size_t cut = std::min (B, (size_t) std::max (8.0, 0.6 * sr / fr.f0));
+            for (size_t n = 1; n < N; ++n) c[n] = n < cut ? 2.0 * c[n] : 0.0;
+            pocketfft::r2c (shape, sd, sc, 0, pocketfft::FORWARD, c.data(), X.data(), 1.0);
+            for (size_t b = 0; b <= B; ++b) phi[b] = X[b].imag();
+        }
+        double phaseAt (const std::vector<double>& phi, double sr, double hz)
+        {
+            const double pos = std::clamp (hz / (0.5 * sr) * (double) tractBins, 0.0, (double) tractBins - 1e-9);
+            const size_t i = (size_t) pos;
+            return phi[i] + (phi[i + 1] - phi[i]) * (pos - (double) i);
+        }
+
         double hopValue (const std::vector<double>& v, size_t k) { return v.empty() ? 0.0 : v[std::min (k, v.size() - 1)]; }
 
         struct Model
@@ -208,6 +238,7 @@ namespace maxdsp::vocal
             // moved fundamental has gained over the measured one, carried along the voiced stretch, let go when unmoved)
             double D = 0.0;
             std::vector<char> same (K, 1);
+            std::vector<double> phi;
             for (size_t k = 0; k < K; ++k)
             {
                 if (fr[k].f0 <= 0) { D = 0.0; continue; }
@@ -226,6 +257,9 @@ namespace maxdsp::vocal
                 moved[k].amp.assign ((size_t) H, 0.0); moved[k].phase.assign ((size_t) H, 0.0);
                 const bool rebuilt = e.timbre != nullptr && k < e.timbre->mix.size() && e.timbre->mix[k] > 0.0f;
                 const bool identity = std::abs (sh) < 1e-9 && std::abs (fm) < 1e-9 && D == 0.0 && ! rebuilt;
+                const bool tract = p.tractPhase && ! identity && (std::abs (sh) > 1e-9 || std::abs (fm) > 1e-9);
+                if (tract) tractPhase (fr[k], sr, phi);
+                const double tract1 = tract ? phaseAt (phi, sr, f0n * std::exp2 (-fm / 1200.0)) - phaseAt (phi, sr, fr[k].f0) : 0.0;
                 for (int h = 1; h <= H; ++h)
                 {
                     const double hz = h * f0n;
@@ -245,6 +279,9 @@ namespace maxdsp::vocal
                         const double vr = (1.0 - mx * R) * std::cos (rel) + mx * re, vi = (1.0 - mx * R) * std::sin (rel) + mx * im;
                         if (vr * vr + vi * vi > 1e-12) rel = std::atan2 (vi, vr);
                     }
+                    // the tract's phase at the place the harmonic comes to, less at the place it was measured (and the
+                    // same for the fundamental, which the pulse's position is counted from)
+                    if (tract) rel += phaseAt (phi, sr, hz * std::exp2 (-fm / 1200.0)) - phaseAt (phi, sr, hm * fr[k].f0) - h * tract1;
                     moved[k].phase[(size_t) h - 1] = h * (fr[k].phase[0] + D) + rel;
                 }
                 same[k] = identity ? 1 : 0;
@@ -378,6 +415,26 @@ namespace maxdsp::vocal
             Signal moved = coloured ? psola.renderChannels (x, { resid }, e).front() : psola.render (resid, e);
             Signal out = x;
             const size_t L = out.samples.size();
+            // near a voicing edge the moved residual gives way to the residual as it is (v14: the PSOLA's first and last
+            // grains of a voiced stretch were the three strong impulses left on the user's second song; without the
+            // residual's move none of them is there). Over the first / last `edgeHops` voiced hops, 0 in unvoiced ones.
+            if (p.edgeHops > 0 && ! coloured)
+            {
+                const size_t K = e.sourceHz.size();
+                std::vector<float> v (K, 0.0f);
+                int run = 0;
+                for (size_t k = 0; k < K; ++k) { run = e.sourceHz[k] > 0.0 ? run + 1 : 0; v[k] = (float) std::min (1.0, (double) run / (double) p.edgeHops); }
+                run = 0;
+                for (size_t k = K; k-- > 0;) { run = e.sourceHz[k] > 0.0 ? run + 1 : 0; v[k] = std::min (v[k], (float) std::min (1.0, (double) run / (double) p.edgeHops)); }
+                const double hop = e.hopSeconds * x.sampleRate;
+                for (size_t i = 0; i < L && i < moved.samples.size(); ++i)
+                {
+                    const double pos = (double) i / hop;
+                    const size_t k0 = std::min (K - 1, (size_t) pos), k1 = std::min (K - 1, k0 + 1);
+                    const float g = K == 0 ? 1.0f : v[k0] + (v[k1] - v[k0]) * (float) (pos - (double) k0);
+                    if (g < 1.0f) moved.samples[i] = resid.samples[i] + g * (moved.samples[i] - resid.samples[i]);
+                }
+            }
             std::vector<float> f (L, 0.0f);
             for (size_t i = 0; i < L; ++i) f[i] = h1.samples[i] != 0.0f || resid.samples[i] != x.samples[i] ? 1.0f : 0.0f;
             // the edges of a touched stretch faded over 2 ms (276: a coloured residual met the untouched input with a

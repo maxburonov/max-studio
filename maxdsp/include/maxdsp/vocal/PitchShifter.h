@@ -155,6 +155,7 @@ namespace maxdsp::vocal
             bool shiftResidual = true;       // (the user preferred it: B2 / A2, 2026-11-10)
             // v14, against crackles (each measured on the user's two songs, docs/match_reference.md):
             int edgeHops = 3;               // the change fades out over this many frames past a voicing edge (0 = v13)
+            bool tractPhase = true;         // a moved harmonic takes the tract's (minimum) phase of the place it comes to
             bool fadeEdges = true;          // a touched stretch meets the untouched input through a short fade
             bool splitSteps = false;        // tracker slips inside a voiced stretch not moved (sanitised()): measured
                                             // worse (new edges in the middle of the voice), research switch only

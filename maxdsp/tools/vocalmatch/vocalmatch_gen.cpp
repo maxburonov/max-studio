@@ -543,6 +543,7 @@ int main (int argc, char** argv)
         HarmonicShifter::Params hp;
         if (const char* x = std::getenv ("VM_EDGE_HOPS")) hp.edgeHops = std::atoi (x);
         if (std::getenv ("VM_NO_EDGE_FADE")) hp.fadeEdges = false;
+        if (std::getenv ("VM_NO_TRACT")) hp.tractPhase = false;
         if (std::getenv ("VM_SPLIT")) hp.splitSteps = true;
         if (std::getenv ("VM_NO_RESID_SHIFT")) hp.shiftResidual = false;
         HarmonicShifter h (hp);
