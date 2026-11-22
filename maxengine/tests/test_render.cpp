@@ -342,3 +342,90 @@ TEST_CASE ("engine: a render's pre-roll changes nothing in a project without pro
     o.preRollFrames = 1000; o.blockSize = 300;         // (a pre-roll that is not whole blocks)
     CHECK (render (p, o).ch[0] == plain.ch[0]);
 }
+
+TEST_CASE ("engine: side-chains - an insert hears another track's output, in time with its own input")
+{
+    ones (tmp ("me_ones_m.wav"), false);
+    // A at -6.02 dB (0.5), B with "key" (adds the key): the master is A + (B + A) = 0.5 + 1.5
+    Project p; p.length = 1.0; p.sources["s"] = tmp ("me_ones_m.wav");
+    { Track a; a.name = "A"; a.volumeDb = 20.0 * std::log10 (0.5); Clip c; c.source = "s"; c.length = 1.0; a.clips.push_back (c); p.tracks.push_back (a); }
+    { Track b; b.name = "B"; Clip c; c.source = "s"; c.length = 1.0; b.clips.push_back (c); Insert k; k.type = "key"; k.sidechain = 0; b.inserts.push_back (k); p.tracks.push_back (b); }
+    auto out = render (p);
+    CHECK (out.ch[0][24000] == Catch::Approx (2.0f).margin (1e-6));
+    // the keyed track listed first: the same
+    std::swap (p.tracks[0], p.tracks[1]); p.tracks[0].inserts[0].sidechain = 1;
+    CHECK (render (p).ch[0][24000] == Catch::Approx (2.0f).margin (1e-6));
+    // a muted key source is not heard itself but still keys (as today's engine: the key is taken before the mute)
+    p.tracks[1].mute = true;
+    CHECK (render (p).ch[0][24000] == Catch::Approx (1.5f).margin (1e-6));
+    p.tracks[1].mute = false;
+    // "duck": B turned down by the key's level (0.5 x amount 1)
+    p.tracks[0].inserts[0].type = "duck";
+    CHECK (render (p).ch[0][24000] == Catch::Approx (0.5f + 0.5f).margin (1e-6));
+    // a track keyed by itself, two tracks keyed by each other, a keyed master insert: refused
+    { Project q = p; q.tracks[0].inserts[0].sidechain = 0; CHECK_THROWS (render (q)); }
+    { Project q = p; Insert k; k.type = "key"; k.sidechain = 0; q.tracks[1].inserts.push_back (k); CHECK_THROWS (render (q)); }
+    { Project q = p; Insert k; k.type = "key"; k.sidechain = 0; q.masterInserts.push_back (k); CHECK_THROWS (render (q)); }
+    // from a project file
+    {
+        std::ofstream f (tmp ("me_sc.json"));
+        f << R"({"sampleRate": 48000, "length": 1.0, "sources": {"s": ")" << tmp ("me_ones_m.wav") << R"("}, "tracks": [
+              {"name": "A", "volumeDb": -6.0206, "clips": [{"source": "s", "start": 0, "length": 1}]},
+              {"name": "B", "clips": [{"source": "s", "start": 0, "length": 1}], "inserts": [{"type": "key", "db": 0, "sidechain": 0}]}]})";
+    }
+    const auto q = Project::load (tmp ("me_sc.json"));
+    REQUIRE (q.tracks[1].inserts.size() == 1);
+    CHECK (q.tracks[1].inserts[0].sidechain == 0);
+    CHECK (q.tracks[1].inserts[0].params.count ("sidechain") == 0);
+    CHECK (render (q).ch[0][24000] == Catch::Approx (2.0f).margin (1e-5));
+}
+
+TEST_CASE ("engine: side-chains under delay compensation - latency on either side changes no sample")
+{
+    {
+        Audio a; a.sampleRate = 48000; a.ch.assign (2, std::vector<float> (48000));
+        unsigned x = 4242;
+        for (size_t i = 0; i < 48000; ++i) for (int c = 0; c < 2; ++c) { x = x * 1664525u + 1013904223u; a.ch[(size_t) c][i] = (float) ((int) (x >> 8) % 20001 - 10000) / 20000.0f; }
+        writeWavFloat (tmp ("me_noise3.wav"), a);
+    }
+    // a kick-like key (track 0), a pad ducked by it (track 1), a third track ducked by the pad's output (a chain of
+    // keys), a bus fed by the pad and keyed by track 0 too
+    Project p; p.length = 1.5; p.panLaw = PanLaw::minus3; p.sources["s"] = tmp ("me_noise3.wav");
+    auto clip = [] (double start, double offset) { Clip c; c.source = "s"; c.start = start; c.length = 0.8; c.offset = offset; c.fadeIn = 0.01; c.fadeOut = 0.05; return c; };
+    auto duck = [] (int from) { Insert k; k.type = "duck"; k.params["amount"] = 0.9; k.sidechain = from; return k; };
+    { Track t; t.name = "key"; t.volumeDb = -3; t.clips.push_back (clip (0.1, 0.0)); p.tracks.push_back (t); }
+    { Track t; t.name = "pad"; t.pan = -0.3; t.clips.push_back (clip (0.05, 0.11)); t.inserts.push_back (duck (0)); t.sends.push_back ({ 0, -6.0, false, false }); p.tracks.push_back (t); }
+    { Track t; t.name = "third"; t.pan = 0.4; t.clips.push_back (clip (0.2, 0.07)); t.inserts.push_back (duck (1)); p.tracks.push_back (t); }
+    { Track t; t.name = "bus"; t.returnBus = 0; t.inserts.push_back (duck (0)); p.tracks.push_back (t); }
+    const auto plain = render (p);
+    double e = 0; for (float v : plain.ch[0]) e += (double) v * v;
+    REQUIRE (e > 1.0);
+
+    auto late = [] (double frames) { return Insert { "latency", { { "frames", frames } } }; };
+    struct Case { int track; int frames; bool before; };       // a latency insert before or after the track's own inserts
+    const std::vector<std::vector<Case>> cases = {
+        { { 0, 300, false } },                                 // the key is late: the keyed tracks wait for it
+        { { 1, 200, true } },                                  // the keyed track's own input is late: the key waits
+        { { 1, 200, false } },                                 // late after the keyed insert: its output, and the third's key
+        { { 0, 37, false }, { 1, 512, true }, { 2, 5, true }, { 3, 1000, true } },
+        { { 0, 1024, false }, { 1, 100, true }, { 1, 60, false }, { 2, 700, false }, { 3, 3, false } },
+    };
+    for (size_t ci = 0; ci < cases.size(); ++ci)
+    {
+        Project q = p;
+        for (auto& c : cases[ci])
+        {
+            auto& ins = q.tracks[(size_t) c.track].inserts;
+            if (c.before) ins.insert (ins.begin(), late (c.frames)); else ins.push_back (late (c.frames));
+        }
+        for (int threads : { 0, 3 })
+            for (int block : { 512, 100 })
+            {
+                RenderOptions o; o.threads = threads; o.blockSize = block;
+                const auto comp = render (q, o);
+                INFO ("case " << ci << " threads " << threads << " block " << block);
+                CHECK (comp.ch[0] == plain.ch[0]);
+                CHECK (comp.ch[1] == plain.ch[1]);
+            }
+    }
+}

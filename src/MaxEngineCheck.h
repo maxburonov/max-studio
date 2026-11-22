@@ -45,6 +45,7 @@ namespace MaxEngineCheck
             plugin->baseClassInitialise ({ te::TimePosition(), sampleRate, maxBlock });
             plugin->reset();
             ready = true;
+            if (plugin->getSidechainSourceID().isValid()) wide.setSize (8, jmax (1, maxBlock));
             auto& pm = plugin->engine.getPluginManager();
             const bool fine = plugin->isAutomationNeeded() && (! pm.canUseFineGrainAutomation || pm.canUseFineGrainAutomation (*plugin));
             piece = fine ? jmax (128, 128 * roundToInt (sampleRate / 44100.0)) : (1 << 30);
@@ -70,6 +71,37 @@ namespace MaxEngineCheck
                 plugin->applyToBufferWithAutomation (rc);
             }
         }
+        // with a side-chain: the plug-in is given a wider buffer, its own track's two channels and the key's laid out by
+        // the plug-in's wires - as today's engine does it (createSidechainInputNodeForPlugin: wires with a source
+        // channel under 2 come from the track, the others from the key); the first two channels are the output
+        void processKeyed (float* l, float* r, const float* kl, const float* kr, int n, const maxengine::ProcessContext& c) override
+        {
+            const int wires = plugin->getNumWires();
+            int dest = 2;
+            for (int i = 0; i < wires; ++i) if (auto* w = plugin->getWire (i)) dest = jmax (dest, w->destChannelIndex + 1);
+            if (wires == 0 || dest > wide.getNumChannels() || n > wide.getNumSamples()) { process (l, r, n, c); return; }     // (no wires: today's engine plays it without the key too)
+            for (int ch = 0; ch < dest; ++ch) wide.clear (ch, 0, n);
+            for (int i = 0; i < wires; ++i)
+                if (auto* w = plugin->getWire (i))
+                {
+                    const int s = w->sourceChannelIndex, dch = w->destChannelIndex;
+                    const float* from = s == 0 ? l : s == 1 ? r : s == 2 ? kl : s == 3 ? kr : nullptr;
+                    if (from != nullptr && dch >= 0) wide.addFrom (dch, 0, from, n);
+                }
+            for (int at = 0; at < n; at += piece)
+            {
+                const int k = jmin (piece, n - at);
+                AudioBuffer<float> view (wide.getArrayOfWritePointers(), dest, at, k);
+                midi.clear();
+                const auto t0 = te::TimePosition::fromSeconds ((double) (c.timelineFrame + at) / rate);
+                te::PluginRenderContext rc (&view, 0, k, &midi, 0.0, { t0, t0 + te::TimeDuration::fromSeconds ((double) k / rate) },
+                                            c.playing, false, c.rendering, false);
+                plugin->applyToBufferWithAutomation (rc);
+            }
+            FloatVectorOperations::copy (l, wide.getReadPointer (0), n);
+            FloatVectorOperations::copy (r, wide.getReadPointer (1), n);
+        }
+        AudioBuffer<float> wide;
         int piece = 1 << 30;
     };
 
@@ -98,6 +130,8 @@ namespace MaxEngineCheck
         const auto law = te::getDefaultPanLaw();
         p.panLaw = (maxengine::PanLaw) jlimit (0, 7, (int) law);
         std::map<te::Track*, int> indexOf;
+        struct KeyWish { int track, insert; te::EditItemID from; };
+        std::vector<KeyWish> keys;         // side-chains, joined to their tracks once every track has its index
         AudioFormatManager& fm = e.engine.getAudioFileFormatManager().readFormatManager;
         std::map<String, double> rateOf;
 
@@ -161,7 +195,7 @@ namespace MaxEngineCheck
                 if (pl->isMissing()) { miss ("plug-ins that are not loaded"); continue; }
                 if (pl->isSynth()) { miss ("instruments (they need MIDI)"); continue; }
                 if (dynamic_cast<te::RackInstance*> (pl) != nullptr) { miss ("rack instances"); continue; }
-                if (pl->getSidechainSourceID().isValid()) miss ("side-chain inputs (the plug-in plays without its side-chain)");
+                if (pl->getSidechainSourceID().isValid()) keys.push_back ({ (int) p.tracks.size(), (int) mt.inserts.size(), pl->getSidechainSourceID() });
                 mt.chain.push_back ({ maxengine::Track::Step::insert, (int) mt.inserts.size() });
                 mt.inserts.push_back ({ "te", { { "index", (double) b.plugins.size() } } });
                 b.plugins.push_back (pl);
@@ -203,6 +237,14 @@ namespace MaxEngineCheck
             indexOf[t] = (int) p.tracks.size();
             p.tracks.push_back (std::move (mt));
             ++b.tracks;
+        }
+        for (auto& k : keys)
+        {
+            // (today's engine takes a key from an audio track only - its output after the plug-ins and fader)
+            auto* from = dynamic_cast<te::AudioTrack*> (te::findTrackForID (e, k.from));
+            auto it = from != nullptr ? indexOf.find (from) : indexOf.end();
+            if (it == indexOf.end() || it->second == k.track) { miss ("side-chains from something that is not another audio track (played without the key)"); continue; }
+            p.tracks[(size_t) k.track].inserts[(size_t) k.insert].sidechain = it->second;
         }
         if (auto mv = e.getMasterVolumePlugin())
         {

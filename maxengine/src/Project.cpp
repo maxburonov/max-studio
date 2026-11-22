@@ -82,6 +82,8 @@ namespace maxengine
             {
                 Insert in; in.type = ij.str ("type");
                 for (auto& [k, v] : ij.o) if (v.kind == Json::number) in.params[k] = v.n;
+                in.sidechain = (int) ij.num ("sidechain", -1);
+                in.params.erase ("sidechain");
                 t.inserts.push_back (std::move (in));
             }
             // "chain": ["insert:0", "send:1", "fader", ...]

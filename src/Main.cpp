@@ -714,6 +714,19 @@ public:
                                     sp->setGainDb (-9.0f);
                                 }
                             }
+                            // ("sc": the plain compressor on the second track keyed by the first - a side-chain; with
+                            // "scmute" the first track is muted, which today's engine still takes the key from)
+                            if (which.contains ("sc"))
+                                if (auto cp = dynamic_cast<te::CompressorPlugin*> (e.getPluginCache().createNewPlugin (te::CompressorPlugin::xmlTypeName, {}).get()))
+                                {
+                                    ats[first + 1]->pluginList.insertPlugin (*cp, 0, nullptr);
+                                    cp->setSidechainSourceID (ats[first]->itemID);
+                                    cp->guessSidechainRouting();
+                                    cp->useSidechainTrigger = true;
+                                    cp->setThreshold (0.05f); cp->setRatio (0.2f);
+                                    if (which.contains ("scmute")) ats[first]->setMute (true);
+                                    std::cout << "ENGINECHECK side-chain: wires " << cp->getNumWires() << std::endl;
+                                }
                             if (shot.contains ("enginecheckfxmaster"))
                                 if (auto pl = e.getPluginCache().createNewPlugin (MaxGBusPlugin::xmlTypeName, {})) e.getMasterPluginList().insertPlugin (pl, 0, nullptr);
                         }

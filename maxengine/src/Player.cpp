@@ -63,6 +63,8 @@ namespace maxengine
         struct Tap { std::vector<float> l, r; bool used = false, sounded = false; int latency = 0; };
         // one step of a node's chain; `latency`: how late the signal is where the step starts
         struct Step { Track::Step::Kind kind = Track::Step::fader; int index = 0; int latency = 0; };
+        // an insert's key (side-chain): another node's output, delayed until it is as late as the insert's own input
+        struct KeyIn { int from = 0; DelayLine line; std::vector<float> l, r; };
 
         // A node: one track (or folder, or bus track). In: its clips + its feeds (a folder's children, a bus's sends),
         // summed in a fixed order. Then its chain: inserts, sends (taps) and the fader in the track's own order.
@@ -71,6 +73,7 @@ namespace maxengine
             std::vector<PClip> clips;
             std::vector<Feed> feeds;        // in track order
             std::vector<std::unique_ptr<Processor>> inserts;
+            std::vector<std::unique_ptr<KeyIn>> keys;       // one per insert, null where it has no side-chain
             std::vector<Step> steps;
             std::vector<Tap> taps;          // one per send of the track
             int faderLatency = 0;
@@ -96,6 +99,7 @@ namespace maxengine
             std::vector<float> ol, orr;              // this block: the signal as it goes down the chain, at the end the output
             std::vector<float> sl, sr;               // a clip's source frames for this block
             bool sounded = false;           // this block's output has something
+            bool made = false;              // ... or would have, were the node heard: what a key (side-chain) listens to
         };
     }
 
@@ -218,7 +222,21 @@ namespace maxengine
                 {
                     begin();
                     ProcessContext pc; pc.timelineFrame = b0 - st.latency; pc.sampleRate = t.sampleRate; pc.rendering = ! realTime; pc.playing = playing.load (std::memory_order_relaxed);
-                    t.inserts[(size_t) st.index]->process (t.ol.data(), t.orr.data(), n, pc);
+                    KeyIn* key = t.keys[(size_t) st.index].get();
+                    if (key == nullptr) { t.inserts[(size_t) st.index]->process (t.ol.data(), t.orr.data(), n, pc); continue; }
+                    const auto& src = nodes[(size_t) key->from];
+                    const float* kl = nullptr; const float* kr = nullptr;
+                    if (key->line.frames > 0)
+                    {
+                        if (src.made || key->line.quietFor < key->line.frames)
+                        {
+                            std::fill (key->l.begin(), key->l.begin() + n, 0.0f); std::fill (key->r.begin(), key->r.begin() + n, 0.0f);
+                            key->line.run (src.made ? src.ol.data() : nullptr, src.made ? src.orr.data() : nullptr, 1.0f, key->l.data(), key->r.data(), n);
+                            kl = key->l.data(); kr = key->r.data();
+                        }
+                    }
+                    else if (src.made) { kl = src.ol.data(); kr = src.orr.data(); }
+                    t.inserts[(size_t) st.index]->processKeyed (t.ol.data(), t.orr.data(), kl, kr, n, pc);
                 }
                 else if (st.kind == Track::Step::send)
                 {
@@ -249,6 +267,7 @@ namespace maxengine
                 }
             }
             t.sounded = any && ! t.silent;
+            t.made = any;
         }
         // takes tasks while there are some under the limit (a task is taken by one thread only: compare-and-swap)
         void drain()
@@ -339,16 +358,26 @@ namespace maxengine
                     }
                 }
         }
+        // the keys (side-chains): the keyed track runs after the track it listens to, like after a feed
+        std::vector<std::vector<int>> keyFrom ((size_t) count);
+        for (int i = 0; i < count; ++i)
+            for (auto& in : p.tracks[(size_t) i].inserts)
+            {
+                if (in.sidechain < 0) continue;
+                if (in.sidechain >= count || in.sidechain == i) throw std::runtime_error ("track " + p.tracks[(size_t) i].name + ": its side-chain must be another track");
+                keyFrom[(size_t) i].push_back (in.sidechain);
+            }
         // the order: a node after everything that feeds it (a loop of sends cannot be played: refused)
         std::vector<int> level ((size_t) count, -1);
         for (int pass = 0, left = count; left > 0; ++pass)
         {
-            if (pass > count) throw std::runtime_error ("the sends make a loop (a bus sent back into itself)");
+            if (pass > count) throw std::runtime_error ("the sends or side-chains make a loop (a bus sent back into itself, two tracks keyed by each other)");
             for (int i = 0; i < count; ++i)
             {
                 if (level[(size_t) i] >= 0) continue;
                 int lv = 0; bool ready = true;
                 for (auto& f : feeds[(size_t) i]) { if (level[(size_t) f.from] < 0 || level[(size_t) f.from] > pass - 1) ready = false; else lv = std::max (lv, level[(size_t) f.from] + 1); }
+                for (int from : keyFrom[(size_t) i]) { if (level[(size_t) from] < 0 || level[(size_t) from] > pass - 1) ready = false; else lv = std::max (lv, level[(size_t) from] + 1); }
                 if (ready && lv <= pass) { level[(size_t) i] = lv; --left; }
             }
         }
@@ -401,13 +430,34 @@ namespace maxengine
                 node.inLatency = std::max (node.inLatency, f.latency);
                 node.feeds.push_back (std::move (f));
             }
+            // a key later than the insert's own input would have the key behind the signal: the whole node then
+            // starts that much later (its clips are read later, its feeds wait longer)
+            {
+                int before = 0;         // the inserts' own latency up to each insert of the chain
+                for (auto& st : t.resolvedChain())
+                {
+                    if (st.kind != Track::Step::insert) continue;
+                    const int from = t.inserts[(size_t) st.index].sidechain;
+                    if (from >= 0) node.inLatency = std::max (node.inLatency, d->nodes[(size_t) place[(size_t) from]].outLatency - before);
+                    before += std::max (0, node.inserts[(size_t) st.index]->latencyFrames());
+                }
+            }
             for (auto& f : node.feeds) f.line.setFrames (node.inLatency - f.latency);
             node.ol.assign ((size_t) std::max (1, maxBlock), 0.0f); node.orr = node.ol;
             node.taps.resize (t.sends.size());
+            node.keys.resize (node.inserts.size());
             int late = node.inLatency;
             for (auto& st : t.resolvedChain())
             {
                 node.steps.push_back ({ st.kind, st.index, late });
+                if (st.kind == Track::Step::insert && t.inserts[(size_t) st.index].sidechain >= 0)
+                {
+                    auto key = std::make_unique<KeyIn>();
+                    key->from = place[(size_t) t.inserts[(size_t) st.index].sidechain];
+                    key->line.setFrames (late - d->nodes[(size_t) key->from].outLatency);
+                    key->l = node.ol; key->r = node.ol;
+                    node.keys[(size_t) st.index] = std::move (key);
+                }
                 if (st.kind == Track::Step::insert) late += std::max (0, node.inserts[(size_t) st.index]->latencyFrames());
                 else if (st.kind == Track::Step::fader) node.faderLatency = late;
                 else
@@ -431,6 +481,7 @@ namespace maxengine
         {
             std::unique_ptr<Processor> proc = factory ? factory (in) : nullptr;
             if (proc == nullptr) proc = makeBuiltIn (in);
+            if (in.sidechain >= 0) throw std::runtime_error ("the master: an insert there cannot have a side-chain yet");
             if (proc == nullptr) throw std::runtime_error ("the master: no processor of the type " + in.type);
             proc->prepare (sr, std::max (1, maxBlock));
             d->masterInsertLatency.push_back (d->latency);
