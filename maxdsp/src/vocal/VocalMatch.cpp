@@ -1097,7 +1097,11 @@ namespace maxdsp::vocal
                         lo = std::min (lo, q.cents); hi = std::max (hi, q.cents);
                         if (near == nullptr || std::abs (q.cents - m.userCents) < std::abs (near->cents - m.userCents)) near = &q;
                     }
-                    if (hi - lo >= 80.0 && std::abs (near->cents - m.userCents) <= 45.0) m.refCents = near->cents;
+                    // (... and only when it explains the note clearly better than the median does - by 25 c: on the
+                    // user's first song two long notes 10 c from the median were handed a plateau 15 c away, and the
+                    // reference's slow line, counted from it, pulled them 10 c off the scale)
+                    if (hi - lo >= 80.0 && std::abs (near->cents - m.userCents) <= 45.0
+                        && std::abs (near->cents - m.userCents) + 25.0 < std::abs (m.refCents - m.userCents)) m.refCents = near->cents;
                 }
             }
             {
