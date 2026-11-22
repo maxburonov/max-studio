@@ -2513,3 +2513,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   35.6 % his). Amount 0.5 alone: 14 impulses, 66.3 %. Reading: on his file our pass mostly keeps his notes (own way) so the
   amount hardly moves them towards the reference; the real reference-following version is the raw-based render (1).
   File QIZIM_3_yarmi_melo_dan.wav in chat and Desktop/vocals/natija/. Not listened to.
+- 2026-11-23 04:15 user (ears): "taking 100 % from the reference sounded good" - variant 1 (raw + KITS reference, amount 1,
+  v14 defaults) is the one he likes. Defaults stay (amount 1.0). Nothing changed in code.
