@@ -2546,3 +2546,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   while working, the 70 places as ticks when done) labelled "not an editor". Window is shorter (772 px). Listening
   (Original / Matched) stays. The earlier exception "a note may be dragged by hand in that panel" (user 2026-11-10 14:16)
   therefore ends once this window is coded.
+- 2026-11-23 04:53 user: "give even more AI animation". Added to design/match_reference_v2 (work state): the matched curve
+  drawn live behind a scanning beam with particle streams and a moving aurora, decision chips popping up on the strip
+  (tuned / kept as yours / slide kept / melisma followed), a live "AI notes" feed with a blinking cursor in the locked
+  controls panel, shimmer + striped progress on the active stage, spinning sparkle and counting timer / notes in the footer.
+  Mockup only; the lines in the feed are examples, in the app they come from the real decisions.

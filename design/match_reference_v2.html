@@ -87,6 +87,37 @@ body{margin:0;background:var(--bg);font-family:Inter,-apple-system,"Helvetica Ne
 .btn.off{opacity:.4}
 .btn.stop{border:1.5px solid var(--pink);color:#ff8fc2;background:#33102a}
 .hide{display:none}
+
+/* ---- more AI life (work state) ---- */
+.lane canvas{position:absolute;inset:0;pointer-events:none}
+.aurora{position:absolute;inset:0;background:radial-gradient(420px 120px at 20% 80%,rgba(124,77,255,.22),transparent 70%),radial-gradient(520px 140px at 70% 20%,rgba(34,211,238,.16),transparent 70%);animation:aur 10s ease-in-out infinite alternate;pointer-events:none}
+@keyframes aur{from{transform:translateX(-40px) scale(1)}to{transform:translateX(60px) scale(1.08)}}
+.done .aurora{opacity:.35;animation:none}
+.chipf{position:absolute;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:9px;white-space:nowrap;opacity:0;transform:translateY(8px);pointer-events:none}
+.chipf.t{background:#0e2a52;border:1px solid var(--blue);color:#9cc8ff}
+.chipf.k{background:#33102a;border:1px solid var(--pink);color:#ff9ccb}
+.chipf.s{background:#1f1a45;border:1px solid var(--violet);color:#c6b6ff}
+.chipf.show{animation:pop 2.4s ease-out forwards}
+@keyframes pop{0%{opacity:0;transform:translateY(10px) scale(.9)}12%{opacity:1;transform:translateY(0) scale(1)}78%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
+.work .stage .dot.act{animation:spin 2.2s linear infinite}
+.shim{position:relative;overflow:hidden;border-radius:8px}
+.shim::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(34,211,238,.16) 50%,transparent 70%);transform:translateX(-100%);animation:sh 2s linear infinite}
+@keyframes sh{to{transform:translateX(100%)}}
+.act-prog i{background-image:repeating-linear-gradient(120deg,rgba(255,255,255,.28) 0 6px,transparent 6px 12px),linear-gradient(90deg,#7c4dff,#22d3ee);background-size:24px 100%,100% 100%;animation:fill 7s ease-in-out infinite,stripes 1s linear infinite}
+@keyframes stripes{to{background-position:24px 0,0 0}}
+.logbox{position:absolute;left:20px;right:20px;top:204px;bottom:36px;background:#0f0f14;border:1px solid var(--line);border-radius:10px;padding:10px 14px;overflow:hidden;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#9d9bb0}
+.logbox .l{opacity:0;animation:lin .5s forwards}
+.logbox .l b{color:#7be7f8;font-weight:600}.logbox .l i{color:#ff9ccb;font-style:normal}.logbox .l u{color:#b9a4ff;text-decoration:none}
+@keyframes lin{to{opacity:1}}
+.cur{display:inline-block;width:7px;height:14px;background:#22d3ee;vertical-align:-2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.logt{position:absolute;left:34px;top:190px;font-size:11px;letter-spacing:1.4px;color:var(--dim);text-transform:uppercase}
+.ai{background-size:200% 100%;animation:aishift 3s linear infinite}
+@keyframes aishift{from{background-position:0 0}to{background-position:200% 0}}
+.foot .spark2{animation:spin 3s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pulse-o{animation:po 1.6s ease-in-out infinite}
+@keyframes po{0%,100%{transform:scale(1);opacity:.9}50%{transform:scale(1.3);opacity:1}}
 </style></head>
 <body>
 <div class="win" id="win">
@@ -110,7 +141,7 @@ body{margin:0;background:var(--bg);font-family:Inter,-apple-system,"Helvetica Ne
 
   <div class="lane" id="lane">
     <svg id="roll" width="1452" height="150" viewBox="0 0 1452 150"></svg>
-    <div class="beam"></div>
+    <div class="aurora"></div><canvas id="fx" width="1452" height="150"></canvas><div id="chips"></div><div class="beam"></div>
     <div class="hint" style="left:16px">overview of the whole song - not an editor</div>
     <div class="nowlab" id="nowlab">now: 1:12 of 5:18</div>
     <div class="frame"></div>
@@ -204,6 +235,38 @@ if(mode==='work'){
  ft.innerHTML=`<span style="color:#22d3ee">${SP}</span><div class="msg"><b>AI is matching your vocal</b> &nbsp; deciding note 312 of 526 - about 40 s left. You can keep working; the result opens here.</div><div class="btn stop">Stop</div><div class="btn primary off">Render as a new take</div>`;
 }else{
  ft.innerHTML=`<span style="color:#22d3ee">${SP}</span><div class="msg"><b>AI listened to both voices:</b> 488 notes tuned (up to 45 c), 38 kept as your own, the reference's feel at 70 %. Nothing is on the timeline yet.</div><div class="btn mel"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#2f8cff" stroke-width="2.4"/><path d="M6 14c2-6 4 4 6-2s4 4 6-2" stroke="#7bb4ff" stroke-width="2" fill="none"/></svg><div>Open in Melodyne <span style="font-weight:500;color:#8fb6ec;font-size:12.5px">to fix by hand</span></div></div><div class="btn primary">${SP} Render as a new take</div>`;
+}
+
+if(mode==='work'){
+ /* matched curve drawn as the beam moves; particles along the beam; decision chips; live log; timers */
+ const lane=document.getElementById('lane'), beam=lane.querySelector('.beam'), cv=document.getElementById('fx'), cx=cv.getContext('2d');
+ const mp=roll.querySelector('path[stroke="#22d3ee"]'); const full=(()=>{let d='';base.forEach((v,i)=>{d+=(d?' L':'M')+(i*4)+' '+v.toFixed(1)});return d})();
+ const pts=[]; let t0=performance.now(), last=0;
+ const chipsEl=document.getElementById('chips'); const labels=[['t','tuned +34 c'],['s','slide kept'],['k','kept as yours'],['t','tuned -18 c'],['s','vibrato kept'],['t','on the scale'],['k','own note'],['s','melisma followed']];
+ let ci=0;
+ function bx(ts){const T=((ts-t0)/9000)%1;return 70+T*1330}
+ function frame(ts){
+   const x=bx(ts);
+   beam.style.animation='none'; beam.style.transform=`translateX(${x}px)`;
+   let d=''; base.forEach((v,i)=>{const px=i*4; if(px<=x+60) d+=(d?' L':'M')+px+' '+v.toFixed(1)}); mp.setAttribute('d',d);
+   cx.clearRect(0,0,1452,150);
+   for(let k=0;k<3;k++) pts.push({x:x+120-Math.random()*8,y:20+Math.random()*110,vx:-.6-Math.random()*1.6,vy:(Math.random()-.5)*.7,l:1,c:Math.random()<.5?'34,211,238':'124,77,255'});
+   for(const p of pts){p.x+=p.vx;p.y+=p.vy;p.l-=.014; cx.fillStyle=`rgba(${p.c},${Math.max(p.l,0)*.8})`; cx.beginPath(); cx.arc(p.x,p.y,1.2+p.l*1.6,0,6.3); cx.fill();}
+   while(pts.length&&pts[0].l<=0) pts.shift();
+   if(ts-last>1100){last=ts; const [c,txt]=labels[ci++%labels.length]; const el=document.createElement('div'); el.className='chipf '+c+' show'; el.textContent=txt; el.style.left=Math.max(70,x-70)+'px'; el.style.top=(34+Math.random()*60)+'px'; chipsEl.appendChild(el); setTimeout(()=>el.remove(),2500);}
+   requestAnimationFrame(frame);
+ }
+ requestAnimationFrame(frame);
+ /* live log in the (locked) controls panel */
+ const ctr=document.getElementById('ctrls'); const lb=document.createElement('div'); lb.className='logbox'; ctr.appendChild(lb);
+ const lt=document.createElement('div'); lt.className='logt'; lt.textContent='AI notes - live'; ctr.appendChild(lt);
+ const lines=['<b>2:36.40</b> note held 0.9 s, <u>both voices 41 c sharp</u> - moving onto the scale','<b>2:37.02</b> your slide <i>220 ms</i> - keeping your glide, not the reference\'s step','<b>2:37.88</b> vibrato 5.6 Hz - kept','<b>2:38.31</b> second voice, a third above - <u>harmony</u>, tuned to the key','<b>2:39.10</b> breath - left alone','<b>2:39.55</b> melisma, 6 steps - following the reference\'s shape','<b>2:40.20</b> note in tune already - not touched','<b>2:40.84</b> sibilant s - not shifted'];
+ let li=0; function addLine(){ const d=document.createElement('div'); d.className='l'; d.innerHTML=lines[li++%lines.length]; lb.appendChild(d); while(lb.children.length>4) lb.removeChild(lb.firstChild); const cur=lb.querySelector('.cur'); if(cur) cur.remove(); const c=document.createElement('span'); c.className='cur'; lb.lastChild.appendChild(c);} addLine(); setInterval(addLine,1300);
+ /* stage shimmer, footer timers */
+ const rows=document.querySelectorAll('.stage'); rows[3].classList.add('shim');
+ const sparkF=document.querySelector('.foot .spark'); if(sparkF) sparkF.classList.add('spark2');
+ let sec=41; const el=document.querySelector('#stages .lab span'); const msg=document.querySelector('.foot .msg');
+ setInterval(()=>{sec++; el.textContent='0:'+String(sec%60).padStart(2,'0')+' elapsed'; const left=Math.max(5,81-sec); const n=312+Math.floor((sec-41)*7); msg.innerHTML=`<b>AI is matching your vocal</b> &nbsp; deciding note ${Math.min(n,526)} of 526 - about ${left} s left. You can keep working; the result opens here.`; rows[3].querySelector('.st-d').innerHTML=`<b>${Math.min(n,526)}</b> of 526 notes decided`;},1000);
 }
 </script>
 </body></html>
