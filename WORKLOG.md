@@ -2394,3 +2394,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   unit test added (19 cases, 23168 assertions pass). Mistakes caught before they were claimed: the tool's 16-bit files
   inflated the count (13 vs 6), a first "edge" design made the synthetic case 9 x worse. 0.1.76, Main.cpp and the
   two changed sources syntax-checked. T9 not synced (no Mac link). docs/match_reference.md "Version 14, part 1".
+- 2026-11-22 18:06 user: "send me the cleaned audio". Sent both songs' v14 renders (engine alone on v13's edit, left
+  channel, 48 kHz float; pitch only, timing off; the reference's pitch by our tracker - no RMVPE weights on the server).
