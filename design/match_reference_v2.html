@@ -1,0 +1,209 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Match to Reference - new window</title>
+<style>
+:root{
+  --bg:#16161a; --panel:#1d1d23; --panel2:#121216; --line:#33333d; --text:#eceaf5; --dim:#8d8b9c; --dim2:#6a6878;
+  --violet:#7c4dff; --blue:#2f8cff; --cyan:#22d3ee; --pink:#ff3d9a; --green:#1fd16a;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font-family:Inter,-apple-system,"Helvetica Neue",Arial,sans-serif;color:var(--text);width:1500px;height:940px;overflow:hidden}
+.win{position:absolute;inset:0;display:flex;flex-direction:column;padding:20px 24px 0 24px;gap:14px}
+.row{display:flex;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.lab{font-size:11px;letter-spacing:1.4px;color:var(--dim);text-transform:uppercase}
+.top .card{padding:14px 18px;height:78px}
+.top .big{font-size:18px;font-weight:650;margin-top:8px}
+.top .sub{font-size:13px;color:var(--dim)}
+.keycard{display:flex;align-items:center;gap:14px}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600}
+.chip.g{background:#0f2e1c;border:1px solid var(--green);color:#46e58a}
+.chip.v{background:#2a1c5c;border:1px solid var(--violet);color:#b9a4ff}
+.spark{width:14px;height:14px;display:inline-block}
+/* transport */
+.bar{display:flex;align-items:center;gap:12px;padding:10px 16px;height:58px}
+.play{width:36px;height:36px;border-radius:50%;background:var(--violet);display:grid;place-items:center}
+.tab{padding:8px 18px;border-radius:9px;background:#26262e;color:#cfcde0;font-size:14px}
+.tab.on{background:var(--violet);color:#fff}
+.ai{margin-left:6px;display:flex;align-items:center;gap:10px;padding:8px 16px;border-radius:12px;background:linear-gradient(90deg,#3c2a8f,#1d5fb8);font-size:14px;font-weight:650}
+.ai small{font-weight:500;color:#c8d4ff;font-size:13px}
+.spacer{flex:1}
+.lock{font-size:12px;color:var(--dim)}
+/* lane */
+.lane{position:relative;height:318px;overflow:hidden;border-radius:12px;border:1px solid var(--line);background:#101014}
+.lane svg{position:absolute;inset:0}
+.frame{position:absolute;inset:-1px;border-radius:12px;pointer-events:none;box-shadow:0 0 0 1px rgba(124,77,255,.35),0 0 38px rgba(124,77,255,.28) inset}
+.work .frame{animation:glow 2.4s ease-in-out infinite}
+@keyframes glow{0%,100%{box-shadow:0 0 0 1px rgba(124,77,255,.4),0 0 30px rgba(124,77,255,.20) inset}50%{box-shadow:0 0 0 1px rgba(34,211,238,.6),0 0 60px rgba(34,211,238,.28) inset}}
+.beam{position:absolute;top:0;bottom:0;width:120px;left:0;background:linear-gradient(90deg,rgba(34,211,238,0),rgba(34,211,238,.28));border-right:2px solid var(--cyan);filter:drop-shadow(0 0 10px var(--cyan));animation:scan 9s linear infinite}
+@keyframes scan{from{transform:translateX(70px)}to{transform:translateX(1400px)}}
+.done .beam{display:none}
+.hint{position:absolute;left:84px;top:12px;font-size:12px;color:var(--dim2)}
+.nowlab{position:absolute;right:16px;top:12px;font-size:12px;color:#9ee9f7;background:rgba(10,40,48,.75);border:1px solid rgba(34,211,238,.5);padding:4px 10px;border-radius:8px}
+/* bottom */
+.bottom{display:flex;gap:14px;flex:1;min-height:0}
+.stages{width:660px;padding:16px 18px}
+.stage{display:flex;align-items:center;gap:12px;height:44px}
+.dot{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;flex:none}
+.dot.done{background:var(--green);color:#06210f;font-weight:800}
+.dot.wait{border:2px solid #3a3946;color:#3a3946}
+.dot.act{border:2px solid var(--cyan);position:relative}
+.dot.act::after{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--cyan);animation:pulse 1.1s ease-in-out infinite}
+@keyframes pulse{0%,100%{transform:scale(.5);opacity:.5}50%{transform:scale(1);opacity:1}}
+.st-t{font-size:14px;font-weight:600;min-width:178px}
+.st-t.dimt{color:var(--dim2);font-weight:500}
+.st-d{font-size:12.5px;color:var(--dim);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-d b{color:#dcd9ee;font-weight:600}
+.prog{width:120px;height:6px;border-radius:3px;background:#2a2a33;overflow:hidden;flex:none}
+.prog i{display:block;height:100%;background:linear-gradient(90deg,var(--violet),var(--cyan));border-radius:3px}
+.act-prog i{animation:fill 7s ease-in-out infinite}
+@keyframes fill{0%{width:12%}100%{width:86%}}
+.ctrls{flex:1;padding:16px 20px;display:flex;gap:26px;align-items:flex-start;position:relative}
+.work .ctrls .knobs{opacity:.38;filter:saturate(.6)}
+.grp{display:flex;flex-direction:column;gap:10px}
+.knobs{display:flex;gap:26px}
+.kn{display:flex;flex-direction:column;align-items:center;gap:6px;width:92px}
+.kn svg{display:block}
+.kn .kt{font-size:13px;font-weight:600}
+.kn .ks{font-size:11px;color:var(--dim)}
+.tag{font-size:10px;font-weight:700;color:#fff;background:var(--violet);border-radius:5px;padding:2px 6px;margin-left:6px;letter-spacing:.5px}
+.tag.new{background:var(--pink)}
+.sep{width:1px;align-self:stretch;background:var(--line)}
+.lockmsg{position:absolute;left:20px;bottom:12px;font-size:12px;color:var(--dim)}
+/* results (done) */
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:6px}
+.tile{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.tile .n{font-size:22px;font-weight:700;margin-top:2px}
+.tile .n small{font-size:12px;color:var(--dim);font-weight:500}
+.tile .d{font-size:11.5px;color:var(--dim);margin-top:2px}
+.g{color:#46e58a}.v{color:#b9a4ff}.c{color:#7be7f8}
+/* footer */
+.foot{display:flex;align-items:center;gap:14px;height:76px;margin:0 -24px;padding:0 24px;border-top:1px solid #2a2a33;background:#131317}
+.foot .msg{font-size:13.5px;color:#cfcde0;flex:1}
+.foot .msg b{color:#fff}
+.btn{display:flex;align-items:center;gap:10px;height:46px;padding:0 20px;border-radius:12px;font-size:15px;font-weight:650;white-space:nowrap}
+.btn.primary{background:linear-gradient(90deg,#7c4dff,#2f8cff);color:#fff}
+.btn.mel{border:1.5px solid var(--blue);color:#bcd8ff;background:#0f2442}
+.btn.mel small{font-weight:500;color:#8fb6ec;font-size:12px}
+.btn.off{opacity:.4}
+.btn.stop{border:1.5px solid var(--pink);color:#ff8fc2;background:#33102a}
+.hide{display:none}
+</style></head>
+<body>
+<div class="win" id="win">
+  <div class="row top">
+    <div class="card" style="flex:1.0"><div class="lab">Your vocal</div><div class="big">Qizim - VC tozalanmagan <span class="sub" style="margin-left:14px">0:20 - 4:42</span></div></div>
+    <div class="card" style="flex:1.0"><div class="lab">Reference</div><div class="big">KITS vocal <span class="sub" style="margin-left:14px">lined up automatically</span></div></div>
+    <div class="card keycard" style="flex:.9">
+      <div><div class="lab">Song key</div><div class="big">G minor <span class="sub" style="margin-left:8px">A = 440.6 Hz</span></div></div>
+      <span class="chip g" style="margin-left:auto">from the backing track</span>
+    </div>
+  </div>
+
+  <div class="card bar">
+    <div class="play"><svg width="14" height="14"><path d="M3 1l10 6-10 6z" fill="#fff"/></svg></div>
+    <div style="font-size:19px;font-weight:650;width:92px">0:00.00</div><div class="lock">/ 5:18.2</div>
+    <div class="tab" style="margin-left:14px">Original</div><div class="tab on">Matched</div>
+    <div class="ai"><svg class="spark" viewBox="0 0 24 24"><path d="M12 0l3 9 9 3-9 3-3 9-3-9-9-3 9-3z" fill="#fff"/></svg>AI match <small>pitch - timbre - feel</small></div>
+    <div class="spacer"></div>
+    <div class="lock" id="lockmsg"></div>
+  </div>
+
+  <div class="lane" id="lane">
+    <svg id="roll" width="1452" height="318" viewBox="0 0 1452 318"></svg>
+    <div class="beam"></div>
+    <div class="hint">reference in grey - your notes in violet</div>
+    <div class="nowlab" id="nowlab">now: 1:12 of 5:18</div>
+    <div class="frame"></div>
+  </div>
+
+  <div class="bottom">
+    <div class="card stages" id="stages"></div>
+    <div class="card ctrls" id="ctrls"></div>
+  </div>
+
+  <div class="foot" id="foot"></div>
+</div>
+
+<script>
+const mode = (location.hash||'#work').slice(1);          // work | done
+const win=document.getElementById('win'); win.classList.add(mode);
+const SP='<svg class="spark" viewBox="0 0 24 24"><path d="M12 0l3 9 9 3-9 3-3 9-3-9-9-3 9-3z" fill="currentColor"/></svg>';
+
+/* ---------- note lane ---------- */
+const roll=document.getElementById('roll'); let h='';
+const rows=['B4','A4','G4','F4','E4','D4','C4','Bb3','A3','G3'];
+for(let i=0;i<10;i++){const y=22+i*30; h+=`<rect x="0" y="${y}" width="1452" height="30" fill="${i%2?'#111116':'#13131a'}"/><line x1="0" x2="1452" y1="${y}" y2="${y}" stroke="#1f1f27"/><rect x="0" y="${y}" width="64" height="30" fill="${[1,3,5,6,8].includes(i)?'#2b2b33':'#dcdce4'}" stroke="#101014"/><text x="10" y="${y+20}" font-size="12" fill="${[1,3,5,6,8].includes(i)?'#aaa':'#333'}">${rows[i]}</text>`;}
+const S=mode==='work'?700:1452;         // how far the AI has got (px)
+let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+let x=84; const notes=[];
+while(x<1420){const w=34+Math.floor(rnd()*70); const row=Math.floor(rnd()*8)+1; notes.push({x,w,row,mel:rnd()<.26}); x+=w+8+Math.floor(rnd()*18);}
+for(const n of notes){
+  const y=22+n.row*30+6, done=n.x+n.w<S, active=!done&&n.x<S+90;
+  const ref=`<rect x="${n.x-2}" y="${y+2}" width="${n.w+4}" height="14" rx="5" fill="none" stroke="#5b5a68" stroke-width="2" ${done||mode==='done'?'':'opacity=".0"'}/>`;
+  const col = mode==='done'||done ? (n.mel?'#ff3d9a':'#7c4dff'):'#3b3550';
+  const op = (mode==='done'||done)?1:(active?.75:.5);
+  h+=ref+`<rect x="${n.x}" y="${y}" width="${n.w}" height="16" rx="5" fill="${col}" opacity="${op}" ${active?'class="pulse-note"':''}/>`;
+  if(n.w>70&&(mode==='done'||done)){let d=`M${n.x+4} ${y+8}`;for(let k=0;k<=n.w-8;k+=6)d+=` L${n.x+4+k} ${y+8+Math.sin(k/7)*4}`;h+=`<path d="${d}" stroke="#fff" fill="none" stroke-width="1.6" opacity=".9"/>`;}
+}
+/* melisma markers on the finished side */
+h+=`<text x="${mode==='done'?1010:300}" y="42" font-size="11" fill="#ff7cbb">own note, kept</text>`;
+roll.innerHTML=h;
+document.getElementById('lockmsg').textContent = mode==='work'?'Stop at any time - nothing on the timeline changes until you press Render':'Matched take is a preview - the timeline changes only on Render';
+document.getElementById('nowlab').textContent = mode==='work'?'now: 2:41 of 5:18':'whole song - 526 notes';
+if(mode==='done'){}
+
+/* ---------- stages ---------- */
+const stages=[
+ ['Listening to both voices','pitch tracked with 3 trackers',   'done','<b>16 122</b> and <b>15 697</b> voiced frames found'],
+ ['Lining the take up','time path to the reference',            'done','path cost <b>0.41</b> - nothing stretched'],
+ ['Notes and key','from the voice and the backing track',        'done','<b>526 notes</b> - key <b>G minor</b>, tuning +1.7 c'],
+ ['Deciding each note','tune - keep as own - already in tune',   mode==='work'?'act':'done',mode==='work'?'<b>312</b> of 526 notes decided':'<b>526</b> notes decided - 38 kept as own'],
+ ['Rebuilding the voice','harmonic + residual, timbre kept',     mode==='work'?'wait':'done','224 melisma stretches - 93 s'],
+ ['Checking the result','falsh and crackles measured on the render', mode==='work'?'wait':'done','falsh <b>61 %</b> to <b>4.8 %</b> - crackles <b>21</b>'],
+];
+const st=document.getElementById('stages');
+let sh=`<div class="lab" style="margin-bottom:8px;display:flex;align-items:center">${mode==='work'?'What the AI is doing now':'What the AI did'} <span style="margin-left:auto;color:${mode==='work'?'#7be7f8':'#46e58a'};letter-spacing:0;text-transform:none;font-size:12px">${mode==='work'?'0:41 elapsed':'done in 0:52'}</span></div>`;
+for(const [t,s,state,d] of stages){
+  const dot = state==='done'?'<div class="dot done">&#10003;</div>':state==='act'?'<div class="dot act"></div>':'<div class="dot wait"></div>';
+  const prog = state==='act'?'<div class="prog act-prog"><i></i></div>':state==='done'?'<div class="prog"><i style="width:100%"></i></div>':'<div class="prog"></div>';
+  sh+=`<div class="stage">${dot}<div class="st-t ${state==='wait'?'dimt':''}">${t}</div><div class="st-d">${state==='wait'?s:d}</div>${prog}</div>`;
+}
+st.innerHTML=sh;
+
+/* ---------- controls / results ---------- */
+function knob(v,lab,sub,col,newTag){
+  const a0=135,a1=405, ang=a0+(a1-a0)*v/100, r=34, c=44;
+  const pt=a=>[c+r*Math.cos(a*Math.PI/180),c+r*Math.sin(a*Math.PI/180)];
+  const [x0,y0]=pt(a0),[x1,y1]=pt(a1),[xv,yv]=pt(ang);
+  const big=(ang-a0)>180?1:0;
+  return `<div class="kn"><svg width="88" height="88"><path d="M${x0} ${y0} A${r} ${r} 0 1 1 ${x1} ${y1}" stroke="#2c2b36" stroke-width="7" fill="none" stroke-linecap="round"/><path d="M${x0} ${y0} A${r} ${r} 0 ${big} 1 ${xv} ${yv}" stroke="${col}" stroke-width="7" fill="none" stroke-linecap="round"/><circle cx="${xv}" cy="${yv}" r="5" fill="#fff"/><text x="44" y="49" text-anchor="middle" font-size="15" font-weight="650" fill="#fff">${v} %</text></svg><div class="kt">${lab}${newTag?'<span class="tag new">NEW</span>':''}</div><div class="ks">${sub}</div></div>`;
+}
+const ct=document.getElementById('ctrls');
+if(mode==='work'){
+ ct.innerHTML=`<div class="grp"><div class="lab">Pitch <span class="tag">AI</span></div><div class="knobs">${knob(100,'How far','onto the note','#2f8cff')}${knob(40,'Steady','drift out','#2f8cff')}${knob(100,'Nola','8 places','#2f8cff')}${knob(100,'Glide','your own slides','#ff3d9a',true)}</div></div><div class="sep"></div><div class="grp"><div class="lab">Feel</div><div class="knobs">${knob(70,'Feel','vibrato 30 %','#7c4dff')}</div></div><div class="lockmsg">Controls unlock when the AI is done - then every change re-renders at once</div>`;
+}else{
+ ct.innerHTML=`<div style="flex:1"><div class="lab" style="margin-bottom:6px">Result on the whole song</div>
+  <div class="tiles">
+   <div class="tile"><div class="lab">Falsh left</div><div class="n g">4.8 %</div><div class="d">held notes over 15 c off</div></div>
+   <div class="tile"><div class="lab">Notes tuned</div><div class="n v">488</div><div class="d">38 kept as your own</div></div>
+   <div class="tile"><div class="lab">Crackles</div><div class="n c">21</div><div class="d">listed by time</div></div>
+   <div class="tile"><div class="lab">Melismas</div><div class="n v">224</div><div class="d">followed - <b style="color:#ff7cbb">3 flagged</b></div></div>
+   <div class="tile"><div class="lab">Timing</div><div class="n">kept</div><div class="d">no note moved</div></div>
+   <div class="tile"><div class="lab">Voice</div><div class="n">yours</div><div class="d">timbre kept</div></div>
+  </div></div>
+  <div class="sep"></div>
+  <div class="grp" style="width:270px"><div class="lab">Finish</div>
+   <div style="font-size:12.5px;color:var(--dim);line-height:1.5">Review in Melodyne puts the matched take on a new track with Melodyne open, for the last hand touches. The original stays on its own track.</div>
+   <div class="chip g" style="align-self:flex-start;margin-top:4px">Melodyne found</div>
+  </div>`;
+}
+
+/* ---------- footer ---------- */
+const ft=document.getElementById('foot');
+if(mode==='work'){
+ ft.innerHTML=`<span style="color:#22d3ee">${SP}</span><div class="msg"><b>AI is matching your vocal</b> &nbsp; deciding note 312 of 526 - about 40 s left. You can keep working; the result opens here.</div><div class="btn stop">Stop</div><div class="btn primary off">Render as a new take</div>`;
+}else{
+ ft.innerHTML=`<span style="color:#22d3ee">${SP}</span><div class="msg"><b>AI listened to both voices:</b> 488 notes tuned (up to 45 c), 38 kept as your own, the reference's feel at 70 %. Nothing is on the timeline yet.</div><div class="btn mel"><svg width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="#2f8cff" stroke-width="2.4"/><path d="M6 14c2-6 4 4 6-2s4 4 6-2" stroke="#7bb4ff" stroke-width="2" fill="none"/></svg><div>Review in Melodyne</div></div><div class="btn primary">${SP} Render as a new take</div>`;
+}
+</script>
+</body></html>

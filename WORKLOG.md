@@ -2520,3 +2520,15 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   New defaults scaleCapCents 45, scaleToleranceCents 6, driftCapCents 5 (VocalMatch.h/.cpp), research switch
   VM_SCALECAP; version 0.1.84. Measured on the whole song: steady over 15 c 7.8 -> 4.8 %, over 25 c 1.7 -> 0.3 %,
   inside -10..+15 c 86.8 -> 89.4 %, new impulses unchanged (21). Tests pass (22 cases). docs/match_reference.md part 6.
+- 2026-11-23 04:45 user: "rebuild the Match to Reference window too; send me the design: the AI-working animation, what
+  it is doing, and at the end a button to review with Melodyne". Done: design/match_reference_v2.html (animated; #work /
+  #done), PNGs match_reference_v2_work.png / _done.png, video match_reference_v2_work.mp4. Contents: header with the song
+  key (from Max Guide), six stages with live text (listening, lining up, notes and key, deciding each note, rebuilding
+  the voice, checking the result - falsh share and crackle count measured on the render), scanning beam on the lane,
+  controls locked while working, Stop; done state: result tiles, "Review in Melodyne" (new track with Melodyne open) and
+  "Render as a new take"; a new "Glide" knob (the singer's own slides, for the melisma robot sound). NOT coded yet:
+  waits for his OK of the design. Numbers in the mockup are from the Qizim measurements, the "robot check: 3 flagged" is
+  invented for the picture. Action List entries needed when coded (Review in Melodyne, Glide).
+- Melisma robot (04:41): transitions in the render are faster than the singer's (10-90 % rise median 40 ms vs 60 ms, 34.7 %
+  under 20 ms vs 21 %); a lower speed limit (VM_SLEW 10/15/20) moves it little (45/45/40 ms) - the cause is not the
+  limit alone; open.
