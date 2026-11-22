@@ -2464,3 +2464,6 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   (Quantize Time with another track as the groove reference; Analyze Key / Analyze Chords). Written up as section 8 of
   docs/match_reference_study.md: the hybrid (Melodyne times and tunes the plain part, our Match to Reference then
   moves only what still differs from the reference), the no-click parts, the yardstick. Scala import not confirmed.
+- 2026-11-23 03:14 user: "the last manual fixes will be in Melodyne anyway - if I give you access to the Mac mini, can
+  you do all of it?" Answered: most of it, by measurement not by ear; what it takes (the Mac linked and awake,
+  folders added, computer use on, his explicit yes for Melodyne's panel inside Max Studio); what stays his.
