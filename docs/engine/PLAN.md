@@ -173,5 +173,35 @@ sample-rate conversion, the stretch; the real-time device callback and the Setti
   AE10) - the project's state said 100 %, but the parameter that is played stayed at 25 % until the project was
   opened again (then it jumped to 100 %). Both are set now.
 
-Next: instruments and MIDI (so real projects can be checked whole), rack instances, side-chains; then real time:
-the device callback on the Player and the Settings > Engine switch.
+**Round five (2026-11-22, 0.1.81): side-chains; today's engine and the top of the band.**
+- Side-chains (keys). `Insert::sidechain` names the track whose output - after its inserts and fader - an insert
+  hears; `Processor::processKeyed` gets it (null = silent). The keyed track runs after its key in the graph; a loop
+  of keys, a track keyed by itself and a keyed master insert are refused. Delay compensation: the key waits in a
+  delay line when it is the earlier one; when it is the later one the whole keyed track starts later.
+- A rule read in today's graph builder and kept: the key is taken BEFORE the source track's mute, so a muted (or
+  not soloed) track still keys - unlike a send, which a track that is not heard does not feed.
+- Tests: Catch2 29 cases / 308 assertions (two for keys: the arithmetic, order, mute, refusals, the project file;
+  and five placements of latency around a chain of keys - the same samples to the last bit at 0 / 3 threads and
+  512 / 100 frames; run 20 times). The yardstick's 43 cases as before.
+- In the app: "Max Engine: Check This Project" plays side-chained plug-ins - the key laid out by the plug-in's
+  wires into a wider buffer, as today's engine does (wires with a source channel under 2 from the track, the others
+  from the key; no wires: no key, there too). A key from anything but another audio track is listed as not played.
+- **Found: today's engine turns the top of the band down in every clip**, also in files at the project's own rate
+  (the app's check on the server, 44.1 kHz, the vocal and white noise, 16-bit and float files alike): against the
+  file itself 0.00 dB up to 18 kHz, -1.0 dB at 19 - 20 kHz, -7.5 dB at 20 - 21 kHz, -29 dB at 21 - 22 kHz. Max Engine
+  reproduces the file to 150 dB. Why in today's code is not read yet (a clip seems to go through its rate
+  converter's filter always). It is what was called "today's engine's own -119 dBFS" on the 105 loop, which has
+  little up there.
+- So the check's report gained a second line, the null below 16 kHz (`maxengine::lowPassed`, 127 taps), shown when
+  the whole-band number is much worse: plain project, the vocal - 59.1 dB whole band, 129.4 dB below 16 kHz; white
+  noise - 11.3 dB and 117.2 dB.
+- Side-chain in the app (the plain compressor on track 2 keyed by track 1, `MAXSTUDIO_EC_FX=sc`; `scmute`: the key
+  track muted), below 16 kHz: the vocal 124.0 / 121.6 dB; bursts of noise with nothing above 12 kHz 124.2 / 121.3 dB
+  (there the side-chain changes the render by -41.8 dB re its level, the same in both engines - the compressor
+  works only lightly at these settings, so this is not a hard test of its depth). With full-band white noise as
+  the key: 34.5 / 30.6 dB - today's key has lost its top band (the finding above), so its compressor hears a lower
+  level; not a fault of the key path, which the 12 kHz case shows.
+
+Next: instruments and MIDI (so real projects can be checked whole), rack instances; why today's engine filters a
+clip at its own rate (read its WaveNode); then real time: the device callback on the Player and the Settings >
+Engine switch.

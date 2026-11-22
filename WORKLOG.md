@@ -2420,3 +2420,12 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   (partOrnaments). Measured: song 2 ornaments 7.8 -> 5.8 c median, over 50 c 20.9 -> 16.1 %; song 1 6.5 -> 5.0 %;
   impulses 4 -> 3 and 8 -> 6. 20 cases pass. A removal of old scratch renders was refused by the safety check - not
   worked around, new folders used. 0.1.80, syntax-checked. Renders sent. T9 not synced.
+- 2026-11-22 19:37 user: "go on with the engine too"; 20:15 "go on". Max Engine: side-chains (Insert::sidechain,
+  Processor::processKeyed, graph order, delay compensation both ways; key taken before the mute as today's engine
+  does - read in its graph builder), built-in "key" / "duck" test processors, 29 cases / 308 assertions, 20 runs;
+  yardstick 43 as before. App: the check plays side-chained plug-ins by the plug-in's wires; test hook
+  MAXSTUDIO_EC_FX=sc / scmute. App built and run on the server. Found there: today's engine low-passes every clip
+  from about 19 kHz (measured against the file, vocal + white noise, 16-bit + float) - Max Engine does not; the
+  check's report now also gives the null below 16 kHz (129.4 dB plain; 124 / 121 dB with a side-chain; 34.5 dB with
+  a full-band noise key, explained by today's filtered key). First guess (16-bit quantisation) tested and dropped
+  before it was claimed. 0.1.81. T9 not synced. docs/engine/PLAN.md "Round five".

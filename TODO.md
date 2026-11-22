@@ -937,3 +937,8 @@
       20.9 -> 16.1 %, median 7.8 -> 5.8 c; impulses 4 -> 3 and 8 -> 6. Audio sent; to hear. Next: the user's ears on
       v14 (speed limit 60? drift cap natural?), the impulse at 52.3 s of song 2, residual in step with the harmonics,
       an independent check of v14 by a separate agent before it is called done, T9 sync when the Mac is linked.
+- [ ] 362 (user 2026-11-22 19:37 "go on with the engine too", 20:15 "go on") Max Engine round five, 0.1.81: side-chains
+      (keys) with delay compensation, played in "Check This Project"; the check's report shows the null below 16 kHz.
+      FOUND: today's engine turns every clip's top band down (-1 dB at 19-20 kHz, -7.5 at 20-21, -29 at 21-22, at
+      44.1 kHz; Max Engine plays the file as it is) - to read in today's code why, and to check on the Mac. Next:
+      instruments + MIDI, rack instances, the device callback + Settings > Engine switch.
