@@ -268,7 +268,8 @@ namespace MaxEngineCheck
     {
         String error;
         double tracktionSec = 0, maxSec = 0, length = 0, sampleRate = 0;
-        maxengine::NullResult null;
+        maxengine::NullResult null, nullLow;       // the whole band; below 16 kHz
+        bool haveLow = false;
         int tracks = 0, clips = 0, inserts = 0, latency = 0, otherRate = 0;
         StringArray notPlayed;
 
@@ -283,6 +284,12 @@ namespace MaxEngineCheck
             else if (null.residualRmsDb <= -399.0) s << "The two renders are the same to the last bit.\n";
             else s << "Difference: " << String (null.underReferenceDb, 1) << " dB under the render's level (residual " << String (null.residualRmsDb, 1)
                    << " dBFS, peak " << String (null.residualPeakDb, 1) << " dBFS).\n";
+            // today's engine turns the top of the band down in every clip, also in files at the project's own rate
+            // (measured in the app on the server, 2026-11-22, 44.1 kHz: -1 dB at 19 - 20 kHz, -7.5 dB at 20 - 21 kHz,
+            // -29 dB at 21 - 22 kHz; Max Engine plays such a file as it is) - so the band both play alike is shown too
+            if (haveLow && null.referenceRmsDb >= -120.0 && null.residualRmsDb > -399.0 && nullLow.underReferenceDb > null.underReferenceDb + 6.0)
+                s << "Below 16 kHz: " << String (nullLow.underReferenceDb, 1) << " dB under. The rest is above: today's engine turns the top of the band down"
+                  << " (from about 19 kHz), Max Engine plays the files as they are.\n";
             if (! null.sameLength) s << "(The renders differ in length.)\n";
             if (otherRate > 0) s << otherRate << " clips play files at another sample rate: each engine converts them in its own way, so they do not null"
                                  << " (Max Engine's own conversion error, measured on test sines: 117 - 138 dB under the signal).\n";
@@ -378,6 +385,11 @@ namespace MaxEngineCheck
                 for (int c = 0; c < 2; ++c) std::memcpy (reference.ch[(size_t) c].data(), buf.getReadPointer (c), (size_t) rr->lengthInSamples * sizeof (float));
             }
             r.null = maxengine::nullTest (reference, ours);
+            if (reference.sampleRate >= 40000.0 && r.null.residualRmsDb > -399.0 && r.null.underReferenceDb < 90.0)
+            {
+                r.nullLow = maxengine::nullTest (maxengine::lowPassed (reference, 16000.0), maxengine::lowPassed (ours, 16000.0));
+                r.haveLow = true;
+            }
             // (for looking into a difference: MAXSTUDIO_EC_KEEP=<folder> keeps both renders there)
             if (const auto keep = SystemStats::getEnvironmentVariable ("MAXSTUDIO_EC_KEEP", {}); keep.isNotEmpty())
             {

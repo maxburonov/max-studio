@@ -56,4 +56,34 @@ namespace maxengine
         r.underReferenceDb = r.referenceRmsDb - r.residualRmsDb;
         return r;
     }
+
+    Audio lowPassed (const Audio& in, double cutoffHz)
+    {
+        const int half = 63;
+        std::vector<double> h ((size_t) (2 * half + 1));
+        const double fc = cutoffHz / in.sampleRate, pi = 3.141592653589793;
+        double sum = 0;
+        for (int k = -half; k <= half; ++k)
+        {
+            const double sinc = k == 0 ? 2.0 * fc : std::sin (2.0 * pi * fc * k) / (pi * k);
+            const double x = (double) (k + half) / (2.0 * half);
+            const double w = 0.42 - 0.5 * std::cos (2.0 * pi * x) + 0.08 * std::cos (4.0 * pi * x);      // Blackman
+            h[(size_t) (k + half)] = sinc * w; sum += sinc * w;
+        }
+        for (auto& v : h) v /= sum;
+        Audio out = in;
+        for (size_t c = 0; c < in.ch.size(); ++c)
+        {
+            const auto& x = in.ch[c];
+            const long long n = (long long) x.size();
+            for (long long i = 0; i < n; ++i)
+            {
+                double acc = 0;
+                const long long k0 = std::max (-(long long) half, i - (n - 1)), k1 = std::min ((long long) half, i);
+                for (long long k = k0; k <= k1; ++k) acc += h[(size_t) (k + half)] * x[(size_t) (i - k)];
+                out.ch[c][(size_t) i] = (float) acc;
+            }
+        }
+        return out;
+    }
 }

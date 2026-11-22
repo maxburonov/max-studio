@@ -429,3 +429,16 @@ TEST_CASE ("engine: side-chains under delay compensation - latency on either sid
             }
     }
 }
+
+TEST_CASE ("engine: lowPassed keeps the band below the cutoff and removes the top")
+{
+    Audio a; a.sampleRate = 44100; a.ch.assign (2, std::vector<float> (44100));
+    auto tone = [] (double hz, size_t i) { return (float) (0.5 * std::sin (2.0 * 3.141592653589793 * hz * (double) i / 44100.0)); };
+    for (size_t i = 0; i < 44100; ++i) { a.ch[0][i] = tone (5000.0, i); a.ch[1][i] = tone (20000.0, i); }
+    const auto b = lowPassed (a, 16000.0);
+    auto rms = [] (const std::vector<float>& v) { double e = 0; for (size_t i = 1000; i + 1000 < v.size(); ++i) e += (double) v[i] * v[i]; return std::sqrt (e / (double) (v.size() - 2000)); };
+    CHECK (20.0 * std::log10 (rms (b.ch[0]) / rms (a.ch[0])) == Catch::Approx (0.0).margin (0.01));     // 5 kHz: as it was
+    CHECK (20.0 * std::log10 (rms (b.ch[1]) / rms (a.ch[1])) < -70.0);                                   // 20 kHz: gone
+    double worst = 0; for (size_t i = 1000; i < 43000; ++i) worst = std::max (worst, (double) std::abs (b.ch[0][i] - a.ch[0][i]));
+    CHECK (worst < 1e-4);                                                                               // and not moved in time
+}

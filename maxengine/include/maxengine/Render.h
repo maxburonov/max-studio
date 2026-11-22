@@ -18,4 +18,7 @@ namespace maxengine
     // how far `test` is from `reference`: the residual's RMS and peak in dB re full scale, and under the reference's RMS
     struct NullResult { double residualRmsDb = -400, residualPeakDb = -400, referenceRmsDb = -400, underReferenceDb = 0; long long frames = 0; bool sameLength = true; };
     NullResult nullTest (const Audio& reference, const Audio& test, long long skipFrames = 0);      // skipFrames: not counted at the start
+    // the audio below `cutoffHz` (a 127-tap windowed sinc, no delay): for a null test of the band two engines agree to
+    // play - today's engine turns the top of the band down in every clip (measured in the app, 2026-11-22)
+    Audio lowPassed (const Audio&, double cutoffHz);
 }
