@@ -88,7 +88,31 @@ patent's idea - ours has open ends but no such rule inside.
 - Melodyne's inner method stays unknown; only its behaviour is copied as a goal, not its code or look.
 - A neural repair stage is a later research step, not part of v14.
 
+## 7. Second round (2026-11-22 17:23): pulse instants, and what the ear accepts
+
+**Where the voice's pulses are** (Drugman et al., "Detection of glottal closure instants from speech signals: a
+quantitative review", arXiv 2001.00473; speech, six databases).
+- Five published methods compared. SEDREAMS: a mean-based signal that swings at the pitch period marks short
+  intervals, the largest step of the LPC residual inside each is the instant. Found 98.1-99.3 % of the instants,
+  0.30-0.45 ms timing error, almost unchanged down to 0 dB noise, good in reverb, fast version ~5-7 % of real time;
+  the authors recommend it for unknown conditions. YAGA equal on clean speech; DYPSA gets false alarms in noise and
+  reverb; the zero-frequency resonator is the steadiest in reverb but depends on the speaker.
+- For us: the residual's PSOLA and the timing warp cut at pitch marks; marks placed on these instants instead of on
+  waveform peaks is the published way to keep cuts out of the pulse. The same authors' test on singing voices
+  (hal-00923964) could not be opened (the site refused the reader); to read before the method is chosen.
+
+**What listeners accept** (Larrouy-Maestri et al., "The evaluation of vocal pitch accuracy: the case of operatic
+singing voices"; it also cites Sundberg 1996 and Vurma & Ross 2006).
+- Experts: a tolerance zone of about 10 c overall, wider for some tones; single intervals 20-25 c off were sometimes
+  still taken as in tune.
+- Vibrato extent and rate, tempo and register change how deviations are judged - the interval error alone did not
+  explain the ratings.
+- For us: a held note's weighted centre within about 10 c is the goal; a fixed "20 c" line for every frame counts
+  errors the ear does not hear (inside vibrato, in fast notes). The -10 / +15 c window of section 3 fits this.
+
 ## Sources
+- https://arxiv.org/pdf/2001.00473
+- https://orbi.uliege.be/bitstream/2268/160709/1/MP_Manuscript_operatic_voices.pdf
 
 - https://helpcenter.celemony.com/M5/doc/melodyneStudio5/en/M5tour_ToolModulationDrift_2
 - https://helpcenter.celemony.com/M5/doc/melodyneStudio5/en/M5tour_AudioAlgorithms
