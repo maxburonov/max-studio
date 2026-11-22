@@ -2409,3 +2409,9 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   notes off the scale (song 1) and sagging inside tuned notes (song 2) -> scaleToleranceCents and driftCapCents.
   Measured: steady stretches over 15 c 10.7 -> 7.0 % and 11.5 -> 7.8 %. 19 cases pass. 0.1.78, syntax-checked.
   Renders sent. T9 not synced (no Mac link). docs/match_reference.md "Version 14, part 2".
+- 2026-11-22 18:51 user: "go on". Part 3: melisma.py (errors by cause); song 2's melisma errors are the speed limit,
+  ornaments on part of a note, and kept notes - not the engine. Found: 12 held notes of song 2 tuned a semitone away
+  from the reference note the singer was on -> plateau rule (first version pulled two notes of song 1 off the scale;
+  narrowed to "clearly better than the median"). Speed limit in ornaments 15 -> 30 c per 5 ms (no new impulses).
+  Measured: song 2 ornaments 10.3 -> 7.8 c median, over 50 c 23.9 -> 20.9 %; 10 notes (6.7 s) back on their note.
+  19 cases pass. 0.1.79, syntax-checked. Renders sent. T9 not synced. docs/match_reference.md "Version 14, part 3".

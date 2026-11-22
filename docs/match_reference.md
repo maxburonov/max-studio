@@ -568,6 +568,52 @@ ears (Steady 0.8 was heard as less natural on 2026-11-10; the cap acts only on w
 
 **Left for part 3.** Song 2's melismas (median 19 c, 90 % 195 c) and the 32 ornaments left alone as "another line".
 
+## Version 14, part 3 (2026-11-22 18:51, "go on"): melismas, and right notes that were moved away
+
+**The measure** (`maxdsp/tools/vocalmatch/melisma.py`): over the ornament frames voiced before and after - the
+distance of the render's own pitch to the ornament's target, and each frame still over 50 c by its cause.
+
+**What v14 part 2 left on song 2** (1652 frames over 50 c of 4885): 706 in notes kept as sung on purpose (the
+ornament is not applied there by design), 472 with the shift at its speed limit (15 c per 5 ms), 455 where the
+ornament covers under half of the note (left to the note's tuning), 14 where the shift was as wanted and the render
+is elsewhere. So the engine follows; what is asked of it is the limit.
+
+**Found on the way: right notes moved a semitone away.** When one sung note lies over two or more of the reference's
+notes, the reference's centre (the median over the lined-up time) falls between them or on the other one. On song 2
+12 held notes (8.8 s) the singer had within 45 c of one of the reference's notes were tuned about 100 c away from it.
+
+**Changes.**
+- The reference's note for such a note is the one the singer is on: the reference's pitch over the note is cut into
+  plateaus (80 ms steady within 25 c); with two or more at least 80 c apart and one within 45 c of the singer - and
+  explaining the note at least 25 c better than the median - that one is taken. (Without the last condition two long
+  notes of song 1 were handed a plateau 15 c off and pulled 10 c from the scale by the reference's slow line.)
+  Research switch off: `VM_NO_PLATEAU`.
+- Inside an ornament the shift may change twice as fast (30 c per 5 ms). With the v14 engine it adds no impulse
+  (song 2: 7 -> 6). At 60 c: a little better again (below), same impulses; 30 taken until it has been heard.
+
+**Measured** (part 2 -> part 3):
+
+| | song 1 | song 2 |
+|---|---|---|
+| Notes whose target moved over 30 c | 1 (0.4 s): 79 c from the sung centre -> 15 c | 10 (6.7 s): 95 c -> 12 c |
+| Ornament frames (without kept notes), median | 3.5 -> 3.3 c | 10.3 -> 7.8 c |
+| Same, 90th percentile | 40 -> 34 c | 107 -> 118 c |
+| Same, over 50 c | 8.0 -> 6.5 % | 23.9 -> 20.9 % |
+| Steady stretches over 15 c off the scale | 7.0 -> 6.8 % | 7.8 -> 7.9 % |
+| New impulses (float) | 5 -> 4 | 7 -> 8 (two over 15 x, as before) |
+
+The speed limit alone, on song 2 (part 2's decisions): over 50 c 23.9 % at 15 c, 19.6 % at 30 c, 18.2 % at 60 c.
+(Song 2's 90th percentile rose because the notes that changed their reference note bring their ornament frames into
+the count with them: 3956 -> 4134 frames.)
+
+All 19 vocal cases pass.
+
+**Left.**
+- Song 2: 589 frames where the ornament covers under half of a note. Looked at: several are notes whose lining-up is
+  doubtful, so applying the ornament there blindly is not safe; needs the per-step anchoring of the study's plan.
+- 606 frames in notes kept on purpose, 32 ornaments left alone as another line: by design; "Your own way" decides.
+- No unit test yet for the plateau rule (the two songs are its evidence so far).
+
 ## Max Rebuild (research, 2026-11-10)
 
 The user: "remake the badly sung places with the models - the letters and the timbre are there". A badly sung frame

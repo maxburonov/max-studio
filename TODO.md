@@ -928,3 +928,7 @@
       the degree (scaleToleranceCents 12), wander inside a note capped (driftCapCents 10); steady stretches over 15 c
       10.7 -> 7.0 % and 11.5 -> 7.8 %; weighted note centre tried, no gain (research switch). Audio sent; to hear.
       Next: part 3 melismas (song 2), residual moved in step with the harmonics (irregular pulses), T9 sync when linked.
+- [ ] 360 (user 2026-11-22 18:51 "go on") v14 part 3, 0.1.79: a sung note over several reference notes takes the one
+      the singer is on (song 2: 10 notes, 6.7 s, no longer moved a semitone away); the shift twice as fast inside
+      ornaments (over 50 c 23.9 -> 20.9 %); melisma.py. Audio sent; to hear. Next: a Catch2 test for the plateau
+      rule; ornaments covering part of a note (step anchors); speed limit 60 after listening; T9 sync when linked.
