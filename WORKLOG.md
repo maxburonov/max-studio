@@ -2382,3 +2382,6 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   noise parts untouched), US 7,825,321 and US 12,334,104 (time path, correction where both voiced, filtered;
   matchability levels, 50 c), arXiv 2511.20006 / 2110.09121 / 2601.10345. Written up with the v14 plan and new
   measures: docs/match_reference_study.md. No code or version change. TODO 356.
+- 2026-11-22 17:22 user: "what else can you study?" Answered with a list of open-literature topics for Match to
+  Reference (voicing / glottal pulses, vibrato models, note segmentation, alignment, formants, neural vocoders, maqom
+  intonation, perception thresholds) and for the rest of the DAW; asked which to take first. No code change.
