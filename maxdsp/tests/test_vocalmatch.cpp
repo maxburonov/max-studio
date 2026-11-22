@@ -582,3 +582,54 @@ TEST_CASE ("match: one sung note over two of the reference's takes the one the s
     INFO ("the long note's target " << now);
     CHECK (std::abs (now - 6500.0) < 15.0);
 }
+
+TEST_CASE ("match: where the reference is silent the note is cleaned by the song's key; with no reference the key is the vocal's own (v14)")
+{
+    // the melody in C major, every third note of the vocal 30 c sharp
+    auto d = duo ([] (int i) { return i % 3 == 0 ? 30.0 : 0.0; });
+    // (1) the reference silent from 7.2 s on (over 5 s of its voice are left): the notes there have no reference
+    Signal half = d.ref;
+    for (size_t i = (size_t) (7.2 * half.sampleRate); i < half.samples.size(); ++i) half.samples[i] = 0.0f;
+    {
+        auto a = analyseMatch (d.vocal, half);
+        CHECK_FALSE (a.keyFromVocal);
+        MatchSettings s;
+        decideMatch (a, s);
+        int none = 0, moved = 0, onGrid = 0;
+        for (auto& n : a.notes)
+        {
+            if (n.decision != MatchDecision::noReference || n.note.end - n.note.start < 0.15) continue;
+            ++none;
+            if (std::abs (n.targetCents - n.userCents) > 15.0) ++moved;
+            if (std::abs (std::remainder (n.targetCents - a.tuningCents, 100.0)) < 10.0) ++onGrid;
+        }
+        INFO ("notes without a reference " << none << ", moved " << moved << ", on the scale " << onGrid);
+        REQUIRE (none >= 2);
+        CHECK (moved >= 1);                 // the sharp ones among them
+        CHECK (onGrid == none);
+        s.tuneByKey = false;                // off: they stay as sung
+        decideMatch (a, s);
+        for (auto& n : a.notes) if (n.decision == MatchDecision::noReference) CHECK (n.targetCents == n.userCents);
+    }
+    // (2) no reference at all (silence): the key is found on the vocal itself and every held note lands on its scale
+    {
+        Signal none = d.ref;
+        std::fill (none.samples.begin(), none.samples.end(), 0.0f);
+        auto a = analyseMatch (d.vocal, none);
+        CHECK (a.keyFromVocal);
+        CHECK (a.keyName() == "C major");
+        MatchSettings s;
+        decideMatch (a, s);
+        int held = 0, onGrid = 0;
+        for (auto& n : a.notes)
+        {
+            if (n.note.end - n.note.start < 0.15) continue;
+            ++held;
+            if (std::abs (std::remainder (n.targetCents - a.tuningCents, 100.0)) < 10.0) ++onGrid;
+        }
+        INFO ("held notes " << held << ", on the scale " << onGrid << ", tuning " << a.tuningCents);
+        REQUIRE (held >= 10);
+        CHECK (onGrid >= held - 1);
+        CHECK (std::abs (a.tuningCents) < 15.0);       // (a third of the notes are 30 c sharp: the tuning leans a little)
+    }
+}

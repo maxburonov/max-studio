@@ -887,11 +887,20 @@ namespace maxdsp::vocal
                     a.keyShiftCents = semis - octave;
             }
             a.octaveCents = octave + a.keyShiftCents;
+            // where the song's key is read: the reference - or, when it has under 5 s of voice (no reference to speak of,
+            // or one that is silent), the vocal itself (v14: cleaning by the song's key alone; user 2026-11-23)
+            {
+                double refVoiced = 0, userVoiced = 0;
+                for (auto& fr : a.ref.frames) if (fr.voiced) refVoiced += a.ref.hopSeconds;
+                for (auto& fr : a.user.frames) if (fr.voiced) userVoiced += a.user.hopSeconds;
+                a.keyFromVocal = refVoiced < 5.0 && userVoiced > refVoiced;
+            }
+            const F0Track& keySrc = a.keyFromVocal ? a.user : a.ref;
             double sx = 0, sy = 0;
             std::array<double, 12> pcs {};
-            for (auto& fr : a.ref.frames) if (fr.voiced) { const double ph = 2 * pi * fr.cents / 100.0; sx += std::cos (ph); sy += std::sin (ph); }
+            for (auto& fr : keySrc.frames) if (fr.voiced) { const double ph = 2 * pi * fr.cents / 100.0; sx += std::cos (ph); sy += std::sin (ph); }
             a.tuningCents = (sx == 0 && sy == 0) ? 0.0 : std::atan2 (sy, sx) / (2 * pi) * 100.0;
-            for (auto& fr : a.ref.frames)
+            for (auto& fr : keySrc.frames)
                 if (fr.voiced) pcs[(size_t) ((((int) std::lround ((fr.cents - a.tuningCents) / 100.0)) % 12 + 12) % 12)] += 1;
             // Krumhansl-Kessler key profiles (published 1982 listening data)
             static const double maj[12] = { 6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88 };
@@ -916,7 +925,7 @@ namespace maxdsp::vocal
             // not 12 fixed classes, so any mode works - major / minor, Phrygian or Hijaz colours, borrowed notes, and
             // degrees between the semitones (a maqom's neutral second / third). Measured on the user's song: 7 degrees,
             // 99.7 % of the time, each within 1.5 c of 12-TET. Needs 8 s of held notes, else the key profile above stays.
-            const auto held = splitNotes (a.ref);
+            const auto held = splitNotes (keySrc);
             std::vector<std::pair<double, double>> hn;          // (centre, seconds)
             double total = 0;
             for (auto& rn : held) if (rn.end - rn.start >= 0.12) { hn.push_back ({ rn.centreCents, rn.end - rn.start }); total += rn.end - rn.start; }
@@ -1165,6 +1174,16 @@ namespace maxdsp::vocal
                         if (std::abs (d) > s.scaleToleranceCents && std::abs (d) <= 35.0) m.targetCents = m.userCents + s.amount * d;
                     }
                     break;
+                case MatchDecision::noReference:
+                    // the reference is silent here: the note is cleaned by the song's key alone (v14; user 2026-11-23) -
+                    // onto the song's degree or its own semitone as a note sung its own way is, never more than 50 c
+                    m.targetCents = m.userCents;
+                    if (s.tuneByKey)
+                    {
+                        const double d = m.ownCents - m.userCents;
+                        if (std::abs (d) >= s.inTuneCents && std::abs (d) <= 50.0) m.targetCents = m.userCents + s.amount * d;
+                    }
+                    break;
                 default: m.targetCents = m.userCents; break;
             }
         }
@@ -1254,7 +1273,7 @@ namespace maxdsp::vocal
         if (s.steady > 0.0)
             for (auto& m : a.notes)
             {
-                if (m.decision == MatchDecision::noReference || (m.userChoice && m.decision == MatchDecision::kept)) continue;
+                if ((m.decision == MatchDecision::noReference && ! s.tuneByKey) || (m.userChoice && m.decision == MatchDecision::kept)) continue;
                 const int k0 = m.note.firstFrame, k1 = std::min (m.note.lastFrame, (int) n - 1);
                 const int in = (int) std::lround (0.06 / e.hopSeconds), out = (int) std::lround (0.04 / e.hopSeconds);
                 const int half = (int) std::lround (0.1 / e.hopSeconds), ramp = (int) std::lround (0.03 / e.hopSeconds);

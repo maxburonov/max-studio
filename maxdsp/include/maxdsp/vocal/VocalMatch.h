@@ -61,6 +61,7 @@ namespace maxdsp::vocal
         double scaleToleranceCents = 12.0;  // a held note that matches the reference but sits further than this from the
                                         // song's degree is put on the degree (0 = left as sung, as in v13); listeners let
                                         // about 10 c pass (docs/match_reference_study.md)
+        bool tuneByKey = true;          // a note where the reference is silent is cleaned by the song's key (off: left as sung)
         bool partOrnaments = true;      // an ornament covering part of a note is taken over where the singer sings it too
         double driftCapCents = 10.0;    // the slow wander left inside a note after Steady is held to about this (0 = off)
         bool toReferenceKey = false;    // the vocal sings in another key than the reference (MatchAnalysis::keyShiftCents):
@@ -112,6 +113,7 @@ namespace maxdsp::vocal
         std::array<bool, 12> scale {};        // pitch classes of the key: the ones the reference really sings (learned), else the key's
         std::vector<double> degrees;          // the song's degrees learned from the reference (cents within the octave, C = 0)
         bool scaleLearned = false;            // scale taken from the reference's notes (enough sung notes), not from the key profile
+        bool keyFromVocal = false;            // the reference has under 5 s of voice: the key and scale are the vocal's own
         double alignCost = 0.0;               // mean DTW cost per step (lower = the two takes resemble each other)
         // where the reference's sample 0 sits in the vocal's time (seconds; e.g. -3 when the reference was read from
         // 3 s before the clip); NaN = the two have no common timeline (a file), so Timing is not offered

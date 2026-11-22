@@ -2429,3 +2429,10 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   check's report now also gives the null below 16 kHz (129.4 dB plain; 124 / 121 dB with a side-chain; 34.5 dB with
   a full-band noise key, explained by today's filtered key). First guess (16-bit quantisation) tested and dropped
   before it was claimed. 0.1.81. T9 not synced. docs/engine/PLAN.md "Round five".
+- 2026-11-23 00:54 user: "in the cleaning, find the song's tonality and clean by the tonality too". Looked first at
+  what there is: the key (Krumhansl-Kessler), the tuning and the scale's degrees in cents are found already - from
+  the reference - and tuned / kept / harmony notes go onto them (targets 1-3 c off the scale). Not using it: notes
+  where the reference is silent (15 notes / 1.1 s and 30 notes / 3.4 s, 28-34 c off, left as sung), and no key at
+  all without a reference. In work: tuneByKey (those notes onto the song's degree, at most 50 c), keyFromVocal (a
+  reference under 5 s of voice: the key and scale from the vocal itself); unit test (21 cases pass); the two songs
+  running, also with no reference at all.
