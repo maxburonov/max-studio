@@ -2442,3 +2442,14 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   voices a fifth high in 3 of 4, two remedies tried and dropped because they broke the chords; mockup of the plug-in
   "Max Guide" (design/max_guide_plugin.html / .png) shown for approval before any plug-in code; the minus files asked
   for. 0.1.82, syntax-checked. docs/match_reference.md "Version 14, part 5". T9 not synced.
+- 2026-11-23 01:12 user: the mockup is approved; "if I set the BPM myself, does the plug-in obey - it must not go its
+  own way"; "we have Melodyne ARA: could cleaning be made easier through it?". 01:16: "not telling Melodyne to fix -
+  leaning on it to clean the tones; its pitching is clean". Answered: the project's tempo rules, the plug-in only
+  shows its finding and has a button; ARA lets a host ask for time-stretch only, no pitch (checked in
+  ara_sdk/ARA_API/ARAInterface.h: playback transformations, content types) - three ways offered. Coded: KeyFinder
+  merge, MatchExtras::song (the track's tuning as the grid, 22 vocal cases pass), src/MaxGuide.h (plug-in + window per
+  the mockup, the tempo card changed to show the project's tempo as the one in force), registration, three Action
+  List entries, the panel's "No reference" choice; tracks with Max Guide are no longer offered as a reference.
+  0.1.83, Main.cpp syntax-checked; not built or run yet.
+- 2026-11-23 03:01 user: "are ways 1-2 by the reference?" Answered: 1 no (Melodyne's macro knows only the scale),
+  2 yes (it feeds our reference-based cleaning).

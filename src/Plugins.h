@@ -14,6 +14,7 @@
 #include "MaxAType.h"
 #include "MaxRemix.h"
 #include "MaxSampler.h"
+#include "MaxGuide.h"
 
 //==============================================================================
 // Master monitoring utility: MONO / phase. Never applied when rendering.

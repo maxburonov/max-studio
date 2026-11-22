@@ -43,7 +43,8 @@ namespace MatchRef
         mv::Signal mono;
     };
 
-    struct ReferenceChoice { String name; te::Track* track = nullptr; File file; };
+    // (none: no reference vocal at all - the vocal is cleaned by the song's key alone, 2026-11-23)
+    struct ReferenceChoice { String name; te::Track* track = nullptr; File file; bool none = false; };
 
     class Panel : public Component, private Timer
     {
@@ -52,6 +53,8 @@ namespace MatchRef
         // the clip's live take is replaced, not a new take made)
         std::function<std::optional<AudioBuffer<float>> (te::Track&, te::TimeRange, double)> readTrack;
         std::function<void (const AudioBuffer<float>&, bool live)> onRender;
+        // the song's key and tuning from the backing track (Max Guide), when the project has one
+        std::function<mv::MatchExtras::Song()> songKey;
 
         Panel (te::Engine& e, std::shared_ptr<Vocal> v, std::vector<ReferenceChoice> choices, int preselect)
             : engine (e), vocal (std::move (v)), refs (std::move (choices))
@@ -304,6 +307,7 @@ namespace MatchRef
         {
             mv::Signal s;
             s.sampleRate = vocal->rate;
+            if (c.none) { s.samples.assign (vocal->mono.samples.size(), 0.0f); return s; }      // silence: no reference
             if (c.track != nullptr)
             {
                 if (! readTrack) return {};
@@ -350,10 +354,14 @@ namespace MatchRef
             auto v = vocal;
             const double refStart = c.track != nullptr ? std::max (0.0, vocal->editStart - 3.0) - vocal->editStart
                                                        : std::numeric_limits<double>::quiet_NaN();
-            worker = std::thread ([j, v, refStart, r = std::move (*ref)]
+            const auto song = songKey ? songKey() : mv::MatchExtras::Song();
+            const bool none = c.none;
+            worker = std::thread ([j, v, refStart, song, none, r = std::move (*ref)]
             {
                 std::vector<double> refHz;
                 mv::MatchExtras ex;
+                ex.song = song;
+                if (! none)
                 {
                     std::vector<float> rs (r.samples.begin(), r.samples.end());
                     if (NeuralModels::vocalPitch (rs, r.sampleRate, refHz, [j] (float x) { j->progress = 0.05 * x; return ! j->cancel.load(); }) && ! refHz.empty())
@@ -694,7 +702,8 @@ namespace MatchRef
             {
                 auto rr = refR.reduced (12, 8); rr.removeFromTop (16);
                 String line = job != nullptr && job->kind == 0 ? "listening to both voices and lining them up" : hasResult()
-                    ? "lined up automatically" + String (CharPointer_UTF8 (" \xc2\xb7 ")) + an.keyName()
+                    ? String (an.keyFromVocal ? (an.keyFromSong ? "no reference: by the song's key (Max Guide)" : "no reference: by the key found on the voice") : "lined up automatically")
+                      + String (CharPointer_UTF8 (" \xc2\xb7 ")) + an.keyName()
                       + (neuralPitch ? String (CharPointer_UTF8 (" \xc2\xb7 AI pitch")) : String())
                       + (std::abs (std::remainder (an.tuningCents, 100.0)) >= 3 ? String (CharPointer_UTF8 (" \xc2\xb7 tuned ")) + String (std::remainder (an.tuningCents, 100.0) >= 0 ? "+" : "")
                                                                                   + String (roundToInt (std::remainder (an.tuningCents, 100.0))) + " c" : String())

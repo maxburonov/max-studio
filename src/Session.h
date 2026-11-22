@@ -149,6 +149,7 @@ struct PluginChoice
         addBuiltIn (MaxTapePlugin::xmlTypeName,        "Max Tape",       "Saturation", false);
         addBuiltIn (MaxRackPlugin::xmlTypeName,        "Max Virtual Mix Rack", "Vocal", false);
         addBuiltIn (MaxVoicePlugin::xmlTypeName,       "Max Voice",      "Vocal", false);
+        addBuiltIn (MaxGuidePlugin::xmlTypeName,       "Max Guide",      "Vocal", false);
         addBuiltIn (MaxRemixPlugin::xmlTypeName,       "Max Remix FX", "Modulation", false);
         addBuiltIn (MaxSamplerPlugin::xmlTypeName,     "Max Sampler", "Instrument", true);
         addBuiltIn (te::CompressorPlugin::xmlTypeName, "MS Compressor",  "Compressor", false);

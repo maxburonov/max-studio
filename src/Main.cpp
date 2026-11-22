@@ -653,6 +653,10 @@ public:
         setSize (1600, 1000);
 
         TrackLane::onPaste = [this] { pasteClipboard(); };
+        MaxGuidePlugin::setProjectTempoHook = [] (te::Edit& e, double bpm)
+        {
+            if (auto* t = e.tempoSequence.getTempo (0)) { e.getUndoManager().beginNewTransaction ("Project Tempo from Max Guide"); TempoEdit::setBpm (e, *t, bpm); }
+        };
         // test hooks (used for automated screenshots)
         auto shot = SystemStats::getEnvironmentVariable ("MAXSTUDIO_SHOT", {});
         if (shot.isNotEmpty())
@@ -10091,6 +10095,8 @@ public:
         for (auto* at : te::getAudioTracks (project.getEdit()))
         {
             if (at == c->getTrack()) continue;
+            // (a track with Max Guide on it is the backing track, not a reference vocal)
+            { bool backing = false; for (auto* pl : at->pluginList) backing = backing || dynamic_cast<MaxGuidePlugin*> (pl) != nullptr; if (backing) continue; }
             bool overlaps = false;
             for (auto* cl : at->getClips())
                 if (dynamic_cast<te::WaveAudioClip*> (cl) != nullptr && cl->getPosition().getEnd().inSeconds() > v->editStart
@@ -10101,8 +10107,23 @@ public:
             refs.push_back ({ name, at, File() });
         }
         if (pre < 0 && ! refs.empty()) pre = 0;
+        // no reference vocal: cleaned by the song's key alone (chosen by itself only when there is nothing else and a
+        // Max Guide has the song's key)
+        refs.push_back ({ "No reference - clean by the song's key", nullptr, File(), true });
+        if (pre < 0 && MaxGuidePlugin::guideOf (project.getEdit()) != nullptr) pre = (int) refs.size() - 1;
         auto* panel = new MatchRef::Panel (project.engine, v, refs, pre);
         Component::SafePointer<MainComponent> safe (this);
+        panel->songKey = [safe] () -> maxdsp::vocal::MatchExtras::Song
+        {
+            maxdsp::vocal::MatchExtras::Song s;
+            if (safe == nullptr) return s;
+            if (auto* g = MaxGuidePlugin::guideOf (safe->project.getEdit()))
+            {
+                const auto f = g->found();
+                s.valid = f.keyValid; s.root = f.root; s.minor = f.minor; s.tuningCents = f.tuningCents; s.confidence = f.confidence;
+            }
+            return s;
+        };
         panel->readTrack = [safe] (te::Track& t, te::TimeRange range, double rate) -> std::optional<AudioBuffer<float>>
         {
             if (safe == nullptr) return {};
@@ -12524,6 +12545,39 @@ public:
         {
             if (auto* t = project.selectedTrack.get()) { TrackHelpers::toggleAllFx (t->pluginList, project.getEdit()); repaint(); }
             else setStatus ("Select a track first");
+        });
+        // (2026-11-23) Max Guide: the backing track's key and tempo. On the selected track: the plug-in is put there if it
+        // is not yet, and the track's clips are analysed; nothing else in the project changes
+        add ("Max Guide: Analyse the Selected Track (Key and Tempo)", "Track", [this]
+        {
+            auto* t = project.selectedTrack.get();
+            if (t == nullptr) { setStatus ("Select the backing track first"); return; }
+            MaxGuidePlugin* g = nullptr;
+            for (auto* pl : t->pluginList) if (auto* x = dynamic_cast<MaxGuidePlugin*> (pl)) g = x;
+            if (g == nullptr)
+                if (auto pl = project.getEdit().getPluginCache().createNewPlugin (MaxGuidePlugin::xmlTypeName, {}))
+                {
+                    project.getEdit().getUndoManager().beginNewTransaction ("Max Guide");
+                    t->pluginList.insertPlugin (pl, 0, nullptr);
+                    g = dynamic_cast<MaxGuidePlugin*> (pl.get());
+                }
+            if (g == nullptr) { setStatus ("Max Guide could not be put on this track"); return; }
+            g->analyseTrackNow();
+            const auto f = g->found();
+            setStatus (! f.keyValid ? (g->message.isNotEmpty() ? "Max Guide: " + g->message : String ("Max Guide: not enough pitched sound on this track"))
+                                    : "Max Guide: " + f.keyName() + " (" + f.sureness() + ")" + (f.tempoValid ? ", " + String (f.bpm, 1) + " BPM on the track" : String())
+                                      + "; the project's tempo stays " + String (g->projectBpm(), 2));
+            repaint();
+        });
+        add ("Max Guide: Set the Project's Key to the Found One", "Track", [this]
+        {
+            if (auto* g = MaxGuidePlugin::guideOf (project.getEdit())) { setStatus (g->setProjectKey() ? "Project's key: " + g->found().keyName() : String ("Max Guide: no key found yet")); repaint(); }
+            else setStatus ("No Max Guide with a key in this project (put it on the backing track and analyse)");
+        });
+        add ("Max Guide: Set the Project's Tempo to the Found One", "Track", [this]
+        {
+            if (auto* g = MaxGuidePlugin::guideOf (project.getEdit())) { setStatus (g->setProjectTempo() ? "Project's tempo: " + String (g->found().bpm, 2) + " BPM" : String ("Max Guide: no tempo found yet")); repaint(); }
+            else setStatus ("No Max Guide with a key in this project (put it on the backing track and analyse)");
         });
         // (2026-11-21) our own engine beside today's: this project rendered by both and compared; nothing is changed
         add ("Max Engine: Check This Project", "File", [this]

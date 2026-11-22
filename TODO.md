@@ -948,3 +948,11 @@
       in tests right; real minus NOT measured; solo voices 1 of 4). WAITING: the user's yes on the mockup
       design/max_guide_plugin.png and the two songs' minus files. Then: the Max Guide plug-in (te::Plugin, key +
       beats, offline over the track's clips), its key / beat handed to Match to Reference, Action List entry.
+- [ ] 364 (user 2026-11-23 01:12: the mockup is fine; the project's BPM must rule; Melodyne - "lean on it to clean the
+      tones"; 03:01: are ways 1-2 by the reference?) 0.1.83: Max Guide plug-in coded (src/MaxGuide.h: key, notes,
+      tuning, tempo beside the project's; nothing changes the project but its two buttons; Action List x3), Match to
+      Reference: "No reference - clean by the song's key" + the Guide's key and tuning. Syntax-checked ONLY: not
+      built, not run, no screenshot yet. Open: run it in the app on the server; the minus files (finder not measured
+      on a real one); beats -> the vocal's timing; Melodyne: ARA has no pitch command (read in ara_sdk) - way 1 (key
+      to Melodyne, its own macro), way 2 (its notes into our cleaning), way 3 (measure its renders) - waiting for
+      the user's choice and, for 3, exported files.

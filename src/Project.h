@@ -43,6 +43,7 @@ public:
         engine.getPluginManager().createBuiltInType<MaxATypePlugin>();
         engine.getPluginManager().createBuiltInType<MaxRemixPlugin>();
         engine.getPluginManager().createBuiltInType<MaxSamplerPlugin>();
+        engine.getPluginManager().createBuiltInType<MaxGuidePlugin>();
         auto& dm = engine.getDeviceManager();
         dm.deviceManager.addChangeListener (&deviceListener);
         StartupLog::stage ("  audio device: " + (dm.deviceManager.getCurrentAudioDevice() != nullptr ? dm.deviceManager.getCurrentAudioDevice()->getName() : String ("none"))
