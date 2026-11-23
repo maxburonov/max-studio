@@ -956,3 +956,7 @@
       on a real one); beats -> the vocal's timing; Melodyne: ARA has no pitch command (read in ara_sdk) - way 1 (key
       to Melodyne, its own macro), way 2 (its notes into our cleaning), way 3 (measure its renders) - waiting for
       the user's choice and, for 3, exported files.
+- [ ] 365 (user 2026-11-23 04:45-04:57): Match to Reference window rebuilt (AI at work, stages, notes feed, result, Open in Melodyne
+      with markers) - 0.1.85 coded, syntax checked, screenshots from the server build to look at; to try on the Mac with the Qizim
+      song. Open: the "Glide" knob (robot sound at melisma steps: the render's steps are faster than the singer's own - engine
+      change); remaining crackles (21) and false notes over 15 c (4.8 %); the check has no knob-free unit test yet (only the Qizim vocal).

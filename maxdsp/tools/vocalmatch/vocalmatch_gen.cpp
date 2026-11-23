@@ -16,6 +16,8 @@
 #include "maxdsp/vocal/Synth.h"
 #include "maxdsp/vocal/Units.h"
 #include "maxdsp/vocal/VocalMatch.h"
+#include "maxdsp/vocal/MatchCheck.h"
+#include <chrono>
 #include "maxdsp/vocal/WavIO.h"
 #include <algorithm>
 #include <cmath>
@@ -711,6 +713,13 @@ int main (int argc, char** argv)
             double cover = 0;
             for (auto& sp : a.ornamentSpans) cover += (sp.second - sp.first + 1) * a.user.hopSeconds;
             const auto mono = renderMatch (v, a, s);
+            if (std::getenv ("VM_CHECK"))
+            {
+                const auto t0 = std::chrono::steady_clock::now();
+                const auto ck = checkMatch (v, mono, a.tuningCents);
+                std::printf ("check (%.1f s): steady %d, falsh %d (%.1f %%), crackles %d, steps %d, robot %d\n", std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count(),
+                             ck.steadyStretches, ck.falshStretches, 100.0 * ck.falshShare, ck.crackles, ck.steps, ck.robots);
+            }
             HarmonicNet h; h.loadBuiltIn();
             const auto rt2 = neuralTrack (mono, PYin().analyse (mono), h, NeuralMode::hybrid, h.voicingAssist, {});
             {

@@ -2,12 +2,13 @@
 // Match to Reference (user 2026-11-09 14:46 / 14:57): a vocal clip tuned toward a reference vocal - smart, not 1:1:
 // a note sung as the reference's note but out of tune moves toward it; a note sung another way on purpose (another
 // note held, a run, a harmony line, another octave) stays. Only the note centres move, so the vibrato, the slides and
-// the breaths stay the singer's own. One render command, no pitch editor (CLAUDE.md) - with one exception (the user,
-// 2026-11-10 14:16): a note can be dragged to another tone by hand here. The engine is maxdsp/vocal (VocalMatch.h).
-// Design (2026-11-10): design/match_reference_pitch.png (the pitch view: piano rows, note blocks, one pitch line, Play,
-// Original | Matched, Zoom, Live on the track, the AI marks) and design/match_reference_controls.png (the controls:
-// PITCH · AI, FEEL, VOICE · AI).
+// the breaths stay the singer's own. One render command, no pitch editor (CLAUDE.md). The hand-drag exception of
+// 2026-11-10 ended on 2026-11-23: the window has no editor of its own, the user cleans the result by hand in Melodyne.
+// The engine is maxdsp/vocal (VocalMatch.h); the result is checked by MatchCheck.h (false notes, crackles, robot steps).
+// Design (2026-11-23): design/match_reference_v2.html - the AI at work (stages, a live notes feed, an animated overview),
+// then the result (what was measured) and "Open in Melodyne - to fix by hand" with the places to look at as markers.
 #include "maxdsp/vocal/VocalMatch.h"
+#include "maxdsp/vocal/MatchCheck.h"
 #include "maxdsp/vocal/Rebuild.h"
 #include "maxdsp/vocal/PYin.h"
 #include "maxdsp/vocal/Synth.h"       // the self-test (synthetic singers)
@@ -55,6 +56,9 @@ namespace MatchRef
         std::function<void (const AudioBuffer<float>&, bool live)> onRender;
         // the song's key and tuning from the backing track (Max Guide), when the project has one
         std::function<mv::MatchExtras::Song()> songKey;
+        // "Open in Melodyne - to fix by hand": the take is rendered, then this is called with the places to look at
+        std::function<void (const std::vector<mv::CheckMark>&)> onMelodyne;
+        std::function<bool()> melodyneAvailable;
 
         Panel (te::Engine& e, std::shared_ptr<Vocal> v, std::vector<ReferenceChoice> choices, int preselect)
             : engine (e), vocal (std::move (v)), refs (std::move (choices))
@@ -94,7 +98,7 @@ namespace MatchRef
             refKey.setToggleState (settings.toReferenceKey, dontSendNotification);
             for (auto* b : { &onScale, &harmonies, &formants, &refKey }) { b->onClick = [this] { settingsChanged(); }; addAndMakeVisible (*b); }
             // Max Rebuild (2026-11-10): the badly sung places from the singer's own voice (needs ContentVec)
-            rebuild.setButtonText ({});
+            rebuild.setButtonText ("Rebuild from your own voice");
             rebuild.getProperties().set ("on", (int64) C::cyan.getARGB());
             rebuild.setToggleState (NeuralModels::haveContentVec(), dontSendNotification);
             rebuild.setEnabled (NeuralModels::haveContentVec());
@@ -132,24 +136,33 @@ namespace MatchRef
                 b.onClick = [this, i] { if (srcBtn[(size_t) i].getToggleState()) sourceChanged(); };
                 addAndMakeVisible (b);
             }
-            live.setButtonText ("Live on the track");
-            live.onClick = [this] { if (live.getToggleState()) { liveDue = Time::getMillisecondCounter() + 200; startTimerHz (15); } repaint(); };
-            addAndMakeVisible (live);
-            zoom.setSliderStyle (Slider::LinearHorizontal);
-            zoom.setTextBoxStyle (Slider::NoTextBox, false, 0, 0);
-            zoom.setRange (1.0, 24.0, 0.01); zoom.setSkewFactor (0.5);
-            zoom.setValue (1.0, dontSendNotification);
-            zoom.setColour (Slider::trackColourId, C::violet); zoom.setColour (Slider::backgroundColourId, Colour (0xff2d2d3a));
-            zoom.setColour (Slider::thumbColourId, Colours::white);
-            zoom.onValueChange = [this] { const double c = viewStart + viewLen() * 0.5; viewLenSec = vocal->length / zoom.getValue(); viewStart = c - viewLen() * 0.5; clampView(); repaint(); };
-            addAndMakeVisible (zoom);
+            live.onClick = [this] { if (live.getToggleState()) { liveDue = Time::getMillisecondCounter() + 200; startTimerHz (15); } };   // (no control: the tests and the old projects)
             viewLenSec = std::max (0.5, vocal->length);
 
             renderBtn.setButtonText ("Render as a new take");
             renderBtn.getProperties().set ("gradient", true); renderBtn.getProperties().set ("big", true); renderBtn.getProperties().set ("spark", true);
             renderBtn.onClick = [this] { renderTake(); };
             addAndMakeVisible (renderBtn);
-            setSize (1360, 728);
+            melodyneBtn.setButtonText ("Open in Melodyne - to fix by hand");
+            melodyneBtn.getProperties().set ("gradient", true); melodyneBtn.getProperties().set ("big", true); melodyneBtn.getProperties().set ("spark", true);
+            melodyneBtn.onClick = [this] { openInMelodyne(); };
+            addAndMakeVisible (melodyneBtn);
+            stopWorkBtn.setButtonText ("Stop");
+            stopWorkBtn.getProperties().set ("big", true);
+            stopWorkBtn.onClick = [this] { stopWork(); };
+            addAndMakeVisible (stopWorkBtn);
+            // the net the strip shows while the AI works: 8 layers of 6 nodes
+            {
+                Random rnd (77);
+                for (int l = 0; l < 8; ++l)
+                    for (int k = 0; k < 6; ++k)
+                        netNodes.push_back ({ (l + 0.5f + 0.25f * (rnd.nextFloat() - 0.5f)) / 8.0f, (k + 0.6f + 0.5f * (rnd.nextFloat() - 0.5f)) / 6.6f });
+                for (int l = 0; l + 1 < 8; ++l)
+                    for (int a = 0; a < 6; ++a)
+                        for (int b = 0; b < 6; ++b)
+                            if (rnd.nextFloat() < 0.55f) netEdges.push_back ({ l * 6 + a, (l + 1) * 6 + b });
+            }
+            setSize (1360, 830);
             enableButtons();
             firstChoice = preselect;
         }
@@ -175,9 +188,10 @@ namespace MatchRef
         mv::MatchSettings& currentSettings() { return settings; }
         String statsText() const { return stats; }
         void chooseReference (int i) { refBox.setSelectedId (i + 1, sendNotificationSync); }
-        void toggleNote (int i) { mv::toggleMatchNote (an, i, settings); updateStats(); editChanged (i); repaint(); }
-        void dragNoteTo (int i, double cents) { mv::setMatchNoteTarget (an, i, cents, settings); updateStats(); editChanged (i); repaint(); }
+        const mv::MatchCheck& checkResult() const { return check; }
+        bool checked() const { return haveCheck; }
         void pressRender() { renderTake(); }
+        void pressMelodyne() { openInMelodyne(); }
         void setTiming (int i) { timingBtn[(size_t) std::clamp (i, 0, 2)].setToggleState (true, sendNotificationSync); }
         void setLive (bool on) { live.setToggleState (on, sendNotificationSync); }
         void waitForWork() { if (worker.joinable()) worker.join(); timerCallback(); }
@@ -187,8 +201,9 @@ namespace MatchRef
             while (Time::getMillisecondCounter() < end)
             {
                 waitForWork();
-                if (job == nullptr && ! pendingRegion && ! pendingFull && (! live.getToggleState() || liveDue == 0)) break;
+                if (job == nullptr && ! pendingRegion && ! pendingFull && ! autoFlow && autoDue == 0 && (! live.getToggleState() || liveDue == 0)) break;
                 if (live.getToggleState() && liveDue != 0) liveDue = 1;          // (tests: no waiting for the idle time)
+                if (autoDue != 0) autoDue = 1;
                 timerCallback();
             }
         }
@@ -203,13 +218,14 @@ namespace MatchRef
             mv::MatchAnalysis result;
             AudioBuffer<float> rendered;
             String error;
-            int kind = 0;               // 0 analysis, 1 the preview (mono, whole), 2 the take, 3 a stretch of the preview, 4 the live take
+            int kind = 0;               // 0 analysis, 1 the preview (mono, whole), 2 the take, 3 a stretch of the preview, 4 the live take, 5 the check
             bool neural = false;        // the reference's pitch came from the neural model
             std::shared_ptr<mv::ContentFeatures> content;     // the vocal's content features (Rebuild)
             std::vector<double> vocalConf;                     // RMVPE's confidence on the vocal, per 10 ms
             int rebuiltPlaces = -1;                            // (a render with Rebuild)
             std::shared_ptr<mv::TimbreTrack> timbre;           // (a whole render: kept for the stretches)
             double from = 0.0;                                 // (a stretch: where it starts, seconds)
+            mv::MatchCheck check;                              // (kind 5)
         };
 
         Look look;
@@ -224,19 +240,29 @@ namespace MatchRef
         std::thread worker;
         String stats, message;
         ComboBox refBox;
-        Slider howFar, steady, nola, feel, zoom;
+        Slider howFar, steady, nola, feel;
         ToggleButton harmonies, formants, refKey, onScale, rebuild, live;
         std::array<TextButton, 3> timingBtn, wayBtn;
         std::array<TextButton, 2> srcBtn;
         PlayButton playBtn; StopButton stopBtn;
-        TextButton renderBtn;
+        TextButton renderBtn, melodyneBtn, stopWorkBtn;
+        // the flow: analysis -> the preview render -> the check, by itself (autoFlow); a change of a setting does the last two again
+        mv::MatchCheck check; bool haveCheck = false, autoFlow = false, melodyneAfter = false;
+        uint32 autoDue = 0;
+        double workStart = 0.0;
+        StringArray feed; size_t feedShown = 0; int lastStage = -2;
+        Path curveUser, curveRef, curveMatch; double lo = 5500, hi = 7500;
+        struct Particle { float x, y, vx, vy, life; Colour c; };
+        struct Wave { float x, r; };
+        std::vector<Particle> particles; std::vector<Wave> waves;
+        std::vector<Point<float>> netNodes; std::vector<std::pair<int, int>> netEdges;
+        Random fxRandom { 4242 };
         std::shared_ptr<mv::ContentFeatures> content;
         std::vector<double> vocalConf;
         std::shared_ptr<mv::TimbreTrack> timbre;                // from the last whole render (the AI marks; the stretches)
         int rebuiltPlaces = -1;
         bool neuralPitch = false;
-        Rectangle<int> laneR, keysR, rulerR, transportR, legendR, ctrlR, footR, vocalR, refR;
-        Rectangle<int> secPitch, secFeel, secVoice, rebuildCard;
+        Rectangle<int> transportR, stripR, plotR, stagesR, ctrlR, resultR, footR, vocalR, refR, keyR;
         int lastRef = -1, firstChoice = -1;
         double viewStart = 0.0, viewLenSec = 1.0;
         // the player
@@ -254,21 +280,29 @@ namespace MatchRef
         double dirty0 = 1e9, dirty1 = -1e9;
         uint32 liveDue = 0;             // when the live take is due (ms counter; 0 = nothing to do)
         int liveCount = 0;
-        // dragging a note
-        int dragNote = -1; float dragY0 = 0; double dragCents0 = 0, dragCents = 0; bool dragMoved = false;
 
         double viewLen() const { return std::max (0.25, viewLenSec); }
         void clampView() { viewStart = std::clamp (viewStart, 0.0, std::max (0.0, vocal->length - viewLen())); }
 
         void enableButtons()
         {
-            const bool ready = hasResult() && (job == nullptr || job->kind == 3 || job->kind == 4 || job->kind == 1);
-            for (auto& b : timingBtn) b.setEnabled (! hasResult() || an.timingAvailable());
+            const bool busy = working();
+            const bool ready = hasResult() && ! busy;
+            for (auto& b : timingBtn) b.setEnabled (! busy && (! hasResult() || an.timingAvailable()));
+            for (auto& b : wayBtn) b.setEnabled (! busy);
+            for (auto* s : { &howFar, &steady, &nola, &feel }) s->setEnabled (! busy);
+            for (auto* b : { &onScale, &harmonies, &formants, &refKey }) b->setEnabled (! busy);
+            rebuild.setEnabled (! busy && NeuralModels::haveContentVec());
+            refBox.setEnabled (! busy);
             refKey.setVisible (hasResult() && an.keyShiftCents != 0.0);
-            playBtn.setEnabled (vocal->mono.samples.size() > 0);
-            srcBtn[1].setEnabled (hasResult());
-            live.setEnabled (hasResult() && onRender != nullptr);
+            playBtn.setEnabled (vocal->mono.samples.size() > 0 && ! busy);
+            stopBtn.setEnabled (! busy);
+            srcBtn[0].setEnabled (! busy);
+            srcBtn[1].setEnabled (ready);
+            renderBtn.setVisible (ready); melodyneBtn.setVisible (ready);
+            stopWorkBtn.setVisible (busy);
             renderBtn.setEnabled (ready && job == nullptr);
+            melodyneBtn.setEnabled (ready && job == nullptr && onMelodyne != nullptr);
         }
 
         void referenceChosen()
@@ -346,6 +380,12 @@ namespace MatchRef
             if (worker.joinable()) worker.join();
             an = {};
             previewStale = true; matchedPreview.setSize (0, 0); timbre = nullptr;
+            haveCheck = false; check = {}; autoFlow = false; autoDue = 0; melodyneAfter = false;
+            feed.clear(); feedShown = 0; lastStage = -2; particles.clear(); waves.clear();
+            curveUser.clear(); curveRef.clear(); curveMatch.clear();
+            workStart = nowSec();
+            feedPush ("reading your take: " + vocal->clipName + " (" + timeText (vocal->length) + ")");
+            feedPush ("reference: " + c.name);
             auto ref = referenceSignal (c);
             if (! ref) { message = "The reference could not be read (" + c.name + ")"; job = nullptr; enableButtons(); repaint(); return; }
             message = {};
@@ -394,7 +434,7 @@ namespace MatchRef
                 j->result.refStartInVocal = refStart;
                 j->done = true;
             });
-            startTimerHz (15);
+            startTimerHz (30);
             enableButtons();
             repaint();
         }
@@ -418,6 +458,8 @@ namespace MatchRef
             mv::decideMatch (an, settings);
             updateStats();
             editChanged (-1);
+            if (hasResult() && ! working()) { autoDue = Time::getMillisecondCounter() + 900; haveCheck = false; pendingFull = false; startTimerHz (30); }
+            enableButtons();
             repaint();
         }
 
@@ -461,6 +503,7 @@ namespace MatchRef
             for (auto& a : anchors) if (std::abs (a.to - a.from) > 0.002) { ms += std::abs (a.to - a.from) * 1000.0; ++moved; }
             if (moved > 0) stats << ", " << moved << " note starts moved (" << roundToInt (ms / moved) << " ms)";
             editCache = mv::matchEdit (an, settings);
+            buildCurves();
         }
 
         void timerCallback() override
@@ -477,12 +520,36 @@ namespace MatchRef
             {
                 playPos = transport.getCurrentPosition();
                 if (! transport.isPlaying()) { stopPlayer(); playPos = 0.0; }
-                // the view follows the playhead
-                if (playPos > viewStart + viewLen() * 0.92) { viewStart = playPos - viewLen() * 0.1; clampView(); }
             }
             playBtn.playing = playerOn; playBtn.repaint();
-            if (job == nullptr && ! playerOn && ! pendingFull && ! pendingRegion && liveDue == 0) stopTimer();
+            if (working()) animate();
+            if (job == nullptr && ! playerOn && ! pendingFull && ! pendingRegion && liveDue == 0 && autoDue == 0 && ! working()) stopTimer();
             repaint();
+        }
+
+        // the strip's life and the notes feed (one step, 30 per second)
+        void animate()
+        {
+            double f; const int st = stageNow (f);
+            if (st != lastStage)
+            {
+                if (st >= 0 && st < numStages) feedPush (String (st + 1) + " / 6  " + stageTitle (st));
+                if (lastStage >= -1) waves.push_back ({ beamPos(), 0.0f });
+                lastStage = st;
+            }
+            // the decisions, in time order, one after another once the AI knows them
+            if (hasResult() && feedShown < an.notes.size()) { for (int k = 0; k < 2 && feedShown < an.notes.size(); ++k) feedPush (noteLine (an.notes[feedShown++])); }
+            else if (! hasResult() && st >= 0 && st < 4 && fxRandom.nextInt (14) == 0)
+                feedPush (String (st == 0 ? "frames " : st == 1 ? "path " : st == 2 ? "pitch " : "note ") + String (fxRandom.nextInt (9000)) + String (st == 0 ? " read" : st == 1 ? " lined up" : st == 2 ? " tracked" : " weighed"));
+            const float bx = beamPos();
+            const auto r = stripR.toFloat();
+            for (int k = 0; k < 4; ++k)
+                particles.push_back ({ bx, r.getY() + 40 + fxRandom.nextFloat() * (r.getHeight() - 80), (fxRandom.nextFloat() - 0.2f) * 2.4f, (fxRandom.nextFloat() - 0.5f) * 2.0f, 1.0f,
+                                       fxRandom.nextBool() ? C::cyan : C::violet });
+            for (auto& p : particles) { p.x += p.vx; p.y += p.vy; p.life -= 0.035f; }
+            particles.erase (std::remove_if (particles.begin(), particles.end(), [] (const Particle& p) { return p.life <= 0.0f; }), particles.end());
+            for (auto& w : waves) w.r += 9.0f;
+            waves.erase (std::remove_if (waves.begin(), waves.end(), [] (const Wave& w) { return w.r > 420.0f; }), waves.end());
         }
 
         void finished (Job& j)
@@ -497,7 +564,7 @@ namespace MatchRef
                 mv::decideMatch (an, settings);
                 updateStats();
                 if (an.notes.empty()) message = "No sung notes were found in this clip";
-                viewStart = 0.0; viewLenSec = vocal->length / zoom.getValue();
+                else { autoFlow = true; feedShown = 0; feedPush ("notes found: " + String ((int) an.notes.size()) + " - deciding each one"); startRender (1); return; }
             }
             else if (j.kind == 1)
             {
@@ -506,6 +573,21 @@ namespace MatchRef
                 if (j.timbre != nullptr) timbre = j.timbre;
                 if (j.rebuiltPlaces >= 0) { rebuiltPlaces = j.rebuiltPlaces; updateStats(); }
                 if (playWhenReady || (playerOn && playingWhich == 1)) { playWhenReady = false; play (matchedPreview, 1, playerOn ? transport.getCurrentPosition() : playPos); }
+                if (autoFlow)
+                {
+                    if (autoDue == 0 && matchedPreview.getNumSamples() > 0) { feedPush ("the new voice is ready - checking it"); startCheck(); return; }
+                    if (autoDue != 0) { enableButtons(); repaint(); return; }       // (a setting changed meanwhile: rendered again first)
+                    autoFlow = false;
+                }
+            }
+            else if (j.kind == 5)
+            {
+                autoFlow = false;
+                if (j.check.ok)
+                {
+                    check = std::move (j.check); haveCheck = true;
+                    feedPush ("checked: " + String ((int) check.marks.size()) + " places to look at");
+                }
             }
             else if (j.kind == 3)
             {
@@ -523,6 +605,11 @@ namespace MatchRef
             {
                 if (j.rendered.getNumSamples() > 0 && onRender) { onRender (j.rendered, j.kind == 4); if (j.kind == 4) ++liveCount; }
                 if (j.kind == 2) message = j.rendered.getNumSamples() > 0 ? "Rendered: the clip plays the matched take (Takes in the clip menu go back)" : "The render failed";
+                if (j.kind == 2 && melodyneAfter)
+                {
+                    melodyneAfter = false;
+                    if (j.rendered.getNumSamples() > 0 && onMelodyne) onMelodyne (haveCheck ? check.marks : std::vector<mv::CheckMark>());
+                }
                 else message = "Live: the track plays the matched voice";
                 if (j.rebuiltPlaces >= 0) { rebuiltPlaces = j.rebuiltPlaces; updateStats(); }
             }
@@ -534,6 +621,14 @@ namespace MatchRef
         void pumpWork()
         {
             if (job != nullptr || ! hasResult()) return;
+            if (autoDue != 0 && Time::getMillisecondCounter() >= autoDue)
+            {
+                autoDue = 0; pendingFull = false; pendingRegion = false; previewStale = true;
+                autoFlow = true; haveCheck = false; workStart = nowSec(); lastStage = -2; feedPush ("a setting changed - the voice again");
+                startRender (1);
+                return;
+            }
+            if (autoFlow || autoDue != 0) return;
             const bool wantPreview = playWhenReady || (playerOn && playingWhich == 1);
             if (pendingRegion && matchedPreview.getNumSamples() > 0)
             {
@@ -607,7 +702,52 @@ namespace MatchRef
             repaint();
         }
 
-        void renderTake() { startRender (2); }
+        void renderTake() { if (! working() && hasResult()) startRender (2); }
+
+        // the check: the render measured (false notes, crackles, robot steps), on the worker
+        void startCheck()
+        {
+            if (job != nullptr || matchedPreview.getNumSamples() == 0) return;
+            job = std::make_shared<Job>();
+            job->kind = 5;
+            auto j = job; auto v = vocal;
+            mv::Signal r; r.sampleRate = vocal->rate;
+            r.samples.assign (matchedPreview.getReadPointer (0), matchedPreview.getReadPointer (0) + matchedPreview.getNumSamples());
+            const double tuning = an.tuningCents;
+            worker = std::thread ([j, v, r = std::move (r), tuning]
+            {
+                j->check = mv::checkMatch (v->mono, r, tuning, [j] (double x) { j->progress = x; return ! j->cancel.load(); });
+                j->done = true;
+            });
+            startTimerHz (30);
+            enableButtons();
+            repaint();
+        }
+
+        // Stop: the analysis or the check is cancelled; a render in work is let finish (it cannot be cut) and not followed
+        void stopWork()
+        {
+            if (job != nullptr && (job->kind == 0 || job->kind == 5))
+            {
+                job->cancel = true;
+                if (worker.joinable()) worker.join();
+                const bool wasAnalysis = job->kind == 0;
+                job = nullptr;
+                if (wasAnalysis) { an = {}; lastRef = -1; message = "Stopped - pick the reference again to start"; }
+                else message = "Stopped - the voice was not checked";
+            }
+            else message = "Stopped - the render in work is let finish";
+            autoFlow = false; autoDue = 0;
+            enableButtons(); repaint();
+        }
+
+        // "Open in Melodyne - to fix by hand": the take is rendered as a new take, then the app opens it in Melodyne and marks the places
+        void openInMelodyne()
+        {
+            if (working() || ! hasResult() || ! onMelodyne) return;
+            melodyneAfter = true;
+            startRender (2);
+        }
 
         // ------------------------------------------------------------------ playing
         void togglePlay()
@@ -661,96 +801,188 @@ namespace MatchRef
             return false;
         }
 
-        // ------------------------------------------------------------------ the lane's geometry
-        float xOf (double sec) const { return (float) laneR.getX() + (float) ((sec - viewStart) / viewLen()) * (float) laneR.getWidth(); }
-        double secOf (float x) const { return viewStart + (x - (float) laneR.getX()) / std::max (1.0f, (float) laneR.getWidth()) * viewLen(); }
-        void range (double& lo, double& hi) const
+        // ------------------------------------------------------------------ what the AI is doing now (the stages)
+        static constexpr int numStages = 6;
+        static const char* stageTitle (int i)
         {
-            lo = 1e9; hi = -1e9;
-            for (auto& n : an.notes) { lo = std::min ({ lo, n.userCents, n.targetCents }); hi = std::max ({ hi, n.userCents, n.targetCents }); }
-            if (lo > hi) { lo = 5500; hi = 7500; }
-            lo = std::floor (lo / 100.0) * 100.0 - 200; hi = std::ceil (hi / 100.0) * 100.0 + 200;
-            if (hi - lo < 1400) { const double c = (lo + hi) / 2; lo = std::floor ((c - 700) / 100) * 100; hi = lo + 1400; }
+            static const char* t[numStages] = { "Listening to both voices", "Lining the take up", "Notes and key", "Deciding each note", "Rebuilding the voice", "Checking the result" };
+            return t[i];
         }
-        float rowH (double lo, double hi) const { return (float) laneR.getHeight() / (float) ((hi - lo) / 100.0 + 1.0); }
-        // the centre of the semitone row of `cents` (a note block fills its row)
-        float yOf (double c, double lo, double hi) const { const float h = rowH (lo, hi); return (float) laneR.getY() + ((float) ((hi - c) / 100.0) + 0.5f) * h; }
-        double centsOfY (float y, double lo, double hi) const { const float h = rowH (lo, hi); return hi - ((y - (float) laneR.getY()) / h - 0.5) * 100.0; }
-
-        static String noteName (double cents)
+        static const char* stageDoes (int i)
         {
-            static const char* names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-            const int m = (int) std::lround (cents / 100.0);
-            return String (names[((m % 12) + 12) % 12]) + String (m / 12 - 1);
+            static const char* t[numStages] = { "the pitch and the voice of both singers", "your words against the reference's, in time", "every sung note, and the song's key",
+                                                "tune it, keep it, or leave it as a harmony", "a new sound from your own timbre", "false notes, crackles, robot-like steps" };
+            return t[i];
+        }
+        bool working() const { return autoFlow || (job != nullptr && job->kind == 0); }
+        static double nowSec() { return Time::getMillisecondCounterHiRes() * 0.001; }
+
+        // the stage in work (0..5), 6 = all done, -1 = nothing yet; frac: its progress (-1 = not measurable)
+        int stageNow (double& frac) const
+        {
+            frac = -1.0;
+            if (job != nullptr && job->kind == 0)
+            {
+                const double p = job->progress.load();
+                const int s = std::clamp ((int) (p * 4.0), 0, 3);
+                frac = std::clamp (p * 4.0 - s, 0.0, 1.0);
+                return s;
+            }
+            if (autoFlow)
+            {
+                if (job != nullptr && job->kind == 5) { frac = job->progress.load(); return 5; }
+                return 4;
+            }
+            return hasResult() ? 6 : -1;
+        }
+        double overallProgress() const
+        {
+            double f; const int s = stageNow (f);
+            if (s < 0) return 0.0;
+            return s >= numStages ? 1.0 : (s + std::max (0.0, f)) / (double) numStages;
+        }
+
+        String stageDone (int i) const
+        {
+            const auto dot = String (CharPointer_UTF8 (" \xc2\xb7 "));
+            int c[5] = {}; for (auto& n : an.notes) ++c[(int) n.decision];
+            switch (i)
+            {
+                case 0: return String ((int) an.user.frames.size()) + " frames of your voice" + (neuralPitch ? dot + "AI pitch" : String());
+                case 1: return an.timingAvailable() ? String ("your take follows the reference in time") : String ("lined up by the sound");
+                case 2: return String ((int) an.notes.size()) + " notes" + dot + an.keyName();
+                case 3: return String (c[0]) + " tuned" + dot + String (c[1]) + " kept" + (c[2] > 0 ? dot + String (c[2]) + " harmony" : String());
+                case 4: return rebuiltPlaces > 0 && rebuild.getToggleState() ? String (rebuiltPlaces) + " places rebuilt from your own voice" : String ("the voice is sung again, still yours");
+                default: return haveCheck ? String (check.marks.size()) + " places to look at" : String ("not checked");
+            }
+        }
+
+        // what the AI notes feed says (real decisions, in time order, shown one after another)
+        void feedPush (const String& s) { feed.add (s); }
+        static String noteLine (const mv::MatchNote& n)
+        {
+            const double d = n.targetCents - n.userCents;
+            String what;
+            switch (n.decision)
+            {
+                case mv::MatchDecision::tuned:   what = "tuned " + String (d >= 0 ? "+" : "") + String (roundToInt (d)) + " c"; break;
+                case mv::MatchDecision::kept:    what = "your own note, kept"; break;
+                case mv::MatchDecision::harmony: what = "harmony line"; break;
+                case mv::MatchDecision::inTune:  what = "already in tune"; break;
+                default:                         what = "no reference"; break;
+            }
+            return timeText (n.note.start, true) + "   " + noteName (n.userCents) + (std::abs (d) >= 50 ? String (CharPointer_UTF8 (" \xe2\x86\x92 ")) + noteName (n.targetCents) : String ("  ")) + "   " + what;
+        }
+
+        // ------------------------------------------------------------------ the overview strip's curves
+        void buildCurves()
+        {
+            curveUser.clear(); curveRef.clear(); curveMatch.clear();
+            if (! hasResult() || plotR.getWidth() < 10) return;
+            std::vector<double> v;
+            for (auto& f : an.user.frames) if (f.voiced) v.push_back (f.cents);
+            if (v.size() < 10) return;
+            std::sort (v.begin(), v.end());
+            lo = v[v.size() / 50] - 160.0; hi = v[v.size() - 1 - v.size() / 50] + 160.0;
+            if (hi - lo < 800) { const double c = (lo + hi) / 2; lo = c - 400; hi = c + 400; }
+            const double hop = an.user.hopSeconds;
+            const size_t n = an.user.frames.size();
+            const size_t stride = std::max<size_t> (1, (size_t) std::floor ((double) n / std::max (1, plotR.getWidth())));
+            auto X = [&] (size_t k) { return (float) plotR.getX() + (float) ((double) k * hop / std::max (0.1, vocal->length)) * (float) plotR.getWidth(); };
+            auto Y = [&] (double c) { return (float) plotR.getBottom() - (float) ((std::clamp (c, lo, hi) - lo) / (hi - lo)) * (float) plotR.getHeight(); };
+            bool p0 = false, p1 = false, p2 = false;
+            for (size_t k = 0; k < n; k += stride)
+            {
+                const auto& f = an.user.frames[k];
+                if (f.voiced)
+                {
+                    const float x = X (k);
+                    if (! p0) curveUser.startNewSubPath (x, Y (f.cents)); else curveUser.lineTo (x, Y (f.cents));
+                    p0 = true;
+                    const double sh = k < editCache.shiftCents.size() ? editCache.shiftCents[k] : 0.0;
+                    if (! p2) curveMatch.startNewSubPath (x, Y (f.cents + sh)); else curveMatch.lineTo (x, Y (f.cents + sh));
+                    p2 = true;
+                }
+                else { p0 = false; p2 = false; }
+                const long rk = std::lround (an.refFrameOfUser.empty() ? (double) k : an.refFrameOfUser[k]);
+                const bool rv = rk >= 0 && rk < (long) an.ref.frames.size() && an.ref.frames[(size_t) rk].voiced;
+                if (rv)
+                {
+                    const float x = X (k), y = Y (an.ref.frames[(size_t) rk].cents + an.octaveCents);
+                    if (! p1) curveRef.startNewSubPath (x, y); else curveRef.lineTo (x, y);
+                    p1 = true;
+                }
+                else p1 = false;
+            }
         }
 
         // ------------------------------------------------------------------ drawing
+        static Colour markColour (mv::CheckMark::Kind k) { return k == mv::CheckMark::robot ? C::magenta : k == mv::CheckMark::crackle ? C::blue : C::violet; }
+
+        void card (Graphics& g, Rectangle<int> r, bool top = true)
+        {
+            auto f = r.toFloat();
+            g.setColour (C::panel); g.fillRoundedRectangle (f, 12.0f);
+            g.setColour (C::line); g.drawRoundedRectangle (f, 12.0f, 1.0f);
+            if (top) { g.setGradientFill (ColourGradient (C::violet, f.getX() + 14, 0, C::cyan, f.getRight() - 14, 0, false)); g.fillRect (f.getX() + 14, f.getY(), f.getWidth() - 28, 2.0f); }
+        }
+        void heading (Graphics& g, Rectangle<int> r, const String& t, bool ai)
+        {
+            g.setColour (C::text2); g.setFont (FontOptions (10.5f, Font::bold));
+            String spaced; for (int i = 0; i < t.length(); ++i) spaced << t[i] << (i + 1 < t.length() ? " " : "");
+            const int w = GlyphArrangement::getStringWidthInt (FontOptions (10.5f, Font::bold), spaced);
+            g.drawText (spaced, r.getX() + 16, r.getY() + 12, w + 4, 14, Justification::left);
+            if (ai) aiTag (g, Rectangle<float> ((float) r.getX() + 24 + (float) w, (float) r.getY() + 11, 22, 15));
+        }
+
         void paint (Graphics& g) override
         {
             g.fillAll (Colour (0xff1d1d1d));
             auto box = [&] (Rectangle<int> r) { g.setColour (Colour (0xff262626)); g.fillRoundedRectangle (r.toFloat(), 9.0f); };
-            box (vocalR); box (refR);
+            box (vocalR); box (refR); box (keyR);
             g.setColour (C::text3); g.setFont (FontOptions (10.0f, Font::bold));
             g.drawText ("YOUR VOCAL", vocalR.reduced (12, 8).removeFromTop (12), Justification::left);
             g.drawText ("REFERENCE", refR.reduced (12, 8).removeFromTop (12), Justification::left);
+            g.drawText ("SONG KEY", keyR.reduced (12, 8).removeFromTop (12), Justification::left);
             g.setColour (C::text); g.setFont (FontOptions (13.5f, Font::bold));
             auto vr = vocalR.reduced (12, 8); vr.removeFromTop (16);
-            g.drawText (vocal->clipName, vr.removeFromLeft (vr.getWidth() / 2), Justification::left);
+            g.drawText (vocal->clipName, vr.removeFromTop (18), Justification::left);
             g.setColour (C::text3); g.setFont (FontOptions (11.5f));
             g.drawText (vocal->trackName + String (CharPointer_UTF8 (" \xc2\xb7 ")) + timeText (vocal->editStart) + String (CharPointer_UTF8 (" \xe2\x80\x93 "))
                         + timeText (vocal->editStart + vocal->length), vr, Justification::left);
+            // the song's key and where it came from
             {
-                auto rr = refR.reduced (12, 8); rr.removeFromTop (16);
-                String line = job != nullptr && job->kind == 0 ? "listening to both voices and lining them up" : hasResult()
-                    ? String (an.keyFromVocal ? (an.keyFromSong ? "no reference: by the song's key (Max Guide)" : "no reference: by the key found on the voice") : "lined up automatically")
-                      + String (CharPointer_UTF8 (" \xc2\xb7 ")) + an.keyName()
-                      + (neuralPitch ? String (CharPointer_UTF8 (" \xc2\xb7 AI pitch")) : String())
-                      + (std::abs (std::remainder (an.tuningCents, 100.0)) >= 3 ? String (CharPointer_UTF8 (" \xc2\xb7 tuned ")) + String (std::remainder (an.tuningCents, 100.0) >= 0 ? "+" : "")
-                                                                                  + String (roundToInt (std::remainder (an.tuningCents, 100.0))) + " c" : String())
-                      + (an.octaveCents - an.keyShiftCents != 0 ? String (CharPointer_UTF8 (" \xc2\xb7 you sing ")) + String (std::abs ((an.octaveCents - an.keyShiftCents) / 1200.0), 0)
-                                                                    + (an.octaveCents - an.keyShiftCents > 0 ? " octave higher" : " octave lower") : String())
-                      + (an.keyShiftCents != 0 ? String (CharPointer_UTF8 (" \xc2\xb7 in another key: ")) + String (roundToInt (std::abs (an.keyShiftCents) / 100.0))
-                                                   + (std::abs (an.keyShiftCents) > 150 ? " semitones " : " semitone ") + (an.keyShiftCents > 0 ? "higher" : "lower") : String())
-                    : String();
-                g.drawText (line, rr.withTrimmedRight (refBox.getWidth() + 10), Justification::left);
+                auto kr = keyR.reduced (12, 8); kr.removeFromTop (16);
+                g.setColour (C::text); g.setFont (FontOptions (13.5f, Font::bold));
+                g.drawText (hasResult() ? an.keyName() : String (CharPointer_UTF8 ("\xe2\x80\x94")), kr.removeFromTop (18), Justification::left);
+                g.setColour (C::text3); g.setFont (FontOptions (11.5f));
+                const double tune = std::remainder (an.tuningCents, 100.0);
+                String sub = ! hasResult() ? String() : an.keyFromVocal ? (an.keyFromSong ? "from the backing track (Max Guide)" : "found on the voice") : "from the reference";
+                if (hasResult() && std::abs (tune) >= 3) sub << String (CharPointer_UTF8 (" \xc2\xb7 tuned ")) << (tune >= 0 ? "+" : "") << roundToInt (tune) << " c";
+                if (hasResult() && an.octaveCents - an.keyShiftCents != 0) sub << String (CharPointer_UTF8 (" \xc2\xb7 you sing an octave ")) << (an.octaveCents - an.keyShiftCents > 0 ? "higher" : "lower");
+                g.drawText (sub, kr, Justification::left);
             }
-            paintLaneFrame (g);
             paintTransport (g);
-            paintLane (g);
-            paintLegend (g);
+            paintStrip (g);
+            paintStages (g);
             paintControls (g);
+            paintResult (g);
             paintFooter (g);
-        }
-
-        void paintLaneFrame (Graphics& g)
-        {
-            auto all = transportR.getUnion (laneR).getUnion (keysR).getUnion (rulerR).toFloat().expanded (1.0f);
-            // the AI glow around it, a violet -> cyan line on top
-            for (int i = 6; i > 0; --i)
-            {
-                g.setColour (C::violet.withAlpha (0.035f * (float) (7 - i)));
-                g.drawRoundedRectangle (all.expanded ((float) i), 12.0f + (float) i, 2.0f);
-            }
-            g.setColour (C::lane); g.fillRoundedRectangle (all, 12.0f);
-            g.setGradientFill (ColourGradient (C::violet, all.getX() + 20, 0, C::cyan, all.getRight() - 20, 0, false));
-            g.fillRect (all.getX() + 14, all.getY(), all.getWidth() - 28, 2.0f);
-            g.setColour (Colour (0xff15151f)); g.fillRect (transportR.withTrimmedTop (2));
-            g.setColour (C::line); g.fillRect (transportR.getX(), transportR.getBottom() - 1, transportR.getWidth(), 1);
         }
 
         void paintTransport (Graphics& g)
         {
             auto r = transportR;
             const int cy = r.getCentreY();
-            // the time
+            g.setColour (Colour (0xff15151f)); g.fillRoundedRectangle (r.toFloat(), 12.0f);
+            g.setColour (C::line); g.drawRoundedRectangle (r.toFloat(), 12.0f, 1.0f);
             const double t = playerOn ? transport.getCurrentPosition() : playPos;
             g.setColour (C::text); g.setFont (FontOptions (15.0f, Font::bold));
             const int tx = stopBtn.getRight() + 14;
             g.drawText (timeText (t, true), tx, cy - 10, 80, 20, Justification::left);
             g.setColour (C::text2); g.setFont (FontOptions (11.5f));
             g.drawText ("/ " + timeText (vocal->length, true), tx + 74, cy - 9, 80, 18, Justification::left);
-            // the AI chip
-            auto chip = Rectangle<float> ((float) srcBtn[1].getRight() + 10, (float) cy - 13, 210, 26);
+            auto chip = Rectangle<float> ((float) srcBtn[1].getRight() + 14, (float) cy - 13, 210, 26);
             g.setGradientFill (ColourGradient (Colour (0xff46289f), chip.getX(), 0, Colour (0xff006ea8), chip.getRight(), 0, false));
             g.fillRoundedRectangle (chip, 13.0f);
             spark (g, chip.getX() + 15, chip.getCentreY(), 6.5f, Colours::white);
@@ -758,282 +990,263 @@ namespace MatchRef
             g.drawText ("AI match", chip.withTrimmedLeft (28).toNearestInt(), Justification::centredLeft);
             g.setFont (FontOptions (12.0f));
             g.drawText (String (CharPointer_UTF8 ("pitch \xc2\xb7 timbre \xc2\xb7 feel")), chip.withTrimmedLeft (90).toNearestInt(), Justification::centredLeft);
-            g.setColour (C::text2); g.setFont (FontOptions (12.0f));
-            g.drawText ("Zoom", zoom.getX() - 44, cy - 9, 40, 18, Justification::right);
-            g.drawText ("edits play at once", live.getRight() + 6, cy - 9, 120, 18, Justification::left);
-            // a job's progress (the analysis, a render)
-            if (job != nullptr)
-            {
-                const String w = job->kind == 0 ? "Listening" : job->kind == 3 ? "Updating" : job->kind == 4 ? "Live" : "Rendering";
-                g.setColour (C::cyan); g.setFont (FontOptions (11.5f, Font::bold));
-                g.drawText (w + String (CharPointer_UTF8 ("\xe2\x80\xa6")), (int) chip.getRight() + 12, cy - 9, 90, 18, Justification::left);
-            }
+            g.setColour (C::text3); g.setFont (FontOptions (11.5f));
+            g.drawText (working() ? "listening is off while the AI works" : "Space: play / stop", r.withTrimmedRight (16), Justification::centredRight);
         }
 
-        void paintLane (Graphics& g)
+        // the overview: both voices and the result as curves. While the AI works it is alive (a net of nodes lit by the
+        // beam, the beam itself, sparks, shock waves at every new stage); when it is done it carries the places to look at.
+        void paintStrip (Graphics& g)
         {
-            double lo, hi; range (lo, hi);
-            const float rh = rowH (lo, hi);
-            // the piano keys and the rows
+            const auto r = stripR.toFloat();
+            const bool wk = working();
+            const double t = nowSec();
+            const double prog = overallProgress();
+            Path clipP; clipP.addRoundedRectangle (r, 12.0f);
+            g.setColour (Colour (0xff0b0b12)); g.fillRoundedRectangle (r, 12.0f);
+            g.saveState();
+            g.reduceClipRegion (clipP, {});
+            // the aurora
             {
-                Graphics::ScopedSaveState ss (g);
-                g.reduceClipRegion (keysR.getUnion (laneR).getUnion (rulerR));
-                static const bool black[12] = { false, true, false, true, false, false, true, false, true, false, true, false };
-                for (int c = (int) (hi / 100); c * 100 >= lo; --c)
+                const float a = wk ? 0.34f : 0.10f;
+                const Colour cs[3] = { C::violet, C::cyan, C::magenta };
+                for (int i = 0; i < 3; ++i)
                 {
-                    const int pc = ((c % 12) + 12) % 12;
-                    const float y = yOf (c * 100.0, lo, hi) - rh * 0.5f;
-                    g.setColour (black[pc] ? C::laneRowB : C::laneRowW);
-                    g.fillRect ((float) laneR.getX(), y, (float) laneR.getWidth(), rh);
-                    g.setColour (Colour (0xff1b1b26)); g.fillRect ((float) laneR.getX(), y, (float) laneR.getWidth(), 1.0f);
-                    auto key = Rectangle<float> ((float) keysR.getX(), y + 1, (float) keysR.getWidth() - 2, rh - 1);
-                    g.setColour (black[pc] ? Colour (0xff1c1c26) : Colour (0xffd2d2da)); g.fillRect (key);
-                    if (rh >= 11.0f || pc == 0)
+                    const float cx = r.getX() + r.getWidth() * (0.5f + 0.42f * (float) std::sin (t * (0.35 + 0.17 * i) + i * 2.1));
+                    const float cy = r.getCentreY() + r.getHeight() * 0.25f * (float) std::sin (t * (0.5 + 0.11 * i) + i);
+                    g.setGradientFill (ColourGradient (cs[i].withAlpha (a), cx, cy, cs[i].withAlpha (0.0f), cx + r.getWidth() * 0.32f, cy, true));
+                    g.fillRect (r);
+                }
+            }
+            const float beamX = beamPos();
+            // the neural net
+            if (wk)
+            {
+                for (size_t e = 0; e < netEdges.size(); ++e)
+                {
+                    const auto a = netNodes[(size_t) netEdges[e].first], b = netNodes[(size_t) netEdges[e].second];
+                    const float ax = r.getX() + a.x * r.getWidth(), ay = r.getY() + a.y * r.getHeight(), bx = r.getX() + b.x * r.getWidth(), by = r.getY() + b.y * r.getHeight();
+                    const float near = std::max (0.0f, 1.0f - std::abs (ax - beamX) / 140.0f);
+                    g.setColour (C::cyan.withAlpha (0.05f + 0.55f * near * near));
+                    g.drawLine (ax, ay, bx, by, 0.8f + near);
+                }
+                for (size_t i = 0; i < netNodes.size(); ++i)
+                {
+                    const float x = r.getX() + netNodes[i].x * r.getWidth(), y = r.getY() + netNodes[i].y * r.getHeight();
+                    const float near = std::max (0.0f, 1.0f - std::abs (x - beamX) / 140.0f);
+                    const float pulse = 0.5f + 0.5f * (float) std::sin (t * 3.0 + (double) i);
+                    g.setColour (C::violet.interpolatedWith (C::cyan, near).withAlpha (0.25f + 0.6f * near + 0.15f * pulse));
+                    g.fillEllipse (x - 2.5f - 2.5f * near, y - 2.5f - 2.5f * near, 5.0f + 5.0f * near, 5.0f + 5.0f * near);
+                }
+            }
+            // the curves
+            const float revealUser = wk ? (stageIsAnalysis() ? beamX : r.getRight()) : r.getRight();
+            const float revealMatch = wk ? (stageIsAnalysis() ? r.getX() : beamX) : r.getRight();
+            auto strokeClipped = [&] (const Path& p, float xMax, PathStrokeType st, Colour c, bool dashed)
+            {
+                if (p.isEmpty() || xMax <= r.getX()) return;
+                g.saveState();
+                g.reduceClipRegion (Rectangle<int> ((int) r.getX(), (int) r.getY(), (int) std::ceil (xMax - r.getX()), (int) r.getHeight()));
+                g.setColour (c);
+                if (dashed) { Path d; const float dl[] = { 5.0f, 5.0f }; st.createDashedStroke (d, p, dl, 2); g.fillPath (d); }
+                else g.strokePath (p, st);
+                g.restoreState();
+            };
+            if (hasResult())
+            {
+                strokeClipped (curveRef, revealUser, PathStrokeType (1.8f), Colour (0xff6a6a7c), true);
+                strokeClipped (curveUser, revealUser, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded), Colours::white.withAlpha (wk ? 0.55f : 0.45f), false);
+                if (! curveMatch.isEmpty())
+                {
+                    g.saveState();
+                    g.reduceClipRegion (Rectangle<int> ((int) r.getX(), (int) r.getY(), (int) std::ceil (std::max (1.0f, revealMatch - r.getX())), (int) r.getHeight()));
+                    g.setGradientFill (ColourGradient (C::violet, r.getX(), 0, C::cyan, r.getRight(), 0, false));
+                    g.strokePath (curveMatch, PathStrokeType (2.6f, PathStrokeType::curved, PathStrokeType::rounded));
+                    g.restoreState();
+                }
+            }
+            if (wk)
+            {
+                // the beam
+                g.setGradientFill (ColourGradient (C::cyan.withAlpha (0.0f), beamX - 60, 0, C::cyan.withAlpha (0.28f), beamX, 0, false));
+                g.fillRect (beamX - 60, r.getY(), 60.0f, r.getHeight());
+                g.setColour (Colours::white.withAlpha (0.9f)); g.fillRect (beamX - 1.0f, r.getY(), 2.0f, r.getHeight());
+                for (auto& w : waves)
+                {
+                    g.setColour (C::violet.withAlpha (std::max (0.0f, 0.55f * (1.0f - w.r / 420.0f))));
+                    g.drawEllipse (w.x - w.r, r.getCentreY() - w.r * 0.5f, w.r * 2.0f, w.r, 2.0f);
+                }
+                for (auto& p : particles)
+                {
+                    g.setColour (p.c.withAlpha (std::clamp (p.life, 0.0f, 1.0f)));
+                    g.fillEllipse (p.x - 1.8f, p.y - 1.8f, 3.6f, 3.6f);
+                }
+                // the banner
+                const float pulse = 0.75f + 0.25f * (float) std::sin (t * 4.0);
+                g.setColour (Colours::white.withAlpha (pulse)); g.setFont (FontOptions (17.0f, Font::bold));
+                const String ban ("A I   I S   R E B U I L D I N G   Y O U R   V O I C E");
+                g.drawText (ban, stripR.withHeight (34).withTrimmedLeft (22), Justification::centredLeft);
+                double f; const int s = stageNow (f);
+                g.setColour (C::cyan); g.setFont (FontOptions (12.0f, Font::bold));
+                if (s >= 0 && s < numStages) g.drawText (String (s + 1) + " / 6   " + String (stageTitle (s)) + (f >= 0 ? "   " + String (roundToInt (f * 100)) + " %" : String (CharPointer_UTF8 ("\xe2\x80\xa6"))),
+                                                        stripR.withTrimmedTop (30).withHeight (20).withTrimmedLeft (22), Justification::centredLeft);
+                // the HUD: a ring with the whole work's share, and three real counters
+                {
+                    const float cx = r.getRight() - 64, cy = r.getY() + 62, rr = 34.0f;
+                    Path bg; bg.addCentredArc (cx, cy, rr, rr, 0.0f, 0.0f, MathConstants<float>::twoPi, true);
+                    g.setColour (Colour (0xff262634)); g.strokePath (bg, PathStrokeType (5.0f));
+                    Path arc; arc.addCentredArc (cx, cy, rr, rr, 0.0f, 0.0f, (float) prog * MathConstants<float>::twoPi, true);
+                    g.setGradientFill (ColourGradient (C::violet, cx - rr, cy, C::cyan, cx + rr, cy, false));
+                    g.strokePath (arc, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
+                    g.setColour (Colours::white); g.setFont (FontOptions (16.0f, Font::bold));
+                    g.drawText (String (roundToInt (prog * 100)) + "%", Rectangle<float> (cx - 30, cy - 10, 60, 20), Justification::centred);
+                    const double framesAll = vocal->length / 0.01;
+                    const double fr = stageIsAnalysis() ? framesAll * std::clamp (prog * (double) numStages / 4.0, 0.0, 1.0) : framesAll;
+                    const double el = std::max (0.5, nowSec() - workStart);
+                    g.setFont (FontOptions (10.5f, Font::bold));
+                    auto stat = [&] (int row, const String& k, const String& v)
                     {
-                        g.setColour (black[pc] ? C::text2 : Colour (0xff282832)); g.setFont (FontOptions (jmin (11.0f, rh * 0.7f)));
-                        g.drawText (noteName (c * 100.0), key.reduced (6, 0).toNearestInt(), Justification::centredLeft);
+                        g.setColour (C::text3); g.drawText (k, Rectangle<float> (cx - 156, cy - 26 + (float) row * 17, 76, 15), Justification::centredRight);
+                        g.setColour (C::cyan); g.drawText (v, Rectangle<float> (cx - 154 + 80, cy - 26 + (float) row * 17, 70, 15), Justification::centredLeft);
+                    };
+                    stat (0, "FRAMES", String ((int) fr));
+                    stat (1, "NOTES", hasResult() ? String ((int) an.notes.size()) : String (CharPointer_UTF8 ("\xe2\x80\x94")));
+                    stat (2, "FRAMES/S", String ((int) (fr / el)));
+                }
+            }
+            else if (hasResult())
+            {
+                // the result: the places to look at, as ticks along the bottom
+                const float y1 = r.getBottom() - 8.0f, y0 = y1 - 18.0f;
+                g.setColour (Colour (0xff15151f)); g.fillRect (r.getX(), y0 - 4, r.getWidth(), r.getBottom() - y0 + 4);
+                if (haveCheck)
+                {
+                    for (auto& m : check.marks)
+                    {
+                        const float x = (float) plotR.getX() + (float) (m.time / std::max (0.1, vocal->length)) * (float) plotR.getWidth();
+                        g.setColour (markColour (m.kind).withAlpha (0.9f)); g.fillRect (x - 1.0f, y0, 2.0f, y1 - y0);
+                        g.fillEllipse (x - 3.0f, y0 - 3.0f, 6.0f, 6.0f);
+                    }
+                    int k[3] = {};
+                    for (auto& m : check.marks) ++k[(int) m.kind];
+                    String s;
+                    g.setFont (FontOptions (11.5f));
+                    float x = r.getRight() - 16.0f;
+                    const String labels[3] = { "false note", "crackle", "robot-like step" };
+                    for (int i = 2; i >= 0; --i)
+                    {
+                        const String t2 = String (k[i]) + " " + labels[i] + (k[i] == 1 ? "" : "s");
+                        const int w = GlyphArrangement::getStringWidthInt (FontOptions (11.5f), t2);
+                        g.setColour (C::text2); g.drawText (t2, Rectangle<float> (x - (float) w, r.getY() + 10, (float) w, 16), Justification::centredRight);
+                        g.setColour (markColour ((mv::CheckMark::Kind) i)); g.fillEllipse (x - (float) w - 14, r.getY() + 14, 8, 8);
+                        x -= (float) w + 30;
                     }
                 }
-                g.setColour (Colour (0xff323244)); g.fillRect (keysR.getRight() - 1, keysR.getY(), 1, keysR.getHeight());
-                // the time grid (seconds) and the ruler
-                g.setColour (Colour (0xff15151f)); g.fillRect (rulerR);
-                const double step = viewLen() > 120 ? 30 : viewLen() > 40 ? 10 : viewLen() > 12 ? 2 : viewLen() > 4 ? 1 : 0.25;
-                for (double s = std::ceil (viewStart / step) * step; s <= viewStart + viewLen(); s += step)
-                {
-                    const float x = xOf (s);
-                    g.setColour (Colour (0xff1c1c29)); g.fillRect (x, (float) laneR.getY(), 1.0f, (float) laneR.getHeight());
-                    g.setColour (C::text3); g.setFont (FontOptions (10.0f));
-                    g.drawText (timeText (vocal->editStart + s, step < 1), (int) x + 4, rulerR.getY(), 60, rulerR.getHeight(), Justification::centredLeft);
-                }
+                g.setColour (C::text); g.setFont (FontOptions (13.0f, Font::bold));
+                g.drawText (haveCheck ? "Done. The AI checked its own work - these are the places to look at." : "Done.", stripR.withHeight (34).withTrimmedLeft (22), Justification::centredLeft);
+                // the playhead
+                const float px = (float) plotR.getX() + (float) ((playerOn ? transport.getCurrentPosition() : playPos) / std::max (0.1, vocal->length)) * (float) plotR.getWidth();
+                g.setColour (Colours::white.withAlpha (0.85f)); g.fillRect (px - 0.5f, r.getY() + 36, 1.5f, r.getHeight() - 36);
             }
-            Graphics::ScopedSaveState ss (g);
-            g.reduceClipRegion (laneR);
-            if (job != nullptr && job->kind == 0)
-            {
-                g.setColour (C::text2); g.setFont (FontOptions (13.0f));
-                g.drawText ("Listening " + String (roundToInt (job->progress.load() * 100)) + " %", laneR, Justification::centred);
-                auto bar = laneR.withSizeKeepingCentre (260, 4).translated (0, 20).toFloat();
-                g.setColour (Colour (0xff2a2a38)); g.fillRoundedRectangle (bar, 2.0f);
-                g.setGradientFill (ColourGradient (C::violet, bar.getX(), 0, C::cyan, bar.getRight(), 0, false));
-                g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) job->progress.load()), 2.0f);
-                return;
-            }
-            if (! hasResult())
+            else
             {
                 g.setColour (C::text3); g.setFont (FontOptions (13.0f));
-                g.drawText (message.isNotEmpty() ? message : String ("Pick the reference vocal above"), laneR, Justification::centred);
-                return;
+                g.drawText (message.isNotEmpty() ? message : String ("Pick the reference vocal above - the AI starts at once"), stripR, Justification::centred);
             }
-            paintOrnaments (g, lo, hi);
-            paintReference (g, lo, hi);
-            paintNotes (g, lo, hi);
-            paintTiming (g, lo, hi);
-            // the playhead
-            const float px = xOf (playerOn ? transport.getCurrentPosition() : playPos);
-            g.setColour (Colours::white.withAlpha (0.85f)); g.fillRect (px - 0.5f, (float) laneR.getY(), 1.5f, (float) laneR.getHeight());
-            Path tri; tri.addTriangle (px - 6, (float) laneR.getY(), px + 6, (float) laneR.getY(), px, (float) laneR.getY() + 9); g.fillPath (tri);
-        }
-
-        void paintReference (Graphics& g, double lo, double hi)
-        {
-            const double hop = an.user.hopSeconds;
-            Path ref; bool pen = false;
-            const size_t k0 = (size_t) std::max (0.0, viewStart / hop), k1 = std::min (an.user.frames.size(), (size_t) ((viewStart + viewLen()) / hop) + 2);
-            for (size_t k = k0; k < k1; k += 2)
+            g.restoreState();
+            // the rim
             {
-                const long rk = std::lround (an.refFrameOfUser.empty() ? (double) k : an.refFrameOfUser[k]);
-                const bool v = rk >= 0 && rk < (long) an.ref.frames.size() && an.ref.frames[(size_t) rk].voiced;
-                if (! v) { pen = false; continue; }
-                const float x = xOf ((double) k * hop), y = yOf (an.ref.frames[(size_t) rk].cents + an.octaveCents, lo, hi);
-                if (! pen) ref.startNewSubPath (x, y); else ref.lineTo (x, y);
-                pen = true;
-            }
-            Path dashed; const float d[] = { 6.0f, 6.0f };
-            PathStrokeType (2.5f).createDashedStroke (dashed, ref, d, 2);
-            g.setColour (Colour (0xff50505f)); g.fillPath (dashed);
-        }
-
-        // the note blocks on their rows, the pitch line over them, the AI marks
-        void paintNotes (Graphics& g, double lo, double hi)
-        {
-            const float rh = rowH (lo, hi);
-            const double hop = an.user.hopSeconds;
-            auto rebuiltShare = [&] (const mv::MatchNote& n)
-            {
-                if (timbre == nullptr || ! rebuild.getToggleState()) return 0.0;
-                double s = 0; int c = 0;
-                for (int k = n.note.firstFrame; k <= n.note.lastFrame && k < (int) timbre->mix.size(); ++k) { s += timbre->mix[(size_t) k]; ++c; }
-                return c > 0 ? s / c : 0.0;
-            };
-            for (int i = 0; i < (int) an.notes.size(); ++i)
-            {
-                const auto& n = an.notes[(size_t) i];
-                if (n.note.end < viewStart || n.note.start > viewStart + viewLen()) continue;
-                const double target = i == dragNote ? dragCents : n.targetCents;
-                const auto col = decisionColour (n.decision);
-                const float x0 = xOf (n.note.start), x1 = std::max (x0 + 3.0f, xOf (n.note.end));
-                auto blk = Rectangle<float>::leftTopRightBottom (x0, yOf (target, lo, hi) - rh * 0.5f + 2, x1, yOf (target, lo, hi) + rh * 0.5f - 2);
-                // the note where it was sung (moved: a faint frame and a stem to it)
-                if (std::abs (target - n.userCents) >= 50.0)
-                {
-                    auto ghost = blk.withY (yOf (n.userCents, lo, hi) - rh * 0.5f + 3).withHeight (rh - 6);
-                    g.setColour (Colours::white.withAlpha (0.28f)); g.drawRoundedRectangle (ghost, 6.0f, 1.2f);
-                    if (i == dragNote || ! std::isnan (n.manualCents))
-                        g.fillRect (blk.getCentreX() - 0.5f, std::min (ghost.getCentreY(), blk.getCentreY()), 1.0f, std::abs (ghost.getCentreY() - blk.getCentreY()));
-                }
-                const double rb = rebuiltShare (n);
-                if (rb > 0.5)
-                {
-                    for (int k = 4; k > 0; --k) { g.setColour (C::cyan.withAlpha (0.07f * (float) (5 - k))); g.fillRoundedRectangle (blk.expanded ((float) k * 2), 8.0f + (float) k); }
-                }
-                g.setColour (col.withAlpha (i == dragNote ? 1.0f : 0.82f));
-                g.fillRoundedRectangle (blk, jmin (8.0f, blk.getHeight() * 0.45f));
-                if (rb > 0.5) { g.setColour (C::cyan); g.drawRoundedRectangle (blk, jmin (8.0f, blk.getHeight() * 0.45f), 1.5f); spark (g, blk.getRight() - 1, blk.getY() + 1, 5.0f, C::cyan); }
-                if (! std::isnan (n.manualCents) || i == dragNote) { g.setColour (Colours::white); g.drawRoundedRectangle (blk, jmin (8.0f, blk.getHeight() * 0.45f), 1.6f); }
-                // the handle
-                if (blk.getWidth() > 12)
-                {
-                    g.setColour (Colour (0xff1e1e28)); g.fillEllipse (blk.getCentreX() - 4, blk.getY() - 4, 8, 8);
-                    g.setColour (Colours::white); g.drawEllipse (blk.getCentreX() - 4, blk.getY() - 4, 8, 8, 1.4f);
-                }
-                if (n.decision == mv::MatchDecision::kept && blk.getWidth() > 40 && i != dragNote)
-                {
-                    g.setColour (col.brighter (0.5f)); g.setFont (FontOptions (10.0f, Font::bold));
-                    g.drawText (n.userChoice ? "kept (you)" : "own note, kept", (int) blk.getX(), (int) blk.getY() - 18, 120, 12, Justification::left);
-                }
-                if (i == dragNote)
-                {
-                    const int semis = (int) std::lround ((dragCents - n.userCents) / 100.0);
-                    const double cents = dragCents - n.userCents;
-                    String t = noteName (dragCents) + String (CharPointer_UTF8 ("  \xc2\xb7  "))
-                             + (std::abs (cents - semis * 100.0) < 1.0 ? (semis >= 0 ? "+" : "") + String (semis) + (std::abs (semis) == 1 ? " semitone" : " semitones")
-                                                                     : (cents >= 0 ? "+" : "") + String (roundToInt (cents)) + " c")
-                             + " (by hand)";
-                    const int w = GlyphArrangement::getStringWidthInt (FontOptions (12.0f), t) + 24;
-                    auto tip = Rectangle<float> (blk.getX(), blk.getY() - 32, (float) w, 24);
-                    g.setColour (Colour (0xf0242430)); g.fillRoundedRectangle (tip, 7.0f);
-                    g.setColour (C::violet); g.drawRoundedRectangle (tip, 7.0f, 1.4f);
-                    g.setColour (Colours::white); g.setFont (FontOptions (12.0f));
-                    g.drawText (t, tip.toNearestInt(), Justification::centred);
-                }
-            }
-            // one pitch line: what the render sings (the vocal's curve plus the edit's shift)
-            Path line; bool pen = false;
-            const size_t k0 = (size_t) std::max (0.0, viewStart / hop), k1 = std::min (an.user.frames.size(), (size_t) ((viewStart + viewLen()) / hop) + 2);
-            std::vector<double> dragShift;
-            for (size_t k = k0; k < k1; ++k)
-            {
-                const auto& fr = an.user.frames[k];
-                if (! fr.voiced) { pen = false; continue; }
-                double c = fr.cents + (k < editCache.shiftCents.size() ? editCache.shiftCents[k] : 0.0);
-                if (dragNote >= 0)
-                {
-                    const auto& n = an.notes[(size_t) dragNote];
-                    if ((int) k >= n.note.firstFrame && (int) k <= n.note.lastFrame) c += dragCents - n.targetCents;
-                }
-                const float x = xOf ((double) k * hop), y = yOf (c, lo, hi);
-                if (! pen) line.startNewSubPath (x, y); else line.lineTo (x, y);
-                pen = true;
-            }
-            g.setColour (Colours::white.withAlpha (0.92f));
-            g.strokePath (line, PathStrokeType (1.8f, PathStrokeType::curved, PathStrokeType::rounded));
-            // the AI ribbon: where the voice was rebuilt from its own timbre
-            if (timbre != nullptr && rebuild.getToggleState())
-            {
-                const float yb = (float) laneR.getBottom() - 7;
-                bool any = false;
-                for (size_t k = k0; k < k1 && k < timbre->mix.size();)
-                {
-                    if (timbre->mix[k] <= 0.5f) { ++k; continue; }
-                    size_t e = k; while (e < k1 && e < timbre->mix.size() && timbre->mix[e] > 0.5f) ++e;
-                    const float xa = xOf ((double) k * hop), xb = xOf ((double) e * hop);
-                    g.setGradientFill (ColourGradient (C::violet, xa, 0, C::cyan, xb, 0, false));
-                    g.fillRoundedRectangle (xa, yb, std::max (2.0f, xb - xa), 4.0f, 2.0f);
-                    any = true; k = e;
-                }
-                if (any) { g.setColour (C::cyan); g.setFont (FontOptions (10.5f)); g.drawText ("AI rebuilt from your own voice", laneR.getX() + 10, (int) yb - 18, 220, 14, Justification::left); }
+                const float k = wk ? 0.5f + 0.5f * (float) std::sin (t * 2.0) : 0.0f;
+                g.setGradientFill (ColourGradient (C::violet.interpolatedWith (C::magenta, k), r.getX(), 0, C::cyan.interpolatedWith (C::violet, k), r.getRight(), 0, false));
+                g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, wk ? 2.0f : 1.2f);
             }
         }
-
-        void paintOrnaments (Graphics& g, double lo, double hi)
+        bool stageIsAnalysis() const { return job != nullptr && job->kind == 0; }
+        float beamPos() const
         {
-            if (settings.nola <= 0.0) return;
-            for (auto [s0, e0] : an.ornamentSpans)
-            {
-                g.setColour (Colour (0xff00b8d4).withAlpha (0.06f));
-                g.fillRect (Rectangle<float>::leftTopRightBottom (xOf (s0 * an.user.hopSeconds), (float) laneR.getY() + 1, xOf (e0 * an.user.hopSeconds), (float) laneR.getBottom() - 1));
-                (void) lo; (void) hi;
-            }
+            const auto r = stripR.toFloat();
+            if (stageIsAnalysis()) return r.getX() + r.getWidth() * (float) std::clamp (overallProgress() * (double) numStages / 4.0, 0.0, 1.0);
+            // the render has no measurable progress: the beam sweeps over the voice again and again
+            double f; const int s = stageNow (f);
+            if (s == 5 && f >= 0) return r.getX() + r.getWidth() * (float) f;
+            return r.getX() + r.getWidth() * (float) std::fmod ((nowSec() - workStart) * 0.22, 1.0);
         }
 
-        void paintTiming (Graphics& g, double lo, double hi)
+        void paintStages (Graphics& g)
         {
-            for (auto& a : anchors)
+            card (g, stagesR);
+            heading (g, stagesR, "WHAT THE AI IS DOING", true);
+            double f; const int now = stageNow (f);
+            const double t = nowSec();
+            const int rowH = (stagesR.getHeight() - 46) / numStages;
+            for (int i = 0; i < numStages; ++i)
             {
-                if (std::abs (a.to - a.from) < 0.003 || a.note < 0 || a.note >= (int) an.notes.size()) continue;
-                const auto& n = an.notes[(size_t) a.note];
-                const float y = yOf (n.targetCents, lo, hi) + rowH (lo, hi) * 0.5f + 5.0f, x0 = xOf (a.from), x1 = xOf (a.to);
-                g.setColour (Colours::white.withAlpha (0.8f));
-                g.drawArrow ({ x0, y, x1, y }, 1.3f, 5.0f, 4.0f);
+                auto row = Rectangle<int> (stagesR.getX() + 16, stagesR.getY() + 40 + i * rowH, stagesR.getWidth() - 32, rowH);
+                const bool done = now > i, act = now == i;
+                const float cx = (float) row.getX() + 15, cy = (float) row.getY() + 21;
+                if (i + 1 < numStages) { g.setColour (done ? C::green.withAlpha (0.5f) : C::line); g.fillRect (cx - 0.5f, cy + 15, 1.5f, (float) rowH - 30); }
+                if (done)
+                {
+                    g.setColour (C::green); g.fillEllipse (cx - 13, cy - 13, 26, 26);
+                    Path ck; ck.startNewSubPath (cx - 6, cy); ck.lineTo (cx - 1.5f, cy + 5); ck.lineTo (cx + 7, cy - 5);
+                    g.setColour (Colours::white); g.strokePath (ck, PathStrokeType (2.4f, PathStrokeType::curved, PathStrokeType::rounded));
+                }
+                else if (act)
+                {
+                    g.setColour (C::violet.withAlpha (0.25f)); g.fillEllipse (cx - 16, cy - 16, 32, 32);
+                    Path arc; arc.addCentredArc (cx, cy, 12.0f, 12.0f, 0.0f, (float) t * 4.0f, (float) t * 4.0f + 4.2f, true);
+                    g.setGradientFill (ColourGradient (C::violet, cx - 12, cy, C::cyan, cx + 12, cy, false));
+                    g.strokePath (arc, PathStrokeType (3.2f, PathStrokeType::curved, PathStrokeType::rounded));
+                }
+                else
+                {
+                    g.setColour (C::line); g.drawEllipse (cx - 12, cy - 12, 24, 24, 1.6f);
+                    g.setColour (C::text3); g.setFont (FontOptions (11.5f, Font::bold)); g.drawText (String (i + 1), Rectangle<float> (cx - 12, cy - 12, 24, 24), Justification::centred);
+                }
+                auto tx = row.withTrimmedLeft (44);
+                g.setColour (act ? Colours::white : done ? C::text : C::text3); g.setFont (FontOptions (14.0f, Font::bold));
+                g.drawText (stageTitle (i), tx.getX(), row.getY() + 6, tx.getWidth() - 70, 18, Justification::left);
+                g.setFont (FontOptions (11.5f));
+                const String sub = act ? String (stageDoes (i)) + (f >= 0 ? String (CharPointer_UTF8 (" \xc2\xb7 ")) + String (roundToInt (f * 100)) + " %" : String (CharPointer_UTF8 ("\xe2\x80\xa6")))
+                                       : done ? stageDone (i) : String (stageDoes (i));
+                g.setColour (act ? C::cyan : done ? C::text2 : C::text3);
+                g.drawText (sub, tx.getX(), row.getY() + 26, tx.getWidth() - 4, 16, Justification::left);
+                if (act)
+                {
+                    auto bar = Rectangle<float> ((float) tx.getX(), (float) row.getY() + 46, (float) tx.getWidth() - 4, 4.0f);
+                    g.setColour (Colour (0xff1a1a26)); g.fillRoundedRectangle (bar, 2.0f);
+                    g.setGradientFill (ColourGradient (C::violet, bar.getX(), 0, C::cyan, bar.getRight(), 0, false));
+                    if (f >= 0) g.fillRoundedRectangle (bar.withWidth (std::max (4.0f, bar.getWidth() * (float) f)), 2.0f);
+                    else
+                    {
+                        const float ph = (float) std::fmod (t * 0.9, 1.0), w = bar.getWidth() * 0.28f;
+                        g.fillRoundedRectangle (bar.withX (bar.getX() + (bar.getWidth() - w) * ph).withWidth (w), 2.0f);
+                    }
+                }
+                if (done || ! (act || done))
+                {
+                    g.setColour (done ? C::green : C::text3); g.setFont (FontOptions (10.5f, Font::bold));
+                    if (done) g.drawText ("DONE", tx.getRight() - 62, row.getY() + 8, 58, 14, Justification::right);
+                }
             }
-        }
-
-        void paintLegend (Graphics& g)
-        {
-            auto lg = legendR;
-            g.setFont (FontOptions (11.5f));
-            auto key = [&] (Colour c, const String& t, bool ai = false)
-            {
-                auto r = lg.removeFromLeft (GlyphArrangement::getStringWidthInt (FontOptions (11.5f), t) + 40);
-                auto sw = r.removeFromLeft (22).withSizeKeepingCentre (22, 9).toFloat();
-                if (ai) { g.setGradientFill (ColourGradient (C::violet, sw.getX(), 0, C::cyan, sw.getRight(), 0, false)); g.fillRoundedRectangle (sw, 3.0f); spark (g, sw.getCentreX(), sw.getCentreY(), 4.0f, Colours::white); }
-                else { g.setColour (c); g.fillRoundedRectangle (sw, 3.0f); }
-                r.removeFromLeft (6);
-                g.setColour (C::text2); g.drawText (t, r, Justification::left);
-            };
-            key (Colour (0xff50505f), "reference");
-            key (decisionColour (mv::MatchDecision::tuned), "tuned toward the reference");
-            key (decisionColour (mv::MatchDecision::kept), "your own note: kept");
-            key (decisionColour (mv::MatchDecision::harmony), "harmony line");
-            key (decisionColour (mv::MatchDecision::inTune), "already in tune");
-            key ({}, "AI rebuilt (your timbre)", true);
-            g.setColour (C::text3); g.setFont (FontOptions (10.5f));
-            const String hint (CharPointer_UTF8 ("Drag: by semitone (Alt: free) \xc2\xb7 double-click: back \xc2\xb7 click: tuned / kept \xc2\xb7 Space: play"));
-            const String shortHint (CharPointer_UTF8 ("Drag a note \xc2\xb7 double-click: back \xc2\xb7 Space: play"));
-            const int hw = GlyphArrangement::getStringWidthInt (FontOptions (10.5f), hint), sw2 = GlyphArrangement::getStringWidthInt (FontOptions (10.5f), shortHint);
-            if (lg.getWidth() >= hw + 12) g.drawText (hint, lg, Justification::right);
-            else if (lg.getWidth() >= sw2 + 12) g.drawText (shortHint, lg, Justification::right);
         }
 
         void paintControls (Graphics& g)
         {
-            auto pr = ctrlR.toFloat();
-            g.setColour (C::panel); g.fillRoundedRectangle (pr, 12.0f);
-            g.setColour (C::line); g.drawRoundedRectangle (pr, 12.0f, 1.0f);
-            g.setGradientFill (ColourGradient (C::violet, pr.getX() + 14, 0, C::cyan, pr.getRight() - 14, 0, false));
-            g.fillRect (pr.getX() + 14, pr.getY(), pr.getWidth() - 28, 2.0f);
-            auto head = [&] (Rectangle<int> s, const String& t, bool ai)
-            {
-                g.setColour (C::text2); g.setFont (FontOptions (10.5f, Font::bold));
-                String spaced; for (int i = 0; i < t.length(); ++i) spaced << t[i] << (i + 1 < t.length() ? " " : "");
-                const int w = GlyphArrangement::getStringWidthInt (FontOptions (10.5f, Font::bold), spaced);
-                g.drawText (spaced, s.getX() + 16, s.getY() + 12, w + 4, 14, Justification::left);
-                if (ai) aiTag (g, Rectangle<float> ((float) s.getX() + 24 + (float) w, (float) s.getY() + 11, 22, 15));
-            };
-            head (secPitch, "PITCH", true); head (secFeel, "FEEL", false); head (secVoice, "VOICE", true);
-            g.setColour (C::line);
-            g.fillRect (secFeel.getX(), secFeel.getY() + 16, 1, secFeel.getHeight() - 32);
-            g.fillRect (secVoice.getX(), secVoice.getY() + 16, 1, secVoice.getHeight() - 32);
-            // the knobs' values and names
+            card (g, ctrlR);
+            const bool locked = working();
+            heading (g, ctrlR, "SETTINGS", false);
+            g.setColour (C::text3); g.setFont (FontOptions (11.0f));
+            g.drawText (locked ? "locked while the AI works" : hasResult() ? "a change makes the AI do the last two stages again" : String(), ctrlR.getX() + 110, ctrlR.getY() + 10, ctrlR.getWidth() - 130, 18, Justification::left);
             auto knobText = [&] (Slider& s, const String& value, const String& name, const String& sub)
             {
                 auto b = s.getBounds();
-                g.setColour (C::text); g.setFont (FontOptions (13.0f, Font::bold));
+                g.setColour (C::text.withAlpha (locked ? 0.5f : 1.0f)); g.setFont (FontOptions (13.0f, Font::bold));
                 g.drawText (value, b.withSizeKeepingCentre (b.getWidth(), 18), Justification::centred);
-                g.setColour (Colour (0xffd2d2dc)); g.setFont (FontOptions (12.0f));
+                g.setColour (Colour (0xffd2d2dc).withAlpha (locked ? 0.5f : 1.0f)); g.setFont (FontOptions (12.0f));
                 g.drawText (name, b.getX() - 20, b.getBottom() + 2, b.getWidth() + 40, 15, Justification::centred);
                 g.setColour (C::text3); g.setFont (FontOptions (10.5f));
-                g.drawText (sub, b.getX() - 30, b.getBottom() + 17, b.getWidth() + 60, 13, Justification::centred);
+                g.drawText (sub, b.getX() - 24, b.getBottom() + 17, b.getWidth() + 48, 13, Justification::centred);
             };
             knobText (howFar, String (roundToInt (howFar.getValue() * 100)) + " %", "How far", "onto the note");
             knobText (steady, String (roundToInt (steady.getValue() * 100)) + " %", "Steady", "drift out");
@@ -1042,64 +1255,95 @@ namespace MatchRef
             g.setColour (Colour (0xffd2d2dc)); g.setFont (FontOptions (12.0f));
             g.drawText ("Timing", timingBtn[0].getX(), timingBtn[0].getY() - 19, 120, 16, Justification::left);
             g.drawText ("Your own way", wayBtn[0].getX(), wayBtn[0].getY() - 19, 120, 16, Justification::left);
-            auto sub = [&] (Component& c, const String& t)
+            if (! NeuralModels::haveContentVec())
             {
                 g.setColour (C::text3); g.setFont (FontOptions (10.5f));
-                g.drawText (t, c.getX() + 46, c.getBottom() - 2, 180, 13, Justification::left);
-            };
-            sub (onScale, "onto its notes"); sub (harmonies, "+ harmony to the key"); sub (formants, "own colour");
-            if (refKey.isVisible()) sub (refKey, String (roundToInt (std::abs (an.keyShiftCents) / 100.0)) + " semitone(s)");
-            // the Rebuild card
-            auto rc = rebuildCard.toFloat();
-            g.setGradientFill (ColourGradient (Colour (0xff281860), rc.getX(), rc.getY(), Colour (0xff004060), rc.getRight(), rc.getBottom(), false));
-            g.fillRoundedRectangle (rc, 12.0f);
-            g.setColour (C::cyan.withAlpha (rebuild.getToggleState() ? 0.6f : 0.2f)); g.drawRoundedRectangle (rc, 12.0f, 1.4f);
-            spark (g, rc.getX() + 20, rc.getY() + 22, 8.0f, Colours::white);
-            g.setColour (Colours::white); g.setFont (FontOptions (15.0f, Font::bold));
-            g.drawText ("Rebuild", (int) rc.getX() + 34, (int) rc.getY() + 12, 100, 20, Justification::left);
-            wrapText (g, NeuralModels::haveContentVec() ? "Badly sung places get your own timbre - from where you sing the same sound well."
-                                                    : "Needs the ContentVec model (contentvec_l9.onnx in the AI models folder).",
-                      rc.reduced (16, 0).withTrimmedTop (40).withHeight (34), FontOptions (11.5f), Colour (0xffd0d8ea), 2);
-            // its places along the clip
-            auto strip = Rectangle<float> (rc.getX() + 96, rc.getBottom() - 20, rc.getWidth() - 112, 6);
-            g.setColour (Colour (0xff141420)); g.fillRoundedRectangle (strip, 3.0f);
-            int places = 0;
-            if (timbre != nullptr && rebuild.getToggleState() && vocal->length > 0)
-                for (size_t k = 0; k < timbre->mix.size();)
+                g.drawText ("needs contentvec_l9.onnx", rebuild.getX() + 44, rebuild.getBottom() - 4, 200, 12, Justification::left);
+            }
+        }
+
+        void paintResult (Graphics& g)
+        {
+            card (g, resultR);
+            if (working())
+            {
+                heading (g, resultR, "AI NOTES", true);
+                g.setColour (C::cyan); g.setFont (FontOptions (10.5f, Font::bold));
+                g.drawText ("LIVE", resultR.getRight() - 60, resultR.getY() + 12, 44, 14, Justification::right);
+                const int lineH = 19, maxLines = (resultR.getHeight() - 44) / lineH;
+                const int total = feed.size();
+                for (int i = 0; i < std::min (total, maxLines); ++i)
                 {
-                    if (timbre->mix[k] <= 0.5f) { ++k; continue; }
-                    size_t e = k; while (e < timbre->mix.size() && timbre->mix[e] > 0.5f) ++e;
-                    const double a = (double) k * an.user.hopSeconds, b = (double) e * an.user.hopSeconds;
-                    if (b - a >= 0.15) ++places;
-                    g.setColour (C::cyan);
-                    g.fillRoundedRectangle (strip.getX() + strip.getWidth() * (float) (a / vocal->length), strip.getY() - 2,
-                                            std::max (2.0f, strip.getWidth() * (float) ((b - a) / vocal->length)), 10.0f, 3.0f);
-                    k = e;
+                    const int idx = total - 1 - i;
+                    const float a = i == 0 ? 1.0f : std::max (0.25f, 1.0f - 0.1f * (float) i);
+                    g.setColour ((i == 0 ? C::cyan : C::text2).withAlpha (a)); g.setFont (FontOptions (12.0f, i == 0 ? Font::bold : Font::plain).withName (Font::getDefaultMonospacedFontName()));
+                    g.drawText (feed[idx], resultR.getX() + 18, resultR.getY() + 36 + (maxLines - 1 - i) * lineH, resultR.getWidth() - 36, lineH, Justification::left);
                 }
-            g.setColour (C::cyan); g.setFont (FontOptions (12.5f, Font::bold));
-            g.drawText (rebuiltPlaces >= 0 && rebuild.getToggleState() ? String (rebuiltPlaces) + (rebuiltPlaces == 1 ? " place" : " places") : String (CharPointer_UTF8 ("\xe2\x80\x94")),
-                        (int) rc.getX() + 14, (int) strip.getY() - 7, 80, 18, Justification::left);
-            (void) places;
+                return;
+            }
+            if (! hasResult())
+            {
+                g.setColour (C::text3); g.setFont (FontOptions (13.0f));
+                g.drawText (message.isNotEmpty() ? message : String ("The result appears here"), resultR, Justification::centred);
+                return;
+            }
+            heading (g, resultR, "RESULT", true);
+            struct Tile { String big, name, sub; Colour c; };
+            int tuned = 0; for (auto& n : an.notes) if (n.decision == mv::MatchDecision::tuned) ++tuned;
+            const double mins = std::max (0.05, vocal->length / 60.0);
+            int moved = 0; for (auto& a : anchors) if (std::abs (a.to - a.from) > 0.002) ++moved;
+            const String dash (CharPointer_UTF8 ("\xe2\x80\x94"));
+            const Tile tiles[6] = {
+                { haveCheck ? String (check.falshShare * 100.0, 1) + " %" : dash, "False notes left", haveCheck ? String (check.falshStretches) + " of " + String (check.steadyStretches) + " held stretches off the scale" : String ("not checked"), C::violet },
+                { String (tuned), "Notes tuned", "of " + String ((int) an.notes.size()), C::green },
+                { haveCheck ? String (check.crackles) : dash, "Crackles", haveCheck ? String (check.crackles / mins, 1) + " per minute" : String ("not checked"), C::blue },
+                { haveCheck ? String (check.robots) : dash, "Robot-like steps", haveCheck ? "of " + String (check.steps) + " note-to-note steps" : String ("not checked"), C::magenta },
+                { String ((int) an.ornamentSpans.size()), "Melismas", "taken from the reference", C::cyan },
+                { settings.timing == 0 ? String ("kept") : String (moved), "Timing", settings.timing == 0 ? String ("your own") : "note starts moved", C::grey.brighter (0.3f) } };
+            const int gap = 10, tw = (resultR.getWidth() - 32 - 2 * gap) / 3, th = 58;
+            for (int i = 0; i < 6; ++i)
+            {
+                auto tr = Rectangle<float> ((float) resultR.getX() + 16 + (float) (i % 3) * (float) (tw + gap), (float) resultR.getY() + 36 + (float) (i / 3) * (float) (th + gap), (float) tw, (float) th);
+                g.setColour (Colour (0xff14141c)); g.fillRoundedRectangle (tr, 9.0f);
+                g.setColour (tiles[i].c); g.fillRoundedRectangle (tr.withWidth (3.0f).reduced (0, 8), 1.5f);
+                g.setColour (tiles[i].c.brighter (0.3f)); g.setFont (FontOptions (22.0f, Font::bold));
+                g.drawText (tiles[i].big, tr.withTrimmedLeft (14).withHeight (30).withTrimmedRight (4).toNearestInt(), Justification::centredLeft);
+                g.setColour (C::text); g.setFont (FontOptions (11.5f, Font::bold));
+                g.drawText (tiles[i].name, (int) tr.getX() + 14, (int) tr.getY() + 29, tw - 18, 14, Justification::left);
+                g.setColour (C::text3); g.setFont (FontOptions (10.5f));
+                g.drawText (tiles[i].sub, (int) tr.getX() + 14, (int) tr.getY() + 42, tw - 18, 13, Justification::left);
+            }
+            // then, by hand
+            const int y = resultR.getY() + 36 + 2 * (th + gap) + 2;
+            g.setColour (C::text2); g.setFont (FontOptions (10.5f, Font::bold));
+            g.drawText ("T H E N ,   B Y   H A N D", resultR.getX() + 16, y, 200, 14, Justification::left);
+            wrapText (g, haveCheck ? "The AI marks the places above on the timeline. Open the take in Melodyne and clean them there by hand - Melodyne does not clean by itself."
+                                   : "Open the take in Melodyne and clean what you hear by hand - Melodyne does not clean by itself.",
+                      Rectangle<float> ((float) resultR.getX() + 16, (float) y + 16, (float) resultR.getWidth() - 270, 32), FontOptions (12.0f), C::text2, 2);
+            auto chip = [&] (float x, const String& t, Colour c)
+            {
+                const int w = GlyphArrangement::getStringWidthInt (FontOptions (11.0f), t) + 28;
+                auto cr = Rectangle<float> (x - (float) w, (float) y + 18, (float) w, 22);
+                g.setColour (c.withAlpha (0.18f)); g.fillRoundedRectangle (cr, 11.0f);
+                g.setColour (c); g.fillEllipse (cr.getX() + 9, cr.getCentreY() - 3, 6, 6);
+                g.setColour (C::text); g.setFont (FontOptions (11.0f)); g.drawText (t, cr.withTrimmedLeft (20).toNearestInt(), Justification::centredLeft);
+                return cr.getX() - 8;
+            };
+            float x = (float) resultR.getRight() - 16;
+            x = chip (x, melodyneAvailable && melodyneAvailable() ? "Melodyne found" : "Melodyne not found", melodyneAvailable && melodyneAvailable() ? C::green : C::magenta);
+            if (haveCheck) chip (x, "Markers on the timeline", C::violet);
         }
 
         void paintFooter (Graphics& g)
         {
             g.setColour (C::line); g.fillRect (footR.getX(), footR.getY(), footR.getWidth(), 1);
-            auto f = footR.reduced (18, 0).withTrimmedRight (renderBtn.getWidth() + 24);
+            auto f = footR.reduced (18, 0).withTrimmedRight (melodyneBtn.isVisible() ? melodyneBtn.getWidth() + renderBtn.getWidth() + 40 : stopWorkBtn.getWidth() + 24);
             String t = stats;
-            if (job != nullptr && (job->kind == 2)) t = String (CharPointer_UTF8 ("Rendering the take\xe2\x80\xa6"));
-            else if (message.isNotEmpty() && hasResult()) t = message;
-            if (hasResult())
-            {
-                spark (g, (float) f.getX() + 6, (float) f.getCentreY(), 7.0f, C::cyan);
-                g.setColour (C::text); g.setFont (FontOptions (13.0f, Font::bold));
-                const String h = "AI listened to both voices:";
-                const int hw = GlyphArrangement::getStringWidthInt (FontOptions (13.0f, Font::bold), h);
-                g.drawText (h, f.getX() + 18, f.getY(), hw + 4, f.getHeight(), Justification::centredLeft);
-                auto tr = f.withTrimmedLeft (hw + 28).toFloat();
-                wrapText (g, t, tr.withSizeKeepingCentre (tr.getWidth(), 32), FontOptions (12.0f), C::text2, 2, Justification::centredLeft);
-            }
-            else { auto tr = f.toFloat(); wrapText (g, t, tr.withSizeKeepingCentre (tr.getWidth(), 32), FontOptions (12.0f), C::text2, 2, Justification::centredLeft); }
+            if (job != nullptr && job->kind == 2) t = String (CharPointer_UTF8 ("Rendering the take\xe2\x80\xa6"));
+            else if (working()) { double fr; const int s = stageNow (fr); t = s >= 0 && s < numStages ? String (stageTitle (s)) + String (CharPointer_UTF8 ("\xe2\x80\xa6 ")) + stageDoes (s) : String(); }
+            else if (message.isNotEmpty()) t = message;
+            if (hasResult() && ! working()) spark (g, (float) f.getX() + 6, (float) f.getCentreY(), 7.0f, C::cyan);
+            wrapText (g, t, f.withTrimmedLeft (hasResult() && ! working() ? 22 : 0).toFloat().withSizeKeepingCentre ((float) f.getWidth() - (hasResult() && ! working() ? 22 : 0), 32), FontOptions (12.0f), C::text2, 2, Justification::centredLeft);
         }
 
         static String timeText (double s, bool fine = false)
@@ -1108,6 +1352,12 @@ namespace MatchRef
             if (fine) return String (m) + ":" + String (s - m * 60, 2).paddedLeft ('0', 5);
             return String (m) + ":" + String ((int) s - m * 60).paddedLeft ('0', 2);
         }
+        static String noteName (double cents)
+        {
+            static const char* names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+            const int m = (int) std::lround (cents / 100.0);
+            return String (names[((m % 12) + 12) % 12]) + String (m / 12 - 1);
+        }
 
         void resized() override
         {
@@ -1115,141 +1365,49 @@ namespace MatchRef
             footR = getLocalBounds().removeFromBottom (58);
             r.removeFromBottom (58);
             auto top = r.removeFromTop (58);
-            vocalR = top.removeFromLeft ((top.getWidth() - 12) / 2);
-            top.removeFromLeft (12);
-            refR = top;
-            refBox.setBounds (refR.reduced (12, 0).removeFromRight (220).withSizeKeepingCentre (220, 26));
-            r.removeFromTop (12);
-            ctrlR = r.removeFromBottom (166);
-            r.removeFromBottom (4);
-            legendR = r.removeFromBottom (28);
+            const int bw = (top.getWidth() - 24) / 3;
+            vocalR = top.removeFromLeft (bw); top.removeFromLeft (12);
+            refR = top.removeFromLeft (bw); top.removeFromLeft (12);
+            keyR = top;
+            refBox.setBounds (refR.reduced (12, 0).removeFromBottom (30).withTrimmedBottom (6).withSizeKeepingCentre (refR.getWidth() - 24, 26).translated (0, 6));
+            r.removeFromTop (10);
             transportR = r.removeFromTop (46);
-            rulerR = r.removeFromTop (18);
-            keysR = r.removeFromLeft (52); rulerR.removeFromLeft (52);
-            laneR = r;
-            // the transport
+            r.removeFromTop (8);
+            stripR = r.removeFromTop (200);
+            plotR = stripR.reduced (18, 0).withTrimmedTop (62).withTrimmedBottom (36);
+            r.removeFromTop (12);
+            stagesR = r.removeFromLeft (500); r.removeFromLeft (14);
+            ctrlR = r.removeFromTop (196); r.removeFromTop (12);
+            resultR = r;
             {
                 auto t = transportR.reduced (10, 5);
                 playBtn.setBounds (t.removeFromLeft (38).withSizeKeepingCentre (38, 38)); t.removeFromLeft (8);
                 stopBtn.setBounds (t.removeFromLeft (30).withSizeKeepingCentre (30, 30)); t.removeFromLeft (170);
                 srcBtn[0].setBounds (t.removeFromLeft (78).withSizeKeepingCentre (78, 28)); t.removeFromLeft (4);
                 srcBtn[1].setBounds (t.removeFromLeft (82).withSizeKeepingCentre (82, 28));
-                auto right = transportR.reduced (14, 5);
-                right.removeFromRight (120);
-                live.setBounds (right.removeFromRight (150).withSizeKeepingCentre (150, 26));
-                right.removeFromRight (30);
-                zoom.setBounds (right.removeFromRight (110).withSizeKeepingCentre (110, 20));
             }
-            // the controls panel: PITCH · AI (36 %), FEEL (28 %), VOICE · AI (36 %)
             {
-                auto c = ctrlR;
-                secPitch = c.removeFromLeft ((int) (c.getWidth() * 0.36));
-                secFeel = c.removeFromLeft ((int) (ctrlR.getWidth() * 0.28));
-                secVoice = c;
-                const int ks = 70;
-                auto kp = secPitch.reduced (16, 0).withTrimmedTop (38).withHeight (ks);
-                const int kw = (kp.getWidth() - 190) / 3;
-                for (auto* s : { &howFar, &steady, &nola }) { s->setBounds (kp.removeFromLeft (kw).withSizeKeepingCentre (ks, ks)); }
-                auto tg = kp.reduced (4, 0);
-                onScale.setBounds (tg.removeFromTop (30).withTrimmedTop (4)); tg.removeFromTop (12);
-                harmonies.setBounds (tg.removeFromTop (30).withTrimmedTop (4));
-                auto kf = secFeel.reduced (16, 0).withTrimmedTop (38);
-                feel.setBounds (kf.removeFromLeft (100).withHeight (ks).withSizeKeepingCentre (ks, ks));
-                auto pf = kf.reduced (8, 0);
-                pf.removeFromTop (14);
-                auto row1 = pf.removeFromTop (28); pf.removeFromTop (30);
-                auto row2 = pf.removeFromTop (28);
-                const int pw1 = std::min (66, row1.getWidth() / 3 - 4);
-                for (auto& b : timingBtn) { b.setBounds (row1.removeFromLeft (pw1)); row1.removeFromLeft (5); }
-                const int pw2 = std::min (78, row2.getWidth() / 3 - 4);
-                for (auto& b : wayBtn) { b.setBounds (row2.removeFromLeft (pw2)); row2.removeFromLeft (5); }
-                auto v = secVoice.reduced (16, 0).withTrimmedTop (34).withTrimmedBottom (14);
-                rebuildCard = v.removeFromLeft ((int) (v.getWidth() * 0.6));
-                rebuild.setBounds (rebuildCard.getRight() - 56, rebuildCard.getY() + 10, 46, 24);
-                v.removeFromLeft (16);
-                formants.setBounds (v.removeFromTop (30).withTrimmedTop (4)); v.removeFromTop (14);
-                refKey.setBounds (v.removeFromTop (30).withTrimmedTop (4));
+                const int ks = 66;
+                int x = ctrlR.getX() + 22;
+                for (auto* s : { &howFar, &steady, &nola, &feel }) { s->setBounds (x, ctrlR.getY() + 40, ks, ks); x += 98; }
+                auto tg = Rectangle<int> (ctrlR.getX() + 428, ctrlR.getY() + 36, 196, 150);
+                onScale.setBounds (tg.removeFromTop (28)); harmonies.setBounds (tg.removeFromTop (28)); formants.setBounds (tg.removeFromTop (28));
+                refKey.setBounds (tg.removeFromTop (28)); rebuild.setBounds (tg.removeFromTop (28));
+                auto pr = Rectangle<int> (ctrlR.getX() + 636, ctrlR.getY() + 52, ctrlR.getWidth() - 636 - 14, 28);
+                {
+                    auto row = pr; const int w[3] = { 42, 60, 46 };
+                    for (int i = 0; i < 3; ++i) { timingBtn[(size_t) i].setBounds (row.removeFromLeft (w[i])); row.removeFromLeft (3); }
+                }
+                {
+                    auto row = pr.translated (0, 66); const int w[3] = { 44, 62, 42 };
+                    for (int i = 0; i < 3; ++i) { wayBtn[(size_t) i].setBounds (row.removeFromLeft (w[i])); row.removeFromLeft (3); }
+                }
             }
             auto f = footR.reduced (18, 11);
-            renderBtn.setBounds (f.removeFromRight (230));
-        }
-
-        // ------------------------------------------------------------------ the mouse: drag a note, click, seek
-        int noteAt (Point<float> p, double lo, double hi) const
-        {
-            const float rh = rowH (lo, hi);
-            for (int i = 0; i < (int) an.notes.size(); ++i)
-            {
-                const auto& n = an.notes[(size_t) i];
-                const float x0 = xOf (n.note.start), x1 = std::max (x0 + 3.0f, xOf (n.note.end)), y = yOf (n.targetCents, lo, hi);
-                if (p.x >= x0 - 2 && p.x <= x1 + 2 && std::abs (p.y - y) <= rh * 0.5f + 3) return i;
-            }
-            return -1;
-        }
-        void mouseDown (const MouseEvent& e) override
-        {
-            grabKeyboardFocus();
-            if ((rulerR.contains (e.getPosition()) || laneR.contains (e.getPosition())) && hasResult())
-            {
-                double lo, hi; range (lo, hi);
-                const int i = laneR.contains (e.getPosition()) ? noteAt (e.position, lo, hi) : -1;
-                if (i >= 0 && job == nullptr || (i >= 0 && job != nullptr && job->kind != 0))
-                {
-                    dragNote = i; dragY0 = e.position.y; dragCents0 = dragCents = an.notes[(size_t) i].targetCents; dragMoved = false;
-                    return;
-                }
-                // elsewhere: Play starts here
-                playPos = std::clamp (secOf (e.position.x), 0.0, vocal->length);
-                if (playerOn) transport.setPosition (playPos);
-                repaint();
-            }
-        }
-        void mouseDrag (const MouseEvent& e) override
-        {
-            if (dragNote < 0) return;
-            double lo, hi; range (lo, hi);
-            const double dc = (dragY0 - e.position.y) / rowH (lo, hi) * 100.0;
-            if (std::abs (e.position.y - dragY0) > 3) dragMoved = true;
-            if (! dragMoved) return;
-            const auto& n = an.notes[(size_t) dragNote];
-            dragCents = e.mods.isAltDown() ? dragCents0 + dc
-                                           : std::round ((dragCents0 + dc - n.userCents) / 100.0) * 100.0 + n.userCents;
-            // on a semitone of the song's tuning rather than of the sung note, when that note was tuned
-            if (! e.mods.isAltDown() && n.decision != mv::MatchDecision::kept)
-            {
-                const double tune = std::remainder (an.tuningCents, 100.0);
-                dragCents = std::round ((dragCents0 + dc - tune) / 100.0) * 100.0 + tune;
-            }
-            repaint();
-        }
-        void mouseUp (const MouseEvent&) override
-        {
-            if (dragNote < 0) return;
-            const int i = dragNote; dragNote = -1;
-            if (dragMoved) { if (std::abs (dragCents - an.notes[(size_t) i].targetCents) > 0.5) dragNoteTo (i, dragCents); }
-            else toggleNote (i);
-            repaint();
-        }
-        void mouseDoubleClick (const MouseEvent& e) override
-        {
-            if (! laneR.contains (e.getPosition()) || ! hasResult()) return;
-            double lo, hi; range (lo, hi);
-            const int i = noteAt (e.position, lo, hi);
-            if (i < 0) return;
-            dragNote = -1;
-            mv::clearMatchNoteTarget (an, i, settings);
-            updateStats(); editChanged (i); repaint();
-        }
-        void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override
-        {
-            if (! laneR.contains (e.getPosition())) return;
-            if (e.mods.isCommandDown() || e.mods.isCtrlDown())
-            {
-                zoom.setValue (std::clamp (zoom.getValue() * (w.deltaY > 0 ? 1.15 : 1.0 / 1.15), 1.0, 24.0));
-                return;
-            }
-            viewStart -= (w.deltaX != 0 ? w.deltaX : w.deltaY) * viewLen() * 0.25;
-            clampView(); repaint();
+            renderBtn.setBounds (f.removeFromRight (200)); f.removeFromRight (10);
+            melodyneBtn.setBounds (f.removeFromRight (290));
+            stopWorkBtn.setBounds (footR.reduced (18, 11).removeFromRight (120));
+            buildCurves();
         }
     };
 }

@@ -3057,8 +3057,23 @@ public:
                         File png ("/tmp/mshome/matchref.png"); png.deleteFile();
                         FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
                     }
+                    // the flow goes on by itself: the voice is rendered, then checked (the stages, 2026-11-23)
+                    matchPanel->waitUntilIdle (900000);
+                    check (matchPanel->checked(), "the result was checked by itself");
+                    {
+                        const auto& ck = matchPanel->checkResult();
+                        std::cout << "MATCHREF check: steady " << ck.steadyStretches << ", false " << ck.falshStretches << " (" << String (ck.falshShare * 100.0, 1) << " %), crackles "
+                                  << ck.crackles << ", steps " << ck.steps << ", robot " << ck.robots << ", marks " << (int) ck.marks.size() << std::endl;
+                    }
+                    if (auto* w = matchPanel->findParentComponentOfClass<DocumentWindow>())
+                    {
+                        auto img = w->createComponentSnapshot (w->getLocalBounds(), true, 2.0f);
+                        File png ("/tmp/mshome/matchref_done.png"); png.deleteFile();
+                        FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
+                    }
                     check (matchPanel->analysis().timingAvailable(), "Timing is offered (the reference is a track of the project)");
                     matchPanel->setTiming (2);
+                    matchPanel->waitUntilIdle (900000);
                     std::cout << "MATCHREF with Timing tight: " << matchPanel->statsText() << std::endl;
                     check (matchPanel->statsText().contains ("note starts moved"), "Timing moves the late note starts");
                     if (auto* w = matchPanel->findParentComponentOfClass<DocumentWindow>())
@@ -3068,6 +3083,7 @@ public:
                         FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
                     }
                     matchPanel->setTiming (0);
+                    matchPanel->waitUntilIdle (900000);
                     matchPanel->pressRender();
                     matchPanel->waitForWork();
                     auto* wc = dynamic_cast<te::WaveAudioClip*> (clip.get());
@@ -3096,63 +3112,6 @@ public:
                         std::cout << "MATCHREF tuned notes: " << cnt << ", before " << String (before / jmax (1, cnt), 1) << " c off, after (100 %, measured in the new file) "
                                   << String (after / jmax (1, cnt), 1) << " c off" << std::endl;
                         check (cnt > 0 && after < before * 0.4, "the tuned notes moved toward the reference");
-                    }
-                    // by hand (2026-11-10): a note dragged two semitones up; Live on the track: the clip's live take
-                    // follows every edit (one take, written again)
-                    {
-                        int pick = -1;
-                        for (int i = 0; i < (int) an.notes.size(); ++i) if (an.notes[(size_t) i].decision == mv::MatchDecision::tuned && an.notes[(size_t) i].note.end - an.notes[(size_t) i].note.start > 0.25) { pick = i; break; }
-                        check (pick >= 0, "a tuned note to drag");
-                        if (pick >= 0)
-                        {
-                            const double want = an.notes[(size_t) pick].targetCents + 200.0;
-                            matchPanel->setLive (true);
-                            matchPanel->dragNoteTo (pick, want);
-                            check (std::abs (matchPanel->analysis().notes[(size_t) pick].targetCents - want) < 0.5, "the dragged note's target is where it was dropped");
-                            matchPanel->waitUntilIdle();
-                            check (matchPanel->liveRenders() == 1, "live: the track was rendered (" + String (matchPanel->liveRenders()) + ")");
-                            const int takes1 = wc->state.getChildWithName (te::IDs::TAKES).getNumChildren();
-                            check (takes1 == 3 && wc->getOriginalFile().getFileName().contains ("live"), "live: one live take (" + String (takes1) + " takes, " + wc->getOriginalFile().getFileName() + ")");
-                            // the dragged note measured in the live take
-                            auto pitchOf = [&] (const File& f, const mv::MatchNote& n)
-                            {
-                                AudioFormatManager fm; fm.registerBasicFormats();
-                                std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (f));
-                                mv::Signal s; s.sampleRate = r ? r->sampleRate : 44100.0;
-                                if (r) { AudioBuffer<float> b (1, (int) r->lengthInSamples); r->read (&b, 0, b.getNumSamples(), 0, true, true); s.samples.assign (b.getReadPointer (0), b.getReadPointer (0) + b.getNumSamples()); }
-                                const auto tr = mv::PYin().analyse (s);
-                                std::vector<double> c;
-                                const int len = n.note.lastFrame - n.note.firstFrame;
-                                for (int k = n.note.firstFrame + len / 4; k <= n.note.lastFrame - len / 4 && k < (int) tr.frames.size(); ++k)
-                                    if (tr.frames[(size_t) k].voiced) c.push_back (tr.frames[(size_t) k].cents);
-                                if (c.empty()) return 0.0;
-                                std::sort (c.begin(), c.end()); return c[c.size() / 2];
-                            };
-                            const auto& np = matchPanel->analysis().notes[(size_t) pick];
-                            const double got = pitchOf (wc->getOriginalFile(), np);
-                            std::cout << "MATCHREF dragged note: wanted " << String (want, 1) << ", measured in the live take " << String (got, 1) << std::endl;
-                            check (std::abs (got - want) < 25.0, "the dragged note sounds where it was dropped");
-                            if (auto* w = matchPanel->findParentComponentOfClass<DocumentWindow>())
-                            {
-                                auto img = w->createComponentSnapshot (w->getLocalBounds(), true, 2.0f);
-                                File png ("/tmp/mshome/matchref_drag.png"); png.deleteFile();
-                                FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
-                            }
-                            // a second edit: the same live take written again
-                            int pick2 = -1;
-                            for (int i = 0; i < (int) an.notes.size(); ++i) if (i != pick && an.notes[(size_t) i].note.end - an.notes[(size_t) i].note.start > 0.25) { pick2 = i; break; }
-                            if (pick2 >= 0)
-                            {
-                                const double want2 = matchPanel->analysis().notes[(size_t) pick2].targetCents - 100.0;
-                                matchPanel->dragNoteTo (pick2, want2);
-                                matchPanel->waitUntilIdle();
-                                check (matchPanel->liveRenders() == 2 && wc->state.getChildWithName (te::IDs::TAKES).getNumChildren() == 3, "live: the second edit rewrote the same take");
-                                const double got2 = pitchOf (wc->getOriginalFile(), matchPanel->analysis().notes[(size_t) pick2]);
-                                std::cout << "MATCHREF second note: wanted " << String (want2, 1) << ", measured " << String (got2, 1) << std::endl;
-                                check (std::abs (got2 - want2) < 25.0, "the live take has the second edit too");
-                            }
-                            matchPanel->setLive (false);
-                        }
                     }
                     TrackHelpers::selectTake (*wc, 0);
                     check (wc->getOriginalFile() == vf, "Takes > 1 goes back to the original recording");
@@ -10180,9 +10139,42 @@ public:
         {
             if (safe != nullptr) safe->addMatchedTake (keep, *v, region, live);
         };
+        panel->melodyneAvailable = [safe]() -> bool
+        {
+           #if TRACKTION_ENABLE_ARA
+            return safe != nullptr && (bool) araPlugin (safe->project.engine);
+           #else
+            (void) safe; return false;
+           #endif
+        };
+        panel->onMelodyne = [safe, keep, v] (const std::vector<maxdsp::vocal::CheckMark>& marks)
+        {
+            if (safe != nullptr) safe->matchToMelodyne (keep, *v, marks);
+        };
         matchPanel = panel;
         showInWindow ("Match to Reference", panel, this);
         panel->begin();
+    }
+
+    // Match to Reference > "Open in Melodyne - to fix by hand" (user 2026-11-23): the places the AI marked (false notes,
+    // crackles, robot-like steps) become markers on the timeline, the clip (now on its matched take) opens in Melodyne;
+    // the cleaning there is by hand
+    void matchToMelodyne (te::Clip::Ptr clip, const MatchRef::Vocal& v, const std::vector<maxdsp::vocal::CheckMark>& marks)
+    {
+        auto& e = project.getEdit();
+        e.getUndoManager().beginNewTransaction ("Match to Reference: places to check");
+        int n = 0;
+        for (auto& m : marks)
+        {
+            if (n >= 150) break;
+            auto mk = e.getMarkerManager().createMarker (-1, te::TimePosition::fromSeconds (v.editStart + m.time), {}, nullptr);
+            if (mk == nullptr) break;
+            mk->setName (m.kind == maxdsp::vocal::CheckMark::robot ? "Check: robot-like step" : m.kind == maxdsp::vocal::CheckMark::crackle ? "Check: crackle" : "Check: false note");
+            ++n;
+        }
+        if (clip != nullptr && clip->getTrack() != nullptr) project.getSelection().selectOnly (clip.get());
+        editInMelodyne();
+        if (n > 0) setStatus ("Match to Reference: " + String (n) + " places marked on the timeline - clean them in Melodyne by hand");
     }
 
     // the matched region into a copy of the whole file (the rest bit for bit), as a new take of the clip; take 1 is the
@@ -12483,6 +12475,11 @@ public:
         add ("Convert Audio to MIDI: Polyphonic", "Item", [this] { audioToMidi (2); });
         add (String (juce::CharPointer_UTF8 ("Stem Splitter\xe2\x80\xa6")), "Item", [this] { stemSplit(); });
         add (String (juce::CharPointer_UTF8 ("Match to Reference\xe2\x80\xa6")), "Item", [this] { matchToReference(); });
+        add ("Match to Reference: Open the Result in Melodyne (to fix by hand)", "Item", [this]
+        {
+            if (matchPanel != nullptr) matchPanel->pressMelodyne();
+            else setStatus ("Match to Reference: open its window and let the AI finish first");
+        });
         add (String (juce::CharPointer_UTF8 ("Auto FX\xe2\x80\xa6")), "Item", [this] { autoFx(); });
         add ("Gain Staging: Every Audio Clip in the Project (RMS -18 dBFS)", "Item", [this]
         {

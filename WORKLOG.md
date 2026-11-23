@@ -2556,3 +2556,17 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   a HUD (progress ring with turning rings, frames/s, notes/s, confidence), shock waves from the scanning beam, a rim that
   cycles cyan / violet / pink, glowing active stage. Strip is taller (200 px, window 822 px). Mockup only; the HUD
   numbers are for the picture - in the app they would be real counters. No yellow used.
+- 2026-11-23 04:57 user: "rebuild it completely". Coded the new Match to Reference window from design/match_reference_v2
+  (src/MatchReference.h rewritten above the logic, which is kept): header (vocal / reference / song key), transport
+  (Original / Matched), an overview strip with no editor (both voices and the result as curves; while the AI works: a
+  net of nodes, a scanning beam, sparks, shock waves, a banner, a ring with the share done and three real counters),
+  six stages with live text and progress, an "AI notes" feed (the real decisions in time order), settings locked while
+  the AI works, then the result tiles and "Then, by hand". The flow is by itself: analysis -> the voice rendered ->
+  the result checked. New maxdsp/vocal/MatchCheck: the render measured by the same methods as the research tools
+  (false notes = steady 200 ms stretches over 15 c off the song's scale, crackles = new LPC-residual impulses, robot-like
+  steps = a note-to-note step made in under half the singer's own time); each is located, so the places become markers
+  on the timeline. "Open in Melodyne - to fix by hand" renders the take as a new take, sets the markers and opens the
+  clip in Melodyne (Melodyne cleans by hand; the window does not claim it cleans itself). Removed: the note lane, piano
+  keys, dragging a note, zoom, the "Live on the track" control. Action List: "Match to Reference: Open the Result in
+  Melodyne". Check against the python tools on the Qizim vocal: steady stretches 293 / 293, over 15 c 4.8 % (the tool 4.8 %),
+  crackles 20 (tool 21), robot-like steps 69 of 286. Not coded: the "Glide" knob (the engine has no such parameter yet).
