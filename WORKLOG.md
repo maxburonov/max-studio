@@ -2598,3 +2598,14 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   (violet -> cyan hairline, no yellow), no coloured icons or pills.
 - 2026-11-23 23:41 user: "inspired by the rompler browser, and universal like a wavetable synth". design/max_synth_v3: narrower 3-column category browser on the left; right = full synth (2 wavetable oscillators with 3D view + sub/noise, ladder filter, 2 env, 2 LFO, mod matrix, voice/analog model, arp, macros, FX chain, keyboard). PNG only, awaiting approval.
 - 2026-11-23 23:44 user sent a screenshot of the reference rompler's browser: "don't copy 1:1, make it close to this". design/max_synth_v4: same overall structure (top bar with preset pill + nav, left library tree, centre category chips / character bar / search / sound table with character dots, right Engine|Modifiers cards, macro bar, keyboard with wheels) but own names, own icons, own palette (no yellow), universal wavetable engine in the right panel. Layout inspiration only.
+- 2026-11-23 23:47 user: design approved ("Yaxshi"); wants all the working styles: deep house, slap house, Enigma, pop, the rest up to me.
+  23:48: "clean and rich sound, never plastic; Enigma shakuhachi flute; sequences for every style if needed". 23:53: "no useless sounds inside, all of them good".
+  Done (0.1.87): maxdsp/Synth.h/.cpp (bandlimited wavetables 10x16x11, unison, analog drift + component spread, breath generator for flutes,
+  ladder filter with two sub-steps, SVF, 2 env, 2 LFO, 8-slot matrix, 4 macros, poly/legato/mono + glide, arp + 16-step sequencer host-synced,
+  drive / ensemble chorus / ping-pong delay / FDN reverb, soft top), maxdsp/SynthPresets.cpp (74 sounds: Deep House, Slap House, Enigma, Pop,
+  Analog Essentials; categories Pads Leads Bass Stabs Plucks Keys Strings Brass Flutes Choir&Vox Atmos&FX Arp&Seq), tests/test_synth.cpp (6 cases,
+  incl. an alias test: partials between the harmonics > 45 dB under them), tools/synth/synthcheck.cpp = the quality gate every sound has to pass
+  (finite, no clip, DC, silence, 6-16 kHz harshness, loudness -19 dB RMS / -16 dB for short sounds with peak <= 0.88, tail must die) and writes
+  the level trims (SynthTrims.inc). Result: 74 sounds, 0 flagged. Not claimed: that they sound good - only the measured gate; the user listens.
+  src/MaxSynth.h: plug-in "Max Synth" (instrument) + window (categories, packs, search, sound table with character dots, 4 macros, 8 shaping knobs,
+  arp switch, small keys). Version 0.1.87.

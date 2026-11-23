@@ -43,6 +43,7 @@ public:
         engine.getPluginManager().createBuiltInType<MaxATypePlugin>();
         engine.getPluginManager().createBuiltInType<MaxRemixPlugin>();
         engine.getPluginManager().createBuiltInType<MaxSamplerPlugin>();
+        engine.getPluginManager().createBuiltInType<MaxSynthPlugin>();
         engine.getPluginManager().createBuiltInType<MaxGuidePlugin>();
         auto& dm = engine.getDeviceManager();
         dm.deviceManager.addChangeListener (&deviceListener);

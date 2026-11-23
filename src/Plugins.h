@@ -14,6 +14,7 @@
 #include "MaxAType.h"
 #include "MaxRemix.h"
 #include "MaxSampler.h"
+#include "MaxSynth.h"
 #include "MaxGuide.h"
 
 //==============================================================================
