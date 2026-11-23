@@ -338,7 +338,9 @@ struct Voice
             const float aK = 2.0f / (4.0f + p.breath.focus * 90.0f);   // k of the state-variable filter (1/Q)
             const float aBw = (float) fBreath * aK;                                      // band width in Hz
             const float aN1 = std::sqrt (sr * 0.5f / std::max (20.0f, aBw * 1.57f)), aN2 = std::sqrt (sr * 0.5f / std::max (20.0f, aBw * 2.0f * 1.57f)), aN3 = std::sqrt (sr * 0.5f / std::max (20.0f, aBw * 3.0f * 1.57f));
-            float bh[6]; float tonalRms = 0; { const float r = 0.05f + 0.45f * p.breath.tone; float ss = 0; for (int k = 0; k < 6; ++k) { bh[k] = k == 0 ? 1.0f : bh[k - 1] * r; ss += bh[k] * bh[k]; } tonalRms = 0.55f * std::sqrt (0.5f * ss); }   // tone 0.5 = -11 dB per harmonic, as measured on a real shakuhachi sample
+            // harmonic profile measured on a real shakuhachi sample (mean over its sustained parts, dB re the fundamental); tone 0.4 = as measured,
+            // lower = purer, higher = brighter (the whole curve scaled), tone 0 = a pure sine
+            float bh[8]; float tonalRms = 0; { static const float prof[8] = { 0.0f, -15.0f, -25.0f, -38.0f, -40.0f, -45.0f, -46.0f, -48.0f }; const float sc = p.breath.tone < 0.02f ? 1000.0f : 0.4f / p.breath.tone; float ss = 0; for (int k = 0; k < 8; ++k) { bh[k] = std::pow (10.0f, prof[k] * sc / 20.0f); ss += bh[k] * bh[k]; } tonalRms = 0.55f * std::sqrt (0.5f * ss); }
 
             for (int i = 0; i < blk; ++i)
             {
@@ -366,7 +368,7 @@ struct Voice
                     breathPh += bInc; if (breathPh >= 1.0) breathPh -= 1.0;
                     const float th = (float) (breathPh * 2.0 * kPi), c1 = std::cos (th), s1 = std::sin (th);
                     float sk1 = 0, sk = s1, tonal = 0;
-                    for (int k = 1; k <= 6; ++k) { tonal += bh[k - 1] * sk; const float nx = 2.0f * c1 * sk - sk1; sk1 = sk; sk = nx; }
+                    for (int k = 1; k <= 8; ++k) { tonal += bh[k - 1] * sk; const float nx = 2.0f * c1 * sk - sk1; sk1 = sk; sk = nx; }
                     const float nz = rndBi (seed);
                     float lo, bd, hi;
                     airA.run (nz, aG1, aK, lo, bd, hi); float acc = bd * aK * aN1;

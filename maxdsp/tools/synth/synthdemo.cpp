@@ -10,11 +10,14 @@ int main (int argc, char** argv)
     if (argc < 3) return 1; const int sr = 48000; Preset pr; bool found = false;
     for (auto& p : factoryPresets()) if (p.name == argv[1]) { pr = p; found = true; }
     if (!found) { std::fprintf (stderr, "no such sound\n"); return 2; }
+    const bool dry = argc > 3 && std::string (argv[3]) == "note";   // one steady dry note (MIDI 68, 4 s) to measure against a reference
+    if (dry) { pr.patch.fx = FxParams {}; pr.patch.arp.on = false; pr.patch.phrase.on = false; }
     Engine e; e.prepare (sr, 512); e.setPatch (pr.patch); e.setTempo (110);
     struct Ev { double t; int note; bool on; }; std::vector<Ev> ev;
     auto note = [&] (double t, double len, int n) { ev.push_back ({ t, n, true }); ev.push_back ({ t + len, n, false }); };
     const std::string c = pr.category;
-    if (c == "Flutes") { note (0.3, 2.0, 69); note (2.25, 1.0, 72); note (3.2, 1.2, 74); note (4.35, 0.6, 72); note (4.9, 3.2, 67); note (8.3, 1.4, 69); note (9.6, 3.0, 62); }
+    if (dry) note (0.2, 4.0, 68);
+    else if (c == "Flutes") { note (0.3, 2.0, 69); note (2.25, 1.0, 72); note (3.2, 1.2, 74); note (4.35, 0.6, 72); note (4.9, 3.2, 67); note (8.3, 1.4, 69); note (9.6, 3.0, 62); }
     else if (c == "Bass") { for (int i = 0; i < 8; ++i) { note (0.2 + i * 0.5, 0.38, i % 4 == 3 ? 43 : 38 + (i % 2) * 5); } }
     else if (c == "Leads") { note (0.3, 0.7, 72); note (1.1, 0.5, 76); note (1.7, 0.5, 79); note (2.3, 2.2, 76); note (4.7, 1.2, 74); note (6.0, 2.5, 72); }
     else if (c == "Plucks" || c == "Arp & Seq") { if (pr.patch.arp.on) { note (0.2, 7.0, 48); note (0.2, 7.0, 55); } else for (int i = 0; i < 12; ++i) note (0.2 + i * 0.4, 0.3, 60 + std::vector<int> { 0, 4, 7, 12, 7, 4 }[(size_t) i % 6]); }

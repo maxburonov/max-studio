@@ -975,3 +975,8 @@
 
 - 2026-11-24 00:54 (user): the shakuhachi in the video is a synth preset; Enigma founder reportedly took it from the same one -> find which synth/preset (TODO 368).
   -> found: sources say the Enigma / Sledgehammer shakuhachi = E-mu Emulator II "Shakuhachi" sample (equipboard + forum post, unverified). It is a sampled real flute, not a synth patch; we do not copy the sample - own model.
+
+- 2026-11-24 00:57 (user): sent Enigma.nki.zip (Kontakt instrument) - inspect, learn from it (TODO 368).
+
+- 2026-11-24 00:57 (user): "learn it and build it with quality" - the Enigma.nki embeds a 4.66 s mono 44.1 kHz sample ("Emulator II - Kalimba - Shakuhachi"); only MEASURED (harmonics, noise floor, vibrato, attack); the audio is NOT copied into Max Studio; own model built to the measured profile (TODO 368).
+  -> done 0.1.91: breath harmonic profile now measured (2nd -11, 3rd -17, 4th -28 dB band energy; inharmonic -29.6 vs ref -23..-27 dB), tools/synth/shaku_compare.py + synthdemo "note" mode; gate 78/78, tests ok. Reference audio not stored in the repo.

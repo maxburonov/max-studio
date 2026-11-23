@@ -250,7 +250,7 @@ std::vector<Preset> factoryPresets()
 
     // ============================================================ ENIGMA
     o.pack = "Enigma";
-    add (o, flute (1.0f, 0.5f, 0.55f, 0.7f, 1.0f, 0.008f, 0.007f, 7000.0f, 0.42f, 0.04f, 0.0125f), "Shakuhachi Solo", "Flutes", "pure solo vibrato");
+    add (o, flute (1.0f, 0.5f, 0.5f, 0.7f, 1.0f, 0.008f, 0.004f, 7000.0f, 0.42f, 0.04f, 0.0125f), "Shakuhachi Solo", "Flutes", "pure solo vibrato");
     add (o, flute (1.0f, 0.45f, 1.1f, 0.6f, 1.3f, 0.012f, 0.008f, 6500.0f, 0.5f, 0.05f, 0.016f), "Shakuhachi Breath", "Flutes", "breathy airy solo");
     add (o, flute (0.95f, 0.35f, 1.6f, 0.5f, 1.2f, 0.015f, 0.005f, 5600.0f, 0.55f, 0.06f, 0.02f), "Bamboo Whisper", "Flutes", "whisper airy soft");
     add (o, flute (1.05f, 0.55f, 0.5f, 0.8f, 0.8f, 0.045f, 0.01f, 7600.0f, 0.4f, 0.07f, 0.045f), "Meri Kari Flute", "Flutes", "expressive pitched solo");
