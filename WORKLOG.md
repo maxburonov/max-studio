@@ -2570,3 +2570,10 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   keys, dragging a note, zoom, the "Live on the track" control. Action List: "Match to Reference: Open the Result in
   Melodyne". Check against the python tools on the Qizim vocal: steady stretches 293 / 293, over 15 c 4.8 % (the tool 4.8 %),
   crackles 20 (tool 21), robot-like steps 69 of 286. Not coded: the "Glide" knob (the engine has no such parameter yet).
+- 2026-11-23 08:43 user: "continue". The open item from the window work: robot sound at melisma steps. Added `MatchSettings::glide`
+  (0 = off, default; research switch VM_GLIDE): the pitch the render sings never changes faster than the singer's own did within
+  +-60 ms of that place. Measured on the Qizim vocal with MatchCheck (robot-like steps = a step made in under half the singer's own
+  time): off 69, glide 0.5 -> 62, glide 1.0 -> 63; false notes over 15 c 4.8 % in all, crackles 20 / 20 / 21. So the rate limit moves
+  only about a tenth of the flagged steps - the rest are not the target curve's speed (suspects: the tracker's own smear of the
+  singer's step, or the shifter's handling of a fast step). Kept off, no knob in the window, not sent for a build (no version change).
+  Next: listen to the flagged places (the marker list in the app) to see which kind they are.

@@ -1501,6 +1501,40 @@ namespace maxdsp::vocal
                 e.shiftCents[(size_t) k] = std::clamp (e.shiftCents[(size_t) k], prev - lim, prev + lim);
             }
         }
+        // Glide: the pitch the render sings never changes faster than the singer's own did around that place (robot-like steps
+        // in a melisma: the reference's step is faster than the voice's own); at 1 up to the singer's own rate, at 0 off
+        {
+            static const double envG = researchEnv ("VM_GLIDE") ? std::atof (researchEnv ("VM_GLIDE")) : -1.0;
+            const double glide = envG >= 0.0 ? envG : s.glide;
+            if (glide > 0.0 && n > 12)
+            {
+                const double scale = a.user.hopSeconds / 0.005;
+                std::vector<double> uc (n, 0.0), own (n, 0.0);
+                for (size_t k = 0; k < n && k < a.user.frames.size(); ++k) if (a.user.frames[k].voiced) uc[k] = a.user.frames[k].cents;
+                for (size_t k = 1; k < n; ++k)
+                    if (uc[k] > 0 && uc[k - 1] > 0) own[k] = std::abs (uc[k] - uc[k - 1]);
+                std::vector<double> lim (n, 0.0);
+                const long w = (long) std::lround (0.06 / a.user.hopSeconds);
+                for (long k = 0; k < (long) n; ++k)
+                {
+                    double m = 0;
+                    for (long j = std::max (0L, k - w); j <= std::min ((long) n - 1, k + w); ++j) m = std::max (m, own[(size_t) j]);
+                    lim[(size_t) k] = std::max (12.0 * scale, m * (1.5 - 0.5 * glide));
+                }
+                for (int pass = 0; pass < 2; ++pass)
+                {
+                    const long from = pass == 0 ? 1 : (long) n - 2, to = pass == 0 ? (long) n : -1, dir = pass == 0 ? 1 : -1;
+                    for (long k = from; k != to; k += dir)
+                    {
+                        if (uc[(size_t) k] <= 0 || uc[(size_t) (k - dir)] <= 0) continue;
+                        const double tp = uc[(size_t) (k - dir)] + e.shiftCents[(size_t) (k - dir)];
+                        const double tn = uc[(size_t) k] + e.shiftCents[(size_t) k];
+                        const double l = lim[(size_t) k];
+                        e.shiftCents[(size_t) k] = std::clamp (tn, tp - l, tp + l) - uc[(size_t) k];
+                    }
+                }
+            }
+        }
         // the whole vocal into the reference's key (when it was sung in another key and that is asked for): one constant
         // shift on top, everywhere, so nothing ramps
         if (s.toReferenceKey && a.keyShiftCents != 0.0)

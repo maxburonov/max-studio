@@ -51,6 +51,8 @@ namespace maxdsp::vocal
                                         // notes (vibrato, scoops, falls, the way into a note) in place of the singer's,
                                         // and its dynamics (how each note and phrase swells and falls, relative to its
                                         // phrase; at most +-6 dB). 0 = the singer's own (user, 2026-11-10: "muzikalnost")
+        double glide = 0.0;             // 0..1: a note-to-note step is never made faster than the singer's own (user 2026-11-23: the
+                                        // reference's fast steps in a melisma sounded robot on the singer's slower voice); 0 = off
         double expressionPitch = 0.3;  // the pitch part of Expression on its own (-1 = the same as expression); the
                                         // reference's vibrato in full on a held note sounded shaky (user, 2026-11-10)
         const TimbreTrack* timbre = nullptr;     // Max Rebuild: the badly sung places rebuilt from a model of the
