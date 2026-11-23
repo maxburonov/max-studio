@@ -968,3 +968,5 @@
       (maxengine / maxdsp), then the plug-in window. Waiting for the user's look at the PNG.
 
 - 2026-11-24 00:23-00:24 (user): sequence taken from the shakuhachi video into the Enigma library + rhythm learned -> presets "Temple Phrase", "Temple Pulse Kick/Tom/Hat" (Arp & Seq); flutes re-tuned to measured values (tone, vibrato ~5 Hz, scoop, end drop). Gate 78/78 ok. v0.1.90 (TODO 368).
+
+- 2026-11-24 00:49 (user): learn from open sources; our kick/hat are nothing like real ones, shakuhachi too; think of the best feature no synth in the world has -> research (kick/hat synthesis, shakuhachi acoustics/physical model), redo the sounds, propose a unique feature (TODO 368).
