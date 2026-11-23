@@ -335,7 +335,10 @@ struct Voice
             const float aG1 = std::tan ((float) kPi * std::min ((float) fBreath, sr * 0.45f) / sr);
             const float aG2 = std::tan ((float) kPi * std::min ((float) fBreath * 2.0f, sr * 0.45f) / sr);
             const float aG3 = std::tan ((float) kPi * std::min ((float) fBreath * 3.0f, sr * 0.45f) / sr);
-            const float aQ = 1.0f / (4.0f + p.breath.focus * 90.0f);
+            const float aK = 2.0f / (4.0f + p.breath.focus * 90.0f);   // k of the state-variable filter (1/Q)
+            const float aBw = (float) fBreath * aK;                                      // band width in Hz
+            const float aN1 = std::sqrt (sr * 0.5f / std::max (20.0f, aBw * 1.57f)), aN2 = std::sqrt (sr * 0.5f / std::max (20.0f, aBw * 2.0f * 1.57f)), aN3 = std::sqrt (sr * 0.5f / std::max (20.0f, aBw * 3.0f * 1.57f));
+            float bh[6]; float tonalRms = 0; { const float r = 0.85f * p.breath.tone; float ss = 0; for (int k = 0; k < 6; ++k) { bh[k] = std::pow (std::max (1e-4f, r), (float) k * 0.7f); if (k == 0) bh[k] = 1.0f; ss += bh[k] * bh[k]; } tonalRms = 0.55f * std::sqrt (0.5f * ss); }
 
             for (int i = 0; i < blk; ++i)
             {
@@ -359,18 +362,20 @@ struct Voice
                 }
                 if (p.breath.on && p.breath.level > 0.0001f)
                 {
+                    // a flute is a tone first: harmonics falling away, the breath noise a few steps under it, gathered round the partials
                     breathPh += bInc; if (breathPh >= 1.0) breathPh -= 1.0;
-                    const float th = (float) (breathPh * 2.0 * kPi);
-                    const float tonal = std::sin (th) + p.breath.tone * (0.30f * std::sin (2.0f * th + 0.4f) + 0.12f * std::sin (3.0f * th + 1.1f));
+                    const float th = (float) (breathPh * 2.0 * kPi), c1 = std::cos (th), s1 = std::sin (th);
+                    float sk1 = 0, sk = s1, tonal = 0;
+                    for (int k = 1; k <= 6; ++k) { tonal += bh[k - 1] * sk; const float nx = 2.0f * c1 * sk - sk1; sk1 = sk; sk = nx; }
                     const float nz = rndBi (seed);
-                    float lo, bd, hi, acc = 0;
-                    airA.run (nz, aG1, aQ * 2.0f, lo, bd, hi); acc += bd * 1.0f;
-                    airB.run (nz, aG2, aQ * 2.0f, lo, bd, hi); acc += bd * 0.55f;
-                    airC.run (nz, aG3, aQ * 2.0f, lo, bd, hi); acc += bd * 0.3f;
-                    airLp += 0.38f * (nz - airLp);                                       // broad hiss, softened
+                    float lo, bd, hi;
+                    airA.run (nz, aG1, aK, lo, bd, hi); float acc = bd * aK * aN1;
+                    airB.run (nz, aG2, aK, lo, bd, hi); acc += bd * aK * aN2 * 0.55f;
+                    airC.run (nz, aG3, aK, lo, bd, hi); acc += bd * aK * aN3 * 0.3f;
+                    airLp += 0.30f * (nz - airLp);                                       // broad hiss, soft
                     const float air = clampf (p.breath.air + airMod, 0.0f, 1.5f);
-                    const float hiss = airLp * (1.0f - p.breath.focus) * 0.5f;
-                    const float b = (tonal * (1.0f - 0.55f * air) * 0.55f + (acc * (0.9f + 3.0f * p.breath.focus) + hiss) * air * 0.9f) * p.breath.level;
+                    const float unit = tonalRms * air * 0.35f / 0.577f;
+                    const float b = (tonal * 0.55f + unit * (acc * (0.35f + 0.65f * p.breath.focus) + airLp * (1.0f - p.breath.focus) * 1.3f)) * p.breath.level;
                     sl += b; sr_ += b;
                 }
                 if (subLv > 0.0001f)
