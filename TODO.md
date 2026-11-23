@@ -959,6 +959,6 @@
 - [ ] 365 (user 2026-11-23 04:45-04:57): Match to Reference window rebuilt (AI at work, stages, notes feed, result, Open in Melodyne
       with markers) - 0.1.85 coded, syntax checked, screenshots from the server build to look at; to try on the Mac with the Qizim
       song. Open: robot sound at melisma steps - engine option glide (off) cut the flagged steps only 69 -> 62; cause not found, listen to the markers; remaining crackles (21) and false notes over 15 c (4.8 %); the check has no knob-free unit test yet (only the Qizim vocal).
-- [ ] 366 (user 2026-11-23 10:53): melisma bank - the app reads melisma steps from the user's cleaned vocals / good takes (interval, speed,
+- [ ] 366 (ON HOLD, user 2026-11-23 11:27: "not needed for now") (user 2026-11-23 10:53): melisma bank - the app reads melisma steps from the user's cleaned vocals / good takes (interval, speed,
       step time, singer) into a local file; Glide uses the bank's step times (softer as the bank grows); the check marks steps outside it.
       First data: the Qizim files (hand-cleaned TOZALANGAN MELO vs the raw one). Not coded.

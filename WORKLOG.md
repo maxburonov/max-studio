@@ -2581,3 +2581,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   recorded (TODO 366): a local bank of melisma steps (interval, speed, step time from 10 % to 90 %, the singer) read from the user's
   own hand-cleaned vocals and good takes; Glide takes its step time from the bank (a distribution by interval and speed) instead of the
   singer's measured rate; the check marks a render step outside the bank's range. Not coded.
+- 2026-11-23 11:27 user: "the bank is not needed for now". TODO 366 (melisma bank) put on hold, nothing coded.
