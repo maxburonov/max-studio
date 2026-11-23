@@ -982,3 +982,5 @@
   -> done 0.1.91: breath harmonic profile now measured (2nd -11, 3rd -17, 4th -28 dB band energy; inharmonic -29.6 vs ref -23..-27 dB), tools/synth/shaku_compare.py + synthdemo "note" mode; gate 78/78, tests ok. Reference audio not stored in the repo.
 
 - 2026-11-24 01:06 (user): the rebuilt shakuhachi "does not sound alike"; asks whether I need a helper to build other presets (TODO 368).
+
+- 2026-11-24 01:08 (user): will find clean samples (references) for me; shakuhachi continues afterwards. Waiting for samples; meanwhile: fitter tool plan (TODO 368).
