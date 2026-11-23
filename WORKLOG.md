@@ -2596,3 +2596,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-23 23:39 user: "this looks like a cartoon; take inspiration from a well-known rompler-style plug-in". Looks only (no copying of its panels, names, logos): v2 is flat and
   professional - a big three-column browser (category / type / sounds list with tags and ratings) beside a compact flat edit view, thin lines, small flat knobs, one accent
   (violet -> cyan hairline, no yellow), no coloured icons or pills.
+- 2026-11-23 23:41 user: "inspired by the rompler browser, and universal like a wavetable synth". design/max_synth_v3: narrower 3-column category browser on the left; right = full synth (2 wavetable oscillators with 3D view + sub/noise, ladder filter, 2 env, 2 LFO, mod matrix, voice/analog model, arp, macros, FX chain, keyboard). PNG only, awaiting approval.

@@ -1,0 +1,141 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Max Synth</title>
+<style>
+:root{--bg:#0d0d10;--p:#141418;--p2:#191920;--l:#2a2a33;--t:#dcdce4;--t2:#8d8d9c;--t3:#585866;--c:#00c8ff;--v:#7c4dff;--g:#00c853}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1680px;height:980px;background:var(--bg);color:var(--t);font:12px/1.25 -apple-system,"SF Pro Text",Inter,Helvetica,Arial,sans-serif;overflow:hidden}
+.w{position:absolute;inset:10px;display:grid;grid-template-rows:50px 1fr 196px;gap:8px}
+.bx{background:var(--p);border:1px solid var(--l);border-radius:4px;position:relative}
+.lab{font-size:9.5px;letter-spacing:.16em;color:var(--t3);font-weight:600;text-transform:uppercase}
+.top{display:flex;align-items:center;gap:14px;padding:0 14px}
+.logo{font-weight:800;letter-spacing:.3em;font-size:13px;display:flex;align-items:center;gap:10px}
+.logo i{width:3px;height:22px;background:linear-gradient(var(--v),var(--c))}
+.lcd{flex:1;height:34px;background:#08080a;border:1px solid var(--l);border-radius:3px;display:flex;align-items:center;gap:14px;padding:0 12px;font-variant-numeric:tabular-nums}
+.lcd b{font-size:15px;font-weight:600;letter-spacing:.01em}.lcd .s{color:var(--t2)}
+.btn{width:30px;height:30px;border:1px solid var(--l);border-radius:3px;display:grid;place-items:center;color:var(--t2);background:var(--p2)}
+.mid{display:grid;grid-template-columns:1fr 640px;gap:8px;min-height:0}
+.br{display:grid;grid-template-rows:42px 1fr;min-height:0}
+.bt{display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--l)}
+.sr{width:280px;height:26px;border:1px solid var(--l);background:#0a0a0d;border-radius:3px;display:flex;align-items:center;padding:0 10px;color:var(--t3)}
+.chip{height:22px;padding:0 10px;border:1px solid var(--l);border-radius:3px;display:flex;align-items:center;color:var(--t2);font-size:11px}
+.chip.on{border-color:var(--c);color:var(--c);background:#07222c}
+.cols{display:grid;grid-template-columns:190px 200px 1fr;min-height:0}
+.col{border-right:1px solid var(--l);min-height:0;overflow:hidden}
+.col:last-child{border:0}
+.ch{height:26px;display:flex;align-items:center;padding:0 12px;border-bottom:1px solid var(--l)}
+.it{height:29px;display:flex;align-items:center;padding:0 12px;color:#c4c4d0;border-bottom:1px solid #1c1c23}
+.it span{margin-left:auto;color:var(--t3);font-size:11px}
+.it.on{background:#0e2a35;color:#fff;box-shadow:inset 2px 0 0 var(--c)}
+.pr{display:grid;grid-template-columns:22px 26px 1fr 170px 66px;align-items:center;height:29px;border-bottom:1px solid #1c1c23;padding:0 12px 0 8px;color:#c4c4d0}
+.pr .n{color:var(--t3);font-size:11px}.pr .tg{color:var(--t2);font-size:11px}.pr .st{color:var(--t3);letter-spacing:2px;font-size:10px;text-align:right}
+.pr.on{background:#0e2a35;color:#fff;box-shadow:inset 2px 0 0 var(--c)}.pr.on .st{color:var(--c)}
+.pr.h{height:26px;color:var(--t3);font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;font-weight:600}
+.ed{display:grid;grid-template-rows:34px 1.55fr 1fr 1fr;min-height:0}
+.eh{display:flex;align-items:center;gap:14px;padding:0 12px;border-bottom:1px solid var(--l)}
+.tab{color:var(--t3);font-weight:600;letter-spacing:.12em;font-size:10px}.tab.on{color:var(--c);box-shadow:0 2px 0 var(--c);padding-bottom:3px}
+.sec{border-bottom:1px solid var(--l);padding:8px 12px;display:flex;flex-direction:column;gap:6px;min-height:0}
+.sec:last-child{border:0}
+.rw{display:flex;align-items:center;gap:10px}
+.sw{width:22px;height:11px;border-radius:6px;background:var(--c);position:relative;flex:none}.sw::after{content:"";position:absolute;right:2px;top:2px;width:7px;height:7px;border-radius:50%;background:#001017}
+.sw.off{background:#30303a}.sw.off::after{right:auto;left:2px;background:#8d8d9c}
+.k{display:flex;flex-direction:column;align-items:center;gap:1px;width:52px}
+.k i{font-style:normal;font-size:9px;color:var(--t3);letter-spacing:.08em;text-transform:uppercase}
+.k b{font-size:10.5px;font-weight:600;color:var(--t)}
+.bot{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mc{display:flex;justify-content:space-between;padding:6px 18px 0}
+.fxs{display:flex;gap:6px;padding:0 12px}
+.fb{flex:1;height:52px;border:1px solid var(--l);border-radius:3px;background:var(--p2);padding:7px 9px;display:flex;flex-direction:column;justify-content:space-between}
+.fb .l{display:flex;justify-content:space-between;font-size:10px;letter-spacing:.12em;font-weight:600;color:var(--t2)}
+.fb em{width:6px;height:6px;border-radius:50%;background:var(--c);display:block}.fb em.o{background:#383844}
+.fb small{color:var(--t3);font-size:10.5px}
+
+.w{grid-template-rows:48px 1fr 150px!important;grid-template-columns:minmax(0,1fr)}
+.mid{grid-template-columns:560px minmax(0,1fr)!important}
+.cols{grid-template-columns:150px 150px 1fr!important}
+.pr{grid-template-columns:18px 22px 1fr 56px!important}
+.ed2{display:grid;grid-template-rows:34px 1fr 1fr 190px;min-height:0}
+.row{display:grid;gap:0;min-height:0;border-bottom:1px solid var(--l)}
+.cell{padding:8px 12px;border-right:1px solid var(--l);display:flex;flex-direction:column;gap:6px;min-height:0;position:relative}
+.cell:last-child{border-right:0}
+.kr{display:flex;justify-content:space-between}
+.mrow{display:grid;grid-template-columns:1fr 20px 1fr 54px 54px;align-items:center;height:22px;border-bottom:1px solid #1c1c23;font-size:11px;color:#c4c4d0;gap:6px}
+.bar{height:5px;background:#23232b;border-radius:3px;position:relative}.bar i{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--c)}
+.mid>*,.ed2,.row>*,.cell,.bot>*{min-width:0}.row>.cell>svg,.cell>div>svg{max-width:100%}.cell{overflow:hidden}
+.pill{display:inline-block;padding:1px 7px;border:1px solid var(--l);border-radius:3px;color:var(--t2);font-size:10px}
+</style></head><body><div class="w">
+<div class="bx top"><div class="logo"><i></i>MAX SYNTH</div>
+ <div class="btn">‹</div><div class="lcd"><b>Velvet Analog Pad</b><span class="s">Pads › Warm</span><span class="s" style="margin-left:auto">1 / 148</span></div><div class="btn">›</div>
+ <div class="lab" style="display:flex;gap:6px;align-items:center">Voices <b style="color:var(--c);font-size:12px;letter-spacing:0">12/32</b></div>
+ <div class="lab" style="display:flex;gap:6px;align-items:center">CPU <b style="color:var(--t);font-size:12px;letter-spacing:0">4 %</b></div>
+ <div class="lab" style="display:flex;gap:8px;align-items:center">Master<svg id="mk" width="34" height="34"></svg></div></div>
+<div class="mid">
+ <div class="bx br"><div class="bt"><div class="sr" style="width:170px">&#8981;&nbsp; Search</div><div class="chip on">Warm</div><div class="chip">Wide</div><div class="chip">Analog</div><div class="chip" style="margin-left:auto">&#9733;</div></div>
+  <div class="cols"><div class="col"><div class="ch lab">Category</div><div id="c1"></div></div><div class="col"><div class="ch lab">Type</div><div id="c2"></div></div><div class="col"><div class="pr h"><span></span><span>#</span><span>Sound</span><span style="text-align:right">Rate</span></div><div id="c3"></div></div></div></div>
+ <div class="bx ed2">
+  <div class="eh"><span class="tab on">SOUND</span><span class="tab">MOD</span><span class="tab">FX</span><span class="tab">ARP</span><span class="tab">GLOBAL</span><span class="lab" style="margin-left:auto">Wavetable &middot; analog model &middot; MPE</span></div>
+  <div class="row" style="grid-template-columns:1fr 1fr 250px" id="r1"></div>
+  <div class="row" style="grid-template-columns:.8fr 1.3fr" id="r2"></div>
+  <div class="row" style="grid-template-columns:1fr 1fr 1.1fr;border:0" id="r3"></div>
+ </div>
+</div>
+<div class="bot" style="grid-template-columns:420px 1fr">
+ <div class="bx"><div class="lab" style="padding:9px 14px 0">Macros</div><div class="mc" id="mc" style="padding:4px 10px 0"></div></div>
+ <div class="bx"><div class="lab" style="padding:9px 14px 4px">Effects chain</div><div class="fxs" id="fx"></div><svg id="kb" height="64" style="margin:8px 12px 0;display:block;width:calc(100% - 24px)" viewBox="0 0 1100 64" preserveAspectRatio="none"></svg></div>
+</div></div>
+<script>
+const ns='http://www.w3.org/2000/svg';const C='#00c8ff',V='#7c4dff';
+function el(t,a,p){const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e}
+function knobSvg(v,sz,col){sz=sz||30;const s=el('svg',{width:sz,height:sz,viewBox:'0 0 30 30'});const a0=Math.PI*.75,a1=Math.PI*2.25,r=11,c=15;
+ const pt=a=>[c+r*Math.cos(a),c+r*Math.sin(a)];const arc=(f,t)=>{const p=pt(f),q=pt(t);return `M${p[0]} ${p[1]} A${r} ${r} 0 ${t-f>Math.PI?1:0} 1 ${q[0]} ${q[1]}`};
+ el('path',{d:arc(a0,a1),stroke:'#2c2c36','stroke-width':2.4,fill:'none','stroke-linecap':'round'},s);
+ const av=a0+(a1-a0)*v;el('path',{d:arc(a0,av),stroke:col||C,'stroke-width':2.4,fill:'none','stroke-linecap':'round'},s);
+ const p=pt(av),q=[c+4*Math.cos(av),c+4*Math.sin(av)];el('line',{x1:q[0],y1:q[1],x2:p[0],y2:p[1],stroke:'#e8e8f0','stroke-width':1.6,'stroke-linecap':'round'},s);return s}
+function knob(l,v,t,sz,col){const d=document.createElement('div');d.className='k';d.appendChild(knobSvg(v,sz,col));const b=document.createElement('b');b.textContent=t;d.appendChild(b);const i=document.createElement('i');i.textContent=l;d.appendChild(i);return d}
+function krow(a,sz){const d=document.createElement('div');d.className='kr';a.forEach(k=>d.appendChild(knob(k[0],k[1],k[2],sz||26)));return d}
+function box(w,h){const s=el('svg',{width:'100%',height:h,viewBox:`0 0 ${w} ${h}`,preserveAspectRatio:'none'});s.style.cssText='background:#08080a;border:1px solid #23232b;border-radius:2px;flex:none;display:block';return s}
+document.getElementById('mk').replaceWith(knobSvg(.78,34));
+const cat=[['All',148],['Favourites',12],['Pads',24],['Leads',22],['Bass',20],['Plucks',18],['Keys',16],['Strings',14],['Arp & Seq',12],['Brass',10],['Atmos & FX',10],['Choir & Vox',8]];
+cat.forEach((c,i)=>c1.insertAdjacentHTML('beforeend',`<div class="it${i==2?' on':''}">${c[0]}<span>${c[1]}</span></div>`));
+const ty=[['All',24],['Warm',8],['Evolving',5],['Glass',3],['Analog stack',4],['Slow attack',6],['Dark',3],['Vintage',3],['Cinematic',2],['Ambient',4]];
+ty.forEach((c,i)=>c2.insertAdjacentHTML('beforeend',`<div class="it${i==1?' on':''}">${c[0]}<span>${c[1]}</span></div>`));
+const pl=['Velvet Analog Pad','Slow Tide','Cathedral Warmth','Tape Choir Pad','Dusk Strings Wash','Old Cassette Pad','Soft Horizon','Moonlit Brass Pad','Amber Hour','Heavy Blanket','Lakeside','Analog Cloud','Late Train','Warm Static','Glass Meadow','North Window','Low Tide Drone'];
+pl.forEach((p,i)=>c3.insertAdjacentHTML('beforeend',`<div class="pr${i==0?' on':''}"><span style="color:var(--t3)">${i<3?'\u2605':'\u2606'}</span><span class="n">${i+1}</span><span>${p}</span><span class="st">${i%3==2?'\u2605\u2605\u2605':'\u2605\u2605\u2605\u2605'}</span></div>`));
+// ---- row1: OSC A, OSC B, SUB/NOISE
+function wt(seed,w,h){const s=box(w,h);for(let f=0;f<14;f++){let d='';const oy=h-14-f*(h-34)/13,ox=10+f*5;for(let x=0;x<=w-60;x+=2){const u=x/(w-60);let y=0;for(let k=1;k<=7;k++)y+=Math.sin(u*2*Math.PI*k+seed)/k*Math.exp(-k*(1-f/13)*.35*(seed+1)/2+ (f/13)*.4);d+=(x?'L':'M')+(ox+x)+' '+(oy-y*9)}
+ el('path',{d,stroke:f==7?'#fff':C,'stroke-width':f==7?1.5:.9,'stroke-opacity':f==7?1:.25+f/20,fill:'none'},s)}return s}
+function oscCell(id,name,seed,wtName,ks){const c=document.createElement('div');c.className='cell';
+ c.innerHTML=`<div class="rw"><div class="sw"></div><b style="font-size:11px;letter-spacing:.1em">${id}</b><span class="pill" style="margin-left:6px">${wtName} &#9662;</span><span class="pill">Analog</span><span class="lab" style="margin-left:auto">${name}</span></div>`;
+ c.appendChild(wt(seed,420,112));c.appendChild(krow(ks));return c}
+const r1=document.getElementById('r1');
+r1.appendChild(oscCell('OSC A','Wavetable',0,'Warm Saw Stack',[['Pos',.42,'42 %'],['Oct',.5,'0'],['Fine',.53,'+4'],['Unison',.5,'7'],['Detune',.35,'18 c'],['Phase',.3,'30'],['Level',.8,'-4 dB']]));
+r1.appendChild(oscCell('OSC B','Wavetable',1.4,'Soft Pulse Morph',[['Pos',.66,'66 %'],['Oct',.5,'0'],['Fine',.46,'-5'],['Unison',.35,'5'],['Detune',.3,'14 c'],['Phase',.5,'RND'],['Level',.7,'-6 dB']]));
+{const c=document.createElement('div');c.className='cell';c.innerHTML='<div class="rw"><div class="sw"></div><b style="font-size:11px;letter-spacing:.1em">SUB</b><span class="pill">Sine</span><div class="sw off" style="margin-left:auto"></div><b style="font-size:11px;letter-spacing:.1em">NOISE</b><span class="pill">Tape</span></div>';
+ const s=box(220,112);el('path',{d:'M0 56 '+Array.from({length:111},(_,i)=>'L'+(i*2)+' '+(56-Math.sin(i/111*Math.PI*6)*38)).join(' '),stroke:C,'stroke-width':1.3,fill:'none'},s);c.appendChild(s);c.appendChild(krow([['Sub',.55,'-9 dB'],['Noise',.2,'-24'],['Drift',.5,'50 %'],['Spread',.4,'40 %']]));r1.appendChild(c)}
+// ---- row2: FILTER | ENV+LFO
+const r2=document.getElementById('r2');
+{const c=document.createElement('div');c.className='cell';c.innerHTML='<div class="rw"><div class="sw"></div><b style="font-size:11px;letter-spacing:.1em">FILTER</b><span class="pill">24 dB Ladder &#9662;</span><span class="pill">A+B+Sub</span><span class="lab" style="margin-left:auto">Drive &middot; analog</span></div>';
+ const s=box(600,90);let d='M0 30';for(let x=0;x<=600;x+=4){const f=x/600;let y=26+(f>.5?Math.pow((f-.5)/.5,.8)*56:0)-18*Math.exp(-Math.pow((f-.5)/.04,2));d+=`L${x} ${Math.min(86,y)}`}
+ el('path',{d,stroke:C,'stroke-width':1.6,fill:'none'},s);el('path',{d:d+' L600 90 L0 90Z',fill:C,'fill-opacity':.1},s);c.appendChild(s);
+ c.appendChild(krow([['Cutoff',.62,'2.4 k'],['Reso',.32,'32 %'],['Drive',.4,'+4 dB'],['Env',.5,'50 %'],['Key',.5,'50 %'],['Mix',1,'100 %'],['Pan',.5,'C']],26));r2.appendChild(c)}
+{const c=document.createElement('div');c.className='cell';c.innerHTML='<div class="rw"><b style="font-size:11px;letter-spacing:.1em">ENV 1 &middot; AMP</b><b style="font-size:11px;letter-spacing:.1em;margin-left:auto">ENV 2</b><b style="font-size:11px;letter-spacing:.1em;margin-left:60px">LFO 1</b><span class="pill">Sine &#9662;</span><b style="font-size:11px;letter-spacing:.1em;margin-left:14px">LFO 2</b></div>';
+ const g=document.createElement('div');g.style.cssText='display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px';
+ [[[2,50],[26,6],[50,24],[86,24],[110,50]],[[2,50],[14,8],[50,30],[86,30],[110,50]]].forEach(p=>{const s=box(112,56);el('path',{d:'M'+p.map(q=>q.join(' ')).join('L'),stroke:C,'stroke-width':1.4,fill:'none'},s);g.appendChild(s)});
+ [0,1].forEach(i=>{const s=box(112,56);el('path',{d:'M0 28 '+Array.from({length:57},(_,k)=>'L'+(k*2)+' '+(28-Math.sin(k/57*Math.PI*(2+i*2))*(i?14:20))).join(' '),stroke:V,'stroke-width':1.4,fill:'none'},s);g.appendChild(s)});
+ c.appendChild(g);
+ const k=document.createElement('div');k.style.cssText='display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px';[[['A',.35,'420 ms'],['D',.5,'1.2 s'],['S',.7,'-3'],['R',.6,'1.8 s']],[['A',.2,'80 ms'],['D',.55,'1.6 s'],['S',.5,'-6'],['R',.5,'1.2 s']],[['Rate',.3,'0.4 Hz'],['Depth',.45,'45 %'],['Fade',.4,'1 s'],['Sync',.5,'Free']],[['Rate',.55,'2.1 Hz'],['Depth',.25,'25 %'],['Fade',.2,'0'],['Sync',.5,'1/4']]].forEach(a=>{const d=krow(a,22);k.appendChild(d)});c.appendChild(k);r2.appendChild(c)}
+// ---- row3: MOD MATRIX | FX | ARP
+const r3=document.getElementById('r3');
+{const c=document.createElement('div');c.className='cell';c.innerHTML='<div class="rw"><b style="font-size:11px;letter-spacing:.1em">MOD MATRIX</b><span class="lab" style="margin-left:auto">drag a source onto any knob</span></div><div class="mrow lab" style="height:18px;font-size:9px"><span>Source</span><span></span><span>Target</span><span>Amount</span><span style="text-align:right">Curve</span></div>';
+ [['LFO 1','OSC A Pos',.35],['ENV 2','Filter Cutoff',.5],['Velocity','Filter Cutoff',.25],['Mod wheel','Macro Motion',.7],['LFO 2','OSC B Detune',.15],['Aftertouch','Filter Reso',.3]].forEach(m=>{const d=document.createElement('div');d.className='mrow';d.innerHTML=`<span>${m[0]}</span><span style="color:var(--t3)">&rarr;</span><span>${m[1]}</span><div class="bar"><i style="left:50%;width:${m[2]*50}%"></i></div><span class="pill" style="justify-self:end">Lin</span>`;c.appendChild(d)});r3.appendChild(c)}
+{const c=document.createElement('div');c.className='cell';c.innerHTML='<div class="rw"><b style="font-size:11px;letter-spacing:.1em">VOICE</b><span class="lab" style="margin-left:auto">Poly &middot; Legato &middot; Mono</span></div>';
+ const g=document.createElement('div');g.style.cssText='display:flex;gap:6px';['Poly','Legato','Mono'].forEach((t,i)=>g.insertAdjacentHTML('beforeend',`<div class="chip${i==0?' on':''}">${t}</div>`));c.appendChild(g);
+ c.appendChild(krow([['Voices',.5,'16'],['Glide',.1,'0 ms'],['Bend',.2,'2'],['Spread',.4,'40 %'],['Analog',.62,'62 %']],26));
+ c.insertAdjacentHTML('beforeend','<div class="lab" style="margin-top:4px">Analog model</div><div style="color:var(--t2);font-size:11px;line-height:1.5">Voice drift &middot; component spread<br>Oscillator phase wander &middot; filter saturation</div>');r3.appendChild(c)}
+{const c=document.createElement('div');c.className='cell';c.innerHTML='<div class="rw"><b style="font-size:11px;letter-spacing:.1em">ARP / SEQ</b><div class="sw off" style="margin-left:auto"></div></div>';
+ const s=box(300,70);for(let i=0;i<16;i++){const h=[30,48,22,56,36,18,44,52,28,40,16,50,34,24,46,38][i];el('rect',{x:6+i*18,y:68-h,width:14,height:h,fill:i<9?C:'#2c2c36','fill-opacity':i<9?.7:1,rx:1},s)}c.appendChild(s);
+ c.appendChild(krow([['Rate',.5,'1/16'],['Gate',.6,'60 %'],['Swing',.3,'20 %'],['Oct',.3,'2']],24));r3.appendChild(c)}
+// macros
+[['Analog',.62,'62 %'],['Warmth',.7,'70 %'],['Width',.8,'80 %'],['Motion',.4,'40 %'],['Bright',.5,'50 %'],['Space',.55,'55 %']].forEach(k=>{const d=knob(k[0],k[1],k[2],46,V);d.style.width='66px';mc.appendChild(d)});
+[['DRIVE','Tube',1],['EQ','4 band',1],['CHORUS','Ensemble',1],['PHASER','Soft',0],['DELAY','Tape echo',1],['REVERB','Plate',1],['COMP','Glue',0]].forEach(f=>fx.insertAdjacentHTML('beforeend',`<div class="fb" style="height:46px"><div class="l">${f[0]}<em class="${f[2]?'':'o'}"></em></div><small>${f[1]}</small></div>`));
+for(let i=0;i<42;i++)el('rect',{x:i*26.2,y:0,width:25.4,height:64,fill:(i==17||i==21||i==24)?C:'#d9d9e2',rx:1},kb);
+for(let i=0;i<41;i++){if([0,1,3,4,5].includes(i%7))el('rect',{x:i*26.2+17,y:0,width:16,height:38,fill:'#101014',rx:1},kb)}
+</script></body></html>
