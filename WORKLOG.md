@@ -2591,3 +2591,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   slip 3 -> 0). False notes: measured with the same pitch tracker that guided the fix (a second tracker not tried) - and not heard yet.
   In the app on a 40 s piece of the song (hook matchref with MAXSTUDIO_MATCH_VOCAL / _REF): false notes 1.8 % -> 0.0 %, crackles 4 -> 3, 11 robot-like
   steps left, 14 markers. Version 0.1.86.
+- 2026-11-23 23:37 user: "Max Synth is needed: a clean instrument that gives a natural, rich, analog-like sound, split into categories, like (a well-known
+  category-browser rompler) but with a richer sound. PNG first." Started: design/max_synth_v1 (mockup only; no other maker's name in the UI).
