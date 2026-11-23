@@ -85,6 +85,20 @@ struct ArpParams
     std::array<bool, kSteps> seqTie {};          // the step is held into the next one
 };
 
+// A phrase: a melody of up to 96 notes that plays in time while a key is held, transposed by (key - root). For the long lines (a flute
+// melody, a bass line) that do not fit the 16 steps of the sequencer.
+constexpr int kPhrase = 96;
+struct PhraseNote { float beat = 0.0f, len = 1.0f; int8_t semi = 0; float vel = 0.8f; };
+struct PhraseParams
+{
+    bool on = false;
+    int root = 69;                 // the key that plays the phrase as written
+    float loopBeats = 64.0f;
+    float gate = 1.0f;             // x the written length
+    int count = 0;
+    std::array<PhraseNote, kPhrase> notes {};
+};
+
 struct FxParams
 {
     float drive = 0.0f;                          // 0..1 tube-like saturation
@@ -115,6 +129,7 @@ struct Patch
     float master = 0.7f;
     FxParams fx;
     ArpParams arp;
+    PhraseParams phrase;
 };
 
 struct Preset

@@ -328,7 +328,7 @@ struct Voice
             // amp / pan / sub / noise / air
             const float ampMod = 1.0f + mod[(int) Dst::Amp];
             const float panMod = clampf (mod[(int) Dst::Pan], -1.0f, 1.0f);
-            const float subLv = clampf (p.sub + mod[(int) Dst::Sub], 0.0f, 1.5f), noiseLv = clampf (p.noise + mod[(int) Dst::Noise], 0.0f, 1.5f);
+            const float subLv = clampf (p.sub + mod[(int) Dst::Sub], 0.0f, 1.5f), noiseLv = clampf (p.noise + mod[(int) Dst::Noise], 0.0f, 4.0f);
             const float airMod = mod[(int) Dst::Air];
             const double fBreath = 440.0 * semiToRatio (baseSt + p.breath.oct * 12 - 69.0 + driftA[0] * driftCents * 0.01f + mod[(int) Dst::PitchA] * 24.0f);
             const float bInc = (float) (fBreath / sr), subInc = (float) (440.0 * semiToRatio (baseSt - 12 - 69.0) / sr);
@@ -338,7 +338,7 @@ struct Voice
             const float aK = 2.0f / (4.0f + p.breath.focus * 90.0f);   // k of the state-variable filter (1/Q)
             const float aBw = (float) fBreath * aK;                                      // band width in Hz
             const float aN1 = std::sqrt (sr * 0.5f / std::max (20.0f, aBw * 1.57f)), aN2 = std::sqrt (sr * 0.5f / std::max (20.0f, aBw * 2.0f * 1.57f)), aN3 = std::sqrt (sr * 0.5f / std::max (20.0f, aBw * 3.0f * 1.57f));
-            float bh[6]; float tonalRms = 0; { const float r = 0.85f * p.breath.tone; float ss = 0; for (int k = 0; k < 6; ++k) { bh[k] = std::pow (std::max (1e-4f, r), (float) k * 0.7f); if (k == 0) bh[k] = 1.0f; ss += bh[k] * bh[k]; } tonalRms = 0.55f * std::sqrt (0.5f * ss); }
+            float bh[6]; float tonalRms = 0; { const float r = 0.05f + 0.45f * p.breath.tone; float ss = 0; for (int k = 0; k < 6; ++k) { bh[k] = k == 0 ? 1.0f : bh[k - 1] * r; ss += bh[k] * bh[k]; } tonalRms = 0.55f * std::sqrt (0.5f * ss); }   // tone 0.5 = -11 dB per harmonic, as measured on a real shakuhachi sample
 
             for (int i = 0; i < blk; ++i)
             {
@@ -373,8 +373,8 @@ struct Voice
                     airB.run (nz, aG2, aK, lo, bd, hi); acc += bd * aK * aN2 * 0.55f;
                     airC.run (nz, aG3, aK, lo, bd, hi); acc += bd * aK * aN3 * 0.3f;
                     airLp += 0.30f * (nz - airLp);                                       // broad hiss, soft
-                    const float air = clampf (p.breath.air + airMod, 0.0f, 1.5f);
-                    const float unit = tonalRms * air * 0.35f / 0.577f;
+                    const float air = clampf (p.breath.air + airMod, 0.0f, 4.0f);
+                    const float unit = tonalRms * air * 0.12f / 0.577f;
                     const float b = (tonal * 0.55f + unit * (acc * (0.35f + 0.65f * p.breath.focus) + airLp * (1.0f - p.breath.focus) * 1.3f)) * p.breath.level;
                     sl += b; sr_ += b;
                 }
@@ -549,6 +549,8 @@ struct Engine::Impl
     // arpeggiator
     std::vector<int> heldKeys; std::vector<int> latched; bool latchedActive = false;
     double arpBeat = 0; int arpStep = 0; bool arpRunning = false; int arpNoteOn = -1; double arpOffBeat = -1; bool hostPlaying = false;
+    bool phraseActive() const { return patch.phrase.on && patch.phrase.count > 0; }
+    double phBeat = 0; int phIdx = 0, phTrans = 0, nOffs = 0; struct Off { int note; double beat; }; std::array<Off, 16> offs {};
     int arpIdx = 0, arpDir = 1; double nextStepBeat = 0; int stepCounter = 0; uint32_t arpSeed = 777;
 
     bool arpActive() const { return patch.arp.on; }
@@ -634,6 +636,25 @@ struct Engine::Impl
         ++stepCounter;
     }
 
+    void phraseStop() { for (int i = 0; i < nOffs; ++i) voiceOff (offs[(size_t) i].note); nOffs = 0; phBeat = 0; phIdx = 0; }
+    // fires the notes that start / end in the next `beats`; returns nothing, the clock moves
+    void phraseAdvance (double beats)
+    {
+        const auto& ph = patch.phrase; double target = phBeat + beats;
+        while (true)
+        {
+            double ev = phIdx < ph.count ? (double) ph.notes[(size_t) phIdx].beat : (double) ph.loopBeats; int offAt = -1;
+            for (int i = 0; i < nOffs; ++i) if (offs[(size_t) i].beat < ev) { ev = offs[(size_t) i].beat; offAt = i; }
+            if (ev > target) break;
+            if (offAt >= 0) { voiceOff (offs[(size_t) offAt].note); offs[(size_t) offAt] = offs[(size_t) --nOffs]; continue; }
+            if (phIdx >= ph.count) { phBeat -= ph.loopBeats; target -= ph.loopBeats; for (int i = 0; i < nOffs; ++i) offs[(size_t) i].beat -= ph.loopBeats; phIdx = 0; continue; }
+            const auto& n = ph.notes[(size_t) phIdx++]; const int note = std::clamp ((int) n.semi + ph.root + phTrans, 0, 127);
+            voiceOn (note, n.vel);
+            if (nOffs < (int) offs.size()) offs[(size_t) nOffs++] = { note, (double) n.beat + std::max (0.05, (double) n.len * ph.gate) };
+        }
+        phBeat = target;
+    }
+
     void arpAdvance (double beats)   // advance the clock by `beats`, firing steps and gates in order
     {
         const double sb = rateBeats (patch.arp.rate);
@@ -674,6 +695,14 @@ const Patch& Engine::patch() const { return impl->patch; }
 void Engine::noteOn (int note, float vel)
 {
     auto& I = *impl;
+    if (I.phraseActive())
+    {
+        const bool first = I.heldKeys.empty();
+        I.heldKeys.erase (std::remove (I.heldKeys.begin(), I.heldKeys.end(), note), I.heldKeys.end()); I.heldKeys.push_back (note);
+        const int low = *std::min_element (I.heldKeys.begin(), I.heldKeys.end()); I.phTrans = low - I.patch.phrase.root;
+        if (first) { I.phBeat = 0; I.phIdx = 0; I.nOffs = 0; }
+        return;
+    }
     if (I.arpActive())
     {
         if (I.patch.arp.latch && I.heldKeys.empty()) { I.latched.clear(); I.latchedActive = true; }
@@ -687,6 +716,12 @@ void Engine::noteOn (int note, float vel)
 void Engine::noteOff (int note)
 {
     auto& I = *impl;
+    if (I.phraseActive())
+    {
+        I.heldKeys.erase (std::remove (I.heldKeys.begin(), I.heldKeys.end(), note), I.heldKeys.end());
+        if (I.heldKeys.empty()) I.phraseStop(); else I.phTrans = *std::min_element (I.heldKeys.begin(), I.heldKeys.end()) - I.patch.phrase.root;
+        return;
+    }
     if (I.arpActive())
     {
         I.heldKeys.erase (std::remove (I.heldKeys.begin(), I.heldKeys.end(), note), I.heldKeys.end());
@@ -696,7 +731,7 @@ void Engine::noteOff (int note)
     if (I.pedal) { for (auto& x : I.voices) if (x.active && x.held && x.note == note) x.sustained = true; return; }
     I.voiceOff (note);
 }
-void Engine::allNotesOff() { impl->heldKeys.clear(); impl->latched.clear(); impl->arpNoteOn = -1; impl->allOff(); }
+void Engine::allNotesOff() { impl->nOffs = 0; impl->phBeat = 0; impl->phIdx = 0; impl->heldKeys.clear(); impl->latched.clear(); impl->arpNoteOn = -1; impl->allOff(); }
 void Engine::pitchBend (float v) { impl->ctx.bend = clampf (v, -1.0f, 1.0f); }
 void Engine::modWheel (float v) { impl->ctx.modwheel = clampf (v, 0.0f, 1.0f); }
 void Engine::aftertouch (float v) { impl->ctx.aftertouch = clampf (v, 0.0f, 1.0f); }
@@ -729,8 +764,24 @@ void Engine::process (float* left, float* right, int n)
         const int blk = std::min (n - done, I.maxBlock);
         float* L = left + done; float* R = right + done;
         std::memset (L, 0, sizeof (float) * (size_t) blk); std::memset (R, 0, sizeof (float) * (size_t) blk);
+        if (I.phraseActive())
+        {
+            const double bps = I.ctx.bpm / 60.0; int pos = 0;
+            while (pos < blk)
+            {
+                int seg = blk - pos;
+                if (!I.heldKeys.empty())
+                {
+                    const auto& ph = I.patch.phrase; double ev = I.phIdx < ph.count ? (double) ph.notes[(size_t) I.phIdx].beat : (double) ph.loopBeats;
+                    for (int i = 0; i < I.nOffs; ++i) ev = std::min (ev, I.offs[(size_t) i].beat);
+                    const double evS = (ev - I.phBeat) / bps * I.sr; if (evS < seg) seg = std::max (0, (int) std::ceil (evS));
+                }
+                if (seg > 0) { I.ctx.p = &I.patch; for (auto& v : I.voices) if (v.active) v.render (I.ctx, L + pos, R + pos, seg); pos += seg; if (!I.heldKeys.empty()) I.phraseAdvance (seg / I.sr * bps); }
+                else I.phraseAdvance (1e-9);
+            }
+        }
         // arp: split the block at the events
-        if (I.arpActive())
+        else if (I.arpActive())
         {
             const double bps = I.ctx.bpm / 60.0; const double beats = blk / I.sr * bps;
             // fire the events that fall in this block; the steps start at the block edge (one block of latency at most, 16 samples resolution is kept by splitting)

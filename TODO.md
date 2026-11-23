@@ -966,3 +966,5 @@
       Open: listen (does the fixing sound natural?); robot-like steps (69, untouched); check the false notes with a second pitch tracker.
 - [~] 368 (0.1.87: engine + 74 sounds + plug-in window done; open: full v4 window (wavetable / mod-matrix editing), preset save, MPE, listen-and-fix with the user) (user 2026-11-23 23:37; 23:41: 'Nexus-style, universal like a wavetable synth' -> design/max_synth_v3.png; 23:44 user sent a reference screenshot: 'not 1:1, but close to this' -> design/max_synth_v4.png): Max Synth - clean analog-like rich instrument with a categorised preset browser; PNG first (design/max_synth_v1.png), then the engine
       (maxengine / maxdsp), then the plug-in window. Waiting for the user's look at the PNG.
+
+- 2026-11-24 00:23-00:24 (user): sequence taken from the shakuhachi video into the Enigma library + rhythm learned -> presets "Temple Phrase", "Temple Pulse Kick/Tom/Hat" (Arp & Seq); flutes re-tuned to measured values (tone, vibrato ~5 Hz, scoop, end drop). Gate 78/78 ok. v0.1.90 (TODO 368).

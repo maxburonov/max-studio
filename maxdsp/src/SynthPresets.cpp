@@ -170,7 +170,36 @@ Pt atmos (int ta, float pa, float cut, float noise, float atk, float motion, flo
 {
     Pt p = pad (ta, pa, 8, 0.8f, 4, 14.0f, cut, atk, 4.0f, motion, rev, 0.4f); p.noise = noise; p.fx.reverbSize = 0.95f; p.filter.reso = 0.2f; slot (p, 1, Src::Lfo2, Dst::Cutoff, 0.22f); p.lfo2.rate = 0.05f; return p;
 }
-void seq (Pt& p, const char* pattern, int rate, float gate, float swing = 0.0f, int oct = 1)
+void seq (Pt& p, const char* pattern, int rate, float gate, float swing = 0.0f, int oct = 1);
+// the written melody of the reference flute line (transcribed from the user's session: a 61-beat phrase in A minor, 95.7 bpm)
+void templePhrase (Pt& p)
+{
+    static const float n[][4] = { { 0, 3.33f, 67, .85f }, { 4, 1.33f, 64, .8f }, { 8.33f, 2.33f, 71, .85f }, { 11.67f, 3.33f, 74, .9f }, { 15.67f, .33f, 72, .75f }, { 16.67f, .33f, 69, .75f }, { 17, .33f, 67, .75f },
+        { 17.67f, 1.67f, 64, .8f }, { 20, 2, 64, .8f }, { 24, 6, 64, .9f }, { 32, .33f, 74, .8f }, { 32.67f, .33f, 74, .75f }, { 33.67f, .67f, 74, .8f }, { 34.67f, .33f, 74, .75f }, { 35.33f, .33f, 72, .75f },
+        { 36, 4, 76, .9f }, { 41, 2.33f, 79, .9f }, { 43.67f, .33f, 77, .75f }, { 44.67f, 1.33f, 74, .8f }, { 46.67f, 1, 76, .8f }, { 48.33f, 3, 74, .85f }, { 52, 1.67f, 67, .8f }, { 56, 5.33f, 69, .9f } };
+    auto& ph = p.phrase; ph.on = true; ph.root = 69; ph.loopBeats = 64.0f; ph.gate = 0.97f; ph.count = 0;
+    for (auto& e : n) { ph.notes[(size_t) ph.count++] = { e[0], e[1], (int8_t) ((int) e[2] - 69), e[3] }; }
+}
+// the rhythm of the backing loop (measured: low thump, mid hit, 8th-note hat; 16 steps of 1/16, 95.7 bpm)
+Pt percKick()
+{
+    Pt p = base(); p.a.table = 2; p.a.pos = 0.0f; p.a.level = 1.4f; p.b.on = false; p.noise = 0.08f; p.filter.on = true; p.filter.cutoff = 2500.0f; p.filter.reso = 0.0f; p.filter.drive = 0.0f; p.filter.key = 0.0f;
+    p.amp = { 0.001f, 0.34f, 0.0f, 0.1f }; p.env2 = { 0.001f, 0.055f, 0.0f, 0.05f }; slot (p, 0, Src::Env2, Dst::PitchA, 0.5f); p.matrix[2] = {}; p.matrix[3] = {};
+    p.mode = 0; p.voices = 4; p.analog = 0.2f; p.fx.reverb = 0.08f; p.fx.reverbSize = 0.3f; p.fx.tilt = -0.2f;
+    seq (p, "0^ . 0 . . . . . 0^ 0v . 0 . 0v 0v .", 3, 0.4f); return p;
+}
+Pt percTom()
+{
+    Pt p = percKick(); p.amp = { 0.001f, 0.22f, 0.0f, 0.08f }; p.env2 = { 0.001f, 0.05f, 0.0f, 0.04f }; slot (p, 0, Src::Env2, Dst::PitchA, 0.22f); p.noise = 0.12f; p.filter.cutoff = 3500.0f; p.fx.reverb = 0.2f; p.fx.reverbSize = 0.45f;
+    seq (p, ". . 0^ . . . . . 0^ . . . 0v . 0 .", 3, 0.3f); return p;
+}
+Pt percHat()
+{
+    Pt p = base(); p.a.on = false; p.b.on = false; p.noise = 3.0f; p.filter.type = 0; p.filter.cutoff = 2800.0f; p.filter.reso = 0.1f; p.filter.drive = 0.0f; p.filter.env = 0.0f; p.filter.key = 0.0f;
+    p.amp = { 0.001f, 0.14f, 0.0f, 0.06f }; p.master = 1.0f; p.matrix[2] = {}; p.matrix[3] = {}; p.mode = 0; p.voices = 4; p.analog = 0.2f; p.fx.reverb = 0.12f; p.fx.reverbSize = 0.3f; p.fx.tilt = -1.0f;
+    seq (p, "0v . 0 . 0v . 0v . 0 . 0v . 0v . 0 .", 3, 0.7f); return p;
+}
+void seq (Pt& p, const char* pattern, int rate, float gate, float swing, int oct)
 {
     p.arp.on = true; p.arp.mode = 5; p.arp.rate = rate; p.arp.gate = gate; p.arp.swing = swing; p.arp.octaves = oct;
     p.arp.seqNote = parseSteps (pattern, p.arp.seqVel, p.arp.seqTie, p.arp.seqLen);
@@ -221,12 +250,12 @@ std::vector<Preset> factoryPresets()
 
     // ============================================================ ENIGMA
     o.pack = "Enigma";
-    add (o, flute (1.0f, 0.55f, 0.9f, 0.72f, 0.4f, 0.07f, 0.012f, 7000.0f, 0.42f, 0.05f, 0.10f), "Shakuhachi Breath", "Flutes", "breathy airy solo");
-    add (o, flute (1.0f, 0.6f, 0.55f, 0.8f, 0.3f, 0.06f, 0.016f, 6500.0f, 0.5f, 0.07f, 0.12f), "Shakuhachi Solo", "Flutes", "breathy solo vibrato");
-    add (o, flute (0.95f, 0.45f, 0.8f, 0.62f, 0.45f, 0.09f, 0.008f, 5600.0f, 0.55f, 0.08f, 0.14f), "Bamboo Whisper", "Flutes", "whisper airy soft");
-    add (o, flute (1.05f, 0.65f, 0.4f, 0.85f, 0.25f, 0.04f, 0.02f, 7600.0f, 0.4f, 0.05f, 0.08f), "Meri Kari Flute", "Flutes", "expressive pitched solo");
-    { auto p = flute (0.9f, 0.15f, 0.55f, 0.7f, 0.5f, 0.0f, 0.0f, 6800.0f, 0.5f, 0.0f); p.mode = 0; p.voices = 6; p.lfo1.depth = 0.0f; add (o, p, "Pan Flute", "Flutes", "airy soft hollow"); }
-    { auto p = flute (1.0f, 0.35f, 0.4f, 0.9f, 0.25f, 0.03f, 0.01f, 8200.0f, 0.38f, 0.04f); p.breath.oct = 1; add (o, p, "Temple Piccolo", "Flutes", "pure high clear"); }
+    add (o, flute (1.0f, 0.5f, 0.55f, 0.7f, 1.0f, 0.008f, 0.007f, 7000.0f, 0.42f, 0.04f, 0.0125f), "Shakuhachi Solo", "Flutes", "pure solo vibrato");
+    add (o, flute (1.0f, 0.45f, 1.1f, 0.6f, 1.3f, 0.012f, 0.008f, 6500.0f, 0.5f, 0.05f, 0.016f), "Shakuhachi Breath", "Flutes", "breathy airy solo");
+    add (o, flute (0.95f, 0.35f, 1.6f, 0.5f, 1.2f, 0.015f, 0.005f, 5600.0f, 0.55f, 0.06f, 0.02f), "Bamboo Whisper", "Flutes", "whisper airy soft");
+    add (o, flute (1.05f, 0.55f, 0.5f, 0.8f, 0.8f, 0.045f, 0.01f, 7600.0f, 0.4f, 0.07f, 0.045f), "Meri Kari Flute", "Flutes", "expressive pitched solo");
+    { auto p = flute (0.9f, 0.3f, 0.7f, 0.7f, 1.0f, 0.0f, 0.0f, 6800.0f, 0.5f, 0.0f); p.mode = 0; p.voices = 6; p.lfo1.depth = 0.0f; add (o, p, "Pan Flute", "Flutes", "airy soft hollow"); }
+    { auto p = flute (1.0f, 0.4f, 0.4f, 0.9f, 0.7f, 0.006f, 0.006f, 8200.0f, 0.38f, 0.04f, 0.01f); p.breath.oct = 1; add (o, p, "Temple Piccolo", "Flutes", "pure high clear"); }
     add (o, choir (0.0f, 0.25f, 3400.0f, 1.1f, 0.62f), "Gregorian Hall", "Choir & Vox", "choir hall slow");
     add (o, choir (0.5f, 0.75f, 2800.0f, 1.4f, 0.68f), "Monk Choir", "Choir & Vox", "choir dark slow");
     add (o, choir (0.1f, 0.4f, 4200.0f, 0.9f, 0.6f), "Soft Aahs", "Choir & Vox", "vocal soft warm");
@@ -238,6 +267,8 @@ std::vector<Preset> factoryPresets()
     add (o, pluck (3, 0.5f, 2800.0f, 0.4f, 1.6f, 2, 4.0f, 0.4f, 0.6f), "Temple Bell", "Plucks", "bell glass long");
     { auto p = pluck (1, 0.85f, 2400.0f, 0.55f, 0.9f, 1, 0.0f, 0.4f, 0.5f); p.b.on = false; p.sub = 0.0f; add (o, p, "Koto Pluck", "Plucks", "ethnic plucked clear"); }
     { auto p = pluck (1, 0.7f, 2000.0f, 0.5f, 1.1f, 2, 3.0f, 0.35f, 0.55f); p.b.level = 0.25f; add (o, p, "Kora Pluck", "Plucks", "ethnic plucked warm"); }
+    { auto p = flute (1.0f, 0.5f, 0.55f, 0.7f, 1.0f, 0.008f, 0.007f, 7000.0f, 0.5f, 0.03f, 0.0125f); templePhrase (p); add (o, p, "Temple Phrase", "Arp & Seq", "flute melody sequence solo"); }
+    add (o, percKick(), "Temple Pulse Kick", "Arp & Seq", "rhythm low thump"); add (o, percTom(), "Temple Pulse Tom", "Arp & Seq", "rhythm mid hit"); add (o, percHat(), "Temple Pulse Hat", "Arp & Seq", "rhythm air hat");
     { auto p = pad (0, 0.3f, 8, 0.4f, 5, 10.0f, 2600.0f, 0.6f, 3.0f, 0.1f, 0.7f, 0.35f); seq (p, "0 . 7 12 . 7 5 . 0 . 7 12 . 15 12 7", 3, 0.7f); p.amp = { 0.01f, 0.9f, 0.2f, 1.2f }; add (o, p, "Enigma Sequence", "Arp & Seq", "sequence evolving airy"); }
     { auto p = pluck (3, 0.4f, 3000.0f, 0.4f, 0.7f, 2, 4.0f, 0.4f, 0.6f); seq (p, "0 7 12 7 15 12 7 3", 1, 0.8f); add (o, p, "Chant Arp", "Arp & Seq", "sequence glass bell"); }
 

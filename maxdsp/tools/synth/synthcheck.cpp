@@ -72,7 +72,7 @@ int main (int argc, char** argv)
         {
             const double want = (r.perc ? targetPerc : target) / r.rms, lim = r.peak > 0.88 ? 0.88 / r.peak : 1e9;
             const double k = std::min (want, lim); if (std::fabs (k - 1.0) < 0.01) break;
-            m = (float) std::min (3.0, std::max (0.1, m * k)); r = run (pr, m, sr, nullptr, nullptr);
+            m = (float) std::min (8.0, std::max (0.1, m * k)); r = run (pr, m, sr, nullptr, nullptr);
         }
         if (!wavDir.empty()) r = run (pr, m, sr, &L, &R);
         std::string why;
