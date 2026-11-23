@@ -2577,3 +2577,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   only about a tenth of the flagged steps - the rest are not the target curve's speed (suspects: the tracker's own smear of the
   singer's step, or the shifter's handling of a fast step). Kept off, no knob in the window, not sent for a build (no version change).
   Next: listen to the flagged places (the marker list in the app) to see which kind they are.
+- 2026-11-23 10:53 user: "what if the DAW had its own melisma bank, learning by reading - and with more melismas the glide works softer". Idea
+  recorded (TODO 366): a local bank of melisma steps (interval, speed, step time from 10 % to 90 %, the singer) read from the user's
+  own hand-cleaned vocals and good takes; Glide takes its step time from the bank (a distribution by interval and speed) instead of the
+  singer's measured rate; the check marks a render step outside the bank's range. Not coded.
