@@ -2593,3 +2593,6 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   steps left, 14 markers. Version 0.1.86.
 - 2026-11-23 23:37 user: "Max Synth is needed: a clean instrument that gives a natural, rich, analog-like sound, split into categories, like (a well-known
   category-browser rompler) but with a richer sound. PNG first." Started: design/max_synth_v1 (mockup only; no other maker's name in the UI).
+- 2026-11-23 23:39 user: "this looks like a cartoon; take inspiration from a well-known rompler-style plug-in". Looks only (no copying of its panels, names, logos): v2 is flat and
+  professional - a big three-column browser (category / type / sounds list with tags and ratings) beside a compact flat edit view, thin lines, small flat knobs, one accent
+  (violet -> cyan hairline, no yellow), no coloured icons or pills.
