@@ -1535,6 +1535,36 @@ namespace maxdsp::vocal
                 }
             }
         }
+        // Repair: the places the check found (MatchCheck.h), fixed on the shift
+        if (s.patches != nullptr)
+        {
+            const double hop = a.user.hopSeconds;
+            for (const auto& pt : *s.patches)
+            {
+                const long k0 = std::max (0L, (long) std::floor (pt.t0 / hop)), k1 = std::min ((long) n - 1, (long) std::ceil (pt.t1 / hop));
+                if (k1 <= k0) continue;
+                if (pt.kind == 0)
+                {
+                    const long ramp = std::max (1L, (long) std::lround (0.04 / hop));
+                    for (long k = k0; k <= k1; ++k)
+                    {
+                        const double w = std::min ({ 1.0, (double) (k - k0 + 1) / (double) ramp, (double) (k1 - k + 1) / (double) ramp });
+                        e.shiftCents[(size_t) k] += pt.cents * w;
+                    }
+                }
+                else
+                {
+                    const std::vector<double> src (e.shiftCents.begin() + k0, e.shiftCents.begin() + k1 + 1);
+                    const long hw = std::max (1L, (long) std::lround (0.03 / hop));
+                    for (long k = k0; k <= k1; ++k)
+                    {
+                        double sum = 0; int c = 0;
+                        for (long j = std::max (k0, k - hw); j <= std::min (k1, k + hw); ++j) { sum += src[(size_t) (j - k0)]; ++c; }
+                        e.shiftCents[(size_t) k] = sum / c;
+                    }
+                }
+            }
+        }
         // the whole vocal into the reference's key (when it was sung in another key and that is asked for): one constant
         // shift on top, everywhere, so nothing ramps
         if (s.toReferenceKey && a.keyShiftCents != 0.0)

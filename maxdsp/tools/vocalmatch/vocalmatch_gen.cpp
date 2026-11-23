@@ -719,6 +719,24 @@ int main (int argc, char** argv)
                 const auto ck = checkMatch (v, mono, a.tuningCents);
                 std::printf ("check (%.1f s): steady %d, falsh %d (%.1f %%), crackles %d, steps %d, robot %d\n", std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count(),
                              ck.steadyStretches, ck.falshStretches, 100.0 * ck.falshShare, ck.crackles, ck.steps, ck.robots);
+                if (std::getenv ("VM_REPAIR"))
+                {
+                    auto cur = ck; auto s2 = s; std::vector<MatchSettings::Patch> pl;
+                    for (int round = 1; round <= 2; ++round)
+                    {
+                        for (auto& m : cur.marks)
+                        {
+                            if (m.kind == CheckMark::falsh) pl.push_back ({ m.time, m.time + 0.2, -m.value, 0 });
+                            else if (m.kind == CheckMark::crackle) pl.push_back ({ m.time - 0.05, m.time + 0.05, 0.0, 1 });
+                        }
+                        s2.patches = &pl;
+                        const auto mono2 = renderMatch (v, a, s2);
+                        cur = checkMatch (v, mono2, a.tuningCents);
+                        writeWav (dir + "/repaired" + std::to_string (round) + ".wav", mono2, 24);
+                        std::printf ("repair round %d (%zu patches): steady %d, falsh %d (%.1f %%), crackles %d, steps %d, robot %d\n", round, pl.size(), cur.steadyStretches, cur.falshStretches,
+                                     100.0 * cur.falshShare, cur.crackles, cur.steps, cur.robots);
+                    }
+                }
             }
             HarmonicNet h; h.loadBuiltIn();
             const auto rt2 = neuralTrack (mono, PYin().analyse (mono), h, NeuralMode::hybrid, h.voicingAssist, {});

@@ -962,3 +962,5 @@
 - [ ] 366 (ON HOLD, user 2026-11-23 11:27: "not needed for now") (user 2026-11-23 10:53): melisma bank - the app reads melisma steps from the user's cleaned vocals / good takes (interval, speed,
       step time, singer) into a local file; Glide uses the bank's step times (softer as the bank grows); the check marks steps outside it.
       First data: the Qizim files (hand-cleaned TOZALANGAN MELO vs the raw one). Not coded.
+- [x] 367 (user 2026-11-23 11:28): the AI fixes the places its check found (false notes, crackles) - 0.1.86; Qizim: false 4.8 -> 0 %, crackles 20 -> 9 (python tool 21 -> 10).
+      Open: listen (does the fixing sound natural?); robot-like steps (69, untouched); check the false notes with a second pitch tracker.

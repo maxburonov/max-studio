@@ -247,7 +247,10 @@ namespace MatchRef
         PlayButton playBtn; StopButton stopBtn;
         TextButton renderBtn, melodyneBtn, stopWorkBtn;
         // the flow: analysis -> the preview render -> the check, by itself (autoFlow); a change of a setting does the last two again
-        mv::MatchCheck check; bool haveCheck = false, autoFlow = false, melodyneAfter = false;
+        mv::MatchCheck check, firstCheck; bool haveCheck = false, autoFlow = false, melodyneAfter = false;
+        // the AI's own repair (2026-11-23): the places the check found are fixed in a second render, at most two rounds
+        std::shared_ptr<std::vector<mv::MatchSettings::Patch>> patches;
+        int repairRound = 0;
         uint32 autoDue = 0;
         double workStart = 0.0;
         StringArray feed; size_t feedShown = 0; int lastStage = -2;
@@ -380,7 +383,7 @@ namespace MatchRef
             if (worker.joinable()) worker.join();
             an = {};
             previewStale = true; matchedPreview.setSize (0, 0); timbre = nullptr;
-            haveCheck = false; check = {}; autoFlow = false; autoDue = 0; melodyneAfter = false;
+            haveCheck = false; check = {}; autoFlow = false; autoDue = 0; melodyneAfter = false; clearRepair();
             feed.clear(); feedShown = 0; lastStage = -2; particles.clear(); waves.clear();
             curveUser.clear(); curveRef.clear(); curveMatch.clear();
             workStart = nowSec();
@@ -439,8 +442,11 @@ namespace MatchRef
             repaint();
         }
 
+        void clearRepair() { patches.reset(); repairRound = 0; firstCheck = {}; check = {}; }
+
         void settingsChanged()
         {
+            if (job == nullptr || job->kind != 0) clearRepair();
             settings.amount = howFar.getValue();
             settings.tuneHarmonies = harmonies.getToggleState();
             settings.tuneOwnNotes = harmonies.getToggleState();
@@ -585,8 +591,25 @@ namespace MatchRef
                 autoFlow = false;
                 if (j.check.ok)
                 {
+                    const int before = check.ok ? check.falshStretches + check.crackles : 1 << 30;
+                    if (repairRound == 0) firstCheck = j.check;
                     check = std::move (j.check); haveCheck = true;
+                    const int now = check.falshStretches + check.crackles;
                     feedPush ("checked: " + String ((int) check.marks.size()) + " places to look at");
+                    // a false note or a crackle found: fixed in a second render, then checked again (two rounds at most, only while it helps)
+                    if (now > 0 && repairRound < 2 && now < before)
+                    {
+                        if (patches == nullptr) patches = std::make_shared<std::vector<mv::MatchSettings::Patch>>();
+                        for (auto& m : check.marks)
+                        {
+                            if (m.kind == mv::CheckMark::falsh) patches->push_back ({ m.time, m.time + 0.2, -m.value, 0 });
+                            else if (m.kind == mv::CheckMark::crackle) patches->push_back ({ m.time - 0.05, m.time + 0.05, 0.0, 1 });
+                        }
+                        ++repairRound; autoFlow = true; haveCheck = false;
+                        feedPush ("fixing " + String (now) + " places by itself - round " + String (repairRound));
+                        startRender (1);
+                        return;
+                    }
                 }
             }
             else if (j.kind == 3)
@@ -623,7 +646,7 @@ namespace MatchRef
             if (job != nullptr || ! hasResult()) return;
             if (autoDue != 0 && Time::getMillisecondCounter() >= autoDue)
             {
-                autoDue = 0; pendingFull = false; pendingRegion = false; previewStale = true;
+                autoDue = 0; pendingFull = false; pendingRegion = false; previewStale = true; clearRepair();
                 autoFlow = true; haveCheck = false; workStart = nowSec(); lastStage = -2; feedPush ("a setting changed - the voice again");
                 startRender (1);
                 return;
@@ -648,12 +671,14 @@ namespace MatchRef
             job = std::make_shared<Job>();
             job->kind = kind;
             auto j = job; auto v = vocal; auto a = an; auto s = settings;
+            auto pat = patches;
             const bool mono = kind == 1 || kind == 3;
             auto cf = rebuild.getToggleState() ? content : nullptr;
             auto conf10 = vocalConf;
             auto keepTimbre = rebuild.getToggleState() ? timbre : nullptr;
-            worker = std::thread ([j, v, a, s, mono, cf, conf10, keepTimbre, kind, t0, t1]() mutable
+            worker = std::thread ([j, v, a, s, mono, cf, conf10, keepTimbre, kind, t0, t1, pat]() mutable
             {
+                s.patches = pat != nullptr ? pat.get() : nullptr;
                 // Rebuild: the timbre track from the singer's own well sung places (Rebuild.h); a stretch reuses the
                 // last whole render's
                 std::shared_ptr<mv::TimbreTrack> tt = keepTimbre;
@@ -1294,9 +1319,9 @@ namespace MatchRef
             int moved = 0; for (auto& a : anchors) if (std::abs (a.to - a.from) > 0.002) ++moved;
             const String dash (CharPointer_UTF8 ("\xe2\x80\x94"));
             const Tile tiles[6] = {
-                { haveCheck ? String (check.falshShare * 100.0, 1) + " %" : dash, "False notes left", haveCheck ? String (check.falshStretches) + " of " + String (check.steadyStretches) + " held stretches off the scale" : String ("not checked"), C::violet },
+                { haveCheck ? String (check.falshShare * 100.0, 1) + " %" : dash, "False notes left", haveCheck ? (firstCheck.ok && repairRound > 0 ? "was " + String (firstCheck.falshShare * 100.0, 1) + " % before the AI's own fixing" : String (check.falshStretches) + " of " + String (check.steadyStretches) + " held stretches off the scale") : String ("not checked"), C::violet },
                 { String (tuned), "Notes tuned", "of " + String ((int) an.notes.size()), C::green },
-                { haveCheck ? String (check.crackles) : dash, "Crackles", haveCheck ? String (check.crackles / mins, 1) + " per minute" : String ("not checked"), C::blue },
+                { haveCheck ? String (check.crackles) : dash, "Crackles", haveCheck ? (firstCheck.ok && repairRound > 0 ? "was " + String (firstCheck.crackles) + " before the AI's own fixing" : String (check.crackles / mins, 1) + " per minute") : String ("not checked"), C::blue },
                 { haveCheck ? String (check.robots) : dash, "Robot-like steps", haveCheck ? "of " + String (check.steps) + " note-to-note steps" : String ("not checked"), C::magenta },
                 { String ((int) an.ornamentSpans.size()), "Melismas", "taken from the reference", C::cyan },
                 { settings.timing == 0 ? String ("kept") : String (moved), "Timing", settings.timing == 0 ? String ("your own") : "note starts moved", C::grey.brighter (0.3f) } };

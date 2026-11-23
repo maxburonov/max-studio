@@ -2582,3 +2582,12 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   own hand-cleaned vocals and good takes; Glide takes its step time from the bank (a distribution by interval and speed) instead of the
   singer's measured rate; the check marks a render step outside the bank's range. Not coded.
 - 2026-11-23 11:27 user: "the bank is not needed for now". TODO 366 (melisma bank) put on hold, nothing coded.
+- 2026-11-23 11:28 user: "start" (the closed loop). The AI now fixes what its own check found: MatchSettings::Patch (kind 0: a held note off the
+  scale - the shift there moved by the measured offset with 40 ms ramps; kind 1: a crackle - the shift smoothed +-30 ms over the 100 ms around it),
+  a second render, a second check, at most two rounds and only while the count of false notes + crackles falls. In the window: after the first
+  check the stages run again with the feed line "fixing N places by itself - round n"; the tiles show "was x % before the AI's own fixing".
+  Measured on the Qizim vocal (4:42, vocalmatch_gen VM_REPAIR): false notes over 15 c 4.8 % -> 0.0 %, crackles 20 -> 15 -> 9, robot-like steps
+  69 -> 69 (not touched). Independent check of the crackles with tools/vocalmatch/impulses.py (its own code): 21 -> 10 (fast 9 -> 6, moved 9 -> 3,
+  slip 3 -> 0). False notes: measured with the same pitch tracker that guided the fix (a second tracker not tried) - and not heard yet.
+  In the app on a 40 s piece of the song (hook matchref with MAXSTUDIO_MATCH_VOCAL / _REF): false notes 1.8 % -> 0.0 %, crackles 4 -> 3, 11 robot-like
+  steps left, 14 markers. Version 0.1.86.

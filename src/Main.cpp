@@ -3022,6 +3022,9 @@ public:
                     const File rf ("/tmp/mshome/match ref.wav"), vf ("/tmp/mshome/match vocal.wav");
                     write (mv::synthesize (rs), rf);
                     write (mv::synthesize (vs), vf);
+                    // (test) real files instead of the synthetic singers: MAXSTUDIO_MATCH_VOCAL and MAXSTUDIO_MATCH_REF
+                    { const File ev (SystemStats::getEnvironmentVariable ("MAXSTUDIO_MATCH_VOCAL", {})), er (SystemStats::getEnvironmentVariable ("MAXSTUDIO_MATCH_REF", {}));
+                      if (ev.existsAsFile() && er.existsAsFile()) { rf.deleteFile(); vf.deleteFile(); er.copyFileTo (rf); ev.copyFileTo (vf); } }
                     auto rt = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr);
                     rt->setName ("Ref vocal (demo)");
                     rt->insertWaveClip ("ref", rf, { { te::TimePosition::fromSeconds (1.0), te::TimeDuration::fromSeconds (te::AudioFile (project.engine, rf).getLength()) }, {} }, false);

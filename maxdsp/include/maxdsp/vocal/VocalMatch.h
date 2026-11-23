@@ -51,6 +51,10 @@ namespace maxdsp::vocal
                                         // notes (vibrato, scoops, falls, the way into a note) in place of the singer's,
                                         // and its dynamics (how each note and phrase swells and falls, relative to its
                                         // phrase; at most +-6 dB). 0 = the singer's own (user, 2026-11-10: "muzikalnost")
+        // Repair (2026-11-23): places the check found, fixed in a second render - kind 0: the shift there moved by `cents` (a held note
+        // off the scale), kind 1: the shift smoothed over t0..t1 (a crackle where it changed fast). Null = none.
+        struct Patch { double t0 = 0.0, t1 = 0.0, cents = 0.0; int kind = 0; };
+        const std::vector<Patch>* patches = nullptr;
         double glide = 0.0;             // 0..1: a note-to-note step is never made faster than the singer's own (user 2026-11-23: the
                                         // reference's fast steps in a melisma sounded robot on the singer's slower voice); 0 = off
         double expressionPitch = 0.3;  // the pitch part of Expression on its own (-1 = the same as expression); the
