@@ -964,5 +964,5 @@
       First data: the Qizim files (hand-cleaned TOZALANGAN MELO vs the raw one). Not coded.
 - [x] 367 (user 2026-11-23 11:28): the AI fixes the places its check found (false notes, crackles) - 0.1.86; Qizim: false 4.8 -> 0 %, crackles 20 -> 9 (python tool 21 -> 10).
       Open: listen (does the fixing sound natural?); robot-like steps (69, untouched); check the false notes with a second pitch tracker.
-- [ ] 368 (user 2026-11-23 23:37; 23:41: 'Nexus-style, universal like a wavetable synth' -> design/max_synth_v3.png): Max Synth - clean analog-like rich instrument with a categorised preset browser; PNG first (design/max_synth_v1.png), then the engine
+- [ ] 368 (user 2026-11-23 23:37; 23:41: 'Nexus-style, universal like a wavetable synth' -> design/max_synth_v3.png; 23:44 user sent a reference screenshot: 'not 1:1, but close to this' -> design/max_synth_v4.png): Max Synth - clean analog-like rich instrument with a categorised preset browser; PNG first (design/max_synth_v1.png), then the engine
       (maxengine / maxdsp), then the plug-in window. Waiting for the user's look at the PNG.
