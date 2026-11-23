@@ -80,3 +80,13 @@ TEST_CASE ("Synth: the arpeggiator plays a step pattern in time")
     p.arp.mode = 5; p.arp.rate = 3; p.arp.seqLen = 4; p.arp.seqVel = { 1, 0, 1, 0 }; p.arp.seqNote = { 0, 0, 7, 0 }; e.setPatch (p); e.reset(); e.noteOn (48, 1);
     auto s = render (e, 44100); REQUIRE (finite (s)); REQUIRE (rms (s, 0, 44100) > 0.005);
 }
+
+TEST_CASE ("Synth: the Fall source drops the pitch after the key is released")
+{
+    Engine e; e.prepare (44100, 256); Patch p; p.a.table = 2; p.a.pos = 0; p.filter.on = false; p.amp = { 0.005f, 0.1f, 1.0f, 0.5f }; p.analog = 0; p.fx.reverb = 0; p.fx.tilt = 0;
+    p.matrix[0] = { Src::Fall, Dst::PitchA, -0.15f }; e.setPatch (p); e.noteOn (69, 1.0f);
+    auto a = render (e, 22050); e.noteOff (69); auto b = render (e, 11025);
+    auto zc = [] (const std::vector<float>& v, int s, int n) { int z = 0; for (int i = s; i + 1 < s + n; ++i) z += v[(size_t) i] < 0 && v[(size_t) i + 1] >= 0; return z; };
+    const int held = zc (a, 15000, 4410), early = zc (b, 0, 1470), late = zc (b, 4000, 1470);
+    REQUIRE (held >= 43 * 1); REQUIRE (late < early);
+}

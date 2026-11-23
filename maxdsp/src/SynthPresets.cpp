@@ -140,7 +140,7 @@ Pt strings (float cut, float atk, float rel, float rev)
     slot (p, 0, Src::Lfo1, Dst::PitchA, 0.004f); slot (p, 1, Src::Lfo1, Dst::PitchB, 0.004f); slot (p, 2, Src::Velocity, Dst::Cutoff, 0.12f); return p;
 }
 // A flute with real air: pitched breath noise, a chiff that dies in a tenth of a second, a scoop into the note, late vibrato.
-Pt flute (float level, float tone, float air, float focus, float chiff, float scoop, float vib, float cut, float rev, float glide)
+Pt flute (float level, float tone, float air, float focus, float chiff, float scoop, float vib, float cut, float rev, float glide, float fall = 0.0f)
 {
     Pt p = base(); p.a.on = true; p.a.table = 2; p.a.pos = 0.0f; p.a.level = 0.12f; p.b.on = false; p.sub = 0.0f;
     p.breath.on = true; p.breath.level = level; p.breath.tone = tone; p.breath.air = air; p.breath.focus = focus;
@@ -148,7 +148,8 @@ Pt flute (float level, float tone, float air, float focus, float chiff, float sc
     p.amp = { 0.05f, 0.2f, 0.92f, 0.28f }; p.env2 = { 0.002f, 0.13f, 0.0f, 0.1f };
     p.lfo1 = { 1, 5.1f, 1.0f, 0.7f, 0 }; p.lfo2 = { 4, 7.0f, 1.0f, 0.0f, 0 };
     slot (p, 0, Src::Env2, Dst::Air, chiff); slot (p, 1, Src::Env2, Dst::PitchA, -scoop); slot (p, 2, Src::Lfo1, Dst::PitchA, vib);
-    slot (p, 3, Src::ModWheel, Dst::Air, 0.4f); slot (p, 4, Src::Velocity, Dst::Air, 0.2f); slot (p, 5, Src::Lfo2, Dst::Air, 0.05f);
+    slot (p, 3, Src::ModWheel, Dst::Air, 0.4f); slot (p, 4, Src::Velocity, Dst::Air, 0.2f);
+    if (fall > 0.0f) { slot (p, 5, Src::Fall, Dst::PitchA, -fall); p.amp.r = 0.45f; } else slot (p, 5, Src::Lfo2, Dst::Air, 0.05f);   // the shakuhachi's drop at the end of a note
     slot (p, 6, Src::Macro1, Dst::Cutoff, 0.4f); slot (p, 7, Src::Macro2, Dst::Air, 0.4f);
     p.mode = 1; p.glide = glide; p.voices = 1; p.analog = 0.7f;
     p.fx.reverb = rev; p.fx.reverbSize = 0.82f; p.fx.reverbDamp = 0.55f; p.fx.reverbPre = 0.3f; p.fx.delay = 0.14f; p.fx.delaySync = 3; p.fx.delayFb = 0.32f; p.fx.delayTone = 0.35f; p.fx.tilt = -0.1f; return p;
@@ -220,10 +221,10 @@ std::vector<Preset> factoryPresets()
 
     // ============================================================ ENIGMA
     o.pack = "Enigma";
-    add (o, flute (1.0f, 0.3f, 0.62f, 0.72f, 0.55f, 0.07f, 0.012f, 7000.0f, 0.42f, 0.05f), "Shakuhachi Breath", "Flutes", "breathy airy solo");
-    add (o, flute (1.0f, 0.4f, 0.5f, 0.8f, 0.4f, 0.06f, 0.016f, 6500.0f, 0.5f, 0.07f), "Shakuhachi Solo", "Flutes", "breathy solo vibrato");
-    add (o, flute (0.95f, 0.2f, 0.78f, 0.62f, 0.65f, 0.09f, 0.008f, 5600.0f, 0.55f, 0.08f), "Bamboo Whisper", "Flutes", "whisper airy soft");
-    add (o, flute (1.05f, 0.5f, 0.45f, 0.85f, 0.3f, 0.04f, 0.02f, 7600.0f, 0.4f, 0.05f), "Meri Kari Flute", "Flutes", "expressive pitched solo");
+    add (o, flute (1.0f, 0.3f, 0.62f, 0.72f, 0.55f, 0.07f, 0.012f, 7000.0f, 0.42f, 0.05f, 0.10f), "Shakuhachi Breath", "Flutes", "breathy airy solo");
+    add (o, flute (1.0f, 0.4f, 0.5f, 0.8f, 0.4f, 0.06f, 0.016f, 6500.0f, 0.5f, 0.07f, 0.12f), "Shakuhachi Solo", "Flutes", "breathy solo vibrato");
+    add (o, flute (0.95f, 0.2f, 0.78f, 0.62f, 0.65f, 0.09f, 0.008f, 5600.0f, 0.55f, 0.08f, 0.14f), "Bamboo Whisper", "Flutes", "whisper airy soft");
+    add (o, flute (1.05f, 0.5f, 0.45f, 0.85f, 0.3f, 0.04f, 0.02f, 7600.0f, 0.4f, 0.05f, 0.08f), "Meri Kari Flute", "Flutes", "expressive pitched solo");
     { auto p = flute (0.9f, 0.15f, 0.55f, 0.7f, 0.5f, 0.0f, 0.0f, 6800.0f, 0.5f, 0.0f); p.mode = 0; p.voices = 6; p.lfo1.depth = 0.0f; add (o, p, "Pan Flute", "Flutes", "airy soft hollow"); }
     { auto p = flute (1.0f, 0.35f, 0.4f, 0.9f, 0.25f, 0.03f, 0.01f, 8200.0f, 0.38f, 0.04f); p.breath.oct = 1; add (o, p, "Temple Piccolo", "Flutes", "pure high clear"); }
     add (o, choir (0.0f, 0.25f, 3400.0f, 1.1f, 0.62f), "Gregorian Hall", "Choir & Vox", "choir hall slow");

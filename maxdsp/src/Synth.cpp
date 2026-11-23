@@ -217,13 +217,13 @@ struct Voice
     Env amp, env2; Lfo lfo1, lfo2;
     Ladder ladL, ladR; Svf svfL, svfR; Svf airA, airB, airC; float airLp = 0;
     uint32_t seed = 1;
-    float lfo1v = 0, lfo2v = 0;
+    float lfo1v = 0, lfo2v = 0, fallV = 0;
 
     void start (const Ctx& c, int n, float v, bool legato, uint32_t sd)
     {
         const Patch& p = *c.p;
         seed = sd * 747796405u + 2891336453u; if (!seed) seed = 1;
-        note = n; vel = v; age = 0; fast = false; held = true; sustained = false;
+        note = n; vel = v; age = 0; fast = false; held = true; sustained = false; fallV = 0;
         targetNote = (float) n;
         const bool wasActive = active;
         if (!(legato && wasActive)) { if (p.glide <= 0.0005f || !wasActive) curNote = (float) n; }
@@ -271,11 +271,12 @@ struct Voice
             float lr1 = p.lfo1.rate, lr2 = p.lfo2.rate;
             if (const float b = divBeats (p.lfo1.sync); b > 0) lr1 = (float) (c.bpm / 60.0) / b;
             if (const float b = divBeats (p.lfo2.sync); b > 0) lr2 = (float) (c.bpm / 60.0) / b;
+            if (!held) fallV += (1.0f - fallV) * (1.0f - std::exp (-cdt / 0.2f));     // Src::Fall: 0 while the key is down, then 0 -> 1 (the end-of-note drop of a flute)
             const float e2 = env2.v;
             // sources
             float src[(int) Src::Count] {};
             src[(int) Src::Env2] = e2; src[(int) Src::Velocity] = vel; src[(int) Src::ModWheel] = c.modwheel; src[(int) Src::Aftertouch] = c.aftertouch;
-            src[(int) Src::Key] = (note - 60) / 36.0f; for (int i = 0; i < kMacros; ++i) src[(int) Src::Macro1 + i] = c.macro[i]; src[(int) Src::Random] = rndSrc;
+            src[(int) Src::Key] = (note - 60) / 36.0f; for (int i = 0; i < kMacros; ++i) src[(int) Src::Macro1 + i] = c.macro[i]; src[(int) Src::Random] = rndSrc; src[(int) Src::Fall] = fallV;
             // the lfo rates may themselves be modulated: first pass without lfo sources
             float mod[(int) Dst::Count] {};
             auto sum = [&] { std::fill (std::begin (mod), std::end (mod), 0.0f); for (const auto& s : p.matrix) if (s.src != Src::None && s.dst != Dst::None) mod[(int) s.dst] += src[(int) s.src] * s.amount; };

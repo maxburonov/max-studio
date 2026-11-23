@@ -2609,3 +2609,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
   the level trims (SynthTrims.inc). Result: 74 sounds, 0 flagged. Not claimed: that they sound good - only the measured gate; the user listens.
   src/MaxSynth.h: plug-in "Max Synth" (instrument) + window (categories, packs, search, sound table with character dots, 4 macros, 8 shaping knobs,
   arp switch, small keys). Version 0.1.87.
+- 2026-11-24 00:07 user: "does the shakuhachi have a glissando-like fx at the end?" - it had not (scoop at the start only). Added Src::Fall (0 while the key is down, then rises, tau 0.2 s) and an end-of-note pitch drop on the 4 shakuhachi sounds (8-14 percent of 24 st = 2-3 st), amp release 0.45 s; test added. 00:08: user asked to hear it: 4 wavs rendered with tools/synth/synthdemo (a short phrase, 48 kHz). Version 0.1.88.

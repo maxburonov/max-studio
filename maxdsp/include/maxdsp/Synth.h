@@ -19,7 +19,7 @@ namespace maxdsp::synth
 {
 constexpr int kSlots = 8, kMacros = 4, kMaxVoices = 32, kPool = 40, kMaxUnison = 8, kSteps = 16;
 
-enum class Src : uint8_t { None, Lfo1, Lfo2, Env2, Velocity, ModWheel, Aftertouch, Key, Macro1, Macro2, Macro3, Macro4, Random, Count };
+enum class Src : uint8_t { None, Lfo1, Lfo2, Env2, Velocity, ModWheel, Aftertouch, Key, Macro1, Macro2, Macro3, Macro4, Random, Fall, Count };
 enum class Dst : uint8_t { None, PosA, PosB, PitchA, PitchB, Cutoff, Reso, Drive, Amp, Pan, Lfo1Rate, Lfo2Rate, DetuneA, DetuneB, Sub, Noise, Air, Count };
 
 struct Slot { Src src = Src::None; Dst dst = Dst::None; float amount = 0.0f; };   // amount -1..1
