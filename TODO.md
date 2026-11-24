@@ -1020,3 +1020,5 @@
   -> 01:35 0.1.95: Vital pack read (52 presets, docs/synth/vital_stats.md, tool vital_study.py): reverb on 90-100%, EQ low cut in 3 of 4, 3 oscillators, full stereo spread, random sources. Engine: output low cut (fx.lowCut), set by category (pad 130 Hz ... keys 70 Hz); pads 60-120 Hz band -8.5 -> -22.6 dB (ref -41). Sylenth: container readable, parameter order undocumented - not used. Gate 85/85, tests ok, syntax ok.
 
 - 2026-11-25 02:43 (user): do I have the information I need about synth sound? (answered: what is in hand, what is missing) (TODO 368).
+
+- 2026-11-25 02:46 (user): sent a list of synthesis / sound-design books (Welsh Cookbook, Creating Sounds from Scratch, How to Make a Noise, Demidenko, Roads, Russ, DAFX) (answered: which help most, need the files to read them) (TODO 368).
