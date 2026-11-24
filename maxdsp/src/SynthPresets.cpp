@@ -190,17 +190,31 @@ Pt drumBody (int oct, float decay, float pitchAmt, float pitchDecay)
     p.matrix = {}; slot (p, 0, Src::Env2, Dst::PitchA, pitchAmt); slot (p, 1, Src::Velocity, Dst::PitchA, pitchAmt * 0.25f);
     p.mode = 0; p.voices = 4; p.analog = 0.15f; p.punch = 0.4f; p.fx = FxParams {}; p.fx.width = 0.0f; p.fx.tilt = 0.0f; return p;
 }
-Pt percKick() { Pt p = drumBody (-1, 0.34f, 0.55f, 0.045f); p.fx.boost = 0.25f; p.fx.boostTune = 0.4f; return p; }
-Pt percTom() { Pt p = drumBody (0, 0.2f, 0.3f, 0.06f); p.fx.reverb = 0.15f; p.fx.reverbSize = 0.4f; p.fx.width = 0.6f; return p; }
-Pt percSnare()
+// a drum tuned in Hz (what the reference one-shots measure) at the key C3; pitchOct = how far above the body the beater starts
+Pt drumHz (float hz, float atk, float dec, float pitchOct, float pitchDec)
 {
-    Pt p = drumBody (0, 0.14f, 0.35f, 0.03f); p.a.level = 1.3f; p.noise = 0.9f; p.filter.on = true; p.filter.type = 3; p.filter.cutoff = 2600.0f; p.filter.reso = 0.15f; p.filter.key = 0.0f; p.filter.env = 0.0f; p.filter.drive = 0.0f;
+    const float st = 12.0f * std::log2 (hz / 130.8128f); const int oc = (int) std::floor (st / 12.0f);
+    Pt p = drumBody (oc, dec, 0.0f, pitchDec); p.a.fine = (st - oc * 12.0f) * 100.0f; p.amp = { atk, dec, 0.0f, dec };
+    p.matrix = {}; slot (p, 0, Src::Env2, Dst::PitchA, std::min (1.0f, pitchOct * 0.5f)); if (pitchOct > 2.0f) slot (p, 1, Src::Env2, Dst::PitchA, (pitchOct - 2.0f) * 0.5f);
+    slot (p, 2, Src::Velocity, Dst::PitchA, 0.06f); return p;
+}
+Pt percKick() { Pt p = drumHz (50.0f, 0.02f, 0.2f, 2.5f, 0.085f); p.fx.boost = 0.2f; p.fx.boostTune = 0.4f; return p; }
+Pt percTom() { Pt p = drumBody (0, 0.2f, 0.3f, 0.06f); p.fx.reverb = 0.15f; p.fx.reverbSize = 0.4f; p.fx.width = 0.6f; return p; }
+Pt percClap (float hz, float dec)
+{
+    Pt p = base(); p.a.on = false; p.b.on = false; p.sub = 0.0f; p.noise = 2.0f; p.filter.on = true; p.filter.type = 3; p.filter.cutoff = hz; p.filter.reso = 0.3f; p.filter.drive = 0.0f; p.filter.env = 0.0f; p.filter.key = 0.0f;
+    p.amp = { 0.001f, dec, 0.0f, dec }; p.matrix = {}; slot (p, 0, Src::Velocity, Dst::Cutoff, 0.08f); p.mode = 0; p.voices = 4; p.analog = 0.1f; p.master = 0.6f;
+    p.fx = FxParams {}; p.fx.lowCut = 250.0f; p.fx.width = 1.2f; p.fx.reverb = 0.22f; p.fx.reverbSize = 0.25f; p.fx.reverbDamp = 0.5f; return p;
+}
+Pt percSnare (float hz = 180.0f, float dec = 0.16f)
+{
+    Pt p = drumHz (hz, 0.001f, dec, 0.7f, 0.03f); p.a.level = 1.3f; p.noise = 0.9f; p.filter.on = true; p.filter.type = 3; p.filter.cutoff = 2600.0f; p.filter.reso = 0.15f; p.filter.key = 0.0f; p.filter.env = 0.0f; p.filter.drive = 0.0f;
     p.filter2.on = true; p.filter2.routing = 2; p.filter2.type = 2; p.filter2.offset = 1.0f; p.filter2.reso = 0.25f; p.fx.width = 0.5f; p.fx.reverb = 0.12f; p.fx.reverbSize = 0.3f; p.punch = 0.2f; return p;
 }
-Pt percHat (float decay)
+Pt percHat (float decay, float cut = 8500.0f)
 {
-    Pt p = base(); p.a.on = false; p.b.on = false; p.sub = 0.0f; p.noise = 2.0f; p.filter.on = true; p.filter.type = 3; p.filter.cutoff = 8500.0f; p.filter.reso = decay > 0.15f ? 0.3f : 0.5f; p.filter.drive = 0.0f; p.filter.env = 0.0f; p.filter.key = 0.0f;
-    p.amp = { 0.0005f, decay, 0.0f, decay * 0.7f }; p.matrix = {}; slot (p, 0, Src::Velocity, Dst::Cutoff, 0.1f); slot (p, 1, Src::Random, Dst::Cutoff, 0.04f);
+    Pt p = base(); p.a.on = false; p.b.on = false; p.sub = 0.0f; p.noise = 2.0f; p.filter.on = true; p.filter.type = 3; p.filter.cutoff = cut; p.filter.reso = decay > 0.15f ? 0.3f : 0.5f; p.filter.drive = 0.0f; p.filter.env = 0.0f; p.filter.key = 0.0f;
+    p.amp = { 0.0005f, decay, 0.0f, decay }; p.matrix = {}; slot (p, 0, Src::Velocity, Dst::Cutoff, 0.1f); slot (p, 1, Src::Random, Dst::Cutoff, 0.04f);
     p.mode = 0; p.voices = 4; p.analog = 0.1f; p.master = 0.6f; p.fx = FxParams {}; p.fx.lowCut = 3400.0f; p.fx.width = 0.7f; p.fx.tilt = 0.0f; return p;
 }
 void seq (Pt& p, const char* pattern, int rate, float gate, float swing, int oct)
@@ -216,6 +230,9 @@ std::vector<Preset> factoryPresets()
 
     // ============================================================ DEEP HOUSE
     o.pack = "Deep House";
+    // Deep House kit, to the user's one-shots (kick 50 Hz swelling to its peak, -20 dB after about 110 ms; hat strongest at 4-8 kHz)
+    { auto p = drumHz (48.0f, 0.03f, 0.2f, 2.8f, 0.085f); p.fx.boost = 0.2f; p.fx.boostTune = 0.4f; add (o, p, "Deep Kick", "Drums", "kick deep round"); }
+    add (o, percHat (0.09f, 5000.0f), "Deep Hat", "Drums", "hat short soft"); add (o, percHat (0.3f, 5000.0f), "Deep Open Hat", "Drums", "hat long open"); add (o, percClap (1400.0f, 0.12f), "Deep Clap", "Drums", "clap wide soft");
     add (o, pad (0, 0.35f, 8, 0.4f, 6, 14.0f, 2300.0f, 0.9f, 2.4f, 0.18f, 0.5f, 0.35f), "Velvet Analog Pad", "Pads", "warm wide slow");
     add (o, pad (0, 0.25f, 1, 0.7f, 5, 10.0f, 1500.0f, 1.2f, 2.8f, 0.12f, 0.55f, 0.3f), "Night Bus Pad", "Pads", "dark warm slow");
     add (o, pad (8, 0.5f, 0, 0.3f, 4, 8.0f, 1900.0f, 0.5f, 2.0f, 0.1f, 0.45f, 0.4f), "Dusty Warmth", "Pads", "warm vintage soft");
@@ -236,6 +253,9 @@ std::vector<Preset> factoryPresets()
 
     // ============================================================ SLAP HOUSE
     o.pack = "Slap House";
+    // Slap House kit (kick 49 Hz, longer body, harder beater; tight bright hat; short snap)
+    { auto p = drumHz (47.0f, 0.03f, 0.25f, 3.0f, 0.07f); p.punch = 0.6f; p.fx.boost = 0.25f; p.fx.boostTune = 0.4f; add (o, p, "Slap Kick", "Drums", "kick punchy long"); }
+    add (o, percHat (0.07f, 9000.0f), "Slap Hat", "Drums", "hat tight bright"); add (o, percClap (2600.0f, 0.08f), "Slap Snap", "Drums", "snap short bright");
     { auto p = bass (0, 0.7f, 360.0f, 0.18f, 0.65f, 0.28f, 0.5f, 0.38f, 0.03f, 1); slot (p, 1, Src::Env2, Dst::PitchA, 0.035f); add (o, p, "Slap Bounce", "Bass", "bouncy punchy mono"); }
     { auto p = bass (0, 0.55f, 300.0f, 0.12f, 0.55f, 0.35f, 0.8f, 0.3f, 0.04f, 1); slot (p, 1, Src::Env2, Dst::PitchA, 0.03f); add (o, p, "Slap Low", "Bass", "deep punchy heavy"); }
     { auto p = bass (1, 0.5f, 420.0f, 0.22f, 0.6f, 0.22f, 0.45f, 0.45f, 0.06f, 1); slot (p, 1, Src::Env2, Dst::PitchA, 0.04f); add (o, p, "Funk Slap", "Bass", "funky tight gritty"); }
@@ -283,15 +303,18 @@ std::vector<Preset> factoryPresets()
     { auto p = percKick(); seq (p, "0^ . 0 . . . . . 0^ 0v . 0 . 0v 0v .", 3, 0.4f); add (o, p, "Temple Pulse Kick", "Arp & Seq", "rhythm low thump"); }
     { auto p = percTom(); seq (p, ". . 0^ . . . . . 0^ . . . 0v . 0 .", 3, 0.3f); add (o, p, "Temple Pulse Tom", "Arp & Seq", "rhythm mid hit"); }
     { auto p = percHat (0.05f); seq (p, "0v . 0 . 0v . 0v . 0 . 0v . 0v . 0 .", 3, 0.5f); add (o, p, "Temple Pulse Hat", "Arp & Seq", "rhythm air hat"); }
-    add (o, percKick(), "Sine Kick", "Drums", "kick deep round"); { auto p = drumBody (-1, 0.18f, 0.8f, 0.03f); p.punch = 0.6f; add (o, p, "Punch Kick", "Drums", "kick tight punchy"); }
-    { auto p = drumBody (-1, 0.5f, 0.4f, 0.06f); p.fx.boost = 0.4f; p.fx.boostTune = 0.3f; add (o, p, "Long Sub Kick", "Drums", "kick long deep"); }
-    add (o, percTom(), "Analog Tom", "Drums", "tom round mid"); add (o, percSnare(), "Analog Snare", "Drums", "snare short crisp");
-    add (o, percHat (0.05f), "Closed Hat", "Drums", "hat short tight"); add (o, percHat (0.32f), "Open Hat", "Drums", "hat long open");
+    // Enigma kit, to the user's own one-shots (kick 34 Hz and long, hat around 10 kHz, snare body 223 Hz)
+    { auto p = drumHz (33.0f, 0.004f, 0.42f, 2.8f, 0.1f); p.fx.boost = 0.25f; p.fx.boostTune = 0.2f; add (o, p, "Enigma Kick", "Drums", "kick deep long"); }
+    add (o, percHat (0.18f, 7400.0f), "Enigma Hat", "Drums", "hat soft airy"); add (o, percSnare (223.0f, 0.2f), "Enigma Snare", "Drums", "snare soft wide");
+    { auto p = percTom(); p.amp.d = 0.3f; p.amp.r = 0.3f; p.fx.reverb = 0.3f; p.fx.reverbSize = 0.6f; add (o, p, "Enigma Tom", "Drums", "tom deep hall"); }
     { auto p = pad (0, 0.3f, 8, 0.4f, 5, 10.0f, 2600.0f, 0.6f, 3.0f, 0.1f, 0.7f, 0.35f); seq (p, "0 . 7 12 . 7 5 . 0 . 7 12 . 15 12 7", 3, 0.7f); p.amp = { 0.01f, 0.9f, 0.2f, 1.2f }; add (o, p, "Enigma Sequence", "Arp & Seq", "sequence evolving airy"); }
     { auto p = pluck (3, 0.4f, 3000.0f, 0.4f, 0.7f, 2, 4.0f, 0.4f, 0.6f); seq (p, "0 7 12 7 15 12 7 3", 1, 0.8f); add (o, p, "Chant Arp", "Arp & Seq", "sequence glass bell"); }
 
     // ============================================================ POP
     o.pack = "Pop";
+    // Pop kit (kick 45 Hz with a small beater and a long tail, snare body 168 Hz, clean hat)
+    { auto p = drumHz (44.0f, 0.008f, 0.52f, 1.6f, 0.03f); add (o, p, "Pop Kick", "Drums", "kick clean long"); }
+    add (o, percSnare (168.0f, 0.22f), "Pop Snare", "Drums", "snare crisp"); add (o, percHat (0.09f, 8000.0f), "Pop Hat", "Drums", "hat clean short"); add (o, percClap (2200.0f, 0.12f), "Pop Clap", "Drums", "clap clean");
     add (o, lead (0, 0.9f, 7, 20.0f, 4800.0f, 0.04f, 0.012f, 0.3f, 0.3f), "Supersaw Lead", "Leads", "bright wide big");
     add (o, lead (0, 0.75f, 5, 14.0f, 3400.0f, 0.05f, 0.014f, 0.28f, 0.3f), "Glow Lead", "Leads", "warm wide smooth");
     { auto p = lead (7, 0.4f, 3, 8.0f, 2500.0f, 0.05f, 0.013f, 0.3f, 0.28f); p.fx.tilt -= 0.2f; add (o, p, "Formant Lead", "Leads", "vocal bright smooth"); }
@@ -312,6 +335,10 @@ std::vector<Preset> factoryPresets()
 
     // ============================================================ ANALOG ESSENTIALS
     o.pack = "Analog Essentials";
+    add (o, percKick(), "Sine Kick", "Drums", "kick deep round"); { auto p = drumHz (55.0f, 0.001f, 0.18f, 3.0f, 0.05f); p.punch = 0.6f; add (o, p, "Punch Kick", "Drums", "kick tight punchy"); }
+    { auto p = drumHz (42.0f, 0.004f, 0.5f, 1.8f, 0.09f); p.fx.boost = 0.4f; p.fx.boostTune = 0.3f; add (o, p, "Long Sub Kick", "Drums", "kick long deep"); }
+    add (o, percTom(), "Analog Tom", "Drums", "tom round mid"); add (o, percSnare(), "Analog Snare", "Drums", "snare short crisp");
+    add (o, percHat (0.09f), "Closed Hat", "Drums", "hat short tight"); add (o, percHat (0.32f), "Open Hat", "Drums", "hat long open");
     { auto p = bass (0, 0.9f, 500.0f, 0.38f, 0.7f, 0.3f, 0.35f, 0.3f, 0.0f, 2); add (o, p, "Ladder Bass", "Bass", "classic resonant mono"); }
     { auto p = lead (9, 0.5f, 2, 10.0f, 1900.0f, 0.1f, 0.01f, 0.3f, 0.25f); p.filter.reso = 0.24f; add (o, p, "Sync Sweep Lead", "Leads", "classic expressive mono"); }
     add (o, pad (0, 0.5f, 0, 0.6f, 5, 12.0f, 1800.0f, 0.3f, 1.2f, 0.12f, 0.35f, 0.4f), "Poly Brass Pad", "Pads", "classic warm vintage");
