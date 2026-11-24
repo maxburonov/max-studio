@@ -996,3 +996,6 @@
 
 - 2026-11-24 19:39 (user): connected 5 more Virus TI bank folders (Rocket Jump Hardstyle Universe, Ultimate X Atmosphere X Vol.1, Plughugger Virus Ti Blue, Specific Sound The Antidote, Ultimate X Club X Vol.2) - study only, statistics (TODO 368).
   -> 19:55 + 5 Virus TI banks parsed (mid sysex), name-based category fallback; docs/synth/virus_stats.md updated. Idea: user renders reference WAVs through OsTIrus on Windows (needs his own ROM).
+
+- 2026-11-24 19:42 (user): study the Virus again, thoroughly - 100% of the Virus cleanliness and richness must be in ours -> all SYX banks, feature-usage analysis, gap list engine vs Virus (TODO 368).
+  -> 20:05 all 41 SYX + 5 TI banks (5640 patches): feature-usage study + gap list docs/synth/virus_gap.md, tools docs/synth/virus_features.py. Next: second filter + routing, saturation curves, punch, analog boost, FM/sync/ring, osc3, PWM (TODO 368).
