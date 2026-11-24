@@ -1034,3 +1034,5 @@
   -> 03:20 0.1.96: books read (Welsh patch pages as images; Cann ch. 8 text; the hardware thesis and the dev.to article gave nothing new). Drums rebuilt by the handbook recipes: new category Drums (Sine Kick, Punch Kick, Long Sub Kick, Analog Tom, Analog Snare, Closed Hat, Open Hat), Temple Pulse kick/tom/hat use them. Measured: kick = clean sine, pitch 150 -> 75 Hz; hats 6-12 kHz. Gate trim loop fixed (did not converge when a sound sat in the limiter). Gate 92/92, tests ok, syntax ok.
 
 - 2026-11-25 03:37 (user): drums are OK, not bad; but drums are not universal - each set belongs to a genre -> drum kits per pack (Deep House, Slap House, Enigma, Pop), not one generic set (TODO 368).
+
+- 2026-11-25 03:38 (user): there is a top folder "max samples" on T9 - use it as drum / sound references (TODO 368).
