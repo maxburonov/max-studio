@@ -1036,3 +1036,5 @@
 - 2026-11-25 03:37 (user): drums are OK, not bad; but drums are not universal - each set belongs to a genre -> drum kits per pack (Deep House, Slap House, Enigma, Pop), not one generic set (TODO 368).
 
 - 2026-11-25 03:38 (user): there is a top folder "max samples" on T9 - use it as drum / sound references (TODO 368).
+
+- 2026-11-25 03:39 (user): try connecting to the Mac -> checked: the session is linked to the Windows PC "max" only; no way to switch devices from my side (TODO 368).
