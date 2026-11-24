@@ -990,3 +990,6 @@
 - 2026-11-24 19:13 (user): "virusni ochiq banklari bor ekan tekin" - free/open sound banks of the Access Virus synth; study them (TODO 368).
 
 - 2026-11-24 19:33 (user): the Virus bank was officially released free (for Windows), not pirated - fine to study (TODO 368).
+
+- 2026-11-24 19:35 (user): connected folder D:\INSTALL\The Usual Suspects - OsTIrus v1.3.12 (contains "Virus Soundsets" MID/SYX banks) - study banks only (TODO 368).
+  -> 19:50 Virus banks: parser + statistics tool docs/synth/virus_study.py, results docs/synth/virus_stats.md (10/41 SYX banks so far; no patch copied).
