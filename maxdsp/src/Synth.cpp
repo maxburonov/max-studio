@@ -164,6 +164,21 @@ struct Ladder   // zero-delay-feedback 4 pole, tanh at the input, two sub-steps 
     }
 };
 
+// saturation curves between the filters; run on two sub-steps (the mid point and the sample) to keep the fold-back down
+inline float satShape (float x, int curve, float amt)
+{
+    const float g = 1.0f + amt * (curve == 4 ? 3.0f : 6.0f), y = x * g, comp = 1.0f / (1.0f + amt * 1.6f);
+    switch (curve)
+    {
+        case 1: return y / (1.0f + std::fabs (y)) * comp * 1.6f;
+        case 2: return fastTanh (y) * comp;
+        case 3: { const float c = clampf (y, -1.5f, 1.5f); return (c - c * c * c * (4.0f / 27.0f)) * comp; }
+        case 4: return std::sin (clampf (y, -6.0f, 6.0f) * 1.5707963f) * comp;
+        default: return x;
+    }
+}
+inline float satRun (float x, float& prev, int curve, float amt) { const float y = 0.5f * (satShape (0.5f * (x + prev), curve, amt) + satShape (x, curve, amt)); prev = x; return y; }
+
 struct Svf
 {
     float ic1 = 0, ic2 = 0;
@@ -215,7 +230,7 @@ struct Voice
     float curNote = 60.0f, targetNote = 60.0f;
     float tuneOff = 0, cutOff = 1, timeScale = 1, ampOff = 1; float rndSrc = 0;
     Env amp, env2; Lfo lfo1, lfo2;
-    Ladder ladL, ladR; Svf svfL, svfR; Svf airA, airB, airC; float airLp = 0;
+    Ladder ladL, ladR; Svf svfL, svfR, f2L, f2R; float satPL = 0, satPR = 0, punchV = 0; Svf airA, airB, airC; float airLp = 0;
     uint32_t seed = 1;
     float lfo1v = 0, lfo2v = 0, fallV = 0;
 
@@ -242,7 +257,7 @@ struct Voice
             amp = Env(); env2 = Env(); amp.on(); env2.on();
             lfo1.ph = rnd01 (seed) * (p.lfo1.sync ? 0.0f : 1.0f); lfo1.fadeT = 0; lfo1.seed = seed ^ 0x9e3779b9u;
             lfo2.ph = rnd01 (seed) * (p.lfo2.sync ? 0.0f : 1.0f); lfo2.fadeT = 0; lfo2.seed = seed ^ 0x85ebca6bu;
-            ladL.reset(); ladR.reset(); svfL.reset(); svfR.reset(); airA.reset(); airB.reset(); airC.reset();
+            ladL.reset(); ladR.reset(); svfL.reset(); svfR.reset(); f2L.reset(); f2R.reset(); satPL = satPR = 0; punchV = 1.0f; airA.reset(); airB.reset(); airC.reset();
         }
         else if (amp.st == Env::release) { amp.on(); env2.on(); }
         active = true;
@@ -325,6 +340,10 @@ struct Voice
             const float G = g / (1.0f + g), kk = reso * 3.85f;
             const float svfk = 2.0f - 1.95f * reso;
             const float sg = std::tan ((float) kPi * cut / sr);
+            const Filter2Params& f2 = p.filter2; const bool split = f2.on && f2.routing == 2;
+            const float g2 = std::tan ((float) kPi * clampf (cut * std::exp2 (f2.offset), 18.0f, sr * 0.45f) / sr), k2 = 2.0f - 1.95f * clampf (f2.reso, 0.0f, 1.0f);
+            const float w1 = std::min (1.0f, 1.0f - f2.balance), w2 = std::min (1.0f, 1.0f + f2.balance);
+            const float punchC = std::exp (-1.0f / (0.012f * sr));
             // amp / pan / sub / noise / air
             const float ampMod = 1.0f + mod[(int) Dst::Amp];
             const float panMod = clampf (mod[(int) Dst::Pan], -1.0f, 1.0f);
@@ -346,7 +365,7 @@ struct Voice
             {
                 const float ae = amp.tick (p.amp, sr, timeScale, fast); env2.tick (p.env2, sr, timeScale, fast);
                 if (amp.st == Env::idle) { active = false; return; }
-                float sl = 0, sr_ = 0;
+                float sl = 0, sr_ = 0, xl = 0, xr = 0;   // x: the second bus (split routing)
                 for (int o = 0; o < 2; ++o)
                 {
                     if (!oscOn[o]) continue;
@@ -359,7 +378,7 @@ struct Voice
                         const float pos = (float) ph_ * N; const int ix = (int) pos; const float fr = pos - ix;
                         const float a0 = t0[ix] + (t0[ix + 1] - t0[ix]) * fr, a1 = t1[ix] + (t1[ix + 1] - t1[ix]) * fr;
                         const float s = (a0 + (a1 - a0) * ff) * lvl[o][u] * oscLvl[o];
-                        sl += s * panL[o][u]; sr_ += s * panR[o][u];
+                        if (split && o == 1) { xl += s * panL[o][u]; xr += s * panR[o][u]; } else { sl += s * panL[o][u]; sr_ += s * panR[o][u]; }
                     }
                 }
                 if (p.breath.on && p.breath.level > 0.0001f)
@@ -387,10 +406,12 @@ struct Voice
                     const float s = (p.subWave == 0 ? std::sin (2.0f * (float) kPi * sp) : 4.0f * std::fabs (sp - 0.5f) - 1.0f) * subLv * 0.5f;
                     sl += s; sr_ += s;
                 }
-                if (noiseLv > 0.0001f) { const float nz = rndBi (seed) * noiseLv * 0.25f; airLp += 0.0f; sl += nz; sr_ += rndBi (seed) * noiseLv * 0.25f; }
+                if (noiseLv > 0.0001f) { const float nz = rndBi (seed) * noiseLv * 0.25f; airLp += 0.0f; const float nz2 = rndBi (seed) * noiseLv * 0.25f; if (split) { xl += nz; xr += nz2; } else { sl += nz; sr_ += nz2; } }
                 // soft saturation before the filter: the analog part, bounded, mostly even-order at low levels
                 const float sat = 0.4f + drv * 1.2f + p.analog * 0.25f;
                 sl = fastTanh (sl * sat) / sat * (1.0f - 0.0f); sr_ = fastTanh (sr_ * sat) / sat;
+                if (split) { xl = fastTanh (xl * sat) / sat; xr = fastTanh (xr * sat) / sat; }
+                const float preL = sl, preR = sr_;
                 if (fp.on)
                 {
                     if (fp.type <= 1)
@@ -409,7 +430,18 @@ struct Voice
                         if (fp.type == 2) { sl = hi; sr_ = hi2; } else { sl = bd * svfk; sr_ = bd2 * svfk; }
                     }
                 }
-                const float vg = (0.25f + 0.75f * vel * vel + 0.0f) * ae * ampOff * std::max (0.0f, ampMod);
+                if (fp.satCurve > 0) { sl = satRun (sl, satPL, fp.satCurve, fp.satAmt); sr_ = satRun (sr_, satPR, fp.satCurve, fp.satAmt); }
+                if (f2.on)
+                {
+                    float lo, bd, hi;
+                    const float inL = f2.routing == 0 ? sl : (split ? xl : preL), inR = f2.routing == 0 ? sr_ : (split ? xr : preR);
+                    f2L.run (inL, g2, k2, lo, bd, hi); const float yl = f2.type == 0 ? lo : f2.type == 1 ? hi : f2.type == 2 ? bd * k2 : lo + hi;
+                    f2R.run (inR, g2, k2, lo, bd, hi); const float yr = f2.type == 0 ? lo : f2.type == 1 ? hi : f2.type == 2 ? bd * k2 : lo + hi;
+                    if (f2.routing == 0) { const float m = clampf (1.0f + f2.balance, 0.0f, 1.0f); sl += (yl - sl) * m; sr_ += (yr - sr_) * m; }   // serial: balance < 0 fades filter 2 out
+                    else { sl = sl * w1 + yl * w2; sr_ = sr_ * w1 + yr * w2; }
+                }
+                punchV *= punchC;
+                const float vg = (0.25f + 0.75f * vel * vel + 0.0f) * ae * ampOff * std::max (0.0f, ampMod) * (1.0f + p.punch * 1.5f * punchV);
                 sl *= vg; sr_ *= vg;
                 if (panMod != 0.0f) { const float pl = std::sqrt (0.5f * (1.0f - panMod)) * 1.414f, pr = std::sqrt (0.5f * (1.0f + panMod)) * 1.414f; sl *= pl; sr_ *= pr; }
                 outL[done + i] += sl; outR[done + i] += sr_;
@@ -435,7 +467,7 @@ struct Fx
     Delay1 dl, dr; float dlp[2] {};
     // reverb
     static constexpr int NL = 8;
-    Delay1 rv[NL]; int rvLen[NL] {}; float rvLp[NL] {}; Delay1 apA[2], apB[2]; Delay1 pre; float tiltL = 0, tiltR = 0, outLp[2] {};
+    Delay1 rv[NL]; int rvLen[NL] {}; float rvLp[NL] {}; Delay1 apA[2], apB[2]; Delay1 pre; float tiltL = 0, tiltR = 0, outLp[2] {}, bstA[2] {}, bstB[2] {};
     void prepare (float s)
     {
         sr = s; chL.init ((int) (0.05f * s)); chR.init ((int) (0.05f * s)); dl.init ((int) (2.6f * s)); dr.init ((int) (2.6f * s)); pre.init ((int) (0.12f * s));
@@ -444,7 +476,7 @@ struct Fx
         for (int i = 0; i < 2; ++i) { apA[i].init ((int) (0.0057f * s) + 8 + i * 17); apB[i].init ((int) (0.0043f * s) + 8 + i * 23); }
         reset();
     }
-    void reset() { chPh = 0; dcL = dcR = 0; dlp[0] = dlp[1] = 0; tiltL = tiltR = 0; outLp[0] = outLp[1] = 0;
+    void reset() { chPh = 0; dcL = dcR = 0; dlp[0] = dlp[1] = 0; tiltL = tiltR = 0; outLp[0] = outLp[1] = 0; bstA[0] = bstA[1] = bstB[0] = bstB[1] = 0;
         for (auto* d : { &chL, &chR, &dl, &dr, &pre }) std::fill (d->buf.begin(), d->buf.end(), 0.0f);
         for (auto& d : rv) std::fill (d.buf.begin(), d.buf.end(), 0.0f); for (auto& d : apA) std::fill (d.buf.begin(), d.buf.end(), 0.0f); for (auto& d : apB) std::fill (d.buf.begin(), d.buf.end(), 0.0f);
         for (auto& x : rvLp) x = 0; }
@@ -520,6 +552,16 @@ struct Fx
                 for (int k = 0; k < NL; ++k) { rv[k].push ((t[k] - hh) * fbG[k] + y * 0.35f); (k & 1 ? oR : oL) += t[k]; }
                 const float w = p.reverb * 0.45f;
                 L[i] += oL * w * 0.5f; R[i] += oR * w * 0.5f;
+            }
+        }
+        // analog boost: the low band (two poles under 50..160 Hz) pushed through a soft stage and added back - weight without boom
+        if (p.boost > 0.001f)
+        {
+            const float a = 1.0f - std::exp (-2.0f * (float) kPi * (50.0f + 110.0f * p.boostTune) / sr);
+            for (int i = 0; i < n; ++i)
+            {
+                bstA[0] += a * (L[i] - bstA[0]); bstB[0] += a * (bstA[0] - bstB[0]); bstA[1] += a * (R[i] - bstA[1]); bstB[1] += a * (bstA[1] - bstB[1]);
+                L[i] += p.boost * 1.4f * fastTanh (bstB[0] * 1.8f); R[i] += p.boost * 1.4f * fastTanh (bstB[1] * 1.8f);
             }
         }
         // width and a gentle tilt (never a brittle top)

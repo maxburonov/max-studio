@@ -57,6 +57,18 @@ struct FilterParams
     float drive = 0.2f;     // 0..1
     float env = 0.0f;       // -1..1 (x 7 octaves of envelope 2)
     float key = 0.3f;       // 0..1 key tracking
+    int satCurve = 0;       // saturation after filter 1: 0 off, 1 light, 2 soft, 3 hard, 4 fold
+    float satAmt = 0.5f;    // 0..1 how hard it is driven
+};
+
+struct Filter2Params      // a second, 12 dB state-variable filter
+{
+    bool on = false;
+    int type = 0;           // 0 low-pass, 1 high-pass, 2 band-pass, 3 band-stop
+    float offset = 0.0f;    // octaves from filter 1's cutoff (follows its envelope / key / modulation), -5..5
+    float reso = 0.1f;      // 0..1
+    int routing = 0;        // 0 serial (1 -> saturation -> 2), 1 parallel, 2 split (osc A, sub, breath -> 1; osc B, noise -> 2)
+    float balance = 0.0f;   // -1 filter 1 only .. 0 both .. +1 filter 2 only
 };
 
 struct EnvParams { float a = 0.005f, d = 0.3f, s = 0.8f, r = 0.3f; };   // seconds, sustain 0..1
@@ -108,6 +120,7 @@ struct FxParams
     float reverb = 0.0f, reverbSize = 0.5f, reverbDamp = 0.5f, reverbPre = 0.0f;   // pre-delay 0..1 = 0..100 ms
     float width = 1.0f;                          // 0..1.5
     float tilt = 0.0f;                           // -1 darker .. +1 brighter (a gentle shelf)
+    float boost = 0.0f, boostTune = 0.5f;        // analog low-end boost 0..1 (saturating), tuned 50..160 Hz
 };
 
 struct Patch
@@ -117,6 +130,8 @@ struct Patch
     float sub = 0.0f; int subWave = 0;           // 0 sine, 1 triangle
     float noise = 0.0f;
     FilterParams filter;
+    Filter2Params filter2;
+    float punch = 0.0f;                          // 0..1 a short push on the attack of every note
     EnvParams amp, env2;
     LfoParams lfo1, lfo2;
     std::array<Slot, kSlots> matrix {};

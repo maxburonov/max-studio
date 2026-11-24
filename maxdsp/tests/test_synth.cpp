@@ -90,3 +90,43 @@ TEST_CASE ("Synth: the Fall source drops the pitch after the key is released")
     const int held = zc (a, 15000, 4410), early = zc (b, 0, 1470), late = zc (b, 4000, 1470);
     REQUIRE (held >= 43 * 1); REQUIRE (late < early);
 }
+
+static double band (const std::vector<float>& v, int a, int n, double f, double sr) { double re = 0, im = 0; for (int i = 0; i < n; ++i) { const double w = 0.5 - 0.5 * std::cos (2 * M_PI * i / n), ph = 2 * M_PI * f * i / sr; re += v[(size_t) (a + i)] * w * std::cos (ph); im += v[(size_t) (a + i)] * w * std::sin (ph); } return std::sqrt (re * re + im * im) / n; }
+
+TEST_CASE ("Synth: filter 2 routings, saturation curves, punch and boost do what they say")
+{
+    const double sr = 44100; Patch base; base.a.table = 2; base.a.pos = 1.0f; base.b.on = false; base.analog = 0; base.filter.cutoff = 3000; base.filter.env = 0; base.filter.key = 0; base.fx.tilt = 0; base.amp = { 0.001f, 0.2f, 1.0f, 0.1f };
+    auto run = [&] (const Patch& p, int note = 48) { Engine e; e.prepare (sr, 256); e.setPatch (p); e.noteOn (note, 0.8f); return render (e, 44100); };
+    const double f0 = 440.0 * std::pow (2.0, (48 - 69) / 12.0);
+    auto ref = run (base);
+    SECTION ("serial low-pass 2 below filter 1 takes highs away; balance -1 gives filter 1 back")
+    {
+        Patch p = base; p.filter2.on = true; p.filter2.type = 0; p.filter2.offset = -2.0f; auto a = run (p); REQUIRE (finite (a));
+        REQUIRE (band (a, 8000, 16384, f0 * 12, sr) < 0.5 * band (ref, 8000, 16384, f0 * 12, sr));
+        p.filter2.balance = -1.0f; auto b = run (p); REQUIRE (band (b, 8000, 16384, f0 * 12, sr) == Catch::Approx (band (ref, 8000, 16384, f0 * 12, sr)).epsilon (0.02));
+    }
+    SECTION ("parallel high-pass adds what filter 1 removed")
+    {
+        Patch p = base; p.filter.cutoff = 400; auto dark = run (p); p.filter2.on = true; p.filter2.routing = 1; p.filter2.type = 1; p.filter2.offset = 3.0f; auto a = run (p); REQUIRE (finite (a));
+        REQUIRE (band (a, 8000, 16384, f0 * 40, sr) > 4.0 * band (dark, 8000, 16384, f0 * 40, sr));
+    }
+    SECTION ("split: osc B goes round filter 1")
+    {
+        Patch p = base; p.b.on = true; p.b.table = 2; p.b.pos = 1.0f; p.b.oct = 2; p.a.on = false; p.filter.cutoff = 150; auto shut = run (p);
+        p.filter2.on = true; p.filter2.routing = 2; p.filter2.type = 0; p.filter2.offset = 5.0f; auto a = run (p); REQUIRE (finite (a)); REQUIRE (rms (a, 8000, 30000) > 3.0 * rms (shut, 8000, 30000));
+    }
+    SECTION ("every curve is finite and adds harmonics to a sine; off leaves it alone")
+    {
+        Patch p = base; p.a.table = 0; p.a.pos = 0.0f; p.filter.on = false; auto clean = run (p, 57);
+        for (int c = 1; c <= 4; ++c) { p.filter.satCurve = c; p.filter.satAmt = 0.8f; auto a = run (p, 57); REQUIRE (finite (a)); REQUIRE (band (a, 8000, 16384, 660, sr) > 1.5 * band (clean, 8000, 16384, 660, sr) + 1e-5); REQUIRE (std::fabs (rms (a, 8000, 30000)) < 3.0 * rms (clean, 8000, 30000)); }
+    }
+    SECTION ("punch lifts the first milliseconds only")
+    {
+        Patch p = base; p.punch = 1.0f; auto a = run (p); REQUIRE (rms (a, 0, 300) > 1.5 * rms (ref, 0, 300)); REQUIRE (rms (a, 20000, 30000) == Catch::Approx (rms (ref, 20000, 30000)).epsilon (0.02));
+    }
+    SECTION ("boost lifts the lows, not the highs")
+    {
+        Patch p = base; p.fx.boost = 1.0f; auto a = run (p, 33); auto r2 = run (base, 33); const double f = 440.0 * std::pow (2.0, (33 - 69) / 12.0);
+        REQUIRE (finite (a)); REQUIRE (band (a, 8000, 16384, f, sr) > 1.5 * band (r2, 8000, 16384, f, sr)); REQUIRE (band (a, 8000, 16384, f * 40, sr) < 1.2 * band (r2, 8000, 16384, f * 40, sr));
+    }
+}
