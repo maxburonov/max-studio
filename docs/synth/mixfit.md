@@ -181,3 +181,33 @@ crest dB          20.3[  18.6..    13.9[  13.0..
 side/mid dB       -0.9[  -1.6..    -4.0[  -4.9..
 side<150 dB       -3.1[  -4.2..   -14.4[ -15.2..
 ```
+
+## Third pass (0.1.94): octave-independent harmonic profile (`harmfit.py`: bands counted from the strongest low partial)
+
+Basses: the plain band comparison was confounded by octave convention (the reference presets sound higher than their MIDI is written); counted from
+the fundamental our basses now sit within 2.5 dB of the reference up to x16 (sub share cut to 0.3, boost tuned higher); only the extreme top (x32+) is lower.
+Leads: the reference "leads" are bright unison saw stacks, a different kind from our mono solo leads; solo leads opened (12 dB filter, cutoff x2.6),
+and three sounds of that kind added (Anthem Saw Lead, Skyline Lead, Saw Stack Stab): share above 6 kHz -15.5 dB against -10.3 dB (kept under on purpose), side/mid -5 against -1 dB.
+
+```
+                       refBass    oursBass
+files                        8          33
+strongest low Hz         117.1        41.0
+x1                        -3.9        -3.9
+x2                        -8.0        -7.5
+x4                       -12.9       -11.5
+x8                       -13.8       -15.8
+x16                      -20.2       -21.6
+x32                      -26.4       -31.7
+x64+                     -34.0       -47.8
+                       refLead    newLeads
+files                        4           6
+strongest low Hz         224.8       292.2
+x1                        -6.7        -4.2
+x2                        -7.6        -6.2
+x4                        -9.4        -9.0
+x8                        -8.3       -11.4
+x16                       -8.6       -14.2
+x32                      -11.8       -16.8
+x64+                     -18.7       -26.3
+```

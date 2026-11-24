@@ -1012,3 +1012,6 @@
   -> 00:40 0.1.93: same-MIDI comparison (tools mid2events.py, synthdemo events mode); master top filter was 7 kHz -> 16 kHz; bass/pad/pluck/lead archetypes retuned to the measured previews; gate limits reference-based; gate 82/82, tests 130 ok. Open: bass mids, lead top (docs/synth/mixfit.md).
 
 - 2026-11-25 00:18 (user): the 0.1.93 samples sound good, but heard only on the phone (bass / low end not judged) -> continue bass mids and lead top; ask for a studio listen later (TODO 368).
+
+- 2026-11-25 00:21 (user): "Davom et" -> bass mids, lead top (TODO 368).
+  -> 01:10 0.1.94: harmfit.py (octave-independent); bass profile within 2.5 dB of the previews up to x16; solo leads opened; 3 new bright unison sounds (85 total); gate 85/85, tests ok. Next: Sylenth / Vital preset files.
