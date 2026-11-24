@@ -1002,3 +1002,5 @@
 
 - 2026-11-24 19:45 (user): go on without WAVs for now; files come later -> build stage 1: second filter + routing, saturation curves, punch, analog boost (TODO 368).
   -> done 0.1.92: engine stage 1 (filter 2 serial/parallel/split, 4 saturation curves + DC removal, punch, analog boost), tests 130 ok, gate 82/82; punch/boost set in bass/pluck/stab/lead archetypes; 4 new sounds (Twin Filter Pad, Saturated Ladder Bass, Hard Edge Lead, Split Pluck). Not heard, not compared with a Virus render.
+
+- 2026-11-24 19:59 (user): what else would help me build presets - VST presets, a manual? (answered: reference WAVs first, then preset banks with readable formats, then manuals) (TODO 368).
