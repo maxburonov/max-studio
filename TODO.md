@@ -993,3 +993,6 @@
 
 - 2026-11-24 19:35 (user): connected folder D:\INSTALL\The Usual Suspects - OsTIrus v1.3.12 (contains "Virus Soundsets" MID/SYX banks) - study banks only (TODO 368).
   -> 19:50 Virus banks: parser + statistics tool docs/synth/virus_study.py, results docs/synth/virus_stats.md (10/41 SYX banks so far; no patch copied).
+
+- 2026-11-24 19:39 (user): connected 5 more Virus TI bank folders (Rocket Jump Hardstyle Universe, Ultimate X Atmosphere X Vol.1, Plughugger Virus Ti Blue, Specific Sound The Antidote, Ultimate X Club X Vol.2) - study only, statistics (TODO 368).
+  -> 19:55 + 5 Virus TI banks parsed (mid sysex), name-based category fallback; docs/synth/virus_stats.md updated. Idea: user renders reference WAVs through OsTIrus on Windows (needs his own ROM).

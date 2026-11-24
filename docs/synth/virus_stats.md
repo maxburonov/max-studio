@@ -1,47 +1,47 @@
 # Virus bank statistics (study only)
 
-Source: 10 of 41 SYX banks (1280 patches, Virus A/B/C single dumps, 128 per bank) from the user's OsTIrus install folder; parameter map from the public emulator project (page A = 112, B = 113). Values are the Virus's own 0..127 scales, not seconds / Hz. Patches themselves are not copied here. 621 of 1280 patches have no category set, so only categorised ones are listed.
+Source: 10 of 41 SYX banks of the Osirus install folder + 5 Virus TI banks (mid) = about 1850 patches (A/B/C 128-patch dumps and TI dumps; pages A+B read). Parameter map: the public emulator project's table (page A = 112, B = 113). Values are the Virus's own 0..127 scales (not seconds / Hz). Patches are not copied; nothing here is redistributable sound content. Category: the patch's own category byte, else guessed from the name.
 
 ```
-patches per category: {'Off': 621, 'Pad': 135, 'Classic': 83, 'Arpeggiator': 83, 'Bass': 76, 'Decay': 74, 'Lead': 50, 'Effects': 42, 'Drums': 35, 'Acoustic': 30, 'Percussion': 28, 'Pluck': 23}
+patches per category: {'Off': 451, 'Pad': 390, 'Bass': 229, 'Lead': 194, 'Effects': 113, 'Arpeggiator': 111, 'Classic': 86, 'Pluck': 80, 'Decay': 80, 'Drums': 66, 'Percussion': 36, 'Acoustic': 35, 'Input': 1}
 
-== Lead (50)  median [p25..p75]
-Osc1 shape 64 [14..97]; Osc1 wave 0 [0..19]; Osc2 shape 66 [37..108]; Osc2 detune 32 [12..45]; Osc balance 64 [64..66]; Sub vol 0 [0..64]; Noise vol 0 [0..0]; Cutoff 45 [20..63]; Reso 21 [0..43]; FiltEnv amt 70 [34..87]; Key follow 76 [64..93]; Flt A 0 [0..0]; Flt D 58 [32..96]; Flt S 31 [0..73]; Flt R 93 [57..127]; Amp A 0 [0..23]; Amp D 104 [64..127]; Amp S 111 [0..127]; Amp R 17 [4..32]; LFO1 rate 48 [48..92]; Unison mode 1 [0..2]; Unison detune 50 [48..76]; Chorus mix 25 [0..63]; Delay/Rev mode 3 [1..6]; FX send 50 [41..65]; Delay time 61 [15..64]; Delay fb 42 [23..55]; Rev decay 16 [16..70]
-filter1 mode counts {2: 3, 0: 45, 1: 1, 3: 1}
-unison mode {0: 19, 1: 18, 5: 2, 3: 3, 2: 8}
+== Lead (194)  median [p25..p75]
+Osc1 shape 66 [49..127]; Osc1 wave 0 [0..8]; Osc2 shape 64 [54..111]; Osc2 detune 32 [0..63]; Osc balance 64 [56..66]; Sub vol 0 [0..77]; Noise vol 0 [0..13]; Cutoff 59 [32..127]; Reso 9 [0..30]; FiltEnv amt 72 [42..95]; Key follow 64 [64..86]; Flt A 0 [0..0]; Flt D 52 [40..67]; Flt S 14 [0..76]; Flt R 95 [50..127]; Amp A 0 [0..7]; Amp D 90 [58..127]; Amp S 115 [0..127]; Amp R 18 [4..36]; LFO1 rate 77 [48..102]; Unison mode 0 [0..1]; Unison detune 0 [0..52]; Chorus mix 15 [0..53]; Delay/Rev mode 1 [1..3]; FX send 40 [24..52]; Delay time 26 [0..64]; Delay fb 40 [23..54]; Rev decay 16 [16..27]
+filter1 mode counts {0: 169, 1: 3, 3: 5, 2: 8, 4: 8, 6: 1}
+unison mode {0: 126, 1: 34, 5: 2, 3: 6, 2: 10, 11: 16}
 
-== Bass (76)  median [p25..p75]
-Osc1 shape 64 [0..127]; Osc1 wave 0 [0..16]; Osc2 shape 47 [0..107]; Osc2 detune 32 [0..54]; Osc balance 64 [64..69]; Sub vol 0 [0..100]; Noise vol 0 [0..0]; Cutoff 33 [14..49]; Reso 13 [0..41]; FiltEnv amt 75 [43..87]; Key follow 86 [64..121]; Flt A 0 [0..0]; Flt D 49 [38..66]; Flt S 25 [0..75]; Flt R 105 [63..127]; Amp A 0 [0..0]; Amp D 83 [64..127]; Amp S 65 [0..111]; Amp R 9 [4..28]; LFO1 rate 48 [43..91]; Unison mode 1 [0..1]; Unison detune 48 [48..69]; Chorus mix 10 [0..66]; Delay/Rev mode 1 [1..5]; FX send 29 [0..53]; Delay time 64 [8..64]; Delay fb 37 [0..46]; Rev decay 16 [16..18]
-filter1 mode counts {0: 68, 2: 2, 3: 3, 1: 3}
-unison mode {1: 22, 0: 37, 4: 3, 2: 12, 3: 2}
+== Bass (229)  median [p25..p75]
+Osc1 shape 64 [0..127]; Osc1 wave 0 [0..3]; Osc2 shape 64 [0..106]; Osc2 detune 32 [0..62]; Osc balance 64 [48..69]; Sub vol 68 [0..111]; Noise vol 0 [0..6]; Cutoff 36 [18..57]; Reso 13 [0..41]; FiltEnv amt 78 [51..100]; Key follow 64 [64..93]; Flt A 0 [0..0]; Flt D 46 [32..63]; Flt S 0 [0..49]; Flt R 70 [31..127]; Amp A 0 [0..0]; Amp D 78 [50..127]; Amp S 68 [0..127]; Amp R 12 [4..28]; LFO1 rate 50 [47..87]; Unison mode 0 [0..1]; Unison detune 48 [0..68]; Chorus mix 0 [0..34]; Delay/Rev mode 1 [1..1]; FX send 0 [0..34]; Delay time 37 [0..64]; Delay fb 24 [0..40]; Rev decay 16 [16..20]
+filter1 mode counts {0: 191, 7: 7, 1: 6, 4: 6, 3: 10, 6: 4, 2: 5}
+unison mode {0: 144, 1: 57, 4: 3, 2: 12, 3: 2, 11: 11}
 
-== Pad (135)  median [p25..p75]
-Osc1 shape 64 [0..127]; Osc1 wave 0 [0..29]; Osc2 shape 64 [0..127]; Osc2 detune 47 [9..65]; Osc balance 64 [64..65]; Sub vol 0 [0..17]; Noise vol 0 [0..29]; Cutoff 55 [36..70]; Reso 18 [0..41]; FiltEnv amt 48 [0..69]; Key follow 85 [64..107]; Flt A 14 [0..87]; Flt D 96 [57..111]; Flt S 32 [4..73]; Flt R 99 [76..127]; Amp A 66 [5..81]; Amp D 92 [64..127]; Amp S 127 [91..127]; Amp R 67 [39..81]; LFO1 rate 66 [48..88]; Unison mode 1 [0..1]; Unison detune 50 [48..69]; Chorus mix 49 [0..65]; Delay/Rev mode 2 [1..3]; FX send 64 [48..75]; Delay time 64 [18..70]; Delay fb 50 [28..62]; Rev decay 38 [16..76]
-filter1 mode counts {2: 21, 0: 107, 3: 6, 1: 1}
-unison mode {0: 60, 1: 55, 2: 17, 3: 3}
+== Pad (390)  median [p25..p75]
+Osc1 shape 64 [14..127]; Osc1 wave 0 [0..27]; Osc2 shape 64 [42..124]; Osc2 detune 32 [13..54]; Osc balance 64 [57..65]; Sub vol 0 [0..17]; Noise vol 0 [0..0]; Cutoff 54 [30..74]; Reso 18 [0..32]; FiltEnv amt 58 [25..85]; Key follow 64 [64..88]; Flt A 15 [0..83]; Flt D 66 [46..104]; Flt S 74 [13..127]; Flt R 116 [83..127]; Amp A 33 [15..74]; Amp D 93 [64..127]; Amp S 127 [105..127]; Amp R 65 [56..80]; LFO1 rate 49 [48..84]; Unison mode 0 [0..1]; Unison detune 0 [0..48]; Chorus mix 21 [0..63]; Delay/Rev mode 2 [1..5]; FX send 64 [44..78]; Delay time 18 [0..64]; Delay fb 53 [32..69]; Rev decay 16 [0..40]
+filter1 mode counts {0: 302, 6: 10, 7: 21, 4: 7, 5: 7, 2: 28, 1: 3, 3: 12}
+unison mode {0: 290, 1: 72, 2: 25, 3: 3}
 
-== Pluck (23)  median [p25..p75]
-Osc1 shape 100 [0..127]; Osc1 wave 0 [0..18]; Osc2 shape 64 [0..127]; Osc2 detune 50 [27..78]; Osc balance 64 [64..66]; Sub vol 0 [0..57]; Noise vol 0 [0..0]; Cutoff 22 [0..35]; Reso 11 [0..19]; FiltEnv amt 90 [56..121]; Key follow 64 [64..99]; Flt A 0 [0..0]; Flt D 39 [33..53]; Flt S 0 [0..5]; Flt R 105 [50..127]; Amp A 0 [0..0]; Amp D 127 [65..127]; Amp S 0 [0..41]; Amp R 20 [15..40]; LFO1 rate 48 [38..62]; Unison mode 1 [0..1]; Unison detune 48 [41..87]; Chorus mix 25 [0..49]; Delay/Rev mode 3 [2..14]; FX send 67 [39..70]; Delay time 64 [0..70]; Delay fb 49 [41..60]; Rev decay 16 [16..48]
-filter1 mode counts {1: 1, 0: 20, 3: 2}
-unison mode {0: 11, 2: 4, 1: 7, 3: 1}
+== Pluck (80)  median [p25..p75]
+Osc1 shape 64 [0..127]; Osc1 wave 0 [0..21]; Osc2 shape 64 [0..127]; Osc2 detune 38 [0..64]; Osc balance 64 [58..70]; Sub vol 0 [0..52]; Noise vol 0 [0..16]; Cutoff 35 [20..62]; Reso 0 [0..16]; FiltEnv amt 72 [49..93]; Key follow 80 [64..91]; Flt A 0 [0..0]; Flt D 50 [36..66]; Flt S 0 [0..0]; Flt R 90 [71..127]; Amp A 0 [0..0]; Amp D 65 [50..127]; Amp S 0 [0..39]; Amp R 54 [20..72]; LFO1 rate 76 [48..103]; Unison mode 0 [0..0]; Unison detune 0 [0..48]; Chorus mix 18 [0..49]; Delay/Rev mode 1 [1..3]; FX send 65 [44..76]; Delay time 0 [0..59]; Delay fb 46 [37..53]; Rev decay 16 [7..40]
+filter1 mode counts {0: 57, 4: 13, 6: 2, 3: 5, 1: 3}
+unison mode {0: 67, 1: 8, 2: 4, 3: 1}
 
-== Decay (74)  median [p25..p75]
-Osc1 shape 0 [0..64]; Osc1 wave 7 [0..52]; Osc2 shape 0 [0..64]; Osc2 detune 53 [29..83]; Osc balance 64 [63..64]; Sub vol 0 [0..63]; Noise vol 0 [0..34]; Cutoff 53 [37..73]; Reso 21 [0..58]; FiltEnv amt 51 [0..76]; Key follow 87 [64..102]; Flt A 0 [0..0]; Flt D 42 [13..75]; Flt S 25 [0..69]; Flt R 83 [50..122]; Amp A 0 [0..16]; Amp D 75 [55..84]; Amp S 49 [0..99]; Amp R 57 [25..76]; LFO1 rate 87 [52..99]; Unison mode 0 [0..1]; Unison detune 48 [39..48]; Chorus mix 63 [37..66]; Delay/Rev mode 2 [1..6]; FX send 52 [39..65]; Delay time 60 [17..64]; Delay fb 53 [34..63]; Rev decay 26 [16..67]
-filter1 mode counts {0: 41, 2: 24, 3: 4, 1: 5}
-unison mode {0: 52, 1: 19, 2: 1, 8: 1, 3: 1}
+== Decay (80)  median [p25..p75]
+Osc1 shape 0 [0..64]; Osc1 wave 8 [0..52]; Osc2 shape 0 [0..64]; Osc2 detune 53 [32..83]; Osc balance 64 [63..64]; Sub vol 0 [0..63]; Noise vol 0 [0..34]; Cutoff 54 [38..75]; Reso 21 [0..56]; FiltEnv amt 51 [0..76]; Key follow 87 [64..102]; Flt A 0 [0..0]; Flt D 42 [13..68]; Flt S 25 [0..69]; Flt R 85 [50..127]; Amp A 0 [0..16]; Amp D 75 [54..85]; Amp S 49 [0..105]; Amp R 58 [25..76]; LFO1 rate 86 [52..98]; Unison mode 0 [0..1]; Unison detune 48 [35..48]; Chorus mix 61 [33..66]; Delay/Rev mode 2 [1..6]; FX send 52 [39..65]; Delay time 55 [13..64]; Delay fb 53 [34..63]; Rev decay 26 [16..67]
+filter1 mode counts {0: 46, 2: 25, 3: 4, 1: 5}
+unison mode {0: 58, 1: 19, 2: 1, 8: 1, 3: 1}
 
-== Acoustic (30)  median [p25..p75]
-Osc1 shape 64 [62..64]; Osc1 wave 0 [0..0]; Osc2 shape 64 [64..64]; Osc2 detune 48 [32..53]; Osc balance 16 [0..64]; Sub vol 0 [0..118]; Noise vol 0 [0..0]; Cutoff 60 [21..77]; Reso 29 [17..62]; FiltEnv amt 45 [43..63]; Key follow 102 [64..112]; Flt A 0 [0..0]; Flt D 44 [25..46]; Flt S 0 [0..0]; Flt R 127 [127..127]; Amp A 0 [0..0]; Amp D 127 [127..127]; Amp S 0 [0..23]; Amp R 4 [4..4]; LFO1 rate 48 [48..48]; Unison mode 1 [0..1]; Unison detune 100 [48..100]; Chorus mix 42 [0..127]; Delay/Rev mode 5 [3..14]; FX send 41 [36..61]; Delay time 64 [64..64]; Delay fb 63 [41..68]; Rev decay 16 [16..16]
-filter1 mode counts {0: 25, 2: 1, 3: 1, 1: 3}
-unison mode {1: 15, 0: 9, 2: 4, 7: 1, 3: 1}
+== Acoustic (35)  median [p25..p75]
+Osc1 shape 64 [61..64]; Osc1 wave 0 [0..0]; Osc2 shape 64 [64..64]; Osc2 detune 48 [32..56]; Osc balance 16 [0..64]; Sub vol 0 [0..118]; Noise vol 0 [0..0]; Cutoff 60 [21..77]; Reso 29 [17..62]; FiltEnv amt 45 [43..71]; Key follow 84 [64..112]; Flt A 0 [0..0]; Flt D 45 [25..53]; Flt S 0 [0..0]; Flt R 127 [127..127]; Amp A 0 [0..0]; Amp D 127 [69..127]; Amp S 0 [0..23]; Amp R 4 [0..4]; LFO1 rate 48 [48..64]; Unison mode 1 [0..1]; Unison detune 53 [48..100]; Chorus mix 42 [0..127]; Delay/Rev mode 4 [3..14]; FX send 37 [21..61]; Delay time 64 [64..64]; Delay fb 56 [41..68]; Rev decay 16 [16..16]
+filter1 mode counts {0: 30, 2: 1, 3: 1, 1: 3}
+unison mode {0: 14, 1: 15, 2: 4, 7: 1, 3: 1}
 
-== Drums (35)  median [p25..p75]
-Osc1 shape 0 [0..0]; Osc1 wave 44 [0..47]; Osc2 shape 0 [0..0]; Osc2 detune 32 [0..53]; Osc balance 64 [64..80]; Sub vol 0 [0..0]; Noise vol 78 [0..127]; Cutoff 79 [50..108]; Reso 0 [0..36]; FiltEnv amt 0 [0..26]; Key follow 64 [64..104]; Flt A 0 [0..0]; Flt D 12 [0..32]; Flt S 0 [0..0]; Flt R 60 [60..127]; Amp A 8 [0..10]; Amp D 39 [28..52]; Amp S 0 [0..0]; Amp R 28 [24..42]; LFO1 rate 81 [48..97]; Unison mode 0 [0..0]; Unison detune 48 [48..48]; Chorus mix 0 [0..0]; Delay/Rev mode 2 [1..2]; FX send 34 [0..44]; Delay time 7 [3..64]; Delay fb 0 [0..0]; Rev decay 32 [16..41]
-filter1 mode counts {2: 8, 1: 10, 0: 17}
-unison mode {0: 32, 1: 3}
+== Drums (66)  median [p25..p75]
+Osc1 shape 0 [0..0]; Osc1 wave 0 [0..44]; Osc2 shape 0 [0..0]; Osc2 detune 32 [0..41]; Osc balance 64 [0..66]; Sub vol 0 [0..50]; Noise vol 78 [0..100]; Cutoff 62 [17..89]; Reso 30 [0..60]; FiltEnv amt 26 [0..78]; Key follow 64 [64..102]; Flt A 0 [0..0]; Flt D 14 [0..32]; Flt S 0 [0..0]; Flt R 60 [27..88]; Amp A 0 [0..8]; Amp D 39 [28..52]; Amp S 0 [0..0]; Amp R 28 [15..38]; LFO1 rate 78 [48..94]; Unison mode 0 [0..0]; Unison detune 48 [48..48]; Chorus mix 0 [0..0]; Delay/Rev mode 1 [1..2]; FX send 0 [0..36]; Delay time 8 [6..64]; Delay fb 0 [0..20]; Rev decay 16 [16..39]
+filter1 mode counts {1: 27, 0: 29, 2: 9, 3: 1}
+unison mode {0: 61, 1: 5}
 
-== Percussion (28)  median [p25..p75]
-Osc1 shape 0 [0..0]; Osc1 wave 0 [0..21]; Osc2 shape 0 [0..0]; Osc2 detune 32 [0..50]; Osc balance 64 [64..64]; Sub vol 0 [0..0]; Noise vol 0 [0..116]; Cutoff 63 [43..84]; Reso 37 [0..65]; FiltEnv amt 0 [0..54]; Key follow 68 [64..92]; Flt A 0 [0..0]; Flt D 22 [9..47]; Flt S 0 [0..22]; Flt R 60 [0..127]; Amp A 0 [0..0]; Amp D 40 [27..65]; Amp S 6 [0..79]; Amp R 30 [17..44]; LFO1 rate 93 [48..99]; Unison mode 0 [0..1]; Unison detune 48 [29..76]; Chorus mix 60 [28..65]; Delay/Rev mode 2 [2..12]; FX send 37 [29..63]; Delay time 18 [17..64]; Delay fb 38 [0..61]; Rev decay 32 [16..36]
-filter1 mode counts {3: 3, 2: 14, 0: 9, 1: 2}
-unison mode {0: 16, 1: 12}
+== Percussion (36)  median [p25..p75]
+Osc1 shape 0 [0..0]; Osc1 wave 0 [0..20]; Osc2 shape 0 [0..110]; Osc2 detune 32 [0..54]; Osc balance 64 [64..64]; Sub vol 0 [0..0]; Noise vol 0 [0..36]; Cutoff 58 [43..85]; Reso 37 [0..71]; FiltEnv amt 33 [0..69]; Key follow 76 [64..94]; Flt A 0 [0..0]; Flt D 22 [9..46]; Flt S 0 [0..22]; Flt R 75 [20..127]; Amp A 0 [0..0]; Amp D 40 [26..65]; Amp S 0 [0..72]; Amp R 30 [17..44]; LFO1 rate 92 [48..101]; Unison mode 0 [0..1]; Unison detune 48 [0..76]; Chorus mix 50 [0..64]; Delay/Rev mode 2 [2..4]; FX send 36 [19..62]; Delay time 18 [6..64]; Delay fb 43 [0..61]; Rev decay 31 [16..36]
+filter1 mode counts {0: 14, 3: 3, 2: 15, 1: 4}
+unison mode {0: 20, 1: 16}
 ```
