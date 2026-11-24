@@ -1041,3 +1041,5 @@
 
 - 2026-11-25 03:41 (user): connected /Volumes/T9/MAX SAMPLES/MAX TOP on the Mac ("Tekshir") - his own top drum samples incl. ENIGMA BPM 95 kit; measure, build kits to them (samples not copied) (TODO 368).
   -> 04:10 0.1.97: drum kits per pack built to the user's one-shots (Deep House: Deep Kick / Hat / Open Hat / Clap; Slap House: Slap Kick / Hat / Snap; Enigma: Kick / Hat / Snare / Tom; Pop: Kick / Snare / Hat / Clap; Analog Essentials keeps the generic set). Tool drumfit.py, table docs/synth/drumfit.md. 107 sounds, gate 107/107, tests ok.
+
+- 2026-11-25 04:10 (user): "Max Studio ga yana nima yetishmaydi?" -> answered in chat from the open items (TODO 299-368): nothing coded; the user picks what goes next.
