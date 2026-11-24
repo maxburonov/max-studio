@@ -1001,3 +1001,4 @@
   -> 20:05 all 41 SYX + 5 TI banks (5640 patches): feature-usage study + gap list docs/synth/virus_gap.md, tools docs/synth/virus_features.py. Next: second filter + routing, saturation curves, punch, analog boost, FM/sync/ring, osc3, PWM (TODO 368).
 
 - 2026-11-24 19:45 (user): go on without WAVs for now; files come later -> build stage 1: second filter + routing, saturation curves, punch, analog boost (TODO 368).
+  -> done 0.1.92: engine stage 1 (filter 2 serial/parallel/split, 4 saturation curves + DC removal, punch, analog boost), tests 130 ok, gate 82/82; punch/boost set in bass/pluck/stab/lead archetypes; 4 new sounds (Twin Filter Pad, Saturated Ladder Bass, Hard Edge Lead, Split Pluck). Not heard, not compared with a Virus render.

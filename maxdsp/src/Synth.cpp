@@ -230,7 +230,7 @@ struct Voice
     float curNote = 60.0f, targetNote = 60.0f;
     float tuneOff = 0, cutOff = 1, timeScale = 1, ampOff = 1; float rndSrc = 0;
     Env amp, env2; Lfo lfo1, lfo2;
-    Ladder ladL, ladR; Svf svfL, svfR, f2L, f2R; float satPL = 0, satPR = 0, punchV = 0; Svf airA, airB, airC; float airLp = 0;
+    Ladder ladL, ladR; Svf svfL, svfR, f2L, f2R; float satPL = 0, satPR = 0, satDL = 0, satDR = 0, punchV = 0; Svf airA, airB, airC; float airLp = 0;
     uint32_t seed = 1;
     float lfo1v = 0, lfo2v = 0, fallV = 0;
 
@@ -257,7 +257,7 @@ struct Voice
             amp = Env(); env2 = Env(); amp.on(); env2.on();
             lfo1.ph = rnd01 (seed) * (p.lfo1.sync ? 0.0f : 1.0f); lfo1.fadeT = 0; lfo1.seed = seed ^ 0x9e3779b9u;
             lfo2.ph = rnd01 (seed) * (p.lfo2.sync ? 0.0f : 1.0f); lfo2.fadeT = 0; lfo2.seed = seed ^ 0x85ebca6bu;
-            ladL.reset(); ladR.reset(); svfL.reset(); svfR.reset(); f2L.reset(); f2R.reset(); satPL = satPR = 0; punchV = 1.0f; airA.reset(); airB.reset(); airC.reset();
+            ladL.reset(); ladR.reset(); svfL.reset(); svfR.reset(); f2L.reset(); f2R.reset(); satPL = satPR = 0; satDL = satDR = 0; punchV = 1.0f; airA.reset(); airB.reset(); airC.reset();
         }
         else if (amp.st == Env::release) { amp.on(); env2.on(); }
         active = true;
@@ -430,7 +430,7 @@ struct Voice
                         if (fp.type == 2) { sl = hi; sr_ = hi2; } else { sl = bd * svfk; sr_ = bd2 * svfk; }
                     }
                 }
-                if (fp.satCurve > 0) { sl = satRun (sl, satPL, fp.satCurve, fp.satAmt); sr_ = satRun (sr_, satPR, fp.satCurve, fp.satAmt); }
+                if (fp.satCurve > 0) { sl = satRun (sl, satPL, fp.satCurve, fp.satAmt); sr_ = satRun (sr_, satPR, fp.satCurve, fp.satAmt); satDL += 0.0007f * (sl - satDL); satDR += 0.0007f * (sr_ - satDR); sl -= satDL; sr_ -= satDR; }   // a curve on a lopsided wave leaves DC: taken out (about 5 Hz)
                 if (f2.on)
                 {
                     float lo, bd, hi;
