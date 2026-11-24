@@ -120,6 +120,7 @@ struct FxParams
     float reverb = 0.0f, reverbSize = 0.5f, reverbDamp = 0.5f, reverbPre = 0.0f;   // pre-delay 0..1 = 0..100 ms
     float width = 1.0f;                          // 0..1.5
     float tilt = 0.0f;                           // -1 darker .. +1 brighter (a gentle shelf)
+    float lowCut = 0.0f;                         // Hz, 0 = off: a 12 dB high-pass at the output, so pads / leads leave the low end to the bass
     float boost = 0.0f, boostTune = 0.5f;        // analog low-end boost 0..1 (saturating), tuned 50..160 Hz
 };
 

@@ -467,7 +467,7 @@ struct Fx
     Delay1 dl, dr; float dlp[2] {};
     // reverb
     static constexpr int NL = 8;
-    Delay1 rv[NL]; int rvLen[NL] {}; float rvLp[NL] {}; Delay1 apA[2], apB[2]; Delay1 pre; float tiltL = 0, tiltR = 0, outLp[2] {}, bstA[2] {}, bstB[2] {};
+    Delay1 rv[NL]; int rvLen[NL] {}; float rvLp[NL] {}; Delay1 apA[2], apB[2]; Delay1 pre; float tiltL = 0, tiltR = 0, outLp[2] {}, bstA[2] {}, bstB[2] {}; Svf lcL, lcR;
     void prepare (float s)
     {
         sr = s; chL.init ((int) (0.05f * s)); chR.init ((int) (0.05f * s)); dl.init ((int) (2.6f * s)); dr.init ((int) (2.6f * s)); pre.init ((int) (0.12f * s));
@@ -476,7 +476,7 @@ struct Fx
         for (int i = 0; i < 2; ++i) { apA[i].init ((int) (0.0057f * s) + 8 + i * 17); apB[i].init ((int) (0.0043f * s) + 8 + i * 23); }
         reset();
     }
-    void reset() { chPh = 0; dcL = dcR = 0; dlp[0] = dlp[1] = 0; tiltL = tiltR = 0; outLp[0] = outLp[1] = 0; bstA[0] = bstA[1] = bstB[0] = bstB[1] = 0;
+    void reset() { chPh = 0; dcL = dcR = 0; dlp[0] = dlp[1] = 0; tiltL = tiltR = 0; outLp[0] = outLp[1] = 0; bstA[0] = bstA[1] = bstB[0] = bstB[1] = 0; lcL.reset(); lcR.reset();
         for (auto* d : { &chL, &chR, &dl, &dr, &pre }) std::fill (d->buf.begin(), d->buf.end(), 0.0f);
         for (auto& d : rv) std::fill (d.buf.begin(), d.buf.end(), 0.0f); for (auto& d : apA) std::fill (d.buf.begin(), d.buf.end(), 0.0f); for (auto& d : apB) std::fill (d.buf.begin(), d.buf.end(), 0.0f);
         for (auto& x : rvLp) x = 0; }
@@ -553,6 +553,11 @@ struct Fx
                 const float w = p.reverb * 0.45f;
                 L[i] += oL * w * 0.5f; R[i] += oR * w * 0.5f;
             }
+        }
+        if (p.lowCut > 1.0f)
+        {
+            const float g = std::tan ((float) kPi * std::min (p.lowCut, 2000.0f) / sr); float lo, bd, hi;
+            for (int i = 0; i < n; ++i) { lcL.run (L[i], g, 1.414f, lo, bd, hi); L[i] = hi; lcR.run (R[i], g, 1.414f, lo, bd, hi); R[i] = hi; }
         }
         // analog boost: the low band (two poles under 50..160 Hz) pushed through a soft stage and added back - weight without boom
         if (p.boost > 0.001f)

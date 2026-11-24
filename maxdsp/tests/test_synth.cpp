@@ -124,6 +124,11 @@ TEST_CASE ("Synth: filter 2 routings, saturation curves, punch and boost do what
     {
         Patch p = base; p.punch = 1.0f; auto a = run (p); REQUIRE (rms (a, 0, 300) > 1.5 * rms (ref, 0, 300)); REQUIRE (rms (a, 20000, 30000) == Catch::Approx (rms (ref, 20000, 30000)).epsilon (0.02));
     }
+    SECTION ("low cut takes the bottom away and leaves the rest")
+    {
+        Patch p = base; p.fx.lowCut = 300.0f; auto a = run (p, 33); auto r2 = run (base, 33); const double f = 440.0 * std::pow (2.0, (33 - 69) / 12.0);
+        REQUIRE (finite (a)); REQUIRE (band (a, 8000, 16384, f, sr) < 0.1 * band (r2, 8000, 16384, f, sr)); REQUIRE (band (a, 8000, 16384, f * 20, sr) == Catch::Approx (band (r2, 8000, 16384, f * 20, sr)).epsilon (0.05));
+    }
     SECTION ("boost lifts the lows, not the highs")
     {
         Patch p = base; p.fx.boost = 1.0f; auto a = run (p, 33); auto r2 = run (base, 33); const double f = 440.0 * std::pow (2.0, (33 - 69) / 12.0);
