@@ -1007,3 +1007,6 @@
 
 - 2026-11-24 23:33 (user): gave presets (Serum, Sylenth, Vital) in D:\INSTALL\test - study them; our sound must be pleasant, analog and soft, sitting well in a mix (TODO 368).
   -> 23:55 folder D:\INSTALL\test listed (1108 files: 587 fxp Serum/Sylenth, 3 vitalbank, 2 SerumPack, 285 mid, 79 wav + 81 mp3 previews). First pass: tool maxdsp/tools/synth/mixfit.py, 25 preview wavs measured vs our gate renders -> docs/synth/mixfit.md (ours darker above 8 kHz by 10-17 dB in pads/plucks/leads, narrower stereo in pads/leads, basses lack 250 Hz-2 kHz; notes differ - indicative). Next: render ours from the pack MIDI, then retune; preset-file parsing (Vital json first) not started.
+
+- 2026-11-24 23:55 (user): likes the Serum sounds, Sylenth too -> the pack previews are the brightness / width target; render ours from the pack MIDI and retune (TODO 368).
+  -> 00:40 0.1.93: same-MIDI comparison (tools mid2events.py, synthdemo events mode); master top filter was 7 kHz -> 16 kHz; bass/pad/pluck/lead archetypes retuned to the measured previews; gate limits reference-based; gate 82/82, tests 130 ok. Open: bass mids, lead top (docs/synth/mixfit.md).

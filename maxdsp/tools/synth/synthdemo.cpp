@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 using namespace maxdsp::synth;
 int main (int argc, char** argv)
 {
@@ -16,7 +17,9 @@ int main (int argc, char** argv)
     struct Ev { double t; int note; bool on; }; std::vector<Ev> ev;
     auto note = [&] (double t, double len, int n) { ev.push_back ({ t, n, true }); ev.push_back ({ t + len, n, false }); };
     const std::string c = pr.category;
-    if (dry) note (0.2, 4.0, 68);
+    const bool evf = argc > 4 && std::string (argv[3]) == "events";   // notes from a text file: <start s> <length s> <midi note> per line (see mid2events.py)
+    if (evf) { pr.patch.arp.on = false; pr.patch.phrase.on = false; FILE* in = std::fopen (argv[4], "r"); if (! in) return 3; double t, l; int n; while (std::fscanf (in, "%lf %lf %d", &t, &l, &n) == 3) note (0.1 + t, l, n); std::fclose (in); if (ev.empty()) return 4; }
+    else if (dry) note (0.2, 4.0, 68);
     else if (c == "Flutes") { note (0.3, 2.0, 69); note (2.25, 1.0, 72); note (3.2, 1.2, 74); note (4.35, 0.6, 72); note (4.9, 3.2, 67); note (8.3, 1.4, 69); note (9.6, 3.0, 62); }
     else if (c == "Bass") { for (int i = 0; i < 8; ++i) { note (0.2 + i * 0.5, 0.38, i % 4 == 3 ? 43 : 38 + (i % 2) * 5); } }
     else if (c == "Leads") { note (0.3, 0.7, 72); note (1.1, 0.5, 76); note (1.7, 0.5, 79); note (2.3, 2.2, 76); note (4.7, 1.2, 74); note (6.0, 2.5, 72); }

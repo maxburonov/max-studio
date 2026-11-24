@@ -74,7 +74,7 @@ Pt pad (int ta, float pa, int tb, float pb, int uni, float det, float cut, float
     p.lfo1 = { 1, 0.11f, 1.0f, 1.2f, 0 }; p.lfo2 = { 1, 0.07f, 1.0f, 0.0f, 0 };
     slot (p, 0, Src::Lfo1, Dst::PosA, motion); slot (p, 1, Src::Lfo2, Dst::Cutoff, 0.09f);
     p.fx.chorus = chorus; p.fx.chorusRate = 0.25f; p.fx.chorusDepth = 0.45f; p.fx.reverb = rev; p.fx.reverbSize = 0.72f; p.fx.reverbDamp = 0.62f; p.fx.reverbPre = 0.25f;
-    p.fx.width = 1.1f; p.voices = 12; return p;
+    p.fx.width = 1.1f; p.voices = 12; p.filter.cutoff *= 1.4f; p.fx.tilt += 0.08f; p.fx.width = 1.35f; p.sub *= 0.4f; return p;
 }
 // Chord stab: fast body, a little bloom from the filter, delay and room behind it.
 Pt stab (int ta, float pa, int tb, float pb, float cut, float fenv, float dec, int uni, float det, float chor, float delay, float rev)
@@ -93,7 +93,7 @@ Pt bass (int ta, float pa, float cut, float reso, float fenv, float dec, float s
     Pt p = base(); p.a.table = ta; p.a.pos = pa; p.a.unison = 2; p.a.detune = 5.0f; p.a.spread = 0.2f; p.a.level = 0.85f; p.b.on = false; p.sub = sub;
     p.filter.cutoff = cut; p.filter.reso = reso; p.filter.env = fenv; p.filter.drive = drive; p.filter.key = 0.5f;
     p.amp = { 0.004f, dec, 0.8f, 0.14f }; p.env2 = { 0.002f, dec * 0.45f, 0.12f, 0.12f };
-    p.mode = mode; p.glide = glide; p.voices = 1; p.fx.width = 0.6f; p.fx.reverb = 0.0f; p.fx.tilt = -0.15f; p.analog = 0.4f; p.punch = 0.45f; p.fx.boost = 0.35f; p.fx.boostTune = 0.45f; return p;
+    p.mode = mode; p.glide = glide; p.voices = 1; p.fx.width = 0.6f; p.fx.reverb = 0.0f; p.fx.tilt = -0.15f; p.analog = 0.4f; p.punch = 0.45f; p.fx.boost = 0.35f; p.fx.boostTune = 0.45f; p.filter.cutoff *= 2.4f; p.filter.env = std::min (1.0f, p.filter.env + 0.12f); p.sub *= 0.6f; p.fx.boost = 0.2f; p.fx.tilt = 0.1f; p.fx.width = 0.9f; p.a.spread = 0.45f; return p;
 }
 // Pluck: a short note with a filter that closes, a little space.
 Pt pluck (int ta, float pa, float cut, float fenv, float dec, int uni, float det, float delay, float rev)
@@ -102,7 +102,7 @@ Pt pluck (int ta, float pa, float cut, float fenv, float dec, int uni, float det
     p.b.table = 2; p.b.pos = 0.3f; p.b.level = 0.5f; p.b.oct = 1; p.sub = 0.12f;
     p.filter.cutoff = cut; p.filter.reso = 0.14f; p.filter.env = fenv; p.filter.drive = 0.12f;
     p.amp = { 0.002f, dec, 0.0f, 0.35f }; p.env2 = { 0.001f, dec * 0.5f, 0.0f, 0.2f };
-    p.fx.delay = delay; p.fx.delaySync = 2; p.fx.delayFb = 0.35f; p.fx.delayTone = 0.5f; p.fx.reverb = rev; p.fx.reverbSize = 0.5f; p.fx.reverbDamp = 0.6f; p.voices = 12; p.punch = 0.4f; return p;
+    p.fx.delay = delay; p.fx.delaySync = 2; p.fx.delayFb = 0.35f; p.fx.delayTone = 0.5f; p.fx.reverb = rev; p.fx.reverbSize = 0.5f; p.fx.reverbDamp = 0.6f; p.voices = 12; p.punch = 0.4f; p.filter.cutoff *= 1.3f; p.fx.tilt += 0.1f; p.amp.r = 0.55f; p.fx.reverb = std::min (0.6f, p.fx.reverb + 0.12f); return p;
 }
 // Lead: mono, legato, a vibrato that arrives late like a player's does.
 Pt lead (int ta, float pa, int uni, float det, float cut, float glide, float vib, float delay, float rev)
@@ -112,7 +112,7 @@ Pt lead (int ta, float pa, int uni, float det, float cut, float glide, float vib
     p.filter.cutoff = cut; p.filter.reso = 0.18f; p.filter.env = 0.25f; p.filter.drive = 0.2f;
     p.amp = { 0.006f, 0.4f, 0.85f, 0.25f }; p.env2 = { 0.004f, 0.5f, 0.45f, 0.25f };
     p.lfo1 = { 1, 5.4f, 1.0f, 0.55f, 0 }; slot (p, 0, Src::Lfo1, Dst::PitchA, vib); slot (p, 1, Src::Lfo1, Dst::PitchB, vib);
-    p.mode = 1; p.glide = glide; p.voices = 1; p.fx.chorus = 0.2f; p.fx.delay = delay; p.fx.delaySync = 2; p.fx.reverb = rev; p.fx.reverbSize = 0.45f; p.fx.reverbDamp = 0.6f; p.punch = 0.25f; return p;
+    p.mode = 1; p.glide = glide; p.voices = 1; p.fx.chorus = 0.2f; p.fx.delay = delay; p.fx.delaySync = 2; p.fx.reverb = rev; p.fx.reverbSize = 0.45f; p.fx.reverbDamp = 0.6f; p.punch = 0.25f; p.filter.cutoff *= 2.3f; p.fx.tilt += 0.3f; p.fx.width = 1.35f; p.a.spread = 0.95f; p.fx.chorus = 0.32f; p.sub *= 0.5f; return p;
 }
 // Keys: a soft attack, a body that decays, a little tremolo and chorus.
 Pt keys (int ta, float pa, float cut, float dec, float sus, float chor, float trem, float rev)
@@ -158,7 +158,7 @@ Pt flute (float level, float tone, float air, float focus, float chiff, float sc
 Pt choir (float vowel, float vowel2, float cut, float atk, float rev)
 {
     Pt p = pad (4, vowel, 4, vowel2, 4, 9.0f, cut, atk, 2.0f, 0.1f, rev, 0.3f); p.sub = 0.05f; p.b.level = 0.5f; p.filter.reso = 0.05f; p.fx.reverbSize = 0.9f;
-    p.breath.on = true; p.breath.level = 0.06f; p.breath.air = 0.8f; p.breath.focus = 0.2f; p.breath.tone = 0.0f; return p;
+    p.breath.on = true; p.breath.level = 0.06f; p.breath.air = 0.8f; p.breath.focus = 0.2f; p.breath.tone = 0.0f; p.fx.tilt -= 0.25f; return p;
 }
 Pt chop (float vowel, float dec)
 {
@@ -168,7 +168,7 @@ Pt chop (float vowel, float dec)
 }
 Pt atmos (int ta, float pa, float cut, float noise, float atk, float motion, float rev)
 {
-    Pt p = pad (ta, pa, 8, 0.8f, 4, 14.0f, cut, atk, 4.0f, motion, rev, 0.4f); p.noise = noise; p.fx.reverbSize = 0.95f; p.filter.reso = 0.2f; slot (p, 1, Src::Lfo2, Dst::Cutoff, 0.22f); p.lfo2.rate = 0.05f; return p;
+    Pt p = pad (ta, pa, 8, 0.8f, 4, 14.0f, cut, atk, 4.0f, motion, rev, 0.4f); p.noise = noise; p.fx.reverbSize = 0.95f; p.filter.reso = 0.2f; slot (p, 1, Src::Lfo2, Dst::Cutoff, 0.22f); p.lfo2.rate = 0.05f; p.fx.tilt -= 0.25f; return p;
 }
 void seq (Pt& p, const char* pattern, int rate, float gate, float swing = 0.0f, int oct = 1);
 // the written melody of the reference flute line (transcribed from the user's session: a 61-beat phrase in A minor, 95.7 bpm)
@@ -237,7 +237,7 @@ std::vector<Preset> factoryPresets()
     { auto p = bass (1, 0.5f, 420.0f, 0.22f, 0.6f, 0.22f, 0.45f, 0.45f, 0.06f, 1); slot (p, 1, Src::Env2, Dst::PitchA, 0.04f); add (o, p, "Funk Slap", "Bass", "funky tight gritty"); }
     { auto p = bass (0, 0.8f, 340.0f, 0.1f, 0.7f, 0.5f, 0.6f, 0.5f, 0.09f, 1); slot (p, 1, Src::Env2, Dst::PitchA, 0.05f); add (o, p, "Heavy Slide", "Bass", "heavy glide gritty"); }
     { auto p = pluck (0, 0.7f, 2400.0f, 0.65f, 0.28f, 5, 13.0f, 0.35f, 0.25f); p.a.level = 2.0f; add (o, p, "Slap Pluck", "Plucks", "bouncy bright wide"); }
-    add (o, pluck (1, 0.5f, 3000.0f, 0.55f, 0.22f, 3, 9.0f, 0.3f, 0.2f), "Tight Pluck", "Plucks", "tight short bright");
+    { auto p = pluck (1, 0.5f, 3000.0f, 0.55f, 0.22f, 3, 9.0f, 0.3f, 0.2f); p.punch = 0.1f; add (o, p, "Tight Pluck", "Plucks", "tight short bright"); }
     { auto p = lead (2, 0.06f, 1, 0.0f, 5200.0f, 0.04f, 0.015f, 0.35f, 0.3f); p.b.on = false; p.a.level = 0.7f; p.sub = 0.0f; p.filter.env = 0.1f; add (o, p, "Whistle Lead", "Leads", "pure airy smooth"); }
     add (o, lead (0, 0.8f, 5, 14.0f, 3600.0f, 0.06f, 0.014f, 0.3f, 0.28f), "Bright Slap Lead", "Leads", "bright wide smooth");
     add (o, brass (2300.0f, 0.012f, 0.01f, 0.35f, 4, 9.0f, 0.2f, 0.2f), "Slap Brass Stab", "Brass", "punchy bright short");
@@ -258,10 +258,10 @@ std::vector<Preset> factoryPresets()
     { auto p = flute (1.0f, 0.4f, 0.4f, 0.9f, 0.7f, 0.006f, 0.006f, 8200.0f, 0.38f, 0.04f, 0.01f); p.breath.oct = 1; add (o, p, "Temple Piccolo", "Flutes", "pure high clear"); }
     add (o, choir (0.0f, 0.25f, 3400.0f, 1.1f, 0.62f), "Gregorian Hall", "Choir & Vox", "choir hall slow");
     add (o, choir (0.5f, 0.75f, 2800.0f, 1.4f, 0.68f), "Monk Choir", "Choir & Vox", "choir dark slow");
-    add (o, choir (0.1f, 0.4f, 4200.0f, 0.9f, 0.6f), "Soft Aahs", "Choir & Vox", "vocal soft warm");
-    add (o, choir (0.3f, 0.9f, 3600.0f, 1.8f, 0.7f), "Dream Voices", "Choir & Vox", "vocal evolving airy");
+    { auto p = choir (0.1f, 0.4f, 4200.0f, 0.9f, 0.6f); p.fx.tilt += -0.4f; add (o, p, "Soft Aahs", "Choir & Vox", "vocal soft warm"); }
+    { auto p = choir (0.3f, 0.9f, 3600.0f, 1.8f, 0.7f); p.fx.tilt += -0.55f; add (o, p, "Dream Voices", "Choir & Vox", "vocal evolving airy"); }
     add (o, atmos (3, 0.3f, 2600.0f, 0.04f, 2.2f, 0.3f, 0.7f), "Temple Mist", "Atmos & FX", "atmosphere evolving slow");
-    add (o, atmos (4, 0.6f, 2200.0f, 0.03f, 2.8f, 0.25f, 0.75f), "Sacred Texture", "Atmos & FX", "atmosphere dark slow");
+    { auto p = atmos (4, 0.6f, 2200.0f, 0.03f, 2.8f, 0.25f, 0.75f); p.fx.tilt += -0.3f; add (o, p, "Sacred Texture", "Atmos & FX", "atmosphere dark slow"); }
     { auto p = atmos (0, 0.2f, 900.0f, 0.06f, 3.0f, 0.15f, 0.7f); p.sub = 0.35f; add (o, p, "Earth Drone", "Atmos & FX", "drone dark deep"); }
     add (o, pad (3, 0.4f, 8, 0.6f, 6, 14.0f, 3600.0f, 1.8f, 4.0f, 0.3f, 0.7f, 0.4f), "Hidden Garden", "Pads", "evolving glass airy");
     add (o, pluck (3, 0.5f, 2800.0f, 0.4f, 1.6f, 2, 4.0f, 0.4f, 0.6f), "Temple Bell", "Plucks", "bell glass long");
@@ -269,7 +269,7 @@ std::vector<Preset> factoryPresets()
     { auto p = pluck (1, 0.7f, 2000.0f, 0.5f, 1.1f, 2, 3.0f, 0.35f, 0.55f); p.b.level = 0.25f; add (o, p, "Kora Pluck", "Plucks", "ethnic plucked warm"); }
     { auto p = pad (2, 0.8f, 2, 0.6f, 6, 16.0f, 900.0f, 0.5f, 2.2f, 0.25f, 0.6f, 0.4f); p.filter2.on = true; p.filter2.routing = 1; p.filter2.type = 2; p.filter2.offset = 2.5f; p.filter2.reso = 0.45f; p.filter2.balance = -0.2f; add (o, p, "Twin Filter Pad", "Pads", "wide warm airy"); }
     { auto p = bass (2, 1.0f, 320.0f, 0.3f, 0.55f, 0.32f, 0.5f, 0.3f, 0.0f, 2); p.filter.satCurve = 2; p.filter.satAmt = 0.6f; p.filter2.on = true; p.filter2.type = 0; p.filter2.offset = 1.5f; p.filter2.reso = 0.2f; add (o, p, "Saturated Ladder Bass", "Bass", "fat warm driven"); }
-    { auto p = lead (2, 1.0f, 3, 14.0f, 1700.0f, 0.04f, 0.006f, 0.25f, 0.2f); p.filter.satCurve = 3; p.filter.satAmt = 0.3f; p.fx.tilt = -0.3f; p.filter2.on = true; p.filter2.type = 1; p.filter2.offset = -3.5f; p.filter2.reso = 0.1f; add (o, p, "Hard Edge Lead", "Leads", "driven bright solo"); }
+    { auto p = lead (2, 1.0f, 3, 14.0f, 800.0f, 0.04f, 0.006f, 0.25f, 0.2f); p.filter.satCurve = 3; p.filter.satAmt = 0.3f; p.fx.tilt = -0.3f; p.filter2.on = true; p.filter2.type = 1; p.filter2.offset = -3.5f; p.filter2.reso = 0.1f; add (o, p, "Hard Edge Lead", "Leads", "driven bright solo"); }
     { auto p = pluck (2, 0.9f, 700.0f, 0.6f, 0.3f, 3, 10.0f, 0.3f, 0.3f); p.b.on = true; p.b.table = 0; p.b.oct = 1; p.b.level = 0.5f; p.filter2.on = true; p.filter2.routing = 2; p.filter2.type = 2; p.filter2.offset = 2.0f; p.filter2.reso = 0.5f; add (o, p, "Split Pluck", "Plucks", "bright bouncy clear"); }
     { auto p = flute (1.0f, 0.5f, 0.55f, 0.7f, 1.0f, 0.008f, 0.007f, 7000.0f, 0.5f, 0.03f, 0.0125f); templePhrase (p); add (o, p, "Temple Phrase", "Arp & Seq", "flute melody sequence solo"); }
     add (o, percKick(), "Temple Pulse Kick", "Arp & Seq", "rhythm low thump"); add (o, percTom(), "Temple Pulse Tom", "Arp & Seq", "rhythm mid hit"); add (o, percHat(), "Temple Pulse Hat", "Arp & Seq", "rhythm air hat");
@@ -286,7 +286,7 @@ std::vector<Preset> factoryPresets()
     add (o, keys (2, 0.8f, 4600.0f, 1.2f, 0.25f, 0.35f, 0.0f, 0.3f), "Studio Keys", "Keys", "bright clean soft");
     add (o, keys (3, 0.3f, 4800.0f, 1.8f, 0.2f, 0.3f, 0.0f, 0.35f), "Music Box Keys", "Keys", "glass bell soft");
     add (o, keys (6, 0.5f, 2800.0f, 1.0f, 0.4f, 0.5f, 0.08f, 0.3f), "Warm Wurly Keys", "Keys", "warm vintage tremolo");
-    add (o, pad (0, 0.55f, 8, 0.6f, 6, 14.0f, 4200.0f, 0.8f, 2.2f, 0.18f, 0.45f, 0.35f), "Radio Pad", "Pads", "bright wide soft");
+    { auto p = pad (0, 0.55f, 8, 0.6f, 6, 14.0f, 4200.0f, 0.8f, 2.2f, 0.18f, 0.45f, 0.35f); p.fx.tilt += -0.2f; add (o, p, "Radio Pad", "Pads", "bright wide soft"); }
     add (o, pad (0, 0.4f, 1, 0.5f, 5, 11.0f, 2900.0f, 1.0f, 2.4f, 0.14f, 0.5f, 0.35f), "Silk Pad", "Pads", "warm soft smooth");
     add (o, strings (3200.0f, 0.5f, 1.0f, 0.4f), "Ensemble Strings", "Strings", "warm wide smooth");
     add (o, strings (2400.0f, 0.9f, 1.6f, 0.5f), "Slow Strings", "Strings", "slow warm soft");

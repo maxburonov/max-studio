@@ -565,6 +565,7 @@ struct Fx
             }
         }
         // width and a gentle tilt (never a brittle top)
+        const float topA = 1.0f - std::exp (-2.0f * (float) kPi * 16000.0f / sr);   // was a fixed 0.62 = 7 kHz at 48 k: measured 10-17 dB short of air against commercial previews (docs/synth/mixfit.md)
         for (int i = 0; i < n; ++i)
         {
             const float m = 0.5f * (L[i] + R[i]), s = 0.5f * (L[i] - R[i]) * p.width;
@@ -572,8 +573,8 @@ struct Fx
             const float a = 0.12f + 0.0f;  // low-shelf pivot ~ 1 kHz-ish one pole
             tiltL += a * (l - tiltL); tiltR += a * (r - tiltR);
             l += (l - tiltL) * p.tilt * 0.6f; r += (r - tiltR) * p.tilt * 0.6f;
-            // the very top rolls off softly: a one-pole around 14 kHz keeps the digital edge away
-            outLp[0] += 0.62f * (l - outLp[0]); outLp[1] += 0.62f * (r - outLp[1]);
+            // the very top rolls off softly: a one-pole at 16 kHz keeps the digital edge away
+            outLp[0] += topA * (l - outLp[0]); outLp[1] += topA * (r - outLp[1]);
             L[i] = outLp[0] * dryW; R[i] = outLp[1] * dryW;
         }
     }

@@ -80,7 +80,8 @@ int main (int argc, char** argv)
         if (r.silent) why += "silent ";
         if (r.peak > 0.985) why += "clip ";
         if (std::fabs (r.dc) > 0.004) why += "dc ";
-        const bool hiReg = pr.category == "Flutes" || pr.category == "Leads"; if (r.hf > (hiReg ? -16.0 : -22.0)) why += "harsh ";
+        // limits follow the measured share above 6 kHz of commercial previews (docs/synth/mixfit.md: leads -10, plucks -19, pads -29 dB), kept a little under them
+        const double hfLim = pr.category == "Leads" ? -11.5 : pr.category == "Flutes" ? -16.0 : (pr.category == "Plucks" || pr.category == "Stabs" || pr.category == "Arp & Seq") ? -19.5 : -22.0; if (r.hf > hfLim) why += "harsh ";
         if (r.tail > 0.002) why += "no-decay ";
         { const double dB = 20 * std::log10 (r.rms / (r.perc ? targetPerc : target)); if (dB > 2.0 || (dB < -2.0 && r.peak < 0.8)) why += "level "; }
         bad += !why.empty();
