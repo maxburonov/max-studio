@@ -1022,3 +1022,6 @@
 - 2026-11-25 02:43 (user): do I have the information I need about synth sound? (answered: what is in hand, what is missing) (TODO 368).
 
 - 2026-11-25 02:46 (user): sent a list of synthesis / sound-design books (Welsh Cookbook, Creating Sounds from Scratch, How to Make a Noise, Demidenko, Roads, Russ, DAFX) (answered: which help most, need the files to read them) (TODO 368).
+
+- 2026-11-25 02:49 (user): sent Welsh's Synthesizer Cookbook (pdf) - learn the patch recipes; text / tables not copied into the project (TODO 368).
+  -> 03:00 Welsh pdf arrived (129 pages, scanned; patch pages readable as images, OCR text noisy). Read so far: instructions layout, Flute, Oboe, Bass Drum, Castanets, Cymbal, Side Stick. Notes: flute = pulse 25% (or saw), slow 0.11 s attack on amp and filter, tremolo (amplitude LFO 3.5 Hz 7%) not pitch vibrato, 15 ms glide; bass drum = two triangles two octaves down, 0.12 s decay; cymbal = noise through a resonant filter + high-pass. Many recipes need pulse width -> engine gap (PWM) comes first. Nothing copied into the repo.
