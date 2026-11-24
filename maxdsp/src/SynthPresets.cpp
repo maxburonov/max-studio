@@ -181,23 +181,27 @@ void templePhrase (Pt& p)
     for (auto& e : n) { ph.notes[(size_t) ph.count++] = { e[0], e[1], (int8_t) ((int) e[2] - 69), e[3] }; }
 }
 // the rhythm of the backing loop (measured: low thump, mid hit, 8th-note hat; 16 steps of 1/16, 95.7 bpm)
-Pt percKick()
+// Synthetic drums, built the way the synthesis handbooks describe them (a low sine with a short pitch envelope for the beater; band-passed
+// white noise with a short decay for the hats; body + noise for the snare) - the first versions (a saw through a low-pass, low-passed noise) were wrong.
+Pt drumBody (int oct, float decay, float pitchAmt, float pitchDecay)
 {
-    Pt p = base(); p.a.table = 2; p.a.pos = 0.0f; p.a.level = 1.4f; p.b.on = false; p.noise = 0.08f; p.filter.on = true; p.filter.cutoff = 2500.0f; p.filter.reso = 0.0f; p.filter.drive = 0.0f; p.filter.key = 0.0f;
-    p.amp = { 0.001f, 0.34f, 0.0f, 0.1f }; p.env2 = { 0.001f, 0.055f, 0.0f, 0.05f }; slot (p, 0, Src::Env2, Dst::PitchA, 0.5f); p.matrix[2] = {}; p.matrix[3] = {};
-    p.mode = 0; p.voices = 4; p.analog = 0.2f; p.fx.reverb = 0.08f; p.fx.reverbSize = 0.3f; p.fx.tilt = -0.2f;
-    seq (p, "0^ . 0 . . . . . 0^ 0v . 0 . 0v 0v .", 3, 0.4f); return p;
+    Pt p = base(); p.a.table = 2; p.a.pos = 0.0f; p.a.oct = oct; p.a.unison = 1; p.a.detune = 0.0f; p.a.level = 1.3f; p.a.phase = 0.0f; p.b.on = false; p.sub = 0.0f; p.noise = 0.0f;
+    p.filter.on = false; p.amp = { 0.0005f, decay, 0.0f, decay * 0.5f }; p.env2 = { 0.0005f, pitchDecay, 0.0f, pitchDecay };
+    p.matrix = {}; slot (p, 0, Src::Env2, Dst::PitchA, pitchAmt); slot (p, 1, Src::Velocity, Dst::PitchA, pitchAmt * 0.25f);
+    p.mode = 0; p.voices = 4; p.analog = 0.15f; p.punch = 0.4f; p.fx = FxParams {}; p.fx.width = 0.0f; p.fx.tilt = 0.0f; return p;
 }
-Pt percTom()
+Pt percKick() { Pt p = drumBody (-1, 0.34f, 0.55f, 0.045f); p.fx.boost = 0.25f; p.fx.boostTune = 0.4f; return p; }
+Pt percTom() { Pt p = drumBody (0, 0.2f, 0.3f, 0.06f); p.fx.reverb = 0.15f; p.fx.reverbSize = 0.4f; p.fx.width = 0.6f; return p; }
+Pt percSnare()
 {
-    Pt p = percKick(); p.amp = { 0.001f, 0.22f, 0.0f, 0.08f }; p.env2 = { 0.001f, 0.05f, 0.0f, 0.04f }; slot (p, 0, Src::Env2, Dst::PitchA, 0.22f); p.noise = 0.12f; p.filter.cutoff = 3500.0f; p.fx.reverb = 0.2f; p.fx.reverbSize = 0.45f;
-    seq (p, ". . 0^ . . . . . 0^ . . . 0v . 0 .", 3, 0.3f); return p;
+    Pt p = drumBody (0, 0.14f, 0.35f, 0.03f); p.a.level = 1.3f; p.noise = 0.9f; p.filter.on = true; p.filter.type = 3; p.filter.cutoff = 2600.0f; p.filter.reso = 0.15f; p.filter.key = 0.0f; p.filter.env = 0.0f; p.filter.drive = 0.0f;
+    p.filter2.on = true; p.filter2.routing = 2; p.filter2.type = 2; p.filter2.offset = 1.0f; p.filter2.reso = 0.25f; p.fx.width = 0.5f; p.fx.reverb = 0.12f; p.fx.reverbSize = 0.3f; p.punch = 0.2f; return p;
 }
-Pt percHat()
+Pt percHat (float decay)
 {
-    Pt p = base(); p.a.on = false; p.b.on = false; p.noise = 3.0f; p.filter.type = 0; p.filter.cutoff = 2800.0f; p.filter.reso = 0.1f; p.filter.drive = 0.0f; p.filter.env = 0.0f; p.filter.key = 0.0f;
-    p.amp = { 0.001f, 0.14f, 0.0f, 0.06f }; p.master = 1.0f; p.matrix[2] = {}; p.matrix[3] = {}; p.mode = 0; p.voices = 4; p.analog = 0.2f; p.fx.reverb = 0.12f; p.fx.reverbSize = 0.3f; p.fx.tilt = -1.0f;
-    seq (p, "0v . 0 . 0v . 0v . 0 . 0v . 0v . 0 .", 3, 0.7f); return p;
+    Pt p = base(); p.a.on = false; p.b.on = false; p.sub = 0.0f; p.noise = 2.0f; p.filter.on = true; p.filter.type = 3; p.filter.cutoff = 8500.0f; p.filter.reso = decay > 0.15f ? 0.3f : 0.5f; p.filter.drive = 0.0f; p.filter.env = 0.0f; p.filter.key = 0.0f;
+    p.amp = { 0.0005f, decay, 0.0f, decay * 0.7f }; p.matrix = {}; slot (p, 0, Src::Velocity, Dst::Cutoff, 0.1f); slot (p, 1, Src::Random, Dst::Cutoff, 0.04f);
+    p.mode = 0; p.voices = 4; p.analog = 0.1f; p.master = 0.6f; p.fx = FxParams {}; p.fx.lowCut = 3400.0f; p.fx.width = 0.7f; p.fx.tilt = 0.0f; return p;
 }
 void seq (Pt& p, const char* pattern, int rate, float gate, float swing, int oct)
 {
@@ -276,7 +280,13 @@ std::vector<Preset> factoryPresets()
     { auto p = lead (2, 0.85f, 5, 16.0f, 3000.0f, 0.03f, 0.004f, 0.28f, 0.3f); p.b.table = 2; p.b.pos = 0.9f; p.b.oct = 1; p.b.level = 0.3f; p.sub = 0.05f; add (o, p, "Skyline Lead", "Leads", "bright wide solo"); }
     { auto p = lead (2, 1.0f, 7, 26.0f, 3400.0f, 0.0f, 0.0f, 0.3f, 0.35f); p.mode = 0; p.voices = 8; p.b.on = false; p.sub = 0.0f; p.filter.env = 0.3f; p.amp = { 0.002f, 0.35f, 0.0f, 0.3f }; p.env2 = { 0.001f, 0.3f, 0.0f, 0.2f }; add (o, p, "Saw Stack Stab", "Stabs", "bright wide short"); }
     { auto p = flute (1.0f, 0.5f, 0.55f, 0.7f, 1.0f, 0.008f, 0.007f, 7000.0f, 0.5f, 0.03f, 0.0125f); templePhrase (p); add (o, p, "Temple Phrase", "Arp & Seq", "flute melody sequence solo"); }
-    add (o, percKick(), "Temple Pulse Kick", "Arp & Seq", "rhythm low thump"); add (o, percTom(), "Temple Pulse Tom", "Arp & Seq", "rhythm mid hit"); add (o, percHat(), "Temple Pulse Hat", "Arp & Seq", "rhythm air hat");
+    { auto p = percKick(); seq (p, "0^ . 0 . . . . . 0^ 0v . 0 . 0v 0v .", 3, 0.4f); add (o, p, "Temple Pulse Kick", "Arp & Seq", "rhythm low thump"); }
+    { auto p = percTom(); seq (p, ". . 0^ . . . . . 0^ . . . 0v . 0 .", 3, 0.3f); add (o, p, "Temple Pulse Tom", "Arp & Seq", "rhythm mid hit"); }
+    { auto p = percHat (0.05f); seq (p, "0v . 0 . 0v . 0v . 0 . 0v . 0v . 0 .", 3, 0.5f); add (o, p, "Temple Pulse Hat", "Arp & Seq", "rhythm air hat"); }
+    add (o, percKick(), "Sine Kick", "Drums", "kick deep round"); { auto p = drumBody (-1, 0.18f, 0.8f, 0.03f); p.punch = 0.6f; add (o, p, "Punch Kick", "Drums", "kick tight punchy"); }
+    { auto p = drumBody (-1, 0.5f, 0.4f, 0.06f); p.fx.boost = 0.4f; p.fx.boostTune = 0.3f; add (o, p, "Long Sub Kick", "Drums", "kick long deep"); }
+    add (o, percTom(), "Analog Tom", "Drums", "tom round mid"); add (o, percSnare(), "Analog Snare", "Drums", "snare short crisp");
+    add (o, percHat (0.05f), "Closed Hat", "Drums", "hat short tight"); add (o, percHat (0.32f), "Open Hat", "Drums", "hat long open");
     { auto p = pad (0, 0.3f, 8, 0.4f, 5, 10.0f, 2600.0f, 0.6f, 3.0f, 0.1f, 0.7f, 0.35f); seq (p, "0 . 7 12 . 7 5 . 0 . 7 12 . 15 12 7", 3, 0.7f); p.amp = { 0.01f, 0.9f, 0.2f, 1.2f }; add (o, p, "Enigma Sequence", "Arp & Seq", "sequence evolving airy"); }
     { auto p = pluck (3, 0.4f, 3000.0f, 0.4f, 0.7f, 2, 4.0f, 0.4f, 0.6f); seq (p, "0 7 12 7 15 12 7 3", 1, 0.8f); add (o, p, "Chant Arp", "Arp & Seq", "sequence glass bell"); }
 

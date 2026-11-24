@@ -68,9 +68,9 @@ int main (int argc, char** argv)
         auto r0 = run (pr, 0.7f, sr, nullptr, nullptr);
         float m = r0.rms > 1e-6 ? (float) (0.7 * (r0.perc ? targetPerc : target) / r0.rms) : 0.7f; m = std::min (2.6f, std::max (0.12f, m));
         std::vector<float> L, R; auto r = run (pr, m, sr, nullptr, nullptr);
-        for (int it = 0; it < 3; ++it)      // the loudness target, but never past a peak of 0.88 (the soft limiter must stay a safety, not a sound)
+        for (int it = 0; it < 6; ++it)      // the loudness target, but never past a peak of 0.88 (the soft limiter must stay a safety, not a sound)
         {
-            const double want = (r.perc ? targetPerc : target) / r.rms, lim = r.peak > 0.88 ? 0.88 / r.peak : 1e9;
+            const double want = (r.perc ? targetPerc : target) / r.rms, lim = (r.peak > 0.95 ? 0.6 : 0.88) / std::max (1e-6, r.peak);   // in the limiter the peak no longer tells the level: step well back
             const double k = std::min (want, lim); if (std::fabs (k - 1.0) < 0.01) break;
             m = (float) std::min (8.0, std::max (0.1, m * k)); r = run (pr, m, sr, nullptr, nullptr);
         }
@@ -81,7 +81,7 @@ int main (int argc, char** argv)
         if (r.peak > 0.985) why += "clip ";
         if (std::fabs (r.dc) > 0.004) why += "dc ";
         // limits follow the measured share above 6 kHz of commercial previews (docs/synth/mixfit.md: leads -10, plucks -19, pads -29 dB), kept a little under them
-        const double hfLim = pr.category == "Leads" ? -11.5 : pr.category == "Flutes" ? -16.0 : (pr.category == "Plucks" || pr.category == "Stabs" || pr.category == "Arp & Seq") ? -19.5 : -22.0; if (r.hf > hfLim) why += "harsh ";
+        const double hfLim = pr.category == "Leads" ? -11.5 : pr.category == "Flutes" ? -16.0 : (pr.category == "Plucks" || pr.category == "Stabs" || pr.category == "Arp & Seq") ? -19.5 : -22.0; if (r.hf > hfLim && pr.category != "Drums" && (pr.patch.a.on || pr.patch.b.on)) why += "harsh ";   // a hat is meant to live above 6 kHz
         if (r.tail > 0.002) why += "no-decay ";
         { const double dB = 20 * std::log10 (r.rms / (r.perc ? targetPerc : target)); if (dB > 2.0 || (dB < -2.0 && r.peak < 0.8)) why += "level "; }
         bad += !why.empty();

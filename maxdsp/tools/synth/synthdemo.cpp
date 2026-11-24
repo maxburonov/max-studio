@@ -21,6 +21,7 @@ int main (int argc, char** argv)
     if (evf) { pr.patch.arp.on = false; pr.patch.phrase.on = false; FILE* in = std::fopen (argv[4], "r"); if (! in) return 3; double t, l; int n; while (std::fscanf (in, "%lf %lf %d", &t, &l, &n) == 3) note (0.1 + t, l, n); std::fclose (in); if (ev.empty()) return 4; }
     else if (dry) note (0.2, 4.0, 68);
     else if (c == "Flutes") { note (0.3, 2.0, 69); note (2.25, 1.0, 72); note (3.2, 1.2, 74); note (4.35, 0.6, 72); note (4.9, 3.2, 67); note (8.3, 1.4, 69); note (9.6, 3.0, 62); }
+    else if (c == "Drums") { for (int i = 0; i < 8; ++i) note (0.2 + i * 0.5, 0.1, 48); }
     else if (c == "Bass") { for (int i = 0; i < 8; ++i) { note (0.2 + i * 0.5, 0.38, i % 4 == 3 ? 43 : 38 + (i % 2) * 5); } }
     else if (c == "Leads") { note (0.3, 0.7, 72); note (1.1, 0.5, 76); note (1.7, 0.5, 79); note (2.3, 2.2, 76); note (4.7, 1.2, 74); note (6.0, 2.5, 72); }
     else if (c == "Plucks" || c == "Arp & Seq") { if (pr.patch.arp.on) { note (0.2, 7.0, 48); note (0.2, 7.0, 55); } else for (int i = 0; i < 12; ++i) note (0.2 + i * 0.4, 0.3, 60 + std::vector<int> { 0, 4, 7, 12, 7, 4 }[(size_t) i % 6]); }

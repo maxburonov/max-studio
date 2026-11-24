@@ -11,7 +11,7 @@ namespace MaxSynthBank
     inline int indexOf (const String& name) { const auto& b = all(); for (size_t i = 0; i < b.size(); ++i) if (String (b[i].name) == name) return (int) i; return 0; }
     inline StringArray categories()
     {
-        static const char* order[] = { "Pads", "Leads", "Bass", "Stabs", "Plucks", "Keys", "Strings", "Brass", "Flutes", "Choir & Vox", "Atmos & FX", "Arp & Seq" };
+        static const char* order[] = { "Pads", "Leads", "Bass", "Stabs", "Plucks", "Keys", "Strings", "Brass", "Flutes", "Drums", "Choir & Vox", "Atmos & FX", "Arp & Seq" };
         StringArray s; for (auto c : order) for (auto& p : all()) if (String (p.category) == c) { s.add (c); break; }
         return s;
     }

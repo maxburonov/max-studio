@@ -1025,3 +1025,10 @@
 
 - 2026-11-25 02:49 (user): sent Welsh's Synthesizer Cookbook (pdf) - learn the patch recipes; text / tables not copied into the project (TODO 368).
   -> 03:00 Welsh pdf arrived (129 pages, scanned; patch pages readable as images, OCR text noisy). Read so far: instructions layout, Flute, Oboe, Bass Drum, Castanets, Cymbal, Side Stick. Notes: flute = pulse 25% (or saw), slow 0.11 s attack on amp and filter, tremolo (amplitude LFO 3.5 Hz 7%) not pitch vibrato, 15 ms glide; bass drum = two triangles two octaves down, 0.12 s decay; cymbal = noise through a resonant filter + high-pass. Many recipes need pulse width -> engine gap (PWM) comes first. Nothing copied into the repo.
+
+- 2026-11-25 02:51 (user): sent "How to Make a Noise: Analog Synthesis" (pdf, 133 pages) - learn from it; text not copied (TODO 368).
+
+- 2026-11-25 02:53 (user): sent "Building an analog synthesizer" (pdf, 34 pages) - read it (TODO 368).
+
+- 2026-11-25 02:56 (user): sent a link (dev.to, "Building a digital synthesizer, part 1: making some noise") - read it (TODO 368).
+  -> 03:20 0.1.96: books read (Welsh patch pages as images; Cann ch. 8 text; the hardware thesis and the dev.to article gave nothing new). Drums rebuilt by the handbook recipes: new category Drums (Sine Kick, Punch Kick, Long Sub Kick, Analog Tom, Analog Snare, Closed Hat, Open Hat), Temple Pulse kick/tom/hat use them. Measured: kick = clean sine, pitch 150 -> 75 Hz; hats 6-12 kHz. Gate trim loop fixed (did not converge when a sound sat in the limiter). Gate 92/92, tests ok, syntax ok.
