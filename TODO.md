@@ -988,3 +988,5 @@
 - 2026-11-24 01:09 (user): how are the other instruments built? use open sources (TODO 368).
 
 - 2026-11-24 19:13 (user): "virusni ochiq banklari bor ekan tekin" - free/open sound banks of the Access Virus synth; study them (TODO 368).
+
+- 2026-11-24 19:33 (user): the Virus bank was officially released free (for Windows), not pirated - fine to study (TODO 368).
