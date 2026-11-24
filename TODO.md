@@ -1004,3 +1004,6 @@
   -> done 0.1.92: engine stage 1 (filter 2 serial/parallel/split, 4 saturation curves + DC removal, punch, analog boost), tests 130 ok, gate 82/82; punch/boost set in bass/pluck/stab/lead archetypes; 4 new sounds (Twin Filter Pad, Saturated Ladder Bass, Hard Edge Lead, Split Pluck). Not heard, not compared with a Virus render.
 
 - 2026-11-24 19:59 (user): what else would help me build presets - VST presets, a manual? (answered: reference WAVs first, then preset banks with readable formats, then manuals) (TODO 368).
+
+- 2026-11-24 23:33 (user): gave presets (Serum, Sylenth, Vital) in D:\INSTALL\test - study them; our sound must be pleasant, analog and soft, sitting well in a mix (TODO 368).
+  -> 23:55 folder D:\INSTALL\test listed (1108 files: 587 fxp Serum/Sylenth, 3 vitalbank, 2 SerumPack, 285 mid, 79 wav + 81 mp3 previews). First pass: tool maxdsp/tools/synth/mixfit.py, 25 preview wavs measured vs our gate renders -> docs/synth/mixfit.md (ours darker above 8 kHz by 10-17 dB in pads/plucks/leads, narrower stereo in pads/leads, basses lack 250 Hz-2 kHz; notes differ - indicative). Next: render ours from the pack MIDI, then retune; preset-file parsing (Vital json first) not started.
