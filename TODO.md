@@ -1010,3 +1010,5 @@
 
 - 2026-11-24 23:55 (user): likes the Serum sounds, Sylenth too -> the pack previews are the brightness / width target; render ours from the pack MIDI and retune (TODO 368).
   -> 00:40 0.1.93: same-MIDI comparison (tools mid2events.py, synthdemo events mode); master top filter was 7 kHz -> 16 kHz; bass/pad/pluck/lead archetypes retuned to the measured previews; gate limits reference-based; gate 82/82, tests 130 ok. Open: bass mids, lead top (docs/synth/mixfit.md).
+
+- 2026-11-25 00:18 (user): the 0.1.93 samples sound good, but heard only on the phone (bass / low end not judged) -> continue bass mids and lead top; ask for a studio listen later (TODO 368).
