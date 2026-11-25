@@ -2635,3 +2635,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:10 user asked if the title-bar texts (runs on this computer / Balanced / htdemucs) are needed - not needed; v3 drops them and shows no third-party model name.
 
 - 2026-11-25 23:11 user asked why a model is downloaded and whether we can write our own - explained weights vs code, training needs data + GPU; options offered.
+
+- 2026-11-25 23:13 user: "you decide" -> path 1 (Demucs, own hosting of weights, new clean code). Steps: mockup v3, weight licences, Kim_Vocal_2 out.
+
+- 2026-11-25 23:2x TODO 369: mockup v3 (design/stem_splitter_v3.png): a real mirrored waveform, title bars carry no side texts, no third-party model name ("Standard"), guitar / piano rows dropped (the ONNX export has no 6-part model), footer no longer claims a licence. Weights licence check: Demucs code MIT, weights + hi-ogawa export unconfirmed (docs/THIRD_PARTY.md, SALE_READINESS 3b).

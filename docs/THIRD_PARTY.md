@@ -27,7 +27,7 @@ repository; "upstream" = taken from the project's own statement, text not in the
 
 | Model | Where from | Licence | Status |
 |---|---|---|---|
-| HT-Demucs (Meta), ONNX export by hi-ogawa/demucs-onnx | GitHub release | MIT | upstream |
+| HT-Demucs (Meta), ONNX export by hi-ogawa/demucs-onnx | GitHub release | Demucs code: MIT (its README, read 2026-11-25). **The README says nothing about the pretrained weights, and the export repository shows no licence file** | **to confirm in writing (Meta's weights; the exporter's terms) before a sale; own hosting of the files does not change that** |
 | RMVPE (the RVC project's pitch model) | Hugging Face `lj1995/VoiceConversionWebUI` | MIT | upstream |
 | UVR MDX-Net `Kim_Vocal_2.onnx` | GitHub `TRvlvr/model_repo` | **not confirmed** | **blocker for a sale until the licence is confirmed in writing, or the model is replaced** (`src/NeuralModels.h`) |
 
