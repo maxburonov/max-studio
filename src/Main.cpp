@@ -56,6 +56,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "AiLook.h"
 #include "MaxAI.h"
 #include "StemSplitUI.h"
+#include "StemBench.h"
 #include "MaxAIListen.h"
 #include "GridToAudio.h"
 #include "MaxEngineCheck.h"
@@ -11209,10 +11210,33 @@ public:
         StringArray cmds;
         for (int id = Cmd::newProject; id < Cmd::lastCmd; ++id)
             if (! aiCommandBlocked (id)) { auto nm = commands.getNameOfCommand (id).upToFirstOccurrenceOf (String (CharPointer_UTF8 ("\xe2\x80\xa6")), false, false).trim(); if (nm.isNotEmpty()) cmds.add (nm); }
+        // (2026-11-26, user: "nega hamma funksiyalar bittadan qo'shilmadi AI ga") the Action List's own items too (Stem Splitter,
+        // Match to Reference, the AI: ..., Strip Silence, Convert Audio to MIDI ...): they were never in this list
+        for (auto& x : extras)
+            if (! aiExtraBlocked (x)) { auto nm = aiCommandName (x.name); if (nm.isNotEmpty()) cmds.addIfNotAlreadyThere (nm); }
         o->setProperty ("COMMANDS", cmds.joinIntoString (" | "));
         { StringArray b; for (auto& x : AI::Gen::styles()) b.add (x.name); o->setProperty ("BEAT_STYLES", b.joinIntoString (" | ")); }
         { StringArray f; for (auto& x : AI::Song::forms()) f.add (x.name); o->setProperty ("SONG_FORMS", f.joinIntoString (" | ")); }
         return var (o.release());
+    }
+
+    static String aiCommandName (const String& n) { return n.upToFirstOccurrenceOf (String (CharPointer_UTF8 ("\xe2\x80\xa6")), false, false).trim(); }
+    // the Action List items Max AI may not run: its own settings
+    template <typename X> static bool aiExtraBlocked (const X& x) { return x.category == "Max AI" || x.name.startsWith ("Max AI"); }
+
+    // "run it on this track": a command works on the selected clips; when only a track is selected (the plan's "select" step),
+    // that track's audio clips become the selection
+    void aiSelectClipsOfSelectedTrack()
+    {
+        if (! project.getSelection().getItemsOfType<te::Clip>().isEmpty()) return;
+        if (auto* ct = dynamic_cast<te::ClipTrack*> (project.selectedTrack.get()))
+        {
+            juce::Array<te::Clip*> cl;
+            for (auto* c : ct->getClips()) if (dynamic_cast<te::WaveAudioClip*> (c) != nullptr) cl.add (c);
+            if (cl.isEmpty()) return;
+            project.getSelection().selectOnly (cl.getFirst());
+            for (int i = 1; i < cl.size(); ++i) project.getSelection().addToSelection (cl[i]);
+        }
     }
 
     // commands Max AI may not run: they replace or leave the project, or open a file dialog
@@ -11573,10 +11597,18 @@ public:
                 if (nm.equalsIgnoreCase (want))
                 {
                     if (aiCommandBlocked (id)) return "Max AI does not run that one - do it from the menu";
+                    aiSelectClipsOfSelectedTrack();
                     commands.invokeDirectly (id, false);
                     done.label = nm; return {};
                 }
             }
+            for (auto& x : extras)
+                if (! aiExtraBlocked (x) && aiCommandName (x.name).equalsIgnoreCase (want))
+                {
+                    aiSelectClipsOfSelectedTrack();
+                    x.fn();
+                    done.label = aiCommandName (x.name); return {};
+                }
             return "no command \"" + want + "\"";
         }
         // the rest are about a track
@@ -14405,6 +14437,7 @@ public:
         startupWin = std::move (w);
     }
     bool crashHandled = false;
+    std::unique_ptr<std::thread> benchThread;      // --stem-bench
 
     void initialise (const String& commandLine) override
     {
@@ -14425,6 +14458,24 @@ public:
                 PluginLab::runRequestIfAny (*labEngine, PluginLab::labFolder().getChildFile ("_voice.wav"), {});
                 labEngine.reset();
                 quit();
+            });
+            return;
+        }
+        // the Stem Splitter benchmark (TODO 369): no window; timings and clean-ness go to the log file, then quit
+        if (commandLine.contains ("--stem-bench"))
+        {
+            isScanner = true;
+            #if JUCE_MAC
+             Process::setDockIconVisible (false);
+            #endif
+            const auto env = [] (const char* k) { return SystemStats::getEnvironmentVariable (k, {}); };
+            const File logFile (env ("MAXSTUDIO_BENCH_LOG").isNotEmpty() ? env ("MAXSTUDIO_BENCH_LOG") : File::getSpecialLocation (File::userDesktopDirectory).getChildFile ("stem_bench.txt").getFullPathName());
+            const File vocal (env ("MAXSTUDIO_BENCH_VOCAL")), inst (env ("MAXSTUDIO_BENCH_INST"));
+            const bool ane = commandLine.contains ("--with-ane");
+            benchThread = std::make_unique<std::thread> ([this, logFile, vocal, inst, ane]
+            {
+                StemBench::run (logFile, vocal.existsAsFile() ? vocal : File(), inst.existsAsFile() ? inst : File(), ane);
+                MessageManager::callAsync ([] { JUCEApplication::getInstance()->quit(); });
             });
             return;
         }
@@ -14545,6 +14596,7 @@ public:
 
     void shutdown() override
     {
+        if (benchThread != nullptr && benchThread->joinable()) benchThread->join();
         if (isScanner) return;
         ReferencePlayer::get().detach();     // must leave the audio device before the engine goes
         StreamNet::Server::get().stop();       // the network stream threads

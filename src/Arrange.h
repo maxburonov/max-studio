@@ -1121,9 +1121,22 @@ public:
             r.removeFromLeft (sz >= 30 ? 10 : 6);
         }
         if (small) r = r.withSizeKeepingCentre (r.getWidth(), 18);
-        auto nameRow = r.removeFromTop (18);
-        nameLabel.setBounds (nameRow.withTrimmedRight (60));
         nameLabel.setFont (FontOptions (UI::fs (small ? 11.5f : 13.0f)));      // Logic Pro 13: track names in the regular weight
+        // (2026-11-26, user) a long name does not get cut at the edge any more: on a tall track it breaks into two lines (the
+        // name block grows by one line), and the whole block (name, buttons, volume) sits in the middle of the free height
+        // instead of hugging the top with an empty space under it
+        int nameH = 18;
+        if (! small)
+        {
+            GlyphArrangement ga;
+            ga.addLineOfText (nameLabel.getFont(), nameLabel.getText(), 0.0f, 0.0f);
+            const int availW = r.getWidth() - 60 - 4;
+            if (ga.getBoundingBox (0, -1, true).getWidth() > (float) availW && r.getHeight() >= 18 + 6 + 24 + 6 + 17 + 4) nameH = 34;
+            const int blockH = nameH + 6 + 24 + 4;
+            if (r.getHeight() > blockH + 12) r.removeFromTop ((r.getHeight() - blockH) / 2);
+        }
+        auto nameRow = r.removeFromTop (nameH);
+        nameLabel.setBounds (nameRow.withTrimmedRight (60));
         if (small) { for (auto* b : { &muteB, &soloB, &recB, &autoB, &onB, &freezeB, &inputB }) b->setVisible (false); volume.setVisible (false); pan.setVisible (false); return; }
         using HeaderConfig::on;
         const bool audio = dynamic_cast<te::AudioTrack*> (track.get()) != nullptr && ! isFolder();
@@ -1592,7 +1605,9 @@ private:
 
     void update()
     {
+        const bool nameChanged = nameLabel.getText() != track->getName();
         nameLabel.setText (track->getName(), dontSendNotification);
+        if (nameChanged && getWidth() > 0) resized();                 // (a new name may need one line more or less)
         nameLabel.setColour (Label::textColourId, P().text);
         muteB.setToggleState (track->isMuted (false), dontSendNotification);
         soloB.setToggleState (track->isSolo (false), dontSendNotification);

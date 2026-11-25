@@ -2692,3 +2692,8 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-26 04:50 0.1.105: Stem Splitter windows readability fixes from the user screenshots.
 - 2026-11-26 04:48 user asked: does Stem Splitter run on CPU -> yes (answered).
 - 2026-11-26 04:50 user: speed + quality of the Stem Splitter; may take files from the Mac.
+- 2026-11-26 04:51 user: ask the Mac again for folder access.
+- 2026-11-26 04:53 user: long text in track headers -> two lines + centred block (0.1.106).
+- 2026-11-26 04:55 user: why not every function in Max AI -> COMMANDS lacked the Action List items.
+- 2026-11-26 04:57 user: commands to be added automatically -> COMMANDS built from both tables at run time (0.1.106).
+- 2026-11-26 04:58 0.1.106: --stem-bench (StemBench.h) written; AI commands; track header names.

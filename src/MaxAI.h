@@ -187,7 +187,7 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"tempo","bpm":120}
  {"do":"marker","bar":17,"name":"Chorus"}
  {"do":"play"}   {"do":"stop"}   {"do":"goto","bar":9}
- {"do":"command","name":"<a name from COMMANDS>"}   any menu command, run on the current selection
+ {"do":"command","name":"<a name from COMMANDS>"}   any menu command or Action List item (Stem Splitter, Match to Reference ...), run on the current selection; for "split this track into stems" do {"do":"select","track":T} first, then {"do":"command","name":"Stem Splitter"} (it opens its own window where the user picks the parts and quality)
  {"do":"sidechain","track":T,"plugin":"<a plug-in on T>","from":"<another track>"|"none"}   feed a track into the plug-in's sidechain input
  {"do":"inspect","track":T,"plugin":"<a plug-in on T>"}   read its parameters (name, value, range) and presets
  {"do":"set","track":T,"plugin":P,"param":"<a parameter name as inspect showed it>","value":"-6 dB"}   in the parameter's own units or words ("On", "Soft") as inspect shows them; or "norm": 0..1

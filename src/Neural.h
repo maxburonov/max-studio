@@ -37,13 +37,15 @@ namespace Neural
         std::vector<std::vector<int64_t>> inShapes;
 
         // fixedDims: a symbolic input dimension fixed to this size (the others to 1: the batch)
-        bool load (const std::string& path, bool useNeuralEngine = true, const std::vector<std::pair<std::string, int64_t>>& fixedDims = {})
+        // threads: 0 = onnxruntime's own choice. coreMLExtra: more CoreML provider flags (the benchmark tries other compute units)
+        bool load (const std::string& path, bool useNeuralEngine = true, const std::vector<std::pair<std::string, int64_t>>& fixedDims = {},
+                   int threads = 0, uint32_t coreMLExtra = 0)
         {
             try
             {
                 Ort::SessionOptions so;
                 so.SetGraphOptimizationLevel (GraphOptimizationLevel::ORT_ENABLE_ALL);
-                so.SetIntraOpNumThreads (0);
+                so.SetIntraOpNumThreads (threads);
                 // the batch size is left open in these models (-1): CoreML then keeps parts of the graph on the
                 // CPU and copies between them (a song took 1.5x its length). Fixed to 1, the whole model compiles
                 // for the Neural Engine.
@@ -73,14 +75,14 @@ namespace Neural
                 if (useNeuralEngine)
                 {
                     // MLProgram runs on the Neural Engine and the GPU; static shapes let CoreML compile once
-                    uint32_t flags = COREML_FLAG_CREATE_MLPROGRAM | COREML_FLAG_ONLY_ALLOW_STATIC_INPUT_SHAPES;
+                    uint32_t flags = COREML_FLAG_CREATE_MLPROGRAM | COREML_FLAG_ONLY_ALLOW_STATIC_INPUT_SHAPES | coreMLExtra;
                     if (auto* st = OrtSessionOptionsAppendExecutionProvider_CoreML (so, flags))
                         Ort::GetApi().ReleaseStatus (st);
                     else
                         device = "Neural Engine";
                 }
                #else
-                (void) useNeuralEngine;
+                (void) useNeuralEngine; (void) coreMLExtra;
                #endif
                 session = std::make_unique<Ort::Session> (env(), path.c_str(), so);
                 Ort::AllocatorWithDefaultOptions al;
@@ -461,9 +463,9 @@ namespace Neural
         static constexpr int numStems = 4;
         static const char* stemName (int k) { static const char* n[] = { "Drums", "Bass", "Other", "Vocals" }; return n[k]; }
 
-        bool load (const std::string& path, bool neuralEngine = true)
+        bool load (const std::string& path, bool neuralEngine = true, int threads = 0, uint32_t coreMLExtra = 0)
         {
-            if (! model.load (path, neuralEngine)) return false;
+            if (! model.load (path, neuralEngine, {}, threads, coreMLExtra)) return false;
             auto& s = model.inShapes[0];
             if (s.size() != 3 || s[2] != segment) { model.error = "unexpected model input"; model.session.reset(); return false; }
             return true;
