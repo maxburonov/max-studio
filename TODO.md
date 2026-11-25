@@ -1074,3 +1074,5 @@
 - 2026-11-25 23:22 (user): "glass ni o'zi qoladimi?" -> answered: yes, the glass sheet is the real window; JUCE has no built-in backdrop blur, so it is made from a blurred snapshot of the main window under a tint (or a native macOS blur view via the .mm side); refreshed slowly, tested only after coding (TODO 369).
 
 - 2026-11-25 23:23 (user): "glassni o'zi qolsin demoqchiman" -> mockup v6: only the glass sheets, no window frame / title bar / traffic lights around them (TODO 369).
+
+- 2026-11-25 23:24 (user, screenshot of the three window dots): "oynaga shu chapdagi chiqish minus bo'ladimi?" -> answered: no, v6 has none (in-window glass sheet): closing = Cancel / Esc; found a gap: the running sheet says "You can keep working" but only has Cancel -> proposed a "Hide" button (the job goes on in the background, shown in the jobs overlay) (TODO 369).

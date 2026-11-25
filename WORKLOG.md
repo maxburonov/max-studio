@@ -2657,3 +2657,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:23 user: keep only the glass -> mockup v6 without the window chrome.
 
 - 2026-11-25 23:3x TODO 369: mockup v6 (design/stem_splitter_v6.png): only the glass sheets - no window frame, title bar, traffic lights or backdrop card; a soft glow behind shows the translucency. Setup: four parts, instrumental, Quality popup, Cancel / Split. Running: waveform with the scan line, progress bar, per-part ticks, Cancel. Waiting for the user to approve before coding.
+
+- 2026-11-25 23:24 user asked if the window dots (close / minimise) stay - no; proposed a Hide button for the running sheet.
