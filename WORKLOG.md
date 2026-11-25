@@ -2651,3 +2651,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:2x (user, second message): "logic pro 13 uslubida" -> read: Logic Pro 13 look = Apple glass design (translucent rounded sheets, capsule buttons; per production-expert.com article, text only, I cannot see the app) and its Stem Splitter (6 stems incl. guitar / piano + "Individual Kit Pieces" for the drums). Mockup v5 (design/stem_splitter_v5.png): translucent glass sheet over the project, round check marks, capsule buttons, one Quality popup, plain progress sheet; drawn by us, no other DAW name in the UI. NOT in the mockup: guitar / piano (our ONNX export has no 6-part model) and kit pieces (needs a drum-separation model we do not have; TODO 109 earlier) (TODO 369).
 
 - 2026-11-25 23:22 user asked if the title bar and the other windows in the mockup are removed - they are only the mockup backdrop; the app shows an in-window sheet.
+
+- 2026-11-25 23:22 user asked if the glass itself stays - yes; blur is approximated in JUCE (snapshot + blur + tint, or native vibrancy view).

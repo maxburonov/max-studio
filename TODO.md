@@ -1070,3 +1070,5 @@
 - 2026-11-25 23:20 (user): "logic pro uslubida" (then a stray "13", unclear - asked) -> Stem Splitter mockup v5: a small native-Mac sheet in the Logic way (checkbox list of parts, one quality popup, Cancel / Split, a plain progress sheet) drawn by us in our palette; no other DAW name in the UI (TODO 369).
 
 - 2026-11-25 23:22 (user, screenshot of the mockup title bar "Max Studio - Seninle"): "bu va qolgan oynalari olib tashlanadimi?" -> answered: the frame and traffic lights are only the mockup backdrop (the main window behind the sheet), not a new window; in the app the sheet is an overlay inside the main window, the old separate dialog window goes away; running state = the same sheet changing (TODO 369).
+
+- 2026-11-25 23:22 (user): "glass ni o'zi qoladimi?" -> answered: yes, the glass sheet is the real window; JUCE has no built-in backdrop blur, so it is made from a blurred snapshot of the main window under a tint (or a native macOS blur view via the .mm side); refreshed slowly, tested only after coding (TODO 369).
