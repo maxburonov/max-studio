@@ -1054,3 +1054,5 @@
 - 2026-11-25 22:53 (user): "Max synthni olib tashla. Api kiritish yoki claude ga login qilishga mosla dawni. Stem splitter qaytadan yozish kerak." -> (1) Max Synth taken out of the app (kept on branch archive/max-synth-v1); (2) Max AI: API key entry or Claude login, only those; (3) Stem Splitter rewritten (scope asked) (TODO 368 closed as removed, TODO 345).
 
 - [ ] 369 (user 2026-11-25 22:53 / answers): Stem Splitter rewritten on Demucs only (MIT): (a) licence: Kim_Vocal_2 out, vocal / instrumental from Demucs; (b) quality: measured against the old one (SDR-style null / bleed numbers on the user's songs); (c) speed + memory (one model at a time ~0.5-1 GB now); (d) new window, more stems (guitar / piano if the 6-stem model's licence is MIT), stems laid onto tracks automatically. PNG mockup first (design/), then code.
+
+- 2026-11-25 23:08 (user): "ozgina jiddiyroq qil" (on the Stem Splitter mockup v1) -> read as: a more serious, professional look; v2: flat, dense, technical (format, model, overlap, device, per-part table, sum check, log) (TODO 369).
