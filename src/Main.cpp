@@ -10594,7 +10594,7 @@ public:
 
     void showClipProps (te::Clip& c)
     {
-        showInWindow (String (juce::CharPointer_UTF8 ("Clip \xc2\xb7 ")) + c.getName(), new ClipProperties (project, c), this);
+        showInWindow (String (juce::CharPointer_UTF8 ("Clip \xc2\xb7 ")) + c.getName(), new ClipProperties (project, c), this, false, true);
     }
 
     void openClip (te::Clip& c)
@@ -10743,7 +10743,7 @@ public:
         Array<te::WaveAudioClip*> clips;
         for (auto c : project.getSelection().getItemsOfType<te::WaveAudioClip>()) clips.add (c);
         if (clips.isEmpty()) { setStatus ("Select one or more audio clips first"); return; }
-        showInWindow ("Tempo Match", new TempoMatch (project, clips), this);
+        showInWindow ("Tempo Match", new TempoMatch (project, clips), this, false, true);
     }
 
     // Tab to Transient: jumps the playhead to the next / previous hit in the audio clips
@@ -13232,7 +13232,7 @@ public:
                 if (arrange.view.hasMarquee()) { r.from = arrange.view.marqueeStart; r.to = arrange.view.marqueeEnd; }
                 auto* d = new AudioQuantize::Dialog (project, sel, r);
                 d->onDone = [this] (int n) { arrange.repaintClips(); setStatus ("Audio quantize: " + String (n) + " hit" + (n == 1 ? "" : "s") + " moved (Cmd+Z undoes it)"); };
-                showInWindow ("Audio Quantize", d, this, false);
+                showInWindow ("Audio Quantize", d, this, false, true);
                 break;
             }
             case Cmd::batchFades:
@@ -13242,7 +13242,7 @@ public:
                 if (sel.isEmpty()) { setStatus ("Select the clips to fade first"); break; }
                 auto* d = new BatchFades::Dialog (project, sel);
                 d->onDone = [this] (int n) { arrange.repaintClips(); setStatus ("Batch fades: " + String (n) + " fade" + (n == 1 ? "" : "s") + " (Cmd+Z undoes them)"); };
-                showInWindow ("Batch Fades", d, this, false);
+                showInWindow ("Batch Fades", d, this, false, true);
                 break;
             }
             case Cmd::autoFx:           autoFx(); break;

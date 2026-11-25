@@ -171,7 +171,7 @@ namespace AudioQuantize
         void paint (Graphics& g) override
         {
             auto& c = P();
-            g.fillAll (c.bg2);
+            Glass::fillBackground (g, *this, c.bg2);
             g.setColour (c.text); g.setFont (FontOptions (UI::fs (16.0f), Font::bold));
             g.drawText ("Audio Quantize", 20, 12, 300, 24, Justification::centredLeft);
             g.setColour (c.text2); g.setFont (FontOptions (UI::fs (12.0f)));

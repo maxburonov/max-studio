@@ -18,6 +18,13 @@ namespace Glass
 {
     inline std::atomic<bool> on { false };
     inline bool enabled() { return on.load(); }
+    // a content component's background: nothing inside a glass window (the window paints the tint), the solid colour elsewhere
+    inline bool inGlassWindow (juce::Component& c)
+    {
+        auto* t = c.getTopLevelComponent();
+        return t != nullptr && (bool) t->getProperties() ["maxGlass"];
+    }
+    inline void fillBackground (juce::Graphics& g, juce::Component& c, juce::Colour solid) { if (! inGlassWindow (c)) g.fillAll (solid); }
     inline void set (bool v)               // the setting changed (stays off where there is no blur: not a Mac)
     {
        #if JUCE_MAC

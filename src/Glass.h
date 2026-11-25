@@ -45,6 +45,7 @@ namespace Glass
             setContentOwned (content, true);
             setResizable (false, false);
             getProperties().set ("maxDialog", true);
+            if (glass) getProperties().set ("maxGlass", true);
             if (parent != nullptr) centreAroundComponent (parent, getWidth(), getHeight());
             setVisible (true);
             if (glass) if (auto* peer = getPeer()) maxSetGlass (peer->getNativeHandle(), true);
@@ -61,6 +62,30 @@ namespace Glass
 
     private:
         bool glass = false;
+    };
+
+    //==========================================================================
+    // the glass version of a modal dialog (what showInWindow opens): a real DialogWindow (the content closes it with
+    // exitModalState as before), the system's title bar and dots, glass instead of a solid colour. The content must paint its
+    // background with Glass::fillBackground, not fillAll.
+    class Dialog : public DialogWindow
+    {
+    public:
+        Dialog (const String& title, Component* content, Component* parent, bool resizable)
+            : DialogWindow (title, Colours::transparentBlack, true, true)
+        {
+            getProperties().set ("maxDialog", true);
+            getProperties().set ("maxGlass", true);
+            setUsingNativeTitleBar (true);
+            setContentOwned (content, true);
+            setResizable (resizable, false);
+            if (parent != nullptr) centreAroundComponent (parent, getWidth(), getHeight());
+            setVisible (true);
+            if (auto* peer = getPeer()) maxSetGlass (peer->getNativeHandle(), true);
+            enterModalState (true, nullptr, true);          // deleted when it is dismissed
+        }
+        void paint (Graphics& g) override { paintBackdrop (g, getLocalBounds(), true); }
+        void closeButtonPressed() override { exitModalState (0); }
     };
 
     // opens a glass window around `content` (owned by it); the window closes itself, or with closeLater()

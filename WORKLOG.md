@@ -2685,3 +2685,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 (late) 0.1.102: Stem Splitter pipeline step (3 qualities, overlap, sum check). Untested (no model files here).
 - 2026-11-25 23:48 user: continue -> glass for menus / tooltips / dialogs.
 - 2026-11-25 (night) 0.1.103: glass under menus, tooltips, alerts (TODO 370 step 3). Untested on a Mac.
+- 2026-11-25 (night) 0.1.104: Glass::Dialog + four simple dialogs in glass (TODO 370 step 4). Untested on a Mac.

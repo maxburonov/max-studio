@@ -185,7 +185,7 @@ namespace BatchFades
 
         void paint (Graphics& g) override
         {
-            g.fillAll (P().bg2);
+            Glass::fillBackground (g, *this, P().bg2);
             g.setColour (P().text); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
             g.drawText ("Fades for " + String (clips.size()) + " selected clip" + (clips.size() == 1 ? "" : "s"), 20, 14, getWidth() - 40, 22, Justification::centredLeft);
             // the curves as chosen

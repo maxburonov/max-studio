@@ -2,10 +2,13 @@
 #include "Project.h"
 #include "ControlSurface.h"
 #include "KompleteKontrol.h"
+#include "Glass.h"
 
 //==============================================================================
-inline void showInWindow (const String& title, Component* content, Component* parent, bool resizable = false)
+// glass: this dialog's content paints its background with Glass::fillBackground, so it may be a glass window (Glass.h)
+inline void showInWindow (const String& title, Component* content, Component* parent, bool resizable = false, bool glass = false)
 {
+    if (glass && Glass::enabled()) { new Glass::Dialog (title, content, parent, resizable); return; }
     DialogWindow::LaunchOptions o;
     o.dialogTitle = title;
     o.dialogBackgroundColour = P().bg2;
@@ -146,7 +149,7 @@ public:
 
     void paint (Graphics& g) override
     {
-        g.fillAll (P().bg2);
+        Glass::fillBackground (g, *this, P().bg2);
         g.setColour (P().text3);
         g.setFont (FontOptions (UI::fs (10.0f)));
         g.drawText ("TIME STRETCH / PITCH SHIFT", 20, 196, 300, 14, Justification::centredLeft);
@@ -333,7 +336,7 @@ public:
 
     void paint (Graphics& g) override
     {
-        g.fillAll (P().bg2);
+        Glass::fillBackground (g, *this, P().bg2);
         g.setColour (P().text3); g.setFont (FontOptions (UI::fs (10.0f)));
         auto h = getLocalBounds().reduced (16).removeFromTop (18);
         const char* cols[] = { "CLIP", "SOURCE BPM", "DETECTED FROM", "LENGTH", "\xe2\x86\x92 TARGET", "RATE" };
