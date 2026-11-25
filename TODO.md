@@ -1066,3 +1066,5 @@
 - 2026-11-25 23:13 (user): "o'zing bilasan" (after the question about our own model) -> decided: path 1 - Demucs weights kept, bundled / self-hosted later, clean new code; own training later only if the user has multitracks (TODO 369). Next: mockup v3, licence check of the weights + ONNX export, Kim_Vocal_2 out.
 
 - 2026-11-25 23:18 (user): "maket minimal bo'lsin" -> Stem Splitter mockup v4: minimal - source + waveform, four parts, quality, one Split button; the rest (track names, output, instrumental, check, log) behind a small Options line / only in the finished state (TODO 369).
+
+- 2026-11-25 23:20 (user): "logic pro uslubida" (then a stray "13", unclear - asked) -> Stem Splitter mockup v5: a small native-Mac sheet in the Logic way (checkbox list of parts, one quality popup, Cancel / Split, a plain progress sheet) drawn by us in our palette; no other DAW name in the UI (TODO 369).

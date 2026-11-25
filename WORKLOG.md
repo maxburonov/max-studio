@@ -2645,3 +2645,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:18 user: "make the mockup minimal" -> mockup v4. Started.
 
 - 2026-11-25 23:2x TODO 369: mockup v4 (design/stem_splitter_v4.png): minimal - name + real waveform, four part chips, Fast / Balanced / Best, "Options >" (track names, output, instrumental live there), Split. Running: the same waveform with the scan line, one progress line per part, Cancel. Check numbers and log only in the finished state / a details line.
+
+- 2026-11-25 23:20 user: "in Logic Pro style" (+ unclear "13") -> mockup v5 (Mac sheet style). Started.
+
+- 2026-11-25 23:2x (user, second message): "logic pro 13 uslubida" -> read: Logic Pro 13 look = Apple glass design (translucent rounded sheets, capsule buttons; per production-expert.com article, text only, I cannot see the app) and its Stem Splitter (6 stems incl. guitar / piano + "Individual Kit Pieces" for the drums). Mockup v5 (design/stem_splitter_v5.png): translucent glass sheet over the project, round check marks, capsule buttons, one Quality popup, plain progress sheet; drawn by us, no other DAW name in the UI. NOT in the mockup: guitar / piano (our ONNX export has no 6-part model) and kit pieces (needs a drum-separation model we do not have; TODO 109 earlier) (TODO 369).
