@@ -2659,3 +2659,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:3x TODO 369: mockup v6 (design/stem_splitter_v6.png): only the glass sheets - no window frame, title bar, traffic lights or backdrop card; a soft glow behind shows the translucency. Setup: four parts, instrumental, Quality popup, Cancel / Split. Running: waveform with the scan line, progress bar, per-part ticks, Cancel. Waiting for the user to approve before coding.
 
 - 2026-11-25 23:24 user asked if the window dots (close / minimise) stay - no; proposed a Hide button for the running sheet.
+
+- 2026-11-25 23:25 user: make the glass a window -> mockup v7: glass window with traffic lights.
+
+- 2026-11-25 23:3x TODO 369: mockup v7 (design/stem_splitter_v7.png): the glass IS the window - own window with the macOS window dots (close / minimise / zoom, drawn by the system in the app), title "Stem Splitter", glass material on the whole window, no inner sheet. Running state is the same window; minimise / moving it lets the user keep working; Cancel stops the job, close hides the window while it runs. Waiting for approval before coding.
