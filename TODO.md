@@ -1078,3 +1078,5 @@
 - 2026-11-25 23:24 (user, screenshot of the three window dots): "oynaga shu chapdagi chiqish minus bo'ladimi?" -> answered: no, v6 has none (in-window glass sheet): closing = Cancel / Esc; found a gap: the running sheet says "You can keep working" but only has Cancel -> proposed a "Hide" button (the job goes on in the background, shown in the jobs overlay) (TODO 369).
 
 - 2026-11-25 23:25 (user): "unday emas. Oyna qil glassni" -> the glass is the window itself: a real (separate, non-modal) window with the three window dots (close / minimise / zoom) at the left, glass material all over, no inner sheet; mockup v7 (TODO 369). Close while running hides the window, the job goes on; Cancel stops it.
+
+- 2026-11-25 23:26 (user): "stem splitter tanlanganda 1-oyna. split bosilganda 2-oyna chiqadimi?" -> answered: as drawn, ONE window: Split turns it into the running view in place; a second window only if the user wants it (TODO 369).
