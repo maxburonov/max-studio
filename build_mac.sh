@@ -44,6 +44,17 @@ fi
 VER="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist" 2>/dev/null || echo 0.1)"
 PKG="build-mac/package/Max Studio $VER"; rm -rf "build-mac/package"; mkdir -p "$PKG"
 ditto "$APP" "$PKG/Max Studio.app"
+# third-party licences travel with every copy (docs/THIRD_PARTY.md has the list; TODO 345). Beside the app, not inside
+# it: a file added to the bundle after the build would break its code signature.
+LIC="$PKG/Licences"; mkdir -p "$LIC"
+cp docs/THIRD_PARTY.md "$LIC/THIRD_PARTY.md"
+for f in docs/LICENSE_basic_pitch_Apache-2.0.txt docs/NOTICE_basic_pitch.txt src/pocketfft_LICENSE.md \
+         third_party/nlohmann/LICENSE.MIT third_party/lame-4.0/COPYING \
+         tracktion_engine/modules/tracktion_engine/3rd_party/signalsmith-stretch/LICENSE.txt \
+         ara_sdk/NOTICE.txt \
+         tracktion_engine/modules/juce/modules/juce_audio_processors_headless/format_types/VST3_SDK/LICENSE.txt; do
+    if [ -f "$f" ]; then cp "$f" "$LIC/$(basename "$(dirname "$f")")_$(basename "$f")"; else echo "⚠️  licence file missing: $f"; fi
+done
 cat > "$PKG/O'rnatish (Install).txt" <<TXT
 Max Studio $VER  (Apple Silicon Mac, macOS 12 or newer)
 

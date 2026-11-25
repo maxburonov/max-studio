@@ -1,7 +1,7 @@
 #pragma once
 // Match to Reference: the result checked by measurement (user 2026-11-23: the window shows what was found, no guessing).
 // Three things a listener hears on a render, each located in time so the app can mark the places:
-//   falsh    a steady stretch (200 ms, pitch within 15 c) that sits more than 10 c off the song's semitone grid
+//   falsh    a steady stretch (200 ms, pitch within 15 c) that sits more than 15 c off the song's semitone grid
 //            (the method of tools/vocalmatch/steady.py, on the render's own pitch from our pYIN)
 //   crackle  a new impulse in the render: the LPC residual (order 2 + sr/1000, 40 ms Hann blocks) over 9 x its
 //            surroundings where the input has none within 3 ms (tools/vocalmatch/impulses.py)
@@ -25,7 +25,7 @@ namespace maxdsp::vocal
     struct MatchCheck
     {
         int steadyStretches = 0;            // 200 ms stretches measured (stepped by 100 ms)
-        int falshStretches = 0;             // of them over 10 c off the grid
+        int falshStretches = 0;             // of them over 15 c off the grid
         double falshShare = 0.0;            // falshStretches / steadyStretches
         int crackles = 0;
         int steps = 0;                      // note-to-note steps found in the render

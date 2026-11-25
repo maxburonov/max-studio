@@ -884,6 +884,11 @@
       commercial or our engine first, SoundTouch LGPL out / dynamic, all of THIRD_PARTY.md re-checked; (b) the rack's and
       mics' reference names renamed (TODO 305); (c) Max AI with each buyer's own API key only; (d) Developer ID
       signing + notarisation, installer, licence keys / activation, updates; (e) crash reports + stability pass
+      2026-11-25 audit (user 22:47 'sotuv uchun nima kerak bo'lsa shuni qil'): docs/SALE_READINESS.md (8 blockers, who does
+      what, order) + docs/THIRD_PARTY.md re-checked. Done 0.1.98: the zip now carries a Licences folder (build_mac.sh).
+      Open, mine: SoundTouch out (the 'Beats / transients' mode replaced, measured), Kim_Vocal_2 (licence not confirmed ->
+      confirm or Demucs vocals), rack names (305), Airwindows licence text. Open, the user's: JUCE + Tracktion commercial
+      licences, trademark search ('Max'), Apple Developer ID, are the 8 bundled WAVs ours?, Max AI plan mode out of the sold build.
 - [ ] 346 (user 2026-11-19 02:11): Max Studio for Windows - after the Mac version is stable; Max Engine portable from the
       start; Windows CI build (GitHub Actions); VST3 only (no AU), ASIO (its SDK licence first), WASAPI; Max AI on
       Windows (claude CLI path); a Windows PC to test on; installer + code signing
@@ -1043,3 +1048,5 @@
   -> 04:10 0.1.97: drum kits per pack built to the user's one-shots (Deep House: Deep Kick / Hat / Open Hat / Clap; Slap House: Slap Kick / Hat / Snap; Enigma: Kick / Hat / Snare / Tom; Pop: Kick / Snare / Hat / Clap; Analog Essentials keeps the generic set). Tool drumfit.py, table docs/synth/drumfit.md. 107 sounds, gate 107/107, tests ok.
 
 - 2026-11-25 04:10 (user): "Max Studio ga yana nima yetishmaydi?" -> answered in chat from the open items (TODO 299-368): nothing coded; the user picks what goes next.
+
+- 2026-11-25 22:47 (user): "Oxiriga yetmay qolgan mayda ishlar bo'lsa tugat. Keyin sotuv uchun nima kerak bo'lsa shuni qilishga o'tamiz" -> (1) finish small unfinished items (0.1.97 clang check, MatchCheck.h comment, tiny open TODO items); (2) then sale preparation: TODO 345 licences / 305 names / 303 installer (TODO 345).

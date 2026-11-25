@@ -2615,3 +2615,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-24 00:23-00:24 (user): sequence taken from the shakuhachi video into the Enigma library + rhythm learned -> presets "Temple Phrase", "Temple Pulse Kick/Tom/Hat" (Arp & Seq); flutes re-tuned to measured values (tone, vibrato ~5 Hz, scoop, end drop). Gate 78/78 ok. v0.1.90 (TODO 368).
 
 - 2026-11-25 04:10 user: "what else is Max Studio missing?" - answered in chat from the open TODO items (Max Synth window / PWM / FM / multi-burst clap, Max Voice 323e-h, Mix Rack 299 / 306, Engine 344-354, 301 CPU, sales 345 / 303 / 346, listening checks). No code change.
+
+- 2026-11-25 22:47 user: finish the small leftovers, then move on to what is needed for selling (345). Started.
+
+- 2026-11-25 22:5x 0.1.98: (1) MatchCheck.h comments said 10 c, the code uses 15 c -> comments fixed; (2) clang syntax check of 0.1.97 sources: exit 0, 0 errors (only the old juce userArea deprecation warnings); (3) sale audit: docs/SALE_READINESS.md + docs/THIRD_PARTY.md rewritten from what is in the repository (found: SoundTouch LGPL in use, Kim_Vocal_2 licence unconfirmed, Airwindows text missing, 8 bundled WAVs without a recorded source, Max AI plan mode); (4) build_mac.sh: zip gets a Licences folder (tested the copy block on Linux; ditto part is Mac only). Not done: T9 sync (Mac not linked), Mac build of 0.1.98.
