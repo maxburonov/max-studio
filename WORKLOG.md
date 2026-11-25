@@ -2678,3 +2678,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 
 - 2026-11-25 23:29 user: also send PNG samples -> glass_windows_v1 (Settings / menu / dialog over a project).
 - 2026-11-25 23:33: design/glass_windows_v1.png rendered and sent (Settings, menu, tooltip, dialog in glass over a project). Waiting for the user to approve before the code part of TODO 370.
+- 2026-11-25 23:36 user: Settings window does not have to be glass -> TODO 370 exclusion list now: plug-in windows, main working surfaces, Settings.
