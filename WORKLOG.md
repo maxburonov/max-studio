@@ -2669,3 +2669,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:27 user: variant 2 (separate progress window); asked about glass for the other similar windows - recommendation given.
 
 - 2026-11-25 23:3x TODO 369: mockup v8 (design/stem_splitter_v8.png): the user chose variant 2 - setup window (1) closes on Split, a separate smaller glass progress window (2) opens (waveform + scan line, progress, per-part ticks, Cancel). Waiting for approval before coding.
+
+- 2026-11-25 23:28 (user): "umuman hamma chiqadigan oynalar glass uslubida bo'lsa" -> TODO 370 widened to every pop-up window (dialogs, tool windows, menus); plug-in windows and the main working surfaces excluded; order: Stem Splitter pilot, mockup of Settings / a menu / a dialog, one shared material with a Settings switch (Glass / Solid).
