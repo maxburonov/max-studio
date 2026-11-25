@@ -55,6 +55,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "AudioQuantize.h"
 #include "AiLook.h"
 #include "MaxAI.h"
+#include "StemSplitUI.h"
 #include "MaxAIListen.h"
 #include "GridToAudio.h"
 #include "MaxEngineCheck.h"
@@ -155,104 +156,6 @@ namespace CrashTrail
             sigaction (s, &sa, nullptr);
     }
 }
-
-//==============================================================================
-// Stem Splitter: which stems (as in Logic: Vocals, Drums, Bass, Other; and Instrumental = the mix without the
-// vocals) and the quality. Remembered. Shows how much has to be downloaded once.
-class StemSplitDialog : public Component
-{
-public:
-    // wanted[k]: drums, bass, other, vocals (the model's order); instrumental; best quality
-    std::function<void (std::array<bool, 4>, bool, bool)> onSplit;
-
-    StemSplitDialog()
-    {
-        auto wanted = Settings::get().getValue ("stems.wanted", "1111");
-        for (int i = 0; i < 4; ++i)
-        {
-            auto* t = toggles[i];
-            addAndMakeVisible (*t);
-            t->setToggleState (wanted[uiToModel[i]] != '0', dontSendNotification);
-            t->onClick = [this] { update(); };
-        }
-        addAndMakeVisible (instrumental);
-        instrumental.setToggleState (Settings::get().getBoolValue ("stems.instrumental", false), dontSendNotification);
-        instrumental.onClick = [this] { update(); };
-        addAndMakeVisible (quality);
-        quality.addItem ("Fast - one model for all stems", 1);
-        quality.addItem (String (juce::CharPointer_UTF8 ("Best - a fine-tuned model per stem (about 4\xc3\x97 the time)")), 2);
-        quality.setSelectedId (Settings::get().getBoolValue ("stems.best", false) ? 2 : 1, dontSendNotification);
-        quality.onChange = [this] { update(); };
-        addAndMakeVisible (split); addAndMakeVisible (cancel);
-        cancel.onClick = [this] { close(); };
-        split.onClick = [this]
-        {
-            auto w = modelWanted();
-            String s; for (bool b : w) s << (b ? "1" : "0");
-            Settings::get().setValue ("stems.wanted", s);
-            Settings::get().setValue ("stems.instrumental", instrumental.getToggleState());
-            Settings::get().setValue ("stems.best", quality.getSelectedId() == 2);
-            auto cb = onSplit; auto instr = instrumental.getToggleState(); auto best = quality.getSelectedId() == 2;
-            close();
-            if (cb) cb (w, instr, best);
-        };
-        setSize (460, 300);
-        update();
-    }
-
-    std::array<bool, 4> modelWanted() const
-    {
-        std::array<bool, 4> w { false, false, false, false };
-        for (int i = 0; i < 4; ++i) w[(size_t) uiToModel[i]] = toggles[i]->getToggleState();
-        return w;
-    }
-
-    void paint (Graphics& g) override
-    {
-        g.fillAll (P().bg2);
-        g.setColour (P().text); g.setFont (FontOptions (UI::fs (14.0f), Font::bold));
-        g.drawText ("Separate the selected clip into", 24, 16, 400, 20, Justification::centredLeft);
-        g.setColour (P().text2); g.setFont (FontOptions (UI::fs (12.0f)));
-        g.drawText ("Quality", 24, 150, 100, 20, Justification::centredLeft);
-        g.drawMultiLineText (note, 24, 222, getWidth() - 48);
-    }
-
-    void resized() override
-    {
-        for (int i = 0; i < 4; ++i) toggles[i]->setBounds (24 + (i % 2) * 200, 46 + (i / 2) * 30, 190, 26);
-        instrumental.setBounds (24, 108, 400, 26);
-        quality.setBounds (24, 172, getWidth() - 48, 26);
-        cancel.setBounds (getWidth() - 224, getHeight() - 44, 96, 28);
-        split.setBounds (getWidth() - 120, getHeight() - 44, 96, 28);
-    }
-
-private:
-    // the order on screen (Vocals first, as in Logic) -> the model's order
-    static constexpr int uiToModel[4] = { 3, 0, 1, 2 };
-    ToggleButton vocals { "Vocals" }, drums { "Drums" }, bass { "Bass" }, other { "Other (the rest)" };
-    ToggleButton* toggles[4] = { &vocals, &drums, &bass, &other };
-    ToggleButton instrumental { "Instrumental (everything but the vocals)" };
-    ComboBox quality;
-    UI::FlatButton split { "Split" }, cancel { "Cancel" };
-    String note;
-
-    void update()
-    {
-        auto w = modelWanted();
-        const bool any = std::any_of (w.begin(), w.end(), [] (bool b) { return b; }) || instrumental.getToggleState();
-        split.setEnabled (any);
-        bool need[4] = { w[0], w[1], w[2], w[3] || instrumental.getToggleState() };
-        int64 mb = 0;
-        for (auto* f : NeuralModels::stemFiles (quality.getSelectedId() == 2, need))
-            if (! NeuralModels::have (*f)) mb += f->bytes;
-        note = String ("Runs on this computer (no internet needed after the download).");
-        if (mb > 0) note << "\nDownloads once from GitHub: " << String ((double) mb / 1.0e6, 0) << " MB, into "
-                         << NeuralModels::dir().getFullPathName();
-        repaint();
-    }
-
-    void close() { if (auto* dw = findParentComponentOfClass<DialogWindow>()) dw->exitModalState (0); }
-};
 
 class MainComponent : public Component,
                       public ApplicationCommandTarget,
@@ -10265,14 +10168,14 @@ public:
         if (c == nullptr) { setStatus ("Stem Splitter: select an audio clip (a song or a mix)"); return; }
         if (! NeuralModels::available()) { setStatus ("Stem Splitter is not in this build (no ONNX Runtime)"); return; }
         if (stemJobRunning) { setStatus ("Stem Splitter is already working..."); return; }
-        auto* dlg = new StemSplitDialog();
+        auto* dlg = new StemUI::SetupDialog (c->getName(), c->getPosition().getLength().inSeconds());
         const auto clipID = c->itemID;          // (2026-11-14, review C2: an id, not a Clip::Ptr held by jobs)
         Component::SafePointer<MainComponent> safe (this);
         dlg->onSplit = [safe, clipID] (std::array<bool, 4> wanted, bool instrumental, bool best)
         {
             if (safe != nullptr) safe->startStemSplit (clipID, wanted, instrumental, best);
         };
-        showInWindow ("Stem Splitter", dlg, this);
+        Glass::show ("Stem Splitter", dlg, this);
     }
 
     // downloads what is missing (once), then separates in the background and puts each stem on a new track under
@@ -10348,8 +10251,13 @@ public:
         stemJobRunning = true;
         const auto songSecs = (double) L->size() / 44100.0;
         std::array<bool, 4> needArr { need[0], need[1], need[2], need[3] };
+        // the progress window (glass): the clip's own waveform, the parts ticking off; it closes when the job ends
+        auto run = std::make_shared<StemUI::Run>();
+        const int passes = best ? (int) std::count (needArr.begin(), needArr.end(), true) : 1;
+        Component::SafePointer<Component> pwin (Glass::show ("Stem Splitter",
+            new StemUI::ProgressView (c->getName(), songSecs, StemUI::makePeaks (*L, *R, 150), wanted, needArr, passes, run), this));
         runInBackground ("Stem Splitter: " + c->getName() + String::formatted ("  (%d:%02d)", (int) songSecs / 60, (int) songSecs % 60),
-            [L, R, outs, ok, secs, why, needArr, best]
+            [L, R, outs, ok, secs, why, needArr, best, run]
             {
                 auto t0 = Time::getMillisecondCounterHiRes();
                 std::vector<float> st[8];
@@ -10357,9 +10265,11 @@ public:
                 String err;
                 bool want[4] = { needArr[0], needArr[1], needArr[2], needArr[3] };
                 const bool done = NeuralModels::separateStems (*L, *R, want, best, st,
-                    [&] (float p) { lastP = p; Jobs::updateCurrent (p); return ! Jobs::currentCancelled(); }, err,
-                    [&] (const String& s) { Jobs::updateCurrent (lastP > 0 ? lastP : -1.0f, s); });
-                if (! done) { *why = Jobs::currentCancelled() ? String ("cancelled") : "the model stopped" + (err.isNotEmpty() ? ": " + err : String()); return; }
+                    [&] (float p) { lastP = p; run->progress = p; Jobs::updateCurrent (p); return ! Jobs::currentCancelled() && ! run->cancel; }, err,
+                    [&] (const String& s) { run->setStep (s); Jobs::updateCurrent (lastP > 0 ? lastP : -1.0f, s); });
+                if (! done) { *why = (Jobs::currentCancelled() || run->cancel) ? String ("cancelled") : "the model stopped" + (err.isNotEmpty() ? ": " + err : String()); return; }
+                run->progress = 1.0f;
+                run->setStep ("Writing " + String ((int) outs->size()) + (outs->size() == 1 ? " file" : " files"));
                 Jobs::updateCurrent (1.0f, "Writing " + String ((int) outs->size()) + (outs->size() == 1 ? " file" : " files"));
                 auto write = [] (const File& f, std::vector<float>& a, std::vector<float>& b)
                 {
@@ -10407,7 +10317,7 @@ public:
                 setStatus ("Stem Splitter: " + String ((int) outs->size()) + " stems on new tracks in " + String (*secs, 1) + " s ("
                            + (best ? "Best" : "Fast") + ", " + NeuralModels::demucsDevice() + "), the original track is muted");
             },
-            [this] { stemJobRunning = false; }, true, "Reading the audio");
+            [this, pwin] { stemJobRunning = false; Glass::closeLater (pwin.getComponent()); }, true, "Reading the audio");
     }
 
     // Comping: the takes of the selected (or given) clip in lanes

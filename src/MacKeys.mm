@@ -123,6 +123,32 @@ void maxSetTitleBar (void* nativeView, unsigned int argb, bool darkAppearance)
     w.appearance = [NSAppearance appearanceNamed: darkAppearance ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
 }
 
+void maxSetGlass (void* nativeView, bool darkAppearance)
+{
+    NSView* view = (NSView*) nativeView;
+    NSWindow* w = view != nil ? [view window] : nil;
+    if (w == nil) return;
+    w.opaque = NO;
+    w.backgroundColor = [NSColor clearColor];
+    w.titlebarAppearsTransparent = YES;
+    if (@available (macOS 11.0, *)) w.titlebarSeparatorStyle = NSTitlebarSeparatorStyleNone;
+    w.appearance = [NSAppearance appearanceNamed: darkAppearance ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
+    // the window's frame view holds the content view (JUCE's); the blur goes into the same frame view, BELOW the content view,
+    // so JUCE's drawing stays on top of it (a subview of JUCE's own view would cover our drawing)
+    NSView* content = w.contentView;
+    NSView* frame = content != nil ? content.superview : nil;
+    if (frame == nil) return;
+    for (NSView* v in frame.subviews)
+        if ([v.identifier isEqualToString: @"MaxGlassBackdrop"]) return;        // already done
+    NSVisualEffectView* fx = [[NSVisualEffectView alloc] initWithFrame: frame.bounds];
+    fx.identifier = @"MaxGlassBackdrop";
+    fx.material = NSVisualEffectMaterialHUDWindow;
+    fx.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    fx.state = NSVisualEffectStateActive;
+    fx.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [frame addSubview: fx positioned: NSWindowBelow relativeTo: content];
+}
+
 // CGWindowListCreateImage is looked up at run time: newer SDKs mark it obsolete (ScreenCaptureKit replaces it), but it
 // still pictures the app's own windows; if it is gone, the view draws itself into a bitmap instead (blank for Metal views)
 bool maxSnapshotWindowRect (void* nativeView, int x, int y, int w, int h, const char* pngPath)

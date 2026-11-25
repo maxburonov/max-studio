@@ -11,6 +11,10 @@ struct MacKeyEvent { int keyCode = 0; bool alt = false, cmd = false, shift = fal
 void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)> handler);
 // the window's title bar in a colour of ours (the top bar's), dark or light title text (as Logic's grey window)
 void maxSetTitleBar (void* nativeView, unsigned int argb, bool darkAppearance);
+// (2026-11-25, TODO 370) glass: the window becomes see-through and a blurred copy of what is behind it (the system's own
+// vibrancy) is put under our drawing; the title bar is transparent, the three window dots stay the system's. Our content must
+// not paint an opaque background (Glass::Window paints only a tint). Safe to call twice on one window.
+void maxSetGlass (void* nativeView, bool darkAppearance);
 // the key / mouse state straight from the window server: works even while a plugin holds the mouse in its own
 // tracking loop (e.g. holding a band's "listen" button in an EQ), when no key event reaches the app
 bool maxIsKeyDown (int keyCode);
@@ -35,6 +39,7 @@ inline bool maxSendKeyToPluginViewUnderMouse (void*) { return false; }
 inline void maxStartSpaceWatcher (std::function<void (double)>, std::function<void (const char*)>) {}
 inline void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)>) {}
 inline void maxSetTitleBar (void*, unsigned int, bool) {}
+inline void maxSetGlass (void*, bool) {}
 inline bool maxIsKeyDown (int) { return false; }
 inline bool maxIsMouseDown() { return false; }
 inline double maxUptime() { return std::chrono::duration<double> (std::chrono::steady_clock::now().time_since_epoch()).count(); }
