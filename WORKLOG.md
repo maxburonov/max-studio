@@ -2686,3 +2686,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:48 user: continue -> glass for menus / tooltips / dialogs.
 - 2026-11-25 (night) 0.1.103: glass under menus, tooltips, alerts (TODO 370 step 3). Untested on a Mac.
 - 2026-11-25 (night) 0.1.104: Glass::Dialog + four simple dialogs in glass (TODO 370 step 4). Untested on a Mac.
+- 2026-11-26 04:21 user: copy the files to T9.
+- 2026-11-26 T9 sync of 0.1.104 done (60 files, base 0a45b2f, no user edits found, nothing deleted).
