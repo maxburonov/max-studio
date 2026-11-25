@@ -1064,3 +1064,5 @@
 - 2026-11-25 23:11 (user): "model nimaga yuklanadi? O'zimiz qayta yozsak?" -> answered: the model = learned weights (~170 MB), not code; own model = own training (data + GPU, not possible here); options: bundle / self-host Demucs weights, or later fine-tune on own multitracks (TODO 369).
 
 - 2026-11-25 23:13 (user): "o'zing bilasan" (after the question about our own model) -> decided: path 1 - Demucs weights kept, bundled / self-hosted later, clean new code; own training later only if the user has multitracks (TODO 369). Next: mockup v3, licence check of the weights + ONNX export, Kim_Vocal_2 out.
+
+- 2026-11-25 23:18 (user): "maket minimal bo'lsin" -> Stem Splitter mockup v4: minimal - source + waveform, four parts, quality, one Split button; the rest (track names, output, instrumental, check, log) behind a small Options line / only in the finished state (TODO 369).
