@@ -2690,3 +2690,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-26 T9 sync of 0.1.104 done (60 files, base 0a45b2f, no user edits found, nothing deleted).
 - 2026-11-26 04:44 user: screenshot of Stem Splitter window (0.1.104 on the Mac): subtitle cut off, dim text weak. Fixing in 0.1.105.
 - 2026-11-26 04:50 0.1.105: Stem Splitter windows readability fixes from the user screenshots.
+- 2026-11-26 04:48 user asked: does Stem Splitter run on CPU -> yes (answered).
