@@ -2653,3 +2653,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:22 user asked if the title bar and the other windows in the mockup are removed - they are only the mockup backdrop; the app shows an in-window sheet.
 
 - 2026-11-25 23:22 user asked if the glass itself stays - yes; blur is approximated in JUCE (snapshot + blur + tint, or native vibrancy view).
+
+- 2026-11-25 23:23 user: keep only the glass -> mockup v6 without the window chrome.
+
+- 2026-11-25 23:3x TODO 369: mockup v6 (design/stem_splitter_v6.png): only the glass sheets - no window frame, title bar, traffic lights or backdrop card; a soft glow behind shows the translucency. Setup: four parts, instrumental, Quality popup, Cancel / Split. Running: waveform with the scan line, progress bar, per-part ticks, Cancel. Waiting for the user to approve before coding.

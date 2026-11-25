@@ -1072,3 +1072,5 @@
 - 2026-11-25 23:22 (user, screenshot of the mockup title bar "Max Studio - Seninle"): "bu va qolgan oynalari olib tashlanadimi?" -> answered: the frame and traffic lights are only the mockup backdrop (the main window behind the sheet), not a new window; in the app the sheet is an overlay inside the main window, the old separate dialog window goes away; running state = the same sheet changing (TODO 369).
 
 - 2026-11-25 23:22 (user): "glass ni o'zi qoladimi?" -> answered: yes, the glass sheet is the real window; JUCE has no built-in backdrop blur, so it is made from a blurred snapshot of the main window under a tint (or a native macOS blur view via the .mm side); refreshed slowly, tested only after coding (TODO 369).
+
+- 2026-11-25 23:23 (user): "glassni o'zi qolsin demoqchiman" -> mockup v6: only the glass sheets, no window frame / title bar / traffic lights around them (TODO 369).
