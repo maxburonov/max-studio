@@ -1068,3 +1068,5 @@
 - 2026-11-25 23:18 (user): "maket minimal bo'lsin" -> Stem Splitter mockup v4: minimal - source + waveform, four parts, quality, one Split button; the rest (track names, output, instrumental, check, log) behind a small Options line / only in the finished state (TODO 369).
 
 - 2026-11-25 23:20 (user): "logic pro uslubida" (then a stray "13", unclear - asked) -> Stem Splitter mockup v5: a small native-Mac sheet in the Logic way (checkbox list of parts, one quality popup, Cancel / Split, a plain progress sheet) drawn by us in our palette; no other DAW name in the UI (TODO 369).
+
+- 2026-11-25 23:22 (user, screenshot of the mockup title bar "Max Studio - Seninle"): "bu va qolgan oynalari olib tashlanadimi?" -> answered: the frame and traffic lights are only the mockup backdrop (the main window behind the sheet), not a new window; in the app the sheet is an overlay inside the main window, the old separate dialog window goes away; running state = the same sheet changing (TODO 369).
