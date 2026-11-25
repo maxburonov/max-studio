@@ -2631,3 +2631,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:2x TODO 369: mockup v2 (design/stem_splitter_v2.png + .html): flat, dense, technical - source format line, parts table with editable track names, quality Fast / Balanced / Best with model / device / estimated time + memory (blank until measured), output options, running state with per-part status, sum check, log. Waiting for approval before coding.
 
 - 2026-11-25 23:09 user asked if the strip under Source is the waveform - yes (placeholder line in the mockup, real waveform in the app).
+
+- 2026-11-25 23:10 user asked if the title-bar texts (runs on this computer / Balanced / htdemucs) are needed - not needed; v3 drops them and shows no third-party model name.
