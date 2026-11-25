@@ -1,0 +1,142 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Stem Splitter - new window (mockup v1)</title>
+<style>
+:root{
+  --bg:#16161a; --panel:#1d1d23; --panel2:#121216; --line:#33333d; --text:#eceaf5; --dim:#8d8b9c; --dim2:#6a6878;
+  --violet:#7c4dff; --blue:#2f8cff; --cyan:#22d3ee; --pink:#ff3d9a; --green:#1fd16a;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#0d0d10;font-family:Inter,-apple-system,"Helvetica Neue",Arial,sans-serif;color:var(--text);width:1560px;height:920px;overflow:hidden}
+.cap{position:absolute;top:14px;font-size:12px;letter-spacing:1.4px;text-transform:uppercase;color:var(--dim)}
+.win{position:absolute;top:44px;width:740px;height:850px;background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:0 30px 80px rgba(0,0,0,.55);padding:22px 24px;display:flex;flex-direction:column;gap:16px}
+#a{left:30px} #b{left:790px}
+h1{margin:0;font-size:20px;font-weight:650}
+.sub{font-size:13px;color:var(--dim);margin-top:4px}
+.lab{font-size:11px;letter-spacing:1.4px;color:var(--dim);text-transform:uppercase;margin-bottom:8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.src{padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.src .top{display:flex;justify-content:space-between;font-size:13px}
+.src .top b{font-weight:650}
+.wave{height:54px;border-radius:8px;background:#101014;position:relative;overflow:hidden}
+.wave svg{position:absolute;inset:0}
+.stems{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stem{padding:12px 14px;display:flex;align-items:center;gap:12px;position:relative}
+.stem .sw{width:10px;align-self:stretch;border-radius:5px}
+.stem .nm{font-size:15px;font-weight:650}
+.stem .ds{font-size:12px;color:var(--dim);margin-top:2px}
+.stem .tg{margin-left:auto}
+.tgl{width:40px;height:22px;border-radius:11px;background:#2a2a33;position:relative;border:1px solid var(--line)}
+.tgl::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#8d8b9c}
+.tgl.on{background:var(--violet);border-color:var(--violet)}
+.tgl.on::after{left:20px;background:#fff}
+.stem.off{opacity:.5}
+.tag{display:inline-block;font-size:10.5px;letter-spacing:.8px;text-transform:uppercase;border:1px solid var(--line);border-radius:6px;padding:2px 6px;color:var(--dim);margin-left:8px;font-weight:600}
+.seg{display:flex;background:#121216;border:1px solid var(--line);border-radius:11px;padding:3px;gap:3px}
+.seg div{flex:1;padding:9px 10px;border-radius:8px;text-align:center;font-size:13px;color:#cfcde0}
+.seg div small{display:block;font-size:11px;color:var(--dim);margin-top:2px}
+.seg .on{background:var(--violet);color:#fff}.seg .on small{color:#d9ccff}
+.opts{padding:6px 14px}
+.opt{display:flex;align-items:center;gap:12px;height:40px;font-size:14px;border-bottom:1px solid #26262e}
+.opt:last-child{border-bottom:0}
+.opt .tgl{margin-left:auto}
+.opt small{color:var(--dim);font-size:12px;margin-left:8px}
+.note{font-size:12.5px;color:var(--dim);line-height:1.5}
+.btns{margin-top:auto;display:flex;gap:10px;justify-content:flex-end;align-items:center}
+.btn{padding:10px 22px;border-radius:10px;font-size:14px;font-weight:600;background:#26262e;color:#cfcde0}
+.btn.pri{background:var(--violet);color:#fff}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;font-size:12px;font-weight:600;background:#0f2e1c;border:1px solid var(--green);color:#46e58a}
+.chip.v{background:#2a1c5c;border-color:var(--violet);color:#b9a4ff}
+/* working state */
+.prog{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.pr{display:flex;align-items:center;gap:12px;font-size:14px}
+.pr .nm{width:84px;font-weight:650}
+.bar{flex:1;height:10px;border-radius:5px;background:#101014;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:5px}
+.pr .st{width:96px;text-align:right;font-size:12px;color:var(--dim)}
+.scan{position:absolute;top:0;bottom:0;width:90px;left:48%;background:linear-gradient(90deg,rgba(34,211,238,0),rgba(34,211,238,.30));border-right:2px solid var(--cyan)}
+.res{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.res .card{padding:10px 12px;font-size:13px}
+.res b{display:block;font-size:12px;letter-spacing:1px;color:var(--dim);text-transform:uppercase;font-weight:600;margin-bottom:4px}
+</style></head><body>
+<div class="cap" style="left:30px">1 - before: choose what to separate</div>
+<div class="cap" style="left:790px">2 - while it works</div>
+
+<!-- A -->
+<div class="win" id="a">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start">
+    <div><h1>Stem Splitter</h1><div class="sub">Separates one clip into its parts, on this computer.</div></div>
+    <span class="chip">Neural Engine</span>
+  </div>
+
+  <div>
+    <div class="lab">Source</div>
+    <div class="card src">
+      <div class="top"><b>Seninle (3:32)</b><span style="color:var(--dim)">stereo · 44.1 kHz · 3:32</span></div>
+      <div class="wave"><svg viewBox="0 0 700 54" preserveAspectRatio="none"><path d="M0 27 L20 22 30 33 40 18 52 36 66 14 80 40 96 12 112 38 130 20 150 34 170 10 190 42 210 16 232 36 250 12 270 40 292 20 312 33 332 9 352 44 372 18 392 36 410 11 430 41 452 17 472 34 492 12 512 40 532 20 552 35 572 10 592 42 612 18 632 37 652 14 672 38 700 27" fill="none" stroke="#9a8cff" stroke-width="2"/></svg></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="lab">Parts</div>
+    <div class="stems">
+      <div class="card stem"><div class="sw" style="background:var(--pink)"></div><div><div class="nm">Vocals</div><div class="ds">Lead and backing voices</div></div><div class="tg"><div class="tgl on"></div></div></div>
+      <div class="card stem"><div class="sw" style="background:var(--blue)"></div><div><div class="nm">Drums</div><div class="ds">Kick, snare, hats, cymbals</div></div><div class="tg"><div class="tgl on"></div></div></div>
+      <div class="card stem"><div class="sw" style="background:var(--violet)"></div><div><div class="nm">Bass</div><div class="ds">Bass guitar, 808, synth bass</div></div><div class="tg"><div class="tgl on"></div></div></div>
+      <div class="card stem"><div class="sw" style="background:var(--green)"></div><div><div class="nm">Other</div><div class="ds">Everything that is left</div></div><div class="tg"><div class="tgl on"></div></div></div>
+      <div class="card stem off"><div class="sw" style="background:var(--cyan)"></div><div><div class="nm">Guitar<span class="tag">experimental</span></div><div class="ds">Needs the 6-part model</div></div><div class="tg"><div class="tgl"></div></div></div>
+      <div class="card stem off"><div class="sw" style="background:#ff4d6d"></div><div><div class="nm">Piano<span class="tag">experimental</span></div><div class="ds">Needs the 6-part model</div></div><div class="tg"><div class="tgl"></div></div></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="lab">Quality</div>
+    <div class="seg">
+      <div>Fast<small>one model</small></div>
+      <div class="on">Balanced<small>overlap + 2 passes</small></div>
+      <div>Best<small>a model per part</small></div>
+    </div>
+    <div class="note" style="margin-top:8px">Time and memory for this clip are shown here once measured on this Mac. Parts add up to the original: nothing is lost between them.</div>
+  </div>
+
+  <div class="card opts">
+    <div class="opt">Put the parts on new tracks, in a folder<small>under the source track</small><div class="tgl on"></div></div>
+    <div class="opt">Colour and name the tracks by part<div class="tgl on"></div></div>
+    <div class="opt">Mute the original<div class="tgl on"></div></div>
+    <div class="opt">Also an instrumental<small>everything but the vocals</small><div class="tgl"></div></div>
+  </div>
+
+  <div class="note">First use downloads the model once (open licence, MIT) and then works offline.</div>
+  <div class="btns"><div class="btn">Cancel</div><div class="btn pri">Split</div></div>
+</div>
+
+<!-- B -->
+<div class="win" id="b">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start">
+    <div><h1>Separating ...</h1><div class="sub">Seninle (3:32) · you can keep working; it goes on in the background</div></div>
+    <span class="chip v">Balanced</span>
+  </div>
+
+  <div class="card src">
+    <div class="wave"><svg viewBox="0 0 700 54" preserveAspectRatio="none"><path d="M0 27 L20 22 30 33 40 18 52 36 66 14 80 40 96 12 112 38 130 20 150 34 170 10 190 42 210 16 232 36 250 12 270 40 292 20 312 33 332 9 352 44 372 18 392 36 410 11 430 41 452 17 472 34 492 12 512 40 532 20 552 35 572 10 592 42 612 18 632 37 652 14 672 38 700 27" fill="none" stroke="#6a62a8" stroke-width="2"/></svg>
+      <div class="scan" style="left:300px;width:40px"></div></div>
+  </div>
+
+  <div>
+    <div class="lab">Parts</div>
+    <div class="card prog">
+      <div class="pr"><div class="nm" style="color:#ff7fbf">Vocals</div><div class="bar"><i style="width:100%;background:var(--pink)"></i></div><div class="st" style="color:#46e58a">done</div></div>
+      <div class="pr"><div class="nm" style="color:#6fb0ff">Drums</div><div class="bar"><i style="width:100%;background:var(--blue)"></i></div><div class="st" style="color:#46e58a">done</div></div>
+      <div class="pr"><div class="nm" style="color:#b9a4ff">Bass</div><div class="bar"><i style="width:62%;background:var(--violet)"></i></div><div class="st">62 %</div></div>
+      <div class="pr"><div class="nm" style="color:#5fe39a">Other</div><div class="bar"><i style="width:0%;background:var(--green)"></i></div><div class="st">waiting</div></div>
+    </div>
+  </div>
+
+  <div class="res">
+    <div class="card"><b>Check</b>Parts added up vs the original: shown here when it is done</div>
+    <div class="card"><b>Where they go</b>Folder "Seninle - parts": 4 tracks, coloured by part</div>
+  </div>
+
+  <div class="note">Each part is placed on its track the moment it is ready, so a finished part can be played while the next one is still being made. Cancel keeps what is already done.</div>
+  <div class="btns"><div class="btn">Cancel</div><div class="btn" style="opacity:.5">Close</div></div>
+</div>
+</body></html>
