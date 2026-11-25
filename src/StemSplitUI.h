@@ -79,8 +79,8 @@ namespace StemUI
 
         void paint (Graphics& g) override
         {
-            g.setColour (Glass::inkDim()); g.setFont (FontOptions (UI::fs (12.0f)));
-            g.drawText (clip + " (" + lengthText (length) + ") will be separated into the parts below.", 26, 6, getWidth() - 52, 20, Justification::centredLeft);
+            g.setColour (Glass::ink()); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
+            g.drawText (clip + " (" + lengthText (length) + ")", 26, 6, getWidth() - 52, 20, Justification::centredLeft, true);       // cut with ... when long
             g.setColour (Colours::white.withAlpha (0.14f));
             g.fillRect (26, 214, getWidth() - 52, 1);
             g.setColour (Glass::inkDim()); g.setFont (FontOptions (UI::fs (13.0f)));
@@ -130,6 +130,7 @@ namespace StemUI
     {
         std::atomic<float> progress { 0.0f };
         std::atomic<bool> cancel { false };
+        const double startMs = Time::getMillisecondCounterHiRes();
         CriticalSection lock;
         String step;
         void setStep (const String& s) { const ScopedLock sl (lock); step = s; }
@@ -171,8 +172,8 @@ namespace StemUI
 
         void paint (Graphics& g) override
         {
-            g.setColour (Glass::inkDim()); g.setFont (FontOptions (UI::fs (12.0f)));
-            g.drawText ("Separating " + clip + " (" + lengthText (length) + ") - you can keep working", 26, 6, getWidth() - 52, 20, Justification::centredLeft);
+            g.setColour (Glass::ink()); g.setFont (FontOptions (UI::fs (13.0f), Font::bold));
+            g.drawText ("Separating " + clip + " (" + lengthText (length) + ")", 26, 6, getWidth() - 52, 20, Justification::centredLeft, true);
 
             // the waveform with the scan line
             auto wave = Rectangle<float> (26.0f, 34.0f, (float) getWidth() - 52.0f, 44.0f);
@@ -223,7 +224,15 @@ namespace StemUI
             }
 
             g.setColour (Glass::inkDim()); g.setFont (FontOptions (UI::fs (11.5f)));
-            g.drawText (run->getStep(), 26, 140, getWidth() - 52 - 120, 18, Justification::centredLeft);
+            g.drawText (run->getStep(), 26, 140, getWidth() - 52 - 120, 18, Justification::centredLeft, true);
+            // the time left, from how fast this very run has gone (shown once it is past 5 %)
+            if (p > 0.05f && p < 0.995f)
+            {
+                const double elapsed = (Time::getMillisecondCounterHiRes() - run->startMs) / 1000.0;
+                const int left = (int) std::lround (elapsed * (1.0 - (double) p) / (double) p);
+                g.drawText (String::formatted ("about %d:%02d left", left / 60, left % 60), getWidth() - 26 - 120, 140, 120, 18, Justification::centredRight);
+            }
+            g.drawText ("You can keep working.", 26, getHeight() - 42, 200, 18, Justification::centredLeft);
         }
 
         void resized() override { cancel.setBounds (getWidth() - 26 - 96, getHeight() - 48, 96, 30); }
