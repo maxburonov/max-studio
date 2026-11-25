@@ -1060,3 +1060,5 @@
 - 2026-11-25 23:09 (user): "source ni tagidagi waveformmi?" (asked about the strip under Source in the Stem Splitter mockup) -> answered: yes, the clip's waveform; the mockup draws a placeholder zig-zag, the app draws the real one (TODO 369).
 
 - 2026-11-25 23:10 (user): "run on this computer, balanced htdemucs textlari kerakmi?" (title-bar texts of the Stem Splitter mockup v2) -> no: removed in v3; also the "htdemucs" model name goes out of the UI (user 2026-11-09 10:56: third-party names need not be seen) (TODO 369).
+
+- 2026-11-25 23:11 (user): "model nimaga yuklanadi? O'zimiz qayta yozsak?" -> answered: the model = learned weights (~170 MB), not code; own model = own training (data + GPU, not possible here); options: bundle / self-host Demucs weights, or later fine-tune on own multitracks (TODO 369).

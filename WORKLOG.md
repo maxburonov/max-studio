@@ -2633,3 +2633,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:09 user asked if the strip under Source is the waveform - yes (placeholder line in the mockup, real waveform in the app).
 
 - 2026-11-25 23:10 user asked if the title-bar texts (runs on this computer / Balanced / htdemucs) are needed - not needed; v3 drops them and shows no third-party model name.
+
+- 2026-11-25 23:11 user asked why a model is downloaded and whether we can write our own - explained weights vs code, training needs data + GPU; options offered.
