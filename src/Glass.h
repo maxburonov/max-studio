@@ -9,14 +9,7 @@
 // Not glass (decided): plug-in windows, the main working surfaces, the Settings window.
 namespace Glass
 {
-    inline bool enabled()
-    {
-       #if JUCE_MAC
-        return Settings::get().getBoolValue ("ui.glass", true);
-       #else
-        return false;
-       #endif
-    }
+    // enabled() / attachPane(): Common.h (the look and feel needs them too)
 
     inline Colour violet()  { return Colour (0xff7c4dff); }
     inline Colour ink()     { return Colour (0xfff0f0f5); }       // text on glass (the glass is always dark)

@@ -15,6 +15,9 @@ void maxSetTitleBar (void* nativeView, unsigned int argb, bool darkAppearance);
 // vibrancy) is put under our drawing; the title bar is transparent, the three window dots stay the system's. Our content must
 // not paint an opaque background (Glass::Window paints only a tint). Safe to call twice on one window.
 void maxSetGlass (void* nativeView, bool darkAppearance);
+// the same blur for a borderless pop-up window (a menu, a tooltip, an alert): only a rounded rectangle, `inset` points in from
+// every edge (the window keeps its own transparent margin and drawn shadow), `radius` points round. Safe to call twice.
+void maxSetGlassPane (void* nativeView, float inset, float radius);
 // the key / mouse state straight from the window server: works even while a plugin holds the mouse in its own
 // tracking loop (e.g. holding a band's "listen" button in an EQ), when no key event reaches the app
 bool maxIsKeyDown (int keyCode);
@@ -40,6 +43,7 @@ inline void maxStartSpaceWatcher (std::function<void (double)>, std::function<vo
 inline void maxInstallKeyMonitor (std::function<bool (const MacKeyEvent&)>) {}
 inline void maxSetTitleBar (void*, unsigned int, bool) {}
 inline void maxSetGlass (void*, bool) {}
+inline void maxSetGlassPane (void*, float, float) {}
 inline bool maxIsKeyDown (int) { return false; }
 inline bool maxIsMouseDown() { return false; }
 inline double maxUptime() { return std::chrono::duration<double> (std::chrono::steady_clock::now().time_since_epoch()).count(); }

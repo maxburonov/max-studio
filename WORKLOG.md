@@ -2683,3 +2683,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:58 0.1.101: glass infrastructure + Stem Splitter two windows coded (see TODO 369/370). Untested on a Mac: the blur, the dots over the glass, the tint strength. If the blur does not show, the first thing to check is maxSetGlass in MacKeys.mm.
 - 2026-11-25 23:44 user: start -> TODO 369 pipeline step (Demucs: overlap / sum check / Balanced).
 - 2026-11-25 (late) 0.1.102: Stem Splitter pipeline step (3 qualities, overlap, sum check). Untested (no model files here).
+- 2026-11-25 23:48 user: continue -> glass for menus / tooltips / dialogs.
+- 2026-11-25 (night) 0.1.103: glass under menus, tooltips, alerts (TODO 370 step 3). Untested on a Mac.

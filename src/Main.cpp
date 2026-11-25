@@ -14441,6 +14441,7 @@ public:
         ThemeManager::get().setMode ((ThemeManager::Mode) Settings::get().getIntValue ("theme2", (int) ThemeManager::Mode::logic));   // default: Studio Grey
         if (auto th = SystemStats::getEnvironmentVariable ("MAXSTUDIO_THEME", {}); th.isNotEmpty())
             ThemeManager::get().setMode (th == "logic" ? ThemeManager::Mode::logic : th == "aurora" ? ThemeManager::Mode::aurora : ThemeManager::Mode::dark);
+        Glass::set (Settings::get().getBoolValue ("ui.glass", true));
         UI::textScale = (float) jlimit (0.85, 1.4, Prefs::number ("ui.textSize") / 100.0);
         if (Prefs::number ("ui.textSize") <= 0) UI::textScale = 1.07f;
         laf = std::make_unique<MaxLookAndFeel>();

@@ -149,6 +149,31 @@ void maxSetGlass (void* nativeView, bool darkAppearance)
     [frame addSubview: fx positioned: NSWindowBelow relativeTo: content];
 }
 
+void maxSetGlassPane (void* nativeView, float inset, float radius)
+{
+    NSView* view = (NSView*) nativeView;
+    NSWindow* w = view != nil ? [view window] : nil;
+    if (w == nil) return;
+    w.opaque = NO;
+    w.backgroundColor = [NSColor clearColor];
+    w.appearance = [NSAppearance appearanceNamed: NSAppearanceNameDarkAqua];
+    NSView* content = w.contentView;
+    NSView* frame = content != nil ? content.superview : nil;
+    if (frame == nil) return;
+    for (NSView* v in frame.subviews)
+        if ([v.identifier isEqualToString: @"MaxGlassPane"]) return;
+    NSVisualEffectView* fx = [[NSVisualEffectView alloc] initWithFrame: NSInsetRect (frame.bounds, inset, inset)];
+    fx.identifier = @"MaxGlassPane";
+    fx.material = NSVisualEffectMaterialHUDWindow;
+    fx.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    fx.state = NSVisualEffectStateActive;
+    fx.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    fx.wantsLayer = YES;
+    fx.layer.cornerRadius = radius;
+    fx.layer.masksToBounds = YES;
+    [frame addSubview: fx positioned: NSWindowBelow relativeTo: content];
+}
+
 // CGWindowListCreateImage is looked up at run time: newer SDKs mark it obsolete (ScreenCaptureKit replaces it), but it
 // still pictures the app's own windows; if it is gone, the view draws itself into a bitmap instead (blank for Metal views)
 bool maxSnapshotWindowRect (void* nativeView, int x, int y, int w, int h, const char* pngPath)

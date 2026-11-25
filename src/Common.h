@@ -6,10 +6,39 @@
 #endif
 #include <JuceHeader.h>
 #include "MaxStudioData.h"
+#include "MacKeys.h"
 
 namespace te = tracktion;
 using namespace juce;
 using namespace std::literals;
+
+// (TODO 370) glass pop-ups: `on` mirrors the setting "ui.glass" (Mac only; set at start and when the setting changes), so the
+// look and feel can ask without reading settings. attachPane puts the system's blur under a see-through pop-up window.
+namespace Glass
+{
+    inline std::atomic<bool> on { false };
+    inline bool enabled() { return on.load(); }
+    inline void set (bool v)               // the setting changed (stays off where there is no blur: not a Mac)
+    {
+       #if JUCE_MAC
+        on = v;
+       #else
+        juce::ignoreUnused (v);
+       #endif
+    }
+    inline void attachPane (juce::Component& w, float inset, float radius)
+    {
+        if (! enabled()) return;
+        if (auto* p = w.getPeer())
+        {
+            const auto id = (juce::int64) (std::intptr_t) p;
+            if ((juce::int64) w.getProperties().getWithDefault ("glassPeer", 0) == id) return;     // this window already has it
+            w.getProperties().set ("glassPeer", id);
+            const float k = (float) juce::Desktop::getInstance().getGlobalScaleFactor();
+            maxSetGlassPane (p->getNativeHandle(), inset * k, radius * k);
+        }
+    }
+}
 
 // Text size on screen: on a 1x display (no Retina) text under 11 px runs together and looks cheap, so it is made a
 // little bigger there (7.5 -> 9.6, 9 -> 10.2, 10 -> 10.6); on a Retina display every size stays as designed.
@@ -682,7 +711,10 @@ public:
         auto b = alert.getLocalBounds().toFloat();
         const bool grey = ThemeManager::get().isLogicTheme();
         const bool round = ! alert.isOpaque();
-        const auto card = grey ? Colour (0xff3a3b3f) : Colour (0xff1e1f24), foot = grey ? Colour (0xff323336) : Colour (0xff17181c);
+        const bool glass = round && Glass::enabled();                         // (TODO 370) the system's blur under the card
+        if (glass) Glass::attachPane (alert, 0.0f, 12.0f);
+        const auto card = (grey ? Colour (0xff3a3b3f) : Colour (0xff1e1f24)).withAlpha (glass ? 0.42f : 1.0f),
+                   foot = (grey ? Colour (0xff323336) : Colour (0xff17181c)).withAlpha (glass ? 0.40f : 1.0f);
         // the footer band: from a little above the buttons to the bottom
         float footTop = b.getBottom();
         for (auto* c : alert.getChildren())
@@ -752,18 +784,29 @@ public:
         }
         g.fillAll (Colours::transparentBlack);
         auto r = full.reduced (menuMargin);
-        for (int i = (int) menuMargin; i >= 1; --i)
+        const bool glass = Glass::enabled();                                  // the blur is under the pane: no shadow inside it
         {
-            g.setColour (Colours::black.withAlpha (0.05f * (float) (menuMargin + 1 - i) / menuMargin));
-            g.fillRoundedRectangle (r.expanded ((float) i).translated (0.0f, 1.5f), 12.0f + (float) i);
+            Graphics::ScopedSaveState ss (g);
+            if (glass)
+            {
+                Path outside; outside.setUsingNonZeroWinding (false); outside.addRectangle (full); outside.addRoundedRectangle (r, 12.0f);
+                g.reduceClipRegion (outside);
+            }
+            for (int i = (int) menuMargin; i >= 1; --i)
+            {
+                g.setColour (Colours::black.withAlpha (0.05f * (float) (menuMargin + 1 - i) / menuMargin));
+                g.fillRoundedRectangle (r.expanded ((float) i).translated (0.0f, 1.5f), 12.0f + (float) i);
+            }
         }
         const bool grey = ThemeManager::get().isLogicTheme();
-        g.setColour ((grey ? Colour (0xff35363a) : Colour (0xff1c1d22)).withAlpha (0.98f));
+        g.setColour ((grey ? Colour (0xff35363a) : Colour (0xff1c1d22)).withAlpha (glass ? 0.42f : 0.98f));
         g.fillRoundedRectangle (r, 12.0f);
         g.setGradientFill (ColourGradient (Colours::white.withAlpha (0.05f), 0, r.getY(), Colours::white.withAlpha (0.0f), 0, r.getY() + (float) jmin (h, 120), false));
         g.fillRoundedRectangle (r, 12.0f);
         g.setColour (Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (r.reduced (0.5f), 12.0f, 1.0f);
     }
+    // (TODO 370) the system's blur under the pane (the window is already see-through; the window exists when this is called)
+    void preparePopupMenuWindow (Component& w) override { Glass::attachPane (w, menuMargin, 12.0f); }
     int getPopupMenuBorderSize() override { return Desktop::canUseSemiTransparentWindows() ? 7 + (int) menuMargin : 7; }
 
     // the menu bar inside the window (Windows / Linux; the Mac uses its own menu bar): the open / hovered title
@@ -915,8 +958,9 @@ public:
         const float m = see ? (float) tipMargin : 0.0f;
         auto r = Rectangle<float> (0, 0, (float) w, (float) h).reduced (m);
         const bool dark = P().bg0.getPerceivedBrightness() < 0.5f;
-        const auto card = dark ? Colour (0xff24262c) : Colour (0xfffbfbfc);
-        const auto ink = dark ? Colour (0xfff2f3f5) : Colour (0xff1d1e22);
+        const bool glass = see && Glass::enabled();                         // blurred backdrop: a dark tint, light text
+        const auto card = glass ? Colour (0xff24262c).withAlpha (0.45f) : dark ? Colour (0xff24262c) : Colour (0xfffbfbfc);
+        const auto ink = (dark || glass) ? Colour (0xfff2f3f5) : Colour (0xff1d1e22);
         const auto quiet = ink.withAlpha (0.62f);
         if (see)
         {
@@ -925,7 +969,7 @@ public:
             { g.setColour (Colours::black.withAlpha (dark ? 0.10f : 0.05f)); g.fillRoundedRectangle (r.expanded ((float) (3 - i)).translated (0, 1.5f), 9.0f + (float) (3 - i)); }
            #endif
             g.setColour (card); g.fillRoundedRectangle (r, 8.0f);
-            g.setColour (dark ? Colours::white.withAlpha (0.10f) : Colours::black.withAlpha (0.10f)); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+            g.setColour ((dark || glass) ? Colours::white.withAlpha (0.10f) : Colours::black.withAlpha (0.10f)); g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
         }
         else
         {
@@ -1602,7 +1646,18 @@ struct MaxTooltipWindow : public juce::TooltipWindow
     MaxTooltipWindow (int delayMs) : juce::TooltipWindow (nullptr, delayMs)
     {
         if (juce::Desktop::canUseSemiTransparentWindows()) setOpaque (false);
+        // (TODO 370) every tip gets a new native window; the blur goes under it as soon as it exists
+        poll.owner = this;
+       #if JUCE_MAC
+        poll.startTimerHz (20);
+       #endif
     }
+private:
+    struct Poll : juce::Timer
+    {
+        MaxTooltipWindow* owner = nullptr;
+        void timerCallback() override { if (owner != nullptr && owner->isVisible()) Glass::attachPane (*owner, (float) MaxLookAndFeel::tipMargin, 8.0f); }
+    } poll;
 };
 
 // the external audio editors chosen in the settings (1 = primary, 2 = second): their names for buttons and menus
