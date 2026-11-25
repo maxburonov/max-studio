@@ -467,7 +467,7 @@ namespace Prefs
         add (toggle ("prScaleLock", "Editing", "Piano roll", "Scale lock", "New and moved notes always land on the project key's scale", false));
         add (toggle ("browserAuto", "Files & Render", "Library", "Preview files when they are clicked", "The Library plays a sound as soon as it is selected", true));
         add (toggle ("browserLoop", "Files & Render", "Library", "Loop the preview", "The Library's preview repeats until it is stopped", false));
-        add (toggle ("stems.best", "Audio & Performance", "Stem Splitter", "Best quality", "Slower: the larger model (the Stem Splitter window can change it each time)", false));
+        { auto d = choice ("stems.quality", "Audio & Performance", "Stem Splitter", "Quality", "Fast: one model, 25 % overlap. Balanced: the same model, 50 % overlap. Best: a fine-tuned model per part, 50 % overlap (slowest). The Stem Splitter window can change it each time", { "Fast", "Balanced", "Best" }, 1); add (d); }
         add (toggle ("stems.instrumental", "Audio & Performance", "Stem Splitter", "Also make an instrumental", "Everything but the vocal, as one more stem", false));
         add (toggle ("maxcomp.classic", "Appearance", "Plugin windows", "Max Comp: the classic hardware look", "Off: the new look (colour by character)", false));
         add (toggle ("kk.on", "MIDI & Controllers", "Control surfaces", "Komplete Kontrol keyboards (S MK2, A, M)",

@@ -2681,3 +2681,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:36 user: Settings window does not have to be glass -> TODO 370 exclusion list now: plug-in windows, main working surfaces, Settings.
 - 2026-11-25 23:37 user: continue -> coding glass infrastructure + Stem Splitter windows.
 - 2026-11-25 23:58 0.1.101: glass infrastructure + Stem Splitter two windows coded (see TODO 369/370). Untested on a Mac: the blur, the dots over the glass, the tint strength. If the blur does not show, the first thing to check is maxSetGlass in MacKeys.mm.
+- 2026-11-25 23:44 user: start -> TODO 369 pipeline step (Demucs: overlap / sum check / Balanced).
+- 2026-11-25 (late) 0.1.102: Stem Splitter pipeline step (3 qualities, overlap, sum check). Untested (no model files here).

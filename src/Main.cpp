@@ -10171,16 +10171,16 @@ public:
         auto* dlg = new StemUI::SetupDialog (c->getName(), c->getPosition().getLength().inSeconds());
         const auto clipID = c->itemID;          // (2026-11-14, review C2: an id, not a Clip::Ptr held by jobs)
         Component::SafePointer<MainComponent> safe (this);
-        dlg->onSplit = [safe, clipID] (std::array<bool, 4> wanted, bool instrumental, bool best)
+        dlg->onSplit = [safe, clipID] (std::array<bool, 4> wanted, bool instrumental, int quality)
         {
-            if (safe != nullptr) safe->startStemSplit (clipID, wanted, instrumental, best);
+            if (safe != nullptr) safe->startStemSplit (clipID, wanted, instrumental, quality);
         };
         Glass::show ("Stem Splitter", dlg, this);
     }
 
     // downloads what is missing (once), then separates in the background and puts each stem on a new track under
     // the clip's track (the original is muted)
-    void startStemSplit (te::EditItemID clipID, std::array<bool, 4> wanted, bool instrumental, bool best)
+    void startStemSplit (te::EditItemID clipID, std::array<bool, 4> wanted, bool instrumental, int quality)
     {
         auto* c = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
         if (c == nullptr || c->getTrack() == nullptr) { setStatus ("Stem Splitter: the clip was removed meanwhile"); return; }
@@ -10189,7 +10189,7 @@ public:
         Component::SafePointer<MainComponent> safe (this);
 
         std::vector<const NeuralModels::Info*> missing;
-        for (auto* f : NeuralModels::stemFiles (best, need)) if (! NeuralModels::have (*f)) missing.push_back (f);
+        for (auto* f : NeuralModels::stemFiles (quality, need)) if (! NeuralModels::have (*f)) missing.push_back (f);
         if (! missing.empty())
         {
             int64 total = 0; for (auto* f : missing) total += f->bytes;
@@ -10218,11 +10218,11 @@ public:
                     }
                     *ok = true;
                 },
-                [ok, safe, clipID, wanted, instrumental, best]
+                [ok, safe, clipID, wanted, instrumental, quality]
                 {
                     if (safe == nullptr) return;
                     safe->stemJobRunning = false;
-                    if (*ok) safe->startStemSplit (clipID, wanted, instrumental, best);
+                    if (*ok) safe->startStemSplit (clipID, wanted, instrumental, quality);
                     else safe->setStatus ("Could not download the Stem Splitter models (check the internet connection)");
                 }, [safe] { if (safe != nullptr) safe->stemJobRunning = false; }, true, "Connecting to GitHub");
             return;
@@ -10247,26 +10247,27 @@ public:
 
         auto ok = std::make_shared<bool> (false);
         auto secs = std::make_shared<double> (0);
+        auto sumDb = std::make_shared<double> (0.0);      // < 0 once measured (all four parts made)
         auto why = std::make_shared<String>();
         stemJobRunning = true;
         const auto songSecs = (double) L->size() / 44100.0;
         std::array<bool, 4> needArr { need[0], need[1], need[2], need[3] };
         // the progress window (glass): the clip's own waveform, the parts ticking off; it closes when the job ends
         auto run = std::make_shared<StemUI::Run>();
-        const int passes = best ? (int) std::count (needArr.begin(), needArr.end(), true) : 1;
+        const int passes = NeuralModels::stemQualityUsesSpecialists (quality) ? (int) std::count (needArr.begin(), needArr.end(), true) : 1;
         Component::SafePointer<Component> pwin (Glass::show ("Stem Splitter",
             new StemUI::ProgressView (c->getName(), songSecs, StemUI::makePeaks (*L, *R, 150), wanted, needArr, passes, run), this));
         runInBackground ("Stem Splitter: " + c->getName() + String::formatted ("  (%d:%02d)", (int) songSecs / 60, (int) songSecs % 60),
-            [L, R, outs, ok, secs, why, needArr, best, run]
+            [L, R, outs, ok, secs, why, needArr, quality, sumDb, run]
             {
                 auto t0 = Time::getMillisecondCounterHiRes();
                 std::vector<float> st[8];
                 float lastP = 0.0f;
                 String err;
                 bool want[4] = { needArr[0], needArr[1], needArr[2], needArr[3] };
-                const bool done = NeuralModels::separateStems (*L, *R, want, best, st,
+                const bool done = NeuralModels::separateStems (*L, *R, want, quality, st,
                     [&] (float p) { lastP = p; run->progress = p; Jobs::updateCurrent (p); return ! Jobs::currentCancelled() && ! run->cancel; }, err,
-                    [&] (const String& s) { run->setStep (s); Jobs::updateCurrent (lastP > 0 ? lastP : -1.0f, s); });
+                    [&] (const String& s) { run->setStep (s); Jobs::updateCurrent (lastP > 0 ? lastP : -1.0f, s); }, sumDb.get());
                 if (! done) { *why = (Jobs::currentCancelled() || run->cancel) ? String ("cancelled") : "the model stopped" + (err.isNotEmpty() ? ": " + err : String()); return; }
                 run->progress = 1.0f;
                 run->setStep ("Writing " + String ((int) outs->size()) + (outs->size() == 1 ? " file" : " files"));
@@ -10291,7 +10292,7 @@ public:
                 *ok = all;
                 *secs = (Time::getMillisecondCounterHiRes() - t0) / 1000.0;
             },
-            [this, clipID, outs, ok, secs, why, best]
+            [this, clipID, outs, ok, secs, why, quality, sumDb]
             {
                 auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
                 auto* src = wc != nullptr ? dynamic_cast<te::AudioTrack*> (wc->getTrack()) : nullptr;
@@ -10315,7 +10316,8 @@ public:
                 }
                 src->setMute (true);
                 setStatus ("Stem Splitter: " + String ((int) outs->size()) + " stems on new tracks in " + String (*secs, 1) + " s ("
-                           + (best ? "Best" : "Fast") + ", " + NeuralModels::demucsDevice() + "), the original track is muted");
+                           + StringArray { "Fast", "Balanced", "Best" }[quality] + ", " + NeuralModels::demucsDevice() + "), the original track is muted"
+                           + (*sumDb < 0.0 ? String::formatted ("; the four parts add up to the source within %.1f dB", *sumDb) : String()));
             },
             [this, pwin] { stemJobRunning = false; Glass::closeLater (pwin.getComponent()); }, true, "Reading the audio");
     }

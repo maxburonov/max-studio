@@ -23,11 +23,17 @@ namespace NeuralModels
         { "htdemucs_ft_vocals.onnx", MAXSTUDIO_DEMUCS_URL "htdemucs_ft_vocals.onnx", 168708913, 0, 1.0f, false, "the vocals model" } };
     #undef MAXSTUDIO_DEMUCS_URL
 
-    // the files a Stem Splitter run needs (best: the specialists of the wanted stems)
-    inline std::vector<const Info*> stemFiles (bool best, const bool wanted[4])
+    // Stem Splitter quality: 0 Fast, 1 Balanced, 2 Best
+    //   Fast: the 4-stem model, chunks overlap 25 %. Balanced: the same model, overlap 50 % (about 1.5x the model runs of Fast).
+    //   Best: the fine-tuned model of each wanted stem (one pass per stem), overlap 50 %.
+    inline bool stemQualityUsesSpecialists (int quality) { return quality >= 2; }
+    inline float stemQualityOverlap (int quality) { return quality >= 1 ? 0.5f : 0.25f; }
+
+    // the files a Stem Splitter run needs
+    inline std::vector<const Info*> stemFiles (int quality, const bool wanted[4])
     {
         std::vector<const Info*> v { &demucsData };
-        if (! best) v.push_back (&demucs);
+        if (! stemQualityUsesSpecialists (quality)) v.push_back (&demucs);
         else for (int k = 0; k < 4; ++k) if (wanted[k]) v.push_back (&demucsFt[k]);
         return v;
     }
@@ -168,11 +174,15 @@ namespace NeuralModels
 
     // stereo 44.1 kHz -> the wanted stems (out[k * 2 + ch], k: drums, bass, other, vocals). best: the specialists.
     // step: what is happening now (for the progress panel). false when cancelled or failed (error says why).
-    inline bool separateStems (const std::vector<float>& L, const std::vector<float>& R, const bool wanted[4], bool best,
+    // sumCheckDb (optional): when all four stems were made, how far the sum of the four is from the mix, in dB under the mix
+    // (RMS of the difference vs RMS of the mix; more negative = the parts add up better). Measured on this very run.
+    inline bool separateStems (const std::vector<float>& L, const std::vector<float>& R, const bool wanted[4], int quality,
                                std::vector<float> out[8], std::function<bool (float)> progress, String& error,
-                               std::function<void (const String&)> step = {})
+                               std::function<void (const String&)> step = {}, double* sumCheckDb = nullptr)
     {
         std::lock_guard<std::mutex> g (runLock());
+        const bool best = stemQualityUsesSpecialists (quality);
+        const float overlap = stemQualityOverlap (quality);
         std::vector<int> passes;                 // -1: the one 4-stem model; k: the specialist of stem k
         if (! best) passes.push_back (-1);
         else for (int k = 0; k < 4; ++k) if (wanted[k]) passes.push_back (k);
@@ -192,24 +202,37 @@ namespace NeuralModels
                 if (step) step (what + " on the " + (d->model.device == "CPU" ? String ("CPU") : String ("Neural Engine")));
                 return ! progress || progress (((float) p + f) / (float) passes.size());
             };
-            bool ok = d->separate (L, R, w, got, prog);
+            bool ok = d->separate (L, R, w, got, prog, overlap);
             if (! ok && d->model.device != "CPU" && d->model.error.size() > 0)
             {
                 // the Neural Engine could not run it: the CPU from now on
                 Settings::get().setValue ("neural.demucsDevice", "cpu"); Settings::get().saveIfNeeded();
                 d.reset();
                 d = loadDemucs (m, &error, step);
-                ok = d != nullptr && d->separate (L, R, w, got, prog);
+                ok = d != nullptr && d->separate (L, R, w, got, prog, overlap);
             }
             if (! ok) { if (error.isEmpty() && d != nullptr) error = d->model.error; return false; }
             for (int j = 0; j < 8; ++j) if (w[j / 2]) out[j] = std::move (got[j]);
+        }
+        if (sumCheckDb != nullptr && wanted[0] && wanted[1] && wanted[2] && wanted[3])
+        {
+            const size_t n = std::min (L.size(), R.size());
+            double diff = 0, ref = 0;
+            for (size_t i = 0; i < n && i < out[0].size(); ++i)
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    const double m = ch == 0 ? (double) L[i] : (double) R[i];
+                    double s = 0; for (int k = 0; k < 4; ++k) s += (double) out[(size_t) (k * 2 + ch)][i];
+                    diff += (m - s) * (m - s); ref += m * m;
+                }
+            *sumCheckDb = 10.0 * std::log10 (std::max (diff, 1.0e-30) / std::max (ref, 1.0e-30));
         }
         return true;
     }
    #else
     inline String demucsDevice() { return "CPU"; }
-    inline bool separateStems (const std::vector<float>&, const std::vector<float>&, const bool*, bool, std::vector<float>*,
-                               std::function<bool (float)>, String& error, std::function<void (const String&)> = {})
+    inline bool separateStems (const std::vector<float>&, const std::vector<float>&, const bool*, int, std::vector<float>*,
+                               std::function<bool (float)>, String& error, std::function<void (const String&)> = {}, double* = nullptr)
     { error = "this build has no ONNX Runtime"; return false; }
    #endif
 

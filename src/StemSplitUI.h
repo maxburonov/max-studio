@@ -20,11 +20,19 @@ namespace StemUI
     inline String lengthText (double secs) { return String::formatted ("%d:%02d", (int) secs / 60, (int) secs % 60); }
 
     //==========================================================================
+    // the remembered quality: 0 Fast, 1 Balanced, 2 Best (the old on/off "Best quality" setting of 0.1.100 and before = Best)
+    inline int savedQuality()
+    {
+        auto& s = Settings::get();
+        if (s.containsKey ("stems.quality")) return jlimit (0, 2, s.getIntValue ("stems.quality", 1));
+        return s.getBoolValue ("stems.best", false) ? 2 : 1;
+    }
+
     class SetupDialog : public Component
     {
     public:
-        // wanted[k]: drums, bass, other, vocals (the model's order); instrumental; best quality
-        std::function<void (std::array<bool, 4>, bool, bool)> onSplit;
+        // wanted[k]: drums, bass, other, vocals (the model's order); instrumental; quality 0 Fast, 1 Balanced, 2 Best
+        std::function<void (std::array<bool, 4>, bool, int)> onSplit;
 
         SetupDialog (const String& clipName, double seconds) : clip (clipName), length (seconds)
         {
@@ -41,8 +49,8 @@ namespace StemUI
             instrumental.on = Settings::get().getBoolValue ("stems.instrumental", false);
             instrumental.onChange = [this] { update(); };
             addAndMakeVisible (instrumental);
-            quality.items = { "Fast", "Best" };
-            quality.selected = Settings::get().getBoolValue ("stems.best", false) ? 1 : 0;
+            quality.items = { "Fast", "Balanced", "Best" };
+            quality.selected = savedQuality();
             quality.onChange = [this] { update(); };
             addAndMakeVisible (quality);
             addAndMakeVisible (split); addAndMakeVisible (cancel);
@@ -53,10 +61,10 @@ namespace StemUI
                 String s; for (bool b : w) s << (b ? "1" : "0");
                 Settings::get().setValue ("stems.wanted", s);
                 Settings::get().setValue ("stems.instrumental", instrumental.on);
-                Settings::get().setValue ("stems.best", quality.selected == 1);
-                auto cb = onSplit; const auto instr = instrumental.on; const auto best = quality.selected == 1;
+                Settings::get().setValue ("stems.quality", quality.selected);
+                auto cb = onSplit; const auto instr = instrumental.on; const auto q = quality.selected;
                 Glass::closeWindowOf (*this);
-                if (cb) cb (w, instr, best);
+                if (cb) cb (w, instr, q);
             };
             setSize (440, 352);
             update();
@@ -85,7 +93,7 @@ namespace StemUI
         {
             for (int i = 0; i < 4; ++i) parts[i]->setBounds (26, 36 + i * 32, 200, 32);
             instrumental.setBounds (26, 36 + 4 * 32 + 8, getWidth() - 52, 32);
-            quality.setBounds (getWidth() - 26 - 170, 226, 170, 28);
+            quality.setBounds (getWidth() - 26 - 220, 226, 220, 28);
             cancel.setBounds (getWidth() - 26 - 96 - 10 - 96, getHeight() - 52, 96, 30);
             split.setBounds (getWidth() - 26 - 96, getHeight() - 52, 96, 30);
         }
@@ -105,9 +113,11 @@ namespace StemUI
             split.setEnabled (any); split.repaint();
             bool need[4] = { w[0], w[1], w[2], w[3] || instrumental.on };
             int64 mb = 0;
-            for (auto* f : NeuralModels::stemFiles (quality.selected == 1, need))
+            for (auto* f : NeuralModels::stemFiles (quality.selected, need))
                 if (! NeuralModels::have (*f)) mb += f->bytes;
-            note = quality.selected == 1 ? String ("Best: a fine-tuned model per part, about four times the time of Fast. ") : String ("Fast: one model for all parts. ");
+            note = quality.selected == 2 ? String ("Best: a fine-tuned model for each part and more overlap between chunks: the slowest, the cleanest. ")
+                 : quality.selected == 1 ? String ("Balanced: one model for all parts, more overlap between chunks (about 1.5 times the model runs of Fast). ")
+                                         : String ("Fast: one model for all parts. ");
             note << "Runs on this computer.";
             if (mb > 0) note << " Downloads once from GitHub: " << String ((double) mb / 1.0e6, 0) << " MB.";
             repaint();

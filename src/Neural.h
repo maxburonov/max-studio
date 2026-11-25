@@ -477,8 +477,11 @@ namespace Neural
 
         // L, R: the mix. wanted[k]: which stems to fill (all are computed; the others are left empty).
         // out[k * 2 + ch]. progress 0..1; returning false cancels.
+        // overlap: how much neighbouring chunks share (0.25 = the model's own default; more = fewer chunk-edge artefacts, more
+        // model runs: the number of runs is about 1 / (1 - overlap)).
         bool separate (const std::vector<float>& L, const std::vector<float>& R, const bool wanted[numStems],
-                       std::vector<float> out[numStems * 2], std::function<bool (float)> progress = {})
+                       std::vector<float> out[numStems * 2], std::function<bool (float)> progress = {},
+                       float overlap = 0.25f)
         {
             const size_t n = std::min (L.size(), R.size());
             if (n == 0) return false;
@@ -489,7 +492,7 @@ namespace Neural
             const double var = n > 1 ? (sq - (double) n * mean * mean) / (double) (n - 1) : 0.0;
             const float mu = (float) mean, sd = (float) std::sqrt (std::max (var, 1.0e-12)) + 1.0e-8f;
 
-            const int stride = (int) (0.75 * segment);
+            const int stride = std::max (segment / 8, (int) ((1.0 - (double) std::min (0.875f, std::max (0.0f, overlap))) * segment));
             const int half = segment / 2;
             std::vector<float> weight ((size_t) segment);
             for (int i = 0; i < segment; ++i) weight[(size_t) i] = (float) (i < half ? i + 1 : segment - i) / (float) half;
