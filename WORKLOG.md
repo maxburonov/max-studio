@@ -2665,3 +2665,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:3x TODO 369: mockup v7 (design/stem_splitter_v7.png): the glass IS the window - own window with the macOS window dots (close / minimise / zoom, drawn by the system in the app), title "Stem Splitter", glass material on the whole window, no inner sheet. Running state is the same window; minimise / moving it lets the user keep working; Cancel stops the job, close hides the window while it runs. Waiting for approval before coding.
 
 - 2026-11-25 23:26 user asked if Split opens a second window - as designed no, the same window changes; alternative offered.
+
+- 2026-11-25 23:27 user: variant 2 (separate progress window); asked about glass for the other similar windows - recommendation given.
+
+- 2026-11-25 23:3x TODO 369: mockup v8 (design/stem_splitter_v8.png): the user chose variant 2 - setup window (1) closes on Split, a separate smaller glass progress window (2) opens (waveform + scan line, progress, per-part ticks, Cancel). Waiting for approval before coding.
