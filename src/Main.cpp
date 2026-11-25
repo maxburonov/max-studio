@@ -9653,22 +9653,6 @@ public:
                              + String (ms, 0) + " ms, first bar " + list + "lowest " + String (lowest)
                              + (ran ? "" : read ? " (did not run: " + NeuralModels::notesError() + ")" : " (the test audio could not be read)"));
             }
-            // Stem Splitter (when the vocal model is downloaded): this music has no singer, so the vocals stay quiet
-            // and the instrumental is the music
-            if (NeuralModels::available() && NeuralModels::have (NeuralModels::vocals))
-            {
-                std::vector<float> L, R, vL, vR, iL, iR;
-                NeuralModels::readStereo (f, 0, t1 - t0, 1.0, L, R);
-                auto t00 = Time::getMillisecondCounterHiRes();
-                bool ran = NeuralModels::split (L, R, vL, vR, iL, iR);
-                auto ms = Time::getMillisecondCounterHiRes() - t00;
-                auto rms = [] (const std::vector<float>& x) { double a = 0; for (auto v : x) a += v * v; return std::sqrt (a / (double) jmax ((size_t) 1, x.size())); };
-                const double mixR = rms (L), vocR = rms (vL), insR = rms (iL);
-                check (ran && vL.size() == L.size() && vocR < 0.3 * mixR && insR > 0.7 * mixR,
-                       "Stem Splitter: " + String ((t1 - t0), 1) + " s in " + String (ms / 1000.0, 1) + " s, vocals "
-                       + String (vocR / jmax (1.0e-9, mixR) * 100.0, 0) + "% / instrumental " + String (insR / jmax (1.0e-9, mixR) * 100.0, 0) + "% of the mix"
-                       + " | runs on the " + NeuralModels::splitterDevice() + " (one piece: " + Settings::get().getValue ("neural.mdxTimes", "not timed") + ")");
-            }
             // Stem Splitter with HT-Demucs (when downloaded): no singer here, so the vocals stay quiet, and the four
             // stems add up to the mix again
             if (NeuralModels::available() && NeuralModels::have (NeuralModels::demucs) && NeuralModels::have (NeuralModels::demucsData))
@@ -11100,14 +11084,14 @@ public:
                     if (auto w = dynamic_cast<te::WaveAudioClip*> (c)) clips.add (w);
         if (clips.isEmpty()) { setStatus ("Select audio clips (or a track with audio) to read chords from"); return; }
         if (chordJobRunning) { setStatus ("Already reading chords..."); return; }
-        setStatus (NeuralModels::available() && NeuralModels::have (NeuralModels::vocals)
+        setStatus (NeuralModels::available() && NeuralModels::haveVocalSplit()
                    ? "Reading chords... (vocals split off on the " + NeuralModels::device() + ", in the background)"
                    : String ("Reading chords... (in the background)"));
         auto job = Chords::prepare (project.getEdit(), clips);
         chordJobRunning = true;
         const auto editAtStart = project.editSerial;
         Component::SafePointer<MainComponent> safe (this);
-        const bool stems = NeuralModels::available() && NeuralModels::have (NeuralModels::vocals);
+        const bool stems = NeuralModels::available() && NeuralModels::haveVocalSplit();
         const int pj = Jobs::start ("Reading chords", stems ? "Splitting off the vocals, then listening to the harmony" : String ("Listening to the harmony, beat by beat"));
         std::thread ([job, safe, editAtStart, pj]
         {

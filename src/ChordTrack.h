@@ -168,13 +168,13 @@ namespace Chords
     // (B vs Bm), so the vocals are only turned down (tuned on 3 songs vs Logic: 76.2% -> 78.8% root + maj/min)
     inline constexpr float vocalsInChordMix = 0.5f;
 
-    // runs anywhere (no edit access). With the vocal model (NeuralModels.h) the vocals are split off and turned
+    // runs anywhere (no edit access). With the Stem Splitter's model downloaded (NeuralModels.h) the vocals are split off and turned
     // down first; the key still comes from the full mix. progress: 0..1
     inline ChordAI::Analysis analyse (const Job& j, std::function<void (float)> progress = {})
     {
         constexpr double rate = 22050.0;
         double t0 = 0;
-        if (NeuralModels::available() && NeuralModels::have (NeuralModels::vocals))
+        if (NeuralModels::available() && NeuralModels::haveVocalSplit())
         {
             std::vector<float> L, R, vL, vR, iL, iR;
             if (renderMix (j, 44100.0, L, &R, t0)

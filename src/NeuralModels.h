@@ -10,11 +10,6 @@ namespace NeuralModels
 {
     struct Info { const char* file; const char* url; int64 bytes; int nFft; float compensate; bool vocals; const char* what; };
 
-    // UVR MDX-Net vocal model (Kim_Vocal_2): vocals out, the instrumental is the mix minus them
-    inline const Info vocals { "Kim_Vocal_2.onnx",
-                               "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/Kim_Vocal_2.onnx",
-                               66759214, 7680, 1.009f, true, "the vocal / instrumental model" };
-
     // HT-Demucs (Meta, MIT), ONNX by hi-ogawa/demucs-onnx: the Stem Splitter's 4 stems (drums, bass, other, vocals).
     // Every model file uses the shared dft.bin next to it (its STFT weights). "Best" = the four fine-tuned
     // specialists (htdemucs_ft), each one used for its own stem: better, about 4x the time.
@@ -99,54 +94,6 @@ namespace NeuralModels
     }
 
    #if MAXSTUDIO_NEURAL
-    // the loaded vocal splitter, shared (one model in memory); nullptr when it is not downloaded / failed
-    inline std::shared_ptr<Neural::MdxSplitter> splitter (String* error = nullptr)
-    {
-        static std::mutex lock;
-        static std::shared_ptr<Neural::MdxSplitter> s;
-        std::lock_guard<std::mutex> g (lock);
-        if (s == nullptr && have (vocals))
-        {
-            const auto path = fileOf (vocals).getFullPathName().toStdString();
-            auto load = [&] (bool ane) -> std::shared_ptr<Neural::MdxSplitter>
-            {
-                auto n = std::make_shared<Neural::MdxSplitter>();
-                if (n->load (path, vocals.nFft, vocals.compensate, vocals.vocals, ane)) return n;
-                if (error != nullptr) *error = n->model.error;
-                return {};
-            };
-            if (! useNeuralEngine()) s = load (false);
-            else
-            {
-                // the Neural Engine is not always the faster one for this model: the first time, one piece is
-                // timed on both and the faster is kept (remembered; Settings > Performance > Use the Neural Engine)
-                auto choice = Settings::get().getValue ("neural.mdxDevice", {});
-                if (choice == "cpu") s = load (false);
-                else if (choice == "ane") s = load (true);
-                else
-                {
-                    auto ane = load (true), cpu = load (false);
-                    auto timeIt = [] (Neural::MdxSplitter& m)
-                    {
-                        std::vector<float> x ((size_t) (m.hop * (m.dimT - 1)), 0.001f), a, b, c, d;
-                        m.split (x, x, a, b, c, d);                                   // (first run: compiling)
-                        auto t0 = Time::getMillisecondCounterHiRes();
-                        m.split (x, x, a, b, c, d);
-                        return Time::getMillisecondCounterHiRes() - t0;
-                    };
-                    const double tA = ane != nullptr ? timeIt (*ane) : 1.0e9, tC = cpu != nullptr ? timeIt (*cpu) : 1.0e9;
-                    s = tA <= tC ? ane : cpu;
-                    if (s != nullptr)
-                    {
-                        Settings::get().setValue ("neural.mdxDevice", tA <= tC ? "ane" : "cpu");
-                        Settings::get().setValue ("neural.mdxTimes", String (tA, 0) + " ms Neural Engine / " + String (tC, 0) + " ms CPU");
-                        Settings::get().saveIfNeeded();
-                    }
-                }
-            }
-        }
-        return s;
-    }
     // one split at a time (the model is not shared between threads)
     inline std::mutex& runLock() { static std::mutex m; return m; }
    #endif
@@ -273,13 +220,6 @@ namespace NeuralModels
        #endif
         return "CPU";
     }
-    // where the vocal splitter runs (after its first use picked the faster)
-    inline String splitterDevice()
-    {
-        auto c = Settings::get().getValue ("neural.mdxDevice", {});
-        return c == "cpu" ? String ("CPU") : c == "ane" ? String ("Neural Engine") : device();
-    }
-
     // Basic Pitch (Spotify, Apache 2.0; 230 KB, inside the app): audio -> notes, also chords (polyphonic)
     inline bool haveNotes()
     {
@@ -487,16 +427,26 @@ namespace NeuralModels
        #endif
     }
 
-    // stereo 44.1 kHz -> vocals + instrumental. false when no model (or cancelled)
+    // the vocal / instrumental split needs the Demucs files (the Stem Splitter's model): downloaded or not
+    inline bool haveVocalSplit() { return have (demucs) && have (demucsData); }
+
+    // stereo 44.1 kHz -> vocals + instrumental (the mix minus the vocals). Demucs, the vocals stem only, one pass.
+    // false when the model is not downloaded (or cancelled)
     inline bool split (const std::vector<float>& L, const std::vector<float>& R,
                        std::vector<float>& vL, std::vector<float>& vR, std::vector<float>& iL, std::vector<float>& iR,
                        std::function<bool (float)> progress = {})
     {
        #if MAXSTUDIO_NEURAL
-        auto s = splitter();
-        if (s == nullptr) return false;
-        std::lock_guard<std::mutex> g (runLock());
-        return s->split (L, R, vL, vR, iL, iR, progress);
+        if (! haveVocalSplit()) return false;
+        const bool wanted[4] = { false, false, false, true };
+        std::vector<float> out[8];
+        String error;
+        if (! separateStems (L, R, wanted, false, out, progress, error)) return false;
+        vL = std::move (out[6]); vR = std::move (out[7]);
+        if (vL.size() != L.size() || vR.size() != R.size()) return false;
+        iL.resize (L.size()); iR.resize (R.size());
+        for (size_t i = 0; i < L.size(); ++i) { iL[i] = L[i] - vL[i]; iR[i] = R[i] - vR[i]; }
+        return true;
        #else
         (void) L; (void) R; (void) vL; (void) vR; (void) iL; (void) iR; (void) progress;
         return false;
