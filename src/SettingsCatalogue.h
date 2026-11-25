@@ -19,6 +19,8 @@ namespace Prefs
         std::function<String (const String&)> problems;                    // a page's problem badge ("1 !"), empty = none
         std::function<void()> testTone;                                    // plays a short tone on the output
         std::function<void()> resetLayout;                                 // panel sizes back to the start
+        std::function<void (const String&)> claudeSignIn;                  // Max AI: "check" | "login" | "logout" (the answer goes to the status line)
+        std::function<void()> apiKeyTest;                                  // Max AI: one tiny request with the typed key
     };
     inline Ctx& ctx() { static Ctx c; return c; }
 
@@ -471,9 +473,17 @@ namespace Prefs
                      "Transport, 4D encoder, the Mixer view with names and meters, the knobs on the Komplete Kontrol plugin. Needs NI's Komplete Kontrol software installed", true));
         //============================================================================== Max AI (MaxAI.h, user 2026-11-18)
         add (choice ("ai.brain", "Max AI", "Brain", "What Max AI thinks with",
-                     "Claude - your plan: Claude Code on this Mac, signed in with your own Claude plan (counts against its limits). "
+                     "Claude - signed in: your own Claude plan through Claude Code on this Mac (press \"Sign in with Claude\" below; counts against the plan's limits). "
                      "Claude - API key: your own key, billed to it. Simple: offline, plain commands only (\"vox -3 db\", \"mute drums\")",
-                     { "Claude - your plan (Claude Code)", "Claude - API key", "Simple - offline" }, 0));
+                     { "Claude - signed in (your plan)", "Claude - API key", "Simple - offline" }, 0));
+        add (action ("ai.signin", "Max AI", "Sign in", "Sign in with Claude", "Opens your browser to sign in to your Claude account (needs Claude Code on this Mac). The answer appears in the status line",
+                     "Sign in", [] { if (ctx().claudeSignIn) ctx().claudeSignIn ("login"); }));
+        add (action ("ai.signcheck", "Max AI", "Sign in", "Am I signed in?", "Checks Claude Code's sign-in without opening anything",
+                     "Check", [] { if (ctx().claudeSignIn) ctx().claudeSignIn ("check"); }));
+        add (action ("ai.signout", "Max AI", "Sign in", "Sign out of Claude", "Max AI stops using your plan until you sign in again",
+                     "Sign out", [] { if (ctx().claudeSignIn) ctx().claudeSignIn ("logout"); }));
+        add (action ("ai.getclaude", "Max AI", "Sign in", "Get Claude Code", "The page where Claude Code is installed from (once per Mac)",
+                     "Open page", [] { URL ("https://claude.com/code").launchInDefaultBrowser(); }));
         add (choice ("ai.model", "Max AI", "Brain", "Model", "Fast answers, or the strongest model for harder requests",
                      { "Fast (Sonnet)", "Strongest (Opus)" }, 0));
         {
@@ -487,6 +497,8 @@ namespace Prefs
             d.type = T::text; d.def = String();
             add (d);
         }
+        add (action ("ai.keytest", "Max AI", "API key", "Test the key", "One tiny request with the key above; the answer appears in the status line",
+                     "Test", [] { if (ctx().apiKeyTest) ctx().apiKeyTest(); }));
         {
             Def d; d.key = "ai.presetFolders"; d.section = "Max AI"; d.group = "Knowledge"; d.label = "Preset libraries";
             d.help = "Folders where plug-ins keep their own presets (separate with ;). Max AI learns the names from them - reFX's usual folders are looked in by itself";

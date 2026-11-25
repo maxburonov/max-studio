@@ -969,7 +969,7 @@
       First data: the Qizim files (hand-cleaned TOZALANGAN MELO vs the raw one). Not coded.
 - [x] 367 (user 2026-11-23 11:28): the AI fixes the places its check found (false notes, crackles) - 0.1.86; Qizim: false 4.8 -> 0 %, crackles 20 -> 9 (python tool 21 -> 10).
       Open: listen (does the fixing sound natural?); robot-like steps (69, untouched); check the false notes with a second pitch tracker.
-- [~] 368 (0.1.87: engine + 74 sounds + plug-in window done; open: full v4 window (wavetable / mod-matrix editing), preset save, MPE, listen-and-fix with the user) (user 2026-11-23 23:37; 23:41: 'Nexus-style, universal like a wavetable synth' -> design/max_synth_v3.png; 23:44 user sent a reference screenshot: 'not 1:1, but close to this' -> design/max_synth_v4.png): Max Synth - clean analog-like rich instrument with a categorised preset browser; PNG first (design/max_synth_v1.png), then the engine
+- [x] 368 (REMOVED 2026-11-25 0.1.99, archive/max-synth-v1; was 0.1.87: engine + 74 sounds + plug-in window done; open: full v4 window (wavetable / mod-matrix editing), preset save, MPE, listen-and-fix with the user) (user 2026-11-23 23:37; 23:41: 'Nexus-style, universal like a wavetable synth' -> design/max_synth_v3.png; 23:44 user sent a reference screenshot: 'not 1:1, but close to this' -> design/max_synth_v4.png): Max Synth - clean analog-like rich instrument with a categorised preset browser; PNG first (design/max_synth_v1.png), then the engine
       (maxengine / maxdsp), then the plug-in window. Waiting for the user's look at the PNG.
 
 - 2026-11-24 00:23-00:24 (user): sequence taken from the shakuhachi video into the Enigma library + rhythm learned -> presets "Temple Phrase", "Temple Pulse Kick/Tom/Hat" (Arp & Seq); flutes re-tuned to measured values (tone, vibrato ~5 Hz, scoop, end drop). Gate 78/78 ok. v0.1.90 (TODO 368).
@@ -1050,3 +1050,7 @@
 - 2026-11-25 04:10 (user): "Max Studio ga yana nima yetishmaydi?" -> answered in chat from the open items (TODO 299-368): nothing coded; the user picks what goes next.
 
 - 2026-11-25 22:47 (user): "Oxiriga yetmay qolgan mayda ishlar bo'lsa tugat. Keyin sotuv uchun nima kerak bo'lsa shuni qilishga o'tamiz" -> (1) finish small unfinished items (0.1.97 clang check, MatchCheck.h comment, tiny open TODO items); (2) then sale preparation: TODO 345 licences / 305 names / 303 installer (TODO 345).
+
+- 2026-11-25 22:53 (user): "Max synthni olib tashla. Api kiritish yoki claude ga login qilishga mosla dawni. Stem splitter qaytadan yozish kerak." -> (1) Max Synth taken out of the app (kept on branch archive/max-synth-v1); (2) Max AI: API key entry or Claude login, only those; (3) Stem Splitter rewritten (scope asked) (TODO 368 closed as removed, TODO 345).
+
+- [ ] 369 (user 2026-11-25 22:53 / answers): Stem Splitter rewritten on Demucs only (MIT): (a) licence: Kim_Vocal_2 out, vocal / instrumental from Demucs; (b) quality: measured against the old one (SDR-style null / bleed numbers on the user's songs); (c) speed + memory (one model at a time ~0.5-1 GB now); (d) new window, more stems (guitar / piano if the 6-stem model's licence is MIT), stems laid onto tracks automatically. PNG mockup first (design/), then code.

@@ -152,7 +152,6 @@ struct PluginChoice
         addBuiltIn (MaxGuidePlugin::xmlTypeName,       "Max Guide",      "Vocal", false);
         addBuiltIn (MaxRemixPlugin::xmlTypeName,       "Max Remix FX", "Modulation", false);
         addBuiltIn (MaxSamplerPlugin::xmlTypeName,     "Max Sampler", "Instrument", true);
-        addBuiltIn (MaxSynthPlugin::xmlTypeName,       "Max Synth",   "Instrument", true);
         addBuiltIn (te::CompressorPlugin::xmlTypeName, "MS Compressor",  "Compressor", false);
         addBuiltIn (MaxVerbPlugin::xmlTypeName,        "Max Verb",       "Reverb", false);
         addBuiltIn (te::ReverbPlugin::xmlTypeName,     "MS Reverb",      "Reverb", false);

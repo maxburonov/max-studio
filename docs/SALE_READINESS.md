@@ -1,6 +1,6 @@
 # Max Studio: what stands between us and a first sale (TODO 345)
 
-Audit of 2026-11-25 (version 0.1.97). Only what was read in this repository is stated as fact; anything else is marked.
+Audit of 2026-11-25 (version 0.1.97; Max Synth removed in 0.1.99, so the Max Synth drum kits can no longer regenerate the bundled WAVs in A7 - those would come from the bundled originals or new recordings). Only what was read in this repository is stated as fact; anything else is marked.
 Licence details of the parts: `docs/THIRD_PARTY.md`. Nothing here is legal advice - the points marked LAWYER need one.
 
 ## A. Blockers (do not sell before these are closed)
@@ -12,7 +12,7 @@ Licence details of the parts: `docs/THIRD_PARTY.md`. Nothing here is legal advic
 | 3 | `Kim_Vocal_2.onnx` (UVR MDX-Net vocal model) downloaded by the app - its licence is not confirmed | no licence text found for the model | me + you | confirm the licence with its author in writing, or drop it and take the vocal stem from HT-Demucs (MIT, already used by the Stem Splitter); I measure the difference first |
 | 4 | Rack modules carry the reference products' own names (TODO 305; CLAUDE.md exception "for now") | trademark risk the moment the app leaves this machine | me + you | you pick our own names (I propose a list per family), I rename in the UI, rack faces and presets |
 | 5 | Product names "Max Studio / Max Voice / Max Synth ..." | "Max" is also the name of another music-software product; I did not search trademark registers | **you** + LAWYER | a trademark search before printing anything; keep the name list in one file so a rename is one change |
-| 6 | Max AI "Claude - your plan" starts the buyer's own Claude Code program (`src/MaxAI.h`) | selling an app that drives a consumer subscription may break Anthropic's terms - not checked by me | you decide, I code | sold build: the buyer's own API key only (TODO 345c); keep the plan mode out of the sold build or ask Anthropic |
+| 6 | Max AI "Claude - signed in" starts the buyer's own Claude Code program (`src/MaxAI.h`) | selling an app that drives a consumer subscription may break Anthropic's terms - not checked by me | **decided by you 2026-11-25: both stay (typed API key, or Claude login from a Settings button)**; the terms question stays open | before the sale ask Anthropic (or read their current terms) whether an app may start the buyer's own Claude Code; if not, the API key route is the only one |
 | 7 | Bundled one-shots (`resources/Kick.wav ... Bass808.wav`, 8 files) have no recorded source | all eight are 48 kHz mono with the identical peak (29162), which looks synthesised, but nothing in the repository says so | **you** | confirm they are ours (made by us); if not, I regenerate all eight from the Max Synth drum engine (the kits of 0.1.97) |
 | 8 | No signing, notarisation, installer, licence keys, updates | macOS will block an unsigned download | **you** (account) + me (scripts) | Apple Developer ID (paid yearly membership) -> I write the sign + notarise + `.pkg` / `.dmg` script and run it on your Mac; licence keys and updates after that |
 

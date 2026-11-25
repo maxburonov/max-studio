@@ -9,8 +9,9 @@
 // one undo step ("Undo all"). The brain never runs code here: only the listed steps exist.
 // The brain (Settings > Max AI):
 //   - Claude Code on this Mac, signed in with the user's own Claude plan (personal use; it counts against the plan's
-//     limits; ANTHROPIC_API_KEY is taken out of its environment so it never bills an API key by accident)
-//   - Claude with the user's own API key (billed to that key)
+//     limits; ANTHROPIC_API_KEY is taken out of its environment so it never bills an API key by accident). The sign-in
+//     is done from Settings > Max AI ("Sign in with Claude" runs "claude auth login", the browser opens by itself)
+//   - Claude with the user's own API key, typed into Settings > Max AI (billed to that key; "Test the key" checks it)
 //   - Simple: offline, a handful of plain commands understood without any model ("vox -3 db", "mute drums", "tempo 120")
 #include "MaxAIKnowledge.h"
 
@@ -24,7 +25,7 @@ namespace MaxAI
     inline Brain brain() { return (Brain) jlimit (0, 2, Prefs::choice ("ai.brain")); }
     inline String brainName (Brain b)
     {
-        return b == Brain::claude ? String ("Claude - your plan") : b == Brain::apiKey ? String ("Claude - API key") : String ("Simple - offline");
+        return b == Brain::claude ? String ("Claude - signed in") : b == Brain::apiKey ? String ("Claude - API key") : String ("Simple - offline");
     }
 
     inline File findClaude()
@@ -38,6 +39,59 @@ namespace MaxAI
         return {};
     }
 
+    //==========================================================================
+    // Claude Code's own sign-in (user 2026-11-25: the app works with an API key typed in, or with a Claude login).
+    // Used by the Settings > Max AI buttons; every call blocks, so they run on a worker thread.
+    inline StringArray claudeCommand (const File& exe, std::initializer_list<const char*> args)
+    {
+        const auto home = File::getSpecialLocation (File::userHomeDirectory);
+        StringArray a { "/usr/bin/env", "-u", "ANTHROPIC_API_KEY",
+                        "PATH=" + home.getChildFile (".local/bin").getFullPathName() + ":/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+                        exe.getFullPathName() };
+        for (auto s : args) a.add (s);
+        return a;
+    }
+
+    struct SignInState { bool installed = false, loggedIn = false; };
+
+    inline SignInState signInState()
+    {
+        SignInState r;
+        const auto exe = findClaude();
+        r.installed = exe.existsAsFile();
+        if (! r.installed) return r;
+        ChildProcess cp;
+        if (! cp.start (claudeCommand (exe, { "auth", "status", "--json" }), ChildProcess::wantStdOut)) return r;
+        if (! cp.waitForProcessToFinish (20000)) { cp.kill(); return r; }
+        const auto out = cp.readAllProcessOutput();
+        const auto v = JSON::parse (out.substring (out.indexOfChar ('{')));
+        r.loggedIn = (bool) v.getProperty ("loggedIn", false);
+        return r;
+    }
+
+    inline String signInSentence (const SignInState& st)
+    {
+        if (! st.installed)
+            return "Claude Code is not on this Mac: Settings > Max AI > \"Get Claude Code\" opens its page. Or type an API key instead.";
+        return st.loggedIn ? String ("Signed in to Claude: Max AI can think with your plan (Brain: Claude - signed in).")
+                           : String ("Not signed in to Claude yet: press \"Sign in with Claude\" (Settings > Max AI). Or type an API key instead.");
+    }
+
+    // "check" | "login" | "logout" -> the sentence for the status line
+    inline String signInRun (const String& what)
+    {
+        const auto exe = findClaude();
+        if (! exe.existsAsFile()) return signInSentence ({});
+        if (what == "check") return signInSentence (signInState());
+        ChildProcess cp;
+        const bool login = what == "login";
+        if (! cp.start (login ? claudeCommand (exe, { "auth", "login", "--claudeai" }) : claudeCommand (exe, { "auth", "logout" }), 0))
+            return "Claude Code could not be started (" + exe.getFullPathName() + ")";
+        // the sign-in waits for the browser: up to 5 minutes
+        if (! cp.waitForProcessToFinish (login ? 300000 : 30000)) { cp.kill(); return login ? "The sign-in was not finished in the browser (5 minutes): press the button to try again" : "Sign-out took too long"; }
+        return signInSentence (signInState());
+    }
+
     struct Answer { String text, error; };
 
     // Claude Code, headless: one prompt in, one JSON result out; no tools, no session saved, no MCP servers
@@ -45,8 +99,8 @@ namespace MaxAI
     {
         const auto exe = findClaude();
         if (! exe.existsAsFile())
-            return { {}, "Claude Code is not on this Mac. Install it (claude.com/code), open Terminal, run \"claude\" once and sign in "
-                         "with your Claude plan - then ask again. Or pick another brain in Settings > Max AI." };
+            return { {}, "Claude Code is not on this Mac. Settings > Max AI > \"Get Claude Code\" opens its page; then press \"Sign in with Claude\" "
+                         "and ask again. Or type an API key there and pick the brain \"Claude - API key\"." };
         const auto home = File::getSpecialLocation (File::userHomeDirectory);
         const String model = Prefs::choice ("ai.model") == 1 ? "opus" : "sonnet";
         StringArray a { "/usr/bin/env", "-u", "ANTHROPIC_API_KEY",
@@ -67,7 +121,7 @@ namespace MaxAI
             return { r, {} };
         }
         if (out.containsIgnoreCase ("login") || out.containsIgnoreCase ("log in") || out.containsIgnoreCase ("authenticat"))
-            return { {}, "Claude Code is not signed in: open Terminal, run \"claude\" and sign in with your Claude plan, then ask again." };
+            return { {}, "Claude is not signed in: Settings > Max AI > \"Sign in with Claude\" (the browser opens), then ask again. Or type an API key there." };
         return { {}, "Claude Code answered something else: " + out.trim().substring (0, 300) };
     }
 
@@ -100,6 +154,13 @@ namespace MaxAI
         if (auto* arr = v.getProperty ("content", var()).getArray())
             for (auto& c : *arr) if (c.getProperty ("type", var()).toString() == "text") r << c.getProperty ("text", var()).toString();
         return { r, {} };
+    }
+
+    // Settings > Max AI > "Test the key": one tiny request
+    inline String testApiKey()
+    {
+        const auto r = askApi ("Answer with the single word OK.", "ping");
+        return r.error.isNotEmpty() ? r.error : String ("The API key works: Max AI can think with it (Brain: Claude - API key).");
     }
 
     //==========================================================================

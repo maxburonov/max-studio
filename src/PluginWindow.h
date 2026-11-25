@@ -231,9 +231,9 @@ public:
     static bool editorDrawsOwn (te::Plugin& p, bool power)
     {
         static const StringArray withPower { "MaxChannelEQ", "MaxAType", "MaxBreath", "MaxCompressor", "MaxGBus", "MaxGlow", "MaxVirtualMixRack",
-                                             "MaxRemixFX", "MaxSampler", "MaxSynth", "MaxTape", "MaxVoice" };
+                                             "MaxRemixFX", "MaxSampler", "MaxTape", "MaxVoice" };
         static const StringArray withUndo  { "MaxChannelEQ", "MaxAType", "MaxBreath", "MaxCompressor", "MaxGBus", "MaxGlow", "MaxVirtualMixRack",
-                                             "MaxRemixFX", "MaxSampler", "MaxSynth", "MaxTape" };
+                                             "MaxRemixFX", "MaxSampler", "MaxTape" };
         return (power ? withPower : withUndo).contains (p.getPluginType());
     }
     struct Fit { bool track = true, lat = true, undo = true, autoPin = true, star = true, copy = true, scFull = true, mixFull = true, arrows = true; int level = 0; };

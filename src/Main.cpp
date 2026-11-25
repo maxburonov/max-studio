@@ -5782,6 +5782,27 @@ public:
             return {};
         };
         c.testTone = [this] { playTestTone(); };
+        // Max AI: sign in with Claude / type an API key (user 2026-11-25); the slow calls run off the screen thread
+        c.claudeSignIn = [this] (const String& what)
+        {
+            setStatus (what == "login" ? "Sign in: finish it in your browser ..." : "Claude: working ...");
+            Component::SafePointer<Component> safe (this);
+            std::thread ([safe, what]
+            {
+                const auto text = MaxAI::signInRun (what);
+                MessageManager::callAsync ([safe, text] { if (auto* w = dynamic_cast<MainComponent*> (safe.getComponent())) w->setStatus (text); });
+            }).detach();
+        };
+        c.apiKeyTest = [this]
+        {
+            setStatus ("Testing the API key ...");
+            Component::SafePointer<Component> safe (this);
+            std::thread ([safe]
+            {
+                const auto text = MaxAI::testApiKey();
+                MessageManager::callAsync ([safe, text] { if (auto* w = dynamic_cast<MainComponent*> (safe.getComponent())) w->setStatus (text); });
+            }).detach();
+        };
         c.resetLayout = [this]
         {
             for (auto k : { "sideW", "masterW", "browserH", "browserW", "pianoH", "araH" }) Settings::get().removeValue (k);
