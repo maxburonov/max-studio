@@ -2671,3 +2671,10 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-25 23:3x TODO 369: mockup v8 (design/stem_splitter_v8.png): the user chose variant 2 - setup window (1) closes on Split, a separate smaller glass progress window (2) opens (waveform + scan line, progress, per-part ticks, Cancel). Waiting for approval before coding.
 
 - 2026-11-25 23:28 (user): "umuman hamma chiqadigan oynalar glass uslubida bo'lsa" -> TODO 370 widened to every pop-up window (dialogs, tool windows, menus); plug-in windows and the main working surfaces excluded; order: Stem Splitter pilot, mockup of Settings / a menu / a dialog, one shared material with a Settings switch (Glass / Solid).
+
+- 2026-11-25 23:29 user: do the glass now -> TODO 370 / 369 started.
+
+- 2026-11-25 23:29 user: "the DAW must come to a ready state" -> TODO 371 collects everything that stands between now and ready; glass (370) goes first as asked.
+
+- 2026-11-25 23:29 user: also send PNG samples -> glass_windows_v1 (Settings / menu / dialog over a project).
+- 2026-11-25 23:33: design/glass_windows_v1.png rendered and sent (Settings, menu, tooltip, dialog in glass over a project). Waiting for the user to approve before the code part of TODO 370.
