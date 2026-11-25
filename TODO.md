@@ -1056,3 +1056,5 @@
 - [ ] 369 (user 2026-11-25 22:53 / answers): Stem Splitter rewritten on Demucs only (MIT): (a) licence: Kim_Vocal_2 out, vocal / instrumental from Demucs; (b) quality: measured against the old one (SDR-style null / bleed numbers on the user's songs); (c) speed + memory (one model at a time ~0.5-1 GB now); (d) new window, more stems (guitar / piano if the 6-stem model's licence is MIT), stems laid onto tracks automatically. PNG mockup first (design/), then code.
 
 - 2026-11-25 23:08 (user): "ozgina jiddiyroq qil" (on the Stem Splitter mockup v1) -> read as: a more serious, professional look; v2: flat, dense, technical (format, model, overlap, device, per-part table, sum check, log) (TODO 369).
+
+- 2026-11-25 23:09 (user): "source ni tagidagi waveformmi?" (asked about the strip under Source in the Stem Splitter mockup) -> answered: yes, the clip's waveform; the mockup draws a placeholder zig-zag, the app draws the real one (TODO 369).
