@@ -2707,3 +2707,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-27 05:10 0.1.110: Max AI project FACTS + review / arranger / recipes / genres knowledge + chips.
 - 2026-11-27 04:46 user: Suno tracks + MIDI -> AI plays the named instrument from the MIDI.
 - 2026-11-27 05:35 0.1.111: MIDI import (drop + AI placeMidi) + Suno knowledge.
+- 2026-11-27 04:53 user: ideas for rebuilding Suno tracks (answered, no code).
