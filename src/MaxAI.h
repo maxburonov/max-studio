@@ -188,6 +188,11 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"marker","bar":17,"name":"Chorus"}
  {"do":"play"}   {"do":"stop"}   {"do":"goto","bar":9}
  {"do":"command","name":"<a name from COMMANDS>"}   any menu command or Action List item (Stem Splitter, Match to Reference ...), run on the current selection; for "split this track into stems" do {"do":"select","track":T} first, then {"do":"command","name":"Stem Splitter"} (it opens its own window where the user picks the parts and quality)
+ {"do":"clip","track":T,"op":"split","bar":17}   cut the clip(s) under that bar; ops: split | delete | mute (+"on") | move (+"toBar") | duplicate | gain ("db": absolute, or "dbBy") | fadeIn / fadeOut ("seconds")
+     "bar" picks the clip under that bar (17.5 = half way); without "bar" it works on all of the track's clips
+ {"do":"cycle","fromBar":9,"toBar":13}   set the loop range and turn it on; {"do":"cycle","on":false} turns it off
+ {"do":"stems","track":T,"parts":["vocals","drums","bass","other","instrumental"],"quality":"fast"|"balanced"|"best"}   the Stem Splitter without its window, on that track's audio clip (use this when the user already said what they want)
+ If something has no command or step, build it from the steps that exist (select, clip, command ...), or say in "say" what is missing.
  {"do":"sidechain","track":T,"plugin":"<a plug-in on T>","from":"<another track>"|"none"}   feed a track into the plug-in's sidechain input
  {"do":"inspect","track":T,"plugin":"<a plug-in on T>"}   read its parameters (name, value, range) and presets
  {"do":"set","track":T,"plugin":P,"param":"<a parameter name as inspect showed it>","value":"-6 dB"}   in the parameter's own units or words ("On", "Soft") as inspect shows them; or "norm": 0..1
@@ -982,6 +987,9 @@ Rules:
             else if (k == "send") { d.kind = "fader"; d.label = "Send to " + s.getProperty ("to", var()).toString(); }
             else if (k == "automate") { d.kind = "param"; d.label = "Automation"; }
             else if (k == "balance") { d.kind = "fader"; d.label = "Mix balance"; }
+            else if (k == "clip") { d.kind = "track"; d.label = "Clip: " + s.getProperty ("op", var()).toString(); }
+            else if (k == "cycle") { d.kind = "transport"; d.label = "Cycle"; }
+            else if (k == "stems") { d.kind = "music"; d.label = "Stem Splitter"; }
             else if (k == "key" || k == "songForm" || k == "beat" || k == "chords" || k == "bass" || k == "melody")
             { d.kind = "music"; d.label = k == "key" ? "Key" : k == "songForm" ? "Song form" : k == "beat" ? "Drum beat" : k == "chords" ? "Chords" : k == "bass" ? "Bass line" : "Melody"; }
             else if (k == "inspect") { d.kind = "look"; d.label = "Look at"; d.to = s.getProperty ("plugin", var()).toString(); }

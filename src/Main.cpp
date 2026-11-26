@@ -11526,6 +11526,105 @@ public:
             done.track = tr->getName(); done.label = "Sample at bar " + String (b0);
             done.to = f.getFileNameWithoutExtension() + (n > 1 ? " x" + String (n) : String()); return {};
         }
+        // (2026-11-26, user 05:08 "actionda yo'q buyruqlarni ham o'zi qilsin") steps for what has no command of its own: the plan
+        // is made of small exact moves, not only of the menu's commands
+        auto barToTime = [&] (double bar)
+        {
+            const double b = jmax (1.0, bar); const int whole = (int) std::floor (b);
+            return e.tempoSequence.toTime (te::tempo::BarsAndBeats { whole - 1, te::BeatDuration::fromBeats ((b - whole) * AI::Song::beatsPerBar (e)) });
+        };
+        if (d == "clip")
+        {
+            auto* ct = dynamic_cast<te::ClipTrack*> (aiTrack (st.getProperty ("track", var())));
+            if (ct == nullptr) return "no clip track \"" + st.getProperty ("track", var()).toString() + "\"";
+            const auto op = st.getProperty ("op", var()).toString();
+            const bool hasBar = ! st.getProperty ("bar", var()).isVoid();
+            const auto atTime = barToTime (num ("bar", 1));
+            // the clips it works on: the ones under "bar" (split: the ones the cut goes through), or all of the track's clips
+            juce::Array<te::Clip*> cl;
+            for (auto* c : ct->getClips())
+                if (! hasBar || (c->getPosition().getStart() <= atTime && atTime < c->getPosition().getEnd())) cl.add (c);
+            if (cl.isEmpty()) return hasBar ? "no clip at bar " + String (num ("bar", 1)) + " on " + ct->getName() : "no clips on " + ct->getName();
+            done.track = ct->getName(); done.label = "Clip: " + op;
+            if (op == "split")
+            {
+                if (! hasBar) return "split needs a bar";
+                SplitHold::begin (ct->edit);
+                int n = 0;
+                for (auto* c : cl) if (c->getPosition().getStart() < atTime) { ct->splitClip (*c, atTime); ++n; }
+                done.to = "cut at bar " + String (num ("bar", 1)); arrange.repaintClips(); return n > 0 ? String() : String ("the cut is at the clip's start");
+            }
+            if (op == "delete") { for (auto* c : cl) c->removeFromParent(); done.to = String (cl.size()) + " clip(s) removed"; arrange.repaintClips(); return {}; }
+            if (op == "mute") { for (auto* c : cl) c->setMuted (onOff()); done.to = onOff() ? "muted" : "unmuted"; arrange.repaintClips(); return {}; }
+            if (op == "move")
+            {
+                if (st.getProperty ("toBar", var()).isVoid()) return "move needs toBar";
+                const auto delta = barToTime (num ("toBar", 1)) - cl.getFirst()->getPosition().getStart();
+                for (auto* c : cl) c->setStart (c->getPosition().getStart() + delta, false, true);
+                done.to = "to bar " + String (num ("toBar", 1)); arrange.repaintClips(); return {};
+            }
+            if (op == "duplicate")
+            {
+                // right after the clip(s) it copies
+                for (auto* c : cl)
+                {
+                    const auto at = c->getPosition().getEnd();
+                    if (auto copy = te::duplicateClip (*c)) copy->setStart (at, false, true);
+                }
+                done.to = String (cl.size()) + " copy(ies)"; arrange.repaintClips(); return {};
+            }
+            if (op == "gain" || op == "fadeIn" || op == "fadeOut")
+            {
+                int n = 0;
+                for (auto* c : cl)
+                {
+                    auto* ac = dynamic_cast<te::AudioClipBase*> (c);
+                    if (ac == nullptr) continue;
+                    if (op == "gain") { ac->setGainDB ((float) jlimit (-60.0, 24.0, st.getProperty ("dbBy", var()).isVoid() ? num ("db", 0) : ac->getGainDB() + num ("dbBy", 0))); done.to = String (ac->getGainDB(), 1) + " dB"; }
+                    else
+                    {
+                        const double sec = jlimit (0.0, ac->getPosition().getLength().inSeconds(), num ("seconds", 1.0));
+                        if (op == "fadeIn") ac->setFadeIn (te::TimeDuration::fromSeconds (sec)); else ac->setFadeOut (te::TimeDuration::fromSeconds (sec));
+                        done.to = String (sec, 2) + " s";
+                    }
+                    ++n;
+                }
+                arrange.repaintClips(); return n > 0 ? String() : String ("that is not an audio clip");
+            }
+            return "clip op: split | delete | mute | move | duplicate | gain | fadeIn | fadeOut";
+        }
+        if (d == "cycle")
+        {
+            auto& tr = e.getTransport();
+            if (st.getProperty ("fromBar", var()).isVoid() && st.getProperty ("toBar", var()).isVoid()) { tr.looping = onOff(); done.label = "Cycle"; done.to = onOff() ? "on" : "off"; arrange.repaint(); return {}; }
+            tr.setLoopRange ({ barToTime (num ("fromBar", 1)), barToTime (num ("toBar", num ("fromBar", 1) + 4)) });
+            tr.looping = true; done.label = "Cycle"; done.to = "bars " + String (num ("fromBar", 1)) + " - " + String (num ("toBar", num ("fromBar", 1) + 4)); arrange.repaint(); return {};
+        }
+        if (d == "stems")
+        {
+            // the Stem Splitter without its window: the parts and the quality come from the plan
+            auto* ct = dynamic_cast<te::ClipTrack*> (aiTrack (st.getProperty ("track", var())));
+            te::WaveAudioClip* wc = nullptr;
+            if (ct != nullptr) for (auto* c : ct->getClips()) if ((wc = dynamic_cast<te::WaveAudioClip*> (c)) != nullptr) break;
+            if (wc == nullptr) return "no audio clip on that track";
+            if (! NeuralModels::available()) return "Stem Splitter is not in this build";
+            if (stemJobRunning) return "Stem Splitter is already working";
+            std::array<bool, 4> want { false, false, false, false };
+            bool inst = false;
+            const auto parts = st.getProperty ("parts", var());
+            if (auto* arr = parts.getArray())
+                for (auto& v : *arr)
+                {
+                    const auto n = v.toString().toLowerCase();
+                    if (n.startsWith ("vocal")) want[3] = true; else if (n.startsWith ("drum")) want[0] = true; else if (n.startsWith ("bass")) want[1] = true;
+                    else if (n.startsWith ("other")) want[2] = true; else if (n.startsWith ("instr")) inst = true;
+                }
+            if (! want[0] && ! want[1] && ! want[2] && ! want[3] && ! inst) want = { true, true, true, true };
+            const auto qs = st.getProperty ("quality", var()).toString().toLowerCase();
+            const int q = qs.startsWith ("fast") ? 0 : qs.startsWith ("best") ? 2 : qs.isEmpty() ? StemUI::savedQuality() : 1;
+            startStemSplit (wc->itemID, want, inst, q);
+            done.track = ct->getName(); done.label = "Stem Splitter"; done.to = "started (" + String (q == 0 ? "fast" : q == 2 ? "best" : "balanced") + ")"; return {};
+        }
         if (d == "beat")
         {
             const auto want = st.getProperty ("style", var()).toString();

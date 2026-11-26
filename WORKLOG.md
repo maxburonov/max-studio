@@ -2697,3 +2697,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-26 04:55 user: why not every function in Max AI -> COMMANDS lacked the Action List items.
 - 2026-11-26 04:57 user: commands to be added automatically -> COMMANDS built from both tables at run time (0.1.106).
 - 2026-11-26 04:58 0.1.106: --stem-bench (StemBench.h) written; AI commands; track header names.
+- 2026-11-26 05:08 user: AI also does things that have no command -> adding primitive steps.
+- 2026-11-26 05:15 0.1.107: Max AI steps clip / cycle / stems.
