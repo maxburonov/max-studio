@@ -189,6 +189,7 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"play"}   {"do":"stop"}   {"do":"goto","bar":9}
  {"do":"command","name":"<a name from COMMANDS>"}   any menu command or Action List item (Stem Splitter, Match to Reference ...), run on the current selection; for "split this track into stems" do {"do":"select","track":T} first, then {"do":"command","name":"Stem Splitter"} (it opens its own window where the user picks the parts and quality)
  {"do":"clip","track":T,"op":"split","bar":17}   cut the clip(s) under that bar; ops: split | delete | mute (+"on") | move (+"toBar") | duplicate | gain ("db": absolute, or "dbBy") | fadeIn / fadeOut ("seconds")
+     more clip ops: pitch ("semitones": audio pitch shift, or MIDI transpose) | stretch ("bars": make the clip that many bars long, audio or MIDI) | reverse | normalise ("db": peak, default -1) | quantize (MIDI: "grid" in beats 0.25 = 1/16, "strength" 0..1) | velocity (MIDI: "value" or "velocityBy")
      "bar" picks the clip under that bar (17.5 = half way); without "bar" it works on all of the track's clips
  {"do":"cycle","fromBar":9,"toBar":13}   set the loop range and turn it on; {"do":"cycle","on":false} turns it off
  {"do":"master","db":-3}  or "dbBy":-1   the master fader      {"do":"timeSig","numerator":6,"denominator":8}

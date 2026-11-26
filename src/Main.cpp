@@ -11237,6 +11237,7 @@ public:
         // Match to Reference, the AI: ..., Strip Silence, Convert Audio to MIDI ...): they were never in this list
         for (auto& x : extras)
             if (! aiExtraBlocked (x)) { auto nm = aiCommandName (x.name); if (nm.isNotEmpty()) cmds.addIfNotAlreadyThere (nm); }
+        { auto ms = QuickMacros::load(); for (int i = 0; i < ms.size(); ++i) if (ms[i].name.isNotEmpty()) cmds.addIfNotAlreadyThere ("Quick Action: " + ms[i].name); }
         o->setProperty ("COMMANDS", cmds.joinIntoString (" | "));
         {
             StringArray st;
@@ -11621,7 +11622,82 @@ public:
                 }
                 arrange.repaintClips(); return n > 0 ? String() : String ("that is not an audio clip");
             }
-            return "clip op: split | delete | mute | move | duplicate | gain | fadeIn | fadeOut";
+            // (2026-11-27 "Xoxlaganing") pitch / speed / reverse / normalise for audio; transpose / quantize / velocity for MIDI
+            if (op == "pitch" || op == "transpose")
+            {
+                int n = 0; const double st2 = num ("semitones", 0);
+                for (auto* c : cl)
+                {
+                    if (auto* ac = dynamic_cast<te::AudioClipBase*> (c))
+                    {
+                        if (ac->getTimeStretchMode() == te::TimeStretcher::disabled) ac->setTimeStretchMode (StretchModes::preferredFor (*c));
+                        ac->setPitchChange ((float) jlimit (-24.0, 24.0, st2)); ++n;
+                    }
+                    else if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                    {
+                        for (auto* nt : mc->getSequence().getNotes()) nt->setNoteNumber (jlimit (0, 127, nt->getNoteNumber() + (int) std::round (st2)), &e.getUndoManager());
+                        ++n;
+                    }
+                }
+                done.to = String (st2, 1) + " semitones"; arrange.repaintClips(); return n > 0 ? String() : String ("nothing to transpose there");
+            }
+            if (op == "stretch")
+            {
+                // the clip made `bars` bars long by its speed (audio) or by its notes (MIDI)
+                const double bars = num ("bars", 0);
+                if (bars <= 0) return "stretch needs bars";
+                const double newLen = (barToTime (1.0 + bars) - barToTime (1.0)).inSeconds();
+                for (auto* c : cl)
+                {
+                    auto pos = c->getPosition();
+                    const double ratio = newLen / jmax (0.001, pos.getLength().inSeconds());
+                    if (auto* ac = dynamic_cast<te::AudioClipBase*> (c))
+                    {
+                        if (ac->getAutoTempo()) ac->setAutoTempo (false);
+                        if (ac->getTimeStretchMode() == te::TimeStretcher::disabled) ac->setTimeStretchMode (StretchModes::preferredFor (*c));
+                        ac->setSpeedRatio (ac->getSpeedRatio() / ratio);
+                        c->setPosition ({ { pos.getStart(), te::TimeDuration::fromSeconds (newLen) }, te::TimeDuration::fromSeconds (pos.getOffset().inSeconds() * ratio) });
+                    }
+                    else if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                    {
+                        for (auto* nt : mc->getSequence().getNotes())
+                            nt->setStartAndLength (te::BeatPosition::fromBeats (nt->getStartBeat().inBeats() * ratio), te::BeatDuration::fromBeats (jmax (0.01, nt->getLengthBeats().inBeats() * ratio)), &e.getUndoManager());
+                        c->setLength (te::TimeDuration::fromSeconds (newLen), false);
+                    }
+                }
+                done.to = String (bars, 2) + " bars"; arrange.repaintClips(); return {};
+            }
+            if (op == "reverse" || op == "normalise")
+            {
+                int n = 0;
+                for (auto* c : cl)
+                    if (auto* wc = dynamic_cast<te::WaveAudioClip*> (c))
+                    {
+                        if (op == "reverse") wc->setIsReversed (! wc->getIsReversed());
+                        else Tools::normaliseClip (*wc, (float) jlimit (-24.0, 0.0, num ("db", -1.0)), false);
+                        ++n;
+                    }
+                done.to = op == "reverse" ? "reversed" : "peak " + String (num ("db", -1.0), 1) + " dB"; arrange.repaintClips(); return n > 0 ? String() : String ("that is not an audio clip");
+            }
+            if (op == "quantize" || op == "velocity")
+            {
+                int n = 0;
+                const double grid = jmax (0.0625, num ("grid", 0.25)), strength = jlimit (0.0, 1.0, num ("strength", 1.0));
+                for (auto* c : cl)
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                        for (auto* nt : mc->getSequence().getNotes())
+                        {
+                            if (op == "quantize")
+                            {
+                                const double a = nt->getStartBeat().inBeats(), snapped = std::round (a / grid) * grid;
+                                nt->setStartAndLength (te::BeatPosition::fromBeats (jmax (0.0, a + (snapped - a) * strength)), nt->getLengthBeats(), &e.getUndoManager());
+                            }
+                            else nt->setVelocity (jlimit (1, 127, st.getProperty ("velocityBy", var()).isVoid() ? (int) num ("value", 100) : nt->getVelocity() + (int) num ("velocityBy", 0)), &e.getUndoManager());
+                            ++n;
+                        }
+                done.to = op == "quantize" ? "grid " + String (grid) + " beat" : "velocity"; arrange.repaintClips(); return n > 0 ? String() : String ("no MIDI notes there");
+            }
+            return "clip op: split | delete | mute | move | duplicate | gain | fadeIn | fadeOut | pitch | stretch | reverse | normalise | quantize | velocity";
         }
         if (d == "master")
         {
@@ -11800,6 +11876,12 @@ public:
                     commands.invokeDirectly (id, false);
                     done.label = nm; return {};
                 }
+            }
+            if (want.startsWithIgnoreCase ("Quick Action:"))
+            {
+                auto ms = QuickMacros::load(); const auto nm = want.fromFirstOccurrenceOf (":", false, false).trim();
+                for (int i = 0; i < ms.size(); ++i)
+                    if (ms[i].name.equalsIgnoreCase (nm)) { aiSelectClipsOfSelectedTrack(); commands.invokeDirectly (macroBase + i, false); done.label = "Quick Action: " + ms[i].name; return {}; }
             }
             for (auto& x : extras)
                 if (! aiExtraBlocked (x) && aiCommandName (x.name).equalsIgnoreCase (want))
