@@ -11219,6 +11219,42 @@ public:
                         if (t->isArrangerTrack()) x->setProperty ("endBar", bar (c->getPosition().getEnd().inSeconds() - 0.001));
                         (t->isArrangerTrack() ? parts : markers).add (var (x.release()));
                     }
+        // (2026-11-27 "mixing engineer + arranger") facts a human would notice at first look: how full each part is, what is
+        // empty or untouched, the song length - the AI judges the arrangement and the mix from them
+        {
+            auto barOf = [&] (te::TimePosition tp) { auto bb = ts.toBarsAndBeats (tp); return (double) bb.bars + 1.0 + bb.beats.inBeats() / AI::Song::beatsPerBar (e); };
+            double songEnd = 0; int centre = 0, audioN = 0;
+            StringArray empty, bare;
+            for (auto t : aiTracks())
+                if (auto at = dynamic_cast<te::AudioTrack*> (t))
+                {
+                    ++audioN;
+                    if (at->getClips().isEmpty()) empty.add (at->getName());
+                    else for (auto* c : at->getClips()) songEnd = jmax (songEnd, barOf (c->getPosition().getEnd()));
+                    int fx = 0; for (auto p : at->pluginList) if (dynamic_cast<te::VolumeAndPanPlugin*> (p) == nullptr && dynamic_cast<te::LevelMeterPlugin*> (p) == nullptr) ++fx;
+                    if (fx == 0 && ! at->getClips().isEmpty()) bare.add (at->getName());
+                    if (auto vp = at->getVolumePlugin()) if (std::abs (vp->getPan()) < 0.02f) ++centre;
+                }
+            StringArray facts;
+            if (songEnd > 0) facts.add ("song length about " + String (roundToInt (songEnd - 1.0)) + " bars");
+            if (audioN >= 4 && centre == audioN) facts.add ("every track is panned to the centre");
+            if (! empty.isEmpty()) facts.add ("tracks with no clips: " + empty.joinIntoString (", "));
+            if (! bare.isEmpty()) facts.add ("tracks with no plug-ins at all: " + bare.joinIntoString (", "));
+            // how many tracks play in each song part
+            StringArray dens;
+            for (auto& pt : parts)
+            {
+                const double a = (double) pt.getProperty ("bar", var()), b = (double) pt.getProperty ("endBar", var()) + 1.0;
+                int n = 0;
+                for (auto t : aiTracks())
+                    if (auto at = dynamic_cast<te::AudioTrack*> (t))
+                        for (auto* c : at->getClips())
+                            if (! c->isMuted() && barOf (c->getPosition().getStart()) < b && barOf (c->getPosition().getEnd()) > a) { ++n; break; }
+                dens.add (pt.getProperty ("name", var()).toString() + " " + String (n));
+            }
+            if (! dens.isEmpty()) facts.add ("tracks playing per song part: " + dens.joinIntoString (" | "));
+            if (! facts.isEmpty()) o->setProperty ("FACTS", facts.joinIntoString ("; "));
+        }
         if (! parts.isEmpty()) o->setProperty ("songParts", parts);
         if (! markers.isEmpty()) o->setProperty ("markers", markers);
         // the plug-ins there are (effects and instruments), and the menu commands

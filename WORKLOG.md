@@ -2703,3 +2703,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-27 04:50 0.1.108: Max AI first maximising slice (context + steps + knowledge).
 - 2026-11-27 04:40 user: free choice -> MIDI + warp + Quick Actions steps for Max AI.
 - 2026-11-27 04:58 0.1.109: Max AI clip ops pitch/stretch/reverse/normalise/quantize/velocity + Quick Actions.
+- 2026-11-27 04:42 user: mix + arranger knowledge for project help.
+- 2026-11-27 05:10 0.1.110: Max AI project FACTS + review / arranger / recipes / genres knowledge + chips.

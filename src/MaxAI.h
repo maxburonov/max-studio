@@ -1063,7 +1063,7 @@ Rules:
             else
             {
                 chipsLabel = "TRY";
-                chips.add ("Add an audio track called Vocals"); chips.add ("Tempo 120"); chips.add ("Mute everything but drums and bass"); chips.add ("Add a marker Chorus at bar 17");
+                chips.add ("Review my mix"); chips.add ("What does the arrangement need?"); chips.add ("Make a first balance"); chips.add ("Mute everything but drums and bass");
             }
             resized(); repaint();
         }
