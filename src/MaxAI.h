@@ -220,6 +220,10 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
      search the user's own sound library (names and folders); comes back like inspect with ids S1, S2 ... (names only)
  {"do":"placeSample","sample":"S12","track":T|"new","name":"Piano","bar":17,"toBar":25}
      put a found sample on a track at a bar (loops follow the tempo; repeated up to toBar)
+ {"do":"placeMidi","sample":"S4","track":T|"new","name":"Piano","bar":1,"transpose":0,"channel":0}
+     a MIDI file found with findSamples (kind "midi") as a clip on an instrument track (a missing track is made). To "play it with
+     <an instrument>": addTrack instrument -> addPlugin (<an instrument from INSTRUMENTS>) -> placeMidi on it -> then inspect / findPreset
+     / preset for the sound (those need the plug-in first, so they come in the next round). Say the file's tempo if it differs from the project's.
  {"do":"rackSample","drum":"kick"|"snare"|"clap"|"hat"|"openHat"|"perc","sample":"S3"}
      the Step Rack's drum plays this sample (a channel is made if there is none); "beat" then writes the pattern
  {"do":"send","track":T,"to":"<a return track name, or a new one: Reverb / Delay / Vocal Plate ...>","db":-12,"plugin":"<effect for a new return>"}
@@ -991,6 +995,7 @@ Rules:
             else if (k == "send") { d.kind = "fader"; d.label = "Send to " + s.getProperty ("to", var()).toString(); }
             else if (k == "automate") { d.kind = "param"; d.label = "Automation"; }
             else if (k == "balance") { d.kind = "fader"; d.label = "Mix balance"; }
+            else if (k == "placeMidi") { d.kind = "music"; d.label = "MIDI clip"; }
             else if (k == "master") { d.kind = "fader"; d.label = "Master"; }
             else if (k == "timeSig") { d.kind = "tempo"; d.label = "Time signature"; }
             else if (k == "recArm") { d.kind = "track"; d.label = "Record arm"; }

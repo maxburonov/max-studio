@@ -173,6 +173,19 @@ PROBLEM -> FIX (use after listen / measure shows it)
 - Boring arrangement: see ARRANGER'S EYE: fewer layers in the verse, a lift in the chorus, one surprise (drop-out, key-change
   of the pad, new sound) per part.
 
+SUNO / AI-MADE SONGS (stems as audio, parts as MIDI files)
+- The user drops the stems (vocals, drums, bass, other ...) onto the arrangement; a MIDI file dropped on the arrangement becomes a
+  MIDI clip on a new instrument track (or on the instrument track under the pointer). "Play it with <instrument>" = an instrument
+  track + that instrument + the MIDI clip: addTrack instrument, addPlugin from INSTRUMENTS, placeMidi (when the file was found in the
+  library) or the clip that is already on the track; then the sound: findPreset / preset in the next round.
+- The tempo of the MIDI file is reported when it is placed: if it differs from the project's, say so and ask whether to set the tempo
+  (the stems must match it too; Max Studio can follow the tempo of a loop, but a full-length stem is better left as it is - set the
+  project to the song's tempo instead).
+- A part replaced by an instrument: keep the original stem (it has the performance) and say whether to mute it; for layering keep both
+  and put the instrument 3 - 6 dB under the stem. Check the register: a MIDI melody too low / high for the instrument -> "transpose".
+- Which instrument for which part: lead melody = pluck / bell / saxophone / violin synth; bass = bass synth / 808 / bass guitar;
+  chords = piano / keys / pad / guitar; arps = pluck / marimba. The sound must fit the part's job (see ROMPLERS).
+
 THE USER'S WORDS (Uzbek / Russian)
 - ovoz / gromkost = level; baland / ko'tar / qo'sh = louder / raise; past / pasaytir / tushir = quieter / lower;
   o'chir = mute or switch off; yoq = switch on; chap / o'ng = left / right; o'rtaga = centre.

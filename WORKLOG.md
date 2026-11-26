@@ -2705,3 +2705,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-27 04:58 0.1.109: Max AI clip ops pitch/stretch/reverse/normalise/quantize/velocity + Quick Actions.
 - 2026-11-27 04:42 user: mix + arranger knowledge for project help.
 - 2026-11-27 05:10 0.1.110: Max AI project FACTS + review / arranger / recipes / genres knowledge + chips.
+- 2026-11-27 04:46 user: Suno tracks + MIDI -> AI plays the named instrument from the MIDI.
+- 2026-11-27 05:35 0.1.111: MIDI import (drop + AI placeMidi) + Suno knowledge.

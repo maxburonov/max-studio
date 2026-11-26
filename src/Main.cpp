@@ -299,6 +299,7 @@ public:
         top.lcd.setGrid = [this] (double b) { arrange.view.gridBeats = b; arrange.repaint(); setStatus ("Grid " + LCDDisplay::gridName (b)); };
         arrange.onAddTrack = [this] (Component* c) { showAddTrack (c); };
         arrange.onStatus = [this] (const String& m) { setStatus (m); };
+        arrange.onNewInstrumentTrack = [this] (const String& n) { return addTrack (true, n, true); };
         arrange.chordLane.onDetect = [this] { detectChords(); };
         arrange.chordLane.onStatus = [this] (const String& m) { setStatus (m); };
         arrange.onOpenClip = [this] (te::Clip& c) { openClip (c); };
@@ -11734,6 +11735,32 @@ public:
                 done.to = op == "quantize" ? "grid " + String (grid) + " beat" : "velocity"; arrange.repaintClips(); return n > 0 ? String() : String ("no MIDI notes there");
             }
             return "clip op: split | delete | mute | move | duplicate | gain | fadeIn | fadeOut | pitch | stretch | reverse | normalise | quantize | velocity";
+        }
+        if (d == "placeMidi")
+        {
+            // a MIDI file (found with findSamples kind "midi") as a clip on an instrument track; "channel" picks one MIDI channel
+            const auto id = st.getProperty ("sample", var()).toString();
+            if (aiSamples.count (id) == 0 || ! aiSamples[id].existsAsFile()) return "no MIDI file " + id + " (find it first with findSamples, kind midi)";
+            te::AudioTrack* tr = nullptr;
+            const auto tref = st.getProperty ("track", var()).toString();
+            if (tref.isEmpty() || tref.equalsIgnoreCase ("new"))
+            {
+                const auto nm = st.getProperty ("name", var()).toString();
+                tr = addTrack (true, nm.isNotEmpty() ? nm : aiSamples[id].getFileNameWithoutExtension(), false);
+                aiNewTrack = tr;
+            }
+            else tr = dynamic_cast<te::AudioTrack*> (aiTrack (st.getProperty ("track", var())));
+            if (tr == nullptr) return "no track \"" + tref + "\"";
+            const double b0 = jmax (1.0, num ("bar", 1));
+            const int whole = (int) std::floor (b0);
+            const double startBeat = e.tempoSequence.toBeats (e.tempoSequence.toTime (te::tempo::BarsAndBeats { whole - 1, te::BeatDuration::fromBeats ((b0 - whole) * AI::Song::beatsPerBar (e)) })).inBeats();
+            auto r = MidiImport::intoTrack (*tr, aiSamples[id], startBeat, (int) num ("transpose", 0), (int) num ("channel", 0), st.getProperty ("clipName", var()).toString());
+            if (r.clip == nullptr) return r.error;
+            r.clip->setColour (TrackHelpers::colourOf (*tr));
+            done.track = tr->getName(); done.label = "MIDI at bar " + String (roundToInt (b0));
+            done.to = aiSamples[id].getFileNameWithoutExtension() + ": " + String (r.notes) + " notes, " + String (roundToInt (r.bars)) + " bars"
+                      + (r.fileBpm > 0 ? ", its tempo " + String (r.fileBpm, 1) + " BPM" : String());
+            arrange.repaintClips(); return {};
         }
         if (d == "master")
         {

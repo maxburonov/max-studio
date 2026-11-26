@@ -1085,7 +1085,7 @@ private:
         {
             thumb.clear();
             auto ch = BrowserIndex::midiChords (f, 8);
-            info = ch.isNotEmpty() ? "Chords: " + ch : String ("MIDI file - drag it onto an instrument track");
+            info = ch.isNotEmpty() ? "Chords: " + ch : String ("MIDI file - drag it onto the arrangement: a MIDI clip on an instrument track");
             repaint(); return;
         }
         thumb.setSource (new FileInputSource (f));

@@ -2,6 +2,7 @@
 #include "Project.h"
 #include "PeakFiles.h"
 #include "MouseActions.h"
+#include "MidiImport.h"
 
 //==============================================================================
 // View state for the arrange window (time <-> pixels, track heights)
@@ -5001,9 +5002,13 @@ public:
     void dropFiles (const StringArray& files, int x, int y)
     {
         auto& edit = project.getEdit();
-        StringArray audio;
+        StringArray audio, midi;
         for (auto& path : files)
-            if (te::AudioFile (edit.engine, File (path)).isValid()) audio.add (path);
+        {
+            if (File (path).hasFileExtension ("mid;midi")) midi.add (path);
+            else if (te::AudioFile (edit.engine, File (path)).isValid()) audio.add (path);
+        }
+        if (! midi.isEmpty()) dropMidi (midi, x, y);
         if (audio.isEmpty()) return;
         te::Track::Ptr target (dynamic_cast<te::AudioTrack*> (trackAtY (y)));
         auto t = te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (x - laneArea.getX())));
@@ -5030,6 +5035,37 @@ public:
         o.resizable = false;
         o.componentToCentreAround = this;
         o.launchAsync();
+    }
+
+    // (2026-11-27) MIDI files: each one a clip at the drop position, on the instrument track under the pointer, else on a new
+    // instrument track (its sound is then picked, as for any new instrument track)
+    std::function<te::AudioTrack* (const String&)> onNewInstrumentTrack;
+    void dropMidi (const StringArray& midi, int x, int y)
+    {
+        auto& edit = project.getEdit();
+        edit.getUndoManager().beginNewTransaction ("Insert MIDI");
+        auto t = te::TimePosition::fromSeconds (jmax (0.0, view.xToSec (x - laneArea.getX())));
+        auto beat = edit.tempoSequence.toBeats (t).inBeats();
+        if (view.snap && ! ModifierKeys::getCurrentModifiers().isShiftDown()) beat = std::round (beat / view.gridBeats) * view.gridBeats;
+        String msg;
+        for (int i = 0; i < midi.size(); ++i)
+        {
+            File f (midi[i]);
+            auto* under = dynamic_cast<te::AudioTrack*> (trackAtY (y));
+            te::AudioTrack* trk = (i == 0 && under != nullptr && TrackHelpers::findInstrument (under) != nullptr) ? under : nullptr;
+            if (trk == nullptr && onNewInstrumentTrack) trk = onNewInstrumentTrack (f.getFileNameWithoutExtension());
+            if (trk == nullptr) continue;
+            auto r = MidiImport::intoTrack (*trk, f, beat);
+            if (r.clip != nullptr)
+            {
+                r.clip->setColour (TrackHelpers::colourOf (*trk));
+                msg = f.getFileNameWithoutExtension() + ": " + String (r.notes) + " notes, " + String (roundToInt (r.bars)) + " bars"
+                      + (r.fileBpm > 0 ? ", the file's tempo is " + String (r.fileBpm, 1) + " BPM" : String());
+            }
+            else msg = r.error;
+        }
+        if (onStatus && msg.isNotEmpty()) onStatus (msg);
+        repaintClips(); repaint();
     }
 
     int forcedDropMode = -1;     // tests: skip the question
