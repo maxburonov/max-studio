@@ -191,6 +191,9 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"clip","track":T,"op":"split","bar":17}   cut the clip(s) under that bar; ops: split | delete | mute (+"on") | move (+"toBar") | duplicate | gain ("db": absolute, or "dbBy") | fadeIn / fadeOut ("seconds")
      "bar" picks the clip under that bar (17.5 = half way); without "bar" it works on all of the track's clips
  {"do":"cycle","fromBar":9,"toBar":13}   set the loop range and turn it on; {"do":"cycle","on":false} turns it off
+ {"do":"master","db":-3}  or "dbBy":-1   the master fader      {"do":"timeSig","numerator":6,"denominator":8}
+ {"do":"recArm","track":T,"on":true}   record-arm a track that has an input          {"do":"deleteTrack","track":T}   only when the user asked to remove it
+ {"do":"setting","name":"<a name from SETTINGS>","value":"on"|"off"|"<a choice word>"|<number>}   an app setting (Settings window)
  {"do":"stems","track":T,"parts":["vocals","drums","bass","other","instrumental"],"quality":"fast"|"balanced"|"best"}   the Stem Splitter without its window, on that track's audio clip (use this when the user already said what they want)
  If something has no command or step, build it from the steps that exist (select, clip, command ...), or say in "say" what is missing.
  {"do":"sidechain","track":T,"plugin":"<a plug-in on T>","from":"<another track>"|"none"}   feed a track into the plug-in's sidechain input
@@ -987,6 +990,11 @@ Rules:
             else if (k == "send") { d.kind = "fader"; d.label = "Send to " + s.getProperty ("to", var()).toString(); }
             else if (k == "automate") { d.kind = "param"; d.label = "Automation"; }
             else if (k == "balance") { d.kind = "fader"; d.label = "Mix balance"; }
+            else if (k == "master") { d.kind = "fader"; d.label = "Master"; }
+            else if (k == "timeSig") { d.kind = "tempo"; d.label = "Time signature"; }
+            else if (k == "recArm") { d.kind = "track"; d.label = "Record arm"; }
+            else if (k == "deleteTrack") { d.kind = "track"; d.label = "Delete track"; }
+            else if (k == "setting") { d.kind = "param"; d.label = "Setting: " + s.getProperty ("name", var()).toString(); }
             else if (k == "clip") { d.kind = "track"; d.label = "Clip: " + s.getProperty ("op", var()).toString(); }
             else if (k == "cycle") { d.kind = "transport"; d.label = "Cycle"; }
             else if (k == "stems") { d.kind = "music"; d.label = "Stem Splitter"; }

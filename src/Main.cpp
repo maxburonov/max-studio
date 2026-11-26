@@ -11155,6 +11155,14 @@ public:
         o->setProperty ("key", e.state.getProperty ("maxKey").toString());
         if (auto ts0 = ts.getTimeSig (0)) o->setProperty ("timeSig", String (ts0->numerator.get()) + "/" + String (ts0->denominator.get()));
         o->setProperty ("playheadBar", bar (e.getTransport().getPosition().inSeconds()));
+        {
+            auto& tp = e.getTransport();
+            if (tp.looping) o->setProperty ("loopBars", String (bar (tp.getLoopRange().getStart().inSeconds())) + "-" + String (bar (tp.getLoopRange().getEnd().inSeconds())));
+            if (auto mv = e.getMasterVolumePlugin()) o->setProperty ("masterDb", std::round (mv->getVolumeDb() * 10.0f) / 10.0f);
+            StringArray sel;
+            for (auto* c : project.getSelection().getItemsOfType<te::Clip>()) if (sel.size() < 12) sel.add (c->getName());
+            if (! sel.isEmpty()) o->setProperty ("selectedClips", sel.joinIntoString (" | "));
+        }
         o->setProperty ("playing", e.getTransport().isPlaying());
         o->setProperty ("selectedTrack", project.selectedTrack != nullptr ? project.selectedTrack->getName() : String());
         Array<var> tracks;
@@ -11171,6 +11179,21 @@ public:
                 for (auto p : at->pluginList) if (p->isSynth()) kind = "instrument";
                 if (auto vp = at->getVolumePlugin()) { tr->setProperty ("volumeDb", std::round (vp->getVolumeDb() * 10.0f) / 10.0f); tr->setProperty ("pan", roundToInt (vp->getPan() * 100.0f)); }
                 tr->setProperty ("clips", at->getClips().size());
+                // (2026-11-27, "Max AI ni maksimallashtir") where the clips are, so it can cut / move / fade them by bar
+                Array<var> cl; int shown = 0;
+                for (auto* c : at->getClips())
+                {
+                    if (++shown > 12) break;
+                    auto x = std::make_unique<DynamicObject>();
+                    x->setProperty ("name", c->getName());
+                    auto barF = [&] (te::TimePosition tp) { auto bb = ts.toBarsAndBeats (tp); return std::round ((bb.bars + 1 + bb.beats.inBeats() / AI::Song::beatsPerBar (e)) * 10.0) / 10.0; };
+                    x->setProperty ("fromBar", barF (c->getPosition().getStart()));
+                    x->setProperty ("toBar", barF (c->getPosition().getEnd()));
+                    if (c->isMuted()) x->setProperty ("muted", true);
+                    if (auto* ac = dynamic_cast<te::AudioClipBase*> (c)) if (std::abs (ac->getGainDB()) > 0.05f) x->setProperty ("gainDb", std::round (ac->getGainDB() * 10.0f) / 10.0f);
+                    cl.add (var (x.release()));
+                }
+                if (! cl.isEmpty()) tr->setProperty ("clipList", cl);
             }
             tr->setProperty ("kind", kind);
             if (t->isMuted (false)) tr->setProperty ("mute", true);
@@ -11215,6 +11238,13 @@ public:
         for (auto& x : extras)
             if (! aiExtraBlocked (x)) { auto nm = aiCommandName (x.name); if (nm.isNotEmpty()) cmds.addIfNotAlreadyThere (nm); }
         o->setProperty ("COMMANDS", cmds.joinIntoString (" | "));
+        {
+            StringArray st;
+            for (auto& d : Prefs::S().all())
+                if (d.type == Prefs::Type::toggle || d.type == Prefs::Type::choice || d.type == Prefs::Type::number)
+                    st.addIfNotAlreadyThere (d.label + (d.type == Prefs::Type::choice ? " {" + d.choices.joinIntoString (" / ") + "}" : d.type == Prefs::Type::number ? " (" + String (d.min) + ".." + String (d.max) + " " + d.unit + ")" : String()));
+            o->setProperty ("SETTINGS", st.joinIntoString (" | "));
+        }
         { StringArray b; for (auto& x : AI::Gen::styles()) b.add (x.name); o->setProperty ("BEAT_STYLES", b.joinIntoString (" | ")); }
         { StringArray f; for (auto& x : AI::Song::forms()) f.add (x.name); o->setProperty ("SONG_FORMS", f.joinIntoString (" | ")); }
         return var (o.release());
@@ -11592,6 +11622,76 @@ public:
                 arrange.repaintClips(); return n > 0 ? String() : String ("that is not an audio clip");
             }
             return "clip op: split | delete | mute | move | duplicate | gain | fadeIn | fadeOut";
+        }
+        if (d == "master")
+        {
+            auto mv = e.getMasterVolumePlugin();
+            if (mv == nullptr) return "no master fader";
+            const float db = (float) jlimit (-60.0, 6.0, st.getProperty ("dbBy", var()).isVoid() ? num ("db", 0) : mv->getVolumeDb() + num ("dbBy", 0));
+            done.label = "Master"; done.from = String (mv->getVolumeDb(), 1) + " dB"; mv->setVolumeDb (db); done.to = String (db, 1) + " dB"; return {};
+        }
+        if (d == "timeSig")
+        {
+            auto* sig = e.tempoSequence.getTimeSig (0);
+            const int n = (int) num ("numerator", 4), dn = (int) num ("denominator", 4);
+            if (sig == nullptr || n < 1 || n > 32 || (dn != 2 && dn != 4 && dn != 8 && dn != 16)) return "a time signature like 3/4, 4/4, 6/8";
+            done.label = "Time signature"; done.from = String (sig->numerator.get()) + "/" + String (sig->denominator.get());
+            sig->numerator = n; sig->denominator = dn; done.to = String (n) + "/" + String (dn); top.repaint(); arrange.repaint(); return {};
+        }
+        if (d == "recArm")
+        {
+            auto* at = dynamic_cast<te::AudioTrack*> (aiTrack (st.getProperty ("track", var())));
+            if (at == nullptr) return "no audio track \"" + st.getProperty ("track", var()).toString() + "\"";
+            int n = 0;
+            for (auto in : e.getAllInputDevices()) if (te::isOnTargetTrack (*in, *at, 0)) { in->setRecordingEnabled (at->itemID, onOff()); ++n; }
+            if (n == 0) return at->getName() + " has no input - pick one in its header first";
+            done.track = at->getName(); done.label = "Record arm"; done.to = onOff() ? "armed" : "off"; arrange.repaint(); return {};
+        }
+        if (d == "deleteTrack")
+        {
+            auto* t = aiTrack (st.getProperty ("track", var()));
+            if (t == nullptr || t->isMasterTrack() || t->isTempoTrack() || t->isMarkerTrack() || t->isChordTrack() || t->isArrangerTrack()) return "no such track to delete";
+            done.label = "Delete track"; done.to = t->getName(); done.track = {};
+            if (aiNewTrack.get() == t) aiNewTrack = nullptr;
+            if (project.selectedTrack.get() == t) project.selectedTrack = nullptr;
+            e.deleteTrack (t); arrange.repaint(); return {};
+        }
+        if (d == "setting")
+        {
+            // an app setting by its label from SETTINGS (a toggle: on / off; a choice: one of its words; a number)
+            const auto want = st.getProperty ("name", var()).toString().trim();
+            const Prefs::Def* hit = nullptr;
+            for (auto& def : Prefs::S().all())
+            {
+                if (def.type != Prefs::Type::toggle && def.type != Prefs::Type::choice && def.type != Prefs::Type::number) continue;
+                if (def.label.equalsIgnoreCase (want)) { hit = &def; break; }
+                if (hit == nullptr && want.length() >= 4 && def.label.containsIgnoreCase (want)) hit = &def;
+            }
+            if (hit == nullptr) return "no setting \"" + want + "\"";
+            const auto v = st.getProperty ("value", var());
+            const auto vs = v.toString().trim();
+            done.label = hit->label; done.from = Prefs::S().get (hit->key).toString();
+            if (hit->type == Prefs::Type::toggle)
+            {
+                const bool on = v.isBool() ? (bool) v : ! (vs.equalsIgnoreCase ("off") || vs.equalsIgnoreCase ("false") || vs == "0" || vs.equalsIgnoreCase ("no"));
+                Prefs::S().set (hit->key, on); done.from = {}; done.to = on ? "on" : "off";
+            }
+            else if (hit->type == Prefs::Type::choice)
+            {
+                int idx = -1;
+                for (int i = 0; i < hit->choices.size(); ++i) if (hit->choices[i].equalsIgnoreCase (vs)) idx = i;
+                for (int i = 0; i < hit->choices.size() && idx < 0; ++i) if (hit->choices[i].containsIgnoreCase (vs) && vs.isNotEmpty()) idx = i;
+                if (idx < 0 && vs.containsOnly ("0123456789")) idx = vs.getIntValue();
+                if (! isPositiveAndBelow (idx, hit->choices.size())) return hit->label + ": one of " + hit->choices.joinIntoString (" / ");
+                Prefs::S().set (hit->key, idx); done.from = {}; done.to = hit->choices[idx];
+            }
+            else
+            {
+                const double x = jlimit (hit->min, hit->max, vs.retainCharacters ("+-0123456789.,").replaceCharacter (',', '.').getDoubleValue());
+                Prefs::S().set (hit->key, x); done.from = {}; done.to = String (x) + " " + hit->unit;
+            }
+            if (hit->restart) done.to << " (after a restart)";
+            return {};
         }
         if (d == "cycle")
         {
