@@ -2710,3 +2710,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-27 04:53 user: ideas for rebuilding Suno tracks (answered, no code).
 - 2026-11-27 04:56 user: audio->MIDI and AI? (answered)
 - 2026-11-27 04:56 user: would arrangement-process videos help (answered).
+- 2026-11-27 04:58 user: hearing not needed, send videos (waiting).
