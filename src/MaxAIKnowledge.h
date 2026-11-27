@@ -185,6 +185,18 @@ THE USER'S OWN SESSIONS (Uzbek estrada / Latin pop; from his screen recordings, 
   whole part; the solo role passing from one instrument to the next (brass, then strings, then zurna / saz) instead of all at once; two
   bass layers (a low synth for the floor, a mid / slap for the notes); strum guitar panned in a L / R pair; hats / shakers as steady 8ths
   or 16ths dotted rows, loops of the traditional drums continuous through the part.
+- Metre and tempo: he counts in 2/4 (his bar = half a 4/4 bar; parts change every 8 or 16 of his bars); tempos seen 85 - 122 BPM.
+  When he says "bar", ask or check the time signature before counting.
+- His percussion is layers: kick + snare / clap + 2 - 4 hats, then several 1 - 2 bar loops repeated end to end (doira, nog'ora, qayroq,
+  shaker, cajon, tabla), each quiet on its own. An intro may be only the traditional loops; kick, snare and hats enter together.
+  A percussion loop avoids the downbeat (hits on the 3rd, 4th and 6th 16th of the 2/4 bar); the kick owns the downbeat.
+- His bass is busy and short: 16th notes in groups of two or three with rests, chord notes and octave jumps, a pickup on the last 16th
+  before the bar, an 8-bar shape repeated; a mid / slap layer doubles some notes. Not a held root.
+- His chords: pad / rhodes hold 1 - 2 bars; triads in the middle register move by the smallest steps (shared notes stay); pluck stabs
+  twice per 2/4 bar on off 16ths (the 4th and the 7th of eight); accordion / piano chords on the off-beats; an ostinato of three
+  notes above the chords with the middle note accented.
+- His melodies: a 4-bar arch motif repeated from another note (bell, pluck); strings in three voices (two doubling, one counter-line,
+  legato, stepwise); solo instruments answer the vocal in short phrases and take turns.
 - These are his habits, not rules for every song: when his session does not show something, do not claim it.
 
 SUNO / AI-MADE SONGS (stems as audio, parts as MIDI files)

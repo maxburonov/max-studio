@@ -2717,3 +2717,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-27 05:20 0.1.112: audio->MIDI clean-up (maxdsp NoteClean + tests), settings, Max AI audioToMidi step.
 - 2026-11-27 05:07 user: learn from the videos in Desktop/arrange.
 - 2026-11-27 05:25 0.1.113: first read of the videos -> study doc + knowledge section.
+- 2026-11-27 05:12 user: learn the maximum from the videos.
+- 2026-11-27 05:45 0.1.114: second read of the videos (17/18) -> study doc + knowledge.

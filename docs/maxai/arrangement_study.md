@@ -52,3 +52,62 @@ impact + crash at the part edge", "drone under a part", "phrase items of 4 / 8 /
   piano-roll frames; reading them needs full-size frames of those rolls (the contact sheets are too small). To do on the videos the
   user marks as finished songs.
 - 14 recordings not opened yet.
+
+# Second read (2026-11-27, "maksimal o'rgan"): 17 of 18 recordings
+
+All 18 are the user's own sessions in one DAW with one track template. 17 were read (one, video_2026-11-27_05-04-43, would not
+upload): every one by a contact sheet (6 - 12 frames), 10 full-size frames for the patterns. Positions below are read from the grid
+on screen by eye (a 16th is about 7 px in those frames): right to the 16th in the clear frames, approximate elsewhere. No audio.
+
+## Tempo and metre (read from the transport)
+- Every session is counted in **2/4**. Tempos seen: 85, 100, 105, 122 BPM; one song has a tempo map (about 78 - 87 BPM, a live take
+  followed by the grid). So his "bar" is half a 4/4 bar: a 16-bar part on his ruler is 8 bars of 4/4. Parts change on his bars
+  17, 33, 49, 65 ... and at 2/4 that is every 8 or 16 of his bars.
+
+## Percussion
+- Layers, not one kit: kick, snare / clap / snap, 2 - 4 hats, then 2 - 8 LOOP tracks (audio loops and MIDI percussion from a national
+  drum kit), DOIRA loops 1 - 4, NOG'ORA 1 - 3, QAYROQ (castanet stones), PAQA-PAQ, shaker 1 - 3, cajon, tabla, timbales, bongo fills.
+  Items are 1 or 2 bars long and repeated end to end; each layer has its own fader (loops around -2 .. -7 dB, small percussion
+  -12 .. -25 dB).
+- A MIDI percussion loop (two pitches, low / high), per 2/4 bar of eight 16ths: hits on 16ths 3, 4 and 6 (high, low, high) -
+  nothing on the downbeat; the kick has the downbeat.
+- Qayroq: a steady row of short notes on every 8th with two alternating pitches. Paqa-paq: sparse, 2 - 3 hits in the second half of
+  every other bar (an answer, not a pulse).
+- An intro often has only the traditional loops (doira / nog'ora) and percussion for 4 - 8 bars; the kick, snare and hats come in
+  together at the first full part.
+
+## Bass
+- Two layers: BASS (a synth, fader about -8 dB) and SLAP / MID / ORGAN MID BASS doubling some of its notes; REESE / SUB bass only in
+  breaks or intros.
+- The line is busy and short: mostly 16th-long notes in groups of two or three with rests between, stepping through chord notes with
+  octave jumps, a different shape every bar, the same 8-bar shape repeated for the part. Often a short pickup note on the last
+  16th before the bar line. It is not a held root.
+
+## Chords and comping
+- PAD / RHODES: long notes, one chord per 1 - 2 bars.
+- Piano-roll frame (grid 1/8, velocities visible): triads in the middle register (around C4), three voices, each chord 1 - 2 bars,
+  moving by the smallest steps (one or two voices change, the others stay - inversions chosen so that notes are shared), all at
+  velocity 100. Above it an ostinato around C5: a three-note figure (upper, middle, lower) twice per bar on 16ths, the middle note
+  accented (100) and the outer ones softer (80).
+- PLUCK chord stabs: four-note voicing, two hits per 2/4 bar on the off 16ths (the 4th and the 7th of eight) - never on the beat.
+- AKKORD (accordion / organ chord): short stabs on the off-beats, in pairs. PIANO-CHORD: a steady off-beat 8th row.
+- Acoustic guitar: recorded live as strum + arpeggio, double-tracked and panned (GTR 1 L / 1 R, 2 L / 2 R), plus a programmed strum
+  library for chords.
+
+## Melody instruments
+- BELL / pluck motif: a 4-bar arch (up to a peak and down, stepwise with one leap), then the same shape again starting from another
+  note - 8 bars, repeated.
+- Strings: three voices; STR 1 and STR 2 play the same line (doubling, likely an octave apart), STR 3 a slower counter-line; notes of
+  1 - 2 bars, overlapping (legato), mostly stepwise.
+- Solo instruments are short phrases answering the vocal: zurna, duduk, clarinet, sax, trumpet, violin (some as live audio L / R),
+  saz / mandolin (stereo pairs), a Balkan-style brass ensemble, an accordion solo. Several are bounced to audio after playing.
+- Backing vocals: 4 - 8 audio tracks in L / R pairs, colour-coded, under a VOCAL / VC-DEMO guide.
+
+## Part edges
+- HIT on the downbeat, CRASH from the downbeat for about 2 bars, FILL 1 - 3 in the last bar before it, a reversed FX swell into it.
+  The pad and chords start exactly on the edge; the bass may start a 16th early.
+
+## Mix habits visible
+- Faders pulled well down (-8 .. -25 dB) with the master at 0. An EQ, a compressor, a room reverb, a tape delay, a transient shaper and
+  a vocal compressor are one click away on the toolbar; a console-style channel strip rack on the vocal; a high-pass around 100 Hz
+  seen on a guitar.
