@@ -174,6 +174,7 @@ PROBLEM -> FIX (use after listen / measure shows it)
   of the pad, new sound) per part.
 
 THE USER'S OWN SESSIONS (Uzbek estrada / Latin pop; from his screen recordings, 2026-11-27; docs/maxai/arrangement_study.md)
+(He read these and said they are right, 2026-11-27 05:38: use them as his style when you write parts or review his songs.)
 - His track template, by family (each family a folder): drums (kick, snare, clap, snap, hats, loops, cajon, shaker, stomp) + traditional
   drum loops (dovul = frame drum, nog'ora = kettle drums); transitions (fill, hit, crash, voc fx, fx); harmony (pad, piano / latin piano,
   rhodes, accordion = garmon, acoustic guitar chords and strum L / R, electric chord guitar, strings 1 - 3, brass stabs); bass (a low
