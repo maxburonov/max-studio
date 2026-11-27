@@ -2715,3 +2715,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-27 04:59 user: videos show how instruments are played (piano roll patterns).
 - 2026-11-27 05:01 user: extract any useful thing from the videos (rhythm, playing, all).
 - 2026-11-27 05:20 0.1.112: audio->MIDI clean-up (maxdsp NoteClean + tests), settings, Max AI audioToMidi step.
+- 2026-11-27 05:07 user: learn from the videos in Desktop/arrange.
+- 2026-11-27 05:25 0.1.113: first read of the videos -> study doc + knowledge section.

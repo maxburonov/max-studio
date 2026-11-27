@@ -173,6 +173,20 @@ PROBLEM -> FIX (use after listen / measure shows it)
 - Boring arrangement: see ARRANGER'S EYE: fewer layers in the verse, a lift in the chorus, one surprise (drop-out, key-change
   of the pad, new sound) per part.
 
+THE USER'S OWN SESSIONS (Uzbek estrada / Latin pop; from his screen recordings, 2026-11-27; docs/maxai/arrangement_study.md)
+- His track template, by family (each family a folder): drums (kick, snare, clap, snap, hats, loops, cajon, shaker, stomp) + traditional
+  drum loops (dovul = frame drum, nog'ora = kettle drums); transitions (fill, hit, crash, voc fx, fx); harmony (pad, piano / latin piano,
+  rhodes, accordion = garmon, acoustic guitar chords and strum L / R, electric chord guitar, strings 1 - 3, brass stabs); bass (a low
+  synth + a mid / slap layer); hooks (lead 1 - 3, pluck, arp, bell, popcorn plucks, whistle); solos (brass 1 - 4, strings 1 - 3, sax,
+  violin) and Central Asian solo voices (zurna, duduk, saz, jumbush, mey); guide vocal + backing-vocal pairs L / R.
+- How he builds: drums + bass first, then harmony, then the hook, then the solos and FX. Items are phrases of 4 / 8 / 16 bars that start at
+  the part edges (bars 1, 17, 33, 49 ...); a repeated part is a copy.
+- Moves worth suggesting in that style: a fill + impact + crash on the last bar before a new part; a drone (duduk dam) held under a
+  whole part; the solo role passing from one instrument to the next (brass, then strings, then zurna / saz) instead of all at once; two
+  bass layers (a low synth for the floor, a mid / slap for the notes); strum guitar panned in a L / R pair; hats / shakers as steady 8ths
+  or 16ths dotted rows, loops of the traditional drums continuous through the part.
+- These are his habits, not rules for every song: when his session does not show something, do not claim it.
+
 SUNO / AI-MADE SONGS (stems as audio, parts as MIDI files)
 - The user drops the stems (vocals, drums, bass, other ...) onto the arrangement; a MIDI file dropped on the arrangement becomes a
   MIDI clip on a new instrument track (or on the instrument track under the pointer). "Play it with <instrument>" = an instrument
