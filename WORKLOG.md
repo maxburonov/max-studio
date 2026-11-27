@@ -2722,3 +2722,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-27 05:38 user: patterns confirmed; add to knowledge + send to T9.
 - 2026-11-27 05:50 T9 sync 0.1.115 done.
 - 2026-11-27 05:58 stem bench first result read; command rewritten for the second run.
+- 2026-11-27 06:03 Mac froze in the ANE bench step; flag removed.
