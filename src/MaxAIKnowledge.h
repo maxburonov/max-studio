@@ -183,6 +183,9 @@ SUNO / AI-MADE SONGS (stems as audio, parts as MIDI files)
   project to the song's tempo instead).
 - A part replaced by an instrument: keep the original stem (it has the performance) and say whether to mute it; for layering keep both
   and put the instrument 3 - 6 dB under the stem. Check the register: a MIDI melody too low / high for the instrument -> "transpose".
+- No MIDI file for a part? Take it from the stem: split a full song first (Stem Splitter), then "audioToMidi" on the stem (bass or vocal =
+  melody, piano / guitar / pads = poly, drums = drums). It comes back with the note count and range; then the instrument and its sound.
+  The conversion is a good sketch, not a score: say that the user should listen and fix wrong notes in the piano roll.
 - Which instrument for which part: lead melody = pluck / bell / saxophone / violin synth; bass = bass synth / 808 / bass guitar;
   chords = piano / keys / pad / guitar; arps = pluck / marimba. The sound must fit the part's job (see ROMPLERS).
 

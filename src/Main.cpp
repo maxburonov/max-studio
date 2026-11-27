@@ -9892,6 +9892,29 @@ public:
     }
 
     // Audio -> MIDI (melody or drums) onto a new MIDI track under the clip
+    // Max AI's "audioToMidi" step: the conversion runs in the background; the panel is told when it ends
+    bool a2mForAI = false, a2mStarted = false;
+    void a2mAIDone (bool ok, const String& info, const String& why)
+    {
+        if (! a2mForAI) return;
+        a2mForAI = false;
+        if (aiPanel != nullptr) aiPanel->stepFinished (ok, info, ok ? String ("converted") : String(), why);
+    }
+    struct A2MResult { bool ok = false; int notes = 0, before = 0, lowest = 0, highest = 0; String clip; };
+    A2MResult lastA2M;        // what the last conversion gave (Max AI reads it)
+    // the notes of a conversion after the clean-up settings (Settings > Editing > Audio to MIDI)
+    std::vector<AudioToMidi::Note> a2mFinish (const std::vector<AudioToMidi::Note>& notes, te::WaveAudioClip& wc, bool mono, String* what = nullptr)
+    {
+        auto& e = project.getEdit();
+        int root = -1; bool minor = false;
+        Warp::parseKey (e.state.getProperty ("maxKey").toString(), root, minor);
+        const double bpm = e.tempoSequence.getTempo (0) != nullptr ? e.tempoSequence.getTempo (0)->getBpm() : 0.0;
+        maxdsp::notes::Report rep;
+        auto out = AudioToMidi::cleanNotes (notes, wc.getPosition().getStart().inSeconds(), bpm, root, minor, mono, &rep);
+        if (what != nullptr && (int) out.size() != (int) notes.size())
+            *what = " (cleaned: " + String ((int) notes.size()) + " -> " + String ((int) out.size()) + ")";
+        return out;
+    }
     void audioToMidi (bool drums) { audioToMidi (drums ? 1 : 0); }
     // mode 0: melody (one note at a time), 1: drums, 2: polyphonic (piano, guitar, chords) - 0 and 2 use the note model
     // (Neural Engine) when it is in the build, the pitch tracker otherwise. The UI does not name the model (user 10:56).
@@ -9910,7 +9933,27 @@ public:
             const auto speed = jmax (0.001, c->getSpeedRatio());
             for (auto& n : notes) { n.start /= speed; n.len /= speed; }
             if (notes.empty()) { setStatus ("No notes found in " + c->getName()); return; }
-            AudioToMidi::toTrack (project, *c, notes, drums);
+            {
+                // drums: only the grid setting applies (no pitch to fix); the hits keep their kick / snare / hat notes
+                const auto q = (int) Prefs::S().get ("a2m.quantize");
+                if (Prefs::S().getBool ("a2m.clean") && q > 0)
+                {
+                    auto& e0 = project.getEdit();
+                    const double bpm0 = e0.tempoSequence.getTempo (0) != nullptr ? e0.tempoSequence.getTempo (0)->getBpm() : 0.0;
+                    if (bpm0 > 0)
+                    {
+                        maxdsp::QuantizeGrid g; g.gridBeats = q == 1 ? 1.0 : q == 2 ? 0.5 : q == 3 ? 0.25 : 0.125; g.strength = 1.0;
+                        const double off = c->getPosition().getStart().inSeconds();
+                        for (auto& n : notes)
+                        {
+                            const double b = (n.start + off) * bpm0 / 60.0;
+                            n.start = jmax (0.0, g.lineFor (b) * 60.0 / bpm0 - off);
+                        }
+                    }
+                }
+            }
+            auto* dmc = AudioToMidi::toTrack (project, *c, notes, drums);
+            lastA2M = { dmc != nullptr, (int) notes.size(), (int) notes.size(), 0, 0, c->getName() };
             setStatus (String ((int) notes.size()) + " drum hits turned into MIDI on a new track - add an instrument with the empty slot");
             return;
         }
@@ -9920,6 +9963,7 @@ public:
         auto result = std::make_shared<decltype (AudioToMidi::melody (*audio, rate))>();
         const bool neural = NeuralModels::haveNotes();
         if (mode == 2 && ! neural) { setStatus ("Chords / polyphonic audio to MIDI is not in this build"); return; }
+        a2mStarted = true;
         runInBackground ("Audio to MIDI: " + c->getName(),
                          [audio, result, rate, neural, mode]
                          {
@@ -9933,16 +9977,32 @@ public:
                              else if (mode == 0) *result = AudioToMidi::melody (*audio, rate);
                              AudioToMidi::velocitiesFromAudio (*result, *audio, rate);     // the dynamics as played
                          },
-                         [this, clipID, result]
+                         [this, clipID, result, mode]
                          {
                              auto* wc = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (project.getEdit(), clipID));
-                             if (wc == nullptr || wc->getTrack() == nullptr) return;
+                             if (wc == nullptr || wc->getTrack() == nullptr) { a2mAIDone (false, {}, "the clip was removed"); return; }
                              auto notes = *result;
                              auto speed = jmax (0.001, wc->getSpeedRatio());
                              for (auto& n : notes) { n.start /= speed; n.len /= speed; }
-                             if (notes.empty()) { setStatus ("No notes found in " + wc->getName()); return; }
-                             AudioToMidi::toTrack (project, *wc, notes, false);
-                             setStatus (String ((int) notes.size()) + " notes turned into MIDI on a new track - add an instrument with the empty slot");
+                             if (notes.empty()) { setStatus ("No notes found in " + wc->getName()); a2mAIDone (false, {}, "no notes found in " + wc->getName()); return; }
+                             String what;
+                             const auto before = (int) notes.size();
+                             notes = a2mFinish (notes, *wc, mode == 0, &what);
+                             if (notes.empty()) { setStatus ("No notes left in " + wc->getName() + " after the clean-up (Settings > Editing > Audio to MIDI)"); a2mAIDone (false, {}, "no notes left after the clean-up"); return; }
+                             auto* mcl = AudioToMidi::toTrack (project, *wc, notes, false);
+                             int lo = 127, hi = 0; for (auto& n : notes) { lo = jmin (lo, n.pitch); hi = jmax (hi, n.pitch); }
+                             const auto msg = String ((int) notes.size()) + " notes turned into MIDI on a new track" + what + " - add an instrument with the empty slot";
+                             lastA2M = { mcl != nullptr, (int) notes.size(), before, lo, hi, wc->getName() };
+                             setStatus (msg);
+                             if (mcl != nullptr)
+                            {
+                                auto* nt = dynamic_cast<te::AudioTrack*> (mcl->getTrack());
+                                if (nt != nullptr) aiNewTrack = nt;
+                                a2mAIDone (true, "AUDIO TO MIDI: " + wc->getName() + " -> " + String ((int) notes.size()) + " notes (" + String (before) + " found, "
+                                                 + String (before - (int) notes.size()) + " removed by the clean-up), range " + MidiMessage::getMidiNoteName (lo, true, true, 4) + " - "
+                                                 + MidiMessage::getMidiNoteName (hi, true, true, 4) + ", on the new track \"" + (nt != nullptr ? nt->getName() : String()) + "\" (it has no instrument yet: add one)", {});
+                            }
+                            else a2mAIDone (false, {}, "could not make the MIDI track");
                          });
     }
 
@@ -11735,6 +11795,37 @@ public:
                 done.to = op == "quantize" ? "grid " + String (grid) + " beat" : "velocity"; arrange.repaintClips(); return n > 0 ? String() : String ("no MIDI notes there");
             }
             return "clip op: split | delete | mute | move | duplicate | gain | fadeIn | fadeOut | pitch | stretch | reverse | normalise | quantize | velocity";
+        }
+        if (d == "audioToMidi")
+        {
+            // an audio clip on a track -> MIDI on a new instrument track (what the menu's Convert Audio to MIDI does, with the clean-up
+            // settings); "mode": melody (default) | drums | poly. Comes back with the note count and range, then add an instrument.
+            auto* ct = dynamic_cast<te::ClipTrack*> (aiTrack (st.getProperty ("track", var())));
+            te::WaveAudioClip* wc = nullptr;
+            if (ct != nullptr)
+            {
+                const bool hasBar = ! st.getProperty ("bar", var()).isVoid();
+                const auto at = barToTime (num ("bar", 1));
+                for (auto* c : ct->getClips())
+                    if (auto* w = dynamic_cast<te::WaveAudioClip*> (c))
+                        if (wc == nullptr && (! hasBar || (c->getPosition().getStart() <= at && at < c->getPosition().getEnd()))) wc = w;
+            }
+            if (wc == nullptr) return "no audio clip there to convert";
+            if (a2mForAI) return "a conversion is running already";
+            const auto mode = st.getProperty ("mode", var()).toString().toLowerCase();
+            project.getSelection().selectOnly (wc);
+            done.track = ct->getName(); done.label = "Audio to MIDI";
+            if (mode.startsWith ("drum"))
+            {
+                lastA2M = {};
+                audioToMidi (1);
+                if (! lastA2M.ok) return "no drum hits found in " + wc->getName();
+                done.to = String (lastA2M.notes) + " drum hits on a new track"; return {};
+            }
+            a2mStarted = false; a2mForAI = true;
+            audioToMidi (mode.startsWith ("poly") || mode.startsWith ("chord") ? 2 : 0);
+            if (! a2mStarted) { a2mForAI = false; return mode.startsWith ("poly") ? "polyphonic conversion is not available in this build" : "could not read " + wc->getName(); }
+            done.async = true; done.to = "converting..."; return {};
         }
         if (d == "placeMidi")
         {

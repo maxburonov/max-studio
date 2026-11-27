@@ -2711,3 +2711,7 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-27 04:56 user: audio->MIDI and AI? (answered)
 - 2026-11-27 04:56 user: would arrangement-process videos help (answered).
 - 2026-11-27 04:58 user: hearing not needed, send videos (waiting).
+- 2026-11-27 04:58 user: strengthen audio->MIDI.
+- 2026-11-27 04:59 user: videos show how instruments are played (piano roll patterns).
+- 2026-11-27 05:01 user: extract any useful thing from the videos (rhythm, playing, all).
+- 2026-11-27 05:20 0.1.112: audio->MIDI clean-up (maxdsp NoteClean + tests), settings, Max AI audioToMidi step.

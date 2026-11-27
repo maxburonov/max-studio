@@ -1,5 +1,6 @@
 #pragma once
 // included from Main.cpp
+#include "maxdsp/NoteClean.h"
 
 //==============================================================================
 // Audio -> MIDI, done on the computer (no model download):
@@ -237,6 +238,29 @@ namespace AudioToMidi
     }
 
     // puts the notes into a MIDI clip on a new track right under the audio track
+    // (2026-11-27) the clean-up after a conversion (maxdsp/NoteClean.h), by the settings "Audio to MIDI"; `clipStartSec` is where the
+    // clip starts in the project (the grid is the project's, not the clip's); keyRoot -1 = no key; mono: a melody
+    inline std::vector<Note> cleanNotes (const std::vector<Note>& in, double clipStartSec, double bpm, int keyRoot, bool keyMinor, bool mono,
+                                         maxdsp::notes::Report* rep = nullptr)
+    {
+        if (! Prefs::S().getBool ("a2m.clean") || in.empty()) return in;
+        maxdsp::notes::Options o;
+        o.minLen = Prefs::S().getDouble ("a2m.minLenMs") / 1000.0;
+        o.mono = mono;
+        if (Prefs::S().getBool ("a2m.snapKey") && keyRoot >= 0) { o.keyRoot = keyRoot; o.keyMinor = keyMinor; }
+        const int q = (int) Prefs::S().get ("a2m.quantize");
+        if (q > 0 && bpm > 0)
+        {
+            o.useGrid = true; o.bpm = bpm; o.grid.gridBeats = q == 1 ? 1.0 : q == 2 ? 0.5 : q == 3 ? 0.25 : 0.125; o.grid.strength = 1.0;
+        }
+        std::vector<maxdsp::notes::Note> v;
+        for (auto& n : in) v.push_back ({ n.start + clipStartSec, n.len, n.pitch, n.vel });
+        auto out = maxdsp::notes::clean (std::move (v), o, rep);
+        std::vector<Note> back;
+        for (auto& n : out) back.push_back ({ jmax (0.0, n.start - clipStartSec), n.len, n.pitch, n.vel });
+        return back;
+    }
+
     inline te::MidiClip* toTrack (Project& project, te::WaveAudioClip& c, const std::vector<Note>& notes, bool isDrums)
     {
         auto& edit = project.getEdit();

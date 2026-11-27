@@ -23,3 +23,16 @@ What changed:
 - Piano / chords: a held note "struck again" by a louder note an octave, a twelfth or two octaves above is dropped
   (most of the extra notes were these).
 - The windows and messages do not name the models.
+
+## Clean-up after converting (2026-11-27)
+
+`maxdsp/include/maxdsp/NoteClean.h` (standard C++20, tests in `maxdsp/tests/test_noteclean.cpp`, 5 cases / 29 checks, all pass on
+made-up note lists with the faults a pitch tracker has) fixes what a person fixes by hand afterwards: a dropout inside one note
+(same pitch again within 60 ms = one note), an octave slip between two equal notes, notes shorter than 60 ms, quiet harmonics found as
+notes (a note an octave / twelfth / two octaves above a much louder one starting with it), notes out of a range (folded by octaves),
+notes out of the project's key (moved to the nearest scale note, off by default), one note at a time for a melody, and starts pulled
+to a grid (the project's grid, not the clip's). Settings > Editing > Audio to MIDI: clean-up on / off, shortest note, key, grid.
+What is NOT measured: how much this improves real recordings - the tests only prove that each rule does what it says on lists made to
+trigger it. The thresholds (60 ms, the ghost ratio, the 12-semitone slip rule) are starting values. To measure: convert a real vocal /
+bass with the clean-up off and on, count the notes by ear or against a known MIDI file (tools/a2m/a2m_eval.py with real material).
+Max AI can run the conversion ("audioToMidi" step) and gets the note count and range back.

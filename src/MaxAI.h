@@ -220,6 +220,9 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
      search the user's own sound library (names and folders); comes back like inspect with ids S1, S2 ... (names only)
  {"do":"placeSample","sample":"S12","track":T|"new","name":"Piano","bar":17,"toBar":25}
      put a found sample on a track at a bar (loops follow the tempo; repeated up to toBar)
+ {"do":"audioToMidi","track":T,"bar":1,"mode":"melody"|"poly"|"drums"}   the audio clip (under that bar, else the first) -> notes on a NEW instrument track
+     (melody: a voice / bass / lead line; poly: chords, piano, guitar; drums: kick / snare / hat). It takes a moment and comes back like inspect with the
+     note count and range, then add an instrument to that track ("addPlugin" with the new track's name) and a preset. Split a full song into stems first.
  {"do":"placeMidi","sample":"S4","track":T|"new","name":"Piano","bar":1,"transpose":0,"channel":0}
      a MIDI file found with findSamples (kind "midi") as a clip on an instrument track (a missing track is made). To "play it with
      <an instrument>": addTrack instrument -> addPlugin (<an instrument from INSTRUMENTS>) -> placeMidi on it -> then inspect / findPreset
@@ -995,6 +998,7 @@ Rules:
             else if (k == "send") { d.kind = "fader"; d.label = "Send to " + s.getProperty ("to", var()).toString(); }
             else if (k == "automate") { d.kind = "param"; d.label = "Automation"; }
             else if (k == "balance") { d.kind = "fader"; d.label = "Mix balance"; }
+            else if (k == "audioToMidi") { d.kind = "music"; d.label = "Audio to MIDI"; }
             else if (k == "placeMidi") { d.kind = "music"; d.label = "MIDI clip"; }
             else if (k == "master") { d.kind = "fader"; d.label = "Master"; }
             else if (k == "timeSig") { d.kind = "tempo"; d.label = "Time signature"; }

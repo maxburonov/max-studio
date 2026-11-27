@@ -178,6 +178,12 @@ namespace Prefs
             };
             add (d);
         }
+        // (2026-11-27) Audio to MIDI: what is fixed in the notes after the conversion (maxdsp/NoteClean.h)
+        add (toggle ("a2m.clean", "Editing", "Audio to MIDI", "Clean up the notes after converting", "Joins a note the tracker dropped for a moment, fixes octave slips, removes clicks and quiet harmonics found as notes", true));
+        add (number ("a2m.minLenMs", "Editing", "Audio to MIDI", "Shortest note kept", "Shorter notes are dropped as clicks or noise", 60, 0, 300, 10, "ms"));
+        add (toggle ("a2m.snapKey", "Editing", "Audio to MIDI", "Move notes outside the project's key into it", "Uses the project key (set it in the top bar or ask Max AI). Off keeps chromatic notes as they were played", false));
+        add (choice ("a2m.quantize", "Editing", "Audio to MIDI", "Pull note starts to the grid", "Full strength; after converting you can still quantize in the piano roll",
+                     { "Off", "1/4", "1/8", "1/16", "1/32" }, 0));
         add (toggle ("edit.autoFades", "Editing", "Clips", "Short fades on new audio clips", "Fades on the edges of new / cut audio clips, so they never click", true));
         {
             auto d = number ("edit.fadeMs", "Editing", "Clips", "Short fade length", "The fade in / out those clips get", 5, 1, 50, 1, "ms");
