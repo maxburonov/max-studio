@@ -14,6 +14,7 @@
 //   - Claude with the user's own API key, typed into Settings > Max AI (billed to that key; "Test the key" checks it)
 //   - Simple: offline, a handful of plain commands understood without any model ("vox -3 db", "mute drums", "tempo 120")
 #include "MaxAIKnowledge.h"
+#include "Glass.h"
 
 namespace MaxAI
 {
@@ -375,80 +376,123 @@ Rules:
         void visibilityChanged() override { if (host().state) host().state (isVisible(), busy); }
 
         //======================================================================
+        // (0.1.116, design/maxai_compact_v1.png) a compact glass-look card: 540 px wide, as tall as the chat needs
+        // (a side column with "what changed" opens on "Details"). Main asks wantedSize() and places it.
+        std::function<void()> onWanted;                                       // the wanted size changed: place the panel again
+        void setLimits (int w, int h) { if (w != maxW || h != maxH) { maxW = w; maxH = h; updateWanted(); } }
+        Point<int> wantedSize()
+        {
+            if (targetH <= 0) updateWanted();
+            if (shownH <= 0.0f) shownH = (float) targetH;
+            return { fullWidth(), jmin (maxH, (int) std::round (shownH)) };
+        }
+
+        // test screenshots only (MAXSTUDIO_SHOT=maxai...): 0 empty, 1 working, 2 done with "what changed", 3 the same with Details open
+        void demo (int mode)
+        {
+            msgs.clear(); sideTracks.clear(); showSide = false; pending.clear(); next = 0; busy = false; undone = false;
+            if (mode >= 1)
+            {
+                Msg a; a.me = true; a.text = "Make a first balance and split the vocal into parts"; a.age = 1.0f; msgs.push_back (a);
+                Msg b; b.text = "Drums and bass are the loudest; the vocal sits 4 dB under the keys. I bring the vocal up, pan the keys wide and split the vocal.";
+                b.sub = "4 steps " + String (CharPointer_UTF8 ("\xc2\xb7")) + " one Undo"; b.age = 1.0f;
+                auto st = [] (const char* kind, const char* label, const char* track, const char* from, const char* to, int state)
+                { Step s; s.d.kind = kind; s.d.label = label; s.d.track = track; s.d.from = from; s.d.to = to; s.state = state; s.age = 1.0f; return s; };
+                const int done = mode == 1 ? 1 : 1;
+                b.steps = { st ("fader", "Fader", "Vocal", "-8.0", "-4.5 dB", done), st ("pan", "Pan", "Keys", "C", "R 30", mode == 1 ? 0 : 1),
+                            st ("music", "Stem Splitter", "Vocal", "", "", mode == 1 ? 0 : 1), st ("fader", "Master", "", "-3.0", "-1.0 dB", mode == 1 ? 0 : 1) };
+                msgs.push_back (b);
+                if (mode == 1) { next = 1; busy = true; started = Time::getMillisecondCounterHiRes(); }
+                else
+                {
+                    TrackChange v; v.name = "Vocal"; v.count = 2; v.fader = true; v.fromDb = -8.0f; v.toDb = -4.5f; v.plugins.add ("Max Voice"); v.colour = Colour (0xffff3d9a);
+                    TrackChange k; k.name = "Keys"; k.count = 1; k.colour = Colour (0xff1fd16a);
+                    sideTracks = { v, k };
+                    tryNext.clear(); tryNext.add ("Tame the esses on Vocal"); tryNext.add ("Pan Bass 0 (centre)");
+                    showSide = mode == 3;
+                }
+            }
+            for (auto& m : msgs) m.age = 1.0f;
+            updateChips(); resized(); list.relayout(); repaint();
+            if (onWanted) onWanted();
+        }
+
         void paint (Graphics& g) override
         {
             const auto& p = P();
             auto r = getLocalBounds().toFloat();
-            g.setColour (p.bg1); g.fillRoundedRectangle (r, 14.0f);
-            // header
+            const float rad = 20.0f;
+            // the glass look: a deep tint with a little colour in two corners, a lit top edge
+            g.setGradientFill (ColourGradient (Colour::fromFloatRGBA (0.21f, 0.22f, 0.30f, 0.97f), 0.0f, 0.0f, Colour::fromFloatRGBA (0.11f, 0.12f, 0.17f, 0.98f), 0.0f, r.getHeight(), false));
+            g.fillRoundedRectangle (r, rad);
             {
-                auto h = r.withHeight ((float) headH);
-                Path hp; hp.addRoundedRectangle (h.getX(), h.getY(), h.getWidth(), h.getHeight(), 14.0f, 14.0f, true, true, false, false);
-                g.setGradientFill (ColourGradient (p.bg2.brighter (0.03f), 0, h.getY(), p.bg2, 0, h.getBottom(), false)); g.fillPath (hp);
-                g.setColour (p.line); g.fillRect (h.getX(), h.getBottom() - 1, h.getWidth(), 1.0f);
+                g.setGradientFill (ColourGradient (p.accent.withAlpha (0.16f), 0.0f, 0.0f, p.accent.withAlpha (0.0f), 320.0f, 220.0f, true));
+                g.fillRoundedRectangle (r, rad);
+                g.setGradientFill (ColourGradient (Glass::violet().withAlpha (0.14f), r.getRight(), r.getBottom(), Glass::violet().withAlpha (0.0f), r.getRight() - 340.0f, r.getBottom() - 240.0f, true));
+                g.fillRoundedRectangle (r, rad);
             }
             // the sign in its tile: the ring turns, the glow breathes (slowly when idle)
             {
                 auto t = tileR;
                 const float breathe = busy ? 0.55f + 0.45f * std::sin (phase * 4.0f) : 0.25f + 0.25f * std::pow (std::sin (phase * 0.785f), 8.0f);
-                for (int k = 3; k >= 1; --k) { g.setColour (p.accent.withAlpha (0.07f * (float) (4 - k) * (0.6f + breathe))); g.fillRoundedRectangle (t.expanded ((float) k * 2.5f), 13.0f); }
-                g.setColour (p.bg0); g.fillRoundedRectangle (t, 11.0f);
-                g.setColour (p.line2); g.drawRoundedRectangle (t.reduced (0.5f), 11.0f, 1.0f);
+                for (int k = 3; k >= 1; --k) { g.setColour (p.accent.withAlpha (0.06f * (float) (4 - k) * (0.6f + breathe))); g.fillRoundedRectangle (t.expanded ((float) k * 2.0f), 11.0f); }
+                g.setColour (Colour::fromFloatRGBA (0.04f, 0.05f, 0.09f, 0.6f)); g.fillRoundedRectangle (t, 9.0f);
+                g.setColour (Colours::white.withAlpha (0.18f)); g.drawRoundedRectangle (t.reduced (0.5f), 9.0f, 1.0f);
                 if (busy)
                 {
-                    Path ring; ring.addRoundedRectangle (t.reduced (0.5f), 11.0f);
+                    Path ring; ring.addRoundedRectangle (t.reduced (0.5f), 9.0f);
                     const float len = ring.getLength(), a = std::fmod (phase * 0.6f, 1.0f) * len;
                     for (int i = 0; i < 12; ++i)
                     {
-                        const auto pt = ring.getPointAlongPath (std::fmod (a + (float) i * 3.0f, len));
-                        g.setColour (p.accent2.withAlpha (0.08f * (float) (i + 1))); g.fillEllipse (pt.x - 1.6f, pt.y - 1.6f, 3.2f, 3.2f);
+                        const auto pt = ring.getPointAlongPath (std::fmod (a + (float) i * 2.4f, len));
+                        g.setColour (p.accent2.withAlpha (0.08f * (float) (i + 1))); g.fillEllipse (pt.x - 1.4f, pt.y - 1.4f, 2.8f, 2.8f);
                     }
                 }
-                MaxAiGlyph::draw (g, t.reduced (7.0f), busy ? phase * 0.9f : -1.0f, p.accent, Colour (0xff9cc6ff));
+                MaxAiGlyph::draw (g, t.reduced (5.5f), busy ? phase * 0.9f : -1.0f, p.accent, Colour (0xff9cc6ff));
             }
             // name (shimmers while it works) and the status line
             {
-                auto nr = Rectangle<float> (tileR.getRight() + 14, tileR.getY() - 1, 220, 22);
-                g.setFont (FontOptions (17.0f, Font::bold));
+                auto nr = Rectangle<float> (tileR.getRight() + 10, tileR.getY() - 3, 120, 18);
+                g.setFont (FontOptions (14.0f, Font::bold));
                 if (busy)
                 {
                     const double f = std::fmod (phase * 0.7, 1.4) - 0.2;
-                    ColourGradient cg (p.text, nr.getX(), 0, p.text, nr.getX() + 70, 0, false);
+                    ColourGradient cg (p.text, nr.getX(), 0, p.text, nr.getX() + 56, 0, false);
                     cg.addColour (jlimit (0.01, 0.99, f), Colour (0xff9cc6ff));
                     cg.addColour (jlimit (0.0, 1.0, f - 0.15), p.text); cg.addColour (jlimit (0.0, 1.0, f + 0.15), p.text);
                     g.setGradientFill (cg);
                 }
                 else g.setColour (p.text);
                 g.drawText ("Max AI", nr, Justification::centredLeft);
-                auto sr = nr.translated (0, 22).withHeight (18);
-                g.setColour (busy ? p.accent2 : p.text3);
+                auto sr = nr.translated (0, 18).withHeight (15);
+                g.setColour (busy ? p.accent2 : p.green);
                 g.fillEllipse (sr.getX(), sr.getCentreY() - 3, 6, 6);
-                g.setFont (FontOptions (12.0f));
-                g.drawText (statusText(), sr.withTrimmedLeft (11).withWidth (420), Justification::centredLeft);
+                g.setColour (p.text3); g.setFont (FontOptions (11.0f));
+                g.drawText (statusText(), sr.withTrimmedLeft (11).withWidth (jmax (60.0f, segR.getX() - sr.getX() - 18)), Justification::centredLeft, true);
             }
             // brain switch, clear, close
             {
-                g.setColour (p.bg0); g.fillRoundedRectangle (segR, 8.0f);
-                g.setColour (p.line2); g.drawRoundedRectangle (segR.reduced (0.5f), 8.0f, 1.0f);
-                const char* names[] = { "Claude \xc2\xb7 your plan", "API key", "Offline" };
+                g.setColour (Colours::black.withAlpha (0.28f)); g.fillRoundedRectangle (segR, segR.getHeight() * 0.5f);
+                g.setColour (Colours::white.withAlpha (0.14f)); g.drawRoundedRectangle (segR.reduced (0.5f), segR.getHeight() * 0.5f, 1.0f);
+                const char* names[] = { "Plan", "Key", "Offline" };
                 for (int i = 0; i < 3; ++i)
                 {
                     auto b = segB[(size_t) i];
-                    if ((int) brain() == i) { g.setColour (p.bg3); g.fillRoundedRectangle (b.reduced (3), 6.0f); }
-                    g.setColour ((int) brain() == i ? p.text : p.text3); g.setFont (FontOptions (12.0f));
-                    g.drawText (String (CharPointer_UTF8 (names[i])), b, Justification::centred);
+                    if ((int) brain() == i) { g.setColour (Colours::white.withAlpha (0.18f)); g.fillRoundedRectangle (b.reduced (0.0f, 2.0f), (b.getHeight() - 4.0f) * 0.5f); }
+                    g.setColour ((int) brain() == i ? Colours::white : p.text3); g.setFont (FontOptions (11.5f));
+                    g.drawText (names[i], b, Justification::centred);
                 }
                 iconButton (g, clearR, hoverIcon == 0); iconButton (g, closeR, hoverIcon == 1);
                 g.setColour (p.text2);
                 {   // clear: a circular arrow
-                    Path a; const auto c = clearR.getCentre(); a.addCentredArc (c.x, c.y, 6.5f, 6.5f, 0.0f, 0.6f, 5.4f, true);
-                    g.strokePath (a, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
-                    Path h; const auto e = a.getCurrentPosition(); h.addTriangle (e.x - 3.5f, e.y - 2.0f, e.x + 2.0f, e.y - 3.5f, e.x + 0.5f, e.y + 2.5f); g.fillPath (h);
+                    Path a; const auto c = clearR.getCentre(); a.addCentredArc (c.x, c.y, 5.5f, 5.5f, 0.0f, 0.6f, 5.4f, true);
+                    g.strokePath (a, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+                    Path h; const auto e = a.getCurrentPosition(); h.addTriangle (e.x - 3.2f, e.y - 1.8f, e.x + 1.8f, e.y - 3.2f, e.x + 0.4f, e.y + 2.2f); g.fillPath (h);
                 }
                 {   // close: a cross
                     const auto c = closeR.getCentre(); Path x;
-                    x.startNewSubPath (c.x - 5, c.y - 5); x.lineTo (c.x + 5, c.y + 5); x.startNewSubPath (c.x + 5, c.y - 5); x.lineTo (c.x - 5, c.y + 5);
-                    g.strokePath (x, PathStrokeType (1.5f, PathStrokeType::curved, PathStrokeType::rounded));
+                    x.startNewSubPath (c.x - 4, c.y - 4); x.lineTo (c.x + 4, c.y + 4); x.startNewSubPath (c.x + 4, c.y - 4); x.lineTo (c.x - 4, c.y + 4);
+                    g.strokePath (x, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
                 }
             }
             // a light runs along the top edge while it works
@@ -456,123 +500,233 @@ Rules:
             {
                 const float w = r.getWidth() * 0.3f, x = std::fmod (phase * 0.45f, 1.3f) * (r.getWidth() + w) - w;
                 ColourGradient cg (p.accent.withAlpha (0.0f), x, 0, p.accent.withAlpha (0.0f), x + w, 0, false);
-                cg.addColour (0.5, Colour (0xff9cc6ff)); cg.addColour (0.3, p.accent); cg.addColour (0.7, p.accent);
+                cg.addColour (0.5, Colour (0xff9cc6ff)); cg.addColour (0.3, p.accent); cg.addColour (0.7, Glass::violet());
                 g.setGradientFill (cg);
-                g.saveState(); g.reduceClipRegion (Rectangle<int> (12, 0, getWidth() - 24, 3));
+                g.saveState(); g.reduceClipRegion (Rectangle<int> (16, 0, getWidth() - 32, 3));
                 g.fillRect (x, 0.0f, w, 2.0f);
                 g.setOpacity (0.35f); g.fillRect (x, 0.0f, w, 3.0f);
                 g.restoreState();
             }
-            // "AI sees"
+            // "AI sees": small pills under the header
             {
-                auto cr = r.withTrimmedTop ((float) headH).withHeight ((float) ctxH);
-                g.setColour (p.bg1.darker (0.12f)); g.fillRect (cr);
-                g.setColour (p.line); g.fillRect (cr.getX(), cr.getBottom() - 1, cr.getWidth(), 1.0f);
-                g.setColour (p.text3); g.setFont (FontOptions (12.0f));
-                g.drawText ("AI sees", cr.withTrimmedLeft (20).withWidth (60), Justification::centredLeft);
-                float x = cr.getX() + 74;
+                const int mw = mainWidth();
+                auto cr = Rectangle<float> (0.0f, (float) headH, (float) mw, (float) ctxH);
+                float x = cr.getX() + 14;
                 for (int i = 0; i < ctx.size(); ++i)
                 {
-                    const float w = GlyphArrangement::getStringWidth (Font (FontOptions (12.0f)), ctx[i]) + 20 + (i == 0 && ctxColour.getAlpha() > 0 ? 14.0f : 0.0f);
-                    if (x + w > cr.getRight() - 20) break;
-                    auto c = Rectangle<float> (x, cr.getCentreY() - 12, w, 24);
-                    g.setColour (p.bg2); g.fillRoundedRectangle (c, 6.0f);
-                    g.setColour (p.line2.withAlpha (0.6f)); g.drawRoundedRectangle (c.reduced (0.5f), 6.0f, 1.0f);
+                    const float w = GlyphArrangement::getStringWidth (Font (FontOptions (11.5f)), ctx[i]) + 20 + (i == 0 && ctxColour.getAlpha() > 0 ? 14.0f : 0.0f);
+                    if (x + w > cr.getRight() - 14) break;
+                    auto c = Rectangle<float> (x, cr.getY() + 1, w, 22);
+                    g.setColour (Colours::white.withAlpha (0.12f)); g.fillRoundedRectangle (c, 11.0f);
+                    g.setColour (Colours::white.withAlpha (0.14f)); g.drawRoundedRectangle (c.reduced (0.5f), 11.0f, 1.0f);
                     auto tr = c.withTrimmedLeft (10);
-                    if (i == 0 && ctxColour.getAlpha() > 0) { g.setColour (ctxColour); g.fillRoundedRectangle (tr.getX(), c.getCentreY() - 4.5f, 9, 9, 2.0f); tr.removeFromLeft (14); }
-                    g.setColour (p.text2); g.drawText (ctx[i], tr, Justification::centredLeft);
-                    x += w + 8;
+                    if (i == 0 && ctxColour.getAlpha() > 0) { g.setColour (ctxColour); g.fillRoundedRectangle (tr.getX(), c.getCentreY() - 4.0f, 8, 8, 2.0f); tr.removeFromLeft (14); }
+                    g.setColour (Colour (0xffdcdce6)); g.setFont (FontOptions (11.5f)); g.drawText (ctx[i], tr, Justification::centredLeft);
+                    x += w + 6;
+                }
+                g.setColour (Colours::white.withAlpha (0.12f)); g.fillRect (0.0f, (float) (headH + ctxH - 1), (float) mw, 1.0f);
+            }
+            // nothing said yet
+            if (msgs.empty())
+            {
+                g.setColour (p.text3); g.setFont (FontOptions (12.5f));
+                g.drawFittedText ("Say what you want done, or ask for a review of the mix or the arrangement.", chatR.reduced (16, 10).withHeight (36), Justification::topLeft, 2);
+            }
+            // the right column (Details)
+            if (! sideR.isEmpty())
+            {
+                g.saveState();
+                Path clip; clip.addRoundedRectangle (r, rad); g.reduceClipRegion (clip);
+                paintSide (g);
+                g.restoreState();
+            }
+            g.setColour (Colours::white.withAlpha (0.12f)); g.fillRect (0.0f, (float) bottomY, (float) mainWidth(), 1.0f);
+            // suggestions
+            if (! shownChips.isEmpty())
+            {
+                g.setColour (p.text3); g.setFont (FontOptions (10.0f, Font::bold));
+                g.drawText (shownLabel, chipLabelR, Justification::centredLeft);
+                for (int i = 0; i < (int) chipR.size(); ++i) chip (g, chipR[(size_t) i], shownChips[i], hoverChip == i);
+            }
+            // what changed: Details / Undo all / Keep
+            if (! resultR.isEmpty() && btnR.size() == 3)
+            {
+                int total = 0; for (auto& t : sideTracks) total += t.count;
+                g.setColour (p.text2); g.setFont (FontOptions (12.0f));
+                g.drawText (String (total) + (total == 1 ? " change" : " changes") + String (CharPointer_UTF8 (" \xc2\xb7 ")) + String ((int) sideTracks.size()) + (sideTracks.size() == 1 ? " track" : " tracks"),
+                            resultR.withRight (btnR[2].getX() - 8), Justification::centredLeft, true);
+                const String labels[] = { "Keep", "Undo all", String ("Details ") + String (CharPointer_UTF8 (showSide ? "\xe2\x80\xb9" : "\xe2\x80\xba")) };
+                for (int i = 0; i < 3; ++i)
+                {
+                    auto b = btnR[(size_t) i]; const bool over = hoverBtn == i;
+                    if (i == 0)
+                    {
+                        g.setColour (p.accent.withAlpha (0.30f)); g.fillRoundedRectangle (b.translated (0, 2), 13.0f);
+                        g.setGradientFill (ColourGradient (p.accent.brighter (over ? 0.10f : 0.0f), b.getX(), 0, Glass::violet().brighter (over ? 0.10f : 0.0f), b.getRight(), 0, false));
+                        g.fillRoundedRectangle (b, 13.0f);
+                        g.setColour (Colours::white);
+                    }
+                    else
+                    {
+                        g.setColour (Colours::white.withAlpha (over ? 0.20f : 0.12f)); g.fillRoundedRectangle (b, 13.0f);
+                        g.setColour (Colours::white.withAlpha (0.16f)); g.drawRoundedRectangle (b.reduced (0.5f), 13.0f, 1.0f);
+                        g.setColour (i == 1 && undone ? p.text3 : p.text);
+                    }
+                    g.setFont (FontOptions (12.0f, Font::bold)); g.drawText (labels[i], b, Justification::centred);
                 }
             }
-            // the right column and the bottom
-            if (! sideR.isEmpty()) paintSide (g);
-            g.setColour (p.line); g.fillRect (0.0f, (float) bottomY, r.getWidth(), 1.0f);
-            if (! sideR.isEmpty()) g.fillRect (sideR.getX() - 1, (float) (headH + ctxH), 1.0f, (float) bottomY - (float) (headH + ctxH));
-            // suggestions
-            g.setColour (p.text3); g.setFont (FontOptions (11.0f, Font::bold));
-            g.drawText (chipsLabel, chipLabelR, Justification::centredLeft);
-            for (int i = 0; i < (int) chipR.size(); ++i) chip (g, chipR[(size_t) i], chips[i], hoverChip == i);
             // the input
             {
                 const bool f = input.hasKeyboardFocus (true);
-                g.setColour (p.bg0); g.fillRoundedRectangle (inputR, 10.0f);
-                if (f) { g.setColour (p.accent.withAlpha (0.16f)); g.drawRoundedRectangle (inputR.expanded (2.0f), 12.0f, 3.0f); }
-                g.setColour (f || busy ? p.accent : p.line2); g.drawRoundedRectangle (inputR.reduced (0.5f), 10.0f, 1.0f);
+                g.setColour (Colours::black.withAlpha (0.30f)); g.fillRoundedRectangle (inputR, 14.0f);
+                if (f) { g.setColour (p.accent.withAlpha (0.22f)); g.drawRoundedRectangle (inputR.expanded (1.5f), 15.0f, 3.0f); }
+                g.setColour (f || busy ? p.accent : Colours::white.withAlpha (0.18f)); g.drawRoundedRectangle (inputR.reduced (0.5f), 14.0f, 1.0f);
                 if (busy && input.isEmpty())
                     for (int i = 0; i < 3; ++i)
                     {
                         const float a = 0.35f + 0.65f * (0.5f + 0.5f * std::sin (phase * 6.0f - (float) i * 0.9f));
-                        g.setColour (p.accent2.withAlpha (a)); g.fillEllipse (inputR.getX() + 18 + (float) i * 11, inputR.getCentreY() - 3, 6, 6);
+                        g.setColour (p.accent2.withAlpha (a)); g.fillEllipse (inputR.getX() + 16 + (float) i * 11, inputR.getCentreY() - 3, 6, 6);
                     }
-                g.setColour (p.text3.withAlpha (0.8f)); g.setFont (FontOptions (11.5f));
+                g.setColour (p.text3.withAlpha (0.8f)); g.setFont (FontOptions (10.5f));
                 if (! waiting) g.drawText (String (CharPointer_UTF8 ("\xe2\x8f\x8e send \xc2\xb7 Esc close")), hintR, Justification::centredRight);
                 // the mic (voice comes later): dim
-                iconButton (g, micR, false);
                 {
                     const auto c = micR.getCentre(); g.setColour (p.text3);
-                    g.drawRoundedRectangle (c.x - 3, c.y - 7, 6, 10, 3.0f, 1.4f);
-                    Path m; m.addCentredArc (c.x, c.y - 1, 6, 6, 0.0f, MathConstants<float>::pi * 0.5f, MathConstants<float>::pi * 1.5f, true);
-                    g.strokePath (m, PathStrokeType (1.4f)); g.drawLine (c.x, c.y + 5, c.x, c.y + 8, 1.4f);
+                    g.drawRoundedRectangle (c.x - 2.5f, c.y - 6, 5, 9, 2.5f, 1.3f);
+                    Path m; m.addCentredArc (c.x, c.y - 1, 5.5f, 5.5f, 0.0f, MathConstants<float>::pi * 0.5f, MathConstants<float>::pi * 1.5f, true);
+                    g.strokePath (m, PathStrokeType (1.3f)); g.drawLine (c.x, c.y + 4.5f, c.x, c.y + 7.5f, 1.3f);
                 }
                 if (waiting)
                 {   // Stop: ends the listening render
-                    g.setColour (p.red.withAlpha (0.85f)); g.fillRoundedRectangle (sendR, 8.0f);
-                    g.setColour (Colours::white); g.fillRoundedRectangle (sendR.withSizeKeepingCentre (12, 12), 2.0f);
-                    g.setColour (p.text3); g.setFont (FontOptions (11.5f));
+                    g.setColour (p.red.withAlpha (0.85f)); g.fillRoundedRectangle (sendR, 10.0f);
+                    g.setColour (Colours::white); g.fillRoundedRectangle (sendR.withSizeKeepingCentre (11, 11), 2.0f);
                 }
                 else
                 {
                     const bool can = ! input.isEmpty() && ! busy;
-                    g.setColour (can ? p.accent : p.bg3); g.fillRoundedRectangle (sendR, 8.0f);
-                    if (can) { g.setColour (p.accent.withAlpha (0.25f)); g.drawRoundedRectangle (sendR.expanded (2), 10.0f, 2.0f); }
+                    if (can)
+                    {
+                        g.setColour (p.accent.withAlpha (0.35f)); g.fillRoundedRectangle (sendR.translated (0, 2), 10.0f);
+                        g.setGradientFill (ColourGradient (p.accent, sendR.getX(), sendR.getY(), Glass::violet(), sendR.getRight(), sendR.getBottom(), false));
+                    }
+                    else g.setColour (Colours::white.withAlpha (0.14f));
+                    g.fillRoundedRectangle (sendR, 10.0f);
                     Path ar; const auto c = sendR.getCentre();
-                    ar.startNewSubPath (c.x, c.y + 7); ar.lineTo (c.x, c.y - 7); ar.startNewSubPath (c.x - 6, c.y - 1); ar.lineTo (c.x, c.y - 7); ar.lineTo (c.x + 6, c.y - 1);
-                    g.setColour (can ? Colours::white : p.text3); g.strokePath (ar, PathStrokeType (2.2f, PathStrokeType::curved, PathStrokeType::rounded));
+                    ar.startNewSubPath (c.x, c.y + 6); ar.lineTo (c.x, c.y - 6); ar.startNewSubPath (c.x - 5, c.y - 1); ar.lineTo (c.x, c.y - 6); ar.lineTo (c.x + 5, c.y - 1);
+                    g.setColour (can ? Colours::white : p.text3); g.strokePath (ar, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
                 }
             }
-            g.setColour (p.line2); g.drawRoundedRectangle (r.reduced (0.5f), 14.0f, 1.0f);
+            g.setColour (Colours::white.withAlpha (0.22f)); g.drawRoundedRectangle (r.reduced (0.5f), rad, 1.0f);
+            g.setColour (Colours::white.withAlpha (0.16f)); g.fillRect (rad, 1.0f, r.getWidth() - 2 * rad, 1.0f);        // the lit top edge
         }
 
         void resized() override
         {
-            auto r = getLocalBounds();
-            tileR = Rectangle<float> (20, (float) (headH - 40) / 2, 40, 40);
+            const int mw = mainWidth();
+            tileR = Rectangle<float> (14, (float) (headH - 30) / 2, 30, 30);
             {
-                auto hr = r.withHeight (headH).reduced (20, 0);
-                closeR = hr.removeFromRight (32).withSizeKeepingCentre (32, 32).toFloat();
-                hr.removeFromRight (8);
-                clearR = hr.removeFromRight (32).withSizeKeepingCentre (32, 32).toFloat();
-                hr.removeFromRight (12);
-                const float w0 = 128, w1 = 70, w2 = 66;
-                segR = hr.removeFromRight ((int) (w0 + w1 + w2 + 6)).withSizeKeepingCentre ((int) (w0 + w1 + w2 + 6), 34).toFloat();
-                segB = { segR.withWidth (w0).translated (3, 0), segR.withX (segR.getX() + 3 + w0).withWidth (w1), segR.withX (segR.getX() + 3 + w0 + w1).withWidth (w2) };
+                auto hr = Rectangle<int> (0, 0, getWidth(), headH).reduced (12, 0);
+                closeR = hr.removeFromRight (28).withSizeKeepingCentre (28, 28).toFloat();
+                hr.removeFromRight (6);
+                clearR = hr.removeFromRight (28).withSizeKeepingCentre (28, 28).toFloat();
+                hr.removeFromRight (10);
+                const float w0 = 54, w1 = 42, w2 = 60;
+                segR = hr.removeFromRight ((int) (w0 + w1 + w2 + 4)).withSizeKeepingCentre ((int) (w0 + w1 + w2 + 4), 26).toFloat();
+                segB = { segR.withWidth (w0).translated (2, 0), segR.withX (segR.getX() + 2 + w0).withWidth (w1), segR.withX (segR.getX() + 2 + w0 + w1).withWidth (w2) };
             }
-            bottomY = getHeight() - bottomH;
-            {
-                auto b = Rectangle<int> (0, bottomY, getWidth(), bottomH).reduced (20, 12);
-                auto row = b.removeFromTop (30);
-                chipLabelR = row.removeFromLeft (jmin (180, (int) GlyphArrangement::getStringWidth (Font (FontOptions (11.0f, Font::bold)), chipsLabel) + 14)).toFloat();
-                chipR.clear();
-                float x = (float) row.getX();
-                for (auto& c : chips)
-                {
-                    const float w = GlyphArrangement::getStringWidth (Font (FontOptions (12.5f)), c) + 40.0f;
-                    if (x + w > (float) row.getRight()) break;
-                    chipR.push_back ({ x, (float) row.getY(), w, 30.0f }); x += w + 8;
-                }
-                b.removeFromTop (12);
-                inputR = b.removeFromTop (52).toFloat();
-                sendR = inputR.withLeft (inputR.getRight() - 46).withSizeKeepingCentre (36, 36);
-                micR = sendR.translated (-44, 0);
-                hintR = Rectangle<float> (micR.getX() - 176, inputR.getY(), 166, inputR.getHeight());
-                input.setBounds (inputR.toNearestInt().withTrimmedLeft (16).withRight ((int) hintR.getX() - 8).withSizeKeepingCentre ((int) hintR.getX() - 8 - (int) inputR.getX() - 16, 24));
-            }
-            auto main = Rectangle<int> (0, headH + ctxH, getWidth(), bottomY - headH - ctxH);
-            const bool withSide = ! sideTracks.empty();
-            if (withSide) { sideR = main.removeFromRight (jlimit (360, 560, (int) (main.getWidth() * 0.42f))).toFloat(); }
-            else sideR = {};
-            chat.setBounds (main.reduced (20, 14));
+            updateChips();
+            const int B = layoutBottom (mw, getHeight());
+            bottomY = getHeight() - B;
+            const int topY = headH + ctxH;
+            chatR = Rectangle<int> (0, topY, mw, jmax (0, bottomY - topY));
+            sideR = showSide && ! sideTracks.empty() ? Rectangle<float> ((float) mw, (float) headH, (float) jmax (0, getWidth() - mw), (float) (getHeight() - headH)) : Rectangle<float>();
+            chat.setVisible (! msgs.empty());
+            chat.setBounds (chatR.reduced (14, 6));
             list.relayout();
+        }
+
+        //======================================================================
+        // the size it wants: 540 wide (+ 340 with Details open), tall enough for what is said
+        static constexpr int cardW = 540, sideW = 340, headH = 52, ctxH = 34;
+        int mainWidth() const { return jmin (cardW, maxW); }
+        int fullWidth() const { return mainWidth() + (showSide && ! sideTracks.empty() && maxW >= cardW + sideW ? sideW : 0); }
+
+        // the suggestions: for the selection when nothing is said yet; "try next" after a plan; none while it works
+        void updateChips()
+        {
+            shownChips.clear();
+            if (busy) return;
+            if (! sideTracks.empty() && ! tryNext.isEmpty()) { shownLabel = "TRY NEXT"; shownChips = tryNext; }
+            else if (msgs.empty()) { shownLabel = chipsLabel; shownChips = chips; }
+        }
+
+        // the chips in rows (at most 2) relative to (0, 0); returns the rows used
+        int chipRows (int mw, std::vector<Rectangle<float>>& out) const
+        {
+            out.clear(); int row = 0; float x = 14;
+            for (auto& c : shownChips)
+            {
+                float w = GlyphArrangement::getStringWidth (Font (FontOptions (12.0f)), c) + 34.0f;
+                w = jmin (w, (float) mw - 28.0f);
+                if (x + w > (float) mw - 14.0f) { if (row >= 1) break; ++row; x = 14; }
+                out.push_back ({ x, (float) row * 32.0f, w, 26.0f }); x += w + 6;
+            }
+            return out.empty() ? 0 : row + 1;
+        }
+        int bottomHeight (int mw) const
+        {
+            std::vector<Rectangle<float>> tmp;
+            const int rows = chipRows (mw, tmp);
+            const bool result = ! sideTracks.empty() && ! busy;
+            return 4 + 12 + 42 + 8 + (rows > 0 ? 18 + rows * 32 : 0) + (result ? 42 : 0);
+        }
+        // puts the input, the suggestions and the result bar at the bottom of a card H tall; returns the block's height
+        int layoutBottom (int mw, int H)
+        {
+            int y = H - 12;
+            inputR = Rectangle<float> (14.0f, (float) (y - 42), (float) (mw - 28), 42.0f);
+            sendR = Rectangle<float> (inputR.getRight() - 36.0f, inputR.getCentreY() - 15.0f, 30.0f, 30.0f);
+            micR = sendR.translated (-32.0f, 0.0f);
+            hintR = Rectangle<float> (micR.getX() - 112.0f, inputR.getY(), 106.0f, inputR.getHeight());
+            {
+                const auto ir = inputR.toNearestInt();
+                const int x0 = ir.getX() + 14;
+                input.setBounds (x0, ir.getCentreY() - 12, jmax (40, (int) hintR.getX() - 6 - x0), 24);
+            }
+            y = (int) inputR.getY() - 8;
+            chipR.clear(); chipLabelR = {};
+            std::vector<Rectangle<float>> rel;
+            const int rows = chipRows (mw, rel);
+            if (rows > 0)
+            {
+                const int top = y - (18 + rows * 32 - 6);
+                chipLabelR = Rectangle<float> (14.0f, (float) top, (float) mw - 28.0f, 14.0f);
+                for (auto& c : rel) chipR.push_back (c.translated (0.0f, (float) top + 18.0f));
+                y = top - 6;
+            }
+            btnR.clear(); resultR = {};
+            if (! sideTracks.empty() && ! busy)
+            {
+                resultR = Rectangle<float> (14.0f, (float) (y - 34), (float) mw - 28.0f, 34.0f);
+                float x = resultR.getRight();
+                const float ws[] = { 62.0f, 76.0f, 80.0f };
+                std::array<Rectangle<float>, 3> b;
+                for (int i = 0; i < 3; ++i) { x -= ws[i]; b[(size_t) i] = Rectangle<float> (x, resultR.getCentreY() - 13, ws[i], 26.0f); x -= 6.0f; }
+                for (auto& q : b) btnR.push_back (q);   // 0 Keep, 1 Undo all, 2 Details
+                y -= 42;
+            }
+            return H - y + 4;
+        }
+        // what height the card wants (the card eases towards it)
+        void updateWanted()
+        {
+            const int mw = mainWidth();
+            const int fixed = headH + ctxH + bottomHeight (mw);
+            int chatNeed = 40;
+            if (! msgs.empty()) { chatNeed = list.layoutFor (mw - 28 - 6) + 12; }
+            int h = fixed + jmax (40, chatNeed);
+            if (showSide && ! sideTracks.empty()) h = jmax (h, 380);
+            targetH = jlimit (jmin (fixed + 40, maxH), maxH, h);
         }
 
         //======================================================================
@@ -630,7 +784,6 @@ Rules:
         {
             int h = -1, hb = -1, hi = -1;
             for (int i = 0; i < (int) chipR.size(); ++i) if (chipR[(size_t) i].contains (e.position)) h = i;
-            for (int i = 0; i < (int) tryR.size(); ++i) if (tryR[(size_t) i].contains (e.position)) h = 100 + i;
             for (int i = 0; i < (int) btnR.size(); ++i) if (btnR[(size_t) i].contains (e.position)) hb = i;
             if (clearR.contains (e.position)) hi = 0; else if (closeR.contains (e.position)) hi = 1;
             bool seg = false; for (auto& b : segB) seg |= b.contains (e.position);
@@ -642,18 +795,21 @@ Rules:
         void mouseUp (const MouseEvent& e) override
         {
             if (closeR.contains (e.position)) { if (onClose) onClose(); return; }
-            if (clearR.contains (e.position) && ! busy) { msgs.clear(); sideTracks.clear(); planTitle = {}; resized(); repaint(); return; }
+            if (clearR.contains (e.position) && ! busy) { msgs.clear(); sideTracks.clear(); showSide = false; planTitle = {}; resized(); if (onWanted) onWanted(); repaint(); return; }
             if (sendR.contains (e.position)) { if (waiting) { if (host().cancel) host().cancel(); } else ask (input.getText()); return; }
             for (int i = 0; i < 3; ++i) if (segB[(size_t) i].contains (e.position)) { Prefs::S().set ("ai.brain", i); refreshContext(); repaint(); return; }
-            for (int i = 0; i < (int) chipR.size(); ++i) if (chipR[(size_t) i].contains (e.position)) { ask (chips[i]); return; }
-            for (int i = 0; i < (int) tryR.size(); ++i) if (tryR[(size_t) i].contains (e.position)) { ask (tryNext[i]); return; }
+            for (int i = 0; i < (int) chipR.size(); ++i) if (chipR[(size_t) i].contains (e.position) && i < shownChips.size()) { ask (shownChips[i]); return; }
             for (int i = 0; i < (int) btnR.size(); ++i)
-                if (btnR[(size_t) i].contains (e.position)) { if (i == 0) keep(); else undoAll(); return; }
+                if (btnR[(size_t) i].contains (e.position))
+                {
+                    if (i == 0) keep(); else if (i == 1) undoAll();
+                    else { showSide = ! showSide; resized(); if (onWanted) onWanted(); repaint(); }
+                    return;
+                }
             input.grabKeyboardFocus();
         }
 
     private:
-        static constexpr int headH = 68, ctxH = 40, bottomH = 128;
 
         //======================================================================
         struct InputLook : public LookAndFeel_V4
@@ -668,30 +824,35 @@ Rules:
         {
             Panel* owner = nullptr;
             std::vector<int> tops;
-            static constexpr int stepH = 44;
+            static constexpr int rowH = 28;
             int textH (const String& t, float size, int w) const
             {
-                AttributedString as; as.setWordWrap (AttributedString::byWord); as.setLineSpacing (3.0f);
+                AttributedString as; as.setWordWrap (AttributedString::byWord); as.setLineSpacing (2.0f);
                 as.append (t, FontOptions (size), Colours::white);
                 TextLayout tl; tl.createLayout (as, (float) w); return (int) std::ceil (tl.getHeight());
             }
             int layoutFor (int w)
             {
-                int y = 6; tops.clear();
+                int y = 2; tops.clear();
                 for (auto& m : owner->msgs)
                 {
                     tops.push_back (y);
-                    if (m.me) y += textH (m.text, 14.5f, (int) (w * 0.76f) - 28) + 22;
+                    if (m.me) y += textH (m.text, 13.5f, (int) (w * 0.8f) - 24) + 16;
                     else
                     {
-                        y += textH (m.text, 14.5f, w - 40) + (m.sub.isNotEmpty() ? 18 : 0);
-                        if (! m.steps.empty()) y += 12 + (int) m.steps.size() * (stepH + 9);
+                        y += jmax (22, textH (m.text, 13.5f, w - 30) + 2) + (m.sub.isNotEmpty() ? 18 : 0);
+                        if (! m.steps.empty()) y += 8 + (int) m.steps.size() * rowH + 8;
                     }
-                    y += 16;
+                    y += 10;
                 }
                 return y;
             }
-            void relayout() { const int w = jmax (100, getParentWidth()); setSize (w, jmax (getParentHeight(), layoutFor (w))); repaint(); }
+            void relayout()
+            {
+                const int w = jmax (100, getParentWidth());
+                setSize (w, jmax (getParentHeight(), layoutFor (w))); repaint();
+                if (owner != nullptr) owner->updateWanted();
+            }
             void paint (Graphics& g) override
             {
                 const auto& p = P();
@@ -704,78 +865,87 @@ Rules:
                     g.setOpacity (1.0f);
                     if (m.me)
                     {
-                        AttributedString as; as.setWordWrap (AttributedString::byWord); as.setLineSpacing (3.0f);
-                        as.append (m.text, FontOptions (14.5f), Colours::white.withAlpha (fade));
-                        TextLayout tl; tl.createLayout (as, (float) ((int) (w * 0.76f) - 28));
-                        const float bw = tl.getWidth() + 28.0f;
-                        auto b = Rectangle<float> ((float) w - bw - 2, y, bw, tl.getHeight() + 20);
-                        g.setColour (p.accent.withAlpha (0.22f * fade)); g.fillRoundedRectangle (b.translated (0, 4).expanded (2), 12.0f);
-                        Path bp; bp.addRoundedRectangle (b.getX(), b.getY(), b.getWidth(), b.getHeight(), 12.0f, 12.0f, true, true, true, false);
-                        g.setColour (p.accent.withMultipliedAlpha (fade)); g.fillPath (bp);
-                        tl.draw (g, b.reduced (14, 10));
+                        AttributedString as; as.setWordWrap (AttributedString::byWord); as.setLineSpacing (2.0f);
+                        as.append (m.text, FontOptions (13.5f), Colours::white.withAlpha (fade));
+                        TextLayout tl; tl.createLayout (as, (float) ((int) (w * 0.8f) - 24));
+                        const float bw = tl.getWidth() + 24.0f;
+                        auto b = Rectangle<float> ((float) w - bw - 2, y, bw, tl.getHeight() + 16);
+                        g.setColour (p.accent.withAlpha (0.25f * fade)); g.fillRoundedRectangle (b.translated (0, 3).expanded (1), 14.0f);
+                        Path bp; bp.addRoundedRectangle (b.getX(), b.getY(), b.getWidth(), b.getHeight(), 14.0f, 14.0f, true, true, true, false);
+                        g.setGradientFill (ColourGradient (p.accent.withMultipliedAlpha (fade), b.getX(), b.getY(), Glass::violet().withMultipliedAlpha (fade), b.getRight(), b.getBottom(), false));
+                        g.fillPath (bp);
+                        tl.draw (g, b.reduced (12, 8));
                         continue;
                     }
                     // the sign
-                    auto av = Rectangle<float> (0, y - 1, 26, 26);
-                    g.setColour (p.bg0); g.fillRoundedRectangle (av, 8.0f);
-                    g.setColour (p.line2); g.drawRoundedRectangle (av.reduced (0.5f), 8.0f, 1.0f);
-                    MaxAiGlyph::draw (g, av.reduced (4.0f), -1.0f, p.accent, Colour (0xff9cc6ff), false);
-                    AttributedString as; as.setWordWrap (AttributedString::byWord); as.setLineSpacing (3.0f);
-                    as.append (m.text, FontOptions (14.5f), (m.error ? Colour (0xffff5c6a) : p.text).withMultipliedAlpha (fade));
-                    TextLayout tl; tl.createLayout (as, (float) (w - 40));
-                    tl.draw (g, Rectangle<float> (38, y + 2, (float) w - 40, tl.getHeight() + 2));
-                    y += tl.getHeight() + 2;
-                    if (m.sub.isNotEmpty()) { g.setColour (p.text3); g.setFont (FontOptions (11.5f)); g.drawText (m.sub, Rectangle<float> (38, y + 2, (float) w - 40, 16), Justification::centredLeft); y += 18; }
+                    auto av = Rectangle<float> (0, y, 22, 22);
+                    g.setColour (Colour::fromFloatRGBA (0.04f, 0.05f, 0.09f, 0.6f)); g.fillRoundedRectangle (av, 7.0f);
+                    g.setColour (Colours::white.withAlpha (0.18f)); g.drawRoundedRectangle (av.reduced (0.5f), 7.0f, 1.0f);
+                    MaxAiGlyph::draw (g, av.reduced (3.5f), -1.0f, p.accent, Colour (0xff9cc6ff), false);
+                    AttributedString as; as.setWordWrap (AttributedString::byWord); as.setLineSpacing (2.0f);
+                    as.append (m.text, FontOptions (13.5f), (m.error ? Colour (0xffff5c6a) : p.text).withMultipliedAlpha (fade));
+                    TextLayout tl; tl.createLayout (as, (float) (w - 30));
+                    tl.draw (g, Rectangle<float> (30, y + 2, (float) w - 30, tl.getHeight() + 2));
+                    y += jmax (22.0f, tl.getHeight() + 2);
+                    if (m.sub.isNotEmpty()) { g.setColour (p.text3); g.setFont (FontOptions (11.0f)); g.drawText (m.sub, Rectangle<float> (30, y + 2, (float) w - 30, 16), Justification::centredLeft); y += 18; }
                     if (m.steps.empty()) continue;
-                    y += 12;
-                    // the timeline
-                    const float lineX = 13.0f;
-                    g.setColour (p.line2); g.fillRect (lineX - 1, y, 2.0f, (float) m.steps.size() * (stepH + 9) - 9);
-                    for (auto& s : m.steps)
+                    y += 8;
+                    // the steps in one box: a ring while it runs, a tick when done
+                    const bool last = &m == &owner->msgs.back();
+                    auto box = Rectangle<float> (30, y, (float) w - 30, (float) m.steps.size() * rowH + 8);
+                    g.setColour (Colours::black.withAlpha (0.24f)); g.fillRoundedRectangle (box, 12.0f);
+                    g.setColour (Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (box.reduced (0.5f), 12.0f, 1.0f);
+                    float ry = box.getY() + 4;
+                    for (size_t k = 0; k < m.steps.size(); ++k)
                     {
-                        const float sl = (1.0f - jmin (1.0f, s.age / 0.25f)) * 6.0f, sa = s.state == 0 && s.age <= 0 ? 0.45f : jmin (1.0f, 0.45f + s.age / 0.25f);
-                        auto row = Rectangle<float> (38, y + sl, (float) w - 40, (float) stepH);
-                        const bool run = s.state == 0;
-                        g.setColour ((run ? p.bg2.interpolatedWith (p.accent, 0.10f) : p.bg2).withMultipliedAlpha (sa)); g.fillRoundedRectangle (row, 8.0f);
-                        g.setColour ((run ? p.accent : p.line2).withMultipliedAlpha (sa)); g.drawRoundedRectangle (row.reduced (0.5f), 8.0f, 1.0f);
-                        // the dot on the line
-                        auto dot = Rectangle<float> (lineX - 7, row.getCentreY() - 7, 14, 14);
-                        g.setColour (p.bg1); g.fillEllipse (dot.expanded (2));
-                        if (s.state == 1) { g.setColour (p.green); g.fillEllipse (dot.reduced (2)); g.drawEllipse (dot.expanded (0.5f), 1.0f); }
-                        else if (s.state == 2) { g.setColour (p.red); g.fillEllipse (dot.reduced (1)); }
-                        else
+                        auto& s = m.steps[k];
+                        const float sl = (1.0f - jmin (1.0f, s.age / 0.25f)) * 5.0f, sa = s.state == 0 && s.age <= 0 ? 0.55f : jmin (1.0f, 0.55f + s.age / 0.25f);
+                        auto row = Rectangle<float> (box.getX() + 10, ry + sl, box.getWidth() - 20, (float) rowH);
+                        if (k > 0) { g.setColour (Colours::white.withAlpha (0.08f)); g.fillRect (row.getX(), ry, row.getWidth(), 1.0f); }
+                        auto dot = Rectangle<float> (row.getX(), row.getCentreY() - 7, 14, 14);
+                        const bool running = s.state == 0 && last && owner->busy && k == owner->next;
+                        if (s.state == 1)
                         {
-                            g.setColour (p.accent.withAlpha (0.35f + 0.3f * std::sin (owner->phase * 6.0f))); g.fillEllipse (dot.expanded (2.5f));
-                            g.setColour (p.bg1); g.fillEllipse (dot.reduced (1)); g.setColour (p.accent); g.drawEllipse (dot.reduced (1), 2.0f);
+                            g.setColour (p.green); g.fillEllipse (dot);
+                            Path ck; ck.startNewSubPath (dot.getX() + 3.6f, dot.getCentreY()); ck.lineTo (dot.getX() + 6.2f, dot.getCentreY() + 2.6f); ck.lineTo (dot.getX() + 10.4f, dot.getCentreY() - 2.6f);
+                            g.setColour (Colours::white); g.strokePath (ck, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
                         }
-                        // the kind tile
-                        auto kt = Rectangle<float> (row.getX() + 10, row.getCentreY() - 13, 26, 26);
-                        g.setColour (p.bg3.withAlpha (0.6f)); g.fillRoundedRectangle (kt, 6.0f);
-                        g.setColour (Colour (0xff9cc6ff)); g.setFont (FontOptions (11.0f, Font::bold));
-                        g.drawText (kindGlyph (s.d.kind), kt, Justification::centred);
-                        auto tr = row.withTrimmedLeft (48).withTrimmedRight (14);
+                        else if (s.state == 2)
+                        {
+                            g.setColour (p.red); g.fillEllipse (dot);
+                            g.setColour (Colours::white); g.fillRect (dot.getCentreX() - 0.8f, dot.getY() + 3.2f, 1.6f, 4.6f); g.fillEllipse (dot.getCentreX() - 1.0f, dot.getBottom() - 5.0f, 2.0f, 2.0f);
+                        }
+                        else if (running)
+                        {
+                            g.setColour (p.accent.withAlpha (0.30f)); g.drawEllipse (dot.reduced (1.0f), 2.0f);
+                            Path arc; const float a0 = owner->phase * 6.0f;
+                            arc.addCentredArc (dot.getCentreX(), dot.getCentreY(), 6.0f, 6.0f, 0.0f, a0, a0 + MathConstants<float>::pi * 1.1f, true);
+                            g.setColour (p.accent); g.strokePath (arc, PathStrokeType (2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+                        }
+                        else { g.setColour (Colours::white.withAlpha (0.18f)); g.fillEllipse (dot.reduced (1.0f)); }
+                        auto tr = row.withTrimmedLeft (22);
                         // right: from -> to (or why not)
-                        String right = s.state == 2 ? s.why : s.state == 0 ? String ("...") : String();
+                        String right = s.state == 2 ? s.why : s.state == 0 ? (running ? String ("...") : String()) : String();
                         float rw = 0;
                         if (s.state == 1 && s.d.to.isNotEmpty())
                         {
-                            const Font fTo (FontOptions (12.5f, Font::bold)), fFrom (FontOptions (12.0f));
+                            const Font fTo (FontOptions (12.0f, Font::bold)), fFrom (FontOptions (11.5f));
                             const String fromT = s.d.from.isNotEmpty() ? s.d.from + String (CharPointer_UTF8 (" \xe2\x86\x92 ")) : String();
                             const float wTo = GlyphArrangement::getStringWidth (fTo, s.d.to), wFrom = GlyphArrangement::getStringWidth (fFrom, fromT);
-                            rw = jmin (tr.getWidth() * 0.6f, wTo + wFrom + 4);
+                            rw = jmin (tr.getWidth() * 0.55f, wTo + wFrom + 4);
                             auto rr = tr.removeFromRight (rw);
                             g.setColour (p.text); g.setFont (fTo); g.drawText (s.d.to, rr.removeFromRight (wTo + 2), Justification::centredRight, true);
                             g.setColour (p.text3); g.setFont (fFrom); g.drawText (fromT, rr, Justification::centredRight, true);
                         }
                         else if (right.isNotEmpty())
                         {
-                            g.setColour (s.state == 2 ? Colour (0xffff8a94) : p.text3); g.setFont (FontOptions (12.0f));
-                            rw = jmin (tr.getWidth() * 0.55f, GlyphArrangement::getStringWidth (Font (FontOptions (12.0f)), right) + 6);
+                            g.setColour (s.state == 2 ? Colour (0xffff8a94) : p.text3); g.setFont (FontOptions (11.5f));
+                            rw = jmin (tr.getWidth() * 0.55f, GlyphArrangement::getStringWidth (Font (FontOptions (11.5f)), right) + 6);
                             g.drawText (right, tr.removeFromRight (rw), Justification::centredRight, true);
                         }
-                        g.setColour (p.text2.withMultipliedAlpha (sa)); g.setFont (FontOptions (13.5f));
+                        g.setColour (Colour (0xffd4d4de).withMultipliedAlpha (sa)); g.setFont (FontOptions (12.5f));
                         g.drawText (s.d.label + (s.d.track.isNotEmpty() && s.d.kind != "name" ? String (CharPointer_UTF8 (" \xc2\xb7 ")) + s.d.track : String()), tr, Justification::centredLeft, true);
-                        y += stepH + 9;
+                        ry += rowH;
                     }
                 }
             }
@@ -837,14 +1007,15 @@ Rules:
         {
             const auto& p = P();
             auto r = sideR;
-            g.setColour (p.bg1.darker (0.08f)); g.fillRect (r);
-            r = r.reduced (20, 16);
+            g.setColour (Colours::black.withAlpha (0.20f)); g.fillRect (r);
+            g.setColour (Colours::white.withAlpha (0.12f)); g.fillRect (r.getX(), r.getY(), 1.0f, r.getHeight());
+            r = r.reduced (16, 14);
             auto heading = [&] (const String& t) { g.setColour (p.text3); g.setFont (FontOptions (11.0f, Font::bold)); g.drawText (t, r.removeFromTop (16), Justification::centredLeft); r.removeFromTop (8); };
             heading ("WHAT CHANGED");
             for (auto& t : sideTracks)
             {
                 const float h = 52.0f + (t.fader ? 30.0f : 0.0f) + (t.plugins.isEmpty() && t.added.isEmpty() ? 0.0f : 38.0f);
-                if (r.getHeight() < h + 120) break;
+                if (r.getHeight() < h) break;
                 auto c = r.removeFromTop (h); r.removeFromTop (10);
                 g.setColour (p.bg2); g.fillRoundedRectangle (c, 10.0f);
                 g.setColour (p.line2.withAlpha (0.7f)); g.drawRoundedRectangle (c.reduced (0.5f), 10.0f, 1.0f);
@@ -900,41 +1071,9 @@ Rules:
                     }
                 }
             }
-            // try next
+            g.setColour (p.text3); g.setFont (FontOptions (11.0f));
+            g.drawText ("Only Max Studio's own steps ran", Rectangle<float> (sideR.getX() + 16, sideR.getBottom() - 30, sideR.getWidth() - 32, 20), Justification::centredLeft, true);
             tryR.clear();
-            if (! tryNext.isEmpty() && r.getHeight() > 140)
-            {
-                r.removeFromTop (6); heading ("TRY NEXT");
-                for (int i = 0; i < tryNext.size(); ++i)
-                {
-                    const float w = jmin (r.getWidth(), GlyphArrangement::getStringWidth (Font (FontOptions (12.5f)), tryNext[i]) + 40.0f);
-                    auto c = r.removeFromTop (30).withWidth (w); r.removeFromTop (8);
-                    tryR.push_back (c);
-                    chip (g, c, tryNext[i], hoverChip == 100 + i);
-                }
-            }
-            // Keep / Undo all
-            btnR.clear();
-            auto br = Rectangle<float> (sideR.getX() + 20, sideR.getBottom() - 20 - 38, sideR.getWidth() - 40, 38);
-            const char* names[] = { "Keep", "Undo all" };
-            const char* keys[] = { "\xe2\x8f\x8e", "" };
-            float x = br.getX();
-            for (int i = 0; i < 2; ++i)
-            {
-                const float w = i == 0 ? 92.0f : 104.0f;
-                auto b = Rectangle<float> (x, br.getY(), w, 38); x += w + 10;
-                btnR.push_back (b);
-                const bool off = i == 1 && undone;
-                if (i == 0) { g.setColour (p.accent.withAlpha (0.3f)); g.fillRoundedRectangle (b.translated (0, 3), 8.0f); g.setColour (p.accent.brighter (hoverBtn == 0 ? 0.12f : 0.0f)); }
-                else g.setColour (p.bg3.brighter (hoverBtn == 1 ? 0.08f : 0.0f));
-                g.fillRoundedRectangle (b, 8.0f);
-                g.setColour (off ? p.text3 : (i == 0 ? Colours::white : p.text)); g.setFont (FontOptions (13.0f, Font::bold));
-                auto tb = b.reduced (14, 0);
-                if (*keys[i]) { g.setColour (Colour (0xffcfe2ff)); g.setFont (FontOptions (11.0f)); g.drawText (String (CharPointer_UTF8 (keys[i])), tb.removeFromRight (14), Justification::centredRight); g.setColour (Colours::white); g.setFont (FontOptions (13.0f, Font::bold)); }
-                g.drawText (names[i], tb, i == 0 ? Justification::centredLeft : Justification::centred);
-            }
-            g.setColour (p.text3); g.setFont (FontOptions (11.5f));
-            g.drawText ("Only Max Studio's own steps ran", Rectangle<float> (x + 6, br.getY(), sideR.getRight() - 20 - x - 6, 38), Justification::centredRight, true);
         }
 
         //======================================================================
@@ -1017,11 +1156,11 @@ Rules:
             return d;
         }
 
-        void keep() { sideTracks.clear(); resized(); repaint(); input.grabKeyboardFocus(); }
+        void keep() { sideTracks.clear(); showSide = false; resized(); if (onWanted) onWanted(); repaint(); input.grabKeyboardFocus(); }
         void undoAll()
         {
             if (undone || busy) return;
-            if (host().undo && host().undo ("Max AI: " + planTitle)) { undone = true; msgs.push_back ({ false, "Undone - the project is as it was.", {}, {}, false, 0.0f }); sideTracks.clear(); resized(); }
+            if (host().undo && host().undo ("Max AI: " + planTitle)) { undone = true; msgs.push_back ({ false, "Undone - the project is as it was.", {}, {}, false, 0.0f }); sideTracks.clear(); showSide = false; resized(); }
             else msgs.push_back ({ false, "Other changes came after it, so it was not undone here: use Edit > Undo.", {}, {}, true, 0.0f });
             list.relayout(); scrollToEnd(); repaint();
         }
@@ -1115,6 +1254,13 @@ Rules:
             bool moving = busy;
             for (auto& m : msgs) { if (m.age < 1.0f) { m.age += dt; moving = true; } for (auto& s : m.steps) if (s.state != 0 && s.age < 1.0f) { s.age += dt; moving = true; } }
             if (sideAge < 2.0f && ! sideTracks.empty()) { sideAge += dt; moving = true; }
+            if (targetH > 0 && std::abs (shownH - (float) targetH) > 0.5f)
+            {
+                shownH += ((float) targetH - shownH) * 0.4f;
+                if (std::abs (shownH - (float) targetH) < 1.5f) shownH = (float) targetH;
+                moving = true;
+                if (onWanted) onWanted();
+            }
             // the plan's steps, one every 160 ms (the ticks are seen coming)
             if (busy && waiting)
             {
@@ -1155,16 +1301,16 @@ Rules:
 
         static void iconButton (Graphics& g, Rectangle<float> r, bool over)
         {
-            g.setColour (P().bg3.brighter (over ? 0.08f : 0.0f)); g.fillRoundedRectangle (r, 7.0f);
-            g.setColour (P().line2); g.drawRoundedRectangle (r.reduced (0.5f), 7.0f, 1.0f);
+            g.setColour (Colours::white.withAlpha (over ? 0.20f : 0.10f)); g.fillEllipse (r);
         }
         static void chip (Graphics& g, Rectangle<float> c, const String& t, bool over)
         {
             const auto& p = P();
-            g.setColour (p.bg2.brighter (over ? 0.06f : 0.0f)); g.fillRoundedRectangle (c, 7.0f);
-            g.setColour ((over ? p.accent : p.line2).withAlpha (over ? 0.8f : 0.7f)); g.drawRoundedRectangle (c.reduced (0.5f), 7.0f, 1.0f);
-            MaxAiGlyph::draw (g, Rectangle<float> (c.getX() + 9, c.getCentreY() - 8, 16, 16), -1.0f, p.accent2, p.accent2, false);
-            g.setColour (p.text2); g.setFont (FontOptions (12.5f)); g.drawText (t, c.withTrimmedLeft (31).withTrimmedRight (8), Justification::centredLeft, true);
+            g.setColour (Colours::white.withAlpha (over ? 0.20f : 0.12f)); g.fillRoundedRectangle (c, c.getHeight() * 0.5f);
+            g.setColour ((over ? p.accent : Colours::white).withAlpha (over ? 0.8f : 0.16f)); g.drawRoundedRectangle (c.reduced (0.5f), c.getHeight() * 0.5f, 1.0f);
+            g.setGradientFill (ColourGradient (p.accent, c.getX() + 9, c.getCentreY() - 6, Glass::violet(), c.getX() + 21, c.getCentreY() + 6, false));
+            g.fillRoundedRectangle (c.getX() + 9, c.getCentreY() - 6, 12, 12, 4.0f);
+            g.setColour (Colour (0xffe6e6ee)); g.setFont (FontOptions (12.0f)); g.drawText (t, c.withTrimmedLeft (27).withTrimmedRight (8), Justification::centredLeft, true);
         }
 
         TextEditor input;
@@ -1182,7 +1328,10 @@ Rules:
         bool waiting = false;                                     // an async step (listen) is running
         float phase = 0;
         int bottomY = 0;
-        Rectangle<float> tileR, segR, clearR, closeR, inputR, sendR, micR, hintR, sideR, chipLabelR;
+        int maxW = 700, maxH = 600, targetH = 0; float shownH = 0.0f; bool showSide = false;
+        StringArray shownChips; String shownLabel;
+        Rectangle<int> chatR;
+        Rectangle<float> tileR, segR, clearR, closeR, inputR, sendR, micR, hintR, sideR, chipLabelR, resultR;
         std::array<Rectangle<float>, 3> segB;
         std::vector<Rectangle<float>> chipR, btnR, tryR;
         int hoverChip = -1, hoverBtn = -1, hoverIcon = -1;

@@ -568,6 +568,11 @@ public:
             Timer::callAfterDelay (1500, [this, shot]
             {
                 if (shot.contains ("rack")) toggleRack();
+                if (shot.contains ("maxai"))
+                {
+                    toggleMaxAI();
+                    aiPanel->demo (shot.contains ("maxaiside") ? 3 : shot.contains ("maxairesult") ? 2 : shot.contains ("maxaichat") ? 1 : 0);
+                }
                 if (shot.contains ("enginecheck"))
                 {
                     // (once: the render's progress window runs a message loop and the hooks come round again inside it)
@@ -11150,8 +11155,10 @@ public:
 
     void layoutMaxAI()
     {
-        const int w = jmin (getWidth() - 40, 1320), h = jmin (getHeight() - 140, 600);
-        aiPanel->setBounds ((getWidth() - w) / 2, getHeight() - statusH - h - 18, w, h);
+        // (0.1.116) the card sizes itself: 540 wide (+ 340 with Details), as tall as the chat needs
+        aiPanel->setLimits (jmax (360, getWidth() - 40), jmax (240, getHeight() - 140));
+        const auto sz = aiPanel->wantedSize();
+        aiPanel->setBounds ((getWidth() - sz.x) / 2, getHeight() - statusH - sz.y - 18, sz.x, sz.y);
     }
 
     void toggleMaxAI()
@@ -11161,6 +11168,7 @@ public:
         {
             aiPanel = std::make_unique<MaxAI::Panel>();
             aiPanel->onClose = [this] { aiPanel->setVisible (false); top.setMaxAiState (false, aiPanel->isWorking()); };
+            aiPanel->onWanted = [this] { if (aiPanel != nullptr) layoutMaxAI(); };
             auto& h = MaxAI::host();
             h.project = [this] { return aiProject(); };
             h.run = [this] (const var& st, MaxAI::Done& done) { return aiRun (st, done); };
