@@ -2720,3 +2720,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-27 05:12 user: learn the maximum from the videos.
 - 2026-11-27 05:45 0.1.114: second read of the videos (17/18) -> study doc + knowledge.
 - 2026-11-27 05:38 user: patterns confirmed; add to knowledge + send to T9.
+- 2026-11-27 05:50 T9 sync 0.1.115 done.
