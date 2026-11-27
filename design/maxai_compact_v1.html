@@ -1,0 +1,109 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Max AI window - compact glass v1</title>
+<style>
+:root{--blue:#2f8cff;--violet:#7c4dff;--pink:#ff3d9a;--green:#1fd16a;--red:#ff3b4e;--text:#f0f0f5;--dim:#a6a6b2;--dim2:#7a7a86;--ice:#9cc6ff}
+*{box-sizing:border-box}
+body{margin:0;width:1400px;height:860px;overflow:hidden;font-family:-apple-system,"SF Pro Text",Inter,"Helvetica Neue",Arial,sans-serif;color:var(--text);font-size:13px;background:#17171b;position:relative}
+.bar{position:absolute;left:0;right:0;top:0;height:52px;background:#1c1c21;border-bottom:1px solid #2b2b33}
+.lane{position:absolute;left:150px;right:0;height:74px;border-bottom:1px solid #26262d}
+.lh{position:absolute;left:0;width:150px;height:74px;background:#1c1c21;border-right:1px solid #2b2b33;border-bottom:1px solid #26262d;padding:12px 14px;color:#cfcfda;font-weight:600}
+.clip{position:absolute;top:8px;height:58px;border-radius:7px;opacity:.95}
+.clip::after{content:"";position:absolute;inset:0;border-radius:7px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.35) 0 2px,transparent 2px 5px);-webkit-mask:linear-gradient(transparent 22%,#000 22% 78%,transparent 78%);opacity:.55}
+.cap{position:absolute;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#b9b9c6;text-shadow:0 1px 6px #000;z-index:5}
+/* the window */
+.ai{position:absolute;border-radius:20px;background:linear-gradient(180deg,rgba(78,80,104,.60),rgba(40,42,58,.70));backdrop-filter:blur(34px) saturate(1.55);
+ border:1px solid rgba(255,255,255,.22);box-shadow:0 26px 64px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.24);overflow:hidden}
+.hd{height:52px;display:flex;align-items:center;gap:10px;padding:0 12px 0 14px}
+.tile{width:30px;height:30px;border-radius:9px;background:rgba(10,12,24,.55);border:1px solid rgba(255,255,255,.18);display:grid;place-items:center;box-shadow:0 0 14px rgba(47,140,255,.45)}
+.tile svg{width:18px;height:18px}
+.nm{line-height:1.15}.nm b{font-size:14px;display:block}.nm span{font-size:11px;color:var(--dim);display:flex;align-items:center;gap:5px}
+.nm span i{width:6px;height:6px;border-radius:50%;background:var(--green);display:block}
+.nm span i.w{background:var(--blue);box-shadow:0 0 8px var(--blue)}
+.sp{flex:1}
+.seg{display:flex;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:2px;font-size:11.5px;color:var(--dim)}
+.seg span{padding:4px 10px;border-radius:999px}.seg .on{background:rgba(255,255,255,.18);color:#fff}
+.ib{width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,.1);display:grid;place-items:center;color:#d4d4de;font-size:13px}
+.sees{display:flex;gap:6px;padding:0 14px 10px;flex-wrap:nowrap;overflow:hidden}
+.pill{height:22px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.14);padding:0 10px;display:flex;align-items:center;gap:6px;font-size:11.5px;color:#dcdce6;white-space:nowrap}
+.pill u{width:8px;height:8px;border-radius:2px;background:var(--pink);display:block}
+.line{height:1px;background:rgba(255,255,255,.12)}
+.chat{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.hint{color:var(--dim);font-size:12.5px;line-height:1.45;padding:2px 2px 0}
+.me{align-self:flex-end;max-width:78%;background:linear-gradient(135deg,var(--blue),var(--violet));border-radius:14px 14px 4px 14px;padding:8px 12px;box-shadow:0 6px 16px rgba(47,140,255,.3)}
+.ai-m{display:flex;gap:8px}
+.av{width:22px;height:22px;border-radius:7px;background:rgba(10,12,24,.55);border:1px solid rgba(255,255,255,.18);flex:none;display:grid;place-items:center}
+.av svg{width:13px;height:13px}
+.bub{color:#e8e8f0;line-height:1.45;font-size:13px}
+.steps{margin-top:6px;border-radius:12px;background:rgba(0,0,0,.24);border:1px solid rgba(255,255,255,.1);padding:4px 10px}
+.st{display:flex;align-items:center;gap:8px;height:26px;font-size:12px;color:#d4d4de}
+.st+.st{border-top:1px solid rgba(255,255,255,.08)}
+.ck{width:14px;height:14px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:700;color:#fff;background:var(--green)}
+.ck.run{background:transparent;border:2px solid rgba(47,140,255,.35);border-top-color:var(--blue)}
+.ck.wait{background:rgba(255,255,255,.18)}
+.st small{margin-left:auto;color:var(--dim2);font-size:11px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px}
+.chips .lbl{width:100%;font-size:10px;letter-spacing:1.3px;text-transform:uppercase;color:var(--dim);font-weight:700;margin-bottom:0}
+.chip{height:26px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.16);padding:0 11px 0 8px;display:flex;align-items:center;gap:6px;font-size:12px;color:#e6e6ee}
+.chip b{width:12px;height:12px;border-radius:4px;background:linear-gradient(135deg,var(--blue),var(--violet));display:block}
+.inp{margin:0 12px 12px;height:42px;border-radius:14px;background:rgba(0,0,0,.30);border:1px solid rgba(255,255,255,.18);display:flex;align-items:center;padding:0 6px 0 14px;gap:8px;color:var(--dim2)}
+.inp.f{border-color:var(--blue);box-shadow:0 0 0 3px rgba(47,140,255,.22)}
+.inp .t{flex:1}
+.inp .k{font-size:10.5px;color:var(--dim2)}
+.mic{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:var(--dim)}
+.snd{width:30px;height:30px;border-radius:10px;background:linear-gradient(135deg,var(--blue),var(--violet));display:grid;place-items:center;color:#fff;font-weight:700;box-shadow:0 4px 12px rgba(47,140,255,.45)}
+.snd.off{background:rgba(255,255,255,.14);box-shadow:none;color:var(--dim2)}
+.runbar{position:absolute;left:14px;right:14px;top:0;height:2px;border-radius:2px;background:linear-gradient(90deg,transparent 10%,var(--blue) 40%,var(--ice) 50%,var(--violet) 60%,transparent 90%)}
+/* the old window, for size */
+.old{position:absolute;border:1.5px dashed rgba(255,255,255,.35);border-radius:14px;display:grid;place-items:center;color:rgba(255,255,255,.55);font-size:12px;letter-spacing:1px}
+</style></head><body>
+<div class="bar"></div>
+<div id="bg"></div>
+<script>
+const lanes=[['Vocal','#ff3d9a',[[170,560],[760,420]]],['Drums','#2f8cff',[[170,980]]],['Bass','#7c4dff',[[170,500],[700,480]]],['Keys','#1fd16a',[[300,860]]],['Pad','#22d3ee',[[170,980]]],['FX','#ff5a36',[[420,300]]],['Lead','#a24dff',[[540,640]]],['BGV','#ff3d9a',[[170,1000]]],['Master','#555',[]]];
+let h='';lanes.forEach((l,i)=>{const y=52+i*74;h+=`<div class="lane" style="top:${y}px"></div><div class="lh" style="top:${y}px">${l[0]}</div>`;l[2].forEach(c=>h+=`<div class="clip" style="top:${y+8}px;left:${c[0]}px;width:${c[1]}px;background:${l[1]}"></div>`)});
+document.getElementById('bg').innerHTML=h;
+</script>
+<div class="cap" style="left:30px;top:742px">Old window 1320 x 600 (dashed) - new: 540 wide, grows only as much as the chat needs</div>
+<div class="old" style="left:40px;top:150px;width:1320px;height:560px;z-index:0"></div>
+
+<!-- A: empty -->
+<div class="cap" style="left:70px;top:226px;z-index:6;background:none">A - empty, one track selected</div>
+<div class="ai" style="left:70px;top:250px;width:540px;height:246px;z-index:2">
+ <div class="hd"><div class="tile"><svg viewBox="0 0 24 24"><path d="M3 17 8 6l4 8 4-8 5 11" fill="none" stroke="#9cc6ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+  <div class="nm"><b>Max AI</b><span><i></i>Ready &middot; Claude, signed in</span></div><div class="sp"></div>
+  <div class="seg"><span class="on">Plan</span><span>Key</span><span>Offline</span></div><div class="ib">&#8635;</div><div class="ib">&#10005;</div></div>
+ <div class="sees"><div class="pill"><u></u>Audio 1</div><div class="pill">1 track</div><div class="pill">120 BPM &middot; 4/4</div><div class="pill">Bar 1</div></div>
+ <div class="line"></div>
+ <div class="chat"><div class="hint">Say what you want done, or ask for a review of the mix or the arrangement.</div></div>
+ <div class="chips"><div class="lbl">For Audio 1</div>
+  <div class="chip"><b></b>2 dB louder</div><div class="chip"><b></b>Add Max Voice</div><div class="chip"><b></b>Pan 20 left</div><div class="chip"><b></b>Mute all but this</div></div>
+ <div class="inp f"><span class="t">Say what you want done...</span><span class="k">&#9166; send &middot; Esc close</span><div class="mic">&#127908;</div><div class="snd off">&#8593;</div></div>
+</div>
+
+<!-- B: working -->
+<div class="cap" style="left:660px;top:116px">B - working: a plan with steps</div>
+<div class="ai" style="left:660px;top:140px;width:540px;height:560px;z-index:2">
+ <div class="runbar"></div>
+ <div class="hd"><div class="tile"><svg viewBox="0 0 24 24"><path d="M3 17 8 6l4 8 4-8 5 11" fill="none" stroke="#9cc6ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+  <div class="nm"><b>Max AI</b><span><i class="w"></i>Working &middot; step 2 of 4</span></div><div class="sp"></div>
+  <div class="seg"><span class="on">Plan</span><span>Key</span><span>Offline</span></div><div class="ib">&#8635;</div><div class="ib">&#10005;</div></div>
+ <div class="sees"><div class="pill"><u></u>Vocal</div><div class="pill">9 tracks</div><div class="pill">105 BPM &middot; 2/4</div><div class="pill">Bar 17</div><div class="pill">Loop 8 bars</div></div>
+ <div class="line"></div>
+ <div class="chat">
+  <div class="me">Make a first balance and split the vocal into parts</div>
+  <div class="ai-m"><div class="av"><svg viewBox="0 0 24 24"><path d="M3 17 8 6l4 8 4-8 5 11" fill="none" stroke="#9cc6ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+   <div class="bub">Drums and bass are the loudest; the vocal sits 4 dB under the keys. I will bring the vocal up, pan the keys wide and split the vocal.
+    <div class="steps">
+     <div class="st"><span class="ck">&#10003;</span>Vocal +3.5 dB<small>done</small></div>
+     <div class="st"><span class="ck run"></span>Pan Keys 30 right, Pad 30 left<small>now</small></div>
+     <div class="st"><span class="ck wait"></span>Stem Splitter on Vocal<small>next</small></div>
+     <div class="st"><span class="ck wait"></span>Check the master level<small>next</small></div>
+    </div></div></div>
+  <div class="me">and keep the bass centred</div>
+  <div class="ai-m"><div class="av"><svg viewBox="0 0 24 24"><path d="M3 17 8 6l4 8 4-8 5 11" fill="none" stroke="#9cc6ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="bub" style="color:#a6a6b2">Thinking&hellip;</div></div>
+ </div>
+ <div style="position:absolute;left:0;right:0;bottom:0">
+  <div class="inp"><span class="t">&#9679; &#9679; &#9679;</span><div class="mic">&#127908;</div><div class="snd off">&#9632;</div></div></div>
+</div>
+<div class="cap" style="left:1240px;top:150px;width:140px;line-height:1.5;text-transform:none;letter-spacing:0;font-size:12px">Tracks the AI changes are listed in the steps, not in a side column. The side column opens only on request.</div>
+</body></html>
