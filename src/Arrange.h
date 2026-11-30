@@ -2315,10 +2315,7 @@ public:
             if (c != clip.get()) group.push_back ({ te::Clip::Ptr (c), c->getPosition() });
         trackDelta = 0;
 
-        // take envelope editing (Vol / Pan / Pitch line over the clip)
-        if (Take::shown (*clip) != Take::Kind::none && ! e.mods.isPopupMenu() && e.x > 7 && e.x < getWidth() - 7)
-            if (envelopeMouseDown (e)) { mode = Mode::envelope; return; }
-
+        // a stretch marker is held first (anywhere along its line, most easily at the grip in the middle), before the take envelope
         if (! e.mods.isPopupMenu())
             if (auto idx = warpMarkerAt (e.position); idx >= 0)
             {
@@ -2329,6 +2326,10 @@ public:
                 rememberWarp();
                 return;
             }
+
+        // take envelope editing (Vol / Pan / Pitch line over the clip)
+        if (Take::shown (*clip) != Take::Kind::none && ! e.mods.isPopupMenu() && e.x > 7 && e.x < getWidth() - 7)
+            if (envelopeMouseDown (e)) { mode = Mode::envelope; return; }
 
         // Word Stretch (Logic style): click a word on the waveform = a marker there (on its transient) with anchors at the
         // neighbouring transients, so dragging it only stretches that word; a click without dragging pulls it onto the grid
@@ -3002,9 +3003,15 @@ private:
         auto w = dynamic_cast<te::WaveAudioClip*> (clip.get());
         if (w == nullptr || ! w->getWarpTime()) return -1;
         auto& ms = w->getWarpTimeManager().getMarkers();
-        int best = -1; float bd = 5.0f;                   // the whole height of the clip; the nearest one wins
+        // the whole height of the clip, the line and a wider catch around the grip in the middle; the nearest one wins
+        const float th = titleHeight(), bodyH = (float) getHeight() - th, midY = th + bodyH * 0.5f;
+        int best = -1; float bd = 1.0e9f;
         for (int i = 1; i < ms.size() - 1; ++i)          // the two end markers stay put
-            if (auto d = std::abs (warpMarkerX (*w, *ms[i]) - p.x); d < bd) { bd = d; best = i; }
+        {
+            const float d = std::abs (warpMarkerX (*w, *ms[i]) - p.x);
+            const float reach = std::abs (p.y - midY) < 16.0f ? 9.0f : 6.0f;
+            if (d < reach && d < bd) { bd = d; best = i; }
+        }
         return best;
     }
 
@@ -3047,7 +3054,8 @@ private:
         }
         if (! w->getWarpTime()) return;
         auto& ms = w->getWarpTimeManager().getMarkers();
-        // the parts that are stretched: squeezed (plays faster) orange, widened (slower) blue - as Logic's Flex
+        // the parts that are stretched: squeezed (plays faster) red-pink, widened (slower) cyan-blue; a 3 px strip along the bottom
+        // in the same colour (0.1.117, design/stretch_markers_v1.png)
         for (int i = 0; i + 1 < ms.size(); ++i)
         {
             auto srcLen = (ms[i + 1]->sourceTime - ms[i]->sourceTime).inSeconds();
@@ -3058,8 +3066,11 @@ private:
             auto x1 = jmax (0.0f, warpMarkerX (*w, *ms[i])), x2 = jmin ((float) getWidth(), warpMarkerX (*w, *ms[i + 1]));
             if (x2 <= x1) continue;
             auto amount = (float) jlimit (0.06, 0.22, std::abs (std::log2 (ratio)) * 0.5);
-            g.setColour ((ratio > 1.0 ? Colour (0xffff9a3c) : Colour (0xff4fb3ff)).withAlpha (amount));
+            const auto rc = ratio > 1.0 ? Colour (0xffff3d5a) : Colour (0xff22b8ff);
+            g.setColour (rc.withAlpha (amount * 0.55f));
             g.fillRect (x1, th, x2 - x1, bodyH);
+            g.setColour (rc.withAlpha (0.95f));
+            g.fillRect (x1, (float) getHeight() - 3.0f, x2 - x1, 3.0f);
         }
         // while dragging a marker: "Stretch marker: 1.46x / 0.80x", where it is, and which part of the file it holds
         if (mode == Mode::warp && isPositiveAndBelow (warpDrag, ms.size()))
@@ -3083,7 +3094,8 @@ private:
             g.setColour (Colours::white); g.setFont (FontOptions (UI::fs (10.0f)));
             for (int i = 0; i < lines.size(); ++i) g.drawText (lines[i], box.reduced (6.0f, 3.0f).withHeight (13.0f).translated (0.0f, 13.0f * (float) i), Justification::centredLeft);
         }
-        // the markers: a line over the whole waveform with a grip at the top; moved = orange, anchor = faint
+        // the markers (0.1.117): a thin line over the whole waveform, a small arrow at the top and the bottom, and a grip in the
+        // MIDDLE of the clip (the user: the marker is held from the middle, not from the top or the bottom); moved = white, anchor = dim
         auto hoverIdx = isMouseOver (false) ? warpMarkerAt (getMouseXYRelative().toFloat()) : -1;
         for (int i = 1; i < ms.size() - 1; ++i)
         {
@@ -3093,16 +3105,28 @@ private:
             bool hot = i == warpDrag || i == hoverIdx;
             // a helper that only keeps the neighbouring words in place is not shown (one marker per moved word)
             if (! moved && ! hot) continue;
-            auto col = moved ? Colour (0xffff9a1f) : Colour (0xfff2f2f2);
-            const float lw = hot ? 2.0f : 1.4f;
+            const auto col = hot ? Colours::white : (moved ? Colours::white.withAlpha (0.96f) : Colours::white.withAlpha (0.55f));
+            const float lw = hot ? 2.0f : 1.0f, xl = std::floor (x) + 0.5f;
             // a dark edge so the line shows on any clip colour
-            g.setColour (Colours::black.withAlpha (moved || hot ? 0.55f : 0.3f));
-            g.fillRect (x - lw * 0.5f - 1.0f, th, lw + 2.0f, bodyH);
-            g.setColour (col.withAlpha (hot ? 1.0f : (moved ? 0.95f : 0.6f)));
-            g.fillRect (x - lw * 0.5f, th, lw, bodyH);
-            auto grip = Rectangle<float> (x - 5.0f, th + 1.0f, 10.0f, jmin (12.0f, bodyH * 0.3f));
-            g.setColour (Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (grip.expanded (1.0f), 3.0f);
-            g.setColour (col.withAlpha (moved || hot ? 1.0f : 0.75f)); g.fillRoundedRectangle (grip, 2.5f);
+            g.setColour (Colours::black.withAlpha (0.45f));
+            g.fillRect (xl - lw * 0.5f - 1.0f, th, lw + 2.0f, bodyH);
+            g.setColour (col);
+            g.fillRect (xl - lw * 0.5f, th, lw, bodyH);
+            auto arrow = [&] (float y, float dir)      // dir +1: hangs from y (points down), -1: stands on y (points up)
+            {
+                Path a; a.addTriangle (xl - 4.5f, y, xl + 4.5f, y, xl, y + 7.0f * dir);
+                g.setColour (Colours::black.withAlpha (0.6f)); g.strokePath (a, PathStrokeType (2.6f, PathStrokeType::curved));
+                g.setColour (col); g.fillPath (a);
+            };
+            if (bodyH >= 30.0f) { arrow (th, 1.0f); arrow ((float) getHeight(), -1.0f); }
+            // the grip in the middle: a pill with two grooves; it is the thing to take hold of (the whole line works too)
+            const float gh = jlimit (14.0f, 26.0f, bodyH * 0.34f), gw = hot ? 14.0f : 12.0f;
+            auto grip = Rectangle<float> (xl - gw * 0.5f, th + (bodyH - gh) * 0.5f, gw, gh);
+            if (hot) { g.setColour (Colours::white.withAlpha (0.22f)); g.fillRoundedRectangle (grip.expanded (3.0f), gw * 0.5f + 3.0f); }
+            g.setColour (Colours::black.withAlpha (0.6f)); g.fillRoundedRectangle (grip.expanded (1.0f), gw * 0.5f + 1.0f);
+            g.setColour (col); g.fillRoundedRectangle (grip, gw * 0.5f);
+            g.setColour (Colours::black.withAlpha (0.45f));
+            g.fillRect (xl - 2.5f, grip.getCentreY() - 4.0f, 1.0f, 8.0f); g.fillRect (xl + 1.5f, grip.getCentreY() - 4.0f, 1.0f, 8.0f);
         }
         // stretch amount of every segment, e.g. 1.06x (shown when it isn't 1.00x)
         g.setFont (FontOptions (UI::fs (9.0f), Font::bold));
@@ -3111,13 +3135,14 @@ private:
             auto srcLen = (ms[i + 1]->sourceTime - ms[i]->sourceTime).inSeconds();
             auto dstLen = (ms[i + 1]->warpTime - ms[i]->warpTime).inSeconds();
             if (srcLen <= 0.0001 || dstLen <= 0.0001) continue;
-            auto ratio = srcLen / dstLen;                 // playback rate, as in Reaper: > 1 = faster
+            auto ratio = srcLen / dstLen;                 // playback rate: > 1 = faster
             auto x1 = warpMarkerX (*w, *ms[i]), x2 = warpMarkerX (*w, *ms[i + 1]);
-            if (x2 - x1 < 34.0f || x2 < 0 || x1 > getWidth()) continue;
-            auto r = Rectangle<float> (x1, (float) getHeight() - 14.0f, x2 - x1, 12.0f);
-            g.setColour (Colours::black.withAlpha (0.45f));
-            g.fillRoundedRectangle (r.withSizeKeepingCentre (34.0f, 12.0f), 3.0f);
-            g.setColour (std::abs (ratio - 1.0) < 0.005 ? Colours::white.withAlpha (0.8f) : (ratio > 1.0 ? Colour (0xff9fd8ff) : Colour (0xffff8a4a)));
+            if (x2 - x1 < 44.0f || x2 < 0 || x1 > getWidth()) continue;
+            if (bodyH < 30.0f) continue;
+            auto r = Rectangle<float> (x1, th + 5.0f, x2 - x1, 15.0f);
+            g.setColour (Colours::black.withAlpha (0.5f));
+            g.fillRoundedRectangle (r.withSizeKeepingCentre (38.0f, 15.0f), 7.5f);
+            g.setColour (std::abs (ratio - 1.0) < 0.005 ? Colours::white.withAlpha (0.8f) : (ratio > 1.0 ? Colour (0xffff8aa0) : Colour (0xff7fd6ff)));
             g.drawText (String (ratio, 2) + "x", r, Justification::centred);
         }
     }
