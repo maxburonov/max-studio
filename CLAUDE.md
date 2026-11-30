@@ -41,6 +41,9 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
 - The plug-ins' DSP that lived in `mspitch/dsp` is now `maxdsp/` (namespace `maxdsp`, standard C++20, Catch2 tests):
   BreathControl (Max Breath), Enhancer + Dop361 (Max Glow), CompModel; fit tools in `maxdsp/tools`.
 - Tests: Catch2 (C++), pytest (Python research). Never claim a number that was not measured; give the method.
+- Frameworks (user, 2026-12-01 04:53): Max Studio stays 100% on JUCE and Tracktion Engine. Selling is not the plan any more; if it ever
+  is, the user buys the commercial licences (JUCE, Tracktion) from the companies - no reason to move off them for licence reasons.
+  New standalone code (maxengine/, maxscript/, maxdsp/) stays plain C++20 as before; Max Engine is an addition, not a replacement goal.
 - Third-party code: say the licence before adding it. Do not copy closed products' code, UI or algorithms.
 
 ## Build / test commands (server)

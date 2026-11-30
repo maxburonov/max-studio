@@ -2773,3 +2773,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-01 04:45 (user): "Daw ni xuddi boshidan qilayotgandekmiz" -> answered with the honest scope picture and a recommendation (freeze the engine at the current point); no code.
 - 2026-12-01 04:45 (user): "Kuchaytir dvijokni maksimal" -> strengthen the engine; freeze proposal withdrawn; next: coverage gaps first (measured), then speed.
 - 2026-12-01 04:51 (user): "Juice da qoldiramizmi yoki?" -> answered (stay on JUCE for UI / plug-in hosting / devices; keep new code JUCE-free; licence decision before sharing). No code for this question. Engine round eight in progress: yardstick cases 33-35 added, Player does reversed / loop / clip pan, all 5 cases 160+ dB under Tracktion, other 48 cases unchanged.
+- 2026-12-01 04:53 (user): stay on JUCE + Tracktion 100%, sale not planned, licences bought if it ever is -> CLAUDE.md updated.
