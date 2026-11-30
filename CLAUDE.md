@@ -45,7 +45,10 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
   is, the user buys the commercial licences (JUCE, Tracktion) from the companies - no reason to move off them for licence reasons.
   Our own engine (Max Engine, maxengine/) was removed from the code on 2026-12-01 04:54 (user: "Koddan o'chir o'z dvijogimizni"); the last
   version is the GitHub branch `archive/max-engine-v1` (its plan: docs/engine/PLAN.md there). Do not build another engine; the DAW plays on Tracktion.
-  New standalone code (maxscript/, maxdsp/) stays plain C++20 as before.
+  Max Script (Lua scripting, maxscript/) was removed too on 2026-12-01 04:58 (user: "Max script ham kerak emas"); last version = branch
+  `archive/max-script-v1`. No scripting language in the DAW. New standalone code (maxdsp/) stays plain C++20 as before.
+- Direction (user, 2026-12-01 04:59): "We are building the DAW to make our work EASIER, not harder." No deep side-projects (own engine, scripting
+  languages, importers, new infrastructure). Before starting something big, ask: does it make his daily work simpler? If not, do not start it.
 - Third-party code: say the licence before adding it. Do not copy closed products' code, UI or algorithms.
 
 ## Build / test commands (server)

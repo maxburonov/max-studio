@@ -15,7 +15,6 @@
 //   - Simple: offline, a handful of plain commands understood without any model ("vox -3 db", "mute drums", "tempo 120")
 #include "MaxAIKnowledge.h"
 #include "Glass.h"
-#include "maxscript/Api.h"
 
 namespace MaxAI
 {
@@ -167,20 +166,6 @@ namespace MaxAI
 
     //==========================================================================
     // the plan: what the brain may answer
-    // what Max AI is told about scripts: the real API list (Api.h), so it cannot invent a function
-    inline String scriptsHelp()
-    {
-        return String ("\n\nSCRIPTS (the \"script\" step). The Lua may use ONLY this API; nothing else exists (no io, os, require, load, no other libraries):\n")
-             + String (maxscript::apiReference())
-             + String (R"MAXSCRIPT(Besides max.* the plain Lua base, table, string, math, utf8 and coroutine work. Indices count from 1; volumes are dB; times are seconds; parameter values are 0..1.
-- Loop over what exists (max.tracks(), max.clips(t), max.plugins(t), max.params(t, p)) and skip what is missing; never assume a track, clip or plug-in is there.
-- Keep it short and readable: the user reads it before running it. Comments in the user's language are good. Put -- @title and -- @about lines at the top.
-- The script runs as ONE undo step. It cannot touch files or the network. It may not run forever (a long loop is stopped).
-- PROJECT.scripts lists the scripts already saved ("name - title"). If one does the job, say so in "say" with "steps": [] instead of writing it again.
-- If a step comes back as SCRIPT ERROR, answer with the corrected script (same name); say what was wrong in one short sentence.
-- In the JSON the Lua is one string: write line ends as \n and escape quotes.)MAXSCRIPT");
-    }
-
     inline String systemPrompt()
     {
         return String (R"MAXAI(You are Max AI, the assistant inside Max Studio, a music production app (a DAW). The user asks for something in plain words (often Uzbek, Russian or English). You do it by answering with a plan that Max Studio runs. Answer with ONE JSON object and nothing else:
@@ -249,10 +234,6 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
      a post-fader send; a missing return is made (Reverb -> Max Verb, Delay -> MS Delay unless "plugin" says)
  {"do":"automate","track":T,"param":"volume"|"pan"|"<a plug-in parameter>","plugin":"<for a plug-in parameter>","points":[{"bar":17,"value":"-3 dB"},{"bar":17.5,"value":"0 dB"}]}
      automation points at bars (17.5 = half way through bar 17); volume in dB, pan -100..100, plug-in values as inspect shows
- {"do":"script","name":"clean_names","title":"Clean track names","about":"one short line","lua":"<the Lua source as ONE JSON string>"}
-     WRITES A LUA SCRIPT that the user keeps and can run again (Scripts window): it is checked, saved and shown to the user, who reads it and
-     presses Run - you never run it. Use it when the user asks for a script, or for a repeated job over many tracks / clips / plug-ins that the
-     steps above cannot say in a few lines. Rules for the Lua are under SCRIPTS below.
 
 Looking first: to change a plug-in's settings or preset you need its parameters. Put an "inspect" step in the plan
 (after "addPlugin" when the plug-in is new); Max Studio runs the plan, then sends you what it read ("LOOKED AT") with the
@@ -265,7 +246,7 @@ Rules:
 - Keep plans small and exact: the fewest steps that do what was asked. Do not change anything not asked for.
 - A question about the project (no change wanted): answer in "say", "steps": [].
 - Numbers the user gives are kept exactly. Bars count from 1.
-- "say" is plain text, short, friendly, no markdown.)MAXAI") + scriptsHelp() + knowledge() + userNotes();
+- "say" is plain text, short, friendly, no markdown.)MAXAI") + knowledge() + userNotes();
     }
 
     inline var parsePlan (const String& text)
@@ -1169,7 +1150,6 @@ Rules:
             else if (k == "key" || k == "songForm" || k == "beat" || k == "chords" || k == "bass" || k == "melody")
             { d.kind = "music"; d.label = k == "key" ? "Key" : k == "songForm" ? "Song form" : k == "beat" ? "Drum beat" : k == "chords" ? "Chords" : k == "bass" ? "Bass line" : "Melody"; }
             else if (k == "inspect") { d.kind = "look"; d.label = "Look at"; d.to = s.getProperty ("plugin", var()).toString(); }
-            else if (k == "script") { d.kind = "music"; d.label = "Script: " + s.getProperty ("title", var()).toString(); }
             else if (k == "set") { d.kind = "param"; d.label = s.getProperty ("param", var()).toString(); }
             else if (k == "preset") { d.kind = "plugin"; d.label = "Preset"; d.to = s.getProperty ("name", var()).toString(); }
             else { d.kind = "command"; d.label = s.getProperty ("name", var()).toString(); }
