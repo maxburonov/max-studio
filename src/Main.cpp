@@ -60,6 +60,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "MaxAIListen.h"
 #include "GridToAudio.h"
 #include "MaxEngineCheck.h"
+#include "MaxScriptHost.h"
 
 //==============================================================================
 namespace Cmd
@@ -650,6 +651,25 @@ public:
                     if (shot.contains ("enginechecktwice")) MaxEngineCheck::run (e);
                     const auto r = MaxEngineCheck::run (e);
                     std::cout << "ENGINECHECK\n" << r.text() << "\nENGINECHECK END" << std::endl;
+                }
+                if (shot.contains ("scriptrun"))
+                {
+                    // Max Script on the open project: a good script, a failing one (its change must be undone), copies (listed once)
+                    auto& e = project.getEdit();
+                    auto dir = MaxScriptApp::folder();
+                    dir.getChildFile ("good.lua").replaceWithText ("-- @title Good\nlocal t = max.tracks()\nmax.setTrackName(1, 'Scripted')\nmax.setTrackVolumeDb(1, -6)\nmax.addMarker(max.cursor() + 1, 'From script')\nprint('tracks', #t)\n");
+                    dir.getChildFile ("good_copy.lua").replaceWithText ("-- the same, other comment\nlocal list = max.tracks()\nmax.setTrackName(1, 'Scripted')\nmax.setTrackVolumeDb(1, -6)\nmax.addMarker(max.cursor() + 1, 'From script')\nprint('tracks', #list)\n");
+                    dir.getChildFile ("bad.lua").replaceWithText ("max.setTrackName(1, 'Half done')\nerror('stop here')\n");
+                    MaxScriptApp::Store store; store.rescan();
+                    std::cout << "SCRIPTRUN library " << store.library.scripts().size() << " scripts, " << store.report.duplicates << " duplicate(s) of " << store.report.files << " files" << std::endl;
+                    auto first = [&e] { auto all = te::getAudioTracks (e); return all.isEmpty() ? String() : all[0]->getName(); };
+                    const auto before = first(); const int markers = e.getMarkerManager().getMarkers().size();
+                    auto a = MaxScriptApp::runNamed (store, "good", e);
+                    std::cout << "SCRIPTRUN good ok=" << (int) a.ok << " text=[" << a.text << "] name " << before << " -> " << first() << " markers " << markers << " -> " << e.getMarkerManager().getMarkers().size() << std::endl;
+                    auto b = MaxScriptApp::runNamed (store, "bad", e);
+                    std::cout << "SCRIPTRUN bad ok=" << (int) b.ok << " text=[" << b.text << "] name now " << first() << " (expected Scripted: the change undone)" << std::endl;
+                    e.getUndoManager().undo();
+                    std::cout << "SCRIPTRUN after one undo of the good script: name " << first() << " markers " << e.getMarkerManager().getMarkers().size() << std::endl;
                 }
                 if (shot.contains ("guide"))
                 {

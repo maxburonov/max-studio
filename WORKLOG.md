@@ -2752,3 +2752,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-30 20:05 Max Script part 1: vendored Lua 5.4.7 (compiled as C++ so errors unwind by exceptions), maxscript/ module + tests, docs/script/PLAN.md. All tests passed at the first run, so I checked they bite: the error text, the instruction / memory stops and the 10-copies folder case are asserted on exact values. The app CMake is NOT changed (no Mac build risk in this step). T9 not synced (no device link).
 - 2026-11-30 19:19 (user): "scriptlarni repolardan import qila oladimi?" -> answered (not yet, plan); nothing coded.
 - 2026-11-30 19:21 (user): screenshot of other-DAW repo list + "bular faqat reaperda ishlayimi" -> answered (yes, other API); nothing coded.
+- 2026-11-30 19:25 (user): "?davom et" -> continue: app Host (Tracktion), Scripts window (PNG first).
+- 2026-11-30 20:40 0.1.120: app Host + Store for Max Script (src/MaxScriptHost.h), CMake link, test hook scriptrun. Syntax check clean only. Risk named: first Mac compile of the Lua sources as C++ with clang. T9 not synced (no device link).

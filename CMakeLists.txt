@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MaxStudio VERSION 0.1.119)
+project(MaxStudio VERSION 0.1.120)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE INTERNAL "")
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE INTERNAL "")
@@ -10,6 +10,7 @@ juce_set_ara_sdk_path ("${CMAKE_CURRENT_SOURCE_DIR}/ara_sdk")
 add_subdirectory(tracktion_engine/modules ./build_tracktion)
 # Max Studio Pitch: the pitch editor engine (standard C++20, no JUCE; the editor UI is src/PitchEditor.h)
 add_subdirectory(maxdsp)          # our plug-ins' DSP (Max Pitch left the DAW 2026-11-08: a separate program now)
+add_subdirectory(maxscript)       # Lua scripts (docs/script/PLAN.md): sandbox, duplicate-free library; Lua 5.4.7 (MIT) in third_party/lua
 add_subdirectory(maxengine)       # our own engine (docs/engine/PLAN.md): standard C++20, growing part by part
 
 # Max Yardstick (docs/engine/PLAN.md part 0): Tracktion's reference renders of the engine test projects. Not part of
@@ -181,6 +182,7 @@ target_link_libraries(MaxStudio PRIVATE
     maxdsp
     maxvocal
     maxengine
+    maxscript
     juce_ara_sdk
     tracktion::tracktion_core
     tracktion::tracktion_engine
