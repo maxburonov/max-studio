@@ -2754,3 +2754,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-30 19:21 (user): screenshot of other-DAW repo list + "bular faqat reaperda ishlayimi" -> answered (yes, other API); nothing coded.
 - 2026-11-30 19:25 (user): "?davom et" -> continue: app Host (Tracktion), Scripts window (PNG first).
 - 2026-11-30 20:40 0.1.120: app Host + Store for Max Script (src/MaxScriptHost.h), CMake link, test hook scriptrun. Syntax check clean only. Risk named: first Mac compile of the Lua sources as C++ with clang. T9 not synced (no device link).
+- 2026-11-30 20:55 mockup design/scripts_window_v1.png sent; waiting for approval before coding the window (CLAUDE.md: PNG first).
