@@ -245,3 +245,8 @@ device callback and Settings > Engine switch.
 - Rack instances: the app does not use Tracktion racks anywhere (only the check listed them as "not played"), so no work was spent on them.
 - NOT run (syntax check only): needs the Mac. Test hook MAXSTUDIO_SHOT=enginelive prints ENGINELIVE lines (start, position and underruns after 3 s, stopped).
   What to look at: does it make sound; does the playhead move; underruns 0; does Stop bring today's engine back (Play button works again).
+
+## Scope check (2026-12-01, user: "we are building the DAW as if from the beginning")
+What exists: project model, playback graph, delay compensation, tempo map, sample-rate conversion, MIDI into instruments, the check, an experimental real-time session.
+What full replacement of Tracktion would still need (and the app's model, ~15k lines in Main.cpp, is Tracktion's Edit): plug-in hosting and state, automation, edit file format and undo, clip editing, time-stretch / pitch, recording, MIDI devices and control surfaces, the meters, the transport. That is a rewrite of the app's core, not a next step.
+Proposal given to the user: freeze Max Engine at "check + experimental live play"; keep it only where it gives a concrete gain (e.g. the measured 19 - 22 kHz roll-off of today's engine, exact repeatable renders); do not start the Settings > Engine switch or further parts without a stated reason. Waiting for his decision.
