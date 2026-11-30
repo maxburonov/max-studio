@@ -31,6 +31,9 @@ unwinds with exceptions and our C++ functions clean up.
    API - not run" and never offered. Nothing runs on import; the user reads the source (and licence file if any) and presses Enable.
    Update = download again, new text replaces by name, still no duplicates. Scripts written for other programs' APIs are NOT
    translated (no compatibility layer: our API is ours; the UI does not name other programs).
+3c. Repo list (user showed another program's package manager with ~40 repos): we would have the same idea in our own form - a list of repo
+   addresses, each with its own small index file in OUR format (name, file, version, licence, API version); nothing of the other program's
+   index format or packages is read. Only scripts written for the Max API can be listed; each script keeps its own licence, shown before Enable.
 4. Max AI: "write me a script" (the AI answers with Lua; the user reads it and saves it). NOT yet.
 5. Bigger API (clips, plug-in parameters, selection) - small first, widen later (removing a function breaks users' scripts).
 
