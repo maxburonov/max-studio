@@ -8,7 +8,7 @@
 // The open project is turned into a Max Engine project - what our own engine can play so far - rendered by both
 // engines, and the two renders are null-tested. Nothing in the project or in how it plays is changed. The report
 // says how far apart the renders are, how long each engine took, and what in THIS project our engine does not play
-// yet (MIDI and instruments, stretched clips ...) - so the difference can be told from the missing parts. The
+// yet (stretched clips, MIDI controllers ...) - so the difference can be told from the missing parts. The
 // project's plug-ins (Max Studio's own and hosted ones) are played by Max Engine through TeProcessor.
 namespace MaxEngineCheck
 {
@@ -54,8 +54,12 @@ namespace MaxEngineCheck
                 std::cout << "ENGINECHECK plug-in " << plugin->getName() << ": pieces " << (piece > 100000 ? String ("whole blocks") : String (piece)) << ", latency " << latencyFrames() << std::endl;
         }
         int latencyFrames() const override { return jmax (0, roundToInt (plugin->getLatencySeconds() * rate)); }
-        void process (float* l, float* r, int n, const maxengine::ProcessContext& c) override
+        // an instrument: it is given the notes of the track's MIDI clips, each at its frame inside the piece it is run in
+        bool acceptsMidi() const override { return plugin->isSynth() || plugin->takesMidiInput(); }
+        void process (float* l, float* r, int n, const maxengine::ProcessContext& c) override { processMidi (l, r, n, nullptr, 0, c); }
+        void processMidi (float* l, float* r, int n, const maxengine::MidiEvent* ev, int count, const maxengine::ProcessContext& c) override
         {
+            int e = 0;
             // an automated plug-in is run in pieces of 128 frames (x the rate / 44.1 kHz), its parameters moved before
             // each - the same pieces today's engine cuts, so plug-ins whose sound depends on the block they are given
             // come out the same
@@ -65,6 +69,8 @@ namespace MaxEngineCheck
                 float* chans[2] = { l + at, r + at };
                 buf.setDataToReferTo (chans, 2, k);
                 midi.clear();
+                for (; e < count && ev[e].frame < at + k; ++e)
+                    midi.addMidiMessage (MidiMessage (ev[e].status, ev[e].data1, ev[e].data2, (double) (ev[e].frame - at) / rate), (double) (ev[e].frame - at) / rate, te::MPESourceID());
                 const auto t0 = te::TimePosition::fromSeconds ((double) (c.timelineFrame + at) / rate);
                 te::PluginRenderContext rc (&buf, 0, k, &midi, 0.0, { t0, t0 + te::TimeDuration::fromSeconds ((double) k / rate) },
                                             c.playing, false, c.rendering, false);
@@ -114,7 +120,7 @@ namespace MaxEngineCheck
         std::vector<te::Plugin::Ptr> plugins;      // the inserts of the type "te": their "index" is the place here
         maxengine::Project project;
         StringArray notPlayed;        // what our engine leaves out of this project, grouped lines for the report
-        int tracks = 0, clips = 0, inserts = 0;
+        int tracks = 0, clips = 0, inserts = 0, midiClips = 0;
         int otherRate = 0;            // clips whose file is at another sample rate than the render (both engines convert, each its own way)
     };
 
@@ -193,7 +199,6 @@ namespace MaxEngineCheck
                 }
                 if (! pl->isEnabled()) continue;                     // (bypassed: nothing to play)
                 if (pl->isMissing()) { miss ("plug-ins that are not loaded"); continue; }
-                if (pl->isSynth()) { miss ("instruments (they need MIDI)"); continue; }
                 if (dynamic_cast<te::RackInstance*> (pl) != nullptr) { miss ("rack instances"); continue; }
                 if (pl->getSidechainSourceID().isValid()) keys.push_back ({ (int) p.tracks.size(), (int) mt.inserts.size(), pl->getSidechainSourceID() });
                 mt.chain.push_back ({ maxengine::Track::Step::insert, (int) mt.inserts.size() });
@@ -205,8 +210,33 @@ namespace MaxEngineCheck
             if (at != nullptr)
                 for (auto* c : at->getClips())
                 {
+                    if (auto* mc = dynamic_cast<te::MidiClip*> (c))
+                    {
+                        // notes only: one clip's notes as the clip plays them (a note that starts before the clip's own start - the
+                        // clip trimmed from the left - is not played, as today's engine does not play it either)
+                        if (mc->isLooping()) { miss ("looped MIDI clips"); continue; }
+                        auto& seq = mc->getSequence();
+                        if (seq.getNumControllerEvents() > 0 || seq.getNumSysExEvents() > 0) miss ("MIDI controllers, pitch bend and program changes (only notes are played)");
+                        if (mc->getMPEMode()) miss ("MPE clips (played as plain notes)");
+                        if (! mc->getGrooveTemplate().isEmpty()) miss ("MIDI clips with a groove");
+                        if (mc->getQuantisation().isEnabled()) miss ("MIDI clips with live quantise");
+                        const auto pos = mc->getPosition();
+                        maxengine::MidiClip mm;
+                        mm.start = pos.getStart().inSeconds(); mm.length = pos.getLength().inSeconds(); mm.mute = mc->isMuted();
+                        const int ch = jlimit (0, 15, mc->getMidiChannel().getChannelNumber() - 1);
+                        for (auto* n : seq.getNotes())
+                        {
+                            const double on = mc->getTimeOfContentBeat (n->getStartBeat()).inSeconds();
+                            const double off = mc->getTimeOfContentBeat (n->getEndBeat()).inSeconds();
+                            if (on < mm.start - 1.0e-9 || on >= mm.start + mm.length) continue;
+                            mm.notes.push_back ({ on - mm.start, off - on, n->getNoteNumber(), n->getVelocity(), ch });
+                        }
+                        mt.midiClips.push_back (std::move (mm));
+                        ++b.midiClips;
+                        continue;
+                    }
                     auto* w = dynamic_cast<te::WaveAudioClip*> (c);
-                    if (w == nullptr) { miss (dynamic_cast<te::MidiClip*> (c) != nullptr ? "MIDI clips" : "clips that are not audio or MIDI"); continue; }
+                    if (w == nullptr) { miss ("clips that are not audio or MIDI"); continue; }
                     const auto file = w->getOriginalFile();
                     const auto key = file.getFullPathName();
                     if (rateOf.find (key) == rateOf.end())
@@ -270,14 +300,14 @@ namespace MaxEngineCheck
         double tracktionSec = 0, maxSec = 0, length = 0, sampleRate = 0;
         maxengine::NullResult null, nullLow;       // the whole band; below 16 kHz
         bool haveLow = false;
-        int tracks = 0, clips = 0, inserts = 0, latency = 0, otherRate = 0;
+        int tracks = 0, clips = 0, midiClips = 0, inserts = 0, latency = 0, otherRate = 0;
         StringArray notPlayed;
 
         String text() const
         {
             if (error.isNotEmpty()) return error;
             String s;
-            s << "Rendered " << String (length, 1) << " s at " << String (sampleRate / 1000.0, 1) << " kHz: " << tracks << " tracks, " << clips << " audio clips, "
+            s << "Rendered " << String (length, 1) << " s at " << String (sampleRate / 1000.0, 1) << " kHz: " << tracks << " tracks, " << clips << " audio clips, " << midiClips << " MIDI clips, "
               << inserts << " plug-ins" << (latency > 0 ? " (delay compensation " + String (latency) + " frames)" : String()) << ".\n\n";
             s << "Today's engine: " << String (tracktionSec, 2) << " s.   Max Engine: " << String (maxSec, 2) << " s.\n";
             if (null.referenceRmsDb < -120.0) s << "Both renders are silent.\n";
@@ -313,7 +343,7 @@ namespace MaxEngineCheck
         r.sampleRate = e.engine.getDeviceManager().getSampleRate();
         if (r.sampleRate < 8000.0) r.sampleRate = 48000.0;
         auto built = build (e, r.sampleRate, r.length);
-        r.tracks = built.tracks; r.clips = built.clips; r.inserts = built.inserts; r.otherRate = built.otherRate; r.notPlayed = built.notPlayed;
+        r.tracks = built.tracks; r.clips = built.clips; r.midiClips = built.midiClips; r.inserts = built.inserts; r.otherRate = built.otherRate; r.notPlayed = built.notPlayed;
 
         const auto ref = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxengine_check_reference.wav");
         ref.deleteFile();
