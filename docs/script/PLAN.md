@@ -34,7 +34,12 @@ unwinds with exceptions and our C++ functions clean up.
 3c. Repo list (user showed another program's package manager with ~40 repos): we would have the same idea in our own form - a list of repo
    addresses, each with its own small index file in OUR format (name, file, version, licence, API version); nothing of the other program's
    index format or packages is read. Only scripts written for the Max API can be listed; each script keeps its own licence, shown before Enable.
-4. Max AI: "write me a script" (the AI answers with Lua; the user reads it and saves it). NOT yet.
+4. Max AI writes scripts on request (user 2026-12-01 03:13): the user describes what he wants; the AI gets the exact `max.*` API list (so it
+   cannot invent functions) plus the names of the scripts already in the library (so it does not write one again), and answers with Lua
+   starting with `-- @title` / `-- @about`. Before the user sees it the app compiles it and dry-runs it in the sandbox on a fake host
+   (an error goes back to the AI once or twice with the message); then the source is shown, and the user presses Save or Save and Run.
+   The library's duplicate rule applies: if the new script does what one already held does, the user is told "you already have it".
+   What it can do is what the API offers - for more, the API grows (part 5). NOT yet.
 5. Bigger API (clips, plug-in parameters, selection) - small first, widen later (removing a function breaks users' scripts).
 
 ## Measured (server, Release, Catch2: 8 cases, 89 assertions, all pass)

@@ -2760,3 +2760,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-30 21:42 (user): wrote to another chat by mistake; no action.
 - 2026-11-30 21:42 (user): "maket bo'ladi" -> approved; coding the Scripts window (A).
 - 2026-11-30 22:10 0.1.121: Scripts window coded after the approved mockup (A only). maxscript tests still 89 assertions pass; Main.cpp syntax check clean (first try failed on ListBox::getNumRows - fixed). T9 not synced (no device link).
+- 2026-12-01 03:13 (user): AI-written scripts confirmed as the goal; answered with the flow and the API limit; nothing coded.
