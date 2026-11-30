@@ -40,7 +40,7 @@ unwinds with exceptions and our C++ functions clean up.
    (an error goes back to the AI once or twice with the message); then the source is shown, and the user presses Save or Save and Run.
    The library's duplicate rule applies: if the new script does what one already held does, the user is told "you already have it".
    What it can do is what the API offers - for more, the API grows (part 5). NOT yet.
-5. Bigger API (clips, plug-in parameters, selection) - small first, widen later (removing a function breaks users' scripts).
+5. Bigger API - DONE for clips, plug-ins and parameters (API version 2, 20 functions, docs/script/API.md, `Api.h` = the one text for docs, tests and Max AI). Still to come: selection, automation, buses / sends, MIDI notes. Small first, widen later (removing a function breaks users' scripts).
 
 ## Measured (server, Release, Catch2: 8 cases, 89 assertions, all pass)
 - host calls reach the fake host with the right values; one undo step per run; an error names script and line; a bad track number says "no track 9 (the project has 3)".

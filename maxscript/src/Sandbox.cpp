@@ -1,4 +1,6 @@
 #include "maxscript/Sandbox.h"
+#include "maxscript/Api.h"
+#include <algorithm>
 extern "C++" {
 #include "lua.h"
 #include "lauxlib.h"
@@ -102,6 +104,116 @@ namespace maxscript
             return 0;
         }
 
+
+        // --- clips, plug-ins, parameters ---
+        int pluginCount (lua_State* L, int track) { return (int) ctx (L).host->plugins (track).size(); }
+        int clipCount (lua_State* L, int track) { return (int) ctx (L).host->clips (track).size(); }
+        int index2 (lua_State* L, int arg, int count, const char* what, int track)
+        {
+            const lua_Integer i = luaL_checkinteger (L, arg);
+            if (i < 1 || i > count) luaL_error (L, "no %s %d on track %d (it has %d)", what, (int) i, track + 1, count);
+            return (int) i - 1;
+        }
+        void pushStr (lua_State* L, const std::string& s, const char* key) { lua_pushlstring (L, s.data(), s.size()); lua_setfield (L, -2, key); }
+
+        int l_clips (lua_State* L)
+        {
+            const int t = index1 (L, 1, trackCount (L));
+            const auto list = ctx (L).host->clips (t);
+            lua_createtable (L, (int) list.size(), 0);
+            int n = 0;
+            for (auto& c : list)
+            {
+                lua_createtable (L, 0, 7);
+                lua_pushinteger (L, c.index + 1); lua_setfield (L, -2, "index");
+                pushStr (L, c.name, "name");
+                lua_pushnumber (L, c.start); lua_setfield (L, -2, "start");
+                lua_pushnumber (L, c.length); lua_setfield (L, -2, "length");
+                lua_pushboolean (L, c.mute); lua_setfield (L, -2, "mute");
+                lua_pushnumber (L, c.gainDb); lua_setfield (L, -2, "gainDb");
+                lua_pushboolean (L, c.isMidi); lua_setfield (L, -2, "isMidi");
+                lua_rawseti (L, -2, ++n);
+            }
+            return 1;
+        }
+        // (a clip function: track and clip checked against what the host has, then the call)
+        template <typename F> int clipCall (lua_State* L, F f)
+        {
+            const int t = index1 (L, 1, trackCount (L));
+            const int c = index2 (L, 2, clipCount (L, t), "clip", t);
+            lua_pushboolean (L, f (*ctx (L).host, t, c)); return 1;
+        }
+        int l_setClipMute (lua_State* L) { luaL_checktype (L, 3, LUA_TBOOLEAN); const bool b = lua_toboolean (L, 3) != 0; return clipCall (L, [b] (Host& h, int t, int c) { return h.setClipMute (t, c, b); }); }
+        int l_setClipGainDb (lua_State* L) { const double d = luaL_checknumber (L, 3); return clipCall (L, [d] (Host& h, int t, int c) { return h.setClipGainDb (t, c, d); }); }
+        int l_moveClip (lua_State* L) { const double s = luaL_checknumber (L, 3); return clipCall (L, [s] (Host& h, int t, int c) { return h.moveClip (t, c, s); }); }
+        int l_splitClip (lua_State* L) { const double s = luaL_checknumber (L, 3); return clipCall (L, [s] (Host& h, int t, int c) { return h.splitClip (t, c, s); }); }
+        int l_deleteClip (lua_State* L) { return clipCall (L, [] (Host& h, int t, int c) { return h.deleteClip (t, c); }); }
+
+        int l_plugins (lua_State* L)
+        {
+            const int t = index1 (L, 1, trackCount (L));
+            const auto list = ctx (L).host->plugins (t);
+            lua_createtable (L, (int) list.size(), 0);
+            int n = 0;
+            for (auto& p : list)
+            {
+                lua_createtable (L, 0, 3);
+                lua_pushinteger (L, p.index + 1); lua_setfield (L, -2, "index");
+                pushStr (L, p.name, "name");
+                lua_pushboolean (L, p.enabled); lua_setfield (L, -2, "enabled");
+                lua_rawseti (L, -2, ++n);
+            }
+            return 1;
+        }
+        int l_setPluginEnabled (lua_State* L)
+        {
+            const int t = index1 (L, 1, trackCount (L));
+            const int p = index2 (L, 2, pluginCount (L, t), "plug-in", t);
+            luaL_checktype (L, 3, LUA_TBOOLEAN);
+            lua_pushboolean (L, ctx (L).host->setPluginEnabled (t, p, lua_toboolean (L, 3) != 0)); return 1;
+        }
+        int l_params (lua_State* L)
+        {
+            const int t = index1 (L, 1, trackCount (L));
+            const int p = index2 (L, 2, pluginCount (L, t), "plug-in", t);
+            const auto list = ctx (L).host->params (t, p);
+            lua_createtable (L, (int) list.size(), 0);
+            int n = 0;
+            for (auto& q : list)
+            {
+                lua_createtable (L, 0, 4);
+                lua_pushinteger (L, q.index + 1); lua_setfield (L, -2, "index");
+                pushStr (L, q.name, "name");
+                lua_pushnumber (L, q.value); lua_setfield (L, -2, "value");
+                pushStr (L, q.text, "text");
+                lua_rawseti (L, -2, ++n);
+            }
+            return 1;
+        }
+        std::string lower (std::string s) { std::transform (s.begin(), s.end(), s.begin(), [] (unsigned char c) { return (char) std::tolower (c); }); return s; }
+        int l_setParam (lua_State* L)
+        {
+            const int t = index1 (L, 1, trackCount (L));
+            const int p = index2 (L, 2, pluginCount (L, t), "plug-in", t);
+            const auto list = ctx (L).host->params (t, p);
+            int q = -1;
+            if (lua_type (L, 3) == LUA_TSTRING)
+            {
+                std::size_t len = 0; const char* raw = lua_tolstring (L, 3, &len); const std::string want = lower (std::string (raw, len));
+                for (auto& item : list) if (lower (item.name) == want) { q = item.index; break; }
+                if (q < 0) luaL_error (L, "this plug-in has no parameter named '%s'", want.c_str());
+            }
+            else
+            {
+                const lua_Integer i = luaL_checkinteger (L, 3);
+                if (i < 1 || i > (lua_Integer) list.size()) luaL_error (L, "no parameter %d (the plug-in has %d)", (int) i, (int) list.size());
+                q = list[(std::size_t) i - 1].index;
+            }
+            const double v = luaL_checknumber (L, 4);
+            if (v < 0.0 || v > 1.0) luaL_error (L, "a parameter value is between 0 and 1 (got %f)", v);
+            lua_pushboolean (L, ctx (L).host->setParam (t, p, q, v)); return 1;
+        }
+
         struct Dump { std::vector<std::uint8_t> bytes; };
         int writer (lua_State*, const void* p, std::size_t sz, void* ud)
         {
@@ -120,9 +232,11 @@ namespace maxscript
             lua_pushcfunction (L, l_log); lua_setglobal (L, "print");
 
             const luaL_Reg fns[] = { { "tracks", l_tracks }, { "setTrackName", l_setTrackName }, { "setTrackVolumeDb", l_setTrackVolumeDb },
-                                     { "setTrackMute", l_setTrackMute }, { "setTrackSolo", l_setTrackSolo }, { "cursor", l_cursor },
+                                     { "setTrackMute", l_setTrackMute }, { "setTrackSolo", l_setTrackSolo }, { "clips", l_clips }, { "setClipMute", l_setClipMute }, { "setClipGainDb", l_setClipGainDb },
+                                     { "moveClip", l_moveClip }, { "splitClip", l_splitClip }, { "deleteClip", l_deleteClip }, { "plugins", l_plugins },
+                                     { "setPluginEnabled", l_setPluginEnabled }, { "params", l_params }, { "setParam", l_setParam }, { "cursor", l_cursor },
                                      { "setCursor", l_setCursor }, { "tempo", l_tempo }, { "addMarker", l_addMarker }, { "log", l_log }, { nullptr, nullptr } };
-            luaL_newlib (L, fns); lua_setglobal (L, "max");
+            luaL_newlib (L, fns); lua_pushinteger (L, apiVersion); lua_setfield (L, -2, "apiVersion"); lua_setglobal (L, "max");
         }
     }
 

@@ -44,6 +44,95 @@ namespace MaxScriptApp
         }
         bool setTrackMute (int i, bool b) override { if (auto* t = trackAt (i)) { t->setMute (b); changed = true; return true; } return false; }
         bool setTrackSolo (int i, bool b) override { if (auto* t = trackAt (i)) { t->setSolo (b); changed = true; return true; } return false; }
+        // --- clips ---
+        te::Clip* clipAt (int t, int c)
+        {
+            auto* tr = trackAt (t); if (tr == nullptr) return nullptr;
+            auto& all = tr->getClips();
+            return c >= 0 && c < all.size() ? all.getUnchecked (c) : nullptr;
+        }
+        std::vector<maxscript::ClipInfo> clips (int t) override
+        {
+            std::vector<maxscript::ClipInfo> out;
+            if (auto* tr = trackAt (t))
+            {
+                int i = 0;
+                for (auto* c : tr->getClips())
+                {
+                    maxscript::ClipInfo ci;
+                    ci.index = i++; ci.name = c->getName().toStdString();
+                    const auto pos = c->getPosition();
+                    ci.start = pos.getStart().inSeconds(); ci.length = pos.getLength().inSeconds(); ci.mute = c->isMuted();
+                    if (auto* a = dynamic_cast<te::AudioClipBase*> (c)) ci.gainDb = (double) a->getGainDB();
+                    ci.isMidi = dynamic_cast<te::MidiClip*> (c) != nullptr;
+                    out.push_back (std::move (ci));
+                }
+            }
+            return out;
+        }
+        bool setClipMute (int t, int c, bool b) override { if (auto* cl = clipAt (t, c)) { cl->setMuted (b); changed = true; return true; } return false; }
+        bool setClipGainDb (int t, int c, double db) override
+        {
+            if (auto* a = dynamic_cast<te::AudioClipBase*> (clipAt (t, c))) { a->setGainDB ((float) jlimit (-100.0, 24.0, db)); changed = true; return true; }
+            return false;
+        }
+        bool moveClip (int t, int c, double s) override
+        {
+            if (auto* cl = clipAt (t, c)) { cl->setStart (te::TimePosition::fromSeconds (jmax (0.0, s)), false, true); changed = true; return true; }
+            return false;
+        }
+        bool splitClip (int t, int c, double s) override
+        {
+            auto* cl = clipAt (t, c); if (cl == nullptr) return false;
+            const auto pos = cl->getPosition();
+            if (s <= pos.getStart().inSeconds() || s >= pos.getEnd().inSeconds()) return false;       // (a cut must fall inside the clip)
+            auto* ct = cl->getClipTrack(); if (ct == nullptr) return false;
+            ct->splitClip (*cl, te::TimePosition::fromSeconds (s)); changed = true; return true;
+        }
+        bool deleteClip (int t, int c) override { if (auto* cl = clipAt (t, c)) { cl->removeFromParent(); changed = true; return true; } return false; }
+
+        // --- plug-ins: what the user sees in the chain (not the fader, the meter, sends and returns) ---
+        std::vector<te::Plugin*> chain (int t)
+        {
+            std::vector<te::Plugin*> out;
+            if (auto* tr = trackAt (t))
+                for (auto* pl : tr->pluginList)
+                {
+                    if (dynamic_cast<te::VolumeAndPanPlugin*> (pl) != nullptr || dynamic_cast<te::LevelMeterPlugin*> (pl) != nullptr
+                        || dynamic_cast<te::AuxSendPlugin*> (pl) != nullptr || dynamic_cast<te::AuxReturnPlugin*> (pl) != nullptr) continue;
+                    out.push_back (pl);
+                }
+            return out;
+        }
+        std::vector<maxscript::PluginInfo> plugins (int t) override
+        {
+            std::vector<maxscript::PluginInfo> out;
+            int i = 0;
+            for (auto* pl : chain (t)) out.push_back ({ i++, pl->getName().toStdString(), pl->isEnabled() });
+            return out;
+        }
+        bool setPluginEnabled (int t, int p, bool b) override
+        {
+            auto c = chain (t); if (p < 0 || p >= (int) c.size()) return false;
+            c[(size_t) p]->setEnabled (b); changed = true; return true;
+        }
+        std::vector<maxscript::ParamInfo> params (int t, int p) override
+        {
+            std::vector<maxscript::ParamInfo> out;
+            auto c = chain (t); if (p < 0 || p >= (int) c.size()) return out;
+            int i = 0;
+            for (auto* q : c[(size_t) p]->getAutomatableParameters())
+                out.push_back ({ i++, q->getParameterName().toStdString(), (double) q->getCurrentNormalisedValue(), q->getCurrentValueAsString().toStdString() });
+            return out;
+        }
+        bool setParam (int t, int p, int q, double v) override
+        {
+            auto c = chain (t); if (p < 0 || p >= (int) c.size()) return false;
+            auto all = c[(size_t) p]->getAutomatableParameters();
+            if (q < 0 || q >= all.size()) return false;
+            all[q]->setNormalisedParameter ((float) jlimit (0.0, 1.0, v), juce::sendNotification); changed = true; return true;
+        }
+
         double cursor() override { return edit.getTransport().getPosition().inSeconds(); }
         bool setCursor (double s) override { edit.getTransport().setPosition (te::TimePosition::fromSeconds (jmax (0.0, s))); return true; }
         double tempo() override { return edit.tempoSequence.getBpmAt (edit.getTransport().getPosition()); }

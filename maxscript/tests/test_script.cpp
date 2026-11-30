@@ -2,6 +2,7 @@
 #include <catch_amalgamated.hpp>
 #include "maxscript/Sandbox.h"
 #include "maxscript/Library.h"
+#include "maxscript/Api.h"
 #include <filesystem>
 #include <fstream>
 
@@ -21,6 +22,21 @@ namespace
         bool setTrackVolumeDb (int i, double d) override { t[(size_t) i].volumeDb = d; return true; }
         bool setTrackMute (int i, bool b) override { t[(size_t) i].mute = b; return true; }
         bool setTrackSolo (int i, bool b) override { t[(size_t) i].solo = b; return true; }
+        // clips / plug-ins: track 0 has two clips and two plug-ins, the others none
+        std::vector<ClipInfo> cl { { 0, "verse", 0.0, 8.0, false, 0.0, false }, { 1, "chorus", 8.0, 8.0, false, -2.0, false } };
+        std::vector<PluginInfo> pl { { 0, "Max Comp", true }, { 1, "Max Verb", true } };
+        std::vector<ParamInfo> pa { { 0, "Threshold", 0.5, "-12 dB" }, { 1, "Ratio", 0.25, "2:1" } };
+        std::vector<std::string> acts;
+        std::vector<ClipInfo> clips (int t) override { return t == 0 ? cl : std::vector<ClipInfo>(); }
+        bool setClipMute (int t, int c, bool b) override { cl[(size_t) c].mute = b; acts.push_back ("mute " + std::to_string (t) + "/" + std::to_string (c)); return true; }
+        bool setClipGainDb (int, int c, double d) override { cl[(size_t) c].gainDb = d; return true; }
+        bool moveClip (int, int c, double s) override { cl[(size_t) c].start = s; return true; }
+        bool splitClip (int, int c, double s) override { acts.push_back ("split " + std::to_string (c) + "@" + std::to_string (s)); return true; }
+        bool deleteClip (int, int c) override { cl.erase (cl.begin() + c); for (size_t i = 0; i < cl.size(); ++i) cl[i].index = (int) i; return true; }
+        std::vector<PluginInfo> plugins (int t) override { return t == 0 ? pl : std::vector<PluginInfo>(); }
+        bool setPluginEnabled (int, int p, bool b) override { pl[(size_t) p].enabled = b; return true; }
+        std::vector<ParamInfo> params (int t, int p) override { return t == 0 && p == 0 ? pa : std::vector<ParamInfo>(); }
+        bool setParam (int, int, int q, double v) override { pa[(size_t) q].value = v; acts.push_back ("param " + std::to_string (q)); return true; }
         double cursor() override { return cur; }
         bool setCursor (double s) override { cur = s; return true; }
         bool addMarker (double s, const std::string& n) override { markers.push_back ({ s, n }); return true; }
@@ -168,4 +184,57 @@ TEST_CASE ("library: a folder of copies (sub-folders, many names) is listed once
     const auto again = lib.scanFolder (root.string());
     CHECK (lib.scripts().size() == 3); CHECK (again.added == 0);
     fs::remove_all (root);
+}
+
+TEST_CASE ("script API: clips are listed, changed, split, moved and deleted with the right indices")
+{
+    Fake h;
+    auto r = run ("local c = max.clips(1)\nassert(#c == 2 and c[1].name == 'verse' and c[2].start == 8 and c[2].gainDb == -2 and c[1].index == 1)\n"
+                  "assert(#max.clips(2) == 0)\n"
+                  "max.setClipMute(1, 2, true); max.setClipGainDb(1, 1, -4.5); max.moveClip(1, 1, 3.25); max.splitClip(1, 2, 12)\n", "clips", h);
+    REQUIRE (r.ok); INFO (r.error);
+    CHECK (h.cl[1].mute); CHECK (! h.cl[0].mute); CHECK (h.cl[0].gainDb == -4.5); CHECK (h.cl[0].start == 3.25);
+    REQUIRE (h.acts.size() == 2); CHECK (h.acts[0] == "mute 0/1"); CHECK (h.acts[1] == "split 1@12.000000");
+    r = run ("max.deleteClip(1, 1)", "del", h);
+    CHECK (r.ok); CHECK (h.cl.size() == 1); CHECK (h.cl[0].name == "chorus"); CHECK (h.cl[0].index == 0);
+    r = run ("max.setClipMute(1, 5, true)", "range", h);
+    CHECK (! r.ok); CHECK (r.error.find ("no clip 5 on track 1 (it has 1)") != std::string::npos);
+    r = run ("max.setClipMute(7, 1, true)", "range2", h);
+    CHECK (! r.ok); CHECK (r.error.find ("no track 7 (the project has 3)") != std::string::npos);
+}
+
+TEST_CASE ("script API: plug-ins and their parameters, by index and by name")
+{
+    Fake h;
+    auto r = run ("local p = max.plugins(1)\nassert(#p == 2 and p[1].name == 'Max Comp' and p[2].enabled and p[2].index == 2)\n"
+                  "local q = max.params(1, 1)\nassert(#q == 2 and q[1].name == 'Threshold' and q[1].value == 0.5 and q[2].text == '2:1')\n"
+                  "max.setPluginEnabled(1, 2, false)\nmax.setParam(1, 1, 'ratio', 0.75)\nmax.setParam(1, 1, 1, 0.1)\n", "plug", h);
+    INFO (r.error);
+    REQUIRE (r.ok);
+    CHECK (! h.pl[1].enabled); CHECK (h.pl[0].enabled);
+    CHECK (h.pa[1].value == 0.75); CHECK (h.pa[0].value == 0.1);
+    CHECK (h.acts == std::vector<std::string> { "param 1", "param 0" });
+    r = run ("max.setParam(1, 1, 'nothing', 0.5)", "name", h);
+    CHECK (! r.ok); CHECK (r.error.find ("no parameter named 'nothing'") != std::string::npos);
+    r = run ("max.setParam(1, 1, 3, 0.5)", "idx", h);
+    CHECK (! r.ok); CHECK (r.error.find ("no parameter 3 (the plug-in has 2)") != std::string::npos);
+    r = run ("max.setParam(1, 1, 1, 1.5)", "val", h);
+    CHECK (! r.ok); CHECK (r.error.find ("between 0 and 1") != std::string::npos);
+    r = run ("max.setPluginEnabled(1, 3, true)", "pl", h);
+    CHECK (! r.ok); CHECK (r.error.find ("no plug-in 3 on track 1 (it has 2)") != std::string::npos);
+}
+
+TEST_CASE ("script API: the reference text and the functions the sandbox has are the same list")
+{
+    Fake h;
+    const auto names = maxscript::apiNames();
+    CHECK (names.size() == 20);
+    std::string script = "local have = {}\nfor k, v in pairs(max) do if type(v) == 'function' then have[k] = true end end\n";
+    script += "assert(max.apiVersion == " + std::to_string (maxscript::apiVersion) + ")\nlocal want = {";
+    for (auto& n : names) script += "'" + n + "',";
+    script += "}\nlocal count = 0\nfor _, k in ipairs(want) do assert(have[k], 'documented but missing: ' .. k); have[k] = nil end\n"
+              "for k in pairs(have) do error('has but not documented: ' .. k) end\n";
+    const auto r = run (script, "api", h);
+    INFO (r.error);
+    CHECK (r.ok);
 }

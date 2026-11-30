@@ -15,10 +15,8 @@ namespace maxscript
     struct RunResult { bool ok = false; std::string error; };
 
     // Runs `source` in a fresh Lua state: base (without dofile, loadfile, load, collectgarbage), table, string (without dump),
-    // math, utf8, coroutine - no io / os / debug / package. The script's table `max` is the Host:
-    //   max.tracks() -> { {index, name, volumeDb, mute, solo}, ... }   max.setTrackName(i, s)  max.setTrackVolumeDb(i, db)
-    //   max.setTrackMute(i, b)  max.setTrackSolo(i, b)  max.cursor()  max.setCursor(sec)  max.tempo()  max.addMarker(sec, name)
-    //   max.log(...)  (print is max.log too).  Track indices are 1-based in Lua.
+    // math, utf8, coroutine - no io / os / debug / package. The script's table `max` is the Host; its functions are listed in
+    // Api.h (apiReference()), `max.apiVersion` is the version. Indices are 1-based in Lua, volumes in dB, times in seconds.
     // The whole run is one undo step; an error ends it with ok = false.
     RunResult run (const std::string& source, const std::string& scriptName, Host& host, const Limits& limits = {});
 
