@@ -61,6 +61,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "GridToAudio.h"
 #include "MaxEngineCheck.h"
 #include "MaxScriptHost.h"
+#include "ScriptsWindow.h"
 
 //==============================================================================
 namespace Cmd
@@ -652,6 +653,7 @@ public:
                     const auto r = MaxEngineCheck::run (e);
                     std::cout << "ENGINECHECK\n" << r.text() << "\nENGINECHECK END" << std::endl;
                 }
+                if (shot.contains ("scriptswin")) showToolWindow ("Scripts", new ScriptsUI::ScriptsPanel (project), this, true, commands.getKeyMappings());
                 if (shot.contains ("scriptrun"))
                 {
                     // Max Script on the open project: a good script, a failing one (its change must be undone), copies (listed once)
@@ -12942,6 +12944,7 @@ public:
         add ("Render Queue...", "File", [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); });
         add ("Add to Render Queue", "File", [this] { project.save(); project.waitForWrites(); if (project.hasFile()) { RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); } });
         add ("Spectrum Analyzer (full screen)", "View", [] { SpectrumWindow::show(); });
+        add ("Scripts...", "View", [this] { showToolWindow ("Scripts", new ScriptsUI::ScriptsPanel (project), this, true, commands.getKeyMappings()); });
         // (302) window layouts, 5 of them (one DAW keeps 10 "screensets"): which panels are open, the zoom and track height
         for (int i = 1; i <= 5; ++i)
         {
@@ -13932,6 +13935,7 @@ public:
             case 7:                                                          // Window
                 m = legacyMenu (8);
                 m.addSeparator();
+                m.addItem (String (juce::CharPointer_UTF8 ("Scripts\xe2\x80\xa6")), [this] { showToolWindow ("Scripts", new ScriptsUI::ScriptsPanel (project), this, true, commands.getKeyMappings()); });
                 {
                     // from the old Actions menu: the action list and Key Shortcuts (the transport is under Navigate / Record)
                     auto src = legacyMenu (7);

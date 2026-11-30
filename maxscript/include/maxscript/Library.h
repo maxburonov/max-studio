@@ -17,6 +17,7 @@ namespace maxscript
         std::string title;                 // `-- @title ...` or the name
         std::string description;           // `-- @about ...`
         std::string source;
+        std::string path;                  // the file it was read from (empty when added from text)
         std::vector<std::uint8_t> key;
     };
 

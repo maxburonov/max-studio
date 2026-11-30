@@ -93,6 +93,8 @@ namespace maxscript
                 if (! key.empty()) name = rel.substr (0, rel.size() - 4);
             }
             const auto r = add (name, text);
+            if (r.status == AddStatus::Added || r.status == AddStatus::Updated)
+                for (auto& sc : list) if (sc.name == name) sc.path = f.string();
             switch (r.status)
             {
                 case AddStatus::Added: ++rep.added; break;

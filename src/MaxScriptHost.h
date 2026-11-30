@@ -69,13 +69,18 @@ namespace MaxScriptApp
         maxscript::ScanReport report;
         void rescan()
         {
+            // an empty folder gets one small example, so there is something to read and run
+            if (! folder().findChildFiles (File::findFiles, true, "*.lua").size())
+                folder().getChildFile ("example_clean_names.lua").replaceWithText (
+                    "-- @title Clean track names\n-- @about Trims the spaces at the end of every track name\n"
+                    "for _, t in ipairs(max.tracks()) do\n  max.setTrackName(t.index, (t.name:gsub('%s+$', '')))\nend\n");
             library = maxscript::Library();
             library.setBuiltins ({ "nextGridLine", "prevGridLine", "selectAll", "toggleSnap", "addMarker", "undo", "redo", "zoomIn", "zoomOut" });
             report = library.scanFolder (folder().getFullPathName().toStdString());
         }
     };
 
-    struct Outcome { bool ok = false; String text; };
+    struct Outcome { bool ok = false, changed = false; String text; };
 
     // run the named script of the store on the open project; the text is what the user is told (the script's log or its error)
     inline Outcome runNamed (Store& store, const String& name, te::Edit& edit)
@@ -85,7 +90,7 @@ namespace MaxScriptApp
         if (s == nullptr) { o.text = "No script named " + name; return o; }
         TeHost host (edit);
         const auto r = maxscript::run (s->source, s->name, host);
-        o.ok = r.ok;
+        o.ok = r.ok; o.changed = host.changed;
         if (r.ok) { StringArray out; for (auto& l : host.lines) out.add (String (l)); o.text = out.isEmpty() ? String ("Done") : out.joinIntoString ("\n"); }
         else o.text = String (r.error) + (host.changed ? "\n(its changes were undone)" : String());
         return o;
