@@ -1,7 +1,7 @@
 #pragma once
 // The engine's project (ours; standard C++20): what is to be played, with no UI and no host library in it.
-// So far (docs/engine/PLAN.md part 0 - 2): audio tracks with clips (gain, fades), volume, pan, mute / solo, folder
-// buses, sends to bus tracks, a master volume.
+// So far (docs/engine/PLAN.md part 0 - 2, 4): audio tracks with clips (gain, fades), MIDI clips into instruments, volume,
+// pan, mute / solo, folder buses, sends to bus tracks, a master volume.
 // Read from a JSON file (tests/engine/cases/*.json) that the yardstick turns into a Tracktion edit too, so both
 // engines play the same thing.
 #include "maxengine/Processor.h"
@@ -26,6 +26,12 @@ namespace maxengine
         bool mute = false;
     };
 
+    // MIDI: a note, its start and length in seconds from the start of its clip (the app works the beats out through the tempo
+    // map: Tempo), and a clip of them on a track's timeline. A note that starts after the clip's end is not played; one that
+    // runs over it is cut there.
+    struct MidiNote { double start = 0, length = 0; int note = 60, velocity = 100, channel = 0; };
+    struct MidiClip { double start = 0, length = 0; std::vector<MidiNote> notes; bool mute = false; };
+
     // an automation point: a time and a value, a straight line to the next point. Volume: dB (the line runs in the
     // fader's own scale, as the projects store it - not in dB); pan: -1 .. 1. Before the first point and after the
     // last the value holds.
@@ -40,6 +46,7 @@ namespace maxengine
         double volumeDb = 0, pan = 0;         // pan -1 .. 1
         bool mute = false, solo = false;
         std::vector<Clip> clips;
+        std::vector<MidiClip> midiClips;      // played into the inserts that accept MIDI (an instrument); a track of them counts as stereo
         bool folder = false;                  // a folder bus: the tracks whose `parent` it is play through its fader
         int parent = -1;                      // the folder this track is in (an index into Project::tracks), or -1
         int returnBus = -1;                   // the bus whose sends come in at this track's start (a bus track), or -1

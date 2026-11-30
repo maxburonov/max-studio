@@ -205,3 +205,28 @@ sample-rate conversion, the stretch; the real-time device callback and the Setti
 Next: instruments and MIDI (so real projects can be checked whole), rack instances; why today's engine filters a
 clip at its own rate (read its WaveNode); then real time: the device callback on the Player and the Settings >
 Engine switch.
+
+## Round six (2026-11-30): MIDI into instruments, in the engine alone
+
+- `Project`: a track may hold `midiClips` (`start`, `length`, `mute`, `notes[start, length, note, velocity, channel]`; JSON
+  `"midiClips"`). A track with MIDI clips is stereo and its first insert is normally an instrument.
+- `Processor`: `acceptsMidi()` and `processMidi(l, r, n, events, count, ctx)` (events sorted, `frame` is inside the block;
+  the default `processMidi` calls `process`). Built-in test instrument `"sine"` (params `db` default -12, `release` frames
+  default 48, `latency` frames reported and really delayed): a sine per key, level = `db` x velocity/127, a straight
+  release, voices add up.
+- `Player`: events per track are built once from the clips (note on at `round((clip.start + note.start) * sr)`, note off at
+  `round(end)` cut at the clip's end and never before on + 1; a note starting at or after the clip's end, with velocity 0,
+  or in a muted clip is not played; off before on at one frame, so a repeated key re-triggers); each block the insert
+  gets the events of `[timelineFrame, +n)` by binary search; a seek (`setPosition`) resets MIDI-accepting inserts, so no
+  note hangs. Delay compensation covers instruments like any insert (clips and MIDI are read at `b0 - inLatency`).
+- Tests (`tests/test_midi.cpp`, 6 cases, 35 in all, 1358 assertions, all pass; Release, server): a note starts at its
+  frame (first sample at 7201, phase 0 gives 0 at 7200), ends at its off frame + 48 release steps, peak = 10^(-12/20)
+  within 0.002, 440 Hz counted as rising zero crossings (87-89 in 0.2 s); velocity 64 / 127 level ratio within 0.01;
+  an octave up doubles the crossings; two notes = the sum of the two alone (< 1e-6); cut at the clip's end; muted clip /
+  track silent; the same samples (exact `==`) at threads 0 and 3 and blocks 512 / 100 / 333 / 1; a 700-frame instrument
+  latency plus a 123-frame effect elsewhere change no sample (exact `==`); a seek frees a held note, hard-right pan
+  leaves the left side at exactly 0.
+- Not measured yet: the app side (Tracktion MIDI sequences -> `MidiClip`, hosted instruments), timing against today's engine.
+
+Next: app side of MIDI in "Max Engine: Check This Project" (src/MaxEngineCheck.h), then rack instances, the real-time
+device callback and Settings > Engine switch.

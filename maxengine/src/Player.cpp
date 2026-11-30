@@ -68,9 +68,14 @@ namespace maxengine
 
         // A node: one track (or folder, or bus track). In: its clips + its feeds (a folder's children, a bus's sends),
         // summed in a fixed order. Then its chain: inserts, sends (taps) and the fader in the track's own order.
+        // a MIDI message on the timeline (frames of the project)
+        struct MidiAt { long long frame = 0; unsigned char status = 0, data1 = 0, data2 = 0; int order = 0; };
+
         struct PNode
         {
             std::vector<PClip> clips;
+            std::vector<MidiAt> midi;           // the track's MIDI clips as messages, by frame (note-off before note-on at one frame)
+            std::vector<MidiEvent> blockMidi;   // the messages of one block for one insert (capacity = all of them: no allocation)
             std::vector<Feed> feeds;        // in track order
             std::vector<std::unique_ptr<Processor>> inserts;
             std::vector<std::unique_ptr<KeyIn>> keys;       // one per insert, null where it has no side-chain
@@ -223,6 +228,16 @@ namespace maxengine
                     begin();
                     ProcessContext pc; pc.timelineFrame = b0 - st.latency; pc.sampleRate = t.sampleRate; pc.rendering = ! realTime; pc.playing = playing.load (std::memory_order_relaxed);
                     KeyIn* key = t.keys[(size_t) st.index].get();
+                    if (t.inserts[(size_t) st.index]->acceptsMidi())
+                    {
+                        // an instrument: the MIDI of the timeline frames this block covers AS IT HEARS THEM (its own latency taken off)
+                        t.blockMidi.clear();
+                        const long long m0 = pc.timelineFrame, m1 = m0 + n;
+                        auto it = std::lower_bound (t.midi.begin(), t.midi.end(), m0, [] (const MidiAt& a, long long f) { return a.frame < f; });
+                        for (; it != t.midi.end() && it->frame < m1; ++it) t.blockMidi.push_back ({ (int) (it->frame - m0), it->status, it->data1, it->data2 });
+                        t.inserts[(size_t) st.index]->processMidi (t.ol.data(), t.orr.data(), n, t.blockMidi.data(), (int) t.blockMidi.size(), pc);
+                        continue;
+                    }
                     if (key == nullptr) { t.inserts[(size_t) st.index]->process (t.ol.data(), t.orr.data(), n, pc); continue; }
                     const auto& src = nodes[(size_t) key->from];
                     const float* kl = nullptr; const float* kr = nullptr;
@@ -394,7 +409,7 @@ namespace maxengine
             auto& node = d->nodes[(size_t) k];
             // the pan rule: a stereo source is balanced, a mono one takes the law. Stereo: a folder; a track with any
             // stereo clip (a muted one too). A track with no clips - a bus track - counts as mono, as in the app today.
-            bool stereo = t.folder;
+            bool stereo = t.folder || ! t.midiClips.empty();       // (an instrument's sound is stereo)
             for (auto& c : t.clips) stereo = stereo || d->files.at (c.source)->channels() > 1;
             trackGains (t.volumeDb, t.pan, p.panLaw, stereo, node.l, node.r);
             node.automated = ! t.volumeAutomation.empty() || ! t.panAutomation.empty();
@@ -413,6 +428,24 @@ namespace maxengine
                 pc.fadeInType = c.fadeInType; pc.fadeOutType = c.fadeOutType;
                 node.clips.push_back (pc);
             }
+            // the MIDI clips as messages: a note plays from round (start) to round (end), cut at its clip's end, at least one frame
+            for (auto& mc : t.midiClips)
+            {
+                if (mc.mute || mc.length <= 0) continue;
+                const long long clipEnd = std::llround ((mc.start + mc.length) * sr);
+                for (auto& m : mc.notes)
+                {
+                    if (m.velocity <= 0 || m.note < 0 || m.note > 127) continue;
+                    const long long on = std::llround ((mc.start + m.start) * sr);
+                    if (on >= clipEnd) continue;
+                    const long long off = std::min (clipEnd, std::max (on + 1, std::llround ((mc.start + m.start + m.length) * sr)));
+                    const unsigned char ch = (unsigned char) (m.channel & 15);
+                    node.midi.push_back ({ off, (unsigned char) (0x80 | ch), (unsigned char) m.note, 0, 0 });
+                    node.midi.push_back ({ on, (unsigned char) (0x90 | ch), (unsigned char) m.note, (unsigned char) std::min (127, m.velocity), 1 });
+                }
+            }
+            std::stable_sort (node.midi.begin(), node.midi.end(), [] (const MidiAt& a, const MidiAt& b) { return a.frame != b.frame ? a.frame < b.frame : a.order < b.order; });
+            node.blockMidi.reserve (node.midi.size() + 1);
             for (auto& in : t.inserts)
             {
                 std::unique_ptr<Processor> proc = factory ? factory (in) : nullptr;
@@ -501,6 +534,7 @@ namespace maxengine
     void Player::setPosition (long long frame)
     {
         pos = frame;
+        for (auto& t : d->nodes) for (auto& in : t.inserts) if (in->acceptsMidi()) in->reset();       // (what was held is let go)
         if (! d->realTime) return;
         d->aimCursors (frame);
         d->serviceAll();

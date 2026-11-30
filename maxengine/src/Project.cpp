@@ -73,6 +73,13 @@ namespace maxengine
                 if (p.sources.find (c.source) == p.sources.end()) throw std::runtime_error ("clip on " + t.name + ": no source named " + c.source);
                 t.clips.push_back (c);
             }
+            for (auto& mj : tj.arr ("midiClips"))
+            {
+                MidiClip m; m.start = mj.num ("start", 0); m.length = mj.num ("length", 0); m.mute = mj.flag ("mute", false);
+                for (auto& nj : mj.arr ("notes"))
+                    m.notes.push_back ({ nj.num ("start", 0), nj.num ("length", 0), (int) nj.num ("note", 60), (int) nj.num ("velocity", 100), (int) nj.num ("channel", 0) });
+                t.midiClips.push_back (std::move (m));
+            }
             t.folder = tj.flag ("folder", false); t.parent = (int) tj.num ("parent", -1); t.returnBus = (int) tj.num ("returnBus", -1);
             for (auto& sj : tj.arr ("sends"))
                 t.sends.push_back ({ (int) sj.num ("bus", 0), sj.num ("gainDb", 0), sj.flag ("pre", false), sj.flag ("mute", false) });
