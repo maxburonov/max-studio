@@ -2757,3 +2757,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-30 20:55 mockup design/scripts_window_v1.png sent; waiting for approval before coding the window (CLAUDE.md: PNG first).
 - 2026-11-30 19:38 (user): "lua bo'ladimi yoki o'z formatimiz?" -> answered (Lua + our own wrapper); nothing coded.
 - 2026-11-30 19:45 (user): build done on the Mac; "shu exe ni almashtirsam bo'ldimi?" -> answered yes with the safe steps; the first Lua compile on clang passed (he reports "build bo'ldi").
+- 2026-11-30 21:42 (user): wrote to another chat by mistake; no action.
