@@ -12,13 +12,14 @@ namespace MaxScriptApp
         te::Edit& edit;
         std::vector<std::string> lines;       // what the script logged
         bool changed = false;                 // did this run change anything (so a failed run knows whether there is something to undo)
+        bool ownUndo = true;                  // false: the caller (a Max AI plan) already has the undo step and keeps it
         explicit TeHost (te::Edit& e) : edit (e) {}
 
         te::AudioTrack* trackAt (int i) { auto all = te::getAudioTracks (edit); return i >= 0 && i < all.size() ? all[i] : nullptr; }
 
-        void beginUndo (const std::string& name) override { changed = false; edit.getUndoManager().beginNewTransaction (String ("Script: ") + name); }
+        void beginUndo (const std::string& name) override { changed = false; if (ownUndo) edit.getUndoManager().beginNewTransaction (String ("Script: ") + name); }
         // a failed script leaves nothing behind: only its own (still open) transaction is undone, never the user's earlier work
-        void endUndo (bool ok) override { if (! ok && changed) edit.getUndoManager().undoCurrentTransactionOnly(); }
+        void endUndo (bool ok) override { if (ownUndo && ! ok && changed) edit.getUndoManager().undoCurrentTransactionOnly(); }
         void log (const std::string& line) override { lines.push_back (line); }
 
         std::vector<maxscript::TrackInfo> tracks() override
@@ -143,6 +144,37 @@ namespace MaxScriptApp
         }
     };
 
+    // The same project, read-only: every change is only checked (does that track / clip / plug-in / parameter exist?) and said to have
+    // worked. A script written by Max AI is run on this first, so a wrong index or a parameter name that is not there shows up before
+    // the user sees the script.
+    struct DryHost : TeHost
+    {
+        using TeHost::TeHost;
+        void beginUndo (const std::string&) override {}
+        void endUndo (bool) override {}
+        bool setTrackName (int i, const std::string&) override { return trackAt (i) != nullptr; }
+        bool setTrackVolumeDb (int i, double) override { return trackAt (i) != nullptr; }
+        bool setTrackMute (int i, bool) override { return trackAt (i) != nullptr; }
+        bool setTrackSolo (int i, bool) override { return trackAt (i) != nullptr; }
+        bool setClipMute (int t, int c, bool) override { return clipAt (t, c) != nullptr; }
+        bool setClipGainDb (int t, int c, double) override { return dynamic_cast<te::AudioClipBase*> (clipAt (t, c)) != nullptr; }
+        bool moveClip (int t, int c, double) override { return clipAt (t, c) != nullptr; }
+        bool splitClip (int t, int c, double s) override
+        {
+            auto* cl = clipAt (t, c); if (cl == nullptr) return false;
+            const auto pos = cl->getPosition(); return s > pos.getStart().inSeconds() && s < pos.getEnd().inSeconds();
+        }
+        bool deleteClip (int t, int c) override { return clipAt (t, c) != nullptr; }
+        bool setPluginEnabled (int t, int p, bool) override { return p >= 0 && p < (int) chain (t).size(); }
+        bool setParam (int t, int p, int q, double) override
+        {
+            auto c = chain (t); if (p < 0 || p >= (int) c.size()) return false;
+            return q >= 0 && q < c[(size_t) p]->getAutomatableParameters().size();
+        }
+        bool setCursor (double) override { return true; }
+        bool addMarker (double, const std::string&) override { return true; }
+    };
+
     inline File folder()
     {
         auto d = Settings::appDataDir().getChildFile ("Scripts");
@@ -183,5 +215,44 @@ namespace MaxScriptApp
         if (r.ok) { StringArray out; for (auto& l : host.lines) out.add (String (l)); o.text = out.isEmpty() ? String ("Done") : out.joinIntoString ("\n"); }
         else o.text = String (r.error) + (host.changed ? "\n(its changes were undone)" : String());
         return o;
+    }
+
+    // --- a script written by Max AI ---
+    struct Saved { bool ok = false, duplicate = false; String name, title, error; };
+
+    inline String safeName (String n)
+    {
+        n = n.trim().toLowerCase().replaceCharacter (' ', '_');
+        String out; for (auto c : n) if (CharacterFunctions::isLetterOrDigit (c) || c == '_' || c == '-') out << String::charToString (c);
+        return out.substring (0, 40).isEmpty() ? String ("script") : out.substring (0, 40);
+    }
+
+    // Checks the script (compiles, runs it dry on this project), and saves it into the scripts folder unless the library
+    // already has the same function. Never overwrites a file: a name that is taken gets _2, _3 ... The script is NOT run.
+    inline Saved saveAiScript (Store& store, const String& wantName, const String& title, const String& about, const String& lua, te::Edit& edit)
+    {
+        Saved r;
+        if (lua.trim().isEmpty()) { r.error = "the script has no code"; return r; }
+        String text = lua.replace ("\r\n", "\n");
+        if (maxscript::Library::header (text.toStdString(), "title").empty())
+            text = "-- @title " + (title.isNotEmpty() ? title : wantName) + "\n" + (about.isNotEmpty() ? "-- @about " + about.replaceCharacter ('\n', ' ') + "\n" : String()) + text;
+        std::string err;
+        const auto key = maxscript::functionKey (text.toStdString(), &err);
+        if (key.empty()) { r.error = "does not compile: " + String (err); return r; }
+        {
+            DryHost dry (edit);
+            maxscript::Limits lim; lim.maxInstructions = 2'000'000; lim.maxMemory = 16u << 20;
+            const auto run = maxscript::run (text.toStdString(), wantName.toStdString(), dry, lim);
+            if (! run.ok) { r.error = "fails on this project: " + String (run.error); return r; }
+        }
+        store.rescan();
+        for (auto& sc : store.library.scripts())
+            if (sc.key == key) { r.ok = true; r.duplicate = true; r.name = String (sc.name); r.title = String (sc.title); return r; }
+        String base = safeName (wantName), name = base;
+        for (int n = 2; folder().getChildFile (name + ".lua").exists(); ++n) name = base + "_" + String (n);
+        if (! folder().getChildFile (name + ".lua").replaceWithText (text)) { r.error = "the file could not be written"; return r; }
+        r.ok = true; r.name = name;
+        r.title = String (maxscript::Library::header (text.toStdString(), "title"));
+        return r;
     }
 }

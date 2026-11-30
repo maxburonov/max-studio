@@ -39,7 +39,13 @@ unwinds with exceptions and our C++ functions clean up.
    starting with `-- @title` / `-- @about`. Before the user sees it the app compiles it and dry-runs it in the sandbox on a fake host
    (an error goes back to the AI once or twice with the message); then the source is shown, and the user presses Save or Save and Run.
    The library's duplicate rule applies: if the new script does what one already held does, the user is told "you already have it".
-   What it can do is what the API offers - for more, the API grows (part 5). NOT yet.
+   What it can do is what the API offers - for more, the API grows (part 5).
+   DONE 2026-12-01 (0.1.123, syntax-checked, not run on the Mac): a Max AI step `{"do":"script","name","title","about","lua"}`. The prompt carries
+   `apiReference()` and PROJECT.scripts; the step compiles the Lua, runs it DRY on the real project (`DryHost`: lists are real, every change is
+   only checked - so a wrong track / clip / plug-in / parameter shows before the user sees it), saves it to the scripts folder (never over an existing
+   file: name_2 ...; the same function as one already held -> "Already in your scripts"), and does NOT run it: the Scripts window opens on it, the
+   user reads it and presses Run. A failing script puts SCRIPT ERROR into the step's info, which goes back to the brain in the next round (the
+   existing "looked" mechanism, up to 3 rounds): it answers with the corrected script. Test hook MAXSTUDIO_SHOT=scriptai.
 5. Bigger API - DONE for clips, plug-ins and parameters (API version 2, 20 functions, docs/script/API.md, `Api.h` = the one text for docs, tests and Max AI). Still to come: selection, automation, buses / sends, MIDI notes. Small first, widen later (removing a function breaks users' scripts).
 
 ## Measured (server, Release, Catch2: 8 cases, 89 assertions, all pass)

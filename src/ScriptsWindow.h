@@ -69,8 +69,12 @@ namespace ScriptsUI
     class ScriptsPanel : public Component, private ListBoxModel
     {
     public:
+        // the open window (one at most): asking again for the window finds this one, to show a script in it
+        static ScriptsPanel*& current() { static ScriptsPanel* c = nullptr; return c; }
+        static String& wantSelect() { static String s; return s; }
         explicit ScriptsPanel (Project& p) : project (p), list ("scripts", this)
         {
+            if (current() == nullptr) current() = this;
             search.setTextToShowWhenEmpty ("Search scripts...", P().text3);
             search.onTextChange = [this] { refilter(); };
             for (auto* b : { &openB, &rescanB, &runB, &undoB, &editB }) addAndMakeVisible (b);
@@ -86,6 +90,16 @@ namespace ScriptsUI
             list.setRowHeight (58); list.setColour (ListBox::backgroundColourId, P().bg2);
             setSize (900, 590);
             rescan();
+            if (current() == this && wantSelect().isNotEmpty()) { selectByName (wantSelect()); wantSelect() = {}; }
+        }
+        ~ScriptsPanel() override { if (current() == this) current() = nullptr; }
+
+        // a script just saved (by Max AI): list it, select it, so the user reads it and presses Run
+        void selectByName (const String& name)
+        {
+            rescan(); search.clear(); refilter();
+            for (size_t i = 0; i < shown.size(); ++i)
+                if (String (store.library.scripts()[(size_t) shown[i]].name) == name) { list.selectRow ((int) i); break; }
         }
 
         void paint (Graphics& g) override

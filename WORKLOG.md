@@ -2763,3 +2763,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-01 03:13 (user): AI-written scripts confirmed as the goal; answered with the flow and the API limit; nothing coded.
 - 2026-12-01 03:16 (user): "Mayli" -> API part 5 first (clips, plug-ins, parameters), then Max AI scripts, then repo import.
 - 2026-12-01 04:05 0.1.122: API v2 (clips, plug-ins, parameters). maxscript tests pass (121 assertions); app host syntax check clean (first try: Clip* array type, fixed). Unverified on the Mac: undo of parameter changes. T9 not synced (no device link).
+- 2026-12-01 04:22 (user): "Ha" -> starting Max AI script writing (read MaxAI.h plan / prompt / step handling first).
+- 2026-12-01 05:30 0.1.123: Max AI script step; syntax check clean (first try: scriptsHelp used before its definition - moved). Not run on the Mac. T9 not synced (no device link).

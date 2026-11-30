@@ -653,7 +653,20 @@ public:
                     const auto r = MaxEngineCheck::run (e);
                     std::cout << "ENGINECHECK\n" << r.text() << "\nENGINECHECK END" << std::endl;
                 }
-                if (shot.contains ("scriptswin")) showToolWindow ("Scripts", new ScriptsUI::ScriptsPanel (project), this, true, commands.getKeyMappings());
+                if (shot.contains ("scriptswin")) showScripts();
+                if (shot.contains ("scriptai"))
+                {
+                    // the script step of Max AI without the brain: good, the same function again, a syntax error, a wrong track number
+                    auto mk = [] (const String& name, const String& lua) { auto* o = new DynamicObject(); o->setProperty ("do", "script"); o->setProperty ("name", name); o->setProperty ("title", name); o->setProperty ("about", "test"); o->setProperty ("lua", lua); return var (o); };
+                    const std::pair<const char*, const char*> cases[] = { { "ai_good", "for _, t in ipairs(max.tracks()) do max.setTrackMute(t.index, false) end" },
+                                                                          { "ai_good_copy", "for _, tr in ipairs(max.tracks()) do max.setTrackMute(tr.index, false) end" },
+                                                                          { "ai_syntax", "for do" }, { "ai_range", "max.setTrackName(99, 'x')" } };
+                    for (auto& [n, code] : cases)
+                    {
+                        MaxAI::Done d; const auto why = aiRun (mk (n, code), d);
+                        std::cout << "SCRIPTAI " << n << " -> [" << why << "] label=" << d.label << " to=" << d.to << " info=" << d.info.replace ("\n", " / ") << std::endl;
+                    }
+                }
                 if (shot.contains ("scriptrun"))
                 {
                     // Max Script on the open project: a good script, a failing one (its change must be undone), copies (listed once)
@@ -11347,6 +11360,12 @@ public:
             if (! facts.isEmpty()) o->setProperty ("FACTS", facts.joinIntoString ("; "));
         }
         if (! parts.isEmpty()) o->setProperty ("songParts", parts);
+        {
+            MaxScriptApp::Store scripts; scripts.rescan();                       // the scripts already saved (so the brain does not write one again)
+            Array<var> names;
+            for (auto& sc : scripts.library.scripts()) names.add (String (sc.name) + " - " + String (sc.title));
+            if (! names.isEmpty()) o->setProperty ("scripts", names);
+        }
         if (! markers.isEmpty()) o->setProperty ("markers", markers);
         // the plug-ins there are (effects and instruments), and the menu commands
         // every plug-in Max Studio knows (ours and the scanned VST3 / AU / VST ones), "Name (Maker)", the same list
@@ -11515,6 +11534,15 @@ public:
         v = bestV; return {};
     }
 
+    // the Scripts window (a script's name: open on it)
+    void showScripts (const String& select = {})
+    {
+        ScriptsUI::ScriptsPanel::wantSelect() = select;
+        showToolWindow ("Scripts", new ScriptsUI::ScriptsPanel (project), this, true, commands.getKeyMappings());
+        if (select.isNotEmpty()) if (auto* cur = ScriptsUI::ScriptsPanel::current()) cur->selectByName (select);
+        ScriptsUI::ScriptsPanel::wantSelect() = {};
+    }
+
     // one step of a plan; "" = done (done = what happened, for the list), else why not
     String aiRun (const var& st, MaxAI::Done& done)
     {
@@ -11522,6 +11550,23 @@ public:
         const auto d = st.getProperty ("do", var()).toString();
         auto num = [&] (const char* k, double def) { const auto v = st.getProperty (k, var()); return v.isVoid() ? def : (double) v; };
         auto onOff = [&] { const auto v = st.getProperty ("on", var()); return v.isVoid() ? true : (bool) v; };
+        if (d == "script")
+        {
+            // Max AI's script: checked on this project (compiled, run dry), saved to the scripts folder (never over a file), NOT run;
+            // the Scripts window opens on it so the user reads it and presses Run. A script that fails goes back to the brain with its error.
+            MaxScriptApp::Store store;
+            const auto name = st.getProperty ("name", var()).toString(), title = st.getProperty ("title", var()).toString();
+            const auto r = MaxScriptApp::saveAiScript (store, name, title, st.getProperty ("about", var()).toString(), st.getProperty ("lua", var()).toString(), e);
+            if (! r.ok)
+            {
+                done.info = "SCRIPT ERROR in \"" + name + "\": " + r.error + "\nSend the script again, corrected (same name).";
+                return "the script " + r.error;
+            }
+            done.label = r.duplicate ? "Already in your scripts" : "Script saved";
+            done.to = r.title.isNotEmpty() ? r.title : r.name;
+            MessageManager::callAsync ([this, n = r.name] { showScripts (n); });
+            return {};
+        }
         if (d == "tempo")
         {
             const double bpm = num ("bpm", 0);
@@ -12944,7 +12989,7 @@ public:
         add ("Render Queue...", "File", [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); });
         add ("Add to Render Queue", "File", [this] { project.save(); project.waitForWrites(); if (project.hasFile()) { RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); } });
         add ("Spectrum Analyzer (full screen)", "View", [] { SpectrumWindow::show(); });
-        add ("Scripts...", "View", [this] { showToolWindow ("Scripts", new ScriptsUI::ScriptsPanel (project), this, true, commands.getKeyMappings()); });
+        add ("Scripts...", "View", [this] { showScripts(); });
         // (302) window layouts, 5 of them (one DAW keeps 10 "screensets"): which panels are open, the zoom and track height
         for (int i = 1; i <= 5; ++i)
         {
@@ -13935,7 +13980,7 @@ public:
             case 7:                                                          // Window
                 m = legacyMenu (8);
                 m.addSeparator();
-                m.addItem (String (juce::CharPointer_UTF8 ("Scripts\xe2\x80\xa6")), [this] { showToolWindow ("Scripts", new ScriptsUI::ScriptsPanel (project), this, true, commands.getKeyMappings()); });
+                m.addItem (String (juce::CharPointer_UTF8 ("Scripts\xe2\x80\xa6")), [this] { showScripts(); });
                 {
                     // from the old Actions menu: the action list and Key Shortcuts (the transport is under Navigate / Record)
                     auto src = legacyMenu (7);
