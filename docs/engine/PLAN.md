@@ -230,3 +230,18 @@ Engine switch.
 
 Next: app side of MIDI in "Max Engine: Check This Project" (src/MaxEngineCheck.h), then rack instances, the real-time
 device callback and Settings > Engine switch.
+
+## Round seven (2026-12-01): Max Engine in real time (0.1.125)
+
+- `src/MaxEngineLive.h`, `MaxEngineLive::Session` (an `AudioIODeviceCallback`): Action List > "Max Engine: Play This Project (experimental)" and
+  "Max Engine: Stop". At Play the open project is built with the check's `build()` at the device's sample rate and played by OUR `Player`
+  (`realTime = true`: files read ahead by the loader thread, `process()` never waits for the disk; up to 3 worker threads), added as a second
+  callback to the app's device (JUCE sums callbacks; today's engine is silent meanwhile). Today's engine is taken down for the project with
+  `Edit::ScopedRenderStatus` for as long as Max Engine plays - the plug-in instances are the project's own - and put back at Stop. While
+  it plays the project cannot be replaced (`openProject` refuses under a render): Stop first. The playhead follows what is heard (30 Hz);
+  the end of the project (+2 s) or a device sample-rate change stops it; the status line reports the disk underruns at Stop.
+- Today's Play button, recording, the click, loop and the app's meters are NOT connected to it (meters follow today's engine). A snapshot:
+  edit, Stop, Play again.
+- Rack instances: the app does not use Tracktion racks anywhere (only the check listed them as "not played"), so no work was spent on them.
+- NOT run (syntax check only): needs the Mac. Test hook MAXSTUDIO_SHOT=enginelive prints ENGINELIVE lines (start, position and underruns after 3 s, stopped).
+  What to look at: does it make sound; does the playhead move; underruns 0; does Stop bring today's engine back (Play button works again).

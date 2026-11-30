@@ -60,6 +60,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "MaxAIListen.h"
 #include "GridToAudio.h"
 #include "MaxEngineCheck.h"
+#include "MaxEngineLive.h"
 #include "MaxScriptHost.h"
 #include "ScriptsImport.h"
 #include "ScriptsWindow.h"
@@ -655,6 +656,20 @@ public:
                     std::cout << "ENGINECHECK\n" << r.text() << "\nENGINECHECK END" << std::endl;
                 }
                 if (shot.contains ("scriptswin")) showScripts();
+                if (shot.contains ("enginelive"))
+                {
+                    // Max Engine in real time for 3 seconds on what is open: how far it got and whether the disk was late
+                    maxLive = std::make_unique<MaxEngineLive::Session>();
+                    const auto why = maxLive->start (project.getEdit());
+                    std::cout << "ENGINELIVE start: [" << why << "]" << std::endl;
+                    if (why.isEmpty())
+                        Timer::callAfterDelay (3000, [this]
+                        {
+                            std::cout << "ENGINELIVE after 3 s: position " << maxLive->seconds() << " s, underruns " << maxLive->underruns() << " frames" << std::endl;
+                            maxLive->stop();
+                            std::cout << "ENGINELIVE stopped" << std::endl;
+                        });
+                }
                 if (shot.contains ("scriptai"))
                 {
                     // the script step of Max AI without the brain: good, the same function again, a syntax error, a wrong track number
@@ -5847,6 +5862,7 @@ public:
 
     ~MainComponent() override
     {
+        maxLive.reset();                 // (Max Engine playing: let go of the project's plug-ins and the device first)
         PluginFrame::automateParam = nullptr; PluginFrame::lastTouchedParam = nullptr;
         ClipMenuExtras::add = nullptr;
         GlobalDrop::dropped = nullptr;
@@ -12507,6 +12523,8 @@ public:
         panel->onClose = [dw] { if (dw != nullptr) dw->exitModalState (0); };
     }
 
+    std::unique_ptr<MaxEngineLive::Session> maxLive;           // Max Engine playing (Action List > Max Engine: Play This Project)
+
     void setStatus (const String& s)
     {
         statusMessage = s; statusIsError = looksLikeFailure (s);
@@ -13073,6 +13091,14 @@ public:
             PerfLog::write ("ENGINECHECK " + r.text().replace ("\n", " | "));
             AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Max Engine: this project", r.text());
         });
+        // (2026-12-01) our own engine in real time, beside today's: experimental, snapshot of the project at Play
+        add ("Max Engine: Play This Project (experimental)", "Transport", [this]
+        {
+            if (maxLive == nullptr) { maxLive = std::make_unique<MaxEngineLive::Session>(); maxLive->onStatus = [this] (const String& m) { setStatus (m); }; }
+            const auto why = maxLive->start (project.getEdit());
+            if (why.isNotEmpty()) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Engine", why);
+        });
+        add ("Max Engine: Stop", "Transport", [this] { if (maxLive != nullptr) maxLive->stop(); });
         // (2026-11-19, with the open fix) every plug-in of the project that is not loaded gets another try
         add ("Reload Plug-ins That Did Not Load", "Track", [this]
         {

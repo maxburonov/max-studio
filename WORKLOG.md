@@ -2768,3 +2768,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-01 04:31 (user): "Ha" -> starting repo import (window B).
 - 2026-12-01 05:55 0.1.124: repo import written; syntax check clean; download untested (server network). T9 not synced (no device link).
 - 2026-12-01 04:35 (user): "Lua scriptini juda chuqurlashtirmadikmi?" -> answered: yes; proposal to freeze Lua and verify on the Mac, back to the engine. No code.
+- 2026-12-01 04:37 (user): "Dvijokni davom ettir" -> engine again: rack instances, then real time.
+- 2026-12-01 06:40 0.1.125: Max Engine live session written; syntax check clean; untested at run time. T9 not synced (no device link).
