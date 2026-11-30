@@ -43,7 +43,9 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
 - Tests: Catch2 (C++), pytest (Python research). Never claim a number that was not measured; give the method.
 - Frameworks (user, 2026-12-01 04:53): Max Studio stays 100% on JUCE and Tracktion Engine. Selling is not the plan any more; if it ever
   is, the user buys the commercial licences (JUCE, Tracktion) from the companies - no reason to move off them for licence reasons.
-  New standalone code (maxengine/, maxscript/, maxdsp/) stays plain C++20 as before; Max Engine is an addition, not a replacement goal.
+  Our own engine (Max Engine, maxengine/) was removed from the code on 2026-12-01 04:54 (user: "Koddan o'chir o'z dvijogimizni"); the last
+  version is the GitHub branch `archive/max-engine-v1` (its plan: docs/engine/PLAN.md there). Do not build another engine; the DAW plays on Tracktion.
+  New standalone code (maxscript/, maxdsp/) stays plain C++20 as before.
 - Third-party code: say the licence before adding it. Do not copy closed products' code, UI or algorithms.
 
 ## Build / test commands (server)

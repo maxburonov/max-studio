@@ -59,8 +59,6 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "StemBench.h"
 #include "MaxAIListen.h"
 #include "GridToAudio.h"
-#include "MaxEngineCheck.h"
-#include "MaxEngineLive.h"
 #include "MaxScriptHost.h"
 #include "ScriptsImport.h"
 #include "ScriptsWindow.h"
@@ -577,99 +575,7 @@ public:
                     toggleMaxAI();
                     aiPanel->demo (shot.contains ("maxaiside") ? 3 : shot.contains ("maxairesult") ? 2 : shot.contains ("maxaichat") ? 1 : 0);
                 }
-                if (shot.contains ("enginecheck"))
-                {
-                    // (once: the render's progress window runs a message loop and the hooks come round again inside it)
-                    static bool ran = false; if (ran) return; ran = true;
-                    // (test) Max Engine: Check This Project on what is open, plus a plain audio track when a file is given
-                    // (MAXSTUDIO_GRID_FILE): the report to stdout
-                    auto& e = project.getEdit();
-                    File f (SystemStats::getEnvironmentVariable ("MAXSTUDIO_GRID_FILE", {}));
-                    if (f.existsAsFile())
-                    {
-                        if (shot.contains ("enginecheckonly"))
-                            for (auto tr : te::getAllTracks (e)) if (! tr->isMasterTrack() && ! tr->isTempoTrack() && ! tr->isMarkerTrack() && ! tr->isChordTrack() && ! tr->isArrangerTrack()) e.deleteTrack (tr);
-                        for (int k = 0; k < 3; ++k)
-                            if (auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr))
-                            {
-                                if (auto c = t->insertWaveClip ("loop", f, { { te::TimePosition::fromSeconds (1.0 + k), te::TimeDuration::fromSeconds (6.0) }, te::TimeDuration::fromSeconds (0.5 * k) }, false))
-                                { c->setGainDB (-3.0f * (float) k); c->setFadeIn (te::TimeDuration::fromSeconds (0.2)); c->setFadeOut (te::TimeDuration::fromSeconds (0.5)); }
-                                if (auto vp = t->getVolumePlugin()) { vp->setVolumeDb (-6.0f - (float) k); vp->setPan (-0.5f + 0.5f * (float) k); }
-                            }
-                    }
-                    if (shot.contains ("enginecheckfx"))
-                    {
-                        // our own plug-ins on those tracks: a compressor and a tape before the faders, an EQ after one,
-                        // a reverb on a bus track fed by a send, a bus compressor on the master
-                        auto ats = te::getAudioTracks (e);
-                        auto addFx = [&e] (te::Track& t, const char* type, int index)
-                        {
-                            if (auto pl = e.getPluginCache().createNewPlugin (type, {})) t.pluginList.insertPlugin (pl, index, nullptr);
-                            else std::cout << "ENGINECHECK no plug-in " << type << std::endl;
-                        };
-                        const int first = ats.size() - 3;
-                        // (MAXSTUDIO_EC_FX: which of them, e.g. "comp,verb"; empty = all)
-                        const auto which = SystemStats::getEnvironmentVariable ("MAXSTUDIO_EC_FX", "comp,tape,eq,verb");
-                        if (first >= 0)
-                        {
-                            if (which.contains ("comp")) addFx (*ats[first], MaxCompPlugin::xmlTypeName, 0);
-                            if (which.contains ("tape")) addFx (*ats[first + 1], MaxTapePlugin::xmlTypeName, 0);
-                            if (which.contains ("eq")) addFx (*ats[first + 2], ChannelEQPlugin::xmlTypeName, -1);
-                            if (which.contains ("glow")) addFx (*ats[first + 1], MaxGlowPlugin::xmlTypeName, 0);
-                            if (which.contains ("gbus")) addFx (*ats[first + 2], MaxGBusPlugin::xmlTypeName, 0);
-                            if (which.contains ("verb") || which.contains ("send"))
-                            if (auto bus = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr))
-                            {
-                                bus->setName ("Verb");
-                                if (auto ret = dynamic_cast<te::AuxReturnPlugin*> (e.getPluginCache().createNewPlugin (te::AuxReturnPlugin::xmlTypeName, {}).get()))
-                                { ret->busNumber = 0; bus->pluginList.insertPlugin (*ret, 0, nullptr); }
-                                if (which.contains ("verb")) addFx (*bus, MaxVerbPlugin::xmlTypeName, 1);
-                                if (auto sp = dynamic_cast<te::AuxSendPlugin*> (e.getPluginCache().createNewPlugin (te::AuxSendPlugin::xmlTypeName, {}).get()))
-                                {
-                                    sp->busNumber = 0;
-                                    auto& pls = ats[first]->pluginList;
-                                    pls.insertPlugin (*sp, pls.indexOf (ats[first]->getVolumePlugin()) + 1, nullptr);
-                                    sp->setGainDb (-9.0f);
-                                }
-                            }
-                            // ("sc": the plain compressor on the second track keyed by the first - a side-chain; with
-                            // "scmute" the first track is muted, which today's engine still takes the key from)
-                            if (which.contains ("sc"))
-                                if (auto cp = dynamic_cast<te::CompressorPlugin*> (e.getPluginCache().createNewPlugin (te::CompressorPlugin::xmlTypeName, {}).get()))
-                                {
-                                    ats[first + 1]->pluginList.insertPlugin (*cp, 0, nullptr);
-                                    cp->setSidechainSourceID (ats[first]->itemID);
-                                    cp->guessSidechainRouting();
-                                    cp->useSidechainTrigger = true;
-                                    cp->setThreshold (0.05f); cp->setRatio (0.2f);
-                                    if (which.contains ("scmute")) ats[first]->setMute (true);
-                                    std::cout << "ENGINECHECK side-chain: wires " << cp->getNumWires() << std::endl;
-                                }
-                            if (shot.contains ("enginecheckfxmaster"))
-                                if (auto pl = e.getPluginCache().createNewPlugin (MaxGBusPlugin::xmlTypeName, {})) e.getMasterPluginList().insertPlugin (pl, 0, nullptr);
-                        }
-                    }
-                    // ("enginechecktwice": the check run once before - a plug-in that sets itself up the first time it is
-                    // prepared, as a new Max Verb on a bus does, is then the same for both engines)
-                    if (shot.contains ("enginechecktwice")) MaxEngineCheck::run (e);
-                    const auto r = MaxEngineCheck::run (e);
-                    std::cout << "ENGINECHECK\n" << r.text() << "\nENGINECHECK END" << std::endl;
-                }
                 if (shot.contains ("scriptswin")) showScripts();
-                if (shot.contains ("enginelive"))
-                {
-                    // Max Engine in real time for 3 seconds on what is open: how far it got and whether the disk was late
-                    maxLive = std::make_unique<MaxEngineLive::Session>();
-                    const auto why = maxLive->start (project.getEdit());
-                    std::cout << "ENGINELIVE start: [" << why << "]" << std::endl;
-                    if (why.isEmpty())
-                        Timer::callAfterDelay (3000, [this]
-                        {
-                            std::cout << "ENGINELIVE after 3 s: position " << maxLive->seconds() << " s, underruns " << maxLive->underruns() << " frames" << std::endl;
-                            maxLive->stop();
-                            std::cout << "ENGINELIVE stopped" << std::endl;
-                        });
-                }
                 if (shot.contains ("scriptai"))
                 {
                     // the script step of Max AI without the brain: good, the same function again, a syntax error, a wrong track number
@@ -5862,7 +5768,6 @@ public:
 
     ~MainComponent() override
     {
-        maxLive.reset();                 // (Max Engine playing: let go of the project's plug-ins and the device first)
         PluginFrame::automateParam = nullptr; PluginFrame::lastTouchedParam = nullptr;
         ClipMenuExtras::add = nullptr;
         GlobalDrop::dropped = nullptr;
@@ -12523,7 +12428,6 @@ public:
         panel->onClose = [dw] { if (dw != nullptr) dw->exitModalState (0); };
     }
 
-    std::unique_ptr<MaxEngineLive::Session> maxLive;           // Max Engine playing (Action List > Max Engine: Play This Project)
 
     void setStatus (const String& s)
     {
@@ -13083,22 +12987,6 @@ public:
             if (auto* g = MaxGuidePlugin::guideOf (project.getEdit())) { setStatus (g->setProjectTempo() ? "Project's tempo: " + String (g->found().bpm, 2) + " BPM" : String ("Max Guide: no tempo found yet")); repaint(); }
             else setStatus ("No Max Guide with a key in this project (put it on the backing track and analyse)");
         });
-        // (2026-11-21) our own engine beside today's: this project rendered by both and compared; nothing is changed
-        add ("Max Engine: Check This Project", "File", [this]
-        {
-            if (project.getEdit().getTransport().isPlaying()) project.getEdit().getTransport().stop (false, false);
-            const auto r = MaxEngineCheck::run (project.getEdit());
-            PerfLog::write ("ENGINECHECK " + r.text().replace ("\n", " | "));
-            AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, "Max Engine: this project", r.text());
-        });
-        // (2026-12-01) our own engine in real time, beside today's: experimental, snapshot of the project at Play
-        add ("Max Engine: Play This Project (experimental)", "Transport", [this]
-        {
-            if (maxLive == nullptr) { maxLive = std::make_unique<MaxEngineLive::Session>(); maxLive->onStatus = [this] (const String& m) { setStatus (m); }; }
-            const auto why = maxLive->start (project.getEdit());
-            if (why.isNotEmpty()) AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Max Engine", why);
-        });
-        add ("Max Engine: Stop", "Transport", [this] { if (maxLive != nullptr) maxLive->stop(); });
         // (2026-11-19, with the open fix) every plug-in of the project that is not loaded gets another try
         add ("Reload Plug-ins That Did Not Load", "Track", [this]
         {
