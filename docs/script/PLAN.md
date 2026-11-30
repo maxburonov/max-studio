@@ -23,7 +23,7 @@ unwinds with exceptions and our C++ functions clean up.
 2. App host (Tracktion): implement `Host` over the project (names, volume, mute / solo, cursor, markers), one undo transaction per
    script; add_subdirectory(maxscript) and link. NOT yet.
 3. Scripts window + Action List entries (PNG mockup first): folder list, Run, "N copies hidden" note with the list of skipped files. NOT yet.
-3b. Import from a repo (user 2026-11-30 19:19): the user gives a GitHub address (`owner/repo`, optional folder / tag); the app downloads the
+3b. (DONE 2026-12-01, 0.1.124, syntax-checked only; the download was NOT tried: this server's network blocks github.com zips and the API) Import from a repo (user 2026-11-30 19:19): the user gives a GitHub address (`owner/repo`, optional folder / tag); the app downloads the
    repo's zip (https://github.com/<owner>/<repo>/archive/<ref>.zip, public repos, no account) into its own scripts folder (one folder per
    repo, ref + commit remembered), runs the SAME duplicate-free scan (a script already held, from any repo or by hand, is not
    listed again; the report names which repo it is already from), then a compatibility check: a script that uses a global our API
@@ -55,3 +55,8 @@ unwinds with exceptions and our C++ functions clean up.
 - keys: a copy with other comments / spacing / local names has the same key; 4 instead of 3 in a loop or another log text has a different key.
 - ten copies in three folders with CRLF line ends -> 1 script; a folder scan with 14 files (10 copies, 3 same-named, 1 broken, 1 .txt) -> 3 scripts, 10 duplicates, 1 broken, all 15 files still on disk, a second scan adds nothing.
 - Not measured: the app host, scripts on the Mac, Lua speed in the app.
+
+## Round: import from a repo (0.1.124)
+- `maxscript::checkCompat(source)`: compiles, then runs the script once in the sandbox against an EMPTY project; a failure naming a global / field / method that Max Script does not have ("uses 'reaper', which Max Script does not have") = NOT COMPATIBLE; a script that only stops because the empty project has no track 1 is fine. Tests: 12 cases / 133 assertions pass.
+- `src/ScriptsImport.h`: address parsing (owner/repo, URL, .git, /tree/<ref>); download `https://github.com/<owner>/<repo>/archive/<ref or HEAD>.zip` (no API limit; 30 MB cap; 404 -> "No public repository"); only `.lua` entries (<= 256 KB, <= 400) and a root licence file are read out of the zip in memory, paths with `..` refused, nothing else touches the disk; each script is sorted NEW / ALREADY HAVE (same function in the library or twice in the repo) / BUILT-IN (`-- @builtin`) / NOT COMPATIBLE; the user picks (NEW ticked by default); Add copies into `Scripts/<owner>_<repo>/` keeping folders, never over a different file (_2 ...), plus `LICENSE.txt` and `_source.txt` (address, ref, licence, time). The ordinary scan then lists them, duplicate-free. The Scripts window's "Import from repo..." button opens the dialog and rescans after Add.
+- Unverified: the real download on the Mac (redirect to codeload, status codes, JUCE ZipFile on GitHub's zips); the dialog's looks against window B of the mockup.

@@ -61,6 +61,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "GridToAudio.h"
 #include "MaxEngineCheck.h"
 #include "MaxScriptHost.h"
+#include "ScriptsImport.h"
 #include "ScriptsWindow.h"
 
 //==============================================================================

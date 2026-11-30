@@ -77,7 +77,15 @@ namespace ScriptsUI
             if (current() == nullptr) current() = this;
             search.setTextToShowWhenEmpty ("Search scripts...", P().text3);
             search.onTextChange = [this] { refilter(); };
-            for (auto* b : { &openB, &rescanB, &runB, &undoB, &editB }) addAndMakeVisible (b);
+            for (auto* b : { &openB, &rescanB, &runB, &undoB, &editB, &importB }) addAndMakeVisible (b);
+            importB.setButtonText (String (juce::CharPointer_UTF8 ("Import from repo\xe2\x80\xa6")));
+            importB.setColour (TextButton::buttonColourId, P().accent);
+            importB.onClick = [this]
+            {
+                auto* ip = new ScriptsImport::ImportPanel();
+                ip->onAdded = [safe = SafePointer<ScriptsPanel> (this)] { if (safe != nullptr) safe->rescan(); };
+                showToolWindow ("Import scripts from a repository", ip, this, false, nullptr);
+            };
             openB.setButtonText ("Open folder"); rescanB.setButtonText ("Rescan");
             runB.setButtonText ("Run"); undoB.setButtonText ("Undo"); editB.setButtonText ("Edit");
             openB.onClick = [] { MaxScriptApp::folder().revealToUser(); };
@@ -160,6 +168,7 @@ namespace ScriptsUI
             auto r = getLocalBounds();
             auto top = r.removeFromTop (topH).reduced (12, 10);
             editB.setBounds (0, 0, 0, 0);
+            importB.setBounds (top.removeFromRight (150)); top.removeFromRight (8);
             rescanB.setBounds (top.removeFromRight (80)); top.removeFromRight (8);
             openB.setBounds (top.removeFromRight (104)); top.removeFromRight (8);
             search.setBounds (top);
@@ -186,7 +195,7 @@ namespace ScriptsUI
         Project& project;
         MaxScriptApp::Store store;
         ListBox list; SourceView view;
-        TextEditor search; TextButton openB, rescanB, runB, undoB, editB;
+        TextEditor search; TextButton openB, rescanB, runB, undoB, editB, importB;
         std::vector<int> shown;                       // library indices after the search
         bool showCopies = false, lastOk = false, lastChanged = false;
         String result, lastName;

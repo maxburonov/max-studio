@@ -20,6 +20,13 @@ namespace maxscript
     // The whole run is one undo step; an error ends it with ok = false.
     RunResult run (const std::string& source, const std::string& scriptName, Host& host, const Limits& limits = {});
 
+    // Can this script work with Max Script at all? It is run once in the sandbox against an EMPTY project (no tracks, no clips, nothing
+    // to change). A script written for another program's API fails at its first call to a name Max Script does not have
+    // ("global 'xyz'", a missing field): not compatible, and the reason names that thing. A script that only stops because the empty
+    // project has no track 1 is fine - it needs a project, not a different API.
+    struct Compat { bool ok = true; std::string reason; };
+    Compat checkCompat (const std::string& source);
+
     // The script as the compiler sees it with every name, line number and comment taken away (Lua's stripped bytecode):
     // two scripts with the same key do the same thing. Empty + error when the text does not compile.
     std::vector<std::uint8_t> functionKey (const std::string& source, std::string* error = nullptr);

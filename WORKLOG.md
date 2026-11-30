@@ -2765,3 +2765,5 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-01 04:05 0.1.122: API v2 (clips, plug-ins, parameters). maxscript tests pass (121 assertions); app host syntax check clean (first try: Clip* array type, fixed). Unverified on the Mac: undo of parameter changes. T9 not synced (no device link).
 - 2026-12-01 04:22 (user): "Ha" -> starting Max AI script writing (read MaxAI.h plan / prompt / step handling first).
 - 2026-12-01 05:30 0.1.123: Max AI script step; syntax check clean (first try: scriptsHelp used before its definition - moved). Not run on the Mac. T9 not synced (no device link).
+- 2026-12-01 04:31 (user): "Ha" -> starting repo import (window B).
+- 2026-12-01 05:55 0.1.124: repo import written; syntax check clean; download untested (server network). T9 not synced (no device link).

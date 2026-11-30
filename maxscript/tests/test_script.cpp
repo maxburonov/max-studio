@@ -238,3 +238,21 @@ TEST_CASE ("script API: the reference text and the functions the sandbox has are
     INFO (r.error);
     CHECK (r.ok);
 }
+
+TEST_CASE ("script compatibility: another program's API is told apart from a script that only needs a project")
+{
+    // written for another API: its first call is to a name we do not have
+    auto c = checkCompat ("local n = reaper.CountTracks(0)\nfor i = 0, n - 1 do reaper.GetTrack(0, i) end");
+    CHECK (! c.ok); CHECK (c.reason.find ("'reaper'") != std::string::npos);
+    c = checkCompat ("max.getEverything()");
+    CHECK (! c.ok); CHECK (c.reason.find ("'getEverything'") != std::string::npos);
+    c = checkCompat ("local x = missing_function(3)");
+    CHECK (! c.ok); CHECK (c.reason.find ("'missing_function'") != std::string::npos);
+    c = checkCompat ("if then");
+    CHECK (! c.ok); CHECK (c.reason.find ("does not compile") != std::string::npos);
+    // fine: a script for our API, also one that stops because the empty project has no track
+    CHECK (checkCompat ("for _, t in ipairs(max.tracks()) do max.setTrackMute(t.index, true) end").ok);
+    CHECK (checkCompat ("max.setTrackName(1, 'x')").ok);                        // (stops: no track 1 in an empty project - still our API)
+    CHECK (checkCompat ("local c = max.clips(1)\nmax.setParam(1, 1, 'ratio', 0.5)").ok);
+    CHECK (checkCompat ("string.format('%d', 3); table.insert({}, 1); math.floor(2.5); print('hi')").ok);
+}

@@ -282,3 +282,34 @@ namespace maxscript
         return std::move (d.bytes);
     }
 }
+
+namespace maxscript
+{
+    Compat checkCompat (const std::string& source)
+    {
+        Compat c;
+        std::string err;
+        if (functionKey (source, &err).empty()) { c.ok = false; c.reason = "does not compile: " + err; return c; }
+        Host empty;
+        Limits lim; lim.maxInstructions = 500'000; lim.maxMemory = 8u << 20;
+        const auto r = run (source, "check", empty, lim);
+        if (r.ok) return c;
+        // the first name Lua says is nil: "(global 'x')", "(field 'x')", "(method 'x')"
+        for (const char* kind : { "global", "field", "method" })
+        {
+            const std::string key = std::string ("(") + kind + " '";
+            const auto at = r.error.find (key);
+            if (at == std::string::npos) continue;
+            const auto from = at + key.size(), to = r.error.find ('\'', from);
+            if (to == std::string::npos) continue;
+            const std::string name = r.error.substr (from, to - from);
+            // names the script may legitimately find nil in its own code are only global / field reads of Max Script's world
+            const auto known = apiNames();
+            if (std::find (known.begin(), known.end(), name) != known.end()) continue;
+            c.ok = false;
+            c.reason = std::string ("uses '") + name + "', which Max Script does not have";
+            return c;
+        }
+        return c;
+    }
+}
