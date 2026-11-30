@@ -23,6 +23,14 @@ unwinds with exceptions and our C++ functions clean up.
 2. App host (Tracktion): implement `Host` over the project (names, volume, mute / solo, cursor, markers), one undo transaction per
    script; add_subdirectory(maxscript) and link. NOT yet.
 3. Scripts window + Action List entries (PNG mockup first): folder list, Run, "N copies hidden" note with the list of skipped files. NOT yet.
+3b. Import from a repo (user 2026-11-30 19:19): the user gives a GitHub address (`owner/repo`, optional folder / tag); the app downloads the
+   repo's zip (https://github.com/<owner>/<repo>/archive/<ref>.zip, public repos, no account) into its own scripts folder (one folder per
+   repo, ref + commit remembered), runs the SAME duplicate-free scan (a script already held, from any repo or by hand, is not
+   listed again; the report names which repo it is already from), then a compatibility check: a script that uses a global our API
+   does not have (compile + run once in the sandbox on an empty fake host, or scan its free names) is listed as "written for another
+   API - not run" and never offered. Nothing runs on import; the user reads the source (and licence file if any) and presses Enable.
+   Update = download again, new text replaces by name, still no duplicates. Scripts written for other programs' APIs are NOT
+   translated (no compatibility layer: our API is ours; the UI does not name other programs).
 4. Max AI: "write me a script" (the AI answers with Lua; the user reads it and saves it). NOT yet.
 5. Bigger API (clips, plug-in parameters, selection) - small first, widen later (removing a function breaks users' scripts).
 
