@@ -2776,3 +2776,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-01 04:53 (user): stay on JUCE + Tracktion 100%, sale not planned, licences bought if it ever is -> CLAUDE.md updated.
 - 2026-12-01 04:54 (user): remove Max Engine from the code -> done below (archive branch first).
 - 2026-12-01 0.1.126: Max Engine removed from the code (maxengine/, tests/engine, tools/yardstick, src/MaxEngineCheck.h, src/MaxEngineLive.h, docs/engine, the two Action List commands + Check, test hooks enginecheck/enginelive, CMake target + MAX_YARDSTICK). Clang syntax check clean, maxscript tests pass (133). Last engine version: GitHub branch archive/max-engine-v1 (includes round eight: reversed / loop / clip pan). NOT yet built on the Mac - "build'ga tayyor". The open engine items in this file (rack instances, Settings > Engine switch, speed ...) are void.
+- 2026-12-01 04:58 (user): remove Max Script -> archive branch, then removal.
