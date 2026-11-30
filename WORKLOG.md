@@ -2747,3 +2747,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-11-30 18:48 (user): "davom et, dastur about dagi juice textlarini olib tashla" -> (1) continue the engine plan (app side of MIDI); (2) remove the "juice" texts from the program's About window.
 - 2026-11-30 19:05 0.1.118: About box bottom line shortened (src/Dialogs.h), version 0.1.118. Syntax check clean. T9 not synced (no device link).
 - 2026-11-30 19:30 0.1.119: Max Engine check: MIDI clips + hosted instruments (src/MaxEngineCheck.h). Syntax check clean only; the null on a real instrument project must be run on the Mac. Unsupported MIDI parts are named in the report. T9 not synced (no device link).
+- 2026-11-30 19:10 (user): "lua script qabul qiladigan qilsak nima deysan?" -> opinion on Lua scripting; answered, nothing coded.
