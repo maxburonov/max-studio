@@ -1,0 +1,113 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Stretch markers - look v1</title>
+<style>
+:root{--text:#f0f0f5;--dim:#a6a6b2;--fast:#ff3d5a;--slow:#22b8ff}
+*{box-sizing:border-box}
+body{margin:0;width:1400px;height:900px;background:#17171b;font-family:-apple-system,"SF Pro Text",Inter,Arial,sans-serif;color:var(--text);font-size:13px;position:relative;overflow:hidden}
+h1{position:absolute;left:40px;top:22px;margin:0;font-size:15px;font-weight:600}
+.lbl{position:absolute;left:40px;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#b9b9c6}
+.lbl b{color:#fff;letter-spacing:0;font-size:13px;text-transform:none;margin-left:8px}
+.note{position:absolute;left:40px;font-size:12px;color:var(--dim);width:1320px}
+.clip{position:absolute;left:40px;width:1320px;height:130px;border-radius:8px;background:#d12f86;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+.clip .tt{position:absolute;left:0;right:0;top:0;height:15px;background:rgba(0,0,0,.28);font-size:10px;padding:1px 8px;color:#ffd6ec}
+canvas{position:absolute;left:0;top:0}
+</style></head><body>
+<h1>Stretch markers - how they look on an audio clip</h1>
+
+<div class="lbl" style="top:62px">Now<b>full-height line, round grip, tinted blocks</b></div>
+<div class="clip" id="c0" style="top:84px"><div class="tt">Vocal - lead</div><canvas width="1320" height="130"></canvas></div>
+
+<div class="lbl" style="top:244px">A<b>thin line with a small arrow at the top and at the bottom; the rate sits on the segment</b></div>
+<div class="clip" id="c1" style="top:266px"><div class="tt">Vocal - lead</div><canvas width="1320" height="130"></canvas></div>
+
+<div class="lbl" style="top:426px">B<b>A + a slope strip along the bottom (the line tilts with the rate: steeper = faster)</b></div>
+<div class="clip" id="c2" style="top:448px"><div class="tt">Vocal - lead</div><canvas width="1320" height="130"></canvas></div>
+
+<div class="lbl" style="top:608px">A while dragging a marker + hovering another<b>same as A</b></div>
+<div class="clip" id="c3" style="top:630px"><div class="tt">Vocal - lead</div><canvas width="1320" height="130"></canvas></div>
+
+<div class="note" style="top:776px">
+Colours: faster (squeezed) = red-pink, slower (widened) = cyan-blue, 1.00x = no tint. A marker that was moved is bright white, a held anchor is dimmer.
+Rate numbers show on a segment wider than 40 px. Our own drawing: the arrows are 7 px wide, the line 1 px (2 px on hover / drag).<br>
+Wave drawn from a test pattern; the markers are at the same places in every picture: 4 markers, rates 0.86x, 1.18x, 1.00x, 1.32x, 0.94x.
+</div>
+<script>
+function wave(ctx,W,H,top,bot,seed){
+  let s=seed; const r=()=>{s=(s*16807)%2147483647;return s/2147483647};
+  const mid=(top+bot)/2, amp=(bot-top)/2-3; ctx.fillStyle='rgba(255,255,255,.82)';
+  for(let x=0;x<W;x+=2){
+    const env=0.35+0.55*Math.abs(Math.sin(x/97))*Math.abs(Math.sin(x/233+1.3))+0.1*r();
+    const h=Math.max(1,amp*env*(0.6+0.4*r()));
+    ctx.fillRect(x,mid-h,1.3,h*2);
+  }
+}
+const W=1320,H=130,TT=15;
+const xs=[0,170,420,640,900,1320];           // segment edges: first and last are the clip ends (anchors)
+const rates=[0.86,1.18,1.00,1.32,0.94];
+const rc=r=>Math.abs(r-1)<0.005?null:(r>1?'255,61,90':'34,184,255');
+function seg(ctx,mode){
+  for(let i=0;i<rates.length;i++){
+    const c=rc(rates[i]); if(!c) continue;
+    const a=Math.min(.30,.08+Math.abs(Math.log2(rates[i]))*.5);
+    if(mode==='now'){ctx.fillStyle='rgba('+(rates[i]>1?'255,154,60':'79,179,255')+','+a+')';ctx.fillRect(xs[i],TT,xs[i+1]-xs[i],H-TT);}
+    else {ctx.fillStyle='rgba('+c+','+(a*.55)+')';ctx.fillRect(xs[i],TT,xs[i+1]-xs[i],H-TT);
+          ctx.fillStyle='rgba('+c+',.95)';ctx.fillRect(xs[i],H-3,xs[i+1]-xs[i],3);}
+  }
+}
+function pill(ctx,x,y,t,col){
+  ctx.font='700 10px -apple-system,Inter,Arial';const w=ctx.measureText(t).width+12;
+  ctx.fillStyle='rgba(0,0,0,.5)';rr(ctx,x-w/2,y,w,15,7.5);ctx.fill();
+  ctx.fillStyle=col;ctx.textAlign='center';ctx.fillText(t,x,y+11);
+}
+function rr(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function labelRates(ctx,yy){
+  for(let i=0;i<rates.length;i++){const w=xs[i+1]-xs[i]; if(w<40) continue;
+    const c=rc(rates[i]); pill(ctx,(xs[i]+xs[i+1])/2,yy,rates[i].toFixed(2)+'x',c?(rates[i]>1?'#ff8aa0':'#7fd6ff'):'rgba(255,255,255,.8)');}
+}
+function drawNow(ctx,hot){
+  for(let k=1;k<5;k++){const x=xs[k];
+    ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(x-2.4,TT,4.8,H-TT);
+    ctx.fillStyle='#ff9a1f';ctx.fillRect(x-.7,TT,1.4,H-TT);
+    ctx.fillStyle='rgba(0,0,0,.6)';rr(ctx,x-6,TT+1,12,13,3);ctx.fill();ctx.fillStyle='#ff9a1f';rr(ctx,x-5,TT+2,10,11,2.5);ctx.fill();}
+}
+function arrow(ctx,x,y,up,col){
+  // up=false: a triangle hanging from the top edge (base at y, apex 7 px down); up=true: standing on the bottom edge (base at y, apex 7 px up)
+  ctx.beginPath(); const d=up?-7:7;
+  ctx.moveTo(x-4.5,y);ctx.lineTo(x+4.5,y);ctx.lineTo(x,y+d);ctx.closePath();
+  ctx.save();ctx.lineWidth=2.6;ctx.lineJoin='round';ctx.strokeStyle='rgba(0,0,0,.6)';ctx.stroke();ctx.restore();ctx.fillStyle=col;ctx.fill();
+}
+function drawA(ctx,opt){
+  opt=opt||{};
+  for(let k=1;k<5;k++){const x=Math.round(xs[k])+.5, moved=[1,2,4].includes(k), hot=opt.hot===k||opt.drag===k;
+    const col=hot?'#fff':(moved?'rgba(255,255,255,.96)':'rgba(255,255,255,.55)');
+    const lw=hot?2:1;
+    ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(x-lw/2-1,TT,lw+2,H-TT);
+    ctx.fillStyle=col;ctx.fillRect(x-lw/2,TT,lw,H-TT);
+    arrow(ctx,x,TT,false,col);          // arrow at the top, pointing down onto the line
+    arrow(ctx,x,H,true,col);            // arrow at the bottom, pointing up
+  }
+}
+function drawSlope(ctx){
+  // a strip along the bottom: each segment is a short line from its left edge to its right edge, tilted by the rate
+  for(let i=0;i<rates.length;i++){const c=rc(rates[i]); const x0=xs[i]+6,x1=xs[i+1]-6; if(x1-x0<20) continue;
+    const t=Math.max(-8,Math.min(8,Math.log2(rates[i])*18));
+    ctx.strokeStyle=c?'rgba('+c+',1)':'rgba(255,255,255,.7)';ctx.lineWidth=2;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(x0,H-14+t);ctx.lineTo(x1,H-14-t);ctx.stroke();}
+}
+function tip(ctx,x,y,l1,l2){
+  const w=176,h=32; if(x+w+10>W) x=x-w-18;
+  ctx.fillStyle='rgba(28,29,34,.96)';rr(ctx,x+8,y,w,h,5);ctx.fill();ctx.strokeStyle='rgba(255,255,255,.14)';ctx.lineWidth=1;ctx.stroke();
+  ctx.fillStyle='#fff';ctx.font='11px -apple-system,Inter,Arial';ctx.textAlign='left';ctx.fillText(l1,x+16,y+13);ctx.fillText(l2,x+16,y+26);
+}
+document.querySelectorAll('.clip').forEach((el,idx)=>{
+  const c=el.querySelector('canvas'),ctx=c.getContext('2d');
+  wave(ctx,W,H,TT+2,H-4,7+idx);
+  if(idx===0){seg(ctx,'now');drawNow(ctx);
+    for(let i=0;i<rates.length;i++){const w=xs[i+1]-xs[i];const c2=rates[i];ctx.font='700 9px -apple-system,Inter';ctx.textAlign='center';
+      ctx.fillStyle='rgba(0,0,0,.45)';rr(ctx,(xs[i]+xs[i+1])/2-17,H-14,34,12,3);ctx.fill();ctx.fillStyle=Math.abs(c2-1)<.005?'rgba(255,255,255,.8)':(c2>1?'#9fd8ff':'#ff8a4a');ctx.fillText(c2.toFixed(2)+'x',(xs[i]+xs[i+1])/2,H-5);}
+  }
+  if(idx===1){seg(ctx,'new');drawA(ctx);labelRates(ctx,TT+6);}
+  if(idx===2){seg(ctx,'new');drawA(ctx);drawSlope(ctx);labelRates(ctx,TT+6);}
+  if(idx===3){seg(ctx,'new');drawA(ctx,{hot:2,drag:3});labelRates(ctx,TT+6);tip(ctx,xs[3],TT+30,'Stretch: 1.18x | 1.32x','Position: 12.3.45 / 24.918 s');}
+});
+</script></body></html>
