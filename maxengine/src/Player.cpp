@@ -30,6 +30,17 @@ namespace maxengine
             long long srcShift = 0;                   // the source frame of timeline frame 0: floor (offset - start + 0.5), in frames
             long long start = 0, end = 0;             // the frames it plays
             float gain = 1;
+            float balL = 1, balR = 1;                 // the clip's pan on a stereo source (1 - pan, 1 + pan)
+            long long loopFrom = 0, loopLen = 0;      // a looped clip: the source frames [loopFrom, loopFrom + loopLen) repeat (loopLen 0: not looped)
+            StreamSource::Cursor* home = nullptr;     // a looped clip: keeps the loop's start loaded
+            // the source frame the clip plays at timeline frame i (before the loop: i + srcShift)
+            long long sourceAt (long long i) const
+            {
+                const long long q = i + srcShift;
+                if (loopLen <= 0) return q;
+                long long m = (q - 0) % loopLen; if (m < 0) m += loopLen;
+                return loopFrom + m;
+            }
             Fade fadeInType = Fade::linear, fadeOutType = Fade::linear;
         };
 
@@ -144,7 +155,9 @@ namespace maxengine
                 for (auto& c : t.clips)
                 {
                     const long long c0 = frame - t.inLatency;
-                    c.cursor->pos.store (c0 >= c.end ? farAway : c0 >= c.start ? c0 + c.srcShift : (c.start - c0 < aheadFrames ? c.start + c.srcShift : farAway), std::memory_order_release);
+                    const bool live = c0 < c.end && (c0 >= c.start || c.start - c0 < aheadFrames);
+                    c.cursor->pos.store (! live ? farAway : c.sourceAt (std::max (c0, c.start)), std::memory_order_release);
+                    if (c.home != nullptr) c.home->pos.store (live ? c.loopFrom : farAway, std::memory_order_release);
                 }
         }
         std::vector<PNode> nodes;           // in the order they run: every node after the ones that feed it
@@ -183,16 +196,31 @@ namespace maxengine
                 if (e <= a)
                 {
                     // not playing now: about to (its first piece is asked for ahead of time), or over (its pieces can go)
-                    const long long want = c.start >= c0 + n && c.start - (c0 + n) < aheadFrames ? c.start + c.srcShift : farAway;
+                    const bool coming = c.start >= c0 + n && c.start - (c0 + n) < aheadFrames;
+                    const long long want = coming ? c.sourceAt (c.start) : farAway;
                     if (c.cursor->pos.load (std::memory_order_relaxed) != want) c.cursor->pos.store (want, std::memory_order_release);
+                    if (c.home != nullptr) { const long long h = coming ? c.loopFrom : farAway; if (c.home->pos.load (std::memory_order_relaxed) != h) c.home->pos.store (h, std::memory_order_release); }
                     continue;
                 }
                 begin();
                 const int count = (int) (e - a);
-                c.src->read (*c.cursor, a + c.srcShift, count, t.sl.data(), t.sr.data(), ! realTime);
+                if (c.loopLen <= 0) c.src->read (*c.cursor, a + c.srcShift, count, t.sl.data(), t.sr.data(), ! realTime);
+                else
+                {
+                    // a looped clip: read up to the loop's end, then again from its start
+                    if (c.home != nullptr && c.home->pos.load (std::memory_order_relaxed) != c.loopFrom) c.home->pos.store (c.loopFrom, std::memory_order_release);
+                    for (int done = 0; done < count;)
+                    {
+                        const long long at = c.sourceAt (a + done);
+                        const int piece = (int) std::min<long long> (count - done, c.loopFrom + c.loopLen - at);
+                        c.src->read (*c.cursor, at, piece, t.sl.data() + done, t.sr.data() + done, ! realTime);
+                        done += piece;
+                    }
+                }
                 float* ol = t.ol.data() + (a - c0); float* orr = t.orr.data() + (a - c0);
                 const bool fades = (c.fadeInS > 0 && (double) (a - c.start) < c.fadeInS) || (c.fadeOutS > 0 && (double) (c.end - e + 1) <= c.fadeOutS);
-                if (! fades) for (int k = 0; k < count; ++k) { ol[k] += t.sl[(size_t) k] * c.gain; orr[k] += t.sr[(size_t) k] * c.gain; }
+                const float gl = c.gain * c.balL, gr = c.gain * c.balR;
+                if (! fades) for (int k = 0; k < count; ++k) { ol[k] += t.sl[(size_t) k] * gl; orr[k] += t.sr[(size_t) k] * gr; }
                 else
                     for (int k = 0; k < count; ++k)
                     {
@@ -200,7 +228,7 @@ namespace maxengine
                         float g = c.gain;
                         if (c.fadeInS > 0 && (double) in < c.fadeInS) g *= fadeGain (c.fadeInType, (float) ((double) in / c.fadeInS));
                         if (c.fadeOutS > 0 && (double) (c.end - i) <= c.fadeOutS) g *= fadeGain (c.fadeOutType, (float) ((double) (c.end - i) / c.fadeOutS));
-                        ol[k] += t.sl[(size_t) k] * g; orr[k] += t.sr[(size_t) k] * g;
+                        ol[k] += t.sl[(size_t) k] * g * c.balL; orr[k] += t.sr[(size_t) k] * g * c.balR;
                     }
             }
             for (auto& f : t.feeds)
@@ -329,6 +357,18 @@ namespace maxengine
             reader = resampled (std::move (reader), sr);       // a file at another rate: converted where it is read
             d->files[key] = std::make_unique<StreamSource> (std::move (reader), opt.chunkFrames);
         }
+        // a reversed clip reads a reversed copy of its file (made when the file is read, not copied: it is the same reader backwards)
+        for (auto& t : p.tracks)
+            for (auto& c : t.clips)
+            {
+                const auto key = c.source + "\x01rev";
+                if (! c.reversed || d->files.count (key)) continue;
+                const auto path = p.sourcePath (c.source);
+                std::unique_ptr<FileReader> reader = opt.readers ? opt.readers (path) : nullptr;
+                if (reader == nullptr) reader = openWavReader (path);
+                reader = resampled (std::move (reader), sr);
+                d->files[key] = std::make_unique<StreamSource> (reversedReader (std::move (reader)), opt.chunkFrames);
+            }
         const int count = (int) p.tracks.size();
         auto parentOf = [&] (int i) { return p.tracks[(size_t) i].parent; };
 
@@ -419,10 +459,22 @@ namespace maxengine
             {
                 if (c.mute || c.length <= 0) continue;
                 PClip pc;
-                pc.src = d->files.at (c.source).get();
+                pc.src = d->files.at (c.reversed ? c.source + "\x01rev" : c.source).get();
                 pc.cursor = pc.src->addCursor();
                 pc.start = std::llround (c.start * sr); pc.end = std::llround ((c.start + c.length) * sr);
                 pc.srcShift = (long long) std::floor (c.offset * sr - c.start * sr + 0.5);
+                // reversed: the same frames backwards - frame i of the clip plays source frame (srcShift + end + start - 1 - i), which in
+                // the reversed file (frame j = total - 1 - source frame) is i + (total - srcShift - start - end)
+                if (c.reversed) pc.srcShift = pc.src->frames() - pc.srcShift - pc.start - pc.end;
+                if (c.loopLength > 0 && ! c.reversed)
+                {
+                    pc.loopFrom = (long long) std::llround (c.loopStart * sr); pc.loopLen = std::max<long long> (1, (long long) std::llround (c.loopLength * sr));
+                    pc.home = pc.src->addCursor();
+                    // the clip plays source frame loopFrom + ((i + srcShift) mod loopLen): srcShift as it was is already (offset - start) in frames
+                }
+                // a stereo source is balanced by the clip's pan, a mono one ignores it
+                if (pc.src->channels() > 1 && c.pan != 0)
+                { const float pn = (float) std::max (-1.0, std::min (1.0, std::abs (c.pan) < 0.01 ? 0.0 : c.pan)); pc.balL = 1.0f - pn; pc.balR = 1.0f + pn; }
                 pc.gain = (float) std::pow (10.0, c.gainDb / 20.0);
                 pc.fadeInS = c.fadeIn * sr; pc.fadeOutS = c.fadeOut * sr;
                 pc.fadeInType = c.fadeInType; pc.fadeOutType = c.fadeOutType;

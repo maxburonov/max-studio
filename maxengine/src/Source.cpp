@@ -183,4 +183,24 @@ namespace maxengine
         slots[(size_t) toLoad].store (load (toLoad), std::memory_order_release);
         return true;
     }
+
+    namespace
+    {
+        struct ReversedReader : FileReader
+        {
+            std::unique_ptr<FileReader> in;
+            explicit ReversedReader (std::unique_ptr<FileReader> r) : in (std::move (r)) {}
+            double sampleRate() const override { return in->sampleRate(); }
+            int channels() const override { return in->channels(); }
+            long long frames() const override { return in->frames(); }
+            bool read (long long start, int n, float* const* dest) override
+            {
+                // reversed frames [start, start + n) are the file's frames (total - start - n, total - start], backwards
+                if (! in->read (in->frames() - start - n, n, dest)) return false;
+                for (int c = 0; c < in->channels(); ++c) std::reverse (dest[c], dest[c] + n);
+                return true;
+            }
+        };
+    }
+    std::unique_ptr<FileReader> reversedReader (std::unique_ptr<FileReader> in) { return std::make_unique<ReversedReader> (std::move (in)); }
 }

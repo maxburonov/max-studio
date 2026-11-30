@@ -24,6 +24,11 @@ namespace maxengine
         double fadeIn = 0, fadeOut = 0;       // seconds
         Fade fadeInType = Fade::linear, fadeOutType = Fade::linear;
         bool mute = false;
+        // round eight (2026-12-01), each measured against the reference (cases 33 - 35):
+        bool reversed = false;                // the same piece of the source (offset .. offset + length) played backwards
+        double loopStart = 0, loopLength = 0; // loopLength > 0: the clip repeats this piece of the SOURCE (seconds from the file's start):
+                                              // frame t of the clip plays source frame loopStart + ((offset + t) mod loopLength)
+        double pan = 0;                       // -1 .. 1; a STEREO source is balanced (left x (1 - pan), right x (1 + pan)), a mono one ignores it
     };
 
     // MIDI: a note, its start and length in seconds from the start of its clip (the app works the beats out through the tempo

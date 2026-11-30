@@ -25,6 +25,8 @@ namespace maxengine
         // safe; called by one thread at a time.
         virtual bool read (long long start, int n, float* const* dest) = 0;
     };
+    // the same file read from its last frame to its first (a reversed clip)
+    std::unique_ptr<FileReader> reversedReader (std::unique_ptr<FileReader> in);
     using ReaderFactory = std::function<std::unique_ptr<FileReader> (const std::string& path)>;
     std::unique_ptr<FileReader> openWavReader (const std::string& path);      // throws std::runtime_error
 

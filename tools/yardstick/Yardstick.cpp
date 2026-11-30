@@ -125,6 +125,21 @@ static bool renderCase (te::Engine& engine, const juce::File& json, const juce::
             c->setFadeIn (te::TimeDuration::fromSeconds ((double) cj.getProperty ("fadeIn", 0.0)));
             c->setFadeOut (te::TimeDuration::fromSeconds ((double) cj.getProperty ("fadeOut", 0.0)));
             c->setMuted ((bool) cj.getProperty ("mute", false));
+            // (2026-12-01, engine round eight) a reversed clip, a looped one (the loop in seconds of the SOURCE, from `loopStart`), a clip pan
+            if ((bool) cj.getProperty ("reversed", false))
+            {
+                c->setIsReversed (true);
+                // the reference plays a reversed COPY of the file, rendered in the background: wait for it (up to 30 s)
+                c->beginRenderingNewProxyIfNeeded();
+                for (int w = 0; w < 600 && c->isGeneratingPlaybackFile() && ! te::AudioFile (engine, c->getPlaybackFile().getFile()).isValid(); ++w)
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+            }
+            if ((double) cj.getProperty ("loopLength", 0.0) > 0.0)
+            {
+                const double ls = cj.getProperty ("loopStart", 0.0), ll = cj.getProperty ("loopLength", 0.0);
+                c->setLoopRange ({ te::TimePosition::fromSeconds (ls), te::TimePosition::fromSeconds (ls + ll) });
+            }
+            c->setPan ((float) (double) cj.getProperty ("pan", 0.0));
         }
     }
     if (auto mv = edit->getMasterVolumePlugin()) { mv->setVolumeDb ((float) (double) j.getProperty ("masterVolumeDb", 0.0)); mv->setPan (0.0f); }

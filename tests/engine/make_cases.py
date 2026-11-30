@@ -28,6 +28,12 @@ case("09_unaligned_b", [track("Tone", [clip("tone", 1.00001, 4.0, offset=0.25000
 case("10_unaligned_c", [track("Noise", [clip("noise", 0.2500052, 2.0, offset=0.0), clip("noise", 3.0000104, 2.5000021, offset=0.3333333, gainDb=-4.0)])])
 case("11_unaligned_d", [track("Noise", [clip("noise", 1.0000021, 2.0000104, offset=0.50001875)]),      # start + 0.1 frame, offset + 0.9 frame
                          track("Tone", [clip("tone", 3.0000146, 2.0000083, offset=0.2500146, fadeIn=0.0500052, fadeOut=0.0700031)])])   # start + 0.7, offset + 0.7
+# round eight (2026-12-01): reversed, looped and clip-panned clips
+case("33_reversed", [track("Drums", [clip("drums", 0.5, 4.0, reversed=True)])])
+case("33b_reversed_offset", [track("Tone", [clip("tone", 1.0, 3.0, offset=1.0, reversed=True, gainDb=-3.0, fadeIn=0.2, fadeOut=0.2)])])
+case("34_loop", [track("Drums", [clip("drums", 0.0, 7.0, loopStart=0.0, loopLength=2.0)])])
+case("34b_loop_offset", [track("Tone", [clip("tone", 1.0, 6.0, offset=0.4, loopStart=0.5, loopLength=1.25, fadeIn=0.1, fadeOut=0.3)])])
+case("35_clip_pan", [track("Tone", [clip("tone", 0.0, 4.0, pan=-1.0), clip("tone", 4.0, 4.0, pan=0.5)]), track("Drums", [clip("drums", 1.0, 5.0, pan=0.3)], pan=-0.2)], panLaw="-3")
 # folder buses (a track's "parent" is the index of its folder), sends to bus tracks ("returnBus")
 def folder(name, **k): return dict(name=name, folder=True, clips=[], **k)
 def send(bus, gainDb=0.0, pre=False, **k): return dict(bus=bus, gainDb=gainDb, pre=pre, **k)

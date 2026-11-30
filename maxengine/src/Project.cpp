@@ -70,6 +70,8 @@ namespace maxengine
                 c.fadeIn = cj.num ("fadeIn", 0); c.fadeOut = cj.num ("fadeOut", 0);
                 c.fadeInType = (Fade) (int) cj.num ("fadeInType", 1); c.fadeOutType = (Fade) (int) cj.num ("fadeOutType", 1);
                 c.mute = cj.flag ("mute", false);
+                c.reversed = cj.flag ("reversed", false); c.loopStart = cj.num ("loopStart", 0); c.loopLength = cj.num ("loopLength", 0);
+                c.pan = cj.num ("pan", 0);
                 if (p.sources.find (c.source) == p.sources.end()) throw std::runtime_error ("clip on " + t.name + ": no source named " + c.source);
                 t.clips.push_back (c);
             }
