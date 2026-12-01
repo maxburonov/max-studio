@@ -12361,9 +12361,11 @@ public:
     }
 
 
-    void setStatus (const String& s)
+    void setStatus (const String& full)
     {
-        statusMessage = s; statusIsError = looksLikeFailure (s);
+        // (user 2026-12-01 06:22) a long text is not written to the end: the status line keeps it short (a name typed by the user can be any length)
+        const auto s = full.length() > (looksLikeFailure (full) ? 140 : 70) ? full.substring (0, looksLikeFailure (full) ? 139 : 69).trimEnd() + String (juce::CharPointer_UTF8 ("\xe2\x80\xa6")) : full;
+        statusMessage = s; statusIsError = looksLikeFailure (full);
         repaint (getLocalBounds().removeFromBottom (statusH));
         Timer::callAfterDelay (statusIsError ? 12000 : 4000, [this, s]
         {
