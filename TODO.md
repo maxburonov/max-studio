@@ -1189,3 +1189,4 @@
 - 2026-12-01 04:58 (user): "Max script ham kerak emas" -> remove Max Script (Lua) too: maxscript/, third_party/lua, src/MaxScriptHost.h, ScriptsWindow.h, ScriptsImport.h, Max AI "script" step, Scripts window / menu / Action List, CMake. Archive branch archive/max-script-v1 first.
 - 2026-12-01 04:58 (user): "Max script ham kerak emas" -> removed (0.1.127), archive/max-script-v1.
 - 2026-12-01 04:59 (user): "Juda chuqurlashib ketyapmiz. Ishimizni osonlashtirish uchun quryapmiz aslida dawmi. Qiyinlashtirish uchun emas" -> rule for me: the DAW is built to make his work EASIER; stop deep side-projects (own engine, scripting, repo imports ...), pick what he uses every day, keep things simple. Written into CLAUDE.md.
+- 2026-12-01 05:00 (user): "t9 ga yukla, build qilamiz endi" -> sync the repo (0.1.127) to the T9 drive ("/Volumes/T9/Max Studio"), md5-check first, never overwrite his changes, never delete; then he builds.
