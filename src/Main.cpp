@@ -42,6 +42,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "AutoFxDialog.h"
 #include "SmartInspector.h"
 #include "StartupWindow.h"
+#include "NewFromTemplate.h"
 #include "Splash.h"
 #include "UndoHistory.h"
 #include "SettingsWindow.h"
@@ -567,6 +568,7 @@ public:
             Timer::callAfterDelay (1500, [this, shot]
             {
                 if (shot.contains ("rack")) toggleRack();
+                if (shot.contains ("newtemplate")) newFromTemplateMenu();            // (test) the New from Template window
                 if (shot.contains ("maxai"))
                 {
                     toggleMaxAI();
@@ -12476,16 +12478,15 @@ public:
         }), true);
     }
 
+    // the cards window (design/new_from_template_v1.png); kind 0 = an empty project (no tracks), 1 = Beat starter, 2 = a template file
     void newFromTemplateMenu()
     {
-        PopupMenu m;
-        m.addItem ("Empty project", [this] { project.newProject (false); });
-        m.addItem ("Beat starter (drums, 808, synth, vocals)", [this] { project.newProject (true); });
-        auto files = Settings::templatesDir().findChildFiles (File::findFiles, false, "*.maxs");
-        if (! files.isEmpty()) m.addSeparator();
-        for (auto& f : files)
-            m.addItem (f.getFileNameWithoutExtension(), [this, f] { project.newFromTemplate (f); });
-        m.showMenuAsync ({});
+        showInWindow ("New from Template", new NewFromTemplatePanel ([this] (int kind, const File& f)
+        {
+            if (kind == 0) project.newProject (false);
+            else if (kind == 1) project.newProject (true);
+            else project.newFromTemplate (f);
+        }), this, false);
     }
 
     void renderDialog()
