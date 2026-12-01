@@ -1194,3 +1194,4 @@
 - 2026-12-01 06:21 (user): the "H1111...e исчезай" text of screenshot 2 was typed by himself to TEST how long text is shown -> so the rule is general: any long (user) text must be shortened neatly (with ...), never run on in full. Location of that screenshot still not known; asked once.
 - 2026-12-01 06:22 (user): "to'g'ri fikrlading" -> confirms the general long-text rule (not an OK for the mockup).
 - 2026-12-01 06:25 (user): "tasdiqlayman" -> New from template mockup v1 APPROVED; coding it (card window: Empty project / Beat starter / own templates, Cancel / Create).
+- 2026-12-01 06:57 (user): "yana nima fikr berasan?" -> asked for more ideas; answered with a short list (Start window tile uses the new window, long-text sweep with screenshots, TODO.md cleanup after the removals, Mac verification pass, small polish rounds from his screenshots). No code.
