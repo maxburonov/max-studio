@@ -99,11 +99,12 @@ public:
         fadeOut.setRange (0.0, 4.0, 0.001); fadeOut.setTextValueSuffix (" s");
         rate.setRange (0.25, 4.0, 0.001); rate.setTextValueSuffix ("x");
 
-        mode.addItem (String (juce::CharPointer_UTF8 ("Vocal \xc2\xb7 Soloist (monophonic voice, no phasiness)")), 1);
-        mode.addItem (String (juce::CharPointer_UTF8 ("Polyphonic \xc2\xb7 Pro (pads, chords, mixes)")), 2);
-        mode.addItem (String (juce::CharPointer_UTF8 ("Rhythmic \xc2\xb7 Transient (drums, percussion)")), 3);
-        mode.addItem (String (juce::CharPointer_UTF8 ("Polyphonic \xc2\xb7 Efficient (low CPU)")), 4);
-        mode.addItem ("Off (resample, pitch follows speed)", 5);
+        mode.addItem (String (juce::CharPointer_UTF8 ("Soloist (voice)")), 1);
+        mode.addItem (String (juce::CharPointer_UTF8 ("Polyphonic")), 2);
+        mode.addItem (String (juce::CharPointer_UTF8 ("Beats")), 3);
+        mode.addItem (String (juce::CharPointer_UTF8 ("Polyphonic light")), 4);
+        mode.addItem ("Off", 5);
+        mode.setTooltip ("Soloist: one voice, no phasiness. Polyphonic: pads, chords, mixes. Beats: drums, percussion. Light: less CPU. Off: resampling, pitch follows speed");
 
         if (ac != nullptr)
         {

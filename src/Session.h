@@ -15,17 +15,17 @@ namespace StretchModes
     inline const std::vector<Choice>& all()
     {
         static const std::vector<Choice> v {
-            { te::TimeStretcher::maxSoloist,         "Soloist - monophonic voice",  "Vocals, rap, solo instruments, bass: no phasiness (best for a single voice)" },
-            { te::TimeStretcher::signalsmithDefault, "Polyphonic - high quality",   "Full mixes, chords, pads, groups" },
-            { te::TimeStretcher::signalsmithCheaper, "Polyphonic - light CPU",      "Like above with less CPU" },
-            { te::TimeStretcher::soundtouchBetter,   "Beats / transients",          "Drums and percussive loops" },
+            { te::TimeStretcher::maxSoloist,         "Soloist",                     "Vocals, rap, solo instruments, bass: no phasiness (best for a single voice)" },
+            { te::TimeStretcher::signalsmithDefault, "Polyphonic",                "Full mixes, chords, pads, groups" },
+            { te::TimeStretcher::signalsmithCheaper, "Polyphonic light",          "Like above with less CPU" },
+            { te::TimeStretcher::soundtouchBetter,   "Beats",                     "Drums and percussive loops" },
         };
         return v;
     }
     inline String nameOf (te::TimeStretcher::Mode m)
     {
         for (auto& c : all()) if (c.mode == m) return c.name;
-        return m == te::TimeStretcher::disabled ? String ("Off (resample)") : String ("Other");
+        return m == te::TimeStretcher::disabled ? String ("Off") : String ("Other");
     }
     // a voice: by the track's icon (set by AI or by hand) or its name
     inline bool isVoiceTrack (const te::Track* t)

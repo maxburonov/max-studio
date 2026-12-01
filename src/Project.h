@@ -230,7 +230,8 @@ public:
         if (withDefaultContent)
             buildDefaultProject();
         else
-            for (auto t : te::getAudioTracks (*edit)) { t->setName ("Audio 1"); t->setColour (TrackPalette::forNewTrack ({}, 0)); }
+            // (user 2026-12-01 06:11) an empty project is EMPTY: the engine makes one audio track for a new edit, taken away here
+            for (auto t : te::getAudioTracks (*edit)) edit->deleteTrack (t);
         edit->getUndoManager().clearUndoHistory();
         {
             auto tracks = te::getAudioTracks (*edit);

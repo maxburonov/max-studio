@@ -306,7 +306,7 @@ namespace Prefs
         add (toggle ("render.reveal", "Audio files", "Render", "Show in Finder when done", "Opens the folder of the rendered file", true));
         add (toggle ("render.saveFirst", "Audio files", "Render", "Save the project before rendering", "So the render always matches a saved version", false));
         add (choice ("stretch.default", "Audio files", "Time stretch", "Stretch algorithm", "For new stretching on instruments and mixes",
-                     { "Polyphonic HQ", "Polyphonic light", "Beats" }, 0));
+                     { "Polyphonic", "Polyphonic light", "Beats" }, 0));
         add (toggle ("stretch.voiceSoloist", "Audio files", "Time stretch", "Voices use Soloist", "Vocal tracks get the monophonic voice algorithm (no phasiness)", true));
         add (action ("media.clearCache", "Audio files", "Waveforms", "Waveform cache", "Pictures of waveforms are made again when needed",
                      "Clear", [] { if (ctx().clearCache) ctx().clearCache(); }));
