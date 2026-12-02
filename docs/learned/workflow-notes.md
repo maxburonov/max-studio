@@ -38,3 +38,11 @@ HOW work flows, to decide what makes the daily work easier. Nothing here is a pl
    clipping and loudness (checkRendered); a short summary line could be enough.
 5. Never overwrite: queue already keeps names unique; the render window too (getNonexistentChildFile).
 Not worth it now (deep, rule "make work easier, not harder"): region x track matrix, razor edits, delay start.
+
+## Seen in the running program (2026-12-03, empty project, nothing changed)
+- The render window ("Render to File") is a separate window, NOT modal: with it open, Play in the main window
+  worked (time ran 0:00.490) - checked by pressing Play / Stop while it was open.
+- Its ruler shows the bar number with the real time under it (5.1 / 0:07.500, 9.1 / 0:15.000 ...) - the same as
+  what Max Studio's ruler does since 0.1.132.
+- Its menus and popups are drawn by the program itself: the background control could not open them, so the
+  Queue menu and the Bounds list were taken from the user's screenshots, not from the running program.
