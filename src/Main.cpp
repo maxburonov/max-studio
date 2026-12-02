@@ -14762,6 +14762,12 @@ public:
         a.openDialog = [this, mc, then] { then ([this, mc] { if (window != nullptr) window->reveal(); mc->commands.invokeDirectly (Cmd::openProject, true); }); };
         a.open = [this, then] (const File& f) { crashHandled = true; then ([this, f] { project->openProject (f); }); };
         a.fromTemplate = [this, then] (const File& f) { then ([this, f] { if (f == File()) project->newProject (true); else project->newFromTemplate (f); }); };
+        // the From Template tile opens the same cards window as File > New from Template (Empty project = New Project with the Start window's settings)
+        a.templateWindow = [this, np = a.newProject, ft = a.fromTemplate]
+        {
+            showInWindow ("New from Template", new NewFromTemplatePanel ([np, ft] (int kind, const File& f)
+            { if (kind == 0) { if (np) np(); } else if (ft) ft (kind == 1 ? File() : f); }), startupWin.get(), false);
+        };
         a.dropFiles = [this, mc, then] (const StringArray& files) { then ([this, mc, files] { project->newProject (false); mc->startFromFiles (files); }); };
         a.crash = [this, then] (int r)
         {

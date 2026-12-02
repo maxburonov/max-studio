@@ -23,7 +23,11 @@ struct NewFromTemplatePanel : public Component
             if (info.tracks > 0) it.chips.add (String (info.tracks) + (info.tracks == 1 ? " track" : " tracks"));
             items.push_back (std::move (it));
         }
-        selected = 1;                                                    // (as in the mockup)
+        selected = 1;                                                    // (as in the mockup, until he has chosen once)
+        {
+            const auto last = Settings::get().getValue ("newFromTemplateLast", "");   // the last choice is remembered (user 2026-12-02 plan)
+            for (int i = 0; i < (int) items.size(); ++i) if (last.isNotEmpty() && keyOf (items[(size_t) i]) == last) selected = i;
+        }
         addAndMakeVisible (cancelB); addAndMakeVisible (createB);
         cancelB.setButtonText ("Cancel"); createB.setButtonText ("Create");
         createB.setColour (TextButton::buttonColourId, P().accent); createB.setColour (TextButton::textColourOffId, Colours::white);
@@ -108,6 +112,7 @@ private:
     int selected = 1, hover = -1, scroll = 0;
     TextButton cancelB, createB;
 
+    static String keyOf (const Item& it) { return it.kind == 0 ? "empty" : it.kind == 1 ? "starter" : "file:" + it.file.getFileName(); }
     Rectangle<int> gridArea() const { return { 0, headerH, getWidth(), getHeight() - headerH - footerH }; }
     int contentHeight() const { const int rows = ((int) items.size() + cols - 1) / cols; return 20 + rows * cardH + (rows - 1) * gap + 20; }
     Rectangle<int> cardRect (int i) const
@@ -127,6 +132,7 @@ private:
     {
         if (! isPositiveAndBelow (selected, (int) items.size())) return;
         const auto it = items[(size_t) selected];
+        Settings::get().setValue ("newFromTemplateLast", keyOf (it)); Settings::get().saveIfNeeded();
         close();
         if (create) MessageManager::callAsync ([cb = create, kind = it.kind, f = it.file] { cb (kind, f); });   // (after the window is gone)
     }

@@ -81,6 +81,7 @@ public:
         std::function<void()> openDialog;                       // File > Open
         std::function<void (const File&)> open;                 // a project (recent or backup)
         std::function<void (const File&)> fromTemplate;         // a project template ("" = the built-in beat starter)
+        std::function<void()> templateWindow;                  // the From Template tile: the cards window (when set; else the small menu)
         std::function<void (const StringArray&)> dropFiles;     // a song / stems: a new project with them
         std::function<void (int)> crash;                        // 1 = open the backup, 2 = open as saved, 3 = safe mode
         std::function<void()> audioSettings, settings;
@@ -310,7 +311,7 @@ public:
         const auto p = e.getPosition();
         if (newR.contains (p)) { doNew(); return; }
         if (openR.contains (p)) { if (act.openDialog) act.openDialog(); return; }
-        if (templR.contains (p)) { templateMenu(); return; }
+        if (templR.contains (p)) { if (act.templateWindow) act.templateWindow(); else templateMenu(); return; }
         if (changeR.contains (p)) { if (act.audioSettings) act.audioSettings(); return; }
         for (int i = 0; i < 3; ++i) if (tabR (i).contains (p)) { tab = i; stopPreview(); rebuild(); repaint(); return; }
         if (showCrash) for (int i = 0; i < 3; ++i) if (crashBtn (i).contains (p)) { if (act.crash) act.crash (i + 1); return; }

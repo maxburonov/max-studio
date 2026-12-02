@@ -49,6 +49,8 @@ Answer the user in Uzbek. Record every request in TODO.md and WORKLOG.md. Work s
   `archive/max-script-v1`. No scripting language in the DAW. New standalone code (maxdsp/) stays plain C++20 as before.
 - Direction (user, 2026-12-01 04:59): "We are building the DAW to make our work EASIER, not harder." No deep side-projects (own engine, scripting
   languages, importers, new infrastructure). Before starting something big, ask: does it make his daily work simpler? If not, do not start it.
+- Time (user, 2026-12-02 20:20): "there is a lot of work, I do not have the time". So: few questions, small safe steps, no new features piled on
+  untested builds; every build comes with a SHORT check list (3-5 steps, a few minutes). Do the rest myself.
 - Third-party code: say the licence before adding it. Do not copy closed products' code, UI or algorithms.
 
 ## Build / test commands (server)

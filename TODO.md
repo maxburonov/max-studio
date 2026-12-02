@@ -1197,3 +1197,5 @@
 - 2026-12-01 06:57 (user): "yana nima fikr berasan?" -> asked for more ideas; answered with a short list (Start window tile uses the new window, long-text sweep with screenshots, TODO.md cleanup after the removals, Mac verification pass, small polish rounds from his screenshots). No code.
 - 2026-12-02 20:18 (user): "yana nima yangiliklar qo'sha olamiz?" -> asked for feature ideas; answered from the open list, keeping the rule: simpler daily work, no deep side-projects. No code.
 - 2026-12-02 20:19 (user): "Stem Splitter odatda ishlatmayapman" -> TODO 369 (Stem Splitter on Demucs, quality / wording) put ON HOLD; the feature stays in the app, no more work on it for now.
+- 2026-12-02 20:20 (user): "Match to Reference hali tekshirmadim" -> Match work waits for his test; going on with the small items: (1) Start window From Template tile opens the new window, (3) remember the last choice, (2) long-text sweep.
+- 2026-12-02 20:20 (user): "ishlar juda ko'p, shu uchun vaqtim yetmayapti" -> he has little time: no new features until he has tested what exists; keep his checks to a few minutes; I take the load (no new questions, no big tasks). Written into CLAUDE.md.
