@@ -2790,3 +2790,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-01 06:57 (user): asked for more ideas -> answered, no code.
 - 2026-12-01 07:23 (user): "build qilaveraymi?" -> T9 only has 0.1.127; uploaded 0.1.128-0.1.130 first (md5-checked), then told him to build.
 - 2026-12-01 07:30 T9 sync 0.1.130 (base = the 0.1.127 sync): CMakeLists.txt, src/Main.cpp, Project.h, Session.h, Dialogs.h, SettingsCatalogue.h matched the base md5 exactly (no user edits); TODO.md / WORKLOG.md matched the 0.1.127 sync copies. Added src/NewFromTemplate.h, design/new_from_template_v1.html + .png. Nothing deleted.
+- 2026-12-02 20:18 (user): asked for new feature ideas -> answered, no code.

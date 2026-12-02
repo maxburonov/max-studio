@@ -1195,3 +1195,4 @@
 - 2026-12-01 06:22 (user): "to'g'ri fikrlading" -> confirms the general long-text rule (not an OK for the mockup).
 - 2026-12-01 06:25 (user): "tasdiqlayman" -> New from template mockup v1 APPROVED; coding it (card window: Empty project / Beat starter / own templates, Cancel / Create).
 - 2026-12-01 06:57 (user): "yana nima fikr berasan?" -> asked for more ideas; answered with a short list (Start window tile uses the new window, long-text sweep with screenshots, TODO.md cleanup after the removals, Mac verification pass, small polish rounds from his screenshots). No code.
+- 2026-12-02 20:18 (user): "yana nima yangiliklar qo'sha olamiz?" -> asked for feature ideas; answered from the open list, keeping the rule: simpler daily work, no deep side-projects. No code.
