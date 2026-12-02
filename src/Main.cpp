@@ -12491,12 +12491,12 @@ public:
 
     void renderDialog()
     {
-        showInWindow ("Render", new RenderDialog (project, [this] (const String& m) { setStatus (m); },
+        showToolWindow ("Render", new RenderDialog (project, [this] (const String& m) { setStatus (m); },
                                                   RenderDialog::QueueHooks {
-                                                      [] (const File& f, const String& label, double s, double e, const File& out, int fmt, int bits) { RenderQueue::addPiece (f, label, s, e, out, fmt, bits); },
+                                                      [] (const File& f, const String& label, double s, double e, const File& out, int fmt, int bits, double rate) { RenderQueue::addPiece (f, label, s, e, out, fmt, bits, rate); },
                                                       [] { return RenderQueue::count(); },
                                                       [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); } }),
-                      this, true);
+                      this, true, commands.getKeyMappings());
     }
 
     //==============================================================================

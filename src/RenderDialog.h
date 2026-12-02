@@ -663,13 +663,13 @@ struct RenderChoice : public Component, public SettableTooltipClient
     }
 };
 
-class RenderDialog : public Component
+class RenderDialog : public Component, private Timer
 {
 public:
     // the render queue is reached through these (Main wires them; empty in the tests): add one piece, how many pieces wait, open the queue window
     struct QueueHooks
     {
-        std::function<void (const File& project, const String& label, double start, double end, const File& output, int fmt, int bits)> add;
+        std::function<void (const File& project, const String& label, double start, double end, const File& output, int fmt, int bits, double rate)> add;
         std::function<int()> count;
         std::function<void()> open;
     };
@@ -722,12 +722,19 @@ public:
         folderB.onClick = [this] { chooseFolder(); };
         addAndMakeVisible (renderB); addAndMakeVisible (queueB); addAndMakeVisible (cancelB);
         renderB.onClick = [this] { run(); };
-        queueB.onClick = [this] { addPiecesToQueue(); };
-        addChildComponent (openQ);
-        openQ.onClick = [this] { auto open = queue.open; close(); if (open) MessageManager::callAsync (open); };   // (this window blocks the others, so it closes first)
-        showQueueCount();
+        queueB.onClick = [this]
+        {
+            PopupMenu m;
+            const int n = queue.count ? queue.count() : 0;
+            m.addItem ("Add to queue", queue.add != nullptr, false, [this] { addPiecesToQueue(); });
+            m.addItem ("Add to queue and close window", queue.add != nullptr, false, [this] { if (addPiecesToQueue()) close(); });
+            m.addSeparator();
+            m.addItem (String (CharPointer_UTF8 ("Open queue\xe2\x80\xa6")) + (n > 0 ? "  (" + String (n) + ")" : String()), queue.open != nullptr, false, [this] { if (queue.open) queue.open(); });
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (&queueB).withMinimumWidth (240));
+        };
+        startTimerHz (4);        // (the window stays open while the song is edited: the range follows the cycle / selection / clips)
         cancelB.onClick = [this] { close(); };
-        queueB.setButtonText ("Add to Queue");
+        queueB.setButtonText (String (CharPointer_UTF8 ("Queue\xe2\x80\xa6")));
         renderB.setToggleState (true, dontSendNotification);          // (the main button: drawn in the accent colour)
         folderB.setTooltip ("Click to choose the folder");
         queueB.setEnabled (queue.add != nullptr);
@@ -792,7 +799,6 @@ public:
             renderB.setBounds (f.removeFromRight (110)); f.removeFromRight (8);
             cancelB.setBounds (f.removeFromRight (90)); f.removeFromRight (8);
             queueB.setBounds (f.removeFromRight (120)); f.removeFromRight (8);
-            if (openQ.isVisible()) { openQ.setBounds (f.removeFromRight (110)); f.removeFromRight (8); }
             f.removeFromRight (4);
             summaryArea = f;
         }
@@ -863,7 +869,8 @@ private:
     Project& project;
     std::function<void (const String&)> status;
     QueueHooks queue;
-    UI::FlatButton openQ { "" };
+    bool busy = false;
+    String rangeKey;
     String queueMsg;               // shown in the footer in place of the usual hint (queue answers); cleared when a setting changes
     ComboBox sourceBox, rangeBox, formatBox, bitsBox, rateBox, chanBox, levelBox, tailBox, qualityBox;
     ToggleButton masterFxT, ditherT, wrapT, trimT, addT, revealT, realT;
@@ -940,7 +947,11 @@ private:
         });
     }
 
-    void close() { if (auto* w = findParentComponentOfClass<DialogWindow>()) w->exitModalState (0); }
+    void close()
+    {
+        if (auto* w = findParentComponentOfClass<DialogWindow>()) w->exitModalState (0);
+        else if (auto* d = findParentComponentOfClass<DocumentWindow>()) d->closeButtonPressed();
+    }
 
     //==============================================================================
     struct Job { String trackName, regionName; te::TimeRange range; juce::BigInteger tracks; bool master = true; };
@@ -1057,19 +1068,27 @@ private:
         return out;
     }
 
-    void showQueueCount()
+    // the piece(s) the window would render now: a short key, to see when the cycle / selection / clips changed under it
+    String currentRangeKey()
     {
-        const int n = queue.count ? queue.count() : 0;
-        openQ.setButtonText ("Queue: " + String (n) + String (CharPointer_UTF8 (" \xe2\x80\xba")));
-        openQ.setVisible (n > 0);
+        String k = String (rangeBox.getSelectedItemIndex()) + ":" + String (sourceBox.getSelectedItemIndex()) + ":" + String ((int) project.getSelection().getItemsOfType<te::Clip>().size()) + ":";
+        for (auto& r : ranges()) k << r.second.getStart().inSeconds() << "-" << r.second.getEnd().inSeconds() << ";";
+        return k;
     }
 
-    // "Add to Queue": every piece the window would render now (the cycle, the cut clips, the selection ...) goes into the queue with its own
-    // start / end and these settings. The window stays open, so more pieces can be added.
-    void addPiecesToQueue()
+    void timerCallback() override
     {
-        if (! queue.add) return;
-        if (! project.hasFile()) { queueMsg = "Save the project first (Cmd+S), then add it to the queue."; repaint(); return; }
+        if (busy || ! isShowing()) return;
+        auto k = currentRangeKey();
+        if (k != rangeKey) { rangeKey = k; updateSummary(); }
+    }
+
+    // "Add to queue": every piece the window would render now (the cycle, the cut clips, the selection ...) goes into the queue with its own
+    // start / end and these settings. The window stays open: mark the next place in the song, add again.
+    bool addPiecesToQueue()
+    {
+        if (! queue.add) return false;
+        if (! project.hasFile()) { queueMsg = "Save the project first (Cmd+S), then add it to the queue."; repaint(); return false; }
         project.save(); project.waitForWrites();
         const File folder = target();
         folder.createDirectory();
@@ -1078,26 +1097,28 @@ private:
         const int bitsArr[] = { 16, 24, 32 };
         int bits = bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())];
         if (qf != 0 && bits == 32) bits = 24;
+        const double rates[] = { 0, 44100, 48000, 88200, 96000 };
+        double rate = rates[jlimit (0, 4, rateBox.getSelectedItemIndex())];
+        if (rate <= 0) rate = jmax (44100.0, project.engine.getDeviceManager().getSampleRate());
         const char* exts[] = { ".wav", ".aif", ".flac" };
         int added = 0, skipped = 0;
         for (auto& j : jobs())
         {
             if (! j.master || j.range.getLength().inSeconds() <= 0.001) { ++skipped; continue; }   // (the queue renders the whole mix)
             auto out = folder.getChildFile (fileNameFor (j.trackName, j.regionName) + exts[qf]);
-            queue.add (project.getFile(), j.regionName, j.range.getStart().inSeconds(), j.range.getEnd().inSeconds(), out, qf, bits);
+            queue.add (project.getFile(), j.regionName, j.range.getStart().inSeconds(), j.range.getEnd().inSeconds(), out, qf, bits, rate);
             ++added;
         }
-        showQueueCount();
-        resized();
-        if (added == 0) queueMsg = "Nothing was added: the queue takes the full mix with a range (Source: Master mix).";
+        if (added == 0) queueMsg = "Nothing was added: the queue takes the Master mix with a range.";
         else
         {
-            queueMsg = String (added) + (added == 1 ? " piece" : " pieces") + " added to the queue. Queue: " + String (queue.count ? queue.count() : added) + ".";
+            queueMsg = String (added) + (added == 1 ? " piece" : " pieces") + " added. In the queue: " + String (queue.count ? queue.count() : added) + ".";
             if (f == ogg || f == mp3 || f == m4a) queueMsg << "  The queue writes WAV.";
             if (skipped > 0) queueMsg << "  " + String (skipped) + " skipped (stems).";
         }
         if (status) status (queueMsg);
         repaint();
+        return added > 0;
     }
 
     void updateSummary()
@@ -1169,7 +1190,8 @@ private:
         // It is made see-through, not hidden: a hidden modal window is dismissed and deleted while the render runs its
         // own message loop, and then this dialog would be gone under our feet (the crash after the first file).
         Component::SafePointer<RenderDialog> self (this);
-        Component::SafePointer<DialogWindow> settingsWindow (findParentComponentOfClass<DialogWindow>());
+        Component::SafePointer<TopLevelWindow> settingsWindow (findParentComponentOfClass<TopLevelWindow>());
+        busy = true;
         if (settingsWindow != nullptr) { settingsWindow->setAlpha (0.0f); settingsWindow->setInterceptsMouseClicks (false, false); }
         for (auto& j : js)
         {
@@ -1342,7 +1364,7 @@ private:
                                               notes.joinIntoString ("\n\n").substring (0, 1500));
         if (done > 0 && revealT.getToggleState()) (done == 1 ? last : folder).revealToUser();
         if (done > 0) close();
-        else if (settingsWindow != nullptr) { settingsWindow->setAlpha (1.0f); settingsWindow->setInterceptsMouseClicks (true, true); }
+        else { busy = false; if (settingsWindow != nullptr) { settingsWindow->setAlpha (1.0f); settingsWindow->setInterceptsMouseClicks (true, true); } }
     }
 
     // the tracks that feed the buses in `tracks` through sends (not in `tracks` themselves): added to the render with
