@@ -2797,3 +2797,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-02 20:22 (user): 0.1.130 checked on the Mac, all fine -> verified.
 - 2026-12-03 02:10 (user): time must show together with the grid (ruler screenshot) -> confirming the reading first, no code yet.
 - 2026-12-03 02:13 (user): render queue not working / queue a chosen piece with the window open -> checking the code, confirming first.
+- 2026-12-03 02:14 (user): what to do after queueing -> answered.
