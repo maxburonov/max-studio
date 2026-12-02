@@ -2803,3 +2803,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-03 (0.1.133): Render window is now a tool window (main window stays usable), follows cycle/selection/clips live (4 Hz); Queue... menu (Add / Add and close / Open queue); queue window = table (Added, Project, Range, Format, Target, Status) + Remove selected / Close / Render selected / Render all, live-refreshes when pieces are added; jobs store sample rate + add time. Not run on the server (syntax check only).
 - 2026-12-03 02:30: studied the reference program via its Quick Start PDF and whatsnew.txt (staged to the server); wrote docs/learned/workflow-notes.md. No code changed.
 - 2026-12-03 02:35: studied the running program (render window non-modal verified, ruler shows bar+time like ours); notes updated.
+- 2026-12-03 02:40: answered the working-principle question (no code read from the binary).
