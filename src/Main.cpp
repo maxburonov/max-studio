@@ -19,13 +19,13 @@
 #include "ViewPanels.h"
 #include "Tools.h"
 #include "Routing.h"
-#include "RenderQueue.h"
 #include "ActionList.h"
 #include "Inspector.h"
 #include "MacKeys.h"
 #include "Clipboard.h"
 #include "ImportProject.h"
 #include "RenderDialog.h"
+#include "RenderQueue.h"
 #include "AraPanel.h"
 #include "QuickActions.h"
 #include "Comping.h"
@@ -12492,7 +12492,10 @@ public:
     void renderDialog()
     {
         showInWindow ("Render", new RenderDialog (project, [this] (const String& m) { setStatus (m); },
-                                                  [this] (const File& f, bool cycle) { RenderQueue::add (f, cycle); setStatus ("Added to render queue"); }),
+                                                  RenderDialog::QueueHooks {
+                                                      [] (const File& f, const String& label, double s, double e, const File& out, int fmt, int bits) { RenderQueue::addPiece (f, label, s, e, out, fmt, bits); },
+                                                      [] { return RenderQueue::count(); },
+                                                      [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); } }),
                       this, true);
     }
 

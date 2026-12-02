@@ -381,7 +381,7 @@ public:
                              * jmax (1, ts.getTimeSigAt (te::TimePosition::fromSeconds (jmax (0.0, view.startSec))).numerator.get());
         int tickBars = 1, stepBars = 1;
         while (barPx * tickBars < 6.0 && tickBars < 4096) tickBars *= 2;
-        while (barPx * stepBars < 44.0 && stepBars < 8192) stepBars *= 2;
+        while (barPx * stepBars < 72.0 && stepBars < 8192) stepBars *= 2;   // (room for the time under the number: 0:07.500)
         startBar -= startBar % tickBars;
         g.setFont (FontOptions (UI::fs (10.0f)));
         for (int bar = startBar; ; bar += tickBars)
@@ -395,7 +395,14 @@ public:
             if (labelled)
             {
                 g.setColour (c.text2);
-                g.drawText (String (bar + 1), (int) x + 4, stripH + 2, 40, 12, Justification::centredLeft);
+                g.drawText (String (bar + 1) + ".1", (int) x + 4, stripH + 2, 60, 12, Justification::centredLeft);
+                // the real time of this bar (tempo changes included): m:ss.mmm, or h:mm:ss.mmm after an hour
+                const auto ms = (juce::int64) std::llround (jmax (0.0, t) * 1000.0);
+                const auto h = ms / 3600000, mi = (ms / 60000) % 60, sc = (ms / 1000) % 60, mm = ms % 1000;
+                g.setColour (c.text3); g.setFont (FontOptions (UI::fs (9.0f)));
+                g.drawText (h > 0 ? String::formatted ("%d:%02d:%02d.%03d", (int) h, (int) mi, (int) sc, (int) mm) : String::formatted ("%d:%02d.%03d", (int) mi, (int) sc, (int) mm),
+                            (int) x + 4, stripH + 14, 72, 11, Justification::centredLeft);
+                g.setFont (FontOptions (UI::fs (10.0f)));
             }
         }
 
@@ -4946,7 +4953,7 @@ private:
     OwnedArray<TrackLane> lanes;
     ValueTree watched;
     int totalHeight = 0, vScrollExtra = 0;
-    static constexpr int headerW = 340, rulerH = 34;
+    static constexpr int headerW = 340, rulerH = 46;
 
     void attach()
     {

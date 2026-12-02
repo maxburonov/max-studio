@@ -666,8 +666,16 @@ struct RenderChoice : public Component, public SettableTooltipClient
 class RenderDialog : public Component
 {
 public:
-    RenderDialog (Project& p, std::function<void (const String&)> statusFn, std::function<void (const File&, bool)> queueFn)
-        : project (p), status (std::move (statusFn)), addToQueue (std::move (queueFn))
+    // the render queue is reached through these (Main wires them; empty in the tests): add one piece, how many pieces wait, open the queue window
+    struct QueueHooks
+    {
+        std::function<void (const File& project, const String& label, double start, double end, const File& output, int fmt, int bits)> add;
+        std::function<int()> count;
+        std::function<void()> open;
+    };
+
+    RenderDialog (Project& p, std::function<void (const String&)> statusFn, QueueHooks queueFn)
+        : project (p), status (std::move (statusFn)), queue (std::move (queueFn))
     {
         auto combo = [this] (ComboBox& c, const StringArray& items, const String& key, int def)
         {
@@ -714,17 +722,15 @@ public:
         folderB.onClick = [this] { chooseFolder(); };
         addAndMakeVisible (renderB); addAndMakeVisible (queueB); addAndMakeVisible (cancelB);
         renderB.onClick = [this] { run(); };
-        queueB.onClick = [this]
-        {
-            project.save();
-            if (project.hasFile() && addToQueue) addToQueue (project.getFile(), rangeBox.getSelectedItemIndex() == 1);
-            close();
-        };
+        queueB.onClick = [this] { addPiecesToQueue(); };
+        addChildComponent (openQ);
+        openQ.onClick = [this] { auto open = queue.open; close(); if (open) MessageManager::callAsync (open); };   // (this window blocks the others, so it closes first)
+        showQueueCount();
         cancelB.onClick = [this] { close(); };
         queueB.setButtonText ("Add to Queue");
         renderB.setToggleState (true, dontSendNotification);          // (the main button: drawn in the accent colour)
         folderB.setTooltip ("Click to choose the folder");
-        queueB.setEnabled (project.hasFile());
+        queueB.setEnabled (queue.add != nullptr);
         // the choices with few items are one click each (the boxes behind them stay hidden)
         for (auto* b : { &rangeBox, &formatBox, &bitsBox, &chanBox, &levelBox, &qualityBox }) b->setVisible (false);
         for (auto* ch : { &rangeSeg, &formatSeg, &bitsSeg, &chanSeg, &levelChips, &qualitySeg }) addAndMakeVisible (ch);
@@ -773,7 +779,7 @@ public:
         g.setColour (c.text); g.setFont (FontOptions (UI::fs (12.5f), Font::bold));
         g.drawText (summaryTitle, sr.removeFromTop (sr.getHeight() / 2), Justification::bottomLeft, true);
         g.setColour (c.text2); g.setFont (FontOptions (UI::fs (11.5f)));
-        g.drawText (summary, sr, Justification::topLeft, true);
+        g.drawText (queueMsg.isNotEmpty() ? queueMsg : summary, sr, Justification::topLeft, true);
     }
 
     void resized() override
@@ -785,7 +791,9 @@ public:
             auto f = footer.reduced (16, 14);
             renderB.setBounds (f.removeFromRight (110)); f.removeFromRight (8);
             cancelB.setBounds (f.removeFromRight (90)); f.removeFromRight (8);
-            queueB.setBounds (f.removeFromRight (120)); f.removeFromRight (12);
+            queueB.setBounds (f.removeFromRight (120)); f.removeFromRight (8);
+            if (openQ.isVisible()) { openQ.setBounds (f.removeFromRight (110)); f.removeFromRight (8); }
+            f.removeFromRight (4);
             summaryArea = f;
         }
         auto r = all.reduced (16, 14);
@@ -854,7 +862,9 @@ public:
 private:
     Project& project;
     std::function<void (const String&)> status;
-    std::function<void (const File&, bool)> addToQueue;
+    QueueHooks queue;
+    UI::FlatButton openQ { "" };
+    String queueMsg;               // shown in the footer in place of the usual hint (queue answers); cleared when a setting changes
     ComboBox sourceBox, rangeBox, formatBox, bitsBox, rateBox, chanBox, levelBox, tailBox, qualityBox;
     ToggleButton masterFxT, ditherT, wrapT, trimT, addT, revealT, realT;
     TextEditor nameEd;
@@ -1047,8 +1057,52 @@ private:
         return out;
     }
 
+    void showQueueCount()
+    {
+        const int n = queue.count ? queue.count() : 0;
+        openQ.setButtonText ("Queue: " + String (n) + String (CharPointer_UTF8 (" \xe2\x80\xba")));
+        openQ.setVisible (n > 0);
+    }
+
+    // "Add to Queue": every piece the window would render now (the cycle, the cut clips, the selection ...) goes into the queue with its own
+    // start / end and these settings. The window stays open, so more pieces can be added.
+    void addPiecesToQueue()
+    {
+        if (! queue.add) return;
+        if (! project.hasFile()) { queueMsg = "Save the project first (Cmd+S), then add it to the queue."; repaint(); return; }
+        project.save(); project.waitForWrites();
+        const File folder = target();
+        folder.createDirectory();
+        const auto f = fmt();
+        const int qf = f == aiff ? 1 : f == flac ? 2 : 0;                 // the queue writes WAV / AIFF / FLAC
+        const int bitsArr[] = { 16, 24, 32 };
+        int bits = bitsArr[jlimit (0, 2, bitsBox.getSelectedItemIndex())];
+        if (qf != 0 && bits == 32) bits = 24;
+        const char* exts[] = { ".wav", ".aif", ".flac" };
+        int added = 0, skipped = 0;
+        for (auto& j : jobs())
+        {
+            if (! j.master || j.range.getLength().inSeconds() <= 0.001) { ++skipped; continue; }   // (the queue renders the whole mix)
+            auto out = folder.getChildFile (fileNameFor (j.trackName, j.regionName) + exts[qf]);
+            queue.add (project.getFile(), j.regionName, j.range.getStart().inSeconds(), j.range.getEnd().inSeconds(), out, qf, bits);
+            ++added;
+        }
+        showQueueCount();
+        resized();
+        if (added == 0) queueMsg = "Nothing was added: the queue takes the full mix with a range (Source: Master mix).";
+        else
+        {
+            queueMsg = String (added) + (added == 1 ? " piece" : " pieces") + " added to the queue. Queue: " + String (queue.count ? queue.count() : added) + ".";
+            if (f == ogg || f == mp3 || f == m4a) queueMsg << "  The queue writes WAV.";
+            if (skipped > 0) queueMsg << "  " + String (skipped) + " skipped (stems).";
+        }
+        if (status) status (queueMsg);
+        repaint();
+    }
+
     void updateSummary()
     {
+        queueMsg.clear();
         folderB.setButtonText (intoProject && projectRenders() != File() ? "Project folder  " + String::fromUTF8 ("\xc2\xb7  ") + projectRenders().getFullPathName() : folder.getFullPathName());
         auto js = jobs();
         jobsCount = js.size();
