@@ -1053,7 +1053,7 @@
 
 - 2026-11-25 22:53 (user): "Max synthni olib tashla. Api kiritish yoki claude ga login qilishga mosla dawni. Stem splitter qaytadan yozish kerak." -> (1) Max Synth taken out of the app (kept on branch archive/max-synth-v1); (2) Max AI: API key entry or Claude login, only those; (3) Stem Splitter rewritten (scope asked) (TODO 368 closed as removed, TODO 345).
 
-- [ ] 369 (user 2026-11-25 22:53 / answers): Stem Splitter rewritten on Demucs only (MIT): (a) licence: Kim_Vocal_2 out, vocal / instrumental from Demucs; (b) quality: measured against the old one (SDR-style null / bleed numbers on the user's songs); (c) speed + memory (one model at a time ~0.5-1 GB now); (d) new window, more stems (guitar / piano if the 6-stem model's licence is MIT), stems laid onto tracks automatically. PNG mockup first (design/), then code.
+- [ ] 369 (ON HOLD, user 2026-12-02 20:19: "Stem Splitter odatda ishlatmayapman" - not used, no work on it for now) (user 2026-11-25 22:53 / answers): Stem Splitter rewritten on Demucs only (MIT): (a) licence: Kim_Vocal_2 out, vocal / instrumental from Demucs; (b) quality: measured against the old one (SDR-style null / bleed numbers on the user's songs); (c) speed + memory (one model at a time ~0.5-1 GB now); (d) new window, more stems (guitar / piano if the 6-stem model's licence is MIT), stems laid onto tracks automatically. PNG mockup first (design/), then code.
 
 - 2026-11-25 23:08 (user): "ozgina jiddiyroq qil" (on the Stem Splitter mockup v1) -> read as: a more serious, professional look; v2: flat, dense, technical (format, model, overlap, device, per-part table, sum check, log) (TODO 369).
 
@@ -1196,3 +1196,4 @@
 - 2026-12-01 06:25 (user): "tasdiqlayman" -> New from template mockup v1 APPROVED; coding it (card window: Empty project / Beat starter / own templates, Cancel / Create).
 - 2026-12-01 06:57 (user): "yana nima fikr berasan?" -> asked for more ideas; answered with a short list (Start window tile uses the new window, long-text sweep with screenshots, TODO.md cleanup after the removals, Mac verification pass, small polish rounds from his screenshots). No code.
 - 2026-12-02 20:18 (user): "yana nima yangiliklar qo'sha olamiz?" -> asked for feature ideas; answered from the open list, keeping the rule: simpler daily work, no deep side-projects. No code.
+- 2026-12-02 20:19 (user): "Stem Splitter odatda ishlatmayapman" -> TODO 369 (Stem Splitter on Demucs, quality / wording) put ON HOLD; the feature stays in the app, no more work on it for now.
