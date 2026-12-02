@@ -2806,3 +2806,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-03 02:40: answered the working-principle question (no code read from the binary).
 - 2026-12-03 02:42: answered waveform + tap tempo questions (principle only).
 - 2026-12-03 02:44: answered live tempo change question (principle).
+- 2026-12-03 02:50: audited live tempo change / peaks path (no code changed).
