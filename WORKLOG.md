@@ -2805,3 +2805,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-03 02:35: studied the running program (render window non-modal verified, ruler shows bar+time like ours); notes updated.
 - 2026-12-03 02:40: answered the working-principle question (no code read from the binary).
 - 2026-12-03 02:42: answered waveform + tap tempo questions (principle only).
+- 2026-12-03 02:44: answered live tempo change question (principle).
