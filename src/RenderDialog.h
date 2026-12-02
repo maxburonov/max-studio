@@ -865,6 +865,14 @@ public:
         nameEd.setText (name, true); renderB.triggerClick();
     }
 
+    // opened from a clip's menu: the range is "each selected clip" for this time only (not remembered as the default)
+    void showEachSelectedClip()
+    {
+        rangeBox.setSelectedItemIndex (4, dontSendNotification);
+        rangeSeg.repaint();
+        updateSummary();
+    }
+
 private:
     Project& project;
     std::function<void (const String&)> status;

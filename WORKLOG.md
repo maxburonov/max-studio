@@ -2808,3 +2808,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-03 02:44: answered live tempo change question (principle).
 - 2026-12-03 02:50: audited live tempo change / peaks path (no code changed).
 - 2026-12-03 02:51: answered that the queue window part is in 0.1.133.
+- 2026-12-03 03:25 (0.1.134): clip menu "Render selected clips..."; RenderDialog::showEachSelectedClip (not remembered as default).

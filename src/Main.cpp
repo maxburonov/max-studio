@@ -187,6 +187,15 @@ public:
         // an Auto FX clip's right-click: another FX in its place
         ClipMenuExtras::add = [this] (PopupMenu& m, te::Clip& c)
         {
+            // (user 2026-12-03) one click from a clip: the Render window opens with "each selected clip" chosen
+            {
+                te::Clip::Ptr rc (&c);
+                m.addItem (String (CharPointer_UTF8 ("Render selected clips\xe2\x80\xa6")), [this, rc]
+                {
+                    if (! project.getSelection().isSelected (rc.get())) project.getSelection().selectOnly (rc.get());
+                    renderDialog (true);
+                });
+            }
             auto* f = c.getTrack() != nullptr ? c.getTrack()->getParentFolderTrack() : nullptr;
             if (f == nullptr || ! f->state.hasProperty ("maxAutoFx") || ! c.state.hasProperty ("maxAfxPhrase")) return;
             te::Clip::Ptr cp (&c);
@@ -12489,14 +12498,15 @@ public:
         }), this, false);
     }
 
-    void renderDialog()
+    void renderDialog (bool eachSelectedClip = false)
     {
-        showToolWindow ("Render", new RenderDialog (project, [this] (const String& m) { setStatus (m); },
+        auto* rd = new RenderDialog (project, [this] (const String& m) { setStatus (m); },
                                                   RenderDialog::QueueHooks {
                                                       [] (const File& f, const String& label, double s, double e, const File& out, int fmt, int bits, double rate) { RenderQueue::addPiece (f, label, s, e, out, fmt, bits, rate); },
                                                       [] { return RenderQueue::count(); },
-                                                      [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); } }),
-                      this, true, commands.getKeyMappings());
+                                                      [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); } });
+        if (eachSelectedClip) rd->showEachSelectedClip();
+        showToolWindow ("Render", rd, this, true, commands.getKeyMappings());
     }
 
     //==============================================================================
