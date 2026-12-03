@@ -158,6 +158,76 @@ namespace CrashTrail
     }
 }
 
+//==============================================================================
+// Freeze report (2026-12-03, user: "qotmasin"): when the window stops answering for more than 1.5 s, the system's own
+// sampler writes where every thread is standing (freeze-<time>.txt next to the crash reports), with the last action
+// and how long the stall lasted (freezes.log). Nothing is guessed: each freeze names its own place in the code.
+namespace FreezeTrail
+{
+    struct Watch : private Thread, private Timer
+    {
+        Watch() : Thread ("Max freeze watch")
+        {
+            dirs.add (Settings::appDataDir());
+            File drive ("/Volumes/T9/Max Studio");
+            if (drive.isDirectory()) dirs.add (drive.getChildFile ("Crash reports"));
+            beat = Time::getMillisecondCounter();
+            startTimer (100);
+            startThread (Thread::Priority::low);
+        }
+        ~Watch() override { stopTimer(); stopThread (3000); }
+
+    private:
+        Array<File> dirs;
+        std::atomic<uint32> beat { 0 };
+        void timerCallback() override { beat = Time::getMillisecondCounter(); }
+
+        void run() override
+        {
+            uint32 lastTick = Time::getMillisecondCounter(), lastReport = 0;
+            int reports = 0;
+            bool inStall = false; uint32 stallStart = 0; String stallName, stallAction;
+            while (! threadShouldExit())
+            {
+                wait (250);
+                const auto now = Time::getMillisecondCounter();
+                if (now - lastTick > 1500) { beat = now; inStall = false; }     // the Mac slept (or this thread starved): not a freeze
+                lastTick = now;
+                const auto gap = now - beat.load();
+                if (! inStall && gap > 1500)
+                {
+                    inStall = true; stallStart = beat.load();
+                    stallAction = String (CharPointer_UTF8 (CrashTrail::last));
+                    stallName = "freeze-" + Time::getCurrentTime().formatted ("%Y-%m-%d_%H-%M-%S") + ".txt";
+                   #if JUCE_MAC
+                    if (reports < 12 && (lastReport == 0 || now - lastReport > 20000))
+                    {
+                        ++reports; lastReport = now;
+                        auto out = dirs[0].getChildFile (stallName);
+                        ChildProcess p;
+                        if (p.start (StringArray { "/usr/bin/sample", String (::getpid()), "2", "-mayDie", "-file", out.getFullPathName() }, 0))
+                        {
+                            p.waitForProcessToFinish (15000);
+                            for (int i = 1; i < dirs.size(); ++i) { dirs[i].createDirectory(); out.copyFileTo (dirs[i].getChildFile (stallName)); }
+                        }
+                    }
+                   #endif
+                }
+                else if (inStall && gap < 500)
+                {
+                    inStall = false;
+                    const String line = Time::getCurrentTime().formatted ("%Y-%m-%d %H:%M:%S") + "  Max Studio " + JUCE_APPLICATION_VERSION_STRING
+                                      + "  froze " + String ((now - stallStart) / 1000.0, 1) + " s  last action: " + stallAction + "  (" + stallName + ")\n";
+                    for (auto& d : dirs) { d.createDirectory(); d.getChildFile ("freezes.log").appendText (line); }
+                }
+            }
+        }
+    };
+    inline std::unique_ptr<Watch> watch;
+    inline void start() { if (watch == nullptr) watch = std::make_unique<Watch>(); }
+    inline void stop() { watch.reset(); }
+}
+
 class MainComponent : public Component,
                       public ApplicationCommandTarget,
                       public MenuBarModel,
@@ -14867,6 +14937,7 @@ public:
             return;
         }
 
+        if (SystemStats::getEnvironmentVariable ("MAXSTUDIO_SELFTEST_LOG", {}).isEmpty()) FreezeTrail::start();   // (not in the self-tests: their long steps are not freezes)
         CrashTrail::install();          // (after the helper-process branches above: their crashes are not the app's)
         ThemeManager::get().setMode ((ThemeManager::Mode) Settings::get().getIntValue ("theme2", (int) ThemeManager::Mode::logic));   // default: Studio Grey
         if (auto th = SystemStats::getEnvironmentVariable ("MAXSTUDIO_THEME", {}); th.isNotEmpty())
@@ -14977,6 +15048,7 @@ public:
     {
         if (benchThread != nullptr && benchThread->joinable()) benchThread->join();
         if (isScanner) return;
+        FreezeTrail::stop();
         ReferencePlayer::get().detach();     // must leave the audio device before the engine goes
         StreamNet::Server::get().stop();       // the network stream threads
         StreamWindow::instance().reset();

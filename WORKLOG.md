@@ -2809,3 +2809,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-03 02:50: audited live tempo change / peaks path (no code changed).
 - 2026-12-03 02:51: answered that the queue window part is in 0.1.133.
 - 2026-12-03 03:25 (0.1.134): clip menu "Render selected clips..."; RenderDialog::showEachSelectedClip (not remembered as default).
+- 2026-12-03 19:50 (0.1.135): FreezeTrail (Main.cpp): a watch thread sees the message thread not answering > 1.5 s -> /usr/bin/sample of the app (all threads, 2 s) into freeze-<time>.txt (app-data folder + T9 "Crash reports"), and a line in freezes.log (how long, last action). Max 12 per session, 20 s apart; sleep of the Mac is not counted; off in self-tests. Syntax check only. T9 not synced: the Mac is not linked to this session now.
