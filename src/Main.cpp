@@ -11211,6 +11211,7 @@ public:
         h.run = [this] (const var& st, MaxAI::Done& done) { return aiRun (st, done); };
         h.onAsync = [this] (std::function<void (bool, const String&, const String&)> then) { aiAsyncHook = std::move (then); };
         h.newTrack = [this] { return aiNewTrack.get(); };
+        h.setNewTrack = [this] (te::Track* t) { aiNewTrack = t; };
         h.beginUndo = [this] (const String& name) { aiNewTrack = nullptr; aiListens = 0; project.getEdit().getUndoManager().beginNewTransaction (name); };
         h.status = [this] (const String& s) { setStatus (s); };
         h.refresh = [this] { arrange.repaintClips(); };
