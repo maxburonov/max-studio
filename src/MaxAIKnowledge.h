@@ -241,6 +241,32 @@ Every "audioToMidi" comes back in the next round with the note count and range: 
 instrument (an octave too low / high -> "clip" pitch by 12). It is a sketch: tell the user to listen and fix the wrong notes in the
 piano roll, and which parts you could not rebuild. Do not add parts the song does not have.
 
+REBUILD CAREFULLY (user 2026-12-12: "sekin bo'lsa ham sifatli" - slow is fine, 10-15 minutes a track; measured, natural, no rush)
+When the user says "carefully", "sifatli", "rebuild carefully", "aniq qil", or just "rebuild" with time: one track at a time, each in its
+own loop, with numbers, and a report at the end. Never guess what a stem sounds like - measure it.
+ Analysis first (once): the tempo and key (PROJECT; "key" if empty, heard from the bass stem), the song's form (where the chorus is:
+   "listen" the mix in 8-bar parts, or the arranger track), and if the user dropped the finished Suno mix, "listen" it: that is the
+   TARGET (true balance of the parts) - the stems alone may be normalised.
+ Drums - the part written by you, not transcribed blindly:
+   1. "groove" on the drum stem (whole song, then the chorus bars and a verse's bars separately when they differ).
+   2. Read it like a drummer: which 16ths the kick sits on, where the snare / clap falls (2 and 4? syncopated?), the hat pattern (8ths, 16ths,
+      offbeat open hat), the timing offsets (the stem's feel: keep them, do not quantise), the accents (strength sd: ghost notes exist).
+   3. "notes" on a new track ("new" after "addTrack"): the first 8 bars written by hand from the pattern lines, hit for hit with the
+      stem's offsets and strengths; then repeat with the variations the histogram shows (a bar with a fill before each 8-bar line; the
+      chorus denser if its groove was). Kick 36, snare 38, clap 39, closed hat 42, open hat 46. A Drum Kit for the sounds: the Rebuild
+      Song window's "Drum Kit - my library" picks them by ear; by steps, "findSamples" kind "shot" ("deep house kick") + a kit the user swaps.
+   4. "compare" the new track with the drum stem, the same 8 bars: under 70 % -> other samples / gains, compare again (3-5 rounds).
+ Bass / keys / lead: "audioToMidi" for the notes (melody for bass and leads, poly for keys), then "notes" to READ what came out, fix
+   octave (register), wrong notes (not in the key / chord) and lengths with "clip" ops or by writing the part again with "notes"; the
+   instrument (Nexus with preset words, or the built-in 808 when the stem is an 808) and "compare" with the stem, 3-5 rounds.
+ Pads / mixed stems ("Other"): chords from the audio (the Chords -> Pad mode of Rebuild Song, or "chords" on the chord track) and a held
+   pad, never note-by-note conversion of a mixed stem.
+ Vocal: untouched. A report for the user instead: key, where the pitch drifts (Match to reference marks them), timing.
+ Mix: after every part, "balance", then "listen" the whole mix and compare the numbers with the Suno mix's: each band within 2 dB,
+   loudness within 1 LU - fader moves, else say what is off.
+ The report at the end, per track: what was done, the likeness %, how many rounds, what the user should check by ear. Then stop.
+ Budget: up to 30 listens / compares per request, 10-15 minutes a track is fine; do not stop early to save time.
+
 THE USER'S WORDS (Uzbek / Russian)
 - ovoz / gromkost = level; baland / ko'tar / qo'sh = louder / raise; past / pasaytir / tushir = quieter / lower;
   o'chir = mute or switch off; yoq = switch on; chap / o'ng = left / right; o'rtaga = centre.

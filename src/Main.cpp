@@ -59,6 +59,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "StemSplitUI.h"
 #include "StemBench.h"
 #include "MaxAIListen.h"
+#include "MaxAIRebuild.h"
 #include "DrumKit.h"
 #include "RebuildSong.h"
 #include "GridToAudio.h"
@@ -11575,7 +11576,7 @@ public:
             if (auto* arr = st.getProperty ("tracks", var()).getArray())
                 for (auto& x : *arr) if (auto* tt = aiTrack (x)) { which.add (tt); names.add (tt->getName()); }
             if (e.getTransport().isPlaying()) return "the song is playing - stop it, then ask again (Max AI listens with the transport stopped)";
-            if (aiListens >= 3) return "it listened 3 times for this request already";
+            if (aiListens >= 30) return "it listened 30 times for this request already";
             if (aiListen != nullptr) return "it is listening already";
             const auto what = (which.isEmpty() ? String ("the whole mix") : names.joinIntoString (" + ")) + ", " + String (z - a, 1) + " s from bar "
                             + String (ts.toBarsAndBeats (te::TimePosition::fromSeconds (a)).bars + 1);
@@ -12030,6 +12031,87 @@ public:
             if (k.isEmpty() || Chords::notesOf (k.substring (0, k.length() > 1 && (k[1] == '#' || k[1] == 'b') ? 2 : 1)).isEmpty()) return "a key like Am, C, F#m";
             done.label = "Key"; done.from = e.state.getProperty ("maxKey").toString(); done.to = k;
             e.state.setProperty ("maxKey", k, &e.getUndoManager()); top.repaint(); return {};
+        }
+        if (d == "groove")
+        {
+            // the hits of a drum stem as numbers (MaxAIRebuild.h): the brain writes the part again with the same feel
+            auto* t = aiTrack (st.getProperty ("track", var()));
+            if (t == nullptr) return "which track? (\"track\": its name)";
+            te::WaveAudioClip* wc = nullptr;
+            if (auto* ct = dynamic_cast<te::ClipTrack*> (t)) for (auto* c : ct->getClips()) if (wc == nullptr) wc = dynamic_cast<te::WaveAudioClip*> (c);
+            if (wc == nullptr) return "no audio clip on " + t->getName();
+            done.label = "Groove"; done.info = MaxAI::Rebuild::groove (e, *wc, (int) num ("fromBar", 0), (int) num ("toBar", 0)); done.to = t->getName();
+            return {};
+        }
+        if (d == "notes")
+        {
+            // read: the notes of a track; write: "notes": [[pitch, startBeat, lengthBeats, velocity], ...] (+ "replace": true)
+            auto* t = aiTrack (st.getProperty ("track", var()));
+            if (t == nullptr) return "which track? (\"track\": its name, or \"new\")";
+            if (st.hasProperty ("notes"))
+            {
+                int n = 0;
+                const auto why = MaxAI::Rebuild::writeNotes (e, *t, st.getProperty ("notes", var()), (bool) st.getProperty ("replace", false), n);
+                if (why.isNotEmpty()) return why;
+                done.label = "Notes written"; done.to = String (n) + " notes on " + t->getName();
+                arrange.repaintClips(); return {};
+            }
+            done.label = "Notes"; done.info = MaxAI::Rebuild::notesOf (e, *t); done.to = t->getName();
+            return {};
+        }
+        if (d == "compare")
+        {
+            // "tracks" (the live part) against "against" (its stem), the same bars: both rendered, measured, set side by side
+            auto& ts = e.tempoSequence;
+            auto barTime = [&] (int b) { return ts.toTime (te::tempo::BarsAndBeats { jmax (0, b - 1), {} }).inSeconds(); };
+            int b0 = (int) num ("fromBar", 0), b1 = (int) num ("toBar", 0);
+            double a = 0, z = 0;
+            if (b0 > 0) { a = barTime (b0); z = barTime (b1 > b0 ? b1 + 1 : b0 + 8); }
+            else { const int pb = ts.toBarsAndBeats (e.getTransport().getPosition()).bars + 1; a = barTime (pb); z = barTime (pb + 8); }
+            z = jmin (z, a + 60.0);
+            Array<te::Track*> A, B; StringArray nA, nB;
+            if (auto* arr = st.getProperty ("tracks", var()).getArray()) for (auto& x : *arr) if (auto* tt = aiTrack (x)) { A.add (tt); nA.add (tt->getName()); }
+            if (auto* arr = st.getProperty ("against", var()).getArray()) for (auto& x : *arr) if (auto* tt = aiTrack (x)) { B.add (tt); nB.add (tt->getName()); }
+            if (A.isEmpty() || B.isEmpty()) return "\"tracks\" (the live part) and \"against\" (its stem) - names";
+            if (e.getTransport().isPlaying()) return "the song is playing - stop it, then ask again";
+            if (aiListens >= 30) return "it listened 30 times for this request already";
+            if (aiListen != nullptr) return "it is listening already";
+            // muted tracks render silent: both sides are unmuted for the render and put back after
+            Array<te::Track*> unmuted;
+            for (auto* tt : A) if (tt->isMuted (false)) { tt->setMute (false); unmuted.add (tt); }
+            for (auto* tt : B) if (tt->isMuted (false)) { tt->setMute (false); unmuted.add (tt); }
+            aiListens += 2;
+            const auto fa = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxai_cmp_a_" + String (Time::currentTimeMillis()) + ".wav");
+            const auto fb = fa.getSiblingFile ("maxai_cmp_b_" + String (Time::currentTimeMillis()) + ".wav");
+            const auto what = nA.joinIntoString (" + ") + " vs " + nB.joinIntoString (" + ") + ", bars " + String (ts.toBarsAndBeats (te::TimePosition::fromSeconds (a)).bars + 1) + "-" + String (ts.toBarsAndBeats (te::TimePosition::fromSeconds (z)).bars);
+            Component::SafePointer<MainComponent> self (this);
+            const auto labelA = nA.joinIntoString (" + "), labelB = nB.joinIntoString (" + ");
+            auto finish = [self, unmuted] (bool ok, const String& info, const String& why)
+            {
+                if (self == nullptr) return;
+                for (auto* tt : unmuted) tt->setMute (true);
+                self->aiListen.reset();
+                if (self->aiAsyncToHook (ok, info, why)) return;
+                if (self->aiPanel != nullptr) self->aiPanel->stepFinished (ok, info, ok ? String ("compared") : String(), why);
+            };
+            aiListen = te::EditRenderer::render (MaxAI::Listen::params (e, A, a, z, fa), [self, fa, fb, B, a, z, what, labelA, labelB, finish] (tl::expected<File, std::string> resA)
+            {
+                if (! resA.has_value()) { fa.deleteFile(); MessageManager::callAsync ([finish, resA] { finish (false, {}, String (resA.error())); }); return; }
+                const auto numA = MaxAI::Listen::numbersOfFile (fa);
+                MessageManager::callAsync ([self, fb, B, a, z, what, labelA, labelB, finish, numA]
+                {
+                    if (self == nullptr) return;
+                    self->aiListen = te::EditRenderer::render (MaxAI::Listen::params (self->project.getEdit(), B, a, z, fb), [fb, what, labelA, labelB, finish, numA] (tl::expected<File, std::string> resB)
+                    {
+                        if (! resB.has_value()) { fb.deleteFile(); MessageManager::callAsync ([finish, resB] { finish (false, {}, String (resB.error())); }); return; }
+                        const auto numB = MaxAI::Listen::numbersOfFile (fb);
+                        const String info = MaxAI::Listen::compare (numA, numB, labelA, labelB) + "(" + what + ")\n";
+                        MessageManager::callAsync ([finish, info] { finish (true, info, {}); });
+                    });
+                });
+            });
+            done.async = true; done.label = "Compare"; done.to = what;
+            return {};
         }
         if (d == "measure")
         {

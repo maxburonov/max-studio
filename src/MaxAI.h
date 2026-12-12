@@ -224,6 +224,16 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"audioToMidi","track":T,"bar":1,"mode":"melody"|"poly"|"drums"}   the audio clip (under that bar, else the first) -> notes on a NEW instrument track
      (melody: a voice / bass / lead line; poly: chords, piano, guitar; drums: kick / snare / hat). It takes a moment and comes back like inspect with the
      note count and range, then add an instrument to that track ("addPlugin" with the new track's name) and a preset. Split a full song into stems first.
+ {"do":"groove","track":T,"fromBar":1,"toBar":32}   the hits of a drum stem (audio clip on T) as numbers: per class (kick / snare / hat) count,
+     histogram per 16th of the bar, timing vs the grid (mean / sd ms), strength; the first 8 bars as x... patterns - comes back like inspect.
+     For the careful rebuild: read it, then write the part yourself with "notes" (same positions, same offsets, same accents).
+ {"do":"notes","track":T}   the notes of T's MIDI clips as [pitch, start beat from the song start (bar 1 = 0), length beats, velocity]
+ {"do":"notes","track":T|"new","notes":[[36,0,0.25,110],[42,0.5,0.2,70],...],"replace":true}   write a part: one clip from the first note's bar;
+     "replace" first takes T's MIDI clips off. Beats from the song start: bar n starts at (n-1)*4 in 4/4; a 16th = 0.25; a groove offset of
+     +12 ms at 120 BPM = +0.024 beats. Drums: kick 36, snare 38, clap 39, closed hat 42, open hat 46, rim 37, perc 43 (a Drum Kit on the track).
+ {"do":"compare","tracks":[T],"against":[S],"fromBar":17,"toBar":24}   render T (the live part) and S (its stem) for the same bars and set
+     the numbers side by side: loudness, crest, the 7 bands (T minus S), likeness % - comes back like inspect. Under 70 % = another sound:
+     change the instrument / preset / sample / gain / EQ and compare again (up to 30 listens for one request).
  {"do":"placeMidi","sample":"S4","track":T|"new","name":"Piano","bar":1,"transpose":0,"channel":0}
      a MIDI file found with findSamples (kind "midi") as a clip on an instrument track (a missing track is made). To "play it with
      <an instrument>": addTrack instrument -> addPlugin (<an instrument from INSTRUMENTS>) -> placeMidi on it -> then inspect / findPreset
@@ -238,6 +248,7 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
 Looking first: to change a plug-in's settings or preset you need its parameters. Put an "inspect" step in the plan
 (after "addPlugin" when the plug-in is new); Max Studio runs the plan, then sends you what it read ("LOOKED AT") with the
 request again, and you answer with the next plan ("set" / "preset" steps). Do not inspect the same plug-in twice.
+Up to 12 rounds for one request (a plan with only looking steps ends a round); a round with no step ends the request.
 When the settings are a matter of taste (a preset for a vocal, how hard), choose sensible ones and say what you set.
 
 Rules:
@@ -743,7 +754,7 @@ Rules:
             send();
         }
 
-        // the request to the brain (again after "inspect" steps, with what they read: up to 3 rounds)
+        // the request to the brain (again after "inspect" steps, with what they read: up to 12 rounds)
         void send()
         {
             const auto project = host().project ? host().project() : var();
@@ -1138,6 +1149,9 @@ Rules:
             else if (k == "automate") { d.kind = "param"; d.label = "Automation"; }
             else if (k == "balance") { d.kind = "fader"; d.label = "Mix balance"; }
             else if (k == "audioToMidi") { d.kind = "music"; d.label = "Audio to MIDI"; }
+            else if (k == "groove") { d.kind = "look"; d.label = "Groove"; }
+            else if (k == "notes") { d.kind = s.hasProperty ("notes") ? "music" : "look"; d.label = s.hasProperty ("notes") ? "Notes written" : "Notes"; }
+            else if (k == "compare") { d.kind = "look"; d.label = "Compare"; }
             else if (k == "placeMidi") { d.kind = "music"; d.label = "MIDI clip"; }
             else if (k == "master") { d.kind = "fader"; d.label = "Master"; }
             else if (k == "timeSig") { d.kind = "tempo"; d.label = "Time signature"; }
@@ -1232,7 +1246,7 @@ Rules:
     private:
         void afterStep()
         {
-            if (next >= pending.size() && ! looked.isEmpty() && round < 2)
+            if (next >= pending.size() && ! looked.isEmpty() && round < 11)        // up to 12 rounds: the careful rebuild measures, writes, compares, fixes
             {
                 ++round; pending.clear(); next = 0;          // it looked: ask again with what it read
                 send();

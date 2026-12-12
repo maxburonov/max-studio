@@ -38,10 +38,13 @@ namespace MaxAI::Listen
     }
 
     // the numbers of one stereo (or mono) buffer
-    inline String measure (const AudioBuffer<float>& a, double fs)
+    // the numbers themselves (compare in Max AI / Rebuild uses them without the text)
+    struct Numbers { bool ok = false; double integrated = -100, stMax = -100, peakDb = -100, rmsDb = -100, corr = 1, side = -100; double band[7] {}; int nc = 0; };
+    inline Numbers numbers (const AudioBuffer<float>& a, double fs)
     {
+        Numbers out;
         const int n = a.getNumSamples(), nc = jmin (2, a.getNumChannels());
-        if (n < (int) (fs * 0.5) || nc == 0) return "too short to measure (under 0.5 s)\n";
+        if (n < (int) (fs * 0.5) || nc == 0) return out;
         // loudness
         std::vector<double> k2 ((size_t) n, 0.0);
         for (int c = 0; c < nc; ++c)
@@ -106,18 +109,49 @@ namespace MaxAI::Listen
             }
             tot += be[b];
         }
+        out.ok = true; out.nc = nc; out.integrated = integrated; out.stMax = stMax; out.peakDb = peakDb; out.rmsDb = rmsDb;
+        for (int b = 0; b < 7; ++b) out.band[b] = be[b] > 0 ? 10.0 * std::log10 (be[b] / (tot + 1e-30)) : -100.0;
+        if (nc > 1) { out.corr = lr / std::sqrt (ll * rr + 1e-30); out.side = 10.0 * std::log10 ((ss + 1e-20) / (mm + 1e-20)); }
+        return out;
+    }
+    inline const char* bandName (int b) { static const char* names[7] = { "sub 20-60", "bass 60-250", "low-mid 250-800", "mid 0.8-2.5k", "presence 2.5-6k", "brilliance 6-12k", "air 12-20k" }; return names[b]; }
+
+    inline String measure (const AudioBuffer<float>& a, double fs)
+    {
+        const auto m = numbers (a, fs);
+        if (! m.ok) return "too short to measure (under 0.5 s)\n";
         String o;
-        o << "loudness " << (integrated > -99 ? String (integrated, 1) + " LUFS integrated" : String ("silent"))
-          << (stMax > -99 ? ", loudest 3 s " + String (stMax, 1) + " LUFS" : String())
-          << ", sample peak " << String (peakDb, 1) << " dBFS, crest " << String (peakDb - rmsDb, 1) << " dB\n";
+        o << "loudness " << (m.integrated > -99 ? String (m.integrated, 1) + " LUFS integrated" : String ("silent"))
+          << (m.stMax > -99 ? ", loudest 3 s " + String (m.stMax, 1) + " LUFS" : String())
+          << ", sample peak " << String (m.peakDb, 1) << " dBFS, crest " << String (m.peakDb - m.rmsDb, 1) << " dB\n";
         o << "spectrum (dB re the whole):";
-        for (int b = 0; b < 7; ++b) if (be[b] > 0) o << " " << names[b] << " " << String (10.0 * std::log10 (be[b] / (tot + 1e-30)), 1) << ";";
+        for (int b = 0; b < 7; ++b) if (m.band[b] > -99) o << " " << bandName (b) << " " << String (m.band[b], 1) << ";";
         o << "\n";
-        if (nc > 1)
-        {
-            const double corr = lr / std::sqrt (ll * rr + 1e-30);
-            o << "stereo: correlation " << String (corr, 2) << ", side " << String (10.0 * std::log10 ((ss + 1e-20) / (mm + 1e-20)), 1) << " dB re mid\n";
-        }
+        if (m.nc > 1)
+            o << "stereo: correlation " << String (m.corr, 2) << ", side " << String (m.side, 1) << " dB re mid\n";
+        return o;
+    }
+
+    // two renders side by side (the live track vs its stem): per band, loudness, crest - and one likeness number
+    inline String compare (const Numbers& a, const Numbers& b, const String& nameA, const String& nameB)
+    {
+        if (! a.ok || ! b.ok) return "one of the two is too short to measure\n";
+        String o; double bandErr = 0; int nb = 0;
+        o << "COMPARED " << nameA << " with " << nameB << ":\n";
+        o << "loudness " << String (a.integrated, 1) << " vs " << String (b.integrated, 1) << " LUFS (" << String (a.integrated - b.integrated, 1) << " dB)"
+          << ", crest " << String (a.peakDb - a.rmsDb, 1) << " vs " << String (b.peakDb - b.rmsDb, 1) << " dB\n";
+        o << "spectrum, " << nameA << " minus " << nameB << " (dB):";
+        for (int i = 0; i < 7; ++i)
+            if (a.band[i] > -99 && b.band[i] > -99)
+            {
+                const double d = a.band[i] - b.band[i];
+                o << " " << bandName (i) << " " << (d >= 0 ? "+" : "") << String (d, 1) << ";";
+                bandErr += d * d; ++nb;
+            }
+        o << "\n";
+        const double rms = nb > 0 ? std::sqrt (bandErr / nb) : 20.0;
+        const double like = jlimit (0.0, 100.0, 100.0 - 8.0 * rms - 2.0 * std::abs (a.integrated - b.integrated) - 1.5 * std::abs ((a.peakDb - a.rmsDb) - (b.peakDb - b.rmsDb)));
+        o << "likeness " << String (like, 0) << " % (100 = the same bands, loudness and crest; under 70 = clearly another sound)\n";
         return o;
     }
 
@@ -146,6 +180,16 @@ namespace MaxAI::Listen
     }
 
     // the rendered file's numbers (any thread); the file is removed
+    inline Numbers numbersOfFile (const File& f)
+    {
+        AudioBuffer<float> buf;
+        AudioFormatManager afm; afm.registerBasicFormats();
+        if (auto r = std::unique_ptr<AudioFormatReader> (afm.createReaderFor (f)))
+        { buf.setSize ((int) r->numChannels, (int) r->lengthInSamples); r->read (&buf, 0, buf.getNumSamples(), 0, true, true); }
+        f.deleteFile();
+        return numbers (buf, 44100.0);
+    }
+
     inline String measureFile (const File& f, const String& what, double renderSec)
     {
         AudioBuffer<float> buf;
