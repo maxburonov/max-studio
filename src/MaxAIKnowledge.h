@@ -218,8 +218,11 @@ SUNO / AI-MADE SONGS (stems as audio, parts as MIDI files)
 
 REBUILD (user: "rebuild", "qayta yig'", "qayta qur", "odam chalgandek qil", "AI'dan odamga", "humanize this Suno song")
 The goal: the song is played again by real instruments and samples, so it no longer sounds (or counts) as fully AI-made.
-The stems are already on the arrangement (one audio track per stem: Vocals, Drums, Bass, Other / Keys / Guitar ...). Run the
-whole chain in rounds, without asking between the rounds, and tell the user what is left at the end:
+The stems are already on the arrangement (one audio track per stem: Vocals, Drums, Bass, Other / Keys / Guitar ...).
+The quick way: {"do":"command","name":"Rebuild Song"} opens the Rebuild Song window (every stem listed with what it is, the
+instrument, the human feel; one button does it all) - use it when the user says "rebuild" and nothing more. By steps, when
+the user wants it his way (a named instrument, only one part ...): run the whole chain in rounds, without asking between
+the rounds, and tell the user what is left at the end:
  1. Check the project: PROJECT's tempo and key must be the song's. If the key is empty, set it from the stems' names or ask once
     ("key" step); the tempo must already be right (the user sets it before dropping the stems).
  2. Drums: "audioToMidi" on the drums stem, mode "drums" -> a new instrument track. Then "addPlugin" (a drum kit / sampler from

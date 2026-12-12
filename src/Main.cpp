@@ -59,6 +59,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "StemSplitUI.h"
 #include "StemBench.h"
 #include "MaxAIListen.h"
+#include "RebuildSong.h"
 #include "GridToAudio.h"
 
 //==============================================================================
@@ -9901,10 +9902,20 @@ public:
     // Audio -> MIDI (melody or drums) onto a new MIDI track under the clip
     // Max AI's "audioToMidi" step: the conversion runs in the background; the panel is told when it ends
     bool a2mForAI = false, a2mStarted = false;
+    // Rebuild Song runs Max AI's steps itself: while this is set, an async step's end goes here instead of the panel
+    std::function<void (bool, const String&, const String&)> aiAsyncHook;
+    bool aiAsyncToHook (bool ok, const String& info, const String& why)
+    {
+        if (! aiAsyncHook) return false;
+        auto h = std::move (aiAsyncHook); aiAsyncHook = nullptr;
+        h (ok, info, why);
+        return true;
+    }
     void a2mAIDone (bool ok, const String& info, const String& why)
     {
         if (! a2mForAI) return;
         a2mForAI = false;
+        if (aiAsyncToHook (ok, info, why)) return;
         if (aiPanel != nullptr) aiPanel->stepFinished (ok, info, ok ? String ("converted") : String(), why);
     }
     struct A2MResult { bool ok = false; int notes = 0, before = 0, lowest = 0, highest = 0; String clip; };
@@ -9961,6 +9972,7 @@ public:
             }
             auto* dmc = AudioToMidi::toTrack (project, *c, notes, drums);
             lastA2M = { dmc != nullptr, (int) notes.size(), (int) notes.size(), 0, 0, c->getName() };
+            if (dmc != nullptr && dmc->getTrack() != nullptr) aiNewTrack = dmc->getTrack();      // "new" for Max AI / Rebuild Song
             setStatus (String ((int) notes.size()) + " drum hits turned into MIDI on a new track - add an instrument with the empty slot");
             return;
         }
@@ -11192,6 +11204,21 @@ public:
         aiPanel->focusInput();
     }
 
+    // Rebuild Song (RebuildSong.h): the stems on the arrangement played again by instruments, with Max AI's steps
+    void showRebuildSong()
+    {
+        Rebuild::Host h;
+        h.run = [this] (const var& st, MaxAI::Done& done) { return aiRun (st, done); };
+        h.onAsync = [this] (std::function<void (bool, const String&, const String&)> then) { aiAsyncHook = std::move (then); };
+        h.newTrack = [this] { return aiNewTrack.get(); };
+        h.beginUndo = [this] (const String& name) { aiNewTrack = nullptr; aiListens = 0; project.getEdit().getUndoManager().beginNewTransaction (name); };
+        h.status = [this] (const String& s) { setStatus (s); };
+        h.refresh = [this] { arrange.repaintClips(); };
+        auto* w = new Rebuild::Window (project, std::move (h));
+        w->dropFiles = [this] (const StringArray& files) { arrange.dropFiles (files, 300, 5000); };
+        showToolWindow ("Rebuild Song", w, this, true, commands.getKeyMappings());
+    }
+
     Array<te::Track*> aiTracks()
     {
         Array<te::Track*> out;
@@ -11565,6 +11592,7 @@ public:
                 {
                     if (self == nullptr) return;
                     self->aiListen.reset();
+                    if (self->aiAsyncToHook (ok, info, why)) return;
                     if (self->aiPanel != nullptr) self->aiPanel->stepFinished (ok, info, ok ? "rendered in " + String (sec, 1) + " s" : String(), why);
                 });
             });
@@ -12928,6 +12956,7 @@ public:
         add ("Restore Plugins Taken Out in Safe Mode", "Track", [this] { setStatus (String (project.restoreSafeModePlugins()) + " plugin(s) restored"); });
         add ("Open in Safe Mode...", "File", [this] { openSafeDialog(); });
         add ("Render Queue...", "File", [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); });
+        add ("Rebuild Song...", "Track", [this] { showRebuildSong(); });
         add ("Add to Render Queue", "File", [this] { project.save(); project.waitForWrites(); if (project.hasFile()) { RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); } });
         add ("Spectrum Analyzer (full screen)", "View", [] { SpectrumWindow::show(); });
         // (302) window layouts, 5 of them (one DAW keeps 10 "screensets"): which panels are open, the zoom and track height
