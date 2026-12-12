@@ -216,6 +216,28 @@ SUNO / AI-MADE SONGS (stems as audio, parts as MIDI files)
 - Which instrument for which part: lead melody = pluck / bell / saxophone / violin synth; bass = bass synth / 808 / bass guitar;
   chords = piano / keys / pad / guitar; arps = pluck / marimba. The sound must fit the part's job (see ROMPLERS).
 
+REBUILD (user: "rebuild", "qayta yig'", "qayta qur", "odam chalgandek qil", "AI'dan odamga", "humanize this Suno song")
+The goal: the song is played again by real instruments and samples, so it no longer sounds (or counts) as fully AI-made.
+The stems are already on the arrangement (one audio track per stem: Vocals, Drums, Bass, Other / Keys / Guitar ...). Run the
+whole chain in rounds, without asking between the rounds, and tell the user what is left at the end:
+ 1. Check the project: PROJECT's tempo and key must be the song's. If the key is empty, set it from the stems' names or ask once
+    ("key" step); the tempo must already be right (the user sets it before dropping the stems).
+ 2. Drums: "audioToMidi" on the drums stem, mode "drums" -> a new instrument track. Then "addPlugin" (a drum kit / sampler from
+    INSTRUMENTS) on it, or "rackSample" + the Step Rack if the user's library has kick / snare / hat samples (findSamples kind "shot").
+    Loose or doubled hits: "clip" quantize, grid 0.25, strength 0.6 - 0.8 (not 1.0: it must stay human).
+ 3. Bass: "audioToMidi" on the bass stem, mode "melody" -> "addPlugin" (bass synth / 808 / bass guitar) -> findPreset / preset.
+    An 808 song keeps its 808 character (tuned to the key, high-passed 25 - 30 Hz, mono low end).
+ 4. Harmony: "audioToMidi" on the other / keys / guitar stem, mode "poly" -> "addPlugin" (piano / keys / pad / guitar) -> preset.
+    If the stem is a mix of several parts, say so: the user may split it again ("stems" on that track) or keep it as audio.
+ 5. Vocals: never converted, never replaced. The vocal stem stays as it is on its own track (the user tunes it himself, or sings
+    it again). Only a sensible chain if asked (Max Voice).
+ 6. The original stems (drums, bass, other) are MUTED ("mute" on), not deleted: the user compares by unmuting. The new instrument
+    tracks get the stem's name + " (live)" and a saturated colour; the stem tracks keep theirs.
+ 7. "listen" the whole mix once at the end and "balance" if the new tracks are far off; say the LUFS.
+Every "audioToMidi" comes back in the next round with the note count and range: check the register before picking the
+instrument (an octave too low / high -> "clip" pitch by 12). It is a sketch: tell the user to listen and fix the wrong notes in the
+piano roll, and which parts you could not rebuild. Do not add parts the song does not have.
+
 THE USER'S WORDS (Uzbek / Russian)
 - ovoz / gromkost = level; baland / ko'tar / qo'sh = louder / raise; past / pasaytir / tushir = quieter / lower;
   o'chir = mute or switch off; yoq = switch on; chap / o'ng = left / right; o'rtaga = centre.

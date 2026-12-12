@@ -2811,3 +2811,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-03 03:25 (0.1.134): clip menu "Render selected clips..."; RenderDialog::showEachSelectedClip (not remembered as default).
 - 2026-12-03 19:50 (0.1.135): FreezeTrail (Main.cpp): a watch thread sees the message thread not answering > 1.5 s -> /usr/bin/sample of the app (all threads, 2 s) into freeze-<time>.txt (app-data folder + T9 "Crash reports"), and a line in freezes.log (how long, last action). Max 12 per session, 20 s apart; sleep of the Mac is not counted; off in self-tests. Syntax check only. T9 not synced: the Mac is not linked to this session now.
 - 2026-12-04 02:05: T9 sync 0.1.135 done.
+- 2026-12-12 07:30 (0.1.136): MaxAIKnowledge.h REBUILD section (Suno stems -> played again by instruments, 7 steps, rounds without questions). Knowledge text only, no code paths changed. Not run.
