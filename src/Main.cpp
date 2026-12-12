@@ -60,6 +60,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "StemBench.h"
 #include "MaxAIListen.h"
 #include "MaxAIRebuild.h"
+#include "SoundCatalogue.h"
 #include "DrumKit.h"
 #include "RebuildSong.h"
 #include "GridToAudio.h"
@@ -11423,6 +11424,131 @@ public:
     //     VST3 - loaded by Max Studio), 3 names in the plug-in's own library folders (Settings > Max AI > Preset libraries,
     //     and reFX's usual places): known by name, picked in the plug-in's window
     struct AiPreset { String name, category; int kind = 0, program = -1; File file; };
+    // kinds 0-2 load from here; 3 (the plug-in's own library files) only in its window
+    bool aiLoadPreset (te::ExternalPlugin& ext, const AiPreset& pick)
+    {
+        if (pick.kind == 0) { ext.setCurrentProgram (pick.program, true); return true; }
+        if (pick.kind == 1) return PluginPresets::load (ext, pick.file);
+        if (pick.kind == 2)
+        {
+            if (pick.file.hasFileExtension ("vstpreset")) return aiLoadVstPreset (ext, pick.file);
+            if (auto* pi = ext.getAudioPluginInstance()) { MemoryBlock mb; if (pick.file.loadFileAsData (mb)) { pi->setStateInformation (mb.getData(), (int) mb.getSize()); ext.flushPluginStateToValueTree(); return true; } }
+        }
+        return false;
+    }
+
+    //==========================================================================
+    // Learn my sounds (SoundCatalogue.h): a plug-in's presets played one by one on a temporary track, each rendered offline and measured
+    struct SoundLearn
+    {
+        String plugin; te::Track::Ptr track; te::Plugin::Ptr pluginPtr; te::ExternalPlugin* ext = nullptr;
+        std::vector<AiPreset> presets; size_t at = 0; int skipped = 0, failed = 0;
+        std::vector<SoundCatalogue::Entry> done;
+        std::shared_ptr<te::EditRenderer::Handle> render; bool cancel = false;
+        double a = 0, z = 0, t0 = 0;
+    };
+    std::unique_ptr<SoundLearn> learn;
+
+    String learnSounds (const String& pluginName)
+    {
+        if (learn != nullptr) return "it is learning " + learn->plugin + " already (Learn my sounds: stop)";
+        auto& e = project.getEdit();
+        if (e.getTransport().isPlaying()) e.getTransport().stop (false, false);
+        auto norm = [] (String x) { String o; for (auto ch : x.toLowerCase()) if (CharacterFunctions::isLetterOrDigit (ch)) o += ch; return o; };
+        const PluginChoice* pick = nullptr; auto all = PluginChoice::all (e.engine);
+        for (auto& c : all) if (c.isInstrument && norm (c.name) == norm (pluginName)) pick = &c;
+        if (pick == nullptr) for (auto& c : all) if (c.isInstrument && norm (c.name).contains (norm (pluginName)) && norm (pluginName).length() >= 3) { pick = &c; break; }
+        if (pick == nullptr) return "no instrument plug-in \"" + pluginName + "\"";
+        auto L = std::make_unique<SoundLearn>();
+        L->plugin = pick->name;
+        e.getUndoManager().beginNewTransaction ("Learn my sounds");
+        te::Track* last = nullptr; for (auto* t : te::getAllTracks (e)) last = t;
+        L->track = e.insertNewAudioTrack (te::TrackInsertPoint (nullptr, last), nullptr);
+        if (L->track == nullptr) return "could not make the temporary track";
+        L->track->setName ("Learn " + pick->name + " (temporary)");
+        L->pluginPtr = TrackHelpers::addPluginToTrack (e, L->track.get(), *pick, -1, false);
+        L->ext = dynamic_cast<te::ExternalPlugin*> (L->pluginPtr.get());
+        if (L->ext == nullptr) { e.deleteTrack (L->track.get()); return "the plug-in would not load"; }
+        // 2 bars from bar 1: C2 for a bar (the low register), C4 for a bar; rendered with 1 s of tail
+        auto& ts = e.tempoSequence;
+        auto* at = dynamic_cast<te::AudioTrack*> (L->track.get());
+        const auto b1 = ts.toTime (te::BeatPosition::fromBeats (0.0)), b3 = ts.toTime (te::BeatPosition::fromBeats (8.0));
+        if (auto mc = at->insertMIDIClip ("learn", { b1, b3 }, nullptr))
+        {
+            mc->getSequence().addNote (36, te::BeatPosition::fromBeats (0.0), te::BeatDuration::fromBeats (3.5), 100, 0, nullptr);
+            mc->getSequence().addNote (60, te::BeatPosition::fromBeats (4.0), te::BeatDuration::fromBeats (3.5), 100, 0, nullptr);
+        }
+        L->a = b1.inSeconds(); L->z = b3.inSeconds() + 1.0;
+        for (auto& pr : aiPresets (*L->ext)) { if (pr.kind == 3) ++L->skipped; else L->presets.push_back (pr); }
+        if (L->presets.empty())
+        {
+            e.deleteTrack (L->track.get());
+            return pick->name + " keeps its presets for itself (" + String (L->skipped) + " library files, pick in its window): nothing to learn from here";
+        }
+        L->t0 = Time::getMillisecondCounterHiRes();
+        learn = std::move (L);
+        setStatus ("Learning " + learn->plugin + ": " + String ((int) learn->presets.size()) + " presets to play...");
+        learnNext();
+        return {};
+    }
+
+    void learnNext()
+    {
+        if (learn == nullptr) return;
+        auto& L = *learn;
+        if (L.cancel || L.at >= L.presets.size()) { learnFinish(); return; }
+        const auto& pr = L.presets[L.at];
+        if (! aiLoadPreset (*L.ext, pr)) { ++L.failed; ++L.at; MessageManager::callAsync ([this] { learnNext(); }); return; }
+        // the plug-in gets a moment to take the preset, then the two bars are rendered on their own
+        Timer::callAfterDelay (120, [self = Component::SafePointer<MainComponent> (this)]
+        {
+            if (self == nullptr || self->learn == nullptr) return;
+            auto& L2 = *self->learn;
+            const auto f = File::getSpecialLocation (File::tempDirectory).getChildFile ("maxlearn_" + String (Time::currentTimeMillis()) + ".wav");
+            Array<te::Track*> which; which.add (L2.track.get());
+            L2.render = te::EditRenderer::render (MaxAI::Listen::params (self->project.getEdit(), which, L2.a, L2.z, f), [self, f] (tl::expected<File, std::string> res)
+            {
+                BrowserIndex::Features ft;
+                if (res.has_value()) { AudioFormatManager fm; fm.registerBasicFormats(); ft = BrowserIndex::featuresOf (f, fm); }
+                f.deleteFile();
+                MessageManager::callAsync ([self, ft]
+                {
+                    if (self == nullptr || self->learn == nullptr) return;
+                    auto& L3 = *self->learn;
+                    L3.render.reset();
+                    const auto& p = L3.presets[L3.at];
+                    SoundCatalogue::Entry en; en.name = p.name; en.category = p.category; en.kind = p.kind; en.program = p.program; en.file = p.file.getFullPathName(); en.f = ft;
+                    if (! ft.ok || ft.rmsDb < -70) ++L3.failed;
+                    L3.done.push_back (en);
+                    ++L3.at;
+                    if (L3.at % 25 == 0)
+                    {
+                        SoundCatalogue::save (L3.plugin, L3.done);
+                        const double sec = (Time::getMillisecondCounterHiRes() - L3.t0) / 1000.0, left = sec / L3.at * (L3.presets.size() - L3.at);
+                        self->setStatus ("Learning " + L3.plugin + ": " + String ((int) L3.at) + " / " + String ((int) L3.presets.size()) + " presets, about " + String (roundToInt (left / 60.0)) + " min left");
+                    }
+                    self->learnNext();
+                });
+            });
+        });
+    }
+
+    void learnFinish()
+    {
+        if (learn == nullptr) return;
+        auto& L = *learn;
+        SoundCatalogue::save (L.plugin, L.done);
+        const double sec = (Time::getMillisecondCounterHiRes() - L.t0) / 1000.0;
+        int heard = 0; for (auto& en : L.done) if (en.f.ok && en.f.rmsDb >= -70) ++heard;
+        const String s = "Learned " + L.plugin + ": " + String (heard) + " presets heard" + (L.cancel ? " (stopped)" : String()) + ", " + String (L.failed) + " silent or failed"
+                       + (L.skipped > 0 ? ", " + String (L.skipped) + " library files only in its window" : String()) + ", " + String (roundToInt (sec / 60.0)) + " min";
+        if (L.track != nullptr) project.getEdit().deleteTrack (L.track.get());
+        learn.reset();
+        setStatus (s);
+        if (aiPanel != nullptr && aiLearnThen) { auto h = std::move (aiLearnThen); aiLearnThen = nullptr; h (s); }
+    }
+    std::function<void (const String&)> aiLearnThen;
+
     std::vector<AiPreset> aiPresets (te::ExternalPlugin& ext)
     {
         std::vector<AiPreset> out;
@@ -12032,6 +12158,21 @@ public:
             done.label = "Key"; done.from = e.state.getProperty ("maxKey").toString(); done.to = k;
             e.state.setProperty ("maxKey", k, &e.getUndoManager()); top.repaint(); return {};
         }
+        if (d == "learnSounds")
+        {
+            // every loadable preset of an instrument played once and measured (SoundCatalogue.h): takes a while, comes back when done
+            const auto why = learnSounds (st.getProperty ("plugin", var()).toString());
+            if (why.isNotEmpty()) return why;
+            Component::SafePointer<MainComponent> self (this);
+            aiLearnThen = [self] (const String& summary)
+            {
+                if (self == nullptr) return;
+                if (self->aiAsyncToHook (true, summary, {})) return;
+                if (self->aiPanel != nullptr) self->aiPanel->stepFinished (true, summary, "learned", {});
+            };
+            done.async = true; done.label = "Learn my sounds"; done.to = learn != nullptr ? learn->plugin : String();
+            return {};
+        }
         if (d == "groove")
         {
             // the hits of a drum stem as numbers (MaxAIRebuild.h): the brain writes the part again with the same feel
@@ -12421,20 +12562,25 @@ public:
                 const auto qn = norm (q);
                 if (d == "findPreset")
                 {
-                    // every word in the name or the category
-                    const auto words = StringArray::fromTokens (q.toLowerCase(), " ,/", "");
-                    String info = "PRESETS of " + p->getName() + " matching \"" + q + "\":\n";
+                    // with a catalogue (Learn my sounds): the sound words rank ("warm sub bass"), the other words must be in the name / category;
+                    // without one: every word in the name or the category
+                    auto cat = SoundCatalogue::load (p->getName());
+                    std::map<String, const SoundCatalogue::Entry*> byName;
+                    for (auto& en : cat) byName[(en.category + "|" + en.name).toLowerCase()] = &en;
+                    std::vector<SoundCatalogue::Entry> list;
+                    for (auto& x : ps) { SoundCatalogue::Entry en; en.name = x.name; en.category = x.category; en.kind = x.kind; auto it = byName.find ((x.category + "|" + x.name).toLowerCase()); if (it != byName.end()) en.f = it->second->f; list.push_back (en); }
+                    const auto hits = SoundCatalogue::find (list, q, 60);
+                    String info = "PRESETS of " + p->getName() + " matching \"" + q + "\"" + (cat.empty() ? " (by name only - no catalogue yet: \"learnSounds\" plays them all once)" : " (ranked by sound, words from the measured portrait)") + ":\n";
                     int n = 0;
-                    for (auto& x : ps)
+                    for (auto& h : hits)
                     {
-                        const auto hay = (x.category + " " + x.name).toLowerCase();
-                        bool all = true; for (auto& w : words) if (w.isNotEmpty() && ! hay.contains (w)) { all = false; break; }
-                        if (! all) continue;
-                        if (++n > 60) { info << "... more - add a word\n"; break; }
-                        info << "  " << (x.category.isNotEmpty() ? x.category + " / " : String()) << x.name << (x.kind == 3 ? " (pick in window)" : "") << "\n";
+                        ++n;
+                        info << "  " << (h.e->category.isNotEmpty() ? h.e->category + " / " : String()) << h.e->name << (h.e->kind == 3 ? " (pick in window)" : "");
+                        if (h.e->f.ok) info << "  [" << SoundCatalogue::words (h.e->f) << "]";
+                        info << "\n";
                     }
                     if (n == 0) info << "  (none)\n";
-                    done.label = "Find preset"; done.kind = "look"; done.info = info; done.to = String (jmin (n, 60)) + " found"; return {};
+                    done.label = "Find preset"; done.kind = "look"; done.info = info; done.to = String (n) + " found"; return {};
                 }
                 const AiPreset* pick = nullptr;
                 const auto qName = norm (q.fromLastOccurrenceOf ("/", false, false).trim());
@@ -12443,14 +12589,7 @@ public:
                 if (pick == nullptr) return "no preset \"" + q + "\" (findPreset lists them)";
                 done.from = ext->getCurrentProgramName();
                 done.label = p->getName() + " preset";
-                bool ok = false;
-                if (pick->kind == 0) { ext->setCurrentProgram (pick->program, true); ok = true; }
-                else if (pick->kind == 1) ok = PluginPresets::load (*ext, pick->file);
-                else if (pick->kind == 2)
-                {
-                    if (pick->file.hasFileExtension ("vstpreset")) ok = aiLoadVstPreset (*ext, pick->file);
-                    else if (auto* pi = ext->getAudioPluginInstance()) { MemoryBlock mb; if (pick->file.loadFileAsData (mb)) { pi->setStateInformation (mb.getData(), (int) mb.getSize()); ext->flushPluginStateToValueTree(); ok = true; } }
-                }
+                const bool ok = aiLoadPreset (*ext, *pick);
                 if (pick->kind == 3 || ! ok)
                 {
                     // only the plug-in can open its own library's presets: its window opens on that one to pick
@@ -13042,6 +13181,15 @@ public:
         add ("Open in Safe Mode...", "File", [this] { openSafeDialog(); });
         add ("Render Queue...", "File", [this] { showToolWindow ("Render Queue", new RenderQueue (project), this, true, commands.getKeyMappings()); });
         add ("Rebuild Song...", "Track", [this] { showRebuildSong(); });
+        add ("Learn my sounds...", "Track", [this]
+        {
+            // which instrument: its presets are played once and kept in the sound catalogue (SoundCatalogue.h)
+            PopupMenu m; StringArray names;
+            for (auto& c : PluginChoice::all (project.engine)) if (c.isInstrument && c.xmlType == te::ExternalPlugin::xmlTypeName) { names.add (c.name); m.addItem (names.size(), c.name); }
+            if (names.isEmpty()) { setStatus ("no instrument plug-ins to learn"); return; }
+            m.showMenuAsync (PopupMenu::Options(), [this, names] (int r) { if (r > 0) { const auto why = learnSounds (names[r - 1]); if (why.isNotEmpty()) setStatus (why); } });
+        });
+        add ("Learn my sounds: stop", "Track", [this] { if (learn != nullptr) { learn->cancel = true; if (learn->render != nullptr) learn->render.reset(); } });
         add ("Add to Render Queue", "File", [this] { project.save(); project.waitForWrites(); if (project.hasFile()) { RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); } });
         add ("Spectrum Analyzer (full screen)", "View", [] { SpectrumWindow::show(); });
         // (302) window layouts, 5 of them (one DAW keeps 10 "screensets"): which panels are open, the zoom and track height

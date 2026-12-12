@@ -256,6 +256,8 @@ own loop, with numbers, and a report at the end. Never guess what a stem sounds 
       chorus denser if its groove was). Kick 36, snare 38, clap 39, closed hat 42, open hat 46. A Drum Kit for the sounds: the Rebuild
       Song window's "Drum Kit - my library" picks them by ear; by steps, "findSamples" kind "shot" ("deep house kick") + a kit the user swaps.
    4. "compare" the new track with the drum stem, the same 8 bars: under 70 % -> other samples / gains, compare again (3-5 rounds).
+ Sounds: a plug-in without a sound catalogue (findPreset says "no catalogue yet") -> "learnSounds" for it once (the user's instruments:
+   Nexus, Kontakt ...); then ask for presets by sound ("warm sub bass", "bright pluck", "soft pad") and read the words next to each name.
  Bass / keys / lead: "audioToMidi" for the notes (melody for bass and leads, poly for keys), then "notes" to READ what came out, fix
    octave (register), wrong notes (not in the key / chord) and lengths with "clip" ops or by writing the part again with "notes"; the
    instrument (Nexus with preset words, or the built-in 808 when the stem is an 808) and "compare" with the stem, 3-5 rounds.

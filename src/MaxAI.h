@@ -224,6 +224,10 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
  {"do":"audioToMidi","track":T,"bar":1,"mode":"melody"|"poly"|"drums"}   the audio clip (under that bar, else the first) -> notes on a NEW instrument track
      (melody: a voice / bass / lead line; poly: chords, piano, guitar; drums: kick / snare / hat). It takes a moment and comes back like inspect with the
      note count and range, then add an instrument to that track ("addPlugin" with the new track's name) and a preset. Split a full song into stems first.
+ {"do":"learnSounds","plugin":"Nexus"}   play every preset the plug-in lets Max Studio load (2 bars, C2 then C4), measure each, keep a sound
+     catalogue - once per plug-in, it takes a while (minutes to an hour), comes back when done. After it, "findPreset" ranks by SOUND words
+     too: bright / dark / warm / sub / deep / pluck / short / pad / long / noisy / clean / punchy, next to name words ("warm sub bass").
+     A plug-in that keeps its presets for itself (library files, "pick in window") cannot be learned: say so, pick by name.
  {"do":"groove","track":T,"fromBar":1,"toBar":32}   the hits of a drum stem (audio clip on T) as numbers: per class (kick / snare / hat) count,
      histogram per 16th of the bar, timing vs the grid (mean / sd ms), strength; the first 8 bars as x... patterns - comes back like inspect.
      For the careful rebuild: read it, then write the part yourself with "notes" (same positions, same offsets, same accents).
@@ -1150,6 +1154,7 @@ Rules:
             else if (k == "balance") { d.kind = "fader"; d.label = "Mix balance"; }
             else if (k == "audioToMidi") { d.kind = "music"; d.label = "Audio to MIDI"; }
             else if (k == "groove") { d.kind = "look"; d.label = "Groove"; }
+            else if (k == "learnSounds") { d.kind = "look"; d.label = "Learn my sounds: " + s.getProperty ("plugin", var()).toString(); }
             else if (k == "notes") { d.kind = s.hasProperty ("notes") ? "music" : "look"; d.label = s.hasProperty ("notes") ? "Notes written" : "Notes"; }
             else if (k == "compare") { d.kind = "look"; d.label = "Compare"; }
             else if (k == "placeMidi") { d.kind = "music"; d.label = "MIDI clip"; }
