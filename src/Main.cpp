@@ -59,6 +59,7 @@ bool maxPerfFlag (const char* key, bool def) { return Settings::get().getBoolVal
 #include "StemSplitUI.h"
 #include "StemBench.h"
 #include "MaxAIListen.h"
+#include "DrumKit.h"
 #include "RebuildSong.h"
 #include "GridToAudio.h"
 
@@ -242,6 +243,7 @@ public:
     {
         StartupLog::stage ("  window parts made (control bar, arrange, mixer, browser, piano roll)");
         NeuralModels::neuralEngineWanted() = Prefs::flag ("perf.neuralEngine");
+        customEditorHook() = [] (te::Plugin& pl) { return DrumKit::makeEditor (pl); };     // the Drum Kit window on a sampler that holds a kit
        #if MAXSTUDIO_GPU
         if (Prefs::flag ("perf.gpu"))   // the whole window drawn by the GPU (OpenGL)
         {

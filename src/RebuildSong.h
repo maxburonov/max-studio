@@ -9,7 +9,7 @@
 //                | Chords -> Pad (user 2026-12-12 08:13: the mixed "Other" stem came out as mush through note-by-note conversion:
 //                  the chords are read from the audio instead (ChordAI, with the bass stem in the mix), written as held chords
 //                  on a new track with a pad sound - clean)
-//   Instrument : drums: a Drum Kit from the user's library (kick / snare / hat found by name) or the built-in Max Drums;
+//   Instrument : drums: a Drum Kit from the user's library chosen by ear (DrumKit.h: the stem's hits vs the library's one-shots) or the built-in Max Drums;
 //                melodic: Max Sampler with the built-in 808, or any instrument plug-in there is (Nexus, Kontakt ...) + preset words
 //   Human      : quantize strength 0 - 100 % on the new notes (100 = on the grid, less = as played)
 //   Original   : Mute (the stem stays for A/B) | Keep | Delete
@@ -41,26 +41,6 @@ namespace Rebuild
         return NeuralModels::haveNotes() ? 3 : 0;   // keys, synth, pad, guitar, strings, brass ... (user 2026-12-12 08:05)
     }
 
-    // a Drum Kit on the track: the three sounds on the keys Audio to MIDI writes (kick 36, snare 38, hat 42)
-    inline bool addKit (te::Edit& e, te::Track& t, const File& kick, const File& snare, const File& hat)
-    {
-        auto* at = dynamic_cast<te::AudioTrack*> (&t);
-        if (at == nullptr) return false;
-        auto s = dynamic_cast<te::SamplerPlugin*> (e.getPluginCache().createNewPlugin (te::SamplerPlugin::xmlTypeName, {}).get());
-        if (s == nullptr) return false;
-        at->pluginList.insertPlugin (*s, 0, nullptr);
-        const std::pair<int, File> keys[] = { { 36, kick }, { 38, snare }, { 42, hat } };
-        for (auto& [key, f] : keys)
-        {
-            if (! f.existsAsFile()) continue;
-            s->addSound (f.getFullPathName(), f.getFileNameWithoutExtension(), 0.0, 0.0, 0.0f);
-            const int i = s->getNumSounds() - 1;
-            s->setSoundParams (i, key, key, key);
-            s->setSoundOpenEnded (i, true);
-        }
-        return s->getNumSounds() > 0;
-    }
-
     // the built-in 808 as the instrument (what the Beat starter template uses)
     inline bool add808 (te::Edit& e, te::Track& t)
     {
@@ -72,37 +52,6 @@ namespace Rebuild
         s->addSound (Factory::writeSample ("Bass808_wav", "808.wav").getFullPathName(), "808", 0.0, 0.0, 1.0f);
         s->setSoundParams (0, 29, 0, 127);
         return true;
-    }
-
-    // the best library sample for a drum, by name (kick / snare / hat); none -> the built-in one
-    // "style": words of the song's style (user 2026-12-12 08:11: "deep house", "pop 90s"): a sample whose name or folder has them wins;
-    // none with the style -> the best plain one
-    inline File librarySample (const String& drum, const String& style = {})
-    {
-        if (BrowserIndex::Index::get().ready())
-        {
-            const auto plain = drum == "hat" ? String ("hat closed") : drum;
-            for (const auto& q : { style.trim().isNotEmpty() ? style.trim() + " " + plain : String(), plain })
-            {
-                if (q.isEmpty()) continue;
-                const auto words = BrowserIndex::queryWords (q);
-                const auto styleWords = BrowserIndex::queryWords (style);
-                int best = 0; File pick;
-                for (auto& en : BrowserIndex::Index::get().snapshot())
-                {
-                    if (en.midi) continue;
-                    int sc = BrowserIndex::score (en, words);
-                    if (sc <= 0) continue;
-                    if (q != plain) { bool styled = false; for (auto& w : styleWords) styled = styled || en.hay.contains (w.toLowerCase()); if (! styled) continue; }
-                    if (en.hay.contains ("loop")) sc -= 20;
-                    if (drum == "hat" && en.hay.contains ("open")) sc -= 10;
-                    if (sc > best) { best = sc; pick = en.file; }
-                }
-                if (pick.existsAsFile()) return pick;
-            }
-        }
-        return drum == "kick" ? Factory::writeSample ("Kick_wav", "Kick.wav") : drum == "snare" ? Factory::writeSample ("Snare_wav", "Snare.wav")
-                                                                               : Factory::writeSample ("HatClosed_wav", "HatClosed.wav");
     }
 
     //==========================================================================
@@ -267,10 +216,11 @@ namespace Rebuild
             if (m == 1) { r.inst.addItem ("Drum Kit - my library (kick / snare / hat)", id++); r.inst.addItem ("Drum Kit - built-in Max Drums", id++); }
             else r.inst.addItem ("Max Sampler - built-in 808", id++);
             for (auto& n : instruments) r.inst.addItem (n, id++);
+            // the built-in 808 only when the stem sounds like one (AI.h: "bass808"); a played bass and everything else -> a plug-in, Nexus first
             int pick = 0;
-            if (m == 2 && ! (r.kind == "bass" || r.kind == "bass808")) pick = instruments.isEmpty() ? 0 : 1;
-            if (m >= 3) pick = instruments.isEmpty() ? 0 : 1;
-            for (int i = 0; i < instruments.size() && m != 1; ++i) if (instruments[i].containsIgnoreCase ("nexus")) { if (m >= 3 || ! (r.kind == "bass" || r.kind == "bass808")) pick = i + 1; break; }
+            const bool sub = r.kind == "bass808";
+            if (m >= 2 && ! sub) pick = instruments.isEmpty() ? 0 : 1;
+            for (int i = 0; i < instruments.size() && m != 1 && ! sub; ++i) if (instruments[i].containsIgnoreCase ("nexus")) { pick = i + 1; break; }
             r.inst.setSelectedItemIndex (pick, dontSendNotification);
         }
 
@@ -372,25 +322,58 @@ namespace Rebuild
             jobs.push_back ({ "Colour", stepFor ("colour", "new", { { "colour", "#" + col.substring (2) } }), nullptr, false, group });
             if (inst.startsWith ("Drum Kit"))
             {
+                // by ear (DrumKit.h): the hits cut out of the stem -> the nearest library one-shots; the built-in kit when the
+                // library has none (or the user chose it) - the window on the new track swaps them
                 const bool lib = inst.contains ("library");
-                jobs.push_back ({ "Drum Kit on " + newName, {}, [this, lib]
+                Job j; j.label = "Drum Kit on " + newName + (lib ? " (listening to the library)" : String()); j.group = group;
+                auto* row = &r;
+                j.ownAsync = [this, lib, row] (std::function<void (const String&)> finish)
                 {
-                    auto* t = host.newTrack(); if (t == nullptr) return String ("no new track");
+                    auto* t = host.newTrack(); if (t == nullptr) { finish ("no new track"); return; }
                     const auto style = styleEdit.getText().trim();
-                    auto kick = lib ? librarySample ("kick", style) : Factory::writeSample ("Kick_wav", "Kick.wav");
-                    auto snare = lib ? librarySample ("snare", style) : Factory::writeSample ("Snare_wav", "Snare.wav");
-                    auto hat = lib ? librarySample ("hat", style) : Factory::writeSample ("HatClosed_wav", "HatClosed.wav");
-                    if (! addKit (project.getEdit(), *t, kick, snare, hat)) return String ("the kit could not be made");
-                    notes.add ("kit: " + kick.getFileNameWithoutExtension() + " / " + snare.getFileNameWithoutExtension() + " / " + hat.getFileNameWithoutExtension());
-                    return String();
-                }, false, group });
+                    auto sounds = std::make_shared<std::vector<DrumKit::Sound>>();
+                    for (int key : { 36, 38, 42 }) { DrumKit::Sound so; so.key = key; so.drum = DrumKit::drumOf (key); sounds->push_back (so); }
+                    if (! lib)
+                    {
+                        if (! DrumKit::build (project.getEdit(), *t, *sounds, style)) { finish ("the kit could not be made"); return; }
+                        notes.add ("kit: built-in Max Drums"); finish ({}); return;
+                    }
+                    // the stem's hits for the portraits (what Audio to MIDI found, found again here: cheap)
+                    te::WaveAudioClip* wc = nullptr;
+                    for (auto* c : row->track->getClips()) if (wc == nullptr) wc = dynamic_cast<te::WaveAudioClip*> (c);
+                    auto audio = std::make_shared<std::vector<float>>(); double rate = 0;
+                    if (wc == nullptr || ! AudioToMidi::readUsed (*wc, *audio, rate)) { finish ("could not read " + row->label); return; }
+                    te::Track::Ptr keep (t);
+                    Thread::launch ([sounds, audio, rate, style, keep, sp = Component::SafePointer<Window> (this)]
+                    {
+                        const auto hits = AudioToMidi::drumsByBands (*audio, rate);
+                        AudioFormatManager fm; fm.registerBasicFormats();
+                        for (auto& so : *sounds)
+                        {
+                            so.portrait = DrumKit::portrait (*audio, rate, hits, so.key);
+                            so.cands = DrumKit::candidates (so.drum, style, so.portrait, fm, 10, [sp] { return true; });
+                        }
+                        MessageManager::callAsync ([sounds, style, keep, sp]
+                        {
+                            if (sp == nullptr) return;
+                            auto& e = sp->project.getEdit();
+                            if (! DrumKit::build (e, *keep, *sounds, style)) { sp->pendingFinish ("the kit could not be made"); return; }
+                            String what;
+                            for (auto& so : *sounds) what << (what.isEmpty() ? "" : " / ") << (so.cands.empty() ? String ("built-in") : so.cands[0].file.getFileNameWithoutExtension() + " " + String (DrumKit::matchPercent (so.cands[0].dist)) + " %");
+                            sp->notes.add ("kit: " + what);
+                            sp->pendingFinish ({});
+                        });
+                    });
+                    pending = std::move (finish);
+                };
+                jobs.push_back (std::move (j));
             }
             else if (inst.startsWith ("Max Sampler"))
                 jobs.push_back ({ "808 on " + newName, {}, [this] { auto* t = host.newTrack(); return t != nullptr && add808 (project.getEdit(), *t) ? String() : String ("the 808 could not be made"); }, false, group });
             else
             {
                 jobs.push_back ({ inst + " on " + newName, stepFor ("addPlugin", "new", { { "plugin", inst } }), nullptr, false, group });
-                const auto pw = preset.trim().isNotEmpty() ? preset.trim() : m == 4 ? String ("pad") : String();
+                const auto pw = preset.trim().isNotEmpty() ? preset.trim() : m == 4 ? String ("pad") : m == 2 && (r.kind == "bass" || r.kind == "bass808" || r.label.containsIgnoreCase ("bass")) ? String ("bass") : String();
                 if (pw.isNotEmpty()) jobs.push_back ({ "Preset " + pw, stepFor ("preset", "new", { { "plugin", inst }, { "name", pw } }), nullptr, false, group });
             }
             if (human < 100 && m != 4) jobs.push_back ({ "Human " + String (human) + " %", stepFor ("clip", "new", { { "op", "quantize" }, { "grid", 0.25 }, { "strength", human / 100.0 } }), nullptr, false, group });
@@ -442,6 +425,9 @@ namespace Rebuild
             for (auto& l : StringArray::fromLines (info)) if (l.contains ("LUFS")) return l.trim();
             return "listened";
         }
+
+        std::function<void (const String&)> pending;      // the finish of an ownAsync job that ends on a thread
+        void pendingFinish (const String& why) { if (pending) { auto f = std::move (pending); pending = nullptr; f (why); } }
 
         void failed (const Job& j, const String& why)
         {

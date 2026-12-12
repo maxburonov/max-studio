@@ -5,6 +5,13 @@
 
 //==============================================================================
 // Generic editor for Tracktion built-in plugins (they have no GUI of their own)
+// an editor of ours for a plug-in that has none of its own (the Drum Kit on Tracktion's sampler): set at start-up (Main.cpp)
+inline std::function<std::unique_ptr<te::Plugin::EditorComponent> (te::Plugin&)>& customEditorHook()
+{
+    static std::function<std::unique_ptr<te::Plugin::EditorComponent> (te::Plugin&)> f;
+    return f;
+}
+
 struct InternalPluginEditor : public te::Plugin::EditorComponent
 {
     InternalPluginEditor (te::Plugin& p) : plugin (p)
@@ -1115,6 +1122,7 @@ public:
     {
         setEditor (nullptr);
         auto ed = plugin.createEditor();
+        if (ed == nullptr && customEditorHook()) ed = customEditorHook() (plugin);
         if (ed == nullptr && dynamic_cast<te::ExternalPlugin*> (&plugin) == nullptr)
             ed = std::make_unique<InternalPluginEditor> (plugin);
         setEditor (std::move (ed));
