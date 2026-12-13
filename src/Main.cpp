@@ -11449,7 +11449,8 @@ public:
     };
     std::unique_ptr<SoundLearn> learn;
 
-    String learnSounds (const String& pluginName)
+    // categories: only presets whose category has one of these words ("Bass", "Pad"); empty = all. Presets already in the catalogue are kept, not played again.
+    String learnSounds (const String& pluginName, const StringArray& categories = {})
     {
         if (learn != nullptr) return "it is learning " + learn->plugin + " already (Learn my sounds: stop)";
         auto& e = project.getEdit();
@@ -11469,20 +11470,31 @@ public:
         L->pluginPtr = TrackHelpers::addPluginToTrack (e, L->track.get(), *pick, -1, false);
         L->ext = dynamic_cast<te::ExternalPlugin*> (L->pluginPtr.get());
         if (L->ext == nullptr) { e.deleteTrack (L->track.get()); return "the plug-in would not load"; }
-        // 2 bars from bar 1: C2 for a bar (the low register), C4 for a bar; rendered with 1 s of tail
+        // one bar from bar 1: C2 for two beats (the low register), C4 for two beats; rendered with 0.6 s of tail (user 2026-12-14: keep it quick)
         auto& ts = e.tempoSequence;
         auto* at = dynamic_cast<te::AudioTrack*> (L->track.get());
-        const auto b1 = ts.toTime (te::BeatPosition::fromBeats (0.0)), b3 = ts.toTime (te::BeatPosition::fromBeats (8.0));
-        if (auto mc = at->insertMIDIClip ("learn", { b1, b3 }, nullptr))
+        const auto b1 = ts.toTime (te::BeatPosition::fromBeats (0.0)), b2 = ts.toTime (te::BeatPosition::fromBeats (4.0));
+        if (auto mc = at->insertMIDIClip ("learn", { b1, b2 }, nullptr))
         {
-            mc->getSequence().addNote (36, te::BeatPosition::fromBeats (0.0), te::BeatDuration::fromBeats (3.5), 100, 0, nullptr);
-            mc->getSequence().addNote (60, te::BeatPosition::fromBeats (4.0), te::BeatDuration::fromBeats (3.5), 100, 0, nullptr);
+            mc->getSequence().addNote (36, te::BeatPosition::fromBeats (0.0), te::BeatDuration::fromBeats (1.8), 100, 0, nullptr);
+            mc->getSequence().addNote (60, te::BeatPosition::fromBeats (2.0), te::BeatDuration::fromBeats (1.8), 100, 0, nullptr);
         }
-        L->a = b1.inSeconds(); L->z = b3.inSeconds() + 1.0;
-        for (auto& pr : aiPresets (*L->ext)) { if (pr.kind == 3) ++L->skipped; else L->presets.push_back (pr); }
+        L->a = b1.inSeconds(); L->z = b2.inSeconds() + 0.6;
+        // what is in the catalogue already stays and is not played again (stop and go on another day)
+        L->done = SoundCatalogue::load (pick->name);
+        std::set<String> have; for (auto& en : L->done) if (en.f.ok) have.insert ((en.category + "|" + en.name).toLowerCase());
+        int already = 0, otherCategory = 0;
+        for (auto& pr : aiPresets (*L->ext))
+        {
+            if (pr.kind == 3) { ++L->skipped; continue; }
+            if (! categories.isEmpty()) { bool in = false; for (auto& c : categories) if (pr.category.containsIgnoreCase (c)) in = true; if (! in) { ++otherCategory; continue; } }
+            if (have.count ((pr.category + "|" + pr.name).toLowerCase())) { ++already; continue; }
+            L->presets.push_back (pr);
+        }
         if (L->presets.empty())
         {
             e.deleteTrack (L->track.get());
+            if (already > 0) return pick->name + ": all " + String (already) + " presets" + (categories.isEmpty() ? "" : " of those categories") + " are in the catalogue already";
             return pick->name + " keeps its presets for itself (" + String (L->skipped) + " library files, pick in its window): nothing to learn from here";
         }
         L->t0 = Time::getMillisecondCounterHiRes();
@@ -11519,7 +11531,9 @@ public:
                     const auto& p = L3.presets[L3.at];
                     SoundCatalogue::Entry en; en.name = p.name; en.category = p.category; en.kind = p.kind; en.program = p.program; en.file = p.file.getFullPathName(); en.f = ft;
                     if (! ft.ok || ft.rmsDb < -70) ++L3.failed;
-                    L3.done.push_back (en);
+                    bool replaced = false;
+                    for (auto& old : L3.done) if (old.name == en.name && old.category == en.category) { old = en; replaced = true; break; }
+                    if (! replaced) L3.done.push_back (en);
                     ++L3.at;
                     if (L3.at % 25 == 0)
                     {
@@ -12161,7 +12175,8 @@ public:
         if (d == "learnSounds")
         {
             // every loadable preset of an instrument played once and measured (SoundCatalogue.h): takes a while, comes back when done
-            const auto why = learnSounds (st.getProperty ("plugin", var()).toString());
+            StringArray cats; if (auto* arr = st.getProperty ("categories", var()).getArray()) for (auto& c : *arr) cats.add (c.toString());
+            const auto why = learnSounds (st.getProperty ("plugin", var()).toString(), cats);
             if (why.isNotEmpty()) return why;
             Component::SafePointer<MainComponent> self (this);
             aiLearnThen = [self] (const String& summary)
@@ -13184,10 +13199,26 @@ public:
         add ("Learn my sounds...", "Track", [this]
         {
             // which instrument: its presets are played once and kept in the sound catalogue (SoundCatalogue.h)
-            PopupMenu m; StringArray names;
-            for (auto& c : PluginChoice::all (project.engine)) if (c.isInstrument && c.xmlType == te::ExternalPlugin::xmlTypeName) { names.add (c.name); m.addItem (names.size(), c.name); }
+            // a submenu per plug-in: all presets, or one category (Bass, Pads ...) at a time - the catalogue grows, nothing is played twice
+            PopupMenu m; StringArray names; std::vector<std::pair<String, String>> items;   // (plugin, category or "")
+            for (auto& c : PluginChoice::all (project.engine)) if (c.isInstrument && c.xmlType == te::ExternalPlugin::xmlTypeName) names.add (c.name);
             if (names.isEmpty()) { setStatus ("no instrument plug-ins to learn"); return; }
-            m.showMenuAsync (PopupMenu::Options(), [this, names] (int r) { if (r > 0) { const auto why = learnSounds (names[r - 1]); if (why.isNotEmpty()) setStatus (why); } });
+            const auto cats = SoundCatalogue::categoryGuesses();
+            for (auto& n : names)
+            {
+                PopupMenu sub;
+                items.push_back ({ n, "" }); sub.addItem ((int) items.size(), "All presets");
+                sub.addSeparator();
+                for (auto& c : cats) { items.push_back ({ n, c }); sub.addItem ((int) items.size(), c + " only"); }
+                m.addSubMenu (n, sub);
+            }
+            m.showMenuAsync (PopupMenu::Options(), [this, items] (int r)
+            {
+                if (r <= 0) return;
+                const auto& it = items[(size_t) r - 1];
+                const auto why = learnSounds (it.first, it.second.isEmpty() ? StringArray() : StringArray (it.second));
+                if (why.isNotEmpty()) setStatus (why);
+            });
         });
         add ("Learn my sounds: stop", "Track", [this] { if (learn != nullptr) { learn->cancel = true; if (learn->render != nullptr) learn->render.reset(); } });
         add ("Add to Render Queue", "File", [this] { project.save(); project.waitForWrites(); if (project.hasFile()) { RenderQueue::add (project.getFile(), false); setStatus ("Added to render queue"); } });

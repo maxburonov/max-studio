@@ -17,6 +17,9 @@ namespace SoundCatalogue
 
     struct Entry { String name, category; int kind = 0, program = -1; String file; Features f; };
 
+    // the usual preset categories of instruments (a category word matched inside the preset's category name)
+    inline StringArray categoryGuesses() { return { "Bass", "Pad", "Key", "Piano", "Lead", "Pluck", "Synth", "Guitar", "String", "Brass", "Organ", "Bell", "Arp", "Drum", "FX", "Vocal" }; }
+
     inline File dir() { auto d = Settings::appDataDir().getChildFile ("sounds"); d.createDirectory(); return d; }
     inline File fileFor (const String& plugin) { return dir().getChildFile (File::createLegalFileName (plugin) + ".json"); }
 
