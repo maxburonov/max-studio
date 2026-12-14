@@ -2826,3 +2826,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-14 05:55: T9 sync 0.1.143 done (6 files; base md5 = 0.1.142 sync; read back equal).
 - 2026-12-14 06:05 (0.1.144): DrumKit.h levelGain() (target RMS per key from the FeatureCache, -18..+12 dB) used in build() and in the window's use(); MaxAI.h Host::listensLeft + the round line "round n of 12: m rounds left, k listens left"; Main.cpp sets listensLeft; knowledge: Nexus / Kontakt library presets by name only, 20 dB band gap rule. Clang syntax check clean; NOT run.
 - 2026-12-14 06:10: T9 sync 0.1.144 done (7 files; base = 0.1.143 sync; read back equal).
+- 2026-12-14 06:20 (0.1.145): Warp.h autoFit: one-shots follow the project key only with a pitched-sound name, never with a drum name. Clang syntax check clean; NOT run.

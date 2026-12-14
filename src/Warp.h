@@ -482,6 +482,18 @@ namespace Warp
         const bool looksLikeLoop = info.oneShot || info.bpmFromName || loopLike;
         const bool voice = c.getTrack() != nullptr && StretchModes::isVoiceTrack (c.getTrack());
         bool tonal = info.root >= 0 && info.keyConfidence > 0.6f && looksLikeLoop && ! voice;
+        // (user 2026-12-14 05:52: a kick dropped in came back "+4 st" - a drum hit has one pitch, so the key profile "fits" it)
+        // a one-shot follows the key only when its name says it is a pitched sound; drum names never
+        if (tonal && info.oneShot)
+        {
+            const auto n = c.getOriginalFile().getFileNameWithoutExtension().toLowerCase();
+            static const char* drums[] = { "kick", "bd", "snare", "sd", "snr", "hat", "hh", "clap", "perc", "crash", "ride", "tom", "rim", "drum", "cymbal", "shaker", "tamb", "cowbell", "conga", "bongo", "fill" };
+            static const char* pitched[] = { "bass", "808", "key", "piano", "pad", "synth", "pluck", "lead", "chord", "stab", "vocal", "vox", "guitar", "string", "brass", "bell", "organ", "note", "tone" };
+            bool drum = false, pitch = false;
+            for (auto* w : drums) if (n.contains (w)) drum = true;
+            for (auto* w : pitched) if (n.contains (w)) pitch = true;
+            if (drum || ! pitch) tonal = false;
+        }
         if (tonal)
         {
             auto hasChords = Chords::list (c.edit, false).getNumChildren() > 0;
