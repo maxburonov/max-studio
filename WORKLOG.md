@@ -2829,3 +2829,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-14 06:20 (0.1.145): Warp.h autoFit: one-shots follow the project key only with a pitched-sound name, never with a drum name. Clang syntax check clean; NOT run.
 - 2026-12-14 06:30 (0.1.145 +): Project.h AutoFades: no fade in for clips under 1.5 s. Clang syntax check clean.
 - 2026-12-14 06:35: T9 sync 0.1.145 done (5 files; base = 0.1.144; read back equal).
+- 2026-12-14 06:13 (user): 0.1.145 built - "endi joyiga tushdi": a dropped kick now sounds like the Browser. VERIFIED.
