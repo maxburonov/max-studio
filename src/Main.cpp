@@ -12188,6 +12188,42 @@ public:
             done.async = true; done.label = "Learn my sounds"; done.to = learn != nullptr ? learn->plugin : String();
             return {};
         }
+        if (d == "drumKit")
+        {
+            // a kit chosen by ear (DrumKit.h) on T from the drum stem S - what the Rebuild Song window does for its library kit
+            auto* t = aiTrack (st.getProperty ("track", var()));
+            auto* stem = aiTrack (st.getProperty ("stem", var()));
+            if (t == nullptr) return "which track gets the kit? (\"track\": its name, or \"new\")";
+            if (stem == nullptr) return "which stem? (\"stem\": the drum stem's track name)";
+            te::WaveAudioClip* wc = nullptr;
+            if (auto* ct = dynamic_cast<te::ClipTrack*> (stem)) for (auto* c : ct->getClips()) if (wc == nullptr) wc = dynamic_cast<te::WaveAudioClip*> (c);
+            if (wc == nullptr) return "no audio clip on " + stem->getName();
+            auto audio = std::make_shared<std::vector<float>>(); double rate = 0;
+            if (! AudioToMidi::readUsed (*wc, *audio, rate)) return "could not read " + stem->getName();
+            const auto style = st.getProperty ("style", var()).toString().trim();
+            auto sounds = std::make_shared<std::vector<DrumKit::Sound>>();
+            for (int key : { 36, 38, 42 }) { DrumKit::Sound so; so.key = key; so.drum = DrumKit::drumOf (key); sounds->push_back (so); }
+            te::Track::Ptr keep (t);
+            Component::SafePointer<MainComponent> self (this);
+            Thread::launch ([sounds, audio, rate, style, keep, self]
+            {
+                const auto hits = AudioToMidi::drumsByBands (*audio, rate);
+                AudioFormatManager fm; fm.registerBasicFormats();
+                for (auto& so : *sounds) { so.portrait = DrumKit::portrait (*audio, rate, hits, so.key); so.cands = DrumKit::candidates (so.drum, style, so.portrait, fm, 10); }
+                MessageManager::callAsync ([sounds, style, keep, self]
+                {
+                    if (self == nullptr) return;
+                    const bool ok = DrumKit::build (self->project.getEdit(), *keep, *sounds, style);
+                    String what;
+                    for (auto& so : *sounds) what << (what.isEmpty() ? "" : " / ") << (so.cands.empty() ? String ("built-in") : so.cands[0].file.getFileNameWithoutExtension() + " " + String (DrumKit::matchPercent (so.cands[0].dist)) + " %");
+                    const String info = ok ? "DRUM KIT on " + keep->getName() + ": kick / snare / hat = " + what + " (10 candidates each in the Drum Kit window)\n" : String();
+                    if (self->aiAsyncToHook (ok, info, ok ? String() : String ("the kit could not be made"))) return;
+                    if (self->aiPanel != nullptr) self->aiPanel->stepFinished (ok, info, ok ? what : String(), ok ? String() : String ("the kit could not be made"));
+                });
+            });
+            done.async = true; done.label = "Drum Kit by ear"; done.to = t->getName();
+            return {};
+        }
         if (d == "groove")
         {
             // the hits of a drum stem as numbers (MaxAIRebuild.h): the brain writes the part again with the same feel
@@ -12203,6 +12239,13 @@ public:
         {
             // read: the notes of a track; write: "notes": [[pitch, startBeat, lengthBeats, velocity], ...] (+ "replace": true)
             auto* t = aiTrack (st.getProperty ("track", var()));
+            if (t == nullptr && st.getProperty ("track", var()).toString() == "new" && st.hasProperty ("notes"))
+            {
+                // "new" with no new track yet: an instrument track is made for the part
+                const auto nm = st.getProperty ("name", var()).toString().trim();
+                t = SamplerTracks::newTrack (e, nm.isNotEmpty() ? nm : String ("Part"), nullptr);
+                aiNewTrack = t;
+            }
             if (t == nullptr) return "which track? (\"track\": its name, or \"new\")";
             if (st.hasProperty ("notes"))
             {

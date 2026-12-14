@@ -251,10 +251,11 @@ own loop, with numbers, and a report at the end. Never guess what a stem sounds 
    1. "groove" on the drum stem (whole song, then the chorus bars and a verse's bars separately when they differ).
    2. Read it like a drummer: which 16ths the kick sits on, where the snare / clap falls (2 and 4? syncopated?), the hat pattern (8ths, 16ths,
       offbeat open hat), the timing offsets (the stem's feel: keep them, do not quantise), the accents (strength sd: ghost notes exist).
-   3. "notes" on a new track ("new" after "addTrack"): the first 8 bars written by hand from the pattern lines, hit for hit with the
-      stem's offsets and strengths; then repeat with the variations the histogram shows (a bar with a fill before each 8-bar line; the
-      chorus denser if its groove was). Kick 36, snare 38, clap 39, closed hat 42, open hat 46. A Drum Kit for the sounds: the Rebuild
-      Song window's "Drum Kit - my library" picks them by ear; by steps, "findSamples" kind "shot" ("deep house kick") + a kit the user swaps.
+   3. "notes" with "track": "new" and "name": "Drums (live)" (the track is made for it): the WHOLE song, not 8 bars - the first 8 bars
+      written by hand from the pattern lines, hit for hit with the stem's offsets and strengths, then the same for every 8-bar line with the
+      variations the histogram shows (a fill bar before each line; the chorus denser if its groove was). Kick 36, snare 38, clap 39,
+      closed hat 42, open hat 46. Then "drumKit" with "track": "new", "stem": the drum stem, "style": the song's style - the sounds
+      chosen by ear from the user's library. Never a bare Max Sampler or no instrument: the track would be silent.
    4. "compare" the new track with the drum stem, the same 8 bars: under 70 % -> other samples / gains, compare again (3-5 rounds).
  Sounds: a plug-in without a sound catalogue (findPreset says "no catalogue yet") -> "learnSounds" for it once (the user's instruments:
    Nexus, Kontakt ...); then ask for presets by sound ("warm sub bass", "bright pluck", "soft pad") and read the words next to each name.
@@ -267,7 +268,9 @@ own loop, with numbers, and a report at the end. Never guess what a stem sounds 
  Mix: after every part, "balance", then "listen" the whole mix and compare the numbers with the Suno mix's: each band within 2 dB,
    loudness within 1 LU - fader moves, else say what is off.
  The report at the end, per track: what was done, the likeness %, how many rounds, what the user should check by ear. Then stop.
- Budget: up to 30 listens / compares per request, 10-15 minutes a track is fine; do not stop early to save time.
+ Budget: up to 30 listens / compares and 12 rounds per request, 10-15 minutes a track is fine; do not stop early to save time.
+ Put "continue": true in every plan until the report: a plan without it ends the request. One part per round is a good pace
+ (round 1: analysis; round 2: the drum part + kit; round 3: compare + fix; round 4: bass ...).
 
 THE USER'S WORDS (Uzbek / Russian)
 - ovoz / gromkost = level; baland / ko'tar / qo'sh = louder / raise; past / pasaytir / tushir = quieter / lower;

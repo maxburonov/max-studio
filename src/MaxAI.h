@@ -170,6 +170,7 @@ namespace MaxAI
     {
         return String (R"MAXAI(You are Max AI, the assistant inside Max Studio, a music production app (a DAW). The user asks for something in plain words (often Uzbek, Russian or English). You do it by answering with a plan that Max Studio runs. Answer with ONE JSON object and nothing else:
 {"say": "<one or two short sentences to the user, in the user's language: what you did, or your question>",
+ "continue": true,   (only while the same request needs more rounds after these steps run - the careful rebuild; you are asked again with what happened)
  "title": "<2-4 words naming the change, English, e.g. \"Vocal level\">",
  "steps": [ {"do": "<action>", ...}, ... ]}
 
@@ -229,6 +230,9 @@ Actions (use only these; "track" is a track's number "n" or its exact name from 
      the preset's category: Bass, Pad, Key, Lead, Pluck ...) keeps it short; what is in the catalogue already is not played again. After it, "findPreset" ranks by SOUND words
      too: bright / dark / warm / sub / deep / pluck / short / pad / long / noisy / clean / punchy, next to name words ("warm sub bass").
      A plug-in that keeps its presets for itself (library files, "pick in window") cannot be learned: say so, pick by name.
+ {"do":"drumKit","track":T|"new","stem":S,"style":"deep house"}   a Drum Kit on T chosen BY EAR from the user's library: the kick / snare / hat
+     hits are cut out of the drum stem S and the nearest one-shots (by sound, style words a bonus) put on keys 36 / 38 / 42 (the user swaps
+     them in the Drum Kit window). Always this for a drum part you wrote with "notes" - a bare Max Sampler has no sound. Comes back when done.
  {"do":"groove","track":T,"fromBar":1,"toBar":32}   the hits of a drum stem (audio clip on T) as numbers: per class (kick / snare / hat) count,
      histogram per 16th of the bar, timing vs the grid (mean / sd ms), strength; the first 8 bars as x... patterns - comes back like inspect.
      For the careful rebuild: read it, then write the part yourself with "notes" (same positions, same offsets, same accents).
@@ -771,9 +775,13 @@ Rules:
                 earlier << (msgs[(size_t) i].me ? "USER: " : "MAX AI: ") << msgs[(size_t) i].text.substring (0, 400) << "\n";
             String user = "PROJECT:\n" + JSON::toString (project, true) + "\n\n" + (earlier.isNotEmpty() ? "EARLIER IN THIS CHAT:\n" + earlier + "\n" : String())
                         + "REQUEST:\n" + request;
-            if (! looked.isEmpty())
-                user << "\n\nYOUR EARLIER PLAN FOR THIS REQUEST HAS RUN. LOOKED AT:\n" << looked.joinIntoString ("\n\n")
-                     << "\n\nNow give the next plan for the same request (the steps still to do). If nothing is left, \"steps\": [].";
+            if (! looked.isEmpty() || ! outcomes.isEmpty())
+            {
+                user << "\n\nYOUR EARLIER PLAN FOR THIS REQUEST HAS RUN (round " << (round + 1) << " of 12).";
+                if (! outcomes.isEmpty()) user << " WHAT HAPPENED:\n" << outcomes.joinIntoString ("\n");
+                if (! looked.isEmpty()) user << "\n\nLOOKED AT:\n" << looked.joinIntoString ("\n\n");
+                user << "\n\nNow give the next plan for the same request (the steps still to do; \"continue\": true while more rounds are needed). If nothing is left, \"steps\": [] and the report in \"say\".";
+            }
             Component::SafePointer<Panel> safe (this);
             if (b == Brain::simple)
             {
@@ -1105,7 +1113,8 @@ Rules:
             }
             Msg m; m.text = plan.getProperty ("say", var()).toString().trim();
             if (m.text.isEmpty()) m.text = "Done.";
-            pending.clear();
+            wantMore = (bool) plan.getProperty ("continue", false);
+            pending.clear(); outcomes.clear();
             if (auto* st = plan.getProperty ("steps", var()).getArray())
                 for (auto& s : *st) { pending.push_back (s); Step x; x.d = describe (s); x.age = -0.2f; m.steps.push_back (x); }
             if (! m.steps.empty()) m.sub = String ((int) m.steps.size()) + (m.steps.size() == 1 ? " step" : " steps") + String (CharPointer_UTF8 (" \xc2\xb7 one Undo"));
@@ -1155,6 +1164,7 @@ Rules:
             else if (k == "balance") { d.kind = "fader"; d.label = "Mix balance"; }
             else if (k == "audioToMidi") { d.kind = "music"; d.label = "Audio to MIDI"; }
             else if (k == "groove") { d.kind = "look"; d.label = "Groove"; }
+            else if (k == "drumKit") { d.kind = "music"; d.label = "Drum Kit by ear"; }
             else if (k == "learnSounds") { d.kind = "look"; d.label = "Learn my sounds: " + s.getProperty ("plugin", var()).toString(); }
             else if (k == "notes") { d.kind = s.hasProperty ("notes") ? "music" : "look"; d.label = s.hasProperty ("notes") ? "Notes written" : "Notes"; }
             else if (k == "compare") { d.kind = "look"; d.label = "Compare"; }
@@ -1245,6 +1255,7 @@ Rules:
             auto& s = msgs.back().steps[next];
             if (ok) { s.state = 1; s.why = {}; s.d.info = info; if (toText.isNotEmpty()) s.d.to = toText; if (info.isNotEmpty()) looked.add (info); }
             else { s.state = 2; s.why = why; }
+            outcomes.add ((ok ? "done: " : "FAILED: ") + s.d.label + (ok ? (toText.isNotEmpty() ? " -> " + toText : String()) : " - " + why));
             s.age = 0.0f;
             ++next;
             afterStep();
@@ -1252,7 +1263,7 @@ Rules:
     private:
         void afterStep()
         {
-            if (next >= pending.size() && ! looked.isEmpty() && round < 11)        // up to 12 rounds: the careful rebuild measures, writes, compares, fixes
+            if (next >= pending.size() && (! looked.isEmpty() || wantMore) && round < 11)        // up to 12 rounds: it looked, or it said "continue" (the careful rebuild)
             {
                 ++round; pending.clear(); next = 0;          // it looked: ask again with what it read
                 send();
@@ -1299,6 +1310,7 @@ Rules:
                 const String why = host().run ? host().run (pending[next], d) : String ("not connected");
                 if (why.isEmpty() && d.async) { s.d = d; waiting = true; list.relayout(); repaint(); return; }
                 if (why.isEmpty()) { s.state = 1; s.d = d; if (d.info.isNotEmpty()) looked.add (d.info); } else { s.state = 2; s.why = why; if (d.info.isNotEmpty()) looked.add (d.info); }   // (a failed script step sends its error back: the brain answers with the corrected script)
+                outcomes.add ((why.isEmpty() ? "done: " : "FAILED: ") + s.d.label + (why.isEmpty() ? (d.to.isNotEmpty() ? " -> " + d.to : String()) : " - " + why));
                 s.age = 0.0f;
                 ++next;
                 afterStep();
@@ -1344,7 +1356,7 @@ Rules:
         Colour ctxColour;
         bool busy = false, undone = false;
         double started = 0;
-        int round = 0; String request; StringArray looked;
+        int round = 0; String request; StringArray looked, outcomes; bool wantMore = false;   // outcomes: every step's result this round, for the next round
         bool waiting = false;                                     // an async step (listen) is running
         float phase = 0;
         int bottomY = 0;
