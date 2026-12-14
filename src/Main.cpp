@@ -11190,6 +11190,7 @@ public:
             auto& h = MaxAI::host();
             h.project = [this] { return aiProject(); };
             h.run = [this] (const var& st, MaxAI::Done& done) { return aiRun (st, done); };
+            h.listensLeft = [this] { return jmax (0, 30 - aiListens); };
             h.state = [this] (bool open, bool working) { top.setMaxAiState (open, working); };
             h.beginUndo = [this] (const String& name) { aiNewTrack = nullptr; aiListens = 0; project.getEdit().getUndoManager().beginNewTransaction (name); };
             h.progress = [this] { return aiListen != nullptr ? aiListen->getProgress() : -1.0f; };

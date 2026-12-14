@@ -186,7 +186,18 @@ namespace DrumKit
         }
     }
 
-    // the kit from the picks: the first candidate of each sound (a sound with no candidate keeps the built-in one)
+    // each sound at its usual level, whatever the file was cut at (user 2026-12-14 05:45: a "blown out" kick drowned the snare and hat):
+    // kick -12, snare -14, hat -20 dB RMS over its first 4 s (the FeatureCache has the number)
+    inline float levelGain (int key, const File& f)
+    {
+        Features ft;
+        if (! BrowserIndex::FeatureCache::get().find (f, ft)) { AudioFormatManager fm; fm.registerBasicFormats(); ft = BrowserIndex::featuresOf (f, fm); if (ft.ok) BrowserIndex::FeatureCache::get().put (f, ft); }
+        if (! ft.ok || ft.rmsDb < -80) return 0.0f;
+        const float target = key == 36 ? -12.0f : key == 38 ? -14.0f : key == 39 ? -15.0f : -20.0f;
+        return jlimit (-18.0f, 12.0f, target - ft.rmsDb);
+    }
+
+    // the kit from the picks: the first candidate of each sound (a sound with no candidate keeps the built-in one), each at its level
     inline bool build (te::Edit& e, te::Track& t, std::vector<Sound>& sounds, const String& style)
     {
         auto* at = dynamic_cast<te::AudioTrack*> (&t);
@@ -201,7 +212,7 @@ namespace DrumKit
                 f = so.key == 36 ? Factory::writeSample ("Kick_wav", "Kick.wav") : so.key == 38 ? Factory::writeSample ("Snare_wav", "Snare.wav")
                   : so.key == 42 ? Factory::writeSample ("HatClosed_wav", "HatClosed.wav") : so.key == 46 ? Factory::writeSample ("HatOpen_wav", "HatOpen.wav")
                   : so.key == 39 ? Factory::writeSample ("Clap_wav", "Clap.wav") : Factory::writeSample ("Rim_wav", "Rim.wav");
-            put (*s, so.key, f);
+            put (*s, so.key, f, levelGain (so.key, f));
         }
         save (*s, sounds, style);
         return s->getNumSounds() > 0;
@@ -356,7 +367,7 @@ namespace DrumKit
             auto& s = sounds[(size_t) i];
             const int idx = soundOnKey (plugin, s.key);
             plugin.edit.getUndoManager().beginNewTransaction ("Drum Kit: " + String (keyName (s.key)));
-            put (plugin, s.key, f, idx < 0 ? 0.0f : plugin.getSoundGainDb (idx));
+            put (plugin, s.key, f, levelGain (s.key, f));
             save (plugin, sounds, style);
             refreshRows();
             audition (i);

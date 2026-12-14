@@ -347,6 +347,7 @@ Rules:
         std::function<String (const var& step, Done& done)> run;              // "" = done, else why not
         std::function<void (const String& name)> beginUndo;                   // one undo step for the whole plan
         std::function<bool (const String& name)> undo;                        // undo it if it is still the last one
+        std::function<int()> listensLeft;                                     // how many listen / compare renders this request may still do
         std::function<void (bool open, bool working)> state;                  // the top bar's button follows the panel
         std::function<float()> progress;                                      // an async step's progress 0..1 (< 0: none)
         std::function<void()> cancel;                                         // stop the async step
@@ -777,7 +778,7 @@ Rules:
                         + "REQUEST:\n" + request;
             if (! looked.isEmpty() || ! outcomes.isEmpty())
             {
-                user << "\n\nYOUR EARLIER PLAN FOR THIS REQUEST HAS RUN (round " << (round + 1) << " of 12).";
+                user << "\n\nYOUR EARLIER PLAN FOR THIS REQUEST HAS RUN (round " << (round + 1) << " of 12: " << (11 - round) << " rounds left after this one, " << (host().listensLeft ? host().listensLeft() : 30) << " listens / compares left).";
                 if (! outcomes.isEmpty()) user << " WHAT HAPPENED:\n" << outcomes.joinIntoString ("\n");
                 if (! looked.isEmpty()) user << "\n\nLOOKED AT:\n" << looked.joinIntoString ("\n\n");
                 user << "\n\nNow give the next plan for the same request (the steps still to do; \"continue\": true while more rounds are needed). If nothing is left, \"steps\": [] and the report in \"say\".";

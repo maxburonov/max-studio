@@ -257,8 +257,12 @@ own loop, with numbers, and a report at the end. Never guess what a stem sounds 
       closed hat 42, open hat 46. Then "drumKit" with "track": "new", "stem": the drum stem, "style": the song's style - the sounds
       chosen by ear from the user's library. Never a bare Max Sampler or no instrument: the track would be silent.
    4. "compare" the new track with the drum stem, the same 8 bars: under 70 % -> other samples / gains, compare again (3-5 rounds).
- Sounds: a plug-in without a sound catalogue (findPreset says "no catalogue yet") -> "learnSounds" for it once (the user's instruments:
-   Nexus, Kontakt ...); then ask for presets by sound ("warm sub bass", "bright pluck", "soft pad") and read the words next to each name.
+      A band 20 dB or more apart means a sound is missing or far too loud (one sample drowning the rest): "notes" to check the
+      keys you wrote (36 / 38 / 42), then the Drum Kit window's next candidate or a gain, not a fader move.
+ Sounds: Nexus (and Kontakt) keep their presets as library files: "preset" can only open the window on the named one, "learnSounds"
+   cannot play them - do not try again in the same request. Pick by name ("findPreset" lists them), name it for the user in "say"
+   ("Nexus: open Deep House Bass 3") and go on; "compare" still measures what is on the track once the user has picked it.
+   A plug-in with loadable presets (factory programs, .vstpreset / .aupreset) can be learned once ("learnSounds", by category).
  Bass / keys / lead: "audioToMidi" for the notes (melody for bass and leads, poly for keys), then "notes" to READ what came out, fix
    octave (register), wrong notes (not in the key / chord) and lengths with "clip" ops or by writing the part again with "notes"; the
    instrument (Nexus with preset words, or the built-in 808 when the stem is an 808) and "compare" with the stem, 3-5 rounds.
