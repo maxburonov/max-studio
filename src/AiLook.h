@@ -57,10 +57,12 @@ namespace AiLook
     // the look of the panel's controls: ring knobs (violet -> cyan, a bright dot at the tip), pill switches, pills
     struct Look : public LookAndFeel_V4
     {
+        // the accents (the AI windows: violet -> cyan; Auto FX since 2026-12-22: the house blue, no purple)
+        Colour accA = C::violet, accB = C::cyan, accGrad = C::blue;
         void drawRotarySlider (Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, Slider& s) override
         {
-            const auto c0 = s.getProperties().contains ("c0") ? Colour ((uint32) (int64) s.getProperties()["c0"]) : C::violet;
-            const auto c1 = s.getProperties().contains ("c1") ? Colour ((uint32) (int64) s.getProperties()["c1"]) : C::cyan;
+            const auto c0 = s.getProperties().contains ("c0") ? Colour ((uint32) (int64) s.getProperties()["c0"]) : accA;
+            const auto c1 = s.getProperties().contains ("c1") ? Colour ((uint32) (int64) s.getProperties()["c1"]) : accB;
             const float r = (float) jmin (w, h) * 0.5f - 6.0f, cx = (float) x + (float) w * 0.5f, cy = (float) y + (float) h * 0.5f;
             Path bg; bg.addCentredArc (cx, cy, r, r, 0.0f, a0, a1, true);
             g.setColour (Colour (0xff262634)); g.strokePath (bg, PathStrokeType (5.0f, PathStrokeType::curved, PathStrokeType::rounded));
@@ -83,7 +85,7 @@ namespace AiLook
             auto r = b.getLocalBounds().toFloat();
             const float h = jmin (20.0f, r.getHeight() - 2.0f), w = h * 1.8f;
             auto sw = Rectangle<float> (r.getX() + 1, r.getCentreY() - h / 2, w, h);
-            const auto c = b.getProperties().contains ("on") ? Colour ((uint32) (int64) b.getProperties()["on"]) : C::violet;
+            const auto c = b.getProperties().contains ("on") ? Colour ((uint32) (int64) b.getProperties()["on"]) : accA;
             g.setColour (! b.isEnabled() ? Colour (0xff2a2a36) : on ? c : Colour (over ? 0xff3e3e50 : 0xff32323f));
             g.fillRoundedRectangle (sw, h / 2);
             const float k = h - 6, kx = on ? sw.getRight() - k - 3 : sw.getX() + 3;
@@ -98,12 +100,12 @@ namespace AiLook
             const float rad = b.getProperties().contains ("pill") ? r.getHeight() / 2 : 9.0f;
             if (b.getProperties().contains ("gradient"))
             {
-                g.setGradientFill (ColourGradient (C::violet.brighter (over ? 0.15f : 0.0f), r.getX(), 0, C::blue.brighter (over ? 0.15f : 0.0f), r.getRight(), 0, false));
+                g.setGradientFill (ColourGradient (accA.brighter (over ? 0.15f : 0.0f), r.getX(), 0, accGrad.brighter (over ? 0.15f : 0.0f), r.getRight(), 0, false));
                 g.fillRoundedRectangle (r, rad);
                 if (! b.isEnabled()) { g.setColour (Colour (0x99141418)); g.fillRoundedRectangle (r, rad); }
                 return;
             }
-            auto c = on ? (b.getProperties().contains ("on") ? Colour ((uint32) (int64) b.getProperties()["on"]) : C::violet) : Colour (0xff282836);
+            auto c = on ? (b.getProperties().contains ("on") ? Colour ((uint32) (int64) b.getProperties()["on"]) : accA) : Colour (0xff282836);
             if (over && ! on) c = c.brighter (0.12f);
             if (down) c = c.darker (0.1f);
             g.setColour (c); g.fillRoundedRectangle (r, rad);
@@ -129,13 +131,14 @@ namespace AiLook
     struct PlayButton : public Button
     {
         bool playing = false;
+        Colour colour = C::violet;
         PlayButton() : Button ("Play") {}
         void paintButton (Graphics& g, bool over, bool down) override
         {
             auto r = getLocalBounds().toFloat().reduced (2.0f);
-            g.setColour (C::violet.withAlpha (over ? 0.45f : 0.3f)); g.fillEllipse (r);
+            g.setColour (colour.withAlpha (over ? 0.45f : 0.3f)); g.fillEllipse (r);
             r = r.reduced (4.0f);
-            g.setColour (down ? C::violet.darker (0.15f) : C::violet); g.fillEllipse (r);
+            g.setColour (down ? colour.darker (0.15f) : colour); g.fillEllipse (r);
             const float cx = r.getCentreX(), cy = r.getCentreY(), s = r.getWidth() * 0.22f;
             g.setColour (Colours::white);
             if (playing) { g.fillRoundedRectangle (cx - s * 0.95f, cy - s, s * 0.6f, s * 2, 1.5f); g.fillRoundedRectangle (cx + s * 0.35f, cy - s, s * 0.6f, s * 2, 1.5f); }

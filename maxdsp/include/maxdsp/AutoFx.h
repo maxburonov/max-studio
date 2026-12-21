@@ -159,9 +159,11 @@ namespace maxdsp::autofx
         std::vector<std::string> notes;     // the items that do not fit there, and why (shown to the user)
     };
     // the recipe's effects at one phrase - the same sound as the automatic ones (the same makers), but every item
-    // placed for sure when there is room; `base` gives the key, the duck and the seed
+    // placed for sure when there is room; `base` gives the key, the duck and the seed. atEnd: the mark is the phrase's
+    // end, so a "before" effect (the reverse swell) leads into the NEXT phrase (out of the mark's gap); a mark on the
+    // phrase's start: into this one
     RecipeResult applyRecipe (const float* mono, size_t n, double sampleRate, const std::vector<Phrase>& phrases,
-                              const TempoMap& tempo, int phrase, const Recipe& recipe, const Settings& base = {});
+                              const TempoMap& tempo, int phrase, const Recipe& recipe, const Settings& base = {}, bool atEnd = false);
     // the built-in recipes (the four of the design)
     std::vector<Recipe> defaultRecipes();
 }

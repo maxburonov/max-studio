@@ -2884,3 +2884,4 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 01:23 user: start Auto FX code now; asked how to check the DAW behaviour (windows, MIDI windows, items create/delete, standards) -> 4-layer plan sent, TODO added. First: get the latest Max Studio source (server copy is an old snapshot).
 - 01:24 user: grid / items draw late on zoom; how to check the whole code and DAW conventions -> answer sent, TODO added. GitHub main = local 2d6bb98 (Dec 14); Mac offline, T9 not checked - md5 check before delivery.
 - 01:27 user: after Auto FX, test the DAW as fully as possible and fix; then he checks with real projects. Order: Auto FX marks -> full DAW testing.
+- 01:34 user: do the monkey test as said; windows and behaviour must be stable (TODO layer 2 confirmed).

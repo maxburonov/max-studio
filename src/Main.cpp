@@ -652,6 +652,7 @@ public:
             Timer::callAfterDelay (1500, [this, shot]
             {
                 if (shot.contains ("rack")) toggleRack();
+                if (shot.contains ("monkey")) { static bool ran = false; if (! ran) { ran = true; runMonkey(); } }
                 if (shot.contains ("newtemplate")) newFromTemplateMenu();            // (test) the New from Template window
                 if (shot.contains ("maxai"))
                 {
@@ -2628,6 +2629,36 @@ public:
                     // My Styles: saved and loaded again
                     dlg->savePreset ("Test style"); st.density = 0.1; check (dlg->loadPreset ("Test style") && (dlg->regenerateNow(), true) && std::abs (dlg->current().density - 1.0) < 1e-9, "My Styles: saved and loaded");
                     { auto v = AutoFxUI::presets(); if (auto* o = v.getDynamicObject()) o->removeProperty ("Test style"); AutoFxUI::setPresets (v); }
+                    // marks and recipes (2026-12-22): a recipe at the 2nd phrase -> every one of its FX there, kept when
+                    // the rest rolls again (Mixed); By hand = only those
+                    {
+                        const auto rc = dlg->allRecipes().front();
+                        auto atMark = [&]
+                        {
+                            int n = 0;
+                            for (auto& x : dlg->preview())
+                                if ((x.phrase == 1 || (x.phrase == 2 && af::placeOf (x.kind) == af::Place::before))      // (an end mark: the swell leads into the next phrase)
+                                    && std::any_of (rc.items.begin(), rc.items.end(), [&] (const af::RecipeItem& it) { return it.kind == x.kind; })) ++n;
+                            return n;
+                        };
+                        dlg->setMark (1, true, 0, {}, false);
+                        dlg->regenerateNow();
+                        check (dlg->currentMode() == AutoFxUI::mixed, "a mark turns Automatic into Mixed");
+                        check (atMark() == (int) rc.items.size(), "the recipe '" + String (rc.name) + "': " + String (atMark()) + " of " + String ((int) rc.items.size()) + " FX at the mark"
+                               + (dlg->notes().empty() ? String() : " (" + dlg->notes().front() + ")"));
+                        if (shot.contains ("autofxshot"))
+                        {
+                            dlg->setSize (1360, 880);
+                            auto img = dlg->createComponentSnapshot (dlg->getLocalBounds(), true, 1.0f);
+                            File png ("/tmp/autofx_marks.png"); png.deleteFile();
+                            FileOutputStream os (png); PNGImageFormat().writeImageToStream (img, os);
+                        }
+                        st.seed = 99; dlg->regenerateNow();
+                        check (atMark() == (int) rc.items.size(), "the mark's FX stay when the rest rolls again");
+                        dlg->setMode (AutoFxUI::byHand, false); dlg->regenerateNow();
+                        check ((int) dlg->preview().size() == atMark(), "By hand: only the mark's FX (" + String ((int) dlg->preview().size()) + ")");
+                        dlg->removeMark (1); dlg->setMode (AutoFxUI::automatic, false); st.seed = 1234; dlg->regenerateNow();
+                    }
                     const auto preview = dlg->preview();
                     const auto settings = st;
                     const bool live = dlg->liveBusOn();
@@ -6096,6 +6127,169 @@ public:
         }
         piano.setClip (nullptr);
         togglePiano();
+    }
+
+    // ---- the monkey test (user 2026-12-22 01:34: "the windows and the behaviour must be stable"): thousands of random
+    // real commands and edits on a small project - each one printed before it runs, so a crash or a freeze shows the
+    // last - with checks along the way: every clip sane, Undo + Redo gives back the same project, save -> load keeps
+    // every track and clip. MAXSTUDIO_SHOT=monkey, MAXSTUDIO_MONKEY_SEED, MAXSTUDIO_MONKEY_STEPS; "MONKEY ..." lines on
+    // stdout; the app quits when done.
+    struct Monkey { std::mt19937 rng; int step = 0, steps = 0, failed = 0, undoChecks = 0, saveChecks = 0; std::map<String, int> count; };
+    std::unique_ptr<Monkey> monkey;
+    static int monkeyCount (const ValueTree& v, const Identifier& type)
+    {
+        int n = v.hasType (type) ? 1 : 0;
+        for (auto c : v) n += monkeyCount (c, type);
+        return n;
+    }
+    void runMonkey()
+    {
+        auto& e = project.getEdit();
+        auto& ts = e.tempoSequence;
+        monkey = std::make_unique<Monkey>();
+        monkey->rng.seed ((uint32) SystemStats::getEnvironmentVariable ("MAXSTUDIO_MONKEY_SEED", "1").getIntValue());
+        monkey->steps = jmax (1, SystemStats::getEnvironmentVariable ("MAXSTUDIO_MONKEY_STEPS", "2000").getIntValue());
+        const double sr = 44100;
+        File f ("/tmp/mshome/monkey tone.wav"); f.getParentDirectory().createDirectory(); f.deleteFile();
+        {
+            AudioBuffer<float> b (1, (int) sr * 4);
+            for (int i = 0; i < b.getNumSamples(); ++i) b.setSample (0, i, 0.3f * (float) std::sin (MathConstants<double>::twoPi * 220.0 * i / sr) * (float) ((i / 11025) % 2));
+            WavAudioFormat wav; std::unique_ptr<AudioFormatWriter> w (wav.createWriterFor (new FileOutputStream (f), sr, 1, 24, {}, 0));
+            if (w) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+        }
+        for (int i = 0; i < 2; ++i)
+            if (auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr))
+                t->insertWaveClip ("tone", f, { { te::TimePosition::fromSeconds (1.0 + i * 3.0), te::TimeDuration::fromSeconds (4.0) }, {} }, false);
+        if (auto t = e.insertNewAudioTrack (te::TrackInsertPoint::getEndOfTracks (e), nullptr))
+            if (auto mc = t->insertMIDIClip ({ ts.toTime (te::BeatPosition::fromBeats (0.0)), ts.toTime (te::BeatPosition::fromBeats (8.0)) }, nullptr))
+                for (int n = 0; n < 8; ++n) mc->getSequence().addNote (60 + n, te::BeatPosition::fromBeats (n), te::BeatDuration::fromBeats (0.5), 100, 0, nullptr);
+        std::cout << "MONKEY start seed " << SystemStats::getEnvironmentVariable ("MAXSTUDIO_MONKEY_SEED", "1") << ", " << monkey->steps << " steps" << std::endl;
+        monkeyStep();
+    }
+    void monkeyStep()
+    {
+        if (monkey == nullptr) return;
+        auto& m = *monkey; auto& e = project.getEdit();
+        if (m.step >= m.steps)
+        {
+            monkeyCheck (true);
+            std::cout << "MONKEY done " << m.step << " steps, " << m.undoChecks << " undo/redo checks, " << m.saveChecks << " save/load checks, " << m.failed << " failed" << std::endl;
+            for (auto& [k, n] : m.count) std::cout << "MONKEY ran " << n << "x " << k << std::endl;
+            std::cout << std::flush;
+            Timer::callAfterDelay (300, [] { JUCEApplication::quit(); });
+            return;
+        }
+        // the commands of the menus that work on the project and the windows (not the ones that ask for a file,
+        // record, render to disk, quit, or talk to other programs)
+        static const int cmds[] = {
+            Cmd::playStop, Cmd::goStart, Cmd::toggleLoop, Cmd::toggleClick, Cmd::tapTempo, Cmd::showMixer, Cmd::showBrowser, Cmd::showRack, Cmd::showArrange,
+            Cmd::addAudioTrack, Cmd::addMidiTrack, Cmd::deleteTracks, Cmd::prevTrack, Cmd::nextTrack, Cmd::muteTrack, Cmd::soloTrack, Cmd::split, Cmd::deleteItems,
+            Cmd::muteItem, Cmd::duplicate, Cmd::undo, Cmd::redo, Cmd::undo, Cmd::redo, Cmd::zoomFit, Cmd::zoomIn, Cmd::zoomOut, Cmd::toggleSnap, Cmd::gridHalf, Cmd::grid1_4,
+            Cmd::grid1_8, Cmd::grid1_16, Cmd::grid1_32, Cmd::gridBar, Cmd::toggleTheme, Cmd::addMarker, Cmd::selectAll, Cmd::toggleAutoScroll, Cmd::monoMaster,
+            Cmd::showPiano, Cmd::toggleInspector, Cmd::toggleLibrary, Cmd::toggleQuickHelp, Cmd::toggleToolbar, Cmd::toggleSmart, Cmd::showEditors, Cmd::toggleAutomation,
+            Cmd::toggleTempoTrack, Cmd::nextTake, Cmd::prevTake, Cmd::takeReset, Cmd::toggleMonoStereo, Cmd::toggleSmartTool, Cmd::nextTransient, Cmd::prevTransient,
+            Cmd::toggleChordTrack, Cmd::clipGainUp, Cmd::clipGainDown, Cmd::clipGainReset, Cmd::slipLeft, Cmd::slipRight, Cmd::clipPitchUp, Cmd::clipPitchDown,
+            Cmd::clipOctaveUp, Cmd::clipOctaveDown, Cmd::clipPitchReset, Cmd::trackColour, Cmd::closePluginWindows, Cmd::copy, Cmd::paste, Cmd::copy, Cmd::paste,
+            Cmd::nextGridLine, Cmd::prevGridLine, Cmd::cut, Cmd::rippleCycle, Cmd::toggleArranger, Cmd::grid1_64, Cmd::glue, Cmd::cycleToSelection, Cmd::waveZoomIn,
+            Cmd::waveZoomOut, Cmd::prevClip, Cmd::nextClip, Cmd::toggleMaster, Cmd::undoHistory, Cmd::zoomVIn, Cmd::zoomVOut, Cmd::addStretchMarker, Cmd::toggleFlex,
+            Cmd::goEnd, Cmd::rewindBar, Cmd::forwardBar, Cmd::prevMarker, Cmd::nextMarker, Cmd::cutSection, Cmd::insertSilence, Cmd::zoomSelection, Cmd::unsoloAll,
+            Cmd::unmuteAll, Cmd::selectFollowing, Cmd::toggleGlobal, Cmd::chordPads, Cmd::scrollInPlay, Cmd::autoFx, Cmd::extendLeft, Cmd::extendRight, Cmd::extendUp,
+            Cmd::extendDown, Cmd::performanceWin, Cmd::trackManager, Cmd::bigClock, Cmd::batchFades, Cmd::audioQuantize, Cmd::copyTime, Cmd::pasteTime, Cmd::duplicateTime,
+            Cmd::mixerWindow, Cmd::clipTrackUp, Cmd::clipTrackDown, Cmd::soloItem, Cmd::gridToAudio, Cmd::gridLineToPlayhead, Cmd::itemProps, Cmd::detectChords };
+        const int numCmds = (int) (sizeof (cmds) / sizeof (cmds[0]));
+        auto uni = [&] (int lo, int hi) { return std::uniform_int_distribution<int> (lo, hi) (m.rng); };
+        const int r = uni (0, 99);
+        std::vector<te::Clip*> clips;
+        for (auto t : te::getClipTracks (e)) for (auto c : t->getClips()) clips.push_back (c);
+        auto say = [&] (const String& what) { std::cout << "MONKEY " << m.step << " " << what << std::endl << std::flush; CrashTrail::note ("monkey: " + what); ++m.count[what]; };
+        if (r < 68)
+        {
+            const int id = cmds[uni (0, numCmds - 1)];
+            say ("command " + commands.getNameOfCommand (id));
+            commands.invokeDirectly (id, false);
+        }
+        else if (r < 80 && ! clips.empty())
+        {
+            say ("select a clip");
+            auto* c = clips[(size_t) uni (0, (int) clips.size() - 1)];
+            if (uni (0, 2) == 0) project.getSelection().addToSelection (c); else project.getSelection().selectOnly (c);
+        }
+        else if (r < 88 && ! clips.empty())
+        {
+            say ("move a clip");
+            auto* c = clips[(size_t) uni (0, (int) clips.size() - 1)];
+            e.getUndoManager().beginNewTransaction ("Monkey move");
+            const double d = uni (-8, 8) * 0.25;
+            c->setStart (te::TimePosition::fromSeconds (jmax (0.0, c->getPosition().getStart().inSeconds() + d)), false, true);
+        }
+        else if (r < 93)
+        {
+            say ("playhead");
+            e.getTransport().setPosition (te::TimePosition::fromSeconds (uni (0, 400) * 0.05));
+        }
+        else if (r < 97)
+        {
+            say ("window size");
+            if (auto* w = getTopLevelComponent()) w->setSize (uni (700, 1680), uni (450, 1040));
+        }
+        else
+        {
+            say ("Escape (close what is open)");
+            ModalComponentManager::getInstance()->cancelAllModalComponents();
+        }
+        ++m.step;
+        if (m.step % 40 == 0) monkeyCheck (m.step % 200 == 0);
+        // a dialog a command opened (it waits for the user) is closed now and then, so the run goes on
+        Timer::callAfterDelay (uni (5, 40), [this]
+        {
+            if (monkey != nullptr && std::uniform_int_distribution<int> (0, 3) (monkey->rng) == 0) ModalComponentManager::getInstance()->cancelAllModalComponents();
+            monkeyStep();
+        });
+    }
+    void monkeyCheck (bool full)
+    {
+        auto& m = *monkey; auto& e = project.getEdit();
+        auto fail = [&] (const String& s) { ++m.failed; std::cout << "MONKEY FAILED at step " << m.step << ": " << s << std::endl << std::flush; };
+        for (auto t : te::getClipTracks (e))
+            for (auto c : t->getClips())
+            {
+                const auto p = c->getPosition();
+                const double a = p.getStart().inSeconds(), l = p.getLength().inSeconds();
+                if (! std::isfinite (a) || ! std::isfinite (l) || a < -1.0e-6 || l <= 0.0)
+                    fail ("clip '" + c->getName() + "' on '" + t->getName() + "' at " + String (a, 3) + " s, " + String (l, 3) + " s long");
+            }
+        // Undo + Redo gives back the same project
+        auto& um = e.getUndoManager();
+        if (um.canUndo() && ! e.getTransport().isPlaying())
+        {
+            e.flushState(); const auto a = e.state.toXmlString();
+            um.undo(); um.redo();
+            e.flushState(); const auto b = e.state.toXmlString();
+            ++m.undoChecks;
+            if (a != b)
+            {
+                int i = 0; while (i < a.length() && i < b.length() && a[i] == b[i]) ++i;
+                fail ("Undo + Redo changed the project (" + um.getRedoDescription() + "): before ..." + a.substring (jmax (0, i - 80), i + 80).replace ("\n", " ")
+                      + "... after ..." + b.substring (jmax (0, i - 80), i + 80).replace ("\n", " ") + "...");
+            }
+        }
+        // save -> load: every track and clip still there
+        if (full)
+        {
+            File tmp ("/tmp/mshome/monkey check.tracktionedit"); tmp.deleteFile();
+            e.flushState();
+            if (te::EditFileOperations (e).writeToFile (tmp, false))
+            {
+                auto st = te::loadEditFromFile (e.engine, tmp, te::ProjectItemID {});
+                ++m.saveChecks;
+                for (auto* type : { &te::IDs::TRACK, &te::IDs::FOLDERTRACK, &te::IDs::AUDIOCLIP, &te::IDs::MIDICLIP, &te::IDs::NOTE, &te::IDs::MARKERCLIP })
+                {
+                    const int x = monkeyCount (e.state, *type), y = monkeyCount (st, *type);
+                    if (x != y) fail ("save -> load: " + type->toString() + " " + String (x) + " -> " + String (y));
+                }
+            }
+            else fail ("the project could not be saved");
+        }
     }
 
     void openFirstMidiClip()

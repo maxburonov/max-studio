@@ -582,7 +582,7 @@ TEST_CASE ("autofx: a recipe puts every one of its effects at the marked phrase,
         REQUIRE (res.events.size() == 3);
         for (auto& e : res.events)
         {
-            CHECK (e.phrase == p);
+            CHECK (e.phrase == p);                            // a start mark: everything on its own phrase
             const double a = e.start, b = e.start + (double) e.left.size() / sr;
             switch (placeOf (e.kind))
             {
@@ -632,4 +632,24 @@ TEST_CASE ("autofx: recipe FX are kept when the rest rolls again (Mixed)", "[aut
     auto ph2 = findPhrases (y.data(), y.size(), sr);
     auto ev = generate (y.data(), y.size(), sr, ph2, tm, s);
     CHECK (std::none_of (ev.begin(), ev.end(), [] (const Event& e) { return e.phrase == 1; }));
+}
+
+TEST_CASE ("autofx: an end mark - the swell leads into the next phrase, the rest stays on the marked one", "[autofx][recipe]")
+{
+    std::vector<std::pair<double, double>> at;
+    auto x = song (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    REQUIRE (ph.size() == 4);
+    const auto tm = TempoMap::constant (120.0);
+    auto res = applyRecipe (x.data(), x.size(), sr, ph, tm, 1, defaultRecipes()[0], {}, true);
+    REQUIRE (res.events.size() == 3);
+    for (auto& e : res.events)
+    {
+        if (e.kind == reverseSwell) { CHECK (e.phrase == 2); CHECK (e.start >= ph[1].end - 0.03); CHECK (e.start + (double) e.left.size() / sr <= ph[2].start + 0.03); }
+        else CHECK (e.phrase == 1);
+    }
+    // the last phrase's end has nothing to lead into
+    auto last = applyRecipe (x.data(), x.size(), sr, ph, tm, 3, Recipe { "t", { { reverseSwell, 0, -9.0 } } }, {}, true);
+    CHECK (last.events.empty());
+    REQUIRE (last.notes.size() == 1);
 }
