@@ -6237,6 +6237,11 @@ public:
             say ("Escape (close what is open)");
             ModalComponentManager::getInstance()->cancelAllModalComponents();
         }
+        // a clip's loop tempo that is not a number: said once, with the step that made it
+        if (! m.count.count ("!nan"))
+            for (auto t : te::getClipTracks (e)) for (auto c : t->getClips())
+                if (auto li = c->state.getChildWithName (te::IDs::LOOPINFO); li.isValid() && li.hasProperty (te::IDs::bpm) && ! std::isfinite ((double) li[te::IDs::bpm]))
+                { ++m.count["!nan"]; ++m.failed; std::cout << "MONKEY FAILED at step " << m.step << ": clip '" << c->getName() << "' loop tempo is not a number after this step" << std::endl; }
         ++m.step;
         if (m.step % 40 == 0) monkeyCheck (m.step % 200 == 0);
         // a dialog a command opened (it waits for the user) is closed now and then, so the run goes on

@@ -206,7 +206,7 @@ namespace Warp
     //==============================================================================
     inline bool followTempo (te::WaveAudioClip& c, const Info& info)
     {
-        if (info.bpm <= 0 || info.oneShot) return false;
+        if (! (info.bpm > 0) || ! std::isfinite (info.bpm) || info.oneShot) return false;      // (never a NaN tempo into a clip)
         auto& edit = c.edit;
         auto& ts = edit.tempoSequence;
         te::AudioFile af (edit.engine, c.getOriginalFile());
