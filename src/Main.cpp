@@ -5681,7 +5681,7 @@ public:
         auto len = jmax (4.0, project.getEdit().getLength().inSeconds());
         auto laneW = jmax (400, arrange.getWidth() - 300);
         v.startSec = 0.0;
-        v.pxPerSec = (laneW - 10) / len;
+        v.pxPerSec = jmax (0.5, (laneW - 10) / len);
         v.scrollY = 0;
         int n = 0;
         for (auto t : te::getAllTracks (project.getEdit()))
@@ -6164,7 +6164,7 @@ public:
             if (auto mc = t->insertMIDIClip ({ ts.toTime (te::BeatPosition::fromBeats (0.0)), ts.toTime (te::BeatPosition::fromBeats (8.0)) }, nullptr))
                 for (int n = 0; n < 8; ++n) mc->getSequence().addNote (60 + n, te::BeatPosition::fromBeats (n), te::BeatDuration::fromBeats (0.5), 100, 0, nullptr);
         std::cout << "MONKEY start seed " << SystemStats::getEnvironmentVariable ("MAXSTUDIO_MONKEY_SEED", "1") << ", " << monkey->steps << " steps" << std::endl;
-        monkeyStep();
+        monkeyBusy = true; monkeyStep(); monkeyBusy = false;
     }
     void monkeyStep()
     {
@@ -6240,12 +6240,21 @@ public:
         ++m.step;
         if (m.step % 40 == 0) monkeyCheck (m.step % 200 == 0);
         // a dialog a command opened (it waits for the user) is closed now and then, so the run goes on
-        Timer::callAfterDelay (uni (5, 40), [this]
+        monkeyTimer.f = [this]
         {
-            if (monkey != nullptr && std::uniform_int_distribution<int> (0, 3) (monkey->rng) == 0) ModalComponentManager::getInstance()->cancelAllModalComponents();
+            // (a command that runs its own message loop - a render with a progress window - must not get the next step
+            // inside it: juce's callAfterDelay fires again there and frees itself twice; the first runs crashed on that)
+            if (monkeyBusy || monkey == nullptr) return;
+            monkeyTimer.stopTimer();
+            monkeyBusy = true;
+            if (std::uniform_int_distribution<int> (0, 3) (monkey->rng) == 0) ModalComponentManager::getInstance()->cancelAllModalComponents();
             monkeyStep();
-        });
+            monkeyBusy = false;
+        };
+        monkeyTimer.startTimer (uni (5, 40));
     }
+    struct MonkeyTimer : Timer { std::function<void()> f; void timerCallback() override { if (f) f(); } } monkeyTimer;
+    bool monkeyBusy = false;
     void monkeyCheck (bool full)
     {
         auto& m = *monkey; auto& e = project.getEdit();
@@ -13330,7 +13339,9 @@ public:
         auto bpm = ts.getTempoAt (te::TimePosition::fromSeconds (from)).getBpm();
         auto pxPerBeat = arrange.view.pxPerSec * 60.0 / jmax (1.0, bpm);
         auto grid = arrange.view.gridBeats;
-        while (grid * pxPerBeat < 10.0) grid *= 2.0;        // lines too close together aren't drawn
+        // (2026-12-22, the monkey test: the app hung here for ever with a zoom of 0 - a tiny window and Zoom to Fit)
+        if (! (grid > 0.0)) grid = 1.0;
+        while (grid * pxPerBeat < 10.0 && grid < 4096.0) grid *= 2.0;        // lines too close together aren't drawn
         auto b = ts.toBeats (te::TimePosition::fromSeconds (from)).inBeats();
         auto target = dir > 0 ? (std::floor (b / grid + 1.0e-6) + 1.0) * grid : (std::ceil (b / grid - 1.0e-6) - 1.0) * grid;
         target = jmax (0.0, target);

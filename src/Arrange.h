@@ -4747,7 +4747,7 @@ public:
     {
         auto len = jmax (8.0, project.getEdit().getLength().inSeconds());
         view.startSec = 0;
-        view.pxPerSec = (laneArea.getWidth() - 20) / len;
+        view.pxPerSec = jmax (0.5, (laneArea.getWidth() - 20) / len);      // (never 0 or negative: a very narrow window)
         view.changed();
     }
 

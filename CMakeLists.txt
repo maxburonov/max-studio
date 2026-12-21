@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(MaxStudio VERSION 0.1.145)
+project(MaxStudio VERSION 0.1.146)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE INTERNAL "")
 set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE INTERNAL "")
@@ -202,7 +202,10 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(MaxBridge PRIVATE "-lrt" "-ldl")
     target_include_directories(MaxBridge PRIVATE /home/claude/xstub)
     target_link_libraries(MaxBridge PRIVATE "-latomic")
-    add_dependencies(MaxStudio MaxBridge)
+    # (server test builds, e.g. the sanitizer build: -DMAXSTUDIO_SKIP_BRIDGE=ON leaves the helper out)
+    if (NOT MAXSTUDIO_SKIP_BRIDGE)
+        add_dependencies(MaxStudio MaxBridge)
+    endif()
 endif()
 
 # ONNX Runtime (neural models: Stem Splitter, chords). Mac: CoreML -> Neural Engine + GPU. Taken from
