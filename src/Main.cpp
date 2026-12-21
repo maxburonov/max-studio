@@ -6262,16 +6262,29 @@ public:
         auto& um = e.getUndoManager();
         if (um.canUndo() && ! e.getTransport().isPlaying())
         {
-            e.flushState(); const auto a = e.state.toXmlString();
+            e.flushState(); const auto a = e.state.createCopy();
+            const auto what = um.getUndoDescription();
             um.undo(); um.redo();
-            e.flushState(); const auto b = e.state.toXmlString();
+            e.flushState();
             ++m.undoChecks;
-            if (a != b)
+            // the same tree (the order of a node's properties does not matter, the order of its children does)
+            std::function<String (const ValueTree&, const ValueTree&, const String&)> diff = [&] (const ValueTree& x, const ValueTree& y, const String& path) -> String
             {
-                int i = 0; while (i < a.length() && i < b.length() && a[i] == b[i]) ++i;
-                fail ("Undo + Redo changed the project (" + um.getRedoDescription() + "): before ..." + a.substring (jmax (0, i - 80), i + 80).replace ("\n", " ")
-                      + "... after ..." + b.substring (jmax (0, i - 80), i + 80).replace ("\n", " ") + "...");
-            }
+                const auto here = path + "/" + x.getType().toString() + (x.hasProperty (te::IDs::id) ? "#" + x[te::IDs::id].toString() : String());
+                if (x.getType() != y.getType()) return here + ": became " + y.getType().toString();
+                for (int i = 0; i < x.getNumProperties(); ++i)
+                {
+                    const auto n = x.getPropertyName (i);
+                    if (! y.hasProperty (n)) return here + ": property " + n.toString() + " gone (was " + x[n].toString().substring (0, 60) + ")";
+                    if (x[n] != y[n]) return here + ": " + n.toString() + " " + x[n].toString().substring (0, 60) + " -> " + y[n].toString().substring (0, 60);
+                }
+                for (int i = 0; i < y.getNumProperties(); ++i)
+                    if (! x.hasProperty (y.getPropertyName (i))) return here + ": property " + y.getPropertyName (i).toString() + " added (" + y[y.getPropertyName (i)].toString().substring (0, 60) + ")";
+                if (x.getNumChildren() != y.getNumChildren()) return here + ": " + String (x.getNumChildren()) + " -> " + String (y.getNumChildren()) + " children";
+                for (int i = 0; i < x.getNumChildren(); ++i) if (auto d = diff (x.getChild (i), y.getChild (i), here); d.isNotEmpty()) return d;
+                return {};
+            };
+            if (auto d = diff (a, e.state, {}); d.isNotEmpty()) fail ("Undo + Redo of '" + what + "' changed the project: " + d);
         }
         // save -> load: every track and clip still there
         if (full)
