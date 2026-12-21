@@ -566,3 +566,70 @@ TEST_CASE ("autofx: the beat pump dips on the grid and recovers over the step", 
     REQUIRE (k >= 4);
     CHECK ((late - dip) / k > 6.0);                          // -10 dB deep: at least 6 dB of pumping measured
 }
+
+TEST_CASE ("autofx: a recipe puts every one of its effects at the marked phrase, each in its place", "[autofx][recipe]")
+{
+    std::vector<std::pair<double, double>> at;
+    auto x = song (at);                                       // phrases 0.5-2.5, 3.5-5.5, 6.5-8.5, 9.5-11.0
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    REQUIRE (ph.size() == 4);
+    const auto tm = TempoMap::constant (120.0);               // a beat = 0.5 s, so the 1 s gaps hold 2 beats
+    Recipe r { "test", { { reverseSwell, 0, -9.0 }, { octaveDouble, 0, -14.0 }, { delayThrow, 0, -7.0 } } };
+    for (int p = 1; p < 4; ++p)
+    {
+        auto res = applyRecipe (x.data(), x.size(), sr, ph, tm, p, r);
+        INFO ("phrase " << p);
+        REQUIRE (res.events.size() == 3);
+        for (auto& e : res.events)
+        {
+            CHECK (e.phrase == p);
+            const double a = e.start, b = e.start + (double) e.left.size() / sr;
+            switch (placeOf (e.kind))
+            {
+                case Place::before: CHECK (b <= ph[(size_t) p].start + 0.03); CHECK (a >= ph[(size_t) p - 1].end - 0.03); break;
+                case Place::over:   CHECK (a >= ph[(size_t) p].start - 0.03); CHECK (a < ph[(size_t) p].end); break;
+                case Place::after:  CHECK (a >= ph[(size_t) p].end - 0.03); break;
+            }
+        }
+    }
+}
+
+TEST_CASE ("autofx: a recipe item that has no room says so; a short silence cuts the swell", "[autofx][recipe]")
+{
+    std::vector<float> x ((size_t) (8 * sr), 0.0f);
+    sing (x, 0.5, 2.5, 4); sing (x, 2.9, 4.9, 4);            // 0.4 s of silence between them
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    REQUIRE (ph.size() == 2);
+    const auto tm = TempoMap::constant (120.0);
+    auto res = applyRecipe (x.data(), x.size(), sr, ph, tm, 1, Recipe { "t", { { reverseSwell, 2, -9.0 }, { gapFill, 0, -9.0 } } });
+    REQUIRE (res.events.size() == 1);                         // the swell, cut to the 0.4 s; no gap to fill after the last phrase
+    CHECK (res.events[0].kind == reverseSwell);
+    CHECK ((double) res.events[0].left.size() / sr < 0.45);
+    REQUIRE (res.notes.size() == 2);
+    CHECK (res.notes[0].find ("cut") != std::string::npos);
+    CHECK (res.notes[1].find ("2 bars") != std::string::npos);
+}
+
+TEST_CASE ("autofx: recipe FX are kept when the rest rolls again (Mixed)", "[autofx][recipe]")
+{
+    std::vector<std::pair<double, double>> at;
+    auto x = song (at);
+    auto ph = findPhrases (x.data(), x.size(), sr);
+    const auto tm = TempoMap::constant (120.0);
+    auto hand = applyRecipe (x.data(), x.size(), sr, ph, tm, 2, defaultRecipes()[0]).events;
+    REQUIRE (! hand.empty());
+    for (uint32_t seed : { 1u, 2u, 3u })
+    {
+        Settings s; s.seed = seed;
+        auto all = mergeLocked (hand, generate (x.data(), x.size(), sr, ph, tm, s));
+        for (auto& h : hand)
+            CHECK (std::count_if (all.begin(), all.end(), [&] (const Event& e) { return e.phrase == h.phrase && e.slot() == h.slot(); }) == 1);
+    }
+    // the defaults keep their old behaviour: a swell still needs a beat of silence when automatic
+    Settings s; s.style = Style::manual; for (auto& o : s.on) o = false; s.on[reverseSwell] = true; s.startDensity = 100;
+    std::vector<float> y ((size_t) (8 * sr), 0.0f);
+    sing (y, 0.5, 2.5, 4); sing (y, 2.9, 4.9, 4);
+    auto ph2 = findPhrases (y.data(), y.size(), sr);
+    auto ev = generate (y.data(), y.size(), sr, ph2, tm, s);
+    CHECK (std::none_of (ev.begin(), ev.end(), [] (const Event& e) { return e.phrase == 1; }));
+}

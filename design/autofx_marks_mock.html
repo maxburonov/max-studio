@@ -1,0 +1,153 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+/* Auto FX - marks and recipes, v2 (2026-12-22 01:09, the user: "make the design better, more beautiful").
+   Max Studio palette: graphite surfaces, the blue accent; each FX kind its own vivid colour; no purple, no yellow. */
+*{box-sizing:border-box;margin:0}
+:root{--bg0:#121212;--bg1:#1b1b1c;--bg2:#242426;--bg3:#303033;--bg4:#46464a;--line:#2a2a2c;--line2:#3a3a3d;--t:#ececec;--t2:#b8b8ba;--t3:#85858a;--acc:#2f7de1;--acc2:#5aa2f0}
+body{width:1600px;height:1000px;overflow:hidden;background:var(--bg0);color:var(--t);font:500 13px Inter,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+.row{display:flex;align-items:center}
+.top{height:62px;background:linear-gradient(#2c2c2e,#242426);border-bottom:1px solid #0b0b0b;padding:0 18px;gap:14px}
+.title{font:700 19px Inter;display:flex;gap:9px;align-items:center}
+.pill{background:#1a1a1b;border:1px solid var(--line2);border-radius:16px;padding:6px 13px;color:var(--t2);font-size:12px;display:flex;gap:8px;align-items:center}
+.pill b{color:var(--t)} .pill i{width:3px;height:3px;border-radius:2px;background:var(--t3)}
+.seg{display:inline-flex;background:#161617;border:1px solid var(--line2);border-radius:9px;padding:3px;box-shadow:inset 0 1px 2px rgba(0,0,0,.5)}
+.seg span{padding:6px 14px;border-radius:6px;color:var(--t2);font-weight:600;font-size:12.5px}
+.seg .on{background:linear-gradient(#3b8af0,#2a72d6);color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.2)}
+.btn{height:34px;border-radius:8px;background:linear-gradient(#3a3a3d,#323235);border:1px solid #47474b;color:var(--t);font-weight:600;font-size:12.5px;display:inline-flex;align-items:center;padding:0 14px;gap:7px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06);white-space:nowrap}
+.btn.p{background:linear-gradient(#3b8af0,#2a72d6);border-color:#2563c4;color:#fff;box-shadow:0 2px 8px rgba(47,125,225,.3),inset 0 1px 0 rgba(255,255,255,.2)}
+.btn.s{height:28px;font-size:12px;padding:0 11px}
+.cap{font:700 10.5px Inter;letter-spacing:.14em;color:var(--t3)}
+.panel{background:var(--bg1);border:1px solid var(--line);border-radius:12px}
+.k{color:var(--t3);font-size:11px}
+.dot{width:8px;height:8px;border-radius:2px;display:inline-block}
+.rc{margin:0 10px 8px;padding:10px 12px;border-radius:9px;background:var(--bg2);border:1px solid var(--line2);display:grid;grid-template-columns:1fr 150px;gap:6px 12px;align-items:center}
+.rc.on{background:#1f2b3c;border-color:#2f7de1;box-shadow:0 0 0 1px rgba(47,125,225,.35)}
+.rc b{font-size:13px} .rc .tags{font-size:11px;color:var(--t2);grid-column:1}
+.mini{grid-row:1/3;grid-column:2;height:40px;border-radius:6px;background:#141415;border:1px solid #2c2c2f;position:relative;overflow:hidden}
+.fx{display:grid;grid-template-columns:4px 1fr 108px 70px 64px 12px;gap:8px;align-items:center;padding:9px 12px;margin:0 10px 6px;border-radius:9px;background:var(--bg2);border:1px solid var(--line2)}
+.fx .nm{display:flex;flex-direction:column;gap:5px} .fx .nm b{font-size:12.5px}
+.sel{background:#1a1a1b;border:1px solid var(--line2);border-radius:6px;height:26px;display:flex;align-items:center;justify-content:space-between;padding:0 8px;color:var(--t);font-size:11.5px}
+.sel i{font-style:normal;color:var(--t3);font-size:8px}
+.pos{display:flex;gap:2px;height:16px}
+.pos span{flex:1;border-radius:3px;background:#2c2c2f;font:700 9px Inter;color:#6a6a70;display:flex;align-items:center;justify-content:center;letter-spacing:.04em}
+</style></head><body>
+<div class="row top">
+ <div class="title"><svg width="20" height="20"><path d="M10 1l2.2 6.8L19 10l-6.8 2.2L10 19l-2.2-6.8L1 10l6.8-2.2z" fill="#5aa2f0"/></svg>Auto FX</div>
+ <div class="pill"><span>Listened:</span><b>"Lead Vox"</b><i></i>4 phrases<i></i>31 places<i></i><b>123 BPM</b><i></i>4/4</div>
+ <span style="flex:1"></span>
+ <div class="seg"><span>Automatic</span><span>By hand</span><span class="on">Mixed</span></div>
+ <span style="flex:1"></span>
+ <span class="btn">⟳ Random the rest</span><span class="btn">Cancel</span><span class="btn p">✦ Create FX tracks</span>
+</div>
+<div class="row" style="height:938px;align-items:stretch;gap:12px;padding:12px">
+ <div style="width:460px;display:flex;flex-direction:column;gap:12px">
+  <div class="panel" style="padding-bottom:2px">
+   <div class="row" style="padding:12px 12px 10px"><span class="cap">RECIPES</span><span class="k" style="margin-left:10px">several effects at one place</span><span style="flex:1"></span><span class="btn s">＋ New recipe</span></div>
+   <div id="recipes"></div>
+  </div>
+  <div class="panel" style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+   <div class="row" style="padding:12px 12px 10px;gap:8px"><span class="cap">EDIT</span><b style="font-size:14px">Chorus end</b><span style="flex:1"></span><span class="btn s">Save as…</span></div>
+   <div id="fxrows"></div>
+   <div style="margin:2px 10px 0;height:34px;border:1.5px dashed #3e3e42;border-radius:9px;display:flex;align-items:center;justify-content:center;color:var(--t2);font-weight:600;font-size:12.5px">＋ Add an effect</div>
+   <div style="padding:16px 14px 0;display:flex;flex-direction:column;gap:13px">
+    <div class="row" style="gap:10px"><span class="k" style="width:132px;font-size:12px">Together</span><div style="flex:1;height:6px;border-radius:3px;background:#2c2c2f;position:relative"><div style="position:absolute;left:0;top:0;bottom:0;width:62%;border-radius:3px;background:linear-gradient(90deg,#2f7de1,#5aa2f0)"></div><div style="position:absolute;left:62%;top:-5px;width:16px;height:16px;margin-left:-8px;border-radius:8px;background:#f2f2f2;box-shadow:0 1px 4px rgba(0,0,0,.6)"></div></div><b style="font-size:12px;width:52px;text-align:right">−5.8 dB</b></div>
+    <div class="row" style="gap:10px"><span class="k" style="width:132px;font-size:12px">Duck under the voice</span><span class="seg" style="padding:2px"><span class="on" style="padding:3px 11px">On</span><span style="padding:3px 11px">Off</span></span><span class="k">−8 dB while it sings</span></div>
+   </div>
+   <span style="flex:1"></span>
+   <div class="row" style="gap:8px;padding:12px;border-top:1px solid var(--line);background:#19191a">
+    <span class="btn p" style="flex:1;justify-content:center">Put at mark 1</span><span class="btn" style="flex:1;justify-content:center">At every chorus end (3)</span><span class="btn" style="width:40px;justify-content:center;padding:0">▶</span></div>
+  </div>
+ </div>
+ <div class="panel" style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+  <div class="row" style="height:54px;gap:12px;padding:0 14px;border-bottom:1px solid var(--line);background:#1e1e1f">
+   <span class="btn" style="width:36px;justify-content:center;padding:0">⏮</span><span class="btn p" style="width:40px;justify-content:center;padding:0">▶</span>
+   <span style="background:#0e100f;border:1px solid #262826;border-radius:8px;padding:5px 12px;font:500 18px 'DejaVu Sans Mono',monospace;box-shadow:inset 0 1px 3px rgba(0,0,0,.7)"><span style="color:#3a3d3a">00:</span>27.4<span style="font-size:11px;color:#6c6c6c;margin-left:10px">bar 15.2</span></span>
+   <div class="seg"><span>Dry</span><span class="on">With FX</span></div>
+   <span style="flex:1"></span>
+   <span class="k" style="font-size:12px">Snap</span><div class="seg"><span class="on">Analysis</span><span>Grid 1/8</span><span>Free</span></div>
+  </div>
+  <div id="tl" style="position:relative;flex:1;overflow:hidden"></div>
+  <div class="row" style="border-top:1px solid var(--line);padding:9px 14px;gap:14px;background:#19191a;font-size:12px">
+   <span class="row" style="gap:6px"><span style="width:16px;height:3px;border-radius:2px;background:#5aa2f0"></span><b style="color:var(--acc2)">3 marks</b> by hand · 8 effects</span>
+   <span class="row" style="gap:6px"><span style="width:16px;height:0;border-top:2px dashed #85858a"></span>3 automatic</span>
+   <span style="flex:1"></span>
+   <span style="color:#ff6b57;font-weight:600">⚠ Mark 2: only 0.4 beat of silence - reverse swell cut to fit</span></div>
+ </div>
+</div>
+<script>
+const C={swell:'#14b8a6',oct:'#16c45a',dly:'#2f6bff',wrd:'#ff2d87',rev:'#0ea5e9',gate:'#ff4d1f',harm:'#e5203f'};
+const R=[['Chorus end','Reverse swell · Octave double · Delay 1/4','2 marks',[['swell',-1,0],['oct',-1.6,0],['dly',0,1.2]],1],
+ ['Into the verse','Reverse swell · Reverb throw','1 mark',[['swell',-1,0],['rev',0,2.2]]],
+ ['Last word echo','Word repeat · Delay 1/8.','',[['wrd',0,1.1],['dly',0,1.8]]],
+ ['Long note','Gate 1/16 · Harmony 3rd','',[['gate',-2,0],['harm',-2,0]]]];
+document.getElementById('recipes').innerHTML=R.map(([n,t,u,fx,on])=>{
+ const m=75,s=22;let lanes=fx.map((f,i)=>{const h=(40-6)/fx.length-2,y=3+i*(h+2);return `<div style="position:absolute;left:${m+f[1]*s}px;width:${(f[2]-f[1])*s}px;top:${y}px;height:${h}px;border-radius:2px;background:${C[f[0]]}"></div>`}).join('');
+ return `<div class="rc${on?' on':''}"><div class="row" style="gap:8px"><b>${n}</b>${u?`<span class="k" style="background:#2c2c30;border-radius:4px;padding:1px 6px">${u}</span>`:''}</div>
+ <div class="mini">${lanes}<div style="position:absolute;left:${m}px;top:0;bottom:0;width:1.5px;background:#fff"></div></div><div class="tags">${t}</div></div>`}).join('');
+const F=[['swell','Reverse swell',0,'Before','1 beat','−9 dB'],['oct','Octave double',1,'Last 2 words','−12 st','−14 dB'],['dly','Delay throw',2,'After','1/4 · 2×','−7 dB']];
+document.getElementById('fxrows').innerHTML=F.map(([c,n,p,w,l,v])=>`<div class="fx"><span style="height:34px;border-radius:2px;background:${C[c]}"></span>
+ <div class="nm"><b>${n}</b><div class="pos">${['BEFORE','OVER','AFTER'].map((x,i)=>`<span style="${i==p?`background:${C[c]};color:#fff`:''}">${x}</span>`).join('')}</div></div>
+ <span class="sel">${w}<i>▼</i></span><span class="sel">${l}<i>▼</i></span><span class="sel">${v}<i>▼</i></span><span class="k" style="font-size:13px">×</span></div>`).join('');
+
+const tl=document.getElementById('tl'),W=tl.clientWidth,H=tl.clientHeight,L=176,RT=30,FH=36;
+const X=b=>L+(b-12)*(W-L)/6.6;
+let s='';
+s+=`<div style="position:absolute;left:0;right:0;top:0;height:${RT}px;background:#1a1a1b;border-bottom:1px solid #2a2a2c"></div>`;
+for(let b=12;b<19;b++){for(let q=0;q<4;q++){const x=X(b+q/4);s+=`<div style="position:absolute;left:${x}px;top:${q?22:13}px;width:1px;height:${q?8:17}px;background:${q?'#3a3a3d':'#707075'}"></div><div style="position:absolute;left:${x}px;top:${RT}px;bottom:0;width:1px;background:${q?'rgba(255,255,255,.022)':'rgba(255,255,255,.055)'}"></div>`}
+ s+=`<span style="position:absolute;left:${X(b)+5}px;top:6px;font:600 11px Inter;color:#b8b8ba">${b}</span>`}
+const lanes=[['VOX',150,'#d9dde3'],['__folder',FH],['REVERSE SWELL',0,C.swell],['OCTAVE DOUBLE',0,C.oct],['DELAY',0,C.dly],['REVERB THROW',0,C.rev],['WORD REPEAT',0,C.wrd]];
+const meters=[78,52,61,44,57,38];let mi=0;
+const rest=H-RT-150-FH,lh=Math.floor(rest/5);let y=RT;const LY={};
+lanes.forEach(([n,h,c])=>{if(!h)h=lh;LY[n]=[y,h];
+ if(n=='__folder'){s+=`<div style="position:absolute;left:0;right:0;top:${y}px;height:${h}px;background:linear-gradient(#26292e,#212327);border-top:1px solid #34373c;border-bottom:1px solid #111;display:flex;align-items:center;gap:10px;padding:0 12px;font:700 11.5px Inter;color:#e6e6e6;z-index:8">
+  <span style="color:#85858a">▾</span><span style="width:14px;height:11px;border-radius:2px;background:#5aa2f0"></span>AUTO FX<span class="k" style="font-weight:500">5 tracks · one fader for all</span>
+  <span style="width:96px;height:5px;border-radius:3px;background:#141415;margin-left:14px;position:relative"><span style="position:absolute;left:0;top:0;bottom:0;width:70%;border-radius:3px;background:linear-gradient(90deg,#16c45a,#16c45a 75%,#ff4d1f)"></span></span><span class="k">−3.0 dB</span>
+  <span style="flex:1"></span><span class="btn s" style="height:24px">⤓ Bounce to one track</span></div>`;}
+ else{const isV=n=='VOX';s+=`<div style="position:absolute;left:0;top:${y}px;width:${L}px;height:${h}px;border-bottom:1px solid #2a2a2c;background:${isV?'#1f1f21':'#1c1c1e'};display:flex;align-items:center;gap:10px;padding-left:${isV?12:24}px;font:700 11.5px Inter;color:#dedede">
+  <span style="width:4px;align-self:stretch;margin:12px 0;border-radius:2px;background:${c}"></span><div style="display:flex;flex-direction:column;gap:7px">${n}<div class="row" style="gap:4px">${['M','S'].map(x=>`<span style="width:20px;height:16px;border-radius:4px;background:#2c2c30;border:1px solid #3a3a3e;font:700 9px Inter;color:#9a9aa0;display:flex;align-items:center;justify-content:center">${x}</span>`).join('')}<span style="width:56px;height:4px;border-radius:2px;background:#141415;margin-left:4px;position:relative"><span style="position:absolute;left:0;top:0;bottom:0;width:${meters[mi++]}%;border-radius:2px;background:#16c45a"></span></span></div></div></div>
+  <div style="position:absolute;left:${L}px;right:0;top:${y+h-1}px;height:1px;background:#262628"></div>`}
+ y+=h});
+s+=`<div style="position:absolute;left:${L-1}px;top:${RT}px;bottom:0;width:1px;background:#2e2e31"></div>`;
+const ph=[[12.15,13.7],[14.05,15.62],[16.1,17.85],[18.2,19.95]];const [vy,vh]=LY['VOX'];
+ph.forEach(([a,b])=>{s+=`<div style="position:absolute;left:${X(a)}px;width:${X(b)-X(a)}px;top:${vy+20}px;height:${vh-34}px;border-radius:6px;background:linear-gradient(#3a414c,#2c323b);border:1px solid #56606e;overflow:hidden"><div style="height:15px;background:#4b5563;font:700 9.5px Inter;color:#e8edf3;padding:2px 6px">Lead Vox</div></div>`});
+s+=`<canvas id="wv" width="${W}" height="${H}" style="position:absolute;left:0;top:0;pointer-events:none;z-index:4"></canvas>`;
+[[12.15,'s'],[13.7,'e'],[14.05,'s'],[15.25,'l'],[15.62,'e'],[16.1,'s'],[17.85,'e'],[18.2,'s'],[19.5,'l']].forEach(([b,k])=>{s+=`<div style="position:absolute;left:${X(b)-5}px;top:${vy+6}px;border-left:5px solid transparent;border-right:5px solid transparent;border-top:8px solid ${k=='e'?'#5aa2f0':k=='s'?'#14b8a6':'#9a9aa0'};z-index:4"></div>`});
+const clips=[];
+function clip(lane,a,b,c,label,auto,shape){const [ly,lh]=LY[lane];const x=X(a),w=X(b)-X(a);clips.push([x,ly+10,w,lh-20,c,shape,auto]);
+ return `<div style="position:absolute;left:${x}px;width:${w}px;top:${ly+10}px;height:${lh-20}px;border-radius:6px;background:${c}${auto?'14':'26'};border:1.5px ${auto?'dashed':'solid'} ${c}${auto?'aa':''};overflow:hidden;z-index:3">
+ <div style="height:16px;background:${auto?'transparent':c};font:700 9.5px Inter;color:#fff;padding:2px 6px;white-space:nowrap;opacity:${auto?.75:1}">${label}${auto&&label?' · auto':''}</div></div>`}
+s+=clip('REVERSE SWELL',13.45,13.7,C.swell,'◀ 1 beat',0,'swell');
+s+=clip('OCTAVE DOUBLE',13.2,13.7,C.oct,'−12',0,'oct');
+s+=clip('DELAY',13.7,14.04,C.dly,'1/4 ×2',0,'dly');
+s+=clip('REVERSE SWELL',16.0,16.1,C.swell,'◀',0,'swell');
+s+=clip('REVERB THROW',16.1,16.95,C.rev,'1 bar tail',0,'rev');
+s+=clip('REVERSE SWELL',17.6,17.85,C.swell,'◀ 1 beat',0,'swell');
+s+=clip('OCTAVE DOUBLE',17.35,17.85,C.oct,'−12',0,'oct');
+s+=clip('DELAY',17.85,18.19,C.dly,'1/4 ×2',0,'dly');
+s+=clip('WORD REPEAT',15.62,16.0,C.wrd,'last word',1,'wrd');
+s+=clip('REVERB THROW',19.95,20.6,C.rev,'tail',1,'rev');
+s+=clip('DELAY',12.0,12.15,C.dly,'',1,'dly');
+[[13.7,'1','Chorus end',1],[16.1,'2','Into the verse'],[17.85,'3','Chorus end']].forEach(([b,n,r,sel])=>{const x=X(b);
+ s+=`<div style="position:absolute;left:${x-1}px;top:${RT}px;bottom:0;width:${sel?2.5:2}px;background:${sel?'#6fb0ff':'#2f7de1'};z-index:5;box-shadow:0 0 0 1px rgba(0,0,0,.35)"></div>
+ <div style="position:absolute;left:${x-1}px;top:3px;height:24px;border-radius:0 7px 7px 0;background:${sel?'linear-gradient(#4a96f5,#2f7de1)':'linear-gradient(#2d5891,#24497a)'};color:#fff;font:700 11px Inter;display:flex;align-items:center;gap:6px;padding:0 10px 0 7px;box-shadow:0 2px 8px rgba(0,0,0,.5);z-index:6;white-space:nowrap"><svg width="9" height="11"><rect x="1" y="5" width="7" height="6" rx="1.2" fill="#fff"/><path d="M2.5 5V3.5a2 2 0 014 0V5" stroke="#fff" stroke-width="1.3" fill="none"/></svg>${n} · ${r}</div>`});
+const px=X(15.62),pt=vy+vh+4;
+s+=`<div style="position:absolute;left:${px-1}px;top:${vy+16}px;width:2px;height:${vh-12}px;background:#fff;z-index:8;opacity:.9"></div>
+<div style="position:absolute;left:${px-252}px;top:${pt+FH+8}px;width:250px;background:#2c2c2f;border:1px solid #505056;border-radius:11px;box-shadow:0 14px 40px rgba(0,0,0,.65);padding:7px;z-index:9">
+ <div style="padding:5px 8px 8px"><div style="font:700 12.5px Inter">Phrase end · bar 15.3</div><div class="k" style="margin-top:2px">0.45 beat of silence after it</div></div>
+ ${R.slice(0,3).map(([n,t,u,fx],i)=>`<div style="display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:7px;${i==0?'background:linear-gradient(#3b8af0,#2a72d6);color:#fff':'color:#ececec'};font-size:12.5px"><span style="display:flex;gap:2px">${fx.map(f=>`<span class="dot" style="background:${C[f[0]]};${i==0?'box-shadow:0 0 0 1px rgba(255,255,255,.6)':''}"></span>`).join('')}</span><span style="flex:1">${n}</span>${i==0?'<span style="font-size:11px;opacity:.85">↵</span>':''}</div>`).join('')}
+ <div style="height:1px;background:#45454a;margin:6px 4px"></div>
+ <div style="padding:6px 8px;font-size:12.5px">One effect…</div><div style="padding:6px 8px;font-size:12.5px;color:#b8b8ba">Leave it to automatic</div></div>`;
+s+=`<div style="position:absolute;left:${X(15.2)}px;top:0;bottom:0;width:1.5px;background:#fff;z-index:7;opacity:.85"></div><div style="position:absolute;left:${X(15.2)-6}px;top:0;border-left:6.5px solid transparent;border-right:6.5px solid transparent;border-top:9px solid #fff;z-index:7"></div>`;
+tl.innerHTML=s;
+const g=document.getElementById('wv').getContext('2d');
+ph.forEach(([a,b],pi)=>{const x0=X(a),x1=X(b),cy=vy+20+15+(vh-34-15)/2,hh=(vh-34-15)/2-6;g.fillStyle='rgba(225,232,240,.9)';
+ for(let x=x0+3;x<x1-3;x+=1){const t=(x-x0)/(x1-x0);const env=Math.min(1,t*9,(1-t)*6)*(.35+.45*Math.abs(Math.sin(x*.05+pi)*Math.sin(x*.013+pi*2))+.12*Math.sin(x*.9));const h=Math.max(.5,env*hh);g.fillRect(x,cy-h,1,h*2)}});
+clips.forEach(([x,y,w,h,c,sh,auto])=>{const top=y+18,bh=h-22,cy=top+bh/2;g.save();g.beginPath();g.rect(x+2,top,w-4,bh);g.clip();g.fillStyle=c;g.globalAlpha=auto?.45:.9;
+ for(let i=0;i<w-4;i++){const t=i/(w-4);let e=0;
+  if(sh=='swell')e=Math.pow(t,1.8);
+  else if(sh=='oct')e=.55+.25*Math.abs(Math.sin(i*.12));
+  else if(sh=='dly'){const r=(t*2)%1,k=Math.floor(t*2);e=(r<.35?(1-r/.35)*.9:0)*Math.pow(.55,k)+.05}
+  else if(sh=='rev')e=Math.exp(-t*3.2)*.9;
+  else if(sh=='wrd'){const r=(t*3)%1;e=(r<.55?Math.sin(r/.55*Math.PI)*.8:0)*Math.pow(.7,Math.floor(t*3))}
+  e*=.75+.25*Math.abs(Math.sin(i*1.7));const hh=Math.max(.5,e*bh/2-1);g.fillRect(x+2+i,cy-hh,1,hh*2)}
+ g.restore()});
+</script></body></html>

@@ -2830,3 +2830,57 @@ Measured, same song, same tracker (render's pitch vs the lined-up reference on e
 - 2026-12-14 06:30 (0.1.145 +): Project.h AutoFades: no fade in for clips under 1.5 s. Clang syntax check clean.
 - 2026-12-14 06:35: T9 sync 0.1.145 done (5 files; base = 0.1.144; read back equal).
 - 2026-12-14 06:13 (user): 0.1.145 built - "endi joyiga tushdi": a dropped kick now sounds like the Browser. VERIFIED.
+
+## Max Match (2026-12-17 23:06-23:45)
+- Server reset: the /tmp work and local commits after 647c945 were lost; restored from T9 (/Volumes/T9/Max Match: index.html 0651d4ac, engine VocalMatch ff9d5522)
+  as local commit 0ebdccc. Lost and not yet redone: the uncommitted engine research (VM_ORN_SHARP etc., nevesta 25 c 84 -> 87 %).
+- User chose B for timing ("dasturni darrov o'zgartirma, avval natijani eshitishim kerak"). Research tool engine/tools/maxmatch_timing (option
+  MAXMATCH_TIMING_RESEARCH, off): syllable starts (voice after >=30 ms, or a >=5 dB legato dip) paired with the reference's via the alignment
+  path (+-150 ms, same kind), pairs kept when the stretch since the last stays 0.55-1.8, files' offset kept; Signalsmith Stretch (MIT) with
+  consonants at speed ~1 (vowels take the time), each piece 0.6-1.6x. Nevesta (vocal = upload in_vocal.wav, reference decoded from the
+  delivered Nevesta_referens.mp3): 190 pairs, offset -85 ms, worst 1.74x.
+  Measured: vowel starts (RMVPE, partly what the tool aligns) local error 60 -> 0 ms, within 30 ms 35 -> 91 %; independent energy onsets
+  (librosa, strongest 150 of the reference) 46 -> 35 ms, within 30 ms 44 -> 49 %, within 60 ms 65 -> 72 % (pitch-only now: 38 / 45 / 69);
+  s/sh changed >20 % in length: 3 % (the 40 ms warp: 53 %); tuning accuracy 25 c 84.5 % both. Sent Nevesta_B_* mp3s. Not in the program.
+- 23:41-00:15 User: "tinyasr bilan textlarini olib, har bo'g'in uchun ishlatsak?" -> told GPL-3 (models too); user: "sinab ko'r, dasturga qo'shma".
+  tinyasr built in /tmp (cargo, c-api), /tmp/asr/asr.c: file mode, beam 4, en-ru-uk model. Nevesta: 222 s in 5.8 s; vocal 203 words, reference
+  205, lyrics nearly right; 186 words paired by text (Needleman-Wunsch, similarity >= 0.6). First try (anchors at the words' own times) was
+  worse on vowel starts (44 % within 30 ms) - the recogniser's times are coarse. Final: path pairs syllables as before, words drop a pair that
+  joins two different words (0 dropped: the path was already right) and add pairs in words the path left without one (113): 271 anchors.
+  Measured: energy onsets (librosa, strongest 150): now 38 ms / 45 % / 69 %, B 35 / 49 / 72, B+words 23 ms / 55 % / 76 % (median, <30, <60 ms);
+  word starts (tinyasr re-run on each result): now 80 ms / 40 % / 58 % (<100), B 0 / 55 / 67, B+words 10 / 51 / 69; vowel starts 91 -> 88 %;
+  s/sh changed >20 %: B 3 %, B+words 14 %; tuning 25 c 84.5 / 84.6 / 84.7 %. Sent Nevesta_B_sozlar_bilan.mp3 + 2-12 s. Not in the program.
+- 00:03 User: 'Yo'q, foyda bermadi. Battar xatolar ko'payib ketdi.' -> automatic timing (B and B+words) stopped; research tool stays off, nothing in the program.
+- 2026-12-18 06:23 User sent a 56 s screen video (yelimaystudio): Oner Studio "Vocal-Time" (allowed: study from outside, CLAUDE.md 2026-12-10).
+  Seen (frames every 1-2 s + narration via tinyasr ru): top bar logo / mode / exit / play / time / "before" / loop / two round buttons
+  (note = pitch, clock = time) with badges; numbered tools 1-8 (pointer, pencil, ..., cut, start-end); piano keys; the reference shown as a
+  big background waveform with its own pitch line next to the singer's; notes coloured by state, off notes with a cents number; the
+  singer's waveform below with consonant / breath spots highlighted; a time-range selection band. Narration: one press fixes the rhythm,
+  then the pencil to draw / even out, "this is how it was". Nothing copied (code, artwork, names, texts).
+- 06:32 User: "we'd become their 100% copy - think about quality: how to match the lines to the reference, how to set the tempo".
+  Nola work redone (lost in the reset) on local branch `research` (main = the program, untouched): Follow correction +-5 ms in ornaments and
+  80 ms after onsets (voiced frames only), note starts from the first followed frame (30 ms), limit 60 c/frame 80 ms after onsets, the
+  reference's own rate inside kept ornaments; VM_ORN_SHARP=0 = old. Nevesta (eval: RMVPE of tuned.wav vs lined-up reference): now 25 c 83.9 %,
+  50 c 92.9 %, notes off 16/424, robot 52, crackles 0 -> new 86.9 / 95.3 %, 7/424, 48, 0; 4.5-5.0 s median 48 -> 21 c. Remaining off notes
+  are short (60-160 ms), mostly the plan's target. Tempo: phrases slid whole (no stretch): 13 of 59 moved, mean 95 ms; word starts within
+  100 ms 61 -> 66 %, pitch unchanged - small. Sent Nevesta_nolalar_yangi.mp3 + 2-12 s.
+- 06:41 User: "round some notes the voice falls far down - one bug somewhere". /tmp/dips.py: places heard >= 150 c UNDER the reference for >= 25 ms
+  (octave slips excluded): now 12 on nevesta. Causes found: (1) the reference's short dips between notes (300-700 c, 30-60 ms) copied by
+  Follow, then the limit let the render climb back only 20-60 c/frame (stayed 200-400 c under for 40-80 ms); (2) the reference moving to the
+  next note 140 ms before the singer: >500 c apart = "another line", not followed. Fixes (branch research, each with a switch): dips under
+  the straight line +-50 ms by >=150 c, <=80 ms, bridged unless the singer dips there too (VM_DIP); back towards the note's own median
+  shift at 80 c/frame (VM_RETURN); up to 1300 c followed when the reference is on the singer's next/last note's pitch (VM_EARLY).
+  Nevesta: falls 12 -> 2, notes off 16 -> 6 /424, 25 c 83.9 -> 87.3 %, 50 c 92.9 -> 95.4 %, crackles 0, robot 52 -> 47.
+  Pair A (vocal.wav / references.wav): falls 9 -> 4, off 7 -> 4, 25 c 87.1 -> 88.3 %, robot 10 -> 12, crackles 0.
+  Pair B (vocal_1.wav / reference.wav): falls 38 -> 24, off 25 -> 15, 25 c 79.4 -> 82.9 %, crackles 1 -> 0, robot 27 -> 35.
+  Sent Nevesta_tushishlar_tuzatildi.mp3, Nevesta_67s_oldin_keyin_referens.mp3. Not in the program.
+
+## 2026-12-22 01:07 - Auto FX: marks and recipes (mockup only)
+- User (00:40): Auto FX should let him mark places and put several chosen effects at one place (reverse before, double/echo after). 01:06: "make a PNG, not purple".
+- design/autofx_marks_mock.html -> design/autofx_marks_mock.png: Automatic / By hand / Mixed; recipes (a stack of effects, each before / over / after the mark, length, level); marks snap to the analysis (phrase start/end, long note, word) or the grid; hand marks locked, the rest automatic (dashed); "at every chorus end"; level together + duck; warning when there is too little silence for a reverse. Graphite + blue accent, no purple/yellow. No code yet.
+- 01:09 user: FX stay on separate tracks (one per kind, in the AUTO FX folder); add "Bounce to one track" (TODO). Asked for a nicer mockup -> v2 of design/autofx_marks_mock.
+- 01:13 v2 sent (AutoFX_belgilar_dizayn_v2.png; v1 kept as design/autofx_marks_mock_v1.*): recipe cards with a small before/after picture, BEFORE/OVER/AFTER per effect, effect shapes drawn in the clips, the AUTO FX folder header with one fader + "Bounce to one track", M/S + meters per lane, zoomed timeline, lock flags.
+- 01:14 user: "Yaxshi" - mockup v2 approved.
+- 01:23 user: start Auto FX code now; asked how to check the DAW behaviour (windows, MIDI windows, items create/delete, standards) -> 4-layer plan sent, TODO added. First: get the latest Max Studio source (server copy is an old snapshot).
+- 01:24 user: grid / items draw late on zoom; how to check the whole code and DAW conventions -> answer sent, TODO added. GitHub main = local 2d6bb98 (Dec 14); Mac offline, T9 not checked - md5 check before delivery.
+- 01:27 user: after Auto FX, test the DAW as fully as possible and fix; then he checks with real projects. Order: Auto FX marks -> full DAW testing.
